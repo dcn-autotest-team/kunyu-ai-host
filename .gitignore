@@ -62,3 +62,7 @@ tmp/
 *.key
 *.pem
 credentials.json
+
+# 基线跑批产物（保留 README 与 lane_gate 量化 json）
+tests/baseline/20*/**
+tests/baseline/*/avatar_audio.wav

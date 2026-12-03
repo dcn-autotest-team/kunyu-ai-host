@@ -4,6 +4,8 @@
 
 > “鲲语”为项目工作名，商标与正式命名待核定；代码基于 [LiveTalking](https://github.com/lipku/LiveTalking)（Apache-2.0）二次开发。
 
+> **2026-12-04 上线版默认配置**：TTS 走 150 Qwen3-TTS（`omnitts`，`http://192.168.41.150:8002`，音色 `zh_female_ref1`），失败自动回退 `kuntai` 链；ASR 主链路是 150 `sensevoice`（隧道 `18800`），第三层转发 150 Qwen3-ASR（`8001`）。启动前先跑 `scripts/preflight.ps1`。下面“150 vits-melo TTS”的描述是 `tts: kuntai` 回滚路径。
+
 ## 它做什么
 
 - 实时数字人画面与口型（MuseTalk V15，1280×720 / 25fps）

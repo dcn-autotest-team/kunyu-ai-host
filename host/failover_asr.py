@@ -29,6 +29,7 @@ class FailoverASR:
         self.error = None
         self.last_primary_error = None
         self._switching = False
+        self._primary_failures = 0
         self._lock = threading.Lock()
         self.sent = 0
         self.dropped = 0
@@ -37,9 +38,15 @@ class FailoverASR:
     def connected(self):
         return bool(self.active and self.active.connected)
 
+    def _primary_final(self, text):
+        # 有一次成功转写就清零：只有连续失败才判定 150 真的挂了。
+        self._primary_failures = 0
+        if self.on_final:
+            self.on_final(text)
+
     def start(self):
         self.primary = KuntaiASR(
-            on_final=self.on_final,
+            on_final=self._primary_final,
             on_delta=self.on_delta,
             on_error=self._primary_error,
         )
@@ -96,6 +103,12 @@ class FailoverASR:
     def _primary_error(self, message):
         with self._lock:
             if self._switching or self.active is not self.primary:
+                return
+            self._primary_failures += 1
+            if self._primary_failures < 2:
+                # 单次超时/500 不整场降级；等下一句再试一次。
+                logger.warning("[ASR] 150 request failed (%d/2), keep primary: %s",
+                               self._primary_failures, message)
                 return
             self._switching = True
             self.last_primary_error = message

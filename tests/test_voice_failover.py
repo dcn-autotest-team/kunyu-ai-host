@@ -19,7 +19,7 @@ class _FakePrimary:
 
     def send_pcm(self, pcm):
         if self.on_error:
-            cb, self.on_error = self.on_error, None
+            cb = self.on_error
             cb("primary died")
 
     def finish(self):
@@ -67,14 +67,16 @@ class _FakeTertiary:
 
 
 class FailoverASRTestCase(unittest.TestCase):
-    def test_primary_runtime_failure_reaches_local(self):
+    def test_transient_primary_failure_keeps_primary(self):
         with patch.object(failover, "KuntaiASR", _FakePrimary), \
              patch.object(failover, "RealtimeASR", _FakeSecondary), \
              patch.object(failover, "LocalASR", _FakeTertiary):
             a = failover.FailoverASR(on_final=lambda t: None)
             a.start()
             self.assertEqual(a.backend, "kuntai")
-            a.send_pcm(b"x")
+            a.send_pcm(b"x")            # 单次失败不整场降级
+            self.assertEqual(a.backend, "kuntai")
+            a.send_pcm(b"x")            # 连续第二次才降级
             self.assertEqual(a.backend, "local")
             self.assertTrue(a.connected)
             a.close()
