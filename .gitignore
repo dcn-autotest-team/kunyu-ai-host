@@ -1,0 +1,53 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 模型与形象：不提交
+models/*
+!models/.gitkeep
+data/avatars/*
+!data/avatars/.gitkeep
+data/record/
+data/*.db
+*.pth
+*.pt
+*.bin
+*.safetensors
+*.onnx
+
+# 媒体与录制
+*.mp4
+*.mp3
+*.wav
+*.aac
+*.flac
+temp*.mp4
+temp*.aac
+ui_check/
+voice_samples/
+demo_output.mp4
+host_capture.mp4
+loopback_capture.mp4
+loopback_status.json
+host_status.json
+
+# 会议数据
+meeting_host/minutes/
+meeting_host/tmp/
+
+# 日志与临时
+*.log
+run-stdout.log
+run-stderr.log
+tmp/
+*.tmp
+
+# 凭据
+.env
+.env.*
+*.key
+*.pem
+credentials.json

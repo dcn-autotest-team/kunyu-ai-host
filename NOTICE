@@ -1,0 +1,24 @@
+鲲语 · AI 会议主持（KunVoice AI Host）
+Copyright 2026 神州鲲泰 FDE 团队
+
+本仓库包含基于 LiveTalking 的二次开发代码。
+
+LiveTalking
+- 项目：https://github.com/lipku/LiveTalking
+- 版权：Copyright (C) 2024 LiveTalking@lipku
+- 许可：Apache License 2.0（见 LICENSE）
+
+本仓库不包含以下第三方资产/服务：
+- MuseTalk、SD-VAE、Whisper 等模型权重：分别遵循其上游许可，需从官方渠道获取
+- 数字人形象素材：需部署方自行取得肖像/素材授权
+- 商汤（SenseTime）TTS/ASR：通过外部 API 调用，需遵守商汤服务条款
+- Magpie 网关与模型：由部署方本地提供
+- 演示用 a36 形象：社区镜像素材，来源/授权不明，未纳入本仓库，禁止对外使用
+
+KUTAI / 神州鲲泰 名称、LOGO 与品牌素材归神州鲲泰所有，仅用于本项目内部演示与交付，
+不得单独抽取、转售或用于其他商业用途。
+
+AI 生成内容：本项目输出的数字人画面、语音与文本均为 AI 合成，对外演示须明确标注，
+不得用于冒充真人或未经授权的声音/形象克隆。
+
+前端静态依赖：Bootstrap 5.3 / Bootstrap Icons / jQuery（MIT），已本地化到 web/vendor。

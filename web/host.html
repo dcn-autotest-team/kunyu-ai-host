@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>鲲语 · 会议数字人主持 | 神州鲲泰 FDE</title>
+    <link rel="icon" href="/assets/kutai-logo.png">
+    <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="/vendor/bootstrap-icons/bootstrap-icons.css">
+    <style>
+        body { background: #FAFAFA; color: #18181B; }
+        .glass { background: #FFFFFF; border: 1px solid #E4E4E7; border-radius: 12px; box-shadow: 0 12px 30px -22px rgba(24,24,27,.24); }
+        .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
+        .log-box { max-height: 320px; overflow: auto; background: #18181B; color: #E4E4E7; border-radius: 10px; padding: 10px; }
+        .log-line { margin-bottom: 4px; }
+        .tag { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: #FEF2F2; color: #B00016; }
+        .host-tag { background: #FEF2F2; color: #B00016; }
+        .status-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: #cbd5e1; }
+        .status-dot.on { background: #18181B; }
+        .status-dot.off { background: #D7001B; }
+        #video { width: 100%; max-height: 360px; background: #0B0B0C; border-radius: 10px; border: 1px solid #E4E4E7; }
+        .topline { height: 3px; background: #D7001B; }
+        .text-primary { color: #D7001B !important; }
+        .btn-primary { background: #D7001B !important; border-color: #D7001B !important; }
+        .btn-primary:hover { background: #B00016 !important; border-color: #B00016 !important; }
+        .btn-success { background: #D7001B !important; border-color: #D7001B !important; }
+        .btn-success:hover { background: #B00016 !important; border-color: #B00016 !important; }
+        .btn-warning { background: #FEF2F2 !important; border-color: #F3C4C8 !important; color: #B00016 !important; }
+        .btn-danger { background: #D7001B !important; border-color: #D7001B !important; }
+        .btn-outline-primary { color: #D7001B !important; border-color: #D7001B !important; }
+        .btn-outline-primary:hover { background: #D7001B !important; color: #fff !important; }
+        .bg-success { background: #F4F4F5 !important; color: #18181B !important; }
+    </style>
+</head>
+<body>
+<div class="topline"></div>
+<div class="container py-4">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <div class="d-flex align-items-center gap-3">
+            <a href="/index.html"><img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI" style="height:34px;width:auto;display:block;"></a>
+            <div>
+                <h5 class="mb-0" style="font-weight:650;">鲲语 · 会议数字人主持</h5>
+                <div class="small text-muted">麦克风 / loopback → 商汤 VAD ASR → Magpie 主持 → 商汤 TTS</div>
+            </div>
+        </div>
+        <div>
+            <span class="badge bg-light text-dark" id="sessionBadge">未连接</span>
+            <a class="btn btn-sm btn-outline-secondary ms-2" href="/index.html">返回主页面</a>
+        </div>
+    </div>
+
+    <div class="row g-3">
+        <div class="col-lg-7">
+            <div class="glass p-3 mb-3">
+                <div class="d-flex gap-2 align-items-center mb-2">
+                    <button class="btn btn-primary btn-sm" id="btnConnect" onclick="connect()"><i class="bi bi-play-fill"></i> 连接数字人</button>
+                    <button class="btn btn-outline-danger btn-sm" onclick="disconnect()">断开</button>
+                    <button class="btn btn-outline-primary btn-sm" id="btnAudio" onclick="enableAudio()" style="display:none"><i class="bi bi-volume-up-fill"></i> 开启声音</button>
+                </div>
+                <video id="video" autoplay playsinline muted></video>
+                <audio id="audio" autoplay></audio>
+                <div class="small text-muted mt-2" id="sessionText">先连接数字人，建立 WebRTC 会话后再开始主持。</div>
+            </div>
+
+            <div class="glass p-3">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <strong><i class="bi bi-list-check"></i> 议程</strong>
+                    <span class="small text-muted">每行「标题|分钟」</span>
+                </div>
+                <textarea id="agenda" class="form-control mono" rows="5">开场与议程说明|2
+项目进展同步|5
+风险确认|5
+下一步排期|3
+收尾|2</textarea>
+                <div class="row g-2 mt-2">
+                    <div class="col-md-4">
+                        <select class="form-select form-select-sm" id="inputMode" onchange="loadDevices()">
+                            <option value="mic" selected>麦克风（我说话）</option>
+                            <option value="loopback">系统 loopback（会议里的声音）</option>
+                        </select>
+                    </div>
+                    <div class="col-md-5">
+                        <select class="form-select form-select-sm" id="device">
+                            <option value="">默认麦克风</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3 d-flex gap-2">
+                        <button class="btn btn-outline-secondary btn-sm flex-grow-1" onclick="loadDevices()">刷新设备</button>
+                    </div>
+                </div>
+                <div class="small text-muted mt-1">会议里别人说话选 loopback；你自己说话选麦克风。当前版本不做混音，二选一。</div>
+                <div class="d-flex flex-wrap gap-2 mt-3">
+                    <button class="btn btn-success btn-sm" id="btnStart" onclick="startLoopback()" disabled><i class="bi bi-broadcast"></i> 开始听会</button>
+                    <button class="btn btn-outline-primary btn-sm" onclick="document.getElementById('testFile').click()"><i class="bi bi-file-earmark-music"></i> 上传测试音频</button>
+                    <input type="file" id="testFile" accept="audio/*" style="display:none" onchange="startTest()">
+                    <button class="btn btn-warning btn-sm" onclick="interrupt()" id="btnInterrupt" disabled><i class="bi bi-hand-stop"></i> 打断</button>
+                    <button class="btn btn-danger btn-sm" onclick="stopHost()" id="btnStop" disabled><i class="bi bi-stop-fill"></i> 结束并出纪要</button>
+                </div>
+                <div class="input-group input-group-sm mt-2">
+                    <input type="text" class="form-control" id="manualText" placeholder="手动让主持人说一句…">
+                    <button class="btn btn-outline-primary" onclick="manualSpeak()">发送</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            <div class="glass p-3 mb-3">
+                <div class="d-flex justify-content-between align-items-center">
+                    <strong><i class="bi bi-activity"></i> 运行状态</strong>
+                    <span class="small"><span class="status-dot" id="dotASR"></span><span id="asrText">ASR 未连接</span></span>
+                </div>
+                <div class="mt-2 small" id="runStatus">主持未开始</div>
+                <div class="mt-2 small text-muted" id="levelText"></div>
+                <div class="mt-2 small text-muted" id="partialText"></div>
+                <div class="mt-2">
+                    <a class="btn btn-sm btn-outline-secondary" id="btnMinutes" href="/api/host/minutes" target="_blank" style="display:none"><i class="bi bi-file-text"></i> 查看纪要</a>
+                </div>
+            </div>
+            <div class="glass p-3 mb-3">
+                <strong><i class="bi bi-chat-left-text"></i> 会议转写</strong>
+                <div class="log-box mt-2" id="transcript"></div>
+            </div>
+            <div class="glass p-3">
+                <strong><i class="bi bi-robot"></i> 主持人动作</strong>
+                <div class="log-box mt-2" id="hostlog"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let pc = null, sessionid = null, pollTimer = null;
+
+function showError(msg) { alert(msg); }
+
+function setSession(sid) {
+    sessionid = sid;
+    document.getElementById('sessionBadge').textContent = sid ? '已连接' : '未连接';
+    document.getElementById('sessionBadge').className = 'badge ' + (sid ? 'bg-success' : 'bg-light text-dark');
+    document.getElementById('sessionText').textContent = sid ? ('SESSION ' + sid) : '先连接数字人，建立 WebRTC 会话后再开始主持。';
+    document.getElementById('btnStart').disabled = !sid;
+    document.getElementById('btnInterrupt').disabled = !sid;
+    document.getElementById('btnStop').disabled = !sid;
+}
+
+async function connect() {
+    try {
+        pc = new RTCPeerConnection({ sdpSemantics: 'unified-plan' });
+        pc.addTransceiver('video', { direction: 'recvonly' });
+        pc.addTransceiver('audio', { direction: 'recvonly' });
+        pc.addEventListener('track', evt => {
+            if (evt.track.kind === 'video') {
+                document.getElementById('video').srcObject = evt.streams[0];
+            } else {
+                const audio = document.getElementById('audio');
+                audio.srcObject = evt.streams[0];
+                audio.muted = false;
+                audio.volume = 1.0;
+                audio.play().then(() => { document.getElementById('btnAudio').style.display = 'none'; })
+                    .catch(() => { document.getElementById('btnAudio').style.display = 'inline-block'; });
+            }
+        });
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        await new Promise(resolve => {
+            if (pc.iceGatheringState === 'complete') return resolve();
+            const check = () => { if (pc.iceGatheringState === 'complete') { pc.removeEventListener('icegatheringstatechange', check); resolve(); } };
+            pc.addEventListener('icegatheringstatechange', check);
+        });
+        const resp = await fetch('/offer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sdp: pc.localDescription.sdp, type: 'offer' }) });
+        const answer = await resp.json();
+        if (answer.code && answer.code !== 0) throw new Error(answer.msg || 'offer failed');
+        await pc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: answer.sdp }));
+        setSession(answer.sessionid);
+        startPolling();
+    } catch (e) {
+        showError('连接失败：' + e.message);
+    }
+}
+
+function disconnect() {
+    if (pc) { pc.close(); pc = null; }
+    document.getElementById('video').srcObject = null;
+    document.getElementById('audio').srcObject = null;
+    setSession(null);
+}
+
+function enableAudio() {
+    const audio = document.getElementById('audio');
+    audio.muted = false;
+    audio.volume = 1.0;
+    audio.play().then(() => { document.getElementById('btnAudio').style.display = 'none'; }).catch(e => showError('音频播放失败：' + e.message));
+}
+
+function parseAgenda() {
+    return document.getElementById('agenda').value.split('\n').filter(x => x.trim()).map(line => {
+        const [title, minutes] = line.split('|');
+        return { title: title.trim(), minutes: parseInt(minutes) || 5 };
+    });
+}
+
+async function startLoopback() {
+    if (!sessionid) return showError('请先连接数字人');
+    try {
+        const inputMode = document.getElementById('inputMode').value;
+        const resp = await fetch('/api/host/start', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sessionid, agenda: parseAgenda(), mode: inputMode, device: document.getElementById('device').value || null })
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.message || 'start failed');
+        startPolling();
+    } catch (e) { showError('开始失败：' + e.message); }
+}
+
+async function startTest() {
+    if (!sessionid) return showError('请先连接数字人');
+    const file = document.getElementById('testFile').files[0];
+    if (!file) return;
+    const form = new FormData();
+    form.append('file', file);
+    form.append('sessionid', sessionid);
+    form.append('agenda', JSON.stringify(parseAgenda()));
+    try {
+        const resp = await fetch('/api/host/feed', { method: 'POST', body: form });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.message || 'feed failed');
+        startPolling();
+    } catch (e) { showError('测试音频失败：' + e.message); }
+}
+
+async function stopHost() {
+    try {
+        const resp = await fetch('/api/host/stop', { method: 'POST' });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.message || 'stop failed');
+        refreshStatus();
+    } catch (e) { showError('结束失败：' + e.message); }
+}
+
+async function interrupt() {
+    try {
+        const resp = await fetch('/api/host/interrupt', { method: 'POST' });
+        if (!resp.ok) throw new Error('interrupt failed');
+    } catch (e) { showError('打断失败：' + e.message); }
+}
+
+async function manualSpeak() {
+    const text = document.getElementById('manualText').value.trim();
+    if (!text) return;
+    try {
+        const resp = await fetch('/api/host/speak', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+        if (!resp.ok) throw new Error('speak failed');
+        document.getElementById('manualText').value = '';
+    } catch (e) { showError('发送失败：' + e.message); }
+}
+
+async function loadDevices() {
+    try {
+        const mode = document.getElementById('inputMode').value;
+        const resp = await fetch('/api/host/devices');
+        const data = await resp.json();
+        const sel = document.getElementById('device');
+        sel.innerHTML = mode === 'mic'
+            ? '<option value="">默认麦克风</option>'
+            : '<option value="">默认输出设备的 loopback</option>';
+        const list = (data.data || []).filter(d => mode === 'mic' ? !d.isloopback : d.isloopback);
+        list.forEach(d => {
+            const opt = document.createElement('option');
+            opt.value = d.id;
+            opt.textContent = d.name + (d.kind === 'mic' ? '（麦克风）' : '（loopback）');
+            sel.appendChild(opt);
+        });
+    } catch (e) { /* ignore */ }
+}
+
+function fmtTime(t) {
+    if (!t) return '';
+    const d = new Date(t * 1000);
+    return d.toTimeString().slice(0, 8);
+}
+
+function renderStatus(data) {
+    const brain = data.brain;
+    const dot = document.getElementById('dotASR');
+    dot.className = 'status-dot ' + (data.asr_connected ? 'on' : 'off');
+    document.getElementById('asrText').textContent = data.asr_connected ? 'ASR 已连接' : 'ASR 未连接';
+    const rms = Number(data.source_rms || 0);
+    const levelEl = document.getElementById('levelText');
+    if (!data.mode) {
+        levelEl.textContent = '输入电平：未开始';
+        levelEl.className = 'mt-2 small text-muted';
+    } else {
+        let level = `输入电平 ${rms.toFixed(3)}`;
+        if (rms < 0.001) level += (data.mode === 'mic' ? ' · 麦克风无信号，检查 Windows 输入设备/耳机麦克风' : ' · 无信号');
+        else level += ' · 有信号';
+        levelEl.textContent = level;
+        levelEl.className = 'mt-2 small ' + ((data.mode === 'mic' && rms < 0.001) ? 'text-danger' : 'text-muted');
+    }
+    if (!brain) {
+        document.getElementById('runStatus').textContent = '主持未开始';
+        document.getElementById('transcript').innerHTML = '';
+        document.getElementById('hostlog').innerHTML = '';
+        return;
+    }
+    const item = brain.agenda && brain.current < brain.agenda.length ? brain.agenda[brain.current] : null;
+    document.getElementById('runStatus').textContent =
+        `状态：${brain.state}｜模式：${data.mode || '-'}｜帧：${data.source_frames}｜` +
+        (item ? `当前：${item.title}（${item.minutes}分钟）` : '议程已结束') +
+        (data.wav_completed ? '｜测试音频已播完' : '');
+    document.getElementById('partialText').textContent = brain.partial ? ('实时：' + brain.partial) : '';
+    const tr = document.getElementById('transcript');
+    tr.innerHTML = '';
+    (brain.transcript || []).slice(-30).forEach(x => {
+        const div = document.createElement('div');
+        div.className = 'log-line';
+        div.innerHTML = `<span class="tag">${fmtTime(x.t)}</span> ${escapeHtml(x.text)}`;
+        tr.appendChild(div);
+    });
+    tr.scrollTop = tr.scrollHeight;
+    const hl = document.getElementById('hostlog');
+    hl.innerHTML = '';
+    (brain.host_log || []).slice(-30).forEach(x => {
+        const div = document.createElement('div');
+        div.className = 'log-line';
+        div.innerHTML = `<span class="tag host-tag">${escapeHtml(x.kind)}</span> ${escapeHtml(x.text)}`;
+        hl.appendChild(div);
+    });
+    hl.scrollTop = hl.scrollHeight;
+    const bm = document.getElementById('btnMinutes');
+    bm.style.display = brain.minutes_path ? 'inline-block' : 'none';
+}
+
+function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+async function refreshStatus() {
+    try {
+        const resp = await fetch('/api/host/status');
+        const data = await resp.json();
+        renderStatus(data.data || {});
+    } catch (e) { /* ignore */ }
+}
+
+function startPolling() {
+    if (!pollTimer) pollTimer = setInterval(refreshStatus, 1000);
+}
+
+loadDevices();
+refreshStatus();
+window.addEventListener('DOMContentLoaded', () => { /* noop */ });
+</script>
+</body>
+</html>
