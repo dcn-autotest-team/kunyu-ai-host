@@ -9,7 +9,7 @@ import os
 import json
 # from mmpose.apis import inference_topdown, init_model
 # from mmpose.structures import merge_data_samples
-import face_recognition
+# face_recognition needs dlib, which is not installed here; use face_alignment (fa) below.
 import torch
 from tqdm import tqdm
 
@@ -101,21 +101,10 @@ def get_landmark_and_bbox(img_list,upperbondrange =0):
         # face_land_mark= keypoints[0][23:91]
         # face_land_mark = face_land_mark.astype(np.int32)
         img_rgb = cv2.cvtColor(np.asarray(fb)[0], cv2.COLOR_BGR2RGB)
-        landmarks_list = face_recognition.face_landmarks(img_rgb)
-        if landmarks_list:
-            lm = landmarks_list[0]
-            # Reconstruct the full 68-point dlib landmark array
-            face_land_mark = np.array(
-                lm['chin'] +
-                lm['left_eyebrow'] +
-                lm['right_eyebrow'] +
-                lm['nose_bridge'] +
-                lm['nose_tip'] +
-                lm['left_eye'] +
-                lm['right_eye'] +
-                lm['top_lip'] +
-                lm['bottom_lip']
-            ).astype(np.int32)
+        # Use the already-loaded face_alignment model (68 points); no dlib.
+        landmarks_list = fa.get_landmarks(np.asarray([img_rgb]))
+        if landmarks_list is not None and len(landmarks_list):
+            face_land_mark = np.asarray(landmarks_list[0], dtype=np.int32)
         else:
             face_land_mark = np.zeros((68, 2), dtype=np.int32)
         

@@ -46,7 +46,11 @@ class BaseTTS:
                 self.state = State.RUNNING
             except queue.Empty:
                 continue
-            self.txt_to_audio(msg)
+            try:
+                self.txt_to_audio(msg)
+            except Exception as e:
+                # 单句合成失败不能让 TTS 线程退出，否则整场会议永久失声
+                logger.exception("tts txt_to_audio failed: %s", e)
         self.stop_tts()
         logger.info('ttsreal thread stop')
     

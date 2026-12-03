@@ -37,11 +37,12 @@ class SenseTimeTTS(BaseTTS):
         t0 = time.time()
         first = None
         frames = 0
-        r = tts_stream(
-            text, voice=voice, sample_rate=self.sample_rate,
-            speed=speed, volume=volume, pitch=pitch,
-        )
+        r = None
         try:
+            r = tts_stream(
+                text, voice=voice, sample_rate=self.sample_rate,
+                speed=speed, volume=volume, pitch=pitch, timeout=15,
+            )
             if r.status_code != 200:
                 logger.error("sensetime tts stream failed: HTTP %s %s", r.status_code, r.text[:200])
                 return False
@@ -81,7 +82,8 @@ class SenseTimeTTS(BaseTTS):
             logger.error("sensetime tts stream error: %s", e)
             return frames > 0
         finally:
-            r.close()
+            if r is not None:
+                r.close()
 
     def _batch_wav(self, text, voice, pitch, speed, volume, textevent):
         t0 = time.time()
@@ -89,6 +91,7 @@ class SenseTimeTTS(BaseTTS):
             audio_bytes, _ = tts_bytes(
                 text, voice=voice, response_format="wav",
                 sample_rate=self.sample_rate, speed=speed, volume=volume, pitch=pitch,
+                timeout=15,
             )
         except Exception as e:
             logger.error("sensetime tts failed: %s", e)

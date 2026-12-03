@@ -5,7 +5,9 @@
 import json
 import asyncio
 import random
+import re
 import copy
+import time
 from typing import Dict, Optional
 import queue
 
@@ -24,6 +26,9 @@ from utils.logger import logger
 from server.session_manager import session_manager
 from server.session_manager import MaxSessionError
 
+# 客户端自定义 sessionid 只允许这些字符；它会进入录制临时文件名和命令参数
+_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
 class RTCManager:
     """
     WebRTC 连接管理器。
@@ -38,6 +43,8 @@ class RTCManager:
         """
         self.opt = opt
         self.pcs: set = set()
+        # sessionid -> 关联的 PeerConnection，页面刷新重连后可只清理旧连接
+        self.pcs_by_session: Dict[str, set] = {}
 
     async def _create_pc_and_answer(self, avatar_session, sessionid, offer):
         """创建 PeerConnection、添加轨道、SDP 交换，返回已完成 answer 的 pc"""
@@ -47,6 +54,7 @@ class RTCManager:
             configuration=RTCConfiguration(iceServers=ice_servers)
         )
         self.pcs.add(pc)
+        self.pcs_by_session.setdefault(sessionid, set()).add(pc)
 
         @pc.on("connectionstatechange")
         async def on_connectionstatechange():
@@ -54,6 +62,11 @@ class RTCManager:
             if pc.connectionState in ("failed", "closed"):
                 await pc.close()
                 self.pcs.discard(pc)
+                session_pcs = self.pcs_by_session.get(sessionid)
+                if session_pcs:
+                    session_pcs.discard(pc)
+                    if not session_pcs:
+                        self.pcs_by_session.pop(sessionid, None)
                 session_manager.remove_session(sessionid)
 
         # 添加发送轨道
@@ -84,6 +97,7 @@ class RTCManager:
         params = await request.json()
         offer = RTCSessionDescription(sdp=params["sdp"], type=params["type"])
 
+        t_start = time.monotonic()
         try:
             sessionid = await session_manager.create_session(params)
         except MaxSessionError as e:
@@ -92,10 +106,16 @@ class RTCManager:
                 content_type="application/json",
                 text=json.dumps({"code": -1, "msg": str(e)}),
             )
+        t_session = time.monotonic()
         logger.info('offer sessionid=%s', sessionid)
 
         pc = await self._create_pc_and_answer(
             session_manager.get_session(sessionid), sessionid, offer
+        )
+        t_answer = time.monotonic()
+        logger.info(
+            'offer timing sessionid=%s: session=%.2fs answer=%.2fs total=%.2fs',
+            sessionid, t_session - t_start, t_answer - t_session, t_answer - t_start,
         )
 
         return web.Response(
@@ -151,7 +171,9 @@ class RTCManager:
         """
         params = dict(request.query)
         # 客户端可通过 query param 自定义 sessionid，不传则自动生成
-        client_sid = params.pop("sessionid", None)
+        client_sid = params.pop("sessionid", None) or None
+        if client_sid is not None and not _SESSION_ID_RE.fullmatch(client_sid):
+            return web.Response(status=400, text="invalid sessionid")
 
         offer_sdp = await request.text()
         offer = RTCSessionDescription(sdp=offer_sdp, type="offer")
@@ -209,8 +231,19 @@ class RTCManager:
             RTCSessionDescription(sdp=answer_sdp, type='answer')
         )
 
+    async def close_session(self, sessionid: str):
+        """关闭某个会话的 PeerConnection（页面刷新重连、会话已迁移后清理旧连接）。"""
+        pcs = self.pcs_by_session.pop(sessionid, set())
+        for pc in list(pcs):
+            try:
+                await pc.close()
+            except Exception:
+                logger.exception("close pc for session %s failed:", sessionid)
+            self.pcs.discard(pc)
+
     async def shutdown(self):
         """关闭所有 PeerConnection"""
         coros = [pc.close() for pc in self.pcs]
         await asyncio.gather(*coros)
         self.pcs.clear()
+        self.pcs_by_session.clear()

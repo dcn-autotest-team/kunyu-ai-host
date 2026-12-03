@@ -308,4 +308,12 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[HOST] failed to register host routes: %s", e)
 
+    # 注册会议知识库 API（/api/kb/*）
+    try:
+        from server.kb_routes import setup_kb_routes
+        setup_kb_routes(app)
+        logger.info("[KB] meeting knowledge base routes enabled at /api/kb/*")
+    except Exception as e:
+        logger.warning("[KB] failed to register kb routes: %s", e)
+
     app.router.add_static('/', path='web')

@@ -58,11 +58,30 @@ class OmniTTS(BaseTTS):
         self.task_type = getattr(opt, "omni_tts_task_type", "CustomVoice")
         self.instructions = getattr(opt, "omni_tts_instructions", "")
         self.src_sr = int(getattr(opt, "omni_tts_src_sr", DEFAULT_SRC_SR))
+        # omnitts 失败时切到已验证的 kuntai 链（150→商汤→Edge），不留静音单点。
+        self.fallback = None
+        self._omni_failed = False
+        self._omni_down_until = 0.0
 
         logger.info(
             f"OmniTTS init: server={self.server_url}, "
             f"voice={self.voice}, src_sr={self.src_sr}"
         )
+        # 启动预检：服务不可达或音色未注册时大声记日志，避免“画面在动但没声”。
+        try:
+            health = requests.get(f"{self.server_url}/health", timeout=2)
+            logger.info("OmniTTS health: %s", health.status_code)
+            if health.status_code != 200:
+                logger.error("OmniTTS 服务健康检查失败: HTTP %s", health.status_code)
+            else:
+                voices = requests.get(f"{self.server_url}/v1/audio/voices", timeout=3).json()
+                names = voices.get("voices") or []
+                if names and self.voice not in names:
+                    logger.error("OmniTTS 音色未注册: %r；可用: %s", self.voice, names[:6])
+                else:
+                    logger.info("OmniTTS 音色可用: %s", self.voice)
+        except Exception as e:  # noqa: BLE001
+            logger.error("OmniTTS 服务不可达 %s: %s", self.server_url, e)
 
     # ── main entry ────────────────────────────────────────────
 
@@ -79,6 +98,12 @@ class OmniTTS(BaseTTS):
         # model = tts_cfg.get("model", self.model)
         task_type = tts_cfg.get("task_type", self.task_type)
 
+        # 冷却期内直接走兜底，避免每一句都先等一次失败。
+        if self._omni_down_until > time.time():
+            self._use_fallback(msg)
+            return
+
+        self._omni_failed = False
         self.stream_tts(
             self._synthesize(
                 text=text,
@@ -90,6 +115,19 @@ class OmniTTS(BaseTTS):
             ),
             msg,
         )
+        if self._omni_failed and self.state == State.RUNNING:
+            self._omni_down_until = time.time() + 60.0
+            self._use_fallback(msg)
+
+    def _use_fallback(self, msg: tuple[str, dict]):
+        try:
+            if self.fallback is None:
+                from .kuntai import KuntaiTTS
+                self.fallback = KuntaiTTS(self.opt, self.parent)
+                logger.warning("OmniTTS 不可用，已切到 kuntai 兜底链（150→商汤→Edge）")
+            self.fallback.txt_to_audio(msg)
+        except Exception:
+            logger.exception("OmniTTS 兜底合成失败")
 
     # ── API call ──────────────────────────────────────────────
 
@@ -136,6 +174,7 @@ class OmniTTS(BaseTTS):
 
             if res.status_code != 200:
                 logger.error("OmniTTS server error: %s", res.text)
+                self._omni_failed = True
                 return
 
             first = True
@@ -150,8 +189,10 @@ class OmniTTS(BaseTTS):
 
         except requests.exceptions.Timeout:
             logger.error("OmniTTS request timeout")
+            self._omni_failed = True
         except Exception:
             logger.exception("OmniTTS synthesize error")
+            self._omni_failed = True
 
     # ========================== 流式音频处理 ==========================
     

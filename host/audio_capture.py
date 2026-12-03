@@ -1,4 +1,5 @@
 """Meeting audio sources: Windows WASAPI loopback and WAV file feeder."""
+import os
 import threading
 import time
 
@@ -16,6 +17,16 @@ from utils.logger import logger
 SAMPLE_RATE = 16000
 FRAME_MS = 100
 FRAME_SAMPLES = SAMPLE_RATE * FRAME_MS // 1000  # 1600
+
+# 设备在 start() 里同步解析：打不开收音设备就当成启动失败，
+# 不能让主持人开场后才发现自己在对着空气开会。
+MIC_MISSING_HINT = "本机没有可用的麦克风，请在「输入源」里改选「电脑声音」"
+SPEAKER_MISSING_HINT = "没有找到可用的扬声器，采集不到电脑声音，请检查声音输出设备"
+
+
+def _resolve_error(hint, exc):
+    detail = str(exc).strip()
+    return RuntimeError(hint + ("（%s）" % detail if detail else ""))
 
 
 def pcm16(frame: np.ndarray) -> bytes:
@@ -64,26 +75,34 @@ class LoopbackCapture:
         self.device = device
         self._stop = threading.Event()
         self._thread = None
+        self._mic = None
         self.error = None
         self.frames = 0
         self.last_rms = 0.0
 
     def start(self):
+        self._mic = self._resolve_mic()
         self._thread = threading.Thread(target=self._run, name="loopback-capture", daemon=True)
         self._thread.start()
 
     def _resolve_mic(self):
-        if self.device:
-            try:
-                return sc.get_microphone(id=self.device, include_loopback=True)
-            except Exception:
-                pass
-        spk = sc.default_speaker()
-        return sc.get_microphone(id=str(spk.name), include_loopback=True)
+        try:
+            if self.device:
+                mic = sc.get_microphone(id=self.device, include_loopback=True)
+            else:
+                spk = sc.default_speaker()
+                mic = sc.get_microphone(id=str(spk.name), include_loopback=True) if spk else None
+        except Exception as e:
+            if self.device:
+                raise RuntimeError("所选电脑声音设备不可用，请点「刷新设备」后重选（%s）" % e) from e
+            raise _resolve_error(SPEAKER_MISSING_HINT, e) from e
+        if mic is None:
+            raise RuntimeError(SPEAKER_MISSING_HINT)
+        return mic
 
     def _run(self):
         try:
-            mic = self._resolve_mic()
+            mic = self._mic
             agc = _AGC()
             logger.info("Loopback capture: %s", mic.name)
             with mic.recorder(samplerate=SAMPLE_RATE, channels=1, blocksize=FRAME_SAMPLES) as rec:
@@ -111,27 +130,33 @@ class MicrophoneCapture:
         self.device = device
         self._stop = threading.Event()
         self._thread = None
+        self._mic = None
         self.error = None
         self.frames = 0
         self.last_rms = 0.0
 
     def start(self):
+        self._mic = self._resolve_mic()
         self._thread = threading.Thread(target=self._run, name="mic-capture", daemon=True)
         self._thread.start()
 
     def _resolve_mic(self):
-        if self.device:
-            try:
-                return sc.get_microphone(id=self.device, include_loopback=False)
-            except Exception:
-                pass
-        return sc.default_microphone()
+        try:
+            if self.device:
+                mic = sc.get_microphone(id=self.device, include_loopback=False)
+            else:
+                mic = sc.default_microphone()
+        except Exception as e:
+            if self.device:
+                raise RuntimeError("所选麦克风不可用，请点「刷新设备」后重选（%s）" % e) from e
+            raise _resolve_error(MIC_MISSING_HINT, e) from e
+        if mic is None:
+            raise RuntimeError(MIC_MISSING_HINT)
+        return mic
 
     def _run(self):
         try:
-            mic = self._resolve_mic()
-            if mic is None:
-                raise RuntimeError("no microphone available")
+            mic = self._mic
             agc = _AGC(target=0.4, max_gain=8.0)
             logger.info("Microphone capture: %s", mic.name)
             with mic.recorder(samplerate=SAMPLE_RATE, channels=1, blocksize=FRAME_SAMPLES) as rec:
@@ -161,11 +186,14 @@ class WavFeeder:
         self.speed = max(0.1, float(speed or 1.0))
         self._stop = threading.Event()
         self._thread = None
+        self.started_at = None
         self.completed = False
         self.error = None
         self.frames = 0
 
     def start(self):
+        if not os.path.isfile(self.path):
+            raise RuntimeError("录音文件不存在：%s" % self.path)
         self._thread = threading.Thread(target=self._run, name="wav-feeder", daemon=True)
         self._thread.start()
 
@@ -181,16 +209,20 @@ class WavFeeder:
                 data = resampy.resample(data, sr_orig=sr, sr_new=SAMPLE_RATE)
             peak = float(np.max(np.abs(data))) or 1.0
             data = data * (0.8 / peak)
+            self.started_at = time.time()
+            start = time.monotonic()
             for i in range(0, len(data), FRAME_SAMPLES):
                 if self._stop.is_set():
                     break
                 frame = data[i:i + FRAME_SAMPLES]
                 if len(frame) < FRAME_SAMPLES:
                     frame = np.pad(frame, (0, FRAME_SAMPLES - len(frame)))
+                self.last_rms = float(np.sqrt(np.mean(frame ** 2)))
                 self.on_frame(pcm16(frame))
                 self.frames += 1
                 if self.realtime:
-                    time.sleep(FRAME_MS / 1000.0 / self.speed)
+                    deadline = start + self.frames * FRAME_MS / 1000.0 / self.speed
+                    self._stop.wait(max(0, deadline - time.monotonic()))
             self.completed = True
             logger.info("WAV feeder completed: %s (%d frames)", self.path, self.frames)
         except Exception as e:

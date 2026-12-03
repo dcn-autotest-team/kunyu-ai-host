@@ -6,11 +6,12 @@
 
 ## 它做什么
 
-- 实时数字人画面与口型（MuseTalk V15，1280×698 / 25fps）
-- 商汤 `seed-tts-2.0` 流式语音合成（玲玲 / 多个合成男声可选）
-- 商汤 VAD 实时 ASR（按停顿逐句返回）
+- 实时数字人画面与口型（MuseTalk V15，1280×720 / 25fps）
+- 150 机 `vits-melo-tts-zh_en` TTS（44.1 kHz，分句合成，首小句先出声）
+- 150 机 `sensevoice-int8` ASR（能量分段，逐句返回）
 - Magpie 本地网关对话模型（默认 `npu/deepseek-v41-flash-1017-w4a8`）
 - 会议主持状态机：开场、议程推进、提问回答、打断、收尾、纪要
+- 会议资料库（轻量版本地包）：上传 PDF/Word/PPT/Markdown 后，主持人回答带「资料n」依据，答不出会明确拒答并记入纪要缺口
 - 会议大屏全屏模式（KUTAI 白色 LOGO、时钟、字幕、退出）
 - 麦克风 / 系统 loopback 两种听会输入
 
@@ -23,7 +24,7 @@
 - 商汤 API Key（以及 fde_v2 加密凭据库）
 - Magpie 网关与模型
 - 会议纪要、测试截图、录制的音视频
-- 演示用 a36 形象（社区素材，来源/授权不明，且画面带 `LiveVLLng` 水印，禁止对外使用）
+- 演示用 a36 形象（2026-12-04 已替换为本地 Z-Image Turbo 生成的专业主持人形象；形象包只放本地，不入库；对外使用前确认生成模型许可与使用范围）
 
 ## 快速开始
 
@@ -62,10 +63,28 @@ New-Item -ItemType Junction -Path "models\sd-vae" -Target "models\sd-vae-ft-mse"
 
 形象包需包含 `latents.pt`、`mask_coords.pkl`、`coords.pkl`、`full_imgs/`、`mask/`。
 
-### 3. 配置密钥与模型
+视频输出默认不叠加第三方角标；如需恢复上游 `LiveTalking` 角标，设 `LIVETALKING_WATERMARK=1`。
+
+### 3. 启动 150 语音服务（ASR/TTS）
+
+150 机的 ASR/TTS 只绑 `127.0.0.1`，本机先起 SSH 隧道：
 
 ```bash
-# 商汤 token plan 生产 key（不要把 key 写进仓库）
+ssh -N -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+  -L 18800:127.0.0.1:18800 -L 18802:127.0.0.1:18802 kuntai
+```
+
+- ASR：`http://127.0.0.1:18800/asr`（sensevoice-int8）
+- TTS：`http://127.0.0.1:18802/tts/wav`（vits-melo-tts-zh_en，44.1 kHz WAV）
+- 可选环境变量：`HOST_ASR_BACKEND=kuntai`（默认）、`HOST_ASR_URL`、`KUNTAI_TTS_URL`、`KUNTAI_TTS_SID=0`、`KUNTAI_TTS_SPEED`（语速）
+- 隧道断开后主持听不到也说不了；重跑上面的 `ssh -N` 即可。
+
+**兜底**：150 的 `/healthz` 或合成失败时，TTS 自动切商汤 `seed-tts-2.0`（60 秒冷却后再试 150）；ASR 启动健康失败或运行中请求失败自动切商汤 VAD WebSocket。商汤也不可用时，TTS 第三层切 EdgeTTS（`KUNTAI_EDGE_VOICE`，默认 `zh-CN-YunxiaNeural`），ASR 第三层切本机 funasr `/api/asr`。`GET /api/host/status` 的 `asr_backend` / `tts_backend` 显示当前实际后端，主持页状态卡显示「语音：ASR 150 · TTS 150」，降级时标红。日志关键字 `[ASR] switched to SenseTime cloud ASR`、`[ASR] switched to local funasr ASR`、`[TTS] SenseTime fallback`、`[TTS] all fallbacks failed`。商汤 key 通过 `SENSETIME_KEY_DB` / `SENSETIME_KEY_ENV` 从加密库读取。
+
+### 4. 配置密钥与模型
+
+```bash
+# 商汤 token plan 生产 key（/v1/audio/* 适配与回退用，不要把 key 写进仓库）
 set SENSETIME_API_KEY=...
 # 可选：Magpie 网关与模型
 set MAGPIE_BASE_URL=http://127.0.0.1:3425/v1
@@ -79,16 +98,16 @@ set SENSETIME_KEY_DB=D:\agent\fde_v2\code\fde_training.db
 set SENSETIME_KEY_ENV=D:\agent\fde_v2\code\.env
 ```
 
-### 4. 启动
+### 5. 启动
 
 ```powershell
 .\scripts\start_windows.ps1 -AvatarId <avatar_id> -Port 8010
 ```
 
-或手动：
+或手动（`config.yaml` 已设 `tts: kuntai`；也可以用 `--tts kuntai` 显式指定）：
 
 ```bash
-python app.py --transport webrtc --model musetalk --avatar_id <avatar_id> --listenport 8010
+python app.py --transport webrtc --model musetalk --avatar_id <avatar_id> --listenport 8010 --tts kuntai
 ```
 
 打开：
@@ -98,6 +117,52 @@ python app.py --transport webrtc --model musetalk --avatar_id <avatar_id> --list
 - 形象管理：`/avatars.html`
 - 管理后台：`/admin.html`
 - TTS 语音：`/tts/index.html`
+
+## 会议知识库（轻量版）
+
+主持页新增「会议资料」卡：上传 PDF / DOCX / PPTX / MD / TXT，或直接在「资料卡」里写关键事实；点「试问」可以在上场前验证回答和引用。
+
+- 解析：优先复用 OpenViking；未配置时用本机 `pandoc`（docx/pptx）和 `pdftotext`（pdf）。都不行时 `.md/.txt` 仍可用，资料卡始终可用。
+- 检索：纯 Python 字符二元组 BM25，会议中不查网络、不依赖 OpenViking；3 份资料通常 100–300 段，查询约 1 ms。
+- 回答：只依据检索到的片段，带 `[资料n]`；数字/日期/版本会做原文校验，资料没有就拒答。引用在页面上显示为 chip，点击可看原文；纪要新增「资料依据」「资料缺口」。
+- 隔离：每场会议一个 `meeting_id`（页面首次使用自动生成），资料目录物理隔离，接口不接受任意路径。
+
+数据位置：
+
+```text
+meeting_host/kb/<meeting_id>/
+  raw/           原始文件（sha256 去重）
+  docs/*.md      解析后的文本
+  chunks.jsonl   检索索引（纯文本，可直接查看）
+  brief.md       会议资料简报
+  meta.json      文档状态
+```
+
+配置（`.env.example` 有完整清单）：
+
+```bash
+KB_ENABLED=1
+KB_PROVIDER=local          # local（默认）/ openviking（预留的远端只读适配）
+KB_DIR=meeting_host/kb
+KB_BRIEF=1                 # 0 可跳过简报生成
+```
+
+接口：
+
+```text
+POST /api/kb/upload         # multipart: meeting_id, files[]
+GET  /api/kb/status         # ?meeting_id=
+POST /api/kb/ask            # {meeting_id, question} → answer + citations
+GET  /api/kb/chunk          # ?meeting_id=&id= 读引用原文
+POST /api/kb/manual         # {meeting_id, text} 保存资料卡并重建
+POST /api/kb/rebuild
+GET  /api/kb/metrics        # ?meeting_id= 查询耗时/拒答率
+GET  /api/kb/providers      # 可用后端
+```
+
+设计、验收门槛与升级路径见 [docs/知识库功能方案-会议助手-轻量版.md](docs/知识库功能方案-会议助手-轻量版.md)。当前限制：扫描版 PDF/图片型 PPT 不做 OCR；词面检索对同义改写可能漏召回（Recall@5 低于 85% 时按文档升级到 OpenViking 在线检索）。
+
+**扩展其他知识库**：实现 `host/kb/base.py` 的 `KBProvider` 六个方法（`status/build/retrieve/read/brief/delete`），在 `get_provider()` 注册后端名，设 `KB_PROVIDER=<name>` 即可；brain、页面、引用协议不用改。仓库已带 `openviking` 只读适配（`retrieve/read/brief`），入库仍走 OpenViking 自己的 `/api/v1/resources`，不复制它的写入能力。
 
 ## 1228 启动会
 

@@ -3,6 +3,7 @@
 ###############################################################################
 
 import asyncio
+import time
 import uuid
 from typing import Dict, Optional
 from utils.logger import logger
@@ -76,9 +77,11 @@ class SessionManager:
         self.sessions[sessionid] = None
 
         # 在线程池中构建 session（加载模型非常耗时）
+        t0 = time.monotonic()
         avatar_session = await asyncio.get_event_loop().run_in_executor(
             None, self.build_session_fn, sessionid, params
         )
+        logger.info('session %s built in %.2fs', sessionid, time.monotonic() - t0)
         self.sessions[sessionid] = avatar_session
         return sessionid
         

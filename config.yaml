@@ -10,17 +10,19 @@ r: 10
 
 # -------- Avatar Model ----------------------------------------------------------
 model: musetalk                # musetalk / wav2lip / ultralight
-avatar_id: demo_avatar         # 替换为已部署形象 ID；仓库不附带形象素材
+avatar_id: a36                 # 已部署形象 ID（本机 data/avatars/a36）；仓库不附带形象素材
 batch_size: 16
 
 # -------- Custom Actions ----------------------------------------------------------
 customvideo_config: ''
 
 # -------- TTS ----------------------------------------------------------
-tts: sensetime                 # edgetts / sensetime / gpt-sovits / cosyvoice / fishtts / tencent / doubao / indextts2 / azuretts / qwentts
-REF_FILE: zh_female_lingling_uranus_bigtts  # SenseTime voice ID (or EdgeTTS voice name)
+tts: omnitts                  # 150 Qwen3-TTS(Base, 卡2:8002) — 克隆+音色选择+流式; 回滚改成 kuntai
+REF_FILE: zh_female_ref1     # omnitts 用已注册音色名；克隆后改成你的音色
 REF_TEXT: ''                   # reference text for voice cloning (English or Chinese)
-TTS_SERVER: ''                 # TTS server URL, no trailing slash
+TTS_SERVER: 'http://192.168.41.150:8002'   # omnitts / Qwen3-TTS 服务（150 容器绑 0.0.0.0，直连；若走隧道改回 127.0.0.1:8002 并加 -L 8002）
+omni_tts_task_type: Base      # Base 权重必须用 Base（CustomVoice 不支持）
+omni_tts_language: Chinese
 
 # -------- LLM ----------------------------------------------------------
 llm_provider: magpie           # dashscope / orcarouter / magpie
@@ -28,7 +30,7 @@ llm_model: npu/deepseek-v41-flash-1017-w4a8  # group/local、group/smart-split �
 
 # -------- Transport ----------------------------------------------------------
 transport: webrtc              # rtcpush / webrtc / rtmp / virtualcam
-stun: 'stun:stun.freeswitch.org:3478'  # stun server URL
+stun: ''                       # 内网本机演示不需要 STUN；外网 STUN 会拖慢首连 5s
 push_url: ''                   # push URL for rtcpush/rtmp (not needed for webrtc/virtualcam)
-max_session: 5                 # max concurrent sessions
+max_session: 2                 # 单张 4090 只够 1 路实时；2 留重连接管余量
 listenport: 8010

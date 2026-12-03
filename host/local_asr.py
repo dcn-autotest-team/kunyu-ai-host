@@ -1,0 +1,72 @@
+"""Local funasr SenseVoice ASR over the in-process /api/asr WebSocket.
+
+Third fallback: 150 ASR -> SenseTime cloud -> local funasr. Reuses the
+KuntaiASR energy segmenter and swaps only the final transcription call.
+"""
+import io
+import json
+import os
+import threading
+import wave
+
+from websockets.sync.client import connect
+
+from host.kuntai_asr import KuntaiASR, _fix_name
+from utils.logger import logger
+
+LOCAL_ASR_WS = os.getenv("HOST_LOCAL_ASR_URL", "ws://127.0.0.1:8010/api/asr")
+CHUNK_BYTES = 3200
+
+
+class LocalASR(KuntaiASR):
+    def __init__(self, on_final, on_delta=None, on_error=None):
+        super().__init__(on_final, on_delta, on_error)
+        self.name = "ASR-local"
+        self._ws = None
+        self._ws_lock = threading.Lock()
+
+    def start(self):
+        try:
+            self._ws = connect(LOCAL_ASR_WS, max_size=None, open_timeout=5)
+        except Exception as e:
+            self.error = f"local ASR unreachable: {e}"
+            self.connected = False
+            self._ready.set()
+            logger.warning(self.error)
+            return
+        self.connected = True
+        self.error = None
+        self._worker = threading.Thread(target=self._run, name="local-asr", daemon=True)
+        self._worker.start()
+        self._ready.set()
+        logger.info("Local funasr ASR connected: %s", LOCAL_ASR_WS)
+
+    def _transcribe(self, wav: bytes) -> str:
+        with self._ws_lock:
+            if self._ws is None:
+                self._ws = connect(LOCAL_ASR_WS, max_size=None, open_timeout=5)
+            with wave.open(io.BytesIO(wav), "rb") as w:
+                pcm = w.readframes(w.getnframes())
+            self._ws.send(json.dumps({
+                "chunk_size": [5, 10, 5],
+                "wav_name": "live",
+                "is_speaking": True,
+                "mode": "2pass",
+                "itn": False,
+            }))
+            for off in range(0, len(pcm), CHUNK_BYTES):
+                self._ws.send(pcm[off:off + CHUNK_BYTES])
+            self._ws.send(json.dumps({"is_speaking": False, "mode": "2pass"}))
+            msg = self._ws.recv(timeout=30)
+        data = json.loads(msg)
+        return _fix_name((data.get("text") or "").strip())
+
+    def close(self):
+        super().close()
+        with self._ws_lock:
+            if self._ws is not None:
+                try:
+                    self._ws.close()
+                except Exception:
+                    pass
+                self._ws = None

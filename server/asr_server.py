@@ -1,147 +1,119 @@
 ###############################################################################
-#  ASR WebSocket Server — Local SenseVoice/FunASR Integration
+#  ASR WebSocket Server — Remote Qwen3-ASR (vLLM on 150, NPU 卡1:8001)
 #
-#  Resolves: https://github.com/lipku/LiveTalking/issues/604
+#  与 kunyu-ai-host 原 `server/asr_server.py` 的**唯一差别**：
+#    进程内 FunASR/SenseVoice 推理（_run_inference）换成 HTTP 调 150 上的
+#    Qwen3-ASR vLLM 服务：POST http://127.0.0.1:8001/v1/audio/transcriptions
 #
-#  This module provides a WebSocket endpoint (/api/asr) that speaks the same
-#  protocol as the external FunASR server (wss://www.funasr.com:10096/).
-#  The browser client (web/asr/main.js) can connect here instead, keeping
-#  all ASR processing local and cutting ~600ms of network + Whisper latency.
+#  WebSocket 协议、二进制分块、返回 JSON 字段（text / mode / is_final /
+#  timestamp）**一字未改**，路由注册方式也没变（routes.py 里
+#  `is_funasr_available()` 仍然返回 True，因此 /api/asr 照常挂上）。
 #
-#  Copyright (C) 2024 LiveTalking@lipku https://github.com/lipku/LiveTalking
+#  注意：Qwen3-ASR 输出**自带标点**（原 SenseVoice 无标点），前端如果有
+#  「按标点切句再送 TTS」的逻辑，会自然受益；若前端断言文本无标点，需要适配。
+#
 #  Licensed under the Apache License, Version 2.0
 ###############################################################################
 
-import json
-import time
 import io
+import json
+import os
+import time
 import asyncio
-import threading
+import wave
+
 import numpy as np
 from aiohttp import web
 
 from utils.logger import logger
 
 
-# ─── Lazy Model Loader ────────────────────────────────────────────────────
+# ─── 远端 ASR（Qwen3-ASR vLLM）配置 ──────────────────────────────────────
+ASR_URL = os.getenv("KUNTAI_ASR_URL", "http://127.0.0.1:8001").rstrip("/")
+ASR_MODEL = os.getenv("KUNTAI_ASR_MODEL", "qwen3-asr")
+ASR_LANGUAGE = os.getenv("KUNTAI_ASR_LANGUAGE", "zh")
+ASR_TIMEOUT = float(os.getenv("KUNTAI_ASR_TIMEOUT", "20") or 20)
+ASR_RETRY = int(os.getenv("KUNTAI_ASR_RETRY", "1") or 1)
 
-_sensevoice_model = None
-_sensevoice_load_lock = threading.Lock()
-_sensevoice_inference_lock = threading.Lock()
 
-
-def _load_sensevoice():
-    """
-    Load the SenseVoice model on first call (lazy singleton).
-    Concurrent first requests must share the same model initialization.
-    """
-    global _sensevoice_model
-    if _sensevoice_model is not None:
-        return _sensevoice_model
-
-    with _sensevoice_load_lock:
-        if _sensevoice_model is not None:
-            return _sensevoice_model
-
-        import torch
-        from funasr import AutoModel
-
-        device = "cuda:0" if torch.cuda.is_available() else "cpu"
-        logger.info(
-            f"[ASR] Loading SenseVoiceSmall on device='{device}' "
-            f"(first run will download ~500MB from ModelScope)..."
-        )
-
-        t0 = time.perf_counter()
-        _sensevoice_model = AutoModel(
-            model="iic/SenseVoiceSmall",
-            vad_model="fsmn-vad",
-            vad_kwargs={"max_single_segment_time": 30000},
-            device=device,
-            trust_remote_code=True,
-        )
-        elapsed = time.perf_counter() - t0
-        logger.info(
-            f"[ASR] ✅ SenseVoiceSmall ready — loaded in {elapsed:.1f}s on {device}"
-        )
-    return _sensevoice_model
+def _pcm_to_wav_bytes(audio_float32: np.ndarray, sample_rate: int) -> bytes:
+    """float32 [-1,1] -> 16-bit PCM WAV bytes（不依赖 soundfile）。"""
+    pcm = np.clip(audio_float32, -1.0, 1.0)
+    pcm16 = (pcm * 32767.0).astype(np.int16)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(int(sample_rate))
+        w.writeframes(pcm16.tobytes())
+    return buf.getvalue()
 
 
 def _run_inference(audio_float32: np.ndarray, sample_rate: int, use_itn: bool):
     """
-    Run SenseVoice inference on a float32 audio array.
+    调远端 Qwen3-ASR 转写。**阻塞式**——必须从 run_in_executor 调用。
 
-    This is a **blocking** call — always invoke from ``run_in_executor``.
-
-    Returns
-    -------
-    tuple[str, float, float]
+    签名与返回值和原 SenseVoice 实现完全一致：
         (transcribed_text, inference_ms, audio_duration_s)
     """
-    import soundfile as sf
-    from funasr.utils.postprocess_utils import rich_transcription_postprocess
+    import requests  # 项目已有依赖
 
-    model = _load_sensevoice()
+    wav_bytes = _pcm_to_wav_bytes(audio_float32, sample_rate)
+    audio_duration_s = len(audio_float32) / float(sample_rate)
 
-    # Write to in-memory WAV so funasr can read the sample rate from the header
-    wav_buf = io.BytesIO()
-    sf.write(wav_buf, audio_float32, sample_rate, format="WAV")
-    wav_buf.seek(0)
+    last_err = None
+    for attempt in range(ASR_RETRY + 1):
+        t0 = time.perf_counter()
+        try:
+            resp = requests.post(
+                f"{ASR_URL}/v1/audio/transcriptions",
+                files={"file": ("speech.wav", wav_bytes, "audio/wav")},
+                data={"model": ASR_MODEL, "language": ASR_LANGUAGE},
+                timeout=(2, ASR_TIMEOUT),
+            )
+            inference_ms = (time.perf_counter() - t0) * 1000
+            if resp.status_code != 200:
+                raise RuntimeError(f"ASR HTTP {resp.status_code}: {resp.text[:200]}")
+            payload = resp.json()
+            text = (payload.get("text") or "").strip()
+            # use_itn：Qwen3-ASR 默认已做数字/标点归一化，这里保持兼容不做额外处理
+            logger.info(
+                f"[ASR] ✅ Qwen3-ASR inference complete (远端 {ASR_URL})\n"
+                f"       ├─ Latency     : {inference_ms:>8.0f} ms\n"
+                f"       ├─ Audio length: {audio_duration_s:>8.1f} s\n"
+                f"       ├─ RTF         : {inference_ms / 1000 / max(audio_duration_s, 0.001):>8.3f}\n"
+                f"       └─ Text        : \"{text[:100]}{'…' if len(text) > 100 else ''}\""
+            )
+            return text, inference_ms, audio_duration_s
+        except Exception as e:  # noqa: BLE001
+            last_err = e
+            inference_ms = (time.perf_counter() - t0) * 1000
+            logger.warning(f"[ASR] Qwen3-ASR 调用失败(第 {attempt + 1} 次, {inference_ms:.0f}ms): {e}")
+            if attempt < ASR_RETRY:
+                time.sleep(0.3)
+    raise RuntimeError(f"Qwen3-ASR 调用失败: {last_err}")
 
-    t0 = time.perf_counter()
-    with _sensevoice_inference_lock:
-        res = model.generate(
-            input=wav_buf,
-            cache={},
-            language="auto",
-            use_itn=use_itn,
-            batch_size_s=60,
-        )
-    inference_ms = (time.perf_counter() - t0) * 1000
 
-    text = ""
-    if res and len(res) > 0 and res[0].get("text"):
-        text = rich_transcription_postprocess(res[0]["text"])
+# ─── WebSocket Handler（与原实现一致，未改动协议） ─────────────────────────
 
-    audio_duration_s = len(audio_float32) / sample_rate
-
-    logger.info(
-        f"[ASR] ✅ SenseVoice inference complete\n"
-        f"       ├─ Latency     : {inference_ms:>8.0f} ms\n"
-        f"       ├─ Audio length: {audio_duration_s:>8.1f} s\n"
-        f"       ├─ RTF         : {inference_ms / 1000 / max(audio_duration_s, 0.001):>8.3f}\n"
-        f"       └─ Text        : \"{text[:100]}{'…' if len(text) > 100 else ''}\""
-    )
-
-    return text, inference_ms, audio_duration_s
-
-
-# ─── WebSocket Handler ─────────────────────────────────────────────────────
-
-SAMPLE_RATE = 16000  # The browser client records at 16 kHz mono PCM16
+SAMPLE_RATE = 16000  # 浏览器客户端以 16 kHz 单声道 PCM16 推流
 
 
 async def asr_websocket_handler(request):
     """
-    WebSocket handler implementing the FunASR client protocol.
+    FunASR 兼容的 WebSocket 端点。
 
-    Protocol flow
-    -------------
-    1. Client opens connection
-    2. Client sends JSON config::
-
+    协议流程
+    --------
+    1. 客户端连上
+    2. 发 JSON 配置::
            {"chunk_size":[5,10,5], "wav_name":"h5",
             "is_speaking":true, "mode":"2pass", "itn":false, ...}
-
-    3. Client streams binary PCM16 audio chunks (960 bytes = 60 ms @ 16 kHz)
-    4. Client sends stop signal::
-
+    3. 发二进制 PCM16（960 字节 = 60 ms @ 16 kHz）
+    4. 发停说信号::
            {"is_speaking":false, ...}
-
-    5. Server responds with transcription::
-
-           {"text":"hello world", "mode":"2pass-offline",
-            "is_final":true, "timestamp":null}
+    5. 服务端回::
+           {"text":"...", "mode":"2pass-offline", "is_final":true, "timestamp":null}
     """
     ws = web.WebSocketResponse()
     await ws.prepare(request)
@@ -164,7 +136,6 @@ async def asr_websocket_handler(request):
                     continue
 
                 if data.get("is_speaking") is True:
-                    # ── Session start ──────────────────────────────────
                     config = data
                     audio_buffer = bytearray()
                     chunks_received = 0
@@ -177,9 +148,8 @@ async def asr_websocket_handler(request):
                     )
 
                 elif data.get("is_speaking") is False:
-                    # ── End of speech → run inference ──────────────────
                     buf_bytes = len(audio_buffer)
-                    audio_seconds = buf_bytes / (SAMPLE_RATE * 2)  # 2 bytes per int16
+                    audio_seconds = buf_bytes / (SAMPLE_RATE * 2)
                     session_elapsed = time.perf_counter() - session_start
 
                     logger.info(
@@ -190,7 +160,7 @@ async def asr_websocket_handler(request):
                         f"session wall time {session_elapsed:.1f}s"
                     )
 
-                    if buf_bytes < 640:  # < 20 ms of audio — skip
+                    if buf_bytes < 640:  # < 20 ms — skip
                         logger.warning("[ASR] Audio too short (< 20ms), returning empty")
                         await ws.send_str(json.dumps({
                             "text": "",
@@ -200,18 +170,15 @@ async def asr_websocket_handler(request):
                         }))
                         continue
 
-                    # Ensure even number of bytes for int16 conversion
                     if buf_bytes % 2 != 0:
                         logger.warning(f"[ASR] Odd number of bytes received ({buf_bytes}), dropping incomplete sample")
                         audio_buffer = audio_buffer[:-1]
                         buf_bytes -= 1
 
-                    # Convert PCM16 → float32 in [-1, 1]
                     audio_int16 = np.frombuffer(bytes(audio_buffer), dtype=np.int16)
                     audio_float32 = audio_int16.astype(np.float32) / 32768.0
                     use_itn = config.get("itn", False)
 
-                    # Offload blocking inference to a thread
                     loop = asyncio.get_event_loop()
                     try:
                         text, inference_ms, audio_dur = await loop.run_in_executor(
@@ -225,12 +192,8 @@ async def asr_websocket_handler(request):
                         logger.exception(f"[ASR] ❌ Inference failed: {e}")
                         text = ""
 
-                    # Map the client mode to the response mode the frontend expects
                     mode = config.get("mode", "offline")
-                    if mode == "2pass":
-                        response_mode = "2pass-offline"
-                    else:
-                        response_mode = mode  # "online" or "offline"
+                    response_mode = "2pass-offline" if mode == "2pass" else mode
 
                     await ws.send_str(json.dumps({
                         "text": text,
@@ -256,12 +219,28 @@ async def asr_websocket_handler(request):
     return ws
 
 
-# ─── Availability Check ───────────────────────────────────────────────────
+# ─── 可用性检查（routes.py 用它决定是否挂载 /api/asr） ─────────────────────
 
 def is_funasr_available() -> bool:
-    """Return True if the ``funasr`` package is importable."""
+    """名字保持兼容（routes.py 调用它就是决定挂不挂 /api/asr）。
+
+    现在后端是远端 Qwen3-ASR vLLM，不再需要 funasr 包；这里只检查
+    requests 是否可用，并把远端可达性留给运行时（不可达时本会话转写为空，
+    与原 SenseVoice 失败路径行为一致，不会打挂整个网关）。
+    """
     try:
-        import funasr  # noqa: F401
+        import requests  # noqa: F401
         return True
     except ImportError:
+        logger.error("[ASR] requests 未安装，无法调用远端 Qwen3-ASR")
         return False
+
+
+def remote_health() -> dict:
+    """给运维用的自检：远端 Qwen3-ASR 是否健康（不影响 WebSocket 协议）。"""
+    import requests
+    try:
+        r = requests.get(f"{ASR_URL}/health", timeout=2)
+        return {"ok": r.status_code == 200, "code": r.status_code, "url": ASR_URL}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "code": 0, "url": ASR_URL, "error": str(e)[:120]}

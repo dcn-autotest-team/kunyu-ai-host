@@ -15,27 +15,19 @@
 #  limitations under the License.
 ###############################################################################
 
-# server.py
-from flask import Flask, render_template,send_from_directory,request, jsonify
-#from flask_sockets import Sockets
-import base64
 import json
-#import gevent
-#from gevent import pywsgi
-#from geventwebsocket.handler import WebSocketHandler
-import re
 import os
-import numpy as np
+
+# .env 必须在任何本地模块导入前加载：utils/sensetime.py、llm.py、tts/kuntai.py
+# 都在模块导入时读取环境变量，晚加载会让密钥/URL 回退成默认值。
+from dotenv import load_dotenv
+load_dotenv()
+
 from threading import Thread,Event
-#import multiprocessing
 import torch.multiprocessing as mp
 
 from aiohttp import web
-import aiohttp
 import aiohttp_cors
-from aiortc import RTCPeerConnection, RTCSessionDescription,RTCIceServer,RTCConfiguration
-from aiortc.rtcrtpsender import RTCRtpSender
-from server.webrtc import HumanPlayer
 from avatars.base_avatar import BaseAvatar
 from llm import llm_response
 import registry
@@ -43,21 +35,9 @@ from server.routes import setup_routes
 from server.rtc_manager import RTCManager
 from server.session_manager import session_manager
 
-import argparse
-import random
-import shutil
 import asyncio
-import torch
-from io import BytesIO
-from typing import Dict
 from utils.logger import logger
 import copy
-import gc
-from dotenv import load_dotenv
-
-
-app = Flask(__name__)
-#sockets = Sockets(app)
 opt = None
 model = None
 global_avatars = {} # avatar_id: payload
@@ -66,12 +46,6 @@ global_avatars = {} # avatar_id: payload
 #####webrtc###############################
 # rtc_manager replaces the old pcs set and duplicate offer handlers.
 rtc_manager = None
-
-def randN(N)->int:
-    '''生成长度为 N的随机数 '''
-    min = pow(10, N - 1)
-    max = pow(10, N)
-    return random.randint(min, max - 1)
 
 def build_avatar_session(sessionid:str, params:dict)->BaseAvatar:
     opt_this = copy.deepcopy(opt)
@@ -126,6 +100,13 @@ def main():
     # 解析命令行参数
     from config import parse_args
     opt = parse_args()
+
+    # 让 /api/host/status 如实上报主 TTS 插件（kuntai 内部降级链仍由它自己报）
+    try:
+        from host.runner import runner as host_runner
+        host_runner.set_tts_plugin(opt.tts)
+    except Exception:
+        pass
 
     # 初始化管理数据库（形象管理）
     from server import admin_db
@@ -226,22 +207,11 @@ def main():
                     push_url = opt.push_url+str(k)
                 loop.run_until_complete(rtc_manager.handle_rtcpush(push_url, str(k)))
         loop.run_forever()    
-    #Thread(target=run_server, args=(web.AppRunner(appasync),)).start()
     run_server(web.AppRunner(appasync))
 
-    #app.on_shutdown.append(on_shutdown)
-    #app.router.add_post("/offer", offer)
 
-    # print('start websocket server')
-    # server = pywsgi.WSGIServer(('0.0.0.0', 8000), app, handler_class=WebSocketHandler)
-    # server.serve_forever()
-
-
-# os.environ['MKL_SERVICE_FORCE_INTEL'] = '1'
-# os.environ['MULTIPROCESSING_METHOD'] = 'forkserver'                                                    
 if __name__ == '__main__':
     mp.set_start_method('spawn')
-    load_dotenv()  # Load environment variables from .env file, if it exists
     main()
     
     

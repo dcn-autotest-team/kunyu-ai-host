@@ -72,11 +72,18 @@ def parse_args():
 
     # ─── TTS ───────────────────────────────────────────────────────────
     parser.add_argument('--tts', type=str, default='edgetts',
-                        help="tts plugin: edgetts/sensetime/gpt-sovits/cosyvoice/fishtts/tencent/doubao/indextts2/azuretts/qwentts")
+                        help="tts plugin: edgetts/sensetime/gpt-sovits/xtts/tencent/doubao/azuretts/qwentts/omnitts")
     parser.add_argument('--REF_FILE', type=str, default="zh-CN-YunxiaNeural",
                         help="参考文件名或语音模型ID")
     parser.add_argument('--REF_TEXT', type=str, default=None)
     parser.add_argument('--TTS_SERVER', type=str, default='http://127.0.0.1:9880')
+    # vLLM Omni TTS (--tts omnitts)：Qwen3-TTS 的 Base 权重不支持 CustomVoice，
+    # 必须显式用 Base + 已注册音色（POST /v1/audio/voices 注册，合成时 voice=<name>）
+    parser.add_argument('--omni_tts_task_type', type=str, default='Base',
+                        help='vLLM Omni TTS task type: CustomVoice / VoiceDesign / Base(clone)')
+    parser.add_argument('--omni_tts_language', type=str, default='Auto')
+    parser.add_argument('--omni_tts_format', type=str, default='wav')
+    parser.add_argument('--omni_tts_src_sr', type=int, default=24000)
 
     # ─── LLM ──────────────────────────────────────────────────────────
     parser.add_argument('--llm_provider', type=str, default='dashscope',

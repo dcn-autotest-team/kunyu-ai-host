@@ -1,10 +1,10 @@
+"""Remote Qwen3-ASR adapter: WAV packaging, request contract, retry and health."""
 import importlib.util
+import io
 import sys
-import threading
-import time
 import types
 import unittest
-from concurrent.futures import ThreadPoolExecutor
+import wave
 from pathlib import Path
 from unittest.mock import patch
 
@@ -26,125 +26,121 @@ class FakeLogger:
         pass
 
 
-def load_asr_server(auto_model):
+def load_asr_server():
+    """Import server/asr_server.py with a silent logger (no repo log files)."""
     fake_utils = types.ModuleType("utils")
     fake_logger_module = types.ModuleType("utils.logger")
     fake_logger_module.logger = FakeLogger()
-
-    fake_aiohttp = types.ModuleType("aiohttp")
-    fake_aiohttp.web = types.SimpleNamespace(
-        WebSocketResponse=object,
-        WSMsgType=types.SimpleNamespace(
-            TEXT="TEXT",
-            BINARY="BINARY",
-            ERROR="ERROR",
-            CLOSE="CLOSE",
-        ),
-    )
-
-    fake_torch = types.ModuleType("torch")
-    fake_torch.cuda = types.SimpleNamespace(is_available=lambda: False)
-
-    fake_funasr = types.ModuleType("funasr")
-    fake_funasr.AutoModel = auto_model
-    fake_funasr_utils = types.ModuleType("funasr.utils")
-    fake_postprocess = types.ModuleType("funasr.utils.postprocess_utils")
-    fake_postprocess.rich_transcription_postprocess = lambda text: text
-
-    fake_soundfile = types.ModuleType("soundfile")
-    fake_soundfile.write = lambda *args, **kwargs: None
-
-    injected_modules = {
-        "utils": fake_utils,
-        "utils.logger": fake_logger_module,
-        "aiohttp": fake_aiohttp,
-        "torch": fake_torch,
-        "funasr": fake_funasr,
-        "funasr.utils": fake_funasr_utils,
-        "funasr.utils.postprocess_utils": fake_postprocess,
-        "soundfile": fake_soundfile,
-    }
-    module_name = f"asr_server_under_test_{time.time_ns()}"
+    module_name = f"asr_server_under_test_{id(object())}"
     spec = importlib.util.spec_from_file_location(module_name, MODULE_PATH)
     module = importlib.util.module_from_spec(spec)
-    with patch.dict(sys.modules, injected_modules):
+    with patch.dict(sys.modules, {"utils": fake_utils, "utils.logger": fake_logger_module}):
         spec.loader.exec_module(module)
-    return module, injected_modules
+    return module
 
 
-class ASRServerConcurrencyTestCase(unittest.TestCase):
-    def test_lazy_model_load_constructs_one_model_across_threads(self):
-        constructor_started = threading.Event()
-        release_constructor = threading.Event()
-        constructor_calls = []
-        calls_lock = threading.Lock()
+class FakeResponse:
+    def __init__(self, status_code=200, payload=None, text=""):
+        self.status_code = status_code
+        self._payload = payload or {}
+        self.text = text
 
-        class FakeModel:
-            pass
+    def json(self):
+        return self._payload
 
-        def auto_model(**options):
-            with calls_lock:
-                constructor_calls.append(options)
-                constructor_started.set()
-            release_constructor.wait(timeout=2)
-            return FakeModel()
 
-        module, injected_modules = load_asr_server(auto_model)
-        with patch.dict(sys.modules, injected_modules):
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                first = pool.submit(module._load_sensevoice)
-                self.assertTrue(constructor_started.wait(timeout=1))
-                second = pool.submit(module._load_sensevoice)
-                try:
-                    time.sleep(0.1)
-                    self.assertEqual(len(constructor_calls), 1)
-                finally:
-                    release_constructor.set()
+class FakeRequests(types.ModuleType):
+    def __init__(self, responses):
+        super().__init__("requests")
+        self.responses = list(responses)
+        self.calls = []
 
-                first_model = first.result(timeout=2)
-                second_model = second.result(timeout=2)
+    def post(self, url, **kwargs):
+        self.calls.append((url, kwargs))
+        item = self.responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
 
-        self.assertIs(first_model, second_model)
+    def get(self, url, **kwargs):
+        self.calls.append((url, kwargs))
+        item = self.responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
 
-    def test_shared_model_generate_is_serialized_across_threads(self):
-        first_generate_entered = threading.Event()
-        second_generate_entered = threading.Event()
-        release_generate = threading.Event()
-        state_lock = threading.Lock()
-        active_calls = 0
 
-        class FakeModel:
-            def generate(self, **options):
-                nonlocal active_calls
-                with state_lock:
-                    active_calls += 1
-                    if active_calls == 1:
-                        first_generate_entered.set()
-                    else:
-                        second_generate_entered.set()
-                try:
-                    release_generate.wait(timeout=2)
-                    return [{"text": "ok"}]
-                finally:
-                    with state_lock:
-                        active_calls -= 1
-
-        module, injected_modules = load_asr_server(lambda **options: FakeModel())
-        module._sensevoice_model = FakeModel()
+class PcmToWavTest(unittest.TestCase):
+    def test_pcm_to_wav_keeps_rate_and_length(self):
+        module = load_asr_server()
         audio = np.zeros(1600, dtype=np.float32)
+        data = module._pcm_to_wav_bytes(audio, 16000)
+        with wave.open(io.BytesIO(data), "rb") as w:
+            self.assertEqual(w.getnchannels(), 1)
+            self.assertEqual(w.getsampwidth(), 2)
+            self.assertEqual(w.getframerate(), 16000)
+            self.assertEqual(w.getnframes(), 1600)
 
-        with patch.dict(sys.modules, injected_modules):
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                first = pool.submit(module._run_inference, audio, 16000, False)
-                self.assertTrue(first_generate_entered.wait(timeout=1))
-                second = pool.submit(module._run_inference, audio, 16000, False)
-                try:
-                    self.assertFalse(second_generate_entered.wait(timeout=0.2))
-                finally:
-                    release_generate.set()
 
-                first.result(timeout=2)
-                second.result(timeout=2)
+class RemoteInferenceTest(unittest.TestCase):
+    def test_success_returns_text_latency_and_duration(self):
+        module = load_asr_server()
+        fake = FakeRequests([FakeResponse(payload={"text": "  你好，鲲语。  "})])
+        audio = np.zeros(1600, dtype=np.float32)
+        with patch.dict(sys.modules, {"requests": fake}):
+            text, inference_ms, duration = module._run_inference(audio, 16000, True)
+
+        self.assertEqual(text, "你好，鲲语。")
+        self.assertGreaterEqual(inference_ms, 0)
+        self.assertAlmostEqual(duration, 0.1)
+        url, kwargs = fake.calls[0]
+        self.assertTrue(url.endswith("/v1/audio/transcriptions"))
+        self.assertEqual(kwargs["data"]["model"], module.ASR_MODEL)
+        self.assertEqual(kwargs["data"]["language"], module.ASR_LANGUAGE)
+        self.assertEqual(kwargs["files"]["file"][0], "speech.wav")
+
+    def test_retry_then_success(self):
+        module = load_asr_server()
+        fake = FakeRequests([RuntimeError("down"), FakeResponse(payload={"text": "ok"})])
+        audio = np.zeros(1600, dtype=np.float32)
+        with patch.dict(sys.modules, {"requests": fake}):
+            text, _, _ = module._run_inference(audio, 16000, False)
+        self.assertEqual(text, "ok")
+        self.assertEqual(len(fake.calls), 2)
+
+    def test_persistent_failure_raises_after_retries(self):
+        module = load_asr_server()
+        fake = FakeRequests([RuntimeError("down")] * (module.ASR_RETRY + 1))
+        audio = np.zeros(1600, dtype=np.float32)
+        with patch.dict(sys.modules, {"requests": fake}):
+            with self.assertRaises(RuntimeError):
+                module._run_inference(audio, 16000, False)
+        self.assertEqual(len(fake.calls), module.ASR_RETRY + 1)
+
+    def test_non_200_is_retried_and_reported(self):
+        module = load_asr_server()
+        fake = FakeRequests([FakeResponse(status_code=503, text="busy")] * (module.ASR_RETRY + 1))
+        audio = np.zeros(1600, dtype=np.float32)
+        with patch.dict(sys.modules, {"requests": fake}):
+            with self.assertRaises(RuntimeError):
+                module._run_inference(audio, 16000, False)
+        self.assertEqual(len(fake.calls), module.ASR_RETRY + 1)
+
+
+class RemoteHealthTest(unittest.TestCase):
+    def test_health_ok(self):
+        module = load_asr_server()
+        fake = FakeRequests([FakeResponse(status_code=200)])
+        with patch.dict(sys.modules, {"requests": fake}):
+            self.assertTrue(module.remote_health()["ok"])
+
+    def test_health_failure_is_reported_not_raised(self):
+        module = load_asr_server()
+        fake = FakeRequests([RuntimeError("down")])
+        with patch.dict(sys.modules, {"requests": fake}):
+            result = module.remote_health()
+        self.assertFalse(result["ok"])
+        self.assertIn("error", result)
 
 
 if __name__ == "__main__":

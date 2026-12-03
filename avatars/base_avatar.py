@@ -89,6 +89,7 @@ class BaseAvatar:
         _tts_modules = {
             'edgetts': 'tts.edge',
             'sensetime': 'tts.sensetime',
+            'kuntai': 'tts.kuntai',
             'gpt-sovits': 'tts.sovits',
             'xtts': 'tts.xtts',
             # 'cosyvoice': 'tts.cosyvoice',
@@ -283,8 +284,16 @@ class BaseAvatar:
         temp_aac = f"temp{self.opt.sessionid}.aac"
         temp_mp4 = f"temp{self.opt.sessionid}.mp4"
         
-        cmd_combine_audio = f"ffmpeg -y -i {temp_aac} -i {temp_mp4} -c:v copy -c:a copy {output_file}"
-        os.system(cmd_combine_audio)
+        cmd_combine_audio = [
+            "ffmpeg", "-y", "-i", temp_aac, "-i", temp_mp4,
+            "-c:v", "copy", "-c:a", "copy", output_file,
+        ]
+        try:
+            ret = subprocess.run(cmd_combine_audio, shell=False)
+            if ret.returncode != 0:
+                logger.error("ffmpeg combine failed: returncode=%s", ret.returncode)
+        except Exception as e:
+            logger.error("ffmpeg combine error: %s", e)
         
         # 删除临时文件
         try:
@@ -447,7 +456,9 @@ class BaseAvatar:
                 else:
                     combine_frame = current_frame
 
-            cv2.putText(combine_frame, "LiveTalking", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.3, (128,128,128), 1)
+            # 上游 LiveTalking 角标默认关闭，避免对外演示带第三方项目名；需要时设 LIVETALKING_WATERMARK=1。
+            if os.environ.get("LIVETALKING_WATERMARK", "0") == "1":
+                cv2.putText(combine_frame, "LiveTalking", (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.3, (128,128,128), 1)
             
             # 使用统一输出接口推送视频帧
             self.output.push_video_frame(combine_frame)

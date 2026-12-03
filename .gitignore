@@ -4,6 +4,12 @@ __pycache__/
 *.egg-info/
 .venv/
 venv/
+*.bak
+*.bak-*
+*.orig
+.pytest_cache/
+.coverage
+htmlcov/
 
 # 模型与形象：不提交
 models/*
@@ -22,6 +28,8 @@ data/*.db
 *.mp4
 *.mp3
 *.wav
+!web/baseline/meeting.wav
+web/baseline/local/
 *.aac
 *.flac
 temp*.mp4
@@ -37,6 +45,8 @@ host_status.json
 # 会议数据
 meeting_host/minutes/
 meeting_host/tmp/
+meeting_host/kb/
+evidence/
 
 # 日志与临时
 *.log
@@ -48,6 +58,7 @@ tmp/
 # 凭据
 .env
 .env.*
+!.env.example
 *.key
 *.pem
 credentials.json
