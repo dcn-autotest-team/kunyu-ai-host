@@ -197,6 +197,82 @@ class FallbackTest(unittest.TestCase):
             second.close()
 
 
+class MinutesLifecycleTest(unittest.TestCase):
+    def test_finalization_timeout_does_not_publish_a_partial_snapshot(self):
+        llm = FakeLLM([_payload([])], delay=5)
+        llm.release.clear()
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = _engine(tmp, llm=llm, llm_enabled=True)
+            _ingest(engine, [(1, "我们决定周五上线")])
+            engine.finalize_timeout = 0.05
+            try:
+                result = engine.write_minutes()
+                self.assertTrue(llm.entered.is_set())
+                self.assertFalse(result["ok"])
+                self.assertFalse(engine.markdown_path.exists())
+                self.assertEqual(engine.store.load_minutes(), {})
+            finally:
+                llm.release.set()
+                engine._worker.join(2)
+
+    def test_transient_append_failure_keeps_extraction_alive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = _engine(tmp, llm_enabled=False)
+            real = engine.store.append_turn
+            calls = {"n": 0}
+
+            def flaky(turn):
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    raise RuntimeError("database is locked")
+                return real(turn)
+
+            with mock.patch.object(engine.store, "append_turn", new=flaky):
+                _ingest(engine, [(1, "我们决定周五上线"), (2, "风险是联调可能来不及")])
+                self.assertTrue(engine.flush_item("test", wait=True))
+                result = engine.write_minutes()
+                self.assertTrue(result["ok"], result)
+                self.assertEqual(engine._worker_error, "")
+                self.assertEqual(len(engine.turns), 2)
+                self.assertTrue(engine.markdown_path.exists())
+            engine.close()
+
+    def test_finalization_timeout_can_be_retried(self):
+        llm = FakeLLM([_payload([])], delay=5)
+        llm.release.clear()
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = _engine(tmp, llm=llm, llm_enabled=True)
+            _ingest(engine, [(1, "我们决定周五上线")])
+            engine.finalize_timeout = 0.05
+            try:
+                first = engine.write_minutes()
+                self.assertFalse(first["ok"])
+                self.assertFalse(engine._closed)
+                llm.release.set()
+                self.assertTrue(engine._finalize_event.wait(3))
+                self.assertTrue(engine.finalize())
+                second = engine.write_minutes()
+                self.assertTrue(second["ok"], second)
+                self.assertTrue(engine.markdown_path.exists())
+            finally:
+                llm.release.set()
+                engine.close()
+
+    def test_recovery_replays_unprocessed_turns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first = _engine(tmp, llm_enabled=False)
+            _ingest(first, [(1, "我们决定周五上线")])
+            first.close()
+
+            resumed = MinutesEngine(root=tmp, session_dir=first.store.session_dir, llm_enabled=False)
+            _ingest(resumed, [(2, "我们决定周六评审")])
+            self.assertTrue(resumed.finalize())
+            # turn_id 是标识符，库里按 TEXT 存，读回即字符串
+            self.assertEqual([t["turn_id"] for t in resumed.store.load_turns()], ["1", "2"])
+            self.assertEqual(resumed.store.load_ledger()["processed_turns"], 2)
+            resumed.close()
+
+
 class BrainIntegrationTest(unittest.TestCase):
     def test_host_init_mounts_engine(self):
         with tempfile.TemporaryDirectory(prefix="minutes-") as tmp:
@@ -288,6 +364,24 @@ class BrainIntegrationTest(unittest.TestCase):
                 self.assertIn("## 资料依据", text)
                 self.assertIn("## 资料缺口", text)
                 self.assertIn("结论与待办", text)
+
+    def test_stop_twice_is_idempotent_and_writes_one_minutes_file(self):
+        with tempfile.TemporaryDirectory(prefix="minutes-") as tmp, \
+                mock.patch("host.brain.MINUTES_DIR", Path(tmp)), \
+                mock.patch.dict("os.environ", {"HOST_MINUTES_LLM": "0", "KB_ENABLED": "0"}):
+            brain = MeetingHost("sid", [{"title": "项目进展", "minutes": 5}], meeting_id="m1")
+            brain._post = lambda *args, **kwargs: None
+            brain._wait_speaking_done = lambda sid, timeout=60: None
+            brain.start()
+            brain.on_final("我们决定周五上线")
+            brain.stop()
+            first = brain.minutes_path
+            brain.stop()
+            files = list(Path(tmp).glob("*.md"))
+            self.assertEqual(len(files), 1)
+            self.assertEqual(brain.minutes_path, first)
+            self.assertEqual(Path(first).resolve(), files[0].resolve())
+            self.assertEqual(brain.state, "closed")
 
 
 if __name__ == "__main__":

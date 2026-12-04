@@ -1,129 +1,660 @@
-"""Disk layout for one meeting's minutes (L0-L3), crash-tolerant and recoverable.
+"""SQLite persistence for meetings and minutes (L0-L3).
 
-meeting_host/minutes/
-  <stamp>.md                    # L3 published Markdown (legacy page reads this)
-  <stamp>-structured/
-    turns.jsonl                 # L0 append-only finals
-    ledger.json                 # L1 decision/action/risk/issue/open_question
-    summaries.json              # L2 rolling per-agenda summaries
-    minutes.json                # L3 structured snapshot
-    minutes.md                  # L3 copy inside the session directory
+One database file holds every meeting run; JSON/JSONL side files are gone.
+
+meeting_host/minutes/meetings.db
+  meetings          # 会议信息: 一次运行一行（meeting_key=session 目录名）
+  minutes_turns     # L0 append-only finals (one row per turn)
+  minutes_items     # L1 decision/action/risk/issue/open_question
+  minutes_summaries # L2 rolling per-agenda summaries
+  minutes_docs      # L3 structured snapshot + rendered Markdown
+  kb_queries        # in-meeting KB questions (keyed by client meeting_id)
+
+Why two keys: `meeting_id` comes from the browser/localStorage and is reused
+across every meeting of one client, while `meeting_key` is the session stamp
+and identifies exactly one run. Minutes hang off `meeting_key`; the KB keeps
+`meeting_id` so a client's资料 and 历史 questions stay together.
+
+The rendered Markdown is still exported next to the database as a delivery
+artifact; it is a projection of minutes_docs, not the source of truth.
 """
 import json
 import os
+import sqlite3
+import tempfile
 import threading
 from datetime import datetime
 from pathlib import Path
 
 from utils.logger import logger
 
+DB_NAME = "meetings.db"
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS meetings (
+    meeting_key     TEXT PRIMARY KEY,
+    meeting_id      TEXT NOT NULL DEFAULT '',
+    title           TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL DEFAULT 'live',
+    started_at      TEXT,
+    ended_at        TEXT,
+    agenda_json     TEXT NOT NULL DEFAULT '[]',
+    meta_json       TEXT NOT NULL DEFAULT '{}',
+    processed_turns INTEGER NOT NULL DEFAULT 0,
+    session_dir     TEXT NOT NULL DEFAULT '',
+    created_at      TEXT,
+    updated_at      TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_meetings_client ON meetings(meeting_id, updated_at);
+CREATE TABLE IF NOT EXISTS minutes_turns (
+    meeting_key  TEXT NOT NULL,
+    seq          INTEGER NOT NULL,
+    turn_id      TEXT NOT NULL,
+    t            REAL,
+    text         TEXT NOT NULL DEFAULT '',
+    agenda_index INTEGER NOT NULL DEFAULT 0,
+    agenda_title TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (meeting_key, seq),
+    UNIQUE (meeting_key, turn_id)
+);
+CREATE TABLE IF NOT EXISTS minutes_items (
+    meeting_key   TEXT NOT NULL,
+    item_id       TEXT NOT NULL,
+    type          TEXT NOT NULL DEFAULT '',
+    text          TEXT NOT NULL DEFAULT '',
+    owner         TEXT NOT NULL DEFAULT '',
+    due           TEXT NOT NULL DEFAULT '',
+    due_iso       TEXT NOT NULL DEFAULT '',
+    due_unparsed  INTEGER NOT NULL DEFAULT 0,
+    agenda_index  INTEGER NOT NULL DEFAULT 0,
+    evidence_json TEXT NOT NULL DEFAULT '[]',
+    raw_json      TEXT NOT NULL DEFAULT '{}',
+    updated_at    TEXT,
+    PRIMARY KEY (meeting_key, item_id)
+);
+CREATE TABLE IF NOT EXISTS minutes_summaries (
+    meeting_key  TEXT NOT NULL,
+    agenda_index INTEGER NOT NULL,
+    title        TEXT NOT NULL DEFAULT '',
+    summary      TEXT NOT NULL DEFAULT '',
+    counts_json  TEXT NOT NULL DEFAULT '{}',
+    updated_at   TEXT,
+    PRIMARY KEY (meeting_key, agenda_index)
+);
+CREATE TABLE IF NOT EXISTS minutes_docs (
+    meeting_key  TEXT PRIMARY KEY,
+    doc_json     TEXT NOT NULL DEFAULT '{}',
+    markdown     TEXT NOT NULL DEFAULT '',
+    md_name      TEXT NOT NULL DEFAULT '',
+    generated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS kb_queries (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    meeting_id   TEXT NOT NULL,
+    ts           TEXT,
+    query        TEXT NOT NULL DEFAULT '',
+    top_k        INTEGER NOT NULL DEFAULT 0,
+    latency_ms   INTEGER NOT NULL DEFAULT 0,
+    refused      INTEGER NOT NULL DEFAULT 0,
+    record_json  TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_minutes_turns_key ON minutes_turns(meeting_key, seq);
+CREATE INDEX IF NOT EXISTS idx_kb_queries_meeting ON kb_queries(meeting_id, id);
+CREATE TRIGGER IF NOT EXISTS normalize_meeting_ended_at
+AFTER UPDATE OF ended_at ON meetings
+WHEN NEW.ended_at GLOB '[0-9]*' AND NEW.ended_at NOT LIKE '%-%'
+BEGIN
+    UPDATE meetings SET ended_at=strftime(
+        '%Y-%m-%dT%H:%M:%S', CAST(NEW.ended_at AS REAL), 'unixepoch', 'localtime'
+    ) WHERE meeting_key=NEW.meeting_key;
+END;
+"""
+
+
+def meeting_db_path(root=None) -> Path:
+    """`MEETING_DB` wins; otherwise <minutes root>/meetings.db."""
+    env = os.getenv("MEETING_DB")
+    if env:
+        return Path(env)
+    base = Path(root or os.getenv("HOST_MINUTES_DIR", "meeting_host/minutes"))
+    return base / DB_NAME
+
+
+def connect(db_path) -> sqlite3.Connection:
+    conn = sqlite3.connect(str(db_path), timeout=5.0, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=5000")
+    return conn
+
+
+def init_db(db_path) -> None:
+    path = Path(db_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = connect(path)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        conn.executescript(_SCHEMA)
+        # 旧版本把 ended_at 写成 Unix 时间戳字符串，和 ISO 时间混在一起后
+        # 列表无法按时间排序，纪要抽屉会把新会议排到旧会议后面。
+        conn.execute(
+            "UPDATE meetings SET ended_at="
+            "strftime('%Y-%m-%dT%H:%M:%S', CAST(ended_at AS REAL), 'unixepoch', 'localtime') "
+            "WHERE ended_at GLOB '[0-9]*' AND ended_at NOT LIKE '%-%'"
+        )
+    finally:
+        conn.close()
+
+
+_INITED = set()
+_INIT_LOCK = threading.Lock()
+
+
+def _db(db_path=None) -> Path:
+    """Resolve the database path and make sure its schema exists."""
+    path = Path(db_path) if db_path else meeting_db_path()
+    key = str(path)
+    with _INIT_LOCK:
+        if key not in _INITED:
+            init_db(path)
+            _INITED.add(key)
+    return path
+
 
 def atomic_write(path, text):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=path.parent, delete=False
+    ) as fh:
+        tmp = Path(fh.name)
+        try:
+            fh.write(text)
+            fh.close()
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
+def now_iso():
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def iso_time(value=None):
+    """统一成 ISO 时间串；接受 datetime、Unix 时间戳或其字符串形式。"""
+    if value is None or value == "":
+        return now_iso()
+    if isinstance(value, datetime):
+        return value.isoformat(timespec="seconds")
+    try:
+        if isinstance(value, (int, float)):
+            return datetime.fromtimestamp(value).isoformat(timespec="seconds")
+        text = str(value).strip()
+        if text.replace(".", "", 1).isdigit():
+            return datetime.fromtimestamp(float(text)).isoformat(timespec="seconds")
+        return datetime.fromisoformat(text).isoformat(timespec="seconds")
+    except (TypeError, ValueError, OSError, OverflowError):
+        return now_iso()
+
+
+def _json_load(value, default):
+    try:
+        data = json.loads(value or "")
+    except (TypeError, ValueError):
+        return default
+    return data if isinstance(data, type(default)) else default
+
+
+# ── meeting registry ─────────────────────────────────────────────
+
+def touch_meeting(meeting_key, meeting_id="", agenda=None, status="live",
+                  started_at=None, db_path=None, session_dir=None):
+    """Create the run's row on first use; never reopens or rewrites a finished run."""
+    conn = connect(_db(db_path))
+    try:
+        conn.execute(
+            "INSERT INTO meetings (meeting_key, meeting_id, title, status, started_at, "
+            "agenda_json, session_dir, created_at, updated_at) VALUES (?,?, '', ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(meeting_key) DO UPDATE SET "
+            "status=CASE WHEN meetings.status='closed' THEN meetings.status ELSE excluded.status END, "
+            "started_at=COALESCE(meetings.started_at, excluded.started_at), "
+            "meeting_id=CASE WHEN excluded.meeting_id<>'' THEN excluded.meeting_id "
+            "ELSE meetings.meeting_id END, "
+            "agenda_json=excluded.agenda_json, "
+            "session_dir=CASE WHEN excluded.session_dir<>'' THEN excluded.session_dir "
+            "ELSE meetings.session_dir END, "
+            "updated_at=excluded.updated_at",
+            (meeting_key, meeting_id or "", status or "live", started_at or now_iso(),
+             json.dumps(agenda or [], ensure_ascii=False), session_dir or "",
+             now_iso(), now_iso()),
+        )
+    finally:
+        conn.close()
+
+
+def close_meeting(meeting_key, ended_at=None, title=None, db_path=None):
+    conn = connect(_db(db_path))
+    try:
+        conn.execute(
+            "UPDATE meetings SET status='closed', ended_at=?, "
+            "title=CASE WHEN ?<>'' THEN ? ELSE title END, updated_at=? "
+            "WHERE meeting_key=?",
+            (iso_time(ended_at), title or "", title or "", now_iso(), meeting_key),
+        )
+    finally:
+        conn.close()
+
+
+def meeting_id_for_session(session_dir, db_path=None):
+    """Resume helper: the client meeting_id recorded for this session dir."""
+    if not session_dir:
+        return ""
+    try:
+        conn = connect(_db(db_path))
+    except Exception:
+        return ""
+    try:
+        row = conn.execute(
+            "SELECT meeting_id FROM meetings WHERE session_dir=? "
+            "ORDER BY updated_at DESC LIMIT 1", (str(session_dir),)
+        ).fetchone()
+        return row["meeting_id"] if row else ""
+    finally:
+        conn.close()
+
+
+def list_meetings(limit=30, db_path=None):
+    """Newest first; includes rendered markdown size and file name."""
+    conn = connect(_db(db_path))
+    try:
+        rows = conn.execute(
+            "SELECT m.meeting_key, m.meeting_id, m.title, m.status, m.started_at, "
+            "m.ended_at, m.updated_at, d.md_name, length(d.markdown) AS size, "
+            "d.generated_at FROM meetings m "
+            "LEFT JOIN minutes_docs d ON d.meeting_key=m.meeting_key "
+            "WHERE m.status='closed' OR d.md_name IS NOT NULL "
+            "ORDER BY COALESCE(m.ended_at, m.updated_at) DESC LIMIT ?",
+            (int(limit),),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+# ── KB question log ──────────────────────────────────────────────
+
+def log_kb_query(meeting_id, record, db_path=None):
+    conn = connect(_db(db_path))
+    try:
+        conn.execute(
+            "INSERT INTO kb_queries (meeting_id, ts, query, top_k, latency_ms, refused, "
+            "record_json) VALUES (?,?,?,?,?,?,?)",
+            (
+                meeting_id,
+                str(record.get("ts") or record.get("time") or now_iso()),
+                str(record.get("query") or record.get("question") or "")[:2000],
+                int(record.get("top_k") or 0),
+                int(record.get("latency_ms") or 0),
+                1 if record.get("refused") else 0,
+                json.dumps(record, ensure_ascii=False),
+            ),
+        )
+    finally:
+        conn.close()
+
+
+def read_kb_queries(meeting_id, limit=200, db_path=None):
+    conn = connect(_db(db_path))
+    try:
+        rows = conn.execute(
+            "SELECT record_json FROM kb_queries WHERE meeting_id=? ORDER BY id DESC LIMIT ?",
+            (meeting_id, int(limit)),
+        ).fetchall()
+        return [_json_load(r["record_json"], {}) for r in reversed(rows)]
+    finally:
+        conn.close()
 
 
 class MinutesStore:
-    def __init__(self, root, session_dir=None, meeting_id="default"):
+    def __init__(self, root, session_dir=None, meeting_id="default", db_path=None):
         self.root = Path(root)
-        self.meeting_id = meeting_id
+        self.meeting_id = str(meeting_id or "default")
         self.session_dir = Path(session_dir) if session_dir else self.root / (
             datetime.now().strftime("%Y%m%d-%H%M%S-%f") + "-structured"
         )
-        self.turns_path = self.session_dir / "turns.jsonl"
-        self.ledger_path = self.session_dir / "ledger.json"
-        self.summaries_path = self.session_dir / "summaries.json"
-        self.minutes_path = self.session_dir / "minutes.json"
+        # One run per session dir: the client meeting_id is reused across meetings.
+        self.meeting_key = self.session_dir.name
+        self.db_path = Path(db_path) if db_path else meeting_db_path(self.root)
         self.markdown_path = self.session_dir / "minutes.md"
         self._lock = threading.Lock()
-        self._ready = self.session_dir.exists()
+        self._inited = False
 
+    # ── plumbing ─────────────────────────────────────────────
     def ensure(self):
         with self._lock:
-            if not self._ready:
-                self.session_dir.mkdir(parents=True, exist_ok=True)
-                self._ready = True
+            if not self._inited:
+                init_db(self.db_path)
+                _INITED.add(str(self.db_path))
+                self._inited = True
 
+    def touch_meeting(self, agenda=None, status="live", started_at=None):
+        self.ensure()
+        touch_meeting(self.meeting_key, self.meeting_id, agenda, status,
+                      started_at, str(self.db_path), str(self.session_dir))
+
+    def key_for_meeting_id(self):
+        """Latest run of this client's meeting_id (KB bridge helper)."""
+        self.ensure()
+        conn = connect(self.db_path)
+        try:
+            row = conn.execute(
+                "SELECT meeting_key FROM meetings WHERE meeting_id=? "
+                "ORDER BY updated_at DESC LIMIT 1", (self.meeting_id,)
+            ).fetchone()
+            return row["meeting_key"] if row else ""
+        finally:
+            conn.close()
+
+    # ── L0 turns ─────────────────────────────────────────────
     def append_turn(self, turn):
         self.ensure()
-        line = json.dumps(turn, ensure_ascii=False, separators=(",", ":")) + "\n"
         with self._lock:
-            with open(self.turns_path, "a", encoding="utf-8") as fh:
-                fh.write(line)
-                fh.flush()
+            conn = connect(self.db_path)
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                exists = conn.execute(
+                    "SELECT 1 FROM minutes_turns WHERE meeting_key=? AND turn_id=?",
+                    (self.meeting_key, str(turn.get("turn_id"))),
+                ).fetchone()
+                if exists:
+                    conn.execute("COMMIT")
+                    return
+                seq = conn.execute(
+                    "SELECT COALESCE(MAX(seq), 0) + 1 FROM minutes_turns WHERE meeting_key=?",
+                    (self.meeting_key,),
+                ).fetchone()[0]
+                conn.execute(
+                    "INSERT INTO minutes_turns "
+                    "(meeting_key, seq, turn_id, t, text, agenda_index, agenda_title) "
+                    "VALUES (?,?,?,?,?,?,?)",
+                    (
+                        self.meeting_key, seq, str(turn.get("turn_id")),
+                        float(turn.get("t") or 0), str(turn.get("text") or ""),
+                        int(turn.get("agenda_index") or 0),
+                        str(turn.get("agenda_title") or ""),
+                    ),
+                )
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+            finally:
+                conn.close()
 
     def load_turns(self):
-        if not self.turns_path.exists():
-            return []
-        turns = []
+        self.ensure()
+        conn = connect(self.db_path)
         try:
-            with open(self.turns_path, "r", encoding="utf-8") as fh:
-                for line in fh:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        turns.append(json.loads(line))
-                    except ValueError:
-                        logger.warning("[MINUTES] skip corrupt turn line: %s", line[:80])
-        except OSError as exc:
-            logger.warning("[MINUTES] read turns failed: %s", exc)
-        return turns
+            rows = conn.execute(
+                "SELECT turn_id, t, text, agenda_index, agenda_title FROM minutes_turns "
+                "WHERE meeting_key=? ORDER BY seq",
+                (self.meeting_key,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
 
-    def _load_json(self, path, default):
-        if not path.exists():
-            return default
-        try:
-            return json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            logger.warning("[MINUTES] read %s failed: %s", path.name, exc)
-            return default
-
+    # ── L1 ledger ────────────────────────────────────────────
     def load_ledger(self):
-        data = self._load_json(self.ledger_path, {})
-        return data if isinstance(data, dict) else {}
+        self.ensure()
+        conn = connect(self.db_path)
+        try:
+            meeting = conn.execute(
+                "SELECT processed_turns, updated_at FROM meetings WHERE meeting_key=?",
+                (self.meeting_key,),
+            ).fetchone()
+            rows = conn.execute(
+                "SELECT * FROM minutes_items WHERE meeting_key=? ORDER BY updated_at, item_id",
+                (self.meeting_key,),
+            ).fetchall()
+            return {
+                "version": 1,
+                "meeting_id": self.meeting_id,
+                "updated_at": meeting["updated_at"] if meeting else None,
+                "processed_turns": meeting["processed_turns"] if meeting else 0,
+                "items": [self._item_from_row(r) for r in rows],
+            }
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _item_from_row(row):
+        item = {
+            "id": row["item_id"],
+            "type": row["type"],
+            "text": row["text"],
+            "owner": row["owner"],
+            "due": row["due"],
+            "due_iso": row["due_iso"],
+            "due_unparsed": bool(row["due_unparsed"]),
+            "agenda_index": row["agenda_index"],
+            "evidence": _json_load(row["evidence_json"], []),
+        }
+        raw = _json_load(row["raw_json"], {})
+        for key, value in raw.items():
+            item.setdefault(key, value)
+        return item
 
     def save_ledger(self, items, extra=None):
         self.ensure()
-        data = {
-            "version": 1,
-            "meeting_id": self.meeting_id,
-            "updated_at": datetime.now().isoformat(timespec="seconds"),
-            "items": items,
-        }
-        if extra:
-            data.update(extra)
-        atomic_write(self.ledger_path, json.dumps(data, ensure_ascii=False, indent=2))
+        extra = dict(extra or {})
+        processed = int(extra.pop("processed_turns", 0) or 0)
+        items = [x for x in (items or []) if isinstance(x, dict) and x.get("id")]
+        meta = {k: v for k, v in extra.items() if k != "processed_turns"}
+        with self._lock:
+            conn = connect(self.db_path)
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute("DELETE FROM minutes_items WHERE meeting_key=?", (self.meeting_key,))
+                for item in items:
+                    raw = {k: v for k, v in item.items()
+                           if k not in ("id", "type", "text", "owner", "due",
+                                        "due_iso", "due_unparsed", "agenda_index", "evidence")}
+                    conn.execute(
+                        "INSERT INTO minutes_items (meeting_key, item_id, type, text, owner, "
+                        "due, due_iso, due_unparsed, agenda_index, evidence_json, raw_json, "
+                        "updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (
+                            self.meeting_key, str(item.get("id")), str(item.get("type") or ""),
+                            str(item.get("text") or ""), str(item.get("owner") or ""),
+                            str(item.get("due") or ""), str(item.get("due_iso") or ""),
+                            1 if item.get("due_unparsed") else 0,
+                            int(item.get("agenda_index") or 0),
+                            json.dumps(item.get("evidence") or [], ensure_ascii=False),
+                            json.dumps(raw, ensure_ascii=False), now_iso(),
+                        ),
+                    )
+                row = conn.execute(
+                    "SELECT meta_json FROM meetings WHERE meeting_key=?",
+                    (self.meeting_key,),
+                ).fetchone()
+                merged = _json_load(row["meta_json"], {}) if row else {}
+                merged.update(meta)
+                conn.execute(
+                    "UPDATE meetings SET processed_turns=?, meta_json=?, updated_at=? "
+                    "WHERE meeting_key=?",
+                    (processed, json.dumps(merged, ensure_ascii=False), now_iso(),
+                     self.meeting_key),
+                )
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+            finally:
+                conn.close()
 
+    # ── L2 summaries ─────────────────────────────────────────
     def load_summaries(self):
-        data = self._load_json(self.summaries_path, {})
-        return data if isinstance(data, dict) else {}
+        self.ensure()
+        conn = connect(self.db_path)
+        try:
+            rows = conn.execute(
+                "SELECT * FROM minutes_summaries WHERE meeting_key=? ORDER BY agenda_index",
+                (self.meeting_key,),
+            ).fetchall()
+            out = {}
+            for row in rows:
+                out[str(row["agenda_index"])] = {
+                    "agenda_index": row["agenda_index"],
+                    "title": row["title"],
+                    "summary": row["summary"],
+                    "counts": _json_load(row["counts_json"], {}),
+                    "updated_at": row["updated_at"],
+                }
+            return out
+        finally:
+            conn.close()
 
     def save_summaries(self, summaries):
         self.ensure()
-        atomic_write(self.summaries_path, json.dumps(summaries, ensure_ascii=False, indent=2))
+        with self._lock:
+            conn = connect(self.db_path)
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute("DELETE FROM minutes_summaries WHERE meeting_key=?",
+                             (self.meeting_key,))
+                for key, entry in (summaries or {}).items():
+                    entry = dict(entry or {})
+                    try:
+                        index = int(entry.get("agenda_index", key))
+                    except (TypeError, ValueError):
+                        index = 0
+                    conn.execute(
+                        "INSERT INTO minutes_summaries (meeting_key, agenda_index, title, "
+                        "summary, counts_json, updated_at) VALUES (?,?,?,?,?,?)",
+                        (
+                            self.meeting_key, index, str(entry.get("title") or ""),
+                            str(entry.get("summary") or ""),
+                            json.dumps(entry.get("counts") or {}, ensure_ascii=False),
+                            str(entry.get("updated_at") or now_iso()),
+                        ),
+                    )
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+            finally:
+                conn.close()
 
+    # ── L3 snapshot + export ─────────────────────────────────
     def load_minutes(self):
-        data = self._load_json(self.minutes_path, {})
-        return data if isinstance(data, dict) else {}
+        self.ensure()
+        conn = connect(self.db_path)
+        try:
+            row = conn.execute(
+                "SELECT doc_json FROM minutes_docs WHERE meeting_key=?", (self.meeting_key,)
+            ).fetchone()
+            return _json_load(row["doc_json"], {}) if row else {}
+        finally:
+            conn.close()
 
     def save_minutes(self, doc):
         self.ensure()
-        atomic_write(self.minutes_path, json.dumps(doc, ensure_ascii=False, indent=2))
+        meeting = (doc or {}).get("meeting") or {}
+        agenda = (doc or {}).get("agenda") or []
+        ended = iso_time(meeting.get("closed_at") or meeting.get("ended_at")
+                         or (doc or {}).get("generated_at"))
+        with self._lock:
+            conn = connect(self.db_path)
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute(
+                    "INSERT INTO minutes_docs (meeting_key, doc_json, generated_at) "
+                    "VALUES (?,?,?) ON CONFLICT(meeting_key) DO UPDATE SET "
+                    "doc_json=excluded.doc_json, generated_at=excluded.generated_at",
+                    (self.meeting_key, json.dumps(doc or {}, ensure_ascii=False),
+                     str((doc or {}).get("generated_at") or now_iso())),
+                )
+                conn.execute(
+                    "UPDATE meetings SET status='closed', ended_at=?, "
+                    "title=CASE WHEN ?<>'' THEN ? ELSE title END, agenda_json=?, "
+                    "meeting_id=CASE WHEN ?<>'' THEN ? ELSE meeting_id END, updated_at=? "
+                    "WHERE meeting_key=?",
+                    (ended, str(meeting.get("title") or ""), str(meeting.get("title") or ""),
+                     json.dumps(agenda, ensure_ascii=False),
+                     self.meeting_id, self.meeting_id, now_iso(), self.meeting_key),
+                )
+                conn.execute("COMMIT")
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+            finally:
+                conn.close()
 
-    def write_markdown(self, text):
+    def write_markdown(self, text, md_name=None):
+        """Store rendered Markdown and export one copy into the session dir."""
         self.ensure()
+        md_name = md_name or self.markdown_path.name
         atomic_write(self.markdown_path, text)
+        with self._lock:
+            conn = connect(self.db_path)
+            try:
+                conn.execute(
+                    "INSERT INTO minutes_docs (meeting_key, markdown, md_name) VALUES (?,?,?) "
+                    "ON CONFLICT(meeting_key) DO UPDATE SET markdown=excluded.markdown, "
+                    "md_name=excluded.md_name",
+                    (self.meeting_key, text, md_name),
+                )
+            finally:
+                conn.close()
         return self.markdown_path
+
+    def load_markdown(self, md_name=None):
+        self.ensure()
+        conn = connect(self.db_path)
+        try:
+            if md_name:
+                row = conn.execute(
+                    "SELECT markdown FROM minutes_docs WHERE md_name=? "
+                    "ORDER BY generated_at DESC LIMIT 1", (md_name,)
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT markdown FROM minutes_docs WHERE meeting_key=?",
+                    (self.meeting_key,),
+                ).fetchone()
+            return row["markdown"] if row else ""
+        finally:
+            conn.close()
+
+
+def lookup_markdown(md_name=None, meeting_id=None, db_path=None):
+    conn = connect(_db(db_path))
+    try:
+        if md_name:
+            row = conn.execute(
+                "SELECT markdown FROM minutes_docs WHERE md_name=? "
+                "ORDER BY generated_at DESC LIMIT 1", (md_name,)
+            ).fetchone()
+        elif meeting_id:
+            row = conn.execute(
+                "SELECT d.markdown FROM minutes_docs d JOIN meetings m "
+                "ON m.meeting_key=d.meeting_key WHERE m.meeting_id=? "
+                "ORDER BY d.generated_at DESC LIMIT 1", (meeting_id,)
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT markdown FROM minutes_docs ORDER BY generated_at DESC LIMIT 1"
+            ).fetchone()
+        return row["markdown"] if row else ""
+    finally:
+        conn.close()
 
 
 def new_session_paths(root, stamp=None):
     """Pick a non-colliding pair of root Markdown and structured session dir."""
     root = Path(root)
-    stamp = stamp or datetime.now().strftime("%Y%m%d-%H%M%S")
+    stamp = stamp or datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     markdown = root / f"{stamp}.md"
     suffix = 2
     while markdown.exists():

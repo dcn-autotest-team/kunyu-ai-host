@@ -5,15 +5,19 @@
 #  形象管理：SQLite 元数据 CRUD + 创建时触发生成任务 + 缩略图地址/图片服务。
 ###############################################################################
 
+import asyncio
 import os
 import json
+import re
 import uuid
 import shutil
+from pathlib import Path
 from urllib.parse import quote
 
 from aiohttp import web
 
 from server import admin_db
+from server.avatar_paths import avatar_directory
 from server.task_manager import task_manager
 from utils.logger import logger
 
@@ -53,13 +57,21 @@ async def save_uploaded_part(part, temp_dir):
     """把 multipart 文件字段落盘到临时目录，返回文件路径"""
     filename = os.path.basename(part.filename or 'upload')
     os.makedirs(temp_dir, exist_ok=True)
-    path = os.path.join(temp_dir, f"{uuid.uuid4()}_{filename}")
-    with open(path, 'wb') as f:
-        while True:
-            chunk = await part.read_chunk()
-            if not chunk:
-                break
-            f.write(chunk)
+    suffix = Path(filename).suffix
+    if not re.fullmatch(r"\.[A-Za-z0-9]{1,10}", suffix):
+        suffix = ""
+    path = Path(temp_dir) / f"{uuid.uuid4()}{suffix}"
+    max_bytes = 100 * 1024**2
+    try:
+        with path.open("xb") as f:
+            while chunk := await part.read_chunk():
+                size = f.tell() + len(chunk)
+                if size > max_bytes:
+                    raise web.HTTPRequestEntityTooLarge(max_size=max_bytes, actual_size=size)
+                f.write(chunk)
+    except (Exception, asyncio.CancelledError):
+        path.unlink(missing_ok=True)
+        raise
     return path
 
 
@@ -68,29 +80,44 @@ async def read_task_params(request):
     解析生成任务参数：支持 multipart 上传（video_file）或 JSON 请求体。
     返回参数字典，上传的视频已落盘为路径。
     """
+    video_path = None
     if request.content_type == 'multipart/form-data':
         reader = await request.multipart()
         params = {}
-        video_path = None
-        temp_dir = os.path.abspath('./data/tmp')
+        temp_dir = os.path.join(_data_path(request), "tmp")
+        field_bytes = 0
 
-        while True:
-            part = await reader.next()
-            if part is None:
-                break
-
-            if part.name == 'video_file':
-                video_path = await save_uploaded_part(part, temp_dir)
-            else:
-                value = await part.text()
-                params[part.name] = value
+        try:
+            while (part := await reader.next()) is not None:
+                if part.name == 'video_file':
+                    if video_path is not None:
+                        raise ValueError("only one video_file is allowed")
+                    video_path = await save_uploaded_part(part, temp_dir)
+                else:
+                    raw = bytearray()
+                    field_bytes += len(part.name or "") + 1
+                    while chunk := await part.read_chunk():
+                        field_bytes += len(chunk)
+                        if field_bytes > 65536:
+                            raise ValueError("avatar task fields are too large")
+                        raw.extend(chunk)
+                    if field_bytes > 65536 or part.headers.get("Content-Encoding"):
+                        raise ValueError("invalid avatar task field")
+                    value = part.decode(bytes(raw))
+                    if len(value) > 65536:
+                        raise ValueError("avatar task field is too large")
+                    params[part.name] = value.decode(part.get_charset(default="utf-8"))
+        except (Exception, asyncio.CancelledError):
+            if video_path is not None:
+                video_path.unlink(missing_ok=True)
+            raise
 
         if video_path:
-            params['video_path'] = video_path
+            params['video_path'] = str(video_path)
     else:
         params = await request.json()
 
-    return params
+    return params, video_path
 
 
 def build_task_spec(request, params):
@@ -98,12 +125,17 @@ def build_task_spec(request, params):
     校验任务参数并构建 task_manager.add_task 所需的配置。
     返回 {model_type, avatar_id, task_params, task_id, notify_url}；参数非法时抛 ValueError。
     """
+    if not isinstance(params, dict):
+        raise ValueError("expected a JSON object")
     # multipart 表单里字段名可能是 model 或 model_type
     model_type = params.get('model') or params.get('model_type')
     avatar_id = params.get('avatar_id')
 
     if not model_type or not avatar_id:
         raise ValueError("model and avatar_id are required")
+    if model_type not in ("musetalk", "wav2lip"):
+        raise ValueError("unsupported avatar generation model")
+    avatar_directory(_avatars_root(request), avatar_id)
 
     if not params.get('video_path'):
         raise ValueError("video_file or video_path is required")
@@ -147,21 +179,30 @@ async def create_avatar_task(request):
     POST /api/avatar/task
     Parameters: model, avatar_id, video_file (upload), video_path (local), ...
     """
+    upload = None
     try:
-        params = await read_task_params(request)
+        params, upload = await read_task_params(request)
         spec = build_task_spec(request, params)
+        if upload is not None:
+            spec['task_params']['uploaded_video_path'] = str(upload)
 
         task_id = task_manager.add_task(
             spec['model_type'], spec['avatar_id'], spec['task_params'],
             task_id=spec['task_id'], notify_url=spec['notify_url'],
         )
+        upload = None
         return json_ok(data={"task_id": task_id})
 
     except ValueError as e:
-        return json_error(str(e))
+        return json_error(str(e), status=400)
+    except web.HTTPException:
+        raise
     except Exception as e:
         logger.exception("create_avatar_task error:")
         return json_error(str(e))
+    finally:
+        if upload is not None:
+            upload.unlink(missing_ok=True)
 
 
 async def get_avatar_task_status(request):
@@ -171,7 +212,7 @@ async def get_avatar_task_status(request):
     task_id = request.match_info.get('task_id')
     task = task_manager.get_task(task_id)
     if not task:
-        return json_error("Task not found", code=404)
+        return json_error("Task not found", code=404, status=404)
 
     return json_ok(data=task.to_dict())
 
@@ -261,31 +302,27 @@ async def create_avatar(request):
     POST /api/avatar —— 新增形象元数据，并触发形象生成任务（等价于内部调用 create_avatar_task）。
     支持 multipart 上传视频（video_file 等）或 JSON；带视频时 status 置为 pending。
     """
+    upload = None
     try:
-        params = await read_task_params(request)
-        avatar_id = (params.get('avatar_id') or '').strip()
-        if not avatar_id:
-            return json_error("avatar_id is required", status=400)
+        params, upload = await read_task_params(request)
+        if not isinstance(params, dict):
+            return json_error("expected a JSON object", status=400)
+        avatar_id = params.get('avatar_id')
+        avatar_directory(_avatars_root(request), avatar_id)
 
         model_type = params.get('model') or params.get('model_type') or ''
         task_id = None
 
         if params.get('video_path'):
             spec = build_task_spec(request, params)
-            model_type = spec['model_type']
-
-            # 先落库（pending），再由任务线程回写 running/completed/failed
-            admin_db.upsert_avatar(
-                avatar_id,
-                name=params.get('name'),
-                description=params.get('description'),
-                model_type=model_type,
-                status='pending',
-            )
+            if upload is not None:
+                spec['task_params']['uploaded_video_path'] = str(upload)
             task_id = task_manager.add_task(
                 spec['model_type'], spec['avatar_id'], spec['task_params'],
                 task_id=spec['task_id'], notify_url=spec['notify_url'],
+                metadata={"name": params.get("name"), "description": params.get("description")},
             )
+            upload = None
         else:
             admin_db.upsert_avatar(
                 avatar_id,
@@ -297,17 +334,21 @@ async def create_avatar(request):
         return json_ok(data={"avatar_id": avatar_id, "task_id": task_id})
     except ValueError as e:
         return json_error(str(e), status=400)
+    except web.HTTPException:
+        raise
     except Exception as e:
         logger.exception("create_avatar error:")
         return json_error(str(e))
+    finally:
+        if upload is not None:
+            upload.unlink(missing_ok=True)
 
 
 async def update_avatar(request):
     """PUT /api/avatar/{avatar_id} —— 仅更新名称与描述。"""
     try:
         avatar_id = request.match_info.get('avatar_id')
-        if not avatar_id:
-            return json_error("avatar_id is required", status=400)
+        avatar_directory(_avatars_root(request), avatar_id)
 
         params = await request.json()
         admin_db.upsert_avatar(
@@ -316,6 +357,8 @@ async def update_avatar(request):
             description=params.get('description'),
         )
         return json_ok(data={"avatar_id": avatar_id})
+    except ValueError as e:
+        return json_error(str(e), status=400)
     except Exception as e:
         logger.exception("update_avatar error:")
         return json_error(str(e))
@@ -328,12 +371,10 @@ async def delete_avatar(request):
         if not avatar_id:
             return json_error("avatar_id is required", status=400)
 
-        avatars_root = _avatars_root(request)
-        avatar_dir = os.path.abspath(os.path.join(avatars_root, avatar_id))
-
-        # 安全检查：防止路径穿越
-        if avatar_dir != avatars_root and not avatar_dir.startswith(avatars_root + os.sep):
-            return json_error("Invalid avatar_id", code=400)
+        avatar_dir = avatar_directory(_avatars_root(request), avatar_id)
+        if any(t["avatar_id"] == avatar_id and t["status"] in ("pending", "running")
+               for t in task_manager.list_tasks()):
+            return json_error("avatar generation is in progress", status=409)
 
         if os.path.isdir(avatar_dir):
             shutil.rmtree(avatar_dir)
@@ -341,6 +382,8 @@ async def delete_avatar(request):
 
         admin_db.delete_avatar(avatar_id)
         return json_ok(data={"msg": f"Avatar {avatar_id} deleted"})
+    except ValueError as e:
+        return json_error(str(e), status=400)
     except Exception as e:
         logger.exception("delete_avatar error:")
         return json_error(str(e))
@@ -350,12 +393,7 @@ async def get_avatar_thumbnail(request):
     """GET /api/avatar/{avatar_id}/thumbnail —— 返回缩略图，回退首帧。"""
     try:
         avatar_id = request.match_info.get('avatar_id')
-        avatars_root = _avatars_root(request)
-        avatar_dir = os.path.abspath(os.path.join(avatars_root, avatar_id or ''))
-
-        # 安全检查：防止路径穿越
-        if avatar_dir != avatars_root and not avatar_dir.startswith(avatars_root + os.sep):
-            return json_error("Invalid avatar_id", code=400)
+        avatar_dir = avatar_directory(_avatars_root(request), avatar_id)
 
         rel = _thumbnail_rel_path(avatar_dir)
         if not rel:
@@ -365,6 +403,8 @@ async def get_avatar_thumbnail(request):
             os.path.join(avatar_dir, rel),
             headers={'Cache-Control': 'no-store'},
         )
+    except ValueError as e:
+        return json_error(str(e), status=400)
     except Exception as e:
         logger.exception("get_avatar_thumbnail error:")
         return json_error(str(e))
@@ -372,7 +412,33 @@ async def get_avatar_thumbnail(request):
 
 # ─── 路由注册 ──────────────────────────────────────────────────────────────
 
+def _mark_stale_avatars_failed():
+    """把上次进程遗留的 pending/running 记录标记为 failed。
+
+    生成任务只存在于内存里的 task_manager，进程重启后任务线程已经消失；
+    如果数据库还留着 pending/running，管理页会永远显示「生成中」且无法恢复。
+    启动时执行一次即可，不参与请求路径，避免和新建任务并发。
+    """
+    try:
+        active = {t['avatar_id'] for t in task_manager.list_tasks()
+                  if t['status'] in ('pending', 'running')}
+        stale = [a for a in admin_db.list_avatars()
+                 if a.get('status') in ('pending', 'running')
+                 and a.get('avatar_id') not in active]
+        for item in stale:
+            admin_db.update_avatar_status(item['avatar_id'], 'failed')
+            logger.warning("Marked stale avatar task as failed after restart: %s",
+                           item['avatar_id'])
+        return len(stale)
+    except Exception:
+        logger.exception("Failed to reconcile stale avatar statuses:")
+        return 0
+
+
 def setup_avatar_routes(app):
+    # 进程重启后内存任务已丢失，先把遗留状态收敛掉
+    _mark_stale_avatars_failed()
+
     # 形象生成任务（字面路径先于 {avatar_id} 动态路径注册）
     app.router.add_post("/api/avatar/task", create_avatar_task)
     app.router.add_get("/api/avatar/task/{task_id}", get_avatar_task_status)

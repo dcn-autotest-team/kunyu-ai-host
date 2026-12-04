@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from avatars.base_avatar import BaseAvatar
 from utils.logger import logger
+from utils.llm_compat import thinking_off_extra_body
 
 # Built-in LLM providers. Each exposes an OpenAI-compatible chat completions
 # endpoint; the active one is selected with --llm_provider (default: dashscope).
@@ -67,10 +68,15 @@ def _warm_request(opt) -> None:
         client = _llm_client(opt)
         model = _llm_model(opt)
         t0 = time.perf_counter()
+        kwargs = {}
+        extra = thinking_off_extra_body()
+        if extra:
+            kwargs['extra_body'] = extra
         client.chat.completions.create(
             model=model,
             messages=[{'role': 'user', 'content': '只回复：好'}],
             max_tokens=1,
+            **kwargs,
         )
         logger.info("llm model warm request ok: %.2fs", time.perf_counter() - t0)
     except Exception as e:
@@ -96,13 +102,18 @@ def llm_response(message,avatar_session:'BaseAvatar',datainfo:dict={}):
         model = _llm_model(opt)
         end = time.perf_counter()
         logger.info(f"llm Time init: {end-start}s,{message}")
+        kwargs = {}
+        extra = thinking_off_extra_body()
+        if extra:
+            kwargs['extra_body'] = extra
         completion = client.chat.completions.create(
             model=model,
             messages=[{'role': 'system', 'content': '你是一个知识助手，尽量以简短、口语化的方式输出'},
                     {'role': 'user', 'content': message}],
             stream=True,
             # Display token usage in the last line of the streamed response.
-            stream_options={"include_usage": True}
+            stream_options={"include_usage": True},
+            **kwargs,
         )
         result=""
         first = True

@@ -157,6 +157,66 @@ class GapTest(unittest.TestCase):
         self.assertEqual(self.parent.frames[0][1].get("status"), "start")
         self.assertEqual(self.parent.frames[-1][1].get("status"), "end")
 
+    def test_long_first_clause_is_hard_capped(self):
+        # K1 回归：无标点/超长首句曾整段进首片（_max_chunks 只切后续分片），
+        # 首包要等一次超长合成，甚至超时。
+        for text in ("长" * 100, "甲" * 60 + "。"):
+            pieces = self.tts._split(text)
+            self.assertTrue(
+                all(len(p) <= kuntai.MAX_PIECE_CHARS for p in pieces), pieces
+            )
+            self.assertEqual("".join(pieces), text)
+
+
+class MidSentenceFailureTest(unittest.TestCase):
+    def test_failure_after_first_piece_does_not_replay(self):
+        pieces = ["甲" * 19 + "，", "乙" * 19 + "。"]
+        parent = _Parent()
+        tts = kuntai.KuntaiTTS(_Opt(), parent)
+        tts._primary_ready = lambda: True
+
+        def fake_synth(text, speed, sid):
+            if text == pieces[0]:
+                return np.full(SHORT_SAMPLES, 0.1, dtype=np.float32), 16000
+            return None, None
+
+        tts._synth = fake_synth
+        fallback_calls = []
+        tts._speak_fallback = lambda text, ev: fallback_calls.append(text) or True
+        tts.state = State.RUNNING
+        tts.txt_to_audio(("".join(pieces), {}))
+
+        # 首片已经播出去了，不能再让兜底把整句重播一遍。
+        self.assertEqual(fallback_calls, [])
+        self.assertEqual(parent.values()[-1], 0.0)
+        statuses = [ep.get("status") for _, ep in parent.frames]
+        self.assertEqual(statuses.count("start"), 1)
+        self.assertEqual(statuses.count("end"), 1)
+
+    def test_legacy_presynth_mid_failure_does_not_replay(self):
+        pieces = ["甲" * 19 + "，", "乙" * 19 + "。"]
+        parent = _Parent()
+        tts = kuntai.KuntaiTTS(_Opt(), parent)
+        tts._primary_ready = lambda: True
+
+        def fake_synth(text, speed, sid):
+            if text == pieces[0]:
+                return np.full(SHORT_SAMPLES, 0.1, dtype=np.float32), 16000
+            return None, None
+
+        tts._synth = fake_synth
+        fallback_calls = []
+        tts._speak_fallback = lambda text, ev: fallback_calls.append(text) or True
+        tts.state = State.RUNNING
+        old = kuntai.FIRST_PIECE_FAST
+        kuntai.FIRST_PIECE_FAST = False
+        try:
+            tts.txt_to_audio(("".join(pieces), {}))
+        finally:
+            kuntai.FIRST_PIECE_FAST = old
+        self.assertEqual(fallback_calls, [])
+        self.assertEqual(parent.values()[-1], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -34,11 +34,16 @@ ASR_MODEL = os.getenv("KUNTAI_ASR_MODEL", "qwen3-asr")
 ASR_LANGUAGE = os.getenv("KUNTAI_ASR_LANGUAGE", "zh")
 ASR_TIMEOUT = float(os.getenv("KUNTAI_ASR_TIMEOUT", "20") or 20)
 ASR_RETRY = int(os.getenv("KUNTAI_ASR_RETRY", "1") or 1)
+# 总预算：本地 ASR 客户端（host/local_asr.py）recv 只等 30s。单次 20s 再重试
+# 一次最坏 42s，客户端会先超时并把连接丢掉；这里把整次转写压到 25s 内。
+ASR_TOTAL_TIMEOUT = float(os.getenv("KUNTAI_ASR_TOTAL_TIMEOUT", "25") or 25)
 
 
 def _pcm_to_wav_bytes(audio_float32: np.ndarray, sample_rate: int) -> bytes:
     """float32 [-1,1] -> 16-bit PCM WAV bytes（不依赖 soundfile）。"""
-    pcm = np.clip(audio_float32, -1.0, 1.0)
+    # NaN/Inf 会让 int16 转换出现未定义值（并刷 numpy warning）；先收敛到有限值。
+    pcm = np.nan_to_num(audio_float32, nan=0.0, posinf=1.0, neginf=-1.0)
+    pcm = np.clip(pcm, -1.0, 1.0)
     pcm16 = (pcm * 32767.0).astype(np.int16)
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
@@ -62,14 +67,24 @@ def _run_inference(audio_float32: np.ndarray, sample_rate: int, use_itn: bool):
     audio_duration_s = len(audio_float32) / float(sample_rate)
 
     last_err = None
+    deadline = time.perf_counter() + ASR_TOTAL_TIMEOUT
     for attempt in range(ASR_RETRY + 1):
+        remaining = deadline - time.perf_counter()
+        if attempt > 0 and remaining <= 0.2:
+            logger.warning(
+                f"[ASR] 转写总预算 {ASR_TOTAL_TIMEOUT:.1f}s 已用完，停止重试"
+            )
+            break
+        # 把剩余预算分给连接与读取，保证整个请求不超出总预算。
+        connect_timeout = min(2.0, max(0.2, remaining / 2))
+        read_timeout = max(0.5, min(ASR_TIMEOUT, remaining - connect_timeout))
         t0 = time.perf_counter()
         try:
             resp = requests.post(
                 f"{ASR_URL}/v1/audio/transcriptions",
                 files={"file": ("speech.wav", wav_bytes, "audio/wav")},
                 data={"model": ASR_MODEL, "language": ASR_LANGUAGE},
-                timeout=(2, ASR_TIMEOUT),
+                timeout=(connect_timeout, read_timeout),
             )
             inference_ms = (time.perf_counter() - t0) * 1000
             if resp.status_code != 200:
@@ -90,13 +105,16 @@ def _run_inference(audio_float32: np.ndarray, sample_rate: int, use_itn: bool):
             inference_ms = (time.perf_counter() - t0) * 1000
             logger.warning(f"[ASR] Qwen3-ASR 调用失败(第 {attempt + 1} 次, {inference_ms:.0f}ms): {e}")
             if attempt < ASR_RETRY:
-                time.sleep(0.3)
+                remaining = deadline - time.perf_counter()
+                if remaining > 0.3:
+                    time.sleep(min(0.3, remaining))
     raise RuntimeError(f"Qwen3-ASR 调用失败: {last_err}")
 
 
 # ─── WebSocket Handler（与原实现一致，未改动协议） ─────────────────────────
 
 SAMPLE_RATE = 16000  # 浏览器客户端以 16 kHz 单声道 PCM16 推流
+MAX_AUDIO_BYTES = 120 * SAMPLE_RATE * 2
 
 
 async def asr_websocket_handler(request):
@@ -121,7 +139,7 @@ async def asr_websocket_handler(request):
     client_ip = request.remote
     logger.info(f"[ASR] 🔌 WebSocket connected from {client_ip}")
 
-    audio_buffer = bytearray()
+    audio_buffer = None
     config: dict = {}
     session_start = time.perf_counter()
     chunks_received = 0
@@ -133,6 +151,8 @@ async def asr_websocket_handler(request):
                     data = json.loads(msg.data)
                 except json.JSONDecodeError:
                     logger.warning("[ASR] Received invalid JSON, ignoring")
+                    continue
+                if not isinstance(data, dict):
                     continue
 
                 if data.get("is_speaking") is True:
@@ -148,7 +168,10 @@ async def asr_websocket_handler(request):
                     )
 
                 elif data.get("is_speaking") is False:
-                    buf_bytes = len(audio_buffer)
+                    pcm, audio_buffer = audio_buffer, None
+                    if pcm is None:
+                        continue
+                    buf_bytes = len(pcm)
                     audio_seconds = buf_bytes / (SAMPLE_RATE * 2)
                     session_elapsed = time.perf_counter() - session_start
 
@@ -172,17 +195,15 @@ async def asr_websocket_handler(request):
 
                     if buf_bytes % 2 != 0:
                         logger.warning(f"[ASR] Odd number of bytes received ({buf_bytes}), dropping incomplete sample")
-                        audio_buffer = audio_buffer[:-1]
-                        buf_bytes -= 1
+                        del pcm[-1:]
 
-                    audio_int16 = np.frombuffer(bytes(audio_buffer), dtype=np.int16)
+                    audio_int16 = np.frombuffer(pcm, dtype="<i2")
                     audio_float32 = audio_int16.astype(np.float32) / 32768.0
                     use_itn = config.get("itn", False)
 
-                    loop = asyncio.get_event_loop()
+                    error = None
                     try:
-                        text, inference_ms, audio_dur = await loop.run_in_executor(
-                            None,
+                        text, _, _ = await asyncio.to_thread(
                             _run_inference,
                             audio_float32,
                             SAMPLE_RATE,
@@ -191,27 +212,36 @@ async def asr_websocket_handler(request):
                     except Exception as e:
                         logger.exception(f"[ASR] ❌ Inference failed: {e}")
                         text = ""
+                        error = "ASR inference failed"
 
                     mode = config.get("mode", "offline")
                     response_mode = "2pass-offline" if mode == "2pass" else mode
 
-                    await ws.send_str(json.dumps({
+                    response = {
                         "text": text,
                         "mode": response_mode,
                         "is_final": True,
                         "timestamp": None,
-                    }))
+                    }
+                    if error:
+                        response["error"] = error
+                    await ws.send_json(response)
                     logger.info(f"[ASR] 📤 Result sent to client (mode={response_mode})")
 
             elif msg.type == web.WSMsgType.BINARY:
-                audio_buffer.extend(msg.data)
-                chunks_received += 1
+                if audio_buffer is not None:
+                    if len(audio_buffer) + len(msg.data) > MAX_AUDIO_BYTES:
+                        await ws.close(code=1009, message=b"audio segment too large")
+                        break
+                    audio_buffer.extend(msg.data)
+                    chunks_received += 1
 
             elif msg.type in (web.WSMsgType.ERROR, web.WSMsgType.CLOSE):
                 break
 
     except asyncio.CancelledError:
         logger.info("[ASR] WebSocket handler cancelled")
+        raise
     except Exception as e:
         logger.exception(f"[ASR] ❌ WebSocket handler error: {e}")
 

@@ -4,7 +4,10 @@ import threading
 import time
 
 import numpy as np
-import soundcard as sc
+try:
+    import soundcard as sc
+except Exception:  # 150 等无音频设备的机器没有 soundcard/无 PulseAudio
+    sc = None
 import soundfile as sf
 
 try:
@@ -51,6 +54,8 @@ class _AGC:
 def list_input_devices():
     """Return real microphones and loopback devices with a kind label."""
     out = []
+    if sc is None:
+        return out
     try:
         for m in sc.all_microphones(include_loopback=False):
             out.append({"name": m.name, "id": m.id, "isloopback": False, "kind": "mic"})
@@ -81,6 +86,8 @@ class LoopbackCapture:
         self.last_rms = 0.0
 
     def start(self):
+        if sc is None:
+            raise RuntimeError("服务端没有音频设备（soundcard 不可用），请改用浏览器收音")
         self._mic = self._resolve_mic()
         self._thread = threading.Thread(target=self._run, name="loopback-capture", daemon=True)
         self._thread.start()
@@ -136,6 +143,8 @@ class MicrophoneCapture:
         self.last_rms = 0.0
 
     def start(self):
+        if sc is None:
+            raise RuntimeError("服务端没有音频设备（soundcard 不可用），请改用浏览器收音")
         self._mic = self._resolve_mic()
         self._thread = threading.Thread(target=self._run, name="mic-capture", daemon=True)
         self._thread.start()
@@ -176,6 +185,53 @@ class MicrophoneCapture:
         self._stop.set()
         if self._thread:
             self._thread.join(timeout=3)
+
+
+class ClientAudioSource:
+    """浏览器采集：页面经 WebSocket 推 16k PCM16，服务端按 100ms 重切帧。
+
+    150 上没有声卡/PulseAudio，soundcard 不可用，会议声音改由本机浏览器
+    （getDisplayMedia 系统音频或虚拟回环设备）采集后送到服务端。
+    """
+
+    requires_connection = True
+
+    def __init__(self, on_frame):
+        self.on_frame = on_frame
+        self.connected = False
+        self.error = None
+        self.frames = 0
+        self.last_rms = 0.0
+        self.started_at = None
+        self.completed = False
+        self._stop = threading.Event()
+        self._buf = np.zeros(0, dtype=np.float32)
+        self._agc = _AGC()
+
+    def start(self):
+        self.started_at = time.time()
+
+    def stop(self):
+        self._stop.set()
+        self.connected = False
+
+    def feed_pcm(self, pcm: bytes):
+        if self._stop.is_set():
+            return
+        self.connected = True
+        samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+        if samples.size == 0:
+            return
+        if self._buf.size:
+            samples = np.concatenate([self._buf, samples])
+        while samples.size >= FRAME_SAMPLES:
+            frame = samples[:FRAME_SAMPLES]
+            samples = samples[FRAME_SAMPLES:]
+            frame = self._agc.apply(frame)
+            self.last_rms = float(np.sqrt(np.mean(frame ** 2)))
+            self.on_frame(pcm16(frame))
+            self.frames += 1
+        self._buf = samples
 
 
 class WavFeeder:

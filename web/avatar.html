@@ -104,6 +104,7 @@
         .status-running { background: #81ecec; color: #00cec9; }
         .status-completed { background: #55efc4; color: #00b894; }
         .status-failed { background: #ff7675; color: #d63031; }
+        .status-unknown { background: #dfe6e9; color: #636e72; }
 
         .param-group {
             background: #f8f9fa;
@@ -129,11 +130,11 @@
 
 <nav class="navbar navbar-dark mb-4">
     <div class="container-fluid px-4">
-        <a class="navbar-brand d-flex align-items-center gap-2" href="/avatars.html">
+        <a class="navbar-brand d-flex align-items-center gap-2" href="/manage.html#avatars">
             <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
             <span class="kt-nav-title">形象创建</span>
         </a>
-        <a href="/avatars.html" class="text-white-50 small text-decoration-none">返回形象管理</a>
+        <a href="/manage.html#avatars" class="text-white-50 small text-decoration-none">返回形象管理</a>
     </div>
 </nav>
 
@@ -240,13 +241,13 @@
                 method: 'POST',
                 body: formData
             });
-            const result = await response.json();
+            const result = await response.json().catch(() => null);
 
-            if (result.code === 0) {
+            if (response.ok && result && result.code === 0) {
                 alert('任务提交成功! Task ID: ' + result.data.task_id);
                 refreshTasks();
             } else {
-                alert('提交失败: ' + result.msg);
+                alert('提交失败: ' + ((result && result.msg) || ('HTTP ' + response.status)));
             }
         } catch (error) {
             console.error('Error:', error);
@@ -257,17 +258,53 @@
         }
     });
 
+    // ─── 工具 ────────────────────────────────────────────────
+    function escapeHtml(value) {
+        return String(value == null ? '' : value)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    let tasksLoaded = false;
+
+    function setRefreshInfo(text) {
+        const info = document.getElementById('refreshInfo');
+        if (!info) return;
+        info.innerHTML = text
+            ? `<i class="bi bi-exclamation-triangle"></i> ${escapeHtml(text)}`
+            : '<i class="bi bi-arrow-repeat spin"></i> 自动更新中...';
+    }
+
+    function renderTasksError(error) {
+        const msg = escapeHtml((error && error.message) || String(error) || '未知错误');
+        taskList.innerHTML = `
+            <div class="text-center py-5 text-muted">
+                <i class="bi bi-exclamation-triangle fs-3 d-block mb-2"></i>
+                <div class="fw-bold text-dark mb-1">任务列表加载失败</div>
+                <div class="small mb-3">${msg}</div>
+                <button class="btn btn-sm btn-outline-primary" onclick="refreshTasks()">重新加载</button>
+            </div>`;
+    }
+
     // 刷新任务列表
     async function refreshTasks() {
         try {
             const response = await fetch('/api/avatar/tasks');
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const result = await response.json();
+            if (result.code !== 0) throw new Error(result.msg || '任务列表加载失败');
 
-            if (result.code === 0) {
-                renderTasks(result.data.tasks);
-            }
+            renderTasks((result.data && result.data.tasks) || []);
+            tasksLoaded = true;
+            setRefreshInfo('');
         } catch (error) {
             console.error('Load tasks failed:', error);
+            if (tasksLoaded) {
+                // 已经有内容时不清空列表，等下一次 3 秒轮询自动恢复
+                setRefreshInfo('刷新失败，3 秒后自动重试');
+            } else {
+                renderTasksError(error);
+            }
         }
     }
 
@@ -279,40 +316,47 @@
 
         let html = '';
         tasks.forEach(task => {
-            const date = new Date(task.start_time * 1000).toLocaleString();
-            const statusClass = `status-${task.status}`;
-            const isPending = task.status === 'pending';
+            const startTime = Number(task.start_time);
+            const date = Number.isFinite(startTime) && startTime > 0
+                ? new Date(startTime * 1000).toLocaleString()
+                : '时间未知';
+            const status = String(task.status || 'unknown');
+            const statusClass = ['pending', 'running', 'completed', 'failed'].includes(status)
+                ? `status-${status}` : 'status-unknown';
+            const progress = Math.max(0, Math.min(100, Math.round(Number(task.progress) || 0)));
+            const encodedTaskId = encodeURIComponent(String(task.task_id || '')).replace(/'/g, '%27');
+            const isPending = status === 'pending';
 
             html += `
                 <div class="task-item">
                     <div class="d-flex justify-content-between align-items-start mb-2">
                         <div>
-                            <div class="fw-bold text-primary small"># ${task.task_id}</div>
+                            <div class="fw-bold text-primary small"># ${escapeHtml(task.task_id)}</div>
                             <div class="small text-muted mt-1">
-                                <span class="badge bg-secondary me-1">${task.model_type}</span>
-                                <span class="me-2">Avatar: <b>${task.avatar_id}</b></span>
+                                <span class="badge bg-secondary me-1">${escapeHtml(task.model_type)}</span>
+                                <span class="me-2">Avatar: <b>${escapeHtml(task.avatar_id)}</b></span>
                             </div>
                         </div>
                         <div class="text-end">
-                            <span class="badge-status ${statusClass}">${task.status.toUpperCase()}</span>
+                            <span class="badge-status ${statusClass}">${escapeHtml(status.toUpperCase())}</span>
                             <div class="small text-muted mt-1" style="font-size: 0.7rem;">${date}</div>
                         </div>
                     </div>
 
-                    ${task.status !== 'completed' ? `
+                    ${(status === 'pending' || status === 'running') ? `
                     <div class="progress">
                         <div class="progress-bar progress-bar-striped progress-bar-animated"
-                             role="progressbar" style="width: ${task.progress}%"
-                             aria-valuenow="${task.progress}" aria-valuemin="0" aria-valuemax="100">
-                             ${task.progress}%
+                             role="progressbar" style="width: ${progress}%"
+                             aria-valuenow="${progress}" aria-valuemin="0" aria-valuemax="100">
+                             ${progress}%
                         </div>
                     </div>` : ''}
 
-                    ${task.error_msg ? `<div class="alert alert-danger p-2 mt-2 small">${task.error_msg}</div>` : ''}
+                    ${task.error_msg ? `<div class="alert alert-danger p-2 mt-2 small">${escapeHtml(task.error_msg)}</div>` : ''}
 
                     <div class="d-flex justify-content-end mt-2">
                         ${isPending ? `
-                        <button class="btn btn-sm btn-outline-danger" onclick="deleteTask('${task.task_id}')">
+                        <button class="btn btn-sm btn-outline-danger" onclick="deleteTask('${encodedTaskId}')">
                             <i class="bi bi-trash"></i> 取消任务
                         </button>` : ''}
                     </div>
@@ -322,18 +366,25 @@
         taskList.innerHTML = html;
     }
 
-    async function deleteTask(taskId) {
+    async function deleteTask(encodedId) {
+        let taskId;
+        try {
+            taskId = decodeURIComponent(encodedId);
+        } catch (e) {
+            alert('任务 ID 无效');
+            return;
+        }
         if (!confirm('确定要取消此 Pending 任务吗?')) return;
 
         try {
-            const response = await fetch(`/api/avatar/task/${taskId}`, {
+            const response = await fetch(`/api/avatar/task/${encodeURIComponent(taskId)}`, {
                 method: 'DELETE'
             });
-            const result = await response.json();
-            if (result.code === 0) {
+            const result = await response.json().catch(() => null);
+            if (response.ok && result && result.code === 0) {
                 refreshTasks();
             } else {
-                alert(result.msg);
+                alert((result && result.msg) || ('删除失败: HTTP ' + response.status));
             }
         } catch (error) {
             alert('删除请求失败');

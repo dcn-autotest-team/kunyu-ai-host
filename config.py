@@ -59,9 +59,12 @@ def parse_args():
 
     # ─── 数字人模型 ────────────────────────────────────────────────────
     parser.add_argument('--model', type=str, default='wav2lip',
-                        help="avatar model: musetalk/wav2lip/ultralight")
+                        help="avatar model: musetalk/wav2lip/ultralight/remote_m150")
     parser.add_argument('--avatar_id', type=str, default='wav2lip256_avatar1',
                         help="avatar id in data/avatars")
+    # 远程渲染（--model remote_m150）：MuseTalk 推理在 150，本机只推轨
+    parser.add_argument('--render_url', type=str, default='',
+                        help='remote render service, e.g. http://192.168.41.150:18830')
     parser.add_argument('--batch_size', type=int, default=16, help="infer batch")
     parser.add_argument('--modelres', type=int, default=192)
     parser.add_argument('--modelfile', type=str, default='')
@@ -84,6 +87,10 @@ def parse_args():
     parser.add_argument('--omni_tts_language', type=str, default='Auto')
     parser.add_argument('--omni_tts_format', type=str, default='wav')
     parser.add_argument('--omni_tts_src_sr', type=int, default=24000)
+    # 预缓冲秒数：>0 时先攒够该时长音频再连续送帧（0 = 原流式，不缓冲）
+    parser.add_argument('--omni_tts_prebuffer_sec', type=float, default=0.0)
+    # 首个 codec chunk 帧数：>0 时随 /v1/audio/speech 请求下发（0 = 不传）
+    parser.add_argument('--omni_tts_initial_codec_chunk_frames', type=int, default=0)
 
     # ─── LLM ──────────────────────────────────────────────────────────
     parser.add_argument('--llm_provider', type=str, default='dashscope',
@@ -101,6 +108,11 @@ def parse_args():
     parser.add_argument('--max_session', type=int, default=5)
     parser.add_argument('--listenport', type=int, default=8010,
                         help="web listen port")
+    # 浏览器采集要求安全上下文（HTTPS 或 localhost）：150 部署时提供证书
+    parser.add_argument('--ssl_cert', type=str, default='',
+                        help="TLS certificate path (enables HTTPS when set with ssl_key)")
+    parser.add_argument('--ssl_key', type=str, default='',
+                        help="TLS private key path")
 
     # ─── 虚拟摄像头 ───────────────────────────────────────────────────
     parser.add_argument('--audio_output_device', type=int, default=None,

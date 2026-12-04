@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import re
+import shutil
 import threading
 import time
 from pathlib import Path
@@ -15,6 +16,8 @@ from aiohttp import web
 
 from host.kb import get_provider, list_providers, validate_meeting_id
 from host.kb.answer import answer_with_kb
+from host.kb.local_pack import BuildInProgress, MAX_FILE_BYTES, SUPPORTED_EXT
+from host.minutes.store import log_kb_query, read_kb_queries
 from utils.logger import logger
 
 KB_DIR = Path(os.getenv("KB_DIR", "meeting_host/kb"))
@@ -60,7 +63,7 @@ async def status(request):
     except ValueError as exc:
         return _json_error(exc)
     try:
-        data = _provider(request).status(meeting_id)
+        data = await asyncio.to_thread(_provider(request).status, meeting_id)
         return web.json_response({"code": 0, "data": data})
     except Exception as exc:
         logger.exception("[KB] status failed:")
@@ -70,6 +73,8 @@ async def status(request):
 async def upload(request):
     try:
         form = await request.post()
+    except web.HTTPRequestEntityTooLarge:
+        raise
     except Exception as exc:
         return _json_error(exc)
     try:
@@ -77,6 +82,8 @@ async def upload(request):
     except ValueError as exc:
         return _json_error(exc)
     provider = _provider(request)
+    if not callable(getattr(provider, "queue_build", None)):
+        return _json_error("当前 provider 不支持上传")
     files = []
     for value in form.values():
         if hasattr(value, "file") and getattr(value, "filename", ""):
@@ -85,43 +92,56 @@ async def upload(request):
         return _json_error("至少上传一个文件")
     if len(files) > MAX_UPLOAD_FILES:
         return _json_error(f"一次最多上传 {MAX_UPLOAD_FILES} 个文件")
-
-    staging = None
-    if hasattr(provider, "staging_dir"):
-        staging = provider.staging_dir(meeting_id)
-    if staging is None:
-        staging = KB_DIR / meeting_id / "inbox" / f"job-{int(time.time() * 1000)}"
-        staging.mkdir(parents=True, exist_ok=True)
+    names = [_safe_filename(field.filename) for field in files]
+    for field, name in zip(files, names):
+        if Path(name).suffix.lower() not in SUPPORTED_EXT:
+            return _json_error(f"不支持的资料类型：{name}")
+        size = field.file.seek(0, os.SEEK_END)
+        field.file.seek(0)
+        if size > MAX_FILE_BYTES:
+            return _json_error("资料超过单文件大小限制", 413)
 
     saved = []
-    try:
-        for field in files:
-            name = _safe_filename(field.filename or "upload.bin")
-            target = staging / name
-            target.write_bytes(field.file.read())
-            saved.append(str(target))
-    except Exception as exc:
-        return _json_error(f"保存上传文件失败: {exc}", 500)
+    accepted = False
+    staging = provider.staging_dir(meeting_id)
 
-    manual = str(form.get("manual") or "")
     try:
-        if hasattr(provider, "queue_build"):
-            data = provider.queue_build(meeting_id, saved, manual)
-        else:
-            threading.Thread(
-                target=provider.build, args=(meeting_id, saved, manual), daemon=True
-            ).start()
-            data = provider.status(meeting_id)
+        for field, name in zip(files, names):
+            target = staging / name
+            counter = 2
+            while target.exists():
+                suffix = Path(name).suffix
+                target = staging / f"{Path(name).stem}-{counter}{suffix}"
+                counter += 1
+            saved.append(str(target))
+            with target.open("xb") as out:
+                shutil.copyfileobj(field.file, out)
+
+        manual = str(form.get("manual") or "")
+        data = provider.queue_build(meeting_id, saved, manual)
+        accepted = True
         return web.json_response({"code": 0, "data": data})
+    except BuildInProgress as exc:
+        return _json_error(exc, 409)
     except Exception as exc:
         logger.exception("[KB] upload/build failed:")
         return _json_error(exc, 500)
+    finally:
+        if not accepted:
+            for filename in saved:
+                Path(filename).unlink(missing_ok=True)
+            try:
+                staging.rmdir()
+            except OSError:
+                pass
 
 
 async def manual(request):
     try:
         params = await request.json()
     except Exception:
+        return _json_error("invalid JSON")
+    if not isinstance(params, dict):
         return _json_error("invalid JSON")
     try:
         meeting_id = validate_meeting_id(params.get("meeting_id"))
@@ -136,6 +156,8 @@ async def manual(request):
     try:
         data = provider.queue_build(meeting_id, [], text)
         return web.json_response({"code": 0, "data": data})
+    except BuildInProgress as exc:
+        return _json_error(exc, 409)
     except Exception as exc:
         return _json_error(exc, 500)
 
@@ -144,6 +166,8 @@ async def rebuild(request):
     try:
         params = await request.json()
     except Exception:
+        return _json_error("invalid JSON")
+    if not isinstance(params, dict):
         return _json_error("invalid JSON")
     try:
         meeting_id = validate_meeting_id(params.get("meeting_id"))
@@ -155,6 +179,8 @@ async def rebuild(request):
     try:
         data = provider.queue_build(meeting_id, [], "")
         return web.json_response({"code": 0, "data": data})
+    except BuildInProgress as exc:
+        return _json_error(exc, 409)
     except Exception as exc:
         return _json_error(exc, 500)
 
@@ -207,7 +233,9 @@ async def prefetch(request):
         raw_queries = [params.get("query")]
     if isinstance(raw_queries, str):
         raw_queries = [raw_queries]
-    queries = [str(q).strip() for q in (raw_queries or []) if str(q).strip()][:MAX_PREFETCH_QUERIES]
+    if not isinstance(raw_queries, list) or not all(isinstance(q, str) for q in raw_queries):
+        return _json_error("queries must be a list of strings")
+    queries = [q.strip() for q in raw_queries if q.strip()][:MAX_PREFETCH_QUERIES]
     if not queries:
         return _json_error("queries is required")
     try:
@@ -239,6 +267,8 @@ async def ask(request):
     try:
         params = await request.json()
     except Exception:
+        return _json_error("invalid JSON")
+    if not isinstance(params, dict):
         return _json_error("invalid JSON")
     try:
         meeting_id = validate_meeting_id(params.get("meeting_id"))
@@ -324,25 +354,17 @@ async def metrics(request):
 
 def _log_query(meeting_id: str, record: dict) -> None:
     try:
-        path = KB_DIR / meeting_id / "queries.jsonl"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        log_kb_query(meeting_id, record)
     except Exception:
         logger.exception("[KB] query log failed:")
 
 
 def _read_queries(meeting_id: str):
-    path = KB_DIR / meeting_id / "queries.jsonl"
-    rows = []
     try:
-        if path.is_file():
-            for line in path.read_text(encoding="utf-8").splitlines():
-                if line.strip():
-                    rows.append(json.loads(line))
+        return read_kb_queries(meeting_id, 200)
     except Exception:
-        pass
-    return rows[-200:]
+        logger.warning("[KB] query log read failed")
+        return []
 
 
 def setup_kb_routes(app):

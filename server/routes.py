@@ -157,9 +157,11 @@ async def record(request):
         if avatar_session is None:
             return json_error("session not found")
         if params['type'] == 'start_record':
-            avatar_session.start_recording()
+            await asyncio.to_thread(avatar_session.start_recording)
         elif params['type'] == 'end_record':
-            avatar_session.stop_recording()
+            await asyncio.to_thread(avatar_session.stop_recording)
+        else:
+            return json_error("invalid recording operation")
         return json_ok()
     except Exception as e:
         logger.exception('record exception:')

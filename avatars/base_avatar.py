@@ -23,6 +23,7 @@ from numpy.typing import NDArray
 import torch
 import numpy as np
 import subprocess
+import tempfile
 import os
 import time
 import cv2
@@ -30,7 +31,7 @@ import glob
 import resampy
 import queue
 from queue import Queue
-from threading import Thread, Event
+from threading import Thread, Event, RLock
 from io import BytesIO
 import soundfile as sf
 import asyncio
@@ -69,6 +70,9 @@ class BaseAvatar:
 
         self.speaking = False
         self.recording = False
+        self._record_lock = RLock()
+        self._record_closed = False
+        self._record_tmp = None
         self._record_video_pipe = None
         self._record_audio_pipe = None
         self.width = self.height = 0
@@ -134,40 +138,29 @@ class BaseAvatar:
         if hasattr(self, 'asr'):
             self.asr.put_audio_frame(audio_chunk, datainfo)
 
-    def put_audio_file(self, filebyte, datainfo:dict={}): 
-        input_stream = BytesIO(filebyte)
-        stream = self.__create_bytes_stream(input_stream)
-        streamlen = stream.shape[0]
-        idx = 0
-        first = True
-        while streamlen >= self.chunk:
-            eventpoint = {}
-            if first:
-                eventpoint = {'status': 'start'}
-                first = False
-            if streamlen - self.chunk < self.chunk:
-                eventpoint = {'status': 'end'}
-            eventpoint.update(**datainfo) 
-            self.put_audio_frame(stream[idx:idx+self.chunk], eventpoint)
-            streamlen -= self.chunk
-            idx += self.chunk
+    def put_audio_file(self, filebyte, datainfo=None):
+        self._enqueue_audio_stream(BytesIO(filebyte), datainfo)
 
-    def put_audio_filepath(self, filepath, datainfo:dict={}): 
-        stream = self.__create_bytes_stream(filepath)
-        streamlen = stream.shape[0]
-        idx = 0
-        first = True
-        while streamlen >= self.chunk:
-            eventpoint = {}
-            if first:
-                eventpoint = {'status': 'start'}
-                first = False
-            if streamlen - self.chunk < self.chunk:
-                eventpoint = {'status': 'end'}
-            eventpoint.update(**datainfo) 
-            self.put_audio_frame(stream[idx:idx+self.chunk], eventpoint)
-            streamlen -= self.chunk
-            idx += self.chunk
+    def put_audio_filepath(self, filepath, datainfo=None):
+        self._enqueue_audio_stream(filepath, datainfo)
+
+    def _enqueue_audio_stream(self, source, datainfo):
+        stream = self.__create_bytes_stream(source)
+        if stream.size == 0:
+            return
+        for index in range(0, stream.size, self.chunk):
+            frame = stream[index:index + self.chunk]
+            eventpoint = dict(datainfo or {})
+            if index == 0:
+                eventpoint["status"] = "start"
+            elif index + self.chunk >= stream.size:
+                eventpoint["status"] = "end"
+            if frame.size < self.chunk:
+                frame = np.pad(frame, (0, self.chunk - frame.size))
+            self.put_audio_frame(frame, eventpoint)
+        if stream.size <= self.chunk:
+            self.put_audio_frame(np.zeros(self.chunk, dtype=np.float32),
+                                 {**(datainfo or {}), "status": "end"})
     
     def __create_bytes_stream(self, byte_stream):
         stream, sample_rate = sf.read(byte_stream) # [T*sample_rate,] float64
@@ -231,8 +224,19 @@ class BaseAvatar:
             self.send_msg(json.dumps(eventpoint))
 
     def start_recording(self):
+        with self._record_lock:
+            self._start_recording()
+
+    def _start_recording(self):
+        if self._record_closed:
+            raise ValueError("avatar session is closed")
         if self.recording:
             return
+        if not self.width or not self.height:
+            raise ValueError("video frames are not ready")
+        record_path = os.path.join("data", "record")
+        os.makedirs(record_path, exist_ok=True)
+        recording = tempfile.TemporaryDirectory(prefix=".record-", dir=record_path)
         command = ['ffmpeg',
                     '-y', '-an',
                     '-f', 'rawvideo',
@@ -243,8 +247,7 @@ class BaseAvatar:
                     '-i', '-',
                     '-pix_fmt', 'yuv420p', 
                     '-vcodec', "h264",
-                    f'temp{self.opt.sessionid}.mp4']
-        self._record_video_pipe = subprocess.Popen(command, shell=False, stdin=subprocess.PIPE)
+                    os.path.join(recording.name, "video.mp4")]
 
         acommand = ['ffmpeg',
                     '-y', '-vn',
@@ -253,54 +256,82 @@ class BaseAvatar:
                     '-ar', '16000',
                     '-i', '-',
                     '-acodec', 'aac',
-                    f'temp{self.opt.sessionid}.aac']
-        self._record_audio_pipe = subprocess.Popen(acommand, shell=False, stdin=subprocess.PIPE)
-
+                    os.path.join(recording.name, "audio.aac")]
+        try:
+            self._record_video_pipe = subprocess.Popen(command, stdin=subprocess.PIPE)
+            self._record_audio_pipe = subprocess.Popen(acommand, stdin=subprocess.PIPE)
+        except Exception:
+            if self._record_video_pipe is not None:
+                self._record_video_pipe.kill()
+                self._finish_encoder(self._record_video_pipe)
+                self._record_video_pipe = None
+            recording.cleanup()
+            raise
+        self._record_tmp = recording
         self.recording = True
     
     def record_video_data(self, image):
         if self.width == 0:
             self.height, self.width, _ = image.shape
-        if self.recording:
-            self._record_video_pipe.stdin.write(image.tobytes()) #tostring()
+        self._record_frame(image, "_record_video_pipe")
 
     def record_audio_data(self, frame):
-        if self.recording:
-            self._record_audio_pipe.stdin.write(frame.tobytes())
-		
-    def stop_recording(self):
+        self._record_frame(frame, "_record_audio_pipe")
+
+    def _record_frame(self, frame, encoder_attr):
         if not self.recording:
             return
-        self.recording = False 
-        self._record_video_pipe.stdin.close()
-        self._record_video_pipe.wait()
-        self._record_audio_pipe.stdin.close()
-        self._record_audio_pipe.wait()
-        
-        record_path = os.path.join('data', 'record')
-        os.makedirs(record_path, exist_ok=True)
-        output_file = os.path.join(record_path, f"{self.opt.sessionid}.mp4")
-        
-        temp_aac = f"temp{self.opt.sessionid}.aac"
-        temp_mp4 = f"temp{self.opt.sessionid}.mp4"
-        
-        cmd_combine_audio = [
-            "ffmpeg", "-y", "-i", temp_aac, "-i", temp_mp4,
-            "-c:v", "copy", "-c:a", "copy", output_file,
-        ]
+        with self._record_lock:
+            encoder = getattr(self, encoder_attr)
+            if not self.recording or encoder.stdin.closed:
+                return
+            try:
+                encoder.stdin.write(frame.tobytes())
+            except OSError:
+                logger.exception("Recording encoder stopped accepting frames")
+                try:
+                    encoder.stdin.close()
+                except OSError:
+                    pass
+
+    @staticmethod
+    def _finish_encoder(encoder):
         try:
-            ret = subprocess.run(cmd_combine_audio, shell=False)
-            if ret.returncode != 0:
-                logger.error("ffmpeg combine failed: returncode=%s", ret.returncode)
-        except Exception as e:
-            logger.error("ffmpeg combine error: %s", e)
-        
-        # 删除临时文件
+            encoder.stdin.close()
+        except OSError:
+            pass
         try:
-            os.remove(temp_aac)
-            os.remove(temp_mp4)
-        except Exception as e:
-            logger.error(f"Error removing temp files: {e}")
+            return encoder.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            encoder.kill()
+            return encoder.wait()
+
+    def stop_recording(self):
+        with self._record_lock:
+            if not self.recording:
+                return
+            self.recording = False
+            recording, self._record_tmp = self._record_tmp, None
+            try:
+                audio_status = self._finish_encoder(self._record_audio_pipe)
+                video_status = self._finish_encoder(self._record_video_pipe)
+                if audio_status or video_status:
+                    raise RuntimeError("recording encoder failed")
+                combined = os.path.join(recording.name, "combined.mp4")
+                subprocess.run([
+                    "ffmpeg", "-y", "-i", os.path.join(recording.name, "audio.aac"),
+                    "-i", os.path.join(recording.name, "video.mp4"),
+                    "-c:v", "copy", "-c:a", "copy", combined,
+                ], check=True, timeout=30)
+                os.replace(combined, os.path.join("data", "record", f"{self.opt.sessionid}.mp4"))
+            finally:
+                self._record_audio_pipe = self._record_video_pipe = None
+                recording.cleanup()
+
+    def close_recording(self):
+        with self._record_lock:
+            self._record_closed = True
+            self.stop_recording()
 
     # def mirror_index(self, size, index):
     #     turn = index // size

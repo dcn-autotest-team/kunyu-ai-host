@@ -8,6 +8,7 @@ from host.brain import MeetingHost
 class HostFloorTest(unittest.TestCase):
     def setUp(self):
         self.host = MeetingHost("test-session")
+        self.host.state = "discussing"   # finals are only accepted after the meeting starts
         # Avoid network calls in _yield_floor.
         self.host._post = lambda *args, **kwargs: None
 

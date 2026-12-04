@@ -3,12 +3,11 @@
 Build (pre-meeting):
     raw files + optional manual card
       -> text extraction (pandoc / pdftotext / plain text)
-      -> heading/paragraph chunks (chunks.jsonl)
-      -> brief.md (one local-LLM call, deterministic fallback)
-      -> meta.json
+      -> heading/paragraph chunks -> meetings.db (kb_chunks)
+      -> brief -> meetings.db (kb_packs) + brief.md export
 
 Retrieve (in-meeting):
-    pure-Python character-bigram BM25 over chunks.jsonl, loaded once per pack.
+    pure-Python character-bigram BM25 over kb_chunks, loaded once per pack.
     No service, no network, no vector store.
 
 Warm / prefetch (before the first question):
@@ -19,6 +18,8 @@ Warm / prefetch (before the first question):
     request, so per-instance caches would never be shared.
 """
 import concurrent.futures
+import tempfile
+import weakref
 import hashlib
 import json
 import math
@@ -34,6 +35,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from utils.logger import logger
+from utils.llm_compat import thinking_off_extra_body
 
 from host.kb.base import (
     Evidence,
@@ -42,6 +44,9 @@ from host.kb.base import (
     env_int,
     validate_meeting_id,
 )
+
+from host.kb.pack_db import delete_pack, get_pack, load_chunks, save_chunks, upsert_pack
+from host.minutes.store import meeting_db_path
 
 KB_DIR = Path(os.getenv("KB_DIR", "meeting_host/kb"))
 LLM_BASE = os.getenv("MAGPIE_BASE_URL", "http://127.0.0.1:3425/v1")
@@ -59,7 +64,7 @@ _CJK_RE = re.compile(r"[\u4e00-\u9fff]+")
 _TOKEN_RE = re.compile(r"[\u4e00-\u9fff]+|[a-z0-9]+(?:\.[a-z0-9]+)?")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+)$")
 
-_BUILD_LOCKS: Dict[str, threading.Lock] = {}
+_BUILD_LOCKS = weakref.WeakValueDictionary()
 _BUILD_LOCKS_GUARD = threading.Lock()
 
 # Query normalization: drop punctuation and spoken fillers before BM25/cache.
@@ -113,6 +118,31 @@ def normalize_query(text: str) -> str:
     return text_
 
 
+# Question scaffolding carries no content but adds OOV bigrams to BM25. On a
+# small pack those OOV bigrams dominate the confidence denominator, so a
+# natural phrasing such as "评审是哪天" was rejected while "评审时间" hit.
+_QUESTION_NOISE = tuple(sorted(set((
+    "什么时候", "什么时间", "哪一天", "几点钟", "多长时间", "是什么", "是哪些",
+    "有哪些", "是不是", "能不能", "可不可以", "有没有", "怎么样", "为什么",
+    "多少", "多久", "几点", "哪天", "几号", "是谁", "如何", "什么", "请问",
+    "一下", "安排", "今天", "现在", "本次", "这次", "呢", "吗", "呀", "吧",
+    "啊", "嘛",
+)), key=len, reverse=True))
+
+
+def content_query(text: str) -> str:
+    """normalize_query + drop question scaffolding, for BM25 scoring only.
+
+    Cache keys still use ``normalize_query`` so prefetch and retrieve keep
+    sharing one entry for the same spoken question.
+    """
+    value = normalize_query(text)
+    for word in _QUESTION_NOISE:
+        value = value.replace(word, " ")
+    cleaned = re.sub(r"\s+", " ", value).strip()
+    return cleaned or normalize_query(text)
+
+
 def _pool() -> concurrent.futures.ThreadPoolExecutor:
     global _PREFETCH_POOL
     if _PREFETCH_POOL is None:
@@ -150,9 +180,13 @@ def _invalidate(root: str, meeting_id: str) -> int:
 
 
 
-def _lock_for(meeting_id: str) -> threading.Lock:
+def _lock_for(root: str, meeting_id: str) -> threading.Lock:
     with _BUILD_LOCKS_GUARD:
-        return _BUILD_LOCKS.setdefault(meeting_id, threading.Lock())
+        return _BUILD_LOCKS.setdefault((root, meeting_id), threading.Lock())
+
+
+class BuildInProgress(ValueError):
+    """An existing build owns this meeting's index."""
 
 
 def tokens(text: str) -> List[str]:
@@ -176,12 +210,6 @@ def _sha256(path: Path) -> str:
         for block in iter(lambda: f.read(1024 * 1024), b""):
             h.update(block)
     return h.hexdigest()
-
-
-def _write_json(path: Path, data: Dict) -> None:
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
 
 
 def _read_text(path: Path) -> str:
@@ -328,8 +356,10 @@ def _fallback_brief(docs: List[Dict], doc_texts: Dict[str, str]) -> str:
 class LocalPackProvider:
     name = "local"
 
-    def __init__(self, root: Optional[Path] = None, enable_brief: Optional[bool] = None):
+    def __init__(self, root: Optional[Path] = None, enable_brief: Optional[bool] = None,
+                 db_path: Optional[Path] = None):
         self.root = Path(root) if root else KB_DIR
+        self.db_path = Path(db_path) if db_path else meeting_db_path()
         self._cache_root = str(self.root.resolve())
         self.enable_brief = enable_brief if enable_brief is not None else os.getenv("KB_BRIEF", "1") not in ("0", "false", "off")
         # Per-request observability; safe to read after retrieve/warm.
@@ -342,22 +372,90 @@ class LocalPackProvider:
     # ── paths / status ────────────────────────────────────────
     def _dir(self, meeting_id: str) -> Path:
         meeting_id = validate_meeting_id(meeting_id)
-        path = (self.root / meeting_id).resolve()
-        if self.root.resolve() not in path.parents and path != self.root.resolve():
+        path = self.root.resolve() / meeting_id
+        if path.resolve() != path:
             raise ValueError("meeting_id escapes KB_DIR")
         return path
 
     def staging_dir(self, meeting_id: str) -> Path:
-        path = self._dir(meeting_id) / "inbox" / f"job-{int(time.time() * 1000)}"
-        path.mkdir(parents=True, exist_ok=True)
-        return path
+        inbox = self._dir(meeting_id) / "inbox"
+        inbox.mkdir(parents=True, exist_ok=True)
+        return Path(tempfile.mkdtemp(prefix="job-", dir=inbox))
 
-    def status(self, meeting_id: str) -> Dict:
+    def _pack(self, meeting_id: str) -> Dict:
+        """DB row; first call imports a pre-SQLite pack (meta.json/chunks.jsonl)."""
+        pack = get_pack(meeting_id, self.db_path)
+        if pack:
+            return pack
+        return self._import_legacy(meeting_id)
+
+    def _import_legacy(self, meeting_id: str) -> Dict:
         path = self._dir(meeting_id)
         meta_path = path / "meta.json"
+        chunks_path = path / "chunks.jsonl"
+        if not meta_path.is_file() and not chunks_path.is_file():
+            return {}
+        meta: Dict = {}
+        try:
+            if meta_path.is_file():
+                meta = json.loads(meta_path.read_text(encoding="utf-8")) or {}
+        except (OSError, ValueError):
+            meta = {}
+        if not isinstance(meta, dict):
+            meta = {}
+        raw: Dict = {}
+        try:
+            raw_path = path / "raw_index.json"
+            if raw_path.is_file():
+                raw = json.loads(raw_path.read_text(encoding="utf-8")) or {}
+        except (OSError, ValueError):
+            raw = {}
+        chunks: List[Dict] = []
+        try:
+            if chunks_path.is_file():
+                for line in chunks_path.read_text(encoding="utf-8").splitlines():
+                    line = line.strip()
+                    if line:
+                        chunks.append(json.loads(line))
+        except (OSError, ValueError):
+            chunks = []
+        manual_md = ""
+        try:
+            manual_path = path / "manual.md"
+            if manual_path.is_file():
+                manual_md = manual_path.read_text(encoding="utf-8")[:20000]
+        except OSError:
+            manual_md = ""
+        brief = ""
+        try:
+            brief_path = path / "brief.md"
+            if brief_path.is_file():
+                brief = brief_path.read_text(encoding="utf-8")
+        except OSError:
+            brief = ""
+        docs = meta.get("docs") if isinstance(meta.get("docs"), list) else []
+        upsert_pack(
+            meeting_id, self.db_path,
+            provider=self.name,
+            status=str(meta.get("status") or ("ready" if chunks else "")),
+            error=str(meta.get("error") or ""),
+            docs=docs, raw=raw if isinstance(raw, dict) else {},
+            manual_md=manual_md, chunk_count=len(chunks) or int(meta.get("chunk_count") or 0),
+            brief_ready=bool(brief.strip() or meta.get("brief_ready")),
+            brief_md=brief,
+            started_at=meta.get("started_at"), queue_at=meta.get("queue_at"),
+            updated_at=meta.get("updated_at") or time.time(),
+        )
+        if chunks:
+            save_chunks(meeting_id, chunks, self.db_path)
+        logger.info("[KB] imported legacy pack %s chunks=%d", meeting_id, len(chunks))
+        return get_pack(meeting_id, self.db_path)
+
+    def status(self, meeting_id: str) -> Dict:
+        meeting_id = validate_meeting_id(meeting_id)
         base = {
             "provider": self.name,
-            "meeting_id": validate_meeting_id(meeting_id),
+            "meeting_id": meeting_id,
             "ready": False,
             "building": False,
             "docs": [],
@@ -365,24 +463,20 @@ class LocalPackProvider:
             "brief_ready": False,
             "error": "",
         }
-        if not meta_path.is_file():
-            return base
-        try:
-            meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        except Exception as exc:
-            base["error"] = f"meta.json 读取失败: {exc}"
+        pack = self._pack(meeting_id)
+        if not pack:
             return base
         base.update({
-            "ready": meta.get("status") == "ready",
-            "building": meta.get("status") in ("queued", "building"),
-            "docs": meta.get("docs", []),
-            "chunk_count": meta.get("chunk_count", 0),
-            "brief_ready": bool(meta.get("brief_ready")),
-            "error": meta.get("error", ""),
-            "updated_at": meta.get("updated_at"),
+            "ready": pack.get("status") == "ready",
+            "building": pack.get("status") in ("queued", "building"),
+            "docs": pack.get("docs") or [],
+            "chunk_count": pack.get("chunk_count") or 0,
+            "brief_ready": pack.get("brief_ready") or False,
+            "error": pack.get("error") or "",
+            "updated_at": pack.get("updated_at"),
         })
         if base["building"]:
-            started = meta.get("started_at") or meta.get("queue_at") or 0
+            started = pack.get("started_at") or pack.get("queue_at") or 0
             if started and time.time() - started > 600:
                 base["building"] = False
                 base["error"] = "上次资料解析中断，请重新上传或点重建"
@@ -391,80 +485,64 @@ class LocalPackProvider:
     # ── build ─────────────────────────────────────────────────
     def queue_build(self, meeting_id: str, files: List[str], manual: str = "") -> Dict:
         meeting_id = validate_meeting_id(meeting_id)
-        path = self._dir(meeting_id)
-        path.mkdir(parents=True, exist_ok=True)
-        if manual.strip():
-            (path / "manual.md").write_text(manual.strip()[:20000], encoding="utf-8")
-        meta_path = path / "meta.json"
+        lock = _lock_for(self._cache_root, meeting_id)
+        if not lock.acquire(blocking=False):
+            raise BuildInProgress("资料正在解析，请等待完成后再提交")
         try:
-            old = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else {}
+            self._dir(meeting_id).mkdir(parents=True, exist_ok=True)
+            upsert_pack(
+                meeting_id, self.db_path, provider=self.name, status="queued", error="",
+                started_at=None, queue_at=time.time(),
+            )
+            _invalidate(self._cache_root, meeting_id)
+            threading.Thread(
+                target=self._run_queued_build, args=(meeting_id, list(files or []), manual, lock),
+                name=f"kb-build-{meeting_id}", daemon=True,
+            ).start()
         except Exception:
-            old = {}
-        old.update({
-            "provider": self.name,
-            "meeting_id": meeting_id,
-            "status": "queued",
-            "error": "",
-            "queue_at": int(time.time()),
-        })
-        _write_json(meta_path, old)
-        _invalidate(self._cache_root, meeting_id)
-
-        thread = threading.Thread(
-            target=self._build_job, args=(meeting_id, list(files or []), manual),
-            name=f"kb-build-{meeting_id}", daemon=True,
-        )
-        thread.start()
+            lock.release()
+            raise
         return self.status(meeting_id)
+
+    def _run_queued_build(self, meeting_id, files, manual, lock):
+        try:
+            self._build_job(meeting_id, files, manual)
+        finally:
+            lock.release()
 
     def build(self, meeting_id: str, files: List[str], manual: str = "") -> Dict:
         """Synchronous build, used by tests and scripts."""
-        return self._build_job(meeting_id, list(files or []), manual)
+        meeting_id = validate_meeting_id(meeting_id)
+        with _lock_for(self._cache_root, meeting_id):
+            return self._build_job(meeting_id, list(files or []), manual)
 
     def _build_job(self, meeting_id: str, files: List[str], manual: str) -> Dict:
-        lock = _lock_for(meeting_id)
-        if not lock.acquire(blocking=False):
-            return self.status(meeting_id)
         path = self._dir(meeting_id)
         path.mkdir(parents=True, exist_ok=True)
-        meta_path = path / "meta.json"
         try:
             _invalidate(self._cache_root, meeting_id)
-            meta = {
-                "provider": self.name,
-                "meeting_id": meeting_id,
-                "status": "building",
-                "started_at": int(time.time()),
-                "updated_at": int(time.time()),
-                "docs": [],
-                "error": "",
-            }
-            _write_json(meta_path, meta)
+            pack = self._pack(meeting_id)
+            raw_index = dict(pack.get("raw") or {})
+            manual_text = (manual or "").strip()[:20000] or str(pack.get("manual_md") or "")
+            upsert_pack(
+                meeting_id, self.db_path, provider=self.name, status="building", error="",
+                started_at=time.time(), manual_md=manual_text, raw=raw_index,
+            )
             raw_dir = path / "raw"
-            docs_dir = path / "docs"
             raw_dir.mkdir(parents=True, exist_ok=True)
-            docs_dir.mkdir(parents=True, exist_ok=True)
-            if manual.strip():
-                (path / "manual.md").write_text(manual.strip()[:20000], encoding="utf-8")
-
-            raw_index_path = path / "raw_index.json"
-            try:
-                raw_index = json.loads(raw_index_path.read_text(encoding="utf-8"))
-            except Exception:
-                raw_index = {}
 
             # Move new uploads into raw/ by content hash; keep original names in raw_index.
-            for src in files:
-                src_path = Path(src)
+            sources = [Path(src) for src in files]
+            for src_path in sources:
                 if not src_path.is_file():
-                    continue
+                    raise FileNotFoundError(src_path.name)
                 if src_path.stat().st_size > MAX_FILE_BYTES:
                     raise RuntimeError(f"{src_path.name} 超过单文件大小限制")
-                ext = src_path.suffix.lower()
-                if ext not in SUPPORTED_EXT:
-                    raise RuntimeError(f"{src_path.name}: 不支持的类型 {ext}")
+                if src_path.suffix.lower() not in SUPPORTED_EXT:
+                    raise RuntimeError(f"{src_path.name}: 不支持的类型 {src_path.suffix}")
+            for src_path in sources:
                 sha = _sha256(src_path)
-                raw_name = f"{sha[:16]}{ext}"
+                raw_name = f"{sha[:16]}{src_path.suffix.lower()}"
                 target = raw_dir / raw_name
                 if not target.is_file():
                     shutil.copy2(src_path, target)
@@ -474,7 +552,6 @@ class LocalPackProvider:
                     "size": src_path.stat().st_size,
                     "added_at": int(time.time()),
                 }
-            _write_json(raw_index_path, raw_index)
 
             raw_files = sorted(raw_dir.glob("*"), key=lambda p: p.name)
             docs: List[Dict] = []
@@ -489,7 +566,6 @@ class LocalPackProvider:
                 title = Path(info.get("orig") or raw.name).stem
                 try:
                     text, pages, parser = _extract(raw)
-                    (docs_dir / f"{doc_id}.md").write_text(text, encoding="utf-8")
                     doc_texts[doc_id] = text
                     doc_chunks = []
                     if pages:
@@ -499,6 +575,11 @@ class LocalPackProvider:
                         doc_chunks = _chunk_text(text, doc_id, title)
                     if not doc_chunks:
                         raise RuntimeError("没有可用的文本片段")
+                    # _chunk_text numbers chunks per call; a multi-page PDF calls
+                    # it once per page, so renumber per document to keep
+                    # chunk_id unique across pages (kb_chunks has UNIQUE(meeting_id, chunk_id)).
+                    for i, chunk in enumerate(doc_chunks):
+                        chunk["chunk_id"] = f"{doc_id}-{i:03d}"
                     chunks.extend(doc_chunks)
                     docs.append({
                         "doc_id": doc_id,
@@ -520,10 +601,8 @@ class LocalPackProvider:
                         "error": str(exc)[:300],
                     })
 
-            # Manual card is a first-class document, but it is replaced on every build.
-            manual_path = path / "manual.md"
-            if manual_path.is_file() and manual_path.read_text(encoding="utf-8").strip():
-                manual_text = manual_path.read_text(encoding="utf-8").strip()
+            # Manual card is a first-class document, replaced on every manual save.
+            if manual_text:
                 manual_chunks = _chunk_text(manual_text, "manual", "资料卡")
                 if manual_chunks:
                     chunks.extend(manual_chunks)
@@ -541,50 +620,41 @@ class LocalPackProvider:
             if not chunks:
                 raise RuntimeError("没有可解析的资料；请检查文件格式或填写资料卡")
 
-            tmp = path / "chunks.jsonl.tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                for chunk in chunks:
-                    f.write(json.dumps(chunk, ensure_ascii=False) + "\n")
-            os.replace(tmp, path / "chunks.jsonl")
+            save_chunks(meeting_id, chunks, self.db_path)
 
             brief = self._make_brief(docs, doc_texts, chunks)
             (path / "brief.md").write_text(brief, encoding="utf-8")
 
-            meta.update({
-                "status": "ready",
-                "updated_at": int(time.time()),
-                "docs": docs,
-                "chunk_count": len(chunks),
-                "brief_ready": bool(brief.strip()),
-            })
-            _write_json(meta_path, meta)
+            upsert_pack(
+                meeting_id, self.db_path, status="ready", error="", docs=docs, raw=raw_index,
+                manual_md=manual_text, chunk_count=len(chunks),
+                brief_ready=bool(brief.strip()), brief_md=brief,
+            )
             _invalidate(self._cache_root, meeting_id)
             logger.info("[KB] pack ready: %s docs=%d chunks=%d", meeting_id, len(docs), len(chunks))
             return self.status(meeting_id)
         except Exception as exc:
             logger.exception("[KB] build failed for %s:", meeting_id)
-            try:
-                meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else {}
-            except Exception:
-                meta = {}
-            meta.update({
-                "status": "failed",
-                "updated_at": int(time.time()),
-                "error": str(exc)[:500],
-            })
-            _write_json(meta_path, meta)
+            # A failed rebuild must not destroy a pack that already answers:
+            # _load_index only accepts status="ready", so flipping to "failed"
+            # would silence every question for the rest of the meeting.
+            previous = pack or {}
+            if previous.get("status") == "ready" and int(previous.get("chunk_count") or 0) > 0:
+                upsert_pack(meeting_id, self.db_path, status="ready",
+                            error=f"上次重建失败，仍在用旧资料：{str(exc)[:400]}")
+            else:
+                upsert_pack(meeting_id, self.db_path, status="failed", error=str(exc)[:500])
             return self.status(meeting_id)
         finally:
-            lock.release()
-            # best effort: clear empty inbox dirs
             inbox = path / "inbox"
-            if inbox.is_dir():
-                for child in inbox.iterdir():
-                    if child.is_dir() and not any(child.iterdir()):
-                        try:
-                            child.rmdir()
-                        except OSError:
-                            pass
+            for name in files:
+                upload = Path(name)
+                if upload.parent.parent == inbox and upload.parent.name.startswith("job-"):
+                    try:
+                        upload.unlink(missing_ok=True)
+                        upload.parent.rmdir()
+                    except OSError:
+                        pass
 
     def _make_brief(self, docs: List[Dict], doc_texts: Dict[str, str], chunks: List[Dict]) -> str:
         if not self.enable_brief:
@@ -604,6 +674,10 @@ class LocalPackProvider:
         try:
             from openai import OpenAI
             client = OpenAI(api_key="not-needed", base_url=LLM_BASE, timeout=25.0, max_retries=0)
+            kwargs = {}
+            extra = thinking_off_extra_body()
+            if extra:
+                kwargs["extra_body"] = extra
             resp = client.chat.completions.create(
                 model=LLM_MODEL,
                 messages=[
@@ -615,6 +689,7 @@ class LocalPackProvider:
                     {"role": "user", "content": f"资料全文：\n\n{source}"},
                 ],
                 max_tokens=900,
+                **kwargs,
             )
             content = (resp.choices[0].message.content or "").strip()
             if content:
@@ -625,21 +700,12 @@ class LocalPackProvider:
 
     # ── retrieval ─────────────────────────────────────────────
     def _load_index(self, meeting_id: str) -> Optional[Dict]:
-        """Load/tokenize chunks.jsonl, reusing a process-wide LRU index cache."""
-        path = self._dir(meeting_id)
-        chunks_path = path / "chunks.jsonl"
-        meta_path = path / "meta.json"
-        if not chunks_path.is_file() or not meta_path.is_file():
+        """Load/tokenize the DB corpus, reusing a process-wide LRU index cache."""
+        pack = self._pack(meeting_id)
+        if not pack or pack.get("status") != "ready":
             self.last_index_hit = False
             return None
-        try:
-            if json.loads(meta_path.read_text(encoding="utf-8")).get("status") != "ready":
-                self.last_index_hit = False
-                return None
-        except Exception:
-            self.last_index_hit = False
-            return None
-        stamp = chunks_path.stat().st_mtime_ns
+        stamp = pack.get("updated_at") or 0
         key = (self._cache_root, meeting_id)
         with _CACHE_LOCK:
             cached = _INDEX_CACHE.get(key)
@@ -651,20 +717,15 @@ class LocalPackProvider:
         chunks = []
         df: Dict[str, int] = {}
         total_len = 0
-        with open(chunks_path, "r", encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                item = json.loads(line)
-                item["_tokens"] = tokens(item.get("text", ""))
-                item["_tf"] = {}
-                for token in item["_tokens"]:
-                    item["_tf"][token] = item["_tf"].get(token, 0) + 1
-                for token in set(item["_tokens"]):
-                    df[token] = df.get(token, 0) + 1
-                total_len += len(item["_tokens"])
-                chunks.append(item)
+        for item in load_chunks(meeting_id, self.db_path):
+            item["_tokens"] = tokens(item.get("text", ""))
+            item["_tf"] = {}
+            for token in item["_tokens"]:
+                item["_tf"][token] = item["_tf"].get(token, 0) + 1
+            for token in set(item["_tokens"]):
+                df[token] = df.get(token, 0) + 1
+            total_len += len(item["_tokens"])
+            chunks.append(item)
         index = {
             "stamp": stamp,
             "chunks": chunks,
@@ -729,7 +790,7 @@ class LocalPackProvider:
         index = self._load_index(meeting_id)
         if not index or not index["chunks"]:
             return []
-        qtokens = set(tokens(normalize_query(query)))
+        qtokens = set(tokens(content_query(query)))
         if not qtokens:
             return []
         n = len(index["chunks"])
@@ -936,14 +997,13 @@ class LocalPackProvider:
         return None
 
     def brief(self, meeting_id: str) -> str:
-        path = self._dir(meeting_id) / "brief.md"
-        try:
-            return path.read_text(encoding="utf-8") if path.is_file() else ""
-        except OSError:
-            return ""
+        return str(self._pack(validate_meeting_id(meeting_id)).get("brief_md") or "")
 
     def delete(self, meeting_id: str) -> None:
+        meeting_id = validate_meeting_id(meeting_id)
         path = self._dir(meeting_id)
-        if path.is_dir():
-            shutil.rmtree(path, ignore_errors=True)
-        _invalidate(self._cache_root, validate_meeting_id(meeting_id))
+        with _lock_for(self._cache_root, meeting_id):
+            delete_pack(meeting_id, self.db_path)
+            if path.is_dir():
+                shutil.rmtree(path)
+            _invalidate(self._cache_root, meeting_id)

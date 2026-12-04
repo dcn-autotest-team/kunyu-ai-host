@@ -1,0 +1,2077 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>管理工作台 · 鲲语</title>
+    <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="/vendor/bootstrap-icons/bootstrap-icons.css">
+    <link rel="icon" href="/assets/kutai-logo.png">
+    <link rel="stylesheet" href="/assets/brand.css">
+    <style>
+        :root {
+            --ink: #18181B;
+            --zinc-700: #3F3F46;
+            --zinc-500: #71717A;
+            --zinc-400: #A1A1AA;
+            --line: #E4E4E7;
+            --bg: #FAFAFA;
+            --red: #D7001B;
+            --red-dark: #B00016;
+            --red-soft: #FEF2F2;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+            background: var(--bg);
+            color: var(--ink);
+            font-size: 14px;
+            min-height: 100vh;
+        }
+
+        .topline { height: 3px; background: var(--red); }
+
+        /* ── 页头 ─────────────────────────────────────────── */
+        .kt-page-header { background: #FFFFFF; border-bottom: 1px solid var(--line); }
+        .kt-page-header-inner {
+            max-width: 1320px; margin: 0 auto; padding: 12px 28px;
+            display: flex; align-items: center; gap: 12px;
+        }
+        .kt-page-header img { height: 34px; width: auto; display: block; }
+        .kt-page-title { font-size: 13px; font-weight: 650; color: var(--ink); }
+        .kt-page-sub { font-size: 12px; color: var(--zinc-500); }
+        .kt-page-link { font-size: 12px; color: var(--zinc-500); text-decoration: none; }
+        .kt-page-link:hover { color: var(--red); }
+        .kt-page-links { margin-left: auto; display: flex; align-items: center; gap: 16px; }
+        .kt-page-links .kt-page-link { margin-left: 0 !important; }
+
+        .manage-shell { max-width: 1320px; margin: 0 auto; padding: 24px 28px 72px; }
+
+        /* ── 页面标题 ─────────────────────────────────────── */
+        .page-head h1 {
+            font-size: 24px; font-weight: 700; letter-spacing: -.02em;
+            margin: 0 0 6px; color: var(--ink);
+        }
+        .page-head p { margin: 0; font-size: 13px; color: var(--zinc-500); }
+
+        /* ── Tab 栏 ───────────────────────────────────────── */
+        .kt-tabs {
+            display: flex; gap: 4px; margin: 18px 0 20px; padding: 4px;
+            background: #FFFFFF; border: 1px solid var(--line); border-radius: 12px;
+            width: fit-content; max-width: 100%; overflow-x: auto;
+        }
+        .kt-tab {
+            display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+            min-width: 152px; padding: 9px 18px; border: 0; border-radius: 8px;
+            background: transparent; color: var(--zinc-700); cursor: pointer;
+            text-align: left; font: inherit; transition: background .15s ease, color .15s ease;
+        }
+        .kt-tab strong { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 650; }
+        .kt-tab small { font-size: 11px; color: var(--zinc-500); }
+        .kt-tab svg { width: 15px; height: 15px; }
+        .kt-tab:hover { background: #F4F4F5; }
+        .kt-tab[aria-selected="true"] { background: var(--red-soft); color: var(--red-dark); }
+        .kt-tab[aria-selected="true"] small { color: var(--red-dark); opacity: .82; }
+        .kt-tab:focus-visible { outline: 2px solid rgba(215, 0, 27, .35); outline-offset: 2px; }
+
+        .kt-pane[hidden] { display: none; }
+
+        /* ── 面板标题行 ───────────────────────────────────── */
+        .pane-head {
+            display: flex; align-items: flex-start; justify-content: space-between;
+            gap: 16px; margin-bottom: 14px; flex-wrap: wrap;
+        }
+        .pane-head h2 { font-size: 17px; font-weight: 700; margin: 0; color: var(--ink); }
+        .pane-head p { margin: 3px 0 0; font-size: 12px; color: var(--zinc-500); max-width: 860px; }
+        .pane-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+        /* ── 通用提示条 ───────────────────────────────────── */
+        .pane-note {
+            display: flex; align-items: flex-start; gap: 8px;
+            padding: 10px 12px; margin-bottom: 16px;
+            background: #FFFFFF; border: 1px solid var(--line); border-left: 3px solid var(--red);
+            border-radius: 8px; font-size: 12px; color: var(--zinc-700); line-height: 1.65;
+        }
+        .pane-note svg { width: 14px; height: 14px; flex: none; margin-top: 2px; color: var(--red); }
+        .pane-note code {
+            padding: 1px 5px; border-radius: 4px; background: #F4F4F5;
+            color: var(--zinc-700); font-size: 11px;
+        }
+
+        /* ── 卡片 ─────────────────────────────────────────── */
+        .glass-card {
+            background: #FFFFFF; border: 1px solid var(--line); border-radius: 12px;
+            box-shadow: 0 12px 30px -22px rgba(24, 24, 27, .24);
+            margin-bottom: 16px;
+        }
+        .glass-card .card-header {
+            display: flex; align-items: center; gap: 8px;
+            padding: 14px 18px; background: transparent;
+            border-bottom: 1px solid #F4F4F5;
+            font-size: 14px; font-weight: 650; color: var(--ink);
+        }
+        .glass-card .card-header i, .glass-card .card-header .bi { color: var(--red); }
+        .glass-card .card-body { padding: 18px; }
+        .glass-card.h-100 { height: 100%; }
+
+        /* ── 按钮/表单/文本 ───────────────────────────────── */
+        .btn-primary-custom {
+            background: var(--red); border: 1px solid var(--red); color: #FFFFFF;
+            font-size: 13px; font-weight: 600; border-radius: 8px;
+            padding: 7px 14px; cursor: pointer;
+            transition: background .15s ease, border-color .15s ease;
+        }
+        .btn-primary-custom:hover { background: var(--red-dark); border-color: var(--red-dark); color: #FFFFFF; }
+        .btn-primary-custom:disabled { opacity: .5; cursor: not-allowed; }
+
+        .btn-outline-custom {
+            background: #FFFFFF; border: 1px solid var(--line); color: var(--zinc-700);
+            font-size: 13px; font-weight: 500; border-radius: 8px;
+            padding: 7px 14px; cursor: pointer;
+            transition: border-color .15s ease, color .15s ease, background .15s ease;
+        }
+        .btn-outline-custom:hover { border-color: var(--red); color: var(--red); background: var(--red-soft); }
+        .btn-outline-custom:disabled { opacity: .5; cursor: not-allowed; }
+
+        .form-label { font-size: 13px; font-weight: 500; color: var(--zinc-700); margin-bottom: 4px; }
+        .param-hint { font-size: 12px; color: var(--zinc-500); }
+        ::placeholder { color: var(--zinc-400) !important; opacity: 1; }
+        .form-control, .form-select { font-size: 13px; }
+        .progress { background: #F4F4F5; border-radius: 999px; overflow: hidden; }
+        .progress-bar { background-color: var(--red); }
+        .btn-secondary { background: #FFFFFF; border-color: var(--line); color: var(--zinc-700); font-size: 13px; }
+        .btn-secondary:hover { background: #F4F4F5; border-color: #D4D4D8; color: var(--ink); }
+
+        /* ── 形象卡片 ─────────────────────────────────────── */
+        .avatar-card { height: 100%; overflow: hidden; display: flex; flex-direction: column; border-left: 3px solid var(--red); }
+        .thumb-wrap { position: relative; }
+        .avatar-thumb { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; background: #F4F4F5; display: block; }
+        .thumb-placeholder {
+            width: 100%; aspect-ratio: 1 / 1; display: flex; align-items: center; justify-content: center;
+            background: #F4F4F5; color: #A1A1AA; font-size: 3rem;
+        }
+        .avatar-body { padding: 14px 16px 16px; flex: 1; display: flex; flex-direction: column; }
+        .avatar-name { font-weight: 650; font-size: 14px; margin-bottom: 2px; }
+        .avatar-meta { font-size: 12px; color: var(--zinc-500); word-break: break-all; line-height: 1.6; }
+        .card-actions { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+
+        .badge-status {
+            padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap;
+        }
+        .status-pending { background: #F4F4F5; color: var(--zinc-500); }
+        .status-running { background: var(--red-soft); color: var(--red-dark); }
+        .status-completed { background: #F4F4F5; color: var(--ink); }
+        .status-failed { background: var(--red-soft); color: var(--red-dark); }
+        .status-unknown { background: #F4F4F5; color: var(--zinc-500); }
+
+        .skeleton {
+            background: linear-gradient(90deg, #F4F4F5 25%, #E4E4E7 50%, #F4F4F5 75%);
+            background-size: 200% 100%; animation: loading 1.5s infinite; border-radius: 6px;
+        }
+        @keyframes loading { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+        .empty-state { text-align: center; padding: 48px 20px; color: var(--zinc-500); }
+        .empty-state i { font-size: 2.6rem; color: #CBD5E1; margin-bottom: 12px; display: block; }
+        .empty-state h5 { font-size: 14px; font-weight: 650; color: var(--ink); }
+        .empty-state p { font-size: 12px; margin-bottom: 0; }
+
+        /* ── TTS ──────────────────────────────────────────── */
+        .server-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--zinc-500); }
+        .status-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+        .status-dot.on { background: var(--ink); }
+        .status-dot.off { background: var(--red); }
+
+        .voice-table { width: 100%; font-size: 13px; }
+        .voice-table th {
+            color: var(--zinc-500); font-weight: 600; font-size: 11px;
+            letter-spacing: .04em; text-transform: uppercase;
+            border-bottom: 1px solid var(--line); padding: 10px 12px;
+        }
+        .voice-table td { padding: 10px 12px; vertical-align: middle; border-bottom: 1px solid #F4F4F5; color: var(--ink); }
+        .voice-table tbody tr:hover { background: #FAFAFA; }
+        .badge-preset, .badge-uploaded {
+            font-size: 11px; padding: 2px 8px; border-radius: 999px;
+            background: #F4F4F5; color: var(--zinc-700); border: 1px solid var(--line);
+        }
+
+        .voice-list-container {
+            max-height: 380px; overflow-y: auto; border-radius: 8px;
+            border: 1px solid #F4F4F5;
+        }
+
+        .audio-preview { width: 100%; margin-top: 12px; border-radius: 8px; }
+
+        .playing-indicator { display: none; align-items: center; gap: 2px; margin-left: 8px; }
+        .playing-indicator.active { display: inline-flex; }
+        .wave-bar { width: 3px; background: var(--red); border-radius: 2px; animation: wave .8s ease-in-out infinite; }
+        .wave-bar:nth-child(1) { height: 10px; animation-delay: 0s; }
+        .wave-bar:nth-child(2) { height: 18px; animation-delay: .1s; }
+        .wave-bar:nth-child(3) { height: 14px; animation-delay: .2s; }
+        .wave-bar:nth-child(4) { height: 20px; animation-delay: .3s; }
+        .wave-bar:nth-child(5) { height: 12px; animation-delay: .4s; }
+        @keyframes wave { 0%, 100% { transform: scaleY(.5); } 50% { transform: scaleY(1.2); } }
+
+        /* ── 全局 spinner / toast ─────────────────────────── */
+        .spinner-overlay {
+            display: none; position: fixed; inset: 0; z-index: 9999;
+            background: rgba(24, 24, 27, .28);
+            justify-content: center; align-items: center;
+        }
+        .spinner-overlay.show { display: flex; }
+        .spinner-box {
+            background: #FFFFFF; border: 1px solid var(--line); border-radius: 12px;
+            padding: 26px 36px; text-align: center;
+            box-shadow: 0 24px 48px -24px rgba(24, 24, 27, .45);
+        }
+        .spinner-border { color: var(--red); }
+
+        .toast-container { position: fixed; top: 20px; right: 20px; z-index: 10000; }
+        .custom-toast {
+            min-width: 260px; margin-bottom: 10px; padding: 11px 16px;
+            background: #FFFFFF; border: 1px solid var(--line); border-radius: 10px;
+            box-shadow: 0 16px 36px -20px rgba(24, 24, 27, .4);
+            color: var(--ink); font-size: 13px; font-weight: 500;
+            animation: slideIn .3s ease;
+        }
+        .custom-toast.success { border-color: #E4E4E7; }
+        .custom-toast.error { background: var(--red-soft); border-color: #F3C4C8; color: var(--red-dark); }
+        .custom-toast.info { border-color: var(--line); }
+        @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+
+        /* ── 运行监控 ─────────────────────────────────────── */
+        .config-table th {
+            color: var(--zinc-500); font-weight: 600; font-size: 11px;
+            letter-spacing: .04em; text-transform: uppercase;
+            border-bottom: 1px solid var(--line) !important; width: 42%;
+        }
+        .config-table td { font-weight: 500; color: var(--ink); font-size: 13px; vertical-align: middle; }
+        .config-table tbody tr { border-bottom: 1px solid #F4F4F5; }
+
+        .session-card { padding: 16px 18px; margin-bottom: 14px; border-left: 3px solid var(--red); }
+        .session-header {
+            display: flex; justify-content: space-between; align-items: center;
+            margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid #F4F4F5;
+        }
+        .session-id { font-size: 14px; font-weight: 650; color: var(--red); font-variant-numeric: tabular-nums; }
+        .session-detail-item { margin-bottom: 6px; font-size: 12px; color: var(--zinc-700); }
+        .session-detail-item strong { color: var(--zinc-500); font-weight: 500; margin-right: 6px; }
+        .badge-speaking { background: #F4F4F5; color: var(--ink); }
+        .badge-silent { background: #F4F4F5; color: var(--zinc-500); }
+        .badge-recording { background: var(--red-soft); color: var(--red-dark); animation: pulse 2s infinite; }
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(215, 0, 27, .28); }
+            70% { box-shadow: 0 0 0 6px rgba(215, 0, 27, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(215, 0, 27, 0); }
+        }
+
+        .spin { animation: rotation 1s linear infinite; }
+        @keyframes rotation { from { transform: rotate(0deg); } to { transform: rotate(359deg); } }
+
+        /* ── 窄屏 ─────────────────────────────────────────── */
+        @media (max-width: 720px) {
+            .manage-shell { padding: 18px 14px 56px; }
+            .kt-page-header-inner { padding: 10px 14px; }
+            .kt-tabs { width: 100%; }
+            .kt-tab { flex: 1 1 0; min-width: 0; padding: 8px 10px; }
+            .kt-tab small { display: none; }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="topline"></div>
+
+    <header class="kt-page-header">
+        <div class="kt-page-header-inner">
+            <a href="/index.html"><img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI"></a>
+            <span class="kt-page-title">管理工作台</span>
+            <span class="kt-page-sub">形象 · 音色 · 运行状态</span>
+            <span class="kt-page-links">
+                <a class="kt-page-link" href="/host.html" target="_blank">会议主持</a>
+                <a class="kt-page-link" href="/index.html">返回主页</a>
+            </span>
+        </div>
+    </header>
+
+    <!-- 全局 spinner / toast -->
+    <div class="spinner-overlay" id="spinnerOverlay">
+        <div class="spinner-box">
+            <div class="spinner-border mb-2" role="status"></div>
+            <div class="fw-bold" id="spinnerText">处理中...</div>
+        </div>
+    </div>
+    <div class="toast-container" id="toastContainer"></div>
+
+    <main class="manage-shell">
+        <div class="page-head">
+            <h1>管理工作台</h1>
+            <p>数字人形象、TTS 音色和主机运行状态集中在这里管理；三个分区互不影响，切换 Tab 不会丢失当前操作。</p>
+        </div>
+
+        <nav class="kt-tabs" role="tablist" aria-label="管理工作台分区">
+            <button class="kt-tab" id="tab-avatars" data-tab="avatars" role="tab"
+                    aria-selected="true" aria-controls="pane-avatars">
+                <strong>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                    形象管理
+                </strong>
+                <small>形象与模型</small>
+            </button>
+            <button class="kt-tab" id="tab-tts" data-tab="tts" role="tab"
+                    aria-selected="false" aria-controls="pane-tts">
+                <strong>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+                    TTS 语音
+                </strong>
+                <small>音色与合成</small>
+            </button>
+            <button class="kt-tab" id="tab-admin" data-tab="admin" role="tab"
+                    aria-selected="false" aria-controls="pane-admin">
+                <strong>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+                    管理后台
+                </strong>
+                <small>运行监控 · 全局配置</small>
+            </button>
+        </nav>
+
+        <!-- ────────────────────────────────────────────────
+             形象管理
+             ──────────────────────────────────────────────── -->
+        <section class="kt-pane" id="pane-avatars" role="tabpanel" aria-labelledby="tab-avatars">
+            <div class="pane-head">
+                <div>
+                    <h2>形象管理</h2>
+                    <p>上传一段正面讲话视频生成数字人形象。Wav2Lip / MuseTalk 默认 256 面部尺寸；生成期间可以离开本页，回来后进度会自动恢复。</p>
+                </div>
+                <div class="pane-actions">
+                    <button class="btn btn-primary-custom" onclick="openCreate()">
+                        <i class="bi bi-plus-lg"></i> 新建形象
+                    </button>
+                    <button class="btn btn-outline-custom" onclick="loadAvatars()" title="刷新列表">
+                        <i class="bi bi-arrow-clockwise"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div class="row g-4" id="avatarGrid"></div>
+        </section>
+
+        <!-- ────────────────────────────────────────────────
+             TTS 语音
+             ──────────────────────────────────────────────── -->
+        <section class="kt-pane" id="pane-tts" role="tabpanel" aria-labelledby="tab-tts" hidden>
+            <div class="pane-head">
+                <div>
+                    <h2>TTS 语音</h2>
+                    <p>配置 TTS 服务、管理可克隆音色、试听合成效果。会议主持实际使用哪个音色由服务端 config.yaml 的 REF_FILE 决定。</p>
+                </div>
+                <div class="pane-actions">
+                    <span class="server-status">
+                        <span class="status-dot off" id="serverDot"></span>
+                        <span id="serverStatusText">未连接</span>
+                    </span>
+                </div>
+            </div>
+
+            <div class="pane-note">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+                <span>
+                    150 机 Qwen3-TTS（<code>http://192.168.41.150:8002</code>）支持上传 / 克隆音色；
+                    <code>:8010</code> 商汤适配器只提供固定音色，不支持克隆 / 上传。
+                    克隆成功后，把音色名填到服务端 <code>config.yaml</code> 的 <code>REF_FILE</code> 并重启主持服务即可生效。
+                </span>
+            </div>
+
+            <div class="glass-card">
+                <div class="card-header"><i class="bi bi-gear-fill"></i> 服务器配置</div>
+                <div class="card-body">
+                    <div class="row g-3 align-items-end">
+                        <div class="col-md-9">
+                            <label class="form-label" for="serverUrl">TTS 服务器地址</label>
+                            <input type="text" class="form-control" id="serverUrl" placeholder="http://127.0.0.1:8010" value="">
+                            <div class="param-hint mt-1">填 150 Qwen3-TTS 地址可上传 / 克隆 / 选音色；填商汤适配器只能选固定音色</div>
+                        </div>
+                        <div class="col-md-3 d-flex gap-2">
+                            <button class="btn btn-primary-custom flex-grow-1" onclick="checkServer()">
+                                <i class="bi bi-plug"></i> 连接测试
+                            </button>
+                            <button class="btn btn-outline-custom" onclick="saveConfig()" title="保存配置">
+                                <i class="bi bi-floppy"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row g-4">
+                <div class="col-lg-7">
+                    <div class="glass-card">
+                        <div class="card-header justify-content-between">
+                            <span class="d-flex align-items-center gap-2"><i class="bi bi-people-fill"></i> 语音列表</span>
+                            <div class="d-flex gap-2 align-items-center">
+                                <span class="badge" id="voiceCount">0 个语音</span>
+                                <button class="btn btn-outline-custom btn-sm" onclick="refreshVoices()">
+                                    <i class="bi bi-arrow-clockwise"></i> 刷新
+                                </button>
+                            </div>
+                        </div>
+                        <div class="card-body">
+                            <div class="voice-list-container" id="voiceListContainer">
+                                <div class="text-center text-muted py-5">
+                                    <i class="bi bi-info-circle fs-3 d-block mb-2"></i>
+                                    请先连接服务器，然后点击「刷新」获取语音列表
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="glass-card" id="cloneCard">
+                        <div class="card-header"><i class="bi bi-cloud-upload-fill"></i> 上传克隆语音</div>
+                        <div class="card-body">
+                            <form id="cloneForm" onsubmit="return false;">
+                                <input type="hidden" id="cloneConsent">
+                                <div class="row g-3">
+                                    <div class="col-md-6">
+                                        <label class="form-label">音频样本 <span class="text-danger">*</span></label>
+                                        <div class="input-group input-group-sm">
+                                            <input type="file" class="form-control form-control-sm" id="cloneAudioFile"
+                                            accept="audio/*" onchange="onAudioFileChange()">
+                                            <button class="btn btn-outline-custom btn-sm" type="button" id="btnTranscribe" disabled
+                                            onclick="transcribeAudio()" title="自动识别音频文本">
+                                                <i class="bi bi-mic"></i> 识别
+                                            </button>
+                                        </div>
+                                        <div class="param-hint mt-1">支持 wav, mp3, flac, ogg, aac, webm, mp4（最大 10MB）</div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">语音名称 <span class="text-danger">*</span></label>
+                                        <input type="text" class="form-control form-control-sm" id="cloneName"
+                                        placeholder="例如：my_custom_voice">
+                                        <div class="param-hint mt-1">唯一名称，用于后续合成时选择</div>
+                                    </div>
+                                    <div class="col-12">
+                                        <label class="form-label">参考文本 <span class="text-danger">*</span></label>
+                                        <textarea class="form-control form-control-sm" id="cloneRefText" rows="2"
+                                        placeholder="音频样本的准确转录文本，点击音频旁的「识别」按钮自动生成"></textarea>
+                                        <div class="param-hint mt-1">提供准确的转录文本可启用更高质量的上下文克隆</div>
+                                    </div>
+                                    <div class="col-12">
+                                        <label class="form-label">说话人描述</label>
+                                        <input type="text" class="form-control form-control-sm" id="cloneDescription"
+                                        placeholder="例如：温暖的女声旁白、沉稳的男中音（可选）">
+                                        <div class="param-hint mt-1">自由格式的语音特征描述</div>
+                                    </div>
+                                    <div class="col-12">
+                                        <button type="button" class="btn btn-primary-custom" onclick="uploadVoice()" id="btnUpload">
+                                            <i class="bi bi-cloud-upload"></i> 上传克隆
+                                        </button>
+                                    </div>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-lg-5">
+                    <div class="glass-card">
+                        <div class="card-header"><i class="bi bi-chat-text-fill"></i> 语音合成测试</div>
+                        <div class="card-body">
+                            <div class="mb-3">
+                                <label class="form-label">选择语音 <span class="text-danger">*</span></label>
+                                <select class="form-select form-select-sm" id="synthVoice">
+                                    <option value="">-- 请先刷新语音列表 --</option>
+                                </select>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label">合成文本 <span class="text-danger">*</span></label>
+                                <textarea class="form-control form-control-sm" id="synthText" rows="3"
+                                placeholder="输入要合成语音的文本...">你好，欢迎使用鲲语 AI 会议主持。</textarea>
+                            </div>
+
+                            <div class="row g-2 mb-3">
+                                <div class="col-md-6">
+                                    <label class="form-label">语速</label>
+                                    <div class="input-group input-group-sm">
+                                        <input type="range" class="form-range" id="synthSpeed" min="0.25" max="4.0" step="0.05" value="1.0"
+                                        oninput="document.getElementById('synthSpeedVal').textContent=this.value">
+                                        <span class="input-group-text" id="synthSpeedVal" style="min-width:42px;">1.0</span>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">语言</label>
+                                    <select class="form-select form-select-sm" id="synthLanguage">
+                                        <option value="Auto">自动检测</option>
+                                        <option value="Chinese">中文</option>
+                                        <option value="English">English</option>
+                                        <option value="Japanese">日本語</option>
+                                        <option value="Korean">한국어</option>
+                                        <option value="German">Deutsch</option>
+                                        <option value="French">Français</option>
+                                        <option value="Russian">Русский</option>
+                                        <option value="Portuguese">Português</option>
+                                        <option value="Spanish">Español</option>
+                                        <option value="Italian">Italiano</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="row g-2 mb-3">
+                                <div class="col-md-6">
+                                    <label class="form-label">输出格式</label>
+                                    <select class="form-select form-select-sm" id="synthFormat">
+                                        <option value="wav">WAV</option>
+                                        <option value="mp3">MP3</option>
+                                        <option value="flac">FLAC</option>
+                                        <option value="aac" disabled>AAC</option>
+                                        <option value="opus">Opus</option>
+                                        <option value="pcm">PCM</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">任务类型</label>
+                                    <select class="form-select form-select-sm" id="synthTaskType">
+                                        <option value="CustomVoice">CustomVoice</option>
+                                        <option value="VoiceDesign">VoiceDesign</option>
+                                        <option value="Base" selected>Base（需克隆语音）</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label">语音指令 <span class="param-hint">(可选)</span></label>
+                                <input type="text" class="form-control form-control-sm" id="synthInstructions"
+                                placeholder="例如：用愉快的语气、放慢语速、带有疑问的语气">
+                                <div class="param-hint mt-1">描述语音风格、情感或说话方式</div>
+                            </div>
+
+                            <div class="d-flex gap-2">
+                                <button class="btn btn-primary-custom flex-grow-1" onclick="synthesize()" id="btnSynthesize">
+                                    <i class="bi bi-play-fill"></i> 合成语音
+                                </button>
+                                <button class="btn btn-outline-custom" onclick="downloadAudio()" id="btnDownload" disabled>
+                                    <i class="bi bi-download"></i> 下载
+                                </button>
+                            </div>
+
+                            <div id="audioPreviewSection" style="display:none; margin-top:16px;">
+                                <div class="d-flex align-items-center gap-2 mb-2">
+                                    <span class="fw-bold small" style="font-size:12px;">合成结果</span>
+                                    <div class="playing-indicator" id="playingIndicator">
+                                        <div class="wave-bar"></div>
+                                        <div class="wave-bar"></div>
+                                        <div class="wave-bar"></div>
+                                        <div class="wave-bar"></div>
+                                        <div class="wave-bar"></div>
+                                    </div>
+                                </div>
+                                <audio id="audioPreview" class="audio-preview" controls></audio>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="glass-card" id="refAudioCard" style="display:none;">
+                <div class="card-header"><i class="bi bi-sliders"></i> 高级：参考音频设置 (Base 模式)</div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label">参考音频 URL</label>
+                            <input type="text" class="form-control form-control-sm" id="refAudioUrl"
+                            placeholder="http://... 或 data:audio/wav;base64,...">
+                            <div class="param-hint mt-1">远程 URL 或 base64 data URL</div>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">参考文本</label>
+                            <input type="text" class="form-control form-control-sm" id="refText"
+                            placeholder="参考音频的转录文本">
+                        </div>
+                        <div class="col-md-4 d-flex align-items-end">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="xVectorOnly">
+                                <label class="form-check-label small">仅使用 X-Vector 模式 <span class="param-hint">(更快，质量略低)</span></label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ────────────────────────────────────────────────
+             管理后台
+             ──────────────────────────────────────────────── -->
+        <section class="kt-pane" id="pane-admin" role="tabpanel" aria-labelledby="tab-admin" hidden>
+            <div class="pane-head">
+                <div>
+                    <h2>运行监控</h2>
+                    <p>全局配置是服务启动时的快照，修改需要改 config.yaml 并重启服务；活跃会话每 5 秒自动刷新。</p>
+                </div>
+                <div class="pane-actions">
+                    <button class="btn btn-outline-custom" onclick="refreshData()">
+                        <i class="bi bi-arrow-clockwise"></i> 刷新数据
+                    </button>
+                </div>
+            </div>
+
+            <div class="row g-4">
+                <div class="col-lg-5">
+                    <div class="glass-card h-100">
+                        <div class="card-header"><i class="bi bi-gear-fill"></i> 全局配置</div>
+                        <div class="card-body">
+                            <div class="table-responsive">
+                                <table class="table table-borderless config-table mb-0" id="configTable">
+                                    <tbody>
+                                        <tr>
+                                            <th>加载中...</th>
+                                            <td><div class="skeleton" style="height:16px;width:60%;"></div></td>
+                                        </tr>
+                                        <tr>
+                                            <th>加载中...</th>
+                                            <td><div class="skeleton" style="height:16px;width:45%;"></div></td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-lg-7">
+                    <div class="glass-card h-100">
+                        <div class="card-header justify-content-between">
+                            <span class="d-flex align-items-center gap-2"><i class="bi bi-people-fill"></i> 活跃会话</span>
+                            <span class="badge bg-primary rounded-pill" id="sessionCount">0</span>
+                        </div>
+                        <div class="card-body">
+                            <div id="sessionsContainer">
+                                <div class="session-card glass-card">
+                                    <div class="skeleton mb-3" style="width:40%;height:24px;"></div>
+                                    <div class="skeleton mb-2" style="width:80%;height:14px;"></div>
+                                    <div class="skeleton" style="width:60%;height:14px;"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- 创建形象对话框 -->
+    <div class="modal fade" id="createModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-plus-circle-fill me-2"></i>新建形象</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="createForm">
+                        <div class="mb-3">
+                            <label class="form-label">名称</label>
+                            <input type="text" class="form-control" name="name" placeholder="如: 我的数字人" required>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Avatar ID</label>
+                            <input type="text" class="form-control" name="avatar_id" placeholder="如: my_avatar_001" required>
+                        </div>
+                        <div class="row">
+                            <div class="col-7 mb-3">
+                                <label class="form-label">算法模型</label>
+                                <select class="form-select" name="model_type" id="createModel">
+                                    <option value="wav2lip" selected>Wav2Lip</option>
+                                    <option value="musetalk">MuseTalk</option>
+                                </select>
+                            </div>
+                            <div class="col-5 mb-3">
+                                <label class="form-label">Face大小 <span class="text-muted small">img_size</span></label>
+                                <input type="number" class="form-control" name="img_size" id="createImgSize" value="256">
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">视频文件</label>
+                            <input type="file" class="form-control" name="video_file" accept="video/*" required>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">描述</label>
+                            <textarea class="form-control" name="description" rows="2" placeholder="可选"></textarea>
+                        </div>
+                    </form>
+                    <div class="alert alert-danger d-none" id="createError"></div>
+                    <div class="d-none" id="createProgressWrap">
+                        <div class="d-flex justify-content-between small text-muted mb-1">
+                            <span id="createProgressLabel">上传中</span>
+                            <span id="createProgressPct">0%</span>
+                        </div>
+                        <div class="progress" style="height:8px;">
+                            <div class="progress-bar progress-bar-striped progress-bar-animated"
+                                 id="createProgressBar" style="width:0%"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button class="btn btn-primary-custom" id="createSubmit" onclick="submitCreate()">
+                        <i class="bi bi-cloud-arrow-up-fill me-1"></i>提交生成
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 编辑形象对话框 -->
+    <div class="modal fade" id="editModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-pencil-square me-2"></i>编辑形象</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="editForm">
+                        <input type="hidden" name="avatar_id">
+                        <div class="mb-3">
+                            <label class="form-label">名称</label>
+                            <input type="text" class="form-control" name="name">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">描述</label>
+                            <textarea class="form-control" name="description" rows="2"></textarea>
+                        </div>
+                    </form>
+                    <div class="alert alert-danger d-none" id="editError"></div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button class="btn btn-primary-custom" id="editSubmit" onclick="submitEdit()">
+                        <i class="bi bi-check-lg me-1"></i>保存
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+        <script src="/vendor/bootstrap/bootstrap.bundle.min.js"></script>
+    <script src="/vendor/jquery/jquery-3.6.0.min.js"></script>
+
+    <script>
+        // 公共工具：三页统一使用同一份 HTML 转义
+        function escapeHtml(str) {
+            return String(str == null ? '' : str)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+    </script>
+
+    <script>
+        // ============================================================
+        // 形象管理
+        // ============================================================
+        const createModal = new bootstrap.Modal(document.getElementById('createModal'));
+        const editModal = new bootstrap.Modal(document.getElementById('editModal'));
+        const STATUS_LABEL = {
+            'pending': ['生成中', 'status-pending'],
+            'running': ['生成中', 'status-running'],
+            'completed': ['已完成', 'status-completed'],
+            'failed': ['失败', 'status-failed'],
+        };
+
+
+        function statusBadge(status) {
+            const [label, cls] = STATUS_LABEL[status] || ['未知', 'status-unknown'];
+            return `<span class="badge-status ${cls}">${label}</span>`;
+        }
+
+        // ─── 列表 ────────────────────────────────────────────────
+        async function loadAvatars() {
+            const grid = document.getElementById('avatarGrid');
+            const firstLoad = !grid.dataset.loaded;
+            if (firstLoad) {
+                grid.innerHTML = Array.from({ length: 3 }).map(() => `
+                    <div class="col-md-4 col-lg-3">
+                        <div class="glass-card avatar-card">
+                            <div class="skeleton" style="aspect-ratio:1/1;border-radius:16px 16px 0 0;"></div>
+                            <div class="avatar-body">
+                                <div class="skeleton mb-2" style="width:60%;height:18px;"></div>
+                                <div class="skeleton" style="width:80%;height:14px;"></div>
+                            </div>
+                        </div>
+                    </div>`).join('');
+            }
+            try {
+                const res = await fetch('/api/avatar');
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const result = await res.json();
+                if (result.code !== 0) throw new Error(result.msg || '形象列表加载失败');
+                renderAvatars((result.data && result.data.avatars) || []);
+                grid.dataset.loaded = '1';
+                resumePendingPolls();
+            } catch (e) {
+                console.error('加载形象失败', e);
+                if (firstLoad) {
+                    renderAvatarsError(e);
+                } else if (typeof showToast === 'function') {
+                    showToast('<i class="bi bi-x-circle me-1"></i>形象列表刷新失败：' + escapeHtml(e.message || e), 'error');
+                }
+            }
+        }
+
+        function renderAvatarsError(error) {
+            const grid = document.getElementById('avatarGrid');
+            const msg = escapeHtml((error && error.message) || String(error) || '未知错误');
+            grid.innerHTML = `
+                <div class="col-12">
+                    <div class="empty-state glass-card">
+                        <i class="bi bi-exclamation-triangle"></i>
+                        <h5>形象列表加载失败</h5>
+                        <p>${msg}。请确认 8010 服务正常后重试。</p>
+                        <button class="btn btn-outline-custom mt-3" onclick="loadAvatars()">
+                            <i class="bi bi-arrow-clockwise"></i> 重新加载
+                        </button>
+                    </div>
+                </div>`;
+            grid.dataset.loaded = '';
+        }
+
+        let avatarMap = {};
+        const taskProgress = {};   // avatar_id -> { progress, status }
+
+        // 更新卡片上的生成进度条（轮询时原地刷新，不重建整个列表）
+        function updateCardProgress(avatarId, progress, status) {
+            const enc = encodeURIComponent(avatarId).replace(/'/g, '%27');
+            const pct = Math.max(0, Math.min(100, Math.round(progress || 0)));
+            const bar = document.getElementById(`prog-bar-${enc}`);
+            if (bar) bar.style.width = pct + '%';
+            const txt = document.getElementById(`prog-pct-${enc}`);
+            if (txt) txt.textContent = pct + '%';
+            const label = document.getElementById(`prog-label-${enc}`);
+            if (label) label.textContent = status === 'pending' ? '排队中' : '生成进度';
+        }
+
+        function renderAvatars(avatars) {
+            const grid = document.getElementById('avatarGrid');
+            avatarMap = {};
+            (avatars || []).forEach(a => { avatarMap[a.avatar_id] = a; });
+            if (!avatars || avatars.length === 0) {
+                grid.innerHTML = `
+                    <div class="col-12">
+                        <div class="empty-state glass-card">
+                            <i class="bi bi-inbox"></i>
+                            <h5>暂无形象</h5>
+                            <p>点击右上角「新建形象」上传视频开始创建。</p>
+                        </div>
+                    </div>`;
+                return;
+            }
+            grid.innerHTML = avatars.map(a => {
+                const id = escapeHtml(a.avatar_id);
+                const enc = encodeURIComponent(a.avatar_id).replace(/'/g, '%27');
+                const prog = taskProgress[a.avatar_id];
+                const pct = prog ? Math.max(0, Math.min(100, Math.round(prog.progress || 0))) : 0;
+                const showProgress = a.status === 'pending' || a.status === 'running';
+                return `
+                <div class="col-md-4 col-lg-3">
+                    <div class="glass-card avatar-card">
+                        <div class="thumb-wrap">
+                            ${a.thumbnail
+                                ? `<img class="avatar-thumb" alt="${id}" src="${a.thumbnail}"
+                                        onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
+                                   <div class="thumb-placeholder" style="display:none;"><i class="bi bi-person-bounding-box"></i></div>`
+                                : `<div class="thumb-placeholder"><i class="bi bi-person-bounding-box"></i></div>`}
+                        </div>
+                        <div class="avatar-body">
+                            <div class="d-flex justify-content-between align-items-start">
+                                <div class="avatar-name">${escapeHtml(a.name) || id}</div>
+                                ${statusBadge(a.status)}
+                            </div>
+                            <div class="avatar-meta mt-1">
+                                <div><i class="bi bi-hash"></i> ${id}</div>
+                                <div><i class="bi bi-cpu"></i> ${escapeHtml(a.model_type) || '未指定'}</div>
+                            </div>
+                            ${a.description ? `<div class="avatar-meta mt-2">${escapeHtml(a.description)}</div>` : ''}
+                            ${showProgress ? `
+                            <div class="mt-2">
+                                <div class="d-flex justify-content-between small text-muted mb-1">
+                                    <span id="prog-label-${enc}">${prog && prog.status === 'pending' ? '排队中' : '生成进度'}</span>
+                                    <span id="prog-pct-${enc}">${pct}%</span>
+                                </div>
+                                <div class="progress" style="height:6px;">
+                                    <div class="progress-bar progress-bar-striped progress-bar-animated"
+                                         id="prog-bar-${enc}" style="width:${pct}%"></div>
+                                </div>
+                            </div>` : ''}
+                            <div class="card-actions mt-auto">
+                                ${a.status === 'completed'
+                                    ? `<button class="btn btn-sm btn-primary-custom" onclick="useAvatar('${enc}')">
+                                           <i class="bi bi-play-fill"></i> 使用
+                                       </button>`
+                                    : `<button class="btn btn-sm btn-primary-custom" disabled
+                                               title="生成完成后才能使用">
+                                           <i class="bi bi-play-fill"></i> 使用
+                                       </button>`}
+                                <button class="btn btn-sm btn-outline-secondary" onclick="openEdit('${enc}')">
+                                    <i class="bi bi-pencil"></i> 编辑
+                                </button>
+                                <button class="btn btn-sm btn-outline-danger" onclick="removeAvatar('${enc}')">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        // ─── 创建（上传视频 + 生成任务 + 元数据）──────────────────
+        const createModel = document.getElementById('createModel');
+        const createImgSize = document.getElementById('createImgSize');
+
+        // 主分支两个模型默认 img_size 均为 256
+        function syncImgSize() {
+            createImgSize.value = '256';
+        }
+
+        function openCreate() {
+            document.getElementById('createForm').reset();
+            syncImgSize();
+            document.getElementById('createError').classList.add('d-none');
+            hideCreateProgress();
+            createModal.show();
+        }
+
+        // ─── 上传/生成进度 ─────────────────────────────────────────
+        function setCreateProgress(label, percent) {
+            const pct = Math.max(0, Math.min(100, Math.round(percent || 0)));
+            document.getElementById('createProgressWrap').classList.remove('d-none');
+            document.getElementById('createProgressLabel').textContent = label;
+            document.getElementById('createProgressPct').textContent = pct + '%';
+            document.getElementById('createProgressBar').style.width = pct + '%';
+        }
+
+        function hideCreateProgress() {
+            const wrap = document.getElementById('createProgressWrap');
+            if (!wrap) return;
+            wrap.classList.add('d-none');
+            document.getElementById('createProgressBar').style.width = '0%';
+        }
+
+        // 用 XHR 上传以便拿到 upload 进度（fetch 不支持上传进度）
+        function uploadFormData(url, formData, onProgress) {
+            return new Promise((resolve, reject) => {
+                const xhr = new XMLHttpRequest();
+                xhr.open('POST', url);
+                xhr.upload.onprogress = e => {
+                    if (onProgress && e.lengthComputable && e.total > 0) {
+                        onProgress(e.loaded / e.total * 100);
+                    }
+                };
+                xhr.onload = () => {
+                    let result;
+                    try {
+                        result = JSON.parse(xhr.responseText || '{}');
+                    } catch (e) {
+                        return reject(new Error(`服务返回异常 (HTTP ${xhr.status})`));
+                    }
+                    if (result.code !== 0) return reject(new Error(result.msg || '任务创建失败'));
+                    resolve(result);
+                };
+                xhr.onerror = () => reject(new Error('网络错误，上传失败'));
+                xhr.onabort = () => reject(new Error('上传已取消'));
+                xhr.send(formData);
+            });
+        }
+
+        async function submitCreate() {
+            const form = document.getElementById('createForm');
+            if (!form.reportValidity()) return;
+            const btn = document.getElementById('createSubmit');
+            const errBox = document.getElementById('createError');
+            errBox.classList.add('d-none');
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>提交中...';
+
+            const fd = new FormData(form);
+            const avatar_id = (fd.get('avatar_id') || '').trim();
+
+            try {
+                // 创建形象：一个请求完成「元数据落库 + 触发生成任务」
+                setCreateProgress('上传中', 0);
+                const result = await uploadFormData('/api/avatar', fd, pct => {
+                    setCreateProgress('上传中', pct);
+                });
+                const taskId = result.data.task_id;
+                setCreateProgress('已提交，正在生成...', 100);
+
+                createModal.hide();
+                form.reset();
+                await loadAvatars();
+                if (taskId) pollTask(taskId, avatar_id);
+
+                console.log('avatar task created:', taskId);
+            } catch (e) {
+                hideCreateProgress();
+                errBox.textContent = e.message || String(e);
+                errBox.classList.remove('d-none');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="bi bi-cloud-arrow-up-fill me-1"></i>提交生成';
+            }
+        }
+
+        // 轮询生成任务，结束后更新元数据状态
+        const pollingTasks = new Set();   // 记录正在轮询的 task_id，避免并发起重复循环
+        function sleep(ms) {
+            return new Promise(r => setTimeout(r, ms));
+        }
+        async function pollTask(taskId, avatarId) {
+            if (pollingTasks.has(taskId)) return;   // 该任务已有一个轮询循环在跑
+            pollingTasks.add(taskId);
+            try {
+                while (true) {
+                    let data;
+                    try {
+                        const res = await fetch(`/api/avatar/task/${taskId}`);
+                        const result = await res.json();
+                        if (result.code !== 0) {   // 任务已清理，停止轮询
+                            delete taskProgress[avatarId];
+                            break;
+                        }
+                        data = result.data;
+                    } catch (e) {
+                        console.error('轮询任务失败，稍后重试', e);
+                        await sleep(3000);
+                        continue;
+                    }
+
+                    // 实时刷新卡片上的生成进度条
+                    taskProgress[avatarId] = { progress: data.progress || 0, status: data.status };
+                    updateCardProgress(avatarId, data.progress, data.status);
+
+                    if (data.status === 'completed' || data.status === 'failed') {
+                        // 最终状态由任务线程写入元数据，这里只需刷新列表
+                        delete taskProgress[avatarId];
+                        loadAvatars();
+                        break;
+                    }
+                    // pending / running：继续轮询
+                    await sleep(1500);
+                }
+            } finally {
+                pollingTasks.delete(taskId);
+            }
+        }
+
+        // 页面刷新后，为仍处于生成中的形象恢复轮询（借助 /api/avatar/tasks 反查 task_id）
+        async function resumePendingPolls() {
+            const pending = Object.values(avatarMap)
+                .filter(a => a.status === 'pending' || a.status === 'running');
+            if (pending.length === 0) return;
+            try {
+                const res = await fetch('/api/avatar/tasks');
+                const result = await res.json();
+                if (result.code !== 0) return;
+                const tasks = result.data.tasks || [];
+                pending.forEach(a => {
+                    const t = tasks.find(x => x.avatar_id === a.avatar_id &&
+                        (x.status === 'pending' || x.status === 'running'));
+                    if (t) pollTask(t.task_id, a.avatar_id);
+                });
+            } catch (e) {
+                console.error('恢复轮询失败', e);
+            }
+        }
+
+        // ─── 编辑 ────────────────────────────────────────────────
+        function openEdit(encodedId) {
+            const a = avatarMap[decodeURIComponent(encodedId)];
+            if (!a) return;
+            const form = document.getElementById('editForm');
+            form.avatar_id.value = a.avatar_id;
+            form.name.value = a.name || '';
+            form.description.value = a.description || '';
+            document.getElementById('editError').classList.add('d-none');
+            editModal.show();
+        }
+
+        async function submitEdit() {
+            const form = document.getElementById('editForm');
+            if (!form.reportValidity()) return;
+            const btn = document.getElementById('editSubmit');
+            btn.disabled = true;
+            try {
+                const res = await fetch(`/api/avatar/${encodeURIComponent(form.avatar_id.value)}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        name: form.name.value.trim(),
+                        description: form.description.value.trim(),
+                    }),
+                });
+                const result = await res.json();
+                if (result.code !== 0) throw new Error(result.msg);
+                editModal.hide();
+                loadAvatars();
+            } catch (e) {
+                const errBox = document.getElementById('editError');
+                errBox.textContent = e.message || String(e);
+                errBox.classList.remove('d-none');
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        // ─── 删除 / 使用 ─────────────────────────────────────────
+        async function removeAvatar(encodedId) {
+            const avatarId = decodeURIComponent(encodedId);
+            if (!confirm(`确定删除形象「${avatarId}」吗？该形象的数据目录也会被删除。`)) return;
+            try {
+                const res = await fetch(`/api/avatar/${encodedId}`, { method: 'DELETE' });
+                const result = await res.json();
+                if (result.code !== 0) return alert('删除失败: ' + result.msg);
+                loadAvatars();
+            } catch (e) {
+                alert('网络错误: ' + e.message);
+            }
+        }
+
+        function useAvatar(encodedId) {
+            const avatar = decodeURIComponent(encodedId);
+            const item = avatarMap[avatar];
+            if (!item || item.status !== 'completed') {
+                showToast('<i class="bi bi-exclamation-triangle me-1"></i>该形象还未生成完成，暂不能使用', 'error');
+                return;
+            }
+            window.open('/index.html?avatar=' + encodeURIComponent(avatar), '_blank');
+        }
+    </script>
+
+    <script>
+        // ============================================================
+        // TTS 语音
+        // ============================================================
+            // ==================== State ====================
+            let audioBlob = null;
+            let audioUrl = null;
+            let currentVoices = { voices: [], uploaded_voices: [] };
+
+            // ==================== Utilities ====================
+            function getBaseUrl() {
+                return document.getElementById('serverUrl').value.replace(/\/+$/, '');
+            }
+
+            function ttsFetch(url, opts = {}) {
+                if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
+                    opts = Object.assign({}, opts, { signal: AbortSignal.timeout(30000) });
+                }
+                return fetch(url, opts);
+            }
+
+            function showSpinner(text = '处理中...') {
+                document.getElementById('spinnerText').textContent = text;
+                document.getElementById('spinnerOverlay').classList.add('show');
+            }
+
+            function hideSpinner() {
+                document.getElementById('spinnerOverlay').classList.remove('show');
+            }
+
+            function showToast(message, type = 'info') {
+                const container = document.getElementById('toastContainer');
+                const toast = document.createElement('div');
+                toast.className = `custom-toast ${type}`;
+                toast.innerHTML = message;
+                container.appendChild(toast);
+                setTimeout(() => {
+                    toast.style.opacity = '0';
+                    toast.style.transition = 'opacity 0.3s';
+                    setTimeout(() => toast.remove(), 300);
+                }, 3500);
+            }
+
+            function setServerStatus(connected) {
+                const dot = document.getElementById('serverDot');
+                const text = document.getElementById('serverStatusText');
+                if (connected) {
+                    dot.className = 'status-dot on';
+                    text.textContent = '已连接';
+                } else {
+                    dot.className = 'status-dot off';
+                    text.textContent = '未连接';
+                }
+            }
+
+            // ==================== Server Config ====================
+            function saveConfig() {
+                const config = {
+                    serverUrl: document.getElementById('serverUrl').value,
+                };
+                localStorage.setItem('tts_config', JSON.stringify(config));
+                showToast('<i class="bi bi-check-circle me-1"></i>配置已保存到本地', 'success');
+            }
+
+            function loadConfig() {
+                try {
+                    const saved = localStorage.getItem('tts_config');
+                    if (saved) {
+                        const config = JSON.parse(saved);
+                        if (config.serverUrl) document.getElementById('serverUrl').value = config.serverUrl;
+                    }
+                } catch (e) { /* ignore */ }
+                const input = document.getElementById('serverUrl');
+                if (!input.value || input.value.includes('8091')) {
+                    input.value = 'http://192.168.41.150:8002';
+                }
+            }
+
+            // ==================== Server Check ====================
+            async function checkServer() {
+                const baseUrl = getBaseUrl();
+                if (!baseUrl) {
+                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>请输入服务器地址', 'error');
+                    return;
+                }
+
+                showSpinner('正在连接服务器...');
+                setServerStatus(false);
+
+                try {
+                    const resp = await ttsFetch(`${baseUrl}/v1/audio/voices`, {
+                        method: 'GET',
+                        headers: { 'Content-Type': 'application/json' },
+                    });
+
+                    if (resp.ok) {
+                        const data = await resp.json();
+                        currentVoices = data;
+                        renderVoiceList(data);
+                        populateVoiceSelect(data);
+                        setServerStatus(true);
+                        const presetCount = data.voices?.filter(v => !(data.uploaded_voices || []).map(u => u.name).includes(v)).length || 0;
+                        const uploadCount = data.uploaded_voices?.length || 0;
+                        showToast(`<i class="bi bi-check-circle me-1"></i>连接成功！发现 ${presetCount} 个预设语音，${uploadCount} 个已上传语音`, 'success');
+                    } else {
+                        const errText = await resp.text();
+                        showToast(`<i class="bi bi-x-circle me-1"></i>服务器返回错误: ${resp.status} ${resp.statusText}`, 'error');
+                        console.error('Server check failed:', resp.status, errText);
+                    }
+                } catch (e) {
+                    const msg = (e && e.name === 'TimeoutError') ? '连接超时：TTS 服务未启动或地址不可达' : e.message;
+                    showToast(`<i class="bi bi-x-circle me-1"></i>${msg}`, 'error');
+                    console.error('Connection error:', e);
+                } finally {
+                    hideSpinner();
+                }
+            }
+
+            // ==================== Voice List ====================
+            async function refreshVoices() {
+                const baseUrl = getBaseUrl();
+                if (!baseUrl) {
+                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>请先配置服务器地址', 'error');
+                    return;
+                }
+
+                showSpinner('正在获取语音列表...');
+
+                try {
+                    const resp = await ttsFetch(`${baseUrl}/v1/audio/voices`);
+                    if (!resp.ok) {
+                        const errText = await resp.text();
+                        throw new Error(`${resp.status} ${resp.statusText}: ${errText}`);
+                    }
+
+                    const data = await resp.json();
+                    currentVoices = data;
+                    renderVoiceList(data);
+                    populateVoiceSelect(data);
+                    setServerStatus(true);
+
+                    const uploadedNames = (data.uploaded_voices || []).map(v => v.name);
+                    const presetCount = (data.voices || []).filter(v => !uploadedNames.includes(v)).length;
+                    const total = presetCount + (data.uploaded_voices?.length || 0);
+                    showToast(`<i class="bi bi-check-circle me-1"></i>已刷新，共 ${total} 个语音`, 'success');
+                } catch (e) {
+                    showToast(`<i class="bi bi-x-circle me-1"></i>获取失败: ${e.message}`, 'error');
+                    console.error('Refresh voices error:', e);
+                } finally {
+                    hideSpinner();
+                }
+            }
+
+            function renderVoiceList(data) {
+                const container = document.getElementById('voiceListContainer');
+                const countEl = document.getElementById('voiceCount');
+
+                const uploadedVoices = data.uploaded_voices || [];
+                const uploadedNames = new Set(uploadedVoices.map(v => v.name));
+                const presetVoices = (data.voices || []).filter(v => !uploadedNames.has(v));
+                const total = presetVoices.length + uploadedVoices.length;
+
+                countEl.textContent = `${total} 个语音`;
+
+                if (total === 0) {
+                    container.innerHTML = `
+                            <div class="text-center text-muted py-5">
+                                <i class="bi bi-inbox fs-3 d-block mb-2"></i>
+                                暂无语音，请先连接服务器并刷新语音列表
+                            </div>`;
+                    return;
+                }
+
+                let html = `
+                        <table class="voice-table table table-borderless mb-0">
+                            <thead>
+                                <tr>
+                                    <th>名称</th>
+                                    <th>类型</th>
+                                    <th>描述 / 参考文本</th>
+                                    <th>操作</th>
+                                </tr>
+                            </thead>
+                            <tbody>`;
+
+                // Preset voices
+                for (const v of presetVoices) {
+                    html += `
+                                <tr>
+                                    <td><strong>${escapeHtml(v)}</strong></td>
+                                    <td><span class="badge-preset">预设</span></td>
+                                    <td><span class="text-muted small">—</span></td>
+                                    <td>
+                                        <button class="btn btn-sm btn-outline-custom py-0 px-2" onclick="selectVoice('${voiceArg(v)}')" title="选用此语音">
+                                            <i class="bi bi-check2"></i>
+                                        </button>
+                                    </td>
+                                </tr>`;
+                }
+
+                // Uploaded voices
+                for (const v of uploadedVoices) {
+                    const desc = v.speaker_description || v.ref_text || '—';
+                    const created = v.created_at ? new Date(v.created_at * 1000).toLocaleDateString('zh-CN') : '';
+                    html += `
+                                <tr>
+                                    <td><strong>${escapeHtml(v.name)}</strong></td>
+                                    <td><span class="badge-uploaded">已上传</span></td>
+                                    <td>
+                                        <span class="small">${escapeHtml(desc)}</span>
+                                        ${created ? `<br><span class="param-hint">${created}</span>` : ''}
+                                    </td>
+                                    <td>
+                                        <button class="btn btn-sm btn-outline-custom py-0 px-2" onclick="selectVoice('${voiceArg(v.name)}')" title="选用此语音">
+                                            <i class="bi bi-check2"></i>
+                                        </button>
+                                        <button class="btn btn-sm text-danger py-0 px-1" onclick="deleteVoice('${voiceArg(v.name)}')" title="删除此语音">
+                                            <i class="bi bi-trash3"></i>
+                                        </button>
+                                    </td>
+                                </tr>`;
+                }
+
+                html += '</tbody></table>';
+                container.innerHTML = html;
+            }
+
+            function populateVoiceSelect(data) {
+                const select = document.getElementById('synthVoice');
+                select.innerHTML = '<option value="">-- 请选择语音 --</option>';
+
+                const uploadedVoices = data.uploaded_voices || [];
+                const uploadedNames = new Set(uploadedVoices.map(v => v.name));
+                const presetVoices = (data.voices || []).filter(v => !uploadedNames.has(v));
+
+                if (presetVoices.length > 0) {
+                    const optgroup = document.createElement('optgroup');
+                    optgroup.label = '预设语音';
+                    for (const v of presetVoices) {
+                        const opt = document.createElement('option');
+                        opt.value = v;
+                        opt.textContent = v;
+                        optgroup.appendChild(opt);
+                    }
+                    select.appendChild(optgroup);
+                }
+
+                if (uploadedVoices.length > 0) {
+                    const optgroup = document.createElement('optgroup');
+                    optgroup.label = '已上传语音';
+                    for (const v of uploadedVoices) {
+                        const opt = document.createElement('option');
+                        opt.value = v.name;
+                        opt.textContent = v.name;
+                        optgroup.appendChild(opt);
+                    }
+                    select.appendChild(optgroup);
+                }
+            }
+
+            function voiceArg(value) {
+                // 语音名可以带引号/&/中文，先编码再放进单引号 onclick，避免截断
+                return encodeURIComponent(String(value)).replace(/'/g, '%27');
+            }
+
+            function decodeVoiceArg(encoded) {
+                try {
+                    return decodeURIComponent(encoded);
+                } catch (e) {
+                    return String(encoded);
+                }
+            }
+
+            function selectVoice(encodedName) {
+                const name = decodeVoiceArg(encodedName);
+                document.getElementById('synthVoice').value = name;
+                // Scroll to synth card
+                document.getElementById('synthText').focus();
+                showToast(`<i class="bi bi-check-circle me-1"></i>已选用语音: ${name}`, 'info');
+            }
+
+            async function deleteVoice(encodedName) {
+                const name = decodeVoiceArg(encodedName);
+                if (!confirm(`确定要删除语音 "${name}" 吗？此操作不可撤销。`)) return;
+
+                const baseUrl = getBaseUrl();
+                showSpinner('正在删除语音...');
+
+                try {
+                    // Try DELETE method on the voice endpoint
+                    const resp = await ttsFetch(`${baseUrl}/v1/audio/voices/${encodeURIComponent(name)}`, {
+                        method: 'DELETE',
+                    });
+
+                    if (resp.ok) {
+                        showToast(`<i class="bi bi-check-circle me-1"></i>语音 "${name}" 已删除`, 'success');
+                        await refreshVoices();
+                    } else if (resp.status === 404 || resp.status === 405) {
+                        // Some implementations might not support DELETE, try alternative
+                        showToast(`<i class="bi bi-info-circle me-1"></i>服务器不支持删除操作，请手动管理`, 'info');
+                    } else {
+                        const errText = await resp.text();
+                        throw new Error(`${resp.status}: ${errText}`);
+                    }
+                } catch (e) {
+                    showToast(`<i class="bi bi-x-circle me-1"></i>删除失败: ${e.message}`, 'error');
+                } finally {
+                    hideSpinner();
+                }
+            }
+
+            // ==================== Upload Voice ====================
+            function generateConsentId() {
+                return 'consent_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 10);
+            }
+
+            function onAudioFileChange() {
+                const fileInput = document.getElementById('cloneAudioFile');
+                const btnTranscribe = document.getElementById('btnTranscribe');
+                btnTranscribe.disabled = !fileInput.files || fileInput.files.length === 0;
+            }
+
+            async function transcribeAudio() {
+                const fileInput = document.getElementById('cloneAudioFile');
+                const btnTranscribe = document.getElementById('btnTranscribe');
+
+                if (!fileInput.files || fileInput.files.length === 0) {
+                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>请先选择音频文件', 'error');
+                    return;
+                }
+
+                // Check for browser SpeechRecognition support
+                const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+                if (!SpeechRecognition) {
+                    showToast('<i class="bi bi-x-circle me-1"></i>当前浏览器不支持语音识别，请使用 Chrome 或 Edge', 'error');
+                    return;
+                }
+
+                btnTranscribe.disabled = true;
+                showSpinner('正在通过浏览器语音识别...\n请确保麦克风已开启，将播放音频进行识别');
+
+                const recognition = new SpeechRecognition();
+                recognition.lang = 'zh-CN';
+                recognition.interimResults = true;
+                recognition.continuous = true;
+                recognition.maxAlternatives = 1;
+
+                let finalTranscript = '';
+                let recognitionStarted = false;
+
+                // Create audio element to play the file
+                const audio = new Audio();
+                audio.src = URL.createObjectURL(fileInput.files[0]);
+                audio.volume = 0.8;
+
+                recognition.onresult = (event) => {
+                    let interim = '';
+                    for (let i = event.resultIndex; i < event.results.length; i++) {
+                        const result = event.results[i];
+                        if (result.isFinal) {
+                            finalTranscript += result[0].transcript;
+                        } else {
+                            interim += result[0].transcript;
+                        }
+                    }
+                    document.getElementById('cloneRefText').value = finalTranscript + interim;
+                };
+
+                recognition.onerror = (event) => {
+                    if (event.error === 'no-speech' || event.error === 'aborted') return;
+                    console.error('Speech recognition error:', event.error);
+                    // Don't show toast for transient errors during playback
+                };
+
+                recognition.onend = () => {
+                    if (!audio.ended && !audio.paused) {
+                        // Recognition ended but audio still playing, restart
+                        try {
+                            if (recognitionStarted) recognition.start();
+                        } catch (e) { /* ignore */ }
+                    }
+                };
+
+                audio.onended = () => {
+                    try { recognition.stop(); } catch (e) { /* ignore */ }
+                    URL.revokeObjectURL(audio.src);
+                    document.getElementById('cloneRefText').value = finalTranscript.trim();
+                    if (finalTranscript.trim()) {
+                        showToast('<i class="bi bi-check-circle me-1"></i>语音识别完成，请核对转录文本', 'success');
+                    } else {
+                        showToast('<i class="bi bi-info-circle me-1"></i>未识别到语音内容，请检查麦克风或手动输入文本', 'info');
+                    }
+                    btnTranscribe.disabled = false;
+                    hideSpinner();
+                };
+
+                audio.onerror = () => {
+                    try { recognition.stop(); } catch (e) { /* ignore */ }
+                    URL.revokeObjectURL(audio.src);
+                    showToast('<i class="bi bi-x-circle me-1"></i>音频播放失败', 'error');
+                    btnTranscribe.disabled = false;
+                    hideSpinner();
+                };
+
+                try {
+                    recognition.start();
+                    recognitionStarted = true;
+                    // Small delay to let recognition initialize before playback
+                    setTimeout(() => audio.play().catch(e => {
+                        try { recognition.stop(); } catch (e2) { /* ignore */ }
+                        showToast('<i class="bi bi-x-circle me-1"></i>音频播放失败: ' + e.message, 'error');
+                        btnTranscribe.disabled = false;
+                        hideSpinner();
+                    }), 300);
+                } catch (e) {
+                    showToast('<i class="bi bi-x-circle me-1"></i>启动语音识别失败: ' + e.message, 'error');
+                    btnTranscribe.disabled = false;
+                    hideSpinner();
+                }
+            }
+
+            async function uploadVoice() {
+                const baseUrl = getBaseUrl();
+                const fileInput = document.getElementById('cloneAudioFile');
+                const nameInput = document.getElementById('cloneName');
+                const consentInput = document.getElementById('cloneConsent');
+                const refTextInput = document.getElementById('cloneRefText');
+                const descInput = document.getElementById('cloneDescription');
+                const btnUpload = document.getElementById('btnUpload');
+
+                if (!fileInput.files || fileInput.files.length === 0) {
+                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>请选择音频文件', 'error');
+                    return;
+                }
+                if (!nameInput.value.trim()) {
+                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>请输入语音名称', 'error');
+                    return;
+                }
+                if (!refTextInput.value.trim()) {
+                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>请填写参考文本（可点击音频旁的"识别"按钮自动生成）', 'error');
+                    return;
+                }
+
+                const file = fileInput.files[0];
+                const maxSize = 10 * 1024 * 1024; // 10MB
+                if (file.size > maxSize) {
+                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>音频文件不能超过 10MB', 'error');
+                    return;
+                }
+
+                // Auto-generate consent ID if not set
+                if (!consentInput.value.trim()) {
+                    consentInput.value = generateConsentId();
+                }
+
+                btnUpload.disabled = true;
+                showSpinner('正在上传克隆语音...');
+
+                try {
+                    const formData = new FormData();
+                    formData.append('audio_sample', file);
+                    formData.append('name', nameInput.value.trim());
+                    formData.append('consent', consentInput.value.trim());
+                    formData.append('ref_text', refTextInput.value.trim());
+                    if (descInput.value.trim()) {
+                        formData.append('speaker_description', descInput.value.trim());
+                    }
+
+                    const resp = await ttsFetch(`${baseUrl}/v1/audio/voices`, {
+                        method: 'POST',
+                        body: formData,
+                        // Don't set Content-Type header — the browser will set it with the boundary
+                    });
+
+                    if (resp.ok) {
+                        const result = await resp.json().catch(() => ({}));
+                        showToast(`<i class="bi bi-check-circle me-1"></i>语音 "${nameInput.value.trim()}" 上传成功！`, 'success');
+
+                        // Clear form
+                        fileInput.value = '';
+                        nameInput.value = '';
+                        consentInput.value = generateConsentId();
+                        refTextInput.value = '';
+                        descInput.value = '';
+                        document.getElementById('btnTranscribe').disabled = true;
+
+                        // Refresh voice list
+                        await refreshVoices();
+                    } else {
+                        const errText = await resp.text();
+                        let errMsg = `${resp.status} ${resp.statusText}`;
+                        try {
+                            const errJson = JSON.parse(errText);
+                            errMsg = errJson.detail || errJson.message || errMsg;
+                        } catch (e) { /* use raw text */ }
+                        throw new Error(errMsg);
+                    }
+                } catch (e) {
+                    showToast(`<i class="bi bi-x-circle me-1"></i>上传失败: ${e.message}`, 'error');
+                    console.error('Upload error:', e);
+                } finally {
+                    btnUpload.disabled = false;
+                    hideSpinner();
+                }
+            }
+
+            // ==================== Synthesize ====================
+            async function synthesize() {
+                const baseUrl = getBaseUrl();
+                const voice = document.getElementById('synthVoice').value;
+                const text = document.getElementById('synthText').value.trim();
+                const speed = parseFloat(document.getElementById('synthSpeed').value);
+                const language = document.getElementById('synthLanguage').value;
+                const format = document.getElementById('synthFormat').value;
+                const taskType = document.getElementById('synthTaskType').value;
+                const instructions = document.getElementById('synthInstructions').value.trim();
+                const btnSynthesize = document.getElementById('btnSynthesize');
+
+                if (!voice) {
+                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>请先选择语音', 'error');
+                    return;
+                }
+                if (!text) {
+                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>请输入合成文本', 'error');
+                    return;
+                }
+
+                btnSynthesize.disabled = true;
+                showSpinner('正在合成语音...');
+
+                // Clean up previous audio
+                if (audioUrl) {
+                    URL.revokeObjectURL(audioUrl);
+                    audioUrl = null;
+                }
+                audioBlob = null;
+
+                try {
+                    const body = {
+                        input: text,                        
+                        voice: voice,
+                        response_format: format,
+                        speed: speed,
+                        language: language,
+                        task_type: taskType,
+                    };
+
+                    if (instructions) {
+                        body.instructions = instructions;
+                    }
+
+                    // Add ref_audio params for Base task type
+                    if (taskType === 'Base') {
+                        const refAudioUrl = document.getElementById('refAudioUrl').value.trim();
+                        const refText = document.getElementById('refText').value.trim();
+                        const xVectorOnly = document.getElementById('xVectorOnly').checked;
+
+                        if (refAudioUrl) body.ref_audio = refAudioUrl;
+                        if (refText) body.ref_text = refText;
+                        if (xVectorOnly) body.x_vector_only_mode = true;
+                    }
+
+                    const resp = await ttsFetch(`${baseUrl}/v1/audio/speech`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify(body),
+                    });
+
+                    if (!resp.ok) {
+                        const errText = await resp.text();
+                        let errMsg = `${resp.status} ${resp.statusText}`;
+                        try {
+                            const errJson = JSON.parse(errText);
+                            errMsg = errJson.detail || errJson.message || errMsg;
+                        } catch (e) { /* use raw text */ }
+                        throw new Error(errMsg);
+                    }
+
+                    // Get audio blob from response
+                    audioBlob = await resp.blob();
+
+                    // Create preview URL
+                    const mimeType = getMimeType(format);
+                    audioUrl = URL.createObjectURL(new Blob([audioBlob], { type: mimeType }));
+
+                    // Show audio player
+                    const previewSection = document.getElementById('audioPreviewSection');
+                    const audioEl = document.getElementById('audioPreview');
+                    previewSection.style.display = 'block';
+                    audioEl.src = audioUrl;
+                    audioEl.load();
+
+                    // Enable download button
+                    document.getElementById('btnDownload').disabled = false;
+
+                    // Show playing indicator when audio plays
+                    audioEl.onplay = () => document.getElementById('playingIndicator').classList.add('active');
+                    audioEl.onpause = () => document.getElementById('playingIndicator').classList.remove('active');
+                    audioEl.onended = () => document.getElementById('playingIndicator').classList.remove('active');
+
+                    showToast(`<i class="bi bi-check-circle me-1"></i>语音合成成功！`, 'success');
+                } catch (e) {
+                    showToast(`<i class="bi bi-x-circle me-1"></i>合成失败: ${e.message}`, 'error');
+                    console.error('Synthesis error:', e);
+                } finally {
+                    btnSynthesize.disabled = false;
+                    hideSpinner();
+                }
+            }
+
+            function downloadAudio() {
+                if (!audioBlob) {
+                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>请先合成语音', 'error');
+                    return;
+                }
+
+                const format = document.getElementById('synthFormat').value;
+                const voice = document.getElementById('synthVoice').value || 'tts';
+                const ext = format === 'pcm' ? 'pcm' : format;
+                const mimeType = getMimeType(format);
+
+                const url = URL.createObjectURL(new Blob([audioBlob], { type: mimeType }));
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `${voice}_${Date.now()}.${ext}`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            }
+
+            function getMimeType(format) {
+                const map = {
+                    'wav': 'audio/wav',
+                    'mp3': 'audio/mpeg',
+                    'flac': 'audio/flac',
+                    'aac': 'audio/aac',
+                    'opus': 'audio/opus',
+                    'pcm': 'audio/pcm',
+                };
+                return map[format] || 'audio/wav';
+            }
+
+
+            // ==================== Event Listeners ====================
+            // Show/hide ref audio card based on task type
+            document.getElementById('synthTaskType').addEventListener('change', function() {
+                const refCard = document.getElementById('refAudioCard');
+                if (this.value === 'Base') {
+                    refCard.style.display = 'block';
+                } else {
+                    refCard.style.display = 'none';
+                }
+            });
+
+            // Enter key triggers synthesis
+            document.getElementById('synthText').addEventListener('keydown', function(e) {
+                if (e.ctrlKey && e.key === 'Enter') {
+                    synthesize();
+                }
+            });
+
+            // Enter key in server URL triggers check
+            document.getElementById('serverUrl').addEventListener('keydown', function(e) {
+                if (e.key === 'Enter') {
+                    checkServer();
+                }
+            });
+
+            // ==================== Init ====================
+            window.addEventListener('DOMContentLoaded', () => {
+                loadConfig();
+            });
+    </script>
+
+    <script>
+        // ============================================================
+        // 管理后台（运行监控）
+        // ============================================================
+        const configLabels = {
+            'model': '数字人模型',
+            'avatar_id': '默认角色 ID',
+            'tts': 'TTS 引擎',
+            'REF_FILE': '语音参考',
+            'transport': '流媒体协议',
+            'listenport': '监听端口',
+            'batch_size': '推理批次 (Batch)',
+            'fps': '视频帧率 (FPS)',
+            'push_url': '推流地址'
+        };
+
+        async function fetchConfig() {
+            try {
+                const response = await fetch('/api/admin/config');
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const result = await response.json();
+                if (result.code !== 0) throw new Error(result.msg || '全局配置不可用');
+                renderConfig((result.data && result.data.config) || {});
+            } catch (err) {
+                console.error('Network error fetching config', err);
+                renderConfigError(err);
+            }
+        }
+
+        async function fetchSessions() {
+            try {
+                const response = await fetch('/api/admin/sessions');
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const result = await response.json();
+                if (result.code !== 0) throw new Error(result.msg || '活跃会话不可用');
+                const sessions = (result.data && result.data.sessions) || [];
+                renderSessions(sessions);
+                $('#sessionCount').text(sessions.length);
+            } catch (err) {
+                console.error('Network error fetching sessions', err);
+                renderSessionsError(err);
+            }
+        }
+
+        function renderConfigError(error) {
+            const tableBody = $('#configTable tbody');
+            const msg = escapeHtml((error && error.message) || String(error) || '未知错误');
+            tableBody.empty();
+            tableBody.append(`
+                <tr>
+                    <th>全局配置</th>
+                    <td class="text-danger">加载失败：${msg}
+                        <button class="btn btn-sm btn-outline-custom ms-2" onclick="fetchConfig()">重试</button>
+                    </td>
+                </tr>
+            `);
+        }
+
+        function renderSessionsError(error) {
+            const container = $('#sessionsContainer');
+            const msg = escapeHtml((error && error.message) || String(error) || '未知错误');
+            container.empty();
+            container.append(`
+                <div class="empty-state">
+                    <i class="bi bi-exclamation-triangle"></i>
+                    <h5>会话列表加载失败</h5>
+                    <p>${msg}</p>
+                    <button class="btn btn-outline-custom mt-2" onclick="fetchSessions()">重试</button>
+                </div>
+            `);
+            $('#sessionCount').text('—');
+        }
+
+        function renderConfig(config) {
+            config = config || {};
+            const tableBody = $('#configTable tbody');
+            tableBody.empty();
+            let rows = 0;
+
+            for (const [key, label] of Object.entries(configLabels)) {
+                if (config[key] !== undefined) {
+                    const val = config[key] === ''
+                        ? '<span class="text-muted">未设置</span>'
+                        : escapeHtml(String(config[key]));
+                    tableBody.append(`
+                        <tr>
+                            <th>${label}</th>
+                            <td>${val}</td>
+                        </tr>
+                    `);
+                    rows += 1;
+                }
+            }
+
+            if (rows === 0) {
+                tableBody.append(`
+                    <tr>
+                        <th>全局配置</th>
+                        <td class="text-muted">暂无可用配置项</td>
+                    </tr>
+                `);
+            }
+        }
+
+        function renderSessions(sessions) {
+            sessions = Array.isArray(sessions) ? sessions : [];
+            const container = $('#sessionsContainer');
+            container.empty();
+
+            if (sessions.length === 0) {
+                container.append(`
+                    <div class="empty-state">
+                        <i class="bi bi-inbox"></i>
+                        <h5>暂无活跃的会话连接</h5>
+                        <p>当用户在前端发起连接时，此列表将自动更新。</p>
+                    </div>
+                `);
+                return;
+            }
+
+            sessions.forEach(session => {
+                const statusBadge = session.speaking
+                    ? `<span class="badge-status badge-speaking"><i class="bi bi-mic-fill"></i> 说话中</span>`
+                    : `<span class="badge-status badge-silent"><i class="bi bi-mic-mute-fill"></i> 静音</span>`;
+
+                const recBadge = session.recording
+                    ? `<span class="badge-status badge-recording ms-2"><i class="bi bi-record-circle"></i> 录制中</span>`
+                    : '';
+
+                const customOptContent = session.customopt && session.customopt.length > 0
+                    ? `<pre class="mt-1 p-2 bg-light border rounded text-dark" style="font-size: 0.75rem; max-height: 120px; overflow-y: auto;">${escapeHtml(JSON.stringify(session.customopt, null, 2))}</pre>`
+                    : '<span class="text-muted">无</span>';
+
+                container.append(`
+                    <div class="session-card glass-card">
+                        <div class="session-header">
+                            <div>
+                                <span class="session-id">SID: ${escapeHtml(session.sessionid)}</span>
+                                <div class="mt-2 text-muted" style="font-size: 0.85rem;">传输层: ${escapeHtml(session.transport || '默认')}</div>
+                            </div>
+                            <div>
+                                ${statusBadge}
+                                ${recBadge}
+
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="session-detail-item">
+                                    <strong>角色ID:</strong> ${escapeHtml(session.avatar_id)}
+                                </div>
+                                <div class="session-detail-item">
+                                    <strong>核心模型:</strong> ${escapeHtml(session.model)}
+                                </div>
+
+                            </div>
+                            <div class="col-md-6">
+                                <div class="session-detail-item">
+                                    <strong>语音参考:</strong> ${escapeHtml(session.REF_FILE)}
+                                </div>
+                                <div class="session-detail-item mt-2">
+                                    <strong><i class="bi bi-sliders"></i> 动作编排:</strong>
+                                    ${customOptContent}
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                `);
+            });
+        }
+
+        function refreshData() {
+            const icon = document.querySelector('#pane-admin .bi-arrow-clockwise');
+            if (icon) icon.classList.add('spin');
+            Promise.all([fetchConfig(), fetchSessions()]).finally(() => {
+                setTimeout(() => { if (icon) icon.classList.remove('spin'); }, 500);
+            });
+        }
+
+
+        function initAdmin() {
+            fetchConfig();
+            fetchSessions();
+        }
+    </script>
+
+    <script>
+        // ────────────────────────────────────────────────
+        // Tab 框架：切换、首次初始化、hash 深链
+        // ────────────────────────────────────────────────
+        (function () {
+            const TABS = ['avatars', 'tts', 'admin'];
+            const inited = { avatars: false, tts: false, admin: false };
+            let adminTimer = null;
+
+            function paneOf(name) { return document.getElementById('pane-' + name); }
+
+            function setTab(name, fromHash) {
+                if (TABS.indexOf(name) === -1) name = 'avatars';
+
+                document.querySelectorAll('.kt-tab').forEach(function (btn) {
+                    const on = btn.dataset.tab === name;
+                    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+                    btn.setAttribute('tabindex', on ? '0' : '-1');
+                });
+                TABS.forEach(function (t) { paneOf(t).hidden = (t !== name); });
+
+                if (name === 'avatars' && !inited.avatars) {
+                    inited.avatars = true;
+                    loadAvatars();
+                }
+                if (name === 'admin') {
+                    if (!inited.admin) {
+                        inited.admin = true;
+                        initAdmin();
+                    }
+                    if (adminTimer) clearInterval(adminTimer);
+                    adminTimer = setInterval(fetchSessions, 5000);
+                } else if (adminTimer) {
+                    clearInterval(adminTimer);
+                    adminTimer = null;
+                }
+
+                if (!fromHash) history.replaceState(null, '', '#' + name);
+            }
+
+            document.querySelectorAll('.kt-tab').forEach(function (btn) {
+                btn.addEventListener('click', function () { setTab(btn.dataset.tab, false); });
+                btn.addEventListener('keydown', function (e) {
+                    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+                    e.preventDefault();
+                    const i = TABS.indexOf(btn.dataset.tab);
+                    const next = TABS[(i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length];
+                    setTab(next, false);
+                    document.getElementById('tab-' + next).focus();
+                });
+            });
+
+            window.addEventListener('hashchange', function () {
+                setTab(location.hash.replace('#', ''), true);
+            });
+
+            setTab(location.hash.replace('#', ''), true);
+        })();
+    </script>
+
+</body>
+
+</html>

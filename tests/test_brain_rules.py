@@ -16,6 +16,7 @@ from host.brain import MeetingHost
 class BrainRulesTest(unittest.TestCase):
     def _brain(self):
         brain = MeetingHost("sid", [{"title": "a", "minutes": 2}, {"title": "b", "minutes": 2}])
+        brain.state = "discussing"   # finals are only accepted after the meeting starts
         brain.spoken = []
         brain.speak = lambda text, kind="host", interrupt=False, citations=None, turn=None: brain.spoken.append((kind, text))
         return brain
@@ -46,6 +47,17 @@ class BrainRulesTest(unittest.TestCase):
         self.assertEqual(brain.transcript, [])
         self.assertEqual(brain.spoken, [])
 
+    def test_final_before_start_does_not_close_or_answer(self):
+        brain = MeetingHost("sid", [{"title": "a", "minutes": 2}])
+        brain.minutes_engine = None
+        brain.spoken = []
+        brain.speak = lambda text, kind="host", interrupt=False, citations=None, turn=None: brain.spoken.append((kind, text))
+        brain.on_final("鲲语，散会。")
+        self.assertEqual(brain.state, "idle")
+        self.assertEqual(brain.transcript, [])
+        self.assertEqual(brain.spoken, [])
+        self.assertFalse(brain.minutes_path)
+
     def test_host_echo_does_not_advance_agenda(self):
         brain = self._brain()
         brain.state = "discussing"
@@ -62,6 +74,18 @@ class BrainRulesTest(unittest.TestCase):
             brain.on_final(phrase)
         brain.close_meeting.assert_not_called()
         self.assertEqual((brain.spoken, brain.current), ([], 0))
+
+    def test_stop_with_wo_prefix_is_not_mistaken_for_host_echo(self):
+        brain = MeetingHost("sid", [{"title": "a", "minutes": 2}])
+        brain.minutes_engine = None   # this test only checks the command branch
+        brain.state = "discussing"
+        brain._speaking = True
+        brain._post = Mock()
+        brain.on_final("鲲语，我先停一下。")
+        self.assertEqual([x["text"] for x in brain.transcript], ["鲲语，我先停一下。"])
+        self.assertFalse(brain._speaking)
+        self.assertIn("interrupt", [x.get("kind") for x in brain.host_log])
+        brain._post.assert_called_once()
 
     def test_handoff_after_timeout_mentions_next_topic(self):
         brain = self._brain()
@@ -84,9 +108,21 @@ class BrainRulesTest(unittest.TestCase):
         brain._post = Mock()
         brain._wait_speaking_done = Mock()
         brain.on_final("我说完了。")
-        brain.note_audio_activity()
+        brain.on_delta("我还想补充一点")  # ASR 给出 partial：真的有人接话
         brain._say_queue.join()
         brain._post.assert_not_called()
+
+    def test_noise_frame_does_not_cancel_queued_handoff(self):
+        # 帧级“有声”可能只是底噪或主持人自己的回放；让它作废待播台词，
+        # 现场就是“界面在主持、却一句都没有声音”的静默答案。
+        brain = MeetingHost("sid")
+        brain.state = "discussing"
+        brain._post = Mock()
+        brain._wait_speaking_done = Mock()
+        brain.on_final("我说完了。")
+        brain.note_audio_activity()
+        brain._say_queue.join()
+        self.assertEqual(brain._post.call_count, 1)
 
     def test_slow_answer_does_not_block_listening_or_interrupt_next_speaker(self):
         brain = MeetingHost("sid")

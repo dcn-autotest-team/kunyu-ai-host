@@ -18,7 +18,7 @@ import resampy
 import soundfile as sf
 
 from registry import register
-from tts.base_tts import BaseTTS, State
+from tts.base_tts import BaseTTS, State, has_pronounceable_text
 from utils.logger import logger
 
 TTS_URL = os.getenv("KUNTAI_TTS_URL", "http://127.0.0.1:18802").rstrip("/")
@@ -27,6 +27,11 @@ DEFAULT_SPEED = float(os.getenv("KUNTAI_TTS_SPEED", "1.0") or 1.0)
 MAX_PIECE_CHARS = int(os.getenv("KUNTAI_TTS_PIECE_CHARS", "28") or 28)
 FALLBACK_COOLDOWN = float(os.getenv("KUNTAI_TTS_FAILOVER_SEC", "60") or 60)
 EDGE_VOICE = os.getenv("KUNTAI_EDGE_VOICE", "zh-CN-YunxiaNeural")
+# 健康检查正缓存：以前每句都打一次 /healthz（本地隧道约 50–130ms），
+# 每句首包都白等一次往返；成功后短时间内直接按可用处理。
+HEALTH_TTL = float(os.getenv("KUNTAI_TTS_HEALTH_TTL", "30") or 30)
+# 只对读超时重试；连接失败/5xx 仍立即熔断，避免单次抖动把整场切到商汤。
+SYNTH_RETRY = max(0, int(os.getenv("KUNTAI_TTS_SYNTH_RETRY", "1") or 1))
 
 BACKEND = "kuntai"
 
@@ -66,6 +71,7 @@ class KuntaiTTS(BaseTTS):
         self._fallback = None
         self._edge_tts = None
         self._fallback_until = 0.0
+        self._primary_ok_until = 0.0
         self._last_primary_error = None
 
     def flush_talk(self):
@@ -147,18 +153,27 @@ class KuntaiTTS(BaseTTS):
                 cur = part
         if cur:
             pieces.append(cur)
-        return pieces
+        # 首片也必须受分片上限约束：无标点/长英文句整段塞进首片会让首包
+        # 等一次超长合成（旧 K1 只修了后续分片）。统一在这里硬切。
+        return list(self._max_chunks(pieces))
 
     def _primary_ready(self) -> bool:
-        if time.time() < self._fallback_until:
+        now = time.time()
+        # The fallback window outranks the positive health cache: without this
+        # a synth failure is followed by 12 s+12 s timeouts on every sentence.
+        if now < self._fallback_until:
             return False
+        if now < self._primary_ok_until:
+            return True
         try:
             resp = requests.get(f"{TTS_URL}/healthz", timeout=2)
             data = resp.json()
             if resp.status_code == 200 and bool(data.get("loaded", data.get("ok", True))):
+                self._primary_ok_until = now + HEALTH_TTL
                 return True
         except Exception as e:
             self._last_primary_error = str(e)
+        self._primary_ok_until = 0.0
         self._fallback_until = time.time() + FALLBACK_COOLDOWN
         logger.warning("[TTS] 150 health failed: %s; SenseTime for %.0fs",
                        self._last_primary_error, FALLBACK_COOLDOWN)
@@ -194,7 +209,9 @@ class KuntaiTTS(BaseTTS):
 
         parent.put_audio_frame = put_audio_frame
         try:
-            backend.state = State.RUNNING
+            # 沿用当前打断状态：用户已 barge-in（self.state=PAUSE）时，
+            # 兜底后端不能强制 RUNNING 继续把整句播完。
+            backend.state = self.state
             backend.txt_to_audio((text, textevent))
             return count[0]
         except Exception:
@@ -205,6 +222,8 @@ class KuntaiTTS(BaseTTS):
 
     def _speak_fallback(self, text: str, textevent) -> bool:
         global BACKEND
+        if self.state != State.RUNNING:
+            return False  # 已被打断：不要再花一次云端/Edge 合成
         fb = self._sense()
         if fb is not None and self._speak_with(fb, text, textevent) > 0:
             BACKEND = "sensetime"
@@ -223,22 +242,39 @@ class KuntaiTTS(BaseTTS):
         return False
 
     def _synth(self, text, speed, sid):
-        try:
-            resp = requests.post(
-                f"{TTS_URL}/tts/wav",
-                json={"text": text, "speed": speed, "sid": sid},
-                timeout=(2, 12),
-            )
-            if resp.status_code != 200:
-                self._last_primary_error = f"HTTP {resp.status_code}"
+        audio = sr = None
+        for attempt in range(SYNTH_RETRY + 1):
+            try:
+                resp = requests.post(
+                    f"{TTS_URL}/tts/wav",
+                    json={"text": text, "speed": speed, "sid": sid},
+                    timeout=(2, 12),
+                )
+                if resp.status_code != 200:
+                    self._last_primary_error = f"HTTP {resp.status_code}"
+                    self._fallback_until = time.time() + FALLBACK_COOLDOWN
+                    logger.warning("[TTS] 150 synth HTTP %s; fallback", resp.status_code)
+                    return None, None
+                audio, sr = sf.read(io.BytesIO(resp.content), dtype="float32")
+                break
+            except requests.Timeout as e:
+                # 单次读超时不熔断：150 在排队/抖动时重试一次就能出音频，
+                # 立刻熔断会把整场切成商汤音色（旧 K2 回归）。
+                if attempt < SYNTH_RETRY:
+                    logger.warning("[TTS] 150 synth timeout (%d/%d); retry",
+                                   attempt + 1, SYNTH_RETRY + 1)
+                    time.sleep(0.2)
+                    continue
+                self._last_primary_error = str(e)
                 self._fallback_until = time.time() + FALLBACK_COOLDOWN
-                logger.warning("[TTS] 150 synth HTTP %s; fallback", resp.status_code)
+                logger.warning("[TTS] 150 synth timeout; fallback")
                 return None, None
-            audio, sr = sf.read(io.BytesIO(resp.content), dtype="float32")
-        except Exception as e:
-            self._last_primary_error = str(e)
-            self._fallback_until = time.time() + FALLBACK_COOLDOWN
-            logger.warning("[TTS] 150 synth failed: %s; fallback", e)
+            except Exception as e:
+                self._last_primary_error = str(e)
+                self._fallback_until = time.time() + FALLBACK_COOLDOWN
+                logger.warning("[TTS] 150 synth failed: %s; fallback", e)
+                return None, None
+        if audio is None:
             return None, None
         if audio.ndim > 1:
             audio = audio[:, 0]
@@ -246,6 +282,12 @@ class KuntaiTTS(BaseTTS):
         if sr != self.sample_rate:
             audio = resampy.resample(audio, sr_orig=sr, sr_new=self.sample_rate)
         return audio, sr
+
+    def _send_end(self, text, textevent):
+        self.parent.put_audio_frame(
+            np.zeros(self.chunk, dtype=np.float32),
+            {"status": "end", "text": text, **(textevent or {})},
+        )
 
     def _feed(self, audio, text, textevent, start: bool, end: bool):
         idx = 0
@@ -282,8 +324,11 @@ class KuntaiTTS(BaseTTS):
                 break
             src_sr = piece_sr or src_sr
             if audio is None or len(audio) == 0:
-                # 还没喂任何音频，整句回退，避免前面已播、后面重播
-                if self._speak_fallback(text, textevent):
+                if sent_any:
+                    # 前面分片已经播出去了：整句交给兜底会重播一遍，只补 end。
+                    logger.warning("[TTS] 150 failed mid-sentence; stop without replay")
+                    self._send_end(text, textevent)
+                elif self._speak_fallback(text, textevent):
                     logger.warning("[TTS] 150 failed before feed; SenseTime fallback chars=%d", len(text))
                 return None
             is_last = ci == len(pieces) - 1
@@ -318,8 +363,11 @@ class KuntaiTTS(BaseTTS):
             nonlocal sent_any, ended, total_samples, src_sr
             src_sr = piece_sr or src_sr
             if audio is None or len(audio) == 0:
-                # 与旧行为一致：整句回退，由 SenseTime/Edge 重新完整播报
-                if self._speak_fallback(text, textevent):
+                if sent_any:
+                    # 前面分片已经播出去了：整句回退会重播一遍，只补 end。
+                    logger.warning("[TTS] 150 failed mid-sentence; stop without replay")
+                    self._send_end(text, textevent)
+                elif self._speak_fallback(text, textevent):
                     logger.warning("[TTS] 150 failed before feed; SenseTime fallback chars=%d", len(text))
                 return False
             is_last = ci == len(pieces) - 1
@@ -393,6 +441,9 @@ class KuntaiTTS(BaseTTS):
         text, textevent = msg
         text = (text or "").strip()
         if not text:
+            return
+        if not has_pronounceable_text(text):
+            logger.info("[TTS] skip non-speech text: %r", text[:20])
             return
         speed, sid = self._cfg(textevent)
         pieces = self._split(text)

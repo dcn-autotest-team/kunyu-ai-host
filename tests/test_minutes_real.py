@@ -102,7 +102,7 @@ class RealMagpieMinutesTest(MagpieProbeMixin, unittest.TestCase):
             record = llm.records[0]
             self.assertTrue(record["ok"], record)
             self.assertGreater(record["llm_ms"], 0)
-            doc = json.loads(Path(result["json_path"]).read_text(encoding="utf-8"))
+            doc = engine.store.load_minutes()
             validation = validate_document(doc, REAL_TURNS)
             self.assertTrue(validation["passed"], validation)
             self.assertEqual(doc["llm"]["calls"], 1)

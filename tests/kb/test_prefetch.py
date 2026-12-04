@@ -34,7 +34,7 @@ class TempPack(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="kb-prefetch-")
         self.root = Path(self.tmp.name)
-        self.p = LocalPackProvider(root=self.root, enable_brief=False)
+        self.p = LocalPackProvider(root=self.root, enable_brief=False, db_path=self.root / "meetings.db")
         self.inbox = self.root / "in"
         self.inbox.mkdir()
         _invalidate(str(self.root.resolve()), "m1")
@@ -99,7 +99,7 @@ class WarmTest(TempPack):
 
     def test_cache_is_shared_across_provider_instances(self):
         self._pack()
-        other = LocalPackProvider(root=self.root, enable_brief=False)
+        other = LocalPackProvider(root=self.root, enable_brief=False, db_path=self.root / "meetings.db")
         self.assertGreater(len(self.p.retrieve("m1", "维保比例")), 0)
         # HTTP builds a provider per request; the cache must be process-wide.
         self.assertGreater(len(other.retrieve("m1", "维保比例")), 0)

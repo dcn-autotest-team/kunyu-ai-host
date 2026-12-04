@@ -12,6 +12,7 @@ import re
 import time
 
 from utils.logger import logger
+from utils.llm_compat import thinking_off_extra_body
 
 from host.minutes import prompts, schema
 
@@ -22,12 +23,17 @@ LLM_MODEL = os.getenv("HOST_LLM_MODEL", "npu/deepseek-v41-flash-1017-w4a8")
 def _default_llm(messages, max_tokens, timeout):
     from openai import OpenAI
     client = OpenAI(api_key="not-needed", base_url=LLM_BASE, timeout=timeout, max_retries=0)
+    kwargs = {}
+    extra = thinking_off_extra_body()
+    if extra:
+        kwargs["extra_body"] = extra
     resp = client.chat.completions.create(
         model=LLM_MODEL,
         messages=messages,
         max_tokens=max_tokens,
         timeout=timeout,
         temperature=0,
+        **kwargs,
     )
     return (resp.choices[0].message.content or "").strip()
 

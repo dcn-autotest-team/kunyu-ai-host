@@ -25,6 +25,13 @@ class AgendaUpdateTest(unittest.TestCase):
         self.assertEqual(self.host.agenda[0]["status"], "done")
         self.assertIn("agenda", [x.get("kind") for x in self.host.host_log])
 
+    def test_blank_update_is_rejected_and_keeps_original_agenda(self):
+        before = [dict(x) for x in self.host.agenda]
+        with self.assertRaises(ValueError):
+            self.host.update_agenda([{"title": "   ", "minutes": 3}])
+        self.assertEqual([x["title"] for x in self.host.agenda],
+                         [x["title"] for x in before])
+
     def test_removed_current_falls_to_next_position(self):
         self.host.update_agenda([
             {"title": "开场与议程说明", "minutes": 2},

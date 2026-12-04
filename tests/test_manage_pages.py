@@ -1,0 +1,309 @@
+"""管理工作台（web/manage.html）浏览器回归。
+
+覆盖：
+- 三个 Tab 切换、形象卡片、TTS 连接测试、运行监控数据渲染；
+- 非 completed 形象不能点「使用」；
+- /api/avatar 或 /api/admin/* 失败时显示可见错误和重试入口，不再永久骨架屏；
+- 新建形象弹框初始化、必填校验不会误发 POST；
+- 七个管理页无重复 id、onclick 引用的函数都存在。
+
+用本地静态服务器 + Playwright 路由模拟 GET，不接触 8010 上的真实数据。
+"""
+import json
+import threading
+import unittest
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+
+AVATARS = {
+    "code": 0,
+    "data": {"avatars": [
+        {
+            "avatar_id": "x pending", "name": "待生成", "description": "生成中",
+            "model_type": "musetalk", "status": "pending", "thumbnail": "",
+            "created_at": "2026-12-04T10:00:00", "updated_at": "2026-12-04T10:00:00",
+        },
+        {
+            "avatar_id": "x done", "name": "已完成", "description": "",
+            "model_type": "wav2lip", "status": "completed", "thumbnail": "",
+            "created_at": "2026-12-04T09:00:00", "updated_at": "2026-12-04T09:00:00",
+        },
+        {
+            "avatar_id": "x failed", "name": "失败", "description": "",
+            "model_type": "musetalk", "status": "failed", "thumbnail": "",
+            "created_at": "2026-12-04T08:00:00", "updated_at": "2026-12-04T08:00:00",
+        },
+    ]},
+}
+
+TASKS = {"code": 0, "data": {"tasks": []}}
+
+CONFIG = {
+    "code": 0,
+    "data": {"config": {
+        "model": "musetalk", "avatar_id": "a36", "tts": "omnitts",
+        "REF_FILE": "zh_female_ref1", "listenport": 8010, "push_url": "",
+    }},
+}
+
+SESSIONS = {
+    "code": 0,
+    "data": {"sessions": [{
+        "sessionid": "sid-1", "speaking": False, "recording": False,
+        "model": "musetalk", "avatar_id": "a36", "REF_FILE": "zh_female_ref1",
+        "transport": "webrtc", "customopt": [],
+    }]},
+}
+
+VOICES = {
+    "voices": ["voice_a", "voice_b", "v&'q"],
+    "uploaded_voices": [{"name": "clone_1", "ref_text": "参考文本"}],
+}
+
+MINUTES_MD = "# 测试纪要 2026-12-04 10:00\n\n## 议程\n1. 开场（1分钟，done）\n"
+
+
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        pass
+
+    def handle_error(self, request, client_address):
+        # 浏览器关闭时在途请求会中断连接，避免刷屏 traceback
+        pass
+
+
+def json_route(payload, status=200):
+    def handler(route):
+        route.fulfill(
+            status=status,
+            content_type="application/json",
+            body=json.dumps(payload, ensure_ascii=False),
+        )
+    return handler
+
+
+def text_error_route(status=500, body="boom"):
+    def handler(route):
+        route.fulfill(status=status, content_type="text/plain", body=body)
+    return handler
+
+
+class ManagePageTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import playwright.sync_api  # noqa: F401
+        except Exception as exc:  # pragma: no cover - 环境无 playwright 时跳过
+            raise unittest.SkipTest("playwright not installed") from exc
+        cls.server = ThreadingHTTPServer(
+            ("127.0.0.1", 0), partial(QuietHandler, directory=str(WEB_DIR))
+        )
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.base_url = "http://127.0.0.1:%d" % cls.server.server_address[1]
+
+        from playwright.sync_api import sync_playwright
+        cls._pw = sync_playwright().start()
+        cls.browser = cls._pw.chromium.launch(headless=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls._pw.stop()
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def open_page(self, path, routes):
+        context = self.browser.new_context(viewport={"width": 1440, "height": 900})
+        page = context.new_page()
+        errors = []
+        console_errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+        for pattern, handler in routes:
+            page.route(pattern, handler)
+        page.goto(self.base_url + path, wait_until="load", timeout=20000)
+        return context, page, errors, console_errors
+
+    def manage_routes(self, avatars=None, config=None, sessions=None, minutes=None):
+        routes = [
+            ("**/api/avatar", json_route(avatars or AVATARS)),
+            ("**/api/avatar/tasks", json_route(TASKS)),
+            ("**/api/admin/config", json_route(config or CONFIG)),
+            ("**/api/admin/sessions", json_route(sessions or SESSIONS)),
+            ("**/v1/audio/voices", json_route(VOICES)),
+        ]
+        routes.append(("**/api/host/minutes", minutes or (lambda route: route.fulfill(
+            status=200, content_type="text/markdown", body=MINUTES_MD))))
+        return routes
+
+    def test_tabs_cards_tts_and_admin_render(self):
+        context, page, page_errors, console_errors = self.open_page(
+            "/manage.html", self.manage_routes())
+        page.wait_for_selector("#avatarGrid .avatar-card", timeout=10000)
+        self.assertEqual(page.locator("#avatarGrid .avatar-card").count(), 3)
+        self.assertEqual(page.locator(".kt-tab").count(), 3)
+
+        pending_use = page.locator("#avatarGrid .avatar-card").nth(0).locator("button", has_text="使用")
+        completed_use = page.locator("#avatarGrid .avatar-card").nth(1).locator("button", has_text="使用")
+        self.assertTrue(pending_use.is_disabled())
+        self.assertFalse(completed_use.is_disabled())
+
+        # 完成形象可以「使用」，URL 带上 avatar 参数
+        page.evaluate("window.__opened=[]; window.open=function(u){window.__opened.push(u); return null;}; 0")
+        completed_use.click()
+        self.assertEqual(page.evaluate("window.__opened"), ["/index.html?avatar=x%20done"])
+        # 未完成形象即使被直接调用也不会打开
+        page.evaluate("useAvatar('x%20pending')")
+        self.assertEqual(page.evaluate("window.__opened"), ["/index.html?avatar=x%20done"])
+
+        # TTS Tab + 连接测试
+        page.click("#tab-tts")
+        page.wait_for_timeout(200)
+        self.assertTrue(page.is_visible("#pane-tts"))
+        self.assertEqual(page.evaluate("location.hash"), "#tts")
+        page.locator("#pane-tts button", has_text="连接测试").click()
+        page.wait_for_function(
+            "document.getElementById('serverStatusText').textContent === '已连接'",
+            timeout=5000,
+        )
+        self.assertEqual(page.locator(".voice-table tbody tr").count(), 4)
+        self.assertEqual(page.inner_text("#voiceCount").strip(), "4 个语音")
+
+        # 带 &/引号的语音名也要能正确选中（onclick 参数已编码）
+        special_row = page.locator(".voice-table tbody tr", has_text="v&'q")
+        special_row.locator("button[title='选用此语音']").click()
+        self.assertEqual(page.input_value("#synthVoice"), "v&'q")
+
+        # 管理后台 Tab
+        page.click("#tab-admin")
+        page.wait_for_function(
+            "document.querySelectorAll('#configTable tbody tr').length === 6",
+            timeout=5000,
+        )
+        self.assertEqual(page.locator("#configTable tbody tr").count(), 6)
+        page.wait_for_function(
+            "document.getElementById('sessionCount').textContent.trim() === '1'",
+            timeout=5000,
+        )
+        self.assertIn("SID: sid-1", page.inner_text("#sessionsContainer"))
+
+        self.assertEqual(page_errors, [])
+        self.assertEqual(console_errors, [])
+        context.close()
+
+    def test_avatar_api_failure_shows_error_and_retry_recovers(self):
+        context, page, page_errors, _ = self.open_page(
+            "/manage.html", [("**/api/avatar", text_error_route(500))]
+        )
+        page.wait_for_selector("#avatarGrid .empty-state", timeout=5000)
+        self.assertIn("形象列表加载失败", page.inner_text("#avatarGrid"))
+        self.assertIn("HTTP 500", page.inner_text("#avatarGrid"))
+        self.assertEqual(page.locator("#avatarGrid .skeleton").count(), 0)
+
+        page.unroute("**/api/avatar")
+        page.route("**/api/avatar", json_route(AVATARS))
+        page.locator("#avatarGrid button", has_text="重新加载").click()
+        page.wait_for_selector("#avatarGrid .avatar-card", timeout=5000)
+        self.assertEqual(page.locator("#avatarGrid .avatar-card").count(), 3)
+        self.assertEqual(page_errors, [])
+        context.close()
+
+    def test_admin_api_failure_shows_error_and_retry_recovers(self):
+        context, page, page_errors, _ = self.open_page(
+            "/manage.html#admin",
+            [
+                ("**/api/admin/config", text_error_route(500)),
+                ("**/api/admin/sessions", text_error_route(500)),
+            ],
+        )
+        page.wait_for_function(
+            "document.getElementById('configTable').innerText.includes('加载失败')",
+            timeout=5000,
+        )
+        self.assertIn("加载失败", page.inner_text("#configTable"))
+        page.wait_for_function(
+            "document.getElementById('sessionsContainer').innerText.includes('会话列表加载失败')",
+            timeout=5000,
+        )
+        self.assertIn("会话列表加载失败", page.inner_text("#sessionsContainer"))
+        self.assertEqual(page.locator("#configTable .skeleton").count(), 0)
+
+        page.unroute("**/api/admin/config")
+        page.unroute("**/api/admin/sessions")
+        page.route("**/api/admin/config", json_route(CONFIG))
+        page.route("**/api/admin/sessions", json_route(SESSIONS))
+        page.locator("#configTable button", has_text="重试").click()
+        page.wait_for_function(
+            "document.querySelectorAll('#configTable tbody tr').length === 6",
+            timeout=5000,
+        )
+        page.locator("#sessionsContainer button", has_text="重试").click()
+        page.wait_for_selector("#sessionsContainer .session-card", timeout=5000)
+        self.assertEqual(page.inner_text("#sessionCount").strip(), "1")
+        self.assertEqual(page_errors, [])
+        context.close()
+
+    def test_create_modal_defaults_and_empty_submit_does_not_post(self):
+        context, page, page_errors, _ = self.open_page(
+            "/manage.html", self.manage_routes())
+        page.wait_for_selector("#avatarGrid .avatar-card", timeout=10000)
+
+        posts = []
+        page.on("request", lambda r: posts.append((r.method, r.url)) if r.method == "POST" else None)
+        page.locator("#pane-avatars button", has_text="新建形象").click()
+        page.wait_for_selector("#createModal.show", timeout=3000)
+        self.assertEqual(page.input_value("#createImgSize"), "256")
+        page.click("#createSubmit")
+        page.wait_for_timeout(300)
+        self.assertEqual(posts, [])
+        self.assertFalse(page.is_visible("#createError"))
+        self.assertEqual(page_errors, [])
+        context.close()
+
+    def test_all_managed_pages_have_no_duplicate_ids_or_missing_onclick_functions(self):
+        pages = [
+            "/manage.html",
+            "/avatar.html",
+            "/avatars.html",
+            "/admin.html",
+            "/tts/index.html",
+            "/tts/voice.html",
+            "/minutes.html",
+        ]
+        for path in pages:
+            context, page, page_errors, console_errors = self.open_page(
+                path, self.manage_routes())
+            page.wait_for_timeout(1200)
+
+            missing = page.evaluate(r"""
+                () => {
+                  const names = new Set();
+                  document.querySelectorAll('[onclick]').forEach(el => {
+                    const m = el.getAttribute('onclick').match(/^\s*([A-Za-z_$][\w$]*)\s*\(/);
+                    if (m) names.add(m[1]);
+                  });
+                  return [...names].filter(n => typeof window[n] !== 'function');
+                }
+            """)
+            dup_ids = page.evaluate(r"""
+                () => {
+                  const seen = {}, dup = [];
+                  document.querySelectorAll('[id]').forEach(el => {
+                    if (seen[el.id]) dup.push(el.id); else seen[el.id] = 1;
+                  });
+                  return [...new Set(dup)];
+                }
+            """)
+            self.assertEqual(missing, [], path)
+            self.assertEqual(dup_ids, [], path)
+            self.assertEqual(page_errors, [], path)
+            self.assertEqual(console_errors, [], path)
+            context.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

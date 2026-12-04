@@ -18,6 +18,14 @@ data/avatars/*
 !data/avatars/.gitkeep
 data/record/
 data/*.db
+# 形象构建中间产物（可从 data/avatar_src/*.mp4 重新生成）
+data/avatar_src/host_frames/
+data/avatar_src/host_hd_frames/
+data/avatar_src/test_frames/
+data/avatar_src/test8_frames/
+data/avatar_src/webrtc_host_v15/
+data/avatar_src/webrtc_host_v15_hd/
+data/avatar_src/webrtc_hd_oldserver/
 *.pth
 *.pt
 *.bin
@@ -54,6 +62,11 @@ run-stdout.log
 run-stderr.log
 tmp/
 *.tmp
+
+# IDE 本地状态（openidea / VSCode 等）
+.openidea/
+.idea/
+.vscode/
 
 # 凭据
 .env

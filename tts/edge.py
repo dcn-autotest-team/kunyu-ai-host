@@ -17,30 +17,51 @@ class EdgeTTS(BaseTTS):
         voice = self.opt.REF_FILE or "zh-CN-YunxiaNeural" 
         voicename = textevent.get('tts', {}).get('ref_file',voice) #self.opt.REF_FILE #"zh-CN-YunxiaNeural"
         t = time.time()
-        asyncio.new_event_loop().run_until_complete(self.__main(voicename,text))
+        # 每次合成新建的 event loop 必须关闭：否则每句都漏一个 selector/fd，
+        # 长时间会议会累积句柄（edge 是最后一级兜底，常被多句连续调用）。
+        loop = asyncio.new_event_loop()
+        try:
+            loop.run_until_complete(asyncio.wait_for(self.__main(voicename, text), timeout=12))
+        except asyncio.TimeoutError:
+            # Last-level fallback: a hung connection must not silence the rest of
+            # the meeting; process_tts is serial, so one stuck sentence blocks all.
+            logger.warning('edgetts timed out after 12s; skipping this sentence')
+            try:
+                self.input_stream.seek(0)
+                self.input_stream.truncate(0)
+            except Exception:
+                pass
+        finally:
+            try:
+                loop.close()
+            except Exception:
+                logger.debug("edge tts loop close failed", exc_info=True)
         logger.info(f'-------edge tts time:{time.time()-t:.4f}s')
-        if self.input_stream.getbuffer().nbytes<=0: #edgetts err
-            logger.error('edgetts err!!!!!')
-            return
-        
-        self.input_stream.seek(0)
-        stream = self.__create_bytes_stream(self.input_stream)
-        streamlen = stream.shape[0]
-        idx=0
-        while streamlen >= self.chunk and self.state==State.RUNNING:
-            eventpoint={}
-            streamlen -= self.chunk
-            if idx==0:
-                eventpoint={'status':'start','text':text}
-            elif streamlen<self.chunk:
-                eventpoint={'status':'end','text':text}
-            eventpoint.update(**textevent) #eventpoint={'status':'end','text':text,'msgevent':textevent}
-            self.parent.put_audio_frame(stream[idx:idx+self.chunk],eventpoint)
-            idx += self.chunk
-        #if streamlen>0:  #skip last frame(not 20ms)
-        #    self.queue.put(stream[idx:])
-        self.input_stream.seek(0)
-        self.input_stream.truncate() 
+        try:
+            if self.input_stream.getbuffer().nbytes<=0: #edgetts err
+                logger.error('edgetts err!!!!!')
+                return
+
+            self.input_stream.seek(0)
+            stream = self.__create_bytes_stream(self.input_stream)
+            streamlen = stream.shape[0]
+            idx=0
+            while streamlen >= self.chunk and self.state==State.RUNNING:
+                eventpoint={}
+                streamlen -= self.chunk
+                if idx==0:
+                    eventpoint={'status':'start','text':text}
+                elif streamlen<self.chunk:
+                    eventpoint={'status':'end','text':text}
+                eventpoint.update(**textevent) #eventpoint={'status':'end','text':text,'msgevent':textevent}
+                self.parent.put_audio_frame(stream[idx:idx+self.chunk],eventpoint)
+                idx += self.chunk
+            #if streamlen>0:  #skip last frame(not 20ms)
+            #    self.queue.put(stream[idx:])
+        finally:
+            # 解码/下游异常时也要清空：否则残 audio 会拼进下一句重复播放。
+            self.input_stream.seek(0)
+            self.input_stream.truncate()
 
     def __create_bytes_stream(self,byte_stream):
         #byte_stream=BytesIO(buffer)

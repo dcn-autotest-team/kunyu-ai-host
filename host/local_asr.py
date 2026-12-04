@@ -27,7 +27,7 @@ class LocalASR(KuntaiASR):
 
     def start(self):
         try:
-            self._ws = connect(LOCAL_ASR_WS, max_size=None, open_timeout=5)
+            self._ws = connect(LOCAL_ASR_WS, open_timeout=5, close_timeout=1)
         except Exception as e:
             self.error = f"local ASR unreachable: {e}"
             self.connected = False
@@ -44,29 +44,39 @@ class LocalASR(KuntaiASR):
     def _transcribe(self, wav: bytes) -> str:
         with self._ws_lock:
             if self._ws is None:
-                self._ws = connect(LOCAL_ASR_WS, max_size=None, open_timeout=5)
+                self._ws = connect(LOCAL_ASR_WS, open_timeout=5, close_timeout=1)
             with wave.open(io.BytesIO(wav), "rb") as w:
                 pcm = w.readframes(w.getnframes())
-            self._ws.send(json.dumps({
-                "chunk_size": [5, 10, 5],
-                "wav_name": "live",
-                "is_speaking": True,
-                "mode": "2pass",
-                "itn": False,
-            }))
-            for off in range(0, len(pcm), CHUNK_BYTES):
-                self._ws.send(pcm[off:off + CHUNK_BYTES])
-            self._ws.send(json.dumps({"is_speaking": False, "mode": "2pass"}))
-            msg = self._ws.recv(timeout=30)
+            try:
+                self._ws.send(json.dumps({
+                    "chunk_size": [5, 10, 5],
+                    "wav_name": "live",
+                    "is_speaking": True,
+                    "mode": "2pass",
+                    "itn": False,
+                }))
+                for off in range(0, len(pcm), CHUNK_BYTES):
+                    self._ws.send(pcm[off:off + CHUNK_BYTES])
+                self._ws.send(json.dumps({"is_speaking": False, "mode": "2pass"}))
+                msg = self._ws.recv(timeout=30)
+            except Exception:
+                # A late response from this recording must not become the next transcript.
+                self._close_socket()
+                raise
         data = json.loads(msg)
+        if data.get("error"):
+            raise RuntimeError(data["error"])
         return _fix_name((data.get("text") or "").strip())
 
     def close(self):
         super().close()
         with self._ws_lock:
-            if self._ws is not None:
-                try:
-                    self._ws.close()
-                except Exception:
-                    pass
-                self._ws = None
+            self._close_socket()
+
+    def _close_socket(self):
+        ws, self._ws = self._ws, None
+        if ws is not None:
+            try:
+                ws.close()
+            except Exception:
+                logger.debug("ASR WebSocket close failed", exc_info=True)

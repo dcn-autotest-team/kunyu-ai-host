@@ -23,6 +23,8 @@ REF_TEXT: ''                   # reference text for voice cloning (English or Ch
 TTS_SERVER: 'http://192.168.41.150:8002'   # omnitts / Qwen3-TTS 服务（150 容器绑 0.0.0.0，直连；若走隧道改回 127.0.0.1:8002 并加 -L 8002）
 omni_tts_task_type: Base      # Base 权重必须用 Base（CustomVoice 不支持）
 omni_tts_language: Chinese
+omni_tts_initial_codec_chunk_frames: 8   # >0 时随请求下发，减少首段小碎块；0=不传
+omni_tts_prebuffer_sec: 1.5             # 先攒 1.5s 音频再连续送帧；0=原流式。服务持续慢于实时时仍可能出现空档
 
 # -------- LLM ----------------------------------------------------------
 llm_provider: magpie           # dashscope / orcarouter / magpie

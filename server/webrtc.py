@@ -40,6 +40,7 @@ AUDIO_TIME_BASE = fractions.Fraction(1, SAMPLE_RATE)
 from aiortc import (
     MediaStreamTrack,
 )
+from aiortc.mediastreams import MediaStreamError
 
 logging.basicConfig()
 logger = logging.getLogger(__name__)
@@ -56,7 +57,6 @@ class PlayerStreamTrack(MediaStreamTrack):
         self.kind = kind
         self._player = player
         self._queue = queue.Queue(maxsize=100)
-        self.timelist = [] #记录最近包的时间戳
         self.current_frame_count = 0
         if self.kind == 'video':
             self.framecount = 0
@@ -68,14 +68,14 @@ class PlayerStreamTrack(MediaStreamTrack):
 
     async def next_timestamp(self) -> Tuple[int, fractions.Fraction]:
         if self.readyState != "live":
-            raise Exception
+            raise MediaStreamError
 
         if self.kind == 'video':
             if hasattr(self, "_timestamp"):
                 #self._timestamp = (time.time()-self._start) * VIDEO_CLOCK_RATE
                 self._timestamp += int(VIDEO_PTIME * VIDEO_CLOCK_RATE)
                 self.current_frame_count += 1
-                wait = self._start + self.current_frame_count * VIDEO_PTIME - time.time()
+                wait = self._start + self.current_frame_count * VIDEO_PTIME - time.monotonic()
                 # wait = self.timelist[0] + len(self.timelist)*VIDEO_PTIME - time.time()               
                 if wait>0:
                     await asyncio.sleep(wait)
@@ -83,9 +83,8 @@ class PlayerStreamTrack(MediaStreamTrack):
                 #     self.timelist.pop(0)
                 # self.timelist.append(time.time())
             else:
-                self._start = time.time()
+                self._start = time.monotonic()
                 self._timestamp = 0
-                self.timelist.append(self._start)
                 mylogger.info('video start:%f',self._start)
             return self._timestamp, VIDEO_TIME_BASE
         else: #audio
@@ -93,7 +92,7 @@ class PlayerStreamTrack(MediaStreamTrack):
                 #self._timestamp = (time.time()-self._start) * SAMPLE_RATE
                 self._timestamp += int(AUDIO_PTIME * SAMPLE_RATE)
                 self.current_frame_count += 1
-                wait = self._start + self.current_frame_count * AUDIO_PTIME - time.time()
+                wait = self._start + self.current_frame_count * AUDIO_PTIME - time.monotonic()
                 # wait = self.timelist[0] + len(self.timelist)*AUDIO_PTIME - time.time()
                 if wait>0:
                     await asyncio.sleep(wait)
@@ -102,45 +101,34 @@ class PlayerStreamTrack(MediaStreamTrack):
                 #     self.timelist.pop(0)
                 # self.timelist.append(time.time())
             else:
-                self._start = time.time()
+                self._start = time.monotonic()
                 self._timestamp = 0
-                self.timelist.append(self._start)
                 mylogger.info('audio start:%f',self._start)
             return self._timestamp, AUDIO_TIME_BASE
 
     async def recv(self) -> Union[Frame, Packet]:
-        # frame = self.frames[self.counter % 30]            
-        self._player._start(self)
-        # if self.kind == 'video':
-        #     frame = await self._queue.get()
-        # else: #audio
-        #     if hasattr(self, "_timestamp"):
-        #         wait = self._start + self._timestamp / SAMPLE_RATE + AUDIO_PTIME - time.time()
-        #         if wait>0:
-        #             await asyncio.sleep(wait)
-        #         if self._queue.qsize()<1:
-        #             #frame = AudioFrame(format='s16', layout='mono', samples=320)
-        #             audio = np.zeros((1, 320), dtype=np.int16)
-        #             frame = AudioFrame.from_ndarray(audio, layout='mono', format='s16')
-        #             frame.sample_rate=16000
-        #         else:
-        #             frame = await self._queue.get()
-        #     else:
-        while True:
+        player = self._player
+        if player is None or self.readyState != "live":
+            raise MediaStreamError
+        player._start(self)
+        while self.readyState == "live":
             try:
                 frame, eventpoint = self._queue.get_nowait()
                 break
             except queue.Empty:
                 await asyncio.sleep(0.005)
+        else:
+            raise MediaStreamError
+
+        if frame is None:
+            self.stop()
+            raise MediaStreamError
                 
         pts, time_base = await self.next_timestamp()
         frame.pts = pts
         frame.time_base = time_base
         if eventpoint and self._player is not None:
             self._player.notify(eventpoint)
-        if frame is None:
-            self.stop()
-            raise Exception
         if self.kind == 'video':
             self.totaltime += (time.perf_counter() - self.lasttime)
             self.framecount += 1
@@ -154,12 +142,22 @@ class PlayerStreamTrack(MediaStreamTrack):
     def stop(self):
         super().stop()
         # Drain & delete remaining frames
-        while not self._queue.empty():
-            item = self._queue.get_nowait()
-            del item
+        while True:
+            try:
+                self._queue.get_nowait()
+            except queue.Empty:
+                break
         if self._player is not None:
             self._player._stop(self)
             self._player = None
+
+    def enqueue(self, frame, eventpoint=None):
+        if self.readyState == "live":
+            try:
+                self._queue.put_nowait((frame, eventpoint))
+            except queue.Full:
+                # A stalled track must not block rendering for the other track.
+                pass
 
 def player_worker_thread(
     quit_event,
@@ -190,14 +188,14 @@ class HumanPlayer:
     def push_video(self, frame):
         from av import VideoFrame
         new_frame = VideoFrame.from_ndarray(frame, format="bgr24")
-        self.__video._queue.put((new_frame, None))
+        self.__video.enqueue(new_frame)
 
     def push_audio(self, frame, eventpoint=None):
         from av import AudioFrame
         new_frame = AudioFrame(format='s16', layout='mono', samples=frame.shape[0])
         new_frame.planes[0].update(frame.tobytes())
         new_frame.sample_rate = 16000
-        self.__audio._queue.put((new_frame, eventpoint))
+        self.__audio.enqueue(new_frame, eventpoint)
 
     def get_buffer_size(self) -> int:
         return self.__video._queue.qsize()
@@ -227,6 +225,7 @@ class HumanPlayer:
             self.__thread_quit = threading.Event()
             self.__thread = threading.Thread(
                 name="media-player",
+                daemon=True,
                 target=player_worker_thread,
                 args=(
                     self.__thread_quit,
@@ -241,12 +240,15 @@ class HumanPlayer:
         if not self.__started and self.__thread is not None:
             self.__log_debug("Stopping worker thread")
             self.__thread_quit.set()
-            self.__thread.join()
-            self.__thread = None
 
-        if not self.__started and self.__container is not None:
-            #self.__container.close()
-            self.__container = None
+    async def close(self):
+        self.audio.stop()
+        self.video.stop()
+        if self.__thread is not None:
+            self.__thread_quit.set()
+            await asyncio.to_thread(self.__thread.join, 3.0)
+            if self.__thread.is_alive():
+                mylogger.warning("WebRTC render worker did not stop within 3 seconds")
 
     def __log_debug(self, msg: str, *args) -> None:
         mylogger.debug(f"HumanPlayer {msg}", *args)

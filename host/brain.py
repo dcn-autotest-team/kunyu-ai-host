@@ -12,6 +12,7 @@ import requests
 from openai import OpenAI
 
 from utils.logger import logger
+from utils.llm_compat import thinking_off_extra_body, truncate_context
 
 try:
     from host.kb import get_provider
@@ -55,7 +56,7 @@ ADDRESS = re.compile(r"^(?:好[的]?|那么|那个)?[，,、 ]*(?:" + "|".join(H
 COMMAND_PREFIX = r"(?:(?:好[的]?|然后|那么|那|我们|咱们|请你|请|现在|就)[、，, ]*)*"
 ADVANCE_COMMAND = re.compile(COMMAND_PREFIX + r"(?:进入|转到|切到|开始)?(?:下一项|下一个议题)(?:吧|了)?")
 CLOSE_COMMAND = re.compile(COMMAND_PREFIX + r"(?:散会|结束会议|今天就到这里)(?:吧|了)?")
-STOP_COMMAND = re.compile(COMMAND_PREFIX + r"(?:先停一下|停一下|先停|等一下|打断一下|打断)")
+STOP_COMMAND = re.compile(COMMAND_PREFIX + r"(?:我)?(?:先停一下|停一下|先停|等一下|打断一下|打断)")
 HANDOFF = re.compile(COMMAND_PREFIX + r"(?:我的发言结束了|我的发言完毕|我[讲说]完了|我就[讲说]到这里|"
                      r"以上是我的(?:汇报|发言)|交给(?:主持人|鲲语)(?:了)?|请(?:主持人|鲲语)(?:接着|继续)主持)")
 AGENDA_REQUEST = re.compile(r"(?:请你|麻烦你|请|你)?(?:先)?(?:介绍|说说|讲讲|过|梳理|列)(?:一下)?(?:今天的?|本次会议的?)?(?:会议)?议程"
@@ -68,15 +69,14 @@ TURN_GAP = 1.2  # 交棒后给下一位自然接话的时间（秒）
 HOST_ECHO_MARKERS = (
     "各位好，我是本次会议",
     "这一项还有什么补充",
-    "没有的话，我们进入下一项",
-    "没有的话我们进入下一项",
+    # 「没有的话，我们进入下一项」是用户最常见的推进口令，不能当回声丢弃：
+    # 主持人自己不说这句话（见 on_final 的 ADVANCE_COMMAND）。
     "要推进到下一项就说一声",
     "接下来进入第",
     "今天的会议到这里",
     "已经把结论和待办整理到纪要",
     "本项已经进行",
     "本项刚开始",
-    "我先停一下",
 )
 
 # 页面刷新/断线时旧 session 会被回收：这句主持词先等页面把新画面接回来再播，
@@ -85,6 +85,11 @@ SAY_RETRY_SECONDS = 30.0
 
 # Floor v2（HOST_FLOOR_V2=1）的话权优先级，只传给 FloorState.may_speak，
 # 不改变 say 队列的 FIFO 语义：收尾/换项/报时是 P0，回答 P1，追问提示 P2。
+# /is_speaking 轮询节奏。默认值即线上行为；抽成常量只为基线压测能改一个参数重跑。
+SETTLE_SECONDS = 2.5          # 首次轮询前先等 TTS 起播
+POLL_INTERVAL_SECONDS = 0.5
+END_CONFIRM_POLLS = 2         # 连续几次 false 才算播完（抗 TTS 欠载空档）
+NO_START_GIVE_UP_SECONDS = 4.0
 FLOOR_PRIORITIES = {
     "closing": 0,
     "advance": 0,
@@ -149,7 +154,7 @@ def _agenda_item(title, minutes, raw=None):
     return item
 
 
-def _agenda_from(value):
+def _agenda_from(value, default=True):
     if isinstance(value, list) and value:
         items = []
         for item in value:
@@ -174,6 +179,8 @@ def _agenda_from(value):
             items.append({"title": title, "minutes": max(1, minutes), "status": "pending"})
         if items:
             return items
+    if not default:
+        return []
     return [dict(item, status="pending") for item in DEFAULT_AGENDA]
 
 
@@ -193,6 +200,7 @@ class MeetingHost:
         self._turn_id = 0
         self.prompt_count = 0   # 本轮议程已提示次数
         self.item_started_at = None
+        self._last_advance_at = 0.0   # 防抖：一次误听连喊两句“下一项”会跳项
         self.started_at = None
         self.closed_at = None
         self.minutes_path = ""
@@ -229,6 +237,7 @@ class MeetingHost:
         self._closing = False
         self._lock = threading.Lock()
         self._say_queue = queue.Queue()
+        self._speech_worker_closed = False
         self._worker = threading.Thread(target=self._say_worker, name="host-say", daemon=True)
         self._worker.start()
 
@@ -257,6 +266,13 @@ class MeetingHost:
             time.sleep(0.2)
         if self.state == "closed":
             self.write_minutes()
+        self.release_speech_worker()
+
+    def release_speech_worker(self):
+        with self._lock:
+            if not self._speech_worker_closed:
+                self._speech_worker_closed = True
+                self._say_queue.put(None)
 
     # ── inputs ────────────────────────────────────────────────
     def on_delta(self, text):
@@ -270,7 +286,8 @@ class MeetingHost:
     def note_audio_activity(self):
         """输入链路只要收到有声帧就记一次，弥补 VAD 迟迟不给 final 的盲区。"""
         with self._lock:
-            self._turn_id += 1
+            # 只记活动时间，不改 turn：逐帧自增会让任何底噪/主持人自己的回放
+            # 把正在生成的答案永久作废（_has_floor 只认原 turn），答案静默不播。
             self.last_voice_at = time.time()
 
     def on_final(self, text):
@@ -280,6 +297,11 @@ class MeetingHost:
         # 回放录音/门控漏进来的主持人原话：不记入会议转写，也不触发任何动作
         if any(marker in text for marker in HOST_ECHO_MARKERS):
             logger.info("[HOST] ignore host voice (echo/recording): %s", text)
+            return
+        # 收音先于 brain.start() 启动：开场前到达的 final 不属于本场会议，
+        # 不能提前把 idle 会议“散会”或回答，必须等 state 进入 discussing。
+        if self.state != "discussing":
+            logger.info("[HOST] ignore final while state=%s: %s", self.state, text[:60])
             return
         now = time.time()
         address = ADDRESS.match(text)
@@ -299,15 +321,18 @@ class MeetingHost:
             agenda_index = self.current
             agenda_item = (dict(self.agenda[self.current])
                            if 0 <= self.current < len(self.agenda) else {})
-            record = self.transcript[-1]
+            # Persist the accepted final before closing can seal the minutes.
+            self._minutes_ingest(turn[0], text, self.transcript[-1]["t"], agenda_index, agenda_item)
         logger.info("[HOST] transcript: %s", text)
-        # L0 only: append + enqueue. Never call the LLM from the ASR callback.
-        self._minutes_ingest(turn[0], text, record["t"], agenda_index, agenda_item)
 
         if CLOSE_COMMAND.fullmatch(last):
             self.close_meeting()
             return
         if ADVANCE_COMMAND.fullmatch(last):
+            # 重复/误听的口令会直接跳掉一整项：2.5s 内只认第一次。
+            if time.time() - self._last_advance_at < 2.5:
+                return
+            self._last_advance_at = time.time()
             self.advance(reason="user")
             return
         if parts and STOP_COMMAND.fullmatch(parts[0]):
@@ -413,15 +438,20 @@ class MeetingHost:
         return self.state == "discussing" and turn == (self._turn_id, self.current)
 
     def speak(self, text, kind="host", interrupt=False, citations=None, turn=None):
-        if turn is None and kind in ("answer", "time_check", "advance"):
-            turn = (self._turn_id, self.current)
-        self._say_queue.put((text, kind, interrupt, list(citations or []), turn))
+        with self._lock:
+            if self._speech_worker_closed:
+                return
+            if turn is None and kind in ("answer", "time_check", "advance"):
+                turn = (self._turn_id, self.current)
+            self._say_queue.put((text, kind, interrupt, list(citations or []), turn))
 
     def _say_worker(self):
         while True:
-            text, kind, interrupt, citations, turn = self._say_queue.get()
-            if text is None:
-                break
+            entry = self._say_queue.get()
+            if entry is None:
+                self._say_queue.task_done()
+                return
+            text, kind, interrupt, citations, turn = entry
             try:
                 self._speech_stop.clear()
                 if turn:
@@ -495,7 +525,7 @@ class MeetingHost:
         # SenseTime first chunk is ~1.9s, but an interrupt may arrive before the
         # first /is_speaking poll. Wait on the preemption event so a stop takes
         # effect immediately instead of blocking the single say-worker for 10s.
-        if self._speech_stop.wait(2.5):
+        if self._speech_stop.wait(SETTLE_SECONDS):
             return
         start = time.time()
         seen_true = False
@@ -526,13 +556,13 @@ class MeetingHost:
                 false_count = 0
             elif seen_true:
                 false_count += 1
-                if false_count >= 2:
+                if false_count >= END_CONFIRM_POLLS:
                     return
-            elif time.time() - start > 4:
+            elif time.time() - start > NO_START_GIVE_UP_SECONDS:
                 # No speech detected at all (interrupted before the first poll or
                 # the line never started). Don't burn the full 10s.
                 return
-            if self._speech_stop.wait(0.5):
+            if self._speech_stop.wait(POLL_INTERVAL_SECONDS):
                 return
 
     def _floor_tick(self):
@@ -602,6 +632,9 @@ class MeetingHost:
             self.speak(f"本项已经进行{elapsed}分钟，预计还剩{remain}分钟。", kind="time_check")
 
     def advance(self, reason="host"):
+        if self._speaking:
+            # 长回答还在播时报“下一项”：先停播，否则换项台词要排队到整句播完。
+            self.interrupt()
         with self._lock:
             if self.state != "discussing":
                 return
@@ -679,7 +712,7 @@ class MeetingHost:
                 raise ValueError("会议未开始或已结束，不能调整议程")
             if self.agenda and 0 <= self.current < len(self.agenda):
                 self._minutes_flush("agenda", self.current, self.agenda[self.current]["title"])
-            new_items = _agenda_from(items)
+            new_items = _agenda_from(items, default=False)
             if not new_items:
                 raise ValueError("议程不能为空")
             old = self.agenda
@@ -740,6 +773,9 @@ class MeetingHost:
                     self.kb, self.meeting_id, question, transcript=context,
                 )
                 if result.refused:
+                    if result.error == "build_in_progress":
+                        # 资料还在解析：直接提示，不退回常识回答，也不记成资料缺口
+                        return result.text, []
                     with self._lock:
                         self.unresolved.append({
                             "t": round(time.time(), 1),
@@ -754,13 +790,18 @@ class MeetingHost:
                 self.kb_error = "知识库回答失败，已退回会议记录模式"
         try:
             client = OpenAI(api_key="not-needed", base_url=LLM_BASE, timeout=20.0, max_retries=1)
+            kwargs = {}
+            extra = thinking_off_extra_body()
+            if extra:
+                kwargs["extra_body"] = extra
             resp = client.chat.completions.create(
                 model=LLM_MODEL,
                 messages=[
                     {"role": "system", "content": "你是会议 AI 主持鲲语。优先根据会议记录回答，用简短、口语化的中文，先给结论，不超过80字；如果记录里没有相关信息，就基于常识给一句简短判断，并说明这是常识判断，不要编造具体事实或数字。"},
-                    {"role": "user", "content": f"会议记录：\n{context}\n\n问题：{question}"},
+                    {"role": "user", "content": f"会议记录：\n{truncate_context(context)}\n\n问题：{question}"},
                 ],
                 max_tokens=160,
+                **kwargs,
             )
             answer = (resp.choices[0].message.content or "").strip()
             if not answer:
@@ -782,16 +823,11 @@ class MeetingHost:
                 for item in self.agenda[self.current + 1:]:
                     item["status"] = "skipped"
         self.speak("今天的会议到这里，我是鲲语，已经把结论和待办整理到纪要里。散会。", kind="closing")
-        engine = getattr(self, "minutes_engine", None)
-        if engine:
-            try:
-                engine.finalize()
-            except Exception:
-                logger.exception("[HOST] minutes finalize failed, legacy minutes will be written:")
+        with self._lock:
+            self.closed_at = datetime.now().isoformat(timespec="seconds")
         self.write_minutes()
         with self._lock:
             self.state = "closed"
-            self.closed_at = time.time()
 
     def _legacy_minutes_sections(self):
         agenda_lines = []

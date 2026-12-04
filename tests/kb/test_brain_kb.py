@@ -44,6 +44,15 @@ class BrainKbTest(unittest.TestCase):
         self.assertEqual(len(host.unresolved), 1)
         self.assertEqual(host.unresolved[0]["question"], "合同金额是多少？")
 
+    def test_build_in_progress_is_spoken_without_common_sense_fallback(self):
+        host = _host_for_question()
+        result = AnswerResult(text="资料还在解析中，等解析完成再问这个问题。",
+                              refused=True, error="build_in_progress")
+        with mock.patch("host.brain.answer_with_kb", return_value=result):
+            host.answer_question("评审时间是什么时候？")
+        self.assertEqual(host.spoken[-1][0], result.text)
+        self.assertEqual(host.unresolved, [])
+
     def test_minutes_include_sources_and_gaps(self):
         host = MeetingHost.__new__(MeetingHost)
         host.agenda = [{"title": "排期", "minutes": 3, "status": "done"}]

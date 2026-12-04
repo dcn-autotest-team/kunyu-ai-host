@@ -1,7 +1,6 @@
 import uuid
 import time
 import threading
-import json
 import os
 import requests
 import cv2
@@ -41,16 +40,30 @@ class TaskManager:
         self.tasks = {}
         self.lock = threading.Lock()
 
-    def add_task(self, model_type, avatar_id, params, task_id=None, notify_url=None):
-        if task_id is None:
+    def add_task(self, model_type, avatar_id, params, task_id=None, notify_url=None, metadata=None):
+        if not task_id:
             task_id = str(uuid.uuid4())
+        if not isinstance(task_id, str):
+            raise ValueError("invalid task_id")
 
         task = AvatarTask(task_id, model_type, avatar_id, params, notify_url)
         with self.lock:
-            self.tasks[task_id] = task
+            if task_id in self.tasks:
+                raise ValueError("task_id already in use")
+            if any(t.avatar_id == avatar_id and t.status in ("pending", "running")
+                   for t in self.tasks.values()):
+                raise ValueError("avatar already has a generation task")
+            if metadata is not None:
+                from server import admin_db
 
-        self._notify(task)
-        self.executor.submit(self._run_task, task_id)
+                admin_db.upsert_avatar(avatar_id, model_type=model_type, status="pending", **metadata)
+            self.tasks[task_id] = task
+            try:
+                self.executor.submit(self._run_task, task)
+            except RuntimeError:
+                del self.tasks[task_id]
+                self._sync_avatar_status(avatar_id, "failed")
+                raise
         return task_id
 
     def get_task(self, task_id):
@@ -67,7 +80,9 @@ class TaskManager:
                 return False, f"Task is in {task.status} state, cannot delete"
 
             del self.tasks[task_id]
-            return True, "Task deleted"
+            self._sync_avatar_status(task.avatar_id, "failed")
+        self._remove_upload(task)
+        return True, "Task deleted"
 
     def list_tasks(self):
         with self.lock:
@@ -112,17 +127,19 @@ class TaskManager:
         if not cv2.imwrite(thumbnail_path, resized, [int(cv2.IMWRITE_JPEG_QUALITY), 90]):
             raise ValueError(f"Failed to write thumbnail image: {thumbnail_path}")
 
-    def _run_task(self, task_id):
-        task = self.get_task(task_id)
-        if not task:
-            return
-
-        task.status = "running"
-        self._notify(task)
-        self._sync_avatar_status(task.avatar_id, "running")
+    def _run_task(self, task):
+        task_id = task.task_id
+        with self.lock:
+            if self.tasks.get(task_id) is not task:
+                return
+            pending = task.to_dict()
+            task.status = "running"
         logger.info(f"Starting task {task_id} for model {task.model_type}, avatar {task.avatar_id}")
 
         try:
+            self._notify(task, pending)
+            self._sync_avatar_status(task.avatar_id, "running")
+            self._notify(task)
             def progress_callback(p):
                 task.progress = p
 
@@ -159,28 +176,40 @@ class TaskManager:
             except Exception as e:
                 logger.warning(f"Failed to create thumbnail for {task.avatar_id}: {e}")
 
-            task.status = "completed"
-            task.progress = 100
-            self._notify(task)
-            self._sync_avatar_status(task.avatar_id, "completed")
+            status, error = "completed", ""
             logger.info(f"Task {task_id} completed successfully")
         except Exception as e:
-            task.status = "failed"
-            task.error_msg = str(e)
-            self._notify(task)
-            self._sync_avatar_status(task.avatar_id, "failed")
+            status, error = "failed", str(e)
             logger.error(f"Task {task_id} failed: {e}")
         finally:
+            self._remove_upload(task)
+        with self.lock:
+            self._sync_avatar_status(task.avatar_id, status)
             task.end_time = time.time()
+            task.error_msg = error
+            if status == "completed":
+                task.progress = 100
+            task.status = status
+        self._notify(task)
 
-    def _notify(self, task):
+    @staticmethod
+    def _remove_upload(task):
+        path = task.params.get("uploaded_video_path")
+        if path:
+            try:
+                os.unlink(path)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                logger.exception("Could not remove task upload: %s", task.task_id)
+
+    def _notify(self, task, payload=None):
         if not task.notify_url:
             return
 
         try:
-            payload = task.to_dict()
             logger.info(f"Sending notification for task {task.task_id} to {task.notify_url}")
-            requests.post(task.notify_url, json=payload, timeout=5)
+            requests.post(task.notify_url, json=payload or task.to_dict(), timeout=5)
         except Exception as e:
             logger.error(f"Failed to send notification for task {task.task_id}: {e}")
 

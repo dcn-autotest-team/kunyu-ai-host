@@ -1,4 +1,4 @@
-from threading import Thread
+from threading import Lock, Thread
 import queue
 from queue import Queue
 from io import BytesIO
@@ -9,6 +9,14 @@ if TYPE_CHECKING:
     from avatars.base_avatar import BaseAvatar
 
 from utils.logger import logger
+
+def has_pronounceable_text(text: str) -> bool:
+    """False for empty/whitespace/punctuation-only text.
+
+    LLM 流或口令偶尔会产出“……”这类纯标点片段；送进 TTS 会被判 400，
+    再触发整场降级。纯标点直接跳过，不消耗主/兜底合成。
+    """
+    return any(ch.isalnum() for ch in (text or ""))
 
 class State(Enum):
     RUNNING = 0
@@ -25,15 +33,24 @@ class BaseTTS:
         self.input_stream = BytesIO()
 
         self.msgqueue = Queue()
+        self._queue_lock = Lock()
+        self._generation = 0
         self.state = State.RUNNING
 
     def flush_talk(self):
-        self.msgqueue.queue.clear()
-        self.state = State.PAUSE
+        with self._queue_lock:
+            self._generation += 1
+            self.state = State.PAUSE
+            while True:
+                try:
+                    self.msgqueue.get_nowait()
+                except queue.Empty:
+                    break
 
-    def put_msg_txt(self, msg: str, datainfo: dict = {}): 
-        if len(msg) > 0:
-            self.msgqueue.put((msg, datainfo))
+    def put_msg_txt(self, msg: str, datainfo: dict = None):
+        if msg:
+            with self._queue_lock:
+                self.msgqueue.put(((msg, datainfo or {}), self._generation))
 
     def render(self, quit_event):
         process_thread = Thread(target=self.process_tts, args=(quit_event,))
@@ -42,10 +59,13 @@ class BaseTTS:
     def process_tts(self, quit_event):        
         while not quit_event.is_set():
             try:
-                msg: tuple[str, dict] = self.msgqueue.get(block=True, timeout=1)
-                self.state = State.RUNNING
+                msg, generation = self.msgqueue.get(block=True, timeout=1)
             except queue.Empty:
                 continue
+            with self._queue_lock:
+                if quit_event.is_set() or generation != self._generation:
+                    continue
+                self.state = State.RUNNING
             try:
                 self.txt_to_audio(msg)
             except Exception as e:

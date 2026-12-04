@@ -6,9 +6,9 @@ The meeting host only talks to this package:
   provider.retrieve(meeting_id, question) -> [Evidence]
 
 `local` is the default lightweight backend: documents are parsed into a
-meeting-scoped pack (chunks.jsonl + brief.md) and searched with a pure-Python
-character-bigram BM25. It needs no service, no vector store and no network at
-meeting time.
+meeting-scoped pack (meetings.db: kb_chunks + kb_packs, with a brief.md export)
+and searched with a pure-Python character-bigram BM25. It needs no service,
+no vector store and no network at meeting time.
 
 `openviking` is an optional adapter for the existing OpenViking service. It
 only implements read-side retrieval for now; ingestion stays with the local

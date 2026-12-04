@@ -69,6 +69,7 @@ class RealtimeASR:
                 "audio_setting": {"sample_rate": 16000, "format": "pcm", "channel": 1},
                 "transcription_setting": {"recognize_mode": "auto"},
             }))
+            finished_cleanly = False
             async for msg in ws:
                 if self._stop.is_set():
                     break
@@ -95,9 +96,18 @@ class RealtimeASR:
                     if self.on_error:
                         self.on_error(self.error)
                 elif event == "task_finished":
+                    finished_cleanly = True
                     break
             self.connected = False
             self._ready.set()
+            # A socket closed by the peer or the network mid-meeting must reach
+            # failover now; otherwise every later PCM frame is dropped silently
+            # and the host simply stops hearing the room.
+            if not finished_cleanly and not self._stop.is_set():
+                self.error = self.error or "SenseTime ASR connection closed"
+                logger.warning("SenseTime VAD ASR connection closed")
+                if self.on_error:
+                    self.on_error(self.error)
 
     def send_pcm(self, pcm: bytes):
         if not self._ws or self._stop.is_set() or not self.connected:

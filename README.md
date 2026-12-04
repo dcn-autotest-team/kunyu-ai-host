@@ -120,6 +120,14 @@ python app.py --transport webrtc --model musetalk --avatar_id <avatar_id> --list
 - 管理后台：`/admin.html`
 - TTS 语音：`/tts/index.html`
 
+## 日志
+
+服务日志统一写到公共目录，不再落在仓库工作区：
+
+- Windows 默认 `D:\agent\logs\kunyu-ai-host\livetalking.log`（`D:\agent` 不存在时用 `%LOCALAPPDATA%\kunyu-ai-host\logs`）
+- Linux 默认 `/var/log/kunyu-ai-host/livetalking.log`（不可写时用 `$XDG_STATE_HOME/kunyu-ai-host/logs`）
+- `KUNYU_LOG_DIR` 可覆盖目录；单文件 10 MB 滚动，保留 5 份
+
 ## 会议知识库（轻量版）
 
 主持页新增「会议资料」卡：上传 PDF / DOCX / PPTX / MD / TXT，或直接在「资料卡」里写关键事实；点「试问」可以在上场前验证回答和引用。

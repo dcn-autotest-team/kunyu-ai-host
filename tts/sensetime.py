@@ -13,7 +13,7 @@ import soundfile as sf
 from registry import register
 from tts.base_tts import BaseTTS, State
 from utils.logger import logger
-from utils.sensetime import DEFAULT_VOICE, tts_bytes, tts_stream
+from utils.sensetime import DEFAULT_VOICE, VOICES, tts_bytes, tts_stream
 
 
 @register("tts", "sensetime")
@@ -21,6 +21,11 @@ class SenseTimeTTS(BaseTTS):
     def _cfg(self, textevent):
         cfg = (textevent or {}).get("tts", {}) or {}
         voice = cfg.get("ref_file") or self.opt.REF_FILE or DEFAULT_VOICE
+        if voice not in VOICES:
+            # config shares ref_file with the 150 clone (e.g. zh_female_ref1);
+            # sending an unknown name only earns a 400 and burns the fallback layer.
+            logger.warning("[TTS] SenseTime voice %r not supported; using %s", voice, DEFAULT_VOICE)
+            voice = DEFAULT_VOICE
         pitch = int(cfg.get("pitch", 0) or 0)
         speed = float(cfg.get("speed", 1.0) or 1.0)
         volume = float(cfg.get("volume", 1.0) or 1.0)

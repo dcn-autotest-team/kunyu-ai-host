@@ -3,6 +3,7 @@ import sys
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -115,6 +116,26 @@ class RunnerResumeTest(unittest.TestCase):
         self.assertIs(runner.brain, brain)
         self.assertEqual(status["sessionid"], "new-sid")
         self.assertEqual(brain.transcript[0]["text"], "已经说过的内容")
+
+    def test_failed_input_restart_cleans_up_and_preserves_session(self):
+        runner, brain = self._live_runner()
+        runner._session_exists = lambda sid: True
+        asr = Mock()
+        asr.finish.side_effect = RuntimeError("finish failed")
+        runner.asr = asr
+
+        def fail_after_open(*args):
+            runner.asr = asr
+            raise RuntimeError("capture unavailable")
+
+        runner._start_input = fail_after_open
+        with self.assertRaisesRegex(RuntimeError, "capture unavailable"):
+            runner.start("new-sid", mode="loopback")
+        self.assertEqual(brain.sessionid, "old-sid")
+        self.assertIsNone(runner.asr)
+        self.assertIsNone(runner.source)
+        self.assertEqual(asr.close.call_count, 2)
+        self.assertFalse(runner.status()["running"])
 
     def test_rebind_rejects_ended_meeting(self):
         runner, brain = self._live_runner()

@@ -35,6 +35,11 @@ _CN_NUM_RE = re.compile(
 )
 _PERCENT_CN_RE = re.compile(r"百分之([零一二两三四五六七八九十百]+)")
 _WEEK_RE = re.compile(r"周[一二三四五六日天]")
+# Dates must verify however the answer phrases them: 2026-12-28, 2026年12月28日,
+# 12月28日 and 十二月二十八日 all become the token "12-28".
+_DATE_FULL_RE = re.compile(r"\d{4}\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*[日号]?")
+_DATE_MONTH_RE = re.compile(r"(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?")
+_DATE_CN_RE = re.compile(r"([零一二两三四五六七八九十]{1,3})月([零一二两三四五六七八九十]{1,3})[日号]")
 _CN_DIGITS = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4,
               "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
 _CN_UNITS = {"十": 10, "百": 100, "千": 1000, "万": 10000, "亿": 100000000}
@@ -77,9 +82,26 @@ def _norm_unit(unit: str) -> str:
 
 
 def _numbers(text: str) -> List[str]:
-    """Canonical numeric/date tokens: 120万元, 2天, 8%, 周三."""
+    """Canonical numeric/date tokens: 120万元, 2天, 8%, 周三, 12-28."""
     value = unicodedata.normalize("NFKC", text or "")
-    out: List[str] = []
+    dates: List[str] = []
+
+    def _date(month: int, day: int) -> str:
+        if 1 <= month <= 12 and 1 <= day <= 31:
+            dates.append(f"{month}-{day}")
+        return " "
+
+    def _date_arabic(match) -> str:
+        return _date(int(match.group(1)), int(match.group(2)))
+
+    def _date_cn(match) -> str:
+        return _date(_cn_to_int(match.group(1)), _cn_to_int(match.group(2)))
+
+    value = _DATE_FULL_RE.sub(_date_arabic, value)
+    value = _DATE_MONTH_RE.sub(_date_arabic, value)
+    value = _DATE_CN_RE.sub(_date_cn, value)
+
+    out: List[str] = list(dict.fromkeys(dates))
     for match in _PERCENT_CN_RE.finditer(value):
         out.append(f"{_cn_to_int(match.group(1))}%")
     for match in _ARABIC_NUM_RE.finditer(value):
@@ -101,7 +123,6 @@ def _numbers(text: str) -> List[str]:
     out.extend(m.group(0) for m in _WEEK_RE.finditer(value))
     seen = set()
     return [item for item in out if not (item in seen or seen.add(item))]
-
 
 def _verify_numbers(answer: str, cited: List[Evidence]) -> bool:
     """Every number/date in the answer must appear in a cited passage."""
@@ -190,6 +211,21 @@ def build_messages(question: str, evidence: List[Evidence], brief: str,
     ]
 
 
+def _build_status(provider: KBProvider, meeting_id: str) -> Dict:
+    """Cheap build-state lookup; only build-capable providers are asked."""
+    if not callable(getattr(provider, "queue_build", None)):
+        return {}
+    status_fn = getattr(provider, "status", None)
+    if not callable(status_fn):
+        return {}
+    try:
+        status = status_fn(meeting_id)
+    except Exception as exc:
+        logger.warning("[KB] build status check failed: %s", exc)
+        return {}
+    return status if isinstance(status, dict) else {}
+
+
 def answer_with_kb(provider: KBProvider, meeting_id: str, question: str,
                    transcript: str = "", top_k: Optional[int] = None,
                    max_chars: Optional[int] = None, llm: bool = True) -> AnswerResult:
@@ -208,6 +244,14 @@ def answer_with_kb(provider: KBProvider, meeting_id: str, question: str,
         evidence = []
     timings["retrieve_ms"] = round((time.perf_counter() - started) * 1000, 2)
     if not evidence:
+        build_status = _build_status(provider, meeting_id)
+        if build_status.get("building"):
+            return AnswerResult(
+                text="资料还在解析中，等解析完成再问这个问题。",
+                refused=True,
+                error="build_in_progress",
+                timings=timings,
+            )
         return AnswerResult(
             text="资料里没有提到，我先记下来，会后确认。",
             refused=True,
