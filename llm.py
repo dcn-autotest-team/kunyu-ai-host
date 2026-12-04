@@ -61,11 +61,29 @@ def _llm_model(opt) -> str:
     return getattr(opt, 'llm_model', '') or cfg['default_model']
 
 
+def _warm_request(opt) -> None:
+    """真正打一次 1-token 请求，把远端模型从冷启动唤醒（不阻塞启动）。"""
+    try:
+        client = _llm_client(opt)
+        model = _llm_model(opt)
+        t0 = time.perf_counter()
+        client.chat.completions.create(
+            model=model,
+            messages=[{'role': 'user', 'content': '只回复：好'}],
+            max_tokens=1,
+        )
+        logger.info("llm model warm request ok: %.2fs", time.perf_counter() - t0)
+    except Exception as e:
+        logger.warning("llm model warm request failed (first use will retry): %s", e)
+
+
 def warm_up_llm(opt) -> None:
-    """Pre-create the LLM client so the first chat turn doesn't pay init cost."""
+    """Pre-create the LLM client and wake the remote model in the background."""
     try:
         _llm_client(opt)
         logger.info("llm client warmed up: %s / %s", _llm_provider(opt), _llm_model(opt))
+        import threading
+        threading.Thread(target=_warm_request, args=(opt,), name="llm-warm", daemon=True).start()
     except Exception as e:
         logger.warning("llm client warmup skipped: %s", e)
 
