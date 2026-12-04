@@ -65,6 +65,14 @@ class LocalPackTest(unittest.TestCase):
         self.p.build("m1", [str(a)])
         self.assertEqual(self.p.retrieve("m1", "服务器采购数量是多少"), [])
 
+    def test_natural_question_on_single_doc_pack(self):
+        # 单份小资料 + 口语化问法不应因置信度被稀释而拒答
+        a = self._write("brief.md", "# 资料\n\n项目评审时间：2026-12-28 上午 9:30。项目负责人：张伟。\n")
+        self.p.build("m1", [str(a)])
+        ev = self.p.retrieve("m1", "评审时间是什么时候？")
+        self.assertGreater(len(ev), 0)
+        self.assertIn("2026-12-28", ev[0].text)
+
     def test_meeting_isolation(self):
         a = self._write("a.md", "# 报价\n\n报价总额一百二十万元。\n")
         self.p.build("mA", [str(a)])

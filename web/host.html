@@ -775,6 +775,9 @@
                 <button type="button" class="kt-btn kt-btn-secondary" onclick="openKbManage()">
                     <svg class="kt-icon" aria-hidden="true"><use href="#i-file"/></svg>会议资料
                 </button>
+                <a class="kt-btn kt-btn-secondary" href="/manage.html" target="_blank" title="形象、音色与运行监控">
+                    <svg class="kt-icon" aria-hidden="true"><use href="#i-activity"/></svg>管理工作台
+                </a>
                 <a class="kt-link" href="/index.html">
                     <svg class="kt-icon" aria-hidden="true"><use href="#i-arrow-left"/></svg>
                     返回主页面
@@ -945,6 +948,9 @@
                     <input type="file" id="testFile" accept="audio/*" style="display:none" onchange="startTest()">
                     <button class="kt-btn kt-btn-danger" onclick="stopHost()" id="btnStop" disabled>
                         <svg class="kt-icon" aria-hidden="true"><use href="#i-stop"/></svg>结束并出纪要
+                    </button>
+                    <button class="kt-btn kt-btn-primary" onclick="takeoverMeeting()" id="btnTakeover" style="display:none">
+                        <svg class="kt-icon" aria-hidden="true"><use href="#i-broadcast"/></svg>接管会议
                     </button>
                 </div>
                 <div class="kt-hint" id="startHint">先点「打开画面」，再回来点「开始听会」。</div>
@@ -1209,6 +1215,8 @@ function attachCaptionChannel(pc) {
     } catch (e) { console.warn('[host] caption channel unavailable:', e); }
 }
 let connecting = false, liveMeeting = false, inputRunning = false, starting = false, stopping = false;
+let autoLoopbackNote = false;   // 本机无麦克风时自动切电脑声音的提示标记
+let spectatorTab = false;       // 会议已在别的页面进行：本页不自动接管，避免投影页失去声音
 let minutesDirPath = '', minutesCurrentFile = '';
 let agendaEditLive = false, lastBrain = null;
 let autoReconnectTried = false, reconnectFailed = false, booted = false;
@@ -1495,7 +1503,7 @@ async function connect(silent) {
         // 如果后台还有一场进行中的会议，把画面接回这场会议，而不是另起一场
         await refreshStatus();
         reconnectFailed = false;
-        if (liveMeeting && !baselineMode) {
+        if (liveMeeting && !baselineMode && (silent || wasAttachedToMeeting())) {
             try { sessionStorage.setItem(SS_ATTACHED, '1'); } catch (e) {}
             try {
                 const rb = await fetch('/api/host/rebind', {
@@ -1510,6 +1518,11 @@ async function connect(silent) {
             } catch (err) {
                 console.warn('[host] rebind request failed:', err);
             }
+            refreshStatus();
+        } else if (liveMeeting && !baselineMode) {
+            // 全新的第二个标签页：不抢正在进行的会议，只提示可手动接管
+            spectatorTab = true;
+            console.warn('[host] meeting is live in another page; not taking over');
             refreshStatus();
         }
     } catch (e) {
@@ -2017,7 +2030,7 @@ function updateAgendaView(data) {
     }
 }
 
-async function startLoopback() {
+async function startLoopback(retried = false) {
     if (!sessionid) return showError('请先点「打开画面」');
     // 会议进行中：只恢复收音/切换输入源，不再重新收集议程、也不重建会议
     const agenda = liveMeeting ? [] : collectAgenda();
@@ -2040,6 +2053,12 @@ async function startLoopback() {
     } catch (e) {
         console.error(e);
         const msg = e && e.message && e.message !== 'Failed to fetch' ? e.message : '';
+        // 本机没有麦克风时不要只弹错误：自动切到电脑声音再试一次（现场最常见的坑）。
+        if (!retried && msg.includes('麦克风') && document.getElementById('inputMode').value === 'mic') {
+            autoLoopbackNote = true;
+            setInputMode('loopback');
+            return startLoopback(true);
+        }
         showError(msg || '没能开始听会，请确认画面已打开、麦克风或电脑声音可用。');
     } finally {
         starting = false;
@@ -2808,6 +2827,15 @@ async function kbAsk() {
     box.classList.remove('is-refused');
     box.textContent = '正在查资料…';
     try {
+        // 资料还在解析/建索引时试问会误报“资料里没有”；先看状态再问。
+        const st = await fetch('/api/kb/status?meeting_id=' + encodeURIComponent(kbMeetingId()))
+            .then(r => r.json()).catch(() => null);
+        const sd = st && st.data;
+        if (sd && (sd.building || !sd.ready)) {
+            box.classList.add('is-refused');
+            box.textContent = sd.building ? '资料还在整理，等右上角显示「已就绪」再试问。' : '还没有可检索的资料，先上传或保存资料卡。';
+            return;
+        }
         const resp = await fetch('/api/kb/ask', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ meeting_id: kbMeetingId(), question }),
@@ -2961,6 +2989,27 @@ async function refreshStatus() {
     }
 }
 
+async function takeoverMeeting() {
+    if (!sessionid) return showError('请先点「打开画面」');
+    try {
+        const rb = await fetch('/api/host/rebind', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sessionid }),
+        });
+        if (!rb.ok) {
+            let msg = '接管失败';
+            try { const j = await rb.json(); msg = j.message || msg; } catch (e) {}
+            throw new Error(msg);
+        }
+        spectatorTab = false;
+        try { sessionStorage.setItem(SS_ATTACHED, '1'); } catch (e) {}
+        refreshStatus();
+        updateButtons();
+    } catch (e) {
+        showError('接管失败：' + (e.message || '网络错误'));
+    }
+}
+
 function updateButtons() {
     const btnStart = document.getElementById('btnStart');
     const btnInterrupt = document.getElementById('btnInterrupt');
@@ -2998,7 +3047,24 @@ function updateButtons() {
         btnStartTop.disabled = btnStart.disabled || btnStart.style.display === 'none';
         btnStartTop.innerHTML = btnStart.innerHTML;
     }
+    if (!liveMeeting) spectatorTab = false;
     const startHint = document.getElementById('startHint');
+    if (spectatorTab && liveMeeting) {
+        btnStart.style.display = 'none';
+        btnInterrupt.style.display = 'none';
+        btnStop.style.display = 'none';
+        const tk = document.getElementById('btnTakeover');
+        if (tk) tk.style.display = '';
+        const top = document.getElementById('btnStartTop');
+        if (top) top.style.display = 'none';
+        if (startHint) {
+            startHint.style.display = '';
+            startHint.textContent = '会议正在另一个页面进行中；要切到本页请点「接管会议」。';
+        }
+        return;
+    }
+    const tkHide = document.getElementById('btnTakeover');
+    if (tkHide) tkHide.style.display = 'none';
     if (startHint) {
         startHint.style.display = '';
         if (!sessionid && !liveMeeting) {
@@ -3006,7 +3072,9 @@ function updateButtons() {
         } else if (!liveMeeting) {
             startHint.textContent = '画面已打开；点「开始听会」进入会议。';
         } else if (inputRunning) {
-            startHint.textContent = '会议进行中；点「结束并出纪要」收尾。';
+            startHint.textContent = autoLoopbackNote
+                ? '会议进行中（本机没有麦克风，已自动使用电脑声音）。'
+                : '会议进行中；点「结束并出纪要」收尾。';
         } else {
             startHint.textContent = '会议进行中但未在听会；点「恢复听会」。';
         }

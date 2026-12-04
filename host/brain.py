@@ -850,6 +850,11 @@ class MeetingHost:
         }
 
     def write_minutes(self):
+        # stop() 会在 close_meeting() 之后再写一次；已 closed 且文件存在就跳过，
+        # 避免同一次收尾重复 finalize/写盘（内容相同但会多打 LLM/IO）。
+        if getattr(self, "state", "") == "closed" and self.minutes_path and Path(self.minutes_path).exists():
+            logger.info("[HOST] minutes already written, skip duplicate: %s", self.minutes_path)
+            return
         sections = self._legacy_minutes_sections()
         engine = getattr(self, "minutes_engine", None)
         if engine:

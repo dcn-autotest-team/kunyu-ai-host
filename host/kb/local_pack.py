@@ -758,7 +758,9 @@ class LocalPackProvider:
             return []
         scored.sort(key=lambda pair: pair[0], reverse=True)
         confidence = scored[0][0] / idf_sum if idf_sum else 0.0
-        min_conf = float(os.getenv("KB_MIN_CONFIDENCE", "0.12") or 0)
+        # 0.08：单份小资料只有 1 个 chunk 时，自然问法（如“评审时间是什么时候”）
+        # 的 BM25 置信度会被未命中的口语词稀释到 ~0.11，0.12 会误拒正确答案。
+        min_conf = float(os.getenv("KB_MIN_CONFIDENCE", "0.08") or 0)
         if confidence < min_conf:
             logger.info("[KB] low confidence %.2f for query=%s", confidence, query[:80])
             return []
