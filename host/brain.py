@@ -33,7 +33,9 @@ except Exception:  # structured minutes are optional; legacy minutes still work
 SERVER = os.getenv("HOST_SERVER_URL", "http://127.0.0.1:8010")
 LLM_BASE = os.getenv("MAGPIE_BASE_URL", "http://127.0.0.1:3425/v1")
 LLM_MODEL = os.getenv("HOST_LLM_MODEL", "npu/deepseek-v41-flash-1017-w4a8")
-TTS_VOICE = os.getenv("HOST_TTS_VOICE", "zh_female_lingling_uranus_bigtts")
+# 主持音色：默认交给 TTS 插件自己的 REF_FILE（config.yaml），只有显式设
+# HOST_TTS_VOICE 时才逐句覆盖。这样换克隆音色只改 config.yaml，不会被旧默认覆盖。
+TTS_VOICE = os.getenv("HOST_TTS_VOICE", "").strip()
 MINUTES_DIR = Path(os.getenv("HOST_MINUTES_DIR", "meeting_host/minutes"))
 
 DEFAULT_AGENDA = [
@@ -438,8 +440,9 @@ class MeetingHost:
                             "text": text,
                             "type": "echo",
                             "interrupt": bool(interrupt),
-                            "tts": {"ref_file": TTS_VOICE},
                         }
+                        if TTS_VOICE:
+                            payload["tts"] = {"ref_file": TTS_VOICE}
                         self._post("/human", payload)
                         sent = True
                         break
@@ -546,8 +549,9 @@ class MeetingHost:
             "text": remaining,
             "type": "echo",
             "interrupt": False,
-            "tts": {"ref_file": TTS_VOICE},
         }
+        if TTS_VOICE:
+            payload["tts"] = {"ref_file": TTS_VOICE}
         try:
             self._post("/human", payload)
         except Exception as e:
