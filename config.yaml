@@ -32,5 +32,5 @@ llm_model: npu/deepseek-v41-flash-1017-w4a8  # group/local、group/smart-split �
 transport: webrtc              # rtcpush / webrtc / rtmp / virtualcam
 stun: ''                       # 内网本机演示不需要 STUN；外网 STUN 会拖慢首连 5s
 push_url: ''                   # push URL for rtcpush/rtmp (not needed for webrtc/virtualcam)
-max_session: 2                 # 单张 4090 只够 1 路实时；2 留重连接管余量
+max_session: 4                 # 单张 4090 只够 1 路实时；留刷新/旧标签页的回收余量（勿再多开）
 listenport: 8010

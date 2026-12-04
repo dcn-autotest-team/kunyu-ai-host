@@ -16,13 +16,23 @@ function Check($name, $ok, $detail) {
 
 Write-Host "== 鲲语上线预检 $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ==" -ForegroundColor Cyan
 
-# 1) 应用进程与端口：必须且只能有一个监听者
+# 1) 应用进程与端口：未启动属正常（预检在启动前跑）；多于 1 个监听者才失败
 $listeners = @(Get-NetTCPConnection -LocalPort 8010 -State Listen -ErrorAction SilentlyContinue)
-Check "8010 监听" ($listeners.Count -eq 1) ("listeners=" + $listeners.Count)
-try {
-    $status = Invoke-RestMethod "$App/api/host/status" -TimeoutSec 5
-    Check "应用 API" ($status.code -eq 0) ("running=" + $status.data.running + " tts=" + $status.data.tts_backend)
-} catch { Check "应用 API" $false $_.Exception.Message }
+if ($listeners.Count -eq 0) {
+    Check "8010 监听" $true "未启动（启动前预检正常；启动后跑一次确认 =1）"
+} elseif ($listeners.Count -eq 1) {
+    Check "8010 监听" $true "listeners=1"
+} else {
+    Check "8010 监听" $false ("listeners=" + $listeners.Count + "（有重复实例，先停掉其它进程）")
+}
+if ($listeners.Count -eq 0) {
+    Check "应用 API" $true "未启动，跳过（启动后复查）"
+} else {
+    try {
+        $status = Invoke-RestMethod "$App/api/host/status" -TimeoutSec 5
+        Check "应用 API" ($status.code -eq 0) ("running=" + $status.data.running + " tts=" + $status.data.tts_backend)
+    } catch { Check "应用 API" $false $_.Exception.Message }
+}
 
 # 2) 150 TTS（omnitts）
 try {
@@ -45,13 +55,18 @@ try {
     Check "SenseVoice(隧道)" ($h.StatusCode -eq 200) "127.0.0.1:18800"
 } catch { Check "SenseVoice(隧道)" $false "127.0.0.1:18800（先起 ssh -N -L 18800 ...）" }
 
-# 4) GPU 余量
+# 4) GPU 余量：启动前要求足够显存；服务已启动时只看运行余量（应用自身占 ~13GB）
 try {
     $mem = & nvidia-smi --query-gpu=memory.total,memory.used --format=csv,noheader,nounits |
         Select-Object -First 1
     $parts = ($mem -split ",") | ForEach-Object { $_.Trim() }
     $free = [int]$parts[0] - [int]$parts[1]
-    Check "GPU 显存余量" ($free -ge $MinFreeGpuMb) ("free=${free}MiB, need>=${MinFreeGpuMb}MiB (关掉 ComfyUI/其他占卡进程)")
+    if ($listeners.Count -eq 1) {
+        $need = 1500
+        Check "GPU 运行余量" ($free -ge $need) ("free=${free}MiB（服务已在跑，need>=${need}MiB）")
+    } else {
+        Check "GPU 显存余量" ($free -ge $MinFreeGpuMb) ("free=${free}MiB, need>=${MinFreeGpuMb}MiB (关掉 ComfyUI/其他占卡进程)")
+    }
 } catch { Check "GPU 显存余量" $false "nvidia-smi 不可用" }
 
 # 5) 纪要目录可写
