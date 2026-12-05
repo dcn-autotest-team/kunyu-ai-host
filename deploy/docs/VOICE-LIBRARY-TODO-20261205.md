@@ -1,0 +1,87 @@
+# 音色库 / 主持音色 / A/B — 遗留项（2026-12-05）
+
+> 本轮已完成：克隆上传→音色库、主持页按会话选音色、服务端 ASR 识别、
+> 非中英语言自动回退、PCM/下载/种子保护、A/B 页面 `/voice_ab.html`。
+> 下面是仍未闭环、需要下一个执行者的项。按优先级排列。
+
+## P0 — 同步/回源前必须处理
+
+- [ ] **把本轮改动回源 Windows/git，再 sync**
+  - 150 代码已提交到本地 git；源码真身仍是 `D:\agent\kunyu-ai-host`。
+  - 补丁：`/tmp/kunyu-voice-library-20261205.patch`（也存于
+    `deploy150/git-backup/patches/`）。已用备份验证可干净 apply。
+  - 关键提交：`87f3b03`（服务端 ASR/语言回退）、`54a0856`（A/B 页面）。
+  - 注意：补丁只含我们的改动，**不含**另一位执行者未提交的 `web/manage.html`
+    改版、`web/host.html`、`web/index.html`、`server/routes.py`、声纹改动。
+  - 回源后先 `bash scripts/sync-150.sh --check`，不要直接 sync；sync 会覆盖
+    这三个文件。
+
+- [ ] **GitHub 异地备份（需要用户操作）**
+  - 150 已生成 deploy key 公钥：
+    `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKkYvG4URyZY12fo6Slji9JndtOyaPJN2xFYLUOfMFeV kunyu-150-git-backup`
+  - 用户需在 GitHub 仓库 Settings → Deploy keys 添加并勾选 write access。
+  - 然后执行（只推新分支，不动 main）：
+    ```bash
+    git -C /root/kunyu-app push backup main:deploy-150-backup
+    git -C /root/kunyu-app push backup deploy-150-20261205
+    ```
+  - 当前 `ssh -T git@github-kunyu` 仍是 publickey denied，说明 key 未加。
+
+## P1 — 上线/验收前应完成
+
+- [ ] **整场真实会议试跑（用克隆音色）**
+  - 已验证：真实 WebRTC 会话 `REF_FILE=<选中音色>`，实际 TTS 日志
+    `OmniTTS POST ... voice=<选中音色>`。
+  - 未做整场：会占用全局 host 状态并写测试纪要，可能干扰用户当前主持页。
+  - 建议由用户在 `host.html` 选克隆音色 → 打开画面 → 开始听会，跑 3 项议程；
+    检查转写/主持回应/纪要/音色一致性。测试纪要用独立 `meeting_id`，结束后
+    清理 `meeting_host/minutes` 中对应产物。
+  - 若由 agent 跑：必须确认无用户页面/会议、无门禁占用，使用独立 meeting_id，
+    记录 `meeting_host/gates/` 证据。
+
+- [ ] **用用户真实克隆音色重建 A/B**
+  - 当前 `/voice_ab.html` 是默认女声 vs 低音种子。
+  - 用户上传克隆后运行：
+    ```bash
+    /root/kunyu-app/venv/bin/python deploy150/voice_ab/build_voice_ab.py \
+      --voice-a zh_female_ref1 --voice-b <克隆名>
+    ```
+  - 需要用户人耳判断；脚本已验证 6 句 × 2 音色、顺序播放、文件服务。
+
+- [ ] **给 8002 加自恢复（需共享服务 owner 同意）**
+  - 2026-12-05 11:32 实测：`prod-tts` 容器显示 Up，但内部 vLLM 进程已 dead
+    （`[vllm] <defunct>`），`/health` 拒绝连接；手动 `docker restart prod-tts`
+    后 58s 恢复，种子音色自动恢复。
+  - 容器 restart policy 是 `no`；进程死了容器不一定重启。
+  - 建议加 systemd healthcheck/autoheal（例如每 30s 探 `/health`，连续失败
+    2 次重启），但这是卡 2 共享服务；未 owner 同意前不要改。
+
+- [ ] **补跑 §8 五道门禁**
+  - 本轮 UI/API 改动（`server/host_routes.py` 新增 `/api/tts/*`）属于受管文件；
+    需在无会议/无他人 NPU 占用窗口补 `--dry-run`、`--unit-only`、
+    `--components`、E2E-A、E2E-B，产出 `tests/baseline/gates/<id>.GATE.md`。
+  - 当前 `--unit-only` 仍因另一位执行者的 Qwen4 纪要 WIP 在
+    `tests.test_minutes_engine` 失败（8F+1E），不是本功能改动；等其收口后重跑。
+
+## P2 — 体验/清理
+
+- [ ] **管理页加 A/B 入口（等改版提交）**
+  - 另一位执行者正在重写 `web/manage.html`（未提交，5731 行，含音色搜索/筛选），
+    我们的 ASR/音色库/语言回退功能已在其新版本中保留；但 A/B 链接未加。
+  - 等其提交后，在音色库工具栏（`#voiceListCard .tts-voice-toolbar`）加：
+    `<a class="btn btn-outline-custom btn-sm" href="/voice_ab.html" target="_blank">A/B 试听</a>`
+  - 当前先用直链：`https://192.168.41.150:8010/voice_ab.html`。
+
+- [ ] **长文本/并发压测**
+  - 本轮只验证短句/中句；未测 100–200 字长文本、长时间连续合成、多人同时
+    合成。`ttsFetch` 30s 超时对长文本可能不够，需要单独压测并决定是否调大。
+
+- [ ] **ASR 多语言样本**
+  - “识别”已改服务端 SenseVoice，默认 `lang=zh`；中文/英文样本实测正确。
+  - 真实日语/韩语克隆样本未验证；ASR 服务是全局单例，切换 lang 会 reload
+    识别器，可能影响正在进行的会议 ASR。若要做，需加“无会议时才切 lang”的
+    保护，或在 API 层做独立实例。
+
+- [ ] **A/B 样本持久化**
+  - `data/voice_ab/` 是运行时数据，不在 git/sync；丢了可随时用
+    `deploy150/voice_ab/build_voice_ab.py` 重建。不需要单独备份。
