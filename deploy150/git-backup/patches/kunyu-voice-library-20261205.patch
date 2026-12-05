@@ -620,7 +620,21 @@
                  const voice = document.getElementById('synthVoice').value || 'tts';
                  const ext = format === 'pcm' ? 'pcm' : format;
                  const mimeType = getMimeType(format);
-@@ -4373,6 +4578,12 @@
+@@ -3277,6 +3482,13 @@
+             'avatar_id': '默认角色 ID',
+             'tts': 'TTS 引擎',
+             'REF_FILE': '语音参考',
++            'TTS_SERVER': 'TTS 服务器',
++            'omni_tts_task_type': 'TTS 任务类型',
++            'omni_tts_language': 'TTS 语言',
++            'omni_tts_format': 'TTS 输出格式',
++            'omni_tts_src_sr': 'TTS 源采样率',
++            'omni_tts_prebuffer_sec': 'TTS 预缓冲（秒）',
++            'omni_tts_initial_codec_chunk_frames': 'TTS 首包帧数',
+             'transport': '流媒体协议',
+             'listenport': '监听端口',
+             'batch_size': '推理批次 (Batch)',
+@@ -4373,6 +4585,12 @@
                      inited.avatars = true;
                      loadAvatars();
                  }
