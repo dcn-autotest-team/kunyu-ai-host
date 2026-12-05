@@ -42,3 +42,22 @@ git -C /root/kunyu-app fsck --full --strict
 ```
 
 注意：bundle 只含代码，不含 `config.yaml`、`.env`、`certs/`、`data/`、`meeting_host/`；这些需要从别的备份恢复。
+
+## 5. 每次 sync-150.sh 之后
+
+sync 只覆盖工作树，不删除 `.git`。同步后先看差异、再提交，避免 150 的
+本地改动没有记录：
+
+```bash
+git -C /root/kunyu-app status
+git -C /root/kunyu-app diff -- web/manage.html web/host.html server/host_routes.py
+git -C /root/kunyu-app add -A
+git -C /root/kunyu-app commit -m "sync from Windows $(date -Is)"
+```
+
+如果 sync 把这三个文件改回旧版，用 tag 恢复：
+
+```bash
+git -C /root/kunyu-app checkout deploy-150-20261205 -- \
+  web/manage.html web/host.html server/host_routes.py
+```
