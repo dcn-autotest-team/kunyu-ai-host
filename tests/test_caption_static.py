@@ -85,6 +85,19 @@ class CaptionStaticTest(unittest.TestCase):
         self.assertIn("'会场'", self.script)
         self.assertIn("showStageCaption(latest.line.text, latest.speaker)", self.script)
 
+    def test_caption_uses_plain_text_engine(self):
+        # LLM 自由问答会把 Markdown 列表/标题/emoji 直接流进字幕。字幕必须
+        # 走纯文本引擎（去掉 "-"、"#"、"**"、emoji），且不能把 Markdown
+        # 渲染成 HTML 强调——那是聊天回复的样式，不是专业字幕。
+        index_html = (HOST_HTML.parent / "index.html").read_text(encoding="utf-8")
+        for name, html in (("host.html", self.html), ("index.html", index_html)):
+            self.assertIn('/assets/js/caption-text.js', html, name)
+            self.assertIn("KunyuCaption.wrap(", html, name)
+        self.assertIn("function appendStageCaption(", self.script)
+        self.assertIn("function appendSubtitleCue(", index_html)
+        self.assertNotIn("captionMarkup", self.script)
+        self.assertNotIn("captionMarkup", index_html)
+
     def test_ai_state_machine(self):
         tag = re.search(r'<div class="kt-ai-state" id="aiState"[^>]*>', self.html)
         self.assertIsNotNone(tag)

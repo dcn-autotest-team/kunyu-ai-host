@@ -328,21 +328,20 @@
         /* 大屏时字幕上移到标题/时钟栏上方，给两行 final+partial 留高度 */
         #stage:fullscreen .stage-caption-dock { bottom: clamp(132px, 15vh, 180px); width: min(84%, 1500px); }
         .stage-caption {
-            max-width: 100%; margin: 0 auto; padding: 10px 18px; border-radius: 8px;
+            max-width: min(100%, 26em); margin: 0 auto; padding: 10px 18px; border-radius: 8px;
             background: rgba(12, 13, 15, .70); color: #F5F6F7; text-align: center;
             /* 常态 stage 固定 640px 宽，字号按视口宽算会在 1920 屏上占满画面 */
-            font-size: clamp(18px, 1.7vw, 26px); line-height: 1.45;
+            font-size: clamp(18px, 1.6vw, 24px); line-height: 1.45;
             white-space: normal; word-break: break-word;
         }
         .stage-caption.is-empty { display: none; }
         .stage-caption .caption-final { min-height: 0; }
+        .stage-caption .caption-text { white-space: pre-line; }
         /* 常态最多 3 行，避免长句盖住人物；大屏不受限制 */
         #stage:not(:fullscreen) .stage-caption .caption-final {
             display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
         }
         #stage:fullscreen .stage-caption { font-size: clamp(24px, 2.2vw, 40px); }
-        .stage-caption .caption-text strong { font-weight: 600; color: inherit; }
-        .stage-caption .caption-text code { color: inherit; opacity: .9; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
         .stage-caption .caption-speaker {
             display: inline; margin-right: 10px;
             font-size: .78em; font-weight: 500; letter-spacing: .06em;
@@ -1336,6 +1335,7 @@
     </div>
 </div>
 
+<script src="/assets/js/caption-text.js"></script>
 <script src="/assets/minutes-doc.js"></script>
 <script>
 let pc = null, sessionid = null, pollTimer = null;
@@ -1362,6 +1362,7 @@ function setStageCaptionEmpty() {
 function clearStageCaptionNow() {
     clearTimeout(_capTimer);
     _capTimer = null;
+    resetStageCaptionBuffer();
     setStageCaptionEmpty();
 }
 
@@ -1389,41 +1390,155 @@ function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
-// **粗体** / `代码` / ~~删除线~~ 渲染；其余转义，避免 XSS
-function captionMarkup(text) {
-    let s = escapeHtml(text);
-    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-    s = s.replace(/__([^_]+)__/g, '<strong>$1</strong>');
-    s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
-    s = s.replace(/~~([^~]+)~~/g, '$1');
-    s = s.replace(/(^|\n)\s*#{1,6}\s+/g, '$1');
-    return s;
+// 字幕文本引擎：LLM 自由问答的 Markdown/emoji 在 /assets/js/caption-text.js
+// 里统一转成纯文本；这里只负责“同一句话的多个 TTS 分段滚动累积”。
+const CAPTION_MAX_UNITS = 20;
+const CAPTION_MAX_LINES = 2;
+const CAPTION_IDLE_RESET_MS = 5000;
+const CAPTION_HOLD_MS = 5000;
+const CAPTION_REVEAL_MS = 120;
+let _capBuf = '', _capSpeaker = '', _capAt = 0;
+// 按语音进度逐字显示：TTS 一个分段可能有好几秒，整段一次性上屏会
+// 领先语音太多。用“汉字数/秒”估算本段时长，分段结束立即补齐。
+let _capRate = 5.0;
+let _capRevealTimer = null;
+let _capChunkRaw = '';
+let _capChunkAt = 0;
+let _capChunkStart = 0;
+let _capVisible = 0;
+
+function captionPlain(text) {
+    return (window.KunyuCaption ? KunyuCaption.toPlain(text) : String(text || ''));
 }
 
-function showStageCaption(text, speaker) {
+function stopCaptionReveal() {
+    if (_capRevealTimer) {
+        clearInterval(_capRevealTimer);
+        _capRevealTimer = null;
+    }
+}
+
+function resetStageCaptionBuffer() {
+    stopCaptionReveal();
+    _capBuf = '';
+    _capSpeaker = '';
+    _capAt = 0;
+    _capChunkRaw = '';
+    _capChunkStart = 0;
+    _capVisible = 0;
+}
+
+function renderStageCaption() {
     const cap = stageCaptionEl();
     const fin = captionFinalEl();
-    if (!cap || !fin || !text) return;
-    clearTimeout(_capTimer);
-    _capTimer = null;
+    if (!cap || !fin) return;
+    if (!_capBuf) {
+        setStageCaptionEmpty();
+        return;
+    }
+    const layout = KunyuCaption.wrap(_capBuf.slice(0, _capVisible),
+                                     CAPTION_MAX_UNITS, CAPTION_MAX_LINES);
+    if (!layout.text) {
+        // 还在 Markdown 前缀（如 "## "）阶段：没有可读文字就先不闪空白
+        if (!_capVisible) setStageCaptionEmpty();
+        return;
+    }
     fin.textContent = '';
     const by = document.createElement('span');
     by.className = 'caption-speaker';
-    by.textContent = speaker || '鲲语';
+    by.textContent = _capSpeaker || '鲲语';
     const body = document.createElement('span');
     body.className = 'caption-text';
-    body.innerHTML = captionMarkup(text);
+    body.textContent = layout.text;
     fin.append(by, body);
     const par = captionPartialEl();
     if (par) par.textContent = '';
     cap.classList.remove('is-empty');
 }
 
+function captionRevealTick() {
+    if (!_capChunkRaw) return;
+    const chars = Math.max(1, captionPlain(_capChunkRaw).length);
+    const expected = Math.max(500, chars / _capRate * 1000);
+    const p = Math.min(1, (Date.now() - _capChunkAt) / expected);
+    _capVisible = _capChunkStart + Math.floor(_capChunkRaw.length * p);
+    renderStageCaption();
+    if (p >= 1) stopCaptionReveal();
+}
+
+function startCaptionReveal(rawText) {
+    stopCaptionReveal();
+    _capChunkRaw = String(rawText || '');
+    _capChunkStart = Math.max(0, _capBuf.length - _capChunkRaw.length);
+    _capChunkAt = Date.now();
+    _capVisible = _capChunkStart;
+    renderStageCaption();
+    _capRevealTimer = setInterval(captionRevealTick, CAPTION_REVEAL_MS);
+}
+
+function finishCaptionReveal() {
+    stopCaptionReveal();
+    if (_capChunkRaw) {
+        const chars = Math.max(1, captionPlain(_capChunkRaw).length);
+        const duration = (Date.now() - _capChunkAt) / 1000;
+        if (duration >= 0.5) {
+            const rate = chars / duration;
+            // 每段实测语速做指数平滑，下一段估算更贴近真实播放
+            if (rate >= 2 && rate <= 12) _capRate = _capRate * 0.7 + rate * 0.3;
+        }
+    }
+    _capChunkRaw = '';
+    _capVisible = _capBuf.length;
+    renderStageCaption();
+}
+
+// TTS 按标点分段推送：同一说话人连续分段累积成一条字幕，新的话/间隔超过 5s
+// 才重新起一条。缓冲保留原始文本，渲染时统一清洗，跨分段的 Markdown/引号
+// 也能正确处理。屏幕上始终是“刚说完的上一句 + 正在说的这一句”。
+function appendStageCaption(text, speaker) {
+    const plainCheck = captionPlain(text);
+    if (!plainCheck) return;
+    const now = Date.now();
+    if (!_capBuf || (speaker && _capSpeaker && speaker !== _capSpeaker)
+            || now - _capAt > CAPTION_IDLE_RESET_MS) {
+        resetStageCaptionBuffer();
+    }
+    stopCaptionReveal();
+    if (_capVisible < _capBuf.length) _capVisible = _capBuf.length;
+    const plainBuf = captionPlain(_capBuf);
+    if (/[A-Za-z0-9]$/.test(plainBuf) && /^[A-Za-z0-9]/.test(plainCheck)) _capBuf += ' ';
+    if (_capBuf && window.KunyuCaption && KunyuCaption.startsBlock(text) && !/\n$/.test(_capBuf)) {
+        _capBuf += '\n';
+    }
+    _capBuf = (_capBuf + String(text)).slice(-800);
+    _capSpeaker = speaker || _capSpeaker || '鲲语';
+    _capAt = now;
+    clearTimeout(_capTimer);
+    _capTimer = null;
+    startCaptionReveal(text);
+}
+
+// 整句替换（轮询兜底、用户 final 用）：清掉上一条再上屏
+function showStageCaption(text, speaker) {
+    resetStageCaptionBuffer();
+    if (!captionPlain(text)) {
+        setStageCaptionEmpty();
+        return;
+    }
+    _capBuf = String(text);
+    _capSpeaker = speaker || '鲲语';
+    _capAt = Date.now();
+    _capVisible = _capBuf.length;
+    clearTimeout(_capTimer);
+    _capTimer = null;
+    renderStageCaption();
+}
+
 function showStagePartial(text) {
     const cap = stageCaptionEl();
     const par = captionPartialEl();
     if (!cap || !par) return;
-    par.textContent = text || '';
+    par.textContent = captionPlain(text);
     if (par.textContent) cap.classList.remove('is-empty');
     else if (!captionFinalEl() || !captionFinalEl().textContent) cap.classList.add('is-empty');
 }
@@ -1436,18 +1551,23 @@ function handleCaptionEvent(d) {
     if (d.status === 'start') {
         _ttsSpeaking = !fromUser;
         if (!fromUser) setAiState('speaking');
-        showStageCaption(d.text, speaker);
+        if (fromUser) showStageCaption(d.text, speaker);
+        else appendStageCaption(d.text, speaker);
     } else if (d.status === 'end') {
         if (fromUser) {
             // 用户识别结果没有固定的 status：结束事件也当作一句 final 展示
             showStageCaption(d.text, speaker);
             holdStageCaption(4000);
         } else {
+            // start 丢失时用 end 兜底；正常情况 text 已在缓冲里，不能重复追加
+            if (!_capBuf) appendStageCaption(d.text, speaker);
+            finishCaptionReveal();
+            _capAt = Date.now();
             _ttsSpeaking = false;
             if (_aiData && _aiData.running && _aiBrain && _aiBrain.state === 'discussing') {
                 setAiState('listening');
             }
-            holdStageCaption(3000);
+            holdStageCaption(CAPTION_HOLD_MS);
         }
     } else if (d.status === 'partial' || d.partial) {
         showStagePartial(d.text);
@@ -3677,7 +3797,7 @@ function renderStatus(data) {
             clearStageCaptionNow();
         }
         const speaking = !!(brain && brain.speaking);
-        if (_wasSpeaking && !speaking) holdStageCaption(3000);
+        if (_wasSpeaking && !speaking) holdStageCaption(CAPTION_HOLD_MS);
         _wasSpeaking = speaking;
     } else {
         _wasSpeaking = !!(brain && brain.speaking);

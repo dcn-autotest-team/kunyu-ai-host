@@ -330,15 +330,14 @@
         }
         .video-caption.show { opacity: 1; }
         .vc-line {
-            max-width: min(88%, 900px); padding: 7px 16px 8px; border-radius: 6px;
+            max-width: min(88%, 26em); padding: 7px 16px 8px; border-radius: 6px;
             background: rgba(12, 13, 15, .62); color: #F5F6F7;
             text-align: center; font-size: clamp(14px, 1.25vw, 18px); line-height: 1.62;
             font-weight: 400; letter-spacing: .02em; word-break: break-word;
+            white-space: pre-line;
             text-shadow: 0 1px 2px rgba(0, 0, 0, .35);
             -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
         }
-        .vc-line strong { font-weight: 600; color: inherit; }
-        .vc-line code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .94em; color: inherit; opacity: .92; }
         .vc-speaker {
             display: inline; margin-right: 8px;
             font-size: .78em; font-weight: 500; letter-spacing: .06em;
@@ -535,11 +534,11 @@
         }
         .bigscreen-caption {
             position: absolute; left: 50%; bottom: clamp(8px, 1.5vw, 20px);
-            transform: translateX(-50%); max-width: min(980px, 82%);
+            transform: translateX(-50%); max-width: min(34em, 82%);
             background: rgba(0,0,0,.66); backdrop-filter: blur(8px);
             border-left: 3px solid #D7001B; border-radius: 4px;
             padding: 10px 16px; font-size: clamp(15px, 1.4vw, 22px); line-height: 1.5;
-            color: #FFFFFF; display: none; white-space: pre-wrap; z-index: 2;
+            color: #FFFFFF; display: none; white-space: pre-line; z-index: 2;
         }
         .bigscreen-caption.show { display: block; }
         .bigscreen-bottom {
@@ -1193,6 +1192,7 @@
     </div>
 </div>
 
+<script src="/assets/js/caption-text.js"></script>
 <script>
 
 let pc = null;
@@ -1842,22 +1842,46 @@ function stop() {
     resetRecording();
 }
 
-// ─── 画面内字幕（悬浮在视频底部；Markdown 粗体按格式渲染）───
+// ─── 画面内字幕（悬浮在视频底部；纯文本 + 两行滚动）───
 let _capTimer = null;
 
-function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// 同一说话人的连续 TTS 分段累积成一条字幕，滚动保留最后两行；
+// 换人/静默 3s 后重新起一条。LLM 的 Markdown/emoji 由 caption-text.js 清洗。
+const SUB_MAX_UNITS = 20;
+const SUB_MAX_LINES = 2;
+const SUB_IDLE_RESET_MS = 5000;
+const SUB_HOLD_MS = 5000;
+const SUB_BUF_MAX = 800;
+const SUB_REVEAL_MS = 120;
+let _subBuf = '', _subSpeaker = '', _subAt = 0;
+// 按语音进度逐字显示：一个 TTS 分段可能好几秒，整段一次性上屏会领先
+// 语音太多。用汉字/秒估算本段时长，分段 end 时立即补齐。
+let _subRate = 5.0;
+let _subRevealTimer = null;
+let _subChunkRaw = '';
+let _subChunkAt = 0;
+let _subChunkStart = 0;
+let _subVisible = 0;
+
+function subtitlePlain(text) {
+    return (window.KunyuCaption ? KunyuCaption.toPlain(text) : String(text || ''));
 }
 
-// **粗体** / __粗体__ / `代码` / ~~删除线~~ → 样式；其余一律转义，避免 XSS
-function captionMarkup(text) {
-    let s = escapeHtml(text);
-    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-    s = s.replace(/__([^_]+)__/g, '<strong>$1</strong>');
-    s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
-    s = s.replace(/~~([^~]+)~~/g, '$1');
-    s = s.replace(/(^|\n)\s*#{1,6}\s+/g, '$1');
-    return s;
+function stopSubtitleReveal() {
+    if (_subRevealTimer) {
+        clearInterval(_subRevealTimer);
+        _subRevealTimer = null;
+    }
+}
+
+function resetSubtitleBuffer() {
+    stopSubtitleReveal();
+    _subBuf = '';
+    _subSpeaker = '';
+    _subAt = 0;
+    _subChunkRaw = '';
+    _subChunkStart = 0;
+    _subVisible = 0;
 }
 
 function captionEls() {
@@ -1872,22 +1896,116 @@ function captionEls() {
 function clearSubtitles() {
     clearTimeout(_capTimer);
     _capTimer = null;
+    resetSubtitleBuffer();
     const {wrap, line, partial} = captionEls();
-    if (line) line.innerHTML = '';
+    if (line) line.textContent = '';
     if (partial) partial.textContent = '';
     if (wrap) wrap.classList.remove('show');
+    const big = document.getElementById('bigscreenCaption');
+    if (big) big.classList.remove('show');
+}
+
+function renderSubtitle() {
+    const {wrap, line, partial} = captionEls();
+    if (!line) return;
+    if (!_subBuf) {
+        line.textContent = '';
+        if (wrap) wrap.classList.remove('show');
+        return;
+    }
+    const layout = KunyuCaption.wrap(_subBuf.slice(0, _subVisible),
+                                     SUB_MAX_UNITS, SUB_MAX_LINES);
+    if (!layout.text) {
+        if (!_subVisible) {
+            line.textContent = '';
+            if (wrap) wrap.classList.remove('show');
+        }
+        return;
+    }
+    // 会议字幕惯例：说话人以低调前缀跟随正文，不做独立标签块
+    line.textContent = '';
+    const by = document.createElement('span');
+    by.className = 'vc-speaker';
+    by.textContent = _subSpeaker === 'user' ? '你' : '鲲语';
+    line.append(by, document.createTextNode(layout.text));
+    if (partial) partial.textContent = '';
+    if (wrap) wrap.classList.add('show');
+}
+
+function subtitleRevealTick() {
+    if (!_subChunkRaw) return;
+    const chars = Math.max(1, subtitlePlain(_subChunkRaw).length);
+    const expected = Math.max(500, chars / _subRate * 1000);
+    const p = Math.min(1, (Date.now() - _subChunkAt) / expected);
+    _subVisible = _subChunkStart + Math.floor(_subChunkRaw.length * p);
+    renderSubtitle();
+    renderBigscreenSubtitle();
+    if (p >= 1) stopSubtitleReveal();
+}
+
+function startSubtitleReveal(rawText) {
+    stopSubtitleReveal();
+    _subChunkRaw = String(rawText || '');
+    _subChunkStart = Math.max(0, _subBuf.length - _subChunkRaw.length);
+    _subChunkAt = Date.now();
+    _subVisible = _subChunkStart;
+    renderSubtitle();
+    renderBigscreenSubtitle();
+    _subRevealTimer = setInterval(subtitleRevealTick, SUB_REVEAL_MS);
+}
+
+function finishSubtitleReveal() {
+    stopSubtitleReveal();
+    if (_subChunkRaw) {
+        const chars = Math.max(1, subtitlePlain(_subChunkRaw).length);
+        const duration = (Date.now() - _subChunkAt) / 1000;
+        if (duration >= 0.5) {
+            const rate = chars / duration;
+            if (rate >= 2 && rate <= 12) _subRate = _subRate * 0.7 + rate * 0.3;
+        }
+    }
+    _subChunkRaw = '';
+    _subVisible = _subBuf.length;
+    renderSubtitle();
+    renderBigscreenSubtitle();
+}
+
+function appendSubtitleCue(text, fromUser) {
+    const plainCheck = subtitlePlain(text);
+    if (!plainCheck) return;
+    const who = fromUser ? 'user' : 'host';
+    const now = Date.now();
+    if (!_subBuf || who !== _subSpeaker || now - _subAt > SUB_IDLE_RESET_MS) {
+        resetSubtitleBuffer();
+    }
+    stopSubtitleReveal();
+    if (_subVisible < _subBuf.length) _subVisible = _subBuf.length;
+    const plainBuf = subtitlePlain(_subBuf);
+    if (/[A-Za-z0-9]$/.test(plainBuf) && /^[A-Za-z0-9]/.test(plainCheck)) _subBuf += ' ';
+    if (_subBuf && window.KunyuCaption && KunyuCaption.startsBlock(text) && !/\n$/.test(_subBuf)) {
+        _subBuf += '\n';
+    }
+    _subBuf = (_subBuf + String(text)).slice(-SUB_BUF_MAX);
+    _subSpeaker = who;
+    _subAt = now;
+    clearTimeout(_capTimer);
+    _capTimer = null;
+    startSubtitleReveal(text);
 }
 
 function showSubtitleCue(text, fromUser) {
-    const {wrap, line, partial} = captionEls();
-    if (!line || !text) return;
+    resetSubtitleBuffer();
+    if (!subtitlePlain(text)) {
+        renderSubtitle();
+        return;
+    }
+    _subBuf = String(text);
+    _subSpeaker = fromUser ? 'user' : 'host';
+    _subAt = Date.now();
+    _subVisible = _subBuf.length;
     clearTimeout(_capTimer);
     _capTimer = null;
-    // 会议字幕惯例：说话人以低调前缀跟随正文，不做独立标签块
-    const by = fromUser ? '你' : '鲲语';
-    line.innerHTML = '<span class="vc-speaker">' + by + '</span>' + captionMarkup(text);
-    if (partial) partial.textContent = '';
-    if (wrap) wrap.classList.add('show');
+    renderSubtitle();
 }
 
 function holdSubtitle(ms) {
@@ -1898,7 +2016,7 @@ function holdSubtitle(ms) {
 function showSubtitlePartial(text) {
     const {wrap, partial} = captionEls();
     if (!partial) return;
-    partial.textContent = text || '';
+    partial.textContent = subtitlePlain(text);
     if (partial.textContent && wrap) wrap.classList.add('show');
 }
 
@@ -1907,22 +2025,30 @@ function displaySubtitle(data) {
     // 收到 end：最后一条 /human 已正常说完，重连后不再补发
     if (data.status === 'end') markLastHumanLineFinished();
     const fromUser = !!(data.from === 'user' || data.source === 'user' || data.speaker === 'user');
-    if (data.status === 'start') {
-        // TTS 开口：整句上屏，替换上一条
-        showSubtitleCue(data.text, fromUser);
-    } else if (data.status === 'end') {
-        // 说完：最后一句保留 3 秒再清（host 同款时序）
-        showSubtitleCue(data.text, fromUser);
-        holdSubtitle(3000);
-    } else if (data.status === 'partial' || data.partial) {
+    if (data.status === 'partial' || data.partial) {
+        // 只做会场临时行；大屏不显示跳动的 partial
         showSubtitlePartial(data.text);
-    } else if (fromUser) {
-        // 用户识别结果没有 status：当一句 final 展示，停 4 秒
-        showSubtitleCue(data.text, fromUser);
-        holdSubtitle(4000);
+        return;
     }
-    showBigscreenCaption(data.text);
+    if (fromUser) {
+        // 会场识别结果按整句替换，停 4 秒
+        showSubtitleCue(data.text, true);
+        holdSubtitle(4000);
+    } else if (data.status === 'start') {
+        // TTS 分段开口：累积到同一条字幕，替换上一条
+        appendSubtitleCue(data.text, false);
+    } else if (data.status === 'end') {
+        // 说完：立即补齐本段文字，最后两行保留几秒再清
+        if (!_subBuf) appendSubtitleCue(data.text, false);
+        finishSubtitleReveal();
+        _subAt = Date.now();
+        holdSubtitle(SUB_HOLD_MS);
+    } else {
+        appendSubtitleCue(data.text, false);
+    }
+    renderBigscreenSubtitle();
 }
+
 
 // ─── Text ──────────────────────────────────────────────────
 // 预设问题：单击只把问题填进输入框（留给用户改），双击才直接提问。
@@ -2495,10 +2621,13 @@ function _updateBigscreenClock() {
     if (dateEl) dateEl.textContent = date;
 }
 
-function showBigscreenCaption(text) {
+// 大屏字幕与画面字幕共用同一份累积文本，只换排版宽度；不显示抖动中的 partial
+function renderBigscreenSubtitle() {
     const cap = document.getElementById('bigscreenCaption');
-    if (!cap || !text) return;
-    cap.textContent = text;
+    if (!cap || !_subBuf) return;
+    const layout = KunyuCaption.wrap(_subBuf.slice(0, _subVisible), 24, 2);
+    if (!layout.text) return;
+    cap.textContent = layout.text;
     cap.classList.add('show');
     clearTimeout(_bigscreenCapTimer);
     _bigscreenCapTimer = setTimeout(() => cap.classList.remove('show'), 8000);
