@@ -111,7 +111,15 @@
                                  </div>
                              </div>
  
-@@ -1715,7 +1747,7 @@
+@@ -1701,6 +1733,7 @@
+                                     </div>
+                                 </div>
+                                 <audio id="audioPreview" class="audio-preview" controls></audio>
++                                <div class="param-hint" id="pcmPreviewHint" style="display:none; margin-top:8px;">PCM 是裸音频流，浏览器无法直接试听；请点「下载」后用播放器或程序使用。</div>
+                             </div>
+                         </div>
+                     </div>
+@@ -1715,7 +1748,7 @@
                              <label class="form-label">参考音频 URL</label>
                              <input type="text" class="form-control form-control-sm" id="refAudioUrl"
                              placeholder="http://... 或 data:audio/wav;base64,...">
@@ -120,7 +128,7 @@
                          </div>
                          <div class="col-md-4">
                              <label class="form-label">参考文本</label>
-@@ -2598,7 +2630,13 @@
+@@ -2598,7 +2631,13 @@
              // ==================== State ====================
              let audioBlob = null;
              let audioUrl = null;
@@ -134,7 +142,7 @@
  
              // ==================== Utilities ====================
              function getBaseUrl() {
-@@ -2612,6 +2650,25 @@
+@@ -2612,6 +2651,25 @@
                  return fetch(url, opts);
              }
  
@@ -160,7 +168,7 @@
              function showSpinner(text = '处理中...') {
                  document.getElementById('spinnerText').textContent = text;
                  document.getElementById('spinnerOverlay').classList.add('show');
-@@ -2686,20 +2743,17 @@
+@@ -2686,20 +2744,17 @@
                          headers: { 'Content-Type': 'application/json' },
                      });
  
@@ -191,7 +199,7 @@
                  } catch (e) {
                      const msg = (e && e.name === 'TimeoutError') ? '连接超时：TTS 服务未启动或地址不可达' : e.message;
                      showToast(`<i class="bi bi-x-circle me-1"></i>${msg}`, 'error');
-@@ -2710,23 +2764,22 @@
+@@ -2710,23 +2765,22 @@
              }
  
              // ==================== Voice List ====================
@@ -222,7 +230,7 @@
                      currentVoices = data;
                      renderVoiceList(data);
                      populateVoiceSelect(data);
-@@ -2735,12 +2788,16 @@
+@@ -2735,12 +2789,16 @@
                      const uploadedNames = (data.uploaded_voices || []).map(v => v.name);
                      const presetCount = (data.voices || []).filter(v => !uploadedNames.includes(v)).length;
                      const total = presetCount + (data.uploaded_voices?.length || 0);
@@ -242,7 +250,7 @@
                  }
              }
  
-@@ -2753,13 +2810,13 @@
+@@ -2753,13 +2811,13 @@
                  const presetVoices = (data.voices || []).filter(v => !uploadedNames.has(v));
                  const total = presetVoices.length + uploadedVoices.length;
  
@@ -258,7 +266,7 @@
                              </div>`;
                      return;
                  }
-@@ -2795,10 +2852,11 @@
+@@ -2795,10 +2853,11 @@
                  for (const v of uploadedVoices) {
                      const desc = v.speaker_description || v.ref_text || '—';
                      const created = v.created_at ? new Date(v.created_at * 1000).toLocaleDateString('zh-CN') : '';
@@ -272,7 +280,7 @@
                                      <td>
                                          <span class="small">${escapeHtml(desc)}</span>
                                          ${created ? `<br><span class="param-hint">${created}</span>` : ''}
-@@ -2807,9 +2865,9 @@
+@@ -2807,9 +2866,9 @@
                                          <button class="btn btn-sm btn-outline-custom py-0 px-2" onclick="selectVoice('${voiceArg(v.name)}')" title="选用此语音">
                                              <i class="bi bi-check2"></i>
                                          </button>
@@ -284,7 +292,7 @@
                                      </td>
                                  </tr>`;
                  }
-@@ -2825,23 +2883,31 @@
+@@ -2825,23 +2884,31 @@
                  const uploadedVoices = data.uploaded_voices || [];
                  const uploadedNames = new Set(uploadedVoices.map(v => v.name));
                  const presetVoices = (data.voices || []).filter(v => !uploadedNames.has(v));
@@ -321,7 +329,7 @@
                          const opt = document.createElement('option');
                          opt.value = v.name;
                          opt.textContent = v.name;
-@@ -2874,6 +2940,14 @@
+@@ -2874,6 +2941,14 @@
  
              async function deleteVoice(encodedName) {
                  const name = decodeVoiceArg(encodedName);
@@ -336,7 +344,7 @@
                  if (!confirm(`确定要删除语音 "${name}" 吗？此操作不可撤销。`)) return;
  
                  const baseUrl = getBaseUrl();
-@@ -2907,10 +2981,65 @@
+@@ -2907,10 +2982,65 @@
                  return 'consent_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 10);
              }
  
@@ -403,7 +411,7 @@
              }
  
              async function transcribeAudio() {
-@@ -3012,6 +3141,50 @@
+@@ -3012,6 +3142,50 @@
                  }
              }
  
@@ -454,7 +462,7 @@
              async function uploadVoice() {
                  const baseUrl = getBaseUrl();
                  const fileInput = document.getElementById('cloneAudioFile');
-@@ -3020,7 +3193,12 @@
+@@ -3020,7 +3194,12 @@
                  const refTextInput = document.getElementById('cloneRefText');
                  const descInput = document.getElementById('cloneDescription');
                  const btnUpload = document.getElementById('btnUpload');
@@ -467,7 +475,7 @@
                  if (!fileInput.files || fileInput.files.length === 0) {
                      showToast('<i class="bi bi-exclamation-triangle me-1"></i>请选择音频文件', 'error');
                      return;
-@@ -3041,11 +3219,23 @@
+@@ -3041,11 +3220,23 @@
                      return;
                  }
  
@@ -491,7 +499,7 @@
                  btnUpload.disabled = true;
                  showSpinner('正在上传克隆语音...');
  
-@@ -3065,31 +3255,39 @@
+@@ -3065,31 +3256,39 @@
                          // Don't set Content-Type header — the browser will set it with the boundary
                      });
  
@@ -551,7 +559,7 @@
                      console.error('Upload error:', e);
                  } finally {
                      btnUpload.disabled = false;
-@@ -3107,9 +3305,11 @@
+@@ -3107,9 +3306,11 @@
                  const format = document.getElementById('synthFormat').value;
                  const taskType = document.getElementById('synthTaskType').value;
                  const instructions = document.getElementById('synthInstructions').value.trim();
@@ -564,7 +572,7 @@
                      showToast('<i class="bi bi-exclamation-triangle me-1"></i>请先选择语音', 'error');
                      return;
                  }
-@@ -3121,22 +3321,26 @@
+@@ -3121,22 +3322,27 @@
                  btnSynthesize.disabled = true;
                  showSpinner('正在合成语音...');
  
@@ -577,6 +585,7 @@
                  audioBlob = null;
 +                audioFormat = null;
 +                document.getElementById('audioPreviewSection').style.display = 'none';
++                document.getElementById('pcmPreviewHint').style.display = 'none';
 +                document.getElementById('btnDownload').disabled = true;
  
                  try {
@@ -594,7 +603,7 @@
  
                      if (instructions) {
                          body.instructions = instructions;
-@@ -3144,7 +3348,6 @@
+@@ -3144,7 +3350,6 @@
  
                      // Add ref_audio params for Base task type
                      if (taskType === 'Base') {
@@ -602,7 +611,7 @@
                          const refText = document.getElementById('refText').value.trim();
                          const xVectorOnly = document.getElementById('xVectorOnly').checked;
  
-@@ -3173,6 +3376,7 @@
+@@ -3173,6 +3378,7 @@
  
                      // Get audio blob from response
                      audioBlob = await resp.blob();
@@ -610,7 +619,27 @@
  
                      // Create preview URL
                      const mimeType = getMimeType(format);
-@@ -3209,7 +3413,8 @@
+@@ -3181,9 +3387,17 @@
+                     // Show audio player
+                     const previewSection = document.getElementById('audioPreviewSection');
+                     const audioEl = document.getElementById('audioPreview');
++                    const isPcm = format === 'pcm';
+                     previewSection.style.display = 'block';
+-                    audioEl.src = audioUrl;
+-                    audioEl.load();
++                    audioEl.style.display = isPcm ? 'none' : '';
++                    document.getElementById('pcmPreviewHint').style.display = isPcm ? 'block' : 'none';
++                    if (isPcm) {
++                        audioEl.removeAttribute('src');
++                        audioEl.load();
++                    } else {
++                        audioEl.src = audioUrl;
++                        audioEl.load();
++                    }
+ 
+                     // Enable download button
+                     document.getElementById('btnDownload').disabled = false;
+@@ -3209,7 +3423,8 @@
                      return;
                  }
  
@@ -620,7 +649,7 @@
                  const voice = document.getElementById('synthVoice').value || 'tts';
                  const ext = format === 'pcm' ? 'pcm' : format;
                  const mimeType = getMimeType(format);
-@@ -3277,6 +3482,13 @@
+@@ -3277,6 +3492,13 @@
              'avatar_id': '默认角色 ID',
              'tts': 'TTS 引擎',
              'REF_FILE': '语音参考',
@@ -634,7 +663,7 @@
              'transport': '流媒体协议',
              'listenport': '监听端口',
              'batch_size': '推理批次 (Batch)',
-@@ -4373,6 +4585,12 @@
+@@ -4373,6 +4595,12 @@
                      inited.avatars = true;
                      loadAvatars();
                  }
