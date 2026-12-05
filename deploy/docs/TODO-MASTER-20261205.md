@@ -20,9 +20,9 @@
 | 项 | 实测 |
 |---|---|
 | 服务 | `kunyu-app` active（15:11:28 启动）；`musetalk-render` active |
-| 代码 | 150 仓库 HEAD `9712c9b`；根 `VERSION=4b5b73a…`；`web/VERSION=5993667…`（两者不一致，也都不等于 HEAD） |
-| 工作树 | 15 个已跟踪修改 + 59 个未跟踪文件（运行代码、声纹、speech-first、avatar/action、gate artifacts） |
-| GitHub | `ssh -T git@github-kunyu` / `git ls-remote backup` 均 `Permission denied (publickey)` |
+| 代码 | 150 仓库 HEAD `21cbae1`（3 个本地提交已落盘）；根 `VERSION=4b5b73a…`；`web/VERSION=5993667…`（两者不一致，也都不等于 HEAD） |
+| 工作树 | 已提交干净（`2644617` 运行代码、`77dfcf0` gate artifacts、`21cbae1` 文档）；bundle：`/root/kunyu-backups/kunyu-150-main-20261205-1637.bundle` |
+| GitHub | `ssh -T git@github-kunyu` / `git ls-remote backup` / `git push backup main` 均 `Permission denied (publickey)`；150 无 `gh`、无 token、无 `.git-credentials` |
 | 8010 | HTTP 200；`running=true`、`mode=loopback`、`source_frames=0`、`asr_connected=false`；`/api/admin/sessions` 为空；app.log 15:50 已 `Removing session` |
 | 8002 | 20 个音色；默认 `zh_meet_f03`；`zh_female_ref1` 已退役/不在列表 |
 | 固定句缓存 | 32/32 个 clip 的 `meta.json` 仍是 `voice=zh_female_ref1` |
