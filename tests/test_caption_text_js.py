@@ -27,6 +27,9 @@ console.log(JSON.stringify({
   wrap: C.wrap(SAMPLE, 24, 2),
   latin: C.wrap(LATIN, 24, 2),
   heading: C.wrap('# 标题\n\n## 小节\n\n正文第一句。', 24, 2),
+  partialList: C.toPlain('一度以为必死。\n-'),
+  partialHeading: C.toPlain('一度以为必死。\n##'),
+  partialOrdered: C.toPlain('一度以为必死。\n1.'),
 }));
 """
 
@@ -88,6 +91,11 @@ class CaptionTextJsTest(unittest.TestCase):
         lines = self.data["heading"]["lines"]
         self.assertTrue(lines)
         self.assertIn("标题：", lines[0])
+
+    def test_partial_reveal_markers_are_not_shown(self):
+        # 逐字显示可能停在 "\n-" / "\n##" / "\n1." 中间，不能把这些符号漏上屏
+        for key in ("partialList", "partialHeading", "partialOrdered"):
+            self.assertEqual(self.data[key], "一度以为必死。", key)
 
 
 if __name__ == "__main__":

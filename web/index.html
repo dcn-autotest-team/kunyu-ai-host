@@ -348,6 +348,10 @@
             font-size: clamp(11px, .95vw, 13px); line-height: 1.5;
             text-shadow: 0 1px 2px rgba(0, 0, 0, .4);
         }
+        .sr-only {
+            position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+            overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+        }
         /* 录制收尾轻提示：贴画面上沿，避开底部字幕，2.6s 后淡出 */
         .rec-toast {
             position: absolute; top: 14px; left: 50%;
@@ -1014,9 +1018,10 @@
                                 <button type="button" class="btn-outline-custom btn-sm kt-vs-retry" id="videoStatusRetry" onclick="start()" style="display:none;">重新连接</button>
                             </div>
                             <div class="video-caption" id="videoCaption">
-                                <div class="vc-line" id="vcLine" aria-live="polite"></div>
+                                <div class="vc-line" id="vcLine" aria-live="off"></div>
                                 <div class="vc-partial" id="vcPartial" aria-hidden="true"></div>
                             </div>
+                            <div class="sr-only" id="captionAnnounce" aria-live="polite" aria-atomic="true"></div>
                             <div id="recToast" class="rec-toast" role="status" aria-live="polite"></div>
                         </div>
                     </div>
@@ -1192,7 +1197,7 @@
     </div>
 </div>
 
-<script src="/assets/js/caption-text.js"></script>
+<script src="/assets/js/caption-text.js?v=20261205"></script>
 <script>
 
 let pc = null;
@@ -1846,7 +1851,7 @@ function stop() {
 let _capTimer = null;
 
 // 同一说话人的连续 TTS 分段累积成一条字幕，滚动保留最后两行；
-// 换人/静默 3s 后重新起一条。LLM 的 Markdown/emoji 由 caption-text.js 清洗。
+// 换人/静默 5s 后重新起一条。LLM 的 Markdown/emoji 由 caption-text.js 清洗。
 const SUB_MAX_UNITS = 20;
 const SUB_MAX_LINES = 2;
 const SUB_IDLE_RESET_MS = 5000;
@@ -1962,6 +1967,12 @@ function finishSubtitleReveal() {
         if (duration >= 0.5) {
             const rate = chars / duration;
             if (rate >= 2 && rate <= 12) _subRate = _subRate * 0.7 + rate * 0.3;
+        }
+        // 逐字动画不喂给读屏；每段说完整句再播报一次，避免 8 次/秒刷屏
+        const announce = subtitlePlain(_subChunkRaw);
+        const el = document.getElementById('captionAnnounce');
+        if (el && announce) {
+            el.textContent = (_subSpeaker === 'user' ? '你：' : '鲲语：') + announce;
         }
     }
     _subChunkRaw = '';
@@ -2641,6 +2652,15 @@ async function enterBigScreen() {
     syncBigscreenVideo();
     _updateBigscreenClock();
     if (!_bigscreenTimer) _bigscreenTimer = setInterval(_updateBigscreenClock, 1000);
+    // 进入大屏立即重绘当前句：大屏排版与窗口字幕不同，且大屏字幕 8s 隐藏后
+    // 不能等下一段 TTS 才恢复；先补齐可能未走完的逐字 reveal，再按大屏尺寸重排。
+    if (_subBuf) {
+        finishSubtitleReveal();
+        renderBigscreenSubtitle();
+    } else {
+        const cap = document.getElementById('bigscreenCaption');
+        if (cap) { cap.textContent = ''; cap.classList.remove('show'); }
+    }
     try {
         await stage.requestFullscreen({ navigationUI: 'hide' });
     } catch (e) {
