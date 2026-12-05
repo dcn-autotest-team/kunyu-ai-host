@@ -1,0 +1,28 @@
+diff --git a/tests/tools/run_host_scenario.py b/tests/tools/run_host_scenario.py
+index bd9d6ab..6986578 100644
+--- a/tests/tools/run_host_scenario.py
++++ b/tests/tools/run_host_scenario.py
+@@ -153,8 +153,12 @@ async def run(args: argparse.Namespace) -> int:
+                 break
+             await asyncio.sleep(0.1)
+ 
+-        async with session.post(args.server + "/offer",
+-                                json={"sdp": pc.localDescription.sdp, "type": "offer"}) as r:
++        offer_payload = {"sdp": pc.localDescription.sdp, "type": "offer"}
++        if args.refaudio:
++            offer_payload["refaudio"] = args.refaudio
++        if args.reftext:
++            offer_payload["reftext"] = args.reftext
++        async with session.post(args.server + "/offer", json=offer_payload) as r:
+             answer = await r.json(content_type=None)
+         if answer.get("code") not in (0, None):
+             print("offer failed:", answer)
+@@ -263,6 +267,8 @@ async def main() -> None:
+     parser.add_argument("--out", required=True)
+     parser.add_argument("--server", default="http://127.0.0.1:8010")
+     parser.add_argument("--agenda", default="")
++    parser.add_argument("--refaudio", default="", help="per-session TTS voice name")
++    parser.add_argument("--reftext", default="", help="optional reference text")
+     parser.add_argument("--meeting-id", default="", help="KB meeting id (baseline: host-baseline-v1)")
+     parser.add_argument("--timeout", type=float, default=0,
+                         help="seconds after feed; 0 = 2x WAV duration + 60")

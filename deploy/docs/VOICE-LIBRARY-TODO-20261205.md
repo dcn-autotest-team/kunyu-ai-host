@@ -26,6 +26,8 @@
        ASR/A/B 路由 + `web/voice_ab.html`；应用在旧 manage 树上。
     2. `manage-redesign-additions-20261205.patch`：只给“新版 manage 改版”
        加 A/B 链接 + 长文本 120s 合成超时；应用在改版 manage 之后。
+    3. `run_host_scenario-refaudio.patch`：`tests/tools/run_host_scenario.py`
+       加 `--refaudio/--reftext`，用于整场 WAV 试跑时指定音色。
   - `/tmp` 同名文件是 150 当前工作副本，已验证可 apply。
   - 关键提交：`87f3b03`（服务端 ASR/语言回退）、`54a0856`（A/B 页面）。
   - 注意：补丁只含我们的改动，**不含**另一位执行者未提交的 `web/manage.html`
