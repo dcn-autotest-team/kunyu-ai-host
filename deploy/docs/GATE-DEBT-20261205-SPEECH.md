@@ -93,6 +93,12 @@ venv/bin/python scripts/optimization_gate.py --components e2e --skip-unit \
 3. 重新生成 `deploy150/git-backup/patches/kunyu-150-merge-20261205.patch`（`b3a3a40..HEAD`，`--binary`，排除 `deploy150/`）；
 4. 通知用户验证；**不要**在会议中重启或跑 `sync-150.sh`。
 
+## 4.4 已完成的可做项（2026-12-05 15:20）
+
+- Unit gate `20261205_final_unit_v6`：**PASS，22 modules**（含 speech-first、speech gate、主题、声纹前端+后端测试）。
+- 静态主题/声纹 UI `07a885f`；manage base-path `1be04cf`；relay 工具/文档 `513f671`；TODO/语音文档已提交。
+- TTS 此刻 155% CPU（其他 agent 占用），**f03 gate cache 重建与 components/E2E 仍阻塞**；不要在高 TTS 负载下重建/测量。
+
 ## 5. 当前不要做
 
 - 不要跑 `sync-150.sh`（会覆盖 8010 正在加载的未提交代码）。
