@@ -349,5 +349,104 @@ class IndexRecordingToastTest(_StaticPageServer):
             browser.close()
 
 
+class IndexCaptionToolsTest(_StaticPageServer):
+    """完整字幕抽屉：纯文本入库、搜索、按发言人筛选、显示设置持久化。"""
+
+    def _connect(self, page):
+        page.click("#btnStart")
+        page.wait_for_function(
+            "typeof sessionid !== 'undefined' && sessionid === 'sid-0'"
+        )
+        page.evaluate("window.__pcs[0].setConnectionState('connected')")
+        page.wait_for_function("window.__dcs.length >= 1")
+
+    def test_history_search_filter_and_settings_persist(self):
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            page = self._open_page(browser)
+            page.evaluate(
+                "() => { sessionStorage.removeItem('kunyu_caption_history_v1');"
+                " localStorage.removeItem('kunyu_caption_size_v1');"
+                " localStorage.removeItem('kunyu_caption_theme_v1'); }"
+            )
+            self._connect(page)
+
+            t1 = ('一度以为必死。\n- 最终因**章惇、王安石**说情，'
+                  '（"苏轼兄弟忠厚，不可杀之"）。')
+            t2 = "加之证据牵强，改贬**黄州团练副使**。"
+            for text in (t1, t2):
+                page.evaluate(
+                    "t => window.__dcs[0].emit({status: 'start', text: t, speaker: 'host'})",
+                    text,
+                )
+                page.evaluate(
+                    "t => window.__dcs[0].emit({status: 'end', text: t, speaker: 'host'})",
+                    text,
+                )
+            page.evaluate(
+                "window.__dcs[0].emit({text: '我先补充一个风险。', speaker: 'user'})"
+            )
+            page.evaluate(
+                "window.__dcs[0].emit({text: '我负责后端权限验收。', speaker: '说话人 2'})"
+            )
+            page.wait_for_timeout(250)
+
+            history = page.evaluate("() => _capHistory")
+            self.assertEqual(len(history), 4, history)
+            self.assertEqual([h["speaker"] for h in history],
+                             ["鲲语", "鲲语", "你", "说话人 2"])
+            joined = "\n".join(h["text"] for h in history)
+            for marker in ("**", "\n- ", "#", "🗡"):
+                self.assertNotIn(marker, joined)
+            self.assertIn("“苏轼兄弟忠厚，不可杀之”", joined)
+
+            page.click("#btnCaptions")
+            page.wait_for_function(
+                "document.querySelectorAll('.cd-item').length === 4"
+            )
+            page.fill("#captionSearch", "章惇")
+            page.wait_for_function(
+                "document.querySelectorAll('.cd-item').length === 1"
+            )
+            self.assertIn("1 / 4", page.inner_text("#captionCount"))
+            page.fill("#captionSearch", "")
+            page.select_option("#captionSpeakerFilter", "你")
+            page.wait_for_function(
+                "document.querySelectorAll('.cd-item').length === 1"
+            )
+            self.assertIn("我先补充一个风险", page.inner_text("#captionList"))
+
+            page.evaluate("closeCaptionDrawer()")
+            page.click("#btnCaptionSettings")
+            page.select_option("#captionFontSize", "large")
+            page.select_option("#captionTheme", "yellow")
+            page.wait_for_function(
+                "document.getElementById('videoCaption').classList.contains('caption-size-large')"
+                " && document.getElementById('videoCaption').classList.contains('caption-theme-yellow')"
+            )
+            page.wait_for_timeout(150)
+            saved = page.evaluate(
+                "() => [localStorage.getItem('kunyu_caption_size_v1'),"
+                " localStorage.getItem('kunyu_caption_theme_v1')]"
+            )
+            self.assertEqual(saved, ["large", "yellow"])
+
+            # 刷新后设置和历史都还在（sessionStorage 保留本页会话字幕）
+            page.reload(wait_until="domcontentloaded")
+            page.wait_for_timeout(500)
+            classes = page.evaluate(
+                "() => Array.from(document.getElementById('videoCaption').classList)"
+            )
+            self.assertIn("caption-size-large", classes)
+            self.assertIn("caption-theme-yellow", classes)
+            page.wait_for_function("typeof _capHistory !== 'undefined'")
+            self.assertEqual(page.evaluate("() => _capHistory.length"), 4)
+
+            self.assertEqual(self._errors, [])
+            browser.close()
+
+
 if __name__ == "__main__":
     unittest.main()
