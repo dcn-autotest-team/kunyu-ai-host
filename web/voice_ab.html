@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>音色 A/B 试听 · 鲲语</title>
+    <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="/vendor/bootstrap-icons/bootstrap-icons.css">
+    <link rel="icon" href="/assets/kutai-logo.png">
+    <link rel="stylesheet" href="/assets/brand.css">
+    <style>
+        :root {
+            --ink: #18181B;
+            --zinc-700: #3F3F46;
+            --zinc-500: #71717A;
+            --line: #E4E4E7;
+            --bg: #FAFAFA;
+            --red: #D7001B;
+            --red-soft: #FEF2F2;
+        }
+        body {
+            margin: 0; background: var(--bg); color: var(--ink);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+            font-size: 14px;
+        }
+        .topline { height: 3px; background: var(--red); }
+        .page-header { background: #fff; border-bottom: 1px solid var(--line); }
+        .page-header-inner { max-width: 1200px; margin: 0 auto; padding: 14px 28px; display: flex; align-items: center; gap: 12px; }
+        .page-header img { height: 34px; }
+        .page-title { font-size: 13px; font-weight: 650; }
+        .page-sub { font-size: 12px; color: var(--zinc-500); }
+        .page-links { margin-left: auto; display: flex; gap: 16px; align-items: center; }
+        .page-links a { color: var(--zinc-500); font-size: 12px; text-decoration: none; }
+        .page-links a:hover { color: var(--red); }
+        .shell { max-width: 1200px; margin: 0 auto; padding: 24px 28px 72px; }
+        .hero h1 { font-size: 24px; font-weight: 700; margin: 0 0 6px; }
+        .hero p { color: var(--zinc-500); margin: 0 0 16px; font-size: 13px; }
+        .intro-card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin-bottom: 18px; }
+        .intro-card .meta { display: flex; flex-wrap: wrap; gap: 8px 18px; color: var(--zinc-500); font-size: 12px; }
+        .intro-card .meta b { color: var(--ink); font-weight: 600; }
+        .toggle-names { border: 1px solid var(--line); background: #fff; color: var(--zinc-700); border-radius: 8px; padding: 6px 12px; font-size: 12px; cursor: pointer; }
+        .toggle-names:hover { border-color: var(--red); color: var(--red); }
+        .ab-row { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; }
+        .ab-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+        .ab-index { color: var(--red); font-weight: 700; font-size: 12px; letter-spacing: .05em; }
+        .ab-label { color: var(--zinc-500); font-size: 12px; margin-left: 6px; }
+        .ab-text { font-size: 14px; line-height: 1.7; color: var(--ink); }
+        .ab-players { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        .ab-player { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #FAFAFA; }
+        .ab-player-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+        .ab-badge { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; background: var(--red-soft); color: var(--red); font-weight: 700; font-size: 12px; }
+        .ab-name { font-size: 12px; color: var(--zinc-500); }
+        .ab-player audio { width: 100%; height: 34px; }
+        .ab-actions { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
+        .ab-actions button { border: 1px solid var(--line); background: #fff; color: var(--zinc-700); border-radius: 8px; padding: 5px 12px; font-size: 12px; cursor: pointer; }
+        .ab-actions button:hover { border-color: var(--red); color: var(--red); }
+        .empty { background: #fff; border: 1px dashed var(--line); border-radius: 12px; padding: 40px 20px; text-align: center; color: var(--zinc-500); }
+        @media (max-width: 800px) {
+            .ab-players { grid-template-columns: 1fr; }
+            .page-header-inner { padding: 12px 14px; }
+            .shell { padding: 18px 14px 56px; }
+        }
+    </style>
+</head>
+<body>
+<div class="topline"></div>
+<header class="page-header">
+    <div class="page-header-inner">
+        <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
+        <div>
+            <div class="page-title">音色 A/B 试听</div>
+            <div class="page-sub">鲲语 AI 会议主持 · 音色库对比</div>
+        </div>
+        <div class="page-links">
+            <a href="/manage.html#tts">管理工作台</a>
+            <a href="/host.html">主持页</a>
+            <a href="/index.html">返回主页</a>
+        </div>
+    </div>
+</header>
+<main class="shell">
+    <div class="hero">
+        <h1>音色 A/B 试听</h1>
+        <p>同一句、同一参数（WAV / 语速 1.0 / Base），只换音色。音色名默认隐藏，方便盲听；点右上角按钮再显示。</p>
+    </div>
+    <div class="intro-card">
+        <div class="meta" id="meta"><span>加载中…</span></div>
+        <div style="margin-top:12px"><button class="toggle-names" id="toggleNames" type="button">显示音色名</button></div>
+    </div>
+    <div id="rows"></div>
+</main>
+<script>
+    let manifest = null;
+    let showNames = false;
+    let pairAudio = {};
+
+    function escapeHtml(value) {
+        return String(value == null ? '' : value)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function voiceName(side) {
+        return (manifest && manifest.voices && manifest.voices[side]) || ('音色 ' + side);
+    }
+
+    function renderNames() {
+        document.querySelectorAll('.ab-name').forEach(el => {
+            const side = el.dataset.side;
+            el.textContent = showNames ? voiceName(side) : ('音色 ' + side);
+        });
+        document.getElementById('toggleNames').textContent = showNames ? '隐藏音色名' : '显示音色名';
+    }
+
+    function playPair(id) {
+        const pair = pairAudio[id];
+        if (!pair || !pair.A || !pair.B) return;
+        try { pair.A.pause(); pair.B.pause(); } catch (e) {}
+        pair.A.currentTime = 0;
+        pair.B.currentTime = 0;
+        pair.A.onended = () => { pair.B.play().catch(() => {}); };
+        pair.A.play().catch(() => {});
+    }
+
+    function render() {
+        const rows = document.getElementById('rows');
+        const meta = document.getElementById('meta');
+        if (!manifest || !Array.isArray(manifest.sentences) || manifest.sentences.length === 0) {
+            meta.innerHTML = '<span>暂无 A/B 样本</span>';
+            rows.innerHTML = '<div class="empty"><i class="bi bi-music-note-beamed fs-3 d-block mb-2"></i>还没有 A/B 样本。请先在 150 上生成 <code>data/voice_ab/manifest.json</code> 与音频文件。</div>';
+            return;
+        }
+        const cfg = manifest.config || {};
+        meta.innerHTML = [
+            `<span>样本：<b>${manifest.sentences.length}</b> 句</span>`,
+            `<span>音色：<b>A / B</b></span>`,
+            `<span>格式：<b>${escapeHtml(cfg.format || 'wav')}</b></span>`,
+            `<span>语速：<b>${escapeHtml(cfg.speed || 1.0)}</b></span>`,
+            `<span>生成：<b>${escapeHtml(manifest.generated_at || '—')}</b></span>`,
+        ].join('');
+        rows.innerHTML = manifest.sentences.map((item, idx) => {
+            const id = 's' + idx;
+            const files = item.files || {};
+            return `
+                <div class="ab-row">
+                    <div class="ab-head">
+                        <div>
+                            <span class="ab-index">${String(idx + 1).padStart(2, '0')}</span>
+                            <span class="ab-label">${escapeHtml(item.label || '')}</span>
+                            <div class="ab-text">${escapeHtml(item.text || '')}</div>
+                        </div>
+                        <div class="ab-actions"><button type="button" onclick="playPair('${id}')">A → B 顺序播放</button></div>
+                    </div>
+                    <div class="ab-players">
+                        ${['A', 'B'].map(side => `
+                            <div class="ab-player">
+                                <div class="ab-player-head">
+                                    <span class="ab-badge">${side}</span>
+                                    <span class="ab-name" data-side="${side}">音色 ${side}</span>
+                                </div>
+                                <audio controls preload="none" id="${id}${side}" src="/api/tts/ab/${encodeURIComponent(files[side] || '')}"></audio>
+                            </div>`).join('')}
+                    </div>
+                </div>`;
+        }).join('');
+        manifest.sentences.forEach((item, idx) => {
+            const id = 's' + idx;
+            pairAudio[id] = {
+                A: document.getElementById(id + 'A'),
+                B: document.getElementById(id + 'B'),
+            };
+        });
+        renderNames();
+    }
+
+    document.getElementById('toggleNames').addEventListener('click', () => {
+        showNames = !showNames;
+        renderNames();
+    });
+
+    fetch('/api/tts/ab', { cache: 'no-store' })
+        .then(r => r.json())
+        .then(payload => {
+            if (!payload || payload.code !== 0) throw new Error((payload && payload.message) || '接口错误');
+            manifest = payload.data || {};
+            render();
+        })
+        .catch(err => {
+            document.getElementById('meta').innerHTML = '<span>加载失败：' + escapeHtml(err.message) + '</span>';
+            document.getElementById('rows').innerHTML = '<div class="empty">加载 A/B 样本失败，请检查 8010 服务。</div>';
+        });
+</script>
+</body>
+</html>

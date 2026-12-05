@@ -20,6 +20,7 @@ from utils.logger import logger
 TMP_DIR = Path(os.getenv("HOST_TMP_DIR", "meeting_host/tmp"))
 ASR_URL = (os.environ.get("HOST_ASR_URL") or "http://127.0.0.1:18800").rstrip("/")
 MAX_TRANSCRIBE_BYTES = 10 * 1024 * 1024
+VOICE_AB_DIR = Path(os.getenv("VOICE_AB_DIR", "data/voice_ab"))
 _lifecycle_lock = web.AppKey("host_lifecycle_lock", asyncio.Lock)
 
 
@@ -501,6 +502,57 @@ async def transcribe(request):
     })
 
 
+def _read_voice_ab_manifest() -> dict:
+    path = VOICE_AB_DIR / "manifest.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except Exception as e:  # noqa: BLE001
+        logger.warning("[VOICE-AB] manifest read failed: %s", e)
+        return {}
+
+
+def _voice_ab_files(manifest: dict) -> set[str]:
+    names = set()
+    for sentence in manifest.get("sentences") or []:
+        files = sentence.get("files") if isinstance(sentence, dict) else None
+        if not isinstance(files, dict):
+            continue
+        for value in files.values():
+            if value:
+                names.add(str(value))
+    return names
+
+
+async def voice_ab_manifest(request):
+    manifest = await asyncio.to_thread(_read_voice_ab_manifest)
+    if not manifest:
+        manifest = {"voices": {}, "sentences": [], "missing": True}
+    return web.json_response(
+        {"code": 0, "data": manifest},
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+async def voice_ab_file(request):
+    name = request.match_info.get("name") or ""
+    if not name or "/" in name or "\\" in name or name in (".", ".."):
+        return web.json_response({"code": "invalid", "message": "invalid file"}, status=404)
+    manifest = await asyncio.to_thread(_read_voice_ab_manifest)
+    if name not in _voice_ab_files(manifest):
+        return web.json_response({"code": "invalid", "message": "file not found"}, status=404)
+    path = (VOICE_AB_DIR / name)
+    try:
+        path.resolve().relative_to(VOICE_AB_DIR.resolve())
+    except (ValueError, OSError):
+        return web.json_response({"code": "invalid", "message": "invalid file"}, status=404)
+    if not path.is_file():
+        return web.json_response({"code": "invalid", "message": "file not found"}, status=404)
+    return web.FileResponse(path, headers={"Cache-Control": "no-cache"})
+
+
 async def voices(request):
     """音色库：把 TTS 服务器的已注册音色暴露给主持页。
 
@@ -565,6 +617,8 @@ async def voices(request):
 def setup_host_routes(app):
     app[_lifecycle_lock] = asyncio.Lock()
     app.router.add_get("/api/host/voices", voices)
+    app.router.add_get("/api/tts/ab", voice_ab_manifest)
+    app.router.add_get("/api/tts/ab/{name}", voice_ab_file)
     app.router.add_post("/api/tts/transcribe", transcribe)
     app.router.add_post("/api/host/start", start)
     app.router.add_post("/api/host/stop", stop)
