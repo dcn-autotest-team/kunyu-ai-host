@@ -260,7 +260,7 @@ async def switch_profile(request):
     try:
         proc = await asyncio.to_thread(
             subprocess.run,
-            ["systemd-run", f"--unit={unit}", "--collect",
+            ["systemd-run", "--no-block", f"--unit={unit}", "--collect",
              "--property=Type=oneshot", "--property=RemainAfterExit=no",
              str(JOB_WRAPPER), name, str(JOB_FILE)],
             capture_output=True, text=True, timeout=15, cwd=str(ROOT),
