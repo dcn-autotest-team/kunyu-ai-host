@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+import tempfile
 import time
 import uuid
 from datetime import datetime
@@ -17,6 +18,8 @@ from server.session_manager import session_manager
 from utils.logger import logger
 
 TMP_DIR = Path(os.getenv("HOST_TMP_DIR", "meeting_host/tmp"))
+ASR_URL = (os.environ.get("HOST_ASR_URL") or "http://127.0.0.1:18800").rstrip("/")
+MAX_TRANSCRIBE_BYTES = 10 * 1024 * 1024
 _lifecycle_lock = web.AppKey("host_lifecycle_lock", asyncio.Lock)
 
 
@@ -414,6 +417,90 @@ async def minutes(request):
     )
 
 
+async def _to_16k_wav(src: Path, dst: Path) -> None:
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
+            "-ac", "1", "-ar", "16000", "-f", "wav", str(dst),
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+        )
+    except FileNotFoundError as exc:
+        raise ValueError("系统缺少 ffmpeg，无法识别音频") from exc
+    try:
+        _, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.wait()
+        raise ValueError("音频转换超时")
+    if proc.returncode != 0:
+        lines = (stderr or b"").decode("utf-8", "ignore").strip().splitlines()
+        msg = lines[-1] if lines else "音频无法解码"
+        if "Invalid data" in msg or "Error opening" in msg or "could not" in msg.lower():
+            msg = "音频无法解码，请换 wav、mp3、flac 等常见格式"
+        raise ValueError(msg)
+
+
+async def transcribe(request):
+    """上传音频 -> 150 本地 SenseVoice 识别（替代浏览器 SpeechRecognition）。"""
+    try:
+        form = await request.post()
+    except Exception as e:
+        return web.json_response({"code": "invalid", "message": f"invalid form: {e}"}, status=400)
+    field = form.get("file") or form.get("audio_sample")
+    if not field or not hasattr(field, "file"):
+        return web.json_response({"code": "invalid", "message": "file is required"}, status=400)
+    filename = getattr(field, "filename", "") or "audio"
+    suffix = Path(filename).suffix.lower()
+    if suffix not in {".wav", ".mp3", ".flac", ".ogg", ".opus", ".m4a", ".mp4", ".webm", ".aac"}:
+        suffix = ".bin"
+    raw = await asyncio.to_thread(field.file.read)
+    if not raw:
+        return web.json_response({"code": "invalid", "message": "empty file"}, status=400)
+    if len(raw) > MAX_TRANSCRIBE_BYTES:
+        return web.json_response({"code": "invalid", "message": "audio file exceeds 10MB"}, status=400)
+    try:
+        with tempfile.TemporaryDirectory(prefix="kunyu-asr-") as td:
+            src = Path(td) / f"input{suffix}"
+            dst = Path(td) / "16k.wav"
+            await asyncio.to_thread(src.write_bytes, raw)
+            await _to_16k_wav(src, dst)
+            wav = await asyncio.to_thread(dst.read_bytes)
+    except ValueError as e:
+        return web.json_response({"code": "invalid", "message": str(e)}, status=400)
+    except Exception as e:  # noqa: BLE001
+        logger.exception("[ASR] local transcode failed")
+        return web.json_response({"code": "internal", "message": str(e)}, status=500)
+
+    payload = {}
+    try:
+        timeout = aiohttp.ClientTimeout(total=60)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            data = aiohttp.FormData()
+            data.add_field("file", wav, filename="utterance.wav", content_type="audio/wav")
+            async with session.post(f"{ASR_URL}/asr", data=data) as resp:
+                payload = await resp.json(content_type=None)
+                if resp.status != 200:
+                    msg = payload.get("detail") or payload.get("message") if isinstance(payload, dict) else None
+                    return web.json_response(
+                        {"code": "internal", "message": f"ASR HTTP {resp.status}: {msg or ''}"},
+                        status=502,
+                    )
+    except Exception as e:  # noqa: BLE001
+        logger.warning("[ASR] local ASR failed: %s", e)
+        return web.json_response({"code": "internal", "message": f"本地 ASR 不可用: {e}"}, status=502)
+
+    if not isinstance(payload, dict):
+        payload = {}
+    return web.json_response({
+        "code": 0,
+        "data": {
+            "text": str(payload.get("text") or "").strip(),
+            "audio_sec": payload.get("audio_sec"),
+            "infer_ms": payload.get("infer_ms"),
+        },
+    })
+
+
 async def voices(request):
     """音色库：把 TTS 服务器的已注册音色暴露给主持页。
 
@@ -478,6 +565,7 @@ async def voices(request):
 def setup_host_routes(app):
     app[_lifecycle_lock] = asyncio.Lock()
     app.router.add_get("/api/host/voices", voices)
+    app.router.add_post("/api/tts/transcribe", transcribe)
     app.router.add_post("/api/host/start", start)
     app.router.add_post("/api/host/stop", stop)
     app.router.add_get("/api/host/status", status)
