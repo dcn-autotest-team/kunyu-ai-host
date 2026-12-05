@@ -1733,6 +1733,7 @@
                                     </div>
                                 </div>
                                 <audio id="audioPreview" class="audio-preview" controls></audio>
+                                <div class="param-hint" id="pcmPreviewHint" style="display:none; margin-top:8px;">PCM 是裸音频流，浏览器无法直接试听；请点「下载」后用播放器或程序使用。</div>
                             </div>
                         </div>
                     </div>
@@ -3329,6 +3330,7 @@
                 audioBlob = null;
                 audioFormat = null;
                 document.getElementById('audioPreviewSection').style.display = 'none';
+                document.getElementById('pcmPreviewHint').style.display = 'none';
                 document.getElementById('btnDownload').disabled = true;
 
                 try {
@@ -3385,9 +3387,17 @@
                     // Show audio player
                     const previewSection = document.getElementById('audioPreviewSection');
                     const audioEl = document.getElementById('audioPreview');
+                    const isPcm = format === 'pcm';
                     previewSection.style.display = 'block';
-                    audioEl.src = audioUrl;
-                    audioEl.load();
+                    audioEl.style.display = isPcm ? 'none' : '';
+                    document.getElementById('pcmPreviewHint').style.display = isPcm ? 'block' : 'none';
+                    if (isPcm) {
+                        audioEl.removeAttribute('src');
+                        audioEl.load();
+                    } else {
+                        audioEl.src = audioUrl;
+                        audioEl.load();
+                    }
 
                     // Enable download button
                     document.getElementById('btnDownload').disabled = false;
