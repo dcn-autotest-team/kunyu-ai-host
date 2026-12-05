@@ -72,6 +72,11 @@ def settings_routes(status=None, config=None, version=VERSION_TEXT):
     return [
         ("**/api/admin/config", json_route(config or CONFIG)),
         ("**/api/host/status", json_route(status or STATUS_OK)),
+        ("**/api/version", json_route({
+            "code": 0,
+            "data": {"version": version, "git_head": "settings-test",
+                     "consistent": True, "source": "snapshot"},
+        })),
         ("**/VERSION", text_route(version)),
     ]
 
@@ -165,7 +170,7 @@ class SettingsPageTest(unittest.TestCase):
     def wait_settings_ready(self, page):
         page.wait_for_function(
             "document.getElementById('settingsVersionVal')"
-            " && document.getElementById('settingsVersionVal').textContent === '%s'" % VERSION_TEXT,
+            " && document.getElementById('settingsVersionVal').textContent.includes('%s')" % VERSION_TEXT,
             timeout=8000,
         )
         page.wait_for_function(

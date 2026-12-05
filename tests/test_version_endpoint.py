@@ -1,6 +1,10 @@
 """Build identity exposed at GET /api/version."""
 import unittest
+from types import SimpleNamespace
 from unittest import mock
+
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
 
 from server import monitor_routes
 
@@ -37,6 +41,31 @@ class VersionInfoTest(unittest.TestCase):
         info = self._info("620b943-snapshot", "620b943-snapshot", "")
         self.assertFalse(info["consistent"])
         self.assertEqual(info["source"], "snapshot")
+
+
+class VersionEndpointTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        monitor_routes._VERSION_CACHE = None
+        app = web.Application()
+        app["opt"] = SimpleNamespace(
+            model="remote_m150", avatar_id="a36", tts="omnitts", listenport=8010,
+        )
+        app.router.add_get("/api/version", monitor_routes.version)
+        self.client = TestClient(TestServer(app))
+        await self.client.start_server()
+        self.addAsyncCleanup(self.client.close)
+
+    async def test_endpoint_returns_build_and_runtime_identity(self):
+        resp = await self.client.get("/api/version")
+        self.assertEqual(resp.status, 200)
+        body = await resp.json()
+        self.assertEqual(body["code"], 0)
+        data = body["data"]
+        for key in ("version", "web_version", "git_head", "consistent", "source"):
+            self.assertIn(key, data)
+        self.assertEqual(data["model"], "remote_m150")
+        self.assertEqual(data["avatar_id"], "a36")
+        self.assertEqual(data["listenport"], 8010)
 
 
 if __name__ == "__main__":

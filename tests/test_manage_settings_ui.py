@@ -193,6 +193,14 @@ class ManageSettingsUITest(unittest.TestCase):
         """安装全部 /api/* 假响应；参数为 HTTP 状态码，200 表示成功。"""
         page.route("**/api/avatar", json_route(AVATARS))
         page.route("**/api/avatar/tasks", json_route(TASKS))
+        page.route("**/api/version", json_route({
+            "code": 0,
+            "data": {"version": "settings-test", "git_head": "settings-head",
+                     "consistent": True, "source": "snapshot"},
+        }))
+        page.route("**/v1/audio/voices", json_route({
+            "voices": ["voice_a"], "uploaded_voices": [],
+        }))
         page.route(
             "**/api/admin/config",
             json_route({"code": 0, "data": {"config": CONFIG}})
@@ -216,6 +224,12 @@ class ManageSettingsUITest(unittest.TestCase):
             viewport={"width": width, "height": height}, accept_downloads=True
         )
         self.contexts.append(context)
+        # Keep the TTS tab hermetic: the page otherwise defaults to the real
+        # 150 TTS service and an external request would escape the test server.
+        context.add_init_script(
+            "try{localStorage.setItem('tts_config', JSON.stringify({serverUrl: %r}))}catch(e){}"
+            % self.base_url
+        )
         page = context.new_page()
         page_errors = []
         console_errors = []

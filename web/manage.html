@@ -3718,10 +3718,11 @@
                     const body = await res.json();
                     const data = (body && body.data) || {};
                     const version = String(data.version || data.web_version || '').trim() || '—';
+                    const known = version !== '—';
                     const head = String(data.git_head || '').trim();
                     text = version;
-                    if (head) text += ' · git ' + head.slice(0, 8);
-                    if (data.consistent === false) text += ' · 版本不一致';
+                    if (known && head) text += ' · git ' + head.slice(0, 8);
+                    if (known && data.consistent === false) text += ' · 版本不一致';
                     if (text.length > 160) text = text.slice(0, 157) + '…';
                 }
             } catch (e) { /* 拿不到就显示 — */ }

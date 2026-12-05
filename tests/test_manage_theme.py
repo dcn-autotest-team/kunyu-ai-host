@@ -105,13 +105,18 @@ class ManageThemeTest(unittest.TestCase):
         )
         page.route("**/api/admin/config", json_route(CONFIG))
         page.route("**/api/host/status", json_route(STATUS))
+        page.route("**/api/version", json_route({
+            "code": 0,
+            "data": {"version": VERSION_TEXT, "git_head": "theme-test",
+                     "consistent": True, "source": "snapshot"},
+        }))
         page.route("**/VERSION", text_route(VERSION_TEXT))
         return context, page, errors, console_errors
 
     def wait_ready(self, page):
         page.wait_for_function(
             "document.getElementById('settingsVersionVal')"
-            " && document.getElementById('settingsVersionVal').textContent === '%s'"
+            " && document.getElementById('settingsVersionVal').textContent.includes('%s')"
             % VERSION_TEXT,
             timeout=8000,
         )

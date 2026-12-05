@@ -81,12 +81,21 @@ class AvatarRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["avatar_id"], "foo")
         self.assertEqual(items[0]["status"], "completed")
+        self.assertTrue(items[0]["available"])
         self.assertIn("/api/avatar/foo/thumbnail", items[0]["thumbnail"])
 
         thumb = await self.client.get("/api/avatar/foo/thumbnail")
         self.assertEqual(thumb.status, 200)
         self.assertEqual(thumb.content_type, "image/jpeg")
         self.assertEqual(await thumb.read(), TINY_JPEG)
+
+    async def test_completed_avatar_without_model_data_is_not_usable(self):
+        admin_db.upsert_avatar("gone", name="已删除的形象", status="completed")
+        resp = await self.client.get("/api/avatar")
+        items = {x["avatar_id"]: x for x in (await resp.json())["data"]["avatars"]}
+        self.assertFalse(items["gone"]["available"])
+        self.assertTrue(items["gone"]["status_note"])
+        self.assertEqual(items["gone"]["thumbnail"], "")
 
     async def test_missing_task_status_is_http_404(self):
         resp = await self.client.get("/api/avatar/task/not-a-task")

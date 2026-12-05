@@ -145,8 +145,14 @@ class ManagePageTest(unittest.TestCase):
             ("**/api/avatar/tasks", json_route(TASKS)),
             ("**/api/admin/config", json_route(config or CONFIG)),
             ("**/api/admin/sessions", json_route(sessions or SESSIONS)),
+            ("**/api/admin/metrics/history*", json_route(METRICS)),
             ("**/api/admin/metrics*", json_route(METRICS)),
             ("**/api/host/status", json_route(HOST_STATUS)),
+            ("**/api/version", json_route({
+                "code": 0,
+                "data": {"version": "test-build", "git_head": "test-head",
+                         "consistent": True, "source": "snapshot"},
+            })),
             ("**/v1/audio/voices", json_route(VOICES)),
         ]
         routes.append(("**/api/host/minutes", minutes or (lambda route: route.fulfill(
@@ -184,7 +190,7 @@ class ManagePageTest(unittest.TestCase):
             timeout=5000,
         )
         self.assertEqual(page.locator(".voice-table tbody tr").count(), 4)
-        self.assertEqual(page.inner_text("#voiceCount").strip(), "4 个语音")
+        self.assertEqual(page.inner_text("#voiceCount").strip(), "4 个音色")
 
         # 带 &/引号的语音名也要能正确选中（onclick 参数已编码）
         special_row = page.locator(".voice-table tbody tr", has_text="v&'q")
@@ -238,6 +244,11 @@ class ManagePageTest(unittest.TestCase):
                 ("**/api/admin/sessions", text_error_route(500)),
                 ("**/api/admin/metrics*", json_route(METRICS)),
                 ("**/api/host/status", json_route(HOST_STATUS)),
+                ("**/api/version", json_route({
+                    "code": 0,
+                    "data": {"version": "test-build", "git_head": "test-head",
+                             "consistent": True, "source": "snapshot"},
+                })),
             ],
         )
         page.wait_for_function(
