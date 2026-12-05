@@ -78,6 +78,7 @@ sudo scripts/install-tts-c2w.sh --uninstall
 ## 注意
 
 - 8010 已于 2026-12-05 12:25 重启并加载后端 409 检查；设置页与 `switch-profile.sh` 的会议闸门同时生效。
+- c2w/18817 已注册 `zh_meet_f03`（AISHELL-4 会议实录女声 03），持久 speaker 文件在 `/root/tts_c2w/home-prod/.cache/vllm-omni/speakers/`；8002 的 8 个会议音色不变。
 - `stable` 精确对应当前现网稳定态：**audio-first off / continuity on**（`.env` 的 hotfix 注释：audio-first 会造成口型滞后）。`c2w` 为了首声会打开 audio-first，切换前要接受这个风险。
 - 如果线上当前是其他状态，先 `--capture-current`，需要精确回滚时用 `--rollback`。
 - `c2w` 目前是**性能候选**：60 分钟组件长稳和 166s E2E 已过，但真实 60 分钟会议 + 多人抢话 + 五道门禁尚未完成。切换脚本可以做，但不等于验收通过。
