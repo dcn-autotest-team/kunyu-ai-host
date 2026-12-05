@@ -20,8 +20,8 @@
 | 项 | 实测 |
 |---|---|
 | 服务 | `kunyu-app` active（15:11:28 启动）；`musetalk-render` active |
-| 代码 | 150 仓库 HEAD `21cbae1`（3 个本地提交已落盘）；根 `VERSION=4b5b73a…`；`web/VERSION=5993667…`（两者不一致，也都不等于 HEAD） |
-| 工作树 | 已提交干净（`2644617` 运行代码、`77dfcf0` gate artifacts、`21cbae1` 文档）；bundle：`/root/kunyu-backups/kunyu-150-main-20261205-1637.bundle` |
+| 代码 | 150 仓库 HEAD `9d68aef`（4 个本地提交）；根 `VERSION=9d68aef…` = `web/VERSION`（已对齐）；`tests.test_settings_features` 5 项 PASS |
+| 工作树 | 已提交干净（`2644617` 运行代码、`77dfcf0` gate artifacts、`21cbae1` 文档、`14e96a5` 总账更新、`9d68aef` VERSION）；bundle：`/root/kunyu-backups/kunyu-150-main-20261205-1637.bundle`（最新 commit 前的快照，推送前会重建） |
 | GitHub | `ssh -T git@github-kunyu` / `git ls-remote backup` / `git push backup main` 均 `Permission denied (publickey)`；150 无 `gh`、无 token、无 `.git-credentials` |
 | 8010 | HTTP 200；`running=true`、`mode=loopback`、`source_frames=0`、`asr_connected=false`；`/api/admin/sessions` 为空；app.log 15:50 已 `Removing session` |
 | 8002 | 20 个音色；默认 `zh_meet_f03`；`zh_female_ref1` 已退役/不在列表 |
@@ -184,7 +184,7 @@ venv/bin/python scripts/optimization_gate.py --components e2e --skip-unit \
 
 ## 4. P2 — 清理/一致性/体验（8 组）
 
-1. **VERSION/下载元数据**：zip sha 已对齐（`8280ee95…`，测试常量一致）；只剩根 `VERSION`（`4b5b73a`）与 `web/VERSION`（`5993667`）不一致，合并回填后统一更新。来源：`TODO-20261205` P2、`GAPS` 版本。
+1. **VERSION/下载元数据**：zip sha 已对齐（`8280ee95…`，测试常量一致）；根 `VERSION` 与 `web/VERSION` 已于 2026-12-05 16:42 统一为 `9d68aef…`，`tests.test_settings_features` 5 项 PASS。回填 Windows 后仍需随新 HEAD 再对齐一次。来源：`TODO-20261205` P2、`GAPS` 版本。
 2. **主题/首页收尾**：`web/assets/theme.js` 两处改动已提交（`fb6cfc6`：legacy minimal→light、toggle 移到 header），**此项可关闭**；`web/index.html` 主题+avatar 动作仍与 WIP 混在一起，等 avatar 门禁全绿一起提交。同步后重跑 14 页主题冒烟；静态资源可选加 `?v=`。来源：`TODO-20261205` P1/P2。
 3. **声纹体验/资产**：`minutes_turns.speaker_*` 已写入但 Markdown/回放未展示；历史 turn 无 `turn_id` 需离线回填；浏览器端 29MB 模型+11MB ORT 低端机性能待评估；`campplus_cn_common.onnx` 与 `web/assets/vendor/ort/` 被 `.gitignore` 排除，新部署必须跑 `scripts/install-voiceprint-assets.sh`，回源不要丢 `web/assets/js/voiceprint.js`。来源：`TODO-20261205` 声纹 P1。
 4. **`zh_test_low` 去留 + ref1 缓存清理**：`zh_test_low` 仍在客户可选列表；32 个 ref1 clip（约 23MB）是否保留作回退或清理，等 voice 决策后处理。来源：`TODO-CLOSEOUT` P1/P2。
