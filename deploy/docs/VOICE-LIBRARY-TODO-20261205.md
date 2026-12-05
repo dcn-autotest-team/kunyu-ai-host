@@ -3,6 +3,13 @@
 > 本轮已完成：克隆上传→音色库、主持页按会话选音色、服务端 ASR 识别、
 > 非中英语言自动回退、PCM/下载/种子保护、A/B 页面 `/voice_ab.html`。
 > 下面是仍未闭环、需要下一个执行者的项。按优先级排列。
+>
+> **2026-12-05 后续变化（另一位执行者）**：TTS 种子集已从
+> `zh_female_ref1` / `zh_test_low` 换成 `zh_meet_*`、`zh_fleurs_*`、
+> `zh_spark_*`、`zh_f5_basic` 等，并把 `config.yaml REF_FILE` 改为
+> `zh_meet_f03`。因此旧 A/B 样本已作废并重建为
+> `zh_meet_f03`（A，生产默认） vs `zh_meet_m02`（B，会议男声）。
+> 主持页选择 `zh_meet_m02` 已实测会话 `REF_FILE=zh_meet_m02`。
 
 ## P0 — 同步/回源前必须处理
 
@@ -39,8 +46,16 @@
   - 若由 agent 跑：必须确认无用户页面/会议、无门禁占用，使用独立 meeting_id，
     记录 `meeting_host/gates/` 证据。
 
+- [ ] **默认音色切换未闭环（P1）**
+  - 他人已把 `REF_FILE` 从 `zh_female_ref1` 改为 `zh_meet_f03`；旧性能基线
+    （`20261204_opt_cache` 的 opening 0.142s / final 0.220s）是按旧音色测的，
+    `AGENTS.md` §3/§8 也仍写 `zh_female_ref1`。
+  - 换音色按 §8 需要新的 voice A/B signoff + 五道门禁；当前没有看到
+    `optimization/voice_ab/voice_ab_signoff.json` 的更新或新音色 GATE。
+  - 新默认音色如果没通过门禁，不能宣称性能验收通过。
+
 - [ ] **用用户真实克隆音色重建 A/B**
-  - 当前 `/voice_ab.html` 是默认女声 vs 低音种子。
+  - 当前 `/voice_ab.html` 是 `zh_meet_f03`（生产默认） vs `zh_meet_m02`（男声）。
   - 用户上传克隆后运行：
     ```bash
     /root/kunyu-app/venv/bin/python deploy150/voice_ab/build_voice_ab.py \
@@ -73,8 +88,9 @@
   - 当前先用直链：`https://192.168.41.150:8010/voice_ab.html`。
 
 - [ ] **长文本/并发压测**
-  - 本轮只验证短句/中句；未测 100–200 字长文本、长时间连续合成、多人同时
-    合成。`ttsFetch` 30s 超时对长文本可能不够，需要单独压测并决定是否调大。
+  - 已测：126 字中文 → 22.72s 音频、18.1s 生成，HTTP 200，未触发 30s 超时。
+  - 未测：200+ 字、长时间连续合成、多人同时合成。`ttsFetch` 30s 超时对更长
+    文本可能不够，需要单独压测并决定是否调大或改流式。
 
 - [ ] **ASR 多语言样本**
   - “识别”已改服务端 SenseVoice，默认 `lang=zh`；中文/英文样本实测正确。
