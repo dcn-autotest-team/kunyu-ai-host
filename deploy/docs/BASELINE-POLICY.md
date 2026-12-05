@@ -20,13 +20,14 @@
 
 | 类别 | 路径 | 用途 |
 |---|---|---|
-| 组件基线 | `tests/baseline/20261204_full_clean/{asr,tts,llm,render}.json` | ASR/TTS/LLM/渲染的延迟、CER、供给、fps 等阈值来源 |
+| 组件基线（当前 f03） | `tests/baseline/20261205_qwen4_f03/{asr,tts,llm,render}.json` | ASR/LLM/渲染沿用 qwen4；TTS 为 `zh_meet_f03` 实测（`BASELINE-CHANGE-VOICE-F03-20261205`）；旧基线保留 |
+| 旧组件基线（ref1/qwen4） | `tests/baseline/20261205_qwen4_full_clean/{asr,tts,llm,render}.json` | 历史对照；TTS 为 `zh_female_ref1`，不再作为当前 f03 的判定基线 |
 | 产品 E2E 基线（当前部署） | `tests/baseline/20261204_opt_cache/{summary.md,optimized.json,e2e_result.json}` | 缓存版 9/9：opening **0.142s**、final→audio **p50 0.220 / p90 0.320s** |
 | 历史 E2E 基线 | `tests/baseline/20261204_full_clean/e2e.json` | 优化前 4.511/5.314/5.481s，仅用于解释提升，不作为回归上限 |
 | 质量阈值 | `optimization/quality/thresholds.json`（PROPOSED） | 视频 PSNR/SSIM、TTS 时长/CER、voice-change 等 |
 | 门禁实现 | `scripts/optimization_gate.py` | 唯一判定入口；fail-closed |
 
-产品基线适用范围：150 现网、固定 3 项议程、Qwen3-TTS `zh_female_ref1`、MuseTalk a36、SenseVoice 18800、qwen35b 18010、缓存 14 clips。换议程/换音色/换模型必须建立新基线并更新本文件。
+产品基线适用范围：150 现网、固定 3 项议程、Qwen3-TTS `zh_meet_f03`、MuseTalk a36、SenseVoice 18800、qwen4-35b 18010、f03 固定句缓存（32 clips）。换议程/换音色/换模型必须建立新基线并更新本文件。
 
 ## 3. 必须执行的五道门（缺一不可）
 

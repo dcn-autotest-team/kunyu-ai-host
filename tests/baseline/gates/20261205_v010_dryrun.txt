@@ -1,0 +1,20 @@
+    - tests.test_caption_static
+    - tests.test_speech_gate
+    - tests.test_speech_first
+    - tests.test_theme_static
+    - tests.test_voiceprint_js
+    - tests.test_voiceprint_static
+    - tests.test_voiceprint_store
+    - tests.test_voiceprint_host_client
+    - tests.optimization.test_optimization_gate
+  known test gaps (not in curated set):
+    - tests.test_host_resilience: 1 error: the test stub fail_after_open(*args) predates the `capture` kwarg now passed by HostRunner._start_input.
+    - tests.test_rtc_lifecycle: 6 errors in the 150 venv: aioice/aiortc teardown raises AttributeError 'NoneType' object has no attribute 'call_exception_handler'. Note: the task text said test_rtf_lifecycle; the real module is test_rtc_lifecycle.
+    - tests.test_tts_edge_loop: Import failure: optional edge_tts dependency is not installed.
+    - tests.test_audio_capture: Requires a soundcard microphone/speaker; the 150 server is headless.
+  self-check (baseline evaluated against itself; no measurements):
+    result: 34 PASS, 0 WARN, 0 SKIP, 0 FAIL
+  WARNING: quality thresholds are PROPOSED (not product-approved); gate uses them as proposed acceptance limits
+  WARNING: voice_change thresholds are PROPOSED; the matcha_zh_baker old-voice similarity waiver is a product decision recorded in optimization/voice_ab/voice_ab_signoff.json
+DRY RUN: OK (imports/config/baseline valid, self-check PASS)
+Run the real gate only when the stack is idle; E2E is exclusive.

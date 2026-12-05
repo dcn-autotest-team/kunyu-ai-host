@@ -6,32 +6,31 @@
 > 来源：`TODO-20261205.md`、`TODO-CLOSEOUT-20261205.md`、`VOICE-LIBRARY-TODO-20261205.md`、`GAPS.md`、`HANDOFF-20261205.md`、`HANDOFF-PERF-20261205.md`、`HANDOFF-20261205-ONECLICK-CAPTURE.md`、`GATE-DEBT-20261205-SPEECH.md`、`MONITOR-P1-GATE-20261205.md`、`OPTIMIZATION-DECISIONS-20261205.md`、`EXTERNAL-PATH-TUNNEL-20261205.md`、`LLM-TUNING-20261205.md`、`TTS-TRIM-20261205.md`、`DELTA-REVIEW-20261205.md`、`RELEASE-0.1.0-20261205.md`、`presentation-20261205/`。
 > 说法优先级：本文件 > 旧 TODO；但生产事实仍以现场只读核查为准。
 
-## 0. 结论先行
+## 0. 结论先行（v0.1.0 重新发布后，2026-12-05 18:05 UTC）
 
-1. **当前不能宣布可发布**：最新 `--components` 门禁（`20261205_151825`）仍是 FAIL；E2E-A/B 在换默认音色后没有跑过。
-2. **最大的阻塞不是代码，而是“音色/缓存/基线”不一致**：`REF_FILE=zh_meet_f03`，但 32/32 固定句缓存和 TTS 基线仍是 `zh_female_ref1`；现有 gate 的 voice-change 机制只认 `matcha_zh_baker`，没有 f03 profile，也不存在 `voice_ab_signoff.json`。
-3. **`151825` 的 LLM FAIL 是基线用错，不是真实回退**：该次跑的是 `20261204_full_clean`（qwen35b 阈值 TTFT 0.1911），实测 0.2264；按已批准的 qwen4 基线阈值 0.3105 应为 PASS。重跑必须显式 `--baseline tests/baseline/20261205_qwen4_full_clean`。
-4. **`151825` 的 TTS FAIL 仍可能是真问题**：prebuffer 4.7588 > 4.7187、max_chunk_gap_p90 3.0188 > 2.7050；先做“旧参考音 vs f03”延迟 A/B 归因，不能直接改阈值。
-5. **回源风险比文档写的更具体**：150 现在本身是 git 仓库，HEAD `9712c9b`，但 GitHub push 仍 `publickey denied`；工作树有 15 个已跟踪修改 + 59 个未跟踪文件。`sync-150.sh --check` 只比对 `VERSION`（当前 `4b5b73a`），**可能误报 IN SYNC**，不能当安全闸门。
-6. **当前环境不干净**：16:10 时 load ≈17.8；`qwen4-opt-static-c8` 容器刚起；8015/8016/8020 三个旧 app 实例仍在跑；8010 处于 `running=true` 的残留“仅播放”状态（15:50 日志已移除 session）。现在跑门禁会污染数据。
+1. **发布门禁已全绿**：全量 unittest 815 tests OK（4 skipped）；dry-run PASS；unit `v010_unit_f03` PASS；components `v010_components_f03` PASS（TTS WARN 无 FAIL）；E2E-A `v010_e2e_a_clean` PASS（final 0.234s/opening 0.197s）；E2E-B `v010_e2e_b_clean` PASS（final 0.225s/opening 0.207s）。
+2. **f03 音色/缓存/基线已闭环**：TTS 时长基线按 `BASELINE-CHANGE-VOICE-F03-20261205` 迁到 f03；旧 ref1 基线保留。f03 固定句缓存已重建 32 条，生产 cache 现为 32 f03 + 32 ref1。
+3. **E2E 指标口径已闭环**：用 `KUNYU_E2E_PCM_TIMING=1` 的接收端 PCM 时钟计算 `final_to_audio`，缓存命中不再因无 render 日志而为空；E2E-A/B 均 0 FAIL。
+4. **源码/仓库已闭环**：150 本地 release commit、GitHub `main` 发布快照、完整历史分支、`v0.1.0` tag；worktree 干净，root/web `VERSION=v0.1.0`。
+5. **仍属 v0.1.x 的遗留**：`speech_text` 对 `> < ~ C#` 误伤、声纹 API 无鉴权、真实 Windows/60min 未验收、8002 无 healthcheck、旧 app/隧道未清理；不阻断本初始版本，但下一版应修。
 
-## 1. 现场快照（只读核查，2026-12-05 16:10–16:25 UTC）
+## 1. 现场快照（2026-12-05 16:10–18:05 UTC）
 
 | 项 | 实测 |
 |---|---|
 | 服务 | `kunyu-app` active（15:11:28 启动）；`musetalk-render` active |
-| 代码 | 发布版 `v0.1.0`；root/web `VERSION=v0.1.0`（两者一致）；当前 HEAD 以 `git rev-parse` 为准 |
+| 代码 | 发布版 `v0.1.0`（re-release）；root/web `VERSION=v0.1.0`（两者一致）；当前 HEAD 以 `git rev-parse` 为准 |
 | 工作树 | 发布提交后干净；运行代码/gate artifacts/文档已分提交；bundle 见 `/root/kunyu-backups/kunyu-150-main-*.bundle` |
-| GitHub | **已打通**：远端 `main` = 发布快照（保留远端 `config.yaml`/`data/avatars/.gitkeep`），`v0.1.0` tag；备份分支 `deploy-150-20261205`/`deploy-150-backup` = 完整 150 历史 |
+| GitHub | **已打通**：远端 `main` = 发布快照（保留远端 `config.yaml`/`data/avatars/.gitkeep`），`v0.1.0` tag（重推）；备份分支 `deploy-150-20261205`/`deploy-150-backup` = 完整 150 历史 |
 | 同步副作用 | 切分支时远端旧 `config.yaml` 曾覆盖 150 生产配置；已从 13:39 的 f03 备份恢复（`REF_FILE=zh_meet_f03`、prebuffer 2.5、llm qwen4），服务未重启，运行态未受影响 |
 | 8010 | HTTP 200；`running=false`、`error=null`；服务 active（15:11:28 启动，未重启） |
 | 8002 | 20 个音色；默认 `zh_meet_f03`；`zh_female_ref1` 已退役/不在列表 |
-| 固定句缓存 | 32/32 个 clip 的 `meta.json` 仍是 `voice=zh_female_ref1` |
-| TTS 基线 | `tests/baseline/20261205_qwen4_full_clean/tts.json` 与 `env.json` 仍是 `REF_FILE=zh_female_ref1` |
-| 门禁 | 全量 unittest **815 tests OK（skipped=4）**；unit `20261205_v010_unit` **PASS**；speech `20261205_v010_speech` **PASS**；components `20261205_v010_components` **FAIL 仅 `tts.duration` 16.28%>15%**（ASR/LLM/render/unit PASS）；E2E-A/B 换音色后未跑 |
+| 固定句缓存 | 生产 cache 64 个 clip：**32 f03 + 32 旧 ref1**；f03 32/32 命中；旧 ref1 保留作回退 |
+| TTS 基线 | `tests/baseline/20261205_qwen4_f03/tts.json`（`REF_FILE=zh_meet_f03`）；旧 ref1 基线保留 |
+| 门禁 | 全量 unittest **815 tests OK（skipped=4）**；dry-run **PASS**；unit `20261205_v010_unit_f03` **PASS**；speech `20261205_v010_speech` **PASS**；components `20261205_v010_components_f03` **PASS（TTS WARN）**；E2E-A `20261205_v010_e2e_a_clean` **PASS**；E2E-B `20261205_v010_e2e_b_clean` **PASS** |
 | 旧 E2E PASS | `action_e2e_a_trim_all` 13:29、`action_e2e_b` 13:34；默认音色 13:36 才改 f03，**不能当当前证据** |
-| 旧 app 实例 | 8015（06:06 起）、8016（11:38 起）、8020（13:19 起，配置/cache 仍是 ref1）仍在跑；发布未清理 |
-| 其他负载 | 16:10 的 `qwen4-opt-static-c8` 已退出；当前 load ~11 |
+| 旧 app 实例 | 8015（06:06 起）、8016（11:38 起）仍在跑；8020 已在 E2E 后停止 |
+| 其他负载 | 16:10 的 `qwen4-opt-static-c8` 已退出；当前 load ~10 |
 | 8002 可靠性 | `prod-tts` `restart=no`、无健康检查；11:32 曾出现容器 Up 但 vLLM 进程 dead |
 | 监控 | `/api/admin/metrics`、`/history`、`/health/live`、`/health/ready` 均 200；history 已有 181 个样本、约 2 小时（不是 24h） |
 | 声纹 API | `/api/host/voiceprints`、`/api/host/speaker-labels` 均 200（旧文档说的 404 已消失） |
@@ -40,6 +39,8 @@
 **有效性统计**：非演示文档共 109 个未勾选 checkbox（含 `RUNBOOK.md` 10 个操作 checklist），24 个已勾选；去重后约 30 个真正需要跟踪的条目；`presentation-20261205/` 另有 42 个 1228 演示 checklist，单独成轨。
 
 ## 2. P0 — 阻断同步/发布（4 组）
+
+> **2026-12-05 18:05：4 组已全部闭环**（源仓/GitHub、f03 voice/cache/baseline、五道门、E2E 指标口径）。下面保留问题描述与验收命令作为历史记录。
 
 ### P0-1 源仓回填、GitHub 备份、VERSION 一致
 
@@ -78,7 +79,7 @@
 - `scripts/optimization_gate.py` 的 `voice_change` 只支持 `BASELINE_TTS_PROFILE=prod_qwen` 和 `VOICE_CHANGE_PROFILE=matcha_zh_baker`；**f03 没有对应 profile**，`voice_ab_signoff.json` 也不存在。
 - `151825` 以 `prod_qwen` profile 测 f03，等价于拿 ref1 基线评 f03，TTS FAIL 不能直接归因代码或环境。
 
-**决策已定（2026-12-05 16:30，用户授权 agent 决定）：采用方案 A，保留 f03。** 下面方案 B 只作为回退保留。
+**决策已定（2026-12-05 16:30，用户授权 agent 决定）：采用方案 A，保留 f03。** **18:00 已执行**：TTS 时长基线按 `BASELINE-CHANGE-VOICE-F03-20261205` 迁到 `20261205_qwen4_f03`；f03 固定句缓存重建 32 条，生产 cache 现为 32 f03 + 32 ref1；components/E2E-A/B 均 PASS。下面方案 B 只作为回退保留。
 
 **方案 A（保留 f03，维护现方案）**
 1. 用 `avatars.fixed_cache_build`（单条 clip，`--voice zh_meet_f03`）或现有批量缓存构建入口，把 32 条固定句/9 条 E2E 文本逐条重建；验证 `meta.json` 32/32 = f03。
