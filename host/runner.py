@@ -73,7 +73,7 @@ class HostRunner:
 
     def start(self, sessionid, agenda=None, mode="loopback", wav_path=None, device=None,
               meeting_id=None, *, new_only=False, capture="server", event=None,
-              start_at=0):
+              start_at=0, title=None):
         with self._lock:
             if mode not in (None, "loopback", "mic", "wav"):
                 raise ValueError("mode must be loopback, mic or wav")
@@ -98,7 +98,7 @@ class HostRunner:
                 raise ValueError("sessionid not found; connect the web page first")
 
             brain = MeetingHost(sessionid, agenda, meeting_id=meeting_id,
-                                event=event, start_at=start_at)
+                                event=event, start_at=start_at, title=title)
             # WAV rehearsal is a brand-new run; it must never overwrite the
             # snapshot of the real meeting that happens to share meeting_id.
             if new_only:
@@ -112,7 +112,7 @@ class HostRunner:
                     logger.exception("[HOST] state restore failed; starting a new meeting")
                     brain.release_speech_worker()
                     brain = MeetingHost(sessionid, agenda, meeting_id=meeting_id,
-                                        event=event, start_at=start_at)
+                                        event=event, start_at=start_at, title=title)
                     self.brain = brain
                     restored = False
             try:

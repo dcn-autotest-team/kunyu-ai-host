@@ -1111,6 +1111,10 @@
                         <button type="button" class="kt-btn kt-btn-secondary" id="btnAgendaAdjust" onclick="startAgendaAdjust()" style="display:none">调整议程</button>
                     </div>
                 </div>
+                <div style="margin:0 0 10px;">
+                    <input class="kt-input" id="meetingTitle" maxlength="80"
+                           style="width:100%;" placeholder="会议标题（可选，用于纪要列表）">
+                </div>
                 <div class="kt-agenda" id="agendaList" role="list" aria-label="议程列表"></div>
                 <div class="kt-agenda-foot" id="agendaFoot">
                     <button type="button" class="kt-btn kt-btn-secondary" onclick="addAgendaItem()">
@@ -1500,6 +1504,7 @@ const LS_DEVICE = 'kunyu_host_input_device_v1';
 const LS_MEETING = 'kunyu_host_meeting_id_v1';
 const LS_KB_MANUAL = 'kunyu_host_kb_manual_v1';
 const LS_HOST_VOICE = 'kunyu_host_voice_v1';
+const LS_TITLE = 'kunyu_host_meeting_title_v1';
 let hostVoicesReady = null;
 let hostDefaultVoice = '';
 
@@ -2253,6 +2258,24 @@ function saveAgendaDraft() {
     } catch (e) { /* ignore */ }
 }
 
+function meetingTitleValue() {
+    const el = document.getElementById('meetingTitle');
+    return el ? String(el.value || '').trim() : '';
+}
+
+function saveMeetingTitle() {
+    try {
+        localStorage.setItem(LS_TITLE, meetingTitleValue());
+    } catch (e) { /* 隐私模式 */ }
+}
+
+function initMeetingTitle() {
+    const el = document.getElementById('meetingTitle');
+    if (!el) return;
+    try { el.value = localStorage.getItem(LS_TITLE) || ''; } catch (e) { /* ignore */ }
+    el.addEventListener('input', saveMeetingTitle);
+}
+
 function icon(id) {
     return `<svg class="kt-icon" aria-hidden="true"><use href="#${id}"/></svg>`;
 }
@@ -2868,6 +2891,7 @@ async function startLoopback(retried = false) {
                 meeting_id: (pack && pack.meeting_id) || kbMeetingId(),
                 capture: APP_CAPTURE_MODE ? 'app' : (serverCapture ? 'server' : 'browser'),
                 event: pack || undefined,
+                title: meetingTitleValue() || undefined,
                 start_at: (pack && pack.start_at_index) || 0,
             })
         };
@@ -4396,6 +4420,7 @@ function startPolling() {
 
 restoreInputMode();
 initDevicePersistence();
+initMeetingTitle();
 renderAgendaEditor();
 initMeter();
 hostVoicesReady = loadHostVoices();

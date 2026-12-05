@@ -76,6 +76,7 @@ async def start(request):
             capture=params.get("capture") or "server",
             event=event,
             start_at=start_at,
+            title=str(params.get("title") or "")[:120],
         )
     except ValueError as e:
         return web.json_response({"code": "invalid", "message": str(e)}, status=400)

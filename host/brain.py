@@ -441,9 +441,11 @@ def _agenda_from(value, default=True):
 
 
 class MeetingHost:
-    def __init__(self, sessionid, agenda=None, meeting_id=None, event=None, start_at=0):
+    def __init__(self, sessionid, agenda=None, meeting_id=None, event=None, start_at=0,
+                 title=None):
         self.sessionid = sessionid
         self.meeting_id = str(meeting_id or os.getenv("KB_DEFAULT_MEETING", "default"))
+        self.title_override = str(title or "").strip()[:120]
         # Conference pack (optional). Empty dict means the legacy behavior.
         self.event = dict(event) if isinstance(event, dict) else {}
         # Explicit agenda wins; event.agenda is only a fallback for API
@@ -1851,6 +1853,8 @@ class MeetingHost:
         leaving the minutes list with an empty title (the previous behaviour
         made every record indistinguishable by name).
         """
+        if self.title_override:
+            return self.title_override
         event_title = str((self.event or {}).get("title") or "").strip()
         if event_title:
             return event_title
