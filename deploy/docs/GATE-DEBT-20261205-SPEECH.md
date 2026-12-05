@@ -2,6 +2,19 @@
 
 > 用途：记录**还未闭环**的性能门禁与补跑前置条件。不要用旧 GATE.md 冒充当前代码通过。
 
+## 0. 根治架构（2026-12-05）
+
+根因不是“某个表格没识别”，而是**一条 LLM 文本同时服务耳朵和眼睛**。业内共识是按模态分离：
+
+1. **L0 生成契约**：LLM 直接产出 `speech`（可口述）+ `display`（富文本）两个字段，schema 校验；普通回答零额外调用。
+2. **L1 speech-first 改写**（已实现，未提交）：结构化 display 只对 TTS 做一次受约束改写，display 原样进 host_log/纪要；失败回退确定性 renderer；按 hash 缓存。
+3. **L2 确定性 renderer**（已实现）：表格/图/代码/HTML/LaTeX/JSON 等 alt 摘要 + fail-closed scrub。
+4. **L3 TTS 文本规范化**（待做）：数字/URL/缩写/SSML；参考 NeMo text processing / SSMD。
+5. **L4 校验与可观测**（部分）：禁用 token 门禁、177 corpus/200 fuzz、流式前缀/分块；待加 ASR 回环 CER 与线上 fallback 指标。
+
+L1 代码：`host/speech_first.py`、`host/brain.py`、`tests/test_speech_first.py`；已通过 7 个 speech-first 测试 + 52 个 say-queue 回归。
+L0 尚未实现；下一步用 JSON schema/structured output 让模型一次产出 speech/display，消除 L1 的额外调用。
+
 ## 1. 已提交 / 线上
 
 - 静态主题 + 浏览器声纹：`07a885f`
@@ -14,7 +27,8 @@
 - `web/index.html`：首页动作接线 + 主题（主题部分也因同一文件被押后）
 - `tests/test_remote_m150.py`、`tests/test_index_voice_select.py`
 - `scripts/prepare_idle_action.py`、`web/assets/a36_action_ref.jpg`
-- `tts/speech_text.py`、`tts/base_tts.py`、`host/brain.py`
+- `host/speech_first.py`、`host/brain.py`（speech-first 改写 + display 双通道）、`tests/test_speech_first.py`
+- `tts/speech_text.py`、`tts/base_tts.py`
 - `web/assets/js/caption-text.js`、`tests/test_tts_markdown_clean.py`、`tests/test_caption_text_js.py`
 - `tests/speech_corpus.py`、`tests/test_speech_gate.py`、`scripts/speech_gate.py`
 - `scripts/optimization_gate.py`（新增 speech/theme/voiceprint 到 curated unit）
