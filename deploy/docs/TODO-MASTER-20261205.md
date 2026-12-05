@@ -20,7 +20,7 @@
 | 项 | 实测 |
 |---|---|
 | 服务 | `kunyu-app` active（15:11:28 启动）；`musetalk-render` active |
-| 代码 | 150 仓库已有 5 个本地 commit（当前 HEAD 以 `git rev-parse` 为准）；root/web `VERSION` 已对齐到 `9d68aef…`，文档 commit 又使其落后 1–2 个提交，回填/同步前再统一；`tests.test_settings_features` 5 项 PASS |
+| 代码 | 150 仓库已有多个本地 commit（当前 HEAD 以 `git rev-parse` 为准）；root/web `VERSION=14e96a5…`（两者一致；文档 commit 又使其落后若干提交，回填/同步前再统一）；`tests.test_settings_features` 5 项 PASS |
 | 工作树 | 已提交干净（`2644617` 运行代码、`77dfcf0` gate artifacts、`21cbae1` 文档、`14e96a5` 总账更新、`9d68aef` VERSION）；bundle：`/root/kunyu-backups/kunyu-150-main-20261205-1637.bundle`（最新 commit 前的快照，推送前会重建） |
 | GitHub | `ssh -T git@github-kunyu` / `git ls-remote backup` / `git push backup main` 均 `Permission denied (publickey)`；150 无 `gh`、无 token、无 `.git-credentials` |
 | 8010 | HTTP 200；`running=true`、`mode=loopback`、`source_frames=0`、`asr_connected=false`；`/api/admin/sessions` 为空；app.log 15:50 已 `Removing session` |
