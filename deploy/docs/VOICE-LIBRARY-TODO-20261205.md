@@ -21,13 +21,17 @@
 
 - [ ] **把本轮改动回源 Windows/git，再 sync**
   - 150 代码已提交到本地 git；源码真身仍是 `D:\agent\kunyu-ai-host`。
-  - 补丁分两层（都在 `deploy150/git-backup/patches/`）：
+  - 补丁分四层（都在 `deploy150/git-backup/patches/`）：
     1. `kunyu-voice-library-20261205.patch`：旧 manage + host + server
        ASR/A/B 路由 + `web/voice_ab.html`；应用在旧 manage 树上。
     2. `manage-redesign-additions-20261205.patch`：只给“新版 manage 改版”
        加 A/B 链接 + 长文本 120s 合成超时；应用在改版 manage 之后。
     3. `run_host_scenario-refaudio.patch`：`tests/tools/run_host_scenario.py`
        加 `--refaudio/--reftext`，用于整场 WAV 试跑时指定音色。
+    4. `voice-default-labels-reseed-20261205.patch`：新版 manage 的「会议默认」标签/
+       默认音色提示/唯一名称修正 + `scripts/seed_voices_8002.py` + `start_all.sh`
+       `[4/4]` 自愈 + `seed_aishell_voices.py` m03 退役 + 相关 tests/AGENTS/本文件。
+       应用在 1–3 之后。
   - `/tmp` 同名文件是 150 当前工作副本，已验证可 apply。
   - 关键提交：`87f3b03`（服务端 ASR/语言回退）、`54a0856`（A/B 页面）。
   - 注意：补丁只含我们的改动，**不含**另一位执行者未提交的 `web/manage.html`
