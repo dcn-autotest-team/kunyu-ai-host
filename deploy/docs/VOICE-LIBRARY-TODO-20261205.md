@@ -9,7 +9,13 @@
 > `zh_spark_*`、`zh_f5_basic` 等，并把 `config.yaml REF_FILE` 改为
 > `zh_meet_f03`。因此旧 A/B 样本已作废并重建为
 > `zh_meet_f03`（A，生产默认） vs `zh_meet_m02`（B，会议男声）。
-> 主持页选择 `zh_meet_m02` 已实测会话 `REF_FILE=zh_meet_m02`。
+> 主持页选择 `zh_meet_m02` 已实测会话 `REF_FILE=zh_meet_m02`，
+> 且实际 TTS 日志出现 `OmniTTS POST ... voice=zh_meet_m02`。
+>
+> **2026-12-05 15:25 回归补充**：新版 manage（他人改版）冒烟通过——
+> 20 个音色、搜索 "meet" 7 行、服务端 ASR 识别正确、上传/授权/创建/
+> 合成/删除全部通过；音色库工具栏 A/B 链接可用。
+> 长文本 126 字实测：18.1s 生成、22.7s 音频、HTTP 200。
 
 ## P0 — 同步/回源前必须处理
 
