@@ -1,0 +1,19 @@
+[Unit]
+Description=Kunyu code2wav TTS (card 3, 127.0.0.1:18817, hybrid 25:15)
+Documentation=file:///root/kunyu-app/deploy/profiles/README.md
+After=docker.service
+Requires=docker.service
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=simple
+ExecStart=/root/kunyu-app/scripts/tts-c2w-run.sh
+ExecStop=/usr/bin/docker stop kunyu-tts-c2w
+TimeoutStopSec=30
+Restart=always
+RestartSec=5
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,69 @@
+"""Audio-first flags and pure timing helpers for RemoteMuseAvatar.
+
+Kept separate from ``remote_m150_avatar.py`` so the env parsing / video
+catch-up policy can be unit-tested without importing torch or the app.
+
+Production defaults are the old path: ``REMOTE_RENDER_AUDIO_FIRST=0``.
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+AUDIO_STEP = 0.020          # 20 ms @16k, one BaseAvatar chunk
+VIDEO_STEP = 0.040          # 25 fps
+
+
+def env_on(env, name: str, default: str = "0") -> bool:
+    return str(env.get(name, default)).strip().lower() not in (
+        "", "0", "false", "off", "no",
+    )
+
+
+def env_float(env, name: str, default: float) -> float:
+    raw = env.get(name, default)
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return float(default)
+
+
+@dataclass(frozen=True)
+class AudioFirstSettings:
+    enabled: bool = False
+    lookahead_sec: float = 0.25
+    video: str = "drop"          # drop | delay
+    max_chunk_sec: float = 2.4
+
+    @classmethod
+    def from_env(cls, env=None) -> "AudioFirstSettings":
+        env = os.environ if env is None else env
+        policy = str(env.get("REMOTE_RENDER_AUDIO_FIRST_VIDEO", "drop")).strip().lower()
+        if policy not in ("drop", "delay"):
+            policy = "drop"
+        return cls(
+            enabled=env_on(env, "REMOTE_RENDER_AUDIO_FIRST", "0"),
+            lookahead_sec=max(0.0, env_float(env, "REMOTE_RENDER_AUDIO_FIRST_LOOKAHEAD", 0.25)),
+            video=policy,
+            max_chunk_sec=max(0.0, env_float(env, "REMOTE_RENDER_AUDIO_FIRST_MAX_CHUNK", 2.4)),
+        )
+
+
+def should_drop_due(due_at: float, now: float, policy: str,
+                    tolerance_sec: float = VIDEO_STEP) -> bool:
+    """Queue catch-up: a frame whose audio time already passed is skipped.
+
+    ``delay`` never drops (A/B mode: keep frame 0, accept constant video lag).
+    Frames less than one video step late are still shown to avoid stutter.
+    """
+    if policy != "drop":
+        return False
+    return due_at < now - tolerance_sec
+
+
+def frame_due_at(t0: float | None, start_step: int, frame_index: int,
+                 now: float) -> float:
+    """Wall-clock time at which video frame ``frame_index`` should be shown."""
+    if t0 is None:
+        return now
+    return t0 + (start_step + 2 * frame_index) * AUDIO_STEP

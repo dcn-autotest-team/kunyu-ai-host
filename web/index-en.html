@@ -1,7 +1,8 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
     <meta charset="UTF-8">
+    <script src="/assets/theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>LiveTalking - Real-time Digital Human</title>
     <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
@@ -86,14 +87,93 @@
         .subtitle-item.user { background: #e0f7fa; text-align: right; }
         .subtitle-item.bot { background: #ffe0b2; text-align: left; }
         .subtitle-empty { color: #94a3b8; text-align: center; padding-top: 90px; }
+
+        /* ── 深色主题接入：蓝白 Bootstrap 外观 → 主页演播室深色 ── */
+        html[data-theme="dark"] body {
+            background: var(--kt-page-bg);
+            background-image: var(--kt-page-glow);
+            background-attachment: fixed;
+            color: var(--kt-text-1);
+        }
+        html[data-theme="dark"] .navbar {
+            background: var(--kt-header-bg) !important;
+            background-image: none !important;
+            border-bottom: 1px solid var(--kt-border-2);
+            box-shadow: none !important;
+        }
+        html[data-theme="dark"] .glass-card {
+            background: var(--kt-surface);
+            border: 1px solid var(--kt-border);
+            border-radius: var(--kt-radius);
+            box-shadow: var(--kt-shadow-card);
+            backdrop-filter: var(--kt-card-blur);
+            -webkit-backdrop-filter: var(--kt-card-blur);
+        }
+        html[data-theme="dark"] .card-header {
+            background: transparent;
+            border-bottom-color: var(--kt-border-2);
+            color: var(--kt-text-1);
+        }
+        html[data-theme="dark"] .card-header i { color: var(--kt-red-ink); }
+        html[data-theme="dark"] .btn-primary-custom {
+            background: linear-gradient(180deg, #E42535, #C00D1E);
+            border: 1px solid rgba(255, 255, 255, .12);
+            color: #FFFFFF;
+            box-shadow: 0 8px 22px -10px rgba(225, 29, 46, .65);
+        }
+        html[data-theme="dark"] .btn-primary-custom:hover {
+            background: linear-gradient(180deg, #F03444, #D21426);
+            box-shadow: 0 8px 22px -10px rgba(225, 29, 46, .65);
+            color: #FFFFFF;
+        }
+        html[data-theme="dark"] .btn-outline-custom {
+            border-color: var(--kt-red-line);
+            color: var(--kt-red-ink);
+        }
+        html[data-theme="dark"] .btn-outline-custom:hover {
+            background: var(--kt-red-soft);
+            color: var(--kt-red-ink);
+        }
+        html[data-theme="dark"] .subtitle-list {
+            background: var(--kt-surface-2);
+            border-color: var(--kt-border);
+        }
+        html[data-theme="dark"] .subtitle-item.user {
+            background: var(--kt-red-soft);
+            color: var(--kt-text-1);
+        }
+        html[data-theme="dark"] .subtitle-item.bot {
+            background: var(--kt-surface-3);
+            color: var(--kt-text-1);
+        }
+        html[data-theme="dark"] .subtitle-empty { color: var(--kt-text-4); }
+        html[data-theme="dark"] .session-badge.connected {
+            background: var(--kt-red-soft) !important;
+            border: 1px solid var(--kt-red-line);
+            color: var(--kt-red-ink) !important;
+        }
+        html[data-theme="dark"] .session-badge.disconnected {
+            background: var(--kt-surface-2) !important;
+            border: 1px solid var(--kt-border);
+            color: var(--kt-text-2) !important;
+        }
+        html[data-theme="dark"] .quick-link i { color: var(--kt-red-ink) !important; }
+        html[data-theme="dark"] label { color: var(--kt-text-3); }
+        html[data-theme="dark"] .param-hint { color: var(--kt-text-4); }
+        html[data-theme="dark"] .alert-danger {
+            background: var(--kt-red-soft);
+            border-color: var(--kt-red-line);
+            color: var(--kt-red-ink);
+        }
     </style>
+    <link rel="stylesheet" href="/assets/theme.css">
 </head>
 <body>
 
 <nav class="navbar navbar-dark" style="background: linear-gradient(135deg, #4361ee, #3f37c9); box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
     <div class="container-fluid px-4">
         <span class="navbar-brand"><i class="bi bi-camera-video-fill me-2"></i>LiveTalking</span>
-        <div class="d-flex gap-2">
+        <div class="kt-header-actions d-flex gap-2">
             <span class="session-badge disconnected" id="statusBadge"><span class="status-dot off"></span>Disconnected</span>
             <span class="text-white-50 small" id="sessionIdDisplay">SID: -</span>
         </div>

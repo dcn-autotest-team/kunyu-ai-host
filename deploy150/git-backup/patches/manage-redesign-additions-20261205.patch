@@ -1,0 +1,43 @@
+diff --git a/web/manage.html b/web/manage.html
+index 9307d09..2126365 100644
+--- a/web/manage.html
++++ b/web/manage.html
+@@ -2194,6 +2194,9 @@
+                                     <i class="bi bi-search"></i>
+                                     <input type="search" id="voiceSearch" aria-label="搜索音色" placeholder="搜索音色 / 描述" oninput="filterVoices()" autocomplete="off">
+                                 </label>
++                                <a class="btn btn-outline-custom btn-sm" href="/voice_ab.html" target="_blank" title="打开音色 A/B 试听页">
++                                    <i class="bi bi-soundwave"></i> A/B 试听
++                                </a>
+                                 <button class="btn btn-outline-custom btn-sm" onclick="refreshVoices()" title="重新获取音色库">
+                                     <i class="bi bi-arrow-clockwise"></i> 刷新
+                                 </button>
+diff --git a/web/manage.html b/web/manage.html
+index 2126365..0835cd5 100644
+--- a/web/manage.html
++++ b/web/manage.html
+@@ -2502,6 +2502,7 @@
+                                     <button type="button" class="tts-preset" onclick="useSynthPreset('agenda')">会议开场</button>
+                                     <button type="button" class="tts-preset" onclick="useSynthPreset('closing')">结束语</button>
+                                 </div>
++                                <div class="param-hint mt-1">长文本生成可能需要 30–60 秒；会议主持实际只使用短句。</div>
+                             </div>
+ 
+                             <div class="tts-synth-actions">
+@@ -5974,12 +5975,16 @@
+                         if (xVectorOnly) body.x_vector_only_mode = true;
+                     }
+ 
++                    const synthSignal = (typeof AbortSignal !== 'undefined' && AbortSignal.timeout)
++                        ? AbortSignal.timeout(120000)
++                        : undefined;
+                     const resp = await ttsFetch(`${baseUrl}/v1/audio/speech`, {
+                         method: 'POST',
+                         headers: {
+                             'Content-Type': 'application/json',
+                         },
+                         body: JSON.stringify(body),
++                        signal: synthSignal,
+                     });
+ 
+                     if (!resp.ok) {

@@ -5,7 +5,7 @@ import numpy as np
 import azure.cognitiveservices.speech as speechsdk
 
 from utils.logger import logger
-from .base_tts import BaseTTS, State
+from .base_tts import BaseTTS, State, caption_text
 from registry import register
 
 @register("tts", "azuretts")
@@ -110,7 +110,7 @@ class AzureTTS(BaseTTS):
 
             eventpoint = {}
             if self._first:
-                eventpoint = {"status": "start", "text": self._cur_text}
+                eventpoint = {"status": "start", "text": caption_text(self._cur_text, self._cur_textevent)}
                 self._first = False
                 logger.info(f"azure 首块延迟: {time.perf_counter() - self._t_start:.2f}s")
             eventpoint.update(**self._cur_textevent)
@@ -139,7 +139,7 @@ class AzureTTS(BaseTTS):
 
         # 发送结束标记 (与 doubao/omnitts 模式一致)
         if self.state == State.RUNNING:
-            eventpoint = {"status": "end", "text": self._cur_text}
+            eventpoint = {"status": "end", "text": caption_text(self._cur_text, self._cur_textevent)}
             eventpoint.update(**self._cur_textevent)
             self.parent.put_audio_frame(
                 np.zeros(self.chunk, dtype=np.float32), eventpoint

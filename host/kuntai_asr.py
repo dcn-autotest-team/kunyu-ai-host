@@ -25,6 +25,9 @@ PRE_ROLL_FRAMES = 3
 SILENCE_FRAMES = 6          # 600 ms
 MIN_SPEECH_FRAMES = 3       # 300 ms
 MAX_SPEECH_FRAMES = 180     # 18 s
+# 连续说话触发 18s 硬切时，下一段保留尾部一小段音频，避免切点丢字。
+# 0 表示保持旧的硬切行为；默认 0.5s，只影响“说满 18s 仍没有 600ms 停顿”的长句。
+SPLIT_OVERLAP_FRAMES = max(0, int(round(float(os.getenv("HOST_ASR_SPLIT_OVERLAP_SEC", "0.5") or 0.5) * 10)))
 
 # Optional Smart Turn v3.2 integration (default OFF). When HOST_SMART_TURN=1,
 # a pause only ends the utterance if the model says the turn is complete.
@@ -46,6 +49,34 @@ def _fix_name(text: str) -> str:
     for wrong in _NAME_FIXES:
         text = text.replace(wrong, "鲲语")
     return text
+
+
+def _norm_with_map(text: str):
+    """Return (normalized chars, raw index of each normalized char)."""
+    chars, indexes = [], []
+    for i, ch in enumerate(text or ""):
+        if ch.isalnum():
+            chars.append(ch.lower())
+            indexes.append(i)
+    return "".join(chars), indexes
+
+
+def _trim_overlap(previous: str, current: str) -> str:
+    """Remove an exact text overlap at a forced split boundary.
+
+    The ASR may transcribe the carried 0.5s audio at the start of the next
+    utterance; if it exactly repeats the previous tail, trim it so the joined
+    transcript does not duplicate words. Min 2 chars avoids trimming a single
+    accidental character.
+    """
+    prev_norm, _ = _norm_with_map(previous)
+    cur_norm, cur_indexes = _norm_with_map(current)
+    limit = min(len(prev_norm), len(cur_norm), 20)
+    for size in range(limit, 1, -1):
+        if prev_norm[-size:] == cur_norm[:size]:
+            raw_end = cur_indexes[size - 1] + 1
+            return current[raw_end:].lstrip("，。！？、；：,.!?;: \t\r\n")
+    return current
 
 
 def _wav_bytes(pcm: bytes) -> bytes:
@@ -83,10 +114,13 @@ class KuntaiASR:
         self._queue = queue.Queue()
         self._worker = None
         self._pre = []
+        self._pre_limit = max(PRE_ROLL_FRAMES, SPLIT_OVERLAP_FRAMES)
         self._frames = []
         self._speech = False
         self._silence_frames = 0
         self._speech_frames = 0
+        self._last_text = ""
+        self._pending_overlap = False
         self._smart_turn = None
         self._smart_turn_waiting = False
         if _smart_turn_enabled():
@@ -127,7 +161,7 @@ class KuntaiASR:
                 if len(frame) < FRAME_BYTES:
                     frame = frame.ljust(FRAME_BYTES, b"\x00")
                 self._pre.append(frame)
-                if len(self._pre) > PRE_ROLL_FRAMES:
+                if len(self._pre) > self._pre_limit:
                     self._pre.pop(0)
                 rms = _rms(frame)
                 if rms >= VAD_RMS:
@@ -144,7 +178,9 @@ class KuntaiASR:
                         # Speech resumed while waiting for Smart Turn: keep going.
                         self._smart_turn_waiting = False
                     if self._speech_frames >= MAX_SPEECH_FRAMES:
-                        self._flush_locked()
+                        # 硬切不是句末：给下一段带一点尾部音频，避免把切点
+                        # 上的字（如“我们”）丢掉；正常静音 flush 不重叠。
+                        self._flush_locked(overlap=True)
                 elif self._speech:
                     self._frames.append(frame)
                     self._silence_frames += 1
@@ -174,14 +210,18 @@ class KuntaiASR:
         )
         return not complete
 
-    def _flush_locked(self):
+    def _flush_locked(self, overlap=False):
         self._smart_turn_waiting = False
         if not self._speech:
             return
         frames = self._frames
         speech_frames = self._speech_frames
+        pending_overlap = self._pending_overlap
+        carry = (frames[-SPLIT_OVERLAP_FRAMES:]
+                 if overlap and SPLIT_OVERLAP_FRAMES else [])
+        self._pending_overlap = bool(overlap and SPLIT_OVERLAP_FRAMES)
         self._frames = []
-        self._pre = []
+        self._pre = list(carry)
         self._speech = False
         self._silence_frames = 0
         self._speech_frames = 0
@@ -191,10 +231,11 @@ class KuntaiASR:
         pcm = b"".join(frames)
         wav = _wav_bytes(pcm)
         self.sent += 1
-        self._queue.put((wav, len(pcm) / 2 / SAMPLE_RATE))
+        self._queue.put((wav, len(pcm) / 2 / SAMPLE_RATE, pending_overlap))
         logger.info(
-            "[%s] utterance queued: speech=%.1fs audio=%.1fs",
+            "[%s] utterance queued: speech=%.1fs audio=%.1fs overlap=%.1fs",
             self.name, speech_frames / 10.0, len(pcm) / 2 / SAMPLE_RATE,
+            len(carry) / 10.0,
         )
 
     def _transcribe(self, wav: bytes) -> str:
@@ -212,14 +253,19 @@ class KuntaiASR:
             try:
                 if item is None:
                     return
-                wav, audio_sec = item
+                wav, audio_sec, overlap = item
                 t0 = time.perf_counter()
                 text = self._transcribe(wav)
+                if overlap and self._last_text:
+                    # The carried tail is transcribed again at the next split;
+                    # remove the exact duplicate prefix before joining.
+                    text = _trim_overlap(self._last_text, text)
                 if text:
                     logger.info(
                         "[%s] %.3fs audio=%.1fs text=%s",
                         self.name, time.perf_counter() - t0, audio_sec, text,
                     )
+                    self._last_text = text
                     if self.on_final:
                         try:
                             self.on_final(text)

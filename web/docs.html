@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+
+<head>
+    <meta charset="UTF-8">
+    <script src="/assets/theme.js"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>接口与运维速查 · 鲲语</title>
+    <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="/vendor/bootstrap-icons/bootstrap-icons.css">
+    <link rel="icon" href="/assets/kutai-logo.png">
+    <link rel="stylesheet" href="/assets/brand.css">
+    <style>
+        :root {
+            --ink: #18181B;
+            --zinc-700: #3F3F46;
+            --zinc-500: #71717A;
+            --line: #E4E4E7;
+            --bg: #FAFAFA;
+            --red: #D7001B;
+            --red-dark: #B00016;
+        }
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--ink);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+            font-size: 14px;
+            line-height: 1.7;
+        }
+        .docs-topline { height: 3px; background: var(--red); }
+        .docs-header { background: #FFFFFF; border-bottom: 1px solid var(--line); }
+        .docs-header-inner {
+            max-width: 980px; margin: 0 auto; padding: 12px 24px;
+            display: flex; align-items: center; gap: 10px;
+        }
+        .docs-header img { height: 32px; width: auto; display: block; }
+        .docs-header .title { font-size: 13px; font-weight: 650; }
+        .docs-header .links { margin-left: auto; display: flex; gap: 14px; flex-wrap: wrap; }
+        .docs-header .links a { font-size: 12px; color: var(--zinc-500); text-decoration: none; }
+        .docs-header .links a:hover { color: var(--red); }
+        .docs-shell { max-width: 980px; margin: 0 auto; padding: 26px 24px 64px; }
+        h1 { font-size: 22px; font-weight: 700; margin: 0 0 6px; letter-spacing: -.02em; }
+        .lead { color: var(--zinc-500); font-size: 13px; margin: 0 0 22px; }
+        .docs-card {
+            background: #FFFFFF; border: 1px solid var(--line); border-radius: 12px;
+            padding: 20px; margin-bottom: 16px;
+            box-shadow: 0 12px 30px -24px rgba(24, 24, 27, .24);
+        }
+        .docs-card h2 {
+            font-size: 15px; font-weight: 700; margin: 0 0 4px;
+            display: flex; align-items: center; gap: 8px;
+        }
+        .docs-card h2 i { color: var(--red); }
+        .docs-card p { margin: 0 0 12px; font-size: 13px; color: var(--zinc-500); }
+        table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        th, td { padding: 9px 10px; border-bottom: 1px solid #F4F4F5; text-align: left; vertical-align: top; }
+        th { color: var(--zinc-700); font-weight: 600; background: #FAFAFA; white-space: nowrap; }
+        td code { color: var(--red-dark); background: #FAFAFA; padding: 1px 5px; border-radius: 4px; }
+        .table-wrap { overflow-x: auto; }
+        .note {
+            border-left: 3px solid var(--red); background: #FAFAFA;
+            border-radius: 8px; padding: 10px 12px; font-size: 12px; color: var(--zinc-700);
+        }
+        ul { margin: 0; padding-left: 18px; font-size: 13px; color: var(--zinc-700); }
+        li { margin: 4px 0; }
+        li::marker { color: var(--red); }
+        @media (max-width: 767.98px) {
+            .docs-header-inner { flex-wrap: wrap; }
+            .docs-header .links { margin-left: 0; width: 100%; }
+            .docs-shell { padding: 20px 16px 48px; }
+            table { font-size: 12px; }
+            th { white-space: normal; }
+        }
+
+        /* 统一主题：深色覆盖（浅色保留原观感） */
+        html[data-theme="dark"] .docs-topline {
+            background: linear-gradient(90deg, #F02A3A, #B00016 60%, #6E0210);
+        }
+        html[data-theme="dark"] .docs-card h2 i { color: var(--kt-red-ink); }
+        html[data-theme="dark"] .docs-card p { color: var(--kt-text-3); }
+        html[data-theme="dark"] .note {
+            background: var(--kt-surface-2);
+            border-left-color: var(--kt-red-bright);
+            color: var(--kt-text-2);
+        }
+        html[data-theme="dark"] ul { color: var(--kt-text-2); }
+        html[data-theme="dark"] td code,
+        html[data-theme="dark"] li code {
+            background: var(--kt-surface-2);
+            color: var(--kt-red-ink);
+        }
+    </style>
+    <link rel="stylesheet" href="/assets/theme.css">
+</head>
+
+<body>
+    <div class="docs-topline"></div>
+    <header class="docs-header">
+        <div class="docs-header-inner">
+            <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
+            <span class="title">接口与运维速查</span>
+            <nav class="links">
+                <a href="/manage.html#settings">返回设置</a>
+                <a href="/host.html">会议主持</a>
+                <a href="/index.html">返回主页</a>
+            </nav>
+        </div>
+    </header>
+
+    <main class="docs-shell">
+        <h1>接口与运维速查</h1>
+        <p class="lead">本页是设置页「文档 / 接口」的站内说明，只列出只读接口与安全边界；不包含重启、写入或删除操作。</p>
+
+        <section class="docs-card">
+            <h2><i class="bi bi-signpost-split"></i> 常用页面入口</h2>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>页面</th><th>用途</th></tr></thead>
+                    <tbody>
+                        <tr><td><code>/manage.html#settings</code></td><td>演示工具下载、采集链接、运行环境与收音状态</td></tr>
+                        <tr><td><code>/host.html</code></td><td>会议主持；外挂采集使用 <code>/host.html?capture=app</code></td></tr>
+                        <tr><td><code>/index.html</code></td><td>数字人对话主页</td></tr>
+                        <tr><td><code>/assets/downloads/</code></td><td>外挂采集器安装包下载目录（静态只读）</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="docs-card">
+            <h2><i class="bi bi-mic"></i> 采集模式</h2>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>capture</th><th>含义</th><th>说明</th></tr></thead>
+                    <tbody>
+                        <tr><td><code>server</code></td><td>服务端采集</td><td>由服务器本机音频设备收音</td></tr>
+                        <tr><td><code>browser</code></td><td>浏览器采集</td><td>浏览器通过 WebRTC 上传麦克风音频</td></tr>
+                        <tr><td><code>app</code></td><td>外挂采集</td><td>Windows 采集器在本地 AEC/VAD 后通过 WebSocket 推流</td></tr>
+                        <tr><td><code>none</code></td><td>仅播放</td><td>不打开任何麦克风，只播报主持词</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="docs-card">
+            <h2><i class="bi bi-braces"></i> 只读接口</h2>
+            <p>以下接口均为 GET，返回 JSON 或 Markdown；设置页只读取，不提交任何写入请求。</p>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>接口</th><th>用途</th><th>关键字段</th></tr></thead>
+                    <tbody>
+                        <tr>
+                            <td><code>GET /api/host/status</code></td>
+                            <td>采集与主持运行状态</td>
+                            <td><code>capture</code>、<code>mode</code>、<code>running</code>、<code>source_frames</code>、<code>sessionid</code>、<code>source_error</code>、<code>brain.state</code></td>
+                        </tr>
+                        <tr>
+                            <td><code>GET /api/admin/config</code></td>
+                            <td>服务启动时的全局配置快照</td>
+                            <td><code>data.config</code>（模型、端口、TTS 等）</td>
+                        </tr>
+                        <tr>
+                            <td><code>GET /api/admin/sessions</code></td>
+                            <td>活跃数字人会话</td>
+                            <td><code>data.sessions[]</code>、<code>sessionid</code>、<code>speaking</code></td>
+                        </tr>
+                        <tr>
+                            <td><code>GET /api/admin/metrics</code></td>
+                            <td>运行监控指标</td>
+                            <td>服务链路、会议、WebRTC、CPU/内存/磁盘/NPU</td>
+                        </tr>
+                        <tr>
+                            <td><code>GET /api/host/minutes</code></td>
+                            <td>最近一次会议纪要</td>
+                            <td>Markdown 文本</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="docs-card">
+            <h2><i class="bi bi-shield-check"></i> 安全边界</h2>
+            <ul>
+                <li>设置页只读：不提供重启、停止服务、修改 <code>.env</code>/<code>config.yaml</code>、删除文件等按钮。</li>
+                <li>「复制采集页面链接」只写入浏览器剪贴板；失败时会选中链接，可手动复制。</li>
+                <li>「刷新只读信息」只重新发起 GET 请求，不产生任何写操作。</li>
+                <li>状态接口失败时仅显示友好提示与重试入口，不影响下载、复制和其他页面。</li>
+            </ul>
+        </section>
+
+        <section class="docs-card">
+            <h2><i class="bi bi-arrow-repeat"></i> 重启生效项</h2>
+            <ul>
+                <li>修改 <code>config.yaml</code>、模型、端口、TTS 引擎等启动参数后，需要重启服务。</li>
+                <li>修改 <code>BARGEIN_ENABLE</code> 等环境变量后，需要重启服务；本页只读展示，不提供开关。</li>
+                <li>下载采集器安装包、复制采集页面链接即时生效，无需重启。</li>
+                <li>服务重启请由运维按部署手册执行；本页不提供执行入口。</li>
+            </ul>
+        </section>
+    </main>
+</body>
+
+</html>

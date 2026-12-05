@@ -42,13 +42,51 @@ def default_transcript_chars() -> int:
 
 
 def validate_meeting_id(value) -> str:
-    """Return a safe meeting id or raise ValueError."""
+    """Return a safe meeting id or raise ValueError.
+
+    Internal helper: an empty value resolves to "default" for callers that
+    genuinely operate before a meeting exists. HTTP entry points must use
+    ``require_meeting_id`` instead so an empty/absent id is rejected rather
+    than silently falling back to the shared default scope.
+    """
     meeting_id = str(value or "").strip()
     if not meeting_id:
         return "default"
     if not MEETING_ID_RE.fullmatch(meeting_id):
         raise ValueError("meeting_id must be 1-64 chars of letters, digits, _ or -")
     return meeting_id
+
+
+def require_meeting_id(value) -> str:
+    """Return a validated meeting id, raising ValueError if missing/empty.
+
+    Strict entry-point validation for HTTP write routes (upload/manual/rebuild):
+    a missing or empty id must never be coerced into the shared "default"
+    scope, which would pollute meeting-scoped storage.
+    """
+    meeting_id = str(value or "").strip()
+    if not meeting_id:
+        raise ValueError("meeting_id is required")
+    if not MEETING_ID_RE.fullmatch(meeting_id):
+        raise ValueError("meeting_id must be 1-64 chars of letters, digits, _ or -")
+    return meeting_id
+
+
+def meeting_id_scope(value) -> str:
+    """Resolve a read-side meeting id, tagging implicit default scope.
+
+    Returns one of:
+      - the validated meeting id (as-is when provided),
+      - "default" when the id is absent/empty (legacy shared scope),
+    Callers SHOULD surface whether the scope was implicit so responses are
+    never silently shared. Raises ValueError if a non-empty id is malformed.
+    """
+    raw = str(value or "").strip()
+    if not raw:
+        return "default"
+    if not MEETING_ID_RE.fullmatch(raw):
+        raise ValueError("meeting_id must be 1-64 chars of letters, digits, _ or -")
+    return raw
 
 
 @dataclass

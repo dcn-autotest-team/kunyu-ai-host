@@ -1,6 +1,7 @@
 <!DOCTYPE html>
-<html lang="zh-CN"><head>
+<html lang="zh-CN" data-theme="dark"><head>
     <meta charset="UTF-8">
+    <script src="/assets/theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>鲲语 · AI 会议主持 | 神州鲲泰 FDE</title>
     <link rel="icon" href="/assets/kutai-logo.png">
@@ -193,6 +194,19 @@
             color: var(--zinc-400); font-size: 12px; pointer-events: none;
         }
         .video-empty.hide { display: none; }
+        /* 待机品牌字标：监视器底色两种主题都保持深色，字号/布局共用 */
+        .brand-standby { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+        .brand-standby-logo { height: clamp(34px, 4vw, 52px); width: auto; opacity: .96; }
+        .brand-standby-slogan {
+            font-size: clamp(16px, 1.9vw, 26px);
+            letter-spacing: .26em; color: #E9EAEE; font-weight: 600; text-indent: .26em;
+        }
+        .brand-standby-sub { font-size: 10px; letter-spacing: .22em; color: #666B75; }
+        .brand-standby-hint {
+            margin-top: 22px; font-size: 12px; color: #8E939D;
+            border: 1px solid rgba(255, 255, 255, .10); border-radius: 999px;
+            padding: 7px 16px; background: rgba(255, 255, 255, .03);
+        }
         /* ── 数字人连接等待动效（与 host.html 同一套） ───────── */
         .kt-video-frame { position: relative; }
         #video {
@@ -317,7 +331,166 @@
         .advanced-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
         .advanced-panel { margin-top: 10px; padding-top: 12px; border-top: 1px dashed var(--zinc-200); }
         .advanced-panel .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .advanced-sub { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--zinc-200); }
+        .advanced-sub-head { font-size: 12px; font-weight: 600; color: var(--zinc-600); margin-bottom: 8px; }
+        .advanced-sub-note { margin-left: 6px; font-weight: 400; color: var(--zinc-400); }
 
+        /* 画面内字幕：会议直播 lower-third —— 底部低栏、白字、克制半透明底 */
+        .video-caption {
+            position: absolute; left: 0; right: 0; bottom: 18px;
+            display: flex; flex-direction: column; align-items: center; gap: 3px;
+            padding: 0 32px; pointer-events: none;
+            opacity: 0; transition: opacity .18s ease;
+        }
+        .video-caption.show { opacity: 1; }
+        .vc-line {
+            max-width: min(88%, 28em); padding: 7px 16px 8px; border-radius: 6px;
+            background: rgba(12, 13, 15, .62); color: #F5F6F7;
+            text-align: center; font-size: var(--vc-font); line-height: 1.62;
+            font-weight: 400; letter-spacing: .02em; word-break: break-word;
+            white-space: pre-line;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, .35);
+            -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+        }
+        .vc-speaker {
+            display: inline; margin-right: 8px;
+            font-size: .78em; font-weight: 500; letter-spacing: .06em;
+            color: rgba(255, 255, 255, .58);
+        }
+        .vc-partial {
+            max-width: 82%; color: rgba(255, 255, 255, .48);
+            font-size: clamp(11px, .95vw, 13px); line-height: 1.5;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, .4);
+        }
+        .sr-only {
+            position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+            overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+        }
+
+        /* ── 字幕显示设置（Zoom 式：只影响本机画面字幕） ── */
+        .video-caption { --vc-font: clamp(14px, 1.25vw, 18px); }
+        .video-caption.caption-size-small { --vc-font: clamp(12px, 1.05vw, 15px); }
+        .video-caption.caption-size-large { --vc-font: clamp(17px, 1.55vw, 22px); }
+        .video-caption.caption-theme-yellow .vc-line { color: #FFE27A; }
+        .video-caption.caption-theme-yellow .vc-speaker { color: rgba(255, 226, 122, .62); }
+        .video-caption.caption-theme-light .vc-line {
+            background: rgba(248, 249, 251, .94); color: #101114;
+            border: 1px solid rgba(16, 17, 20, .12); text-shadow: none;
+        }
+        .video-caption.caption-theme-light .vc-speaker { color: rgba(16, 17, 20, .55); }
+        .console-bar { position: relative; }
+        .caption-settings {
+            position: absolute; right: 0; bottom: calc(100% + 10px); z-index: 40;
+            width: 286px; padding: 14px 16px 12px;
+            background: #FFFFFF; border: 1px solid var(--zinc-200); border-radius: 12px;
+            box-shadow: 0 18px 50px -24px rgba(24, 24, 27, .42);
+        }
+        .caption-settings[hidden] { display: none; }
+        .caption-settings h3 {
+            margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--ink);
+        }
+        .caption-settings .cs-row {
+            display: flex; align-items: center; justify-content: space-between;
+            gap: 12px; margin-top: 10px; font-size: 12px; color: var(--zinc-700);
+        }
+        .caption-settings .cs-row select { min-width: 128px; padding: 5px 8px; }
+        .caption-settings .cs-note {
+            margin: 10px 0 0; font-size: 11px; line-height: 1.5; color: var(--zinc-500);
+        }
+
+        /* ── 完整字幕抽屉（飞书式：搜索 / 按发言人筛选 / 复制） ── */
+        .caption-drawer {
+            position: fixed; top: 0; right: 0; bottom: 0; z-index: 60;
+            width: min(430px, 94vw); display: flex; flex-direction: column;
+            background: #FFFFFF; border-left: 1px solid var(--zinc-200);
+            box-shadow: -28px 0 70px -36px rgba(9, 10, 12, .48);
+            transform: translateX(102%); transition: transform .22s ease;
+        }
+        .caption-drawer.open { transform: none; }
+        .caption-drawer-backdrop {
+            position: fixed; inset: 0; z-index: 55; background: rgba(9, 10, 12, .40);
+            opacity: 0; pointer-events: none; transition: opacity .2s ease;
+        }
+        .caption-drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+        .caption-drawer-head {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 16px 18px 12px; border-bottom: 1px solid var(--zinc-200);
+        }
+        .cd-title { font-size: 14px; font-weight: 600; color: var(--ink); }
+        .cd-count { margin-left: 8px; font-size: 11px; font-weight: 400; color: var(--zinc-400); }
+        .cd-close {
+            width: 28px; height: 28px; border: 1px solid var(--zinc-200); border-radius: 8px;
+            background: #FFF; color: var(--zinc-500); font-size: 18px; line-height: 1;
+            cursor: pointer;
+        }
+        .caption-drawer-tools {
+            display: flex; gap: 8px; padding: 12px 18px 0;
+        }
+        #captionSearch {
+            flex: 1; min-width: 0; height: 32px; padding: 0 10px;
+            border: 1px solid var(--zinc-200); border-radius: 8px;
+            background: var(--zinc-50); color: var(--ink); font-size: 12px;
+        }
+        #captionSpeakerFilter {
+            width: 118px; height: 32px; padding: 0 6px;
+            border: 1px solid var(--zinc-200); border-radius: 8px;
+            background: #FFF; color: var(--zinc-700); font-size: 12px;
+        }
+        .cd-actions {
+            display: flex; gap: 14px; padding: 8px 18px 10px;
+            border-bottom: 1px solid var(--zinc-100);
+        }
+        .cd-link {
+            border: 0; background: none; padding: 0; cursor: pointer;
+            font-size: 11px; color: var(--zinc-500);
+        }
+        .cd-link:hover { color: var(--zinc-700); text-decoration: underline; }
+        .caption-list {
+            flex: 1; min-height: 0; overflow-y: auto; padding: 6px 18px 18px;
+        }
+        .cd-item { padding: 10px 0 11px; border-bottom: 1px solid var(--zinc-100); }
+        .cd-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+        .cd-speaker {
+            display: inline-flex; align-items: center; gap: 5px;
+            max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+            font-size: 11px; font-weight: 500; color: var(--zinc-700);
+        }
+        .cd-speaker::before {
+            content: ""; width: 6px; height: 6px; border-radius: 50%;
+            background: var(--cd-color, var(--red)); flex: none;
+        }
+        .cd-meta time { font-size: 10px; color: var(--zinc-400); font-variant-numeric: tabular-nums; }
+        .cd-copy {
+            margin-left: auto; border: 0; background: none; cursor: pointer;
+            font-size: 10px; color: var(--zinc-400);
+        }
+        .cd-copy:hover { color: var(--zinc-700); }
+        .cd-text { font-size: 13px; line-height: 1.6; color: var(--zinc-700); word-break: break-word; }
+        .cd-text mark { background: #FFF1A8; color: inherit; padding: 0 1px; border-radius: 2px; }
+        .caption-empty {
+            padding: 46px 24px; text-align: center; font-size: 12px; line-height: 1.7; color: var(--zinc-400);
+        }
+        @media (max-width: 640px) {
+            .caption-drawer { width: 100vw; }
+            .caption-drawer-tools { flex-wrap: wrap; }
+            #captionSpeakerFilter { width: 100%; }
+        }
+        /* 录制收尾轻提示：贴画面上沿，避开底部字幕，2.6s 后淡出 */
+        .rec-toast {
+            position: absolute; top: 14px; left: 50%;
+            transform: translate(-50%, -8px);
+            max-width: min(88%, 640px);
+            padding: 7px 14px; border-radius: 999px;
+            background: rgba(8, 9, 12, .82);
+            border: 1px solid rgba(126, 226, 168, .32);
+            box-shadow: 0 10px 28px rgba(0, 0, 0, .32);
+            color: #E7F8ED; font-size: 12px; line-height: 1.5;
+            letter-spacing: .02em; text-align: center;
+            opacity: 0; pointer-events: none; z-index: 4;
+            transition: opacity .35s ease, transform .35s ease;
+        }
+        .rec-toast.show { opacity: 1; transform: translate(-50%, 0); }
+        .rec-toast .rec-toast-size { color: #A7E8BE; font-variant-numeric: tabular-nums; }
         /* 实时字幕：host 同款单槽位——final 常驻一行、partial 灰一行、说完 3 秒消隐 */
         .subtitle-list {
             min-height: 132px; display: flex; flex-direction: column;
@@ -365,6 +538,8 @@
         }
         .switch input:checked::after { transform: translateX(12px); }
         .text-controls .btn-primary-custom, .text-controls .btn-outline-custom { margin-left: 0; }
+        .text-controls .select { min-width: 112px; }
+        .text-controls .switch span { color: #C7CAD1; }
         .text-controls .spacer { margin-left: auto; }
 
         /* 语音输入：点一下说话，再点一下结束识别，识别结果直接进输入框 */
@@ -486,11 +661,11 @@
         }
         .bigscreen-caption {
             position: absolute; left: 50%; bottom: clamp(8px, 1.5vw, 20px);
-            transform: translateX(-50%); max-width: min(980px, 82%);
+            transform: translateX(-50%); max-width: min(34em, 82%);
             background: rgba(0,0,0,.66); backdrop-filter: blur(8px);
             border-left: 3px solid #D7001B; border-radius: 4px;
             padding: 10px 16px; font-size: clamp(15px, 1.4vw, 22px); line-height: 1.5;
-            color: #FFFFFF; display: none; white-space: pre-wrap; z-index: 2;
+            color: #FFFFFF; display: none; white-space: pre-line; z-index: 2;
         }
         .bigscreen-caption.show { display: block; }
         .bigscreen-bottom {
@@ -499,6 +674,8 @@
             padding-top: clamp(10px, 1.4vw, 18px);
         }
         .bigscreen-eyebrow { font-size: 10px; letter-spacing: .18em; color: #A1A1AA; margin-bottom: 6px; }
+        .bigscreen-eyebrow span { display: block; }
+        .bigscreen-eyebrow span + span { margin-top: 3px; color: #71717A; letter-spacing: .24em; }
         .bigscreen-title { font-size: clamp(20px, 2.6vw, 36px); font-weight: 700; letter-spacing: -.02em; }
         .bigscreen-meta { display: flex; align-items: center; gap: clamp(14px, 2vw, 28px); }
         .bigscreen-clock { text-align: right; }
@@ -515,7 +692,388 @@
             .bigscreen-bottom { flex-direction: column; align-items: flex-start; }
             .bigscreen-meta { width: 100%; justify-content: space-between; }
         }
+        /* ── 演播台：监视器 + 导播条 ───────────────────────── */
+        .studio-card .card-body { padding-top: 14px; }
+        .stage-monitor {
+            border-radius: 14px; overflow: hidden;
+            background: #0A0A0B; border: 1px solid #23242A;
+            box-shadow: 0 18px 44px rgba(9, 11, 16, .16);
+        }
+        .monitor-topbar {
+            display: flex; align-items: center; gap: 12px;
+            height: 34px; padding: 0 14px;
+            background: linear-gradient(180deg, #16171B, #0F1013);
+            border-bottom: 1px solid rgba(255,255,255,.05);
+            color: #9CA3AF; font-size: 11px; letter-spacing: .1em;
+        }
+        .monitor-live { display: inline-flex; align-items: center; gap: 7px; color: #9CA3AF; white-space: nowrap; }
+        .monitor-dot { width: 7px; height: 7px; border-radius: 50%; background: #52525B; display: inline-block; }
+        .monitor-live.is-live { color: #F4F4F5; }
+        .monitor-live.is-live .monitor-dot { background: #E11D2E; animation: monitor-pulse 1.8s ease-out infinite; }
+        .monitor-live.is-wait .monitor-dot { background: #F59E0B; animation: monitor-pulse 1.2s ease-out infinite; }
+        @keyframes monitor-pulse {
+            0% { box-shadow: 0 0 0 0 rgba(225,29,46,.5); }
+            70% { box-shadow: 0 0 0 7px rgba(225,29,46,0); }
+            100% { box-shadow: 0 0 0 0 rgba(225,29,46,0); }
+        }
+        .monitor-brand { color: #6B7280; letter-spacing: .24em; font-size: 10px; }
+        .monitor-clock { margin-left: auto; color: #A1A1AA; font-variant-numeric: tabular-nums; letter-spacing: .08em; }
+        .stage-monitor .kt-video-frame { border-radius: 0; }
+        .stage-monitor .video-empty { border: 0; border-radius: 0; flex-direction: column; gap: 0; }
+        .stage-monitor #video { border: 0; border-radius: 0; background: #050506; }
+        .console-bar {
+            display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+            margin-top: 10px; padding: 10px 12px;
+            background: #17181C; border: 1px solid #26272C; border-radius: 10px;
+        }
+        .console-field { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+        .console-label { color: #8B8D94; font-size: 11px; letter-spacing: .08em; }
+        .console-select {
+            background: #101114; color: #E4E4E7; border: 1px solid #2E3036;
+            border-radius: 7px; padding: 6px 26px 6px 10px; font-size: 12px;
+            max-width: 190px; cursor: pointer;
+        }
+        .console-select:focus { outline: none; border-color: #D7001B; }
+        .console-btn {
+            display: inline-flex; align-items: center; gap: 6px;
+            background: transparent; border: 1px solid #35373D; color: #D4D4D8;
+            border-radius: 7px; padding: 6px 12px; font-size: 12px; font-weight: 500;
+            cursor: pointer; transition: border-color .15s ease, background .15s ease, color .15s ease;
+        }
+        .console-btn:hover { border-color: #D7001B; color: #FFFFFF; background: rgba(215,0,27,.08); }
+        .console-btn:disabled { opacity: .45; cursor: not-allowed; }
+        .console-btn:disabled:hover { border-color: #35373D; color: #D4D4D8; background: transparent; }
+        .console-primary { background: #D7001B; border-color: #D7001B; color: #FFFFFF; }
+        .console-primary:hover { background: #B80016; border-color: #B80016; color: #FFFFFF; }
+        .console-danger { background: rgba(215,0,27,.10); border-color: #D7001B; color: #FFB9C1; }
+        .console-danger.is-cancel { background: transparent; border-color: #6B7280; color: #D4D4D8; }
+        .console-rec::before {
+            content: ''; width: 7px; height: 7px; border-radius: 50%;
+            background: #71717A; transition: background .15s ease;
+        }
+        .console-rec.is-rec { border-color: #E11D2E; color: #FFC9CF; background: rgba(225,29,46,.10); }
+        .console-rec.is-rec::before { background: #E11D2E; animation: monitor-pulse 1.8s ease-out infinite; }
+        .console-divider { width: 1px; height: 18px; background: #2E3036; margin: 0 4px; }
+        .console-spacer { flex: 1 1 auto; }
+        .console-ghost { border-style: dashed; border-color: #3F4147; color: #A1A1AA; }
+        .console-ghost svg { width: 12px; height: 12px; transition: transform .15s ease; }
+        .console-ghost[aria-expanded="true"] svg { transform: rotate(180deg); }
+        .console-hint { margin: 8px 2px 0; font-size: 12px; color: var(--zinc-400); line-height: 1.6; }
+        .console-hint:empty { display: none; }
+        .studio-card .advanced-panel { margin-top: 10px; }
+        /* ── 编导台 ─────────────────────────────────────────── */
+        .director-tabs { display: flex; gap: 2px; padding: 0 18px; border-bottom: 1px solid var(--zinc-100); }
+        .director-tab {
+            appearance: none; background: none; border: 0; cursor: pointer;
+            padding: 11px 14px 10px; margin-bottom: -1px;
+            border-bottom: 2px solid transparent;
+            font-size: 13px; font-weight: 500; color: var(--zinc-500); transition: color .15s ease, border-color .15s ease;
+        }
+        .director-tab:hover { color: var(--zinc-900); }
+        .director-tab.is-active { color: var(--zinc-900); font-weight: 600; border-bottom-color: var(--red); }
+        .director-body { padding-top: 14px; }
+        .status-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }
+        .status-item {
+            display: flex; align-items: center; justify-content: space-between; gap: 10px;
+            padding: 9px 2px; border-bottom: 1px dashed var(--zinc-100);
+            font-size: 12px;
+        }
+        .status-item:nth-last-child(-n+2) { border-bottom: 0; }
+        .status-label { color: var(--zinc-400); }
+        .status-value { color: var(--zinc-800); font-weight: 500; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .status-value.is-live { color: #C8102E; }
+        @media (max-width: 720px) {
+            .console-bar { gap: 6px; }
+            .console-select { max-width: 140px; }
+            .monitor-brand { display: none; }
+        }
+        /* ════════════════════════════════════════════════════════
+           演播室深色主题：统一底色 / 玻璃面板 / 克制的红色点缀
+           ════════════════════════════════════════════════════════ */
+        html[data-theme="dark"] body {
+            background:
+                radial-gradient(1100px 620px at 10% -12%, rgba(225, 29, 46, .13), transparent 62%),
+                radial-gradient(900px 560px at 105% 4%, rgba(64, 92, 160, .10), transparent 58%),
+                #08090C;
+            background-attachment: fixed;
+            color: #E8E9EC;
+        }
+        html[data-theme="dark"] .topline { height: 2px; background: linear-gradient(90deg, #F02A3A, #B00016 60%, #6E0210); }
+
+        /* ── 顶栏 ── */
+        html[data-theme="dark"] .site-header {
+            background: rgba(9, 10, 13, .72);
+            border-bottom: 1px solid rgba(255, 255, 255, .07);
+            backdrop-filter: blur(18px) saturate(1.15);
+            -webkit-backdrop-filter: blur(18px) saturate(1.15);
+        }
+        html[data-theme="dark"] .header-inner { padding: 10px 28px; }
+        html[data-theme="dark"] .brand img { height: 34px; }
+        html[data-theme="dark"] .brand-divider { background: rgba(255, 255, 255, .14); }
+        html[data-theme="dark"] .brand-product { color: #9AA0AA; }
+        html[data-theme="dark"] .nav-trigger { color: #C7CAD1; }
+        html[data-theme="dark"] .nav-trigger:hover, html[data-theme="dark"] .nav-trigger[aria-expanded="true"] { color: #FFFFFF; }
+        html[data-theme="dark"] .nav-dropdown {
+            background: #14161B; border-color: rgba(255, 255, 255, .10);
+            box-shadow: 0 28px 60px rgba(0, 0, 0, .55);
+        }
+        html[data-theme="dark"] .nav-dropdown a { color: #E8E9EC; }
+        html[data-theme="dark"] .nav-dropdown a:hover, html[data-theme="dark"] .nav-dropdown a:focus-visible { background: rgba(225, 29, 46, .12); color: #FFFFFF; }
+        html[data-theme="dark"] .nav-dropdown a small { color: #8A8F99; }
+        html[data-theme="dark"] .session-badge {
+            background: rgba(255, 255, 255, .05); border-color: rgba(255, 255, 255, .12); color: #C7CAD1;
+        }
+        html[data-theme="dark"] .session-badge.connected { border-color: rgba(225, 29, 46, .45); background: rgba(225, 29, 46, .10); color: #FFFFFF; }
+        html[data-theme="dark"] .session-badge.disconnected { border-color: rgba(255, 255, 255, .12); background: transparent; color: #9AA0AA; }
+        html[data-theme="dark"] .session-badge.connecting { border-color: rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .04); color: #A6ABB4; }
+        html[data-theme="dark"] .status-dot.on { background: #E11D2E; box-shadow: 0 0 10px rgba(225, 29, 46, .65); }
+        html[data-theme="dark"] .status-dot.off { background: #6B7280; }
+        html[data-theme="dark"] .status-dot.wait { background: #F59E0B; }
+        html[data-theme="dark"] .sid { color: #6E7480; }
+
+        /* ── 标题区 ── */
+        html[data-theme="dark"] .page { padding: 24px 28px 0; }
+        html[data-theme="dark"] .hero { margin-bottom: 18px; }
+        html[data-theme="dark"] .eyebrow { color: #F02A3A; letter-spacing: .2em; }
+        html[data-theme="dark"] .hero h1 { color: #F5F6F8; font-size: 24px; letter-spacing: -.03em; }
+        html[data-theme="dark"] .lead { color: #8E939D; }
+        html[data-theme="dark"] .pill {
+            background: rgba(255, 255, 255, .04); border-color: rgba(255, 255, 255, .10); color: #9AA0AA;
+        }
+
+        /* ── 通用按钮 ── */
+        html[data-theme="dark"] .btn-outline-custom {
+            background: rgba(255, 255, 255, .04); color: #C9CCD2; border-color: rgba(255, 255, 255, .12);
+        }
+        html[data-theme="dark"] .btn-outline-custom:hover { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .24); color: #FFFFFF; }
+        html[data-theme="dark"] .btn-primary-custom {
+            background: linear-gradient(180deg, #E42535, #C00D1E);
+            border: 1px solid rgba(255, 255, 255, .12);
+            box-shadow: 0 8px 22px -10px rgba(225, 29, 46, .65), inset 0 1px 0 rgba(255, 255, 255, .14);
+        }
+        html[data-theme="dark"] .btn-primary-custom:hover { background: linear-gradient(180deg, #F03444, #D21426); border-color: rgba(255, 255, 255, .18); }
+        html[data-theme="dark"] .btn-danger-custom {
+            background: rgba(225, 29, 46, .16); border: 1px solid rgba(225, 29, 46, .55); color: #FF9AA5;
+            box-shadow: none;
+        }
+        html[data-theme="dark"] .btn-danger-custom:hover { background: rgba(225, 29, 46, .26); border-color: rgba(225, 29, 46, .8); color: #FFC9CF; }
+
+        /* ── 玻璃卡片 ── */
+        html[data-theme="dark"] .card {
+            background: linear-gradient(180deg, rgba(255, 255, 255, .045), rgba(255, 255, 255, .018));
+            border: 1px solid rgba(255, 255, 255, .08);
+            border-radius: 18px;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 28px 70px -38px rgba(0, 0, 0, .85);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+        }
+        html[data-theme="dark"] .card-head {
+            border-bottom: 1px solid rgba(255, 255, 255, .07);
+            color: #EDEEF1; font-size: 12px; letter-spacing: .03em;
+        }
+        html[data-theme="dark"] .card-head svg { color: #F02A3A; }
+        html[data-theme="dark"] .head-note { color: #6E7480; }
+        html[data-theme="dark"] .card-body { padding: 18px; }
+
+        /* ── 表单控件 ── */
+        html[data-theme="dark"] .field label { color: #8E939D; }
+        html[data-theme="dark"] .input, html[data-theme="dark"] .textarea, html[data-theme="dark"] .select {
+            background-color: rgba(255, 255, 255, .055);
+            border-color: rgba(255, 255, 255, .11);
+            color: #F2F3F5;
+        }
+        html[data-theme="dark"] ::placeholder { color: #6E7480; }
+        html[data-theme="dark"] .input:focus, html[data-theme="dark"] .textarea:focus, html[data-theme="dark"] .select:focus {
+            border-color: #E11D2E;
+            box-shadow: 0 0 0 3px rgba(225, 29, 46, .16);
+            background-color: rgba(255, 255, 255, .075);
+        }
+        html[data-theme="dark"] .select {
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23A1A1AA' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 10px center;
+            background-size: 12px;
+        }
+        html[data-theme="dark"] select option { background-color: #14161B; color: #E8E9EC; }
+        html[data-theme="dark"] .file-input { color: #C9CCD2; font-size: 12px; }
+        html[data-theme="dark"] .file-input::file-selector-button {
+            background: rgba(255, 255, 255, .06); color: #E8E9EC;
+            border: 1px solid rgba(255, 255, 255, .12); border-radius: 8px;
+            padding: 6px 12px; margin-right: 10px; cursor: pointer;
+        }
+        html[data-theme="dark"] .file-input::file-selector-button:hover { border-color: rgba(255, 255, 255, .24); }
+        html[data-theme="dark"] .switch span { color: #C7CAD1; }
+        html[data-theme="dark"] .switch input { background: rgba(255, 255, 255, .12); }
+        html[data-theme="dark"] .switch input:checked { background: #D7001B; }
+        html[data-theme="dark"] .voice-status { color: #9AA0AA; }
+        html[data-theme="dark"] .voice-meter i { background: rgba(255, 255, 255, .10); }
+        html[data-theme="dark"] .voice-meter i.on { background: #F02A3A; }
+        html[data-theme="dark"] .preset-label { color: #6E7480; }
+        html[data-theme="dark"] .preset-chip {
+            background: rgba(255, 255, 255, .04); border-color: rgba(255, 255, 255, .10); color: #C7CAD1;
+        }
+        html[data-theme="dark"] .preset-chip:hover { border-color: rgba(225, 29, 46, .55); color: #FFFFFF; background: rgba(225, 29, 46, .10); }
+        html[data-theme="dark"] .preset-chip.is-active { border-color: #E11D2E; color: #FFFFFF; background: rgba(225, 29, 46, .16); }
+        html[data-theme="dark"] .hint, html[data-theme="dark"] .hint-block, html[data-theme="dark"] .console-hint { color: #7C818C; }
+        html[data-theme="dark"] .error-box {
+            background: rgba(225, 29, 46, .10); border-color: rgba(225, 29, 46, .38); color: #FFB9C1;
+        }
+        html[data-theme="dark"] .advanced-panel { border-top-color: rgba(255, 255, 255, .10); }
+        html[data-theme="dark"] .advanced-sub { border-top-color: rgba(255, 255, 255, .10); }
+        html[data-theme="dark"] .advanced-sub-head { color: #A6ABB4; }
+        html[data-theme="dark"] .advanced-sub-note { color: #6E7480; }
+
+        /* ── 监视器与字幕 ── */
+        html[data-theme="dark"] .stage-monitor {
+            border: 1px solid rgba(255, 255, 255, .10);
+            border-radius: 18px;
+            background: #0A0B0E;
+            box-shadow: 0 34px 90px -32px rgba(0, 0, 0, .9), inset 0 1px 0 rgba(255, 255, 255, .05);
+        }
+        html[data-theme="dark"] .monitor-topbar {
+            height: 38px;
+            background: linear-gradient(180deg, rgba(255, 255, 255, .055), rgba(255, 255, 255, .015));
+            border-bottom: 1px solid rgba(255, 255, 255, .06);
+            color: #8E939D;
+            letter-spacing: .12em;
+        }
+        html[data-theme="dark"] .monitor-brand { color: #5F646E; letter-spacing: .3em; }
+        html[data-theme="dark"] .monitor-rec {
+            display: inline-flex; align-items: center; gap: 7px;
+            color: #FFC9CF; font-size: 10px; letter-spacing: .14em;
+            background: rgba(225, 29, 46, .14); border: 1px solid rgba(225, 29, 46, .45);
+            border-radius: 999px; padding: 3px 10px;
+        }
+        html[data-theme="dark"] .monitor-rec::before {
+            content: ''; width: 6px; height: 6px; border-radius: 50%;
+            background: #E11D2E; animation: monitor-pulse 1.8s ease-out infinite;
+        }
+        html[data-theme="dark"] .monitor-notice {
+            margin-left: 10px; font-size: 10px; letter-spacing: .12em; color: #7EE2A8;
+            opacity: 0; transition: opacity .25s ease;
+        }
+        html[data-theme="dark"] .monitor-notice.show { opacity: 1; }
+        html[data-theme="dark"] .monitor-clock { color: #B9BDC4; }
+        html[data-theme="dark"] .monitor-live.is-live { color: #FFFFFF; }
+        html[data-theme="dark"] .monitor-live.is-wait { color: #D8DAE0; }
+        html[data-theme="dark"] .stage-monitor .video-empty {
+            color: #7C818C;
+            flex-direction: column; gap: 0;
+            background:
+                radial-gradient(560px 260px at 50% 32%, rgba(225, 29, 46, .10), transparent 72%),
+                repeating-linear-gradient(90deg, rgba(255, 255, 255, .028) 0 1px, transparent 1px 72px),
+                linear-gradient(180deg, #0C0E13, #070809);
+        }
+        html[data-theme="dark"] .brand-standby { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+        html[data-theme="dark"] .brand-standby-logo { height: clamp(34px, 4vw, 52px); width: auto; opacity: .96; }
+        html[data-theme="dark"] .brand-standby-slogan {
+            font-size: clamp(16px, 1.9vw, 26px);
+            letter-spacing: .26em; color: #E9EAEE; font-weight: 600; text-indent: .26em;
+        }
+        html[data-theme="dark"] .brand-standby-sub { font-size: 10px; letter-spacing: .22em; color: #666B75; }
+        html[data-theme="dark"] .brand-standby-hint {
+            margin-top: 22px; font-size: 12px; color: #8E939D;
+            border: 1px solid rgba(255, 255, 255, .10); border-radius: 999px;
+            padding: 7px 16px; background: rgba(255, 255, 255, .03);
+        }
+        html[data-theme="dark"] .stage-monitor #video { background: #050506; }
+        html[data-theme="dark"] .video-caption { bottom: 22px; }
+        html[data-theme="dark"] .vc-line {
+            background: rgba(8, 9, 12, .66);
+            border: 1px solid rgba(255, 255, 255, .06);
+            border-radius: 10px;
+            color: #F4F5F7;
+            font-size: var(--vc-font);
+            box-shadow: 0 10px 26px rgba(0, 0, 0, .35);
+        }
+        html[data-theme="dark"] .vc-speaker { color: rgba(255, 255, 255, .52); }
+        html[data-theme="dark"] .vc-partial { color: rgba(255, 255, 255, .42); }
+
+        /* ── 导播条 ── */
+        html[data-theme="dark"] .console-bar {
+            margin-top: 12px;
+            background: rgba(255, 255, 255, .045);
+            border: 1px solid rgba(255, 255, 255, .10);
+            border-radius: 14px;
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), 0 18px 44px -28px rgba(0, 0, 0, .8);
+        }
+        html[data-theme="dark"] .console-label { color: #8E939D; }
+        html[data-theme="dark"] .console-select {
+            background-color: rgba(255, 255, 255, .06);
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23A1A1AA' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 10px center;
+            background-size: 12px;
+            border-color: rgba(255, 255, 255, .12);
+            color: #ECEDF0;
+        }
+        html[data-theme="dark"] .console-select:focus { border-color: #E11D2E; box-shadow: 0 0 0 3px rgba(225, 29, 46, .16); }
+        html[data-theme="dark"] .console-btn { border-color: rgba(255, 255, 255, .13); color: #C9CCD2; }
+        html[data-theme="dark"] .console-btn:hover { border-color: rgba(225, 29, 46, .6); color: #FFFFFF; background: rgba(225, 29, 46, .10); }
+        html[data-theme="dark"] .console-primary {
+            background: linear-gradient(180deg, #E42535, #C00D1E);
+            border-color: rgba(255, 255, 255, .14);
+            color: #FFFFFF;
+            box-shadow: 0 8px 18px -8px rgba(225, 29, 46, .6);
+        }
+        html[data-theme="dark"] .console-primary:hover { background: linear-gradient(180deg, #F03444, #D21426); }
+        html[data-theme="dark"] .console-ghost { border-style: dashed; border-color: rgba(255, 255, 255, .16); color: #8E939D; }
+        html[data-theme="dark"] .console-divider { background: rgba(255, 255, 255, .12); }
+        html[data-theme="dark"] .console-rec.is-rec { border-color: rgba(225, 29, 46, .7); color: #FFC9CF; background: rgba(225, 29, 46, .14); }
+
+        /* ── 编导台 ── */
+        html[data-theme="dark"] .director-tabs { padding: 12px 16px 0; border-bottom: 0; gap: 6px; }
+        html[data-theme="dark"] .director-tab {
+            border-bottom: 0; border-radius: 10px;
+            padding: 8px 14px;
+            background: rgba(255, 255, 255, .04);
+            color: #8E939D;
+        }
+        html[data-theme="dark"] .director-tab:hover { color: #FFFFFF; background: rgba(255, 255, 255, .07); }
+        html[data-theme="dark"] .director-tab.is-active {
+            color: #FFFFFF; background: rgba(225, 29, 46, .16);
+            box-shadow: inset 0 0 0 1px rgba(225, 29, 46, .38);
+        }
+        html[data-theme="dark"] .director-body { margin-top: 12px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, .06); }
+
+        /* ── 播控状态 ── */
+        html[data-theme="dark"] .status-label { color: #8E939D; }
+        html[data-theme="dark"] .status-value { color: #ECEDF0; }
+        html[data-theme="dark"] .status-value.is-live { color: #FF6B78; }
+        html[data-theme="dark"] .status-item { border-bottom-color: rgba(255, 255, 255, .07); }
+        html[data-theme="dark"] .status-brand {
+            margin-top: 12px; padding-top: 11px;
+            border-top: 1px solid rgba(255, 255, 255, .07);
+            font-size: 10px; letter-spacing: .16em; color: #62676F; text-align: center;
+        }
+
+        /* ── 页脚 ── */
+        html[data-theme="dark"] .footer {
+            border-top: 1px solid rgba(255, 255, 255, .06);
+            color: #5E636D;
+        }
+
+        /* ── 深色兜底：页面自有的浅色弹出层（theme.css 未覆盖） ── */
+        html[data-theme="dark"] .caption-settings,
+        html[data-theme="dark"] .caption-drawer {
+            background: var(--kt-surface-solid);
+            border-color: var(--kt-border);
+            box-shadow: var(--kt-shadow-pop);
+        }
+        html[data-theme="dark"] .cd-close,
+        html[data-theme="dark"] #captionSpeakerFilter {
+            background: var(--kt-surface-2);
+            border-color: var(--kt-border);
+            color: var(--kt-text-2);
+        }
+        html[data-theme="dark"] .cd-text mark {
+            background: var(--kt-warning);
+            color: #18181B;
+        }
     </style>
+    <link rel="stylesheet" href="/assets/theme.css">
 </head>
 <body>
 <div class="topline"></div>
@@ -523,7 +1081,7 @@
 <header class="site-header">
     <div class="header-inner">
         <a class="brand" href="/index.html" aria-label="神州鲲泰">
-            <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
+            <img src="/assets/kutai-logo-white.png" alt="神州鲲泰 KUTAI">
         </a>
         <span class="brand-divider"></span>
         <span class="brand-product">FDE · 鲲语 AI 会议主持</span>
@@ -549,68 +1107,46 @@
 <main class="page">
     <section class="hero">
         <div>
-            <div class="eyebrow">KUNVOICE · AI MEETING HOST</div>
+            <div class="eyebrow">SHENZHOU KUNTAI · 智算神州 鲲泰领航</div>
             <h1>鲲语 · AI 会议主持</h1>
-            <p class="lead">面向 12/28 启动会的数字人 AI 主持：会听、会说、会控场，会议结束自动整理纪要。</p>
+            <p class="lead">基于神州鲲泰国产智算底座（鲲鹏 + 昇腾）的数字人主持：会听、会说、会控场，会议结束自动整理纪要。面向 12/28 启动会。</p>
         </div>
         <div class="hero-meta">
             <button class="btn-outline-custom btn-sm" onclick="enterBigScreen()">
                 <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2" /><line x1="8" x2="16" y1="21" y2="21" /><line x1="12" x2="12" y1="17" y2="21" /></svg>
                 大屏模式
             </button>
-            <span class="pill">本地部署</span>
+            <span class="pill">鲲鹏 + 昇腾 · 国产算力</span>
         </div>
     </section>
 
     <section class="layout">
-        <div class="col">
-            <div class="card fade-up delay-1">
+        <div class="col col-stage">
+            <div class="card fade-up delay-1 studio-card">
                 <div class="card-head">
-                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9" /><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.4" /><circle cx="12" cy="12" r="2" /><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.4" /><path d="M19.1 4.9C23 8.8 23 15.2 19.1 19.1" /></svg>
-                    连接与会话
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="4" rx="2"/><path d="M8 21h8M12 18v3"/><circle cx="17" cy="8.5" r="1"/></svg>
+                    直播画面
                     <span class="head-note">WebRTC</span>
                 </div>
-                <div class="card-body">
-                    <div class="connect-main">
-                        <div class="field">
-                            <label for="offerAvatar">形象</label>
-                            <select class="select" id="offerAvatar">
-                                
-                                <option value="">服务端默认形象</option>
-                            </select>
+                <div class="card-body studio-body">
+                    <div class="stage-monitor">
+                        <div class="monitor-topbar">
+                            <span class="monitor-live" id="monitorLive"><i class="monitor-dot"></i><span id="monitorLiveText">待机</span></span>
+                            <span class="monitor-rec" id="monitorRec" hidden>REC · 00:00</span>
+                            <span class="monitor-brand">KUNYU · AI HOST ON KUTAI COMPUTE</span>
+                            <span class="monitor-notice" id="monitorNotice"></span>
+                            <span class="monitor-clock" id="monitorClock">--:--</span>
                         </div>
-                        <button class="btn-primary-custom" id="btnStart" onclick="start()">
-                            <svg class="icon" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="6 3 20 12 6 21 6 3" /></svg>
-                            开始连接
-                        </button>
-                        <button class="btn-danger-custom" id="btnStop" onclick="stop()" style="display:none;">
-                            <svg class="icon" viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect width="14" height="14" x="5" y="5" rx="2" /></svg>
-                            断开连接
-                        </button>
-                    </div>
-                    <p class="hint" style="margin:8px 0 0;">默认使用服务端配置的形象与音色，直接点「开始连接」即可；需要临时替换时再展开高级参数。</p>
-                    <button type="button" class="advanced-toggle" id="advancedToggle" aria-expanded="false" aria-controls="advancedPanel" onclick="toggleAdvanced()">
-                        高级参数：覆盖音色
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg>
-                    </button>
-                    <div class="advanced-panel" id="advancedPanel" hidden>
-                        <div class="form-grid">
-                            <div class="field">
-                                <label for="offerRefAudio">参考音频 / 音色名</label>
-                                <input class="input" type="text" id="offerRefAudio" placeholder="留空使用服务端默认音色">
-                            </div>
-                            <div class="field">
-                                <label for="offerRefText">参考文本</label>
-                                <input class="input" type="text" id="offerRefText" placeholder="填了参考音频时一起填">
-                            </div>
-                        </div>
-                        <p class="hint" style="margin:6px 0 0;">音色名可在「管理工作台 → TTS 语音」里查看；留空即用 config.yaml 的 REF_FILE。</p>
-                    </div>
-                    <div id="offerError" class="error-box" style="display:none;"></div>
-                    <div class="video-wrap">
-                        <div class="kt-video-frame" id="videoFrame">
+<div class="kt-video-frame" id="videoFrame">
                             <video id="video" autoplay playsinline muted controls></video>
-                            <div class="video-empty" id="videoEmpty">点「开始连接」后出现画面</div>
+                            <div class="video-empty" id="videoEmpty">
+                                <div class="brand-standby">
+                                    <img class="brand-standby-logo" src="/assets/kutai-logo-white.png" alt="神州鲲泰 KUTAI">
+                                    <div class="brand-standby-slogan">智算神州 · 鲲泰领航</div>
+                                    <div class="brand-standby-sub">SHENZHOU KUNTAI · INTELLIGENT COMPUTING</div>
+                                </div>
+                                <div class="brand-standby-hint" id="videoEmptyText">点「开始连接」，唤醒数字人主持</div>
+                            </div>
                             <div class="kt-video-status" id="videoStatus" role="status" aria-live="polite">
                                 <span class="kt-vs-halo" aria-hidden="true"></span>
                                 <div class="kt-vs-eq" id="videoStatusEq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
@@ -623,44 +1159,103 @@
                                 <div class="kt-vs-bar" id="videoStatusBar" aria-hidden="true"><i></i></div>
                                 <button type="button" class="btn-outline-custom btn-sm kt-vs-retry" id="videoStatusRetry" onclick="start()" style="display:none;">重新连接</button>
                             </div>
-                        </div>
-                        <audio id="audio" autoplay></audio>
-                        <div class="audio-row">
-                            <button class="btn-outline-custom btn-sm" id="btnAudio" onclick="enableAudio()" style="display:none;">
-                                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.54 8.46a5 5 0 0 1 0 7.07" /></svg>
-                                开启声音
-                            </button>
-                            <span class="hint" id="audioHint">连接后若听不到声音，点左侧按钮</span>
+                            <div class="video-caption" id="videoCaption">
+                                <div class="vc-line" id="vcLine" aria-live="off"></div>
+                                <div class="vc-partial" id="vcPartial" aria-hidden="true"></div>
+                            </div>
+                            <div class="sr-only" id="captionAnnounce" aria-live="polite" aria-atomic="true"></div>
+                            <div id="recToast" class="rec-toast" role="status" aria-live="polite"></div>
                         </div>
                     </div>
-                </div>
-            </div>
-
-            <div class="card fade-up delay-2">
-                <div class="card-head">
-                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="14" x="3" y="5" rx="2" /><path d="M7 15h4M13 15h4M7 11h2M11 11h6" /></svg>
-                    实时字幕
-                    <span class="head-note">DataChannel</span>
-                </div>
-                <div class="card-body">
-                    <div class="subtitle-list" id="subtitleContainer">
-                        <div class="subtitle-empty" id="subtitleEmpty">连接后实时显示字幕</div>
-                        <div class="subtitle-final" id="subtitleFinal" aria-live="polite"></div>
-                        <div class="subtitle-partial" id="subtitlePartial" aria-hidden="true"></div>
+                    <div class="console-bar">
+                        <label class="console-field" for="offerAvatar">
+                            <span class="console-label">形象</span>
+                            <select class="console-select" id="offerAvatar">
+                                <option value="">服务端默认形象</option>
+                            </select>
+                        </label>
+                        <button class="console-btn console-primary" id="btnStart" onclick="start()">开始连接</button>
+                        <button class="console-btn console-danger" id="btnStop" onclick="stop()" style="display:none;">断开连接</button>
+                        <span class="console-divider"></span>
+                        <button class="console-btn console-rec" id="btnRecToggle" onclick="toggleRecord()">开始录制</button>
+                        <button class="console-btn" id="btnDownload" onclick="downloadRecord()" disabled>下载录像</button>
+                        <button class="console-btn" id="btnCaptions" onclick="openCaptionDrawer()">完整字幕</button>
+                        <button class="console-btn" id="btnCaptionSettings" aria-haspopup="dialog" aria-expanded="false" onclick="toggleCaptionSettings()">字幕设置</button>
+                        <button class="console-btn" id="btnAudio" onclick="enableAudio()" style="display:none;">开启声音</button>
+                        <span class="console-spacer"></span>
+                        <button type="button" class="console-btn console-ghost" id="advancedToggle" aria-expanded="false" aria-controls="advancedPanel" onclick="toggleAdvanced()">
+                            高级设置
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                        </button>
+                        <div class="caption-settings" id="captionSettings" role="dialog" aria-label="字幕显示设置" hidden>
+                            <h3>字幕显示</h3>
+                            <div class="cs-row">
+                                <label for="captionFontSize">字号</label>
+                                <select id="captionFontSize">
+                                    <option value="small">小</option>
+                                    <option value="normal" selected>标准</option>
+                                    <option value="large">大</option>
+                                </select>
+                            </div>
+                            <div class="cs-row">
+                                <label for="captionTheme">配色</label>
+                                <select id="captionTheme">
+                                    <option value="dark" selected>白字深底</option>
+                                    <option value="yellow">黄字深底</option>
+                                    <option value="light">黑字浅底</option>
+                                </select>
+                            </div>
+                            <p class="cs-note">只影响本机画面字幕；大屏投屏与录屏保持默认样式。</p>
+                        </div>
                     </div>
+                    <p class="console-hint" id="audioHint">默认使用服务端配置的形象与音色；连接后若听不到声音，点「开启声音」。</p>
+                    <audio id="audio" autoplay></audio>
+                    <div class="advanced-panel" id="advancedPanel" hidden>
+                        <div class="form-grid">
+                            <div class="field" style="grid-column: 1 / -1;">
+                                <label for="offerRefAudio">音色</label>
+                                <select class="select" id="offerRefAudio">
+                                    <option value="">服务端默认音色</option>
+                                </select>
+                            </div>
+                        </div>
+                        <p class="hint" id="offerVoiceHint" style="margin:6px 0 0;">音色名称对应 TTS 音色库里的参考音频与参考文本；留空使用 config.yaml 的 REF_FILE。可在「管理工作台 → TTS 语音」试听或上传克隆音色。</p>
+                        <div class="advanced-sub" id="actionChoreo" hidden>
+                            <div class="advanced-sub-head">动作编排 <span class="advanced-sub-note">按服务端 customvideo_config 切换空闲动作</span></div>
+                            <div class="inline-field">
+                                <div class="field">
+                                    <label for="audiotypeVal">动作</label>
+                                    <select class="select" id="audiotypeVal">
+                                        <option value="0">正常待机</option>
+                                    </select>
+                                </div>
+                                <button class="btn-outline-custom btn-sm" onclick="setAudiotype()">
+                                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg>
+                                    切换动作
+                                </button>
+                            </div>
+                            <p class="hint" id="actionStatus" style="margin:6px 0 0;"></p>
+                        </div>
+                    </div>
+                    <div id="offerError" class="error-box" style="display:none;"></div>
                 </div>
             </div>
         </div>
 
-        <div class="col">
-            <div class="card fade-up delay-1">
+        <div class="col col-director">
+            <div class="card fade-up delay-1 director-card">
                 <div class="card-head">
-                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
-                    文本驱动
-                    <span class="head-note">POST /human</span>
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18M9 9h12"/></svg>
+                    编导台
+                    <span class="head-note">CONTROL ROOM</span>
                 </div>
-                <div class="card-body">
-                    <div class="field">
+                <div class="director-tabs">
+                    <button type="button" class="director-tab is-active" data-dir="text" onclick="switchDirectorTab('text')">文本驱动</button>
+                    <button type="button" class="director-tab" data-dir="audio" onclick="switchDirectorTab('audio')">音频驱动</button>
+                </div>
+                <div class="card-body director-body">
+                    <div id="dirText">
+<div class="field">
                         <label for="txtMessage">输入文本</label>
                         <textarea class="textarea" id="txtMessage" rows="2" placeholder="输入要播报的文本..." oninput="onTextEdit()">你好，我是鲲语，很高兴主持本次会议。</textarea>
                     </div>
@@ -705,69 +1300,39 @@
                         </button>
                     </div>
                     <p class="hint-block" id="txtHint"></p>
-                </div>
-            </div>
-
-            <div class="card fade-up delay-2">
-                <div class="card-head">
-                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><line x1="12" x2="12" y1="19" y2="22" /></svg>
-                    音频驱动
-                    <span class="head-note">POST /humanaudio</span>
-                </div>
-                <div class="card-body">
-                    <input type="file" class="file-input" id="audioFile" accept="audio/*">
+                    </div>
+                    <div id="dirAudio" hidden>
+<input type="file" class="file-input" id="audioFile" accept="audio/*">
                     <button class="btn-primary-custom btn-sm" id="btnUploadAudio" onclick="uploadAudio()">
                         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" x2="12" y1="3" y2="15" /></svg>
                         上传并播放
                     </button>
                     <p class="hint-block" id="audioHintBox"></p>
-                </div>
-            </div>
-
-            <div class="card fade-up delay-3">
-                <div class="card-head">
-                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" /></svg>
-                    录制
-                    <span class="head-note">POST /record</span>
-                </div>
-                <div class="card-body">
-                    <div class="action-row" style="margin-top:0;">
-                        <button class="btn-outline-custom btn-sm" id="btnRecToggle" onclick="toggleRecord()">
-                            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" /></svg>
-                            开始录制
-                        </button>
-                        <button class="btn-outline-custom btn-sm" id="btnDownload" onclick="downloadRecord()" disabled>
-                            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" x2="12" y1="15" y2="3" /></svg>
-                            下载录像
-                        </button>
                     </div>
                 </div>
             </div>
 
-            <div class="card fade-up delay-4">
+            <div class="card fade-up delay-2 status-card">
                 <div class="card-head">
-                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="4" y1="21" y2="14" /><line x1="4" x2="4" y1="10" y2="3" /><line x1="12" x2="12" y1="21" y2="12" /><line x1="12" x2="12" y1="8" y2="3" /><line x1="20" x2="20" y1="21" y2="16" /><line x1="20" x2="20" y1="12" y2="3" /><line x1="2" x2="6" y1="14" y2="14" /><line x1="10" x2="14" y1="8" y2="8" /><line x1="18" x2="22" y1="16" y2="16" /></svg>
-                    动作编排
-                    <span class="head-note">POST /set_audiotype</span>
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+                    播控状态
+                    <span class="head-note">LIVE STATUS</span>
                 </div>
                 <div class="card-body">
-                    <div class="inline-field">
-                        <div class="field">
-                            <label for="audiotypeVal">Audiotype 索引</label>
-                            <input class="input" type="number" id="audiotypeVal" value="2" min="2">
-                        </div>
-                        <button class="btn-primary-custom btn-sm" onclick="setAudiotype()">
-                            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg>
-                            切换状态
-                        </button>
+                    <div class="status-grid">
+                        <div class="status-item"><span class="status-label">画面</span><span class="status-value" id="statConn">未连接</span></div>
+                        <div class="status-item"><span class="status-label">录制</span><span class="status-value" id="statRec">未录制</span></div>
+                        <div class="status-item"><span class="status-label">形象</span><span class="status-value" id="statAvatar">服务端默认</span></div>
+                        <div class="status-item"><span class="status-label">音色</span><span class="status-value" id="statVoice">服务端默认</span></div>
                     </div>
+                    <div class="status-brand">神州鲲泰 · 智算神州 鲲泰领航</div>
                 </div>
             </div>
         </div>
     </section>
 
     <footer class="footer">
-        <span>神州鲲泰 FDE · 鲲语 AI 会议主持</span>
+        <span>神州鲲泰 · 智算神州 鲲泰领航 · shenzhoukuntai.com</span>
         <span>1228 启动会 · AI 主持演示环境</span>
     </footer>
 </main>
@@ -784,7 +1349,10 @@
     </div>
     <div class="bigscreen-bottom">
         <div>
-            <div class="bigscreen-eyebrow">KUNVOICE · AI MEETING HOST</div>
+            <div class="bigscreen-eyebrow">
+                <span>神州鲲泰 · 智算神州 鲲泰领航</span>
+                <span>KUNYU · AI HOST ON KUTAI COMPUTE</span>
+            </div>
             <div class="bigscreen-title">鲲语 · AI 会议主持</div>
         </div>
         <div class="bigscreen-meta">
@@ -794,6 +1362,28 @@
     </div>
 </div>
 
+<aside class="caption-drawer" id="captionDrawer" role="dialog" aria-modal="true"
+       aria-label="完整字幕" aria-hidden="true">
+    <header class="caption-drawer-head">
+        <div class="cd-title">完整字幕 <span class="cd-count" id="captionCount">0 条</span></div>
+        <button type="button" class="cd-close" aria-label="关闭完整字幕" onclick="closeCaptionDrawer()">×</button>
+    </header>
+    <div class="caption-drawer-tools">
+        <input id="captionSearch" type="search" placeholder="搜索字幕…" autocomplete="off">
+        <select id="captionSpeakerFilter" aria-label="按发言人筛选">
+            <option value="">全部发言人</option>
+        </select>
+    </div>
+    <div class="cd-actions">
+        <button type="button" class="cd-link" onclick="copyAllCaptions()">复制全部</button>
+        <button type="button" class="cd-link" onclick="clearCaptionHistory()">清空</button>
+    </div>
+    <div class="caption-list" id="captionList"></div>
+    <div class="caption-empty" id="captionEmpty">还没有字幕。连接并开始对话后，完整字幕会出现在这里。</div>
+</aside>
+<div class="caption-drawer-backdrop" id="captionBackdrop" onclick="closeCaptionDrawer()"></div>
+
+<script src="/assets/js/caption-text.js?v=20261205"></script>
 <script>
 
 let pc = null;
@@ -860,6 +1450,8 @@ function markStageLive() {
     clearInterval(_openingTicker); _openingTicker = null;
     const frame = _videoFrame();
     if (frame) { frame.classList.remove('is-opening', 'is-error'); frame.classList.add('is-live'); }
+    // 首帧已到：撤掉“正在连接数字人…”的黑色覆盖层，否则数字人被盖住看起来还是黑屏
+    setVideoEmpty('');
     const status = document.getElementById('videoStatus');
     if (status) {
         status.classList.add('is-hiding');
@@ -926,6 +1518,90 @@ async function loadAvatarOptions() {
     } catch (e) { /* 接口不可用时保留下拉里的默认项 */ }
 }
 
+// ─── 音色下拉：读取 TTS 音色库（预置 + 克隆），留空走服务端默认 ───
+const LS_HOST_VOICE = 'kunyu_host_voice_v1';
+
+async function loadVoiceOptions() {
+    const sel = document.getElementById('offerRefAudio');
+    const hint = document.getElementById('offerVoiceHint');
+    if (!sel) return;
+    let saved = '';
+    try { saved = localStorage.getItem(LS_HOST_VOICE) || ''; } catch (e) { /* 隐私模式 */ }
+    try {
+        const res = await fetch('/api/host/voices', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const payload = await res.json();
+        const data = (payload && payload.code === 0 && payload.data) ? payload.data : {};
+        const names = Array.isArray(data.voices) ? data.voices.map(v => String(v)).filter(Boolean) : [];
+        const uploaded = new Set((Array.isArray(data.uploaded_voices) ? data.uploaded_voices : [])
+            .map(v => String((v && v.name) || '')).filter(Boolean));
+        const def = String(data.default || '');
+        sel.innerHTML = '';
+        const defaultOpt = document.createElement('option');
+        defaultOpt.value = '';
+        defaultOpt.textContent = def ? `服务端默认音色（${def}）` : '服务端默认音色';
+        sel.appendChild(defaultOpt);
+        const appendGroup = (label, items) => {
+            if (!items.length) return;
+            const group = document.createElement('optgroup');
+            group.label = label;
+            items.forEach(name => {
+                const opt = document.createElement('option');
+                opt.value = name;
+                opt.textContent = name === def ? `${name}（默认）` : name;
+                group.appendChild(opt);
+            });
+            sel.appendChild(group);
+        };
+        appendGroup('预置音色', names.filter(n => !uploaded.has(n)));
+        appendGroup('克隆音色', names.filter(n => uploaded.has(n)));
+        if (saved && names.includes(saved)) sel.value = saved;
+        else if (saved) {
+            try { localStorage.removeItem(LS_HOST_VOICE); } catch (e) { /* ignore */ }
+        }
+        if (hint) {
+            hint.textContent = payload && payload.message
+                ? `音色库提示：${payload.message}；可继续使用服务端默认音色。`
+                : '音色名称对应 TTS 音色库里的参考音频与参考文本；留空使用 config.yaml 的 REF_FILE。可在「管理工作台 → TTS 语音」试听或上传克隆音色。';
+        }
+    } catch (e) {
+        sel.innerHTML = '<option value="">服务端默认音色</option>';
+        if (hint) hint.textContent = '音色库暂不可用；本场将使用服务端默认音色。';
+    }
+    updateConsoleMeta();
+}
+
+// ─── 动作编排：仅在服务端配置了 customvideo_config 时显示 ───
+async function loadActionChoreo() {
+    const block = document.getElementById('actionChoreo');
+    const sel = document.getElementById('audiotypeVal');
+    if (!block || !sel) return;
+    try {
+        const res = await fetch('/api/admin/config');
+        if (!res.ok) return;
+        const payload = await res.json();
+        const config = (payload && payload.code === 0 && payload.data) ? payload.data.config : null;
+        const custom = config ? config.customopt : null;
+        if (!Array.isArray(custom) || !custom.length) return;
+        const items = custom
+            .filter(item => item && typeof item === 'object')
+            .map(item => ({
+                audiotype: Number(item.audiotype),
+                name: String(item.name || item.label || ''),
+            }))
+            .filter(item => Number.isFinite(item.audiotype) && item.audiotype > 1)
+            .sort((a, b) => a.audiotype - b.audiotype);
+        if (!items.length) return;
+        sel.innerHTML = '';
+        sel.add(new Option('正常待机', '0'));
+        items.forEach(item => {
+            const text = item.name ? `${item.name}（${item.audiotype}）` : `动作 ${item.audiotype}`;
+            sel.add(new Option(text, String(item.audiotype)));
+        });
+        block.hidden = false;
+    } catch (e) { /* 未配置自定义动作时保持隐藏 */ }
+}
+
 // 形象管理页「使用」跳过来时预选该形象（不在列表里也补一项）
 if (_query.get('avatar')) {
     const sel = document.getElementById('offerAvatar');
@@ -937,6 +1613,32 @@ if (_query.get('avatar')) {
         sel.appendChild(opt);
     }
     if (sel) sel.value = v;
+}
+
+function updateConsoleMeta() {
+    const av = document.getElementById('offerAvatar');
+    const voice = document.getElementById('offerRefAudio');
+    const avEl = document.getElementById('statAvatar');
+    const voiceEl = document.getElementById('statVoice');
+    if (avEl) avEl.textContent = (av && av.value) ? av.value : '服务端默认';
+    if (voiceEl) voiceEl.textContent = (voice && voice.value.trim()) ? voice.value.trim() : '服务端默认';
+}
+
+function switchDirectorTab(name) {
+    document.querySelectorAll('.director-tab').forEach(t => {
+        t.classList.toggle('is-active', t.dataset.dir === name);
+    });
+    const textPanel = document.getElementById('dirText');
+    const audioPanel = document.getElementById('dirAudio');
+    if (textPanel) textPanel.hidden = name !== 'text';
+    if (audioPanel) audioPanel.hidden = name !== 'audio';
+}
+
+function tickMonitorClock() {
+    const el = document.getElementById('monitorClock');
+    if (!el) return;
+    const d = new Date();
+    el.textContent = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 }
 
 function toggleAdvanced() {
@@ -977,17 +1679,17 @@ function setConnectButtons(state) {
     if (state === 'connecting') {
         btnStart.style.display = 'none';
         btnStop.style.display = 'inline-block';
-        btnStop.className = 'btn-outline-custom';
+        btnStop.classList.add('is-cancel');
         btnStop.textContent = '取消连接';
     } else if (state === 'connected') {
         btnStart.style.display = 'none';
         btnStop.style.display = 'inline-block';
-        btnStop.className = 'btn-danger-custom';
+        btnStop.classList.remove('is-cancel');
         btnStop.textContent = '断开连接';
     } else {
         btnStart.style.display = '';
         btnStop.style.display = 'none';
-        btnStop.className = 'btn-danger-custom';
+        btnStop.classList.remove('is-cancel');
         btnStop.textContent = '断开连接';
     }
 }
@@ -998,6 +1700,18 @@ function updateStatus(state) {
     const badge = document.getElementById('statusBadge');
     if (!badge) return;
     if (connState === 'connected') {
+        everConnected = true;
+        autoReconnectTries = 0;
+        clearTimeout(autoReconnectTimer);
+        if (resumedNoticePending) {
+            resumedNoticePending = false;
+            flashMonitorNotice('已恢复直播');
+        }
+        // 自动重连成功：只补发一次断线前未收到 end 的那句
+        if (_autoReconnectArmed) {
+            _autoReconnectArmed = false;
+            resumeLastHumanLine();
+        }
         badge.className = 'session-badge connected';
         badge.innerHTML = '<span class="status-dot on"></span>已连接';
         stopConnectTimer();
@@ -1011,6 +1725,18 @@ function updateStatus(state) {
         badge.className = 'session-badge disconnected';
         badge.innerHTML = '<span class="status-dot off"></span>未连接';
         stopConnectTimer();
+    }
+    const statConn = document.getElementById('statConn');
+    if (statConn) {
+        statConn.textContent = connState === 'connected' ? '直播中' : (connState === 'connecting' ? '连接中' : '未连接');
+        statConn.classList.toggle('is-live', connState === 'connected');
+    }
+    const liveChip = document.getElementById('monitorLive');
+    const liveText = document.getElementById('monitorLiveText');
+    if (liveChip && liveText) {
+        liveChip.classList.toggle('is-live', connState === 'connected');
+        liveChip.classList.toggle('is-wait', connState === 'connecting');
+        liveText.textContent = connState === 'connected' ? '直播中' : (connState === 'connecting' ? '连接中…' : '待机');
     }
     setConnectButtons(connState);
 }
@@ -1053,8 +1779,9 @@ function hintNotReady(hintId) {
 function setVideoEmpty(msg) {
     const el = document.getElementById('videoEmpty');
     if (!el) return;
+    const text = document.getElementById('videoEmptyText');
     if (msg) {
-        el.textContent = msg;
+        if (text) text.textContent = msg;
         el.classList.remove('hide');
     } else {
         el.classList.add('hide');
@@ -1109,6 +1836,24 @@ function enableAudio() {
 // 必须整条丢弃，绝不能落到新 pc 上——否则 Chrome 报
 // "Failed to set remote answer sdp: Called in wrong state: stable"。
 let connectSeq = 0;
+// 直播中掉线（服务重启/被其他页面抢占/网络抖动）自动重连；仅对“曾经连上”的会话生效
+let autoReconnectTries = 0;
+let autoReconnectTimer = null;
+let everConnected = false;
+let manualDisconnect = false;
+let stallReconnectPending = false;   // 假在线（连接在但画面不再出帧）
+let lastVideoFrameAt = 0;
+let resumedNoticePending = false;
+let noticeTimer = null;
+let recStartedAt = 0;
+let recChipTimer = null;
+// ─── 重连续播 ──────────────────────────────────────────────
+// 记住最后一条 /human 发送且尚未收到 end 的文本；自动重连成功后补发一次
+// （interrupt=true），避免整段重复。收到 end 的句子永不再发。
+// 开关：改成 false（或在控制台执行 RESUME_ON_RECONNECT = false）即恢复旧行为。
+let RESUME_ON_RECONNECT = true;
+let _lastHumanLine = null;        // { text, type, interrupt, finished, resent }
+let _autoReconnectArmed = false;  // 当前连接是否由自动重连发起（仅此路径补发）
 // 取消连接时中止在途 /offer：服务端不必继续为没人要的会话建数字人
 let connectAbort = null;
 
@@ -1137,7 +1882,6 @@ async function negotiate(myPc, mySeq, myAbort) {
             type: offer.type,
             avatar: document.getElementById('offerAvatar').value || undefined,
             refaudio: document.getElementById('offerRefAudio').value || undefined,
-            reftext: document.getElementById('offerRefText').value || undefined,
         };
         const res = await fetch('/offer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: myAbort.signal });
         if (stale()) return;
@@ -1164,7 +1908,12 @@ async function negotiate(myPc, mySeq, myAbort) {
     } catch (e) {
         // 旧连接失败不要影响当前连接
         if (stale()) return;
-        showError(netErrText(e));
+        const errMsg = netErrText(e);
+        if (errMsg.indexOf('同一时间只允许一个页面') >= 0 || errMsg.indexOf('已有会议') >= 0) {
+            manualDisconnect = true;  // 会议占用时不和后台会议抢会话
+            clearTimeout(autoReconnectTimer);
+        }
+        showError(errMsg);
         // 出错时重置连接状态（按钮与角标统一由 updateStatus 复位）
         if (pc === myPc) { try { myPc.close(); } catch (_) {} pc = null; }
         updateStatus(false);
@@ -1179,6 +1928,17 @@ async function negotiate(myPc, mySeq, myAbort) {
 }
 
 function start() {
+    if (!start._auto) {
+        manualDisconnect = false;
+        everConnected = false;
+        autoReconnectTries = 0;
+        clearTimeout(autoReconnectTimer);
+        // 手动连接（含首次/重试）不补发旧会话的句子；只有自动重连路径补发
+        _autoReconnectArmed = false;
+        _lastHumanLine = null;
+    }
+    stallReconnectPending = false;
+    lastVideoFrameAt = 0;
     document.getElementById('offerError').style.display = 'none';
     clearSubtitles();
     // 清掉上一次连接（含连接中/异常残留），避免旧 pc 抢同一个全局变量
@@ -1204,6 +1964,15 @@ function start() {
         if (evt.track.kind === 'video') {
             document.getElementById('video').srcObject = evt.streams[0];
             syncBigscreenVideo();
+            // 记录最近解码帧时间：连接在但长时间无新帧（假在线）时自动重连
+            const markFrame = () => {
+                lastVideoFrameAt = Date.now();
+                const v = document.getElementById('video');
+                if (v && pc && typeof v.requestVideoFrameCallback === 'function') {
+                    v.requestVideoFrameCallback(markFrame);
+                }
+            };
+            markFrame();
         } else {
             const audioEl = document.getElementById('audio');
             audioEl.srcObject = evt.streams[0];
@@ -1231,6 +2000,8 @@ function start() {
                 failOpening('连接已断开，点「重新连接」再试一次');
                 resetRecording();
             }
+            // 服务重启/被别页抢占/网络抖动：稍后自动重新握手，无需用户操作
+            scheduleAutoReconnect(myPc.connectionState);
         }
     });
 
@@ -1259,7 +2030,68 @@ function start() {
     negotiate(myPc, mySeq, myAbort);
 }
 
+function flashMonitorNotice(text) {
+    const el = document.getElementById('monitorNotice');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.add('show');
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+function updateRecChip() {
+    const el = document.getElementById('monitorRec');
+    if (!el) return;
+    if (!recStartedAt) { el.hidden = true; return; }
+    const total = Math.max(0, Math.floor((Date.now() - recStartedAt) / 1000));
+    const mm = String(Math.floor(total / 60)).padStart(2, '0');
+    const ss = String(total % 60).padStart(2, '0');
+    el.textContent = 'REC · ' + mm + ':' + ss;
+    el.hidden = false;
+}
+
+function startRecChip() {
+    recStartedAt = Date.now();
+    clearInterval(recChipTimer);
+    recChipTimer = setInterval(updateRecChip, 1000);
+    updateRecChip();
+}
+
+function stopRecChip() {
+    recStartedAt = 0;
+    clearInterval(recChipTimer);
+    recChipTimer = null;
+    updateRecChip();
+}
+
+function scheduleAutoReconnect(kind) {
+    if (manualDisconnect || !everConnected) return;
+    if (autoReconnectTries >= 6) {
+        failOpening('连接反复中断，请检查网络后点「重新连接」');
+        return;
+    }
+    autoReconnectTries += 1;
+    resumedNoticePending = true;
+    const delay = kind === 'failed'
+        ? Math.min(2500 + autoReconnectTries * 800, 5000)
+        : (kind === 'stalled' ? 1500 : 3000);
+    clearTimeout(autoReconnectTimer);
+    autoReconnectTimer = setTimeout(() => {
+        if (manualDisconnect) return;
+        // 断线后页面可能已被用户切走；回来时再连
+        if (document.hidden) { scheduleAutoReconnect('hidden'); return; }
+        _autoReconnectArmed = true;
+        start._auto = true;
+        try { start(); } finally { start._auto = false; }
+    }, delay);
+}
+
 function stop() {
+    manualDisconnect = true;
+    clearTimeout(autoReconnectTimer);
+    // 主动断开：不保留待续句子，后续手动重连也不补发
+    _autoReconnectArmed = false;
+    _lastHumanLine = null;
     connectSeq++;   // 让在途 offer 的 answer 失效
     if (connectAbort) { try { connectAbort.abort(); } catch (_) {} connectAbort = null; }
     if (dc) { dc.close(); dc = null; }
@@ -1284,37 +2116,188 @@ function stop() {
     resetRecording();
 }
 
-// ─── 字幕展示（host 同款：语句级单槽位，start/end 事件驱动，说完 3 秒消隐） ───
+// ─── 画面内字幕（悬浮在视频底部；纯文本 + 两行滚动）───
 let _capTimer = null;
+
+// 同一说话人的连续 TTS 分段累积成一条字幕，滚动保留最后两行；
+// 换人/静默 5s 后重新起一条。LLM 的 Markdown/emoji 由 caption-text.js 清洗。
+const SUB_MAX_UNITS = 20;
+const SUB_MAX_LINES = 2;
+const SUB_IDLE_RESET_MS = 5000;
+const SUB_HOLD_MS = 5000;
+const SUB_BUF_MAX = 800;
+const SUB_REVEAL_MS = 120;
+let _subBuf = '', _subSpeaker = '', _subAt = 0;
+// 按语音进度逐字显示：一个 TTS 分段可能好几秒，整段一次性上屏会领先
+// 语音太多。用汉字/秒估算本段时长，分段 end 时立即补齐。
+let _subRate = 5.0;
+let _subRevealTimer = null;
+let _subChunkRaw = '';
+let _subChunkAt = 0;
+let _subChunkStart = 0;
+let _subVisible = 0;
+let _subChunkLogged = false;
+
+function subtitlePlain(text) {
+    return (window.KunyuCaption ? KunyuCaption.toPlain(text) : String(text || ''));
+}
+
+function stopSubtitleReveal() {
+    if (_subRevealTimer) {
+        clearInterval(_subRevealTimer);
+        _subRevealTimer = null;
+    }
+}
+
+function resetSubtitleBuffer() {
+    stopSubtitleReveal();
+    _subBuf = '';
+    _subSpeaker = '';
+    _subAt = 0;
+    _subChunkRaw = '';
+    _subChunkStart = 0;
+    _subVisible = 0;
+    _subChunkLogged = false;
+}
+
+function captionEls() {
+    return {
+        wrap: document.getElementById('videoCaption'),
+        speaker: document.getElementById('vcSpeaker'),
+        line: document.getElementById('vcLine'),
+        partial: document.getElementById('vcPartial'),
+    };
+}
 
 function clearSubtitles() {
     clearTimeout(_capTimer);
     _capTimer = null;
-    const final = document.getElementById('subtitleFinal');
-    const partial = document.getElementById('subtitlePartial');
-    const empty = document.getElementById('subtitleEmpty');
-    if (final) { final.textContent = ''; final.innerHTML = ''; }
+    resetSubtitleBuffer();
+    const {wrap, line, partial} = captionEls();
+    if (line) line.textContent = '';
     if (partial) partial.textContent = '';
-    if (empty) empty.style.display = '';
+    if (wrap) wrap.classList.remove('show');
+    const big = document.getElementById('bigscreenCaption');
+    if (big) big.classList.remove('show');
 }
 
-function showSubtitleCue(text, fromUser) {
-    const final = document.getElementById('subtitleFinal');
-    const empty = document.getElementById('subtitleEmpty');
-    if (!final || !text) return;
+function renderSubtitle() {
+    const {wrap, line, partial} = captionEls();
+    if (!line) return;
+    if (!_subBuf) {
+        line.textContent = '';
+        if (wrap) wrap.classList.remove('show');
+        return;
+    }
+    const layout = KunyuCaption.wrap(_subBuf.slice(0, _subVisible),
+                                     SUB_MAX_UNITS, SUB_MAX_LINES);
+    if (!layout.text) {
+        if (!_subVisible) {
+            line.textContent = '';
+            if (wrap) wrap.classList.remove('show');
+        }
+        return;
+    }
+    // 会议字幕惯例：说话人以低调前缀跟随正文，不做独立标签块
+    line.textContent = '';
+    const by = document.createElement('span');
+    by.className = 'vc-speaker';
+    by.textContent = _subSpeaker || '鲲语';
+    line.append(by, document.createTextNode(layout.text));
+    if (partial) partial.textContent = '';
+    if (wrap) wrap.classList.add('show');
+}
+
+function subtitleRevealTick() {
+    if (!_subChunkRaw) return;
+    const chars = Math.max(1, subtitlePlain(_subChunkRaw).length);
+    const expected = Math.max(500, chars / _subRate * 1000);
+    const p = Math.min(1, (Date.now() - _subChunkAt) / expected);
+    _subVisible = _subChunkStart + Math.floor(_subChunkRaw.length * p);
+    renderSubtitle();
+    renderBigscreenSubtitle();
+    if (p >= 1) {
+        announceCompletedChunk();
+        stopSubtitleReveal();
+    }
+}
+
+function announceCompletedChunk() {
+    if (_subChunkLogged || !_subChunkRaw) return;
+    const announce = subtitlePlain(_subChunkRaw);
+    if (!announce) return;
+    // 逐字动画不喂给读屏；每段说完整句再播报一次，避免 8 次/秒刷屏
+    const el = document.getElementById('captionAnnounce');
+    if (el) el.textContent = (_subSpeaker || '鲲语') + '：' + announce;
+    recordCaption(announce, _subSpeaker || '鲲语');
+    _subChunkLogged = true;
+}
+
+function startSubtitleReveal(rawText) {
+    stopSubtitleReveal();
+    _subChunkRaw = String(rawText || '');
+    _subChunkStart = Math.max(0, _subBuf.length - _subChunkRaw.length);
+    _subChunkAt = Date.now();
+    _subVisible = _subChunkStart;
+    _subChunkLogged = false;
+    renderSubtitle();
+    renderBigscreenSubtitle();
+    _subRevealTimer = setInterval(subtitleRevealTick, SUB_REVEAL_MS);
+}
+
+function finishSubtitleReveal() {
+    stopSubtitleReveal();
+    if (_subChunkRaw) {
+        const chars = Math.max(1, subtitlePlain(_subChunkRaw).length);
+        const duration = (Date.now() - _subChunkAt) / 1000;
+        if (duration >= 0.5) {
+            const rate = chars / duration;
+            if (rate >= 2 && rate <= 12) _subRate = _subRate * 0.7 + rate * 0.3;
+        }
+        announceCompletedChunk();
+    }
+    _subChunkRaw = '';
+    _subVisible = _subBuf.length;
+    renderSubtitle();
+    renderBigscreenSubtitle();
+}
+
+function appendSubtitleCue(text, speaker) {
+    const plainCheck = subtitlePlain(text);
+    if (!plainCheck) return;
+    const who = speaker || '鲲语';
+    const now = Date.now();
+    if (!_subBuf || who !== _subSpeaker || now - _subAt > SUB_IDLE_RESET_MS) {
+        resetSubtitleBuffer();
+    }
+    stopSubtitleReveal();
+    if (_subVisible < _subBuf.length) _subVisible = _subBuf.length;
+    const plainBuf = subtitlePlain(_subBuf);
+    if (/[A-Za-z0-9]$/.test(plainBuf) && /^[A-Za-z0-9]/.test(plainCheck)) _subBuf += ' ';
+    if (_subBuf && window.KunyuCaption && KunyuCaption.startsBlock(text) && !/\n$/.test(_subBuf)) {
+        _subBuf += '\n';
+    }
+    _subBuf = (_subBuf + String(text)).slice(-SUB_BUF_MAX);
+    _subSpeaker = who;
+    _subAt = now;
     clearTimeout(_capTimer);
     _capTimer = null;
-    if (empty) empty.style.display = 'none';
-    final.textContent = '';
-    const by = document.createElement('span');
-    by.className = 'subtitle-speaker' + (fromUser ? ' user' : '');
-    by.textContent = fromUser ? '你' : '鲲语';
-    const body = document.createElement('span');
-    body.className = 'subtitle-text';
-    body.textContent = text;
-    final.append(by, body);
-    const partial = document.getElementById('subtitlePartial');
-    if (partial) partial.textContent = '';
+    startSubtitleReveal(text);
+}
+
+function showSubtitleCue(text, speaker) {
+    resetSubtitleBuffer();
+    if (!subtitlePlain(text)) {
+        renderSubtitle();
+        return;
+    }
+    _subBuf = String(text);
+    _subSpeaker = speaker || '鲲语';
+    _subAt = Date.now();
+    _subVisible = _subBuf.length;
+    clearTimeout(_capTimer);
+    _capTimer = null;
+    renderSubtitle();
 }
 
 function holdSubtitle(ms) {
@@ -1323,34 +2306,377 @@ function holdSubtitle(ms) {
 }
 
 function showSubtitlePartial(text) {
-    const partial = document.getElementById('subtitlePartial');
+    const {wrap, partial} = captionEls();
     if (!partial) return;
-    partial.textContent = text || '';
-    if (partial.textContent) {
-        const empty = document.getElementById('subtitleEmpty');
-        if (empty) empty.style.display = 'none';
+    partial.textContent = subtitlePlain(text);
+    if (partial.textContent && wrap) wrap.classList.add('show');
+}
+
+// 事件里带 speaker/source/from 就用它；支持后端将来接说话人分离后的
+// “说话人 1/2”中性标签，未知标签原样显示，不猜真实姓名。
+function captionSpeakerName(data) {
+    const raw = data && (data.speaker || data.source);
+    if (raw) {
+        const s = String(raw).trim();
+        if (s) {
+            if (s === 'user' || s === 'guest' || s === '会场' || s === '你') return '你';
+            if (s === 'host' || s === 'assistant' || s === 'tts' || s === '鲲语') return '鲲语';
+            return s;
+        }
     }
+    return (data && data.from === 'user') ? '你' : '鲲语';
 }
 
 function displaySubtitle(data) {
     if (!data || !data.text) return;
+    // 收到 end：最后一条 /human 已正常说完，重连后不再补发
+    if (data.status === 'end') markLastHumanLineFinished();
     const fromUser = !!(data.from === 'user' || data.source === 'user' || data.speaker === 'user');
-    if (data.status === 'start') {
-        // TTS 开口：整句上屏，替换上一条
-        showSubtitleCue(data.text, fromUser);
-    } else if (data.status === 'end') {
-        // 说完：最后一句保留 3 秒再清（host 同款时序）
-        showSubtitleCue(data.text, fromUser);
-        holdSubtitle(3000);
-    } else if (data.status === 'partial' || data.partial) {
+    const speaker = captionSpeakerName(data);
+    if (data.status === 'partial' || data.partial) {
+        // 只做会场临时行；大屏不显示跳动的 partial
         showSubtitlePartial(data.text);
-    } else if (fromUser) {
-        // 用户识别结果没有 status：当一句 final 展示，停 4 秒
-        showSubtitleCue(data.text, fromUser);
+        return;
+    }
+    if (fromUser) {
+        // 会场识别结果按整句替换，停 4 秒
+        showSubtitleCue(data.text, speaker);
+        recordCaption(data.text, speaker);
+        holdSubtitle(4000);
+    } else if (data.status === 'start') {
+        // TTS 分段开口：累积到同一条字幕，替换上一条
+        appendSubtitleCue(data.text, speaker);
+    } else if (data.status === 'end') {
+        // 说完：立即补齐本段文字，最后两行保留几秒再清
+        if (!_subBuf) appendSubtitleCue(data.text, speaker);
+        finishSubtitleReveal();
+        _subAt = Date.now();
+        holdSubtitle(SUB_HOLD_MS);
+    } else {
+        // 没有 status 的通常是 ASR/外部接管的整句 final：按整句替换并入库
+        showSubtitleCue(data.text, speaker);
+        recordCaption(data.text, speaker);
         holdSubtitle(4000);
     }
-    showBigscreenCaption(data.text);
+    renderBigscreenSubtitle();
 }
+
+
+// ─── 完整字幕抽屉 / 字幕显示设置 ───────────────────────────
+// 飞书式完整字幕：按时间保留整场字幕，可搜索、按发言人筛选、单条或全部复制。
+// 只存在本页 sessionStorage，不改变服务端纪要/转写记录。
+const CAP_HISTORY_KEY = 'kunyu_caption_history_v1';
+const CAP_HISTORY_MAX = 500;
+const CAP_SIZE_KEY = 'kunyu_caption_size_v1';
+const CAP_THEME_KEY = 'kunyu_caption_theme_v1';
+const CAP_SPEAKER_COLORS = ['#D7001B', '#2563EB', '#059669', '#B45309', '#7C3AED', '#0891B2'];
+let _capHistory = loadCaptionHistory();
+let _capDrawerOpen = false;
+let _capStickBottom = true;
+
+function loadCaptionHistory() {
+    try {
+        const arr = JSON.parse(sessionStorage.getItem(CAP_HISTORY_KEY) || '[]');
+        if (!Array.isArray(arr)) return [];
+        return arr.filter(x => x && typeof x.text === 'string' && x.text)
+            .map(x => ({
+                t: Number(x.t) || Date.now(),
+                speaker: String(x.speaker || '鲲语'),
+                text: String(x.text),
+            }))
+            .slice(-CAP_HISTORY_MAX);
+    } catch (e) {
+        return [];
+    }
+}
+
+function saveCaptionHistory() {
+    try {
+        sessionStorage.setItem(CAP_HISTORY_KEY, JSON.stringify(_capHistory));
+    } catch (e) { /* 隐私模式 / 配额满：字幕仍在内存 */ }
+}
+
+function recordCaption(text, speaker) {
+    const clean = subtitlePlain(text);
+    if (!clean) return;
+    const name = String(speaker || '鲲语');
+    const last = _capHistory[_capHistory.length - 1];
+    if (last && last.text === clean && last.speaker === name && Date.now() - last.t < 2000) {
+        last.t = Date.now();
+    } else {
+        _capHistory.push({t: Date.now(), speaker: name, text: clean});
+        if (_capHistory.length > CAP_HISTORY_MAX) {
+            _capHistory.splice(0, _capHistory.length - CAP_HISTORY_MAX);
+        }
+    }
+    saveCaptionHistory();
+    if (_capDrawerOpen) {
+        refreshCaptionSpeakers();
+        renderCaptionHistory(true);
+    }
+}
+
+function captionSpeakerColor(name) {
+    let hash = 0;
+    const s = String(name || '');
+    for (let i = 0; i < s.length; i++) hash = (hash * 31 + s.charCodeAt(i)) >>> 0;
+    return CAP_SPEAKER_COLORS[hash % CAP_SPEAKER_COLORS.length];
+}
+
+function captionTime(t) {
+    const d = new Date(t);
+    return [d.getHours(), d.getMinutes(), d.getSeconds()]
+        .map(n => String(n).padStart(2, '0')).join(':');
+}
+
+function refreshCaptionSpeakers() {
+    const sel = document.getElementById('captionSpeakerFilter');
+    if (!sel) return;
+    const current = sel.value;
+    const names = [];
+    _capHistory.forEach(e => { if (!names.includes(e.speaker)) names.push(e.speaker); });
+    sel.textContent = '';
+    const all = document.createElement('option');
+    all.value = '';
+    all.textContent = '全部发言人';
+    sel.append(all);
+    names.forEach(name => {
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        sel.append(opt);
+    });
+    sel.value = names.includes(current) ? current : '';
+}
+
+function filteredCaptionEntries() {
+    const q = (document.getElementById('captionSearch')?.value || '').trim().toLowerCase();
+    const speaker = (document.getElementById('captionSpeakerFilter')?.value || '');
+    return _capHistory.filter(e =>
+        (!speaker || e.speaker === speaker)
+        && (!q || e.text.toLowerCase().includes(q) || e.speaker.toLowerCase().includes(q))
+    );
+}
+
+function appendHighlighted(el, text, query) {
+    if (!query) {
+        el.textContent = text;
+        return;
+    }
+    const lower = text.toLowerCase();
+    let pos = 0;
+    while (pos < text.length) {
+        const hit = lower.indexOf(query, pos);
+        if (hit < 0) break;
+        if (hit > pos) el.append(text.slice(pos, hit));
+        const mark = document.createElement('mark');
+        mark.textContent = text.slice(hit, hit + query.length);
+        el.append(mark);
+        pos = hit + query.length;
+    }
+    if (pos < text.length) el.append(text.slice(pos));
+}
+
+function renderCaptionHistory(forceScroll) {
+    const list = document.getElementById('captionList');
+    const empty = document.getElementById('captionEmpty');
+    const count = document.getElementById('captionCount');
+    if (!list || !empty) return;
+    refreshCaptionSpeakers();
+    const items = filteredCaptionEntries();
+    const q = (document.getElementById('captionSearch')?.value || '').trim().toLowerCase();
+    list.textContent = '';
+    if (!items.length) {
+        empty.style.display = '';
+        empty.textContent = _capHistory.length
+            ? '没有匹配的字幕。换个关键词或筛选条件试试。'
+            : '还没有字幕。连接并开始对话后，完整字幕会出现在这里。';
+    } else {
+        empty.style.display = 'none';
+        const frag = document.createDocumentFragment();
+        items.forEach(item => {
+            const row = document.createElement('article');
+            row.className = 'cd-item';
+            const meta = document.createElement('div');
+            meta.className = 'cd-meta';
+            const chip = document.createElement('span');
+            chip.className = 'cd-speaker';
+            chip.textContent = item.speaker;
+            chip.style.setProperty('--cd-color', captionSpeakerColor(item.speaker));
+            const time = document.createElement('time');
+            time.textContent = captionTime(item.t);
+            const copy = document.createElement('button');
+            copy.type = 'button';
+            copy.className = 'cd-copy';
+            copy.textContent = '复制';
+            copy.onclick = () => copyCaptionText(item.text);
+            meta.append(chip, time, copy);
+            const body = document.createElement('div');
+            body.className = 'cd-text';
+            appendHighlighted(body, item.text, q);
+            row.append(meta, body);
+            frag.appendChild(row);
+        });
+        list.appendChild(frag);
+    }
+    if (count) {
+        count.textContent = items.length === _capHistory.length
+            ? `${_capHistory.length} 条`
+            : `${items.length} / ${_capHistory.length} 条`;
+    }
+    if (forceScroll || (_capDrawerOpen && _capStickBottom)) {
+        list.scrollTop = list.scrollHeight;
+    }
+}
+
+function openCaptionDrawer() {
+    const drawer = document.getElementById('captionDrawer');
+    const backdrop = document.getElementById('captionBackdrop');
+    if (!drawer) return;
+    _capDrawerOpen = true;
+    _capStickBottom = true;
+    drawer.classList.add('open');
+    drawer.setAttribute('aria-hidden', 'false');
+    if (backdrop) backdrop.classList.add('open');
+    renderCaptionHistory(true);
+    requestAnimationFrame(() => {
+        const search = document.getElementById('captionSearch');
+        if (search) search.focus();
+    });
+}
+
+function closeCaptionDrawer() {
+    const drawer = document.getElementById('captionDrawer');
+    const backdrop = document.getElementById('captionBackdrop');
+    _capDrawerOpen = false;
+    if (drawer) {
+        drawer.classList.remove('open');
+        drawer.setAttribute('aria-hidden', 'true');
+    }
+    if (backdrop) backdrop.classList.remove('open');
+}
+
+function fallbackCopy(text, done) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    ta.remove();
+    if (ok) done();
+    else flashMonitorNotice('复制失败，请手动选择文字');
+}
+
+function copyCaptionText(text) {
+    const done = () => flashMonitorNotice('字幕已复制');
+    if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+    } else {
+        fallbackCopy(text, done);
+    }
+}
+
+function copyAllCaptions() {
+    const items = filteredCaptionEntries();
+    if (!items.length) {
+        flashMonitorNotice('没有可复制的字幕');
+        return;
+    }
+    const text = items.map(e => `[${captionTime(e.t)}] ${e.speaker}：${e.text}`).join('\n');
+    copyCaptionText(text);
+}
+
+function clearCaptionHistory() {
+    if (!_capHistory.length) {
+        flashMonitorNotice('还没有字幕');
+        return;
+    }
+    if (!window.confirm('清空本页完整字幕？（不影响会议纪要和服务端记录）')) return;
+    _capHistory = [];
+    saveCaptionHistory();
+    renderCaptionHistory(true);
+}
+
+function applyCaptionSettings() {
+    const cap = document.getElementById('videoCaption');
+    if (!cap) return;
+    let size = 'normal', theme = 'dark';
+    try {
+        size = localStorage.getItem(CAP_SIZE_KEY) || 'normal';
+        theme = localStorage.getItem(CAP_THEME_KEY) || 'dark';
+    } catch (e) {}
+    if (!['small', 'normal', 'large'].includes(size)) size = 'normal';
+    if (!['dark', 'yellow', 'light'].includes(theme)) theme = 'dark';
+    cap.classList.remove('caption-size-small', 'caption-size-normal', 'caption-size-large',
+                         'caption-theme-dark', 'caption-theme-yellow', 'caption-theme-light');
+    cap.classList.add('caption-size-' + size, 'caption-theme-' + theme);
+    const fs = document.getElementById('captionFontSize');
+    const th = document.getElementById('captionTheme');
+    if (fs) fs.value = size;
+    if (th) th.value = theme;
+}
+
+function onCaptionSettingChange() {
+    const fs = document.getElementById('captionFontSize');
+    const th = document.getElementById('captionTheme');
+    try {
+        if (fs) localStorage.setItem(CAP_SIZE_KEY, fs.value);
+        if (th) localStorage.setItem(CAP_THEME_KEY, th.value);
+    } catch (e) {}
+    applyCaptionSettings();
+}
+
+function toggleCaptionSettings() {
+    const panel = document.getElementById('captionSettings');
+    const btn = document.getElementById('btnCaptionSettings');
+    if (!panel) return;
+    const open = panel.hidden;
+    panel.hidden = !open;
+    if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) applyCaptionSettings();
+}
+
+function closeCaptionSettings() {
+    const panel = document.getElementById('captionSettings');
+    const btn = document.getElementById('btnCaptionSettings');
+    if (panel) panel.hidden = true;
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+function initCaptionUi() {
+    applyCaptionSettings();
+    const fs = document.getElementById('captionFontSize');
+    const th = document.getElementById('captionTheme');
+    if (fs) fs.addEventListener('change', onCaptionSettingChange);
+    if (th) th.addEventListener('change', onCaptionSettingChange);
+    const search = document.getElementById('captionSearch');
+    const filter = document.getElementById('captionSpeakerFilter');
+    if (search) search.addEventListener('input', () => renderCaptionHistory(true));
+    if (filter) filter.addEventListener('change', () => renderCaptionHistory(true));
+    const list = document.getElementById('captionList');
+    if (list) {
+        list.addEventListener('scroll', () => {
+            _capStickBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+        });
+    }
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        if (_capDrawerOpen) closeCaptionDrawer();
+        closeCaptionSettings();
+    });
+    document.addEventListener('click', (e) => {
+        const panel = document.getElementById('captionSettings');
+        if (!panel || panel.hidden) return;
+        const btn = e.target.closest && e.target.closest('#btnCaptionSettings');
+        if (btn || panel.contains(e.target)) return;
+        closeCaptionSettings();
+    });
+    renderCaptionHistory(true);
+}
+
 
 // ─── Text ──────────────────────────────────────────────────
 // 预设问题：单击只把问题填进输入框（留给用户改），双击才直接提问。
@@ -1396,6 +2722,43 @@ function onTextEdit() {
     if (ta.value.trim() !== active.textContent.trim()) clearActivePreset();
 }
 
+// 发一句给数字人；sendText 与重连续播共用同一请求格式
+function postHuman(text, type, interrupt) {
+    return fetch('/human', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, type, interrupt, sessionid: String(sessionid) }),
+    }).then(r => r.json());
+}
+
+function rememberLastHumanLine(text, type, interrupt) {
+    // 新的一句覆盖上一句：只补发最后一条，避免整段/多句重复
+    _lastHumanLine = {
+        text: String(text),
+        type,
+        interrupt: !!interrupt,
+        finished: false,
+        resent: false,
+    };
+}
+
+// 收到 TTS end：这一句算正常说完，断线后绝不再补发
+function markLastHumanLineFinished() {
+    if (_lastHumanLine) _lastHumanLine.finished = true;
+}
+
+function resumeLastHumanLine() {
+    if (!RESUME_ON_RECONNECT) return;
+    const line = _lastHumanLine;
+    if (!line || line.finished || line.resent || !sessionid) return;
+    // 先占位，保证每次断线最多补发一次；即使补发又失败也不循环复读
+    line.resent = true;
+    postHuman(line.text, line.type, true).then(d => {
+        console.log('resume after reconnect:', d);
+        if (d && d.code) console.warn('重连续播发送失败：' + (d.msg || ('code ' + d.code)));
+    }).catch(err => console.warn('重连续播发送失败：' + netErrText(err)));
+}
+
 function sendText() {
     const text = document.getElementById('txtMessage').value.trim();
     const type = document.getElementById('txtType').value;
@@ -1405,13 +2768,10 @@ function sendText() {
     if (!sessionid) return hintNotReady('txtHint');
     hideHint('txtHint');
 
-    fetch('/human', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, type, interrupt, sessionid: String(sessionid) }),
-    }).then(r => r.json()).then(d => {
+    postHuman(text, type, interrupt).then(d => {
         console.log('human:', d);
         if (d && d.code) return showHint('txtHint', '发送没成功：' + (d.msg || ('code ' + d.code)));
+        rememberLastHumanLine(text, type, interrupt);
         document.getElementById('txtMessage').value = '';
         clearActivePreset();
     }).catch(err => showHint('txtHint', '发送失败：' + netErrText(err)));
@@ -1741,15 +3101,73 @@ function checkSpeaking() {
 
 // ─── Recording ─────────────────────────────────────────────
 let recording = false;
+let _recToastTimer = null;
+let _recToastSeq = 0;
+
+function formatRecordSize(bytes) {
+    const n = Number(bytes);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(0) + ' KB';
+    return (n / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
+// 停止录制成功后的轻提示：不遮挡底部字幕，2.6s 后淡出
+function showRecordingToast(sizeText) {
+    const el = document.getElementById('recToast');
+    if (!el) return;
+    el.textContent = '';
+    const main = document.createElement('span');
+    main.textContent = '录像已保存';
+    el.appendChild(main);
+    if (sizeText) {
+        const size = document.createElement('span');
+        size.className = 'rec-toast-size';
+        size.textContent = ' · ' + sizeText;
+        el.appendChild(size);
+    }
+    const dl = document.createElement('span');
+    dl.textContent = ' · 「下载录像」已可用';
+    el.appendChild(dl);
+    el.classList.remove('show');
+    void el.offsetWidth;   // 连续两次停止时重新淡入
+    el.classList.add('show');
+    clearTimeout(_recToastTimer);
+    _recToastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+// 文件大小是增强信息：HEAD 拿不到就只显示「已保存 / 下载可用」
+function probeRecordSize() {
+    const sid = sessionid;
+    if (!sid) return;
+    const seq = ++_recToastSeq;
+    fetch('/record/' + encodeURIComponent(String(sid)), { method: 'HEAD' })
+        .then(r => {
+            if (!r || !r.ok) return 0;
+            const len = Number(r.headers.get('Content-Length') || 0);
+            return Number.isFinite(len) && len > 0 ? len : 0;
+        })
+        .then(len => {
+            if (!len || seq !== _recToastSeq) return;
+            const el = document.getElementById('recToast');
+            if (!el || !el.classList.contains('show')) return;
+            showRecordingToast(formatRecordSize(len));
+        })
+        .catch(() => { /* 大小拿不到不影响提示 */ });
+}
+
 // 断开/连接失败后录制已经随会话结束：按钮与下载必须回到初始态，
 // 否则重连后还显示上一轮的「停止录制」。
 function resetRecording() {
     recording = false;
     const btn = document.getElementById('btnRecToggle');
     if (btn) {
-        btn.className = 'btn-outline-custom btn-sm';
+        btn.classList.remove('is-rec');
         btn.textContent = '开始录制';
     }
+    stopRecChip();
+    const sr = document.getElementById('statRec');
+    if (sr) { sr.textContent = '未录制'; sr.classList.remove('is-live'); }
     const dl = document.getElementById('btnDownload');
     if (dl) dl.disabled = true;
 }
@@ -1765,13 +3183,23 @@ function toggleRecord() {
         console.log(type + ':', d);
         recording = !recording;
         if (recording) {
-            btn.className = 'btn-danger-custom btn-sm';
+            btn.classList.add('is-rec');
             btn.textContent = '停止录制';
+            startRecChip();
+            const sr = document.getElementById('statRec');
+            if (sr) { sr.textContent = '录制中'; sr.classList.add('is-live'); }
             document.getElementById('btnDownload').disabled = true;
         } else {
-            btn.className = 'btn-outline-custom btn-sm';
+            btn.classList.remove('is-rec');
             btn.textContent = '开始录制';
+            stopRecChip();
+            const sr = document.getElementById('statRec');
+            if (sr) { sr.textContent = '未录制'; sr.classList.remove('is-live'); }
             document.getElementById('btnDownload').disabled = false;
+            if (!(d && d.code)) {
+                showRecordingToast('');
+                probeRecordSize();
+            }
         }
     });
 }
@@ -1783,12 +3211,25 @@ function downloadRecord() {
 // ─── Audiotype ─────────────────────────────────────────────
 function setAudiotype() {
     if (!sessionid) return alert(notReadyMsg());
-    const val = parseInt(document.getElementById('audiotypeVal').value) || 0;
+    const sel = document.getElementById('audiotypeVal');
+    const val = parseInt(sel.value, 10) || 0;
+    const status = document.getElementById('actionStatus');
+    const label = sel.selectedOptions && sel.selectedOptions[0]
+        ? sel.selectedOptions[0].textContent : String(val);
+    if (status) status.textContent = '正在切换…';
     fetch('/set_audiotype', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ audiotype: val, sessionid: String(sessionid) }),
-    }).then(r => r.json()).then(d => console.log('set_audiotype:', d));
+    }).then(r => r.json()).then(d => {
+        if (status) {
+            status.textContent = (d && d.code === 0)
+                ? (val === 0 ? '已恢复正常待机' : `已切换：${label}`)
+                : '切换失败：' + ((d && d.msg) || '未知错误');
+        }
+    }).catch(e => {
+        if (status) status.textContent = '切换失败：' + (e && e.message || e);
+    });
 }
 
 
@@ -1821,10 +3262,13 @@ function _updateBigscreenClock() {
     if (dateEl) dateEl.textContent = date;
 }
 
-function showBigscreenCaption(text) {
+// 大屏字幕与画面字幕共用同一份累积文本，只换排版宽度；不显示抖动中的 partial
+function renderBigscreenSubtitle() {
     const cap = document.getElementById('bigscreenCaption');
-    if (!cap || !text) return;
-    cap.textContent = text;
+    if (!cap || !_subBuf) return;
+    const layout = KunyuCaption.wrap(_subBuf.slice(0, _subVisible), 24, 2);
+    if (!layout.text) return;
+    cap.textContent = layout.text;
     cap.classList.add('show');
     clearTimeout(_bigscreenCapTimer);
     _bigscreenCapTimer = setTimeout(() => cap.classList.remove('show'), 8000);
@@ -1838,6 +3282,15 @@ async function enterBigScreen() {
     syncBigscreenVideo();
     _updateBigscreenClock();
     if (!_bigscreenTimer) _bigscreenTimer = setInterval(_updateBigscreenClock, 1000);
+    // 进入大屏立即重绘当前句：大屏排版与窗口字幕不同，且大屏字幕 8s 隐藏后
+    // 不能等下一段 TTS 才恢复；先补齐可能未走完的逐字 reveal，再按大屏尺寸重排。
+    if (_subBuf) {
+        finishSubtitleReveal();
+        renderBigscreenSubtitle();
+    } else {
+        const cap = document.getElementById('bigscreenCaption');
+        if (cap) { cap.textContent = ''; cap.classList.remove('show'); }
+    }
     try {
         await stage.requestFullscreen({ navigationUI: 'hide' });
     } catch (e) {
@@ -1901,7 +3354,36 @@ document.querySelectorAll('#manageDropdown a').forEach((link) => {
     });
 });
 
+tickMonitorClock();
+setInterval(tickMonitorClock, 30000);
+// 假在线看门狗：显示“直播中”但 10 秒没有新解码帧 → 自动重连
+setInterval(() => {
+    if (document.hidden || manualDisconnect) return;
+    if (connState !== 'connected' || !lastVideoFrameAt) return;
+    if (Date.now() - lastVideoFrameAt > 10000 && !stallReconnectPending) {
+        stallReconnectPending = true;
+        scheduleAutoReconnect('stalled');
+    }
+}, 2000);
+initCaptionUi();
 loadAvatarOptions();
+loadVoiceOptions();
+loadActionChoreo();
+(function bindConsoleMeta() {
+    const av = document.getElementById('offerAvatar');
+    const voice = document.getElementById('offerRefAudio');
+    if (av) av.addEventListener('change', updateConsoleMeta);
+    if (voice) {
+        voice.addEventListener('change', function () {
+            updateConsoleMeta();
+            try {
+                if (voice.value) localStorage.setItem(LS_HOST_VOICE, voice.value);
+                else localStorage.removeItem(LS_HOST_VOICE);
+            } catch (e) { /* 隐私模式 */ }
+        });
+    }
+    updateConsoleMeta();
+})();
 
 </script>
 

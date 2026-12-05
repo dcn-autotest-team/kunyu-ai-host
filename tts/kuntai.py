@@ -18,7 +18,8 @@ import resampy
 import soundfile as sf
 
 from registry import register
-from tts.base_tts import BaseTTS, State, has_pronounceable_text
+from tts import status as tts_status
+from tts.base_tts import BaseTTS, State, caption_text, has_pronounceable_text
 from utils.logger import logger
 
 TTS_URL = os.getenv("KUNTAI_TTS_URL", "http://127.0.0.1:18802").rstrip("/")
@@ -62,6 +63,24 @@ FIRST_PIECE_TARGET = max(
 
 def current_backend():
     return BACKEND
+
+
+# 最近一次播报的音频状态：主链+兜底全失败/只吐静音时置错误，成功时清空。
+# 状态放在 tts.status 共享模块，omnitts 主链也会写同一份，避免假红条。
+# 保留 last_error/_mark_error/_mark_ok 旧名，兼容既有调用与测试。
+_LAST_ERROR = None
+
+
+def last_error():
+    return tts_status.last_error()
+
+
+def _mark_error(msg):
+    tts_status.mark_error(msg)
+
+
+def _mark_ok():
+    tts_status.mark_ok()
 
 
 @register("tts", "kuntai")
@@ -227,6 +246,7 @@ class KuntaiTTS(BaseTTS):
         fb = self._sense()
         if fb is not None and self._speak_with(fb, text, textevent) > 0:
             BACKEND = "sensetime"
+            _mark_ok()
             return True
 
         edge = self._edge()
@@ -237,8 +257,10 @@ class KuntaiTTS(BaseTTS):
             edge_event["tts"] = edge_tts_cfg
             if self._speak_with(edge, text, edge_event) > 0:
                 BACKEND = "edge"
+                _mark_ok()
                 return True
         logger.warning("[TTS] all fallbacks failed; no audio")
+        _mark_error("主语音与兜底全部失败，未播出音频")
         return False
 
     def _synth(self, text, speed, sid):
@@ -286,7 +308,7 @@ class KuntaiTTS(BaseTTS):
     def _send_end(self, text, textevent):
         self.parent.put_audio_frame(
             np.zeros(self.chunk, dtype=np.float32),
-            {"status": "end", "text": text, **(textevent or {})},
+            {"status": "end", "text": caption_text(text, textevent), **(textevent or {})},
         )
 
     def _feed(self, audio, text, textevent, start: bool, end: bool):
@@ -299,9 +321,9 @@ class KuntaiTTS(BaseTTS):
                 chunk = np.pad(chunk, (0, self.chunk - len(chunk)))
             ep = {}
             if start and idx == 0:
-                ep = {"status": "start", "text": text}
+                ep = {"status": "start", "text": caption_text(text, textevent)}
             elif end and idx + self.chunk >= total:
-                ep = {"status": "end", "text": text}
+                ep = {"status": "end", "text": caption_text(text, textevent)}
                 ended = True
             ep.update(textevent or {})
             self.parent.put_audio_frame(chunk, ep)
@@ -463,9 +485,11 @@ class KuntaiTTS(BaseTTS):
         if sent_any and not ended:
             self.parent.put_audio_frame(
                 np.zeros(self.chunk, dtype=np.float32),
-                {"status": "end", "text": text, **(textevent or {})},
+                {"status": "end", "text": caption_text(text, textevent), **(textevent or {})},
             )
         BACKEND = "kuntai"
+        if sent_any and total_samples > 0:
+            _mark_ok()
         logger.info(
             "kuntai tts done: %.3fs, audio=%.2fs, pieces=%d, chars=%d, src_sr=%s",
             time.time() - t0, total_samples / self.sample_rate,

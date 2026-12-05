@@ -11,7 +11,7 @@ import resampy
 import soundfile as sf
 
 from registry import register
-from tts.base_tts import BaseTTS, State
+from tts.base_tts import BaseTTS, State, caption_text
 from utils.logger import logger
 from utils.sensetime import DEFAULT_VOICE, VOICES, tts_bytes, tts_stream
 
@@ -65,12 +65,12 @@ class SenseTimeTTS(BaseTTS):
                 while len(buf) >= frame_bytes:
                     pcm = np.frombuffer(bytes(buf[:frame_bytes]), dtype=np.int16).astype(np.float32) / 32768.0
                     del buf[:frame_bytes]
-                    ep = {"status": "start", "text": text} if frames == 0 else {}
+                    ep = {"status": "start", "text": caption_text(text, textevent)} if frames == 0 else {}
                     ep.update(textevent)
                     self.parent.put_audio_frame(pcm, ep)
                     frames += 1
             if self.state == State.RUNNING:
-                ep = {"status": "end", "text": text}
+                ep = {"status": "end", "text": caption_text(text, textevent)}
                 ep.update(textevent)
                 if len(buf) >= 2:
                     usable = len(buf) - (len(buf) % 2)
@@ -120,9 +120,9 @@ class SenseTimeTTS(BaseTTS):
             eventpoint = {}
             streamlen -= self.chunk
             if idx == 0:
-                eventpoint = {"status": "start", "text": text}
+                eventpoint = {"status": "start", "text": caption_text(text, textevent)}
             elif streamlen < self.chunk:
-                eventpoint = {"status": "end", "text": text}
+                eventpoint = {"status": "end", "text": caption_text(text, textevent)}
             eventpoint.update(**textevent)
             self.parent.put_audio_frame(stream[idx:idx + self.chunk], eventpoint)
             idx += self.chunk

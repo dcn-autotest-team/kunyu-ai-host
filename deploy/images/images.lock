@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-04T16:20:00Z",
+  "note": "150 现网实测镜像。app/asr/render 由本包 Dockerfile 构建；tts/llm 复用下列 Ascend 镜像。",
+  "images": [
+    {
+      "id": "vllm-omni",
+      "ref": "quay.io/ascend/vllm-omni:v0.20.0",
+      "digest": "sha256:eecb7bd7708875d4797e745acdc56afb526331711cb12dd1c637fc82c1fffed1",
+      "size": "24.2GB",
+      "used_by": [
+        "tts",
+        "render-base",
+        "app-base"
+      ],
+      "command": "vllm serve /work/weights/Qwen3-TTS-12Hz-1.7B-Base --omni --host 0.0.0.0 --port 8002 --served-model-name qwen3-tts --trust-remote-code"
+    },
+    {
+      "id": "vllm-ascend",
+      "ref": "quay.nju.edu.cn/ascend/vllm-ascend:nightly-main-openeuler",
+      "digest": "sha256:bbd16b80fe39db8e4c75068836734327c3899c8c216830856426a4c6a04341c9",
+      "size": "33.3GB",
+      "used_by": [
+        "llm"
+      ],
+      "command_llm": "vllm serve /models/Qwen3.6-35B-A3B-w8a8 --served-model-name qwen35b --tensor-parallel-size 2 --trust-remote-code --gpu-memory-utilization 0.85 --max-model-len 8192 --max-num-seqs 32 --port 18010 --speculative-config '{\"method\":\"mtp\",\"num_speculative_tokens\":5}' --additional-config '{\"multistream_overlap_shared_expert\":true}' --compilation-config '{\"cudagraph_mode\":\"FULL_DECODE_ONLY\"}'"
+    },
+    {
+      "id": "kunyu-app",
+      "ref": "kunyu-app:demo",
+      "digest": "BUILD_ON_TARGET（由 deploy/docker/app/Dockerfile 构建）",
+      "size": "25.5GB（offline build；app+asr E2E healthy）",
+      "used_by": [
+        "app"
+      ]
+    },
+    {
+      "id": "kunyu-asr",
+      "ref": "kunyu-asr:demo",
+      "digest": "BUILD_ON_TARGET（由 deploy/docker/asr/Dockerfile 构建）",
+      "size": "24.4GB（offline build；healthy）",
+      "used_by": [
+        "asr"
+      ]
+    },
+    {
+      "id": "kunyu-render",
+      "ref": "kunyu-render:demo",
+      "digest": "BUILD_ON_TARGET（由 deploy/docker/render/Dockerfile 构建）",
+      "size": "24.8GB（offline build；未在 NPU 实跑）",
+      "used_by": [
+        "render"
+      ]
+    }
+  ]
+}

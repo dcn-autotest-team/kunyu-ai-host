@@ -1,0 +1,2228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>事件包编辑器 | 鲲语 AI 会议主持</title>
+<link rel="icon" href="/assets/kutai-logo.png">
+<style>
+    :root {
+        --red: #D7001B;
+        --red-dark: #B00016;
+        --red-50: #FEF2F2;
+        --red-100: #FCE7E7;
+        --ink: #18181B;
+        --zinc-700: #3F3F46;
+        --zinc-500: #71717A;
+        --zinc-400: #A1A1AA;
+        --zinc-300: #D4D4D8;
+        --line: #E4E4E7;
+        --line-soft: #F4F4F5;
+        --bg: #FAFAFA;
+        --card: #FFFFFF;
+        --radius: 12px;
+        --shadow: 0 12px 30px -22px rgba(24, 24, 27, .24);
+    }
+    * { box-sizing: border-box; }
+    html, body { min-width: 0; }
+    body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+        font-size: 13px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+    }
+    button, input, select, textarea { font: inherit; }
+    a { color: inherit; }
+    img { max-width: 100%; }
+
+    .ed-shell { max-width: 1440px; margin: 0 auto; padding: 0 28px; }
+    .topline { height: 3px; background: var(--red); }
+    .ed-icon { width: 15px; height: 15px; flex: 0 0 auto; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+    /* 页头 */
+    .ed-header { background: #FFFFFF; border-bottom: 1px solid var(--line); }
+    .ed-header-inner {
+        display: flex; align-items: center; justify-content: space-between;
+        gap: 16px; padding: 14px 0; flex-wrap: wrap;
+    }
+    .ed-brand { display: flex; align-items: center; gap: 12px; min-width: 0; text-decoration: none; }
+    .ed-brand img { height: 34px; width: auto; display: block; flex: 0 0 auto; }
+    .ed-brand-divider { width: 1px; height: 32px; background: var(--line); flex: 0 0 auto; }
+    .ed-brand-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+    .ed-eyebrow { font-size: 10px; line-height: 1.2; letter-spacing: .16em; color: var(--zinc-500); font-weight: 650; text-transform: uppercase; }
+    .ed-title { font-size: 22px; line-height: 1.2; font-weight: 700; letter-spacing: -.02em; color: var(--ink); }
+    .ed-subtitle { font-size: 11px; color: var(--zinc-500); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ed-header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .ed-pill {
+        display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
+        border: 1px solid var(--line); border-radius: 999px; background: #FFFFFF;
+        color: var(--zinc-500); font-size: 11px; font-weight: 600; white-space: nowrap;
+    }
+    .ed-pill .ed-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--zinc-400); flex: 0 0 auto; }
+    .ed-pill.is-dirty { background: var(--red-50); border-color: var(--red-100); color: var(--red-dark); }
+    .ed-pill.is-dirty .ed-dot { background: var(--red); }
+    .ed-pill.is-saved { color: var(--ink); }
+    .ed-pill.is-saved .ed-dot { background: var(--ink); }
+    .ed-pill.is-busy .ed-dot { background: var(--red); animation: ed-pulse 1.1s ease-in-out infinite; }
+    @keyframes ed-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+    /* 按钮 */
+    .ed-btn {
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+        height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid transparent;
+        font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap;
+        cursor: pointer; text-decoration: none; background: #FFFFFF; color: var(--zinc-700);
+        transition: background-color .16s ease, border-color .16s ease, color .16s ease, box-shadow .16s ease;
+    }
+    .ed-btn:focus-visible { outline: none; border-color: var(--red); box-shadow: 0 0 0 3px rgba(215, 0, 27, .14); }
+    .ed-btn:disabled { opacity: .42; cursor: not-allowed; }
+    .ed-btn-primary { background: var(--red); border-color: var(--red); color: #FFFFFF; }
+    .ed-btn-primary:hover:not(:disabled) { background: var(--red-dark); border-color: var(--red-dark); }
+    .ed-btn-secondary { border-color: var(--line); color: var(--zinc-700); }
+    .ed-btn-secondary:hover:not(:disabled) { border-color: var(--zinc-300); background: var(--bg); color: var(--ink); }
+    .ed-btn-danger { border-color: #F3C4C8; color: var(--red-dark); background: #FFFFFF; }
+    .ed-btn-danger:hover:not(:disabled) { background: var(--red-50); border-color: #EFAFB5; }
+    .ed-btn-lg { height: 38px; padding: 0 18px; font-size: 13px; }
+
+    /* 卡片与布局 */
+    .ed-main { padding-top: 18px; padding-bottom: 104px; }
+    .ed-layout { display: grid; grid-template-columns: 286px minmax(0, 1fr); gap: 16px; align-items: start; }
+    .ed-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; position: sticky; top: 14px; }
+    .ed-content { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+    .ed-card {
+        background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+        box-shadow: var(--shadow); padding: 16px; min-width: 0;
+    }
+    .ed-card.has-error { border-color: #F3C4C8; box-shadow: 0 0 0 3px rgba(215, 0, 27, .08); }
+    .ed-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+    .ed-card-title { font-size: 13px; font-weight: 650; line-height: 1.3; color: var(--ink); }
+    .ed-card-sub { margin-top: 2px; font-size: 11px; color: var(--zinc-500); }
+    .ed-section-title { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .ed-icon-tile {
+        width: 28px; height: 28px; border-radius: 8px; flex: 0 0 auto;
+        background: var(--red-50); border: 1px solid var(--red-100); color: var(--red);
+        display: inline-flex; align-items: center; justify-content: center;
+    }
+    .ed-icon-tile .ed-icon { width: 15px; height: 15px; }
+    .ed-divider { height: 1px; background: var(--line-soft); margin: 14px 0; }
+
+    /* 表单 */
+    .ed-field { display: block; min-width: 0; }
+    .ed-field + .ed-field { margin-top: 0; }
+    .ed-label { display: flex; align-items: center; gap: 5px; margin-bottom: 5px; color: var(--zinc-700); font-size: 11px; font-weight: 650; line-height: 1.3; }
+    .ed-label .ed-req { color: var(--red); font-style: normal; }
+    .ed-label .ed-optional { color: var(--zinc-400); font-weight: 500; }
+    .ed-input, .ed-select, .ed-textarea {
+        width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--line);
+        border-radius: 8px; background: #FFFFFF; color: var(--ink); font-size: 12px;
+        outline: none; transition: border-color .16s ease, box-shadow .16s ease, background-color .16s ease;
+    }
+    .ed-textarea {
+        height: auto; min-height: 70px; padding: 8px 10px; line-height: 1.7; resize: vertical;
+    }
+    .ed-textarea.ed-script { min-height: 104px; }
+    .ed-input:focus, .ed-select:focus, .ed-textarea:focus {
+        border-color: #F3A9A9; box-shadow: 0 0 0 3px rgba(215, 0, 27, .10); background: #FFFFFF;
+    }
+    .ed-input.is-invalid, .ed-select.is-invalid, .ed-textarea.is-invalid {
+        border-color: var(--red) !important; background: #FFF7F7 !important;
+        box-shadow: 0 0 0 2px rgba(215, 0, 27, .10) !important;
+    }
+    .ed-err { min-height: 0; margin-top: 3px; color: var(--red-dark); font-size: 11px; line-height: 1.45; }
+    .ed-hint { margin-top: 4px; color: var(--zinc-500); font-size: 11px; line-height: 1.45; }
+    .ed-hint.is-warn { color: var(--red-dark); }
+    .ed-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .ed-span-2 { grid-column: 1 / -1; }
+    .ed-counter { color: var(--zinc-400); font-size: 11px; margin-left: auto; font-weight: 500; }
+    .ed-counter.is-warn { color: var(--red-dark); }
+    .ed-note { margin-top: 10px; padding: 9px 10px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg); color: var(--zinc-500); font-size: 11px; line-height: 1.6; }
+    .ed-note strong { color: var(--ink); font-weight: 650; }
+    .ed-links { display: flex; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
+    .ed-links a { color: var(--red-dark); font-size: 11px; text-decoration: none; }
+    .ed-links a:hover { text-decoration: underline; }
+    .ed-token-row { display: flex; gap: 6px; margin-top: 6px; align-items: center; }
+    .ed-token-row .ed-input { flex: 1 1 auto; min-width: 0; }
+    .ed-token-row .ed-mini-btn { height: 34px; flex: 0 0 auto; }
+
+    /* 折叠区 */
+    .ed-fold { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+    .ed-fold + .ed-fold { margin-top: 10px; }
+    .ed-fold summary {
+        display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+        background: #FAFAFA; cursor: pointer; list-style: none; user-select: none;
+        color: var(--ink); font-size: 12px; font-weight: 650;
+    }
+    .ed-fold summary::-webkit-details-marker { display: none; }
+    .ed-fold summary::after { content: "展开"; margin-left: auto; color: var(--zinc-500); font-size: 11px; font-weight: 500; }
+    .ed-fold[open] summary::after { content: "收起"; }
+    .ed-fold[open] summary { border-bottom: 1px solid var(--line); }
+    .ed-fold-body { padding: 12px; }
+    .ed-check-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .ed-check {
+        display: flex; align-items: flex-start; gap: 8px; padding: 9px 10px;
+        border: 1px solid var(--line-soft); border-radius: 8px; background: #FAFAFA;
+        cursor: pointer; font-size: 11px; color: var(--zinc-700); line-height: 1.45;
+    }
+    .ed-check input[type="checkbox"] { width: 15px; height: 15px; margin: 1px 0 0; accent-color: var(--red); flex: 0 0 auto; }
+    .ed-check strong { display: block; color: var(--ink); font-size: 11px; font-weight: 650; }
+
+    /* 侧栏 */
+    .ed-pack-select { margin-bottom: 8px; }
+    .ed-side-actions { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+    .ed-side-actions .ed-btn { width: 100%; }
+    .ed-side-actions .ed-side-refresh { width: 36px; padding: 0; }
+    .ed-side-note { margin-top: 10px; color: var(--zinc-500); font-size: 11px; line-height: 1.6; }
+    .ed-current-line { margin-bottom: 10px; padding: 8px 9px; border: 1px solid var(--line-soft); border-radius: 8px; background: #FAFAFA; font-size: 11px; color: var(--zinc-500); line-height: 1.55; word-break: break-all; }
+    .ed-current-line strong { color: var(--ink); font-weight: 650; }
+    .ed-api-line { display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--zinc-500); line-height: 1.5; }
+    .ed-api-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--zinc-400); flex: 0 0 auto; }
+    .ed-api-dot.is-on { background: var(--red); box-shadow: 0 0 0 3px rgba(215, 0, 27, .10); }
+    .ed-api-dot.is-off { background: var(--zinc-400); }
+
+    /* 议程 */
+    .ed-agenda-list { display: flex; flex-direction: column; gap: 10px; }
+    .ed-agenda { border: 1px solid var(--line); border-radius: 10px; background: #FFFFFF; overflow: hidden; }
+    .ed-agenda.is-missing { border-color: var(--red); box-shadow: 0 0 0 3px rgba(215, 0, 27, .08); }
+    .ed-agenda-head {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 9px 12px; background: #FAFAFA; border-bottom: 1px solid var(--line-soft); flex-wrap: wrap;
+    }
+    .ed-agenda-head-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .ed-item-no {
+        width: 28px; height: 28px; border-radius: 7px; flex: 0 0 auto;
+        background: var(--red); color: #FFFFFF; display: inline-flex; align-items: center; justify-content: center;
+        font-size: 11px; font-weight: 700; letter-spacing: .02em;
+    }
+    .ed-agenda-title-preview { font-size: 12px; font-weight: 650; color: var(--ink); line-height: 1.3; }
+    .ed-agenda-meta-preview { margin-top: 1px; color: var(--zinc-500); font-size: 10px; line-height: 1.3; }
+    .ed-agenda-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .ed-mini-btn {
+        height: 25px; padding: 0 7px; border: 1px solid var(--line); border-radius: 6px;
+        background: #FFFFFF; color: var(--zinc-500); font-size: 10px; font-weight: 600;
+        cursor: pointer; white-space: nowrap;
+    }
+    .ed-mini-btn:hover:not(:disabled) { border-color: var(--red); color: var(--red-dark); background: var(--red-50); }
+    .ed-mini-btn:disabled { opacity: .35; cursor: not-allowed; }
+    .ed-mini-btn.is-danger:hover:not(:disabled) { border-color: var(--red); color: var(--red-dark); }
+    .ed-agenda-body { padding: 12px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .ed-agenda-id { color: var(--zinc-400); font-size: 10px; font-weight: 500; margin-top: 2px; }
+    .ed-agenda-foot { display: flex; align-items: center; gap: 6px; color: var(--zinc-400); font-size: 10px; padding: 0; }
+    .ed-agenda-empty { padding: 26px 18px; text-align: center; color: var(--zinc-500); border: 1px dashed var(--line); border-radius: 10px; background: #FAFAFA; font-size: 12px; }
+    .ed-agenda-summary { color: var(--zinc-500); font-size: 11px; line-height: 1.5; }
+
+    /* FAQ */
+    .ed-faq-list { display: flex; flex-direction: column; gap: 10px; }
+    .ed-faq { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #FAFAFA; }
+    .ed-faq-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .ed-faq-head span { color: var(--zinc-500); font-size: 11px; font-weight: 650; }
+    .ed-faq-empty { color: var(--zinc-500); font-size: 11px; padding: 10px; border: 1px dashed var(--line); border-radius: 8px; background: #FAFAFA; }
+
+    /* 底部保存条 */
+    .ed-savebar {
+        position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+        background: rgba(255, 255, 255, .96); border-top: 1px solid var(--line);
+        box-shadow: 0 -10px 30px -24px rgba(24, 24, 27, .35);
+        backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    }
+    .ed-savebar-inner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; flex-wrap: wrap; }
+    .ed-savebar-status { min-width: 0; }
+    .ed-savebar-status strong { display: block; font-size: 12px; font-weight: 650; color: var(--ink); }
+    .ed-savebar-status span { display: block; color: var(--zinc-500); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ed-savebar-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+
+    /* Toast */
+    .ed-toast {
+        position: fixed; top: 16px; right: 16px; z-index: 80; max-width: min(420px, calc(100vw - 32px));
+        padding: 11px 14px; border: 1px solid var(--line); border-radius: 10px; background: #FFFFFF;
+        box-shadow: 0 16px 36px -22px rgba(24, 24, 27, .45); color: var(--ink); font-size: 12px; line-height: 1.55;
+        opacity: 0; transform: translateY(-6px); pointer-events: none;
+        transition: opacity .18s ease, transform .18s ease;
+    }
+    .ed-toast.is-on { opacity: 1; transform: none; }
+    .ed-toast.is-success { border-color: var(--line); border-left: 3px solid var(--ink); }
+    .ed-toast.is-error { border-color: #F3C4C8; border-left: 3px solid var(--red); background: var(--red-50); color: var(--red-dark); }
+    .ed-toast.is-info { border-left: 3px solid var(--zinc-300); }
+
+    @media (prefers-reduced-motion: reduce) {
+        .ed-toast, .ed-btn, .ed-pill .ed-dot { transition: none !important; animation: none !important; }
+    }
+    @media (max-width: 1080px) {
+        .ed-layout { grid-template-columns: 1fr; }
+        .ed-side { position: static; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .ed-side > .ed-card:first-child { grid-column: 1 / -1; }
+    }
+    @media (max-width: 760px) {
+        .ed-shell { padding: 0 16px; }
+        .ed-header-inner { align-items: flex-start; }
+        .ed-brand img { height: 30px; }
+        .ed-brand-divider, .ed-subtitle { display: none; }
+        .ed-title { font-size: 19px; }
+        .ed-header-actions { width: 100%; justify-content: space-between; }
+        .ed-header-actions .ed-btn { flex: 1 1 auto; }
+        .ed-side { grid-template-columns: 1fr; }
+        .ed-card { padding: 14px; }
+        .ed-form-grid, .ed-agenda-body, .ed-check-grid { grid-template-columns: 1fr; }
+        .ed-span-2 { grid-column: auto; }
+        .ed-agenda-head { align-items: flex-start; }
+        .ed-agenda-actions { width: 100%; justify-content: flex-end; }
+        .ed-savebar-inner { align-items: stretch; }
+        .ed-savebar-actions { width: 100%; }
+        .ed-savebar-actions .ed-btn { flex: 1 1 auto; }
+        .ed-savebar-status span { white-space: normal; }
+        .ed-toast { top: auto; bottom: 92px; right: 12px; left: 12px; max-width: none; }
+    }
+</style>
+<link rel="stylesheet" href="/assets/brand.css">
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+</svg>
+
+<div class="topline"></div>
+<header class="ed-header">
+    <div class="ed-shell ed-header-inner">
+        <a class="ed-brand" href="/host.html">
+            <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
+            <span class="ed-brand-divider"></span>
+            <span class="ed-brand-text">
+                <span class="ed-eyebrow">KunVoice · Event Pack</span>
+                <span class="ed-title">事件包编辑器</span>
+                <span class="ed-subtitle">编辑大会议程、主持台本与舞台显示，保存后供主持页读取</span>
+            </span>
+        </a>
+        <div class="ed-header-actions">
+            <span class="ed-pill is-busy" id="saveStateBadge"><span class="ed-dot"></span><span id="saveStateText">正在载入…</span></span>
+            <a class="ed-btn ed-btn-primary" id="openHostLink" href="/host.html?event_pack=sample-conference-20261205" target="_blank" rel="noopener" title="用当前事件包打开主持页">
+                <svg class="ed-icon" aria-hidden="true"><use href="#i-play"/></svg>用此事件包打开主持页
+            </a>
+        </div>
+    </div>
+</header>
+
+<main class="ed-shell ed-main">
+    <div class="ed-layout">
+        <aside class="ed-side">
+            <section class="ed-card">
+                <div class="ed-card-head">
+                    <div class="ed-section-title">
+                        <span class="ed-icon-tile"><svg class="ed-icon" aria-hidden="true"><use href="#i-list"/></svg></span>
+                        <div>
+                            <div class="ed-card-title">事件包</div>
+                            <div class="ed-card-sub">选择或新建</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="ed-current-line" id="sideCurrent">尚未载入事件包</div>
+                <div class="ed-pack-select">
+                    <label class="ed-label" for="packSelect">选择事件包</label>
+                    <select class="ed-select" id="packSelect" aria-label="选择事件包"></select>
+                </div>
+                <div class="ed-side-actions">
+                    <button type="button" class="ed-btn ed-btn-secondary" id="btnNew">
+                        <svg class="ed-icon" aria-hidden="true"><use href="#i-plus"/></svg>新建（复制示例）
+                    </button>
+                    <button type="button" class="ed-btn ed-btn-secondary ed-side-refresh" id="btnReload" title="刷新事件包列表" aria-label="刷新事件包列表">
+                        <svg class="ed-icon" aria-hidden="true"><use href="#i-refresh"/></svg>
+                    </button>
+                </div>
+                <div class="ed-divider"></div>
+                <div class="ed-side-actions">
+                    <button type="button" class="ed-btn ed-btn-secondary" id="btnImport">
+                        <svg class="ed-icon" aria-hidden="true"><use href="#i-upload"/></svg>导入 JSON
+                    </button>
+                    <button type="button" class="ed-btn ed-btn-secondary" id="btnExport">
+                        <svg class="ed-icon" aria-hidden="true"><use href="#i-download"/></svg>导出 JSON
+                    </button>
+                </div>
+                <input type="file" id="importFile" accept=".json,application/json" hidden>
+                <div class="ed-side-actions" style="margin-top:8px">
+                    <button type="button" class="ed-btn ed-btn-danger" id="btnDelete">
+                        <svg class="ed-icon" aria-hidden="true"><use href="#i-trash"/></svg>删除当前包
+                    </button>
+                </div>
+                <div class="ed-side-note" id="sideNote">保存会写入事件服务；主持页、导演台本与舞台预览读取同一份事件包。</div>
+            </section>
+
+            <section class="ed-card">
+                <div class="ed-card-head">
+                    <div class="ed-section-title">
+                        <span class="ed-icon-tile"><svg class="ed-icon" aria-hidden="true"><use href="#i-file"/></svg></span>
+                        <div>
+                            <div class="ed-card-title">服务状态</div>
+                            <div class="ed-card-sub">事件包接口</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="ed-api-line"><span class="ed-api-dot" id="apiDot"></span><span id="apiText">正在连接事件服务…</span></div>
+                <div class="ed-links">
+                    <a id="rundownLink" href="rundown.html">导演台本 / 流程单</a>
+                    <a id="stageLink" href="stage-preview.html">舞台视觉预览</a>
+                </div>
+                <div class="ed-divider"></div>
+                <div class="ed-field">
+                    <label class="ed-label" for="tokenInput">控制令牌 <span class="ed-optional">（可选，仅保存在本机）</span></label>
+                    <div class="ed-token-row">
+                        <input class="ed-input" id="tokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="EVENT_CONTROL_TOKEN">
+                        <button type="button" class="ed-mini-btn" id="btnTokenSave">保存</button>
+                        <button type="button" class="ed-mini-btn" id="btnTokenClear">删除</button>
+                    </div>
+                    <span class="ed-hint">保存在 localStorage（kunyu_event_token_v1）；保存、复制、删除请求会带 X-Event-Token，未设置时不加此头。</span>
+                </div>
+            </section>
+
+            <section class="ed-card">
+                <div class="ed-card-head">
+                    <div class="ed-section-title">
+                        <span class="ed-icon-tile"><svg class="ed-icon" aria-hidden="true"><use href="#i-external"/></svg></span>
+                        <div>
+                            <div class="ed-card-title">快捷入口</div>
+                            <div class="ed-card-sub">新窗口打开，自动带当前事件包 ID</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="ed-links" style="flex-direction:column;gap:8px">
+                    <a id="qaConsoleLink" href="/event/qa-console.html" target="_blank" rel="noopener">问答控制台</a>
+                    <a id="qaPageLink" href="/event/qa.html" target="_blank" rel="noopener">观众提问页</a>
+                    <a id="preflightLink" href="/event/preflight.html" target="_blank" rel="noopener">会前预检</a>
+                    <a id="speakerTimerLink" href="/event/speaker-timer.html" target="_blank" rel="noopener">演讲者计时</a>
+                    <a id="recapLink" href="/event/recap.html" target="_blank" rel="noopener">大会简报</a>
+                    <a id="backupLink" href="/event/backup.html" target="_blank" rel="noopener">备份台词</a>
+                    <a id="soundcheckLink" href="/event/soundcheck.html" target="_blank" rel="noopener">会场音频自检</a>
+                </div>
+            </section>
+        </aside>
+
+        <div class="ed-content">
+            <section class="ed-card">
+                <div class="ed-card-head">
+                    <div class="ed-section-title">
+                        <span class="ed-icon-tile"><svg class="ed-icon" aria-hidden="true"><use href="#i-file"/></svg></span>
+                        <div>
+                            <div class="ed-card-title">大会信息</div>
+                            <div class="ed-card-sub">对外名称、时间地点与主持词</div>
+                        </div>
+                    </div>
+                    <span class="ed-card-sub" id="packIdHint"></span>
+                </div>
+                <div class="ed-form-grid">
+                    <label class="ed-field">
+                        <span class="ed-label">事件包 ID <em class="ed-req">*</em></span>
+                        <input class="ed-input" type="text" data-bind="id" data-path="id" autocomplete="off" spellcheck="false" placeholder="sample-conference-20261205">
+                        <span class="ed-hint">1–64 位字母、数字、- 或 _，用于接口参数与文件名。</span>
+                        <span class="ed-err" data-err="id"></span>
+                    </label>
+                    <label class="ed-field">
+                        <span class="ed-label">会议日期</span>
+                        <input class="ed-input" type="date" data-bind="date" data-path="date">
+                    </label>
+                    <label class="ed-field">
+                        <span class="ed-label">大会名称 <em class="ed-req">*</em></span>
+                        <input class="ed-input" type="text" data-bind="title" data-path="title" placeholder="2026 神州鲲泰生态大会">
+                        <span class="ed-err" data-err="title"></span>
+                    </label>
+                    <label class="ed-field">
+                        <span class="ed-label">副标题</span>
+                        <input class="ed-input" type="text" data-bind="subtitle" data-path="subtitle" placeholder="AI 联合主持 · 大会议程">
+                    </label>
+                    <label class="ed-field">
+                        <span class="ed-label">场地</span>
+                        <input class="ed-input" type="text" data-bind="venue" data-path="venue" placeholder="北京·国家会议中心">
+                    </label>
+                    <label class="ed-field">
+                        <span class="ed-label">会议 ID</span>
+                        <input class="ed-input" type="text" data-bind="meeting_id" data-path="meeting_id" placeholder="mainconf-20261205">
+                    </label>
+                    <label class="ed-field">
+                        <span class="ed-label">从第几项开始主持（0=第一项）</span>
+                        <input class="ed-input" type="number" min="0" step="1" data-bind="start_at_index" data-path="start_at_index" placeholder="0">
+                        <span class="ed-hint" id="startIndexHint">0 = 第 1 项</span>
+                        <span class="ed-err" data-err="start_at_index"></span>
+                    </label>
+                    <div class="ed-field">
+                        <span class="ed-label">当前设置</span>
+                        <div class="ed-note" style="margin-top:0" id="startIndexPreview">本场从第 1 项开始</div>
+                    </div>
+                    <label class="ed-field ed-span-2">
+                        <span class="ed-label">开场白 <span class="ed-counter" id="openingCount">0 字</span></span>
+                        <textarea class="ed-textarea" rows="5" data-bind="opening" data-path="opening" placeholder="鲲语的开场白：欢迎、主题、议程总览、手机静音提示"></textarea>
+                        <span class="ed-hint">建议 150–250 字，短句、口语化，鲲语可直接朗读。</span>
+                    </label>
+                    <label class="ed-field ed-span-2">
+                        <span class="ed-label">收尾词 <span class="ed-counter" id="closingCount">0 字</span></span>
+                        <textarea class="ed-textarea" rows="5" data-bind="closing" data-path="closing" placeholder="感谢、成果回顾、后续安排、合影提示"></textarea>
+                    </label>
+                    <label class="ed-field ed-span-2">
+                        <span class="ed-label">应急过渡话术 <span class="ed-counter" id="emergencyCount">0 字</span></span>
+                        <textarea class="ed-textarea" rows="2" data-bind="emergency" data-path="emergency" placeholder="设备故障或等待时使用，30–60 字"></textarea>
+                    </label>
+                </div>
+            </section>
+
+            <section class="ed-card">
+                <div class="ed-card-head">
+                    <div class="ed-section-title">
+                        <span class="ed-icon-tile"><svg class="ed-icon" aria-hidden="true"><use href="#i-play"/></svg></span>
+                        <div>
+                            <div class="ed-card-title">舞台与主持设置</div>
+                            <div class="ed-card-sub">控制舞台预览显示、时间缓冲与鲲语的语音操作边界</div>
+                        </div>
+                    </div>
+                </div>
+                <details class="ed-fold" open>
+                    <summary>舞台显示设置</summary>
+                    <div class="ed-fold-body">
+                        <div class="ed-check-grid">
+                            <label class="ed-check"><input type="checkbox" data-bind="stage.show_event_title"><span><strong>显示大会名称</strong>舞台主标题与副标题</span></label>
+                            <label class="ed-check"><input type="checkbox" data-bind="stage.show_next"><span><strong>显示下一项</strong>底部提示下一位环节</span></label>
+                            <label class="ed-check"><input type="checkbox" data-bind="stage.show_countdown"><span><strong>显示倒计时</strong>当前环节剩余时间</span></label>
+                            <label class="ed-check"><input type="checkbox" data-bind="stage.show_speaker"><span><strong>显示演讲者名牌</strong>姓名与职务</span></label>
+                        </div>
+                        <div class="ed-field" style="margin-top:12px">
+                            <label class="ed-label" for="captionsSelect">字幕显示范围</label>
+                            <select class="ed-select" id="captionsSelect" data-bind="stage.captions">
+                                <option value="off">关闭字幕</option>
+                                <option value="host_only">仅显示主持词</option>
+                                <option value="all">显示全部发言</option>
+                            </select>
+                        </div>
+                    </div>
+                </details>
+                <details class="ed-fold" open>
+                    <summary>主持操作设置</summary>
+                    <div class="ed-fold-body">
+                        <div class="ed-check-grid">
+                            <label class="ed-check"><input type="checkbox" data-bind="operator.wake_word_required"><span><strong>需要唤醒词</strong>先叫“鲲语”再说指令</span></label>
+                            <label class="ed-check"><input type="checkbox" data-bind="operator.allow_voice_advance"><span><strong>允许语音推进</strong>听到“下一项”切到下一环节</span></label>
+                            <label class="ed-check"><input type="checkbox" data-bind="operator.allow_voice_close"><span><strong>允许语音收尾（默认关闭）</strong>大会模式不让“散会”触发结束；由控制台按钮 + 二次确认负责</span></label>
+                            <label class="ed-check"><input type="checkbox" data-bind="operator.confirm_close"><span><strong>收尾前二次确认</strong>避免误触发结束</span></label>
+                        </div>
+                    </div>
+                </details>
+                <details class="ed-fold" open>
+                    <summary>时间与缓冲</summary>
+                    <div class="ed-fold-body">
+                        <div class="ed-form-grid">
+                            <label class="ed-field">
+                                <span class="ed-label">日程缓冲（分钟）</span>
+                                <input class="ed-input" type="number" min="0" max="30" step="1" data-bind="timing.buffer_min" data-path="timing.buffer_min" placeholder="0">
+                                <span class="ed-hint">0–30；仅用于日程缓冲与复盘展示，不改变主持计时。</span>
+                                <span class="ed-err" data-err="timing.buffer_min"></span>
+                            </label>
+                            <label class="ed-field">
+                                <span class="ed-label">时区</span>
+                                <input class="ed-input" type="text" data-bind="timing.timezone" data-path="timing.timezone" placeholder="Asia/Shanghai" autocomplete="off" spellcheck="false">
+                                <span class="ed-hint">仅展示，例如 Asia/Shanghai。</span>
+                            </label>
+                        </div>
+                    </div>
+                </details>
+            </section>
+
+            <section class="ed-card">
+                <div class="ed-card-head">
+                    <div class="ed-section-title">
+                        <span class="ed-icon-tile"><svg class="ed-icon" aria-hidden="true"><use href="#i-list"/></svg></span>
+                        <div>
+                            <div class="ed-card-title">问答设置</div>
+                            <div class="ed-card-sub">严格模式只依据模拟资料回答，敏感话题不展开</div>
+                        </div>
+                    </div>
+                </div>
+                <details class="ed-fold" open>
+                    <summary>问答范围与资料</summary>
+                    <div class="ed-fold-body">
+                        <div class="ed-form-grid">
+                            <label class="ed-field">
+                                <span class="ed-label">回答模式</span>
+                                <select class="ed-select" id="qaModeSelect" data-bind="qa.mode">
+                                    <option value="strict">严格：只依据资料回答</option>
+                                    <option value="guided">引导：先给方向再提示</option>
+                                    <option value="open">开放：允许通用回答</option>
+                                </select>
+                            </label>
+                            <label class="ed-field">
+                                <span class="ed-label">敏感话题</span>
+                                <textarea class="ed-textarea" rows="4" data-bind="qa.sensitive_topics" data-kind="lines" placeholder="每行一条，例如：价格"></textarea>
+                                <span class="ed-hint">每行一条；命中后鲲语会礼貌拒绝并转交真人主持。</span>
+                            </label>
+                        </div>
+                        <div class="ed-check-grid" style="margin-top:12px">
+                            <label class="ed-check"><input type="checkbox" data-bind="qa.collect" data-path="qa.collect"><span><strong>开放观众提问</strong>关闭后本场不接收新的观众提问</span></label>
+                        </div>
+                        <div class="ed-form-grid" style="margin-top:12px">
+                            <label class="ed-field ed-span-2">
+                                <span class="ed-label">提问页说明</span>
+                                <textarea class="ed-textarea" rows="3" data-bind="qa.submit_note" data-path="qa.submit_note" placeholder="例如：打开 /event/qa.html?pack=... 提交问题，主持人会审核后回答"></textarea>
+                                <span class="ed-hint">显示在观众提问页顶部，可留空。</span>
+                            </label>
+                            <label class="ed-field">
+                                <span class="ed-label">最大问题数</span>
+                                <input class="ed-input" type="number" min="1" max="500" step="1" data-bind="qa.max_questions" data-path="qa.max_questions" placeholder="200">
+                                <span class="ed-hint">1–500，仅保存与展示，不改变主持流程。</span>
+                                <span class="ed-err" data-err="qa.max_questions"></span>
+                            </label>
+                        </div>
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:14px 0 8px;flex-wrap:wrap">
+                            <span class="ed-label" style="margin:0">模拟问答 <span class="ed-optional" style="font-weight:500;color:var(--zinc-400)">（答案请注明以现场资料为准）</span></span>
+                            <button type="button" class="ed-btn ed-btn-secondary" id="btnAddFaq"><svg class="ed-icon" aria-hidden="true"><use href="#i-plus"/></svg>添加问答</button>
+                        </div>
+                        <div class="ed-faq-list" id="faqList"></div>
+                    </div>
+                </details>
+            </section>
+
+            <section class="ed-card" id="agendaCard">
+                <div class="ed-card-head">
+                    <div class="ed-section-title">
+                        <span class="ed-icon-tile"><svg class="ed-icon" aria-hidden="true"><use href="#i-list"/></svg></span>
+                        <div>
+                            <div class="ed-card-title">议程与台本</div>
+                            <div class="ed-card-sub ed-agenda-summary" id="agendaSummary">共 0 项 · 总时长 —</div>
+                        </div>
+                    </div>
+                    <button type="button" class="ed-btn ed-btn-primary" id="btnAddAgenda"><svg class="ed-icon" aria-hidden="true"><use href="#i-plus"/></svg>添加环节</button>
+                </div>
+                <div class="ed-agenda-list" id="agendaList"></div>
+                <div class="ed-agenda-empty" id="agendaEmpty" hidden>还没有议程项。点击右上角“添加环节”，或从静态示例新建。</div>
+            </section>
+        </div>
+    </div>
+</main>
+
+<div class="ed-savebar">
+    <div class="ed-shell ed-savebar-inner">
+        <div class="ed-savebar-status">
+            <strong id="barStatus">正在载入事件包…</strong>
+            <span id="barSub">请稍候</span>
+        </div>
+        <div class="ed-savebar-actions">
+            <button type="button" class="ed-btn ed-btn-secondary" id="btnExport2"><svg class="ed-icon" aria-hidden="true"><use href="#i-download"/></svg>导出 JSON</button>
+            <button type="button" class="ed-btn ed-btn-primary ed-btn-lg" id="btnSave"><svg class="ed-icon" aria-hidden="true"><use href="#i-save"/></svg>保存事件包</button>
+        </div>
+    </div>
+</div>
+
+<div class="ed-toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+    'use strict';
+
+    var API = {
+        packs: '/api/event/packs',
+        pack: '/api/event/pack',
+        duplicate: '/api/event/pack/duplicate',
+        remove: '/api/event/pack/delete'
+    };
+    var STATIC_SAMPLE_URLS = [
+        '../packs/sample_conference.json',
+        '/event_host/packs/sample_conference.json',
+        '/packs/sample_conference.json',
+        'packs/sample_conference.json'
+    ];
+    var ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+    var TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+    var TOKEN_KEY = 'kunyu_event_token_v1';
+    var TYPE_OPTIONS = [
+        ['speech', '演讲 / 致辞'],
+        ['launch', '产品发布'],
+        ['break', '茶歇 / 转场'],
+        ['panel', '圆桌论坛'],
+        ['ceremony', '签约 / 仪式'],
+        ['award', '颁奖 / 分享'],
+        ['closing', '总结 / 闭幕'],
+        ['other', '其他']
+    ];
+
+    var state = {
+        packs: [],
+        current: null,
+        currentRef: null,
+        sourceKind: 'none',
+        dirty: false,
+        busy: false,
+        selectIndex: -1,
+        errors: [],
+        apiOk: false
+    };
+
+    function $(sel, root) { return (root || document).querySelector(sel); }
+    function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+    function esc(v) {
+        return String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, function (ch) {
+            return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch];
+        });
+    }
+    function pad2(n) { return (n < 10 ? '0' : '') + n; }
+    function asText(v) { return v === null || v === undefined ? '' : String(v); }
+    function splitLines(text) {
+        return asText(text).split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
+    }
+    function unique(list) {
+        var seen = {};
+        return list.filter(function (v) {
+            if (!v || seen[v]) return false;
+            seen[v] = true;
+            return true;
+        });
+    }
+    function getPath(obj, path) {
+        var parts = path.split('.');
+        var cur = obj;
+        for (var i = 0; i < parts.length; i += 1) {
+            if (cur === null || cur === undefined) return undefined;
+            cur = cur[parts[i]];
+        }
+        return cur;
+    }
+    function setPath(obj, path, value) {
+        var parts = path.split('.');
+        var cur = obj;
+        for (var i = 0; i < parts.length - 1; i += 1) {
+            var key = parts[i];
+            if (!cur[key] || typeof cur[key] !== 'object') cur[key] = {};
+            cur = cur[key];
+        }
+        cur[parts[parts.length - 1]] = value;
+    }
+    function clone(obj) { return JSON.parse(JSON.stringify(obj)); }
+    function readToken() {
+        try {
+            return asText(window.localStorage.getItem(TOKEN_KEY)).trim();
+        } catch (e) {
+            return '';
+        }
+    }
+    function writeToken(value) {
+        try {
+            if (value) window.localStorage.setItem(TOKEN_KEY, value);
+            else window.localStorage.removeItem(TOKEN_KEY);
+        } catch (e) {
+            /* 隐私模式下 localStorage 可能不可用，忽略 */
+        }
+    }
+    function authHeaders(base) {
+        var headers = Object.assign({}, base || {});
+        var token = readToken();
+        if (token) headers['X-Event-Token'] = token;
+        return headers;
+    }
+    function formatDuration(mins) {
+        var n = Number(mins);
+        if (!isFinite(n) || n <= 0) return '—';
+        if (n < 60) return n + ' 分钟';
+        var h = Math.floor(n / 60);
+        var m = n % 60;
+        return m ? (h + ' 小时 ' + m + ' 分') : (h + ' 小时');
+    }
+    function timeToMinutes(hhmm) {
+        if (!TIME_RE.test(asText(hhmm))) return null;
+        var parts = asText(hhmm).split(':');
+        return Number(parts[0]) * 60 + Number(parts[1]);
+    }
+    function minutesToTime(total) {
+        if (!isFinite(total)) return '—';
+        var day = Math.floor(total / 1440);
+        var rest = ((total % 1440) + 1440) % 1440;
+        var h = Math.floor(rest / 60);
+        var m = rest % 60;
+        return (day > 0 ? '次日 ' : '') + pad2(h) + ':' + pad2(m);
+    }
+    function formatSeconds(sec) {
+        var n = Math.max(0, Math.floor(Number(sec) || 0));
+        var h = Math.floor(n / 3600);
+        var m = Math.floor((n % 3600) / 60);
+        var s = n % 60;
+        return (h > 0 ? pad2(h) + ':' : '') + pad2(m) + ':' + pad2(s);
+    }
+    function typeLabel(type) {
+        for (var i = 0; i < TYPE_OPTIONS.length; i += 1) {
+            if (TYPE_OPTIONS[i][0] === type) return TYPE_OPTIONS[i][1];
+        }
+        return type || '未设置';
+    }
+    function makeAgendaId() {
+        return 'agenda-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+    }
+
+    function errorText(body) {
+        if (!body || typeof body !== 'object') return '';
+        var keys = ['error', 'message', 'msg', 'detail'];
+        for (var i = 0; i < keys.length; i += 1) {
+            if (body[keys[i]] !== undefined && body[keys[i]] !== null && body[keys[i]] !== '') {
+                return asText(body[keys[i]]);
+            }
+        }
+        return '';
+    }
+
+    function ApiError(message, status) {
+        this.name = 'ApiError';
+        this.message = message;
+        this.status = status;
+    }
+    ApiError.prototype = Object.create(Error.prototype);
+    ApiError.prototype.constructor = ApiError;
+
+    async function api(url, options) {
+        var opts = Object.assign({ credentials: 'same-origin', cache: 'no-store' }, options || {});
+        var res;
+        try {
+            res = await fetch(url, opts);
+        } catch (e) {
+            throw new ApiError('无法连接事件服务，请确认服务已启动', 0);
+        }
+        var text = await res.text();
+        var body = null;
+        if (text) {
+            try { body = JSON.parse(text); } catch (e) { body = null; }
+        }
+        if (!res.ok) {
+            throw new ApiError(errorText(body) || ('接口请求失败 HTTP ' + res.status), res.status);
+        }
+        if (body && typeof body === 'object') {
+            if (typeof body.code === 'number' && body.code !== 0) {
+                throw new ApiError(errorText(body) || ('接口返回 code=' + body.code), res.status);
+            }
+            if (body.success === false) {
+                throw new ApiError(errorText(body) || '接口返回失败', res.status);
+            }
+        }
+        if (!text) return null;
+        if (body === null) throw new ApiError('接口返回了非 JSON 内容', res.status);
+        return body;
+    }
+
+    function unwrap(body) {
+        if (!body || typeof body !== 'object') return body;
+        if (body.data !== undefined) return body.data;
+        if (body.result !== undefined) return body.result;
+        return body;
+    }
+
+    function extractPack(data) {
+        if (!data) return null;
+        if (data.pack && typeof data.pack === 'object') return data.pack;
+        if (data.event_pack && typeof data.event_pack === 'object') return data.event_pack;
+        if (data.event && typeof data.event === 'object' && Array.isArray(data.event.agenda)) return data.event;
+        if (Array.isArray(data.agenda) || data.schema === 'kunyu.event_pack.v1') return data;
+        if (data.data !== undefined) return extractPack(data.data);
+        return null;
+    }
+
+    function extractPackList(data) {
+        if (Array.isArray(data)) return data;
+        if (!data || typeof data !== 'object') return [];
+        var keys = ['packs', 'items', 'list', 'files', 'event_packs'];
+        for (var i = 0; i < keys.length; i += 1) {
+            if (Array.isArray(data[keys[i]])) return data[keys[i]];
+        }
+        if (data.data !== undefined) return extractPackList(data.data);
+        return [];
+    }
+
+    function normalizeRef(item, idx) {
+        if (typeof item === 'string') {
+            return { ref: item, id: item, name: item, title: '', alt: '', label: item };
+        }
+        var o = item && typeof item === 'object' ? item : {};
+        var id = asText(o.id || o.pack_id || o.slug);
+        var name = asText(o.name || o.file || o.filename);
+        var ref = id || name || ('pack-' + idx);
+        var title = asText(o.title || o.label);
+        var alt = '';
+        if (name && name !== ref) alt = name;
+        else if (id && id !== ref) alt = id;
+        return {
+            ref: ref,
+            id: id || ref,
+            name: name,
+            title: title,
+            alt: alt,
+            label: title ? (title + ' · ' + ref) : ref
+        };
+    }
+
+    function normalizeItemStatus(value) {
+        var s = asText(value).toLowerCase();
+        if (['active', 'running', 'live', 'current', 'in_progress'].indexOf(s) >= 0) return 'active';
+        if (['done', 'completed', 'complete', 'finished', 'closed'].indexOf(s) >= 0) return 'done';
+        if (['skipped', 'skip', 'cancelled', 'canceled'].indexOf(s) >= 0) return 'skipped';
+        return 'pending';
+    }
+
+    function normalizeAgendaItem(item, idx) {
+        var o = item && typeof item === 'object' ? item : {};
+        var minutesRaw = o.minutes;
+        var minutesNum = Number(minutesRaw);
+        var out = Object.assign({}, o);
+        out.id = asText(o.id) || ('agenda-' + pad2(idx + 1));
+        out.title = asText(o.title);
+        out.minutes = (minutesRaw === '' || minutesRaw === null || minutesRaw === undefined)
+            ? ''
+            : (isFinite(minutesNum) ? minutesNum : '');
+        out.start_at = asText(o.start_at);
+        out.type = asText(o.type) || 'speech';
+        out.speaker = asText(o.speaker);
+        out.speaker_title = asText(o.speaker_title);
+        out.goal = asText(o.goal);
+        out.done_when = Array.isArray(o.done_when)
+            ? o.done_when.map(asText).filter(Boolean)
+            : (o.done_when ? splitLines(asText(o.done_when)) : []);
+        out.script = asText(o.script);
+        out.cue = asText(o.cue);
+        out.av_cue = asText(o.av_cue);
+        out.speaker_cue = asText(o.speaker_cue);
+        out.notes = asText(o.notes);
+        out.status = normalizeItemStatus(o.status);
+        return out;
+    }
+
+    function normalizePack(raw, fallbackId) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+            throw new Error('不是有效的事件包对象');
+        }
+        var p = Object.assign({}, raw);
+        p.schema = 'kunyu.event_pack.v1';
+        p.id = asText(p.id || fallbackId).trim();
+        p.title = asText(p.title);
+        p.subtitle = asText(p.subtitle);
+        p.date = asText(p.date);
+        p.venue = asText(p.venue);
+        p.meeting_id = asText(p.meeting_id);
+        var si = Number(p.start_at_index);
+        p.start_at_index = isFinite(si) && si >= 0 ? Math.floor(si) : 0;
+        p.opening = asText(p.opening);
+        p.closing = asText(p.closing);
+        p.emergency = asText(p.emergency);
+
+        var stage = (raw.stage && typeof raw.stage === 'object') ? raw.stage : {};
+        p.stage = Object.assign({
+            show_event_title: true,
+            show_next: true,
+            show_countdown: true,
+            show_speaker: true,
+            captions: 'host_only'
+        }, stage);
+        p.stage.captions = asText(p.stage.captions) || 'host_only';
+
+        var operator = (raw.operator && typeof raw.operator === 'object') ? raw.operator : {};
+        p.operator = Object.assign({
+            wake_word_required: true,
+            allow_voice_advance: false,
+            allow_voice_close: false,
+            confirm_close: true
+        }, operator);
+
+        var qa = (raw.qa && typeof raw.qa === 'object') ? raw.qa : {};
+        p.qa = Object.assign({
+            mode: 'strict',
+            collect: true,
+            submit_note: '',
+            max_questions: 200,
+            faq: [],
+            sensitive_topics: []
+        }, qa);
+        p.qa.mode = asText(p.qa.mode) || 'strict';
+        p.qa.collect = typeof p.qa.collect === 'boolean' ? p.qa.collect : true;
+        p.qa.submit_note = asText(p.qa.submit_note);
+        var maxQuestions = Number(p.qa.max_questions);
+        if (p.qa.max_questions === '' || p.qa.max_questions === null
+            || p.qa.max_questions === undefined || !isFinite(maxQuestions)) {
+            maxQuestions = 200;
+        }
+        p.qa.max_questions = Math.min(500, Math.max(1, Math.floor(maxQuestions)));
+        if (Array.isArray(p.qa.faq)) {
+            p.qa.faq = p.qa.faq.map(function (f) {
+                return { q: asText(f && f.q), a: asText(f && f.a) };
+            });
+        } else {
+            p.qa.faq = [];
+        }
+        if (Array.isArray(p.qa.sensitive_topics)) {
+            p.qa.sensitive_topics = p.qa.sensitive_topics.map(asText).filter(Boolean);
+        } else if (typeof p.qa.sensitive_topics === 'string') {
+            p.qa.sensitive_topics = splitLines(p.qa.sensitive_topics);
+        } else {
+            p.qa.sensitive_topics = [];
+        }
+
+        var timing = (raw.timing && typeof raw.timing === 'object') ? raw.timing : {};
+        p.timing = Object.assign({ buffer_min: 0, timezone: 'Asia/Shanghai' }, timing);
+        var bufferMin = Number(p.timing.buffer_min);
+        if (p.timing.buffer_min === '' || p.timing.buffer_min === null
+            || p.timing.buffer_min === undefined || !isFinite(bufferMin)) {
+            bufferMin = 0;
+        }
+        p.timing.buffer_min = Math.min(30, Math.max(0, Math.floor(bufferMin)));
+        p.timing.timezone = asText(p.timing.timezone) || 'Asia/Shanghai';
+
+        p.agenda = Array.isArray(raw.agenda)
+            ? raw.agenda.map(function (it, i) { return normalizeAgendaItem(it, i); })
+            : [];
+        return p;
+    }
+
+    function packMatches(p, refOrId) {
+        var x = asText(refOrId);
+        if (!x) return false;
+        return p.ref === x || p.id === x || p.name === x || p.title === x;
+    }
+
+    function findPackIndex(pack, ref) {
+        if (!pack) return -1;
+        for (var i = 0; i < state.packs.length; i += 1) {
+            var p = state.packs[i];
+            if (ref && packMatches(p, ref)) return i;
+            if (packMatches(p, pack.id)) return i;
+            if (pack.id && p.id === pack.id) return i;
+        }
+        return -1;
+    }
+
+    function setApiStatus(ok, text) {
+        state.apiOk = !!ok;
+        var dot = $('#apiDot');
+        var label = $('#apiText');
+        if (dot) {
+            dot.classList.toggle('is-on', !!ok);
+            dot.classList.toggle('is-off', !ok);
+        }
+        if (label) label.textContent = text;
+    }
+
+    var toastTimer = null;
+    function toast(message, kind) {
+        var el = $('#toast');
+        if (!el) return;
+        el.textContent = asText(message);
+        el.className = 'ed-toast is-on is-' + (kind || 'info');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+            el.classList.remove('is-on');
+        }, kind === 'error' ? 5600 : 3800);
+    }
+
+    function updateSaveIndicators() {
+        var badge = $('#saveStateBadge');
+        var text = $('#saveStateText');
+        var barStatus = $('#barStatus');
+        var barSub = $('#barSub');
+        if (!badge || !text || !barStatus || !barSub) return;
+
+        badge.classList.remove('is-busy', 'is-dirty', 'is-saved');
+        if (state.busy) {
+            badge.classList.add('is-busy');
+            text.textContent = '处理中…';
+        } else if (state.dirty) {
+            badge.classList.add('is-dirty');
+            text.textContent = '未保存';
+        } else if (state.current) {
+            badge.classList.add('is-saved');
+            text.textContent = '已保存';
+        } else {
+            text.textContent = '未载入';
+        }
+
+        if (state.busy) {
+            barStatus.textContent = '正在与事件服务同步…';
+        } else if (state.dirty) {
+            barStatus.textContent = '有未保存的修改';
+        } else if (state.current) {
+            barStatus.textContent = '已保存，可打开主持页';
+        } else {
+            barStatus.textContent = '尚未载入事件包';
+        }
+
+        var sourceText = state.sourceKind === 'static' ? '本地静态示例'
+            : state.sourceKind === 'import' ? '导入的 JSON（尚未保存）'
+                : state.sourceKind === 'api' ? '事件服务'
+                    : '—';
+        var idText = state.current && state.current.id ? state.current.id : '（未命名）';
+        barSub.textContent = state.current
+            ? ('事件包 ' + idText + ' · ' + sourceText)
+            : '请选择事件包或导入 JSON';
+
+        document.title = (state.dirty ? '* ' : '') + '事件包编辑器 | 鲲语 AI 会议主持';
+    }
+
+    function updateButtons() {
+        var hasPack = !!state.current;
+        $('#btnSave').disabled = state.busy || !hasPack;
+        $('#btnNew').disabled = state.busy;
+        $('#btnReload').disabled = state.busy;
+        $('#btnDelete').disabled = state.busy || !hasPack || state.sourceKind === 'static';
+        $('#btnImport').disabled = state.busy;
+        $('#btnExport').disabled = !hasPack;
+        $('#btnExport2').disabled = !hasPack;
+        $('#btnAddAgenda').disabled = state.busy || !hasPack;
+        $('#packSelect').disabled = state.busy || !state.packs.length;
+        $('#openHostLink').setAttribute('aria-disabled', hasPack ? 'false' : 'true');
+    }
+
+    function setBusy(flag) {
+        state.busy = !!flag;
+        updateSaveIndicators();
+        updateButtons();
+    }
+
+    function markDirty() {
+        state.dirty = true;
+        updateSaveIndicators();
+    }
+
+    function updateHostLinks() {
+        var id = state.current && state.current.id ? String(state.current.id).trim() : '';
+        var hostLink = $('#openHostLink');
+        var rundownLink = $('#rundownLink');
+        var stageLink = $('#stageLink');
+        if (hostLink) {
+            hostLink.href = '/host.html' + (id ? ('?event_pack=' + encodeURIComponent(id)) : '');
+            hostLink.title = id
+                ? ('用事件包 ' + id + ' 打开主持页')
+                : '当前未载入事件包';
+        }
+        if (rundownLink) rundownLink.href = 'rundown.html' + (id ? ('?pack=' + encodeURIComponent(id)) : '');
+        if (stageLink) stageLink.href = 'stage-preview.html' + (id ? ('?pack=' + encodeURIComponent(id)) : '');
+        [
+            ['qaConsoleLink', '/event/qa-console.html'],
+            ['qaPageLink', '/event/qa.html'],
+            ['preflightLink', '/event/preflight.html'],
+            ['speakerTimerLink', '/event/speaker-timer.html'],
+            ['recapLink', '/event/recap.html'],
+            ['backupLink', '/event/backup.html'],
+            ['soundcheckLink', '/event/soundcheck.html']
+        ].forEach(function (pair) {
+            var link = document.getElementById(pair[0]);
+            if (!link) return;
+            link.href = pair[1] + (id ? ('?pack=' + encodeURIComponent(id)) : '');
+            link.title = id ? ('打开事件包 ' + id + ' 的' + link.textContent) : ('当前未载入事件包；打开不带参数的' + link.textContent);
+        });
+    }
+
+    function updateSideInfo() {
+        var sideCurrent = $('#sideCurrent');
+        var packIdHint = $('#packIdHint');
+        var note = $('#sideNote');
+        if (sideCurrent) {
+            if (state.current) {
+                sideCurrent.textContent = '';
+                var strong = document.createElement('strong');
+                strong.textContent = state.current.id || '（未命名事件包）';
+                sideCurrent.appendChild(strong);
+                sideCurrent.appendChild(document.createTextNode(
+                    ' · ' + (state.current.title || '未命名大会')
+                ));
+            } else {
+                sideCurrent.textContent = '尚未载入事件包';
+            }
+        }
+        if (packIdHint) packIdHint.textContent = state.current ? ('ID：' + (state.current.id || '—')) : '';
+        if (note) {
+            if (!state.current) {
+                note.textContent = '请选择事件包、复制示例或导入 JSON。';
+            } else if (state.sourceKind === 'static') {
+                note.textContent = state.apiOk
+                    ? '事件服务已连接但暂无事件包，当前载入本地示例；保存会创建该事件包。'
+                    : '当前为本地静态示例：可直接编辑和导出；保存、新建、删除需要事件服务。';
+            } else if (state.sourceKind === 'import') {
+                note.textContent = '当前为导入的 JSON：请检查校验项并保存到事件服务，文件名会使用事件包 ID。';
+            } else {
+                note.textContent = '保存会写入事件服务；主持页、导演台本与舞台预览读取同一份事件包。';
+            }
+        }
+    }
+
+    function updateChrome() {
+        updateSaveIndicators();
+        updateButtons();
+        updateSideInfo();
+        updateHostLinks();
+    }
+
+    /* ── 静态表单绑定 ─────────────────────────────────── */
+    function syncStaticControls() {
+        $all('[data-bind]').forEach(function (el) {
+            var path = el.getAttribute('data-bind');
+            var value = state.current ? getPath(state.current, path) : undefined;
+            if (el.type === 'checkbox') {
+                el.checked = !!value;
+            } else if (el.getAttribute('data-kind') === 'lines') {
+                el.value = Array.isArray(value) ? value.join('\n') : asText(value);
+            } else if (el.type === 'number') {
+                el.value = (value === null || value === undefined || value === '') ? '' : String(value);
+            } else {
+                el.value = asText(value);
+            }
+        });
+        updateCounters();
+        updateStartIndexHint();
+        updatePackIdHint();
+    }
+
+    function updateCounters() {
+        var map = {
+            opening: 'openingCount',
+            closing: 'closingCount',
+            emergency: 'emergencyCount'
+        };
+        Object.keys(map).forEach(function (path) {
+            var input = document.querySelector('[data-bind="' + path + '"]');
+            var span = document.getElementById(map[path]);
+            if (!input || !span) return;
+            var len = input.value.length;
+            span.textContent = len + ' 字';
+            var warn = path === 'opening' ? (len > 0 && (len < 150 || len > 250))
+                : path === 'emergency' ? (len > 0 && (len < 30 || len > 60))
+                    : false;
+            span.classList.toggle('is-warn', warn);
+        });
+    }
+
+    function updateStartIndexHint() {
+        var hint = $('#startIndexHint');
+        var preview = $('#startIndexPreview');
+        if (!hint || !preview) return;
+        if (!state.current) {
+            hint.textContent = '0 = 第 1 项';
+            preview.textContent = '尚未载入事件包';
+            return;
+        }
+        var n = state.current.agenda ? state.current.agenda.length : 0;
+        var raw = state.current.start_at_index;
+        var idx = Number(raw);
+        if (!isFinite(idx) || idx < 0) {
+            hint.textContent = '请输入 0 或更大的整数';
+            preview.textContent = '起始项索引无效';
+            return;
+        }
+        idx = Math.floor(idx);
+        if (idx >= n && n > 0) {
+            hint.textContent = '索引 ' + idx + ' 超出当前议程范围（共 ' + n + ' 项）';
+            preview.textContent = '起始项超范围，请调整';
+            return;
+        }
+        var human = idx + 1;
+        hint.textContent = '当前设置：从第 ' + human + ' 项开始（索引 ' + idx + '）';
+        preview.textContent = n > 0
+            ? ('本场从第 ' + human + ' 项「' + (state.current.agenda[idx].title || '未命名环节') + '」开始')
+            : '当前没有议程项';
+    }
+
+    function updatePackIdHint() {
+        var hint = $('#packIdHint');
+        if (!hint) return;
+        hint.textContent = state.current ? ('文件：' + (state.current.id || '未命名') + '.json') : '';
+    }
+
+    function updateCounterFor(path) {
+        updateCounters();
+    }
+
+    function clearFieldError(path) {
+        var input = document.querySelector('[data-path="' + path + '"]');
+        if (input) input.classList.remove('is-invalid');
+        var err = document.querySelector('[data-err="' + path + '"]');
+        if (err) err.textContent = '';
+        var card = $('#agendaCard');
+        if (card && path === 'agenda') card.classList.remove('has-error');
+    }
+
+    function bindStaticControls() {
+        $all('[data-bind]').forEach(function (el) {
+            function handler() {
+                if (!state.current) return;
+                var path = el.getAttribute('data-bind');
+                var value;
+                if (el.type === 'checkbox') {
+                    value = el.checked;
+                } else if (el.type === 'number') {
+                    value = el.value === '' ? '' : Number(el.value);
+                } else if (el.getAttribute('data-kind') === 'lines') {
+                    value = splitLines(el.value);
+                } else {
+                    value = el.value;
+                }
+                setPath(state.current, path, value);
+                if (path === 'start_at_index') {
+                    updateStartIndexHint();
+                }
+                if (path === 'id') {
+                    updateHostLinks();
+                    updatePackIdHint();
+                }
+                updateCounterFor(path);
+                clearFieldError(path);
+                markDirty();
+            }
+            el.addEventListener('input', handler);
+            el.addEventListener('change', handler);
+        });
+    }
+
+    /* ── FAQ 编辑 ──────────────────────────────────────── */
+    function renderFaq() {
+        var list = $('#faqList');
+        if (!list) return;
+        var faq = state.current && state.current.qa && Array.isArray(state.current.qa.faq)
+            ? state.current.qa.faq
+            : [];
+        if (!faq.length) {
+            list.innerHTML = '<div class="ed-faq-empty">暂无模拟问答。添加后会进入事件包 qa.faq。</div>';
+            return;
+        }
+        list.innerHTML = faq.map(function (f, i) {
+            return '<div class="ed-faq" data-faq-idx="' + i + '">'
+                + '<div class="ed-faq-head"><span>问答 ' + pad2(i + 1) + '</span>'
+                + '<button type="button" class="ed-mini-btn is-danger" data-faq-del="' + i + '">删除</button></div>'
+                + '<div class="ed-form-grid">'
+                + '<label class="ed-field ed-span-2"><span class="ed-label">问题</span>'
+                + '<input class="ed-input" type="text" data-faq-key="q" value="' + esc(f.q) + '" placeholder="参会者可能会问的问题">'
+                + '</label>'
+                + '<label class="ed-field ed-span-2"><span class="ed-label">答案</span>'
+                + '<textarea class="ed-textarea" rows="3" data-faq-key="a" placeholder="只依据模拟资料回答，并注明以现场资料为准">' + esc(f.a) + '</textarea>'
+                + '</label>'
+                + '</div></div>';
+        }).join('');
+    }
+
+    function bindFaqEvents() {
+        var addBtn = $('#btnAddFaq');
+        var list = $('#faqList');
+        if (addBtn) {
+            addBtn.addEventListener('click', function () {
+                if (!state.current) return toast('请先载入事件包', 'error');
+                state.current.qa.faq.push({ q: '', a: '' });
+                markDirty();
+                renderFaq();
+            });
+        }
+        if (!list) return;
+        list.addEventListener('input', function (e) {
+            var target = e.target;
+            if (!target || !target.getAttribute('data-faq-key')) return;
+            var row = target.closest('[data-faq-idx]');
+            if (!row || !state.current) return;
+            var idx = Number(row.getAttribute('data-faq-idx'));
+            var key = target.getAttribute('data-faq-key');
+            if (!state.current.qa.faq[idx]) return;
+            state.current.qa.faq[idx][key] = target.value;
+            markDirty();
+        });
+        list.addEventListener('click', function (e) {
+            var btn = e.target.closest('[data-faq-del]');
+            if (!btn || !state.current) return;
+            var idx = Number(btn.getAttribute('data-faq-del'));
+            state.current.qa.faq.splice(idx, 1);
+            markDirty();
+            renderFaq();
+        });
+    }
+
+    /* ── 议程编辑 ──────────────────────────────────────── */
+    function typeOptionsHtml(current) {
+        var known = TYPE_OPTIONS.map(function (pair) {
+            return '<option value="' + esc(pair[0]) + '"' + (pair[0] === current ? ' selected' : '') + '>' + esc(pair[1]) + '</option>';
+        }).join('');
+        var has = TYPE_OPTIONS.some(function (pair) { return pair[0] === current; });
+        if (!has && current) {
+            known += '<option value="' + esc(current) + '" selected>' + esc(current) + '（自定义）</option>';
+        }
+        return known;
+    }
+
+    function agendaCardHtml(item, i, total) {
+        var p = 'agenda.' + i + '.';
+        return '<article class="ed-agenda" data-idx="' + i + '">'
+            + '<div class="ed-agenda-head">'
+            + '<div class="ed-agenda-head-main">'
+            + '<span class="ed-item-no">' + pad2(i + 1) + '</span>'
+            + '<div><div class="ed-agenda-title-preview">' + esc(item.title || '未命名环节') + '</div>'
+            + '<div class="ed-agenda-meta-preview">' + esc(item.start_at || '--:--') + ' · ' + esc(formatDuration(item.minutes)) + ' · ' + esc(typeLabel(item.type)) + '</div>'
+            + '<div class="ed-agenda-id">' + esc(item.id) + '</div></div>'
+            + '</div>'
+            + '<div class="ed-agenda-actions">'
+            + '<button type="button" class="ed-mini-btn" data-act="up" data-idx="' + i + '"' + (i === 0 ? ' disabled' : '') + '>上移</button>'
+            + '<button type="button" class="ed-mini-btn" data-act="down" data-idx="' + i + '"' + (i === total - 1 ? ' disabled' : '') + '>下移</button>'
+            + '<button type="button" class="ed-mini-btn" data-act="insert" data-idx="' + i + '">下方插入</button>'
+            + '<button type="button" class="ed-mini-btn is-danger" data-act="del" data-idx="' + i + '">删除</button>'
+            + '</div></div>'
+            + '<div class="ed-agenda-body">'
+            + '<label class="ed-field ed-span-2"><span class="ed-label">环节标题 <em class="ed-req">*</em></span>'
+            + '<input class="ed-input" type="text" data-key="title" data-path="' + p + 'title" value="' + esc(item.title) + '" placeholder="例如：主旨演讲">'
+            + '<span class="ed-err" data-err="' + p + 'title"></span></label>'
+            + '<label class="ed-field"><span class="ed-label">开始时间</span>'
+            + '<input class="ed-input" type="time" data-key="start_at" data-path="' + p + 'start_at" value="' + esc(item.start_at) + '">'
+            + '<span class="ed-err" data-err="' + p + 'start_at"></span></label>'
+            + '<label class="ed-field"><span class="ed-label">时长（分钟）<em class="ed-req">*</em></span>'
+            + '<input class="ed-input" type="number" min="1" max="240" step="1" data-key="minutes" data-path="' + p + 'minutes" value="' + esc(item.minutes) + '">'
+            + '<span class="ed-err" data-err="' + p + 'minutes"></span></label>'
+            + '<label class="ed-field"><span class="ed-label">环节类型</span>'
+            + '<select class="ed-select" data-key="type">' + typeOptionsHtml(item.type) + '</select></label>'
+            + '<label class="ed-field"><span class="ed-label">演讲者</span>'
+            + '<input class="ed-input" type="text" data-key="speaker" value="' + esc(item.speaker) + '" placeholder="姓名，可留空"></label>'
+            + '<label class="ed-field ed-span-2"><span class="ed-label">演讲者职务 / 嘉宾介绍</span>'
+            + '<input class="ed-input" type="text" data-key="speaker_title" value="' + esc(item.speaker_title) + '" placeholder="例如：神州鲲泰 总经理"></label>'
+            + '<label class="ed-field ed-span-2"><span class="ed-label">环节目标</span>'
+            + '<textarea class="ed-textarea" rows="2" data-key="goal" placeholder="这一项要完成什么">' + esc(item.goal) + '</textarea></label>'
+            + '<label class="ed-field ed-span-2"><span class="ed-label">完成条件 <span class="ed-optional">（每行一条）</span></span>'
+            + '<textarea class="ed-textarea" rows="3" data-key="done_when" data-kind="lines" placeholder="每行一条完成条件">' + esc((item.done_when || []).join('\n')) + '</textarea></label>'
+            + '<label class="ed-field ed-span-2"><span class="ed-label">鲲语台本</span>'
+            + '<textarea class="ed-textarea ed-script" rows="5" data-key="script" placeholder="口语中文，短句，鲲语可直接朗读">' + esc(item.script) + '</textarea></label>'
+            + '<label class="ed-field ed-span-2"><span class="ed-label">舞台提示 cue</span>'
+            + '<textarea class="ed-textarea" rows="2" data-key="cue" placeholder="灯光、视频、话筒、上下台提示">' + esc(item.cue) + '</textarea></label>'
+            + '<label class="ed-field ed-span-2"><span class="ed-label">AV cue <span class="ed-optional">（视频 / 音乐 / 灯光 / 大屏）</span></span>'
+            + '<input class="ed-input" type="text" data-key="av_cue" data-path="' + p + 'av_cue" value="' + esc(item.av_cue) + '" placeholder="例如：开场片结束，主屏切主视觉，灯光起">'
+            + '<span class="ed-err" data-err="' + p + 'av_cue"></span></label>'
+            + '<label class="ed-field ed-span-2"><span class="ed-label">舞台 cue <span class="ed-optional">（上台 / 话筒 / 站位）</span></span>'
+            + '<input class="ed-input" type="text" data-key="speaker_cue" data-path="' + p + 'speaker_cue" value="' + esc(item.speaker_cue) + '" placeholder="例如：请张伟总经理从左侧上台，确认话筒">'
+            + '<span class="ed-err" data-err="' + p + 'speaker_cue"></span></label>'
+            + '<label class="ed-field ed-span-2"><span class="ed-label">备注 notes</span>'
+            + '<textarea class="ed-textarea" rows="2" data-key="notes" placeholder="会务备注；示例数据请注明“模拟数据，按会务最终版替换”">' + esc(item.notes) + '</textarea></label>'
+            + '</div></article>';
+    }
+
+    function renderAgenda() {
+        var list = $('#agendaList');
+        var empty = $('#agendaEmpty');
+        if (!list) return;
+        var items = state.current && Array.isArray(state.current.agenda) ? state.current.agenda : [];
+        if (!items.length) {
+            list.innerHTML = '';
+            if (empty) {
+                empty.hidden = false;
+                empty.textContent = state.current
+                    ? '还没有议程项。点击右上角“添加环节”，至少保留 1 项后才能保存。'
+                    : '尚未载入事件包。';
+            }
+        } else {
+            list.innerHTML = items.map(function (item, i) { return agendaCardHtml(item, i, items.length); }).join('');
+            if (empty) empty.hidden = true;
+        }
+        updateAgendaSummary();
+        updateStartIndexHint();
+    }
+
+    function updateAgendaSummary() {
+        var el = $('#agendaSummary');
+        if (!el) return;
+        var items = state.current && Array.isArray(state.current.agenda) ? state.current.agenda : [];
+        if (!items.length) {
+            el.textContent = '共 0 项 · 总时长 —';
+            return;
+        }
+        var total = 0;
+        var allValid = true;
+        var firstStart = null;
+        items.forEach(function (it, i) {
+            var m = Number(it.minutes);
+            if (isFinite(m) && m > 0) total += m;
+            else allValid = false;
+            if (i === 0) firstStart = timeToMinutes(it.start_at);
+        });
+        var end = null;
+        var allTimes = items.every(function (it) { return timeToMinutes(it.start_at) !== null; });
+        if (allTimes) {
+            var latest = -1;
+            items.forEach(function (it) {
+                var start = timeToMinutes(it.start_at);
+                var m = Number(it.minutes);
+                if (start !== null && isFinite(m) && m > 0) latest = Math.max(latest, start + m);
+            });
+            if (latest >= 0) end = latest;
+        } else if (firstStart !== null && total > 0) {
+            end = firstStart + total;
+        }
+        var parts = ['共 ' + items.length + ' 项', '总时长 ' + formatDuration(total)];
+        if (end !== null) parts.push('预计 ' + minutesToTime(end) + ' 结束');
+        else if (!allTimes) parts.push('开始时间未填全');
+        el.textContent = parts.join(' · ');
+    }
+
+    function updateAgendaCardPreview(idx) {
+        var list = $('#agendaList');
+        if (!list || !state.current || !state.current.agenda[idx]) return;
+        var card = list.querySelector('.ed-agenda[data-idx="' + idx + '"]');
+        if (!card) return;
+        var item = state.current.agenda[idx];
+        var title = card.querySelector('.ed-agenda-title-preview');
+        var meta = card.querySelector('.ed-agenda-meta-preview');
+        if (title) title.textContent = item.title || '未命名环节';
+        if (meta) meta.textContent = (item.start_at || '--:--') + ' · ' + formatDuration(item.minutes) + ' · ' + typeLabel(item.type);
+    }
+
+    function addAgendaItem(afterIdx) {
+        if (!state.current) {
+            toast('请先载入事件包', 'error');
+            return;
+        }
+        var items = state.current.agenda;
+        var insertAt = afterIdx === null || afterIdx === undefined ? items.length : afterIdx + 1;
+        var prev = insertAt > 0 ? items[insertAt - 1] : null;
+        var start = '';
+        if (prev) {
+            var prevStart = timeToMinutes(prev.start_at);
+            var prevMin = Number(prev.minutes);
+            if (prevStart !== null && isFinite(prevMin) && prevMin > 0) {
+                start = minutesToTime(prevStart + prevMin).replace('次日 ', '');
+            }
+        }
+        items.splice(insertAt, 0, {
+            id: makeAgendaId(),
+            title: '',
+            minutes: 10,
+            start_at: start,
+            type: 'speech',
+            speaker: '',
+            speaker_title: '',
+            goal: '',
+            done_when: [],
+            script: '',
+            cue: '',
+            av_cue: '',
+            speaker_cue: '',
+            notes: '',
+            status: 'pending'
+        });
+        markDirty();
+        renderAgenda();
+        var card = $('#agendaList').querySelector('.ed-agenda[data-idx="' + insertAt + '"]');
+        if (card) {
+            card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            var input = card.querySelector('[data-key="title"]');
+            if (input) input.focus({ preventScroll: true });
+        }
+    }
+
+    function moveAgendaItem(from, to) {
+        var items = state.current && state.current.agenda;
+        if (!items || to < 0 || to >= items.length) return;
+        var moved = items.splice(from, 1)[0];
+        items.splice(to, 0, moved);
+        markDirty();
+        renderAgenda();
+        var card = $('#agendaList').querySelector('.ed-agenda[data-idx="' + to + '"]');
+        if (card) card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+
+    function deleteAgendaItem(idx) {
+        var items = state.current && state.current.agenda;
+        if (!items) return;
+        if (items.length <= 1) {
+            toast('至少保留 1 个议程项', 'error');
+            return;
+        }
+        var item = items[idx];
+        var name = item && item.title ? item.title : ('第 ' + (idx + 1) + ' 项');
+        if (!window.confirm('确定删除「' + name + '」？')) return;
+        items.splice(idx, 1);
+        markDirty();
+        renderAgenda();
+    }
+
+    function onAgendaChange(e) {
+        var target = e.target;
+        if (!target || !target.getAttribute('data-key')) return;
+        var card = target.closest('.ed-agenda');
+        if (!card || !state.current) return;
+        var idx = Number(card.getAttribute('data-idx'));
+        var item = state.current.agenda[idx];
+        if (!item) return;
+        var key = target.getAttribute('data-key');
+        var value;
+        if (target.type === 'number') {
+            value = target.value === '' ? '' : Number(target.value);
+        } else if (target.getAttribute('data-kind') === 'lines') {
+            value = splitLines(target.value);
+        } else {
+            value = target.value;
+        }
+        item[key] = value;
+        if (key === 'title' || key === 'minutes' || key === 'start_at' || key === 'type') {
+            updateAgendaCardPreview(idx);
+            updateAgendaSummary();
+        }
+        if (key === 'minutes') updateStartIndexHint();
+        clearFieldError('agenda.' + idx + '.' + key);
+        markDirty();
+    }
+
+    function bindAgendaEvents() {
+        var list = $('#agendaList');
+        var addBtn = $('#btnAddAgenda');
+        if (addBtn) {
+            addBtn.addEventListener('click', function () { addAgendaItem(null); });
+        }
+        if (!list) return;
+        list.addEventListener('input', onAgendaChange);
+        list.addEventListener('change', onAgendaChange);
+        list.addEventListener('click', function (e) {
+            var btn = e.target.closest('[data-act]');
+            if (!btn || !state.current) return;
+            var idx = Number(btn.getAttribute('data-idx'));
+            var act = btn.getAttribute('data-act');
+            if (act === 'up') moveAgendaItem(idx, idx - 1);
+            else if (act === 'down') moveAgendaItem(idx, idx + 1);
+            else if (act === 'insert') addAgendaItem(idx);
+            else if (act === 'del') deleteAgendaItem(idx);
+        });
+    }
+
+    /* ── 校验 ──────────────────────────────────────────── */
+    function validatePack(pack) {
+        var errors = [];
+        if (!pack) return [{ path: 'id', message: '没有可保存的事件包' }];
+        var id = asText(pack.id).trim();
+        if (!ID_RE.test(id)) {
+            errors.push({ path: 'id', message: 'ID 需为 1–64 位字母、数字、- 或 _' });
+        }
+        if (!asText(pack.title).trim()) {
+            errors.push({ path: 'title', message: '大会名称不能为空' });
+        }
+        var agenda = Array.isArray(pack.agenda) ? pack.agenda : [];
+        if (agenda.length < 1) {
+            errors.push({ path: 'agenda', message: '至少保留 1 个议程项' });
+        } else if (agenda.length > 50) {
+            errors.push({ path: 'agenda', message: '最多 50 个议程项' });
+        }
+        agenda.forEach(function (it, i) {
+            if (!asText(it.title).trim()) {
+                errors.push({ path: 'agenda.' + i + '.title', message: '第 ' + (i + 1) + ' 项标题不能为空' });
+            }
+            var m = Number(it.minutes);
+            if (!isFinite(m) || m < 1 || m > 240) {
+                errors.push({ path: 'agenda.' + i + '.minutes', message: '第 ' + (i + 1) + ' 项时长需为 1–240 分钟' });
+            }
+            if (it.start_at && !TIME_RE.test(asText(it.start_at))) {
+                errors.push({ path: 'agenda.' + i + '.start_at', message: '第 ' + (i + 1) + ' 项开始时间格式应为 HH:MM' });
+            }
+        });
+        var idx = Number(pack.start_at_index);
+        if (!isFinite(idx) || idx < 0 || Math.floor(idx) !== idx) {
+            errors.push({ path: 'start_at_index', message: '起始项索引需为 0 或更大的整数' });
+        } else if (agenda.length && idx >= agenda.length) {
+            errors.push({ path: 'start_at_index', message: '起始项索引应在 0–' + (agenda.length - 1) + ' 之间' });
+        }
+        if (pack.qa && typeof pack.qa === 'object') {
+            if (typeof pack.qa.collect !== 'boolean') {
+                errors.push({ path: 'qa.collect', message: '开放观众提问需为布尔值' });
+            }
+            var maxQuestions = Number(pack.qa.max_questions);
+            if (!isFinite(maxQuestions) || Math.floor(maxQuestions) !== maxQuestions
+                || maxQuestions < 1 || maxQuestions > 500) {
+                errors.push({ path: 'qa.max_questions', message: '最大问题数需为 1–500 的整数' });
+            }
+        }
+        if (pack.timing && typeof pack.timing === 'object') {
+            var bufferMin = Number(pack.timing.buffer_min);
+            if (!isFinite(bufferMin) || Math.floor(bufferMin) !== bufferMin
+                || bufferMin < 0 || bufferMin > 30) {
+                errors.push({ path: 'timing.buffer_min', message: '日程缓冲需为 0–30 的整数分钟' });
+            }
+        }
+        return errors;
+    }
+
+    function clearAllErrors() {
+        $all('.is-invalid').forEach(function (el) { el.classList.remove('is-invalid'); });
+        $all('[data-err]').forEach(function (el) { el.textContent = ''; });
+        var card = $('#agendaCard');
+        if (card) card.classList.remove('has-error');
+        $all('.ed-agenda.is-missing').forEach(function (el) { el.classList.remove('is-missing'); });
+        state.errors = [];
+    }
+
+    function showErrors(errors) {
+        clearAllErrors();
+        state.errors = errors;
+        errors.forEach(function (err) {
+            var input = document.querySelector('[data-path="' + err.path + '"]');
+            if (input) input.classList.add('is-invalid');
+            var msg = document.querySelector('[data-err="' + err.path + '"]');
+            if (msg) msg.textContent = err.message;
+            if (err.path === 'agenda') {
+                var card = $('#agendaCard');
+                if (card) card.classList.add('has-error');
+            }
+        });
+        var first = document.querySelector('.is-invalid');
+        if (first && first.scrollIntoView) first.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        toast('校验未通过：' + errors[0].message + (errors.length > 1 ? '（共 ' + errors.length + ' 处）' : ''), 'error');
+    }
+
+    function collectPack() {
+        if (!state.current) return null;
+        var pack = clone(state.current);
+        pack.id = asText(pack.id).trim();
+        var si = Number(pack.start_at_index);
+        pack.start_at_index = isFinite(si) && si >= 0 ? Math.floor(si) : 0;
+        if (pack.qa && typeof pack.qa === 'object') {
+            pack.qa.collect = typeof pack.qa.collect === 'boolean' ? pack.qa.collect : true;
+            pack.qa.submit_note = asText(pack.qa.submit_note);
+            var maxQuestions = Number(pack.qa.max_questions);
+            pack.qa.max_questions = isFinite(maxQuestions)
+                ? Math.min(500, Math.max(1, Math.floor(maxQuestions)))
+                : 200;
+        }
+        if (pack.timing && typeof pack.timing === 'object') {
+            var bufferMin = Number(pack.timing.buffer_min);
+            pack.timing.buffer_min = isFinite(bufferMin)
+                ? Math.min(30, Math.max(0, Math.floor(bufferMin)))
+                : 0;
+            pack.timing.timezone = asText(pack.timing.timezone) || 'Asia/Shanghai';
+        }
+        if (Array.isArray(pack.agenda)) {
+            pack.agenda.forEach(function (it) {
+                it.minutes = Number(it.minutes);
+                if (!Array.isArray(it.done_when)) it.done_when = [];
+            });
+        } else {
+            pack.agenda = [];
+        }
+        return pack;
+    }
+
+    /* ── 载入与保存 ────────────────────────────────────── */
+    async function refreshPacksList() {
+        var body = await api(API.packs);
+        var data = unwrap(body);
+        var list = extractPackList(data);
+        state.packs = list.map(normalizeRef);
+        renderPackSelect();
+        setApiStatus(true, '事件服务已连接 · ' + state.packs.length + ' 个事件包');
+        return state.packs;
+    }
+
+    function sampleRefFromList() {
+        for (var i = 0; i < state.packs.length; i += 1) {
+            var p = state.packs[i];
+            var blob = (p.ref + ' ' + p.id + ' ' + p.name).toLowerCase();
+            if (blob.indexOf('sample') >= 0) return p;
+        }
+        return state.packs[0] || null;
+    }
+
+    async function loadStaticSample() {
+        var lastError = null;
+        for (var i = 0; i < STATIC_SAMPLE_URLS.length; i += 1) {
+            try {
+                var res = await fetch(STATIC_SAMPLE_URLS[i], { cache: 'no-store' });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                var raw = await res.json();
+                var pack = normalizePack(raw, 'sample_conference');
+                state.packs = [{
+                    ref: 'sample_conference',
+                    id: pack.id || 'sample_conference',
+                    name: 'sample_conference',
+                    title: pack.title || '静态示例',
+                    alt: pack.id || '',
+                    static: true,
+                    label: (pack.title || '静态示例') + ' · 本地示例'
+                }];
+                applyLoadedPack(pack, 'sample_conference', 'static');
+                return true;
+            } catch (e) {
+                lastError = e;
+            }
+        }
+        if (lastError && state.packs.length) {
+            /* 不覆盖已有列表 */
+        }
+        return false;
+    }
+
+    async function loadPackRef(packRef, options) {
+        var opts = options || {};
+        if (packRef && packRef.static) {
+            var ok = await loadStaticSample();
+            if (!ok) throw new ApiError('读取本地静态示例失败', 0);
+            return;
+        }
+        var candidates = [];
+        if (typeof packRef === 'string') {
+            candidates.push(packRef);
+        } else if (packRef) {
+            if (packRef.ref) candidates.push(packRef.ref);
+            if (packRef.alt) candidates.push(packRef.alt);
+            if (packRef.name) candidates.push(packRef.name);
+            if (packRef.id) candidates.push(packRef.id);
+        }
+        candidates = unique(candidates);
+        if (!candidates.length) throw new ApiError('没有指定事件包', 0);
+
+        var lastError = null;
+        for (var i = 0; i < candidates.length; i += 1) {
+            var ref = candidates[i];
+            try {
+                var body = await api(API.pack + '?name=' + encodeURIComponent(ref));
+                var data = unwrap(body);
+                var pack = extractPack(data);
+                if (!pack) throw new ApiError('接口未返回事件包内容', 200);
+                var normalized = normalizePack(pack, ref);
+                applyLoadedPack(normalized, ref, 'api');
+                setApiStatus(true, '事件服务已连接');
+                return normalized;
+            } catch (e) {
+                lastError = e;
+            }
+        }
+        var error = lastError || new ApiError('读取事件包失败', 0);
+        if (!opts.silent) toast('读取事件包失败：' + error.message, 'error');
+        throw error;
+    }
+
+    function applyLoadedPack(pack, ref, kind) {
+        state.current = pack;
+        state.currentRef = ref || null;
+        state.sourceKind = kind;
+        state.dirty = false;
+        clearAllErrors();
+        syncStaticControls();
+        renderFaq();
+        renderAgenda();
+        updateCounterFor('opening');
+        updateChrome();
+        renderPackSelect(ref);
+    }
+
+    function renderPackSelect(preferRef) {
+        var sel = $('#packSelect');
+        if (!sel) return;
+        sel.innerHTML = '';
+        if (!state.packs.length) {
+            var empty = document.createElement('option');
+            empty.value = '';
+            empty.textContent = '（没有可用事件包）';
+            sel.appendChild(empty);
+            sel.disabled = true;
+            state.selectIndex = -1;
+            return;
+        }
+        var idx = -1;
+        if (preferRef) {
+            for (var i = 0; i < state.packs.length; i += 1) {
+                if (packMatches(state.packs[i], preferRef)) { idx = i; break; }
+            }
+        }
+        if (idx < 0 && state.current) {
+            for (var j = 0; j < state.packs.length; j += 1) {
+                if (packMatches(state.packs[j], state.current.id)) { idx = j; break; }
+            }
+        }
+        var pseudoNeeded = idx < 0 && !!state.current;
+        if (pseudoNeeded) {
+            var pseudo = document.createElement('option');
+            pseudo.value = '-1';
+            pseudo.textContent = (state.sourceKind === 'import' ? '导入的 JSON · ' : '当前编辑 · ')
+                + (state.current.id || '未命名');
+            sel.appendChild(pseudo);
+        }
+        if (idx < 0) idx = 0;
+        state.packs.forEach(function (p, i) {
+            var opt = document.createElement('option');
+            opt.value = String(i);
+            var label = p.label || p.ref;
+            if (p.static) label += '（静态示例）';
+            opt.textContent = label;
+            if (i === idx && !pseudoNeeded) opt.selected = true;
+            sel.appendChild(opt);
+        });
+        sel.value = pseudoNeeded ? '-1' : String(idx);
+        state.selectIndex = pseudoNeeded ? -1 : idx;
+    }
+
+    async function reloadFromServer() {
+        if (state.busy) return;
+        if (state.dirty && !window.confirm('刷新会丢弃当前未保存的修改，继续？')) return;
+        setBusy(true);
+        try {
+            await refreshPacksList();
+            var item = null;
+            if (state.current) {
+                for (var i = 0; i < state.packs.length; i += 1) {
+                    if (packMatches(state.packs[i], state.current.id)) { item = state.packs[i]; break; }
+                }
+            }
+            if (!item) item = sampleRefFromList();
+            if (item) await loadPackRef(item, { silent: true });
+            else if (!(await loadStaticSample())) {
+                renderPackSelect();
+                toast('事件服务暂无可读取的事件包', 'error');
+            }
+            toast('事件包列表已刷新', 'info');
+        } catch (e) {
+            setApiStatus(false, '事件服务不可用 · 保留当前内容');
+            toast('刷新失败：' + e.message, 'error');
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function savePack() {
+        if (state.busy || !state.current) return;
+        var errors = validatePack(state.current);
+        if (errors.length) {
+            showErrors(errors);
+            return;
+        }
+        var pack = collectPack();
+        setBusy(true);
+        try {
+            var body = await api(API.pack, {
+                method: 'POST',
+                headers: authHeaders({ 'Content-Type': 'application/json' }),
+                body: JSON.stringify({ pack: pack })
+            });
+            state.current = pack;
+            state.dirty = false;
+            setApiStatus(true, '事件服务已连接');
+            updateChrome();
+            syncStaticControls();
+            toast('已保存：' + (pack.id || '事件包'), 'success');
+            try {
+                await refreshPacksList();
+                renderPackSelect(pack.id);
+            } catch (e) {
+                /* 列表刷新失败不影响保存结果 */
+            }
+        } catch (e) {
+            toast('保存失败：' + e.message, 'error');
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function duplicateSample() {
+        if (state.busy) return;
+        var stamp = new Date();
+        var dateText = stamp.getFullYear() + pad2(stamp.getMonth() + 1) + pad2(stamp.getDate());
+        var defaultId = 'conference-' + dateText + '-copy';
+        var input = window.prompt('新事件包 ID（1–64 位字母、数字、- 或 _）', defaultId);
+        if (input === null) return;
+        var to = input.trim();
+        if (!ID_RE.test(to)) {
+            toast('新 ID 不合法：需 1–64 位字母、数字、- 或 _', 'error');
+            return;
+        }
+        var exists = state.packs.some(function (p) { return p.id === to || p.ref === to || p.name === to; });
+        if (exists) {
+            toast('事件包 ID 已存在：' + to, 'error');
+            return;
+        }
+
+        var fromCandidates = [];
+        for (var i = 0; i < state.packs.length; i += 1) {
+            var p = state.packs[i];
+            var blob = (p.ref + ' ' + p.id + ' ' + p.name).toLowerCase();
+            if (blob.indexOf('sample') >= 0) {
+                if (p.ref) fromCandidates.push(p.ref);
+                if (p.name) fromCandidates.push(p.name);
+                if (p.id) fromCandidates.push(p.id);
+            }
+        }
+        fromCandidates.push('sample_conference');
+        fromCandidates.push('sample-conference');
+        fromCandidates.push('sample-conference-20261205');
+        fromCandidates = unique(fromCandidates);
+
+        setBusy(true);
+        try {
+            var lastError = null;
+            var created = false;
+            for (var j = 0; j < fromCandidates.length; j += 1) {
+                try {
+                    await api(API.duplicate, {
+                        method: 'POST',
+                        headers: authHeaders({ 'Content-Type': 'application/json' }),
+                        body: JSON.stringify({ from: fromCandidates[j], to: to })
+                    });
+                    created = true;
+                    break;
+                } catch (e) {
+                    lastError = e;
+                }
+            }
+            if (!created) throw (lastError || new ApiError('复制示例失败', 0));
+
+            var loaded = false;
+            try {
+                await refreshPacksList();
+                var newRef = null;
+                for (var k = 0; k < state.packs.length; k += 1) {
+                    if (state.packs[k].id === to || state.packs[k].ref === to || state.packs[k].name === to) {
+                        newRef = state.packs[k];
+                        break;
+                    }
+                }
+                if (newRef) {
+                    await loadPackRef(newRef, { silent: true });
+                    loaded = true;
+                }
+            } catch (e) {
+                /* 继续尝试直接读取 */
+            }
+            if (!loaded) {
+                try {
+                    await loadPackRef({ ref: to, id: to, name: to }, { silent: true });
+                    loaded = true;
+                } catch (e) {
+                    loaded = false;
+                }
+            }
+            if (loaded) toast('已新建并载入：' + to, 'success');
+            else toast('已新建事件包 ' + to + '，但读取失败，请点刷新', 'info');
+        } catch (e) {
+            toast('新建失败：' + e.message, 'error');
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    async function deletePack() {
+        if (state.busy || !state.current) return;
+        if (state.sourceKind === 'static') {
+            toast('静态示例不能删除，请先连接事件服务', 'error');
+            return;
+        }
+        var name = state.current.title || state.current.id;
+        if (!window.confirm('确定删除事件包「' + name + '」？此操作不可撤销。')) return;
+        if (!window.confirm('再次确认：删除后主持页将无法读取该事件包，仍要删除？')) return;
+        setBusy(true);
+        try {
+            await api(API.remove, {
+                method: 'POST',
+                headers: authHeaders({ 'Content-Type': 'application/json' }),
+                body: JSON.stringify({ name: state.currentRef || state.current.id })
+            });
+            state.current = null;
+            state.currentRef = null;
+            state.dirty = false;
+            toast('事件包已删除', 'success');
+            try {
+                await refreshPacksList();
+                if (state.packs.length) await loadPackRef(sampleRefFromList(), { silent: true });
+                else if (!(await loadStaticSample())) renderPackSelect();
+            } catch (e) {
+                /* 删除已成功，列表稍后刷新 */
+            }
+            updateChrome();
+        } catch (e) {
+            if (e.status === 404 || e.status === 405) {
+                toast('事件服务未提供删除接口，无法删除该事件包', 'error');
+            } else {
+                toast('删除失败：' + e.message, 'error');
+            }
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    /* ── 导入 / 导出 ──────────────────────────────────── */
+    function exportPack() {
+        if (!state.current) return toast('没有可导出的事件包', 'error');
+        var pack = collectPack();
+        var rawId = asText(pack.id).trim();
+        var safe = rawId.replace(/[^a-z0-9._-]+/gi, '_').replace(/^_+|_+$/g, '');
+        var fileName = (safe || 'event-pack') + '.json';
+        var text = JSON.stringify(pack, null, 2) + '\n';
+        var blob = new Blob([text], { type: 'application/json;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+        toast('已导出 ' + fileName, 'success');
+    }
+
+    async function importFile(file) {
+        if (!file) return;
+        var text;
+        try {
+            text = await file.text();
+        } catch (e) {
+            toast('读取文件失败', 'error');
+            return;
+        }
+        var raw;
+        try {
+            raw = JSON.parse(text);
+        } catch (e) {
+            toast('导入失败：文件不是合法 JSON', 'error');
+            return;
+        }
+        var pack;
+        try {
+            var fallbackId = file.name.replace(/\.json$/i, '').replace(/[^a-z0-9_-]+/gi, '-').toLowerCase();
+            pack = normalizePack(raw, fallbackId);
+        } catch (e) {
+            toast('导入失败：' + e.message, 'error');
+            return;
+        }
+        state.current = pack;
+        state.currentRef = null;
+        state.sourceKind = 'import';
+        state.dirty = true;
+        clearAllErrors();
+        syncStaticControls();
+        renderFaq();
+        renderAgenda();
+        updateChrome();
+        renderPackSelect();
+        toast('已导入 JSON，请检查后保存；导出文件名将使用事件包 ID', 'success');
+    }
+
+    /* ── 控制令牌（本机可选） ───────────────────────────── */
+    function initTokenControls() {
+        var input = $('#tokenInput');
+        if (input) input.value = readToken();
+        var saveBtn = $('#btnTokenSave');
+        var clearBtn = $('#btnTokenClear');
+        if (saveBtn && input) {
+            saveBtn.addEventListener('click', function () {
+                writeToken(asText(input.value).trim());
+                toast(readToken() ? '控制令牌已保存到本机' : '控制令牌为空，已按未设置处理', 'success');
+            });
+        }
+        if (clearBtn && input) {
+            clearBtn.addEventListener('click', function () {
+                writeToken('');
+                input.value = '';
+                toast('已删除本机控制令牌', 'info');
+            });
+        }
+    }
+
+    /* ── 事件绑定与启动 ────────────────────────────────── */
+    function bindGlobalEvents() {
+        var saveBtn = $('#btnSave');
+        var newBtn = $('#btnNew');
+        var reloadBtn = $('#btnReload');
+        var deleteBtn = $('#btnDelete');
+        var exportBtn = $('#btnExport');
+        var exportBtn2 = $('#btnExport2');
+        var importBtn = $('#btnImport');
+        var importInput = $('#importFile');
+        var packSelect = $('#packSelect');
+        var hostLink = $('#openHostLink');
+
+        if (saveBtn) saveBtn.addEventListener('click', savePack);
+        if (newBtn) newBtn.addEventListener('click', duplicateSample);
+        if (reloadBtn) reloadBtn.addEventListener('click', reloadFromServer);
+        if (deleteBtn) deleteBtn.addEventListener('click', deletePack);
+        if (exportBtn) exportBtn.addEventListener('click', exportPack);
+        if (exportBtn2) exportBtn2.addEventListener('click', exportPack);
+
+        if (importBtn && importInput) {
+            importBtn.addEventListener('click', function () {
+                if (state.busy) return;
+                if (state.dirty && !window.confirm('导入 JSON 会覆盖当前未保存的修改，继续？')) return;
+                importInput.click();
+            });
+            importInput.addEventListener('change', function () {
+                var file = importInput.files && importInput.files[0];
+                importInput.value = '';
+                if (file) importFile(file);
+            });
+        }
+
+        if (packSelect) {
+            packSelect.addEventListener('change', async function () {
+                var idx = Number(packSelect.value);
+                if (idx < 0) return;
+                var item = state.packs[idx];
+                if (!item) return;
+                if (state.dirty && !window.confirm('切换事件包会丢弃当前未保存的修改，继续？')) {
+                    packSelect.value = String(state.selectIndex);
+                    return;
+                }
+                var previous = state.selectIndex;
+                setBusy(true);
+                try {
+                    await loadPackRef(item);
+                    toast('已载入：' + (state.current.title || item.ref), 'success');
+                } catch (e) {
+                    packSelect.value = previous >= 0 ? String(previous) : '';
+                } finally {
+                    setBusy(false);
+                }
+            });
+        }
+
+        if (hostLink) {
+            hostLink.addEventListener('click', function (e) {
+                if (state.dirty && !window.confirm('当前修改尚未保存，主持页将读取已保存的版本。仍要打开吗？')) {
+                    e.preventDefault();
+                }
+            });
+        }
+
+        window.addEventListener('beforeunload', function (e) {
+            if (!state.dirty) return;
+            e.preventDefault();
+            e.returnValue = '';
+        });
+    }
+
+    async function boot() {
+        setBusy(true);
+        try {
+            await refreshPacksList();
+            if (state.packs.length) {
+                var sample = sampleRefFromList();
+                if (sample) await loadPackRef(sample, { silent: true });
+                toast('事件服务已连接', 'success');
+            } else {
+                var loadedStatic = await loadStaticSample();
+                setApiStatus(true, '事件服务已连接 · 暂无事件包');
+                if (loadedStatic) toast('事件服务暂无事件包，已载入本地示例；保存可创建新包', 'info');
+                else renderPackSelect();
+            }
+        } catch (e) {
+            setApiStatus(false, '事件服务不可用 · 当前为静态示例');
+            var ok = await loadStaticSample();
+            if (ok) {
+                toast('事件服务不可用，已载入本地静态示例；可编辑和导出，保存需启动服务', 'error');
+            } else {
+                state.current = null;
+                syncStaticControls();
+                renderFaq();
+                renderAgenda();
+                renderPackSelect();
+                updateChrome();
+                toast('事件服务不可用，且未找到静态示例；请导入 JSON 或启动服务', 'error');
+            }
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    bindStaticControls();
+    bindFaqEvents();
+    bindAgendaEvents();
+    bindGlobalEvents();
+    initTokenControls();
+    updateChrome();
+    renderAgenda();
+    renderFaq();
+    boot();
+})();
+</script>
+</body>
+</html>

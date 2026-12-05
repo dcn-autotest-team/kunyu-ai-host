@@ -166,7 +166,10 @@ class RTCManager:
                 "请关闭其他页面或等待会议结束后再连接。"
             )
         for sid in list(session_manager.sessions.keys()):
-            if sid and sid != incoming_sid:
+            # active 是后台仍在进行的会议；即使旧页面的 WebRTC 已掉线，也不能
+            # 在这里回收它，否则第二个页面一连就把正在播的会议掐掉。旧页面
+            # 稍后由 /api/host/rebind 或显式 close 回收。
+            if sid and sid != incoming_sid and sid != active:
                 logger.info("Single-session policy: closing idle session %s", sid)
                 await self.close_session(sid)
 

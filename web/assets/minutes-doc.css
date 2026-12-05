@@ -260,3 +260,159 @@
     .md-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .md-chapters { grid-template-columns: 1fr; }
 }
+
+/* ══ 深色主题：纪要文档（屏幕）═══════════════════════════════
+   与主页演播室一致：深色玻璃面板 + 红 #D7001B/#E11D2E + 浅字。
+   minutes.html 与 host 的纪要弹层共用本文件，两处同时生效。
+   只在 screen 生效，打印回落到浅色（见文件末尾打印守卫）。 */
+@media screen {
+    html[data-theme="dark"] {
+        --md-red: var(--kt-red-ink);
+        --md-red-soft: var(--kt-red-soft);
+        --md-ink: var(--kt-text-1);
+        --md-zinc-700: var(--kt-text-2);
+        --md-zinc-500: var(--kt-text-3);
+        --md-zinc-400: var(--kt-text-4);
+        --md-line: var(--kt-border);
+        --md-bg: rgba(255, 255, 255, .03);
+        --md-green: var(--kt-success);
+        --md-green-soft: rgba(126, 226, 168, .12);
+        --md-blue: #8AB4FF;
+        --md-blue-soft: rgba(138, 180, 255, .12);
+    }
+
+    /* 白底卡片/行在深色下改为半透明面板 */
+    html[data-theme="dark"] .md-agenda-row,
+    html[data-theme="dark"] .md-stat,
+    html[data-theme="dark"] .md-todo-item,
+    html[data-theme="dark"] .md-chapter {
+        background: var(--kt-surface-2);
+        border-color: var(--kt-border);
+    }
+    html[data-theme="dark"] .md-summary {
+        background: rgba(255, 255, 255, .03);
+        border-color: var(--kt-border);
+        border-left-color: var(--kt-red-bright);
+    }
+    html[data-theme="dark"] .md-todo-check {
+        background: var(--kt-surface-3);
+        border-color: var(--kt-border);
+    }
+    html[data-theme="dark"] .md-transcript-row { border-bottom-color: var(--kt-border-2); }
+    html[data-theme="dark"] .md-empty { background: var(--kt-surface-2); border-color: var(--kt-border); }
+    html[data-theme="dark"] .md-ai-pill { border-color: var(--kt-red-line); }
+    html[data-theme="dark"] .md-list.is-muted .md-list-dot { background: var(--kt-text-4); }
+
+    /* 灰底小标签 */
+    html[data-theme="dark"] .md-badge.is-pending,
+    html[data-theme="dark"] .md-badge.is-skipped,
+    html[data-theme="dark"] .md-kind,
+    html[data-theme="dark"] .md-chip { background: var(--kt-surface-3); color: var(--kt-text-3); }
+
+    /* 彩色标签：保留语义色，深色下用半透明底 + 亮字 */
+    html[data-theme="dark"] .md-kind.is-opening,
+    html[data-theme="dark"] .md-kind.is-closing { background: var(--kt-red-soft); color: var(--kt-red-ink); }
+    html[data-theme="dark"] .md-kind.is-answer { background: var(--md-blue-soft); color: var(--md-blue); }
+    html[data-theme="dark"] .md-kind.is-advance { background: rgba(251, 146, 60, .12); color: #FDBA74; }
+    html[data-theme="dark"] .md-kind.is-agenda { background: rgba(139, 92, 246, .14); color: #C4B5FD; }
+    html[data-theme="dark"] .md-kind.is-interrupt { background: var(--kt-surface-3); color: var(--kt-text-3); }
+    html[data-theme="dark"] .md-chip-due { background: var(--kt-red-soft); color: var(--kt-red-ink); }
+}
+
+/* ══ 打印守卫：始终白底黑字（深色只在屏幕生效）══════════════════
+   用 :root[data-theme]（比 theme.css 的 html[data-theme] 高一级）
+   覆盖页面底色/卡片/标题，深色主题下打印也不会变成黑底。 */
+@media print {
+    :root[data-theme="dark"] {
+        color-scheme: light !important;
+        --kt-page-bg: #FFFFFF;
+        --kt-page-glow: none;
+        --kt-surface: #FFFFFF;
+        --kt-surface-solid: #FFFFFF;
+        --kt-surface-2: #FFFFFF;
+        --kt-surface-3: #F4F4F5;
+        --kt-text-1: #000000;
+        --kt-text-2: #18181B;
+        --kt-text-3: #3F3F46;
+        --kt-text-4: #71717A;
+        --kt-border: #D4D4D8;
+        --kt-border-2: #E4E4E7;
+        --kt-red: #D7001B;
+        --kt-red-bright: #D7001B;
+        --kt-red-ink: #B00016;
+        --kt-red-soft: #FEF2F2;
+        --kt-red-line: #F3C4C8;
+        --kt-header-bg: #FFFFFF;
+        --kt-input-bg: #FFFFFF;
+        --kt-hover-bg: #F4F4F5;
+        --kt-shadow-card: none;
+        --kt-shadow-pop: none;
+        --kt-overlay: transparent;
+        --bg: #FFFFFF;
+        --card: #FFFFFF;
+        --card-bg: #FFFFFF;
+        --ink: #000000;
+        --text-dark: #000000;
+        --text-muted: #3F3F46;
+        --line: #D4D4D8;
+        --line-soft: #E4E4E7;
+        --primary: #D7001B;
+        --primary-dark: #B00016;
+        --accent-primary: #D7001B;
+        --glass-bg: #FFFFFF;
+        --shadow: none;
+        --card-shadow: none;
+        --zinc-900: #000000;
+        --zinc-700: #18181B;
+        --zinc-500: #3F3F46;
+        --zinc-400: #71717A;
+        --zinc-300: #D4D4D8;
+        --zinc-200: #E4E4E7;
+        --zinc-100: #F4F4F5;
+        --zinc-50: #FFFFFF;
+        --white: #FFFFFF;
+        --md-red: #B00016;
+        --md-red-soft: #FEF2F2;
+        --md-ink: #000000;
+        --md-zinc-700: #18181B;
+        --md-zinc-500: #3F3F46;
+        --md-zinc-400: #71717A;
+        --md-line: #D4D4D8;
+        --md-bg: #FFFFFF;
+        --md-green: #15803D;
+        --md-green-soft: #F0FDF4;
+        --md-blue: #1D4ED8;
+        --md-blue-soft: #EFF6FF;
+    }
+    :root[data-theme] body {
+        background: #FFFFFF !important;
+        background-image: none !important;
+        color: #000000 !important;
+    }
+    :root[data-theme] .kt-header,
+    :root[data-theme] .kt-card,
+    :root[data-theme] .glass-card,
+    :root[data-theme] .kt-drawer,
+    :root[data-theme] .paper,
+    :root[data-theme] .md-doc,
+    :root[data-theme] .md-summary,
+    :root[data-theme] .md-stat,
+    :root[data-theme] .md-todo-item,
+    :root[data-theme] .md-chapter,
+    :root[data-theme] .md-agenda-row {
+        background: #FFFFFF !important;
+        background-image: none !important;
+        color: #000000 !important;
+        box-shadow: none !important;
+        border-color: #D4D4D8 !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }
+    :root[data-theme] h1,
+    :root[data-theme] h2,
+    :root[data-theme] h3,
+    :root[data-theme] h4,
+    :root[data-theme] h5,
+    :root[data-theme] h6 { color: #000000 !important; }
+    .kunyu-theme-toggle { display: none !important; }
+}

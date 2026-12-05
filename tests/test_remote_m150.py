@@ -10,9 +10,11 @@
 
 mp4 用 PyAV 现场编码生成（视频 25fps + AAC 16k），与 150 真实输出同构。
 """
+import asyncio
 import io
 import queue
 import sys
+import threading
 import time
 import types
 import unittest
@@ -75,9 +77,13 @@ def _make(render_url="http://render.invalid"):
     av.chunk = 320
     av.sessionid = "t1"
     av.speaking = False
+    av.msgqueues = []
     av.recording = False
     av.custom_audiotype = 0
     av.custom_index = {}
+    av.custom_img_cycle = {}
+    av.custom_audio_cycle = {}
+    av.custom_audio_index = {}
     av.output = FakeOutput()
     av._active_generation = 0
     av._render_quit = None
@@ -153,7 +159,9 @@ class SentenceBufferTest(unittest.TestCase):
             self.assertEqual(av._render_queue.qsize(), 1)
             sent, _, _, is_end = av._render_queue.get_nowait()
             self.assertFalse(is_end)
-            self.assertEqual(sent.size, 320 * 40)
+            self.assertLessEqual(sent.size, 0.5 * av.sample_rate)
+            joined = np.concatenate([sent, *av._sent_buf])
+            np.testing.assert_allclose(joined, _ramp(320 * 40) / 32768.0, atol=1e-6)
 
     def test_dropped_without_start_meta_still_flush_on_end(self):
         av = _make()
@@ -179,7 +187,7 @@ class DecodeFeedTest(unittest.TestCase):
             except queue.Empty:
                 break
             if item[0] == "audio":
-                _, pcm, ep = item
+                _, pcm, ep, _ = item
                 kinds.append("a")
                 audio_chunks.append(pcm)
                 statuses.append(ep.get("status"))
@@ -229,6 +237,58 @@ class FlushTest(unittest.TestCase):
         self.assertEqual(av._sent_samples, 0)
 
 
+class IdleActionTest(unittest.TestCase):
+    """空闲动作帧：只在非讲话时循环，动作选择跨 flush 保留。"""
+
+    def _avatar(self):
+        av = _make()
+        av.custom_img_cycle = {
+            2: [
+                np.full((2, 2, 3), 10, dtype=np.uint8),
+                np.full((2, 2, 3), 20, dtype=np.uint8),
+                np.full((2, 2, 3), 30, dtype=np.uint8),
+            ]
+        }
+        av.custom_index = {2: 0}
+        return av
+
+    def test_set_custom_state_allows_image_only_and_reset(self):
+        av = self._avatar()
+        av.set_custom_state(2)
+        self.assertEqual(av.custom_audiotype, 2)
+        self.assertEqual(av.custom_index[2], 0)
+        av.custom_index[2] = 5
+        av.set_custom_state(0)
+        self.assertEqual(av.custom_audiotype, 0)
+        av.set_custom_state(9)  # 未配置的编号不生效
+        self.assertEqual(av.custom_audiotype, 0)
+
+    def test_stall_frame_cycles_action_only_when_idle(self):
+        av = self._avatar()
+        av.set_custom_state(2)
+        av.speaking = False
+
+        self.assertIs(av._stall_frame(advance=True), av.custom_img_cycle[2][0])
+        self.assertIs(av._stall_frame(advance=True), av.custom_img_cycle[2][1])
+        self.assertIs(av._stall_frame(advance=True), av.custom_img_cycle[2][2])
+        # 3 帧镜像回放：index=3 -> 2，index=4 -> 1
+        self.assertIs(av._stall_frame(advance=True), av.custom_img_cycle[2][2])
+        self.assertIs(av._stall_frame(advance=True), av.custom_img_cycle[2][1])
+
+        av.speaking = True
+        hold = np.full((2, 2, 3), 99, dtype=np.uint8)
+        av._last_video_frame = hold
+        if rmod.HOLD_FRAME:
+            self.assertIs(av._stall_frame(advance=True), hold)
+
+    def test_flush_talk_keeps_idle_action_selection(self):
+        av = self._avatar()
+        av.set_custom_state(2)
+        av.flush_talk()
+        self.assertEqual(av.custom_audiotype, 2)
+        self.assertEqual(av.custom_index[2], 0)
+
+
 class AudioOnlyFallbackTest(unittest.TestCase):
     def test_render_failure_feeds_audio_only(self):
         av = _make(render_url="http://render.invalid")
@@ -267,16 +327,562 @@ class FetchLoopTest(unittest.TestCase):
             with patch.object(rmod.requests, "post",
                               return_value=types.SimpleNamespace(status_code=500, content=b"")):
                 av._fetch_one((_ramp(320) / 32768.0, {}, 0, True))
-        # 失败兜底关闭时只发句结束标记（speaking 状态机能收尾），无音视频帧
-        kinds = []
+        # 禁用音频兜底仍送静音终态，保证音轨消费后释放 speaking。
+        items = []
         while True:
             try:
-                kinds.append(av._frame_queue.get_nowait()[0])
+                items.append(av._frame_queue.get_nowait())
             except queue.Empty:
                 break
-        self.assertIn("sentence_end", kinds)
-        self.assertNotIn("audio", kinds)
-        self.assertNotIn("video", kinds)
+        self.assertIn("sentence_end", [i[0] for i in items])
+        self.assertNotIn("video", [i[0] for i in items])
+        self.assertTrue(all(np.all(i[1] == 0) for i in items if i[0] == "audio"))
+        self.assertEqual([i[2].get("status") for i in items if i[0] == "audio"],
+                         ["start", "end"])
+
+
+class PrefetchTest(unittest.TestCase):
+    def test_lookahead_peek_is_non_destructive(self):
+        q = rmod._LookaheadQueue(maxsize=2)
+        sentinel = (np.zeros(320), {}, 0, True)
+        q.put(sentinel)
+        self.assertIs(q.peek(), sentinel)
+        got = q.get_nowait()
+        self.assertIs(got, sentinel)
+        self.assertIsNone(q.peek())
+
+    def test_prefetch_result_is_used_once(self):
+        av = _make()
+        av._render_queue = rmod._LookaheadQueue(maxsize=8)
+        av._render_quit = threading.Event()
+        av._prefetch_context_ok = True
+        samples = _ramp(320 * 25) / 32768.0
+        mp4 = _make_mp4(_ramp(320 * 25))
+        piece = (samples, {"text": "预取"}, 0, True)
+        calls = []
+
+        def post(*args, **kwargs):
+            calls.append(kwargs.get("headers"))
+            return types.SimpleNamespace(status_code=200, content=mp4)
+
+        with patch.object(rmod.requests, "post", side_effect=post):
+            av._render_queue.put(piece)
+            worker = threading.Thread(target=av._prefetch_loop, daemon=True)
+            worker.start()
+            deadline = time.monotonic() + 2
+            while id(piece) not in av._prefetch_ready and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertIn(id(piece), av._prefetch_ready)
+            # 真实流程由 _fetch_loop 先 get 再 _fetch_one，队列头随之移除。
+            self.assertIs(av._render_queue.get_nowait()[0], samples)
+            av._fetch_one(piece)
+            av._render_quit.set()
+            worker.join(1)
+        # 预取只发一次请求，_fetch_one 复用结果而不是再 POST。
+        self.assertEqual(len(calls), 1)
+        items = []
+        while not av._frame_queue.empty():
+            items.append(av._frame_queue.get_nowait())
+        audio = [i for i in items if i[0] == "audio"]
+        self.assertEqual([i[2].get("status") for i in audio if i[2].get("status")],
+                         ["start", "end"])
+        self.assertEqual(audio[0][2].get("text"), "预取")
+
+    def test_inflight_prefetch_is_not_duplicated(self):
+        av = _make()
+        av._render_queue = rmod._LookaheadQueue(maxsize=8)
+        av._render_quit = threading.Event()
+        av._prefetch_context_ok = True
+        samples = _ramp(320 * 25) / 32768.0
+        mp4 = _make_mp4(_ramp(320 * 25))
+        piece = (samples, {"text": "预取"}, 0, True)
+        entered, release = threading.Event(), threading.Event()
+        calls = []
+
+        def post(*args, **kwargs):
+            calls.append(1)
+            entered.set()
+            release.wait(2)
+            return types.SimpleNamespace(status_code=200, content=mp4)
+
+        results = []
+        with patch.object(rmod.requests, "post", side_effect=post):
+            av._render_queue.put(piece)
+            worker = threading.Thread(target=av._prefetch_loop, daemon=True)
+            worker.start()
+            self.assertTrue(entered.wait(1))
+            self.assertIs(av._render_queue.get_nowait()[0], samples)
+            consumer = threading.Thread(target=lambda: results.append(av._fetch_one(piece)),
+                                        daemon=True)
+            consumer.start()
+            time.sleep(.1)
+            self.assertEqual(len(calls), 1)   # 等待预取，不能再发第二个请求
+            self.assertTrue(consumer.is_alive())
+            release.set()
+            consumer.join(1)
+            av._render_quit.set()
+            worker.join(1)
+        self.assertFalse(consumer.is_alive())
+        self.assertEqual(len(calls), 1)
+        items = []
+        while not av._frame_queue.empty():
+            items.append(av._frame_queue.get_nowait())
+        self.assertEqual([i[2].get("status") for i in items
+                          if i[0] == "audio" and i[2].get("status")],
+                         ["start", "end"])
+
+    def test_flush_during_prefetch_discards_and_next_sentence_works(self):
+        av = _make()
+        av._render_queue = rmod._LookaheadQueue(maxsize=8)
+        av._render_quit = threading.Event()
+        av._prefetch_context_ok = True
+        old = (_ramp(320 * 25) / 32768.0, {"text": "旧"}, 0, True)
+        new = (_ramp(320 * 25) / 32768.0, {"text": "新"}, 1, True)
+        mp4 = _make_mp4(_ramp(320 * 25))
+        entered, release = threading.Event(), threading.Event()
+
+        def post(*args, **kwargs):
+            if not entered.is_set():
+                entered.set()
+                release.wait(2)
+            return types.SimpleNamespace(status_code=200, content=mp4)
+
+        with patch.object(rmod.requests, "post", side_effect=post):
+            av._render_queue.put(old)
+            worker = threading.Thread(target=av._prefetch_loop, daemon=True)
+            worker.start()
+            self.assertTrue(entered.wait(1))
+            av.flush_talk()
+            release.set()
+            worker.join(1)
+            av._fetch_one(new)
+            av._render_quit.set()
+            worker.join(1)
+        self.assertFalse(worker.is_alive())
+        # 旧句结果不能出现在新 generation 的帧里。
+        items = []
+        while not av._frame_queue.empty():
+            items.append(av._frame_queue.get_nowait())
+        audio = [i for i in items if i[0] == "audio"]
+        self.assertTrue(audio)
+        self.assertTrue(all(i[3] == 1 and i[2].get("text") == "新" for i in audio))
+        self.assertEqual([i[2].get("status") for i in audio if i[2].get("status")],
+                         ["start", "end"])
+
+    def test_audio_first_fetch_hands_audio_to_pacer_once(self):
+        av = _make()
+        samples = _ramp(320 * 25) / 32768.0
+        mp4 = _make_mp4(_ramp(320 * 25))
+        piece = (samples, {"text": "AF"}, 0, True)
+        with patch.object(rmod, "AUDIO_FIRST", True), \
+                patch.object(rmod, "AUDIO_FIRST_MAX_CHUNK", 2.4):
+            with patch.object(rmod.requests, "post",
+                              return_value=types.SimpleNamespace(status_code=200, content=mp4)):
+                av._fetch_one(piece)
+        # PCM 只进 pacer，不再走 _frame_queue；MP4 交给异步视频解码。
+        item = av._af_audio_queue.get_nowait()
+        self.assertEqual(item[3:], (True, True, 0))
+        np.testing.assert_allclose(item[0], samples, atol=1e-6)
+        self.assertEqual(av._af_video_sources.qsize(), 1)
+        self.assertEqual(av._frame_queue.qsize(), 0)
+        self.assertFalse(av._af_sentence_audio_first)
+
+
+class ChunkPipelineTest(unittest.TestCase):
+    def test_chunks_keep_pcm_order_and_one_pair_of_events(self):
+        avatar = _make()
+        # 非静音覆盖强制切分；尾部短于渲染器的 0.2 秒下限。
+        samples = (_ramp(320 * 153).astype(np.float32) / 32768.0)
+        for i in range(153):
+            status = "start" if i == 0 else "end" if i == 152 else None
+            avatar.put_audio_frame(samples[i*320:(i+1)*320],
+                                   {"status": status, "text": "一句测试"})
+        self.assertTrue(avatar.is_speaking())
+        pieces = []
+        while not avatar._render_queue.empty():
+            pieces.append(avatar._render_queue.get_nowait())
+        self.assertGreaterEqual(len(pieces), 2)
+        np.testing.assert_array_equal(np.concatenate([p[0] for p in pieces]), samples)
+        self.assertEqual([p[1]["_remote_m150_start"] for p in pieces],
+                         [True] + [False] * (len(pieces)-1))
+        self.assertEqual([p[3] for p in pieces], [False] * (len(pieces)-1) + [True])
+        items = []
+        with patch.object(rmod.requests, "post", side_effect=ConnectionError("offline")):
+            for piece in pieces:
+                avatar._fetch_one(piece)
+                while not avatar._frame_queue.empty():
+                    items.append(avatar._frame_queue.get_nowait())
+        audio = [i for i in items if i[0] == "audio"]
+        statuses = [i[2].get("status") for i in audio if i[2].get("status")]
+        self.assertEqual(statuses, ["start", "end"])
+        actual = np.concatenate([i[1] for i in audio])
+        expected = (np.clip(samples, -1, 1) * 32767).astype(np.int16)
+        np.testing.assert_array_equal(actual, expected)
+        self.assertEqual(sum(i[0] == "sentence_end" for i in items), 1)
+
+    def test_prefers_silence_and_preserves_samples(self):
+        avatar = _make()
+        samples = np.concatenate((np.full(12800, .2, dtype=np.float32),
+                                  np.zeros(3200, dtype=np.float32),
+                                  np.full(3200, .3, dtype=np.float32),
+                                  np.zeros(64000, dtype=np.float32)))
+        for i in range(0, len(samples), 320):
+            status = "start" if i == 0 else "end" if i + 320 == len(samples) else None
+            avatar.put_audio_frame(samples[i:i+320], {"status": status})
+        pieces = []
+        while not avatar._render_queue.empty():
+            pieces.append(avatar._render_queue.get_nowait())
+        self.assertGreaterEqual(len(pieces), 2)
+        first = pieces[0][0]
+        # 现场供应约 0.4x 实时：首片至少 1.6s 才能覆盖下一片的攒满时间。
+        self.assertGreaterEqual(len(first), int(1.6 * avatar.sample_rate / 640) * 640)
+        np.testing.assert_array_equal(np.concatenate([p[0] for p in pieces]), samples)
+
+    def test_original_pcm_used_instead_of_padded_aac(self):
+        avatar = _make()
+        samples = _ramp(320 * 25).astype(np.float32) / 32768.0
+        mp4 = _make_mp4(_ramp(320 * 25), n_video=13)
+        self.assertTrue(avatar._decode_and_feed(mp4, {"text": "测试"}, 0, samples))
+        items = []
+        while not avatar._frame_queue.empty():
+            items.append(avatar._frame_queue.get_nowait())
+        audio = [i for i in items if i[0] == "audio"]
+        video = [i for i in items if i[0] == "video"]
+        self.assertEqual(len(video), 13)
+        self.assertEqual(len(audio), 25)
+        np.testing.assert_array_equal(np.concatenate([i[1] for i in audio]),
+                                      (samples * 32767).astype(np.int16))
+        self.assertEqual([i[2].get("status") for i in audio if i[2].get("status")],
+                         ["start", "end"])
+
+    def test_interrupt_stale_request_success_or_failure_and_new_sentence(self):
+        for stale_fails in (False, True):
+            with self.subTest(stale_fails=stale_fails):
+                avatar = _make()
+                avatar._render_quit = threading.Event()
+                entered = threading.Event()
+                release = threading.Event()
+                calls = []
+                mp4 = _make_mp4(_ramp(320 * 10), n_video=5)
+
+                def post(*args, **kwargs):
+                    calls.append(1)
+                    if len(calls) == 1:
+                        entered.set()
+                        release.wait(3)
+                        if stale_fails:
+                            raise ConnectionError("old request failed")
+                    return types.SimpleNamespace(status_code=200, content=mp4)
+
+                with patch.object(rmod.requests, "post", side_effect=post):
+                    worker = threading.Thread(target=avatar._fetch_loop, daemon=True)
+                    worker.start()
+                    old = np.full(320 * 10, .1, dtype=np.float32)
+                    avatar._render_queue.put((old, {"text": "旧句"}, 0, True))
+                    self.assertTrue(entered.wait(1))
+                    avatar.flush_talk()
+                    avatar.put_audio_frame(np.full(320, .2, dtype=np.float32),
+                                           {"status": "start", "text": "新句"})
+                    avatar.put_audio_frame(np.full(320, .2, dtype=np.float32),
+                                           {"status": "end", "text": "新句"})
+                    deadline = time.monotonic() + 2
+                    while avatar._frame_queue.qsize() < 4 and time.monotonic() < deadline:
+                        time.sleep(.01)
+                    release.set()
+                    time.sleep(.1)
+                    avatar._render_quit.set()
+                    worker.join(1)
+                items = []
+                while not avatar._frame_queue.empty():
+                    items.append(avatar._frame_queue.get_nowait())
+                audio = [i for i in items if i[0] == "audio"]
+                self.assertEqual([i[2].get("status") for i in audio], ["start", "end"])
+                self.assertTrue(all(i[3] == 1 and i[2].get("text") == "新句" for i in audio))
+                self.assertTrue(all(np.all(i[1] == int(.2 * 32767)) for i in audio))
+
+    def test_full_queue_unblocks_on_interrupt(self):
+        avatar = _make()
+        avatar._render_queue = queue.Queue(maxsize=1)
+        avatar._render_queue.put((np.zeros(320), {}, 0, False))
+        # 首片 2.1s：2 秒 start 不会切分，改用 end 一次送达强制产生多片，
+        # 第二片因队列满在 _queue_put 阻塞。
+        producer = threading.Thread(
+            target=avatar.put_audio_frame,
+            args=(np.full(32000, .2, dtype=np.float32), {"status": "end", "text": "句"}), daemon=True)
+        producer.start()
+        deadline = time.monotonic() + 2
+        while producer.is_alive() and time.monotonic() < deadline:
+            time.sleep(.05)
+        self.assertTrue(producer.is_alive())
+        avatar.flush_talk()
+        producer.join(1)
+        self.assertFalse(producer.is_alive())
+        # An already blocked put may have inserted an old item after flush;
+        # drain it as the real consumer would before enqueueing the next sentence.
+        while not avatar._render_queue.empty():
+            avatar._render_queue.get_nowait()
+        avatar.put_audio_frame(np.ones(320, dtype=np.float32) * .3, {"status": "start"})
+        avatar.put_audio_frame(np.ones(320, dtype=np.float32) * .3, {"status": "end"})
+        item = avatar._render_queue.get_nowait()
+        self.assertEqual((item[2], item[3]), (1, True))
+
+
+class SpeechCompletionTest(unittest.TestCase):
+    def _consume_all(self, avatar):
+        observed = []
+        with patch.object(rmod.requests, "post", side_effect=ConnectionError("offline")):
+            while not avatar._render_queue.empty():
+                avatar._fetch_one(avatar._render_queue.get_nowait())
+                while not avatar._frame_queue.empty():
+                    item = avatar._frame_queue.get_nowait()
+                    if item[0] == "audio" and item[2].get("status"):
+                        observed.append(item[2])
+                        avatar.notify(item[2])
+        return observed
+
+    def test_pending_until_audio_consumed_and_two_sentences(self):
+        avatar = _make()
+        for text in ("第一句", "第二句"):
+            avatar.put_audio_frame(np.full(320, .2, dtype=np.float32), {"status": "start", "text": text})
+            avatar.put_audio_frame(np.full(320, .2, dtype=np.float32), {"status": "end", "text": text})
+            self.assertTrue(avatar.is_speaking())
+            item = avatar._render_queue.get_nowait()
+            with patch.object(rmod.requests, "post", side_effect=ConnectionError("offline")):
+                avatar._fetch_one(item)
+            audio = [i for i in list(avatar._frame_queue.queue) if i[0] == "audio"]
+            self.assertTrue(avatar.is_speaking())  # 排队不算已播
+            for frame in audio:
+                if frame[2].get("status"):
+                    avatar.notify(frame[2])
+            self.assertFalse(avatar.is_speaking())
+            while not avatar._frame_queue.empty():
+                avatar._frame_queue.get_nowait()
+        self.assertEqual(avatar._pending_ids, set())
+
+    def test_overlapping_starts_close_both_sentences(self):
+        avatar = _make()
+        avatar.put_audio_frame(np.full(320, .1, dtype=np.float32), {"status": "start", "text": "甲"})
+        avatar.put_audio_frame(np.full(320, .2, dtype=np.float32), {"status": "start", "text": "乙"})
+        avatar.put_audio_frame(np.full(320, .2, dtype=np.float32), {"status": "end", "text": "乙"})
+        events = self._consume_all(avatar)
+        self.assertEqual([e["status"] for e in events], ["start", "end", "start", "end"])
+        self.assertEqual([e["text"] for e in events], ["甲", "甲", "乙", "乙"])
+        self.assertFalse(avatar.is_speaking())
+        self.assertEqual(avatar._pending_ids, set())
+
+    def test_repeated_interrupt_only_sends_cancel_after_consumed_start(self):
+        avatar = _make()
+        messages = queue.Queue()
+        avatar.msgqueues.append(messages)
+        for index in range(3):
+            avatar.put_audio_frame(np.zeros(320, dtype=np.float32), {"status": "start", "text": str(index)})
+            if index == 1:
+                avatar.notify({"status": "start", "text": str(index),
+                               "_remote_speech_id": avatar._speech_seq})
+            avatar.flush_talk()
+            self.assertFalse(avatar.is_speaking())
+            self.assertFalse(avatar._pending_ids)
+        import json
+        events = []
+        while not messages.empty():
+            events.append(json.loads(messages.get_nowait()))
+        self.assertEqual([(e["status"], e.get("cancelled")) for e in events],
+                         [("start", None), ("end", True)])
+
+    def test_old_tts_start_cannot_enter_new_generation(self):
+        from tts.base_tts import BaseTTS
+        avatar = _make()
+        entered, release, quit_event = threading.Event(), threading.Event(), threading.Event()
+
+        class DelayedTTS(BaseTTS):
+            def txt_to_audio(self, msg):
+                text, event = msg
+                if text == "旧句":
+                    entered.set()
+                    release.wait(2)
+                self.parent.put_audio_frame(np.full(320, .2, dtype=np.float32),
+                                            {**event, "status": "start", "text": text})
+                self.parent.put_audio_frame(np.full(320, .2, dtype=np.float32),
+                                            {**event, "status": "end", "text": text})
+
+        avatar.tts = DelayedTTS(types.SimpleNamespace(fps=25), avatar)
+        thread = threading.Thread(target=avatar.tts.process_tts, args=(quit_event,), daemon=True)
+        thread.start()
+        avatar.tts.put_msg_txt("旧句")
+        self.assertTrue(entered.wait(1))
+        avatar.flush_talk()
+        avatar.tts.put_msg_txt("新句")
+        release.set()
+        deadline = time.monotonic() + 2
+        while avatar._render_queue.empty() and time.monotonic() < deadline:
+            time.sleep(.01)
+        quit_event.set()
+        thread.join(2)
+        pieces = list(avatar._render_queue.queue)
+        self.assertEqual(len(pieces), 1)
+        self.assertEqual(pieces[0][1]["text"], "新句")
+        self.assertEqual(pieces[0][2], 1)
+
+    def test_omni_kuntai_sensetime_partial_failure_closes_sentence(self):
+        from tts.omnitts import OmniTTS
+        from tts.kuntai import KuntaiTTS
+        from tts.sensetime import SenseTimeTTS
+        avatar = _make()
+        opt = types.SimpleNamespace(fps=25, TTS_SERVER="http://invalid", REF_FILE="ref")
+        with patch("tts.omnitts.requests.get", side_effect=ConnectionError("offline")):
+            omni = OmniTTS(opt, avatar)
+        avatar.tts = omni
+        kuntai = KuntaiTTS(opt, avatar)
+        sense = SenseTimeTTS(opt, avatar)
+        kuntai._primary_ready = lambda: False
+        kuntai._sense = lambda: sense
+        omni.fallback = kuntai
+        omni._omni_down_until = time.time() + 30
+        class Partial:
+            status_code = 200
+            def iter_content(self, size):
+                yield np.full(320, 1000, dtype=np.int16).tobytes()
+                raise ConnectionError("partial stream")
+            def close(self):
+                pass
+        stop = threading.Event()
+        with patch("tts.sensetime.tts_stream", return_value=Partial()):
+            thread = threading.Thread(target=omni.process_tts, args=(stop,), daemon=True)
+            thread.start()
+            omni.put_msg_txt("测试兜底")
+            deadline = time.monotonic() + 2
+            while avatar._render_queue.empty() and time.monotonic() < deadline:
+                time.sleep(.01)
+            stop.set()
+            thread.join(2)
+        events = self._consume_all(avatar)
+        self.assertEqual([e["status"] for e in events], ["start", "end"])
+        self.assertFalse(avatar.is_speaking())
+
+    def test_full_audio_track_unblocks_on_interrupt_and_disconnect(self):
+        for disconnect in (False, True):
+            with self.subTest(disconnect=disconnect):
+                avatar = _make()
+                attempted = threading.Event()
+                class BlockedOutput(FakeOutput):
+                    def push_audio_frame(self, frame, eventpoint=None):
+                        attempted.set()
+                        return False  # consumer never resumes
+                    def flush_pending(self):
+                        pass
+                avatar.output = BlockedOutput()
+                avatar.init_customindex = lambda: None
+                avatar.record_audio_data = lambda frame: None
+                avatar.record_video_data = lambda frame: None
+                class IdleTTS:
+                    def render(self, quit): pass
+                    def flush_talk(self): pass
+                avatar.tts = IdleTTS()
+                quit_event = threading.Event()
+                with patch.object(rmod.requests, "post", side_effect=ConnectionError("offline")):
+                    render = threading.Thread(target=avatar.render, args=(quit_event,), daemon=True)
+                    render.start()
+                    avatar.put_audio_frame(np.ones(320, dtype=np.float32), {"status": "start", "text": "测试"})
+                    avatar.put_audio_frame(np.ones(320, dtype=np.float32), {"status": "end", "text": "测试"})
+                    self.assertTrue(attempted.wait(2))
+                    self.assertTrue(avatar.is_speaking())
+                    started = time.monotonic()
+                    if disconnect:
+                        quit_event.set()
+                        render.join(1)
+                        self.assertFalse(render.is_alive())
+                    else:
+                        avatar.flush_talk()
+                        self.assertLess(time.monotonic() - started, .5)
+                        quit_event.set()
+                        render.join(1)
+                    self.assertFalse(avatar.is_speaking())
+                    self.assertFalse(avatar._pending_ids)
+
+    def test_generation_tag_works_across_callback_threads(self):
+        avatar = _make()
+        event = {"_remote_tts_generation": 0, "_remote_source_token": "callback-1", "text": "回调"}
+        first = threading.Thread(target=avatar.put_audio_frame,
+                                 args=(np.ones(320, dtype=np.float32), {**event, "status": "start"}))
+        first.start(); first.join()
+        second = threading.Thread(target=avatar.put_audio_frame,
+                                  args=(np.ones(320, dtype=np.float32), {**event, "status": "end"}))
+        second.start(); second.join()
+        self.assertEqual(len(self._consume_all(avatar)), 2)
+        self.assertFalse(avatar.is_speaking())
+
+    def test_unverified_callback_backends_use_whole_sentence(self):
+        for name in ("qwentts", "azuretts"):
+            opt = _opt()
+            opt.tts = name
+            with patch.object(rmod.BaseAvatar, "__init__", lambda self, opt: None):
+                avatar = RemoteMuseAvatar(opt)
+            self.assertFalse(avatar._chunking_enabled)
+            avatar.sample_rate, avatar.chunk = 16000, 320
+            avatar.put_audio_frame(np.full(32000, .2, dtype=np.float32), {"status": "start"})
+            self.assertTrue(avatar._render_queue.empty())
+            avatar.put_audio_frame(np.zeros(320, dtype=np.float32), {"status": "end"})
+            self.assertEqual(avatar._render_queue.qsize(), 1)
+
+    def test_queued_upload_generation_is_not_rebound_after_flush(self):
+        avatar = _make()
+        old_context = avatar.capture_audio_context()
+        avatar.flush_talk()
+        avatar.put_audio_frame(np.ones(320, dtype=np.float32), {**old_context, "status": "start"})
+        avatar.put_audio_frame(np.ones(320, dtype=np.float32), {**old_context, "status": "end"})
+        self.assertTrue(avatar._render_queue.empty())
+        self.assertFalse(avatar.is_speaking())
+
+
+class TrackTimingTest(unittest.IsolatedAsyncioTestCase):
+    async def test_gap_advances_audio_and_video_timestamps(self):
+        from server.webrtc import PlayerStreamTrack
+        for kind, rate in (("audio", 16000), ("video", 90000)):
+            track = PlayerStreamTrack(object(), kind)
+            await track.next_timestamp()
+            track._start -= 2.0  # 模拟分片间等待，而非快速补发旧时间戳
+            pts, _ = await track.next_timestamp()
+            self.assertGreaterEqual(pts / rate, 1.98)
+
+    async def test_track_drops_inflight_frame_after_flush(self):
+        from server.webrtc import PlayerStreamTrack
+        from av import AudioFrame
+        from fractions import Fraction
+        class Player:
+            def __init__(self): self.events = []
+            def _start(self, track): pass
+            def notify(self, event): self.events.append(event)
+        player = Player()
+        track = PlayerStreamTrack(player, "audio")
+        waiting, resume = asyncio.Event(), asyncio.Event()
+        calls = 0
+        async def timestamp():
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                waiting.set()
+                await resume.wait()
+            return calls * 320, Fraction(1, 16000)
+        track.next_timestamp = timestamp
+        self.assertTrue(track.enqueue(AudioFrame(format="s16", layout="mono", samples=320),
+                                      {"status": "start", "text": "旧"}))
+        recv = asyncio.create_task(track.recv())
+        await waiting.wait()
+        track.flush_pending()
+        self.assertTrue(track.enqueue(AudioFrame(format="s16", layout="mono", samples=320),
+                                      {"status": "start", "text": "新"}))
+        resume.set()
+        await asyncio.wait_for(recv, 1)
+        self.assertEqual([e["text"] for e in player.events], ["新"])
+
+    async def test_full_track_reports_backpressure(self):
+        from server.webrtc import PlayerStreamTrack
+        track = PlayerStreamTrack(object(), "audio")
+        for _ in range(100):
+            self.assertTrue(track.enqueue(object()))
+        self.assertFalse(track.enqueue(object(), {"status": "end"}))
+        track.flush_pending()
+        self.assertTrue(track.enqueue(object(), {"status": "end"}))
 
 
 class WavBytesTest(unittest.TestCase):

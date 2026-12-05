@@ -1,5 +1,6 @@
 python-dotenv
 pyyaml
+psutil>=5.9
 #torch-ema
 ##ninja
 #trimesh

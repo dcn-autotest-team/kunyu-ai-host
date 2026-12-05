@@ -1,48 +1,105 @@
 ###############################################################################
-#  远程渲染 Avatar —— MuseTalk 推理在 150（910B4）上，本机只做解封装 + 推轨
-#
-#  链路：TTS(20ms 流) → put_audio_frame 拦截 → 按句攒 WAV（句边界=事件）
-#       → POST 150:18830 /render → mp4 → PyAV 解封装
-#       → 视频 25fps pacer 推 push_video_frame；音频按 mp4 音轨回灌
-#         push_audio_frame（is_speaking/字幕/打断信号链全部保留）
-#
-#  回退：render_mode: local（或 model: musetalk）即回本机 4090 渲染。
+#  远程 MuseTalk：流式 TTS PCM → 有界分块 → /render MP4 → WebRTC 音视频帧
 ###############################################################################
 import io
 import os
 import queue
 import time
+import uuid
 import wave
-from fractions import Fraction
-from threading import Thread, Lock
+from threading import BoundedSemaphore, Event, Lock, Thread, get_ident, local
 
 import numpy as np
 import requests
 
 from utils.logger import logger
+from utils import trace
+from utils.image import mirror_index
 from registry import register
 
 try:
     import av as pyav
-except ImportError:  # 测试环境可能无 PyAV
+except ImportError:
     pyav = None
 
-from avatars.base_avatar import BaseAvatar, AudioFrameData
+from avatars.base_avatar import BaseAvatar
 
-
-# ─── 配置（opt 透传，默认保守）───────────────────────────────────────
 REMOTE_TIMEOUT_CONNECT = float(os.getenv("REMOTE_RENDER_CONNECT_TIMEOUT", "5"))
 REMOTE_TIMEOUT_READ = float(os.getenv("REMOTE_RENDER_READ_TIMEOUT", "60"))
-# 攒句上限（秒音频）：TTS 一句超过此时长先切出去渲，避免长句无限等
 SENTENCE_MAX_SEC = float(os.getenv("REMOTE_RENDER_SENTENCE_MAX_SEC", "12"))
-# 渲染失败/不可达时，本句音频是否仍走“纯音频播报”（口型停住但话不断）
+# 首片短、后续片较长，优先选择静音处。设为 0 可退回按句/上限送渲。
+# 实测 TTS 供给比 p50 1.14x（最慢句 1.05x）：首片 2.1s 给下一片留出
+# 播放期内的攒片余量；供给掉到 1.0x 附近时才容易在句尾出现空档。
+FIRST_CHUNK_SEC = float(os.getenv("REMOTE_RENDER_FIRST_CHUNK_SEC", "2.1"))
+CHUNK_SEC = float(os.getenv("REMOTE_RENDER_CHUNK_SEC", "2.4"))
+# 切分下限。默认值保持现场验证值（首片 1.6s / 后续 2.0s）；只调小上限
+# 不足以缩短首片，需要同时下调下限，故单独参数化，便于做 2.1→1.8/1.2 试验。
+FIRST_CHUNK_MIN_SEC = float(os.getenv("REMOTE_RENDER_FIRST_MIN_SEC", "1.6"))
+CHUNK_MIN_SEC = float(os.getenv("REMOTE_RENDER_CHUNK_MIN_SEC", "2.0"))
+# 下一片预渲染：播放当前片期间，用空闲的 fetch 线程提前 POST 队列头。
+# 只缓存 MP4 bytes，不提前解码、不改 audio-first/continuity/context 状态；
+# 同一时刻最多领先一片，当前片的请求仍先行。设 0 回退为逐片串行。
+PREFETCH_ENABLED = os.getenv("REMOTE_RENDER_PREFETCH", "1").strip().lower() not in (
+    "", "0", "false", "off", "no",
+)
+_UNSET = object()
+SILENCE_RMS = float(os.getenv("REMOTE_RENDER_SILENCE_RMS", "0.012"))
 AUDIO_ONLY_FALLBACK = os.getenv("REMOTE_RENDER_AUDIO_ONLY", "1").strip().lower() not in (
     "", "0", "false", "off", "no",
 )
 
+# ── cross-chunk continuity (needs render service api>=2) ────────────────────
+# start_frame is sent as a request header: an old render server ignores
+# unknown headers, so this client can be rolled out before the server.
+CONTINUITY = os.getenv("REMOTE_RENDER_CONTINUITY", "1").strip().lower() not in (
+    "", "0", "false", "off", "no",
+)
+# Optional leading PCM (same speech) used only as Whisper context.  0 = off.
+# 200 ms is the recommended first trial value; see design.md.
+CONTEXT_MS = max(0.0, float(os.getenv("REMOTE_RENDER_CONTEXT_MS", "0")))
+# The render service is fixed at 25 fps; keep this in sync with musetalk_api.FPS.
+RENDER_FPS = int(os.getenv("REMOTE_RENDER_FPS", "25"))
+# While speaking, a render/queue stall holds the last video frame instead of
+# pushing material frame 0 (the idle frame).  Without this, a late next chunk
+# still flashes frame 0 between two otherwise continuous chunks.
+HOLD_FRAME = os.getenv("REMOTE_RENDER_HOLD_FRAME", "1").strip().lower() not in (
+    "", "0", "false", "off", "no",
+)
+
+# ── fixed-line A/V cache (HOST_FIXED_CACHE=0 keeps the legacy path) ──────────
+FIXED_CACHE_ENABLED = os.getenv("HOST_FIXED_CACHE", "0").strip().lower() not in (
+    "", "0", "false", "off", "no",
+)
+FIXED_CACHE_DIR = os.getenv("HOST_FIXED_CACHE_DIR", "meeting_host/cache")
+FIXED_CACHE_KINDS = tuple(
+    k.strip() for k in os.getenv("HOST_FIXED_CACHE_KINDS", "opening,closing").split(",")
+    if k.strip()
+)
+FIXED_CACHE_LOG = os.getenv("HOST_FIXED_CACHE_LOG", "0").strip().lower() in (
+    "1", "true", "yes", "on",
+)
+
+# ── audio-first + video async (REMOTE_RENDER_AUDIO_FIRST=0 keeps today) ──────
+try:
+    from avatars.audio_first import AudioFirstSettings, AUDIO_STEP, should_drop_due, frame_due_at
+except Exception:  # a broken optional helper must not stop the avatar
+    AudioFirstSettings = None
+    AUDIO_STEP = 0.020
+
+    def should_drop_due(due_at, now, policy, tolerance_sec=0.040):
+        return False
+
+    def frame_due_at(t0, start_step, frame_index, now):
+        return now
+
+AF = AudioFirstSettings.from_env() if AudioFirstSettings else None
+AUDIO_FIRST = bool(AF and AF.enabled)
+AUDIO_FIRST_LOOKAHEAD = AF.lookahead_sec if AF else 0.25
+AUDIO_FIRST_VIDEO = AF.video if AF else "drop"
+AUDIO_FIRST_MAX_CHUNK = AF.max_chunk_sec if AF else 2.4
+
 
 def _wav_bytes(samples: np.ndarray, sample_rate: int) -> bytes:
-    """float32 [-1,1] 单声道 → WAV bytes（与 150 musetalk_server 输入一致）。"""
     pcm = (np.clip(samples, -1.0, 1.0) * 32767.0).astype(np.int16)
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
@@ -53,307 +110,1110 @@ def _wav_bytes(samples: np.ndarray, sample_rate: int) -> bytes:
     return buf.getvalue()
 
 
+class _LookaheadQueue(queue.Queue):
+    """queue.Queue 增加非破坏性 peek，供预渲染读取队首而不预占队位。"""
+
+    def peek(self):
+        with self.mutex:
+            return self.queue[0] if self.queue else None
+
+
 @register("avatar", "remote_m150")
 class RemoteMuseAvatar(BaseAvatar):
-    """渲染在 150 的 avatar：本机零 GPU。
-
-    BaseAvatar 的 TTS/输出/录制/事件链路全部复用；只覆写：
-    - put_audio_frame：拦截 TTS 20ms 帧，按句攒 WAV；
-    - render：起“取片线程 + 解封装线程”，替代本地 inference/process_frames；
-    - flush_talk：打断时废弃在途请求与队列；
-    - inference_batch：保留签名，供 _prewarm_session 之类调用（无 GPU，空转）。
-    """
-
     def __init__(self, opt, model=None, avatar=None):
-        # BaseAvatar.__init__ 会建 TTS 与 output，不动
         super().__init__(opt)
         self.render_url = getattr(opt, "render_url", "").rstrip("/")
         if not self.render_url:
-            raise ValueError("remote_m150 需要 render_url（如 http://192.168.41.150:18830）")
-
-        # 句缓冲：TTS 帧先攒这里；句结束（收到 end 事件或达上限）才送去渲
-        self._sent_buf: list[np.ndarray] = []
+            raise ValueError("remote_m150 需要 render_url")
+        self._sent_buf = []
         self._sent_samples = 0
-        self._sent_meta: dict = {}          # 句首帧带的 userdata（字幕等）
-        self._sent_generation = 0           # 打断计数器：旧句整体作废
+        # Offset of _sent_buf[0] inside the current speech, in samples. It is
+        # attached to every cut piece so start_frame survives queueing latency.
+        self._sent_buf_offset = 0
+        # Rolling tail of the current speech (and of the current generation)
+        # for optional Whisper context; written by the single fetch thread.
+        self._render_tail = None
+        self._continuity_warned = False
+        self._context_cfg_samples = int(CONTEXT_MS * 16000 / 1000.0)
+        # 预取必须看到完整前文才能算 Whisper context；context 开启时退回串行。
+        self._prefetch_context_ok = CONTEXT_MS <= 0
+        # Last frame actually pushed to the video track; used as the stall
+        # hold frame while a speech is active.
+        self._last_video_frame = None
+        self._sent_meta = {}
+        self._sent_generation = 0
+        self._active_generation = 0
+        self._sent_open = False
+        self._sent_first = True
+        self._sent_owner = None
+        self._sent_from_tts = False
+        self._retired_owners = set()
+        self._speech_seq = 0
+        self._pending_ids = set()
+        self._pending_sentences = 0
+        self._tts_context = local()
+        self._caption_meta = None
         self._buf_lock = Lock()
-
-        # 解封装线程 → 逐帧推轨的队列：(kind, payload, eventpoint)
-        self._frame_queue: "queue.Queue" = queue.Queue(maxsize=200)
+        self._put_lock = Lock()
+        self._playback_lock = Lock()
+        self._render_queue = _LookaheadQueue(maxsize=8)
+        self._frame_queue = queue.Queue(maxsize=200)
+        # 预渲染状态：id(piece) -> 已完成的 render 结果 / 正在进行的 Event。
+        # 只保存 MP4 bytes（~0.1MB），不提前解码，内存有界。
+        self._prefetch_lock = Lock()
+        self._prefetch_ready = {}
+        self._prefetch_inflight = {}
+        # 主 fetch 线程正在 POST 的片 id；预取只在它为空时启动，保证当前片先行。
+        self._render_active = None
+        # 队首观察窗口：新出现的队首先静置 100ms 才允许预取，确保 fetch
+        # 线程从 get() 到认领渲染权之间不会被下一片抢先送渲。
+        self._prefetch_seen_key = None
+        self._prefetch_seen_at = 0.0
+        # 请求被打断时不能中止服务端推理；最多允许两个仍在途的请求。
+        self._request_slots = BoundedSemaphore(2)
         self._render_quit = None
-        self._video_pacer_done = None
-
-        # 静音期推的背景帧（从 a36 素材读第 0 张，仅 CPU）
+        # 渲染健康状态：audio-only 兜底或 /render 失败时置位，正常出画面后清空。
+        # 只做内存标志，供 runner.status() 的 render_audio_only/render_error 上报。
+        self._audio_only = False
+        self._render_error = None
+        # These SDKs reuse mutable per-request callback state; late callbacks
+        # cannot be reliably attributed after a new request has started.
+        self._chunking_enabled = getattr(opt, "tts", "") not in ("qwentts", "azuretts")
+        if not self._chunking_enabled:
+            logger.warning("[RemoteM150] %s callback TTS: use sentence rendering; "
+                           "late callback cancellation is not guaranteed", opt.tts)
         self._idle_frame = self._load_idle_frame(opt.avatar_id)
+        # Fixed-line cache player (None unless HOST_FIXED_CACHE=1). A broken
+        # cache must never stop the avatar, so construction is best-effort.
+        self._fixed_cache = None
+        if FIXED_CACHE_ENABLED:
+            try:
+                from avatars.fixed_cache_player import CachedClipPlayer
+                from avatars.fixed_cache_store import ClipStore
+                self._fixed_cache = CachedClipPlayer(
+                    ClipStore(FIXED_CACHE_DIR),
+                    avatar_id=str(getattr(opt, "avatar_id", "")),
+                    voice=str(getattr(opt, "REF_FILE", "")),
+                    tts_engine=str(getattr(opt, "tts", "omnitts")),
+                    kinds=FIXED_CACHE_KINDS,
+                )
+                logger.info("[RemoteM150] fixed cache %s kinds=%s",
+                            FIXED_CACHE_DIR, ",".join(FIXED_CACHE_KINDS))
+            except Exception as exc:
+                logger.warning("[RemoteM150] fixed cache disabled: %s", exc)
+                self._fixed_cache = None
+        # Audio-first state. Allocated unconditionally (cheap) so flush_talk
+        # and status helpers never need getattr guards; threads only start
+        # when AUDIO_FIRST is on.
+        self._af_audio_queue = queue.Queue()
+        self._video_queue = queue.Queue(maxsize=8)
+        self._af_video_sources = queue.Queue(maxsize=4)
+        self._af_pending_video = None
+        self._af_t0 = None
+        self._af_pushed_steps = 0
+        self._af_fetch_steps = 0
+        self._af_open = False
+        self._af_sentence_audio_first = False
+        self._af_last_video_at = 0.0
+        self._af_last_idle_at = 0.0
+        # 追踪：当前句 trace id + 是否已记过首帧（跨 chunk 保持）
+        self._af_trace_id = None
+        self._af_turn_id = None
+        self._af_video_marked = False
+        if AUDIO_FIRST:
+            logger.info("[RemoteM150] audio-first on lookahead=%.2fs video=%s max_chunk=%.1fs",
+                        AUDIO_FIRST_LOOKAHEAD, AUDIO_FIRST_VIDEO, AUDIO_FIRST_MAX_CHUNK)
+        logger.info("[RemoteM150] render_url=%s idle_frame=%s continuity=%s context_ms=%.0f fps=%d",
+                    self.render_url, "ok" if self._idle_frame is not None else "none",
+                    "on" if CONTINUITY else "off", CONTEXT_MS, RENDER_FPS)
 
-        logger.info("[RemoteM150] render_url=%s idle_frame=%s", self.render_url,
-                    "ok" if self._idle_frame is not None else "none")
-
-    # ── 静音背景帧（只读一张 jpg，不碰 GPU）─────────────────────────
     @staticmethod
     def _load_idle_frame(avatar_id):
         import cv2
-        import glob as _glob
+        import glob
         path = f"./data/avatars/{avatar_id}/full_imgs"
-        files = sorted(_glob.glob(os.path.join(path, "*.[jpJP][pnPN]*[gG]")),
+        files = sorted(glob.glob(os.path.join(path, "*.[jpJP][pnPN]*[gG]")),
                        key=lambda x: int(os.path.splitext(os.path.basename(x))[0]))
-        if not files:
+        return cv2.imread(files[0]) if files else None
+
+    def _current(self, generation):
+        return (generation == self._active_generation and
+                (self._render_quit is None or not self._render_quit.is_set()))
+
+    def set_custom_state(self, audiotype, reinit=True):
+        """切换空闲动作（remote_m150 目前只使用动作帧，不播放动作音频）。
+
+        audiotype=0 恢复正常待机；>1 时必须在 customvideo_config 里配置了
+        对应 imgpath。动作帧只在两句之间/静音时显示，讲话画面仍由 MuseTalk
+        渲染，不改变现有 TTS/render 链路。
+        """
+        try:
+            audiotype = int(audiotype)
+        except (TypeError, ValueError):
+            return
+        if audiotype <= 1:
+            self.custom_audiotype = 0
+            return
+        if audiotype not in self.custom_img_cycle:
+            return
+        self.custom_audiotype = audiotype
+        if reinit:
+            self.custom_index[audiotype] = 0
+
+    def _custom_idle_frame(self, advance=False):
+        if self.custom_audiotype <= 1:
             return None
-        frame = cv2.imread(files[0])
+        frames = self.custom_img_cycle.get(self.custom_audiotype) or []
+        if not frames:
+            return None
+        index = self.custom_index.get(self.custom_audiotype, 0)
+        frame = frames[mirror_index(len(frames), index)]
+        if advance:
+            self.custom_index[self.custom_audiotype] = index + 1
         return frame
 
-    # ── TTS 音频拦截：按句攒 WAV ────────────────────────────────────
+    def _stall_frame(self, advance=False):
+        """Frame to show while the video queue is empty.
+
+        Between sentences this is the neutral idle frame (material 0) or the
+        selected idle action frame.  During an active speech it is the last
+        pushed frame: the next chunk resumes at start_frame, so showing frame 0
+        here would be a visible rewind.
+        """
+        if HOLD_FRAME and self.speaking and self._last_video_frame is not None:
+            return self._last_video_frame
+        if not self.speaking:
+            frame = self._custom_idle_frame(advance=advance)
+            if frame is not None:
+                return frame
+        return self._idle_frame
+
+    def _cut_position(self, samples, first):
+        """40ms 对齐，优先在 80ms 静音后切；长时间无静音则选最近低能量处。"""
+        limit = (FIRST_CHUNK_SEC if first else CHUNK_SEC) if self._chunking_enabled else 0
+        prefer_silence = limit > 0
+        if not prefer_silence:
+            limit = SENTENCE_MAX_SEC
+        elif SENTENCE_MAX_SEC > 0:
+            limit = min(limit, SENTENCE_MAX_SEC)
+        if limit <= 0:
+            return 0
+        unit = self.chunk * 2  # 25fps，保持各段音画边界对齐
+        max_samples = max(unit, int(limit * self.sample_rate / unit) * unit)
+        min_sec = FIRST_CHUNK_MIN_SEC if first else CHUNK_MIN_SEC
+        min_samples = (0 if min_sec <= 0 else
+                       min(max_samples, int(min_sec * self.sample_rate / unit) * unit))
+        count = samples.size // unit * unit
+        if count < min_samples:
+            return 0
+        # 只在当前流末尾已经出现静音时提前切，避免过早为每个停顿单独渲染。
+        window = int(0.08 * self.sample_rate)
+        if prefer_silence and count >= window and np.sqrt(np.mean(samples[count-window:count] ** 2)) < SILENCE_RMS:
+            return min(count, max_samples)
+        if count < max_samples:
+            return 0
+        # 在末尾 200ms 的 40ms 网格内找最低能量边界，完整保留所有 PCM。
+        lo = max(min_samples, max_samples - 5 * unit)
+        candidates = range(lo, max_samples + 1, unit)
+        return min(candidates, key=lambda pos: float(np.mean(samples[pos-unit:pos] ** 2)))
+
+    def _set_tts_generation(self, generation):
+        self._tts_context.generation = generation
+
+    def _finish_tts_generation(self, generation, token):
+        # 兜底 TTS 异常退出时只收尾属于该次合成的句子。
+        with self._buf_lock:
+            needs_end = (generation == self._active_generation and self._sent_open
+                         and self._sent_from_tts and self._sent_owner == token)
+        if needs_end:
+            self.put_audio_frame(np.zeros(self.chunk, dtype=np.float32),
+                                 {"status": "end", "_remote_tts_generation": generation,
+                                  "_remote_source_token": token})
+
+    def render_status(self):
+        """渲染健康度快照：audio-only 降级标志与最近一次错误，供 runner.status() 上报。"""
+        return {"audio_only": bool(self._audio_only), "error": self._render_error}
+
+    def put_msg_txt(self, msg, datainfo=None):
+        """Serve opening/closing from the fixed-line cache, else live TTS.
+
+        With HOST_FIXED_CACHE unset this is exactly BaseAvatar.put_msg_txt.
+        Any lookup/load/decode problem falls through to the live TTS path.
+        """
+        player = getattr(self, "_fixed_cache", None)
+        if player is None:
+            super().put_msg_txt(msg, datainfo)
+            return
+        datainfo = dict(datainfo or {})
+        kind = datainfo.get("kind")
+        if kind in player.kinds:
+            try:
+                if player.maybe_play(self, msg, datainfo):
+                    logger.info("[RemoteM150] cache hit kind=%s chars=%d",
+                                kind, len(msg or ""))
+                    return
+            except Exception:
+                logger.exception("[RemoteM150] fixed cache play failed; live TTS")
+            if FIXED_CACHE_LOG:
+                logger.info("[RemoteM150] cache miss kind=%s chars=%d -> live TTS",
+                            kind, len(msg or ""))
+        super().put_msg_txt(msg, datainfo)
+
+    def prewarm_fixed_line(self, text, kind):
+        """Optional background cache build; never blocks or breaks the line.
+
+        Not called automatically in this integration. The supported path is
+        ``venv/bin/python -m avatars.fixed_cache_build`` from ACTIVATE.md.
+        """
+        player = getattr(self, "_fixed_cache", None)
+        if player is None:
+            return False
+        try:
+            import threading
+            from avatars.fixed_cache_build import build_async
+            threading.Thread(
+                target=build_async, name="fixed-cache-warm", daemon=True,
+                args=(player.store, text, kind,
+                      str(getattr(self.opt, "avatar_id", "")),
+                      str(getattr(self.opt, "REF_FILE", "")),
+                      str(getattr(self.opt, "tts", "omnitts"))),
+            ).start()
+            return True
+        except Exception:
+            logger.exception("[RemoteM150] fixed cache warm failed")
+            return False
+
+    def capture_audio_context(self):
+        with self._buf_lock:
+            return {"_remote_generation": self._active_generation,
+                    "_remote_source_token": uuid.uuid4().hex}
+
+    def put_audio_file(self, filebyte, datainfo=None):
+        context = self.capture_audio_context()
+        context.update(datainfo or {})
+        super().put_audio_file(filebyte, context)
+
+    def put_audio_filepath(self, filepath, datainfo=None):
+        context = self.capture_audio_context()
+        context.update(datainfo or {})
+        super().put_audio_filepath(filepath, context)
+
     def put_audio_frame(self, audio_chunk, datainfo=None):
-        """覆写 BaseAudio 通路：不再进 whisper 特征管线，改按句攒。"""
-        if audio_chunk is None or audio_chunk.size == 0:
+        if audio_chunk is None or np.asarray(audio_chunk).size == 0:
             return
         meta = dict(datainfo or {})
+        tts_generation = meta.pop("_remote_tts_generation", None)
+        audio_generation = meta.pop("_remote_generation", None)
+        source_token = meta.pop("_remote_source_token", None)
         status = meta.get("status")
-        with self._buf_lock:
-            if self._sent_generation != getattr(self, "_active_generation", 0):
-                # 打断后旧句残帧直接丢
-                if status not in ("start",):
-                    return
-            if status == "start":
-                self._sent_buf = []
-                self._sent_samples = 0
-                self._sent_meta = {k: v for k, v in meta.items() if k != "status"}
-            elif not self._sent_buf and not self._sent_meta:
-                # 没收到 start 也开播（如 /humanaudio 路径）：宽容起句
-                self._sent_meta = {k: v for k, v in meta.items() if k != "status"}
-            self._sent_buf.append(np.asarray(audio_chunk, dtype=np.float32))
-            self._sent_samples += audio_chunk.size
-            flush_reason = None
-            if status == "end":
-                flush_reason = "end"
-            elif self._sent_samples >= SENTENCE_MAX_SEC * self.sample_rate:
-                flush_reason = "max"
-            wav_samples = np.concatenate(self._sent_buf) if flush_reason else None
-            meta_out = dict(self._sent_meta)
-            generation = self._active_generation if hasattr(self, "_active_generation") else 0
-        if flush_reason and wav_samples is not None and wav_samples.size > 0:
+        owner = source_token if source_token is not None else get_ident()
+        thread_generation = getattr(self._tts_context, "generation", None)
+        source_generation = (tts_generation if tts_generation is not None else
+                             audio_generation if audio_generation is not None else thread_generation)
+        from_tts = tts_generation is not None or thread_generation is not None
+        # 串行化上游调用；队列背压不持有 _buf_lock，打断可立即执行。
+        with self._put_lock:
             with self._buf_lock:
-                self._sent_buf = []
-                self._sent_samples = 0
-                self._sent_meta = {}
-            self._submit_sentence(wav_samples, meta_out, generation, is_end=(flush_reason == "end"))
+                if source_generation is not None and source_generation != self._active_generation:
+                    return
+                if source_token is not None and owner in self._retired_owners:
+                    return
+                if self._sent_generation != self._active_generation and status != "start":
+                    return
+                if status != "start" and (owner in self._retired_owners or
+                                            (self._sent_open and self._sent_owner != owner)):
+                    return
+                pieces = []
+                if status == "start" and self._sent_open:
+                    # 新句覆盖旧句前先封口，且旧来源的后续非 start 帧不混入新句。
+                    previous = (np.concatenate(self._sent_buf) if self._sent_buf
+                                else np.zeros(self.chunk, dtype=np.float32))
+                    previous_meta = dict(self._sent_meta, _remote_m150_start=self._sent_first,
+                                         _remote_sample_offset=self._sent_buf_offset)
+                    pieces.append((previous, previous_meta, self._sent_generation, True))
+                    if self._sent_owner != owner:
+                        self._retired_owners.add(self._sent_owner)
+                if status == "start" or not self._sent_open:
+                    if status == "start":
+                        self._retired_owners.discard(owner)
+                        self._af_trace_id = meta.get("_trace_id")
+                        self._af_turn_id = meta.get("_turn_id")
+                        self._af_video_marked = False
+                    if status != "start" and self._sent_generation != self._active_generation:
+                        return
+                    self._sent_generation = self._active_generation
+                    self._sent_buf = []
+                    self._sent_samples = 0
+                    self._sent_buf_offset = 0
+                    self._speech_seq += 1
+                    self._sent_meta = {k: v for k, v in meta.items() if k != "status"}
+                    self._sent_meta["_remote_speech_id"] = self._speech_seq
+                    self._sent_open = True
+                    self._sent_first = True
+                    self._sent_owner = owner
+                    self._sent_from_tts = from_tts
+                    self._pending_ids.add(self._speech_seq)
+                    self._pending_sentences = len(self._pending_ids)
+                    self.speaking = True
+                self._sent_buf.append(np.asarray(audio_chunk, dtype=np.float32).copy())
+                self._sent_samples += np.asarray(audio_chunk).size
+                generation = self._sent_generation
+                samples = np.concatenate(self._sent_buf)
+                while samples.size:
+                    cut = samples.size if status == "end" else self._cut_position(samples, self._sent_first)
+                    if not cut:
+                        break
+                    last = status == "end" and cut == samples.size
+                    piece_meta = dict(self._sent_meta)
+                    piece_meta["_remote_m150_start"] = self._sent_first
+                    piece_meta["_remote_sample_offset"] = self._sent_buf_offset
+                    pieces.append((samples[:cut].copy(), piece_meta, generation, last))
+                    self._sent_buf_offset += cut
+                    self._sent_first = False
+                    samples = samples[cut:]
+                    if last:
+                        break
+                self._sent_buf = [samples.copy()] if samples.size else []
+                self._sent_samples = samples.size
+                if status == "end":
+                    if source_token is not None:
+                        if len(self._retired_owners) >= 1024:
+                            self._retired_owners.pop()
+                        self._retired_owners.add(owner)
+                    self._sent_open = False
+                    self._sent_owner = None
+                    self._sent_from_tts = False
+                    self._sent_meta = {}
+            for piece in pieces:
+                if not self._queue_put(self._render_queue, piece, piece[2]):
+                    return
 
-    def _submit_sentence(self, samples: np.ndarray, meta: dict, generation: int, is_end: bool):
-        """把整句 WAV 丢给渲染线程队列（不在 TTS 线程里做网络 IO）。"""
-        try:
-            self._render_queue.put_nowait((samples, meta, generation, is_end))
-        except queue.Full:
-            logger.warning("[RemoteM150] render queue full; drop sentence (%.2fs)",
-                           samples.size / self.sample_rate)
+    def _queue_put(self, target, item, generation):
+        while self._current(generation):
+            try:
+                target.put(item, timeout=0.05)
+                return True
+            except queue.Full:
+                pass
+        return False
 
-    # ── 渲染编排（替代 inference + process_frames 两线程）───────────
+    def is_speaking(self):
+        # 合成中、分片间和音轨排队中都属于同一句。
+        with self._buf_lock:
+            return bool(self._pending_ids)
+
+    def notify(self, eventpoint):
+        # WebRTC 在音轨实际取走帧时调用，取消事件只针对真正出过 start 的句子。
+        if eventpoint and eventpoint.get("status") in ("start", "end"):
+            with self._buf_lock:
+                speech_id = eventpoint.get("_remote_speech_id")
+                if eventpoint["status"] == "start":
+                    self._caption_meta = dict(eventpoint)
+                else:
+                    self._pending_ids.discard(speech_id)
+                    self._pending_sentences = len(self._pending_ids)
+                    self.speaking = bool(self._pending_ids)
+                    if self._caption_meta and self._caption_meta.get("_remote_speech_id") == speech_id:
+                        self._caption_meta = None
+        super().notify(eventpoint)
+
     def render(self, quit_event):
         self.quit_event = quit_event
         self._render_quit = quit_event
-        self._active_generation = 0
-        self._render_queue: "queue.Queue" = queue.Queue(maxsize=8)
-        # TTS 线程由 BaseAvatar 语义启动（文本→音频帧的唯一驱动源）
         self.init_customindex()
         self.tts.render(quit_event)
         self.output.start()
+        Thread(target=self._fetch_loop, name="remote-fetch", daemon=True).start()
+        if PREFETCH_ENABLED and self._prefetch_context_ok:
+            Thread(target=self._prefetch_loop, name="remote-prefetch", daemon=True).start()
+        if AUDIO_FIRST:
+            Thread(target=self._af_pacer_loop, name="remote-audio-pacer", daemon=True).start()
+            Thread(target=self._af_video_loop, name="remote-video-decode", daemon=True).start()
+            self._render_audio_first_loop(quit_event)
+        else:
+            self._render_legacy_loop(quit_event)
 
-        fetcher = Thread(target=self._fetch_loop, name="remote-fetch", daemon=True)
-        fetcher.start()
-
-        # 解封装 + pacer 在本线程做：出帧节奏 40ms/帧，与本地 process_frames 对齐
-        while not quit_event.is_set():
-            try:
-                item = self._frame_queue.get_nowait()
-            except queue.Empty:
-                # 空闲也要按 25fps 推背景帧：WebRTC 视频轨 40ms 一帧，
-                # 若这里每秒只补几帧，浏览器侧 fps 会掉到 4 左右（曾实测）。
-                if self._idle_frame is not None:
-                    self.output.push_video_frame(self._idle_frame)
-                time.sleep(0.04)
-                continue
-            kind = item[0]
-            if kind == "audio":
-                _, pcm, eventpoint = item
-                self.speaking = True
-                self.output.push_audio_frame(pcm, eventpoint)
-                self.record_audio_data(pcm)
-                # 音频块按真实播放节奏出队：20ms 一块。音频轨 pacer 只保证
-                # “不早于”该时刻，但入队过快会灌满 100 帧轨队列（≈2s 提前量），
-                # 也会让 video 轨积压 —— 这里主动按 20ms 节流。
-                time.sleep(0.02)
-            elif kind == "video":
-                _, frame, idx = item
-                self.output.push_video_frame(frame)
-                self.record_video_data(frame)
-                if idx is not None:
-                    self._maybe_end_speaking(idx)
-                # 视频块 40ms 一帧；音频已在自己的 sleep 对齐，视频同样节流
-                time.sleep(0.02)
-            elif kind == "sentence_end":
-                self.speaking = False
+        # 会话关闭时同样撤销等待中的帧与未完成句子。
+        self.flush_talk()
         self.output.stop()
         logger.info("[RemoteM150] render loop stop")
 
-    # ── 取片线程：POST /render → 解封装 → 逐帧入队 ──────────────────
-    def _fetch_loop(self):
-        quit = self._render_quit
-        while not quit.is_set():
+    def _render_legacy_loop(self, quit_event):
+        """The original loop, byte-for-byte (default when AUDIO_FIRST=0)."""
+        while not quit_event.is_set():
             try:
-                item = self._render_queue.get(timeout=1)
+                item = self._frame_queue.get(timeout=0.04)
+            except queue.Empty:
+                frame = self._stall_frame(advance=True)
+                if frame is not None:
+                    self.output.push_video_frame(frame)
+                    self._last_video_frame = frame
+                continue
+            kind, payload, eventpoint, generation = item
+            if kind == "audio":
+                # 音轨满时施加可打断背压，不能丢最后的 end 事件。
+                while self._current(generation):
+                    with self._playback_lock:
+                        if not self._current(generation):
+                            break
+                        accepted = self.output.push_audio_frame(payload, eventpoint)
+                        if accepted is not False:
+                            self.record_audio_data(payload)
+                            break
+                    quit_event.wait(0.01)
+                quit_event.wait(0.02)
+            elif kind == "video":
+                with self._playback_lock:
+                    if self._current(generation):
+                        self.output.push_video_frame(payload)
+                        self._last_video_frame = payload
+                        self.record_video_data(payload)
+            # sentence_end 只是队列标记；真正结束由音轨消费 end 后 notify。
+
+    def _render_audio_first_loop(self, quit_event):
+        """Audio is pushed by the pacer; this loop drains paced video + marks."""
+        while not quit_event.is_set():
+            # At most one due video frame per iteration keeps 25 fps pacing.
+            if self._af_push_due_video(quit_event):
+                continue
+            try:
+                item = self._frame_queue.get(timeout=0.02)
+            except queue.Empty:
+                now = time.perf_counter()
+                if (now - self._af_last_video_at > 0.12
+                        and now - self._af_last_idle_at >= 0.04
+                        and self._video_queue.empty()
+                        and self._af_pending_video is None):
+                    frame = self._stall_frame(advance=True)
+                    if frame is not None:
+                        with self._playback_lock:
+                            self.output.push_video_frame(frame)
+                            self._last_video_frame = frame
+                        self._af_last_idle_at = now
+                continue
+            kind, payload, eventpoint, generation = item
+            if kind == "audio":
+                # Cache player and any fallback chunk still use this path.
+                while self._current(generation):
+                    with self._playback_lock:
+                        if not self._current(generation):
+                            break
+                        accepted = self.output.push_audio_frame(payload, eventpoint)
+                        if accepted is not False:
+                            self.record_audio_data(payload)
+                            break
+                    quit_event.wait(0.01)
+                quit_event.wait(0.02)
+            elif kind == "video":
+                with self._playback_lock:
+                    if self._current(generation):
+                        self.output.push_video_frame(payload)
+                        self._last_video_frame = payload
+                        self.record_video_data(payload)
+
+    def _af_push_due_video(self, quit_event):
+        """Pop one video frame; wait until its audio timestamp, drop only gaps."""
+        item = self._af_pending_video
+        if item is None:
+            try:
+                item = self._video_queue.get_nowait()
+            except queue.Empty:
+                return False
+        img, generation, due_at = item
+        if not self._current(generation):
+            self._af_pending_video = None
+            return True
+        now = time.perf_counter()
+        if due_at > now:
+            self._af_pending_video = item
+            # Short wait so audio/frame_queue marks stay responsive.
+            quit_event.wait(min(0.020, due_at - now))
+            return True
+        with self._playback_lock:
+            if not self._current(generation):
+                self._af_pending_video = None
+                return True
+            self.output.push_video_frame(img)
+            self._last_video_frame = img
+            self.record_video_data(img)
+            self._af_last_video_at = time.perf_counter()
+            if self._af_trace_id and not self._af_video_marked:
+                trace.event("render_first_video", trace_id=self._af_trace_id,
+                            turn_id=self._af_turn_id)
+                self._af_video_marked = True
+        self._af_pending_video = None
+        return True
+
+    def _af_played_step(self):
+        if self._af_t0 is None:
+            return 0
+        return min(self._af_pushed_steps,
+                   int((time.perf_counter() - self._af_t0) / AUDIO_STEP))
+
+    def _af_due_at(self, start_step, frame_index):
+        return frame_due_at(self._af_t0, start_step, frame_index, time.perf_counter())
+
+    def _af_pacer_loop(self):
+        """Push 20 ms PCM at realtime, one continuous clock across chunks.
+
+        The pacer keeps ``AUDIO_FIRST_LOOKAHEAD`` seconds queued ahead of the
+        WebRTC track, so a scheduler hiccup cannot underrun. It never inserts
+        silence: a missing chunk simply waits, like the live path does.
+        """
+        while not self._render_quit.is_set():
+            try:
+                samples, meta, generation, is_start, is_end, start_step = \
+                    self._af_audio_queue.get(timeout=0.02)
             except queue.Empty:
                 continue
-            self._fetch_one(item)
+            if not self._current(generation):
+                continue
+            if is_start:
+                self._af_t0 = time.perf_counter()
+                self._af_pushed_steps = 0
+                self._af_open = True
+                if self._af_trace_id:
+                    trace.set_current_line(self._af_trace_id, self._af_turn_id)
+                    trace.event("audio_pacer_start", trace_id=self._af_trace_id,
+                                turn_id=self._af_turn_id)
+            elif self._af_t0 is None:
+                self._af_t0 = time.perf_counter()
+                self._af_pushed_steps = start_step
+                self._af_open = True
+            steps = int(-(-samples.size // self.chunk))
+            stale = False
+            for step in range(steps):
+                target = (self._af_t0 + (start_step + step) * AUDIO_STEP
+                          - AUDIO_FIRST_LOOKAHEAD)
+                while time.perf_counter() < target:
+                    if self._render_quit.is_set():
+                        return
+                    if not self._current(generation):
+                        stale = True
+                        break
+                    self._render_quit.wait(min(0.005, max(0.001, target - time.perf_counter())))
+                if stale or not self._current(generation):
+                    stale = True
+                    break
+                seg = samples[step * self.chunk:(step + 1) * self.chunk]
+                if seg.size < self.chunk:
+                    seg = np.pad(seg, (0, self.chunk - seg.size))
+                ep = dict(meta)
+                if step == 0 and is_start:
+                    ep["status"] = "start"
+                elif step == steps - 1 and is_end:
+                    ep["status"] = "end"
+                pcm = (np.clip(seg, -1, 1) * 32767.0).astype(np.int16)
+                while self._current(generation):
+                    with self._playback_lock:
+                        if not self._current(generation):
+                            break
+                        if self.output.push_audio_frame(pcm, ep) is not False:
+                            self.record_audio_data(pcm)
+                            self._af_pushed_steps = start_step + step + 1
+                            break
+                    self._render_quit.wait(0.005)
+                if not self._current(generation):
+                    stale = True
+                    break
+            if stale:
+                continue
+            if is_end:
+                self._queue_put(self._frame_queue,
+                                ("sentence_end", None, None, generation), generation)
+                self._af_open = False
 
-    def _fetch_one(self, item):
-        samples, meta, generation, is_end = item
-        if generation != self._active_generation:
-            logger.info("[RemoteM150] drop stale sentence gen=%d", generation)
-            return
-        t0 = time.perf_counter()
-        mp4 = None
-        try:
-            wav = _wav_bytes(samples, self.sample_rate)
-            res = requests.post(
-                f"{self.render_url}/render",
-                data=wav,
-                headers={"Content-Type": "application/octet-stream"},
-                timeout=(REMOTE_TIMEOUT_CONNECT, REMOTE_TIMEOUT_READ),
-            )
-            if res.status_code == 200:
-                mp4 = res.content
-                logger.info("[RemoteM150] render ok: audio=%.2fs gen=%.2fs bytes=%d",
-                            samples.size / self.sample_rate,
-                            time.perf_counter() - t0, len(mp4))
+    def _af_video_loop(self):
+        """Decode one render response at a time; never blocks the fetch loop."""
+        while not self._render_quit.is_set():
+            try:
+                mp4, generation, start_step = self._af_video_sources.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            if not self._current(generation):
+                continue
+            ok = self._af_feed_video(mp4, generation, start_step)
+            if not self._current(generation):
+                continue
+            if ok:
+                self._audio_only = False
+                self._render_error = None
             else:
-                logger.error("[RemoteM150] render HTTP %s", res.status_code)
-        except Exception as e:
-            logger.error("[RemoteM150] render failed: %s", e)
-        if mp4:
-            self._decode_and_feed(mp4, meta, generation)
-        elif AUDIO_ONLY_FALLBACK:
-            # 150 不可达：口型停住，话不断 —— 音频直接推轨
-            logger.warning("[RemoteM150] audio-only fallback for this sentence")
-            self._feed_audio_only(samples, meta, is_end)
-        elif is_end:
-            self._frame_queue.put(("sentence_end", None, None))
+                self._audio_only = True
+                if not self._render_error:
+                    self._render_error = "render decode failed (audio-first)"
 
-    # ── PyAV 解封装：视频帧 + 音频帧按时间轴入队 ─────────────────────
-    def _decode_and_feed(self, mp4: bytes, meta: dict, generation: int):
+    def _af_feed_video(self, mp4, generation, start_step):
+        """Decode frames; drop leading ones whose audio time already passed.
+
+        Frame j covers audio steps [start+2j, start+2j+2). Frames are queued
+        one at a time into a small bounded queue; the render loop paces them
+        at 25 fps and drops any that arrive more than one frame late.
+        """
         if pyav is None:
-            logger.error("[RemoteM150] PyAV unavailable; audio-only")
-            return
+            return False
         try:
             container = pyav.open(io.BytesIO(mp4))
-        except Exception as e:
-            logger.error("[RemoteM150] mp4 open failed: %s", e)
-            return
-        v_frames = []
-        a_pcm = []
-        a_sr = 16000
+            frames_seen = 0
+            try:
+                stream = container.streams.video[0]
+                for frame in container.decode(stream):
+                    if not self._current(generation):
+                        return False
+                    img = frame.to_ndarray(format="bgr24")
+                    due = self._af_due_at(start_step, frames_seen)
+                    frames_seen += 1
+                    if should_drop_due(due, time.perf_counter(),
+                                       AUDIO_FIRST_VIDEO, tolerance_sec=0.040):
+                        continue  # too late: never show stale lips
+                    if not self._queue_put(self._video_queue,
+                                           (img, generation, due), generation):
+                        return False
+            finally:
+                container.close()
+            return frames_seen > 0
+        except Exception:
+            logger.exception("[RemoteM150] audio-first mp4 decode failed")
+            return False
+
+    def _fetch_loop(self):
+        while not self._render_quit.is_set():
+            try:
+                item = self._render_queue.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            # 取片后立刻在锁内认领结果/占住渲染权；预取侧另有 50ms 队首
+            # 静置窗口，保证本片请求先于下一片发往服务端。
+            claim_result, claim_wait = self._claim_prefetch(item)
+            self._fetch_one(item, claim_result, claim_wait)
+
+    def _peek_render_queue(self):
+        """非破坏性读取队首；队列被替换成普通 Queue 时安全降级。"""
+        peek = getattr(self._render_queue, "peek", None)
+        if peek is None:
+            return None
         try:
-            for frame in container.decode():
-                if generation != self._active_generation:
-                    return
-                if isinstance(frame, pyav.video.frame.VideoFrame):
-                    v_frames.append(frame)
-                elif isinstance(frame, pyav.audio.frame.AudioFrame):
-                    arr = frame.to_ndarray().reshape(-1)
-                    if frame.sample_rate != 16000:
-                        import resampy
-                        arr = resampy.resample(arr.astype(np.float32),
-                                               sr_orig=frame.sample_rate, sr_new=16000)
-                        a_sr = 16000
-                    a_pcm.append(arr)
-        finally:
-            container.close()
-        if not v_frames and not a_pcm:
-            logger.error("[RemoteM150] decoded nothing from mp4")
+            return peek()
+        except Exception:
+            return None
+
+    def _claim_prefetch(self, item):
+        """原子地取本片预渲染结果或占住渲染权，避免下一片抢先送渲。
+
+        返回 (result, waiting_event)。result 非空表示可直接消费；waiting
+        表示同片正在预取（可能先拿到结果，也可能预取放弃后由本线程自渲）。
+        未拿到 result 时 _render_active 已置为本片 id，直到本片请求结束。
+        """
+        key = id(item)
+        if not (PREFETCH_ENABLED and self._prefetch_context_ok):
+            with self._prefetch_lock:
+                self._render_active = key
+            return None, None
+        with self._prefetch_lock:
+            if key in self._prefetch_ready:
+                return self._prefetch_ready.pop(key), None
+            waiting = self._prefetch_inflight.get(key)
+            # 即使正等待同片预取，也先占住渲染权：预取线程不能越过本片
+            # 去发下一片，否则服务端串行时可能让本片请求排在后面。
+            self._render_active = key
+            return None, waiting
+
+    def _release_render(self, key):
+        with self._prefetch_lock:
+            if self._render_active == key:
+                self._render_active = None
+
+    def _prefetch_loop(self):
+        """播放当前片期间，提前渲染队列头的下一片（最多领先一片）。"""
+        while not self._render_quit.is_set():
+            item = self._peek_render_queue()
+            now = time.monotonic()
+            claimed = False
+            if item is not None:
+                key = id(item)
+                if key != self._prefetch_seen_key:
+                    self._prefetch_seen_key = key
+                    self._prefetch_seen_at = now
+                elif (now - self._prefetch_seen_at >= 0.1
+                        and self._prefetch_context_ok):
+                    with self._prefetch_lock:
+                        if (self._render_active is None
+                                and key not in self._prefetch_ready
+                                and key not in self._prefetch_inflight):
+                            # 占位后立刻释放锁；HTTP 请求期间不持锁，flush 照常执行。
+                            self._prefetch_inflight[key] = Event()
+                            claimed = True
+            else:
+                self._prefetch_seen_key = None
+            if not claimed:
+                self._render_quit.wait(0.02)
+                continue
+            try:
+                self._prefetch_one(item)
+            except Exception:
+                # 预渲染异常不能让 _fetch_one 永远等 Event；释放占位后按需重试。
+                logger.exception("[RemoteM150] prefetch failed")
+                with self._prefetch_lock:
+                    event = self._prefetch_inflight.pop(id(item), None)
+                if event is not None:
+                    event.set()
+                self._render_quit.wait(0.05)
+
+    def _prefetch_one(self, item):
+        samples, raw_meta, generation, is_end = item
+        key = id(item)
+        started = time.perf_counter()
+        if not self._current(generation):
+            with self._prefetch_lock:
+                event = self._prefetch_inflight.pop(key, None)
+            if event is not None:
+                event.set()
             return
+        # context 需要顺序前文；开启时 pre 取被禁用，这里再兜底一次。
+        if not self._prefetch_context_ok:
+            with self._prefetch_lock:
+                event = self._prefetch_inflight.pop(key, None)
+            if event is not None:
+                event.set()
+            return
+        # 槽位不足时不抢请求，交回 _fetch_one 按原逻辑处理（含 audio-only 兜底）。
+        if not self._request_slots.acquire(blocking=False):
+            with self._prefetch_lock:
+                event = self._prefetch_inflight.pop(key, None)
+            if event is not None:
+                event.set()
+            return
+        is_start = raw_meta.get("_remote_m150_start", True)
+        sample_offset = int(raw_meta.get("_remote_sample_offset", 0) or 0)
+        start_frame = (0 if is_start else
+                       max(0, sample_offset * RENDER_FPS // self.sample_rate))
+        headers = {"Content-Type": "application/octet-stream"}
+        if CONTINUITY:
+            headers["X-Render-Start-Frame"] = str(start_frame)
+        render_samples = samples
+        minimum = int(0.2 * self.sample_rate)
+        if samples.size < minimum:
+            render_samples = np.pad(samples, (0, minimum - samples.size))
+        result = self._render_http(render_samples, headers)
+        with self._prefetch_lock:
+            # 请求期间可能已 flush；过期结果丢掉，避免下一句误用。
+            if self._current(generation):
+                self._prefetch_ready[key] = result
+            event = self._prefetch_inflight.pop(key, None)
+        if event is not None:
+            event.set()
+        logger.info("[RemoteM150] prefetch audio=%.2fs render=%.2fs start=%s end=%s start_frame=%d",
+                    samples.size / self.sample_rate, time.perf_counter() - started,
+                    is_start, is_end, start_frame)
 
-        # 音频：整句 PCM 一次性可拿到 → 切 20ms 帧，事件只在句首/句尾
-        audio_all = np.concatenate(a_pcm).astype(np.float32) if a_pcm else None
-        n_video = len(v_frames)
-        video_done = [False]
+    def _render_http(self, render_samples, headers):
+        """POST 一片 WAV；调用方先 acquire _request_slots，这里负责 release。"""
+        result = {}
+        started = time.perf_counter()
+        try:
+            res = requests.post(
+                f"{self.render_url}/render", data=_wav_bytes(render_samples, self.sample_rate),
+                headers=headers,
+                timeout=(REMOTE_TIMEOUT_CONNECT, REMOTE_TIMEOUT_READ),
+            )
+            if res.status_code == 200 and res.content:
+                result["mp4"] = res.content
+                if CONTINUITY and not (getattr(res, "headers", None) or {}).get("X-Start-Frame"):
+                    if not self._continuity_warned:
+                        self._continuity_warned = True
+                        logger.warning("[RemoteM150] render server lacks start_frame "
+                                       "support; material restarts each chunk")
+            else:
+                logger.warning("[RemoteM150] render HTTP %s", res.status_code)
+                result["err"] = f"render HTTP {res.status_code}"
+        except Exception as exc:
+            logger.warning("[RemoteM150] render failed: %s", exc)
+            result["err"] = f"render failed: {exc}"
+        finally:
+            self._request_slots.release()
+        result["_elapsed"] = time.perf_counter() - started
+        return result
 
-        # 视频节奏与音频按“帧号对应音频时刻”交错入队：
-        # 视频帧 i 的播放时刻 = i/25；音频块 j 的时刻 = j*0.02 —— 数值相同。
-        total_steps = max(n_video,
-                          int(audio_all.size / self.chunk) if audio_all is not None else 0)
-        for step in range(total_steps):
-            if generation != self._active_generation:
+    def _fetch_one(self, item, claim_result=_UNSET, claim_wait=None):
+        samples, meta, generation, is_end = item
+        if not self._current(generation):
+            return
+        key = id(item)
+        if claim_result is _UNSET:
+            # 直接调用（测试/兜底）时自行认领。
+            claim_result, claim_wait = self._claim_prefetch(item)
+        if not self._current(generation):
+            if claim_result is None:
+                self._release_render(key)
+            return
+        is_start = meta.get("_remote_m150_start", True)
+        sample_offset = int(meta.get("_remote_sample_offset", 0) or 0)
+        meta = {k: v for k, v in meta.items()
+                if k not in ("_remote_m150_start", "_remote_sample_offset")}
+        # Material frame for this chunk's first frame.  The chunk's samples are
+        # a contiguous slice [sample_offset, sample_offset+N) of the sentence,
+        # so this is the audio-derived cursor; it equals the number of frames
+        # already fed for 40 ms aligned cuts (see design.md).
+        start_frame = (0 if is_start else
+                       max(0, sample_offset * RENDER_FPS // self.sample_rate))
+        context_samples = 0
+        context_prefix = None
+        if getattr(self, "_context_cfg_samples", 0) >= self.chunk * 2:
+            unit = self.chunk * 2
+            # Server contract: 0..4000 ms.  Cap client-side so a typo in the
+            # env var cannot turn every chunk into a 400 -> audio-only.
+            context_samples = min((self._context_cfg_samples // unit) * unit,
+                                  4000 * self.sample_rate // 1000)
+            prev = None if is_start else self._render_tail
+            if prev is not None and prev.size:
+                usable = (min(prev.size, context_samples) // unit) * unit
+                if usable:
+                    context_prefix = prev[-usable:].copy()
+            base = prev if prev is not None else np.zeros(0, dtype=np.float32)
+            self._render_tail = np.concatenate([base, samples])[-context_samples:].copy()
+        elif getattr(self, "_render_tail", None) is not None:
+            self._render_tail = None
+        # Decide per sentence: audio-first only if the first cut fits the
+        # safety cap (sentence-rendering TTS sends whole long lines -> old path).
+        audio_first_chunk = False
+        af_start_step = 0
+        if AUDIO_FIRST:
+            limit = (int(AUDIO_FIRST_MAX_CHUNK * self.sample_rate)
+                     if AUDIO_FIRST_MAX_CHUNK > 0 else 0)
+            if is_start:
+                af_ok = (not limit or samples.size <= limit)
+                self._af_sentence_audio_first = af_ok
+                self._af_fetch_steps = 0
+            else:
+                af_ok = self._af_sentence_audio_first
+            if af_ok:
+                steps = int(-(-samples.size // self.chunk))
+                af_start_step = self._af_fetch_steps
+                self._af_fetch_steps += steps
+                # Hand PCM to the pacer BEFORE the /render POST: first sound is
+                # the cut plus ~20 ms instead of cut + render.
+                self._af_audio_queue.put(
+                    (samples, meta, generation, is_start, is_end, af_start_step))
+                audio_first_chunk = True
+                if is_end:
+                    self._af_sentence_audio_first = False
+        result = claim_result
+        prefetched = result is not None
+        if result is None and claim_wait is not None:
+            # 同片正在预取：AF 音频已先入 pacer；这里只等视频/渲染结果。
+            while self._current(generation) and not claim_wait.wait(0.05):
+                pass
+            if not self._current(generation):
+                self._release_render(key)
                 return
-            if self._render_quit is not None and self._render_quit.is_set():
-                return
-            # 该时刻的视频帧
-            if step < n_video:
-                img = v_frames[step].to_ndarray(format="bgr24")
-                end_flag = (step == total_steps - 1)
-                self._frame_queue.put(("video", img, "sentence_end" if end_flag else None))
-            # 该时刻的音频块
-            if audio_all is not None:
-                start = step * self.chunk
-                seg = audio_all[start:start + self.chunk]
-                if seg.size:
-                    if seg.size < self.chunk:
-                        seg = np.pad(seg, (0, self.chunk - seg.size))
-                    ep = dict(meta)
-                    if step == 0:
-                        ep["status"] = "start"
-                    elif step == total_steps - 1:
-                        ep["status"] = "end"
-                    self._frame_queue.put(("audio", (seg * 32767.0).astype(np.int16), ep))
-        # 视频帧数不足时补 end 音频事件由上面循环兜住；音频不足则视频已带 end
-        self._frame_queue.put(("sentence_end", None, None))
+            with self._prefetch_lock:
+                result = self._prefetch_ready.pop(key, None)
+                if result is not None and self._render_active == key:
+                    self._render_active = None
+            prefetched = result is not None
+        started = time.perf_counter()
+        if result is None:
+            prefetched = False
+            result = {}
+            try:
+                if not self._current(generation):
+                    return
+                # 服务端拒绝 <0.2s；只对送渲 WAV 补零，播放仍用原始 PCM。
+                render_samples = samples
+                minimum = int(0.2 * self.sample_rate)
+                if samples.size < minimum:
+                    render_samples = np.pad(samples, (0, minimum - samples.size))
+                headers = {"Content-Type": "application/octet-stream"}
+                if CONTINUITY:
+                    headers["X-Render-Start-Frame"] = str(start_frame)
+                if context_prefix is not None and context_prefix.size:
+                    headers["X-Render-Audio-Offset-Ms"] = str(
+                        context_prefix.size * 1000 // self.sample_rate)
+                    render_samples = np.concatenate([context_prefix, render_samples])
+                done = Event()
 
-    def _feed_audio_only(self, samples: np.ndarray, meta: dict, is_end: bool):
+                def request_render():
+                    try:
+                        result.update(self._render_http(render_samples, headers))
+                    finally:
+                        done.set()
+
+                if self._request_slots.acquire(blocking=False):
+                    Thread(target=request_render, name="remote-request", daemon=True).start()
+                    while self._current(generation) and not done.wait(0.05):
+                        pass
+                    if not self._current(generation):
+                        return
+                else:
+                    logger.warning("[RemoteM150] prior render requests still in flight; audio-only fallback")
+                    result["err"] = "render queue congested"
+            finally:
+                self._release_render(key)
+        render_elapsed = result.pop("_elapsed", time.perf_counter() - started)
+        logger.info("[RemoteM150] chunk audio=%.2fs render=%.2fs start=%s end=%s "
+                    "start_frame=%d ctx=%dms prefetched=%s",
+                    samples.size / self.sample_rate, render_elapsed,
+                    is_start, is_end, start_frame,
+                    (context_prefix.size * 1000 // self.sample_rate)
+                    if context_prefix is not None and context_prefix.size else 0,
+                    prefetched)
+        mp4 = result.get("mp4")
+        if audio_first_chunk:
+            # Audio was already handed to the pacer; never feed it again here.
+            if not self._current(generation):
+                return
+            if mp4:
+                # Decode in the dedicated video thread so the next chunk's
+                # audio can be queued while this video drains at 25 fps.
+                self._queue_put(self._af_video_sources,
+                                (mp4, generation, af_start_step), generation)
+            else:
+                self._audio_only = True
+                if result.get("err"):
+                    self._render_error = result["err"]
+                elif not AUDIO_ONLY_FALLBACK:
+                    self._render_error = "render unavailable"
+            return
+        decoded = False
+        if mp4:
+            decoded = self._decode_and_feed(mp4, meta, generation, samples, is_start, is_end)
+            if not decoded and not result.get("err"):
+                result["err"] = "render decode failed"
+        if not decoded and self._current(generation):
+            # 记录本次走了 audio-only：页面据此显示“人物画面降级”。
+            self._audio_only = True
+            if result.get("err"):
+                self._render_error = result["err"]
+            elif not AUDIO_ONLY_FALLBACK:
+                self._render_error = "render unavailable"
+        elif decoded:
+            # 正常出画面即视为恢复，清空降级标志。
+            self._audio_only = False
+            self._render_error = None
+        if not decoded and self._current(generation):
+            if AUDIO_ONLY_FALLBACK:
+                self._feed_audio_only(samples, meta, is_end, generation, is_start)
+            elif is_end:
+                # 即使禁用音频兜底，也要让终态经过音轨消费，释放 pending。
+                self._feed_audio_only(np.zeros(self.chunk, dtype=np.float32),
+                                      meta, True, generation, is_start)
+
+    def _decode_and_feed(self, mp4, meta, generation, samples=None, is_start=True, is_end=True):
+        if pyav is None:
+            return False
+        try:
+            container = pyav.open(io.BytesIO(mp4))
+            video = []
+            decoded_audio = []
+            try:
+                for frame in container.decode():
+                    if not self._current(generation):
+                        return False
+                    if isinstance(frame, pyav.video.frame.VideoFrame):
+                        # Decode the complete segment before enqueueing any frame;
+                        # a corrupt MP4 can then safely fall back without replay.
+                        video.append(frame.to_ndarray(format="bgr24"))
+                    elif samples is None and isinstance(frame, pyav.audio.frame.AudioFrame):
+                        arr = frame.to_ndarray().reshape(-1).astype(np.float32)
+                        if frame.sample_rate != self.sample_rate:
+                            import resampy
+                            arr = resampy.resample(arr, frame.sample_rate, self.sample_rate)
+                        decoded_audio.append(arr)
+            finally:
+                container.close()
+            if not video:
+                return False
+            if samples is None:
+                samples = np.concatenate(decoded_audio) if decoded_audio else np.zeros(0, dtype=np.float32)
+            return self._feed_frames(samples, meta, generation, is_start, is_end, video)
+        except Exception:
+            logger.exception("[RemoteM150] mp4 decode failed")
+            return False
+
+    def _feed_audio_only(self, samples, meta, is_end, generation=None, is_start=True):
+        if generation is None:
+            generation = self._active_generation
+        return self._feed_frames(samples, meta, generation, is_start, is_end, [])
+
+    def _feed_frames(self, samples, meta, generation, is_start, is_end, video):
         steps = int(np.ceil(samples.size / self.chunk))
         for step in range(steps):
-            if self._render_quit is not None and self._render_quit.is_set():
-                return
-            seg = samples[step * self.chunk:(step + 1) * self.chunk]
+            if not self._current(generation):
+                return False
+            if video and step % 2 == 0 and step // 2 < len(video):
+                img = video[step // 2]
+                if not self._queue_put(self._frame_queue, ("video", img, None, generation), generation):
+                    return False
+            seg = samples[step*self.chunk:(step+1)*self.chunk]
             if seg.size < self.chunk:
                 seg = np.pad(seg, (0, self.chunk - seg.size))
             ep = dict(meta)
-            if step == 0:
+            if step == 0 and is_start:
                 ep["status"] = "start"
-            elif step == steps - 1:
+            elif step == steps - 1 and is_end:
                 ep["status"] = "end"
-            self._frame_queue.put(("audio", (seg * 32767.0).astype(np.int16), ep))
+            pcm = (np.clip(seg, -1, 1) * 32767.0).astype(np.int16)
+            if not self._queue_put(self._frame_queue, ("audio", pcm, ep, generation), generation):
+                return False
+        if is_start and is_end and steps == 1:
+            ep = dict(meta, status="end")
+            if not self._queue_put(self._frame_queue, ("audio", np.zeros(self.chunk, dtype=np.int16), ep, generation), generation):
+                return False
         if is_end:
-            self._frame_queue.put(("sentence_end", None, None))
+            self._queue_put(self._frame_queue, ("sentence_end", None, None, generation), generation)
+        return True
 
-    def _maybe_end_speaking(self, flag):
-        if flag == "sentence_end":
-            self.speaking = False
-
-    # ── 打断：废弃在途句与已入队帧 ──────────────────────────────────
     def flush_talk(self):
-        # 先涨 generation：取片线程/解封装循环会自查并放弃
-        if hasattr(self, "_active_generation"):
-            self._active_generation += 1
-        with self._buf_lock:
-            self._sent_buf = []
-            self._sent_samples = 0
-            self._sent_meta = {}
-        # TTS 队列清空（复用基类语义）
-        super().flush_talk()
-        # 在途渲染请求与已解封装待推的帧全部丢弃
-        for q_name in ("_render_queue", "_frame_queue"):
-            q = getattr(self, q_name, None)
-            if q is None:
-                continue
-            dropped = 0
-            while True:
-                try:
-                    q.get_nowait()
-                    dropped += 1
-                except queue.Empty:
-                    break
-            if dropped:
-                logger.info("[RemoteM150] flush dropped %d items from %s", dropped, q_name)
-        self.speaking = False
+        with self._playback_lock:
+            with self._buf_lock:
+                self._active_generation += 1
+                self._sent_buf = []
+                self._sent_samples = 0
+                self._sent_buf_offset = 0
+                self._render_tail = None
+                self._last_video_frame = None
+                self._sent_meta = {}
+                self._sent_open = False
+                self._sent_owner = None
+                self._retired_owners.clear()
+                self._pending_ids.clear()
+                self._pending_sentences = 0
+                self.speaking = False
+            # 空闲动作是用户选择的状态，应跨句子保留；BaseAvatar.flush_talk
+            # 会把它清成 0（那是为了中断一次性动作音频），这里恢复选择。
+            idle_state = self.custom_audiotype
+            super().flush_talk()
+            if idle_state > 1 and idle_state in self.custom_img_cycle:
+                self.custom_audiotype = idle_state
+            # 已完成的预渲染结果属于旧句，直接丢弃；在途请求无法取消，
+            # 完成时会因 generation 不匹配自行丢弃。
+            with self._prefetch_lock:
+                self._prefetch_ready.clear()
+            queues = [self._render_queue, self._frame_queue]
+            for name in ("_af_audio_queue", "_video_queue", "_af_video_sources"):
+                q = getattr(self, name, None)
+                if q is not None:
+                    queues.append(q)
+            for q in queues:
+                while True:
+                    try:
+                        q.get_nowait()
+                    except queue.Empty:
+                        break
+            self._af_pending_video = None
+            self._af_open = False
+            self._af_sentence_audio_first = False
+            self._af_fetch_steps = 0
+            self._af_t0 = None
+            self._af_pushed_steps = 0
+            if hasattr(self.output, "flush_pending"):
+                self.output.flush_pending()
+            # start 可能已通过 data channel；按原事件发送一个兼容旧页面的取消终态。
+            if self._caption_meta and self._caption_meta.get("text"):
+                event = dict(self._caption_meta, status="end", cancelled=True)
+                self.notify(event)
+            self._caption_meta = None
 
-    # ── 兼容接口：prewarm / warm_up 调用空转 ────────────────────────
     def inference_batch(self, index, audiofeat_batch):
         return None
 
@@ -361,7 +1221,6 @@ class RemoteMuseAvatar(BaseAvatar):
         return 1
 
 
-# ─── 模块级接口（app.py 按此约定 import）────────────────────────────
 def load_model():
     return None
 

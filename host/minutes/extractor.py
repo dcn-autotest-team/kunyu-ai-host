@@ -84,12 +84,19 @@ def _sentences(text):
 
 
 class Extractor:
-    def __init__(self, llm=None, enabled=True, timeout=10.0, max_tokens=600, max_failures=2):
+    def __init__(self, llm=None, enabled=True, timeout=10.0, max_tokens=600,
+                 max_failures=2, max_items=None):
         self.llm = llm
         self.enabled = bool(enabled)
-        self.timeout = max(8.0, min(12.0, float(timeout)))
-        self.max_tokens = max(400, min(800, int(max_tokens)))
-        self.max_failures = max(1, int(max_failures))
+        self.timeout = max(8.0, min(45.0, float(timeout)))
+        self.max_tokens = max(400, min(3000, int(max_tokens)))
+        self.max_failures = max(1, min(10, int(max_failures)))
+        try:
+            self.max_items = int(max_items if max_items is not None
+                                 else os.getenv("HOST_MINUTES_MAX_ITEMS", "8"))
+        except (TypeError, ValueError):
+            self.max_items = 8
+        self.max_items = max(6, min(40, self.max_items))
         self.failures = 0
         self.calls = 0
         self.last_error = ""
@@ -113,7 +120,8 @@ class Extractor:
     def available(self):
         return self.enabled and self.failures < self.max_failures
 
-    def extract(self, turns, agenda_item=None, llm_allowed=True, now=None):
+    def extract(self, turns, agenda_item=None, llm_allowed=True, now=None,
+                known_items=None):
         started = time.perf_counter()
         if not turns:
             return ExtractionResult(items=[], mode="empty", latency=0.0)
@@ -124,7 +132,10 @@ class Extractor:
                 mode="local",
                 latency=time.perf_counter() - started,
             )
-        messages = prompts.build_messages(agenda_item or {}, turns)
+        messages = prompts.build_messages(
+            agenda_item or {}, turns, known_items=known_items,
+            max_items=self.max_items,
+        )
         try:
             self.calls += 1
             raw = self._call(messages)
@@ -189,4 +200,4 @@ class Extractor:
                     "evidence": [{"turn_id": turn_id, "quote": turn.get("text")}],
                     "_agenda": agenda_item,
                 })
-        return out[:8]
+        return out[:self.max_items]

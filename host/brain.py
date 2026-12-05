@@ -1,7 +1,11 @@
 """Agenda-driven meeting host brain: transcript in, host lines out."""
+import copy
+import hashlib
+import json
 import os
 import queue
 import re
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -9,10 +13,13 @@ from datetime import datetime
 from pathlib import Path
 
 import requests
+import warnings
+from urllib3.exceptions import InsecureRequestWarning
 from openai import OpenAI
 
 from utils.logger import logger
-from utils.llm_compat import thinking_off_extra_body, truncate_context
+from utils import trace
+from utils.llm_compat import qa_context_limit, thinking_off_extra_body, truncate_context
 
 try:
     from host.kb import get_provider
@@ -26,17 +33,42 @@ try:
 except Exception:  # floor is experimental; a broken module must not stop the host
     FloorState = None
 
+from host.speech_first import speech_first_text
+
 try:
     from host.minutes.engine import MinutesEngine
 except Exception:  # structured minutes are optional; legacy minutes still work
     MinutesEngine = None
 
 SERVER = os.getenv("HOST_SERVER_URL", "http://127.0.0.1:8010")
+
+# 回环 HTTPS 用自签证书且只在本机，verify=False 的告警每轮询一次会刷满日志
+warnings.filterwarnings("ignore", category=InsecureRequestWarning)
+
+
+def local_post(path, payload, timeout=10):
+    """POST 到本服务自己的回环 API。
+
+    服务启用 HTTPS（config.yaml ssl_cert/ssl_key）时基地址必须是 https://：
+    明文 HTTP 打到 TLS 端口会被直接断开，之前会误报成
+    "sessionid not found; connect the web page first"。自签证书只在本机回环，
+    关掉证书校验。
+    """
+    base = SERVER.rstrip("/")
+    return requests.post(base + path, json=payload, timeout=timeout,
+                         verify=not base.startswith("https"))
+
+
 LLM_BASE = os.getenv("MAGPIE_BASE_URL", "http://127.0.0.1:3425/v1")
 LLM_MODEL = os.getenv("HOST_LLM_MODEL", "npu/deepseek-v41-flash-1017-w4a8")
 # 主持音色：默认交给 TTS 插件自己的 REF_FILE（config.yaml），只有显式设
 # HOST_TTS_VOICE 时才逐句覆盖。这样换克隆音色只改 config.yaml，不会被旧默认覆盖。
 TTS_VOICE = os.getenv("HOST_TTS_VOICE", "").strip()
+# Only send the line kind to /human when the fixed-line cache is enabled;
+# with the flag unset the payload is byte-for-byte the legacy one.
+FIXED_CACHE_HINT = os.getenv("HOST_FIXED_CACHE", "0").strip().lower() not in (
+    "", "0", "false", "off", "no",
+)
 MINUTES_DIR = Path(os.getenv("HOST_MINUTES_DIR", "meeting_host/minutes"))
 
 DEFAULT_AGENDA = [
@@ -62,7 +94,223 @@ HANDOFF = re.compile(COMMAND_PREFIX + r"(?:我的发言结束了|我的发言完
 AGENDA_REQUEST = re.compile(r"(?:请你|麻烦你|请|你)?(?:先)?(?:介绍|说说|讲讲|过|梳理|列)(?:一下)?(?:今天的?|本次会议的?)?(?:会议)?议程"
                             r"|(?:今天的?|本次会议的?)?(?:会议)?议程(?:是什么|有哪些|怎么安排的?)")
 ANSWER_WORKER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="host-answer")
-TURN_GAP = 1.2  # 交棒后给下一位自然接话的时间（秒）
+
+
+def _setting_float(env, name, default):
+    """Parse one float env override; unset/invalid keeps the shipped default.
+
+    Called at import time, so a typo in the deployment env must not stop the
+    host from starting: invalid values are logged and ignored.
+    """
+    raw = env.get(name)
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return float(default)
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        logger.warning("[HOST] invalid %s=%r; using %s", name, raw, default)
+        return float(default)
+
+
+def _setting_int(env, name, default):
+    raw = env.get(name)
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return int(default)
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        logger.warning("[HOST] invalid %s=%r; using %s", name, raw, default)
+        return int(default)
+
+
+# ── meeting state snapshot / restart resume (feature-gated, default off) ──
+# HOST_STATE_RESUME=0 (unset) keeps exactly the legacy behavior: no directory
+# is created, no snapshot is read or written, and no worker thread is started.
+STATE_VERSION = 1
+STATE_MAX_TRANSCRIPT = 200
+STATE_MAX_HOST_LOG = 100
+STATE_MAX_TEXT = 1200
+STATE_MIN_WRITE_GAP = 2.0
+
+
+def host_state_resume_enabled():
+    return os.getenv("HOST_STATE_RESUME", "0").strip().lower() in (
+        "1", "true", "yes", "on",
+    )
+
+
+def _state_setting_float(name, default):
+    return _setting_float(os.environ, name, default)
+
+
+def _state_setting_int(name, default):
+    return _setting_int(os.environ, name, default)
+
+
+def _state_text(value):
+    """Cap one transcript/host-log line so a single giant final cannot fill the file."""
+    text = str(value or "")
+    return text if len(text) <= STATE_MAX_TEXT else text[:STATE_MAX_TEXT]
+
+
+def _state_snapshot_name(meeting_id):
+    """File stem for one meeting id; simple ids keep the literal <meeting_id>.json.
+
+    Meeting ids may come from operator input. Path separators / '..' are not
+    allowed through; such ids get a readable prefix plus a hash suffix so two
+    different ids cannot collide.
+    """
+    mid = str(meeting_id or "default").strip() or "default"
+    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", mid) and mid not in (".", ".."):
+        return mid
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", mid).strip("._-")[:48] or "meeting"
+    return safe + "-" + hashlib.sha1(mid.encode("utf-8")).hexdigest()[:8]
+
+
+def _atomic_write_bytes(path, data):
+    """tmp file + fsync + rename: a reader never sees a half-written snapshot."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp",
+                                    dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, path)
+        # Best effort: make the rename durable across a machine power loss.
+        try:
+            dir_fd = os.open(str(path.parent), os.O_RDONLY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+        except OSError:
+            pass
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+class HostStateStore:
+    """Lightweight per-meeting snapshots under data/host_state/<meeting_id>.json."""
+
+    def __init__(self, directory=None, max_bytes=None, max_age=None):
+        self.directory = Path(directory or os.getenv("HOST_STATE_DIR", "data/host_state"))
+        self.max_bytes = int(
+            max_bytes if max_bytes is not None
+            else _state_setting_int("HOST_STATE_MAX_BYTES", 256 * 1024)
+        )
+        self.max_age = float(
+            max_age if max_age is not None
+            else _state_setting_float("HOST_STATE_MAX_AGE", 6 * 3600)
+        )
+        self.last_error = ""
+
+    def path_for(self, meeting_id):
+        return self.directory / (_state_snapshot_name(meeting_id) + ".json")
+
+    @staticmethod
+    def _encode(payload):
+        return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+    def _fit(self, payload):
+        """Trim oldest transcript/log entries until the JSON fits the byte cap."""
+        if self.max_bytes <= 0:
+            return None
+        data = self._encode(payload)
+        while len(data) > self.max_bytes:
+            lists = [(key, payload.get(key)) for key in
+                     ("transcript", "host_log", "unresolved")
+                     if isinstance(payload.get(key), list) and payload.get(key)]
+            if not lists:
+                return None
+            key, items = max(lists, key=lambda kv: len(kv[1]))
+            payload[key] = items[:len(items) // 2]
+            data = self._encode(payload)
+        return data
+
+    def save(self, snapshot):
+        """Write one snapshot atomically. Never raises into the meeting path."""
+        try:
+            payload = dict(snapshot or {})
+            payload["version"] = STATE_VERSION
+            payload["meeting_id"] = str(payload.get("meeting_id") or "default")
+            payload.setdefault("saved_at", time.time())
+            payload.setdefault("saved_at_iso", datetime.now().isoformat(timespec="seconds"))
+            data = self._fit(payload)
+            if data is None:
+                logger.warning("[HOST] state snapshot skipped: size limit %d bytes",
+                               self.max_bytes)
+                return False
+            _atomic_write_bytes(self.path_for(payload["meeting_id"]), data)
+            self.last_error = ""
+            return True
+        except Exception as exc:
+            self.last_error = str(exc)
+            logger.warning("[HOST] state snapshot write failed: %s", exc)
+            return False
+
+    def load(self, meeting_id):
+        """Return a resumable snapshot or None; corrupt/stale/ended files are ignored."""
+        path = self.path_for(meeting_id)
+        try:
+            stat = path.stat()
+            if not path.is_file():
+                return None
+            if self.max_bytes > 0 and stat.st_size > self.max_bytes:
+                logger.warning("[HOST] state snapshot ignored (too large): %s", path)
+                return None
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                logger.warning("[HOST] state snapshot ignored (not an object): %s", path)
+                return None
+            if int(data.get("version") or 0) != STATE_VERSION:
+                logger.warning("[HOST] state snapshot ignored (unsupported version): %s", path)
+                return None
+            if str(data.get("meeting_id") or "") != str(meeting_id or "default"):
+                logger.warning("[HOST] state snapshot ignored (meeting_id mismatch): %s", path)
+                return None
+            if str(data.get("state") or "") not in ("discussing", "closing"):
+                logger.info("[HOST] state snapshot not resumable (state=%s): %s",
+                            data.get("state"), path)
+                return None
+            if not isinstance(data.get("agenda"), list) or not data["agenda"]:
+                logger.warning("[HOST] state snapshot ignored (empty agenda): %s", path)
+                return None
+            saved_at = float(data.get("saved_at") or stat.st_mtime)
+            if self.max_age > 0 and time.time() - saved_at > self.max_age:
+                logger.warning("[HOST] state snapshot ignored (stale %.0fs): %s",
+                               time.time() - saved_at, path)
+                return None
+            return data
+        except FileNotFoundError:
+            return None
+        except Exception as exc:
+            logger.warning("[HOST] state snapshot ignored (%s): %s", path, exc)
+            return None
+
+
+def phase1a_constants(env=None):
+    """Phase 1a latency knobs with the pre-Phase-1a defaults.
+
+    Production sets 0.2/0.5/0.2/1 in .env; with the variables unset the values
+    are exactly today's constants, so a restart is behavior-neutral.
+    """
+    env = os.environ if env is None else env
+    return {
+        "TURN_GAP": _setting_float(env, "HOST_TURN_GAP", 1.2),
+        "SETTLE_SECONDS": _setting_float(env, "HOST_SETTLE_SECONDS", 2.5),
+        "POLL_INTERVAL_SECONDS": _setting_float(env, "HOST_POLL_INTERVAL", 0.5),
+        "END_CONFIRM_POLLS": _setting_int(env, "HOST_END_CONFIRM_POLLS", 2),
+    }
+
+
+_PHASE1A = phase1a_constants()
+TURN_GAP = _PHASE1A["TURN_GAP"]  # 交棒后给下一位自然接话的时间（秒）
 
 # 回放录音或门控漏音里会出现主持人自己的声音；不能当成会议发言，
 # 否则旧录音里的“进入下一项”会被当成新指令，主持人越说越乱
@@ -83,12 +331,15 @@ HOST_ECHO_MARKERS = (
 # 超时还没有新 session 才放弃（避免"以为说了、现场其实没声"）。
 SAY_RETRY_SECONDS = 30.0
 
+# 收尾语播完之后才写纪要并置 closed；等队列/说话落定的上限（秒）。
+CLOSE_SETTLE_TIMEOUT = 30.0
+
 # Floor v2（HOST_FLOOR_V2=1）的话权优先级，只传给 FloorState.may_speak，
 # 不改变 say 队列的 FIFO 语义：收尾/换项/报时是 P0，回答 P1，追问提示 P2。
 # /is_speaking 轮询节奏。默认值即线上行为；抽成常量只为基线压测能改一个参数重跑。
-SETTLE_SECONDS = 2.5          # 首次轮询前先等 TTS 起播
-POLL_INTERVAL_SECONDS = 0.5
-END_CONFIRM_POLLS = 2         # 连续几次 false 才算播完（抗 TTS 欠载空档）
+SETTLE_SECONDS = _PHASE1A["SETTLE_SECONDS"]          # 首次轮询前先等 TTS 起播
+POLL_INTERVAL_SECONDS = _PHASE1A["POLL_INTERVAL_SECONDS"]
+END_CONFIRM_POLLS = _PHASE1A["END_CONFIRM_POLLS"]     # 连续几次 false 才算播完（抗 TTS 欠载空档）
 NO_START_GIVE_UP_SECONDS = 4.0
 FLOOR_PRIORITIES = {
     "closing": 0,
@@ -151,6 +402,13 @@ def _agenda_item(title, minutes, raw=None):
         timebox = 0
     if timebox > 0:
         item["timebox_min"] = timebox
+    # Optional conference fields. They are only used when present, so an
+    # agenda without them keeps the exact legacy behavior.
+    for key in ("id", "speaker", "speaker_title", "script", "cue", "notes",
+                "type", "start_at"):
+        value = str(raw.get(key) or "").strip()
+        if value:
+            item[key] = value
     return item
 
 
@@ -185,14 +443,34 @@ def _agenda_from(value, default=True):
 
 
 class MeetingHost:
-    def __init__(self, sessionid, agenda=None, meeting_id=None):
+    def __init__(self, sessionid, agenda=None, meeting_id=None, event=None, start_at=0):
         self.sessionid = sessionid
         self.meeting_id = str(meeting_id or os.getenv("KB_DEFAULT_MEETING", "default"))
-        self.agenda = _agenda_from(agenda)
+        # Conference pack (optional). Empty dict means the legacy behavior.
+        self.event = dict(event) if isinstance(event, dict) else {}
+        # Explicit agenda wins; event.agenda is only a fallback for API
+        # callers that send a pack without a separate agenda list.
+        raw_agenda = agenda
+        if (not raw_agenda) and isinstance(self.event.get("agenda"), list) \
+                and self.event["agenda"]:
+            raw_agenda = self.event["agenda"]
+        self.agenda = _agenda_from(raw_agenda)
+        self._refresh_host_scripts()
+        try:
+            self.start_at = max(0, int(start_at or 0))
+        except (TypeError, ValueError):
+            self.start_at = 0
         self.state = "idle"
         self.current = 0
+        if self.start_at and self.agenda:
+            self.current = min(self.start_at, len(self.agenda) - 1)
+            for index, item in enumerate(self.agenda):
+                item["status"] = ("skipped" if index < self.current
+                                  else "active" if index == self.current
+                                  else "pending")
         self.transcript = []
         self.host_log = []
+        self._speech_rewrite_cache = {}
         self.unresolved = []
         self.last_citations = []
         self.partial = ""
@@ -201,7 +479,16 @@ class MeetingHost:
         self.prompt_count = 0   # 本轮议程已提示次数
         self.item_started_at = None
         self._last_advance_at = 0.0   # 防抖：一次误听连喊两句“下一项”会跳项
+        # State snapshot worker state. Kept in every host so feature-off hosts
+        # have no extra threads and no file I/O.
+        self._state_thread = None
+        self._state_stop = threading.Event()
+        self._state_wake = threading.Event()
+        self._state_write_lock = threading.Lock()
+        self._last_state_write_at = 0.0
+        self._state_snapshot_enabled = True
         self.started_at = None
+        self.run_id = None
         self.closed_at = None
         self.minutes_path = ""
         self.error = None
@@ -234,38 +521,94 @@ class MeetingHost:
         # waits on it, so an interrupt before the first /is_speaking poll cannot
         # leave the say-worker blocked for the full 10s empty-poll window.
         self._speech_stop = threading.Event()
+        # Conference console flags (default off -> legacy behavior).
+        self._muted = False
+        self._standby = False
         self._closing = False
+        self._minutes_written = False
+        self._close_finalized = False
+        # 可重入：_finalize_close 持锁调 write_minutes，后者也要用同一守卫。
+        # 整个收尾期间只在“落定之后”短暂持有，不含秒级等待。
+        self._finalize_lock = threading.RLock()
         self._lock = threading.Lock()
         self._say_queue = queue.Queue()
         self._speech_worker_closed = False
         self._worker = threading.Thread(target=self._say_worker, name="host-say", daemon=True)
         self._worker.start()
 
+    def _refresh_host_scripts(self):
+        """Keep custom opening/closing/scripts available to the echo guard."""
+        lines = []
+        for key in ("opening", "closing"):
+            value = str(self.event.get(key) or "").strip()
+            if value:
+                lines.append(value)
+        for item in self.agenda:
+            value = str(item.get("script") or "").strip()
+            if value:
+                lines.append(value)
+        self._host_scripts = lines
+
+    def _looks_like_host_script(self, text):
+        """A scripted host line must not be treated as a new voice command.
+
+        The runner already feeds silence to ASR while the host speaks, but
+        that gate is bypassed in WAV rehearsal mode. This guard is only active
+        when the event pack contains scripts, so legacy meetings are unchanged.
+        """
+        if not getattr(self, "_host_scripts", None):
+            return False
+
+        def norm(value):
+            return re.sub(r"[^\w一-鿿]", "", str(value or "").lower())
+
+        heard = norm(text)
+        if len(heard) < 6:
+            return False
+        for line in self._host_scripts:
+            script = norm(line)
+            if len(script) >= 6 and script in heard:
+                return True
+        return False
+
     # ── lifecycle ─────────────────────────────────────────────
     def start(self):
         self.started_at = time.time()
+        self.run_id = f"{self.meeting_id}:{int(self.started_at)}"
+        trace.begin_meeting(self.run_id, meeting_id=self.meeting_id,
+                            sessionid=self.sessionid, started_at=self.started_at)
         self.item_started_at = self.started_at
         self.state = "discussing"
-        self.agenda[0]["status"] = "active"
+        if not (0 <= self.current < len(self.agenda)):
+            self.current = 0
+        self.agenda[self.current]["status"] = "active"
         # 后台预热 KB 索引，不阻塞开场白；失败只记日志。
         self._kb_warm_async()
-        titles = "、".join(a["title"] for a in self.agenda)
-        opening = (
-            f"各位好，我是本次会议的 AI 主持鲲语。今天有{len(self.agenda)}项议程：{titles}。"
-            f"现在开始第一项：{self.agenda[0]['title']}，预计{self.agenda[0]['minutes']}分钟。"
-        )
+        opening = str(self.event.get("opening") or "").strip()
+        if not opening:
+            if self.current == 0:
+                titles = "、".join(a["title"] for a in self.agenda)
+                opening = (
+                    f"各位好，我是本次会议的 AI 主持鲲语。今天有{len(self.agenda)}项议程：{titles}。"
+                    f"现在开始第一项：{self.agenda[0]['title']}，预计{self.agenda[0]['minutes']}分钟。"
+                )
+            else:
+                titles = "、".join(a["title"] for a in self.agenda[self.current:])
+                item = self.agenda[self.current]
+                opening = (
+                    f"各位好，我是本次会议的 AI 主持鲲语。接下来从第{self.current + 1}项继续："
+                    f"{titles}。现在开始第{self.current + 1}项：{item['title']}，"
+                    f"预计{item['minutes']}分钟。"
+                )
         self.speak(opening, kind="opening")
+        self._start_state_worker()
 
     def stop(self):
         if self.state != "closed":
-            self.close_meeting()
-        deadline = time.time() + 25
-        while self._say_queue.unfinished_tasks > 0 and time.time() < deadline:
-            time.sleep(0.2)
-        while self._speaking and time.time() < deadline:
-            time.sleep(0.2)
-        if self.state == "closed":
-            self.write_minutes()
+            # 阻塞等收尾语播完再写纪要并置 closed；若另一调用者已在收尾，
+            # close_meeting 内部会等待它落定（_minutes_written 守卫防双写）。
+            self.close_meeting(wait=True)
+        trace.end_meeting(self.run_id)
         self.release_speech_worker()
 
     def release_speech_worker(self):
@@ -273,6 +616,252 @@ class MeetingHost:
             if not self._speech_worker_closed:
                 self._speech_worker_closed = True
                 self._say_queue.put(None)
+        self._stop_state_worker()
+
+    # ── state snapshot / restart resume ──────────────────────
+    def _meeting_key(self):
+        """The per-run key (session dir), not the reusable client meeting_id."""
+        engine = getattr(self, "minutes_engine", None)
+        store = getattr(engine, "store", None)
+        return str(getattr(store, "meeting_key", "") or "")
+
+    def _state_payload(self):
+        now = time.time()
+        with self._lock:
+            host_log = []
+            for item in self.host_log[-STATE_MAX_HOST_LOG:]:
+                if not isinstance(item, dict):
+                    continue
+                entry = {key: copy.deepcopy(item[key]) for key in
+                         ("t", "kind", "citations") if key in item}
+                entry["text"] = _state_text(item.get("text"))
+                host_log.append(entry)
+            meeting_key = self._meeting_key()
+            return {
+                "version": STATE_VERSION,
+                "meeting_id": self.meeting_id,
+                "meeting_key": meeting_key,
+                "sessionid": self.sessionid,
+                "state": self.state,
+                "current": self.current,
+                "agenda": copy.deepcopy(self.agenda),
+                "transcript": [
+                    {"t": item.get("t"), "text": _state_text(item.get("text")),
+                     "turn_id": item.get("turn_id")}
+                    for item in self.transcript[-STATE_MAX_TRANSCRIPT:]
+                    if isinstance(item, dict)
+                ],
+                "host_log": host_log,
+                "unresolved": copy.deepcopy(self.unresolved[-20:]),
+                "last_citations": copy.deepcopy(self.last_citations[-10:]),
+                "turn_id": self._turn_id,
+                "prompt_count": self.prompt_count,
+                "item_started_at": self.item_started_at,
+                "started_at": self.started_at,
+                "closed_at": self.closed_at,
+                "muted": self._muted,
+                "standby": self._standby,
+                "closing": self._closing,
+                "saved_at": now,
+                "saved_at_iso": datetime.now().isoformat(timespec="seconds"),
+            }
+
+    def snapshot_state(self):
+        """Persist one atomic snapshot. Never raises into the meeting flow."""
+        if not self._state_snapshot_enabled or not host_state_resume_enabled():
+            return False
+        try:
+            # Capture and write under the same lock: a later closed snapshot
+            # can never be overwritten by an older payload captured earlier.
+            with self._state_write_lock:
+                payload = self._state_payload()
+                ok = HostStateStore().save(payload)
+            self._last_state_write_at = time.time()
+            return ok
+        except Exception as exc:
+            logger.warning("[HOST] state snapshot failed: %s", exc)
+            return False
+
+    def snapshot_state_soon(self):
+        """Coalesced key-event snapshot; a no-op when the feature is off."""
+        if (self._state_snapshot_enabled and host_state_resume_enabled()
+                and self._state_thread is not None):
+            self._state_wake.set()
+
+    def _start_state_worker(self):
+        if (not self._state_snapshot_enabled or not host_state_resume_enabled()
+                or self._state_thread is not None):
+            return
+        try:
+            # Default 45s is within the 30-60s requirement. The floor of 1s
+            # avoids a misconfigured 0 turning into a tight write loop.
+            interval = max(1.0, _state_setting_float("HOST_STATE_INTERVAL", 45.0))
+            self._state_stop.clear()
+            self._state_wake.set()      # first snapshot right after start
+            self._state_thread = threading.Thread(
+                target=self._state_worker, args=(interval,),
+                name="host-state", daemon=True,
+            )
+            self._state_thread.start()
+        except Exception as exc:
+            # A snapshot helper must never stop the meeting from starting.
+            self._state_thread = None
+            logger.warning("[HOST] state snapshot worker failed: %s", exc)
+
+    def _state_worker(self, interval):
+        while not self._state_stop.is_set():
+            if not host_state_resume_enabled():
+                break
+            woken = self._state_wake.wait(timeout=interval)
+            self._state_wake.clear()
+            if self._state_stop.is_set():
+                break
+            if woken:
+                # Coalesce a burst of finals/actions into one write.
+                gap = STATE_MIN_WRITE_GAP - (time.time() - self._last_state_write_at)
+                if gap > 0 and self._state_stop.wait(gap):
+                    break
+                self._state_wake.clear()
+            self.snapshot_state()
+
+    def _stop_state_worker(self):
+        thread = self._state_thread
+        if thread is None:
+            return
+        self._state_stop.set()
+        self._state_wake.set()
+        if thread is not threading.current_thread():
+            thread.join(timeout=1.0)
+        self._state_thread = None
+
+    def restore_from_snapshot(self):
+        """Apply the last same-meeting snapshot; False if none/stale/ended.
+
+        Validation happens before any field is assigned. The runner catches
+        exceptions and rebuilds a brand-new MeetingHost, so a corrupt file can
+        never leave a half-restored meeting behind.
+        """
+        if not self._state_snapshot_enabled or not host_state_resume_enabled():
+            return False
+        data = HostStateStore().load(self.meeting_id)
+        if not data:
+            return False
+
+        now = time.time()
+        try:
+            current = int(data.get("current"))
+        except (TypeError, ValueError):
+            raise ValueError("snapshot current is invalid")
+        items = []
+        for raw in data.get("agenda") or []:
+            if not isinstance(raw, dict) or not str(raw.get("title") or "").strip():
+                raise ValueError("snapshot agenda item is invalid")
+            try:
+                minutes = int(raw.get("minutes") or 5)
+            except (TypeError, ValueError):
+                raise ValueError("snapshot agenda minutes is invalid")
+            item = _agenda_item(str(raw["title"]).strip(), minutes, raw)
+            status = str(raw.get("status") or "")
+            if status in ("pending", "active", "done", "skipped"):
+                item["status"] = status
+            items.append(item)
+        if not items or not (0 <= current < len(items)):
+            raise ValueError("snapshot agenda/current is out of range")
+        for index, item in enumerate(items):
+            if index == current:
+                item["status"] = "active"
+            elif item.get("status") == "active":
+                item["status"] = "pending"
+
+        transcript = []
+        for raw in data.get("transcript") or []:
+            if not isinstance(raw, dict):
+                continue
+            text = _state_text(raw.get("text"))
+            if not text.strip():
+                continue
+            try:
+                t = round(float(raw.get("t")), 1)
+            except (TypeError, ValueError):
+                t = round(now, 1)
+            transcript.append({"t": t, "text": text})
+        transcript = transcript[-STATE_MAX_TRANSCRIPT:]
+
+        host_log = []
+        for raw in data.get("host_log") or []:
+            if not isinstance(raw, dict):
+                continue
+            entry = {"t": raw.get("t"), "kind": str(raw.get("kind") or "host")}
+            entry["text"] = _state_text(raw.get("text"))
+            if isinstance(raw.get("citations"), list):
+                entry["citations"] = copy.deepcopy(raw["citations"][-10:])
+            host_log.append(entry)
+        host_log = host_log[-STATE_MAX_HOST_LOG:]
+
+        unresolved = data.get("unresolved") if isinstance(data.get("unresolved"), list) else []
+        unresolved = copy.deepcopy([x for x in unresolved
+                                    if isinstance(x, (str, dict))][-20:])
+        citations = data.get("last_citations") if isinstance(data.get("last_citations"), list) else []
+
+        try:
+            started_at = float(data.get("started_at") or 0)
+        except (TypeError, ValueError):
+            started_at = 0.0
+        if not (0 < started_at <= now + 60):
+            started_at = now
+        try:
+            item_started_at = float(data.get("item_started_at") or 0)
+        except (TypeError, ValueError):
+            item_started_at = 0.0
+        if not (0 < item_started_at <= now + 60):
+            item_started_at = now
+        try:
+            turn_id = max(len(transcript), int(data.get("turn_id") or 0))
+        except (TypeError, ValueError):
+            turn_id = len(transcript)
+        try:
+            prompt_count = max(0, int(data.get("prompt_count") or 0))
+        except (TypeError, ValueError):
+            prompt_count = 0
+
+        with self._lock:
+            self.agenda = items
+            self.current = current
+            self.transcript = transcript
+            self.host_log = host_log
+            self.unresolved = unresolved
+            self.last_citations = copy.deepcopy(citations[-10:])
+            self.state = "discussing"
+            self.started_at = started_at
+            self.item_started_at = item_started_at
+            self.closed_at = None
+            self._turn_id = turn_id
+            self.prompt_count = prompt_count
+            self._last_advance_at = now
+            self.last_voice_at = now
+            self.partial = ""
+            self._speaking = False
+            self._speaking_until = 0.0
+            self._closing = False
+            self._muted = bool(data.get("muted"))
+            self._standby = bool(data.get("standby"))
+            self.host_log.append({
+                "t": round(now, 1),
+                "kind": "restore",
+                "text": "（服务重启：已从状态快照恢复本场会议）",
+            })
+        self._refresh_host_scripts()
+        self.run_id = f"{self.meeting_id}:{int(self.started_at or time.time())}"
+        trace.begin_meeting(self.run_id, meeting_id=self.meeting_id,
+                            sessionid=self.sessionid, started_at=self.started_at)
+        self._kb_warm_async()
+        self._start_state_worker()
+        self.snapshot_state_soon()
+        logger.info("[HOST] state restored from snapshot: meeting_id=%s session=%s "
+                    "state=%s current=%d transcript=%d host_log=%d saved_at=%s",
+                    self.meeting_id, self.sessionid, self.state, self.current,
+                    len(transcript), len(host_log), data.get("saved_at_iso"))
+        return True
 
     # ── inputs ────────────────────────────────────────────────
     def on_delta(self, text):
@@ -312,23 +901,56 @@ class MeetingHost:
         with self._lock:
             if self.state in ("closing", "closed"):
                 return
-            self.transcript.append({"t": round(now, 1), "text": text})
+            # turn_id 随转写一起下发：前端做声纹识别后可用它回写数据库里的
+            # minutes_turns.speaker_*，而不是靠时间戳/文本猜测对应哪一句。
+            self._turn_id += 1
+            turn = (self._turn_id, self.current)
+            self.transcript.append({"t": round(now, 1), "text": text,
+                                    "turn_id": str(self._turn_id)})
             self.partial = ""
             self.last_voice_at = now
             was_speaking = self._speaking
-            self._turn_id += 1
-            turn = (self._turn_id, self.current)
             agenda_index = self.current
             agenda_item = (dict(self.agenda[self.current])
                            if 0 <= self.current < len(self.agenda) else {})
             # Persist the accepted final before closing can seal the minutes.
             self._minutes_ingest(turn[0], text, self.transcript[-1]["t"], agenda_index, agenda_item)
         logger.info("[HOST] transcript: %s", text)
+        trace.event("asr_final", turn_id=turn[0], t=now, text=text)
+        trace.set_current_line(None, turn[0])
+        self.snapshot_state_soon()
+
+        # Standby: keep recording the room, but do not auto-answer or act on
+        # voice commands. The operator console still drives advance/close.
+        if self._standby:
+            logger.info("[HOST] standby: record only")
+            return
+
+        operator = self.event.get("operator") or {}
+        wake_required = bool(operator.get("wake_word_required"))
+        allow_voice_advance = bool(operator.get("allow_voice_advance", True))
+        allow_voice_close = bool(operator.get("allow_voice_close", True))
+
+        # A scripted host line that leaks back through ASR (WAV rehearsal) must
+        # not trigger a command. Only active when an event pack has scripts.
+        if (CLOSE_COMMAND.fullmatch(last) or ADVANCE_COMMAND.fullmatch(last)
+                or (parts and STOP_COMMAND.fullmatch(parts[0]))
+                or HANDOFF.fullmatch(last)) and self._looks_like_host_script(text):
+            logger.info("[HOST] ignore scripted host line: %s", text[:60])
+            return
 
         if CLOSE_COMMAND.fullmatch(last):
-            self.close_meeting()
+            if wake_required and not address:
+                return
+            if not allow_voice_close:
+                return
+            self.close_meeting(wait=False)
             return
         if ADVANCE_COMMAND.fullmatch(last):
+            if wake_required and not address:
+                return
+            if not allow_voice_advance:
+                return
             # 重复/误听的口令会直接跳掉一整项：2.5s 内只认第一次。
             if time.time() - self._last_advance_at < 2.5:
                 return
@@ -433,17 +1055,30 @@ class MeetingHost:
                 "text": f"（听到插话，让出话权：{text[:30]}）",
             })
         logger.info("[HOST] yield floor: %s", text)
+        self.snapshot_state_soon()
 
     def _has_floor(self, turn):
         return self.state == "discussing" and turn == (self._turn_id, self.current)
 
-    def speak(self, text, kind="host", interrupt=False, citations=None, turn=None):
+    def speak(self, text, kind="host", interrupt=False, citations=None, turn=None,
+              force=False, display_text=None):
         with self._lock:
             if self._speech_worker_closed:
                 return
+            # Mute drops automatic lines. Manual lines from the operator
+            # console and the closing line are still allowed (the console
+            # shows a warning when it uses this override).
+            if self._muted and not force and kind not in ("manual", "closing"):
+                logger.info("[HOST] muted, drop line (%s): %s", kind, text[:40])
+                return
             if turn is None and kind in ("answer", "time_check", "advance"):
                 turn = (self._turn_id, self.current)
-            self._say_queue.put((text, kind, interrupt, list(citations or []), turn))
+            trace_id = trace.new_line_id(turn[0] if turn else self._turn_id)
+            display = display_text if display_text is not None else text
+            self._say_queue.put((text, display, kind, interrupt, list(citations or []), turn, trace_id))
+            trace.event("host_line_queued", trace_id=trace_id,
+                        turn_id=turn[0] if turn else self._turn_id,
+                        kind=kind, text=text)
 
     def _say_worker(self):
         while True:
@@ -451,15 +1086,31 @@ class MeetingHost:
             if entry is None:
                 self._say_queue.task_done()
                 return
-            text, kind, interrupt, citations, turn = entry
+            if len(entry) >= 7:
+                text, display, kind, interrupt, citations, turn, trace_id = entry[:7]
+            else:
+                # Backward compatibility for tests/tools that queue the old
+                # 5/6-tuple form; display text defaults to the spoken line.
+                text, kind, interrupt, citations, turn = entry[:5]
+                trace_id = entry[5] if len(entry) > 5 else None
+                display = text
+            # A line queued just before mute must not leak after it.
+            if self._muted and kind not in ("manual", "closing"):
+                self._say_queue.task_done()
+                continue
             try:
                 self._speech_stop.clear()
                 if turn:
                     time.sleep(max(0, min(TURN_GAP, self.last_voice_at + TURN_GAP - time.time())))
                 sent = False
+                posted_marked = False
                 deadline = time.time() + SAY_RETRY_SECONDS
                 while True:
                     if turn and not self._has_floor(turn):
+                        break
+                    # Mute may arrive while this entry is between get() and
+                    # the HTTP post; never let an automatic line leak out.
+                    if self._muted and kind not in ("manual", "closing"):
                         break
                     sid = self.sessionid
                     try:
@@ -471,12 +1122,41 @@ class MeetingHost:
                             "type": "echo",
                             "interrupt": bool(interrupt),
                         }
+                        if trace_id:
+                            payload["trace_id"] = trace_id
+                        if turn:
+                            payload["turn_id"] = turn[0]
+                        if FIXED_CACHE_HINT:
+                            # Inert for older avatars; lets the cache match the
+                            # exact opening/closing line. Off by default.
+                            payload["kind"] = kind
                         if TTS_VOICE:
                             payload["tts"] = {"ref_file": TTS_VOICE}
+                        if not posted_marked:
+                            # 记录“请求发出”的时刻：/human 内部是异步 TTS，
+                            # 缓存句可能在 HTTP 返回前就已开始出帧，若在返回
+                            # 后再记，render/首声会早于 posted，延迟变成负数。
+                            trace.event("tts_posted", trace_id=trace_id,
+                                        turn_id=turn[0] if turn else None,
+                                        kind=kind, text=text)
+                            trace.set_current_line(trace_id,
+                                                   turn[0] if turn else None)
+                            posted_marked = True
                         self._post("/human", payload)
+                        if self._muted and kind not in ("manual", "closing"):
+                            # Post-race: stop what just started and do not
+                            # record it as spoken.
+                            try:
+                                self._post("/interrupt_talk", {"sessionid": sid})
+                            except Exception:
+                                pass
+                            sent = False
+                            break
                         sent = True
                         break
                     except SessionUnavailable:
+                        if self._muted and kind not in ("manual", "closing"):
+                            break
                         if time.time() >= deadline:
                             raise
                         time.sleep(0.3)
@@ -487,7 +1167,7 @@ class MeetingHost:
                     self.host_log.append({
                         "t": round(now, 1),
                         "kind": kind,
-                        "text": text,
+                        "text": display,
                         "citations": citations,
                     })
                     if citations:
@@ -497,8 +1177,11 @@ class MeetingHost:
                 if self.floor_v2 and self.floor:
                     # 优先级只供 floor.may_speak 使用，队列仍是 FIFO。
                     self.floor.begin_speech(text, priority=floor_priority(kind))
-                logger.info("[HOST] say(%s): %s", kind, text)
+                logger.info("[HOST] say(%s): %s", kind, display)
+                self.snapshot_state_soon()
                 self._wait_speaking_done(sid)
+                trace.event("speech_done", trace_id=trace_id,
+                            turn_id=turn[0] if turn else None, kind=kind)
             except SessionUnavailable:
                 # 页面一直没接回来：这句不进 host_log，不把没播出的内容记成已说
                 self.error = "画面连接已断开，这句没有播出"
@@ -540,9 +1223,9 @@ class MeetingHost:
                 false_count = 0
             speaking = False
             try:
-                r = requests.post(
-                    SERVER + "/is_speaking",
-                    json={"sessionid": sessionid},
+                r = local_post(
+                    "/is_speaking",
+                    {"sessionid": sessionid},
                     timeout=3,
                 )
                 body = r.json()
@@ -591,7 +1274,7 @@ class MeetingHost:
         return True
 
     def _post(self, path, payload):
-        r = requests.post(SERVER + path, json=payload, timeout=10)
+        r = local_post(path, payload)
         if r.status_code != 200:
             raise RuntimeError(f"{path}: HTTP {r.status_code} {r.text[:200]}")
         try:
@@ -619,6 +1302,137 @@ class MeetingHost:
         except Exception as e:
             logger.exception("[HOST] interrupt failed:")
             self.error = str(e)
+        self.snapshot_state_soon()
+
+    def _silence(self, kind):
+        """Stop current speech and drain the queued automatic lines.
+
+        Every dequeued item gets exactly one task_done(), keeping
+        _finalize_close's unfinished_tasks probe balanced. The None worker
+        sentinel is put back so release_speech_worker is never stranded.
+        """
+        if self.floor_v2 and self.floor:
+            self.floor.cancel_resume()
+        self._speech_stop.set()
+        try:
+            self._post("/interrupt_talk", {"sessionid": self.sessionid})
+        except Exception as e:
+            logger.warning("[HOST] %s interrupt failed: %s", kind, e)
+        drained = 0
+        # Never touch the shutdown sentinel: once the say worker is released,
+        # the queue belongs to the close path, not the live console.
+        if not self._speech_worker_closed:
+            while True:
+                try:
+                    entry = self._say_queue.get_nowait()
+                except queue.Empty:
+                    break
+                try:
+                    self._say_queue.task_done()
+                except ValueError:
+                    pass
+                drained += 1
+        with self._lock:
+            self._speaking = False
+            self._speaking_until = 0.0
+            self.host_log.append({"t": round(time.time(), 1), "kind": kind,
+                                  "text": f"（已停止播报，清掉 {drained} 条排队发言）"})
+        self.snapshot_state_soon()
+        return drained
+
+    def mute(self):
+        """Silence the host: stop the current line and drop queued auto lines.
+
+        Manual lines (kind="manual") and the closing line are still allowed so
+        the operator can intentionally speak a correction; the console labels
+        this as an override.
+        """
+        with self._lock:
+            self._muted = True
+        drained = self._silence("mute")
+        logger.info("[HOST] muted; drained=%d", drained)
+        self.snapshot_state_soon()
+        return {"muted": True, "drained": drained}
+
+    def unmute(self):
+        with self._lock:
+            self._muted = False
+            self.host_log.append({"t": round(time.time(), 1), "kind": "mute",
+                                  "text": "（已恢复播报）"})
+        logger.info("[HOST] unmuted")
+        self.snapshot_state_soon()
+        return {"muted": False}
+
+    def set_standby(self, on=True):
+        """Listen-only mode: record the room, but do not answer or act."""
+        on = bool(on)
+        with self._lock:
+            self._standby = on
+        if on:
+            self._silence("standby")
+        with self._lock:
+            self.host_log.append({"t": round(time.time(), 1), "kind": "standby",
+                                  "text": "（待命：只听不答）" if on else "（已恢复自动应答）"})
+        logger.info("[HOST] standby=%s", on)
+        self.snapshot_state_soon()
+        return {"standby": on}
+
+    def set_event(self, event):
+        with self._lock:
+            self.event = dict(event) if isinstance(event, dict) else {}
+            self._refresh_host_scripts()
+        self.snapshot_state_soon()
+        return self.event
+
+    def jump_to(self, index, speak=True, reason="manual"):
+        try:
+            index = int(index)
+        except (TypeError, ValueError):
+            raise ValueError("index must be an integer")
+        # A long answer must not keep playing after the operator jumps.
+        if self._speaking:
+            self.interrupt()
+        with self._lock:
+            if self.state != "discussing":
+                raise ValueError("meeting is not running")
+            if not (0 <= index < len(self.agenda)):
+                raise ValueError("agenda index out of range")
+            if self.agenda and 0 <= self.current < len(self.agenda):
+                self._minutes_flush("jump", self.current, self.agenda[self.current]["title"])
+            self.current = index
+            for i, item in enumerate(self.agenda):
+                if i < index:
+                    item["status"] = "skipped" if item.get("status") == "skipped" else "done"
+                elif i == index:
+                    item["status"] = "active"
+                else:
+                    item["status"] = "pending"
+            self.item_started_at = time.time()
+            self.prompt_count = 0
+            # Block an immediate ASR "next item" right after a manual jump.
+            self._last_advance_at = time.time()
+            self.host_log.append({"t": round(time.time(), 1), "kind": "jump",
+                                  "text": f"（跳到第{index + 1}项：{self.agenda[index]['title']}）"})
+        if speak:
+            item = self.agenda[index]
+            script = str(item.get("script") or "").strip()
+            line = script or (
+                f"现在进入第{index + 1}项：{item['title']}，预计{item['minutes']}分钟。"
+            )
+            self.speak(line, kind="advance")
+            self._kb_prefetch_async()
+        self.snapshot_state_soon()
+        return self.status()
+
+    def skip_current(self):
+        if not (0 <= self.current < len(self.agenda)):
+            raise ValueError("no current agenda item")
+        with self._lock:
+            self.agenda[self.current]["status"] = "skipped"
+        if self.current + 1 >= len(self.agenda):
+            self.close_meeting(wait=False)
+            return self.status()
+        return self.jump_to(self.current + 1, speak=True, reason="skip")
 
     def time_check(self):
         elapsed = int((time.time() - (self.item_started_at or time.time())) / 60)
@@ -650,15 +1464,26 @@ class MeetingHost:
                 self.item_started_at = time.time()
                 self.prompt_count = 0
         if self.current >= len(self.agenda):
-            self.close_meeting()
+            self.close_meeting(wait=False)
             return
         item = self.agenda[self.current]
-        self.speak(
-            f"{previous}先到这里。接下来进入第{self.current + 1}项：{item['title']}，预计{item['minutes']}分钟。",
-            kind="advance",
-        )
+        script = str(item.get("script") or "").strip()
+        if script:
+            line = script
+        else:
+            speaker = str(item.get("speaker") or "").strip()
+            speaker_title = str(item.get("speaker_title") or "").strip()
+            if speaker:
+                who = (speaker_title + " " if speaker_title else "") + speaker
+                line = (f"{previous}先到这里。下面有请{who}，{item['title']}，"
+                        f"预计{item['minutes']}分钟。")
+            else:
+                line = (f"{previous}先到这里。接下来进入第{self.current + 1}项："
+                        f"{item['title']}，预计{item['minutes']}分钟。")
+        self.speak(line, kind="advance")
         # 后台预取下一项常见问法，命中 answer_with_kb 的 TTL 缓存；失败只 log。
         self._kb_prefetch_async()
+        self.snapshot_state_soon()
 
     # ── KB warm / prefetch（后台执行，失败不影响主持） ──────────
     def _kb_warm_async(self):
@@ -723,7 +1548,9 @@ class MeetingHost:
                 if not prev:
                     continue
                 # Keep fields the editor didn't send (goal/done_when/owner/timebox).
-                for key in ("goal", "done_when", "owner", "timebox_min"):
+                for key in ("goal", "done_when", "owner", "timebox_min",
+                            "id", "speaker", "speaker_title", "script", "cue",
+                            "notes", "type", "start_at"):
                     if key not in item and key in prev:
                         item[key] = prev[key]
                 if prev["status"] in ("done", "skipped"):
@@ -743,6 +1570,7 @@ class MeetingHost:
                     item["status"] = "done"
             active_changed = active_title != new_items[active_idx]["title"]
             self.agenda = new_items
+            self._refresh_host_scripts()
             self.current = active_idx
             if active_changed or not self.item_started_at:
                 self.item_started_at = time.time()
@@ -754,19 +1582,114 @@ class MeetingHost:
                 "text": f"议程已调整为 {len(new_items)} 项，当前：{new_items[active_idx]['title']}",
             })
             logger.info("[HOST] agenda updated: %d items, current=%d", len(new_items), active_idx)
+        self.snapshot_state_soon()
         return self.status()
 
+    def draft_answer(self, question):
+        """Generate a Q&A draft without speaking.
+
+        Used by the conference Q&A console: the operator reviews/edits the
+        text and only then calls speak(). Never queues audio here.
+        """
+        question = str(question or "").strip()
+        if not question:
+            raise ValueError("question is required")
+        if self.state != "discussing":
+            raise ValueError("meeting is not running")
+        text, citations = self._make_answer(question)
+        return {"text": text, "citations": citations}
+
     def answer_question(self, question, turn=None):
+        if self._muted or self._standby:
+            return
         if turn is not None and not self._has_floor(turn):
             return
         text, citations = self._make_answer(question)
+        speech, display = speech_first_text(text, self._rewrite_for_speech)
         if turn is None:
-            self.speak(text, kind="answer", citations=citations)
+            self.speak(speech, kind="answer", citations=citations, display_text=display)
         elif self._has_floor(turn):
-            self.speak(text, kind="answer", citations=citations, turn=turn)
+            self.speak(speech, kind="answer", citations=citations, turn=turn, display_text=display)
+
+    def _rewrite_for_speech(self, text):
+        """LLM rewrite for structured display text; only called when needed."""
+        key = hashlib.sha1((text or "").encode("utf-8")).hexdigest()
+        cached = self._speech_rewrite_cache.get(key)
+        if cached is not None:
+            return cached
+        client = OpenAI(api_key="not-needed", base_url=LLM_BASE, timeout=6.0, max_retries=0)
+        kwargs = {}
+        extra = thinking_off_extra_body()
+        if extra:
+            kwargs["extra_body"] = extra
+        resp = client.chat.completions.create(
+            model=LLM_MODEL,
+            messages=[
+                {"role": "system", "content": "你是会议 AI 主持鲲语。把给定的结构化内容改写成可直接朗读的中文口语：保留全部关键信息，用一到两句连贯的话；禁止标题、列表、表格、代码、Markdown、emoji、括号注释和流程图；不超过150字。只输出改写后的口语。"},
+                {"role": "user", "content": text},
+            ],
+            max_tokens=180,
+            temperature=0,
+            **kwargs,
+        )
+        out = (resp.choices[0].message.content or "").strip()
+        if len(self._speech_rewrite_cache) >= 200:
+            self._speech_rewrite_cache.pop(next(iter(self._speech_rewrite_cache)))
+        self._speech_rewrite_cache[key] = out
+        logger.info("[HOST] speech rewrite: %d -> %d chars", len(text or ""), len(out))
+        return out
+
+    def _qa_config(self):
+        qa = self.event.get("qa") if isinstance(self.event, dict) else {}
+        return qa if isinstance(qa, dict) else {}
+
+    def _faq_answer(self, question):
+        """Pre-approved FAQ: exact/normalized match, no LLM involved."""
+        qa = self._qa_config()
+        items = qa.get("faq")
+        if not isinstance(items, list):
+            return None
+
+        def norm(value):
+            return re.sub(r"[^\w一-鿿]", "", str(value or "").lower())
+
+        asked = norm(question)
+        if not asked:
+            return None
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            q = norm(item.get("q"))
+            answer = str(item.get("a") or "").strip()
+            if not q or not answer:
+                continue
+            if asked == q or (len(q) >= 4 and q in asked):
+                return answer
+        return None
+
+    def _sensitive_question(self, question):
+        qa = self._qa_config()
+        topics = qa.get("sensitive_topics")
+        if not isinstance(topics, list):
+            return False
+        text = str(question or "")
+        return any(str(topic).strip() and str(topic).strip() in text
+                   for topic in topics)
 
     def _make_answer(self, question):
-        context = "\n".join(f"- {x['text']}" for x in self.transcript[-10:])
+        qa = self._qa_config()
+        faq = self._faq_answer(question)
+        if faq:
+            return faq, []
+        if self._sensitive_question(question):
+            return "这个问题涉及敏感信息，建议由主持人或相关负责人现场回答。", []
+        strict = str(qa.get("mode") or "").strip().lower() == "strict"
+        try:
+            turns = max(1, min(2000, int(os.getenv("HOST_QA_CONTEXT_TURNS", "10"))))
+        except ValueError:
+            turns = 10
+        context = "\n".join(f"- {x['text']}" for x in self.transcript[-turns:])
+        context = truncate_context(context, qa_context_limit())
         if self.kb and answer_with_kb:
             try:
                 result = answer_with_kb(
@@ -782,12 +1705,21 @@ class MeetingHost:
                             "question": question,
                             "reason": result.error or "no_evidence",
                         })
+                    if strict:
+                        # 大会模式：资料里没有就明确说没有，不用常识补答。
+                        return result.text, []
                     logger.info("[HOST] KB refused, fallback to common-sense answer")
                 else:
                     return result.text, result.citations
             except Exception:
                 logger.exception("[HOST] KB answer failed, falling back to transcript:")
                 self.kb_error = "知识库回答失败，已退回会议记录模式"
+                if strict:
+                    return "这个问题我先记下来，会后确认。", []
+        if strict:
+            # No KB at all / KB path unavailable: never fall back to common
+            # sense on a public stage.
+            return "这个问题我先记下来，会后确认。", []
         try:
             client = OpenAI(api_key="not-needed", base_url=LLM_BASE, timeout=20.0, max_retries=1)
             kwargs = {}
@@ -797,13 +1729,21 @@ class MeetingHost:
             resp = client.chat.completions.create(
                 model=LLM_MODEL,
                 messages=[
-                    {"role": "system", "content": "你是会议 AI 主持鲲语。优先根据会议记录回答，用简短、口语化的中文，先给结论，不超过80字；如果记录里没有相关信息，就基于常识给一句简短判断，并说明这是常识判断，不要编造具体事实或数字。"},
+                    {"role": "system", "content": "你是会议 AI 主持鲲语。只输出一句不超过30字的中文口语回答，只给结论；禁止markdown、分点、编号、括号、推理、流程图、表格、代码块和ASCII图形；需要讲结构时用一句口语概括。优先依据记录；记录没有的，先说“记录里未提及”，再说“这是常识判断”。不要编造具体事实或数字。"},
                     {"role": "user", "content": f"会议记录：\n{truncate_context(context)}\n\n问题：{question}"},
                 ],
-                max_tokens=160,
+                max_tokens=64,
+                temperature=0,
+                stop=["。", "\n"],
                 **kwargs,
             )
             answer = (resp.choices[0].message.content or "").strip()
+            answer = re.sub(r"^\s*\*\*结论[：:]\*\*\s*", "", answer)
+            answer = answer.replace("**", "").strip()
+            if ("未提及" in answer or "没有" in answer) and "常识" not in answer:
+                answer = answer.rstrip("。") + "，这是常识判断"
+            if answer and not re.search(r"[。！？!?]$", answer):
+                answer += "。"
             if not answer:
                 answer = "这个问题我先记下来，会后确认。"
         except Exception as e:
@@ -812,22 +1752,93 @@ class MeetingHost:
             answer = "这个问题我先记下来，会后确认。"
         return answer, []
 
-    def close_meeting(self):
+    def close_meeting(self, wait=True, timeout=CLOSE_SETTLE_TIMEOUT):
+        # 一次性闸门：只有在这里消费 _closing；收尾的写纪要/置 closed 由
+        # _finalize_close 在队列落定后完成（同一把 _finalize_lock 兜住并发）。
         with self._lock:
             if self._closing or self.state == "closed":
+                finalize = False
+            else:
+                self._closing = True
+                self.state = "closing"
+                finalize = True
+                if self.agenda and 0 <= self.current < len(self.agenda):
+                    if self.agenda[self.current].get("status") != "skipped":
+                        self.agenda[self.current]["status"] = "done"
+                    for item in self.agenda[self.current + 1:]:
+                        item["status"] = "skipped"
+        if finalize:
+            self.snapshot_state_soon()
+        if not finalize:
+            if wait:
+                # 另一个调用者正在收尾：等它落定，但绝不在持 _lock 时等待。
+                self._await_close_settled(timeout)
+            return
+        closing = str(self.event.get("closing") or "").strip()
+        if closing:
+            # A stage closing script can be much longer than the legacy short
+            # line; do not write minutes while it is still playing. ~4 chars/s
+            # plus 10s headroom, capped at 120s. Default meetings keep 30s.
+            timeout = max(timeout, min(120.0, len(closing) / 4.0 + 10.0))
+        # Long-batch minutes: start the final extraction while the closing
+        # line is playing, so "结束并出纪要" does not wait for it afterwards.
+        engine = getattr(self, "minutes_engine", None)
+        if engine is not None and hasattr(engine, "flush_item") and self.agenda:
+            index = self.current
+            if not 0 <= index < len(self.agenda):
+                index = len(self.agenda) - 1
+            self._minutes_flush("closing", index, self.agenda[index]["title"],
+                                wait=False)
+        self.speak(
+            closing or "今天的会议到这里，我是鲲语，已经把结论和待办整理到纪要里。散会。",
+            kind="closing",
+        )
+        if wait:
+            self._finalize_close(timeout)
+        else:
+            # ASR final 线程触发的 close 不能阻塞收尾语播放：后台线程兜住。
+            threading.Thread(
+                target=self._finalize_close,
+                args=(timeout,),
+                name="host-close-finalize",
+                daemon=True,
+            ).start()
+
+    def _await_close_settled(self, timeout):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            with self._lock:
+                if self._close_finalized:
+                    return
+            time.sleep(0.05)
+
+    def _finalize_close(self, timeout=CLOSE_SETTLE_TIMEOUT):
+        # 在收尾语播完（队列空 + 不再说话）后，才写纪要并置 closed。
+        # 等待期间不持 _lock；写盘/置状态用 _finalize_lock 串行化，
+        # 保证 close_meeting 与 stop() 并发时只写一份纪要。
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            queue_empty = self._say_queue.unfinished_tasks == 0
+            speaking = self.is_speaking()
+            if queue_empty and not speaking:
+                break
+            time.sleep(0.1)
+        else:
+            logger.warning("[HOST] closing speech not settled within %.1fs; closing anyway", timeout)
+        with self._finalize_lock:
+            if self._close_finalized:
                 return
-            self._closing = True
-            self.state = "closing"
-            if self.agenda and 0 <= self.current < len(self.agenda):
-                self.agenda[self.current]["status"] = "done"
-                for item in self.agenda[self.current + 1:]:
-                    item["status"] = "skipped"
-        self.speak("今天的会议到这里，我是鲲语，已经把结论和待办整理到纪要里。散会。", kind="closing")
-        with self._lock:
-            self.closed_at = datetime.now().isoformat(timespec="seconds")
-        self.write_minutes()
-        with self._lock:
-            self.state = "closed"
+            self._close_finalized = True
+            with self._lock:
+                self.closed_at = datetime.now().isoformat(timespec="seconds")
+            self.write_minutes()
+            with self._lock:
+                self.state = "closed"
+                self._closing = False
+            # A closed snapshot can never be resumed; keep it for audit and
+            # stop the writer so no later periodic write can resurrect it.
+            self.snapshot_state()
+            self._stop_state_worker()
 
     def _legacy_minutes_sections(self):
         agenda_lines = []
@@ -885,12 +1896,14 @@ class MeetingHost:
             "gap_lines": gap_lines,
         }
 
-    def write_minutes(self):
-        # stop() 会在 close_meeting() 之后再写一次；已 closed 且文件存在就跳过，
-        # 避免同一次收尾重复 finalize/写盘（内容相同但会多打 LLM/IO）。
-        if getattr(self, "state", "") == "closed" and self.minutes_path and Path(self.minutes_path).exists():
-            logger.info("[HOST] minutes already written, skip duplicate: %s", self.minutes_path)
-            return
+    def write_minutes(self, force=False):
+        # 一次性守卫：不依赖文件是否存在，同一场会议只写一份纪要。
+        if not force:
+            with self._finalize_lock:
+                if self._minutes_written:
+                    logger.info("[HOST] minutes already written, skip duplicate: %s", self.minutes_path)
+                    return
+                self._minutes_written = True
         sections = self._legacy_minutes_sections()
         engine = getattr(self, "minutes_engine", None)
         if engine:
@@ -954,6 +1967,7 @@ class MeetingHost:
         """页面刷新后把进行中的会议绑到新建立的 WebRTC 会话。"""
         with self._lock:
             self.sessionid = sessionid
+        self.snapshot_state_soon()
 
     def status(self):
         kb_status = None
@@ -964,10 +1978,21 @@ class MeetingHost:
                 kb_status = {"ready": False, "error": str(exc)[:200]}
         elif self.kb_error:
             kb_status = {"ready": False, "error": self.kb_error}
+        now = time.time()
         with self._lock:
+            item = (self.agenda[self.current]
+                    if 0 <= self.current < len(self.agenda) else None)
+            elapsed = 0
+            if item and self.item_started_at and self.state in ("discussing", "closing"):
+                elapsed = int(now - self.item_started_at)
+            remaining = (int(item.get("minutes", 0) * 60 - elapsed) if item else None)
+            next_item = (self.agenda[self.current + 1]
+                         if 0 <= self.current + 1 < len(self.agenda) else None)
             return {
                 "sessionid": self.sessionid,
                 "meeting_id": self.meeting_id,
+                "meeting_key": self._meeting_key(),
+                "run_id": self.run_id,
                 "state": self.state,
                 "current": self.current,
                 "agenda": [dict(x) for x in self.agenda],
@@ -982,4 +2007,18 @@ class MeetingHost:
                 "last_citations": self.last_citations,
                 "unresolved": self.unresolved[-20:],
                 "kb": kb_status,
+                # Conference console fields (additive; legacy callers ignore
+                # unknown keys).
+                "event_id": str(self.event.get("id") or ""),
+                "event_title": str(self.event.get("title") or ""),
+                "muted": self._muted,
+                "standby": self._standby,
+                "item_started_at": self.item_started_at,
+                "item_elapsed_sec": elapsed,
+                "item_remaining_sec": remaining,
+                "next_title": next_item.get("title") if next_item else None,
+                "next": ({"index": self.current + 1,
+                          "title": next_item.get("title"),
+                          "minutes": next_item.get("minutes")}
+                         if next_item else None),
             }

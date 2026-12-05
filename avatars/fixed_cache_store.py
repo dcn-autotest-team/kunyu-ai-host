@@ -1,0 +1,310 @@
+"""Fixed-line A/V cache: key scheme, atomic store, validation, LRU prune.
+
+Adapted from ``optimization/architecture/cache_store.py`` for the shipped app.
+Standalone (no LiveTalking imports) so it can be unit-tested and reused by
+``fixed_cache_build.py`` / ``fixed_cache_player.py``.
+
+Layout (runtime data, excluded from git sync):
+
+    meeting_host/cache/
+      clips/<avatar_id>/<key20>/
+        meta.json      # schema, text hash, voice/avatar, durations, checksums
+        audio16k.wav   # exactly the PCM sent to /render (16k mono PCM16)
+        video.mp4      # production /render output (25fps, 1280x698)
+      .lock            # fcntl lock for write/prune (cache_dir only)
+
+The key covers kind + normalized text + avatar + voice + TTS engine + pipeline
+version, so a voice/avatar/pipeline change can never serve a stale clip.
+"""
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import os
+import shutil
+import tempfile
+import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Optional
+
+import numpy as np
+import soundfile as sf
+
+SCHEMA = 1
+PIPELINE_VERSION = os.getenv("HOST_FIXED_CACHE_PIPELINE", "fixed-v1")
+SAMPLE_RATE = 16000
+FPS = 25
+CHUNK = 320  # 20 ms @16k, same as BaseAvatar/opt.fps=50
+
+
+def normalize_text(text: str) -> str:
+    """TTS-visible text normalized for hashing only (not for synthesis)."""
+    return " ".join((text or "").split()).strip()
+
+
+def text_sha256(text: str) -> str:
+    return hashlib.sha256(normalize_text(text).encode("utf-8")).hexdigest()
+
+
+def clip_key(*, kind: str, text: str, avatar_id: str, voice: str,
+             tts_engine: str = "omnitts", pipeline: str = PIPELINE_VERSION) -> str:
+    payload = {
+        "schema": SCHEMA,
+        "pipeline": pipeline,
+        "kind": kind,
+        "text": normalize_text(text),
+        "avatar_id": avatar_id,
+        "voice": voice,
+        "tts_engine": tts_engine,
+        "sample_rate": SAMPLE_RATE,
+        "fps": FPS,
+    }
+    blob = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(blob).hexdigest()[:20]
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+@dataclass(frozen=True)
+class ClipMeta:
+    schema: int
+    pipeline: str
+    key: str
+    kind: str
+    text: str
+    text_sha256: str
+    avatar_id: str
+    voice: str
+    tts_engine: str
+    sample_rate: int
+    fps: int
+    audio_samples: int
+    audio_sec: float
+    frames: int
+    width: int
+    height: int
+    audio_sha256: str
+    video_sha256: str
+    built_at: float
+    build_ms: dict
+    source_wav: Optional[str] = None
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "ClipMeta":
+        known = {f for f in cls.__dataclass_fields__}  # type: ignore[attr-defined]
+        return cls(**{k: v for k, v in d.items() if k in known})
+
+    def frames_expected(self) -> int:
+        return max(1, int(self.audio_sec * self.fps))
+
+    def duration_error_frames(self) -> float:
+        """How far the MP4 frame count is from the audio duration (in frames)."""
+        return abs(self.frames - self.frames_expected())
+
+
+@dataclass(frozen=True)
+class CachedClip:
+    meta: ClipMeta
+    dir: Path
+
+    @property
+    def audio_path(self) -> Path:
+        return self.dir / "audio16k.wav"
+
+    @property
+    def video_path(self) -> Path:
+        return self.dir / "video.mp4"
+
+    def read_audio(self) -> np.ndarray:
+        """float32 mono 16k samples; no resampling (build guarantees 16k)."""
+        data, sr = sf.read(str(self.audio_path), dtype="float32", always_2d=False)
+        if data.ndim > 1:
+            data = data[:, 0]
+        if sr != SAMPLE_RATE:
+            raise ValueError(f"cache audio sample rate {sr} != {SAMPLE_RATE}")
+        return np.asarray(data, dtype=np.float32)
+
+    def open_video(self):
+        """Return an open PyAV container for the cached MP4."""
+        import av
+        return av.open(str(self.video_path))
+
+
+class ClipStore:
+    def __init__(self, root=None, *, pipeline: str = PIPELINE_VERSION):
+        self.root = Path(root or os.getenv("HOST_FIXED_CACHE_DIR", "meeting_host/cache"))
+        self.pipeline = pipeline
+
+    # ── paths ────────────────────────────────────────────────
+    def path_for(self, avatar_id: str, key: str) -> Path:
+        return self.root / "clips" / avatar_id / key
+
+    def _lock(self):
+        self.root.mkdir(parents=True, exist_ok=True)
+        fh = open(self.root / ".lock", "a+")
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        return fh
+
+    # ── lookup ───────────────────────────────────────────────
+    def lookup(self, *, kind: str, text: str, avatar_id: str, voice: str,
+               tts_engine: str = "omnitts",
+               check_video: bool = False) -> Optional[CachedClip]:
+        key = clip_key(kind=kind, text=text, avatar_id=avatar_id, voice=voice,
+                       tts_engine=tts_engine, pipeline=self.pipeline)
+        d = self.path_for(avatar_id, key)
+        meta_path = d / "meta.json"
+        if not meta_path.is_file():
+            return None
+        try:
+            meta = ClipMeta.from_dict(json.loads(meta_path.read_text("utf-8")))
+            clip = CachedClip(meta=meta, dir=d)
+            if (meta.schema != SCHEMA or meta.pipeline != self.pipeline
+                    or meta.key != key or meta.kind != kind
+                    or meta.avatar_id != avatar_id or meta.voice != voice
+                    or meta.tts_engine != tts_engine
+                    or meta.sample_rate != SAMPLE_RATE or meta.fps != FPS
+                    or meta.text_sha256 != text_sha256(text)):
+                return None
+            if not clip.audio_path.is_file() or not clip.video_path.is_file():
+                return None
+            if clip.audio_path.stat().st_size == 0 or clip.video_path.stat().st_size == 0:
+                return None
+            if meta.duration_error_frames() > 1.5:
+                return None
+            if check_video and not self._video_ok(clip):
+                return None
+            return clip
+        except Exception:
+            return None
+
+    @staticmethod
+    def _video_ok(clip: CachedClip) -> bool:
+        try:
+            import av
+            with av.open(str(clip.video_path)) as c:
+                stream = c.streams.video[0]
+                frame = next(iter(c.decode(stream)))
+                return frame is not None and frame.width > 0
+        except Exception:
+            return False
+
+    # ── write ────────────────────────────────────────────────
+    def write(self, *, kind: str, text: str, avatar_id: str, voice: str,
+              audio16k: np.ndarray, mp4_bytes: bytes, tts_engine: str = "omnitts",
+              build_ms: Optional[dict] = None, source_wav: Optional[str] = None,
+              force: bool = False, verify_video: bool = True) -> CachedClip:
+        key = clip_key(kind=kind, text=text, avatar_id=avatar_id, voice=voice,
+                       tts_engine=tts_engine, pipeline=self.pipeline)
+        final_dir = self.path_for(avatar_id, key)
+        if final_dir.exists() and not force:
+            existing = self.lookup(kind=kind, text=text, avatar_id=avatar_id,
+                                   voice=voice, tts_engine=tts_engine,
+                                   check_video=verify_video)
+            if existing is not None:
+                return existing
+        audio16k = np.asarray(audio16k, dtype=np.float32).reshape(-1)
+        if audio16k.size < int(0.2 * SAMPLE_RATE):
+            raise ValueError("cache clip audio < 0.2s; render API would reject it")
+
+        avatar_dir = self.path_for(avatar_id, "")
+        avatar_dir.mkdir(parents=True, exist_ok=True)
+        tmp_dir = Path(tempfile.mkdtemp(prefix=f".{key}.tmp-", dir=str(avatar_dir)))
+        try:
+            audio_path = tmp_dir / "audio16k.wav"
+            sf.write(str(audio_path), audio16k, SAMPLE_RATE, subtype="PCM_16")
+            video_path = tmp_dir / "video.mp4"
+            video_path.write_bytes(mp4_bytes)
+
+            frames, width, height = (self._probe_video(video_path)
+                                      if verify_video else (0, 0, 0))
+            meta = ClipMeta(
+                schema=SCHEMA, pipeline=self.pipeline, key=key, kind=kind,
+                text=normalize_text(text), text_sha256=text_sha256(text),
+                avatar_id=avatar_id, voice=voice, tts_engine=tts_engine,
+                sample_rate=SAMPLE_RATE, fps=FPS, audio_samples=int(audio16k.size),
+                audio_sec=round(audio16k.size / SAMPLE_RATE, 3), frames=frames,
+                width=width, height=height,
+                audio_sha256=_sha256_file(audio_path),
+                video_sha256=_sha256_file(video_path),
+                built_at=time.time(), build_ms=dict(build_ms or {}),
+                source_wav=source_wav,
+            )
+            (tmp_dir / "meta.json").write_text(
+                json.dumps(meta.to_dict(), ensure_ascii=False, indent=2), "utf-8")
+            with self._lock():
+                final_dir.parent.mkdir(parents=True, exist_ok=True)
+                if final_dir.exists():
+                    if not force:
+                        shutil.rmtree(tmp_dir, ignore_errors=True)
+                        existing = self.lookup(kind=kind, text=text,
+                                               avatar_id=avatar_id, voice=voice,
+                                               tts_engine=tts_engine)
+                        if existing is None:
+                            raise RuntimeError("cache dir appeared concurrently but is invalid")
+                        return existing
+                    shutil.rmtree(final_dir, ignore_errors=True)
+                os.replace(tmp_dir, final_dir)
+            return CachedClip(meta=meta, dir=final_dir)
+        finally:
+            if tmp_dir.exists():
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    @staticmethod
+    def _probe_video(path: Path):
+        import av
+        frames = 0
+        width = height = 0
+        with av.open(str(path)) as c:
+            stream = c.streams.video[0]
+            width, height = stream.codec_context.width, stream.codec_context.height
+            for frame in c.decode(stream):
+                if frames == 0:
+                    width, height = frame.width, frame.height
+                frames += 1
+        if frames == 0:
+            raise ValueError("render returned a video with zero frames")
+        return frames, width, height
+
+    # ── maintenance ──────────────────────────────────────────
+    def clips(self):
+        base = self.root / "clips"
+        if not base.is_dir():
+            return
+        for avatar_dir in base.iterdir():
+            if not avatar_dir.is_dir():
+                continue
+            for d in avatar_dir.iterdir():
+                if d.is_dir() and (d / "meta.json").is_file():
+                    yield d
+
+    def stats(self) -> dict:
+        items = []
+        for d in self.clips():
+            size = sum(p.stat().st_size for p in d.iterdir() if p.is_file())
+            items.append({"dir": str(d), "bytes": size,
+                          "mtime": (d / "meta.json").stat().st_mtime})
+        return {"root": str(self.root), "clips": len(items),
+                "bytes": sum(i["bytes"] for i in items), "items": items}
+
+    def prune(self, max_bytes: int = 200 << 20, max_clips: int = 32) -> dict:
+        """Drop oldest clips (by meta.json mtime) until both caps hold."""
+        with self._lock():
+            entries = sorted(self.stats()["items"], key=lambda i: i["mtime"])
+            removed, total = [], sum(e["bytes"] for e in entries)
+            while entries and (total > max_bytes or len(entries) > max_clips):
+                victim = entries.pop(0)
+                shutil.rmtree(victim["dir"], ignore_errors=True)
+                removed.append(victim["dir"])
+                total -= victim["bytes"]
+            return {"removed": removed, "remaining": len(entries), "bytes": total}

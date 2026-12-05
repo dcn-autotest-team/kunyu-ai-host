@@ -5,10 +5,9 @@ import time
 from pathlib import Path
 
 import numpy as np
-import requests
 
 from host.audio_capture import LoopbackCapture, MicrophoneCapture, WavFeeder, list_input_devices
-from host.brain import MeetingHost, SERVER
+from host.brain import MeetingHost, host_state_resume_enabled, local_post
 from host.sensetime_asr import RealtimeASR
 from utils.logger import logger
 
@@ -35,6 +34,9 @@ def latest_minutes_path():
 
 
 def _asr_class():
+    if ASR_BACKEND in ("qwen3", "qwen", "8001"):
+        from host.qwen_asr import QwenASR
+        return QwenASR
     if ASR_BACKEND in ("kuntai", "150", "sherpa"):
         from host.failover_asr import FailoverASR
         return FailoverASR
@@ -53,19 +55,30 @@ class HostRunner:
         self.started_at = None
         self.error = None
         self.tts_plugin = None
+        # 停顿探针（语音打断）：默认 None；只有 BARGEIN_ENABLE=1 且 mode=mic
+        # 才在 _start_input 里创建。关闭时这里只是一次属性赋值，不建线程、
+        # 不 import bargein、不产生日志，_gated_frame 也走原来的置零路径。
+        self.bargein = None
+        # 台架/非 WebRTC 输出的播报能量注入：返回 (rms, monotonic_ts)。
+        self._playback_provider = None
         self._lock = threading.Lock()
+
+    def set_playback_provider(self, provider):
+        """测试/替身输出注入“当前播报 RMS”；生产默认从 WebRTC 输出读取。"""
+        self._playback_provider = provider
 
     def set_tts_plugin(self, name):
         """主 TTS 插件名（app.py 启动时写入），用于 /api/host/status 如实上报。"""
         self.tts_plugin = (name or "").strip().lower() or None
 
     def start(self, sessionid, agenda=None, mode="loopback", wav_path=None, device=None,
-              meeting_id=None, *, new_only=False, capture="server"):
+              meeting_id=None, *, new_only=False, capture="server", event=None,
+              start_at=0):
         with self._lock:
             if mode not in (None, "loopback", "mic", "wav"):
                 raise ValueError("mode must be loopback, mic or wav")
-            if capture not in ("server", "browser", None):
-                raise ValueError("capture must be server or browser")
+            if capture not in ("server", "browser", "app", "none", None):
+                raise ValueError("capture must be server, browser, app or none")
             capture = capture or "server"
             if self._meeting_live():
                 if new_only:
@@ -84,12 +97,29 @@ class HostRunner:
             if not self._session_exists(sessionid):
                 raise ValueError("sessionid not found; connect the web page first")
 
-            brain = MeetingHost(sessionid, agenda, meeting_id=meeting_id)
+            brain = MeetingHost(sessionid, agenda, meeting_id=meeting_id,
+                                event=event, start_at=start_at)
+            # WAV rehearsal is a brand-new run; it must never overwrite the
+            # snapshot of the real meeting that happens to share meeting_id.
+            if new_only:
+                brain._state_snapshot_enabled = False
             self.brain = brain
+            restored = False
+            if not new_only and host_state_resume_enabled():
+                try:
+                    restored = brain.restore_from_snapshot()
+                except Exception:
+                    logger.exception("[HOST] state restore failed; starting a new meeting")
+                    brain.release_speech_worker()
+                    brain = MeetingHost(sessionid, agenda, meeting_id=meeting_id,
+                                        event=event, start_at=start_at)
+                    self.brain = brain
+                    restored = False
             try:
                 self._start_input(mode, wav_path, device, defer_wav=(mode == "wav"),
                                   capture=capture)
-                brain.start()
+                if not restored:
+                    brain.start()
             except Exception:
                 # 收音没起来就不留一个空 brain，避免下次 start 把空会议写出纪要
                 self._stop_input()
@@ -100,7 +130,12 @@ class HostRunner:
                 # 试跑录音等开场白播完再喂：否则录音前几秒会被“主持人说话时静音”的门吞掉
                 threading.Thread(target=self._start_wav_after_opening, args=(self.source, brain),
                                  name="wav-delay", daemon=True).start()
-            self.started_at = time.time()
+            self.started_at = (brain.started_at if restored and brain.started_at
+                               else time.time())
+            if restored:
+                logger.info("[HOST] runner restored meeting_id=%s session=%s "
+                            "transcript=%d", brain.meeting_id, sessionid,
+                            len(brain.transcript))
             logger.info("[HOST] runner started mode=%s session=%s", mode, sessionid)
             return self.status()
 
@@ -169,6 +204,16 @@ class HostRunner:
         if not self.brain:
             raise RuntimeError("host brain is not running")
         self.mode = mode
+        if capture == "none":
+            # 仅播放：不连 ASR、不打开任何音频设备；会议主持词照常走 TTS/数字人。
+            from host.audio_capture import SilentSource
+            self.asr = None
+            self.bargein = None
+            self.source = SilentSource()
+            self.source.start()
+            self.device = None
+            logger.info("[HOST] playback-only input (no audio capture)")
+            return
         asr_cls = _asr_class()
         self.asr = asr_cls(
             on_final=self.brain.on_final,
@@ -191,16 +236,18 @@ class HostRunner:
                 raise RuntimeError("录音文件不存在：%s" % wav_path)
             self.source = WavFeeder(wav_path, on_frame)
             self.wav_path = wav_path
-        elif capture == "browser":
-            # 浏览器采集：页面经 /api/host/audio 推 PCM；host 上没有音频设备也能跑
+        elif capture in ("browser", "app"):
+            # 浏览器/外挂程序采集：页面或外挂程序经 /api/host/audio 推 PCM；
+            # host 上没有音频设备也能跑，会话与健康检查语义完全一致。
             from host.audio_capture import ClientAudioSource
             self.source = ClientAudioSource(on_frame)
         elif mode == "mic":
             self.source = MicrophoneCapture(on_frame, device=device)
         else:
             self.source = LoopbackCapture(on_frame, device=device)
-        if capture == "browser" and mode != "wav":
-            # 浏览器采集不等“1 秒内有帧”：连接由页面建立，WS 接入后 running 才为真
+        if capture in ("browser", "app") and mode != "wav":
+            # 浏览器/外挂采集不等“1 秒内有帧”：连接由页面/外挂程序建立，
+            # WS 接入后 running 才为真
             self.source.start()
         elif not (mode == "wav" and defer_wav):
             self.source.start()
@@ -218,6 +265,106 @@ class HostRunner:
         if mode == "wav":
             threading.Thread(target=self._watch_wav, args=(self.source, self.asr), name="wav-watch", daemon=True).start()
         self.device = None if device in ("", None) else str(device)
+        self._setup_bargein(mode)
+
+    # ── pause-probe barge-in ──────────────────────────────────
+    @staticmethod
+    def _bargein_switch_on():
+        for name in ("BARGEIN_ENABLE", "BARGERIN_ENABLE"):
+            value = (os.getenv(name) or "").strip().lower()
+            if value in ("1", "true", "yes", "on"):
+                return True
+        return False
+
+    def _avatar_output(self):
+        """当前会议会话的输出对象（WebRTCOutput）；拿不到就 fail-safe。"""
+        brain = self.brain
+        if not brain:
+            return None
+        try:
+            from server.session_manager import session_manager
+            avatar = session_manager.get_session(brain.sessionid)
+        except Exception:
+            return None
+        return getattr(avatar, "output", None) if avatar is not None else None
+
+    def _playback_level(self):
+        """当前播报 RMS：优先注入 provider，其次输出组件上报，再其次调试常量。"""
+        provider = self._playback_provider
+        if provider is not None:
+            try:
+                return provider()
+            except Exception:
+                return None
+        fixed = (os.getenv("BARGEIN_PLAYBACK_RMS") or "").strip()
+        if fixed:
+            try:
+                value = float(fixed)
+                if value > 0:
+                    return value, time.monotonic()
+            except ValueError:
+                pass
+        output = self._avatar_output()
+        level = getattr(output, "playback_level", None) if output is not None else None
+        if not callable(level):
+            return None
+        try:
+            return level()
+        except Exception:
+            return None
+
+    def _duck_output(self, ms):
+        output = self._avatar_output()
+        duck = getattr(output, "duck", None) if output is not None else None
+        if not callable(duck):
+            return False
+        try:
+            return bool(duck(ms))
+        except Exception:
+            logger.exception("[BARGEIN] output duck failed:")
+            return False
+
+    def _setup_bargein(self, mode=None):
+        self.bargein = None
+        if (mode or self.mode) != "mic" or not self._bargein_switch_on():
+            return
+        try:
+            from host.bargein import BargeInConfig, PauseProbe
+            config = BargeInConfig.from_env()
+            if not config.enabled or self.asr is None or self.brain is None:
+                return
+            brain = self.brain
+            probe = PauseProbe(
+                config=config,
+                playback_level=self._playback_level,
+                duck=self._duck_output,
+                interrupt=lambda: self._schedule_bargein_interrupt(brain),
+            )
+            self.bargein = probe
+            logger.info(
+                "[BARGEIN] pause-probe armed trigger=%.0fms duck=%.0fms floor=%.3f",
+                config.trigger_ms, config.duck_ms, config.voice_floor,
+            )
+        except Exception:
+            self.bargein = None
+            logger.exception("[BARGEIN] setup failed; stay on baseline gate")
+
+    def _schedule_bargein_interrupt(self, brain):
+        # brain.interrupt() 会发 HTTP；不能在采集线程里阻塞，否则麦克风帧积压。
+        if brain is None:
+            return
+        threading.Thread(
+            target=self._bargein_interrupt_worker, args=(brain,),
+            name="host-bargein", daemon=True,
+        ).start()
+
+    @staticmethod
+    def _bargein_interrupt_worker(brain):
+        try:
+            brain.interrupt()
+            logger.info("[BARGEIN] brain.interrupt() sent")
+        except Exception:
+            logger.exception("[BARGEIN] interrupt failed; keep baseline gate")
 
     def _start_wav_after_opening(self, source, brain):
         """WAV 试跑：等主持人开场白播完再喂录音，避免前几秒被静音门吞掉。"""
@@ -239,6 +386,8 @@ class HostRunner:
                 logger.exception("[HOST] wav feed failed:")
 
     def _stop_input(self):
+        # 先摘掉探针，避免停止/重连过程中旧采集帧触发打断。
+        self.bargein = None
         if self.source:
             try:
                 self.source.stop()
@@ -272,20 +421,30 @@ class HostRunner:
         logger.info("[HOST] runner stopped")
         return self.status()
 
-    def feed_pcm(self, pcm: bytes):
+    def feed_pcm(self, pcm: bytes, expected_source=None):
         """浏览器采集通路：页面 WebSocket 推来的 16k PCM16 帧。"""
         source = self.source
+        if expected_source is not None and source is not expected_source:
+            return False
         feed = getattr(source, "feed_pcm", None) if source is not None else None
         if feed is None:
             return False
         feed(pcm)
         return True
 
+    def disconnect_pcm(self, source):
+        """只断开与该 WebSocket 绑定的采集源，不能影响接管后的新源。"""
+        if source is not None and self.source is source:
+            disconnect = getattr(source, "disconnect", None)
+            if disconnect is not None:
+                disconnect()
+
     def _gated_frame(self, pcm, input_state=None):
         asr, brain, mode = input_state or (self.asr, self.brain, self.mode)
         if asr is None:
             return
         # 有声帧（含 WAV 试跑）就记一次活动，避免 VAD 迟迟不给 final 被当成冷场
+        rms = 0.0
         try:
             samples = np.frombuffer(pcm, dtype=np.int16)
             rms = float(np.sqrt(np.mean(samples.astype(np.float32) ** 2))) / 32768.0
@@ -299,6 +458,17 @@ class HostRunner:
                     brain.floor.on_voice_activity(voiced)
         except Exception:
             pass
+        # 停顿探针：只在开关打开时存在（默认 None，不 import、不建线程、不记日志）。
+        # 它只读取麦克风 RMS 与输出侧播报 RMS，不改变送 ASR 的置零门控；
+        # 只有确认是真打断后才由回调调 brain.interrupt()，让后续帧自然放行。
+        probe = self.bargein
+        if probe is not None and brain is not None:
+            try:
+                probe.observe(pcm, input_rms=rms,
+                              speaking=bool(brain.is_speaking()), mode=mode)
+            except Exception:
+                self.bargein = None
+                logger.exception("[BARGEIN] observe failed; disabled until input restart")
         # WAV 试跑不含主持回声，不需要门控；关掉它才能验证“边说边被打断”。
         # While the host is speaking, feed silence to ASR so its own TTS is not
         # transcribed back into the brain (no AEC available on this machine).
@@ -321,9 +491,9 @@ class HostRunner:
 
     def _session_exists(self, sessionid):
         try:
-            r = requests.post(
-                SERVER + "/is_speaking",
-                json={"sessionid": sessionid},
+            r = local_post(
+                "/is_speaking",
+                {"sessionid": sessionid},
                 timeout=5,
             )
             data = r.json()
@@ -350,8 +520,33 @@ class HostRunner:
                             and not getattr(source, "completed", False))
         if getattr(source, "requires_connection", False):
             source_alive = source_alive and bool(getattr(source, "connected", False))
+        if self.capture == "none":
+            # 仅播放模式：没人收音，但主持人已经在播，不能显示成“未开始”。
+            running = bool(host and host.state in LIVE_STATES)
+        else:
+            running = bool(asr and asr.connected and source_alive)
+        # 静默失败显性化：新增字段，不动旧字段语义。
+        # tts_error 来自 tts.status（omnitts/kuntai 与兜底链共写同一份），
+        # 主链+兜底全失败或只吐静音才置位，任一后端非静音成功即清空。
+        try:
+            from tts.status import last_error as _tts_last_error
+            tts_error = _tts_last_error()
+        except Exception:
+            tts_error = None
+        # render_* 来自当前会话的 remote_m150 头像（audio-only 兜底标志/最近错误）。
+        render_audio_only, render_error = False, None
+        try:
+            from server.session_manager import session_manager
+            avatar = session_manager.get_session(host.sessionid) if host else None
+            snap = getattr(avatar, "render_status", None)
+            if snap is not None:
+                st = snap() or {}
+                render_audio_only = bool(st.get("audio_only"))
+                render_error = st.get("error")
+        except Exception:
+            pass
         return {
-            "running": bool(asr and asr.connected and source_alive),
+            "running": running,
             "mode": self.mode,
             "device": self.device,
             "capture": self.capture,
@@ -368,6 +563,10 @@ class HostRunner:
             "wav_completed": bool(getattr(source, "completed", False)),
             "source_error": getattr(source, "error", None),
             "error": self.error,
+            "tts_error": tts_error,
+            "llm_error": (brain or {}).get("error") if brain else self.error,
+            "render_audio_only": render_audio_only,
+            "render_error": render_error,
             "last_minutes_path": latest_minutes_path(),
             "agenda_editable": bool(host and host.state in LIVE_STATES),
             "brain": brain,

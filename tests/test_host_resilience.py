@@ -124,7 +124,7 @@ class RunnerResumeTest(unittest.TestCase):
         asr.finish.side_effect = RuntimeError("finish failed")
         runner.asr = asr
 
-        def fail_after_open(*args):
+        def fail_after_open(*args, **kwargs):
             runner.asr = asr
             raise RuntimeError("capture unavailable")
 

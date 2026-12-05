@@ -4,6 +4,7 @@ import threading
 import time
 from unittest.mock import Mock, patch
 from pathlib import Path
+from types import SimpleNamespace
 import sys
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -46,6 +47,15 @@ class BrainRulesTest(unittest.TestCase):
         brain.on_final("这一项还有什么补充吗？没有的话，我们进入下一项。")
         self.assertEqual(brain.transcript, [])
         self.assertEqual(brain.spoken, [])
+
+    def test_status_exposes_store_meeting_key(self):
+        brain = MeetingHost("sid")
+        brain.minutes_engine = SimpleNamespace(
+            store=SimpleNamespace(meeting_key="20261205-162500-structured"))
+        self.assertEqual(
+            brain.status()["meeting_key"], "20261205-162500-structured")
+        self.assertEqual(
+            brain._state_payload()["meeting_key"], "20261205-162500-structured")
 
     def test_final_before_start_does_not_close_or_answer(self):
         brain = MeetingHost("sid", [{"title": "a", "minutes": 2}])

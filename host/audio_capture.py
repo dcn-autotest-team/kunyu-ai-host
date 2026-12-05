@@ -213,7 +213,12 @@ class ClientAudioSource:
 
     def stop(self):
         self._stop.set()
+        self.disconnect()
+
+    def disconnect(self):
         self.connected = False
+        self.last_rms = 0.0
+        self._buf = np.zeros(0, dtype=np.float32)
 
     def feed_pcm(self, pcm: bytes):
         if self._stop.is_set():
@@ -232,6 +237,32 @@ class ClientAudioSource:
             self.on_frame(pcm16(frame))
             self.frames += 1
         self._buf = samples
+
+
+class SilentSource:
+    """仅播放：没有音频输入也允许开会，主持人照常播报，但不听会。
+
+    150 无声卡时，页面可能拿不到浏览器音频（未共享系统音频/没有麦克风）。
+    这类场景不能把整场会议卡在“设备未就绪”上，用一个空输入源占位即可。
+    """
+
+    requires_connection = False
+
+    def __init__(self, on_frame=None):
+        self.on_frame = on_frame
+        self.connected = True
+        self.error = None
+        self.frames = 0
+        self.last_rms = 0.0
+        self.started_at = time.time()
+        self.completed = False
+
+    def start(self):
+        self.started_at = time.time()
+        self.connected = True
+
+    def stop(self):
+        self.connected = False
 
 
 class WavFeeder:

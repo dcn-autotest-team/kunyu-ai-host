@@ -19,7 +19,6 @@ Warm / prefetch (before the first question):
 """
 import concurrent.futures
 import tempfile
-import weakref
 import hashlib
 import json
 import math
@@ -64,7 +63,13 @@ _CJK_RE = re.compile(r"[\u4e00-\u9fff]+")
 _TOKEN_RE = re.compile(r"[\u4e00-\u9fff]+|[a-z0-9]+(?:\.[a-z0-9]+)?")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+)$")
 
-_BUILD_LOCKS = weakref.WeakValueDictionary()
+# Strong refs: WeakValueDictionary let an in-flight lock be GC'd (no holder
+# notion), which broke mutual exclusion for concurrent builds of one meeting.
+# One lock per (root, meeting_id) lives for the process life: popping on
+# release raced blocked waiters, where a thread parked in acquire() kept the
+# popped object while a later _lock_for minted a fresh uncontended lock, so
+# two builds could run at once. Bounded memory (a Lock per meeting) is fine.
+_BUILD_LOCKS: Dict[Tuple[str, str], threading.Lock] = {}
 _BUILD_LOCKS_GUARD = threading.Lock()
 
 # Query normalization: drop punctuation and spoken fillers before BM25/cache.
@@ -183,6 +188,24 @@ def _invalidate(root: str, meeting_id: str) -> int:
 def _lock_for(root: str, meeting_id: str) -> threading.Lock:
     with _BUILD_LOCKS_GUARD:
         return _BUILD_LOCKS.setdefault((root, meeting_id), threading.Lock())
+
+
+def _release_build_lock(root: str, meeting_id: str) -> None:
+    """Release the meeting's build lock without dropping it.
+
+    Callers must hold the lock. The registry keeps one lock per meeting for
+    the process life so a thread blocked in acquire() and a later _lock_for()
+    always see the same object; popping here let a fresh uncontended lock be
+    minted while the old one still had waiters, breaking exclusion.
+    """
+    with _BUILD_LOCKS_GUARD:
+        lock = _BUILD_LOCKS.get((root, meeting_id))
+    if lock is not None:
+        try:
+            lock.release()
+        except RuntimeError:
+            # Not held (e.g. double release); harmless.
+            pass
 
 
 class BuildInProgress(ValueError):
@@ -500,7 +523,7 @@ class LocalPackProvider:
                 name=f"kb-build-{meeting_id}", daemon=True,
             ).start()
         except Exception:
-            lock.release()
+            _release_build_lock(self._cache_root, meeting_id)
             raise
         return self.status(meeting_id)
 
@@ -508,13 +531,17 @@ class LocalPackProvider:
         try:
             self._build_job(meeting_id, files, manual)
         finally:
-            lock.release()
+            _release_build_lock(self._cache_root, meeting_id)
 
     def build(self, meeting_id: str, files: List[str], manual: str = "") -> Dict:
         """Synchronous build, used by tests and scripts."""
         meeting_id = validate_meeting_id(meeting_id)
-        with _lock_for(self._cache_root, meeting_id):
+        lock = _lock_for(self._cache_root, meeting_id)
+        lock.acquire()
+        try:
             return self._build_job(meeting_id, list(files or []), manual)
+        finally:
+            _release_build_lock(self._cache_root, meeting_id)
 
     def _build_job(self, meeting_id: str, files: List[str], manual: str) -> Dict:
         path = self._dir(meeting_id)
@@ -1002,8 +1029,12 @@ class LocalPackProvider:
     def delete(self, meeting_id: str) -> None:
         meeting_id = validate_meeting_id(meeting_id)
         path = self._dir(meeting_id)
-        with _lock_for(self._cache_root, meeting_id):
+        lock = _lock_for(self._cache_root, meeting_id)
+        lock.acquire()
+        try:
             delete_pack(meeting_id, self.db_path)
             if path.is_dir():
                 shutil.rmtree(path)
             _invalidate(self._cache_root, meeting_id)
+        finally:
+            _release_build_lock(self._cache_root, meeting_id)

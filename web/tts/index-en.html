@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 
 <head>
     <meta charset="UTF-8">
+    <script src="/assets/theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>TTS Voice Manager - LiveTalking</title>
     <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
@@ -24,8 +25,8 @@
 
         body {
             font-family: 'Inter', system-ui, -apple-system, sans-serif;
-            background: linear-gradient(135deg, #e0eafc 0%, #cfdef3 100%);
-            color: var(--text-dark);
+            background: var(--kt-page-bg);
+            color: var(--kt-text-1);
             min-height: 100vh;
             padding-bottom: 40px;
         }
@@ -343,6 +344,95 @@
             }
         }
     </style>
+    <style>
+        /* 统一主题：深色覆盖（theme.css 之前，theme.css 最后生效） */
+        html[data-theme="dark"] .navbar .text-white-50:hover { color: var(--kt-red-ink) !important; }
+        html[data-theme="dark"] .card-body a,
+        html[data-theme="dark"] .text-danger { color: var(--kt-red-ink) !important; }
+        html[data-theme="light"] .card-body a,
+        html[data-theme="light"] .text-danger { color: #D7001B !important; }
+        html[data-theme="dark"] .param-hint { color: var(--kt-text-4); }
+        html[data-theme="dark"] .badge-preset,
+        html[data-theme="dark"] .badge-uploaded {
+            background: var(--kt-surface-2);
+            color: var(--kt-text-2);
+            border: 1px solid var(--kt-border);
+        }
+        html[data-theme="light"] .badge-preset,
+        html[data-theme="light"] .badge-uploaded {
+            background: #F4F4F5;
+            color: #3F3F46;
+            border: 1px solid #E4E4E7;
+        }
+        html[data-theme="dark"] .voice-list-container { border-color: var(--kt-border); }
+        html[data-theme="dark"] .voice-table th {
+            color: var(--kt-text-3);
+            border-bottom: 1px solid var(--kt-border) !important;
+        }
+        html[data-theme="dark"] .voice-table td {
+            color: var(--kt-text-1);
+            border-bottom: 1px solid var(--kt-border) !important;
+        }
+        html[data-theme="dark"] .voice-table tbody tr:hover { background: transparent !important; }
+        html[data-theme="dark"] .custom-toast {
+            background: var(--kt-surface-solid) !important;
+            border: 1px solid var(--kt-border) !important;
+            color: var(--kt-text-1) !important;
+            box-shadow: var(--kt-shadow-pop);
+        }
+        html[data-theme="dark"] .custom-toast.success {
+            background: var(--kt-surface-solid) !important;
+            border-color: rgba(126, 226, 168, .45) !important;
+            color: var(--kt-success) !important;
+        }
+        html[data-theme="dark"] .custom-toast.error {
+            background: var(--kt-red-soft) !important;
+            border-color: var(--kt-red-line) !important;
+            color: var(--kt-red-ink) !important;
+        }
+        html[data-theme="dark"] .custom-toast.info {
+            background: var(--kt-surface-solid) !important;
+            border-color: var(--kt-border) !important;
+            color: var(--kt-text-1) !important;
+        }
+        html[data-theme] .spinner-border.text-primary { color: var(--kt-red-bright) !important; }
+        html[data-theme="light"] .custom-toast {
+            background: #FFFFFF !important;
+            border: 1px solid #E4E4E7 !important;
+            color: #18181B !important;
+            box-shadow: 0 12px 30px -18px rgba(24, 24, 27, .24);
+        }
+        html[data-theme="light"] .custom-toast.success {
+            background: #FFFFFF !important;
+            border-color: #E4E4E7 !important;
+            color: #18181B !important;
+        }
+        html[data-theme="light"] .custom-toast.error {
+            background: #FEF2F2 !important;
+            border-color: #F3C4C8 !important;
+            color: #B00016 !important;
+        }
+        html[data-theme="light"] .custom-toast.info {
+            background: #FFFFFF !important;
+            border-color: #E4E4E7 !important;
+            color: #18181B !important;
+        }
+        html[data-theme] .input-group-text {
+            background: var(--kt-surface-2) !important;
+            border-color: var(--kt-border) !important;
+            color: var(--kt-text-2) !important;
+        }
+        html[data-theme] .form-check-input {
+            background-color: var(--kt-input-bg) !important;
+            border-color: var(--kt-border) !important;
+        }
+        html[data-theme] .form-check-input:checked {
+            background-color: var(--kt-red-bright) !important;
+            border-color: var(--kt-red-bright) !important;
+        }
+        html[data-theme] audio { color-scheme: inherit; }
+    </style>
+    <link rel="stylesheet" href="/assets/theme.css">
 </head>
 
 <body>
@@ -362,7 +452,7 @@
     <nav class="navbar navbar-dark navbar-custom">
         <div class="container-fluid px-4">
             <span class="navbar-brand"><i class="bi bi-soundwave me-2"></i>TTS Voice Manager</span>
-            <div class="d-flex align-items-center gap-3">
+            <div class="kt-header-actions d-flex align-items-center gap-3">
                 <a href="/tts/index.html" class="text-white-50 small text-decoration-none">中文</a>
                 <span class="server-status text-white-50">
                     <span class="status-dot off" id="serverDot"></span>

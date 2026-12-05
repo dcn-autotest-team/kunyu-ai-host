@@ -1,0 +1,2663 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#D7001B">
+<title>鲲语 · 大会控制台 | 神州鲲泰 FDE</title>
+<link rel="icon" href="/assets/kutai-logo.png">
+<style>
+    /* ── 品牌变量：与 host.html / brand.css 同一套红白灰 ───────────── */
+    :root {
+        --red: #D7001B;
+        --red-dark: #B00016;
+        --red-50: #FEF2F2;
+        --red-100: #FCE7E7;
+        --red-line: #F3C4C8;
+        --ink: #18181B;
+        --zinc-700: #3F3F46;
+        --zinc-500: #71717A;
+        --zinc-400: #A1A1AA;
+        --zinc-300: #D4D4D8;
+        --line: #E4E4E7;
+        --line-soft: #F4F4F5;
+        --bg: #FAFAFA;
+        --card: #FFFFFF;
+        --radius: 12px;
+        --shadow: 0 12px 30px -22px rgba(24, 24, 27, .24);
+        --green: #15803D;
+        --green-50: #F0FDF4;
+        --green-line: #BBF7D0;
+        --amber: #B45309;
+        --amber-50: #FFFBEB;
+        --amber-line: #FDE68A;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { min-width: 0; max-width: 100%; }
+    [hidden] { display: none !important; }
+
+    body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+        font-size: 13px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+        overflow-x: hidden;
+    }
+    button, input, select, textarea { font: inherit; }
+    button { color: inherit; }
+    a { color: inherit; }
+    img { max-width: 100%; }
+
+    .topline { height: 3px; background: var(--red); }
+    .shell { max-width: 1440px; margin: 0 auto; padding: 0 24px; }
+
+    .ic {
+        width: 16px; height: 16px; flex: 0 0 auto;
+        fill: none; stroke: currentColor; stroke-width: 2;
+        stroke-linecap: round; stroke-linejoin: round;
+    }
+
+    /* ── 页头 ────────────────────────────────────────────────────── */
+    .console-header { background: #FFFFFF; border-bottom: 1px solid var(--line); }
+    .hdr-row {
+        display: flex; align-items: center; justify-content: space-between;
+        flex-wrap: wrap; gap: 12px 20px;
+        padding-top: 14px; padding-bottom: 10px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; min-width: 0; text-decoration: none; }
+    .brand img { height: 34px; width: auto; display: block; flex: 0 0 auto; }
+    .brand-divider { width: 1px; height: 32px; background: var(--line); flex: 0 0 auto; }
+    .brand-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+    .brand-eyebrow {
+        font-size: 10px; line-height: 1.2; letter-spacing: .16em;
+        color: var(--zinc-500); font-weight: 650; text-transform: uppercase;
+    }
+    .brand-title { font-size: 21px; line-height: 1.2; font-weight: 700; letter-spacing: -.02em; }
+    .brand-sub { font-size: 11px; color: var(--zinc-500); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .hdr-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; }
+    .pack-pick { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .pack-pick-label { font-size: 11px; color: var(--zinc-500); font-weight: 650; flex: 0 0 auto; }
+    .pack-select {
+        height: 36px; min-width: 190px; max-width: 280px;
+        padding: 0 30px 0 10px;
+        border: 1px solid var(--line); border-radius: 8px;
+        background-color: #FFFFFF; color: var(--ink); font-size: 12px;
+        outline: none; cursor: pointer;
+        transition: border-color .16s ease, box-shadow .16s ease;
+    }
+    .pack-select:focus { border-color: var(--red); box-shadow: 0 0 0 3px rgba(215, 0, 27, .10); }
+    .pack-select:disabled { color: var(--zinc-400); cursor: not-allowed; }
+
+    .conn-pill {
+        display: inline-flex; align-items: center; gap: 7px;
+        height: 30px; padding: 0 10px; flex: 0 0 auto;
+        border: 1px solid var(--line); border-radius: 999px;
+        background: #FFFFFF; color: var(--zinc-500);
+        font-size: 11.5px; white-space: nowrap;
+    }
+    .conn-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--zinc-400); flex: 0 0 auto; }
+    .conn-pill.is-on { border-color: var(--red-100); background: var(--red-50); color: var(--red-dark); }
+    .conn-pill.is-on .conn-dot { background: var(--red); box-shadow: 0 0 0 3px rgba(215, 0, 27, .12); }
+    .conn-pill.is-bad { border-color: var(--red-line); background: var(--red-50); color: var(--red-dark); font-weight: 650; }
+    .conn-pill.is-bad .conn-dot { background: var(--red); animation: kt-pulse 1.2s ease-in-out infinite; }
+    .conn-pill.is-warn { border-color: var(--amber-line); background: var(--amber-50); color: var(--amber); }
+    .conn-pill.is-warn .conn-dot { background: var(--amber); }
+
+    .clock { display: flex; flex-direction: column; align-items: flex-end; flex: 0 0 auto; }
+    .clock-time {
+        font-size: 21px; line-height: 1.15; font-weight: 650;
+        font-variant-numeric: tabular-nums; letter-spacing: -.01em;
+    }
+    .clock-date { font-size: 10.5px; color: var(--zinc-500); white-space: nowrap; }
+
+    .event-bar {
+        display: flex; align-items: flex-end; justify-content: space-between;
+        flex-wrap: wrap; gap: 6px 18px;
+        padding: 0 0 12px;
+    }
+    .event-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .event-name {
+        font-size: 20px; line-height: 1.3; font-weight: 700; letter-spacing: -.02em;
+        word-break: break-word;
+    }
+    .event-theme { font-size: 12px; color: var(--zinc-500); word-break: break-word; }
+    .event-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+    .meta-chip {
+        display: inline-flex; align-items: center; gap: 5px;
+        padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px;
+        background: #FFFFFF; color: var(--zinc-500); font-size: 11.5px;
+        max-width: 100%;
+    }
+    .meta-chip .ic { width: 12px; height: 12px; }
+    .meta-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* ── 主区域 / 卡片 ───────────────────────────────────────────── */
+    .console-main { padding-top: 14px; padding-bottom: 24px; }
+    .card {
+        background: var(--card); border: 1px solid var(--line);
+        border-radius: var(--radius); box-shadow: var(--shadow);
+        min-width: 0;
+    }
+    .card-head {
+        display: flex; align-items: flex-start; justify-content: space-between;
+        gap: 10px; padding: 14px 16px 10px;
+    }
+    .section-title { display: flex; align-items: flex-start; gap: 9px; min-width: 0; }
+    .icon-tile {
+        width: 30px; height: 30px; flex: 0 0 auto; border-radius: 8px;
+        background: var(--red-50); color: var(--red);
+        display: inline-flex; align-items: center; justify-content: center;
+    }
+    .icon-tile .ic { width: 15px; height: 15px; }
+    .card-title { font-size: 15px; line-height: 1.3; font-weight: 700; }
+    .card-sub { font-size: 11px; color: var(--zinc-500); line-height: 1.4; word-break: break-word; }
+
+    .pill {
+        display: inline-flex; align-items: center; gap: 5px;
+        min-height: 24px; padding: 2px 9px; flex: 0 0 auto;
+        border: 1px solid var(--line); border-radius: 999px;
+        background: #FFFFFF; color: var(--zinc-500);
+        font-size: 11px; font-weight: 600; white-space: nowrap;
+    }
+    .pill.is-live { border-color: var(--red-100); background: var(--red-50); color: var(--red-dark); }
+    .pill.is-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--red); }
+    .pill.is-warn { border-color: var(--amber-line); background: var(--amber-50); color: var(--amber); }
+    .pill.is-speaking { border-color: var(--red); background: var(--red); color: #FFFFFF; }
+    .pill.is-speaking::before {
+        content: ""; width: 6px; height: 6px; border-radius: 50%;
+        background: #FFFFFF; animation: kt-pulse 1s ease-in-out infinite;
+    }
+    .pill.is-off { color: var(--zinc-400); }
+
+    /* ── 当前项大卡 ───────────────────────────────────────────────── */
+    .current-card {
+        position: relative; padding: 15px 18px 14px;
+        overflow: hidden;
+    }
+    .current-card.is-live { border-color: var(--red-100); box-shadow: inset 4px 0 0 var(--red), var(--shadow); }
+    .cur-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+    .cur-index { font-size: 12px; color: var(--zinc-500); font-variant-numeric: tabular-nums; }
+    .cur-index b { color: var(--ink); font-size: 14px; font-weight: 700; }
+    .cur-index .sep { margin: 0 2px; }
+    .cur-title {
+        margin: 5px 0 0; font-size: clamp(21px, 2.5vw, 30px); line-height: 1.22;
+        font-weight: 700; letter-spacing: -.02em; word-break: break-word;
+    }
+    .cur-speaker { margin-top: 3px; font-size: 13.5px; color: var(--zinc-700); word-break: break-word; }
+    .cur-speaker.is-empty { color: var(--zinc-400); }
+
+    .cur-timing {
+        display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px; margin-top: 11px;
+    }
+    .time-cell {
+        min-width: 0; padding: 6px 10px;
+        border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg);
+        transition: border-color .16s ease, background-color .16s ease;
+    }
+    .time-cell.is-alert { border-color: var(--red-line); background: var(--red-50); }
+    .time-label { display: block; font-size: 10.5px; color: var(--zinc-500); line-height: 1.3; }
+    .time-value {
+        display: block; margin-top: 1px; font-size: 20px; line-height: 1.25;
+        font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.01em;
+        color: var(--ink); white-space: nowrap;
+    }
+    .time-value.is-green { color: var(--green); }
+    .time-value.is-yellow { color: var(--amber); }
+    .time-value.is-red { color: var(--red-dark); }
+    .time-value.is-idle { color: var(--zinc-400); }
+    .time-sub { display: block; margin-top: 1px; font-size: 10px; color: var(--zinc-400); font-variant-numeric: tabular-nums; }
+
+    .progress-wrap { margin-top: 10px; }
+    .progress-track { height: 7px; border-radius: 999px; background: var(--line-soft); overflow: hidden; }
+    .progress-fill {
+        display: block; width: 0; height: 100%; border-radius: 999px;
+        background: var(--zinc-300);
+        transition: width .35s cubic-bezier(.22, .61, .36, 1), background-color .16s ease;
+    }
+    .progress-fill.is-green { background: var(--green); }
+    .progress-fill.is-yellow { background: var(--amber); }
+    .progress-fill.is-red { background: var(--red); }
+    .progress-fill.is-idle { background: var(--zinc-300); }
+    .progress-label { margin-top: 5px; font-size: 11px; color: var(--zinc-500); font-variant-numeric: tabular-nums; }
+    .cur-next {
+        display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 6px;
+        margin-top: 5px; font-size: 12px; color: var(--zinc-500); min-width: 0;
+    }
+    .cur-next-label { flex: 0 0 auto; font-weight: 650; color: var(--zinc-700); }
+    #curNextText { min-width: 0; word-break: break-word; }
+    .cur-notice {
+        margin-top: 10px; padding: 7px 10px;
+        border: 1px solid var(--amber-line); border-radius: 8px;
+        background: var(--amber-50); color: var(--amber);
+        font-size: 12px; line-height: 1.5; word-break: break-word;
+    }
+    .cur-notice.is-danger { border-color: var(--red-line); background: var(--red-50); color: var(--red-dark); font-weight: 600; }
+    .cur-notice.is-info { border-color: var(--line); background: var(--line-soft); color: var(--zinc-500); font-weight: 400; }
+
+    /* ── 告警条 ───────────────────────────────────────────────────── */
+    .alert-bar {
+        display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+        min-height: 38px; margin-bottom: 12px; padding: 6px 9px;
+        border: 1px solid var(--line); border-left: 4px solid var(--green);
+        border-radius: 9px; background: #FFFFFF;
+    }
+    .alert-bar.is-warn { border-left-color: var(--amber); background: #FFFDF6; }
+    .alert-bar.is-danger { border-left-color: var(--red); background: #FFF8F8; }
+    .alert-chip {
+        display: inline-flex; align-items: center; gap: 6px;
+        max-width: 100%; padding: 3px 8px;
+        border: 1px solid var(--line); border-radius: 7px; background: #FFFFFF;
+        color: var(--zinc-700); font-size: 11.5px; line-height: 1.4;
+    }
+    .alert-chip .chip-dot { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto; background: var(--zinc-400); }
+    .alert-chip .chip-text { min-width: 0; word-break: break-word; }
+    .alert-chip.level-ok { border-color: var(--green-line); background: var(--green-50); color: var(--green); }
+    .alert-chip.level-ok .chip-dot { background: var(--green); }
+    .alert-chip.level-warn { border-color: var(--amber-line); background: var(--amber-50); color: var(--amber); }
+    .alert-chip.level-warn .chip-dot { background: var(--amber); }
+    .alert-chip.level-danger { border-color: var(--red-line); background: var(--red-50); color: var(--red-dark); font-weight: 600; }
+    .alert-chip.level-danger .chip-dot { background: var(--red); animation: kt-pulse 1.2s ease-in-out infinite; }
+    .alert-chip.level-unknown { border-color: var(--line); background: var(--bg); color: var(--zinc-500); }
+    .alert-retry {
+        min-height: 32px; margin-left: 2px; padding: 2px 9px;
+        border: 1px solid var(--red-line); border-radius: 6px;
+        background: #FFFFFF; color: var(--red-dark); font-size: 11px; font-weight: 650;
+        cursor: pointer; flex: 0 0 auto;
+    }
+    .alert-retry:hover { background: var(--red-50); }
+
+    /* ── 主体两栏 ─────────────────────────────────────────────────── */
+    .work-grid {
+        display: grid; grid-template-columns: minmax(0, 1.06fr) minmax(0, .94fr);
+        grid-template-areas: "agenda controls" "agenda scripts";
+        gap: 12px; align-items: start;
+        margin-top: 12px;
+    }
+
+    /* ── 控制按钮 ─────────────────────────────────────────────────── */
+    .controls-card { grid-area: controls; position: sticky; top: 12px; z-index: 2; }
+    .ctrl-hint {
+        margin: 0 16px 10px; padding: 7px 9px;
+        border: 1px solid var(--amber-line); border-radius: 7px;
+        background: var(--amber-50); color: var(--amber);
+        font-size: 11.5px; line-height: 1.5; word-break: break-word;
+    }
+    .ctrl-hint.is-danger { border-color: var(--red-line); background: var(--red-50); color: var(--red-dark); }
+    .ctrl-group { padding: 0 16px; margin-top: 10px; }
+    .ctrl-group:last-of-type { margin-bottom: 16px; }
+    .group-label {
+        margin-bottom: 5px; font-size: 10.5px; font-weight: 700;
+        letter-spacing: .08em; color: var(--zinc-500);
+    }
+    .btn-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    /* 三个按钮的组：最后一个占满整行，避免第二行只剩半排 */
+    .btn-grid > .action-btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
+    .action-btn {
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+        min-height: 50px; padding: 7px 10px;
+        border: 1px solid var(--line); border-radius: 9px;
+        background: #FFFFFF; color: var(--zinc-700);
+        font-size: 13px; font-weight: 650; line-height: 1.2;
+        cursor: pointer; white-space: nowrap;
+        transition: background-color .16s ease, border-color .16s ease, color .16s ease,
+                    box-shadow .16s ease, transform .12s ease;
+    }
+    .action-btn .ic { width: 16px; height: 16px; }
+    .action-btn:hover:not(:disabled) { border-color: var(--zinc-300); background: var(--bg); color: var(--ink); }
+    .action-btn:active:not(:disabled) { transform: translateY(1px); }
+    .action-btn:focus-visible { outline: none; border-color: var(--red); box-shadow: 0 0 0 3px rgba(215, 0, 27, .16); }
+    .action-btn:disabled { opacity: .45; cursor: not-allowed; transform: none; box-shadow: none; }
+
+    .action-btn.is-primary {
+        background: var(--red); border-color: var(--red); color: #FFFFFF;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), 0 1px 2px rgba(24, 24, 27, .08);
+    }
+    .action-btn.is-primary:hover:not(:disabled) { background: var(--red-dark); border-color: var(--red-dark); color: #FFFFFF; }
+    .action-btn.is-mute {
+        background: var(--red); border-color: var(--red); color: #FFFFFF;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), 0 1px 2px rgba(24, 24, 27, .08);
+    }
+    .action-btn.is-mute:hover:not(:disabled) { background: var(--red-dark); border-color: var(--red-dark); }
+    .action-btn.is-close { background: var(--ink); border-color: var(--ink); color: #FFFFFF; }
+    .action-btn.is-close:hover:not(:disabled) { background: #000000; border-color: #000000; color: #FFFFFF; }
+    .action-btn.is-toggled { border-color: var(--amber-line); background: var(--amber-50); color: var(--amber); }
+    .action-btn.is-toggled:hover:not(:disabled) { border-color: var(--amber); background: var(--amber-50); color: var(--amber); }
+
+    .action-btn kbd {
+        display: inline-block; min-width: 20px; padding: 1px 5px;
+        border: 1px solid var(--line); border-radius: 5px;
+        background: var(--line-soft); color: var(--zinc-500);
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        font-size: 9.5px; line-height: 1.35; text-align: center; font-weight: 600;
+    }
+    .action-btn.is-primary kbd, .action-btn.is-mute kbd {
+        border-color: rgba(255, 255, 255, .32); background: rgba(255, 255, 255, .16); color: #FFFFFF;
+    }
+    .action-btn.is-close kbd {
+        border-color: rgba(255, 255, 255, .24); background: rgba(255, 255, 255, .10); color: rgba(255, 255, 255, .82);
+    }
+    .danger-group .group-label { color: var(--red-dark); }
+    .danger-group .btn-grid { grid-template-columns: 1fr; }
+
+    /* ── 议程 ─────────────────────────────────────────────────────── */
+    .agenda-card { grid-area: agenda; display: flex; flex-direction: column; min-width: 0; }
+    .agenda-list {
+        display: flex; flex-direction: column; gap: 6px;
+        padding: 0 12px 12px;
+        max-height: clamp(260px, 46vh, 540px);
+        overflow-y: auto; overscroll-behavior: contain;
+    }
+    .agenda-empty { padding: 14px 4px; color: var(--zinc-400); font-size: 12px; }
+    .agenda-row {
+        display: flex; align-items: center; gap: 8px;
+        width: 100%; min-height: 48px; padding: 6px 8px;
+        border: 1px solid var(--line); border-radius: 8px;
+        background: #FFFFFF; text-align: left;
+        cursor: pointer; min-width: 0;
+        -webkit-tap-highlight-color: transparent;
+        transition: border-color .16s ease, background-color .16s ease, box-shadow .16s ease;
+    }
+    .agenda-row:hover { border-color: var(--zinc-300); }
+    .agenda-row:focus-visible { outline: none; border-color: var(--red); box-shadow: 0 0 0 3px rgba(215, 0, 27, .12); }
+    .agenda-row.is-active { border-color: var(--red-100); background: var(--red-50); }
+    .agenda-row.is-current {
+        border-color: var(--red-100); background: var(--red-50);
+        box-shadow: inset 3px 0 0 var(--red);
+    }
+    .agenda-row.is-selected {
+        border-color: var(--red);
+        box-shadow: inset 3px 0 0 var(--red), 0 0 0 3px rgba(215, 0, 27, .12);
+    }
+    .agenda-no {
+        width: 26px; height: 26px; flex: 0 0 auto; border-radius: 6px;
+        display: inline-flex; align-items: center; justify-content: center;
+        background: var(--line-soft); color: var(--zinc-500);
+        font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums;
+    }
+    .agenda-row.is-current .agenda-no { background: #FFFFFF; color: var(--red-dark); }
+    .agenda-main { flex: 1 1 auto; min-width: 0; }
+    .agenda-title {
+        display: block; font-size: 12.5px; font-weight: 600; color: var(--ink);
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .agenda-sub {
+        display: block; margin-top: 1px; font-size: 10.5px; color: var(--zinc-400);
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .agenda-row.is-done .agenda-title, .agenda-row.is-skipped .agenda-title { color: var(--zinc-400); }
+    .agenda-row.is-skipped .agenda-title { text-decoration: line-through; }
+    .agenda-min { flex: 0 0 auto; font-size: 10.5px; color: var(--zinc-500); font-variant-numeric: tabular-nums; }
+    .agenda-status {
+        flex: 0 0 auto; min-width: 48px; padding: 2px 6px;
+        border: 1px solid var(--line); border-radius: 999px;
+        color: var(--zinc-500); background: var(--line-soft);
+        font-size: 10px; text-align: center; white-space: nowrap;
+    }
+    .agenda-status.is-active { border-color: var(--red-100); background: var(--red-50); color: var(--red-dark); font-weight: 650; }
+    .agenda-status.is-done { border-color: var(--green-line); background: var(--green-50); color: var(--green); }
+    .agenda-status.is-skipped { border-color: var(--line); background: var(--bg); color: var(--zinc-400); }
+
+    .jump-bar {
+        display: flex; align-items: center; justify-content: space-between;
+        flex-wrap: wrap; gap: 8px;
+        padding: 9px 12px; border-top: 1px solid var(--line); background: #FFFFFF;
+        border-radius: 0 0 var(--radius) var(--radius);
+    }
+    .jump-hint { font-size: 11.5px; color: var(--zinc-600, var(--zinc-500)); min-width: 0; word-break: break-word; }
+    .jump-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .jump-btn {
+        display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+        min-height: 44px; padding: 0 13px;
+        border: 1px solid var(--line); border-radius: 8px;
+        background: #FFFFFF; color: var(--zinc-700);
+        font-size: 12px; font-weight: 650; cursor: pointer; white-space: nowrap;
+    }
+    .jump-btn.is-primary { background: var(--red); border-color: var(--red); color: #FFFFFF; }
+    .jump-btn.is-primary:hover:not(:disabled) { background: var(--red-dark); border-color: var(--red-dark); }
+    .jump-btn:hover:not(:disabled) { border-color: var(--zinc-300); background: var(--bg); }
+    .jump-btn:disabled { opacity: .45; cursor: not-allowed; }
+    .jump-btn:focus-visible { outline: none; border-color: var(--red); box-shadow: 0 0 0 3px rgba(215, 0, 27, .14); }
+
+    /* ── 台本预览 ─────────────────────────────────────────────────── */
+    .scripts-card { grid-area: scripts; overflow: hidden; }
+    .scripts-card summary {
+        list-style: none; display: flex; align-items: flex-start; justify-content: space-between;
+        gap: 10px; padding: 14px 16px 12px; min-height: 48px; cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .scripts-card summary::-webkit-details-marker { display: none; }
+    .scripts-card summary::marker { content: ""; }
+    .scripts-card summary:focus-visible { outline: none; box-shadow: inset 0 0 0 3px rgba(215, 0, 27, .12); }
+    .summary-chevron { width: 18px; height: 18px; flex: 0 0 auto; color: var(--zinc-400); transition: transform .18s ease; }
+    .scripts-card[open] .summary-chevron { transform: rotate(180deg); }
+    .script-body { padding: 0 16px 16px; border-top: 1px solid var(--line-soft); }
+    .script-heading {
+        margin-top: 11px; font-size: 12px; font-weight: 700; color: var(--ink);
+        word-break: break-word;
+    }
+    .script-heading.is-next { margin-top: 16px; padding-top: 11px; border-top: 1px solid var(--line-soft); }
+    .script-field { margin-top: 8px; }
+    .script-label {
+        display: block; margin-bottom: 4px;
+        font-size: 10.5px; font-weight: 650; letter-spacing: .06em; color: var(--zinc-500);
+    }
+    .script-pre {
+        margin: 0; padding: 9px 11px; max-height: 170px; overflow: auto;
+        border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg);
+        color: var(--ink); font-family: inherit; font-size: 12.5px; line-height: 1.7;
+        white-space: pre-wrap; word-break: break-word; overscroll-behavior: contain;
+    }
+    .script-pre.is-empty { color: var(--zinc-400); }
+    .script-pre.is-next { max-height: 120px; }
+
+    /* ── 设置页 / 事件包选择 ──────────────────────────────────────── */
+    .setup-panel { max-width: 820px; margin: 22px auto; padding: 20px 22px; }
+    .setup-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .setup-title { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -.01em; }
+    .setup-sub { margin: 4px 0 0; font-size: 12px; color: var(--zinc-500); line-height: 1.6; }
+    .setup-error {
+        margin-top: 12px; padding: 8px 10px;
+        border: 1px solid var(--red-line); border-radius: 8px;
+        background: var(--red-50); color: var(--red-dark);
+        font-size: 12px; line-height: 1.5; word-break: break-word;
+    }
+    .refresh-btn {
+        display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+        min-height: 40px; padding: 0 12px;
+        border: 1px solid var(--line); border-radius: 8px;
+        background: #FFFFFF; color: var(--zinc-700);
+        font-size: 12px; font-weight: 650; cursor: pointer; flex: 0 0 auto;
+    }
+    .refresh-btn .ic { width: 14px; height: 14px; }
+    .refresh-btn:hover:not(:disabled) { border-color: var(--red); color: var(--red-dark); background: var(--red-50); }
+    .refresh-btn:disabled { opacity: .5; cursor: not-allowed; }
+    .pack-list { display: grid; gap: 8px; margin-top: 14px; }
+    .pack-item {
+        display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        width: 100%; min-height: 64px; padding: 10px 13px;
+        border: 1px solid var(--line); border-radius: 9px; background: #FFFFFF;
+        text-align: left; cursor: pointer;
+        transition: border-color .16s ease, background-color .16s ease, box-shadow .16s ease;
+    }
+    .pack-item:hover { border-color: var(--red); background: var(--red-50); box-shadow: 0 0 0 3px rgba(215, 0, 27, .06); }
+    .pack-item:focus-visible { outline: none; border-color: var(--red); box-shadow: 0 0 0 3px rgba(215, 0, 27, .14); }
+    .pack-main { min-width: 0; }
+    .pack-title { display: block; font-size: 14px; font-weight: 650; color: var(--ink); word-break: break-word; }
+    .pack-meta { display: block; margin-top: 2px; font-size: 11px; color: var(--zinc-500); word-break: break-word; }
+    .pack-go { flex: 0 0 auto; color: var(--red); font-size: 12px; font-weight: 650; }
+    .pack-note { padding: 16px 4px; color: var(--zinc-500); font-size: 12px; text-align: center; }
+
+    /* ── 页脚 / 快捷键 ────────────────────────────────────────────── */
+    .page-foot {
+        display: flex; align-items: center; justify-content: space-between;
+        flex-wrap: wrap; gap: 4px 12px;
+        margin-top: 11px; font-size: 10.5px; color: var(--zinc-400);
+        font-variant-numeric: tabular-nums;
+    }
+    .shortcuts {
+        display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px;
+        margin-top: 10px; padding: 10px 12px;
+        border: 1px solid var(--line); border-radius: 8px; background: #FFFFFF;
+        color: var(--zinc-500); font-size: 11.5px;
+    }
+    .shortcuts-title { font-weight: 650; color: var(--zinc-700); }
+    .shortcut { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+    .kbd {
+        display: inline-block; min-width: 22px; padding: 1px 6px;
+        border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px;
+        background: var(--line-soft); color: var(--zinc-700);
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        font-size: 10px; line-height: 1.5; text-align: center; font-weight: 650;
+    }
+    .shortcuts-note { color: var(--zinc-400); }
+
+    /* ── Toast ────────────────────────────────────────────────────── */
+    .toast {
+        position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom));
+        transform: translateX(-50%); z-index: 100;
+        display: flex; align-items: flex-start; gap: 10px;
+        width: max-content; max-width: min(92vw, 620px);
+        padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px;
+        background: #FFFFFF; color: var(--ink);
+        box-shadow: 0 18px 40px -20px rgba(24, 24, 27, .45);
+        font-size: 12.5px; line-height: 1.5;
+        animation: kt-toast-in .18s ease-out;
+    }
+    .toast.is-success { border-color: var(--green-line); background: var(--green-50); color: var(--green); }
+    .toast.is-warn { border-color: var(--amber-line); background: var(--amber-50); color: var(--amber); }
+    .toast.is-error { border-color: var(--red-line); background: var(--red-50); color: var(--red-dark); }
+    .toast.is-info { border-color: var(--line); background: #FFFFFF; color: var(--zinc-700); }
+    .toast-text { min-width: 0; word-break: break-word; }
+    .toast-close {
+        width: 30px; height: 30px; flex: 0 0 auto; padding: 0; margin: -4px -4px -4px 0;
+        border: 0; border-radius: 6px; background: transparent;
+        color: inherit; font-size: 17px; line-height: 1; cursor: pointer; opacity: .75;
+    }
+    .toast-close:hover { background: rgba(24, 24, 27, .06); opacity: 1; }
+    .toast-close:focus-visible { outline: 2px solid currentColor; }
+
+    @keyframes kt-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+    @keyframes kt-toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+    /* ── 响应式：平板 / 手机 ──────────────────────────────────────── */
+    @media (max-width: 1080px) {
+        .work-grid {
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-areas: "controls" "agenda" "scripts";
+        }
+        .controls-card { position: static; }
+        .agenda-list { max-height: 52vh; }
+    }
+
+    @media (max-width: 720px) {
+        .shell { padding: 0 12px; }
+        .hdr-row { align-items: flex-start; padding-top: 11px; padding-bottom: 8px; }
+        .brand img { height: 29px; }
+        .brand-divider { display: none; }
+        .brand-title { font-size: 18px; }
+        .brand-sub { display: none; }
+        .hdr-tools { width: 100%; gap: 8px 10px; }
+        .pack-pick { flex: 1 1 100%; width: 100%; }
+        .pack-pick-label { font-size: 10.5px; }
+        .pack-select { flex: 1 1 auto; width: 100%; max-width: none; height: 42px; }
+        .conn-pill { order: 2; }
+        .clock { order: 3; margin-left: auto; }
+        .clock-time { font-size: 18px; }
+        .event-name { font-size: 16.5px; }
+        .event-theme { font-size: 11.5px; }
+        .event-meta { width: 100%; }
+        .meta-chip { font-size: 10.5px; }
+        .console-main { padding-top: 10px; padding-bottom: 18px; }
+        .current-card { padding: 13px 13px 12px; }
+        .cur-title { font-size: 21px; }
+        .cur-speaker { font-size: 12.5px; }
+        .cur-timing { gap: 6px; }
+        .time-cell { padding: 5px 8px; }
+        .time-value { font-size: 18px; }
+        .alert-bar { padding: 6px 7px; }
+        .alert-chip { font-size: 11px; }
+        .alert-retry { min-height: 44px; }
+        .card-head { padding: 12px 13px 9px; }
+        .ctrl-hint { margin: 0 13px 9px; }
+        .ctrl-group { padding: 0 13px; }
+        .btn-grid { gap: 8px; }
+        .action-btn { min-height: 52px; font-size: 13.5px; }
+        .agenda-list { padding: 0 10px 10px; max-height: 54vh; }
+        .agenda-row { min-height: 52px; padding: 6px 7px; gap: 7px; }
+        .agenda-status { min-width: 44px; font-size: 9.5px; }
+        .agenda-min { font-size: 10px; }
+        .jump-bar { padding: 9px 10px; }
+        .jump-btn { min-height: 46px; }
+        .scripts-card summary { padding: 12px 13px 10px; }
+        .script-body { padding: 0 13px 13px; }
+        .script-pre { font-size: 12px; max-height: 200px; }
+        .setup-panel { margin: 12px auto; padding: 16px; }
+        .setup-title { font-size: 17px; }
+        .refresh-btn { min-height: 44px; }
+        .pack-item { min-height: 68px; }
+        .shortcuts { gap: 7px 12px; padding: 9px 10px; }
+        .toast { max-width: calc(100vw - 24px); font-size: 12px; }
+    }
+
+    @media (max-width: 380px) {
+        .btn-grid { grid-template-columns: minmax(0, 1fr); }
+        .jump-actions { width: 100%; }
+        .jump-actions .jump-btn { flex: 1 1 auto; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        *, .progress-fill, .summary-chevron, .toast { animation: none !important; transition: none !important; }
+    }
+</style>
+<link rel="stylesheet" href="/assets/brand.css">
+</head>
+<body>
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+    <symbol id="i-skip" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+</svg>
+
+<div class="topline"></div>
+<header class="console-header">
+    <div class="shell">
+        <div class="hdr-row">
+            <a class="brand" href="/index.html" title="返回鲲语主页面">
+                <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
+                <span class="brand-divider"></span>
+                <span class="brand-text">
+                    <span class="brand-eyebrow">KunVoice · Event Console</span>
+                    <span class="brand-title">鲲语 · 大会控制台</span>
+                    <span class="brand-sub">只做控制与监看 · 不启动会议、不连接数字人</span>
+                </span>
+            </a>
+            <div class="hdr-tools">
+                <label class="pack-pick" for="packSelect">
+                    <span class="pack-pick-label">事件包</span>
+                    <select id="packSelect" class="pack-select" aria-label="选择事件包">
+                        <option value="">正在读取事件包…</option>
+                    </select>
+                </label>
+                <span id="connPill" class="conn-pill is-off" title="控制台与 150 的状态连接">
+                    <span class="conn-dot"></span>
+                    <span id="connText">未选择</span>
+                </span>
+                <a id="qaConsoleLink" class="conn-pill" href="/event/qa-console.html" target="_blank" rel="noopener" title="审核观众提问、生成回答、人工播报">
+                    <span class="conn-dot"></span>
+                    <span>问答台</span>
+                </a>
+                <span class="clock">
+                    <span id="clockTime" class="clock-time">--:--:--</span>
+                    <span id="clockDate" class="clock-date">----</span>
+                </span>
+            </div>
+        </div>
+        <div class="event-bar">
+            <div class="event-main">
+                <span id="eventName" class="event-name">未选择事件包</span>
+                <span id="eventTheme" class="event-theme">选择事件包后开始监看</span>
+            </div>
+            <div class="event-meta">
+                <span class="meta-chip">
+                    <svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg>
+                    <span id="eventDate">日期未填写</span>
+                </span>
+                <span class="meta-chip">
+                    <svg class="ic" aria-hidden="true"><use href="#i-pin"/></svg>
+                    <span id="eventVenue">场地未填写</span>
+                </span>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main class="shell console-main">
+    <!-- 事件包选择器：未选择 / 包不存在时显示 -->
+    <section id="setupPanel" class="card setup-panel" hidden>
+        <div class="setup-head">
+            <div>
+                <h1 class="setup-title">选择事件包</h1>
+                <p class="setup-sub">控制台不会创建画面，也不会推音频。请先在投影页 <b>host.html</b> 打开画面并开始听会，再来这里控制。</p>
+            </div>
+            <button id="btnReloadPacks" class="refresh-btn" type="button">
+                <svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>
+                <span id="btnReloadPacksText">刷新列表</span>
+            </button>
+        </div>
+        <div id="setupError" class="setup-error" hidden></div>
+        <div id="packList" class="pack-list"></div>
+    </section>
+
+    <div id="consoleBody" class="console-body" hidden>
+        <!-- 告警 / 状态条 -->
+        <div id="alertBar" class="alert-bar is-ok" role="status" aria-live="polite"></div>
+
+        <!-- 当前项大卡 -->
+        <section id="currentCard" class="card current-card">
+            <div class="cur-head">
+                <span class="cur-index">第 <b id="curNo">0</b><span class="sep">/</span><b id="curTotal">0</b> 项</span>
+                <span id="curState" class="pill is-off">读取中</span>
+                <span id="curSpeaking" class="pill is-speaking" hidden>鲲语播报中</span>
+                <span id="curMuteFlag" class="pill is-warn" hidden>已静音</span>
+                <span id="curStandbyFlag" class="pill is-warn" hidden>待命中</span>
+            </div>
+            <h2 id="curTitle" class="cur-title">正在读取会议状态…</h2>
+            <div id="curSpeaker" class="cur-speaker is-empty">—</div>
+            <div class="cur-timing">
+                <div class="time-cell">
+                    <span class="time-label">计划</span>
+                    <span id="curPlan" class="time-value is-idle">未设置</span>
+                    <span id="curPlanAt" class="time-sub" hidden></span>
+                </div>
+                <div class="time-cell">
+                    <span class="time-label">已用</span>
+                    <span id="curElapsed" class="time-value is-idle">--:--</span>
+                </div>
+                <div class="time-cell">
+                    <span class="time-label">剩余</span>
+                    <span id="curRemain" class="time-value is-idle">--:--</span>
+                </div>
+            </div>
+            <div class="progress-wrap">
+                <div class="progress-track" aria-hidden="true">
+                    <i id="curProgressFill" class="progress-fill is-idle"></i>
+                </div>
+                <div class="progress-label" id="curProgressLabel">读取中…</div>
+                <div class="cur-next">
+                    <span class="cur-next-label">下一项</span>
+                    <span id="curNextText">—</span>
+                </div>
+            </div>
+            <div id="curNotice" class="cur-notice" hidden></div>
+        </section>
+
+        <div class="work-grid">
+            <!-- 控制按钮区 -->
+            <section class="card controls-card" aria-label="会议控制">
+                <div class="card-head">
+                    <div class="section-title">
+                        <span class="icon-tile"><svg class="ic" aria-hidden="true"><use href="#i-activity"/></svg></span>
+                        <div>
+                            <div class="card-title">会议控制</div>
+                            <div class="card-sub">操作立即下发到 150 主持进程</div>
+                        </div>
+                    </div>
+                    <span id="ctrlStatePill" class="pill is-off">读取中</span>
+                </div>
+                <div id="ctrlHint" class="ctrl-hint" hidden></div>
+
+                <div class="ctrl-group">
+                    <div class="group-label">议程推进</div>
+                    <div class="btn-grid">
+                        <button id="btnBack" class="action-btn" type="button" aria-keyshortcuts="B" title="返回上一项（B）">
+                            <svg class="ic" aria-hidden="true"><use href="#i-arrow-left"/></svg>
+                            <span>上一项</span><kbd>B</kbd>
+                        </button>
+                        <button id="btnAdvance" class="action-btn is-primary" type="button" aria-keyshortcuts="N" title="进入下一项（N）">
+                            <svg class="ic" aria-hidden="true"><use href="#i-arrow-right"/></svg>
+                            <span>下一项</span><kbd>N</kbd>
+                        </button>
+                        <button id="btnSkip" class="action-btn" type="button" title="跳过当前项">
+                            <svg class="ic" aria-hidden="true"><use href="#i-skip"/></svg>
+                            <span>跳过本项</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="ctrl-group">
+                    <div class="group-label">主持播报</div>
+                    <div class="btn-grid">
+                        <button id="btnTimeCheck" class="action-btn" type="button" aria-keyshortcuts="T" title="让鲲语播报当前时间进度（T）">
+                            <svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>
+                            <span>时间提醒</span><kbd>T</kbd>
+                        </button>
+                        <button id="btnSpeakCurrent" class="action-btn" type="button" aria-keyshortcuts="Enter" title="发送当前项台本（Enter）">
+                            <svg class="ic" aria-hidden="true"><use href="#i-send"/></svg>
+                            <span>发送当前台本</span><kbd>Enter</kbd>
+                        </button>
+                        <button id="btnSpeakNext" class="action-btn" type="button" title="预播下一项台本">
+                            <svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>
+                            <span>预播下一项</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="ctrl-group">
+                    <div class="group-label">声音与待命</div>
+                    <div class="btn-grid">
+                        <button id="btnMute" class="action-btn is-mute" type="button" aria-keyshortcuts="M" aria-pressed="false" title="静音数字人（M）">
+                            <svg class="ic" aria-hidden="true"><use href="#i-volume"/></svg>
+                            <span id="lblMute">静音</span><kbd>M</kbd>
+                        </button>
+                        <button id="btnStandby" class="action-btn" type="button" aria-keyshortcuts="S" aria-pressed="false" title="暂停自动应答并待命（S）">
+                            <svg class="ic" aria-hidden="true"><use href="#i-pause"/></svg>
+                            <span id="lblStandby">进入待命</span><kbd>S</kbd>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="ctrl-group danger-group">
+                    <div class="group-label">收尾</div>
+                    <div class="btn-grid">
+                        <button id="btnClose" class="action-btn is-close" type="button" title="结束会议并生成纪要">
+                            <svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg>
+                            <span>结束并出纪要</span>
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 议程列表 -->
+            <section class="card agenda-card" aria-label="议程">
+                <div class="card-head">
+                    <div class="section-title">
+                        <span class="icon-tile"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg></span>
+                        <div>
+                            <div class="card-title">议程</div>
+                            <div id="agendaSummary" class="card-sub">读取中…</div>
+                        </div>
+                    </div>
+                </div>
+                <div id="agendaList" class="agenda-list" role="listbox" aria-label="议程列表"></div>
+                <div id="jumpBar" class="jump-bar" hidden>
+                    <span id="jumpHint" class="jump-hint"></span>
+                    <span class="jump-actions">
+                        <button id="btnJump" class="jump-btn is-primary" type="button" disabled>跳到此项</button>
+                        <button id="btnClearSel" class="jump-btn" type="button">取消</button>
+                    </span>
+                </div>
+            </section>
+
+            <!-- 台本预览 -->
+            <details id="scriptDetails" class="card scripts-card" open>
+                <summary>
+                    <span class="section-title">
+                        <span class="icon-tile"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg></span>
+                        <span>
+                            <span class="card-title">台本预览</span>
+                            <span id="scriptSummaryText" class="card-sub" style="display:block">当前项与下一项 · 可折叠</span>
+                        </span>
+                    </span>
+                    <svg class="ic summary-chevron" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+                </summary>
+                <div class="script-body">
+                    <div id="scriptCurrentTitle" class="script-heading">当前项</div>
+                    <div class="script-field">
+                        <span class="script-label">台本 script</span>
+                        <pre id="scriptCurrent" class="script-pre is-empty">读取中…</pre>
+                    </div>
+                    <div class="script-field">
+                        <span class="script-label">控场提示 cue</span>
+                        <pre id="scriptCue" class="script-pre is-empty">读取中…</pre>
+                    </div>
+                    <div class="script-field">
+                        <span class="script-label">备注 notes</span>
+                        <pre id="scriptNotes" class="script-pre is-empty">读取中…</pre>
+                    </div>
+                    <div id="scriptNextTitle" class="script-heading is-next">下一项</div>
+                    <div class="script-field">
+                        <span class="script-label">台本 script</span>
+                        <pre id="scriptNext" class="script-pre is-next is-empty">读取中…</pre>
+                    </div>
+                </div>
+            </details>
+        </div>
+
+        <footer class="page-foot">
+            <span id="footMeta">状态尚未读取</span>
+            <span>控制台不启动会议 · 不连接数字人 · 每秒刷新状态</span>
+        </footer>
+
+        <div class="shortcuts" aria-label="键盘快捷键">
+            <span class="shortcuts-title">快捷键</span>
+            <span class="shortcut"><span class="kbd">N</span>下一项</span>
+            <span class="shortcut"><span class="kbd">B</span>上一项</span>
+            <span class="shortcut"><span class="kbd">M</span>静音切换</span>
+            <span class="shortcut"><span class="kbd">S</span>待命切换</span>
+            <span class="shortcut"><span class="kbd">T</span>时间提醒</span>
+            <span class="shortcut"><span class="kbd">Enter</span>发送当前台本</span>
+            <span class="shortcut"><span class="kbd">Esc</span>取消选中</span>
+            <span class="shortcuts-note">输入框聚焦时快捷键自动禁用</span>
+        </div>
+    </div>
+</main>
+
+<!-- 操作结果提示：失败会保留到手动关闭或下一次操作 -->
+<div id="toast" class="toast is-info" role="alert" aria-live="assertive" hidden>
+    <span id="toastText" class="toast-text"></span>
+    <button id="toastClose" class="toast-close" type="button" aria-label="关闭提示">×</button>
+</div>
+
+<noscript>
+    <div style="padding:16px;margin:16px;border:1px solid #F3C4C8;background:#FEF2F2;color:#B00016;border-radius:8px">
+        此控制台需要启用 JavaScript 才能读取会议状态和下发控制。
+    </div>
+</noscript>
+
+<script>
+(function () {
+    'use strict';
+
+    // ── 常量 ────────────────────────────────────────────────────────
+    var LS_PACK = 'kunyu_event_console_pack_v1';
+    var POLL_MS = 1000;
+    var OFFLINE_AFTER = 3;
+    var API_PACKS = '/api/event/packs';
+    var API_STATE = '/api/event/state';
+    var API_CONTROL = '/api/event/control';
+
+    var STATUS_LABEL = {
+        pending: '待进行',
+        active: '进行中',
+        done: '已完成',
+        skipped: '已跳过'
+    };
+    var STATE_LABEL = {
+        idle: '未开始',
+        discussing: '进行中',
+        closing: '收尾中',
+        closed: '已结束'
+    };
+    var ACTION_LABEL = {
+        advance: '下一项',
+        back: '上一项',
+        jump: '跳转',
+        skip: '跳过本项',
+        time_check: '时间提醒',
+        speak_script: '发送台本',
+        mute: '静音',
+        unmute: '恢复声音',
+        standby: '进入待命',
+        resume_standby: '恢复自动应答',
+        close: '结束并出纪要'
+    };
+
+    // ── 运行状态 ────────────────────────────────────────────────────
+    var state = {
+        packId: '',
+        packs: [],
+        packMeta: null,
+        pack: null,
+        live: null,
+        selectedIndex: null,
+        packsLoading: true,
+        packsError: '',
+        packError: '',
+        pollInFlight: false,
+        pollFailures: 0,
+        pollError: '',
+        offline: false,
+        lastPollAt: 0,
+        lastOkAt: 0,
+        busy: false,
+        pollToken: 0,
+        controlSeq: 0,
+        health: null,
+        healthInFlight: false,
+        healthLastAt: 0,
+        timer: null,
+        healthTimer: null,
+        _packSig: '',
+        _agendaSig: '',
+        _scriptSig: '',
+        _alertSig: '',
+        toastTimer: null
+    };
+
+    var el = {};
+
+    // ── 基础工具 ────────────────────────────────────────────────────
+    function byId(id) { return document.getElementById(id); }
+
+    function cacheElements() {
+        var ids = [
+            'packSelect', 'connPill', 'connText', 'clockTime', 'clockDate',
+            'eventName', 'eventTheme', 'eventDate', 'eventVenue',
+            'setupPanel', 'setupError', 'packList', 'btnReloadPacks', 'btnReloadPacksText',
+            'consoleBody', 'alertBar', 'currentCard',
+            'curNo', 'curTotal', 'curState', 'curSpeaking', 'curMuteFlag', 'curStandbyFlag',
+            'curTitle', 'curSpeaker', 'curPlan', 'curPlanAt', 'curElapsed', 'curRemain',
+            'curProgressFill', 'curProgressLabel', 'curNextText', 'curNotice',
+            'ctrlStatePill', 'ctrlHint',
+            'btnBack', 'btnAdvance', 'btnSkip', 'btnTimeCheck',
+            'btnSpeakCurrent', 'btnSpeakNext', 'btnMute', 'lblMute',
+            'btnStandby', 'lblStandby', 'btnClose',
+            'agendaSummary', 'agendaList', 'jumpBar', 'jumpHint', 'btnJump', 'btnClearSel',
+            'scriptDetails', 'scriptSummaryText', 'scriptCurrentTitle', 'scriptCurrent',
+            'scriptCue', 'scriptNotes', 'scriptNextTitle', 'scriptNext',
+            'footMeta', 'toast', 'toastText', 'toastClose'
+        ];
+        ids.forEach(function (id) { el[id] = byId(id); });
+    }
+
+    function setText(node, text) {
+        if (!node) return;
+        node.textContent = text == null ? '' : String(text);
+    }
+
+    function clearNode(node) {
+        if (!node) return;
+        while (node.firstChild) node.removeChild(node.firstChild);
+    }
+
+    function makeEl(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text != null) node.textContent = String(text);
+        return node;
+    }
+
+    function isObj(value) {
+        return !!value && typeof value === 'object' && !Array.isArray(value);
+    }
+
+    function asNumber(value) {
+        if (typeof value === 'number' && isFinite(value)) return value;
+        if (typeof value === 'string' && value.trim() !== '') {
+            var n = Number(value);
+            if (isFinite(n)) return n;
+        }
+        return null;
+    }
+
+    function asInt(value) {
+        var n = asNumber(value);
+        if (n === null) return null;
+        return Math.trunc(n);
+    }
+
+    function firstText() {
+        for (var i = 0; i < arguments.length; i += 1) {
+            var value = arguments[i];
+            if (typeof value === 'string' && value.trim()) return value.trim();
+            if (typeof value === 'number' && isFinite(value)) return String(value);
+        }
+        return '';
+    }
+
+    function pad2(n) { return n < 10 ? '0' + n : String(n); }
+
+    function fmtDuration(seconds) {
+        var total = Math.max(0, Math.floor(Number(seconds) || 0));
+        var h = Math.floor(total / 3600);
+        var m = Math.floor((total % 3600) / 60);
+        var s = total % 60;
+        if (h > 0) return h + ':' + pad2(m) + ':' + pad2(s);
+        return pad2(m) + ':' + pad2(s);
+    }
+
+    function fmtSigned(seconds) {
+        var n = Number(seconds) || 0;
+        if (n <= -1) return '-' + fmtDuration(Math.abs(n));
+        return fmtDuration(Math.max(0, n));
+    }
+
+    function fmtClock(date) {
+        return pad2(date.getHours()) + ':' + pad2(date.getMinutes());
+    }
+
+    function fmtClockSec(date) {
+        return pad2(date.getHours()) + ':' + pad2(date.getMinutes()) + ':' + pad2(date.getSeconds());
+    }
+
+    function fmtDateTimeShort(value) {
+        var text = firstText(value);
+        if (!text) return '';
+        text = text.replace('T', ' ');
+        return text.length > 16 ? text.slice(0, 16) : text;
+    }
+
+    function toMultiline(value) {
+        if (value == null) return '';
+        if (typeof value === 'string') return value.trim();
+        if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+        if (Array.isArray(value)) {
+            return value.map(function (part) {
+                var text = toMultiline(part);
+                return text ? '· ' + text : '';
+            }).filter(Boolean).join('\n');
+        }
+        if (isObj(value)) {
+            var keys = ['text', 'content', 'script', 'value', 'summary'];
+            for (var i = 0; i < keys.length; i += 1) {
+                var picked = value[keys[i]];
+                if (typeof picked === 'string' && picked.trim()) return picked.trim();
+            }
+            try {
+                return JSON.stringify(value, null, 2);
+            } catch (err) {
+                return '';
+            }
+        }
+        return '';
+    }
+
+    function readField(item, names) {
+        if (!isObj(item)) return '';
+        for (var i = 0; i < names.length; i += 1) {
+            var value = item[names[i]];
+            if (value !== undefined && value !== null && value !== '') {
+                var text = toMultiline(value);
+                if (text) return text;
+            }
+        }
+        return '';
+    }
+
+    // ── 事件包 / 议程数据 ───────────────────────────────────────────
+    function getPack() {
+        return isObj(state.pack) ? state.pack : {};
+    }
+
+    function getPackListItem() {
+        for (var i = 0; i < state.packs.length; i += 1) {
+            if (String(state.packs[i].id) === state.packId) return state.packs[i];
+        }
+        return {};
+    }
+
+    function packDisplay() {
+        var pack = getPack();
+        var list = getPackListItem();
+        var meta = isObj(pack.meta) ? pack.meta : {};
+        return {
+            title: firstText(pack.title, pack.name, list.title),
+            theme: firstText(pack.theme, pack.topic, pack.subtitle, pack.description, meta.theme, meta.subtitle),
+            date: firstText(pack.date, pack.event_date, pack.start_date, list.date, meta.date),
+            venue: firstText(pack.venue, pack.location, pack.place, pack.room, pack.address, meta.venue)
+        };
+    }
+
+    function normalizeAgendaEntry(value) {
+        if (typeof value === 'string') return { title: value };
+        return isObj(value) ? value : {};
+    }
+
+    function effectiveAgenda() {
+        var live = isObj(state.live) ? state.live : {};
+        var liveAgenda = Array.isArray(live.agenda) ? live.agenda : [];
+        var pack = getPack();
+        var packAgenda = [];
+        if (Array.isArray(pack.agenda)) packAgenda = pack.agenda;
+        else if (Array.isArray(pack.items)) packAgenda = pack.items;
+        else if (Array.isArray(pack.program)) packAgenda = pack.program;
+        else if (Array.isArray(pack.schedule)) packAgenda = pack.schedule;
+
+        var length = Math.max(liveAgenda.length, packAgenda.length);
+        var items = [];
+        for (var i = 0; i < length; i += 1) {
+            var fromPack = normalizeAgendaEntry(packAgenda[i]);
+            var fromLive = normalizeAgendaEntry(liveAgenda[i]);
+            var merged = {};
+            Object.keys(fromPack).forEach(function (key) { merged[key] = fromPack[key]; });
+            Object.keys(fromLive).forEach(function (key) { merged[key] = fromLive[key]; });
+            merged.title = firstText(fromLive.title, fromPack.title) || ('第 ' + (i + 1) + ' 项');
+            if (!merged.status) merged.status = fromPack.status || 'pending';
+            items.push(merged);
+        }
+
+        // live.item / live.next 是后端直接给出的当前项和下一项，优先合并
+        var raw = currentRawIndex();
+        if (isObj(live.item) && raw >= 0 && raw < items.length) {
+            items[raw] = Object.assign({}, items[raw], live.item);
+        }
+        if (isObj(live.next) && raw + 1 >= 0 && raw + 1 < items.length) {
+            items[raw + 1] = Object.assign({}, items[raw + 1], live.next);
+        }
+        items.forEach(function (item, index) {
+            item.title = firstText(item.title, items[index].title) || ('第 ' + (index + 1) + ' 项');
+            if (!item.status) item.status = 'pending';
+        });
+        return items;
+    }
+
+    function currentRawIndex() {
+        var live = isObj(state.live) ? state.live : {};
+        var n = asInt(live.current);
+        return n === null ? 0 : n;
+    }
+
+    function displayIndex(items) {
+        if (!items.length) return -1;
+        var raw = currentRawIndex();
+        if (raw < 0) raw = 0;
+        if (raw >= items.length) raw = items.length - 1;
+        return raw;
+    }
+
+    function nextAgendaItem(items) {
+        var raw = currentRawIndex();
+        var nextIndex = raw + 1;
+        if (raw < 0) nextIndex = 1;
+        return nextIndex >= 0 && nextIndex < items.length ? items[nextIndex] : null;
+    }
+
+    function minutesOf(item) {
+        if (!isObj(item)) return 0;
+        var minutes = asInt(item.minutes);
+        if (minutes && minutes > 0) return minutes;
+        var timebox = asInt(item.timebox_min);
+        return timebox && timebox > 0 ? timebox : 0;
+    }
+
+    function normStatus(value) {
+        var text = firstText(value).toLowerCase();
+        if (text === 'active' || text === 'current' || text === 'running') return 'active';
+        if (text === 'done' || text === 'completed' || text === 'finished') return 'done';
+        if (text === 'skipped' || text === 'skip') return 'skipped';
+        return 'pending';
+    }
+
+    function stateLabel(value) {
+        var text = firstText(value).toLowerCase();
+        return STATE_LABEL[text] || (text || '未知');
+    }
+
+    function speakerInfo(item) {
+        if (!isObj(item)) return { name: '', role: '' };
+        var name = '';
+        var role = '';
+
+        var people = Array.isArray(item.speakers) ? item.speakers
+            : (Array.isArray(item.speaker_list) ? item.speaker_list : null);
+        if (people && people.length) {
+            var names = [];
+            people.forEach(function (person, index) {
+                if (typeof person === 'string') {
+                    if (person.trim()) names.push(person.trim());
+                } else if (isObj(person)) {
+                    var pn = firstText(person.name, person.display_name, person.title);
+                    if (pn) names.push(pn);
+                    if (index === 0) role = firstText(person.role, person.position, person.job, person.title && pn !== person.title ? person.title : '');
+                }
+            });
+            name = names.join('、');
+        }
+
+        if (!name) {
+            var speaker = item.speaker;
+            if (isObj(speaker)) {
+                name = firstText(speaker.name, speaker.display_name, speaker.title);
+                role = firstText(speaker.role, speaker.position, speaker.job, speaker.title && name !== speaker.title ? speaker.title : '');
+            } else {
+                name = firstText(speaker, item.presenter, item.speaker_name, item.presenter_name, item.name);
+            }
+        }
+
+        role = firstText(role, item.speaker_role, item.speaker_title, item.role, item.position, item.job, item.job_title);
+        var org = firstText(item.org, item.organization, item.company);
+        var detail = role && org && role !== org ? role + ' · ' + org : (role || org);
+        return { name: name, role: detail };
+    }
+
+    function scriptFields(item) {
+        return {
+            script: readField(item, ['script', 'speaker_script', 'script_text', 'speech', 'content']),
+            cue: readField(item, ['cue', 'cue_text', 'prompt', 'hint', 'transition']),
+            notes: readField(item, ['notes', 'note', 'speaker_notes', 'remark', 'remarks', 'tips'])
+        };
+    }
+
+    // ── 会议状态判定 ────────────────────────────────────────────────
+    function liveObj() {
+        return isObj(state.live) ? state.live : {};
+    }
+
+    // /api/event/health 是独立健康轮询；只补充 state 未提供的 render/LLM，
+    // 不改写 state.live，避免污染状态轮询的数据。
+    function liveObjWithHealth() {
+        var live = Object.assign({}, liveObj());
+        var health = isObj(state.health) ? state.health : {};
+        if (isObj(health.render) && typeof health.render.ok === 'boolean') {
+            live.render_ok = health.render.ok;
+        }
+        if (isObj(health.llm) && typeof health.llm.ok === 'boolean') {
+            live.llm_ok = health.llm.ok;
+        }
+        return live;
+    }
+
+    function liveState() {
+        return firstText(liveObj().state).toLowerCase();
+    }
+
+    function isAvailable() {
+        return !!state.live && liveObj().available === true;
+    }
+
+    function isDiscussing() {
+        return isAvailable() && liveState() === 'discussing';
+    }
+
+    function canControl() {
+        if (!state.packId || !state.live || state.busy || state.offline || state.packError) return false;
+        if (!isAvailable()) return false;
+        return liveState() === 'discussing';
+    }
+
+    function disabledReason() {
+        if (!state.packId) return '请先选择事件包。';
+        if (state.busy) return '正在下发操作，请稍候…';
+        if (state.offline) return '控制台与 150 失联，控制暂时禁用；恢复连接后自动可用。';
+        if (!state.live) return '正在读取会议状态，请稍候。';
+        if (!isAvailable()) return '请先在投影页 host.html 打开画面并开始听会。';
+        var st = liveState();
+        if (st === 'idle' || !st) return '会议未开始：请先在投影页 host.html 打开画面并开始听会。';
+        if (st === 'closing') return '会议正在收尾并生成纪要，控制已禁用。';
+        if (st === 'closed') return '会议已结束，控制已禁用。';
+        if (st !== 'discussing') return '当前会议状态为「' + stateLabel(st) + '」，控制已禁用。';
+        return '';
+    }
+
+    // ── 网络请求 ────────────────────────────────────────────────────
+    function friendlyError(raw, code) {
+        var text = firstText(raw);
+        if (code === 'unauthorized' || /invalid X-Event-Token/i.test(text)) {
+            return '控制被拒绝：事件包控制令牌校验失败（EVENT_CONTROL_TOKEN）';
+        }
+        if (/host is not running/i.test(text)) return '会议未开始或已结束，控制不可用';
+        if (/no jump_to/i.test(text)) return '当前后端未实现跳转能力（brain.jump_to 缺失）';
+        if (/no skip_current/i.test(text)) return '当前后端未实现“跳过本项”能力（brain.skip_current 缺失）';
+        if (/no mute/i.test(text)) return '当前后端未实现静音能力（brain.mute 缺失）';
+        if (/no unmute/i.test(text)) return '当前后端未实现恢复声音能力（brain.unmute 缺失）';
+        if (/no set_standby/i.test(text)) return '当前后端未实现待命能力（brain.set_standby 缺失）';
+        if (/no speak/i.test(text)) return '当前后端未实现播报能力（brain.speak 缺失）';
+        if (/no advance/i.test(text)) return '当前后端未实现“下一项”能力（brain.advance 缺失）';
+        if (/index out of range/i.test(text)) return '目标议程序号超出范围';
+        if (/agenda item has no script/i.test(text)) return '该议程项没有台本，无法播报';
+        if (/event pack not found/i.test(text)) return '事件包不存在或已被删除';
+        if (/name is required/i.test(text)) return '缺少事件包 id';
+        return text || '未知错误';
+    }
+
+    function requestJson(url, options) {
+        var opts = options || {};
+        var controller = new AbortController();
+        var timeout = typeof opts.timeout === 'number' ? opts.timeout : 10000;
+        var timer = setTimeout(function () { controller.abort(); }, timeout);
+        var method = opts.method || 'GET';
+        var headers = { 'Accept': 'application/json' };
+        // 编辑器/问答台设置的控制令牌，与控制接口共用同一个 localStorage key。
+        try {
+            var token = localStorage.getItem('kunyu_event_token_v1') || '';
+            if (token) headers['X-Event-Token'] = token;
+        } catch (e) { /* localStorage 不可用时保持无 token */ }
+        var fetchOptions = {
+            method: method,
+            cache: 'no-store',
+            credentials: 'same-origin',
+            signal: controller.signal,
+            headers: headers
+        };
+        if (opts.body !== undefined) {
+            headers['Content-Type'] = 'application/json';
+            fetchOptions.body = JSON.stringify(opts.body);
+        }
+
+        return fetch(url, fetchOptions).then(function (response) {
+            return response.text().then(function (text) {
+                var body = null;
+                if (text) {
+                    try { body = JSON.parse(text); } catch (err) { body = null; }
+                }
+                if (body && body.code !== undefined && body.code !== 0 && body.code !== '0') {
+                    var apiErr = new Error(firstText(body.message, body.msg) || ('接口返回错误：' + body.code));
+                    apiErr.status = response.status;
+                    apiErr.code = body.code;
+                    throw apiErr;
+                }
+                if (!response.ok) {
+                    var httpErr = new Error(firstText(body && body.message, body && body.msg) || ('HTTP ' + response.status));
+                    httpErr.status = response.status;
+                    httpErr.code = body && body.code;
+                    throw httpErr;
+                }
+                if (!body || typeof body !== 'object') {
+                    var emptyErr = new Error('接口响应不是有效 JSON');
+                    emptyErr.status = response.status;
+                    throw emptyErr;
+                }
+                if (body.code === undefined) {
+                    var shapeErr = new Error('接口响应缺少 code 字段');
+                    shapeErr.status = response.status;
+                    throw shapeErr;
+                }
+                return body;
+            });
+        }).catch(function (err) {
+            if (err && err.name === 'AbortError') {
+                throw new Error('请求超时');
+            }
+            if (err && err.name === 'TypeError') {
+                throw new Error('网络连接失败（无法访问 150）');
+            }
+            throw err;
+        }).finally(function () {
+            clearTimeout(timer);
+        });
+    }
+
+    // ── 时钟 ────────────────────────────────────────────────────────
+    function renderClock() {
+        var now = new Date();
+        var weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+        setText(el.clockTime, fmtClockSec(now));
+        setText(el.clockDate, now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate()) + ' 周' + weekdays[now.getDay()]);
+    }
+
+    // ── 页头 / 事件包选择器 ─────────────────────────────────────────
+    function renderPackSelect() {
+        var sig = state.packs.map(function (p) { return String(p.id); }).join('|') + '||' + (state.packsLoading ? '1' : '0');
+        if (sig !== state._packSig) {
+            clearNode(el.packSelect);
+            var placeholder = document.createElement('option');
+            placeholder.value = '';
+            if (state.packsLoading) placeholder.textContent = '正在读取事件包…';
+            else if (!state.packs.length) placeholder.textContent = '暂无事件包';
+            else placeholder.textContent = '选择事件包…';
+            el.packSelect.appendChild(placeholder);
+
+            state.packs.forEach(function (pack) {
+                var option = document.createElement('option');
+                option.value = String(pack.id);
+                option.textContent = firstText(pack.title, pack.id) + (pack.date ? ' · ' + pack.date : '');
+                el.packSelect.appendChild(option);
+            });
+            state._packSig = sig;
+        }
+        var exists = state.packs.some(function (pack) { return String(pack.id) === state.packId; });
+        el.packSelect.value = exists ? state.packId : '';
+        el.packSelect.disabled = state.packsLoading;
+    }
+
+    function renderHeader() {
+        var info = packDisplay();
+        setText(el.eventName, info.title || '未选择事件包');
+        setText(el.eventTheme, info.theme || (state.packId ? '未填写主题' : '选择事件包后开始监看'));
+        setText(el.eventDate, info.date || (state.packId ? '日期未填写' : '—'));
+        setText(el.eventVenue, info.venue || (state.packId ? '场地未填写' : '—'));
+        document.title = (info.title ? info.title + ' · ' : '') + '鲲语大会控制台 | 神州鲲泰 FDE';
+    }
+
+    function renderConnection() {
+        var text = '未选择';
+        var cls = 'is-off';
+        if (!state.packId) {
+            if (state.packsLoading) { text = '连接中…'; cls = 'is-off'; }
+            else if (state.packsError) { text = '未连接'; cls = 'is-warn'; }
+        } else if (state.offline) {
+            text = '失联'; cls = 'is-bad';
+        } else if (!state.live) {
+            text = '连接中…'; cls = 'is-off';
+        } else if (state.pollFailures > 0) {
+            text = '重试中'; cls = 'is-warn';
+        } else {
+            text = '已连接'; cls = 'is-on';
+        }
+        el.connPill.className = 'conn-pill ' + cls;
+        setText(el.connText, text);
+    }
+
+    function renderSetup() {
+        if (state.packId) return;
+        el.setupPanel.hidden = false;
+        el.setupError.hidden = false;
+        if (state.packError) {
+            setText(el.setupError, state.packError);
+            el.setupError.className = 'setup-error';
+        } else if (state.packsError) {
+            setText(el.setupError, state.packsError);
+            el.setupError.className = 'setup-error';
+        } else {
+            setText(el.setupError, '');
+            el.setupError.hidden = true;
+        }
+
+        setText(el.btnReloadPacksText, state.packsLoading ? '刷新中…' : '刷新列表');
+        el.btnReloadPacks.disabled = state.packsLoading;
+
+        clearNode(el.packList);
+        if (state.packsLoading) {
+            el.packList.appendChild(makeEl('div', 'pack-note', '正在读取事件包列表…'));
+            return;
+        }
+        if (!state.packs.length) {
+            el.packList.appendChild(makeEl('div', 'pack-note', '暂无事件包。请先在事件包管理端创建，然后点「刷新列表」。'));
+            return;
+        }
+        state.packs.forEach(function (pack) {
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'pack-item';
+            var main = makeEl('span', 'pack-main');
+            main.appendChild(makeEl('span', 'pack-title', firstText(pack.title, pack.id)));
+            var metaText = 'id: ' + String(pack.id);
+            if (pack.date) metaText += ' · ' + pack.date;
+            var updated = fmtDateTimeShort(pack.updated_at);
+            if (updated) metaText += ' · 更新 ' + updated;
+            main.appendChild(makeEl('span', 'pack-meta', metaText));
+            button.appendChild(main);
+            button.appendChild(makeEl('span', 'pack-go', '打开 →'));
+            button.addEventListener('click', function () { selectPack(String(pack.id)); });
+            el.packList.appendChild(button);
+        });
+    }
+
+    // ── 告警条 ──────────────────────────────────────────────────────
+    function healthInfo(live, keys, label) {
+        var raw;
+        var found = false;
+        for (var i = 0; i < keys.length; i += 1) {
+            var value = live[keys[i]];
+            if (value !== undefined && value !== null) {
+                raw = value;
+                found = true;
+                break;
+            }
+        }
+        if (!found) return { state: 'unknown', detail: '', label: label };
+
+        var level = normalizeHealth(raw);
+        var detail = '';
+        if (isObj(raw)) {
+            detail = firstText(raw.error, raw.detail, raw.status, raw.state);
+        } else if (typeof raw === 'string' && level !== 'ok') {
+            detail = raw;
+        }
+        if (detail.length > 80) detail = detail.slice(0, 80) + '…';
+        return { state: level, detail: detail, label: label };
+    }
+
+    function normalizeHealth(raw) {
+        if (typeof raw === 'boolean') return raw ? 'ok' : 'bad';
+        if (typeof raw === 'number') return raw === 1 ? 'ok' : (raw === 0 ? 'bad' : 'unknown');
+        if (typeof raw === 'string') {
+            var text = raw.trim().toLowerCase();
+            if (['ok', 'up', 'healthy', 'ready', 'running', 'online', 'normal'].indexOf(text) >= 0) return 'ok';
+            if (['bad', 'down', 'unhealthy', 'error', 'failed', 'fail', 'offline', 'degraded'].indexOf(text) >= 0) return 'bad';
+            return 'unknown';
+        }
+        if (isObj(raw)) {
+            var flags = ['ok', 'healthy', 'ready', 'running', 'available'];
+            for (var i = 0; i < flags.length; i += 1) {
+                if (typeof raw[flags[i]] === 'boolean') return raw[flags[i]] ? 'ok' : 'bad';
+            }
+            var st = firstText(raw.status, raw.state, raw.health);
+            if (st) return normalizeHealth(st);
+            if (raw.error) return 'bad';
+        }
+        return 'unknown';
+    }
+
+    function healthChip(info) {
+        var level = info.state === 'bad' ? 'danger' : (info.state === 'ok' ? 'ok' : 'unknown');
+        var word = info.state === 'bad' ? '异常' : (info.state === 'ok' ? '正常' : '未知');
+        var text = info.label + ' ' + word;
+        if (info.state === 'bad' && info.detail) text += '：' + info.detail;
+        return { level: level, text: text };
+    }
+
+    function ttsInfo(live) {
+        var obj = isObj(live.tts) ? live.tts : {};
+        var backend = firstText(live.tts_backend, obj.backend, obj.name);
+        var error = toMultiline(live.tts_error) || toMultiline(obj.error);
+        var degraded = false;
+        var flag = live.tts_degraded;
+        if (typeof flag === 'boolean') degraded = flag;
+        else if (typeof flag === 'string') {
+            var f = flag.trim().toLowerCase();
+            degraded = f === 'true' || f === '1' || f === 'yes' || f === 'degraded';
+        }
+        if (typeof live.tts_healthy === 'boolean') degraded = degraded || !live.tts_healthy;
+        if (obj.ok === false || typeof obj.healthy === 'boolean' && !obj.healthy) degraded = true;
+        var lower = backend.toLowerCase();
+        ['edge', 'local', 'sensetime', 'fallback', 'none'].forEach(function (word) {
+            if (lower.indexOf(word) >= 0) degraded = true;
+        });
+        return { backend: backend, degraded: degraded, error: error };
+    }
+
+    function renderAlerts() {
+        var chips = [];
+        function add(level, text, retry) {
+            if (!text) return;
+            chips.push({ level: level, text: text, retry: !!retry });
+        }
+
+        if (state.offline) {
+            add('danger', '控制台与 150 失联，正在自动重连（页面不会自动刷新）', true);
+        } else if (state.pollFailures > 0) {
+            add('warn', '状态读取失败，正在重试（' + state.pollFailures + '/3）：' + friendlyError(state.pollError));
+        }
+        if (state.packError) add('danger', state.packError);
+
+        if (!state.live) {
+            if (!state.offline && !state.packError) add('unknown', '正在读取会议状态…');
+        } else {
+            // state 不带 render/LLM 健康字段时，用独立健康轮询的结果补上
+            var live = liveObjWithHealth();
+            var st = liveState();
+            var available = live.available === true;
+
+            if (!available) {
+                add('danger', '会议未开始：请先在投影页 host.html 打开画面并开始听会');
+            } else if (st === 'idle' || !st) {
+                add('warn', '会议未开始：请先在投影页 host.html 打开画面并开始听会');
+            } else if (st === 'closing') {
+                add('warn', '会议正在收尾并生成纪要');
+            } else if (st === 'closed') {
+                add('warn', '会议已结束');
+            } else if (st !== 'discussing') {
+                add('warn', '会议状态：' + stateLabel(st));
+            }
+
+            if (available && st === 'discussing' && live.running === false) {
+                add('danger', '听会已中断：收音或 ASR 未运行');
+            }
+
+            if (live.asr_connected === true) {
+                add('ok', 'ASR 已连接');
+            } else if (live.asr_connected === false) {
+                add(st === 'discussing' ? 'danger' : 'unknown', st === 'discussing' ? 'ASR 断线' : 'ASR 未连接');
+            } else {
+                add('unknown', 'ASR 未知');
+            }
+
+            var sourceError = toMultiline(live.source_error);
+            if (sourceError) add('danger', '收音来源错误：' + sourceError);
+
+            var tts = ttsInfo(live);
+            if (tts.error) add('danger', 'TTS 错误：' + tts.error);
+            if (tts.degraded) add('warn', 'TTS 降级：' + (tts.backend || '未知后端'));
+            else if (tts.backend) add('ok', 'TTS ' + tts.backend);
+            else add('unknown', 'TTS 未知');
+
+            var renderInfo = healthInfo(live, [
+                'render_ok', 'render_healthy', 'render_health', 'render_status', 'renderer_ok', 'renderer_status'
+            ], '渲染');
+            var renderChip = healthChip(renderInfo);
+            add(renderChip.level, renderChip.text);
+
+            var llmInfo = healthInfo(live, ['llm_ok', 'llm_healthy', 'llm_health', 'llm_status'], 'LLM');
+            var llmChip = healthChip(llmInfo);
+            add(llmChip.level, llmChip.text);
+
+            if (live.muted) add('warn', '已静音：数字人不会出声');
+            if (live.standby) add('warn', '主持待命：自动应答已暂停');
+            var hostError = toMultiline(live.error);
+            if (hostError) add('danger', '主持异常：' + hostError);
+        }
+
+        if (!chips.length) add('ok', '运行正常');
+
+        var hasDanger = chips.some(function (c) { return c.level === 'danger'; });
+        var hasWarn = chips.some(function (c) { return c.level === 'warn'; });
+        var barClass = 'alert-bar ' + (hasDanger ? 'is-danger' : (hasWarn ? 'is-warn' : 'is-ok'));
+        var sig = barClass + '|' + chips.map(function (c) {
+            return c.level + ':' + c.text + ':' + (c.retry ? '1' : '0');
+        }).join('\u001f');
+        if (sig === state._alertSig) return;
+        state._alertSig = sig;
+
+        el.alertBar.className = barClass;
+        clearNode(el.alertBar);
+        chips.forEach(function (chip) {
+            var item = makeEl('span', 'alert-chip level-' + chip.level);
+            item.appendChild(makeEl('span', 'chip-dot'));
+            item.appendChild(makeEl('span', 'chip-text', chip.text));
+            if (chip.retry) {
+                var retry = makeEl('button', 'alert-retry', '立即重试');
+                retry.type = 'button';
+                retry.addEventListener('click', function () { pollState(); });
+                item.appendChild(retry);
+            }
+            el.alertBar.appendChild(item);
+        });
+    }
+
+    // ── 当前项 / 计时 ───────────────────────────────────────────────
+    function renderCurrent() {
+        var items = effectiveAgenda();
+        var live = liveObj();
+        var hasLive = !!state.live;
+        var available = live.available === true;
+        var st = liveState();
+        var index = displayIndex(items);
+        var item = index >= 0 ? items[index] : null;
+
+        setText(el.curNo, items.length ? String(index + 1) : '0');
+        setText(el.curTotal, items.length ? String(items.length) : '0');
+
+        var stateText = '读取中';
+        var stateClass = 'pill is-off';
+        if (hasLive) {
+            if (!available) {
+                stateText = '会议未开始'; stateClass = 'pill is-warn';
+            } else if (st === 'discussing') {
+                stateText = '进行中'; stateClass = 'pill is-live';
+            } else if (st === 'closing') {
+                stateText = '收尾中'; stateClass = 'pill is-warn';
+            } else if (st === 'closed') {
+                stateText = '已结束'; stateClass = 'pill is-off';
+            } else {
+                stateText = stateLabel(st); stateClass = 'pill is-off';
+            }
+        }
+        setText(el.curState, stateText);
+        el.curState.className = stateClass;
+
+        var discussing = hasLive && available && st === 'discussing';
+        el.curSpeaking.hidden = !discussing;
+        if (discussing) {
+            setText(el.curSpeaking, live.speaking ? '鲲语播报中' : '待播');
+            el.curSpeaking.className = 'pill ' + (live.speaking ? 'is-speaking' : 'is-off');
+        }
+
+        el.curMuteFlag.hidden = !(hasLive && live.muted);
+        el.curStandbyFlag.hidden = !(hasLive && live.standby);
+
+        var title = item ? firstText(item.title) : '';
+        setText(el.curTitle, title || (hasLive ? '事件包暂无议程' : '正在读取会议状态…'));
+
+        var speaker = item ? speakerInfo(item) : { name: '', role: '' };
+        if (speaker.name) {
+            setText(el.curSpeaker, speaker.name + (speaker.role ? ' · ' + speaker.role : ''));
+            el.curSpeaker.className = 'cur-speaker';
+        } else {
+            setText(el.curSpeaker, item ? '未填写演讲者' : '—');
+            el.curSpeaker.className = 'cur-speaker is-empty';
+        }
+
+        var minutes = item ? minutesOf(item) : 0;
+        setText(el.curPlan, minutes ? minutes + ' 分钟' : (item ? '未设置' : '—'));
+        el.curPlan.className = 'time-value ' + (minutes ? '' : 'is-idle');
+        var startAt = item ? firstText(item.start_at, item.start, item.slot, item.time) : '';
+        setText(el.curPlanAt, startAt ? '计划 ' + startAt : '');
+        el.curPlanAt.hidden = !startAt;
+
+        var notice = '';
+        var noticeClass = 'cur-notice is-warn';
+        if (!hasLive) {
+            notice = '正在读取会议状态…';
+            noticeClass = 'cur-notice is-info';
+        } else if (!available) {
+            notice = '请先在投影页 host.html 打开画面并开始听会';
+            noticeClass = 'cur-notice is-danger';
+        } else if (st === 'idle' || !st) {
+            notice = '会议未开始：请先在投影页 host.html 打开画面并开始听会';
+            noticeClass = 'cur-notice is-warn';
+        } else if (st === 'closing') {
+            notice = '会议正在收尾并生成纪要…';
+        } else if (st === 'closed') {
+            notice = '会议已结束。';
+        } else if (!items.length) {
+            notice = '事件包暂无议程，请先在事件包管理中补充。';
+            noticeClass = 'cur-notice is-info';
+        }
+        if (notice) {
+            el.curNotice.hidden = false;
+            el.curNotice.className = noticeClass;
+            setText(el.curNotice, notice);
+        } else {
+            el.curNotice.hidden = true;
+        }
+
+        el.currentCard.className = 'card current-card' + (discussing ? ' is-live' : '');
+        renderTiming();
+    }
+
+    function parseTimestamp(value) {
+        if (typeof value === 'number' && isFinite(value)) {
+            if (value <= 0) return null;
+            return value > 1e12 ? value / 1000 : value;
+        }
+        if (typeof value === 'string' && value.trim()) {
+            var n = Number(value);
+            if (isFinite(n) && n > 0) return n > 1e12 ? n / 1000 : n;
+            var parsed = Date.parse(value);
+            if (isFinite(parsed)) return parsed / 1000;
+        }
+        return null;
+    }
+
+    function timingFor(item) {
+        var live = liveObj();
+        var hasLive = !!state.live;
+        var available = live.available === true;
+        var st = liveState();
+        var minutes = item ? minutesOf(item) : 0;
+        var planned = minutes * 60;
+
+        var baseElapsed = asNumber(live.elapsed_sec);
+        if (baseElapsed === null) {
+            var started = parseTimestamp(live.item_started_at);
+            if (started !== null) baseElapsed = Math.max(0, Date.now() / 1000 - started);
+        }
+        if (baseElapsed === null) baseElapsed = 0;
+
+        var baseRemaining = asNumber(live.remaining_sec);
+        var delta = 0;
+        if (hasLive && available && st === 'discussing' && !state.offline && state.lastPollAt > 0) {
+            delta = Math.max(0, (Date.now() - state.lastPollAt) / 1000);
+        }
+
+        var elapsed = Math.max(0, baseElapsed + delta);
+        if (!available && st !== 'closing' && st !== 'closed') elapsed = 0;
+
+        var remaining = null;
+        if (!hasLive) {
+            remaining = null;
+        } else if (!available && st !== 'closing' && st !== 'closed') {
+            remaining = planned > 0 ? planned : (baseRemaining === null ? 0 : baseRemaining);
+        } else if (st === 'idle') {
+            remaining = planned > 0 ? planned : (baseRemaining === null ? 0 : baseRemaining);
+        } else if (baseRemaining !== null) {
+            remaining = baseRemaining - delta;
+            // 后端允许 remaining 为负；若被截断到 0，用计划时长补出真实超时
+            if (baseRemaining <= 0 && planned > 0) remaining = planned - elapsed;
+        } else if (planned > 0) {
+            remaining = planned - elapsed;
+        } else {
+            remaining = 0;
+        }
+
+        var pct = planned > 0 && hasLive && available ? Math.max(0, Math.min(100, elapsed / planned * 100)) : 0;
+        var tone = 'is-idle';
+        if (hasLive && item && available && st !== 'idle' && planned > 0 && remaining !== null) {
+            if (remaining < 0) tone = 'is-red';
+            else {
+                var ratio = remaining / planned;
+                tone = ratio >= 0.25 ? 'is-green' : (ratio >= 0.1 ? 'is-yellow' : 'is-red');
+            }
+        }
+        return {
+            hasLive: hasLive,
+            available: available,
+            st: st,
+            planned: planned,
+            elapsed: elapsed,
+            remaining: remaining,
+            pct: pct,
+            tone: tone
+        };
+    }
+
+    function renderTiming() {
+        var items = effectiveAgenda();
+        var index = displayIndex(items);
+        var item = index >= 0 ? items[index] : null;
+        var timing = timingFor(item);
+        var hasLive = timing.hasLive;
+
+        setText(el.curElapsed, hasLive ? fmtDuration(timing.elapsed) : '--:--');
+        el.curElapsed.className = 'time-value ' + (hasLive ? (timing.tone === 'is-idle' ? 'is-idle' : '') : 'is-idle');
+
+        var remainClass = 'time-value ' + timing.tone;
+        setText(el.curRemain, hasLive && timing.remaining !== null ? fmtSigned(timing.remaining) : '--:--');
+        el.curRemain.className = remainClass;
+        var remainCell = el.curRemain.parentNode;
+        if (remainCell) remainCell.classList.toggle('is-alert', hasLive && timing.remaining !== null && timing.remaining < 0);
+
+        el.curProgressFill.style.width = timing.pct.toFixed(1) + '%';
+        el.curProgressFill.className = 'progress-fill ' + timing.tone;
+
+        var progressText = '读取中…';
+        if (hasLive && !item) progressText = '事件包暂无议程';
+        else if (hasLive && timing.planned <= 0) progressText = '未设置计划时长';
+        else if (hasLive && timing.remaining !== null && timing.remaining < 0) {
+            progressText = '已超时 ' + fmtDuration(Math.abs(timing.remaining)) + ' · 进度 ' + Math.round(timing.pct) + '%';
+        } else if (hasLive) {
+            progressText = '已用 ' + Math.round(timing.pct) + '% · 计划 ' + Math.round(timing.planned / 60) + ' 分钟';
+        }
+        setText(el.curProgressLabel, progressText);
+
+        // 下一项：优先用事件包里的计划开始时间，其次按剩余时间估算
+        var next = nextAgendaItem(items);
+        var nextText = '—';
+        if (hasLive) {
+            var raw = currentRawIndex();
+            if (raw >= items.length) {
+                nextText = '议程已完成';
+            } else if (!next) {
+                nextText = '无（本项为最后一项）';
+            } else {
+                var nextMinutes = minutesOf(next);
+                var text = firstText(next.title) + '（' + (nextMinutes ? nextMinutes + ' 分钟' : '时长未设置');
+                var plannedStart = firstText(next.start_at, next.start, next.slot, next.time);
+                if (plannedStart) {
+                    text += '，计划 ' + plannedStart;
+                } else if (timing.available && timing.st === 'discussing' && timing.remaining !== null) {
+                    var startDate = new Date(Date.now() + Math.max(0, timing.remaining) * 1000);
+                    text += '，预计 ' + fmtClock(startDate) + ' 开始';
+                }
+                text += '）';
+                nextText = text;
+            }
+        }
+        setText(el.curNextText, nextText);
+    }
+
+    // ── 议程列表 / 选中 ─────────────────────────────────────────────
+    function renderAgenda(force) {
+        var items = effectiveAgenda();
+        var raw = currentRawIndex();
+        // 进行中与收尾中都属于“当前项”，议程行保持高亮
+        var started = isAvailable() && (liveState() === 'discussing' || liveState() === 'closing');
+
+        if (state.selectedIndex !== null && (state.selectedIndex < 0 || state.selectedIndex >= items.length)) {
+            state.selectedIndex = null;
+        }
+
+        var doneCount = 0;
+        var skippedCount = 0;
+        items.forEach(function (item) {
+            var st = normStatus(item.status);
+            if (st === 'done') doneCount += 1;
+            if (st === 'skipped') skippedCount += 1;
+        });
+        setText(el.agendaSummary, items.length
+            ? ('共 ' + items.length + ' 项 · 已完成 ' + doneCount + ' · 已跳过 ' + skippedCount)
+            : '事件包暂无议程');
+
+        var sig = items.map(function (item, index) {
+            var speaker = speakerInfo(item);
+            return [
+                index,
+                firstText(item.title),
+                minutesOf(item),
+                normStatus(item.status),
+                firstText(item.start_at, item.start_at),
+                speaker.name,
+                speaker.role
+            ].join('\u001e');
+        }).join('\u001f') + '||' + state.packId + '|' + raw + '|' + (started ? '1' : '0') + '|' + String(state.selectedIndex);
+
+        if (!force && sig === state._agendaSig) {
+            renderJumpBar(items);
+            return;
+        }
+        state._agendaSig = sig;
+
+        clearNode(el.agendaList);
+        if (!items.length) {
+            el.agendaList.appendChild(makeEl('div', 'agenda-empty', '事件包暂无议程。'));
+            renderJumpBar(items);
+            return;
+        }
+
+        items.forEach(function (item, index) {
+            var st = normStatus(item.status);
+            var isCurrent = started && raw === index;
+            var isSelected = state.selectedIndex === index;
+            var speaker = speakerInfo(item);
+            var row = document.createElement('button');
+            row.type = 'button';
+            row.className = 'agenda-row is-' + st + (isCurrent ? ' is-current' : '') + (isSelected ? ' is-selected' : '');
+            row.dataset.index = String(index);
+            row.setAttribute('role', 'option');
+            row.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+            if (isCurrent) row.setAttribute('aria-current', 'true');
+            row.title = '第 ' + (index + 1) + ' 项：' + firstText(item.title);
+
+            row.appendChild(makeEl('span', 'agenda-no', index + 1));
+
+            var main = makeEl('span', 'agenda-main');
+            main.appendChild(makeEl('span', 'agenda-title', firstText(item.title)));
+            var subParts = [];
+            if (speaker.name) subParts.push(speaker.name + (speaker.role ? ' · ' + speaker.role : ''));
+            var startAt = firstText(item.start_at, item.start, item.slot, item.time);
+            if (startAt) subParts.push('计划 ' + startAt);
+            main.appendChild(makeEl('span', 'agenda-sub', subParts.join('　') || '未填写演讲者'));
+            row.appendChild(main);
+
+            var minutes = minutesOf(item);
+            row.appendChild(makeEl('span', 'agenda-min', minutes ? minutes + '′' : '—'));
+            row.appendChild(makeEl('span', 'agenda-status is-' + st, STATUS_LABEL[st] || '待进行'));
+
+            row.addEventListener('click', function () { selectAgenda(index); });
+            el.agendaList.appendChild(row);
+        });
+
+        renderJumpBar(items);
+    }
+
+    function renderJumpBar(items) {
+        var selected = state.selectedIndex;
+        if (selected === null || !items[selected]) {
+            el.jumpBar.hidden = true;
+            return;
+        }
+        el.jumpBar.hidden = false;
+        var isCurrent = selected === currentRawIndex();
+        setText(el.jumpHint, '已选中：第 ' + (selected + 1) + ' 项「' + firstText(items[selected].title) + '」' + (isCurrent ? '（当前项）' : ''));
+        el.btnJump.disabled = !canControl() || isCurrent;
+        el.btnJump.title = isCurrent ? '已经是当前项' : (canControl() ? '跳转到选中的议程项' : disabledReason());
+    }
+
+    function selectAgenda(index) {
+        if (index < 0) return;
+        state.selectedIndex = index;
+        renderAgenda(true);
+        renderControls();
+    }
+
+    function clearSelection() {
+        if (state.selectedIndex === null) return;
+        state.selectedIndex = null;
+        renderAgenda(true);
+        renderControls();
+    }
+
+    // ── 台本预览 ────────────────────────────────────────────────────
+    function setPre(node, text, placeholder, extraClass) {
+        if (!node) return;
+        var hasText = !!text;
+        node.textContent = hasText ? text : placeholder;
+        node.className = 'script-pre' + (extraClass ? ' ' + extraClass : '') + (hasText ? '' : ' is-empty');
+    }
+
+    function renderScripts() {
+        var items = effectiveAgenda();
+        var index = displayIndex(items);
+        var current = index >= 0 ? items[index] : null;
+        var next = nextAgendaItem(items);
+        var curTitle = current ? firstText(current.title) : '暂无议程';
+        var nextTitle = next ? firstText(next.title) : '无';
+
+        var fields = scriptFields(current);
+        var nextFields = scriptFields(next);
+
+        var sig = JSON.stringify([curTitle, fields.script, fields.cue, fields.notes, nextTitle, nextFields.script]);
+        if (sig === state._scriptSig) return;
+        state._scriptSig = sig;
+
+        setText(el.scriptCurrentTitle, '当前项 · ' + curTitle);
+        setText(el.scriptNextTitle, '下一项 · ' + nextTitle);
+        setText(el.scriptSummaryText, '当前项与下一项 · 可折叠');
+
+        setPre(el.scriptCurrent, fields.script, current ? '（当前项未提供台本）' : '（暂无议程）');
+        setPre(el.scriptCue, fields.cue, current ? '（未提供控场提示）' : '（暂无议程）');
+        setPre(el.scriptNotes, fields.notes, current ? '（未提供备注）' : '（暂无议程）');
+        setPre(el.scriptNext, nextFields.script, next ? '（下一项未提供台本）' : '（无下一项）', 'is-next');
+    }
+
+    // ── 控制按钮 ────────────────────────────────────────────────────
+    function renderControls() {
+        var can = canControl();
+        var reason = can ? '' : disabledReason();
+        el.ctrlHint.hidden = !reason;
+        if (reason) {
+            setText(el.ctrlHint, reason);
+            el.ctrlHint.className = 'ctrl-hint' + (/失联|未开始|结束|收尾/.test(reason) ? ' is-danger' : '');
+        }
+
+        var pillText = '读取中';
+        var pillClass = 'pill is-off';
+        if (state.busy) { pillText = '操作中…'; pillClass = 'pill is-live'; }
+        else if (can) { pillText = '可控'; pillClass = 'pill is-live'; }
+        else if (!state.live) { pillText = '读取中'; pillClass = 'pill is-off'; }
+        else { pillText = '已禁用'; pillClass = 'pill is-warn'; }
+        setText(el.ctrlStatePill, pillText);
+        el.ctrlStatePill.className = pillClass;
+
+        var items = effectiveAgenda();
+        var index = displayIndex(items);
+        var current = index >= 0 ? items[index] : null;
+        var next = nextAgendaItem(items);
+
+        el.btnBack.disabled = !can || currentRawIndex() <= 0;
+        el.btnAdvance.disabled = !can;
+        el.btnSkip.disabled = !can || !current;
+        el.btnTimeCheck.disabled = !can;
+        el.btnSpeakCurrent.disabled = !can || !current;
+        el.btnSpeakNext.disabled = !can || !next;
+        el.btnMute.disabled = !can;
+        el.btnStandby.disabled = !can;
+        el.btnClose.disabled = !can;
+
+        var live = liveObj();
+        var muted = !!live.muted;
+        setText(el.lblMute, muted ? '恢复声音' : '静音');
+        el.btnMute.setAttribute('aria-pressed', muted ? 'true' : 'false');
+        el.btnMute.title = (muted ? '恢复数字人出声' : '静音数字人') + '（M）';
+
+        var standby = !!live.standby;
+        setText(el.lblStandby, standby ? '恢复自动应答' : '进入待命');
+        el.btnStandby.setAttribute('aria-pressed', standby ? 'true' : 'false');
+        el.btnStandby.classList.toggle('is-toggled', !can ? false : standby);
+        el.btnStandby.title = (standby ? '恢复自动应答' : '暂停自动应答并进入待命') + '（S）';
+
+        renderJumpBar(items);
+    }
+
+    // ── 页脚 ────────────────────────────────────────────────────────
+    function renderFooter() {
+        var parts = [];
+        if (state.packId) parts.push('事件包 ' + state.packId);
+        var meetingId = firstText(liveObj().meeting_id);
+        if (meetingId) parts.push('会议 ' + meetingId);
+        if (state.lastOkAt) parts.push('状态更新 ' + fmtClockSec(new Date(state.lastOkAt)));
+        else parts.push('状态尚未读取');
+        if (state.pollFailures > 0) parts.push('请求失败 ' + state.pollFailures + ' 次');
+        setText(el.footMeta, parts.join(' · '));
+    }
+
+    // ── 总渲染 ──────────────────────────────────────────────────────
+    function renderAll() {
+        var hasPack = !!state.packId;
+        el.setupPanel.hidden = hasPack;
+        el.consoleBody.hidden = !hasPack;
+        if (hasPack) {
+            // 清掉选择器里上一轮的错误文案，避免以后再显示时残留
+            setText(el.setupError, '');
+            el.setupError.hidden = true;
+        }
+
+        renderPackSelect();
+        renderConnection();
+
+        if (!hasPack) {
+            renderSetup();
+            return;
+        }
+
+        renderHeader();
+        renderAlerts();
+        renderCurrent();
+        renderAgenda(false);
+        renderScripts();
+        renderControls();
+        renderFooter();
+    }
+
+    // ── 状态轮询 ────────────────────────────────────────────────────
+    function isPackMissingError(err) {
+        if (!err) return false;
+        if (err.status === 404 || err.code === 'not_found') return true;
+        return /event pack not found/i.test(firstText(err.message));
+    }
+
+    function handleStateError(err) {
+        state.pollFailures += 1;
+        state.pollError = firstText(err && err.message) || '状态读取失败';
+        if (state.pollFailures >= OFFLINE_AFTER) state.offline = true;
+        console.warn('[event-console] state poll failed:', err);
+
+        if (isPackMissingError(err)) {
+            var display = firstText(packDisplay().title, state.packId);
+            state.packError = '事件包「' + display + '」不存在或已被删除，请重新选择。';
+            state.packId = '';
+            state.live = null;
+            state.pack = null;
+            state.selectedIndex = null;
+            state.pollFailures = 0;
+            state.offline = false;
+            state.lastPollAt = 0;
+            state.lastOkAt = 0;
+            state._alertSig = '';
+            try { localStorage.removeItem(LS_PACK); } catch (e) { /* ignore */ }
+            renderAll();
+            loadPacks({ quiet: true });
+            return;
+        }
+
+        renderConnection();
+        renderAlerts();
+        renderCurrent();
+        renderControls();
+        renderFooter();
+    }
+
+    function pollState() {
+        if (!state.packId || state.pollInFlight || state.busy) return;
+        var packId = state.packId;
+        var token = state.pollToken;
+        var controlSeq = state.controlSeq;
+        state.pollInFlight = true;
+
+        requestJson(API_STATE + '?name=' + encodeURIComponent(packId), { timeout: 8000 })
+            .then(function (body) {
+                // 事件包已切换，或控制动作正在进行：丢弃这次轮询结果，避免旧状态覆盖新状态
+                if (state.packId !== packId || token !== state.pollToken || controlSeq !== state.controlSeq) return;
+                var data = isObj(body.data) ? body.data : {};
+                var live = isObj(data.live) ? data.live : null;
+                if (!live) throw new Error('状态响应缺少 live 字段');
+
+                var wasOffline = state.offline;
+                state.live = live;
+                if (isObj(data.pack)) state.pack = data.pack;
+                state.lastPollAt = Date.now();
+                state.lastOkAt = state.lastPollAt;
+                state.pollFailures = 0;
+                state.pollError = '';
+                state.offline = false;
+                state.packError = '';
+                state._alertSig = '';
+                if (wasOffline) toast('已恢复与 150 的状态连接', 'success', 3000);
+                renderAll();
+            })
+            .catch(function (err) {
+                if (state.packId !== packId || token !== state.pollToken || controlSeq !== state.controlSeq) return;
+                handleStateError(err);
+            })
+            .finally(function () {
+                if (state.packId === packId && token === state.pollToken) state.pollInFlight = false;
+            });
+    }
+
+    // ── 依赖健康轮询（render / LLM）────────────────────────────────
+    // state 接口不带 render/LLM 健康字段；单独每 10 秒查 /api/event/health。
+    // 失败静默降级为“未知”，不影响状态轮询与控制，也不弹 toast。
+    function pollHealth() {
+        if (state.healthInFlight || !state.packId) return;
+        state.healthInFlight = true;
+        requestJson('/api/event/health', { timeout: 8000 })
+            .then(function (body) {
+                var data = isObj(body.data) ? body.data : {};
+                var checks = data.checks;
+                if (!Array.isArray(checks)) {
+                    state.health = null;
+                    state.healthLastAt = 0;
+                    return;
+                }
+                var map = {};
+                checks.forEach(function (check) {
+                    if (!isObj(check) || !check.name) return;
+                    var name = String(check.name).trim().toLowerCase();
+                    map[name] = {
+                        ok: typeof check.ok === 'boolean' ? check.ok : null,
+                        detail: firstText(check.detail),
+                        ms: asNumber(check.ms)
+                    };
+                });
+                state.health = map;
+                state.healthLastAt = Date.now();
+            })
+            .catch(function (err) {
+                // 健康接口失败只标记未知，不报警、不影响主状态
+                state.health = null;
+                state.healthLastAt = 0;
+                console.warn('[event-console] health poll failed:', err);
+            })
+            .finally(function () {
+                state.healthInFlight = false;
+                if (!state.packId) return;
+                state._alertSig = '';
+                renderAlerts();
+            });
+    }
+
+    // ── 事件包加载 / 选择 ───────────────────────────────────────────
+    function storedPack() {
+        try { return (localStorage.getItem(LS_PACK) || '').trim(); } catch (e) { return ''; }
+    }
+
+    function packCandidate() {
+        var query = '';
+        try {
+            query = (new URL(window.location.href)).searchParams.get('pack') || '';
+        } catch (e) { query = ''; }
+        query = query.trim();
+        if (query) return query;
+        return storedPack();
+    }
+
+    function persistPack(id) {
+        try { localStorage.setItem(LS_PACK, id); } catch (e) { /* ignore */ }
+    }
+
+    function updateUrlPack(id) {
+        try {
+            var url = new URL(window.location.href);
+            url.searchParams.set('pack', id);
+            window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+        } catch (e) { /* ignore */ }
+    }
+
+    function selectPack(id, options) {
+        var opts = options || {};
+        var targetId = formString(id);
+        if (!targetId) return false;
+
+        if (state.busy) {
+            toast('正在下发操作，请稍后再切换事件包', 'warn', 4000);
+            return false;
+        }
+
+        var target = null;
+        for (var i = 0; i < state.packs.length; i += 1) {
+            if (String(state.packs[i].id) === targetId) { target = state.packs[i]; break; }
+        }
+        if (!target) {
+            state.packError = '事件包「' + targetId + '」不存在或已被删除，请重新选择。';
+            state.packId = '';
+            state.live = null;
+            state.pack = null;
+            state.selectedIndex = null;
+            renderAll();
+            return false;
+        }
+
+        var oldId = state.packId;
+        var oldTitle = firstText(packDisplay().title, oldId);
+        var wasLive = oldId && state.live && liveObj().available === true && liveState() === 'discussing';
+        if (!opts.skipConfirm && oldId && oldId !== targetId && wasLive) {
+            var ok = window.confirm('当前事件包「' + oldTitle + '」的会议正在进行。\n切换控制台监看不会结束会议，确定切换吗？');
+            if (!ok) return false;
+        }
+
+        state.packId = targetId;
+        state.packMeta = target;
+        state.pack = null;
+        state.live = null;
+        state.selectedIndex = null;
+        state.packError = '';
+        state.pollFailures = 0;
+        state.pollError = '';
+        state.offline = false;
+        state.lastPollAt = 0;
+        state.lastOkAt = 0;
+        state.pollInFlight = false;
+        state.pollToken += 1;
+        state._agendaSig = '';
+        state._scriptSig = '';
+        state._alertSig = '';
+        state._packSig = '';
+
+        persistPack(targetId);
+        updateUrlPack(targetId);
+        var qaLink = document.getElementById('qaConsoleLink');
+        if (qaLink) qaLink.href = '/event/qa-console.html' + (targetId ? ('?pack=' + encodeURIComponent(targetId)) : '');
+        renderAll();
+        pollState();
+        pollHealth();
+
+        if (!opts.quiet) {
+            if (wasLive && oldId !== targetId) {
+                toast('已切换监看事件包；原会议「' + oldTitle + '」仍在后台进行', 'warn', 6000);
+            } else {
+                toast('已选择事件包：' + firstText(target.title, targetId), 'info', 3000);
+            }
+        }
+        return true;
+    }
+
+    function formString(value) {
+        return value == null ? '' : String(value).trim();
+    }
+
+    function loadPacks(options) {
+        var opts = options || {};
+        state.packsLoading = true;
+        state.packsError = '';
+        if (!state.packId) renderSetup();
+        renderPackSelect();
+        renderConnection();
+
+        requestJson(API_PACKS, { timeout: 8000 })
+            .then(function (body) {
+                var data = isObj(body.data) ? body.data : {};
+                var raw = data.items;
+                if (!Array.isArray(raw)) throw new Error('事件包列表响应缺少 items 数组');
+                state.packs = raw.filter(function (item) {
+                    return isObj(item) && item.id !== undefined && item.id !== null && String(item.id).trim();
+                }).map(function (item) {
+                    return Object.assign({}, item, { id: String(item.id) });
+                });
+                state.packsLoading = false;
+                state.packsError = '';
+                state._packSig = '';
+
+                var candidate = packCandidate();
+                if (!state.packId && candidate) {
+                    var found = state.packs.some(function (pack) { return String(pack.id) === candidate; });
+                    if (found) {
+                        selectPack(candidate, { skipConfirm: true, quiet: true });
+                        return;
+                    }
+                    state.packError = '事件包「' + candidate + '」不存在或已被删除，请重新选择。';
+                    try { localStorage.removeItem(LS_PACK); } catch (e) { /* ignore */ }
+                }
+                renderAll();
+            })
+            .catch(function (err) {
+                state.packsLoading = false;
+                state.packsError = '事件包列表读取失败：' + friendlyError(err && err.message);
+                console.warn('[event-console] pack list failed:', err);
+                if (opts.quiet && state.packId) toast(state.packsError, 'error', 0);
+                renderAll();
+            });
+    }
+
+    function refreshPacks() {
+        if (state.packsLoading) return;
+        loadPacks({ quiet: false });
+    }
+
+    // ── 控制动作 / Toast ────────────────────────────────────────────
+    function hideToast() {
+        if (state.toastTimer) {
+            clearTimeout(state.toastTimer);
+            state.toastTimer = null;
+        }
+        el.toast.hidden = true;
+    }
+
+    function toast(message, level, duration) {
+        var text = firstText(message) || '操作完成';
+        var tone = level || 'info';
+        if (state.toastTimer) {
+            clearTimeout(state.toastTimer);
+            state.toastTimer = null;
+        }
+        el.toast.className = 'toast is-' + tone;
+        setText(el.toastText, text);
+        el.toast.hidden = false;
+        var ms = typeof duration === 'number' ? duration : (tone === 'error' ? 0 : (tone === 'warn' ? 7000 : 3500));
+        if (ms > 0) {
+            state.toastTimer = setTimeout(function () {
+                el.toast.hidden = true;
+                state.toastTimer = null;
+            }, ms);
+        }
+    }
+
+    function isDegraded(value) {
+        if (value === true || value === 1) return true;
+        if (typeof value === 'string') {
+            var text = value.trim().toLowerCase();
+            return text !== '' && text !== 'false' && text !== '0' && text !== 'no' && text !== 'ok';
+        }
+        if (value && typeof value === 'object') return true;
+        return false;
+    }
+
+    function doAction(action, index) {
+        if (!state.packId) {
+            toast('请先选择事件包', 'warn');
+            return;
+        }
+        if (state.busy) return;
+        if (!canControl()) {
+            toast(disabledReason(), 'warn');
+            return;
+        }
+
+        var packAtStart = state.packId;
+        var label = ACTION_LABEL[action] || action;
+        // name 与 pack 同时带上：后端 speak_script(index) 按 name 读取事件包
+        var payload = { action: action, pack: packAtStart, name: packAtStart };
+        if (index !== undefined && index !== null) payload.index = index;
+
+        // 作废控制动作开始前发出、尚未返回的状态轮询，避免旧状态回写
+        state.controlSeq += 1;
+        state.busy = true;
+        renderControls();
+
+        requestJson(API_CONTROL, { method: 'POST', body: payload, timeout: 20000 })
+            .then(function (body) {
+                var data = isObj(body.data) ? body.data : {};
+                if (packAtStart === state.packId) {
+                    if (isObj(data.live)) {
+                        state.live = data.live;
+                        state.lastPollAt = Date.now();
+                        state.lastOkAt = state.lastPollAt;
+                        state.pollFailures = 0;
+                        state.pollError = '';
+                        state.offline = false;
+                    }
+                }
+                if (['advance', 'back', 'jump', 'skip'].indexOf(action) >= 0) {
+                    state.selectedIndex = null;
+                }
+                state._alertSig = '';
+                var message = firstText(data.message);
+                if (isDegraded(data.degraded)) {
+                    toast(message || ('「' + label + '」已执行，但后端报告降级'), 'warn', 8000);
+                } else {
+                    toast(message || ('「' + label + '」已执行'), 'success', 3500);
+                }
+            })
+            .catch(function (err) {
+                var raw = firstText(err && err.message);
+                console.warn('[event-console] control failed:', action, err);
+                toast('「' + label + '」失败：' + friendlyError(raw, err && err.code), 'error', 0);
+            })
+            .finally(function () {
+                state.busy = false;
+                renderAll();
+            });
+    }
+
+    function actionAdvance() { doAction('advance'); }
+    function actionBack() { doAction('back'); }
+    function actionSkip() { doAction('skip'); }
+    function actionTimeCheck() { doAction('time_check'); }
+
+    function actionSpeakCurrent() {
+        var items = effectiveAgenda();
+        var index = displayIndex(items);
+        if (index < 0) {
+            toast('当前没有可播报的议程项', 'warn');
+            return;
+        }
+        doAction('speak_script', index);
+    }
+
+    function actionSpeakNext() {
+        var items = effectiveAgenda();
+        var next = nextAgendaItem(items);
+        if (!next) {
+            toast('当前没有下一项台本', 'warn');
+            return;
+        }
+        var raw = currentRawIndex();
+        doAction('speak_script', raw + 1);
+    }
+
+    function actionToggleMute() {
+        var muted = !!liveObj().muted;
+        doAction(muted ? 'unmute' : 'mute');
+    }
+
+    function actionToggleStandby() {
+        var standby = !!liveObj().standby;
+        doAction(standby ? 'resume_standby' : 'standby');
+    }
+
+    function actionJump() {
+        var items = effectiveAgenda();
+        var selected = state.selectedIndex;
+        if (selected === null || !items[selected]) {
+            toast('请先在议程列表中选中一项', 'warn');
+            return;
+        }
+        if (selected === currentRawIndex()) {
+            toast('已经是当前项，无需跳转', 'info', 2500);
+            return;
+        }
+        var title = firstText(items[selected].title);
+        var ok = window.confirm('跳转到第 ' + (selected + 1) + ' 项「' + title + '」？\n当前项的计时将结束。');
+        if (!ok) return;
+        doAction('jump', selected);
+    }
+
+    function actionClose() {
+        var ok = window.confirm('结束并出纪要？\n将停止主持、结束收音并生成会议纪要，此操作不可撤销。');
+        if (!ok) return;
+        doAction('close');
+    }
+
+    // ── 键盘快捷键 ──────────────────────────────────────────────────
+    function isTypingTarget(target) {
+        if (!target || !target.tagName) return false;
+        var tag = target.tagName.toUpperCase();
+        return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable === true;
+    }
+
+    function onKeyDown(event) {
+        if (event.defaultPrevented) return;
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+        if (isTypingTarget(event.target)) return;
+        if (state.busy) return;
+
+        var key = event.key;
+        if (key === 'Escape') {
+            if (state.selectedIndex !== null) {
+                event.preventDefault();
+                clearSelection();
+            }
+            return;
+        }
+        if (key === 'Enter') {
+            // 避免和聚焦按钮的原生 Enter 点击重复触发
+            var tag = event.target && event.target.tagName ? event.target.tagName.toUpperCase() : '';
+            if (tag === 'BUTTON' || tag === 'SUMMARY' || tag === 'A') return;
+            event.preventDefault();
+            actionSpeakCurrent();
+            return;
+        }
+        var lower = key.toLowerCase();
+        if (lower === 'n') { event.preventDefault(); actionAdvance(); return; }
+        if (lower === 'b') { event.preventDefault(); actionBack(); return; }
+        if (lower === 'm') { event.preventDefault(); actionToggleMute(); return; }
+        if (lower === 's') { event.preventDefault(); actionToggleStandby(); return; }
+        if (lower === 't') { event.preventDefault(); actionTimeCheck(); }
+    }
+
+    // ── 事件绑定 / 初始化 ───────────────────────────────────────────
+    function bindEvents() {
+        el.btnBack.addEventListener('click', actionBack);
+        el.btnAdvance.addEventListener('click', actionAdvance);
+        el.btnSkip.addEventListener('click', actionSkip);
+        el.btnTimeCheck.addEventListener('click', actionTimeCheck);
+        el.btnSpeakCurrent.addEventListener('click', actionSpeakCurrent);
+        el.btnSpeakNext.addEventListener('click', actionSpeakNext);
+        el.btnMute.addEventListener('click', actionToggleMute);
+        el.btnStandby.addEventListener('click', actionToggleStandby);
+        el.btnClose.addEventListener('click', actionClose);
+        el.btnJump.addEventListener('click', actionJump);
+        el.btnClearSel.addEventListener('click', clearSelection);
+        el.btnReloadPacks.addEventListener('click', refreshPacks);
+        el.toastClose.addEventListener('click', hideToast);
+
+        el.packSelect.addEventListener('change', function (event) {
+            var id = formString(event.target.value);
+            if (!id) {
+                event.target.value = state.packId || '';
+                return;
+            }
+            if (!selectPack(id)) event.target.value = state.packId || '';
+        });
+
+        document.addEventListener('keydown', onKeyDown);
+        document.addEventListener('visibilitychange', function () {
+            if (document.hidden) return;
+            if (state.packId && !state.pollInFlight) pollState();
+            if (state.packId && !state.healthInFlight) pollHealth();
+        });
+    }
+
+    function tick() {
+        renderClock();
+        if (!state.packId) return;
+        renderTiming();
+        pollState();
+    }
+
+    function init() {
+        cacheElements();
+        bindEvents();
+        renderClock();
+        renderAll();
+        loadPacks({ quiet: false });
+        state.timer = setInterval(tick, POLL_MS);
+        state.healthTimer = setInterval(pollHealth, 10000);
+    }
+
+    init();
+})();
+</script>
+</body>
+</html>

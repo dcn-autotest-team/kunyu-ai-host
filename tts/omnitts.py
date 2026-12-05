@@ -28,7 +28,9 @@ import requests
 from typing import Iterator
 
 from utils.logger import logger
-from .base_tts import BaseTTS, State, has_pronounceable_text
+from utils import trace
+from . import status as tts_status
+from .base_tts import BaseTTS, State, caption_text, has_pronounceable_text
 from registry import register
 
 # Default source sample rate for the TTS model output.
@@ -88,11 +90,15 @@ class _FrameWriter:
         self.frames = 0
         self.audio_samples = 0
         self.first_at = None
+        self.peak = 0.0
 
     def write(self, samples: np.ndarray):
         if samples is None or samples.shape[0] == 0:
             return
         self.audio_samples += samples.shape[0]
+        peak = float(np.max(np.abs(samples)))
+        self.peak = max(self.peak, peak)
+        self.tts._omni_peak = max(getattr(self.tts, "_omni_peak", 0.0), peak)
         if self.remainder.shape[0] > 0:
             samples = np.concatenate([self.remainder, samples])
         chunk = self.tts.chunk
@@ -114,6 +120,12 @@ class _FrameWriter:
                 "OmniTTS first sound: +%.2fs from request (mode=%s)",
                 self.first_at - self.t0, self.mode,
             )
+            trace.event("tts_first_sound",
+                        trace_id=self.textevent.get("_trace_id"),
+                        turn_id=self.textevent.get("_turn_id"),
+                        kind=self.textevent.get("kind"), text=self.text)
+            trace.set_current_line(self.textevent.get("_trace_id"),
+                                   self.textevent.get("_turn_id"))
         ep.update(self.textevent)
         self.tts.parent.put_audio_frame(frame, ep)
         self.tts._omni_spoke = True
@@ -169,6 +181,7 @@ class OmniTTS(BaseTTS):
         self.fallback = None
         self._omni_failed = False
         self._omni_spoke = False
+        self._omni_peak = 0.0
         self._omni_down_until = 0.0
 
         logger.info(
@@ -230,6 +243,7 @@ class OmniTTS(BaseTTS):
 
         self._omni_failed = False
         self._omni_spoke = False
+        self._omni_peak = 0.0
         try:
             self.stream_tts(
                 self._synthesize(
@@ -258,6 +272,13 @@ class OmniTTS(BaseTTS):
             self._omni_failed = True
 
         if not self._omni_failed:
+            # 主链已吐出帧。只有峰值非静音才清空旧错误；整段静音/全零填充
+            # 不当作成功播报（否则可能一直挂假红条/漏报静音）。
+            if tts_status.is_audible_peak(self._omni_peak):
+                tts_status.mark_ok()
+            else:
+                logger.warning("OmniTTS produced silent audio (peak=%.4f)", self._omni_peak)
+                tts_status.mark_error("语音只输出了静音")
             return
         # 服务失败后冷却 60s，期间不再让每句都付一次超时。
         self._omni_down_until = time.time() + FAILOVER_COOLDOWN
@@ -269,6 +290,10 @@ class OmniTTS(BaseTTS):
             return
         logger.warning("OmniTTS failed before any audio; switching to fallback")
         self._use_fallback(msg)
+        # 兜底成功会由 kuntai 内部 mark_ok 清空；兜底也失败则保留错误，
+        # 由 runner.status 的 tts_error 在页面上显性化。
+        if tts_status.last_error() is None:
+            tts_status.mark_error("主语音与兜底全部失败，未播出音频")
 
     def _use_fallback(self, msg: tuple[str, dict]):
         try:
@@ -524,7 +549,7 @@ class OmniTTS(BaseTTS):
         text, textevent = msg
         t0 = time.perf_counter()
         mode = "buffered" if self._buffering_enabled(text) else "stream"
-        writer = _FrameWriter(self, text, textevent, t0, mode)
+        writer = _FrameWriter(self, caption_text(text, textevent), textevent, t0, mode)
         buf: list[np.ndarray] | None = [] if mode == "buffered" else None
         buffered_samples = 0
         cap_samples = int(BUFFER_MAX_SEC * self.sample_rate) if BUFFER_MAX_SEC > 0 else 0

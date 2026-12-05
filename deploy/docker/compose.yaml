@@ -1,0 +1,204 @@
+# 鲲语 AI 会议主持 — Docker Compose 目标部署
+#
+# 用法（在仓库根目录）：
+#   cd deploy/docker
+#   cp .env.example .env && $EDITOR .env
+#   docker compose --profile full up -d --build
+#   docker compose ps
+#
+# 说明：
+# - 所有 NPU 服务使用 host network，端口与 150 现网一致（8010/18800/18830/8002/18010）。
+# - 模型/权重不烘进镜像，统一从 KUNYU_MODELS_DIR 只读挂载；见 deploy/models/manifest.json。
+# - app 是唯一需要 build 的 CPU 镜像；render/asr 也 build；tts/llm 复用已有 Ascend 镜像。
+# - 当前 150 上这些端口被 systemd/老进程占用；切换前先停旧栈，不能让两套同时抢 8010/NPU。
+name: kunyu
+
+services:
+  app:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/app/Dockerfile
+      args:
+        APP_BASE_IMAGE: ${APP_BASE_IMAGE:-quay.io/ascend/vllm-omni:v0.20.0}
+        APP_UID: ${APP_UID:-0}
+        APP_GID: ${APP_GID:-0}
+    image: ${APP_IMAGE:-kunyu-app:demo}
+    container_name: kunyu-app
+    network_mode: host
+    restart: unless-stopped
+    working_dir: /app
+    env_file: [.env]
+    environment:
+      TORCH_DEVICE_BACKEND_AUTOLOAD: "0"
+      HOST_SERVER_URL: https://127.0.0.1:${APP_PORT:-8010}
+      HOST_ASR_BACKEND: ${HOST_ASR_BACKEND:-kuntai}
+      HOST_ASR_URL: http://127.0.0.1:${ASR_PORT:-18800}
+      MAGPIE_BASE_URL: http://127.0.0.1:${LLM_PORT:-18010}/v1
+      HOST_LLM_MODEL: ${HOST_LLM_MODEL:-qwen35b}
+      LLM_DISABLE_THINKING: "1"
+      REMOTE_RENDER_FIRST_CHUNK_SEC: ${REMOTE_RENDER_FIRST_CHUNK_SEC:-2.1}
+      REMOTE_RENDER_CHUNK_SEC: ${REMOTE_RENDER_CHUNK_SEC:-2.4}
+      REMOTE_RENDER_SENTENCE_MAX_SEC: ${REMOTE_RENDER_SENTENCE_MAX_SEC:-12}
+    volumes:
+      - ${KUNYU_STATE_DIR:-/srv/kunyu}/config.yaml:/app/config.yaml:ro
+      - ${KUNYU_STATE_DIR:-/srv/kunyu}/certs:/app/certs:ro
+      - ${KUNYU_STATE_DIR:-/srv/kunyu}/data:/app/data
+      - ${KUNYU_STATE_DIR:-/srv/kunyu}/meeting_host:/app/meeting_host
+      - ${KUNYU_MODELS_DIR:-/srv/kunyu/models}/render/avatar_a36:/app/data/avatars/a36:ro
+    command:
+      - python
+      - app.py
+      - --transport
+      - webrtc
+      - --model
+      - remote_m150
+      - --avatar_id
+      - a36
+      - --listenport
+      - "${APP_PORT:-8010}"
+      - --config
+      - config.yaml
+    depends_on:
+      asr:
+        condition: service_healthy
+      render:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import ssl,urllib.request; ctx=ssl._create_unverified_context(); urllib.request.urlopen('https://127.0.0.1:${APP_PORT:-8010}/api/host/status', context=ctx, timeout=5).read(1)"]
+      interval: 10s
+      timeout: 8s
+      retries: 12
+      start_period: 20s
+
+  asr:
+    build:
+      context: ./asr
+    image: ${ASR_IMAGE:-kunyu-asr:demo}
+    container_name: kunyu-asr
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      ASR_HOST: 0.0.0.0
+      ASR_PORT: ${ASR_PORT:-18800}
+      ASR_LANG: ${ASR_LANG:-zh}
+      ASR_MODEL_DIR: /models/sensevoice
+    volumes:
+      - ${KUNYU_MODELS_DIR:-/srv/kunyu/models}/asr:/models:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${ASR_PORT:-18800}/healthz', timeout=5).read(1)"]
+      interval: 10s
+      timeout: 6s
+      retries: 12
+      start_period: 20s
+
+  render:
+    build:
+      context: ./render
+      args:
+        ASCEND_IMAGE: ${RENDER_BASE_IMAGE:-quay.io/ascend/vllm-omni:v0.20.0}
+    image: ${RENDER_IMAGE:-kunyu-render:demo}
+    container_name: kunyu-render
+    network_mode: host
+    restart: unless-stopped
+    privileged: true
+    devices:
+      - /dev/davinci${RENDER_NPU:-6}
+      - /dev/davinci_manager
+      - /dev/devmm_svm
+      - /dev/hisi_hdc
+    environment:
+      ASCEND_RT_VISIBLE_DEVICES: ${RENDER_NPU:-6}
+      MUSETALK_HOST: 0.0.0.0
+      MUSETALK_PORT: ${RENDER_PORT:-18830}
+      MUSETALK_BATCH: ${MUSETALK_BATCH:-32}
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ${KUNYU_MODELS_DIR:-/srv/kunyu/models}/render:/root/musetalk-poc:ro
+      # CANN 首次推理会把编译缓存写到 code/kernel_meta；只读挂载会 500
+      - ${KUNYU_STATE_DIR:-/srv/kunyu}/cache/render_kernel_meta:/root/musetalk-poc/code/kernel_meta:rw
+      - /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro
+      - /usr/local/dcmi:/usr/local/dcmi
+      - /usr/local/bin/npu-smi:/usr/local/bin/npu-smi:ro
+      - /etc/ascend_install.info:/etc/ascend_install.info
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${RENDER_PORT:-18830}/health', timeout=5).read(1)"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 90s
+
+  tts:
+    image: ${VLLM_OMNI_IMAGE:-quay.io/ascend/vllm-omni:v0.20.0}
+    container_name: kunyu-tts
+    profiles: ["full", "tts"]
+    network_mode: host
+    restart: unless-stopped
+    privileged: true
+    devices:
+      - /dev/davinci${TTS_NPU:-2}
+      - /dev/davinci_manager
+      - /dev/devmm_svm
+      - /dev/hisi_hdc
+    environment:
+      ASCEND_RT_VISIBLE_DEVICES: ${TTS_NPU:-2}
+      VLLM_WORKER_MULTIPROC_METHOD: spawn
+    volumes:
+      - ${KUNYU_MODELS_DIR:-/srv/kunyu/models}/tts:/work/weights:ro
+      - ${KUNYU_STATE_DIR:-/srv/kunyu}/tts_voices:/root/.cache/vllm-omni
+      - ${KUNYU_STATE_DIR:-/srv/kunyu}/logs/tts:/work/out
+      - /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro
+      - /usr/local/dcmi:/usr/local/dcmi
+      - /usr/local/bin/npu-smi:/usr/local/bin/npu-smi:ro
+      - /etc/ascend_install.info:/etc/ascend_install.info
+    command:
+      - bash
+      - -lc
+      - |
+        source /usr/local/Ascend/ascend-toolkit/set_env.sh
+        exec vllm serve /work/weights/Qwen3-TTS-12Hz-1.7B-Base --omni \
+          --host 0.0.0.0 --port ${TTS_PORT:-8002} --served-model-name qwen3-tts --trust-remote-code
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${TTS_PORT:-8002}/v1/audio/voices', timeout=8).read(1)"]
+      interval: 20s
+      timeout: 10s
+      retries: 30
+      start_period: 180s
+
+  llm:
+    image: ${VLLM_ASCEND_IMAGE:-quay.nju.edu.cn/ascend/vllm-ascend:nightly-main-openeuler}
+    container_name: kunyu-llm
+    profiles: ["full", "llm"]
+    network_mode: host
+    restart: unless-stopped
+    privileged: true
+    environment:
+      ASCEND_RT_VISIBLE_DEVICES: ${LLM_NPUS:-4,5}
+      VLLM_WORKER_MULTIPROC_METHOD: spawn
+      SOC_VERSION: ascend910b1
+      TASK_QUEUE_ENABLE: "1"
+      OMP_NUM_THREADS: "1"
+    volumes:
+      - ${KUNYU_LLM_MODELS_DIR:-/mnt/data1/models}:/models:ro
+      - ${KUNYU_STATE_DIR:-/srv/kunyu}/logs/llm:/logs
+      - ${KUNYU_STATE_DIR:-/srv/kunyu}/llm-cache:/root/.cache
+      - /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro
+      - /usr/local/dcmi:/usr/local/dcmi
+      - /usr/local/bin/npu-smi:/usr/local/bin/npu-smi:ro
+      - /etc/ascend_install.info:/etc/ascend_install.info
+    command:
+      - bash
+      - -lc
+      - |
+        source /usr/local/Ascend/ascend-toolkit/set_env.sh
+        exec vllm serve /models/Qwen3.6-35B-A3B-w8a8 --served-model-name qwen35b \
+          --tensor-parallel-size 2 --trust-remote-code --gpu-memory-utilization 0.85 \
+          --max-model-len 8192 --max-num-seqs 32 --port ${LLM_PORT:-18010} \
+          --speculative-config '{"method":"mtp","num_speculative_tokens":5}' \
+          --additional-config '{"multistream_overlap_shared_expert":true}' \
+          --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY"}'
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${LLM_PORT:-18010}/v1/models', timeout=8).read(1)"]
+      interval: 20s
+      timeout: 10s
+      retries: 30
+      start_period: 300s

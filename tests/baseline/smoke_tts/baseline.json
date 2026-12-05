@@ -1,0 +1,604 @@
+{
+  "run": "smoke_tts",
+  "env": {
+    "created_at": "2026-12-04T15:40:11+00:00",
+    "host": "kuntai",
+    "arch": "aarch64",
+    "kernel": "5.15.0-25-generic",
+    "version_file": "620b943bae3077838766cba00d7197860caeac7d-audiohotfix-ttshotfix",
+    "python": "3.10.12",
+    "config": {
+      "l": 10,
+      "m": 8,
+      "r": 10,
+      "model": "remote_m150",
+      "avatar_id": "a36",
+      "render_url": "http://127.0.0.1:18830",
+      "batch_size": 16,
+      "customvideo_config": "",
+      "tts": "omnitts",
+      "REF_FILE": "zh_female_ref1",
+      "REF_TEXT": "",
+      "TTS_SERVER": "http://127.0.0.1:8002",
+      "omni_tts_task_type": "Base",
+      "omni_tts_language": "Chinese",
+      "omni_tts_initial_codec_chunk_frames": 8,
+      "omni_tts_prebuffer_sec": 2.5,
+      "llm_provider": "magpie",
+      "llm_model": "qwen35b",
+      "transport": "webrtc",
+      "stun": "",
+      "push_url": "",
+      "max_session": 4,
+      "listenport": 8010,
+      "ssl_cert": "/root/kunyu-app/certs/cert.pem",
+      "ssl_key": "/root/kunyu-app/certs/key.pem"
+    },
+    "env": {
+      "HOST_ASR_BACKEND": "kuntai",
+      "HOST_ASR_URL": "http://127.0.0.1:18800",
+      "HOST_SERVER_URL": null,
+      "MAGPIE_BASE_URL": "http://127.0.0.1:18010/v1",
+      "HOST_LLM_MODEL": "qwen35b",
+      "LLM_DISABLE_THINKING": "1",
+      "HOST_SMART_TURN": null,
+      "KUNTAI_TTS_URL": "http://127.0.0.1:18802"
+    },
+    "health": {
+      "asr_18800": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "model": "sensevoice-small-int8",
+          "device": "cpu",
+          "threads": 4,
+          "loaded": true
+        }
+      },
+      "tts_8002": {
+        "status": 200,
+        "body": ""
+      },
+      "llm_18010": {
+        "status": 200,
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "id": "qwen35b",
+              "object": "model",
+              "created": 1796398807,
+              "owned_by": "vllm",
+              "root": "/models/Qwen3.6-35B-A3B-w8a8",
+              "parent": null,
+              "max_model_len": 8192,
+              "permission": [
+                {
+                  "id": "modelperm-862b99130b6571cf",
+                  "object": "model_permission",
+                  "created": 1796398807,
+                  "allow_create_engine": false,
+                  "allow_sampling": true,
+                  "allow_logprobs": true,
+                  "allow_search_indices": false,
+                  "allow_view": true,
+                  "allow_fine_tuning": false,
+                  "organization": "*",
+                  "group": null,
+                  "is_blocking": false
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "render_18830": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "load_sec": 8.38,
+          "frames": 840
+        }
+      }
+    },
+    "tts_voices": {
+      "voices": [
+        "zh_female_ref1",
+        "zh_test_low"
+      ],
+      "uploaded_voices": [
+        {
+          "name": "zh_female_ref1",
+          "consent": "consent_seed_1796318720",
+          "created_at": 1796318720,
+          "file_size": 128684,
+          "mime_type": "audio/wav",
+          "embedding_source": "audio",
+          "embedding_dim": null,
+          "ref_text": "然而在这方面申根区有点像一个国家",
+          "speaker_description": "种子女声·纯中文"
+        },
+        {
+          "name": "zh_test_low",
+          "consent": "consent_seed_1796318722",
+          "created_at": 1796318722,
+          "file_size": 128684,
+          "mime_type": "audio/wav",
+          "embedding_source": "audio",
+          "embedding_dim": null,
+          "ref_text": "然而在这方面申根区有点像一个国家",
+          "speaker_description": "种子低音·对照用"
+        }
+      ]
+    },
+    "services": {
+      "ports": "LISTEN 0      2048         0.0.0.0:18010      0.0.0.0:*    users:((\"vllm\",pid=1599469,fd=19))                                                                                                                                                                                                                                 \nLISTEN 0      4096         0.0.0.0:8002       0.0.0.0:*    users:((\"docker-proxy\",pid=359928,fd=7))                                                                                                                                                                                                                           \nLISTEN 0      128          0.0.0.0:8010       0.0.0.0:*    users:((\"python\",pid=2489810,fd=8))                                                                                                                                                                                                                                \nLISTEN 0      5            0.0.0.0:18830      0.0.0.0:*    users:((\"python\",pid=2288287,fd=27))                                                                                                                                                                                                                               \nLISTEN 0      2048       127.0.0.1:18800      0.0.0.0:*    users:((\"python\",pid=1538366,fd=6))                                                                                                                                                                                                                                \nLISTEN 0      4096            [::]:8002          [::]:*    users:((\"docker-proxy\",pid=359936,fd=7))",
+      "processes": {
+        "1538366": "/root/asr-venv/bin/python server.py",
+        "1599469": "/usr/local/python3.12.13/bin/python3 /usr/local/python3.12.13/bin/vllm serve /models/Qwen3.6-35B-A3B-w8a8 --served-model-name qwen35b --tensor-parallel-size 2 --trust-remote-code --gpu-memory-utilization 0.85 --max-model-len 8192 --max-num-",
+        "2288287": "/root/musetalk-poc/venv/bin/python /root/musetalk-poc/musetalk_server.py",
+        "2489810": "/root/kunyu-app/venv/bin/python app.py --transport webrtc --model remote_m150 --avatar_id a36 --listenport 8010 --config config.yaml",
+        "359928": "/usr/bin/docker-proxy -proto tcp -host-ip 0.0.0.0 -host-port 8002 -container-ip 172.17.0.3 -container-port 8002 -use-listen-fd",
+        "359936": "/usr/bin/docker-proxy -proto tcp -host-ip :: -host-port 8002 -container-ip 172.17.0.3 -container-port 8002 -use-listen-fd"
+      }
+    },
+    "npu": "+------------------------------------------------------------------------------------------------------------------+\n| npu-smi 26.2.rc1                            Version: 26.2.rc1                                                    |\n+---------------------------+---------------+----------------------------------------------------------------------+\n| NPU   Name                | Health        | Power(W)             Temp(C)                 Hugepages-Usage(page)   |\n| Chip                      | Bus-Id        | AICore(%)            Memory-Usage(MB)        HBM-Usage(MB)           |\n+===========================+===============+======================================================================+\n| 0     910B4-1             | OK            | 77.3                 44                      0    / 0                |\n| 0                         | 0000:85:00.0  | 0                    0    / 0                9977 / 65536            |\n+===========================+===============+======================================================================+\n| 1     910B4-1             | OK            | 73.0                 43                      0    / 0                |\n| 0                         | 0000:86:00.0  | 0                    0    / 0                46975/ 65536            |\n+===========================+===============+======================================================================+\n| 2     910B4-1             | OK            | 79.3                 44                      0    / 0                |\n| 0                         | 0000:89:00.0  | 0                    0    / 0                24982/ 65536            |\n+===========================+===============+======================================================================+\n| 3     910B4-1             | OK            | 70.3                 41                      0    / 0                |\n| 0                         | 0000:8F:00.0  | 0                    0    / 0                34969/ 65536            |\n+===========================+===============+======================================================================+\n| 4     910B4-1             | OK            | 80.0                 42                      0    / 0                |\n| 0                         | 0000:9A:00.0  | 0                    0    / 0                55353/ 65536            |\n+===========================+===============+======================================================================+\n| 5     910B4-1             | OK            | 75.7                 42                      0    / 0                |\n| 0                         | 0000:9B:00.0  | 0                    0    / 0                55282/ 65536            |\n+===========================+===============+======================================================================+\n| 6     910B4-1             | OK            | 72.9                 44                      0    / 0                |\n| 0                         | 0000:9E:00.0  | 0                    0    / 0                43733/ 65536            |\n+===========================+===============+======================================================================+\n| 7     910B4-1             | OK            | 70.0                 41                      0    / 0                |\n| 0                         | 0000:A4:00.0  | 0                    0    / 0                3413 / 65536            |\n+===========================+===============+======================================================================+\n+---------------------------+---------------+----------------------------------------------------------------------+\n| NPU     Chip              | Process id    | Process name       | Process memory(MB)    | Process id in container |\n+===========================+===============+======================================================================+\n| 0       0                 | 2073674       | python             | 1723                  | NA                      |\n| 0       0                 | 3204563       | python             | 4941                  | NA                      |\n+===========================+===============+======================================================================+\n| 1       0                 | 379986        | VLLMEngineCor      | 43569                 | NA                      |\n+===========================+===============+======================================================================+\n| 2       0                 | 380832        | VLLMStageEngi      | 19626                 | NA                      |\n| 2       0                 | 383731        | VLLMStageEngi      | 2047                  | NA                      |\n+===========================+===============+======================================================================+\n| 3       0                 | 1469706       | python3            | 2932                  | NA                      |\n| 3       0                 | 1470425       | VLLMEngineCor      | 28726                 | NA                      |\n+===========================+===============+======================================================================+\n| 4       0                 | 1599469       | vllm               | 100                   | NA                      |\n| 4       0                 | 1599854       | VLLMWorker_TP      | 51886                 | NA                      |\n+===========================+===============+======================================================================+\n| 5       0                 | 1599855       | VLLMWorker_TP      | 51878                 | NA                      |\n+===========================+===============+======================================================================+\n| 6       0                 | 2288287       | python             | 40366                 | NA                      |\n+===========================+===============+======================================================================+\n| No running processes found in NPU 7                                                                              |\n+===========================+===============+======================================================================+",
+    "npu_card6_proc_mem": "NPU ID                         : 6\n\tChip Count                     : 1\n\n\tProcess id:2288287 Process name:python            Process memory(MB):40366\n\tChip ID                        : 0",
+    "cpu": "Architecture:                    aarch64\nCPU(s):                          128\nOn-line CPU(s) list:             0-127\nNUMA node0 CPU(s):               0-63\nNUMA node1 CPU(s):               64-127",
+    "memory": "total        used        free      shared  buff/cache   available\nMem:           1.0Ti        94Gi       196Gi       7.0Mi       714Gi       905Gi\nSwap:          8.0Gi          0B       8.0Gi",
+    "versions": {
+      "torch": null,
+      "aiortc": "1.15.0",
+      "av": "17.1.0",
+      "numpy": "2.2.6",
+      "requests": "2.34.2"
+    }
+  },
+  "results": {
+    "tts": {
+      "endpoint": "http://127.0.0.1:8002/v1/audio/speech",
+      "model_health": {
+        "status": 200,
+        "body": ""
+      },
+      "request": {
+        "voice": "zh_female_ref1",
+        "task_type": "Base",
+        "language": "Chinese",
+        "initial_codec_chunk_frames": 8,
+        "prebuffer_sec": 2.5
+      },
+      "warmup": {
+        "text": "预热。",
+        "chars": 3,
+        "ttfb_s": 0.9176,
+        "first_audio_s": 0.9177,
+        "prebuffer_ready_s": null,
+        "prebuffer_sec": 2.5,
+        "total_s": 1.2991,
+        "audio_s": 1.28,
+        "supply_ratio": 0.985,
+        "rtf": 1.015,
+        "chunks": 3,
+        "max_chunk_gap_s": 0.918,
+        "rate": 24000,
+        "channels": 1
+      },
+      "aggregate": {
+        "ttfb_s": {
+          "n": 5,
+          "mean": 1.5582,
+          "p50": 1.0726,
+          "p90": 2.4618,
+          "min": 0.969,
+          "max": 2.806
+        },
+        "first_audio_s": {
+          "n": 5,
+          "mean": 1.5582,
+          "p50": 1.0727,
+          "p90": 2.4618,
+          "min": 0.9691,
+          "max": 2.806
+        },
+        "prebuffer_ready_s": {
+          "n": 5,
+          "mean": 4.1985,
+          "p50": 3.4975,
+          "p90": 5.7514,
+          "min": 3.3456,
+          "max": 7.185
+        },
+        "total_s": {
+          "n": 5,
+          "mean": 7.9186,
+          "p50": 7.9942,
+          "p90": 10.2565,
+          "min": 3.3633,
+          "max": 10.3102
+        },
+        "audio_s": {
+          "n": 5,
+          "mean": 7.088,
+          "p50": 7.12,
+          "p90": 10.288,
+          "min": 2.72,
+          "max": 12.4
+        },
+        "supply_ratio": {
+          "n": 5,
+          "mean": 0.8838,
+          "p50": 0.891,
+          "p90": 1.0894,
+          "min": 0.597,
+          "max": 1.203
+        },
+        "rtf": {
+          "n": 5,
+          "mean": 1.1904,
+          "p50": 1.123,
+          "p90": 1.4988,
+          "min": 0.831,
+          "max": 1.674
+        },
+        "max_chunk_gap_s": {
+          "n": 5,
+          "mean": 2.462,
+          "p50": 2.741,
+          "p90": 2.95,
+          "min": 1.771,
+          "max": 3.046
+        }
+      },
+      "by_label": {
+        "opening": {
+          "chars": 62,
+          "ttfb_s": {
+            "n": 1,
+            "mean": 0.9976,
+            "p50": 0.9976,
+            "p90": 0.9976,
+            "min": 0.9976,
+            "max": 0.9976
+          },
+          "first_audio_s": {
+            "n": 1,
+            "mean": 0.9977,
+            "p50": 0.9977,
+            "p90": 0.9977,
+            "min": 0.9977,
+            "max": 0.9977
+          },
+          "prebuffer_ready_s": {
+            "n": 1,
+            "mean": 3.3456,
+            "p50": 3.3456,
+            "p90": 3.3456,
+            "min": 3.3456,
+            "max": 3.3456
+          },
+          "total_s": {
+            "n": 1,
+            "mean": 10.3102,
+            "p50": 10.3102,
+            "p90": 10.3102,
+            "min": 10.3102,
+            "max": 10.3102
+          },
+          "audio_s": {
+            "n": 1,
+            "mean": 12.4,
+            "p50": 12.4,
+            "p90": 12.4,
+            "min": 12.4,
+            "max": 12.4
+          },
+          "supply_ratio": {
+            "n": 1,
+            "mean": 1.203,
+            "p50": 1.203,
+            "p90": 1.203,
+            "min": 1.203,
+            "max": 1.203
+          }
+        },
+        "answer": {
+          "chars": 33,
+          "ttfb_s": {
+            "n": 1,
+            "mean": 1.0726,
+            "p50": 1.0726,
+            "p90": 1.0726,
+            "min": 1.0726,
+            "max": 1.0726
+          },
+          "first_audio_s": {
+            "n": 1,
+            "mean": 1.0727,
+            "p50": 1.0727,
+            "p90": 1.0727,
+            "min": 1.0727,
+            "max": 1.0727
+          },
+          "prebuffer_ready_s": {
+            "n": 1,
+            "mean": 3.4975,
+            "p50": 3.4975,
+            "p90": 3.4975,
+            "min": 3.4975,
+            "max": 3.4975
+          },
+          "total_s": {
+            "n": 1,
+            "mean": 7.9942,
+            "p50": 7.9942,
+            "p90": 7.9942,
+            "min": 7.9942,
+            "max": 7.9942
+          },
+          "audio_s": {
+            "n": 1,
+            "mean": 7.12,
+            "p50": 7.12,
+            "p90": 7.12,
+            "min": 7.12,
+            "max": 7.12
+          },
+          "supply_ratio": {
+            "n": 1,
+            "mean": 0.891,
+            "p50": 0.891,
+            "p90": 0.891,
+            "min": 0.891,
+            "max": 0.891
+          }
+        },
+        "advance": {
+          "chars": 29,
+          "ttfb_s": {
+            "n": 1,
+            "mean": 2.806,
+            "p50": 2.806,
+            "p90": 2.806,
+            "min": 2.806,
+            "max": 2.806
+          },
+          "first_audio_s": {
+            "n": 1,
+            "mean": 2.806,
+            "p50": 2.806,
+            "p90": 2.806,
+            "min": 2.806,
+            "max": 2.806
+          },
+          "prebuffer_ready_s": {
+            "n": 1,
+            "mean": 7.185,
+            "p50": 7.185,
+            "p90": 7.185,
+            "min": 7.185,
+            "max": 7.185
+          },
+          "total_s": {
+            "n": 1,
+            "mean": 10.176,
+            "p50": 10.176,
+            "p90": 10.176,
+            "min": 10.176,
+            "max": 10.176
+          },
+          "audio_s": {
+            "n": 1,
+            "mean": 6.08,
+            "p50": 6.08,
+            "p90": 6.08,
+            "min": 6.08,
+            "max": 6.08
+          },
+          "supply_ratio": {
+            "n": 1,
+            "mean": 0.597,
+            "p50": 0.597,
+            "p90": 0.597,
+            "min": 0.597,
+            "max": 0.597
+          }
+        },
+        "time_check": {
+          "chars": 14,
+          "ttfb_s": {
+            "n": 1,
+            "mean": 1.9456,
+            "p50": 1.9456,
+            "p90": 1.9456,
+            "min": 1.9456,
+            "max": 1.9456
+          },
+          "first_audio_s": {
+            "n": 1,
+            "mean": 1.9456,
+            "p50": 1.9456,
+            "p90": 1.9456,
+            "min": 1.9456,
+            "max": 1.9456
+          },
+          "prebuffer_ready_s": {
+            "n": 1,
+            "mean": 3.3632,
+            "p50": 3.3632,
+            "p90": 3.3632,
+            "min": 3.3632,
+            "max": 3.3632
+          },
+          "total_s": {
+            "n": 1,
+            "mean": 3.3633,
+            "p50": 3.3633,
+            "p90": 3.3633,
+            "min": 3.3633,
+            "max": 3.3633
+          },
+          "audio_s": {
+            "n": 1,
+            "mean": 2.72,
+            "p50": 2.72,
+            "p90": 2.72,
+            "min": 2.72,
+            "max": 2.72
+          },
+          "supply_ratio": {
+            "n": 1,
+            "mean": 0.809,
+            "p50": 0.809,
+            "p90": 0.809,
+            "min": 0.809,
+            "max": 0.809
+          }
+        },
+        "closing": {
+          "chars": 32,
+          "ttfb_s": {
+            "n": 1,
+            "mean": 0.969,
+            "p50": 0.969,
+            "p90": 0.969,
+            "min": 0.969,
+            "max": 0.969
+          },
+          "first_audio_s": {
+            "n": 1,
+            "mean": 0.9691,
+            "p50": 0.9691,
+            "p90": 0.9691,
+            "min": 0.9691,
+            "max": 0.9691
+          },
+          "prebuffer_ready_s": {
+            "n": 1,
+            "mean": 3.6011,
+            "p50": 3.6011,
+            "p90": 3.6011,
+            "min": 3.6011,
+            "max": 3.6011
+          },
+          "total_s": {
+            "n": 1,
+            "mean": 7.7494,
+            "p50": 7.7494,
+            "p90": 7.7494,
+            "min": 7.7494,
+            "max": 7.7494
+          },
+          "audio_s": {
+            "n": 1,
+            "mean": 7.12,
+            "p50": 7.12,
+            "p90": 7.12,
+            "min": 7.12,
+            "max": 7.12
+          },
+          "supply_ratio": {
+            "n": 1,
+            "mean": 0.919,
+            "p50": 0.919,
+            "p90": 0.919,
+            "min": 0.919,
+            "max": 0.919
+          }
+        }
+      },
+      "per_call": [
+        {
+          "text": "各位好，我是本次会议的 AI 主持鲲语。今天有3项议程：项目进展、联调风险、行动确认。现在开始第一项：项目进展，预计1分钟。",
+          "chars": 62,
+          "ttfb_s": 0.9976,
+          "first_audio_s": 0.9977,
+          "prebuffer_ready_s": 3.3456,
+          "prebuffer_sec": 2.5,
+          "total_s": 10.3102,
+          "audio_s": 12.4,
+          "supply_ratio": 1.203,
+          "rtf": 0.831,
+          "chunks": 10,
+          "max_chunk_gap_s": 1.771,
+          "rate": 24000,
+          "channels": 1,
+          "label": "opening",
+          "rep": 0
+        },
+        {
+          "text": "今天依次讨论项目进展、联调风险、行动确认。现在是第1项，项目进展。",
+          "chars": 33,
+          "ttfb_s": 1.0726,
+          "first_audio_s": 1.0727,
+          "prebuffer_ready_s": 3.4975,
+          "prebuffer_sec": 2.5,
+          "total_s": 7.9942,
+          "audio_s": 7.12,
+          "supply_ratio": 0.891,
+          "rtf": 1.123,
+          "chunks": 7,
+          "max_chunk_gap_s": 3.046,
+          "rate": 24000,
+          "channels": 1,
+          "label": "answer",
+          "rep": 0
+        },
+        {
+          "text": "项目进展先到这里。接下来进入第2项：联调风险，预计1分钟。",
+          "chars": 29,
+          "ttfb_s": 2.806,
+          "first_audio_s": 2.806,
+          "prebuffer_ready_s": 7.185,
+          "prebuffer_sec": 2.5,
+          "total_s": 10.176,
+          "audio_s": 6.08,
+          "supply_ratio": 0.597,
+          "rtf": 1.674,
+          "chunks": 7,
+          "max_chunk_gap_s": 2.806,
+          "rate": 24000,
+          "channels": 1,
+          "label": "advance",
+          "rep": 0
+        },
+        {
+          "text": "本项刚开始，预计需要1分钟。",
+          "chars": 14,
+          "ttfb_s": 1.9456,
+          "first_audio_s": 1.9456,
+          "prebuffer_ready_s": 3.3632,
+          "prebuffer_sec": 2.5,
+          "total_s": 3.3633,
+          "audio_s": 2.72,
+          "supply_ratio": 0.809,
+          "rtf": 1.236,
+          "chunks": 5,
+          "max_chunk_gap_s": 1.946,
+          "rate": 24000,
+          "channels": 1,
+          "label": "time_check",
+          "rep": 0
+        },
+        {
+          "text": "今天的会议到这里，我是鲲语，已经把结论和待办整理到纪要里。散会。",
+          "chars": 32,
+          "ttfb_s": 0.969,
+          "first_audio_s": 0.9691,
+          "prebuffer_ready_s": 3.6011,
+          "prebuffer_sec": 2.5,
+          "total_s": 7.7494,
+          "audio_s": 7.12,
+          "supply_ratio": 0.919,
+          "rtf": 1.088,
+          "chunks": 7,
+          "max_chunk_gap_s": 2.741,
+          "rate": 24000,
+          "channels": 1,
+          "label": "closing",
+          "rep": 0
+        }
+      ]
+    }
+  }
+}

@@ -32,6 +32,43 @@ class CaptionStaticTest(unittest.TestCase):
         self.assertLess(dock, overlay)
         self.assertIn("#stage:fullscreen .stage-caption-dock", self.html)
 
+    def test_fullscreen_caption_dock_above_overlay(self):
+        # 全屏（含事件包模式）字幕坞的 z-index 必须高于 .stage-overlay，
+        # 否则字幕会被 overlay 暗层/底栏压住而看不见。
+        overlay = re.search(
+            r"#stage\.is-pack-stage\s+\.stage-overlay\s*\{\s*z-index:\s*(\d+);",
+            self.html,
+        )
+        self.assertIsNotNone(overlay)
+        overlay_z = int(overlay.group(1))
+        dock = re.search(
+            r"#stage:fullscreen\s+\.stage-caption-dock\s*\{([^}]*)\}", self.html
+        )
+        self.assertIsNotNone(dock)
+        dock_z = re.search(r"z-index:\s*(\d+);", dock.group(1))
+        self.assertIsNotNone(dock_z)
+        self.assertGreater(int(dock_z.group(1)), overlay_z)
+        # 事件包全屏规则不得把 z-index 改回 overlay 之下（通常只调 bottom）
+        pack_dock = re.search(
+            r"#stage\.is-pack-stage:fullscreen\s+\.stage-caption-dock\s*\{([^}]*)\}",
+            self.html,
+        )
+        self.assertIsNotNone(pack_dock)
+        pack_z = re.search(r"z-index:\s*(\d+);", pack_dock.group(1))
+        if pack_z:
+            self.assertGreater(int(pack_z.group(1)), overlay_z)
+
+    def test_bigscreen_enter_redraws_current_subtitle(self):
+        # 进入大屏页立即重绘当前句：大屏字幕 8s 隐藏后不能等下一段 TTS 才恢复。
+        index_html = (HOST_HTML.parent / "index.html").read_text(encoding="utf-8")
+        match = re.search(
+            r"async function enterBigScreen\(\)\s*\{(.*?)\n\}", index_html, re.S
+        )
+        self.assertIsNotNone(match)
+        body = match.group(1)
+        self.assertIn("finishSubtitleReveal();", body)
+        self.assertIn("renderBigscreenSubtitle();", body)
+
     def test_caption_partial_is_aria_hidden(self):
         tag = re.search(r'<div class="caption-partial"[^>]*>', self.html)
         self.assertIsNotNone(tag)
@@ -84,6 +121,27 @@ class CaptionStaticTest(unittest.TestCase):
         self.assertIn("function captionSpeakerLabel(", self.script)
         self.assertIn("'会场'", self.script)
         self.assertIn("showStageCaption(latest.line.text, latest.speaker)", self.script)
+
+    def test_caption_uses_plain_text_engine(self):
+        # LLM 自由问答会把 Markdown 列表/标题/emoji 直接流进字幕。字幕必须
+        # 走纯文本引擎（去掉 "-"、"#"、"**"、emoji），且不能把 Markdown
+        # 渲染成 HTML 强调——那是聊天回复的样式，不是专业字幕。
+        index_html = (HOST_HTML.parent / "index.html").read_text(encoding="utf-8")
+        for name, html in (("host.html", self.html), ("index.html", index_html)):
+            self.assertIn('/assets/js/caption-text.js', html, name)
+            self.assertIn("KunyuCaption.wrap(", html, name)
+        self.assertIn("function appendStageCaption(", self.script)
+        self.assertIn("function appendSubtitleCue(", index_html)
+        self.assertNotIn("captionMarkup", self.script)
+        self.assertNotIn("captionMarkup", index_html)
+        # 逐字跟读 + 分段结束补齐；避免整段一次性上屏领先语音
+        self.assertIn("function finishCaptionReveal(", self.script)
+        self.assertIn("function finishSubtitleReveal(", index_html)
+        self.assertIn("CAPTION_REVEAL_MS", self.script)
+        self.assertIn("SUB_REVEAL_MS", index_html)
+        # 逐字动画不喂读屏，完整分句用独立的 aria-live 节点播报
+        self.assertIn('id="captionAnnounce"', index_html)
+        self.assertIn('id="vcLine" aria-live="off"', index_html)
 
     def test_ai_state_machine(self):
         tag = re.search(r'<div class="kt-ai-state" id="aiState"[^>]*>', self.html)

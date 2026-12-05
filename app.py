@@ -145,6 +145,14 @@ def main():
     from config import parse_args
     opt = parse_args()
 
+    # host brain/runner 通过回环 API（/is_speaking、/human…）驱动本服务。
+    # 启用 HTTPS 时明文 HTTP 会被 TLS 端口直接断开，必须按实际协议构造基地址，
+    # 否则 /api/host/start 会误报 "sessionid not found; connect the web page first"。
+    # 必须在导入 host.* 之前设置（host.brain 在导入时读取该变量）。
+    if not os.environ.get("HOST_SERVER_URL"):
+        scheme = "https" if (getattr(opt, "ssl_cert", "") and getattr(opt, "ssl_key", "")) else "http"
+        os.environ["HOST_SERVER_URL"] = f"{scheme}://127.0.0.1:{opt.listenport}"
+
     # 让 /api/host/status 如实上报主 TTS 插件（kuntai 内部降级链仍由它自己报）
     try:
         from host.runner import runner as host_runner

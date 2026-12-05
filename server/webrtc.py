@@ -18,8 +18,10 @@
 import asyncio
 import json
 import logging
+import math
 import threading
 import time
+from collections import deque
 from typing import Tuple, Dict, Optional, Set, Union
 import queue
 from av.frame import Frame
@@ -27,6 +29,8 @@ from av.packet import Packet
 from av import AudioFrame
 import fractions
 import numpy as np
+
+from utils import trace
 
 AUDIO_PTIME = 0.020  # 20ms audio packetization
 VIDEO_CLOCK_RATE = 90000
@@ -57,7 +61,21 @@ class PlayerStreamTrack(MediaStreamTrack):
         self.kind = kind
         self._player = player
         self._queue = queue.Queue(maxsize=100)
+        self._queue_lock = threading.Lock()
+        self._queue_generation = 0
         self.current_frame_count = 0
+        # 停顿探针的 duck 窗口：只静音音频帧，视频/句子事件/PTS 都不动。
+        # 没有消费者时只留一个截止时间，不阻塞、不 flush、不入队。
+        self._duck_lock = threading.Lock()
+        self._duck_until = 0.0
+        self.ducked_frames = 0
+        # 监控用：累计发送帧数 + 最近 1 秒实际发帧率（不参与播放逻辑）
+        self.sent_total = 0
+        self.fps = 0.0
+        self._fps_window_start = time.perf_counter()
+        self._fps_window_count = 0
+        # 最近 240 个视频帧的发出时刻，用于 p99 出帧间隔（不逐帧落盘）
+        self._frame_times = deque(maxlen=240)
         if self.kind == 'video':
             self.framecount = 0
             self.lasttime = time.perf_counter()
@@ -69,42 +87,25 @@ class PlayerStreamTrack(MediaStreamTrack):
     async def next_timestamp(self) -> Tuple[int, fractions.Fraction]:
         if self.readyState != "live":
             raise MediaStreamError
-
-        if self.kind == 'video':
-            if hasattr(self, "_timestamp"):
-                #self._timestamp = (time.time()-self._start) * VIDEO_CLOCK_RATE
-                self._timestamp += int(VIDEO_PTIME * VIDEO_CLOCK_RATE)
-                self.current_frame_count += 1
-                wait = self._start + self.current_frame_count * VIDEO_PTIME - time.monotonic()
-                # wait = self.timelist[0] + len(self.timelist)*VIDEO_PTIME - time.time()               
-                if wait>0:
-                    await asyncio.sleep(wait)
-                # if len(self.timelist)>=100:
-                #     self.timelist.pop(0)
-                # self.timelist.append(time.time())
-            else:
-                self._start = time.monotonic()
-                self._timestamp = 0
-                mylogger.info('video start:%f',self._start)
-            return self._timestamp, VIDEO_TIME_BASE
-        else: #audio
-            if hasattr(self, "_timestamp"):
-                #self._timestamp = (time.time()-self._start) * SAMPLE_RATE
-                self._timestamp += int(AUDIO_PTIME * SAMPLE_RATE)
-                self.current_frame_count += 1
-                wait = self._start + self.current_frame_count * AUDIO_PTIME - time.monotonic()
-                # wait = self.timelist[0] + len(self.timelist)*AUDIO_PTIME - time.time()
-                if wait>0:
-                    await asyncio.sleep(wait)
-                # if len(self.timelist)>=200:
-                #     self.timelist.pop(0)
-                #     self.timelist.pop(0)
-                # self.timelist.append(time.time())
-            else:
-                self._start = time.monotonic()
-                self._timestamp = 0
-                mylogger.info('audio start:%f',self._start)
-            return self._timestamp, AUDIO_TIME_BASE
+        period = VIDEO_PTIME if self.kind == 'video' else AUDIO_PTIME
+        clock = VIDEO_CLOCK_RATE if self.kind == 'video' else SAMPLE_RATE
+        time_base = VIDEO_TIME_BASE if self.kind == 'video' else AUDIO_TIME_BASE
+        now = time.monotonic()
+        if not hasattr(self, "_timestamp"):
+            self._start = now
+            self._timestamp = 0
+            mylogger.info('%s start:%f', self.kind, self._start)
+        else:
+            # 在分片供给中断期间，同步音视频的时钟到实际时间；不能把
+            # 之前停顿的音频帧按旧时间戳快速补发，导致音画轨长期错位。
+            expected = self.current_frame_count + 1
+            elapsed = int((now - self._start) / period)
+            self.current_frame_count = max(expected, elapsed)
+            self._timestamp = self.current_frame_count * int(period * clock)
+            wait = self._start + self.current_frame_count * period - now
+            if wait > 0:
+                await asyncio.sleep(wait)
+        return self._timestamp, time_base
 
     async def recv(self) -> Union[Frame, Packet]:
         player = self._player
@@ -113,34 +114,56 @@ class PlayerStreamTrack(MediaStreamTrack):
         player._start(self)
         while self.readyState == "live":
             try:
-                frame, eventpoint = self._queue.get_nowait()
-                break
+                frame, eventpoint, generation = self._queue.get_nowait()
             except queue.Empty:
                 await asyncio.sleep(0.005)
-        else:
-            raise MediaStreamError
-
-        if frame is None:
-            self.stop()
-            raise MediaStreamError
-                
-        pts, time_base = await self.next_timestamp()
-        frame.pts = pts
-        frame.time_base = time_base
-        if eventpoint and self._player is not None:
-            self._player.notify(eventpoint)
-        if self.kind == 'video':
-            self.totaltime += (time.perf_counter() - self.lasttime)
-            self.framecount += 1
-            self.lasttime = time.perf_counter()
-            if self.framecount==100:
-                mylogger.info(f"------actual avg final fps:{self.framecount/self.totaltime:.4f}")
-                self.framecount = 0
-                self.totaltime=0
-        return frame
+                continue
+            if frame is None:
+                self.stop()
+                raise MediaStreamError
+            pts, time_base = await self.next_timestamp()
+            # 打断可能发生在等待时间戳期间，不能再发旧帧或旧字幕。
+            with self._queue_lock:
+                if generation != self._queue_generation:
+                    continue
+                frame.pts = pts
+                frame.time_base = time_base
+                if eventpoint and self._player is not None:
+                    self._player.notify(eventpoint)
+            if (self.kind == 'audio' and eventpoint
+                    and eventpoint.get("status") == "start"
+                    and eventpoint.get("_trace_id")):
+                trace.event("webrtc_audio_start",
+                            trace_id=eventpoint.get("_trace_id"),
+                            turn_id=eventpoint.get("_turn_id"),
+                            kind=eventpoint.get("kind"))
+            if self.kind == 'audio':
+                # duck 只把这一帧的样本清零（仍按原 PTS 发出、事件照旧 notify），
+                # 这样音画时钟、字幕和句子状态都与基线一致。
+                self._apply_duck(frame)
+                self._report_playback(frame, player)
+            if self.kind == 'video':
+                self.totaltime += (time.perf_counter() - self.lasttime)
+                self.framecount += 1
+                self.sent_total += 1
+                self.lasttime = time.perf_counter()
+                self._frame_times.append(self.lasttime)
+                self._fps_window_count += 1
+                window = self.lasttime - self._fps_window_start
+                if window >= 1.0:
+                    self.fps = self._fps_window_count / window
+                    self._fps_window_start = self.lasttime
+                    self._fps_window_count = 0
+                if self.framecount==100:
+                    mylogger.info(f"------actual avg final fps:{self.framecount/self.totaltime:.4f}")
+                    self.framecount = 0
+                    self.totaltime=0
+            return frame
+        raise MediaStreamError
     
     def stop(self):
         super().stop()
+        self._clear_duck()
         # Drain & delete remaining frames
         while True:
             try:
@@ -151,13 +174,108 @@ class PlayerStreamTrack(MediaStreamTrack):
             self._player._stop(self)
             self._player = None
 
+    # ── 停顿探针输出侧 duck ──────────────────────────────────
+    def duck(self, ms):
+        """静音接下来 ``ms`` 毫秒的音频帧（视频与句子事件完全不动）。
+
+        只设定截止时间，不阻塞、不清队列、不通知任何事件。无消费者或队列
+        满时同样安全：生产者照旧受队列背压，duck 到期自然失效。
+        """
+        if self.kind != 'audio' or self.readyState != "live":
+            return False
+        try:
+            ms = float(ms)
+        except (TypeError, ValueError):
+            return False
+        if not math.isfinite(ms) or ms <= 0:
+            return False
+        ms = min(max(ms, 1.0), 1000.0)
+        deadline = time.monotonic() + ms / 1000.0
+        with self._duck_lock:
+            self._duck_until = max(self._duck_until, deadline)
+        return True
+
+    def duck_active(self) -> bool:
+        with self._duck_lock:
+            return bool(self._duck_until) and time.monotonic() < self._duck_until
+
+    def _clear_duck(self) -> None:
+        with self._duck_lock:
+            self._duck_until = 0.0
+
+    def _apply_duck(self, frame) -> bool:
+        """把音频帧样本清零但保留帧/时间戳；返回是否被 duck。"""
+        if not self.duck_active():
+            return False
+        try:
+            frame.planes[0].update(bytes(frame.planes[0].buffer_size))
+            self.ducked_frames += 1
+            return True
+        except Exception:
+            # 格式异常时退回原帧，别让探针影响正常播出。
+            mylogger.exception("duck mute failed; disabling duck window")
+            self._clear_duck()
+            return False
+
+    def _report_playback(self, frame, player) -> None:
+        """把“真正发到网络”的音频 RMS 报给 HumanPlayer，供停顿探针校准。"""
+        report = getattr(player, "report_playback", None)
+        if not callable(report):
+            return
+        try:
+            samples = frame.to_ndarray().astype(np.float32)
+            if samples.size == 0:
+                return
+            report(float(np.sqrt(np.mean(samples ** 2))) / 32768.0)
+        except Exception:
+            return
+
     def enqueue(self, frame, eventpoint=None):
-        if self.readyState == "live":
-            try:
-                self._queue.put_nowait((frame, eventpoint))
-            except queue.Full:
-                # A stalled track must not block rendering for the other track.
-                pass
+        with self._queue_lock:
+            if self.readyState == "live":
+                try:
+                    self._queue.put_nowait((frame, eventpoint, self._queue_generation))
+                    return True
+                except queue.Full:
+                    # Producer decides whether to wait; legacy outputs may drop.
+                    return False
+            return False
+
+    def flush_pending(self):
+        # 打断/flush 后不应继续静音新一句的开头。
+        self._clear_duck()
+        with self._queue_lock:
+            self._queue_generation += 1
+            while True:
+                try:
+                    self._queue.get_nowait()
+                except queue.Empty:
+                    break
+
+    def stats(self) -> dict:
+        """给后台监控用的轻量快照；只读计数，不改变播放状态。"""
+        with self._queue_lock:
+            queue_depth = self._queue.qsize()
+        age_ms = None
+        gap_p99 = max_gap = None
+        if self.kind == 'video':
+            lasttime = getattr(self, 'lasttime', None)
+            if lasttime is not None:
+                age_ms = round((time.perf_counter() - lasttime) * 1000, 1)
+            times = list(self._frame_times)
+            if len(times) > 1:
+                gaps = sorted((b - a) * 1000 for a, b in zip(times, times[1:]))
+                gap_p99 = round(gaps[min(len(gaps) - 1, int(len(gaps) * 0.99))], 1)
+                max_gap = round(gaps[-1], 1)
+        return {
+            "kind": self.kind,
+            "frames_sent": self.sent_total,
+            "fps": round(self.fps, 1),
+            "queue_depth": queue_depth,
+            "last_frame_age_ms": age_ms,
+            "gap_p99_ms": gap_p99,
+            "max_gap_ms": max_gap,
+        }
 
 def player_worker_thread(
     quit_event,
@@ -184,6 +302,12 @@ class HumanPlayer:
         self.__container = avatar_session
         if hasattr(self.__container, 'output'):
             self.__container.output._player = self
+        # 最近一次真正发出的音频 RMS；停顿探针用它估计“当前播报能量”。
+        # 保留约 100ms（5×20ms）的滑动均值，和采集侧 100ms 帧对齐。
+        self._level_lock = threading.Lock()
+        self._playback_rms = 0.0
+        self._playback_at = 0.0
+        self._playback_hist = deque(maxlen=5)
 
     def push_video(self, frame):
         from av import VideoFrame
@@ -195,10 +319,39 @@ class HumanPlayer:
         new_frame = AudioFrame(format='s16', layout='mono', samples=frame.shape[0])
         new_frame.planes[0].update(frame.tobytes())
         new_frame.sample_rate = 16000
-        self.__audio.enqueue(new_frame, eventpoint)
+        return self.__audio.enqueue(new_frame, eventpoint)
 
     def get_buffer_size(self) -> int:
         return self.__video._queue.qsize()
+
+    def flush_pending(self):
+        self.__audio.flush_pending()
+        self.__video.flush_pending()
+
+    # ── 停顿探针接口（HostRunner 通过 avatar.output 取到） ─────
+    def duck(self, ms):
+        """透传给音频轨道：静音 ms 毫秒音频帧，视频/事件不变。"""
+        if self.__audio is None:
+            return False
+        return bool(self.__audio.duck(ms))
+
+    def playback_level(self):
+        """返回 (最近播出 RMS, monotonic 时间戳)；从未播出过返回 None。"""
+        with self._level_lock:
+            if self._playback_at <= 0:
+                return None
+            return self._playback_rms, self._playback_at
+
+    def report_playback(self, rms):
+        """PlayerStreamTrack.recv 在帧真正发出后调用。"""
+        try:
+            value = max(0.0, float(rms))
+        except (TypeError, ValueError):
+            return
+        with self._level_lock:
+            self._playback_hist.append(value)
+            self._playback_rms = sum(self._playback_hist) / len(self._playback_hist)
+            self._playback_at = time.monotonic()
 
     def notify(self,eventpoint):
         if self.__container is not None:

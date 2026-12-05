@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>会场音频自检 · 鲲语 AI 会议主持</title>
+<style>
+  :root {
+    --red: #D7001B; --red-dark: #A80015; --red-50: #FFF3F4; --red-100: #FFE0E3;
+    --ink: #18181B; --zinc-500: #71717A; --zinc-400: #A1A1AA; --line: #E4E4E7;
+    --bg: #F6F6F7; --white: #FFFFFF; --green: #16803C; --amber: #B45309;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .topline { height: 4px; background: var(--red); }
+  .shell { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+  header { background: var(--white); border-bottom: 1px solid var(--line); }
+  .head { display: flex; align-items: center; gap: 16px; min-height: 76px; }
+  .head img { height: 30px; }
+  .head .divider { width: 1px; height: 34px; background: var(--line); }
+  .head .eyebrow { font-size: 10px; letter-spacing: .16em; color: var(--zinc-500); text-transform: uppercase; }
+  .head h1 { margin: 2px 0 0; font-size: 22px; letter-spacing: -.02em; }
+  .head .sub { font-size: 12px; color: var(--zinc-500); margin-top: 3px; }
+  .head .spacer { flex: 1; }
+  .head a { font-size: 12px; color: var(--zinc-500); text-decoration: none; }
+  main { padding: 22px 0 60px; }
+  .grid { display: grid; grid-template-columns: 1.1fr .9fr; gap: 16px; }
+  .card { background: var(--white); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
+  .card h2 { margin: 0 0 4px; font-size: 16px; }
+  .card .hint { color: var(--zinc-500); font-size: 12px; line-height: 1.7; }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 14px 0; }
+  select, button { font: inherit; }
+  select { height: 38px; border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; background: var(--white); min-width: 240px; max-width: 100%; }
+  button { height: 38px; border-radius: 10px; border: 1px solid var(--line); background: var(--white); padding: 0 14px; cursor: pointer; }
+  button.primary { background: var(--red); border-color: var(--red); color: var(--white); font-weight: 650; }
+  button.danger { background: var(--red-50); border-color: var(--red-100); color: var(--red-dark); }
+  button:disabled { opacity: .45; cursor: default; }
+  .meter-wrap { margin-top: 10px; }
+  .meter { display: flex; gap: 4px; height: 110px; align-items: flex-end; padding: 10px; background: #0B0B0D; border-radius: 12px; }
+  .meter i { flex: 1; min-width: 4px; height: 6px; border-radius: 3px; background: #2A2A31; transition: height .06s linear, background .06s linear; }
+  .meter i.on { background: #38BDF8; }
+  .meter i.warn { background: #F59E0B; }
+  .meter i.clip { background: var(--red); }
+  .readout { display: flex; gap: 18px; margin-top: 10px; font-variant-numeric: tabular-nums; font-size: 13px; color: var(--zinc-500); }
+  .readout strong { color: var(--ink); }
+  .status { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.6; background: var(--red-50); color: var(--red-dark); border: 1px solid var(--red-100); }
+  .status.ok { background: #F0FDF4; color: #166534; border-color: #BBF7D0; }
+  .status.warn { background: #FFFBEB; color: var(--amber); border-color: #FDE68A; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  audio { width: 100%; margin-top: 12px; display: none; }
+  .checks { list-style: none; padding: 0; margin: 12px 0 0; }
+  .checks li { display: flex; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--zinc-500); line-height: 1.6; }
+  .checks li:last-child { border-bottom: 0; }
+  .checks .no { flex: 0 0 22px; height: 22px; border-radius: 50%; background: var(--red-50); color: var(--red-dark); display: grid; place-items: center; font-size: 11px; font-weight: 700; }
+  .note { margin-top: 16px; font-size: 12px; color: var(--zinc-400); line-height: 1.7; }
+  .links { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 14px; font-size: 12px; }
+  .links a { color: var(--red-dark); text-decoration: none; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } .head .sub { display: none; } }
+</style>
+</head>
+<body>
+<div class="topline"></div>
+<header>
+  <div class="shell head">
+    <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
+    <span class="divider"></span>
+    <div>
+      <div class="eyebrow">KunVoice · Soundcheck</div>
+      <h1>会场音频自检</h1>
+      <div class="sub">只检查浏览器麦克风/声卡，不连接 8010 主持服务，不影响正在进行的会议</div>
+    </div>
+    <span class="spacer"></span>
+    <a href="/event/preflight.html">← 会前预检</a>
+  </div>
+</header>
+<main class="shell">
+  <div class="grid">
+    <section class="card">
+      <h2>麦克风电平与录音回放</h2>
+      <div class="hint">选会场调音台/USB 声卡送进来的那一路；说话看电平，录 8 秒回放，确认“听得到、不爆、不啸叫”。</div>
+      <div class="toolbar">
+        <select id="device"><option value="">默认麦克风</option></select>
+        <button id="btnRefresh" type="button">刷新设备</button>
+        <button id="btnStart" class="primary" type="button">开始监听</button>
+        <button id="btnStop" class="danger" type="button" disabled>停止</button>
+      </div>
+      <div class="meter-wrap">
+        <div class="meter" id="meter" aria-hidden="true"></div>
+        <div class="readout">
+          <span>电平 <strong id="db">-∞</strong> dBFS</span>
+          <span>峰值 <strong id="peak">-∞</strong> dBFS</span>
+          <span id="clipFlag" style="color:var(--red-dark);display:none">削波</span>
+        </div>
+      </div>
+      <div class="status" id="status">尚未开始。请选择麦克风后点「开始监听」。</div>
+      <div class="row">
+        <button id="btnRecord" type="button" disabled>录制 8 秒</button>
+        <button id="btnPlay" type="button" disabled>回放录音</button>
+        <button id="btnDownload" type="button" disabled>下载录音</button>
+      </div>
+      <audio id="playback" controls></audio>
+      <div class="links">
+        <a href="/event/console.html">控制台</a>
+        <a href="/event/rundown.html">导演台本</a>
+        <a href="/event/preflight.html">会前预检</a>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>现场检查清单</h2>
+      <div class="hint">建议在真实调音台、真实无线麦、真实投影下完成一次。</div>
+      <ul class="checks">
+        <li><span class="no">1</span><span>选择的是会场调音台/USB 声卡输入，不是笔记本内置麦。</span></li>
+        <li><span class="no">2</span><span>正常说话电平在 -24 ~ -12 dBFS，峰值不超过 -6 dBFS。</span></li>
+        <li><span class="no">3</span><span>没有削波（红色峰值），没有持续底噪/电流声。</span></li>
+        <li><span class="no">4</span><span>录 8 秒回放：人声清楚、不闷、不延迟、不啸叫。</span></li>
+        <li><span class="no">5</span><span>AI 声音从 PA 出来时，不会反过来被这只麦大量收进去。</span></li>
+        <li><span class="no">6</span><span>准备一路备用音源（手机/播放器/OBS），调音台能 1 秒切过去。</span></li>
+      </ul>
+      <div class="row">
+        <button id="btnTone" type="button">播放 1kHz 测试音</button>
+        <button id="btnToneStop" type="button" disabled>停止测试音</button>
+      </div>
+      <div class="status" id="toneStatus" style="display:none"></div>
+      <div class="note">本页使用浏览器 getUserMedia，必须通过 <strong>https</strong> 或 localhost 打开，并在浏览器/系统里允许麦克风。页面不保存音频到服务器；录音只存在当前标签页，刷新即丢失。</div>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var bars = [];
+  var meter = $('meter');
+  for (var i = 0; i < 24; i += 1) {
+    var bar = document.createElement('i');
+    meter.appendChild(bar);
+    bars.push(bar);
+  }
+  var stream = null, ctx = null, analyser = null, raf = 0, source = null;
+  var recorder = null, chunks = [], recordedBlob = null, recordedUrl = '';
+  var peakDb = -Infinity, clipUntil = 0;
+  var toneCtx = null, toneOsc = null, toneGain = null;
+
+  function setStatus(text, kind) {
+    var el = $('status');
+    el.textContent = text;
+    el.className = 'status' + (kind ? ' ' + kind : '');
+  }
+
+  function setToneStatus(text, kind) {
+    var el = $('toneStatus');
+    el.style.display = text ? '' : 'none';
+    el.textContent = text || '';
+    el.className = 'status' + (kind ? ' ' + kind : '');
+  }
+
+  function dbText(value) {
+    if (!isFinite(value) || value <= -100) return '-∞';
+    return value.toFixed(1);
+  }
+
+  function refreshDevices() {
+    var sel = $('device');
+    var current = sel.value;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+      sel.innerHTML = '<option value="">浏览器不支持设备枚举</option>';
+      return;
+    }
+    navigator.mediaDevices.enumerateDevices().then(function (devices) {
+      var inputs = devices.filter(function (d) { return d.kind === 'audioinput'; });
+      sel.innerHTML = '';
+      if (!inputs.length) {
+        sel.innerHTML = '<option value="">没有找到音频输入 · 请检查 USB 声卡</option>';
+        return;
+      }
+      inputs.forEach(function (d, idx) {
+        var option = document.createElement('option');
+        option.value = d.deviceId;
+        option.textContent = d.label || ('麦克风 ' + (idx + 1));
+        sel.appendChild(option);
+      });
+      if (current) {
+        var found = Array.prototype.some.call(sel.options, function (o) { return o.value === current; });
+        if (found) sel.value = current;
+      }
+    }).catch(function (err) {
+      sel.innerHTML = '<option value="">设备枚举失败：' + (err && err.message ? err.message : '未知错误') + '</option>';
+    });
+  }
+
+  function stopTone() {
+    if (toneOsc) { try { toneOsc.stop(); } catch (e) {} toneOsc = null; }
+    if (toneCtx) { try { toneCtx.close(); } catch (e) {} toneCtx = null; }
+    toneOsc = null; toneCtx = null; toneGain = null;
+    $('btnTone').disabled = false;
+    $('btnToneStop').disabled = true;
+    setToneStatus('', '');
+  }
+
+  function playTone() {
+    stopTone();
+    try {
+      toneCtx = new (window.AudioContext || window.webkitAudioContext)();
+      toneOsc = toneCtx.createOscillator();
+      toneGain = toneCtx.createGain();
+      toneOsc.type = 'sine';
+      toneOsc.frequency.value = 1000;
+      toneGain.gain.value = 0.35;
+      toneOsc.connect(toneGain);
+      toneGain.connect(toneCtx.destination);
+      toneOsc.start();
+      $('btnTone').disabled = true;
+      $('btnToneStop').disabled = false;
+      setToneStatus('正在播放 1kHz 测试音。若 PA 有啸叫/失真，立刻停止并检查路由。', 'warn');
+    } catch (e) {
+      setToneStatus('测试音播放失败：' + (e && e.message ? e.message : e), '');
+    }
+  }
+
+  function stopStream() {
+    cancelAnimationFrame(raf); raf = 0;
+    if (stream) {
+      stream.getTracks().forEach(function (t) { t.stop(); });
+      stream = null;
+    }
+    if (source) { try { source.disconnect(); } catch (e) {} source = null; }
+    if (ctx) { try { ctx.close(); } catch (e) {} ctx = null; }
+    analyser = null;
+    bars.forEach(function (b) { b.style.height = '6px'; b.className = ''; });
+    $('btnStart').disabled = false;
+    $('btnStop').disabled = true;
+    $('btnRecord').disabled = true;
+    $('btnPlay').disabled = !recordedBlob;
+    $('btnDownload').disabled = !recordedBlob;
+  }
+
+  function loop() {
+    if (!analyser) return;
+    var data = new Uint8Array(analyser.fftSize);
+    analyser.getByteTimeDomainData(data);
+    var sum = 0, peak = 0;
+    for (var i = 0; i < data.length; i += 1) {
+      var v = (data[i] - 128) / 128;
+      sum += v * v;
+      if (Math.abs(v) > peak) peak = Math.abs(v);
+    }
+    var rms = Math.sqrt(sum / data.length);
+    var db = 20 * Math.log10(Math.max(rms, 1e-8));
+    var pdb = 20 * Math.log10(Math.max(peak, 1e-8));
+    peakDb = Math.max(pdb, peakDb);
+    if (pdb >= -0.5) clipUntil = Date.now() + 1200;
+    $('db').textContent = dbText(db);
+    $('peak').textContent = dbText(peakDb);
+    $('clipFlag').style.display = Date.now() < clipUntil ? '' : 'none';
+    var count = Math.max(0, Math.min(bars.length, Math.round((db + 60) / 3)));
+    bars.forEach(function (b, idx) {
+      var on = idx < count;
+      b.style.height = on ? (8 + idx * 4) + 'px' : '6px';
+      b.className = on ? (idx >= bars.length - 3 ? 'clip' : (idx >= bars.length - 8 ? 'warn' : 'on')) : '';
+    });
+    raf = requestAnimationFrame(loop);
+  }
+
+  function start() {
+    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setStatus('浏览器不支持麦克风采集，或当前不是安全环境。请用 https 访问并信任证书。', '');
+      return;
+    }
+    var deviceId = $('device').value;
+    var audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+    if (deviceId) audio.deviceId = { exact: deviceId };
+    setStatus('正在请求麦克风权限…', '');
+    navigator.mediaDevices.getUserMedia({ audio: audio, video: false }).then(function (s) {
+      stream = s;
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 2048;
+      source = ctx.createMediaStreamSource(s);
+      source.connect(analyser);
+      peakDb = -Infinity; clipUntil = 0;
+      $('btnStart').disabled = true;
+      $('btnStop').disabled = false;
+      $('btnRecord').disabled = false;
+      setStatus('正在监听。正常说话应稳定在 -24 ~ -12 dBFS，峰值不要到 0。', 'ok');
+      loop();
+      refreshDevices();
+    }).catch(function (err) {
+      var msg = (err && err.name === 'NotAllowedError') ? '麦克风权限被拒绝，请在浏览器/系统设置中允许。'
+        : (err && err.name === 'NotReadableError') ? '麦克风被其他软件占用，或设备不可读。'
+        : (err && err.message ? err.message : '麦克风启动失败。');
+      setStatus(msg, '');
+    });
+  }
+
+  function startRecord() {
+    if (!stream || !window.MediaRecorder) {
+      setStatus('当前浏览器不支持 MediaRecorder，无法录音回放。', '');
+      return;
+    }
+    chunks = [];
+    try {
+      recorder = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+    } catch (e) {
+      try { recorder = new MediaRecorder(stream); } catch (e2) {
+        setStatus('录音启动失败：' + (e2 && e2.message ? e2.message : e2), '');
+        return;
+      }
+    }
+    recorder.ondataavailable = function (evt) { if (evt.data && evt.data.size) chunks.push(evt.data); };
+    recorder.onstop = function () {
+      recordedBlob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+      if (recordedUrl) { try { URL.revokeObjectURL(recordedUrl); } catch (e) {} }
+      recordedUrl = URL.createObjectURL(recordedBlob);
+      var audio = $('playback');
+      audio.src = recordedUrl;
+      audio.style.display = 'block';
+      $('btnPlay').disabled = false;
+      $('btnDownload').disabled = false;
+      $('btnRecord').disabled = false;
+      setStatus('录音完成，点「回放录音」听一遍；确认清楚、不闷、不延迟。', 'ok');
+    };
+    recorder.start();
+    $('btnRecord').disabled = true;
+    setStatus('正在录制 8 秒，请正常说一句话……', 'warn');
+    setTimeout(function () {
+      if (recorder && recorder.state === 'recording') recorder.stop();
+    }, 8000);
+  }
+
+  function playRecorded() {
+    var audio = $('playback');
+    if (!audio.src) return;
+    audio.currentTime = 0;
+    audio.play().catch(function (e) { setStatus('回放失败：' + (e && e.message ? e.message : e), ''); });
+  }
+
+  function downloadRecorded() {
+    if (!recordedBlob) return;
+    var a = document.createElement('a');
+    a.href = recordedUrl;
+    var stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    a.download = 'soundcheck-' + stamp + '.webm';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { a.remove(); }, 100);
+  }
+
+  $('btnRefresh').addEventListener('click', refreshDevices);
+  $('btnStart').addEventListener('click', start);
+  $('btnStop').addEventListener('click', function () {
+    stopStream();
+    setStatus('已停止监听。', '');
+  });
+  $('btnRecord').addEventListener('click', startRecord);
+  $('btnPlay').addEventListener('click', playRecorded);
+  $('btnDownload').addEventListener('click', downloadRecorded);
+  $('btnTone').addEventListener('click', playTone);
+  $('btnToneStop').addEventListener('click', stopTone);
+  $('device').addEventListener('change', function () {
+    if (stream) {
+      stopStream();
+      setStatus('设备已切换，请重新点「开始监听」。', 'warn');
+    }
+    refreshDevices();
+  });
+
+  refreshDevices();
+})();
+</script>
+</body>
+</html>

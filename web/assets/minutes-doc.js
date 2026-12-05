@@ -37,11 +37,30 @@
         return p[0] * 3600 + p[1] * 60 + p[2];
     }
 
+    function parseStructuredItem(line) {
+        const body = line.replace(/^-\s+/, "").trim();
+        if (!body || /^未识别/.test(body)) return null;
+        const parts = body.split("｜").map(x => x.trim());
+        const item = { text: parts[0] || "", owner: "", due: "", evidence: "" };
+        parts.slice(1).forEach(p => {
+            const m = p.match(/^(负责人|截止|依据)\s*[：:]\s*(.*)$/);
+            if (!m) return;
+            const val = m[2].trim();
+            if (val === "" || val === "待确认") return;
+            if (m[1] === "负责人") item.owner = val;
+            else if (m[1] === "截止") item.due = val;
+            else if (m[1] === "依据") item.evidence = val;
+        });
+        return item;
+    }
+
     function parseMinutes(markdown) {
         const lines = String(markdown || "").replace(/\r\n/g, "\n").split("\n");
         const model = {
             title: "会议纪要", date: "", sessions: [],
             agenda: [], transcript: [], actions: [], conclusions: [], evidence: [], gaps: [],
+            decisions: [], structuredTodos: [], risks: [], issues: [], openQuestions: [],
+            hasStructured: false,
         };
         const sections = [];
         let current = null;
@@ -88,6 +107,38 @@
                 body.forEach(line => {
                     const m = line.match(/^-\s+(.*)$/);
                     if (m && !/未识别/.test(m[1])) model.conclusions.push(m[1].trim());
+                });
+            } else if (/^结论/.test(sec.title)) {
+                model.hasStructured = true;
+                body.forEach(line => {
+                    const it = parseStructuredItem(line);
+                    if (!it || !it.text) return;
+                    model.decisions.push(it);
+                    model.conclusions.push(it.text);
+                });
+            } else if (/^待办/.test(sec.title)) {
+                model.hasStructured = true;
+                body.forEach(line => {
+                    const it = parseStructuredItem(line);
+                    if (it && it.text) model.structuredTodos.push(it);
+                });
+            } else if (/^风险/.test(sec.title)) {
+                model.hasStructured = true;
+                body.forEach(line => {
+                    const it = parseStructuredItem(line);
+                    if (it && it.text) model.risks.push(it);
+                });
+            } else if (/^问题/.test(sec.title)) {
+                model.hasStructured = true;
+                body.forEach(line => {
+                    const it = parseStructuredItem(line);
+                    if (it && it.text) model.issues.push(it);
+                });
+            } else if (/^待确认/.test(sec.title)) {
+                model.hasStructured = true;
+                body.forEach(line => {
+                    const it = parseStructuredItem(line);
+                    if (it && it.text) model.openQuestions.push(it);
                 });
             } else if (/^资料依据/.test(sec.title)) {
                 body.forEach(line => {
@@ -150,6 +201,25 @@
         return useful.slice(0, 2).map(x => x.text).join("；");
     }
 
+    function structuredChips(item) {
+        const meta = el("div", "md-todo-meta");
+        if (item.owner) meta.appendChild(el("span", "md-chip", "责任人 " + item.owner));
+        if (item.due) meta.appendChild(el("span", "md-chip md-chip-due", "截止 " + item.due));
+        if (item.evidence) meta.appendChild(el("span", "md-chip", "依据 " + item.evidence));
+        if (!item.owner && !item.due) meta.appendChild(el("span", "md-chip", "待确认"));
+        return meta;
+    }
+
+    function structuredItemRow(item, cls) {
+        const row = el("div", "md-list-item " + (cls || ""));
+        row.appendChild(el("span", "md-list-dot"));
+        const main = el("div", "md-todo-main");
+        main.appendChild(el("div", "md-list-text", item.text));
+        main.appendChild(structuredChips(item));
+        row.appendChild(main);
+        return row;
+    }
+
     function extractTodos(model) {
         const todos = [];
         model.transcript.forEach(line => {
@@ -189,6 +259,8 @@
         } else {
             parts.push("未识别到明确结论，建议人工复核");
         }
+        if (model.risks.length) parts.push(`识别出 ${model.risks.length} 项风险`);
+        if (model.openQuestions.length) parts.push(`${model.openQuestions.length} 个问题待确认`);
         if (todos.length) parts.push(`识别出 ${todos.length} 项待办，责任人与时间请在会前/会后人工确认`);
         return parts.join("；") + "。";
     }
@@ -216,7 +288,10 @@
         currentModel = model;
         const root = el("article", "md-doc");
         root.appendChild(hero(model));
-        const todos = extractTodos(model);
+        const structuredTodos = model.structuredTodos;
+        const autoTodos = extractTodos(model);
+        const todos = structuredTodos.length ? structuredTodos : autoTodos;
+        const todosStructured = structuredTodos.length > 0;
 
         const summary = el("section", "md-summary");
         const sh = el("div", "md-summary-head");
@@ -230,6 +305,8 @@
             ["议程完成", done + " / " + model.agenda.length],
             ["发言记录", String(model.transcript.length)],
             ["主持动作", String(model.actions.length)],
+            ["结论", String(model.decisions.length || model.conclusions.length)],
+            ["风险", String(model.risks.length)],
             ["待办事项", String(todos.length)],
         ];
         statItems.forEach(([k, v]) => {
@@ -244,7 +321,7 @@
         // 待办事项
         const todoSec = el("section", "md-section md-todos");
         const th = el("h2", "", "待办事项");
-        th.appendChild(el("span", "md-section-note", todos.length ? todos.length + " 项 · 自动提取" : "未识别到明确待办"));
+        th.appendChild(el("span", "md-section-note", todos.length ? todos.length + " 项 · " + (todosStructured ? "结构化抽取" : "自动提取") : "未识别到明确待办"));
         todoSec.appendChild(th);
         if (todos.length) {
             const list = el("div", "md-todo-list");
@@ -256,17 +333,44 @@
                 const meta = el("div", "md-todo-meta");
                 if (todo.owner) meta.appendChild(el("span", "md-chip", "责任人 " + todo.owner));
                 if (todo.due) meta.appendChild(el("span", "md-chip md-chip-due", "截止 " + todo.due));
+                if (todo.evidence) meta.appendChild(el("span", "md-chip", "依据 " + todo.evidence));
                 if (!todo.owner && !todo.due) meta.appendChild(el("span", "md-chip", "待确认"));
                 main.appendChild(meta);
                 item.appendChild(main);
                 list.appendChild(item);
             });
             todoSec.appendChild(list);
-            todoSec.appendChild(el("p", "md-note", "待办由发言中的“负责/跟进/确认/完成”等语句自动提取，责任人与时间请复核。"));
+            todoSec.appendChild(el("p", "md-note", todosStructured
+                ? "待办来自结构化抽取，责任人与时间请复核。"
+                : "待办由发言中的“负责/跟进/确认/完成”等语句自动提取，责任人与时间请复核。"));
         } else {
             todoSec.appendChild(el("p", "md-empty", "本场没有识别到明确待办；可在「文字记录」里查看原始发言。"));
         }
         root.appendChild(todoSec);
+
+        // 结论、风险与待确认
+        const groups = [
+            ["结论", model.decisions],
+            ["风险", model.risks],
+            ["问题", model.issues],
+            ["待确认", model.openQuestions],
+        ].filter(([, items]) => items && items.length);
+        if (groups.length) {
+            const insightSec = el("section", "md-section md-insights");
+            insightSec.appendChild(el("h2", "", "结论、风险与待确认"));
+            groups.forEach(([label, items]) => {
+                const g = el("div", "md-group");
+                const gh = el("div", "md-chapter-head");
+                gh.appendChild(el("span", "md-chapter-title", label));
+                gh.appendChild(el("span", "md-section-note", items.length + " 项"));
+                g.appendChild(gh);
+                const l = el("div", "md-list");
+                items.forEach(it => l.appendChild(structuredItemRow(it, "md-insight")));
+                g.appendChild(l);
+                insightSec.appendChild(g);
+            });
+            root.appendChild(insightSec);
+        }
 
         // 章节纪要
         const chapters = chapterWindows(model);

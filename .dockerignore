@@ -1,0 +1,16 @@
+venv/
+data/
+logs/
+meeting_host/
+__pycache__/
+*.pyc
+*.bak-*
+*.tar.gz
+deploy/docker/.env
+optimization/
+event_host/
+docs/
+tests/
+deploy150/
+scripts/
+certs/

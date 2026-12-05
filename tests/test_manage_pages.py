@@ -9,9 +9,13 @@
 
 用本地静态服务器 + Playwright 路由模拟 GET，不接触 8010 上的真实数据。
 """
+import array
+import io
 import json
+import math
 import threading
 import unittest
+import wave
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -58,9 +62,31 @@ SESSIONS = {
     }]},
 }
 
+METRICS = {"code": 0, "data": {}}
+
+HOST_STATUS = {
+    "code": 0,
+    "data": {
+        "capture": "app", "mode": "mic", "running": True,
+        "source_frames": 120, "sessionid": "sid-1",
+        "brain": {"state": "discussing"},
+    },
+}
+
 VOICES = {
     "voices": ["voice_a", "voice_b", "v&'q"],
     "uploaded_voices": [{"name": "clone_1", "ref_text": "参考文本"}],
+}
+
+# /api/host/voices：服务端 config.yaml 的默认音色经它暴露给管理页（打「会议默认」标签）。
+HOST_VOICES = {
+    "code": 0,
+    "data": {
+        "voices": ["voice_a", "voice_b", "v&'q", "clone_1"],
+        "uploaded_voices": [{"name": "clone_1", "ref_text": "参考文本"}],
+        "default": "clone_1",
+        "tts_server": "http://127.0.0.1:8002",
+    },
 }
 
 MINUTES_MD = "# 测试纪要 2026-12-04 10:00\n\n## 议程\n1. 开场（1分钟，done）\n"
@@ -83,6 +109,31 @@ def json_route(payload, status=200):
             body=json.dumps(payload, ensure_ascii=False),
         )
     return handler
+
+
+def manage_html():
+    return (WEB_DIR / "manage.html").read_text(encoding="utf-8")
+
+
+def clone_sample_wav(seconds=4.0, sample_rate=16000, lead=0.5, trail=0.5):
+    """4 秒样本：首尾各 0.5 秒静音，中间是持续人声频段的音调。"""
+    total = int(seconds * sample_rate)
+    tone_start = int(lead * sample_rate)
+    tone_end = int((seconds - trail) * sample_rate)
+    samples = array.array("h")
+    for index in range(total):
+        if tone_start <= index < tone_end:
+            value = 0.25 * math.sin(2 * math.pi * 440.0 * index / sample_rate)
+        else:
+            value = 0.0
+        samples.append(int(value * 32767))
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(sample_rate)
+        handle.writeframes(samples.tobytes())
+    return buffer.getvalue()
 
 
 def text_error_route(status=500, body="boom"):
@@ -116,25 +167,31 @@ class ManagePageTest(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
 
-    def open_page(self, path, routes):
+    def open_page(self, path, routes, host_voices=None):
         context = self.browser.new_context(viewport={"width": 1440, "height": 900})
         page = context.new_page()
         errors = []
         console_errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+        # TTS 面板会用 /api/host/voices 标出会议默认音色；默认给假数据，保持测试不碰生产
+        page.route("**/api/host/voices", json_route(host_voices or HOST_VOICES))
         for pattern, handler in routes:
             page.route(pattern, handler)
         page.goto(self.base_url + path, wait_until="load", timeout=20000)
         return context, page, errors, console_errors
 
-    def manage_routes(self, avatars=None, config=None, sessions=None, minutes=None):
+    def manage_routes(self, avatars=None, config=None, sessions=None, minutes=None, voices=None):
         routes = [
             ("**/api/avatar", json_route(avatars or AVATARS)),
             ("**/api/avatar/tasks", json_route(TASKS)),
             ("**/api/admin/config", json_route(config or CONFIG)),
             ("**/api/admin/sessions", json_route(sessions or SESSIONS)),
-            ("**/v1/audio/voices", json_route(VOICES)),
+            ("**/api/admin/metrics/history*", json_route({"code": 0, "data": {"history": []}})),
+            ("**/api/admin/metrics*", json_route(METRICS)),
+            ("**/api/admin/profiles", json_route({"code": 0, "data": {"profiles": [], "active": None, "token": "test-token"}})),
+            ("**/api/host/status", json_route(HOST_STATUS)),
+            ("**/v1/audio/voices", json_route(voices or VOICES)),
         ]
         routes.append(("**/api/host/minutes", minutes or (lambda route: route.fulfill(
             status=200, content_type="text/markdown", body=MINUTES_MD))))
@@ -145,7 +202,7 @@ class ManagePageTest(unittest.TestCase):
             "/manage.html", self.manage_routes())
         page.wait_for_selector("#avatarGrid .avatar-card", timeout=10000)
         self.assertEqual(page.locator("#avatarGrid .avatar-card").count(), 3)
-        self.assertEqual(page.locator(".kt-tab").count(), 3)
+        self.assertEqual(page.locator(".kt-tab").count(), 4)
 
         pending_use = page.locator("#avatarGrid .avatar-card").nth(0).locator("button", has_text="使用")
         completed_use = page.locator("#avatarGrid .avatar-card").nth(1).locator("button", has_text="使用")
@@ -170,27 +227,280 @@ class ManagePageTest(unittest.TestCase):
             "document.getElementById('serverStatusText').textContent === '已连接'",
             timeout=5000,
         )
-        self.assertEqual(page.locator(".voice-table tbody tr").count(), 4)
-        self.assertEqual(page.inner_text("#voiceCount").strip(), "4 个语音")
+        self.assertEqual(page.locator(".voice-row").count(), 4)
+        self.assertEqual(page.inner_text("#voiceCount").strip(), "4 个音色")
+        self.assertIn("显示 4 / 4", page.inner_text("#voiceFilterSummary"))
 
         # 带 &/引号的语音名也要能正确选中（onclick 参数已编码）
-        special_row = page.locator(".voice-table tbody tr", has_text="v&'q")
-        special_row.locator("button[title='选用此语音']").click()
+        special_row = page.locator(".voice-row", has_text="v&'q")
+        special_row.locator("button[title='选用此音色']").click()
         self.assertEqual(page.input_value("#synthVoice"), "v&'q")
+
+        # 搜索 / 筛选 / 选中摘要
+        page.fill("#voiceSearch", "clone")
+        self.assertEqual(page.locator(".voice-row:visible").count(), 1)
+        page.fill("#voiceSearch", "")
+        page.click('[data-filter="clone"]')
+        self.assertEqual(page.locator(".voice-row:visible").count(), 1)
+        page.locator(".voice-row:visible").first.locator("button[title='选用此音色']").click()
+        self.assertIn("clone_1", page.inner_text("#selectedVoiceCard"))
+        page.click('[data-filter="all"]')
 
         # 管理后台 Tab
         page.click("#tab-admin")
-        page.wait_for_function(
-            "document.querySelectorAll('#configTable tbody tr').length === 6",
-            timeout=5000,
-        )
-        self.assertEqual(page.locator("#configTable tbody tr").count(), 6)
         page.wait_for_function(
             "document.getElementById('sessionCount').textContent.trim() === '1'",
             timeout=5000,
         )
         self.assertIn("SID: sid-1", page.inner_text("#sessionsContainer"))
 
+        # 设置 Tab：全局配置只读表（含版本/构建行）
+        page.click("#tab-settings")
+        page.wait_for_function(
+            "document.querySelectorAll('#configTable tbody tr').length === 7",
+            timeout=5000,
+        )
+        self.assertEqual(page.locator("#configTable tbody tr").count(), 7)
+        self.assertIn("数字人模型", page.inner_text("#configTable"))
+        self.assertIn("版本 / 构建", page.inner_text("#configTable"))
+
+        self.assertEqual(page_errors, [])
+        self.assertEqual(console_errors, [])
+        context.close()
+
+    def test_tts_voice_library_redesign(self):
+        curated = {
+            "voices": ["voice_a", "zh_fleurs_f01"],
+            "uploaded_voices": [
+                {"name": "zh_fleurs_f01", "consent": "consent_seed_fleurs_1",
+                 "speaker_description": "FLEURS 女声 01 · 清亮", "ref_text": "起初，他被送往医院。"},
+                {"name": "zh_meet_m01", "consent": "consent_seed_aishell_1",
+                 "speaker_description": "会议实录男声 01 · 清朗", "ref_text": "然后的话您可以对外租出去。"},
+                {"name": "clone_x", "consent": "consent_user_1",
+                 "speaker_description": "我的克隆女声"},
+                # 同一批参考音共用描述前缀：名称必须取后半段，否则这一组全叫「Spark 音频」
+                {"name": "zh_spark_nezha", "consent": "consent_user_spark_1",
+                 "speaker_description": "Spark 音频 · 哪吒"},
+                {"name": "zh_spark_mayun", "consent": "consent_user_spark_1",
+                 "speaker_description": "Spark 音频 · 马云"},
+                {"name": "zh_f5_basic", "consent": "consent_user_spark_1",
+                 "speaker_description": "F5-TTS 基础参考 · 太乙真人"},
+            ],
+        }
+        host_voices = {"code": 0, "data": {
+            **curated, "default": "zh_meet_m01", "tts_server": "http://127.0.0.1:8002"}}
+        context, page, page_errors, console_errors = self.open_page(
+            "/manage.html", self.manage_routes(voices=curated), host_voices=host_voices)
+        page.click("#tab-tts")
+        page.wait_for_selector(".voice-row", timeout=10000)
+        # /api/host/voices 回来后会重绘一次列表并打上默认标签
+        page.wait_for_selector(".tts-tag.is-default", timeout=10000)
+
+        self.assertEqual(page.locator(".voice-row").count(), 7)
+        self.assertEqual(page.inner_text("#voiceCount").strip(), "7 个音色")
+        self.assertEqual(page.locator('.voice-row[data-kind="curated"]').count(), 2)
+        self.assertEqual(page.locator('.voice-row[data-kind="clone"]').count(), 4)
+        self.assertTrue(page.locator(".tts-tag.is-curated").first.is_visible())
+
+        # 会议默认音色来自 /api/host/voices 的 default（config.yaml REF_FILE）
+        default_row = page.locator(".voice-row", has=page.locator(".tts-tag.is-default"))
+        self.assertEqual(default_row.get_attribute("data-name"), "zh_meet_m01")
+        self.assertEqual(page.locator(".tts-tag.is-default").first.inner_text(), "会议默认")
+        hint = page.inner_text("#defaultVoiceHint")
+        self.assertIn("会议默认音色", hint)
+        self.assertIn("会议实录男声 01", hint)
+        self.assertIn("zh_meet_m01", hint)
+
+        # 共享前缀 / 泛称前缀的描述：名称取后半段，前缀落到描述位
+        self.assertEqual(page.locator('.voice-row[data-name="zh_spark_nezha"] .voice-label').inner_text(), "哪吒")
+        self.assertEqual(page.locator('.voice-row[data-name="zh_spark_mayun"] .voice-label').inner_text(), "马云")
+        self.assertEqual(page.locator('.voice-row[data-name="zh_f5_basic"] .voice-label').inner_text(), "太乙真人")
+        self.assertEqual(page.locator('.voice-row[data-name="zh_spark_nezha"] .voice-desc').inner_text(), "Spark 音频")
+        self.assertEqual(page.locator('.voice-row[data-name="zh_fleurs_f01"] .voice-label').inner_text(), "FLEURS 女声 01")
+
+        filters = " ".join(page.inner_text("#voiceFilters").split())
+        for chip in ("全部 7", "女声 2", "男声 1", "精选 3", "种子 0", "我的克隆 4"):
+            self.assertIn(chip, filters)
+        page.click('[data-filter="curated"]')
+        # 精选筛选同时包含真实精选音色与服务端固定音色（voice_a）
+        self.assertEqual(page.locator(".voice-row:visible").count(), 3)
+        page.click('[data-filter="clone"]')
+        self.assertEqual(page.locator(".voice-row:visible").count(), 4)
+        page.click('[data-filter="all"]')
+        page.fill("#voiceSearch", "哪吒")
+        self.assertEqual(page.locator(".voice-row:visible").count(), 1)
+        page.fill("#voiceSearch", "")
+        self.assertTrue(page.is_visible("#voiceSearch"))
+        self.assertTrue(page.is_visible("#selectedVoiceCard"))
+
+        # 「用于主持」的延迟提示引用当前默认音色，而不是写死的旧默认「种子女声」
+        page.evaluate("window.__opened=[]; window.open=function(u){window.__opened.push(u); return null;}; 0")
+        dialogs = []
+        page.on("dialog", lambda d: (dialogs.append(d.message), d.dismiss()))
+        use_button = page.locator('#selectedVoiceCard button[title="设为主持音色并打开主持页"]')
+        page.locator('.voice-row[data-name="zh_fleurs_f01"] button[title="选用此音色"]').click()
+        use_button.click()
+        page.wait_for_timeout(200)
+        self.assertEqual(len(dialogs), 1)
+        self.assertIn("当前默认「会议实录男声 01」", dialogs[0])
+        self.assertNotIn("种子女声", dialogs[0])
+        self.assertIsNone(page.evaluate("localStorage.getItem('kunyu_host_voice_v1')"))
+
+        # 选的本身就是会议默认音色：不需要再确认
+        page.locator('.voice-row[data-name="zh_meet_m01"] button[title="选用此音色"]').click()
+        use_button.click()
+        page.wait_for_timeout(200)
+        self.assertEqual(len(dialogs), 1)
+        self.assertEqual(page.evaluate("localStorage.getItem('kunyu_host_voice_v1')"), "zh_meet_m01")
+
+        # 关键修复：不再使用字体里不存在的 bi-floppy；保存按钮有图标 + 文案
+        self.assertNotIn('bi-floppy', manage_html())
+        self.assertIn("bi-save", manage_html())
+        self.assertIn("escapeHtml(uploadedName)", manage_html())
+        self.assertEqual(page_errors, [])
+        self.assertEqual(console_errors, [])
+        context.close()
+
+    def test_voice_clone_studio_upload_flow(self):
+        wav = clone_sample_wav()
+        created = {"done": False}
+        upload_bodies = []
+
+        def voices_handler(route):
+            if route.request.method == "POST":
+                created["done"] = True
+                upload_bodies.append(route.request.post_data or "")
+                route.fulfill(status=200, json={"voice": {"name": "my_sample"}})
+                return
+            payload = {
+                "voices": ["voice_a"],
+                "uploaded_voices": [{"name": "clone_1", "ref_text": "参考文本"}],
+            }
+            if created["done"]:
+                payload["uploaded_voices"].append({
+                    "name": "my_sample",
+                    "ref_text": "大家好，欢迎参加今天的会议。",
+                    "speaker_description": "测试克隆 · 女声",
+                })
+            route.fulfill(status=200, json=payload)
+
+        def transcribe_handler(route):
+            route.fulfill(status=200, json={
+                "code": 0,
+                "data": {"text": "大家好，欢迎参加今天的会议。", "audio_sec": 3.0, "infer_ms": 120},
+            })
+
+        def speech_handler(route):
+            route.fulfill(status=200, content_type="audio/wav", body=wav)
+
+        routes = self.manage_routes()
+        routes.append(("**/v1/audio/voices", voices_handler))
+        routes.append(("**/api/tts/transcribe", transcribe_handler))
+        routes.append(("**/v1/audio/speech", speech_handler))
+
+        context, page, page_errors, console_errors = self.open_page("/manage.html", routes)
+        page.click("#tab-tts")
+        page.wait_for_selector(".voice-row", timeout=10000)
+
+        # 三步向导默认状态：未选样本时不能创建
+        self.assertTrue(page.is_visible("#cloneStudio"))
+        self.assertEqual(page.locator(".clone-stepper-item").count(), 3)
+        self.assertFalse(page.is_visible("#cloneResult"))
+        self.assertTrue(page.is_disabled("#btnUpload"))
+
+        page.set_input_files("#cloneAudioFile", {
+            "name": "my_sample.wav",
+            "mimeType": "audio/wav",
+            "buffer": wav,
+        })
+        page.wait_for_selector("#cloneSample:not([hidden])", timeout=10000)
+        page.wait_for_function(
+            "document.querySelectorAll('#cloneChecks .clone-check').length >= 4",
+            timeout=10000,
+        )
+        page.wait_for_function(
+            "document.getElementById('cloneTrimInfo').textContent.includes('裁剪')",
+            timeout=10000,
+        )
+        # 自动识别参考文本 + 根据文件名推荐名称
+        page.wait_for_function(
+            "document.getElementById('cloneRefText').value.includes('会议')",
+            timeout=10000,
+        )
+        self.assertEqual(page.input_value("#cloneName"), "my_sample")
+        self.assertTrue(page.is_checked("#cloneTrimSilence"))
+        page.fill("#cloneDescription", "测试克隆 · 女声")
+        self.assertTrue(page.is_disabled("#btnUpload"))
+
+        # 授权是硬性门槛；勾选后创建按钮可用
+        page.check("#cloneConsentCheck", force=True)
+        self.assertTrue(page.is_enabled("#btnUpload"))
+        page.click("#btnUpload")
+
+        page.wait_for_selector("#cloneResult:not([hidden])", timeout=15000)
+        page.wait_for_function(
+            "document.getElementById('cloneResultName').textContent.includes('my_sample')",
+            timeout=5000,
+        )
+        page.wait_for_function(
+            "!document.getElementById('clonePreviewStatus').textContent.includes('正在提取')",
+            timeout=15000,
+        )
+        self.assertIn("试听", page.inner_text("#clonePreviewStatus"))
+        self.assertTrue(page.is_hidden("#cloneStudio"))
+
+        # 授权编号可审计；上传契约字段与裁剪后的 WAV 文件名正确
+        self.assertTrue(page.is_visible("#cloneConsentAudit"))
+        self.assertRegex(page.inner_text("#cloneConsentAuditValue"), r"^consent_v1_\d{14}_")
+        self.assertEqual(len(upload_bodies), 1)
+        body = upload_bodies[0]
+        for field in ('name="audio_sample"', 'name="name"', 'name="consent"',
+                      'name="ref_text"', 'name="speaker_description"'):
+            self.assertIn(field, body)
+        self.assertIn("my_sample-clone.wav", body)
+        self.assertIn("consent_v1_", body)
+
+        # 「再创建一个」回到空白向导
+        page.click(".clone-success-reset")
+        page.wait_for_selector("#cloneStudio:not([hidden])", timeout=5000)
+        self.assertTrue(page.is_hidden("#cloneResult"))
+        self.assertEqual(page.input_value("#cloneRefText"), "")
+        self.assertEqual(page.input_value("#cloneName"), "")
+        self.assertFalse(page.is_checked("#cloneConsentCheck"))
+        self.assertEqual(page_errors, [])
+        self.assertEqual(console_errors, [])
+        context.close()
+
+    def test_voice_clone_studio_validation_blocks_short_and_reserved(self):
+        wav = clone_sample_wav(seconds=0.5, lead=0.05, trail=0.05)
+        routes = self.manage_routes(voices={"voices": ["voice_a"], "uploaded_voices": []})
+        routes.append(("**/api/tts/transcribe", lambda route: route.fulfill(status=200, json={
+            "code": 0, "data": {"text": "你好。", "audio_sec": 0.4, "infer_ms": 80},
+        })))
+
+        context, page, page_errors, console_errors = self.open_page("/manage.html", routes)
+        page.click("#tab-tts")
+        page.wait_for_selector(".voice-row", timeout=10000)
+        page.set_input_files("#cloneAudioFile", {
+            "name": "too_short.wav",
+            "mimeType": "audio/wav",
+            "buffer": wav,
+        })
+        page.wait_for_selector("#cloneAnalysis:not([hidden])", timeout=10000)
+        self.assertIn("需 1–30 秒", page.inner_text("#cloneChecks"))
+        page.wait_for_function(
+            "document.getElementById('cloneRefText').value.includes('你好')",
+            timeout=10000,
+        )
+        page.check("#cloneConsentCheck", force=True)
+        self.assertTrue(page.is_disabled("#btnUpload"))
+        self.assertIn("1–30 秒", page.inner_text("#cloneSubmitHint"))
+
+        # 预置 / 精选音色名称不能覆盖
+        page.fill("#cloneName", "voice_a")
+        page.wait_for_selector("#cloneNameError:not([hidden])", timeout=5000)
+        self.assertIn("精选", page.inner_text("#cloneNameError"))
+        self.assertTrue(page.is_disabled("#btnUpload"))
         self.assertEqual(page_errors, [])
         self.assertEqual(console_errors, [])
         context.close()
@@ -218,18 +528,22 @@ class ManagePageTest(unittest.TestCase):
             [
                 ("**/api/admin/config", text_error_route(500)),
                 ("**/api/admin/sessions", text_error_route(500)),
+                ("**/api/admin/metrics*", json_route(METRICS)),
+                ("**/api/host/status", json_route(HOST_STATUS)),
             ],
         )
-        page.wait_for_function(
-            "document.getElementById('configTable').innerText.includes('加载失败')",
-            timeout=5000,
-        )
-        self.assertIn("加载失败", page.inner_text("#configTable"))
         page.wait_for_function(
             "document.getElementById('sessionsContainer').innerText.includes('会话列表加载失败')",
             timeout=5000,
         )
         self.assertIn("会话列表加载失败", page.inner_text("#sessionsContainer"))
+
+        page.click("#tab-settings")
+        page.wait_for_function(
+            "document.getElementById('configTable').innerText.includes('加载失败')",
+            timeout=5000,
+        )
+        self.assertIn("加载失败", page.inner_text("#configTable"))
         self.assertEqual(page.locator("#configTable .skeleton").count(), 0)
 
         page.unroute("**/api/admin/config")
@@ -238,9 +552,10 @@ class ManagePageTest(unittest.TestCase):
         page.route("**/api/admin/sessions", json_route(SESSIONS))
         page.locator("#configTable button", has_text="重试").click()
         page.wait_for_function(
-            "document.querySelectorAll('#configTable tbody tr').length === 6",
+            "document.querySelectorAll('#configTable tbody tr').length === 7",
             timeout=5000,
         )
+        page.click("#tab-admin")
         page.locator("#sessionsContainer button", has_text="重试").click()
         page.wait_for_selector("#sessionsContainer .session-card", timeout=5000)
         self.assertEqual(page.inner_text("#sessionCount").strip(), "1")

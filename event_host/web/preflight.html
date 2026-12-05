@@ -1,0 +1,1018 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>会前预检 | 鲲语 AI 会议主持</title>
+<link rel="icon" href="/assets/kutai-logo.png">
+<style>
+    :root {
+        --red: #D7001B;
+        --red-dark: #B00016;
+        --ink: #18181B;
+        --zinc-700: #3F3F46;
+        --zinc-500: #71717A;
+        --zinc-400: #A1A1AA;
+        --zinc-300: #D4D4D8;
+        --line: #E4E4E7;
+        --bg: #FAFAFA;
+        --card: #FFFFFF;
+        --ok: #15803D;
+        --ok-bg: #F0FDF4;
+        --warn: #B45309;
+        --warn-bg: #FFFBEB;
+        --bad: #B00016;
+        --bad-bg: #FEF2F2;
+        --radius: 12px;
+        --shadow: 0 12px 30px -22px rgba(24, 24, 27, .24);
+    }
+    * { box-sizing: border-box; }
+    html, body { min-width: 0; }
+    body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+        font-size: 13px;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+    }
+    button, input, select { font: inherit; }
+    a { color: inherit; }
+    img { max-width: 100%; }
+    .pf-shell { max-width: 1180px; margin: 0 auto; padding: 0 22px 28px; }
+    .topline { height: 3px; background: var(--red); }
+    .pf-icon { width: 15px; height: 15px; flex: 0 0 auto; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+    .pf-header { background: #FFFFFF; border-bottom: 1px solid var(--line); }
+    .pf-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; flex-wrap: wrap; }
+    .pf-brand { display: flex; align-items: center; gap: 11px; text-decoration: none; min-width: 0; }
+    .pf-brand img { height: 32px; width: auto; display: block; flex: 0 0 auto; }
+    .pf-brand-divider { width: 1px; height: 30px; background: var(--line); flex: 0 0 auto; }
+    .pf-brand-text { display: flex; flex-direction: column; gap: 0; }
+    .pf-brand-eyebrow { color: var(--zinc-500); font-size: 9px; letter-spacing: .16em; font-weight: 650; text-transform: uppercase; line-height: 1.2; }
+    .pf-brand-title { color: var(--ink); font-size: 13px; font-weight: 700; line-height: 1.3; }
+    .pf-nav-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pf-btn {
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+        height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px;
+        background: #FFFFFF; color: var(--zinc-700); font-size: 12px; font-weight: 600;
+        text-decoration: none; cursor: pointer; white-space: nowrap;
+    }
+    .pf-btn:hover { border-color: var(--zinc-300); background: var(--bg); color: var(--ink); }
+    .pf-btn:focus-visible { outline: none; border-color: var(--red); box-shadow: 0 0 0 3px rgba(215, 0, 27, .14); }
+    .pf-btn-primary { background: var(--red); border-color: var(--red); color: #FFFFFF; }
+    .pf-btn-primary:hover { background: var(--red-dark); border-color: var(--red-dark); color: #FFFFFF; }
+    .pf-btn[disabled] { opacity: .55; cursor: not-allowed; }
+
+    .pf-event { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 6px 0 16px; flex-wrap: wrap; }
+    .pf-eyebrow { color: var(--red-dark); font-size: 10px; letter-spacing: .16em; font-weight: 650; text-transform: uppercase; }
+    .pf-title { margin: 3px 0 0; font-size: 28px; line-height: 1.15; font-weight: 700; letter-spacing: -.03em; }
+    .pf-sub { margin-top: 4px; color: var(--zinc-500); font-size: 12px; }
+    .pf-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pf-select {
+        height: 34px; min-width: 220px; max-width: 100%; padding: 0 30px 0 10px;
+        border: 1px solid var(--line); border-radius: 8px; background: #FFFFFF; color: var(--ink);
+    }
+    .pf-select:focus { outline: none; border-color: var(--red); box-shadow: 0 0 0 3px rgba(215, 0, 27, .14); }
+
+    .pf-summary {
+        display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
+        margin: 6px 0 16px;
+    }
+    .pf-stat { background: #FFFFFF; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; box-shadow: var(--shadow); }
+    .pf-stat-label { color: var(--zinc-500); font-size: 10px; letter-spacing: .1em; font-weight: 650; text-transform: uppercase; }
+    .pf-stat-value { margin-top: 2px; font-size: 24px; font-weight: 700; line-height: 1.15; }
+    .pf-stat-value.is-ok { color: var(--ok); }
+    .pf-stat-value.is-warn { color: var(--warn); }
+    .pf-stat-value.is-bad { color: var(--bad); }
+    .pf-stat-note { margin-top: 2px; color: var(--zinc-500); font-size: 11px; }
+
+    .pf-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, .95fr); gap: 14px; align-items: start; }
+    .pf-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+    .pf-card { background: #FFFFFF; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+    .pf-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+    .pf-card-title { margin: 0; font-size: 13px; font-weight: 700; }
+    .pf-card-note { color: var(--zinc-500); font-size: 11px; }
+    .pf-card-body { padding: 8px 14px 12px; }
+
+    .pf-row {
+        display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px;
+        padding: 9px 0; border-bottom: 1px dashed var(--line); align-items: start;
+    }
+    .pf-row:last-child { border-bottom: none; }
+    .pf-badge {
+        display: inline-flex; align-items: center; justify-content: center;
+        height: 21px; padding: 0 8px; border-radius: 999px; font-size: 10px;
+        font-weight: 700; letter-spacing: .06em;
+    }
+    .pf-badge.is-ok { color: var(--ok); background: var(--ok-bg); border: 1px solid #BBF7D0; }
+    .pf-badge.is-warn { color: var(--warn); background: var(--warn-bg); border: 1px solid #FDE68A; }
+    .pf-badge.is-bad { color: var(--bad); background: var(--bad-bg); border: 1px solid #FECACA; }
+    .pf-row-label { font-weight: 650; color: var(--ink); }
+    .pf-row-detail { color: var(--zinc-500); font-size: 11.5px; word-break: break-word; }
+    .pf-row-detail.is-bad { color: var(--bad); }
+    .pf-row-detail.is-warn { color: var(--warn); }
+
+    .pf-hint {
+        display: flex; gap: 10px; margin: 0 0 14px; padding: 11px 13px;
+        background: #FFFFFF; border: 1px solid var(--line); border-left: 3px solid var(--red);
+        border-radius: 10px; color: var(--zinc-700); font-size: 12px;
+    }
+    .pf-hint strong { color: var(--ink); }
+
+    .pf-check { display: flex; align-items: flex-start; gap: 9px; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+    .pf-check:last-child { border-bottom: none; }
+    .pf-check input { width: 17px; height: 17px; margin: 2px 0 0; accent-color: var(--red); flex: 0 0 auto; }
+    .pf-check label { cursor: pointer; color: var(--zinc-700); }
+    .pf-check label strong { color: var(--ink); }
+    .pf-check.is-done label { color: var(--zinc-400); text-decoration: line-through; }
+
+    .pf-error {
+        display: none; margin: 4px 0 14px; padding: 11px 13px; border-radius: 10px;
+        background: var(--bad-bg); border: 1px solid #FECACA; color: var(--bad); font-size: 12px;
+    }
+    .pf-error strong { display: block; margin-bottom: 3px; }
+    .pf-error.is-visible { display: block; }
+
+    .pf-footer { margin-top: 22px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--zinc-400); font-size: 11px; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .pf-loading { color: var(--zinc-500); font-size: 12px; padding: 10px 0; }
+
+    @media (max-width: 900px) {
+        .pf-grid { grid-template-columns: 1fr; }
+        .pf-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .pf-title { font-size: 24px; }
+        .pf-controls, .pf-nav-actions { width: 100%; }
+        .pf-select { flex: 1 1 100%; }
+    }
+    @media print {
+        body { background: #FFFFFF; font-size: 10pt; }
+        .pf-nav-actions, .pf-controls, .pf-hint, .pf-footer, .pf-btn { display: none !important; }
+        .pf-header { border-bottom: 1px solid #999; }
+        .pf-grid { grid-template-columns: 1fr 1fr; }
+        .pf-card, .pf-stat { box-shadow: none; break-inside: avoid; }
+        .pf-check input { accent-color: #000; }
+    }
+</style>
+<link rel="stylesheet" href="/assets/brand.css">
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+    <symbol id="i-print" viewBox="0 0 24 24"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></symbol>
+    <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13" r="7"/><path d="M12 10v3l2 2"/><path d="M9 2h6"/></symbol>
+    <symbol id="i-recap" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></symbol>
+    <symbol id="i-backup" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+</svg>
+
+<div class="topline"></div>
+<header class="pf-header">
+    <div class="pf-shell">
+        <div class="pf-nav">
+            <a class="pf-brand" href="/host.html">
+                <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
+                <span class="pf-brand-divider"></span>
+                <span class="pf-brand-text">
+                    <span class="pf-brand-eyebrow">KunVoice · Preflight Check</span>
+                    <span class="pf-brand-title">鲲语 · AI 会议主持</span>
+                </span>
+            </a>
+            <div class="pf-nav-actions">
+                <a class="pf-btn" href="/event/speaker-timer.html">
+                    <svg class="pf-icon" aria-hidden="true"><use href="#i-timer"/></svg>演讲者计时
+                </a>
+                <a class="pf-btn" href="/event/recap.html">
+                    <svg class="pf-icon" aria-hidden="true"><use href="#i-recap"/></svg>复盘简报
+                </a>
+                <a class="pf-btn" href="/event/backup.html">
+                    <svg class="pf-icon" aria-hidden="true"><use href="#i-backup"/></svg>备份台词
+                </a>
+                <a class="pf-btn" href="/event/soundcheck.html">会场音频自检</a>
+            </div>
+        </div>
+        <div class="pf-event">
+            <div>
+                <div class="pf-eyebrow">Preflight · 大会开始前 10 分钟跑一遍</div>
+                <h1 class="pf-title">会前预检</h1>
+                <div class="pf-sub" id="eventMeta">选择事件包后自动检查依赖、议程、知识库与浏览器能力</div>
+            </div>
+            <div class="pf-controls">
+                <select class="pf-select" id="packSelect" aria-label="选择事件包">
+                    <option value="">正在读取事件包…</option>
+                </select>
+                <button type="button" class="pf-btn pf-btn-primary" id="btnRefresh">
+                    <svg class="pf-icon" aria-hidden="true"><use href="#i-refresh"/></svg>刷新
+                </button>
+                <button type="button" class="pf-btn" id="btnCopy">
+                    <svg class="pf-icon" aria-hidden="true"><use href="#i-copy"/></svg>复制结果
+                </button>
+                <button type="button" class="pf-btn" id="btnPrint">
+                    <svg class="pf-icon" aria-hidden="true"><use href="#i-print"/></svg>打印
+                </button>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main class="pf-shell">
+    <div class="pf-error" id="errorBox" role="alert">
+        <strong id="errorTitle">预检接口不可用</strong>
+        <span id="errorText"></span>
+    </div>
+
+    <div class="pf-hint">
+        <div>
+            <strong>投影页 host.html 与控制台是不同页面。</strong>
+            投影/大屏只开 <code>host.html</code>；本页和导演台本页只读状态，不建立 WebRTC，
+            不会抢占收音或渲染通道。浏览器采集需要 HTTPS 安全上下文（自签证书请先信任）。
+        </div>
+    </div>
+
+    <section class="pf-summary" aria-label="预检统计">
+        <div class="pf-stat">
+            <div class="pf-stat-label">总体</div>
+            <div class="pf-stat-value" id="statOverall">—</div>
+            <div class="pf-stat-note" id="statOverallNote">等待检查</div>
+        </div>
+        <div class="pf-stat">
+            <div class="pf-stat-label">PASS</div>
+            <div class="pf-stat-value is-ok" id="statPass">0</div>
+            <div class="pf-stat-note">已通过项</div>
+        </div>
+        <div class="pf-stat">
+            <div class="pf-stat-label">FAIL</div>
+            <div class="pf-stat-value is-bad" id="statFail">0</div>
+            <div class="pf-stat-note">必须处理项</div>
+        </div>
+        <div class="pf-stat">
+            <div class="pf-stat-label">WARN</div>
+            <div class="pf-stat-value is-warn" id="statWarn">0</div>
+            <div class="pf-stat-note">建议人工确认</div>
+        </div>
+    </section>
+
+    <div class="pf-grid">
+        <div class="pf-col">
+            <section class="pf-card">
+                <div class="pf-card-head">
+                    <h2 class="pf-card-title">五项依赖健康</h2>
+                    <span class="pf-card-note">主持 / 渲染 / TTS / ASR / LLM</span>
+                </div>
+                <div class="pf-card-body" id="healthBody">
+                    <div class="pf-loading">等待检查…</div>
+                </div>
+            </section>
+
+            <section class="pf-card">
+                <div class="pf-card-head">
+                    <h2 class="pf-card-title">事件包与议程</h2>
+                    <span class="pf-card-note" id="agendaNote">—</span>
+                </div>
+                <div class="pf-card-body" id="packBody">
+                    <div class="pf-loading">等待检查…</div>
+                </div>
+            </section>
+
+            <section class="pf-card">
+                <div class="pf-card-head">
+                    <h2 class="pf-card-title">日程明细</h2>
+                    <span class="pf-card-note">计划起止与重叠/逆序</span>
+                </div>
+                <div class="pf-card-body" id="scheduleBody">
+                    <div class="pf-loading">等待检查…</div>
+                </div>
+            </section>
+        </div>
+
+        <div class="pf-col">
+            <section class="pf-card">
+                <div class="pf-card-head">
+                    <h2 class="pf-card-title">知识库 KB</h2>
+                    <span class="pf-card-note">/api/kb/status 直连</span>
+                </div>
+                <div class="pf-card-body" id="kbBody">
+                    <div class="pf-loading">等待检查…</div>
+                </div>
+            </section>
+
+            <section class="pf-card">
+                <div class="pf-card-head">
+                    <h2 class="pf-card-title">浏览器与设备</h2>
+                    <span class="pf-card-note">本机实时检测</span>
+                </div>
+                <div class="pf-card-body" id="browserBody">
+                    <div class="pf-loading">检测中…</div>
+                </div>
+            </section>
+
+            <section class="pf-card">
+                <div class="pf-card-head">
+                    <h2 class="pf-card-title">现场人工清单</h2>
+                    <span class="pf-card-note" id="checklistNote">本机自动保存</span>
+                </div>
+                <div class="pf-card-body" id="checklistBody">
+                    <div class="pf-loading">载入清单…</div>
+                </div>
+            </section>
+        </div>
+    </div>
+
+    <div class="pf-footer">
+        <span>本页只读，不发起 /offer、/api/host/start、/api/host/audio；不会建立 WebRTC。</span>
+        <span id="footerTime">—</span>
+    </div>
+</main>
+
+<script>
+(function () {
+    'use strict';
+
+    var API_PACKS = '/api/event/packs';
+    var API_PREFLIGHT = '/api/event/preflight';
+    var API_HEALTH = '/api/event/health';
+    var API_STATE = '/api/event/state';
+    var API_KB = '/api/kb/status';
+    var STORE_KEY = 'kunyu-preflight-checklist-v1:';
+
+    var CHECKLIST = [
+        { id: 'host-page', label: '投影页 host.html 已在另一台机器/另一窗口打开并进入大屏模式', detail: '投影页与控制台分开，避免抢 WebRTC' },
+        { id: 'cert', label: '浏览器已信任 150 自签证书（地址栏无拦截）', detail: 'https://192.168.41.150:8010' },
+        { id: 'audio', label: '收音方式已确认（电脑声音共享时勾选“分享系统音频”）', detail: '刷新页面后需要重新共享' },
+        { id: 'record', label: '备份录音已开始（录音笔 / 手机 / 调音台）', detail: '不依赖应用内录音' },
+        { id: 'timer', label: '演讲者计时页已投到侧屏或讲者可见位置', detail: '/event/speaker-timer.html?pack=…' },
+        { id: 'pack', label: '事件包已按会务最终版更新并保存', detail: '姓名、职务、时长、台词以最终版为准' },
+        { id: 'network', label: '现场网络已确认，8010 / 18830 / 8002 / 18800 / 18010 可访问', detail: '五项依赖见左侧健康检查' },
+        { id: 'backup', label: '备用台词页已打开或已下载到手机', detail: '/event/backup.html?pack=…' }
+    ];
+
+    var state = {
+        packs: [],
+        packId: '',
+        preflight: null,
+        health: null,
+        eventState: null,
+        kb: null,
+        browser: [],
+        errors: [],
+        loading: false,
+        checklist: {}
+    };
+
+    function byId(id) { return document.getElementById(id); }
+
+    function el(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined && text !== null) node.textContent = String(text);
+        return node;
+    }
+
+    function unwrap(body) {
+        if (body && typeof body === 'object' && body.code === 0) return body.data;
+        if (body && typeof body === 'object' && body.code !== undefined) {
+            throw new Error(body.message || ('接口错误：' + body.code));
+        }
+        return body;
+    }
+
+    function textOf(value, fallback) {
+        if (value === null || value === undefined) return fallback || '';
+        var text = String(value).trim();
+        return text || (fallback || '');
+    }
+
+    async function getJSON(url, timeoutMs) {
+        var controller = new AbortController();
+        var timer = setTimeout(function () { controller.abort(); }, timeoutMs || 6000);
+        try {
+            var response = await fetch(url, {
+                method: 'GET',
+                cache: 'no-store',
+                credentials: 'same-origin',
+                signal: controller.signal
+            });
+            var body = null;
+            try { body = await response.json(); } catch (err) { body = null; }
+            if (!response.ok) {
+                var message = body && (body.message || (body.data && body.data.message));
+                throw new Error(message || ('HTTP ' + response.status));
+            }
+            return body;
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    function statusClass(level) {
+        if (level === 'pass' || level === 'ok') return 'is-ok';
+        if (level === 'warn') return 'is-warn';
+        return 'is-bad';
+    }
+
+    function statusLabel(level) {
+        if (level === 'pass' || level === 'ok') return 'PASS';
+        if (level === 'warn') return 'WARN';
+        return 'FAIL';
+    }
+
+    function addRow(container, check) {
+        var row = el('div', 'pf-row');
+        row.appendChild(el('span', 'pf-badge ' + statusClass(check.level), statusLabel(check.level)));
+        var body = el('div');
+        body.appendChild(el('div', 'pf-row-label', check.label));
+        if (check.detail) {
+            var detailClass = 'pf-row-detail';
+            if (check.level === 'warn') detailClass += ' is-warn';
+            if (check.level === 'fail') detailClass += ' is-bad';
+            body.appendChild(el('div', detailClass, check.detail));
+        }
+        row.appendChild(body);
+        container.appendChild(row);
+    }
+
+    function emptyRow(container, text) {
+        container.appendChild(el('div', 'pf-loading', text));
+    }
+
+    function setError(title, text) {
+        var box = byId('errorBox');
+        byId('errorTitle').textContent = title;
+        byId('errorText').textContent = text;
+        box.classList.add('is-visible');
+    }
+
+    function clearError() {
+        byId('errorBox').classList.remove('is-visible');
+    }
+
+    // ── 事件包选择 ───────────────────────────────────────────
+    function queryPack() {
+        var params = new URLSearchParams(window.location.search);
+        return textOf(params.get('pack') || params.get('name'));
+    }
+
+    function setQueryPack(packId) {
+        var url = new URL(window.location.href);
+        if (packId) url.searchParams.set('pack', packId);
+        else url.searchParams.delete('pack');
+        window.history.replaceState(null, '', url.toString());
+    }
+
+    async function loadPacks() {
+        var select = byId('packSelect');
+        try {
+            var data = unwrap(await getJSON(API_PACKS));
+            state.packs = (data && Array.isArray(data.items)) ? data.items : [];
+        } catch (err) {
+            state.packs = [];
+            setError('读取事件包失败', String(err.message || err));
+        }
+        select.textContent = '';
+        if (!state.packs.length) {
+            select.appendChild(el('option', '', '暂无事件包'));
+            select.disabled = true;
+            return;
+        }
+        select.disabled = false;
+        state.packs.forEach(function (pack) {
+            var option = el('option', '', textOf(pack.title, pack.id) + (pack.date ? ' · ' + pack.date : ''));
+            option.value = pack.id;
+            select.appendChild(option);
+        });
+        var preferred = queryPack();
+        if (!preferred) {
+            try {
+                preferred = localStorage.getItem('kunyu-preflight-pack') || '';
+            } catch (err) { preferred = ''; }
+        }
+        var exists = state.packs.some(function (pack) { return pack.id === preferred; });
+        state.packId = exists ? preferred : state.packs[0].id;
+        select.value = state.packId;
+        setQueryPack(state.packId);
+    }
+
+    byId('packSelect').addEventListener('change', function (event) {
+        state.packId = event.target.value;
+        setQueryPack(state.packId);
+        try { localStorage.setItem('kunyu-preflight-pack', state.packId); } catch (err) {}
+        loadChecklist();
+        refresh();
+    });
+
+    // ── 浏览器能力 ───────────────────────────────────────────
+    async function checkBrowser() {
+        var rows = [];
+        var secure = window.isSecureContext === true;
+        rows.push({
+            label: '安全上下文 isSecureContext',
+            level: secure ? 'pass' : 'fail',
+            detail: secure ? 'HTTPS / localhost，浏览器允许采集音频' : '当前不是安全上下文，麦克风/系统音频可能不可用，请使用 https:// 访问'
+        });
+
+        var media = navigator.mediaDevices;
+        rows.push({
+            label: 'navigator.mediaDevices',
+            level: media ? 'pass' : 'fail',
+            detail: media ? '可用（getUserMedia / getDisplayMedia）' : '不可用：需要 HTTPS 或 localhost'
+        });
+
+        var audioCount = null;
+        if (media && media.enumerateDevices) {
+            try {
+                var devices = await media.enumerateDevices();
+                audioCount = devices.filter(function (device) { return device.kind === 'audioinput'; }).length;
+                rows.push({
+                    label: '音频输入设备 enumerateDevices',
+                    level: audioCount > 0 ? 'pass' : 'warn',
+                    detail: audioCount > 0
+                        ? '检测到 ' + audioCount + ' 个音频输入（未授权前名称可能为空）'
+                        : '未检测到音频输入；若用“电脑声音”共享可忽略，麦克风模式需先接设备'
+                });
+            } catch (err) {
+                rows.push({
+                    label: '音频输入设备 enumerateDevices',
+                    level: 'warn',
+                    detail: '枚举失败：' + String(err.message || err)
+                });
+            }
+        } else {
+            rows.push({
+                label: '音频输入设备 enumerateDevices',
+                level: 'warn',
+                detail: '浏览器不支持枚举设备，请人工确认收音来源'
+            });
+        }
+
+        var canFullscreen = !!(document.fullscreenEnabled && document.documentElement.requestFullscreen);
+        rows.push({
+            label: '全屏能力 fullscreen',
+            level: canFullscreen ? 'pass' : 'warn',
+            detail: canFullscreen ? '支持 requestFullscreen' : '不支持全屏，投影页需手动最大化'
+        });
+
+        var hasWebRTC = typeof window.RTCPeerConnection === 'function';
+        rows.push({
+            label: 'WebRTC RTCPeerConnection',
+            level: hasWebRTC ? 'pass' : 'fail',
+            detail: hasWebRTC ? '可用（本页不建立连接，仅检测）' : '不可用，host.html 无法接收数字人画面'
+        });
+
+        return rows;
+    }
+
+    // ── 清单 localStorage ─────────────────────────────────────
+    function checklistKey() {
+        return STORE_KEY + (state.packId || 'default');
+    }
+
+    function loadChecklist() {
+        state.checklist = {};
+        try {
+            var raw = localStorage.getItem(checklistKey());
+            var parsed = raw ? JSON.parse(raw) : {};
+            if (parsed && typeof parsed === 'object') state.checklist = parsed;
+        } catch (err) { state.checklist = {}; }
+        renderChecklist();
+    }
+
+    function saveChecklist() {
+        try { localStorage.setItem(checklistKey(), JSON.stringify(state.checklist)); } catch (err) {}
+    }
+
+    function renderChecklist() {
+        var body = byId('checklistBody');
+        body.textContent = '';
+        var done = 0;
+        CHECKLIST.forEach(function (item) {
+            var checked = !!state.checklist[item.id];
+            if (checked) done += 1;
+            var row = el('div', 'pf-check' + (checked ? ' is-done' : ''));
+            var input = document.createElement('input');
+            input.type = 'checkbox';
+            input.id = 'chk-' + item.id;
+            input.checked = checked;
+            input.addEventListener('change', function () {
+                state.checklist[item.id] = input.checked;
+                saveChecklist();
+                renderChecklist();
+            });
+            var label = document.createElement('label');
+            label.htmlFor = input.id;
+            var strong = el('strong', '', item.label);
+            label.appendChild(strong);
+            if (item.detail) {
+                label.appendChild(document.createElement('br'));
+                label.appendChild(el('span', '', item.detail));
+            }
+            row.appendChild(input);
+            row.appendChild(label);
+            body.appendChild(row);
+        });
+        byId('checklistNote').textContent = done + '/' + CHECKLIST.length + ' 已确认 · 本机自动保存';
+    }
+
+    // ── 渲染 ─────────────────────────────────────────────────
+    function renderHealth() {
+        var body = byId('healthBody');
+        body.textContent = '';
+        var health = state.health || (state.preflight && state.preflight.health) || {};
+        var checks = Array.isArray(health.checks) ? health.checks : [];
+        var labels = {
+            host: '主持服务 8010',
+            render: '渲染服务 18830',
+            tts: 'TTS 8002',
+            asr: 'ASR 18800',
+            llm: 'LLM 18010'
+        };
+        if (!checks.length) {
+            emptyRow(body, '健康检查未返回结果；请确认 /api/event/health 可用。');
+            return;
+        }
+        checks.forEach(function (check) {
+            if (!check || typeof check !== 'object') return;
+            var name = textOf(check.name, 'unknown');
+            var ok = check.ok === true;
+            var ms = (typeof check.ms === 'number') ? check.ms + 'ms' : '';
+            var detail = textOf(check.detail, ok ? '正常' : '不可用');
+            addRow(body, {
+                label: labels[name] || ('依赖 ' + name),
+                level: ok ? 'pass' : 'fail',
+                detail: detail + (ms ? ' · ' + ms : '')
+            });
+        });
+    }
+
+    function addPackChecks() {
+        var body = byId('packBody');
+        body.textContent = '';
+        var pre = state.preflight;
+        if (!pre) {
+            emptyRow(body, '尚无预检数据。');
+            return;
+        }
+        var checks = Array.isArray(pre.checks) ? pre.checks : [];
+        var skip = /^health_/;
+        checks.forEach(function (check) {
+            if (!check || typeof check !== 'object' || skip.test(check.id || '')) return;
+            addRow(body, {
+                label: textOf(check.label, check.id),
+                level: check.level || (check.ok ? 'pass' : 'fail'),
+                detail: textOf(check.detail, '')
+            });
+        });
+        var agenda = pre.agenda || {};
+        byId('agendaNote').textContent = (agenda.count || 0) + ' 项 · ' + (agenda.total_minutes || 0) + ' 分钟';
+    }
+
+    function renderSchedule() {
+        var body = byId('scheduleBody');
+        body.textContent = '';
+        var pre = state.preflight;
+        var agenda = (pre && pre.agenda) || {};
+        var items = Array.isArray(agenda.items) ? agenda.items : [];
+        if (!items.length) {
+            emptyRow(body, '事件包没有议程项。');
+            return;
+        }
+        var table = document.createElement('table');
+        table.style.width = '100%';
+        table.style.borderCollapse = 'collapse';
+        table.style.fontSize = '11.5px';
+
+        var head = document.createElement('tr');
+        ['#', '开始', '结束', '时长', '环节', '状态'].forEach(function (text) {
+            var th = document.createElement('th');
+            th.textContent = text;
+            th.style.textAlign = 'left';
+            th.style.padding = '5px 6px';
+            th.style.borderBottom = '1px solid var(--line)';
+            th.style.color = 'var(--zinc-500)';
+            th.style.fontWeight = '650';
+            th.style.whiteSpace = 'nowrap';
+            head.appendChild(th);
+        });
+        table.appendChild(head);
+
+        items.forEach(function (item) {
+            var tr = document.createElement('tr');
+            var issue = !!item.error || item.overlap === true || item.reverse === true;
+            if (issue) tr.style.background = 'var(--warn-bg)';
+            var stateText = item.error || (item.overlap ? '重叠' : item.reverse ? '逆序'
+                : item.status === 'done' ? '已完成' : item.status === 'active' ? '进行中'
+                : item.status === 'skipped' ? '已跳过' : '待开始');
+            [
+                String((item.index || 0) + 1),
+                item.planned_start || (item.start_at || '—'),
+                item.planned_end || '—',
+                (item.minutes === null || item.minutes === undefined) ? '—' : item.minutes + 'm',
+                item.title || '—',
+                stateText
+            ].forEach(function (text, index) {
+                var td = document.createElement('td');
+                td.textContent = String(text);
+                td.style.padding = '5px 6px';
+                td.style.borderBottom = '1px solid #F4F4F5';
+                td.style.verticalAlign = 'top';
+                if (index === 5 && issue) td.style.color = 'var(--warn)';
+                tr.appendChild(td);
+            });
+            table.appendChild(tr);
+        });
+        body.appendChild(table);
+
+        var schedule = agenda;
+        var problems = [];
+        (schedule.overlap || []).forEach(function (one) { problems.push(one.detail); });
+        (schedule.reverse || []).forEach(function (one) { problems.push(one.detail); });
+        (schedule.invalid_start || []).forEach(function (one) { problems.push(one.detail); });
+        (schedule.missing_start || []).forEach(function (one) { problems.push(one.detail); });
+        if (problems.length) {
+            var note = el('div', 'pf-loading');
+            note.style.color = 'var(--warn)';
+            note.textContent = problems.join('；');
+            body.appendChild(note);
+        }
+    }
+
+    function renderKb() {
+        var body = byId('kbBody');
+        body.textContent = '';
+        var pre = state.preflight || {};
+        var kb = state.kb || pre.kb || {};
+        if (!kb || (kb.available === false && !kb.detail)) {
+            emptyRow(body, 'KB 状态不可用。');
+            return;
+        }
+        var ready = kb.ready === true || kb.ok === true;
+        var docsCount = typeof kb.docs_count === 'number' ? kb.docs_count : (Array.isArray(kb.docs) ? kb.docs.length : 0);
+        addRow(body, {
+            label: 'KB ready',
+            level: ready ? 'pass' : 'warn',
+            detail: ready ? '知识库已就绪，可回答资料问题' : (textOf(kb.detail, '未就绪：请上传资料或等待索引'))
+        });
+        addRow(body, {
+            label: '文档数',
+            level: docsCount > 0 ? 'pass' : 'warn',
+            detail: docsCount + ' 份文档' + (kb.chunk_count ? ' · ' + kb.chunk_count + ' 个切片' : '')
+        });
+        var meetingId = textOf(kb.meeting_id, textOf((pre.pack || {}).meeting_id, '—'));
+        var provider = textOf(kb.provider, '—');
+        addRow(body, {
+            label: '会议范围',
+            level: 'pass',
+            detail: 'meeting_id：' + meetingId + ' · provider：' + provider + (kb.shared ? ' · 注意：正在读取共享默认范围' : '')
+        });
+        var docs = Array.isArray(kb.docs) ? kb.docs : [];
+        if (docs.length) {
+            var docNames = docs.map(function (doc) {
+                if (doc && typeof doc === 'object') return textOf(doc.name || doc.file || doc.title, '未命名文档');
+                return textOf(doc, '未命名文档');
+            });
+            var list = el('div', 'pf-row-detail');
+            list.style.marginTop = '4px';
+            list.textContent = '资料：' + docNames.slice(0, 8).join('、') + (docNames.length > 8 ? ' 等' : '');
+            body.appendChild(list);
+        }
+    }
+
+    function renderBrowser() {
+        var body = byId('browserBody');
+        body.textContent = '';
+        if (!state.browser.length) {
+            emptyRow(body, '检测中…');
+            return;
+        }
+        state.browser.forEach(function (check) { addRow(body, check); });
+    }
+
+    function allChecks() {
+        var rows = [];
+        (state.browser || []).forEach(function (check) { rows.push(check); });
+        var health = state.health || (state.preflight && state.preflight.health) || {};
+        (Array.isArray(health.checks) ? health.checks : []).forEach(function (check) {
+            if (!check || typeof check !== 'object') return;
+            var labels = {
+                host: '主持服务 8010', render: '渲染服务 18830', tts: 'TTS 8002',
+                asr: 'ASR 18800', llm: 'LLM 18010'
+            };
+            rows.push({
+                label: labels[textOf(check.name)] || ('依赖 ' + textOf(check.name, 'unknown')),
+                level: check.ok === true ? 'pass' : 'fail',
+                detail: textOf(check.detail, check.ok ? '正常' : '不可用')
+            });
+        });
+        if (state.preflight) {
+            (state.preflight.checks || []).forEach(function (check) {
+                if (!check || /^health_/.test(check.id || '')) return;
+                rows.push({
+                    label: textOf(check.label, check.id),
+                    level: check.level || (check.ok ? 'pass' : 'fail'),
+                    detail: textOf(check.detail, '')
+                });
+            });
+        }
+        return rows;
+    }
+
+    function renderSummary() {
+        var rows = allChecks();
+        var pass = rows.filter(function (row) { return row.level === 'pass'; }).length;
+        var fail = rows.filter(function (row) { return row.level === 'fail'; }).length;
+        var warn = rows.filter(function (row) { return row.level === 'warn'; }).length;
+        var preflightMissing = !state.preflight && state.errors.some(function (one) {
+            return one.indexOf('preflight：') === 0;
+        });
+        if (preflightMissing) fail += 1;
+        byId('statPass').textContent = String(pass);
+        byId('statFail').textContent = String(fail);
+        byId('statWarn').textContent = String(warn);
+        var overall = byId('statOverall');
+        if (fail > 0) {
+            overall.textContent = 'FAIL';
+            overall.className = 'pf-stat-value is-bad';
+            byId('statOverallNote').textContent = preflightMissing
+                ? '预检接口不可用，无法确认大会状态'
+                : fail + ' 项必须处理';
+        } else if (warn > 0) {
+            overall.textContent = 'WARN';
+            overall.className = 'pf-stat-value is-warn';
+            byId('statOverallNote').textContent = warn + ' 项需人工确认';
+        } else {
+            overall.textContent = 'PASS';
+            overall.className = 'pf-stat-value is-ok';
+            byId('statOverallNote').textContent = '可以开始大会';
+        }
+    }
+
+    function renderMeta() {
+        var pre = state.preflight;
+        var pack = (pre && pre.pack) || ((state.eventState && state.eventState.pack) || {});
+        var bits = [];
+        if (pack.date) bits.push(pack.date);
+        if (pack.venue) bits.push(pack.venue);
+        if (pack.meeting_id) bits.push('meeting_id：' + pack.meeting_id);
+        if (pre && pre.generated_at) bits.push('检查于 ' + pre.generated_at);
+        byId('eventMeta').textContent = bits.length ? bits.join(' · ') : '选择事件包后自动检查依赖、议程、知识库与浏览器能力';
+        byId('footerTime').textContent = '刷新时间：' + new Date().toLocaleString('zh-CN', { hour12: false });
+    }
+
+    // ── 主流程 ───────────────────────────────────────────────
+    async function refresh() {
+        if (state.loading) return;
+        if (!state.packId) return;
+        state.loading = true;
+        clearError();
+        byId('btnRefresh').disabled = true;
+        try {
+        state.errors = [];
+        state.preflight = null;
+        state.health = null;
+        state.eventState = null;
+        state.kb = null;
+        byId('healthBody').textContent = '';
+        emptyRow(byId('healthBody'), '检查中…');
+        byId('packBody').textContent = '';
+        emptyRow(byId('packBody'), '检查中…');
+        byId('scheduleBody').textContent = '';
+        emptyRow(byId('scheduleBody'), '检查中…');
+        byId('kbBody').textContent = '';
+        emptyRow(byId('kbBody'), '检查中…');
+
+        var encoded = encodeURIComponent(state.packId);
+        var results = await Promise.allSettled([
+            getJSON(API_PREFLIGHT + '?pack=' + encoded, 9000),
+            getJSON(API_HEALTH, 9000),
+            getJSON(API_STATE + '?name=' + encoded, 5000)
+        ]);
+
+        if (results[0].status === 'fulfilled') {
+            try { state.preflight = unwrap(results[0].value); }
+            catch (err) { state.errors.push('preflight：' + err.message); }
+        } else {
+            state.errors.push('preflight：' + results[0].reason.message);
+        }
+        if (results[1].status === 'fulfilled') {
+            try { state.health = unwrap(results[1].value); }
+            catch (err) { state.errors.push('health：' + err.message); }
+        } else {
+            state.errors.push('health：' + results[1].reason.message);
+        }
+        if (results[2].status === 'fulfilled') {
+            try { state.eventState = unwrap(results[2].value); }
+            catch (err) { state.errors.push('state：' + err.message); }
+        } else {
+            state.errors.push('state：' + results[2].reason.message);
+        }
+
+        var meetingId = '';
+        if (state.preflight && state.preflight.pack) meetingId = state.preflight.pack.meeting_id || '';
+        if (!meetingId && state.eventState && state.eventState.pack) {
+            meetingId = state.eventState.pack.meeting_id || state.eventState.pack.id || '';
+        }
+        meetingId = meetingId || state.packId;
+
+        try {
+            state.kb = unwrap(await getJSON(API_KB + '?meeting_id=' + encodeURIComponent(meetingId), 4000));
+        } catch (err) {
+            state.errors.push('KB：' + err.message);
+            state.kb = { available: false, detail: 'KB 状态读取失败：' + err.message };
+        }
+
+        state.browser = await checkBrowser();
+
+        renderHealth();
+        addPackChecks();
+        renderSchedule();
+        renderKb();
+        renderBrowser();
+        renderSummary();
+        renderMeta();
+
+        if (state.errors.length) {
+            var preflightError = state.errors.filter(function (one) { return one.indexOf('preflight：') === 0; });
+            var title = '部分检查项不可用';
+            var detail = state.errors.join('；');
+            if (preflightError.length && !state.preflight) {
+                title = '预检接口不可用';
+                detail = preflightError[0] + '。若返回 404，请确认 event_host/recap_routes.py 的 setup_recap_routes 已挂载到应用。';
+            }
+            setError(title, detail);
+        }
+        } finally {
+            state.loading = false;
+            byId('btnRefresh').disabled = false;
+        }
+    }
+
+    function reportText() {
+        var lines = [];
+        var pre = state.preflight;
+        var pack = (pre && pre.pack) || {};
+        lines.push('鲲语会前预检 · ' + textOf(pack.title, state.packId));
+        if (pack.date) lines.push('日期：' + pack.date);
+        if (pack.venue) lines.push('场地：' + pack.venue);
+        lines.push('检查时间：' + new Date().toLocaleString('zh-CN', { hour12: false }));
+        lines.push('');
+        allChecks().forEach(function (row) {
+            lines.push('[' + statusLabel(row.level) + '] ' + row.label + '：' + row.detail);
+        });
+        lines.push('');
+        lines.push('人工清单：');
+        CHECKLIST.forEach(function (item) {
+            lines.push((state.checklist[item.id] ? '[x] ' : '[ ] ') + item.label);
+        });
+        return lines.join('\n');
+    }
+
+    function copyText(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            return navigator.clipboard.writeText(text);
+        }
+        return new Promise(function (resolve, reject) {
+            var area = document.createElement('textarea');
+            area.value = text;
+            area.style.position = 'fixed';
+            area.style.opacity = '0';
+            document.body.appendChild(area);
+            area.select();
+            try {
+                var ok = document.execCommand('copy');
+                document.body.removeChild(area);
+                ok ? resolve() : reject(new Error('copy failed'));
+            } catch (err) {
+                document.body.removeChild(area);
+                reject(err);
+            }
+        });
+    }
+
+    byId('btnRefresh').addEventListener('click', refresh);
+    byId('btnPrint').addEventListener('click', function () { window.print(); });
+    byId('btnCopy').addEventListener('click', function () {
+        copyText(reportText()).then(function () {
+            var button = byId('btnCopy');
+            var old = button.textContent;
+            button.textContent = '已复制';
+            setTimeout(function () { button.textContent = old; }, 1600);
+        }).catch(function (err) {
+            setError('复制失败', String(err.message || err));
+        });
+    });
+
+    (async function init() {
+        await loadPacks();
+        loadChecklist();
+        state.browser = await checkBrowser();
+        renderBrowser();
+        renderSummary();
+        if (!state.packId) {
+            setError('没有可用事件包', '请先在事件包编辑器里创建或导入事件包。');
+            return;
+        }
+        refresh();
+    })();
+})();
+</script>
+</body>
+</html>

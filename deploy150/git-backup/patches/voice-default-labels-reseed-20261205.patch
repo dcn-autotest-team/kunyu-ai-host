@@ -1,0 +1,1190 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 6a1efc6..36f4fe7 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -10,7 +10,7 @@
+ - **主部署：150 服务器**（`ssh kuntai` = root@192.168.41.150）
+   - 应用：`/root/kunyu-app`，systemd `kunyu-app.service`（Restart=always），HTTPS **8010**
+   - 渲染：`/root/musetalk-poc`，systemd `musetalk-render.service`，卡 6，`0.0.0.0:18830`
+-  - TTS：`127.0.0.1:8002`（Qwen3-TTS，音色 `zh_female_ref1`）
++  - TTS：`127.0.0.1:8002`（Qwen3-TTS，当前默认音色 `zh_meet_f03`；音色库 20 个：`zh_meet_*` / `zh_fleurs_*` / `zh_spark_*` / `zh_f5_basic` / `zh_test_low`）
+   - ASR：`127.0.0.1:18800`（SenseVoice CPU；主持链路 `HOST_ASR_BACKEND=kuntai`）
+   - LLM：`127.0.0.1:18010/v1`（qwen35b，卡 4/5，**LLM_DISABLE_THINKING=1**；上下文 8192）
+   - 访问：`https://192.168.41.150:8010/host.html`（自签证书，浏览器首次需信任）
+@@ -56,6 +56,7 @@ ssh kuntai 'cat /root/kunyu-app/VERSION'
+ - **收音准确率/长稳（2026-12-05 实测）**：256s 合成 WAV 长稳无报错、无内存单调增长（app 406→683→674MB，ASR 400MB 平，卡 6 HBM 68% 不变，25fps）；Qwen3 可选后端 256s 同样 16 段/0 异常，CER 26.05%。干净真实会议片段直接 ASR CER：SenseVoice 平均 24.12%、Qwen3-8001 19.49%；经主持链路无插话约 32%（SenseVoice）/26%（Qwen3+重叠）。`MAX_SPEECH_FRAMES=180` 硬切已加 `HOST_ASR_SPLIT_OVERLAP_SEC=0.5` 尾部重叠+去重，20 组片段噪声/混响 CER 降 1.6–2.3 个点；`HOST_ASR_BACKEND=qwen3` 可选（无自动 fallback）。**18s 重叠修复已于 2026-12-05 00:58 重启 8010 部署，30s 生产烟测 CER 30.25%/backend=kuntai/出现“我们社区”；Qwen 仍未启用。** 改动目前只在 150 工作树，尚未回源 Windows/git，**下次 `sync-150.sh` 会覆盖**；真实 Windows 麦克风/系统音频/多人抢话/60min 未测。证据/复现见 `deploy/docs/ASR-ACCURACY-LONGRUN.md`。
+ - **ASR 修复门禁缺口（2026-12-05，P0）**：`host/kuntai_asr.py` 的 18s 重叠修复已部署到 8010，但**没有跑 §8 的五道性能门禁、没有 GATE.md**；同步/发布前必须补跑。源码尚未回源 Windows/git，`sync-150.sh` 会覆盖。详见 `deploy/docs/HANDOFF-20261205.md`。
+ - **单会话闸门**：同一时间只允许一个页面连 8010。会议中开第二个页面会被拒绝（提示“同一时间只允许一个页面”）；空闲旧页面会在下一次连接时被自动回收。不要开两个标签页。
++- **音色库（8002）持久化**：speaker 存在容器内 `.cache/vllm-omni/speakers`，容器重建会丢；`/root/prod/start_all.sh` 启动成功后自动跑 `python3 scripts/seed_voices_8002.py`（只补缺失音色并校验 `config.yaml` 的 `REF_FILE`；`KUNYU_SKIP_VOICE_SEED=1` 跳过）。音色来源在 `data/voice-seeds/`（FLEURS/AISHELL/user-spark/legacy），默认音色变更需按 §8 走门禁。
+ - **TTS 防卡顿配置**（150 config）：`omni_tts_prebuffer_sec: 2.5`、`omni_tts_initial_codec_chunk_frames: 8`；`tts: omnitts`。不要改回纯流式/1.5s，会造成句内断音或句间空档。
+ - **渲染延迟**：remote_m150 现在按 2.1/2.4s 分片，render `MUSETALK_BATCH=32`；实测 2.4s 分片约 0.98s，服务端首音频约 4.6s（E2E 客户端探针 8–15s，受客户端缓冲影响），句间 max gap 35ms/无 >100ms 空档。仍达不到 4090 本机效果；render 容器已在卡 7 蓝绿实跑，现网卡 6 未切换，别当成已达标。
+ - **aiortc 依赖必须锁版本**（150 venv）：`aiortc==1.15.0`、`av==17.1.0`、`pylibsrtp==1.0.0`、`aioice==0.10.2`、`cryptography==44.0.3`、`pyOpenSSL==25.0.0`。cryptography 51 会让 DTLS 卡在 connecting、0 帧。
+@@ -98,7 +99,7 @@ curl -sS http://127.0.0.1:8010/api/host/status
+ ## 7. 一键部署包（Agent 入口）
+ 
+ - **入口**：`deploy/agent/deploy.sh`；**契约**：`deploy/agent/contract.json`（Agent 只解析这个）。
+-- **文档**：`deploy/docs/AGENT-DEPLOY.md`（一键步骤）、`RUNBOOK.md`（现网运维）、`MODEL-IMAGE-MANIFEST.md`（权重/镜像/端口）、`PITFALLS.md`（踩坑/证据/回滚）、`PORTABLE-BUNDLE.md`（另一台机器搬运/时间）、`NPU-PARTITION.md`（vNPU/共卡实测与限制）、`CAPACITY-PLAN.md`（4卡+KB/RAG/MinerU 规划）、`ASR-ACCURACY-LONGRUN.md`（收音准确率/长稳实测）、`HANDOFF-20261205.md`（未闭环风险/门禁缺口）、`HANDOFF-PERF-20261205.md`（性能基线/优化直测/未闭环风险）、`HANDOFF-20261205-ONECLICK-CAPTURE.md`（外挂采集一键/无感链路：端口/竞态/接管/自动开始/开机自启）、`EXPERIENCE-HANDOFF-20261205.md`（体验优化合并/踩坑）、`TODO-20261205.md`（未完成项）、`GAPS.md`（未闭环项）。
++- **文档**：`deploy/docs/AGENT-DEPLOY.md`（一键步骤）、`RUNBOOK.md`（现网运维）、`MODEL-IMAGE-MANIFEST.md`（权重/镜像/端口）、`PITFALLS.md`（踩坑/证据/回滚）、`PORTABLE-BUNDLE.md`（另一台机器搬运/时间）、`NPU-PARTITION.md`（vNPU/共卡实测与限制）、`CAPACITY-PLAN.md`（4卡+KB/RAG/MinerU 规划）、`ASR-ACCURACY-LONGRUN.md`（收音准确率/长稳实测）、`HANDOFF-20261205.md`（未闭环风险/门禁缺口）、`HANDOFF-PERF-20261205.md`（性能基线/优化直测/未闭环风险）、`HANDOFF-20261205-ONECLICK-CAPTURE.md`（外挂采集一键/无感链路：端口/竞态/接管/自动开始/开机自启）、`EXPERIENCE-HANDOFF-20261205.md`（体验优化合并/踩坑）、`TODO-20261205.md`（未完成项）、`VOICE-LIBRARY-TODO-20261205.md`（音色库/主持音色遗留）、`TODO-CLOSEOUT-20261205.md`（统一收口）、`EXTERNAL-PATH-TUNNEL-20261205.md`（临时外网隧道/同源 TTS）、`GAPS.md`（未闭环项）。
+ - **只读体检**（不改变现网）：
+   ```bash
+   ./deploy/agent/deploy.sh preflight --json
+diff --git a/deploy/docs/TODO-CLOSEOUT-20261205.md b/deploy/docs/TODO-CLOSEOUT-20261205.md
+new file mode 100644
+index 0000000..2063078
+--- /dev/null
++++ b/deploy/docs/TODO-CLOSEOUT-20261205.md
+@@ -0,0 +1,132 @@
++# 统一收口 TODO（2026-12-05）
++
++> 用途：给用户统一收口多个 agent 的剩余事项；本文件只列状态、决策点和验收命令，不改变生产。
++> 关联：`deploy/docs/TODO-20261205.md`、`deploy/docs/GAPS.md`、`deploy/docs/HANDOFF-20261205.md`、`deploy/docs/BASELINE-POLICY.md`。
++> 快照：2026-12-05 15:26 UTC，基于 150 生产只读核查。
++
++## 0. 当前生产快照
++
++- 8010：active；`active_profile=stable`
++- 默认音色：`config.yaml` 的 `REF_FILE=zh_meet_f03`
++- TTS：`8002`，`omni_tts_prebuffer_sec=2.5`
++- c2w/18817：inactive；卡 3 当前空闲
++- Profile 后端 409 已加载；最近切换 job=`success`
++- 当前无会议；`tts_error=None`
++- 8002 音色：**20 个**
++  - 默认：`zh_meet_f03`
++  - 已删除：`zh_female_ref1`（旧默认）、`zh_meet_m03`（会议实录男声 03）
++  - 新增 8 个：`zh_f5_basic`、`zh_spark_dehua/lijing/luyu/mayun/nezha/yanglan/yuchengdong`
++  - 仍保留：`zh_test_low`（低音对照）
++- 固定句缓存：**32/32 个 clip 仍是 `zh_female_ref1`，0 个 f03**（已核查 `meeting_host/cache/clips`）
++- 备份：
++  - 改默认前配置：`/root/kunyu-backups/config-voice-change-20261205-133630/`
++  - 代码/Profile/UI 包：`/root/kunyu-backups/kunyu-profiles-web-20261205-v2.tar.gz`
++    SHA256：`3815bc3fe381d40a0811bf2ecca48a47e9d94ad7001871a021c9e2dbea764c11`
++  - 新增音色原始/裁剪/manifest：`/root/kunyu-backups/kunyu-user-voices-20261205.tar.gz`
++    SHA256：`28d90c806b58b03364f02c2e8c35f5cf66e7effe74075ebabc21b3af9662b706`
++
++## P0 — 阻断同步/发布
++
++- [ ] **先冻结源仓同步，回填 Windows/git**
++  - 当前 150 工作树包含尚未回源的 Profile 会议门禁、UI fail-closed、`--no-block`、脚本多道闸、音色/配置变更。
++  - **在回填前不要运行 `scripts/sync-150.sh`**，否则会用 Windows HEAD 覆盖 150 改动。
++  - 回填后先 `bash scripts/sync-150.sh --check`，确认差异为预期，再考虑 sync。
++  - 回源范围至少：`server/profile_routes.py`、`server/routes.py`、`web/manage.html`、`scripts/switch-profile.sh`、`scripts/profile-switch-job.sh`、`scripts/tts-c2w-run.sh`、`scripts/install-tts-c2w.sh`、`deploy/profiles/*`、相关文档；并确认 `config.yaml` 的 `REF_FILE=zh_meet_f03` 是否要进入部署模板。
++  - 验收：Windows `git rev-parse HEAD`、GitHub main、150 `VERSION` 三处一致。
++
++- [ ] **决定并处理 voice/cache 一致性（阻塞门禁）**
++  - 现状：默认已换 `zh_meet_f03`，但固定缓存 32/32 仍是 `zh_female_ref1`。
++  - 已选方向：保留 f03。需要二选一：
++    - [ ] 用 f03 重建 32 个固定句 clip（推荐，保持现方案）；或
++    - [ ] 回滚默认到 ref1 并重灌 ref1（只作为回退）。
++  - 重建/回滚后必须验证开场、收尾、advance、time_check、prompt、answer 的缓存命中不是旧音色。
++  - 证据：缓存 meta 中 `voice=zh_meet_f03`，无 ref1 旧 clip 被选中。
++
++- [ ] **按 AGENTS §8 补五道门禁并留 GATE.md**
++  - 现有记录（见 `TODO-20261205.md` 15:15 节）：components 曾 FAIL（TTS gap/prebuffer、LLM TTFT，环境有外部 VLLM/负载）；E2E-A/B 未跑。
++  - 顺序：`--dry-run` → `--unit-only` → `--components asr,tts,llm,render` → E2E-A 全缓存 → E2E-B 缓存 miss。
++  - 必须在无 live meeting、无外部 VLLM/门禁占用、缓存一致后独占执行。
++  - 产物：`tests/baseline/gates/<id>.GATE.md`，0 FAIL；SKIP 必须写原因；FAIL 不得提交/同步/上线。
++  - 禁止用推算值、TP1 外推或单次最快值更新基线。
++
++- [ ] **完成默认音色变更的审批/证据**
++  - `REF_FILE` 从 ref1 改为 f03 属于受管音色变更；需记录用户批准、A/B 或至少可复现的听感/质量证据。
++  - 现有 8 个新音色只做了 HTTP/短句合成验证，未做 CER、时长、gap、真实会议验收。
++  - 若要求严格按 `voice_ab_signoff.json` 流程，先补 A/B 与签名，再进入发布。
++
++- [ ] **解决正式 E2E 指标口径**
++  - `host_speech.final_to_audio` 依赖 render 日志，缓存命中场景会漏计；这是已知 blind spot。
++  - 需要团队/用户批准 `deploy/docs/BASELINE-CHANGE-<date>.md`，明确缓存命中的 SLI 口径；不得私改阈值让结果通过。
++
++## P1 — 上线/现场验收
++
++- [ ] **c2w 若继续使用，补齐验收**
++  - c2w 目前 inactive；f03 已注册在 `/root/tts_c2w/home-prod/.cache/vllm-omni/speakers/`，新 8 个音色**未加入 c2w**。
++  - 需要：c2w 启动预热、f03/新音色可选、真实 60 分钟会议、多人抢话、五道门禁。
++  - `tts-c2w-run.sh` 启动仍只 seed `zh_female_ref1`；若 home 卷被重建，f03 会丢，需改成 seed f03（或纳入持久卷备份）。
++
++- [x] **8002 音色库重灌自愈（容器重建场景）已补（commit `388b694`）**
++  - `scripts/seed_voices_8002.py`：读 `data/voice-seeds/` 的 FLEURS/AISHELL `seeds.json` 与 `manifest.json`，只注册缺失音色，校验 `config.yaml` 的 `REF_FILE` 在库；退役 `zh_female_ref1`/`zh_meet_m03` 默认跳过。
++  - `/root/prod/start_all.sh` 的 `[4/4]` 在 TTS 就绪后自动跑（非致命，`KUNYU_SKIP_VOICE_SEED=1` 跳过）；备份 `/root/prod/start_all.sh.bak-voice-seed-20261205-153645`。
++  - 已覆盖 8002 的 20 个音色（FLEURS/AISHELL/user-spark/zh_test_low）；离线单测 `tests/test_seed_voices_8002.py` 10 项通过，真实注册/删除临时音色验证过。
++  - 仍未覆盖：c2w/18817 的 home 卷仍只 seed `zh_female_ref1`，启动 c2w 前需单独补齐。
++- [ ] **部署脚本仍硬编码退役 ref1**
++  - `deploy/agent/deploy.sh seed-voices` 与 `/root/prod/seed_voices.sh` 仍会重灌 `zh_female_ref1`（以及后者重灌 `zh_test_low`）；容器重建后误跑会把 ref1 加回，与默认 f03 冲突。改为读 `config.yaml REF_FILE` 或直接调 `scripts/seed_voices_8002.py`。
++- [ ] **8010 同源 TTS 代理（直连 LAN）**
++  - 外网隧道已用 `kunyu-tts-base=/kunyu/_tts`（见 `EXTERNAL-PATH-TUNNEL-20261205.md`）；直连 `https://192.168.41.150:8010` 仍访问 `http://…:8002`，Chromium 只警告，Firefox/Safari 会拦。需重启 8010 + 门禁，详见 `VOICE-LIBRARY-TODO-20261205.md`。
++- [ ] **8002 服务端保护（共享服务 owner）**
++  - DELETE 对种子无保护；`task_type=CustomVoice` 且无 `voice` 会打崩 `prod-tts` EngineCore（2026-12-05 11:32 实测）。管理页只做了前端 guard，服务端修复归 vllm-omni/卡 2 owner；详见 `VOICE-LIBRARY-TODO-20261205.md`。
++- [ ] **旧参考音 vs `zh_meet_f03` 流式延迟 A/B**
++  - `20261205_151825` 的 TTS prebuffer/gap FAIL 尚未归因；本轮被 15:27–15:31 的 `voice-ab-rehearsal` 占用而中止。空闲窗口用 `optimization/tts/bench_tts.py --voice` 对 `zz_ab_tmp_oldref`/`zh_meet_f03` 各跑 3 轮，详见 `VOICE-LIBRARY-TODO-20261205.md`。
++
++- [ ] **决定 `zh_test_low` 是否保留**
++  - 它是 ref1 降 5 半音的低音对照，当前仍出现在客户可选列表；若不需要，删除并同步清理 seed。
++
++- [ ] **固定句缓存预热**
++  - 首次用 f03 时，32 个旧 ref1 clip 不命中，开场/收尾会走实时 TTS；确认是否需要在空闲窗口预生成 f03 缓存。
++  - 旧 32 个 ref1 clip 不会被 voice=f03 命中；可保留作回退，也可在确认后清理。
++
++- [ ] **全量回归（空闲窗口）**
++  - `TORCH_DEVICE_BACKEND_AUTOLOAD=0 venv/bin/python -m unittest discover -s tests -t . -p 'test_*.py'`
++  - 现有 9 个 manage 页 Playwright 回归已 OK；全量仍受环境/并发写入影响。
++
++- [ ] **真实浏览器/Windows 验收**
++  - 无麦克风：`host.html` → 电脑声音 → 共享系统音频；有麦克风：采集器；至少 20–30 分钟不断流 + 重连。
++  - 记录：转写、主持回应、渲染、WebRTC stats、断流次数；录屏/录音在 `data/record/`。
++
++- [ ] **清理烟测数据**
++  - 确认并清理 `meeting_host/minutes/20261205-*` 中测试生成纪要前先备份，避免误删真实纪要。
++
++## P2 — 清理/一致性
++
++- [ ] **并发写入收口**
++  - 150 工作树仍可能有其他 agent 的 `tts/`、`avatars/`、`web/*`、`host/brain.py`、主题 WIP；统一收口前逐项确认，避免把未验收改动一起发布。
++  - 主题 WIP、声纹、speech-first 等事项见 `TODO-20261205.md`；不要把本文件的语音变更和它们的门禁混在一起。
++
++- [ ] **缓存/容器清理**
++  - 旧 ref1 固定缓存 32 clip（约 23M）是否清理、c2w 旧 home 目录（home3*/home-prod）是否归档，确认后再动。
++  - 不要动卡 0–5、卡 7 的他人服务；c2w 只占卡 3。
++
++- [ ] **文档/版本**
++  - 更新 `VERSION`/`web/VERSION` 前先完成源仓合并；不要只改 150。
++  - 如果 `config.yaml` 的 f03 默认需要在其他部署复现，写入部署模板/`AGENT-DEPLOY.md` 的配置说明。
++
++## 回滚
++
++- 回滚默认音色：
++  1. `cp /root/kunyu-backups/config-voice-change-20261205-133630/config.yaml /root/kunyu-app/config.yaml`
++  2. `bash /root/prod/seed_voices.sh` 重灌 ref1（会同时重建 `zh_test_low`）
++  3. `systemctl restart kunyu-app`
++- 回滚 Profile/UI：用 `kunyu-profiles-web-20261205-v2.tar.gz` 对回文件，重启前确认无会议。
++- 回滚新音色：调用 `DELETE /v1/audio/voices/<name>`；不要删除 f03 默认。
++- 回滚 m03：重跑 8 音色 seed 或单独注册旧参考（仅确需恢复时）。
++
++## 收口顺序建议
++
++1. 先决定 voice/cache（保留 f03 + 重建缓存，或回退）。
++2. 空闲窗口跑五道门禁 + 全量回归。
++3. 回填 Windows/git，`sync-150.sh --check` 后再同步。
++4. c2w 若要上，补 60 分钟/抢话/门禁。
++5. 最后处理 E2E 指标口径、清理烟测数据和版本号。
++
++> 注意：本文件是收口清单，不代表任何未勾选项已验收；不要用“已部署”替代“已跑过门禁”。
+diff --git a/deploy/docs/VOICE-LIBRARY-TODO-20261205.md b/deploy/docs/VOICE-LIBRARY-TODO-20261205.md
+index 59dd45e..c6acff6 100644
+--- a/deploy/docs/VOICE-LIBRARY-TODO-20261205.md
++++ b/deploy/docs/VOICE-LIBRARY-TODO-20261205.md
+@@ -21,13 +21,17 @@
+ 
+ - [ ] **把本轮改动回源 Windows/git，再 sync**
+   - 150 代码已提交到本地 git；源码真身仍是 `D:\agent\kunyu-ai-host`。
+-  - 补丁分两层（都在 `deploy150/git-backup/patches/`）：
++  - 补丁分四层（都在 `deploy150/git-backup/patches/`）：
+     1. `kunyu-voice-library-20261205.patch`：旧 manage + host + server
+        ASR/A/B 路由 + `web/voice_ab.html`；应用在旧 manage 树上。
+     2. `manage-redesign-additions-20261205.patch`：只给“新版 manage 改版”
+        加 A/B 链接 + 长文本 120s 合成超时；应用在改版 manage 之后。
+     3. `run_host_scenario-refaudio.patch`：`tests/tools/run_host_scenario.py`
+        加 `--refaudio/--reftext`，用于整场 WAV 试跑时指定音色。
++    4. `voice-default-labels-reseed-20261205.patch`：新版 manage 的「会议默认」标签/
++       默认音色提示/唯一名称修正 + `scripts/seed_voices_8002.py` + `start_all.sh`
++       `[4/4]` 自愈 + `seed_aishell_voices.py` m03 退役 + 相关 tests/AGENTS/本文件。
++       应用在 1–3 之后。
+   - `/tmp` 同名文件是 150 当前工作副本，已验证可 apply。
+   - 关键提交：`87f3b03`（服务端 ASR/语言回退）、`54a0856`（A/B 页面）。
+   - 注意：补丁只含我们的改动，**不含**另一位执行者未提交的 `web/manage.html`
+@@ -118,3 +122,92 @@
+ - [ ] **A/B 样本持久化**
+   - `data/voice_ab/` 是运行时数据，不在 git/sync；丢了可随时用
+     `deploy150/voice_ab/build_voice_ab.py` 重建。不需要单独备份。
++
++## 2026-12-05 15:50 收口补充（commit `388b694`）
++
++### 已落地
++
++- [x] **管理页感知会议默认音色**
++  - 从 `/api/host/voices` 的 `default` 读取 `config.yaml REF_FILE`，在音色库给默认音色打
++    「会议默认」红标，服务器配置下方显示「会议默认音色：会议实录女声 03 zh_meet_f03」。
++  - 「用于主持」的延迟确认改为引用**当前**默认音色，不再写死已退役的「种子女声」。
++  - 覆盖 `tests.test_manage_pages.ManagePageTest.test_tts_voice_library_redesign`。
++- [x] **共享前缀描述的音色标签修正**
++  - `Spark 音频 · 哪吒 / 马云 / …` 这类同前缀描述，名称改取后半段（哪吒/马云），
++    前缀放到描述位；`F5-TTS 基础参考 · 太乙真人` 同理。否则 7 个用户音色会全叫
++    「Spark 音频」。生产页已核对：20 个音色、无 console error。
++- [x] **8002 统一重灌脚本（容器重建自愈）**
++  - 新增 `scripts/seed_voices_8002.py`：读 `data/voice-seeds/` 下
++    FLEURS/AISHELL `seeds.json` 与顶层/`*/manifest.json`，**只注册缺失音色**
++    （不重发已有音色，避免默认音色 speaker 向量冷启动），最后校验 `config.yaml`
++    的 `REF_FILE` 是否在库；退役 `zh_female_ref1`/`zh_meet_m03` 默认跳过
++    （`--include-retired` 覆盖）。纯标准库，支持 `--dry-run/--json`。
++  - 已把 `zh_test_low` 的参考音持久化到 `data/voice-seeds/legacy/`；
++    20 个音色（含 8 个 user-spark）全部有可重放来源。
++  - 生产 `--dry-run`：expected 20 / present 20 / missing 0 / default f03 OK。
++  - 离线单测 `tests/test_seed_voices_8002.py`（10 项，假 8002），另用真实 8002
++    注册/删除了一次临时音色验证 POST 路径。
++- [x] **TTS 就绪后自动自愈**
++  - `/root/prod/start_all.sh` 结果块之后新增 `[4/4] 音色库自愈`：`RC=0` 时
++    `timeout 180 python3 scripts/seed_voices_8002.py`，失败只 WARN、不改变
++    START_ALL_OK；`KUNYU_SKIP_VOICE_SEED=1` 跳过、
++    `KUNYU_VOICE_SEED_DRY_RUN=1` 只检查。备份
++    `/root/prod/start_all.sh.bak-voice-seed-20261205-153645`，`bash -n` + 四种
++    分支（成功/dry-run/跳过/RC=1/脚本缺失）已实跑。
++- [x] **`seed_aishell_voices.py` 退役音色保护**
++  - 默认跳过 `zh_meet_m03`（2026-12-05 13:45 已从 8002 删除），
++    `--include-retired` 才恢复；重跑不会把 m03 加回来。
++- 回归：`tests.test_manage_pages / test_manage_theme / test_manage_settings_ui /
++  test_avatar_pages / test_settings_features / test_theme_static /
++  test_seed_voices_8002` 共 43 项，42 通过；唯一失败是既有的
++  `web/VERSION`（`599366…`）≠ 根 `VERSION`（`4b5b73…`），不属于本轮改动。
++
++### 仍阻塞 / 待办（做不了的原因已写清）
++
++- [ ] **TTS 流式延迟 A/B：旧参考音 `ref_1.wav` vs 新默认 `zh_meet_f03`**
++  - 目的：判断 `tests/baseline/gates/20261205_151825.GATE.md` 的 TTS
++    `prebuffer_p50 4.76 > 4.72`、`max_chunk_gap_p90 3.02 > 2.71` FAIL
++    是换音色导致还是当时环境（外部 VLLM/负载）导致。
++  - 本轮准备跑时，另一会话于 15:27 启动 `run_host_scenario.py --refaudio
++    zh_meet_m02` 整场 WAV 试跑（15:31 结束），我的守卫脚本自动中止，
++    未注册临时音色、未发任何 TTS 请求。该整场试跑不等于延迟 A/B。
++  - 空闲窗口命令（临时注册旧参考音为 `zz_ab_tmp_oldref`，测完 DELETE；
++    详见 `/tmp/tts-voice-ab/run.sh`）：
++    ```bash
++    /root/kunyu-app/venv/bin/python -I optimization/tts/bench_tts.py \
++      --backend openai --base-url http://127.0.0.1:8002 --voice <voice> \
++      --reps 3 --concurrency 1 --no-asr --out /tmp/tts-voice-ab/<voice>
++    ```
++    对 `zz_ab_tmp_oldref` 与 `zh_meet_f03` 各跑一次，比较
++    `prebuffer_ready_s.p50` 与 `max_chunk_gap_s.p90`；结论写回
++    `tests/baseline/gates/` 或本文件。
++- [ ] **8010 同源 TTS 代理（直连 LAN 的 mixed-content）**
++  - 现状：`https://192.168.41.150:8010` 页面直连 `http://…:8002`，Chromium
++    对私有 IP 放行但只是 warning；Firefox/Safari 会拦截。外网隧道已由
++    `deploy/relay/kunyu_path_proxy.py` 注入 `kunyu-tts-base=/kunyu/_tts`
++    解决（见 `EXTERNAL-PATH-TUNNEL-20261205.md`），直连 LAN 仍未解决。
++  - 需要改 `server/host_routes.py` 或在 8010 前加同源反代，并重启 8010；
++    重启窗口 + §8 门禁，当前不做。
++- [ ] **8002 服务端种子保护 + `CustomVoice` 无 voice 崩溃**
++  - `DELETE /v1/audio/voices/<name>` 对种子无任何保护（2026-12-05 审计实测
++    删除/恢复过 `zh_test_low`）；管理页的“精选/种子/预设不可删除”只是前端
++    guard，`curl` 可绕过。
++  - `POST /v1/audio/speech` 传 `task_type=CustomVoice` 且不带 `voice` 会让
++    `prod-tts` EngineCore 直接死掉（2026-12-05 11:32 实测，需重启容器）；
++    Base 权重没有内置 `spk_id`，服务端却在 `supported_speakers` 非空时放行。
++  - 这是卡 2 共享服务 / vllm-omni 上游问题，未 owner 同意不改；管理页已阻止
++    无音色合成，但不能防其他客户端。
++- [ ] **部署脚本仍会重灌已退役的 `zh_female_ref1`**
++  - `deploy/agent/deploy.sh seed-voices` 和 `/root/prod/seed_voices.sh`
++    仍硬编码 ref1 / `zh_test_low`；容器重建后若有人跑它们，会把 ref1 加回，
++    与“默认 f03”冲突。应改成读 `config.yaml REF_FILE` 或只跑
++    `scripts/seed_voices_8002.py`（后者已覆盖缺失音色并校验默认）。
++- [ ] **主持页音色下拉仍显示技术名**
++  - 友好名称目前只在 `manage.html` 生效；`host.html` 的下拉直接用 8002 的
++    `name`（`zh_meet_f03` 等）。`host.html` 属于其他执行者在改的文件，
++    未动；可在 `/api/host/voices` 增加 `display_name` 或让 host 读取
++    `uploaded_voices.speaker_description` 解决。
++- [ ] **c2w/18817 音色未纳入同一自愈**
++  - `tts-c2w-run.sh` 仍只 seed `zh_female_ref1`；`zh_meet_f03` 和 8 个
++    user-spark 未注册到 c2w 的 home 卷。c2w 当前 inactive，启动前需单独
++    补齐或切回 stable profile。
+diff --git a/scripts/seed_aishell_voices.py b/scripts/seed_aishell_voices.py
+index bb97c08..55c85a5 100755
+--- a/scripts/seed_aishell_voices.py
++++ b/scripts/seed_aishell_voices.py
+@@ -45,7 +45,8 @@ python3 -I scripts/seed_aishell_voices.py \
+   --out-dir /root/kunyu-app/data/voice-seeds/aishell
+ 
+ Options: --no-register (build refs/seeds only), --no-preview, --skip-asr,
+---only zh_meet_f01, --api-url, --asr-url, --consent, --reselect.
++--only zh_meet_f01, --api-url, --asr-url, --consent, --reselect,
++--include-retired (re-register voices an operator has removed on purpose).
+ 
+ Licensing / risk
+ ----------------
+@@ -72,6 +73,11 @@ import numpy as np
+ import requests
+ from scipy.signal import butter, sosfiltfilt
+ 
++# Voices an operator removed from the production library on purpose.  A rerun
++# must not silently bring them back; --include-retired overrides this.
++#   zh_meet_m03: deleted from 8002 on 2026-12-05 13:45 (see deploy/profiles/README.md).
++RETIRED: set[str] = {"zh_meet_m03"}
++
+ SR = 16000
+ FRAME = 400          # 25 ms
+ HOP = 160            # 10 ms
+@@ -393,6 +399,8 @@ def build_seeds(args: argparse.Namespace, refs: dict[str, Any], out_dir: Path) -
+     for spec in SELECTION:
+         if args.only and spec["name"] != args.only:
+             continue
++        if spec["name"] in RETIRED and not args.include_retired:
++            continue
+         chosen = spec["source_id"]
+         if spec["name"] in prev_voices:
+             prev_id = prev_voices[spec["name"]].get("source_id")
+@@ -494,6 +502,7 @@ def build_seeds(args: argparse.Namespace, refs: dict[str, Any], out_dir: Path) -
+             "note": ("Clip set already filtered upstream: single-speaker TextGrid intervals, "
+                      "<=0.3 s / <=10 % overlap with other speakers; far-field meeting audio."),
+         },
++        "retired": [] if args.include_retired else sorted(RETIRED),
+         "selection": {
+             "voices": 8, "female": 4, "male": 4,
+             "distinct_speaker_tiers": 8, "source_duration_window_sec": [3.5, 5.5],
+@@ -537,6 +546,8 @@ def main() -> None:
+     ap.add_argument("--no-preview", action="store_true")
+     ap.add_argument("--skip-asr", action="store_true")
+     ap.add_argument("--only", default=None, help="process a single voice name")
++    ap.add_argument("--include-retired", action="store_true",
++                    help="also re-register voices listed in RETIRED (they were removed on purpose)")
+     args = ap.parse_args()
+     out_dir = Path(args.out_dir).resolve()
+     out_dir.mkdir(parents=True, exist_ok=True)
+diff --git a/scripts/seed_voices_8002.py b/scripts/seed_voices_8002.py
+new file mode 100755
+index 0000000..c7f47e4
+--- /dev/null
++++ b/scripts/seed_voices_8002.py
+@@ -0,0 +1,307 @@
++#!/usr/bin/env python3
++"""Make the 8002 Qwen3-TTS voice library whole again after a container rebuild.
++
++vllm-omni keeps registered speakers inside the ``prod-tts`` container
++(``~/.cache/vllm-omni/speakers``).  A ``docker restart`` keeps them, a recreated
++container loses every voice including the one named by ``config.yaml``.
++This script is the single idempotent repair command:
++
++  * reads the expected voices from the seed metadata under ``data/voice-seeds``;
++  * registers only the voices that are **missing** (existing voices are never
++    re-posted, so their cached speaker vectors stay warm);
++  * skips voices an operator retired on purpose (``--include-retired`` overrides);
++  * fails loudly when ``config.yaml``'s ``REF_FILE`` is not in the library.
++
++Sources (all optional, discovered under ``--data-dir``):
++
++  ``seeds.json``                 FLEURS batch written by seed_fleurs_voices.py
++  ``aishell/seeds.json``         AISHELL-4 batch written by seed_aishell_voices.py
++  ``manifests/*.json``, ``*/manifest.json``
++                                 generic list (or ``{"voices": [...]}``) of
++                                 ``{name, ref, ref_text, consent, description}``
++
++Only the Python standard library is used so the script also runs from
++``/root/prod/start_all.sh`` before any virtualenv exists.
++
++Usage
++-----
++  python3 scripts/seed_voices_8002.py --dry-run     # show what would happen
++  python3 scripts/seed_voices_8002.py               # repair + verify REF_FILE
++
++Exit codes: 0 library complete (dry run: the plan would complete it), 1 voices
++still missing / default voice missing or unrestorable, 2 cannot reach the API or
++read the inputs.
++"""
++
++from __future__ import annotations
++
++import argparse
++import json
++import mimetypes
++import re
++import sys
++import time
++import urllib.error
++import urllib.request
++from pathlib import Path
++from typing import Any
++
++# Voices removed from the production library on purpose; see deploy/profiles/README.md.
++RETIRED = {"zh_female_ref1", "zh_meet_m03"}
++
++MIME_OVERRIDES = {
++    ".wav": "audio/wav", ".mp3": "audio/mpeg", ".flac": "audio/flac",
++    ".ogg": "audio/ogg", ".webm": "audio/webm", ".mp4": "audio/mp4", ".aac": "audio/aac",
++}
++LOG = "[seed-voices]"
++
++
++def log(message: str) -> None:
++    print(f"{LOG} {message}", flush=True)
++
++
++def mime_for(path: Path) -> str:
++    return MIME_OVERRIDES.get(path.suffix.lower()) or mimetypes.guess_type(path.name)[0] or "application/octet-stream"
++
++
++def _resolve(base_dir: Path, value: str) -> Path:
++    path = Path(value)
++    return path if path.is_absolute() else (base_dir / path)
++
++
++def _text(value: Any) -> str:
++    return str(value or "").strip()
++
++
++def collect_expected(data_dir: Path) -> dict[str, dict[str, Any]]:
++    """Return ``{lowercased_name: voice}`` for every seed voice found on disk."""
++    expected: dict[str, dict[str, Any]] = {}
++
++    def add(voice: dict[str, Any]) -> None:
++        name = _text(voice.get("name"))
++        if not name:
++            return
++        voice["name"] = name
++        voice.setdefault("ref_text", "")
++        voice.setdefault("consent", "")
++        voice.setdefault("description", "")
++        expected[name.lower()] = voice
++
++    fleurs = data_dir / "seeds.json"
++    if fleurs.is_file():
++        payload = json.loads(fleurs.read_text(encoding="utf-8"))
++        consent = _text(payload.get("consent"))
++        for voice in payload.get("voices") or []:
++            if not _text(voice.get("name")):
++                continue
++            add({
++                "name": voice["name"],
++                "ref": str(_resolve(fleurs.parent, _text(voice.get("ref_wav")))),
++                "ref_text": _text(voice.get("transcript")),
++                "consent": consent,
++                "description": _text(voice.get("description")),
++                "source": str(fleurs),
++            })
++
++    aishell = data_dir / "aishell" / "seeds.json"
++    if aishell.is_file():
++        payload = json.loads(aishell.read_text(encoding="utf-8"))
++        consent = _text(payload.get("consent"))
++        for voice in payload.get("voices") or []:
++            if not _text(voice.get("name")) or voice.get("status") not in (None, "ok"):
++                continue
++            add({
++                "name": voice["name"],
++                "ref": str(_resolve(aishell.parent, _text(voice.get("ref_wav")))),
++                "ref_text": _text(voice.get("ref_text")),
++                "consent": consent,
++                "description": _text(voice.get("speaker_description")),
++                "source": str(aishell),
++            })
++
++    manifests = sorted(
++        {data_dir / "manifest.json"}
++        | set((data_dir / "manifests").glob("*.json"))
++        | set(data_dir.glob("*/manifest.json"))
++    )
++    for manifest in manifests:
++        try:
++            payload = json.loads(manifest.read_text(encoding="utf-8"))
++        except (OSError, ValueError) as exc:
++            log(f"WARN cannot read {manifest}: {exc!r}")
++            continue
++        voices = payload if isinstance(payload, list) else payload.get("voices") or []
++        for voice in voices:
++            if not _text(voice.get("name")):
++                continue
++            add({
++                "name": voice["name"],
++                "ref": str(_resolve(manifest.parent, _text(voice.get("ref")))),
++                "ref_text": _text(voice.get("ref_text")),
++                "consent": _text(voice.get("consent")),
++                "description": _text(voice.get("description")),
++                "source": str(manifest),
++            })
++    return expected
++
++
++def parse_ref_file(config_path: Path) -> str:
++    """Read ``REF_FILE`` from a LiveTalking config without pulling in PyYAML."""
++    try:
++        text = config_path.read_text(encoding="utf-8")
++    except OSError:
++        return ""
++    match = re.search(r"^\s*REF_FILE:\s*[\"']?([^\"'\n#]+?)[\"']?\s*(?:#.*)?$", text, re.M)
++    return match.group(1).strip() if match else ""
++
++
++def list_voices(api_url: str, timeout: float) -> dict[str, str]:
++    """Return ``{lowercased_name: canonical_name}`` from ``GET /v1/audio/voices``."""
++    with urllib.request.urlopen(f"{api_url}/v1/audio/voices", timeout=timeout) as resp:
++        payload = json.loads(resp.read().decode("utf-8"))
++    names = list(payload.get("voices") or [])
++    names += [v.get("name") for v in payload.get("uploaded_voices") or [] if isinstance(v, dict)]
++    return {str(name).lower(): str(name) for name in names if name}
++
++
++def build_multipart(fields: dict[str, str], file_field: str, path: Path, boundary: str) -> bytes:
++    body = bytearray()
++    for key, value in fields.items():
++        body += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{key}\"\r\n\r\n{value}\r\n").encode("utf-8")
++    body += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{file_field}\"; "
++             f"filename=\"{path.name}\"\r\nContent-Type: {mime_for(path)}\r\n\r\n").encode("utf-8")
++    body += path.read_bytes() + f"\r\n--{boundary}--\r\n".encode("utf-8")
++    return bytes(body)
++
++
++def register(api_url: str, voice: dict[str, Any], timeout: float) -> tuple[bool, str]:
++    """POST one voice. vLLM-Omni reports validation errors as HTTP 200 + ``{"error": ...}``."""
++    path = Path(voice["ref"])
++    if not path.is_file():
++        return False, f"reference audio not found: {path}"
++    consent = voice["consent"] or f"consent_seed_{voice['name'].lower()}_{int(time.time())}"
++    boundary = f"----kunyu-seed-{int(time.time() * 1000)}-{voice['name']}"
++    fields = {"name": voice["name"], "consent": consent}
++    if voice["ref_text"]:
++        fields["ref_text"] = voice["ref_text"]
++    if voice["description"]:
++        fields["speaker_description"] = voice["description"]
++    request = urllib.request.Request(
++        f"{api_url}/v1/audio/voices",
++        data=build_multipart(fields, "audio_sample", path, boundary),
++        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
++        method="POST",
++    )
++    try:
++        with urllib.request.urlopen(request, timeout=timeout) as resp:
++            payload = json.loads(resp.read().decode("utf-8") or "{}")
++    except urllib.error.HTTPError as exc:
++        return False, f"HTTP {exc.code}: {exc.read()[:200]!r}"
++    except (urllib.error.URLError, OSError, ValueError) as exc:
++        return False, repr(exc)
++    if isinstance(payload, dict) and (payload.get("error") or payload.get("success") is False):
++        error = payload.get("error")
++        message = error.get("message") if isinstance(error, dict) else error
++        return False, _text(message) or "server rejected the voice"
++    return True, "ok"
++
++
++def main(argv: list[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
++    default_data = Path(__file__).resolve().parents[1] / "data" / "voice-seeds"
++    parser.add_argument("--api-url", default="http://127.0.0.1:8002")
++    parser.add_argument("--data-dir", default=str(default_data))
++    parser.add_argument("--config", default=str(Path(__file__).resolve().parents[1] / "config.yaml"))
++    parser.add_argument("--timeout", type=float, default=30.0)
++    parser.add_argument("--dry-run", action="store_true", help="only report; never POST")
++    parser.add_argument("--json", action="store_true", help="print a JSON summary as the last line")
++    parser.add_argument("--include-retired", action="store_true",
++                        help="also restore voices an operator removed on purpose")
++    args = parser.parse_args(argv)
++
++    api_url = args.api_url.rstrip("/")
++    data_dir = Path(args.data_dir)
++    retired = set() if args.include_retired else set(RETIRED)
++    summary: dict[str, Any] = {"api_url": api_url, "retired": sorted(retired)}
++
++    try:
++        expected = collect_expected(data_dir)
++    except (OSError, ValueError) as exc:
++        log(f"ERROR cannot read seed metadata under {data_dir}: {exc!r}")
++        return 2
++    for name in retired:
++        expected.pop(name.lower(), None)
++    if not expected:
++        log(f"ERROR no seed metadata found under {data_dir}")
++        return 2
++    try:
++        present = list_voices(api_url, args.timeout)
++    except (urllib.error.URLError, OSError, ValueError) as exc:
++        log(f"ERROR cannot read voice library at {api_url}: {exc!r}")
++        return 2
++
++    missing = [voice for key, voice in sorted(expected.items()) if key not in present]
++    no_ref = [voice["name"] for voice in missing if not Path(voice["ref"]).is_file()]
++    summary.update({
++        "expected": len(expected), "present": len(present),
++        "missing_before": [voice["name"] for voice in missing],
++        "missing_reference": no_ref,
++    })
++    log(f"expected {len(expected)} voice(s) from {data_dir}; library has {len(present)}; "
++        f"missing {len(missing)}" + (f"; retired {sorted(retired)}" if retired else ""))
++    if no_ref:
++        log(f"WARN reference audio missing on disk for: {', '.join(no_ref)}")
++
++    restorable = {voice["name"].lower() for voice in missing if Path(voice["ref"]).is_file()}
++    if args.dry_run:
++        # A dry run cannot change the library, so judge the *plan*: every missing
++        # voice must have its reference audio, and the default must be restored by it.
++        for voice in missing:
++            log(f"DRY-RUN would register {voice['name']} from {voice['ref']}")
++        still_missing = [voice["name"] for voice in missing if voice["name"].lower() not in restorable]
++    else:
++        for voice in missing:
++            if voice["name"].lower() not in restorable:
++                log(f"FAILED {voice['name']}: reference audio not found")
++                continue
++            ok, message = register(api_url, voice, args.timeout)
++            log(f"{'registered' if ok else 'FAILED'} {voice['name']}: {message}")
++        if missing:
++            try:
++                present = list_voices(api_url, args.timeout)
++            except (urllib.error.URLError, OSError, ValueError) as exc:
++                log(f"ERROR cannot re-read voice library: {exc!r}")
++                return 2
++        still_missing = [voice["name"] for key, voice in sorted(expected.items()) if key not in present]
++    summary["still_missing"] = still_missing
++
++    ref_file = parse_ref_file(Path(args.config))
++    default_ok = bool(ref_file) and (
++        ref_file.lower() in present
++        or (args.dry_run and ref_file.lower() in restorable)
++    )
++    summary["ref_file"] = ref_file
++    summary["ref_file_present"] = bool(ref_file) and ref_file.lower() in present
++    if not ref_file:
++        log(f"WARN cannot read REF_FILE from {args.config}; default-voice check skipped")
++    elif default_ok:
++        log(f"OK default voice REF_FILE={ref_file} is registered"
++            + (" (after the planned registration)" if ref_file.lower() not in present else ""))
++    else:
++        log(f"ERROR default voice REF_FILE={ref_file} is NOT in the library "
++            f"(present: {sorted(present.values())})")
++
++    summary["status"] = "ok" if not still_missing and (not ref_file or default_ok) else "incomplete"
++    if args.json:
++        print(json.dumps(summary, ensure_ascii=False))
++    if still_missing:
++        log(f"ERROR voices still missing: {', '.join(still_missing)}")
++        return 1
++    if ref_file and not default_ok:
++        return 1
++    log(f"{'plan complete' if args.dry_run else f'library complete: {len(present)} voice(s)'}")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/tests/test_manage_pages.py b/tests/test_manage_pages.py
+index 131e6ac..8f7b4e0 100644
+--- a/tests/test_manage_pages.py
++++ b/tests/test_manage_pages.py
+@@ -78,6 +78,17 @@ VOICES = {
+     "uploaded_voices": [{"name": "clone_1", "ref_text": "参考文本"}],
+ }
+ 
++# /api/host/voices：服务端 config.yaml 的默认音色经它暴露给管理页（打「会议默认」标签）。
++HOST_VOICES = {
++    "code": 0,
++    "data": {
++        "voices": ["voice_a", "voice_b", "v&'q", "clone_1"],
++        "uploaded_voices": [{"name": "clone_1", "ref_text": "参考文本"}],
++        "default": "clone_1",
++        "tts_server": "http://127.0.0.1:8002",
++    },
++}
++
+ MINUTES_MD = "# 测试纪要 2026-12-04 10:00\n\n## 议程\n1. 开场（1分钟，done）\n"
+ 
+ 
+@@ -156,13 +167,15 @@ class ManagePageTest(unittest.TestCase):
+         cls.server.shutdown()
+         cls.server.server_close()
+ 
+-    def open_page(self, path, routes):
++    def open_page(self, path, routes, host_voices=None):
+         context = self.browser.new_context(viewport={"width": 1440, "height": 900})
+         page = context.new_page()
+         errors = []
+         console_errors = []
+         page.on("pageerror", lambda e: errors.append(str(e)))
+         page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
++        # TTS 面板会用 /api/host/voices 标出会议默认音色；默认给假数据，保持测试不碰生产
++        page.route("**/api/host/voices", json_route(host_voices or HOST_VOICES))
+         for pattern, handler in routes:
+             page.route(pattern, handler)
+         page.goto(self.base_url + path, wait_until="load", timeout=20000)
+@@ -265,25 +278,81 @@ class ManagePageTest(unittest.TestCase):
+                  "speaker_description": "会议实录男声 01 · 清朗", "ref_text": "然后的话您可以对外租出去。"},
+                 {"name": "clone_x", "consent": "consent_user_1",
+                  "speaker_description": "我的克隆女声"},
++                # 同一批参考音共用描述前缀：名称必须取后半段，否则这一组全叫「Spark 音频」
++                {"name": "zh_spark_nezha", "consent": "consent_user_spark_1",
++                 "speaker_description": "Spark 音频 · 哪吒"},
++                {"name": "zh_spark_mayun", "consent": "consent_user_spark_1",
++                 "speaker_description": "Spark 音频 · 马云"},
++                {"name": "zh_f5_basic", "consent": "consent_user_spark_1",
++                 "speaker_description": "F5-TTS 基础参考 · 太乙真人"},
+             ],
+         }
++        host_voices = {"code": 0, "data": {
++            **curated, "default": "zh_meet_m01", "tts_server": "http://127.0.0.1:8002"}}
+         context, page, page_errors, console_errors = self.open_page(
+-            "/manage.html", self.manage_routes(voices=curated))
++            "/manage.html", self.manage_routes(voices=curated), host_voices=host_voices)
+         page.click("#tab-tts")
+         page.wait_for_selector(".voice-row", timeout=10000)
+-        self.assertEqual(page.locator(".voice-row").count(), 4)
+-        self.assertEqual(page.inner_text("#voiceCount").strip(), "4 个音色")
++        # /api/host/voices 回来后会重绘一次列表并打上默认标签
++        page.wait_for_selector(".tts-tag.is-default", timeout=10000)
++
++        self.assertEqual(page.locator(".voice-row").count(), 7)
++        self.assertEqual(page.inner_text("#voiceCount").strip(), "7 个音色")
+         self.assertEqual(page.locator('.voice-row[data-kind="curated"]').count(), 2)
+-        self.assertEqual(page.locator('.voice-row[data-kind="clone"]').count(), 1)
++        self.assertEqual(page.locator('.voice-row[data-kind="clone"]').count(), 4)
+         self.assertTrue(page.locator(".tts-tag.is-curated").first.is_visible())
++
++        # 会议默认音色来自 /api/host/voices 的 default（config.yaml REF_FILE）
++        default_row = page.locator(".voice-row", has=page.locator(".tts-tag.is-default"))
++        self.assertEqual(default_row.get_attribute("data-name"), "zh_meet_m01")
++        self.assertEqual(page.locator(".tts-tag.is-default").first.inner_text(), "会议默认")
++        hint = page.inner_text("#defaultVoiceHint")
++        self.assertIn("会议默认音色", hint)
++        self.assertIn("会议实录男声 01", hint)
++        self.assertIn("zh_meet_m01", hint)
++
++        # 共享前缀 / 泛称前缀的描述：名称取后半段，前缀落到描述位
++        self.assertEqual(page.locator('.voice-row[data-name="zh_spark_nezha"] .voice-label').inner_text(), "哪吒")
++        self.assertEqual(page.locator('.voice-row[data-name="zh_spark_mayun"] .voice-label').inner_text(), "马云")
++        self.assertEqual(page.locator('.voice-row[data-name="zh_f5_basic"] .voice-label').inner_text(), "太乙真人")
++        self.assertEqual(page.locator('.voice-row[data-name="zh_spark_nezha"] .voice-desc').inner_text(), "Spark 音频")
++        self.assertEqual(page.locator('.voice-row[data-name="zh_fleurs_f01"] .voice-label').inner_text(), "FLEURS 女声 01")
++
++        filters = " ".join(page.inner_text("#voiceFilters").split())
++        for chip in ("全部 7", "女声 2", "男声 1", "精选 3", "种子 0", "我的克隆 4"):
++            self.assertIn(chip, filters)
+         page.click('[data-filter="curated"]')
+         # 精选筛选同时包含真实精选音色与服务端固定音色（voice_a）
+         self.assertEqual(page.locator(".voice-row:visible").count(), 3)
+         page.click('[data-filter="clone"]')
+-        self.assertEqual(page.locator(".voice-row:visible").count(), 1)
++        self.assertEqual(page.locator(".voice-row:visible").count(), 4)
+         page.click('[data-filter="all"]')
++        page.fill("#voiceSearch", "哪吒")
++        self.assertEqual(page.locator(".voice-row:visible").count(), 1)
++        page.fill("#voiceSearch", "")
+         self.assertTrue(page.is_visible("#voiceSearch"))
+         self.assertTrue(page.is_visible("#selectedVoiceCard"))
++
++        # 「用于主持」的延迟提示引用当前默认音色，而不是写死的旧默认「种子女声」
++        page.evaluate("window.__opened=[]; window.open=function(u){window.__opened.push(u); return null;}; 0")
++        dialogs = []
++        page.on("dialog", lambda d: (dialogs.append(d.message), d.dismiss()))
++        use_button = page.locator('#selectedVoiceCard button[title="设为主持音色并打开主持页"]')
++        page.locator('.voice-row[data-name="zh_fleurs_f01"] button[title="选用此音色"]').click()
++        use_button.click()
++        page.wait_for_timeout(200)
++        self.assertEqual(len(dialogs), 1)
++        self.assertIn("当前默认「会议实录男声 01」", dialogs[0])
++        self.assertNotIn("种子女声", dialogs[0])
++        self.assertIsNone(page.evaluate("localStorage.getItem('kunyu_host_voice_v1')"))
++
++        # 选的本身就是会议默认音色：不需要再确认
++        page.locator('.voice-row[data-name="zh_meet_m01"] button[title="选用此音色"]').click()
++        use_button.click()
++        page.wait_for_timeout(200)
++        self.assertEqual(len(dialogs), 1)
++        self.assertEqual(page.evaluate("localStorage.getItem('kunyu_host_voice_v1')"), "zh_meet_m01")
++
+         # 关键修复：不再使用字体里不存在的 bi-floppy；保存按钮有图标 + 文案
+         self.assertNotIn('bi-floppy', manage_html())
+         self.assertIn("bi-save", manage_html())
+diff --git a/tests/test_manage_theme.py b/tests/test_manage_theme.py
+index 9b7e568..532eb8e 100644
+--- a/tests/test_manage_theme.py
++++ b/tests/test_manage_theme.py
+@@ -107,6 +107,8 @@ class ManageThemeTest(unittest.TestCase):
+         page.route("**/api/admin/metrics/history*", json_route({"code": 0, "data": {"history": []}}))
+         page.route("**/api/admin/profiles", json_route({"code": 0, "data": {"profiles": [], "active": None, "token": "test-token"}}))
+         page.route("**/api/host/status", json_route(STATUS))
++        page.route("**/api/host/voices", json_route({
++            "code": 0, "data": {"voices": [], "uploaded_voices": [], "default": "", "tts_server": ""}}))
+         page.route("**/VERSION", text_route(VERSION_TEXT))
+         return context, page, errors, console_errors
+ 
+diff --git a/tests/test_seed_voices_8002.py b/tests/test_seed_voices_8002.py
+new file mode 100644
+index 0000000..092fc5a
+--- /dev/null
++++ b/tests/test_seed_voices_8002.py
+@@ -0,0 +1,198 @@
++"""scripts/seed_voices_8002.py 的离线回归。
++
++用一个本地假 8002（http.server）验证“只注册缺失音色”的自愈逻辑，不接触生产：
++- 全部已存在时不发 POST；
++- 只补缺失的音色，退役音色即使出现在 seed 元数据里也不恢复；
++- config.yaml 的 REF_FILE 不在库里时必须返回非 0；
++- vLLM-Omni 的「HTTP 200 + {"error": ...}」要当成失败。
++"""
++import importlib.util
++import json
++import re
++import tempfile
++import threading
++import unittest
++import wave
++from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
++from pathlib import Path
++
++SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "seed_voices_8002.py"
++SPEC = importlib.util.spec_from_file_location("seed_voices_8002", SCRIPT)
++seed = importlib.util.module_from_spec(SPEC)
++SPEC.loader.exec_module(seed)
++
++
++def write_wav(path: Path) -> None:
++    with wave.open(str(path), "wb") as handle:
++        handle.setnchannels(1)
++        handle.setsampwidth(2)
++        handle.setframerate(16000)
++        handle.writeframes(b"\x00\x00" * 1600)
++
++
++class FakeTts:
++    """最小的 /v1/audio/voices 假服务，记录收到的 POST。"""
++
++    def __init__(self, voices):
++        self.voices = set(voices)
++        self.posted = []
++        outer = self
++
++        class Handler(BaseHTTPRequestHandler):
++            def log_message(self, *args):
++                pass
++
++            def _json(self, payload, status=200):
++                body = json.dumps(payload).encode("utf-8")
++                self.send_response(status)
++                self.send_header("Content-Type", "application/json")
++                self.send_header("Content-Length", str(len(body)))
++                self.end_headers()
++                self.wfile.write(body)
++
++            def do_GET(self):
++                names = sorted(outer.voices)
++                self._json({"voices": names, "uploaded_voices": [{"name": n} for n in names]})
++
++            def do_POST(self):
++                raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
++                match = re.search(rb'name="name"\r\n\r\n([^\r\n]+)\r\n', raw)
++                name = match.group(1).decode("utf-8") if match else ""
++                outer.posted.append(name)
++                if name.startswith("bad"):
++                    self._json({"error": {"message": "Could not decode audio file", "code": 400}})
++                    return
++                outer.voices.add(name)
++                self._json({"success": True, "voice": {"name": name}})
++
++        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
++        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
++        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
++        self.thread.start()
++
++    def close(self):
++        self.server.shutdown()
++        self.server.server_close()
++
++
++class SeedVoices8002Test(unittest.TestCase):
++    def setUp(self):
++        self.tmp = Path(tempfile.mkdtemp(prefix="seed-voices-test-"))
++        (self.tmp / "refs").mkdir()
++        write_wav(self.tmp / "refs" / "zh_fleurs_f01.wav")
++        write_wav(self.tmp / "refs" / "zh_meet_f03.wav")
++        write_wav(self.tmp / "refs" / "zh_female_ref1.wav")
++        (self.tmp / "seeds.json").write_text(json.dumps({
++            "consent": "consent_seed_fleurs_test",
++            "voices": [{"name": "zh_fleurs_f01", "ref_wav": "refs/zh_fleurs_f01.wav",
++                        "transcript": "起初，他被送往医院。", "description": "FLEURS 女声 01 · 清亮"},
++                       {"name": "zh_female_ref1", "ref_wav": "refs/zh_female_ref1.wav",
++                        "transcript": "然而在这方面申根区有点像一个国家。", "description": "种子女声·纯中文"}],
++        }), encoding="utf-8")
++        (self.tmp / "user").mkdir()
++        write_wav(self.tmp / "user" / "zh_meet_f03.wav")
++        (self.tmp / "user" / "manifest.json").write_text(json.dumps([
++            {"name": "zh_meet_f03", "ref": "zh_meet_f03.wav", "ref_text": "干净一点儿的环境。",
++             "consent": "consent_user_test", "description": "会议实录女声 03 · 沉稳"}]), encoding="utf-8")
++        self.config = self.tmp / "config.yaml"
++        self.config.write_text("tts: omnitts\nREF_FILE: 'zh_meet_f03'\n", encoding="utf-8")
++
++    def tearDown(self):
++        for path in sorted(self.tmp.rglob("*"), reverse=True):
++            path.unlink() if path.is_file() else path.rmdir()
++        self.tmp.rmdir()
++
++    def run_seed(self, fake, *extra):
++        argv = ["--api-url", fake.url, "--data-dir", str(self.tmp), "--config", str(self.config)]
++        return seed.main(argv + list(extra))
++
++    def test_collect_skips_nothing_but_lists_all_sources(self):
++        expected = seed.collect_expected(self.tmp)
++        self.assertEqual(set(expected), {"zh_fleurs_f01", "zh_female_ref1", "zh_meet_f03"})
++        self.assertEqual(expected["zh_fleurs_f01"]["ref_text"], "起初，他被送往医院。")
++        self.assertEqual(expected["zh_meet_f03"]["description"], "会议实录女声 03 · 沉稳")
++        self.assertTrue(Path(expected["zh_meet_f03"]["ref"]).is_file())
++
++    def test_top_level_manifest_is_discovered(self):
++        top = self.tmp / "manifest.json"
++        top.write_text(json.dumps([{"name": "zh_top", "ref": "refs/zh_meet_f03.wav", "ref_text": "x"}]),
++                       encoding="utf-8")
++        self.assertIn("zh_top", seed.collect_expected(self.tmp))
++
++    def test_parse_ref_file_strips_quotes_and_comments(self):
++        self.assertEqual(seed.parse_ref_file(self.config), "zh_meet_f03")
++        self.config.write_text("REF_FILE: zh_meet_m02  # 默认\n", encoding="utf-8")
++        self.assertEqual(seed.parse_ref_file(self.config), "zh_meet_m02")
++
++    def test_complete_library_posts_nothing(self):
++        fake = FakeTts(["zh_fleurs_f01", "zh_meet_f03"])
++        try:
++            self.assertEqual(self.run_seed(fake, "--json"), 0)
++            self.assertEqual(fake.posted, [])
++        finally:
++            fake.close()
++
++    def test_only_missing_voice_is_registered_and_retired_stays_out(self):
++        fake = FakeTts(["zh_meet_f03"])
++        try:
++            self.assertEqual(self.run_seed(fake), 0)
++            self.assertEqual(fake.posted, ["zh_fleurs_f01"])
++            self.assertNotIn("zh_female_ref1", fake.voices)
++        finally:
++            fake.close()
++
++    def test_include_retired_restores_retired_voice(self):
++        fake = FakeTts(["zh_meet_f03", "zh_fleurs_f01"])
++        try:
++            self.assertEqual(self.run_seed(fake, "--include-retired"), 0)
++            self.assertEqual(fake.posted, ["zh_female_ref1"])
++        finally:
++            fake.close()
++
++    def test_missing_default_voice_fails(self):
++        fake = FakeTts(["zh_fleurs_f01"])
++        try:
++            # zh_meet_f03 的参考音故意不可用：改名让脚本无法补齐，默认音色仍缺失
++            (self.tmp / "user" / "zh_meet_f03.wav").rename(self.tmp / "user" / "gone.wav")
++            self.assertEqual(self.run_seed(fake), 1)
++            self.assertEqual(fake.posted, [])
++        finally:
++            fake.close()
++
++    def test_vllm_error_envelope_is_a_failure(self):
++        fake = FakeTts(["zh_meet_f03"])
++        bad = self.tmp / "refs" / "zh_fleurs_f01.wav"
++        bad.rename(self.tmp / "refs" / "bad_voice.wav")
++        payload = json.loads((self.tmp / "seeds.json").read_text(encoding="utf-8"))
++        payload["voices"][0]["name"] = "bad_voice"
++        payload["voices"][0]["ref_wav"] = "refs/bad_voice.wav"
++        (self.tmp / "seeds.json").write_text(json.dumps(payload), encoding="utf-8")
++        try:
++            self.assertEqual(self.run_seed(fake), 1)
++            self.assertEqual(fake.posted, ["bad_voice"])
++            self.assertNotIn("bad_voice", fake.voices)
++        finally:
++            fake.close()
++
++    def test_dry_run_never_posts_and_judges_the_plan(self):
++        fake = FakeTts(["zh_meet_f03"])
++        try:
++            # zh_fleurs_f01 缺失但参考音在：计划可以补齐，dry-run 返回 0 且不发请求
++            self.assertEqual(self.run_seed(fake, "--dry-run"), 0)
++            self.assertEqual(fake.posted, [])
++            self.assertNotIn("zh_fleurs_f01", fake.voices)
++        finally:
++            fake.close()
++
++    def test_dry_run_fails_when_reference_audio_is_gone(self):
++        fake = FakeTts(["zh_meet_f03"])
++        (self.tmp / "refs" / "zh_fleurs_f01.wav").unlink()
++        try:
++            self.assertEqual(self.run_seed(fake, "--dry-run"), 1)
++            self.assertEqual(fake.posted, [])
++        finally:
++            fake.close()
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_settings_features.py b/tests/test_settings_features.py
+index 0409d34..12849a3 100644
+--- a/tests/test_settings_features.py
++++ b/tests/test_settings_features.py
+@@ -71,7 +71,12 @@ VERSION_TEXT = "test-build-20261204"
+ def settings_routes(status=None, config=None, version=VERSION_TEXT):
+     return [
+         ("**/api/admin/config", json_route(config or CONFIG)),
++        ("**/api/admin/profiles", json_route({"code": 0, "data": {
++            "profiles": [], "active": None, "token": "test-token"}})),
+         ("**/api/host/status", json_route(status or STATUS_OK)),
++        # TTS 面板初始化时会读会议默认音色；设置页测试同样给假数据，保持不碰生产
++        ("**/api/host/voices", json_route({"code": 0, "data": {
++            "voices": [], "uploaded_voices": [], "default": "", "tts_server": ""}})),
+         ("**/VERSION", text_route(version)),
+     ]
+ 
+diff --git a/web/manage.html b/web/manage.html
+index 0835cd5..c3171ee 100644
+--- a/web/manage.html
++++ b/web/manage.html
+@@ -497,6 +497,9 @@
+         .tts-tag.is-seed { color: #92400E; background: #FFFBEB; border-color: #FDE68A; }
+         .tts-tag.is-clone { color: #3F3F46; background: #F4F4F5; border-color: #E4E4E7; }
+         .tts-tag.is-curated { color: #6D28D9; background: #F5F3FF; border-color: #DDD6FE; }
++        .tts-tag.is-default { color: #FFFFFF; background: var(--red, #D7001B); border-color: var(--red, #D7001B); }
++        .tts-default-hint strong { color: var(--ink, #18181B); font-weight: 650; }
++        .tts-default-hint code { font-size: 11px; }
+         .tts-tag.is-female { color: #B00016; background: #FEF2F2; border-color: #F0C9CD; }
+         .tts-tag.is-male { color: #3730A3; background: #EEF2FF; border-color: #C7D2FE; }
+         .voice-desc {
+@@ -1917,6 +1920,12 @@
+             border-color: var(--ok-border) !important;
+             color: var(--ok-ink) !important;
+         }
++        html[data-theme] .tts-tag.is-default {
++            background: var(--red-fill) !important;
++            border-color: var(--red-fill) !important;
++            color: var(--on-red) !important;
++        }
++        html[data-theme] .tts-default-hint strong { color: var(--text-1) !important; }
+         html[data-theme] .tts-tag.is-curated {
+             background: var(--surface-3) !important;
+             border-color: var(--border) !important;
+@@ -2176,6 +2185,7 @@
+                     <div class="tts-conn-hint">
+                         <span class="tts-server-kind" id="ttsServerKind"><i class="bi bi-cloud-fill"></i> 未连接</span>
+                         <span class="param-hint">8002 可上传 / 克隆；8010 商汤适配器只能使用固定音色。</span>
++                        <span class="param-hint tts-default-hint" id="defaultVoiceHint" hidden></span>
+                     </div>
+                 </div>
+             </div>
+@@ -3518,6 +3528,7 @@
+             let voiceFilter = 'all';
+             let voiceSearchTerm = '';
+             let voiceListExpanded = false;
++            let currentDefaultVoice = '';
+             let previewAudio = null;
+             let previewPlayingName = '';
+             const previewCache = new Map();
+@@ -3647,6 +3658,36 @@
+                 }
+             }
+ 
++            // 会议实际使用的默认音色来自服务端 config.yaml 的 REF_FILE，/api/host/voices 会把它带回来。
++            // 只用来打「会议默认」标签和生成提示；拿不到不影响音色库本身。
++            async function loadDefaultVoice() {
++                let def = '';
++                try {
++                    const resp = await fetch('/api/host/voices', { cache: 'no-store' });
++                    const payload = await resp.json().catch(() => ({}));
++                    def = String((payload && payload.data && payload.data.default) || '').trim();
++                } catch (e) {
++                    return;
++                }
++                const changed = def !== currentDefaultVoice;
++                currentDefaultVoice = def;
++                const hint = document.getElementById('defaultVoiceHint');
++                if (hint) {
++                    if (!def) {
++                        hint.hidden = true;
++                    } else {
++                        const item = currentVoiceItems.find(voice => voice.name.toLowerCase() === def.toLowerCase());
++                        hint.innerHTML = `会议默认音色：<strong>${escapeHtml(item ? item.label : def)}</strong> <code>${escapeHtml(def)}</code>`
++                            + (item ? '' : '（不在当前音色库中：请检查 config.yaml 的 REF_FILE 或切换服务器）');
++                        hint.hidden = false;
++                    }
++                }
++                if (changed && currentVoices && currentVoiceItems.length) {
++                    renderVoiceList(currentVoices);
++                    populateVoiceSelect(currentVoices);
++                }
++            }
++
+             // ==================== Server Config ====================
+             function saveConfig() {
+                 const config = {
+@@ -3711,6 +3752,7 @@
+                     renderVoiceList(data);
+                     populateVoiceSelect(data);
+                     setServerStatus(true);
++                    loadDefaultVoice();
+                     const items = currentVoiceItems || [];
+                     if (isSenseTimeServer(baseUrl)) {
+                         showToast(`<i class="bi bi-check-circle me-1"></i>连接成功！商汤固定音色 ${items.length} 个（不支持克隆 / 上传）`, 'success');
+@@ -3748,6 +3790,7 @@
+                     renderVoiceList(data);
+                     populateVoiceSelect(data);
+                     setServerStatus(true);
++                    loadDefaultVoice();
+ 
+                     const total = (currentVoiceItems || []).length;
+                     if (!opts.silent) {
+@@ -3793,7 +3836,8 @@
+                     const consent = String(voice.consent || '').toLowerCase();
+                     const isCurated = consent.includes('fleurs') || consent.includes('aishell');
+                     const isSeed = consent.startsWith('consent_seed_') && !isCurated;
+-                    const label = cleanVoiceLabel(desc || (sense && sense.label), name);
++                    const parts = desc.split(/[·|｜]/).map(part => part.trim()).filter(Boolean);
++                    const label = cleanVoiceLabel(parts[0] || (sense && sense.label), name);
+                     const gender = inferVoiceGender(`${desc} ${name}`) || (sense && sense.gender) || '';
+                     const kind = isCurated ? 'curated' : (isSeed ? 'seed' : 'clone');
+                     const kindLabel = isCurated ? '精选' : (isSeed ? '种子' : '克隆');
+@@ -3803,11 +3847,31 @@
+                     if (gender === 'female') tags.push({ text: '女声', cls: 'is-female' });
+                     if (gender === 'male') tags.push({ text: '男声', cls: 'is-male' });
+                     items.push({
+-                        name, label, desc, refText, createdAt, kind, kindLabel, tags, gender,
++                        name, label, detail: parts.slice(1).join(' · '),
++                        desc, refText, createdAt, kind, kindLabel, tags, gender,
+                         searchText: `${name} ${label} ${desc} ${refText} ${kindLabel}`.toLowerCase(),
+                     });
+                 }
+ 
++                // 多个音色共用同一段描述前缀（如「Spark 音频 · 哪吒 / 马云 …」）时前缀没有区分度：
++                // 改用后半段做名称，前缀放到描述位。「参考 / 音频 / 样本」这类泛称同样不适合做名称。
++                const prefixCount = {};
++                for (const item of items) {
++                    const key = String(item.desc || '').split(/[·|｜]/)[0].trim().toLowerCase();
++                    if (key) prefixCount[key] = (prefixCount[key] || 0) + 1;
++                }
++                for (const item of items) {
++                    const parts = String(item.desc || '').split(/[·|｜]/).map(part => part.trim()).filter(Boolean);
++                    if (parts.length < 2) continue;
++                    const first = parts[0];
++                    const second = parts[1];
++                    if ((prefixCount[first.toLowerCase()] || 0) > 1 || /参考|音频|样本/.test(first)) {
++                        item.label = cleanVoiceLabel(second, item.name);
++                        item.detail = first;
++                    }
++                    item.searchText = `${item.name} ${item.label} ${item.desc} ${item.refText} ${item.kindLabel}`.toLowerCase();
++                }
++
+                 for (const name of presets) {
+                     const sense = SENSETIME_VOICE_META[name.toLowerCase()];
+                     const label = (sense && sense.label) || cleanVoiceLabel('', name);
+@@ -3817,7 +3881,7 @@
+                     if (gender === 'female') tags.push({ text: '女声', cls: 'is-female' });
+                     if (gender === 'male') tags.push({ text: '男声', cls: 'is-male' });
+                     items.push({
+-                        name, label, desc, refText: '', createdAt: 0, kind: 'preset', kindLabel: '预设',
++                        name, label, detail: desc, desc, refText: '', createdAt: 0, kind: 'preset', kindLabel: '预设',
+                         tags, gender,
+                         searchText: `${name} ${label} ${desc} 预设`.toLowerCase(),
+                     });
+@@ -3917,10 +3981,14 @@
+             }
+ 
+             function voiceTagsHtml(item) {
+-                return item.tags.map(tag => `<span class="tts-tag ${tag.cls}">${escapeHtml(tag.text)}</span>`).join('');
++                const isDefault = !!currentDefaultVoice
++                    && item.name.toLowerCase() === currentDefaultVoice.toLowerCase();
++                const tags = isDefault ? [{ text: '会议默认', cls: 'is-default' }].concat(item.tags) : item.tags;
++                return tags.map(tag => `<span class="tts-tag ${tag.cls}">${escapeHtml(tag.text)}</span>`).join('');
+             }
+ 
+             function voiceDetailText(item) {
++                if (typeof item.detail === 'string') return item.detail;
+                 const desc = String(item.desc || '').trim();
+                 const label = String(item.label || '').trim();
+                 if (!desc) return '';
+@@ -4093,8 +4161,14 @@
+                     return;
+                 }
+                 const item = currentVoiceItems.find(voice => voice.name.toLowerCase() === name.toLowerCase());
+-                if (item && item.kind === 'curated') {
+-                    if (!confirm(`「${item.label}」来自真实录音参考，合成延迟可能高于默认种子女声。确定设为本场会议的主持音色？`)) return;
++                const isDefault = !!currentDefaultVoice
++                    && item && item.name.toLowerCase() === currentDefaultVoice.toLowerCase();
++                if (item && item.kind === 'curated' && !isDefault) {
++                    const fallback = currentVoiceItems.find(
++                        voice => voice.name.toLowerCase() === currentDefaultVoice.toLowerCase()
++                    );
++                    const defaultLabel = fallback ? fallback.label : (currentDefaultVoice || '服务端默认音色');
++                    if (!confirm(`「${item.label}」来自真实录音参考，合成延迟可能高于当前默认「${defaultLabel}」。确定设为本场会议的主持音色？`)) return;
+                 }
+                 try {
+                     localStorage.setItem('kunyu_host_voice_v1', name);

@@ -2,12 +2,14 @@
 import asyncio
 import json
 import os
+import tempfile
 import time
 import uuid
 from datetime import datetime
 from functools import wraps
 from pathlib import Path
 
+import aiohttp
 from aiohttp import web
 
 from host.runner import devices, runner, latest_minutes_path, MINUTES_DIR, LIVE_STATES
@@ -16,6 +18,9 @@ from server.session_manager import session_manager
 from utils.logger import logger
 
 TMP_DIR = Path(os.getenv("HOST_TMP_DIR", "meeting_host/tmp"))
+ASR_URL = (os.environ.get("HOST_ASR_URL") or "http://127.0.0.1:18800").rstrip("/")
+MAX_TRANSCRIBE_BYTES = 10 * 1024 * 1024
+VOICE_AB_DIR = Path(os.getenv("VOICE_AB_DIR", "data/voice_ab"))
 _lifecycle_lock = web.AppKey("host_lifecycle_lock", asyncio.Lock)
 
 
@@ -53,6 +58,13 @@ async def start(request):
         raise
     except Exception:
         return web.json_response({"code": "invalid", "message": "invalid JSON"}, status=400)
+    event = params.get("event")
+    if event is not None and not isinstance(event, dict):
+        return web.json_response({"code": "invalid", "message": "event must be an object"}, status=400)
+    try:
+        start_at = int(params.get("start_at") or 0)
+    except (TypeError, ValueError):
+        return web.json_response({"code": "invalid", "message": "start_at must be an integer"}, status=400)
     brain = runner.brain
     old = brain.sessionid if brain else None
     was_live = bool(brain and brain.state in LIVE_STATES)
@@ -66,6 +78,8 @@ async def start(request):
             params.get("device"),
             params.get("meeting_id"),
             capture=params.get("capture") or "server",
+            event=event,
+            start_at=start_at,
         )
     except ValueError as e:
         return web.json_response({"code": "invalid", "message": str(e)}, status=400)
@@ -157,36 +171,84 @@ _audio_ws_owner = {"ws": None}
 async def audio_ws(request):
     ws = web.WebSocketResponse(heartbeat=30)
     await ws.prepare(request)
-    if runner.capture != "browser":
-        await ws.send_json({"code": -1, "msg": "当前会议不是浏览器采集模式"})
+    if runner.capture not in ("browser", "app"):
+        await ws.send_json({"code": -1, "msg": "当前会议不是浏览器/外挂采集模式"})
+        await ws.close()
+        return ws
+    # 来源校验：外挂采集必须显式带 ?source=app（或 X-Capture-Source: app），
+    # 防止 capture=app 时浏览器页误连；浏览器模式保持原来的“无参数即浏览器”
+    # 兼容行为，只拒绝明确声明为外挂的来源。
+    requested_source = (request.query.get("source")
+                        or request.headers.get("X-Capture-Source") or "")
+    requested_source = str(requested_source).strip().lower()
+    if runner.capture == "app" and requested_source != "app":
+        await ws.send_json({"code": -1, "msg": "外挂采集来源校验失败：请使用 source=app"})
+        await ws.close()
+        return ws
+    if runner.capture == "browser" and requested_source not in ("", "browser"):
+        await ws.send_json({"code": -1, "msg": "当前会议是浏览器采集模式，不接受该采集来源"})
         await ws.close()
         return ws
     if not runner.brain or runner.brain.state not in LIVE_STATES:
         await ws.send_json({"code": -1, "msg": "会议未开始"})
         await ws.close()
         return ws
+    source = runner.source
+    if not source or not getattr(source, "requires_connection", False):
+        await ws.send_json({"code": -1, "msg": "采集收音源不可用，请重新开始听会"})
+        await ws.close()
+        return ws
     prev = _audio_ws_owner.get("ws")
+    # 先更新所有者，旧连接关闭时才不会误清新连接的状态。
+    _audio_ws_owner["ws"] = ws
     if prev is not None and prev is not ws:
         try:
             await prev.close(code=4001, message=b"another capture client took over")
         except Exception:
             pass
-    _audio_ws_owner["ws"] = ws
-    logger.info("[HOST] browser audio capture connected")
+    if _audio_ws_owner.get("ws") is ws:
+        # 新采集流必须重新收到 PCM，不能沿用旧流的连接标记或半帧。
+        runner.disconnect_pcm(source)
+    logger.info("[HOST] %s audio capture connected", runner.capture)
     try:
         async for msg in ws:
+            if _audio_ws_owner.get("ws") is not ws:
+                break
             if msg.type == web.WSMsgType.BINARY:
                 pcm = msg.data
                 if isinstance(pcm, (bytes, bytearray)):
-                    await asyncio.to_thread(runner.feed_pcm, bytes(pcm))
+                    if not await asyncio.to_thread(runner.feed_pcm, bytes(pcm), source):
+                        break
             elif msg.type == web.WSMsgType.TEXT:
                 if msg.data == "stop":
                     break
     finally:
         if _audio_ws_owner.get("ws") is ws:
             _audio_ws_owner["ws"] = None
-        logger.info("[HOST] browser audio capture disconnected")
+            runner.disconnect_pcm(source)
+        logger.info("[HOST] %s audio capture disconnected", runner.capture)
     return ws
+
+
+async def webrtc_stats(request):
+    """host.html 每 5 秒上报浏览器侧 WebRTC 链路统计，供后台监控页展示。"""
+    try:
+        params = await _json_object(request)
+    except web.HTTPRequestEntityTooLarge:
+        raise
+    except Exception:
+        return web.json_response({"code": "invalid", "message": "invalid JSON"}, status=400)
+    sessionid = str(params.get("sessionid") or "").strip()
+    if (len(sessionid) > 64 or not sessionid
+            or not all(c.isalnum() or c in "-_" for c in sessionid)):
+        return web.json_response({"code": "invalid", "message": "invalid sessionid"}, status=400)
+    try:
+        from server import webrtc_stats as stats_store
+        stats_store.record(sessionid, params)
+    except Exception as exc:
+        logger.warning("[HOST] webrtc stats record failed: %s", exc)
+        return web.json_response({"code": "internal", "message": "stats unavailable"}, status=500)
+    return web.json_response({"code": 0})
 
 
 @_serialize_lifecycle
@@ -300,14 +362,17 @@ async def minutes(request):
     # 指定文件优先：页面从纪要列表点进来时不再只拿“最新一份”
     file_name = request.query.get("file")
     meeting_id = request.query.get("meeting_id")
+    # 调用方是否显式提供了 meeting_id：显式提供但查不到时必须 404，
+    # 绝不能回退到“最新一份”，否则会跨会议泄漏纪要。
+    explicit_meeting_id = bool(str(meeting_id or "").strip())
     if file_name:
         if (Path(file_name).name != file_name or "\\" in file_name
                 or Path(file_name).suffix.lower() != ".md"):
             return web.json_response({"code": "invalid", "message": "invalid file"}, status=400)
     else:
-        if runner.brain and runner.brain.meeting_id:
+        if not explicit_meeting_id and runner.brain and runner.brain.meeting_id:
             meeting_id = runner.brain.meeting_id
-        if not meeting_id:
+        if not explicit_meeting_id and not meeting_id:
             # 服务重启后 brain 已清空：用库里最新一场会
             rows = await asyncio.to_thread(list_meetings, 1)
             if rows:
@@ -325,6 +390,12 @@ async def minutes(request):
         return web.Response(
             text=text, content_type="text/markdown",
             headers={"Cache-Control": "no-store"},
+        )
+    # 显式指定了 meeting_id 却查不到纪要：直接 404，不回退最新一份。
+    if explicit_meeting_id and not file_name:
+        return web.json_response(
+            {"code": "not_found", "message": "minutes not found"},
+            status=404, headers={"Cache-Control": "no-store"},
         )
     # 兼容改造前留下的 Markdown 文件
     path = None
@@ -347,11 +418,212 @@ async def minutes(request):
     )
 
 
+async def _to_16k_wav(src: Path, dst: Path) -> None:
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
+            "-ac", "1", "-ar", "16000", "-f", "wav", str(dst),
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+        )
+    except FileNotFoundError as exc:
+        raise ValueError("系统缺少 ffmpeg，无法识别音频") from exc
+    try:
+        _, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
+    except asyncio.TimeoutError:
+        proc.kill()
+        await proc.wait()
+        raise ValueError("音频转换超时")
+    if proc.returncode != 0:
+        lines = (stderr or b"").decode("utf-8", "ignore").strip().splitlines()
+        msg = lines[-1] if lines else "音频无法解码"
+        if "Invalid data" in msg or "Error opening" in msg or "could not" in msg.lower():
+            msg = "音频无法解码，请换 wav、mp3、flac 等常见格式"
+        raise ValueError(msg)
+
+
+async def transcribe(request):
+    """上传音频 -> 150 本地 SenseVoice 识别（替代浏览器 SpeechRecognition）。"""
+    try:
+        form = await request.post()
+    except Exception as e:
+        return web.json_response({"code": "invalid", "message": f"invalid form: {e}"}, status=400)
+    field = form.get("file") or form.get("audio_sample")
+    if not field or not hasattr(field, "file"):
+        return web.json_response({"code": "invalid", "message": "file is required"}, status=400)
+    filename = getattr(field, "filename", "") or "audio"
+    suffix = Path(filename).suffix.lower()
+    if suffix not in {".wav", ".mp3", ".flac", ".ogg", ".opus", ".m4a", ".mp4", ".webm", ".aac"}:
+        suffix = ".bin"
+    raw = await asyncio.to_thread(field.file.read)
+    if not raw:
+        return web.json_response({"code": "invalid", "message": "empty file"}, status=400)
+    if len(raw) > MAX_TRANSCRIBE_BYTES:
+        return web.json_response({"code": "invalid", "message": "audio file exceeds 10MB"}, status=400)
+    try:
+        with tempfile.TemporaryDirectory(prefix="kunyu-asr-") as td:
+            src = Path(td) / f"input{suffix}"
+            dst = Path(td) / "16k.wav"
+            await asyncio.to_thread(src.write_bytes, raw)
+            await _to_16k_wav(src, dst)
+            wav = await asyncio.to_thread(dst.read_bytes)
+    except ValueError as e:
+        return web.json_response({"code": "invalid", "message": str(e)}, status=400)
+    except Exception as e:  # noqa: BLE001
+        logger.exception("[ASR] local transcode failed")
+        return web.json_response({"code": "internal", "message": str(e)}, status=500)
+
+    payload = {}
+    try:
+        timeout = aiohttp.ClientTimeout(total=60)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            data = aiohttp.FormData()
+            data.add_field("file", wav, filename="utterance.wav", content_type="audio/wav")
+            async with session.post(f"{ASR_URL}/asr", data=data) as resp:
+                payload = await resp.json(content_type=None)
+                if resp.status != 200:
+                    msg = payload.get("detail") or payload.get("message") if isinstance(payload, dict) else None
+                    return web.json_response(
+                        {"code": "internal", "message": f"ASR HTTP {resp.status}: {msg or ''}"},
+                        status=502,
+                    )
+    except Exception as e:  # noqa: BLE001
+        logger.warning("[ASR] local ASR failed: %s", e)
+        return web.json_response({"code": "internal", "message": f"本地 ASR 不可用: {e}"}, status=502)
+
+    if not isinstance(payload, dict):
+        payload = {}
+    return web.json_response({
+        "code": 0,
+        "data": {
+            "text": str(payload.get("text") or "").strip(),
+            "audio_sec": payload.get("audio_sec"),
+            "infer_ms": payload.get("infer_ms"),
+        },
+    })
+
+
+def _read_voice_ab_manifest() -> dict:
+    path = VOICE_AB_DIR / "manifest.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except Exception as e:  # noqa: BLE001
+        logger.warning("[VOICE-AB] manifest read failed: %s", e)
+        return {}
+
+
+def _voice_ab_files(manifest: dict) -> set[str]:
+    names = set()
+    for sentence in manifest.get("sentences") or []:
+        files = sentence.get("files") if isinstance(sentence, dict) else None
+        if not isinstance(files, dict):
+            continue
+        for value in files.values():
+            if value:
+                names.add(str(value))
+    return names
+
+
+async def voice_ab_manifest(request):
+    manifest = await asyncio.to_thread(_read_voice_ab_manifest)
+    if not manifest:
+        manifest = {"voices": {}, "sentences": [], "missing": True}
+    return web.json_response(
+        {"code": 0, "data": manifest},
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+async def voice_ab_file(request):
+    name = request.match_info.get("name") or ""
+    if not name or "/" in name or "\\" in name or name in (".", ".."):
+        return web.json_response({"code": "invalid", "message": "invalid file"}, status=404)
+    manifest = await asyncio.to_thread(_read_voice_ab_manifest)
+    if name not in _voice_ab_files(manifest):
+        return web.json_response({"code": "invalid", "message": "file not found"}, status=404)
+    path = (VOICE_AB_DIR / name)
+    try:
+        path.resolve().relative_to(VOICE_AB_DIR.resolve())
+    except (ValueError, OSError):
+        return web.json_response({"code": "invalid", "message": "invalid file"}, status=404)
+    if not path.is_file():
+        return web.json_response({"code": "invalid", "message": "file not found"}, status=404)
+    return web.FileResponse(path, headers={"Cache-Control": "no-cache"})
+
+
+async def voices(request):
+    """音色库：把 TTS 服务器的已注册音色暴露给主持页。
+
+    主持页在打开画面前选择音色，/offer 会把 refaudio 传给 avatar session，
+    该会话的 OmniTTS 就用这个音色（不重启、不改 config.yaml）。TTS 不可达时
+    返回空列表 + message，页面回退到服务端默认音色。
+    """
+    opt = request.app.get("opt")
+    base = (getattr(opt, "TTS_SERVER", "") or os.environ.get("TTS_SERVER", "")).rstrip("/")
+    default = str(getattr(opt, "REF_FILE", "") or "")
+    data = {"voices": [], "uploaded_voices": [], "default": default, "tts_server": base}
+
+    if not base:
+        return web.json_response(
+            {"code": 0, "data": data, "message": "TTS_SERVER 未配置"},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    try:
+        timeout = aiohttp.ClientTimeout(total=5)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.get(f"{base}/v1/audio/voices") as resp:
+                if resp.status != 200:
+                    return web.json_response(
+                        {"code": 0, "data": data, "message": f"TTS 返回 HTTP {resp.status}"},
+                        headers={"Cache-Control": "no-store"},
+                    )
+                payload = await resp.json(content_type=None)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("[HOST] list voices failed: %s", e)
+        return web.json_response(
+            {"code": 0, "data": data, "message": f"音色库不可用: {e}"},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    if not isinstance(payload, dict):
+        payload = {}
+
+    names = []
+    for name in payload.get("voices") or []:
+        name = str(name).strip()
+        if name and name not in names:
+            names.append(name)
+    uploaded = []
+    for item in payload.get("uploaded_voices") or []:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name:
+            continue
+        if name not in names:
+            names.append(name)
+        uploaded.append(item)
+    data["voices"] = names
+    data["uploaded_voices"] = uploaded
+    return web.json_response(
+        {"code": 0, "data": data},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 def setup_host_routes(app):
     app[_lifecycle_lock] = asyncio.Lock()
+    app.router.add_get("/api/host/voices", voices)
+    app.router.add_get("/api/tts/ab", voice_ab_manifest)
+    app.router.add_get("/api/tts/ab/{name}", voice_ab_file)
+    app.router.add_post("/api/tts/transcribe", transcribe)
     app.router.add_post("/api/host/start", start)
     app.router.add_post("/api/host/stop", stop)
     app.router.add_get("/api/host/status", status)
+    app.router.add_post("/api/host/webrtc-stats", webrtc_stats)
     app.router.add_post("/api/host/rebind", rebind)
     app.router.add_post("/api/host/speak", speak)
     app.router.add_post("/api/host/interrupt", interrupt)

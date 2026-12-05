@@ -1,14 +1,15 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
     <meta charset="UTF-8">
+    <script src="/assets/theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Avatar Creator - LiveTalking</title>
     <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="/vendor/bootstrap-icons/bootstrap-icons.css">
     <style>
         :root {
-            --primary-gradient: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            --primary-gradient: linear-gradient(180deg, #E42535 0%, #C00D1E 100%);
             --glass-bg: rgba(255, 255, 255, 0.9);
             --card-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.15);
         }
@@ -55,7 +56,7 @@
 
         .card-header i {
             margin-right: 10px;
-            color: #667eea;
+            color: var(--kt-red-ink, #D7001B);
         }
 
         .card-body {
@@ -120,7 +121,66 @@
 
         .spin { animation: rotation 1s linear infinite; }
         @keyframes rotation { from { transform: rotate(0deg); } to { transform: rotate(359deg); } }
-    </style>
+
+        /* ========== 统一主题覆盖（深色为主，浅色保持红白灰） ========== */
+        html[data-theme] .btn-submit {
+            background: #D7001B;
+            border: 1px solid #D7001B;
+            color: #FFFFFF;
+            box-shadow: none;
+        }
+        html[data-theme] .btn-submit:hover {
+            background: #B00016;
+            border-color: #B00016;
+            color: #FFFFFF;
+        }
+        html[data-theme="dark"] .btn-submit {
+            background: linear-gradient(180deg, #E42535, #C00D1E) !important;
+            border: 1px solid rgba(255, 255, 255, .12) !important;
+            color: #FFFFFF !important;
+            box-shadow: 0 8px 22px -10px rgba(225, 29, 46, .65) !important;
+        }
+        html[data-theme="dark"] .btn-submit:hover {
+            background: linear-gradient(180deg, #F03444, #D21426) !important;
+            box-shadow: 0 10px 26px -10px rgba(225, 29, 46, .75) !important;
+        }
+
+        html[data-theme] .text-primary { color: var(--kt-red-ink, #B00016) !important; }
+        html[data-theme] a[data-bs-toggle="collapse"] { color: var(--kt-red-ink, #B00016) !important; }
+        html[data-theme] .btn-outline-primary { color: var(--kt-red-ink, #B00016) !important; border-color: var(--kt-red-line, #F3C4C8) !important; }
+
+        html[data-theme="dark"] .task-item { border-bottom-color: var(--kt-border-2) !important; }
+        html[data-theme="dark"] .param-group {
+            background: var(--kt-surface-2) !important;
+            border: 1px solid var(--kt-border-2);
+        }
+        html[data-theme="dark"] .refresh-spinner { color: var(--kt-text-4) !important; }
+        html[data-theme="dark"] .badge.bg-secondary {
+            background: var(--kt-surface-2) !important;
+            color: var(--kt-text-2) !important;
+            border: 1px solid var(--kt-border);
+        }
+
+        /* 状态徽标：深色可读配色 */
+        html[data-theme="dark"] .status-pending { background: rgba(251, 191, 36, .14) !important; color: #FBBF24 !important; }
+        html[data-theme="dark"] .status-running { background: var(--kt-red-soft) !important; color: var(--kt-red-ink) !important; }
+        html[data-theme="dark"] .status-completed { background: rgba(126, 226, 168, .12) !important; color: var(--kt-success) !important; }
+        html[data-theme="dark"] .status-failed { background: rgba(225, 29, 46, .18) !important; color: var(--kt-red-ink) !important; }
+        html[data-theme="dark"] .status-unknown { background: var(--kt-surface-2) !important; color: var(--kt-text-3) !important; }
+
+        html[data-theme] .progress { background: var(--kt-surface-3) !important; }
+        html[data-theme] .progress-bar { background-color: var(--kt-red) !important; color: #FFFFFF !important; }
+        html[data-theme="dark"] .progress-bar { background-color: var(--kt-red-bright) !important; }
+        html[data-theme="dark"] .alert-danger {
+            background: var(--kt-red-soft) !important;
+            border-color: var(--kt-red-line) !important;
+            color: var(--kt-red-ink) !important;
+        }
+        html[data-theme="dark"] .form-select {
+            background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23C9CCD2' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 4 4 4-4'/%3e%3c/svg%3e") !important;
+        }
+        </style>
+    <link rel="stylesheet" href="/assets/theme.css">
 </head>
 <body>
 

@@ -1,0 +1,61 @@
+"""Audio-first env parsing and video catch-up policy (no app imports)."""
+from __future__ import annotations
+
+import unittest
+
+from avatars.audio_first import (
+    AUDIO_STEP, VIDEO_STEP, AudioFirstSettings, frame_due_at, should_drop_due,
+)
+
+
+class SettingsTest(unittest.TestCase):
+    def test_default_is_old_path(self):
+        s = AudioFirstSettings.from_env({})
+        self.assertFalse(s.enabled)
+        self.assertEqual(s.video, "drop")
+        self.assertEqual(s.lookahead_sec, 0.25)
+        self.assertEqual(s.max_chunk_sec, 2.4)
+
+    def test_enabled_values(self):
+        s = AudioFirstSettings.from_env({
+            "REMOTE_RENDER_AUDIO_FIRST": "1",
+            "REMOTE_RENDER_AUDIO_FIRST_LOOKAHEAD": "0.3",
+            "REMOTE_RENDER_AUDIO_FIRST_VIDEO": "delay",
+            "REMOTE_RENDER_AUDIO_FIRST_MAX_CHUNK": "2.0",
+        })
+        self.assertTrue(s.enabled)
+        self.assertEqual(s.video, "delay")
+        self.assertAlmostEqual(s.lookahead_sec, 0.3)
+        self.assertAlmostEqual(s.max_chunk_sec, 2.0)
+
+    def test_off_values_and_bad_policy(self):
+        for value in ("0", "false", "off", "no", ""):
+            self.assertFalse(AudioFirstSettings.from_env({
+                "REMOTE_RENDER_AUDIO_FIRST": value}).enabled)
+        s = AudioFirstSettings.from_env({
+            "REMOTE_RENDER_AUDIO_FIRST": "1",
+            "REMOTE_RENDER_AUDIO_FIRST_VIDEO": "sideways",
+            "REMOTE_RENDER_AUDIO_FIRST_LOOKAHEAD": "bad",
+        })
+        self.assertEqual(s.video, "drop")
+        self.assertEqual(s.lookahead_sec, 0.25)
+
+
+class CatchUpTest(unittest.TestCase):
+    def test_drop_mode_skips_only_late_frames(self):
+        now = 1.0
+        self.assertTrue(should_drop_due(0.80, now, "drop"))
+        self.assertFalse(should_drop_due(0.97, now, "drop"))
+        self.assertFalse(should_drop_due(1.10, now, "drop"))
+        self.assertFalse(should_drop_due(0.80, now, "delay"))
+
+    def test_frame_due_time_is_relative_to_audio_clock(self):
+        self.assertEqual(frame_due_at(None, 0, 5, 2.0), 2.0)
+        due0 = frame_due_at(2.0, 10, 0, 2.0)
+        due1 = frame_due_at(2.0, 10, 1, 2.0)
+        self.assertAlmostEqual(due0, 2.0 + 10 * AUDIO_STEP)
+        self.assertAlmostEqual(due1 - due0, VIDEO_STEP)
+
+
+if __name__ == "__main__":
+    unittest.main()

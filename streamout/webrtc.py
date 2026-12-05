@@ -28,9 +28,10 @@ class WebRTCOutput(BaseOutput):
         if self._player:
             self._player.push_video(frame)
 
-    def push_audio_frame(self, frame, eventpoint=None) -> None:
+    def push_audio_frame(self, frame, eventpoint=None):
         if self._player:
-            self._player.push_audio(frame, eventpoint)
+            return self._player.push_audio(frame, eventpoint)
+        return False
 
 
 
@@ -38,6 +39,37 @@ class WebRTCOutput(BaseOutput):
         if self._player and hasattr(self._player, 'get_buffer_size'):
             return self._player.get_buffer_size()
         return 0
+
+    # 停顿探针接口：只有 WebRTC 输出（HumanPlayer）能真正 duck/报播报能量；
+    # 其它 transport 没有这些方法，HostRunner 会按“duck 不可用”退回。
+    def duck(self, ms) -> bool:
+        player = self._player
+        if player is None:
+            return False
+        duck = getattr(player, 'duck', None)
+        if not callable(duck):
+            return False
+        try:
+            return bool(duck(ms))
+        except Exception:
+            logger.exception("[OUTPUT] duck failed:")
+            return False
+
+    def playback_level(self):
+        player = self._player
+        if player is None:
+            return None
+        level = getattr(player, 'playback_level', None)
+        if not callable(level):
+            return None
+        try:
+            return level()
+        except Exception:
+            return None
+
+    def flush_pending(self) -> None:
+        if self._player:
+            self._player.flush_pending()
 
     def stop(self) -> None:
         pass

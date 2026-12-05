@@ -379,7 +379,11 @@ def build_item(raw, turns_by_id, agenda_item=None, now=None):
             source_texts.append(turn.get("text") or "")
     owner = resolve_owner(raw.get("owner") or raw.get("assignee"), source_texts)
     due, due_iso, due_unparsed = parse_due(raw.get("due") or raw.get("deadline"), now=now)
-    agenda = agenda_item or {}
+    agenda = agenda_item
+    if not agenda:
+        first = turns_by_id.get(str(evidence[0].get("turn_id"))) or {}
+        agenda = {"index": first.get("agenda_index", 0),
+                  "title": first.get("agenda_title", "")}
     stamp = (now or datetime.now()).isoformat(timespec="seconds")
     dedup = make_dedup_key(item_type, owner, text)
     return {

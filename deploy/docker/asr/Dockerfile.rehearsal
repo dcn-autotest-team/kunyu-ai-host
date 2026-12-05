@@ -1,0 +1,11 @@
+ARG ASR_BASE_IMAGE=quay.io/ascend/vllm-omni:v0.20.0
+FROM ${ASR_BASE_IMAGE}
+ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
+RUN apt-get update && apt-get install -y --no-install-recommends libsndfile1 ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /opt/kunyu-asr
+COPY deploy/docker/asr/requirements.rehearsal.txt /opt/kunyu-asr/requirements.txt
+RUN pip install --no-cache-dir -r /opt/kunyu-asr/requirements.txt
+COPY deploy/docker/asr/server.py /opt/kunyu-asr/server.py
+EXPOSE 18000
+CMD ["python", "server.py"]

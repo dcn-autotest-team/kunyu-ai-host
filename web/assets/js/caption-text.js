@@ -1,0 +1,205 @@
+/**
+ * 字幕文本引擎（host.html / index.html 共用）
+ *
+ * 字幕是“念出来的话”，不是 Markdown 文档：LLM 自由问答会返回标题、列表、
+ * 分隔线、粗体标记、emoji，直接上屏会出现 "#"、"-"、"**" 和表情符号。
+ * 这里统一转成纯文本，并按直播字幕习惯折成有限行（默认 2 行 × 24 字）。
+ *
+ * 纯函数，无 DOM 依赖；浏览器挂到 window.KunyuCaption，Node 走 module.exports。
+ */
+(function (root, factory) {
+    if (typeof module === 'object' && module.exports) module.exports = factory();
+    else root.KunyuCaption = factory();
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+    'use strict';
+
+    // 行首/行尾禁则：这些标点不能出现在行首；开引号/括号不能留在行尾。
+    var CLOSING = '，。！？；：、）》」』”’…—·';
+    var OPENING = '（《「『“‘';
+    var CJK_RE = /[\u2E80-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6]/;
+    var LATIN_RE = /[A-Za-z0-9]/;
+    var WORD_RE = /[-_.%+/#@'’:&]/;
+
+    // 去掉 Markdown/emoji/多余空白，只留下可朗读、可阅读的正文。
+    function toPlain(text) {
+        var s = String(text == null ? '' : text);
+        s = s.replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '');
+        // 图片/链接保留可见文本
+        s = s.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1');
+        s = s.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+        // 代码块整段丢弃（含未闭合的流式片段）；行内代码保留可见文本
+        s = s.replace(/```[^\n]*\n?[\s\S]*?(?:\n```|$)/g, ' ');
+        s = s.replace(/`([^`]+)`/g, '$1');
+        s = s.replace(/~~([^~]+)~~/g, '$1');
+        // 粗体/斜体标记
+        s = s.replace(/\*\*([^*]+)\*\*/g, '$1');
+        s = s.replace(/__([^_]+)__/g, '$1');
+        s = s.replace(/\*/g, '');
+        // 中文正文里的成对半角引号改成全角引号（字幕排版惯例）
+        s = s.replace(/"([^"\n]{1,60})"/g, '“$1”');
+        // 标题行保留文字并改为“标题：”，字幕里不能只剩裸标题
+        s = s.replace(/(^|\n)[ \t]*#{1,6}[ \t]+([^\n]+)/g, function (m, lead, title) {
+            title = title.replace(/[ \t]+$/, '');
+            return lead + title + (/[，。！？；：、]$/.test(title) ? '' : '：');
+        });
+        // 标题 / 引用 / 列表 / 分隔线
+        s = s.replace(/(^|\n)[ \t]*#{1,6}[ \t]*/g, '$1');
+        s = s.replace(/(^|\n)[ \t]*>[ \t]*/g, '$1');
+        s = s.replace(/(^|\n)[ \t]*(?:[-+•·][ \t]+|\d{1,3}(?:[.)][ \t]+|、[ \t]*))/g, '$1');
+        s = s.replace(/(^|\n)[ \t]*(?:-{3,}|\*{3,}|_{3,})[ \t]*(?=\n|$)/g, '$1');
+        // 逐字显示可能刚好停在列表/标题标记中间：行尾只剩标记也去掉
+        s = s.replace(/(^|\n)[ \t]*(?:[-+*•·]|\d{1,3}[.)、]?|#{1,6}|>)[ \t]*$/g, '$1');
+        // 表格：分隔行丢弃，行首/行尾的 "|" 去掉，单元格之间用逗号
+        s = s.replace(/(^|\n)[ \t]*\|[ \t]*(?:[-: ]+\|)+[ \t]*\n/g, '$1');
+        s = s.replace(/(^|\n)[ \t]*\|/g, '$1');
+        s = s.replace(/[ \t]*\|[ \t]*(?=\n|$)/g, '');
+        s = s.replace(/[ \t]*\|[ \t]*/g, '，');
+        // 流程图/ASCII 图：纯框线行丢弃，混合行去掉框线、保留节点文字。
+        // 原文仍保留在 host_log/纪要里，这里只服务 lower-third 字幕。
+        s = s.replace(/(^|\n)[ \t]*[\u2500-\u257F\u2580-\u259F\u2190-\u21FF\u25A0-\u25FF|+\-=_/\\<>^v•·]+[ \t]*(?=\n|$)/g, '$1');
+        s = s.replace(/(^|\n)[ \t]*[\u2500-\u257F\u2580-\u259F\u2190-\u21FF\u25A0-\u25FF|]+[ \t]*/g, '$1');
+        s = s.replace(/[ \t]*[\u2500-\u257F\u2580-\u259F\u2190-\u21FF\u25A0-\u25FF|]+[ \t]*(?=\n|$)/g, '');
+        s = s.replace(/[\u2500-\u257F\u2580-\u259F\u2190-\u21FF\u25A0-\u25FF]/g, ' ');
+        // emoji / 图形符号（含 ZWJ 组合、肤色、国旗、键帽）
+        s = s.replace(/\p{Extended_Pictographic}\uFE0F?(?:\u200D\p{Extended_Pictographic}\uFE0F?)*/gu, '');
+        s = s.replace(/\p{Emoji_Modifier}/gu, '');
+        s = s.replace(/\p{Regional_Indicator}{2}/gu, '');
+        s = s.replace(/[\uFE0F\u200D\u20E3]/g, '');
+        // 空白归一：换行折成空格；中文整句换行改逗号，标点前后不留空格
+        s = s.replace(/\r\n?/g, '\n');
+        s = s.replace(/\u3000/g, ' ');
+        s = s.replace(/[ \t]*\n[ \t]*/g, function (m, offset, full) {
+            var before = full.slice(0, offset).replace(/[ \t]+$/, '');
+            var after = full.slice(offset + m.length).replace(/^[ \t]+/, '');
+            var prev = before.slice(-1);
+            var next = after.slice(0, 1);
+            if (!prev || !next) return '';
+            if (/[，。！？；：、,.!?;:）】》]/.test(prev)) {
+                return CJK_RE.test(next) ? '' : ' ';
+            }
+            if (CJK_RE.test(prev) && CJK_RE.test(next)) return '，';
+            return ' ';
+        });
+        s = s.replace(/([\u3400-\u9fff])[ \t]+([\u3400-\u9fff])/g, '$1$2');
+        s = s.replace(/([，。！？、；：])\s+([\u3400-\u9fff（《「『“‘])/g, '$1$2');
+        s = s.replace(/[ \t]+([，。！？、；：”』）】》])/g, '$1');
+        s = s.replace(/([（《「『“‘])[ \t]+/g, '$1');
+        s = s.replace(/[ \t]{2,}/g, ' ');
+        return s.trim();
+    }
+
+    // 把文本切成排版原子：中文逐字，英文/数字按词，标点单独。
+    function atomize(s) {
+        var atoms = [], i = 0, n = s.length;
+        while (i < n) {
+            var ch = s[i];
+            if (ch === ' ') {
+                while (i < n && s[i] === ' ') i++;
+                atoms.push({ t: ' ', w: 0.35 });
+                continue;
+            }
+            if (LATIN_RE.test(ch)) {
+                var j = i + 1;
+                while (j < n && (LATIN_RE.test(s[j]) || WORD_RE.test(s[j]))) j++;
+                atoms.push({ t: s.slice(i, j), w: (j - i) * 0.56 });
+                i = j;
+                continue;
+            }
+            atoms.push({ t: ch, w: CJK_RE.test(ch) ? 1 : 0.7 });
+            i++;
+        }
+        return atoms;
+    }
+
+    function charWidth(ch) {
+        if (CJK_RE.test(ch)) return 1;
+        if (ch === ' ') return 0.35;
+        return 0.7;
+    }
+
+    function isClosing(atom) {
+        return atom && atom.length === 1 && CLOSING.indexOf(atom) >= 0;
+    }
+
+    function tidyLines(lines) {
+        var out = [], i, j;
+        for (i = 0; i < lines.length; i++) {
+            var line = lines[i];
+            if (!line) continue;
+            // 行首禁止标点：粘回上一行（换行时标点被拆开的情况）
+            if (out.length && CLOSING.indexOf(line.charAt(0)) >= 0) {
+                out[out.length - 1] += line;
+                continue;
+            }
+            out.push(line);
+        }
+        // 行尾禁止开括号/开引号：挪到下一行开头
+        for (j = 0; j < out.length - 1; j++) {
+            var moved = '';
+            while (out[j] && OPENING.indexOf(out[j].slice(-1)) >= 0) {
+                moved = out[j].slice(-1) + moved;
+                out[j] = out[j].slice(0, -1);
+            }
+            if (moved) out[j + 1] = moved + out[j + 1];
+        }
+        return out.map(function (line) { return line.trim(); }).filter(Boolean);
+    }
+
+    /**
+     * 折行：优先在标点后断行，其次按宽度硬断；只保留最后 maxLines 行。
+     * 返回 { text, lines, truncated }，text 用 \n 连接，可直接给 pre-line 渲染。
+     */
+    function wrap(text, maxUnits, maxLines) {
+        var limit = Math.max(8, Number(maxUnits) || 24);
+        var keep = Math.max(1, Number(maxLines) || 2);
+        var plain = toPlain(text);
+        var atoms = atomize(plain);
+        var lines = [], cur = '', curW = 0;
+
+        function flush() {
+            var line = cur.trim();
+            cur = '';
+            curW = 0;
+            if (line) lines.push(line);
+        }
+
+        for (var i = 0; i < atoms.length; i++) {
+            var a = atoms[i];
+            var closes = isClosing(a.t);
+            if (curW + a.w > limit && cur && !closes) flush();
+            cur += a.t;
+            curW += a.w;
+            // 标点后且已过半行：优先断行；连续标点（如“）。”）留在同一行
+            if (closes && curW >= limit * 0.5) {
+                var next = atoms[i + 1];
+                if (next && !isClosing(next.t)) flush();
+            }
+        }
+        flush();
+
+        lines = tidyLines(lines);
+        var truncated = false;
+        if (lines.length > keep) {
+            lines = lines.slice(-keep);
+            truncated = true;
+        }
+        return {
+            text: lines.join('\n'),
+            lines: lines,
+            truncated: truncated,
+        };
+    }
+
+    // 判断一段文本是否以 Markdown 块级标记开头（标题/列表/引用/表格）。
+    // 流式分段拼接后标记可能落在句中，需要用换行恢复成独立行再清洗。
+    function startsBlock(text) {
+        return /^[ \t]*(?:#{1,6}|[-*+•·][ \t]|\d{1,3}(?:[.)][ \t]+|、)|\||>)/.test(String(text == null ? '' : text));
+    }
+
+    return {
+        toPlain: toPlain,
+        wrap: wrap,
+        startsBlock: startsBlock,
+        charWidth: charWidth,
+    };
+});

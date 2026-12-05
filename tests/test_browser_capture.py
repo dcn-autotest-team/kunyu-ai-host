@@ -41,6 +41,18 @@ class ClientAudioSourceTest(unittest.TestCase):
         src.feed_pcm(_pcm(FRAME_SAMPLES * 2))
         self.assertEqual(got, [])
 
+    def test_disconnect_discards_partial_frame_before_reconnect(self):
+        got = []
+        src = ClientAudioSource(got.append)
+        src.start()
+        src.feed_pcm(_pcm(FRAME_SAMPLES // 2))
+        src.disconnect()
+        self.assertFalse(src.connected)
+        src.feed_pcm(_pcm(FRAME_SAMPLES // 2))
+        self.assertEqual(got, [])
+        src.feed_pcm(_pcm(FRAME_SAMPLES // 2))
+        self.assertEqual(len(got), 1)
+
     def test_requires_connection_flag(self):
         src = ClientAudioSource(lambda _: None)
         self.assertTrue(src.requires_connection)

@@ -14,7 +14,13 @@ from pathlib import Path
 
 from aiohttp import web
 
-from host.kb import get_provider, list_providers, validate_meeting_id
+from host.kb import (
+    get_provider,
+    list_providers,
+    meeting_id_scope,
+    require_meeting_id,
+    validate_meeting_id,
+)
 from host.kb.answer import answer_with_kb
 from host.kb.local_pack import BuildInProgress, MAX_FILE_BYTES, SUPPORTED_EXT
 from host.minutes.store import log_kb_query, read_kb_queries
@@ -58,12 +64,19 @@ async def providers(request):
 
 
 async def status(request):
+    raw_meeting_id = request.query.get("meeting_id")
     try:
-        meeting_id = validate_meeting_id(request.query.get("meeting_id"))
+        meeting_id = meeting_id_scope(raw_meeting_id)
     except ValueError as exc:
         return _json_error(exc)
+    implicit_default = not str(raw_meeting_id or "").strip()
     try:
         data = await asyncio.to_thread(_provider(request).status, meeting_id)
+        if isinstance(data, dict) and implicit_default:
+            # Never silently read the shared scope: tag it so callers know.
+            data = dict(data)
+            data["shared"] = True
+            data.setdefault("meeting_id", "default")
         return web.json_response({"code": 0, "data": data})
     except Exception as exc:
         logger.exception("[KB] status failed:")
@@ -78,7 +91,7 @@ async def upload(request):
     except Exception as exc:
         return _json_error(exc)
     try:
-        meeting_id = validate_meeting_id(form.get("meeting_id"))
+        meeting_id = require_meeting_id(form.get("meeting_id"))
     except ValueError as exc:
         return _json_error(exc)
     provider = _provider(request)
@@ -144,7 +157,7 @@ async def manual(request):
     if not isinstance(params, dict):
         return _json_error("invalid JSON")
     try:
-        meeting_id = validate_meeting_id(params.get("meeting_id"))
+        meeting_id = require_meeting_id(params.get("meeting_id"))
     except ValueError as exc:
         return _json_error(exc)
     text = str(params.get("text") or "").strip()
@@ -170,7 +183,7 @@ async def rebuild(request):
     if not isinstance(params, dict):
         return _json_error("invalid JSON")
     try:
-        meeting_id = validate_meeting_id(params.get("meeting_id"))
+        meeting_id = require_meeting_id(params.get("meeting_id"))
     except ValueError as exc:
         return _json_error(exc)
     provider = _provider(request)
@@ -271,7 +284,7 @@ async def ask(request):
     if not isinstance(params, dict):
         return _json_error("invalid JSON")
     try:
-        meeting_id = validate_meeting_id(params.get("meeting_id"))
+        meeting_id = require_meeting_id(params.get("meeting_id"))
     except ValueError as exc:
         return _json_error(exc)
     question = str(params.get("question") or "").strip()
@@ -319,7 +332,7 @@ async def ask(request):
 
 async def chunk(request):
     try:
-        meeting_id = validate_meeting_id(request.query.get("meeting_id"))
+        meeting_id = require_meeting_id(request.query.get("meeting_id"))
     except ValueError as exc:
         return _json_error(exc)
     chunk_id = str(request.query.get("id") or "").strip()
@@ -336,7 +349,7 @@ async def chunk(request):
 
 async def metrics(request):
     try:
-        meeting_id = validate_meeting_id(request.query.get("meeting_id"))
+        meeting_id = require_meeting_id(request.query.get("meeting_id"))
     except ValueError as exc:
         return _json_error(exc)
     rows = _read_queries(meeting_id)

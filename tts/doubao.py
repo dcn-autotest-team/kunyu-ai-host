@@ -9,7 +9,7 @@ import requests
 from typing import Iterator
 
 from utils.logger import logger
-from .base_tts import BaseTTS, State
+from .base_tts import BaseTTS, State, caption_text
 from registry import register
 
 # 火山引擎豆包语音合成 - HTTP Chunked 单向流式合成接口
@@ -162,7 +162,7 @@ class DoubaoTTS(BaseTTS):
             while total - idx >= self.chunk and self.state == State.RUNNING:
                 eventpoint = {}
                 if first:
-                    eventpoint = {"status": "start", "text": text}
+                    eventpoint = {"status": "start", "text": caption_text(text, textevent)}
                     first = False
                 eventpoint.update(**textevent)
                 self.parent.put_audio_frame(
@@ -173,7 +173,7 @@ class DoubaoTTS(BaseTTS):
             last_stream = stream[idx:]  # 不足一 chunk 的留到下次
 
         # ── 发送结束标记 ──
-        eventpoint = {"status": "end", "text": text}
+        eventpoint = {"status": "end", "text": caption_text(text, textevent)}
         eventpoint.update(**textevent)
         self.parent.put_audio_frame(
             np.zeros(self.chunk, dtype=np.float32), eventpoint

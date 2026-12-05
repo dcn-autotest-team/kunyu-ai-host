@@ -1,5 +1,6 @@
 """Structured minutes: evidence/owner/due validation, dedup, conflicts, fallback."""
 import json
+import os
 import tempfile
 import threading
 import time
@@ -9,6 +10,29 @@ from unittest import mock
 
 from host.brain import MeetingHost
 from host.minutes.engine import MinutesEngine
+
+# optimization_gate 测试会 import scripts.bench_baseline，后者在 import 时
+# load_dotenv(.env)，把 150 生产用的 long-batch 参数带进本模块测试。这里显式
+# 清掉，保证单测验证的是普通（非 long-batch）路径；模块结束后恢复。
+_LONG_BATCH_ENV = (
+    "HOST_MINUTES_LONG_BATCH",
+    "HOST_MINUTES_LONG_BATCH_TURNS",
+    "HOST_MINUTES_LONG_BATCH_SECONDS",
+    "HOST_MINUTES_LONG_MAX_CHARS",
+    "HOST_MINUTES_LONG_MIN_CALL_TURNS",
+)
+_SAVED_ENV = {}
+
+
+def setUpModule():
+    for key in _LONG_BATCH_ENV:
+        if key in os.environ:
+            _SAVED_ENV[key] = os.environ.pop(key)
+
+
+def tearDownModule():
+    for key, value in _SAVED_ENV.items():
+        os.environ[key] = value
 
 
 def _payload(items):

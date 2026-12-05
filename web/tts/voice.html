@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 
 <head>
     <meta charset="UTF-8">
+    <script src="/assets/theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>音色管理 - 会议主持数字人</title>
     <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
@@ -355,6 +356,70 @@
         </style>
     <link rel="icon" href="/assets/kutai-logo.png">
     <link rel="stylesheet" href="/assets/brand.css">
+    <style>
+        /* 统一主题：深色覆盖（brand.css 之后、theme.css 之前） */
+        html[data-theme="dark"] .kt-nav-title { color: var(--kt-text-1) !important; }
+        html[data-theme="dark"] .navbar .text-white-50:hover { color: var(--kt-red-ink) !important; }
+        html[data-theme="dark"] .card-body a,
+        html[data-theme="dark"] .text-danger,
+        html[data-theme="dark"] .text-primary { color: var(--kt-red-ink) !important; }
+        html[data-theme="dark"] .text-success,
+        html[data-theme="dark"] .text-warning { color: var(--kt-success) !important; }
+        html[data-theme="dark"] .badge-preset,
+        html[data-theme="dark"] .badge-uploaded {
+            background: var(--kt-surface-2) !important;
+            color: var(--kt-text-2) !important;
+            border: 1px solid var(--kt-border) !important;
+        }
+        html[data-theme="dark"] .param-hint { color: var(--kt-text-4); }
+        html[data-theme="dark"] .voice-list-container { border-color: var(--kt-border); }
+        html[data-theme="dark"] .voice-table th {
+            color: var(--kt-text-3) !important;
+            border-bottom: 1px solid var(--kt-border) !important;
+        }
+        html[data-theme="dark"] .voice-table td {
+            color: var(--kt-text-1) !important;
+            border-bottom: 1px solid var(--kt-border) !important;
+        }
+        html[data-theme="dark"] .voice-table tbody tr:hover { background: transparent !important; }
+        html[data-theme="dark"] .custom-toast {
+            background: var(--kt-surface-solid) !important;
+            border: 1px solid var(--kt-border) !important;
+            color: var(--kt-text-1) !important;
+            box-shadow: var(--kt-shadow-pop);
+        }
+        html[data-theme="dark"] .custom-toast.success {
+            background: var(--kt-surface-solid) !important;
+            border-color: rgba(126, 226, 168, .45) !important;
+            color: var(--kt-success) !important;
+        }
+        html[data-theme="dark"] .custom-toast.error {
+            background: var(--kt-red-soft) !important;
+            border-color: var(--kt-red-line) !important;
+            color: var(--kt-red-ink) !important;
+        }
+        html[data-theme="dark"] .custom-toast.info {
+            background: var(--kt-surface-solid) !important;
+            border-color: var(--kt-border) !important;
+            color: var(--kt-text-1) !important;
+        }
+        html[data-theme] .spinner-border.text-primary { color: var(--kt-red-bright) !important; }
+        html[data-theme] .input-group-text {
+            background: var(--kt-surface-2) !important;
+            border-color: var(--kt-border) !important;
+            color: var(--kt-text-2) !important;
+        }
+        html[data-theme] .form-check-input {
+            background-color: var(--kt-input-bg) !important;
+            border-color: var(--kt-border) !important;
+        }
+        html[data-theme] .form-check-input:checked {
+            background-color: var(--kt-red-bright) !important;
+            border-color: var(--kt-red-bright) !important;
+        }
+        html[data-theme] audio { color-scheme: inherit; }
+    </style>
+    <link rel="stylesheet" href="/assets/theme.css">
 </head>
 
 <body>
@@ -378,7 +443,7 @@
                 <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
                 <span class="kt-nav-title">TTS 语音管理</span>
             </a>
-            <div class="d-flex align-items-center gap-3">
+            <div class="kt-header-actions d-flex align-items-center gap-3">
                 <a href="/tts/index-en.html" class="text-white-50 small text-decoration-none">English</a>
                 <span class="server-status text-white-50">
                     <span class="status-dot off" id="serverDot"></span>

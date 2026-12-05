@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>备份台词 | 鲲语 AI 会议主持</title>
+<link rel="icon" href="/assets/kutai-logo.png">
+<style>
+    :root {
+        --red: #D7001B;
+        --red-dark: #B00016;
+        --ink: #18181B;
+        --zinc-700: #3F3F46;
+        --zinc-500: #71717A;
+        --zinc-400: #A1A1AA;
+        --zinc-300: #D4D4D8;
+        --line: #E4E4E7;
+        --bg: #FAFAFA;
+        --card: #FFFFFF;
+        --radius: 12px;
+        --shadow: 0 12px 30px -22px rgba(24, 24, 27, .24);
+    }
+    * { box-sizing: border-box; }
+    html, body { min-width: 0; }
+    body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+        font-size: 13px;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+    }
+    button, select { font: inherit; }
+    a { color: inherit; }
+    img { max-width: 100%; }
+    .bk-icon { width: 15px; height: 15px; flex: 0 0 auto; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .bk-shell { max-width: 1040px; margin: 0 auto; padding: 0 24px 34px; }
+    .topline { height: 3px; background: var(--red); }
+
+    .bk-header { background: #FFFFFF; border-bottom: 1px solid var(--line); }
+    .bk-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; flex-wrap: wrap; }
+    .bk-brand { display: flex; align-items: center; gap: 11px; text-decoration: none; min-width: 0; }
+    .bk-brand img { height: 32px; width: auto; display: block; flex: 0 0 auto; }
+    .bk-brand-divider { width: 1px; height: 30px; background: var(--line); flex: 0 0 auto; }
+    .bk-brand-text { display: flex; flex-direction: column; gap: 0; }
+    .bk-brand-eyebrow { color: var(--zinc-500); font-size: 9px; letter-spacing: .16em; font-weight: 650; text-transform: uppercase; line-height: 1.2; }
+    .bk-brand-title { color: var(--ink); font-size: 13px; font-weight: 700; line-height: 1.3; }
+    .bk-nav-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .bk-btn {
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+        height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px;
+        background: #FFFFFF; color: var(--zinc-700); font-size: 12px; font-weight: 600;
+        text-decoration: none; cursor: pointer; white-space: nowrap;
+    }
+    .bk-btn:hover { border-color: var(--zinc-300); background: var(--bg); color: var(--ink); }
+    .bk-btn:focus-visible { outline: none; border-color: var(--red); box-shadow: 0 0 0 3px rgba(215, 0, 27, .14); }
+    .bk-btn-primary { background: var(--red); border-color: var(--red); color: #FFFFFF; }
+    .bk-btn-primary:hover { background: var(--red-dark); border-color: var(--red-dark); color: #FFFFFF; }
+    .bk-btn[disabled] { opacity: .5; cursor: not-allowed; }
+
+    .bk-event { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; padding: 6px 0 18px; flex-wrap: wrap; }
+    .bk-eyebrow { color: var(--red-dark); font-size: 10px; letter-spacing: .16em; font-weight: 650; text-transform: uppercase; }
+    .bk-title { margin: 3px 0 0; font-size: 28px; line-height: 1.15; font-weight: 700; letter-spacing: -.03em; }
+    .bk-sub { margin-top: 4px; color: var(--zinc-500); font-size: 12px; }
+    .bk-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .bk-chip {
+        display: inline-flex; align-items: center; height: 24px; padding: 0 9px;
+        border: 1px solid var(--line); border-radius: 999px; background: #FFFFFF;
+        color: var(--zinc-700); font-size: 11px; font-weight: 600;
+    }
+    .bk-select {
+        height: 34px; min-width: 220px; max-width: 100%; padding: 0 30px 0 10px;
+        border: 1px solid var(--line); border-radius: 8px; background: #FFFFFF; color: var(--ink);
+    }
+    .bk-select:focus { outline: none; border-color: var(--red); box-shadow: 0 0 0 3px rgba(215, 0, 27, .14); }
+
+    .bk-note {
+        display: flex; gap: 10px; margin: 0 0 14px; padding: 11px 13px;
+        background: #FFFFFF; border: 1px solid var(--line); border-left: 3px solid var(--red);
+        border-radius: 10px; color: var(--zinc-700); font-size: 12px;
+    }
+    .bk-note strong { color: var(--ink); }
+    .bk-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 14px; flex-wrap: wrap; }
+    .bk-toolbar-note { color: var(--zinc-500); font-size: 11.5px; }
+    .bk-error {
+        display: none; margin: 0 0 14px; padding: 11px 13px; border-radius: 10px;
+        background: #FEF2F2; border: 1px solid #FECACA; color: var(--red-dark); font-size: 12px;
+    }
+    .bk-error.is-visible { display: block; }
+
+    .bk-intro {
+        background: #FFFFFF; border: 1px solid var(--line); border-radius: var(--radius);
+        box-shadow: var(--shadow); padding: 12px 16px; margin-bottom: 14px;
+        color: var(--zinc-700); font-size: 12px; white-space: pre-wrap;
+    }
+    .bk-sections { display: flex; flex-direction: column; gap: 14px; }
+    .bk-card {
+        background: #FFFFFF; border: 1px solid var(--line); border-radius: var(--radius);
+        box-shadow: var(--shadow); overflow: hidden;
+    }
+    .bk-card-head {
+        display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        padding: 10px 16px; background: #FAFAFA; border-bottom: 1px solid var(--line);
+    }
+    .bk-card-title { margin: 0; font-size: 13.5px; font-weight: 700; word-break: break-word; }
+    .bk-card-body { padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+    .bk-block-label {
+        display: inline-flex; align-items: center; height: 20px; padding: 0 7px;
+        border-radius: 5px; background: #F4F4F5; color: var(--zinc-500);
+        font-size: 10px; font-weight: 700; letter-spacing: .08em;
+    }
+    .bk-script {
+        margin: 6px 0 0; white-space: pre-wrap; word-break: break-word;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+        font-size: 15px; line-height: 1.8; color: var(--ink);
+    }
+    .bk-cue { color: var(--zinc-700); font-size: 12.5px; }
+    .bk-empty { color: var(--zinc-400); font-size: 12px; padding: 14px 0; }
+    .bk-footer { margin-top: 18px; color: var(--zinc-400); font-size: 11px; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+
+    @media (max-width: 760px) {
+        .bk-title { font-size: 23px; }
+        .bk-nav-actions, .bk-toolbar { width: 100%; }
+        .bk-select { flex: 1 1 100%; }
+        .bk-card-head { align-items: flex-start; flex-direction: column; }
+    }
+    @media print {
+        body { background: #FFFFFF; font-size: 10pt; }
+        .bk-nav-actions, .bk-toolbar, .bk-note, .bk-footer, .bk-btn { display: none !important; }
+        .bk-card, .bk-intro { box-shadow: none; break-inside: avoid; }
+    }
+</style>
+<link rel="stylesheet" href="/assets/brand.css">
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+    <symbol id="i-recap" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></symbol>
+    <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13" r="7"/><path d="M12 10v3l2 2"/><path d="M9 2h6"/></symbol>
+</svg>
+
+<div class="topline"></div>
+<header class="bk-header">
+    <div class="bk-shell">
+        <div class="bk-nav">
+            <a class="bk-brand" href="/host.html">
+                <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
+                <span class="bk-brand-divider"></span>
+                <span class="bk-brand-text">
+                    <span class="bk-brand-eyebrow">KunVoice · Backup Script</span>
+                    <span class="bk-brand-title">鲲语 · 备份台词</span>
+                </span>
+            </a>
+            <div class="bk-nav-actions">
+                <a class="bk-btn" href="/event/speaker-timer.html">
+                    <svg class="bk-icon" aria-hidden="true"><use href="#i-timer"/></svg>演讲者计时
+                </a>
+                <a class="bk-btn" href="/event/recap.html">
+                    <svg class="bk-icon" aria-hidden="true"><use href="#i-recap"/></svg>复盘简报
+                </a>
+            </div>
+        </div>
+        <div class="bk-event">
+            <div>
+                <div class="bk-eyebrow">Backup · 断网/故障时的人工备份</div>
+                <h1 class="bk-title" id="pageTitle">备份台词</h1>
+                <div class="bk-sub" id="pageSub">按顺序显示开场、逐项台词与 CUE、收尾和应急话术</div>
+            </div>
+            <div class="bk-meta">
+                <span class="bk-chip" id="chipDate">日期 —</span>
+                <span class="bk-chip" id="chipVenue">场地 —</span>
+                <select class="bk-select" id="packSelect" aria-label="选择事件包">
+                    <option value="">正在读取事件包…</option>
+                </select>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main class="bk-shell">
+    <div class="bk-note">
+        <div>
+            <strong>这是离线备份，不是播放器。</strong>
+            用于 OBS 提词器、录音笔或手机朗读：本页不播放音频、不生成视频；
+            AI 主持异常时可让真人 MC 直接照读。
+        </div>
+    </div>
+
+    <div class="bk-toolbar">
+        <span class="bk-toolbar-note" id="toolbarNote">台词由 /api/event/backup 生成，不含内部备注。</span>
+        <div class="bk-nav-actions">
+            <button type="button" class="bk-btn" id="btnCopyAll">
+                <svg class="bk-icon" aria-hidden="true"><use href="#i-copy"/></svg>复制全文
+            </button>
+            <button type="button" class="bk-btn" id="btnDownload">
+                <svg class="bk-icon" aria-hidden="true"><use href="#i-download"/></svg>下载 .txt
+            </button>
+        </div>
+    </div>
+
+    <div class="bk-error" id="errorBox" role="alert"></div>
+    <div class="bk-intro" id="introBox" hidden></div>
+
+    <div class="bk-sections" id="sections">
+        <div class="bk-empty">正在载入备份台词…</div>
+    </div>
+
+    <div class="bk-footer">
+        <span>本页只读；不会调用 /offer、/api/host/start、/api/host/audio，也不会建立 WebRTC。</span>
+        <span id="footerTime">—</span>
+    </div>
+</main>
+
+<script>
+(function () {
+    'use strict';
+
+    var API_PACKS = '/api/event/packs';
+    var API_PACK = '/api/event/pack';
+    var API_BACKUP = '/api/event/backup';
+
+    var state = {
+        packs: [],
+        packId: '',
+        pack: null,
+        text: '',
+        sections: [],
+        intro: '',
+        loading: false
+    };
+
+    function byId(id) { return document.getElementById(id); }
+    function textOf(value, fallback) {
+        if (value === null || value === undefined) return fallback || '';
+        var text = String(value).trim();
+        return text || (fallback || '');
+    }
+    function unwrap(body) {
+        if (body && typeof body === 'object' && body.code === 0) return body.data;
+        if (body && typeof body === 'object' && body.code !== undefined) {
+            throw new Error(body.message || ('接口错误：' + body.code));
+        }
+        return body;
+    }
+    function queryPack() {
+        var params = new URLSearchParams(window.location.search);
+        return textOf(params.get('pack') || params.get('name'));
+    }
+    function setQueryPack(packId) {
+        var url = new URL(window.location.href);
+        if (packId) url.searchParams.set('pack', packId);
+        else url.searchParams.delete('pack');
+        window.history.replaceState(null, '', url.toString());
+    }
+
+    async function getJSON(url, timeoutMs) {
+        var controller = new AbortController();
+        var timer = setTimeout(function () { controller.abort(); }, timeoutMs || 9000);
+        try {
+            var response = await fetch(url, {
+                cache: 'no-store', credentials: 'same-origin', signal: controller.signal
+            });
+            var contentType = response.headers.get('content-type') || '';
+            if (contentType.indexOf('application/json') !== -1) {
+                var body = await response.json();
+                if (!response.ok) throw new Error((body && body.message) || ('HTTP ' + response.status));
+                return body;
+            }
+            var text = await response.text();
+            if (!response.ok) throw new Error(text.slice(0, 200) || ('HTTP ' + response.status));
+            return { __text: true, text: text };
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    function setError(message) {
+        var box = byId('errorBox');
+        box.textContent = message || '';
+        if (message) box.classList.add('is-visible');
+        else box.classList.remove('is-visible');
+    }
+
+    function parseSections(text) {
+        var lines = String(text || '').split(/\r?\n/);
+        var intro = [];
+        var sections = [];
+        var current = null;
+        lines.forEach(function (line) {
+            var trimmed = line.trim();
+            if (trimmed.indexOf('## ') === 0) {
+                current = { title: trimmed.slice(3).trim(), lines: [] };
+                sections.push(current);
+                return;
+            }
+            if (/^#\s/.test(trimmed)) {
+                // 第一行大标题由页头展示，不在正文里重复
+                return;
+            }
+            if (current) current.lines.push(line);
+            else intro.push(line);
+        });
+        sections.forEach(function (section) {
+            var body = section.lines.join('\n').trim();
+            section.body = body;
+            delete section.lines;
+        });
+        return { intro: intro.join('\n').trim(), sections: sections };
+    }
+
+    function renderHeader() {
+        var pack = state.pack || {};
+        var title = textOf(pack.title, state.packId || '备份台词');
+        byId('pageTitle').textContent = title + ' · 备份台词';
+        var parts = [];
+        if (pack.subtitle) parts.push(pack.subtitle);
+        if (pack.meeting_id) parts.push('meeting_id：' + pack.meeting_id);
+        byId('pageSub').textContent = parts.join(' · ') || '按顺序显示开场、逐项台词与 CUE、收尾和应急话术';
+        byId('chipDate').textContent = '日期 ' + textOf(pack.date, '—');
+        byId('chipVenue').textContent = '场地 ' + textOf(pack.venue, '—');
+    }
+
+    function renderIntro() {
+        var box = byId('introBox');
+        box.textContent = '';
+        if (!state.intro) {
+            box.hidden = true;
+            return;
+        }
+        box.hidden = false;
+        box.textContent = state.intro;
+    }
+
+    function sectionCopyText(section) {
+        return section.title + '\n\n' + section.body;
+    }
+
+    function plainText(text) {
+        return String(text || '')
+            .split(/\r?\n/)
+            .map(function (line) { return line.replace(/^#+\s*/, ''); })
+            .join('\n')
+            .replace(/\n{3,}/g, '\n\n')
+            .trim();
+    }
+
+    function renderSectionBody(container, body) {
+        var blocks = String(body || '').split(/\n\s*\n/);
+        blocks.forEach(function (block) {
+            var lines = block.split('\n');
+            var first = lines.length ? lines[0].trim() : '';
+            var label = '';
+            var rest = lines.slice(1).join('\n').trim();
+            if (first === '台词：' || first === 'CUE：' || first === '台词' || first === 'CUE') {
+                label = first.replace('：', '');
+            } else {
+                rest = block.trim();
+            }
+            var wrap = document.createElement('div');
+            if (label) {
+                var badge = document.createElement('span');
+                badge.className = 'bk-block-label';
+                badge.textContent = label === 'CUE' ? 'CUE · 现场提示' : '台词 · SCRIPT';
+                wrap.appendChild(badge);
+                var pre = document.createElement('pre');
+                pre.className = 'bk-script' + (label === 'CUE' ? ' bk-cue' : '');
+                pre.textContent = rest || '（未提供）';
+                wrap.appendChild(pre);
+            } else if (rest) {
+                var plain = document.createElement('pre');
+                plain.className = 'bk-script';
+                plain.textContent = rest;
+                wrap.appendChild(plain);
+            } else {
+                return;
+            }
+            container.appendChild(wrap);
+        });
+    }
+
+    function renderSections() {
+        var box = byId('sections');
+        box.textContent = '';
+        if (!state.sections.length) {
+            var empty = document.createElement('div');
+            empty.className = 'bk-empty';
+            empty.textContent = '暂无台词内容。';
+            box.appendChild(empty);
+            return;
+        }
+        state.sections.forEach(function (section) {
+            var card = document.createElement('section');
+            card.className = 'bk-card';
+
+            var head = document.createElement('div');
+            head.className = 'bk-card-head';
+            var title = document.createElement('h2');
+            title.className = 'bk-card-title';
+            title.textContent = section.title;
+            head.appendChild(title);
+
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'bk-btn';
+            button.textContent = '复制本段';
+            button.addEventListener('click', function () {
+                copyText(sectionCopyText(section)).then(function () {
+                    button.textContent = '已复制';
+                    setTimeout(function () { button.textContent = '复制本段'; }, 1500);
+                }).catch(function (err) {
+                    setError('复制失败：' + String(err.message || err));
+                });
+            });
+            head.appendChild(button);
+            card.appendChild(head);
+
+            var body = document.createElement('div');
+            body.className = 'bk-card-body';
+            renderSectionBody(body, section.body);
+            card.appendChild(body);
+            box.appendChild(card);
+        });
+    }
+
+    async function loadPacks() {
+        var select = byId('packSelect');
+        try {
+            var body = unwrap(await getJSON(API_PACKS));
+            state.packs = (body && Array.isArray(body.items)) ? body.items : [];
+        } catch (err) {
+            state.packs = [];
+            setError('读取事件包失败：' + String(err.message || err));
+        }
+        select.textContent = '';
+        if (!state.packs.length) {
+            var option = document.createElement('option');
+            option.textContent = '暂无事件包';
+            select.appendChild(option);
+            select.disabled = true;
+            return;
+        }
+        select.disabled = false;
+        state.packs.forEach(function (pack) {
+            var one = document.createElement('option');
+            one.value = pack.id;
+            one.textContent = textOf(pack.title, pack.id) + (pack.date ? ' · ' + pack.date : '');
+            select.appendChild(one);
+        });
+        var preferred = queryPack();
+        if (!preferred) {
+            try { preferred = localStorage.getItem('kunyu-backup-pack') || ''; }
+            catch (err) { preferred = ''; }
+        }
+        var exists = state.packs.some(function (pack) { return pack.id === preferred; });
+        state.packId = exists ? preferred : state.packs[0].id;
+        select.value = state.packId;
+        setQueryPack(state.packId);
+    }
+
+    async function loadPackDetail() {
+        try {
+            state.pack = unwrap(await getJSON(API_PACK + '?name=' + encodeURIComponent(state.packId), 5000)) || {};
+        } catch (err) {
+            state.pack = state.pack || {};
+        }
+    }
+
+    async function loadBackup() {
+        if (state.loading || !state.packId) return;
+        state.loading = true;
+        setError('');
+        byId('btnCopyAll').disabled = true;
+        byId('btnDownload').disabled = true;
+        var box = byId('sections');
+        box.textContent = '';
+        var loading = document.createElement('div');
+        loading.className = 'bk-empty';
+        loading.textContent = '正在载入备份台词…';
+        box.appendChild(loading);
+        byId('introBox').hidden = true;
+
+        await loadPackDetail();
+        renderHeader();
+
+        try {
+            var body = await getJSON(API_BACKUP + '?pack=' + encodeURIComponent(state.packId), 12000);
+            state.text = body && body.__text ? body.text : '';
+        } catch (err) {
+            state.text = '';
+            var message = String(err.message || err);
+            if (message.indexOf('HTTP 404') !== -1) {
+                message += '（若接口未挂载，请确认 event_host/recap_routes.py 的 setup_recap_routes 已接入应用）';
+            }
+            setError('生成备份台词失败：' + message);
+            box.textContent = '';
+            var empty = document.createElement('div');
+            empty.className = 'bk-empty';
+            empty.textContent = '暂无可显示的备份台词。';
+            box.appendChild(empty);
+            state.loading = false;
+            return;
+        }
+
+        var parsed = parseSections(state.text);
+        state.intro = parsed.intro;
+        state.sections = parsed.sections;
+        renderIntro();
+        renderSections();
+        byId('toolbarNote').textContent = '共 ' + state.sections.length + ' 段 · ' +
+            '台词由 /api/event/backup 生成，不含内部备注。';
+        byId('footerTime').textContent = '刷新时间：' + new Date().toLocaleString('zh-CN', { hour12: false });
+        byId('btnCopyAll').disabled = !state.text;
+        byId('btnDownload').disabled = !state.text;
+        state.loading = false;
+    }
+
+    byId('packSelect').addEventListener('change', function (event) {
+        state.packId = event.target.value;
+        state.pack = null;
+        setQueryPack(state.packId);
+        try { localStorage.setItem('kunyu-backup-pack', state.packId); } catch (err) {}
+        loadBackup();
+    });
+
+    function copyText(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            return navigator.clipboard.writeText(text);
+        }
+        return new Promise(function (resolve, reject) {
+            var area = document.createElement('textarea');
+            area.value = text;
+            area.style.position = 'fixed';
+            area.style.opacity = '0';
+            document.body.appendChild(area);
+            area.select();
+            try {
+                var ok = document.execCommand('copy');
+                document.body.removeChild(area);
+                ok ? resolve() : reject(new Error('copy failed'));
+            } catch (err) {
+                document.body.removeChild(area);
+                reject(err);
+            }
+        });
+    }
+
+    function download() {
+        var blob = new Blob([plainText(state.text)], { type: 'text/plain;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+        var link = document.createElement('a');
+        link.href = url;
+        link.download = 'backup-' + (state.packId || 'event') + '.txt';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+    }
+
+    byId('btnCopyAll').addEventListener('click', function () {
+        if (!state.text) return;
+        copyText(plainText(state.text)).then(function () {
+            var button = byId('btnCopyAll');
+            var old = button.textContent;
+            button.textContent = '已复制全文';
+            setTimeout(function () { button.textContent = old; }, 1600);
+        }).catch(function (err) {
+            setError('复制失败：' + String(err.message || err));
+        });
+    });
+    byId('btnDownload').addEventListener('click', download);
+
+    (async function init() {
+        await loadPacks();
+        if (!state.packId) {
+            setError('没有可用事件包。');
+            return;
+        }
+        if (state.packs.length) {
+            var meta = state.packs.find(function (pack) { return pack.id === state.packId; });
+            if (meta) state.pack = meta;
+            renderHeader();
+        }
+        loadBackup();
+    })();
+})();
+</script>
+</body>
+</html>

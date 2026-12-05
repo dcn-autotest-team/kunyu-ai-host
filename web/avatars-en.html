@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 
 <head>
     <meta charset="UTF-8">
+    <script src="/assets/theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Avatar Manager - LiveTalking</title>
     <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
@@ -12,11 +13,11 @@
             --card-bg: rgba(255, 255, 255, 0.85);
             --text-dark: #1e293b;
             --text-muted: #64748b;
-            --accent-primary: #4361ee;
-            --accent-secondary: #3f37c9;
-            --danger-color: #ef4444;
-            --success-color: #10b981;
-            --warning-color: #f59e0b;
+            --accent-primary: #D7001B;
+            --accent-secondary: #B00016;
+            --danger-color: #D7001B;
+            --success-color: #15803D;
+            --warning-color: #B45309;
             --glass-border: rgba(255, 255, 255, 0.4);
             --border-radius: 16px;
         }
@@ -30,7 +31,7 @@
         }
 
         .navbar {
-            background: linear-gradient(135deg, #4361ee, #3f37c9);
+            background: linear-gradient(135deg, #E42535, #C00D1E);
             box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
         }
 
@@ -62,7 +63,7 @@
         }
 
         .btn-primary-custom {
-            background: linear-gradient(135deg, #4361ee, #3f37c9);
+            background: linear-gradient(135deg, #E42535, #C00D1E);
             border: none;
             color: white;
             font-weight: 600;
@@ -189,7 +190,58 @@
             0% { background-position: 200% 0; }
             100% { background-position: -200% 0; }
         }
-    </style>
+
+        /* ========== 统一主题覆盖（深色为主，浅色收敛红白灰） ========== */
+        html[data-theme="dark"] .glass-card:hover {
+            box-shadow: 0 15px 35px -10px rgba(225, 29, 46, .10), var(--kt-shadow-card) !important;
+        }
+        html[data-theme="dark"] .avatar-thumb,
+        html[data-theme="dark"] .thumb-placeholder {
+            background: var(--kt-surface-2) !important;
+            color: var(--kt-text-4) !important;
+        }
+        html[data-theme="dark"] .avatar-name { color: var(--kt-text-1) !important; }
+        html[data-theme="dark"] .empty-state { color: var(--kt-text-3) !important; }
+        html[data-theme="dark"] .empty-state i { color: var(--kt-text-4) !important; }
+        html[data-theme="dark"] .skeleton {
+            background: linear-gradient(90deg, rgba(255,255,255,.05) 25%, rgba(255,255,255,.10) 50%, rgba(255,255,255,.05) 75%) !important;
+            background-size: 200% 100% !important;
+        }
+        html[data-theme="dark"] .badge.bg-secondary {
+            background: var(--kt-surface-2) !important;
+            color: var(--kt-text-2) !important;
+            border: 1px solid var(--kt-border);
+        }
+        html[data-theme="dark"] .alert-danger {
+            background: var(--kt-red-soft) !important;
+            border-color: var(--kt-red-line) !important;
+            color: var(--kt-red-ink) !important;
+        }
+        html[data-theme] .btn-primary-custom:hover {
+            box-shadow: 0 6px 18px -8px rgba(225, 29, 46, .5) !important;
+        }
+        html[data-theme="dark"] .form-select {
+            background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23C9CCD2' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 4 4 4-4'/%3e%3c/svg%3e") !important;
+        }
+
+        /* 状态徽标 */
+        html[data-theme="dark"] .status-pending { background: rgba(251, 191, 36, .14) !important; color: #FBBF24 !important; }
+        html[data-theme="dark"] .status-running { background: var(--kt-red-soft) !important; color: var(--kt-red-ink) !important; }
+        html[data-theme="dark"] .status-completed { background: rgba(126, 226, 168, .12) !important; color: var(--kt-success) !important; }
+        html[data-theme="dark"] .status-failed { background: rgba(225, 29, 46, .18) !important; color: var(--kt-red-ink) !important; }
+        html[data-theme="dark"] .status-unknown { background: var(--kt-surface-2) !important; color: var(--kt-text-3) !important; }
+        html[data-theme="light"] .status-pending { background: #F4F4F5 !important; color: #71717A !important; }
+        html[data-theme="light"] .status-running { background: #FEF2F2 !important; color: #B00016 !important; }
+        html[data-theme="light"] .status-completed { background: #F4F4F5 !important; color: #18181B !important; }
+        html[data-theme="light"] .status-failed { background: #FEF2F2 !important; color: #B00016 !important; }
+        html[data-theme="light"] .status-unknown { background: #F4F4F5 !important; color: #71717A !important; }
+
+        /* 进度条 */
+        html[data-theme] .progress { background: var(--kt-surface-3) !important; }
+        html[data-theme] .progress-bar { background-color: var(--kt-red) !important; color: #FFFFFF !important; }
+        html[data-theme="dark"] .progress-bar { background-color: var(--kt-red-bright) !important; }
+        </style>
+    <link rel="stylesheet" href="/assets/theme.css">
 </head>
 
 <body>

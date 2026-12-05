@@ -19,6 +19,8 @@ from host.kb.base import (  # noqa: F401
     KBProvider,
     get_provider,
     list_providers,
+    meeting_id_scope,
     register_provider,
+    require_meeting_id,
     validate_meeting_id,
 )

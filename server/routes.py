@@ -4,6 +4,7 @@
 
 import json
 import asyncio
+import os
 import threading
 from aiohttp import web
 
@@ -79,6 +80,19 @@ async def human(request):
         datainfo = {}
         if params.get('tts'):  # tts 参数透传（voice, emotion 等）
             datainfo['tts'] = params.get('tts')
+        if params.get('kind'):
+            # Fixed-line cache hint (opening/closing). Optional: when the
+            # caller does not send it, datainfo is exactly the legacy dict.
+            datainfo['kind'] = str(params.get('kind'))
+        # 会议追踪：把 brain 的 line/turn 上下文透传给 TTS/渲染/WebRTC，
+        # 仅用于观测，不改变任何播放语义。
+        if params.get('trace_id'):
+            datainfo['_trace_id'] = str(params.get('trace_id'))[:160]
+        try:
+            if params.get('turn_id') is not None:
+                datainfo['_turn_id'] = int(params.get('turn_id'))
+        except (TypeError, ValueError):
+            pass
 
         if params['type'] == 'echo':
             avatar_session.put_msg_txt(params['text'], datainfo)
@@ -123,6 +137,8 @@ async def humanaudio(request):
         avatar_session = get_session(request, sessionid)
         if avatar_session is None:
             return json_error("session not found")
+        if hasattr(avatar_session, "capture_audio_context"):
+            datainfo.update(avatar_session.capture_audio_context())
         # 解码/重采样耗时与音频时长相关，放到默认线程池执行，避免阻塞事件循环；
         # 同一会话串行、跨会话并行
         loop = asyncio.get_event_loop()
@@ -310,6 +326,14 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[HOST] failed to register host routes: %s", e)
 
+    # 会议声纹与说话人标签（复用 meeting_host/minutes/meetings.db）
+    try:
+        from server.voiceprint_routes import setup_voiceprint_routes
+        setup_voiceprint_routes(app)
+        logger.info("[HOST] voiceprint routes enabled at /api/host/voiceprints")
+    except Exception as e:
+        logger.warning("[HOST] failed to register voiceprint routes: %s", e)
+
     # 注册会议知识库 API（/api/kb/*）
     try:
         from server.kb_routes import setup_kb_routes
@@ -317,5 +341,46 @@ def setup_routes(app):
         logger.info("[KB] meeting knowledge base routes enabled at /api/kb/*")
     except Exception as e:
         logger.warning("[KB] failed to register kb routes: %s", e)
+
+    # 注册大会事件包/操作台（附加式；模块缺失或注册失败不影响主流程）
+    try:
+        from server.monitor_routes import setup_monitor_routes
+        setup_monitor_routes(app)
+        logger.info("[METRICS] admin monitor enabled at /api/admin/metrics")
+    except Exception as e:
+        logger.warning("[METRICS] failed to register admin monitor: %s", e)
+
+    try:
+        from server.profile_routes import setup_profile_routes
+        setup_profile_routes(app)
+        logger.info("[PROFILE] admin profile switch enabled at /api/admin/profiles")
+    except Exception as e:
+        logger.warning("[PROFILE] failed to register profile routes: %s", e)
+
+    try:
+        from event_host.routes import setup_event_routes
+        setup_event_routes(app)
+        # 必须在 add_static('/') 之前挂，否则会被根静态目录吞掉。
+        if os.path.isdir("event_host/web"):
+            app.router.add_static('/event/', path='event_host/web')
+        logger.info("[EVENT] event pack routes enabled at /api/event/*")
+    except Exception as e:
+        logger.warning("[EVENT] failed to register event routes: %s", e)
+
+    # 大会 Q&A（附加式；模块缺失时不影响主持主流程）
+    try:
+        from event_host.qa_routes import setup_qa_routes
+        setup_qa_routes(app)
+        logger.info("[EVENT] Q&A routes enabled at /api/event/qa/*")
+    except Exception as e:
+        logger.warning("[EVENT] failed to register Q&A routes: %s", e)
+
+    # 大会复盘/备份台词（附加式）
+    try:
+        from event_host.recap_routes import setup_recap_routes
+        setup_recap_routes(app)
+        logger.info("[EVENT] recap/backup routes enabled at /api/event/*")
+    except Exception as e:
+        logger.warning("[EVENT] failed to register recap routes: %s", e)
 
     app.router.add_static('/', path='web')

@@ -1,9 +1,12 @@
 """Minutes engine: L0 ingest is non-blocking; LLM runs only in the worker.
 
-Batch policy: every 4-6 finals (default 5) or 60-90 seconds (default 75),
-plus a forced flush when the agenda item changes or the meeting closes.
-At most 1 LLM call per rolling minute. Any LLM failure falls back to local
-keyword extraction; if structured writing itself fails, brain writes legacy.
+Batch policy: legacy mode every 4-6 finals (default 5) or 60-90 seconds
+(default 75). HOST_MINUTES_LONG_BATCH=1 switches to 180 finals / 30 minutes
+and defers agenda-change flushes until the batch is full or the meeting
+closes. At most HOST_MINUTES_LLM_CALLS_PER_MIN calls per rolling minute;
+finalization may burst up to HOST_MINUTES_FINALIZE_MAX_CALLS. Any LLM failure
+falls back to local keyword extraction; if structured writing itself fails,
+brain writes legacy.
 """
 import os
 import math
@@ -46,7 +49,8 @@ class MinutesEngine:
     def __init__(self, meeting_id="default", agenda=None, root=None, session_dir=None,
                  markdown_path=None, llm=None, llm_enabled=None, enabled=True,
                  batch_size=None, batch_seconds=None, timeout=None, max_tokens=None,
-                 max_calls_per_minute=None, now_fn=None):
+                 max_calls_per_minute=None, now_fn=None, max_items=None,
+                 max_failures=None, long_batch=None):
         self.meeting_id = str(meeting_id or "default")
         self.enabled = bool(enabled)
         self.agenda = [dict(x) for x in (agenda or [])]
@@ -73,20 +77,40 @@ class MinutesEngine:
         self.dropped = 0
         self.last_mode = "idle"
         self.last_error = ""
+        self.long_batch = (bool(long_batch) if long_batch is not None
+                           else _env_flag("HOST_MINUTES_LONG_BATCH", False))
+        self.max_items = int(max_items if max_items is not None
+                             else _env_int("HOST_MINUTES_MAX_ITEMS", 8, 6, 40))
+        self.long_max_chars = _env_int(
+            "HOST_MINUTES_LONG_MAX_CHARS", 24000, 2000, 120000)
+        self.known_item_limit = _env_int("HOST_MINUTES_KNOWN_ITEMS", 12, 0, 40)
+        self.long_min_call_turns = _env_int(
+            "HOST_MINUTES_LONG_MIN_CALL_TURNS", 60, 0, 240)
+        self.max_final_calls = _env_int(
+            "HOST_MINUTES_FINALIZE_MAX_CALLS", 6, 1, 20)
+        self._final_calls = 0
 
-        self.batch_size = int(batch_size if batch_size is not None
-                              else _env_int("HOST_MINUTES_BATCH_SIZE", 5, 4, 6))
-        self.batch_seconds = float(batch_seconds if batch_seconds is not None
-                                   else _env_int("HOST_MINUTES_BATCH_SECONDS", 75, 60, 90))
+        default_batch = (_env_int("HOST_MINUTES_LONG_BATCH_TURNS", 180, 60, 240)
+                         if self.long_batch
+                         else _env_int("HOST_MINUTES_BATCH_SIZE", 5, 4, 6))
+        self.batch_size = int(batch_size if batch_size is not None else default_batch)
+        default_seconds = (_env_int("HOST_MINUTES_LONG_BATCH_SECONDS", 1800, 0, 3600)
+                           if self.long_batch
+                           else _env_int("HOST_MINUTES_BATCH_SECONDS", 75, 60, 90))
+        self.batch_seconds = float(
+            batch_seconds if batch_seconds is not None else default_seconds)
+        default_finalize = "60" if self.long_batch else "15"
         try:
-            self.finalize_timeout = float(os.getenv("HOST_MINUTES_FINALIZE_TIMEOUT", "15"))
+            self.finalize_timeout = float(os.getenv(
+                "HOST_MINUTES_FINALIZE_TIMEOUT", default_finalize))
             if not math.isfinite(self.finalize_timeout) or self.finalize_timeout <= 0:
                 raise ValueError("invalid finalize timeout")
         except ValueError:
-            self.finalize_timeout = 15.0
+            self.finalize_timeout = 60.0 if self.long_batch else 15.0
         self.max_calls_per_minute = int(
             max_calls_per_minute if max_calls_per_minute is not None
-            else _env_int("HOST_MINUTES_LLM_CALLS_PER_MIN", 1, 0)
+            else _env_int("HOST_MINUTES_LLM_CALLS_PER_MIN",
+                          4 if self.long_batch else 1, 0)
         )
         if llm_enabled is None:
             llm_enabled = _env_flag("HOST_MINUTES_LLM", True)
@@ -94,9 +118,15 @@ class MinutesEngine:
             llm=llm,
             enabled=bool(llm_enabled),
             timeout=float(timeout if timeout is not None
-                          else _env_int("HOST_MINUTES_LLM_TIMEOUT", 10, 8, 12)),
+                          else _env_int("HOST_MINUTES_LLM_TIMEOUT",
+                                        30 if self.long_batch else 10, 8, 45)),
             max_tokens=int(max_tokens if max_tokens is not None
-                           else _env_int("HOST_MINUTES_LLM_MAX_TOKENS", 600, 400, 800)),
+                           else _env_int("HOST_MINUTES_LLM_MAX_TOKENS",
+                                         2000 if self.long_batch else 600, 400, 3000)),
+            max_failures=int(max_failures if max_failures is not None
+                             else _env_int("HOST_MINUTES_MAX_FAILURES",
+                                           3 if self.long_batch else 2, 1, 10)),
+            max_items=self.max_items,
         )
 
         base = Path(root or os.getenv("HOST_MINUTES_DIR", "meeting_host/minutes"))
@@ -208,6 +238,10 @@ class MinutesEngine:
         with self._lock:
             if self._closed:
                 return self._finalized
+            if (self.long_batch and reason in ("advance", "agenda", "jump")
+                    and self._finalize_event is None and not wait
+                    and len(self._pending) < self.batch_size):
+                return True
             event = self._finalize_event
             if event is None:
                 self._ensure_worker()
@@ -241,7 +275,8 @@ class MinutesEngine:
                 with self._lock:
                     pending = bool(self._pending)
                     since = self._pending_since
-                if pending and since and time.monotonic() - since >= self.batch_seconds:
+                if (pending and since and self.batch_seconds > 0
+                        and time.monotonic() - since >= self.batch_seconds):
                     self._schedule_flush("timer")
                 continue
             kind = task[0]
@@ -266,10 +301,39 @@ class MinutesEngine:
             if kind == "finalize":
                 return
 
-    def _llm_budget_ok(self):
+    def _llm_budget_ok(self, force=False):
+        if force:
+            return self._final_calls < self.max_final_calls
         now = time.monotonic()
         self._llm_stamps = [x for x in self._llm_stamps if now - x < 60]
         return len(self._llm_stamps) < self.max_calls_per_minute
+
+    def _split_long(self, turns, min_tail=None):
+        """Split pending turns by count and chars so one prompt stays bounded.
+
+        A tiny tail created by a race with ingest must not become its own LLM
+        call: when min_tail is set, merge it into the previous chunk.
+        """
+        chunks = []
+        current = []
+        current_chars = 0
+        for turn in turns:
+            text = str(turn.get("text") or "")
+            if current and (len(current) >= self.batch_size
+                            or (self.long_max_chars
+                                and current_chars + len(text) > self.long_max_chars)):
+                chunks.append(current)
+                current = []
+                current_chars = 0
+            current.append(turn)
+            current_chars += len(text) + 1
+        if current:
+            chunks.append(current)
+        if (min_tail and len(chunks) > 1
+                and len(chunks[-1]) < min_tail):
+            chunks[-2].extend(chunks[-1])
+            chunks.pop()
+        return chunks
 
     def _flush_pending(self, reason="flush"):
         with self._lock:
@@ -281,21 +345,51 @@ class MinutesEngine:
             self._flush_scheduled = False
         if not pending:
             return
-        groups = {}
-        for turn in pending:
-            key = (turn.get("agenda_index", 0), turn.get("agenda_title", ""))
-            groups.setdefault(key, []).append(turn)
+        if (self.long_batch and len(pending) < self.long_min_call_turns
+                and reason not in ("finalize", "closing")):
+            # A tiny tail left by a race with the worker must not become its
+            # own LLM call; keep it for the next full batch or the close flush.
+            with self._lock:
+                self._pending = pending + self._pending
+                if self._pending_since is None:
+                    self._pending_since = time.monotonic()
+                self._flush_scheduled = False
+            return
+        if self.long_batch:
+            # One prompt may span several agenda items; schema.build_item
+            # attributes each item to the agenda of its first valid evidence.
+            min_tail = (None if reason in ("finalize", "closing")
+                        else self.long_min_call_turns)
+            work = [(None, chunk)
+                    for chunk in self._split_long(pending, min_tail=min_tail)]
+        else:
+            groups = {}
+            for turn in pending:
+                key = (turn.get("agenda_index", 0), turn.get("agenda_title", ""))
+                groups.setdefault(key, []).append(turn)
+            work = list(groups.items())
         notes = {}
-        for (index, title), turns in groups.items():
-            agenda_item = {"index": index, "title": title or "未命名议程"}
-            allowed = self._llm_budget_ok()
+        for key, turns in work:
+            if self.long_batch:
+                index, agenda_item = None, None
+            else:
+                index, title = key
+                agenda_item = {"index": index, "title": title or "未命名议程"}
+            known = None
+            if self.long_batch and self.known_item_limit:
+                known = [f"{x.get('type')}:{x.get('text')}"
+                         for x in self.items[-self.known_item_limit:]]
+            allowed = self._llm_budget_ok(force=(reason == "finalize"))
             calls_before = self.extractor.calls
             result = self.extractor.extract(
                 turns, agenda_item, llm_allowed=allowed, now=self._now(),
+                known_items=known,
             )
             if self.extractor.calls > calls_before:
                 self._llm_stamps.append(time.monotonic())
                 self.llm_calls += 1
+                if reason == "finalize":
+                    self._final_calls += 1
             elif self.extractor.enabled and not allowed:
                 self.budget_skipped += 1
             self.last_mode = result.mode
@@ -311,7 +405,7 @@ class MinutesEngine:
                     logger.info("[MINUTES] drop item (%s): %s", drop_reason, str(raw)[:120])
                     continue
                 schema.merge_into_ledger(self.items, item)
-            if result.summary:
+            if result.summary and index is not None:
                 notes[index] = result.summary
         self._processed_turns += len(pending)
         self._save(notes)
@@ -441,6 +535,8 @@ class MinutesEngine:
                 "llm_failures": self.llm_failures,
                 "budget_skipped": self.budget_skipped,
                 "llm_enabled": self.extractor.enabled,
+                "long_batch": self.long_batch,
+                "max_items": self.max_items,
                 "last_mode": self.last_mode,
                 "last_error": self.last_error,
                 "markdown_path": str(self.markdown_path),

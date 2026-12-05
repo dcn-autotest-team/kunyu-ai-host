@@ -64,6 +64,9 @@ class BrainKbTest(unittest.TestCase):
         host.unresolved = [{"t": time.time(), "question": "合同金额是多少？", "reason": "no_evidence"}]
         host.minutes_path = ""
         host.error = None
+        host._finalize_lock = __import__("threading").RLock()
+        host._minutes_written = False
+        host._close_finalized = False
         with tempfile.TemporaryDirectory(prefix="kb-minutes-") as tmp:
             with mock.patch("host.brain.MINUTES_DIR", Path(tmp)):
                 host.write_minutes()

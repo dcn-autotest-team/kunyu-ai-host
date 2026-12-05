@@ -1,0 +1,445 @@
+{
+  "endpoint": "http://127.0.0.1:8002/v1/audio/speech",
+  "model_health": {
+    "status": 200,
+    "body": ""
+  },
+  "request": {
+    "voice": "zh_female_ref1",
+    "task_type": "Base",
+    "language": "Chinese",
+    "initial_codec_chunk_frames": 8,
+    "prebuffer_sec": 2.5
+  },
+  "warmup": {
+    "text": "预热。",
+    "chars": 3,
+    "ttfb_s": 0.9176,
+    "first_audio_s": 0.9177,
+    "prebuffer_ready_s": null,
+    "prebuffer_sec": 2.5,
+    "total_s": 1.2991,
+    "audio_s": 1.28,
+    "supply_ratio": 0.985,
+    "rtf": 1.015,
+    "chunks": 3,
+    "max_chunk_gap_s": 0.918,
+    "rate": 24000,
+    "channels": 1
+  },
+  "aggregate": {
+    "ttfb_s": {
+      "n": 5,
+      "mean": 1.5582,
+      "p50": 1.0726,
+      "p90": 2.4618,
+      "min": 0.969,
+      "max": 2.806
+    },
+    "first_audio_s": {
+      "n": 5,
+      "mean": 1.5582,
+      "p50": 1.0727,
+      "p90": 2.4618,
+      "min": 0.9691,
+      "max": 2.806
+    },
+    "prebuffer_ready_s": {
+      "n": 5,
+      "mean": 4.1985,
+      "p50": 3.4975,
+      "p90": 5.7514,
+      "min": 3.3456,
+      "max": 7.185
+    },
+    "total_s": {
+      "n": 5,
+      "mean": 7.9186,
+      "p50": 7.9942,
+      "p90": 10.2565,
+      "min": 3.3633,
+      "max": 10.3102
+    },
+    "audio_s": {
+      "n": 5,
+      "mean": 7.088,
+      "p50": 7.12,
+      "p90": 10.288,
+      "min": 2.72,
+      "max": 12.4
+    },
+    "supply_ratio": {
+      "n": 5,
+      "mean": 0.8838,
+      "p50": 0.891,
+      "p90": 1.0894,
+      "min": 0.597,
+      "max": 1.203
+    },
+    "rtf": {
+      "n": 5,
+      "mean": 1.1904,
+      "p50": 1.123,
+      "p90": 1.4988,
+      "min": 0.831,
+      "max": 1.674
+    },
+    "max_chunk_gap_s": {
+      "n": 5,
+      "mean": 2.462,
+      "p50": 2.741,
+      "p90": 2.95,
+      "min": 1.771,
+      "max": 3.046
+    }
+  },
+  "by_label": {
+    "opening": {
+      "chars": 62,
+      "ttfb_s": {
+        "n": 1,
+        "mean": 0.9976,
+        "p50": 0.9976,
+        "p90": 0.9976,
+        "min": 0.9976,
+        "max": 0.9976
+      },
+      "first_audio_s": {
+        "n": 1,
+        "mean": 0.9977,
+        "p50": 0.9977,
+        "p90": 0.9977,
+        "min": 0.9977,
+        "max": 0.9977
+      },
+      "prebuffer_ready_s": {
+        "n": 1,
+        "mean": 3.3456,
+        "p50": 3.3456,
+        "p90": 3.3456,
+        "min": 3.3456,
+        "max": 3.3456
+      },
+      "total_s": {
+        "n": 1,
+        "mean": 10.3102,
+        "p50": 10.3102,
+        "p90": 10.3102,
+        "min": 10.3102,
+        "max": 10.3102
+      },
+      "audio_s": {
+        "n": 1,
+        "mean": 12.4,
+        "p50": 12.4,
+        "p90": 12.4,
+        "min": 12.4,
+        "max": 12.4
+      },
+      "supply_ratio": {
+        "n": 1,
+        "mean": 1.203,
+        "p50": 1.203,
+        "p90": 1.203,
+        "min": 1.203,
+        "max": 1.203
+      }
+    },
+    "answer": {
+      "chars": 33,
+      "ttfb_s": {
+        "n": 1,
+        "mean": 1.0726,
+        "p50": 1.0726,
+        "p90": 1.0726,
+        "min": 1.0726,
+        "max": 1.0726
+      },
+      "first_audio_s": {
+        "n": 1,
+        "mean": 1.0727,
+        "p50": 1.0727,
+        "p90": 1.0727,
+        "min": 1.0727,
+        "max": 1.0727
+      },
+      "prebuffer_ready_s": {
+        "n": 1,
+        "mean": 3.4975,
+        "p50": 3.4975,
+        "p90": 3.4975,
+        "min": 3.4975,
+        "max": 3.4975
+      },
+      "total_s": {
+        "n": 1,
+        "mean": 7.9942,
+        "p50": 7.9942,
+        "p90": 7.9942,
+        "min": 7.9942,
+        "max": 7.9942
+      },
+      "audio_s": {
+        "n": 1,
+        "mean": 7.12,
+        "p50": 7.12,
+        "p90": 7.12,
+        "min": 7.12,
+        "max": 7.12
+      },
+      "supply_ratio": {
+        "n": 1,
+        "mean": 0.891,
+        "p50": 0.891,
+        "p90": 0.891,
+        "min": 0.891,
+        "max": 0.891
+      }
+    },
+    "advance": {
+      "chars": 29,
+      "ttfb_s": {
+        "n": 1,
+        "mean": 2.806,
+        "p50": 2.806,
+        "p90": 2.806,
+        "min": 2.806,
+        "max": 2.806
+      },
+      "first_audio_s": {
+        "n": 1,
+        "mean": 2.806,
+        "p50": 2.806,
+        "p90": 2.806,
+        "min": 2.806,
+        "max": 2.806
+      },
+      "prebuffer_ready_s": {
+        "n": 1,
+        "mean": 7.185,
+        "p50": 7.185,
+        "p90": 7.185,
+        "min": 7.185,
+        "max": 7.185
+      },
+      "total_s": {
+        "n": 1,
+        "mean": 10.176,
+        "p50": 10.176,
+        "p90": 10.176,
+        "min": 10.176,
+        "max": 10.176
+      },
+      "audio_s": {
+        "n": 1,
+        "mean": 6.08,
+        "p50": 6.08,
+        "p90": 6.08,
+        "min": 6.08,
+        "max": 6.08
+      },
+      "supply_ratio": {
+        "n": 1,
+        "mean": 0.597,
+        "p50": 0.597,
+        "p90": 0.597,
+        "min": 0.597,
+        "max": 0.597
+      }
+    },
+    "time_check": {
+      "chars": 14,
+      "ttfb_s": {
+        "n": 1,
+        "mean": 1.9456,
+        "p50": 1.9456,
+        "p90": 1.9456,
+        "min": 1.9456,
+        "max": 1.9456
+      },
+      "first_audio_s": {
+        "n": 1,
+        "mean": 1.9456,
+        "p50": 1.9456,
+        "p90": 1.9456,
+        "min": 1.9456,
+        "max": 1.9456
+      },
+      "prebuffer_ready_s": {
+        "n": 1,
+        "mean": 3.3632,
+        "p50": 3.3632,
+        "p90": 3.3632,
+        "min": 3.3632,
+        "max": 3.3632
+      },
+      "total_s": {
+        "n": 1,
+        "mean": 3.3633,
+        "p50": 3.3633,
+        "p90": 3.3633,
+        "min": 3.3633,
+        "max": 3.3633
+      },
+      "audio_s": {
+        "n": 1,
+        "mean": 2.72,
+        "p50": 2.72,
+        "p90": 2.72,
+        "min": 2.72,
+        "max": 2.72
+      },
+      "supply_ratio": {
+        "n": 1,
+        "mean": 0.809,
+        "p50": 0.809,
+        "p90": 0.809,
+        "min": 0.809,
+        "max": 0.809
+      }
+    },
+    "closing": {
+      "chars": 32,
+      "ttfb_s": {
+        "n": 1,
+        "mean": 0.969,
+        "p50": 0.969,
+        "p90": 0.969,
+        "min": 0.969,
+        "max": 0.969
+      },
+      "first_audio_s": {
+        "n": 1,
+        "mean": 0.9691,
+        "p50": 0.9691,
+        "p90": 0.9691,
+        "min": 0.9691,
+        "max": 0.9691
+      },
+      "prebuffer_ready_s": {
+        "n": 1,
+        "mean": 3.6011,
+        "p50": 3.6011,
+        "p90": 3.6011,
+        "min": 3.6011,
+        "max": 3.6011
+      },
+      "total_s": {
+        "n": 1,
+        "mean": 7.7494,
+        "p50": 7.7494,
+        "p90": 7.7494,
+        "min": 7.7494,
+        "max": 7.7494
+      },
+      "audio_s": {
+        "n": 1,
+        "mean": 7.12,
+        "p50": 7.12,
+        "p90": 7.12,
+        "min": 7.12,
+        "max": 7.12
+      },
+      "supply_ratio": {
+        "n": 1,
+        "mean": 0.919,
+        "p50": 0.919,
+        "p90": 0.919,
+        "min": 0.919,
+        "max": 0.919
+      }
+    }
+  },
+  "per_call": [
+    {
+      "text": "各位好，我是本次会议的 AI 主持鲲语。今天有3项议程：项目进展、联调风险、行动确认。现在开始第一项：项目进展，预计1分钟。",
+      "chars": 62,
+      "ttfb_s": 0.9976,
+      "first_audio_s": 0.9977,
+      "prebuffer_ready_s": 3.3456,
+      "prebuffer_sec": 2.5,
+      "total_s": 10.3102,
+      "audio_s": 12.4,
+      "supply_ratio": 1.203,
+      "rtf": 0.831,
+      "chunks": 10,
+      "max_chunk_gap_s": 1.771,
+      "rate": 24000,
+      "channels": 1,
+      "label": "opening",
+      "rep": 0
+    },
+    {
+      "text": "今天依次讨论项目进展、联调风险、行动确认。现在是第1项，项目进展。",
+      "chars": 33,
+      "ttfb_s": 1.0726,
+      "first_audio_s": 1.0727,
+      "prebuffer_ready_s": 3.4975,
+      "prebuffer_sec": 2.5,
+      "total_s": 7.9942,
+      "audio_s": 7.12,
+      "supply_ratio": 0.891,
+      "rtf": 1.123,
+      "chunks": 7,
+      "max_chunk_gap_s": 3.046,
+      "rate": 24000,
+      "channels": 1,
+      "label": "answer",
+      "rep": 0
+    },
+    {
+      "text": "项目进展先到这里。接下来进入第2项：联调风险，预计1分钟。",
+      "chars": 29,
+      "ttfb_s": 2.806,
+      "first_audio_s": 2.806,
+      "prebuffer_ready_s": 7.185,
+      "prebuffer_sec": 2.5,
+      "total_s": 10.176,
+      "audio_s": 6.08,
+      "supply_ratio": 0.597,
+      "rtf": 1.674,
+      "chunks": 7,
+      "max_chunk_gap_s": 2.806,
+      "rate": 24000,
+      "channels": 1,
+      "label": "advance",
+      "rep": 0
+    },
+    {
+      "text": "本项刚开始，预计需要1分钟。",
+      "chars": 14,
+      "ttfb_s": 1.9456,
+      "first_audio_s": 1.9456,
+      "prebuffer_ready_s": 3.3632,
+      "prebuffer_sec": 2.5,
+      "total_s": 3.3633,
+      "audio_s": 2.72,
+      "supply_ratio": 0.809,
+      "rtf": 1.236,
+      "chunks": 5,
+      "max_chunk_gap_s": 1.946,
+      "rate": 24000,
+      "channels": 1,
+      "label": "time_check",
+      "rep": 0
+    },
+    {
+      "text": "今天的会议到这里，我是鲲语，已经把结论和待办整理到纪要里。散会。",
+      "chars": 32,
+      "ttfb_s": 0.969,
+      "first_audio_s": 0.9691,
+      "prebuffer_ready_s": 3.6011,
+      "prebuffer_sec": 2.5,
+      "total_s": 7.7494,
+      "audio_s": 7.12,
+      "supply_ratio": 0.919,
+      "rtf": 1.088,
+      "chunks": 7,
+      "max_chunk_gap_s": 2.741,
+      "rate": 24000,
+      "channels": 1,
+      "label": "closing",
+      "rep": 0
+    }
+  ]
+}

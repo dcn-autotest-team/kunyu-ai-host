@@ -1,0 +1,1469 @@
+--- a/web/manage.html
++++ b/web/manage.html
+@@ -307,6 +307,28 @@
+             border: 1px solid #F4F4F5;
+         }
+ 
++        @keyframes voice-row-flash {
++            0%, 100% { background-color: transparent; }
++            20%, 70% { background-color: var(--red-soft); }
++        }
++        .voice-table tbody tr.voice-row-highlight {
++            animation: voice-row-flash 2.4s ease;
++            box-shadow: inset 3px 0 0 var(--red-fill);
++        }
++
++        .clone-result {
++            display: flex; align-items: flex-start; gap: 10px;
++            margin-top: 14px; padding: 12px 14px;
++            background: var(--ok-bg); border: 1px solid var(--ok-border);
++            border-radius: 10px; color: var(--ok-ink);
++            font-size: 12.5px; line-height: 1.65;
++        }
++        .clone-result > .bi { flex: none; margin-top: 1px; font-size: 16px; color: var(--ok-ink); }
++        .clone-result strong { font-weight: 650; }
++        .clone-result .clone-result-hint { color: var(--text-3); margin-top: 2px; }
++        .clone-result code { padding: 1px 5px; border-radius: 4px; background: var(--surface-3); color: var(--text-2); font-size: 11px; }
++        .clone-result a { color: var(--red-ink); font-weight: 600; text-decoration: underline; }
++
+         .audio-preview { width: 100%; margin-top: 12px; border-radius: 8px; }
+ 
+         .playing-indicator { display: none; align-items: center; gap: 2px; margin-left: 8px; }
+@@ -1513,7 +1535,7 @@
+                 <span>
+                     150 机 Qwen3-TTS（<code>http://192.168.41.150:8002</code>）支持上传 / 克隆音色；
+                     <code>:8010</code> 商汤适配器只提供固定音色，不支持克隆 / 上传。
+-                    克隆成功后，把音色名填到服务端 <code>config.yaml</code> 的 <code>REF_FILE</code> 并重启主持服务即可生效。
++                    克隆成功后音色会进入音色库；在主持页「鲲语画面」右上角的「音色」下拉框选中它，重新打开画面即可生效（无需改 <code>config.yaml</code> 或重启）。要让服务端默认音色也改成它，再改 <code>REF_FILE</code> 并重启。
+                 </span>
+             </div>
+ 
+@@ -1540,11 +1562,11 @@
+ 
+             <div class="row g-4">
+                 <div class="col-lg-7">
+-                    <div class="glass-card">
++                    <div class="glass-card" id="voiceListCard">
+                         <div class="card-header justify-content-between">
+-                            <span class="d-flex align-items-center gap-2"><i class="bi bi-people-fill"></i> 语音列表</span>
++                            <span class="d-flex align-items-center gap-2"><i class="bi bi-people-fill"></i> 音色库</span>
+                             <div class="d-flex gap-2 align-items-center">
+-                                <span class="badge" id="voiceCount">0 个语音</span>
++                                <span class="badge" id="voiceCount">0 个音色</span>
+                                 <button class="btn btn-outline-custom btn-sm" onclick="refreshVoices()">
+                                     <i class="bi bi-arrow-clockwise"></i> 刷新
+                                 </button>
+@@ -1554,7 +1576,7 @@
+                             <div class="voice-list-container" id="voiceListContainer">
+                                 <div class="text-center text-muted py-5">
+                                     <i class="bi bi-info-circle fs-3 d-block mb-2"></i>
+-                                    请先连接服务器，然后点击「刷新」获取语音列表
++                                    请先连接服务器，然后点击「刷新」获取音色库
+                                 </div>
+                             </div>
+                         </div>
+@@ -1572,17 +1594,17 @@
+                                             <input type="file" class="form-control form-control-sm" id="cloneAudioFile"
+                                             accept="audio/*" onchange="onAudioFileChange()">
+                                             <button class="btn btn-outline-custom btn-sm" type="button" id="btnTranscribe" disabled
+-                                            onclick="transcribeAudio()" title="自动识别音频文本">
++                                            onclick="transcribeAudio()" title="用 150 本地 ASR 识别音频文本（无需麦克风）">
+                                                 <i class="bi bi-mic"></i> 识别
+                                             </button>
+                                         </div>
+-                                        <div class="param-hint mt-1">支持 wav, mp3, flac, ogg, aac, webm, mp4（最大 10MB）</div>
++                                        <div class="param-hint mt-1" id="cloneAudioHint">支持 wav, mp3, flac, ogg, aac, webm, mp4；时长需 1–30 秒，最大 10MB</div>
+                                     </div>
+                                     <div class="col-md-6">
+                                         <label class="form-label">语音名称 <span class="text-danger">*</span></label>
+                                         <input type="text" class="form-control form-control-sm" id="cloneName"
+                                         placeholder="例如：my_custom_voice">
+-                                        <div class="param-hint mt-1">唯一名称，用于后续合成时选择</div>
++                                        <div class="param-hint mt-1">唯一名称；上传成功后出现在上方音色库，可在右侧合成测试中试听</div>
+                                     </div>
+                                     <div class="col-12">
+                                         <label class="form-label">参考文本 <span class="text-danger">*</span></label>
+@@ -1601,6 +1623,15 @@
+                                             <i class="bi bi-cloud-upload"></i> 上传克隆
+                                         </button>
+                                     </div>
++                                    <div class="col-12">
++                                        <div class="clone-result" id="cloneResult" hidden>
++                                            <i class="bi bi-check-circle-fill"></i>
++                                            <div>
++                                                <div><strong id="cloneResultName"></strong> 已上传成功，已加入上方「音色库」，并选入右侧合成测试。</div>
++                                                <div class="clone-result-hint">要用于本场会议主持，去 <a href="/host.html" target="_blank">主持页</a>「鲲语画面」右上角的「音色」下拉框选中它，再重新打开画面即可；无需改 <code>config.yaml</code>。要让服务端默认音色也换成它，才需要改 <code>REF_FILE</code> 并重启。</div>
++                                            </div>
++                                        </div>
++                                    </div>
+                                 </div>
+                             </form>
+                         </div>
+@@ -1614,7 +1645,7 @@
+                             <div class="mb-3">
+                                 <label class="form-label">选择语音 <span class="text-danger">*</span></label>
+                                 <select class="form-select form-select-sm" id="synthVoice">
+-                                    <option value="">-- 请先刷新语音列表 --</option>
++                                    <option value="">-- 请先刷新音色库 --</option>
+                                 </select>
+                             </div>
+ 
+@@ -1648,6 +1679,7 @@
+                                         <option value="Spanish">Español</option>
+                                         <option value="Italian">Italiano</option>
+                                     </select>
++                                    <div class="param-hint mt-1">150 当前模型中文/英文最稳；其他语言会自动使用「自动检测」，避免异常长音频/超时</div>
+                                 </div>
+                             </div>
+ 
+@@ -1701,6 +1733,7 @@
+                                     </div>
+                                 </div>
+                                 <audio id="audioPreview" class="audio-preview" controls></audio>
++                                <div class="param-hint" id="pcmPreviewHint" style="display:none; margin-top:8px;">PCM 是裸音频流，浏览器无法直接试听；请点「下载」后用播放器或程序使用。</div>
+                             </div>
+                         </div>
+                     </div>
+@@ -1715,7 +1748,7 @@
+                             <label class="form-label">参考音频 URL</label>
+                             <input type="text" class="form-control form-control-sm" id="refAudioUrl"
+                             placeholder="http://... 或 data:audio/wav;base64,...">
+-                            <div class="param-hint mt-1">远程 URL 或 base64 data URL</div>
++                            <div class="param-hint mt-1">远程 URL 或 base64 data URL；填了参考音频后可不再选择上方音色</div>
+                         </div>
+                         <div class="col-md-4">
+                             <label class="form-label">参考文本</label>
+@@ -2598,7 +2631,13 @@
+             // ==================== State ====================
+             let audioBlob = null;
+             let audioUrl = null;
++            let audioFormat = null;
+             let currentVoices = { voices: [], uploaded_voices: [] };
++            let cloneAudioDuration = null;
++
++            const CLONE_AUDIO_HINT = '支持 wav, mp3, flac, ogg, aac, webm, mp4；时长需 1–30 秒，最大 10MB';
++            const CLONE_AUDIO_MIN_SEC = 1;
++            const CLONE_AUDIO_MAX_SEC = 30;
+ 
+             // ==================== Utilities ====================
+             function getBaseUrl() {
+@@ -2612,6 +2651,25 @@
+                 return fetch(url, opts);
+             }
+ 
++            // vLLM-Omni 的校验失败会返回 HTTP 200 + {"error":{"message":"...","code":400}}，
++            // 不能只看 resp.ok，否则会把失败当成功（上传后列表里找不到音色）。
++            function ttsErrorMessage(payload, fallback) {
++                if (!payload) return fallback;
++                if (payload.error) {
++                    if (typeof payload.error === 'string') return payload.error;
++                    if (payload.error.message) return payload.error.message;
++                }
++                if (Array.isArray(payload.detail)) {
++                    const parts = payload.detail.map(item => (item && (item.msg || item.detail)) || '').filter(Boolean);
++                    if (parts.length) return parts.join('；');
++                }
++                return payload.detail || payload.message || fallback;
++            }
++
++            function isTtsErrorPayload(payload) {
++                return !!payload && (!!payload.error || payload.success === false);
++            }
++
+             function showSpinner(text = '处理中...') {
+                 document.getElementById('spinnerText').textContent = text;
+                 document.getElementById('spinnerOverlay').classList.add('show');
+@@ -2686,20 +2744,17 @@
+                         headers: { 'Content-Type': 'application/json' },
+                     });
+ 
+-                    if (resp.ok) {
+-                        const data = await resp.json();
+-                        currentVoices = data;
+-                        renderVoiceList(data);
+-                        populateVoiceSelect(data);
+-                        setServerStatus(true);
+-                        const presetCount = data.voices?.filter(v => !(data.uploaded_voices || []).map(u => u.name).includes(v)).length || 0;
+-                        const uploadCount = data.uploaded_voices?.length || 0;
+-                        showToast(`<i class="bi bi-check-circle me-1"></i>连接成功！发现 ${presetCount} 个预设语音，${uploadCount} 个已上传语音`, 'success');
+-                    } else {
+-                        const errText = await resp.text();
+-                        showToast(`<i class="bi bi-x-circle me-1"></i>服务器返回错误: ${resp.status} ${resp.statusText}`, 'error');
+-                        console.error('Server check failed:', resp.status, errText);
++                    const data = await resp.json().catch(() => ({}));
++                    if (!resp.ok || isTtsErrorPayload(data)) {
++                        throw new Error(ttsErrorMessage(data, `${resp.status} ${resp.statusText}`));
+                     }
++                    currentVoices = data;
++                    renderVoiceList(data);
++                    populateVoiceSelect(data);
++                    setServerStatus(true);
++                    const presetCount = (data.voices || []).filter(v => !(data.uploaded_voices || []).map(u => u.name).includes(v)).length;
++                    const uploadCount = (data.uploaded_voices || []).length;
++                    showToast(`<i class="bi bi-check-circle me-1"></i>连接成功！发现 ${presetCount} 个预设音色，${uploadCount} 个已上传音色`, 'success');
+                 } catch (e) {
+                     const msg = (e && e.name === 'TimeoutError') ? '连接超时：TTS 服务未启动或地址不可达' : e.message;
+                     showToast(`<i class="bi bi-x-circle me-1"></i>${msg}`, 'error');
+@@ -2710,23 +2765,22 @@
+             }
+ 
+             // ==================== Voice List ====================
+-            async function refreshVoices() {
++            async function refreshVoices(opts = {}) {
+                 const baseUrl = getBaseUrl();
+                 if (!baseUrl) {
+-                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>请先配置服务器地址', 'error');
+-                    return;
++                    if (!opts.silent) showToast('<i class="bi bi-exclamation-triangle me-1"></i>请先配置服务器地址', 'error');
++                    return false;
+                 }
+ 
+-                showSpinner('正在获取语音列表...');
++                if (!opts.silent) showSpinner('正在获取音色库...');
+ 
+                 try {
+                     const resp = await ttsFetch(`${baseUrl}/v1/audio/voices`);
+-                    if (!resp.ok) {
+-                        const errText = await resp.text();
+-                        throw new Error(`${resp.status} ${resp.statusText}: ${errText}`);
++                    const data = await resp.json().catch(() => ({}));
++                    if (!resp.ok || isTtsErrorPayload(data)) {
++                        throw new Error(ttsErrorMessage(data, `${resp.status} ${resp.statusText}`));
+                     }
+ 
+-                    const data = await resp.json();
+                     currentVoices = data;
+                     renderVoiceList(data);
+                     populateVoiceSelect(data);
+@@ -2735,12 +2789,16 @@
+                     const uploadedNames = (data.uploaded_voices || []).map(v => v.name);
+                     const presetCount = (data.voices || []).filter(v => !uploadedNames.includes(v)).length;
+                     const total = presetCount + (data.uploaded_voices?.length || 0);
+-                    showToast(`<i class="bi bi-check-circle me-1"></i>已刷新，共 ${total} 个语音`, 'success');
++                    if (!opts.silent) {
++                        showToast(`<i class="bi bi-check-circle me-1"></i>已刷新，共 ${total} 个音色`, 'success');
++                    }
++                    return true;
+                 } catch (e) {
+-                    showToast(`<i class="bi bi-x-circle me-1"></i>获取失败: ${e.message}`, 'error');
++                    if (!opts.silent) showToast(`<i class="bi bi-x-circle me-1"></i>获取失败: ${e.message}`, 'error');
+                     console.error('Refresh voices error:', e);
++                    return false;
+                 } finally {
+-                    hideSpinner();
++                    if (!opts.silent) hideSpinner();
+                 }
+             }
+ 
+@@ -2753,13 +2811,13 @@
+                 const presetVoices = (data.voices || []).filter(v => !uploadedNames.has(v));
+                 const total = presetVoices.length + uploadedVoices.length;
+ 
+-                countEl.textContent = `${total} 个语音`;
++                countEl.textContent = `${total} 个音色`;
+ 
+                 if (total === 0) {
+                     container.innerHTML = `
+                             <div class="text-center text-muted py-5">
+                                 <i class="bi bi-inbox fs-3 d-block mb-2"></i>
+-                                暂无语音，请先连接服务器并刷新语音列表
++                                暂无音色，请先连接服务器并刷新音色库
+                             </div>`;
+                     return;
+                 }
+@@ -2795,10 +2853,11 @@
+                 for (const v of uploadedVoices) {
+                     const desc = v.speaker_description || v.ref_text || '—';
+                     const created = v.created_at ? new Date(v.created_at * 1000).toLocaleDateString('zh-CN') : '';
++                    const isSeed = String(v.consent || '').startsWith('consent_seed_');
+                     html += `
+-                                <tr>
++                                <tr data-voice-arg="${voiceArg(v.name)}">
+                                     <td><strong>${escapeHtml(v.name)}</strong></td>
+-                                    <td><span class="badge-uploaded">已上传</span></td>
++                                    <td><span class="badge-uploaded">${isSeed ? '预设' : '克隆'}</span></td>
+                                     <td>
+                                         <span class="small">${escapeHtml(desc)}</span>
+                                         ${created ? `<br><span class="param-hint">${created}</span>` : ''}
+@@ -2807,9 +2866,9 @@
+                                         <button class="btn btn-sm btn-outline-custom py-0 px-2" onclick="selectVoice('${voiceArg(v.name)}')" title="选用此语音">
+                                             <i class="bi bi-check2"></i>
+                                         </button>
+-                                        <button class="btn btn-sm text-danger py-0 px-1" onclick="deleteVoice('${voiceArg(v.name)}')" title="删除此语音">
++                                        ${isSeed ? '' : `<button class="btn btn-sm text-danger py-0 px-1" onclick="deleteVoice('${voiceArg(v.name)}')" title="删除此语音">
+                                             <i class="bi bi-trash3"></i>
+-                                        </button>
++                                        </button>`}
+                                     </td>
+                                 </tr>`;
+                 }
+@@ -2825,23 +2884,31 @@
+                 const uploadedVoices = data.uploaded_voices || [];
+                 const uploadedNames = new Set(uploadedVoices.map(v => v.name));
+                 const presetVoices = (data.voices || []).filter(v => !uploadedNames.has(v));
++                const seedVoices = uploadedVoices.filter(v => String(v.consent || '').startsWith('consent_seed_'));
++                const cloneVoices = uploadedVoices.filter(v => !String(v.consent || '').startsWith('consent_seed_'));
+ 
+-                if (presetVoices.length > 0) {
++                if (presetVoices.length > 0 || seedVoices.length > 0) {
+                     const optgroup = document.createElement('optgroup');
+-                    optgroup.label = '预设语音';
++                    optgroup.label = '预设音色';
+                     for (const v of presetVoices) {
+                         const opt = document.createElement('option');
+                         opt.value = v;
+                         opt.textContent = v;
+                         optgroup.appendChild(opt);
+                     }
++                    for (const v of seedVoices) {
++                        const opt = document.createElement('option');
++                        opt.value = v.name;
++                        opt.textContent = v.name;
++                        optgroup.appendChild(opt);
++                    }
+                     select.appendChild(optgroup);
+                 }
+ 
+-                if (uploadedVoices.length > 0) {
++                if (cloneVoices.length > 0) {
+                     const optgroup = document.createElement('optgroup');
+-                    optgroup.label = '已上传语音';
+-                    for (const v of uploadedVoices) {
++                    optgroup.label = '克隆音色';
++                    for (const v of cloneVoices) {
+                         const opt = document.createElement('option');
+                         opt.value = v.name;
+                         opt.textContent = v.name;
+@@ -2874,6 +2941,14 @@
+ 
+             async function deleteVoice(encodedName) {
+                 const name = decodeVoiceArg(encodedName);
++                // 预设/种子音色是服务端默认音色的来源，不允许从 UI 删除
++                const target = (currentVoices.uploaded_voices || []).find(
++                    v => String(v.name).toLowerCase() === name.toLowerCase()
++                );
++                if (target && String(target.consent || '').startsWith('consent_seed_')) {
++                    showToast('<i class="bi bi-info-circle me-1"></i>预设音色不可删除', 'info');
++                    return;
++                }
+                 if (!confirm(`确定要删除语音 "${name}" 吗？此操作不可撤销。`)) return;
+ 
+                 const baseUrl = getBaseUrl();
+@@ -2907,10 +2982,65 @@
+                 return 'consent_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 10);
+             }
+ 
++            function probeAudioDuration(file) {
++                return new Promise((resolve) => {
++                    let settled = false;
++                    const url = URL.createObjectURL(file);
++                    const audio = document.createElement('audio');
++                    const finish = (value) => {
++                        if (settled) return;
++                        settled = true;
++                        URL.revokeObjectURL(url);
++                        resolve(value);
++                    };
++                    audio.preload = 'metadata';
++                    audio.onloadedmetadata = () => {
++                        const duration = audio.duration;
++                        finish(Number.isFinite(duration) && duration > 0 ? duration : null);
++                    };
++                    audio.onerror = () => finish(null);
++                    audio.src = url;
++                    setTimeout(() => finish(null), 5000);
++                });
++            }
++
++            function setCloneAudioHint(file, duration) {
++                const hint = document.getElementById('cloneAudioHint');
++                if (!hint) return;
++                if (!file) {
++                    hint.textContent = CLONE_AUDIO_HINT;
++                    hint.classList.remove('text-danger');
++                    return;
++                }
++                if (duration == null) {
++                    hint.textContent = `${CLONE_AUDIO_HINT}（已选 ${file.name}，无法读取时长，将交给服务端校验）`;
++                    hint.classList.remove('text-danger');
++                    return;
++                }
++                const bad = duration < CLONE_AUDIO_MIN_SEC || duration > CLONE_AUDIO_MAX_SEC;
++                hint.textContent = `已选 ${file.name} · ${duration.toFixed(1)} 秒`
++                    + (bad ? '，不满足 1–30 秒要求，请裁剪后重试' : `；${CLONE_AUDIO_HINT}`);
++                hint.classList.toggle('text-danger', bad);
++            }
++
+             function onAudioFileChange() {
+                 const fileInput = document.getElementById('cloneAudioFile');
+                 const btnTranscribe = document.getElementById('btnTranscribe');
+-                btnTranscribe.disabled = !fileInput.files || fileInput.files.length === 0;
++                const file = fileInput.files && fileInput.files[0];
++                btnTranscribe.disabled = !file;
++                cloneAudioDuration = null;
++                setCloneAudioHint(file, null);
++
++                if (!file) {
++                    document.getElementById('cloneResult').hidden = true;
++                    return;
++                }
++                probeAudioDuration(file).then((duration) => {
++                    // 用户可能已经换了文件，回调只对当前文件生效。
++                    if (!fileInput.files || fileInput.files[0] !== file) return;
++                    cloneAudioDuration = duration;
++                    setCloneAudioHint(file, duration);
++                });
+             }
+ 
+             async function transcribeAudio() {
+@@ -2921,95 +3051,89 @@
+                     showToast('<i class="bi bi-exclamation-triangle me-1"></i>请先选择音频文件', 'error');
+                     return;
+                 }
+-
+-                // Check for browser SpeechRecognition support
+-                const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+-                if (!SpeechRecognition) {
+-                    showToast('<i class="bi bi-x-circle me-1"></i>当前浏览器不支持语音识别，请使用 Chrome 或 Edge', 'error');
++                const file = fileInput.files[0];
++                if (file.size > 10 * 1024 * 1024) {
++                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>音频文件不能超过 10MB', 'error');
+                     return;
+                 }
+ 
+                 btnTranscribe.disabled = true;
+-                showSpinner('正在通过浏览器语音识别...\n请确保麦克风已开启，将播放音频进行识别');
+-
+-                const recognition = new SpeechRecognition();
+-                recognition.lang = 'zh-CN';
+-                recognition.interimResults = true;
+-                recognition.continuous = true;
+-                recognition.maxAlternatives = 1;
+-
+-                let finalTranscript = '';
+-                let recognitionStarted = false;
+-
+-                // Create audio element to play the file
+-                const audio = new Audio();
+-                audio.src = URL.createObjectURL(fileInput.files[0]);
+-                audio.volume = 0.8;
+-
+-                recognition.onresult = (event) => {
+-                    let interim = '';
+-                    for (let i = event.resultIndex; i < event.results.length; i++) {
+-                        const result = event.results[i];
+-                        if (result.isFinal) {
+-                            finalTranscript += result[0].transcript;
+-                        } else {
+-                            interim += result[0].transcript;
+-                        }
+-                    }
+-                    document.getElementById('cloneRefText').value = finalTranscript + interim;
+-                };
+-
+-                recognition.onerror = (event) => {
+-                    if (event.error === 'no-speech' || event.error === 'aborted') return;
+-                    console.error('Speech recognition error:', event.error);
+-                    // Don't show toast for transient errors during playback
+-                };
+-
+-                recognition.onend = () => {
+-                    if (!audio.ended && !audio.paused) {
+-                        // Recognition ended but audio still playing, restart
+-                        try {
+-                            if (recognitionStarted) recognition.start();
+-                        } catch (e) { /* ignore */ }
++                showSpinner('正在识别音频（150 SenseVoice）...\n不需要麦克风，直接读上传的文件');
++                try {
++                    const formData = new FormData();
++                    formData.append('file', file);
++                    const resp = await ttsFetch('/api/tts/transcribe', {
++                        method: 'POST',
++                        body: formData,
++                    });
++                    const payload = await resp.json().catch(() => ({}));
++                    if (!resp.ok || isTtsErrorPayload(payload) || payload.code !== 0) {
++                        throw new Error(ttsErrorMessage(payload, `${resp.status} ${resp.statusText}`));
+                     }
+-                };
+-
+-                audio.onended = () => {
+-                    try { recognition.stop(); } catch (e) { /* ignore */ }
+-                    URL.revokeObjectURL(audio.src);
+-                    document.getElementById('cloneRefText').value = finalTranscript.trim();
+-                    if (finalTranscript.trim()) {
+-                        showToast('<i class="bi bi-check-circle me-1"></i>语音识别完成，请核对转录文本', 'success');
++                    const text = String((payload.data && payload.data.text) || '').trim();
++                    if (text) {
++                        document.getElementById('cloneRefText').value = text;
++                        const sec = payload.data && payload.data.audio_sec;
++                        const ms = payload.data && payload.data.infer_ms;
++                        const meta = [
++                            sec != null ? `${Number(sec).toFixed(1)}s 音频` : '',
++                            ms != null ? `${Math.round(Number(ms))}ms` : '',
++                        ].filter(Boolean).join(' · ');
++                        showToast(`<i class="bi bi-check-circle me-1"></i>识别完成${meta ? '（' + meta + '）' : ''}，请核对参考文本`, 'success');
+                     } else {
+-                        showToast('<i class="bi bi-info-circle me-1"></i>未识别到语音内容，请检查麦克风或手动输入文本', 'info');
++                        showToast('<i class="bi bi-info-circle me-1"></i>未识别到语音内容，请手动输入参考文本', 'info');
+                     }
+-                    btnTranscribe.disabled = false;
++                } catch (e) {
++                    showToast(`<i class="bi bi-x-circle me-1"></i>识别失败: ${friendlyUploadError(e.message)}`, 'error');
++                    console.error('Transcribe error:', e);
++                } finally {
++                    btnTranscribe.disabled = !(fileInput.files && fileInput.files.length);
+                     hideSpinner();
+-                };
++                }
++            }
+ 
+-                audio.onerror = () => {
+-                    try { recognition.stop(); } catch (e) { /* ignore */ }
+-                    URL.revokeObjectURL(audio.src);
+-                    showToast('<i class="bi bi-x-circle me-1"></i>音频播放失败', 'error');
+-                    btnTranscribe.disabled = false;
+-                    hideSpinner();
+-                };
++            function friendlyUploadError(message) {
++                if (!message) return '未知错误';
++                const durationMatch = message.match(/Reference audio (too short|too long) \(([\d.]+)s\)/i);
++                if (durationMatch) {
++                    const kind = durationMatch[1].toLowerCase() === 'too short' ? '太短' : '太长';
++                    const limit = kind === '太短' ? '至少 1 秒' : '最多 30 秒';
++                    return `音频${kind}（${durationMatch[2]} 秒）：${limit}，请裁剪后重新上传`;
++                }
++                if (/At least 1s of clear speech/i.test(message)) return '音频太短：至少需要 1 秒清晰语音';
++                if (/Maximum 30s supported/i.test(message)) return '音频太长：最多 30 秒，请裁剪后重新上传';
++                if (/Could not decode audio/i.test(message)) return '音频无法解码，请换 wav、mp3、flac 等常见格式';
++                if (/Unsupported MIME type/i.test(message)) return '不支持该音频格式，请换 wav、mp3、flac 等常见格式';
++                if (/File size exceeds/i.test(message)) return '音频文件超过 10MB，请压缩或裁剪后重试';
++                return message;
++            }
+ 
+-                try {
+-                    recognition.start();
+-                    recognitionStarted = true;
+-                    // Small delay to let recognition initialize before playback
+-                    setTimeout(() => audio.play().catch(e => {
+-                        try { recognition.stop(); } catch (e2) { /* ignore */ }
+-                        showToast('<i class="bi bi-x-circle me-1"></i>音频播放失败: ' + e.message, 'error');
+-                        btnTranscribe.disabled = false;
+-                        hideSpinner();
+-                    }), 300);
+-                } catch (e) {
+-                    showToast('<i class="bi bi-x-circle me-1"></i>启动语音识别失败: ' + e.message, 'error');
+-                    btnTranscribe.disabled = false;
+-                    hideSpinner();
++            function focusUploadedVoice(name) {
++                // 1) 自动在右侧合成测试里选中刚上传的音色
++                const select = document.getElementById('synthVoice');
++                if (select) {
++                    const option = Array.from(select.options).find(o => o.value.toLowerCase() === name.toLowerCase());
++                    if (option) select.value = option.value;
+                 }
++
++                // 2) 滚到「音色库」并把新行高亮，避免上传后找不到
++                const card = document.getElementById('voiceListCard');
++                if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
++
++                const container = document.getElementById('voiceListContainer');
++                if (!container) return;
++                const row = Array.from(container.querySelectorAll('tr[data-voice-arg]')).find(
++                    tr => decodeVoiceArg(tr.getAttribute('data-voice-arg')).toLowerCase() === name.toLowerCase()
++                );
++                if (!row) return;
++
++                container.scrollTop = Math.max(0,
++                    row.getBoundingClientRect().top - container.getBoundingClientRect().top
++                    + container.scrollTop - container.clientHeight / 2 + row.clientHeight / 2);
++                row.classList.remove('voice-row-highlight');
++                void row.offsetWidth; // 重新触发动画
++                row.classList.add('voice-row-highlight');
++                setTimeout(() => row.classList.remove('voice-row-highlight'), 2600);
+             }
+ 
+             async function uploadVoice() {
+@@ -3020,7 +3144,12 @@
+                 const refTextInput = document.getElementById('cloneRefText');
+                 const descInput = document.getElementById('cloneDescription');
+                 const btnUpload = document.getElementById('btnUpload');
++                const cloneResult = document.getElementById('cloneResult');
+ 
++                if (!baseUrl) {
++                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>请先配置 TTS 服务器地址', 'error');
++                    return;
++                }
+                 if (!fileInput.files || fileInput.files.length === 0) {
+                     showToast('<i class="bi bi-exclamation-triangle me-1"></i>请选择音频文件', 'error');
+                     return;
+@@ -3041,11 +3170,23 @@
+                     return;
+                 }
+ 
++                // 先做时长校验：服务端要求 1–30 秒，避免上传后才失败
++                if (cloneAudioDuration == null) {
++                    cloneAudioDuration = await probeAudioDuration(file);
++                    setCloneAudioHint(file, cloneAudioDuration);
++                }
++                if (cloneAudioDuration != null
++                    && (cloneAudioDuration < CLONE_AUDIO_MIN_SEC || cloneAudioDuration > CLONE_AUDIO_MAX_SEC)) {
++                    showToast(`<i class="bi bi-exclamation-triangle me-1"></i>音频时长 ${cloneAudioDuration.toFixed(1)} 秒，需 1–30 秒；请裁剪后重新上传`, 'error');
++                    return;
++                }
++
+                 // Auto-generate consent ID if not set
+                 if (!consentInput.value.trim()) {
+                     consentInput.value = generateConsentId();
+                 }
+ 
++                cloneResult.hidden = true;
+                 btnUpload.disabled = true;
+                 showSpinner('正在上传克隆语音...');
+ 
+@@ -3065,31 +3206,39 @@
+                         // Don't set Content-Type header — the browser will set it with the boundary
+                     });
+ 
+-                    if (resp.ok) {
+-                        const result = await resp.json().catch(() => ({}));
+-                        showToast(`<i class="bi bi-check-circle me-1"></i>语音 "${nameInput.value.trim()}" 上传成功！`, 'success');
++                    // 注意：vLLM-Omni 校验失败也返回 HTTP 200，body 里是 {"error": {...}}。
++                    // 必须解析 body，不能只看 resp.ok。
++                    const result = await resp.json().catch(() => ({}));
++                    if (!resp.ok || isTtsErrorPayload(result)) {
++                        throw new Error(ttsErrorMessage(result, `${resp.status} ${resp.statusText}`));
++                    }
+ 
+-                        // Clear form
+-                        fileInput.value = '';
+-                        nameInput.value = '';
+-                        consentInput.value = generateConsentId();
+-                        refTextInput.value = '';
+-                        descInput.value = '';
+-                        document.getElementById('btnTranscribe').disabled = true;
++                    const uploadedName = (result.voice && result.voice.name) || nameInput.value.trim();
+ 
+-                        // Refresh voice list
+-                        await refreshVoices();
++                    // Clear form
++                    fileInput.value = '';
++                    nameInput.value = '';
++                    consentInput.value = generateConsentId();
++                    refTextInput.value = '';
++                    descInput.value = '';
++                    cloneAudioDuration = null;
++                    setCloneAudioHint(null, null);
++                    document.getElementById('btnTranscribe').disabled = true;
++
++                    document.getElementById('cloneResultName').textContent = `「${uploadedName}」`;
++                    cloneResult.hidden = false;
++
++                    // Refresh voice list, then scroll/highlight/select the new voice
++                    const refreshed = await refreshVoices({ silent: true });
++                    if (refreshed) {
++                        focusUploadedVoice(uploadedName);
++                        showToast(`<i class="bi bi-check-circle me-1"></i>语音 "${uploadedName}" 上传成功，已加入上方音色库`, 'success');
+                     } else {
+-                        const errText = await resp.text();
+-                        let errMsg = `${resp.status} ${resp.statusText}`;
+-                        try {
+-                            const errJson = JSON.parse(errText);
+-                            errMsg = errJson.detail || errJson.message || errMsg;
+-                        } catch (e) { /* use raw text */ }
+-                        throw new Error(errMsg);
++                        showToast(`<i class="bi bi-exclamation-triangle me-1"></i>语音 "${uploadedName}" 上传成功，但列表刷新失败，请点上方「刷新」`, 'info');
+                     }
+                 } catch (e) {
+-                    showToast(`<i class="bi bi-x-circle me-1"></i>上传失败: ${e.message}`, 'error');
++                    const friendly = friendlyUploadError(e.message);
++                    showToast(`<i class="bi bi-x-circle me-1"></i>上传失败: ${friendly}`, 'error');
+                     console.error('Upload error:', e);
+                 } finally {
+                     btnUpload.disabled = false;
+@@ -3103,13 +3252,15 @@
+                 const voice = document.getElementById('synthVoice').value;
+                 const text = document.getElementById('synthText').value.trim();
+                 const speed = parseFloat(document.getElementById('synthSpeed').value);
+-                const language = document.getElementById('synthLanguage').value;
++                let language = document.getElementById('synthLanguage').value;
+                 const format = document.getElementById('synthFormat').value;
+                 const taskType = document.getElementById('synthTaskType').value;
+                 const instructions = document.getElementById('synthInstructions').value.trim();
++                const refAudioUrl = document.getElementById('refAudioUrl').value.trim();
++                const useRefAudio = taskType === 'Base' && !!refAudioUrl;
+                 const btnSynthesize = document.getElementById('btnSynthesize');
+ 
+-                if (!voice) {
++                if (!voice && !useRefAudio) {
+                     showToast('<i class="bi bi-exclamation-triangle me-1"></i>请先选择语音', 'error');
+                     return;
+                 }
+@@ -3117,26 +3268,36 @@
+                     showToast('<i class="bi bi-exclamation-triangle me-1"></i>请输入合成文本', 'error');
+                     return;
+                 }
++                if (!['Auto', 'Chinese', 'English'].includes(language)) {
++                    // 150 当前模型对显式非中英语言不稳定（曾出现 15s 音频/90s 卡住）；
++                    // 统一回退到自动检测，保证可用性和响应时间。
++                    language = 'Auto';
++                }
+ 
+                 btnSynthesize.disabled = true;
+                 showSpinner('正在合成语音...');
+ 
+-                // Clean up previous audio
++                // Clean up previous audio (including stale preview/download)
+                 if (audioUrl) {
+                     URL.revokeObjectURL(audioUrl);
+                     audioUrl = null;
+                 }
+                 audioBlob = null;
++                audioFormat = null;
++                document.getElementById('audioPreviewSection').style.display = 'none';
++                document.getElementById('pcmPreviewHint').style.display = 'none';
++                document.getElementById('btnDownload').disabled = true;
+ 
+                 try {
+                     const body = {
+-                        input: text,                        
+-                        voice: voice,
++                        input: text,
+                         response_format: format,
+                         speed: speed,
+                         language: language,
+                         task_type: taskType,
+                     };
++                    // 填了参考音频时不再传 voice：两者同时传会让服务端生成异常慢/异常长
++                    if (!useRefAudio) body.voice = voice;
+ 
+                     if (instructions) {
+                         body.instructions = instructions;
+@@ -3144,7 +3305,6 @@
+ 
+                     // Add ref_audio params for Base task type
+                     if (taskType === 'Base') {
+-                        const refAudioUrl = document.getElementById('refAudioUrl').value.trim();
+                         const refText = document.getElementById('refText').value.trim();
+                         const xVectorOnly = document.getElementById('xVectorOnly').checked;
+ 
+@@ -3173,6 +3333,8 @@
+ 
+                     // Get audio blob from response
+                     audioBlob = await resp.blob();
++                    audioFormat = format;
++                    warnIfAbnormalDuration(audioBlob, format, text, speed);
+ 
+                     // Create preview URL
+                     const mimeType = getMimeType(format);
+@@ -3181,9 +3343,17 @@
+                     // Show audio player
+                     const previewSection = document.getElementById('audioPreviewSection');
+                     const audioEl = document.getElementById('audioPreview');
++                    const isPcm = format === 'pcm';
+                     previewSection.style.display = 'block';
+-                    audioEl.src = audioUrl;
+-                    audioEl.load();
++                    audioEl.style.display = isPcm ? 'none' : '';
++                    document.getElementById('pcmPreviewHint').style.display = isPcm ? 'block' : 'none';
++                    if (isPcm) {
++                        audioEl.removeAttribute('src');
++                        audioEl.load();
++                    } else {
++                        audioEl.src = audioUrl;
++                        audioEl.load();
++                    }
+ 
+                     // Enable download button
+                     document.getElementById('btnDownload').disabled = false;
+@@ -3209,7 +3379,8 @@
+                     return;
+                 }
+ 
+-                const format = document.getElementById('synthFormat').value;
++                // 下载使用合成时的格式，避免合成后切换格式导致扩展名/内容不一致
++                const format = audioFormat || document.getElementById('synthFormat').value;
+                 const voice = document.getElementById('synthVoice').value || 'tts';
+                 const ext = format === 'pcm' ? 'pcm' : format;
+                 const mimeType = getMimeType(format);
+@@ -3235,6 +3406,41 @@
+                 };
+                 return map[format] || 'audio/wav';
+             }
++            function estimateSpeechSec(text, speed) {
++                const raw = String(text || '');
++                const cjk = (raw.match(/[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]/g) || []).length;
++                const words = (raw.match(/[A-Za-z0-9]+/g) || []).length;
++                const base = Math.max(1, cjk / 4 + words / 2.5);
++                return base / Math.max(0.25, Number(speed) || 1);
++            }
++
++            function warnIfAbnormalDuration(blob, format, text, speed) {
++                if (!blob) return;
++                const expected = estimateSpeechSec(text, speed);
++                const limit = Math.max(12, expected * 3);
++                const notify = (duration) => {
++                    if (!Number.isFinite(duration) || duration <= limit) return;
++                    showToast(
++                        `<i class="bi bi-exclamation-triangle me-1"></i>生成音频 ${duration.toFixed(1)} 秒，明显偏长（预计约 ${expected.toFixed(1)} 秒）；建议换音色或用「自动检测」再试`,
++                        'info'
++                    );
++                };
++                if (format === 'pcm') {
++                    notify(blob.size / 48000); // 24k mono PCM16
++                    return;
++                }
++                const url = URL.createObjectURL(blob);
++                const probe = new Audio();
++                probe.preload = 'metadata';
++                probe.onloadedmetadata = () => {
++                    const duration = probe.duration;
++                    URL.revokeObjectURL(url);
++                    notify(duration);
++                };
++                probe.onerror = () => URL.revokeObjectURL(url);
++                probe.src = url;
++            }
++
+ 
+ 
+             // ==================== Event Listeners ====================
+@@ -3255,6 +3461,12 @@
+                 }
+             });
+ 
++            document.getElementById('synthLanguage').addEventListener('change', function() {
++                if (!['Auto', 'Chinese', 'English'].includes(this.value)) {
++                    showToast('<i class="bi bi-info-circle me-1"></i>该语言在 150 模型上未验证；合成时会自动使用「自动检测」', 'info');
++                }
++            });
++
+             // Enter key in server URL triggers check
+             document.getElementById('serverUrl').addEventListener('keydown', function(e) {
+                 if (e.key === 'Enter') {
+@@ -3277,6 +3489,13 @@
+             'avatar_id': '默认角色 ID',
+             'tts': 'TTS 引擎',
+             'REF_FILE': '语音参考',
++            'TTS_SERVER': 'TTS 服务器',
++            'omni_tts_task_type': 'TTS 任务类型',
++            'omni_tts_language': 'TTS 语言',
++            'omni_tts_format': 'TTS 输出格式',
++            'omni_tts_src_sr': 'TTS 源采样率',
++            'omni_tts_prebuffer_sec': 'TTS 预缓冲（秒）',
++            'omni_tts_initial_codec_chunk_frames': 'TTS 首包帧数',
+             'transport': '流媒体协议',
+             'listenport': '监听端口',
+             'batch_size': '推理批次 (Batch)',
+@@ -4373,6 +4592,12 @@
+                     inited.avatars = true;
+                     loadAvatars();
+                 }
++                if (name === 'tts' && !inited.tts) {
++                    inited.tts = true;
++                    loadConfig();
++                    // 首次进入 TTS 页时静默拉一次音色库，避免一进来只看到「请先连接服务器」
++                    refreshVoices({ silent: true });
++                }
+                 if (name === 'settings' && !inited.settings) {
+                     inited.settings = true;
+                     initSettings();
+--- a/web/host.html
++++ b/web/host.html
+@@ -169,6 +169,13 @@
+ 
+         /* ── 视频 ─────────────────────────────────────────── */
+         .kt-video-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
++        .kt-voice-pick { display: flex; align-items: center; gap: 6px; }
++        .kt-voice-pick label { font-size: 11px; color: var(--zinc-500); white-space: nowrap; }
++        .kt-voice-pick .kt-select { width: 156px; height: 30px; }
++        @media (max-width: 900px) {
++            .kt-voice-pick { flex: 1 1 100%; }
++            .kt-voice-pick .kt-select { width: 100%; }
++        }
+         .kt-video-frame {
+             position: relative; width: 100%; max-width: 640px; margin: 0 auto;
+             aspect-ratio: 16 / 9; background: #0B0B0C;
+@@ -990,6 +997,12 @@
+                         </div>
+                     </div>
+                     <div class="kt-video-actions">
++                        <div class="kt-voice-pick" title="主持音色：打开画面前选择；切换后重新打开画面生效。新音色在「管理工作台 → TTS 语音」上传。">
++                            <label for="hostVoice">音色</label>
++                            <select class="kt-select" id="hostVoice" onchange="onHostVoiceChange()" aria-label="主持音色">
++                                <option value="">默认音色（服务端配置）</option>
++                            </select>
++                        </div>
+                         <button class="kt-btn kt-btn-primary" id="btnStartTop" type="button"
+                                 onclick="document.getElementById('btnStart').click()" disabled
+                                 title="开始听会（等同页面下方的主按钮）">
+@@ -1475,6 +1488,84 @@
+ const LS_DEVICE = 'kunyu_host_input_device_v1';
+ const LS_MEETING = 'kunyu_host_meeting_id_v1';
+ const LS_KB_MANUAL = 'kunyu_host_kb_manual_v1';
++const LS_HOST_VOICE = 'kunyu_host_voice_v1';
++let hostVoicesReady = null;
++let hostDefaultVoice = '';
++
++function hostVoiceSelect() {
++    return document.getElementById('hostVoice');
++}
++
++function hostVoiceValue() {
++    const sel = hostVoiceSelect();
++    return sel && sel.value ? sel.value.trim() : '';
++}
++
++function onHostVoiceChange() {
++    const sel = hostVoiceSelect();
++    if (!sel) return;
++    try { localStorage.setItem(LS_HOST_VOICE, sel.value || ''); } catch (e) { /* 隐私模式 */ }
++    const voice = sel.value || '';
++    if (voice) {
++        sel.title = `本场使用音色 ${voice}；首次用新音色时固定句缓存会重新生成，开场/收尾可能稍慢。`;
++    } else {
++        sel.title = '本场使用服务端默认音色；打开画面前选择，切换后重新打开画面生效。';
++    }
++    if (sessionid) {
++        const hint = document.getElementById('startHint');
++        if (hint) {
++            hint.style.display = '';
++            hint.textContent = '主持音色已切换；重新点「打开画面」后生效，当前会议继续使用原音色。';
++        }
++    }
++}
++
++async function loadHostVoices() {
++    const sel = hostVoiceSelect();
++    if (!sel) return;
++    let saved = '';
++    try { saved = localStorage.getItem(LS_HOST_VOICE) || ''; } catch (e) { /* 隐私模式 */ }
++    try {
++        const resp = await fetch('/api/host/voices', { cache: 'no-store' });
++        const payload = await resp.json();
++        const data = (payload && payload.code === 0 && payload.data) ? payload.data : {};
++        const names = Array.isArray(data.voices) ? data.voices.map(v => String(v)).filter(Boolean) : [];
++        const def = String(data.default || '');
++        hostDefaultVoice = def;
++        sel.innerHTML = '';
++        const defaultOpt = document.createElement('option');
++        defaultOpt.value = '';
++        defaultOpt.textContent = def ? `默认音色（${def}）` : '默认音色（服务端配置）';
++        sel.appendChild(defaultOpt);
++        for (const name of names) {
++            const opt = document.createElement('option');
++            opt.value = name;
++            opt.textContent = name === def ? `${name}（默认）` : name;
++            sel.appendChild(opt);
++        }
++        if (saved && names.includes(saved)) {
++            sel.value = saved;
++        } else if (saved) {
++            try { localStorage.removeItem(LS_HOST_VOICE); } catch (e) { /* ignore */ }
++        }
++        sel.dataset.loaded = '1';
++        if (payload && payload.message) {
++            sel.title = `音色库提示：${payload.message}；仍可使用默认音色。`;
++        }
++    } catch (e) {
++        console.warn('[host] load voices failed:', e);
++        sel.innerHTML = '<option value="">默认音色（服务端配置）</option>';
++        sel.title = '音色库暂时不可用；将使用服务端默认音色。';
++    }
++}
++
++async function waitForHostVoices(maxMs) {
++    if (!hostVoicesReady) return;
++    await Promise.race([
++        hostVoicesReady,
++        new Promise(resolve => setTimeout(resolve, Math.max(0, Number(maxMs) || 0))),
++    ]);
++}
+ 
+ function newUuid() {
+     if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+@@ -1940,7 +2031,14 @@
+         });
+         if (gen !== frameGen) return;
+         console.info('[host] ICE gathered after %dms', Math.round(performance.now() - t0));
+-        const resp = await fetch('/offer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sdp: myPc.localDescription.sdp, type: 'offer' }), signal: abort.signal });
++        // 音色库可能还在加载（尤其是一键/自动模式）：最多等 1.2s，避免把
++        // 已保存的克隆音色丢掉；超时就按默认音色继续打开，不阻塞画面。
++        await waitForHostVoices(1200);
++        if (gen !== frameGen) return;
++        const offerBody = { sdp: myPc.localDescription.sdp, type: 'offer' };
++        const selectedVoice = hostVoiceValue();
++        if (selectedVoice) offerBody.refaudio = selectedVoice;
++        const resp = await fetch('/offer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(offerBody), signal: abort.signal });
+         const answer = await resp.json();
+         if (answer.code && answer.code !== 0) throw new Error(answer.msg || 'offer failed');
+         // 这次连接已被关闭/替代：answer 整条作废，绝不能落到新 pc 上
+@@ -4259,6 +4357,7 @@
+ initDevicePersistence();
+ renderAgendaEditor();
+ initMeter();
++hostVoicesReady = loadHostVoices();
+ if (!referenceMode) loadDevices();
+ // 页面卸载/刷新时释放浏览器采集（麦克风/共享音频指示灯不能常亮）
+ window.addEventListener('beforeunload', () => stopBrowserCapture());
+--- a/server/host_routes.py
++++ b/server/host_routes.py
+@@ -2,12 +2,14 @@
+ import asyncio
+ import json
+ import os
++import tempfile
+ import time
+ import uuid
+ from datetime import datetime
+ from functools import wraps
+ from pathlib import Path
+ 
++import aiohttp
+ from aiohttp import web
+ 
+ from host.runner import devices, runner, latest_minutes_path, MINUTES_DIR, LIVE_STATES
+@@ -16,6 +18,8 @@
+ from utils.logger import logger
+ 
+ TMP_DIR = Path(os.getenv("HOST_TMP_DIR", "meeting_host/tmp"))
++ASR_URL = (os.environ.get("HOST_ASR_URL") or "http://127.0.0.1:18800").rstrip("/")
++MAX_TRANSCRIBE_BYTES = 10 * 1024 * 1024
+ _lifecycle_lock = web.AppKey("host_lifecycle_lock", asyncio.Lock)
+ 
+ 
+@@ -413,8 +417,155 @@
+     )
+ 
+ 
++async def _to_16k_wav(src: Path, dst: Path) -> None:
++    try:
++        proc = await asyncio.create_subprocess_exec(
++            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
++            "-ac", "1", "-ar", "16000", "-f", "wav", str(dst),
++            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
++        )
++    except FileNotFoundError as exc:
++        raise ValueError("系统缺少 ffmpeg，无法识别音频") from exc
++    try:
++        _, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
++    except asyncio.TimeoutError:
++        proc.kill()
++        await proc.wait()
++        raise ValueError("音频转换超时")
++    if proc.returncode != 0:
++        lines = (stderr or b"").decode("utf-8", "ignore").strip().splitlines()
++        msg = lines[-1] if lines else "音频无法解码"
++        if "Invalid data" in msg or "Error opening" in msg or "could not" in msg.lower():
++            msg = "音频无法解码，请换 wav、mp3、flac 等常见格式"
++        raise ValueError(msg)
++
++
++async def transcribe(request):
++    """上传音频 -> 150 本地 SenseVoice 识别（替代浏览器 SpeechRecognition）。"""
++    try:
++        form = await request.post()
++    except Exception as e:
++        return web.json_response({"code": "invalid", "message": f"invalid form: {e}"}, status=400)
++    field = form.get("file") or form.get("audio_sample")
++    if not field or not hasattr(field, "file"):
++        return web.json_response({"code": "invalid", "message": "file is required"}, status=400)
++    filename = getattr(field, "filename", "") or "audio"
++    suffix = Path(filename).suffix.lower()
++    if suffix not in {".wav", ".mp3", ".flac", ".ogg", ".opus", ".m4a", ".mp4", ".webm", ".aac"}:
++        suffix = ".bin"
++    raw = await asyncio.to_thread(field.file.read)
++    if not raw:
++        return web.json_response({"code": "invalid", "message": "empty file"}, status=400)
++    if len(raw) > MAX_TRANSCRIBE_BYTES:
++        return web.json_response({"code": "invalid", "message": "audio file exceeds 10MB"}, status=400)
++    try:
++        with tempfile.TemporaryDirectory(prefix="kunyu-asr-") as td:
++            src = Path(td) / f"input{suffix}"
++            dst = Path(td) / "16k.wav"
++            await asyncio.to_thread(src.write_bytes, raw)
++            await _to_16k_wav(src, dst)
++            wav = await asyncio.to_thread(dst.read_bytes)
++    except ValueError as e:
++        return web.json_response({"code": "invalid", "message": str(e)}, status=400)
++    except Exception as e:  # noqa: BLE001
++        logger.exception("[ASR] local transcode failed")
++        return web.json_response({"code": "internal", "message": str(e)}, status=500)
++
++    payload = {}
++    try:
++        timeout = aiohttp.ClientTimeout(total=60)
++        async with aiohttp.ClientSession(timeout=timeout) as session:
++            data = aiohttp.FormData()
++            data.add_field("file", wav, filename="utterance.wav", content_type="audio/wav")
++            async with session.post(f"{ASR_URL}/asr", data=data) as resp:
++                payload = await resp.json(content_type=None)
++                if resp.status != 200:
++                    msg = payload.get("detail") or payload.get("message") if isinstance(payload, dict) else None
++                    return web.json_response(
++                        {"code": "internal", "message": f"ASR HTTP {resp.status}: {msg or ''}"},
++                        status=502,
++                    )
++    except Exception as e:  # noqa: BLE001
++        logger.warning("[ASR] local ASR failed: %s", e)
++        return web.json_response({"code": "internal", "message": f"本地 ASR 不可用: {e}"}, status=502)
++
++    if not isinstance(payload, dict):
++        payload = {}
++    return web.json_response({
++        "code": 0,
++        "data": {
++            "text": str(payload.get("text") or "").strip(),
++            "audio_sec": payload.get("audio_sec"),
++            "infer_ms": payload.get("infer_ms"),
++        },
++    })
++
++
++async def voices(request):
++    """音色库：把 TTS 服务器的已注册音色暴露给主持页。
++
++    主持页在打开画面前选择音色，/offer 会把 refaudio 传给 avatar session，
++    该会话的 OmniTTS 就用这个音色（不重启、不改 config.yaml）。TTS 不可达时
++    返回空列表 + message，页面回退到服务端默认音色。
++    """
++    opt = request.app.get("opt")
++    base = (getattr(opt, "TTS_SERVER", "") or os.environ.get("TTS_SERVER", "")).rstrip("/")
++    default = str(getattr(opt, "REF_FILE", "") or "")
++    data = {"voices": [], "uploaded_voices": [], "default": default, "tts_server": base}
++
++    if not base:
++        return web.json_response(
++            {"code": 0, "data": data, "message": "TTS_SERVER 未配置"},
++            headers={"Cache-Control": "no-store"},
++        )
++
++    try:
++        timeout = aiohttp.ClientTimeout(total=5)
++        async with aiohttp.ClientSession(timeout=timeout) as session:
++            async with session.get(f"{base}/v1/audio/voices") as resp:
++                if resp.status != 200:
++                    return web.json_response(
++                        {"code": 0, "data": data, "message": f"TTS 返回 HTTP {resp.status}"},
++                        headers={"Cache-Control": "no-store"},
++                    )
++                payload = await resp.json(content_type=None)
++    except Exception as e:  # noqa: BLE001
++        logger.warning("[HOST] list voices failed: %s", e)
++        return web.json_response(
++            {"code": 0, "data": data, "message": f"音色库不可用: {e}"},
++            headers={"Cache-Control": "no-store"},
++        )
++
++    if not isinstance(payload, dict):
++        payload = {}
++
++    names = []
++    for name in payload.get("voices") or []:
++        name = str(name).strip()
++        if name and name not in names:
++            names.append(name)
++    uploaded = []
++    for item in payload.get("uploaded_voices") or []:
++        if not isinstance(item, dict):
++            continue
++        name = str(item.get("name") or "").strip()
++        if not name:
++            continue
++        if name not in names:
++            names.append(name)
++        uploaded.append(item)
++    data["voices"] = names
++    data["uploaded_voices"] = uploaded
++    return web.json_response(
++        {"code": 0, "data": data},
++        headers={"Cache-Control": "no-store"},
++    )
++
++
+ def setup_host_routes(app):
+     app[_lifecycle_lock] = asyncio.Lock()
++    app.router.add_get("/api/host/voices", voices)
++    app.router.add_post("/api/tts/transcribe", transcribe)
+     app.router.add_post("/api/host/start", start)
+     app.router.add_post("/api/host/stop", stop)
+     app.router.add_get("/api/host/status", status)
+diff --git a/server/host_routes.py b/server/host_routes.py
+index 894ff19..f4f34d2 100644
+--- a/server/host_routes.py
++++ b/server/host_routes.py
+@@ -20,6 +20,7 @@ from utils.logger import logger
+ TMP_DIR = Path(os.getenv("HOST_TMP_DIR", "meeting_host/tmp"))
+ ASR_URL = (os.environ.get("HOST_ASR_URL") or "http://127.0.0.1:18800").rstrip("/")
+ MAX_TRANSCRIBE_BYTES = 10 * 1024 * 1024
++VOICE_AB_DIR = Path(os.getenv("VOICE_AB_DIR", "data/voice_ab"))
+ _lifecycle_lock = web.AppKey("host_lifecycle_lock", asyncio.Lock)
+ 
+ 
+@@ -501,6 +502,57 @@ async def transcribe(request):
+     })
+ 
+ 
++def _read_voice_ab_manifest() -> dict:
++    path = VOICE_AB_DIR / "manifest.json"
++    try:
++        data = json.loads(path.read_text(encoding="utf-8"))
++        return data if isinstance(data, dict) else {}
++    except FileNotFoundError:
++        return {}
++    except Exception as e:  # noqa: BLE001
++        logger.warning("[VOICE-AB] manifest read failed: %s", e)
++        return {}
++
++
++def _voice_ab_files(manifest: dict) -> set[str]:
++    names = set()
++    for sentence in manifest.get("sentences") or []:
++        files = sentence.get("files") if isinstance(sentence, dict) else None
++        if not isinstance(files, dict):
++            continue
++        for value in files.values():
++            if value:
++                names.add(str(value))
++    return names
++
++
++async def voice_ab_manifest(request):
++    manifest = await asyncio.to_thread(_read_voice_ab_manifest)
++    if not manifest:
++        manifest = {"voices": {}, "sentences": [], "missing": True}
++    return web.json_response(
++        {"code": 0, "data": manifest},
++        headers={"Cache-Control": "no-cache"},
++    )
++
++
++async def voice_ab_file(request):
++    name = request.match_info.get("name") or ""
++    if not name or "/" in name or "\\" in name or name in (".", ".."):
++        return web.json_response({"code": "invalid", "message": "invalid file"}, status=404)
++    manifest = await asyncio.to_thread(_read_voice_ab_manifest)
++    if name not in _voice_ab_files(manifest):
++        return web.json_response({"code": "invalid", "message": "file not found"}, status=404)
++    path = (VOICE_AB_DIR / name)
++    try:
++        path.resolve().relative_to(VOICE_AB_DIR.resolve())
++    except (ValueError, OSError):
++        return web.json_response({"code": "invalid", "message": "invalid file"}, status=404)
++    if not path.is_file():
++        return web.json_response({"code": "invalid", "message": "file not found"}, status=404)
++    return web.FileResponse(path, headers={"Cache-Control": "no-cache"})
++
++
+ async def voices(request):
+     """音色库：把 TTS 服务器的已注册音色暴露给主持页。
+ 
+@@ -565,6 +617,8 @@ async def voices(request):
+ def setup_host_routes(app):
+     app[_lifecycle_lock] = asyncio.Lock()
+     app.router.add_get("/api/host/voices", voices)
++    app.router.add_get("/api/tts/ab", voice_ab_manifest)
++    app.router.add_get("/api/tts/ab/{name}", voice_ab_file)
+     app.router.add_post("/api/tts/transcribe", transcribe)
+     app.router.add_post("/api/host/start", start)
+     app.router.add_post("/api/host/stop", stop)
+diff --git a/web/voice_ab.html b/web/voice_ab.html
+new file mode 100644
+index 0000000..0d59847
+--- /dev/null
++++ b/web/voice_ab.html
+@@ -0,0 +1,194 @@
++<!DOCTYPE html>
++<html lang="zh-CN">
++<head>
++    <meta charset="UTF-8">
++    <meta name="viewport" content="width=device-width, initial-scale=1.0">
++    <title>音色 A/B 试听 · 鲲语</title>
++    <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
++    <link rel="stylesheet" href="/vendor/bootstrap-icons/bootstrap-icons.css">
++    <link rel="icon" href="/assets/kutai-logo.png">
++    <link rel="stylesheet" href="/assets/brand.css">
++    <style>
++        :root {
++            --ink: #18181B;
++            --zinc-700: #3F3F46;
++            --zinc-500: #71717A;
++            --line: #E4E4E7;
++            --bg: #FAFAFA;
++            --red: #D7001B;
++            --red-soft: #FEF2F2;
++        }
++        body {
++            margin: 0; background: var(--bg); color: var(--ink);
++            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
++            font-size: 14px;
++        }
++        .topline { height: 3px; background: var(--red); }
++        .page-header { background: #fff; border-bottom: 1px solid var(--line); }
++        .page-header-inner { max-width: 1200px; margin: 0 auto; padding: 14px 28px; display: flex; align-items: center; gap: 12px; }
++        .page-header img { height: 34px; }
++        .page-title { font-size: 13px; font-weight: 650; }
++        .page-sub { font-size: 12px; color: var(--zinc-500); }
++        .page-links { margin-left: auto; display: flex; gap: 16px; align-items: center; }
++        .page-links a { color: var(--zinc-500); font-size: 12px; text-decoration: none; }
++        .page-links a:hover { color: var(--red); }
++        .shell { max-width: 1200px; margin: 0 auto; padding: 24px 28px 72px; }
++        .hero h1 { font-size: 24px; font-weight: 700; margin: 0 0 6px; }
++        .hero p { color: var(--zinc-500); margin: 0 0 16px; font-size: 13px; }
++        .intro-card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin-bottom: 18px; }
++        .intro-card .meta { display: flex; flex-wrap: wrap; gap: 8px 18px; color: var(--zinc-500); font-size: 12px; }
++        .intro-card .meta b { color: var(--ink); font-weight: 600; }
++        .toggle-names { border: 1px solid var(--line); background: #fff; color: var(--zinc-700); border-radius: 8px; padding: 6px 12px; font-size: 12px; cursor: pointer; }
++        .toggle-names:hover { border-color: var(--red); color: var(--red); }
++        .ab-row { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; }
++        .ab-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
++        .ab-index { color: var(--red); font-weight: 700; font-size: 12px; letter-spacing: .05em; }
++        .ab-label { color: var(--zinc-500); font-size: 12px; margin-left: 6px; }
++        .ab-text { font-size: 14px; line-height: 1.7; color: var(--ink); }
++        .ab-players { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
++        .ab-player { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #FAFAFA; }
++        .ab-player-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
++        .ab-badge { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; background: var(--red-soft); color: var(--red); font-weight: 700; font-size: 12px; }
++        .ab-name { font-size: 12px; color: var(--zinc-500); }
++        .ab-player audio { width: 100%; height: 34px; }
++        .ab-actions { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
++        .ab-actions button { border: 1px solid var(--line); background: #fff; color: var(--zinc-700); border-radius: 8px; padding: 5px 12px; font-size: 12px; cursor: pointer; }
++        .ab-actions button:hover { border-color: var(--red); color: var(--red); }
++        .empty { background: #fff; border: 1px dashed var(--line); border-radius: 12px; padding: 40px 20px; text-align: center; color: var(--zinc-500); }
++        @media (max-width: 800px) {
++            .ab-players { grid-template-columns: 1fr; }
++            .page-header-inner { padding: 12px 14px; }
++            .shell { padding: 18px 14px 56px; }
++        }
++    </style>
++</head>
++<body>
++<div class="topline"></div>
++<header class="page-header">
++    <div class="page-header-inner">
++        <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
++        <div>
++            <div class="page-title">音色 A/B 试听</div>
++            <div class="page-sub">鲲语 AI 会议主持 · 音色库对比</div>
++        </div>
++        <div class="page-links">
++            <a href="/manage.html#tts">管理工作台</a>
++            <a href="/host.html">主持页</a>
++            <a href="/index.html">返回主页</a>
++        </div>
++    </div>
++</header>
++<main class="shell">
++    <div class="hero">
++        <h1>音色 A/B 试听</h1>
++        <p>同一句、同一参数（WAV / 语速 1.0 / Base），只换音色。音色名默认隐藏，方便盲听；点右上角按钮再显示。</p>
++    </div>
++    <div class="intro-card">
++        <div class="meta" id="meta"><span>加载中…</span></div>
++        <div style="margin-top:12px"><button class="toggle-names" id="toggleNames" type="button">显示音色名</button></div>
++    </div>
++    <div id="rows"></div>
++</main>
++<script>
++    let manifest = null;
++    let showNames = false;
++    let pairAudio = {};
++
++    function escapeHtml(value) {
++        return String(value == null ? '' : value)
++            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
++            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
++    }
++
++    function voiceName(side) {
++        return (manifest && manifest.voices && manifest.voices[side]) || ('音色 ' + side);
++    }
++
++    function renderNames() {
++        document.querySelectorAll('.ab-name').forEach(el => {
++            const side = el.dataset.side;
++            el.textContent = showNames ? voiceName(side) : ('音色 ' + side);
++        });
++        document.getElementById('toggleNames').textContent = showNames ? '隐藏音色名' : '显示音色名';
++    }
++
++    function playPair(id) {
++        const pair = pairAudio[id];
++        if (!pair || !pair.A || !pair.B) return;
++        try { pair.A.pause(); pair.B.pause(); } catch (e) {}
++        pair.A.currentTime = 0;
++        pair.B.currentTime = 0;
++        pair.A.onended = () => { pair.B.play().catch(() => {}); };
++        pair.A.play().catch(() => {});
++    }
++
++    function render() {
++        const rows = document.getElementById('rows');
++        const meta = document.getElementById('meta');
++        if (!manifest || !Array.isArray(manifest.sentences) || manifest.sentences.length === 0) {
++            meta.innerHTML = '<span>暂无 A/B 样本</span>';
++            rows.innerHTML = '<div class="empty"><i class="bi bi-music-note-beamed fs-3 d-block mb-2"></i>还没有 A/B 样本。请先在 150 上生成 <code>data/voice_ab/manifest.json</code> 与音频文件。</div>';
++            return;
++        }
++        const cfg = manifest.config || {};
++        meta.innerHTML = [
++            `<span>样本：<b>${manifest.sentences.length}</b> 句</span>`,
++            `<span>音色：<b>A / B</b></span>`,
++            `<span>格式：<b>${escapeHtml(cfg.format || 'wav')}</b></span>`,
++            `<span>语速：<b>${escapeHtml(cfg.speed || 1.0)}</b></span>`,
++            `<span>生成：<b>${escapeHtml(manifest.generated_at || '—')}</b></span>`,
++        ].join('');
++        rows.innerHTML = manifest.sentences.map((item, idx) => {
++            const id = 's' + idx;
++            const files = item.files || {};
++            return `
++                <div class="ab-row">
++                    <div class="ab-head">
++                        <div>
++                            <span class="ab-index">${String(idx + 1).padStart(2, '0')}</span>
++                            <span class="ab-label">${escapeHtml(item.label || '')}</span>
++                            <div class="ab-text">${escapeHtml(item.text || '')}</div>
++                        </div>
++                        <div class="ab-actions"><button type="button" onclick="playPair('${id}')">A → B 顺序播放</button></div>
++                    </div>
++                    <div class="ab-players">
++                        ${['A', 'B'].map(side => `
++                            <div class="ab-player">
++                                <div class="ab-player-head">
++                                    <span class="ab-badge">${side}</span>
++                                    <span class="ab-name" data-side="${side}">音色 ${side}</span>
++                                </div>
++                                <audio controls preload="none" id="${id}${side}" src="/api/tts/ab/${encodeURIComponent(files[side] || '')}"></audio>
++                            </div>`).join('')}
++                    </div>
++                </div>`;
++        }).join('');
++        manifest.sentences.forEach((item, idx) => {
++            const id = 's' + idx;
++            pairAudio[id] = {
++                A: document.getElementById(id + 'A'),
++                B: document.getElementById(id + 'B'),
++            };
++        });
++        renderNames();
++    }
++
++    document.getElementById('toggleNames').addEventListener('click', () => {
++        showNames = !showNames;
++        renderNames();
++    });
++
++    fetch('/api/tts/ab', { cache: 'no-store' })
++        .then(r => r.json())
++        .then(payload => {
++            if (!payload || payload.code !== 0) throw new Error((payload && payload.message) || '接口错误');
++            manifest = payload.data || {};
++            render();
++        })
++        .catch(err => {
++            document.getElementById('meta').innerHTML = '<span>加载失败：' + escapeHtml(err.message) + '</span>';
++            document.getElementById('rows').innerHTML = '<div class="empty">加载 A/B 样本失败，请检查 8010 服务。</div>';
++        });
++</script>
++</body>
++</html>

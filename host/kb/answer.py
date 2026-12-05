@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
 from utils.logger import logger
+from utils.llm_compat import thinking_off_extra_body
 
 from host.kb.base import (
     Evidence,
@@ -28,11 +29,14 @@ LLM_MODEL = os.getenv("HOST_LLM_MODEL", "npu/deepseek-v41-flash-1017-w4a8")
 
 CITE_RE = re.compile(r"\[资料\s*([0-9]+)\]")
 _ARABIC_NUM_RE = re.compile(
-    r"([0-9０-９]+(?:\.[0-9０-９]+)?)\s*(万元|亿元|元|分钟|小时|天|页|个|项|人|月|日|号|%|％)?"
+    r"([0-9０-９]+(?:\.[0-9０-９]+)?)\s*(万元|亿元|元|分钟|小时|天|页|个|项|人|月|日|号|年|%|％)?"
 )
 _CN_NUM_RE = re.compile(
-    r"([零一二两三四五六七八九十百千万亿]+)(万元|亿元|元|分钟|小时|天|页|个|项|人|%|％|月|日|号|周)?"
+    r"([零一二两三四五六七八九十百千万亿]+)(万元|亿元|元|分钟|小时|天|页|个|项|人|%|％|月|日|号|周|年)?"
 )
+# 半年/X年半: half a year has no numeral chunk the generic regex can read;
+# normalize it so "半年"(0.5年) and "一年半/1年半"(1.5年) 与 “两年半”(2.5年) 可区分。
+_HALF_YEAR_RE = re.compile(r"(?:((?P<n>[零一二两三四五六七八九十百千万亿]+|[0-9]+))\s*年\s*半|(?P<half>半)\s*年)")
 _PERCENT_CN_RE = re.compile(r"百分之([零一二两三四五六七八九十百]+)")
 _WEEK_RE = re.compile(r"周[一二三四五六日天]")
 # Dates must verify however the answer phrases them: 2026-12-28, 2026年12月28日,
@@ -81,8 +85,28 @@ def _norm_unit(unit: str) -> str:
     return unit
 
 
+def _half_year_token(match) -> str:
+    """'X年半' -> token; '半年' -> '0.5年' so it never collapses onto a whole year."""
+    raw = match.group("n")
+    if raw is None:
+        return "0.5年"
+    value = int(raw) if raw.isdigit() else _cn_to_int(raw)
+    return f"{value + 0.5:g}年"
+
+
+def _mask_year_glued_numbers(value: str) -> str:
+    """Remove digits glued to a year like '2024年' or '2024-12' so the bare
+    number regex does not emit a stray '2024' token. Real durations ('满3年')
+    carry a classifier/verb before 年 and are kept. Dates are already stripped
+    by _DATE_FULL_RE before this runs."""
+    # 4-digit (or more) run immediately followed by 年/月/日/-/. is a calendar
+    # fragment; drop the number but keep the unit so date pieces stay separated.
+    value = re.sub(r"(?<!\d)\d{3,}\s*(?=[年\-/.]|[0-9]{1,2}\s*月)", " ", value)
+    return value
+
+
 def _numbers(text: str) -> List[str]:
-    """Canonical numeric/date tokens: 120万元, 2天, 8%, 周三, 12-28."""
+    """Canonical numeric/date tokens: 120万元, 2天, 8%, 周三, 12-28, 2.5年."""
     value = unicodedata.normalize("NFKC", text or "")
     dates: List[str] = []
 
@@ -100,8 +124,13 @@ def _numbers(text: str) -> List[str]:
     value = _DATE_FULL_RE.sub(_date_arabic, value)
     value = _DATE_MONTH_RE.sub(_date_arabic, value)
     value = _DATE_CN_RE.sub(_date_cn, value)
+    value = _mask_year_glued_numbers(value)
 
     out: List[str] = list(dict.fromkeys(dates))
+    for match in _HALF_YEAR_RE.finditer(value):
+        out.append(_half_year_token(match))
+    # Blank out half-year spans so 'X年半' does not also emit a whole 'X年'.
+    value = _HALF_YEAR_RE.sub("  ", value)
     for match in _PERCENT_CN_RE.finditer(value):
         out.append(f"{_cn_to_int(match.group(1))}%")
     for match in _ARABIC_NUM_RE.finditer(value):
@@ -280,10 +309,15 @@ def answer_with_kb(provider: KBProvider, meeting_id: str, question: str,
         from openai import OpenAI
         client = OpenAI(api_key="not-needed", base_url=LLM_BASE, timeout=20.0, max_retries=0)
         llm_started = time.perf_counter()
+        llm_kwargs = {}
+        extra = thinking_off_extra_body()
+        if extra:
+            llm_kwargs["extra_body"] = extra
         resp = client.chat.completions.create(
             model=LLM_MODEL,
             messages=build_messages(question, evidence, brief, transcript),
             max_tokens=220,
+            **llm_kwargs,
         )
         raw = (resp.choices[0].message.content or "").strip()
         timings["llm_ms"] = round((time.perf_counter() - llm_started) * 1000, 2)

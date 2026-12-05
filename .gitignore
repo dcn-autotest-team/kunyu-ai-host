@@ -32,6 +32,9 @@ data/avatar_src/webrtc_hd_oldserver/
 *.safetensors
 *.onnx
 
+# 浏览器声纹大体积资产（用 scripts/install-voiceprint-assets.sh 安装）
+web/assets/vendor/ort/
+
 # 媒体与录制
 *.mp4
 *.mp3

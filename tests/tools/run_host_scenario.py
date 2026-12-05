@@ -30,15 +30,48 @@ DEFAULT_AGENDA = [
 ]
 
 
+PCM_THRESHOLD = 0.005  # full scale; raw onset candidate, before speech attribution
+ISOLATED_TIMING_SERVERS = {"http://127.0.0.1:8016", "https://127.0.0.1:8016", "http://127.0.0.1:8017", "https://127.0.0.1:8017", "http://127.0.0.1:8018", "https://127.0.0.1:8018", "http://127.0.0.1:8019", "https://127.0.0.1:8019", "http://127.0.0.1:8020", "https://127.0.0.1:8020"}
+
+
+def pcm_frame_observation(frame, samples: np.ndarray, received_ns: int) -> dict:
+    """Record receiver timing and energy without guessing which utterance owns a frame."""
+    channels = len(frame.layout.channels)
+    by_sample = samples.T if frame.format.is_planar else samples.reshape(frame.samples, channels)
+    amplitude = by_sample.astype(np.float64)
+    if samples.dtype.kind in "iu":
+        peak_scale = (np.iinfo(samples.dtype).max + 1.0)
+        if samples.dtype.kind == "u":
+            peak_scale /= 2
+            amplitude -= peak_scale
+        amplitude /= peak_scale
+    strength = np.max(np.abs(amplitude), axis=1)
+    crossing = np.flatnonzero(strength >= PCM_THRESHOLD)
+    return {
+        "received_ns": received_ns,
+        "pts": frame.pts,
+        "time_base": str(frame.time_base) if frame.time_base is not None else None,
+        "sample_rate": frame.sample_rate,
+        "samples": frame.samples,
+        "channels": channels,
+        "first_above_threshold_sample": int(crossing[0]) if crossing.size else None,
+        "rms": float(np.sqrt(np.mean(amplitude ** 2))) if amplitude.size else 0.0,
+    }
+
+
 class Recorder:
-    def __init__(self) -> None:
+    def __init__(self, capture_pcm_timing: bool = False) -> None:
         self.frames: list[tuple[float, np.ndarray]] = []
+        self.pcm_timing: list[dict] | None = [] if capture_pcm_timing else None
         self.sample_rate: int | None = None
         self.layout: str | None = None
 
     def add(self, frame) -> None:  # aiortc AudioFrame
+        received_ns = time.monotonic_ns()
         arr = frame.to_ndarray()
         self.frames.append((time.time(), arr.copy()))
+        if self.pcm_timing is not None:
+            self.pcm_timing.append(pcm_frame_observation(frame, arr, received_ns))
         self.sample_rate = frame.sample_rate
         self.layout = frame.layout.name
 
@@ -53,7 +86,8 @@ class Recorder:
         t_first = self.frames[0][0]
         starts = np.array([t - t_first for t, _ in self.frames])
         durations = np.array([a.shape[1] / sr for _, a in self.frames])
-        rms = np.array([float(np.sqrt(np.mean(a.mean(axis=0) ** 2))) for _, a in self.frames])
+        scale = 32768.0 if data.dtype.kind in "iu" else 1.0
+        rms = np.array([float(np.sqrt(np.mean((a.mean(axis=0) / scale) ** 2))) for _, a in self.frames])
         out = []
         for sec in range(int(starts[-1] + durations[-1]) + 1):
             mask = (starts + durations > sec) & (starts < sec + 1)
@@ -63,17 +97,32 @@ class Recorder:
             w = durations[mask]
             out.append({"sec": sec, "rms": float(np.sum(rms[mask] * w) / np.sum(w))})
         return {"seconds": round(float(np.sum(durations)), 2), "sample_rate": sr,
-                "layout": self.layout, "rms_per_sec": out}
+                "layout": self.layout, "rms_per_sec": out, "started_at": round(t_first, 3)}
 
 
 async def run(args: argparse.Namespace) -> int:
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     wav_path = Path(args.wav)
-    recorder = Recorder()
+    recorder = Recorder(capture_pcm_timing=getattr(args, "pcm_timing", False))
     pc = RTCPeerConnection()
     pc.addTransceiver("video", direction="recvonly")
     pc.addTransceiver("audio", direction="recvonly")
+    speech_events = []
+    if recorder.pcm_timing is not None:
+        channel = pc.createDataChannel("chat")
+
+        @channel.on("message")
+        def on_speech_event(message):
+            received_ns = time.monotonic_ns()
+            try:
+                event = json.loads(message)
+            except (ValueError, TypeError):
+                return
+            if not isinstance(event, dict) or event.get("status") not in ("start", "end"):
+                return
+            event_fields = {key: event[key] for key in ("status", "kind", "_trace_id", "_turn_id") if key in event}
+            speech_events.append({**event_fields, "received_ns": received_ns})
 
     @pc.on("track")
     def on_track(track):
@@ -87,7 +136,9 @@ async def run(args: argparse.Namespace) -> int:
                     recorder.add(frame)
         asyncio.create_task(consume())
 
-    async with aiohttp.ClientSession() as session:
+    # 150 serves HTTPS with a self-signed cert; the benchmark client is loopback-only.
+    connector = aiohttp.TCPConnector(ssl=False) if args.server.startswith("https") else None
+    async with aiohttp.ClientSession(connector=connector) as session:
         async def api(path: str, payload=None):
             async with session.post(args.server + path, json=payload) as r:
                 return r.status, await r.json(content_type=None)
@@ -102,8 +153,12 @@ async def run(args: argparse.Namespace) -> int:
                 break
             await asyncio.sleep(0.1)
 
-        async with session.post(args.server + "/offer",
-                                json={"sdp": pc.localDescription.sdp, "type": "offer"}) as r:
+        offer_payload = {"sdp": pc.localDescription.sdp, "type": "offer"}
+        if args.refaudio:
+            offer_payload["refaudio"] = args.refaudio
+        if args.reftext:
+            offer_payload["reftext"] = args.reftext
+        async with session.post(args.server + "/offer", json=offer_payload) as r:
             answer = await r.json(content_type=None)
         if answer.get("code") not in (0, None):
             print("offer failed:", answer)
@@ -119,9 +174,13 @@ async def run(args: argparse.Namespace) -> int:
         form = aiohttp.FormData()
         form.add_field("sessionid", sessionid)
         form.add_field("agenda", json.dumps(agenda, ensure_ascii=False))
+        if args.meeting_id:
+            form.add_field("meeting_id", args.meeting_id)
         form.add_field("file", wav_path.read_bytes(), filename=wav_path.name,
                        content_type="audio/wav")
         t0 = time.time()
+        feed_start_epoch = t0
+        feed_start_ns = time.monotonic_ns()
         async with session.post(args.server + "/api/host/feed", data=form) as r:
             feed_status = r.status
             feed_body = await r.json(content_type=None)
@@ -147,6 +206,7 @@ async def run(args: argparse.Namespace) -> int:
                 "host_log": len(brain.get("host_log") or []),
                 "speaking": brain.get("speaking"),
                 "source_frames": status.get("source_frames"),
+                "wav_started_at": status.get("wav_started_at"),
                 "wav_completed": status.get("wav_completed"),
                 "error": status.get("error") or status.get("source_error") or brain.get("error"),
             })
@@ -168,6 +228,8 @@ async def run(args: argparse.Namespace) -> int:
         bundle = {
             "scenario": wav_path.stem,
             "started_at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t0)),
+            "feed_start_epoch": round(feed_start_epoch, 3),
+            "record_start_epoch": audio_meta.get("started_at"),
             "sessionid": sessionid,
             "wav": str(wav_path),
             "wav_bytes": wav_path.stat().st_size,
@@ -180,6 +242,14 @@ async def run(args: argparse.Namespace) -> int:
             "avatar_audio": {k: v for k, v in audio_meta.items() if k != "rms_per_sec"},
             "avatar_rms_per_sec": audio_meta.get("rms_per_sec", []),
         }
+        if recorder.pcm_timing is not None:
+            bundle["pcm_capture"] = {
+                "clock": "receiver_monotonic_ns",
+                "feed_sent_ns": feed_start_ns,
+                "threshold": PCM_THRESHOLD,
+                "frames": recorder.pcm_timing,
+                "speech_events": speech_events,
+            }
         (out_dir / "result.json").write_text(json.dumps(bundle, ensure_ascii=False, indent=2), encoding="utf-8")
         if minutes:
             (out_dir / "minutes.md").write_text(minutes, encoding="utf-8")
@@ -197,10 +267,17 @@ async def main() -> None:
     parser.add_argument("--out", required=True)
     parser.add_argument("--server", default="http://127.0.0.1:8010")
     parser.add_argument("--agenda", default="")
+    parser.add_argument("--refaudio", default="", help="per-session TTS voice name")
+    parser.add_argument("--reftext", default="", help="optional reference text")
+    parser.add_argument("--meeting-id", default="", help="KB meeting id (baseline: host-baseline-v1)")
     parser.add_argument("--timeout", type=float, default=0,
                         help="seconds after feed; 0 = 2x WAV duration + 60")
     parser.add_argument("--settle", type=float, default=8.0)
+    parser.add_argument("--pcm-timing", action="store_true",
+                        help="Save per-frame receiver PCM timing for an isolated run on 127.0.0.1:8016")
     args = parser.parse_args()
+    if args.pcm_timing and args.server not in ISOLATED_TIMING_SERVERS:
+        parser.error("--pcm-timing requires an explicit isolated local test server")
     if not args.timeout:
         import soundfile as _sf
         args.timeout = (_sf.info(args.wav).duration * 2) + 60
