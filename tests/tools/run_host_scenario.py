@@ -31,7 +31,7 @@ DEFAULT_AGENDA = [
 
 
 PCM_THRESHOLD = 0.005  # full scale; raw onset candidate, before speech attribution
-ISOLATED_TIMING_SERVERS = {"http://127.0.0.1:8016", "https://127.0.0.1:8016", "http://127.0.0.1:8017", "https://127.0.0.1:8017", "http://127.0.0.1:8018", "https://127.0.0.1:8018", "http://127.0.0.1:8019", "https://127.0.0.1:8019"}
+ISOLATED_TIMING_SERVERS = {"http://127.0.0.1:8016", "https://127.0.0.1:8016", "http://127.0.0.1:8017", "https://127.0.0.1:8017", "http://127.0.0.1:8018", "https://127.0.0.1:8018", "http://127.0.0.1:8019", "https://127.0.0.1:8019", "http://127.0.0.1:8020", "https://127.0.0.1:8020"}
 
 
 def pcm_frame_observation(frame, samples: np.ndarray, received_ns: int) -> dict:
