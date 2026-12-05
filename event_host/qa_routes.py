@@ -60,7 +60,7 @@ import time
 from aiohttp import web
 
 from event_host import qa, store
-from event_host.control import LIVE_STATES
+from event_host.control import LIVE_STATES, assert_pack_scope
 from event_host.schema import PackValidationError, validate_name
 from utils.logger import logger
 
@@ -406,11 +406,12 @@ async def draft(request):
         qid = params.get("id")
         if not isinstance(qid, str) or not qid.strip():
             raise qa.QAError("id is required")
-        await _load_pack(pack)
+        loaded_pack = await _load_pack(pack)
         question = await _question_of(pack, qid.strip())
         if question["status"] == "rejected":
             raise qa.QAError("已拒绝的问题不能生成回答，请先重置")
         brain = _brain_for_operator()
+        assert_pack_scope(_current_runner(), loaded_pack)
         result = await _call_draft(brain, question["text"])
         text, citations = _draft_text(result)
         async with _qa_lock(request):
@@ -439,7 +440,7 @@ async def speak(request):
         qid = params.get("id")
         if not isinstance(qid, str) or not qid.strip():
             raise qa.QAError("id is required")
-        await _load_pack(pack)
+        loaded_pack = await _load_pack(pack)
         question = await _question_of(pack, qid.strip())
 
         override = params.get("text")
@@ -454,6 +455,7 @@ async def speak(request):
             raise qa.QAError(f"播报文本最多 {qa.MAX_ANSWER_CHARS} 字")
 
         brain = _brain_for_operator()
+        assert_pack_scope(_current_runner(), loaded_pack)
         # The say worker drops non-manual lines while muted; marking a question
         # answered without audio would be worse than asking the operator to
         # unmute first.

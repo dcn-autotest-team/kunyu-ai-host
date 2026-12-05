@@ -520,11 +520,14 @@ class HostRunner:
                             and not getattr(source, "completed", False))
         if getattr(source, "requires_connection", False):
             source_alive = source_alive and bool(getattr(source, "connected", False))
+        meeting_live = bool(host and host.state in LIVE_STATES)
         if self.capture == "none":
             # 仅播放模式：没人收音，但主持人已经在播，不能显示成“未开始”。
-            running = bool(host and host.state in LIVE_STATES)
+            running = meeting_live
+            capture_active = False
         else:
             running = bool(asr and asr.connected and source_alive)
+            capture_active = running
         # 静默失败显性化：新增字段，不动旧字段语义。
         # tts_error 来自 tts.status（omnitts/kuntai 与兜底链共写同一份），
         # 主链+兜底全失败或只吐静音才置位，任一后端非静音成功即清空。
@@ -547,6 +550,9 @@ class HostRunner:
             pass
         return {
             "running": running,
+            # 画面/会议/收音分开说真话：running 保持旧语义，新增字段供新 UI 使用。
+            "meeting_live": meeting_live,
+            "capture_active": capture_active,
             "mode": self.mode,
             "device": self.device,
             "capture": self.capture,

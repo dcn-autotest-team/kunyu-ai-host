@@ -1,0 +1,128 @@
+        /* ── 分屏舞台（?stage_layout=split + 全屏）────────────
+           默认不带参数时完全不生效；只重排舞台层，不改 WebRTC/控制逻辑。 */
+        #stage.is-split-stage:fullscreen {
+            background:
+                radial-gradient(1200px 800px at 18% 30%, rgba(215, 0, 27, .10), transparent 62%),
+                #0B0B0C;
+        }
+        #stage.is-split-stage:fullscreen #video {
+            position: absolute; right: 5%; top: 18%; width: 40%; height: auto;
+            aspect-ratio: 16 / 9; object-fit: cover; border-radius: 24px;
+            background: #0B0B0C; z-index: 1;
+        }
+        #stage.is-split-stage:fullscreen .stage-overlay {
+            padding: 0;
+            background:
+                linear-gradient(90deg, rgba(8, 8, 10, .94) 0%, rgba(8, 8, 10, .72) 44%, rgba(8, 8, 10, 0) 68%),
+                linear-gradient(180deg, rgba(8, 8, 10, .62) 0%, rgba(8, 8, 10, 0) 22%, rgba(8, 8, 10, 0) 64%, rgba(8, 8, 10, .86) 100%);
+            z-index: 3;
+        }
+        #stage.is-split-stage:fullscreen .stage-top {
+            position: absolute; left: 5%; right: 5%; top: 5%;
+        }
+        #stage.is-split-stage:fullscreen .stage-top img { height: clamp(24px, 2.4vw, 76px); }
+        #stage.is-split-stage:fullscreen .stage-live { font-size: clamp(12px, 1vw, 28px); }
+        #stage.is-split-stage:fullscreen .stage-countdown {
+            font-size: clamp(32px, 4.2vw, 160px);
+            padding: clamp(4px, .6vw, 14px) clamp(12px, 1.4vw, 32px);
+        }
+        #stage.is-split-stage:fullscreen .stage-countdown.is-warn,
+        #stage.is-split-stage:fullscreen .stage-countdown.is-over {
+            font-size: clamp(44px, 5.8vw, 224px);
+        }
+        #stage.is-split-stage:fullscreen .stage-lower {
+            position: absolute; left: 5%; bottom: 19%; width: 46%; z-index: 4;
+        }
+        #stage.is-split-stage:fullscreen .stage-clock,
+        #stage.is-split-stage:fullscreen .stage-hint { display: none; }
+        #stage.is-split-stage:fullscreen .stage-bottom-left {
+            width: 100%; padding: clamp(16px, 1.6vw, 44px) clamp(18px, 2vw, 52px);
+            background: linear-gradient(135deg, rgba(20, 20, 24, .90), rgba(10, 10, 12, .76));
+            border-left: 6px solid var(--red); border-radius: 0 18px 18px 0;
+            box-shadow: 0 18px 60px rgba(0, 0, 0, .38); backdrop-filter: blur(10px);
+        }
+        #stage.is-split-stage:fullscreen .stage-eyebrow,
+        #stage.is-split-stage:fullscreen .stage-now {
+            font-size: clamp(13px, 1vw, 32px); letter-spacing: .08em; margin-bottom: 10px;
+        }
+        #stage.is-split-stage:fullscreen .stage-title {
+            font-size: clamp(28px, 2.5vw, 96px); line-height: 1.12; max-width: 100%;
+        }
+        #stage.is-split-stage:fullscreen .stage-next {
+            margin-top: clamp(10px, 1.2vh, 26px); max-width: 100%;
+            font-size: clamp(16px, 1.25vw, 48px); line-height: 1.3; white-space: normal;
+        }
+        #stage.is-split-stage:fullscreen .stage-speaker {
+            display: inline-flex; max-width: 100%; margin-top: clamp(12px, 1.4vh, 30px);
+            padding: clamp(9px, 1vw, 20px) clamp(14px, 1.4vw, 28px);
+            background: rgba(0, 0, 0, .72); border-left: 4px solid var(--red);
+        }
+        #stage.is-split-stage:fullscreen .stage-speaker-name {
+            font-size: clamp(24px, 2.1vw, 80px); line-height: 1.1;
+        }
+        #stage.is-split-stage:fullscreen .stage-speaker-title {
+            font-size: clamp(13px, 1.1vw, 40px);
+        }
+        #stage.is-split-stage:fullscreen .stage-caption-dock {
+            left: 5%; right: 5%; bottom: 5%; transform: none; width: auto; z-index: 6;
+        }
+        #stage.is-split-stage:fullscreen .stage-caption {
+            max-width: 100%; margin: 0; padding: clamp(10px, 1vw, 24px) clamp(16px, 1.6vw, 40px);
+            font-size: clamp(28px, 2.2vw, 84px); line-height: 1.3;
+            background: rgba(10, 10, 12, .78); border-radius: 10px;
+        }
+        #stage.is-split-stage:fullscreen .stage-caption .caption-final {
+            display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+        }
+        #stage.is-split-stage:fullscreen .stage-caption .caption-partial { display: none; }
+        .stage-ai-frame { display: none; }
+        #stage.is-split-stage:fullscreen .stage-ai-frame {
+            display: block; position: absolute; right: 5%; top: 18%; width: 40%;
+            aspect-ratio: 16 / 9; border-radius: 24px; overflow: hidden;
+            border: 1px solid rgba(255, 255, 255, .18);
+            box-shadow: 0 28px 90px rgba(0, 0, 0, .48);
+            background: linear-gradient(180deg, rgba(0, 0, 0, 0) 62%, rgba(0, 0, 0, .38) 100%);
+            pointer-events: none; z-index: 2;
+        }
+        .stage-ai-label {
+            position: absolute; left: clamp(12px, 1.2vw, 30px); top: clamp(10px, 1vw, 24px);
+            display: inline-flex; align-items: center; gap: 8px;
+            padding: clamp(5px, .45vw, 12px) clamp(9px, .8vw, 20px);
+            border-radius: 999px; background: rgba(0, 0, 0, .60); color: #FFFFFF;
+            font-size: clamp(12px, .9vw, 28px); letter-spacing: .06em; white-space: nowrap;
+            backdrop-filter: blur(6px);
+        }
+        .stage-ai-label .dot {
+            width: 8px; height: 8px; border-radius: 50%; background: var(--red);
+            box-shadow: 0 0 0 4px rgba(215, 0, 27, .18);
+        }
+        .stage-ai-bug {
+            position: absolute; right: 6%; bottom: 12%;
+            padding: clamp(3px, .3vw, 8px) clamp(6px, .55vw, 14px); border-radius: 4px;
+            background: rgba(0, 0, 0, .72); color: rgba(255, 255, 255, .78);
+            font-size: clamp(9px, .6vw, 18px); letter-spacing: .14em; line-height: 1;
+        }
+        /* 未打开/出错时，提示也放在 AI 窗口内，不要铺满整个舞台 */
+        #stage.is-split-stage:fullscreen .kt-video-empty,
+        #stage.is-split-stage:fullscreen .kt-video-status {
+            inset: auto; right: 5%; top: 18%; width: 40%; aspect-ratio: 16 / 9;
+            border-radius: 24px; overflow: hidden;
+        }
+
+        /* ── 纯净画面（?stage_layout=clean + 全屏）────────────
+           只留视频和真实故障提示，供导播/OBS 外部包装；默认不生效。 */
+        #stage.is-clean-stage:fullscreen .stage-overlay,
+        #stage.is-clean-stage:fullscreen .stage-caption-dock,
+        #stage.is-clean-stage:fullscreen .stage-ai-frame {
+            display: none !important;
+        }
+        #stage.is-clean-stage:fullscreen #video {
+            position: absolute; inset: 0; width: 100vw; height: 100vh;
+            border-radius: 0; object-fit: contain;
+        }
+        #stage.is-clean-stage:fullscreen .kt-video-empty,
+        #stage.is-clean-stage:fullscreen .kt-video-status {
+            inset: 0; width: auto; height: auto; aspect-ratio: auto;
+            border-radius: 0;
+        }
+

@@ -203,7 +203,7 @@ async def event_state(request):
         return _translate(exc, "event state pack")
     runner = _current_runner()
     try:
-        live = await asyncio.to_thread(control.live_state, runner)
+        live = await asyncio.to_thread(control.live_state, runner, pack)
     except Exception as exc:
         return _translate(exc, "event state live")
     return _ok({"pack": pack, "live": live})
@@ -245,6 +245,25 @@ async def _resolve_control_pack(action, params, request):
     return None
 
 
+async def _requested_pack(params, request):
+    """Load the pack named in the request, even for actions that do not need one.
+
+    This is used only to bind the request to the running meeting before any
+    mutation. A body pack object wins over a name/id, matching the existing
+    control API. Legacy requests without a pack remain valid.
+    """
+    body_pack = params.get("pack")
+    if isinstance(body_pack, dict):
+        return validate_pack(body_pack)
+    name = params.get("name") or request.query.get("name")
+    pack_ref = name.strip() if isinstance(name, str) and name.strip() else None
+    if isinstance(body_pack, str) and body_pack.strip():
+        pack_ref = body_pack.strip()
+    if not pack_ref:
+        return None
+    return await asyncio.to_thread(store.load_pack, pack_ref)
+
+
 async def event_control(request):
     if not _authorized(request):
         return _unauthorized()
@@ -258,6 +277,7 @@ async def event_control(request):
 
     try:
         pack = await _resolve_control_pack(action, params, request)
+        requested = pack if pack is not None else await _requested_pack(params, request)
     except Exception as exc:
         return _translate(exc, "control pack")
 
@@ -265,8 +285,9 @@ async def event_control(request):
     # 双击竞态：同一时刻只执行一个控制动作
     async with request.app[_CONTROL_LOCK]:
         try:
+            control.assert_pack_scope(runner, requested)
             result = await asyncio.to_thread(
-                control.apply_action, action, params, runner, pack
+                control.apply_action, action, params, runner, requested
             )
         except Exception as exc:
             return _translate(exc, f"control {action}")

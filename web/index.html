@@ -122,6 +122,34 @@
         .layout { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; align-items: start; }
         .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 
+        /* 默认首页是任务入口；明确试播（mode=demo 或旧 avatar 直达）才展开工作区。 */
+        body:not(.is-demo-mode) .layout { display: none; }
+        body.is-demo-mode .task-entry { display: none; }
+        body:not(.is-demo-mode) .hero-meta .btn-outline-custom { display: none; }
+        body:not(.is-demo-mode) .header-status { display: none; }
+        .task-entry {
+            display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 14px; margin: 22px 0 4px;
+        }
+        .task-card {
+            display: flex; flex-direction: column; gap: 7px; min-height: 126px;
+            padding: 18px 20px; text-decoration: none;
+            background: var(--white); border: 1px solid var(--zinc-200);
+            border-radius: var(--radius); box-shadow: var(--shadow);
+            transition: border-color .16s ease, transform .16s ease;
+        }
+        .task-card:hover { border-color: var(--red-line); transform: translateY(-2px); }
+        .task-card strong { color: var(--ink); font-size: 16px; font-weight: 650; }
+        .task-card small { color: var(--zinc-500); font-size: 12px; line-height: 1.55; }
+        .task-card .task-kicker { color: var(--red); font-size: 10px; letter-spacing: .14em; font-weight: 600; }
+        .task-intro {
+            grid-column: 1 / -1; display: flex; flex-direction: column; gap: 3px;
+            padding: 0 2px 4px; color: var(--zinc-500);
+        }
+        .task-intro strong { color: #FFFFFF; font-size: 13px; font-weight: 650; }
+        .task-intro span { color: rgba(255, 255, 255, .58); font-size: 11px; line-height: 1.5; }
+        @media (max-width: 760px) { .task-entry { grid-template-columns: 1fr; } }
+
         .card {
             background: var(--white); border: 1px solid var(--zinc-200);
             border-radius: var(--radius); box-shadow: var(--shadow);
@@ -975,6 +1003,28 @@
         </div>
     </section>
 
+    <section class="task-entry" aria-label="选择任务">
+        <div class="task-intro">
+            <strong>选择一个任务开始</strong>
+            <span>会议、试播、大会工作台各自独立；会议中只开一个主持页。</span>
+        </div>
+        <a class="task-card" href="/host.html">
+            <span class="task-kicker">MEETING</span>
+            <strong>主持会议</strong>
+            <small>议程、资料、听会、控场与纪要。普通会议从主持页开始。</small>
+        </a>
+        <a class="task-card" href="/index.html?mode=demo">
+            <span class="task-kicker">DEMO</span>
+            <strong>数字人试播</strong>
+            <small>选择形象与音色，用文本、语音或音频驱动，可录制下载。</small>
+        </a>
+        <a class="task-card" href="/event/editor.html">
+            <span class="task-kicker">EVENT</span>
+            <strong>大会工作台</strong>
+            <small>事件包、预检、导演台本、控场、问答与复盘。</small>
+        </a>
+    </section>
+
     <section class="layout">
         <div class="col col-stage">
             <div class="card fade-up delay-1 studio-card">
@@ -1307,6 +1357,9 @@ function watchFirstVideoFrame() {
 
 // ─── 从 URL 参数预填（由形象管理页「使用」跳转而来）─────────
 const _query = new URLSearchParams(location.search);
+// 默认是产品入口；只有明确试播才展开工作区。旧 ?avatar= 直达仍按试播处理。
+const _demoMode = _query.get('mode') === 'demo' || !!_query.get('avatar');
+document.body.classList.toggle('is-demo-mode', _demoMode);
 
 // ─── 形象下拉：默认走服务端，可选已生成完成的形象 ─────────
 async function loadAvatarOptions() {

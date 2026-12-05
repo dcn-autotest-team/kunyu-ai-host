@@ -915,6 +915,7 @@
 #baselineChecks .current { font-weight:650; color:var(--red-dark); }
 </style>
     <link rel="stylesheet" href="/assets/minutes-doc.css">
+    <link rel="stylesheet" href="/assets/stage.css">
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -1025,6 +1026,10 @@
                 </div>
                 <div id="stage" class="kt-video-frame">
                     <video id="video" autoplay playsinline muted></video>
+                    <div class="stage-ai-frame" aria-hidden="true">
+                        <span class="stage-ai-label"><span class="dot"></span>鲲语 · AI 主持</span>
+                        <span class="stage-ai-bug">KUTAI</span>
+                    </div>
                     <div class="kt-video-empty" id="videoEmpty">
                         <span class="kt-empty-icon"><svg class="kt-icon" aria-hidden="true"><use href="#i-video"/></svg></span>
                         <div class="kt-empty-title">打开画面后，这里会显示鲲语</div>
@@ -1344,6 +1349,7 @@ let connectAbort = null;   // /offer 超时与「重新打开」共用的中止�
 // 拿不到时回落到 /api/host/status 轮询。
 let dc = null, _dcSeen = false, _capTimer = null, _capKey = '', _wasSpeaking = false;
 let _ttsSpeaking = false;
+let _lastStageCaptionMode = '';
 
 function stageCaptionEl() { return document.getElementById('stageCaption'); }
 function captionFinalEl() { return document.getElementById('captionFinal'); }
@@ -1430,9 +1436,14 @@ function showStagePartial(text) {
 
 function handleCaptionEvent(d) {
     if (!d || !d.text) return;
-    _dcSeen = true;
     const speaker = captionSpeakerLabel(d);
     const fromUser = d.from === 'user' || d.source === 'user';
+    // host_only 的观众字幕只显示鲲语；会场转写仍写入会议记录，但不进大屏字幕。
+    if (fromUser && stageCaptionsAreHostOnly()) {
+        if (!_ttsSpeaking) clearStageCaptionNow();
+        return;
+    }
+    _dcSeen = true;
     if (d.status === 'start') {
         _ttsSpeaking = !fromUser;
         if (!fromUser) setAiState('speaking');
@@ -1596,6 +1607,8 @@ if (!baselineMode) {
 // 与旧版完全一致。事件包提供完整议程（含 speaker/script/cue）、开场/收尾词
 // 和 meeting_id；主持页据此启动会议，控制台页负责会中操作。
 const EVENT_PACK_ID = new URLSearchParams(location.search).get('event_pack') || '';
+// 分屏舞台：仅 ?stage_layout=split 时启用；默认不带参数时旧舞台不变。
+const STAGE_LAYOUT = (new URLSearchParams(location.search).get('stage_layout') || '').trim().toLowerCase();
 let eventPackCache = null;
 let eventPackError = '';
 async function loadEventPack(force = false) {
@@ -1661,17 +1674,35 @@ function stageCaptionsMode(stageCfg) {
     return (mode === 'host_only' || mode === 'off' || mode === 'all') ? mode : '';
 }
 
+function stageCaptionsAreHostOnly() {
+    return stageCaptionsMode(stagePackConfig()) === 'host_only';
+}
+
+function applyStageLayoutChrome() {
+    const stage = document.getElementById('stage');
+    if (stage) {
+        stage.classList.toggle('is-split-stage', STAGE_LAYOUT === 'split');
+        stage.classList.toggle('is-clean-stage', STAGE_LAYOUT === 'clean');
+    }
+}
+
 function applyStagePackChrome() {
     const stage = document.getElementById('stage');
     const cap = stageCaptionEl();
     const cfg = stagePackConfig();
     const enabled = !!cfg;
     const mode = enabled ? stageCaptionsMode(cfg) : '';
+    applyStageLayoutChrome();
     if (stage) {
         stage.classList.toggle('is-pack-stage', enabled);
         stage.classList.toggle('is-pack-title-hidden', !!(enabled && cfg.show_event_title === false));
     }
     if (cap) {
+        // 事件包切到 host_only/off 时，先清掉上一版可能残留的会场字幕。
+        if (mode !== _lastStageCaptionMode) {
+            _lastStageCaptionMode = mode;
+            clearStageCaptionNow();
+        }
         cap.classList.toggle('is-host-only', mode === 'host_only');
         cap.classList.toggle('is-captions-off', mode === 'off');
     }
@@ -2155,6 +2186,7 @@ function updateStageClock() {
 
 setInterval(updateStageClock, 1000);
 updateStageClock();
+applyStageLayoutChrome();
 
 function setInputMode(mode) {
     const select = document.getElementById('inputMode');
@@ -3548,13 +3580,18 @@ function renderStatus(data) {
     if (Object.keys(data).length) updateAgendaView(data);
     const dot = document.getElementById('dotASR');
     const asrPill = document.getElementById('asrPill');
-    const listening = !!data.running;
-    const paused = !!brain && brain.state === 'discussing' && !listening;
+    const captureActive = typeof data.capture_active === 'boolean' ? data.capture_active : !!data.running;
+    const meetingLive = typeof data.meeting_live === 'boolean'
+        ? data.meeting_live
+        : !!(brain && brain.state === 'discussing') || !!(brain && brain.state === 'closing');
+    const listening = captureActive;
+    const paused = !!brain && brain.state === 'discussing' && !listening && !meetingLive;
     dot.className = 'kt-dot ' + (listening ? 'is-on' : 'is-off');
     if (asrPill) asrPill.classList.toggle('is-on', listening);
     let pillText = '未开始';
     if (brain && brain.state === 'closed') pillText = '已结束';
     else if (brain && brain.state === 'closing') pillText = '收尾中';
+    else if (meetingLive && !captureActive) pillText = '仅播放';
     else if (listening) pillText = '正在听会';
     else if (paused) pillText = '听会中断';
     document.getElementById('asrText').textContent = pillText;
@@ -3651,12 +3688,16 @@ function renderStatus(data) {
     // 轮询兜底时会同时取“鲲语最后一句”和“会场最后一句”，按时间取更晚的一条。
     const lastHost = (brain.host_log || []).slice(-1)[0];
     const lastUser = (brain.transcript || []).slice(-1)[0];
+    const hostOnly = stageCaptionsAreHostOnly();
     const dcOpen = !!(dc && dc.readyState === 'open');
     if (!_dcSeen && !dcOpen) {
         let latest = null;
         if (data.running) {
             if (brain.speaking && lastHost && lastHost.text) {
                 latest = { line: lastHost, speaker: '鲲语' };
+            } else if (hostOnly) {
+                if (lastHost && lastHost.text) latest = { line: lastHost, speaker: '鲲语' };
+                else clearStageCaptionNow();
             } else if (lastHost && lastUser) {
                 latest = Number(lastUser.t || 0) >= Number(lastHost.t || 0)
                     ? { line: lastUser, speaker: '会场' }
@@ -3682,7 +3723,7 @@ function renderStatus(data) {
     } else {
         _wasSpeaking = !!(brain && brain.speaking);
     }
-    showStagePartial(data.running ? (brain.partial || '') : '');
+    showStagePartial(data.running && !hostOnly ? (brain.partial || '') : '');
     const stageNowEl = document.getElementById('stageNow');
     if (stageNowEl) {
         if (brain.state === 'closed') stageNowEl.textContent = '本场会议已结束';
@@ -4324,7 +4365,7 @@ function trackLive(data) {
     const firstPoll = !booted;   // 只在本页刚加载（即刷新/重开页）时自动接回会议
     booted = true;
     liveMeeting = !!brain && (brain.state === 'discussing' || brain.state === 'closing');
-    inputRunning = !!data.running;
+    inputRunning = typeof data.capture_active === 'boolean' ? data.capture_active : !!data.running;
     if (liveMeeting && !pc) {
         // 只有「本标签页之前就跟这场会」才自动接回；其它情况明确引导用户点「打开画面」
         const willAutoReconnect = !baselineMode && firstPoll && !autoReconnectTried && wasAttached && !connecting;

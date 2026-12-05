@@ -53,6 +53,50 @@ def _require_live_brain(runner):
     return brain
 
 
+def brain_meeting_id(runner):
+    """Return any brain meeting identity, including a just-closed meeting."""
+    brain = _brain_of(runner)
+    if brain is None:
+        return None
+    value = getattr(brain, "meeting_id", None)
+    if not isinstance(value, str) or not value.strip():
+        event = getattr(brain, "event", None)
+        if isinstance(event, dict):
+            value = event.get("meeting_id")
+    if not isinstance(value, str) or not value.strip():
+        status = getattr(brain, "status", None)
+        if callable(status):
+            try:
+                value = _as_dict(status()).get("meeting_id")
+            except Exception:
+                value = None
+    return str(value).strip() if isinstance(value, str) and value.strip() else None
+
+
+def active_meeting_id(runner):
+    """Return the meeting identity only while it is actually live."""
+    brain = _brain_of(runner)
+    if brain is None or getattr(brain, "state", None) not in LIVE_STATES:
+        return None
+    return brain_meeting_id(runner)
+
+
+def assert_pack_scope(runner, pack=None):
+    """Reject control writes aimed at a different running meeting.
+
+    Legacy callers that omit a pack remain compatible. When both the pack and
+    the live brain expose meeting IDs, they must match.
+    """
+    if not isinstance(pack, dict):
+        return
+    wanted = pack.get("meeting_id")
+    if not isinstance(wanted, str) or not wanted.strip():
+        return
+    active = active_meeting_id(runner)
+    if active and active != wanted.strip():
+        raise ControlError("event pack is not the running meeting")
+
+
 def _as_dict(value):
     return value if isinstance(value, dict) else {}
 
@@ -69,12 +113,37 @@ def _int_or_none(value):
     return None
 
 
-def live_state(runner=None):
+def live_state(runner=None, pack=None):
     """事件包实时状态：runner.status() + brain.status() 的聚合。
 
     elapsed_sec = now - item_started_at；remaining_sec = minutes*60 - elapsed，
-    允许为负，表示该项已超时。
+    允许为负，表示该项已超时。若提供了 pack 且正在运行的会议属于另一个
+    meeting_id，则只返回不可用快照，避免把另一场活动的议程/状态泄露给控制台。
     """
+    active = brain_meeting_id(runner)
+    wanted = pack.get("meeting_id") if isinstance(pack, dict) else None
+    if isinstance(wanted, str) and wanted.strip() and active and active != wanted.strip():
+        return {
+            "available": False,
+            "running": False,
+            "state": None,
+            "current": None,
+            "agenda": [],
+            "item": None,
+            "next": None,
+            "item_started_at": None,
+            "elapsed_sec": None,
+            "remaining_sec": None,
+            "speaking": False,
+            "muted": False,
+            "standby": False,
+            "asr_connected": False,
+            "tts_backend": None,
+            "source_rms": 0.0,
+            "source_error": None,
+            "error": None,
+            "meeting_id": None,
+        }
     status = {}
     if runner is not None:
         try:
@@ -280,9 +349,10 @@ def apply_action(action, params, runner, pack=None):
         return {
             "action": "status",
             "degraded": False,
-            "live": live_state(runner),
+            "live": live_state(runner, pack),
         }
 
+    assert_pack_scope(runner, pack)
     brain = _require_live_brain(runner)
     degraded = False
     message = None
@@ -394,7 +464,7 @@ def apply_action(action, params, runner, pack=None):
     result = {
         "action": action,
         "degraded": degraded,
-        "live": live_state(runner),
+        "live": live_state(runner, pack),
     }
     if message:
         result["message"] = message

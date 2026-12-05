@@ -58,6 +58,9 @@ class RTCManager:
         # pc -> 已挂到 avatar 上的字幕队列 / 推送任务，close 时确定性回收
         self._datachannel_queues: Dict[object, set] = {}
         self._datachannel_tasks: Dict[object, set] = {}
+        # 单会话准入必须串行：检查、回收、创建之间不能让出事件循环，
+        # 否则两个并发 offer 都可能通过检查并同时构建 avatar（双占 GPU）。
+        self._admission_lock = asyncio.Lock()
         # 未连接回收宽限期（测试可缩短）
         self.unconnected_timeout = 30.0
 
@@ -174,20 +177,23 @@ class RTCManager:
                 await self.close_session(sid)
 
     async def _negotiate(self, params, offer, sessionid=None):
-        await self._enforce_single_active_session(sessionid)
-        try:
-            sessionid = await session_manager.create_session(params, sessionid)
-        except DuplicateSessionError:
-            raise
-        except (ValueError, FileNotFoundError) as exc:
-            raise InvalidOfferError("invalid avatar session parameters") from exc
-        try:
-            pc = await self._create_pc_and_answer(
-                session_manager.get_session(sessionid), sessionid, offer
-            )
-        except (Exception, asyncio.CancelledError):
-            await self.close_session(sessionid)
-            raise
+        # A second /offer must not build another avatar while the first is still
+        # being created. Keep the check/reserve/build sequence serialized.
+        async with self._admission_lock:
+            await self._enforce_single_active_session(sessionid)
+            try:
+                sessionid = await session_manager.create_session(params, sessionid)
+            except DuplicateSessionError:
+                raise
+            except (ValueError, FileNotFoundError) as exc:
+                raise InvalidOfferError("invalid avatar session parameters") from exc
+            try:
+                pc = await self._create_pc_and_answer(
+                    session_manager.get_session(sessionid), sessionid, offer
+                )
+            except (Exception, asyncio.CancelledError):
+                await self.close_session(sessionid)
+                raise
         return pc, sessionid
 
     async def handle_offer(self, request):
