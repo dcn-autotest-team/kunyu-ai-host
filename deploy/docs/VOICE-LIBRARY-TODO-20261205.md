@@ -80,12 +80,10 @@
 
 ## P2 — 体验/清理
 
-- [ ] **管理页加 A/B 入口（等改版提交）**
-  - 另一位执行者正在重写 `web/manage.html`（未提交，5731 行，含音色搜索/筛选），
-    我们的 ASR/音色库/语言回退功能已在其新版本中保留；但 A/B 链接未加。
-  - 等其提交后，在音色库工具栏（`#voiceListCard .tts-voice-toolbar`）加：
-    `<a class="btn btn-outline-custom btn-sm" href="/voice_ab.html" target="_blank">A/B 试听</a>`
-  - 当前先用直链：`https://192.168.41.150:8010/voice_ab.html`。
+- [x] **管理页加 A/B 入口（已完成）**
+  - 改版 `web/manage.html` 已提交；音色库工具栏已加 `A/B 试听` 链到
+    `/voice_ab.html`。
+  - 直链仍可用：`https://192.168.41.150:8010/voice_ab.html`。
 
 - [ ] **长文本/并发压测**
   - 已测：126 字中文 → 22.72s 音频、18.1s 生成，HTTP 200，未触发 30s 超时。
