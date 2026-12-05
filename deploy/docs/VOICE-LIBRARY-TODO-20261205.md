@@ -42,15 +42,21 @@
 
 ## P1 — 上线/验收前应完成
 
-- [ ] **整场真实会议试跑（用克隆音色）**
-  - 已验证：真实 WebRTC 会话 `REF_FILE=<选中音色>`，实际 TTS 日志
-    `OmniTTS POST ... voice=<选中音色>`。
-  - 未做整场：会占用全局 host 状态并写测试纪要，可能干扰用户当前主持页。
-  - 建议由用户在 `host.html` 选克隆音色 → 打开画面 → 开始听会，跑 3 项议程；
-    检查转写/主持回应/纪要/音色一致性。测试纪要用独立 `meeting_id`，结束后
-    清理 `meeting_host/minutes` 中对应产物。
-  - 若由 agent 跑：必须确认无用户页面/会议、无门禁占用，使用独立 meeting_id，
-    记录 `meeting_host/gates/` 证据。
+- [x] **整场 WAV 试跑（非默认种子音色 zh_meet_m02）已完成**
+  - 2026-12-05 15:27–15:31，独立会话 + 3 项议程 + `web/baseline/meeting.wav`，
+    `run_host_scenario.py --refaudio zh_meet_m02 --meeting-id voice-ab-rehearsal-20261205`。
+  - 结果：feed 200，15 转写 / 11 主持动作，3 项议程全 done，1661 帧，
+    0 error；TTS 日志 10 条 `OmniTTS POST ... voice=zh_meet_m02`；
+    `avatar_audio.wav` 48.62s；纪要已生成。
+  - 证据：`meeting_host/gates/voice-ab-20261205/{result.json,minutes.md,avatar_audio.wav}`。
+  - 测试纪要已从生产 `meeting_host/minutes` 与 `meetings.db` 删除，未留垃圾。
+  - 仍未做：用**用户真实克隆音色**的整场试跑（等用户提供样本/时间）。
+
+- [ ] **克隆音色整场试跑（等真实样本）**
+  - 选用户真实克隆音色 → 打开画面 → 开始听会，跑 3 项议程；
+    检查转写/主持回应/纪要/音色一致性。
+  - 若由 agent 跑：确认无用户页面/会议/门禁占用，用独立 `meeting_id`，
+    记录 `meeting_host/gates/` 证据，结束后清理测试纪要/DB。
 
 - [ ] **默认音色切换未闭环（P1）**
   - 他人已把 `REF_FILE` 从 `zh_female_ref1` 改为 `zh_meet_f03`；旧性能基线
