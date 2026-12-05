@@ -1,0 +1,205 @@
+2026-12-05 18:10:30,805 - utils.logger - INFO - admin db initialized: ./data/admin.db
+2026-12-05 18:10:30,837 - utils.logger - INFO - llm client warmed up: magpie / qwen4-35b
+2026-12-05 18:10:30,841 - utils.logger - INFO - Registered avatar/remote_m150: RemoteMuseAvatar
+2026-12-05 18:10:30,841 - utils.logger - INFO - Namespace(config='/tmp/kunyu-e2e-f03/config.yaml', fps=25, l=10, m=8, r=10, model='remote_m150', avatar_id='a36', render_url='http://127.0.0.1:18830', batch_size=16, modelres=192, modelfile='', customvideo_config='', tts='omnitts', REF_FILE='zh_meet_f03', REF_TEXT='', TTS_SERVER='http://127.0.0.1:8002', omni_tts_task_type='Base', omni_tts_language='Chinese', omni_tts_format='wav', omni_tts_src_sr=24000, omni_tts_prebuffer_sec=2.5, omni_tts_initial_codec_chunk_frames=8, llm_provider='magpie', llm_model='qwen4-35b', transport='webrtc', stun='', push_url='', max_session=4, listenport=8020, ssl_cert='/root/kunyu-app/certs/cert.pem', ssl_key='/root/kunyu-app/certs/key.pem', audio_output_device=None, customopt=[])
+2026-12-05 18:10:30,841 - utils.logger - INFO - [RemoteM150] warm_up skipped (no local GPU)
+2026-12-05 18:10:30,842 - utils.logger - INFO - [ASR] Local SenseVoice ASR endpoint enabled at /api/asr
+2026-12-05 18:10:30,852 - utils.logger - INFO - [TTS] SenseTime adapter enabled at /v1/audio/*
+2026-12-05 18:10:30,855 - utils.logger - INFO - [HOST] meeting host routes enabled at /api/host/*
+2026-12-05 18:10:30,869 - utils.logger - INFO - [voiceprint] db ready: meeting_host/minutes/meetings.db
+2026-12-05 18:10:30,870 - utils.logger - INFO - [HOST] voiceprint routes enabled at /api/host/voiceprints
+2026-12-05 18:10:30,873 - utils.logger - INFO - [KB] meeting knowledge base routes enabled at /api/kb/*
+2026-12-05 18:10:30,883 - utils.logger - INFO - [METRICS] admin monitor enabled at /api/admin/metrics
+2026-12-05 18:10:30,883 - utils.logger - INFO - [PROFILE] admin profile switch enabled at /api/admin/profiles
+2026-12-05 18:10:30,885 - utils.logger - INFO - [EVENT] event pack routes enabled at /api/event/*
+2026-12-05 18:10:30,885 - utils.logger - INFO - [EVENT] event pack routes enabled at /api/event/*
+2026-12-05 18:10:30,886 - utils.logger - INFO - [EVENT-QA] Q&A routes enabled at /api/event/qa/*
+2026-12-05 18:10:30,886 - utils.logger - INFO - [EVENT] Q&A routes enabled at /api/event/qa/*
+2026-12-05 18:10:30,888 - utils.logger - INFO - [EVENT-RECAP] recap/backup/preflight routes enabled
+2026-12-05 18:10:30,888 - utils.logger - INFO - [EVENT] recap/backup routes enabled at /api/event/*
+2026-12-05 18:10:30,890 - utils.logger - INFO - start http server; http://<serverip>:8020
+2026-12-05 18:10:30,895 - utils.logger - INFO - [METRICS] history db initialized: /tmp/kunyu-e2e-b3/metrics.db
+2026-12-05 18:10:30,895 - utils.logger - INFO - [METRICS] background sampler started: probe=600.0s sample=60s
+2026-12-05 18:10:30,897 - utils.logger - INFO - [TLS] HTTPS enabled (cert=/root/kunyu-app/certs/cert.pem)
+2026-12-05 18:10:30,899 - utils.logger - INFO - [PREWARM] 已由 WC_PREWARM=0 关闭
+2026-12-05 18:10:31,125 - utils.logger - INFO - llm model warm request ok: 0.29s
+2026-12-05 18:10:40,296 - utils.logger - INFO - [HOST] runner stopped
+2026-12-05 18:10:45,308 - utils.logger - INFO - Creating sessionid=31524873-5c8c-47dc-aeb6-6f693033162e, current session num=0
+2026-12-05 18:10:45,309 - utils.logger - INFO - Registered tts/omnitts: OmniTTS
+2026-12-05 18:10:45,309 - utils.logger - INFO - OmniTTS init: server=http://127.0.0.1:8002, voice=zh_meet_f03, src_sr=24000
+2026-12-05 18:10:45,312 - utils.logger - INFO - OmniTTS health: 200
+2026-12-05 18:10:45,315 - utils.logger - INFO - OmniTTS 音色可用: zh_meet_f03
+2026-12-05 18:10:45,316 - utils.logger - INFO - Registered streamout/rtcpush: WebRTCOutput
+2026-12-05 18:10:45,316 - utils.logger - INFO - Registered streamout/webrtc: WebRTCOutput
+2026-12-05 18:10:45,328 - utils.logger - INFO - [RemoteM150] fixed cache /tmp/kunyu-e2e-cacheB2 kinds=opening,closing,advance,time_check,prompt,answer
+2026-12-05 18:10:45,328 - utils.logger - INFO - [RemoteM150] audio-first on lookahead=0.25s video=drop max_chunk=2.4s
+2026-12-05 18:10:45,328 - utils.logger - INFO - [RemoteM150] render_url=http://127.0.0.1:18830 idle_frame=ok continuity=on context_ms=0 fps=25
+2026-12-05 18:10:45,328 - utils.logger - INFO - session 31524873-5c8c-47dc-aeb6-6f693033162e built in 0.02s
+2026-12-05 18:10:45,338 - utils.logger - INFO - offer sessionid=31524873-5c8c-47dc-aeb6-6f693033162e negotiated in 0.03s
+2026-12-05 18:10:45,339 - utils.logger - INFO - Connection state is connecting
+2026-12-05 18:10:45,365 - utils.logger - INFO - Connection state is connected
+2026-12-05 18:10:45,366 - utils.logger - INFO - datachannel open: chat
+2026-12-05 18:10:45,392 - utils.logger - INFO - video start:384069.375577
+2026-12-05 18:10:47,380 - utils.logger - INFO - [HOST] runner stopped
+2026-12-05 18:10:47,406 - utils.logger - INFO - KunTai 150 ASR connected: http://127.0.0.1:18800
+2026-12-05 18:10:47,406 - utils.logger - INFO - [ASR] primary 150 sensevoice connected
+2026-12-05 18:10:47,408 - utils.logger - INFO - [HOST] runner started mode=wav session=31524873-5c8c-47dc-aeb6-6f693033162e
+2026-12-05 18:10:47,410 - utils.logger - INFO - [KB] warm host-baseline-v1 ready=True chunks=1 cached=False ms=3.48
+2026-12-05 18:10:47,436 - utils.logger - INFO - [RemoteM150] cache hit kind=opening chars=62
+2026-12-05 18:10:47,438 - utils.logger - INFO - [HOST] say(opening): 各位好，我是本次会议的 AI 主持鲲语。今天有3项议程：项目进展、联调风险、行动确认。现在开始第一项：项目进展，预计1分钟。
+2026-12-05 18:10:47,439 - utils.logger - INFO - audio start:384071.422731
+2026-12-05 18:10:47,440 - utils.logger - INFO - notify:{'text': '各位好，我是本次会议的 AI 主持鲲语。今天有3项议程：项目进展、联调风险、行动确认。现在开始第一项：项目进展，预计1分钟。', '_display_text': '各位好，我是本次会议的 AI 主持鲲语。今天有3项议程：项目进展、联调风险、行动确认。现在开始第一项：项目进展，预计1分钟。', 'kind': 'opening', '_trace_id': 'host-baseline-v1:1796494247:l1:t0', '_remote_speech_id': 1, 'status': 'start'}
+2026-12-05 18:10:49,398 - utils.logger - INFO - ------actual avg final fps:24.5899
+2026-12-05 18:10:53,454 - utils.logger - INFO - ------actual avg final fps:24.6579
+2026-12-05 18:10:57,516 - utils.logger - INFO - ------actual avg final fps:24.6204
+2026-12-05 18:11:00,581 - utils.logger - INFO - notify:{'text': '各位好，我是本次会议的 AI 主持鲲语。今天有3项议程：项目进展、联调风险、行动确认。现在开始第一项：项目进展，预计1分钟。', '_display_text': '各位好，我是本次会议的 AI 主持鲲语。今天有3项议程：项目进展、联调风险、行动确认。现在开始第一项：项目进展，预计1分钟。', 'kind': 'opening', '_trace_id': 'host-baseline-v1:1796494247:l1:t0', '_remote_speech_id': 1, 'status': 'end'}
+2026-12-05 18:11:00,818 - utils.logger - INFO - [HOST] wav feed started after opening
+2026-12-05 18:11:01,593 - utils.logger - INFO - ------actual avg final fps:24.5253
+2026-12-05 18:11:05,647 - utils.logger - INFO - ------actual avg final fps:24.6722
+2026-12-05 18:11:07,433 - utils.logger - INFO - [ASR-150] utterance queued: speech=4.6s audio=5.9s overlap=0.0s
+2026-12-05 18:11:07,566 - utils.logger - INFO - [ASR-150] 0.133s audio=5.9s text=后端接口已经完成了80%，剩下的是权限和审计。
+2026-12-05 18:11:07,568 - utils.logger - INFO - [HOST] transcript: 后端接口已经完成了80%，剩下的是权限和审计。
+2026-12-05 18:11:09,697 - utils.logger - INFO - ------actual avg final fps:24.6899
+2026-12-05 18:11:12,933 - utils.logger - INFO - [ASR-150] utterance queued: speech=1.5s audio=2.7s overlap=0.0s
+2026-12-05 18:11:13,005 - utils.logger - INFO - [ASR-150] 0.072s audio=2.7s text=下一项的预算谁负责？
+2026-12-05 18:11:13,012 - utils.logger - INFO - [HOST] transcript: 下一项的预算谁负责？
+2026-12-05 18:11:13,753 - utils.logger - INFO - ------actual avg final fps:24.6580
+2026-12-05 18:11:14,533 - utils.logger - INFO - [ASR-150] utterance queued: speech=0.9s audio=1.6s overlap=0.0s
+2026-12-05 18:11:14,586 - utils.logger - INFO - [ASR-150] 0.053s audio=1.6s text=我们先不要散会。
+2026-12-05 18:11:14,588 - utils.logger - INFO - [HOST] transcript: 我们先不要散会。
+2026-12-05 18:11:17,810 - utils.logger - INFO - ------actual avg final fps:24.6455
+2026-12-05 18:11:21,875 - utils.logger - INFO - ------actual avg final fps:24.5995
+2026-12-05 18:11:22,333 - utils.logger - INFO - [ASR-150] utterance queued: speech=2.5s audio=3.7s overlap=0.0s
+2026-12-05 18:11:22,435 - utils.logger - INFO - [ASR-150] 0.102s audio=3.7s text=主持人请介绍一下今天的议程。
+2026-12-05 18:11:22,438 - utils.logger - INFO - [HOST] transcript: 主持人请介绍一下今天的议程。
+2026-12-05 18:11:22,658 - utils.logger - INFO - [RemoteM150] cache hit kind=answer chars=33
+2026-12-05 18:11:22,659 - utils.logger - INFO - notify:{'text': '今天依次讨论项目进展、联调风险、行动确认。现在是第1项，项目进展。', '_display_text': '今天依次讨论项目进展、联调风险、行动确认。现在是第1项，项目进展。', 'kind': 'answer', '_trace_id': 'host-baseline-v1:1796494247:l2:t4', '_turn_id': 4, '_remote_speech_id': 2, 'status': 'start'}
+2026-12-05 18:11:22,660 - utils.logger - INFO - [HOST] say(answer): 今天依次讨论项目进展、联调风险、行动确认。现在是第1项，项目进展。
+2026-12-05 18:11:25,917 - utils.logger - INFO - ------actual avg final fps:24.7451
+2026-12-05 18:11:26,533 - utils.logger - INFO - [ASR-150] utterance queued: speech=0.6s audio=1.9s overlap=0.0s
+2026-12-05 18:11:26,598 - utils.logger - INFO - [ASR-150] 0.065s audio=1.9s text=嗯，对。
+2026-12-05 18:11:26,604 - utils.logger - INFO - [HOST] transcript: 嗯，对。
+2026-12-05 18:11:28,582 - utils.logger - INFO - notify:{'text': '今天依次讨论项目进展、联调风险、行动确认。现在是第1项，项目进展。', '_display_text': '今天依次讨论项目进展、联调风险、行动确认。现在是第1项，项目进展。', 'kind': 'answer', '_trace_id': 'host-baseline-v1:1796494247:l2:t4', '_turn_id': 4, '_remote_speech_id': 2, 'status': 'end'}
+2026-12-05 18:11:29,533 - utils.logger - INFO - [ASR-150] utterance queued: speech=1.3s audio=2.3s overlap=0.0s
+2026-12-05 18:11:29,596 - utils.logger - INFO - [ASR-150] 0.063s audio=2.3s text=我补充一个风险。
+2026-12-05 18:11:29,598 - utils.logger - INFO - [HOST] transcript: 我补充一个风险。
+2026-12-05 18:11:29,997 - utils.logger - INFO - ------actual avg final fps:24.5100
+2026-12-05 18:11:34,055 - utils.logger - INFO - ------actual avg final fps:24.6427
+2026-12-05 18:11:36,033 - utils.logger - INFO - [ASR-150] utterance queued: speech=0.6s audio=1.6s overlap=0.0s
+2026-12-05 18:11:36,086 - utils.logger - INFO - [ASR-150] 0.053s audio=1.6s text=我说完了。
+2026-12-05 18:11:36,088 - utils.logger - INFO - [HOST] transcript: 我说完了。
+2026-12-05 18:11:36,310 - utils.logger - INFO - [RemoteM150] cache hit kind=prompt chars=17
+2026-12-05 18:11:36,311 - utils.logger - INFO - notify:{'text': '谢谢。关于项目进展，哪位还有补充？', '_display_text': '谢谢。关于项目进展，哪位还有补充？', 'kind': 'prompt', '_trace_id': 'host-baseline-v1:1796494247:l3:t7', '_turn_id': 7, '_remote_speech_id': 3, 'status': 'start'}
+2026-12-05 18:11:36,313 - utils.logger - INFO - [HOST] say(prompt): 谢谢。关于项目进展，哪位还有补充？
+2026-12-05 18:11:38,098 - utils.logger - INFO - ------actual avg final fps:24.7358
+2026-12-05 18:11:39,949 - utils.logger - INFO - notify:{'text': '谢谢。关于项目进展，哪位还有补充？', '_display_text': '谢谢。关于项目进展，哪位还有补充？', 'kind': 'prompt', '_trace_id': 'host-baseline-v1:1796494247:l3:t7', '_turn_id': 7, '_remote_speech_id': 3, 'status': 'end'}
+2026-12-05 18:11:42,173 - utils.logger - INFO - ------actual avg final fps:24.5385
+2026-12-05 18:11:46,226 - utils.logger - INFO - ------actual avg final fps:24.6732
+2026-12-05 18:11:50,277 - utils.logger - INFO - ------actual avg final fps:24.6858
+2026-12-05 18:11:50,933 - utils.logger - INFO - [ASR-150] utterance queued: speech=0.8s audio=1.8s overlap=0.0s
+2026-12-05 18:11:50,989 - utils.logger - INFO - [ASR-150] 0.056s audio=1.8s text=下一项吧。
+2026-12-05 18:11:50,992 - utils.logger - INFO - [HOST] transcript: 下一项吧。
+2026-12-05 18:11:50,994 - utils.logger - INFO - [KB] warm host-baseline-v1 ready=True chunks=1 cached=True ms=0.84
+2026-12-05 18:11:50,997 - utils.logger - INFO - [KB] low confidence 0.06 for query=联调风险关键数字 负责人 时间 风险
+2026-12-05 18:11:50,997 - utils.logger - INFO - [KB] prefetch host-baseline-v1 queued=3 ready=3 failed=0 ttl=300s ms=4.16
+2026-12-05 18:11:51,213 - utils.logger - INFO - [RemoteM150] cache hit kind=advance chars=29
+2026-12-05 18:11:51,214 - utils.logger - INFO - notify:{'text': '项目进展先到这里。接下来进入第2项：联调风险，预计1分钟。', '_display_text': '项目进展先到这里。接下来进入第2项：联调风险，预计1分钟。', 'kind': 'advance', '_trace_id': 'host-baseline-v1:1796494247:l4:t8', '_turn_id': 8, '_remote_speech_id': 4, 'status': 'start'}
+2026-12-05 18:11:51,215 - utils.logger - INFO - [HOST] say(advance): 项目进展先到这里。接下来进入第2项：联调风险，预计1分钟。
+2026-12-05 18:11:54,302 - utils.logger - INFO - ------actual avg final fps:24.8438
+2026-12-05 18:11:56,394 - utils.logger - INFO - notify:{'text': '项目进展先到这里。接下来进入第2项：联调风险，预计1分钟。', '_display_text': '项目进展先到这里。接下来进入第2项：联调风险，预计1分钟。', 'kind': 'advance', '_trace_id': 'host-baseline-v1:1796494247:l4:t8', '_turn_id': 8, '_remote_speech_id': 4, 'status': 'end'}
+2026-12-05 18:11:58,377 - utils.logger - INFO - ------actual avg final fps:24.5429
+2026-12-05 18:12:02,426 - utils.logger - INFO - ------actual avg final fps:24.6947
+2026-12-05 18:12:06,478 - utils.logger - INFO - ------actual avg final fps:24.6828
+2026-12-05 18:12:06,533 - utils.logger - INFO - [ASR-150] utterance queued: speech=1.3s audio=2.8s overlap=0.0s
+2026-12-05 18:12:06,608 - utils.logger - INFO - [ASR-150] 0.075s audio=2.8s text=主持人还剩几分钟。
+2026-12-05 18:12:06,610 - utils.logger - INFO - [HOST] transcript: 主持人还剩几分钟。
+2026-12-05 18:12:06,833 - utils.logger - INFO - [RemoteM150] cache hit kind=time_check chars=14
+2026-12-05 18:12:06,834 - utils.logger - INFO - notify:{'text': '本项刚开始，预计需要1分钟。', '_display_text': '本项刚开始，预计需要1分钟。', 'kind': 'time_check', '_trace_id': 'host-baseline-v1:1796494247:l5:t9', '_turn_id': 9, '_remote_speech_id': 5, 'status': 'start'}
+2026-12-05 18:12:06,836 - utils.logger - INFO - [HOST] say(time_check): 本项刚开始，预计需要1分钟。
+2026-12-05 18:12:10,226 - utils.logger - INFO - notify:{'text': '本项刚开始，预计需要1分钟。', '_display_text': '本项刚开始，预计需要1分钟。', 'kind': 'time_check', '_trace_id': 'host-baseline-v1:1796494247:l5:t9', '_turn_id': 9, '_remote_speech_id': 5, 'status': 'end'}
+2026-12-05 18:12:10,554 - utils.logger - INFO - ------actual avg final fps:24.5318
+2026-12-05 18:12:14,604 - utils.logger - INFO - ------actual avg final fps:24.6940
+2026-12-05 18:12:18,654 - utils.logger - INFO - ------actual avg final fps:24.6915
+2026-12-05 18:12:22,533 - utils.logger - INFO - [ASR-150] utterance queued: speech=2.7s audio=4.0s overlap=0.0s
+2026-12-05 18:12:22,631 - utils.logger - INFO - [ASR-150] 0.098s audio=4.0s text=主持人，请问联调验收定在周几？
+2026-12-05 18:12:22,633 - utils.logger - INFO - [HOST] transcript: 主持人，请问联调验收定在周几？
+2026-12-05 18:12:22,704 - utils.logger - INFO - ------actual avg final fps:24.6944
+2026-12-05 18:12:23,253 - utils.logger - INFO - [KB] numeric sentence without tag (numbers verified): ['联调验收定在周三']
+2026-12-05 18:12:23,259 - utils.logger - INFO - [RemoteM150] cache miss kind=answer chars=33 -> live TTS
+2026-12-05 18:12:23,260 - utils.logger - INFO - OmniTTS POST http://127.0.0.1:8002/v1/audio/speech voice=zh_meet_f03 text=联调验收定在周三。 不过具体日期和详细安排暂未明确，会后我再确认。...
+2026-12-05 18:12:23,262 - utils.logger - INFO - [HOST] say(answer): 联调验收定在周三。 不过具体日期和详细安排暂未明确，会后我再确认。
+2026-12-05 18:12:24,190 - utils.logger - INFO - OmniTTS first chunk latency: 0.93s
+2026-12-05 18:12:24,191 - utils.logger - INFO - OmniTTS: WAV decoded, sr=24000, frames=0
+2026-12-05 18:12:26,884 - utils.logger - INFO - ------actual avg final fps:23.9252
+2026-12-05 18:12:26,892 - utils.logger - INFO - OmniTTS buffer flush: audio=3.92s, waited=3.63s (prebuffer)
+2026-12-05 18:12:26,893 - utils.logger - INFO - OmniTTS first sound: +3.63s from request (mode=buffered)
+2026-12-05 18:12:26,899 - utils.logger - INFO - notify:{'text': '联调验收定在周三。 不过具体日期和详细安排暂未明确，会后我再确认。', 'kind': 'answer', '_trace_id': 'host-baseline-v1:1796494247:l6:t10', '_turn_id': 10, '_display_text': '联调验收定在周三。 不过具体日期和详细安排暂未明确，会后我再确认。', '_remote_speech_id': 6, 'status': 'start'}
+2026-12-05 18:12:27,768 - utils.logger - INFO - [RemoteM150] chunk audio=1.96s render=0.87s start=True end=False start_frame=0 ctx=0ms prefetched=False
+2026-12-05 18:12:29,455 - utils.logger - INFO - [RemoteM150] chunk audio=2.40s render=0.99s start=False end=False start_frame=49 ctx=0ms prefetched=False
+2026-12-05 18:12:30,912 - utils.logger - INFO - ------actual avg final fps:24.8214
+2026-12-05 18:12:30,942 - utils.logger - INFO - [RemoteM150] chunk audio=2.36s render=1.00s start=False end=False start_frame=109 ctx=0ms prefetched=False
+2026-12-05 18:12:31,036 - utils.logger - INFO - OmniTTS stream done: mode=buffered, wall=7.78s, first_sound=3.63s, buffered=3.92s, audio=8.72s, frames=436
+2026-12-05 18:12:31,917 - utils.logger - INFO - [RemoteM150] chunk audio=2.00s render=0.88s start=False end=False start_frame=168 ctx=0ms prefetched=False
+2026-12-05 18:12:32,212 - utils.logger - INFO - [RemoteM150] chunk audio=0.02s render=0.30s start=False end=True start_frame=218 ctx=0ms prefetched=False
+2026-12-05 18:12:34,913 - utils.logger - INFO - ------actual avg final fps:25.0005
+2026-12-05 18:12:35,600 - utils.logger - INFO - notify:{'text': '联调验收定在周三。 不过具体日期和详细安排暂未明确，会后我再确认。', 'kind': 'answer', '_trace_id': 'host-baseline-v1:1796494247:l6:t10', '_turn_id': 10, '_display_text': '联调验收定在周三。 不过具体日期和详细安排暂未明确，会后我再确认。', '_remote_speech_id': 6, 'status': 'end'}
+2026-12-05 18:12:39,021 - utils.logger - INFO - ------actual avg final fps:24.3403
+2026-12-05 18:12:43,070 - utils.logger - INFO - ------actual avg final fps:24.6974
+2026-12-05 18:12:47,121 - utils.logger - INFO - ------actual avg final fps:24.6852
+2026-12-05 18:12:51,172 - utils.logger - INFO - ------actual avg final fps:24.6898
+2026-12-05 18:12:55,221 - utils.logger - INFO - ------actual avg final fps:24.6931
+2026-12-05 18:12:56,833 - utils.logger - INFO - [ASR-150] utterance queued: speech=0.6s audio=1.6s overlap=0.0s
+2026-12-05 18:12:56,887 - utils.logger - INFO - [ASR-150] 0.054s audio=1.6s text=下一项吧。
+2026-12-05 18:12:56,889 - utils.logger - INFO - [HOST] transcript: 下一项吧。
+2026-12-05 18:12:56,891 - utils.logger - INFO - [KB] warm host-baseline-v1 ready=True chunks=1 cached=True ms=0.85
+2026-12-05 18:12:56,892 - utils.logger - INFO - [KB] low confidence 0.03 for query=行动确认关键数字 负责人 时间 风险
+2026-12-05 18:12:56,892 - utils.logger - INFO - [KB] prefetch host-baseline-v1 queued=2 ready=2 failed=0 ttl=300s ms=2.38
+2026-12-05 18:12:57,113 - utils.logger - INFO - [RemoteM150] cache hit kind=advance chars=29
+2026-12-05 18:12:57,114 - utils.logger - INFO - notify:{'text': '联调风险先到这里。接下来进入第3项：行动确认，预计1分钟。', '_display_text': '联调风险先到这里。接下来进入第3项：行动确认，预计1分钟。', 'kind': 'advance', '_trace_id': 'host-baseline-v1:1796494247:l7:t11', '_turn_id': 11, '_remote_speech_id': 7, 'status': 'start'}
+2026-12-05 18:12:57,115 - utils.logger - INFO - [HOST] say(advance): 联调风险先到这里。接下来进入第3项：行动确认，预计1分钟。
+2026-12-05 18:12:59,268 - utils.logger - INFO - ------actual avg final fps:24.7142
+2026-12-05 18:13:03,022 - utils.logger - INFO - notify:{'text': '联调风险先到这里。接下来进入第3项：行动确认，预计1分钟。', '_display_text': '联调风险先到这里。接下来进入第3项：行动确认，预计1分钟。', 'kind': 'advance', '_trace_id': 'host-baseline-v1:1796494247:l7:t11', '_turn_id': 11, '_remote_speech_id': 7, 'status': 'end'}
+2026-12-05 18:13:03,344 - utils.logger - INFO - ------actual avg final fps:24.5326
+2026-12-05 18:13:07,397 - utils.logger - INFO - ------actual avg final fps:24.6721
+2026-12-05 18:13:11,447 - utils.logger - INFO - ------actual avg final fps:24.6958
+2026-12-05 18:13:14,933 - utils.logger - INFO - [ASR-150] utterance queued: speech=3.5s audio=4.9s overlap=0.0s
+2026-12-05 18:13:15,049 - utils.logger - INFO - [ASR-150] 0.116s audio=4.9s text=我们确认由张伟跟进权限，周三完成验收。
+2026-12-05 18:13:15,051 - utils.logger - INFO - [HOST] transcript: 我们确认由张伟跟进权限，周三完成验收。
+2026-12-05 18:13:15,500 - utils.logger - INFO - ------actual avg final fps:24.6741
+2026-12-05 18:13:19,548 - utils.logger - INFO - ------actual avg final fps:24.7002
+2026-12-05 18:13:21,933 - utils.logger - INFO - [ASR-150] utterance queued: speech=2.0s audio=3.3s overlap=0.0s
+2026-12-05 18:13:22,019 - utils.logger - INFO - [ASR-150] 0.086s audio=3.3s text=主持人请介绍一下今天的议程。
+2026-12-05 18:13:22,021 - utils.logger - INFO - [HOST] transcript: 主持人请介绍一下今天的议程。
+2026-12-05 18:13:22,244 - utils.logger - INFO - [RemoteM150] cache hit kind=answer chars=33
+2026-12-05 18:13:22,247 - utils.logger - INFO - [HOST] say(answer): 今天依次讨论项目进展、联调风险、行动确认。现在是第3项，行动确认。
+2026-12-05 18:13:22,248 - utils.logger - INFO - notify:{'text': '今天依次讨论项目进展、联调风险、行动确认。现在是第3项，行动确认。', '_display_text': '今天依次讨论项目进展、联调风险、行动确认。现在是第3项，行动确认。', 'kind': 'answer', '_trace_id': 'host-baseline-v1:1796494247:l8:t13', '_turn_id': 13, '_remote_speech_id': 8, 'status': 'start'}
+2026-12-05 18:13:23,587 - utils.logger - INFO - ------actual avg final fps:24.7604
+2026-12-05 18:13:27,649 - utils.logger - INFO - ------actual avg final fps:24.6169
+2026-12-05 18:13:28,833 - utils.logger - INFO - [ASR-150] utterance queued: speech=1.5s audio=2.8s overlap=0.0s
+2026-12-05 18:13:28,909 - utils.logger - INFO - [ASR-150] 0.076s audio=2.8s text=停一下，我先说个事。
+2026-12-05 18:13:28,911 - utils.logger - INFO - [HOST] transcript: 停一下，我先说个事。
+2026-12-05 18:13:28,919 - utils.logger - INFO - notify:{'text': '今天依次讨论项目进展、联调风险、行动确认。现在是第3项，行动确认。', '_display_text': '今天依次讨论项目进展、联调风险、行动确认。现在是第3项，行动确认。', 'kind': 'answer', '_trace_id': 'host-baseline-v1:1796494247:l8:t13', '_turn_id': 13, '_remote_speech_id': 8, 'status': 'end', 'cancelled': True}
+2026-12-05 18:13:31,701 - utils.logger - INFO - ------actual avg final fps:24.6821
+2026-12-05 18:13:34,833 - utils.logger - INFO - [ASR-150] utterance queued: speech=0.7s audio=2.2s overlap=0.0s
+2026-12-05 18:13:34,896 - utils.logger - INFO - [ASR-150] 0.063s audio=2.2s text=好，散会吧。
+2026-12-05 18:13:34,899 - utils.logger - INFO - [HOST] transcript: 好，散会吧。
+2026-12-05 18:13:34,930 - utils.logger - INFO - [RemoteM150] cache hit kind=closing chars=32
+2026-12-05 18:13:34,933 - utils.logger - INFO - [HOST] say(closing): 今天的会议到这里，我是鲲语，已经把结论和待办整理到纪要里。散会。
+2026-12-05 18:13:34,937 - utils.logger - INFO - notify:{'text': '今天的会议到这里，我是鲲语，已经把结论和待办整理到纪要里。散会。', '_display_text': '今天的会议到这里，我是鲲语，已经把结论和待办整理到纪要里。散会。', 'kind': 'closing', '_trace_id': 'host-baseline-v1:1796494247:l9:t16', '_remote_speech_id': 9, 'status': 'start'}
+2026-12-05 18:13:35,748 - utils.logger - INFO - ------actual avg final fps:24.7075
+2026-12-05 18:13:36,502 - utils.logger - INFO - [MINUTES] flush(closing): turns=15 items=3 mode=llm llm=1
+2026-12-05 18:13:39,809 - utils.logger - INFO - ------actual avg final fps:24.6279
+2026-12-05 18:13:42,143 - utils.logger - INFO - notify:{'text': '今天的会议到这里，我是鲲语，已经把结论和待办整理到纪要里。散会。', '_display_text': '今天的会议到这里，我是鲲语，已经把结论和待办整理到纪要里。散会。', 'kind': 'closing', '_trace_id': 'host-baseline-v1:1796494247:l9:t16', '_remote_speech_id': 9, 'status': 'end'}
+2026-12-05 18:13:42,318 - utils.logger - INFO - [MINUTES] minutes written: meeting_host/minutes/20261205-181047-389565.md items=3 llm=1
+2026-12-05 18:13:42,318 - utils.logger - INFO - [HOST] structured minutes written: meeting_host/minutes/20261205-181047-389565.md
+2026-12-05 18:13:43,885 - utils.logger - INFO - ------actual avg final fps:24.5332
+2026-12-05 18:13:47,333 - utils.logger - INFO - WAV feeder completed: meeting_host/tmp/upload_9e9eb45b7d3b4d7d92f0f9d5acbbc176.wav (1665 frames)
+2026-12-05 18:13:47,933 - utils.logger - INFO - ------actual avg final fps:24.7025
+2026-12-05 18:13:51,645 - utils.logger - INFO - [HOST] runner stopped
+2026-12-05 18:13:51,983 - utils.logger - INFO - ------actual avg final fps:24.6958
+2026-12-05 18:13:52,777 - utils.logger - INFO - send_msg was cancelled
+2026-12-05 18:13:52,777 - utils.logger - INFO - datachannel close
+2026-12-05 18:13:52,781 - utils.logger - INFO - Connection state is closed
+2026-12-05 18:13:52,790 - utils.logger - INFO - [RemoteM150] render loop stop
+2026-12-05 18:13:52,790 - utils.logger - INFO - Removing session 31524873-5c8c-47dc-aeb6-6f693033162e
+2026-12-05 18:13:53,045 - utils.logger - INFO - ttsreal thread stop

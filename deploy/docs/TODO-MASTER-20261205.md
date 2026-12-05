@@ -9,7 +9,7 @@
 ## 0. 结论先行（v0.1.0 重新发布后，2026-12-05 18:05 UTC）
 
 1. **发布门禁已全绿**：全量 unittest 815 tests OK（4 skipped）；dry-run PASS；unit `v010_unit_f03` PASS；components `v010_components_f03` PASS（TTS WARN 无 FAIL）；E2E-A `v010_e2e_a_clean` PASS（final 0.234s/opening 0.197s）；E2E-B `v010_e2e_b_clean` PASS（final 0.225s/opening 0.207s）。
-2. **f03 音色/缓存/基线已闭环**：TTS 时长基线按 `BASELINE-CHANGE-VOICE-F03-20261205` 迁到 f03；旧 ref1 基线保留。f03 固定句缓存已重建 32 条，生产 cache 现为 32 f03 + 32 ref1。
+2. **f03 音色/缓存/基线已闭环**：TTS 时长基线按 `BASELINE-CHANGE-VOICE-F03-20261205` 迁到 f03；旧 ref1 基线保留。f03 固定句缓存已重建 33 条（含 1 条 E2E 实际答案变体），生产 cache 现为 33 f03 + 32 ref1。
 3. **E2E 指标口径已闭环**：用 `KUNYU_E2E_PCM_TIMING=1` 的接收端 PCM 时钟计算 `final_to_audio`，缓存命中不再因无 render 日志而为空；E2E-A/B 均 0 FAIL。
 4. **源码/仓库已闭环**：150 本地 release commit、GitHub `main` 发布快照、完整历史分支、`v0.1.0` tag；worktree 干净，root/web `VERSION=v0.1.0`。
 5. **仍属 v0.1.x 的遗留**：`speech_text` 对 `> < ~ C#` 误伤、声纹 API 无鉴权、真实 Windows/60min 未验收、8002 无 healthcheck、旧 app/隧道未清理；不阻断本初始版本，但下一版应修。
@@ -25,9 +25,9 @@
 | 同步副作用 | 切分支时远端旧 `config.yaml` 曾覆盖 150 生产配置；已从 13:39 的 f03 备份恢复（`REF_FILE=zh_meet_f03`、prebuffer 2.5、llm qwen4），服务未重启，运行态未受影响 |
 | 8010 | HTTP 200；`running=false`、`error=null`；服务 active（15:11:28 启动，未重启） |
 | 8002 | 20 个音色；默认 `zh_meet_f03`；`zh_female_ref1` 已退役/不在列表 |
-| 固定句缓存 | 生产 cache 64 个 clip：**32 f03 + 32 旧 ref1**；f03 32/32 命中；旧 ref1 保留作回退 |
+| 固定句缓存 | 生产 cache 65 个 clip：**33 f03 + 32 旧 ref1**；E2E-A 9/9 命中；旧 ref1 保留作回退 |
 | TTS 基线 | `tests/baseline/20261205_qwen4_f03/tts.json`（`REF_FILE=zh_meet_f03`）；旧 ref1 基线保留 |
-| 门禁 | 全量 unittest **815 tests OK（skipped=4）**；dry-run **PASS**；unit `20261205_v010_unit_f03` **PASS**；speech `20261205_v010_speech` **PASS**；components `20261205_v010_components_f03` **PASS（TTS WARN）**；E2E-A `20261205_v010_e2e_a_clean` **PASS**；E2E-B `20261205_v010_e2e_b_clean` **PASS** |
+| 门禁 | 全量 unittest **815 tests OK（skipped=4）**；dry-run **PASS**；unit `20261205_v010_unit_f03` **PASS**；speech `20261205_v010_speech` **PASS**；components `20261205_v010_components_f03` **PASS（TTS WARN）**；E2E-A `20261205_v010_e2e_a_final` **PASS（9/9）**；E2E-B `20261205_v010_e2e_b_final` **PASS（8/9+1 live）** |
 | 旧 E2E PASS | `action_e2e_a_trim_all` 13:29、`action_e2e_b` 13:34；默认音色 13:36 才改 f03，**不能当当前证据** |
 | 旧 app 实例 | 8015（06:06 起）、8016（11:38 起）仍在跑；8020 已在 E2E 后停止 |
 | 其他负载 | 16:10 的 `qwen4-opt-static-c8` 已退出；当前 load ~10 |
