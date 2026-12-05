@@ -13,14 +13,19 @@
     var VALID = { dark: true, light: true };
     var root = document.documentElement;
 
+    function coerce(theme) {
+        if (theme === 'minimal') return 'light'; /* 兼容旧 manage 三主题链接/存储 */
+        return VALID[theme] ? theme : null;
+    }
+
     function normalize(theme) {
-        return VALID[theme] ? theme : DEFAULT_THEME;
+        return coerce(theme) || DEFAULT_THEME;
     }
 
     function readUrlTheme() {
         try {
             var value = new URLSearchParams(window.location.search).get('theme');
-            return VALID[value] ? value : null;
+            return coerce(value);
         } catch (e) {
             return null;
         }
@@ -29,7 +34,7 @@
     function readStoredTheme() {
         try {
             var value = localStorage.getItem(KEY);
-            return VALID[value] ? value : null;
+            return coerce(value);
         } catch (e) {
             return null;
         }
@@ -148,7 +153,7 @@
         }
 
         /* 按页面顶栏结构依次尝试 */
-        place('.header-inner', '.header-status');
+        place('.header-inner');
         place('.kt-header-actions');
         place('.kt-page-header-inner');
         place('.page-header-inner');
