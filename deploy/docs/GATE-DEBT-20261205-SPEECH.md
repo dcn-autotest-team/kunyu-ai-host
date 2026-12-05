@@ -28,6 +28,7 @@
    - `meeting_host/cache/clips/a36/*/meta.json`: 32/32 仍是 `voice: zh_female_ref1`
    - E2E-A 全缓存 key 含 voice；直接跑会 9/9 miss，0.5s 目标必然失败。
    - Avatar E2E-A/B 的旧 PASS（`20261205_action_e2e_a_trim_all`、`action_e2e_b`）是**换 voice 前**的数据，不能当当前通过。
+   - 2026-12-05 14:45 又新增 8 个用户参考音色到 8002（`zh_f5_basic`、`zh_spark_*`）；默认仍是 `zh_meet_f03`。TTS 基线/缓存与新音色差异更大，必须先定 voice 再跑门禁。
 3. **TTS 组件基线**是旧 voice（prod_qwen/ref1）；当前 voice 已变，components 的 TTS 指标可能 WARN/FAIL，需要按 BASELINE-CHANGE 流程或换回旧 voice。
 
 ## 4. 补跑顺序（环境空闲后）
