@@ -101,6 +101,7 @@
 
 **为什么仍有效**
 - 最新 components `20261205_151825` FAIL；E2E-A/B 换音色后未跑；ASR 18s overlap、avatar/action、speech-first/speech_text、声纹 DB 都没有完整 gate artifact。
+- 确实存在 `20261205_130015` / `20261205_multiagent_components_qwen4` 的 components PASS，但都在 **13:36 改默认音色 f03 之前**；换音色后的 `20261205_final_components`（13:47）与 `151825`（15:21）都 FAIL。`20261205_c1_static_gate`（15:47）只是 LLM 单组件候选门，不能替代五道门。
 - `151825` 的 LLM FAIL 是基线错误：用了 `20261204_full_clean`（qwen35b）而不是已批准的 `20261205_qwen4_full_clean`（TTFT 阈值 0.3105）。按后者 0.2264 应 PASS；重跑必须换基线。
 - TTS 两个 FAIL 需要先由 P0-2 定 voice/baseline，否则会继续复现。
 
