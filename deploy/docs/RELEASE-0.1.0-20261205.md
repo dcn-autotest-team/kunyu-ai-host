@@ -19,7 +19,7 @@
 | 项 | 结果 | 证据 |
 |---|---|---|
 | 全量 unittest | **815 tests, OK (skipped=4), exit 0** | `tests/baseline/gates/20261205_v010_full_unittest.txt` |
-| dry-run | **PASS**（imports/config/baseline valid，self-check 34 PASS） | `/tmp/kunyu-v010-dryrun.log` |
+| dry-run | **PASS**（imports/config/baseline valid，self-check 34 PASS） | `tests/baseline/gates/20261205_v010_dryrun.txt` |
 | unit gate | **PASS（22 modules，f03 基线）** | `tests/baseline/gates/20261205_v010_unit_f03.GATE.md` |
 | speech/caption gate | **PASS（57 tests / 177 corpus / 23 类 / 200 fuzz）** | `tests/baseline/gates/20261205_v010_speech.SPEECH-GATE.*` |
 | components gate | **PASS（ASR/LLM/render PASS；TTS WARN，无 FAIL）** | `tests/baseline/gates/20261205_v010_components_f03.GATE.md` |
@@ -51,7 +51,7 @@
 
 ## 5. 发布坐标
 
-- 发布 tag：`v0.1.0`（annotated；门禁全绿后 **重新打/重推**）
+- 发布 tag：`v0.1.0`（annotated；门禁全绿后已重新打/重推）
 - 150 本地提交：release commit（见 `git log`）
 - GitHub `main`：发布快照（保留远端 `config.yaml`）
 - GitHub 完整历史：`deploy-150-20261205` / `deploy-150-backup`
