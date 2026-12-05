@@ -343,6 +343,13 @@ def setup_routes(app):
         logger.warning("[METRICS] failed to register admin monitor: %s", e)
 
     try:
+        from server.profile_routes import setup_profile_routes
+        setup_profile_routes(app)
+        logger.info("[PROFILE] admin profile switch enabled at /api/admin/profiles")
+    except Exception as e:
+        logger.warning("[PROFILE] failed to register profile routes: %s", e)
+
+    try:
         from event_host.routes import setup_event_routes
         setup_event_routes(app)
         # 必须在 add_static('/') 之前挂，否则会被根静态目录吞掉。

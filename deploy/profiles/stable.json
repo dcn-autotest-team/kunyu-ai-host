@@ -1,0 +1,16 @@
+{
+  "name": "stable",
+  "description": "现网稳定缓存版：8002 Qwen3-TTS，prebuffer 2.5，audio-first off，continuity on，2.1/2.4 分片（口型同步优先）",
+  "config": {
+    "TTS_SERVER": "'http://127.0.0.1:8002'",
+    "omni_tts_prebuffer_sec": "2.5"
+  },
+  "env": {
+    "REMOTE_RENDER_AUDIO_FIRST": "0",
+    "REMOTE_RENDER_CONTINUITY": "1",
+    "REMOTE_RENDER_FIRST_CHUNK_SEC": "2.1",
+    "REMOTE_RENDER_CHUNK_SEC": "2.4",
+    "REMOTE_RENDER_AUDIO_FIRST_LOOKAHEAD": "0.25"
+  },
+  "requires_service": null
+}

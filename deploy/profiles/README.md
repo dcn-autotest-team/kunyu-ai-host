@@ -1,0 +1,82 @@
+# 主持 Profile 切换（stable / c2w）
+
+两套一键切换模板，避免临时出问题时手忙脚乱。只改 `config.yaml` / `.env` 中 profile 涉及的键；不动缓存、证书、数据和其他密钥。
+
+## 两套 Profile
+
+| profile | TTS | prebuffer | 渲染分片 | audio-first | continuity | 用途 |
+|---|---|---|---:|---|---|---|
+| `stable` | 8002 Qwen3-TTS | 2.5 | 2.1 / 2.4 | **off** | **on** | 现网稳定缓存版（口型同步优先） |
+| `c2w` | 18817 code2wav hybrid 25:15 | 0.5 | 1.92 / 2.0 | on | off | 性能候选（可能口型滞后） |
+
+`c2w` 需要 `kunyu-tts-c2w.service` 在卡 3 上运行；`stable` 切回后会自动停掉该服务，释放卡 3。
+
+## 常用命令
+
+```bash
+# 看当前实际值 / 两套 profile 定义
+scripts/switch-profile.sh --check
+scripts/switch-profile.sh --status
+
+# 首次切换前先把现场配置存成 current（精确回滚用）
+scripts/switch-profile.sh --capture-current
+
+# 只预览 diff，不写文件
+scripts/switch-profile.sh --dry-run c2w
+scripts/switch-profile.sh --dry-run stable
+
+# 真正切换（会重启 8010；c2w 会先等 TTS 预热完成）
+scripts/switch-profile.sh c2w
+scripts/switch-profile.sh stable
+
+# 只改文件，不重启（用于人工检查）
+scripts/switch-profile.sh c2w --no-restart
+
+# 回滚到某次切换前
+scripts/switch-profile.sh --rollback /root/kunyu-backups/profile-switch/<时间戳>
+```
+
+切换前自动备份 `config.yaml`、`.env`、`.active_profile` 到
+`/root/kunyu-backups/profile-switch/<时间戳>/`。重启后 `/api/host/status` 不健康会自动恢复备份并再次重启。
+
+## c2w 服务安装
+
+```bash
+# 只安装 unit，不启动（推荐先这样）
+sudo scripts/install-tts-c2w.sh
+
+# 安装并启动（卡 3 预热约 3-5 分钟；会写 /tmp/kunyu-tts-c2w-ready）
+sudo scripts/install-tts-c2w.sh --start
+
+# 开机自启 = 长期占卡 3，慎用
+sudo scripts/install-tts-c2w.sh --enable
+
+# 卸载
+sudo scripts/install-tts-c2w.sh --uninstall
+```
+
+`scripts/tts-c2w-run.sh` 会做卡 3 空闲检查、端口检查、health、voice seed、4 条 warmup；失败由 systemd 重启，`StartLimitBurst=3` 防止无限循环。
+
+## 会议中硬禁用
+
+- 后端 `POST /api/admin/profiles/switch`：真实切换前检查 `runner.status()`；会议 `discussing/closing` 或 `running=true` 时返回 **409**，不会启动任务。
+- 设置页每 **8 秒** 同时拉 `/api/admin/profiles` 和 `/api/host/status`；会议中切换按钮变灰、显示“会议中禁止切换”，只保留只读预览。
+- CLI `switch-profile.sh` 真实切换/回滚前也检查 `/api/host/status`，会议中直接退出；`--force` 只给人工确认无会议后的维护场景，网页不会使用。
+- c2w 预热可能几分钟：预热完成后、写配置前、写配置后重启前各再检查一次；一旦进入会议，脚本停止预热服务并还原备份，不会带着新配置重启。
+
+## 已验证
+
+- `switch-profile.sh --dry-run stable/c2w`：diff 只改目标键，保留 CRLF/注释。
+- 临时 root 跑 `--no-restart c2w` / `stable` / `--rollback`：配置正确写入并还原。
+- `install-tts-c2w.sh` 安装 unit（disabled/inactive，不占卡 3）。
+- `systemctl start kunyu-tts-c2w`：171s ready，health 200，voice seed 成功；
+  `systemctl stop`：容器删除、18817 释放、卡 3 `No process in device`。
+- 正式 unit 入口 `KT_TRACE=0 + KT_STREAM=1`：40/40 请求，gap p50 1.12s / p90 1.14s，TTFB 0.772s。
+
+## 注意
+
+- `stable` 精确对应当前现网稳定态：**audio-first off / continuity on**（`.env` 的 hotfix 注释：audio-first 会造成口型滞后）。`c2w` 为了首声会打开 audio-first，切换前要接受这个风险。
+- 如果线上当前是其他状态，先 `--capture-current`，需要精确回滚时用 `--rollback`。
+- `c2w` 目前是**性能候选**：60 分钟组件长稳和 166s E2E 已过，但真实 60 分钟会议 + 多人抢话 + 五道门禁尚未完成。切换脚本可以做，但不等于验收通过。
+- 切换会重启 8010；会议进行中不要执行。
+- 卡 3 可能被其他压测占用；`tts-c2w-run.sh` 检测到 `proc-mem >= 1000MB` 会拒绝启动，切换脚本会中止，不会改 app 配置。

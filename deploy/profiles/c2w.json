@@ -1,0 +1,16 @@
+{
+  "name": "c2w",
+  "description": "性能候选：18817 流式 code2wav hybrid 25:15，prebuffer 0.5，audio-first on（可能口型滞后，注意），continuity off，1.92/2.0 分片",
+  "config": {
+    "TTS_SERVER": "'http://127.0.0.1:18817'",
+    "omni_tts_prebuffer_sec": "0.5"
+  },
+  "env": {
+    "REMOTE_RENDER_AUDIO_FIRST": "1",
+    "REMOTE_RENDER_CONTINUITY": "0",
+    "REMOTE_RENDER_FIRST_CHUNK_SEC": "1.92",
+    "REMOTE_RENDER_CHUNK_SEC": "2.0",
+    "REMOTE_RENDER_AUDIO_FIRST_LOOKAHEAD": "0.25"
+  },
+  "requires_service": "kunyu-tts-c2w"
+}
