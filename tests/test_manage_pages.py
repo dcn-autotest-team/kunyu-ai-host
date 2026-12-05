@@ -9,9 +9,13 @@
 
 用本地静态服务器 + Playwright 路由模拟 GET，不接触 8010 上的真实数据。
 """
+import array
+import io
 import json
+import math
 import threading
 import unittest
+import wave
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -98,6 +102,27 @@ def json_route(payload, status=200):
 
 def manage_html():
     return (WEB_DIR / "manage.html").read_text(encoding="utf-8")
+
+
+def clone_sample_wav(seconds=4.0, sample_rate=16000, lead=0.5, trail=0.5):
+    """4 秒样本：首尾各 0.5 秒静音，中间是持续人声频段的音调。"""
+    total = int(seconds * sample_rate)
+    tone_start = int(lead * sample_rate)
+    tone_end = int((seconds - trail) * sample_rate)
+    samples = array.array("h")
+    for index in range(total):
+        if tone_start <= index < tone_end:
+            value = 0.25 * math.sin(2 * math.pi * 440.0 * index / sample_rate)
+        else:
+            value = 0.0
+        samples.append(int(value * 32767))
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(sample_rate)
+        handle.writeframes(samples.tobytes())
+    return buffer.getvalue()
 
 
 def text_error_route(status=500, body="boom"):
@@ -263,6 +288,102 @@ class ManagePageTest(unittest.TestCase):
         self.assertNotIn('bi-floppy', manage_html())
         self.assertIn("bi-save", manage_html())
         self.assertIn("escapeHtml(uploadedName)", manage_html())
+        self.assertEqual(page_errors, [])
+        self.assertEqual(console_errors, [])
+        context.close()
+
+    def test_voice_clone_studio_upload_flow(self):
+        wav = clone_sample_wav()
+        created = {"done": False}
+
+        def voices_handler(route):
+            if route.request.method == "POST":
+                created["done"] = True
+                route.fulfill(status=200, json={"voice": {"name": "my_sample"}})
+                return
+            payload = {
+                "voices": ["voice_a"],
+                "uploaded_voices": [{"name": "clone_1", "ref_text": "参考文本"}],
+            }
+            if created["done"]:
+                payload["uploaded_voices"].append({
+                    "name": "my_sample",
+                    "ref_text": "大家好，欢迎参加今天的会议。",
+                    "speaker_description": "测试克隆 · 女声",
+                })
+            route.fulfill(status=200, json=payload)
+
+        def transcribe_handler(route):
+            route.fulfill(status=200, json={
+                "code": 0,
+                "data": {"text": "大家好，欢迎参加今天的会议。", "audio_sec": 3.0, "infer_ms": 120},
+            })
+
+        def speech_handler(route):
+            route.fulfill(status=200, content_type="audio/wav", body=wav)
+
+        routes = self.manage_routes()
+        routes.append(("**/v1/audio/voices", voices_handler))
+        routes.append(("**/api/tts/transcribe", transcribe_handler))
+        routes.append(("**/v1/audio/speech", speech_handler))
+
+        context, page, page_errors, console_errors = self.open_page("/manage.html", routes)
+        page.click("#tab-tts")
+        page.wait_for_selector(".voice-row", timeout=10000)
+
+        # 三步向导默认状态：未选样本时不能创建
+        self.assertTrue(page.is_visible("#cloneStudio"))
+        self.assertEqual(page.locator(".clone-stepper-item").count(), 3)
+        self.assertFalse(page.is_visible("#cloneResult"))
+        self.assertTrue(page.is_disabled("#btnUpload"))
+
+        page.set_input_files("#cloneAudioFile", {
+            "name": "my_sample.wav",
+            "mimeType": "audio/wav",
+            "buffer": wav,
+        })
+        page.wait_for_selector("#cloneSample:not([hidden])", timeout=10000)
+        page.wait_for_function(
+            "document.querySelectorAll('#cloneChecks .clone-check').length >= 4",
+            timeout=10000,
+        )
+        page.wait_for_function(
+            "document.getElementById('cloneTrimInfo').textContent.includes('裁剪')",
+            timeout=10000,
+        )
+        # 自动识别参考文本 + 根据文件名推荐名称
+        page.wait_for_function(
+            "document.getElementById('cloneRefText').value.includes('会议')",
+            timeout=10000,
+        )
+        self.assertEqual(page.input_value("#cloneName"), "my_sample")
+        self.assertTrue(page.is_checked("#cloneTrimSilence"))
+        self.assertTrue(page.is_disabled("#btnUpload"))
+
+        # 授权是硬性门槛；勾选后创建按钮可用
+        page.check("#cloneConsentCheck", force=True)
+        self.assertTrue(page.is_enabled("#btnUpload"))
+        page.click("#btnUpload")
+
+        page.wait_for_selector("#cloneResult:not([hidden])", timeout=15000)
+        page.wait_for_function(
+            "document.getElementById('cloneResultName').textContent.includes('my_sample')",
+            timeout=5000,
+        )
+        page.wait_for_function(
+            "!document.getElementById('clonePreviewStatus').textContent.includes('正在提取')",
+            timeout=15000,
+        )
+        self.assertIn("试听", page.inner_text("#clonePreviewStatus"))
+        self.assertTrue(page.is_hidden("#cloneStudio"))
+
+        # 「再创建一个」回到空白向导
+        page.click(".clone-success-reset")
+        page.wait_for_selector("#cloneStudio:not([hidden])", timeout=5000)
+        self.assertTrue(page.is_hidden("#cloneResult"))
+        self.assertEqual(page.input_value("#cloneRefText"), "")
+        self.assertEqual(page.input_value("#cloneName"), "")
+        self.assertFalse(page.is_checked("#cloneConsentCheck"))
         self.assertEqual(page_errors, [])
         self.assertEqual(console_errors, [])
         context.close()
