@@ -1633,15 +1633,31 @@ def evaluate_e2e(meas, baseline, evidence, targets, *, allow_missing_evidence=Fa
     base_final = _dig(be, "host_speech", "final_to_audio_s", "p50")
     target = targets.get("final_audio")
     limit = target if target is not None else (base_final * 1.10 if base_final is not None else None)
+    # Fixed-cache playback bypasses put_audio_frame/TTS logging, so host_speech
+    # is empty for a fully cached run. Fall back to the client-received audio
+    # track (the metric users actually experience), then fail closed if neither
+    # path produced evidence.
+    final_p50 = _dig(meas, "host_speech", "final_to_audio_s", "p50")
+    final_source = "host_speech"
+    if final_p50 is None:
+        final_p50 = _dig(meas, "response", "final_to_first_audio_s", "p50")
+        final_source = "client_audio"
+    detail = "target override" if target is not None else "baseline p50 * 1.10"
+    detail += f"; source={final_source}" if final_p50 is not None else "; no client audio evidence"
     _add(checks, "e2e.final_to_audio_p50", comp, "final_to_audio p50 (s)",
-         _dig(meas, "host_speech", "final_to_audio_s", "p50"), limit, "<=", baseline=base_final,
-         detail="target override" if target is not None else "baseline p50 * 1.10")
+         final_p50, limit, "<=", baseline=base_final, detail=detail)
 
     target = targets.get("opening_audio")
     if target is not None:
+        opening = _dig(meas, "host_speech", "opening_from_feed_s")
+        opening_source = "host_speech"
+        if opening is None:
+            opening = _dig(meas, "host_audio", "opening_first_audio", "first_audio_s")
+            opening_source = "client_audio"
         _add(checks, "e2e.opening_audio", comp, "opening feed->first audio (s)",
-             _dig(meas, "host_speech", "opening_from_feed_s"), target, "<=",
-             baseline=_dig(be, "host_speech", "opening_from_feed_s"), detail="target override")
+             opening, target, "<=",
+             baseline=_dig(be, "host_speech", "opening_from_feed_s"),
+             detail=f"target override; source={opening_source}")
     return checks
 
 
@@ -2635,6 +2651,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main() -> int:
+    if bench is not None:
+        bench.load_env()
     args = build_parser().parse_args()
     try:
         components = parse_components(args.components, args.e2e)

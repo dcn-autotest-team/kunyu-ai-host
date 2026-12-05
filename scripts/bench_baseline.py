@@ -35,6 +35,7 @@ import time
 import traceback
 import unicodedata
 from datetime import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pathlib import Path
 
 import numpy as np
@@ -48,11 +49,6 @@ warnings.filterwarnings("ignore", category=InsecureRequestWarning)
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-try:
-    from dotenv import load_dotenv
-    load_dotenv(ROOT / ".env")
-except Exception:
-    pass
 
 from utils.llm_compat import thinking_off_extra_body  # noqa: E402
 
@@ -62,6 +58,37 @@ TTS_URL = os.getenv("KUNTAI_TTS_URL_BENCH", "http://127.0.0.1:8002").rstrip("/")
 LLM_URL = os.getenv("MAGPIE_BASE_URL", "http://127.0.0.1:18010/v1").rstrip("/")
 RENDER_URL = os.getenv("HOST_RENDER_URL", "http://127.0.0.1:18830").rstrip("/")
 LOG_FILE = Path(os.getenv("KUNYU_LOG_FILE", "/var/log/kunyu-ai-host/livetalking.log"))
+# The app service runs with TZ=Asia/Shanghai, so its log timestamps are local
+# even when the benchmark shell runs in UTC. Parse them in the producer's time
+# zone; without this the E2E host_speech window is shifted by 8 hours and the
+# latency checks silently report no measurement.
+_LOG_TZ_NAME = os.getenv("KUNYU_LOG_TZ", "Asia/Shanghai")
+try:
+    _LOG_TZ = ZoneInfo(_LOG_TZ_NAME)
+except (ZoneInfoNotFoundError, ValueError):
+    _LOG_TZ = None
+
+
+def load_env() -> None:
+    """Load deployment .env only when an executable explicitly asks for it.
+
+    Importing this module used to call load_dotenv(), which silently injected
+    production settings (HOST_MINUTES_LONG_BATCH, MAGPIE_BASE_URL, ...) into
+    any unittest process that imported the benchmark helpers. Keep import
+    side-effect free; benchmark/gate entry points call this instead.
+    """
+    try:
+        from dotenv import load_dotenv
+        load_dotenv(ROOT / ".env")
+    except Exception:
+        return
+    global API, ASR_URL, TTS_URL, LLM_URL, RENDER_URL, LOG_FILE
+    API = os.getenv("BENCH_API", "https://127.0.0.1:8010").rstrip("/")
+    ASR_URL = os.getenv("HOST_ASR_URL", "http://127.0.0.1:18800").rstrip("/")
+    TTS_URL = os.getenv("KUNTAI_TTS_URL_BENCH", "http://127.0.0.1:8002").rstrip("/")
+    LLM_URL = os.getenv("MAGPIE_BASE_URL", "http://127.0.0.1:18010/v1").rstrip("/")
+    RENDER_URL = os.getenv("HOST_RENDER_URL", "http://127.0.0.1:18830").rstrip("/")
+    LOG_FILE = Path(os.getenv("KUNYU_LOG_FILE", "/var/log/kunyu-ai-host/livetalking.log"))
 
 BASELINE_WAV = ROOT / "web/baseline/meeting.wav"
 BASELINE_SPEC = ROOT / "web/baseline/meeting.json"
@@ -774,7 +801,10 @@ def parse_server_log(text: str) -> list[dict]:
         if not m:
             continue
         ts_s, level, msg = m.groups()
-        epoch = datetime.strptime(ts_s, "%Y-%m-%d %H:%M:%S,%f").timestamp()
+        dt = datetime.strptime(ts_s, "%Y-%m-%d %H:%M:%S,%f")
+        if _LOG_TZ is not None:
+            dt = dt.replace(tzinfo=_LOG_TZ)
+        epoch = dt.timestamp()
         ev = {"t": round(epoch, 3), "level": level, "msg": msg}
         mm = re.match(r"OmniTTS first chunk latency: (\d+\.\d+)s", msg)
         if mm:
@@ -1112,6 +1142,7 @@ def build_summary(env: dict, results: dict) -> str:
 
 
 def main() -> int:
+    load_env()
     parser = argparse.ArgumentParser()
     parser.add_argument("components", nargs="?", default="all",
                         help="all or comma list: asr,tts,llm,render,e2e")

@@ -55,7 +55,14 @@ def build_avatar_session(sessionid:str, params:dict)->BaseAvatar:
 
     avatar_id = params.get('avatar',opt.avatar_id) 
     if avatar_id:
-        avatar_directory("./data/avatars", avatar_id)
+        avatar_dir = avatar_directory("./data/avatars", avatar_id)
+        try:
+            with os.scandir(avatar_dir) as entries:
+                avatar_ready = any(True for _ in entries)
+        except OSError:
+            avatar_ready = False
+        if not avatar_ready:
+            raise FileNotFoundError(f"avatar data unavailable: {avatar_id}")
     opt_this.avatar_id = avatar_id
     ref_audio = params.get('refaudio','') #音色
     ref_text = params.get('reftext','')

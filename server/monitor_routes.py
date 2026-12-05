@@ -7,7 +7,9 @@
 """
 import asyncio
 import os
+import subprocess
 import time
+from pathlib import Path
 
 from aiohttp import web
 
@@ -15,6 +17,58 @@ from server.admin_metrics import collect
 from server import metrics_store
 from server.probe_manager import ProbeManager
 from utils.logger import logger
+
+_ROOT = Path(__file__).resolve().parents[1]
+_VERSION_CACHE = None
+
+
+def _read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _git_head() -> str:
+    """Best-effort immutable build identity; never fail the health endpoint."""
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=_ROOT, capture_output=True,
+            text=True, timeout=2,
+        )
+        return result.stdout.strip() if result.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _version_info():
+    global _VERSION_CACHE
+    if _VERSION_CACHE is None:
+        version = _read_text(_ROOT / "VERSION")
+        web_version = _read_text(_ROOT / "web" / "VERSION")
+        head = _git_head()
+        _VERSION_CACHE = {
+            "version": version,
+            "web_version": web_version,
+            "git_head": head,
+            "consistent": bool(version and head and version.split("-", 1)[0] == head),
+            "source": "git" if head else "snapshot",
+        }
+    return dict(_VERSION_CACHE)
+
+
+async def version(request):
+    """GET /api/version — build identity for operators and support tickets."""
+    data = _version_info()
+    opt = request.app.get("opt")
+    if opt is not None:
+        data.update({
+            "model": getattr(opt, "model", ""),
+            "avatar_id": getattr(opt, "avatar_id", ""),
+            "tts": getattr(opt, "tts", ""),
+            "listenport": getattr(opt, "listenport", ""),
+        })
+    return web.json_response({"code": 0, "data": data})
 
 _METRICS_TASK = "metrics_sample_task"
 _PROBE_MANAGER = "probe_manager"
@@ -144,6 +198,7 @@ async def _on_cleanup(app):
 
 
 def setup_monitor_routes(app):
+    app.router.add_get("/api/version", version)
     app.router.add_get("/api/admin/metrics", admin_metrics)
     app.router.add_get("/api/admin/metrics/history", metrics_history)
     app.router.add_get("/api/admin/health/live", health_live)

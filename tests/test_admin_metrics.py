@@ -10,7 +10,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from server.admin_metrics import parse_npu_info  # noqa: E402
+from server.admin_metrics import parse_npu_info, _eval_tts  # noqa: E402
 from server import webrtc_stats  # noqa: E402
 
 NPU_SAMPLE = """
@@ -83,6 +83,27 @@ class WebRtcStatsTest(unittest.TestCase):
         self.assertNotIn("bytes_received", snap["video"])
         self.assertNotIn("packets_lost", snap["video"])
         self.assertEqual(snap["video"]["fps"], 20.0)
+
+
+class TtsLinkDetailTest(unittest.TestCase):
+    def test_uploaded_voices_are_not_counted_as_presets(self):
+        status, detail = _eval_tts({
+            "voices": ["zh_female_ref1", "zh_test_low"],
+            "uploaded_voices": [
+                {"name": "zh_female_ref1"},
+                {"name": "zh_test_low"},
+            ],
+        })
+        self.assertEqual(status, "up")
+        self.assertEqual(detail, "0 个预设音色 · 2 个克隆音色")
+
+    def test_presets_and_uploads_are_counted_separately(self):
+        status, detail = _eval_tts({
+            "voices": ["builtin_a", "builtin_b", "cloned"],
+            "uploaded_voices": [{"name": "cloned"}],
+        })
+        self.assertEqual(status, "up")
+        self.assertEqual(detail, "2 个预设音色 · 1 个克隆音色")
 
 
 if __name__ == "__main__":

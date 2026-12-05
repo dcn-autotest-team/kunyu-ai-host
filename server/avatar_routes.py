@@ -273,6 +273,22 @@ def _thumbnail_rel_path(avatar_dir):
     return None
 
 
+def _avatar_available(avatar_dir):
+    """A completed avatar is only usable when its data directory exists and is non-empty.
+
+    Metadata can outlive the on-disk model data (manual cleanup, failed copy,
+    moved volume). Surfacing that here keeps the UI from offering a broken
+    avatar and keeps the API honest about what can actually be rendered.
+    """
+    try:
+        if not os.path.isdir(avatar_dir):
+            return False
+        with os.scandir(avatar_dir) as entries:
+            return any(True for _ in entries)
+    except OSError:
+        return False
+
+
 async def list_avatars(request):
     """GET /api/avatar —— 返回全部形象元数据，thumbnail 为缩略图接口的完整地址。"""
     try:
@@ -283,9 +299,15 @@ async def list_avatars(request):
         for item in avatars:
             avatar_id = item.get('avatar_id') or ''
             avatar_dir = os.path.abspath(os.path.join(avatars_root, avatar_id))
-            if (avatar_id
-                    and avatar_dir.startswith(avatars_root + os.sep)
-                    and _thumbnail_rel_path(avatar_dir)):
+            available = bool(
+                avatar_id
+                and avatar_dir.startswith(avatars_root + os.sep)
+                and _avatar_available(avatar_dir)
+            )
+            item['available'] = available
+            if item.get('status') == 'completed' and not available:
+                item['status_note'] = '形象数据目录缺失，无法用于会议'
+            if (available and _thumbnail_rel_path(avatar_dir)):
                 item['thumbnail'] = (
                     f"{origin}/api/avatar/{quote(avatar_id, safe='')}/thumbnail"
                 )

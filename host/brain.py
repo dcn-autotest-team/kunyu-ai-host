@@ -1844,6 +1844,28 @@ class MeetingHost:
             "gap_lines": gap_lines,
         }
 
+    def meeting_title(self):
+        """Human-readable title for the minutes list and support hand-offs.
+
+        Prefer the event pack title; otherwise summarize the agenda instead of
+        leaving the minutes list with an empty title (the previous behaviour
+        made every record indistinguishable by name).
+        """
+        event_title = str((self.event or {}).get("title") or "").strip()
+        if event_title:
+            return event_title
+        titles = [
+            str(item.get("title") or "").strip()
+            for item in (self.agenda or [])
+            if str(item.get("title") or "").strip()
+        ]
+        if titles:
+            head = "、".join(titles[:2])
+            if len(titles) > 2:
+                head += f" 等{len(titles)}项"
+            return head
+        return "AI 主持会议"
+
     def write_minutes(self, force=False):
         # 一次性守卫：不依赖文件是否存在，同一场会议只写一份纪要。
         if not force:
@@ -1860,6 +1882,7 @@ class MeetingHost:
                     "meeting": {
                         "sessionid": getattr(self, "sessionid", ""),
                         "meeting_id": getattr(self, "meeting_id", ""),
+                        "title": self.meeting_title(),
                         "started_at": getattr(self, "started_at", None),
                         "closed_at": getattr(self, "closed_at", None),
                         "title_time": datetime.now().strftime("%Y-%m-%d %H:%M"),
@@ -1958,6 +1981,7 @@ class MeetingHost:
                 # unknown keys).
                 "event_id": str(self.event.get("id") or ""),
                 "event_title": str(self.event.get("title") or ""),
+                "meeting_title": self.meeting_title(),
                 "muted": self._muted,
                 "standby": self._standby,
                 "item_started_at": self.item_started_at,

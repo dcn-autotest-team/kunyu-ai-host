@@ -391,9 +391,11 @@ def _eval_render(payload: Any) -> Tuple[str, str]:
 def _eval_tts(payload: Any) -> Tuple[str, str]:
     if not isinstance(payload, dict):
         return "degraded", "响应不是 JSON"
-    voices = payload.get("voices") or []
-    uploaded = payload.get("uploaded_voices") or []
-    return "up", f"{len(voices)} 个预设音色 · {len(uploaded)} 个克隆音色"
+    voices = [v for v in (payload.get("voices") or []) if isinstance(v, str)]
+    uploaded = [v for v in (payload.get("uploaded_voices") or []) if isinstance(v, dict)]
+    uploaded_names = {str(v.get("name") or "") for v in uploaded}
+    preset = [v for v in voices if v not in uploaded_names]
+    return "up", f"{len(preset)} 个预设音色 · {len(uploaded)} 个克隆音色"
 
 
 def _eval_asr(payload: Any) -> Tuple[str, str]:

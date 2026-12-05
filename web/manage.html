@@ -1665,7 +1665,7 @@
                                     </div>
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">语言</label>
+                                    <label class="form-label">语言（文本语言）</label>
                                     <select class="form-select form-select-sm" id="synthLanguage">
                                         <option value="Auto">自动检测</option>
                                         <option value="Chinese">中文</option>
@@ -1679,7 +1679,7 @@
                                         <option value="Spanish">Español</option>
                                         <option value="Italian">Italiano</option>
                                     </select>
-                                    <div class="param-hint mt-1">150 当前模型中文/英文最稳；其他语言建议用「自动检测」，显式指定可能生成异常长音频</div>
+                                    <div class="param-hint mt-1">指“合成文本”的语言，不会翻译；要听外语请直接输入对应语言文本。150 当前模型中文/英文最稳，其他语言建议用「自动检测」，显式指定可能生成异常长音频。</div>
                                 </div>
                             </div>
 
@@ -1702,14 +1702,15 @@
                                         <option value="VoiceDesign">VoiceDesign</option>
                                         <option value="Base" selected>Base（需克隆语音）</option>
                                     </select>
+                                    <div class="param-hint mt-1">当前生产为 Base 克隆模型；VoiceDesign/CustomVoice 需要对应模型才会生效。</div>
                                 </div>
                             </div>
 
                             <div class="mb-3">
                                 <label class="form-label">语音指令 <span class="param-hint">(可选)</span></label>
                                 <input type="text" class="form-control form-control-sm" id="synthInstructions"
-                                placeholder="例如：用愉快的语气、放慢语速、带有疑问的语气">
-                                <div class="param-hint mt-1">描述语音风格、情感或说话方式</div>
+                                placeholder="例如：语速稍快、句间停顿短一些">
+                                <div class="param-hint mt-1">语速/停顿类提示较有效；情感、音色控制需要 VoiceDesign/CustomVoice 模型。调节语速优先用上方滑杆。</div>
                             </div>
 
                             <div class="d-flex gap-2">
@@ -2348,6 +2349,7 @@
                 const prog = taskProgress[a.avatar_id];
                 const pct = prog ? Math.max(0, Math.min(100, Math.round(prog.progress || 0))) : 0;
                 const showProgress = a.status === 'pending' || a.status === 'running';
+                const usable = a.status === 'completed' && a.available !== false;
                 return `
                 <div class="col-md-4 col-lg-3">
                     <div class="glass-card avatar-card">
@@ -2368,6 +2370,7 @@
                                 <div><i class="bi bi-cpu"></i> ${escapeHtml(a.model_type) || '未指定'}</div>
                             </div>
                             ${a.description ? `<div class="avatar-meta mt-2">${escapeHtml(a.description)}</div>` : ''}
+                            ${a.available === false ? `<div class="small text-danger mt-2"><i class="bi bi-exclamation-triangle"></i> ${escapeHtml(a.status_note) || '形象数据缺失，无法使用'}</div>` : ''}
                             ${showProgress ? `
                             <div class="mt-2">
                                 <div class="d-flex justify-content-between small text-muted mb-1">
@@ -2380,12 +2383,12 @@
                                 </div>
                             </div>` : ''}
                             <div class="card-actions mt-auto">
-                                ${a.status === 'completed'
+                                ${usable
                                     ? `<button class="btn btn-sm btn-primary-custom" onclick="useAvatar('${enc}')">
                                            <i class="bi bi-play-fill"></i> 使用
                                        </button>`
                                     : `<button class="btn btn-sm btn-primary-custom" disabled
-                                               title="生成完成后才能使用">
+                                               title="${a.status === 'completed' ? '形象数据缺失，请重新生成或删除' : '生成完成后才能使用'}">
                                            <i class="bi bi-play-fill"></i> 使用
                                        </button>`}
                                 <button class="btn btn-sm btn-outline-secondary" onclick="openEdit('${enc}')">
@@ -2618,6 +2621,10 @@
             const item = avatarMap[avatar];
             if (!item || item.status !== 'completed') {
                 showToast('<i class="bi bi-exclamation-triangle me-1"></i>该形象还未生成完成，暂不能使用', 'error');
+                return;
+            }
+            if (item.available === false) {
+                showToast('<i class="bi bi-exclamation-triangle me-1"></i>形象数据目录缺失，无法使用；请重新生成或删除该形象', 'error');
                 return;
             }
             window.open('/index.html?avatar=' + encodeURIComponent(avatar), '_blank');
@@ -3706,12 +3713,27 @@
         async function fetchSettingsVersion() {
             let text = '—';
             try {
-                const res = await fetch('/VERSION', { cache: 'no-store' });
+                const res = await fetch('/api/version', { cache: 'no-store' });
                 if (res.ok) {
-                    const first = (await res.text()).trim().split(/\r?\n/)[0].trim();
-                    if (first) text = first.length > 120 ? first.slice(0, 117) + '…' : first;
+                    const body = await res.json();
+                    const data = (body && body.data) || {};
+                    const version = String(data.version || data.web_version || '').trim() || '—';
+                    const head = String(data.git_head || '').trim();
+                    text = version;
+                    if (head) text += ' · git ' + head.slice(0, 8);
+                    if (data.consistent === false) text += ' · 版本不一致';
+                    if (text.length > 160) text = text.slice(0, 157) + '…';
                 }
             } catch (e) { /* 拿不到就显示 — */ }
+            if (text === '—') {
+                try {
+                    const res = await fetch('/VERSION', { cache: 'no-store' });
+                    if (res.ok) {
+                        const first = (await res.text()).trim().split(/\r?\n/)[0].trim();
+                        if (first) text = first.length > 120 ? first.slice(0, 117) + '…' : first;
+                    }
+                } catch (e) { /* 保持 — */ }
+            }
             settingsVersionText = text || '—';
             const el = document.getElementById('settingsVersionVal');
             if (el) el.textContent = settingsVersionText;

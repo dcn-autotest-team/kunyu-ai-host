@@ -515,7 +515,7 @@
                             </div>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label">语言</label>
+                            <label class="form-label">语言（文本语言）</label>
                             <select class="form-select form-select-sm" id="synthLanguage">
                                 <option value="Auto">自动检测</option>
                                 <option value="Chinese">中文</option>
@@ -529,6 +529,7 @@
                                 <option value="Spanish">Español</option>
                                 <option value="Italian">Italiano</option>
                             </select>
+                            <div class="param-hint mt-1">指“合成文本”的语言，不会翻译；要听外语请直接输入对应语言文本。</div>
                         </div>
                     </div>
 
@@ -551,14 +552,15 @@
                                 <option value="VoiceDesign">VoiceDesign</option>
                                 <option value="Base" selected>Base（需克隆语音）</option>
                             </select>
+                            <div class="param-hint mt-1">当前生产为 Base 克隆模型；VoiceDesign/CustomVoice 需要对应模型才会生效。</div>
                         </div>
                     </div>
 
                     <div class="mb-3">
                         <label class="form-label">语音指令 <span class="param-hint">(可选)</span></label>
                         <input type="text" class="form-control form-control-sm" id="synthInstructions"
-                        placeholder="例如：用愉快的语气、放慢语速、带有疑问的语气">
-                        <div class="param-hint mt-1">描述语音风格、情感或说话方式</div>
+                        placeholder="例如：语速稍快、句间停顿短一些">
+                        <div class="param-hint mt-1">语速/停顿类提示较有效；情感、音色控制需要 VoiceDesign/CustomVoice 模型。调节语速优先用上方滑杆。</div>
                     </div>
 
                     <div class="d-flex gap-2">
