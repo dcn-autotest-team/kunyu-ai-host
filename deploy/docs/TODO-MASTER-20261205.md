@@ -3,7 +3,7 @@
 > 用途：把分散在多份 TODO/交接文档里的未完成项去重、核对、合并为唯一执行清单。
 > 性质：只读核查 + 文档整合；**未改生产、未重启、未跑门禁**。
 > 核查时间：2026-12-05 16:10–16:25 UTC，核查对象：150（192.168.41.150）。
-> 来源：`TODO-20261205.md`、`TODO-CLOSEOUT-20261205.md`、`VOICE-LIBRARY-TODO-20261205.md`、`GAPS.md`、`HANDOFF-20261205.md`、`HANDOFF-PERF-20261205.md`、`HANDOFF-20261205-ONECLICK-CAPTURE.md`、`GATE-DEBT-20261205-SPEECH.md`、`MONITOR-P1-GATE-20261205.md`、`OPTIMIZATION-DECISIONS-20261205.md`、`EXTERNAL-PATH-TUNNEL-20261205.md`、`LLM-TUNING-20261205.md`、`TTS-TRIM-20261205.md`、`DELTA-REVIEW-20261205.md`、`presentation-20261205/`。
+> 来源：`TODO-20261205.md`、`TODO-CLOSEOUT-20261205.md`、`VOICE-LIBRARY-TODO-20261205.md`、`GAPS.md`、`HANDOFF-20261205.md`、`HANDOFF-PERF-20261205.md`、`HANDOFF-20261205-ONECLICK-CAPTURE.md`、`GATE-DEBT-20261205-SPEECH.md`、`MONITOR-P1-GATE-20261205.md`、`OPTIMIZATION-DECISIONS-20261205.md`、`EXTERNAL-PATH-TUNNEL-20261205.md`、`LLM-TUNING-20261205.md`、`TTS-TRIM-20261205.md`、`DELTA-REVIEW-20261205.md`、`RELEASE-0.1.0-20261205.md`、`presentation-20261205/`。
 > 说法优先级：本文件 > 旧 TODO；但生产事实仍以现场只读核查为准。
 
 ## 0. 结论先行
@@ -20,18 +20,18 @@
 | 项 | 实测 |
 |---|---|
 | 服务 | `kunyu-app` active（15:11:28 启动）；`musetalk-render` active |
-| 代码 | 150 仓库已有多个本地 commit（当前 HEAD 以 `git rev-parse` 为准）；root/web `VERSION=14e96a5…`（两者一致；文档 commit 又使其落后若干提交，回填/同步前再统一）；`tests.test_settings_features` 5 项 PASS |
-| 工作树 | 已提交干净（`2644617` 运行代码、`77dfcf0` gate artifacts、`21cbae1` 文档、`14e96a5` 总账更新、`9d68aef` VERSION）；bundle：`/root/kunyu-backups/kunyu-150-main-20261205-1637.bundle`（最新 commit 前的快照，推送前会重建） |
-| GitHub | **已打通（2026-12-05 16:48）**：deploy key 生效后推送成功；远端 `main=84618fd`（150 树 + 保留远端 `config.yaml`/`data/avatars/.gitkeep` 的快照同步 commit），备份分支 `deploy-150-20261205`/`deploy-150-backup` = `f3a0fb8`（含完整 150 提交历史） |
+| 代码 | 发布版 `v0.1.0`；root/web `VERSION=v0.1.0`（两者一致）；当前 HEAD 以 `git rev-parse` 为准 |
+| 工作树 | 发布提交后干净；运行代码/gate artifacts/文档已分提交；bundle 见 `/root/kunyu-backups/kunyu-150-main-*.bundle` |
+| GitHub | **已打通**：远端 `main` = 发布快照（保留远端 `config.yaml`/`data/avatars/.gitkeep`），`v0.1.0` tag；备份分支 `deploy-150-20261205`/`deploy-150-backup` = 完整 150 历史 |
 | 同步副作用 | 切分支时远端旧 `config.yaml` 曾覆盖 150 生产配置；已从 13:39 的 f03 备份恢复（`REF_FILE=zh_meet_f03`、prebuffer 2.5、llm qwen4），服务未重启，运行态未受影响 |
-| 8010 | HTTP 200；`running=true`、`mode=loopback`、`source_frames=0`、`asr_connected=false`；`/api/admin/sessions` 为空；app.log 15:50 已 `Removing session` |
+| 8010 | HTTP 200；`running=false`、`error=null`；服务 active（15:11:28 启动，未重启） |
 | 8002 | 20 个音色；默认 `zh_meet_f03`；`zh_female_ref1` 已退役/不在列表 |
 | 固定句缓存 | 32/32 个 clip 的 `meta.json` 仍是 `voice=zh_female_ref1` |
 | TTS 基线 | `tests/baseline/20261205_qwen4_full_clean/tts.json` 与 `env.json` 仍是 `REF_FILE=zh_female_ref1` |
-| 门禁 | unit v6 PASS（22 modules）；speech gate **16:21 v162123 PASS**（57 tests/177 corpus/23 类/200 fuzz，HEAD 9712c9b，证据已复制到 `tests/baseline/gates/20261205_162123.SPEECH-GATE.*`）；components `151825` FAIL（TTS 2 + LLM 1）；E2E-A/B 换音色后未跑 |
+| 门禁 | 全量 unittest **815 tests OK（skipped=4）**；unit `20261205_v010_unit` **PASS**；speech `20261205_v010_speech` **PASS**；components `20261205_v010_components` **FAIL 仅 `tts.duration` 16.28%>15%**（ASR/LLM/render/unit PASS）；E2E-A/B 换音色后未跑 |
 | 旧 E2E PASS | `action_e2e_a_trim_all` 13:29、`action_e2e_b` 13:34；默认音色 13:36 才改 f03，**不能当当前证据** |
-| 旧 app 实例 | 8015（06:06 起）、8016（11:38 起）、8020（13:19 起，配置/cache 仍是 ref1）均在跑 |
-| 其他负载 | `qwen4-opt-static-c8` 容器 16:10 左右启动；load 17.83/38.14/30.93 |
+| 旧 app 实例 | 8015（06:06 起）、8016（11:38 起）、8020（13:19 起，配置/cache 仍是 ref1）仍在跑；发布未清理 |
+| 其他负载 | 16:10 的 `qwen4-opt-static-c8` 已退出；当前 load ~11 |
 | 8002 可靠性 | `prod-tts` `restart=no`、无健康检查；11:32 曾出现容器 Up 但 vLLM 进程 dead |
 | 监控 | `/api/admin/metrics`、`/history`、`/health/live`、`/health/ready` 均 200；history 已有 181 个样本、约 2 小时（不是 24h） |
 | 声纹 API | `/api/host/voiceprints`、`/api/host/speaker-labels` 均 200（旧文档说的 404 已消失） |
@@ -186,7 +186,7 @@ venv/bin/python scripts/optimization_gate.py --components e2e --skip-unit \
 
 ## 4. P2 — 清理/一致性/体验（8 组）
 
-1. **VERSION/下载元数据**：zip sha 已对齐（`8280ee95…`，测试常量一致）；根 `VERSION` 与 `web/VERSION` 已于 2026-12-05 16:42 统一为 `9d68aef…`，`tests.test_settings_features` 5 项 PASS。回填 Windows 后仍需随新 HEAD 再对齐一次。来源：`TODO-20261205` P2、`GAPS` 版本。
+1. **VERSION/下载元数据**：zip sha 已对齐（`8280ee95…`，测试常量一致）；根 `VERSION` 与 `web/VERSION` 已统一为发布标签 `v0.1.0`，`tests.test_settings_features` 5 项 PASS。`sync-150.sh` 已改为同步时同时写 root/web `VERSION`=HEAD，避免旧版根/web 不一致。来源：`TODO-20261205` P2、`GAPS` 版本。
 2. **主题/首页收尾**：`web/assets/theme.js` 两处改动已提交（`fb6cfc6`：legacy minimal→light、toggle 移到 header），**此项可关闭**；`web/index.html` 主题+avatar 动作仍与 WIP 混在一起，等 avatar 门禁全绿一起提交。同步后重跑 14 页主题冒烟；静态资源可选加 `?v=`。来源：`TODO-20261205` P1/P2。
 3. **声纹体验/资产**：`minutes_turns.speaker_*` 已写入但 Markdown/回放未展示；历史 turn 无 `turn_id` 需离线回填；浏览器端 29MB 模型+11MB ORT 低端机性能待评估；`campplus_cn_common.onnx` 与 `web/assets/vendor/ort/` 被 `.gitignore` 排除，新部署必须跑 `scripts/install-voiceprint-assets.sh`，回源不要丢 `web/assets/js/voiceprint.js`。来源：`TODO-20261205` 声纹 P1。
 4. **`zh_test_low` 去留 + ref1 缓存清理**：`zh_test_low` 仍在客户可选列表；32 个 ref1 clip（约 23MB）是否保留作回退或清理，等 voice 决策后处理。来源：`TODO-CLOSEOUT` P1/P2。

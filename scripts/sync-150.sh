@@ -66,7 +66,8 @@ echo "同步 $SHORT -> $SERVER:$APP_DIR ..."
 git archive HEAD | ssh -o BatchMode=yes -o ConnectTimeout=8 "$SERVER" \
   "tar -x -C $APP_DIR \
      --exclude=config.yaml --exclude=.env --exclude=certs --exclude=data \
-     --exclude=meeting_host --exclude=venv --exclude=logs && echo $HASH > $APP_DIR/VERSION"
+     --exclude=meeting_host --exclude=venv --exclude=logs \
+     && echo $HASH > $APP_DIR/VERSION && echo $HASH > $APP_DIR/web/VERSION"
 
 if [ "$RESTART" -eq 1 ]; then
   echo "重启 kunyu-app ..."

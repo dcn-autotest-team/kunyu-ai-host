@@ -59,6 +59,10 @@ def local_post(path, payload, timeout=10):
                          verify=not base.startswith("https"))
 
 
+# Snapshot the environment once: app.py calls load_dotenv() after importing
+# modules, and tests need to verify module constants against what brain saw.
+_ENV_AT_IMPORT = dict(os.environ)
+
 LLM_BASE = os.getenv("MAGPIE_BASE_URL", "http://127.0.0.1:3425/v1")
 LLM_MODEL = os.getenv("HOST_LLM_MODEL", "npu/deepseek-v41-flash-1017-w4a8")
 # 主持音色：默认交给 TTS 插件自己的 REF_FILE（config.yaml），只有显式设
@@ -66,7 +70,7 @@ LLM_MODEL = os.getenv("HOST_LLM_MODEL", "npu/deepseek-v41-flash-1017-w4a8")
 TTS_VOICE = os.getenv("HOST_TTS_VOICE", "").strip()
 # Only send the line kind to /human when the fixed-line cache is enabled;
 # with the flag unset the payload is byte-for-byte the legacy one.
-FIXED_CACHE_HINT = os.getenv("HOST_FIXED_CACHE", "0").strip().lower() not in (
+FIXED_CACHE_HINT = _ENV_AT_IMPORT.get("HOST_FIXED_CACHE", "0").strip().lower() not in (
     "", "0", "false", "off", "no",
 )
 MINUTES_DIR = Path(os.getenv("HOST_MINUTES_DIR", "meeting_host/minutes"))
@@ -309,7 +313,7 @@ def phase1a_constants(env=None):
     }
 
 
-_PHASE1A = phase1a_constants()
+_PHASE1A = phase1a_constants(_ENV_AT_IMPORT)
 TURN_GAP = _PHASE1A["TURN_GAP"]  # 交棒后给下一位自然接话的时间（秒）
 
 # 回放录音或门控漏音里会出现主持人自己的声音；不能当成会议发言，

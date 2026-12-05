@@ -17,7 +17,12 @@ def _host_for_question():
     host.unresolved = []
     host._lock = __import__("threading").Lock()
     host.spoken = []
-    host.speak = lambda text, kind="host", interrupt=False, citations=None: host.spoken.append(
+    host.event = {}
+    host._muted = False
+    host._standby = False
+    host._speech_rewrite_cache = {}
+    host._rewrite_for_speech = lambda text: text
+    host.speak = lambda text, kind="host", interrupt=False, citations=None, turn=None, display_text=None: host.spoken.append(
         (text, kind, citations)
     )
     return host

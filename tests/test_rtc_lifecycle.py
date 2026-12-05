@@ -2,8 +2,22 @@
 import asyncio
 import threading
 import unittest
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import patch
+
+
+@asynccontextmanager
+async def _timeout(seconds):
+    """Python 3.10 lacks _timeout(); behaviour-compatible subset."""
+    task = asyncio.current_task()
+    handle = asyncio.get_running_loop().call_later(seconds, task.cancel)
+    try:
+        yield
+    except asyncio.CancelledError:
+        raise TimeoutError
+    finally:
+        handle.cancel()
 
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
@@ -130,7 +144,7 @@ class RTCLifecycleTest(unittest.IsolatedAsyncioTestCase):
                 await self.sessions.create_session({}, "other")
         finally:
             release.set()
-        async with asyncio.timeout(3):
+        async with _timeout(3):
             while self.sessions.sessions:
                 await asyncio.sleep(0.01)
 
@@ -164,7 +178,7 @@ class RTCLifecycleTest(unittest.IsolatedAsyncioTestCase):
         await client.setRemoteDescription(
             RTCSessionDescription(sdp=await response.text(), type="answer")
         )
-        async with asyncio.timeout(5):
+        async with _timeout(5):
             while client.connectionState != "connected":
                 await asyncio.sleep(0.02)
 
@@ -190,7 +204,7 @@ class RTCLifecycleTest(unittest.IsolatedAsyncioTestCase):
         await client.setRemoteDescription(
             RTCSessionDescription(sdp=await response.text(), type="answer")
         )
-        async with asyncio.timeout(5):
+        async with _timeout(5):
             while client.connectionState != "connected":
                 await asyncio.sleep(0.02)
             while avatar.quit_event is None:   # HumanPlayer 的渲染线程已启动
@@ -226,7 +240,7 @@ class RTCLifecycleTest(unittest.IsolatedAsyncioTestCase):
         pc = FakePeerConnection()
         self.rtc._track_peer("idle", pc)
 
-        async with asyncio.timeout(3):
+        async with _timeout(3):
             while self.sessions.has_session("idle"):
                 await asyncio.sleep(0.02)
         self.assertEqual(pc.close_calls, 1)
@@ -309,7 +323,7 @@ class RTCLifecycleTest(unittest.IsolatedAsyncioTestCase):
         finally:
             avatar.record_release.set()
 
-        async with asyncio.timeout(5):
+        async with _timeout(5):
             while self.sessions.has_session("cancelme") or self.rtc._closing_sessions:
                 await asyncio.sleep(0.01)
         self.assertEqual(pc.close_calls, 1)
@@ -324,7 +338,7 @@ class RTCLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(avatar.msgqueues), 1)
         avatar.msgqueues[0].put("subtitle")
 
-        async with asyncio.timeout(2):
+        async with _timeout(2):
             while avatar.msgqueues:
                 await asyncio.sleep(0.01)
         self.assertFalse(self.rtc._datachannel_queues.get(pc))

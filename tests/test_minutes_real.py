@@ -60,6 +60,10 @@ def _engine(root, llm, turns, **kwargs):
         timeout=12,
         max_tokens=kwargs.pop("max_tokens", 800),
         max_calls_per_minute=100,
+        # These cases assert one deterministic call per batch; the production
+        # .env enables long-batch mode with a 60-turn minimum, which would skip
+        # the call in an 18-turn fixture.
+        long_batch=kwargs.pop("long_batch", False),
         **kwargs,
     )
     for turn_id, text in turns:
@@ -76,6 +80,9 @@ def _engine(root, llm, turns, **kwargs):
 class MagpieProbeMixin:
     @classmethod
     def setUpClass(cls):
+        if os.getenv("KUNYU_REAL_LLM_TEST", "0").strip().lower() not in ("1", "true", "yes"):
+            raise unittest.SkipTest(
+                "live LLM minutes E2E is opt-in; set KUNYU_REAL_LLM_TEST=1")
         status = magpie_status(DEFAULT_BASE_URL, DEFAULT_MODEL, timeout=2.0)
         if not status.get("reachable"):
             raise unittest.SkipTest(f"Magpie unreachable: {status.get('error')}")

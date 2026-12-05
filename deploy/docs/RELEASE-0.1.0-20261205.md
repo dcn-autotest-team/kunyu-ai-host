@@ -1,0 +1,55 @@
+# 鲲语 AI 会议主持 — 初始版本 v0.1.0（2026-12-05）
+
+> 状态：**初始内部版本**。发布 150 生产树快照；不是对外 GA，不改变“源码真身 Windows/git”的约定。
+> 发布提交/tag 以文末“发布坐标”为准；门禁债务与已知限制见第 4 节，不能把“已发布”当成“性能门禁全绿”。
+
+## 1. 版本内容
+
+- 会议主持状态机：开场、议程推进、点名问答、打断、收尾、纪要。
+- 150 生产链路：app HTTPS `8010`、MuseTalk render `18830`、Qwen3-TTS `8002`（默认 `zh_meet_f03`，20 个音色）、SenseVoice ASR `18800`、Qwen4-35B LLM `18010`。
+- 音色库：克隆/上传/试听/A/B、主持页按会话选音色、服务端 ASR 识别、`seed_voices_8002.py` 容器重建自愈。
+- 浏览器声纹：CAM++ 浏览器端 embedding、SQLite 持久化、`meeting_key + turn_id` 回写；本版修复跨会议错标（`engine.store.meeting_key`）和无参导出全部标签。
+- 语音/字幕双通道：speech-first 改写 + display 原文；框线/表格/代码/Mermaid/HTML/LaTeX 不进入 TTS/字幕；177 corpus / 23 类 / 200 fuzz 自动门禁。
+- 外挂采集一键/无感链路：`kunyu-capture-oneclick.cmd`、Edge/Chrome 演示 profile、自动开页/开画面/开始会议；浏览器电脑声音/麦克风回退。
+- 会议资料库轻量版：本地 BM25 + 引用 chip + 纪要“资料依据/资料缺口”。
+- 运维：GitHub 发布快照 + `deploy-150-20261205` 完整历史分支；`sync-150.sh` 同步时同时写 root/web `VERSION`。
+
+## 2. 验证证据
+
+| 项 | 结果 | 证据 |
+|---|---|---|
+| 全量 unittest | **815 tests, OK (skipped=4), exit 0** | `tests/baseline/gates/20261205_v010_full_unittest.txt` |
+| unit gate | **PASS（22 modules）** | `tests/baseline/gates/20261205_v010_unit.GATE.md` |
+| speech/caption gate | **PASS（57 tests / 177 corpus / 23 类 / 200 fuzz）** | `tests/baseline/gates/20261205_v010_speech.SPEECH-GATE.*` |
+| components gate | **FAIL（仅 `tts.duration` 16.28% > 15%；ASR/LLM/render/unit 全 PASS）** | `tests/baseline/gates/20261205_v010_components.GATE.md` |
+| f03 后 E2E-A/B | 未跑 | 已知债务，见第 4 节 |
+| 真实 Windows/60min | 未跑 | 见 `TODO-MASTER-20261205.md` P1 |
+
+> 全量测试跳过的 4 项：2 项 `soundcard` 设备依赖、1 项现场实时 LLM 纪要 E2E（`KUNYU_REAL_LLM_TEST=1` 才跑，本次单独跑通过）、1 项条件跳过。实时 LLM E2E 单独命令：`KUNYU_REAL_LLM_TEST=1 venv/bin/python -m unittest tests.test_minutes_real.RealMagpieMinutesTest`。
+
+## 3. 部署与回滚
+
+- 150：系统 systemd/容器按 `AGENTS.md` §1；代码同步按 §2（先 commit，再 `sync-150.sh`）。
+- 回滚应用：`ssh kuntai 'systemctl stop kunyu-app'` / 恢复上一版代码后 `sync-150.sh --force`。
+- 回滚音色：恢复 `/root/kunyu-backups/config-voice-change-20261205-133630/config.yaml` 并重灌 ref1（仅回退场景；当前默认 f03）。
+- 数据（纪要/KB/admin.db）不在代码回滚范围，需单独备份。
+
+## 4. 已知限制 / 门禁债务（发布时必须带出）
+
+1. **components 门禁未全绿（仅 1 项）**：`20261205_v010_components` 的 TTS `duration` 16.28% > 15%（advance 5.76s vs 6.88s，+16.3%）；ASR/LLM/render/unit 全 PASS。根因是默认音色 ref1→f03 的 TTS 时长差异，需 `BASELINE-CHANGE` 或回滚音色，不能改松阈值。旧 `20261205_151825` 的 TTS prebuffer/gap 在本次干净窗口已 PASS，LLM FAIL 确认是旧基线误用。
+2. **f03 固定句缓存未重建**：`meeting_host/cache/clips` 仍 32/32 `zh_female_ref1`；生产默认 `zh_meet_f03`，E2E-A 全缓存会 miss。下一版必须先重建 32 条 f03 clip。
+3. **E2E 指标口径**：缓存命中句无 render 日志，官方 `final_to_audio` 会漏计；需 `BASELINE-CHANGE` 或改用 trace `webrtc_audio_start`。
+4. **speech_text 误伤正常文本**：`覆盖率>90%`、`1000~2000`、`C#`、`a->b` 等会被删符号/合并/整句 fallback；P1-2 未修。
+5. **声纹 API 无鉴权**：`/api/host/voiceprints`、`/api/host/speaker-labels` 仍无 token/session；本版只修了无参导出。只在 LAN/本机使用，不要暴露公网。
+6. **真实长稳未验收**：Windows 麦克风/系统音频 20–30 分钟、60 分钟会议、24h render RSS 均未做。
+7. **8002 自愈/种子保护**：`prod-tts` `restart=no`、无 healthcheck；DELETE 种子和 `CustomVoice` 无 voice 崩溃属共享服务 owner。
+8. **c2w/旧栈**：c2w 18817 inactive；卡 0 旧 18080 栈仍在监听；8015/8016/8020 旧实例未清理。
+
+## 5. 发布坐标
+
+- 发布 tag：`v0.1.0`（annotated，见 `git show v0.1.0`）
+- 150 本地提交：release commit（见 `git log`）
+- GitHub `main`：发布快照（保留远端 `config.yaml`）
+- GitHub 完整历史：`deploy-150-20261205` / `deploy-150-backup`
+- 150 当前配置：`REF_FILE=zh_meet_f03`、`omni_tts_prebuffer_sec=2.5`、`HOST_LLM_MODEL=qwen4-35b`
+
