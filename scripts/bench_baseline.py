@@ -831,6 +831,8 @@ def run_e2e(reps: int = 1) -> dict:
         "--meeting-id", "host-baseline-v1",
         "--timeout", "240", "--settle", "8",
     ]
+    if os.getenv("KUNYU_E2E_PCM_TIMING") == "1":
+        cmd.append("--pcm-timing")
     t0 = time.perf_counter()
     proc = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=300)
     run_s = time.perf_counter() - t0
@@ -958,6 +960,53 @@ def run_e2e(reps: int = 1) -> dict:
             "render_chunk_s": render.get("render"),
         })
     opening_speech = next((x for x in speech if x["kind"] == "opening"), None)
+    pcm_audio = None
+    cap = bundle.get("pcm_capture") or {}
+    if cap.get("frames") and cap.get("feed_sent_ns") and feed_t0:
+        base = int(cap["feed_sent_ns"]) - float(feed_t0) * 1e9
+        frames = cap.get("frames") or []
+        starts = [e for e in (cap.get("speech_events") or []) if e.get("status") == "start"]
+
+        def first_audio_ns(start_ns):
+            for f in frames:
+                if f.get("received_ns", 0) >= start_ns and f.get("first_above_threshold_sample") is not None:
+                    sr = f.get("sample_rate") or 16000
+                    return f["received_ns"] + f["first_above_threshold_sample"] / sr * 1e9
+            return None
+
+        opening_ns = first_audio_ns(int(cap["feed_sent_ns"]))
+        opening_pcm = None
+        if opening_ns is not None:
+            opening_pcm = {"first_audio_s": round((opening_ns - int(cap["feed_sent_ns"])) / 1e9, 3)}
+        per_action = []
+        for log in host_log:
+            kind = log.get("kind")
+            if kind in ("opening", "closing", "yield", "interrupt"):
+                continue
+            t = log.get("t")
+            if not t:
+                continue
+            prev = [x for x in transcript if float(x.get("t", 0)) <= float(t) and float(t) - float(x.get("t")) < 15]
+            if not prev or not starts:
+                continue
+            src = max(prev, key=lambda x: float(x.get("t")))
+            host_t = float(t)
+            st = min(starts, key=lambda e: abs((e["received_ns"] - base) / 1e9 - host_t))
+            audio_ns = first_audio_ns(st["received_ns"])
+            if audio_ns is None:
+                continue
+            per_action.append({
+                "kind": kind,
+                "final_to_audio_s": round((audio_ns - base) / 1e9 - float(src.get("t")), 3),
+                "speech_start_to_audio_s": round((audio_ns - st["received_ns"]) / 1e9, 3),
+                "transcript": (src.get("text") or "")[:30],
+            })
+        pcm_audio = {
+            "clock": "receiver_monotonic_ns",
+            "opening_from_feed_s": opening_pcm,
+            "final_to_audio_s": stats([x["final_to_audio_s"] for x in per_action]),
+            "per_action": per_action,
+        }
 
     # Server-side stage stats.
     tts_first = [e["value"] for e in events if e.get("kind") == "tts_first_sound"]
@@ -1003,14 +1052,16 @@ def run_e2e(reps: int = 1) -> dict:
             "per_line": speech,
             "say_to_tts_first_s": stats([x["say_to_tts_first_s"] for x in speech]),
             "say_to_audio_s": stats([x["say_to_audio_s"] for x in speech]),
-            "final_to_audio_s": stats([x["final_to_audio_s"] for x in speech
-                                       if x.get("final_to_audio_s") is not None]),
+            "final_to_audio_s": (pcm_audio or {}).get("final_to_audio_s") or stats(
+                [x["final_to_audio_s"] for x in speech if x.get("final_to_audio_s") is not None]),
             "opening": opening_speech,
-            "opening_from_feed_s": (
-                round(opening_speech["say_to_audio_s"] + (opening_speech["say_epoch"] - float(feed_t0)), 3)
-                if opening_speech and feed_t0 else None
-            ),
+            "opening_from_feed_s": (pcm_audio or {}).get("opening_from_feed_s", {}).get("first_audio_s")
+                if pcm_audio else (
+                    round(opening_speech["say_to_audio_s"] + (opening_speech["say_epoch"] - float(feed_t0)), 3)
+                    if opening_speech and feed_t0 else None
+                ),
         },
+        "pcm_audio": pcm_audio,
         "server_tts": {
             "first_chunk_s": stats(tts_first_chunk),
             "first_sound_s": stats(tts_first),
