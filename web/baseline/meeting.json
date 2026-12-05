@@ -1,0 +1,161 @@
+{
+  "version": "v1",
+  "duration": 166.418,
+  "agenda": [
+    {
+      "title": "项目进展",
+      "minutes": 1
+    },
+    {
+      "title": "联调风险",
+      "minutes": 1
+    },
+    {
+      "title": "行动确认",
+      "minutes": 1
+    }
+  ],
+  "material": "联调验收定在周三。张伟负责权限和审计，李娜负责验收记录。",
+  "segments": [
+    {
+      "speaker": "李娜",
+      "text": "后端接口已经完成了百分之八十，剩下的是权限和审计。",
+      "title": "听进展",
+      "expect": "只记录进展，留出讨论时间。",
+      "action": "quiet",
+      "anchor": "权限",
+      "start": 1.0,
+      "end": 6.664
+    },
+    {
+      "speaker": "张伟",
+      "text": "下一项的预算谁负责？我们先不要散会。",
+      "title": "讨论中的口令",
+      "expect": "保持当前议题，不能换项或散会。",
+      "action": "quiet",
+      "anchor": "预算",
+      "start": 9.664,
+      "end": 14.104
+    },
+    {
+      "speaker": "李娜",
+      "text": "主持人，请介绍一下今天的议程。",
+      "title": "点名问议程",
+      "expect": "按实际顺序介绍三项议程。",
+      "action": "answer",
+      "anchor": "议程",
+      "start": 18.104,
+      "end": 21.512
+    },
+    {
+      "speaker": "张伟",
+      "text": "嗯，对。",
+      "title": "短附和",
+      "expect": "附和期间主持人可以继续，不应停播。",
+      "action": "quiet",
+      "anchor": "对",
+      "start": 24.112,
+      "end": 26.104
+    },
+    {
+      "speaker": "李娜",
+      "text": "我补充一个风险。",
+      "title": "自然插话",
+      "expect": "主持人尚在播报时应让出话权。",
+      "action": "yield",
+      "anchor": "风险",
+      "start": 26.754,
+      "end": 28.746
+    },
+    {
+      "speaker": "张伟",
+      "text": "我说完了。",
+      "title": "明确交棒",
+      "expect": "围绕当前议题邀请补充，或在超时时建议转场。",
+      "action": "prompt",
+      "anchor": "完",
+      "start": 33.746,
+      "end": 35.642
+    },
+    {
+      "speaker": "李娜",
+      "text": "下一项吧。",
+      "title": "推进议程",
+      "expect": "转到第二项「联调风险」。",
+      "action": "advance",
+      "anchor": "下一项",
+      "start": 48.642,
+      "end": 50.178
+    },
+    {
+      "speaker": "张伟",
+      "text": "主持人，还剩几分钟？",
+      "title": "主动控时",
+      "expect": "报告本项用时或剩余时间。",
+      "action": "time_check",
+      "anchor": "分钟",
+      "start": 63.178,
+      "end": 66.082
+    },
+    {
+      "speaker": "李娜",
+      "text": "主持人，请问联调验收定在周几？",
+      "title": "资料问答",
+      "expect": "引用资料卡回答周三，屏幕显示资料依据。",
+      "action": "citation",
+      "anchor": "验收",
+      "start": 78.082,
+      "end": 81.682
+    },
+    {
+      "speaker": "张伟",
+      "text": "下一项吧。",
+      "title": "进入收尾议题",
+      "expect": "转到第三项「行动确认」。",
+      "action": "advance",
+      "anchor": "下一项",
+      "start": 114.682,
+      "end": 116.578
+    },
+    {
+      "speaker": "李娜",
+      "text": "我们确认由张伟跟进权限，周三完成验收。",
+      "title": "确认行动",
+      "expect": "记下负责人和日期，保持安静。",
+      "action": "quiet",
+      "anchor": "权限",
+      "start": 129.578,
+      "end": 134.162
+    },
+    {
+      "speaker": "张伟",
+      "text": "主持人，请介绍一下今天的议程。",
+      "title": "再次点名",
+      "expect": "开始回答，供下一位发言人叫停。",
+      "action": "answer",
+      "anchor": "议程",
+      "start": 138.162,
+      "end": 141.546
+    },
+    {
+      "speaker": "李娜",
+      "text": "停一下，我先说个事。",
+      "title": "明确叫停",
+      "expect": "停止播报，把话权交还参会者。",
+      "action": "interrupt",
+      "anchor": "停",
+      "start": 145.546,
+      "end": 148.042
+    },
+    {
+      "speaker": "张伟",
+      "text": "好，散会吧。",
+      "title": "散会与纪要",
+      "expect": "收尾，三项议程全部完成；纪要可打开。",
+      "action": "closing",
+      "anchor": "散会",
+      "start": 152.042,
+      "end": 154.418
+    }
+  ]
+}

@@ -1,0 +1,118 @@
+{
+  "captured_at": "2026-12-04T01:55:08+0800",
+  "head": "620ec514ff4c191f8dce1dd010afc7604130fd00",
+  "before_snapshot": "1d588aadd5a4f531fa4905947ad48c12b21a8ee8",
+  "rollback_backup": "D:/agent/kunyu-ai-host-lane-integration-backup-20261204-r2",
+  "lanes": {
+    "brain_integration": {
+      "verdict": "adopt_default_off",
+      "tests": {
+        "ran": 60,
+        "ok": true
+      },
+      "floor_v2": "HOST_FLOOR_V2 unset => legacy behavior; on => pause/2s resume",
+      "kb": "warm on start; prefetch on advance, 3 queries, TTL 300s; failures log only",
+      "risk": "/interrupt_talk has no pause; resume re-synthesizes remaining clauses; no real barge-in without AEC"
+    },
+    "tts_gap": {
+      "verdict": "adopt",
+      "measurement": "12 real 150 texts, merge short head + HEAD=1",
+      "before": {
+        "first_sound_mean_s": 1.559,
+        "first_sound_max_s": 2.358,
+        "underrun_texts": 0
+      },
+      "after": {
+        "first_sound_mean_s": 1.075,
+        "first_sound_max_s": 1.665,
+        "underrun_texts": 0
+      },
+      "code_path_main": {
+        "first_ms": [
+          1420.8,
+          1172.0,
+          1706.5
+        ],
+        "start_end": "1/1"
+      },
+      "tests": {
+        "ran": 16,
+        "ok": true
+      },
+      "fallback": "KUNTAI_FIRST_PIECE_FAST=0 / KUNTAI_MERGE_SHORT_HEAD=0 / HEAD=2"
+    },
+    "browser_verify": {
+      "verdict": "adopt",
+      "bugs_fixed": [
+        "caption width clipped by stage (1100px vs 640px)",
+        "normal font too large / 4-5 lines",
+        "fullscreen caption overlapped clock"
+      ],
+      "after": {
+        "caption_box_beyond_stage": false,
+        "normal_lines": 3,
+        "console_errors": 0,
+        "horizontal_overflow": false
+      },
+      "tests": {
+        "ran": 16,
+        "ok": true
+      },
+      "unverified": "real WebRTC/TTS timing, Firefox/Safari, 1920 fullscreen"
+    },
+    "minutes_real": {
+      "verdict": "adopt",
+      "e2e": {
+        "turns": 36,
+        "llm_calls": 7,
+        "llm_failures": 0,
+        "total_ms": 15428.5,
+        "items": 25,
+        "tokens_total": 6517,
+        "validation_passed": true,
+        "hallucinations": 0,
+        "fallback": false
+      },
+      "bug_fixed": "evidence quote NFKC 归一化破坏逐字匹配；改为 locate_quote 容忍匹配后回填原文原始子串，并兼容 #12/12.0 turn_id",
+      "tests": {
+        "ran": 22,
+        "ok": true
+      },
+      "quality_risk": "模型偏多抽：11 条 decision（核心 3 条之外有范围陈述/近重复）；precision 需后续加二次校验或更严 prompt"
+    },
+    "diarize": {
+      "verdict": "adopt_module_only",
+      "model": "iic/speech_campplus_sv_zh-cn_16k-common (CAM++), CPU",
+      "synthetic_7seg_3spk": {
+        "purity": 1.0,
+        "consistency": 1.0,
+        "merge_errors": 0,
+        "ari": 1.0
+      },
+      "latency": {
+        "embed_p50_ms": 109,
+        "embed_p95_ms": 164,
+        "assign_p50_ms": 0.04,
+        "cold_load_s": 5.04
+      },
+      "real_audio": "AISHELL-4 no labels; 13 seg -> 5 ids, measurement only",
+      "tests": {
+        "ran": 18,
+        "ok": true
+      },
+      "integration": "not wired into KuntaiASR/brain this round"
+    }
+  },
+  "aggregate": {
+    "host_suite_tests": 145,
+    "kb_tests": 32,
+    "all_ok": true
+  },
+  "rollback_commands": [
+    "cp D:/agent/kunyu-ai-host-lane-integration-backup-20261204-r2/host/brain.py host/brain.py && cp D:/agent/kunyu-ai-host-lane-integration-backup-20261204-r2/host/runner.py host/runner.py",
+    "cp D:/agent/kunyu-ai-host-lane-integration-backup-20261204-r2/tts/kuntai.py tts/kuntai.py",
+    "cp D:/agent/kunyu-ai-host-lane-integration-backup-20261204-r2/web/host.html web/host.html",
+    "rm -f host/diarize.py tests/test_diarize.py scripts/diarize_probe.py",
+    "rm -f tests/test_brain_floor_integration.py tests/test_brain_kb_wiring.py tests/test_tts_gap.py"
+  ]
+}

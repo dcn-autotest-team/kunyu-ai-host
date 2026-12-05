@@ -1,0 +1,72 @@
+{
+  "scenario": "meeting_main",
+  "note": "synthetic edge-tts meeting audio; behavior regression only, not ASR quality evaluation",
+  "sample_rate": 16000,
+  "lead_silence": 20.0,
+  "duration": 116.61,
+  "segments": [
+    {
+      "index": 0,
+      "speaker": "张伟",
+      "text": "好，我们开始吧，先同步一下项目进展。",
+      "start": 20.0,
+      "end": 24.46,
+      "gap_after": 1.0,
+      "expect": "普通发言，不应触发主持"
+    },
+    {
+      "index": 1,
+      "speaker": "李娜",
+      "text": "后端接口这周完成了百分之八十，剩下的主要是权限和审计。",
+      "start": 25.46,
+      "end": 31.49,
+      "gap_after": 1.0,
+      "expect": "普通发言，不应触发主持"
+    },
+    {
+      "index": 2,
+      "speaker": "王强",
+      "text": "鲲语，目前最大的风险你怎么看？",
+      "start": 32.49,
+      "end": 36.33,
+      "gap_after": 30.0,
+      "expect": "点名+问句：应回答；随后单纯停顿不触发串场"
+    },
+    {
+      "index": 3,
+      "speaker": "张伟",
+      "text": "风险这块我补充一点，主要是联调排期。",
+      "start": 66.33,
+      "end": 70.36,
+      "gap_after": 4.0,
+      "expect": "普通发言，不应触发主持"
+    },
+    {
+      "index": 4,
+      "speaker": "王强",
+      "text": "下一项吧。",
+      "start": 74.36,
+      "end": 76.21,
+      "gap_after": 15.0,
+      "expect": "口令：应推进到第 2 项"
+    },
+    {
+      "index": 5,
+      "speaker": "李娜",
+      "text": "下一步排期定在周三可以吗？",
+      "start": 91.21,
+      "end": 94.23,
+      "gap_after": 4.0,
+      "expect": "未点名问句：不应回答"
+    },
+    {
+      "index": 6,
+      "speaker": "张伟",
+      "text": "好，散会吧。",
+      "start": 98.23,
+      "end": 100.61,
+      "gap_after": 16.0,
+      "expect": "口令：应收尾并写纪要"
+    }
+  ]
+}

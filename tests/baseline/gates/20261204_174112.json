@@ -1,0 +1,287 @@
+{
+  "schema": "kunyu.optimization_gate.v1",
+  "run": "20261204_174112",
+  "generated_at": "2026-12-04T17:41:39.066798+00:00",
+  "status": "PASS",
+  "baseline": {
+    "path": "/root/kunyu-app/tests/baseline/20261204_full_clean",
+    "version": "620b943bae3077838766cba00d7197860caeac7d-audiohotfix-ttshotfix"
+  },
+  "components": [],
+  "reps": {},
+  "targets": {},
+  "checks": [],
+  "component_status": {},
+  "unit_tests": {
+    "status": "PASS",
+    "command": "/root/kunyu-app/venv/bin/python -m unittest tests.test_brain_rules tests.test_tts_markdown_clean tests.test_tts_first_piece tests.test_tts_gap tests.test_omnitts_buffer tests.test_close_meeting_order tests.test_turn_detector tests.test_minutes_engine tests.test_brain_kb_wiring tests.test_meeting_id_isolation tests.test_host_agenda tests.test_brain_floor_integration tests.test_voice_failover tests.test_caption_static",
+    "timeout_s": 240,
+    "tests": [
+      {
+        "module": "tests.test_brain_rules",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 14,
+        "skipped": 0,
+        "duration_s": 3.32,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_tts_markdown_clean",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 6,
+        "skipped": 0,
+        "duration_s": 0.06,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_tts_first_piece",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 5,
+        "skipped": 0,
+        "duration_s": 2.37,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_tts_gap",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 7,
+        "skipped": 0,
+        "duration_s": 3.32,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_omnitts_buffer",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 13,
+        "skipped": 0,
+        "duration_s": 5.85,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_close_meeting_order",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 5,
+        "skipped": 0,
+        "duration_s": 4.87,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_turn_detector",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 5,
+        "skipped": 1,
+        "duration_s": 0.23,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_minutes_engine",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 17,
+        "skipped": 0,
+        "duration_s": 1.25,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_brain_kb_wiring",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 5,
+        "skipped": 0,
+        "duration_s": 0.69,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_meeting_id_isolation",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 11,
+        "skipped": 0,
+        "duration_s": 1.09,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_host_agenda",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 5,
+        "skipped": 0,
+        "duration_s": 0.71,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_brain_floor_integration",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 16,
+        "skipped": 0,
+        "duration_s": 1.02,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_voice_failover",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 10,
+        "skipped": 0,
+        "duration_s": 1.38,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_caption_static",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 10,
+        "skipped": 0,
+        "duration_s": 0.05,
+        "reason": "",
+        "output_tail": ""
+      }
+    ]
+  },
+  "known_test_gaps": [
+    {
+      "module": "tests.test_host_resilience",
+      "reason": "1 error: the test stub fail_after_open(*args) predates the `capture` kwarg now passed by HostRunner._start_input."
+    },
+    {
+      "module": "tests.test_rtc_lifecycle",
+      "reason": "6 errors in the 150 venv: aioice/aiortc teardown raises AttributeError 'NoneType' object has no attribute 'call_exception_handler'. Note: the task text said test_rtf_lifecycle; the real module is test_rtc_lifecycle."
+    },
+    {
+      "module": "tests.test_tts_edge_loop",
+      "reason": "Import failure: optional edge_tts dependency is not installed."
+    },
+    {
+      "module": "tests.test_audio_capture",
+      "reason": "Requires a soundcard microphone/speaker; the 150 server is headless."
+    }
+  ],
+  "warnings": [
+    "quality thresholds are PROPOSED (not product-approved); gate uses them as proposed acceptance limits"
+  ],
+  "measurements": {},
+  "external_evidence": {
+    "sources": {
+      "quality_thresholds": "optimization/quality/thresholds.json"
+    },
+    "warnings": [
+      "quality thresholds are PROPOSED (not product-approved); gate uses them as proposed acceptance limits"
+    ],
+    "values": {
+      "quality_threshold_status": "PROPOSED — draft acceptance thresholds, NOT yet approved by the product owner. Derived on 2026-12-04 from existing artifacts (paired v_*/w_* MuseTalk-vs-Wav2Lip clips, production TTS bench, ASR 18800 baseline) and will be recalibrated once paired production-avatar candidates exist."
+    }
+  },
+  "quality_thresholds": {
+    "path": "optimization/quality/thresholds.json",
+    "status": "PROPOSED — draft acceptance thresholds, NOT yet approved by the product owner. Derived on 2026-12-04 from existing artifacts (paired v_*/w_* MuseTalk-vs-Wav2Lip clips, production TTS bench, ASR 18800 baseline) and will be recalibrated once paired production-avatar candidates exist.",
+    "values": {
+      "schema": "kunyu-quality-thresholds-v1",
+      "status": "PROPOSED — draft acceptance thresholds, NOT yet approved by the product owner. Derived on 2026-12-04 from existing artifacts (paired v_*/w_* MuseTalk-vs-Wav2Lip clips, production TTS bench, ASR 18800 baseline) and will be recalibrated once paired production-avatar candidates exist.",
+      "baseline_date": "2026-12-04",
+      "video": {
+        "frame_count_exact": true,
+        "fps_tolerance": 0.01,
+        "duration_tolerance_s": 0.1,
+        "black_luma_max": 12.0,
+        "black_std_max": 10.0,
+        "black_frame_ratio_max": 0.01,
+        "frozen_mad_threshold": 0.15,
+        "frozen_frame_ratio_max": 0.999,
+        "frozen_longest_s_max": 5.0,
+        "mouth_motion_ratio_min": 0.5,
+        "audio_corr_min": 0.95,
+        "psnr_full_db_min": 28.0,
+        "psnr_face_db_min": 25.0,
+        "ssim_full_min": 0.95,
+        "ssim_face_min": 0.92,
+        "ssim_mouth_min": 0.85,
+        "lpips_max": 0.35,
+        "provenance": {
+          "psnr_ssim": "Paired benchmark v_*/w_* (same avatar+audio, MuseTalk reference vs Wav2Lip candidate) measured 2026-12-04: full PSNR 35.1-42.4 dB, full SSIM 0.989-0.996, face PSNR 29.7-41.3 dB, mouth SSIM 0.985-0.995. Thresholds are set below the worst acceptable pair with margin; identity-swap / severe-blur sanity cases fail.",
+          "frame_counts": "requested exact; production render pipeline emits one frame per 40 ms audio frame",
+          "lpips": "proposed only; LPIPS is not installed on 150, so no LPIPS baseline exists yet",
+          "calibration_cases": "Proposed thresholds pass the 3 paired v_*/w_* clips (worst face PSNR 29.99 dB, face SSIM 0.966) and fail 4 sanity cases: 192px upscale (SSIM 0.893/0.853), blur sigma=4 (PSNR 25.8/SSIM 0.771), first-frame freeze (frozen ratio 0.9865, mouth motion ratio 0.014), identity swap (PSNR 9.6/SSIM 0.245)."
+        }
+      },
+      "tts": {
+        "duration_delta_pct_max": 5.0,
+        "clipping_ratio_max": 0.005,
+        "silence_dbfs": -45.0,
+        "silence_ratio_max": 0.7,
+        "baseline_cer": 0.0084,
+        "baseline_cer_semantic": 0.003,
+        "cer_max_pp_over_baseline": 1.0,
+        "cer_abs_max": 0.05,
+        "keyword_recall_min": 1.0,
+        "keywords": [
+          "鲲语",
+          "散会",
+          "下一项",
+          "权限",
+          "周三"
+        ],
+        "provenance": {
+          "baseline_cer": "optimization/tts/prod/bench.json aggregate.concurrency_1.cer.mean = 0.0084 (60 runs, 20 texts × 3 reps, Qwen3-TTS zh_female_ref1, ASR 18800 round-trip)",
+          "duration": "candidate WAV duration per text is compared with median baseline duration for the same text id",
+          "baseline_cer_p90": "optimization/tts/prod/bench.json aggregate.concurrency_1.cer.p90 = 0.0348; per-utterance TTS check uses p90+1pp because single short clips have high CER variance (baseline max 0.125)",
+          "silence": "baseline prod max silence_ratio 0.618 (short clips are padded); max internal silence 1.18s (m08). Proposed limits add a small margin.",
+          "baseline_cer_semantic": "recomputed with eval_quality.py over all 120 prod runs: semantic mean 0.0030 (number/homophone-normalized); strict mean 0.0227. The original bench aggregate c1 CER mean is 0.0084 under its own normalization.",
+          "per_run_cer_max": "baseline prod semantic per-run max = 0.1111 (4/120 runs >0.05, all short clips); proposed 0.15 still rejects cv3 short-text collapse (s02=1.0)"
+        },
+        "baseline_cer_p90": 0.0348,
+        "longest_internal_silence_s_max": 1.5,
+        "per_run_cer_max": 0.15
+      },
+      "asr": {
+        "baseline_cer": 0.0368,
+        "baseline_cer_semantic": 0.0,
+        "cer_max_pp_over_baseline": 1.0,
+        "cer_abs_max": 0.05,
+        "per_segment_cer_max": 0.05,
+        "keyword_recall_min": 1.0,
+        "keywords": [
+          "鲲语",
+          "散会",
+          "下一项",
+          "权限",
+          "周三"
+        ],
+        "provenance": {
+          "baseline_cer": "optimization/asr/results/threads_run1.json services.18800.serial.cer = 0.0368 (14 segments, strict normalization). Semantic normalization (Chinese/Arabic numerals + homophones) makes all 14 segments 0.0.",
+          "per_segment": "proposed: no segment may exceed 5% semantic CER; baseline worst strict segment is 21.7% only because 百分之八十 vs 80% is counted as substitution by strict normalization"
+        }
+      }
+    }
+  },
+  "evidence": {
+    "media_dir": "/root/kunyu-app/meeting_host/gates/20261204_174112",
+    "baseline_e2e_artifact": "meeting_host/baseline/20261204_full_clean/e2e"
+  },
+  "failures": [],
+  "unit_failures": [],
+  "outputs": {
+    "json": "/root/kunyu-app/tests/baseline/gates/20261204_174112.json",
+    "md": "/root/kunyu-app/tests/baseline/gates/20261204_174112.GATE.md"
+  }
+}

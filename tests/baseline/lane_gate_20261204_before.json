@@ -1,0 +1,73 @@
+{
+  "captured_at": "2026-12-04T01:21:50+0800",
+  "head": "620ec514ff4c191f8dce1dd010afc7604130fd00",
+  "worktree_snapshot": "1e7f4b11f38e7dd150a1d6626ae122e2cac8ec8c",
+  "host_tests": {
+    "ran": 21,
+    "ok": true,
+    "tail": "OK"
+  },
+  "kb_tests": {
+    "ran": 12,
+    "ok": true,
+    "tail": "OK"
+  },
+  "tts": {
+    "text_chars": 52,
+    "pieces": [
+      "各位好，",
+      "我是本次会议的 AI 主持鲲语。",
+      "今天有三项议程：项目进展、风险确认、下一步排期。我们开始第一项。"
+    ],
+    "piece_ms": [
+      497,
+      866,
+      2388
+    ],
+    "runs": [
+      [
+        544,
+        746,
+        2388
+      ],
+      [
+        377,
+        866,
+        2685
+      ],
+      [
+        497,
+        951,
+        2169
+      ]
+    ],
+    "old_first_feed_ms": 2388,
+    "target_first_feed_ms": 800
+  },
+  "caption": {
+    "innerHTML_rebuild": 1,
+    "forced_scroll": 1,
+    "user_filter_return": 1,
+    "role_log": 0,
+    "aria_live": 1,
+    "ai_state": 0,
+    "text_wrap_balance": 1,
+    "innerHTML_assign_total": 33
+  },
+  "kb": {
+    "query_p50_ms": 1.91,
+    "query_p95_ms": 3.23,
+    "query_max_ms": 10.46,
+    "hits": 20,
+    "total": 100
+  },
+  "minutes": {
+    "has_structured_json": false,
+    "has_action_section": true,
+    "has_owner_due_evidence": false,
+    "keyword_fallback_lines": 4
+  },
+  "floor": {
+    "module_exists": false
+  }
+}

@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>会议纪要 · 鲲语</title>
+    <link rel="icon" href="/assets/kutai-logo.png">
+    <link rel="stylesheet" href="/assets/minutes-doc.css">
+    <style>
+        :root { --red: #D7001B; --ink: #18181B; --zinc-500: #71717A; --line: #E4E4E7; --bg: #F4F4F5; }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0; background: var(--bg); color: var(--ink);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+            font-size: 13px; line-height: 1.6; -webkit-font-smoothing: antialiased;
+        }
+        .topline { height: 3px; background: var(--red); }
+        .bar {
+            display: flex; align-items: center; justify-content: space-between; gap: 16px;
+            padding: 14px 28px; background: #FFFFFF; border-bottom: 1px solid var(--line);
+        }
+        .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+        .brand img { height: 32px; width: auto; }
+        .brand-title { font-size: 16px; font-weight: 700; }
+        .brand-sub { color: var(--zinc-500); font-size: 11px; }
+        .actions { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
+        .btn {
+            display: inline-flex; align-items: center; height: 32px; padding: 0 11px;
+            border: 1px solid var(--line); border-radius: 8px; background: #FFFFFF;
+            color: var(--ink); font-size: 12px; font-weight: 600; text-decoration: none; cursor: pointer;
+        }
+        .btn:hover { border-color: #D4D4D8; }
+        .btn-primary { background: var(--red); border-color: var(--red); color: #FFFFFF; }
+        .btn-primary:hover { background: #B00016; border-color: #B00016; }
+        .paper-wrap { padding: 26px 20px 60px; }
+        .paper {
+            width: min(920px, 100%); margin: 0 auto; padding: 38px 46px 32px;
+            background: #FFFFFF; border: 1px solid var(--line); border-radius: 12px;
+            box-shadow: 0 18px 45px -32px rgba(24,24,27,.35);
+        }
+        .empty { padding: 30px; color: var(--zinc-500); }
+        .tabs { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 16px 20px 0; }
+        .tab {
+            height: 32px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px;
+            background: #FFFFFF; color: var(--zinc-500); font-size: 12px; font-weight: 650;
+            cursor: pointer; text-decoration: none;
+        }
+        .tab.is-active { background: var(--red); border-color: var(--red); color: #FFFFFF; }
+        @media (max-width: 640px) {
+            .bar { padding: 12px 16px; flex-wrap: wrap; }
+            .paper { padding: 24px 20px; border-radius: 0; border-left: 0; border-right: 0; }
+            .paper-wrap { padding: 0 0 30px; }
+        }
+        @media print {
+            .topline, .bar { display: none; }
+            body { background: #FFFFFF; }
+            .paper-wrap { padding: 0; }
+            .paper { width: 100%; box-shadow: none; border: 0; padding: 0; }
+        }
+    </style>
+</head>
+<body>
+<div class="topline"></div>
+<header class="bar">
+    <div class="brand">
+        <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
+        <div>
+            <div class="brand-title">鲲语 · 会议纪要</div>
+            <div class="brand-sub">KunVoice · AI Host</div>
+        </div>
+    </div>
+    <div class="actions">
+        <a class="btn" id="rawLink" href="/api/host/minutes" target="_blank">原始 Markdown</a>
+        <button class="btn" type="button" onclick="window.print()">打印 / 存 PDF</button>
+        <a class="btn btn-primary" href="/host.html">返回主持页</a>
+    </div>
+</header>
+
+<main class="paper-wrap">
+    <div class="tabs" role="tablist" aria-label="纪要视图">
+        <button type="button" class="tab is-active" data-view="summary" onclick="showMinutesView('summary')">会议纪要</button>
+        <button type="button" class="tab" data-view="transcript" onclick="showMinutesView('transcript')">文字记录</button>
+        <button type="button" class="tab" data-view="actions" onclick="showMinutesView('actions')">主持过程</button>
+    </div>
+    <article class="paper" id="paper">
+        <div class="empty">正在读取纪要…</div>
+    </article>
+</main>
+
+<script src="/assets/minutes-doc.js"></script>
+<script>
+(function () {
+    const paper = document.getElementById('paper');
+    const raw = document.getElementById('rawLink');
+    const file = new URLSearchParams(location.search).get('file') || '';
+    const url = '/api/host/minutes' + (file ? '?file=' + encodeURIComponent(file) : '');
+    let minutesMarkdown = '';
+    raw.href = url;
+    window.showMinutesView = function (view) {
+        if (!minutesMarkdown) return;
+        paper.innerHTML = '';
+        paper.appendChild(renderMinutesMarkdown(minutesMarkdown, { view: view }));
+        document.querySelectorAll('.tab').forEach(b => b.classList.toggle('is-active', b.dataset.view === view));
+        document.title = (view === 'transcript' ? '文字记录' : view === 'actions' ? '主持过程' : '会议纪要') + ' · 鲲语';
+    };
+    fetch(url).then(resp => {
+        if (!resp.ok) throw new Error('纪要不存在或尚未生成');
+        return resp.text();
+    }).then(text => {
+        minutesMarkdown = text || '';
+        window.showMinutesView('summary');
+    }).catch(err => {
+        paper.innerHTML = '<div class="empty">' + (err.message || '读取失败') + '</div>';
+    });
+})();
+</script>
+</body>
+</html>

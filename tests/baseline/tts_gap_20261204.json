@@ -1,0 +1,2335 @@
+{
+ "meta": {
+  "date": "2026-12-04",
+  "service": "http://127.0.0.1:18802/tts/wav",
+  "health": {
+   "ok": true,
+   "loaded": true,
+   "sr": 44100
+  },
+  "max_piece_chars": 28,
+  "lookahead_workers": 3,
+  "speed": 1.0,
+  "note": "每片单独一次真实请求；三种调度分别真实执行；播放时间线按实测 done/audio 模拟，不插静音"
+ },
+ "texts": [
+  {
+   "id": 1,
+   "category": "opening",
+   "text": "各位好，我是本次会议的AI主持鲲语。今天有三项议程：开场与议程说明、项目进展同步、风险与下一步。现在开始第一项，预计两分钟。",
+   "chars": 62,
+   "pieces": [
+    "各位好，",
+    "我是本次会议的AI主持鲲语。",
+    "今天有三项议程：开场与议程说明、项目进展同步、风险与下一步。",
+    "现在开始第一项，预计两分钟。"
+   ],
+   "modes": {
+    "legacy": {
+     "pieces": [
+      {
+       "text": "各位好，",
+       "chars": 4,
+       "synth_ms": 545.5,
+       "audio_s": 0.778,
+       "start_s": 0.001,
+       "done_s": 0.547
+      },
+      {
+       "text": "我是本次会议的AI主持鲲语。",
+       "chars": 14,
+       "synth_ms": 914.2,
+       "audio_s": 2.113,
+       "start_s": 0.002,
+       "done_s": 0.916
+      },
+      {
+       "text": "今天有三项议程：开场与议程说明、项目进展同步、风险与下一步。",
+       "chars": 30,
+       "synth_ms": 2155.9,
+       "audio_s": 5.385,
+       "start_s": 0.002,
+       "done_s": 2.158
+      },
+      {
+       "text": "现在开始第一项，预计两分钟。",
+       "chars": 14,
+       "synth_ms": 1015.4,
+       "audio_s": 2.612,
+       "start_s": 0.003,
+       "done_s": 1.019
+      }
+     ],
+     "first_sound_s": 2.158,
+     "playout_end_s": 13.046,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 0.778,
+       "next_ready_at_s": 0.916,
+       "next_remaining_synth_s": -1.242,
+       "play_start_s": 2.936,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 2.113,
+       "next_ready_at_s": 2.158,
+       "next_remaining_synth_s": -0.778,
+       "play_start_s": 5.049,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 5.385,
+       "next_ready_at_s": 1.019,
+       "next_remaining_synth_s": -4.03,
+       "play_start_s": 10.434,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    },
+    "head1": {
+     "pieces": [
+      {
+       "text": "各位好，",
+       "chars": 4,
+       "synth_ms": 669.7,
+       "audio_s": 0.778,
+       "start_s": 0.0,
+       "done_s": 0.67
+      },
+      {
+       "text": "我是本次会议的AI主持鲲语。",
+       "chars": 14,
+       "synth_ms": 1138.4,
+       "audio_s": 2.113,
+       "start_s": 0.001,
+       "done_s": 1.139
+      },
+      {
+       "text": "今天有三项议程：开场与议程说明、项目进展同步、风险与下一步。",
+       "chars": 30,
+       "synth_ms": 2545.9,
+       "audio_s": 5.222,
+       "start_s": 0.001,
+       "done_s": 2.547
+      },
+      {
+       "text": "现在开始第一项，预计两分钟。",
+       "chars": 14,
+       "synth_ms": 928.7,
+       "audio_s": 2.447,
+       "start_s": 0.002,
+       "done_s": 0.93
+      }
+     ],
+     "first_sound_s": 0.67,
+     "playout_end_s": 11.23,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 0.778,
+       "next_ready_at_s": 1.139,
+       "next_remaining_synth_s": 0.469,
+       "play_start_s": 1.448,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 2.113,
+       "next_ready_at_s": 2.547,
+       "next_remaining_synth_s": 1.099,
+       "play_start_s": 3.561,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 5.222,
+       "next_ready_at_s": 0.93,
+       "next_remaining_synth_s": -2.631,
+       "play_start_s": 8.783,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    },
+    "head2": {
+     "pieces": [
+      {
+       "text": "各位好，",
+       "chars": 4,
+       "synth_ms": 351.2,
+       "audio_s": 0.778,
+       "start_s": 0.0,
+       "done_s": 0.351
+      },
+      {
+       "text": "我是本次会议的AI主持鲲语。",
+       "chars": 14,
+       "synth_ms": 752.9,
+       "audio_s": 2.113,
+       "start_s": 0.001,
+       "done_s": 0.754
+      },
+      {
+       "text": "今天有三项议程：开场与议程说明、项目进展同步、风险与下一步。",
+       "chars": 30,
+       "synth_ms": 2021.4,
+       "audio_s": 5.597,
+       "start_s": 0.002,
+       "done_s": 2.023
+      },
+      {
+       "text": "现在开始第一项，预计两分钟。",
+       "chars": 14,
+       "synth_ms": 886.8,
+       "audio_s": 2.612,
+       "start_s": 0.003,
+       "done_s": 0.889
+      }
+     ],
+     "first_sound_s": 0.754,
+     "playout_end_s": 11.854,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 0.778,
+       "next_ready_at_s": 0.754,
+       "next_remaining_synth_s": 0.0,
+       "play_start_s": 1.532,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 2.113,
+       "next_ready_at_s": 2.023,
+       "next_remaining_synth_s": 0.491,
+       "play_start_s": 3.645,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 5.597,
+       "next_ready_at_s": 0.889,
+       "next_remaining_synth_s": -2.756,
+       "play_start_s": 9.242,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 2,
+   "category": "opening",
+   "text": "欢迎各位，今天的会议大约四十分钟。我先用两分钟交代议程和记录方式，随后按顺序请三位负责人汇报，最后留十分钟讨论。",
+   "chars": 56,
+   "pieces": [
+    "欢迎各位，",
+    "今天的会议大约四十分钟。我先用两分钟交代议程和记录方式，",
+    "随后按顺序请三位负责人汇报，最后留十分钟讨论。"
+   ],
+   "modes": {
+    "legacy": {
+     "pieces": [
+      {
+       "text": "欢迎各位，",
+       "chars": 5,
+       "synth_ms": 417.5,
+       "audio_s": 1.033,
+       "start_s": 0.0,
+       "done_s": 0.418
+      },
+      {
+       "text": "今天的会议大约四十分钟。我先用两分钟交代议程和记录方式，",
+       "chars": 28,
+       "synth_ms": 2435.9,
+       "audio_s": 4.805,
+       "start_s": 0.001,
+       "done_s": 2.437
+      },
+      {
+       "text": "随后按顺序请三位负责人汇报，最后留十分钟讨论。",
+       "chars": 23,
+       "synth_ms": 2312.0,
+       "audio_s": 4.249,
+       "start_s": 0.002,
+       "done_s": 2.314
+      }
+     ],
+     "first_sound_s": 2.437,
+     "playout_end_s": 12.524,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 1.033,
+       "next_ready_at_s": 2.437,
+       "next_remaining_synth_s": 0.0,
+       "play_start_s": 3.47,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 4.805,
+       "next_ready_at_s": 2.314,
+       "next_remaining_synth_s": -1.156,
+       "play_start_s": 8.275,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    },
+    "head1": {
+     "pieces": [
+      {
+       "text": "欢迎各位，",
+       "chars": 5,
+       "synth_ms": 580.4,
+       "audio_s": 1.033,
+       "start_s": 0.0,
+       "done_s": 0.581
+      },
+      {
+       "text": "今天的会议大约四十分钟。我先用两分钟交代议程和记录方式，",
+       "chars": 28,
+       "synth_ms": 1844.2,
+       "audio_s": 4.805,
+       "start_s": 0.001,
+       "done_s": 1.845
+      },
+      {
+       "text": "随后按顺序请三位负责人汇报，最后留十分钟讨论。",
+       "chars": 23,
+       "synth_ms": 2353.4,
+       "audio_s": 4.249,
+       "start_s": 0.002,
+       "done_s": 2.355
+      }
+     ],
+     "first_sound_s": 0.581,
+     "playout_end_s": 10.899,
+     "total_gap_s": 0.231,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 1.033,
+       "next_ready_at_s": 1.845,
+       "next_remaining_synth_s": 1.264,
+       "play_start_s": 1.845,
+       "gap_s": 0.231,
+       "risk": true
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 4.805,
+       "next_ready_at_s": 2.355,
+       "next_remaining_synth_s": 0.51,
+       "play_start_s": 6.65,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    },
+    "head2": {
+     "pieces": [
+      {
+       "text": "欢迎各位，",
+       "chars": 5,
+       "synth_ms": 653.4,
+       "audio_s": 1.033,
+       "start_s": 0.0,
+       "done_s": 0.654
+      },
+      {
+       "text": "今天的会议大约四十分钟。我先用两分钟交代议程和记录方式，",
+       "chars": 28,
+       "synth_ms": 1646.4,
+       "audio_s": 4.805,
+       "start_s": 0.001,
+       "done_s": 1.647
+      },
+      {
+       "text": "随后按顺序请三位负责人汇报，最后留十分钟讨论。",
+       "chars": 23,
+       "synth_ms": 1742.0,
+       "audio_s": 4.249,
+       "start_s": 0.001,
+       "done_s": 1.743
+      }
+     ],
+     "first_sound_s": 1.647,
+     "playout_end_s": 11.734,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 1.033,
+       "next_ready_at_s": 1.647,
+       "next_remaining_synth_s": 0.0,
+       "play_start_s": 2.68,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 4.805,
+       "next_ready_at_s": 1.743,
+       "next_remaining_synth_s": -0.937,
+       "play_start_s": 7.485,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 3,
+   "category": "opening",
+   "text": "我们开始吧。今天是1228启动会，目标是确认范围、排期和接口负责人，会议纪要我会在散会后十分钟内发出，请各位于会前把材料传上来。",
+   "chars": 64,
+   "pieces": [
+    "我们开始吧。",
+    "今天是1228启动会，目标是确认范围、排期和接口负责人，",
+    "会议纪要我会在散会后十分钟内发出，",
+    "请各位于会前把材料传上来。"
+   ],
+   "modes": {
+    "legacy": {
+     "pieces": [
+      {
+       "text": "我们开始吧。",
+       "chars": 6,
+       "synth_ms": 817.6,
+       "audio_s": 1.091,
+       "start_s": 0.0,
+       "done_s": 0.818
+      },
+      {
+       "text": "今天是1228启动会，目标是确认范围、排期和接口负责人，",
+       "chars": 28,
+       "synth_ms": 2018.0,
+       "audio_s": 4.339,
+       "start_s": 0.001,
+       "done_s": 2.019
+      },
+      {
+       "text": "会议纪要我会在散会后十分钟内发出，",
+       "chars": 17,
+       "synth_ms": 945.0,
+       "audio_s": 2.844,
+       "start_s": 0.001,
+       "done_s": 0.946
+      },
+      {
+       "text": "请各位于会前把材料传上来。",
+       "chars": 13,
+       "synth_ms": 1392.7,
+       "audio_s": 2.438,
+       "start_s": 0.001,
+       "done_s": 1.394
+      }
+     ],
+     "first_sound_s": 2.019,
+     "playout_end_s": 12.731,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 1.091,
+       "next_ready_at_s": 2.019,
+       "next_remaining_synth_s": 0.0,
+       "play_start_s": 3.11,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 4.339,
+       "next_ready_at_s": 0.946,
+       "next_remaining_synth_s": -2.164,
+       "play_start_s": 7.449,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 2.844,
+       "next_ready_at_s": 1.394,
+       "next_remaining_synth_s": -6.055,
+       "play_start_s": 10.293,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    },
+    "head1": {
+     "pieces": [
+      {
+       "text": "我们开始吧。",
+       "chars": 6,
+       "synth_ms": 658.7,
+       "audio_s": 1.091,
+       "start_s": 0.0,
+       "done_s": 0.659
+      },
+      {
+       "text": "今天是1228启动会，目标是确认范围、排期和接口负责人，",
+       "chars": 28,
+       "synth_ms": 1956.5,
+       "audio_s": 4.334,
+       "start_s": 0.001,
+       "done_s": 1.957
+      },
+      {
+       "text": "会议纪要我会在散会后十分钟内发出，",
+       "chars": 17,
+       "synth_ms": 1164.7,
+       "audio_s": 2.844,
+       "start_s": 0.001,
+       "done_s": 1.166
+      },
+      {
+       "text": "请各位于会前把材料传上来。",
+       "chars": 13,
+       "synth_ms": 1292.4,
+       "audio_s": 2.438,
+       "start_s": 0.002,
+       "done_s": 1.294
+      }
+     ],
+     "first_sound_s": 0.659,
+     "playout_end_s": 11.573,
+     "total_gap_s": 0.207,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 1.091,
+       "next_ready_at_s": 1.957,
+       "next_remaining_synth_s": 1.298,
+       "play_start_s": 1.957,
+       "gap_s": 0.207,
+       "risk": true
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 4.334,
+       "next_ready_at_s": 1.166,
+       "next_remaining_synth_s": -0.791,
+       "play_start_s": 6.291,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 2.844,
+       "next_ready_at_s": 1.294,
+       "next_remaining_synth_s": -4.997,
+       "play_start_s": 9.135,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    },
+    "head2": {
+     "pieces": [
+      {
+       "text": "我们开始吧。",
+       "chars": 6,
+       "synth_ms": 453.3,
+       "audio_s": 1.091,
+       "start_s": 0.0,
+       "done_s": 0.453
+      },
+      {
+       "text": "今天是1228启动会，目标是确认范围、排期和接口负责人，",
+       "chars": 28,
+       "synth_ms": 1499.4,
+       "audio_s": 4.338,
+       "start_s": 0.001,
+       "done_s": 1.5
+      },
+      {
+       "text": "会议纪要我会在散会后十分钟内发出，",
+       "chars": 17,
+       "synth_ms": 945.2,
+       "audio_s": 2.844,
+       "start_s": 0.002,
+       "done_s": 0.947
+      },
+      {
+       "text": "请各位于会前把材料传上来。",
+       "chars": 13,
+       "synth_ms": 877.6,
+       "audio_s": 2.438,
+       "start_s": 0.002,
+       "done_s": 0.88
+      }
+     ],
+     "first_sound_s": 1.5,
+     "playout_end_s": 12.211,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 1.091,
+       "next_ready_at_s": 1.5,
+       "next_remaining_synth_s": 0.0,
+       "play_start_s": 2.591,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 4.338,
+       "next_ready_at_s": 0.947,
+       "next_remaining_synth_s": -1.644,
+       "play_start_s": 6.929,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 2.844,
+       "next_ready_at_s": 0.88,
+       "next_remaining_synth_s": -6.049,
+       "play_start_s": 9.773,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 4,
+   "category": "short",
+   "text": "请第一位汇报。",
+   "chars": 7,
+   "pieces": [
+    "请第一位汇报。"
+   ],
+   "modes": {
+    "legacy": {
+     "pieces": [
+      {
+       "text": "请第一位汇报。",
+       "chars": 7,
+       "synth_ms": 849.3,
+       "audio_s": 1.335,
+       "start_s": 0.0,
+       "done_s": 0.849
+      }
+     ],
+     "first_sound_s": 0.849,
+     "playout_end_s": 2.184,
+     "total_gap_s": 0,
+     "gaps": []
+    },
+    "head1": {
+     "pieces": [
+      {
+       "text": "请第一位汇报。",
+       "chars": 7,
+       "synth_ms": 485.9,
+       "audio_s": 1.335,
+       "start_s": 0.0,
+       "done_s": 0.486
+      }
+     ],
+     "first_sound_s": 0.486,
+     "playout_end_s": 1.821,
+     "total_gap_s": 0,
+     "gaps": []
+    },
+    "head2": {
+     "pieces": [
+      {
+       "text": "请第一位汇报。",
+       "chars": 7,
+       "synth_ms": 485.3,
+       "audio_s": 1.335,
+       "start_s": 0.0,
+       "done_s": 0.486
+      }
+     ],
+     "first_sound_s": 0.486,
+     "playout_end_s": 1.821,
+     "total_gap_s": 0,
+     "gaps": []
+    }
+   }
+  },
+  {
+   "id": 5,
+   "category": "short",
+   "text": "时间还有三分钟，请收尾。",
+   "chars": 12,
+   "pieces": [
+    "时间还有三分钟，",
+    "请收尾。"
+   ],
+   "modes": {
+    "legacy": {
+     "pieces": [
+      {
+       "text": "时间还有三分钟，",
+       "chars": 8,
+       "synth_ms": 499.1,
+       "audio_s": 1.393,
+       "start_s": 0.0,
+       "done_s": 0.499
+      },
+      {
+       "text": "请收尾。",
+       "chars": 4,
+       "synth_ms": 387.5,
+       "audio_s": 0.917,
+       "start_s": 0.001,
+       "done_s": 0.388
+      }
+     ],
+     "first_sound_s": 0.499,
+     "playout_end_s": 2.809,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 1.393,
+       "next_ready_at_s": 0.388,
+       "next_remaining_synth_s": -0.111,
+       "play_start_s": 1.892,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    },
+    "head1": {
+     "pieces": [
+      {
+       "text": "时间还有三分钟，",
+       "chars": 8,
+       "synth_ms": 654.6,
+       "audio_s": 1.393,
+       "start_s": 0.0,
+       "done_s": 0.655
+      },
+      {
+       "text": "请收尾。",
+       "chars": 4,
+       "synth_ms": 521.8,
+       "audio_s": 0.917,
+       "start_s": 0.001,
+       "done_s": 0.523
+      }
+     ],
+     "first_sound_s": 0.655,
+     "playout_end_s": 2.965,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 1.393,
+       "next_ready_at_s": 0.523,
+       "next_remaining_synth_s": -0.132,
+       "play_start_s": 2.048,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    },
+    "head2": {
+     "pieces": [
+      {
+       "text": "时间还有三分钟，",
+       "chars": 8,
+       "synth_ms": 646.0,
+       "audio_s": 1.393,
+       "start_s": 0.0,
+       "done_s": 0.646
+      },
+      {
+       "text": "请收尾。",
+       "chars": 4,
+       "synth_ms": 499.3,
+       "audio_s": 0.917,
+       "start_s": 0.001,
+       "done_s": 0.5
+      }
+     ],
+     "first_sound_s": 0.646,
+     "playout_end_s": 2.956,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 1.393,
+       "next_ready_at_s": 0.5,
+       "next_remaining_synth_s": -0.146,
+       "play_start_s": 2.039,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 6,
+   "category": "short",
+   "text": "这一项先停一下，听一下反馈。",
+   "chars": 14,
+   "pieces": [
+    "这一项先停一下，",
+    "听一下反馈。"
+   ],
+   "modes": {
+    "legacy": {
+     "pieces": [
+      {
+       "text": "这一项先停一下，",
+       "chars": 8,
+       "synth_ms": 480.1,
+       "audio_s": 1.254,
+       "start_s": 0.0,
+       "done_s": 0.48
+      },
+      {
+       "text": "听一下反馈。",
+       "chars": 6,
+       "synth_ms": 757.3,
+       "audio_s": 1.242,
+       "start_s": 0.001,
+       "done_s": 0.758
+      }
+     ],
+     "first_sound_s": 0.758,
+     "playout_end_s": 3.254,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 1.254,
+       "next_ready_at_s": 0.758,
+       "next_remaining_synth_s": 0.0,
+       "play_start_s": 2.012,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    },
+    "head1": {
+     "pieces": [
+      {
+       "text": "这一项先停一下，",
+       "chars": 8,
+       "synth_ms": 510.6,
+       "audio_s": 1.254,
+       "start_s": 0.0,
+       "done_s": 0.511
+      },
+      {
+       "text": "听一下反馈。",
+       "chars": 6,
+       "synth_ms": 475.2,
+       "audio_s": 1.082,
+       "start_s": 0.001,
+       "done_s": 0.476
+      }
+     ],
+     "first_sound_s": 0.511,
+     "playout_end_s": 2.847,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 1.254,
+       "next_ready_at_s": 0.476,
+       "next_remaining_synth_s": -0.035,
+       "play_start_s": 1.765,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    },
+    "head2": {
+     "pieces": [
+      {
+       "text": "这一项先停一下，",
+       "chars": 8,
+       "synth_ms": 708.9,
+       "audio_s": 1.254,
+       "start_s": 0.0,
+       "done_s": 0.709
+      },
+      {
+       "text": "听一下反馈。",
+       "chars": 6,
+       "synth_ms": 733.9,
+       "audio_s": 1.242,
+       "start_s": 0.001,
+       "done_s": 0.735
+      }
+     ],
+     "first_sound_s": 0.735,
+     "playout_end_s": 3.231,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 1.254,
+       "next_ready_at_s": 0.735,
+       "next_remaining_synth_s": 0.0,
+       "play_start_s": 1.989,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 7,
+   "category": "long",
+   "text": "刚才提到联调排期可能来不及，我确认了一下，主要卡在ASR服务和会议主机的接口联调上。建议本周三先对齐接口字段，周四做一次端到端联调，风险窗口留到周五。",
+   "chars": 75,
+   "pieces": [
+    "刚才提到联调排期可能来不及，",
+    "我确认了一下，主要卡在ASR服务和会议主机的接口联调上。",
+    "建议本周三先对齐接口字段，周四做一次端到端联调，",
+    "风险窗口留到周五。"
+   ],
+   "modes": {
+    "legacy": {
+     "pieces": [
+      {
+       "text": "刚才提到联调排期可能来不及，",
+       "chars": 14,
+       "synth_ms": 1062.6,
+       "audio_s": 2.322,
+       "start_s": 0.0,
+       "done_s": 1.063
+      },
+      {
+       "text": "我确认了一下，主要卡在ASR服务和会议主机的接口联调上。",
+       "chars": 28,
+       "synth_ms": 2317.7,
+       "audio_s": 4.47,
+       "start_s": 0.001,
+       "done_s": 2.318
+      },
+      {
+       "text": "建议本周三先对齐接口字段，周四做一次端到端联调，",
+       "chars": 24,
+       "synth_ms": 2241.6,
+       "audio_s": 4.178,
+       "start_s": 0.001,
+       "done_s": 2.243
+      },
+      {
+       "text": "风险窗口留到周五。",
+       "chars": 9,
+       "synth_ms": 988.4,
+       "audio_s": 1.672,
+       "start_s": 0.002,
+       "done_s": 0.99
+      }
+     ],
+     "first_sound_s": 2.318,
+     "playout_end_s": 14.96,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 2.322,
+       "next_ready_at_s": 2.318,
+       "next_remaining_synth_s": 0.0,
+       "play_start_s": 4.64,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 4.47,
+       "next_ready_at_s": 2.243,
+       "next_remaining_synth_s": -2.397,
+       "play_start_s": 9.11,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 4.178,
+       "next_ready_at_s": 0.99,
+       "next_remaining_synth_s": -8.12,
+       "play_start_s": 13.288,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    },
+    "head1": {
+     "pieces": [
+      {
+       "text": "刚才提到联调排期可能来不及，",
+       "chars": 14,
+       "synth_ms": 1304.7,
+       "audio_s": 2.322,
+       "start_s": 0.0,
+       "done_s": 1.305
+      },
+      {
+       "text": "我确认了一下，主要卡在ASR服务和会议主机的接口联调上。",
+       "chars": 28,
+       "synth_ms": 1507.7,
+       "audio_s": 4.47,
+       "start_s": 0.001,
+       "done_s": 1.508
+      },
+      {
+       "text": "建议本周三先对齐接口字段，周四做一次端到端联调，",
+       "chars": 24,
+       "synth_ms": 1910.9,
+       "audio_s": 4.178,
+       "start_s": 0.001,
+       "done_s": 1.912
+      },
+      {
+       "text": "风险窗口留到周五。",
+       "chars": 9,
+       "synth_ms": 603.7,
+       "audio_s": 1.672,
+       "start_s": 0.001,
+       "done_s": 0.605
+      }
+     ],
+     "first_sound_s": 1.305,
+     "playout_end_s": 13.947,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 2.322,
+       "next_ready_at_s": 1.508,
+       "next_remaining_synth_s": 0.203,
+       "play_start_s": 3.627,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 4.47,
+       "next_ready_at_s": 1.912,
+       "next_remaining_synth_s": -1.715,
+       "play_start_s": 8.097,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 4.178,
+       "next_ready_at_s": 0.605,
+       "next_remaining_synth_s": -7.492,
+       "play_start_s": 12.275,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    },
+    "head2": {
+     "pieces": [
+      {
+       "text": "刚才提到联调排期可能来不及，",
+       "chars": 14,
+       "synth_ms": 1072.3,
+       "audio_s": 2.322,
+       "start_s": 0.0,
+       "done_s": 1.072
+      },
+      {
+       "text": "我确认了一下，主要卡在ASR服务和会议主机的接口联调上。",
+       "chars": 28,
+       "synth_ms": 2456.4,
+       "audio_s": 4.47,
+       "start_s": 0.001,
+       "done_s": 2.457
+      },
+      {
+       "text": "建议本周三先对齐接口字段，周四做一次端到端联调，",
+       "chars": 24,
+       "synth_ms": 1761.7,
+       "audio_s": 4.179,
+       "start_s": 0.001,
+       "done_s": 1.763
+      },
+      {
+       "text": "风险窗口留到周五。",
+       "chars": 9,
+       "synth_ms": 994.0,
+       "audio_s": 1.672,
+       "start_s": 0.001,
+       "done_s": 0.995
+      }
+     ],
+     "first_sound_s": 2.457,
+     "playout_end_s": 15.1,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 2.322,
+       "next_ready_at_s": 2.457,
+       "next_remaining_synth_s": 0.0,
+       "play_start_s": 4.779,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 4.47,
+       "next_ready_at_s": 1.763,
+       "next_remaining_synth_s": -3.016,
+       "play_start_s": 9.249,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 4.179,
+       "next_ready_at_s": 0.995,
+       "next_remaining_synth_s": -8.254,
+       "play_start_s": 13.428,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 8,
+   "category": "long",
+   "text": "根据目前记录，三项待办分别是：更新接口文档、补一次压测、确认发布窗口。负责人已经在纪要里标注，如果没有异议，我们按这个版本执行，下一次会议同步进展。",
+   "chars": 74,
+   "pieces": [
+    "根据目前记录，",
+    "三项待办分别是：更新接口文档、补一次压测、确认发布窗口。",
+    "负责人已经在纪要里标注，如果没有异议，",
+    "我们按这个版本执行，下一次会议同步进展。"
+   ],
+   "modes": {
+    "legacy": {
+     "pieces": [
+      {
+       "text": "根据目前记录，",
+       "chars": 7,
+       "synth_ms": 772.0,
+       "audio_s": 1.347,
+       "start_s": 0.0,
+       "done_s": 0.772
+      },
+      {
+       "text": "三项待办分别是：更新接口文档、补一次压测、确认发布窗口。",
+       "chars": 28,
+       "synth_ms": 1966.7,
+       "audio_s": 4.998,
+       "start_s": 0.001,
+       "done_s": 1.967
+      },
+      {
+       "text": "负责人已经在纪要里标注，如果没有异议，",
+       "chars": 19,
+       "synth_ms": 1737.4,
+       "audio_s": 3.007,
+       "start_s": 0.001,
+       "done_s": 1.738
+      },
+      {
+       "text": "我们按这个版本执行，下一次会议同步进展。",
+       "chars": 20,
+       "synth_ms": 1138.4,
+       "audio_s": 3.46,
+       "start_s": 0.001,
+       "done_s": 1.14
+      }
+     ],
+     "first_sound_s": 1.967,
+     "playout_end_s": 14.779,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 1.347,
+       "next_ready_at_s": 1.967,
+       "next_remaining_synth_s": 0.0,
+       "play_start_s": 3.314,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 4.998,
+       "next_ready_at_s": 1.738,
+       "next_remaining_synth_s": -1.576,
+       "play_start_s": 8.312,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 3.007,
+       "next_ready_at_s": 1.14,
+       "next_remaining_synth_s": -7.172,
+       "play_start_s": 11.319,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    },
+    "head1": {
+     "pieces": [
+      {
+       "text": "根据目前记录，",
+       "chars": 7,
+       "synth_ms": 766.5,
+       "audio_s": 1.347,
+       "start_s": 0.0,
+       "done_s": 0.767
+      },
+      {
+       "text": "三项待办分别是：更新接口文档、补一次压测、确认发布窗口。",
+       "chars": 28,
+       "synth_ms": 2282.9,
+       "audio_s": 5.009,
+       "start_s": 0.001,
+       "done_s": 2.284
+      },
+      {
+       "text": "负责人已经在纪要里标注，如果没有异议，",
+       "chars": 19,
+       "synth_ms": 1546.2,
+       "audio_s": 2.846,
+       "start_s": 0.001,
+       "done_s": 1.547
+      },
+      {
+       "text": "我们按这个版本执行，下一次会议同步进展。",
+       "chars": 20,
+       "synth_ms": 1451.7,
+       "audio_s": 3.46,
+       "start_s": 0.002,
+       "done_s": 1.453
+      }
+     ],
+     "first_sound_s": 0.767,
+     "playout_end_s": 13.599,
+     "total_gap_s": 0.17,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 1.347,
+       "next_ready_at_s": 2.284,
+       "next_remaining_synth_s": 1.517,
+       "play_start_s": 2.284,
+       "gap_s": 0.17,
+       "risk": true
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 5.009,
+       "next_ready_at_s": 1.547,
+       "next_remaining_synth_s": -0.737,
+       "play_start_s": 7.293,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 2.846,
+       "next_ready_at_s": 1.453,
+       "next_remaining_synth_s": -5.84,
+       "play_start_s": 10.139,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    },
+    "head2": {
+     "pieces": [
+      {
+       "text": "根据目前记录，",
+       "chars": 7,
+       "synth_ms": 775.4,
+       "audio_s": 1.347,
+       "start_s": 0.0,
+       "done_s": 0.776
+      },
+      {
+       "text": "三项待办分别是：更新接口文档、补一次压测、确认发布窗口。",
+       "chars": 28,
+       "synth_ms": 1998.8,
+       "audio_s": 4.84,
+       "start_s": 0.001,
+       "done_s": 2.0
+      },
+      {
+       "text": "负责人已经在纪要里标注，如果没有异议，",
+       "chars": 19,
+       "synth_ms": 1542.0,
+       "audio_s": 3.007,
+       "start_s": 0.001,
+       "done_s": 1.543
+      },
+      {
+       "text": "我们按这个版本执行，下一次会议同步进展。",
+       "chars": 20,
+       "synth_ms": 1652.8,
+       "audio_s": 3.46,
+       "start_s": 0.002,
+       "done_s": 1.655
+      }
+     ],
+     "first_sound_s": 2.0,
+     "playout_end_s": 14.654,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 1.347,
+       "next_ready_at_s": 2.0,
+       "next_remaining_synth_s": 0.0,
+       "play_start_s": 3.347,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 4.84,
+       "next_ready_at_s": 1.543,
+       "next_remaining_synth_s": -1.804,
+       "play_start_s": 8.187,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 3.007,
+       "next_ready_at_s": 1.655,
+       "next_remaining_synth_s": -6.532,
+       "play_start_s": 11.194,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 9,
+   "category": "long",
+   "text": "我理解大家的顾虑在于改动范围。当前方案只动主持人的话权判断和TTS首片策略，不涉及业务接口。回滚方式是关闭开关恢复旧路径，预计影响可控，也请测试同学重点验证中断场景。",
+   "chars": 83,
+   "pieces": [
+    "我理解大家的顾虑在于改动范围。",
+    "当前方案只动主持人的话权判断和TTS首片策略，",
+    "不涉及业务接口。回滚方式是关闭开关恢复旧路径，",
+    "预计影响可控，也请测试同学重点验证中断场景。"
+   ],
+   "modes": {
+    "legacy": {
+     "pieces": [
+      {
+       "text": "我理解大家的顾虑在于改动范围。",
+       "chars": 15,
+       "synth_ms": 1345.1,
+       "audio_s": 2.473,
+       "start_s": 0.0,
+       "done_s": 1.345
+      },
+      {
+       "text": "当前方案只动主持人的话权判断和TTS首片策略，",
+       "chars": 23,
+       "synth_ms": 1400.7,
+       "audio_s": 4.122,
+       "start_s": 0.001,
+       "done_s": 1.401
+      },
+      {
+       "text": "不涉及业务接口。回滚方式是关闭开关恢复旧路径，",
+       "chars": 23,
+       "synth_ms": 1465.3,
+       "audio_s": 3.995,
+       "start_s": 0.001,
+       "done_s": 1.467
+      },
+      {
+       "text": "预计影响可控，也请测试同学重点验证中断场景。",
+       "chars": 22,
+       "synth_ms": 1819.6,
+       "audio_s": 4.284,
+       "start_s": 0.002,
+       "done_s": 1.822
+      }
+     ],
+     "first_sound_s": 1.822,
+     "playout_end_s": 16.696,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 2.473,
+       "next_ready_at_s": 1.401,
+       "next_remaining_synth_s": -0.421,
+       "play_start_s": 4.295,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 4.122,
+       "next_ready_at_s": 1.467,
+       "next_remaining_synth_s": -2.828,
+       "play_start_s": 8.417,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 3.995,
+       "next_ready_at_s": 1.822,
+       "next_remaining_synth_s": -6.595,
+       "play_start_s": 12.412,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    },
+    "head1": {
+     "pieces": [
+      {
+       "text": "我理解大家的顾虑在于改动范围。",
+       "chars": 15,
+       "synth_ms": 1627.0,
+       "audio_s": 2.473,
+       "start_s": 0.0,
+       "done_s": 1.627
+      },
+      {
+       "text": "当前方案只动主持人的话权判断和TTS首片策略，",
+       "chars": 23,
+       "synth_ms": 2175.6,
+       "audio_s": 4.122,
+       "start_s": 0.001,
+       "done_s": 2.176
+      },
+      {
+       "text": "不涉及业务接口。回滚方式是关闭开关恢复旧路径，",
+       "chars": 23,
+       "synth_ms": 1398.7,
+       "audio_s": 4.156,
+       "start_s": 0.001,
+       "done_s": 1.4
+      },
+      {
+       "text": "预计影响可控，也请测试同学重点验证中断场景。",
+       "chars": 22,
+       "synth_ms": 2310.0,
+       "audio_s": 4.284,
+       "start_s": 0.002,
+       "done_s": 2.312
+      }
+     ],
+     "first_sound_s": 1.627,
+     "playout_end_s": 16.662,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 2.473,
+       "next_ready_at_s": 2.176,
+       "next_remaining_synth_s": 0.549,
+       "play_start_s": 4.1,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 4.122,
+       "next_ready_at_s": 1.4,
+       "next_remaining_synth_s": -2.7,
+       "play_start_s": 8.222,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 4.156,
+       "next_ready_at_s": 2.312,
+       "next_remaining_synth_s": -5.91,
+       "play_start_s": 12.378,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    },
+    "head2": {
+     "pieces": [
+      {
+       "text": "我理解大家的顾虑在于改动范围。",
+       "chars": 15,
+       "synth_ms": 1660.5,
+       "audio_s": 2.473,
+       "start_s": 0.0,
+       "done_s": 1.661
+      },
+      {
+       "text": "当前方案只动主持人的话权判断和TTS首片策略，",
+       "chars": 23,
+       "synth_ms": 2131.7,
+       "audio_s": 4.122,
+       "start_s": 0.001,
+       "done_s": 2.133
+      },
+      {
+       "text": "不涉及业务接口。回滚方式是关闭开关恢复旧路径，",
+       "chars": 23,
+       "synth_ms": 1476.1,
+       "audio_s": 4.156,
+       "start_s": 0.002,
+       "done_s": 1.478
+      },
+      {
+       "text": "预计影响可控，也请测试同学重点验证中断场景。",
+       "chars": 22,
+       "synth_ms": 2328.4,
+       "audio_s": 4.284,
+       "start_s": 0.003,
+       "done_s": 2.331
+      }
+     ],
+     "first_sound_s": 2.133,
+     "playout_end_s": 17.168,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 2.473,
+       "next_ready_at_s": 2.133,
+       "next_remaining_synth_s": 0.0,
+       "play_start_s": 4.606,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 4.122,
+       "next_ready_at_s": 1.478,
+       "next_remaining_synth_s": -3.128,
+       "play_start_s": 8.728,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 4.156,
+       "next_ready_at_s": 2.331,
+       "next_remaining_synth_s": -6.397,
+       "play_start_s": 12.884,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 10,
+   "category": "long",
+   "text": "这个问题的背景是上一轮压测里，长时间静音导致前端误判主持人掉线。我们后来加了看门狗和重连，但根因还没有完全定位，需要日志和现场网络抓包一起看。",
+   "chars": 71,
+   "pieces": [
+    "这个问题的背景是上一轮压测里，",
+    "长时间静音导致前端误判主持人掉线。",
+    "我们后来加了看门狗和重连，但根因还没有完全定位，",
+    "需要日志和现场网络抓包一起看。"
+   ],
+   "modes": {
+    "legacy": {
+     "pieces": [
+      {
+       "text": "这个问题的背景是上一轮压测里，",
+       "chars": 15,
+       "synth_ms": 899.9,
+       "audio_s": 2.554,
+       "start_s": 0.0,
+       "done_s": 0.9
+      },
+      {
+       "text": "长时间静音导致前端误判主持人掉线。",
+       "chars": 17,
+       "synth_ms": 1699.2,
+       "audio_s": 2.984,
+       "start_s": 0.0,
+       "done_s": 1.7
+      },
+      {
+       "text": "我们后来加了看门狗和重连，但根因还没有完全定位，",
+       "chars": 24,
+       "synth_ms": 2112.2,
+       "audio_s": 4.005,
+       "start_s": 0.001,
+       "done_s": 2.113
+      },
+      {
+       "text": "需要日志和现场网络抓包一起看。",
+       "chars": 15,
+       "synth_ms": 1638.4,
+       "audio_s": 2.647,
+       "start_s": 0.002,
+       "done_s": 1.641
+      }
+     ],
+     "first_sound_s": 2.113,
+     "playout_end_s": 14.303,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 2.554,
+       "next_ready_at_s": 1.7,
+       "next_remaining_synth_s": -0.413,
+       "play_start_s": 4.667,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 2.984,
+       "next_ready_at_s": 2.113,
+       "next_remaining_synth_s": -2.554,
+       "play_start_s": 7.651,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 4.005,
+       "next_ready_at_s": 1.641,
+       "next_remaining_synth_s": -6.01,
+       "play_start_s": 11.656,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    },
+    "head1": {
+     "pieces": [
+      {
+       "text": "这个问题的背景是上一轮压测里，",
+       "chars": 15,
+       "synth_ms": 926.4,
+       "audio_s": 2.554,
+       "start_s": 0.0,
+       "done_s": 0.926
+      },
+      {
+       "text": "长时间静音导致前端误判主持人掉线。",
+       "chars": 17,
+       "synth_ms": 1008.1,
+       "audio_s": 2.984,
+       "start_s": 0.001,
+       "done_s": 1.009
+      },
+      {
+       "text": "我们后来加了看门狗和重连，但根因还没有完全定位，",
+       "chars": 24,
+       "synth_ms": 1764.7,
+       "audio_s": 4.005,
+       "start_s": 0.001,
+       "done_s": 1.766
+      },
+      {
+       "text": "需要日志和现场网络抓包一起看。",
+       "chars": 15,
+       "synth_ms": 1253.2,
+       "audio_s": 2.647,
+       "start_s": 0.001,
+       "done_s": 1.255
+      }
+     ],
+     "first_sound_s": 0.926,
+     "playout_end_s": 13.116,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 2.554,
+       "next_ready_at_s": 1.009,
+       "next_remaining_synth_s": 0.083,
+       "play_start_s": 3.48,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 2.984,
+       "next_ready_at_s": 1.766,
+       "next_remaining_synth_s": -1.714,
+       "play_start_s": 6.464,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 4.005,
+       "next_ready_at_s": 1.255,
+       "next_remaining_synth_s": -5.209,
+       "play_start_s": 10.469,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    },
+    "head2": {
+     "pieces": [
+      {
+       "text": "这个问题的背景是上一轮压测里，",
+       "chars": 15,
+       "synth_ms": 1428.1,
+       "audio_s": 2.554,
+       "start_s": 0.0,
+       "done_s": 1.428
+      },
+      {
+       "text": "长时间静音导致前端误判主持人掉线。",
+       "chars": 17,
+       "synth_ms": 1511.3,
+       "audio_s": 2.984,
+       "start_s": 0.001,
+       "done_s": 1.512
+      },
+      {
+       "text": "我们后来加了看门狗和重连，但根因还没有完全定位，",
+       "chars": 24,
+       "synth_ms": 1837.0,
+       "audio_s": 4.005,
+       "start_s": 0.001,
+       "done_s": 1.838
+      },
+      {
+       "text": "需要日志和现场网络抓包一起看。",
+       "chars": 15,
+       "synth_ms": 1461.9,
+       "audio_s": 2.647,
+       "start_s": 0.002,
+       "done_s": 1.464
+      }
+     ],
+     "first_sound_s": 1.512,
+     "playout_end_s": 13.702,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 2.554,
+       "next_ready_at_s": 1.512,
+       "next_remaining_synth_s": 0.0,
+       "play_start_s": 4.066,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 2.984,
+       "next_ready_at_s": 1.838,
+       "next_remaining_synth_s": -2.228,
+       "play_start_s": 7.05,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 4.005,
+       "next_ready_at_s": 1.464,
+       "next_remaining_synth_s": -5.586,
+       "play_start_s": 11.055,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 11,
+   "category": "long",
+   "text": "好，我把结论重复一遍：第一，范围按今天确认的版本冻结；第二，周三前交付接口文档；第三，周五做一次全链路演练，演练不通过就顺延发布，不冒险上线。",
+   "chars": 71,
+   "pieces": [
+    "好，",
+    "我把结论重复一遍：第一，范围按今天确认的版本冻结；第二，",
+    "周三前交付接口文档；第三，周五做一次全链路演练，",
+    "演练不通过就顺延发布，不冒险上线。"
+   ],
+   "modes": {
+    "legacy": {
+     "pieces": [
+      {
+       "text": "好，",
+       "chars": 2,
+       "synth_ms": 382.3,
+       "audio_s": 0.327,
+       "start_s": 0.0,
+       "done_s": 0.382
+      },
+      {
+       "text": "我把结论重复一遍：第一，范围按今天确认的版本冻结；第二，",
+       "chars": 28,
+       "synth_ms": 2704.4,
+       "audio_s": 4.888,
+       "start_s": 0.001,
+       "done_s": 2.705
+      },
+      {
+       "text": "周三前交付接口文档；第三，周五做一次全链路演练，",
+       "chars": 24,
+       "synth_ms": 1964.0,
+       "audio_s": 4.226,
+       "start_s": 0.001,
+       "done_s": 1.965
+      },
+      {
+       "text": "演练不通过就顺延发布，不冒险上线。",
+       "chars": 17,
+       "synth_ms": 1610.5,
+       "audio_s": 3.158,
+       "start_s": 0.001,
+       "done_s": 1.612
+      }
+     ],
+     "first_sound_s": 2.705,
+     "playout_end_s": 15.304,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 0.327,
+       "next_ready_at_s": 2.705,
+       "next_remaining_synth_s": 0.0,
+       "play_start_s": 3.032,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 4.888,
+       "next_ready_at_s": 1.965,
+       "next_remaining_synth_s": -1.067,
+       "play_start_s": 7.92,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 4.226,
+       "next_ready_at_s": 1.612,
+       "next_remaining_synth_s": -6.308,
+       "play_start_s": 12.146,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    },
+    "head1": {
+     "pieces": [
+      {
+       "text": "好，",
+       "chars": 2,
+       "synth_ms": 447.5,
+       "audio_s": 0.318,
+       "start_s": 0.0,
+       "done_s": 0.448
+      },
+      {
+       "text": "我把结论重复一遍：第一，范围按今天确认的版本冻结；第二，",
+       "chars": 28,
+       "synth_ms": 1736.1,
+       "audio_s": 4.498,
+       "start_s": 0.001,
+       "done_s": 1.737
+      },
+      {
+       "text": "周三前交付接口文档；第三，周五做一次全链路演练，",
+       "chars": 24,
+       "synth_ms": 1936.0,
+       "audio_s": 4.226,
+       "start_s": 0.001,
+       "done_s": 1.937
+      },
+      {
+       "text": "演练不通过就顺延发布，不冒险上线。",
+       "chars": 17,
+       "synth_ms": 1669.5,
+       "audio_s": 3.158,
+       "start_s": 0.002,
+       "done_s": 1.671
+      }
+     ],
+     "first_sound_s": 0.448,
+     "playout_end_s": 13.619,
+     "total_gap_s": 0.971,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 0.318,
+       "next_ready_at_s": 1.737,
+       "next_remaining_synth_s": 1.289,
+       "play_start_s": 1.737,
+       "gap_s": 0.971,
+       "risk": true
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 4.498,
+       "next_ready_at_s": 1.937,
+       "next_remaining_synth_s": 0.2,
+       "play_start_s": 6.235,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 4.226,
+       "next_ready_at_s": 1.671,
+       "next_remaining_synth_s": -4.564,
+       "play_start_s": 10.461,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    },
+    "head2": {
+     "pieces": [
+      {
+       "text": "好，",
+       "chars": 2,
+       "synth_ms": 366.1,
+       "audio_s": 0.339,
+       "start_s": 0.0,
+       "done_s": 0.366
+      },
+      {
+       "text": "我把结论重复一遍：第一，范围按今天确认的版本冻结；第二，",
+       "chars": 28,
+       "synth_ms": 1650.8,
+       "audio_s": 4.498,
+       "start_s": 0.001,
+       "done_s": 1.652
+      },
+      {
+       "text": "周三前交付接口文档；第三，周五做一次全链路演练，",
+       "chars": 24,
+       "synth_ms": 1908.5,
+       "audio_s": 4.226,
+       "start_s": 0.001,
+       "done_s": 1.91
+      },
+      {
+       "text": "演练不通过就顺延发布，不冒险上线。",
+       "chars": 17,
+       "synth_ms": 1593.3,
+       "audio_s": 3.158,
+       "start_s": 0.002,
+       "done_s": 1.595
+      }
+     ],
+     "first_sound_s": 1.652,
+     "playout_end_s": 13.873,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 0.339,
+       "next_ready_at_s": 1.652,
+       "next_remaining_synth_s": 0.0,
+       "play_start_s": 1.991,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 4.498,
+       "next_ready_at_s": 1.91,
+       "next_remaining_synth_s": -0.081,
+       "play_start_s": 6.489,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 4.226,
+       "next_ready_at_s": 1.595,
+       "next_remaining_synth_s": -4.894,
+       "play_start_s": 10.715,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": 12,
+   "category": "long",
+   "text": "关于预算和人力，目前没有新增投入的计划。如果压测暴露出性能问题，我们会先从缓存和并发度入手优化，实在不行再申请临时资源，这个决定下周例会前给答复。",
+   "chars": 73,
+   "pieces": [
+    "关于预算和人力，",
+    "目前没有新增投入的计划。如果压测暴露出性能问题，",
+    "我们会先从缓存和并发度入手优化，实在不行再申请临时资源，",
+    "这个决定下周例会前给答复。"
+   ],
+   "modes": {
+    "legacy": {
+     "pieces": [
+      {
+       "text": "关于预算和人力，",
+       "chars": 8,
+       "synth_ms": 806.9,
+       "audio_s": 1.393,
+       "start_s": 0.0,
+       "done_s": 0.807
+      },
+      {
+       "text": "目前没有新增投入的计划。如果压测暴露出性能问题，",
+       "chars": 24,
+       "synth_ms": 2148.4,
+       "audio_s": 4.098,
+       "start_s": 0.001,
+       "done_s": 2.149
+      },
+      {
+       "text": "我们会先从缓存和并发度入手优化，实在不行再申请临时资源，",
+       "chars": 28,
+       "synth_ms": 2202.0,
+       "audio_s": 4.725,
+       "start_s": 0.001,
+       "done_s": 2.203
+      },
+      {
+       "text": "这个决定下周例会前给答复。",
+       "chars": 13,
+       "synth_ms": 1023.7,
+       "audio_s": 2.38,
+       "start_s": 0.001,
+       "done_s": 1.025
+      }
+     ],
+     "first_sound_s": 2.203,
+     "playout_end_s": 14.799,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 1.393,
+       "next_ready_at_s": 2.149,
+       "next_remaining_synth_s": -0.054,
+       "play_start_s": 3.596,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 4.098,
+       "next_ready_at_s": 2.203,
+       "next_remaining_synth_s": -1.393,
+       "play_start_s": 7.694,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 4.725,
+       "next_ready_at_s": 1.025,
+       "next_remaining_synth_s": -6.669,
+       "play_start_s": 12.419,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    },
+    "head1": {
+     "pieces": [
+      {
+       "text": "关于预算和人力，",
+       "chars": 8,
+       "synth_ms": 848.0,
+       "audio_s": 1.393,
+       "start_s": 0.0,
+       "done_s": 0.848
+      },
+      {
+       "text": "目前没有新增投入的计划。如果压测暴露出性能问题，",
+       "chars": 24,
+       "synth_ms": 1309.9,
+       "audio_s": 4.098,
+       "start_s": 0.001,
+       "done_s": 1.31
+      },
+      {
+       "text": "我们会先从缓存和并发度入手优化，实在不行再申请临时资源，",
+       "chars": 28,
+       "synth_ms": 1719.6,
+       "audio_s": 4.725,
+       "start_s": 0.001,
+       "done_s": 1.721
+      },
+      {
+       "text": "这个决定下周例会前给答复。",
+       "chars": 13,
+       "synth_ms": 826.4,
+       "audio_s": 2.38,
+       "start_s": 0.001,
+       "done_s": 0.828
+      }
+     ],
+     "first_sound_s": 0.848,
+     "playout_end_s": 13.444,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 1.393,
+       "next_ready_at_s": 1.31,
+       "next_remaining_synth_s": 0.462,
+       "play_start_s": 2.241,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 4.098,
+       "next_ready_at_s": 1.721,
+       "next_remaining_synth_s": -0.52,
+       "play_start_s": 6.339,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 4.725,
+       "next_ready_at_s": 0.828,
+       "next_remaining_synth_s": -5.511,
+       "play_start_s": 11.064,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    },
+    "head2": {
+     "pieces": [
+      {
+       "text": "关于预算和人力，",
+       "chars": 8,
+       "synth_ms": 982.7,
+       "audio_s": 1.393,
+       "start_s": 0.0,
+       "done_s": 0.983
+      },
+      {
+       "text": "目前没有新增投入的计划。如果压测暴露出性能问题，",
+       "chars": 24,
+       "synth_ms": 1853.5,
+       "audio_s": 4.098,
+       "start_s": 0.001,
+       "done_s": 1.854
+      },
+      {
+       "text": "我们会先从缓存和并发度入手优化，实在不行再申请临时资源，",
+       "chars": 28,
+       "synth_ms": 1476.5,
+       "audio_s": 4.725,
+       "start_s": 0.001,
+       "done_s": 1.478
+      },
+      {
+       "text": "这个决定下周例会前给答复。",
+       "chars": 13,
+       "synth_ms": 1290.6,
+       "audio_s": 2.38,
+       "start_s": 0.002,
+       "done_s": 1.293
+      }
+     ],
+     "first_sound_s": 1.854,
+     "playout_end_s": 14.45,
+     "total_gap_s": 0.0,
+     "gaps": [
+      {
+       "boundary": 1,
+       "prev_piece": 0,
+       "prev_audio_s": 1.393,
+       "next_ready_at_s": 1.854,
+       "next_remaining_synth_s": 0.0,
+       "play_start_s": 3.247,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 2,
+       "prev_piece": 1,
+       "prev_audio_s": 4.098,
+       "next_ready_at_s": 1.478,
+       "next_remaining_synth_s": -1.769,
+       "play_start_s": 7.345,
+       "gap_s": 0.0,
+       "risk": false
+      },
+      {
+       "boundary": 3,
+       "prev_piece": 2,
+       "prev_audio_s": 4.725,
+       "next_ready_at_s": 1.293,
+       "next_remaining_synth_s": -6.052,
+       "play_start_s": 12.07,
+       "gap_s": 0.0,
+       "risk": false
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "summary": {
+  "legacy": {
+   "first_sound_mean_s": 1.821,
+   "first_sound_max_s": 2.705,
+   "texts_with_gap": 0,
+   "risky_text_ids": [],
+   "gap_total_sum_s": 0.0,
+   "gap_boundaries": 0,
+   "boundaries": 28
+  },
+  "head1": {
+   "first_sound_mean_s": 0.79,
+   "first_sound_max_s": 1.627,
+   "texts_with_gap": 4,
+   "risky_text_ids": [
+    2,
+    3,
+    8,
+    11
+   ],
+   "gap_total_sum_s": 1.579,
+   "gap_boundaries": 4,
+   "boundaries": 28
+  },
+  "head2": {
+   "first_sound_mean_s": 1.448,
+   "first_sound_max_s": 2.457,
+   "texts_with_gap": 0,
+   "risky_text_ids": [],
+   "gap_total_sum_s": 0.0,
+   "gap_boundaries": 0,
+   "boundaries": 28
+  },
+  "synth_ms_median": 1368.9,
+  "synth_ms_p90": 2178.2,
+  "sec_per_char_median": 0.1747
+ }
+}

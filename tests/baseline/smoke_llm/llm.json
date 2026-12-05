@@ -1,0 +1,126 @@
+{
+  "endpoint": "http://127.0.0.1:18010/v1/chat/completions",
+  "model": "qwen35b",
+  "model_health": {
+    "status": 200,
+    "body": {
+      "object": "list",
+      "data": [
+        {
+          "id": "qwen35b",
+          "object": "model",
+          "created": 1796398860,
+          "owned_by": "vllm",
+          "root": "/models/Qwen3.6-35B-A3B-w8a8",
+          "parent": null,
+          "max_model_len": 8192,
+          "permission": [
+            {
+              "id": "modelperm-86566d4f040319e9",
+              "object": "model_permission",
+              "created": 1796398860,
+              "allow_create_engine": false,
+              "allow_sampling": true,
+              "allow_logprobs": true,
+              "allow_search_indices": false,
+              "allow_view": true,
+              "allow_fine_tuning": false,
+              "organization": "*",
+              "group": null,
+              "is_blocking": false
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "system_prompt": "你是会议 AI 主持鲲语。优先根据会议记录回答，用简短、口语化的中文，先给结论，不超过80字；如果记录里没有相关信息，就基于常识给一句简短判断，并说明这是常识判断，不要编造具体事实或数字。",
+  "context": "- 后端接口已经完成了80%，剩下的是权限和审计。\n- 下一项的预算谁负责？\n- 主持人请介绍一下今天的议程。\n- 我补充一个风险。\n- 我说完了。\n- 下一项吧。\n- 主持人还剩几分钟。\n- 主持人，请问联调验收定在周几？\n- 我们确认由张伟跟进权限，周三完成验收。\n- 好，散会吧。",
+  "aggregate": {
+    "ttft_s": {
+      "n": 3,
+      "mean": 0.1675,
+      "p50": 0.1688,
+      "p90": 0.1734,
+      "min": 0.159,
+      "max": 0.1746
+    },
+    "total_s": {
+      "n": 3,
+      "mean": 0.4313,
+      "p50": 0.4376,
+      "p90": 0.5028,
+      "min": 0.3371,
+      "max": 0.5191
+    },
+    "completion_tokens": {
+      "n": 3,
+      "mean": 26.3333,
+      "p50": 24.0,
+      "p90": 32.0,
+      "min": 21.0,
+      "max": 34.0
+    },
+    "tokens_per_s": {
+      "n": 3,
+      "mean": 60.88,
+      "p50": 62.3,
+      "p90": 64.86,
+      "min": 54.84,
+      "max": 65.5
+    }
+  },
+  "per_call": [
+    {
+      "question": "主持人请介绍一下今天的议程。",
+      "max_tokens": 160,
+      "ttft_s": 0.159,
+      "total_s": 0.4376,
+      "chars": 43,
+      "completion_tokens": 24,
+      "tokens_per_s": 54.84,
+      "text": "记录未提及具体议程。基于常识判断，主持人通常会简要说明会议目标、主要讨论项及时间安排。",
+      "usage": {
+        "prompt_tokens": 186,
+        "total_tokens": 210,
+        "completion_tokens": 24
+      },
+      "label": "agenda",
+      "rep": 0
+    },
+    {
+      "question": "主持人，请问联调验收定在周几？",
+      "max_tokens": 160,
+      "ttft_s": 0.1746,
+      "total_s": 0.3371,
+      "chars": 32,
+      "completion_tokens": 21,
+      "tokens_per_s": 62.3,
+      "text": "联调验收定在周三。这是根据会议记录中“周三完成验收”得出的结论。",
+      "usage": {
+        "prompt_tokens": 191,
+        "total_tokens": 212,
+        "completion_tokens": 21
+      },
+      "label": "citation",
+      "rep": 0
+    },
+    {
+      "question": "目前最大的风险你怎么看？",
+      "max_tokens": 160,
+      "ttft_s": 0.1688,
+      "total_s": 0.5191,
+      "chars": 53,
+      "completion_tokens": 34,
+      "tokens_per_s": 65.5,
+      "text": "记录未提及具体风险，仅有人补充。基于常识，权限和审计通常易出漏洞，建议重点排查。此为常识判断，非会议事实。",
+      "usage": {
+        "prompt_tokens": 186,
+        "total_tokens": 220,
+        "completion_tokens": 34
+      },
+      "label": "risk",
+      "rep": 0
+    }
+  ]
+}

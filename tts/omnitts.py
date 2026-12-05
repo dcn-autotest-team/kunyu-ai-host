@@ -1,0 +1,640 @@
+"""
+vLLM Omni TTS via OpenAI-compatible speech API.
+
+POST /v1/audio/speech  with JSON body, returns raw PCM audio.
+
+Supported models (vLLM Omni):
+  - Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice  (24 kHz)
+  - Qwen/Qwen3-TTS-12Hz-1.7B-Base          (24 kHz)
+  - Qwen/Qwen3-TTS-12Hz-0.6B-Base   (24 kHz)
+  - fishaudio/s2-pro                        (44.1 kHz)
+  - FunAudioLLM/Fun-CosyVoice3-0.5B-2512   (24 kHz)
+  - mistralai/Voxtral-4B-TTS-2603           (16 kHz)
+  - openbmb/VoxCPM2                         (16 kHz)
+  - OpenMOSS-Team/MOSS-TTS-Nano             (24 kHz)
+
+Usage:
+    python app.py --tts omnitts --TTS_SERVER http://127.0.0.1:8091 \
+                  --REF_FILE vivian "
+"""
+
+import os
+import time
+import io
+import soundfile as sf
+import numpy as np
+import resampy
+import requests
+from typing import Iterator
+
+from utils.logger import logger
+from utils import trace
+from . import status as tts_status
+from .base_tts import BaseTTS, State, caption_text, has_pronounceable_text
+from registry import register
+
+# Default source sample rate for the TTS model output.
+# Qwen3-TTS / CosyVoice3 / MOSS-TTS-Nano: 24000
+# Fish Speech S2 Pro:                      44100
+# Voxtral / VoxCPM2:                       16000
+DEFAULT_SRC_SR = 24000
+# 非 16k 源的重采样块：正常块（150 约 3840 帧/块）照旧整块 resample，
+# 只有网络碎块小于该值时先攒再重采样。逐碎块独立 resample 会因块边界
+# 丢样本/改变时长（2 样本块只出 1 样本，0.5s 音频会变 0.37s）。
+RESAMPLE_BLOCK = max(64, int(os.getenv("OMNI_TTS_RESAMPLE_BLOCK", "512") or 512))
+
+# 首包/块间读取上限。旧实现 timeout=120：远端接受连接却不发字节时，TTS 线程
+# 会静默卡 2 分钟才走兜底，用户侧表现为“第一句迟迟不出声”。
+CONNECT_TIMEOUT = float(os.getenv("OMNI_TTS_CONNECT_TIMEOUT", "3") or 3)
+READ_TIMEOUT = float(os.getenv("OMNI_TTS_READ_TIMEOUT", "15") or 15)
+FAILOVER_COOLDOWN = float(os.getenv("OMNI_TTS_COOLDOWN_SEC", "60") or 60)
+
+# ── 有限语句缓冲（句内连续）──────────────────────────────────────────
+# 现场实测（2026-12-04 8010 + 150:8002 Qwen3-TTS，单次真实流式合成）：首音频 0.626s，
+# 但 5.512s 只累计到 1.920s 音频、7.108s 才到 5.840s；供应速率低于 20ms/帧 的播放
+# 速率，旧“边收边喂”会出现句内静音。改为按 omni_tts_prebuffer_sec 预缓冲后再
+# 连续入队（默认 config.yaml 设 1.5s）：消除常规网络抖动空档，且首声只推迟约 1s；
+# 服务持续慢于实时（曾测得 24.77s 才生成 10.8s）时仍可能欠载，属已知限制。
+# OMNI_TTS_BUFFERED=0 或 prebuffer<=0 恢复旧的边收边喂模式。
+BUFFERED_MODE = os.getenv("OMNI_TTS_BUFFERED", "1").strip().lower() not in (
+    "", "0", "false", "off", "no",
+)
+# 缓冲上限（秒音频）：超过后立即转回边收边喂，保证内存有界（30s≈30*16000*4B≈1.9MB）。
+BUFFER_MAX_SEC = float(os.getenv("OMNI_TTS_BUFFER_MAX_SEC", "30") or 30)
+# 整句缓冲等待上限（秒）：超时后转为边收边喂，避免长句/慢服务无限不出声。
+BUFFER_MAX_WAIT = float(os.getenv("OMNI_TTS_BUFFER_MAX_WAIT", "20") or 20)
+# 文本上限（字符）：超过则不做整句缓冲（内存/首声等待都不可控），退回流式。
+MAX_INPUT_CHARS = max(1, int(os.getenv("OMNI_TTS_MAX_CHARS", "400") or 400))
+
+# 探测缓存：server_url -> 服务端已注册的音色列表。
+# 一个进程只探一次，避免每个新会话都打远端（抖动时会把超时累加到连接时间上）。
+_PROBE_CACHE: dict[str, list] = {}
+
+
+class _FrameWriter:
+    """把 16k float32 连续样本切成 20ms 帧推给 avatar。
+
+    维护首帧 start 事件、末尾 end 事件，以及不足一帧尾部的补零送出，
+    避免流式解码最后几个样本被丢掉（旧实现尾部残块随句结束一起丢弃）。
+    """
+
+    def __init__(self, tts, text: str, textevent: dict, t0: float, mode: str):
+        self.tts = tts
+        self.text = text
+        self.textevent = textevent or {}
+        self.t0 = t0
+        self.mode = mode
+        self.remainder = np.zeros(0, dtype=np.float32)
+        self.started = False
+        self.finished = False
+        self.frames = 0
+        self.audio_samples = 0
+        self.first_at = None
+        self.peak = 0.0
+
+    def write(self, samples: np.ndarray):
+        if samples is None or samples.shape[0] == 0:
+            return
+        self.audio_samples += samples.shape[0]
+        peak = float(np.max(np.abs(samples)))
+        self.peak = max(self.peak, peak)
+        self.tts._omni_peak = max(getattr(self.tts, "_omni_peak", 0.0), peak)
+        if self.remainder.shape[0] > 0:
+            samples = np.concatenate([self.remainder, samples])
+        chunk = self.tts.chunk
+        idx = 0
+        total = samples.shape[0]
+        # 打断后不再往播放队列里塞帧（flush_talk 已清过队列）。
+        while total - idx >= chunk and self.tts.state == State.RUNNING:
+            self._put(samples[idx:idx + chunk])
+            idx += chunk
+        self.remainder = samples[idx:]
+
+    def _put(self, frame: np.ndarray):
+        ep = {}
+        if not self.started:
+            ep = {"status": "start", "text": self.text}
+            self.started = True
+            self.first_at = time.perf_counter()
+            logger.info(
+                "OmniTTS first sound: +%.2fs from request (mode=%s)",
+                self.first_at - self.t0, self.mode,
+            )
+            trace.event("tts_first_sound",
+                        trace_id=self.textevent.get("_trace_id"),
+                        turn_id=self.textevent.get("_turn_id"),
+                        kind=self.textevent.get("kind"), text=self.text)
+            trace.set_current_line(self.textevent.get("_trace_id"),
+                                   self.textevent.get("_turn_id"))
+        ep.update(self.textevent)
+        self.tts.parent.put_audio_frame(frame, ep)
+        self.tts._omni_spoke = True
+        self.frames += 1
+
+    def finish(self):
+        if self.finished:
+            return
+        self.finished = True
+        # 尾部不足一帧：补零成整帧送出，尾部样本不丢；打断时不补。
+        if self.remainder.shape[0] > 0 and self.tts.state == State.RUNNING:
+            rest = self.remainder
+            self.remainder = np.zeros(0, dtype=np.float32)
+            self._put(np.pad(rest, (0, self.tts.chunk - rest.shape[0])))
+        # 首声前失败被兜底接管时不能发孤立 end（测试断言该场景零事件帧）。
+        if not self.started and self.tts._omni_failed:
+            return
+        ep = {"status": "end", "text": self.text}
+        ep.update(self.textevent)
+        self.tts.parent.put_audio_frame(
+            np.zeros(self.tts.chunk, dtype=np.float32), ep
+        )
+
+
+@register("tts", "omnitts")
+class OmniTTS(BaseTTS):
+    """TTS client that talks to a vLLM Omni server via OpenAI-compatible API."""
+
+    def __init__(self, opt, parent):
+        super().__init__(opt, parent)
+
+        # ── required ──────────────────────────────────────────
+        self.server_url = opt.TTS_SERVER.rstrip("/")       # e.g. http://127.0.0.1:8091
+        self.voice = opt.REF_FILE or "default"               # speaker name
+        #self.ref_text = opt.REF_TEXT or ""                  # reference transcript (for Base mode)
+
+        # ── optional, configurable via opt ────────────────────
+        # self.model = getattr(opt, "omni_tts_model",
+        #                      "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice")
+        self.language = getattr(opt, "omni_tts_language", "Auto")
+        self.speed = float(getattr(opt, "omni_tts_speed", 1.0))
+        self.response_format = getattr(opt, "omni_tts_format", "wav")
+        self.task_type = getattr(opt, "omni_tts_task_type", "CustomVoice")
+        self.instructions = getattr(opt, "omni_tts_instructions", "")
+        self.src_sr = int(getattr(opt, "omni_tts_src_sr", DEFAULT_SRC_SR))
+        # 预缓冲阈值（秒）：>0 时先攒够该时长音频再开始连续送帧。
+        self.prebuffer_sec = float(getattr(opt, "omni_tts_prebuffer_sec", 0) or 0)
+        # 服务端首个 codec chunk 帧数：>0 时随请求体下发，缩短首包时间。
+        self.initial_frames = int(
+            getattr(opt, "omni_tts_initial_codec_chunk_frames", 0) or 0
+        )
+        # omnitts 失败时切到已验证的 kuntai 链（150→商汤→Edge），不留静音单点。
+        self.fallback = None
+        self._omni_failed = False
+        self._omni_spoke = False
+        self._omni_peak = 0.0
+        self._omni_down_until = 0.0
+
+        logger.info(
+            f"OmniTTS init: server={self.server_url}, "
+            f"voice={self.voice}, src_sr={self.src_sr}"
+        )
+        # 启动预检：服务不可达或音色未注册时大声记日志，避免“画面在动但没声”。
+        # 每个新会话都会新建一个 OmniTTS；探测结果按 server_url 缓存，
+        # 否则语音服务一抖动，每次连接都要白等 2s(health) + 3s(voices) 超时。
+        names = _PROBE_CACHE.get(self.server_url)
+        if names is None:
+            try:
+                health = requests.get(f"{self.server_url}/health", timeout=2)
+                logger.info("OmniTTS health: %s", health.status_code)
+                if health.status_code != 200:
+                    logger.error("OmniTTS 服务健康检查失败: HTTP %s", health.status_code)
+                else:
+                    voices = requests.get(f"{self.server_url}/v1/audio/voices", timeout=3).json()
+                    names = voices.get("voices") or []
+                    _PROBE_CACHE[self.server_url] = names
+            except Exception as e:  # noqa: BLE001
+                logger.error("OmniTTS 服务不可达 %s: %s", self.server_url, e)
+        if names is not None:
+            if names and self.voice not in names:
+                logger.error("OmniTTS 音色未注册: %r；可用: %s", self.voice, names[:6])
+            else:
+                logger.info("OmniTTS 音色可用: %s", self.voice)
+
+    # ── main entry ────────────────────────────────────────────
+
+    def flush_talk(self):
+        # 打断必须传到兜底链：omni 挂掉后整句由 KuntaiTTS 播，若它收不到
+        # flush_talk，用户打断后仍会把当前句播完。
+        super().flush_talk()
+        if self.fallback is not None:
+            self.fallback.flush_talk()
+
+    def txt_to_audio(self, msg: tuple[str, dict]):
+        text, textevent = msg
+        text = (text or "").strip()
+        if not has_pronounceable_text(text):
+            logger.info("OmniTTS skip non-speech text: %r", text[:20])
+            return
+
+        # per-message overrides (from datainfo / avatar config)
+        tts_cfg = textevent.get("tts", {})
+        voice = tts_cfg.get("ref_file", self.voice)
+        # ref_text = tts_cfg.get("ref_text", self.ref_text)
+        language = tts_cfg.get("language", self.language)
+        speed = float(tts_cfg.get("speed", self.speed))
+        instructions = tts_cfg.get("instructions", self.instructions)
+        # model = tts_cfg.get("model", self.model)
+        task_type = tts_cfg.get("task_type", self.task_type)
+
+        # 冷却期内直接走兜底，避免每一句都先等一次失败。
+        if self._omni_down_until > time.time():
+            self._use_fallback(msg)
+            return
+
+        self._omni_failed = False
+        self._omni_spoke = False
+        self._omni_peak = 0.0
+        try:
+            self.stream_tts(
+                self._synthesize(
+                    text=text,
+                    voice=voice,
+                    language=language,
+                    speed=speed,
+                    instructions=instructions,
+                    task_type=task_type,
+                ),
+                msg,
+            )
+        except Exception:
+            # 解码/下游异常也要进兜底判定，不能把整句静音吞掉。
+            # 但网络层异常已经在 _synthesize 里被捕获置 _omni_failed，
+            # 生成器会正常收尾：这里不能把“网络失败后 stream_tts 已按
+            # 失败路径处理”再当成新异常重放，否则缓冲丢弃逻辑被跳过。
+            logger.exception("OmniTTS stream failed")
+            self._omni_failed = True
+
+        if (not self._omni_failed and not self._omni_spoke
+                and self.state == State.RUNNING):
+            # HTTP 200 但解不出可播帧（空 WAV/极短包）：当作失败走兜底，
+            # 否则用户侧就是“画面在动但没声”。
+            logger.error("OmniTTS produced no playable audio")
+            self._omni_failed = True
+
+        if not self._omni_failed:
+            # 主链已吐出帧。只有峰值非静音才清空旧错误；整段静音/全零填充
+            # 不当作成功播报（否则可能一直挂假红条/漏报静音）。
+            if tts_status.is_audible_peak(self._omni_peak):
+                tts_status.mark_ok()
+            else:
+                logger.warning("OmniTTS produced silent audio (peak=%.4f)", self._omni_peak)
+                tts_status.mark_error("语音只输出了静音")
+            return
+        # 服务失败后冷却 60s，期间不再让每句都付一次超时。
+        self._omni_down_until = time.time() + FAILOVER_COOLDOWN
+        if self.state != State.RUNNING:
+            return  # 已被打断，不再补播
+        if self._omni_spoke:
+            # 已经播了一部分：整句重放会变成“同一句说两遍”，只补 end。
+            logger.warning("OmniTTS failed mid-sentence; stop without replaying")
+            return
+        logger.warning("OmniTTS failed before any audio; switching to fallback")
+        self._use_fallback(msg)
+        # 兜底成功会由 kuntai 内部 mark_ok 清空；兜底也失败则保留错误，
+        # 由 runner.status 的 tts_error 在页面上显性化。
+        if tts_status.last_error() is None:
+            tts_status.mark_error("主语音与兜底全部失败，未播出音频")
+
+    def _use_fallback(self, msg: tuple[str, dict]):
+        try:
+            if self.fallback is None:
+                from .kuntai import KuntaiTTS
+                self.fallback = KuntaiTTS(self.opt, self.parent)
+                logger.warning("OmniTTS 不可用，已切到 kuntai 兜底链（150→商汤→Edge）")
+            # 兜底合成沿用当前打断状态：state=PAUSE 时不能再出声。
+            self.fallback.state = self.state
+            self.fallback.txt_to_audio(msg)
+        except Exception:
+            logger.exception("OmniTTS 兜底合成失败")
+
+    # ── API call ──────────────────────────────────────────────
+
+    def _synthesize(
+        self,
+        text: str,
+        voice: str,
+        language: str,
+        speed: float,
+        instructions: str,
+        task_type: str,
+    ) -> Iterator[bytes]:
+        """
+        Call POST /v1/audio/speech and yield raw PCM chunks.
+        """
+        url = f"{self.server_url}/v1/audio/speech"
+
+        body = {
+            "input": text,
+            "voice": voice,
+            "response_format": self.response_format,
+            "speed": speed,
+            "language": language,
+            "task_type": task_type,
+            "stream": True,
+            "stream_format": "audio",
+        }
+        if instructions:
+            body["instructions"] = instructions
+        if self.initial_frames > 0:
+            body["initial_codec_chunk_frames"] = self.initial_frames
+        # if ref_text:
+        #     body["ref_text"] = ref_text
+
+        start = time.perf_counter()
+        logger.info(f"OmniTTS POST {url} voice={voice} text={text[:60]}...")
+
+        res = None
+        try:
+            res = requests.post(
+                url,
+                json=body,
+                stream=True,
+                headers={"Content-Type": "application/json"},
+                # 旧值 timeout=120 让首包最多等两分钟；这里把连接和块间读取都限住，
+                # 超时立即走兜底而不是静默卡住 TTS 线程。
+                timeout=(CONNECT_TIMEOUT, READ_TIMEOUT),
+            )
+
+            if res.status_code != 200:
+                logger.error("OmniTTS server error: HTTP %s %s",
+                             res.status_code, res.text[:200])
+                self._omni_failed = True
+                return
+
+            first = True
+            got_audio = False
+            for chunk in res.iter_content(chunk_size=None):
+                if not chunk:
+                    continue
+                got_audio = True
+                if first:
+                    end = time.perf_counter()
+                    logger.info(f"OmniTTS first chunk latency: {end - start:.2f}s")
+                    first = False
+                if self.state != State.RUNNING:
+                    # 被打断：停止继续读远端流，尽快让下一句开始。
+                    logger.info("OmniTTS interrupted; stop reading stream")
+                    break
+                yield chunk
+            if not got_audio:
+                # HTTP 200 但零字节：不能当作“已经播完”，否则整句静音。
+                logger.error("OmniTTS returned no audio bytes")
+                self._omni_failed = True
+
+        except requests.exceptions.Timeout:
+            logger.error("OmniTTS request timeout (connect=%ss read=%ss)",
+                         CONNECT_TIMEOUT, READ_TIMEOUT)
+            self._omni_failed = True
+        except Exception:
+            logger.exception("OmniTTS synthesize error")
+            self._omni_failed = True
+        finally:
+            # stream=True 的响应必须显式关闭，否则提前返回/超时会漏连接。
+            if res is not None:
+                try:
+                    res.close()
+                except Exception:
+                    logger.debug("OmniTTS response close failed", exc_info=True)
+
+    # ========================== 流式音频处理 ==========================
+
+    def _buffering_enabled(self, text: str) -> bool:
+        """是否启用句内缓冲。OMNI_TTS_BUFFERED=0 或 prebuffer<=0 时走旧流式路径。"""
+        if not BUFFERED_MODE:
+            return False
+        if self.prebuffer_sec <= 0:
+            # 未配置预缓冲：保持旧“边收边喂”，不引入新的首声等待。
+            return False
+        if len(text) > MAX_INPUT_CHARS:
+            logger.warning(
+                "OmniTTS text too long (%d chars > %d); streaming instead "
+                "of full-sentence buffering", len(text), MAX_INPUT_CHARS,
+            )
+            return False
+        return True
+
+    @staticmethod
+    def _wav_header_rate(chunk: bytes) -> int | None:
+        """从 WAV 头解析采样率；头不完整时返回 None。"""
+        if len(chunk) < 28 or chunk[:4] != b"RIFF":
+            return None
+        try:
+            return int.from_bytes(chunk[24:28], "little")
+        except Exception:
+            return None
+
+    def _iter_pcm16k(self, audio_stream) -> Iterator[np.ndarray]:
+        """把网络字节流解码成 16k float32 样本块（每句独立状态）。
+
+        自动检测 WAV/PCM：首块若为 WAV 则用 soundfile 解码（允许流式截断），
+        否则按 int16 裸 PCM 处理；输出采样率与项目标准 16kHz 不同时重采样。
+        碎块先攒够 RESAMPLE_BLOCK 再重采样，避免块边界丢样本/改变时长。
+        """
+        src_pending = np.zeros(0, dtype=np.float32)  # 源采样率下待重采样的残块
+        pcm_carry = b""                               # 裸 PCM 奇数字节残块
+        wav_sr = None                                 # WAV 文件中的实际采样率
+        src_rate = self.src_sr
+        # 格式判定：HTTP 分包可能让首块不足 4 字节，WAV 头也可能被拆开。
+        # 先攒到能判定格式/WAV 头完整（含 data 标记）再解码，避免把半截头当 PCM。
+        header_pending = b""
+        wav_mode = None
+        wav_header_ready = False
+        wav_decoded = False
+
+        for chunk in audio_stream:
+            if chunk is None or len(chunk) == 0:
+                continue
+
+            if wav_mode is None or (wav_mode and not wav_decoded and not wav_header_ready):
+                header_pending += chunk
+                if wav_mode is None:
+                    if len(header_pending) < 4:
+                        continue  # 还不足以判断格式
+                    wav_mode = header_pending[:4] == b"RIFF"
+                    if not wav_mode:
+                        wav_header_ready = True
+                if wav_mode and not wav_header_ready:
+                    data_pos = header_pending.find(b"data")
+                    # 必须有 data 标记以及其后的 4 字节长度字段，soundfile 才能
+                    # 识别数据块（只收齐 "data" 四个字母会报 No 'data' chunk marker）。
+                    if data_pos >= 0 and len(header_pending) >= data_pos + 8:
+                        wav_header_ready = True
+                    elif len(header_pending) < 4096:
+                        continue  # WAV 头还没收全
+                    else:
+                        wav_header_ready = True
+                if not wav_header_ready:
+                    continue
+                chunk = header_pending
+                header_pending = b""
+
+            if wav_mode and not wav_decoded:
+                # WAV 格式（含文件头），用 soundfile 解码（允许流式截断）。
+                # 先定位 data 块起点，头块只把完整样本交出去；数据区里
+                # 未对齐的尾巴字节留给后续裸 PCM 路径，否则 sf.read 截断
+                # 半个样本 + pcm_carry 再补一个字节，会丢 1 样本且整体错位。
+                data_pos = chunk.find(b"data")
+                data_start = data_pos + 8 if data_pos >= 0 else len(chunk)
+                consumed = data_start
+                stream = np.zeros(0, dtype=np.float32)
+                audio_bytes = chunk[data_start:]
+                usable = len(audio_bytes) // 2 * 2
+                if usable:
+                    stream = (np.frombuffer(audio_bytes[:usable], dtype=np.int16)
+                              .astype(np.float32) / 32768.0)
+                    consumed = data_start + usable
+                wav_decoded = True
+                wav_sr = None
+                with io.BytesIO(chunk) as buf:
+                    try:
+                        _, wav_sr = sf.read(buf, dtype='float32', always_2d=False)
+                    except Exception:
+                        wav_sr = None
+                if not wav_sr:
+                    wav_sr = self._wav_header_rate(chunk) or self.src_sr
+                src_rate = wav_sr
+                # 头块尾部未成样本的字节交给后续裸 PCM 块。
+                pcm_carry = chunk[consumed:] if len(chunk) > consumed else b""
+                stream = stream if stream.ndim == 1 else stream[:, 0]
+                logger.info(f"OmniTTS: WAV decoded, sr={wav_sr}, "
+                            f"frames={len(stream)}")
+            else:
+                # 裸 PCM: int16 → float32（WAV 头之后的块也走这里）
+                raw = pcm_carry + chunk
+                if len(raw) % 2:
+                    pcm_carry = raw[-1:]
+                    raw = raw[:-1]
+                else:
+                    pcm_carry = b""
+                if not raw:
+                    continue
+                stream = (np.frombuffer(raw, dtype=np.int16)
+                            .astype(np.float32) / 32768.0)
+
+            if src_rate != self.sample_rate:
+                if src_pending.shape[0] == 0 and stream.shape[0] >= RESAMPLE_BLOCK:
+                    # 正常网络块：沿用原行为整块重采样，首包不额外等待。
+                    yield resampy.resample(
+                        x=stream, sr_orig=src_rate, sr_new=self.sample_rate
+                    )
+                else:
+                    # 碎块先攒够再重采样，避免块边界丢样本/改变时长。
+                    src_pending = np.concatenate([src_pending, stream])
+                    while src_pending.shape[0] >= RESAMPLE_BLOCK:
+                        block = src_pending[:RESAMPLE_BLOCK]
+                        src_pending = src_pending[RESAMPLE_BLOCK:]
+                        yield resampy.resample(
+                            x=block, sr_orig=src_rate, sr_new=self.sample_rate
+                        )
+                continue
+
+            yield stream
+
+        if src_pending.shape[0] >= 2:
+            yield resampy.resample(
+                x=src_pending, sr_orig=src_rate, sr_new=self.sample_rate
+            )
+
+    def stream_tts(self, audio_stream, msg: tuple[str, dict]):
+        """把 TTS 字节流按 20ms 帧推送给父级 avatar。
+
+        配置 omni_tts_prebuffer_sec>0 时先攒够该时长音频再连续送帧，之后
+        边收边喂：句内不会因常规网络供应抖动出现静音；服务持续慢于实时时
+        仍可能欠载（有限缓冲不是无限保障）。缓冲达到上限
+        （OMNI_TTS_BUFFER_MAX_SEC）或等待超时（OMNI_TTS_BUFFER_MAX_WAIT）
+        后转为边收边喂，内存与首声等待都有界。
+        prebuffer=0 / OMNI_TTS_BUFFERED=0 时保持旧的“每收到一块就喂”模式。
+        首声延迟、缓冲时长与总耗时每次都记日志，便于对比代价。
+        """
+        text, textevent = msg
+        t0 = time.perf_counter()
+        mode = "buffered" if self._buffering_enabled(text) else "stream"
+        writer = _FrameWriter(self, caption_text(text, textevent), textevent, t0, mode)
+        buf: list[np.ndarray] | None = [] if mode == "buffered" else None
+        buffered_samples = 0
+        cap_samples = int(BUFFER_MAX_SEC * self.sample_rate) if BUFFER_MAX_SEC > 0 else 0
+        # 预缓冲阈值（16k 样本数）：prebuffer_sec<=0 时不启用，保持原流式。
+        prebuffer_samples = int(self.prebuffer_sec * 16000) if self.prebuffer_sec > 0 else 0
+        deadline = t0 + BUFFER_MAX_WAIT if BUFFER_MAX_WAIT > 0 else float("inf")
+        prefill_sec = 0.0  # 首帧前已缓冲的音频时长（缓冲代价的可观测值）
+        interrupted = False
+
+        def flush_buffer(reason: str):
+            nonlocal buf, buffered_samples, prefill_sec
+            if not buf:
+                buf = None
+                return
+            samples = np.concatenate(buf) if len(buf) > 1 else buf[0]
+            buf = None
+            prefill_sec = buffered_samples / self.sample_rate
+            buffered_samples = 0
+            logger.info(
+                "OmniTTS buffer flush: audio=%.2fs, waited=%.2fs (%s)",
+                prefill_sec, time.perf_counter() - t0, reason,
+            )
+            writer.write(samples)
+
+        def log_done(note: str = ""):
+            logger.info(
+                "OmniTTS stream done: mode=%s, wall=%.2fs, first_sound=%s, "
+                "buffered=%.2fs, audio=%.2fs, frames=%d%s",
+                mode, time.perf_counter() - t0,
+                "none" if writer.first_at is None else f"{writer.first_at - t0:.2f}s",
+                prefill_sec, writer.audio_samples / self.sample_rate, writer.frames,
+                note,
+            )
+
+        try:
+            for block in self._iter_pcm16k(audio_stream):
+                if self.state != State.RUNNING:
+                    interrupted = True
+                    break
+                if buf is not None:
+                    buf.append(block)
+                    buffered_samples += block.shape[0]
+                    if prebuffer_samples and buffered_samples >= prebuffer_samples:
+                        # 攒够预缓冲时长即连续送帧，后续按流式追加。
+                        flush_buffer("prebuffer")
+                    elif cap_samples and buffered_samples >= cap_samples:
+                        # 超长句子：先喂已有缓冲，剩余边收边喂（可能再出现空档，
+                        # 但内存有界、不会为了一句把整场拖住）。
+                        flush_buffer("cap")
+                    elif time.perf_counter() >= deadline:
+                        flush_buffer("wait")
+                    continue
+                writer.write(block)
+        except Exception:
+            # 解码/生成器异常：已出声就不整句重播，剩下的缓冲先补出去再结束；
+            # 首声前失败则丢弃缓冲，交给上层既有兜底（此时没有已说过的音频）。
+            if writer.started:
+                logger.warning("OmniTTS decode failed mid-sentence; flush then end")
+                if buf is not None:
+                    flush_buffer("error")
+                writer.finish()
+                log_done(" (decode error)")
+                return
+            logger.warning("OmniTTS decode failed before first sound; fallback")
+            raise
+        if self.state != State.RUNNING:
+            interrupted = True
+        if interrupted:
+            # 打断：未播的缓冲直接丢弃；已出声的只补 end，不再补样本。
+            logger.info(
+                "OmniTTS interrupted; dropped %.2fs buffered audio",
+                buffered_samples / self.sample_rate,
+            )
+            if writer.started:
+                writer.finish()
+            return
+        if buf is not None:
+            if self._omni_failed and not writer.started:
+                # 首声前失败：缓冲不完整，丢弃后整句走既有兜底（无重播风险）。
+                logger.warning(
+                    "OmniTTS failed before first sound; dropped %.2fs buffer",
+                    buffered_samples / self.sample_rate,
+                )
+                buf = None
+            else:
+                flush_buffer("end")
+        writer.finish()
+        log_done()

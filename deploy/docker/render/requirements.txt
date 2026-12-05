@@ -1,0 +1,4 @@
+opencv-python-headless==5.1.0.95
+soundfile==0.14.0
+diffusers==0.41.0
+einops==0.8.2

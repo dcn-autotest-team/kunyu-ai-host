@@ -1,0 +1,67 @@
+# 鲲语一键部署包（Agent 客户端入口）
+
+> 目标：让 Agent 在一台 150 同构昇腾机器上，**一条命令检查、一条命令拉起**模型服务、权重挂载和镜像；不靠手工记端口。
+> 当前 150 现网仍是 **systemd + host 进程**，本包是“可搬走/可一键”的 Docker 目标；两套不能同时跑。
+
+## 目录
+
+```text
+deploy/
+├── agent/
+│   ├── deploy.sh          # 入口：preflight/init/up/down/status/verify/logs/backup/rollback/seed-voices
+│   └── contract.json      # Agent 可解析的命令/输出/退出码契约
+├── docker/
+│   ├── compose.yaml       # app + asr + render + tts + llm，profiles: core/full/tts/llm
+│   ├── .env.example       # 复制为 .env；不提交真实密钥
+│   ├── app/Dockerfile     # 应用镜像（WebRTC + host runner + TTS 编排）
+│   ├── render/Dockerfile  # NPU 渲染镜像（MuseTalk on 910B4）
+│   └── asr/Dockerfile     # SenseVoice CPU ASR
+├── models/
+│   ├── manifest.json      # 权重清单/来源/大小；不含 LLM 170GB
+│   └── export-current.sh  # 把当前 150 的权重整理成 KUNYU_MODELS_DIR
+├── images/
+│   ├── images.lock        # vllm-omni / vllm-ascend digest
+│   └── save-images.sh     # 离线导出镜像（约 57GB+）
+└── docs/                  # Agent 部署、运维 runbook、模型/镜像清单
+```
+
+## 快速开始（有 compose 的机器）
+
+```bash
+cd deploy/docker
+cp .env.example .env
+$EDITOR .env                 # 改 state/models/NPU/镜像
+
+cd ../..
+./deploy/agent/deploy.sh init
+MODE=copy bash deploy/models/export-current.sh /srv/kunyu/models
+# 或把别处打包好的 models 放到 /srv/kunyu/models；LLM 权重单独放 KUNYU_LLM_MODELS_DIR
+
+./deploy/agent/deploy.sh preflight --json
+./deploy/agent/deploy.sh up          # 默认 full；core 只起 app/asr/render
+./deploy/agent/deploy.sh verify
+./deploy/agent/deploy.sh seed-voices
+```
+
+离线预演细节见 `deploy/docs/AGENT-DEPLOY.md` §10–11；踩坑/证据/回滚见 `deploy/docs/PITFALLS.md`；另一台机器的搬运清单/时间见 `deploy/docs/PORTABLE-BUNDLE.md`。
+
+打开 `https://<host>:8010/host.html`（自签证书）。
+
+## 当前 150 的真实缺口（先看这里）
+
+- **Compose 已离线打包**：`deploy/bin/docker-compose-linux-aarch64`（v5.8.1，30MB），`install-compose.sh` 先复制本地二进制，不再现场下载；没有匹配架构才走 ghfast/ghproxy/GitHub。
+- **Python 依赖全部离线**：app/asr/render 的 cp311 wheelhouse 已放 `deploy/docker/*/wheels`（168/36/72MB），Dockerfile 用 `--no-index` 构建，不访问 PyPI。
+- **`docker compose config` 通过**；`preflight` 现在 `missing=[]`。但 `full up` 未跑（端口/NPU 被现网占用）。
+- **150 现网端口被 systemd/老容器占着**：8010/18800/18830/8002/18010。`up` 前必须先停旧栈；不要两套同时跑。
+- **权重不在镜像里**：MuseTalk 3.6GB、ASR 1.1GB、TTS 4.3GB、LLM 约 75GB（总目录 170GB），必须挂载；`export-current.sh` 只整理布局，不下载。
+- **render 容器已实跑（卡 7 蓝绿）**：`kunyu-render:demo` 24.8GB；load 10.6s，首次 34.7s（CANN 编译），warm 10.56s→3.2s；必须挂可写 `kernel_meta`，首次用 `prewarm-render`。现网卡 6 仍是 host systemd，未切换。
+- **app 镜像已构建**：`kunyu-app:demo` 25.7GB（本地 `vllm-omni` base + wheelhouse）；`Dockerfile.cpu` 的小基础路径受 Docker Hub 网络限制，未验证。
+
+## 为什么权重不烘进镜像
+
+镜像只装运行时；模型权重单独挂载：
+- 换模型/音色不用重建镜像；
+- 170GB LLM 权重不会被复制进镜像层；
+- Agent 可以先 `preflight` 报缺哪个文件，而不是拉一个 30GB 镜像后才发现缺权重。
+
+详见 `deploy/docs/MODEL-IMAGE-MANIFEST.md`。

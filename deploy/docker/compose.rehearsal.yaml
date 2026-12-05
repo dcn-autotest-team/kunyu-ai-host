@@ -1,0 +1,76 @@
+# 蓝绿/预演专用：只起 app + asr，不抢现网 8010/18800/18830 和 NPU 卡。
+# render 仍用 host 18830；TTS/LLM 仍用 host 8002/18010。
+# 用法：cd deploy/docker && docker compose -f compose.rehearsal.yaml up -d --build
+name: kunyu-rehearsal
+
+services:
+  asr:
+    image: ${ASR_IMAGE:-kunyu-asr:rehearsal}
+    build:
+      context: ../..
+      dockerfile: deploy/docker/asr/Dockerfile.rehearsal
+    container_name: kunyu-asr-rehearsal
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      ASR_HOST: 0.0.0.0
+      ASR_PORT: "18000"
+      ASR_LANG: zh
+      ASR_MODEL_DIR: /models/sensevoice
+    volumes:
+      - /srv/kunyu/models/asr:/models:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18000/healthz', timeout=5).read(1)"]
+      interval: 10s
+      timeout: 6s
+      retries: 12
+      start_period: 20s
+
+  app:
+    image: ${APP_IMAGE:-kunyu-app:rehearsal}
+    build:
+      context: ../..
+      dockerfile: deploy/docker/app/Dockerfile.rehearsal
+    container_name: kunyu-app-rehearsal
+    network_mode: host
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      TORCH_DEVICE_BACKEND_AUTOLOAD: "0"
+      HOST_SERVER_URL: https://127.0.0.1:18001
+      HOST_ASR_BACKEND: kuntai
+      HOST_ASR_URL: http://127.0.0.1:18000
+      MAGPIE_BASE_URL: http://127.0.0.1:18010/v1
+      HOST_LLM_MODEL: qwen35b
+      LLM_DISABLE_THINKING: "1"
+      REMOTE_RENDER_FIRST_CHUNK_SEC: "2.1"
+      REMOTE_RENDER_CHUNK_SEC: "2.4"
+      REMOTE_RENDER_SENTENCE_MAX_SEC: "12"
+    volumes:
+      - /srv/kunyu-rehearsal/config.yaml:/app/config.yaml:ro
+      - /srv/kunyu/certs:/app/certs:ro
+      - /srv/kunyu/data:/app/data
+      - /srv/kunyu/meeting_host:/app/meeting_host
+      - /srv/kunyu/models/render/avatar_a36:/app/data/avatars/a36:ro
+    command:
+      - python
+      - app.py
+      - --transport
+      - webrtc
+      - --model
+      - remote_m150
+      - --avatar_id
+      - a36
+      - --listenport
+      - "18001"
+      - --config
+      - config.yaml
+    depends_on:
+      asr:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import ssl,urllib.request; ctx=ssl._create_unverified_context(); urllib.request.urlopen('https://127.0.0.1:18001/api/host/status', context=ctx, timeout=5).read(1)"]
+      interval: 10s
+      timeout: 8s
+      retries: 12
+      start_period: 20s

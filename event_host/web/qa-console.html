@@ -1,0 +1,1761 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#D7001B">
+<title>观众问答 · 操作台 | 鲲语 AI 主持</title>
+<link rel="icon" href="/assets/kutai-logo.png">
+<style>
+    /* 品牌红白灰：与 event_host/web/console.html、/assets/brand.css 同一套色值 */
+    :root {
+        --red: #D7001B;
+        --red-dark: #B00016;
+        --red-50: #FEF2F2;
+        --red-100: #FCE7E7;
+        --red-line: #F3C4C8;
+        --ink: #18181B;
+        --zinc-700: #3F3F46;
+        --zinc-500: #71717A;
+        --zinc-400: #A1A1AA;
+        --zinc-300: #D4D4D8;
+        --line: #E4E4E7;
+        --line-soft: #F4F4F5;
+        --bg: #FAFAFA;
+        --card: #FFFFFF;
+        --green: #15803D;
+        --green-50: #F0FDF4;
+        --green-line: #BBF7D0;
+        --amber: #B45309;
+        --amber-50: #FFFBEB;
+        --amber-line: #FDE68A;
+        --radius: 12px;
+        --shadow: 0 12px 30px -22px rgba(24, 24, 27, .24);
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body { min-width: 0; max-width: 100%; }
+
+    body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+        font-size: 13px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+        overflow-x: hidden;
+    }
+    button, input, select, textarea { font: inherit; }
+    button { color: inherit; cursor: pointer; }
+    a { color: inherit; }
+    [disabled] { cursor: not-allowed; }
+
+    .topline { height: 3px; background: var(--red); }
+    .wrap { width: 100%; max-width: 1120px; margin: 0 auto; padding: 0 16px; }
+    @media (min-width: 900px) { .wrap { padding: 0 24px; } }
+
+    /* ── 页头 ─────────────────────────────────────────────── */
+    .app-header { background: #FFFFFF; border-bottom: 1px solid var(--line); }
+    .header-row {
+        display: flex; align-items: center; justify-content: space-between;
+        flex-wrap: wrap; gap: 10px 18px; padding: 12px 0 10px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; text-decoration: none; }
+    .brand img { height: 32px; width: auto; display: block; flex: 0 0 auto; }
+    .brand-divider { width: 1px; height: 30px; background: var(--line); flex: 0 0 auto; }
+    .brand-text { display: flex; flex-direction: column; min-width: 0; }
+    .brand-eyebrow {
+        font-size: 9.5px; line-height: 1.2; letter-spacing: .15em;
+        color: var(--zinc-500); font-weight: 650; text-transform: uppercase;
+    }
+    .brand-title { font-size: 18px; line-height: 1.25; font-weight: 700; letter-spacing: -.02em; }
+    .brand-sub { font-size: 10.5px; color: var(--zinc-500); line-height: 1.3; }
+
+    .hdr-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; min-width: 0; }
+    .pack-pick { display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .pack-label { font-size: 11px; color: var(--zinc-500); font-weight: 650; flex: 0 0 auto; }
+    .pack-select {
+        height: 34px; min-width: 170px; max-width: 260px;
+        padding: 0 28px 0 9px;
+        border: 1px solid var(--line); border-radius: 8px;
+        background: #FFFFFF; color: var(--ink); font-size: 12px;
+        outline: none; cursor: pointer;
+    }
+    .pack-select:focus { border-color: var(--red); box-shadow: 0 0 0 3px rgba(215, 0, 27, .10); }
+    .pack-select:disabled { color: var(--zinc-400); }
+
+    .conn-pill {
+        display: inline-flex; align-items: center; gap: 6px;
+        height: 28px; padding: 0 9px; flex: 0 0 auto;
+        border: 1px solid var(--line); border-radius: 999px;
+        background: #FFFFFF; color: var(--zinc-500);
+        font-size: 11px; white-space: nowrap;
+    }
+    .conn-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--zinc-400); flex: 0 0 auto; }
+    .conn-pill.is-on { border-color: var(--red-100); background: var(--red-50); color: var(--red-dark); }
+    .conn-pill.is-on .conn-dot { background: var(--red); }
+    .conn-pill.is-bad { border-color: var(--red-line); background: var(--red-50); color: var(--red-dark); font-weight: 650; }
+    .conn-pill.is-warn { border-color: var(--amber-line); background: var(--amber-50); color: var(--amber); }
+    .conn-pill.is-warn .conn-dot { background: var(--amber); }
+
+    /* ── 事件信息 / 计数 ───────────────────────────────────── */
+    .event-row {
+        display: flex; align-items: flex-end; justify-content: space-between;
+        flex-wrap: wrap; gap: 8px 20px; padding: 0 0 14px;
+    }
+    .event-info { min-width: 0; }
+    .event-title {
+        margin: 0; font-size: 22px; line-height: 1.3; font-weight: 700;
+        letter-spacing: -.02em; overflow-wrap: anywhere;
+    }
+    .event-meta {
+        margin: 3px 0 0; color: var(--zinc-500); font-size: 11.5px;
+        overflow-wrap: anywhere;
+    }
+    .event-meta:empty { display: none; }
+
+    .counts { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+    .count-chip {
+        display: inline-flex; align-items: baseline; gap: 6px;
+        height: 30px; padding: 0 10px; border-radius: 8px;
+        border: 1px solid var(--line); background: #FFFFFF;
+        color: var(--zinc-700); font-size: 11.5px; white-space: nowrap;
+    }
+    .count-chip b { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+    .count-chip.is-pending { border-color: var(--red-line); background: var(--red-50); color: var(--red-dark); }
+    .count-chip.is-pending b { color: var(--red); }
+    .count-chip.is-approved { border-color: var(--green-line); background: var(--green-50); color: var(--green); }
+    .count-chip.is-answered { border-color: var(--line); background: var(--line-soft); color: var(--zinc-700); }
+    .count-chip.is-rejected { color: var(--zinc-500); }
+    .count-chip.is-total { border-style: dashed; color: var(--zinc-500); }
+    .count-chip.is-total b { color: var(--zinc-700); font-size: 13px; }
+
+    .quick-links { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 0 0 12px; }
+    .quick-link {
+        display: inline-flex; align-items: center; height: 28px; padding: 0 10px;
+        border: 1px solid var(--line); border-radius: 7px;
+        background: #FFFFFF; color: var(--zinc-700);
+        font-size: 11.5px; text-decoration: none; white-space: nowrap;
+    }
+    .quick-link:hover { border-color: var(--red-line); color: var(--red-dark); background: var(--red-50); }
+
+    /* ── 令牌 ─────────────────────────────────────────────── */
+    .token-panel { border-top: 1px solid var(--line-soft); }
+    .token-summary {
+        display: flex; align-items: center; gap: 7px;
+        padding: 8px 0 9px; cursor: pointer; list-style: none;
+        font-size: 11.5px; color: var(--zinc-500); user-select: none;
+    }
+    .token-summary::-webkit-details-marker { display: none; }
+    .token-summary::before {
+        content: "▸"; color: var(--zinc-400); font-size: 10px; line-height: 1;
+        transition: transform .15s ease;
+    }
+    .token-panel[open] .token-summary::before { transform: rotate(90deg); }
+    .token-summary strong { color: var(--zinc-700); font-weight: 650; }
+    .token-state { color: var(--zinc-500); }
+    .token-body {
+        display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+        padding: 0 0 11px;
+    }
+    .token-input {
+        flex: 1 1 220px; max-width: 340px; height: 32px;
+        padding: 0 10px; border: 1px solid var(--line); border-radius: 8px;
+        background: #FFFFFF; font-size: 12px; outline: none;
+    }
+    .token-input:focus { border-color: var(--red); box-shadow: 0 0 0 3px rgba(215, 0, 27, .10); }
+    .token-hint { flex: 1 1 100%; margin: 0; font-size: 10.5px; color: var(--zinc-500); }
+
+    /* ── 通用按钮 ─────────────────────────────────────────── */
+    .btn-act {
+        display: inline-flex; align-items: center; justify-content: center;
+        height: 30px; padding: 0 10px; border-radius: 7px;
+        border: 1px solid var(--line); background: #FFFFFF;
+        color: var(--zinc-700); font-size: 11.5px; font-weight: 550;
+        white-space: nowrap; transition: border-color .14s ease, background .14s ease, color .14s ease;
+    }
+    .btn-act:hover:not(:disabled) { border-color: var(--zinc-300); background: var(--line-soft); }
+    .btn-act:disabled { opacity: .42; }
+    .btn-act.is-approve { color: var(--green); border-color: var(--green-line); }
+    .btn-act.is-approve:hover:not(:disabled) { background: var(--green-50); }
+    .btn-act.is-reject { color: var(--red-dark); border-color: var(--red-line); }
+    .btn-act.is-reject:hover:not(:disabled) { background: var(--red-50); }
+    .btn-act.is-primary { background: var(--red); border-color: var(--red); color: #FFFFFF; font-weight: 650; }
+    .btn-act.is-primary:hover:not(:disabled) { background: var(--red-dark); border-color: var(--red-dark); }
+    .btn-act.is-outline { color: var(--red-dark); border-color: var(--red-line); background: #FFFFFF; font-weight: 650; }
+    .btn-act.is-outline:hover:not(:disabled) { background: var(--red-50); }
+    .btn-act.is-speak { background: var(--ink); border-color: var(--ink); color: #FFFFFF; font-weight: 650; }
+    .btn-act.is-speak:hover:not(:disabled) { background: #000000; border-color: #000000; }
+    .btn-mini {
+        height: 30px; padding: 0 10px; border-radius: 7px;
+        border: 1px solid var(--line); background: #FFFFFF;
+        color: var(--zinc-700); font-size: 11.5px; white-space: nowrap;
+    }
+    .btn-mini:hover { border-color: var(--red-line); color: var(--red-dark); }
+
+    /* ── 提示条 ───────────────────────────────────────────── */
+    main { padding: 14px 0 30px; }
+
+    .banner {
+        display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+        padding: 9px 12px; margin-bottom: 12px;
+        border: 1px solid var(--line); border-radius: 10px;
+        background: #FFFFFF; color: var(--zinc-700);
+        font-size: 12px; line-height: 1.55;
+    }
+    .banner.is-live { border-color: var(--red-100); background: var(--red-50); color: var(--red-dark); }
+    .banner.is-warn { border-color: var(--amber-line); background: var(--amber-50); color: var(--amber); }
+    .banner.is-bad { border-color: var(--red-line); background: var(--red-50); color: var(--red-dark); }
+    .banner a { color: inherit; font-weight: 650; text-decoration: underline; text-underline-offset: 2px; }
+
+    .notice {
+        margin-bottom: 12px; padding: 9px 12px;
+        border: 1px solid var(--line); border-radius: 10px;
+        background: #FFFFFF; color: var(--zinc-700);
+        font-size: 12px; line-height: 1.55; cursor: pointer;
+        overflow-wrap: anywhere;
+    }
+    .notice.is-ok { border-color: var(--green-line); background: var(--green-50); color: var(--green); }
+    .notice.is-warn { border-color: var(--amber-line); background: var(--amber-50); color: var(--amber); }
+    .notice.is-bad { border-color: var(--red-line); background: var(--red-50); color: var(--red-dark); }
+
+    /* ── 过滤 / 列表工具栏 ─────────────────────────────────── */
+    .toolbar {
+        display: flex; align-items: center; justify-content: space-between;
+        flex-wrap: wrap; gap: 8px 14px; margin-bottom: 10px;
+    }
+    .filters { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+    .filter {
+        display: inline-flex; align-items: baseline; gap: 5px;
+        height: 30px; padding: 0 10px; border-radius: 999px;
+        border: 1px solid transparent; background: transparent;
+        color: var(--zinc-500); font-size: 11.5px; white-space: nowrap;
+    }
+    .filter:hover { color: var(--zinc-700); background: var(--line-soft); }
+    .filter.is-active { background: var(--ink); border-color: var(--ink); color: #FFFFFF; font-weight: 650; }
+    .filter .fcount { font-size: 10.5px; opacity: .8; font-variant-numeric: tabular-nums; }
+    .toolbar-right { display: flex; align-items: center; gap: 7px; }
+
+    .list-warning {
+        margin: 0 0 10px; padding: 8px 11px;
+        border: 1px solid var(--amber-line); border-radius: 8px;
+        background: var(--amber-50); color: var(--amber);
+        font-size: 11.5px; line-height: 1.55; overflow-wrap: anywhere;
+    }
+
+    /* ── 问题卡片 ─────────────────────────────────────────── */
+    .list { display: flex; flex-direction: column; gap: 10px; }
+
+    .q-card {
+        background: var(--card); border: 1px solid var(--line);
+        border-left: 3px solid var(--zinc-300);
+        border-radius: var(--radius); box-shadow: var(--shadow);
+        padding: 12px 14px;
+    }
+    .q-card.status-pending { border-left-color: var(--red); }
+    .q-card.status-approved { border-left-color: var(--green); }
+    .q-card.status-answered { border-left-color: var(--zinc-500); }
+    .q-card.status-rejected { border-left-color: var(--zinc-300); opacity: .86; }
+
+    .q-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 9px; }
+    .status-tag {
+        display: inline-flex; align-items: center; height: 20px; padding: 0 7px;
+        border-radius: 999px; border: 1px solid var(--line);
+        background: var(--line-soft); color: var(--zinc-700);
+        font-size: 10.5px; font-weight: 650; white-space: nowrap;
+    }
+    .status-tag.is-pending { border-color: var(--red-line); background: var(--red-50); color: var(--red-dark); }
+    .status-tag.is-approved { border-color: var(--green-line); background: var(--green-50); color: var(--green); }
+    .status-tag.is-answered { border-color: var(--line); background: var(--line-soft); color: var(--zinc-700); }
+    .status-tag.is-rejected { border-color: var(--line); background: #FFFFFF; color: var(--zinc-500); }
+    .q-name { font-size: 12px; font-weight: 650; color: var(--ink); overflow-wrap: anywhere; }
+    .q-time, .q-id { font-size: 10.5px; color: var(--zinc-500); font-variant-numeric: tabular-nums; }
+    .q-id { margin-left: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+    .q-text {
+        margin: 8px 0 0; font-size: 14px; line-height: 1.6; color: var(--ink);
+        white-space: pre-wrap; overflow-wrap: anywhere;
+    }
+
+    .q-answer {
+        margin-top: 10px; padding: 9px 11px;
+        border: 1px solid var(--line); border-radius: 9px;
+        background: var(--line-soft);
+    }
+    .q-answer-label { font-size: 10.5px; font-weight: 650; color: var(--zinc-500); margin-bottom: 4px; }
+    .q-answer-text {
+        margin: 0; font-size: 12.5px; line-height: 1.65; color: var(--zinc-700);
+        white-space: pre-wrap; overflow-wrap: anywhere;
+    }
+
+    .cites { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+    .cite { font-size: 10.5px; color: var(--zinc-500); line-height: 1.45; overflow-wrap: anywhere; }
+    .cite::before { content: "· "; color: var(--zinc-400); }
+
+    .q-actions {
+        display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+        margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line-soft);
+    }
+    .q-actions .spacer { flex: 1 1 8px; }
+
+    .q-editor {
+        margin-top: 10px; padding: 10px 11px;
+        border: 1px solid var(--red-line); border-radius: 10px;
+        background: var(--red-50);
+    }
+    .q-editor-label {
+        display: flex; align-items: baseline; justify-content: space-between;
+        gap: 8px; margin-bottom: 6px;
+        font-size: 10.5px; font-weight: 650; color: var(--red-dark);
+    }
+    .q-editor-hint { font-weight: 500; color: var(--zinc-500); }
+    .q-editor-text {
+        width: 100%; min-height: 88px; resize: vertical;
+        padding: 9px 10px; border: 1px solid var(--red-line); border-radius: 8px;
+        background: #FFFFFF; color: var(--ink); font-size: 13px; line-height: 1.6;
+        outline: none;
+    }
+    .q-editor-text:focus { border-color: var(--red); box-shadow: 0 0 0 3px rgba(215, 0, 27, .10); }
+    .q-editor-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .q-editor-note { flex: 1 1 100%; margin: 0; font-size: 10.5px; color: var(--zinc-500); }
+
+    .empty-state {
+        padding: 40px 18px; text-align: center;
+        border: 1px dashed var(--line); border-radius: var(--radius);
+        background: #FFFFFF; color: var(--zinc-500);
+    }
+    .empty-title { margin: 0 0 4px; font-size: 14px; font-weight: 650; color: var(--zinc-700); }
+    .empty-text { margin: 0; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+
+    footer {
+        padding: 4px 16px 26px; text-align: center;
+        color: var(--zinc-400); font-size: 10.5px; line-height: 1.6;
+    }
+    footer strong { color: var(--zinc-500); font-weight: 650; }
+</style>
+<link rel="stylesheet" href="/assets/brand.css">
+</head>
+<body>
+<div class="topline"></div>
+
+<header class="app-header">
+    <div class="wrap header-row">
+        <a class="brand" href="/" aria-label="神州鲲泰">
+            <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
+            <span class="brand-divider"></span>
+            <span class="brand-text">
+                <span class="brand-eyebrow">KUNYU AI HOST · Q&amp;A</span>
+                <span class="brand-title">观众问答 · 操作台</span>
+                <span class="brand-sub">审核、生成回答、播报</span>
+            </span>
+        </a>
+        <div class="hdr-tools">
+            <label class="pack-pick" for="packSelect">
+                <span class="pack-label">事件包</span>
+                <select class="pack-select" id="packSelect" aria-label="选择事件包">
+                    <option value="">加载中…</option>
+                </select>
+            </label>
+            <span class="conn-pill" id="meetingPill">
+                <span class="conn-dot"></span><span id="meetingPillText">会议状态</span>
+            </span>
+            <span class="conn-pill" id="connPill">
+                <span class="conn-dot"></span><span id="connPillText">连接中…</span>
+            </span>
+        </div>
+    </div>
+
+    <div class="wrap event-row">
+        <div class="event-info">
+            <h1 class="event-title" id="eventTitle">未选择事件包</h1>
+            <p class="event-meta" id="eventMeta"></p>
+        </div>
+        <div class="counts" aria-label="问答计数">
+            <span class="count-chip is-pending">待处理 <b id="countPending">0</b></span>
+            <span class="count-chip is-approved">已通过 <b id="countApproved">0</b></span>
+            <span class="count-chip is-answered">已回答 <b id="countAnswered">0</b></span>
+            <span class="count-chip is-rejected">已拒绝 <b id="countRejected">0</b></span>
+            <span class="count-chip is-total">总计 <b id="countTotal">0</b></span>
+        </div>
+    </div>
+
+    <div class="wrap quick-links">
+        <a class="quick-link" id="linkAudience" href="/event/qa.html" target="_blank" rel="noopener">观众提问页</a>
+        <a class="quick-link" id="linkConsole" href="/event/console.html">大会控制台</a>
+        <a class="quick-link" id="linkRundown" href="/event/rundown.html">流程单</a>
+        <a class="quick-link" id="linkHost" href="/host.html" target="_blank" rel="noopener">投影页 host.html</a>
+    </div>
+
+    <div class="wrap">
+        <details class="token-panel" id="tokenPanel">
+            <summary class="token-summary">
+                <strong>控制令牌</strong>
+                <span>EVENT_CONTROL_TOKEN（可选）</span>
+                <span class="token-state" id="tokenState">未填写</span>
+            </summary>
+            <div class="token-body">
+                <input class="token-input" id="tokenInput" type="password"
+                       autocomplete="off" placeholder="服务端未启用鉴权时可留空">
+                <button class="btn-mini" id="tokenSave" type="button">保存令牌</button>
+                <button class="btn-mini" id="tokenClear" type="button">清除</button>
+                <p class="token-hint">
+                    令牌只保存在本机浏览器（localStorage 键 kunyu_event_token_v1），
+                    所有操作者请求都会带 X-Event-Token；不会写入服务端日志。
+                </p>
+            </div>
+        </details>
+    </div>
+</header>
+
+<main class="wrap">
+    <section class="banner" id="banner" aria-live="polite">
+        <span id="bannerText">正在加载大会信息…</span>
+    </section>
+
+    <div class="notice" id="notice" role="status" aria-live="polite" hidden></div>
+
+    <div class="toolbar">
+        <div class="filters" id="filters" role="group" aria-label="按状态筛选">
+            <button class="filter is-active" type="button" data-filter="all">全部 <span class="fcount" id="filterAll">0</span></button>
+            <button class="filter" type="button" data-filter="pending">待处理 <span class="fcount" id="filterPending">0</span></button>
+            <button class="filter" type="button" data-filter="approved">已通过 <span class="fcount" id="filterApproved">0</span></button>
+            <button class="filter" type="button" data-filter="answered">已回答 <span class="fcount" id="filterAnswered">0</span></button>
+            <button class="filter" type="button" data-filter="rejected">已拒绝 <span class="fcount" id="filterRejected">0</span></button>
+        </div>
+        <div class="toolbar-right">
+            <button class="btn-act" id="refreshBtn" type="button">刷新</button>
+            <button class="btn-act is-outline" id="exportBtn" type="button">导出 Markdown</button>
+        </div>
+    </div>
+
+    <p class="list-warning" id="listWarning" hidden></p>
+
+    <div class="list" id="list"></div>
+
+    <div class="empty-state" id="emptyState" hidden>
+        <p class="empty-title">暂无观众提问</p>
+        <p class="empty-text" id="emptyText">把观众提问页的二维码投到大屏，提问会实时出现在这里。</p>
+    </div>
+</main>
+
+<footer>
+    <strong>鲲语 AI 主持</strong> · 神州鲲泰 FDE<br>
+    操作台每 3 秒自动同步；不会创建 WebRTC 连接，也不会启动或接管会议。
+</footer>
+
+<script>
+(function () {
+    "use strict";
+
+    var TOKEN_KEY = "kunyu_event_token_v1";
+    var PACK_KEY = "kunyu_qa_console_pack_v1";
+    var POLL_MS = 3000;
+    var MAX_ANSWER = 2000;
+
+    var STATUS_LABEL = {
+        pending: "待处理",
+        approved: "已通过",
+        answered: "已回答",
+        rejected: "已拒绝"
+    };
+    var STATE_LABEL = {
+        idle: "未开始",
+        discussing: "进行中",
+        closing: "收尾中",
+        closed: "已结束"
+    };
+
+    var el = {
+        packSelect: document.getElementById("packSelect"),
+        meetingPill: document.getElementById("meetingPill"),
+        meetingPillText: document.getElementById("meetingPillText"),
+        connPill: document.getElementById("connPill"),
+        connPillText: document.getElementById("connPillText"),
+        eventTitle: document.getElementById("eventTitle"),
+        eventMeta: document.getElementById("eventMeta"),
+        countPending: document.getElementById("countPending"),
+        countApproved: document.getElementById("countApproved"),
+        countAnswered: document.getElementById("countAnswered"),
+        countRejected: document.getElementById("countRejected"),
+        countTotal: document.getElementById("countTotal"),
+        filterAll: document.getElementById("filterAll"),
+        filterPending: document.getElementById("filterPending"),
+        filterApproved: document.getElementById("filterApproved"),
+        filterAnswered: document.getElementById("filterAnswered"),
+        filterRejected: document.getElementById("filterRejected"),
+        filters: document.getElementById("filters"),
+        linkAudience: document.getElementById("linkAudience"),
+        linkConsole: document.getElementById("linkConsole"),
+        linkRundown: document.getElementById("linkRundown"),
+        linkHost: document.getElementById("linkHost"),
+        tokenPanel: document.getElementById("tokenPanel"),
+        tokenInput: document.getElementById("tokenInput"),
+        tokenState: document.getElementById("tokenState"),
+        tokenSave: document.getElementById("tokenSave"),
+        tokenClear: document.getElementById("tokenClear"),
+        banner: document.getElementById("banner"),
+        bannerText: document.getElementById("bannerText"),
+        notice: document.getElementById("notice"),
+        listWarning: document.getElementById("listWarning"),
+        list: document.getElementById("list"),
+        emptyState: document.getElementById("emptyState"),
+        emptyText: document.getElementById("emptyText"),
+        refreshBtn: document.getElementById("refreshBtn"),
+        exportBtn: document.getElementById("exportBtn")
+    };
+
+    var params = new URLSearchParams(window.location.search);
+
+    var state = {
+        packs: [],
+        packId: "",
+        pack: null,
+        live: null,
+        questions: [],
+        counts: { pending: 0, approved: 0, answered: 0, rejected: 0, total: 0 },
+        filter: "all",
+        drafts: {},
+        editorId: null,
+        action: null,
+        token: readStorage(TOKEN_KEY),
+        offline: false,
+        authError: false,
+        packMissing: false,
+        listWarning: "",
+        pollTimer: null,
+        noticeTimer: null,
+        lastSignature: "",
+        started: false
+    };
+
+    // ── 基础工具 ─────────────────────────────────────────────
+    function pad2(value) {
+        return value < 10 ? "0" + value : String(value);
+    }
+
+    function readStorage(key) {
+        try {
+            return localStorage.getItem(key) || "";
+        } catch (err) {
+            return "";
+        }
+    }
+
+    function writeStorage(key, value) {
+        try {
+            if (value) {
+                localStorage.setItem(key, value);
+            } else {
+                localStorage.removeItem(key);
+            }
+        } catch (err) {
+            // 隐私模式/禁用存储：只影响记忆，不影响本次操作
+        }
+    }
+
+    function setText(node, value) {
+        if (node) {
+            node.textContent = value == null ? "" : String(value);
+        }
+    }
+
+    function show(node, visible) {
+        if (node) {
+            node.hidden = !visible;
+        }
+    }
+
+    function node(tag, className, text) {
+        var created = document.createElement(tag);
+        if (className) {
+            created.className = className;
+        }
+        if (text != null) {
+            created.textContent = String(text);
+        }
+        return created;
+    }
+
+    function shortText(value, limit) {
+        var text = String(value || "").replace(/\s+/g, " ").trim();
+        return text.length > limit ? text.slice(0, limit) + "…" : text;
+    }
+
+    function parseTime(value) {
+        if (!value) {
+            return null;
+        }
+        var date = new Date(value);
+        return isNaN(date.getTime()) ? null : date;
+    }
+
+    function formatTime(value) {
+        var date = parseTime(value);
+        if (!date) {
+            return String(value || "");
+        }
+        var now = new Date();
+        var sameDay = date.getFullYear() === now.getFullYear()
+            && date.getMonth() === now.getMonth()
+            && date.getDate() === now.getDate();
+        var prefix = sameDay ? "" : pad2(date.getMonth() + 1) + "-" + pad2(date.getDate()) + " ";
+        return prefix + pad2(date.getHours()) + ":" + pad2(date.getMinutes()) + ":" + pad2(date.getSeconds());
+    }
+
+    function formatRemaining(seconds) {
+        if (typeof seconds !== "number" || !isFinite(seconds)) {
+            return "";
+        }
+        if (seconds < 0) {
+            return "已超时 " + Math.max(1, Math.round(-seconds / 60)) + " 分钟";
+        }
+        var minutes = Math.floor(seconds / 60);
+        return "剩余 " + minutes + ":" + pad2(Math.floor(seconds % 60));
+    }
+
+    function meetingState() {
+        return state.live && typeof state.live === "object"
+            ? String(state.live.state || "")
+            : "";
+    }
+
+    function liveAvailable() {
+        return !!(state.live && state.live.available === true);
+    }
+
+    function canOperate() {
+        return liveAvailable()
+            && meetingState() === "discussing"
+            && !state.offline
+            && !state.authError
+            && !state.packMissing;
+    }
+
+    function blockReason() {
+        if (state.offline) {
+            return "控制台与 150 失联，正在自动重试。";
+        }
+        if (state.authError) {
+            return "控制令牌校验失败，请在上方填写正确的 EVENT_CONTROL_TOKEN。";
+        }
+        if (state.packMissing) {
+            return "事件包不存在或已被删除。";
+        }
+        if (!liveAvailable()) {
+            return "请先在 host.html 开始会议。";
+        }
+        var current = meetingState();
+        if (current === "discussing") {
+            return "";
+        }
+        if (current === "closing") {
+            return "会议正在收尾，问答播报已暂停。";
+        }
+        return "请先在 host.html 开始会议。";
+    }
+
+    // ── 网络 ─────────────────────────────────────────────────
+    function requestJson(url, options) {
+        var opts = options || {};
+        var controller = new AbortController();
+        var timeout = typeof opts.timeout === "number" ? opts.timeout : 10000;
+        var timer = setTimeout(function () { controller.abort(); }, timeout);
+        var headers = { "Accept": "application/json" };
+        if (state.token) {
+            headers["X-Event-Token"] = state.token;
+        }
+        var fetchOptions = {
+            method: opts.method || "GET",
+            cache: "no-store",
+            credentials: "same-origin",
+            signal: controller.signal,
+            headers: headers
+        };
+        if (opts.body !== undefined) {
+            headers["Content-Type"] = "application/json";
+            fetchOptions.body = JSON.stringify(opts.body);
+        }
+
+        return fetch(url, fetchOptions).then(function (response) {
+            return response.text().then(function (text) {
+                var body = null;
+                if (text) {
+                    try { body = JSON.parse(text); } catch (parseErr) { body = null; }
+                }
+                var failed = !response.ok
+                    || (body && typeof body.code !== "undefined"
+                        && body.code !== 0 && body.code !== "0");
+                if (failed) {
+                    var error = new Error(
+                        (body && (body.message || body.msg))
+                        || ("请求失败（HTTP " + response.status + "）")
+                    );
+                    error.status = response.status;
+                    error.code = body && body.code;
+                    throw error;
+                }
+                if (!body || typeof body !== "object") {
+                    var shapeError = new Error("接口响应格式异常");
+                    shapeError.status = response.status;
+                    throw shapeError;
+                }
+                return body;
+            });
+        }).catch(function (err) {
+            if (err && err.name === "AbortError") {
+                var timeoutError = new Error("请求超时");
+                timeoutError.name = "AbortError";
+                throw timeoutError;
+            }
+            if (err && err.name === "TypeError") {
+                var networkError = new Error("网络连接失败");
+                networkError.name = "NetworkError";
+                networkError.status = 0;
+                throw networkError;
+            }
+            throw err;
+        }).then(function (body) {
+            clearTimeout(timer);
+            return body;
+        }, function (err) {
+            clearTimeout(timer);
+            throw err;
+        });
+    }
+
+    function friendlyError(err) {
+        var message = (err && err.message) ? String(err.message) : "操作失败，请稍后重试。";
+        if (!err) {
+            return message;
+        }
+        if (err.status === 401 || /invalid X-Event-Token/i.test(message)) {
+            return "控制令牌校验失败：请在上方填写 EVENT_CONTROL_TOKEN 对应的令牌。";
+        }
+        if (/host is not running/i.test(message)) {
+            return "会议未开始：请先在 host.html 开始会议。";
+        }
+        if (/no draft_answer|未实现 draft_answer|unsupported/i.test(message)) {
+            return message + "（当前后端未实现生成回答；需要核心 brain 提供 draft_answer）";
+        }
+        if (/question not found/i.test(message)) {
+            return "问题不存在，可能已被删除；请刷新列表。";
+        }
+        if (/event pack not found/i.test(message)) {
+            return "事件包不存在或已被删除。";
+        }
+        if (err.name === "NetworkError" || /Failed to fetch|网络连接失败/i.test(message)) {
+            return "网络连接失败（无法访问 150），请检查网络后重试。";
+        }
+        if (err.name === "AbortError" || /请求超时/.test(message)) {
+            return "请求超时，请稍后重试。";
+        }
+        return message;
+    }
+
+    function notify(message, kind) {
+        setText(el.notice, message || "");
+        el.notice.className = "notice" + (kind ? " is-" + kind : "");
+        show(el.notice, !!message);
+        if (state.noticeTimer) {
+            clearTimeout(state.noticeTimer);
+            state.noticeTimer = null;
+        }
+        if (message) {
+            state.noticeTimer = setTimeout(function () {
+                show(el.notice, false);
+                state.noticeTimer = null;
+            }, kind === "ok" ? 4200 : 8000);
+        }
+    }
+
+    function markAuthError(err) {
+        if (err && err.status === 401) {
+            var first = !state.authError;
+            state.authError = true;
+            el.tokenPanel.open = true;
+            if (first) {
+                el.tokenInput.focus();
+            }
+            return true;
+        }
+        return false;
+    }
+
+    function handleActionError(err) {
+        if (markAuthError(err)) {
+            renderBanner();
+            renderHeader();
+            return;
+        }
+        if (err && (err.name === "NetworkError" || err.name === "AbortError")) {
+            state.offline = true;
+            renderBanner();
+            renderHeader();
+        }
+        notify(friendlyError(err), "bad");
+    }
+
+    // ── 事件包 / 链接 ────────────────────────────────────────
+    function updateLinks() {
+        var packParam = encodeURIComponent(state.packId);
+        el.linkAudience.href = state.packId
+            ? "/event/qa.html?pack=" + packParam : "/event/qa.html";
+        el.linkConsole.href = state.packId
+            ? "/event/console.html?pack=" + packParam : "/event/console.html";
+        el.linkRundown.href = state.packId
+            ? "/event/rundown.html?pack=" + packParam : "/event/rundown.html";
+        el.linkHost.href = state.packId
+            ? "/host.html?event_pack=" + packParam : "/host.html";
+    }
+
+    function selectPack(packId) {
+        state.packId = packId || "";
+        state.pack = null;
+        state.live = null;
+        state.questions = [];
+        state.counts = { pending: 0, approved: 0, answered: 0, rejected: 0, total: 0 };
+        state.drafts = {};
+        state.editorId = null;
+        state.action = null;
+        state.listWarning = "";
+        state.lastSignature = "";
+        state.packMissing = false;
+        state.authError = false;
+        state.offline = false;
+        writeStorage(PACK_KEY, state.packId);
+        updateLinks();
+        renderHeader();
+        renderBanner();
+        renderList(true);
+        renderWarning();
+        if (state.packId) {
+            pollNow();
+        }
+    }
+
+    function loadPacks() {
+        requestJson("/api/event/packs", { timeout: 10000 }).then(function (body) {
+            state.offline = false;
+            var data = body && body.data ? body.data : body;
+            var items = data && Array.isArray(data.items) ? data.items : [];
+            state.packs = items;
+            el.packSelect.textContent = "";
+            if (!items.length) {
+                var option = node("option", "", "没有事件包");
+                option.value = "";
+                el.packSelect.appendChild(option);
+                el.packSelect.disabled = true;
+                setBanner("bad", "没有可用事件包。请先在大会控制台或 editor.html 创建事件包。");
+                return;
+            }
+            items.forEach(function (item) {
+                var option = node("option", "", String(item.title || item.id || "未命名事件包"));
+                option.value = String(item.id || "");
+                el.packSelect.appendChild(option);
+            });
+            el.packSelect.disabled = false;
+
+            var wanted = String(params.get("pack") || readStorage(PACK_KEY) || "").trim();
+            var exists = items.some(function (item) { return item.id === wanted; });
+            var chosen = exists ? wanted : String(items[0].id || "");
+            el.packSelect.value = chosen;
+            if (wanted && !exists) {
+                notify("链接中的事件包不存在，已切换到「" + (items[0].title || chosen) + "」。", "warn");
+            }
+            selectPack(chosen);
+        }).catch(function (err) {
+            el.packSelect.textContent = "";
+            var fallback = String(params.get("pack") || readStorage(PACK_KEY) || "").trim();
+            if (fallback) {
+                var option = node("option", "", fallback);
+                option.value = fallback;
+                el.packSelect.appendChild(option);
+                el.packSelect.value = fallback;
+                selectPack(fallback);
+            }
+            if (!markAuthError(err)) {
+                state.offline = true;
+                renderHeader();
+                renderBanner();
+                notify(friendlyError(err), "bad");
+            }
+        });
+    }
+
+    // ── 轮询 ─────────────────────────────────────────────────
+    function pollNow() {
+        if (state.pollTimer) {
+            clearTimeout(state.pollTimer);
+            state.pollTimer = null;
+        }
+        poll();
+    }
+
+    function schedulePoll() {
+        if (state.pollTimer) {
+            clearTimeout(state.pollTimer);
+        }
+        state.pollTimer = setTimeout(poll, POLL_MS);
+    }
+
+    function poll() {
+        if (state.pollTimer) {
+            clearTimeout(state.pollTimer);
+            state.pollTimer = null;
+        }
+        if (!state.packId) {
+            schedulePoll();
+            return;
+        }
+        var packParam = encodeURIComponent(state.packId);
+        var requestedPack = state.packId;
+        var stale = function () { return state.packId !== requestedPack; };
+        var listPromise = requestJson("/api/event/qa/list?pack=" + packParam, { timeout: 8000 })
+            .then(function (body) { if (!stale()) { applyList(body); } },
+                  function (err) { if (!stale()) { handlePollError(err); } });
+        var statusPromise = requestJson("/api/event/qa/status?pack=" + packParam, { timeout: 8000 })
+            .then(function (body) { if (!stale()) { applyStatus(body); } },
+                  function (err) { if (!stale()) { handlePollError(err); } });
+        var statePromise = requestJson("/api/event/state?name=" + packParam, { timeout: 8000 })
+            .then(function (body) { if (!stale()) { applyState(body); } },
+                  function (err) { if (!stale()) { handlePollError(err); } });
+
+        Promise.all([listPromise, statusPromise, statePromise]).then(function () {
+            renderHeader();
+            renderBanner();
+            renderWarning();
+            renderList(false);
+            schedulePoll();
+        });
+    }
+
+    function handlePollError(err) {
+        if (markAuthError(err)) {
+            return;
+        }
+        if (err && err.status === 404) {
+            state.packMissing = true;
+            return;
+        }
+        if (err && (err.name === "NetworkError" || err.name === "AbortError")) {
+            state.offline = true;
+        }
+    }
+
+    function applyList(body) {
+        state.questions = Array.isArray(body.questions) ? body.questions : [];
+        state.listWarning = body && body.warning ? String(body.warning) : "";
+        state.offline = false;
+        state.authError = false;
+        state.packMissing = false;
+    }
+
+    function applyStatus(body) {
+        state.counts = {
+            pending: numberOrZero(body.pending),
+            approved: numberOrZero(body.approved),
+            answered: numberOrZero(body.answered),
+            rejected: numberOrZero(body.rejected),
+            total: numberOrZero(body.total)
+        };
+        if (!state.counts.total) {
+            state.counts.total = state.counts.pending + state.counts.approved
+                + state.counts.answered + state.counts.rejected;
+        }
+        state.offline = false;
+        state.authError = false;
+        state.packMissing = false;
+    }
+
+    function applyState(body) {
+        var data = body && body.data ? body.data : body;
+        if (data && data.pack) {
+            state.pack = data.pack;
+            var title = String(data.pack.title || data.pack.id || "").trim();
+            if (title) {
+                document.title = title + " · 观众问答 | 鲲语 AI 主持";
+            }
+        }
+        if (data && data.live) {
+            state.live = data.live;
+        }
+        state.offline = false;
+        state.packMissing = false;
+    }
+
+    function numberOrZero(value) {
+        return typeof value === "number" && isFinite(value) ? value : 0;
+    }
+
+    // ── 渲染：页头 / 状态 ─────────────────────────────────────
+    function renderHeader() {
+        var pack = state.pack || {};
+        var title = String(pack.title || state.packId || "未选择事件包");
+        setText(el.eventTitle, title);
+        var meta = [pack.subtitle || pack.theme, pack.date, pack.venue]
+            .map(function (item) { return String(item || "").trim(); })
+            .filter(Boolean)
+            .join(" · ");
+        setText(el.eventMeta, meta);
+
+        var counts = state.counts;
+        setText(el.countPending, counts.pending);
+        setText(el.countApproved, counts.approved);
+        setText(el.countAnswered, counts.answered);
+        setText(el.countRejected, counts.rejected);
+        setText(el.countTotal, counts.total);
+        setText(el.filterAll, counts.total);
+        setText(el.filterPending, counts.pending);
+        setText(el.filterApproved, counts.approved);
+        setText(el.filterAnswered, counts.answered);
+        setText(el.filterRejected, counts.rejected);
+
+        var current = meetingState();
+        if (liveAvailable()) {
+            var label = STATE_LABEL[current] || current || "未知状态";
+            setText(el.meetingPillText, "会议" + label);
+            el.meetingPill.className = "conn-pill " + (current === "discussing" ? "is-on" : "is-warn");
+        } else {
+            setText(el.meetingPillText, "会议未启动");
+            el.meetingPill.className = "conn-pill";
+        }
+
+        var connClass = "conn-pill";
+        var connText = "连接中…";
+        if (state.offline) {
+            connClass += " is-bad";
+            connText = "连接中断";
+        } else if (state.authError) {
+            connClass += " is-bad";
+            connText = "令牌失效";
+        } else if (state.packMissing) {
+            connClass += " is-bad";
+            connText = "事件包不存在";
+        } else if (state.live) {
+            connClass += " is-on";
+            connText = "已连接";
+        }
+        el.connPill.className = connClass;
+        setText(el.connPillText, connText);
+    }
+
+    function setBanner(kind, message, withHostLink) {
+        el.banner.className = "banner" + (kind ? " is-" + kind : "");
+        el.bannerText.textContent = "";
+        if (withHostLink) {
+            el.bannerText.appendChild(node("span", "", "请先在 "));
+            var link = node("a", "", "host.html");
+            link.href = state.packId ? "/host.html?event_pack=" + encodeURIComponent(state.packId) : "/host.html";
+            link.target = "_blank";
+            link.rel = "noopener";
+            el.bannerText.appendChild(link);
+            el.bannerText.appendChild(node("span", "", " 开始会议（打开画面并开始听会）。"));
+        } else {
+            el.bannerText.textContent = message;
+        }
+    }
+
+    function renderBanner() {
+        if (state.offline) {
+            setBanner("warn", "控制台与 150 失联，正在自动重试；期间操作已暂停。");
+            return;
+        }
+        if (state.authError) {
+            setBanner("bad", "控制令牌校验失败：请在上方「控制令牌」中填写 EVENT_CONTROL_TOKEN 对应的令牌。");
+            return;
+        }
+        if (!state.packId) {
+            setBanner("warn", "正在加载事件包…");
+            return;
+        }
+        if (state.packMissing) {
+            setBanner("bad", "事件包不存在或已被删除，请在顶部重新选择事件包。");
+            return;
+        }
+        if (!state.live) {
+            setBanner("", "正在读取会议状态…");
+            return;
+        }
+        if (!liveAvailable()) {
+            setBanner("warn", "", true);
+            return;
+        }
+        var current = meetingState();
+        if (current === "discussing") {
+            var live = state.live;
+            var item = live.item && live.item.title ? String(live.item.title) : "";
+            var remain = formatRemaining(live.remaining_sec);
+            var parts = ["会议进行中"];
+            if (item) {
+                parts.push("第 " + (numberOrZero(live.current) + 1) + " 项：" + item);
+            }
+            if (remain) {
+                parts.push(remain);
+            }
+            if (live.speaking) {
+                parts.push("主持人正在播报");
+            }
+            setBanner("live", parts.join(" · "));
+            return;
+        }
+        if (current === "closing") {
+            setBanner("warn", "会议正在收尾，问答播报已暂停；仍可审核问题。");
+            return;
+        }
+        var stateLabel = STATE_LABEL[current] || "未开始";
+        el.banner.className = "banner is-warn";
+        el.bannerText.textContent = "";
+        el.bannerText.appendChild(node("span", "", "会议" + stateLabel + "。请先在 "));
+        var hostLink = node("a", "", "host.html");
+        hostLink.href = state.packId
+            ? "/host.html?event_pack=" + encodeURIComponent(state.packId) : "/host.html";
+        hostLink.target = "_blank";
+        hostLink.rel = "noopener";
+        el.bannerText.appendChild(hostLink);
+        el.bannerText.appendChild(node("span", "", " 开始会议（打开画面并开始听会）。"));
+    }
+
+    function renderWarning() {
+        var warning = String(state.listWarning || "").trim();
+        setText(el.listWarning, warning ? "问答文件告警：" + warning : "");
+        show(el.listWarning, !!warning);
+    }
+
+    // ── 渲染：问题列表 ───────────────────────────────────────
+    function questionById(qid) {
+        for (var index = 0; index < state.questions.length; index += 1) {
+            if (state.questions[index].id === qid) {
+                return state.questions[index];
+            }
+        }
+        return null;
+    }
+
+    function mergeQuestion(partial) {
+        if (!partial || !partial.id) {
+            return;
+        }
+        var question = questionById(partial.id);
+        if (!question) {
+            state.questions.push(partial);
+            return;
+        }
+        Object.keys(partial).forEach(function (key) {
+            if (partial[key] !== undefined) {
+                question[key] = partial[key];
+            }
+        });
+        var draft = state.drafts[question.id];
+        if (question.answer && (!draft || !draft.dirty)) {
+            state.drafts[question.id] = {
+                text: String(question.answer),
+                citations: Array.isArray(question.citations) ? question.citations : [],
+                dirty: false
+            };
+        }
+    }
+
+    function citationLabel(citation) {
+        if (typeof citation === "string") {
+            return citation;
+        }
+        if (!citation || typeof citation !== "object") {
+            return "";
+        }
+        var location = String(citation.title || "资料");
+        if (citation.section) {
+            location += " › " + String(citation.section);
+        }
+        if (citation.n != null) {
+            return "[资料" + citation.n + "] " + location;
+        }
+        return location;
+    }
+
+    function renderCitations(citations) {
+        var wrap = node("div", "cites");
+        (citations || []).forEach(function (citation) {
+            var label = citationLabel(citation);
+            if (label) {
+                wrap.appendChild(node("span", "cite", label));
+            }
+        });
+        return wrap;
+    }
+
+    function draftOf(question) {
+        var draft = state.drafts[question.id];
+        if (draft) {
+            return draft;
+        }
+        var text = String(question.answer || "");
+        return {
+            text: text,
+            citations: Array.isArray(question.citations) ? question.citations : [],
+            dirty: false
+        };
+    }
+
+    function hasAnswer(question) {
+        var draft = draftOf(question);
+        return !!String(draft.text || "").trim();
+    }
+
+    function actionButton(label, action, question, extraClass, disabled, title) {
+        var button = node("button", "btn-act" + (extraClass ? " " + extraClass : ""), label);
+        button.type = "button";
+        button.dataset.act = action;
+        button.dataset.qid = question.id;
+        button.disabled = !!disabled;
+        if (title) {
+            button.title = title;
+        }
+        return button;
+    }
+
+    function renderQuestion(question) {
+        var status = STATUS_LABEL[question.status] ? question.status : "pending";
+        var card = node("article", "q-card status-" + status);
+        card.dataset.qid = question.id;
+
+        var head = node("div", "q-head");
+        head.appendChild(node("span", "status-tag is-" + status,
+            STATUS_LABEL[status] || status));
+        head.appendChild(node("span", "q-name",
+            String(question.name || "").trim() || "匿名观众"));
+        head.appendChild(node("span", "q-time", formatTime(question.created_at)));
+        head.appendChild(node("span", "q-id", String(question.id || "")));
+        card.appendChild(head);
+
+        card.appendChild(node("p", "q-text", String(question.text || "")));
+
+        var editorOpen = state.editorId === question.id;
+        var waiting = !!state.action;
+
+        if (!editorOpen && hasAnswer(question)) {
+            var draftView = draftOf(question);
+            var answerBox = node("div", "q-answer");
+            var answerLabel = "已保存草稿";
+            if (question.status === "answered" && !draftView.dirty) {
+                answerLabel = "已回答";
+            } else if (draftView.dirty) {
+                answerLabel = "本地草稿（未播报）";
+            }
+            answerBox.appendChild(node("div", "q-answer-label", answerLabel));
+            answerBox.appendChild(node("p", "q-answer-text", String(draftView.text)));
+            var savedCites = Array.isArray(draftView.citations) ? draftView.citations : [];
+            if (savedCites.length) {
+                answerBox.appendChild(renderCitations(savedCites));
+            }
+            card.appendChild(answerBox);
+        }
+
+        if (editorOpen) {
+            var draft = draftOf(question);
+            var editor = node("div", "q-editor");
+            var editorLabel = node("div", "q-editor-label");
+            editorLabel.appendChild(node("span", "", "回答草稿（可编辑后播报）"));
+            editorLabel.appendChild(node("span", "q-editor-hint", "最多 " + MAX_ANSWER + " 字"));
+            editor.appendChild(editorLabel);
+
+            var textarea = node("textarea", "q-editor-text");
+            textarea.dataset.draftInput = question.id;
+            textarea.maxLength = MAX_ANSWER;
+            textarea.value = String(draft.text || "");
+            textarea.placeholder = "在这里修改主持人要说的话…";
+            editor.appendChild(textarea);
+
+            if (draft.citations && draft.citations.length) {
+                editor.appendChild(renderCitations(draft.citations));
+            }
+
+            var editorActions = node("div", "q-editor-actions");
+            editorActions.appendChild(actionButton(
+                "重新生成", "draft", question, "is-outline", waiting, "重新调用 brain.draft_answer"
+            ));
+            editorActions.appendChild(actionButton(
+                "播报此回答", "speak", question, "is-primary", waiting || !canOperate(),
+                canOperate() ? "播报并标记为已回答" : blockReason()
+            ));
+            editorActions.appendChild(actionButton(
+                "收起", "closeEditor", question, "", waiting, ""
+            ));
+            var editorNote = node("p", "q-editor-note",
+                canOperate() ? "播报前会再次确认；播报后自动标记为已回答。"
+                             : blockReason());
+            editorActions.appendChild(editorNote);
+            editor.appendChild(editorActions);
+            card.appendChild(editor);
+        }
+
+        var actions = node("div", "q-actions");
+        var reason = blockReason();
+        var approved = status === "approved";
+        var rejected = status === "rejected";
+        actions.appendChild(actionButton(
+            approved ? "已通过" : "通过",
+            "approve", question, "is-approve", waiting || approved, ""
+        ));
+        actions.appendChild(actionButton(
+            rejected ? "已拒绝" : "拒绝",
+            "reject", question, "is-reject", waiting || rejected, ""
+        ));
+        actions.appendChild(actionButton(
+            "重置", "reset", question, "",
+            waiting || (status === "pending" && !hasAnswer(question)),
+            "恢复为待处理并清空回答"
+        ));
+        var spacer = node("span", "spacer");
+        actions.appendChild(spacer);
+        actions.appendChild(actionButton(
+            "生成回答", "draft", question, "is-outline",
+            waiting || !canOperate() || rejected,
+            rejected ? "已拒绝的问题请先重置" : (canOperate() ? "" : reason)
+        ));
+        actions.appendChild(actionButton(
+            "播报", "speak", question, "is-speak",
+            waiting || !canOperate() || !hasAnswer(question),
+            !hasAnswer(question) ? "请先生成回答"
+                : (canOperate() ? "播报这条回答" : reason)
+        ));
+        card.appendChild(actions);
+
+        return card;
+    }
+
+    function listSignature() {
+        var parts = [state.packId, state.filter, state.editorId || "",
+            state.action ? state.action.qid + ":" + state.action.action : "",
+            canOperate() ? "1" : "0", state.authError ? "a" : "",
+            state.offline ? "o" : "", state.packMissing ? "m" : ""];
+        state.questions.forEach(function (question) {
+            parts.push([
+                question.id,
+                question.status,
+                question.updated_at || "",
+                String(question.answer || "").length,
+                question.name || "",
+                state.drafts[question.id] ? "d" : "n"
+            ].join(":"));
+        });
+        return parts.join("|");
+    }
+
+    function captureEditor() {
+        if (!state.editorId) {
+            return null;
+        }
+        var textarea = document.querySelector("[data-draft-input]");
+        if (!textarea || textarea.dataset.draftInput !== state.editorId) {
+            return null;
+        }
+        var draft = state.drafts[state.editorId];
+        if (!draft) {
+            draft = { text: "", citations: [], dirty: false };
+            state.drafts[state.editorId] = draft;
+        }
+        if (draft.text !== textarea.value) {
+            draft.text = textarea.value;
+            draft.dirty = true;
+        }
+        return {
+            qid: state.editorId,
+            start: textarea.selectionStart,
+            end: textarea.selectionEnd,
+            focused: document.activeElement === textarea
+        };
+    }
+
+    function restoreEditorFocus(focus) {
+        if (!focus) {
+            return;
+        }
+        var textarea = document.querySelector("[data-draft-input]");
+        if (!textarea || textarea.dataset.draftInput !== focus.qid) {
+            return;
+        }
+        if (focus.focused) {
+            textarea.focus();
+            try {
+                textarea.setSelectionRange(focus.start, focus.end);
+            } catch (err) {
+                // 某些浏览器对隐藏 textarea 抛错，忽略
+            }
+        }
+    }
+
+    function renderList(force) {
+        var focus = captureEditor();
+        var signature = listSignature();
+        if (!force && signature === state.lastSignature) {
+            return;
+        }
+        state.lastSignature = signature;
+
+        var visible = state.questions.filter(function (question) {
+            return state.filter === "all" || question.status === state.filter;
+        });
+        el.list.textContent = "";
+        visible.forEach(function (question) {
+            el.list.appendChild(renderQuestion(question));
+        });
+
+        if (visible.length) {
+            show(el.emptyState, false);
+        } else {
+            show(el.emptyState, true);
+            setText(el.emptyText, state.counts.total
+                ? "当前筛选下没有问题。切换上方状态筛选查看其它问题。"
+                : "把观众提问页的二维码投到大屏，提问会实时出现在这里。");
+        }
+        restoreEditorFocus(focus);
+    }
+
+    function renderAll() {
+        renderHeader();
+        renderBanner();
+        renderWarning();
+        renderList(false);
+    }
+
+    // ── 操作 ─────────────────────────────────────────────────
+    function beginAction(question, action) {
+        state.action = { qid: question.id, action: action };
+        renderList(true);
+    }
+
+    function endAction(refresh) {
+        state.action = null;
+        renderList(true);
+        if (refresh === false) {
+            return;
+        }
+        refreshSoon();
+    }
+
+    function refreshSoon() {
+        if (state.pollTimer) {
+            clearTimeout(state.pollTimer);
+        }
+        state.pollTimer = setTimeout(poll, 350);
+    }
+
+    function runModerate(question, action, successText) {
+        if (state.action) {
+            return;
+        }
+        beginAction(question, action);
+        var actPack = state.packId;
+        requestJson("/api/event/qa/moderate", {
+            method: "POST",
+            body: { pack: state.packId, id: question.id, action: action },
+            timeout: 12000
+        }).then(function (body) {
+            if (state.packId !== actPack) {
+                return;
+            }
+            mergeQuestion(body.question || { id: question.id, status: body.status });
+            if (action === "reset") {
+                delete state.drafts[question.id];
+                if (state.editorId === question.id) {
+                    state.editorId = null;
+                }
+            }
+            state.authError = false;
+            notify(successText + "： " + shortText(question.text, 26), "ok");
+        }, function (err) {
+            handleActionError(err);
+        }).finally(function () {
+            endAction();
+            renderHeader();
+            renderBanner();
+        });
+    }
+
+    function runDraft(question) {
+        if (state.action) {
+            return;
+        }
+        if (!canOperate()) {
+            notify(blockReason(), "warn");
+            return;
+        }
+        if (question.status === "rejected") {
+            notify("已拒绝的问题不能生成回答，请先重置。", "warn");
+            return;
+        }
+        var existing = state.drafts[question.id];
+        if (existing && existing.dirty
+                && !window.confirm("重新生成会覆盖当前编辑过的草稿，是否继续？")) {
+            return;
+        }
+        beginAction(question, "draft");
+        var actPack = state.packId;
+        requestJson("/api/event/qa/draft", {
+            method: "POST",
+            body: { pack: state.packId, id: question.id },
+            timeout: 60000
+        }).then(function (body) {
+            if (state.packId !== actPack) {
+                return;
+            }
+            captureEditor();
+            state.drafts[question.id] = {
+                text: String(body.text || ""),
+                citations: Array.isArray(body.citations) ? body.citations : [],
+                dirty: false
+            };
+            mergeQuestion({
+                id: question.id,
+                answer: String(body.text || ""),
+                citations: Array.isArray(body.citations) ? body.citations : []
+            });
+            state.editorId = question.id;
+            state.authError = false;
+            notify("草稿已生成，可编辑后点「播报此回答」。", "ok");
+        }, function (err) {
+            handleActionError(err);
+        }).finally(function () {
+            state.action = null;
+            renderList(true);
+            renderHeader();
+            renderBanner();
+            refreshSoon();
+        });
+    }
+
+    function runSpeak(question) {
+        if (state.action) {
+            return;
+        }
+        if (!canOperate()) {
+            notify(blockReason(), "warn");
+            return;
+        }
+        var text = "";
+        var textarea = document.querySelector("[data-draft-input]");
+        if (state.editorId === question.id && textarea
+                && textarea.dataset.draftInput === question.id) {
+            text = textarea.value;
+        } else {
+            text = String(draftOf(question).text || "");
+        }
+        text = text.trim();
+        if (!text) {
+            notify("该问题还没有草稿，请先点「生成回答」。", "warn");
+            return;
+        }
+        var preview = shortText(text, 140);
+        if (!window.confirm(
+            "确认现在播报这条回答？\n\n“" + preview + "”\n\n"
+            + "播报会插入主持人播报队列，并把该问题标记为已回答。"
+        )) {
+            return;
+        }
+        beginAction(question, "speak");
+        var actPack = state.packId;
+        requestJson("/api/event/qa/speak", {
+            method: "POST",
+            body: { pack: state.packId, id: question.id, text: text },
+            timeout: 20000
+        }).then(function (body) {
+            if (state.packId !== actPack) {
+                return;
+            }
+            captureEditor();
+            if (body.question) {
+                mergeQuestion(body.question);
+            } else {
+                mergeQuestion({ id: question.id, status: "answered", answer: text });
+            }
+            state.drafts[question.id] = {
+                text: text,
+                citations: body.question && Array.isArray(body.question.citations)
+                    ? body.question.citations
+                    : draftOf(question).citations,
+                dirty: false
+            };
+            if (state.editorId === question.id) {
+                state.editorId = null;
+            }
+            state.authError = false;
+            notify("已播报，并标记为已回答。", "ok");
+            if (body.message) {
+                setTimeout(function () { notify(body.message, "warn"); }, 300);
+            }
+        }, function (err) {
+            handleActionError(err);
+        }).finally(function () {
+            state.action = null;
+            renderList(true);
+            renderHeader();
+            renderBanner();
+            refreshSoon();
+        });
+    }
+
+    function exportMarkdown() {
+        if (!state.packId) {
+            notify("请先选择事件包。", "warn");
+            return;
+        }
+        el.exportBtn.disabled = true;
+        var headers = { "Accept": "text/markdown" };
+        if (state.token) {
+            headers["X-Event-Token"] = state.token;
+        }
+        fetch("/api/event/qa/export?pack=" + encodeURIComponent(state.packId), {
+            method: "GET",
+            cache: "no-store",
+            credentials: "same-origin",
+            headers: headers
+        }).then(function (response) {
+            return response.text().then(function (text) {
+                if (!response.ok) {
+                    var body = null;
+                    try { body = JSON.parse(text); } catch (parseErr) { body = null; }
+                    var error = new Error(
+                        (body && body.message) || ("导出失败（HTTP " + response.status + "）")
+                    );
+                    error.status = response.status;
+                    error.code = body && body.code;
+                    throw error;
+                }
+                var blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+                var link = document.createElement("a");
+                link.href = URL.createObjectURL(blob);
+                link.download = state.packId + "-qa.md";
+                document.body.appendChild(link);
+                link.click();
+                setTimeout(function () {
+                    URL.revokeObjectURL(link.href);
+                    if (link.parentNode) {
+                        link.parentNode.removeChild(link);
+                    }
+                }, 500);
+                notify("已导出 " + state.packId + "-qa.md", "ok");
+            });
+        }).catch(function (err) {
+            handleActionError(err);
+        }).finally(function () {
+            el.exportBtn.disabled = false;
+        });
+    }
+
+    // ── 事件绑定 ─────────────────────────────────────────────
+    el.packSelect.addEventListener("change", function () {
+        var value = String(el.packSelect.value || "").trim();
+        if (!value || value === state.packId) {
+            return;
+        }
+        selectPack(value);
+    });
+
+    el.filters.addEventListener("click", function (event) {
+        var button = event.target && event.target.closest
+            ? event.target.closest("[data-filter]") : null;
+        if (!button) {
+            return;
+        }
+        var filter = String(button.dataset.filter || "all");
+        if (!STATUS_LABEL[filter] && filter !== "all") {
+            filter = "all";
+        }
+        state.filter = filter;
+        Array.prototype.forEach.call(el.filters.querySelectorAll(".filter"), function (item) {
+            item.classList.toggle("is-active", item.dataset.filter === filter);
+        });
+        renderList(true);
+    });
+
+    el.list.addEventListener("click", function (event) {
+        var button = event.target && event.target.closest
+            ? event.target.closest("[data-act]") : null;
+        if (!button || button.disabled) {
+            return;
+        }
+        var qid = String(button.dataset.qid || "");
+        var action = String(button.dataset.act || "");
+        var question = questionById(qid);
+        if (!question) {
+            notify("问题不存在，可能已被删除；请刷新列表。", "warn");
+            return;
+        }
+        if (action === "approve") {
+            runModerate(question, "approve", "已通过");
+        } else if (action === "reject") {
+            runModerate(question, "reject", "已拒绝");
+        } else if (action === "reset") {
+            if (window.confirm("重置会把该问题恢复为待处理，并清空已保存的回答，是否继续？")) {
+                runModerate(question, "reset", "已重置");
+            }
+        } else if (action === "draft") {
+            runDraft(question);
+        } else if (action === "speak") {
+            runSpeak(question);
+        } else if (action === "closeEditor") {
+            captureEditor();
+            state.editorId = null;
+            renderList(true);
+        }
+    });
+
+    el.list.addEventListener("input", function (event) {
+        var textarea = event.target && event.target.closest
+            ? event.target.closest("[data-draft-input]") : null;
+        if (!textarea) {
+            return;
+        }
+        var qid = String(textarea.dataset.draftInput || "");
+        var draft = state.drafts[qid];
+        if (!draft) {
+            draft = { text: "", citations: [], dirty: false };
+            state.drafts[qid] = draft;
+        }
+        draft.text = textarea.value;
+        draft.dirty = true;
+    });
+
+    el.notice.addEventListener("click", function () {
+        show(el.notice, false);
+    });
+
+    el.refreshBtn.addEventListener("click", function () {
+        notify("正在刷新…", "");
+        pollNow();
+    });
+
+    el.exportBtn.addEventListener("click", exportMarkdown);
+
+    el.tokenSave.addEventListener("click", function () {
+        state.token = String(el.tokenInput.value || "").trim();
+        writeStorage(TOKEN_KEY, state.token);
+        setText(el.tokenState, state.token ? "已保存（本机）" : "未填写");
+        state.authError = false;
+        notify(state.token ? "控制令牌已保存，正在重新连接…" : "已清除控制令牌。", "ok");
+        pollNow();
+    });
+
+    el.tokenClear.addEventListener("click", function () {
+        state.token = "";
+        el.tokenInput.value = "";
+        writeStorage(TOKEN_KEY, "");
+        setText(el.tokenState, "未填写");
+        state.authError = false;
+        notify("已清除控制令牌。", "ok");
+        pollNow();
+    });
+
+    // ── 启动 ─────────────────────────────────────────────────
+    el.tokenInput.value = state.token;
+    setText(el.tokenState, state.token ? "已保存（本机）" : "未填写");
+    renderHeader();
+    renderBanner();
+    updateLinks();
+    loadPacks();
+})();
+</script>
+</body>
+</html>

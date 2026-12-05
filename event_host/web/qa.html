@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#D7001B">
+<title>观众提问 | 鲲语 AI 主持</title>
+<link rel="icon" href="/assets/kutai-logo.png">
+<style>
+    /* 品牌红白灰：与 /assets/brand.css、host.html 同一套色值 */
+    :root {
+        --red: #D7001B;
+        --red-dark: #B00016;
+        --red-50: #FEF2F2;
+        --red-100: #FCE7E7;
+        --red-line: #F3C4C8;
+        --ink: #18181B;
+        --zinc-700: #3F3F46;
+        --zinc-500: #71717A;
+        --zinc-400: #A1A1AA;
+        --line: #E4E4E7;
+        --line-soft: #F4F4F5;
+        --bg: #FAFAFA;
+        --card: #FFFFFF;
+        --green: #15803D;
+        --green-50: #F0FDF4;
+        --green-line: #BBF7D0;
+        --radius: 14px;
+        --shadow: 0 12px 30px -22px rgba(24, 24, 27, .24);
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body { min-width: 0; max-width: 100%; }
+
+    body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+        font-size: 15px;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+        overflow-x: hidden;
+    }
+    button, input, textarea { font: inherit; }
+    button { color: inherit; cursor: pointer; }
+    a { color: inherit; }
+
+    .topline { height: 3px; background: var(--red); }
+    .wrap { width: 100%; max-width: 560px; margin: 0 auto; padding: 0 16px; }
+
+    /* ── 页头 ─────────────────────────────────────────────── */
+    .page-header { background: #FFFFFF; border-bottom: 1px solid var(--line); }
+    .header-inner {
+        display: flex; align-items: center; justify-content: space-between;
+        flex-wrap: wrap; gap: 10px 14px; padding: 12px 0;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; text-decoration: none; }
+    .brand img { height: 30px; width: auto; display: block; flex: 0 0 auto; }
+    .brand-divider { width: 1px; height: 28px; background: var(--line); flex: 0 0 auto; }
+    .brand-text { display: flex; flex-direction: column; min-width: 0; }
+    .brand-eyebrow {
+        font-size: 9.5px; line-height: 1.2; letter-spacing: .14em;
+        color: var(--zinc-500); font-weight: 650; text-transform: uppercase;
+    }
+    .brand-title { font-size: 16px; line-height: 1.25; font-weight: 700; letter-spacing: -.01em; }
+
+    .pill {
+        display: inline-flex; align-items: center; gap: 6px;
+        padding: 5px 10px; border-radius: 999px; flex: 0 0 auto;
+        border: 1px solid var(--line); background: #FFFFFF;
+        color: var(--zinc-500); font-size: 11.5px; line-height: 1.4;
+        white-space: nowrap;
+    }
+    .pill-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--zinc-400); flex: 0 0 auto; }
+    .pill.is-open { border-color: var(--red-100); background: var(--red-50); color: var(--red-dark); }
+    .pill.is-open .pill-dot { background: var(--red); }
+    .pill.is-closed { border-color: var(--line); background: var(--line-soft); color: var(--zinc-500); }
+
+    /* ── 内容 ─────────────────────────────────────────────── */
+    main { padding-bottom: 28px; }
+
+    .card {
+        background: var(--card); border: 1px solid var(--line);
+        border-radius: var(--radius); box-shadow: var(--shadow);
+        padding: 18px 16px;
+    }
+    .event-card { margin-top: 16px; border-top: 3px solid var(--red); }
+    .event-title {
+        margin: 0 0 4px; font-size: 20px; line-height: 1.35;
+        font-weight: 700; letter-spacing: -.02em; overflow-wrap: anywhere;
+    }
+    .event-subtitle {
+        margin: 0 0 12px; color: var(--zinc-500); font-size: 13px;
+        overflow-wrap: anywhere;
+    }
+    .event-meta {
+        display: flex; flex-wrap: wrap; gap: 6px 20px;
+        margin: 0 0 12px; padding: 0; list-style: none;
+    }
+    .event-meta li { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+    .event-meta .k { font-size: 11px; color: var(--zinc-500); font-weight: 650; flex: 0 0 auto; }
+    .event-meta .v { font-size: 13px; color: var(--zinc-700); overflow-wrap: anywhere; }
+
+    .notice {
+        margin: 0; padding: 10px 12px;
+        border: 1px solid var(--line); border-radius: 10px;
+        background: var(--line-soft); color: var(--zinc-700);
+        font-size: 12.5px; line-height: 1.55;
+    }
+
+    .form-card { margin-top: 14px; }
+    .field { margin-bottom: 14px; }
+    .label {
+        display: flex; align-items: baseline; gap: 6px;
+        margin-bottom: 6px; font-size: 13px; font-weight: 650;
+    }
+    .optional { font-size: 11.5px; color: var(--zinc-500); font-weight: 500; }
+    input, textarea {
+        width: 100%; border: 1px solid var(--line); border-radius: 10px;
+        background: #FFFFFF; color: var(--ink);
+        padding: 11px 12px; font-size: 16px; line-height: 1.55;
+        outline: none; transition: border-color .16s ease, box-shadow .16s ease;
+    }
+    input { height: 46px; }
+    textarea { min-height: 132px; resize: vertical; }
+    input:focus, textarea:focus {
+        border-color: var(--red);
+        box-shadow: 0 0 0 3px rgba(215, 0, 27, .10);
+    }
+    input::placeholder, textarea::placeholder { color: var(--zinc-400); }
+
+    .counter-row {
+        display: flex; align-items: center; justify-content: space-between;
+        gap: 10px; margin-top: 6px;
+    }
+    .counter { font-size: 11.5px; color: var(--zinc-500); font-variant-numeric: tabular-nums; }
+    .counter.is-near { color: var(--red-dark); font-weight: 650; }
+    .hint { margin: 0; font-size: 11.5px; color: var(--zinc-500); line-height: 1.55; }
+
+    .btn {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 100%; min-height: 48px; padding: 0 16px;
+        border: 1px solid transparent; border-radius: 10px;
+        font-size: 16px; font-weight: 650; text-decoration: none;
+    }
+    .btn-primary { background: var(--red); color: #FFFFFF; }
+    .btn-primary:active { background: var(--red-dark); }
+    .btn-primary:disabled { opacity: .55; cursor: not-allowed; }
+    .btn-secondary {
+        background: #FFFFFF; color: var(--red-dark); border-color: var(--red-line);
+        min-height: 44px; font-size: 14px;
+    }
+    .btn-secondary:active { background: var(--red-50); }
+    .btn-primary { margin-top: 4px; }
+
+    .error {
+        margin: 12px 0 0; padding: 10px 12px;
+        border: 1px solid var(--red-line); border-radius: 10px;
+        background: var(--red-50); color: var(--red-dark);
+        font-size: 12.5px; line-height: 1.55; overflow-wrap: anywhere;
+    }
+
+    .closed-card {
+        margin-top: 14px; text-align: center;
+        padding: 26px 18px;
+        color: var(--zinc-700); font-size: 14px;
+    }
+    .closed-title { margin: 0 0 6px; font-size: 17px; font-weight: 700; color: var(--ink); }
+    .closed-text { margin: 0; color: var(--zinc-500); font-size: 13px; }
+
+    .done-card {
+        margin-top: 14px; text-align: center;
+        padding: 30px 18px;
+        border-top: 3px solid var(--green);
+    }
+    .done-icon {
+        width: 56px; height: 56px; margin: 0 auto 12px;
+        border-radius: 50%; background: var(--green-50);
+        border: 1px solid var(--green-line); color: var(--green);
+        display: flex; align-items: center; justify-content: center;
+        font-size: 26px; line-height: 1;
+    }
+    .done-title { margin: 0 0 6px; font-size: 18px; font-weight: 700; }
+    .done-text { margin: 0 0 18px; color: var(--zinc-500); font-size: 13px; overflow-wrap: anywhere; }
+
+    .load-error {
+        margin: 16px 0 0; padding: 12px 14px;
+        border: 1px solid var(--red-line); border-radius: 10px;
+        background: var(--red-50); color: var(--red-dark);
+        font-size: 13px; line-height: 1.6; overflow-wrap: anywhere;
+    }
+    .loading {
+        margin: 16px 0 0; padding: 16px; text-align: center;
+        color: var(--zinc-500); font-size: 13px;
+    }
+
+    footer {
+        padding: 12px 16px 26px; text-align: center;
+        color: var(--zinc-400); font-size: 11px; line-height: 1.6;
+    }
+    footer strong { color: var(--zinc-500); font-weight: 650; }
+
+    @media (min-width: 640px) {
+        body { font-size: 15px; }
+        .card { padding: 24px 24px; }
+        .event-title { font-size: 24px; }
+        .event-card { margin-top: 22px; }
+    }
+</style>
+<link rel="stylesheet" href="/assets/brand.css">
+</head>
+<body>
+<div class="topline"></div>
+
+<header class="page-header">
+    <div class="wrap header-inner">
+        <a class="brand" href="/" aria-label="神州鲲泰">
+            <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
+            <span class="brand-divider"></span>
+            <span class="brand-text">
+                <span class="brand-eyebrow">KUNYU AI HOST</span>
+                <span class="brand-title">观众提问</span>
+            </span>
+        </a>
+        <span class="pill" id="collectPill">
+            <span class="pill-dot"></span><span id="collectPillText">正在加载</span>
+        </span>
+    </div>
+</header>
+
+<main class="wrap">
+    <p class="loading" id="loadingBox">正在加载大会信息…</p>
+
+    <section class="card event-card" id="eventCard" hidden>
+        <h1 class="event-title" id="eventTitle"></h1>
+        <p class="event-subtitle" id="eventSubtitle" hidden></p>
+        <ul class="event-meta">
+            <li><span class="k">日期</span><span class="v" id="eventDate">—</span></li>
+            <li><span class="k">场地</span><span class="v" id="eventVenue">—</span></li>
+        </ul>
+        <p class="notice">问题会经主持人审核，未必全部回答。请尽量提出与本次大会内容相关的问题。</p>
+    </section>
+
+    <section class="card form-card" id="formCard" hidden>
+        <form id="qaForm" novalidate>
+            <div class="field">
+                <label class="label" for="nameInput">
+                    姓名 <span class="optional">（可选，方便主持人点名）</span>
+                </label>
+                <input id="nameInput" name="name" type="text" maxlength="40"
+                       autocomplete="name" enterkeyhint="next" placeholder="怎么称呼您">
+            </div>
+            <div class="field">
+                <label class="label" for="questionInput">您的问题</label>
+                <textarea id="questionInput" name="question" maxlength="300" rows="5"
+                          enterkeyhint="send" placeholder="请用一两句话描述您的问题（最多 300 字）"></textarea>
+                <div class="counter-row">
+                    <span class="counter" id="counter">0 / 300</span>
+                    <span class="hint">提交后不可修改</span>
+                </div>
+            </div>
+            <p class="hint">涉及价格、人事、未发布路线图等敏感内容的问题，主持人可能不予回答。</p>
+            <button class="btn btn-primary" id="submitBtn" type="submit">提交问题</button>
+            <p class="error" id="errorBox" role="alert" aria-live="polite" hidden></p>
+        </form>
+    </section>
+
+    <section class="card closed-card" id="closedCard" hidden>
+        <h2 class="closed-title">本场未开放观众提问</h2>
+        <p class="closed-text">如需提问，请现场举手示意主持人。</p>
+    </section>
+
+    <section class="card done-card" id="doneCard" hidden aria-live="polite">
+        <div class="done-icon" aria-hidden="true">✓</div>
+        <h2 class="done-title">已提交，请等待主持人</h2>
+        <p class="done-text" id="doneText"></p>
+        <button class="btn btn-secondary" id="againBtn" type="button">继续提问</button>
+    </section>
+
+    <p class="load-error" id="loadError" role="alert" hidden></p>
+</main>
+
+<footer>
+    <strong>鲲语 AI 主持</strong> · 神州鲲泰 FDE<br>
+    本页面只提交文字问题，不会采集麦克风或摄像头。
+</footer>
+
+<script>
+(function () {
+    "use strict";
+
+    var params = new URLSearchParams(window.location.search);
+    var pack = (params.get("pack") || "").trim();
+
+    var el = {
+        loading: document.getElementById("loadingBox"),
+        eventCard: document.getElementById("eventCard"),
+        eventTitle: document.getElementById("eventTitle"),
+        eventSubtitle: document.getElementById("eventSubtitle"),
+        eventDate: document.getElementById("eventDate"),
+        eventVenue: document.getElementById("eventVenue"),
+        collectPill: document.getElementById("collectPill"),
+        collectPillText: document.getElementById("collectPillText"),
+        formCard: document.getElementById("formCard"),
+        closedCard: document.getElementById("closedCard"),
+        doneCard: document.getElementById("doneCard"),
+        doneText: document.getElementById("doneText"),
+        againBtn: document.getElementById("againBtn"),
+        form: document.getElementById("qaForm"),
+        name: document.getElementById("nameInput"),
+        question: document.getElementById("questionInput"),
+        counter: document.getElementById("counter"),
+        submitBtn: document.getElementById("submitBtn"),
+        errorBox: document.getElementById("errorBox"),
+        loadError: document.getElementById("loadError")
+    };
+
+    var state = {
+        pack: pack,
+        title: "",
+        collect: true,
+        loaded: false,
+        busy: false
+    };
+
+    function setText(node, value) {
+        if (!node) { return; }
+        node.textContent = value == null ? "" : String(value);
+    }
+
+    function show(node, visible) {
+        if (!node) { return; }
+        node.hidden = !visible;
+    }
+
+    function showLoadError(message) {
+        show(el.loading, false);
+        setText(el.loadError, message);
+        show(el.loadError, true);
+    }
+
+    function setError(message) {
+        setText(el.errorBox, message || "");
+        show(el.errorBox, !!message);
+    }
+
+    function setPill(mode, label) {
+        el.collectPill.className = "pill" + (mode ? " " + mode : "");
+        setText(el.collectPillText, label);
+    }
+
+    function setBusy(busy) {
+        state.busy = busy;
+        el.submitBtn.disabled = busy;
+        setText(el.submitBtn, busy ? "提交中…" : "提交问题");
+    }
+
+    function friendlyError(err) {
+        var message = (err && err.message) ? String(err.message) : "提交失败，请稍后重试。";
+        if (!err) { return message; }
+        if (err.name === "AbortError" || /请求超时/.test(message)) {
+            return "提交超时，请检查网络后重试。";
+        }
+        if (/网络连接失败/.test(message) || /Failed to fetch/i.test(message)) {
+            return "网络连接失败，请检查网络后重试。";
+        }
+        if (err.status === 404 || /event pack not found/i.test(message)) {
+            return "大会不存在或链接已失效，请确认二维码是否属于本场。";
+        }
+        if (err.status === 401) {
+            return "本次提交被拒绝，请刷新页面后重试。";
+        }
+        return message;
+    }
+
+    function requestJson(url, options) {
+        var opts = options || {};
+        var controller = new AbortController();
+        var timeout = typeof opts.timeout === "number" ? opts.timeout : 10000;
+        var timer = setTimeout(function () { controller.abort(); }, timeout);
+        var fetchOptions = {
+            method: opts.method || "GET",
+            cache: "no-store",
+            credentials: "same-origin",
+            signal: controller.signal,
+            headers: { "Accept": "application/json" }
+        };
+        if (opts.body !== undefined) {
+            fetchOptions.headers["Content-Type"] = "application/json";
+            fetchOptions.body = JSON.stringify(opts.body);
+        }
+
+        return fetch(url, fetchOptions).then(function (response) {
+            return response.text().then(function (text) {
+                var body = null;
+                if (text) {
+                    try { body = JSON.parse(text); } catch (parseErr) { body = null; }
+                }
+                var apiError = body && typeof body.code !== "undefined"
+                    && body.code !== 0 && body.code !== "0";
+                if (apiError || !response.ok) {
+                    var message = (body && (body.message || body.msg))
+                        || ("请求失败（HTTP " + response.status + "）");
+                    var error = new Error(message);
+                    error.status = response.status;
+                    error.code = body && body.code;
+                    throw error;
+                }
+                if (!body || typeof body !== "object") {
+                    var shapeError = new Error("接口响应格式异常");
+                    shapeError.status = response.status;
+                    throw shapeError;
+                }
+                return body;
+            });
+        }).catch(function (err) {
+            if (err && err.name === "AbortError") {
+                var timeoutError = new Error("请求超时");
+                timeoutError.name = "AbortError";
+                throw timeoutError;
+            }
+            throw err;
+        }).then(function (body) {
+            clearTimeout(timer);
+            return body;
+        }, function (err) {
+            clearTimeout(timer);
+            throw err;
+        });
+    }
+
+    function updateCounter() {
+        var length = el.question.value.length;
+        setText(el.counter, length + " / 300");
+        if (length > 280) {
+            el.counter.className = "counter is-near";
+        } else {
+            el.counter.className = "counter";
+        }
+    }
+
+    function renderPack(packObj) {
+        var title = String(packObj.title || packObj.id || "本次大会");
+        state.title = title;
+        state.loaded = true;
+        setText(el.eventTitle, title);
+        document.title = title + " · 观众提问 | 鲲语 AI 主持";
+
+        var subtitle = String(packObj.subtitle || packObj.theme || "").trim();
+        setText(el.eventSubtitle, subtitle);
+        show(el.eventSubtitle, !!subtitle);
+
+        setText(el.eventDate, String(packObj.date || "").trim() || "—");
+        setText(el.eventVenue, String(packObj.venue || "").trim() || "—");
+
+        var qaConfig = packObj.qa;
+        var closed = !!(qaConfig && typeof qaConfig === "object" && qaConfig.collect === false);
+        state.collect = !closed;
+        if (closed) {
+            setPill("is-closed", "本场未开放提问");
+            show(el.formCard, false);
+            show(el.closedCard, true);
+        } else {
+            setPill("is-open", "观众提问开放中");
+            show(el.formCard, true);
+            show(el.closedCard, false);
+        }
+
+        show(el.loading, false);
+        show(el.eventCard, true);
+    }
+
+    function showDone(body) {
+        var id = String((body && body.id) || "");
+        var count = body && body.count;
+        var text = "问题编号 " + (id || "已生成");
+        if (typeof count === "number") {
+            text += " · 本场已收到 " + count + " 个问题";
+        }
+        setText(el.doneText, text);
+        show(el.formCard, false);
+        show(el.doneCard, true);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function resetForm() {
+        el.form.reset();
+        setError("");
+        updateCounter();
+        show(el.doneCard, false);
+        if (state.collect) {
+            show(el.formCard, true);
+            el.question.focus();
+        }
+    }
+
+    function loadPack() {
+        if (!pack) {
+            setPill("is-closed", "链接不完整");
+            showLoadError("地址缺少事件包参数。请使用现场二维码，或在链接后加 ?pack=<事件包 id>。");
+            return;
+        }
+        requestJson("/api/event/pack?name=" + encodeURIComponent(pack), { timeout: 10000 })
+            .then(function (body) {
+                var packObj = body && body.data ? body.data : body;
+                renderPack(packObj || {});
+            })
+            .catch(function (err) {
+                setPill("is-closed", "加载失败");
+                setText(el.eventTitle, "大会信息加载失败");
+                show(el.eventCard, true);
+                showLoadError(friendlyError(err));
+            });
+    }
+
+    el.form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        if (state.busy || !state.collect) { return; }
+        setError("");
+
+        var question = el.question.value.trim();
+        var name = el.name.value.trim();
+        if (!question) {
+            setError("请先输入问题。");
+            el.question.focus();
+            return;
+        }
+        if (question.length > 300) {
+            setError("问题最多 300 字，请精简后再提交。");
+            el.question.focus();
+            return;
+        }
+        if (name.length > 40) {
+            setError("姓名最多 40 字。");
+            el.name.focus();
+            return;
+        }
+
+        setBusy(true);
+        requestJson("/api/event/qa/submit", {
+            method: "POST",
+            body: { pack: state.pack, name: name, question: question },
+            timeout: 12000
+        }).then(function (body) {
+            setBusy(false);
+            showDone(body);
+        }, function (err) {
+            setBusy(false);
+            if (err && /本场未开放观众提问/.test(String(err.message || ""))) {
+                state.collect = false;
+                setPill("is-closed", "本场未开放提问");
+                show(el.formCard, false);
+                show(el.closedCard, true);
+            }
+            setError(friendlyError(err));
+        });
+    });
+
+    el.question.addEventListener("input", updateCounter);
+    el.againBtn.addEventListener("click", resetForm);
+
+    updateCounter();
+    loadPack();
+})();
+</script>
+</body>
+</html>

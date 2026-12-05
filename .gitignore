@@ -1,0 +1,81 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+*.bak
+*.bak-*
+*.orig
+.pytest_cache/
+.coverage
+htmlcov/
+
+# 模型与形象：不提交
+models/*
+!models/.gitkeep
+data/avatars/*
+!data/avatars/.gitkeep
+data/record/
+data/*.db
+# 形象构建中间产物（可从 data/avatar_src/*.mp4 重新生成）
+data/avatar_src/host_frames/
+data/avatar_src/host_hd_frames/
+data/avatar_src/test_frames/
+data/avatar_src/test8_frames/
+data/avatar_src/webrtc_host_v15/
+data/avatar_src/webrtc_host_v15_hd/
+data/avatar_src/webrtc_hd_oldserver/
+*.pth
+*.pt
+*.bin
+*.safetensors
+*.onnx
+
+# 媒体与录制
+*.mp4
+*.mp3
+*.wav
+!web/baseline/meeting.wav
+web/baseline/local/
+*.aac
+*.flac
+temp*.mp4
+temp*.aac
+ui_check/
+voice_samples/
+demo_output.mp4
+host_capture.mp4
+loopback_capture.mp4
+loopback_status.json
+host_status.json
+
+# 会议数据
+meeting_host/minutes/
+meeting_host/tmp/
+meeting_host/kb/
+evidence/
+
+# 日志与临时
+*.log
+run-stdout.log
+run-stderr.log
+tmp/
+*.tmp
+
+# IDE 本地状态（openidea / VSCode 等）
+.openidea/
+.idea/
+.vscode/
+
+# 凭据
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+credentials.json
+
+# 基线跑批产物（保留 README 与 lane_gate 量化 json）
+tests/baseline/20*/**
+tests/baseline/*/avatar_audio.wav

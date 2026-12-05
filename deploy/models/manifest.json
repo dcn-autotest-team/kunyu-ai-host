@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-04T16:20:00Z",
+  "note": "权重不烘进镜像。Agent 必须先把这些资产放到 KUNYU_MODELS_DIR，再由 deploy.sh preflight 校验。",
+  "root": "/srv/kunyu/models",
+  "items": [
+    {
+      "id": "render-musetalk",
+      "kind": "model",
+      "host_source": "/root/musetalk-poc",
+      "bundle_path": "render",
+      "size_hint": "约 3.8 GB（code 129 MB + models 3.6 GB + a36 126 MB）",
+      "required_for": ["render"],
+      "source_urls": [
+        "https://hf-mirror.com/TMElyralab/MuseTalk",
+        "https://hf-mirror.com/stabilityai/sd-vae-ft-mse",
+        "https://hf-mirror.com/openai/whisper-tiny"
+      ],
+      "files": [
+        "code/models/musetalkV15/unet.pth",
+        "code/models/musetalkV15/musetalk.json",
+        "code/models/sd-vae/diffusion_pytorch_model.bin",
+        "code/models/sd-vae/config.json",
+        "code/models/whisper/pytorch_model.bin",
+        "code/models/whisper/config.json",
+        "code/models/whisper/preprocessor_config.json"
+      ],
+      "sha256": "computed_by_export-current.sh"
+    },
+    {
+      "id": "avatar-a36",
+      "kind": "data",
+      "host_source": "/root/musetalk-poc/code/data/avatars/a36",
+      "bundle_path": "render/avatar_a36",
+      "size_hint": "126 MB",
+      "required_for": ["app", "render"],
+      "files": ["latents.pt", "coords.pkl", "mask_coords.pkl", "full_imgs/", "mask/"],
+      "sha256": "computed_by_export-current.sh"
+    },
+    {
+      "id": "asr-sensevoice",
+      "kind": "model",
+      "host_source": "/root/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
+      "bundle_path": "asr/sensevoice",
+      "size_hint": "1.1 GB",
+      "required_for": ["asr"],
+      "source_urls": ["https://github.com/k2-fsa/sherpa-onnx/releases"],
+      "files": ["model.int8.onnx", "tokens.txt"],
+      "sha256": "computed_by_export-current.sh"
+    },
+    {
+      "id": "tts-qwen3-base",
+      "kind": "model",
+      "host_source": "/root/qwen3tts-vllm/weights/Qwen3-TTS-12Hz-1.7B-Base",
+      "bundle_path": "tts/Qwen3-TTS-12Hz-1.7B-Base",
+      "size_hint": "4.3 GB",
+      "required_for": ["tts"],
+      "source_urls": ["local: /root/qwen3tts-vllm/weights（模型来源以现场为准）"],
+      "sha256": "computed_by_export-current.sh"
+    },
+    {
+      "id": "tts-ref-voice",
+      "kind": "data",
+      "host_source": "/root/qwen3tts-vllm/ref_1.wav",
+      "bundle_path": "tts/ref_1.wav",
+      "size_hint": "126 KB",
+      "required_for": ["seed-voices"],
+      "sha256": "computed_by_export-current.sh"
+    },
+    {
+      "id": "llm-qwen35b",
+      "kind": "model",
+      "host_source": "/mnt/data1/models/Qwen3.6-35B-A3B-w8a8",
+      "bundle_path": "NOT_BUNDLED：170 GB，直接挂 KUNYU_LLM_MODELS_DIR",
+      "size_hint": "约 75 GB（目录；含 bf16 另一份时总计约 170 GB）",
+      "required_for": ["llm"],
+      "sha256": "not computed（体量大；生产按挂载路径校验）"
+    }
+  ]
+}

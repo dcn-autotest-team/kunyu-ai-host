@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>演讲者计时 | 鲲语 AI 会议主持</title>
+<link rel="icon" href="/assets/kutai-logo.png">
+<style>
+    :root {
+        --red: #D7001B;
+        --red-dark: #B00016;
+        --ink: #18181B;
+        --zinc-700: #3F3F46;
+        --zinc-500: #71717A;
+        --zinc-400: #A1A1AA;
+        --zinc-300: #D4D4D8;
+        --line: #E4E4E7;
+        --bg: #FAFAFA;
+        --card: #FFFFFF;
+        --accent: #52525B;
+        --accent-soft: #F4F4F5;
+        --ok: #15803D;
+        --ok-soft: #F0FDF4;
+        --warn: #B45309;
+        --warn-soft: #FFFBEB;
+        --bad: #B00016;
+        --bad-soft: #FEF2F2;
+    }
+    * { box-sizing: border-box; }
+    html, body { min-width: 0; min-height: 100%; }
+    body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+        -webkit-font-smoothing: antialiased;
+        transition: background-color .25s ease;
+    }
+    button, select { font: inherit; }
+    a { color: inherit; }
+    img { max-width: 100%; }
+    .st-icon { width: 16px; height: 16px; flex: 0 0 auto; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .st-shell { max-width: 1320px; margin: 0 auto; padding: 0 22px; }
+    .topline { height: 4px; background: var(--accent); transition: background-color .25s ease; }
+
+    .st-header { background: #FFFFFF; border-bottom: 1px solid var(--line); }
+    .st-nav { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 11px 0; flex-wrap: wrap; }
+    .st-brand { display: flex; align-items: center; gap: 11px; text-decoration: none; min-width: 0; }
+    .st-brand img { height: 32px; width: auto; display: block; flex: 0 0 auto; }
+    .st-brand-divider { width: 1px; height: 30px; background: var(--line); flex: 0 0 auto; }
+    .st-brand-text { display: flex; flex-direction: column; gap: 0; }
+    .st-brand-eyebrow { color: var(--zinc-500); font-size: 9px; letter-spacing: .16em; font-weight: 650; text-transform: uppercase; line-height: 1.2; }
+    .st-brand-title { color: var(--ink); font-size: 13px; font-weight: 700; line-height: 1.3; }
+    .st-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .st-select {
+        height: 34px; min-width: 210px; max-width: 100%; padding: 0 30px 0 10px;
+        border: 1px solid var(--line); border-radius: 8px; background: #FFFFFF; color: var(--ink);
+    }
+    .st-select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(24, 24, 27, .12); }
+    .st-btn {
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+        height: 34px; padding: 0 13px; border: 1px solid var(--line); border-radius: 8px;
+        background: #FFFFFF; color: var(--zinc-700); font-size: 12px; font-weight: 650;
+        text-decoration: none; cursor: pointer; white-space: nowrap;
+    }
+    .st-btn:hover { border-color: var(--zinc-300); color: var(--ink); }
+    .st-btn-primary { background: var(--accent); border-color: var(--accent); color: #FFFFFF; }
+    .st-btn-primary:hover { color: #FFFFFF; filter: brightness(.94); }
+
+    .st-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; padding: 14px 0 6px; flex-wrap: wrap; }
+    .st-event { min-width: 0; }
+    .st-eyebrow { color: var(--zinc-500); font-size: 10px; letter-spacing: .14em; font-weight: 650; text-transform: uppercase; }
+    .st-event-title { margin: 2px 0 0; font-size: clamp(17px, 2vw, 24px); line-height: 1.2; font-weight: 700; letter-spacing: -.02em; }
+    .st-event-sub { margin-top: 2px; color: var(--zinc-500); font-size: 12px; }
+    .st-live-pill {
+        display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px;
+        background: var(--card); border: 1px solid var(--line); color: var(--zinc-700);
+        font-size: 11.5px; font-weight: 650; white-space: nowrap;
+    }
+    .st-live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: 0 0 auto; }
+
+    .st-main {
+        margin-top: 10px; display: grid;
+        grid-template-columns: minmax(0, 1.65fr) minmax(300px, .75fr);
+        gap: 16px; align-items: stretch;
+    }
+    .st-card {
+        background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden;
+        box-shadow: 0 24px 60px -42px rgba(24, 24, 27, .32);
+    }
+    .st-current {
+        border-top: 4px solid var(--accent); transition: border-color .25s ease;
+    }
+    .st-current-body { padding: clamp(18px, 3vw, 34px); display: flex; flex-direction: column; min-height: 58vh; }
+    .st-kicker { color: var(--zinc-500); font-size: 11px; letter-spacing: .12em; font-weight: 650; text-transform: uppercase; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .st-item-title { margin: 8px 0 0; font-size: clamp(22px, 2.6vw, 36px); line-height: 1.18; font-weight: 700; letter-spacing: -.025em; }
+
+    .st-speaker { margin-top: clamp(12px, 2vw, 20px); }
+    .st-speaker-name {
+        font-size: clamp(34px, 5.4vw, 76px); line-height: 1.1; font-weight: 750;
+        letter-spacing: -.03em; color: var(--ink); word-break: break-word;
+    }
+    .st-speaker-role { margin-top: 4px; color: var(--zinc-500); font-size: clamp(13px, 1.5vw, 19px); }
+
+    .st-timer-wrap { margin-top: auto; padding-top: clamp(18px, 3vw, 30px); }
+    .st-timer-label { color: var(--zinc-500); font-size: 10px; letter-spacing: .16em; font-weight: 650; text-transform: uppercase; }
+    .st-timer {
+        margin-top: 2px; font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+        font-size: clamp(76px, 14vw, 210px); line-height: .98; font-weight: 700;
+        letter-spacing: -.055em; color: var(--accent); font-variant-numeric: tabular-nums;
+        transition: color .25s ease; word-break: keep-all;
+    }
+    .st-timer.is-overtime { font-size: clamp(60px, 11vw, 170px); }
+    .st-progress { margin-top: 14px; height: 8px; border-radius: 999px; background: var(--accent-soft); overflow: hidden; }
+    .st-progress-fill { height: 100%; width: 100%; border-radius: 999px; background: var(--accent); transition: width .2s linear, background-color .25s ease; }
+    .st-progress-meta { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; color: var(--zinc-500); font-size: 11.5px; flex-wrap: wrap; }
+
+    .st-side { display: flex; flex-direction: column; gap: 14px; }
+    .st-next { padding: 20px 20px 22px; }
+    .st-side-label { color: var(--zinc-500); font-size: 10px; letter-spacing: .14em; font-weight: 650; text-transform: uppercase; }
+    .st-next-title { margin-top: 7px; font-size: clamp(19px, 2vw, 26px); line-height: 1.25; font-weight: 700; }
+    .st-next-speaker { margin-top: 6px; color: var(--zinc-700); font-size: 14px; }
+    .st-next-meta { margin-top: 10px; color: var(--zinc-500); font-size: 12px; }
+    .st-now { padding: 18px 20px; }
+    .st-stat-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px dashed var(--line); }
+    .st-stat-row:last-child { border-bottom: none; }
+    .st-stat-label { color: var(--zinc-500); font-size: 12px; }
+    .st-stat-value { font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; }
+    .st-footnote { margin: 16px 0 26px; color: var(--zinc-400); font-size: 11px; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+
+    .st-error {
+        display: none; margin: 10px 0 0; padding: 10px 13px; border-radius: 10px;
+        background: var(--bad-soft); border: 1px solid #FECACA; color: var(--bad); font-size: 12px;
+    }
+    .st-error.is-visible { display: block; }
+
+    /* 三种状态：绿 / 黄 / 红；待机用中性灰 */
+    body.is-green { --accent: var(--ok); --accent-soft: var(--ok-soft); }
+    body.is-yellow { --accent: var(--warn); --accent-soft: var(--warn-soft); }
+    body.is-red { --accent: var(--bad); --accent-soft: var(--bad-soft); }
+    body.is-green { background: #F7FCF8; }
+    body.is-yellow { background: #FFFDF4; }
+    body.is-red { background: #FFF7F7; }
+
+    :fullscreen .st-shell { max-width: none; padding: 0 34px; }
+    :fullscreen .st-main { min-height: calc(100vh - 150px); }
+    :fullscreen .st-current-body { min-height: calc(100vh - 220px); }
+    :fullscreen .st-timer { font-size: clamp(120px, 16vw, 300px); }
+    :fullscreen .st-timer.is-overtime { font-size: clamp(110px, 14vw, 260px); }
+
+    @media (max-width: 900px) {
+        .st-main { grid-template-columns: 1fr; }
+        .st-current-body { min-height: 0; }
+        .st-event-title { font-size: 18px; }
+        .st-select { flex: 1 1 100%; }
+        .st-actions { width: 100%; }
+        .st-timer { font-size: clamp(68px, 20vw, 150px); }
+        .st-speaker-name { font-size: clamp(32px, 9vw, 54px); }
+        .st-side { display: grid; grid-template-columns: 1fr; }
+    }
+</style>
+<link rel="stylesheet" href="/assets/brand.css">
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <symbol id="i-fullscreen" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="i-fullscreen-exit" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></symbol>
+</svg>
+
+<div class="topline"></div>
+<header class="st-header">
+    <div class="st-shell">
+        <div class="st-nav">
+            <a class="st-brand" href="/host.html">
+                <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
+                <span class="st-brand-divider"></span>
+                <span class="st-brand-text">
+                    <span class="st-brand-eyebrow">KunVoice · Speaker Timer</span>
+                    <span class="st-brand-title">鲲语 · 演讲者计时</span>
+                </span>
+            </a>
+            <div class="st-actions">
+                <select class="st-select" id="packSelect" aria-label="选择事件包">
+                    <option value="">正在读取事件包…</option>
+                </select>
+                <button type="button" class="st-btn st-btn-primary" id="btnFullscreen">
+                    <svg class="st-icon" aria-hidden="true"><use href="#i-fullscreen"/></svg><span id="fullscreenText">全屏</span>
+                </button>
+                <a class="st-btn" href="/host.html">
+                    <svg class="st-icon" aria-hidden="true"><use href="#i-home"/></svg>返回主持页
+                </a>
+            </div>
+        </div>
+    </div>
+</header>
+
+<main class="st-shell">
+    <div class="st-meta">
+        <div class="st-event">
+            <div class="st-eyebrow">当前演讲者 / Current Speaker</div>
+            <h1 class="st-event-title" id="eventTitle">正在载入大会信息…</h1>
+            <div class="st-event-sub" id="eventSub">—</div>
+        </div>
+        <span class="st-live-pill">
+            <span class="st-live-dot"></span><span id="liveText">连接中</span>
+        </span>
+    </div>
+
+    <div class="st-error" id="errorBox" role="alert"></div>
+
+    <div class="st-main">
+        <section class="st-card st-current" aria-labelledby="itemTitle">
+            <div class="st-current-body">
+                <div class="st-kicker">
+                    <span id="itemIndex">第 — 项 / 共 — 项</span>
+                    <span id="itemPlan">计划 — 分钟</span>
+                </div>
+                <h2 class="st-item-title" id="itemTitle">等待议程开始</h2>
+
+                <div class="st-speaker">
+                    <div class="st-speaker-name" id="speakerName">—</div>
+                    <div class="st-speaker-role" id="speakerRole">—</div>
+                </div>
+
+                <div class="st-timer-wrap">
+                    <div class="st-timer-label" id="timerLabel">剩余时间</div>
+                    <div class="st-timer" id="timer">--:--</div>
+                    <div class="st-progress" aria-hidden="true">
+                        <div class="st-progress-fill" id="progressFill"></div>
+                    </div>
+                    <div class="st-progress-meta">
+                        <span id="elapsedText">已用 --:--</span>
+                        <span id="remainText">剩余 --:--</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <aside class="st-side">
+            <section class="st-card st-now">
+                <div class="st-side-label">本项状态</div>
+                <div class="st-stat-row"><span class="st-stat-label">环节状态</span><span class="st-stat-value" id="stateText">未开始</span></div>
+                <div class="st-stat-row"><span class="st-stat-label">计划时长</span><span class="st-stat-value" id="planText">—</span></div>
+                <div class="st-stat-row"><span class="st-stat-label">已用时间</span><span class="st-stat-value" id="usedText">—</span></div>
+                <div class="st-stat-row"><span class="st-stat-label">剩余 / 超时</span><span class="st-stat-value" id="leftText">—</span></div>
+                <div class="st-stat-row"><span class="st-stat-label">计时状态</span><span class="st-stat-value" id="colorText">待机</span></div>
+            </section>
+
+            <section class="st-card st-next">
+                <div class="st-side-label">下一项 / Next</div>
+                <div class="st-next-title" id="nextTitle">—</div>
+                <div class="st-next-speaker" id="nextSpeaker">—</div>
+                <div class="st-next-meta" id="nextMeta">—</div>
+            </section>
+        </aside>
+    </div>
+
+    <div class="st-footnote">
+        <span>本页只读 /api/event/state，每秒刷新一次；不建立 WebRTC，不提供控制按钮。</span>
+        <span id="footerClock">—</span>
+    </div>
+</main>
+
+<script>
+(function () {
+    'use strict';
+
+    var API_PACKS = '/api/event/packs';
+    var API_STATE = '/api/event/state';
+    var POLL_MS = 1000;
+    var TICK_MS = 200;
+
+    var state = {
+        packs: [],
+        packId: '',
+        pack: null,
+        live: null,
+        item: null,
+        next: null,
+        deadline: null,      // performance.now() + 剩余秒
+        serverRemain: null,  // 服务端最近一次剩余秒
+        planSec: 0,
+        started: false,
+        inFlight: false,
+        error: ''
+    };
+
+    function byId(id) { return document.getElementById(id); }
+    function textOf(value, fallback) {
+        if (value === null || value === undefined) return fallback || '';
+        var text = String(value).trim();
+        return text || (fallback || '');
+    }
+    function el(tag, className, text) {
+        var node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined && text !== null) node.textContent = String(text);
+        return node;
+    }
+    function unwrap(body) {
+        if (body && typeof body === 'object' && body.code === 0) return body.data;
+        if (body && typeof body === 'object' && body.code !== undefined) {
+            throw new Error(body.message || ('接口错误：' + body.code));
+        }
+        return body;
+    }
+    function queryPack() {
+        var params = new URLSearchParams(window.location.search);
+        return textOf(params.get('pack') || params.get('name'));
+    }
+    function setQueryPack(packId) {
+        var url = new URL(window.location.href);
+        if (packId) url.searchParams.set('pack', packId);
+        else url.searchParams.delete('pack');
+        window.history.replaceState(null, '', url.toString());
+    }
+
+    function speakerInfo(item) {
+        if (!item || typeof item !== 'object') return { name: '', role: '' };
+        var name = '';
+        var role = '';
+        var people = Array.isArray(item.speakers) ? item.speakers
+            : (Array.isArray(item.speaker_list) ? item.speaker_list : null);
+        if (people && people.length) {
+            var names = [];
+            people.forEach(function (person, index) {
+                if (typeof person === 'string') {
+                    if (person.trim()) names.push(person.trim());
+                } else if (person && typeof person === 'object') {
+                    var one = textOf(person.name || person.display_name || person.title);
+                    if (one) names.push(one);
+                    if (index === 0) role = textOf(person.role || person.position || person.job);
+                }
+            });
+            name = names.join('、');
+        }
+        if (!name) {
+            var speaker = item.speaker;
+            if (speaker && typeof speaker === 'object') {
+                name = textOf(speaker.name || speaker.display_name || speaker.title);
+                role = textOf(speaker.role || speaker.position || speaker.job);
+            } else {
+                name = textOf(speaker || item.presenter || item.speaker_name || item.presenter_name);
+            }
+        }
+        role = role || textOf(item.speaker_title || item.speaker_role || item.role || item.position || item.job);
+        var org = textOf(item.org || item.organization || item.company);
+        if (org && org !== role) role = role ? role + ' · ' + org : org;
+        // 多人环节的 speaker_title 已包含姓名，避免重复
+        var titleField = textOf(item.speaker_title || item.speaker_role);
+        if (titleField && name) {
+            var first = name.split('、')[0];
+            if (titleField.indexOf(name) === 0 || titleField.indexOf(first) === 0) {
+                return { name: titleField, role: '' };
+            }
+        }
+        return { name: name || '—', role: role || '' };
+    }
+
+    function fmtClock(seconds) {
+        var total = Math.max(0, Math.round(Math.abs(seconds)));
+        var mm = Math.floor(total / 60);
+        var ss = total % 60;
+        return String(mm).padStart(2, '0') + ':' + String(ss).padStart(2, '0');
+    }
+
+    function activeState() {
+        var live = state.live || {};
+        return textOf(live.state).toLowerCase();
+    }
+
+    function isRunning() {
+        var liveState = activeState();
+        return liveState === 'discussing' || liveState === 'closing';
+    }
+
+    function render() {
+        var live = state.live || {};
+        var item = state.item || {};
+        var next = state.next || {};
+        var pack = state.pack || {};
+        var total = Array.isArray(live.agenda) ? live.agenda.length : (pack.agenda ? pack.agenda.length : 0);
+        var current = typeof live.current === 'number' ? live.current : -1;
+
+        byId('eventTitle').textContent = textOf(pack.title, state.packId || '未命名大会');
+        var bits = [];
+        if (pack.date) bits.push(pack.date);
+        if (pack.venue) bits.push(pack.venue);
+        bits.push(isRunning() ? '会议进行中' : '会议未开始');
+        byId('eventSub').textContent = bits.join(' · ');
+        byId('liveText').textContent = state.error ? '状态不可用' : (isRunning() ? '实时同步中' : '待机');
+
+        byId('itemIndex').textContent = total
+            ? '第 ' + (current >= 0 ? (current + 1) : '—') + ' 项 / 共 ' + total + ' 项'
+            : '暂无议程';
+        var planMinutes = typeof item.minutes === 'number' ? item.minutes : null;
+        byId('itemPlan').textContent = planMinutes !== null ? '计划 ' + planMinutes + ' 分钟' : '计划 — 分钟';
+        byId('itemTitle').textContent = textOf(item.title, '等待议程开始');
+
+        var speaker = speakerInfo(item);
+        byId('speakerName').textContent = speaker.name || '—';
+        byId('speakerRole').textContent = speaker.role || '—';
+
+        var nextSpeaker = speakerInfo(next);
+        byId('nextTitle').textContent = textOf(next.title, '—');
+        byId('nextSpeaker').textContent = nextSpeaker.name
+            ? nextSpeaker.name + (nextSpeaker.role ? ' · ' + nextSpeaker.role : '')
+            : '—';
+        var nextMeta = [];
+        if (typeof next.minutes === 'number') nextMeta.push('计划 ' + next.minutes + ' 分钟');
+        if (next.start_at) nextMeta.push('开始 ' + next.start_at);
+        byId('nextMeta').textContent = nextMeta.join(' · ') || '—';
+
+        if (!item || !total) {
+            setNeutral();
+            byId('itemTitle').textContent = '等待议程开始';
+            byId('speakerName').textContent = '—';
+            byId('speakerRole').textContent = '—';
+            byId('stateText').textContent = '无议程';
+            byId('colorText').textContent = '待机';
+            return;
+        }
+
+        var stateText = isRunning()
+            ? (activeState() === 'closing' ? '收尾中' : '进行中')
+            : '未开始';
+        byId('stateText').textContent = stateText;
+        byId('planText').textContent = planMinutes !== null ? planMinutes + ' 分钟' : '—';
+
+        if (!isRunning()) {
+            // 未开始：只显示计划时长，不启动倒计时
+            setNeutral();
+            var planText = planMinutes !== null ? fmtClock(planMinutes * 60) : '--:--';
+            byId('timer').textContent = planText;
+            byId('timerLabel').textContent = '计划时长（尚未开始）';
+            byId('elapsedText').textContent = '已用 --:--';
+            byId('remainText').textContent = '剩余 --:--';
+            byId('usedText').textContent = '—';
+            byId('leftText').textContent = planMinutes !== null ? fmtClock(planMinutes * 60) + ' 计划' : '—';
+            byId('colorText').textContent = '待机';
+            byId('progressFill').style.width = '100%';
+            return;
+        }
+
+        var remaining = state.serverRemain;
+        if (state.deadline !== null) {
+            remaining = (state.deadline - performance.now()) / 1000;
+        }
+        if (typeof remaining !== 'number' || !isFinite(remaining)) {
+            remaining = planMinutes !== null ? planMinutes * 60 : 0;
+        }
+        var planned = planMinutes !== null ? planMinutes * 60 : 0;
+        if (!planned && typeof item.minutes === 'number') planned = item.minutes * 60;
+        var elapsed = Math.max(0, planned - remaining);
+        var ratio = planned > 0 ? remaining / planned : 0;
+
+        byId('usedText').textContent = fmtClock(elapsed);
+        byId('leftText').textContent = remaining > 0 ? fmtClock(remaining) : '超时 ' + fmtClock(remaining);
+        byId('elapsedText').textContent = '已用 ' + fmtClock(elapsed);
+        byId('remainText').textContent = remaining > 0
+            ? '剩余 ' + fmtClock(remaining)
+            : '已超时 ' + fmtClock(remaining);
+
+        var color;
+        if (remaining <= 0) color = 'red';
+        else if (ratio <= 0.2) color = 'yellow';
+        else color = 'green';
+
+        document.body.classList.remove('is-green', 'is-yellow', 'is-red');
+        document.body.classList.add('is-' + color);
+
+        var timer = byId('timer');
+        if (remaining <= 0) {
+            timer.textContent = '超时 ' + fmtClock(remaining);
+            timer.classList.add('is-overtime');
+            byId('timerLabel').textContent = '已超时';
+            byId('colorText').textContent = '红色 · 超时';
+            byId('progressFill').style.width = '0%';
+        } else {
+            timer.textContent = fmtClock(remaining);
+            timer.classList.remove('is-overtime');
+            byId('timerLabel').textContent = '剩余时间';
+            byId('colorText').textContent = color === 'green' ? '绿色 · 充足' : '黄色 · 收尾';
+            var pct = Math.max(0, Math.min(1, ratio)) * 100;
+            byId('progressFill').style.width = pct.toFixed(1) + '%';
+        }
+    }
+
+    function setNeutral() {
+        document.body.classList.remove('is-green', 'is-yellow', 'is-red');
+        byId('timerLabel').textContent = '剩余时间';
+        byId('timer').classList.remove('is-overtime');
+        var timer = byId('timer');
+        if (!state.item) timer.textContent = '--:--';
+    }
+
+    function setError(message) {
+        state.error = message || '';
+        var box = byId('errorBox');
+        if (message) {
+            box.textContent = message;
+            box.classList.add('is-visible');
+        } else {
+            box.textContent = '';
+            box.classList.remove('is-visible');
+        }
+    }
+
+    async function poll() {
+        if (state.inFlight || !state.packId) return;
+        state.inFlight = true;
+        try {
+            var response = await fetch(API_STATE + '?name=' + encodeURIComponent(state.packId), {
+                cache: 'no-store',
+                credentials: 'same-origin'
+            });
+            var body = await response.json().catch(function () { return null; });
+            if (!response.ok) {
+                throw new Error((body && body.message) || ('HTTP ' + response.status));
+            }
+            var data = unwrap(body) || {};
+            var live = data.live || {};
+            var agenda = Array.isArray(live.agenda) ? live.agenda : [];
+            var current = typeof live.current === 'number' ? live.current : -1;
+
+            state.pack = data.pack || state.pack || {};
+            state.live = live;
+            state.item = (live.item && typeof live.item === 'object')
+                ? live.item
+                : (current >= 0 && agenda[current] ? agenda[current] : null);
+            state.next = (live.next && typeof live.next === 'object')
+                ? live.next
+                : (current + 1 >= 0 && agenda[current + 1] ? agenda[current + 1] : null);
+            state.started = isRunning();
+
+            if (state.started) {
+                if (typeof live.remaining_sec === 'number' && isFinite(live.remaining_sec)) {
+                    state.serverRemain = live.remaining_sec;
+                    state.deadline = performance.now() + live.remaining_sec * 1000;
+                } else if (state.item && typeof state.item.minutes === 'number') {
+                    state.serverRemain = state.item.minutes * 60;
+                    state.deadline = performance.now() + state.serverRemain * 1000;
+                } else {
+                    state.serverRemain = null;
+                    state.deadline = null;
+                }
+            } else {
+                state.serverRemain = null;
+                state.deadline = null;
+            }
+            setError('');
+        } catch (err) {
+            state.deadline = null;
+            setError('实时状态读取失败：' + String(err.message || err) + '（将继续重试）');
+        } finally {
+            state.inFlight = false;
+            render();
+        }
+    }
+
+    function tick() {
+        if (state.started && state.deadline !== null) {
+            var remain = (state.deadline - performance.now()) / 1000;
+            state.serverRemain = remain;
+            render();
+        }
+        byId('footerClock').textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    }
+
+    async function loadPacks() {
+        var select = byId('packSelect');
+        try {
+            var response = await fetch(API_PACKS, { cache: 'no-store', credentials: 'same-origin' });
+            var body = await response.json();
+            if (!response.ok) throw new Error((body && body.message) || ('HTTP ' + response.status));
+            var data = unwrap(body) || {};
+            state.packs = Array.isArray(data.items) ? data.items : [];
+        } catch (err) {
+            state.packs = [];
+            setError('读取事件包失败：' + String(err.message || err));
+        }
+        select.textContent = '';
+        if (!state.packs.length) {
+            select.appendChild(el('option', '', '暂无事件包'));
+            select.disabled = true;
+            return;
+        }
+        select.disabled = false;
+        state.packs.forEach(function (pack) {
+            var option = el('option', '', textOf(pack.title, pack.id) + (pack.date ? ' · ' + pack.date : ''));
+            option.value = pack.id;
+            select.appendChild(option);
+        });
+        var preferred = queryPack();
+        if (!preferred) {
+            try { preferred = localStorage.getItem('kunyu-speaker-timer-pack') || ''; }
+            catch (err) { preferred = ''; }
+        }
+        var exists = state.packs.some(function (pack) { return pack.id === preferred; });
+        state.packId = exists ? preferred : state.packs[0].id;
+        select.value = state.packId;
+        setQueryPack(state.packId);
+
+        // 从事件包列表先填标题，/api/event/state 返回后再精确刷新
+        var meta = state.packs.find(function (pack) { return pack.id === state.packId; });
+        if (meta) {
+            state.pack = state.pack || {};
+            state.pack.title = state.pack.title || meta.title;
+            state.pack.date = state.pack.date || meta.date;
+            render();
+        }
+    }
+
+    byId('packSelect').addEventListener('change', function (event) {
+        state.packId = event.target.value;
+        state.pack = null;
+        state.live = null;
+        state.item = null;
+        state.next = null;
+        state.deadline = null;
+        state.serverRemain = null;
+        setQueryPack(state.packId);
+        try { localStorage.setItem('kunyu-speaker-timer-pack', state.packId); } catch (err) {}
+        render();
+        poll();
+    });
+
+    function updateFullscreenLabel() {
+        var active = !!document.fullscreenElement;
+        byId('fullscreenText').textContent = active ? '退出全屏' : '全屏';
+        var use = byId('btnFullscreen').querySelector('use');
+        if (use) use.setAttribute('href', active ? '#i-fullscreen-exit' : '#i-fullscreen');
+    }
+
+    byId('btnFullscreen').addEventListener('click', function () {
+        if (!document.fullscreenElement) {
+            if (document.documentElement.requestFullscreen) {
+                document.documentElement.requestFullscreen().catch(function (err) {
+                    setError('进入全屏失败：' + String(err.message || err));
+                });
+            } else {
+                setError('当前浏览器不支持全屏。');
+            }
+        } else if (document.exitFullscreen) {
+            document.exitFullscreen().catch(function () {});
+        }
+    });
+    document.addEventListener('fullscreenchange', updateFullscreenLabel);
+
+    (async function init() {
+        await loadPacks();
+        if (!state.packId) {
+            render();
+            return;
+        }
+        await poll();
+        setInterval(poll, POLL_MS);
+        setInterval(tick, TICK_MS);
+    })();
+})();
+</script>
+</body>
+</html>

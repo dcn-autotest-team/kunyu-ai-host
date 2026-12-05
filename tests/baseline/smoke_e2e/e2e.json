@@ -1,0 +1,4 @@
+{
+  "error": "could not convert string to float: '3.52s'",
+  "traceback": "Traceback (most recent call last):\n  File \"/root/kunyu-app/scripts/bench_baseline.py\", line 1104, in main\n    results[name] = run_e2e()\n  File \"/root/kunyu-app/scripts/bench_baseline.py\", line 843, in run_e2e\n    events = parse_server_log(log_slice)\n  File \"/root/kunyu-app/scripts/bench_baseline.py\", line 788, in parse_server_log\n    first_sound=None if mm.group(3) == \"none\" else float(mm.group(3)),\nValueError: could not convert string to float: '3.52s'\n"
+}

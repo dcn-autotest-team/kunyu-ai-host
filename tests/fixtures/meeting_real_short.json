@@ -1,0 +1,85 @@
+{
+  "source": "L_R003S02C02 (AISHELL-4 test, real meeting)",
+  "note": "real human meeting speech, 8ch downmixed to best channel, silence trimmed, 0.4s gaps",
+  "duration": 92.56,
+  "segments": [
+    {
+      "seg": "000000003",
+      "text": "好今天把大家大家招叫过来就是开一个一个不是快过年了吗",
+      "samples": 96651,
+      "channel": 3
+    },
+    {
+      "seg": "000000005",
+      "text": "开一下这个讨论一下儿咱今年的一些",
+      "samples": 74489,
+      "channel": 3
+    },
+    {
+      "seg": "000000007",
+      "text": "问题和<sil>",
+      "samples": 29764,
+      "channel": 4
+    },
+    {
+      "seg": "000000009",
+      "text": "明年的一些计划大家都有些什么看法？来具体的说一说",
+      "samples": 106412,
+      "channel": 3
+    },
+    {
+      "seg": "000000011",
+      "text": "嗯也有一些那老司机，哎呀很多借口我赶时间啦啊送孩子上学啦这些等等等等借口我们都进行了严肃的处理以防他下次再犯",
+      "samples": 221623,
+      "channel": 3
+    },
+    {
+      "seg": "000000013",
+      "text": "呃下面这个谁再来汇报一下儿",
+      "samples": 54641,
+      "channel": 3
+    },
+    {
+      "seg": "000000015",
+      "text": "嗯",
+      "samples": 17441,
+      "channel": 4
+    },
+    {
+      "seg": "000000017",
+      "text": "我看那个市市区内有时候儿还会过一些大车",
+      "samples": 96868,
+      "channel": 4
+    },
+    {
+      "seg": "000000019",
+      "text": "这些大型车辆咱都没有什么处置什么办法吗",
+      "samples": 87925,
+      "channel": 4
+    },
+    {
+      "seg": "000000021",
+      "text": "各个科室",
+      "samples": 24550,
+      "channel": 3
+    },
+    {
+      "seg": "000000023",
+      "text": "嗯大家总结一下那个下半年的。工作计划然后。",
+      "samples": 102731,
+      "channel": 3
+    },
+    {
+      "seg": "000000025",
+      "text": "好呃<sil>今天基本上问题也都大家也都讲的差不多了然后",
+      "samples": 145776,
+      "channel": 3
+    },
+    {
+      "seg": "000000027",
+      "text": "散会吧",
+      "samples": 18963,
+      "channel": 4
+    }
+  ]
+}

@@ -1,0 +1,156 @@
+{
+  "schema_version": 1,
+  "name": "kunyu-ai-host",
+  "description": "鲲语 AI 会议主持（150 昇腾）一键部署/运维契约。Agent 只调用本文件列出的命令，不直接 docker run 或改 systemd。",
+  "entrypoint": "deploy/agent/deploy.sh",
+  "env_file": "deploy/docker/.env",
+  "defaults": {
+    "state_dir": "/srv/kunyu",
+    "models_dir": "/srv/kunyu/models",
+    "llm_models_dir": "/mnt/data1/models",
+    "profiles": [
+      "full",
+      "core",
+      "tts",
+      "llm"
+    ]
+  },
+  "commands": {
+    "preflight": {
+      "cmd": "deploy/agent/deploy.sh preflight",
+      "args": [
+        "--json"
+      ],
+      "output": "JSON {ok, checks[], missing[], warnings[]}",
+      "side_effects": "none（只读检查）",
+      "exit_codes": {
+        "0": "all checks pass",
+        "2": "required asset or compose missing",
+        "3": "docker unavailable",
+        "4": "port conflict"
+      }
+    },
+    "init": {
+      "cmd": "deploy/agent/deploy.sh init",
+      "args": [],
+      "output": "creates deploy/docker/.env, state dirs, self-signed cert if missing",
+      "side_effects": "writes only .env/state dirs/certs"
+    },
+    "up": {
+      "cmd": "deploy/agent/deploy.sh up",
+      "args": [
+        "--profile full|core|tts|llm",
+        "--no-build"
+      ],
+      "output": "docker compose up; then runs verify",
+      "side_effects": "starts containers, binds host ports 8010/18800/18830/8002/18010",
+      "requires_confirmation": true
+    },
+    "down": {
+      "cmd": "deploy/agent/deploy.sh down",
+      "args": [
+        "--keep-volumes"
+      ],
+      "output": "docker compose down",
+      "side_effects": "stops containers; data volumes kept by default",
+      "requires_confirmation": true
+    },
+    "status": {
+      "cmd": "deploy/agent/deploy.sh status",
+      "args": [
+        "--json"
+      ],
+      "output": "JSON {containers[], endpoints[]}",
+      "side_effects": "none"
+    },
+    "verify": {
+      "cmd": "deploy/agent/deploy.sh verify",
+      "args": [
+        "--json"
+      ],
+      "output": "JSON {ok, endpoints[]}",
+      "side_effects": "none（只发 HTTP 健康检查）"
+    },
+    "logs": {
+      "cmd": "deploy/agent/deploy.sh logs <service>",
+      "args": [
+        "app|asr|render|tts|llm"
+      ],
+      "side_effects": "none"
+    },
+    "backup": {
+      "cmd": "deploy/agent/deploy.sh backup",
+      "output": "tarball path under state_dir/backups",
+      "side_effects": "writes backup"
+    },
+    "rollback": {
+      "cmd": "deploy/agent/deploy.sh rollback <tarball>",
+      "requires_confirmation": true,
+      "side_effects": "restores state files and restarts stack"
+    },
+    "seed-voices": {
+      "cmd": "deploy/agent/deploy.sh seed-voices",
+      "output": "uploads ref_1.wav to TTS /v1/audio/voices; idempotent",
+      "side_effects": "writes TTS voice cache"
+    },
+    "prewarm-render": {
+      "cmd": "deploy/agent/deploy.sh prewarm-render",
+      "output": "POST render/warm.wav to compile CANN kernels",
+      "side_effects": "writes kernel_meta cache"
+    }
+  },
+  "services": {
+    "app": {
+      "container": "kunyu-app",
+      "port": 8010,
+      "health": "GET https://127.0.0.1:8010/api/host/status (self-signed)",
+      "required": true
+    },
+    "asr": {
+      "container": "kunyu-asr",
+      "port": 18800,
+      "health": "GET http://127.0.0.1:18800/healthz",
+      "required": true
+    },
+    "render": {
+      "container": "kunyu-render",
+      "port": 18830,
+      "health": "GET http://127.0.0.1:18830/health",
+      "required": true,
+      "npu": 6
+    },
+    "tts": {
+      "container": "kunyu-tts",
+      "port": 8002,
+      "health": "GET http://127.0.0.1:8002/v1/audio/voices",
+      "required": false,
+      "npu": 2
+    },
+    "llm": {
+      "container": "kunyu-llm",
+      "port": 18010,
+      "health": "GET http://127.0.0.1:18010/v1/models",
+      "required": false,
+      "npu": "4,5"
+    }
+  },
+  "model_manifest": "deploy/models/manifest.json",
+  "image_lock": "deploy/images/images.lock",
+  "prerequisites": [
+    "aarch64 Linux",
+    "Docker 29+",
+    "docker compose v2 plugin（缺失时 preflight 返回 3）",
+    "Ascend 驱动 + CANN + /dev/davinci*",
+    "至少 150GB 空闲磁盘（不含 170GB LLM 权重）"
+  ],
+  "safety": [
+    "不要在会议进行中 up/down/restart",
+    "不要同时保留 host systemd kunyu-app/musetalk-render 与 compose 容器（端口/NPU 冲突）",
+    "不要提交 deploy/docker/.env、证书、SENSE* 密钥",
+    "sync-150.sh 不管理本包；它只同步代码，不管理模型/权重/容器"
+  ],
+  "pitfalls": "deploy/docs/PITFALLS.md",
+  "accuracy_longrun": "deploy/docs/ASR-ACCURACY-LONGRUN.md",
+  "verification_status": "2026-12-05: compose v5.8.1 config pass; app/asr/render images built offline; app+asr blue-green up healthy; render container run on card7 blue-green (18930), host card6 unchanged; 256s WAV soak pass (SenseVoice + Qwen3); ASR 18s split overlap deployed to production 8010 (00:58, 30s smoke CER 30.25%); Qwen3 optional backend verified but not enabled; P0: mandatory five performance gates/GATE.md not run for the deployed host change and source not yet backported to git; full up not run; real microphone/long-run accuracy not verified.",
+  "portable_bundle": "deploy/docs/PORTABLE-BUNDLE.md"
+}

@@ -1,0 +1,204 @@
+{
+  "run": "smoke_render",
+  "env": {
+    "created_at": "2026-12-04T15:41:16+00:00",
+    "host": "kuntai",
+    "arch": "aarch64",
+    "kernel": "5.15.0-25-generic",
+    "version_file": "620b943bae3077838766cba00d7197860caeac7d-audiohotfix-ttshotfix",
+    "python": "3.10.12",
+    "config": {
+      "l": 10,
+      "m": 8,
+      "r": 10,
+      "model": "remote_m150",
+      "avatar_id": "a36",
+      "render_url": "http://127.0.0.1:18830",
+      "batch_size": 16,
+      "customvideo_config": "",
+      "tts": "omnitts",
+      "REF_FILE": "zh_female_ref1",
+      "REF_TEXT": "",
+      "TTS_SERVER": "http://127.0.0.1:8002",
+      "omni_tts_task_type": "Base",
+      "omni_tts_language": "Chinese",
+      "omni_tts_initial_codec_chunk_frames": 8,
+      "omni_tts_prebuffer_sec": 2.5,
+      "llm_provider": "magpie",
+      "llm_model": "qwen35b",
+      "transport": "webrtc",
+      "stun": "",
+      "push_url": "",
+      "max_session": 4,
+      "listenport": 8010,
+      "ssl_cert": "/root/kunyu-app/certs/cert.pem",
+      "ssl_key": "/root/kunyu-app/certs/key.pem"
+    },
+    "env": {
+      "HOST_ASR_BACKEND": "kuntai",
+      "HOST_ASR_URL": "http://127.0.0.1:18800",
+      "HOST_SERVER_URL": null,
+      "MAGPIE_BASE_URL": "http://127.0.0.1:18010/v1",
+      "HOST_LLM_MODEL": "qwen35b",
+      "LLM_DISABLE_THINKING": "1",
+      "HOST_SMART_TURN": null,
+      "KUNTAI_TTS_URL": "http://127.0.0.1:18802"
+    },
+    "health": {
+      "asr_18800": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "model": "sensevoice-small-int8",
+          "device": "cpu",
+          "threads": 4,
+          "loaded": true
+        }
+      },
+      "tts_8002": {
+        "status": 200,
+        "body": ""
+      },
+      "llm_18010": {
+        "status": 200,
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "id": "qwen35b",
+              "object": "model",
+              "created": 1796398871,
+              "owned_by": "vllm",
+              "root": "/models/Qwen3.6-35B-A3B-w8a8",
+              "parent": null,
+              "max_model_len": 8192,
+              "permission": [
+                {
+                  "id": "modelperm-9028c037e1a6fc51",
+                  "object": "model_permission",
+                  "created": 1796398871,
+                  "allow_create_engine": false,
+                  "allow_sampling": true,
+                  "allow_logprobs": true,
+                  "allow_search_indices": false,
+                  "allow_view": true,
+                  "allow_fine_tuning": false,
+                  "organization": "*",
+                  "group": null,
+                  "is_blocking": false
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "render_18830": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "load_sec": 8.38,
+          "frames": 840
+        }
+      }
+    },
+    "tts_voices": {
+      "voices": [
+        "zh_female_ref1",
+        "zh_test_low"
+      ],
+      "uploaded_voices": [
+        {
+          "name": "zh_female_ref1",
+          "consent": "consent_seed_1796318720",
+          "created_at": 1796318720,
+          "file_size": 128684,
+          "mime_type": "audio/wav",
+          "embedding_source": "audio",
+          "embedding_dim": null,
+          "ref_text": "然而在这方面申根区有点像一个国家",
+          "speaker_description": "种子女声·纯中文"
+        },
+        {
+          "name": "zh_test_low",
+          "consent": "consent_seed_1796318722",
+          "created_at": 1796318722,
+          "file_size": 128684,
+          "mime_type": "audio/wav",
+          "embedding_source": "audio",
+          "embedding_dim": null,
+          "ref_text": "然而在这方面申根区有点像一个国家",
+          "speaker_description": "种子低音·对照用"
+        }
+      ]
+    },
+    "services": {
+      "ports": "LISTEN 0      2048         0.0.0.0:18010      0.0.0.0:*    users:((\"vllm\",pid=1599469,fd=19))                                                                                                                                                                                                                                 \nLISTEN 0      4096         0.0.0.0:8002       0.0.0.0:*    users:((\"docker-proxy\",pid=359928,fd=7))                                                                                                                                                                                                                           \nLISTEN 0      128          0.0.0.0:8010       0.0.0.0:*    users:((\"python\",pid=2605607,fd=8))                                                                                                                                                                                                                                \nLISTEN 0      5            0.0.0.0:18830      0.0.0.0:*    users:((\"python\",pid=2288287,fd=27))                                                                                                                                                                                                                               \nLISTEN 0      2048       127.0.0.1:18800      0.0.0.0:*    users:((\"python\",pid=1538366,fd=6))                                                                                                                                                                                                                                \nLISTEN 0      4096            [::]:8002          [::]:*    users:((\"docker-proxy\",pid=359936,fd=7))",
+      "processes": {
+        "1538366": "/root/asr-venv/bin/python server.py",
+        "1599469": "/usr/local/python3.12.13/bin/python3 /usr/local/python3.12.13/bin/vllm serve /models/Qwen3.6-35B-A3B-w8a8 --served-model-name qwen35b --tensor-parallel-size 2 --trust-remote-code --gpu-memory-utilization 0.85 --max-model-len 8192 --max-num-",
+        "2288287": "/root/musetalk-poc/venv/bin/python /root/musetalk-poc/musetalk_server.py",
+        "2605607": "/root/kunyu-app/venv/bin/python app.py --transport webrtc --model remote_m150 --avatar_id a36 --listenport 8010 --config config.yaml",
+        "359928": "/usr/bin/docker-proxy -proto tcp -host-ip 0.0.0.0 -host-port 8002 -container-ip 172.17.0.3 -container-port 8002 -use-listen-fd",
+        "359936": "/usr/bin/docker-proxy -proto tcp -host-ip :: -host-port 8002 -container-ip 172.17.0.3 -container-port 8002 -use-listen-fd"
+      }
+    },
+    "npu": "+------------------------------------------------------------------------------------------------------------------+\n| npu-smi 26.2.rc1                            Version: 26.2.rc1                                                    |\n+---------------------------+---------------+----------------------------------------------------------------------+\n| NPU   Name                | Health        | Power(W)             Temp(C)                 Hugepages-Usage(page)   |\n| Chip                      | Bus-Id        | AICore(%)            Memory-Usage(MB)        HBM-Usage(MB)           |\n+===========================+===============+======================================================================+\n| 0     910B4-1             | OK            | 77.2                 44                      0    / 0                |\n| 0                         | 0000:85:00.0  | 0                    0    / 0                9977 / 65536            |\n+===========================+===============+======================================================================+\n| 1     910B4-1             | OK            | 72.9                 43                      0    / 0                |\n| 0                         | 0000:86:00.0  | 0                    0    / 0                46976/ 65536            |\n+===========================+===============+======================================================================+\n| 2     910B4-1             | OK            | 79.8                 45                      0    / 0                |\n| 0                         | 0000:89:00.0  | 0                    0    / 0                24982/ 65536            |\n+===========================+===============+======================================================================+\n| 3     910B4-1             | OK            | 70.1                 40                      0    / 0                |\n| 0                         | 0000:8F:00.0  | 0                    0    / 0                34969/ 65536            |\n+===========================+===============+======================================================================+\n| 4     910B4-1             | OK            | 79.9                 42                      0    / 0                |\n| 0                         | 0000:9A:00.0  | 0                    0    / 0                55354/ 65536            |\n+===========================+===============+======================================================================+\n| 5     910B4-1             | OK            | 75.8                 42                      0    / 0                |\n| 0                         | 0000:9B:00.0  | 0                    0    / 0                55283/ 65536            |\n+===========================+===============+======================================================================+\n| 6     910B4-1             | OK            | 72.8                 44                      0    / 0                |\n| 0                         | 0000:9E:00.0  | 0                    0    / 0                43733/ 65536            |\n+===========================+===============+======================================================================+\n| 7     910B4-1             | OK            | 69.8                 41                      0    / 0                |\n| 0                         | 0000:A4:00.0  | 0                    0    / 0                3413 / 65536            |\n+===========================+===============+======================================================================+\n+---------------------------+---------------+----------------------------------------------------------------------+\n| NPU     Chip              | Process id    | Process name       | Process memory(MB)    | Process id in container |\n+===========================+===============+======================================================================+\n| 0       0                 | 2073674       | python             | 1723                  | NA                      |\n| 0       0                 | 3204563       | python             | 4941                  | NA                      |\n+===========================+===============+======================================================================+\n| 1       0                 | 379986        | VLLMEngineCor      | 43569                 | NA                      |\n+===========================+===============+======================================================================+\n| 2       0                 | 380832        | VLLMStageEngi      | 19626                 | NA                      |\n| 2       0                 | 383731        | VLLMStageEngi      | 2047                  | NA                      |\n+===========================+===============+======================================================================+\n| 3       0                 | 1469706       | python3            | 2932                  | NA                      |\n| 3       0                 | 1470425       | VLLMEngineCor      | 28726                 | NA                      |\n+===========================+===============+======================================================================+\n| 4       0                 | 1599469       | vllm               | 100                   | NA                      |\n| 4       0                 | 1599854       | VLLMWorker_TP      | 51886                 | NA                      |\n+===========================+===============+======================================================================+\n| 5       0                 | 1599855       | VLLMWorker_TP      | 51878                 | NA                      |\n+===========================+===============+======================================================================+\n| 6       0                 | 2288287       | python             | 40366                 | NA                      |\n+===========================+===============+======================================================================+\n| No running processes found in NPU 7                                                                              |\n+===========================+===============+======================================================================+",
+    "npu_card6_proc_mem": "NPU ID                         : 6\n\tChip Count                     : 1\n\n\tProcess id:2288287 Process name:python            Process memory(MB):40366\n\tChip ID                        : 0",
+    "cpu": "Architecture:                    aarch64\nCPU(s):                          128\nOn-line CPU(s) list:             0-127\nNUMA node0 CPU(s):               0-63\nNUMA node1 CPU(s):               64-127",
+    "memory": "total        used        free      shared  buff/cache   available\nMem:           1.0Ti        93Gi       197Gi        26Mi       714Gi       905Gi\nSwap:          8.0Gi          0B       8.0Gi",
+    "versions": {
+      "torch": null,
+      "aiortc": "1.15.0",
+      "av": "17.1.0",
+      "numpy": "2.2.6",
+      "requests": "2.34.2"
+    }
+  },
+  "results": {
+    "render": {
+      "endpoint": "http://127.0.0.1:18830/render",
+      "model_health": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "load_sec": 8.38,
+          "frames": 840
+        }
+      },
+      "input_wav": "meeting_host/baseline/smoke_render/render_input_16k.wav",
+      "input_audio_s": 4.0,
+      "aggregate": {
+        "latency_s": {
+          "n": 1,
+          "mean": 1.4856,
+          "p50": 1.4856,
+          "p90": 1.4856,
+          "min": 1.4856,
+          "max": 1.4856
+        },
+        "rtf": {
+          "n": 1,
+          "mean": 0.371,
+          "p50": 0.371,
+          "p90": 0.371,
+          "min": 0.371,
+          "max": 0.371
+        }
+      },
+      "per_call": [
+        {
+          "bytes": 103716,
+          "latency_s": 1.4856,
+          "width": 1280,
+          "height": 698,
+          "fps": 25.0,
+          "frames": 100,
+          "video_s": 4.0,
+          "container": "mov,mp4,m4a,3gp,3g2,mj2",
+          "input_audio_s": 4.0,
+          "rtf": 0.371
+        }
+      ]
+    }
+  }
+}

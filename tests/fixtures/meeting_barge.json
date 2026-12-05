@@ -1,0 +1,45 @@
+{
+  "scenario": "meeting_barge",
+  "note": "synthetic edge-tts meeting audio; behavior regression only, not ASR quality evaluation",
+  "sample_rate": 16000,
+  "lead_silence": 20.0,
+  "duration": 66.25,
+  "segments": [
+    {
+      "index": 0,
+      "speaker": "张伟",
+      "text": "鲲语，请你先介绍一下今天的议程。",
+      "start": 20.0,
+      "end": 23.58,
+      "gap_after": 5.0,
+      "expect": "点名+问句：应回答"
+    },
+    {
+      "index": 1,
+      "speaker": "李娜",
+      "text": "嗯，对。",
+      "start": 28.58,
+      "end": 30.09,
+      "gap_after": 3.0,
+      "expect": "附和：不应打断主持"
+    },
+    {
+      "index": 2,
+      "speaker": "王强",
+      "text": "停一下，我先说个事。",
+      "start": 33.09,
+      "end": 35.68,
+      "gap_after": 14.0,
+      "expect": "明确叫停：应停止播报"
+    },
+    {
+      "index": 3,
+      "speaker": "张伟",
+      "text": "好，那散会吧。",
+      "start": 49.68,
+      "end": 52.25,
+      "gap_after": 14.0,
+      "expect": "口令：应收尾并写纪要"
+    }
+  ]
+}

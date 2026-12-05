@@ -1,0 +1,43 @@
+ARG APP_BASE_IMAGE=python:3.10-slim-bookworm
+FROM ${APP_BASE_IMAGE}
+
+ARG APP_UID=0
+ARG APP_GID=0
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    TORCH_DEVICE_BACKEND_AUTOLOAD=0 \
+    PIP_NO_CACHE_DIR=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ffmpeg libgl1 libglib2.0-0 libsndfile1 ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY deploy/docker/app/requirements.lock /app/requirements.lock
+# PyTorch 官方 CPU 索引在 aarch64 上提供 wheel；若离线，可改成本地 wheelhouse。
+RUN pip install --no-cache-dir \
+      --extra-index-url https://download.pytorch.org/whl/cpu \
+      -r /app/requirements.lock
+
+# 只复制运行必需代码；数据/证书/纪要由 compose 只读或可写挂载。
+COPY app.py config.py config.yaml .env.example llm.py registry.py requirements.txt /app/
+COPY host /app/host
+COPY server /app/server
+COPY streamout /app/streamout
+COPY tts /app/tts
+COPY avatars /app/avatars
+COPY utils /app/utils
+COPY web /app/web
+COPY assets /app/assets
+COPY models /app/models
+
+RUN useradd -m -u "${APP_UID}" -g "${APP_GID}" kunyu 2>/dev/null || true
+USER root
+
+EXPOSE 8010
+HEALTHCHECK --interval=10s --timeout=8s --start-period=20s --retries=12 \
+  CMD python -c "import ssl,urllib.request; ctx=ssl._create_unverified_context(); urllib.request.urlopen('https://127.0.0.1:8010/api/host/status', context=ctx, timeout=5).read(1)"
+
+CMD ["python", "app.py", "--transport", "webrtc", "--model", "remote_m150", \
+     "--avatar_id", "a36", "--listenport", "8010", "--config", "config.yaml"]

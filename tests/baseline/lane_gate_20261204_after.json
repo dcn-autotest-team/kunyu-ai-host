@@ -1,0 +1,107 @@
+{
+  "captured_at": "2026-12-04T01:30:12+0800",
+  "head": "620ec514ff4c191f8dce1dd010afc7604130fd00",
+  "before_snapshot": "1e7f4b11f38e7dd150a1d6626ae122e2cac8ec8c",
+  "rollback_backup": "D:/agent/kunyu-ai-host-lane-integration-backup-20261204",
+  "lanes": {
+    "tts_first_piece": {
+      "verdict": "adopt",
+      "tests": {
+        "ran": 26,
+        "ok": true
+      },
+      "first_feed_ms_before": [
+        2136.5,
+        2250.4,
+        2139.5
+      ],
+      "first_feed_ms_after": [
+        1371.2,
+        499.8,
+        682.8
+      ],
+      "start_end_events": "1/1 each run",
+      "default": "KUNTAI_FIRST_PIECE_FAST=1",
+      "risk": "首片极短且后续片慢时可能欠载；可设 0 回旧路径"
+    },
+    "captions": {
+      "verdict": "adopt",
+      "tests": {
+        "ran": 31,
+        "ok": true,
+        "node_check": true
+      },
+      "static_before": {
+        "innerHTML_rebuild": 1,
+        "forced_scroll": 1,
+        "user_filter_return": 1,
+        "role_log": 0,
+        "ai_state": 0,
+        "text_wrap_balance": 1
+      },
+      "static_after": {
+        "innerHTML_rebuild": 0,
+        "unguarded_forced_scroll": 0,
+        "user_filter_return": 0,
+        "role_log": 1,
+        "ai_state": 9,
+        "text_wrap_balance": 0
+      },
+      "merge": "3-way with stash base; preserved main minutes UI"
+    },
+    "turn_detector": {
+      "verdict": "adopt",
+      "tests": {
+        "ran": 32,
+        "ok": true
+      },
+      "threshold": 0.85,
+      "latency_ms": "9-15 (ONNX steady), 23-49 end-to-end with features",
+      "default": "HOST_SMART_TURN unset => old behavior",
+      "risk": "模型权重许可需法务确认；模型不入库，目标机需放置 models/smart-turn-v3.2-cpu.onnx"
+    },
+    "kb": {
+      "verdict": "adopt",
+      "tests": {
+        "ran": 30,
+        "ok": true
+      },
+      "p95_ms_before": 3.23,
+      "p95_ms_after": 0.96,
+      "cache_hit_ms": 0.02,
+      "prefetch": "5/5 ready",
+      "default": "rerank/hybrid off; BM25 only"
+    },
+    "floor_state": {
+      "verdict": "adopt_module_only",
+      "tests": {
+        "ran": 56,
+        "ok": true
+      },
+      "integration": "not wired into brain this round; pure module + tests"
+    },
+    "minutes": {
+      "verdict": "adopt",
+      "tests": {
+        "ran": 33,
+        "ok": true
+      },
+      "structured_before": false,
+      "structured_after": true,
+      "fallback": "legacy minutes preserved on LLM failure"
+    }
+  },
+  "aggregate": {
+    "host_suite_tests": 104,
+    "kb_tests": 30,
+    "all_ok": true
+  },
+  "rollback_commands": [
+    "cp D:/agent/kunyu-ai-host-lane-integration-backup-20261204/tts/kuntai.py tts/kuntai.py && rm -f tests/test_tts_first_piece.py",
+    "cp D:/agent/kunyu-ai-host-lane-integration-backup-20261204/web/host.html web/host.html && rm -f tests/test_caption_static.py",
+    "cp D:/agent/kunyu-ai-host-lane-integration-backup-20261204/host/kuntai_asr.py host/kuntai_asr.py && rm -f host/turn_detector.py host/smart_turn_features.py tests/test_turn_detector.py",
+    "cp D:/agent/kunyu-ai-host-lane-integration-backup-20261204/server/kb_routes.py server/kb_routes.py && cp -r D:/agent/kunyu-ai-host-lane-integration-backup-20261204/host/kb/* host/kb/ && rm -f tests/kb/test_prefetch.py",
+    "rm -f host/floor.py tests/test_floor.py",
+    "cp D:/agent/kunyu-ai-host-lane-integration-backup-20261204/host/brain.py host/brain.py && rm -rf host/minutes tests/test_minutes_engine.py"
+  ]
+}

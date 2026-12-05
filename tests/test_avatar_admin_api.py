@@ -1,0 +1,141 @@
+"""形象管理 API/存储层回归（server/avatar_routes.py、server/admin_db.py）。
+
+用临时 SQLite + aiohttp TestServer，不触碰 data/admin.db。
+"""
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+
+from server import admin_db, avatar_routes
+
+TINY_JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xd9"
+
+
+class AvatarAdminDbTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.db_path = str(Path(self._tmp.name) / "admin.db")
+        self._prev_db = admin_db._db_path
+        admin_db.init_db(self.db_path)
+
+    def tearDown(self):
+        admin_db._db_path = self._prev_db
+
+    def test_crud_preserves_unset_fields(self):
+        admin_db.upsert_avatar("a1", name="一", description="描述", model_type="musetalk")
+        item = admin_db.list_avatars()[0]
+        self.assertEqual((item["name"], item["description"], item["model_type"]),
+                         ("一", "描述", "musetalk"))
+
+        admin_db.upsert_avatar("a1", name="二")
+        item = admin_db.list_avatars()[0]
+        self.assertEqual(item["name"], "二")
+        self.assertEqual(item["description"], "描述")
+        self.assertEqual(item["model_type"], "musetalk")
+
+        self.assertTrue(admin_db.update_avatar_status("a1", "failed"))
+        self.assertEqual(admin_db.list_avatars()[0]["status"], "failed")
+        self.assertFalse(admin_db.update_avatar_status("missing", "failed"))
+
+        self.assertTrue(admin_db.delete_avatar("a1"))
+        self.assertFalse(admin_db.delete_avatar("a1"))
+        self.assertEqual(admin_db.list_avatars(), [])
+
+
+class AvatarRoutesTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.data = Path(self._tmp.name) / "data"
+        self.avatars_root = self.data / "avatars"
+        self.avatars_root.mkdir(parents=True)
+        self.avatar_dir = self.avatars_root / "foo"
+        self.avatar_dir.mkdir()
+        (self.avatar_dir / "thumbnail.jpg").write_bytes(TINY_JPEG)
+
+        self._prev_db = admin_db._db_path
+        admin_db.init_db(str(self.data / "admin.db"))
+
+        self.app = web.Application()
+        self.app["opt"] = SimpleNamespace(data_path=str(self.data))
+        avatar_routes.setup_avatar_routes(self.app)
+        self.client = TestClient(TestServer(self.app))
+        await self.client.start_server()
+        self.addAsyncCleanup(self.client.close)
+
+    async def asyncTearDown(self):
+        admin_db._db_path = self._prev_db
+
+    async def test_list_avatars_registers_disk_and_serves_thumbnail(self):
+        resp = await self.client.get("/api/avatar")
+        self.assertEqual(resp.status, 200)
+        data = await resp.json()
+        self.assertEqual(data["code"], 0)
+        items = data["data"]["avatars"]
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["avatar_id"], "foo")
+        self.assertEqual(items[0]["status"], "completed")
+        self.assertIn("/api/avatar/foo/thumbnail", items[0]["thumbnail"])
+
+        thumb = await self.client.get("/api/avatar/foo/thumbnail")
+        self.assertEqual(thumb.status, 200)
+        self.assertEqual(thumb.content_type, "image/jpeg")
+        self.assertEqual(await thumb.read(), TINY_JPEG)
+
+    async def test_missing_task_status_is_http_404(self):
+        resp = await self.client.get("/api/avatar/task/not-a-task")
+        self.assertEqual(resp.status, 404)
+        data = await resp.json()
+        self.assertEqual(data["code"], 404)
+        self.assertEqual(data["msg"], "Task not found")
+
+    async def test_list_tasks_is_empty_without_jobs(self):
+        resp = await self.client.get("/api/avatar/tasks")
+        self.assertEqual(resp.status, 200)
+        data = await resp.json()
+        self.assertEqual(data, {"code": 0, "msg": "ok", "data": {"tasks": []}})
+
+    async def test_invalid_avatar_id_and_path_traversal_are_rejected(self):
+        resp = await self.client.get("/api/avatar/%2E%2E/thumbnail")
+        # aiohttp 可能直接归一化掉 ../ 返回 404；关键是不要返回图片
+        self.assertIn(resp.status, (400, 404))
+        self.assertNotEqual(resp.content_type, "image/jpeg")
+
+        resp = await self.client.get("/api/avatar/CON/thumbnail")
+        self.assertEqual(resp.status, 400)
+
+    async def test_startup_reconciliation_marks_stale_pending_as_failed(self):
+        admin_db.upsert_avatar("stale", status="pending")
+        admin_db.upsert_avatar("done", status="completed")
+
+        count = avatar_routes._mark_stale_avatars_failed()
+        self.assertEqual(count, 1)
+        statuses = {a["avatar_id"]: a["status"] for a in admin_db.list_avatars()}
+        self.assertEqual(statuses["stale"], "failed")
+        self.assertEqual(statuses["done"], "completed")
+
+        # 有活跃任务时不能误伤（正常启动时 task_manager 为空，这里只防二次装配）
+        admin_db.upsert_avatar("active", status="running")
+        with patch.object(avatar_routes.task_manager, "list_tasks", return_value=[
+            {"avatar_id": "active", "status": "running"},
+        ]):
+            self.assertEqual(avatar_routes._mark_stale_avatars_failed(), 0)
+        statuses = {a["avatar_id"]: a["status"] for a in admin_db.list_avatars()}
+        self.assertEqual(statuses["active"], "running")
+
+        # setup_avatar_routes 在服务启动时也会执行同样的收敛
+        admin_db.upsert_avatar("stale2", status="running")
+        avatar_routes.setup_avatar_routes(web.Application())
+        statuses = {a["avatar_id"]: a["status"] for a in admin_db.list_avatars()}
+        self.assertEqual(statuses["stale2"], "failed")
+        self.assertEqual(statuses["done"], "completed")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,45 @@
+{
+  "endpoint": "http://127.0.0.1:18830/render",
+  "model_health": {
+    "status": 200,
+    "body": {
+      "ok": true,
+      "load_sec": 8.38,
+      "frames": 840
+    }
+  },
+  "input_wav": "meeting_host/baseline/smoke_render/render_input_16k.wav",
+  "input_audio_s": 4.0,
+  "aggregate": {
+    "latency_s": {
+      "n": 1,
+      "mean": 1.4856,
+      "p50": 1.4856,
+      "p90": 1.4856,
+      "min": 1.4856,
+      "max": 1.4856
+    },
+    "rtf": {
+      "n": 1,
+      "mean": 0.371,
+      "p50": 0.371,
+      "p90": 0.371,
+      "min": 0.371,
+      "max": 0.371
+    }
+  },
+  "per_call": [
+    {
+      "bytes": 103716,
+      "latency_s": 1.4856,
+      "width": 1280,
+      "height": 698,
+      "fps": 25.0,
+      "frames": 100,
+      "video_s": 4.0,
+      "container": "mov,mp4,m4a,3gp,3g2,mj2",
+      "input_audio_s": 4.0,
+      "rtf": 0.371
+    }
+  ]
+}
