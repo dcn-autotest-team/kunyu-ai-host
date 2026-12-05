@@ -120,8 +120,17 @@ class IndexVoiceSelectTest(unittest.TestCase):
 
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
-            page, errors = self.open_page(browser, [{"audiotype": 2, "imgpath": "/tmp/a"}])
+            page, errors = self.open_page(
+                browser, [{"audiotype": 2, "name": "挥手", "imgpath": "/tmp/a"}]
+            )
             self.assertFalse(page.evaluate("document.getElementById('actionChoreo').hidden"))
+            options = page.evaluate(
+                "Array.from(document.querySelectorAll('#audiotypeVal option'))"
+                ".map(o => ({value: o.value, text: o.textContent}))"
+            )
+            self.assertEqual(options[0], {"value": "0", "text": "正常待机"})
+            self.assertEqual(options[1]["value"], "2")
+            self.assertIn("挥手", options[1]["text"])
             self.assertEqual(errors, [])
             browser.close()
 

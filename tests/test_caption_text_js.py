@@ -18,12 +18,16 @@ const SAMPLE = '一度以为必死。\n- 最终因**章惇、王安石**（虽�
 const MARKDOWN = '# 乌台诗案\n\n## 基本概况\n\n乌台诗案是**北宋元丰二年（1079年）**发生的一起文字狱，\n\n---\n\n## 案件经过\n\n- 苏轼历任地方官，\n- 御史**何正臣、舒亶、李定**等人弹劾苏轼"讪上""讥政"，';
 const EMOJI = '### 🗡️ 从政治角度\n- 本质是**新旧党争**的工具化。';
 const TABLE = '| 项目 | 状态 |\n| --- | --- |\n| 权限 | 完成 |';
+const BOX = '关键功能模块：\n┌──────────────┐\n│ AI会议主持人架构 │\n└──────────────┘';
+const CODE = '结论：正常。\n```python\nprint("hi")\n```\n下一步看风险。';
 const LATIN = '我们使用 Zoom Live Transcript 做实时字幕，延迟控制在 300ms 以内。';
 console.log(JSON.stringify({
   sample: C.toPlain(SAMPLE),
   markdown: C.toPlain(MARKDOWN),
   emoji: C.toPlain(EMOJI),
   table: C.toPlain(TABLE),
+  box: C.toPlain(BOX),
+  code: C.toPlain(CODE),
   wrap: C.wrap(SAMPLE, 24, 2),
   latin: C.wrap(LATIN, 24, 2),
   heading: C.wrap('# 标题\n\n## 小节\n\n正文第一句。', 24, 2),
@@ -67,6 +71,20 @@ class CaptionTextJsTest(unittest.TestCase):
 
     def test_table_is_flat_text(self):
         self.assertEqual(self.data["table"], "项目，状态，权限，完成")
+
+    def test_box_drawing_diagram_keeps_labels(self):
+        plain = self.data["box"]
+        for marker in ("┌", "─", "│", "└"):
+            self.assertNotIn(marker, plain)
+        self.assertIn("关键功能模块", plain)
+        self.assertIn("AI会议主持人架构", plain)
+
+    def test_code_block_is_not_rendered_in_caption(self):
+        plain = self.data["code"]
+        self.assertNotIn("print", plain)
+        self.assertNotIn("```", plain)
+        self.assertIn("结论：正常", plain)
+        self.assertIn("下一步看风险", plain)
 
     def test_wrap_keeps_two_lines_and_subtitle_rules(self):
         layout = self.data["wrap"]

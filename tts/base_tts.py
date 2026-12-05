@@ -14,6 +14,12 @@ from utils.logger import logger
 _MD_INLINE = re.compile(r"[`*]")
 _MD_LINE = re.compile(r"(?m)^[ \t]*(?:#{1,6}|>)[ \t]*")
 
+# Rich answers are normalised in tts/speech_text.py.  The visual original
+# stays in host_log/minutes; TTS and the lower-third caption get a short,
+# structure-aware rendering (alt summary, table header, code notice, fallback).
+from .speech_text import FALLBACK_SPEECH as VISUAL_SPOKEN_FALLBACK
+from .speech_text import needs_normalization, normalize_speech
+
 
 def clean_tts_text(text: str) -> str:
     """去掉 Markdown 标记再送 TTS。
@@ -24,8 +30,10 @@ def clean_tts_text(text: str) -> str:
     """
     if not text:
         return text
-    text = text.replace("\u200b", "")
-    text = _MD_INLINE.sub("", text)
+    raw = text.replace("\u200b", "")
+    if needs_normalization(raw):
+        return normalize_speech(raw, "speech")
+    text = _MD_INLINE.sub("", raw)
     text = text.replace("~~", "")
     text = _MD_LINE.sub("", text)
     return text
@@ -35,8 +43,12 @@ def caption_text(text: str, textevent: dict = None) -> str:
     """给屏幕显示用的原文（保留 ** 等 Markdown，供页面渲染粗体）。
 
     TTS 合成用清洗后的文本；字幕沿用原稿，避免用户看到被抹掉的符号。
+    流程图/ASCII 图只去掉框线、保留节点文字；原始文本仍在 host_log 里。
     """
-    return (textevent or {}).get("_display_text") or text
+    display = (textevent or {}).get("_display_text") or text
+    if needs_normalization(display):
+        return normalize_speech(display, "caption")
+    return display
 
 
 def has_pronounceable_text(text: str) -> bool:

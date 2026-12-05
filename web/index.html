@@ -1,6 +1,7 @@
 <!DOCTYPE html>
-<html lang="zh-CN"><head>
+<html lang="zh-CN" data-theme="dark"><head>
     <meta charset="UTF-8">
+    <script src="/assets/theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>鲲语 · AI 会议主持 | 神州鲲泰 FDE</title>
     <link rel="icon" href="/assets/kutai-logo.png">
@@ -193,6 +194,19 @@
             color: var(--zinc-400); font-size: 12px; pointer-events: none;
         }
         .video-empty.hide { display: none; }
+        /* 待机品牌字标：监视器底色两种主题都保持深色，字号/布局共用 */
+        .brand-standby { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+        .brand-standby-logo { height: clamp(34px, 4vw, 52px); width: auto; opacity: .96; }
+        .brand-standby-slogan {
+            font-size: clamp(16px, 1.9vw, 26px);
+            letter-spacing: .26em; color: #E9EAEE; font-weight: 600; text-indent: .26em;
+        }
+        .brand-standby-sub { font-size: 10px; letter-spacing: .22em; color: #666B75; }
+        .brand-standby-hint {
+            margin-top: 22px; font-size: 12px; color: #8E939D;
+            border: 1px solid rgba(255, 255, 255, .10); border-radius: 999px;
+            padding: 7px 16px; background: rgba(255, 255, 255, .03);
+        }
         /* ── 数字人连接等待动效（与 host.html 同一套） ───────── */
         .kt-video-frame { position: relative; }
         #video {
@@ -705,7 +719,7 @@
         .monitor-brand { color: #6B7280; letter-spacing: .24em; font-size: 10px; }
         .monitor-clock { margin-left: auto; color: #A1A1AA; font-variant-numeric: tabular-nums; letter-spacing: .08em; }
         .stage-monitor .kt-video-frame { border-radius: 0; }
-        .stage-monitor .video-empty { border: 0; border-radius: 0; }
+        .stage-monitor .video-empty { border: 0; border-radius: 0; flex-direction: column; gap: 0; }
         .stage-monitor #video { border: 0; border-radius: 0; background: #050506; }
         .console-bar {
             display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
@@ -776,7 +790,7 @@
         /* ════════════════════════════════════════════════════════
            演播室深色主题：统一底色 / 玻璃面板 / 克制的红色点缀
            ════════════════════════════════════════════════════════ */
-        body {
+        html[data-theme="dark"] body {
             background:
                 radial-gradient(1100px 620px at 10% -12%, rgba(225, 29, 46, .13), transparent 62%),
                 radial-gradient(900px 560px at 105% 4%, rgba(64, 92, 160, .10), transparent 58%),
@@ -784,68 +798,68 @@
             background-attachment: fixed;
             color: #E8E9EC;
         }
-        .topline { height: 2px; background: linear-gradient(90deg, #F02A3A, #B00016 60%, #6E0210); }
+        html[data-theme="dark"] .topline { height: 2px; background: linear-gradient(90deg, #F02A3A, #B00016 60%, #6E0210); }
 
         /* ── 顶栏 ── */
-        .site-header {
+        html[data-theme="dark"] .site-header {
             background: rgba(9, 10, 13, .72);
             border-bottom: 1px solid rgba(255, 255, 255, .07);
             backdrop-filter: blur(18px) saturate(1.15);
             -webkit-backdrop-filter: blur(18px) saturate(1.15);
         }
-        .header-inner { padding: 10px 28px; }
-        .brand img { height: 34px; }
-        .brand-divider { background: rgba(255, 255, 255, .14); }
-        .brand-product { color: #9AA0AA; }
-        .nav-trigger { color: #C7CAD1; }
-        .nav-trigger:hover, .nav-trigger[aria-expanded="true"] { color: #FFFFFF; }
-        .nav-dropdown {
+        html[data-theme="dark"] .header-inner { padding: 10px 28px; }
+        html[data-theme="dark"] .brand img { height: 34px; }
+        html[data-theme="dark"] .brand-divider { background: rgba(255, 255, 255, .14); }
+        html[data-theme="dark"] .brand-product { color: #9AA0AA; }
+        html[data-theme="dark"] .nav-trigger { color: #C7CAD1; }
+        html[data-theme="dark"] .nav-trigger:hover, html[data-theme="dark"] .nav-trigger[aria-expanded="true"] { color: #FFFFFF; }
+        html[data-theme="dark"] .nav-dropdown {
             background: #14161B; border-color: rgba(255, 255, 255, .10);
             box-shadow: 0 28px 60px rgba(0, 0, 0, .55);
         }
-        .nav-dropdown a { color: #E8E9EC; }
-        .nav-dropdown a:hover, .nav-dropdown a:focus-visible { background: rgba(225, 29, 46, .12); color: #FFFFFF; }
-        .nav-dropdown a small { color: #8A8F99; }
-        .session-badge {
+        html[data-theme="dark"] .nav-dropdown a { color: #E8E9EC; }
+        html[data-theme="dark"] .nav-dropdown a:hover, html[data-theme="dark"] .nav-dropdown a:focus-visible { background: rgba(225, 29, 46, .12); color: #FFFFFF; }
+        html[data-theme="dark"] .nav-dropdown a small { color: #8A8F99; }
+        html[data-theme="dark"] .session-badge {
             background: rgba(255, 255, 255, .05); border-color: rgba(255, 255, 255, .12); color: #C7CAD1;
         }
-        .session-badge.connected { border-color: rgba(225, 29, 46, .45); background: rgba(225, 29, 46, .10); color: #FFFFFF; }
-        .session-badge.disconnected { border-color: rgba(255, 255, 255, .12); background: transparent; color: #9AA0AA; }
-        .session-badge.connecting { border-color: rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .04); color: #A6ABB4; }
-        .status-dot.on { background: #E11D2E; box-shadow: 0 0 10px rgba(225, 29, 46, .65); }
-        .status-dot.off { background: #6B7280; }
-        .status-dot.wait { background: #F59E0B; }
-        .sid { color: #6E7480; }
+        html[data-theme="dark"] .session-badge.connected { border-color: rgba(225, 29, 46, .45); background: rgba(225, 29, 46, .10); color: #FFFFFF; }
+        html[data-theme="dark"] .session-badge.disconnected { border-color: rgba(255, 255, 255, .12); background: transparent; color: #9AA0AA; }
+        html[data-theme="dark"] .session-badge.connecting { border-color: rgba(255, 255, 255, .12); background: rgba(255, 255, 255, .04); color: #A6ABB4; }
+        html[data-theme="dark"] .status-dot.on { background: #E11D2E; box-shadow: 0 0 10px rgba(225, 29, 46, .65); }
+        html[data-theme="dark"] .status-dot.off { background: #6B7280; }
+        html[data-theme="dark"] .status-dot.wait { background: #F59E0B; }
+        html[data-theme="dark"] .sid { color: #6E7480; }
 
         /* ── 标题区 ── */
-        .page { padding: 24px 28px 0; }
-        .hero { margin-bottom: 18px; }
-        .eyebrow { color: #F02A3A; letter-spacing: .2em; }
-        .hero h1 { color: #F5F6F8; font-size: 24px; letter-spacing: -.03em; }
-        .lead { color: #8E939D; }
-        .pill {
+        html[data-theme="dark"] .page { padding: 24px 28px 0; }
+        html[data-theme="dark"] .hero { margin-bottom: 18px; }
+        html[data-theme="dark"] .eyebrow { color: #F02A3A; letter-spacing: .2em; }
+        html[data-theme="dark"] .hero h1 { color: #F5F6F8; font-size: 24px; letter-spacing: -.03em; }
+        html[data-theme="dark"] .lead { color: #8E939D; }
+        html[data-theme="dark"] .pill {
             background: rgba(255, 255, 255, .04); border-color: rgba(255, 255, 255, .10); color: #9AA0AA;
         }
 
         /* ── 通用按钮 ── */
-        .btn-outline-custom {
+        html[data-theme="dark"] .btn-outline-custom {
             background: rgba(255, 255, 255, .04); color: #C9CCD2; border-color: rgba(255, 255, 255, .12);
         }
-        .btn-outline-custom:hover { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .24); color: #FFFFFF; }
-        .btn-primary-custom {
+        html[data-theme="dark"] .btn-outline-custom:hover { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .24); color: #FFFFFF; }
+        html[data-theme="dark"] .btn-primary-custom {
             background: linear-gradient(180deg, #E42535, #C00D1E);
             border: 1px solid rgba(255, 255, 255, .12);
             box-shadow: 0 8px 22px -10px rgba(225, 29, 46, .65), inset 0 1px 0 rgba(255, 255, 255, .14);
         }
-        .btn-primary-custom:hover { background: linear-gradient(180deg, #F03444, #D21426); border-color: rgba(255, 255, 255, .18); }
-        .btn-danger-custom {
+        html[data-theme="dark"] .btn-primary-custom:hover { background: linear-gradient(180deg, #F03444, #D21426); border-color: rgba(255, 255, 255, .18); }
+        html[data-theme="dark"] .btn-danger-custom {
             background: rgba(225, 29, 46, .16); border: 1px solid rgba(225, 29, 46, .55); color: #FF9AA5;
             box-shadow: none;
         }
-        .btn-danger-custom:hover { background: rgba(225, 29, 46, .26); border-color: rgba(225, 29, 46, .8); color: #FFC9CF; }
+        html[data-theme="dark"] .btn-danger-custom:hover { background: rgba(225, 29, 46, .26); border-color: rgba(225, 29, 46, .8); color: #FFC9CF; }
 
         /* ── 玻璃卡片 ── */
-        .card {
+        html[data-theme="dark"] .card {
             background: linear-gradient(180deg, rgba(255, 255, 255, .045), rgba(255, 255, 255, .018));
             border: 1px solid rgba(255, 255, 255, .08);
             border-radius: 18px;
@@ -853,96 +867,96 @@
             backdrop-filter: blur(16px);
             -webkit-backdrop-filter: blur(16px);
         }
-        .card-head {
+        html[data-theme="dark"] .card-head {
             border-bottom: 1px solid rgba(255, 255, 255, .07);
             color: #EDEEF1; font-size: 12px; letter-spacing: .03em;
         }
-        .card-head svg { color: #F02A3A; }
-        .head-note { color: #6E7480; }
-        .card-body { padding: 18px; }
+        html[data-theme="dark"] .card-head svg { color: #F02A3A; }
+        html[data-theme="dark"] .head-note { color: #6E7480; }
+        html[data-theme="dark"] .card-body { padding: 18px; }
 
         /* ── 表单控件 ── */
-        .field label { color: #8E939D; }
-        .input, .textarea, .select {
+        html[data-theme="dark"] .field label { color: #8E939D; }
+        html[data-theme="dark"] .input, html[data-theme="dark"] .textarea, html[data-theme="dark"] .select {
             background-color: rgba(255, 255, 255, .055);
             border-color: rgba(255, 255, 255, .11);
             color: #F2F3F5;
         }
-        ::placeholder { color: #6E7480; }
-        .input:focus, .textarea:focus, .select:focus {
+        html[data-theme="dark"] ::placeholder { color: #6E7480; }
+        html[data-theme="dark"] .input:focus, html[data-theme="dark"] .textarea:focus, html[data-theme="dark"] .select:focus {
             border-color: #E11D2E;
             box-shadow: 0 0 0 3px rgba(225, 29, 46, .16);
             background-color: rgba(255, 255, 255, .075);
         }
-        .select {
+        html[data-theme="dark"] .select {
             background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23A1A1AA' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
             background-repeat: no-repeat;
             background-position: right 10px center;
             background-size: 12px;
         }
-        select option { background-color: #14161B; color: #E8E9EC; }
-        .file-input { color: #C9CCD2; font-size: 12px; }
-        .file-input::file-selector-button {
+        html[data-theme="dark"] select option { background-color: #14161B; color: #E8E9EC; }
+        html[data-theme="dark"] .file-input { color: #C9CCD2; font-size: 12px; }
+        html[data-theme="dark"] .file-input::file-selector-button {
             background: rgba(255, 255, 255, .06); color: #E8E9EC;
             border: 1px solid rgba(255, 255, 255, .12); border-radius: 8px;
             padding: 6px 12px; margin-right: 10px; cursor: pointer;
         }
-        .file-input::file-selector-button:hover { border-color: rgba(255, 255, 255, .24); }
-        .switch span { color: #C7CAD1; }
-        .switch input { background: rgba(255, 255, 255, .12); }
-        .switch input:checked { background: #D7001B; }
-        .voice-status { color: #9AA0AA; }
-        .voice-meter i { background: rgba(255, 255, 255, .10); }
-        .voice-meter i.on { background: #F02A3A; }
-        .preset-label { color: #6E7480; }
-        .preset-chip {
+        html[data-theme="dark"] .file-input::file-selector-button:hover { border-color: rgba(255, 255, 255, .24); }
+        html[data-theme="dark"] .switch span { color: #C7CAD1; }
+        html[data-theme="dark"] .switch input { background: rgba(255, 255, 255, .12); }
+        html[data-theme="dark"] .switch input:checked { background: #D7001B; }
+        html[data-theme="dark"] .voice-status { color: #9AA0AA; }
+        html[data-theme="dark"] .voice-meter i { background: rgba(255, 255, 255, .10); }
+        html[data-theme="dark"] .voice-meter i.on { background: #F02A3A; }
+        html[data-theme="dark"] .preset-label { color: #6E7480; }
+        html[data-theme="dark"] .preset-chip {
             background: rgba(255, 255, 255, .04); border-color: rgba(255, 255, 255, .10); color: #C7CAD1;
         }
-        .preset-chip:hover { border-color: rgba(225, 29, 46, .55); color: #FFFFFF; background: rgba(225, 29, 46, .10); }
-        .preset-chip.is-active { border-color: #E11D2E; color: #FFFFFF; background: rgba(225, 29, 46, .16); }
-        .hint, .hint-block, .console-hint { color: #7C818C; }
-        .error-box {
+        html[data-theme="dark"] .preset-chip:hover { border-color: rgba(225, 29, 46, .55); color: #FFFFFF; background: rgba(225, 29, 46, .10); }
+        html[data-theme="dark"] .preset-chip.is-active { border-color: #E11D2E; color: #FFFFFF; background: rgba(225, 29, 46, .16); }
+        html[data-theme="dark"] .hint, html[data-theme="dark"] .hint-block, html[data-theme="dark"] .console-hint { color: #7C818C; }
+        html[data-theme="dark"] .error-box {
             background: rgba(225, 29, 46, .10); border-color: rgba(225, 29, 46, .38); color: #FFB9C1;
         }
-        .advanced-panel { border-top-color: rgba(255, 255, 255, .10); }
-        .advanced-sub { border-top-color: rgba(255, 255, 255, .10); }
-        .advanced-sub-head { color: #A6ABB4; }
-        .advanced-sub-note { color: #6E7480; }
+        html[data-theme="dark"] .advanced-panel { border-top-color: rgba(255, 255, 255, .10); }
+        html[data-theme="dark"] .advanced-sub { border-top-color: rgba(255, 255, 255, .10); }
+        html[data-theme="dark"] .advanced-sub-head { color: #A6ABB4; }
+        html[data-theme="dark"] .advanced-sub-note { color: #6E7480; }
 
         /* ── 监视器与字幕 ── */
-        .stage-monitor {
+        html[data-theme="dark"] .stage-monitor {
             border: 1px solid rgba(255, 255, 255, .10);
             border-radius: 18px;
             background: #0A0B0E;
             box-shadow: 0 34px 90px -32px rgba(0, 0, 0, .9), inset 0 1px 0 rgba(255, 255, 255, .05);
         }
-        .monitor-topbar {
+        html[data-theme="dark"] .monitor-topbar {
             height: 38px;
             background: linear-gradient(180deg, rgba(255, 255, 255, .055), rgba(255, 255, 255, .015));
             border-bottom: 1px solid rgba(255, 255, 255, .06);
             color: #8E939D;
             letter-spacing: .12em;
         }
-        .monitor-brand { color: #5F646E; letter-spacing: .3em; }
-        .monitor-rec {
+        html[data-theme="dark"] .monitor-brand { color: #5F646E; letter-spacing: .3em; }
+        html[data-theme="dark"] .monitor-rec {
             display: inline-flex; align-items: center; gap: 7px;
             color: #FFC9CF; font-size: 10px; letter-spacing: .14em;
             background: rgba(225, 29, 46, .14); border: 1px solid rgba(225, 29, 46, .45);
             border-radius: 999px; padding: 3px 10px;
         }
-        .monitor-rec::before {
+        html[data-theme="dark"] .monitor-rec::before {
             content: ''; width: 6px; height: 6px; border-radius: 50%;
             background: #E11D2E; animation: monitor-pulse 1.8s ease-out infinite;
         }
-        .monitor-notice {
+        html[data-theme="dark"] .monitor-notice {
             margin-left: 10px; font-size: 10px; letter-spacing: .12em; color: #7EE2A8;
             opacity: 0; transition: opacity .25s ease;
         }
-        .monitor-notice.show { opacity: 1; }
-        .monitor-clock { color: #B9BDC4; }
-        .monitor-live.is-live { color: #FFFFFF; }
-        .monitor-live.is-wait { color: #D8DAE0; }
-        .stage-monitor .video-empty {
+        html[data-theme="dark"] .monitor-notice.show { opacity: 1; }
+        html[data-theme="dark"] .monitor-clock { color: #B9BDC4; }
+        html[data-theme="dark"] .monitor-live.is-live { color: #FFFFFF; }
+        html[data-theme="dark"] .monitor-live.is-wait { color: #D8DAE0; }
+        html[data-theme="dark"] .stage-monitor .video-empty {
             color: #7C818C;
             flex-direction: column; gap: 0;
             background:
@@ -950,21 +964,21 @@
                 repeating-linear-gradient(90deg, rgba(255, 255, 255, .028) 0 1px, transparent 1px 72px),
                 linear-gradient(180deg, #0C0E13, #070809);
         }
-        .brand-standby { display: flex; flex-direction: column; align-items: center; gap: 12px; }
-        .brand-standby-logo { height: clamp(34px, 4vw, 52px); width: auto; opacity: .96; }
-        .brand-standby-slogan {
+        html[data-theme="dark"] .brand-standby { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+        html[data-theme="dark"] .brand-standby-logo { height: clamp(34px, 4vw, 52px); width: auto; opacity: .96; }
+        html[data-theme="dark"] .brand-standby-slogan {
             font-size: clamp(16px, 1.9vw, 26px);
             letter-spacing: .26em; color: #E9EAEE; font-weight: 600; text-indent: .26em;
         }
-        .brand-standby-sub { font-size: 10px; letter-spacing: .22em; color: #666B75; }
-        .brand-standby-hint {
+        html[data-theme="dark"] .brand-standby-sub { font-size: 10px; letter-spacing: .22em; color: #666B75; }
+        html[data-theme="dark"] .brand-standby-hint {
             margin-top: 22px; font-size: 12px; color: #8E939D;
             border: 1px solid rgba(255, 255, 255, .10); border-radius: 999px;
             padding: 7px 16px; background: rgba(255, 255, 255, .03);
         }
-        .stage-monitor #video { background: #050506; }
-        .video-caption { bottom: 22px; }
-        .vc-line {
+        html[data-theme="dark"] .stage-monitor #video { background: #050506; }
+        html[data-theme="dark"] .video-caption { bottom: 22px; }
+        html[data-theme="dark"] .vc-line {
             background: rgba(8, 9, 12, .66);
             border: 1px solid rgba(255, 255, 255, .06);
             border-radius: 10px;
@@ -972,11 +986,11 @@
             font-size: var(--vc-font);
             box-shadow: 0 10px 26px rgba(0, 0, 0, .35);
         }
-        .vc-speaker { color: rgba(255, 255, 255, .52); }
-        .vc-partial { color: rgba(255, 255, 255, .42); }
+        html[data-theme="dark"] .vc-speaker { color: rgba(255, 255, 255, .52); }
+        html[data-theme="dark"] .vc-partial { color: rgba(255, 255, 255, .42); }
 
         /* ── 导播条 ── */
-        .console-bar {
+        html[data-theme="dark"] .console-bar {
             margin-top: 12px;
             background: rgba(255, 255, 255, .045);
             border: 1px solid rgba(255, 255, 255, .10);
@@ -985,8 +999,8 @@
             -webkit-backdrop-filter: blur(14px);
             box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), 0 18px 44px -28px rgba(0, 0, 0, .8);
         }
-        .console-label { color: #8E939D; }
-        .console-select {
+        html[data-theme="dark"] .console-label { color: #8E939D; }
+        html[data-theme="dark"] .console-select {
             background-color: rgba(255, 255, 255, .06);
             background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23A1A1AA' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
             background-repeat: no-repeat;
@@ -995,52 +1009,71 @@
             border-color: rgba(255, 255, 255, .12);
             color: #ECEDF0;
         }
-        .console-select:focus { border-color: #E11D2E; box-shadow: 0 0 0 3px rgba(225, 29, 46, .16); }
-        .console-btn { border-color: rgba(255, 255, 255, .13); color: #C9CCD2; }
-        .console-btn:hover { border-color: rgba(225, 29, 46, .6); color: #FFFFFF; background: rgba(225, 29, 46, .10); }
-        .console-primary {
+        html[data-theme="dark"] .console-select:focus { border-color: #E11D2E; box-shadow: 0 0 0 3px rgba(225, 29, 46, .16); }
+        html[data-theme="dark"] .console-btn { border-color: rgba(255, 255, 255, .13); color: #C9CCD2; }
+        html[data-theme="dark"] .console-btn:hover { border-color: rgba(225, 29, 46, .6); color: #FFFFFF; background: rgba(225, 29, 46, .10); }
+        html[data-theme="dark"] .console-primary {
             background: linear-gradient(180deg, #E42535, #C00D1E);
             border-color: rgba(255, 255, 255, .14);
             color: #FFFFFF;
             box-shadow: 0 8px 18px -8px rgba(225, 29, 46, .6);
         }
-        .console-primary:hover { background: linear-gradient(180deg, #F03444, #D21426); }
-        .console-ghost { border-style: dashed; border-color: rgba(255, 255, 255, .16); color: #8E939D; }
-        .console-divider { background: rgba(255, 255, 255, .12); }
-        .console-rec.is-rec { border-color: rgba(225, 29, 46, .7); color: #FFC9CF; background: rgba(225, 29, 46, .14); }
+        html[data-theme="dark"] .console-primary:hover { background: linear-gradient(180deg, #F03444, #D21426); }
+        html[data-theme="dark"] .console-ghost { border-style: dashed; border-color: rgba(255, 255, 255, .16); color: #8E939D; }
+        html[data-theme="dark"] .console-divider { background: rgba(255, 255, 255, .12); }
+        html[data-theme="dark"] .console-rec.is-rec { border-color: rgba(225, 29, 46, .7); color: #FFC9CF; background: rgba(225, 29, 46, .14); }
 
         /* ── 编导台 ── */
-        .director-tabs { padding: 12px 16px 0; border-bottom: 0; gap: 6px; }
-        .director-tab {
+        html[data-theme="dark"] .director-tabs { padding: 12px 16px 0; border-bottom: 0; gap: 6px; }
+        html[data-theme="dark"] .director-tab {
             border-bottom: 0; border-radius: 10px;
             padding: 8px 14px;
             background: rgba(255, 255, 255, .04);
             color: #8E939D;
         }
-        .director-tab:hover { color: #FFFFFF; background: rgba(255, 255, 255, .07); }
-        .director-tab.is-active {
+        html[data-theme="dark"] .director-tab:hover { color: #FFFFFF; background: rgba(255, 255, 255, .07); }
+        html[data-theme="dark"] .director-tab.is-active {
             color: #FFFFFF; background: rgba(225, 29, 46, .16);
             box-shadow: inset 0 0 0 1px rgba(225, 29, 46, .38);
         }
-        .director-body { margin-top: 12px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, .06); }
+        html[data-theme="dark"] .director-body { margin-top: 12px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, .06); }
 
         /* ── 播控状态 ── */
-        .status-label { color: #8E939D; }
-        .status-value { color: #ECEDF0; }
-        .status-value.is-live { color: #FF6B78; }
-        .status-item { border-bottom-color: rgba(255, 255, 255, .07); }
-        .status-brand {
+        html[data-theme="dark"] .status-label { color: #8E939D; }
+        html[data-theme="dark"] .status-value { color: #ECEDF0; }
+        html[data-theme="dark"] .status-value.is-live { color: #FF6B78; }
+        html[data-theme="dark"] .status-item { border-bottom-color: rgba(255, 255, 255, .07); }
+        html[data-theme="dark"] .status-brand {
             margin-top: 12px; padding-top: 11px;
             border-top: 1px solid rgba(255, 255, 255, .07);
             font-size: 10px; letter-spacing: .16em; color: #62676F; text-align: center;
         }
 
         /* ── 页脚 ── */
-        .footer {
+        html[data-theme="dark"] .footer {
             border-top: 1px solid rgba(255, 255, 255, .06);
             color: #5E636D;
         }
+
+        /* ── 深色兜底：页面自有的浅色弹出层（theme.css 未覆盖） ── */
+        html[data-theme="dark"] .caption-settings,
+        html[data-theme="dark"] .caption-drawer {
+            background: var(--kt-surface-solid);
+            border-color: var(--kt-border);
+            box-shadow: var(--kt-shadow-pop);
+        }
+        html[data-theme="dark"] .cd-close,
+        html[data-theme="dark"] #captionSpeakerFilter {
+            background: var(--kt-surface-2);
+            border-color: var(--kt-border);
+            color: var(--kt-text-2);
+        }
+        html[data-theme="dark"] .cd-text mark {
+            background: var(--kt-warning);
+            color: #18181B;
+        }
     </style>
+    <link rel="stylesheet" href="/assets/theme.css">
 </head>
 <body>
 <div class="topline"></div>
@@ -1188,17 +1221,20 @@
                         </div>
                         <p class="hint" id="offerVoiceHint" style="margin:6px 0 0;">音色名称对应 TTS 音色库里的参考音频与参考文本；留空使用 config.yaml 的 REF_FILE。可在「管理工作台 → TTS 语音」试听或上传克隆音色。</p>
                         <div class="advanced-sub" id="actionChoreo" hidden>
-                            <div class="advanced-sub-head">动作编排 <span class="advanced-sub-note">按服务端 customvideo_config 切换动作编号</span></div>
+                            <div class="advanced-sub-head">动作编排 <span class="advanced-sub-note">按服务端 customvideo_config 切换空闲动作</span></div>
                             <div class="inline-field">
                                 <div class="field">
-                                    <label for="audiotypeVal">动作编号（Audiotype）</label>
-                                    <input class="input" type="number" id="audiotypeVal" value="2" min="2">
+                                    <label for="audiotypeVal">动作</label>
+                                    <select class="select" id="audiotypeVal">
+                                        <option value="0">正常待机</option>
+                                    </select>
                                 </div>
                                 <button class="btn-outline-custom btn-sm" onclick="setAudiotype()">
                                     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg>
-                                    切换状态
+                                    切换动作
                                 </button>
                             </div>
+                            <p class="hint" id="actionStatus" style="margin:6px 0 0;"></p>
                         </div>
                     </div>
                     <div id="offerError" class="error-box" style="display:none;"></div>
@@ -1538,14 +1574,31 @@ async function loadVoiceOptions() {
 // ─── 动作编排：仅在服务端配置了 customvideo_config 时显示 ───
 async function loadActionChoreo() {
     const block = document.getElementById('actionChoreo');
-    if (!block) return;
+    const sel = document.getElementById('audiotypeVal');
+    if (!block || !sel) return;
     try {
         const res = await fetch('/api/admin/config');
         if (!res.ok) return;
         const payload = await res.json();
         const config = (payload && payload.code === 0 && payload.data) ? payload.data.config : null;
         const custom = config ? config.customopt : null;
-        if (Array.isArray(custom) && custom.length) block.hidden = false;
+        if (!Array.isArray(custom) || !custom.length) return;
+        const items = custom
+            .filter(item => item && typeof item === 'object')
+            .map(item => ({
+                audiotype: Number(item.audiotype),
+                name: String(item.name || item.label || ''),
+            }))
+            .filter(item => Number.isFinite(item.audiotype) && item.audiotype > 1)
+            .sort((a, b) => a.audiotype - b.audiotype);
+        if (!items.length) return;
+        sel.innerHTML = '';
+        sel.add(new Option('正常待机', '0'));
+        items.forEach(item => {
+            const text = item.name ? `${item.name}（${item.audiotype}）` : `动作 ${item.audiotype}`;
+            sel.add(new Option(text, String(item.audiotype)));
+        });
+        block.hidden = false;
     } catch (e) { /* 未配置自定义动作时保持隐藏 */ }
 }
 
@@ -3158,12 +3211,25 @@ function downloadRecord() {
 // ─── Audiotype ─────────────────────────────────────────────
 function setAudiotype() {
     if (!sessionid) return alert(notReadyMsg());
-    const val = parseInt(document.getElementById('audiotypeVal').value) || 0;
+    const sel = document.getElementById('audiotypeVal');
+    const val = parseInt(sel.value, 10) || 0;
+    const status = document.getElementById('actionStatus');
+    const label = sel.selectedOptions && sel.selectedOptions[0]
+        ? sel.selectedOptions[0].textContent : String(val);
+    if (status) status.textContent = '正在切换…';
     fetch('/set_audiotype', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ audiotype: val, sessionid: String(sessionid) }),
-    }).then(r => r.json()).then(d => console.log('set_audiotype:', d));
+    }).then(r => r.json()).then(d => {
+        if (status) {
+            status.textContent = (d && d.code === 0)
+                ? (val === 0 ? '已恢复正常待机' : `已切换：${label}`)
+                : '切换失败：' + ((d && d.msg) || '未知错误');
+        }
+    }).catch(e => {
+        if (status) status.textContent = '切换失败：' + (e && e.message || e);
+    });
 }
 
 

@@ -14,6 +14,7 @@ import requests
 
 from utils.logger import logger
 from utils import trace
+from utils.image import mirror_index
 from registry import register
 
 try:
@@ -239,15 +240,52 @@ class RemoteMuseAvatar(BaseAvatar):
         return (generation == self._active_generation and
                 (self._render_quit is None or not self._render_quit.is_set()))
 
-    def _stall_frame(self):
+    def set_custom_state(self, audiotype, reinit=True):
+        """切换空闲动作（remote_m150 目前只使用动作帧，不播放动作音频）。
+
+        audiotype=0 恢复正常待机；>1 时必须在 customvideo_config 里配置了
+        对应 imgpath。动作帧只在两句之间/静音时显示，讲话画面仍由 MuseTalk
+        渲染，不改变现有 TTS/render 链路。
+        """
+        try:
+            audiotype = int(audiotype)
+        except (TypeError, ValueError):
+            return
+        if audiotype <= 1:
+            self.custom_audiotype = 0
+            return
+        if audiotype not in self.custom_img_cycle:
+            return
+        self.custom_audiotype = audiotype
+        if reinit:
+            self.custom_index[audiotype] = 0
+
+    def _custom_idle_frame(self, advance=False):
+        if self.custom_audiotype <= 1:
+            return None
+        frames = self.custom_img_cycle.get(self.custom_audiotype) or []
+        if not frames:
+            return None
+        index = self.custom_index.get(self.custom_audiotype, 0)
+        frame = frames[mirror_index(len(frames), index)]
+        if advance:
+            self.custom_index[self.custom_audiotype] = index + 1
+        return frame
+
+    def _stall_frame(self, advance=False):
         """Frame to show while the video queue is empty.
 
-        Between sentences this is the neutral idle frame (material 0).  During
-        an active speech it is the last pushed frame: the next chunk resumes
-        at start_frame, so showing frame 0 here would be a visible rewind.
+        Between sentences this is the neutral idle frame (material 0) or the
+        selected idle action frame.  During an active speech it is the last
+        pushed frame: the next chunk resumes at start_frame, so showing frame 0
+        here would be a visible rewind.
         """
         if HOLD_FRAME and self.speaking and self._last_video_frame is not None:
             return self._last_video_frame
+        if not self.speaking:
+            frame = self._custom_idle_frame(advance=advance)
+            if frame is not None:
+                return frame
         return self._idle_frame
 
     def _cut_position(self, samples, first):
@@ -506,7 +544,7 @@ class RemoteMuseAvatar(BaseAvatar):
             try:
                 item = self._frame_queue.get(timeout=0.04)
             except queue.Empty:
-                frame = self._stall_frame()
+                frame = self._stall_frame(advance=True)
                 if frame is not None:
                     self.output.push_video_frame(frame)
                     self._last_video_frame = frame
@@ -542,16 +580,16 @@ class RemoteMuseAvatar(BaseAvatar):
                 item = self._frame_queue.get(timeout=0.02)
             except queue.Empty:
                 now = time.perf_counter()
-                frame = self._stall_frame()
-                if (frame is not None
-                        and now - self._af_last_video_at > 0.12
+                if (now - self._af_last_video_at > 0.12
                         and now - self._af_last_idle_at >= 0.04
                         and self._video_queue.empty()
                         and self._af_pending_video is None):
-                    with self._playback_lock:
-                        self.output.push_video_frame(frame)
-                        self._last_video_frame = frame
-                    self._af_last_idle_at = now
+                    frame = self._stall_frame(advance=True)
+                    if frame is not None:
+                        with self._playback_lock:
+                            self.output.push_video_frame(frame)
+                            self._last_video_frame = frame
+                        self._af_last_idle_at = now
                 continue
             kind, payload, eventpoint, generation = item
             if kind == "audio":
@@ -1141,7 +1179,12 @@ class RemoteMuseAvatar(BaseAvatar):
                 self._pending_ids.clear()
                 self._pending_sentences = 0
                 self.speaking = False
+            # 空闲动作是用户选择的状态，应跨句子保留；BaseAvatar.flush_talk
+            # 会把它清成 0（那是为了中断一次性动作音频），这里恢复选择。
+            idle_state = self.custom_audiotype
             super().flush_talk()
+            if idle_state > 1 and idle_state in self.custom_img_cycle:
+                self.custom_audiotype = idle_state
             # 已完成的预渲染结果属于旧句，直接丢弃；在途请求无法取消，
             # 完成时会因 generation 不匹配自行丢弃。
             with self._prefetch_lock:

@@ -124,6 +124,13 @@ CURATED_TESTS = [
     "tests.test_brain_floor_integration",
     "tests.test_voice_failover",
     "tests.test_caption_static",
+    "tests.test_speech_gate",
+    "tests.test_speech_first",
+    "tests.test_theme_static",
+    "tests.test_voiceprint_js",
+    "tests.test_voiceprint_static",
+    "tests.test_voiceprint_store",
+    "tests.test_voiceprint_host_client",
     "tests.optimization.test_optimization_gate",
 ]
 

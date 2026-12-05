@@ -3816,7 +3816,9 @@ let _vpRing = new Float32Array(VP_RATE * VP_RING_SECONDS);
 let _vpFilled = 0;
 let _vpSpeakers = new Map();
 let _vpSeen = new Set();
-let _vpMeetingKey = '';
+let _vpMeetingKey = '';          // 客户端 meeting_id（localStorage 口径）
+let _vpDbMeetingKey = '';        // meeting_host/minutes/meetings.db 的 meeting_key
+let _vpTurnSpeakers = new Map(); // turn_id -> speaker（服务端标签）
 let _vpSynced = false;
 let _vpPrevSpeaker = null;
 let _vpQueue = Promise.resolve();
@@ -3878,28 +3880,68 @@ function vpDbDelete(id) {
     }));
 }
 
-function vpLoadLibrary() {
+function vpNormalizeRecord(row) {
+    return {
+        id: String((row && row.id) || ''),
+        name: String((row && row.name) || ''),
+        role: String((row && row.role) || ''),
+        color: String((row && row.color) || VP_COLORS[0]),
+        avatar: String((row && row.avatar) || (row && row.name || '?').slice(0, 1)),
+        embedding: Float32Array.from((row && row.embedding) || []),
+        sampleCount: Number((row && row.sampleCount) || 1),
+    };
+}
+
+async function vpFetchJson(url, options) {
+    const init = Object.assign({ cache: 'no-store' }, options || {});
+    init.headers = Object.assign({ 'Content-Type': 'application/json' }, (options && options.headers) || {});
+    const response = await fetch(url, init);
+    const body = await response.json();
+    if (!response.ok || body.code) {
+        throw new Error(body.message || ('HTTP ' + response.status));
+    }
+    return body.data;
+}
+
+async function vpLoadLibrary() {
     if (_vpLoadPromise) return _vpLoadPromise;
-    _vpLoadPromise = vpDbGetAll().then(rows => {
-        _vpLibrary = (rows || []).map(row => ({
-            id: String(row.id || ''),
-            name: String(row.name || ''),
-            role: String(row.role || ''),
-            color: String(row.color || VP_COLORS[0]),
-            avatar: String(row.avatar || (row.name || '?').slice(0, 1)),
-            embedding: Float32Array.from(row.embedding || []),
-            sampleCount: Number(row.sampleCount) || 1,
-        })).filter(x => x.id && x.name && x.embedding.length === 192);
+    _vpLoadPromise = (async () => {
+        let remote = null;
+        try {
+            remote = await vpFetchJson('/api/host/voiceprints');
+        } catch (err) {
+            console.warn('[voiceprint] server library unavailable, fallback to IndexedDB:', err);
+        }
+        let local = [];
+        try { local = await vpDbGetAll(); } catch (err) { /* 无 IndexedDB 时继续 */ }
+        if (Array.isArray(remote)) {
+            _vpLibrary = remote.map(vpNormalizeRecord)
+                .filter(x => x.id && x.name && x.embedding.length === 192);
+            // 旧版本只存了浏览器 IndexedDB：第一次连上服务端时迁移上去
+            const seen = new Set(_vpLibrary.map(p => p.id));
+            for (const row of local || []) {
+                if (!row || seen.has(String(row.id))) continue;
+                try {
+                    const saved = await vpFetchJson('/api/host/voiceprints', {
+                        method: 'POST', body: JSON.stringify(row),
+                    });
+                    if (saved) _vpLibrary.push(vpNormalizeRecord(saved));
+                } catch (err) {
+                    console.warn('[voiceprint] migrate local record failed:', err);
+                }
+            }
+        } else {
+            _vpLibrary = (local || []).map(vpNormalizeRecord)
+                .filter(x => x.id && x.name && x.embedding.length === 192);
+            vpSetHint('声纹服务不可用，已使用本机缓存');
+        }
         _vpLoaded = true;
         vpUpdateCount();
         vpRenderList();
-        if (_vpLibrary.length) vpSetHint('已加载 ' + _vpLibrary.length + ' 个声纹，会议中会自动标注说话人');
-    }).catch(err => {
-        _vpLoaded = true;
-        console.warn('[voiceprint] library load failed:', err);
-        vpSetHint('声纹库读取失败：' + (err && err.message ? err.message : err));
-        vpUpdateCount();
-    });
+        if (_vpLibrary.length) {
+            vpSetHint('已加载 ' + _vpLibrary.length + ' 个声纹（服务端共享），会议中会自动标注说话人');
+        }
+    })();
     return _vpLoadPromise;
 }
 
@@ -3954,7 +3996,7 @@ function vpMeetingIdOf(brain) {
     return String((brain && (brain.meeting_id || brain.sessionid)) || 'default');
 }
 
-function vpLoadLabels(meetingId) {
+async function vpLoadLabels(meetingId, dbKey) {
     try {
         const raw = sessionStorage.getItem(VP_LABEL_PREFIX + meetingId);
         const obj = raw ? JSON.parse(raw) : {};
@@ -3963,6 +4005,66 @@ function vpLoadLabels(meetingId) {
             if (item && item.name) _vpSpeakers.set(key, item);
         });
     } catch (e) { /* 隐私模式 */ }
+    if (!dbKey && !meetingId) return;
+    try {
+        const query = new URLSearchParams();
+        if (dbKey) query.set('meeting_key', dbKey);
+        if (meetingId) query.set('meeting_id', meetingId);
+        const rows = await vpFetchJson('/api/host/speaker-labels?' + query.toString());
+        (rows || []).forEach(row => {
+            if (row && row.turn_id && row.speaker) {
+                _vpTurnSpeakers.set(String(row.turn_id), row.speaker);
+            }
+        });
+        vpApplyTurnLabels();
+    } catch (err) {
+        console.warn('[voiceprint] server labels unavailable:', err);
+    }
+}
+
+function vpApplyTurnLabels() {
+    for (let i = 0; i < _trNodes.length; i++) {
+        const node = _trNodes[i];
+        const turnId = node.dataset.turnId;
+        const key = node.dataset.key;
+        if (!turnId || !key || _vpSpeakers.has(key)) continue;
+        const speaker = _vpTurnSpeakers.get(turnId);
+        if (speaker) {
+            _vpSpeakers.set(key, speaker);
+            vpPatchSpeaker(node, key, turnId);
+        }
+    }
+}
+
+function vpPostSpeakerLabel(item, speaker) {
+    if (!item || !item.turnId || !speaker || !speaker.name) return;
+    const meetingKey = item.dbKey || _vpDbMeetingKey;
+    const meetingId = item.meetingId || _vpMeetingKey;
+    if (!meetingKey && !meetingId) return;
+    const payload = {
+        meeting_key: meetingKey,
+        meeting_id: meetingId,
+        turn_id: item.turnId,
+        speaker: {
+            id: speaker.id || '',
+            name: speaker.name,
+            role: speaker.role || '',
+            color: speaker.color || '',
+            avatar: speaker.avatar || speaker.name.slice(0, 1),
+            matched: Boolean(speaker.matched),
+            score: speaker.score == null ? null : speaker.score,
+            source: speaker.source || 'voiceprint',
+        },
+    };
+    fetch('/api/host/speaker-labels', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+    }).then(r => r.json()).then(res => {
+        if (res && res.code) console.warn('[voiceprint] label save rejected:', res.message);
+    }).catch(err => {
+        console.warn('[voiceprint] label save failed:', err);
+    });
 }
 
 function vpSaveLabels() {
@@ -3980,31 +4082,43 @@ function vpSaveLabelsSoon() {
     _vpLabelsTimer = setTimeout(vpSaveLabels, 400);
 }
 
-function vpObserveTranscript(list, meetingId) {
+function vpObserveTranscript(list, meetingId, dbKey) {
     if (!_vpLoaded) return;
     const mid = String(meetingId || 'default');
-    if (mid !== _vpMeetingKey) {
+    const key = String(dbKey || '');
+    if (mid !== _vpMeetingKey || key !== _vpDbMeetingKey) {
         _vpMeetingKey = mid;
+        _vpDbMeetingKey = key;
         _vpSynced = false;
         _vpSpeakers = new Map();
+        _vpTurnSpeakers = new Map();
         _vpSeen = new Set();
         _vpPrevSpeaker = null;
         vpResetAudioRing();
-        vpLoadLabels(mid);
+        vpLoadLabels(mid, key);
     }
+    vpApplyTurnLabels();
     const entries = list || [];
     if (!_vpSynced) {
         // 页面中途打开/刷新：历史转写没有对应音频，先全部标记已见，只标注之后的新句
         entries.forEach(x => _vpSeen.add(logNodeKey(x.t, x.text)));
         _vpSynced = true;
+        vpApplyTurnLabels();
         return;
     }
     const fresh = [];
     entries.forEach(x => {
-        const key = logNodeKey(x.t, x.text);
-        if (_vpSeen.has(key)) return;
-        _vpSeen.add(key);
-        fresh.push({ key, text: String(x.text == null ? '' : x.text), t: x.t });
+        const itemKey = logNodeKey(x.t, x.text);
+        if (_vpSeen.has(itemKey)) return;
+        _vpSeen.add(itemKey);
+        fresh.push({
+            key: itemKey,
+            text: String(x.text == null ? '' : x.text),
+            t: x.t,
+            turnId: x.turn_id == null ? '' : String(x.turn_id),
+            meetingId: mid,
+            dbKey: key,
+        });
     });
     if (!fresh.length) return;
     fresh.forEach(item => {
@@ -4019,7 +4133,7 @@ function vpObserveTranscript(list, meetingId) {
     fresh.forEach(item => {
         _vpQueue = _vpQueue.then(() => vpIdentifyEntry(item)).catch(err => {
             console.warn('[voiceprint] identify failed:', err);
-            vpFinalizeSpeaker(item.key, vpFallbackSpeaker('识别异常'));
+            vpFinalizeSpeaker(item.key, vpFallbackSpeaker('识别异常'), item);
         });
     });
 }
@@ -4031,51 +4145,59 @@ function vpFallbackSpeaker(reason) {
     return { name: '未识别', unknown: true, color: 'var(--zinc-300)', reason: reason || '' };
 }
 
-function vpFinalizeSpeaker(key, speaker) {
+function vpFinalizeSpeaker(key, speaker, item) {
     _vpSpeakers.set(key, speaker);
+    if (item && item.turnId) _vpTurnSpeakers.set(item.turnId, speaker);
     if (speaker && speaker.matched) _vpPrevSpeaker = { ...speaker };
     vpSaveLabelsSoon();
     vpRefreshSpeakerNode(key);
+    // 服务端持久化：meeting_key + turn_id 回写 minutes_turns.speaker_*
+    if (item && item.turnId) vpPostSpeakerLabel(item, speaker);
 }
 
 function vpIdentifyEntry(item) {
     const plain = item.text.replace(/[，。！？；：、…,.!?;:\s]/g, '');
     // 短句（“嗯/对/好”）用固定窗口很容易切到别人，直接沿用上一位
-    if (plain.length < VP_MIN_TEXT_CHARS) return vpFinalizeSpeaker(item.key, vpFallbackSpeaker('短句'));
+    if (plain.length < VP_MIN_TEXT_CHARS) return vpFinalizeSpeaker(item.key, vpFallbackSpeaker('短句'), item);
     return vpEnsureEngine().then(ok => {
-        if (!ok) return vpFinalizeSpeaker(item.key, vpFallbackSpeaker('引擎未就绪'));
+        if (!ok) return vpFinalizeSpeaker(item.key, vpFallbackSpeaker('引擎未就绪'), item);
         const pcm = vpSliceRecent(VP_CAPTURE_MS);
         if (!pcm || pcm.length < VP_RATE * VP_MIN_PCM_SECONDS) {
-            return vpFinalizeSpeaker(item.key, vpFallbackSpeaker('音频不足'));
+            return vpFinalizeSpeaker(item.key, vpFallbackSpeaker('音频不足'), item);
         }
         return window.KunyuVoiceprint.extractAveragedEmbedding(pcm).then(embedding => {
-            if (!embedding) return vpFinalizeSpeaker(item.key, vpFallbackSpeaker('声纹提取失败'));
+            if (!embedding) return vpFinalizeSpeaker(item.key, vpFallbackSpeaker('声纹提取失败'), item);
             const match = window.KunyuVoiceprint.matchSpeaker(embedding, _vpLibrary, VP_MATCH_THRESHOLD);
             const ambiguous = match.matched
                 && Number.isFinite(match.runnerUpScore)
                 && match.score - match.runnerUpScore < VP_AMBIGUOUS_MARGIN;
             if (!match.matched || ambiguous) {
-                return vpFinalizeSpeaker(item.key, vpFallbackSpeaker(ambiguous ? '模糊句' : '未识别'));
+                return vpFinalizeSpeaker(item.key, vpFallbackSpeaker(ambiguous ? '模糊句' : '未识别'), item);
             }
             const person = _vpLibrary.find(p => p.id === match.id) || {};
             return vpFinalizeSpeaker(item.key, {
+                id: match.id,
                 name: match.name,
                 role: person.role || '',
                 avatar: person.avatar || String(match.name || '?').slice(0, 1),
                 color: person.color || VP_COLORS[0],
                 matched: true,
                 score: match.score,
-            });
+                source: 'voiceprint',
+            }, item);
         }).catch(err => {
             console.warn('[voiceprint] embedding failed:', err);
-            vpFinalizeSpeaker(item.key, vpFallbackSpeaker('声纹提取失败'));
+            vpFinalizeSpeaker(item.key, vpFallbackSpeaker('声纹提取失败'), item);
         });
     });
 }
 
-function vpPatchSpeaker(node, key) {
+function vpPatchSpeaker(node, key, turnId) {
     if (!node || !node._spk) return;
-    const speaker = key ? _vpSpeakers.get(key) : null;
+    let speaker = key ? _vpSpeakers.get(key) : null;
+    // 刷新后先拿到服务端 turn 标签时，按 turn_id 回填到当前行
+    if (!speaker && turnId) speaker = _vpTurnSpeakers.get(String(turnId));
+    if (speaker && key && !_vpSpeakers.has(key)) _vpSpeakers.set(key, speaker);
     if (!speaker || !speaker.name) {
         node._spk.hidden = true;
         return;
@@ -4089,7 +4211,10 @@ function vpPatchSpeaker(node, key) {
 
 function vpRefreshSpeakerNode(key) {
     const index = _trKeys.indexOf(key);
-    if (index >= 0) vpPatchSpeaker(_trNodes[index], key);
+    if (index >= 0) {
+        const node = _trNodes[index];
+        vpPatchSpeaker(node, key, node.dataset.turnId || '');
+    }
 }
 
 function vpRenderList() {
@@ -4323,7 +4448,7 @@ function vpColorForNext() {
     return VP_COLORS[_vpLibrary.length % VP_COLORS.length];
 }
 
-function saveVoiceprint() {
+async function saveVoiceprint() {
     const nameEl = document.getElementById('vpName');
     const roleEl = document.getElementById('vpRole');
     const consent = document.getElementById('vpConsent');
@@ -4354,34 +4479,56 @@ function saveVoiceprint() {
         sampleCount: 1,
         createdAt: new Date().toISOString(),
     };
-    vpDbPut(record).then(() => {
-        _vpLibrary.push({ ...record, embedding: Float32Array.from(record.embedding) });
-        _vpPendingEmbedding = null;
-        vpUpdateCount();
-        vpRenderList();
-        vpSetHint('已保存“' + name + '”，之后的会场发言会自动标注');
-        const form = document.getElementById('vpForm');
-        if (form) form.hidden = true;
-        vpEnsureEngine();
-    }).catch(err => {
-        console.warn('[voiceprint] save failed:', err);
-        vpSetRecordStatus('保存失败：' + (err && err.message ? err.message : err));
-    });
+    let saved = null;
+    let serverError = null;
+    try {
+        saved = await vpFetchJson('/api/host/voiceprints', {
+            method: 'POST', body: JSON.stringify(record),
+        });
+    } catch (err) {
+        serverError = err;
+        console.warn('[voiceprint] server save failed, fallback IndexedDB:', err);
+        try { await vpDbPut(record); }
+        catch (dbErr) {
+            console.warn('[voiceprint] local save failed:', dbErr);
+            vpSetRecordStatus('保存失败：' + (dbErr && dbErr.message ? dbErr.message : dbErr));
+            return;
+        }
+    }
+    const finalRecord = saved
+        ? vpNormalizeRecord(saved)
+        : { ...record, embedding: Float32Array.from(record.embedding) };
+    _vpLibrary = _vpLibrary.filter(p => p.id !== finalRecord.id);
+    _vpLibrary.push(finalRecord);
+    _vpPendingEmbedding = null;
+    vpUpdateCount();
+    vpRenderList();
+    vpSetHint(serverError
+        ? '已保存到本机缓存（服务端不可用：' + (serverError.message || serverError) + '）'
+        : '已保存到服务端，所有浏览器共享');
+    const form = document.getElementById('vpForm');
+    if (form) form.hidden = true;
+    vpEnsureEngine();
 }
 
-function vpDeletePerson(id) {
+async function vpDeletePerson(id) {
     const person = _vpLibrary.find(p => p.id === id);
     if (!person) return;
     if (!window.confirm('删除“' + person.name + '”的声纹？')) return;
-    vpDbDelete(id).then(() => {
-        _vpLibrary = _vpLibrary.filter(p => p.id !== id);
-        vpUpdateCount();
-        vpRenderList();
-        vpSetHint('已删除“' + person.name + '”');
-    }).catch(err => {
-        console.warn('[voiceprint] delete failed:', err);
-        vpSetHint('删除失败：' + (err && err.message ? err.message : err));
-    });
+    try {
+        await vpFetchJson('/api/host/voiceprints/' + encodeURIComponent(id), { method: 'DELETE' });
+    } catch (err) {
+        console.warn('[voiceprint] server delete failed, fallback IndexedDB:', err);
+        try { await vpDbDelete(id); }
+        catch (dbErr) {
+            vpSetHint('删除失败：' + (dbErr && dbErr.message ? dbErr.message : dbErr));
+            return;
+        }
+    }
+    _vpLibrary = _vpLibrary.filter(p => p.id !== id);
+    vpUpdateCount();
+    vpRenderList();
+    vpSetHint('已删除“' + person.name + '”');
 }
 
 function vpBootstrap() {
@@ -4440,7 +4587,9 @@ function patchTranscriptNode(node, x) {
     if (node._tag.textContent !== time) node._tag.textContent = time;
     const text = String(x.text == null ? '' : x.text);
     if (node._body.textContent !== text) node._body.textContent = text;
-    vpPatchSpeaker(node, logNodeKey(x.t, x.text));
+    const vpTurnId = x.turn_id == null ? '' : String(x.turn_id);
+    if (vpTurnId) node.dataset.turnId = vpTurnId;
+    vpPatchSpeaker(node, logNodeKey(x.t, x.text), vpTurnId);
 }
 
 function transcriptPartialNode() {
@@ -4624,7 +4773,7 @@ function renderStatus(data) {
         mini.style.display = 'none';
     }
     document.getElementById('partialText').textContent = brain.partial ? ('正在听：' + brain.partial) : '';
-    vpObserveTranscript(brain.transcript || [], vpMeetingIdOf(brain));
+    vpObserveTranscript(brain.transcript || [], vpMeetingIdOf(brain), String(brain.meeting_key || ''));
     renderTranscript(brain.transcript || [], brain.partial || '');
     trCount.textContent = String((brain.transcript || []).length);
     const hostlog = (brain.host_log || []).slice(-30);

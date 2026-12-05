@@ -33,6 +33,8 @@ try:
 except Exception:  # floor is experimental; a broken module must not stop the host
     FloorState = None
 
+from host.speech_first import speech_first_text
+
 try:
     from host.minutes.engine import MinutesEngine
 except Exception:  # structured minutes are optional; legacy minutes still work
@@ -468,6 +470,7 @@ class MeetingHost:
                                   else "pending")
         self.transcript = []
         self.host_log = []
+        self._speech_rewrite_cache = {}
         self.unresolved = []
         self.last_citations = []
         self.partial = ""
@@ -616,6 +619,12 @@ class MeetingHost:
         self._stop_state_worker()
 
     # ── state snapshot / restart resume ──────────────────────
+    def _meeting_key(self):
+        """The per-run key (session dir), not the reusable client meeting_id."""
+        engine = getattr(self, "minutes_engine", None)
+        store = getattr(engine, "store", None)
+        return str(getattr(store, "meeting_key", "") or "")
+
     def _state_payload(self):
         now = time.time()
         with self._lock:
@@ -627,15 +636,18 @@ class MeetingHost:
                          ("t", "kind", "citations") if key in item}
                 entry["text"] = _state_text(item.get("text"))
                 host_log.append(entry)
+            meeting_key = self._meeting_key()
             return {
                 "version": STATE_VERSION,
                 "meeting_id": self.meeting_id,
+                "meeting_key": meeting_key,
                 "sessionid": self.sessionid,
                 "state": self.state,
                 "current": self.current,
                 "agenda": copy.deepcopy(self.agenda),
                 "transcript": [
-                    {"t": item.get("t"), "text": _state_text(item.get("text"))}
+                    {"t": item.get("t"), "text": _state_text(item.get("text")),
+                     "turn_id": item.get("turn_id")}
                     for item in self.transcript[-STATE_MAX_TRANSCRIPT:]
                     if isinstance(item, dict)
                 ],
@@ -889,12 +901,15 @@ class MeetingHost:
         with self._lock:
             if self.state in ("closing", "closed"):
                 return
-            self.transcript.append({"t": round(now, 1), "text": text})
+            # turn_id 随转写一起下发：前端做声纹识别后可用它回写数据库里的
+            # minutes_turns.speaker_*，而不是靠时间戳/文本猜测对应哪一句。
+            self._turn_id += 1
+            turn = (self._turn_id, self.current)
+            self.transcript.append({"t": round(now, 1), "text": text,
+                                    "turn_id": str(self._turn_id)})
             self.partial = ""
             self.last_voice_at = now
             was_speaking = self._speaking
-            self._turn_id += 1
-            turn = (self._turn_id, self.current)
             agenda_index = self.current
             agenda_item = (dict(self.agenda[self.current])
                            if 0 <= self.current < len(self.agenda) else {})
@@ -1046,7 +1061,7 @@ class MeetingHost:
         return self.state == "discussing" and turn == (self._turn_id, self.current)
 
     def speak(self, text, kind="host", interrupt=False, citations=None, turn=None,
-              force=False):
+              force=False, display_text=None):
         with self._lock:
             if self._speech_worker_closed:
                 return
@@ -1059,7 +1074,8 @@ class MeetingHost:
             if turn is None and kind in ("answer", "time_check", "advance"):
                 turn = (self._turn_id, self.current)
             trace_id = trace.new_line_id(turn[0] if turn else self._turn_id)
-            self._say_queue.put((text, kind, interrupt, list(citations or []), turn, trace_id))
+            display = display_text if display_text is not None else text
+            self._say_queue.put((text, display, kind, interrupt, list(citations or []), turn, trace_id))
             trace.event("host_line_queued", trace_id=trace_id,
                         turn_id=turn[0] if turn else self._turn_id,
                         kind=kind, text=text)
@@ -1070,7 +1086,14 @@ class MeetingHost:
             if entry is None:
                 self._say_queue.task_done()
                 return
-            text, kind, interrupt, citations, turn, trace_id = entry
+            if len(entry) >= 7:
+                text, display, kind, interrupt, citations, turn, trace_id = entry[:7]
+            else:
+                # Backward compatibility for tests/tools that queue the old
+                # 5/6-tuple form; display text defaults to the spoken line.
+                text, kind, interrupt, citations, turn = entry[:5]
+                trace_id = entry[5] if len(entry) > 5 else None
+                display = text
             # A line queued just before mute must not leak after it.
             if self._muted and kind not in ("manual", "closing"):
                 self._say_queue.task_done()
@@ -1144,7 +1167,7 @@ class MeetingHost:
                     self.host_log.append({
                         "t": round(now, 1),
                         "kind": kind,
-                        "text": text,
+                        "text": display,
                         "citations": citations,
                     })
                     if citations:
@@ -1154,7 +1177,7 @@ class MeetingHost:
                 if self.floor_v2 and self.floor:
                     # 优先级只供 floor.may_speak 使用，队列仍是 FIFO。
                     self.floor.begin_speech(text, priority=floor_priority(kind))
-                logger.info("[HOST] say(%s): %s", kind, text)
+                logger.info("[HOST] say(%s): %s", kind, display)
                 self.snapshot_state_soon()
                 self._wait_speaking_done(sid)
                 trace.event("speech_done", trace_id=trace_id,
@@ -1582,10 +1605,39 @@ class MeetingHost:
         if turn is not None and not self._has_floor(turn):
             return
         text, citations = self._make_answer(question)
+        speech, display = speech_first_text(text, self._rewrite_for_speech)
         if turn is None:
-            self.speak(text, kind="answer", citations=citations)
+            self.speak(speech, kind="answer", citations=citations, display_text=display)
         elif self._has_floor(turn):
-            self.speak(text, kind="answer", citations=citations, turn=turn)
+            self.speak(speech, kind="answer", citations=citations, turn=turn, display_text=display)
+
+    def _rewrite_for_speech(self, text):
+        """LLM rewrite for structured display text; only called when needed."""
+        key = hashlib.sha1((text or "").encode("utf-8")).hexdigest()
+        cached = self._speech_rewrite_cache.get(key)
+        if cached is not None:
+            return cached
+        client = OpenAI(api_key="not-needed", base_url=LLM_BASE, timeout=6.0, max_retries=0)
+        kwargs = {}
+        extra = thinking_off_extra_body()
+        if extra:
+            kwargs["extra_body"] = extra
+        resp = client.chat.completions.create(
+            model=LLM_MODEL,
+            messages=[
+                {"role": "system", "content": "你是会议 AI 主持鲲语。把给定的结构化内容改写成可直接朗读的中文口语：保留全部关键信息，用一到两句连贯的话；禁止标题、列表、表格、代码、Markdown、emoji、括号注释和流程图；不超过150字。只输出改写后的口语。"},
+                {"role": "user", "content": text},
+            ],
+            max_tokens=180,
+            temperature=0,
+            **kwargs,
+        )
+        out = (resp.choices[0].message.content or "").strip()
+        if len(self._speech_rewrite_cache) >= 200:
+            self._speech_rewrite_cache.pop(next(iter(self._speech_rewrite_cache)))
+        self._speech_rewrite_cache[key] = out
+        logger.info("[HOST] speech rewrite: %d -> %d chars", len(text or ""), len(out))
+        return out
 
     def _qa_config(self):
         qa = self.event.get("qa") if isinstance(self.event, dict) else {}
@@ -1677,7 +1729,7 @@ class MeetingHost:
             resp = client.chat.completions.create(
                 model=LLM_MODEL,
                 messages=[
-                    {"role": "system", "content": "你是会议 AI 主持鲲语。只输出一句不超过30字的中文口语回答，只给结论；禁止markdown、分点、编号、括号和推理。优先依据记录；记录没有的，先说“记录里未提及”，再说“这是常识判断”。不要编造具体事实或数字。"},
+                    {"role": "system", "content": "你是会议 AI 主持鲲语。只输出一句不超过30字的中文口语回答，只给结论；禁止markdown、分点、编号、括号、推理、流程图、表格、代码块和ASCII图形；需要讲结构时用一句口语概括。优先依据记录；记录没有的，先说“记录里未提及”，再说“这是常识判断”。不要编造具体事实或数字。"},
                     {"role": "user", "content": f"会议记录：\n{truncate_context(context)}\n\n问题：{question}"},
                 ],
                 max_tokens=64,
@@ -1939,6 +1991,7 @@ class MeetingHost:
             return {
                 "sessionid": self.sessionid,
                 "meeting_id": self.meeting_id,
+                "meeting_key": self._meeting_key(),
                 "run_id": self.run_id,
                 "state": self.state,
                 "current": self.current,

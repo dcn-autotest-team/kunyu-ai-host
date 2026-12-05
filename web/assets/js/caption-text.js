@@ -23,12 +23,12 @@
     // 去掉 Markdown/emoji/多余空白，只留下可朗读、可阅读的正文。
     function toPlain(text) {
         var s = String(text == null ? '' : text);
-        s = s.replace(/\u200b/g, '');
+        s = s.replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '');
         // 图片/链接保留可见文本
         s = s.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1');
         s = s.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
-        // 代码围栏与行内代码
-        s = s.replace(/```[^\n]*\n?/g, '');
+        // 代码块整段丢弃（含未闭合的流式片段）；行内代码保留可见文本
+        s = s.replace(/```[^\n]*\n?[\s\S]*?(?:\n```|$)/g, ' ');
         s = s.replace(/`([^`]+)`/g, '$1');
         s = s.replace(/~~([^~]+)~~/g, '$1');
         // 粗体/斜体标记
@@ -54,6 +54,12 @@
         s = s.replace(/(^|\n)[ \t]*\|/g, '$1');
         s = s.replace(/[ \t]*\|[ \t]*(?=\n|$)/g, '');
         s = s.replace(/[ \t]*\|[ \t]*/g, '，');
+        // 流程图/ASCII 图：纯框线行丢弃，混合行去掉框线、保留节点文字。
+        // 原文仍保留在 host_log/纪要里，这里只服务 lower-third 字幕。
+        s = s.replace(/(^|\n)[ \t]*[\u2500-\u257F\u2580-\u259F\u2190-\u21FF\u25A0-\u25FF|+\-=_/\\<>^v•·]+[ \t]*(?=\n|$)/g, '$1');
+        s = s.replace(/(^|\n)[ \t]*[\u2500-\u257F\u2580-\u259F\u2190-\u21FF\u25A0-\u25FF|]+[ \t]*/g, '$1');
+        s = s.replace(/[ \t]*[\u2500-\u257F\u2580-\u259F\u2190-\u21FF\u25A0-\u25FF|]+[ \t]*(?=\n|$)/g, '');
+        s = s.replace(/[\u2500-\u257F\u2580-\u259F\u2190-\u21FF\u25A0-\u25FF]/g, ' ');
         // emoji / 图形符号（含 ZWJ 组合、肤色、国旗、键帽）
         s = s.replace(/\p{Extended_Pictographic}\uFE0F?(?:\u200D\p{Extended_Pictographic}\uFE0F?)*/gu, '');
         s = s.replace(/\p{Emoji_Modifier}/gu, '');

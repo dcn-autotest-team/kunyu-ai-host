@@ -326,6 +326,14 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[HOST] failed to register host routes: %s", e)
 
+    # 会议声纹与说话人标签（复用 meeting_host/minutes/meetings.db）
+    try:
+        from server.voiceprint_routes import setup_voiceprint_routes
+        setup_voiceprint_routes(app)
+        logger.info("[HOST] voiceprint routes enabled at /api/host/voiceprints")
+    except Exception as e:
+        logger.warning("[HOST] failed to register voiceprint routes: %s", e)
+
     # 注册会议知识库 API（/api/kb/*）
     try:
         from server.kb_routes import setup_kb_routes

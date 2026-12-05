@@ -81,6 +81,9 @@ def _make(render_url="http://render.invalid"):
     av.recording = False
     av.custom_audiotype = 0
     av.custom_index = {}
+    av.custom_img_cycle = {}
+    av.custom_audio_cycle = {}
+    av.custom_audio_index = {}
     av.output = FakeOutput()
     av._active_generation = 0
     av._render_quit = None
@@ -232,6 +235,58 @@ class FlushTest(unittest.TestCase):
         av.put_audio_frame(_ramp(320) / 32768.0, {})
         self.assertEqual(av._render_queue.qsize(), 0)
         self.assertEqual(av._sent_samples, 0)
+
+
+class IdleActionTest(unittest.TestCase):
+    """空闲动作帧：只在非讲话时循环，动作选择跨 flush 保留。"""
+
+    def _avatar(self):
+        av = _make()
+        av.custom_img_cycle = {
+            2: [
+                np.full((2, 2, 3), 10, dtype=np.uint8),
+                np.full((2, 2, 3), 20, dtype=np.uint8),
+                np.full((2, 2, 3), 30, dtype=np.uint8),
+            ]
+        }
+        av.custom_index = {2: 0}
+        return av
+
+    def test_set_custom_state_allows_image_only_and_reset(self):
+        av = self._avatar()
+        av.set_custom_state(2)
+        self.assertEqual(av.custom_audiotype, 2)
+        self.assertEqual(av.custom_index[2], 0)
+        av.custom_index[2] = 5
+        av.set_custom_state(0)
+        self.assertEqual(av.custom_audiotype, 0)
+        av.set_custom_state(9)  # 未配置的编号不生效
+        self.assertEqual(av.custom_audiotype, 0)
+
+    def test_stall_frame_cycles_action_only_when_idle(self):
+        av = self._avatar()
+        av.set_custom_state(2)
+        av.speaking = False
+
+        self.assertIs(av._stall_frame(advance=True), av.custom_img_cycle[2][0])
+        self.assertIs(av._stall_frame(advance=True), av.custom_img_cycle[2][1])
+        self.assertIs(av._stall_frame(advance=True), av.custom_img_cycle[2][2])
+        # 3 帧镜像回放：index=3 -> 2，index=4 -> 1
+        self.assertIs(av._stall_frame(advance=True), av.custom_img_cycle[2][2])
+        self.assertIs(av._stall_frame(advance=True), av.custom_img_cycle[2][1])
+
+        av.speaking = True
+        hold = np.full((2, 2, 3), 99, dtype=np.uint8)
+        av._last_video_frame = hold
+        if rmod.HOLD_FRAME:
+            self.assertIs(av._stall_frame(advance=True), hold)
+
+    def test_flush_talk_keeps_idle_action_selection(self):
+        av = self._avatar()
+        av.set_custom_state(2)
+        av.flush_talk()
+        self.assertEqual(av.custom_audiotype, 2)
+        self.assertEqual(av.custom_index[2], 0)
 
 
 class AudioOnlyFallbackTest(unittest.TestCase):
