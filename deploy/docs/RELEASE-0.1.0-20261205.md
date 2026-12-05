@@ -23,12 +23,12 @@
 | unit gate | **PASS（22 modules，f03 基线）** | `tests/baseline/gates/20261205_v010_unit_f03.GATE.md` |
 | speech/caption gate | **PASS（57 tests / 177 corpus / 23 类 / 200 fuzz）** | `tests/baseline/gates/20261205_v010_speech.SPEECH-GATE.*` |
 | components gate | **PASS（ASR/LLM/render PASS；TTS WARN，无 FAIL）** | `tests/baseline/gates/20261205_v010_components_f03.GATE.md` |
-| E2E-A 全缓存 | **PASS**（final→audio p50 0.234s、opening 0.197s、1665 帧、15 转写、4/4 动作、CER 3.68%） | `tests/baseline/gates/20261205_v010_e2e_a_clean.GATE.md` |
-| E2E-B 缓存 miss | **PASS**（final→audio p50 0.225s、opening 0.207s、1665 帧、15 转写、4/4 动作、CER 3.68%） | `tests/baseline/gates/20261205_v010_e2e_b_clean.GATE.md` |
+| E2E-A 全缓存 | **PASS**（9/9 命中；final→audio p50 0.211s、opening 0.210s、1665 帧、15 转写、4/4 动作、CER 3.68%） | `tests/baseline/gates/20261205_v010_e2e_a_final.GATE.md` |
+| E2E-B 缓存 miss | **PASS**（8/9 命中 + 1 live；final→audio p50 0.250s、opening 0.207s、1665 帧、15 转写、4/4 动作、CER 3.68%） | `tests/baseline/gates/20261205_v010_e2e_b_final.GATE.md` |
 | 真实 Windows/60min | 未跑 | 见 `TODO-MASTER-20261205.md` P1 |
 
-> E2E 用 `KUNYU_E2E_PCM_TIMING=1` 的接收端 PCM 时钟计算 `final_to_audio`，避免缓存命中无 render 日志导致指标为空；E2E-A/B 均为 0 FAIL。
-> TTS 时长基线已按 `BASELINE-CHANGE-VOICE-F03-20261205` 从 ref1 迁到 f03；旧基线保留。f03 固定句缓存已重建 32 条并加入生产 cache（当前 32 f03 + 32 ref1）。
+> E2E 用 `KUNYU_E2E_PCM_TIMING=1` 的接收端 PCM 时钟计算 `final_to_audio`，避免缓存命中无 render 日志导致指标为空；E2E-A/B 均为 0 FAIL。缓存命中计数证据见 `tests/baseline/gates/20261205_v010_e2e_cache_evidence.md`（A 9/0，B 8/1）。
+> TTS 时长基线已按 `BASELINE-CHANGE-VOICE-F03-20261205` 从 ref1 迁到 f03；旧基线保留。f03 固定句缓存已重建 33 条并加入生产 cache（当前 33 f03 + 32 ref1）。
 
 > 全量测试跳过的 4 项：2 项 `soundcard` 设备依赖、1 项现场实时 LLM 纪要 E2E（`KUNYU_REAL_LLM_TEST=1` 才跑，本次单独跑通过）、1 项条件跳过。实时 LLM E2E 单独命令：`KUNYU_REAL_LLM_TEST=1 venv/bin/python -m unittest tests.test_minutes_real.RealMagpieMinutesTest`。
 
@@ -57,5 +57,5 @@
 - GitHub 完整历史：`deploy-150-20261205` / `deploy-150-backup`
 - 150 当前配置：`REF_FILE=zh_meet_f03`、`omni_tts_prebuffer_sec=2.5`、`HOST_LLM_MODEL=qwen4-35b`
 - 基线变更：`deploy/docs/BASELINE-CHANGE-VOICE-F03-20261205.md`
-- f03 归一化单元/组件/E2E 证据：`tests/baseline/gates/20261205_v010_*`
+- f03 归一化单元/组件/E2E 证据：`tests/baseline/gates/20261205_v010_*`（含 `20261205_v010_e2e_cache_evidence.md`）
 

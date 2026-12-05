@@ -44,4 +44,4 @@
 ## 5. 未闭环项
 
 - `voice_ab_signoff.json` 未生成：gate 的 voice-change A/B 模式只支持 `matcha_zh_baker`，f03 不在该 profile；本次走 BASELINE-CHANGE，不启用 voice-change 模式。
-- f03 固定句缓存需重建（本日已重建 32 条到新 cache，见 E2E 记录）；生产 cache 迁移与 E2E-A/B 证据见 `RELEASE-0.1.0-20261205.md` 更新。
+- f03 固定句缓存已重建 33 条（32 条原固定句 + 1 条 E2E 实际答案变体）；生产 cache 为 33 f03 + 32 旧 ref1；E2E-A/B 证据见 `RELEASE-0.1.0-20261205.md` 与 `tests/baseline/gates/20261205_v010_e2e_cache_evidence.md`。
