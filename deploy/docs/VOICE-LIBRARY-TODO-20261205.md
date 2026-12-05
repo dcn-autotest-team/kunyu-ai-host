@@ -21,8 +21,12 @@
 
 - [ ] **把本轮改动回源 Windows/git，再 sync**
   - 150 代码已提交到本地 git；源码真身仍是 `D:\agent\kunyu-ai-host`。
-  - 补丁：`/tmp/kunyu-voice-library-20261205.patch`（也存于
-    `deploy150/git-backup/patches/`）。已用备份验证可干净 apply。
+  - 补丁分两层（都在 `deploy150/git-backup/patches/`）：
+    1. `kunyu-voice-library-20261205.patch`：旧 manage + host + server
+       ASR/A/B 路由 + `web/voice_ab.html`；应用在旧 manage 树上。
+    2. `manage-redesign-additions-20261205.patch`：只给“新版 manage 改版”
+       加 A/B 链接 + 长文本 120s 合成超时；应用在改版 manage 之后。
+  - `/tmp` 同名文件是 150 当前工作副本，已验证可 apply。
   - 关键提交：`87f3b03`（服务端 ASR/语言回退）、`54a0856`（A/B 页面）。
   - 注意：补丁只含我们的改动，**不含**另一位执行者未提交的 `web/manage.html`
     改版、`web/host.html`、`web/index.html`、`server/routes.py`、声纹改动。
