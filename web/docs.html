@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 
 <head>
     <meta charset="UTF-8">
+    <script src="/assets/theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>接口与运维速查 · 鲲语</title>
     <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
@@ -71,7 +72,26 @@
             table { font-size: 12px; }
             th { white-space: normal; }
         }
+
+        /* 统一主题：深色覆盖（浅色保留原观感） */
+        html[data-theme="dark"] .docs-topline {
+            background: linear-gradient(90deg, #F02A3A, #B00016 60%, #6E0210);
+        }
+        html[data-theme="dark"] .docs-card h2 i { color: var(--kt-red-ink); }
+        html[data-theme="dark"] .docs-card p { color: var(--kt-text-3); }
+        html[data-theme="dark"] .note {
+            background: var(--kt-surface-2);
+            border-left-color: var(--kt-red-bright);
+            color: var(--kt-text-2);
+        }
+        html[data-theme="dark"] ul { color: var(--kt-text-2); }
+        html[data-theme="dark"] td code,
+        html[data-theme="dark"] li code {
+            background: var(--kt-surface-2);
+            color: var(--kt-red-ink);
+        }
     </style>
+    <link rel="stylesheet" href="/assets/theme.css">
 </head>
 
 <body>

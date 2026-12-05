@@ -1,0 +1,543 @@
+/* ============================================================
+ * 鲲语 · 统一主题（主页深色演播室为默认，可一键切换浅色）
+ * 加载顺序：必须放在各页面自身 <style> 以及 brand.css 之后。
+ * 主题状态由 /assets/theme.js 写入 html[data-theme="dark|light"]。
+ * ============================================================ */
+
+/* ---------- 深色（主页默认） ---------- */
+html[data-theme="dark"] {
+    color-scheme: dark;
+
+    --kt-page-bg: #08090C;
+    --kt-page-glow:
+        radial-gradient(1100px 620px at 10% -12%, rgba(225, 29, 46, .13), transparent 62%),
+        radial-gradient(900px 560px at 105% 4%, rgba(64, 92, 160, .10), transparent 58%);
+    --kt-surface: linear-gradient(180deg, rgba(255, 255, 255, .045), rgba(255, 255, 255, .018));
+    --kt-surface-solid: #14161B;
+    --kt-surface-2: rgba(255, 255, 255, .055);
+    --kt-surface-3: rgba(255, 255, 255, .085);
+    --kt-text-1: #E8E9EC;
+    --kt-text-2: #C9CCD2;
+    --kt-text-3: #9AA0AA;
+    --kt-text-4: #6E7480;
+    --kt-border: rgba(255, 255, 255, .10);
+    --kt-border-2: rgba(255, 255, 255, .07);
+    --kt-red: #D7001B;
+    --kt-red-bright: #E11D2E;
+    --kt-red-ink: #FF6B78;
+    --kt-red-soft: rgba(225, 29, 46, .14);
+    --kt-red-line: rgba(225, 29, 46, .42);
+    --kt-on-red: #FFFFFF;
+    --kt-header-bg: rgba(9, 10, 13, .74);
+    --kt-input-bg: rgba(255, 255, 255, .055);
+    --kt-hover-bg: rgba(255, 255, 255, .06);
+    --kt-shadow-card: inset 0 1px 0 rgba(255, 255, 255, .06), 0 28px 70px -38px rgba(0, 0, 0, .85);
+    --kt-shadow-pop: 0 32px 64px -28px rgba(0, 0, 0, .90);
+    --kt-overlay: rgba(0, 0, 0, .62);
+    --kt-success: #7EE2A8;
+    --kt-warning: #FBBF24;
+    --kt-radius: 14px;
+    --kt-card-blur: blur(16px) saturate(130%);
+    --kt-close-filter: invert(1) grayscale(1) opacity(.72);
+
+    /* 兼容各页面历史变量名 */
+    --bg: var(--kt-page-bg);
+    --card: var(--kt-surface-solid);
+    --card-bg: var(--kt-surface-solid);
+    --ink: var(--kt-text-1);
+    --text-dark: var(--kt-text-1);
+    --text-muted: var(--kt-text-3);
+    --line: var(--kt-border);
+    --line-soft: var(--kt-border-2);
+    --primary: var(--kt-red-bright);
+    --primary-dark: #B00016;
+    --primary-bg: var(--kt-page-bg);
+    --accent-primary: var(--kt-red-bright);
+    --accent-secondary: #B00016;
+    --danger-color: var(--kt-red-bright);
+    --success-color: var(--kt-success);
+    --warning-color: var(--kt-warning);
+    --glass-bg: var(--kt-surface-solid);
+    --glass-border: var(--kt-border);
+    --card-shadow: var(--kt-shadow-card);
+    --shadow: var(--kt-shadow-card);
+    --zinc-900: #E8E9EC;
+    --zinc-700: #C9CCD2;
+    --zinc-500: #9AA0AA;
+    --zinc-400: #858B96;
+    --zinc-300: rgba(255, 255, 255, .22);
+    --zinc-200: var(--kt-border);
+    --zinc-100: rgba(255, 255, 255, .06);
+    --zinc-50: rgba(255, 255, 255, .035);
+    --white: #FFFFFF;
+}
+
+/* ---------- 浅色（主页默认配色的浅色版） ---------- */
+html[data-theme="light"] {
+    color-scheme: light;
+
+    --kt-page-bg: #FAFAFA;
+    --kt-page-glow: none;
+    --kt-surface: #FFFFFF;
+    --kt-surface-solid: #FFFFFF;
+    --kt-surface-2: #F4F4F5;
+    --kt-surface-3: #E4E4E7;
+    --kt-text-1: #18181B;
+    --kt-text-2: #3F3F46;
+    --kt-text-3: #71717A;
+    --kt-text-4: #A1A1AA;
+    --kt-border: #E4E4E7;
+    --kt-border-2: #F1F1F3;
+    --kt-red: #D7001B;
+    --kt-red-bright: #D7001B;
+    --kt-red-ink: #B00016;
+    --kt-red-soft: #FEF2F2;
+    --kt-red-line: #F3C4C8;
+    --kt-on-red: #FFFFFF;
+    --kt-header-bg: rgba(255, 255, 255, .96);
+    --kt-input-bg: #FFFFFF;
+    --kt-hover-bg: #F4F4F5;
+    --kt-shadow-card: 0 12px 30px -22px rgba(24, 24, 27, .24);
+    --kt-shadow-pop: 0 16px 36px -18px rgba(24, 24, 27, .35);
+    --kt-overlay: rgba(24, 24, 27, .30);
+    --kt-success: #15803D;
+    --kt-warning: #B45309;
+    --kt-radius: 12px;
+    --kt-card-blur: none;
+    --kt-close-filter: none;
+
+    --bg: var(--kt-page-bg);
+    --card: var(--kt-surface-solid);
+    --card-bg: var(--kt-surface-solid);
+    --ink: var(--kt-text-1);
+    --text-dark: var(--kt-text-1);
+    --text-muted: var(--kt-text-3);
+    --line: var(--kt-border);
+    --line-soft: var(--kt-border-2);
+    --primary: var(--kt-red);
+    --primary-dark: #B00016;
+    --primary-bg: var(--kt-page-bg);
+    --accent-primary: var(--kt-red);
+    --accent-secondary: #B00016;
+    --danger-color: var(--kt-red);
+    --success-color: #18181B;
+    --warning-color: #B45309;
+    --glass-bg: #FFFFFF;
+    --glass-border: var(--kt-border);
+    --card-shadow: var(--kt-shadow-card);
+    --shadow: var(--kt-shadow-card);
+    --zinc-900: #18181B;
+    --zinc-700: #3F3F46;
+    --zinc-500: #71717A;
+    --zinc-400: #A1A1AA;
+    --zinc-300: #D4D4D8;
+    --zinc-200: #E4E4E7;
+    --zinc-100: #F4F4F5;
+    --zinc-50: #FAFAFA;
+    --white: #FFFFFF;
+}
+
+/* ---------- 基础底色 ---------- */
+html[data-theme] { background: var(--kt-page-bg); }
+html[data-theme] body {
+    background-color: var(--kt-page-bg) !important;
+    background-image: var(--kt-page-glow) !important;
+    background-repeat: no-repeat !important;
+    background-size: 100% 760px !important;
+    background-attachment: fixed !important;
+    color: var(--kt-text-1) !important;
+}
+html[data-theme] .topline { background: linear-gradient(90deg, #F02A3A, #B00016 60%, #6E0210) !important; }
+
+/* ---------- 顶栏 / 导航 ---------- */
+html[data-theme] .site-header,
+html[data-theme] .kt-header,
+html[data-theme] .kt-page-header,
+html[data-theme] .page-header,
+html[data-theme] .docs-header {
+    background: var(--kt-header-bg) !important;
+    background-image: none !important;
+    border-bottom-color: var(--kt-border-2) !important;
+    box-shadow: none !important;
+    backdrop-filter: blur(18px) saturate(1.15) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(1.15) !important;
+    color: var(--kt-text-1) !important;
+}
+html[data-theme] .brand-product,
+html[data-theme] .kt-brand-text,
+html[data-theme] .kt-page-sub,
+html[data-theme] .page-sub,
+html[data-theme] .brand-divider,
+html[data-theme] .kt-brand-divider {
+    color: var(--kt-text-3) !important;
+}
+html[data-theme] .brand-divider,
+html[data-theme] .kt-brand-divider { background: var(--kt-border) !important; }
+html[data-theme] .nav a,
+html[data-theme] .nav-trigger,
+html[data-theme] .page-links a,
+html[data-theme] .kt-page-link,
+html[data-theme] .docs-header .links a { color: var(--kt-text-2) !important; }
+html[data-theme] .nav a:hover, html[data-theme] .nav a.active,
+html[data-theme] .nav-trigger:hover, html[data-theme] .nav-trigger[aria-expanded="true"],
+html[data-theme] .page-links a:hover, html[data-theme] .kt-page-link:hover,
+html[data-theme] .docs-header .links a:hover { color: var(--kt-red-ink) !important; }
+html[data-theme] .nav-dropdown,
+html[data-theme] .dropdown-menu,
+html[data-theme] .kt-minutes-menu,
+html[data-theme] .kt-kb-menu {
+    background: var(--kt-surface-solid) !important;
+    border-color: var(--kt-border) !important;
+    color: var(--kt-text-1) !important;
+    box-shadow: var(--kt-shadow-pop) !important;
+}
+html[data-theme] .nav-dropdown a,
+html[data-theme] .dropdown-item,
+html[data-theme] .kt-minutes-menu a,
+html[data-theme] .kt-minutes-menu button { color: var(--kt-text-1) !important; }
+html[data-theme] .nav-dropdown a:hover,
+html[data-theme] .dropdown-item:hover,
+html[data-theme] .kt-minutes-menu a:hover,
+html[data-theme] .kt-minutes-menu button:hover {
+    background: var(--kt-red-soft) !important; color: var(--kt-red-ink) !important;
+}
+html[data-theme] .nav-dropdown a small { color: var(--kt-text-3) !important; }
+html[data-theme] .navbar,
+html[data-theme] .navbar-custom,
+html[data-theme] .navbar-dark,
+html[data-theme] .bg-dark {
+    background: var(--kt-header-bg) !important;
+    background-image: none !important;
+    border-bottom: 1px solid var(--kt-border-2) !important;
+    box-shadow: none !important;
+    color: var(--kt-text-1) !important;
+}
+html[data-theme] .navbar .navbar-brand,
+html[data-theme] .navbar .nav-link,
+html[data-theme] .navbar-dark .navbar-brand,
+html[data-theme] .navbar-dark .nav-link { color: var(--kt-text-1) !important; }
+html[data-theme] .navbar .nav-link:hover,
+html[data-theme] .navbar-dark .nav-link:hover { color: var(--kt-red-ink) !important; }
+
+/* ---------- 卡片 / 面板 ---------- */
+html[data-theme] .glass-card,
+html[data-theme] .card,
+html[data-theme] .session-card,
+html[data-theme] .avatar-card,
+html[data-theme] .intro-card,
+html[data-theme] .ab-row,
+html[data-theme] .docs-card,
+html[data-theme] .kt-card,
+html[data-theme] .monitor-kpi,
+html[data-theme] .modal-content,
+html[data-theme] .spinner-box,
+html[data-theme] .empty-state,
+html[data-theme] .pane-note,
+html[data-theme] .intro-card,
+html[data-theme] .kt-kb-card,
+html[data-theme] .kt-minutes-card,
+html[data-theme] .settings-card,
+html[data-theme] .theme-settings-card {
+    background: var(--kt-surface) !important;
+    background-image: none !important;
+    border: 1px solid var(--kt-border) !important;
+    border-radius: var(--kt-radius) !important;
+    color: var(--kt-text-1) !important;
+    box-shadow: var(--kt-shadow-card) !important;
+    backdrop-filter: var(--kt-card-blur, none);
+    -webkit-backdrop-filter: var(--kt-card-blur, none);
+}
+html[data-theme="dark"] .glass-card,
+html[data-theme="dark"] .card,
+html[data-theme="dark"] .session-card,
+html[data-theme="dark"] .avatar-card,
+html[data-theme="dark"] .intro-card,
+html[data-theme="dark"] .ab-row,
+html[data-theme="dark"] .docs-card,
+html[data-theme="dark"] .kt-card,
+html[data-theme="dark"] .monitor-kpi,
+html[data-theme="dark"] .modal-content,
+html[data-theme="dark"] .empty-state {
+    background: linear-gradient(180deg, rgba(255, 255, 255, .045), rgba(255, 255, 255, .018)) !important;
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+}
+html[data-theme] .card-header,
+html[data-theme] .card-footer,
+html[data-theme] .glass-card .card-header {
+    background: transparent !important;
+    border-color: var(--kt-border-2) !important;
+    color: var(--kt-text-1) !important;
+}
+html[data-theme] .card-body { color: var(--kt-text-1) !important; }
+html[data-theme] .card-title, html[data-theme] .card-header h1,
+html[data-theme] .card-header h2, html[data-theme] .card-header h3 { color: var(--kt-text-1) !important; }
+html[data-theme] .card-header i, html[data-theme] .card-header .bi,
+html[data-theme] .glass-card .card-header i, html[data-theme] .glass-card .card-header .bi { color: var(--kt-red-ink) !important; }
+html[data-theme] .avatar-card, html[data-theme] .session-card { border-left: 3px solid var(--kt-red-ink) !important; }
+
+/* ---------- 文字 / 标题 ---------- */
+html[data-theme] .header-title,
+html[data-theme] .hero h1,
+html[data-theme] .page-head h1,
+html[data-theme] .pane-head h2,
+html[data-theme] h1, html[data-theme] h2, html[data-theme] h3,
+html[data-theme] h4, html[data-theme] h5, html[data-theme] h6 { color: var(--kt-text-1) !important; }
+html[data-theme] .header-title i, html[data-theme] .header-title .bi,
+html[data-theme] .hero .eyebrow, html[data-theme] .eyebrow { color: var(--kt-red-ink) !important; }
+html[data-theme] .lead,
+html[data-theme] .hint,
+html[data-theme] .hint-block,
+html[data-theme] .console-hint,
+html[data-theme] .text-muted,
+html[data-theme] .page-head p,
+html[data-theme] .pane-head p,
+html[data-theme] .form-text { color: var(--kt-text-3) !important; }
+html[data-theme] .text-dark { color: var(--kt-text-1) !important; }
+html[data-theme] .text-white, html[data-theme] .text-white-50 { color: var(--kt-text-1) !important; }
+html[data-theme] .hint-block.info { background: var(--kt-surface-2) !important; border-color: var(--kt-border) !important; color: var(--kt-text-2) !important; }
+html[data-theme] .error-box,
+html[data-theme] .kt-abnormal-banner {
+    background: var(--kt-red-soft) !important;
+    border-color: var(--kt-red-line) !important;
+    color: var(--kt-red-ink) !important;
+}
+
+/* ---------- 表单控件 ---------- */
+html[data-theme] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="button"]):not([type="submit"]):not([type="reset"]),
+html[data-theme] select,
+html[data-theme] textarea,
+html[data-theme] .input,
+html[data-theme] .textarea,
+html[data-theme] .select,
+html[data-theme] .form-control,
+html[data-theme] .form-select,
+html[data-theme] .kt-input,
+html[data-theme] .kt-select,
+html[data-theme] .kt-textarea,
+html[data-theme] .console-select {
+    background-color: var(--kt-input-bg) !important;
+    border-color: var(--kt-border) !important;
+    color: var(--kt-text-1) !important;
+    color-scheme: inherit;
+}
+html[data-theme] input::placeholder,
+html[data-theme] textarea::placeholder { color: var(--kt-text-4) !important; opacity: 1 !important; }
+html[data-theme] select option,
+html[data-theme] option { background-color: var(--kt-surface-solid) !important; color: var(--kt-text-1) !important; }
+html[data-theme] .form-control:focus,
+html[data-theme] .form-select:focus,
+html[data-theme] .input:focus,
+html[data-theme] .select:focus,
+html[data-theme] .textarea:focus,
+html[data-theme] .kt-input:focus {
+    border-color: var(--kt-red-bright) !important;
+    box-shadow: 0 0 0 3px var(--kt-red-soft) !important;
+    background-color: var(--kt-input-bg) !important;
+    color: var(--kt-text-1) !important;
+}
+html[data-theme] .form-label, html[data-theme] label { color: var(--kt-text-3) !important; }
+html[data-theme] .form-check-label { color: var(--kt-text-2) !important; }
+html[data-theme] .form-range { accent-color: var(--kt-red-bright) !important; }
+html[data-theme] .form-range::-webkit-slider-thumb { background: var(--kt-red-bright) !important; }
+html[data-theme] .switch span { color: var(--kt-text-2) !important; }
+html[data-theme] .switch input { background: var(--kt-border) !important; }
+html[data-theme] .switch input:checked { background: var(--kt-red) !important; }
+html[data-theme] .file-input { color: var(--kt-text-2) !important; }
+html[data-theme] .file-input::file-selector-button {
+    background: var(--kt-surface-2) !important; color: var(--kt-text-1) !important;
+    border: 1px solid var(--kt-border) !important;
+}
+html[data-theme="dark"] input[type="file"]::file-selector-button,
+html[data-theme="dark"] input[type="file"]::-webkit-file-upload-button {
+    background: var(--kt-surface-2) !important;
+    color: var(--kt-text-1) !important;
+    border: 1px solid var(--kt-border) !important;
+    border-radius: 8px;
+}
+
+/* ---------- 按钮 ---------- */
+html[data-theme] .btn-primary-custom,
+html[data-theme] .btn-danger-custom,
+html[data-theme] .btn-primary,
+html[data-theme] .btn-success,
+html[data-theme] .kt-btn-primary,
+html[data-theme] .console-primary {
+    background: linear-gradient(180deg, #E42535, #C00D1E) !important;
+    border-color: rgba(255, 255, 255, .12) !important;
+    color: #FFFFFF !important;
+    box-shadow: 0 8px 22px -10px rgba(225, 29, 46, .65) !important;
+}
+html[data-theme="light"] .btn-primary-custom,
+html[data-theme="light"] .btn-danger-custom,
+html[data-theme="light"] .btn-primary,
+html[data-theme="light"] .btn-success,
+html[data-theme="light"] .kt-btn-primary,
+html[data-theme="light"] .console-primary {
+    background: #D7001B !important;
+    border-color: #D7001B !important;
+    box-shadow: none !important;
+}
+html[data-theme] .btn-primary-custom:hover,
+html[data-theme] .btn-danger-custom:hover,
+html[data-theme] .btn-primary:hover,
+html[data-theme] .btn-success:hover,
+html[data-theme] .kt-btn-primary:hover,
+html[data-theme] .console-primary:hover {
+    background: linear-gradient(180deg, #F03444, #D21426) !important;
+    border-color: rgba(255, 255, 255, .18) !important;
+    color: #FFFFFF !important;
+}
+html[data-theme="light"] .btn-primary-custom:hover,
+html[data-theme="light"] .btn-danger-custom:hover,
+html[data-theme="light"] .btn-primary:hover,
+html[data-theme="light"] .btn-success:hover { background: #B00016 !important; border-color: #B00016 !important; }
+html[data-theme] .btn-outline-custom,
+html[data-theme] .btn-secondary,
+html[data-theme] .btn-light,
+html[data-theme] .btn-outline-secondary,
+html[data-theme] .btn-outline-dark,
+html[data-theme] .kt-btn-secondary,
+html[data-theme] .kt-btn {
+    background: var(--kt-surface-2) !important;
+    border: 1px solid var(--kt-border) !important;
+    color: var(--kt-text-2) !important;
+    box-shadow: none !important;
+}
+html[data-theme="light"] .btn-outline-custom,
+html[data-theme="light"] .btn-secondary,
+html[data-theme="light"] .btn-light,
+html[data-theme="light"] .btn-outline-secondary,
+html[data-theme="light"] .btn-outline-dark,
+html[data-theme="light"] .kt-btn-secondary {
+    background: #FFFFFF !important;
+    color: #3F3F46 !important;
+}
+html[data-theme] .btn-outline-custom:hover,
+html[data-theme] .btn-secondary:hover,
+html[data-theme] .btn-light:hover,
+html[data-theme] .btn-outline-secondary:hover,
+html[data-theme] .btn-outline-dark:hover,
+html[data-theme] .kt-btn-secondary:hover {
+    border-color: var(--kt-red-line) !important;
+    color: var(--kt-red-ink) !important;
+    background: var(--kt-red-soft) !important;
+}
+html[data-theme] .btn-danger,
+html[data-theme] .kt-btn-danger,
+html[data-theme] .btn-outline-danger {
+    background: var(--kt-red-soft) !important;
+    border: 1px solid var(--kt-red-line) !important;
+    color: var(--kt-red-ink) !important;
+}
+html[data-theme] .btn-close { filter: var(--kt-close-filter, none); }
+
+/* ---------- 表格 ---------- */
+html[data-theme] table { color: var(--kt-text-1) !important; border-color: var(--kt-border) !important; }
+html[data-theme] th { background: var(--kt-surface-2) !important; color: var(--kt-text-2) !important; border-color: var(--kt-border) !important; }
+html[data-theme] td { background: transparent !important; color: var(--kt-text-1) !important; border-color: var(--kt-border) !important; }
+html[data-theme] tr:hover td { background: var(--kt-hover-bg) !important; }
+
+/* ---------- 徽标 / 状态 ---------- */
+html[data-theme] .badge.bg-light, html[data-theme] .badge.bg-white { background: var(--kt-surface-2) !important; color: var(--kt-text-2) !important; }
+html[data-theme] .badge.bg-dark { background: var(--kt-surface-3) !important; color: var(--kt-text-1) !important; }
+html[data-theme] .pill, html[data-theme] .preset-chip {
+    background: var(--kt-surface-2) !important; border-color: var(--kt-border) !important; color: var(--kt-text-3) !important;
+}
+html[data-theme] .preset-chip:hover { border-color: var(--kt-red-line) !important; color: var(--kt-red-ink) !important; background: var(--kt-red-soft) !important; }
+html[data-theme] .preset-chip.is-active { border-color: var(--kt-red-bright) !important; color: var(--kt-red-ink) !important; background: var(--kt-red-soft) !important; }
+html[data-theme] .session-badge {
+    background: var(--kt-surface-2) !important; border-color: var(--kt-border) !important; color: var(--kt-text-2) !important;
+}
+html[data-theme] .session-badge.connected { border-color: var(--kt-red-line) !important; background: var(--kt-red-soft) !important; color: var(--kt-red-ink) !important; }
+html[data-theme] .status-dot.on { background: var(--kt-red-bright) !important; }
+html[data-theme] .status-dot.off { background: var(--kt-text-4) !important; }
+html[data-theme] .sid { color: var(--kt-text-4) !important; }
+
+/* ---------- 模态 / 遮罩 / 提示 ---------- */
+html[data-theme] .modal-content { background: var(--kt-surface-solid) !important; }
+html[data-theme] .modal-header, html[data-theme] .modal-footer { border-color: var(--kt-border) !important; }
+html[data-theme] .modal-title { color: var(--kt-text-1) !important; }
+html[data-theme] .modal-body { color: var(--kt-text-1) !important; }
+html[data-theme] .modal-backdrop, html[data-theme] .spinner-overlay,
+html[data-theme] .sidebar-backdrop, html[data-theme] .kt-drawer-backdrop {
+    background: var(--kt-overlay) !important;
+}
+html[data-theme] .toast, html[data-theme] .kt-toast {
+    background: var(--kt-surface-solid) !important; color: var(--kt-text-1) !important; border-color: var(--kt-border) !important;
+}
+
+/* ---------- 页脚 ---------- */
+html[data-theme] footer, html[data-theme] .footer { color: var(--kt-text-4) !important; border-color: var(--kt-border-2) !important; }
+
+/* ---------- 滚动条 ---------- */
+html[data-theme="dark"] ::-webkit-scrollbar { width: 10px; height: 10px; }
+html[data-theme="dark"] ::-webkit-scrollbar-track { background: #0C0E12; }
+html[data-theme="dark"] ::-webkit-scrollbar-thumb { background: #2A2D35; border-radius: 6px; }
+html[data-theme="dark"] ::-webkit-scrollbar-thumb:hover { background: #3A3E48; }
+html[data-theme="light"] ::-webkit-scrollbar { width: 10px; height: 10px; }
+html[data-theme="light"] ::-webkit-scrollbar-track { background: #F4F4F5; }
+html[data-theme="light"] ::-webkit-scrollbar-thumb { background: #D4D4D8; border-radius: 6px; }
+
+/* ---------- 主题切换按钮（theme.js 注入） ---------- */
+.kunyu-theme-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--kt-border, rgba(255, 255, 255, .12));
+    background: var(--kt-surface-2, rgba(255, 255, 255, .06));
+    color: var(--kt-text-2, #C9CCD2);
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 1.4;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color .15s ease, border-color .15s ease, background .15s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+.kunyu-theme-toggle:hover {
+    border-color: var(--kt-red-line, rgba(225, 29, 46, .42));
+    color: var(--kt-red-ink, #FF6B78);
+    background: var(--kt-red-soft, rgba(225, 29, 46, .14));
+}
+.kunyu-theme-toggle:focus-visible {
+    outline: 2px solid var(--kt-red-bright, #E11D2E);
+    outline-offset: 2px;
+}
+.kunyu-theme-toggle svg { width: 14px; height: 14px; flex: none; }
+.kunyu-theme-toggle .kunyu-theme-label { display: inline; }
+/* 浮动兜底位置（页面没有可插入的顶栏时） */
+.kunyu-theme-toggle.is-floating {
+    position: fixed;
+    top: 14px;
+    right: 14px;
+    z-index: 1200;
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 12px 30px -18px rgba(0, 0, 0, .6);
+}
+@media (max-width: 640px) {
+    .kunyu-theme-toggle { padding: 6px 9px; }
+    .kunyu-theme-toggle .kunyu-theme-label { display: none; }
+}
+
+/* 主题切换时避免大面积过渡闪烁（只给关键容器加短过渡） */
+html[data-theme] body,
+html[data-theme] .site-header,
+html[data-theme] .kt-header,
+html[data-theme] .kt-page-header,
+html[data-theme] .page-header,
+html[data-theme] .docs-header {
+    transition: background-color .18s ease, color .18s ease, border-color .18s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+    html[data-theme] body,
+    html[data-theme] .site-header,
+    html[data-theme] .kt-header,
+    html[data-theme] .kt-page-header,
+    html[data-theme] .page-header,
+    html[data-theme] .docs-header { transition: none; }
+}

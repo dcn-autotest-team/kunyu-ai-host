@@ -1,10 +1,10 @@
 """管理工作台主题系统回归（功能版 manage.html）。
 
 覆盖：
-- 设置页「界面主题」三选一，点击即时切换 data-theme；
-- 选择写入 localStorage（kunyu_manage_theme），刷新后保持；
+- 设置页「界面主题」深/浅两选一，默认深色（与主页演播室一致）；
+- 选择写入共享 localStorage（kunyu_theme），刷新后保持，并同步其他页面；
 - URL ?theme= 优先于 localStorage，且不破坏已保存的选择；
-- 三个主题各出一张设置页 1440px 截图（仅用于回归留档）。
+- 两个主题各出一张设置页 1440px 截图（仅用于回归留档）。
 
 全部用本地静态服务器 + Playwright 假接口，不接触真实服务。
 """
@@ -16,7 +16,7 @@ from pathlib import Path
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 SHOT_DIR = Path("/tmp/kunyu-ui-theme/shots")
-STORAGE_KEY = "kunyu_manage_theme"
+STORAGE_KEY = "kunyu_theme"
 VERSION_TEXT = "theme-test-20261204"
 
 
@@ -61,7 +61,7 @@ STATUS = {
     },
 }
 
-LABELS = {"light": "明亮专业", "dark": "深色演播", "minimal": "品牌红极简"}
+LABELS = {"dark": "深色演播", "light": "明亮专业"}
 
 
 class ManageThemeTest(unittest.TestCase):
@@ -151,32 +151,26 @@ class ManageThemeTest(unittest.TestCase):
     def test_theme_click_switch_persist_and_reload(self):
         context, page, errors, console_errors = self.open_page()
         self.goto(page)
-        self.assert_theme_ui(page, "light")
+        self.assert_theme_ui(page, "dark")
         self.assertEqual(
             page.evaluate("localStorage.getItem('%s')" % STORAGE_KEY), None
-        )
-
-        page.locator('[data-theme-choice="dark"]').click()
-        self.assert_theme_ui(page, "dark")
-        self.assertEqual(
-            page.evaluate("localStorage.getItem('%s')" % STORAGE_KEY), "dark"
-        )
-
-        # 无 ?theme= 刷新，选择从 localStorage 恢复
-        page.reload(wait_until="load")
-        self.wait_ready(page)
-        self.assert_theme_ui(page, "dark")
-
-        page.locator('[data-theme-choice="minimal"]').click()
-        self.assert_theme_ui(page, "minimal")
-        self.assertEqual(
-            page.evaluate("localStorage.getItem('%s')" % STORAGE_KEY), "minimal"
         )
 
         page.locator('[data-theme-choice="light"]').click()
         self.assert_theme_ui(page, "light")
         self.assertEqual(
             page.evaluate("localStorage.getItem('%s')" % STORAGE_KEY), "light"
+        )
+
+        # 无 ?theme= 刷新，选择从 localStorage 恢复
+        page.reload(wait_until="load")
+        self.wait_ready(page)
+        self.assert_theme_ui(page, "light")
+
+        page.locator('[data-theme-choice="dark"]').click()
+        self.assert_theme_ui(page, "dark")
+        self.assertEqual(
+            page.evaluate("localStorage.getItem('%s')" % STORAGE_KEY), "dark"
         )
 
         self.assertEqual(errors, [])
@@ -186,14 +180,15 @@ class ManageThemeTest(unittest.TestCase):
     def test_url_theme_takes_priority_without_clobbering_storage(self):
         context, page, errors, console_errors = self.open_page()
         self.goto(page)
-        page.locator('[data-theme-choice="dark"]').click()
+        page.locator('[data-theme-choice="light"]').click()
         self.assertEqual(
-            page.evaluate("localStorage.getItem('%s')" % STORAGE_KEY), "dark"
+            page.evaluate("localStorage.getItem('%s')" % STORAGE_KEY), "light"
         )
 
-        # URL 优先：页面显示 minimal，但不改写已保存的 dark
-        self.goto(page, "?theme=minimal")
-        self.assert_theme_ui(page, "minimal")
+        # URL 优先：页面显示 light，但不改写已保存的 dark
+        page.locator('[data-theme-choice="dark"]').click()
+        self.goto(page, "?theme=light")
+        self.assert_theme_ui(page, "light")
         self.assertEqual(
             page.evaluate("localStorage.getItem('%s')" % STORAGE_KEY), "dark"
         )
@@ -206,10 +201,10 @@ class ManageThemeTest(unittest.TestCase):
         self.assertEqual(console_errors, [])
         context.close()
 
-    def test_three_theme_settings_screenshots(self):
+    def test_two_theme_settings_screenshots(self):
         SHOT_DIR.mkdir(parents=True, exist_ok=True)
         context, page, errors, console_errors = self.open_page()
-        for theme in ("light", "dark", "minimal"):
+        for theme in ("dark", "light"):
             self.goto(page, "?theme=%s" % theme)
             self.assert_theme_ui(page, theme)
             page.add_style_tag(content="""

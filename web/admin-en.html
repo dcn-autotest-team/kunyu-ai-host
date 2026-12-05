@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 
 <head>
     <meta charset="UTF-8">
+    <script src="/assets/theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin Console - LiveTalking</title>
     <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
@@ -13,10 +14,10 @@
             --card-bg: rgba(255, 255, 255, 0.85);
             --text-dark: #1e293b;
             --text-muted: #64748b;
-            --accent-primary: #4361ee;
-            --accent-secondary: #3f37c9;
-            --danger-color: #ef4444;
-            --success-color: #10b981;
+            --accent-primary: #D7001B;
+            --accent-secondary: #B00016;
+            --danger-color: #D7001B;
+            --success-color: #15803D;
             --glass-border: rgba(255, 255, 255, 0.4);
             --border-radius: 16px;
         }
@@ -174,7 +175,48 @@
             margin-bottom: 15px;
             display: block;
         }
+
+        /* ========== 统一主题覆盖（深色为主，浅色收敛红白灰） ========== */
+        html[data-theme="dark"] .session-header { border-bottom-color: var(--kt-border-2) !important; }
+        html[data-theme="dark"] .config-table th { border-bottom-color: var(--kt-border-2) !important; }
+        html[data-theme="dark"] .session-detail-item strong { color: var(--kt-text-3) !important; }
+        html[data-theme="dark"] .skeleton {
+            background: linear-gradient(90deg, rgba(255,255,255,.05) 25%, rgba(255,255,255,.10) 50%, rgba(255,255,255,.05) 75%) !important;
+            background-size: 200% 100% !important;
+        }
+        html[data-theme="dark"] .empty-state { color: var(--kt-text-3) !important; }
+        html[data-theme="dark"] .empty-state i { color: var(--kt-text-4) !important; }
+        html[data-theme="dark"] pre.bg-light {
+            background: var(--kt-surface-2) !important;
+            border-color: var(--kt-border) !important;
+            color: var(--kt-text-2) !important;
+        }
+
+        /* 按钮 / 图标 / 徽标收敛到红白灰 */
+        html[data-theme] .text-primary { color: var(--kt-red-ink, #B00016) !important; }
+        html[data-theme] .text-success { color: var(--kt-text-3, #71717A) !important; }
+        html[data-theme] .btn-outline-primary { color: var(--kt-red-ink, #B00016) !important; border-color: var(--kt-red-line, #F3C4C8) !important; }
+        html[data-theme] .btn-outline-primary:hover { background: var(--kt-red-soft, #FEF2F2) !important; color: var(--kt-red-ink, #B00016) !important; }
+        html[data-theme] .badge.bg-primary {
+            background: var(--kt-red) !important;
+            color: #FFFFFF !important;
+            border-color: transparent !important;
+        }
+        html[data-theme="dark"] .btn-stop {
+            background: linear-gradient(180deg, #E42535, #C00D1E) !important;
+            box-shadow: 0 8px 22px -10px rgba(225, 29, 46, .65);
+        }
+        html[data-theme="dark"] .btn-stop:hover { background: #B00016 !important; }
+
+        /* 状态徽标：深色可读配色；浅色保持红白灰 */
+        html[data-theme="dark"] .badge-speaking { background: rgba(126, 226, 168, .12) !important; color: var(--kt-success) !important; }
+        html[data-theme="dark"] .badge-silent { background: var(--kt-surface-2) !important; color: var(--kt-text-3) !important; }
+        html[data-theme="dark"] .badge-recording { background: var(--kt-red-soft) !important; color: var(--kt-red-ink) !important; }
+        html[data-theme="light"] .badge-speaking { background: #F4F4F5 !important; color: #18181B !important; }
+        html[data-theme="light"] .badge-silent { background: #F4F4F5 !important; color: #71717A !important; }
+        html[data-theme="light"] .badge-recording { background: #FEF2F2 !important; color: #B00016 !important; }
     </style>
+    <link rel="stylesheet" href="/assets/theme.css">
 </head>
 
 <body>

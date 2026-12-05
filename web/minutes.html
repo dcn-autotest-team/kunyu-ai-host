@@ -1,7 +1,8 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
     <meta charset="UTF-8">
+    <script src="/assets/theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>会议纪要 · 鲲语</title>
     <link rel="icon" href="/assets/kutai-logo.png">
@@ -57,11 +58,29 @@
             .paper-wrap { padding: 0; }
             .paper { width: 100%; box-shadow: none; border: 0; padding: 0; }
         }
+
+        /* 深色主题（默认）：页面外壳换 token；浅色保持原样。
+           只在 screen 生效，打印始终白底黑字（见 minutes-doc.css 打印守卫）。 */
+        @media screen {
+            html[data-theme="dark"] body { background: var(--kt-page-bg); color: var(--kt-text-1); }
+            html[data-theme="dark"] .bar { background: var(--kt-header-bg); border-bottom-color: var(--kt-border-2); }
+            html[data-theme="dark"] .brand-title { color: var(--kt-text-1); }
+            html[data-theme="dark"] .btn { background: var(--kt-surface-2); border-color: var(--kt-border); color: var(--kt-text-2); }
+            html[data-theme="dark"] .btn:hover { border-color: var(--kt-red-line); color: var(--kt-red-ink); }
+            html[data-theme="dark"] .tab { background: var(--kt-surface-2); border-color: var(--kt-border); color: var(--kt-text-3); }
+            html[data-theme="dark"] .tab.is-active { background: var(--kt-red); border-color: var(--kt-red); color: var(--kt-on-red); }
+            html[data-theme="dark"] .paper {
+                background: var(--kt-surface-solid); border-color: var(--kt-border);
+                box-shadow: var(--kt-shadow-card);
+            }
+            html[data-theme="dark"] .empty { color: var(--kt-text-3); }
+        }
     </style>
+    <link rel="stylesheet" href="/assets/theme.css">
 </head>
 <body>
 <div class="topline"></div>
-<header class="bar">
+<header class="bar kt-header">
     <div class="brand">
         <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
         <div>
@@ -69,7 +88,7 @@
             <div class="brand-sub">KunVoice · AI Host</div>
         </div>
     </div>
-    <div class="actions">
+    <div class="actions kt-header-actions">
         <a class="btn" id="rawLink" href="/api/host/minutes" target="_blank">原始 Markdown</a>
         <button class="btn" type="button" onclick="window.print()">打印 / 存 PDF</button>
         <a class="btn btn-primary" href="/host.html">返回主持页</a>

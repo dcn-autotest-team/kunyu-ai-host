@@ -295,10 +295,12 @@ class ManagePageTest(unittest.TestCase):
     def test_voice_clone_studio_upload_flow(self):
         wav = clone_sample_wav()
         created = {"done": False}
+        upload_bodies = []
 
         def voices_handler(route):
             if route.request.method == "POST":
                 created["done"] = True
+                upload_bodies.append(route.request.post_data or "")
                 route.fulfill(status=200, json={"voice": {"name": "my_sample"}})
                 return
             payload = {
@@ -358,6 +360,7 @@ class ManagePageTest(unittest.TestCase):
         )
         self.assertEqual(page.input_value("#cloneName"), "my_sample")
         self.assertTrue(page.is_checked("#cloneTrimSilence"))
+        page.fill("#cloneDescription", "测试克隆 · 女声")
         self.assertTrue(page.is_disabled("#btnUpload"))
 
         # 授权是硬性门槛；勾选后创建按钮可用
@@ -377,6 +380,17 @@ class ManagePageTest(unittest.TestCase):
         self.assertIn("试听", page.inner_text("#clonePreviewStatus"))
         self.assertTrue(page.is_hidden("#cloneStudio"))
 
+        # 授权编号可审计；上传契约字段与裁剪后的 WAV 文件名正确
+        self.assertTrue(page.is_visible("#cloneConsentAudit"))
+        self.assertRegex(page.inner_text("#cloneConsentAuditValue"), r"^consent_v1_\d{14}_")
+        self.assertEqual(len(upload_bodies), 1)
+        body = upload_bodies[0]
+        for field in ('name="audio_sample"', 'name="name"', 'name="consent"',
+                      'name="ref_text"', 'name="speaker_description"'):
+            self.assertIn(field, body)
+        self.assertIn("my_sample-clone.wav", body)
+        self.assertIn("consent_v1_", body)
+
         # 「再创建一个」回到空白向导
         page.click(".clone-success-reset")
         page.wait_for_selector("#cloneStudio:not([hidden])", timeout=5000)
@@ -384,6 +398,40 @@ class ManagePageTest(unittest.TestCase):
         self.assertEqual(page.input_value("#cloneRefText"), "")
         self.assertEqual(page.input_value("#cloneName"), "")
         self.assertFalse(page.is_checked("#cloneConsentCheck"))
+        self.assertEqual(page_errors, [])
+        self.assertEqual(console_errors, [])
+        context.close()
+
+    def test_voice_clone_studio_validation_blocks_short_and_reserved(self):
+        wav = clone_sample_wav(seconds=0.5, lead=0.05, trail=0.05)
+        routes = self.manage_routes(voices={"voices": ["voice_a"], "uploaded_voices": []})
+        routes.append(("**/api/tts/transcribe", lambda route: route.fulfill(status=200, json={
+            "code": 0, "data": {"text": "你好。", "audio_sec": 0.4, "infer_ms": 80},
+        })))
+
+        context, page, page_errors, console_errors = self.open_page("/manage.html", routes)
+        page.click("#tab-tts")
+        page.wait_for_selector(".voice-row", timeout=10000)
+        page.set_input_files("#cloneAudioFile", {
+            "name": "too_short.wav",
+            "mimeType": "audio/wav",
+            "buffer": wav,
+        })
+        page.wait_for_selector("#cloneAnalysis:not([hidden])", timeout=10000)
+        self.assertIn("需 1–30 秒", page.inner_text("#cloneChecks"))
+        page.wait_for_function(
+            "document.getElementById('cloneRefText').value.includes('你好')",
+            timeout=10000,
+        )
+        page.check("#cloneConsentCheck", force=True)
+        self.assertTrue(page.is_disabled("#btnUpload"))
+        self.assertIn("1–30 秒", page.inner_text("#cloneSubmitHint"))
+
+        # 预置 / 精选音色名称不能覆盖
+        page.fill("#cloneName", "voice_a")
+        page.wait_for_selector("#cloneNameError:not([hidden])", timeout=5000)
+        self.assertIn("精选", page.inner_text("#cloneNameError"))
+        self.assertTrue(page.is_disabled("#btnUpload"))
         self.assertEqual(page_errors, [])
         self.assertEqual(console_errors, [])
         context.close()

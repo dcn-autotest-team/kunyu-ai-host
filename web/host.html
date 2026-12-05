@@ -1,7 +1,8 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
     <meta charset="UTF-8">
+    <script src="/assets/theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>鲲语 · AI 会议主持 | 神州鲲泰 FDE</title>
     <link rel="icon" href="/assets/kutai-logo.png">
@@ -828,6 +829,69 @@
             background: var(--red-50); color: var(--red-dark);
             font-size: 10px; font-weight: 600; vertical-align: 1px;
         }
+        /* 声纹标注：转写行里的说话人 chip */
+        .kt-spk {
+            display: inline-flex; align-items: center; gap: 4px;
+            margin-right: 6px; padding: 0 6px; border-radius: 5px;
+            background: var(--line-soft); color: var(--zinc-700);
+            font-size: 10px; font-weight: 600; vertical-align: 1px;
+            max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .kt-spk::before {
+            content: ""; width: 6px; height: 6px; border-radius: 50%;
+            background: var(--spk-color, var(--zinc-300)); flex: 0 0 auto;
+        }
+        .kt-spk.is-pending { color: var(--zinc-500); background: var(--line-soft); }
+        .kt-spk.is-pending::before { background: var(--zinc-300); animation: kt-dot-pulse 1.15s ease-in-out infinite; }
+        .kt-spk.is-unknown { color: var(--zinc-400); }
+        .kt-spk.is-unknown::before { background: var(--zinc-300); }
+        .kt-vp-open {
+            display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto;
+            padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px;
+            background: #FFFFFF; color: var(--zinc-500); font-size: 11px; cursor: pointer;
+        }
+        .kt-vp-open:hover { border-color: var(--red); color: var(--red-dark); }
+        .kt-vp-open .kt-count { padding: 0 5px; background: var(--line-soft); }
+        .kt-vp-drawer { width: min(470px, 94vw); }
+        .kt-vp-body { white-space: normal; }
+        .kt-vp-toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+        .kt-vp-hint { font-size: 11px; line-height: 1.5; color: var(--zinc-500); }
+        .kt-vp-list { display: flex; flex-direction: column; gap: 6px; }
+        .kt-vp-person {
+            display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+            border: 1px solid var(--line); border-radius: 10px; background: #FFFFFF;
+        }
+        .kt-vp-avatar {
+            width: 28px; height: 28px; border-radius: 50%; flex: 0 0 auto;
+            display: flex; align-items: center; justify-content: center;
+            color: #FFFFFF; font-size: 12px; font-weight: 700;
+        }
+        .kt-vp-person-main { min-width: 0; }
+        .kt-vp-name { font-size: 12px; font-weight: 600; color: var(--ink); }
+        .kt-vp-role { font-size: 10px; color: var(--zinc-500); }
+        .kt-vp-del {
+            margin-left: auto; border: 0; background: none; padding: 2px 4px;
+            color: var(--zinc-400); font-size: 11px; cursor: pointer;
+        }
+        .kt-vp-del:hover { color: var(--red-dark); }
+        .kt-vp-empty { padding: 26px 8px; text-align: center; font-size: 12px; line-height: 1.7; color: var(--zinc-400); }
+        .kt-vp-form { margin-top: 12px; padding: 12px; border: 1px dashed var(--line); border-radius: 10px; background: var(--bg); }
+        .kt-vp-form[hidden] { display: none; }
+        .kt-vp-form-title { margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--ink); }
+        .kt-vp-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; font-size: 11px; color: var(--zinc-500); }
+        .kt-vp-field .kt-input { width: 100%; }
+        .kt-vp-record { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+        .kt-vp-record-status { font-size: 11px; color: var(--zinc-500); }
+        .kt-vp-consent { display: flex; align-items: flex-start; gap: 6px; margin: 6px 0 10px; font-size: 11px; line-height: 1.5; color: var(--zinc-500); }
+        .kt-vp-form-actions { display: flex; justify-content: flex-end; gap: 8px; }
+        html[data-theme="dark"] .kt-vp-open { background: var(--kt-surface-solid); border-color: var(--kt-border); color: var(--kt-text-3); }
+        html[data-theme="dark"] .kt-vp-person { background: var(--kt-input-bg); border-color: var(--kt-border); }
+        html[data-theme="dark"] .kt-vp-form { background: var(--kt-input-bg); border-color: var(--kt-border); }
+        html[data-theme="dark"] .kt-vp-hint,
+        html[data-theme="dark"] .kt-vp-field,
+        html[data-theme="dark"] .kt-vp-record-status,
+        html[data-theme="dark"] .kt-vp-consent,
+        html[data-theme="dark"] .kt-vp-empty { color: var(--kt-text-3); }
         .kt-log-empty {
             min-height: 130px; display: flex; flex-direction: column; align-items: center;
             justify-content: center; gap: 6px; color: var(--zinc-400); font-size: 12px;
@@ -913,8 +977,160 @@
 #baselineChecks li { padding:4px 0; }
 #baselineChecks small { display:block; color:var(--zinc-500); }
 #baselineChecks .current { font-weight:650; color:var(--red-dark); }
+
+        /* ══ 深色主题（默认，与主页演播室一致）═════════════════════
+           浅色样式保持原样；深色只覆盖配色，不改布局与交互。
+           视频舞台 #stage/#video/.kt-video-status 始终保持深色，不随主题变亮。
+           深色覆盖只在 screen 生效，打印回落到浅色，保证白底黑字。 */
+        @media screen {
+            /* 本页历史变量在深色下映射到统一 token（组件里的 var(--red-50) 等随之变化） */
+            html[data-theme="dark"] {
+                --red: var(--kt-red-bright);
+                --red-dark: var(--kt-red-ink);
+                --red-50: var(--kt-red-soft);
+                --red-100: var(--kt-red-line);
+                --shadow: var(--kt-shadow-card);
+            }
+
+            /* theme.css 的通用 .kt-btn 规则会盖掉主按钮红色，用更高优先级还原 */
+            html[data-theme] .kt-btn.kt-btn-primary {
+                background: var(--kt-red) !important;
+                border-color: var(--kt-red) !important;
+                color: var(--kt-on-red) !important;
+                box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), 0 1px 2px rgba(0, 0, 0, .18) !important;
+            }
+
+            /* theme.css 的通用 input 规则会给行内编辑框加底色；议程输入保持行内透明 */
+            html[data-theme] #agendaList .kt-agenda-title {
+                background: transparent !important;
+                border-color: transparent !important;
+                color: var(--kt-text-1) !important;
+            }
+            html[data-theme] #agendaList .kt-agenda-title:hover { background: var(--kt-hover-bg) !important; }
+            html[data-theme] #agendaList .kt-agenda-title:focus {
+                background: var(--kt-input-bg) !important;
+                border-color: var(--kt-red-line) !important;
+            }
+            html[data-theme="dark"] #agendaList .kt-agenda-title:focus {
+                box-shadow: 0 0 0 3px var(--kt-red-soft) !important;
+            }
+            html[data-theme] #agendaList .kt-agenda-min input {
+                background: transparent !important;
+                border: 0 !important;
+                color: var(--kt-text-1) !important;
+            }
+            /* 下拉/多行输入不在 theme.css 的 focus 列表里，补回红色焦点环 */
+            html[data-theme] #hostVoice:focus,
+            html[data-theme] #device:focus,
+            html[data-theme] #kbManual:focus {
+                border-color: var(--kt-red-line) !important;
+            }
+            html[data-theme="dark"] #hostVoice:focus,
+            html[data-theme="dark"] #device:focus,
+            html[data-theme="dark"] #kbManual:focus {
+                box-shadow: 0 0 0 3px var(--kt-red-soft) !important;
+            }
+
+            /* ── 头部状态徽标 ── */
+            html[data-theme="dark"] .kt-status-pill { background: var(--kt-surface-2); border-color: var(--kt-border); color: var(--kt-text-3); }
+            html[data-theme="dark"] .kt-status-pill.is-on { background: var(--kt-red-soft); border-color: var(--kt-red-line); color: var(--kt-red-ink); }
+
+            /* ── 议程 ── */
+            html[data-theme="dark"] .kt-agenda-row:not(.is-active):not(.is-done):not(.is-skipped):not(.is-over) {
+                background: var(--kt-surface-2); border-color: var(--kt-border);
+            }
+            html[data-theme="dark"] .kt-agenda-row:not(.is-active):not(.is-done):not(.is-skipped):not(.is-over):hover {
+                border-color: rgba(255, 255, 255, .22);
+            }
+            html[data-theme="dark"] .kt-agenda-row.is-active {
+                background: var(--kt-red-soft); border-color: var(--kt-red-line);
+                box-shadow: inset 3px 0 0 var(--kt-red);
+            }
+            html[data-theme="dark"] .kt-agenda-row.is-done,
+            html[data-theme="dark"] .kt-agenda-row.is-skipped {
+                background: rgba(255, 255, 255, .015); border-color: var(--kt-border-2);
+            }
+            html[data-theme="dark"] .kt-agenda-row.is-over {
+                background: var(--kt-surface-2); border-color: var(--kt-red-bright);
+                box-shadow: 0 0 0 3px var(--kt-red-soft);
+            }
+            html[data-theme="dark"] .kt-agenda-time { background: var(--kt-input-bg); border-color: var(--kt-border); }
+            html[data-theme="dark"] .kt-agenda-grip:hover { color: var(--kt-text-3); background: var(--kt-hover-bg); }
+            html[data-theme="dark"] .kt-segmented { background: var(--kt-surface-2); border-color: var(--kt-border); }
+            html[data-theme="dark"] .kt-segmented button.is-active {
+                background: var(--kt-red-soft); color: var(--kt-red-ink);
+                box-shadow: inset 0 0 0 1px var(--kt-red-line);
+            }
+            html[data-theme="dark"] .kt-sound-bar { background: var(--kt-input-bg); border-color: var(--kt-border); }
+            html[data-theme="dark"] .kt-sound-bar-text.is-warn,
+            html[data-theme="dark"] .kt-meta-line.is-danger,
+            html[data-theme="dark"] .kt-agenda-state.is-active { color: var(--kt-red-ink); }
+
+            /* ── 会议资料（知识库）── */
+            html[data-theme="dark"] .kt-kb-drop { background: var(--kt-input-bg); border-color: var(--kt-border); }
+            html[data-theme="dark"] .kt-kb-drop:hover { background: var(--kt-red-soft); border-color: var(--kt-red-bright); }
+            html[data-theme="dark"] .kt-kb-drop-title { color: var(--kt-text-2); }
+            html[data-theme="dark"] .kt-kb-doc { background: var(--kt-surface-2); border-color: var(--kt-border); }
+            html[data-theme="dark"] .kt-kb-doc-title { color: var(--kt-text-2); }
+            html[data-theme="dark"] .kt-kb-doc-state.is-ok { color: var(--kt-success); }
+            html[data-theme="dark"] .kt-kb-doc-state.is-fail { color: var(--kt-red-ink); }
+            html[data-theme="dark"] .kt-kb-answer { background: var(--kt-input-bg); border-color: var(--kt-border); color: var(--kt-text-2); }
+            html[data-theme="dark"] .kt-kb-answer.is-refused { background: var(--kt-red-soft); border-color: var(--kt-red-line); color: var(--kt-red-ink); }
+
+            /* ── 主持状态 / AI 状态徽标 ── */
+            html[data-theme="dark"] .kt-ai-state { background: var(--kt-input-bg); border-color: var(--kt-border); color: var(--kt-text-3); }
+            html[data-theme="dark"] .kt-ai-state[data-state="listening"] { background: var(--kt-red-soft); border-color: var(--kt-red-line); color: var(--kt-red-ink); }
+            html[data-theme="dark"] .kt-ai-state[data-state="thinking"] { background: var(--kt-input-bg); border-color: var(--kt-border); color: var(--kt-text-1); }
+            html[data-theme="dark"] .kt-ai-state[data-state="speaking"] { background: var(--kt-red); border-color: var(--kt-red); color: var(--kt-on-red); }
+            html[data-theme="dark"] .kt-ai-state[data-state="interrupted"] { background: var(--kt-surface-2); border-color: var(--kt-red-line); color: var(--kt-red-ink); }
+            html[data-theme="dark"] .kt-ai-state[data-state="paused"] { color: var(--kt-text-3); }
+            html[data-theme="dark"] .kt-ai-state[data-state="closed"] { color: var(--kt-text-4); }
+
+            /* ── 会议记录 / 日志 ── */
+            html[data-theme="dark"] .kt-log-box { background: var(--kt-input-bg); border-color: var(--kt-border); color: var(--kt-text-2); }
+            html[data-theme="dark"] .kt-log-tabs { background: var(--kt-surface-2); border-color: var(--kt-border); }
+            html[data-theme="dark"] .kt-log-tab.is-active {
+                background: var(--kt-red-soft); color: var(--kt-red-ink);
+                box-shadow: inset 0 0 0 1px var(--kt-red-line);
+            }
+            html[data-theme="dark"] .kt-log-tab.is-active .kt-count { background: var(--kt-surface-solid); color: var(--kt-red-ink); }
+            html[data-theme="dark"] .kt-log-jump { background: var(--kt-surface-solid); border-color: var(--kt-red-line); color: var(--kt-red-ink); }
+            html[data-theme="dark"] .kt-log-jump:hover { background: var(--kt-red-soft); border-color: var(--kt-red-line); color: var(--kt-red-ink); }
+            html[data-theme="dark"] .kt-empty-icon-sm { background: var(--kt-surface-2); border-color: var(--kt-border); color: var(--kt-text-3); }
+
+            /* ── 抽屉 / 纪要弹层 ── */
+            html[data-theme="dark"] .kt-drawer-mask { background: var(--kt-overlay); }
+            html[data-theme="dark"] .kt-drawer { background: var(--kt-surface-solid); border-color: var(--kt-border); box-shadow: var(--kt-shadow-pop); }
+            html[data-theme="dark"] .kt-minutes-history { background: rgba(255, 255, 255, .025); border-color: var(--kt-border-2); }
+            html[data-theme="dark"] .kt-minutes-tabs { background: var(--kt-surface-2); }
+            html[data-theme="dark"] .kt-minutes-tab { color: var(--kt-text-3); }
+            html[data-theme="dark"] .kt-minutes-tab:hover { color: var(--kt-text-1); }
+            html[data-theme="dark"] .kt-minutes-tab.is-active {
+                background: var(--kt-surface-3); color: var(--kt-text-1);
+                box-shadow: 0 1px 2px rgba(0, 0, 0, .35);
+            }
+            html[data-theme="dark"] .kt-minutes-item { color: var(--kt-text-2); }
+            html[data-theme="dark"] .kt-minutes-item:hover { background: var(--kt-hover-bg); }
+            html[data-theme="dark"] .kt-minutes-item.is-active { background: var(--kt-surface-2); border-color: var(--kt-border); box-shadow: none; }
+            html[data-theme="dark"] .kt-minutes-item.is-active .kt-minutes-item-time { color: var(--kt-text-1); }
+            html[data-theme="dark"] .kt-minutes-empty { background: var(--kt-surface-2); border-color: var(--kt-border); color: var(--kt-text-3); }
+            html[data-theme="dark"] .kt-minutes-body { background: transparent; }
+
+            /* ── 视频画面上的次要文字在深色下保持可读（底色不变）── */
+            html[data-theme="dark"] .kt-empty-sub,
+            html[data-theme="dark"] .kt-vs-sub,
+            html[data-theme="dark"] .kt-vs-wait,
+            html[data-theme="dark"] .stage-date,
+            html[data-theme="dark"] .stage-hint { color: var(--kt-text-3); }
+        }
+
+        /* 视频舞台/监视器始终深色：浅色模式下也不变亮 */
+        html[data-theme="light"] #stage,
+        html[data-theme="light"] #video,
+        html[data-theme="light"] .kt-video-status { background-color: #0B0B0C; }
 </style>
     <link rel="stylesheet" href="/assets/minutes-doc.css">
+    <link rel="stylesheet" href="/assets/theme.css">
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -1224,6 +1440,10 @@
                             <div class="kt-card-sub">会场发言与主持动作</div>
                         </div>
                     </div>
+                    <button type="button" class="kt-vp-open" id="btnVoiceprints" onclick="openVoiceprintDrawer()">
+                        <svg class="kt-icon" aria-hidden="true"><use href="#i-mic"/></svg>
+                        声纹库 <span class="kt-count" id="vpCount">0</span>
+                    </button>
                     <div class="kt-log-tabs" role="tablist" aria-label="会议记录">
                         <button type="button" class="kt-log-tab is-active" id="tabTranscript" onclick="setLogTab('transcript')">
                             大家说了什么<span class="kt-count" id="transcriptCount">0</span>
@@ -1336,7 +1556,51 @@
     </div>
 </div>
 
+<div class="kt-drawer-mask" id="vpMask" onclick="if(event.target===this){closeVoiceprintDrawer();}">
+    <div class="kt-drawer kt-vp-drawer" role="dialog" aria-modal="true" aria-labelledby="vpTitle">
+        <div class="kt-drawer-head">
+            <div>
+                <div class="kt-drawer-title" id="vpTitle">声纹库</div>
+                <div class="kt-drawer-sub">本机保存 · 只用于会议里标注说话人 · 不上传</div>
+            </div>
+            <button type="button" class="kt-btn kt-btn-secondary" onclick="closeVoiceprintDrawer()">关闭</button>
+        </div>
+        <div class="kt-drawer-body kt-vp-body">
+            <div class="kt-vp-toolbar">
+                <button type="button" class="kt-btn kt-btn-primary" id="vpAddBtn" onclick="openVoiceprintForm()">录入声纹</button>
+                <span class="kt-vp-hint" id="vpHint">录入参会人声纹后，会场发言会自动标注姓名</span>
+            </div>
+            <div class="kt-vp-list" id="vpList"></div>
+            <div class="kt-vp-empty" id="vpEmpty">还没有声纹。录入 10 秒清晰朗读后，会场发言会自动标注说话人。</div>
+            <div class="kt-vp-form" id="vpForm" hidden>
+                <div class="kt-vp-form-title">录入新声纹</div>
+                <label class="kt-vp-field">姓名
+                    <input class="kt-input" id="vpName" maxlength="24" placeholder="如：张伟">
+                </label>
+                <label class="kt-vp-field">角色（可选）
+                    <input class="kt-input" id="vpRole" maxlength="40" placeholder="如：产品经理">
+                </label>
+                <div class="kt-vp-record">
+                    <button type="button" class="kt-btn kt-btn-secondary" id="vpRecordBtn" onclick="toggleVoiceprintRecording()">开始录音 10 秒</button>
+                    <button type="button" class="kt-btn kt-btn-secondary" onclick="document.getElementById('vpFile').click()">从音频文件导入</button>
+                    <input type="file" id="vpFile" accept="audio/*,.wav,.mp3,.m4a,.ogg,.webm" style="display:none" onchange="importVoiceprintFile(event)">
+                    <span class="kt-vp-record-status" id="vpRecordStatus">等待录音</span>
+                </div>
+                <label class="kt-vp-consent">
+                    <input type="checkbox" id="vpConsent">
+                    已获得本人同意，声纹仅保存在本机浏览器，可随时删除
+                </label>
+                <div class="kt-vp-form-actions">
+                    <button type="button" class="kt-btn kt-btn-secondary" onclick="cancelVoiceprintForm()">取消</button>
+                    <button type="button" class="kt-btn kt-btn-primary" id="vpSaveBtn" onclick="saveVoiceprint()">保存声纹</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
 <script src="/assets/js/caption-text.js?v=20261205"></script>
+<script src="/assets/js/voiceprint.js?v=20261205"></script>
 <script src="/assets/minutes-doc.js"></script>
 <script>
 let pc = null, sessionid = null, pollTimer = null;
@@ -2727,6 +2991,7 @@ function stopBrowserCapture(silent = true) {
     browserCaptureGeneration++;
     const cap = browserCapture;
     browserCapture = null;
+    vpResetAudioRing();
     if (!cap) return;
     if (cap.fail) cap.fail(new Error('浏览器收音已停止'));
     try { if (cap.node) { cap.node.onaudioprocess = null; cap.node.disconnect(); } } catch (e) {}
@@ -2790,6 +3055,7 @@ async function startBrowserCapture(mode, deviceId) {
     }
     const cap = { stream, mode, starting: true };
     browserCapture = cap;
+    vpResetAudioRing();
     cap.failure = new Promise((resolve, reject) => {
         cap.fail = err => { if (!cap.error) cap.error = err; reject(err); };
     });
@@ -2886,6 +3152,7 @@ async function connectBrowserCapture(cap, initialFrames, expectedSession) {
     let pending = new Float32Array(0);
     cap.node.onaudioprocess = ev => {
         const res = resampleTo16k(ev.inputBuffer.getChannelData(0), cap.ctx.sampleRate);
+        vpPushPcm16k(res);
         const merged = new Float32Array(pending.length + res.length);
         merged.set(pending); merged.set(res, pending.length);
         let off = 0;
@@ -3523,6 +3790,607 @@ const TR_MAX_NODES = 200;
 let _trKeys = [], _trNodes = [], _trPartialNode = null, _trEmptyNode = null;
 let _trInitialized = false, _hlInitialized = false, _trPartialText = '';
 
+// ── 声纹身份层：浏览器端 CAM++，给会场转写标注说话人 ──────────
+// 实时 ASR 本身不吐 speaker；这里对每句 final 取最近一段会场 PCM，
+// 提 192 维声纹，和本机声纹库比对；先显示“识别中…”，异步回填姓名。
+// 声纹只存本机 IndexedDB，不上传；短句/模糊句沿用上一位或“未识别”。
+const VP_DB_NAME = 'kunyu_voiceprints';
+const VP_DB_STORE = 'people';
+const VP_LABEL_PREFIX = 'kunyu_speaker_labels_v1:';
+const VP_RATE = 16000;
+const VP_RING_SECONDS = 30;
+const VP_CAPTURE_MS = 4000;
+const VP_MIN_PCM_SECONDS = 2;
+const VP_MATCH_THRESHOLD = 0.62;   // 实测同人 0.78~0.83、跨人 0.39~0.64
+const VP_AMBIGUOUS_MARGIN = 0.08;
+const VP_MIN_TEXT_CHARS = 6;
+const VP_COLORS = ['#2563EB', '#059669', '#B45309', '#7C3AED', '#0891B2', '#D7001B', '#4F46E5', '#BE185D'];
+
+let _vpLibrary = [];
+let _vpLoaded = false;
+let _vpLoadPromise = null;
+let _vpDb = null;
+let _vpEngineState = 'idle';
+let _vpEnginePromise = null;
+let _vpRing = new Float32Array(VP_RATE * VP_RING_SECONDS);
+let _vpFilled = 0;
+let _vpSpeakers = new Map();
+let _vpSeen = new Set();
+let _vpMeetingKey = '';
+let _vpSynced = false;
+let _vpPrevSpeaker = null;
+let _vpQueue = Promise.resolve();
+let _vpPendingEmbedding = null;
+let _vpRecording = null;
+let _vpRecordTimer = null;
+let _vpLabelsTimer = null;
+
+function vpSetHint(text) {
+    const el = document.getElementById('vpHint');
+    if (el) el.textContent = text;
+}
+
+function vpUpdateCount() {
+    const el = document.getElementById('vpCount');
+    if (el) el.textContent = String(_vpLibrary.length);
+}
+
+function vpOpenDb() {
+    if (_vpDb) return Promise.resolve(_vpDb);
+    return new Promise((resolve, reject) => {
+        if (!window.indexedDB) return reject(new Error('浏览器不支持 IndexedDB'));
+        const req = indexedDB.open(VP_DB_NAME, 1);
+        req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains(VP_DB_STORE)) {
+                db.createObjectStore(VP_DB_STORE, { keyPath: 'id' });
+            }
+        };
+        req.onsuccess = () => { _vpDb = req.result; resolve(_vpDb); };
+        req.onerror = () => reject(req.error || new Error('IndexedDB 打开失败'));
+    });
+}
+
+function vpDbGetAll() {
+    return vpOpenDb().then(db => new Promise((resolve, reject) => {
+        const tx = db.transaction(VP_DB_STORE, 'readonly');
+        const req = tx.objectStore(VP_DB_STORE).getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => reject(req.error);
+    }));
+}
+
+function vpDbPut(record) {
+    return vpOpenDb().then(db => new Promise((resolve, reject) => {
+        const tx = db.transaction(VP_DB_STORE, 'readwrite');
+        tx.objectStore(VP_DB_STORE).put(record);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+    }));
+}
+
+function vpDbDelete(id) {
+    return vpOpenDb().then(db => new Promise((resolve, reject) => {
+        const tx = db.transaction(VP_DB_STORE, 'readwrite');
+        tx.objectStore(VP_DB_STORE).delete(id);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+    }));
+}
+
+function vpLoadLibrary() {
+    if (_vpLoadPromise) return _vpLoadPromise;
+    _vpLoadPromise = vpDbGetAll().then(rows => {
+        _vpLibrary = (rows || []).map(row => ({
+            id: String(row.id || ''),
+            name: String(row.name || ''),
+            role: String(row.role || ''),
+            color: String(row.color || VP_COLORS[0]),
+            avatar: String(row.avatar || (row.name || '?').slice(0, 1)),
+            embedding: Float32Array.from(row.embedding || []),
+            sampleCount: Number(row.sampleCount) || 1,
+        })).filter(x => x.id && x.name && x.embedding.length === 192);
+        _vpLoaded = true;
+        vpUpdateCount();
+        vpRenderList();
+        if (_vpLibrary.length) vpSetHint('已加载 ' + _vpLibrary.length + ' 个声纹，会议中会自动标注说话人');
+    }).catch(err => {
+        _vpLoaded = true;
+        console.warn('[voiceprint] library load failed:', err);
+        vpSetHint('声纹库读取失败：' + (err && err.message ? err.message : err));
+        vpUpdateCount();
+    });
+    return _vpLoadPromise;
+}
+
+function vpResetAudioRing() {
+    _vpRing.fill(0);
+    _vpFilled = 0;
+}
+
+function vpPushPcm16k(samples) {
+    if (!samples || !samples.length) return;
+    const cap = _vpRing.length;
+    for (let i = 0; i < samples.length; i++) {
+        _vpRing[(_vpFilled + i) % cap] = samples[i];
+    }
+    _vpFilled += samples.length;
+}
+
+function vpSliceRecent(ms) {
+    const want = Math.floor((Number(ms) || 0) / 1000 * VP_RATE);
+    const len = Math.min(_vpRing.length, _vpFilled, want);
+    if (len <= 0) return null;
+    const start = _vpFilled - len;
+    const out = new Float32Array(len);
+    for (let i = 0; i < len; i++) out[i] = _vpRing[(start + i) % _vpRing.length];
+    return out;
+}
+
+function vpEnsureEngine() {
+    if (_vpEngineState === 'ready') return Promise.resolve(true);
+    if (_vpEnginePromise) return _vpEnginePromise;
+    if (!window.KunyuVoiceprint) {
+        vpSetHint('声纹引擎脚本未加载');
+        return Promise.resolve(false);
+    }
+    _vpEngineState = 'loading';
+    vpSetHint('声纹引擎加载中（首次约 29MB）…');
+    _vpEnginePromise = window.KunyuVoiceprint.init().then(() => {
+        _vpEngineState = 'ready';
+        vpSetHint('声纹引擎已就绪');
+        return true;
+    }).catch(err => {
+        _vpEngineState = 'error';
+        console.warn('[voiceprint] engine init failed:', err);
+        _vpEnginePromise = null;
+        vpSetHint('声纹引擎加载失败：' + (err && err.message ? err.message : err));
+        return false;
+    });
+    return _vpEnginePromise;
+}
+
+function vpMeetingIdOf(brain) {
+    return String((brain && (brain.meeting_id || brain.sessionid)) || 'default');
+}
+
+function vpLoadLabels(meetingId) {
+    try {
+        const raw = sessionStorage.getItem(VP_LABEL_PREFIX + meetingId);
+        const obj = raw ? JSON.parse(raw) : {};
+        Object.keys(obj || {}).forEach(key => {
+            const item = obj[key];
+            if (item && item.name) _vpSpeakers.set(key, item);
+        });
+    } catch (e) { /* 隐私模式 */ }
+}
+
+function vpSaveLabels() {
+    try {
+        const obj = {};
+        _vpSpeakers.forEach((item, key) => {
+            if (item && item.name && !item.pending) obj[key] = item;
+        });
+        sessionStorage.setItem(VP_LABEL_PREFIX + _vpMeetingKey, JSON.stringify(obj));
+    } catch (e) { /* 隐私模式 / 配额 */ }
+}
+
+function vpSaveLabelsSoon() {
+    clearTimeout(_vpLabelsTimer);
+    _vpLabelsTimer = setTimeout(vpSaveLabels, 400);
+}
+
+function vpObserveTranscript(list, meetingId) {
+    if (!_vpLoaded) return;
+    const mid = String(meetingId || 'default');
+    if (mid !== _vpMeetingKey) {
+        _vpMeetingKey = mid;
+        _vpSynced = false;
+        _vpSpeakers = new Map();
+        _vpSeen = new Set();
+        _vpPrevSpeaker = null;
+        vpResetAudioRing();
+        vpLoadLabels(mid);
+    }
+    const entries = list || [];
+    if (!_vpSynced) {
+        // 页面中途打开/刷新：历史转写没有对应音频，先全部标记已见，只标注之后的新句
+        entries.forEach(x => _vpSeen.add(logNodeKey(x.t, x.text)));
+        _vpSynced = true;
+        return;
+    }
+    const fresh = [];
+    entries.forEach(x => {
+        const key = logNodeKey(x.t, x.text);
+        if (_vpSeen.has(key)) return;
+        _vpSeen.add(key);
+        fresh.push({ key, text: String(x.text == null ? '' : x.text), t: x.t });
+    });
+    if (!fresh.length) return;
+    fresh.forEach(item => {
+        _vpSpeakers.set(item.key, _vpLibrary.length
+            ? { name: '识别中…', pending: true, color: 'var(--zinc-300)' }
+            : { name: '未识别', unknown: true, color: 'var(--zinc-300)' });
+    });
+    if (!_vpLibrary.length) {
+        vpSaveLabelsSoon();
+        return;
+    }
+    fresh.forEach(item => {
+        _vpQueue = _vpQueue.then(() => vpIdentifyEntry(item)).catch(err => {
+            console.warn('[voiceprint] identify failed:', err);
+            vpFinalizeSpeaker(item.key, vpFallbackSpeaker('识别异常'));
+        });
+    });
+}
+
+function vpFallbackSpeaker(reason) {
+    if (_vpPrevSpeaker && _vpPrevSpeaker.name && _vpPrevSpeaker.name !== '未识别') {
+        return { ..._vpPrevSpeaker, inherited: true, reason: reason || '' };
+    }
+    return { name: '未识别', unknown: true, color: 'var(--zinc-300)', reason: reason || '' };
+}
+
+function vpFinalizeSpeaker(key, speaker) {
+    _vpSpeakers.set(key, speaker);
+    if (speaker && speaker.matched) _vpPrevSpeaker = { ...speaker };
+    vpSaveLabelsSoon();
+    vpRefreshSpeakerNode(key);
+}
+
+function vpIdentifyEntry(item) {
+    const plain = item.text.replace(/[，。！？；：、…,.!?;:\s]/g, '');
+    // 短句（“嗯/对/好”）用固定窗口很容易切到别人，直接沿用上一位
+    if (plain.length < VP_MIN_TEXT_CHARS) return vpFinalizeSpeaker(item.key, vpFallbackSpeaker('短句'));
+    return vpEnsureEngine().then(ok => {
+        if (!ok) return vpFinalizeSpeaker(item.key, vpFallbackSpeaker('引擎未就绪'));
+        const pcm = vpSliceRecent(VP_CAPTURE_MS);
+        if (!pcm || pcm.length < VP_RATE * VP_MIN_PCM_SECONDS) {
+            return vpFinalizeSpeaker(item.key, vpFallbackSpeaker('音频不足'));
+        }
+        return window.KunyuVoiceprint.extractAveragedEmbedding(pcm).then(embedding => {
+            if (!embedding) return vpFinalizeSpeaker(item.key, vpFallbackSpeaker('声纹提取失败'));
+            const match = window.KunyuVoiceprint.matchSpeaker(embedding, _vpLibrary, VP_MATCH_THRESHOLD);
+            const ambiguous = match.matched
+                && Number.isFinite(match.runnerUpScore)
+                && match.score - match.runnerUpScore < VP_AMBIGUOUS_MARGIN;
+            if (!match.matched || ambiguous) {
+                return vpFinalizeSpeaker(item.key, vpFallbackSpeaker(ambiguous ? '模糊句' : '未识别'));
+            }
+            const person = _vpLibrary.find(p => p.id === match.id) || {};
+            return vpFinalizeSpeaker(item.key, {
+                name: match.name,
+                role: person.role || '',
+                avatar: person.avatar || String(match.name || '?').slice(0, 1),
+                color: person.color || VP_COLORS[0],
+                matched: true,
+                score: match.score,
+            });
+        }).catch(err => {
+            console.warn('[voiceprint] embedding failed:', err);
+            vpFinalizeSpeaker(item.key, vpFallbackSpeaker('声纹提取失败'));
+        });
+    });
+}
+
+function vpPatchSpeaker(node, key) {
+    if (!node || !node._spk) return;
+    const speaker = key ? _vpSpeakers.get(key) : null;
+    if (!speaker || !speaker.name) {
+        node._spk.hidden = true;
+        return;
+    }
+    node._spk.hidden = false;
+    node._spk.textContent = speaker.name;
+    node._spk.classList.toggle('is-pending', Boolean(speaker.pending));
+    node._spk.classList.toggle('is-unknown', Boolean(speaker.unknown));
+    node._spk.style.setProperty('--spk-color', speaker.color || 'var(--zinc-300)');
+}
+
+function vpRefreshSpeakerNode(key) {
+    const index = _trKeys.indexOf(key);
+    if (index >= 0) vpPatchSpeaker(_trNodes[index], key);
+}
+
+function vpRenderList() {
+    const list = document.getElementById('vpList');
+    const empty = document.getElementById('vpEmpty');
+    if (!list || !empty) return;
+    list.textContent = '';
+    empty.hidden = _vpLibrary.length > 0;
+    _vpLibrary.forEach(person => {
+        const row = document.createElement('div');
+        row.className = 'kt-vp-person';
+        const avatar = document.createElement('span');
+        avatar.className = 'kt-vp-avatar';
+        avatar.textContent = person.avatar;
+        avatar.style.background = person.color;
+        const main = document.createElement('div');
+        main.className = 'kt-vp-person-main';
+        const name = document.createElement('div');
+        name.className = 'kt-vp-name';
+        name.textContent = person.name;
+        const role = document.createElement('div');
+        role.className = 'kt-vp-role';
+        role.textContent = person.role || '参会人';
+        main.append(name, role);
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'kt-vp-del';
+        del.textContent = '删除';
+        del.onclick = () => vpDeletePerson(person.id);
+        row.append(avatar, main, del);
+        list.appendChild(row);
+    });
+}
+
+function vpRenderListSafe() {
+    try { vpRenderList(); } catch (e) { console.warn('[voiceprint] render list failed:', e); }
+}
+
+function openVoiceprintDrawer() {
+    const mask = document.getElementById('vpMask');
+    if (!mask) return;
+    mask.classList.add('is-open');
+    vpRenderListSafe();
+    if (!_vpLoaded) vpLoadLibrary();
+    if (_vpLibrary.length) vpEnsureEngine();
+}
+
+function closeVoiceprintDrawer() {
+    const mask = document.getElementById('vpMask');
+    if (mask) mask.classList.remove('is-open');
+    vpStopRecording(true);
+}
+
+function openVoiceprintForm() {
+    const form = document.getElementById('vpForm');
+    if (!form) return;
+    form.hidden = false;
+    _vpPendingEmbedding = null;
+    const name = document.getElementById('vpName');
+    const role = document.getElementById('vpRole');
+    const consent = document.getElementById('vpConsent');
+    const status = document.getElementById('vpRecordStatus');
+    if (name) name.value = '';
+    if (role) role.value = '';
+    if (consent) consent.checked = false;
+    if (status) status.textContent = '等待录音';
+    const btn = document.getElementById('vpRecordBtn');
+    if (btn) btn.textContent = '开始录音 10 秒';
+}
+
+function cancelVoiceprintForm() {
+    vpStopRecording(true);
+    _vpPendingEmbedding = null;
+    const form = document.getElementById('vpForm');
+    if (form) form.hidden = true;
+}
+
+function vpSetRecordStatus(text) {
+    const status = document.getElementById('vpRecordStatus');
+    if (status) status.textContent = text;
+}
+
+function vpStopRecording(silent) {
+    clearInterval(_vpRecordTimer);
+    _vpRecordTimer = null;
+    const rec = _vpRecording;
+    if (!rec) {
+        const btn = document.getElementById('vpRecordBtn');
+        if (btn) btn.textContent = '开始录音 10 秒';
+        return;
+    }
+    _vpRecording = null;
+    try { if (rec.node) rec.node.onaudioprocess = null; } catch (e) {}
+    try { if (rec.node) rec.node.disconnect(); } catch (e) {}
+    try { if (rec.mute) rec.mute.disconnect(); } catch (e) {}
+    try { if (rec.stream) rec.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    try { if (rec.ctx) rec.ctx.close(); } catch (e) {}
+    const btn = document.getElementById('vpRecordBtn');
+    if (btn) btn.textContent = '开始录音 10 秒';
+    if (silent) return;
+    const pcm = vpMergeChunks(rec.chunks);
+    const seconds = pcm.length / VP_RATE;
+    if (seconds < 8) {
+        vpSetRecordStatus('录音太短（' + seconds.toFixed(1) + 's），至少 8 秒');
+        return;
+    }
+    vpSetRecordStatus('正在生成声纹…');
+    vpEnsureEngine().then(ok => {
+        if (!ok) {
+            vpSetRecordStatus('声纹引擎未就绪');
+            return;
+        }
+        return window.KunyuVoiceprint.extractAveragedEmbedding(pcm).then(embedding => {
+            if (!embedding) {
+                vpSetRecordStatus('有效语音不足，请重录');
+                return;
+            }
+            _vpPendingEmbedding = embedding;
+            vpSetRecordStatus('✓ 声纹已采集（' + seconds.toFixed(1) + 's），填写信息后保存');
+        });
+    }).catch(err => {
+        console.warn('[voiceprint] recording embedding failed:', err);
+        vpSetRecordStatus('声纹生成失败：' + (err && err.message ? err.message : err));
+    });
+}
+
+function vpMergeChunks(chunks) {
+    let total = 0;
+    chunks.forEach(c => { total += c.length; });
+    const out = new Float32Array(total);
+    let off = 0;
+    chunks.forEach(c => { out.set(c, off); off += c.length; });
+    return out;
+}
+
+function toggleVoiceprintRecording() {
+    if (_vpRecording) {
+        vpStopRecording(false);
+        return;
+    }
+    vpStartRecording();
+}
+
+function vpStartRecording() {
+    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        vpSetRecordStatus('麦克风需要 https/localhost 安全环境');
+        return;
+    }
+    vpSetRecordStatus('正在加载声纹引擎…');
+    vpEnsureEngine().then(ok => {
+        if (!ok) { vpSetRecordStatus('声纹引擎未就绪'); return; }
+        return navigator.mediaDevices.getUserMedia({
+            audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+            video: false,
+        }).then(async stream => {
+            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            try { await ctx.resume(); } catch (e) {}
+            const src = ctx.createMediaStreamSource(stream);
+            const node = ctx.createScriptProcessor(4096, 1, 1);
+            const mute = ctx.createGain();
+            mute.gain.value = 0;
+            node.connect(mute); mute.connect(ctx.destination); src.connect(node);
+            const rec = _vpRecording = { stream, ctx, src, node, mute, chunks: [], startedAt: Date.now() };
+            node.onaudioprocess = ev => {
+                if (_vpRecording !== rec) return;
+                const res = resampleTo16k(ev.inputBuffer.getChannelData(0), ctx.sampleRate);
+                rec.chunks.push(res);
+            };
+            const btn = document.getElementById('vpRecordBtn');
+            if (btn) btn.textContent = '停止录音';
+            const tick = () => {
+                if (!_vpRecording) return;
+                const elapsed = (Date.now() - rec.startedAt) / 1000;
+                const left = Math.max(0, 10 - elapsed);
+                vpSetRecordStatus('录音中… 剩余 ' + left.toFixed(1) + 's');
+            };
+            tick();
+            _vpRecordTimer = setInterval(() => {
+                tick();
+                if (!_vpRecording) return;
+                if ((Date.now() - rec.startedAt) / 1000 >= 10) vpStopRecording(false);
+            }, 250);
+        });
+    }).catch(err => {
+        console.warn('[voiceprint] mic failed:', err);
+        vpSetRecordStatus('麦克风不可用：' + (err && err.message ? err.message : err) + '；可改用“从音频文件导入”');
+    });
+}
+
+function importVoiceprintFile(event) {
+    const input = event && event.target;
+    const file = input && input.files && input.files[0];
+    if (!file) return;
+    input.value = '';
+    vpSetRecordStatus('正在读取音频…');
+    vpEnsureEngine().then(ok => {
+        if (!ok) { vpSetRecordStatus('声纹引擎未就绪'); return; }
+        return file.arrayBuffer().then(buf => {
+            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            return ctx.decodeAudioData(buf.slice(0)).then(audio => {
+                const raw = audio.getChannelData(0);
+                let pcm = resampleTo16k(raw, audio.sampleRate);
+                // 注册只用前 15 秒，避免几十秒文件拖慢预览/占内存
+                if (pcm.length > VP_RATE * 15) pcm = pcm.subarray(0, VP_RATE * 15);
+                try { ctx.close(); } catch (e) {}
+                const seconds = pcm.length / VP_RATE;
+                if (seconds < 8) {
+                    vpSetRecordStatus('音频太短（' + seconds.toFixed(1) + 's），至少 8 秒');
+                    return;
+                }
+                vpSetRecordStatus('正在生成声纹…');
+                return window.KunyuVoiceprint.extractAveragedEmbedding(pcm).then(embedding => {
+                    if (!embedding) {
+                        vpSetRecordStatus('有效语音不足');
+                        return;
+                    }
+                    _vpPendingEmbedding = embedding;
+                    vpSetRecordStatus('✓ 声纹已采集（' + seconds.toFixed(1) + 's），填写信息后保存');
+                });
+            }).catch(err => {
+                try { ctx.close(); } catch (e) {}
+                vpSetRecordStatus('音频解码失败：' + (err && err.message ? err.message : err));
+            });
+        });
+    }).catch(err => {
+        vpSetRecordStatus('导入失败：' + (err && err.message ? err.message : err));
+    });
+}
+
+function vpColorForNext() {
+    return VP_COLORS[_vpLibrary.length % VP_COLORS.length];
+}
+
+function saveVoiceprint() {
+    const nameEl = document.getElementById('vpName');
+    const roleEl = document.getElementById('vpRole');
+    const consent = document.getElementById('vpConsent');
+    const name = (nameEl && nameEl.value || '').trim();
+    const role = (roleEl && roleEl.value || '').trim();
+    if (!name) { vpSetRecordStatus('请填写姓名'); return; }
+    if (!consent || !consent.checked) { vpSetRecordStatus('请先勾选“已获得本人同意”'); return; }
+    if (!_vpPendingEmbedding) { vpSetRecordStatus('请先录音或导入音频'); return; }
+    if (_vpLibrary.some(p => p.name === name)) {
+        if (!window.confirm('声纹库里已经有“' + name + '”，仍要再添加一条吗？')) return;
+    }
+    let nearest = null, nearestScore = -1;
+    _vpLibrary.forEach(p => {
+        const score = window.KunyuVoiceprint.cosineSimilarity(_vpPendingEmbedding, p.embedding);
+        if (score > nearestScore) { nearestScore = score; nearest = p; }
+    });
+    if (nearest && nearestScore >= VP_MATCH_THRESHOLD) {
+        const ok = window.confirm('这段声纹与已有“' + nearest.name + '”很像（余弦 ' + nearestScore.toFixed(2) + '）。\n\n可能是录音混入了他人声音或环境太吵。仍要保存吗？');
+        if (!ok) return;
+    }
+    const record = {
+        id: 'vp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+        name,
+        role,
+        color: vpColorForNext(),
+        avatar: name.slice(0, 1),
+        embedding: Array.from(_vpPendingEmbedding),
+        sampleCount: 1,
+        createdAt: new Date().toISOString(),
+    };
+    vpDbPut(record).then(() => {
+        _vpLibrary.push({ ...record, embedding: Float32Array.from(record.embedding) });
+        _vpPendingEmbedding = null;
+        vpUpdateCount();
+        vpRenderList();
+        vpSetHint('已保存“' + name + '”，之后的会场发言会自动标注');
+        const form = document.getElementById('vpForm');
+        if (form) form.hidden = true;
+        vpEnsureEngine();
+    }).catch(err => {
+        console.warn('[voiceprint] save failed:', err);
+        vpSetRecordStatus('保存失败：' + (err && err.message ? err.message : err));
+    });
+}
+
+function vpDeletePerson(id) {
+    const person = _vpLibrary.find(p => p.id === id);
+    if (!person) return;
+    if (!window.confirm('删除“' + person.name + '”的声纹？')) return;
+    vpDbDelete(id).then(() => {
+        _vpLibrary = _vpLibrary.filter(p => p.id !== id);
+        vpUpdateCount();
+        vpRenderList();
+        vpSetHint('已删除“' + person.name + '”');
+    }).catch(err => {
+        console.warn('[voiceprint] delete failed:', err);
+        vpSetHint('删除失败：' + (err && err.message ? err.message : err));
+    });
+}
+
+function vpBootstrap() {
+    // 只加载声纹库本身；29MB 模型等到真正要识别/开声纹库时再懒加载，
+    // 避免会议进行中打开页面先背一份模型加载。
+    vpLoadLibrary();
+}
+
+
 function isNearBottom(el) {
     if (!el) return true;
     return el.scrollHeight - el.scrollTop - el.clientHeight < 72;
@@ -3550,11 +4418,15 @@ function transcriptLineNode(key) {
     const div = document.createElement('div');
     div.className = 'kt-log-line';
     div.dataset.key = key;
+    const spk = document.createElement('span');
+    spk.className = 'kt-spk';
+    spk.hidden = true;
     const tag = document.createElement('span');
     tag.className = 'kt-tag';
     const body = document.createElement('span');
     body.className = 'kt-log-text';
-    div.append(tag, '\u00a0', body);
+    div.append(spk, tag, '\u00a0', body);
+    div._spk = spk;
     div._tag = tag;
     div._body = body;
     return div;
@@ -3563,10 +4435,12 @@ function transcriptLineNode(key) {
 function patchTranscriptNode(node, x) {
     if (!node._tag) node._tag = node.querySelector('.kt-tag');
     if (!node._body) node._body = node.querySelector('.kt-log-text');
+    if (!node._spk) node._spk = node.querySelector('.kt-spk');
     const time = fmtTime(x.t);
     if (node._tag.textContent !== time) node._tag.textContent = time;
     const text = String(x.text == null ? '' : x.text);
     if (node._body.textContent !== text) node._body.textContent = text;
+    vpPatchSpeaker(node, logNodeKey(x.t, x.text));
 }
 
 function transcriptPartialNode() {
@@ -3750,6 +4624,7 @@ function renderStatus(data) {
         mini.style.display = 'none';
     }
     document.getElementById('partialText').textContent = brain.partial ? ('正在听：' + brain.partial) : '';
+    vpObserveTranscript(brain.transcript || [], vpMeetingIdOf(brain));
     renderTranscript(brain.transcript || [], brain.partial || '');
     trCount.textContent = String((brain.transcript || []).length);
     const hostlog = (brain.host_log || []).slice(-30);
@@ -4209,7 +5084,7 @@ function closeKbManage() {
 }
 
 document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { closeMinutesDrawer(); closeKbDrawer(); closeKbManage(); }
+    if (e.key === 'Escape') { closeMinutesDrawer(); closeKbDrawer(); closeKbManage(); closeVoiceprintDrawer(); }
 });
 
 // ── WebRTC 链路指标上报 ────────────────────────────────────────────────
@@ -4547,6 +5422,7 @@ if (EVENT_PACK_ID) {
         uploadKb();
     });
 })();
+vpBootstrap();
 if (!referenceMode) startPolling();
 </script>
 <script src="/baseline/player.js"></script>

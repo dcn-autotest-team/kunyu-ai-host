@@ -1,0 +1,217 @@
+/* ============================================================
+ * 鲲语 · 统一主题切换
+ * - 默认深色（与主页演播室一致），可一键切到浅色
+ * - 选择写入 localStorage(kunyu_theme)，所有页面共用，刷新/跳页保持
+ * - 顶栏自动注入切换按钮；找不到顶栏时浮动在右上角
+ * - 只改配色，不改业务状态、接口与按钮行为
+ * ============================================================ */
+(function () {
+    'use strict';
+
+    var KEY = 'kunyu_theme';
+    var DEFAULT_THEME = 'dark';
+    var VALID = { dark: true, light: true };
+    var root = document.documentElement;
+
+    function normalize(theme) {
+        return VALID[theme] ? theme : DEFAULT_THEME;
+    }
+
+    function readUrlTheme() {
+        try {
+            var value = new URLSearchParams(window.location.search).get('theme');
+            return VALID[value] ? value : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function readStoredTheme() {
+        try {
+            var value = localStorage.getItem(KEY);
+            return VALID[value] ? value : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function currentTheme() {
+        return normalize(root.getAttribute('data-theme'));
+    }
+
+    function writeStoredTheme(theme) {
+        try { localStorage.setItem(KEY, theme); } catch (e) { /* 隐私模式忽略 */ }
+    }
+
+    function swapLogos(theme) {
+        var areas = 'header, footer, .navbar';
+        var selector = areas.split(',').map(function (area) {
+            return area.trim() + ' img[src*="kutai-logo"]';
+        }).join(',');
+        var images = document.querySelectorAll(selector);
+        for (var i = 0; i < images.length; i++) {
+            var img = images[i];
+            var target = theme === 'dark' ? '/assets/kutai-logo-white.png' : '/assets/kutai-logo.png';
+            if (img.getAttribute('src') !== target) img.setAttribute('src', target);
+        }
+    }
+
+    function updateMeta(theme) {
+        var color = theme === 'dark' ? '#08090C' : '#FAFAFA';
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (!meta) {
+            meta = document.createElement('meta');
+            meta.setAttribute('name', 'theme-color');
+            document.head.appendChild(meta);
+        }
+        meta.setAttribute('content', color);
+    }
+
+    function apply(theme, options) {
+        theme = normalize(theme);
+        root.setAttribute('data-theme', theme);
+        root.style.colorScheme = theme;
+        swapLogos(theme);
+        updateMeta(theme);
+        updateButton(theme);
+        if (!(options && options.silent)) {
+            try {
+                document.dispatchEvent(new CustomEvent('kunyu:themechange', { detail: { theme: theme } }));
+            } catch (e) {
+                var evt = document.createEvent('CustomEvent');
+                evt.initCustomEvent('kunyu:themechange', false, false, { theme: theme });
+                document.dispatchEvent(evt);
+            }
+            if (typeof window.onKunyuThemeChange === 'function') {
+                try { window.onKunyuThemeChange(theme); } catch (e) { /* 页面回调失败不影响主题 */ }
+            }
+        }
+    }
+
+    function set(theme, options) {
+        theme = normalize(theme);
+        writeStoredTheme(theme);
+        apply(theme, options);
+    }
+
+    function toggle() {
+        set(currentTheme() === 'dark' ? 'light' : 'dark');
+    }
+
+    function buttonMarkup(theme) {
+        var label = theme === 'dark' ? '浅色模式' : '深色模式';
+        var icon = theme === 'dark'
+            ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>'
+            : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
+        return icon + '<span class="kunyu-theme-label">' + label + '</span>';
+    }
+
+    function updateButton(theme) {
+        var btn = document.getElementById('kunyuThemeToggle');
+        if (!btn) return;
+        btn.innerHTML = buttonMarkup(theme);
+        btn.setAttribute('aria-label', theme === 'dark' ? '切换到浅色模式' : '切换到深色模式');
+        btn.setAttribute('title', theme === 'dark' ? '切换到浅色模式' : '切换到深色模式');
+        btn.setAttribute('data-current-theme', theme);
+    }
+
+    function makeButton(theme) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.id = 'kunyuThemeToggle';
+        btn.className = 'kunyu-theme-toggle';
+        btn.innerHTML = buttonMarkup(theme);
+        btn.setAttribute('aria-label', theme === 'dark' ? '切换到浅色模式' : '切换到深色模式');
+        btn.setAttribute('title', theme === 'dark' ? '切换到浅色模式' : '切换到深色模式');
+        btn.setAttribute('data-current-theme', theme);
+        btn.addEventListener('click', toggle);
+        return btn;
+    }
+
+    function injectButton() {
+        if (document.getElementById('kunyuThemeToggle')) return;
+        /* 跳转占位页不注入按钮，避免闪烁 */
+        var refresh = document.querySelector('meta[http-equiv="refresh"]');
+        if (refresh) return;
+
+        var theme = currentTheme();
+        var btn = makeButton(theme);
+        var placed = false;
+
+        function place(selector, beforeSelector) {
+            var host = document.querySelector(selector);
+            if (!host || placed) return;
+            var before = beforeSelector ? host.querySelector(beforeSelector) : null;
+            if (before) host.insertBefore(btn, before);
+            else host.appendChild(btn);
+            placed = true;
+        }
+
+        /* 按页面顶栏结构依次尝试 */
+        place('.header-inner', '.header-status');
+        place('.kt-header-actions');
+        place('.kt-page-header-inner');
+        place('.page-header-inner');
+        place('.docs-header-inner');
+        place('.navbar .container-fluid');
+        place('.navbar .container');
+        place('header .container-fluid');
+        place('header .container');
+
+        if (!placed) {
+            var header = document.querySelector('header');
+            if (header) { header.appendChild(btn); placed = true; }
+        }
+        if (!placed) {
+            btn.classList.add('is-floating');
+            document.body.appendChild(btn);
+        }
+    }
+
+    function init() {
+        /* 防止页面自带脚本或 ?theme= 覆盖：DOM 就绪后再次对齐 */
+        var urlTheme = readUrlTheme();
+        if (urlTheme) apply(urlTheme);
+        else apply(currentTheme());
+
+        if (document.body) injectButton();
+        else document.addEventListener('DOMContentLoaded', injectButton);
+
+        /* 跨标签页 / 跨页面实时同步 */
+        window.addEventListener('storage', function (event) {
+            if (event.key === KEY && VALID[event.newValue]) apply(event.newValue);
+        });
+        window.addEventListener('pageshow', function () {
+            var stored = readStoredTheme();
+            if (stored && stored !== currentTheme() && !readUrlTheme()) apply(stored);
+        });
+
+        /* 页面某些脚本会用旧 key 初始化，延迟再对齐一次 */
+        window.setTimeout(function () {
+            var urlTheme = readUrlTheme();
+            if (urlTheme) return;
+            var stored = readStoredTheme();
+            if (stored && stored !== currentTheme()) apply(stored);
+            else if (!root.getAttribute('data-theme')) apply(DEFAULT_THEME);
+        }, 0);
+    }
+
+    /* ---- 立即执行：在首屏绘制前确定主题 ---- */
+    var initial = readUrlTheme() || readStoredTheme() || DEFAULT_THEME;
+    root.setAttribute('data-theme', normalize(initial));
+    root.style.colorScheme = normalize(initial);
+
+    window.KunyuTheme = {
+        KEY: KEY,
+        get: currentTheme,
+        set: set,
+        toggle: toggle,
+        apply: apply
+    };
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    } else {
+        init();
+    }
+})();

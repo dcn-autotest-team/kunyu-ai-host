@@ -1,7 +1,8 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
     <meta charset="UTF-8">
+    <script src="/assets/theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>音色 A/B 试听 · 鲲语</title>
     <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
@@ -60,7 +61,43 @@
             .page-header-inner { padding: 12px 14px; }
             .shell { padding: 18px 14px 56px; }
         }
+
+        /* 统一主题：深色覆盖（浅色保留原观感） */
+        html[data-theme="dark"] .toggle-names,
+        html[data-theme="dark"] .ab-actions button {
+            background: var(--kt-surface-2);
+            border-color: var(--kt-border);
+            color: var(--kt-text-2);
+        }
+        html[data-theme="dark"] .toggle-names:hover,
+        html[data-theme="dark"] .ab-actions button:hover {
+            border-color: var(--kt-red-line);
+            background: var(--kt-red-soft);
+            color: var(--kt-red-ink);
+        }
+        html[data-theme="dark"] .ab-player {
+            background: var(--kt-surface-2);
+            border-color: var(--kt-border);
+        }
+        html[data-theme="dark"] .ab-index { color: var(--kt-red-ink); }
+        html[data-theme="dark"] .ab-badge {
+            background: var(--kt-red-soft);
+            color: var(--kt-red-ink);
+        }
+        html[data-theme="dark"] .empty {
+            background: var(--kt-surface);
+            border-color: var(--kt-border);
+            color: var(--kt-text-3);
+        }
+        html[data-theme="dark"] code {
+            background: var(--kt-surface-2);
+            color: var(--kt-red-ink);
+            padding: 1px 5px;
+            border-radius: 4px;
+        }
+        html[data-theme] audio { color-scheme: inherit; }
     </style>
+    <link rel="stylesheet" href="/assets/theme.css">
 </head>
 <body>
 <div class="topline"></div>
