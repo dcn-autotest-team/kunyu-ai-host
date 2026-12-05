@@ -1,9 +1,9 @@
 diff --git a/deploy/docs/presentation-20261205/EXPERIENCE-REFACTOR-20261205.md b/deploy/docs/presentation-20261205/EXPERIENCE-REFACTOR-20261205.md
 new file mode 100644
-index 0000000..7ea4eb5
+index 0000000..3cbf41a
 --- /dev/null
 +++ b/deploy/docs/presentation-20261205/EXPERIENCE-REFACTOR-20261205.md
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,67 @@
 +# 体验重构第一批：金标、候选与门禁（2026-12-05）
 +
 +> 这是执行记录，不是上线公告。生产 `/root/kunyu-app` 未修改、未重启、未同步。
@@ -50,6 +50,11 @@ index 0000000..7ea4eb5
 +- 可做的是感知 10x：事件包 `qa.faq` 纳入预缓存，`template_prebuild --event-pack <pack> --faq-only --build`，命中约 0.2s，对比 live 5.4s 是 20x+。
 +- 若坚持字面 10x，需要换小模型/加卡；当前卡 4/5 没有可用余量。详见 `QWEN4-10X-ASSESSMENT.md`。
 +
++## 上游 qwen4 线索
++
++- vllm-ascend #24691 是 Qwen4 部署教程（A3 推荐 TP2/block1024/MTP3/V2），#24749 警告 v0.32.0rc1 的 TP1 会崩；#23576/#23997/#24730 是未进当前镜像的 QSA/GBSA/INT8 KV 优化。
++- 当前镜像 TP1 可用，不能盲目升级；MTP2 已在生产验证，gate `20261205_123752` PASS。
++
 +## 还没做
 +
 +- Windows 源码仓不可达，候选补丁尚未合并/提交；`sync-150` 绝不能现在跑。
@@ -62,19 +67,19 @@ index 0000000..7ea4eb5
 +```text
 +/root/kunyu-experience-20261205.kq0xZL/       # 参考、候选、测试、报告
 +/root/kunyu-backups-20261205-experience-refactor.tar.gz
-+  sha256 e11f710b17c3a08d837279eb33a9f7d93c21e38dd50654c964f30bdd9263ea04
++  sha256 1b177ff10ef9ad8ec2f0be7d8ccb8adbf19384a2e53d8b57b18f9e55e3415f2a
 +```
 +
 +包内 `candidate-changes.patch`（8 文件，651 行）只以 150 快照为基线；合并 Windows 仓库时按同一锚点复核。
 diff --git a/deploy/docs/presentation-20261205/SHA256SUMS b/deploy/docs/presentation-20261205/SHA256SUMS
-index 46a0efe..25cdcfa 100644
+index 46a0efe..20b1004 100644
 --- a/deploy/docs/presentation-20261205/SHA256SUMS
 +++ b/deploy/docs/presentation-20261205/SHA256SUMS
 @@ -1,10 +1,14 @@
  b5163686ca37e184e55726c45de84979809864b2053217d387b2be74b028135b  AV-CUE-SHEET.md
  3dae0d374640f9e2abe3777d8aa0d33034a55c7f1d5ee8933e04355a8a627141  BEST-PRESENTATION-BLUEPRINT.md
  42b6feaa90484fd47455d7ad7e0d4dcd2c496e7a1a459efe32c80c396bffb82d  CODE-SPLIT-STAGE.md
-+13d83f0b8c446a7d64075f640fb3007179b1fad4dc586d184280770903b9583e  EXPERIENCE-REFACTOR-20261205.md
++10be536625b06cf504e28d1be508a1ee5d57e07c28ca091445446672ca98250a  EXPERIENCE-REFACTOR-20261205.md
  bb87e9bdcab98822a5224e19380539d4f9bdd3e6e987bde1551dfd392de37c34  ONE-PAGER.md
  53a1baf7dc8524463fb1ab6b4786bbf9a6d05f5da96f8a8cdb50ee4f8f24306a  README.md
  eaf402034c8bf27d753a7fe09516bdbfe7757027a892f94acde577937ee44939  SCRIPTS-1228.md
