@@ -45,6 +45,8 @@ git -C /root/kunyu-app fsck --full --strict
 
 ## 5. 每次 sync-150.sh 之后
 
+bundle 只含**已提交**内容；重要改动先 `git commit`，否则不会进备份。
+
 sync 只覆盖工作树，不删除 `.git`。同步后先看差异、再提交，避免 150 的
 本地改动没有记录：
 
