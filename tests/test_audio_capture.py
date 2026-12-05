@@ -6,6 +6,7 @@ from host import audio_capture
 
 
 class CaptureStartupTest(unittest.TestCase):
+    @unittest.skipIf(audio_capture.sc is None, "soundcard not available in this environment")
     def test_missing_microphone_fails_fast_with_actionable_hint(self):
         capture = audio_capture.MicrophoneCapture(lambda pcm: None)
         with patch.object(
@@ -16,6 +17,7 @@ class CaptureStartupTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "电脑声音"):
                 capture.start()
 
+    @unittest.skipIf(audio_capture.sc is None, "soundcard not available in this environment")
     def test_missing_speaker_fails_fast(self):
         capture = audio_capture.LoopbackCapture(lambda pcm: None)
         with patch.object(audio_capture.sc, "default_speaker", return_value=None):

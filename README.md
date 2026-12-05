@@ -1,21 +1,30 @@
 # 鲲语 · AI 会议主持（KunVoice AI Host）
 
-面向 **2026-12-28 神州鲲泰 FDE 启动会**的数字人 AI 主持演示项目。
+面向 **2026-12-28 神州鲲泰 FDE 启动会**的数字人 AI 主持项目。
 
 > “鲲语”为项目工作名，商标与正式命名待核定；代码基于 [LiveTalking](https://github.com/lipku/LiveTalking)（Apache-2.0）二次开发。
-
-> **2026-12-04 上线版默认配置**：TTS 走 150 Qwen3-TTS（`omnitts`，`http://192.168.41.150:8002`，音色 `zh_female_ref1`），失败自动回退 `kuntai` 链；ASR 主链路是 150 `sensevoice`（隧道 `18800`），第三层转发 150 Qwen3-ASR（`8001`）。启动前先跑 `scripts/preflight.ps1`。下面“150 vits-melo TTS”的描述是 `tts: kuntai` 回滚路径。
+>
+> **初始版本 `v0.1.0`（2026-12-05）**：150 生产链路为 app HTTPS `8010`、MuseTalk render `18830`、Qwen3-TTS `8002`（默认音色 `zh_meet_f03`，音色库 20 个）、SenseVoice ASR `18800`、Qwen4-35B LLM `18010`。配置、同步和门禁以 `AGENTS.md` 为准；本文下面的 Windows 本机步骤是 4090 回退/开发路径。
 
 ## 它做什么
 
-- 实时数字人画面与口型（MuseTalk V15，1280×720 / 25fps）
-- 150 机 `vits-melo-tts-zh_en` TTS（44.1 kHz，分句合成，首小句先出声）
-- 150 机 `sensevoice-int8` ASR（能量分段，逐句返回）
-- Magpie 本地网关对话模型（默认 `npu/deepseek-v41-flash-1017-w4a8`）
+- 实时数字人画面与口型（MuseTalk，25fps；150 渲染服务 `18830`）
+- Qwen3-TTS 克隆音色库与主持页按会话选音色（150 `8002`，默认 `zh_meet_f03`）
+- 150 SenseVoice ASR（`18800`；可选 Qwen3-ASR `8001`，无自动 fallback 前不切默认）
+- Qwen4-35B 会议问答与纪要（150 `18010`，OpenAI 兼容 `/v1`）
 - 会议主持状态机：开场、议程推进、提问回答、打断、收尾、纪要
 - 会议资料库（轻量版本地包）：上传 PDF/Word/PPT/Markdown 后，主持人回答带「资料n」依据，答不出会明确拒答并记入纪要缺口
+- 浏览器声纹说话人标注（CAM++ + 服务端 SQLite；按 `meeting_key` 隔离每场会议）
+- 语音/字幕双通道：结构化图表/表格/代码只做摘要，原文保留在侧栏与纪要
 - 会议大屏全屏模式（KUTAI 白色 LOGO、时钟、字幕、退出）
-- 麦克风 / 系统 loopback 两种听会输入
+- 麦克风 / 系统 loopback / 外挂采集器三种听会输入
+
+## 版本与发布
+
+- 当前初始版本：`v0.1.0`（2026-12-05）
+- 发布说明：[deploy/docs/RELEASE-0.1.0-20261205.md](deploy/docs/RELEASE-0.1.0-20261205.md)
+- 门禁/已知限制/回滚：[AGENTS.md](AGENTS.md)、[deploy/docs/TODO-MASTER-20261205.md](deploy/docs/TODO-MASTER-20261205.md)
+- 源码协作：GitHub `dcn-autotest-team/kunyu-ai-host`；`main` 是发布快照，完整 150 历史在 `deploy-150-20261205` 分支。
 
 ## 仓库不含什么
 
@@ -67,30 +76,27 @@ New-Item -ItemType Junction -Path "models\sd-vae" -Target "models\sd-vae-ft-mse"
 
 视频输出默认不叠加第三方角标；如需恢复上游 `LiveTalking` 角标，设 `LIVETALKING_WATERMARK=1`。
 
-### 3. 启动 150 语音服务（ASR/TTS）
+### 3. 150 生产语音服务（ASR/TTS）
 
-150 机的 ASR/TTS 只绑 `127.0.0.1`，本机先起 SSH 隧道：
+150 现网由 systemd/容器托管，正常不需要从本机起隧道：
 
-```bash
-ssh -N -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
-  -L 18800:127.0.0.1:18800 -L 18802:127.0.0.1:18802 kuntai
-```
+- 应用：`https://192.168.41.150:8010`（`kunyu-app.service`）
+- 渲染：`http://192.168.41.150:18830`（`musetalk-render.service`，卡 6）
+- TTS：`http://127.0.0.1:8002`（容器 `prod-tts`，Qwen3-TTS，默认 `zh_meet_f03`）
+- ASR：`http://127.0.0.1:18800`（SenseVoice CPU；主持链路 `HOST_ASR_BACKEND=kuntai`）
+- LLM：`http://127.0.0.1:18010/v1`（qwen4-35b）
 
-- ASR：`http://127.0.0.1:18800/asr`（sensevoice-int8）
-- TTS：`http://127.0.0.1:18802/tts/wav`（vits-melo-tts-zh_en，44.1 kHz WAV）
-- 可选环境变量：`HOST_ASR_BACKEND=kuntai`（默认）、`HOST_ASR_URL`、`KUNTAI_TTS_URL`、`KUNTAI_TTS_SID=0`、`KUNTAI_TTS_SPEED`（语速）
-- 隧道断开后主持听不到也说不了；重跑上面的 `ssh -N` 即可。
-
-**兜底**：150 的 `/healthz` 或合成失败时，TTS 自动切商汤 `seed-tts-2.0`（60 秒冷却后再试 150）；ASR 启动健康失败或运行中请求失败自动切商汤 VAD WebSocket。商汤也不可用时，TTS 第三层切 EdgeTTS（`KUNTAI_EDGE_VOICE`，默认 `zh-CN-YunxiaNeural`），ASR 第三层切本机 funasr `/api/asr`。`GET /api/host/status` 的 `asr_backend` / `tts_backend` 显示当前实际后端，主持页状态卡显示「语音：ASR 150 · TTS 150」，降级时标红。日志关键字 `[ASR] switched to SenseTime cloud ASR`、`[ASR] switched to local funasr ASR`、`[TTS] SenseTime fallback`、`[TTS] all fallbacks failed`。商汤 key 通过 `SENSETIME_KEY_DB` / `SENSETIME_KEY_ENV` 从加密库读取。
+**本机 4090 回退/开发**：如需从 Windows 连 150 的 ASR/TTS，可保留 SSH 隧道方式，但端口以现网 `.env` 为准（ASR `18800`、TTS `8002`）；`tts: kuntai` 是旧 `vits-melo` 回滚路径，不是当前默认。TTS 失败时仍会按 `.env` 配置回退商汤/EdgeTTS；`GET /api/host/status` 的 `asr_backend` / `tts_backend` 显示实际后端。商汤 key 通过 `SENSETIME_KEY_DB` / `SENSETIME_KEY_ENV` 从加密库读取。
 
 ### 4. 配置密钥与模型
 
 ```bash
 # 商汤 token plan 生产 key（/v1/audio/* 适配与回退用，不要把 key 写进仓库）
 set SENSETIME_API_KEY=...
-# 可选：Magpie 网关与模型
-set MAGPIE_BASE_URL=http://127.0.0.1:3425/v1
-set HOST_LLM_MODEL=npu/deepseek-v41-flash-1017-w4a8
+# 150 生产 LLM（OpenAI 兼容）
+set MAGPIE_BASE_URL=http://127.0.0.1:18010/v1
+set HOST_LLM_MODEL=qwen4-35b
+set LLM_DISABLE_THINKING=1
 ```
 
 如果沿用 fde_v2 的加密凭据库，则设置：

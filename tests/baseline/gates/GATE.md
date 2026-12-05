@@ -1,13 +1,13 @@
-# Optimization Gate — 20261205_151825
+# Optimization Gate — 20261205_v010_components
 
 - Status: **FAIL**
-- Generated: 2026-12-05T15:21:29.807461+00:00
-- Baseline: `/root/kunyu-app/tests/baseline/20261204_full_clean` (version `4b5b73afe762185611ee4ea890cef7710b84c948-150-merge-20261205`)
+- Generated: 2026-12-05T17:11:23.356930+00:00
+- Baseline: `/root/kunyu-app/tests/baseline/20261205_qwen4_full_clean` (version `v0.1.0`)
 - Components: asr, tts, llm, render
 - Reps: {'asr': 2, 'tts': 3, 'llm': 2, 'render': 3}
 - Targets: none
 - TTS profile: `prod_qwen`
-- Media: `/root/kunyu-app/meeting_host/gates/20261205_151825`
+- Media: `/root/kunyu-app/meeting_host/gates/20261205_v010_components`
 - Quality thresholds: `optimization/quality/thresholds.json` — PROPOSED — draft acceptance thresholds, NOT yet approved by the product owner. Derived on 2026-12-04 from existing artifacts (paired v_*/w_* MuseTalk-vs-Wav2Lip clips, production TTS bench, ASR 18800 baseline) and will be recalibrated once paired production-avatar candidates exist.
 
 ## External evidence
@@ -26,10 +26,10 @@
 | Component | Status | Checks |
 |---|---|---|
 | asr | PASS | 5 PASS / 0 WARN / 0 FAIL / 0 SKIP |
-| tts | FAIL | 3 PASS / 1 WARN / 2 FAIL / 0 SKIP |
-| llm | FAIL | 10 PASS / 0 WARN / 1 FAIL / 0 SKIP |
+| tts | FAIL | 5 PASS / 0 WARN / 1 FAIL / 0 SKIP |
+| llm | PASS | 11 PASS / 0 WARN / 0 FAIL / 0 SKIP |
 | render | PASS | 12 PASS / 0 WARN / 0 FAIL / 0 SKIP |
-| unit tests | PASS | 20 modules |
+| unit tests | PASS | 22 modules |
 
 ## Checks
 
@@ -37,7 +37,7 @@
 
 | Check | Measured | Threshold | Status | Notes |
 |---|---|---|---|---|
-| latency p50 (s) (`asr.latency_p50`) | 0.0770 | 0.0880 | PASS | baseline p50 * 1.15 |
+| latency p50 (s) (`asr.latency_p50`) | 0.0772 | 0.0880 | PASS | baseline p50 * 1.15 |
 | CER (strict) (`asr.cer`) | 0.0368 | 0.0468 | PASS | baseline CER + 0.01 |
 | segments 14/14 (`asr.segments`) | 14/14 | 14/14 | PASS | reported=14, successful=14, errored_reps=0 |
 | CER (semantic) (`asr.cer_semantic`) | 0.0000 | 0.0100 | PASS | thresholds.json: baseline semantic CER + 1pp (PROPOSED); invalid/missing thresholds fail closed |
@@ -47,19 +47,19 @@
 
 | Check | Measured | Threshold | Status | Notes |
 |---|---|---|---|---|
-| first_audio p50 (s) (`tts.first_audio_p50`) | 1.1082 | 1.1498 | PASS | baseline p50 * 1.10 |
-| prebuffer_ready p50 (s) (`tts.prebuffer_p50`) | 4.7588 | 4.7187 | FAIL | baseline p50 * 1.10 |
-| supply_ratio p50 (audio s / wall s) (`tts.supply_ratio_p50`) | 0.9000 | 0.8000 | PASS | min(0.80, baseline p50 * 0.95) |
-| max_chunk_gap p90 (s) (`tts.max_chunk_gap_p90`) | 3.0188 | 2.7050 | FAIL | baseline p90 * 1.20 |
+| first_audio p50 (s) (`tts.first_audio_p50`) | 0.9286 | 1.1498 | PASS | baseline p50 * 1.10 |
+| prebuffer_ready p50 (s) (`tts.prebuffer_p50`) | 3.5773 | 4.7187 | PASS | baseline p50 * 1.10 |
+| supply_ratio p50 (audio s / wall s) (`tts.supply_ratio_p50`) | 1.1310 | 0.8000 | PASS | min(0.80, baseline p50 * 0.95) |
+| max_chunk_gap p90 (s) (`tts.max_chunk_gap_p90`) | 1.6882 | 2.7050 | PASS | baseline p90 * 1.20 |
 | round-trip ASR CER (semantic) (`tts.roundtrip_cer`) | 0.0000 | 0.0130 | PASS | n=2; baseline source: optimization/quality/results/tts_bench_prod.json; baseline + 0.01 |
-| audio duration within ±15.0% (soft WARN) (`tts.duration`) | 0.1163 | 0.1500 | WARN | thresholds.json duration_delta_pct_max=0.15 (15.0%, PROPOSED); green <=5.0%, WARN <=15.0%, FAIL >15.0%; same-text c1 CV evidence: s02 15.5%, s01 14.1%, s05 13.4%; opening: 11.680s vs 12.240s (+4.6%); answer: 6.400s vs 7.040s (+9.1%); advance: 6.080s vs 6.880s (+11.6%); time_check: 3.040s vs 3.040s (+0.0%); closing: 6.240s vs 6.720s (+7.1%) |
+| audio duration within ±15.0% (soft WARN) (`tts.duration`) | 0.1628 | 0.1500 | FAIL | thresholds.json duration_delta_pct_max=0.15 (15.0%, PROPOSED); green <=5.0%, WARN <=15.0%, FAIL >15.0%; same-text c1 CV evidence: s02 15.5%, s01 14.1%, s05 13.4%; opening: 11.200s vs 12.240s (+8.5%); answer: 6.320s vs 7.040s (+10.2%); advance: 5.760s vs 6.880s (+16.3%); time_check: 3.040s vs 3.040s (+0.0%); closing: 6.240s vs 6.720s (+7.1%) |
 
 ### LLM
 
 | Check | Measured | Threshold | Status | Notes |
 |---|---|---|---|---|
-| TTFT p50 (s) (`llm.ttft_p50`) | 0.2264 | 0.1911 | FAIL | baseline p50 * 1.15 |
-| total p50 (s) (`llm.total_p50`) | 0.4132 | 0.5546 | PASS | baseline p50 * 1.15 |
+| TTFT p50 (s) (`llm.ttft_p50`) | 0.2114 | 0.3105 | PASS | baseline p50 * 1.15 |
+| total p50 (s) (`llm.total_p50`) | 0.4001 | 0.6325 | PASS | baseline p50 * 1.15 |
 | keywords[agenda] pass rate (`llm.keywords.agenda`) | 1.0000 | 1.0000 | PASS | keywords=['议程']; measured 2/2, baseline 2/2 |
 | keywords[citation] pass rate (`llm.keywords.citation`) | 1.0000 | 1.0000 | PASS | keywords=['周三']; measured 2/2, baseline 2/2 |
 | keywords[risk] pass rate (`llm.keywords.risk`) | 1.0000 | 1.0000 | PASS | keywords=['风险']; measured 2/2, baseline 2/2 |
@@ -74,7 +74,7 @@
 
 | Check | Measured | Threshold | Status | Notes |
 |---|---|---|---|---|
-| latency p50 (s) (`render.latency_p50`) | 1.5244 | 1.8680 | PASS | baseline p50 * 1.10 |
+| latency p50 (s) (`render.latency_p50`) | 1.5296 | 1.8680 | PASS | baseline p50 * 1.10 |
 | fps >= 24 (`render.fps`) | 25.0000 | 24 | PASS | fps per rep=[25.0, 25.0, 25.0] |
 | fps within ±0.01 of 25.0 (`render.fps_tolerance`) | 0.0000 | 0.0100 | PASS | thresholds.json fps_tolerance (PROPOSED) |
 | video duration within ±0.1s (`render.duration`) | 0.0000 | 0.1000 | PASS | thresholds.json duration_tolerance_s (PROPOSED); 4.0s vs 4.0s; 4.0s vs 4.0s; 4.0s vs 4.0s |
@@ -89,29 +89,31 @@
 
 ## Unit tests
 
-Command: `/root/kunyu-app/venv/bin/python -m unittest tests.test_brain_rules tests.test_tts_markdown_clean tests.test_tts_first_piece tests.test_tts_gap tests.test_omnitts_buffer tests.test_close_meeting_order tests.test_turn_detector tests.test_minutes_engine tests.test_brain_kb_wiring tests.test_meeting_id_isolation tests.test_host_agenda tests.test_brain_floor_integration tests.test_voice_failover tests.test_caption_static tests.test_speech_gate tests.test_speech_first tests.test_theme_static tests.test_voiceprint_js tests.test_voiceprint_static tests.optimization.test_optimization_gate`
+Command: `/root/kunyu-app/venv/bin/python -m unittest tests.test_brain_rules tests.test_tts_markdown_clean tests.test_tts_first_piece tests.test_tts_gap tests.test_omnitts_buffer tests.test_close_meeting_order tests.test_turn_detector tests.test_minutes_engine tests.test_brain_kb_wiring tests.test_meeting_id_isolation tests.test_host_agenda tests.test_brain_floor_integration tests.test_voice_failover tests.test_caption_static tests.test_speech_gate tests.test_speech_first tests.test_theme_static tests.test_voiceprint_js tests.test_voiceprint_static tests.test_voiceprint_store tests.test_voiceprint_host_client tests.optimization.test_optimization_gate`
 
 | Module | Status | Ran | Skipped | Time (s) | Note |
 |---|---|---|---|---|---|
-| tests.test_brain_rules | PASS | 14 | 0 | 1.18 |  |
+| tests.test_brain_rules | PASS | 15 | 0 | 1.19 |  |
 | tests.test_tts_markdown_clean | PASS | 12 | 0 | 0.07 |  |
-| tests.test_tts_first_piece | PASS | 5 | 0 | 2.36 |  |
+| tests.test_tts_first_piece | PASS | 5 | 0 | 2.34 |  |
 | tests.test_tts_gap | PASS | 7 | 0 | 3.27 |  |
-| tests.test_omnitts_buffer | PASS | 13 | 0 | 5.58 |  |
-| tests.test_close_meeting_order | PASS | 5 | 0 | 4.59 |  |
-| tests.test_turn_detector | PASS | 5 | 1 | 0.23 |  |
+| tests.test_omnitts_buffer | PASS | 13 | 0 | 5.36 |  |
+| tests.test_close_meeting_order | PASS | 5 | 0 | 4.57 |  |
+| tests.test_turn_detector | PASS | 5 | 1 | 0.19 |  |
 | tests.test_minutes_engine | PASS | 17 | 0 | 1.13 |  |
 | tests.test_brain_kb_wiring | PASS | 5 | 0 | 0.69 |  |
-| tests.test_meeting_id_isolation | PASS | 11 | 0 | 1.07 |  |
-| tests.test_host_agenda | PASS | 5 | 0 | 0.78 |  |
+| tests.test_meeting_id_isolation | PASS | 11 | 0 | 1.04 |  |
+| tests.test_host_agenda | PASS | 5 | 0 | 0.71 |  |
 | tests.test_brain_floor_integration | PASS | 16 | 0 | 1.02 |  |
-| tests.test_voice_failover | PASS | 10 | 0 | 1.11 |  |
+| tests.test_voice_failover | PASS | 10 | 0 | 1.04 |  |
 | tests.test_caption_static | PASS | 13 | 0 | 0.05 |  |
-| tests.test_speech_gate | PASS | 23 | 0 | 0.22 |  |
-| tests.test_speech_first | PASS | 7 | 0 | 0.68 |  |
+| tests.test_speech_gate | PASS | 23 | 0 | 0.23 |  |
+| tests.test_speech_first | PASS | 7 | 0 | 0.65 |  |
 | tests.test_theme_static | PASS | 3 | 0 | 0.05 |  |
 | tests.test_voiceprint_js | PASS | 3 | 0 | 0.10 |  |
 | tests.test_voiceprint_static | PASS | 4 | 0 | 0.05 |  |
+| tests.test_voiceprint_store | PASS | 5 | 0 | 0.30 |  |
+| tests.test_voiceprint_host_client | PASS | 1 | 0 | 1.63 |  |
 | tests.optimization.test_optimization_gate | PASS | 27 | 0 | 0.24 |  |
 
 ## Known test gaps
@@ -123,13 +125,11 @@ Command: `/root/kunyu-app/venv/bin/python -m unittest tests.test_brain_rules tes
 
 ## Failures
 
-- `tts.prebuffer_p50`: measured 4.7588 vs <= 4.71867 (baseline p50 * 1.10)
-- `tts.max_chunk_gap_p90`: measured 3.0188 vs <= 2.70504 (baseline p90 * 1.20)
-- `llm.ttft_p50`: measured 0.2264 vs <= 0.19112999999999997 (baseline p50 * 1.15)
+- `tts.duration`: measured 0.16279069767441862 vs <= 0.15 (thresholds.json duration_delta_pct_max=0.15 (15.0%, PROPOSED); green <=5.0%, WARN <=15.0%, FAIL >15.0%; same-text c1 CV evidence: s02 15.5%, s01 14.1%, s05 13.4%; opening: 11.200s vs 12.240s (+8.5%); answer: 6.320s vs 7.040s (+10.2%); advance: 5.760s vs 6.880s (+16.3%); time_check: 3.040s vs 3.040s (+0.0%); closing: 6.240s vs 6.720s (+7.1%))
 
 ## Evidence
 
-- Gate JSON: `/root/kunyu-app/tests/baseline/gates/20261205_151825.json`
-- Human report: `/root/kunyu-app/tests/baseline/gates/20261205_151825.GATE.md`
-- Media artifacts: `/root/kunyu-app/meeting_host/gates/20261205_151825`
+- Gate JSON: `/root/kunyu-app/tests/baseline/gates/20261205_v010_components.json`
+- Human report: `/root/kunyu-app/tests/baseline/gates/20261205_v010_components.GATE.md`
+- Media artifacts: `/root/kunyu-app/meeting_host/gates/20261205_v010_components`
 - Baseline E2E artifact: `meeting_host/baseline/20261204_full_clean/e2e`

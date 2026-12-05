@@ -252,9 +252,13 @@ NORMAL = {
     "running": False, "brain": None, "asr_error": None, "source_error": None,
     "error": None, "tts_error": None, "llm_error": None,
     "render_audio_only": False, "render_error": None,
+    # Banner is intentionally suppressed for a page that never joined a
+    # session; these cases test the connected/active-page path.
+    "sessionid": "sid-test",
 }
-TTS_ERR = dict(NORMAL, tts_error="主语音与兜底全部失败，未播出音频")
-AUDIO_ONLY = dict(NORMAL, render_audio_only=True)
+TTS_ERR = dict(NORMAL, brain={"state": "discussing"},
+               tts_error="主语音与兜底全部失败，未播出音频")
+AUDIO_ONLY = dict(NORMAL, brain={"state": "discussing"}, render_audio_only=True)
 
 
 class AbnormalBannerTest(unittest.TestCase):

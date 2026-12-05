@@ -6,7 +6,6 @@ import unittest
 
 import host.brain as brain
 
-
 class Phase1aConstantsTest(unittest.TestCase):
     def test_defaults_are_todays_behaviour(self):
         self.assertEqual(
@@ -47,7 +46,7 @@ class Phase1aConstantsTest(unittest.TestCase):
                              "END_CONFIRM_POLLS": 2})
 
     def test_module_constants_come_from_the_same_parser(self):
-        expected = brain.phase1a_constants(os.environ)
+        expected = brain.phase1a_constants(brain._ENV_AT_IMPORT)
         self.assertEqual(brain.TURN_GAP, expected["TURN_GAP"])
         self.assertEqual(brain.SETTLE_SECONDS, expected["SETTLE_SECONDS"])
         self.assertEqual(brain.POLL_INTERVAL_SECONDS,
@@ -56,7 +55,7 @@ class Phase1aConstantsTest(unittest.TestCase):
 
     def test_fixed_cache_hint_is_off_unless_enabled(self):
         # The /human payload stays legacy unless HOST_FIXED_CACHE is on.
-        expected = os.getenv("HOST_FIXED_CACHE", "0").strip().lower() not in (
+        expected = brain._ENV_AT_IMPORT.get("HOST_FIXED_CACHE", "0").strip().lower() not in (
             "", "0", "false", "off", "no",
         )
         self.assertEqual(brain.FIXED_CACHE_HINT, expected)
