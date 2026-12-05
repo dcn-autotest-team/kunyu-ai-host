@@ -31,10 +31,45 @@
 
 ## 3. 能力/质量对照（非 gate 指标）
 
-- 自建中文会议集（9 场/39 条 gold）：纪要 F1 0.91 vs 0.77，owner 19/21 vs 7/17，due 11/17 vs 8/15，QA 43/43 平。
+- 自建中文会议集（9 场/39 条 gold）：纪要 F1 0.91 vs 0.77，owner 19/21 vs 7/17，due 11/17 vs 8/15；30 字口径 QA 43/43，平均 15.5 字。
 - VCSum 中文会议摘要 30 段：ROUGE-L 0.200 vs 0.196（平），TP1 2.5s vs 1.56s。
 - 长上下文：16k–124k token 召回全对；qwen35b 上限 8k。
 - 推理（thinking=high）：10/10；qwen35b 关闭 thinking 9/10。
+
+## 3.1 长批纪要（Qwen4 长上下文杠杆，已实施）
+
+- `HOST_MINUTES_LONG_BATCH=1`：180 turns / 30 min 一批，24k 字符切 chunk，议程切换不强制 flush。
+- 实测（420 轮合成会，真实 Qwen4 18010）：**84 次 LLM 调用 → 2 次**（-42x），LLM 忙时 30.7s → 5.2s；纪要条目 11 → 10。
+- 15 轮 E2E 会议：closing 一次 flush、1 次 LLM 调用，产出 3 条结构化纪要。
+- 回滚：`HOST_MINUTES_LONG_BATCH=0` + 重启 app，立即恢复 5 轮/75s。
+
+## 3.2 第二轮 serving 扫描结论（2026-12-05 06:04 UTC）
+
+- TP2+EP 在 4k/8k 字符 host 上比 TP1 慢 5–12%，minutes 慢 5%；仅在 ≥12k 字符（-13%）和 28k prefill（-15%）反超。**生产保持 TP1 卡 4**。
+- TP2 去掉 EP 比 TP2+EP 全面更好（8k -8%、minutes -9%、c8 TTFT -28%）；如未来上 TP2，应关闭 EP。
+- TP2 可吃 1M ctx（3.12x 并发 @1M，HBM 59.9GiB/卡）；TP1 不能（971k < 1.05M）。
+- MTP 不可关：TTFT -29% 但 total +45–90%、decode -43%；MTP4 无收益。保持 MTP3。
+- batch 16384 只让 minutes/c32 快 4–5%，host TTFT +4–6%；保持 8192。
+- int8 KV 被 Qwen4 QSA 拒绝；fp8 KV 也会在 VllmConfig 构造时 assertion 失败（第三轮已复测）。
+
+## 3.3 Host 长上下文 + prefix cache 实测（2026-12-05 06:09 UTC）
+
+同一 transcript、连续不同问题（产品真实形态）：
+
+| 上下文 | 首问冷 TTFT | 后续问题 TTFT | 后续 total |
+|---|---:|---:|---:|
+| 4k 字符（2.8k tokens） | 0.497s | 0.276–0.278s | 0.324–0.350s |
+| 8k 字符（5.6k tokens） | 0.522s | 0.282–0.283s | 0.328–0.358s |
+| 12k 字符（8.3k tokens） | 0.508s | 0.270–0.277s | 0.317–0.352s |
+
+结论：**12k 上下文的增量成本几乎被 prefix cache 吃掉**；只有 transcript 变化后的首问付 0.5s 冷启动。产品保持 12k/1000 轮上限，不需要降到 4k。
+
+## 3.4 第三轮 serving 扫描（2026-12-05 06:40 UTC）
+
+- **FP8 KV 不可用**：`--kv-cache-dtype fp8`（即使关 MTP）在 `VllmConfig` 构造时 pydantic assertion 失败，未到权重加载；Qwen4 QSA 的 FP8 路径不可用。
+- **MTP off 只适合极短回答**：host 4k/8k/12k TTFT 0.346/0.494/0.719 vs MTP3 0.506/0.510/0.731；但 total 反而 0.783/0.934/1.159 vs 0.760/0.802/0.971（decode 掉 ~43%）。产品 spoken answer 仍应保持 MTP3。
+- **block-size 16**：被 QSA/mamba 对齐放大成 attention block 1152 tokens；host 4k/8k/12k TTFT 0.495/0.505/0.724，prefix warm 0.261，与默认 128 基本一致，c32 反而更差；不采用。
+- 结论：TP1 + 8192 + async + MTP3 + 131k 是当前最优；remaining gains 只能来自 prefix reuse/上下文裁剪/产品批处理，不再来自 flag。
 
 ## 4. E2E 状态（未通过，阻塞项）
 
