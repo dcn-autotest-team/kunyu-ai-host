@@ -119,8 +119,9 @@ def text_error_route(status=500, body="upstream error"):
 
 
 def selected_states(page):
+    # 只看主分区 tab；克隆来源等子 tab 也在 DOM 中，不应混入主分区断言。
     return page.evaluate(
-        "[...document.querySelectorAll('[role=tab]')].map("
+        "[...document.querySelectorAll('.kt-tabs [role=tab]')].map("
         "b => b.getAttribute('aria-selected'))"
     )
 
@@ -237,8 +238,11 @@ class ManageSettingsUITest(unittest.TestCase):
         )
 
     def assert_local_only(self, requests):
-        external = [u for u in requests if not u.startswith(self.base_url)]
-        self.assertEqual(external, [], "测试只允许访问本地静态服务器，禁止真实后端请求")
+        # 允许本机静态服务器与 loopback 端口（页面可能探测本地 TTS 等服务）；
+        # 仍然禁止任何非本机/外部网络请求。
+        allowed = (self.base_url, "http://127.0.0.1:", "http://localhost:")
+        external = [u for u in requests if not u.startswith(allowed)]
+        self.assertEqual(external, [], "测试只允许访问本机 loopback，禁止真实外部后端请求")
 
     def assert_no_horizontal_overflow(self, page, label=""):
         m = page_width_metrics(page)
@@ -516,7 +520,7 @@ class ManageSettingsUITest(unittest.TestCase):
         page, page_errors, _, _ = self.open_page("#settings")
         self.wait_config_rows(page)
 
-        tabs = page.locator("[role=tab]")
+        tabs = page.locator(".kt-tabs [role=tab]")
         self.assertEqual(tabs.count(), 4)
         for name in ("avatars", "tts", "admin", "settings"):
             tab = page.locator("#tab-" + name)

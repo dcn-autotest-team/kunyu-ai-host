@@ -6278,7 +6278,10 @@
 
         function captureServerOrigin() {
             try {
-                if (location.origin && location.origin !== 'null') return location.origin;
+                // 路径隔离代理注入的 base path：一键采集脚本必须带 /kunyu 前缀，否则回调 404。
+                const baseMeta = document.querySelector('meta[name="kunyu-base-path"]');
+                const basePath = (baseMeta && baseMeta.content) || '';
+                if (location.origin && location.origin !== 'null') return location.origin + basePath;
             } catch (e) { /* file:// 等场景回落到 150 主部署 */ }
             return 'https://192.168.41.150:8010';
         }
