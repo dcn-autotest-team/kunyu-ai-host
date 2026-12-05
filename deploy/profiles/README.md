@@ -60,7 +60,7 @@ sudo scripts/install-tts-c2w.sh --uninstall
 ## 会议中硬禁用
 
 - 后端 `POST /api/admin/profiles/switch`：真实切换前检查 `runner.status()`；会议 `discussing/closing` 或 `running=true` 时返回 **409**，不会启动任务。
-- 设置页每 **8 秒** 同时拉 `/api/admin/profiles` 和 `/api/host/status`；会议中切换按钮变灰、显示“会议中禁止切换”，只保留只读预览。
+- 设置页每 **3 秒** 同时拉 `/api/admin/profiles` 和 `/api/host/status`；会议中切换按钮变灰、显示“会议中禁止切换”，只保留只读预览。查询不到会议状态时按“无法确认”禁用（fail-closed），不会放行。
 - CLI `switch-profile.sh` 真实切换/回滚前也检查 `/api/host/status`，会议中直接退出；`--force` 只给人工确认无会议后的维护场景，网页不会使用。
 - c2w 预热可能几分钟：预热完成后、写配置前、写配置后重启前各再检查一次；一旦进入会议，脚本停止预热服务并还原备份，不会带着新配置重启。
 
@@ -72,6 +72,8 @@ sudo scripts/install-tts-c2w.sh --uninstall
 - `systemctl start kunyu-tts-c2w`：171s ready，health 200，voice seed 成功；
   `systemctl stop`：容器删除、18817 释放、卡 3 `No process in device`。
 - 正式 unit 入口 `KT_TRACE=0 + KT_STREAM=1`：40/40 请求，gap p50 1.12s / p90 1.14s，TTFB 0.772s。
+- 会议门禁（临时 root/fake status/systemctl，不碰 8010）：初始 busy / 写前 busy / 写后 busy 均不改配置；写后 busy 会还原并删除 `.active_profile`；c2w 预热后 busy 会 stop 预热服务。坏 JSON/无 `running` 按“无法确认”拒绝。
+- UI（Playwright + 假接口）：idle 可切；busy/unknown/API unknown 两种来源都禁用；会议开始后 3 秒内按钮自动变灰；无 JS 报错。
 
 ## 注意
 

@@ -96,6 +96,10 @@ def json_route(payload, status=200):
     return handler
 
 
+def manage_html():
+    return (WEB_DIR / "manage.html").read_text(encoding="utf-8")
+
+
 def text_error_route(status=500, body="boom"):
     def handler(route):
         route.fulfill(status=status, content_type="text/plain", body=body)
@@ -139,15 +143,17 @@ class ManagePageTest(unittest.TestCase):
         page.goto(self.base_url + path, wait_until="load", timeout=20000)
         return context, page, errors, console_errors
 
-    def manage_routes(self, avatars=None, config=None, sessions=None, minutes=None):
+    def manage_routes(self, avatars=None, config=None, sessions=None, minutes=None, voices=None):
         routes = [
             ("**/api/avatar", json_route(avatars or AVATARS)),
             ("**/api/avatar/tasks", json_route(TASKS)),
             ("**/api/admin/config", json_route(config or CONFIG)),
             ("**/api/admin/sessions", json_route(sessions or SESSIONS)),
+            ("**/api/admin/metrics/history*", json_route({"code": 0, "data": {"history": []}})),
             ("**/api/admin/metrics*", json_route(METRICS)),
+            ("**/api/admin/profiles", json_route({"code": 0, "data": {"profiles": [], "active": None, "token": "test-token"}})),
             ("**/api/host/status", json_route(HOST_STATUS)),
-            ("**/v1/audio/voices", json_route(VOICES)),
+            ("**/v1/audio/voices", json_route(voices or VOICES)),
         ]
         routes.append(("**/api/host/minutes", minutes or (lambda route: route.fulfill(
             status=200, content_type="text/markdown", body=MINUTES_MD))))
@@ -183,13 +189,24 @@ class ManagePageTest(unittest.TestCase):
             "document.getElementById('serverStatusText').textContent === '已连接'",
             timeout=5000,
         )
-        self.assertEqual(page.locator(".voice-table tbody tr").count(), 4)
-        self.assertEqual(page.inner_text("#voiceCount").strip(), "4 个语音")
+        self.assertEqual(page.locator(".voice-row").count(), 4)
+        self.assertEqual(page.inner_text("#voiceCount").strip(), "4 个音色")
+        self.assertIn("显示 4 / 4", page.inner_text("#voiceFilterSummary"))
 
         # 带 &/引号的语音名也要能正确选中（onclick 参数已编码）
-        special_row = page.locator(".voice-table tbody tr", has_text="v&'q")
-        special_row.locator("button[title='选用此语音']").click()
+        special_row = page.locator(".voice-row", has_text="v&'q")
+        special_row.locator("button[title='选用此音色']").click()
         self.assertEqual(page.input_value("#synthVoice"), "v&'q")
+
+        # 搜索 / 筛选 / 选中摘要
+        page.fill("#voiceSearch", "clone")
+        self.assertEqual(page.locator(".voice-row:visible").count(), 1)
+        page.fill("#voiceSearch", "")
+        page.click('[data-filter="clone"]')
+        self.assertEqual(page.locator(".voice-row:visible").count(), 1)
+        page.locator(".voice-row:visible").first.locator("button[title='选用此音色']").click()
+        self.assertIn("clone_1", page.inner_text("#selectedVoiceCard"))
+        page.click('[data-filter="all"]')
 
         # 管理后台 Tab
         page.click("#tab-admin")
@@ -209,6 +226,43 @@ class ManagePageTest(unittest.TestCase):
         self.assertIn("数字人模型", page.inner_text("#configTable"))
         self.assertIn("版本 / 构建", page.inner_text("#configTable"))
 
+        self.assertEqual(page_errors, [])
+        self.assertEqual(console_errors, [])
+        context.close()
+
+    def test_tts_voice_library_redesign(self):
+        curated = {
+            "voices": ["voice_a", "zh_fleurs_f01"],
+            "uploaded_voices": [
+                {"name": "zh_fleurs_f01", "consent": "consent_seed_fleurs_1",
+                 "speaker_description": "FLEURS 女声 01 · 清亮", "ref_text": "起初，他被送往医院。"},
+                {"name": "zh_meet_m01", "consent": "consent_seed_aishell_1",
+                 "speaker_description": "会议实录男声 01 · 清朗", "ref_text": "然后的话您可以对外租出去。"},
+                {"name": "clone_x", "consent": "consent_user_1",
+                 "speaker_description": "我的克隆女声"},
+            ],
+        }
+        context, page, page_errors, console_errors = self.open_page(
+            "/manage.html", self.manage_routes(voices=curated))
+        page.click("#tab-tts")
+        page.wait_for_selector(".voice-row", timeout=10000)
+        self.assertEqual(page.locator(".voice-row").count(), 4)
+        self.assertEqual(page.inner_text("#voiceCount").strip(), "4 个音色")
+        self.assertEqual(page.locator('.voice-row[data-kind="curated"]').count(), 2)
+        self.assertEqual(page.locator('.voice-row[data-kind="clone"]').count(), 1)
+        self.assertTrue(page.locator(".tts-tag.is-curated").first.is_visible())
+        page.click('[data-filter="curated"]')
+        # 精选筛选同时包含真实精选音色与服务端固定音色（voice_a）
+        self.assertEqual(page.locator(".voice-row:visible").count(), 3)
+        page.click('[data-filter="clone"]')
+        self.assertEqual(page.locator(".voice-row:visible").count(), 1)
+        page.click('[data-filter="all"]')
+        self.assertTrue(page.is_visible("#voiceSearch"))
+        self.assertTrue(page.is_visible("#selectedVoiceCard"))
+        # 关键修复：不再使用字体里不存在的 bi-floppy；保存按钮有图标 + 文案
+        self.assertNotIn('bi-floppy', manage_html())
+        self.assertIn("bi-save", manage_html())
+        self.assertIn("escapeHtml(uploadedName)", manage_html())
         self.assertEqual(page_errors, [])
         self.assertEqual(console_errors, [])
         context.close()

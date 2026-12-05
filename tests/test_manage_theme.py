@@ -104,6 +104,8 @@ class ManageThemeTest(unittest.TestCase):
             lambda m: console_errors.append(m.text) if m.type == "error" else None,
         )
         page.route("**/api/admin/config", json_route(CONFIG))
+        page.route("**/api/admin/metrics/history*", json_route({"code": 0, "data": {"history": []}}))
+        page.route("**/api/admin/profiles", json_route({"code": 0, "data": {"profiles": [], "active": None, "token": "test-token"}}))
         page.route("**/api/host/status", json_route(STATUS))
         page.route("**/VERSION", text_route(VERSION_TEXT))
         return context, page, errors, console_errors
