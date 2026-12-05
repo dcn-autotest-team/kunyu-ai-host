@@ -44,6 +44,11 @@
 - 可做的是感知 10x：事件包 `qa.faq` 纳入预缓存，`template_prebuild --event-pack <pack> --faq-only --build`，命中约 0.2s，对比 live 5.4s 是 20x+。
 - 若坚持字面 10x，需要换小模型/加卡；当前卡 4/5 没有可用余量。详见 `QWEN4-10X-ASSESSMENT.md`。
 
+## 上游 qwen4 线索
+
+- vllm-ascend #24691 是 Qwen4 部署教程（A3 推荐 TP2/block1024/MTP3/V2），#24749 警告 v0.32.0rc1 的 TP1 会崩；#23576/#23997/#24730 是未进当前镜像的 QSA/GBSA/INT8 KV 优化。
+- 当前镜像 TP1 可用，不能盲目升级；MTP2 已在生产验证，gate `20261205_123752` PASS。
+
 ## 还没做
 
 - Windows 源码仓不可达，候选补丁尚未合并/提交；`sync-150` 绝不能现在跑。
@@ -56,7 +61,7 @@
 ```text
 /root/kunyu-experience-20261205.kq0xZL/       # 参考、候选、测试、报告
 /root/kunyu-backups-20261205-experience-refactor.tar.gz
-  sha256 e11f710b17c3a08d837279eb33a9f7d93c21e38dd50654c964f30bdd9263ea04
+  sha256 1b177ff10ef9ad8ec2f0be7d8ccb8adbf19384a2e53d8b57b18f9e55e3415f2a
 ```
 
 包内 `candidate-changes.patch`（8 文件，651 行）只以 150 快照为基线；合并 Windows 仓库时按同一锚点复核。
