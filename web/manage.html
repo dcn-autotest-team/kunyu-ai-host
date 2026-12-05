@@ -588,16 +588,253 @@
             font-size: 12px; font-variant-numeric: tabular-nums;
         }
 
-        .tts-clone-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
-        .tts-clone-grid .span-2 { grid-column: 1 / -1; }
-        @media (max-width: 640px) { .tts-clone-grid { grid-template-columns: minmax(0, 1fr); } .tts-clone-grid .span-2 { grid-column: auto; } }
-        .tts-drop {
-            display: flex; align-items: center; gap: 10px;
-            padding: 10px 12px; border: 1px dashed var(--line, #E4E4E7); border-radius: 10px;
-            background: var(--surface-2, #FAFAFA); min-height: 46px;
+        /* ── 声音克隆工作台 ─────────────────────────────────── */
+        .clone-stepper { display: flex; align-items: center; gap: 9px; margin-bottom: 16px; }
+        .clone-stepper-item { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-3, #71717A); white-space: nowrap; }
+        .clone-stepper-item .n {
+            width: 20px; height: 20px; flex: none; border-radius: 50%;
+            display: inline-grid; place-items: center; border: 1px solid var(--border, #E4E4E7);
+            background: var(--surface-2, #FAFAFA); color: var(--text-3, #71717A);
+            font-size: 10.5px; font-weight: 700;
         }
-        .tts-drop > .bi { font-size: 18px; color: var(--red, #D7001B); flex: none; }
-        .tts-drop input[type="file"] { flex: 1; min-width: 0; font-size: 12px; }
+        .clone-stepper-item.is-active { color: var(--text-1, #18181B); font-weight: 650; }
+        .clone-stepper-item.is-active .n { background: var(--red-fill, #D7001B); border-color: var(--red-fill, #D7001B); color: var(--on-red, #FFFFFF); }
+        .clone-stepper-item.is-done { color: var(--text-2, #3F3F46); }
+        .clone-stepper-item.is-done .n { background: var(--red-soft, #FEF2F2); border-color: var(--red-soft-border, #F0C9CD); color: var(--red-ink, #B00016); }
+        .clone-stepper-line { flex: 1 1 24px; height: 1px; min-width: 8px; background: var(--border, #E4E4E7); }
+
+        .clone-step { padding: 16px 0; border-top: 1px solid var(--border-2, #F0F0F1); }
+        .clone-step:first-of-type { padding-top: 0; border-top: 0; }
+        .clone-step-head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
+        .clone-step-num {
+            width: 22px; height: 22px; flex: none; border-radius: 7px;
+            display: inline-grid; place-items: center;
+            background: var(--surface-3, #F4F4F5); color: var(--text-2, #3F3F46);
+            font-size: 11.5px; font-weight: 700;
+        }
+        .clone-step-copy strong { display: block; font-size: 13px; font-weight: 650; line-height: 1.35; color: var(--text-1, #18181B); }
+        .clone-step-copy small { display: block; margin-top: 1px; font-size: 11.5px; color: var(--text-3, #71717A); line-height: 1.5; }
+        .clone-asr-state { margin-left: auto; align-self: center; font-size: 11px; color: var(--text-3, #71717A); white-space: nowrap; }
+        .clone-asr-state.is-busy { color: var(--red-ink, #B00016); }
+        .clone-asr-state.is-ok { color: var(--text-2, #3F3F46); }
+        .clone-asr-state.is-error { color: var(--warn, #B45309); }
+
+        .clone-source-switch {
+            display: inline-flex; gap: 3px; padding: 3px; margin-bottom: 10px;
+            background: var(--surface-3, #F4F4F5); border-radius: 9px;
+        }
+        .clone-source-tab {
+            display: inline-flex; align-items: center; gap: 5px;
+            min-height: 28px; padding: 4px 12px; border: 0; border-radius: 7px;
+            background: transparent; color: var(--text-3, #71717A);
+            font-size: 12px; font-weight: 600; cursor: pointer;
+            transition: background .15s ease, color .15s ease;
+        }
+        .clone-source-tab[aria-selected="true"] { background: var(--surface-solid, #FFFFFF); color: var(--text-1, #18181B); box-shadow: 0 1px 2px rgba(24, 24, 27, .08); }
+        .clone-source-tab:hover { color: var(--red-ink, #B00016); }
+        .clone-source-tab:focus-visible { outline: 2px solid var(--focus-ring, rgba(215, 0, 27, .16)); outline-offset: 2px; }
+
+        .clone-drop {
+            display: flex; align-items: center; justify-content: center; gap: 12px;
+            min-height: 92px; padding: 18px; border: 1.5px dashed var(--border, #E4E4E7);
+            border-radius: 12px; background: var(--surface-2, #FAFAFA); cursor: pointer;
+            text-align: left; transition: border-color .15s ease, background .15s ease, box-shadow .15s ease;
+        }
+        .clone-drop:hover, .clone-drop.is-dragover {
+            border-color: var(--red-ink, #B00016); background: var(--red-soft, #FEF2F2);
+            box-shadow: inset 0 0 0 1px var(--red-soft-border, #F0C9CD);
+        }
+        .clone-drop:focus-visible { outline: 2px solid var(--focus-ring, rgba(215, 0, 27, .16)); outline-offset: 2px; }
+        .clone-drop-icon {
+            width: 42px; height: 42px; flex: none; border-radius: 12px;
+            display: inline-grid; place-items: center;
+            background: var(--surface-solid, #FFFFFF); border: 1px solid var(--border, #E4E4E7);
+            color: var(--red-ink, #B00016); font-size: 19px;
+        }
+        .clone-drop-copy { min-width: 0; }
+        .clone-drop-copy strong { display: block; font-size: 13px; font-weight: 650; color: var(--text-1, #18181B); }
+        .clone-drop-copy small { display: block; margin-top: 3px; font-size: 11.5px; color: var(--text-3, #71717A); }
+
+        .clone-sample {
+            display: flex; align-items: flex-start; gap: 11px;
+            margin-top: 10px; padding: 12px; border: 1px solid var(--border, #E4E4E7);
+            border-radius: 12px; background: var(--surface, #FFFFFF);
+        }
+        .clone-sample-play {
+            width: 38px; height: 38px; flex: none; border: 0; border-radius: 50%;
+            display: inline-grid; place-items: center;
+            background: var(--red-fill, #D7001B); color: var(--on-red, #FFFFFF);
+            font-size: 17px; cursor: pointer;
+            transition: background .15s ease, transform .1s ease;
+        }
+        .clone-sample-play:hover { background: var(--red-fill-hover, #B00016); }
+        .clone-sample-play:disabled { opacity: .45; cursor: not-allowed; }
+        .clone-sample-play:focus-visible { outline: 2px solid var(--focus-ring, rgba(215, 0, 27, .16)); outline-offset: 2px; }
+        .clone-sample-body { flex: 1 1 auto; min-width: 0; }
+        .clone-sample-title { display: flex; align-items: center; gap: 7px; min-width: 0; }
+        .clone-sample-title strong {
+            max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+            font-size: 12.5px; font-weight: 650; color: var(--text-1, #18181B);
+        }
+        .clone-sample-badge {
+            flex: none; padding: 1px 7px; border-radius: 999px;
+            border: 1px solid var(--border, #E4E4E7); background: var(--surface-3, #F4F4F5);
+            color: var(--text-3, #71717A); font-size: 10.5px; font-weight: 600;
+        }
+        .clone-sample-badge.is-ok { border-color: var(--red-soft-border, #F0C9CD); background: var(--red-soft, #FEF2F2); color: var(--red-ink, #B00016); }
+        .clone-wave { display: block; width: 100%; height: 42px; margin: 5px 0 2px; }
+        .clone-sample-meta { font-size: 11px; color: var(--text-3, #71717A); line-height: 1.5; }
+        .clone-sample-remove {
+            width: 28px; height: 28px; flex: none; border: 1px solid transparent; border-radius: 7px;
+            background: transparent; color: var(--text-3, #71717A); cursor: pointer;
+        }
+        .clone-sample-remove:hover { border-color: var(--red-soft-border); background: var(--red-soft); color: var(--red-ink); }
+        .clone-sample-remove:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+        .clone-analysis { margin-top: 10px; padding: 11px 12px; border: 1px solid var(--border-2, #F0F0F1); border-radius: 10px; background: var(--surface-2, #FAFAFA); }
+        .clone-checks { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 9px; }
+        .clone-check {
+            display: inline-flex; align-items: center; gap: 5px;
+            min-height: 24px; padding: 2px 8px; border-radius: 999px;
+            border: 1px solid var(--border, #E4E4E7); background: var(--surface, #FFFFFF);
+            color: var(--text-2, #3F3F46); font-size: 11px; line-height: 1.5;
+        }
+        .clone-check > .bi { font-size: 11px; }
+        .clone-check.is-ok { border-color: #BBF7D0; background: #F0FDF4; color: #166534; }
+        .clone-check.is-warn { border-color: #FDE68A; background: #FFFBEB; color: #92400E; }
+        .clone-check.is-error { border-color: #FECACA; background: #FEF2F2; color: #B00016; }
+        .clone-trim { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin: 0; font-size: 11.5px; color: var(--text-2, #3F3F46); cursor: pointer; }
+        .clone-trim input { width: 14px; height: 14px; margin: 0; accent-color: var(--red-fill, #D7001B); }
+        .clone-trim small { font-size: 11px; color: var(--text-3, #71717A); }
+        .clone-inline-error {
+            margin-top: 8px; padding: 8px 10px; border-radius: 8px;
+            border: 1px solid #FECACA; background: #FEF2F2; color: #B00016;
+            font-size: 11.5px; line-height: 1.55;
+        }
+
+        .clone-textarea-foot { display: flex; align-items: center; gap: 8px; margin-top: 7px; }
+        .clone-textmatch { flex: 1 1 auto; min-width: 0; font-size: 11px; color: var(--text-3, #71717A); line-height: 1.5; }
+        .clone-textmatch.is-ok { color: var(--text-2, #3F3F46); }
+        .clone-textmatch.is-warn { color: var(--warn, #B45309); }
+        .clone-mini-btn {
+            display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+            min-height: 30px; padding: 4px 10px; border-radius: 7px;
+            border: 1px solid var(--border, #E4E4E7); background: var(--surface, #FFFFFF);
+            color: var(--text-2, #3F3F46); font-size: 11.5px; font-weight: 600;
+            cursor: pointer; white-space: nowrap;
+            transition: border-color .15s ease, color .15s ease, background .15s ease;
+        }
+        .clone-mini-btn:hover { border-color: var(--red-soft-border, #F0C9CD); background: var(--red-soft, #FEF2F2); color: var(--red-ink, #B00016); }
+        .clone-mini-btn:disabled { opacity: .5; cursor: not-allowed; }
+        .clone-mini-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+        .clone-mini-btn.is-busy { pointer-events: none; opacity: .7; }
+
+        .clone-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+        .clone-field { min-width: 0; }
+        .clone-optional { margin-left: 3px; color: var(--text-4, #A1A1AA); font-size: 11px; font-weight: 400; }
+        .clone-name-row { display: flex; gap: 6px; }
+        .clone-name-row .form-control { min-width: 0; }
+        .clone-name-refresh { flex: none; width: 32px; min-height: 31px; padding: 0; }
+        .clone-field-error { margin-top: 4px; font-size: 11px; line-height: 1.45; color: var(--red-ink, #B00016); }
+        .clone-field-error.is-warn { color: var(--warn, #B45309); }
+        .clone-chips { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 7px; }
+        .clone-chip {
+            min-height: 24px; padding: 2px 9px; border-radius: 999px;
+            border: 1px dashed var(--border, #E4E4E7); background: transparent;
+            color: var(--text-3, #71717A); font-size: 11px; cursor: pointer;
+            transition: border-color .15s ease, color .15s ease, background .15s ease;
+        }
+        .clone-chip:hover { border-color: var(--red-ink, #B00016); color: var(--red-ink, #B00016); }
+        .clone-chip.is-active { border-style: solid; border-color: var(--red-soft-border, #F0C9CD); background: var(--red-soft, #FEF2F2); color: var(--red-ink, #B00016); font-weight: 600; }
+        .clone-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+        .clone-consent {
+            display: flex; align-items: flex-start; gap: 10px;
+            margin-top: 14px; padding: 12px; border: 1px solid var(--border, #E4E4E7);
+            border-radius: 10px; background: var(--surface-2, #FAFAFA); cursor: pointer;
+            transition: border-color .15s ease, background .15s ease;
+        }
+        .clone-consent.is-checked { border-color: var(--red-soft-border, #F0C9CD); background: var(--red-soft, #FEF2F2); }
+        .clone-consent input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+        .clone-consent-check {
+            width: 18px; height: 18px; flex: none; margin-top: 1px; border-radius: 5px;
+            display: inline-grid; place-items: center;
+            border: 1.5px solid var(--border, #E4E4E7); background: var(--surface-solid, #FFFFFF);
+            color: transparent; font-size: 11px;
+            transition: background .15s ease, border-color .15s ease, color .15s ease;
+        }
+        .clone-consent input:checked + .clone-consent-check { background: var(--red-fill, #D7001B); border-color: var(--red-fill, #D7001B); color: var(--on-red, #FFFFFF); }
+        .clone-consent input:focus-visible + .clone-consent-check { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+        .clone-consent-copy { min-width: 0; }
+        .clone-consent-copy strong { display: block; font-size: 12.5px; font-weight: 650; color: var(--text-1, #18181B); }
+        .clone-consent-copy small { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.55; color: var(--text-3, #71717A); }
+
+        .clone-submit { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border-2, #F0F0F1); }
+        .clone-submit .btn-primary-custom { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
+        .clone-submit-hint { font-size: 11.5px; color: var(--text-3, #71717A); line-height: 1.5; }
+        .clone-submit-hint.is-ready { color: var(--text-2, #3F3F46); }
+
+        .clone-record-box { padding: 14px; border: 1px solid var(--border, #E4E4E7); border-radius: 12px; background: var(--surface-2, #FAFAFA); }
+        .clone-record-box.is-recording { border-color: var(--red-soft-border, #F0C9CD); background: var(--red-soft, #FEF2F2); }
+        .clone-record-main { display: flex; align-items: center; gap: 12px; }
+        .clone-rec-btn {
+            width: 46px; height: 46px; flex: none; border: 0; border-radius: 50%;
+            display: inline-grid; place-items: center; cursor: pointer;
+            background: var(--red-fill, #D7001B); color: var(--on-red, #FFFFFF);
+            font-size: 20px; box-shadow: 0 0 0 4px var(--red-soft, #FEF2F2);
+        }
+        .clone-record-box.is-recording .clone-rec-btn { background: var(--text-1, #18181B); animation: clone-rec-pulse 1.2s ease-in-out infinite; }
+        @keyframes clone-rec-pulse { 0%, 100% { box-shadow: 0 0 0 4px var(--red-soft); } 50% { box-shadow: 0 0 0 9px rgba(215, 0, 27, .04); } }
+        .clone-rec-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+        .clone-record-copy { min-width: 0; }
+        .clone-record-time { font-size: 15px; font-weight: 700; color: var(--text-1, #18181B); font-variant-numeric: tabular-nums; }
+        .clone-record-time span { font-size: 11px; font-weight: 400; color: var(--text-3, #71717A); }
+        .clone-record-hint { margin-top: 1px; font-size: 11.5px; color: var(--text-3, #71717A); }
+        .clone-record-status { margin-top: 2px; font-size: 11px; color: var(--red-ink, #B00016); }
+        .clone-record-meter { display: flex; align-items: center; gap: 2px; height: 30px; margin: 10px 0; overflow: hidden; }
+        .clone-record-meter span { flex: 1 1 0; min-width: 2px; height: 2px; border-radius: 2px; background: var(--red-fill, #D7001B); opacity: .72; transition: height .08s linear; }
+        .clone-record-prompt {
+            display: flex; align-items: center; gap: 8px;
+            padding: 8px 10px; border: 1px dashed var(--border, #E4E4E7);
+            border-radius: 8px; background: var(--surface, #FFFFFF); font-size: 11.5px;
+        }
+        .clone-record-prompt > span { flex: none; color: var(--text-3, #71717A); }
+        .clone-record-prompt strong { min-width: 0; flex: 1 1 auto; font-weight: 500; color: var(--text-2, #3F3F46); }
+        .clone-prompt-refresh { margin-left: auto; flex: none; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--text-3, #71717A); cursor: pointer; }
+        .clone-prompt-refresh:hover { background: var(--surface-3, #F4F4F5); color: var(--red-ink, #B00016); }
+
+        .clone-success { padding: 16px; border: 1px solid var(--ok-border); border-radius: 12px; background: var(--ok-bg); }
+        .clone-success-head { display: flex; align-items: flex-start; gap: 10px; }
+        .clone-success-icon {
+            width: 32px; height: 32px; flex: none; border-radius: 50%;
+            display: inline-grid; place-items: center;
+            background: var(--red-fill, #D7001B); color: var(--on-red, #FFFFFF);
+            font-size: 17px;
+        }
+        .clone-success-copy { min-width: 0; flex: 1 1 auto; }
+        .clone-success-copy strong { display: block; font-size: 13.5px; font-weight: 650; color: var(--text-1, #18181B); word-break: break-all; }
+        .clone-success-copy small { display: block; margin-top: 2px; font-size: 11.5px; color: var(--text-3, #71717A); }
+        .clone-success-reset {
+            flex: none; display: inline-flex; align-items: center; gap: 3px;
+            min-height: 28px; padding: 3px 9px; border: 1px solid var(--border, #E4E4E7);
+            border-radius: 7px; background: var(--surface, #FFFFFF); color: var(--text-2, #3F3F46);
+            font-size: 11px; font-weight: 600; cursor: pointer;
+        }
+        .clone-success-reset:hover { border-color: var(--red-soft-border, #F0C9CD); background: var(--red-soft); color: var(--red-ink); }
+        .clone-preview-box { margin-top: 14px; padding: 12px; border: 1px solid var(--border-2, #F0F0F1); border-radius: 10px; background: var(--surface, #FFFFFF); }
+        .clone-preview-row { display: flex; gap: 8px; }
+        .clone-preview-row .form-control { min-width: 0; }
+        .clone-preview-row .btn { flex: none; display: inline-flex; align-items: center; gap: 4px; }
+        .clone-preview-status { margin-top: 8px; font-size: 11.5px; line-height: 1.55; color: var(--text-3, #71717A); }
+        .clone-preview-status.is-ok { color: var(--text-2, #3F3F46); }
+        .clone-preview-status.is-error { color: var(--red-ink, #B00016); }
+        .clone-preview-audio { display: block; width: 100%; margin-top: 10px; border-radius: 8px; }
+        .clone-success-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+        .clone-success-actions .btn-primary-custom,
+        .clone-success-actions .btn-outline-custom { display: inline-flex; align-items: center; gap: 5px; text-decoration: none; }
+        .clone-success-hint { margin-top: 10px; font-size: 11px; line-height: 1.55; color: var(--text-3, #71717A); }
+        .clone-success-hint code { padding: 1px 5px; border-radius: 4px; background: var(--surface-3, #F4F4F5); color: var(--text-2, #3F3F46); font-size: 10.5px; }
+
         .tts-clone-note {
             margin-bottom: 14px; padding: 9px 12px; border-radius: 9px;
             background: var(--surface-2, #FAFAFA); border: 1px solid var(--line-soft, #F1F1F3);
@@ -609,18 +846,16 @@
         }
         .tts-clone-disabled strong { display: block; font-size: 12.5px; margin-bottom: 2px; }
 
-        .clone-result {
-            display: flex; align-items: flex-start; gap: 10px;
-            margin-top: 14px; padding: 12px 14px;
-            background: var(--ok-bg); border: 1px solid var(--ok-border);
-            border-radius: 10px; color: var(--ok-ink);
-            font-size: 12.5px; line-height: 1.65;
+        @media (max-width: 720px) {
+            .clone-stepper { gap: 6px; }
+            .clone-stepper-item span:not(.n) { display: none; }
+            .clone-fields { grid-template-columns: minmax(0, 1fr); }
+            .clone-drop { min-height: 78px; padding: 14px; }
+            .clone-preview-row { flex-wrap: wrap; }
+            .clone-preview-row .btn { flex: 0 0 auto; }
+            .clone-success-reset { padding: 3px 7px; font-size: 10.5px; }
+            .clone-success-reset span { display: none; }
         }
-        .clone-result > .bi { flex: none; margin-top: 1px; font-size: 16px; color: var(--ok-ink); }
-        .clone-result strong { font-weight: 650; }
-        .clone-result .clone-result-hint { color: var(--text-3, #71717A); margin-top: 2px; }
-        .clone-result code { padding: 1px 5px; border-radius: 4px; background: var(--surface-3, #F4F4F5); color: var(--text-2, #3F3F46); font-size: 11px; }
-        .clone-result a { color: var(--red-ink, #B00016); font-weight: 600; text-decoration: underline; }
 
         .audio-preview { width: 100%; margin-top: 12px; border-radius: 8px; }
         .playing-indicator { display: none; align-items: center; gap: 2px; margin-left: 8px; }
@@ -1884,10 +2119,6 @@
         html[data-theme] .tts-advanced { border-top-color: var(--border) !important; }
         html[data-theme] .tts-advanced > summary { color: var(--text-2) !important; }
         html[data-theme] .tts-advanced > summary .summary-hint { color: var(--text-3) !important; }
-        html[data-theme] .tts-drop {
-            background: var(--surface-2) !important;
-            border-color: var(--border) !important;
-        }
         html[data-theme] .tts-clone-note {
             background: var(--surface-2) !important;
             border-color: var(--border-2) !important;
@@ -1898,6 +2129,31 @@
             border-color: var(--warn-border) !important;
             color: var(--warn-ink) !important;
         }
+        html[data-theme="dark"] .clone-check.is-ok {
+            background: rgba(34, 197, 94, .12) !important;
+            border-color: rgba(34, 197, 94, .30) !important;
+            color: #86EFAC !important;
+        }
+        html[data-theme="dark"] .clone-check.is-warn {
+            background: rgba(245, 158, 11, .13) !important;
+            border-color: rgba(251, 191, 36, .30) !important;
+            color: #FCD34D !important;
+        }
+        html[data-theme="dark"] .clone-check.is-error {
+            background: rgba(215, 0, 27, .18) !important;
+            border-color: rgba(255, 107, 120, .32) !important;
+            color: #FF9AA3 !important;
+        }
+        html[data-theme="dark"] .clone-inline-error {
+            background: rgba(215, 0, 27, .14) !important;
+            border-color: rgba(255, 107, 120, .30) !important;
+            color: #FF9AA3 !important;
+        }
+        html[data-theme] .clone-drop-icon { background: var(--surface-solid) !important; border-color: var(--border) !important; }
+        html[data-theme] .clone-source-switch { background: var(--surface-3) !important; }
+        html[data-theme] .clone-source-tab[aria-selected="true"] { background: var(--surface-solid) !important; color: var(--text-1) !important; }
+        html[data-theme] .clone-record-prompt { background: var(--surface) !important; border-color: var(--border) !important; }
+        html[data-theme] .clone-preview-box { background: var(--surface) !important; border-color: var(--border-2) !important; }
         html[data-theme] .tts-empty { color: var(--text-3) !important; }
         html[data-theme] .tts-empty strong { color: var(--text-1) !important; }
         html[data-theme] .tts-empty > .bi { color: var(--text-4) !important; }
@@ -2095,67 +2351,237 @@
                     <div class="glass-card" id="cloneCard">
                         <div class="card-header">
                             <span class="tts-card-title">
-                                <span class="tts-card-icon"><i class="bi bi-cloud-upload-fill"></i></span>
-                                <span><strong>上传克隆语音</strong><small>3–5 秒干净单人语音，克隆效果最好</small></span>
+                                <span class="tts-card-icon"><i class="bi bi-mic-fill"></i></span>
+                                <span><strong>声音克隆</strong><small>3 步创建 · 3–5 秒干净单人语音效果最好</small></span>
                             </span>
                         </div>
                         <div class="card-body">
-                            <form id="cloneForm" onsubmit="return false;">
-                                <input type="hidden" id="cloneConsent">
-                                <div class="tts-clone-note">
-                                    建议用 3–5 秒、无背景音乐、只有一个人的录音；参考文本必须与音频逐字一致。上传成功后会立即加入上方音色库。
+                            <div id="cloneStudio">
+                                <div class="clone-stepper" aria-hidden="true">
+                                    <div class="clone-stepper-item is-active" data-step="1"><span class="n">1</span><span>声音样本</span></div>
+                                    <div class="clone-stepper-line"></div>
+                                    <div class="clone-stepper-item" data-step="2"><span class="n">2</span><span>参考文本</span></div>
+                                    <div class="clone-stepper-line"></div>
+                                    <div class="clone-stepper-item" data-step="3"><span class="n">3</span><span>命名与授权</span></div>
                                 </div>
-                                <div class="tts-clone-grid">
-                                    <div>
-                                        <label class="form-label" for="cloneAudioFile">音频样本 <span class="text-danger">*</span></label>
-                                        <div class="tts-drop">
-                                            <i class="bi bi-file-earmark-music"></i>
-                                            <input type="file" class="form-control form-control-sm" id="cloneAudioFile"
-                                            accept="audio/*" onchange="onAudioFileChange()">
-                                        </div>
-                                        <div class="param-hint mt-1" id="cloneAudioHint">支持 wav, mp3, flac, ogg, aac, webm, mp4；时长需 1–30 秒，最大 10MB</div>
-                                    </div>
-                                    <div>
-                                        <label class="form-label" for="cloneName">语音名称 <span class="text-danger">*</span></label>
-                                        <input type="text" class="form-control form-control-sm" id="cloneName"
-                                        placeholder="例如：my_custom_voice">
-                                        <div class="param-hint mt-1">唯一名称；上传成功后出现在音色库，可在右侧合成测试中试听</div>
-                                    </div>
-                                    <div class="span-2">
-                                        <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
-                                            <label class="form-label mb-0" for="cloneRefText">参考文本 <span class="text-danger">*</span></label>
-                                            <button class="btn btn-outline-custom btn-sm" type="button" id="btnTranscribe" disabled
-                                            onclick="transcribeAudio()" title="用 150 本地 ASR 识别音频文本（无需麦克风）">
-                                                <i class="bi bi-mic"></i> 识别音频文本
-                                            </button>
-                                        </div>
-                                        <textarea class="form-control form-control-sm" id="cloneRefText" rows="2"
-                                        placeholder="音频样本的准确转录文本，点击「识别音频文本」自动生成"></textarea>
-                                        <div class="param-hint mt-1">提供准确的转录文本可启用更高质量的上下文克隆</div>
-                                    </div>
-                                    <div class="span-2">
-                                        <label class="form-label" for="cloneDescription">说话人描述</label>
-                                        <input type="text" class="form-control form-control-sm" id="cloneDescription"
-                                        placeholder="例如：温暖的女声旁白、沉稳的男中音（可选）">
-                                        <div class="param-hint mt-1">会显示在音色库里，建议写清「女声/男声 + 风格」</div>
-                                    </div>
-                                    <div class="span-2">
-                                        <button type="button" class="btn btn-primary-custom" onclick="uploadVoice()" id="btnUpload">
-                                            <i class="bi bi-cloud-upload"></i> 上传克隆
-                                        </button>
-                                        <span class="param-hint ms-2">上传只登记元数据，首次试听时才会提取说话人向量</span>
-                                    </div>
-                                    <div class="span-2">
-                                        <div class="clone-result" id="cloneResult" hidden>
-                                            <i class="bi bi-check-circle-fill"></i>
-                                            <div>
-                                                <div><strong id="cloneResultName"></strong> 已上传成功，已加入上方「音色库」，并选入合成测试。</div>
-                                                <div class="clone-result-hint">要用于本场会议主持，去 <a href="/host.html" target="_blank">主持页</a>「鲲语画面」右上角的「音色」下拉框选中它，再重新打开画面即可；无需改 <code>config.yaml</code>。要让服务端默认音色也换成它，才需要改 <code>REF_FILE</code> 并重启。</div>
+
+                                <form id="cloneForm" onsubmit="return false;">
+                                    <input type="hidden" id="cloneConsent">
+
+                                    <section class="clone-step" data-step="1">
+                                        <div class="clone-step-head">
+                                            <span class="clone-step-num">1</span>
+                                            <div class="clone-step-copy">
+                                                <strong>添加声音样本</strong>
+                                                <small>只有一个人说话、无背景音乐；安静环境下录制效果最好</small>
                                             </div>
                                         </div>
+
+                                        <div class="clone-source-switch" role="tablist" aria-label="样本来源">
+                                            <button type="button" class="clone-source-tab is-active" id="cloneTabUpload"
+                                                    role="tab" aria-selected="true" onclick="switchCloneSource('upload')">
+                                                <i class="bi bi-upload"></i> 上传文件
+                                            </button>
+                                            <button type="button" class="clone-source-tab" id="cloneTabRecord"
+                                                    role="tab" aria-selected="false" onclick="switchCloneSource('record')">
+                                                <i class="bi bi-mic"></i> 直接录制
+                                            </button>
+                                        </div>
+
+                                        <div class="clone-source-panel" id="clonePanelUpload">
+                                            <input type="file" id="cloneAudioFile"
+                                                   accept="audio/*,.wav,.mp3,.flac,.ogg,.oga,.aac,.m4a,.mp4,.webm,.opus"
+                                                   hidden onchange="onAudioFileChange()">
+                                            <div class="clone-drop" id="cloneDrop" role="button" tabindex="0"
+                                                 aria-label="上传声音样本" onclick="openCloneFilePicker()"
+                                                 onkeydown="onCloneDropKeydown(event)"
+                                                 ondragover="onCloneDragOver(event)"
+                                                 ondragleave="onCloneDragLeave(event)"
+                                                 ondrop="onCloneDrop(event)">
+                                                <span class="clone-drop-icon"><i class="bi bi-cloud-arrow-up"></i></span>
+                                                <span class="clone-drop-copy">
+                                                    <strong>拖入音频，或点击选择文件</strong>
+                                                    <small>wav / mp3 / m4a / flac / webm · 1–30 秒 · 不超过 10MB</small>
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        <div class="clone-source-panel" id="clonePanelRecord" hidden>
+                                            <div class="clone-record-box" id="cloneRecordBox">
+                                                <div class="clone-record-main">
+                                                    <button type="button" class="clone-rec-btn" id="btnCloneRecord"
+                                                            onclick="toggleCloneRecording()" aria-label="开始录制">
+                                                        <i class="bi bi-mic-fill"></i>
+                                                    </button>
+                                                    <div class="clone-record-copy">
+                                                        <div class="clone-record-time" id="cloneRecordTime">0.0s <span>/ 建议 3–5 秒</span></div>
+                                                        <div class="clone-record-hint" id="cloneRecordHint">点击麦克风开始，朗读下方示例；最长 30 秒。</div>
+                                                        <div class="clone-record-status" id="cloneRecordStatus" aria-live="polite"></div>
+                                                    </div>
+                                                </div>
+                                                <div class="clone-record-meter" id="cloneRecordMeter" aria-hidden="true"></div>
+                                                <div class="clone-record-prompt">
+                                                    <span>朗读示例</span>
+                                                    <strong id="cloneRecordPromptText">“大家好，欢迎参加今天的会议，我们现在开始。”</strong>
+                                                    <button type="button" class="clone-prompt-refresh" onclick="cycleClonePrompt()"
+                                                            title="换一句朗读示例" aria-label="换一句朗读示例">
+                                                        <i class="bi bi-arrow-repeat"></i>
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="clone-sample" id="cloneSample" hidden>
+                                            <button type="button" class="clone-sample-play" id="btnCloneSamplePlay"
+                                                    onclick="toggleCloneSamplePlay()" aria-label="播放样本" disabled>
+                                                <i class="bi bi-play-fill"></i>
+                                            </button>
+                                            <div class="clone-sample-body">
+                                                <div class="clone-sample-title">
+                                                    <strong id="cloneSampleName">sample.wav</strong>
+                                                    <span class="clone-sample-badge" id="cloneSampleBadge">分析中…</span>
+                                                </div>
+                                                <canvas class="clone-wave" id="cloneWaveform" height="42"
+                                                        role="img" aria-label="样本波形"></canvas>
+                                                <div class="clone-sample-meta" id="cloneSampleMeta"></div>
+                                            </div>
+                                            <button type="button" class="clone-sample-remove" onclick="clearCloneSample()"
+                                                    title="移除样本" aria-label="移除样本">
+                                                <i class="bi bi-x-lg"></i>
+                                            </button>
+                                        </div>
+                                        <div class="clone-analysis" id="cloneAnalysis" hidden>
+                                            <div class="clone-checks" id="cloneChecks"></div>
+                                            <label class="clone-trim" for="cloneTrimSilence">
+                                                <input type="checkbox" id="cloneTrimSilence" checked onchange="onCloneTrimChange()">
+                                                <span>自动裁剪首尾静音</span>
+                                                <small id="cloneTrimInfo">推荐开启，避免参考音频混入空白</small>
+                                            </label>
+                                        </div>
+                                        <div class="clone-inline-error" id="cloneSampleError" hidden aria-live="polite"></div>
+                                    </section>
+
+                                    <section class="clone-step" data-step="2">
+                                        <div class="clone-step-head">
+                                            <span class="clone-step-num">2</span>
+                                            <div class="clone-step-copy">
+                                                <strong>校对参考文本</strong>
+                                                <small>文本需与音频逐字一致，克隆相似度会更高</small>
+                                            </div>
+                                            <span class="clone-asr-state" id="cloneAsrState" aria-live="polite">选择样本后自动识别</span>
+                                        </div>
+                                        <div class="clone-textarea-wrap">
+                                            <textarea class="form-control form-control-sm" id="cloneRefText" rows="2"
+                                                      placeholder="音频样本的准确转录文本，选择样本后会自动识别，可手动修改"
+                                                      oninput="onCloneTextInput()"></textarea>
+                                        </div>
+                                        <div class="clone-textarea-foot">
+                                            <div class="clone-textmatch" id="cloneTextMatch">参考文本越准确，音色还原度越高。</div>
+                                            <button type="button" class="clone-mini-btn" id="btnTranscribe"
+                                                    onclick="transcribeAudio()" disabled>
+                                                <i class="bi bi-stars"></i> 重新识别
+                                            </button>
+                                        </div>
+                                    </section>
+
+                                    <section class="clone-step" data-step="3">
+                                        <div class="clone-step-head">
+                                            <span class="clone-step-num">3</span>
+                                            <div class="clone-step-copy">
+                                                <strong>命名与授权</strong>
+                                                <small>名称会出现在音色库和主持页的「音色」下拉框</small>
+                                            </div>
+                                        </div>
+                                        <div class="clone-fields">
+                                            <div class="clone-field">
+                                                <label class="form-label" for="cloneName">语音名称 <span class="text-danger">*</span></label>
+                                                <div class="clone-name-row">
+                                                    <input type="text" class="form-control form-control-sm" id="cloneName"
+                                                           maxlength="48" autocomplete="off" placeholder="例如：warm_female_01"
+                                                           oninput="onCloneNameInput()">
+                                                    <button type="button" class="clone-mini-btn clone-name-refresh"
+                                                            onclick="autoFillCloneName(true)" title="根据文件名自动生成名称"
+                                                            aria-label="根据文件名自动生成名称">
+                                                        <i class="bi bi-magic"></i>
+                                                    </button>
+                                                </div>
+                                                <div class="clone-field-error" id="cloneNameError" hidden></div>
+                                                <div class="param-hint">支持字母、数字、中文、下划线、短横线；不可与现有音色重名</div>
+                                            </div>
+                                            <div class="clone-field">
+                                                <label class="form-label" for="cloneDescription">声音描述 <small class="clone-optional">可选</small></label>
+                                                <input type="text" class="form-control form-control-sm" id="cloneDescription"
+                                                       maxlength="80" autocomplete="off"
+                                                       placeholder="例如：温暖女声 · 适合会议旁白"
+                                                       oninput="onCloneDescInput()">
+                                                <div class="clone-chips" aria-label="常用声音描述">
+                                                    <button type="button" class="clone-chip" data-word="女声" data-group="gender" onclick="appendCloneDesc('女声', 'gender')">女声</button>
+                                                    <button type="button" class="clone-chip" data-word="男声" data-group="gender" onclick="appendCloneDesc('男声', 'gender')">男声</button>
+                                                    <button type="button" class="clone-chip" data-word="温暖" onclick="appendCloneDesc('温暖')">温暖</button>
+                                                    <button type="button" class="clone-chip" data-word="沉稳" onclick="appendCloneDesc('沉稳')">沉稳</button>
+                                                    <button type="button" class="clone-chip" data-word="清亮" onclick="appendCloneDesc('清亮')">清亮</button>
+                                                    <button type="button" class="clone-chip" data-word="活力" onclick="appendCloneDesc('活力')">活力</button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <label class="clone-consent" id="cloneConsentBox" for="cloneConsentCheck">
+                                            <input type="checkbox" id="cloneConsentCheck" onchange="onCloneConsentChange()">
+                                            <span class="clone-consent-check" aria-hidden="true"><i class="bi bi-check-lg"></i></span>
+                                            <span class="clone-consent-copy">
+                                                <strong>我确认拥有该声音的合法使用权 <span class="text-danger">*</span></strong>
+                                                <small>声音为本人录制，或已取得说话人明确授权；不会用于冒充他人、诈骗或其他违法用途。</small>
+                                            </span>
+                                        </label>
+                                    </section>
+
+                                    <div class="clone-submit">
+                                        <button type="button" class="btn btn-primary-custom" onclick="uploadVoice()"
+                                                id="btnUpload" disabled>
+                                            <i class="bi bi-magic"></i> <span id="btnUploadText">创建克隆音色</span>
+                                        </button>
+                                        <div class="clone-submit-hint" id="cloneSubmitHint" aria-live="polite">请先添加声音样本</div>
                                     </div>
+                                </form>
+                            </div>
+
+                            <div class="clone-success" id="cloneResult" hidden aria-live="polite">
+                                <div class="clone-success-head">
+                                    <span class="clone-success-icon"><i class="bi bi-check-lg"></i></span>
+                                    <div class="clone-success-copy">
+                                        <strong>克隆音色 <span id="cloneResultName"></span> 已创建</strong>
+                                        <small>已加入上方「音色库」，并选入右侧「试听与合成」。</small>
+                                    </div>
+                                    <button type="button" class="clone-success-reset" onclick="resetCloneStudio()"
+                                            title="再创建一个" aria-label="再创建一个">
+                                        <i class="bi bi-plus-lg"></i> 再创建一个
+                                    </button>
                                 </div>
-                            </form>
+                                <div class="clone-preview-box">
+                                    <label class="form-label" for="clonePreviewText">试听文本</label>
+                                    <div class="clone-preview-row">
+                                        <input type="text" class="form-control form-control-sm" id="clonePreviewText"
+                                               maxlength="120" value="你好，欢迎使用鲲语 AI 会议主持。">
+                                        <button type="button" class="btn btn-outline-custom btn-sm" id="btnClonePreview"
+                                                onclick="clonePreviewSynth()">
+                                            <i class="bi bi-play-fill"></i> 试听效果
+                                        </button>
+                                    </div>
+                                    <div class="clone-preview-status" id="clonePreviewStatus">创建完成，正在提取音色特征并生成试听…</div>
+                                    <audio id="clonePreviewAudio" class="clone-preview-audio" controls hidden></audio>
+                                </div>
+                                <div class="clone-success-actions">
+                                    <a class="btn btn-primary-custom" href="/host.html" target="_blank" rel="noopener">
+                                        <i class="bi bi-mic-fill"></i> 去主持页使用
+                                    </a>
+                                    <button type="button" class="btn btn-outline-custom" onclick="scrollToCreatedClone()">
+                                        <i class="bi bi-list-ul"></i> 在音色库中查看
+                                    </button>
+                                </div>
+                                <div class="clone-success-hint">
+                                    主持页「鲲语画面」右上角选中该音色，再重新打开画面即可生效；无需修改 <code>config.yaml</code>。
+                                </div>
+                            </div>
+
                             <div class="tts-clone-disabled" id="cloneDisabledNote" hidden>
                                 <strong>当前服务不支持克隆 / 上传</strong>
                                 商汤适配器只提供固定音色。需要克隆时，请把服务器地址切换到 150 Qwen3-TTS 的 8002 端口。
@@ -3216,7 +3642,6 @@
             let voiceFilter = 'all';
             let voiceSearchTerm = '';
             let voiceListExpanded = false;
-            let cloneAudioDuration = null;
             let previewAudio = null;
             let previewPlayingName = '';
             const previewCache = new Map();
@@ -3246,7 +3671,7 @@
             }
 
             function ttsFetch(url, opts = {}) {
-                if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
+                if (!opts.signal && typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
                     opts = Object.assign({}, opts, { signal: AbortSignal.timeout(30000) });
                 }
                 return fetch(url, opts);
@@ -3310,9 +3735,11 @@
             }
 
             function updateCloneAvailability(enabled) {
-                const form = document.getElementById('cloneForm');
+                const studio = document.getElementById('cloneStudio');
+                const result = document.getElementById('cloneResult');
                 const note = document.getElementById('cloneDisabledNote');
-                if (form) form.hidden = !enabled;
+                if (studio) studio.hidden = !enabled;
+                if (result && !enabled) result.hidden = true;
                 if (note) note.hidden = enabled;
             }
 
@@ -3930,303 +4357,1598 @@
                 }
             }
 
-            // ==================== Upload Voice ====================
+            // ==================== Voice Clone Studio ====================
+            const CLONE_MAX_SIZE = 10 * 1024 * 1024;
+            const CLONE_MIN_SEC = 1;
+            const CLONE_MAX_SEC = 30;
+            const CLONE_REC_RECOMMENDED = '3–5';
+            const CLONE_REC_MAX_SEC = 30;
+            const CLONE_PROMPTS = [
+                '大家好，欢迎参加今天的会议，我们现在开始。',
+                '今天主要讨论三件事：当前进度、风险和下一步计划。',
+                '感谢大家的参与，今天的会议就到这里，再见。',
+            ];
+            const CLONE_DEFAULT_TRIM_HINT = '推荐开启，避免参考音频混入空白';
+
+            const cloneState = {
+                source: 'upload',
+                file: null,
+                decoded: null,
+                analysis: null,
+                effectiveDuration: null,
+                processedFile: null,
+                processedUrl: null,
+                trimRange: null,
+                sampleAudio: null,
+                sampleProgress: 0,
+                autoName: '',
+                nameEdited: false,
+                transcribing: false,
+                uploading: false,
+                autoTranscript: '',
+                analyzeToken: 0,
+                transcribeToken: 0,
+                transcribePending: 0,
+                lastCreatedName: '',
+                previewUrl: '',
+                previewLoading: false,
+                record: {
+                    stream: null, recorder: null, chunks: [], timer: null, raf: null,
+                    ctx: null, analyser: null, startedAt: 0, levels: [], promptIndex: 0,
+                    discard: false, stopping: false,
+                },
+            };
+
             function generateConsentId() {
                 return 'consent_' + Date.now().toString(36) + '_' + Math.random().toString(36).substring(2, 10);
             }
 
-            function probeAudioDuration(file) {
-                return new Promise((resolve) => {
-                    let settled = false;
-                    const url = URL.createObjectURL(file);
-                    const audio = document.createElement('audio');
-                    const finish = (value) => {
-                        if (settled) return;
-                        settled = true;
-                        URL.revokeObjectURL(url);
-                        resolve(value);
-                    };
-                    audio.preload = 'metadata';
-                    audio.onloadedmetadata = () => {
-                        const duration = audio.duration;
-                        finish(Number.isFinite(duration) && duration > 0 ? duration : null);
-                    };
-                    audio.onerror = () => finish(null);
-                    audio.src = url;
-                    setTimeout(() => finish(null), 5000);
-                });
+            function cloneThemeColor(name, fallback) {
+                try {
+                    const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+                    return value || fallback;
+                } catch (e) {
+                    return fallback;
+                }
             }
 
-            function setCloneAudioHint(file, duration) {
-                const hint = document.getElementById('cloneAudioHint');
-                if (!hint) return;
-                if (!file) {
-                    hint.textContent = CLONE_AUDIO_HINT;
-                    hint.classList.remove('text-danger');
-                    return;
+            function formatCloneBytes(bytes) {
+                if (!bytes && bytes !== 0) return '';
+                if (bytes < 1024) return `${bytes} B`;
+                if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+                return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+            }
+
+            function formatCloneSec(sec) {
+                const value = Number(sec) || 0;
+                return value >= 10 ? `${value.toFixed(1)} 秒` : `${value.toFixed(1)} 秒`;
+            }
+
+            function setCloneSampleError(message) {
+                const box = document.getElementById('cloneSampleError');
+                if (!box) return;
+                box.textContent = message || '';
+                box.hidden = !message;
+            }
+
+            function setCloneAsrState(kind, text) {
+                const el = document.getElementById('cloneAsrState');
+                if (!el) return;
+                el.className = 'clone-asr-state' + (kind ? ` is-${kind}` : '');
+                el.textContent = text;
+            }
+
+            function cloneFileExtension(file) {
+                const match = /\.([a-z0-9]+)$/i.exec(String((file && file.name) || ''));
+                return match ? match[1].toLowerCase() : '';
+            }
+
+            function isCloneAudioFile(file) {
+                if (!file) return false;
+                const type = String(file.type || '').toLowerCase();
+                const ext = cloneFileExtension(file);
+                return type.startsWith('audio/')
+                    || ['wav', 'mp3', 'flac', 'ogg', 'oga', 'aac', 'm4a', 'mp4', 'webm', 'opus'].includes(ext);
+            }
+
+            // ---------- 样本采集 ----------
+            function openCloneFilePicker() {
+                const input = document.getElementById('cloneAudioFile');
+                if (input) input.click();
+            }
+
+            function onCloneDropKeydown(event) {
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    openCloneFilePicker();
                 }
-                if (duration == null) {
-                    hint.textContent = `${CLONE_AUDIO_HINT}（已选 ${file.name}，无法读取时长，将交给服务端校验）`;
-                    hint.classList.remove('text-danger');
-                    return;
-                }
-                const bad = duration < CLONE_AUDIO_MIN_SEC || duration > CLONE_AUDIO_MAX_SEC;
-                hint.textContent = `已选 ${file.name} · ${duration.toFixed(1)} 秒`
-                    + (bad ? '，不满足 1–30 秒要求，请裁剪后重试' : `；${CLONE_AUDIO_HINT}`);
-                hint.classList.toggle('text-danger', bad);
+            }
+
+            function onCloneDragOver(event) {
+                event.preventDefault();
+                event.stopPropagation();
+                const drop = document.getElementById('cloneDrop');
+                if (drop) drop.classList.add('is-dragover');
+            }
+
+            function onCloneDragLeave(event) {
+                event.preventDefault();
+                event.stopPropagation();
+                const drop = document.getElementById('cloneDrop');
+                if (drop) drop.classList.remove('is-dragover');
+            }
+
+            function onCloneDrop(event) {
+                event.preventDefault();
+                event.stopPropagation();
+                const drop = document.getElementById('cloneDrop');
+                if (drop) drop.classList.remove('is-dragover');
+                const files = event.dataTransfer && event.dataTransfer.files;
+                if (files && files.length) setCloneSampleFile(files[0], 'upload');
             }
 
             function onAudioFileChange() {
-                const fileInput = document.getElementById('cloneAudioFile');
-                const btnTranscribe = document.getElementById('btnTranscribe');
-                const file = fileInput.files && fileInput.files[0];
-                btnTranscribe.disabled = !file;
-                cloneAudioDuration = null;
-                setCloneAudioHint(file, null);
-
-                if (!file) {
-                    document.getElementById('cloneResult').hidden = true;
-                    return;
-                }
-                probeAudioDuration(file).then((duration) => {
-                    // 用户可能已经换了文件，回调只对当前文件生效。
-                    if (!fileInput.files || fileInput.files[0] !== file) return;
-                    cloneAudioDuration = duration;
-                    setCloneAudioHint(file, duration);
-                });
+                const input = document.getElementById('cloneAudioFile');
+                const file = input && input.files && input.files[0];
+                // 允许下次重复选择同名文件
+                if (input) input.value = '';
+                if (file) setCloneSampleFile(file, 'upload');
             }
 
-            async function transcribeAudio() {
-                const fileInput = document.getElementById('cloneAudioFile');
-                const btnTranscribe = document.getElementById('btnTranscribe');
+            function switchCloneSource(source) {
+                if (source !== 'record' && cloneState.record.recorder && cloneState.record.recorder.state === 'recording') {
+                    stopCloneRecording(false);
+                }
+                cloneState.source = source;
+                const uploadTab = document.getElementById('cloneTabUpload');
+                const recordTab = document.getElementById('cloneTabRecord');
+                const uploadPanel = document.getElementById('clonePanelUpload');
+                const recordPanel = document.getElementById('clonePanelRecord');
+                if (uploadTab) {
+                    uploadTab.classList.toggle('is-active', source === 'upload');
+                    uploadTab.setAttribute('aria-selected', source === 'upload' ? 'true' : 'false');
+                }
+                if (recordTab) {
+                    recordTab.classList.toggle('is-active', source === 'record');
+                    recordTab.setAttribute('aria-selected', source === 'record' ? 'true' : 'false');
+                }
+                if (uploadPanel) uploadPanel.hidden = source !== 'upload';
+                if (recordPanel) recordPanel.hidden = source !== 'record';
+                if (source === 'record') {
+                    const hint = document.getElementById('cloneRecordHint');
+                    if (cloneState.file) {
+                        const status = document.getElementById('cloneRecordStatus');
+                        if (status && !cloneState.record.recorder) status.textContent = '重新录制会替换当前样本。';
+                    }
+                }
+            }
 
-                if (!fileInput.files || fileInput.files.length === 0) {
-                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>请先选择音频文件', 'error');
+            function setCloneSampleFile(file, source) {
+                setCloneSampleError('');
+                if (!isCloneAudioFile(file)) {
+                    setCloneSampleError('不支持该文件格式，请上传 wav、mp3、m4a、flac、webm 等音频文件。');
+                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>不支持该文件格式', 'error');
                     return;
                 }
-                const file = fileInput.files[0];
-                if (file.size > 10 * 1024 * 1024) {
+                if (file.size > CLONE_MAX_SIZE) {
+                    setCloneSampleError(`文件 ${formatCloneBytes(file.size)}，超过 10MB；请压缩或裁剪后重试。`);
                     showToast('<i class="bi bi-exclamation-triangle me-1"></i>音频文件不能超过 10MB', 'error');
                     return;
                 }
 
-                btnTranscribe.disabled = true;
-                showSpinner('正在识别音频（150 SenseVoice）...\n不需要麦克风，直接读上传的文件');
+                stopCloneSamplePlayback();
+                revokeCloneProcessedUrl();
+                cloneState.analyzeToken += 1;
+                cloneState.transcribeToken += 1;
+                cloneState.transcribing = false;
+                const token = cloneState.analyzeToken;
+                cloneState.source = source || 'upload';
+                cloneState.file = file;
+                cloneState.decoded = null;
+                cloneState.analysis = null;
+                cloneState.processedFile = null;
+                cloneState.processedUrl = null;
+                cloneState.trimRange = null;
+                cloneState.effectiveDuration = null;
+                cloneState.autoTranscript = '';
+                document.getElementById('cloneRefText').value = '';
+                const nameInput = document.getElementById('cloneName');
+                if (!(cloneState.nameEdited && nameInput.value.trim())) nameInput.value = '';
+                document.getElementById('cloneNameError').hidden = true;
+                document.getElementById('cloneTrimSilence').checked = true;
+                document.getElementById('cloneTrimInfo').textContent = CLONE_DEFAULT_TRIM_HINT;
+                setCloneAsrState('', '正在准备样本…');
+                updateCloneTextMatch();
+
+                const sample = document.getElementById('cloneSample');
+                const badge = document.getElementById('cloneSampleBadge');
+                const meta = document.getElementById('cloneSampleMeta');
+                const analysis = document.getElementById('cloneAnalysis');
+                const playBtn = document.getElementById('btnCloneSamplePlay');
+                const transcribeBtn = document.getElementById('btnTranscribe');
+                if (sample) sample.hidden = false;
+                if (analysis) analysis.hidden = true;
+                if (badge) { badge.textContent = '分析中…'; badge.classList.remove('is-ok'); }
+                if (meta) meta.textContent = `${formatCloneBytes(file.size)} · 正在检查时长与音质…`;
+                document.getElementById('cloneSampleName').textContent = file.name || '未命名样本';
+                if (playBtn) playBtn.disabled = true;
+                if (transcribeBtn) transcribeBtn.disabled = true;
+                autoFillCloneName(false);
+                updateCloneStepper();
+                updateCloneSubmitState();
+
+                analyzeCloneAudio(file).then(({ buffer, analysis: result }) => {
+                    if (token !== cloneState.analyzeToken) return;
+                    cloneState.decoded = buffer;
+                    cloneState.analysis = result;
+                    renderCloneChecks(result);
+                    const analysisBox = document.getElementById('cloneAnalysis');
+                    if (analysisBox) analysisBox.hidden = false;
+                    if (badge) { badge.textContent = '已就绪'; badge.classList.add('is-ok'); }
+                    if (playBtn) playBtn.disabled = false;
+                    if (transcribeBtn) transcribeBtn.disabled = false;
+                    buildCloneProcessedFile();
+                    updateCloneStepper();
+                    updateCloneSubmitState();
+                    if (getBaseUrl() && !isSenseTimeServer(getBaseUrl())) {
+                        transcribeAudio({ auto: true });
+                    } else {
+                        setCloneAsrState('', '请手动填写参考文本');
+                    }
+                }).catch((err) => {
+                    if (token !== cloneState.analyzeToken) return;
+                    cloneState.analysis = null;
+                    cloneState.effectiveDuration = null;
+                    cloneState.processedFile = file;
+                    cloneState.processedUrl = URL.createObjectURL(file);
+                    cloneState.trimRange = { start: 0, end: 0 };
+                    if (badge) { badge.textContent = '待服务端校验'; badge.classList.remove('is-ok'); }
+                    if (meta) meta.textContent = `${formatCloneBytes(file.size)} · 浏览器无法解析波形，上传时由服务端校验`;
+                    if (playBtn) playBtn.disabled = true;
+                    if (transcribeBtn) transcribeBtn.disabled = false;
+                    setCloneSampleError('浏览器无法解析该音频的波形，但仍可上传；时长与格式会由服务端校验。');
+                    updateCloneStepper();
+                    updateCloneSubmitState();
+                    if (getBaseUrl() && !isSenseTimeServer(getBaseUrl())) {
+                        transcribeAudio({ auto: true });
+                    }
+                });
+            }
+
+            function analyzeCloneAudio(file) {
+                return new Promise((resolve, reject) => {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (!AudioCtx) {
+                        reject(new Error('当前浏览器不支持音频分析'));
+                        return;
+                    }
+                    let ctx = null;
+                    const cleanup = () => {
+                        if (!ctx) return;
+                        const current = ctx;
+                        ctx = null;
+                        try { current.close(); } catch (e) { /* ignore */ }
+                    };
+                    file.arrayBuffer().then((arrayBuffer) => {
+                        ctx = new AudioCtx();
+                        ctx.decodeAudioData(arrayBuffer, (buffer) => {
+                            try {
+                                resolve({ buffer, analysis: analyzeCloneBuffer(buffer) });
+                            } catch (e) {
+                                reject(e);
+                            } finally {
+                                cleanup();
+                            }
+                        }, () => {
+                            cleanup();
+                            reject(new Error('无法解码音频'));
+                        });
+                    }).catch((e) => {
+                        cleanup();
+                        reject(e);
+                    });
+                });
+            }
+
+            function analyzeCloneBuffer(buffer) {
+                const sampleRate = buffer.sampleRate;
+                const duration = buffer.duration;
+                const channels = buffer.numberOfChannels;
+                const frameSec = 0.02;
+                const frameSamples = Math.max(1, Math.round(sampleRate * frameSec));
+                const frameCount = Math.max(1, Math.floor(buffer.length / frameSamples));
+                const frameRms = new Float32Array(frameCount);
+                let peak = 0;
+                let clipped = 0;
+                let totalSamples = 0;
+
+                const channelData = [];
+                for (let c = 0; c < channels; c += 1) channelData.push(buffer.getChannelData(c));
+
+                for (let f = 0; f < frameCount; f += 1) {
+                    const start = f * frameSamples;
+                    let sum = 0;
+                    for (let c = 0; c < channels; c += 1) {
+                        const data = channelData[c];
+                        for (let i = 0; i < frameSamples; i += 1) {
+                            const value = data[start + i];
+                            sum += value * value;
+                            const abs = Math.abs(value);
+                            if (abs > peak) peak = abs;
+                            if (abs > 0.999) clipped += 1;
+                            totalSamples += 1;
+                        }
+                    }
+                    frameRms[f] = Math.sqrt(sum / (frameSamples * channels));
+                }
+
+                const ampToDb = (amp) => (amp > 0 ? 20 * Math.log10(amp) : -120);
+                const sorted = Array.from(frameRms).sort((a, b) => a - b);
+                const noiseAmp = sorted[Math.max(0, Math.floor(sorted.length * 0.10))] || 0;
+                const speechAmp = sorted[Math.max(0, Math.floor(sorted.length * 0.90))] || 0;
+                const noiseDb = Math.min(0, Math.max(-120, ampToDb(noiseAmp)));
+                const speechDb = Math.min(0, Math.max(-120, ampToDb(speechAmp)));
+                const snrDb = Math.min(60, Math.max(0, speechDb - noiseDb));
+                const peakDb = Math.min(0, Math.max(-120, ampToDb(peak)));
+                const clipRatio = totalSamples ? clipped / totalSamples : 0;
+
+                // 用噪声底 +10dB 与 -45dBFS 的较大值判断“有内容”的帧，避免把底噪当成人声。
+                const gate = Math.max(0.0056, noiseAmp * 3.16);
+                let firstFrame = -1;
+                let lastFrame = -1;
+                let activeFrames = 0;
+                for (let f = 0; f < frameCount; f += 1) {
+                    if (frameRms[f] >= gate) {
+                        activeFrames += 1;
+                        if (firstFrame < 0) firstFrame = f;
+                        lastFrame = f;
+                    }
+                }
+                const speechRatio = frameCount ? activeFrames / frameCount : 0;
+                const silenceRatio = 1 - speechRatio;
+
+                let startSec = 0;
+                let endSec = duration;
+                if (firstFrame >= 0 && lastFrame >= 0) {
+                    const padFrames = Math.ceil(0.06 / frameSec);
+                    startSec = Math.max(0, (firstFrame - padFrames) * frameSec);
+                    endSec = Math.min(duration, (lastFrame + 1 + padFrames) * frameSec);
+                }
+                if (endSec - startSec < 1.0 || speechRatio < 0.08) {
+                    startSec = 0;
+                    endSec = duration;
+                }
+
+                return {
+                    duration,
+                    sampleRate,
+                    peakDb,
+                    clipRatio,
+                    noiseDb,
+                    speechDb,
+                    snrDb,
+                    speechRatio,
+                    silenceRatio,
+                    trimStart: startSec,
+                    trimEnd: endSec,
+                };
+            }
+
+            function renderCloneChecks(analysis) {
+                const box = document.getElementById('cloneChecks');
+                if (!box) return;
+                const checks = [];
+                const chip = (cls, icon, text) => checks.push(
+                    `<span class="clone-check ${cls}"><i class="bi ${icon}"></i>${text}</span>`
+                );
+                const duration = cloneState.effectiveDuration || analysis.duration;
+                if (duration < CLONE_MIN_SEC || duration > CLONE_MAX_SEC) {
+                    chip('is-error', 'bi-x-circle', `${formatCloneSec(duration)} · 需 1–30 秒`);
+                } else if (duration >= 3 && duration <= 5) {
+                    chip('is-ok', 'bi-check-circle', `${formatCloneSec(duration)} · 推荐时长`);
+                } else {
+                    chip('is-warn', 'bi-clock', `${formatCloneSec(duration)} · 建议 3–5 秒`);
+                }
+
+                if (analysis.speechRatio < 0.08 || analysis.speechDb < -42) {
+                    chip('is-error', 'bi-mic-mute', '未检测到清晰人声');
+                } else {
+                    chip('is-ok', 'bi-mic', '检测到清晰人声');
+                }
+
+                if (analysis.clipRatio > 0.005) {
+                    chip('is-warn', 'bi-exclamation-triangle', '音量大，可能破音');
+                } else if (analysis.peakDb < -24) {
+                    chip('is-warn', 'bi-volume-down', '音量偏低');
+                } else {
+                    chip('is-ok', 'bi-volume-up', '音量适中');
+                }
+
+                if (analysis.snrDb >= 20) {
+                    chip('is-ok', 'bi-soundwave', '背景安静');
+                } else if (analysis.snrDb >= 10) {
+                    chip('is-warn', 'bi-soundwave', '背景噪声一般');
+                } else {
+                    chip('is-warn', 'bi-soundwave', '背景噪声偏大');
+                }
+                box.innerHTML = checks.join('');
+            }
+
+            function revokeCloneProcessedUrl() {
+                if (cloneState.processedUrl) {
+                    URL.revokeObjectURL(cloneState.processedUrl);
+                    cloneState.processedUrl = null;
+                }
+            }
+
+            function buildCloneProcessedFile() {
+                const checkbox = document.getElementById('cloneTrimSilence');
+                const trimInfo = document.getElementById('cloneTrimInfo');
+                const meta = document.getElementById('cloneSampleMeta');
+                const badge = document.getElementById('cloneSampleBadge');
+                if (!cloneState.file || !cloneState.decoded || !cloneState.analysis) return;
+
+                const analysis = cloneState.analysis;
+                const duration = analysis.duration;
+                let start = 0;
+                let end = duration;
+                const trimEnabled = !!(checkbox && checkbox.checked);
+                if (trimEnabled && analysis.speechRatio >= 0.08) {
+                    start = analysis.trimStart;
+                    end = analysis.trimEnd;
+                }
+                if (end - start < CLONE_MIN_SEC) {
+                    start = 0;
+                    end = duration;
+                }
+
+                stopCloneSamplePlayback();
+                revokeCloneProcessedUrl();
+                let processed = cloneState.file;
+                let trimmedSec = 0;
+                if (start > 0.03 || duration - end > 0.03) {
+                    trimmedSec = Math.max(0, start) + Math.max(0, duration - end);
+                    processed = exportCloneWav(cloneState.decoded, start, end, cloneState.file.name);
+                }
+                cloneState.processedFile = processed;
+                cloneState.processedUrl = URL.createObjectURL(processed);
+                cloneState.trimRange = { start, end };
+                cloneState.effectiveDuration = Math.max(0.1, end - start);
+
+                if (trimInfo) {
+                    if (!trimEnabled) {
+                        trimInfo.textContent = '已关闭自动裁剪，使用原始音频';
+                    } else if (trimmedSec > 0.05) {
+                        trimInfo.textContent = `已裁剪首尾静音约 ${trimmedSec.toFixed(1)} 秒`;
+                    } else {
+                        trimInfo.textContent = '首尾没有明显静音，保持原样';
+                    }
+                }
+                if (badge) {
+                    badge.textContent = trimmedSec > 0.05 ? '已裁剪静音' : '已就绪';
+                    badge.classList.add('is-ok');
+                }
+                if (meta) {
+                    const usableSec = Math.max(0.1, end - start);
+                    meta.textContent = [
+                        `${usableSec.toFixed(1)} 秒`,
+                        formatCloneBytes(processed.size),
+                        cloneFileExtension(processed).toUpperCase() || '音频',
+                        trimmedSec > 0.05 ? `已裁剪 ${trimmedSec.toFixed(1)} 秒静音` : '',
+                    ].filter(Boolean).join(' · ');
+                }
+                renderCloneChecks(analysis);
+                drawCloneWaveform(0);
+                updateCloneTextMatch();
+                updateCloneSubmitState();
+            }
+
+            function exportCloneWav(buffer, startSec, endSec, sourceName) {
+                const sampleRate = buffer.sampleRate;
+                const startSample = Math.max(0, Math.floor(startSec * sampleRate));
+                const endSample = Math.min(buffer.length, Math.ceil(endSec * sampleRate));
+                const length = Math.max(1, endSample - startSample);
+                const channels = buffer.numberOfChannels;
+                const mono = new Float32Array(length);
+                for (let c = 0; c < channels; c += 1) {
+                    const data = buffer.getChannelData(c);
+                    for (let i = 0; i < length; i += 1) mono[i] += data[startSample + i];
+                }
+                if (channels > 1) {
+                    for (let i = 0; i < length; i += 1) mono[i] /= channels;
+                }
+
+                const bytesPerSample = 2;
+                const dataSize = length * bytesPerSample;
+                const arrayBuffer = new ArrayBuffer(44 + dataSize);
+                const view = new DataView(arrayBuffer);
+                const writeString = (offset, value) => {
+                    for (let i = 0; i < value.length; i += 1) view.setUint8(offset + i, value.charCodeAt(i));
+                };
+                writeString(0, 'RIFF');
+                view.setUint32(4, 36 + dataSize, true);
+                writeString(8, 'WAVE');
+                writeString(12, 'fmt ');
+                view.setUint32(16, 16, true);
+                view.setUint16(20, 1, true);
+                view.setUint16(22, 1, true);
+                view.setUint32(24, sampleRate, true);
+                view.setUint32(28, sampleRate * bytesPerSample, true);
+                view.setUint16(32, bytesPerSample, true);
+                view.setUint16(34, 16, true);
+                writeString(36, 'data');
+                view.setUint32(40, dataSize, true);
+
+                let offset = 44;
+                for (let i = 0; i < length; i += 1) {
+                    const value = Math.max(-1, Math.min(1, mono[i]));
+                    view.setInt16(offset, value < 0 ? value * 0x8000 : value * 0x7FFF, true);
+                    offset += 2;
+                }
+                const base = String(sourceName || 'sample').replace(/\.[^.]+$/, '') || 'sample';
+                return new File([arrayBuffer], `${base}-clone.wav`, { type: 'audio/wav' });
+            }
+
+            function drawCloneWaveform(progress) {
+                const canvas = document.getElementById('cloneWaveform');
+                if (!canvas) return;
+                const width = Math.max(0, canvas.clientWidth || canvas.parentElement && canvas.parentElement.clientWidth || 0);
+                if (!width) return;
+                const dpr = window.devicePixelRatio || 1;
+                const cssHeight = 42;
+                canvas.width = Math.round(width * dpr);
+                canvas.height = Math.round(cssHeight * dpr);
+                const ctx = canvas.getContext('2d');
+                if (!ctx) return;
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                ctx.clearRect(0, 0, width, cssHeight);
+
+                const barCount = Math.max(28, Math.min(170, Math.floor(width / 4)));
+                const barWidth = Math.max(1, (width / barCount) - 1);
+                const idleColor = cloneThemeColor('--text-4', '#A1A1AA');
+                const playedColor = cloneThemeColor('--red-fill', '#D7001B');
+                const ratio = Math.max(0, Math.min(1, Number(progress) || 0));
+
+                let data = null;
+                let startSample = 0;
+                let endSample = 0;
+                if (cloneState.decoded) {
+                    data = cloneState.decoded.getChannelData(0);
+                    const range = cloneState.trimRange || { start: 0, end: cloneState.decoded.duration };
+                    startSample = Math.max(0, Math.floor(range.start * cloneState.decoded.sampleRate));
+                    endSample = Math.min(cloneState.decoded.length, Math.ceil(range.end * cloneState.decoded.sampleRate));
+                }
+
+                for (let i = 0; i < barCount; i += 1) {
+                    let height = 2;
+                    if (data && endSample > startSample) {
+                        const from = startSample + Math.floor((endSample - startSample) * (i / barCount));
+                        const to = startSample + Math.floor((endSample - startSample) * ((i + 1) / barCount));
+                        let peak = 0;
+                        const step = Math.max(1, Math.floor((to - from) / 48));
+                        for (let s = from; s < to; s += step) {
+                            const abs = Math.abs(data[s] || 0);
+                            if (abs > peak) peak = abs;
+                        }
+                        height = Math.max(2, Math.min(cssHeight - 6, peak * (cssHeight - 6)));
+                    }
+                    ctx.fillStyle = (i / barCount) < ratio ? playedColor : idleColor;
+                    ctx.globalAlpha = (i / barCount) < ratio ? 0.95 : 0.55;
+                    const x = i * (width / barCount) + (width / barCount - barWidth) / 2;
+                    const y = (cssHeight - height) / 2;
+                    ctx.fillRect(x, y, barWidth, height);
+                }
+                ctx.globalAlpha = 1;
+                cloneState.sampleProgress = ratio;
+            }
+
+            function updateCloneSamplePlayIcon(playing) {
+                const btn = document.getElementById('btnCloneSamplePlay');
+                if (!btn) return;
+                btn.innerHTML = playing
+                    ? '<i class="bi bi-pause-fill"></i>'
+                    : '<i class="bi bi-play-fill"></i>';
+                btn.setAttribute('aria-label', playing ? '暂停样本' : '播放样本');
+            }
+
+            function stopCloneSamplePlayback() {
+                if (cloneState.sampleAudio) {
+                    try { cloneState.sampleAudio.pause(); } catch (e) { /* ignore */ }
+                    try { cloneState.sampleAudio.currentTime = 0; } catch (e) { /* ignore */ }
+                }
+                updateCloneSamplePlayIcon(false);
+                if (cloneState.decoded) drawCloneWaveform(0);
+            }
+
+            function toggleCloneSamplePlay() {
+                if (!cloneState.processedUrl) return;
+                if (!cloneState.sampleAudio) {
+                    const audio = new Audio();
+                    audio.preload = 'auto';
+                    audio.ontimeupdate = () => {
+                        const duration = audio.duration;
+                        if (Number.isFinite(duration) && duration > 0) {
+                            drawCloneWaveform(Math.min(1, audio.currentTime / duration));
+                        }
+                    };
+                    audio.onplay = () => updateCloneSamplePlayIcon(true);
+                    audio.onpause = () => updateCloneSamplePlayIcon(false);
+                    audio.onended = () => {
+                        updateCloneSamplePlayIcon(false);
+                        drawCloneWaveform(0);
+                    };
+                    audio.onerror = () => {
+                        updateCloneSamplePlayIcon(false);
+                        showToast('<i class="bi bi-x-circle me-1"></i>无法播放样本，请检查音频格式', 'error');
+                    };
+                    cloneState.sampleAudio = audio;
+                }
+                const audio = cloneState.sampleAudio;
+                if (!audio.paused) {
+                    try { audio.pause(); } catch (e) { /* ignore */ }
+                    return;
+                }
+                if (audio.dataset.cloneUrl !== cloneState.processedUrl) {
+                    audio.src = cloneState.processedUrl;
+                    audio.dataset.cloneUrl = cloneState.processedUrl;
+                    audio.load();
+                }
+                audio.play().catch((e) => {
+                    updateCloneSamplePlayIcon(false);
+                    showToast(`<i class="bi bi-x-circle me-1"></i>无法播放样本: ${escapeHtml(e.message || e)}`, 'error');
+                });
+            }
+
+            function clearCloneSample(opts = {}) {
+                if (cloneState.record.recorder && cloneState.record.recorder.state === 'recording') {
+                    stopCloneRecording(true);
+                }
+                cloneState.analyzeToken += 1;
+                cloneState.transcribeToken += 1;
+                cloneState.transcribing = false;
+                stopCloneSamplePlayback();
+                revokeCloneProcessedUrl();
+                cloneState.file = null;
+                cloneState.decoded = null;
+                cloneState.analysis = null;
+                cloneState.effectiveDuration = null;
+                cloneState.processedFile = null;
+                cloneState.trimRange = null;
+                cloneState.autoTranscript = '';
+                cloneState.autoName = '';
+                cloneState.nameEdited = false;
+                const sample = document.getElementById('cloneSample');
+                const analysisBox = document.getElementById('cloneAnalysis');
+                const playBtn = document.getElementById('btnCloneSamplePlay');
+                const transcribeBtn = document.getElementById('btnTranscribe');
+                if (sample) sample.hidden = true;
+                if (analysisBox) analysisBox.hidden = true;
+                if (playBtn) playBtn.disabled = true;
+                if (transcribeBtn) transcribeBtn.disabled = true;
+                if (!opts.keepText) {
+                    document.getElementById('cloneRefText').value = '';
+                }
+                setCloneSampleError('');
+                setCloneAsrState('', '选择样本后自动识别');
+                updateCloneTextMatch();
+                updateCloneStepper();
+                updateCloneSubmitState();
+            }
+
+            // ---------- 参考文本 ----------
+            function onCloneTextInput() {
+                const text = document.getElementById('cloneRefText').value.trim();
+                const edited = !!text && text !== cloneState.autoTranscript;
+                if (text) {
+                    setCloneAsrState('is-ok', edited ? '已手动编辑，请核对' : '自动识别完成，请核对');
+                } else if (!cloneState.transcribing) {
+                    setCloneAsrState('', '请填写或自动识别参考文本');
+                }
+                updateCloneTextMatch();
+                updateCloneStepper();
+                updateCloneSubmitState();
+            }
+
+            function updateCloneTextMatch() {
+                const el = document.getElementById('cloneTextMatch');
+                if (!el) return;
+                const text = document.getElementById('cloneRefText').value.trim();
+                const duration = cloneState.analysis
+                    ? Math.max(0.1, (cloneState.trimRange ? cloneState.trimRange.end - cloneState.trimRange.start : cloneState.analysis.duration))
+                    : 0;
+                if (!text) {
+                    el.className = 'clone-textmatch';
+                    el.textContent = '参考文本越准确，音色还原度越高。';
+                    return;
+                }
+                if (!duration) {
+                    el.className = 'clone-textmatch';
+                    el.textContent = `参考文本 ${text.length} 字；等样本分析完成后可校验长度。`;
+                    return;
+                }
+                const cjk = (text.match(/[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]/g) || []).length;
+                const words = (text.match(/[A-Za-z0-9]+/g) || []).length;
+                const expected = Math.max(0.4, cjk / 4.2 + words / 2.4);
+                const ratio = duration / expected;
+                if (ratio >= 0.55 && ratio <= 2.0) {
+                    el.className = 'clone-textmatch is-ok';
+                    el.textContent = `文本 ${text.length} 字 · 音频 ${duration.toFixed(1)} 秒，长度匹配。`;
+                } else if (ratio > 2.0) {
+                    el.className = 'clone-textmatch is-warn';
+                    el.textContent = `文本可能偏短：${text.length} 字对 ${duration.toFixed(1)} 秒音频，请确认是否完整转写。`;
+                } else {
+                    el.className = 'clone-textmatch is-warn';
+                    el.textContent = `文本可能偏长：${text.length} 字对 ${duration.toFixed(1)} 秒音频，请确认是否与音频逐字一致。`;
+                }
+            }
+
+            async function transcribeAudio(opts = {}) {
+                const auto = !!opts.auto;
+                if (cloneState.transcribing) return;
+                const file = cloneState.processedFile || cloneState.file;
+                if (!file) {
+                    if (!auto) showToast('<i class="bi bi-exclamation-triangle me-1"></i>请先添加声音样本', 'error');
+                    return;
+                }
+                const btn = document.getElementById('btnTranscribe');
+                const textarea = document.getElementById('cloneRefText');
+                const transcribeToken = cloneState.transcribeToken;
+                cloneState.transcribing = true;
+                cloneState.transcribePending += 1;
+                if (btn) {
+                    btn.disabled = true;
+                    btn.classList.add('is-busy');
+                    btn.innerHTML = '<i class="bi bi-hourglass-split"></i> 识别中';
+                }
+                setCloneAsrState('is-busy', auto ? '正在自动识别参考文本…' : '正在识别参考文本…');
+                if (!auto) showSpinner('正在识别音频（150 SenseVoice）...\n不需要麦克风，直接读上传的文件');
+                updateCloneSubmitState();
                 try {
                     const formData = new FormData();
-                    formData.append('file', file);
+                    formData.append('file', file, file.name || 'sample.wav');
+                    const signal = (typeof AbortSignal !== 'undefined' && AbortSignal.timeout)
+                        ? AbortSignal.timeout(60000)
+                        : undefined;
                     const resp = await ttsFetch('/api/tts/transcribe', {
                         method: 'POST',
                         body: formData,
+                        signal,
                     });
                     const payload = await resp.json().catch(() => ({}));
+                    if (transcribeToken !== cloneState.transcribeToken) return;
                     if (!resp.ok || isTtsErrorPayload(payload) || payload.code !== 0) {
                         throw new Error(ttsErrorMessage(payload, `${resp.status} ${resp.statusText}`));
                     }
                     const text = String((payload.data && payload.data.text) || '').trim();
                     if (text) {
-                        document.getElementById('cloneRefText').value = text;
-                        const sec = payload.data && payload.data.audio_sec;
-                        const ms = payload.data && payload.data.infer_ms;
-                        const meta = [
-                            sec != null ? `${Number(sec).toFixed(1)}s 音频` : '',
-                            ms != null ? `${Math.round(Number(ms))}ms` : '',
-                        ].filter(Boolean).join(' · ');
-                        showToast(`<i class="bi bi-check-circle me-1"></i>识别完成${meta ? '（' + meta + '）' : ''}，请核对参考文本`, 'success');
+                        const current = textarea.value.trim();
+                        const canReplace = !current || current === cloneState.autoTranscript || !auto;
+                        if (canReplace) {
+                            textarea.value = text;
+                            cloneState.autoTranscript = text;
+                        }
+                        if (cloneState.autoTranscript) {
+                            setCloneAsrState('is-ok', canReplace ? '自动识别完成，请核对' : '识别完成，已保留你编辑的文本');
+                        }
+                        if (!auto) {
+                            const sec = payload.data && payload.data.audio_sec;
+                            const ms = payload.data && payload.data.infer_ms;
+                            const meta = [
+                                sec != null ? `${Number(sec).toFixed(1)}s 音频` : '',
+                                ms != null ? `${Math.round(Number(ms))}ms` : '',
+                            ].filter(Boolean).join(' · ');
+                            showToast(`<i class="bi bi-check-circle me-1"></i>识别完成${meta ? '（' + meta + '）' : ''}，请核对参考文本`, 'success');
+                        }
                     } else {
-                        showToast('<i class="bi bi-info-circle me-1"></i>未识别到语音内容，请手动输入参考文本', 'info');
+                        setCloneAsrState('is-error', '未识别到语音内容，请手动填写');
+                        if (!auto) showToast('<i class="bi bi-info-circle me-1"></i>未识别到语音内容，请手动输入参考文本', 'info');
                     }
                 } catch (e) {
-                    showToast(`<i class="bi bi-x-circle me-1"></i>识别失败: ${escapeHtml(friendlyUploadError(e.message))}`, 'error');
+                    if (transcribeToken !== cloneState.transcribeToken) return;
+                    const message = friendlyUploadError(e.message || e);
+                    setCloneAsrState('is-error', auto ? '自动识别失败，可手动填写' : '识别失败，请手动填写');
+                    if (!auto) {
+                        showToast(`<i class="bi bi-x-circle me-1"></i>识别失败: ${escapeHtml(message)}`, 'error');
+                    }
                     console.error('Transcribe error:', e);
                 } finally {
-                    btnTranscribe.disabled = !(fileInput.files && fileInput.files.length);
-                    hideSpinner();
+                    cloneState.transcribePending = Math.max(0, cloneState.transcribePending - 1);
+                    if (transcribeToken === cloneState.transcribeToken) {
+                        cloneState.transcribing = false;
+                        if (btn) {
+                            btn.classList.remove('is-busy');
+                            btn.disabled = !(cloneState.processedFile || cloneState.file);
+                            btn.innerHTML = '<i class="bi bi-stars"></i> 重新识别';
+                        }
+                        onCloneTextInput();
+                    }
+                    if (!auto && cloneState.transcribePending === 0) hideSpinner();
                 }
             }
 
+            // ---------- 命名 / 描述 / 授权 ----------
+            function suggestedCloneName() {
+                const rawName = cloneState.file ? String(cloneState.file.name || '') : '';
+                let base = rawName.replace(/\.[^.]+$/, '')
+                    .replace(/[^\p{L}\p{N}_-]+/gu, '_')
+                    .replace(/^_+|_+$/g, '')
+                    .slice(0, 32);
+                if (!base || /^recording/i.test(base)) {
+                    const now = new Date();
+                    const stamp = `${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
+                    base = `my_voice_${stamp}`;
+                }
+                let candidate = base;
+                let index = 2;
+                const used = (currentVoiceItems || []).map(item => String(item.name || '').toLowerCase());
+                while (used.includes(candidate.toLowerCase())) {
+                    candidate = `${base}_${index}`;
+                    index += 1;
+                    if (index > 99) break;
+                }
+                return candidate;
+            }
+
+            function autoFillCloneName(force) {
+                const input = document.getElementById('cloneName');
+                if (!input) return;
+                if (!force && cloneState.nameEdited && input.value.trim()) return;
+                const name = suggestedCloneName();
+                if (!name) return;
+                input.value = name;
+                cloneState.autoName = name;
+                cloneState.nameEdited = false;
+                updateCloneSubmitState();
+                updateCloneStepper();
+            }
+
+            function validateCloneName() {
+                const raw = document.getElementById('cloneName').value.trim();
+                if (!raw) return { ok: false, reason: 'empty' };
+                if (!/^[\p{L}\p{N}_-]{1,48}$/u.test(raw)) return { ok: false, reason: 'syntax' };
+                const existing = (currentVoiceItems || []).find(
+                    item => String(item.name || '').toLowerCase() === raw.toLowerCase()
+                );
+                if (existing) {
+                    if (existing.kind !== 'clone') {
+                        return { ok: false, reason: 'reserved', item: existing };
+                    }
+                    return {
+                        ok: true,
+                        warn: `同名克隆「${existing.label}」已存在，创建时将替换`,
+                        duplicate: existing,
+                    };
+                }
+                return { ok: true };
+            }
+
+            function onCloneNameInput() {
+                cloneState.nameEdited = true;
+                updateCloneSubmitState();
+                updateCloneStepper();
+            }
+
+            function renderCloneNameFeedback() {
+                const box = document.getElementById('cloneNameError');
+                if (!box) return;
+                const check = validateCloneName();
+                if (!document.getElementById('cloneName').value.trim()) {
+                    box.hidden = true;
+                    box.textContent = '';
+                    return;
+                }
+                box.hidden = false;
+                if (!check.ok) {
+                    box.className = 'clone-field-error';
+                    if (check.reason === 'reserved') {
+                        box.textContent = `「${check.item.label}」是精选 / 种子 / 预设音色，不能用同名覆盖，请换一个名称。`;
+                    } else {
+                        box.textContent = '名称只能包含字母、数字、中文、下划线和短横线，最多 48 个字符。';
+                    }
+                } else if (check.warn) {
+                    box.className = 'clone-field-error is-warn';
+                    box.textContent = check.warn;
+                } else {
+                    box.hidden = true;
+                    box.textContent = '';
+                }
+            }
+
+            function appendCloneDesc(word, group) {
+                const input = document.getElementById('cloneDescription');
+                if (!input) return;
+                let parts = String(input.value || '').split(/[·/｜|]/).map(part => part.trim()).filter(Boolean);
+                if (group === 'gender') {
+                    parts = parts.filter(part => part !== '女声' && part !== '男声');
+                }
+                if (parts.includes(word)) {
+                    parts = parts.filter(part => part !== word);
+                } else {
+                    parts.push(word);
+                }
+                input.value = parts.join(' · ');
+                onCloneDescInput();
+            }
+
+            function onCloneDescInput() {
+                syncCloneDescChips();
+                updateCloneSubmitState();
+            }
+
+            function syncCloneDescChips() {
+                const input = document.getElementById('cloneDescription');
+                const value = input ? String(input.value || '') : '';
+                document.querySelectorAll('.clone-chip[data-word]').forEach((chip) => {
+                    const word = chip.getAttribute('data-word');
+                    chip.classList.toggle('is-active', !!word && value.includes(word));
+                });
+            }
+
+            function onCloneConsentChange() {
+                const box = document.getElementById('cloneConsentBox');
+                const checked = document.getElementById('cloneConsentCheck').checked;
+                if (box) box.classList.toggle('is-checked', checked);
+                updateCloneStepper();
+                updateCloneSubmitState();
+            }
+
+            function onCloneTrimChange() {
+                buildCloneProcessedFile();
+                updateCloneStepper();
+            }
+
+            function updateCloneStepper() {
+                const items = document.querySelectorAll('.clone-stepper-item');
+                if (!items.length) return;
+                const sampleDuration = cloneState.effectiveDuration || (cloneState.analysis && cloneState.analysis.duration);
+                const sampleOk = !!cloneState.file && (!cloneState.analysis
+                    || (sampleDuration >= CLONE_MIN_SEC && sampleDuration <= CLONE_MAX_SEC));
+                const textOk = !!document.getElementById('cloneRefText').value.trim();
+                const nameOk = validateCloneName().ok;
+                const consentOk = !!document.getElementById('cloneConsentCheck').checked;
+                const done = [sampleOk, textOk, nameOk && consentOk];
+                let active = done.findIndex(value => !value);
+                if (active < 0) active = 2;
+                items.forEach((item, index) => {
+                    item.classList.toggle('is-done', done[index]);
+                    item.classList.toggle('is-active', index === active);
+                });
+            }
+
+            function updateCloneSubmitState() {
+                const btn = document.getElementById('btnUpload');
+                const btnText = document.getElementById('btnUploadText');
+                const hint = document.getElementById('cloneSubmitHint');
+                if (!btn) return;
+                const missing = [];
+                if (!cloneState.file) {
+                    missing.push('声音样本');
+                } else if (cloneState.analysis
+                    && ((cloneState.effectiveDuration || cloneState.analysis.duration) < CLONE_MIN_SEC
+                        || (cloneState.effectiveDuration || cloneState.analysis.duration) > CLONE_MAX_SEC)) {
+                    missing.push('1–30 秒的样本');
+                }
+                if (cloneState.transcribing) {
+                    missing.push('参考文本（识别中）');
+                } else if (!document.getElementById('cloneRefText').value.trim()) {
+                    missing.push('参考文本');
+                }
+                const nameCheck = validateCloneName();
+                if (!nameCheck.ok) missing.push('语音名称');
+                if (!document.getElementById('cloneConsentCheck').checked) missing.push('授权确认');
+                const ready = missing.length === 0 && !cloneState.uploading;
+                btn.disabled = !ready;
+                btn.classList.toggle('is-busy', cloneState.uploading);
+                if (btnText) btnText.textContent = cloneState.uploading ? '正在创建…' : '创建克隆音色';
+                if (hint) {
+                    if (cloneState.uploading) {
+                        hint.className = 'clone-submit-hint';
+                        hint.textContent = '正在上传并登记音色，请稍候…';
+                    } else if (ready) {
+                        hint.className = 'clone-submit-hint is-ready';
+                        hint.textContent = '创建后会立即加入音色库，并可试听效果';
+                    } else {
+                        hint.className = 'clone-submit-hint';
+                        hint.textContent = '还需：' + missing.join('、');
+                    }
+                }
+                renderCloneNameFeedback();
+            }
+
             function friendlyUploadError(message) {
-                if (!message) return '未知错误';
-                const durationMatch = message.match(/Reference audio (too short|too long) \(([\d.]+)s\)/i);
+                const raw = String(message || '');
+                if (!raw) return '未知错误';
+                const durationMatch = raw.match(/Reference audio (too short|too long) \(([\d.]+)s\)/i);
                 if (durationMatch) {
                     const kind = durationMatch[1].toLowerCase() === 'too short' ? '太短' : '太长';
                     const limit = kind === '太短' ? '至少 1 秒' : '最多 30 秒';
                     return `音频${kind}（${durationMatch[2]} 秒）：${limit}，请裁剪后重新上传`;
                 }
-                if (/At least 1s of clear speech/i.test(message)) return '音频太短：至少需要 1 秒清晰语音';
-                if (/Maximum 30s supported/i.test(message)) return '音频太长：最多 30 秒，请裁剪后重新上传';
-                if (/Could not decode audio/i.test(message)) return '音频无法解码，请换 wav、mp3、flac 等常见格式';
-                if (/Unsupported MIME type/i.test(message)) return '不支持该音频格式，请换 wav、mp3、flac 等常见格式';
-                if (/File size exceeds/i.test(message)) return '音频文件超过 10MB，请压缩或裁剪后重试';
-                return message;
+                if (/At least 1s of clear speech/i.test(raw)) return '音频太短：至少需要 1 秒清晰语音';
+                if (/Maximum 30s supported/i.test(raw)) return '音频太长：最多 30 秒，请裁剪后重新上传';
+                if (/Could not decode audio/i.test(raw)) return '音频无法解码，请换 wav、mp3、flac 等常见格式';
+                if (/Unsupported MIME type/i.test(raw)) return '不支持该音频格式，请换 wav、mp3、flac 等常见格式';
+                if (/File size exceeds/i.test(raw)) return '音频文件超过 10MB，请压缩或裁剪后重试';
+                if (/already exists|duplicate|has been registered/i.test(raw)) return '同名音色已存在，请换一个名称或先删除旧音色';
+                if (/invalid.*name|name.*invalid/i.test(raw)) return '语音名称不合法，请使用字母、数字、中文、下划线或短横线';
+                if (/consent/i.test(raw)) return '授权信息缺失或无效，请勾选授权确认后重试';
+                if (/no (clear )?speech|speech.*not detected/i.test(raw)) return '未从样本人声中检测到清晰语音，请换一段 3–5 秒的单人录音';
+                return raw;
             }
 
-            function focusUploadedVoice(name) {
-                // 1) 自动在右侧合成测试里选中刚上传的音色
+            // ---------- 麦克风录制 ----------
+            function cycleClonePrompt() {
+                const rec = cloneState.record;
+                rec.promptIndex = (rec.promptIndex + 1) % CLONE_PROMPTS.length;
+                const el = document.getElementById('cloneRecordPromptText');
+                if (el) el.textContent = `“${CLONE_PROMPTS[rec.promptIndex]}”`;
+            }
+
+            function buildCloneRecordMeterBars() {
+                const meter = document.getElementById('cloneRecordMeter');
+                if (!meter) return;
+                meter.innerHTML = Array.from({ length: 28 }, () => '<span style="height:2px"></span>').join('');
+            }
+
+            function cloneRecordMeterTick() {
+                const rec = cloneState.record;
+                if (!rec.analyser || !rec.recorder || rec.recorder.state !== 'recording') return;
+                const data = new Uint8Array(rec.analyser.fftSize);
+                rec.analyser.getByteTimeDomainData(data);
+                let sum = 0;
+                for (let i = 0; i < data.length; i += 1) {
+                    const value = (data[i] - 128) / 128;
+                    sum += value * value;
+                }
+                const rms = Math.sqrt(sum / data.length);
+                rec.levels.push(rms);
+                if (rec.levels.length > 28) rec.levels.shift();
+                const bars = document.querySelectorAll('#cloneRecordMeter span');
+                const count = bars.length;
+                for (let i = 0; i < count; i += 1) {
+                    const level = rec.levels[rec.levels.length - count + i] || 0;
+                    const height = Math.max(2, Math.min(28, level * 110));
+                    bars[i].style.height = `${height.toFixed(1)}px`;
+                }
+                rec.raf = requestAnimationFrame(cloneRecordMeterTick);
+            }
+
+            function setCloneRecordUI(recording) {
+                const box = document.getElementById('cloneRecordBox');
+                const btn = document.getElementById('btnCloneRecord');
+                if (box) box.classList.toggle('is-recording', recording);
+                if (btn) {
+                    btn.innerHTML = recording
+                        ? '<i class="bi bi-stop-fill"></i>'
+                        : '<i class="bi bi-mic-fill"></i>';
+                    btn.setAttribute('aria-label', recording ? '停止录制' : '开始录制');
+                }
+            }
+
+            function cleanupCloneRecording() {
+                const rec = cloneState.record;
+                if (rec.timer) { clearInterval(rec.timer); rec.timer = null; }
+                if (rec.raf) { cancelAnimationFrame(rec.raf); rec.raf = null; }
+                if (rec.stream) {
+                    rec.stream.getTracks().forEach(track => { try { track.stop(); } catch (e) { /* ignore */ } });
+                    rec.stream = null;
+                }
+                if (rec.ctx) {
+                    try { rec.ctx.close(); } catch (e) { /* ignore */ }
+                    rec.ctx = null;
+                }
+                rec.analyser = null;
+                setCloneRecordUI(false);
+            }
+
+            function stopCloneRecording(discard) {
+                const rec = cloneState.record;
+                if (!rec.recorder || rec.recorder.state !== 'recording') return;
+                rec.discard = !!discard;
+                rec.stopping = true;
+                try { rec.recorder.stop(); } catch (e) { /* ignore */ }
+                setCloneRecordUI(false);
+                const status = document.getElementById('cloneRecordStatus');
+                if (status) status.textContent = discard ? '' : '正在处理录音…';
+            }
+
+            function finalizeCloneRecording() {
+                const rec = cloneState.record;
+                const recorder = rec.recorder;
+                const chunks = rec.chunks;
+                const startedAt = rec.startedAt;
+                const discard = rec.discard;
+                cleanupCloneRecording();
+                rec.recorder = null;
+                rec.chunks = [];
+                rec.discard = false;
+                rec.stopping = false;
+                if (discard) {
+                    const status = document.getElementById('cloneRecordStatus');
+                    if (status) status.textContent = '已取消本次录音。';
+                    return;
+                }
+                const mime = String((recorder && recorder.mimeType) || 'audio/webm');
+                const blob = new Blob(chunks, { type: mime });
+                if (!blob.size) {
+                    const status = document.getElementById('cloneRecordStatus');
+                    if (status) status.textContent = '没有录到声音，请检查麦克风后重试。';
+                    return;
+                }
+                const ext = mime.includes('ogg') ? 'ogg' : (mime.includes('mp4') || mime.includes('m4a')) ? 'm4a' : 'webm';
+                const now = new Date();
+                const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
+                const file = new File([blob], `recording_${stamp}.${ext}`, { type: mime });
+                const elapsed = Math.max(0, (performance.now() - startedAt) / 1000);
+                const status = document.getElementById('cloneRecordStatus');
+                if (status) status.textContent = `已录制 ${elapsed.toFixed(1)} 秒，正在检查音质…`;
+                setCloneSampleFile(file, 'record');
+            }
+
+            async function startCloneRecording() {
+                const rec = cloneState.record;
+                const status = document.getElementById('cloneRecordStatus');
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    if (status) status.textContent = '当前浏览器不支持麦克风录制，请改用上传文件。';
+                    showToast('<i class="bi bi-info-circle me-1"></i>当前浏览器不支持麦克风录制，请上传音频文件', 'info');
+                    return;
+                }
+                if (!window.isSecureContext) {
+                    if (status) status.textContent = '麦克风录制需要 HTTPS 或 localhost 访问；请改用上传文件。';
+                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>麦克风录制需要 HTTPS 访问，请改用上传文件', 'error');
+                    return;
+                }
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({
+                        audio: {
+                            channelCount: 1,
+                            echoCancellation: false,
+                            noiseSuppression: false,
+                            autoGainControl: false,
+                        },
+                    });
+                    let mimeType = '';
+                    if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported) {
+                        ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'].forEach((type) => {
+                            if (!mimeType && MediaRecorder.isTypeSupported(type)) mimeType = type;
+                        });
+                    }
+                    const recorder = mimeType
+                        ? new MediaRecorder(stream, { mimeType })
+                        : new MediaRecorder(stream);
+                    rec.stream = stream;
+                    rec.recorder = recorder;
+                    rec.chunks = [];
+                    rec.levels = [];
+                    rec.discard = false;
+                    rec.stopping = false;
+                    recorder.ondataavailable = (event) => {
+                        if (event.data && event.data.size) rec.chunks.push(event.data);
+                    };
+                    recorder.onstop = finalizeCloneRecording;
+                    recorder.start(100);
+                    rec.startedAt = performance.now();
+                    buildCloneRecordMeterBars();
+                    try {
+                        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                        rec.ctx = new AudioCtx();
+                        const source = rec.ctx.createMediaStreamSource(stream);
+                        rec.analyser = rec.ctx.createAnalyser();
+                        rec.analyser.fftSize = 256;
+                        source.connect(rec.analyser);
+                        rec.raf = requestAnimationFrame(cloneRecordMeterTick);
+                    } catch (e) {
+                        console.warn('clone record meter unavailable:', e);
+                    }
+                    setCloneRecordUI(true);
+                    if (status) status.textContent = '正在录制，请自然朗读；点击停止结束。';
+                    const timeEl = document.getElementById('cloneRecordTime');
+                    const hintEl = document.getElementById('cloneRecordHint');
+                    if (hintEl) hintEl.textContent = `最长 ${CLONE_REC_MAX_SEC} 秒；建议 ${CLONE_REC_RECOMMENDED} 秒，避免过长或空白。`;
+                    rec.timer = setInterval(() => {
+                        const seconds = Math.max(0, (performance.now() - rec.startedAt) / 1000);
+                        if (timeEl) timeEl.innerHTML = `${seconds.toFixed(1)}s <span>/ 建议 ${CLONE_REC_RECOMMENDED} 秒</span>`;
+                        if (seconds >= 10 && hintEl && !hintEl.dataset.warned) {
+                            hintEl.dataset.warned = '1';
+                            hintEl.textContent = '已超过推荐时长；更长的样本不一定更好，3–5 秒通常足够。';
+                        }
+                        if (seconds >= CLONE_REC_MAX_SEC) {
+                            if (status) status.textContent = '已达到 30 秒上限，自动停止。';
+                            stopCloneRecording(false);
+                        }
+                    }, 100);
+                } catch (e) {
+                    cleanupCloneRecording();
+                    const name = String(e && e.name || '');
+                    let message = '无法使用麦克风，请改用上传文件。';
+                    if (name === 'NotAllowedError' || name === 'SecurityError') {
+                        message = '麦克风权限被拒绝，请在浏览器地址栏允许麦克风后重试，或改用上传文件。';
+                    } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+                        message = '没有检测到麦克风设备，请改用上传文件。';
+                    }
+                    if (status) status.textContent = message;
+                    showToast(`<i class="bi bi-x-circle me-1"></i>${escapeHtml(message)}`, 'error');
+                    console.error('Clone recording error:', e);
+                }
+            }
+
+            function toggleCloneRecording() {
+                const rec = cloneState.record;
+                if (rec.recorder && rec.recorder.state === 'recording') {
+                    stopCloneRecording(false);
+                    return;
+                }
+                startCloneRecording();
+            }
+
+            // ---------- 上传 / 创建 ----------
+            function resetCloneFormFields() {
+                if (cloneState.record.recorder && cloneState.record.recorder.state === 'recording') {
+                    stopCloneRecording(true);
+                }
+                clearCloneSample();
+                const nameInput = document.getElementById('cloneName');
+                const descInput = document.getElementById('cloneDescription');
+                const consentCheck = document.getElementById('cloneConsentCheck');
+                const consentBox = document.getElementById('cloneConsentBox');
+                const hiddenConsent = document.getElementById('cloneConsent');
+                if (nameInput) nameInput.value = '';
+                if (descInput) descInput.value = '';
+                if (consentCheck) consentCheck.checked = false;
+                if (consentBox) consentBox.classList.remove('is-checked');
+                if (hiddenConsent) hiddenConsent.value = '';
+                cloneState.nameEdited = false;
+                cloneState.autoName = '';
+                cloneState.autoTranscript = '';
+                syncCloneDescChips();
+                updateCloneStepper();
+                updateCloneSubmitState();
+            }
+
+            function focusUploadedVoice(name, opts = {}) {
+                const scroll = opts.scroll !== false;
+                const highlight = opts.highlight !== false;
                 const select = document.getElementById('synthVoice');
                 if (select) {
-                    const option = Array.from(select.options).find(o => o.value.toLowerCase() === name.toLowerCase());
+                    const option = Array.from(select.options).find(
+                        opt => opt.value.toLowerCase() === String(name).toLowerCase()
+                    );
                     if (option) select.value = option.value;
                 }
-
-                // 2) 滚到「音色库」并把新行高亮，避免上传后找不到
-                const card = document.getElementById('voiceListCard');
-                if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-
                 const container = document.getElementById('voiceListContainer');
                 if (!container) return;
                 const row = Array.from(container.querySelectorAll('.voice-row[data-voice-arg]')).find(
-                    tr => decodeVoiceArg(tr.getAttribute('data-voice-arg')).toLowerCase() === name.toLowerCase()
+                    tr => decodeVoiceArg(tr.getAttribute('data-voice-arg')).toLowerCase() === String(name).toLowerCase()
                 );
                 if (!row) return;
+                if (scroll) {
+                    const card = document.getElementById('voiceListCard');
+                    if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    container.scrollTop = Math.max(0,
+                        row.getBoundingClientRect().top - container.getBoundingClientRect().top
+                        + container.scrollTop - container.clientHeight / 2 + row.clientHeight / 2);
+                }
+                if (highlight) {
+                    row.classList.remove('voice-row-highlight');
+                    void row.offsetWidth;
+                    row.classList.add('voice-row-highlight');
+                    setTimeout(() => row.classList.remove('voice-row-highlight'), 2600);
+                }
+            }
 
-                container.scrollTop = Math.max(0,
-                    row.getBoundingClientRect().top - container.getBoundingClientRect().top
-                    + container.scrollTop - container.clientHeight / 2 + row.clientHeight / 2);
-                row.classList.remove('voice-row-highlight');
-                void row.offsetWidth; // 重新触发动画
-                row.classList.add('voice-row-highlight');
-                setTimeout(() => row.classList.remove('voice-row-highlight'), 2600);
+            function scrollToCreatedClone() {
+                if (!cloneState.lastCreatedName) return;
+                focusUploadedVoice(cloneState.lastCreatedName, { scroll: true, highlight: true });
+                showToast('<i class="bi bi-list-ul me-1"></i>已在音色库中定位到新建音色', 'info');
             }
 
             async function uploadVoice() {
+                if (cloneState.uploading) return;
                 const baseUrl = getBaseUrl();
-                const fileInput = document.getElementById('cloneAudioFile');
                 const nameInput = document.getElementById('cloneName');
-                const consentInput = document.getElementById('cloneConsent');
                 const refTextInput = document.getElementById('cloneRefText');
+                const consentCheck = document.getElementById('cloneConsentCheck');
+                const consentInput = document.getElementById('cloneConsent');
                 const descInput = document.getElementById('cloneDescription');
+                const resultPanel = document.getElementById('cloneResult');
+                const studio = document.getElementById('cloneStudio');
                 const btnUpload = document.getElementById('btnUpload');
-                const cloneResult = document.getElementById('cloneResult');
 
                 if (!baseUrl) {
                     showToast('<i class="bi bi-exclamation-triangle me-1"></i>请先配置 TTS 服务器地址', 'error');
                     return;
                 }
-                if (!fileInput.files || fileInput.files.length === 0) {
-                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>请选择音频文件', 'error');
+                if (!cloneState.file) {
+                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>请先添加声音样本', 'error');
                     return;
                 }
-                if (!nameInput.value.trim()) {
-                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>请输入语音名称', 'error');
+                const nameCheck = validateCloneName();
+                if (!nameCheck.ok) {
+                    updateCloneSubmitState();
+                    showToast(`<i class="bi bi-exclamation-triangle me-1"></i>${escapeHtml(nameCheck.reason === 'reserved'
+                        ? '该名称与精选 / 种子 / 预设音色重复，请换一个名称'
+                        : '语音名称不合法，请使用字母、数字、中文、下划线或短横线')}`, 'error');
+                    nameInput.focus();
                     return;
                 }
                 if (!refTextInput.value.trim()) {
-                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>请填写参考文本（可点击音频旁的"识别"按钮自动生成）', 'error');
+                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>请填写参考文本（会自动识别，也可手动输入）', 'error');
+                    refTextInput.focus();
+                    return;
+                }
+                if (cloneState.transcribing) {
+                    showToast('<i class="bi bi-info-circle me-1"></i>正在识别参考文本，请稍候再创建', 'info');
+                    return;
+                }
+                if (!consentCheck.checked) {
+                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>请先勾选声音授权确认', 'error');
+                    consentCheck.focus();
+                    return;
+                }
+                if (!cloneState.processedFile) {
+                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>样本尚未准备完成，请稍候', 'info');
+                    return;
+                }
+                const usableDuration = cloneState.effectiveDuration
+                    || (cloneState.analysis && cloneState.analysis.duration);
+                if (cloneState.analysis
+                    && (usableDuration < CLONE_MIN_SEC || usableDuration > CLONE_MAX_SEC)) {
+                    showToast(`<i class="bi bi-exclamation-triangle me-1"></i>音频时长 ${Number(usableDuration).toFixed(1)} 秒，需 1–30 秒；请裁剪后重试`, 'error');
                     return;
                 }
 
                 const targetName = nameInput.value.trim();
-                // 列表为空时先取一次，避免在不知道现有音色的情况下覆盖预置音色
                 if (!currentVoiceItems.length) {
                     await refreshVoices({ silent: true });
                 }
-                const existing = currentVoiceItems.find(
-                    item => item.name.toLowerCase() === targetName.toLowerCase()
+                const existing = (currentVoiceItems || []).find(
+                    item => String(item.name || '').toLowerCase() === targetName.toLowerCase()
                 );
                 if (existing) {
                     if (existing.kind !== 'clone') {
                         showToast(`<i class="bi bi-exclamation-triangle me-1"></i>「${escapeHtml(existing.label)}」是精选 / 种子 / 预设音色，不能用同名覆盖；请换一个名称`, 'error');
                         return;
                     }
-                    if (!confirm(`同名克隆音色「${existing.label}」已存在。继续上传会替换它的音频、参考文本和描述，是否继续？`)) return;
+                    if (!confirm(`同名克隆音色「${existing.label}」已存在。继续创建会替换它的音频、参考文本和描述，是否继续？`)) return;
                 }
 
-                const file = fileInput.files[0];
-                const maxSize = 10 * 1024 * 1024; // 10MB
-                if (file.size > maxSize) {
-                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>音频文件不能超过 10MB', 'error');
-                    return;
-                }
-
-                // 先做时长校验：服务端要求 1–30 秒，避免上传后才失败
-                if (cloneAudioDuration == null) {
-                    cloneAudioDuration = await probeAudioDuration(file);
-                    setCloneAudioHint(file, cloneAudioDuration);
-                }
-                if (cloneAudioDuration != null
-                    && (cloneAudioDuration < CLONE_AUDIO_MIN_SEC || cloneAudioDuration > CLONE_AUDIO_MAX_SEC)) {
-                    showToast(`<i class="bi bi-exclamation-triangle me-1"></i>音频时长 ${cloneAudioDuration.toFixed(1)} 秒，需 1–30 秒；请裁剪后重新上传`, 'error');
-                    return;
-                }
-
-                // Auto-generate consent ID if not set
-                if (!consentInput.value.trim()) {
-                    consentInput.value = generateConsentId();
-                }
-
-                cloneResult.hidden = true;
-                btnUpload.disabled = true;
-                showSpinner('正在上传克隆语音...');
+                if (!consentInput.value.trim()) consentInput.value = generateConsentId();
+                cloneState.uploading = true;
+                updateCloneSubmitState();
+                if (btnUpload) btnUpload.disabled = true;
+                showSpinner('正在上传并创建克隆音色...');
 
                 try {
+                    const file = cloneState.processedFile;
                     const formData = new FormData();
-                    formData.append('audio_sample', file);
-                    formData.append('name', nameInput.value.trim());
+                    formData.append('audio_sample', file, file.name || 'sample.wav');
+                    formData.append('name', targetName);
                     formData.append('consent', consentInput.value.trim());
                     formData.append('ref_text', refTextInput.value.trim());
                     if (descInput.value.trim()) {
                         formData.append('speaker_description', descInput.value.trim());
                     }
 
+                    const signal = (typeof AbortSignal !== 'undefined' && AbortSignal.timeout)
+                        ? AbortSignal.timeout(90000)
+                        : undefined;
                     const resp = await ttsFetch(`${baseUrl}/v1/audio/voices`, {
                         method: 'POST',
                         body: formData,
-                        // Don't set Content-Type header — the browser will set it with the boundary
+                        signal,
                     });
-
-                    // 注意：vLLM-Omni 校验失败也返回 HTTP 200，body 里是 {"error": {...}}。
-                    // 必须解析 body，不能只看 resp.ok。
+                    // vLLM-Omni 校验失败也可能返回 HTTP 200 + {"error": {...}}，必须解析 body。
                     const result = await resp.json().catch(() => ({}));
                     if (!resp.ok || isTtsErrorPayload(result)) {
                         throw new Error(ttsErrorMessage(result, `${resp.status} ${resp.statusText}`));
                     }
 
-                    const uploadedName = (result.voice && result.voice.name) || nameInput.value.trim();
+                    const uploadedName = String((result.voice && result.voice.name) || targetName);
+                    cloneState.lastCreatedName = uploadedName;
 
                     // 同名重传后旧试听缓存必须失效
-                    const cachePrefix = `${baseUrl}|${String(uploadedName).toLowerCase()}`;
+                    const cachePrefix = `${baseUrl}|${uploadedName.toLowerCase()}`;
                     previewCache.forEach((url, key) => {
                         if (key === cachePrefix) { URL.revokeObjectURL(url); previewCache.delete(key); }
                     });
 
-                    // Clear form
-                    fileInput.value = '';
-                    nameInput.value = '';
-                    consentInput.value = generateConsentId();
-                    refTextInput.value = '';
-                    descInput.value = '';
-                    cloneAudioDuration = null;
-                    setCloneAudioHint(null, null);
-                    document.getElementById('btnTranscribe').disabled = true;
+                    resetCloneFormFields();
+                    if (studio) studio.hidden = true;
+                    const nameEl = document.getElementById('cloneResultName');
+                    if (nameEl) nameEl.textContent = `「${uploadedName}」`;
+                    const previewText = document.getElementById('clonePreviewText');
+                    if (previewText) previewText.value = PREVIEW_TEXT;
+                    const previewStatus = document.getElementById('clonePreviewStatus');
+                    if (previewStatus) {
+                        previewStatus.className = 'clone-preview-status';
+                        previewStatus.textContent = '创建完成，正在提取音色特征并生成试听…';
+                    }
+                    const previewAudio = document.getElementById('clonePreviewAudio');
+                    if (previewAudio) {
+                        previewAudio.hidden = true;
+                        previewAudio.removeAttribute('src');
+                        try { previewAudio.load(); } catch (e) { /* ignore */ }
+                    }
+                    if (resultPanel) {
+                        resultPanel.hidden = false;
+                        resultPanel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
 
-                    document.getElementById('cloneResultName').textContent = `「${uploadedName}」`;
-                    cloneResult.hidden = false;
-
-                    // 清除搜索/筛选，确保新音色出现在列表里再定位
-                    const searchInput = document.getElementById('voiceSearch');
-                    if (searchInput) searchInput.value = '';
-                    voiceSearchTerm = '';
-                    voiceListExpanded = true;
-                    setVoiceFilter('all');
-
-                    // Refresh voice list, then scroll/highlight/select the new voice
                     const refreshed = await refreshVoices({ silent: true });
                     if (refreshed) {
-                        focusUploadedVoice(uploadedName);
-                        showToast(`<i class="bi bi-check-circle me-1"></i>语音 "${escapeHtml(uploadedName)}" 上传成功，已加入上方音色库`, 'success');
+                        focusUploadedVoice(uploadedName, { scroll: false, highlight: false });
+                        showToast(`<i class="bi bi-check-circle me-1"></i>克隆音色「${escapeHtml(uploadedName)}」创建成功，已加入音色库`, 'success');
                     } else {
-                        showToast(`<i class="bi bi-exclamation-triangle me-1"></i>语音 "${escapeHtml(uploadedName)}" 上传成功，但列表刷新失败，请点上方「刷新」`, 'info');
+                        showToast(`<i class="bi bi-exclamation-triangle me-1"></i>音色已创建，但列表刷新失败，请点上方「刷新」`, 'info');
                     }
+                    clonePreviewSynth();
                 } catch (e) {
-                    const friendly = friendlyUploadError(e.message);
-                    showToast(`<i class="bi bi-x-circle me-1"></i>上传失败: ${escapeHtml(friendly)}`, 'error');
+                    const friendly = friendlyUploadError(e.message || e);
+                    showToast(`<i class="bi bi-x-circle me-1"></i>创建失败: ${escapeHtml(friendly)}`, 'error');
                     console.error('Upload error:', e);
                 } finally {
-                    btnUpload.disabled = false;
+                    cloneState.uploading = false;
                     hideSpinner();
+                    updateCloneSubmitState();
                 }
             }
+
+            async function clonePreviewSynth() {
+                const name = cloneState.lastCreatedName;
+                if (!name || cloneState.previewLoading) return;
+                const baseUrl = getBaseUrl();
+                if (!baseUrl) return;
+                const textInput = document.getElementById('clonePreviewText');
+                const text = String((textInput && textInput.value.trim()) || PREVIEW_TEXT);
+                const btn = document.getElementById('btnClonePreview');
+                const status = document.getElementById('clonePreviewStatus');
+                const audio = document.getElementById('clonePreviewAudio');
+                const cacheKey = `${baseUrl}|${name.toLowerCase()}|preview|${text}`;
+                const cached = previewCache.get(cacheKey);
+
+                if (audio && cached) {
+                    audio.src = cached;
+                    audio.hidden = false;
+                    try {
+                        await audio.play();
+                        if (status) {
+                            status.className = 'clone-preview-status is-ok';
+                            status.textContent = '正在播放试听…';
+                        }
+                    } catch (e) {
+                        if (status) {
+                            status.className = 'clone-preview-status';
+                            status.textContent = '试听已就绪，点击播放按钮即可收听。';
+                        }
+                    }
+                    return;
+                }
+
+                cloneState.previewLoading = true;
+                if (btn) {
+                    btn.disabled = true;
+                    btn.innerHTML = '<i class="bi bi-hourglass-split"></i> 合成中';
+                }
+                if (status) {
+                    status.className = 'clone-preview-status';
+                    status.textContent = '正在提取音色特征并合成试听…（首次约 6–12 秒）';
+                }
+                try {
+                    const body = {
+                        input: text,
+                        voice: name,
+                        response_format: 'wav',
+                        speed: 1.0,
+                        language: 'Chinese',
+                        task_type: 'Base',
+                    };
+                    const signal = (typeof AbortSignal !== 'undefined' && AbortSignal.timeout)
+                        ? AbortSignal.timeout(90000)
+                        : undefined;
+                    const resp = await ttsFetch(`${baseUrl}/v1/audio/speech`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(body),
+                        signal,
+                    });
+                    if (!resp.ok) {
+                        const raw = await resp.text();
+                        let message = `${resp.status} ${resp.statusText}`;
+                        try { message = ttsErrorMessage(JSON.parse(raw), message); } catch (e) { message = raw.slice(0, 180) || message; }
+                        throw new Error(message);
+                    }
+                    const blob = await resp.blob();
+                    if (blob.size < 512) throw new Error('服务返回空音频');
+                    if (cloneState.previewUrl) URL.revokeObjectURL(cloneState.previewUrl);
+                    cloneState.previewUrl = URL.createObjectURL(blob);
+                    previewCache.set(cacheKey, cloneState.previewUrl);
+                    if (audio) {
+                        audio.src = cloneState.previewUrl;
+                        audio.hidden = false;
+                        audio.load();
+                        try {
+                            await audio.play();
+                            if (status) {
+                                status.className = 'clone-preview-status is-ok';
+                                status.textContent = '正在播放试听…首次合成已完成，之后试听会更快。';
+                            }
+                        } catch (e) {
+                            if (status) {
+                                status.className = 'clone-preview-status is-ok';
+                                status.textContent = '试听已生成，点击播放按钮即可收听。';
+                            }
+                        }
+                    } else if (status) {
+                        status.className = 'clone-preview-status is-ok';
+                        status.textContent = '试听已生成。';
+                    }
+                } catch (e) {
+                    if (status) {
+                        status.className = 'clone-preview-status is-error';
+                        status.textContent = `试听失败：${friendlyServiceError(e.message || e)}。音色已创建，可在右侧「试听与合成」重试。`;
+                    }
+                    console.error('Clone preview error:', e);
+                } finally {
+                    cloneState.previewLoading = false;
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.innerHTML = '<i class="bi bi-play-fill"></i> 试听效果';
+                    }
+                }
+            }
+
+            function resetCloneStudio() {
+                const studio = document.getElementById('cloneStudio');
+                const resultPanel = document.getElementById('cloneResult');
+                if (resultPanel) resultPanel.hidden = true;
+                if (studio) studio.hidden = false;
+                const audio = document.getElementById('clonePreviewAudio');
+                if (audio) {
+                    try { audio.pause(); } catch (e) { /* ignore */ }
+                    audio.hidden = true;
+                    audio.removeAttribute('src');
+                    try { audio.load(); } catch (e) { /* ignore */ }
+                }
+                const status = document.getElementById('clonePreviewStatus');
+                if (status) {
+                    status.className = 'clone-preview-status';
+                    status.textContent = '创建完成，正在提取音色特征并生成试听…';
+                }
+                cloneState.lastCreatedName = '';
+                cloneState.previewUrl = '';
+                resetCloneFormFields();
+                switchCloneSource('upload');
+                const card = document.getElementById('cloneCard');
+                if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                setTimeout(() => {
+                    const drop = document.getElementById('cloneDrop');
+                    if (drop) drop.focus();
+                }, 250);
+            }
+
+            // 波形随容器尺寸重绘
+            (function initCloneStudio() {
+                let resizeTimer = null;
+                window.addEventListener('resize', () => {
+                    if (resizeTimer) clearTimeout(resizeTimer);
+                    resizeTimer = setTimeout(() => {
+                        if (cloneState.decoded) drawCloneWaveform(cloneState.sampleProgress);
+                    }, 120);
+                });
+                const previewAudio = document.getElementById('clonePreviewAudio');
+                if (previewAudio) {
+                    previewAudio.onplay = () => {
+                        const status = document.getElementById('clonePreviewStatus');
+                        if (status) { status.className = 'clone-preview-status is-ok'; status.textContent = '正在播放试听…'; }
+                    };
+                    previewAudio.onended = () => {
+                        const status = document.getElementById('clonePreviewStatus');
+                        if (status) { status.className = 'clone-preview-status is-ok'; status.textContent = '试听结束，可再次播放或调整文本重新试听。'; }
+                    };
+                }
+                syncCloneDescChips();
+                updateCloneSubmitState();
+            })();
 
             // ==================== Synthesize ====================
             async function synthesize() {
@@ -4777,6 +6499,7 @@
                     try {
                         const hostJson = await hostResponse.json();
                         const h = hostJson.data || {};
+                        if (!('running' in h) && !('brain' in h)) throw new Error('status fields missing');
                         const b = h.brain || {};
                         const state = b.state || null;
                         const busy = !!h.running || state === 'discussing' || state === 'closing';
@@ -4804,7 +6527,15 @@
                 if (result.code !== 0) throw new Error(result.msg || 'Profile 数据不可用');
                 renderProfiles(result.data || {});
             } catch (err) {
+                profileData = null;
+                meetingGuard = { available: false, busy: true, state: null, running: null,
+                                 switching_allowed: false };
+                $('#profileActiveBadge').text('状态不可用').removeClass('is-ok').addClass('is-warn');
+                $('#profileChoices').empty().append(
+                    '<div class="settings-hint">状态读取失败，切换已禁用；请检查 8010 后重试。</div>'
+                );
                 $('#profileHint').text(`Profile 读取失败：${err.message || err}`);
+                $('#btnProfileCurrent').prop('disabled', true);
             }
         }
 
