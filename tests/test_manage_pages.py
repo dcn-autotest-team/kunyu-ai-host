@@ -78,6 +78,17 @@ VOICES = {
     "uploaded_voices": [{"name": "clone_1", "ref_text": "参考文本"}],
 }
 
+# /api/host/voices：服务端 config.yaml 的默认音色经它暴露给管理页（打「会议默认」标签）。
+HOST_VOICES = {
+    "code": 0,
+    "data": {
+        "voices": ["voice_a", "voice_b", "v&'q", "clone_1"],
+        "uploaded_voices": [{"name": "clone_1", "ref_text": "参考文本"}],
+        "default": "clone_1",
+        "tts_server": "http://127.0.0.1:8002",
+    },
+}
+
 MINUTES_MD = "# 测试纪要 2026-12-04 10:00\n\n## 议程\n1. 开场（1分钟，done）\n"
 
 
@@ -156,13 +167,15 @@ class ManagePageTest(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
 
-    def open_page(self, path, routes):
+    def open_page(self, path, routes, host_voices=None):
         context = self.browser.new_context(viewport={"width": 1440, "height": 900})
         page = context.new_page()
         errors = []
         console_errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+        # TTS 面板会用 /api/host/voices 标出会议默认音色；默认给假数据，保持测试不碰生产
+        page.route("**/api/host/voices", json_route(host_voices or HOST_VOICES))
         for pattern, handler in routes:
             page.route(pattern, handler)
         page.goto(self.base_url + path, wait_until="load", timeout=20000)
@@ -265,25 +278,81 @@ class ManagePageTest(unittest.TestCase):
                  "speaker_description": "会议实录男声 01 · 清朗", "ref_text": "然后的话您可以对外租出去。"},
                 {"name": "clone_x", "consent": "consent_user_1",
                  "speaker_description": "我的克隆女声"},
+                # 同一批参考音共用描述前缀：名称必须取后半段，否则这一组全叫「Spark 音频」
+                {"name": "zh_spark_nezha", "consent": "consent_user_spark_1",
+                 "speaker_description": "Spark 音频 · 哪吒"},
+                {"name": "zh_spark_mayun", "consent": "consent_user_spark_1",
+                 "speaker_description": "Spark 音频 · 马云"},
+                {"name": "zh_f5_basic", "consent": "consent_user_spark_1",
+                 "speaker_description": "F5-TTS 基础参考 · 太乙真人"},
             ],
         }
+        host_voices = {"code": 0, "data": {
+            **curated, "default": "zh_meet_m01", "tts_server": "http://127.0.0.1:8002"}}
         context, page, page_errors, console_errors = self.open_page(
-            "/manage.html", self.manage_routes(voices=curated))
+            "/manage.html", self.manage_routes(voices=curated), host_voices=host_voices)
         page.click("#tab-tts")
         page.wait_for_selector(".voice-row", timeout=10000)
-        self.assertEqual(page.locator(".voice-row").count(), 4)
-        self.assertEqual(page.inner_text("#voiceCount").strip(), "4 个音色")
+        # /api/host/voices 回来后会重绘一次列表并打上默认标签
+        page.wait_for_selector(".tts-tag.is-default", timeout=10000)
+
+        self.assertEqual(page.locator(".voice-row").count(), 7)
+        self.assertEqual(page.inner_text("#voiceCount").strip(), "7 个音色")
         self.assertEqual(page.locator('.voice-row[data-kind="curated"]').count(), 2)
-        self.assertEqual(page.locator('.voice-row[data-kind="clone"]').count(), 1)
+        self.assertEqual(page.locator('.voice-row[data-kind="clone"]').count(), 4)
         self.assertTrue(page.locator(".tts-tag.is-curated").first.is_visible())
+
+        # 会议默认音色来自 /api/host/voices 的 default（config.yaml REF_FILE）
+        default_row = page.locator(".voice-row", has=page.locator(".tts-tag.is-default"))
+        self.assertEqual(default_row.get_attribute("data-name"), "zh_meet_m01")
+        self.assertEqual(page.locator(".tts-tag.is-default").first.inner_text(), "会议默认")
+        hint = page.inner_text("#defaultVoiceHint")
+        self.assertIn("会议默认音色", hint)
+        self.assertIn("会议实录男声 01", hint)
+        self.assertIn("zh_meet_m01", hint)
+
+        # 共享前缀 / 泛称前缀的描述：名称取后半段，前缀落到描述位
+        self.assertEqual(page.locator('.voice-row[data-name="zh_spark_nezha"] .voice-label').inner_text(), "哪吒")
+        self.assertEqual(page.locator('.voice-row[data-name="zh_spark_mayun"] .voice-label').inner_text(), "马云")
+        self.assertEqual(page.locator('.voice-row[data-name="zh_f5_basic"] .voice-label').inner_text(), "太乙真人")
+        self.assertEqual(page.locator('.voice-row[data-name="zh_spark_nezha"] .voice-desc').inner_text(), "Spark 音频")
+        self.assertEqual(page.locator('.voice-row[data-name="zh_fleurs_f01"] .voice-label').inner_text(), "FLEURS 女声 01")
+
+        filters = " ".join(page.inner_text("#voiceFilters").split())
+        for chip in ("全部 7", "女声 2", "男声 1", "精选 3", "种子 0", "我的克隆 4"):
+            self.assertIn(chip, filters)
         page.click('[data-filter="curated"]')
         # 精选筛选同时包含真实精选音色与服务端固定音色（voice_a）
         self.assertEqual(page.locator(".voice-row:visible").count(), 3)
         page.click('[data-filter="clone"]')
-        self.assertEqual(page.locator(".voice-row:visible").count(), 1)
+        self.assertEqual(page.locator(".voice-row:visible").count(), 4)
         page.click('[data-filter="all"]')
+        page.fill("#voiceSearch", "哪吒")
+        self.assertEqual(page.locator(".voice-row:visible").count(), 1)
+        page.fill("#voiceSearch", "")
         self.assertTrue(page.is_visible("#voiceSearch"))
         self.assertTrue(page.is_visible("#selectedVoiceCard"))
+
+        # 「用于主持」的延迟提示引用当前默认音色，而不是写死的旧默认「种子女声」
+        page.evaluate("window.__opened=[]; window.open=function(u){window.__opened.push(u); return null;}; 0")
+        dialogs = []
+        page.on("dialog", lambda d: (dialogs.append(d.message), d.dismiss()))
+        use_button = page.locator('#selectedVoiceCard button[title="设为主持音色并打开主持页"]')
+        page.locator('.voice-row[data-name="zh_fleurs_f01"] button[title="选用此音色"]').click()
+        use_button.click()
+        page.wait_for_timeout(200)
+        self.assertEqual(len(dialogs), 1)
+        self.assertIn("当前默认「会议实录男声 01」", dialogs[0])
+        self.assertNotIn("种子女声", dialogs[0])
+        self.assertIsNone(page.evaluate("localStorage.getItem('kunyu_host_voice_v1')"))
+
+        # 选的本身就是会议默认音色：不需要再确认
+        page.locator('.voice-row[data-name="zh_meet_m01"] button[title="选用此音色"]').click()
+        use_button.click()
+        page.wait_for_timeout(200)
+        self.assertEqual(len(dialogs), 1)
+        self.assertEqual(page.evaluate("localStorage.getItem('kunyu_host_voice_v1')"), "zh_meet_m01")
+
         # 关键修复：不再使用字体里不存在的 bi-floppy；保存按钮有图标 + 文案
         self.assertNotIn('bi-floppy', manage_html())
         self.assertIn("bi-save", manage_html())

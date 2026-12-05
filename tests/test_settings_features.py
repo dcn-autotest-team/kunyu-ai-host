@@ -71,7 +71,12 @@ VERSION_TEXT = "test-build-20261204"
 def settings_routes(status=None, config=None, version=VERSION_TEXT):
     return [
         ("**/api/admin/config", json_route(config or CONFIG)),
+        ("**/api/admin/profiles", json_route({"code": 0, "data": {
+            "profiles": [], "active": None, "token": "test-token"}})),
         ("**/api/host/status", json_route(status or STATUS_OK)),
+        # TTS 面板初始化时会读会议默认音色；设置页测试同样给假数据，保持不碰生产
+        ("**/api/host/voices", json_route({"code": 0, "data": {
+            "voices": [], "uploaded_voices": [], "default": "", "tts_server": ""}})),
         ("**/VERSION", text_route(version)),
     ]
 

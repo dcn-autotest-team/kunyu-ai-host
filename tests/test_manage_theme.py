@@ -107,6 +107,8 @@ class ManageThemeTest(unittest.TestCase):
         page.route("**/api/admin/metrics/history*", json_route({"code": 0, "data": {"history": []}}))
         page.route("**/api/admin/profiles", json_route({"code": 0, "data": {"profiles": [], "active": None, "token": "test-token"}}))
         page.route("**/api/host/status", json_route(STATUS))
+        page.route("**/api/host/voices", json_route({
+            "code": 0, "data": {"voices": [], "uploaded_voices": [], "default": "", "tts_server": ""}}))
         page.route("**/VERSION", text_route(VERSION_TEXT))
         return context, page, errors, console_errors
 

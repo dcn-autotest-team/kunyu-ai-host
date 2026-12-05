@@ -45,7 +45,8 @@ python3 -I scripts/seed_aishell_voices.py \
   --out-dir /root/kunyu-app/data/voice-seeds/aishell
 
 Options: --no-register (build refs/seeds only), --no-preview, --skip-asr,
---only zh_meet_f01, --api-url, --asr-url, --consent, --reselect.
+--only zh_meet_f01, --api-url, --asr-url, --consent, --reselect,
+--include-retired (re-register voices an operator has removed on purpose).
 
 Licensing / risk
 ----------------
@@ -71,6 +72,11 @@ from typing import Any
 import numpy as np
 import requests
 from scipy.signal import butter, sosfiltfilt
+
+# Voices an operator removed from the production library on purpose.  A rerun
+# must not silently bring them back; --include-retired overrides this.
+#   zh_meet_m03: deleted from 8002 on 2026-12-05 13:45 (see deploy/profiles/README.md).
+RETIRED: set[str] = {"zh_meet_m03"}
 
 SR = 16000
 FRAME = 400          # 25 ms
@@ -393,6 +399,8 @@ def build_seeds(args: argparse.Namespace, refs: dict[str, Any], out_dir: Path) -
     for spec in SELECTION:
         if args.only and spec["name"] != args.only:
             continue
+        if spec["name"] in RETIRED and not args.include_retired:
+            continue
         chosen = spec["source_id"]
         if spec["name"] in prev_voices:
             prev_id = prev_voices[spec["name"]].get("source_id")
@@ -494,6 +502,7 @@ def build_seeds(args: argparse.Namespace, refs: dict[str, Any], out_dir: Path) -
             "note": ("Clip set already filtered upstream: single-speaker TextGrid intervals, "
                      "<=0.3 s / <=10 % overlap with other speakers; far-field meeting audio."),
         },
+        "retired": [] if args.include_retired else sorted(RETIRED),
         "selection": {
             "voices": 8, "female": 4, "male": 4,
             "distinct_speaker_tiers": 8, "source_duration_window_sec": [3.5, 5.5],
@@ -537,6 +546,8 @@ def main() -> None:
     ap.add_argument("--no-preview", action="store_true")
     ap.add_argument("--skip-asr", action="store_true")
     ap.add_argument("--only", default=None, help="process a single voice name")
+    ap.add_argument("--include-retired", action="store_true",
+                    help="also re-register voices listed in RETIRED (they were removed on purpose)")
     args = ap.parse_args()
     out_dir = Path(args.out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)

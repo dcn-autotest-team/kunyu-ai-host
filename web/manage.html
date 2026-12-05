@@ -497,6 +497,9 @@
         .tts-tag.is-seed { color: #92400E; background: #FFFBEB; border-color: #FDE68A; }
         .tts-tag.is-clone { color: #3F3F46; background: #F4F4F5; border-color: #E4E4E7; }
         .tts-tag.is-curated { color: #6D28D9; background: #F5F3FF; border-color: #DDD6FE; }
+        .tts-tag.is-default { color: #FFFFFF; background: var(--red, #D7001B); border-color: var(--red, #D7001B); }
+        .tts-default-hint strong { color: var(--ink, #18181B); font-weight: 650; }
+        .tts-default-hint code { font-size: 11px; }
         .tts-tag.is-female { color: #B00016; background: #FEF2F2; border-color: #F0C9CD; }
         .tts-tag.is-male { color: #3730A3; background: #EEF2FF; border-color: #C7D2FE; }
         .voice-desc {
@@ -1917,6 +1920,12 @@
             border-color: var(--ok-border) !important;
             color: var(--ok-ink) !important;
         }
+        html[data-theme] .tts-tag.is-default {
+            background: var(--red-fill) !important;
+            border-color: var(--red-fill) !important;
+            color: var(--on-red) !important;
+        }
+        html[data-theme] .tts-default-hint strong { color: var(--text-1) !important; }
         html[data-theme] .tts-tag.is-curated {
             background: var(--surface-3) !important;
             border-color: var(--border) !important;
@@ -2176,6 +2185,7 @@
                     <div class="tts-conn-hint">
                         <span class="tts-server-kind" id="ttsServerKind"><i class="bi bi-cloud-fill"></i> 未连接</span>
                         <span class="param-hint">8002 可上传 / 克隆；8010 商汤适配器只能使用固定音色。</span>
+                        <span class="param-hint tts-default-hint" id="defaultVoiceHint" hidden></span>
                     </div>
                 </div>
             </div>
@@ -3518,6 +3528,7 @@
             let voiceFilter = 'all';
             let voiceSearchTerm = '';
             let voiceListExpanded = false;
+            let currentDefaultVoice = '';
             let previewAudio = null;
             let previewPlayingName = '';
             const previewCache = new Map();
@@ -3647,6 +3658,36 @@
                 }
             }
 
+            // 会议实际使用的默认音色来自服务端 config.yaml 的 REF_FILE，/api/host/voices 会把它带回来。
+            // 只用来打「会议默认」标签和生成提示；拿不到不影响音色库本身。
+            async function loadDefaultVoice() {
+                let def = '';
+                try {
+                    const resp = await fetch('/api/host/voices', { cache: 'no-store' });
+                    const payload = await resp.json().catch(() => ({}));
+                    def = String((payload && payload.data && payload.data.default) || '').trim();
+                } catch (e) {
+                    return;
+                }
+                const changed = def !== currentDefaultVoice;
+                currentDefaultVoice = def;
+                const hint = document.getElementById('defaultVoiceHint');
+                if (hint) {
+                    if (!def) {
+                        hint.hidden = true;
+                    } else {
+                        const item = currentVoiceItems.find(voice => voice.name.toLowerCase() === def.toLowerCase());
+                        hint.innerHTML = `会议默认音色：<strong>${escapeHtml(item ? item.label : def)}</strong> <code>${escapeHtml(def)}</code>`
+                            + (item ? '' : '（不在当前音色库中：请检查 config.yaml 的 REF_FILE 或切换服务器）');
+                        hint.hidden = false;
+                    }
+                }
+                if (changed && currentVoices && currentVoiceItems.length) {
+                    renderVoiceList(currentVoices);
+                    populateVoiceSelect(currentVoices);
+                }
+            }
+
             // ==================== Server Config ====================
             function saveConfig() {
                 const config = {
@@ -3711,6 +3752,7 @@
                     renderVoiceList(data);
                     populateVoiceSelect(data);
                     setServerStatus(true);
+                    loadDefaultVoice();
                     const items = currentVoiceItems || [];
                     if (isSenseTimeServer(baseUrl)) {
                         showToast(`<i class="bi bi-check-circle me-1"></i>连接成功！商汤固定音色 ${items.length} 个（不支持克隆 / 上传）`, 'success');
@@ -3748,6 +3790,7 @@
                     renderVoiceList(data);
                     populateVoiceSelect(data);
                     setServerStatus(true);
+                    loadDefaultVoice();
 
                     const total = (currentVoiceItems || []).length;
                     if (!opts.silent) {
@@ -3793,7 +3836,8 @@
                     const consent = String(voice.consent || '').toLowerCase();
                     const isCurated = consent.includes('fleurs') || consent.includes('aishell');
                     const isSeed = consent.startsWith('consent_seed_') && !isCurated;
-                    const label = cleanVoiceLabel(desc || (sense && sense.label), name);
+                    const parts = desc.split(/[·|｜]/).map(part => part.trim()).filter(Boolean);
+                    const label = cleanVoiceLabel(parts[0] || (sense && sense.label), name);
                     const gender = inferVoiceGender(`${desc} ${name}`) || (sense && sense.gender) || '';
                     const kind = isCurated ? 'curated' : (isSeed ? 'seed' : 'clone');
                     const kindLabel = isCurated ? '精选' : (isSeed ? '种子' : '克隆');
@@ -3803,9 +3847,29 @@
                     if (gender === 'female') tags.push({ text: '女声', cls: 'is-female' });
                     if (gender === 'male') tags.push({ text: '男声', cls: 'is-male' });
                     items.push({
-                        name, label, desc, refText, createdAt, kind, kindLabel, tags, gender,
+                        name, label, detail: parts.slice(1).join(' · '),
+                        desc, refText, createdAt, kind, kindLabel, tags, gender,
                         searchText: `${name} ${label} ${desc} ${refText} ${kindLabel}`.toLowerCase(),
                     });
+                }
+
+                // 多个音色共用同一段描述前缀（如「Spark 音频 · 哪吒 / 马云 …」）时前缀没有区分度：
+                // 改用后半段做名称，前缀放到描述位。「参考 / 音频 / 样本」这类泛称同样不适合做名称。
+                const prefixCount = {};
+                for (const item of items) {
+                    const key = String(item.desc || '').split(/[·|｜]/)[0].trim().toLowerCase();
+                    if (key) prefixCount[key] = (prefixCount[key] || 0) + 1;
+                }
+                for (const item of items) {
+                    const parts = String(item.desc || '').split(/[·|｜]/).map(part => part.trim()).filter(Boolean);
+                    if (parts.length < 2) continue;
+                    const first = parts[0];
+                    const second = parts[1];
+                    if ((prefixCount[first.toLowerCase()] || 0) > 1 || /参考|音频|样本/.test(first)) {
+                        item.label = cleanVoiceLabel(second, item.name);
+                        item.detail = first;
+                    }
+                    item.searchText = `${item.name} ${item.label} ${item.desc} ${item.refText} ${item.kindLabel}`.toLowerCase();
                 }
 
                 for (const name of presets) {
@@ -3817,7 +3881,7 @@
                     if (gender === 'female') tags.push({ text: '女声', cls: 'is-female' });
                     if (gender === 'male') tags.push({ text: '男声', cls: 'is-male' });
                     items.push({
-                        name, label, desc, refText: '', createdAt: 0, kind: 'preset', kindLabel: '预设',
+                        name, label, detail: desc, desc, refText: '', createdAt: 0, kind: 'preset', kindLabel: '预设',
                         tags, gender,
                         searchText: `${name} ${label} ${desc} 预设`.toLowerCase(),
                     });
@@ -3917,10 +3981,14 @@
             }
 
             function voiceTagsHtml(item) {
-                return item.tags.map(tag => `<span class="tts-tag ${tag.cls}">${escapeHtml(tag.text)}</span>`).join('');
+                const isDefault = !!currentDefaultVoice
+                    && item.name.toLowerCase() === currentDefaultVoice.toLowerCase();
+                const tags = isDefault ? [{ text: '会议默认', cls: 'is-default' }].concat(item.tags) : item.tags;
+                return tags.map(tag => `<span class="tts-tag ${tag.cls}">${escapeHtml(tag.text)}</span>`).join('');
             }
 
             function voiceDetailText(item) {
+                if (typeof item.detail === 'string') return item.detail;
                 const desc = String(item.desc || '').trim();
                 const label = String(item.label || '').trim();
                 if (!desc) return '';
@@ -4093,8 +4161,14 @@
                     return;
                 }
                 const item = currentVoiceItems.find(voice => voice.name.toLowerCase() === name.toLowerCase());
-                if (item && item.kind === 'curated') {
-                    if (!confirm(`「${item.label}」来自真实录音参考，合成延迟可能高于默认种子女声。确定设为本场会议的主持音色？`)) return;
+                const isDefault = !!currentDefaultVoice
+                    && item && item.name.toLowerCase() === currentDefaultVoice.toLowerCase();
+                if (item && item.kind === 'curated' && !isDefault) {
+                    const fallback = currentVoiceItems.find(
+                        voice => voice.name.toLowerCase() === currentDefaultVoice.toLowerCase()
+                    );
+                    const defaultLabel = fallback ? fallback.label : (currentDefaultVoice || '服务端默认音色');
+                    if (!confirm(`「${item.label}」来自真实录音参考，合成延迟可能高于当前默认「${defaultLabel}」。确定设为本场会议的主持音色？`)) return;
                 }
                 try {
                     localStorage.setItem('kunyu_host_voice_v1', name);
