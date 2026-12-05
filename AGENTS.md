@@ -119,16 +119,16 @@ curl -sS http://127.0.0.1:8010/api/host/status
 > 细则见 `deploy/docs/BASELINE-POLICY.md`；本节只写必须遵守的结论。
 
 - **受管改动**：`host/`、`tts/`、`avatars/`、`server/host_routes.py`、`server/routes.py`（`/human`）、`config.yaml`/`.env` 的 TTS/LLM/render/host 键、`meeting_host/cache/` 的 clip/key、渲染/TTS/LLM/ASR 服务的模型/镜像/vLLM flags/systemd/drop-in，以及任何主持文本/音色/avatar 变更。
-- **唯一基线**：ASR/TTS/render 用 `tests/baseline/20261204_full_clean/{asr,tts,render}.json`；LLM 用 `tests/baseline/20261205_qwen4_full_clean/llm.json`（已按 `BASELINE-CHANGE-20261205` 换 qwen4，旧基线保留）；产品 E2E 用 `tests/baseline/20261204_opt_cache/`（opening 0.142s、final→audio p50 0.220/p90 0.320s）。跑 gate 时显式传 `--baseline tests/baseline/20261205_qwen4_full_clean`；不要用 `20261204_full_clean` 的 LLM 阈值评 qwen4。
+- **唯一基线**：ASR/LLM/render 用 `tests/baseline/20261205_qwen4_f03/{asr,llm,render}.json`；TTS 用同目录 `tts.json`（`zh_meet_f03`，按 `BASELINE-CHANGE-VOICE-F03-20261205` 建立；旧 `20261205_qwen4_full_clean`/`20261204_full_clean` 保留作历史对照）；产品 E2E 用 `tests/baseline/20261204_opt_cache/`（opening 0.142s、final→audio p50 0.220/p90 0.320s）。跑 gate 时显式传 `--baseline tests/baseline/20261205_qwen4_f03`；不要用 ref1 的 TTS 时长阈值评 f03。
 - **必须过五道门**（缺一不可，任何一项 FAIL 不得提交/同步/上线）：
-  1. `scripts/optimization_gate.py --dry-run --baseline tests/baseline/20261205_qwen4_full_clean`
-  2. `--unit-only --baseline tests/baseline/20261205_qwen4_full_clean`
-  3. `--components asr,tts,llm,render --baseline tests/baseline/20261205_qwen4_full_clean`
-  4. E2E-A 全缓存：`--e2e --target-final-audio 0.5 --target-opening-audio 0.5 --baseline tests/baseline/20261205_qwen4_full_clean`
-  5. E2E-B 缓存 miss（隔离实例，移除指定 KB clip）：`--e2e --target-final-audio 3.2 --target-opening-audio 0.5 --baseline tests/baseline/20261205_qwen4_full_clean`
+  1. `scripts/optimization_gate.py --dry-run --baseline tests/baseline/20261205_qwen4_f03`
+  2. `--unit-only --baseline tests/baseline/20261205_qwen4_f03`
+  3. `--components asr,tts,llm,render --baseline tests/baseline/20261205_qwen4_f03`
+  4. E2E-A 全缓存：`--e2e --target-final-audio 0.5 --target-opening-audio 0.5 --baseline tests/baseline/20261205_qwen4_f03`
+  5. E2E-B 缓存 miss（隔离实例，移除指定 KB clip）：`--e2e --target-final-audio 3.2 --target-opening-audio 0.5 --baseline tests/baseline/20261205_qwen4_f03`
 - **证据**：每次改动必须附 `tests/baseline/gates/<id>.GATE.md`（0 FAIL；SKIP 必须写明原因）；没有 gate artifact 的改动视为未验证。
 - **禁止**用预计/TP1 推算 TP2/模拟管线/单次最快值更新基线；只接受直接实测。环境被 live meeting 或他人 NPU 占用时，报告 blocker，不得用推算值。
-- **换音色/换模型**：额外跑 `--tts-profile matcha_zh_baker`（当前 gate 只支持 `prod_qwen`/`matcha_zh_baker`；f03 等新音色需先扩展 profile 或走 BASELINE-CHANGE），并需要 `optimization/voice_ab/voice_ab_signoff.json`（用户批准 + A/B WAV sha256）；signoff 只豁免旧音色相似度，**不豁免 CER/时长/gap**。
+- **换音色/换模型**：额外跑 `--tts-profile matcha_zh_baker`（当前 gate 只支持 `prod_qwen`/`matcha_zh_baker`；f03 等新音色需先扩展 profile 或走 BASELINE-CHANGE），并需要 `optimization/voice_ab/voice_ab_signoff.json`（用户批准 + A/B WAV sha256）；signoff 只豁免旧音色相似度，**不豁免 CER/时长/gap**。f03 已按 `BASELINE-CHANGE-VOICE-F03-20261205` 迁移 TTS 基线，不启用 voice-change 模式。
 - **阈值/基线变更**：必须单独提交 `deploy/docs/BASELINE-CHANGE-<date>.md`（旧/新阈值、方法、样本量、证据、影响、批准人）；禁止改松阈值让改动通过。旧基线保留。
 - **演示冻结**：演示前不跑 sync、不重启 8002/18010/8010、不开第二页面、不跑回归；演示后按 `deploy/docs/OPTIMIZATION-DECISIONS-20261205.md` 决策矩阵统一判断。
 
