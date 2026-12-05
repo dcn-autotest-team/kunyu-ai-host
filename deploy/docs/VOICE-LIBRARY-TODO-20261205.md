@@ -118,3 +118,92 @@
 - [ ] **A/B 样本持久化**
   - `data/voice_ab/` 是运行时数据，不在 git/sync；丢了可随时用
     `deploy150/voice_ab/build_voice_ab.py` 重建。不需要单独备份。
+
+## 2026-12-05 15:50 收口补充（commit `388b694`）
+
+### 已落地
+
+- [x] **管理页感知会议默认音色**
+  - 从 `/api/host/voices` 的 `default` 读取 `config.yaml REF_FILE`，在音色库给默认音色打
+    「会议默认」红标，服务器配置下方显示「会议默认音色：会议实录女声 03 zh_meet_f03」。
+  - 「用于主持」的延迟确认改为引用**当前**默认音色，不再写死已退役的「种子女声」。
+  - 覆盖 `tests.test_manage_pages.ManagePageTest.test_tts_voice_library_redesign`。
+- [x] **共享前缀描述的音色标签修正**
+  - `Spark 音频 · 哪吒 / 马云 / …` 这类同前缀描述，名称改取后半段（哪吒/马云），
+    前缀放到描述位；`F5-TTS 基础参考 · 太乙真人` 同理。否则 7 个用户音色会全叫
+    「Spark 音频」。生产页已核对：20 个音色、无 console error。
+- [x] **8002 统一重灌脚本（容器重建自愈）**
+  - 新增 `scripts/seed_voices_8002.py`：读 `data/voice-seeds/` 下
+    FLEURS/AISHELL `seeds.json` 与顶层/`*/manifest.json`，**只注册缺失音色**
+    （不重发已有音色，避免默认音色 speaker 向量冷启动），最后校验 `config.yaml`
+    的 `REF_FILE` 是否在库；退役 `zh_female_ref1`/`zh_meet_m03` 默认跳过
+    （`--include-retired` 覆盖）。纯标准库，支持 `--dry-run/--json`。
+  - 已把 `zh_test_low` 的参考音持久化到 `data/voice-seeds/legacy/`；
+    20 个音色（含 8 个 user-spark）全部有可重放来源。
+  - 生产 `--dry-run`：expected 20 / present 20 / missing 0 / default f03 OK。
+  - 离线单测 `tests/test_seed_voices_8002.py`（10 项，假 8002），另用真实 8002
+    注册/删除了一次临时音色验证 POST 路径。
+- [x] **TTS 就绪后自动自愈**
+  - `/root/prod/start_all.sh` 结果块之后新增 `[4/4] 音色库自愈`：`RC=0` 时
+    `timeout 180 python3 scripts/seed_voices_8002.py`，失败只 WARN、不改变
+    START_ALL_OK；`KUNYU_SKIP_VOICE_SEED=1` 跳过、
+    `KUNYU_VOICE_SEED_DRY_RUN=1` 只检查。备份
+    `/root/prod/start_all.sh.bak-voice-seed-20261205-153645`，`bash -n` + 四种
+    分支（成功/dry-run/跳过/RC=1/脚本缺失）已实跑。
+- [x] **`seed_aishell_voices.py` 退役音色保护**
+  - 默认跳过 `zh_meet_m03`（2026-12-05 13:45 已从 8002 删除），
+    `--include-retired` 才恢复；重跑不会把 m03 加回来。
+- 回归：`tests.test_manage_pages / test_manage_theme / test_manage_settings_ui /
+  test_avatar_pages / test_settings_features / test_theme_static /
+  test_seed_voices_8002` 共 43 项，42 通过；唯一失败是既有的
+  `web/VERSION`（`599366…`）≠ 根 `VERSION`（`4b5b73…`），不属于本轮改动。
+
+### 仍阻塞 / 待办（做不了的原因已写清）
+
+- [ ] **TTS 流式延迟 A/B：旧参考音 `ref_1.wav` vs 新默认 `zh_meet_f03`**
+  - 目的：判断 `tests/baseline/gates/20261205_151825.GATE.md` 的 TTS
+    `prebuffer_p50 4.76 > 4.72`、`max_chunk_gap_p90 3.02 > 2.71` FAIL
+    是换音色导致还是当时环境（外部 VLLM/负载）导致。
+  - 本轮准备跑时，另一会话于 15:27 启动 `run_host_scenario.py --refaudio
+    zh_meet_m02` 整场 WAV 试跑（15:31 结束），我的守卫脚本自动中止，
+    未注册临时音色、未发任何 TTS 请求。该整场试跑不等于延迟 A/B。
+  - 空闲窗口命令（临时注册旧参考音为 `zz_ab_tmp_oldref`，测完 DELETE；
+    详见 `/tmp/tts-voice-ab/run.sh`）：
+    ```bash
+    /root/kunyu-app/venv/bin/python -I optimization/tts/bench_tts.py \
+      --backend openai --base-url http://127.0.0.1:8002 --voice <voice> \
+      --reps 3 --concurrency 1 --no-asr --out /tmp/tts-voice-ab/<voice>
+    ```
+    对 `zz_ab_tmp_oldref` 与 `zh_meet_f03` 各跑一次，比较
+    `prebuffer_ready_s.p50` 与 `max_chunk_gap_s.p90`；结论写回
+    `tests/baseline/gates/` 或本文件。
+- [ ] **8010 同源 TTS 代理（直连 LAN 的 mixed-content）**
+  - 现状：`https://192.168.41.150:8010` 页面直连 `http://…:8002`，Chromium
+    对私有 IP 放行但只是 warning；Firefox/Safari 会拦截。外网隧道已由
+    `deploy/relay/kunyu_path_proxy.py` 注入 `kunyu-tts-base=/kunyu/_tts`
+    解决（见 `EXTERNAL-PATH-TUNNEL-20261205.md`），直连 LAN 仍未解决。
+  - 需要改 `server/host_routes.py` 或在 8010 前加同源反代，并重启 8010；
+    重启窗口 + §8 门禁，当前不做。
+- [ ] **8002 服务端种子保护 + `CustomVoice` 无 voice 崩溃**
+  - `DELETE /v1/audio/voices/<name>` 对种子无任何保护（2026-12-05 审计实测
+    删除/恢复过 `zh_test_low`）；管理页的“精选/种子/预设不可删除”只是前端
+    guard，`curl` 可绕过。
+  - `POST /v1/audio/speech` 传 `task_type=CustomVoice` 且不带 `voice` 会让
+    `prod-tts` EngineCore 直接死掉（2026-12-05 11:32 实测，需重启容器）；
+    Base 权重没有内置 `spk_id`，服务端却在 `supported_speakers` 非空时放行。
+  - 这是卡 2 共享服务 / vllm-omni 上游问题，未 owner 同意不改；管理页已阻止
+    无音色合成，但不能防其他客户端。
+- [ ] **部署脚本仍会重灌已退役的 `zh_female_ref1`**
+  - `deploy/agent/deploy.sh seed-voices` 和 `/root/prod/seed_voices.sh`
+    仍硬编码 ref1 / `zh_test_low`；容器重建后若有人跑它们，会把 ref1 加回，
+    与“默认 f03”冲突。应改成读 `config.yaml REF_FILE` 或只跑
+    `scripts/seed_voices_8002.py`（后者已覆盖缺失音色并校验默认）。
+- [ ] **主持页音色下拉仍显示技术名**
+  - 友好名称目前只在 `manage.html` 生效；`host.html` 的下拉直接用 8002 的
+    `name`（`zh_meet_f03` 等）。`host.html` 属于其他执行者在改的文件，
+    未动；可在 `/api/host/voices` 增加 `display_name` 或让 host 读取
+    `uploaded_voices.speaker_description` 解决。
+- [ ] **c2w/18817 音色未纳入同一自愈**
+  - `tts-c2w-run.sh` 仍只 seed `zh_female_ref1`；`zh_meet_f03` 和 8 个
+    user-spark 未注册到 c2w 的 home 卷。c2w 当前 inactive，启动前需单独
+    补齐或切回 stable profile。
