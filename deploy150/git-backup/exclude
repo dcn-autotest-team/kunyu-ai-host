@@ -1,0 +1,19 @@
+# ── 150 部署专属（不进版本库）─────────────────────────────
+/config.yaml
+/VERSION
+/.env
+/certs/
+/data/
+/logs/
+/logs-demo/
+/meeting_host/
+/test-artifacts/
+/optimization/
+/deploy/bin/
+/deploy/docker/app/wheels/
+/deploy/docker/asr/wheels/
+/deploy/docker/render/wheels/
+/deploy/docker/render/bin/
+
+# ZCode 会话临时文件
+/.zcode/

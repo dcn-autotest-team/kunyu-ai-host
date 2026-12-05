@@ -61,3 +61,13 @@ git -C /root/kunyu-app commit -m "sync from Windows $(date -Is)"
 git -C /root/kunyu-app checkout deploy-150-20261205 -- \
   web/manage.html web/host.html server/host_routes.py
 ```
+
+## 6. .git 恢复后补回 exclude
+
+bundle 不含 `.git/info/exclude`，恢复仓库后必须补回，否则 `config.yaml`、
+`.env`、`data/`、`meeting_host/`、`optimization/` 等会变成未跟踪文件：
+
+```bash
+cp /root/kunyu-app/deploy150/git-backup/exclude /root/kunyu-app/.git/info/exclude
+git -C /root/kunyu-app status --short | head
+```
