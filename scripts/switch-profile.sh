@@ -168,7 +168,10 @@ meeting_busy() {
   parsed=$(python3 -c '
 import json,sys
 try:
-    d=json.load(sys.stdin).get("data") or {}
+    d=json.load(sys.stdin).get("data")
+    # /api/host/status 必须带 running；缺失/错误响应按“无法确认”处理，不能当空闲。
+    if not isinstance(d, dict) or "running" not in d:
+        print("2"); sys.exit(0)
     b=d.get("brain") or {}
     st=b.get("state")
     print("1" if d.get("running") or st in ("discussing","closing") else "0")
@@ -387,6 +390,8 @@ if [ "$NO_RESTART" = "1" ]; then
 fi
 
 log "restarting $SERVICE ..."
+# 重启前的最后确认；此刻进入会议则还原配置，绝不打断会议。
+guard_after_write "$BK"
 if ! systemctl restart "$SERVICE"; then
   log "restart failed; rolling back"
   restore_backup "$BK"
