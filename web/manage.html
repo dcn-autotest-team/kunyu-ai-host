@@ -2502,6 +2502,7 @@
                                     <button type="button" class="tts-preset" onclick="useSynthPreset('agenda')">会议开场</button>
                                     <button type="button" class="tts-preset" onclick="useSynthPreset('closing')">结束语</button>
                                 </div>
+                                <div class="param-hint mt-1">长文本生成可能需要 30–60 秒；会议主持实际只使用短句。</div>
                             </div>
 
                             <div class="tts-synth-actions">
@@ -5974,12 +5975,16 @@
                         if (xVectorOnly) body.x_vector_only_mode = true;
                     }
 
+                    const synthSignal = (typeof AbortSignal !== 'undefined' && AbortSignal.timeout)
+                        ? AbortSignal.timeout(120000)
+                        : undefined;
                     const resp = await ttsFetch(`${baseUrl}/v1/audio/speech`, {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
                         },
                         body: JSON.stringify(body),
+                        signal: synthSignal,
                     });
 
                     if (!resp.ok) {
