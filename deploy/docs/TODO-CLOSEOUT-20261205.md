@@ -1,5 +1,6 @@
 # 统一收口 TODO（2026-12-05）
 
+> **2026-12-05 16:25：已整合到 `TODO-MASTER-20261205.md`（唯一执行清单）；本文件保留为来源记录。**
 > 用途：给用户统一收口多个 agent 的剩余事项；本文件只列状态、决策点和验收命令，不改变生产。
 > 关联：`deploy/docs/TODO-20261205.md`、`deploy/docs/GAPS.md`、`deploy/docs/HANDOFF-20261205.md`、`deploy/docs/BASELINE-POLICY.md`。
 > 快照：2026-12-05 15:26 UTC，基于 150 生产只读核查。

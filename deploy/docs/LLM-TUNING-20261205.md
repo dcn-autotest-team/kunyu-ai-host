@@ -152,20 +152,21 @@ CPU length 同步。**该方向不再投入。**
 ## 7. 当前判断
 
 - 单请求 10x 不现实；本轮四个参数方向（FULL_AND_PIECEWISE、关闭 async、
-  CPU length sync、static kernel）都没有给出可信的 TTFT 收益，其中前两个和
-  static 还引入回退/启动成本。生产 18010 保持 **MTP2 + async +
-  FULL_DECODE_ONLY + engram cpu_offload** 不动。
-- 唯一已实测、可落地的 LLM 改进是**启动 warmup（c8→c4→c1）**：把第一个
-  c8 的 62s、c4 的 5s、c1 的 49s 惰性捕获前移到服务对外之前；按该顺序预热后
-  c1 稳态恢复到 0.2228/0.2085/0.2150，与控制组一致。它仍需在生产同参实例
-  上过 `--components llm` 官方门，并确认约 1 分钟的启动开销可接受；本次未改
-  生产启动脚本。
+  CPU length sync、static 全量等）都没有给出可信的 TTFT 收益；生产 18010 保持
+  **MTP2 + async + FULL_DECODE_ONLY + engram cpu_offload** 不动。
+- 单并发 TPOT 有实质进展：**c1-only static kernel + max-num-seqs=1** 实测
+  TPOT 12.94/7.74/8.24ms，比控制组 14.44/8.59/9.13ms 低 **9.7%–10.4%**，
+  TTFT 不变；首次冷启动 8 分钟，同容器重启 2.5 分钟（编译缓存复用），
+  官方 LLM 组件门 `20261205_c1_static_gate` PASS。详见 §9。
+- 启动 warmup（c8→c4→c1）也已验证：把第一个 c8 的 62s、c4 的 5s、c1 的
+  49s 惰性捕获前移到服务对外之前，c1 稳态 0.2228/0.2085/0.2150 与控制组一致。
+  它和 static 是两条独立路线；若采用 c1-only static，warmup 仍需保留。
 - TTS 侧：live 首静音裁剪对旧音色 ref1 有效（0.5s），但当前生产音色
   `zh_meet_f03` 只有 40ms 首静音，trim 无收益；prebuffer 2.0 也被 TTS 3.9s
   块边界抵消。**两项都不改生产**，详见 `TTS-TRIM-20261205.md`。
-- 下一步优先级：先做启动 warmup 的隔离门禁；若门禁 TTFT 回退 >5%，停止 LLM
-  参数探索，转产品层缓存/首句模板与 TTS 8002 首包治理；不再尝试改模型结构
-  或未合并上游 PR（上游报告已判定无低风险 cherry-pick）。
+- 下一步：在生产同参实例验证 `max-num-seqs=1` 对主持+纪要并发的影响，跑
+  E2E/长稳；确认后按五道门在无会议窗口切换 18010。若并发形态不允许 maxseq1，
+  再试 maxseq2/4 + 对应图数量的启动/TPOT。不再尝试未合并上游 PR。
 - 任何 LLM/TTS 变更都必须在空闲窗口、按 AGENTS §8 五道门执行；会议中不重启。
 
 ## 8. 证据
@@ -177,3 +178,141 @@ CPU length 同步。**该方向不再投入。**
   卡 5 已释放
 - 调试副本：`/root/qwen4-skip-sync/cpu_length_sync.py`（只读挂载，未进生产）
 - TTS：`/root/kunyu-8016/deploy/docs/TTS-TRIM-20261205.md`、`/root/kunyu-tts-trim-20261205/`
+
+## 9. 单并发 TPOT 专项（2026-12-05 下午）
+
+TPOT = `(total_s - ttft_s) / (completion_tokens - 1)`，只用 c1 数据。
+
+| 场景 | 控制组 TPOT | static kernel TPOT | 变化 |
+|---|---:|---:|---:|
+| host_answer_short（9 token） | 14.44 ms | **13.03 ms** | −9.8% |
+| host_answer_ctx4000（12 token） | 8.59 ms | **7.78 ms** | −9.4% |
+| minutes_json（236 token） | 9.13 ms | **8.29 ms** | −9.2% |
+
+逐 rep 的 minutes TPOT：控制组 9.13/9.05/9.14ms，static 8.29/8.21/8.29ms，
+不是单次偶然值。**static kernel 是目前唯一实测能稳定降低单并发 TPOT 的开关**，
+且 short/ctx/minutes 三类都受益。
+
+代价仍是启动：全量 capture（18 decode + 18 draft 图）启动 25 分钟；
+限 `decode_cudagraph_capture_request_sizes=[1,2,4,8]` 仍出现 **15 个 decode 图**：
+target 4 图 + draft 4 图用了约 11 分钟，之后 15 个 decode 图才捕获到 6/15，
+按每图约 25s 估算总启动 **>16 分钟**，因此中止，未得到该变体的完整 bench。
+收益与全量相同但没有数量级改善。若要把 static 放进生产，需要再做两件事：
+
+1. 只 capture c1（`max-num-seqs=1`、request sizes `[1]`），把图数量压到最少；
+2. 验证同容器重启是否复用 static 编译缓存；若复用，预构建一次后重启可回到
+   普通启动时间，才有生产可用性。
+
+这两项已在 §9.1/§9.2 完成：c1-only static 首次 8 分钟、重启 2.5 分钟，
+TPOT 降约 10%，LLM 组件门 PASS。生产 18010 仍未切换，等待并发形态/E2E
+确认和切换窗口。
+
+### 9.1 单并发专用：`max-num-seqs=1` + 只 capture c1（已实测）
+
+> 用户明确“不允许单并发”（2026-12-05）；本节 maxseq1 只作为实验记录，**不进入生产候选**。多并发候选见 §9.3。
+
+在卡 5 用生产同参 + `--max-num-seqs 1`、`decode_cudagraph_capture_request_sizes=[1]`、
+`max_decode_cudagraph_capture_requests=1`、`max_decode_cudagraph_capture_tokens=3`，
+static kernel 只捕获 1 个 target decode 图 + 1 个 draft prefill 图。
+
+首次启动：约 **8 分钟**（15:34:45→15:42:49），比全量 static 的 25 分钟低一个量级。
+
+c1 结果：
+
+| 场景 | 控制组 TTFT/TPOT | c1-only static TTFT/TPOT | TPOT 变化 |
+|---|---:|---:|---:|
+| host_answer_short | 0.2145s / 14.44ms | 0.2182s / **12.94ms** | **−10.4%** |
+| host_answer_ctx4000 | 0.2117s / 8.59ms | 0.2101s / **7.74ms** | **−9.9%** |
+| minutes_json | 0.2130s / 9.13ms | 0.2106s / **8.24ms** | **−9.7%** |
+
+TTFT 没有退化，TPOT 三类都降约 10%；这是目前最干净的单并发 TPOT 方案。
+代价是 `max-num-seqs=1`：同时到达的 LLM 请求会排队（不是报错），所以只适合
+“单会场、主持链路串行提问”的形态；如果产品需要 c2/c4 并发，应改 `max-num-seqs=2/4`
+并相应多 capture 1–2 个图，启动时间和 TPOT 需要重测。
+
+同容器重启是否复用 static 编译缓存、重启需要多久：见下一节更新；在完成前
+不把该配置写进生产。
+
+### 9.2 重启缓存复用与官方 LLM 组件门（已完成）
+
+**同容器 `docker restart` 实测：**
+
+- 重启到 `/health` 200：**152s（2.5 分钟）**；
+- target decode 图 1/1 捕获 **0.1s**、draft prefill 图 1/1 **1.8s**，
+  `torch.compile` profiling 0.27s；说明 `/root/.cache` 里的编译/static run package
+  被复用，没有重新做 30–62 kernel 的静态编译；
+- 重启后复测 TPOT：short **13.28ms**、ctx **7.94ms**、minutes **8.43ms**，
+  仍比控制组低 8%–10%，不是冷启动一次性的假象。
+
+**官方 `optimization_gate.py --components llm`（对 18012 候选，生产 18010 未动）：**
+
+- gate `20261205_c1_static_gate`：**PASS**，11 PASS / 0 WARN / 0 FAIL / 0 SKIP；
+- TTFT p50 0.2145s（阈值 0.3105）、total p50 0.3885s（阈值 0.6325）；
+- keywords agenda/citation/risk 1.0，minutes JSON/schema/keyword/owner/due 1.0。
+
+因此候选配置已经满足：
+
+```text
+MTP2 + async + FULL_DECODE_ONLY + static kernel
+max-num-seqs=1
+decode_cudagraph_capture_request_sizes=[1]
+max_decode_cudagraph_capture_requests=1
+max_decode_cudagraph_capture_tokens=3
+```
+
+首次冷启动约 8 分钟；之后同容器重启约 2.5 分钟。**尚未改生产 18010**：
+`max-num-seqs=1` 是否满足主持+纪要的并发形态、以及 60 分钟会议下 static 的
+稳定性，还需要在生产同参实例上跑 E2E/长稳；确认后再选无会议窗口切换。
+
+### 9.3 多并发候选：`max-num-seqs=8` + static（不允许单并发后的替代）
+
+> 用户明确“不允许单并发”，所以 §9.1 的 `max-num-seqs=1` 方案作废，即使它的
+> TPOT 最低。下面是不限制单请求的版本。
+
+配置：MTP2 + async + `FULL_DECODE_ONLY` + static kernel，`max-num-seqs=8`，
+`decode_cudagraph_capture_request_sizes=[1,2,4,8]`，
+`max_decode_cudagraph_capture_requests=8`、`max_decode_cudagraph_capture_tokens=24`。
+实际捕获 target decode 4 图、draft prefill 4 图、decode 7 图。
+
+**首次冷启动：823s（13.7 分钟）**；target 4 图 3:44、draft 4 图 1:47、
+decode 7 图 1:42。比全量 static 25 分钟短，但仍远高于普通启动。
+
+c1/c4/c8 实测（与 §1 控制组同卡同参）：
+
+| 场景 | c | 控制组 TTFT/TPOT | maxseq8 static TTFT/TPOT | TPOT 变化 |
+|---|---:|---:|---:|---:|
+| short | 1 | 0.214s / 14.44ms | 0.231s / **13.17ms** | **−8.8%** |
+| ctx4000 | 1 | 0.212s / 8.59ms | 0.223s / **7.89ms** | **−8.1%** |
+| minutes | 1 | 0.213s / 9.13ms | 0.222s / **8.41ms** | **−7.9%** |
+| short | 4 | 0.48s* / 13.8ms* | 0.441s / **12.81ms** | **−7%** |
+| short | 8 | 0.470s / 17.38ms | 0.444s / **17.04ms** | −2% |
+| ctx4000 | 4 | 0.481s / 11.28ms | 0.423s / **11.06ms** | −2% |
+| ctx4000 | 8 | 0.530s / 15.05ms | 0.542s / **14.62ms** | −2.9% |
+| minutes | 4 | 0.510s / 11.11ms | 0.447s / **10.52ms** | **−5.3%** |
+| minutes | 8 | 0.721s / 12.73ms | 0.731s / **12.16ms** | **−4.5%** |
+
+\* 控制组 c4 含首次图捕获尖峰，TPOT 仅作方向参考。
+
+结论：
+
+- **支持 c1/c2/c4/c8 并发**，c1 TPOT −8%～−9%，c4/c8 也有 2%～5% 收益；
+- 代价是 c1 TTFT 从 0.2145 升到 0.2313（约 +7.8%），ctx/minutes +4%～5%，仍在官方阈值 0.3105 内，
+  但对“首字敏感”的体验是负向；
+- 冷启动 13.7 分钟；同容器重启缓存机制在 c1-only 已验证（2.5 分钟），
+  **跨 `docker rm` 重建时 static 图仍会重新编译**（实测 `/root/.cache` 只复用
+  torch.compile，static run package 需要把 `/workspace/static_kernel_compile_outputs`
+  一起持久化）。生产切换前必须把该目录挂到宿主机，并做一次预构建/重启验证；
+- 未跑 maxseq8 的官方 LLM 门；c1-only 门已 PASS，但那个配置被否决。
+
+### 9.4 生产候选对比（均未切换）
+
+| 方案 | 并发 | c1 TTFT | c1 TPOT | 冷启动 | 备注 |
+|---|---|---:|---:|---:|---|
+| 现状 MTP2 | 32 | 0.214s | 14.44ms | 2–7min | 生产 18010，未动 |
+| maxseq8 static | 8 | 0.231s | 13.17ms | 13.7min | 支持并发，TTFT +7.8% |
+| maxseq32 static 全量 | 32 | 0.219s | 13.03ms | 25min | TPOT 最好、TTFT 中性，冷启动最贵 |
+
+推荐：若允许一次性 25 分钟预构建并挂载 static 输出目录，选 **maxseq32 全量
+static**（并发不变、TTFT 中性、TPOT −9%～−10%）；若切换窗口短，选
+maxseq8（冷启动 13.7min，但 TTFT +5.5%）。两者都必须先跑官方 LLM 门 +
+E2E/长稳，不能直接把实验容器当生产。

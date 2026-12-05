@@ -99,7 +99,7 @@ curl -sS http://127.0.0.1:8010/api/host/status
 ## 7. 一键部署包（Agent 入口）
 
 - **入口**：`deploy/agent/deploy.sh`；**契约**：`deploy/agent/contract.json`（Agent 只解析这个）。
-- **文档**：`deploy/docs/AGENT-DEPLOY.md`（一键步骤）、`RUNBOOK.md`（现网运维）、`MODEL-IMAGE-MANIFEST.md`（权重/镜像/端口）、`PITFALLS.md`（踩坑/证据/回滚）、`PORTABLE-BUNDLE.md`（另一台机器搬运/时间）、`NPU-PARTITION.md`（vNPU/共卡实测与限制）、`CAPACITY-PLAN.md`（4卡+KB/RAG/MinerU 规划）、`ASR-ACCURACY-LONGRUN.md`（收音准确率/长稳实测）、`HANDOFF-20261205.md`（未闭环风险/门禁缺口）、`HANDOFF-PERF-20261205.md`（性能基线/优化直测/未闭环风险）、`HANDOFF-20261205-ONECLICK-CAPTURE.md`（外挂采集一键/无感链路：端口/竞态/接管/自动开始/开机自启）、`EXPERIENCE-HANDOFF-20261205.md`（体验优化合并/踩坑）、`TODO-20261205.md`（未完成项）、`VOICE-LIBRARY-TODO-20261205.md`（音色库/主持音色遗留）、`TODO-CLOSEOUT-20261205.md`（统一收口）、`EXTERNAL-PATH-TUNNEL-20261205.md`（临时外网隧道/同源 TTS）、`GAPS.md`（未闭环项）。
+- **文档**：`deploy/docs/AGENT-DEPLOY.md`（一键步骤）、`RUNBOOK.md`（现网运维）、`MODEL-IMAGE-MANIFEST.md`（权重/镜像/端口）、`PITFALLS.md`（踩坑/证据/回滚）、`PORTABLE-BUNDLE.md`（另一台机器搬运/时间）、`NPU-PARTITION.md`（vNPU/共卡实测与限制）、`CAPACITY-PLAN.md`（4卡+KB/RAG/MinerU 规划）、`ASR-ACCURACY-LONGRUN.md`（收音准确率/长稳实测）、`HANDOFF-20261205.md`（未闭环风险/门禁缺口）、`HANDOFF-PERF-20261205.md`（性能基线/优化直测/未闭环风险）、`HANDOFF-20261205-ONECLICK-CAPTURE.md`（外挂采集一键/无感链路：端口/竞态/接管/自动开始/开机自启）、`EXPERIENCE-HANDOFF-20261205.md`（体验优化合并/踩坑）、`TODO-20261205.md`（未完成项）、`VOICE-LIBRARY-TODO-20261205.md`（音色库/主持音色遗留）、`TODO-CLOSEOUT-20261205.md`（统一收口）、`TODO-MASTER-20261205.md`（**唯一执行清单**：全部 TODO 去重/有效性分析/优先级）、`EXTERNAL-PATH-TUNNEL-20261205.md`（临时外网隧道/同源 TTS）、`GAPS.md`（未闭环项）。
 - **只读体检**（不改变现网）：
   ```bash
   ./deploy/agent/deploy.sh preflight --json
@@ -119,16 +119,16 @@ curl -sS http://127.0.0.1:8010/api/host/status
 > 细则见 `deploy/docs/BASELINE-POLICY.md`；本节只写必须遵守的结论。
 
 - **受管改动**：`host/`、`tts/`、`avatars/`、`server/host_routes.py`、`server/routes.py`（`/human`）、`config.yaml`/`.env` 的 TTS/LLM/render/host 键、`meeting_host/cache/` 的 clip/key、渲染/TTS/LLM/ASR 服务的模型/镜像/vLLM flags/systemd/drop-in，以及任何主持文本/音色/avatar 变更。
-- **唯一基线**：组件用 `tests/baseline/20261204_full_clean/{asr,tts,llm,render}.json`；产品 E2E 用 `tests/baseline/20261204_opt_cache/`（opening 0.142s、final→audio p50 0.220/p90 0.320s）。
+- **唯一基线**：ASR/TTS/render 用 `tests/baseline/20261204_full_clean/{asr,tts,render}.json`；LLM 用 `tests/baseline/20261205_qwen4_full_clean/llm.json`（已按 `BASELINE-CHANGE-20261205` 换 qwen4，旧基线保留）；产品 E2E 用 `tests/baseline/20261204_opt_cache/`（opening 0.142s、final→audio p50 0.220/p90 0.320s）。跑 gate 时显式传 `--baseline tests/baseline/20261205_qwen4_full_clean`；不要用 `20261204_full_clean` 的 LLM 阈值评 qwen4。
 - **必须过五道门**（缺一不可，任何一项 FAIL 不得提交/同步/上线）：
-  1. `scripts/optimization_gate.py --dry-run`
-  2. `--unit-only`
-  3. `--components asr,tts,llm,render`
-  4. E2E-A 全缓存：`--e2e --target-final-audio 0.5 --target-opening-audio 0.5`
-  5. E2E-B 缓存 miss（隔离 8016，移除指定 KB clip）：`--e2e --target-final-audio 3.2 --target-opening-audio 0.5`
+  1. `scripts/optimization_gate.py --dry-run --baseline tests/baseline/20261205_qwen4_full_clean`
+  2. `--unit-only --baseline tests/baseline/20261205_qwen4_full_clean`
+  3. `--components asr,tts,llm,render --baseline tests/baseline/20261205_qwen4_full_clean`
+  4. E2E-A 全缓存：`--e2e --target-final-audio 0.5 --target-opening-audio 0.5 --baseline tests/baseline/20261205_qwen4_full_clean`
+  5. E2E-B 缓存 miss（隔离实例，移除指定 KB clip）：`--e2e --target-final-audio 3.2 --target-opening-audio 0.5 --baseline tests/baseline/20261205_qwen4_full_clean`
 - **证据**：每次改动必须附 `tests/baseline/gates/<id>.GATE.md`（0 FAIL；SKIP 必须写明原因）；没有 gate artifact 的改动视为未验证。
 - **禁止**用预计/TP1 推算 TP2/模拟管线/单次最快值更新基线；只接受直接实测。环境被 live meeting 或他人 NPU 占用时，报告 blocker，不得用推算值。
-- **换音色/换模型**：额外跑 `--tts-profile matcha_zh_baker`（或对应 profile），并需要 `optimization/voice_ab/voice_ab_signoff.json`（用户批准 + A/B WAV sha256）；signoff 只豁免旧音色相似度，**不豁免 CER/时长/gap**。
+- **换音色/换模型**：额外跑 `--tts-profile matcha_zh_baker`（当前 gate 只支持 `prod_qwen`/`matcha_zh_baker`；f03 等新音色需先扩展 profile 或走 BASELINE-CHANGE），并需要 `optimization/voice_ab/voice_ab_signoff.json`（用户批准 + A/B WAV sha256）；signoff 只豁免旧音色相似度，**不豁免 CER/时长/gap**。
 - **阈值/基线变更**：必须单独提交 `deploy/docs/BASELINE-CHANGE-<date>.md`（旧/新阈值、方法、样本量、证据、影响、批准人）；禁止改松阈值让改动通过。旧基线保留。
 - **演示冻结**：演示前不跑 sync、不重启 8002/18010/8010、不开第二页面、不跑回归；演示后按 `deploy/docs/OPTIMIZATION-DECISIONS-20261205.md` 决策矩阵统一判断。
 
