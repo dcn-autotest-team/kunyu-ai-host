@@ -30,15 +30,48 @@ DEFAULT_AGENDA = [
 ]
 
 
+PCM_THRESHOLD = 0.005  # full scale; raw onset candidate, before speech attribution
+ISOLATED_TIMING_SERVERS = {"http://127.0.0.1:8016", "https://127.0.0.1:8016"}
+
+
+def pcm_frame_observation(frame, samples: np.ndarray, received_ns: int) -> dict:
+    """Record receiver timing and energy without guessing which utterance owns a frame."""
+    channels = len(frame.layout.channels)
+    by_sample = samples.T if frame.format.is_planar else samples.reshape(frame.samples, channels)
+    amplitude = by_sample.astype(np.float64)
+    if samples.dtype.kind in "iu":
+        peak_scale = (np.iinfo(samples.dtype).max + 1.0)
+        if samples.dtype.kind == "u":
+            peak_scale /= 2
+            amplitude -= peak_scale
+        amplitude /= peak_scale
+    strength = np.max(np.abs(amplitude), axis=1)
+    crossing = np.flatnonzero(strength >= PCM_THRESHOLD)
+    return {
+        "received_ns": received_ns,
+        "pts": frame.pts,
+        "time_base": str(frame.time_base) if frame.time_base is not None else None,
+        "sample_rate": frame.sample_rate,
+        "samples": frame.samples,
+        "channels": channels,
+        "first_above_threshold_sample": int(crossing[0]) if crossing.size else None,
+        "rms": float(np.sqrt(np.mean(amplitude ** 2))) if amplitude.size else 0.0,
+    }
+
+
 class Recorder:
-    def __init__(self) -> None:
+    def __init__(self, capture_pcm_timing: bool = False) -> None:
         self.frames: list[tuple[float, np.ndarray]] = []
+        self.pcm_timing: list[dict] | None = [] if capture_pcm_timing else None
         self.sample_rate: int | None = None
         self.layout: str | None = None
 
     def add(self, frame) -> None:  # aiortc AudioFrame
+        received_ns = time.monotonic_ns()
         arr = frame.to_ndarray()
         self.frames.append((time.time(), arr.copy()))
+        if self.pcm_timing is not None:
+            self.pcm_timing.append(pcm_frame_observation(frame, arr, received_ns))
         self.sample_rate = frame.sample_rate
         self.layout = frame.layout.name
 
@@ -71,10 +104,25 @@ async def run(args: argparse.Namespace) -> int:
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     wav_path = Path(args.wav)
-    recorder = Recorder()
+    recorder = Recorder(capture_pcm_timing=getattr(args, "pcm_timing", False))
     pc = RTCPeerConnection()
     pc.addTransceiver("video", direction="recvonly")
     pc.addTransceiver("audio", direction="recvonly")
+    speech_events = []
+    if recorder.pcm_timing is not None:
+        channel = pc.createDataChannel("chat")
+
+        @channel.on("message")
+        def on_speech_event(message):
+            received_ns = time.monotonic_ns()
+            try:
+                event = json.loads(message)
+            except (ValueError, TypeError):
+                return
+            if not isinstance(event, dict) or event.get("status") not in ("start", "end"):
+                return
+            event_fields = {key: event[key] for key in ("status", "kind", "_trace_id", "_turn_id") if key in event}
+            speech_events.append({**event_fields, "received_ns": received_ns})
 
     @pc.on("track")
     def on_track(track):
@@ -128,6 +176,7 @@ async def run(args: argparse.Namespace) -> int:
                        content_type="audio/wav")
         t0 = time.time()
         feed_start_epoch = t0
+        feed_start_ns = time.monotonic_ns()
         async with session.post(args.server + "/api/host/feed", data=form) as r:
             feed_status = r.status
             feed_body = await r.json(content_type=None)
@@ -189,6 +238,14 @@ async def run(args: argparse.Namespace) -> int:
             "avatar_audio": {k: v for k, v in audio_meta.items() if k != "rms_per_sec"},
             "avatar_rms_per_sec": audio_meta.get("rms_per_sec", []),
         }
+        if recorder.pcm_timing is not None:
+            bundle["pcm_capture"] = {
+                "clock": "receiver_monotonic_ns",
+                "feed_sent_ns": feed_start_ns,
+                "threshold": PCM_THRESHOLD,
+                "frames": recorder.pcm_timing,
+                "speech_events": speech_events,
+            }
         (out_dir / "result.json").write_text(json.dumps(bundle, ensure_ascii=False, indent=2), encoding="utf-8")
         if minutes:
             (out_dir / "minutes.md").write_text(minutes, encoding="utf-8")
@@ -210,7 +267,11 @@ async def main() -> None:
     parser.add_argument("--timeout", type=float, default=0,
                         help="seconds after feed; 0 = 2x WAV duration + 60")
     parser.add_argument("--settle", type=float, default=8.0)
+    parser.add_argument("--pcm-timing", action="store_true",
+                        help="Save per-frame receiver PCM timing for an isolated run on 127.0.0.1:8016")
     args = parser.parse_args()
+    if args.pcm_timing and args.server not in ISOLATED_TIMING_SERVERS:
+        parser.error("--pcm-timing requires an explicit isolated --server on 127.0.0.1:8016")
     if not args.timeout:
         import soundfile as _sf
         args.timeout = (_sf.info(args.wav).duration * 2) + 60

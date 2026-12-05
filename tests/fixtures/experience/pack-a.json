@@ -1,0 +1,96 @@
+{
+  "schema": "kunyu.event_pack.v1",
+  "id": "gold-event-a",
+  "meeting_id": "gold-meeting-a",
+  "title": "纸月演练 A",
+  "subtitle": "合成验收场次",
+  "date": "2035-01-15",
+  "venue": "虚拟会场 A",
+  "start_at_index": 0,
+  "opening": "纸月演练现在开始，请准备青柠卡。",
+  "closing": "纸月演练结束，请收起青柠卡。",
+  "emergency": "纸月画面正在调整，请等待人工主持接续。",
+  "stage": {
+    "show_event_title": true,
+    "show_countdown": true,
+    "show_speaker": true,
+    "show_next": true,
+    "captions": "host_only"
+  },
+  "operator": {
+    "wake_word_required": true,
+    "allow_voice_advance": false,
+    "allow_voice_close": false,
+    "confirm_close": true
+  },
+  "timing": {"buffer_min": 0, "timezone": "Asia/Shanghai"},
+  "qa": {
+    "mode": "strict",
+    "collect": true,
+    "max_questions": 12,
+    "submit_note": "仅提交纸月演练用的虚构问题。",
+    "faq": [
+      {"q": "演练用哪种样卡？", "a": "纸月演练使用青柠卡。"}
+    ],
+    "sensitive_topics": ["未公开预算"]
+  },
+  "agenda": [
+    {
+      "id": "a-open",
+      "title": "纸月开场",
+      "minutes": 2,
+      "start_at": "09:00",
+      "type": "speech",
+      "speaker": "测试主持 A",
+      "speaker_title": "演练角色",
+      "script": "欢迎进入纸月演练，请保持安静。",
+      "cue": "场务确认青柠卡已备好。",
+      "av_cue": "纸月标题卡淡入。",
+      "speaker_cue": "测试主持 A 等待开场手势。",
+      "status": "pending"
+    },
+    {
+      "id": "a-cards",
+      "title": "样卡校对",
+      "minutes": 4,
+      "start_at": "09:02",
+      "type": "panel",
+      "speaker": "测试讲者 A",
+      "speaker_title": "样卡校对演练角色",
+      "script": "请测试讲者 A 核对青柠卡，并口头确认雾桥校验。",
+      "cue": "场务举起青柠卡。",
+      "av_cue": "纸月画面切换到样卡。",
+      "speaker_cue": "测试讲者 A 举卡后发言。",
+      "notes": "内部标记 a-only-cue-note",
+      "status": "pending"
+    },
+    {
+      "id": "a-questions",
+      "title": "纸月问答",
+      "minutes": 3,
+      "start_at": "09:06",
+      "type": "panel",
+      "speaker": "测试提问者 A",
+      "speaker_title": "演练角色",
+      "script": "进入纸月问答，可以提问样卡的颜色。",
+      "cue": "场务示意提问。",
+      "av_cue": "纸月问题卡显示。",
+      "speaker_cue": "测试提问者 A 等待递麦。",
+      "status": "pending"
+    },
+    {
+      "id": "a-close",
+      "title": "纸月收尾",
+      "minutes": 2,
+      "start_at": "09:09",
+      "type": "closing",
+      "speaker": "测试主持 A",
+      "speaker_title": "演练角色",
+      "script": "请确认雾桥校验已记入纪要。",
+      "cue": "场务收回青柠卡。",
+      "av_cue": "纸月收尾卡显示。",
+      "speaker_cue": "测试主持 A 确认可以收尾。",
+      "status": "pending"
+    }
+  ]
+}

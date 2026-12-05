@@ -1,0 +1,2570 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "ENTRY-01",
+      "title": "默认 WebRTC 首页仍可进入旧演播台",
+      "suite": "browser",
+      "baseline": "compat",
+      "given": {"harness": "browser_mock", "fixture_files": [], "transport": "webrtc"},
+      "steps": [
+        {"id": "root", "op": "http", "method": "GET", "path": "/", "follow_redirects": false},
+        {
+          "id": "index",
+          "op": "browser",
+          "actions": [{"op": "navigate", "path": "/index.html"}],
+          "dom": {"stage": "#videoFrame", "send": "#btnSend", "host_link": "a[href=\"/host.html\"][role=\"menuitem\"]"}
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {"id": "ENTRY-01.redirect_status", "path": "/steps/root/status", "op": "eq", "value": 302},
+          {"id": "ENTRY-01.redirect_location", "path": "/steps/root/headers/location", "op": "eq", "value": "/index.html"},
+          {"id": "ENTRY-01.stage_visible", "path": "/steps/index/dom/stage/visible", "op": "eq", "value": true},
+          {"id": "ENTRY-01.text_entry", "path": "/steps/index/dom/send/visible", "op": "eq", "value": true},
+          {"id": "ENTRY-01.host_link", "path": "/steps/index/dom/host_link/attrs/href", "op": "eq", "value": "/host.html"}
+        ]
+      }
+    },
+    {
+      "id": "ENTRY-02",
+      "title": "裸主持链接使用本地草稿并保留播放入口",
+      "suite": "browser",
+      "baseline": "compat",
+      "given": {
+        "harness": "browser_mock",
+        "fixture_files": [],
+        "server_capture": false,
+        "storage": {"local": {"kunyu_host_agenda_v1": [{"title": "草稿灯光确认", "minutes": 3}], "kunyu_host_meeting_id_v1": "gold-legacy-draft"}},
+        "mocks": {"rtc_sessionids": ["sid-legacy"]}
+      },
+      "steps": [
+        {
+          "id": "open",
+          "op": "browser",
+          "actions": [
+            {"op": "navigate", "path": "/host.html"},
+            {"op": "click", "selector": "#btnConnect"},
+            {"op": "rtc_state", "pc": 0, "state": "connected"}
+          ],
+          "dom": {"countdown": "#stageCountdown", "playback": "#btnPlaybackOnly"}
+        },
+        {
+          "id": "start",
+          "op": "browser",
+          "actions": [{"op": "click", "selector": "#btnPlaybackOnly"}],
+          "requests": {"start": {"method": "POST", "path": "/api/host/start"}, "pack": {"method": "GET", "path": "/api/event/pack"}},
+          "wait": {"request": "start", "count": 1, "timeout_ms": 5000}
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {"id": "ENTRY-02.legacy_stage", "path": "/steps/open/dom/countdown/visible", "op": "eq", "value": false},
+          {"id": "ENTRY-02.playback_entry", "path": "/steps/open/dom/playback/visible", "op": "eq", "value": true},
+          {"id": "ENTRY-02.legacy_agenda", "path": "/steps/start/requests/start/0/json/agenda/0/title", "op": "eq", "value": "草稿灯光确认"},
+          {
+            "id": "ENTRY-02.legacy_scope",
+            "path": "/steps/start/requests/start/0/json/meeting_id",
+            "op": "eq",
+            "value": "gold-legacy-draft"
+          },
+          {"id": "ENTRY-02.playback_only", "path": "/steps/start/requests/start/0/json/capture", "op": "eq", "value": "none"},
+          {"id": "ENTRY-02.no_pack_context", "path": "/steps/start/requests/start/0/json/event", "op": "absent", "value": true},
+          {"id": "ENTRY-02.no_pack_load", "path": "/steps/start/requests/pack", "op": "eq", "value": []}
+        ]
+      }
+    },
+    {
+      "id": "ENTRY-03",
+      "title": "活动编辑器将选定包带到主持页",
+      "suite": "browser",
+      "baseline": "compat",
+      "given": {"harness": "browser_mock", "fixture_files": ["pack-a.json", "pack-b.json"], "mocks": {"rtc_sessionids": ["sid-event-b"]}},
+      "steps": [
+        {
+          "id": "editor",
+          "op": "browser",
+          "actions": [{"op": "navigate", "path": "/event/editor.html"}, {"op": "select", "selector": "#packSelect", "value": "gold-event-b"}],
+          "dom": {"host_link": "#openHostLink", "manual_link": "#rundownLink"},
+          "wait": {"dom": "host_link", "attr": "href", "eq": "/host.html?event_pack=gold-event-b", "timeout_ms": 5000}
+        },
+        {
+          "id": "host",
+          "op": "browser",
+          "actions": [
+            {"op": "navigate", "path": {"$ref": "/steps/editor/dom/host_link/attrs/href"}},
+            {"op": "click", "selector": "#btnConnect"},
+            {"op": "rtc_state", "pc": 0, "state": "connected"}
+          ],
+          "dom": {"title": ".stage-title"},
+          "wait": {"dom": "title", "text": {"$ref": "/fixtures/pack-b.json/title"}, "timeout_ms": 5000}
+        },
+        {
+          "id": "start",
+          "op": "browser",
+          "actions": [{"op": "click", "selector": "#btnPlaybackOnly"}],
+          "requests": {"start": {"method": "POST", "path": "/api/host/start"}},
+          "wait": {"request": "start", "count": 1, "timeout_ms": 5000}
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {
+            "id": "ENTRY-03.host_url",
+            "path": "/steps/editor/dom/host_link/attrs/href",
+            "op": "eq",
+            "value": "/host.html?event_pack=gold-event-b"
+          },
+          {
+            "id": "ENTRY-03.manual_url",
+            "path": "/steps/editor/dom/manual_link/attrs/href",
+            "op": "contains",
+            "value": "rundown.html?pack=gold-event-b"
+          },
+          {
+            "id": "ENTRY-03.event_title",
+            "path": "/steps/host/dom/title/text",
+            "op": "eq",
+            "value": {"$ref": "/fixtures/pack-b.json/title"}
+          },
+          {"id": "ENTRY-03.pack_id", "path": "/steps/start/requests/start/0/json/event/id", "op": "eq", "value": "gold-event-b"},
+          {"id": "ENTRY-03.start_index", "path": "/steps/start/requests/start/0/json/start_at", "op": "eq", "value": 1}
+        ]
+      }
+    },
+    {
+      "id": "ENTRY-04",
+      "title": "统一入口可到活动主持并保留旧页面直达",
+      "suite": "browser",
+      "baseline": "target",
+      "given": {
+        "harness": "browser_mock",
+        "fixture_files": ["pack-a.json"],
+        "inputs": {"unified_entry_path": "/"},
+        "legacy_paths": ["/index.html", "/host.html", "/host.html?event_pack=gold-event-a"]
+      },
+      "steps": [
+        {
+          "id": "entry",
+          "op": "browser",
+          "actions": [{"op": "navigate", "path": {"$ref": "/given/inputs/unified_entry_path"}}],
+          "dom": {
+            "event": "a[href^=\"/event/editor.html\"], a[href^=\"/host.html?event_pack=\"]",
+            "legacy": "a[href=\"/index.html\"]",
+            "meeting": "a[href=\"/host.html\"]"
+          }
+        },
+        {"id": "legacy", "op": "browser", "actions": [{"op": "navigate", "path": "/index.html"}], "dom": {"stage": "#videoFrame"}},
+        {"id": "host", "op": "browser", "actions": [{"op": "navigate", "path": "/host.html"}], "dom": {"stage": "#stage"}},
+        {
+          "id": "pack_host",
+          "op": "browser",
+          "actions": [{"op": "navigate", "path": "/host.html?event_pack=gold-event-a"}],
+          "dom": {"title": ".stage-title"},
+          "wait": {"dom": "title", "text": {"$ref": "/fixtures/pack-a.json/title"}, "timeout_ms": 5000}
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {"id": "ENTRY-04.event_entry_visible", "path": "/steps/entry/dom/event/visible", "op": "eq", "value": true},
+          {"id": "ENTRY-04.legacy_entry_visible", "path": "/steps/entry/dom/legacy/visible", "op": "eq", "value": true},
+          {"id": "ENTRY-04.plain_host_entry_visible", "path": "/steps/entry/dom/meeting/visible", "op": "eq", "value": true},
+          {"id": "ENTRY-04.legacy_direct", "path": "/steps/legacy/dom/stage/visible", "op": "eq", "value": true},
+          {"id": "ENTRY-04.host_direct", "path": "/steps/host/dom/stage/visible", "op": "eq", "value": true},
+          {
+            "id": "ENTRY-04.event_deep_link",
+            "path": "/steps/pack_host/dom/title/text",
+            "op": "eq",
+            "value": {"$ref": "/fixtures/pack-a.json/title"}
+          }
+        ]
+      }
+    },
+    {
+      "id": "INDEX-01",
+      "title": "文本预设、Echo、Chat 和打断走原演播台接口",
+      "suite": "browser",
+      "baseline": "compat",
+      "given": {
+        "harness": "browser_mock",
+        "fixture_files": [],
+        "mocks": {"rtc_sessionids": ["sid-index-text"]},
+        "inputs": {"echo": "样卡模式请复述。", "chat": "请解释样卡用途。"}
+      },
+      "steps": [
+        {
+          "id": "preset",
+          "op": "browser",
+          "actions": [
+            {"op": "navigate", "path": "/index.html"},
+            {"op": "click", "selector": "#btnStart"},
+            {"op": "rtc_state", "pc": 0, "state": "connected"},
+            {"op": "click", "selector": ".preset-chip:first-of-type"}
+          ],
+          "dom": {"editor": "#txtMessage"},
+          "requests": {"human": {"method": "POST", "path": "/human"}}
+        },
+        {
+          "id": "echo",
+          "op": "browser",
+          "actions": [
+            {"op": "select", "selector": "#txtType", "value": "echo"},
+            {"op": "fill", "selector": "#txtMessage", "value": {"$ref": "/given/inputs/echo"}},
+            {"op": "click", "selector": "#btnSend"}
+          ],
+          "requests": {"human": {"method": "POST", "path": "/human"}},
+          "wait": {"request": "human", "count": 1, "timeout_ms": 5000}
+        },
+        {
+          "id": "chat",
+          "op": "browser",
+          "actions": [
+            {"op": "select", "selector": "#txtType", "value": "chat"},
+            {"op": "fill", "selector": "#txtMessage", "value": {"$ref": "/given/inputs/chat"}},
+            {"op": "set_checked", "selector": "#txtInterrupt", "checked": false},
+            {"op": "click", "selector": "#btnSend"}
+          ],
+          "requests": {"human": {"method": "POST", "path": "/human"}},
+          "wait": {"request": "human", "count": 1, "timeout_ms": 5000}
+        },
+        {
+          "id": "interrupt",
+          "op": "browser",
+          "actions": [{"op": "click", "selector": "button[onclick=\"interrupt()\"]"}],
+          "requests": {"stop": {"method": "POST", "path": "/interrupt_talk"}},
+          "wait": {"request": "stop", "count": 1, "timeout_ms": 5000}
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {"id": "INDEX-01.preset_fills", "path": "/steps/preset/dom/editor/value", "op": "nonempty", "value": true},
+          {"id": "INDEX-01.preset_does_not_send", "path": "/steps/preset/requests/human", "op": "eq", "value": []},
+          {
+            "id": "INDEX-01.echo_request",
+            "path": "/steps/echo/requests/human/0/json",
+            "op": "eq",
+            "value": {"text": {"$ref": "/given/inputs/echo"}, "type": "echo", "interrupt": true, "sessionid": "sid-index-text"}
+          },
+          {
+            "id": "INDEX-01.chat_request",
+            "path": "/steps/chat/requests/human/0/json",
+            "op": "eq",
+            "value": {"text": {"$ref": "/given/inputs/chat"}, "type": "chat", "interrupt": false, "sessionid": "sid-index-text"}
+          },
+          {
+            "id": "INDEX-01.interrupt_session",
+            "path": "/steps/interrupt/requests/stop/0/json/sessionid",
+            "op": "eq",
+            "value": "sid-index-text"
+          }
+        ]
+      }
+    },
+    {
+      "id": "INDEX-02",
+      "title": "音频驱动上传合成 WAV 并绑定当前连接",
+      "suite": "browser",
+      "baseline": "compat",
+      "given": {
+        "harness": "browser_mock",
+        "fixture_files": [],
+        "mocks": {"rtc_sessionids": ["sid-index-audio"]},
+        "generated_files": {
+          "fixture-tone.wav": {"kind": "sine_wav", "sample_rate_hz": 16000, "channels": 1, "duration_ms": 500, "frequency_hz": 440, "peak": 0.2}
+        }
+      },
+      "steps": [
+        {
+          "id": "upload",
+          "op": "browser",
+          "actions": [
+            {"op": "navigate", "path": "/index.html"},
+            {"op": "click", "selector": "#btnStart"},
+            {"op": "rtc_state", "pc": 0, "state": "connected"},
+            {"op": "click", "selector": "[data-dir=\"audio\"]"},
+            {"op": "attach_file", "selector": "#audioFile", "file": "fixture-tone.wav"},
+            {"op": "click", "selector": "#btnUploadAudio"}
+          ],
+          "dom": {"hint": "#audioHintBox"},
+          "requests": {"upload": {"method": "POST", "path": "/humanaudio"}},
+          "wait": {"request": "upload", "count": 1, "timeout_ms": 5000}
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {
+            "id": "INDEX-02.wav_name",
+            "path": "/steps/upload/requests/upload/0/form/file/filename",
+            "op": "eq",
+            "value": "fixture-tone.wav"
+          },
+          {"id": "INDEX-02.wav_bytes", "path": "/steps/upload/requests/upload/0/form/file/size_bytes", "op": "gt", "value": 44},
+          {
+            "id": "INDEX-02.upload_session",
+            "path": "/steps/upload/requests/upload/0/form/sessionid",
+            "op": "eq",
+            "value": "sid-index-audio"
+          }
+        ]
+      }
+    },
+    {
+      "id": "INDEX-03",
+      "title": "语音输入可只填文本框，也可自动发送",
+      "suite": "browser",
+      "baseline": "compat",
+      "given": {
+        "harness": "browser_mock",
+        "fixture_files": [],
+        "mocks": {"rtc_sessionids": ["sid-index-voice"], "microphone": "synthetic_pcm", "index_asr_final_text": "青柠卡已经放在桌上。"}
+      },
+      "steps": [
+        {
+          "id": "fill_only",
+          "op": "browser",
+          "actions": [
+            {"op": "navigate", "path": "/index.html"},
+            {"op": "click", "selector": "#btnStart"},
+            {"op": "rtc_state", "pc": 0, "state": "connected"},
+            {"op": "set_checked", "selector": "#voiceAutoSend", "checked": false},
+            {"op": "click", "selector": "#btnVoice"},
+            {"op": "emit", "channel": "microphone", "fixture": "synthetic_pcm", "duration_ms": 900},
+            {"op": "click", "selector": "#btnVoice"}
+          ],
+          "dom": {"editor": "#txtMessage"},
+          "requests": {"human": {"method": "POST", "path": "/human"}},
+          "wait": {"dom": "editor", "value": "青柠卡已经放在桌上。", "timeout_ms": 5000}
+        },
+        {
+          "id": "auto_send",
+          "op": "browser",
+          "actions": [
+            {"op": "set_checked", "selector": "#voiceAutoSend", "checked": true},
+            {"op": "click", "selector": "#btnVoice"},
+            {"op": "emit", "channel": "microphone", "fixture": "synthetic_pcm", "duration_ms": 900},
+            {"op": "click", "selector": "#btnVoice"}
+          ],
+          "requests": {"human": {"method": "POST", "path": "/human"}},
+          "wait": {"request": "human", "count": 1, "timeout_ms": 5000}
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {"id": "INDEX-03.editable_text", "path": "/steps/fill_only/dom/editor/value", "op": "eq", "value": "青柠卡已经放在桌上。"},
+          {"id": "INDEX-03.no_implicit_send", "path": "/steps/fill_only/requests/human", "op": "eq", "value": []},
+          {
+            "id": "INDEX-03.auto_send_once",
+            "path": "/steps/auto_send/requests/human",
+            "op": "count_match",
+            "value": {"where": {"json": {"text": "青柠卡已经放在桌上。", "sessionid": "sid-index-voice"}}, "count": 1}
+          }
+        ]
+      }
+    },
+    {
+      "id": "INDEX-04",
+      "title": "录制开始与停止、提示和下载使用同一连接",
+      "suite": "browser",
+      "baseline": "compat",
+      "given": {"harness": "browser_mock", "fixture_files": [], "mocks": {"rtc_sessionids": ["sid-index-rec"], "record_content_length": 2097152}},
+      "steps": [
+        {
+          "id": "record",
+          "op": "browser",
+          "actions": [
+            {"op": "navigate", "path": "/index.html"},
+            {"op": "click", "selector": "#btnStart"},
+            {"op": "rtc_state", "pc": 0, "state": "connected"},
+            {"op": "click", "selector": "#btnRecToggle"}
+          ],
+          "requests": {"record": {"method": "POST", "path": "/record"}},
+          "wait": {"request": "record", "count": 1, "timeout_ms": 5000}
+        },
+        {
+          "id": "finish",
+          "op": "browser",
+          "actions": [{"op": "click", "selector": "#btnRecToggle"}],
+          "dom": {"toast": "#recToast", "download": "#btnDownload"},
+          "requests": {"record": {"method": "POST", "path": "/record"}, "head": {"method": "HEAD", "path": "/record/sid-index-rec"}},
+          "wait": {"dom": "toast", "contains": "2.0 MB", "timeout_ms": 2300}
+        },
+        {
+          "id": "download",
+          "op": "browser",
+          "actions": [{"op": "click", "selector": "#btnDownload"}],
+          "requests": {"file": {"method": "GET", "path": "/record/sid-index-rec"}},
+          "wait": {"request": "file", "count": 1, "timeout_ms": 5000}
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {
+            "id": "INDEX-04.record_start",
+            "path": "/steps/record/requests/record/0/json",
+            "op": "eq",
+            "value": {"type": "start_record", "sessionid": "sid-index-rec"}
+          },
+          {
+            "id": "INDEX-04.record_end",
+            "path": "/steps/finish/requests/record/0/json",
+            "op": "eq",
+            "value": {"type": "end_record", "sessionid": "sid-index-rec"}
+          },
+          {"id": "INDEX-04.file_ready", "path": "/steps/finish/dom/download/enabled", "op": "eq", "value": true},
+          {"id": "INDEX-04.toast_size", "path": "/steps/finish/dom/toast/visible_text", "op": "contains", "value": "2.0 MB"},
+          {
+            "id": "INDEX-04.head_size_once",
+            "path": "/steps/finish/requests/head",
+            "op": "count_match",
+            "value": {"where": {}, "count": 1}
+          },
+          {
+            "id": "INDEX-04.download_once",
+            "path": "/steps/download/requests/file",
+            "op": "count_match",
+            "value": {"where": {}, "count": 1}
+          }
+        ]
+      }
+    },
+    {
+      "id": "INDEX-05",
+      "title": "演播台大屏沿用同一画面和字幕，可退出",
+      "suite": "browser",
+      "baseline": "compat",
+      "given": {
+        "harness": "browser_mock",
+        "fixture_files": [],
+        "mocks": {"rtc_sessionids": ["sid-index-fullscreen"], "video_track": "synthetic_color_bars"}
+      },
+      "steps": [
+        {
+          "id": "large",
+          "op": "browser",
+          "actions": [
+            {"op": "navigate", "path": "/index.html"},
+            {"op": "click", "selector": "#btnStart"},
+            {"op": "rtc_state", "pc": 0, "state": "connected"},
+            {"op": "emit", "channel": "video", "fixture": "synthetic_color_bars"},
+            {"op": "click", "selector": "button[onclick=\"enterBigScreen()\"]"},
+            {"op": "emit", "channel": "chat", "payload": {"status": "start", "text": "演播台大屏样句"}}
+          ],
+          "dom": {"screen": "#bigscreen", "caption": "#bigscreenCaption", "clock": "#bigscreenClock"},
+          "collect": {"equal_media_stream": ["#video", "#bigscreenVideo"]}
+        },
+        {
+          "id": "exit",
+          "op": "browser",
+          "actions": [{"op": "click", "selector": "button[onclick=\"exitBigScreen()\"]"}],
+          "dom": {"screen": "#bigscreen"},
+          "requests": {"offer": {"method": "POST", "path": "/offer"}}
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {"id": "INDEX-05.screen_visible", "path": "/steps/large/dom/screen/visible", "op": "eq", "value": true},
+          {"id": "INDEX-05.caption_synced", "path": "/steps/large/dom/caption/visible_text", "op": "contains", "value": "演播台大屏样句"},
+          {"id": "INDEX-05.clock_updated", "path": "/steps/large/dom/clock/text", "op": "matches", "value": "^\\d\\d:\\d\\d(:\\d\\d)?$"},
+          {"id": "INDEX-05.same_media", "path": "/steps/large/observations/equal_media_stream", "op": "eq", "value": true},
+          {"id": "INDEX-05.screen_hidden", "path": "/steps/exit/dom/screen/visible", "op": "eq", "value": false},
+          {"id": "INDEX-05.exit_keeps_peer", "path": "/steps/exit/requests/offer", "op": "eq", "value": []}
+        ]
+      }
+    },
+    {
+      "id": "INDEX-06",
+      "title": "形象和音色参数随 Offer 发送，动作索引单独提交",
+      "suite": "browser",
+      "baseline": "compat",
+      "given": {
+        "harness": "browser_mock",
+        "fixture_files": [],
+        "mocks": {"rtc_sessionids": ["sid-index-advanced"], "avatars": [{"id": "gold-avatar", "name": "测试形象"}]}
+      },
+      "steps": [
+        {
+          "id": "offer",
+          "op": "browser",
+          "actions": [
+            {"op": "navigate", "path": "/index.html"},
+            {"op": "click", "selector": "#advancedToggle"},
+            {"op": "select", "selector": "#offerAvatar", "value": "gold-avatar"},
+            {"op": "fill", "selector": "#offerRefAudio", "value": "gold-voice"},
+            {"op": "fill", "selector": "#offerRefText", "value": "这是一句合成参考文本。"},
+            {"op": "click", "selector": "#btnStart"},
+            {"op": "rtc_state", "pc": 0, "state": "connected"}
+          ],
+          "requests": {"offer": {"method": "POST", "path": "/offer"}},
+          "wait": {"request": "offer", "count": 1, "timeout_ms": 5000}
+        },
+        {
+          "id": "type",
+          "op": "browser",
+          "actions": [{"op": "fill", "selector": "#audiotypeVal", "value": "3"}, {"op": "click", "selector": "button[onclick=\"setAudiotype()\"]"}],
+          "requests": {"type": {"method": "POST", "path": "/set_audiotype"}},
+          "wait": {"request": "type", "count": 1, "timeout_ms": 5000}
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {"id": "INDEX-06.avatar_option", "path": "/steps/offer/requests/offer/0/json/avatar", "op": "eq", "value": "gold-avatar"},
+          {"id": "INDEX-06.reference_voice", "path": "/steps/offer/requests/offer/0/json/refaudio", "op": "eq", "value": "gold-voice"},
+          {"id": "INDEX-06.reference_text", "path": "/steps/offer/requests/offer/0/json/reftext", "op": "eq", "value": "这是一句合成参考文本。"},
+          {
+            "id": "INDEX-06.custom_state",
+            "path": "/steps/type/requests/type/0/json",
+            "op": "eq",
+            "value": {"audiotype": 3, "sessionid": "sid-index-advanced"}
+          }
+        ]
+      }
+    },
+    {
+      "id": "SESSION-01",
+      "title": "活动包起始项、上一项状态和手动推进可读",
+      "suite": "api",
+      "baseline": "compat",
+      "given": {"harness": "isolated_api", "fixture_files": ["pack-b.json"]},
+      "steps": [
+        {"id": "rtc", "op": "rtc_open"},
+        {
+          "id": "start",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/host/start",
+          "json": {
+            "sessionid": {"$ref": "/steps/rtc/sessionid"},
+            "capture": "none",
+            "mode": "loopback",
+            "event": {"$ref": "/fixtures/pack-b.json"},
+            "agenda": {"$ref": "/fixtures/pack-b.json/agenda"},
+            "meeting_id": {"$ref": "/fixtures/pack-b.json/meeting_id"},
+            "start_at": {"$ref": "/fixtures/pack-b.json/start_at_index"}
+          }
+        },
+        {"id": "before", "op": "http", "method": "GET", "path": "/api/event/state?name=gold-event-b"},
+        {
+          "id": "advance",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/event/control",
+          "json": {"pack": "gold-event-b", "action": "advance"}
+        },
+        {"id": "after", "op": "http", "method": "GET", "path": "/api/host/status"}
+      ],
+      "golden": {
+        "assertions": [
+          {"id": "SESSION-01.pack_start_ok", "path": "/steps/start/status", "op": "eq", "value": 200},
+          {"id": "SESSION-01.pack_identity", "path": "/steps/start/json/data/brain/event_id", "op": "eq", "value": "gold-event-b"},
+          {"id": "SESSION-01.meeting_identity", "path": "/steps/start/json/data/meeting_id", "op": "eq", "value": "gold-meeting-b"},
+          {
+            "id": "SESSION-01.predecessor_skipped",
+            "path": "/steps/before/json/data/live/agenda/0/status",
+            "op": "eq",
+            "value": "skipped"
+          },
+          {"id": "SESSION-01.current_index", "path": "/steps/before/json/data/live/current", "op": "eq", "value": 1},
+          {"id": "SESSION-01.current_item", "path": "/steps/before/json/data/live/item/id", "op": "eq", "value": "b-cards"},
+          {"id": "SESSION-01.next_item", "path": "/steps/before/json/data/live/next/id", "op": "eq", "value": "b-questions"},
+          {"id": "SESSION-01.advance_ok", "path": "/steps/advance/json/code", "op": "eq", "value": 0},
+          {"id": "SESSION-01.advanced_once", "path": "/steps/after/json/data/brain/current", "op": "eq", "value": 2},
+          {"id": "SESSION-01.current_completed", "path": "/steps/after/json/data/brain/agenda/1/status", "op": "eq", "value": "done"},
+          {"id": "SESSION-01.new_active", "path": "/steps/after/json/data/brain/agenda/2/status", "op": "eq", "value": "active"}
+        ]
+      }
+    },
+    {
+      "id": "SESSION-02",
+      "title": "另一活动包的状态和按钮不能串入正在进行的场次",
+      "suite": "api",
+      "baseline": "target",
+      "given": {
+        "harness": "isolated_api",
+        "fixture_files": ["pack-a.json", "pack-b.json"],
+        "target_fields": ["/data/live/event_id", "/data/live/run_id", "/data/live/current_item_id"]
+      },
+      "steps": [
+        {"id": "rtc", "op": "rtc_open"},
+        {
+          "id": "start",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/host/start",
+          "json": {
+            "sessionid": {"$ref": "/steps/rtc/sessionid"},
+            "capture": "none",
+            "mode": "loopback",
+            "event": {"$ref": "/fixtures/pack-a.json"},
+            "agenda": {"$ref": "/fixtures/pack-a.json/agenda"},
+            "meeting_id": {"$ref": "/fixtures/pack-a.json/meeting_id"},
+            "start_at": {"$ref": "/fixtures/pack-a.json/start_at_index"}
+          }
+        },
+        {
+          "id": "advance_a",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/event/control",
+          "json": {"pack": "gold-event-a", "action": "advance"}
+        },
+        {"id": "state_a", "op": "http", "method": "GET", "path": "/api/event/state?name=gold-event-a"},
+        {"id": "state_b", "op": "http", "method": "GET", "path": "/api/event/state?name=gold-event-b"},
+        {
+          "id": "wrong_pack",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/event/control",
+          "json": {"pack": "gold-event-b", "action": "advance"}
+        },
+        {"id": "after", "op": "http", "method": "GET", "path": "/api/host/status"}
+      ],
+      "golden": {
+        "assertions": [
+          {"id": "SESSION-02.active_pack", "path": "/steps/state_a/json/data/live/event_id", "op": "eq", "value": "gold-event-a"},
+          {
+            "id": "SESSION-02.active_run",
+            "path": "/steps/state_a/json/data/live/run_id",
+            "op": "eq",
+            "value": {"$ref": "/steps/start/json/data/brain/run_id"}
+          },
+          {"id": "SESSION-02.active_item", "path": "/steps/state_a/json/data/live/current_item_id", "op": "eq", "value": "a-cards"},
+          {"id": "SESSION-02.inactive_pack_selected", "path": "/steps/state_b/json/data/pack/id", "op": "eq", "value": "gold-event-b"},
+          {"id": "SESSION-02.inactive_run_visible", "path": "/steps/state_b/json/data/live/running", "op": "eq", "value": false},
+          {"id": "SESSION-02.inactive_run_id", "path": "/steps/state_b/json/data/live/run_id", "op": "eq", "value": null},
+          {"id": "SESSION-02.inactive_item_id", "path": "/steps/state_b/json/data/live/current_item_id", "op": "eq", "value": null},
+          {"id": "SESSION-02.wrong_pack_conflict", "path": "/steps/wrong_pack/status", "op": "eq", "value": 409},
+          {"id": "SESSION-02.active_unchanged", "path": "/steps/after/json/data/brain/current", "op": "eq", "value": 1}
+        ]
+      }
+    },
+    {
+      "id": "SESSION-03",
+      "title": "活动项改名并重排后仍按稳定议程 ID 定位",
+      "suite": "api",
+      "baseline": "target",
+      "given": {"harness": "isolated_api", "fixture_files": ["pack-b.json"], "target_fields": ["/data/live/current_item_id"]},
+      "steps": [
+        {"id": "rtc", "op": "rtc_open"},
+        {
+          "id": "start",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/host/start",
+          "json": {
+            "sessionid": {"$ref": "/steps/rtc/sessionid"},
+            "capture": "none",
+            "mode": "loopback",
+            "event": {"$ref": "/fixtures/pack-b.json"},
+            "agenda": {"$ref": "/fixtures/pack-b.json/agenda"},
+            "meeting_id": {"$ref": "/fixtures/pack-b.json/meeting_id"},
+            "start_at": {"$ref": "/fixtures/pack-b.json/start_at_index"}
+          }
+        },
+        {"id": "before", "op": "http", "method": "GET", "path": "/api/host/status"},
+        {
+          "id": "patch",
+          "op": "fixture_patch",
+          "fixture": "pack-b.json",
+          "patch": [{"op": "replace", "path": "/agenda/1/title", "value": "样卡校对改订版"}, {"op": "move", "from": "/agenda/1", "path": "/agenda/2"}]
+        },
+        {
+          "id": "apply",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/event/control",
+          "json": {"action": "apply_pack", "pack": {"$ref": "/steps/patch/value"}}
+        },
+        {"id": "after", "op": "http", "method": "GET", "path": "/api/host/status"}
+      ],
+      "golden": {
+        "assertions": [
+          {"id": "SESSION-03.apply_ok", "path": "/steps/apply/json/code", "op": "eq", "value": 0},
+          {"id": "SESSION-03.stable_current_id", "path": "/steps/apply/json/data/live/current_item_id", "op": "eq", "value": "b-cards"},
+          {"id": "SESSION-03.new_index", "path": "/steps/after/json/data/brain/current", "op": "eq", "value": 2},
+          {"id": "SESSION-03.new_title", "path": "/steps/after/json/data/brain/agenda/2/title", "op": "eq", "value": "样卡校对改订版"},
+          {
+            "id": "SESSION-03.same_run_id",
+            "path": "/steps/after/json/data/brain/run_id",
+            "op": "eq",
+            "value": {"$ref": "/steps/before/json/data/brain/run_id"}
+          },
+          {
+            "id": "SESSION-03.same_item_clock",
+            "path": "/steps/after/json/data/brain/item_started_at",
+            "op": "eq",
+            "value": {"$ref": "/steps/before/json/data/brain/item_started_at"}
+          }
+        ]
+      }
+    },
+    {
+      "id": "SESSION-04",
+      "title": "同一活动包的两次启动拥有不同场次 ID",
+      "suite": "api",
+      "baseline": "target",
+      "given": {"harness": "isolated_api", "fixture_files": ["pack-a.json"], "clock": {"freeze_wall_epoch_s": 2050000000, "monotonic": "real"}},
+      "steps": [
+        {"id": "rtc_one", "op": "rtc_open"},
+        {
+          "id": "one",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/host/start",
+          "json": {
+            "sessionid": {"$ref": "/steps/rtc_one/sessionid"},
+            "capture": "none",
+            "mode": "loopback",
+            "event": {"$ref": "/fixtures/pack-a.json"},
+            "agenda": {"$ref": "/fixtures/pack-a.json/agenda"},
+            "meeting_id": {"$ref": "/fixtures/pack-a.json/meeting_id"},
+            "start_at": {"$ref": "/fixtures/pack-a.json/start_at_index"}
+          }
+        },
+        {
+          "id": "end_one",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/event/control",
+          "json": {"pack": "gold-event-a", "action": "close"}
+        },
+        {
+          "id": "one_closed",
+          "op": "http",
+          "method": "GET",
+          "path": "/api/host/status",
+          "wait": {"path": "/json/data/brain/state", "eq": "closed", "timeout_ms": 15000}
+        },
+        {"id": "rtc_two", "op": "rtc_open"},
+        {
+          "id": "two",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/host/start",
+          "json": {
+            "sessionid": {"$ref": "/steps/rtc_two/sessionid"},
+            "capture": "none",
+            "mode": "loopback",
+            "event": {"$ref": "/fixtures/pack-a.json"},
+            "agenda": {"$ref": "/fixtures/pack-a.json/agenda"},
+            "meeting_id": {"$ref": "/fixtures/pack-a.json/meeting_id"},
+            "start_at": {"$ref": "/fixtures/pack-a.json/start_at_index"}
+          }
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {"id": "SESSION-04.first_run_exists", "path": "/steps/one/json/data/brain/run_id", "op": "nonempty", "value": true},
+          {"id": "SESSION-04.second_run_exists", "path": "/steps/two/json/data/brain/run_id", "op": "nonempty", "value": true},
+          {
+            "id": "SESSION-04.different_run",
+            "path": "/steps/two/json/data/brain/run_id",
+            "op": "ne",
+            "value": {"$ref": "/steps/one/json/data/brain/run_id"}
+          },
+          {
+            "id": "SESSION-04.same_pack",
+            "path": "/steps/two/json/data/brain/event_id",
+            "op": "eq",
+            "value": {"$ref": "/steps/one/json/data/brain/event_id"}
+          },
+          {"id": "SESSION-04.same_kb_scope", "path": "/steps/two/json/data/meeting_id", "op": "eq", "value": "gold-meeting-a"}
+        ]
+      }
+    },
+    {
+      "id": "RECON-01",
+      "title": "重建 WebRTC 后重绑同一场次且保留当前项和转写",
+      "suite": "api",
+      "baseline": "compat",
+      "given": {"harness": "isolated_api", "fixture_files": ["pack-a.json"]},
+      "steps": [
+        {"id": "rtc_one", "op": "rtc_open"},
+        {
+          "id": "start",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/host/start",
+          "json": {
+            "sessionid": {"$ref": "/steps/rtc_one/sessionid"},
+            "capture": "none",
+            "mode": "loopback",
+            "event": {"$ref": "/fixtures/pack-a.json"},
+            "agenda": {"$ref": "/fixtures/pack-a.json/agenda"},
+            "meeting_id": {"$ref": "/fixtures/pack-a.json/meeting_id"},
+            "start_at": {"$ref": "/fixtures/pack-a.json/start_at_index"}
+          }
+        },
+        {
+          "id": "advance",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/event/control",
+          "json": {"pack": "gold-event-a", "action": "advance"}
+        },
+        {"id": "speech", "op": "asr_final", "text": "青柠卡已经放在桌上。"},
+        {"id": "before", "op": "http", "method": "GET", "path": "/api/host/status"},
+        {"id": "disconnect", "op": "rtc_close", "sessionid": {"$ref": "/steps/rtc_one/sessionid"}},
+        {"id": "rtc_two", "op": "rtc_open"},
+        {
+          "id": "rebind",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/host/rebind",
+          "json": {"sessionid": {"$ref": "/steps/rtc_two/sessionid"}}
+        },
+        {
+          "id": "repeat_rebind",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/host/rebind",
+          "json": {"sessionid": {"$ref": "/steps/rtc_two/sessionid"}}
+        },
+        {"id": "after", "op": "http", "method": "GET", "path": "/api/host/status"}
+      ],
+      "golden": {
+        "assertions": [
+          {"id": "RECON-01.rebind_ok", "path": "/steps/rebind/json/code", "op": "eq", "value": 0},
+          {"id": "RECON-01.repeat_rebind_ok", "path": "/steps/repeat_rebind/json/code", "op": "eq", "value": 0},
+          {
+            "id": "RECON-01.new_peer",
+            "path": "/steps/after/json/data/sessionid",
+            "op": "eq",
+            "value": {"$ref": "/steps/rtc_two/sessionid"}
+          },
+          {
+            "id": "RECON-01.different_peer",
+            "path": "/steps/after/json/data/sessionid",
+            "op": "ne",
+            "value": {"$ref": "/steps/before/json/data/sessionid"}
+          },
+          {
+            "id": "RECON-01.same_run",
+            "path": "/steps/after/json/data/brain/run_id",
+            "op": "eq",
+            "value": {"$ref": "/steps/before/json/data/brain/run_id"}
+          },
+          {"id": "RECON-01.same_item", "path": "/steps/after/json/data/brain/current", "op": "eq", "value": 1},
+          {
+            "id": "RECON-01.item_clock_preserved",
+            "path": "/steps/after/json/data/brain/item_started_at",
+            "op": "eq",
+            "value": {"$ref": "/steps/before/json/data/brain/item_started_at"}
+          },
+          {
+            "id": "RECON-01.same_transcript",
+            "path": "/steps/after/json/data/brain/transcript",
+            "op": "eq",
+            "value": {"$ref": "/steps/before/json/data/brain/transcript"}
+          },
+          {
+            "id": "RECON-01.opening_once",
+            "path": "/steps/after/json/data/brain/host_log",
+            "op": "count_match",
+            "value": {"where": {"kind": "opening", "text": {"$ref": "/fixtures/pack-a.json/opening"}}, "count": 1}
+          }
+        ]
+      }
+    },
+    {
+      "id": "RECON-02",
+      "title": "未播完的句子重连后仅补发一次",
+      "suite": "browser",
+      "baseline": "compat",
+      "given": {"harness": "browser_mock", "fixture_files": [], "mocks": {"rtc_sessionids": ["sid-index-1", "sid-index-2"]}},
+      "steps": [
+        {
+          "id": "send",
+          "op": "browser",
+          "actions": [
+            {"op": "navigate", "path": "/index.html"},
+            {"op": "click", "selector": "#btnStart"},
+            {"op": "rtc_state", "pc": 0, "state": "connected"},
+            {"op": "select", "selector": "#txtType", "value": "chat"},
+            {"op": "fill", "selector": "#txtMessage", "value": "演播台重连测试句。"},
+            {"op": "click", "selector": "#btnSend"}
+          ],
+          "requests": {"human": {"method": "POST", "path": "/human"}},
+          "wait": {"request": "human", "count": 1, "timeout_ms": 5000}
+        },
+        {
+          "id": "reconnect",
+          "op": "browser",
+          "actions": [
+            {"op": "rtc_state", "pc": 0, "state": "disconnected"},
+            {"op": "await_peer", "pc": 1, "timeout_ms": 9000},
+            {"op": "rtc_state", "pc": 1, "state": "connected"}
+          ],
+          "requests": {"human": {"method": "POST", "path": "/human"}},
+          "collect": {"settle_ms": 1300, "page_errors": true}
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {"id": "RECON-02.initial_peer", "path": "/steps/send/requests/human/0/json/sessionid", "op": "eq", "value": "sid-index-1"},
+          {
+            "id": "RECON-02.replay_count",
+            "path": "/steps/reconnect/requests/human",
+            "op": "count_match",
+            "value": {"where": {}, "count": 1}
+          },
+          {"id": "RECON-02.no_page_errors", "path": "/steps/reconnect/observations/page_errors", "op": "eq", "value": []},
+          {
+            "id": "RECON-02.replay_request",
+            "path": "/steps/reconnect/requests/human/0/json",
+            "op": "eq",
+            "value": {"text": "演播台重连测试句。", "type": "chat", "interrupt": true, "sessionid": "sid-index-2"}
+          }
+        ]
+      }
+    },
+    {
+      "id": "RECON-03",
+      "title": "已播完的句子重连后不补发",
+      "suite": "browser",
+      "baseline": "compat",
+      "given": {"harness": "browser_mock", "fixture_files": [], "mocks": {"rtc_sessionids": ["sid-index-1", "sid-index-2"]}},
+      "steps": [
+        {
+          "id": "send",
+          "op": "browser",
+          "actions": [
+            {"op": "navigate", "path": "/index.html"},
+            {"op": "click", "selector": "#btnStart"},
+            {"op": "rtc_state", "pc": 0, "state": "connected"},
+            {"op": "select", "selector": "#txtType", "value": "chat"},
+            {"op": "fill", "selector": "#txtMessage", "value": "演播台重连测试句。"},
+            {"op": "click", "selector": "#btnSend"}
+          ],
+          "requests": {"human": {"method": "POST", "path": "/human"}},
+          "wait": {"request": "human", "count": 1, "timeout_ms": 5000}
+        },
+        {
+          "id": "end",
+          "op": "browser",
+          "actions": [{"op": "emit", "channel": "chat", "payload": {"status": "end", "text": "演播台重连测试句。"}}]
+        },
+        {
+          "id": "reconnect",
+          "op": "browser",
+          "actions": [
+            {"op": "rtc_state", "pc": 0, "state": "disconnected"},
+            {"op": "await_peer", "pc": 1, "timeout_ms": 9000},
+            {"op": "rtc_state", "pc": 1, "state": "connected"}
+          ],
+          "requests": {"human": {"method": "POST", "path": "/human"}},
+          "collect": {"settle_ms": 1300, "page_errors": true}
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {"id": "RECON-03.initial_peer", "path": "/steps/send/requests/human/0/json/sessionid", "op": "eq", "value": "sid-index-1"},
+          {
+            "id": "RECON-03.replay_count",
+            "path": "/steps/reconnect/requests/human",
+            "op": "count_match",
+            "value": {"where": {}, "count": 0}
+          },
+          {"id": "RECON-03.no_page_errors", "path": "/steps/reconnect/observations/page_errors", "op": "eq", "value": []}
+        ]
+      }
+    },
+    {
+      "id": "ACTION-01",
+      "title": "同一推进动作并发和迟到重试只推进一次",
+      "suite": "api",
+      "baseline": "target",
+      "given": {
+        "harness": "isolated_api",
+        "fixture_files": ["pack-a.json"],
+        "target_fields": ["request.action_id", "/data/action_id", "/data/replayed"]
+      },
+      "steps": [
+        {"id": "rtc", "op": "rtc_open"},
+        {
+          "id": "start",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/host/start",
+          "json": {
+            "sessionid": {"$ref": "/steps/rtc/sessionid"},
+            "capture": "none",
+            "mode": "loopback",
+            "event": {"$ref": "/fixtures/pack-a.json"},
+            "agenda": {"$ref": "/fixtures/pack-a.json/agenda"},
+            "meeting_id": {"$ref": "/fixtures/pack-a.json/meeting_id"},
+            "start_at": {"$ref": "/fixtures/pack-a.json/start_at_index"}
+          }
+        },
+        {
+          "id": "race",
+          "op": "http_parallel",
+          "requests": [
+            {
+              "method": "POST",
+              "path": "/api/event/control",
+              "json": {"pack": "gold-event-a", "action": "advance", "action_id": "gold-advance-01"}
+            },
+            {
+              "method": "POST",
+              "path": "/api/event/control",
+              "json": {"pack": "gold-event-a", "action": "advance", "action_id": "gold-advance-01"}
+            }
+          ]
+        },
+        {"id": "wait", "op": "delay", "ms": 3200},
+        {
+          "id": "retry",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/event/control",
+          "json": {"pack": "gold-event-a", "action": "advance", "action_id": "gold-advance-01"}
+        },
+        {"id": "after_retry", "op": "http", "method": "GET", "path": "/api/host/status"},
+        {
+          "id": "next_action",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/event/control",
+          "json": {"pack": "gold-event-a", "action": "advance", "action_id": "gold-advance-02"}
+        },
+        {"id": "after_new", "op": "http", "method": "GET", "path": "/api/host/status"}
+      ],
+      "golden": {
+        "assertions": [
+          {
+            "id": "ACTION-01.both_acknowledged",
+            "path": "/steps/race/results",
+            "op": "count_match",
+            "value": {"where": {"status": 200, "json": {"data": {"action_id": "gold-advance-01"}}}, "count": 2}
+          },
+          {
+            "id": "ACTION-01.only_one_applied",
+            "path": "/steps/race/results",
+            "op": "count_match",
+            "value": {"where": {"json": {"data": {"replayed": false}}}, "count": 1}
+          },
+          {"id": "ACTION-01.retry_same_action", "path": "/steps/retry/json/data/action_id", "op": "eq", "value": "gold-advance-01"},
+          {"id": "ACTION-01.late_retry_is_replay", "path": "/steps/retry/json/data/replayed", "op": "eq", "value": true},
+          {"id": "ACTION-01.only_first_transition", "path": "/steps/after_retry/json/data/brain/current", "op": "eq", "value": 1},
+          {
+            "id": "ACTION-01.first_script_once",
+            "path": "/steps/after_retry/json/data/brain/host_log",
+            "op": "count_match",
+            "value": {"where": {"kind": "advance", "text": {"$ref": "/fixtures/pack-a.json/agenda/1/script"}}, "count": 1}
+          },
+          {"id": "ACTION-01.different_action_applied", "path": "/steps/after_new/json/data/brain/current", "op": "eq", "value": 2}
+        ]
+      }
+    },
+    {
+      "id": "ACTION-02",
+      "title": "跨场次重试旧动作得到冲突且不会推进新场次",
+      "suite": "api",
+      "baseline": "target",
+      "given": {"harness": "isolated_api", "fixture_files": ["pack-a.json", "pack-b.json"], "target_fields": ["request.expected_run_id"]},
+      "steps": [
+        {"id": "rtc_a", "op": "rtc_open"},
+        {
+          "id": "start_a",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/host/start",
+          "json": {
+            "sessionid": {"$ref": "/steps/rtc_a/sessionid"},
+            "capture": "none",
+            "mode": "loopback",
+            "event": {"$ref": "/fixtures/pack-a.json"},
+            "agenda": {"$ref": "/fixtures/pack-a.json/agenda"},
+            "meeting_id": {"$ref": "/fixtures/pack-a.json/meeting_id"},
+            "start_at": {"$ref": "/fixtures/pack-a.json/start_at_index"}
+          }
+        },
+        {
+          "id": "send_a",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/event/control",
+          "json": {
+            "pack": "gold-event-a",
+            "action": "advance",
+            "action_id": "gold-advance-a",
+            "expected_run_id": {"$ref": "/steps/start_a/json/data/brain/run_id"}
+          }
+        },
+        {
+          "id": "close_a",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/event/control",
+          "json": {"pack": "gold-event-a", "action": "close"}
+        },
+        {
+          "id": "a_closed",
+          "op": "http",
+          "method": "GET",
+          "path": "/api/host/status",
+          "wait": {"path": "/json/data/brain/state", "eq": "closed", "timeout_ms": 15000}
+        },
+        {"id": "rtc_b", "op": "rtc_open"},
+        {
+          "id": "start_b",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/host/start",
+          "json": {
+            "sessionid": {"$ref": "/steps/rtc_b/sessionid"},
+            "capture": "none",
+            "mode": "loopback",
+            "event": {"$ref": "/fixtures/pack-b.json"},
+            "agenda": {"$ref": "/fixtures/pack-b.json/agenda"},
+            "meeting_id": {"$ref": "/fixtures/pack-b.json/meeting_id"},
+            "start_at": {"$ref": "/fixtures/pack-b.json/start_at_index"}
+          }
+        },
+        {
+          "id": "retry_a",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/event/control",
+          "json": {
+            "pack": "gold-event-a",
+            "action": "advance",
+            "action_id": "gold-advance-a",
+            "expected_run_id": {"$ref": "/steps/start_a/json/data/brain/run_id"}
+          }
+        },
+        {
+          "id": "stale_with_matching_pack",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/event/control",
+          "json": {
+            "pack": "gold-event-b",
+            "action": "advance",
+            "action_id": "gold-advance-a",
+            "expected_run_id": {"$ref": "/steps/start_a/json/data/brain/run_id"}
+          }
+        },
+        {"id": "after", "op": "http", "method": "GET", "path": "/api/host/status"}
+      ],
+      "golden": {
+        "assertions": [
+          {"id": "ACTION-02.old_action_applied", "path": "/steps/send_a/json/data/live/current", "op": "eq", "value": 1},
+          {"id": "ACTION-02.old_pack_conflict", "path": "/steps/retry_a/status", "op": "eq", "value": 409},
+          {"id": "ACTION-02.stale_run_conflict", "path": "/steps/stale_with_matching_pack/status", "op": "eq", "value": 409},
+          {
+            "id": "ACTION-02.new_run_unchanged",
+            "path": "/steps/after/json/data/brain/run_id",
+            "op": "eq",
+            "value": {"$ref": "/steps/start_b/json/data/brain/run_id"}
+          },
+          {"id": "ACTION-02.new_item_unchanged", "path": "/steps/after/json/data/brain/agenda/1/id", "op": "eq", "value": "b-cards"},
+          {"id": "ACTION-02.new_index_unchanged", "path": "/steps/after/json/data/brain/current", "op": "eq", "value": 1}
+        ]
+      }
+    },
+    {
+      "id": "CAPTURE-01",
+      "title": "共享音频成功后才启动会议并建立 PCM 上行",
+      "suite": "browser",
+      "baseline": "compat",
+      "given": {
+        "harness": "browser_mock",
+        "fixture_files": ["pack-a.json"],
+        "mocks": {"rtc_sessionids": ["sid-capture"], "server_capture": false, "display_audio": true}
+      },
+      "steps": [
+        {
+          "id": "capture",
+          "op": "browser",
+          "actions": [
+            {"op": "navigate", "path": "/host.html?event_pack=gold-event-a"},
+            {"op": "click", "selector": "#btnConnect"},
+            {"op": "rtc_state", "pc": 0, "state": "connected"},
+            {"op": "select", "selector": "#inputMode", "value": "loopback"},
+            {"op": "click", "selector": "#btnStart"}
+          ],
+          "requests": {"start": {"method": "POST", "path": "/api/host/start"}},
+          "collect": {"capture_trace": true, "capture_pcm_bytes": true},
+          "wait": {"observation": "capture_pcm_bytes", "gt": 0, "timeout_ms": 8000}
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {
+            "id": "CAPTURE-01.capture_order",
+            "path": "/steps/capture/observations/capture_trace",
+            "op": "contains_in_order",
+            "value": ["getDisplayMedia", "POST /api/host/start 200", "WS /api/host/audio", "binary PCM"]
+          },
+          {
+            "id": "CAPTURE-01.browser_capture_mode",
+            "path": "/steps/capture/requests/start/0/json/capture",
+            "op": "eq",
+            "value": "browser"
+          },
+          {"id": "CAPTURE-01.nonzero_pcm", "path": "/steps/capture/observations/capture_pcm_bytes", "op": "gt", "value": 0}
+        ]
+      }
+    },
+    {
+      "id": "CAPTURE-02",
+      "title": "共享未包含音频时可重选且不留下空会议",
+      "suite": "browser",
+      "baseline": "compat",
+      "given": {
+        "harness": "browser_mock",
+        "fixture_files": ["pack-a.json"],
+        "mocks": {"rtc_sessionids": ["sid-capture-empty"], "server_capture": false, "display_audio": false}
+      },
+      "steps": [
+        {
+          "id": "no_audio",
+          "op": "browser",
+          "actions": [
+            {"op": "navigate", "path": "/host.html?event_pack=gold-event-a"},
+            {"op": "click", "selector": "#btnConnect"},
+            {"op": "rtc_state", "pc": 0, "state": "connected"},
+            {"op": "select", "selector": "#inputMode", "value": "loopback"},
+            {"op": "click", "selector": "#btnStart"}
+          ],
+          "dom": {"start": "#btnStart"},
+          "requests": {"start": {"method": "POST", "path": "/api/host/start"}},
+          "collect": {"dialogs": true, "capture_trace": true},
+          "wait": {"observation": "dialogs", "nonempty": true, "timeout_ms": 5000}
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {"id": "CAPTURE-02.enable_sound_hint", "path": "/steps/no_audio/observations/dialogs/0", "op": "contains", "value": "分享系统音频"},
+          {"id": "CAPTURE-02.no_empty_start", "path": "/steps/no_audio/requests/start", "op": "eq", "value": []},
+          {
+            "id": "CAPTURE-02.no_audio_ws",
+            "path": "/steps/no_audio/observations/capture_trace",
+            "op": "not_contains",
+            "value": "WS /api/host/audio"
+          },
+          {"id": "CAPTURE-02.retry_available", "path": "/steps/no_audio/dom/start/enabled", "op": "eq", "value": true}
+        ]
+      }
+    },
+    {
+      "id": "CAPTION-01",
+      "title": "字幕 off 模式的舞台可见范围和后台转写",
+      "suite": "browser",
+      "baseline": "compat",
+      "given": {
+        "harness": "browser_mock",
+        "fixture_files": ["pack-a.json"],
+        "mocks": {
+          "rtc_sessionids": ["sid-cap"],
+          "host_status": {
+            "running": true,
+            "mode": "mic",
+            "capture": "browser",
+            "brain": {"state": "discussing", "transcript": [{"t": 2050000040, "text": "会场验收样句：青柠卡已确认。"}], "partial": "", "host_log": []}
+          }
+        },
+        "inputs": {
+          "caption_mode": "off",
+          "host": {"status": "start", "from": "host", "text": "主持验收样句：纸月画面已就绪。"},
+          "user_final": {"status": "end", "from": "user", "text": "会场验收样句：青柠卡已确认。"},
+          "user_partial": {"status": "partial", "from": "user", "text": "会场验收草稿"}
+        },
+        "pack_overrides": {"pack-a.json": [{"op": "replace", "path": "/stage/captions", "value": "off"}]}
+      },
+      "steps": [
+        {
+          "id": "host",
+          "op": "browser",
+          "actions": [
+            {"op": "navigate", "path": "/host.html?event_pack=gold-event-a"},
+            {"op": "click", "selector": "#btnConnect"},
+            {"op": "rtc_state", "pc": 0, "state": "connected"},
+            {"op": "emit", "channel": "chat", "payload": {"$ref": "/given/inputs/host"}}
+          ],
+          "dom": {"dock": "#stageCaption", "final": "#captionFinal", "partial": "#captionPartial", "transcript": "#transcript"}
+        },
+        {
+          "id": "user_final",
+          "op": "browser",
+          "actions": [{"op": "emit", "channel": "chat", "payload": {"$ref": "/given/inputs/user_final"}}],
+          "dom": {"dock": "#stageCaption", "final": "#captionFinal", "partial": "#captionPartial", "transcript": "#transcript"}
+        },
+        {
+          "id": "user_partial",
+          "op": "browser",
+          "actions": [{"op": "emit", "channel": "chat", "payload": {"$ref": "/given/inputs/user_partial"}}],
+          "dom": {"dock": "#stageCaption", "final": "#captionFinal", "partial": "#captionPartial", "transcript": "#transcript"}
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {
+            "id": "CAPTION-01.transcript_retained",
+            "path": "/steps/user_final/dom/transcript/visible_text",
+            "op": "contains",
+            "value": "会场验收样句：青柠卡已确认。"
+          },
+          {"id": "CAPTION-01.no_host_caption", "path": "/steps/host/dom/dock/visible", "op": "eq", "value": false},
+          {"id": "CAPTION-01.no_user_final", "path": "/steps/user_final/dom/dock/visible", "op": "eq", "value": false},
+          {"id": "CAPTION-01.no_user_partial", "path": "/steps/user_partial/dom/dock/visible", "op": "eq", "value": false}
+        ]
+      }
+    },
+    {
+      "id": "CAPTION-02",
+      "title": "字幕 all 模式的舞台可见范围和后台转写",
+      "suite": "browser",
+      "baseline": "compat",
+      "given": {
+        "harness": "browser_mock",
+        "fixture_files": ["pack-b.json"],
+        "mocks": {
+          "rtc_sessionids": ["sid-cap"],
+          "host_status": {
+            "running": true,
+            "mode": "mic",
+            "capture": "browser",
+            "brain": {"state": "discussing", "transcript": [{"t": 2050000040, "text": "会场验收样句：青柠卡已确认。"}], "partial": "", "host_log": []}
+          }
+        },
+        "inputs": {
+          "caption_mode": "all",
+          "host": {"status": "start", "from": "host", "text": "主持验收样句：纸月画面已就绪。"},
+          "user_final": {"status": "end", "from": "user", "text": "会场验收样句：青柠卡已确认。"},
+          "user_partial": {"status": "partial", "from": "user", "text": "会场验收草稿"}
+        }
+      },
+      "steps": [
+        {
+          "id": "host",
+          "op": "browser",
+          "actions": [
+            {"op": "navigate", "path": "/host.html?event_pack=gold-event-b"},
+            {"op": "click", "selector": "#btnConnect"},
+            {"op": "rtc_state", "pc": 0, "state": "connected"},
+            {"op": "emit", "channel": "chat", "payload": {"$ref": "/given/inputs/host"}}
+          ],
+          "dom": {"dock": "#stageCaption", "final": "#captionFinal", "partial": "#captionPartial", "transcript": "#transcript"}
+        },
+        {
+          "id": "user_final",
+          "op": "browser",
+          "actions": [{"op": "emit", "channel": "chat", "payload": {"$ref": "/given/inputs/user_final"}}],
+          "dom": {"dock": "#stageCaption", "final": "#captionFinal", "partial": "#captionPartial", "transcript": "#transcript"}
+        },
+        {
+          "id": "user_partial",
+          "op": "browser",
+          "actions": [{"op": "emit", "channel": "chat", "payload": {"$ref": "/given/inputs/user_partial"}}],
+          "dom": {"dock": "#stageCaption", "final": "#captionFinal", "partial": "#captionPartial", "transcript": "#transcript"}
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {
+            "id": "CAPTION-02.transcript_retained",
+            "path": "/steps/user_final/dom/transcript/visible_text",
+            "op": "contains",
+            "value": "会场验收样句：青柠卡已确认。"
+          },
+          {"id": "CAPTION-02.host_caption", "path": "/steps/host/dom/final/visible_text", "op": "contains", "value": "主持验收样句：纸月画面已就绪。"},
+          {
+            "id": "CAPTION-02.venue_caption",
+            "path": "/steps/user_final/dom/final/visible_text",
+            "op": "contains",
+            "value": "会场验收样句：青柠卡已确认。"
+          },
+          {"id": "CAPTION-02.venue_label", "path": "/steps/user_final/dom/final/visible_text", "op": "contains", "value": "会场"},
+          {
+            "id": "CAPTION-02.partial_caption",
+            "path": "/steps/user_partial/dom/partial/visible_text",
+            "op": "contains",
+            "value": "会场验收草稿"
+          }
+        ]
+      }
+    },
+    {
+      "id": "CAPTION-03",
+      "title": "字幕 host_only 模式的舞台可见范围和后台转写",
+      "suite": "browser",
+      "baseline": "target",
+      "given": {
+        "harness": "browser_mock",
+        "fixture_files": ["pack-a.json"],
+        "mocks": {
+          "rtc_sessionids": ["sid-cap"],
+          "host_status": {
+            "running": true,
+            "mode": "mic",
+            "capture": "browser",
+            "brain": {"state": "discussing", "transcript": [{"t": 2050000040, "text": "会场验收样句：青柠卡已确认。"}], "partial": "", "host_log": []}
+          }
+        },
+        "inputs": {
+          "caption_mode": "host_only",
+          "host": {"status": "start", "from": "host", "text": "主持验收样句：纸月画面已就绪。"},
+          "user_final": {"status": "end", "from": "user", "text": "会场验收样句：青柠卡已确认。"},
+          "user_partial": {"status": "partial", "from": "user", "text": "会场验收草稿"}
+        }
+      },
+      "steps": [
+        {
+          "id": "host",
+          "op": "browser",
+          "actions": [
+            {"op": "navigate", "path": "/host.html?event_pack=gold-event-a"},
+            {"op": "click", "selector": "#btnConnect"},
+            {"op": "rtc_state", "pc": 0, "state": "connected"},
+            {"op": "emit", "channel": "chat", "payload": {"$ref": "/given/inputs/host"}}
+          ],
+          "dom": {"dock": "#stageCaption", "final": "#captionFinal", "partial": "#captionPartial", "transcript": "#transcript"}
+        },
+        {
+          "id": "user_final",
+          "op": "browser",
+          "actions": [{"op": "emit", "channel": "chat", "payload": {"$ref": "/given/inputs/user_final"}}],
+          "dom": {"dock": "#stageCaption", "final": "#captionFinal", "partial": "#captionPartial", "transcript": "#transcript"}
+        },
+        {
+          "id": "user_partial",
+          "op": "browser",
+          "actions": [{"op": "emit", "channel": "chat", "payload": {"$ref": "/given/inputs/user_partial"}}],
+          "dom": {"dock": "#stageCaption", "final": "#captionFinal", "partial": "#captionPartial", "transcript": "#transcript"}
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {
+            "id": "CAPTION-03.transcript_retained",
+            "path": "/steps/user_final/dom/transcript/visible_text",
+            "op": "contains",
+            "value": "会场验收样句：青柠卡已确认。"
+          },
+          {"id": "CAPTION-03.host_caption", "path": "/steps/host/dom/final/visible_text", "op": "contains", "value": "主持验收样句：纸月画面已就绪。"},
+          {
+            "id": "CAPTION-03.no_user_final",
+            "path": "/steps/user_final/dom/dock/visible_text",
+            "op": "not_contains",
+            "value": "会场验收样句：青柠卡已确认。"
+          },
+          {
+            "id": "CAPTION-03.host_line_retained",
+            "path": "/steps/user_final/dom/final/visible_text",
+            "op": "contains",
+            "value": "主持验收样句：纸月画面已就绪。"
+          },
+          {
+            "id": "CAPTION-03.no_user_partial",
+            "path": "/steps/user_partial/dom/dock/visible_text",
+            "op": "not_contains",
+            "value": "会场验收草稿"
+          }
+        ]
+      }
+    },
+    {
+      "id": "VISUAL-01",
+      "title": "1080p 和 4K 全屏的关键文字与字幕留在安全区",
+      "suite": "visual",
+      "baseline": "target",
+      "given": {
+        "harness": "visual_mock",
+        "fixture_files": ["pack-b.json"],
+        "mocks": {
+          "host_status": {
+            "running": true,
+            "capture": "none",
+            "brain": {
+              "state": "discussing",
+              "current": 1,
+              "agenda": {"$ref": "/fixtures/pack-b.json/agenda"},
+              "item_remaining_sec": 45,
+              "next": {"index": 2, "title": {"$ref": "/fixtures/pack-b.json/agenda/2/title"}, "minutes": 3},
+              "transcript": [],
+              "host_log": [],
+              "partial": ""
+            }
+          },
+          "video_track": "synthetic_color_bars"
+        },
+        "inputs": {"caption": "砂星画面长字幕验收。请在当前议程核对靛蓝卡，并确认名牌、倒计时和下一项文字均在舞台安全区。", "viewport_cases": [[1920, 1080], [3840, 2160]]}
+      },
+      "steps": [
+        {
+          "id": "full_hd",
+          "op": "stage_measure",
+          "path": "/host.html?event_pack=gold-event-b",
+          "viewport": [1920, 1080],
+          "fullscreen_selector": "#btnStage",
+          "emit_caption": {"status": "start", "from": "host", "text": {"$ref": "/given/inputs/caption"}},
+          "selectors": {
+            "stage": "#stage",
+            "title": ".stage-title",
+            "current": "#stageNow",
+            "next": "#stageNext",
+            "speaker": "#stageSpeaker",
+            "countdown": "#stageCountdown",
+            "caption": "#stageCaption"
+          }
+        },
+        {
+          "id": "four_k",
+          "op": "stage_measure",
+          "path": "/host.html?event_pack=gold-event-b",
+          "viewport": [3840, 2160],
+          "fullscreen_selector": "#btnStage",
+          "emit_caption": {"status": "start", "from": "host", "text": {"$ref": "/given/inputs/caption"}},
+          "selectors": {
+            "stage": "#stage",
+            "title": ".stage-title",
+            "current": "#stageNow",
+            "next": "#stageNext",
+            "speaker": "#stageSpeaker",
+            "countdown": "#stageCountdown",
+            "caption": "#stageCaption"
+          }
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {
+            "id": "VISUAL-01.full_hd_safe_areas",
+            "path": "/steps/full_hd/geometry",
+            "op": "stage_layout",
+            "value": {
+              "reference": "stage",
+              "aspect_ratio": [16, 9],
+              "pixel_tolerance": 2,
+              "bounds": [
+                {"nodes": ["title"], "normalized_rect": [0.05, 0.05, 0.95, 0.95]},
+                {"nodes": ["current", "next", "speaker", "countdown"], "normalized_rect": [0.1, 0.1, 0.9, 0.9]},
+                {"nodes": ["caption"], "normalized_rect": [0.1, 0.83, 0.9, 0.94]}
+              ],
+              "pairwise_disjoint": ["caption", "speaker", "countdown", "current", "next"],
+              "require_visible": ["caption", "speaker", "countdown", "current", "next", "title"]
+            }
+          },
+          {
+            "id": "VISUAL-01.four_k_safe_areas",
+            "path": "/steps/four_k/geometry",
+            "op": "stage_layout",
+            "value": {
+              "reference": "stage",
+              "aspect_ratio": [16, 9],
+              "pixel_tolerance": 2,
+              "bounds": [
+                {"nodes": ["title"], "normalized_rect": [0.05, 0.05, 0.95, 0.95]},
+                {"nodes": ["current", "next", "speaker", "countdown"], "normalized_rect": [0.1, 0.1, 0.9, 0.9]},
+                {"nodes": ["caption"], "normalized_rect": [0.1, 0.83, 0.9, 0.94]}
+              ],
+              "pairwise_disjoint": ["caption", "speaker", "countdown", "current", "next"],
+              "require_visible": ["caption", "speaker", "countdown", "current", "next", "title"]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "VISUAL-02",
+      "title": "舞台倒计时可见且超时文字与样式切换",
+      "suite": "visual",
+      "baseline": "compat",
+      "given": {
+        "harness": "visual_mock",
+        "fixture_files": ["pack-b.json"],
+        "viewport": [1366, 768],
+        "mocks": {
+          "host_status": {
+            "running": true,
+            "capture": "none",
+            "brain": {
+              "state": "discussing",
+              "current": 1,
+              "agenda": {"$ref": "/fixtures/pack-b.json/agenda"},
+              "item_remaining_sec": 45,
+              "next": {"index": 2, "title": {"$ref": "/fixtures/pack-b.json/agenda/2/title"}, "minutes": 3},
+              "transcript": [],
+              "host_log": [],
+              "partial": ""
+            }
+          }
+        }
+      },
+      "steps": [
+        {
+          "id": "soon",
+          "op": "browser",
+          "actions": [{"op": "navigate", "path": "/host.html?event_pack=gold-event-b"}],
+          "dom": {
+            "stage": "#stage",
+            "title": ".stage-title",
+            "current": "#stageNow",
+            "next": "#stageNext",
+            "speaker": "#stageSpeaker",
+            "countdown": "#stageCountdown",
+            "caption": "#stageCaption"
+          },
+          "wait": {"dom": "countdown", "text": "00:45", "timeout_ms": 5000}
+        },
+        {
+          "id": "expired",
+          "op": "browser",
+          "actions": [
+            {
+              "op": "mock_replace",
+              "path": "/api/host/status",
+              "json": {
+                "code": 0,
+                "data": {
+                  "running": true,
+                  "capture": "none",
+                  "brain": {
+                    "state": "discussing",
+                    "current": 1,
+                    "agenda": {"$ref": "/fixtures/pack-b.json/agenda"},
+                    "item_remaining_sec": -5,
+                    "next": {"index": 2, "title": {"$ref": "/fixtures/pack-b.json/agenda/2/title"}, "minutes": 3},
+                    "transcript": [],
+                    "host_log": [],
+                    "partial": ""
+                  }
+                }
+              }
+            }
+          ],
+          "dom": {
+            "stage": "#stage",
+            "title": ".stage-title",
+            "current": "#stageNow",
+            "next": "#stageNext",
+            "speaker": "#stageSpeaker",
+            "countdown": "#stageCountdown",
+            "caption": "#stageCaption"
+          },
+          "wait": {"dom": "countdown", "text": "超时 00:05", "timeout_ms": 5000}
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {"id": "VISUAL-02.countdown_visible", "path": "/steps/soon/dom/countdown/visible", "op": "eq", "value": true},
+          {"id": "VISUAL-02.warning_state", "path": "/steps/soon/dom/countdown/attrs/class", "op": "contains", "value": "is-warn"},
+          {"id": "VISUAL-02.overdue_label", "path": "/steps/expired/dom/countdown/text", "op": "eq", "value": "超时 00:05"},
+          {"id": "VISUAL-02.overdue_state", "path": "/steps/expired/dom/countdown/attrs/class", "op": "contains", "value": "is-over"},
+          {
+            "id": "VISUAL-02.right_speaker",
+            "path": "/steps/soon/dom/speaker/visible_text",
+            "op": "contains",
+            "value": {"$ref": "/fixtures/pack-b.json/agenda/1/speaker"}
+          },
+          {
+            "id": "VISUAL-02.right_next",
+            "path": "/steps/soon/dom/next/visible_text",
+            "op": "contains",
+            "value": {"$ref": "/fixtures/pack-b.json/agenda/2/title"}
+          }
+        ]
+      }
+    },
+    {
+      "id": "FAQ-01",
+      "title": "审核后取用预设 FAQ，确认播报前只生成草稿",
+      "suite": "api",
+      "baseline": "compat",
+      "given": {"harness": "isolated_api", "fixture_files": ["pack-a.json"]},
+      "steps": [
+        {"id": "rtc", "op": "rtc_open"},
+        {
+          "id": "start",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/host/start",
+          "json": {
+            "sessionid": {"$ref": "/steps/rtc/sessionid"},
+            "capture": "none",
+            "mode": "loopback",
+            "event": {"$ref": "/fixtures/pack-a.json"},
+            "agenda": {"$ref": "/fixtures/pack-a.json/agenda"},
+            "meeting_id": {"$ref": "/fixtures/pack-a.json/meeting_id"},
+            "start_at": {"$ref": "/fixtures/pack-a.json/start_at_index"}
+          }
+        },
+        {
+          "id": "submit",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/event/qa/submit",
+          "json": {"pack": "gold-event-a", "question": {"$ref": "/fixtures/pack-a.json/qa/faq/0/q"}}
+        },
+        {
+          "id": "approve",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/event/qa/moderate",
+          "json": {"pack": "gold-event-a", "id": {"$ref": "/steps/submit/json/data/id"}, "action": "approve"}
+        },
+        {
+          "id": "draft",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/event/qa/draft",
+          "json": {"pack": "gold-event-a", "id": {"$ref": "/steps/submit/json/data/id"}}
+        },
+        {"id": "before_speak", "op": "http", "method": "GET", "path": "/api/host/status"},
+        {
+          "id": "speak",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/event/qa/speak",
+          "json": {"pack": "gold-event-a", "id": {"$ref": "/steps/submit/json/data/id"}}
+        },
+        {"id": "after_speak", "op": "http", "method": "GET", "path": "/api/host/status"},
+        {"id": "export", "op": "http", "method": "GET", "path": "/api/event/qa/export?pack=gold-event-a"}
+      ],
+      "golden": {
+        "assertions": [
+          {"id": "FAQ-01.pending", "path": "/steps/submit/json/data/status", "op": "eq", "value": "pending"},
+          {
+            "id": "FAQ-01.same_question",
+            "path": "/steps/draft/json/data/id",
+            "op": "eq",
+            "value": {"$ref": "/steps/submit/json/data/id"}
+          },
+          {"id": "FAQ-01.draft_status", "path": "/steps/draft/json/data/status", "op": "eq", "value": "approved"},
+          {
+            "id": "FAQ-01.faq_exact",
+            "path": "/steps/draft/json/data/text",
+            "op": "eq",
+            "value": {"$ref": "/fixtures/pack-a.json/qa/faq/0/a"}
+          },
+          {"id": "FAQ-01.no_generated_citation", "path": "/steps/draft/json/data/citations", "op": "eq", "value": []},
+          {
+            "id": "FAQ-01.draft_silent",
+            "path": "/steps/before_speak/json/data/brain/host_log",
+            "op": "count_match",
+            "value": {"where": {"text": {"$ref": "/fixtures/pack-a.json/qa/faq/0/a"}}, "count": 0}
+          },
+          {"id": "FAQ-01.answered", "path": "/steps/speak/json/data/status", "op": "eq", "value": "answered"},
+          {
+            "id": "FAQ-01.spoken_once",
+            "path": "/steps/after_speak/json/data/brain/host_log",
+            "op": "count_match",
+            "value": {"where": {"text": {"$ref": "/fixtures/pack-a.json/qa/faq/0/a"}}, "count": 1}
+          },
+          {
+            "id": "FAQ-01.export_contains_answer",
+            "path": "/steps/export/text",
+            "op": "contains",
+            "value": {"$ref": "/fixtures/pack-a.json/qa/faq/0/a"}
+          }
+        ]
+      }
+    },
+    {
+      "id": "FAQ-02",
+      "title": "严格问答缺少依据时明确留待会后确认",
+      "suite": "api",
+      "baseline": "compat",
+      "given": {"harness": "isolated_api", "fixture_files": ["pack-a.json"], "kb_empty": true, "inputs": {"question": "纸月演练有几架钻石风筝？"}},
+      "steps": [
+        {"id": "rtc", "op": "rtc_open"},
+        {
+          "id": "start",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/host/start",
+          "json": {
+            "sessionid": {"$ref": "/steps/rtc/sessionid"},
+            "capture": "none",
+            "mode": "loopback",
+            "event": {"$ref": "/fixtures/pack-a.json"},
+            "agenda": {"$ref": "/fixtures/pack-a.json/agenda"},
+            "meeting_id": {"$ref": "/fixtures/pack-a.json/meeting_id"},
+            "start_at": {"$ref": "/fixtures/pack-a.json/start_at_index"}
+          }
+        },
+        {
+          "id": "submit",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/event/qa/submit",
+          "json": {"pack": "gold-event-a", "question": {"$ref": "/given/inputs/question"}}
+        },
+        {
+          "id": "draft",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/event/qa/draft",
+          "json": {"pack": "gold-event-a", "id": {"$ref": "/steps/submit/json/data/id"}}
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {"id": "FAQ-02.unknown_deferred", "path": "/steps/draft/json/data/text", "op": "eq", "value": "这个问题我先记下来，会后确认。"},
+          {"id": "FAQ-02.unknown_has_no_evidence", "path": "/steps/draft/json/data/citations", "op": "eq", "value": []},
+          {"id": "FAQ-02.unknown_unanswered", "path": "/steps/draft/json/data/status", "op": "eq", "value": "pending"}
+        ]
+      }
+    },
+    {
+      "id": "KB-01",
+      "title": "同一个资料问题在两个会议资料库中返回各自的依据",
+      "suite": "api",
+      "baseline": "compat",
+      "given": {
+        "harness": "isolated_api",
+        "fixture_files": ["pack-a.json", "pack-b.json"],
+        "kb_files": {"gold-meeting-a": ["kb-a.txt"], "gold-meeting-b": ["kb-b.txt"]},
+        "mocks": {"kb_answer_model": "grounded_extract"},
+        "inputs": {"question": "复核口令是什么？"}
+      },
+      "steps": [
+        {
+          "id": "ask_a",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/kb/ask",
+          "json": {"meeting_id": "gold-meeting-a", "question": {"$ref": "/given/inputs/question"}}
+        },
+        {
+          "id": "ask_b",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/kb/ask",
+          "json": {"meeting_id": "gold-meeting-b", "question": {"$ref": "/given/inputs/question"}}
+        },
+        {
+          "id": "ask_a_again",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/kb/ask",
+          "json": {"meeting_id": "gold-meeting-a", "question": {"$ref": "/given/inputs/question"}}
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {"id": "KB-01.answer_a", "path": "/steps/ask_a/json/data/answer", "op": "contains", "value": "云纹尺"},
+          {"id": "KB-01.no_b_answer_in_a", "path": "/steps/ask_a/json/data/answer", "op": "not_contains", "value": "星点尺"},
+          {"id": "KB-01.source_a", "path": "/steps/ask_a/json/data/citations/0/source_file", "op": "eq", "value": "kb-a.txt"},
+          {"id": "KB-01.answer_b", "path": "/steps/ask_b/json/data/answer", "op": "contains", "value": "星点尺"},
+          {"id": "KB-01.no_a_answer_in_b", "path": "/steps/ask_b/json/data/answer", "op": "not_contains", "value": "云纹尺"},
+          {"id": "KB-01.source_b", "path": "/steps/ask_b/json/data/citations/0/source_file", "op": "eq", "value": "kb-b.txt"},
+          {
+            "id": "KB-01.cache_keeps_scope",
+            "path": "/steps/ask_a_again/json/data/answer",
+            "op": "eq",
+            "value": {"$ref": "/steps/ask_a/json/data/answer"}
+          }
+        ]
+      }
+    },
+    {
+      "id": "MINUTES-01",
+      "title": "按会议 ID 读取纪要，缺失场次不会回退到最近一份",
+      "suite": "api",
+      "baseline": "compat",
+      "given": {"harness": "isolated_api", "fixture_files": ["pack-a.json", "pack-b.json"], "minutes": "empty_isolated_store"},
+      "steps": [
+        {"id": "rtc_a", "op": "rtc_open"},
+        {
+          "id": "start_a",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/host/start",
+          "json": {
+            "sessionid": {"$ref": "/steps/rtc_a/sessionid"},
+            "capture": "none",
+            "mode": "loopback",
+            "event": {"$ref": "/fixtures/pack-a.json"},
+            "agenda": {"$ref": "/fixtures/pack-a.json/agenda"},
+            "meeting_id": {"$ref": "/fixtures/pack-a.json/meeting_id"},
+            "start_at": {"$ref": "/fixtures/pack-a.json/start_at_index"}
+          }
+        },
+        {"id": "talk_a", "op": "asr_final", "text": "纸月演练的结论是通过雾桥校验。"},
+        {
+          "id": "end_a",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/event/control",
+          "json": {"pack": "gold-event-a", "action": "close"}
+        },
+        {
+          "id": "closed_a",
+          "op": "http",
+          "method": "GET",
+          "path": "/api/host/status",
+          "wait": {"path": "/json/data/brain/state", "eq": "closed", "timeout_ms": 15000}
+        },
+        {"id": "rtc_b", "op": "rtc_open"},
+        {
+          "id": "start_b",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/host/start",
+          "json": {
+            "sessionid": {"$ref": "/steps/rtc_b/sessionid"},
+            "capture": "none",
+            "mode": "loopback",
+            "event": {"$ref": "/fixtures/pack-b.json"},
+            "agenda": {"$ref": "/fixtures/pack-b.json/agenda"},
+            "meeting_id": {"$ref": "/fixtures/pack-b.json/meeting_id"},
+            "start_at": {"$ref": "/fixtures/pack-b.json/start_at_index"}
+          }
+        },
+        {"id": "talk_b", "op": "asr_final", "text": "砂星演练的结论是通过砂丘校验。"},
+        {
+          "id": "end_b",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/event/control",
+          "json": {"pack": "gold-event-b", "action": "close"}
+        },
+        {
+          "id": "closed_b",
+          "op": "http",
+          "method": "GET",
+          "path": "/api/host/status",
+          "wait": {"path": "/json/data/brain/state", "eq": "closed", "timeout_ms": 15000}
+        },
+        {"id": "minutes_a", "op": "http", "method": "GET", "path": "/api/host/minutes?meeting_id=gold-meeting-a"},
+        {"id": "minutes_b", "op": "http", "method": "GET", "path": "/api/host/minutes?meeting_id=gold-meeting-b"},
+        {"id": "minutes_missing", "op": "http", "method": "GET", "path": "/api/host/minutes?meeting_id=gold-meeting-missing"}
+      ],
+      "golden": {
+        "assertions": [
+          {"id": "MINUTES-01.a_http", "path": "/steps/minutes_a/status", "op": "eq", "value": 200},
+          {
+            "id": "MINUTES-01.a_markdown",
+            "path": "/steps/minutes_a/headers/content-type",
+            "op": "starts_with",
+            "value": "text/markdown"
+          },
+          {"id": "MINUTES-01.a_transcript", "path": "/steps/minutes_a/text", "op": "contains", "value": "纸月演练的结论是通过雾桥校验。"},
+          {"id": "MINUTES-01.a_scope", "path": "/steps/minutes_a/text", "op": "not_contains", "value": "砂丘校验"},
+          {"id": "MINUTES-01.b_http", "path": "/steps/minutes_b/status", "op": "eq", "value": 200},
+          {"id": "MINUTES-01.b_transcript", "path": "/steps/minutes_b/text", "op": "contains", "value": "砂星演练的结论是通过砂丘校验。"},
+          {"id": "MINUTES-01.b_scope", "path": "/steps/minutes_b/text", "op": "not_contains", "value": "雾桥校验"},
+          {"id": "MINUTES-01.unknown_404", "path": "/steps/minutes_missing/status", "op": "eq", "value": 404},
+          {"id": "MINUTES-01.unknown_code", "path": "/steps/minutes_missing/json/code", "op": "eq", "value": "not_found"}
+        ]
+      }
+    },
+    {
+      "id": "MINUTES-02",
+      "title": "并发结束与停止只生成一次收尾和一份会议纪要",
+      "suite": "api",
+      "baseline": "compat",
+      "given": {"harness": "isolated_api", "fixture_files": ["pack-a.json"], "minutes": "empty_isolated_store"},
+      "steps": [
+        {"id": "rtc", "op": "rtc_open"},
+        {
+          "id": "start",
+          "op": "http",
+          "method": "POST",
+          "path": "/api/host/start",
+          "json": {
+            "sessionid": {"$ref": "/steps/rtc/sessionid"},
+            "capture": "none",
+            "mode": "loopback",
+            "event": {"$ref": "/fixtures/pack-a.json"},
+            "agenda": {"$ref": "/fixtures/pack-a.json/agenda"},
+            "meeting_id": {"$ref": "/fixtures/pack-a.json/meeting_id"},
+            "start_at": {"$ref": "/fixtures/pack-a.json/start_at_index"}
+          }
+        },
+        {
+          "id": "finish",
+          "op": "http_parallel",
+          "requests": [
+            {"method": "POST", "path": "/api/event/control", "json": {"pack": "gold-event-a", "action": "close"}},
+            {"method": "POST", "path": "/api/host/stop", "json": {}}
+          ]
+        },
+        {"id": "after", "op": "http", "method": "GET", "path": "/api/host/status"},
+        {"id": "list", "op": "http", "method": "GET", "path": "/api/host/minutes/list"},
+        {"id": "minutes", "op": "http", "method": "GET", "path": "/api/host/minutes?meeting_id=gold-meeting-a"}
+      ],
+      "golden": {
+        "assertions": [
+          {
+            "id": "MINUTES-02.one_closing_line",
+            "path": "/steps/after/json/data/brain/host_log",
+            "op": "count_match",
+            "value": {"where": {"kind": "closing", "text": {"$ref": "/fixtures/pack-a.json/closing"}}, "count": 1}
+          },
+          {
+            "id": "MINUTES-02.one_list_entry",
+            "path": "/steps/list/json/data/items",
+            "op": "count_match",
+            "value": {"where": {"meeting_id": "gold-meeting-a", "status": "closed"}, "count": 1}
+          },
+          {"id": "MINUTES-02.download_available", "path": "/steps/minutes/status", "op": "eq", "value": 200}
+        ]
+      }
+    },
+    {
+      "id": "MC-01",
+      "title": "备份台词从两包生成，台词和场务提示与源包一致",
+      "suite": "api",
+      "baseline": "compat",
+      "given": {"harness": "isolated_api", "fixture_files": ["pack-a.json", "pack-b.json"]},
+      "steps": [
+        {"id": "backup_a", "op": "http", "method": "GET", "path": "/api/event/backup?pack=gold-event-a"},
+        {"id": "backup_b", "op": "http", "method": "GET", "path": "/api/event/backup?pack=gold-event-b"}
+      ],
+      "golden": {
+        "assertions": [
+          {
+            "id": "MC-01.a_order",
+            "path": "/steps/backup_a/text",
+            "op": "contains_in_order",
+            "value": [
+              {"$ref": "/fixtures/pack-a.json/opening"},
+              {"$ref": "/fixtures/pack-a.json/agenda/0/script"},
+              {"$ref": "/fixtures/pack-a.json/agenda/1/script"},
+              {"$ref": "/fixtures/pack-a.json/agenda/2/script"},
+              {"$ref": "/fixtures/pack-a.json/agenda/3/script"},
+              {"$ref": "/fixtures/pack-a.json/closing"},
+              {"$ref": "/fixtures/pack-a.json/emergency"}
+            ]
+          },
+          {
+            "id": "MC-01.a_cues",
+            "path": "/steps/backup_a/text",
+            "op": "contains_in_order",
+            "value": [
+              {"$ref": "/fixtures/pack-a.json/agenda/1/cue"},
+              {"$ref": "/fixtures/pack-a.json/agenda/1/av_cue"},
+              {"$ref": "/fixtures/pack-a.json/agenda/1/speaker_cue"}
+            ]
+          },
+          {
+            "id": "MC-01.a_internal_excluded",
+            "path": "/steps/backup_a/text",
+            "op": "not_contains",
+            "value": {"$ref": "/fixtures/pack-a.json/agenda/1/notes"}
+          },
+          {
+            "id": "MC-01.b_order",
+            "path": "/steps/backup_b/text",
+            "op": "contains_in_order",
+            "value": [
+              {"$ref": "/fixtures/pack-b.json/opening"},
+              {"$ref": "/fixtures/pack-b.json/agenda/0/script"},
+              {"$ref": "/fixtures/pack-b.json/agenda/1/script"},
+              {"$ref": "/fixtures/pack-b.json/agenda/2/script"},
+              {"$ref": "/fixtures/pack-b.json/agenda/3/script"},
+              {"$ref": "/fixtures/pack-b.json/closing"},
+              {"$ref": "/fixtures/pack-b.json/emergency"}
+            ]
+          },
+          {
+            "id": "MC-01.b_no_a_lines",
+            "path": "/steps/backup_b/text",
+            "op": "not_contains",
+            "value": {"$ref": "/fixtures/pack-a.json/agenda/1/script"}
+          }
+        ]
+      }
+    },
+    {
+      "id": "MC-02",
+      "title": "真人导演台本随场次呈现相同当前项且不创建投影连接",
+      "suite": "browser",
+      "baseline": "compat",
+      "given": {
+        "harness": "browser_mock",
+        "fixture_files": ["pack-b.json"],
+        "mocks": {
+          "event_live": {
+            "available": true,
+            "running": true,
+            "meeting_id": "gold-meeting-b",
+            "state": "discussing",
+            "current": 1,
+            "agenda": {"$ref": "/fixtures/pack-b.json/agenda"},
+            "item": {"$ref": "/fixtures/pack-b.json/agenda/1"},
+            "next": {"$ref": "/fixtures/pack-b.json/agenda/2"},
+            "remaining_sec": 45
+          }
+        }
+      },
+      "steps": [
+        {
+          "id": "rundown",
+          "op": "browser",
+          "actions": [{"op": "navigate", "path": "/event/rundown.html?pack=gold-event-b"}],
+          "dom": {"current": "#curTitle", "next": "#curNextTitle", "agenda": "#agendaBody", "print": "#btnPrint"},
+          "requests": {"offer": {"method": "POST", "path": "/offer"}},
+          "wait": {"dom": "current", "text": {"$ref": "/fixtures/pack-b.json/agenda/1/title"}, "timeout_ms": 5000}
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {
+            "id": "MC-02.current_from_pack",
+            "path": "/steps/rundown/dom/current/text",
+            "op": "eq",
+            "value": {"$ref": "/fixtures/pack-b.json/agenda/1/title"}
+          },
+          {
+            "id": "MC-02.next_from_pack",
+            "path": "/steps/rundown/dom/next/text",
+            "op": "eq",
+            "value": {"$ref": "/fixtures/pack-b.json/agenda/2/title"}
+          },
+          {
+            "id": "MC-02.current_script_in_table",
+            "path": "/steps/rundown/dom/agenda/text",
+            "op": "contains",
+            "value": {"$ref": "/fixtures/pack-b.json/agenda/1/script"}
+          },
+          {"id": "MC-02.print_ready", "path": "/steps/rundown/dom/print/enabled", "op": "eq", "value": true},
+          {"id": "MC-02.no_webrtc", "path": "/steps/rundown/requests/offer", "op": "eq", "value": []}
+        ]
+      }
+    },
+    {
+      "id": "LIVE-01",
+      "title": "真实麦克风实际收音，从 PCM 到最终转写",
+      "suite": "live",
+      "baseline": "target",
+      "given": {
+        "harness": "manual_isolated",
+        "fixture_files": ["pack-a.json"],
+        "case_refs": ["CAPTURE-01"],
+        "prerequisites": ["isolated_https", "browser_media_permissions", "physical_microphone"],
+        "inputs": {"line": "青柠卡已经放在桌上。"}
+      },
+      "steps": [
+        {
+          "id": "capture",
+          "op": "manual",
+          "role": "场务",
+          "instruction": "打开画面后选择麦克风，允许真实设备访问并开始听会。",
+          "path": "/host.html?event_pack=gold-event-a",
+          "source": "mic",
+          "controls": {"open": "#btnConnect", "start": "#btnStart", "source": "#inputMode"},
+          "observe": ["audio_track_present", "share_audio_hint", "started_without_audio"]
+        },
+        {
+          "id": "before",
+          "op": "http",
+          "method": "GET",
+          "path": "/api/host/status",
+          "wait": {"path": "/json/data/asr_connected", "eq": true, "timeout_ms": 20000}
+        },
+        {
+          "id": "speech",
+          "op": "manual",
+          "role": "试读者",
+          "instruction": "等待开场播完，再通过指定麦克风读样句一次并静音五秒。",
+          "text": {"$ref": "/given/inputs/line"},
+          "source": "physical_microphone",
+          "observe": ["speech_source", "quiet_seconds", "transcript_screenshot"]
+        },
+        {
+          "id": "after",
+          "op": "http",
+          "method": "GET",
+          "path": "/api/host/status",
+          "wait": {"path": "/json/data/brain/transcript", "array_text_contains": "青柠卡", "timeout_ms": 20000}
+        },
+        {
+          "id": "finish",
+          "op": "manual",
+          "role": "场务",
+          "instruction": "点结束并确认，关闭收音权限弹窗或停止共享，记录浏览器采集指示已关闭。",
+          "observe": ["capture_indicator_off"]
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {
+            "id": "LIVE-01.physical_audio_track",
+            "path": "/steps/capture/evidence/audio_track_present",
+            "op": "eq",
+            "value": true,
+            "covers": ["CAPTURE-01.nonzero_pcm"]
+          },
+          {"id": "LIVE-01.real_source", "path": "/steps/speech/evidence/speech_source", "op": "eq", "value": "physical_microphone"},
+          {"id": "LIVE-01.silent_gap", "path": "/steps/speech/evidence/quiet_seconds", "op": "gte", "value": 5},
+          {
+            "id": "LIVE-01.pcm_ingested",
+            "path": "/steps/after/json/data/source_frames",
+            "op": "gt",
+            "value": {"$ref": "/steps/before/json/data/source_frames"},
+            "covers": ["CAPTURE-01.nonzero_pcm"]
+          },
+          {"id": "LIVE-01.asr_connected", "path": "/steps/after/json/data/asr_connected", "op": "eq", "value": true},
+          {"id": "LIVE-01.no_source_error", "path": "/steps/after/json/data/source_error", "op": "eq", "value": null},
+          {
+            "id": "LIVE-01.final_transcript",
+            "path": "/steps/after/json/data/brain/transcript",
+            "op": "count_match",
+            "value": {"where": {"text": {"contains": "青柠卡"}}, "count": 1}
+          },
+          {"id": "LIVE-01.capture_released", "path": "/steps/finish/evidence/capture_indicator_off", "op": "eq", "value": true}
+        ]
+      }
+    },
+    {
+      "id": "LIVE-02",
+      "title": "Windows 系统声音实际收音，从 PCM 到最终转写",
+      "suite": "live",
+      "baseline": "target",
+      "given": {
+        "harness": "manual_isolated",
+        "fixture_files": ["pack-b.json"],
+        "case_refs": ["CAPTURE-01", "CAPTURE-02"],
+        "prerequisites": ["isolated_https", "browser_media_permissions", "windows_system_audio"],
+        "inputs": {"line": "靛蓝卡已经放在桌上。"}
+      },
+      "steps": [
+        {
+          "id": "capture",
+          "op": "manual",
+          "role": "场务",
+          "instruction": "选电脑声音，首次共享时不勾选分享系统音频；确认提示后重新共享，勾选分享系统音频。",
+          "path": "/host.html?event_pack=gold-event-b",
+          "source": "loopback",
+          "controls": {"open": "#btnConnect", "start": "#btnStart", "source": "#inputMode"},
+          "observe": ["audio_track_present", "share_audio_hint", "started_without_audio"]
+        },
+        {
+          "id": "before",
+          "op": "http",
+          "method": "GET",
+          "path": "/api/host/status",
+          "wait": {"path": "/json/data/asr_connected", "eq": true, "timeout_ms": 20000}
+        },
+        {
+          "id": "speech",
+          "op": "manual",
+          "role": "试读者",
+          "instruction": "等待开场播完，从共享源播放一次本地合成样句，麦克风保持关闭，之后静音五秒。",
+          "text": {"$ref": "/given/inputs/line"},
+          "source": "shared_system_audio",
+          "observe": ["speech_source", "quiet_seconds", "transcript_screenshot"]
+        },
+        {
+          "id": "after",
+          "op": "http",
+          "method": "GET",
+          "path": "/api/host/status",
+          "wait": {"path": "/json/data/brain/transcript", "array_text_contains": "靛蓝卡", "timeout_ms": 20000}
+        },
+        {
+          "id": "finish",
+          "op": "manual",
+          "role": "场务",
+          "instruction": "点结束并确认，关闭收音权限弹窗或停止共享，记录浏览器采集指示已关闭。",
+          "observe": ["capture_indicator_off"]
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {
+            "id": "LIVE-02.physical_audio_track",
+            "path": "/steps/capture/evidence/audio_track_present",
+            "op": "eq",
+            "value": true,
+            "covers": ["CAPTURE-01.nonzero_pcm"]
+          },
+          {"id": "LIVE-02.real_source", "path": "/steps/speech/evidence/speech_source", "op": "eq", "value": "shared_system_audio"},
+          {"id": "LIVE-02.silent_gap", "path": "/steps/speech/evidence/quiet_seconds", "op": "gte", "value": 5},
+          {
+            "id": "LIVE-02.pcm_ingested",
+            "path": "/steps/after/json/data/source_frames",
+            "op": "gt",
+            "value": {"$ref": "/steps/before/json/data/source_frames"},
+            "covers": ["CAPTURE-01.nonzero_pcm"]
+          },
+          {"id": "LIVE-02.asr_connected", "path": "/steps/after/json/data/asr_connected", "op": "eq", "value": true},
+          {"id": "LIVE-02.no_source_error", "path": "/steps/after/json/data/source_error", "op": "eq", "value": null},
+          {
+            "id": "LIVE-02.final_transcript",
+            "path": "/steps/after/json/data/brain/transcript",
+            "op": "count_match",
+            "value": {"where": {"text": {"contains": "靛蓝卡"}}, "count": 1}
+          },
+          {"id": "LIVE-02.capture_released", "path": "/steps/finish/evidence/capture_indicator_off", "op": "eq", "value": true},
+          {
+            "id": "LIVE-02.missing_audio_hint",
+            "path": "/steps/capture/evidence/share_audio_hint",
+            "op": "contains",
+            "value": "分享系统音频",
+            "covers": ["CAPTURE-02.enable_sound_hint"]
+          },
+          {
+            "id": "LIVE-02.no_phantom_start",
+            "path": "/steps/capture/evidence/started_without_audio",
+            "op": "eq",
+            "value": false,
+            "covers": ["CAPTURE-02.no_empty_start"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "LIVE-03",
+      "title": "网络中断后重绑投影并恢复实际音频采集",
+      "suite": "live",
+      "baseline": "target",
+      "given": {
+        "harness": "manual_isolated",
+        "fixture_files": ["pack-a.json"],
+        "case_refs": ["LIVE-01", "RECON-01"],
+        "prerequisites": ["isolated_https", "physical_microphone"],
+        "start_case_id": "LIVE-01",
+        "start_through_step": "after",
+        "inputs": {"repeat": "现在确认雾桥校验。"}
+      },
+      "steps": [
+        {"id": "prepare", "op": "manual", "role": "场务", "instruction": "执行麦克风场景到首次最终转写出现，保留当前会议。"},
+        {"id": "before", "op": "http", "method": "GET", "path": "/api/host/status"},
+        {
+          "id": "recover",
+          "op": "manual",
+          "role": "场务",
+          "instruction": "通过演练客户端暂时断开网络三秒后恢复，在同一标签页重连画面并重新授予收音权限。",
+          "observe": ["outage_seconds", "video_resumed", "mic_reapproved"]
+        },
+        {"id": "speech", "op": "manual", "role": "试读者", "instruction": "画面和采集指示恢复后，读恢复样句一次。", "text": {"$ref": "/given/inputs/repeat"}},
+        {
+          "id": "after",
+          "op": "http",
+          "method": "GET",
+          "path": "/api/host/status",
+          "wait": {"path": "/json/data/brain/transcript", "array_text_contains": "雾桥校验", "timeout_ms": 20000}
+        },
+        {"id": "end", "op": "manual", "role": "场务", "instruction": "结束演练并停止浏览器收音。", "observe": ["capture_indicator_off"]}
+      ],
+      "golden": {
+        "assertions": [
+          {"id": "LIVE-03.measured_outage", "path": "/steps/recover/evidence/outage_seconds", "op": "gte", "value": 3},
+          {"id": "LIVE-03.video_resumed", "path": "/steps/recover/evidence/video_resumed", "op": "eq", "value": true},
+          {
+            "id": "LIVE-03.replaced_peer",
+            "path": "/steps/after/json/data/sessionid",
+            "op": "ne",
+            "value": {"$ref": "/steps/before/json/data/sessionid"},
+            "covers": ["RECON-01.different_peer"]
+          },
+          {
+            "id": "LIVE-03.same_run",
+            "path": "/steps/after/json/data/brain/run_id",
+            "op": "eq",
+            "value": {"$ref": "/steps/before/json/data/brain/run_id"},
+            "covers": ["RECON-01.same_run"]
+          },
+          {
+            "id": "LIVE-03.same_item",
+            "path": "/steps/after/json/data/brain/current",
+            "op": "eq",
+            "value": {"$ref": "/steps/before/json/data/brain/current"},
+            "covers": ["RECON-01.same_item"]
+          },
+          {
+            "id": "LIVE-03.opening_not_repeated",
+            "path": "/steps/after/json/data/brain/host_log",
+            "op": "count_match",
+            "value": {"where": {"kind": "opening", "text": {"$ref": "/fixtures/pack-a.json/opening"}}, "count": 1},
+            "covers": ["RECON-01.opening_once"]
+          },
+          {
+            "id": "LIVE-03.original_line_remains",
+            "path": "/steps/after/json/data/brain/transcript",
+            "op": "count_match",
+            "value": {"where": {"text": {"contains": "青柠卡"}}, "count": 1},
+            "covers": ["RECON-01.same_transcript"]
+          },
+          {
+            "id": "LIVE-03.new_line_after_recovery",
+            "path": "/steps/after/json/data/brain/transcript",
+            "op": "count_match",
+            "value": {"where": {"text": {"contains": "雾桥校验"}}, "count": 1},
+            "covers": ["LIVE-01.final_transcript"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "LIVE-04",
+      "title": "真人场景手册从同一活动包复用台词与验收编号",
+      "suite": "live",
+      "baseline": "target",
+      "given": {
+        "harness": "manual_isolated",
+        "fixture_files": ["pack-a.json"],
+        "case_refs": ["ENTRY-03", "SESSION-01", "FAQ-01", "MINUTES-01", "MC-01", "MC-02"],
+        "prerequisites": ["isolated_https", "separate_operator_view", "offline_print_or_pdf"],
+        "roles": ["场务", "真人主持", "试读者"]
+      },
+      "steps": [
+        {
+          "id": "preflight",
+          "op": "manual",
+          "role": "场务",
+          "instruction": "从同一活动包打开投影、控制台和导演台本，保存可离线查看的备份台词。",
+          "paths": {
+            "stage": "/host.html?event_pack=gold-event-a",
+            "console": "/event/console.html?pack=gold-event-a",
+            "rundown": "/event/rundown.html?pack=gold-event-a",
+            "backup": "/event/backup.html?pack=gold-event-a"
+          },
+          "observe": ["stage_pack_id", "console_pack_id", "rundown_pack_id", "backup_pack_id"]
+        },
+        {
+          "id": "opening",
+          "op": "manual",
+          "role": "场务",
+          "instruction": "启动场次并等待数字人播完开场词，记录听到的开场句。",
+          "text": {"$ref": "/fixtures/pack-a.json/opening"},
+          "observe": ["spoken_text"]
+        },
+        {
+          "id": "advance",
+          "op": "manual",
+          "role": "场务",
+          "instruction": "在控制台推进到样卡校对，核对投影和台本所指的当前项，记录播出的串词。",
+          "item_id": {"$ref": "/fixtures/pack-a.json/agenda/1/id"},
+          "text": {"$ref": "/fixtures/pack-a.json/agenda/1/script"},
+          "observe": ["stage_current_item_id", "console_current_item_id", "rundown_current_item_id", "spoken_text"]
+        },
+        {
+          "id": "takeover",
+          "op": "manual",
+          "role": "真人主持",
+          "instruction": "场务把隔离演练客户端切到离线，按已保存的备份先照读应急词，再从当前项接续。",
+          "item_id": {"$ref": "/fixtures/pack-a.json/agenda/1/id"},
+          "lines": [{"$ref": "/fixtures/pack-a.json/emergency"}, {"$ref": "/fixtures/pack-a.json/agenda/1/script"}],
+          "cues": [
+            {"$ref": "/fixtures/pack-a.json/agenda/1/cue"},
+            {"$ref": "/fixtures/pack-a.json/agenda/1/av_cue"},
+            {"$ref": "/fixtures/pack-a.json/agenda/1/speaker_cue"}
+          ],
+          "observe": ["offline_backup_opened", "spoken_lines", "resumed_item_id", "cue_lines"]
+        },
+        {
+          "id": "faq",
+          "op": "manual",
+          "role": "试读者",
+          "instruction": "恢复演练连接，用包内问题提交问答，场务审核后确认播报。",
+          "question": {"$ref": "/fixtures/pack-a.json/qa/faq/0/q"},
+          "expected_text": {"$ref": "/fixtures/pack-a.json/qa/faq/0/a"},
+          "observe": ["spoken_text"]
+        },
+        {
+          "id": "closing",
+          "op": "manual",
+          "role": "场务",
+          "instruction": "结束场次，听完收尾词，按本场会议 ID 下载并核对纪要。",
+          "text": {"$ref": "/fixtures/pack-a.json/closing"},
+          "minutes_path": "/api/host/minutes?meeting_id=gold-meeting-a",
+          "observe": ["spoken_text", "minutes_meeting_id", "minutes_markdown"]
+        }
+      ],
+      "golden": {
+        "assertions": [
+          {
+            "id": "LIVE-04.same_pack",
+            "path": "/steps/preflight/evidence",
+            "op": "subset",
+            "value": {
+              "stage_pack_id": "gold-event-a",
+              "console_pack_id": "gold-event-a",
+              "rundown_pack_id": "gold-event-a",
+              "backup_pack_id": "gold-event-a"
+            },
+            "covers": ["ENTRY-03.pack_id"]
+          },
+          {
+            "id": "LIVE-04.opening_from_pack",
+            "path": "/steps/opening/evidence/spoken_text",
+            "op": "eq",
+            "value": {"$ref": "/fixtures/pack-a.json/opening"},
+            "covers": ["MC-01.a_order"]
+          },
+          {
+            "id": "LIVE-04.same_current",
+            "path": "/steps/advance/evidence",
+            "op": "subset",
+            "value": {"stage_current_item_id": "a-cards", "console_current_item_id": "a-cards", "rundown_current_item_id": "a-cards"},
+            "covers": ["SESSION-01.current_item", "MC-02.current_from_pack"]
+          },
+          {
+            "id": "LIVE-04.transition_from_pack",
+            "path": "/steps/advance/evidence/spoken_text",
+            "op": "eq",
+            "value": {"$ref": "/fixtures/pack-a.json/agenda/1/script"},
+            "covers": ["MC-01.a_order"]
+          },
+          {
+            "id": "LIVE-04.usable_offline",
+            "path": "/steps/takeover/evidence/offline_backup_opened",
+            "op": "eq",
+            "value": true,
+            "covers": ["MC-01.a_order"]
+          },
+          {
+            "id": "LIVE-04.human_same_lines",
+            "path": "/steps/takeover/evidence/spoken_lines",
+            "op": "eq",
+            "value": [{"$ref": "/fixtures/pack-a.json/emergency"}, {"$ref": "/fixtures/pack-a.json/agenda/1/script"}],
+            "covers": ["MC-01.a_order"]
+          },
+          {
+            "id": "LIVE-04.human_same_cues",
+            "path": "/steps/takeover/evidence/cue_lines",
+            "op": "eq",
+            "value": [
+              {"$ref": "/fixtures/pack-a.json/agenda/1/cue"},
+              {"$ref": "/fixtures/pack-a.json/agenda/1/av_cue"},
+              {"$ref": "/fixtures/pack-a.json/agenda/1/speaker_cue"}
+            ],
+            "covers": ["MC-01.a_cues"]
+          },
+          {
+            "id": "LIVE-04.human_same_item",
+            "path": "/steps/takeover/evidence/resumed_item_id",
+            "op": "eq",
+            "value": "a-cards",
+            "covers": ["MC-02.current_from_pack"]
+          },
+          {
+            "id": "LIVE-04.faq_from_pack",
+            "path": "/steps/faq/evidence/spoken_text",
+            "op": "eq",
+            "value": {"$ref": "/fixtures/pack-a.json/qa/faq/0/a"},
+            "covers": ["FAQ-01.faq_exact"]
+          },
+          {
+            "id": "LIVE-04.closing_from_pack",
+            "path": "/steps/closing/evidence/spoken_text",
+            "op": "eq",
+            "value": {"$ref": "/fixtures/pack-a.json/closing"},
+            "covers": ["MC-01.a_order"]
+          },
+          {
+            "id": "LIVE-04.minutes_stay_scoped",
+            "path": "/steps/closing/evidence/minutes_meeting_id",
+            "op": "eq",
+            "value": "gold-meeting-a",
+            "covers": ["MINUTES-01.a_scope"]
+          },
+          {
+            "id": "LIVE-04.minutes_from_run",
+            "path": "/steps/closing/evidence/minutes_markdown",
+            "op": "contains",
+            "value": {"$ref": "/fixtures/pack-a.json/agenda/1/title"},
+            "covers": ["MINUTES-01.a_transcript"]
+          }
+        ]
+      }
+    }
+  ]
+}
