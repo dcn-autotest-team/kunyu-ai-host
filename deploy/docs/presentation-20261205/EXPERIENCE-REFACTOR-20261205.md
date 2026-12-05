@@ -1,8 +1,6 @@
 # 体验重构第一批：金标、候选与门禁（2026-12-05）
 
-> 这是执行记录，不是上线公告。本文编写时生产 `/root/kunyu-app` 未修改、未重启、未同步。
->
-> **更新（2026-12-05 12:45 UTC）**：候选改动已按项合并到 150 `main` 并部署到 8010；生产已重启，当前 active profile 为 `c2w`。下方“还没做”中关于“尚未合并/部署”的表述为编写时状态。
+> 这是执行记录，不是上线公告。生产 `/root/kunyu-app` 未修改、未重启、未同步。
 
 ## 已完成
 
@@ -36,6 +34,7 @@
 - **E2E-A PASS**：9/9 缓存、开场 **0.213s**、final→首声 p50 **0.269s**、15 转写/11 动作/1665 帧/0 ERROR。
 - **E2E-B PASS（p50）**：8/9 命中 + 1 句 live，开场 **0.231s**、p50 **0.282s**；但单句 live 首声 **5.457s**，超出 3.2 目标，不能拿 p50 掩盖。
 - **unit-only PASS**（15 模块）；缓存构建加了首尾静音裁剪，开场缓存前导静音从 0.479s 降到 0.02s。
+- **MTP 扫描**：MTP1 短问答 0.213s、MTP2 0.217s、MTP3 0.263s；生产 18010 已切 **MTP2**，旧容器 `kunyu-qwen4-prod-mtp3-backup` 可回滚。
 - **components（官方 qwen4 基线，MTP2 生产）PASS**：ASR PASS、TTS WARN（时长偏差）、LLM PASS、render PASS（`20261205_123752`）；MTP2 gate TTFT 0.2165s（MTP3 0.2703，−19.8%）。
 - 官方 qwen4 基线已在 `/root/kunyu-app/tests/baseline/20261205_qwen4_full_clean` 落地；qwen4 长批 84→2 调用（42x）、忙时 30.7→5.2s 已生效。单请求 10x 做不到，详见 `QWEN4-10X-ASSESSMENT.md`。
 
@@ -57,7 +56,7 @@
 ```text
 /root/kunyu-experience-20261205.kq0xZL/       # 参考、候选、测试、报告
 /root/kunyu-backups-20261205-experience-refactor.tar.gz
-  sha256 573b707212cf4f9fbd8205544c0c5517a1c19f22936f051db0a39c1b3180a4da
+  sha256 e11f710b17c3a08d837279eb33a9f7d93c21e38dd50654c964f30bdd9263ea04
 ```
 
 包内 `candidate-changes.patch`（8 文件，651 行）只以 150 快照为基线；合并 Windows 仓库时按同一锚点复核。
