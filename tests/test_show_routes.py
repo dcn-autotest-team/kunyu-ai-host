@@ -1,0 +1,680 @@
+"""Show Control 路由集成测试：aiohttp TestServer + fake stage/avatar，不连外网。"""
+import asyncio
+import base64
+import json
+import os
+import sys
+import tempfile
+import unittest
+import warnings
+from contextlib import contextmanager
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from aiohttp import FormData, web
+from aiohttp.test_utils import TestClient, TestServer
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from server.session_manager import session_manager
+from server.show_routes import (
+    SHOW_STAGE,
+    SHOW_STATE,
+    StageBridge,
+    get_show_state,
+    setup_show_routes,
+)
+
+
+class FakeAvatar:
+    def __init__(self, avatar_id="a36"):
+        self.opt = SimpleNamespace(avatar_id=avatar_id, REF_FILE="zh_meet_f03")
+        self.recording = False
+        self.spoken = []
+        self.flushed = 0
+        self.audio = []
+
+    def put_msg_txt(self, text, datainfo=None):
+        self.spoken.append((text, datainfo or {}))
+
+    def flush_talk(self):
+        self.flushed += 1
+
+    def is_speaking(self):
+        return False
+
+    def put_audio_file(self, raw, datainfo=None):
+        self.audio.append((raw, datainfo or {}))
+
+    def capture_audio_context(self):
+        return {"kind": "manual"}
+
+
+class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmpdir = Path(self._tmp.name)
+        self.app = web.Application()
+        self.state = setup_show_routes(
+            self.app,
+            state_path=str(self.tmpdir / "state.json"),
+            audit_path=str(self.tmpdir / "audit.jsonl"),
+        )
+        self.bridge: StageBridge = self.app[SHOW_STAGE]
+        self.llm_calls = []
+        with warnings.catch_warnings():
+            # app["llm_response"] 是既有集成接口（字符串键），这里只抑制 aiohttp 提示
+            warnings.simplefilter("ignore", web.NotAppKeyWarning)
+            self.app["llm_response"] = (
+                lambda text, avatar, datainfo: self.llm_calls.append(
+                    (text, avatar, datainfo))
+            )
+        self.server = TestServer(self.app)
+        self.client = TestClient(self.server)
+        await self.client.start_server()
+        self._sessions = []
+        self._websockets = []
+
+    async def asyncTearDown(self):
+        for ws in self._websockets:
+            try:
+                if not ws.closed:
+                    await ws.close()
+            except Exception:  # noqa: BLE001
+                pass
+        for sid in self._sessions:
+            session_manager.sessions.pop(sid, None)
+        await self.client.close()
+        self._tmp.cleanup()
+
+    # ─── helpers ───────────────────────────────────────────────────
+    def add_avatar(self, sid, avatar=None):
+        avatar = avatar or FakeAvatar()
+        session_manager.sessions[sid] = avatar
+        self._sessions.append(sid)
+        return avatar
+
+    async def _stage(self, sessionid="sid-stage", conn="connected",
+                     page="index.html", client=None):
+        client = client or self.client
+        ws = await client.ws_connect("/api/show/ws?role=stage&page=index")
+        self._websockets.append(ws)
+        hello = await ws.receive_json(timeout=2)
+        self.assertEqual(hello["type"], "hello")
+        self.assertIn("state", hello["data"])
+        await ws.send_json({"type": "hello", "data": {
+            "page": page, "sessionid": sessionid, "conn": conn,
+            "viewport": {"width": 1920, "height": 1080},
+        }})
+        return ws
+
+    async def _monitor(self, client=None):
+        client = client or self.client
+        ws = await client.ws_connect("/api/show/monitor")
+        self._websockets.append(ws)
+        return ws
+
+    async def _post(self, action, args=None, lease=None, revision=None,
+                    cid=None, actor="director", client=None):
+        client = client or self.client
+        payload = {
+            "command_id": cid if cid is not None else ("t-" + os.urandom(8).hex()),
+            "action": action,
+            "actor": actor,
+            "args": args or {},
+        }
+        if lease is not None:
+            payload["lease_id"] = lease
+        if revision is not None:
+            payload["expected_revision"] = revision
+        resp = await client.post("/api/show/command", json=payload)
+        return resp, await resp.json()
+
+    async def _acquire(self, ttl=15, client=None):
+        resp, body = await self._post("lease_acquire", {"ttl_sec": ttl},
+                                      client=client)
+        self.assertEqual(resp.status, 200, body)
+        return body["data"]["lease_id"]
+
+    async def _state(self, client=None):
+        client = client or self.client
+        resp = await client.get("/api/show/state")
+        self.assertEqual(resp.status, 200)
+        return await resp.json()
+
+    # ─── 基础 HTTP ─────────────────────────────────────────────────
+    async def test_state_preflight_audit_frame_defaults(self):
+        resp = await self.client.get("/api/show/state")
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(resp.headers["Cache-Control"], "no-store")
+        state = (await resp.json())["data"]
+        self.assertEqual(state["revision"], 0)
+        self.assertEqual(state["program"]["scene"], "avatar_live")
+        self.assertEqual(state["avatar"]["desired"], "disconnected")
+        self.assertFalse(state["audio"]["muted"])
+        self.assertTrue(state["captions"]["visible"])
+        self.assertFalse(state["display"]["bigscreen"])
+        self.assertIsNone(state["lease"])
+
+        resp = await self.client.get("/api/show/preflight")
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(resp.headers["Cache-Control"], "no-store")
+        checks = (await resp.json())["data"]["checks"]
+        self.assertIn("stage", {item["id"] for item in checks})
+        self.assertEqual((await self.client.get("/api/show/preflight")).status, 200)
+
+        resp = await self.client.get("/api/show/audit?limit=5")
+        self.assertEqual(resp.status, 200)
+        self.assertEqual((await resp.json())["data"]["items"], [])
+
+        resp = await self.client.get("/api/show/frame")
+        self.assertEqual(resp.status, 404)
+        self.assertEqual(resp.headers["Cache-Control"], "no-store")
+
+        # 两个 AppKey 与 helper 都可供集成方使用
+        self.assertIs(get_show_state(self.app), self.state)
+        self.assertIsInstance(self.app[SHOW_STATE], type(self.state))
+        self.assertIsInstance(self.bridge, StageBridge)
+
+    @contextmanager
+    def _token(self, value="s3cret"):
+        with patch.dict(os.environ, {"KUNYU_CONTROL_TOKEN": value}, clear=False):
+            yield
+
+    async def test_token_auth_post_and_ws(self):
+        with self._token():
+            # GET 快照按契约保持只读开放
+            resp = await self.client.get("/api/show/state")
+            self.assertEqual(resp.status, 200)
+            resp = await self.client.post("/api/show/command", json={
+                "command_id": "tok-1", "action": "lease_acquire", "actor": "a",
+            })
+            self.assertEqual(resp.status, 401)
+            resp = await self.client.post("/api/show/command", json={
+                "command_id": "tok-2", "action": "lease_acquire", "actor": "a",
+            }, headers={"X-Control-Token": "s3cret"})
+            self.assertEqual(resp.status, 200)
+
+            # 舞台 WS 不带 token：错误帧 + 4401
+            ws = await self.client.ws_connect("/api/show/ws?role=stage")
+            msg = await ws.receive_json(timeout=2)
+            self.assertEqual(msg["type"], "error")
+            close = await ws.receive()
+            self.assertEqual(close.type, web.WSMsgType.CLOSE)
+            self.assertEqual(close.data, 4401)
+            await ws.close()
+
+            ws = await self.client.ws_connect(
+                "/api/show/ws?role=stage&token=s3cret")
+            self._websockets.append(ws)
+            hello = await ws.receive_json(timeout=2)
+            self.assertEqual(hello["type"], "hello")
+
+            # 监看 WS 同样要 token
+            ws_bad = await self.client.ws_connect("/api/show/monitor")
+            msg = await ws_bad.receive_json(timeout=2)
+            self.assertEqual(msg["type"], "error")
+            close = await ws_bad.receive()
+            self.assertEqual(close.data, 4401)
+            await ws_bad.close()
+
+    async def test_command_validation_and_lease_required(self):
+        resp, body = await self._post("preview_set",
+                                      {"scene": "qa_card", "data": {}},
+                                      revision=0)
+        self.assertEqual(resp.status, 403)
+        self.assertEqual(body["code"], "lease_required")
+        self.assertIn("state", body["data"])
+
+        resp, body = await self._post("lease_acquire", actor="director")
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(body["data"]["ack"]["stage_online"], False)
+        lease = body["data"]["lease_id"]
+        self.assertTrue(lease)
+
+        resp, body = await self._post("take", lease=lease, revision=None)
+        self.assertEqual(resp.status, 400)
+        self.assertEqual(body["code"], "invalid")
+
+        resp, body = await self._post("take", lease="wrong", revision=0)
+        self.assertEqual(resp.status, 403)
+        self.assertEqual(body["code"], "lease_required")
+
+        resp, body = await self._post("reboot", lease=lease, revision=0)
+        self.assertEqual(resp.status, 400)
+        self.assertEqual(body["code"], "invalid")
+
+        resp, body = await self._post("take", lease=lease, revision=0, cid="")
+        self.assertEqual(resp.status, 400)
+        resp, body = await self._post("take", lease=lease, revision=0,
+                                      cid="x" * 80)
+        self.assertEqual(resp.status, 400)
+
+    async def test_idempotency_and_stale_revision_over_http(self):
+        lease = await self._acquire()
+        resp, first = await self._post(
+            "preview_set", {"scene": "qa_card", "data": {"question": "Q"}},
+            lease=lease, revision=0, cid="dup-1")
+        self.assertEqual(resp.status, 200, first)
+        self.assertEqual(first["data"]["revision"], 1)
+        self.assertFalse(first["data"]["duplicate"])
+
+        # 同 command_id + 过期 revision + 已释放租约：仍返回首次结果
+        await self._post("lease_release", lease=lease, revision=None)
+        resp, replay = await self._post(
+            "preview_set", {"scene": "qa_card", "data": {"question": "Q"}},
+            lease=lease, revision=0, cid="dup-1")
+        self.assertEqual(resp.status, 200, replay)
+        self.assertTrue(replay["data"]["duplicate"])
+        self.assertEqual(replay["data"]["revision"], 1)
+        self.assertEqual(self.state.snapshot()["revision"], 1)
+
+        lease2 = await self._acquire()
+        resp, conflict = await self._post("take", lease=lease2, revision=0)
+        self.assertEqual(resp.status, 409)
+        self.assertEqual(conflict["code"], "conflict")
+        self.assertEqual(conflict["data"]["state"]["revision"], 1)
+        self.assertEqual(conflict["data"]["revision"], 1)
+
+    async def test_take_rollback_panic_recover_over_http(self):
+        lease = await self._acquire()
+        resp, _ = await self._post("preview_set",
+                                   {"scene": "qa_card",
+                                    "data": {"question": "第一个问题"}},
+                                   lease=lease, revision=0)
+        self.assertEqual(resp.status, 200)
+        resp, take = await self._post("take", lease=lease, revision=1)
+        self.assertEqual(take["data"]["state"]["program"]["scene"], "qa_card")
+        resp, panic = await self._post("panic", {"title": "技术调整"},
+                                       lease=lease, revision=2)
+        self.assertEqual(panic["data"]["state"]["program"]["scene"], "holding")
+        self.assertTrue(panic["data"]["state"]["audio"]["muted"])
+        self.assertFalse(panic["data"]["state"]["captions"]["visible"])
+        resp, recover = await self._post("recover", lease=lease, revision=3)
+        self.assertEqual(recover["data"]["state"]["program"]["scene"], "avatar_live")
+        self.assertFalse(recover["data"]["state"]["audio"]["muted"])
+        resp, rollback = await self._post("rollback", lease=lease, revision=4)
+        # recover 也入 prev 栈，rollback 回到 panic 的 holding
+        self.assertEqual(rollback["data"]["state"]["program"]["scene"], "holding")
+
+    async def test_stage_offline_program_action_degrades(self):
+        lease = await self._acquire()
+        resp, body = await self._post(
+            "program_set", {"scene": "holding", "data": {"title": "待机"}},
+            lease=lease, revision=0)
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(body["data"]["revision"], 1)
+        self.assertTrue(body["data"]["degraded"])
+        self.assertFalse(body["data"]["ack"]["stage_online"])
+        self.assertFalse(body["data"]["ack"]["delivered"])
+
+    async def test_program_confirm_and_audit_endpoint(self):
+        lease = await self._acquire()
+        resp, body = await self._post("program_set",
+                                      {"scene": "lower_third", "data": {"name": "A"}},
+                                      lease=lease, revision=0)
+        self.assertEqual(resp.status, 400)
+        self.assertEqual(body["code"], "confirm_required")
+        resp, body = await self._post("program_set",
+                                      {"scene": "lower_third", "data": {"name": "A"},
+                                       "confirm": True},
+                                      lease=lease, revision=0)
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(body["data"]["state"]["program"]["scene"], "lower_third")
+
+        resp = await self.client.get("/api/show/audit?limit=2")
+        self.assertEqual(resp.status, 200)
+        items = (await resp.json())["data"]["items"]
+        self.assertEqual(len(items), 2)
+        self.assertIn(items[0]["action"], ("program_set", "lease_acquire"))
+        audit_file = self.tmpdir / "audit.jsonl"
+        self.assertTrue(audit_file.exists())
+
+    # ─── 舞台 WS / state 推送 / ack ────────────────────────────────
+    async def test_stage_command_ack_and_full_state_push(self):
+        ws = await self._stage(sessionid="sid-stage")
+        lease = await self._acquire()
+        pushed = []
+
+        async def acker():
+            while True:
+                msg = await ws.receive_json(timeout=2)
+                if msg.get("type") == "state":
+                    pushed.append(msg["data"])
+                    continue
+                if msg.get("type") == "command":
+                    await ws.send_json({"type": "ack", "id": msg["id"], "ok": True,
+                                        "effect_ms": 12, "result": {"pong": 1},
+                                        "error": None})
+                    return msg
+
+        task = asyncio.create_task(acker())
+        resp, body = await self._post("avatar_start", lease=lease, revision=0)
+        self.assertEqual(resp.status, 200, body)
+        command = await task
+        self.assertEqual(command["action"], "avatar_start")
+        self.assertEqual(command["revision"], 1)
+        self.assertTrue(body["data"]["ack"]["stage_online"])
+        self.assertTrue(body["data"]["ack"]["delivered"])
+        self.assertTrue(body["data"]["ack"]["acked"])
+        self.assertEqual(body["data"]["ack"]["effect_ms"], 12)
+        self.assertFalse(body["data"]["degraded"])
+        self.assertEqual(body["data"]["state"]["avatar"]["desired"], "connected")
+        self.assertEqual(self.state.snapshot()["avatar"]["desired"], "connected")
+        # 舞台收到的第一条消息是全量 state（command 之前）
+        self.assertTrue(pushed)
+        self.assertEqual(pushed[0]["revision"], 1)
+        self.assertEqual(pushed[0]["program"]["scene"], "avatar_live")
+        await ws.send_json({"type": "status", "data": {
+            "sessionid": "sid-stage", "conn": "connected", "recording": False,
+        }})
+        await asyncio.sleep(0.02)
+        snap = (await self._state())["data"]
+        self.assertEqual(snap["avatar"]["conn"], "connected")
+
+    async def test_stage_ack_timeout_degrades(self):
+        ws = await self._stage(sessionid="sid-stage")
+        lease = await self._acquire()
+        with patch("server.show_routes.ACK_TIMEOUT_SEC", 0.15):
+            resp, body = await self._post("record_start", lease=lease, revision=0)
+        self.assertEqual(resp.status, 200, body)
+        self.assertTrue(body["data"]["degraded"])
+        self.assertTrue(body["data"]["ack"]["delivered"])
+        self.assertFalse(body["data"]["ack"]["acked"])
+        self.assertEqual(body["data"]["revision"], 1)
+        # 超时不回滚控制面
+        self.assertTrue(self.state.snapshot()["avatar"]["recording"])
+        await ws.close()
+
+    async def test_stage_reconnect_full_state_sync_and_no_replay(self):
+        ws = await self._stage(sessionid="sid-stage")
+        lease = await self._acquire()
+        await self._post("preview_set", {"scene": "qa_card",
+                                         "data": {"question": "重连后的问题"}},
+                         lease=lease, revision=0)
+        await self._post("take", lease=lease, revision=1)
+        await self._post("audio_set", {"muted": True}, lease=lease, revision=2)
+        self.assertEqual(self.state.snapshot()["revision"], 3)
+        await ws.close()
+        await asyncio.sleep(0.05)
+        snap = self.state.snapshot()
+        self.assertFalse(snap["stage"]["online"])
+
+        # 重连：服务端 hello 直接带全量 state，且不重放旧 command
+        ws2 = await self.client.ws_connect("/api/show/ws?role=stage")
+        self._websockets.append(ws2)
+        hello = await ws2.receive_json(timeout=2)
+        self.assertEqual(hello["type"], "hello")
+        restored = hello["data"]["state"]
+        self.assertEqual(restored["revision"], 3)
+        self.assertEqual(restored["program"]["scene"], "qa_card")
+        self.assertEqual(restored["program"]["data"]["question"], "重连后的问题")
+        self.assertTrue(restored["audio"]["muted"])
+        self.assertTrue(restored["stage"]["online"])
+        with self.assertRaises(asyncio.TimeoutError):
+            await ws2.receive_json(timeout=0.15)
+
+    async def test_no_auto_media_and_status_cannot_override_program(self):
+        ws = await self._stage(sessionid="sid-stage")
+        snap = (await self._state())["data"]
+        # 舞台页连上控制面不应自动拉起 WebRTC
+        self.assertEqual(snap["avatar"]["desired"], "disconnected")
+        state_before = self.state.snapshot()
+        await ws.send_json({"type": "status", "data": {
+            "sessionid": "sid-stage", "conn": "connected", "recording": False,
+            "program_scene": "blackout", "applied_revision": 0,
+        }})
+        await asyncio.sleep(0.02)
+        snap = (await self._state())["data"]
+        # 舞台上报的 program_scene 不能覆盖服务端权威 program
+        self.assertEqual(snap["program"]["scene"], state_before["program"]["scene"])
+        self.assertEqual(snap["avatar"]["desired"], "disconnected")
+
+    async def test_second_stage_takes_over(self):
+        ws1 = await self._stage(sessionid="sid-1")
+        ws2 = await self.client.ws_connect("/api/show/ws?role=stage")
+        self._websockets.append(ws2)
+        hello = await ws2.receive_json(timeout=2)
+        self.assertEqual(hello["type"], "hello")
+        close = await ws1.receive()
+        self.assertEqual(close.type, web.WSMsgType.CLOSE)
+        self.assertEqual(close.data, 4009)
+        self.assertTrue(self.state.stage_online())
+
+    # ─── 预检 / frame / caption ────────────────────────────────────
+    async def test_preflight_go_with_connected_stage_and_avatar(self):
+        self.add_avatar("sid-stage")
+        ws = await self._stage(sessionid="sid-stage")
+        await ws.send_json({"type": "status", "data": {
+            "sessionid": "sid-stage", "conn": "connected",
+            "video": {"width": 1080, "height": 1920,
+                      "decoded_frames": 5, "dropped_frames": 0,
+                      "last_frame_age_ms": 30, "stalled": False},
+        }})
+        await asyncio.sleep(0.02)
+        preflight = (await (await self.client.get("/api/show/preflight")).json())["data"]
+        by_id = {item["id"]: item for item in preflight["checks"]}
+        self.assertTrue(by_id["stage"]["ok"])
+        self.assertTrue(by_id["avatar"]["ok"])
+        self.assertEqual(preflight["status"], "GO")
+        self.assertEqual(self.state.snapshot()["avatar"]["video"]["frames"], 5)
+
+    async def test_frame_endpoint_returns_jpeg(self):
+        ws = await self._stage()
+        raw = b"\xff\xd8\xff\xe0" + b"fake-jpeg" * 40
+        await ws.send_json({"type": "frame", "data": {
+            "jpeg": base64.b64encode(raw).decode("ascii"),
+            "w": 480, "h": 270, "ts": 1796550000123, "seq": 1,
+        }})
+        await asyncio.sleep(0.02)
+        resp = await self.client.get("/api/show/frame")
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(resp.content_type, "image/jpeg")
+        self.assertEqual(resp.headers["Cache-Control"], "no-store")
+        self.assertEqual(resp.headers["X-Frame-Width"], "480")
+        self.assertEqual(resp.headers["X-Frame-Height"], "270")
+        self.assertEqual(resp.headers["X-Frame-Ts"], "1796550000123")
+        self.assertEqual(await resp.read(), raw)
+
+        await ws.send_json({"type": "caption", "data": {
+            "speaker": "鲲语", "text": "各位来宾，大家好。", "t": 1000, "final": True,
+        }})
+        await ws.send_json({"type": "caption", "data": {
+            "speaker": "鲲语", "text": "各位来宾，大家好。", "t": 1500, "final": True,
+        }})
+        await asyncio.sleep(0.02)
+        snap = self.state.snapshot()
+        self.assertEqual(len(snap["captions"]["recent"]), 1)
+        self.assertEqual(snap["captions"]["recent"][0]["text"], "各位来宾，大家好。")
+
+    # ─── 监看音频 ─────────────────────────────────────────────────
+    async def test_monitor_audio_forwarding(self):
+        stage = await self._stage(sessionid="sid-stage")
+        monitor = await self._monitor()
+        await asyncio.sleep(0.02)
+        self.assertTrue(self.state.snapshot()["stage"]["monitor_active"])
+        pcm = "AAAA" * 160
+        await stage.send_json({"type": "audio", "data": {
+            "pcm": pcm, "seq": 7, "ts": 1796550000999,
+        }})
+        msg = await monitor.receive_json(timeout=2)
+        self.assertEqual(msg["type"], "audio")
+        self.assertEqual(msg["data"]["seq"], 7)
+        self.assertEqual(msg["data"]["pcm"], pcm)
+        await monitor.close()
+        await asyncio.sleep(0.02)
+        self.assertFalse(self.state.snapshot()["stage"]["monitor_active"])
+
+    # ─── say_text / interrupt 目标隔离 ────────────────────────────
+    async def test_say_text_targets_only_stage_declared_session(self):
+        stage_avatar = self.add_avatar("sid-stage")
+        other_avatar = self.add_avatar("sid-other")
+        ws = await self._stage(sessionid="sid-stage")
+        lease = await self._acquire()
+        resp, body = await self._post("say_text", {
+            "text": "请你介绍本次大会", "type": "echo", "interrupt": True,
+        }, lease=lease, revision=0)
+        self.assertEqual(resp.status, 200, body)
+        self.assertEqual(body["data"]["sessionid"], "sid-stage")
+        self.assertEqual(stage_avatar.flushed, 1)
+        self.assertEqual(stage_avatar.spoken[-1][0], "请你介绍本次大会")
+        self.assertEqual(other_avatar.spoken, [])
+        self.assertEqual(other_avatar.flushed, 0)
+        self.assertEqual(body["data"]["revision"], 0)
+
+        resp, body = await self._post("interrupt", lease=lease, revision=0)
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(body["data"]["sessionid"], "sid-stage")
+        self.assertEqual(stage_avatar.flushed, 2)
+
+        # 舞台在线但未声明会话时，绝不回退到其他活跃会议
+        await ws.close()
+        ws2 = await self._stage(sessionid=None, conn="idle")
+        resp, body = await self._post("say_text", {"text": "不能投到别的会话"},
+                                      lease=lease, revision=0)
+        self.assertEqual(resp.status, 409)
+        self.assertEqual(body["code"], "unavailable")
+        self.assertEqual(other_avatar.spoken, [])
+
+    async def test_say_text_chat_uses_llm_response(self):
+        stage_avatar = self.add_avatar("sid-stage")
+        ws = await self._stage(sessionid="sid-stage")
+        calls = self.llm_calls
+        lease = await self._acquire()
+        resp, body = await self._post("say_text", {
+            "text": "介绍一下鲲语", "type": "chat",
+        }, lease=lease, revision=0)
+        self.assertEqual(resp.status, 200, body)
+        for _ in range(20):
+            if calls:
+                break
+            await asyncio.sleep(0.01)
+        self.assertTrue(calls)
+        self.assertEqual(calls[0][0], "介绍一下鲲语")
+        self.assertIs(calls[0][1], stage_avatar)
+        self.assertEqual(stage_avatar.spoken, [])
+
+    # ─── 音频上传 ─────────────────────────────────────────────────
+    async def test_audio_upload_with_headers(self):
+        avatar = self.add_avatar("sid-stage")
+        ws = await self._stage(sessionid="sid-stage")
+        lease = await self._acquire()
+        payload = b"RIFFfake-wave-data"
+        form = FormData()
+        form.add_field("file", payload, filename="clip.wav",
+                       content_type="application/octet-stream")
+        resp = await self.client.post(
+            "/api/show/audio", data=form,
+            headers={"X-Show-Actor": "director", "X-Show-Lease": lease,
+                     "X-Show-Revision": "0"},
+        )
+        body = await resp.json()
+        self.assertEqual(resp.status, 200, body)
+        self.assertEqual(body["data"]["sessionid"], "sid-stage")
+        self.assertTrue(body["data"]["queued"])
+        self.assertEqual(body["data"]["bytes"], len(payload))
+        self.assertEqual(avatar.audio[-1][0], payload)
+        self.assertEqual(self.state.snapshot()["revision"], 0)
+
+        # 缺 revision / 租约错误都不能上送
+        form2 = FormData()
+        form2.add_field("file", payload, filename="clip.wav")
+        resp = await self.client.post(
+            "/api/show/audio", data=form2,
+            headers={"X-Show-Actor": "director", "X-Show-Lease": lease},
+        )
+        self.assertEqual(resp.status, 400)
+        form3 = FormData()
+        form3.add_field("file", payload, filename="clip.wav")
+        resp = await self.client.post(
+            "/api/show/audio", data=form3,
+            headers={"X-Show-Actor": "director", "X-Show-Lease": "bad",
+                     "X-Show-Revision": "0"},
+        )
+        self.assertEqual(resp.status, 403)
+
+    # ─── 进程重启持久化 ───────────────────────────────────────────
+    async def test_state_persists_across_app_restart(self):
+        state_path = self.tmpdir / "restart-state.json"
+        audit_path = self.tmpdir / "restart-audit.jsonl"
+        app1 = web.Application()
+        setup_show_routes(app1, state_path=str(state_path),
+                          audit_path=str(audit_path))
+        server1 = TestServer(app1)
+        client1 = TestClient(server1)
+        await client1.start_server()
+        try:
+            lease = await self._acquire(client=client1)
+            for action, args, revision in (
+                ("preview_set", {"scene": "qa_card",
+                                 "data": {"question": "重启前的问题"}}, 0),
+                ("take", {}, 1),
+                ("audio_set", {"muted": True}, 2),
+                ("captions_set", {"visible": False, "mode": "off"}, 3),
+                ("display_set", {"bigscreen": True}, 4),
+            ):
+                resp, body = await self._post(action, args, lease=lease,
+                                               revision=revision, client=client1)
+                self.assertEqual(resp.status, 200, body)
+            current = (await self._state(client=client1))["data"]["revision"]
+            self.assertEqual(current, 5)
+            self.assertTrue(state_path.exists())
+        finally:
+            await client1.close()
+
+        app2 = web.Application()
+        state2 = setup_show_routes(app2, state_path=str(state_path),
+                                   audit_path=str(audit_path))
+        server2 = TestServer(app2)
+        client2 = TestClient(server2)
+        await client2.start_server()
+        try:
+            self.assertEqual(state2.snapshot()["revision"], 5)
+            self.assertEqual(state2.snapshot()["program"]["scene"], "qa_card")
+            self.assertEqual(state2.snapshot()["program"]["data"]["question"],
+                             "重启前的问题")
+            self.assertTrue(state2.snapshot()["audio"]["muted"])
+            self.assertFalse(state2.snapshot()["captions"]["visible"])
+            self.assertEqual(state2.snapshot()["captions"]["mode"], "off")
+            self.assertTrue(state2.snapshot()["display"]["bigscreen"])
+            # 租约不跨进程恢复
+            self.assertIsNone(state2.snapshot()["lease"])
+
+            stage = await self._stage(sessionid="sid-restarted", client=client2)
+            hello_state = state2.snapshot()
+            self.assertEqual(hello_state["revision"], 5)
+            self.assertEqual(hello_state["program"]["scene"], "qa_card")
+
+            resp, body = await self._post("take", lease=lease, revision=5,
+                                          client=client2)
+            self.assertEqual(resp.status, 403)
+            self.assertEqual(body["code"], "lease_required")
+            lease2 = await self._acquire(client=client2)
+            resp, body = await self._post("rollback", lease=lease2, revision=5,
+                                           client=client2)
+            self.assertEqual(resp.status, 200, body)
+            self.assertEqual(body["data"]["revision"], 6)
+            self.assertEqual(body["data"]["state"]["program"]["scene"],
+                             "avatar_live")
+        finally:
+            await client2.close()
+
+    # ─── 租约过期（HTTP 层） ──────────────────────────────────────
+    async def test_lease_expiry_over_http(self):
+        lease = await self._acquire(ttl=0.2)
+        await asyncio.sleep(0.25)
+        resp, body = await self._post("audio_set", {"muted": True},
+                                       lease=lease, revision=0)
+        self.assertEqual(resp.status, 403)
+        self.assertEqual(body["code"], "lease_required")
+        lease2 = await self._acquire()
+        resp, body = await self._post("audio_set", {"muted": True},
+                                       lease=lease2, revision=0)
+        self.assertEqual(resp.status, 200)
+
+
+if __name__ == "__main__":
+    unittest.main()

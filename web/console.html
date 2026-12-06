@@ -1,0 +1,2706 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <script src="/assets/theme.js"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>编导台 · 节目控制 | 神州鲲泰 鲲语</title>
+    <link rel="icon" href="/assets/kutai-logo.png">
+    <style>
+        :root {
+            --red: #D7001B;
+            --red-dark: #B00016;
+            --red-soft: rgba(215, 0, 27, .10);
+            --ink: #18181B;
+            --zinc-700: #3F3F46;
+            --zinc-500: #71717A;
+            --zinc-400: #A1A1AA;
+            --zinc-300: #D4D4D8;
+            --zinc-200: #E4E4E7;
+            --zinc-100: #F4F4F5;
+            --zinc-50: #FAFAFA;
+            --white: #FFFFFF;
+            --bg: #F4F4F5;
+            --card: #FFFFFF;
+            --line: #E4E4E7;
+            --ok: #0F8B4C;
+            --warn: #B45309;
+            --bad: #B91C1C;
+            --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+            --mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+            --radius: 14px;
+            --shadow: 0 18px 40px -30px rgba(24, 24, 27, .35);
+        }
+        * { box-sizing: border-box; }
+        html, body { margin: 0; padding: 0; }
+        body {
+            font-family: var(--font);
+            background: var(--bg);
+            color: var(--ink);
+            -webkit-font-smoothing: antialiased;
+            min-height: 100vh;
+        }
+        a { color: inherit; text-decoration: none; }
+        button, input, select, textarea { font: inherit; }
+        ::placeholder { color: var(--zinc-400); opacity: 1; }
+        [hidden] { display: none !important; }
+        .icon { width: 16px; height: 16px; flex: none; }
+
+        /* ── 顶栏 ─────────────────────────────────────────────── */
+        .topbar {
+            position: sticky; top: 0; z-index: 40;
+            background: #0A0B0D;
+            border-bottom: 2px solid var(--red);
+            color: #FFFFFF;
+            box-shadow: 0 12px 30px -24px rgba(0, 0, 0, .9);
+        }
+        .topbar-inner {
+            max-width: 1480px; margin: 0 auto; padding: 11px 24px;
+            display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+        }
+        .brand { display: inline-flex; align-items: center; gap: 14px; }
+        .brand img { height: 36px; width: auto; display: block; }
+        .brand-divider { width: 1px; height: 30px; background: rgba(255,255,255,.16); }
+        .brand-title { display: flex; flex-direction: column; gap: 1px; }
+        .brand-eyebrow { font-size: 10px; letter-spacing: .18em; color: #A1A1AA; text-transform: uppercase; }
+        .brand-name { font-size: 18px; font-weight: 650; letter-spacing: -.01em; }
+        .top-status { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .top-chip {
+            display: inline-flex; align-items: center; gap: 6px;
+            height: 28px; padding: 0 10px; border-radius: 999px;
+            border: 1px solid rgba(255,255,255,.14);
+            background: rgba(255,255,255,.06);
+            font-size: 11px; color: #D4D4D8; white-space: nowrap;
+        }
+        .top-chip .dot { width: 7px; height: 7px; border-radius: 50%; background: #71717A; }
+        .top-chip.is-on { color: #EAF7EF; border-color: rgba(80, 200, 130, .38); background: rgba(18, 120, 64, .18); }
+        .top-chip.is-on .dot { background: #42D07A; box-shadow: 0 0 0 3px rgba(66, 208, 122, .16); }
+        .top-chip.is-off { color: #FFC9CF; border-color: rgba(215, 0, 27, .5); background: rgba(215, 0, 27, .14); }
+        .top-chip.is-off .dot { background: #FF4D63; }
+        .top-chip.is-warn { color: #FFE7C2; border-color: rgba(245, 158, 11, .45); background: rgba(180, 83, 9, .2); }
+        .top-chip.is-warn .dot { background: #F59E0B; }
+        .clock {
+            font-family: var(--mono); font-size: 13px; color: #E4E4E7;
+            letter-spacing: .04em; font-variant-numeric: tabular-nums;
+        }
+        .top-link {
+            display: inline-flex; align-items: center; gap: 5px;
+            height: 28px; padding: 0 10px; border-radius: 999px;
+            border: 1px solid rgba(255,255,255,.16); background: transparent;
+            color: #D4D4D8; font-size: 11px; white-space: nowrap;
+            transition: border-color .15s ease, color .15s ease, background .15s ease;
+        }
+        .top-link:hover { border-color: var(--red); color: #FFFFFF; background: rgba(215, 0, 27, .16); }
+
+        /* ── 页面骨架 ─────────────────────────────────────────── */
+        .shell { max-width: 1480px; margin: 0 auto; padding: 18px 24px 40px; }
+        .banner {
+            display: flex; align-items: flex-start; gap: 10px;
+            padding: 10px 14px; margin-bottom: 14px;
+            border-radius: 10px; font-size: 12px; line-height: 1.6;
+        }
+        .banner.warn { background: #FFF7E6; border: 1px solid #F5D9A6; color: #7A4A00; }
+        .banner.info { background: #EEF5FF; border: 1px solid #C9DCFB; color: #1E4E9A; }
+        .banner.bad { background: #FEF2F2; border: 1px solid #F3C4C8; color: #9B111E; }
+        .banner[hidden] { display: none !important; }
+        .banner b { font-weight: 650; }
+
+        .status-strip {
+            display: grid; grid-template-columns: repeat(9, minmax(0, 1fr));
+            gap: 8px; margin-bottom: 14px;
+        }
+        .stat {
+            background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+            padding: 9px 11px; min-width: 0;
+        }
+        .stat label { display: block; font-size: 10px; color: var(--zinc-500); letter-spacing: .04em; white-space: nowrap; }
+        .stat b { display: block; margin-top: 3px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .stat small { display: block; margin-top: 1px; font-size: 9px; color: var(--zinc-400); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .stat b.is-ok { color: var(--ok); }
+        .stat b.is-warn { color: var(--warn); }
+        .stat b.is-bad { color: var(--bad); }
+        .stat b.is-muted { color: var(--zinc-500); }
+
+        .layout { display: grid; grid-template-columns: minmax(0, 1.32fr) minmax(380px, .82fr); gap: 14px; align-items: start; }
+        .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+
+        .card {
+            background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+            box-shadow: var(--shadow); overflow: hidden;
+        }
+        .card-head {
+            display: flex; align-items: center; gap: 8px;
+            min-height: 42px; padding: 10px 14px;
+            border-bottom: 1px solid var(--zinc-100);
+            font-size: 13px; font-weight: 650;
+        }
+        .card-head .icon { color: var(--red); }
+        .head-note { margin-left: auto; font-size: 10px; color: var(--zinc-400); font-family: var(--mono); letter-spacing: .04em; white-space: nowrap; }
+        .head-link { margin-left: auto; font-size: 11px; color: var(--zinc-500); white-space: nowrap; }
+        .head-link:hover { color: var(--red); }
+        .card-body { padding: 12px 14px 14px; }
+        .divider { height: 1px; background: var(--zinc-100); margin: 12px 0; }
+
+        /* ── 舞台监看 ─────────────────────────────────────────── */
+        .preview-body {
+            position: relative; min-height: 260px; max-height: 440px;
+            display: flex; align-items: center; justify-content: center;
+            background:
+                radial-gradient(ellipse at 50% 0%, rgba(215, 0, 27, .14), transparent 55%),
+                #08090B;
+            overflow: hidden;
+        }
+        #stageFrame {
+            display: block; width: 100%; max-height: 440px; object-fit: contain;
+            background: #000;
+        }
+        #stageFrame[hidden] { display: none !important; }
+        .preview-empty {
+            position: absolute; inset: 0;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            gap: 8px; padding: 24px; text-align: center; color: #A1A1AA;
+        }
+        .preview-empty[hidden] { display: none !important; }
+        .preview-empty img { height: 42px; width: auto; opacity: .9; }
+        .preview-empty b { color: #E4E4E7; font-size: 14px; font-weight: 600; }
+        .preview-empty span { max-width: 460px; font-size: 11px; line-height: 1.7; }
+        .preview-badge {
+            position: absolute; top: 10px; left: 10px; z-index: 2;
+            display: inline-flex; align-items: center; gap: 6px;
+            height: 24px; padding: 0 9px; border-radius: 999px;
+            background: rgba(8, 9, 12, .72); border: 1px solid rgba(255,255,255,.16);
+            color: #E4E4E7; font-size: 10px; letter-spacing: .04em;
+        }
+        .preview-badge .dot { width: 6px; height: 6px; border-radius: 50%; background: #71717A; }
+        .preview-badge.is-live .dot { background: #42D07A; box-shadow: 0 0 0 3px rgba(66, 208, 122, .18); }
+        .preview-badge.is-live { border-color: rgba(66, 208, 122, .42); }
+        .preview-badge.is-warn .dot { background: #F59E0B; }
+        .preview-program-chip {
+            position: absolute; top: 10px; right: 10px; z-index: 2;
+            display: inline-flex; align-items: center; gap: 6px;
+            height: 24px; padding: 0 9px; border-radius: 6px;
+            background: rgba(215, 0, 27, .86); border: 1px solid rgba(255,255,255,.2);
+            color: #FFFFFF; font-size: 10px; font-weight: 650; letter-spacing: .06em;
+            font-family: var(--mono);
+        }
+        .preview-meta {
+            display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+            padding: 9px 14px; border-top: 1px solid var(--zinc-100);
+            font-size: 11px; color: var(--zinc-500);
+        }
+        .preview-meta .mono { font-family: var(--mono); color: var(--zinc-700); }
+        .preview-meta .spacer { flex: 1; }
+
+        /* ── 节目 / 预览 ─────────────────────────────────────── */
+        .pp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+        .pp-panel {
+            min-width: 0; padding: 10px 12px 12px; border-radius: 10px;
+            border: 1px solid var(--zinc-200); background: var(--zinc-50);
+        }
+        .pp-panel.pgm { border-color: rgba(215, 0, 27, .55); box-shadow: inset 3px 0 0 var(--red); background: #FFF7F8; }
+        .pp-panel.pvw { border-style: dashed; background: #FFFFFF; }
+        .pp-label { font-size: 9px; letter-spacing: .08em; color: var(--zinc-500); text-transform: uppercase; font-family: var(--mono); }
+        .pp-panel.pgm .pp-label { color: var(--red-dark); }
+        .pp-scene { display: flex; align-items: baseline; gap: 7px; margin-top: 4px; min-width: 0; }
+        .pp-scene b { font-family: var(--mono); font-size: 16px; font-weight: 700; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .pp-scene span { font-size: 10px; color: var(--zinc-500); white-space: nowrap; }
+        .pp-summary { margin-top: 6px; font-size: 12px; line-height: 1.55; color: var(--zinc-700); word-break: break-word; min-height: 36px; white-space: pre-wrap; }
+        .pp-meta { margin-top: 5px; font-size: 10px; color: var(--zinc-400); font-family: var(--mono); }
+
+        .preview-fields { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+        .pv-field { display: flex; flex-direction: column; gap: 4px; }
+        .pv-field label { font-size: 11px; color: var(--zinc-500); }
+        .take-row { display: flex; gap: 8px; margin-top: 12px; align-items: stretch; }
+        .take-btn {
+            flex: 1; min-height: 56px; font-size: 18px; font-weight: 750;
+            letter-spacing: .12em;
+        }
+        .panic-row { display: flex; gap: 8px; margin-top: 9px; align-items: center; flex-wrap: wrap; }
+        .panic-btn { min-width: 150px; }
+        .panic-btn.is-armed { background: var(--red); border-color: var(--red); color: #FFFFFF; animation: panic-pulse 1s ease-in-out infinite; }
+        .panic-hint { font-size: 11px; color: var(--bad); font-weight: 600; }
+        @keyframes panic-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(215,0,27,.4); } 50% { box-shadow: 0 0 0 7px rgba(215,0,27,0); } }
+
+        /* ── 字幕流 ───────────────────────────────────────────── */
+        .feed {
+            max-height: 310px; overflow-y: auto; padding: 4px 14px 12px;
+            scroll-behavior: smooth;
+        }
+        .feed-empty { padding: 28px 12px; text-align: center; font-size: 12px; line-height: 1.7; color: var(--zinc-400); }
+        .cap-item { padding: 9px 0 10px; border-bottom: 1px solid var(--zinc-100); }
+        .cap-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 3px; }
+        .cap-speaker {
+            display: inline-flex; align-items: center; gap: 5px;
+            font-size: 11px; font-weight: 600; color: var(--zinc-700);
+        }
+        .cap-speaker::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--red); }
+        .cap-speaker.is-user::before { background: #2563EB; }
+        .cap-time { font-family: var(--mono); font-size: 10px; color: var(--zinc-400); }
+        .cap-text { margin: 0; font-size: 13px; line-height: 1.65; color: var(--zinc-700); word-break: break-word; }
+
+        /* ── 预检 / 审计 ─────────────────────────────────────── */
+        .preflight-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+        .preflight-status {
+            display: inline-flex; align-items: center; justify-content: center;
+            min-width: 108px; height: 42px; padding: 0 14px; border-radius: 10px;
+            font-family: var(--mono); font-size: 19px; font-weight: 750; letter-spacing: .04em;
+            border: 1px solid var(--zinc-200); background: var(--zinc-50); color: var(--zinc-500);
+        }
+        .preflight-status.is-go { border-color: rgba(15, 139, 76, .42); background: #EAF7EF; color: var(--ok); }
+        .preflight-status.is-no { border-color: #F3C4C8; background: #FEF2F2; color: var(--bad); }
+        .preflight-status.is-unknown { border-style: dashed; }
+        .preflight-summary { font-size: 11px; line-height: 1.6; color: var(--zinc-500); min-width: 0; }
+        .check-list { display: flex; flex-direction: column; gap: 5px; }
+        .check-row {
+            display: flex; align-items: flex-start; gap: 8px; padding: 7px 9px;
+            border: 1px solid var(--zinc-100); border-radius: 8px; background: var(--zinc-50);
+            font-size: 11px; line-height: 1.5;
+        }
+        .check-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; margin-top: 4px; background: #A1A1AA; }
+        .check-row.is-ok .check-dot { background: var(--ok); }
+        .check-row.is-bad .check-dot { background: var(--bad); box-shadow: 0 0 0 3px rgba(185, 28, 28, .12); }
+        .check-row.is-warn .check-dot { background: var(--warn); box-shadow: 0 0 0 3px rgba(180, 83, 9, .12); }
+        .check-main { flex: 1; min-width: 0; }
+        .check-label { font-weight: 600; color: var(--zinc-700); }
+        .check-detail { margin-top: 1px; font-size: 10px; color: var(--zinc-500); word-break: break-word; }
+        .check-critical { flex: none; font-size: 9px; padding: 1px 6px; border-radius: 999px; background: #FEF2F2; color: var(--bad); border: 1px solid #F3C4C8; }
+        .check-critical.optional { background: var(--zinc-100); color: var(--zinc-500); border-color: var(--zinc-200); }
+        .audit-wrap { max-height: 300px; overflow: auto; }
+        .audit-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+        .audit-table thead th {
+            position: sticky; top: 0; z-index: 1;
+            text-align: left; padding: 7px 9px; background: var(--zinc-50);
+            color: var(--zinc-500); font-weight: 600; font-size: 10px;
+            border-bottom: 1px solid var(--zinc-200); white-space: nowrap;
+        }
+        .audit-table td { padding: 6px 9px; border-bottom: 1px solid var(--zinc-100); color: var(--zinc-700); white-space: nowrap; }
+        .audit-table td.audit-detail { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+        .audit-table .mono { font-family: var(--mono); font-size: 10px; }
+        .audit-result { font-family: var(--mono); font-size: 10px; font-weight: 650; }
+        .audit-result.ok { color: var(--ok); }
+        .audit-result.bad { color: var(--bad); }
+        .audit-result.warn { color: var(--warn); }
+        .audit-empty { padding: 18px 10px; text-align: center; color: var(--zinc-400); font-size: 11px; }
+
+        /* ── 控制面板 ─────────────────────────────────────────── */
+        .btn-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+        .btn {
+            display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+            min-height: 34px; padding: 7px 10px;
+            border: 1px solid var(--zinc-300); border-radius: 8px;
+            background: var(--white); color: var(--zinc-700);
+            font-size: 12px; line-height: 1.2; cursor: pointer;
+            transition: border-color .15s ease, background .15s ease, color .15s ease;
+            white-space: nowrap;
+        }
+        .btn:hover:not(:disabled) { border-color: var(--red); color: var(--red-dark); background: var(--red-soft); }
+        .btn:disabled { opacity: .45; cursor: not-allowed; }
+        .btn.primary { background: var(--red); border-color: var(--red); color: #FFFFFF; }
+        .btn.primary:hover:not(:disabled) { background: var(--red-dark); border-color: var(--red-dark); color: #FFFFFF; }
+        .btn.danger { border-color: var(--red); color: var(--red-dark); background: #FFFFFF; }
+        .btn.danger:hover:not(:disabled) { background: var(--red); color: #FFFFFF; }
+        .btn.ghost { border-style: dashed; color: var(--zinc-500); }
+        .btn.wide { grid-column: 1 / -1; }
+        .btn-row { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
+        .field { display: flex; flex-direction: column; gap: 5px; }
+        .field label { font-size: 11px; color: var(--zinc-500); }
+        .input, .select, .textarea {
+            width: 100%; border: 1px solid var(--zinc-200); border-radius: 8px;
+            background: var(--zinc-50); color: var(--ink); padding: 8px 10px;
+            font-size: 12px; line-height: 1.5; outline: none;
+        }
+        .input:focus, .select:focus, .textarea:focus { border-color: var(--red); background: #FFFFFF; }
+        .input:disabled, .select:disabled, .textarea:disabled { opacity: .55; cursor: not-allowed; }
+        .textarea { resize: vertical; min-height: 66px; }
+        .select { padding: 7px 9px; }
+        .switch { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--zinc-700); cursor: pointer; user-select: none; }
+        .switch input { width: 14px; height: 14px; accent-color: var(--red); }
+        .switch input:disabled { cursor: not-allowed; }
+        .say-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+        .say-controls .select { width: 112px; flex: none; }
+        .say-controls .spacer { flex: 1; }
+        .presets { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+        .presets .label { font-size: 10px; color: var(--zinc-400); flex: none; }
+        .preset-chip {
+            border: 1px solid var(--zinc-200); background: var(--white); color: var(--zinc-700);
+            border-radius: 999px; padding: 4px 9px; font-size: 11px; line-height: 1.4;
+            cursor: pointer; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .preset-chip:hover { border-color: var(--red); color: var(--red-dark); background: var(--red-soft); }
+        .say-hint { margin-top: 7px; font-size: 11px; line-height: 1.55; color: var(--zinc-500); }
+        .say-hint.is-error { color: var(--bad); }
+        .voice-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+        .voice-btn { display: inline-flex; align-items: center; gap: 5px; }
+        .voice-btn.is-recording { background: var(--red); border-color: var(--red); color: #FFFFFF; animation: voice-pulse 1.4s ease-in-out infinite; }
+        @keyframes voice-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(215,0,27,.28); } 50% { box-shadow: 0 0 0 6px rgba(215,0,27,0); } }
+        .voice-status { flex: 1; min-width: 130px; font-size: 11px; line-height: 1.5; color: var(--zinc-500); }
+        .voice-status.is-error { color: var(--bad); }
+
+        .state-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 9px; }
+        .state-chip {
+            display: inline-flex; align-items: center; gap: 5px;
+            padding: 3px 8px; border-radius: 999px; border: 1px solid var(--zinc-200);
+            background: var(--zinc-50); font-size: 10px; color: var(--zinc-500); white-space: nowrap;
+        }
+        .state-chip.is-on { border-color: rgba(15, 139, 76, .35); background: #EAF7EF; color: var(--ok); }
+        .state-chip.is-off { border-color: rgba(185, 28, 28, .3); background: #FEF2F2; color: var(--bad); }
+        .state-chip.is-warn { border-color: rgba(180, 83, 9, .35); background: #FFF7E6; color: var(--warn); }
+
+        .lease-actor-row { display: flex; gap: 7px; }
+        .lease-status {
+            display: flex; align-items: center; gap: 7px; margin-top: 9px;
+            padding: 9px 10px; border-radius: 9px; border: 1px solid var(--zinc-200);
+            background: var(--zinc-50); font-size: 12px; font-weight: 600; color: var(--zinc-500);
+        }
+        .lease-status .dot { width: 8px; height: 8px; border-radius: 50%; background: #A1A1AA; flex: none; }
+        .lease-status.is-own { border-color: rgba(15, 139, 76, .35); background: #EAF7EF; color: var(--ok); }
+        .lease-status.is-own .dot { background: var(--ok); }
+        .lease-status.is-other { border-color: #F5D9A6; background: #FFF7E6; color: var(--warn); }
+        .lease-status.is-other .dot { background: var(--warn); }
+        .lease-meta { margin-top: 5px; font-size: 10px; color: var(--zinc-400); font-family: var(--mono); line-height: 1.5; }
+
+        .monitor-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .monitor-status { flex: 1; min-width: 140px; font-size: 11px; line-height: 1.5; color: var(--zinc-500); }
+        .monitor-status.is-on { color: var(--ok); font-weight: 600; }
+        .monitor-status.is-error { color: var(--bad); }
+        .monitor-meter {
+            height: 5px; margin-top: 8px; border-radius: 999px; overflow: hidden;
+            background: var(--zinc-100);
+        }
+        .monitor-meter span { display: block; width: 0; height: 100%; background: var(--red); transition: width .12s linear; }
+
+        .meeting-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+        .meeting-item { padding: 7px 9px; border: 1px solid var(--zinc-100); border-radius: 8px; background: var(--zinc-50); min-width: 0; }
+        .meeting-item label { display: block; font-size: 10px; color: var(--zinc-500); }
+        .meeting-item b { display: block; margin-top: 2px; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        .links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+        .quick-link {
+            display: inline-flex; align-items: center;
+            padding: 4px 9px; border: 1px solid var(--zinc-200); border-radius: 999px;
+            background: var(--white); font-size: 11px; color: var(--zinc-500);
+        }
+        .quick-link:hover { border-color: var(--red); color: var(--red-dark); background: var(--red-soft); }
+
+        /* ── toast / 底部 ─────────────────────────────────────── */
+        .toast {
+            position: fixed; left: 50%; bottom: 24px; z-index: 60;
+            transform: translate(-50%, 12px);
+            max-width: min(92vw, 760px);
+            padding: 9px 16px; border-radius: 999px;
+            background: rgba(12, 13, 16, .92); border: 1px solid rgba(255,255,255,.16);
+            color: #F4F4F5; font-size: 12px; line-height: 1.5; text-align: center;
+            opacity: 0; pointer-events: none; transition: opacity .2s ease, transform .2s ease;
+            box-shadow: 0 16px 40px rgba(0,0,0,.28);
+        }
+        .toast.show { opacity: 1; transform: translate(-50%, 0); }
+        .toast.is-error { border-color: rgba(255, 77, 99, .6); background: rgba(80, 8, 16, .94); color: #FFD9DE; }
+        .footer {
+            max-width: 1480px; margin: 0 auto; padding: 0 24px 24px;
+            font-size: 10px; color: var(--zinc-400); display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+        }
+
+        @media (max-width: 1180px) {
+            .status-strip { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+            .layout { grid-template-columns: minmax(0, 1fr); }
+            .col.side { order: -1; }
+            .preview-body { min-height: 220px; max-height: 360px; }
+        }
+        @media (max-width: 860px) {
+            .pp-grid { grid-template-columns: minmax(0, 1fr); }
+            .take-row { flex-direction: column; }
+            .take-btn { min-height: 50px; }
+        }
+        @media (max-width: 720px) {
+            .topbar-inner { padding: 10px 14px; gap: 10px; }
+            .brand img { height: 30px; }
+            .brand-divider { display: none; }
+            .brand-name { font-size: 15px; }
+            .top-status { width: 100%; margin-left: 0; }
+            .shell { padding: 12px 12px 30px; }
+            .status-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+            .btn-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .meeting-grid { grid-template-columns: 1fr; }
+            .feed { max-height: 260px; }
+            .audit-table thead th, .audit-table td { padding: 5px 6px; }
+            .preflight-head { flex-direction: column; align-items: flex-start; gap: 7px; }
+        }
+    </style>
+</head>
+<body>
+<div class="topbar">
+    <div class="topbar-inner">
+        <a class="brand" href="/index.html" target="_blank" rel="noopener" aria-label="神州鲲泰 鲲语">
+            <img src="/assets/kutai-logo-white.png" alt="神州鲲泰 KUTAI">
+            <span class="brand-divider"></span>
+            <span class="brand-title">
+                <span class="brand-eyebrow">SHOW CONTROL · DIRECTOR CONSOLE</span>
+                <span class="brand-name">编导台 · 节目控制</span>
+            </span>
+        </a>
+        <div class="top-status">
+            <span class="top-chip is-off" id="stageOnlineChip"><span class="dot"></span><span id="stageOnlineText">舞台离线</span></span>
+            <span class="top-chip" id="revisionChip"><span class="dot"></span><span id="topRevisionText">rev —</span></span>
+            <span class="top-chip is-warn" id="leaseChip"><span class="dot"></span><span id="topLeaseText">只读 · 无租约</span></span>
+            <span class="clock" id="clock">--:--:--</span>
+            <a class="top-link" id="stagePageLink" href="/index.html" target="_blank" rel="noopener">打开舞台页 ↗</a>
+            <a class="top-link" href="/manage.html" target="_blank" rel="noopener">管理工作台</a>
+        </div>
+    </div>
+</div>
+
+<main class="shell">
+    <div class="banner warn" id="mainBanner" hidden></div>
+
+    <section class="status-strip" aria-label="节目控制状态">
+        <div class="stat"><label>控制面版本</label><b id="sRevision">—</b></div>
+        <div class="stat"><label>舞台</label><b id="sStage">—</b></div>
+        <div class="stat"><label>数字人</label><b id="sAvatar">—</b></div>
+        <div class="stat"><label>录制</label><b id="sRec">—</b></div>
+        <div class="stat"><label>画面帧龄</label><b id="sFrame">—</b></div>
+        <div class="stat"><label>会议</label><b id="sMeeting">—</b></div>
+        <div class="stat"><label>上线预检</label><b id="sPreflight">—</b></div>
+        <div class="stat"><label>编辑权</label><b id="sLease">—</b></div>
+        <div class="stat"><label>命令延迟</label><b id="cmdLatency">p95 —</b><small id="cmdLatencyNote">n=0</small></div>
+    </section>
+
+    <div class="layout">
+        <div class="col main">
+            <section class="card">
+                <div class="card-head">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="4" rx="2"/><path d="M8 21h8M12 18v3"/><circle cx="17" cy="8.5" r="1"/></svg>
+                    舞台画面 · 观众看到的节目输出
+                    <span class="head-note" id="previewMode">PROGRAM OUTPUT</span>
+                </div>
+                <div class="preview-body">
+                    <img id="stageFrame" alt="舞台实时节目画面" hidden>
+                    <div class="preview-empty" id="previewEmpty">
+                        <img src="/assets/kutai-logo-white.png" alt="神州鲲泰 KUTAI">
+                        <b id="previewEmptyTitle">等待舞台画面</b>
+                        <span id="previewEmptyText">在投屏电脑打开 <code>/index.html</code> 并保持在线；这里显示舞台每 200ms 左右的低延迟缩略图，不会建立第二路 WebRTC。</span>
+                    </div>
+                    <span class="preview-badge" id="previewBadge"><span class="dot"></span><span id="previewBadgeText">未连接</span></span>
+                    <span class="preview-program-chip" id="previewProgramChip">PGM · —</span>
+                </div>
+                <div class="preview-meta">
+                    <span>页面 <span class="mono" id="stagePage">—</span></span>
+                    <span>会话 <span class="mono" id="stageSid">—</span></span>
+                    <span>数字人 <span class="mono" id="avatarMeta">—</span></span>
+                    <span class="spacer"></span>
+                    <span id="stageSync">尚未同步</span>
+                    <span class="mono" id="frameAge">—</span>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-head">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z"/><path d="M9 5v14M4 9h5"/></svg>
+                    节目 / 预览
+                    <span class="head-note" id="programRevision">rev —</span>
+                </div>
+                <div class="card-body">
+                    <div class="pp-grid">
+                        <div class="pp-panel pgm">
+                            <div class="pp-label">PGM · 观众当前看到</div>
+                            <div class="pp-scene"><b id="programScene">—</b><span id="programSceneLabel"></span></div>
+                            <div class="pp-summary" id="programSummary">等待控制面状态</div>
+                            <div class="pp-meta" id="programSince">—</div>
+                        </div>
+                        <div class="pp-panel pvw">
+                            <div class="pp-label">PVW · 预览（未上屏）</div>
+                            <div class="pp-scene"><b id="previewScene">—</b><span id="previewSceneLabel"></span></div>
+                            <div class="pp-summary" id="previewSummary">等待控制面状态</div>
+                        </div>
+                    </div>
+
+                    <div class="divider"></div>
+
+                    <div class="field">
+                        <label for="previewSceneSelect">预览场景</label>
+                        <select class="select" id="previewSceneSelect">
+                            <option value="avatar_live">avatar_live · 数字人直播</option>
+                            <option value="holding">holding · 品牌待机</option>
+                            <option value="emergency_line">emergency_line · 应急台词</option>
+                            <option value="blackout">blackout · 黑场</option>
+                            <option value="qa_card">qa_card · 观众问题卡</option>
+                            <option value="lower_third">lower_third · 嘉宾名牌</option>
+                        </select>
+                    </div>
+
+                    <div class="preview-fields" id="previewFields">
+                        <div class="pv-field" id="fieldTitle">
+                            <label for="pvTitle" id="pvTitleLabel">标题</label>
+                            <input class="input" id="pvTitle" type="text" placeholder="例如：大会即将开始">
+                        </div>
+                        <div class="pv-field" id="fieldText">
+                            <label for="pvText">正文</label>
+                            <textarea class="textarea" id="pvText" rows="2" placeholder="观众将看到的正文"></textarea>
+                        </div>
+                        <div class="pv-field" id="fieldQuestion">
+                            <label for="pvQuestion">观众问题</label>
+                            <textarea class="textarea" id="pvQuestion" rows="2" placeholder="要展示在问题卡上的提问"></textarea>
+                        </div>
+                        <div class="pv-field" id="fieldAsker">
+                            <label for="pvAsker">提问人</label>
+                            <input class="input" id="pvAsker" type="text" placeholder="例如：现场来宾">
+                        </div>
+                        <div class="pv-field" id="fieldName">
+                            <label for="pvName">嘉宾姓名</label>
+                            <input class="input" id="pvName" type="text" placeholder="例如：张总">
+                        </div>
+                        <div class="pv-field" id="fieldNote">
+                            <label for="pvNote" id="pvNoteLabel">备注（不上屏）</label>
+                            <input class="input" id="pvNote" type="text" placeholder="仅内部提示，不显示给观众">
+                        </div>
+                    </div>
+
+                    <div class="btn-row">
+                        <button class="btn" id="btnPreviewSet">应用到预览</button>
+                        <span class="say-hint" id="formDirtyHint" style="margin:0;">草稿已同步</span>
+                    </div>
+
+                    <div class="take-row">
+                        <button class="btn primary take-btn" id="btnTake">TAKE · 上屏</button>
+                        <button class="btn" id="btnRollback">回退上一节目</button>
+                    </div>
+
+                    <div class="panic-row">
+                        <button class="btn danger panic-btn" id="btnPanic">PANIC · 一键安全</button>
+                        <button class="btn" id="btnRecover">RECOVER · 恢复直播</button>
+                        <span class="panic-hint" id="panicHint"></span>
+                    </div>
+
+                    <div class="say-hint" id="programHint">获取编辑权后可修改预览；确认 PVW 后点 TAKE 上屏。</div>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-head">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5M9 19v-9M14 19v-5M19 19V8"/></svg>
+                    舞台字幕 / 现场实况
+                    <span class="head-note" id="captionCount">0 条</span>
+                </div>
+                <div class="feed" id="captionFeed">
+                    <div class="feed-empty" id="captionEmpty">还没有字幕。舞台收到 TTS 播报或会议转写后，会同步到这里，方便编导核对现场。</div>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-head">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                    上线预检 · GO / NO-GO
+                    <span class="head-note" id="preflightNote">等待预检</span>
+                </div>
+                <div class="card-body">
+                    <div class="preflight-head">
+                        <b class="preflight-status is-unknown" id="preflightStatus">NO-GO</b>
+                        <div class="preflight-summary" id="preflightSummary">等待 /api/show/preflight 数据。只有全部检查通过时才会显示 GO。</div>
+                    </div>
+                    <div class="check-list" id="preflightChecks"></div>
+                    <div class="say-hint">critical 检查未通过时固定为 NO-GO；预检数据缺失时不会声称 GO。</div>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-head">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/></svg>
+                    审计 · 最近命令
+                    <span class="head-note" id="auditNote">最近 20 条</span>
+                </div>
+                <div class="audit-wrap">
+                    <table class="audit-table">
+                        <thead>
+                        <tr>
+                            <th>时间</th>
+                            <th>操作人</th>
+                            <th>动作</th>
+                            <th>版本</th>
+                            <th>结果</th>
+                            <th>降级</th>
+                            <th>效果</th>
+                        </tr>
+                        </thead>
+                        <tbody id="auditList">
+                        <tr><td colspan="7" class="audit-empty">等待审计数据…</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
+
+        <aside class="col side">
+            <section class="card">
+                <div class="card-head">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+                    编辑权 · 租约
+                    <span class="head-note" id="leaseHeadNote">READ-ONLY</span>
+                </div>
+                <div class="card-body">
+                    <div class="lease-actor-row">
+                        <input class="input" id="leaseActor" type="text" placeholder="编导名，例如 director-01" maxlength="32" autocomplete="off">
+                    </div>
+                    <div class="lease-status" id="leaseStatus"><span class="dot"></span><span id="leaseStatusText">只读 · 无租约</span></div>
+                    <div class="lease-meta" id="leaseExpiry">—</div>
+                    <div class="btn-grid" style="margin-top:9px;">
+                        <button class="btn primary wide" id="btnLeaseAcquire">获取编辑权</button>
+                        <button class="btn" id="btnLeaseRenew">续约</button>
+                        <button class="btn" id="btnLeaseRelease">释放</button>
+                    </div>
+                    <div class="say-hint" id="leaseHint">填写编导名后获取编辑权。无租约时整页只读；所有写命令都会带 lease_id 与 expected_revision。</div>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-head">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18M9 9h12"/></svg>
+                    播控
+                    <span class="head-note">PLAYOUT</span>
+                </div>
+                <div class="card-body">
+                    <div class="state-chips">
+                        <span class="state-chip" id="stateBigscreen">大屏 —</span>
+                        <span class="state-chip" id="stateCaptions">字幕 —</span>
+                        <span class="state-chip" id="stateAudio">声音 —</span>
+                        <span class="state-chip" id="avatarStatus">数字人 —</span>
+                    </div>
+                    <div class="btn-grid">
+                        <button class="btn" id="btnStageStart">连接画面</button>
+                        <button class="btn" id="btnStageStop">断开画面</button>
+                        <button class="btn" id="btnStageReconnect">重新连接</button>
+                        <button class="btn" id="btnRecStart">开始录制</button>
+                        <button class="btn" id="btnRecStop">停止录制</button>
+                        <button class="btn" id="btnDownload">下载录像</button>
+                    </div>
+                    <div class="divider"></div>
+                    <div class="btn-grid">
+                        <button class="btn" id="btnBigEnter">进入大屏</button>
+                        <button class="btn" id="btnBigExit">退出大屏</button>
+                        <button class="btn" id="btnCaptionsToggle">隐藏字幕</button>
+                        <button class="btn" id="btnCaptionsClear">清空字幕</button>
+                        <button class="btn" id="btnAudioMute">静音现场</button>
+                        <button class="btn" id="btnAudioUnmute">恢复声音</button>
+                    </div>
+                    <div class="say-hint" id="stageHint">播控按钮在舞台在线且持有编辑权时可用。</div>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-head">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+                    播报驱动
+                    <span class="head-note">SPEECH</span>
+                </div>
+                <div class="card-body">
+                    <div class="field">
+                        <label for="sayText">输入要播报的文本</label>
+                        <textarea class="textarea" id="sayText" rows="3" placeholder="输入要播报的文本…">你好，我是鲲语，很高兴主持本次会议。</textarea>
+                    </div>
+                    <div class="voice-row">
+                        <button class="btn ghost voice-btn" id="btnVoice" type="button" title="用本机麦克风说话，识别后填入">
+                            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+                            <span id="btnVoiceLabel">语音输入</span>
+                        </button>
+                        <span class="voice-status" id="voiceStatus">点一下说话，再点一下结束并识别</span>
+                        <label class="switch"><input type="checkbox" id="voiceAutoSend" checked><span>识别后自动发送</span></label>
+                    </div>
+                    <div class="presets" id="presetList">
+                        <span class="label">预设</span>
+                        <button class="preset-chip" type="button">请用三句话介绍你自己</button>
+                        <button class="preset-chip" type="button">介绍一下神州鲲泰</button>
+                        <button class="preset-chip" type="button">数字人适合哪些会议场景</button>
+                        <button class="preset-chip" type="button">帮我拟一段会议开场白</button>
+                        <button class="preset-chip" type="button">请各位来宾稍候，大会即将开始</button>
+                    </div>
+                    <div class="say-controls">
+                        <select class="select" id="sayType">
+                            <option value="echo">Echo 复读</option>
+                            <option value="chat">Chat LLM</option>
+                        </select>
+                        <label class="switch"><input type="checkbox" id="sayInterrupt" checked><span>先打断当前句</span></label>
+                        <span class="spacer"></span>
+                        <button class="btn primary" id="btnSay">发送</button>
+                        <button class="btn" id="btnSayInterrupt">打断</button>
+                    </div>
+                    <div class="divider"></div>
+                    <div class="field">
+                        <label for="audioFile">音频驱动（上传 WAV/MP3，让数字人对口型播放）</label>
+                        <input class="input" type="file" id="audioFile" accept="audio/*">
+                    </div>
+                    <div class="btn-row">
+                        <button class="btn" id="btnAudioUpload">上传并播放</button>
+                    </div>
+                    <div class="say-hint" id="sayHint">文本按 say_text 下发舞台；中断只结束当前句。上传音频走 /api/show/audio。</div>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-head">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+                    节目音频监听
+                    <span class="head-note">MONITOR</span>
+                </div>
+                <div class="card-body">
+                    <div class="monitor-row">
+                        <label class="switch"><input type="checkbox" id="monitorToggle"><span>监听节目音频</span></label>
+                        <span class="monitor-status" id="monitorStatus">未监听。点击开关授权播放，约 120ms 缓冲。</span>
+                    </div>
+                    <div class="monitor-meter" aria-hidden="true"><span id="monitorLevel"></span></div>
+                    <div class="say-hint">通过 /api/show/monitor 接收节目 PCM（base64 int16 / 16k 单声道），用 AudioContext 调度；不会建立第二路 WebRTC。浏览器要求先点击开关。</div>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-head">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z"/><path d="M12 6v6l4 2"/></svg>
+                    会议主持
+                    <span class="head-note">MEETING</span>
+                </div>
+                <div class="card-body">
+                    <div class="meeting-grid">
+                        <div class="meeting-item"><label>状态</label><b id="meetingState">未运行</b></div>
+                        <div class="meeting-item"><label>当前议程</label><b id="meetingItem">—</b></div>
+                        <div class="meeting-item"><label>剩余</label><b id="meetingRemain">—</b></div>
+                        <div class="meeting-item"><label>控制面</label><b id="meetingControl">—</b></div>
+                    </div>
+                    <div class="say-hint" id="meetingHint">听会启停在投屏电脑的 host.html；本页只读展示会议状态，静音/恢复走总控 audio_set。</div>
+                    <div class="links">
+                        <a class="quick-link" href="/host.html" target="_blank" rel="noopener">会议听会页 ↗</a>
+                        <a class="quick-link" href="/manage.html" target="_blank" rel="noopener">运行监控 ↗</a>
+                        <a class="quick-link" href="/docs.html" target="_blank" rel="noopener">使用文档 ↗</a>
+                    </div>
+                </div>
+            </section>
+        </aside>
+    </div>
+</main>
+
+<footer class="footer">
+    <span>神州鲲泰 · 智算神州 鲲泰领航 · shenzhoukuntai.com</span>
+    <span>编导台只下发控制命令，不建立第二路 WebRTC；舞台页仍是唯一渲染会话。</span>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+    'use strict';
+
+    const TOKEN_KEY = 'kunyu_control_token_v1';
+    const ACTOR_KEY = 'kunyu_show_actor_v1';
+    const LEASE_TTL_SEC = 45;
+    const SCENES = {
+        avatar_live: {label: '数字人直播', fields: [], summary: () => '数字人正常工作画面'},
+        holding: {label: '品牌待机', fields: ['title', 'text'], summary: (d) => joinParts([d.title, d.text]) || '（待机文案未填写）'},
+        emergency_line: {label: '应急台词', fields: ['title', 'text'], summary: (d) => joinParts([d.title, d.text]) || '（应急台词未填写）'},
+        blackout: {label: '黑场', fields: ['note'], summary: (d) => d.note ? ('内部备注：' + d.note) : '黑场（仅内部备注，不上屏）'},
+        qa_card: {label: '观众问题卡', fields: ['question', 'asker'], summary: (d) => {
+            const q = d.question ? ('Q：' + d.question) : '（问题未填写）';
+            return d.asker ? (q + '\n—— ' + d.asker) : q;
+        }},
+        lower_third: {label: '嘉宾名牌', fields: ['name', 'title', 'note'], summary: (d) => {
+            const head = joinParts([d.name, d.title]) || '（姓名/头衔未填写）';
+            return d.note ? (head + '\n备注：' + d.note) : head;
+        }},
+    };
+
+    const qs = new URLSearchParams(location.search);
+    let token = (qs.get('token') || qs.get('control_token') || '').trim();
+    if (token) {
+        try { localStorage.setItem(TOKEN_KEY, token); } catch (e) { /* ignore */ }
+    } else {
+        try { token = (localStorage.getItem(TOKEN_KEY) || '').trim(); } catch (e) { token = ''; }
+    }
+
+    let actor = (qs.get('actor') || '').trim();
+    if (!actor) {
+        try { actor = (localStorage.getItem(ACTOR_KEY) || '').trim(); } catch (e) { actor = ''; }
+    } else {
+        try { localStorage.setItem(ACTOR_KEY, actor); } catch (e) { /* ignore */ }
+    }
+
+    let state = null;
+    let stateAt = 0;
+    let serverSkewMs = 0;
+    let stateError = '';
+    let authError = false;
+    let showMissing = false;
+    let showMissingReason = '';
+    let leaseId = '';
+    let preflight = null;
+    let auditItems = [];
+    let cmdSamples = [];
+    let lastCommandMs = null;
+    let panicArmedUntil = 0;
+    let panicTimer = null;
+    let frameTimer = null;
+    let frameBusy = false;
+    let lastFrameAt = 0;
+    let frameMisses = 0;
+    let formReady = false;
+    let formDirty = false;
+    let lastPreviewSig = '';
+    let lastAuditSig = '';
+    let lastCaptionSig = '';
+    let auditSoonTimer = null;
+    let commandChain = Promise.resolve();
+    let voice = null;
+    let monitor = {
+        enabled: false, ws: null, ctx: null, gain: null, nextTime: 0,
+        chunks: 0, retries: 0, timer: null, errors: 0,
+    };
+    let toastTimer = null;
+
+    const $ = (id) => document.getElementById(id);
+    const cap = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
+    function setText(id, text) {
+        const el = $(id);
+        if (el) el.textContent = text == null ? '' : String(text);
+    }
+
+    function setTone(id, tone) {
+        const el = $(id);
+        if (!el) return;
+        el.classList.remove('is-ok', 'is-warn', 'is-bad', 'is-muted');
+        if (tone) el.classList.add('is-' + tone);
+    }
+
+    function showToast(message, isError) {
+        const el = $('toast');
+        if (!el) return;
+        el.textContent = String(message || '');
+        el.classList.toggle('is-error', !!isError);
+        el.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.remove('show'), isError ? 4200 : 2600);
+    }
+
+    function setBanner(html, kind) {
+        const el = $('mainBanner');
+        if (!el) return;
+        if (!html) {
+            el.hidden = true;
+            el.innerHTML = '';
+            return;
+        }
+        el.hidden = false;
+        el.className = 'banner ' + (kind || 'warn');
+        el.innerHTML = html;
+    }
+
+    function escapeHtml(text) {
+        return String(text == null ? '' : text)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function setDisabled(id, disabled) {
+        const el = $(id);
+        if (el) el.disabled = !!disabled;
+    }
+
+    function joinParts(parts) {
+        return (parts || []).map((x) => String(x == null ? '' : x).trim()).filter(Boolean).join(' · ');
+    }
+
+    function serverNow() {
+        return Date.now() + serverSkewMs;
+    }
+
+    function fmtTime(value) {
+        let n = Number(value);
+        if (!Number.isFinite(n) || n <= 0) return '—';
+        if (n < 1e12) n *= 1000;
+        const d = new Date(n);
+        return [d.getHours(), d.getMinutes(), d.getSeconds()]
+            .map((x) => String(x).padStart(2, '0')).join(':');
+    }
+
+    function fmtClock() {
+        const d = new Date();
+        return [d.getHours(), d.getMinutes(), d.getSeconds()]
+            .map((x) => String(x).padStart(2, '0')).join(':');
+    }
+
+    function fmtRemain(seconds) {
+        const n = Number(seconds);
+        if (!Number.isFinite(n)) return '—';
+        const over = n < 0;
+        const abs = Math.round(Math.abs(n));
+        const mm = Math.floor(abs / 60);
+        const ss = abs % 60;
+        return (over ? '超时 ' : '') + String(mm).padStart(2, '0') + ':' + String(ss).padStart(2, '0');
+    }
+
+    function fmtAge(seconds) {
+        const n = Number(seconds);
+        if (!Number.isFinite(n) || n < 0) return '—';
+        return n < 10 ? (n.toFixed(1) + 's') : (Math.round(n) + 's');
+    }
+
+    function sceneLabel(scene) {
+        const def = SCENES[scene];
+        return def ? def.label : (scene || '未知场景');
+    }
+
+    function sceneSummary(scene, data) {
+        const def = SCENES[scene];
+        if (!def) return '—';
+        return def.summary(data || {});
+    }
+
+    function newCommandId() {
+        try {
+            if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+                return window.crypto.randomUUID();
+            }
+        } catch (e) { /* ignore */ }
+        return 'cmd-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+    }
+
+    async function api(path, options) {
+        const opts = Object.assign({cache: 'no-store'}, options || {});
+        const timeout = opts.timeout || 8000;
+        delete opts.timeout;
+        const headers = Object.assign({}, opts.headers || {});
+        if (token) headers['X-Control-Token'] = token;
+        opts.headers = headers;
+        let abortTimer = null;
+        if (typeof AbortController !== 'undefined' && !opts.signal) {
+            const controller = new AbortController();
+            opts.signal = controller.signal;
+            abortTimer = setTimeout(() => {
+                try { controller.abort(); } catch (e) { /* ignore */ }
+            }, timeout);
+        }
+        try {
+            const response = await fetch(path, opts);
+            const dateHeader = response.headers.get('Date');
+            if (dateHeader) {
+                const serverMs = Date.parse(dateHeader);
+                if (Number.isFinite(serverMs)) serverSkewMs = serverMs - Date.now();
+            }
+            let payload = null;
+            try { payload = await response.json(); } catch (e) { payload = null; }
+            if (response.status === 401) {
+                authError = true;
+                setBanner('<b>控制令牌无效或缺失。</b> 服务器设置了 KUNYU_CONTROL_TOKEN；请在页面地址后加 <code>?token=&lt;令牌&gt;</code> 后刷新。', 'bad');
+            }
+            if (!response.ok || (payload && payload.code && payload.code !== 0)) {
+                const message = (payload && (payload.message || payload.msg || payload.error))
+                    || ('请求失败（HTTP ' + response.status + '）');
+                const err = new Error(message);
+                err.status = response.status;
+                err.code = payload && payload.code;
+                err.payload = payload;
+                throw err;
+            }
+            return payload || {};
+        } finally {
+            if (abortTimer) clearTimeout(abortTimer);
+        }
+    }
+
+    function stateFromPayload(payload) {
+        if (!payload) return null;
+        const data = payload.data;
+        if (data && data.state && typeof data.state === 'object') return data.state;
+        if (data && typeof data.revision === 'number' && data.program) return data;
+        if (payload.state && typeof payload.state === 'object') return payload.state;
+        return null;
+    }
+
+    function markShowMissing(reason) {
+        if (showMissing) return;
+        showMissing = true;
+        showMissingReason = reason || 'HTTP 404';
+        preflight = null;
+        auditItems = [];
+        lastAuditSig = '';
+        stopMonitor('Show Control Plane 未加载');
+        renderAll();
+    }
+
+    function clearShowMissing() {
+        if (!showMissing) return;
+        showMissing = false;
+        showMissingReason = '';
+        showToast('Show Control Plane 已连接');
+        renderAll();
+        refreshPreflight();
+        refreshAudit();
+    }
+
+    function extractStateLoose(payload) {
+        return stateFromPayload(payload);
+    }
+
+    function leaseActive() {
+        const lease = state && state.lease;
+        if (!lease || !lease.id) return null;
+        const until = Number(lease.expires_at || 0);
+        if (!Number.isFinite(until) || until <= serverNow()) return null;
+        return lease;
+    }
+
+    function ownLease() {
+        const lease = leaseActive();
+        if (!lease || !leaseId || lease.id !== leaseId) return null;
+        return lease;
+    }
+
+    function canWrite() {
+        return !showMissing && !!ownLease();
+    }
+
+    function otherLease() {
+        const lease = leaseActive();
+        if (!lease) return null;
+        if (lease.actor === actor && lease.id === leaseId) return null;
+        return lease;
+    }
+
+    function stageOnline() {
+        return !!(state && state.stage && state.stage.online);
+    }
+
+    function avatarInfo() {
+        return (state && state.avatar) || {};
+    }
+
+    function hasStageSession() {
+        const avatar = avatarInfo();
+        return !!(avatar.sessionid || avatar.conn === 'connected');
+    }
+
+    function setState(next, source) {
+        if (!next || typeof next !== 'object') return;
+        if (state && typeof next.revision === 'number' && typeof state.revision === 'number'
+            && next.revision < state.revision && source === 'poll') {
+            return;
+        }
+        state = next;
+        stateAt = Date.now();
+        stateError = '';
+        authError = false;
+        if (showMissing) clearShowMissing();
+        const lease = state.lease;
+        if (lease && lease.id && lease.actor === actor && Number(lease.expires_at || 0) > serverNow()) {
+            leaseId = lease.id;
+        } else if (leaseId) {
+            const mine = lease && lease.id === leaseId && Number(lease.expires_at || 0) > serverNow();
+            if (!mine) leaseId = '';
+        }
+        if (state.preflight && Array.isArray(state.preflight.checks)) {
+            preflight = state.preflight;
+        }
+        renderAll();
+    }
+
+    // ── 渲染：顶栏 / 状态条 ─────────────────────────────────
+    function renderTop() {
+        const online = stageOnline();
+        const chip = $('stageOnlineChip');
+        if (chip) {
+            chip.className = 'top-chip ' + (showMissing ? 'is-off' : online ? 'is-on' : 'is-off');
+            setText('stageOnlineText', showMissing ? '控制面未加载' : online ? '舞台在线' : '舞台离线');
+        }
+        const revision = state ? ('rev ' + state.revision) : 'rev —';
+        setText('topRevisionText', revision);
+        const revChip = $('revisionChip');
+        if (revChip) revChip.className = 'top-chip ' + (state ? 'is-on' : '');
+
+        const own = ownLease();
+        const other = otherLease();
+        const leaseChip = $('leaseChip');
+        let leaseText = '只读 · 无租约';
+        let leaseChipClass = 'is-warn';
+        if (showMissing) {
+            leaseText = '只读 · 未加载';
+            leaseChipClass = 'is-off';
+        } else if (own) {
+            leaseText = '编辑权 · ' + (own.actor || actor);
+            leaseChipClass = 'is-on';
+        } else if (other) {
+            leaseText = '只读 · 被 ' + (other.actor || '他人') + ' 占用';
+            leaseChipClass = 'is-warn';
+        }
+        setText('topLeaseText', leaseText);
+        if (leaseChip) leaseChip.className = 'top-chip ' + leaseChipClass;
+    }
+
+    function renderStatusStrip() {
+        const revision = state ? ('r' + state.revision) : '—';
+        setText('sRevision', showMissing ? '未加载' : revision);
+        setTone('sRevision', showMissing ? 'bad' : state ? 'ok' : 'muted');
+
+        const online = stageOnline();
+        setText('sStage', showMissing ? '未加载' : state ? (online ? '在线' : '离线') : '—');
+        setTone('sStage', online ? 'ok' : showMissing ? 'bad' : 'muted');
+
+        const avatar = avatarInfo();
+        const conn = String(avatar.conn || 'idle');
+        const speaking = !!avatar.speaking;
+        const recording = !!avatar.recording;
+        const connText = conn === 'connected' ? '直播中' : conn === 'connecting' ? '连接中' : conn === 'error' ? '异常' : '未连接';
+        setText('sAvatar', speaking ? connText + ' · 发言' : connText);
+        setTone('sAvatar', conn === 'connected' ? 'ok' : conn === 'connecting' ? 'warn' : avatar.sessionid ? 'bad' : 'muted');
+
+        setText('sRec', recording ? '录制中' : avatar.sessionid ? '未录制' : '无会话');
+        setTone('sRec', recording ? 'warn' : avatar.sessionid ? 'muted' : 'muted');
+
+        const frame = (state && state.stage && state.stage.frame) || {};
+        const frameOk = !!frame.available && Number(frame.age_sec) <= 5;
+        setText('sFrame', showMissing ? '—' : frame.available ? fmtAge(frame.age_sec) : '无画面');
+        setTone('sFrame', frameOk ? 'ok' : frame.available ? 'warn' : 'muted');
+
+        const meeting = (state && state.meeting) || {};
+        setText('sMeeting', meeting.running ? '进行中' : state ? '未运行' : '—');
+        setTone('sMeeting', meeting.running ? 'ok' : 'muted');
+
+        const pf = preflightView();
+        setText('sPreflight', showMissing ? '未加载' : pf.status);
+        setTone('sPreflight', pf.status === 'GO' ? 'ok' : 'bad');
+
+        const own = ownLease();
+        const other = otherLease();
+        setText('sLease', showMissing ? '只读' : own ? '编辑权' : other ? '被占用' : '只读');
+        setTone('sLease', own ? 'ok' : other ? 'warn' : 'muted');
+    }
+
+    function renderCommandStats() {
+        if (!cmdSamples.length) {
+            setText('cmdLatency', 'p95 —');
+            setText('cmdLatencyNote', 'n=0');
+            return;
+        }
+        const p95 = percentile(cmdSamples, 95);
+        setText('cmdLatency', 'p95 ' + p95 + 'ms');
+        setText('cmdLatencyNote', '最近 ' + (lastCommandMs == null ? '—' : lastCommandMs + 'ms') + ' · n=' + cmdSamples.length);
+    }
+
+    function percentile(values, p) {
+        if (!values.length) return null;
+        const sorted = values.slice().sort((a, b) => a - b);
+        const index = Math.max(0, Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1));
+        return sorted[index];
+    }
+
+    // ── 渲染：节目 / 预览 ──────────────────────────────────
+    function renderScenes() {
+        const program = (state && state.program) || {};
+        const preview = (state && state.preview) || {};
+        const programScene = program.scene || '—';
+        const previewScene = preview.scene || '—';
+        setText('programScene', programScene);
+        setText('programSceneLabel', programScene === '—' ? '' : '· ' + sceneLabel(programScene));
+        setText('programSummary', programScene === '—' ? '等待控制面状态' : sceneSummary(programScene, program.data));
+        setText('programSince', program.since ? ('自 ' + fmtTime(program.since)) : '');
+        setText('previewScene', previewScene);
+        setText('previewSceneLabel', previewScene === '—' ? '' : '· ' + sceneLabel(previewScene));
+        setText('previewSummary', previewScene === '—' ? '等待控制面状态' : sceneSummary(previewScene, preview.data));
+        setText('previewProgramChip', 'PGM · ' + programScene);
+        setText('programRevision', state ? ('rev ' + state.revision) : 'rev —');
+    }
+
+    function setFieldVisible(field, visible) {
+        const el = $('field' + cap(field));
+        if (el) el.hidden = !visible;
+    }
+
+    function renderFieldVisibility(scene) {
+        const def = SCENES[scene] || SCENES.avatar_live;
+        ['title', 'text', 'question', 'asker', 'name', 'note'].forEach((field) => {
+            setFieldVisible(field, def.fields.indexOf(field) >= 0);
+        });
+        const titleLabel = $('pvTitleLabel');
+        if (titleLabel) titleLabel.textContent = scene === 'lower_third' ? '头衔 / 副标题' : '标题';
+        const noteLabel = $('pvNoteLabel');
+        if (noteLabel) noteLabel.textContent = scene === 'blackout' ? '内部备注（不上屏）' : '备注（不上屏）';
+    }
+
+    function formDataOf(scene) {
+        const def = SCENES[scene] || {fields: []};
+        const data = {};
+        def.fields.forEach((field) => {
+            const el = $('pv' + cap(field));
+            const value = el ? String(el.value || '').trim() : '';
+            if (value) data[field] = value;
+        });
+        return data;
+    }
+
+    function setFormValues(data) {
+        data = data || {};
+        ['title', 'text', 'question', 'asker', 'name', 'note'].forEach((field) => {
+            const el = $('pv' + cap(field));
+            if (el) el.value = String(data[field] == null ? '' : data[field]);
+        });
+    }
+
+    function initPreviewForm() {
+        if (formReady || !state) return;
+        const preview = state.preview || {};
+        const scene = SCENES[preview.scene] ? preview.scene : 'avatar_live';
+        const select = $('previewSceneSelect');
+        if (select) select.value = scene;
+        setFormValues(preview.data || {});
+        renderFieldVisibility(scene);
+        formReady = true;
+        formDirty = false;
+        updateFormHint();
+    }
+
+    function syncPreviewForm() {
+        if (!state) return;
+        const preview = state.preview || {};
+        const sig = JSON.stringify(preview);
+        if (sig === lastPreviewSig) return;
+        lastPreviewSig = sig;
+        if (!formReady) {
+            initPreviewForm();
+            return;
+        }
+        if (formDirty) return;
+        const scene = SCENES[preview.scene] ? preview.scene : 'avatar_live';
+        const select = $('previewSceneSelect');
+        if (select && select.value !== scene) select.value = scene;
+        const current = formDataOf(scene);
+        if (JSON.stringify(current) !== JSON.stringify(preview.data || {})) {
+            setFormValues(preview.data || {});
+        }
+        renderFieldVisibility(scene);
+    }
+
+    function updateFormHint() {
+        const hint = $('formDirtyHint');
+        if (!hint) return;
+        hint.textContent = formDirty ? '草稿未应用' : '草稿已同步';
+        hint.classList.toggle('is-error', !!formDirty);
+    }
+
+    function renderScenesAvailability() {
+        const writable = canWrite();
+        setDisabled('previewSceneSelect', !writable);
+        ['pvTitle', 'pvText', 'pvQuestion', 'pvAsker', 'pvName', 'pvNote'].forEach((id) => {
+            const el = $(id);
+            if (el) el.disabled = !writable;
+        });
+        setDisabled('btnPreviewSet', !writable);
+        setDisabled('btnTake', !writable);
+        setDisabled('btnPanic', !writable);
+        setDisabled('btnRecover', !writable);
+        const prev = state && state.program && Array.isArray(state.program.prev) ? state.program.prev : [];
+        setDisabled('btnRollback', !writable || !prev.length);
+    }
+
+    // ── 渲染：预检 ─────────────────────────────────────────
+    function preflightView() {
+        const raw = preflight || {};
+        const checks = Array.isArray(raw.checks) ? raw.checks : [];
+        const failing = checks.filter((check) => !check.ok);
+        const criticalFailing = failing.filter((check) => check.critical);
+        const serverGo = raw.status === undefined || raw.status === null || raw.status === 'GO';
+        // 与 ShowState 一致：critical 才是 GO 的硬门槛；非 critical 只作为提示。
+        const status = checks.length && !criticalFailing.length && serverGo ? 'GO' : 'NO-GO';
+        return {checks: checks, failing: failing, criticalFailing: criticalFailing, status: status, raw: raw};
+    }
+
+    function renderPreflight() {
+        const view = preflightView();
+        const statusEl = $('preflightStatus');
+        if (statusEl) {
+            statusEl.textContent = showMissing ? 'NO-GO' : view.status;
+            statusEl.className = 'preflight-status ' + (showMissing ? 'is-unknown' : view.status === 'GO' ? 'is-go' : 'is-no');
+        }
+        let note = '无预检数据';
+        let summary = '预检数据缺失时不会显示 GO；请检查 /api/show/preflight。';
+        if (showMissing) {
+            note = 'Show Control Plane 未加载';
+            summary = '当前后端没有 /api/show/preflight；页面保持只读，不会回退到旧控制接口。';
+        } else if (view.checks.length) {
+            const criticalFail = view.criticalFailing.length;
+            const warnings = view.failing.filter((check) => !check.critical);
+            note = criticalFail
+                ? (criticalFail + ' 项 critical 未通过')
+                : view.failing.length
+                    ? (warnings.length + ' 项提示未通过')
+                    : ('全部 ' + view.checks.length + ' 项通过');
+            if (view.status === 'GO') {
+                summary = warnings.length
+                    ? ('critical 全部通过，可以 GO；' + warnings.length + ' 项提示：' + warnings.map((check) => check.label || check.id || '?').join('、') + '。')
+                    : ('全部 ' + view.checks.length + ' 项检查通过，可以 GO。');
+            } else {
+                summary = 'critical 检查未通过（' + view.criticalFailing.map((check) => check.label || check.id || '?').join('、') + '），禁止声称 GO。';
+            }
+        } else if (state && state.preflight) {
+            summary = '控制面只返回了状态，没有逐项 checks；按 NO-GO 处理。';
+        }
+        setText('preflightNote', note);
+        setText('preflightSummary', summary);
+
+        const list = $('preflightChecks');
+        if (!list) return;
+        if (!view.checks.length) {
+            list.innerHTML = '<div class="check-row is-bad"><span class="check-dot"></span><div class="check-main"><div class="check-label">' +
+                escapeHtml(showMissing ? 'Show Control Plane 未加载' : '预检未上报') +
+                '</div><div class="check-detail">等待后端返回 checks；当前按 NO-GO。</div></div></div>';
+            return;
+        }
+        list.innerHTML = view.checks.map((check) => {
+            const ok = !!check.ok;
+            const rowClass = ok ? 'is-ok' : (check.critical ? 'is-bad' : 'is-warn');
+            return '<div class="check-row ' + rowClass + '">' +
+                '<span class="check-dot"></span>' +
+                '<div class="check-main"><div class="check-label">' + escapeHtml(check.label || check.id || '检查项') + '</div>' +
+                '<div class="check-detail">' + escapeHtml(check.detail || '') + '</div></div>' +
+                '<span class="check-critical' + (check.critical ? '' : ' optional') + '">' + (check.critical ? 'critical' : '提示') + '</span>' +
+                '</div>';
+        }).join('');
+    }
+
+    // ── 渲染：租约 ─────────────────────────────────────────
+    function renderLease() {
+        const actorInput = $('leaseActor');
+        if (actorInput && document.activeElement !== actorInput) actorInput.value = actor;
+        setDisabled('leaseActor', !!ownLease());
+
+        const own = ownLease();
+        const other = otherLease();
+        const active = leaseActive();
+        const statusEl = $('leaseStatus');
+        const statusText = $('leaseStatusText');
+        let text = '只读 · 无租约';
+        let cls = 'lease-status';
+        let tone = 'muted';
+        let note = '—';
+
+        if (showMissing) {
+            text = '只读 · Show Control Plane 未加载';
+            cls = 'lease-status';
+            note = '后端未加载，无法获取编辑权';
+        } else if (own) {
+            const remain = Math.max(0, Math.floor((Number(own.expires_at) - serverNow()) / 1000));
+            text = '编辑权有效 · 剩余 ' + remain + 's';
+            cls = 'lease-status is-own';
+            tone = 'ok';
+            note = 'actor=' + (own.actor || actor) + ' · lease=' + String(own.id || '').slice(0, 12) + '… · 到期 ' + fmtTime(own.expires_at);
+        } else if (active) {
+            const remain = Math.max(0, Math.floor((Number(active.expires_at) - serverNow()) / 1000));
+            text = '只读 · ' + (active.actor || '他人') + ' 持有编辑权 · 剩余 ' + remain + 's';
+            cls = 'lease-status is-other';
+            tone = 'warn';
+            note = 'lease=' + String(active.id || '').slice(0, 12) + '… · 到期 ' + fmtTime(active.expires_at);
+        } else if (state && state.lease && state.lease.id) {
+            text = '只读 · 租约已过期';
+            note = '可重新获取编辑权';
+            tone = 'warn';
+        }
+        if (statusEl) statusEl.className = cls;
+        if (statusText) statusText.textContent = text;
+        setText('leaseStatusText', text);
+        setText('leaseExpiry', note);
+        setTone('sLease', tone);
+
+        const acquire = $('btnLeaseAcquire');
+        if (acquire) {
+            const blocked = !actor || showMissing || !!own || !!active;
+            acquire.disabled = blocked;
+            acquire.textContent = own ? '已持有编辑权' : active ? '编辑权被占用' : showMissing ? '控制面未加载' : '获取编辑权';
+        }
+        setDisabled('btnLeaseRenew', !own || showMissing);
+        setDisabled('btnLeaseRelease', !own || showMissing);
+
+        const headNote = $('leaseHeadNote');
+        if (headNote) headNote.textContent = own ? 'HOLDER' : 'READ-ONLY';
+        const hint = $('leaseHint');
+        if (hint) {
+            hint.textContent = showMissing
+                ? 'Show Control Plane 未加载：整页只读，页面不会回退到旧控制接口，并会自动重试。'
+                : own
+                    ? '你持有编辑权；页面每 8 秒自动续约。离开页面会尝试释放租约。'
+                    : active
+                        ? '只读：编辑权由 ' + (active.actor || '他人') + ' 持有，租约过期或释放后才能获取。'
+                        : '填写编导名后获取编辑权。无租约时整页只读；所有写命令都会带 lease_id 与 expected_revision。';
+            hint.classList.toggle('is-error', !!showMissing);
+        }
+    }
+
+    // ── 渲染：播控 / 会议 / 监听 ───────────────────────────
+    function renderPlayout() {
+        const avatar = avatarInfo();
+        const conn = String(avatar.conn || 'idle');
+        const recording = !!avatar.recording;
+        const speaking = !!avatar.speaking;
+        const sid = String(avatar.sessionid || '');
+        const display = (state && state.display) || {};
+        const captions = (state && state.captions) || {};
+        const audio = (state && state.audio) || {};
+        const bigscreen = !!display.bigscreen;
+        const captionsVisible = captions.visible !== false;
+        const muted = !!audio.muted;
+
+        setText('stateBigscreen', bigscreen ? '大屏 开' : '大屏 关');
+        setText('stateCaptions', captionsVisible ? '字幕 显示' : '字幕 隐藏');
+        setText('stateAudio', muted ? '声音 静音' : '声音 正常');
+        const speakingText = speaking ? ' · 发言中' : '';
+        setText('avatarStatus', conn === 'connected' ? '数字人 直播中' + speakingText : conn === 'connecting' ? '数字人 连接中' : '数字人 未连接');
+        const bigChip = $('stateBigscreen');
+        if (bigChip) bigChip.className = 'state-chip ' + (bigscreen ? 'is-on' : '');
+        const capChip = $('stateCaptions');
+        if (capChip) capChip.className = 'state-chip ' + (captionsVisible ? 'is-on' : 'is-warn');
+        const audChip = $('stateAudio');
+        if (audChip) audChip.className = 'state-chip ' + (muted ? 'is-off' : 'is-on');
+        const avChip = $('avatarStatus');
+        if (avChip) avChip.className = 'state-chip ' + (conn === 'connected' ? 'is-on' : conn === 'connecting' ? 'is-warn' : 'is-off');
+
+        setText('stagePage', (state && state.stage && state.stage.page) || '—');
+        setText('stageSid', sid || '—');
+        setText('avatarMeta', (conn === 'connected' ? 'connected' : conn) + (speaking ? ' · speaking' : '') + (recording ? ' · rec' : ''));
+        const stage = (state && state.stage) || {};
+        const syncAge = stage.last_seen_age_sec;
+        setText('stageSync', syncAge === undefined || syncAge === null ? '尚未同步' : (fmtAge(syncAge) + ' 前同步'));
+        const frame = stage.frame || {};
+        setText('frameAge', frame.available ? (fmtAge(frame.age_sec) + ' / ' + (frame.width || '?') + '×' + (frame.height || '?')) : '无缩略图');
+
+        const badge = $('previewBadge');
+        let badgeText = '未连接';
+        let badgeClass = 'preview-badge';
+        if (showMissing) {
+            badgeText = '控制面未加载';
+        } else if (!stageOnline()) {
+            badgeText = '舞台离线';
+        } else if (frame.available && Number(frame.age_sec) <= 5) {
+            badgeText = '节目输出 · 在线';
+            badgeClass += ' is-live';
+        } else {
+            badgeText = '等待画面';
+            badgeClass += ' is-warn';
+        }
+        if (badge) badge.className = badgeClass;
+        setText('previewBadgeText', badgeText);
+        setText('previewMode', showMissing ? 'PROGRAM OUTPUT · NO API' : 'PROGRAM OUTPUT · ' + (stageOnline() ? 'LIVE' : 'OFFLINE'));
+
+        const title = showMissing ? 'Show Control Plane 未加载' : !stageOnline() ? '舞台离线' : '等待舞台画面';
+        const body = showMissing
+            ? '后端还没有 /api/show/* 路由。本页保持只读并自动重试，不会回退到旧控制接口。'
+            : !stageOnline()
+                ? '在投屏电脑打开 /index.html 并保持在线；舞台上线后这里会自动出现节目画面。'
+                : '舞台在线，正在等待低延迟缩略图（约 200ms 一张），不会建立第二路 WebRTC。';
+        setText('previewEmptyTitle', title);
+        setText('previewEmptyText', body);
+        const frameImg = $('stageFrame');
+        const emptyBox = $('previewEmpty');
+        if ((showMissing || !stageOnline()) && frameImg && !frameImg.hidden) {
+            frameImg.hidden = true;
+            if (emptyBox) emptyBox.hidden = false;
+        }
+        renderStageHint();
+
+        setText('btnCaptionsToggle', captionsVisible ? '隐藏字幕' : '显示字幕');
+    }
+
+    function renderPlayoutAvailability() {
+        const writable = canWrite();
+        const stage = stageOnline();
+        const avatar = avatarInfo();
+        const recording = !!avatar.recording;
+        const connected = String(avatar.conn || 'idle') === 'connected';
+        const sid = String(avatar.sessionid || '');
+        const display = (state && state.display) || {};
+        const audio = (state && state.audio) || {};
+        const bigscreen = !!display.bigscreen;
+        const muted = !!audio.muted;
+
+        ['btnStageStart', 'btnStageStop', 'btnStageReconnect',
+            'btnRecStart', 'btnRecStop', 'btnBigEnter', 'btnBigExit',
+            'btnCaptionsToggle', 'btnCaptionsClear', 'btnAudioMute', 'btnAudioUnmute'].forEach((id) => {
+            setDisabled(id, !writable || !stage);
+        });
+        setDisabled('btnStageStart', !writable || !stage || connected);
+        setDisabled('btnRecStart', !writable || !stage || !connected || recording);
+        setDisabled('btnRecStop', !writable || !stage || !recording);
+        setDisabled('btnDownload', !sid || recording);
+        setDisabled('btnBigEnter', !writable || !stage || bigscreen);
+        setDisabled('btnBigExit', !writable || !stage || !bigscreen);
+        setDisabled('btnCaptionsToggle', !writable || !stage);
+        setDisabled('btnCaptionsClear', !writable || !stage);
+        setDisabled('btnAudioMute', !writable || !stage || muted);
+        setDisabled('btnAudioUnmute', !writable || !stage || !muted);
+        setDisabled('btnSay', !writable || !stage || !hasStageSession());
+        setDisabled('btnSayInterrupt', !writable || !stage || !hasStageSession());
+        setDisabled('btnAudioUpload', !writable || !stage || !hasStageSession());
+    }
+
+    function renderStageHint() {
+        const hint = $('stageHint');
+        if (!hint) return;
+        let text = '就绪：控制命令会实时下发舞台。';
+        let bad = false;
+        if (showMissing) {
+            text = 'Show Control Plane 未加载：整页只读并自动重试，不会回退到旧控制接口。';
+            bad = true;
+        } else if (!actor) {
+            text = '先填写编导名并获取编辑权；当前只读。';
+        } else if (otherLease()) {
+            text = '只读：编辑权由 ' + (otherLease().actor || '他人') + ' 持有。';
+        } else if (!ownLease()) {
+            text = '只读：点「获取编辑权」后才能下发命令。';
+        } else if (!stageOnline()) {
+            text = '已持有编辑权；舞台离线，播控按钮禁用，节目/预览命令会记为 degraded。';
+        } else if (!hasStageSession()) {
+            text = '舞台在线；数字人画面未连接，播报/录制需先连接画面。';
+        }
+        hint.textContent = text;
+        hint.classList.toggle('is-error', bad);
+    }
+
+    function renderProgramHint() {
+        const hint = $('programHint');
+        if (!hint) return;
+        let text = '先「应用到预览」，确认 PVW 后点 TAKE 上屏；PANIC 会立即切安全画面并静音。';
+        let bad = false;
+        if (showMissing) {
+            text = 'Show Control Plane 未加载：节目/预览只读，页面不会回退到旧控制接口。';
+            bad = true;
+        } else if (!actor) {
+            text = '只读：填写编导名并获取编辑权后可修改预览、TAKE 上屏。';
+        } else if (otherLease()) {
+            text = '只读：编辑权由 ' + (otherLease().actor || '他人') + ' 持有。';
+        } else if (!ownLease()) {
+            text = '只读：获取编辑权后可修改预览、TAKE 上屏。';
+        } else if (formDirty) {
+            text = '预览草稿有未应用修改：TAKE 会先应用草稿，再上屏。';
+            bad = true;
+        } else if (!stageOnline()) {
+            text = '舞台离线：preview/take 仍会推进控制面 revision（degraded），舞台重连后按全量 state 对账。';
+        }
+        hint.textContent = text;
+        hint.classList.toggle('is-error', bad);
+    }
+
+    function renderMeeting() {
+        const meeting = (state && state.meeting) || {};
+        const running = !!meeting.running;
+        const labels = {discussing: '讨论中', closing: '收尾中', idle: '待启动', closed: '已结束'};
+        setText('meetingState', running ? (labels[meeting.state] || ('运行中：' + (meeting.state || ''))) : '未运行');
+        setTone('meetingState', running ? 'ok' : 'muted');
+        setText('meetingItem', meeting.item_title || '—');
+        setText('meetingRemain', meeting.remaining_sec === undefined || meeting.remaining_sec === null ? '—' : fmtRemain(meeting.remaining_sec));
+        setText('meetingControl', showMissing ? '未加载' : running ? '纳入总控' : 'standby');
+        setTone('meetingControl', showMissing ? 'bad' : running ? 'ok' : 'muted');
+        setText('meetingHint', running
+            ? '会议进行中；本页只读展示状态。现场启停仍在投屏电脑的 host.html。'
+            : '听会启停在投屏电脑的 host.html；本页只读展示会议状态。');
+    }
+
+    function renderMonitor() {
+        const toggle = $('monitorToggle');
+        if (toggle) toggle.checked = !!monitor.enabled;
+        setDisabled('monitorToggle', (showMissing || !stageOnline()) && !monitor.enabled);
+        const status = $('monitorStatus');
+        if (status) {
+            let text = '未监听。点击开关授权播放，约 120ms 缓冲。';
+            let cls = 'monitor-status';
+            if (showMissing) {
+                text = 'Show Control Plane 未加载：监听不可用。';
+                cls += ' is-error';
+            } else if (!stageOnline() && !monitor.enabled) {
+                text = '舞台离线；监听不可用。';
+            } else if (monitor.enabled) {
+                if (monitor.ws && monitor.ws.readyState === 1) {
+                    text = '监听中 · 已接收 ' + monitor.chunks + ' 块 · 约 120ms 缓冲';
+                    cls += ' is-on';
+                } else {
+                    text = '监听已开启 · 正在连接…';
+                }
+            }
+            status.textContent = text;
+            status.className = cls;
+        }
+        const level = $('monitorLevel');
+        if (level) {
+            level.style.width = monitor.enabled && (monitor.ws && monitor.ws.readyState === 1) ? '62%' : '0%';
+        }
+    }
+
+    function renderCaptions(items) {
+        const feed = $('captionFeed');
+        if (!feed) return;
+        const listed = (items || []).slice(-40);
+        setText('captionCount', listed.length + ' 条');
+        const sig = JSON.stringify(listed);
+        if (sig === lastCaptionSig) return;
+        lastCaptionSig = sig;
+        if (!listed.length) {
+            feed.innerHTML = '<div class="feed-empty" id="captionEmpty">还没有字幕。舞台收到 TTS 播报或会议转写后，会同步到这里，方便编导核对现场。</div>';
+            return;
+        }
+        feed.innerHTML = listed.map((item) => {
+            const speaker = String(item.speaker || '鲲语');
+            const isUser = speaker === '你' || speaker === 'user' || speaker === 'guest' || speaker === '会场';
+            return '<div class="cap-item">' +
+                '<div class="cap-meta"><span class="cap-speaker' + (isUser ? ' is-user' : '') + '">' + escapeHtml(speaker) + '</span>' +
+                '<span class="cap-time">' + fmtTime(item.t) + '</span></div>' +
+                '<p class="cap-text">' + escapeHtml(item.text) + '</p></div>';
+        }).join('');
+        feed.scrollTop = feed.scrollHeight;
+    }
+
+    function renderAudit() {
+        const tbody = $('auditList');
+        if (!tbody) return;
+        const items = auditItems.slice(0, 20);
+        const sig = JSON.stringify([showMissing, items]);
+        if (sig === lastAuditSig) return;
+        lastAuditSig = sig;
+        if (!items.length) {
+            const empty = showMissing ? 'Show Control Plane 未加载：审计不可用。' : '暂无审计记录。';
+            tbody.innerHTML = '<tr><td colspan="7" class="audit-empty">' + escapeHtml(empty) + '</td></tr>';
+            return;
+        }
+        tbody.innerHTML = items.map((row) => {
+            row = row || {};
+            const resultRaw = row.result !== undefined ? row.result
+                : row.status !== undefined ? row.status
+                    : (row.ok ? 'ok' : '—');
+            const ok = resultRaw === 'ok' || resultRaw === true || resultRaw === 'success' || resultRaw === 0;
+            const resultText = resultRaw === true ? 'ok' : resultRaw === false ? 'error' : String(resultRaw);
+            const cls = ok ? 'ok' : (String(resultRaw).indexOf('deny') >= 0 || String(resultRaw).indexOf('fail') >= 0 || resultRaw === 'error') ? 'bad' : 'warn';
+            const degraded = row.degraded === true || row.degraded === 'true' ? '是' : row.degraded ? escapeHtml(row.degraded) : '—';
+            let effect = row.effect_ms;
+            if ((effect === undefined || effect === null) && row.ack && typeof row.ack === 'object') {
+                effect = row.ack.effect_ms;
+            }
+            const effectText = effect === undefined || effect === null ? '—' : (effect + 'ms');
+            return '<tr data-actor="' + escapeHtml(row.actor || '') + '" data-action="' + escapeHtml(row.action || '') + '" data-result="' + escapeHtml(resultText) + '">' +
+                '<td class="mono">' + fmtTime(row.ts || row.at || row.time) + '</td>' +
+                '<td>' + escapeHtml(row.actor || '—') + '</td>' +
+                '<td class="mono">' + escapeHtml(row.action || '—') + '</td>' +
+                '<td class="mono">' + (row.revision === undefined ? '—' : ('r' + escapeHtml(row.revision))) + '</td>' +
+                '<td><span class="audit-result ' + cls + '">' + escapeHtml(resultText) + '</span></td>' +
+                '<td>' + degraded + '</td>' +
+                '<td class="mono">' + escapeHtml(effectText) + '</td></tr>';
+        }).join('');
+    }
+
+    function renderAll() {
+        renderTop();
+        renderStatusStrip();
+        renderScenes();
+        syncPreviewForm();
+        renderCommandStats();
+        renderLease();
+        renderPlayout();
+        renderPlayoutAvailability();
+        renderScenesAvailability();
+        renderProgramHint();
+        renderMeeting();
+        renderMonitor();
+        renderPreflight();
+        renderAudit();
+        renderBanner();
+        const capState = state && state.captions;
+        renderCaptions((capState && Array.isArray(capState.recent)) ? capState.recent
+            : (state && state.captions_stream) || (state && state.stage && state.stage.captions) || []);
+    }
+
+    function renderBanner() {
+        if (authError) {
+            setBanner('<b>控制令牌无效或缺失。</b> 服务器设置了控制令牌；请在页面地址后加 <code>?token=&lt;令牌&gt;</code> 后刷新。', 'bad');
+            return;
+        }
+        if (showMissing) {
+            setBanner('<b>Show Control Plane 未加载。</b> 当前后端没有 <code>/api/show/*</code> 路由（' + escapeHtml(showMissingReason) + '）。本页保持只读并自动重试，不会回退到旧控制接口；部署新版后端并重启服务后再操作。', 'bad');
+            return;
+        }
+        if (stateError) {
+            setBanner('<b>控制面不可用。</b> ' + escapeHtml(stateError) + '。保留最后一次状态，正在自动重试。', 'bad');
+            return;
+        }
+        if (!actor) {
+            setBanner('只读模式：在右侧填写编导名并获取编辑权后即可操作。', 'info');
+            return;
+        }
+        const other = otherLease();
+        if (other) {
+            setBanner('只读模式：编辑权由 <b>' + escapeHtml(other.actor || '他人') + '</b> 持有（到期 ' + fmtTime(other.expires_at) + '）。', 'warn');
+            return;
+        }
+        if (!ownLease()) {
+            setBanner('只读模式：当前没有编辑权。点右侧「获取编辑权」开始控制；所有写命令会带 revision 与 lease。', 'info');
+            return;
+        }
+        if (!stageOnline()) {
+            setBanner('已持有编辑权，但舞台离线：播控按钮禁用；preview/take 仍会推进 revision（degraded），舞台重连后自动对账。', 'warn');
+            return;
+        }
+        const avatar = avatarInfo();
+        const frame = (state && state.stage && state.stage.frame) || {};
+        if (avatar.stalled || (frame.available && Number(frame.age_sec) > 8)) {
+            setBanner('舞台画面超过 8 秒没有新帧：可能假在线。检查投屏电脑浏览器，必要时点「重新连接」。', 'bad');
+            return;
+        }
+        const pf = preflightView();
+        if (pf.checks.length && pf.status === 'NO-GO') {
+            setBanner('上线预检 <b>NO-GO</b>：' + pf.failing.map((check) => escapeHtml(check.label || check.id || '检查项')).join('、') + '。处理完再上线。', 'bad');
+            return;
+        }
+        setBanner('');
+    }
+
+    // ── 命令 ───────────────────────────────────────────────
+    function enqueue(fn) {
+        const next = commandChain.then(fn, fn);
+        commandChain = next.catch(() => {});
+        return next;
+    }
+
+    function describeAck(ack) {
+        ack = ack || {};
+        if (ack.acked) {
+            return ack.effect_ms === undefined || ack.effect_ms === null ? '舞台已确认' : ('ack ' + ack.effect_ms + 'ms');
+        }
+        if (ack.delivered) return '已送达舞台，等待回执';
+        if (ack.stage_online === false) return '舞台离线';
+        return '已下发控制面';
+    }
+
+    function recordLatency(ack, started) {
+        ack = ack || {};
+        const effect = Number(ack.effect_ms);
+        const elapsed = Math.max(0, Date.now() - started);
+        let ms = Number.isFinite(effect) && effect >= 0 ? Math.round(effect) : elapsed;
+        if (!Number.isFinite(ms) || ms < 0) ms = elapsed;
+        lastCommandMs = ms;
+        cmdSamples.push(ms);
+        if (cmdSamples.length > 50) cmdSamples.shift();
+        renderCommandStats();
+    }
+
+    function handleCommandPayload(payload, action, label, opts, started) {
+        const data = (payload && payload.data) || {};
+        if (data.state) {
+            setState(data.state, 'command');
+        } else if (data.revision !== undefined && state && typeof data.revision === 'number') {
+            state = Object.assign({}, state, {revision: data.revision});
+        }
+        const ack = data.ack || {};
+        if (!opts.leaseAction) recordLatency(ack, started);
+        const duplicate = !!data.duplicate;
+        const degraded = !!data.degraded || ack.stage_online === false;
+
+        if (action === 'lease_acquire') {
+            const leaseObj = data.lease || (data.state && data.state.lease) || null;
+            const id = data.lease_id || (leaseObj && leaseObj.id) || (state && state.lease && state.lease.id) || '';
+            if (id) {
+                leaseId = id;
+                if (!data.state && leaseObj) {
+                    state = Object.assign({}, state || {}, {lease: leaseObj});
+                } else if (!data.state && state && state.lease && state.lease.id === id) {
+                    leaseId = id;
+                }
+            }
+        } else if (action === 'lease_release') {
+            leaseId = '';
+        }
+
+        if (action === 'preview_set') {
+            formDirty = false;
+            lastPreviewSig = '';
+        }
+
+        if (!opts.silent) {
+            let message = label || action;
+            if (duplicate) {
+                message += ' · 幂等重复（前次请求已生效）';
+            } else {
+                const ackText = describeAck(ack);
+                if (ackText) message += ' · ' + ackText;
+                if (degraded) message += ' · degraded，控制面已生效';
+            }
+            showToast(message);
+        }
+        renderAll();
+        refreshAuditSoon();
+        if (!data.state) refreshState();
+    }
+
+    function handleCommandError(err, action) {
+        const code = String(err.code || '');
+        if (err.status === 404 || err.status === 405) {
+            markShowMissing('HTTP ' + err.status);
+            showToast('Show Control Plane 未加载：命令未执行（页面不会回退旧接口）', true);
+            return;
+        }
+        if (code === 'lease_held') {
+            const heldState = extractStateLoose(err.payload);
+            if (heldState) setState(heldState, 'command');
+            const lease = err.payload && err.payload.data && err.payload.data.lease;
+            showToast('编辑权已被 ' + ((lease && lease.actor) || '他人') + ' 持有，未获取成功', true);
+            refreshState();
+            return;
+        }
+        if (err.status === 409 && code && code !== 'conflict') {
+            showToast((err.message || '命令被拒绝') + '（' + code + '）', true);
+            refreshState();
+            return;
+        }
+        if (err.status === 409 || code === 'conflict') {
+            const nextState = extractStateLoose(err.payload);
+            if (nextState) setState(nextState, 'command');
+            else refreshState();
+            const rev = nextState && nextState.revision !== undefined ? nextState.revision : (state && state.revision);
+            showToast('revision 冲突：控制面已更新' + (rev !== undefined ? ('到 r' + rev) : '') + '，已刷新状态，请重试', true);
+            refreshAuditSoon();
+            return;
+        }
+        if (err.status === 403 || code === 'lease_required' || code === 'lease_expired') {
+            leaseId = '';
+            renderAll();
+            showToast('需要有效租约（lease_required）：请重新获取编辑权', true);
+            refreshState();
+            return;
+        }
+        if (err.status === 401) {
+            authError = true;
+            renderBanner();
+            showToast('控制令牌无效或缺失', true);
+            return;
+        }
+        showToast((action === 'lease_acquire' ? '获取编辑权' : '命令') + '失败：' + err.message, true);
+    }
+
+    function runShowCommand(action, args, label, options) {
+        const opts = options || {};
+        return enqueue(async () => {
+            if (showMissing) {
+                showToast('Show Control Plane 未加载：不会执行命令，也不会回退旧接口', true);
+                return null;
+            }
+            if (!opts.leaseAction && !canWrite()) {
+                showToast('只读模式：请先获取编辑权', true);
+                renderAll();
+                return null;
+            }
+            const started = Date.now();
+            const body = {
+                command_id: newCommandId(),
+                actor: actor || 'anonymous',
+                action: action,
+                args: args || {},
+            };
+            if (action !== 'lease_acquire' && leaseId) body.lease_id = leaseId;
+            if (!opts.leaseAction && state && typeof state.revision === 'number') body.expected_revision = state.revision;
+            try {
+                const payload = await api('/api/show/command', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(body),
+                    timeout: 10000,
+                });
+                handleCommandPayload(payload, action, label, opts, started);
+                return payload;
+            } catch (err) {
+                handleCommandError(err, action);
+                return null;
+            }
+        });
+    }
+
+    function refreshAuditSoon() {
+        clearTimeout(auditSoonTimer);
+        auditSoonTimer = setTimeout(refreshAudit, 350);
+    }
+
+    // ── 状态 / 预检 / 审计轮询 ─────────────────────────────
+    let stateBusy = false;
+
+    async function refreshState() {
+        if (stateBusy) return;
+        stateBusy = true;
+        try {
+            const payload = await api('/api/show/state', {timeout: 6000});
+            const next = payload && payload.data;
+            if (next && typeof next === 'object') {
+                setState(next, 'poll');
+            }
+        } catch (err) {
+            if (err.status === 404 || err.status === 405) {
+                markShowMissing('HTTP ' + err.status);
+            } else if (err.status !== 401) {
+                stateError = err.message;
+                renderBanner();
+            }
+        } finally {
+            stateBusy = false;
+        }
+    }
+
+    async function refreshPreflight() {
+        if (showMissing) return;
+        try {
+            const payload = await api('/api/show/preflight', {timeout: 6000});
+            if (payload && payload.data && typeof payload.data === 'object') {
+                preflight = payload.data;
+                renderPreflight();
+                renderStatusStrip();
+                renderBanner();
+            }
+        } catch (err) {
+            if (err.status === 404 || err.status === 405) {
+                markShowMissing('HTTP ' + err.status);
+            }
+        }
+    }
+
+    async function refreshAudit() {
+        if (showMissing) return;
+        try {
+            const payload = await api('/api/show/audit?limit=20', {timeout: 6000});
+            const data = (payload && payload.data) || {};
+            auditItems = Array.isArray(data.items) ? data.items : [];
+            setText('auditNote', '最近 ' + auditItems.length + ' 条 · ' + fmtClock());
+            renderAudit();
+        } catch (err) {
+            if (err.status === 404 || err.status === 405) {
+                markShowMissing('HTTP ' + err.status);
+            }
+        }
+    }
+
+    // ── 舞台缩略图（低延迟轮询）────────────────────────────
+    function frameTick() {
+        clearTimeout(frameTimer);
+        if (document.visibilityState === 'hidden') {
+            frameTimer = setTimeout(frameTick, 1000);
+            return;
+        }
+        if (frameBusy) {
+            frameTimer = setTimeout(frameTick, 250);
+            return;
+        }
+        const img = $('stageFrame');
+        const empty = $('previewEmpty');
+        if (!img) return;
+        frameBusy = true;
+        const frameStarted = Date.now();
+        const probe = new Image();
+        let finished = false;
+        const done = (ok) => {
+            if (finished) return;
+            finished = true;
+            frameBusy = false;
+            if (ok) {
+                frameMisses = 0;
+                lastFrameAt = Date.now();
+                if (img.getAttribute('src') !== probe.src) img.src = probe.src;
+                img.hidden = false;
+                if (empty) empty.hidden = true;
+            } else {
+                frameMisses += 1;
+                if (!lastFrameAt || Date.now() - lastFrameAt > 1800 || frameMisses >= 2) {
+                    img.hidden = true;
+                    if (empty) empty.hidden = false;
+                    if (empty && !state) {
+                        setText('previewEmptyTitle', showMissing ? 'Show Control Plane 未加载' : '等待控制面');
+                    }
+                }
+            }
+            const elapsed = Date.now() - frameStarted;
+            frameTimer = setTimeout(frameTick, ok ? Math.max(40, 220 - elapsed) : 220);
+        };
+        probe.onload = () => done(true);
+        probe.onerror = () => done(false);
+        setTimeout(() => done(false), 900);
+        probe.src = '/api/show/frame?ts=' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+    }
+
+    // ── 节目音频监听（PCM → AudioContext）──────────────────
+    function monitorUrl() {
+        const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        return proto + '//' + location.host + '/api/show/monitor' + (token ? ('?token=' + encodeURIComponent(token)) : '');
+    }
+
+    function startMonitor() {
+        if (showMissing) {
+            showToast('Show Control Plane 未加载：音频监听不可用', true);
+            return false;
+        }
+        if (!stageOnline()) {
+            showToast('舞台离线：先等舞台上线再监听', true);
+            return false;
+        }
+        const AudioCtor = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtor) {
+            showToast('当前浏览器不支持 AudioContext', true);
+            return false;
+        }
+        try {
+            if (!monitor.ctx || monitor.ctx.state === 'closed') {
+                monitor.ctx = new AudioCtor();
+                monitor.gain = monitor.ctx.createGain();
+                monitor.gain.gain.value = 1;
+                monitor.gain.connect(monitor.ctx.destination);
+            }
+            if (monitor.ctx.state === 'suspended' && monitor.ctx.resume) {
+                monitor.ctx.resume().catch(() => {});
+            }
+        } catch (err) {
+            showToast('无法启动音频监听：' + ((err && err.message) || err), true);
+            return false;
+        }
+        monitor.enabled = true;
+        monitor.chunks = 0;
+        monitor.errors = 0;
+        monitor.nextTime = 0;
+        monitor.retries = 0;
+        openMonitorWs();
+        renderMonitor();
+        return true;
+    }
+
+    function openMonitorWs() {
+        if (!monitor.enabled) return;
+        clearTimeout(monitor.timer);
+        let ws = null;
+        try { ws = new WebSocket(monitorUrl()); } catch (err) {
+            monitor.enabled = false;
+            setMonitorStatus('无法建立监听连接：' + ((err && err.message) || err), true);
+            renderMonitor();
+            return;
+        }
+        monitor.ws = ws;
+        ws.onopen = () => {
+            monitor.retries = 0;
+            setMonitorStatus('监听中 · 等待节目音频', false);
+            renderMonitor();
+        };
+        ws.onmessage = (event) => handleMonitorMessage(event.data);
+        ws.onerror = () => {
+            setMonitorStatus('监听连接异常', true);
+        };
+        ws.onclose = (event) => {
+            if (monitor.ws === ws) monitor.ws = null;
+            if (event && (event.code === 4401 || event.code === 4403)) {
+                monitor.enabled = false;
+                setMonitorStatus('监听被拒绝：控制令牌无效或缺失', true);
+                renderMonitor();
+                return;
+            }
+            if (!monitor.enabled) {
+                renderMonitor();
+                return;
+            }
+            if (monitor.retries < 3) {
+                monitor.retries += 1;
+                setMonitorStatus('监听断开，' + monitor.retries + '/3 次重连中…', false);
+                monitor.timer = setTimeout(openMonitorWs, 1500);
+            } else {
+                setMonitorStatus('监听已断开；关闭开关后可重试', true);
+                monitor.enabled = false;
+                renderMonitor();
+            }
+        };
+    }
+
+    function stopMonitor(reason) {
+        monitor.enabled = false;
+        clearTimeout(monitor.timer);
+        const ws = monitor.ws;
+        monitor.ws = null;
+        if (ws) {
+            try { ws.close(); } catch (e) { /* ignore */ }
+        }
+        if (monitor.ctx && monitor.ctx.state === 'running' && monitor.ctx.suspend) {
+            monitor.ctx.suspend().catch(() => {});
+        }
+        monitor.nextTime = 0;
+        if (reason) setMonitorStatus(reason, false);
+        renderMonitor();
+    }
+
+    function setMonitorStatus(text, isError) {
+        const el = $('monitorStatus');
+        if (!el) return;
+        el.textContent = text;
+        el.className = 'monitor-status' + (isError ? ' is-error' : monitor.enabled ? ' is-on' : '');
+    }
+
+    function handleMonitorMessage(raw) {
+        let payload = null;
+        if (typeof raw === 'string') {
+            const trimmed = raw.trim();
+            if (trimmed.charAt(0) === '{') {
+                try { payload = JSON.parse(trimmed); } catch (e) { payload = null; }
+            }
+        }
+        let pcm = null;
+        if (payload) {
+            if (payload.type === 'error') {
+                monitor.enabled = false;
+                setMonitorStatus('监听错误：' + (payload.message || '服务端拒绝'), true);
+                renderMonitor();
+                return;
+            }
+            if (payload.type === 'audio') {
+                pcm = payload.pcm || (payload.data && payload.data.pcm) || null;
+            } else if (payload.type === 'hello' || payload.type === 'state') {
+                return;
+            } else {
+                pcm = payload.pcm || (payload.data && payload.data.pcm) || null;
+            }
+        } else if (typeof raw === 'string' && raw.length > 40) {
+            pcm = raw;
+        }
+        if (!pcm) return;
+        decodePlayPcm(pcm);
+    }
+
+    function decodePlayPcm(pcmBase64) {
+        if (!monitor.ctx || !monitor.enabled) return;
+        let base64 = String(pcmBase64 || '').trim();
+        if (!base64) return;
+        base64 = base64.replace(/^data:[^,]*,/, '');
+        let binary = '';
+        try { binary = atob(base64); } catch (err) {
+            monitor.errors += 1;
+            return;
+        }
+        if (binary.length < 4) return;
+        const samples = Math.floor(binary.length / 2);
+        const pcmBytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) pcmBytes[i] = binary.charCodeAt(i);
+        const int16 = new Int16Array(samples);
+        for (let i = 0; i < samples; i += 1) {
+            let value = pcmBytes[i * 2] | (pcmBytes[i * 2 + 1] << 8);
+            if (value >= 0x8000) value -= 0x10000;
+            int16[i] = value;
+        }
+        const ctx = monitor.ctx;
+        let buffer = null;
+        try {
+            buffer = ctx.createBuffer(1, samples, 16000);
+        } catch (err) {
+            monitor.errors += 1;
+            return;
+        }
+        const channel = buffer.getChannelData(0);
+        for (let i = 0; i < samples; i += 1) channel[i] = int16[i] / 32768;
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        if (monitor.gain) source.connect(monitor.gain);
+        else source.connect(ctx.destination);
+        const now = ctx.currentTime;
+        if (monitor.nextTime < now + 0.04 || monitor.nextTime > now + 0.6) {
+            monitor.nextTime = now + 0.12;
+        }
+        try {
+            source.start(monitor.nextTime);
+        } catch (err) {
+            monitor.errors += 1;
+            monitor.nextTime = now + 0.12;
+            return;
+        }
+        monitor.nextTime += buffer.duration;
+        monitor.chunks += 1;
+        if (monitor.chunks % 20 === 0) {
+            setMonitorStatus('监听中 · 已接收 ' + monitor.chunks + ' 块 · 约 120ms 缓冲', false);
+        }
+    }
+
+    // ── 预览表单 / 节目操作 ────────────────────────────────
+    function collectPreview() {
+        const select = $('previewSceneSelect');
+        const scene = select ? select.value : 'avatar_live';
+        return {scene: scene, data: formDataOf(scene)};
+    }
+
+    function validatePreview(args) {
+        const data = args.data || {};
+        if (args.scene === 'qa_card' && !String(data.question || '').trim()) {
+            showToast('问题卡需要填写观众问题', true);
+            return false;
+        }
+        if (args.scene === 'lower_third' && !String(data.name || '').trim()) {
+            showToast('嘉宾名牌需要填写姓名', true);
+            return false;
+        }
+        if ((args.scene === 'holding' || args.scene === 'emergency_line')
+            && !String(data.title || '').trim() && !String(data.text || '').trim()) {
+            showToast('待机/应急画面至少填写标题或正文', true);
+            return false;
+        }
+        return true;
+    }
+
+    async function previewSet(label) {
+        const args = collectPreview();
+        if (!validatePreview(args)) return false;
+        const payload = await runShowCommand('preview_set', args, label || '预览已更新');
+        if (payload) {
+            formDirty = false;
+            updateFormHint();
+            return true;
+        }
+        return false;
+    }
+
+    async function takeNow() {
+        if (!canWrite()) {
+            showToast('只读模式：请先获取编辑权', true);
+            return;
+        }
+        const draft = collectPreview();
+        if (formDirty) {
+            if (!validatePreview(draft)) return;
+            const currentPreview = (state && state.preview) || {};
+            const same = currentPreview.scene === draft.scene
+                && JSON.stringify(currentPreview.data || {}) === JSON.stringify(draft.data);
+            if (!same) {
+                const previewPayload = await runShowCommand('preview_set', draft, '预览已应用');
+                if (!previewPayload) return;
+            } else {
+                formDirty = false;
+                updateFormHint();
+                renderProgramHint();
+            }
+        }
+        await runShowCommand('take', {}, 'TAKE 已上屏');
+    }
+
+    function armPanic() {
+        if (!canWrite()) {
+            showToast('只读模式：请先获取编辑权', true);
+            return;
+        }
+        const btn = $('btnPanic');
+        if (Date.now() < panicArmedUntil) {
+            panicArmedUntil = 0;
+            clearTimeout(panicTimer);
+            if (btn) {
+                btn.classList.remove('is-armed');
+                btn.textContent = 'PANIC · 一键安全';
+            }
+            setText('panicHint', '');
+            runShowCommand('panic', {title: '技术暂停', text: '现场设备调整中，请稍候'}, 'PANIC 已执行');
+            return;
+        }
+        panicArmedUntil = Date.now() + 5000;
+        if (btn) {
+            btn.classList.add('is-armed');
+            btn.textContent = '再点一次确认 PANIC';
+        }
+        setText('panicHint', '5 秒内再点一次确认：切安全画面、静音、隐藏字幕');
+        clearTimeout(panicTimer);
+        panicTimer = setTimeout(() => {
+            panicArmedUntil = 0;
+            if (btn) {
+                btn.classList.remove('is-armed');
+                btn.textContent = 'PANIC · 一键安全';
+            }
+            setText('panicHint', '');
+        }, 5000);
+    }
+
+    // ── 播报 / 音频 ────────────────────────────────────────
+    async function sendSay() {
+        if (showMissing || !ownLease()) {
+            showToast(showMissing ? 'Show Control Plane 未加载' : '只读模式：请先获取编辑权', true);
+            return;
+        }
+        if (!stageOnline()) {
+            showToast('舞台离线：播报不可发送', true);
+            return;
+        }
+        const text = String(($('sayText') && $('sayText').value) || '').trim();
+        if (!text) {
+            showToast('先写一句要让数字人说的话', true);
+            return;
+        }
+        const type = ($('sayType') && $('sayType').value) || 'echo';
+        const interrupt = !!($('sayInterrupt') && $('sayInterrupt').checked);
+        const payload = await runShowCommand('say_text', {text: text, type: type, interrupt: interrupt}, interrupt ? '已打断并发送' : '播报已发送');
+        if (payload) $('sayText').value = '';
+    }
+
+    async function interruptSay() {
+        if (!canWrite()) {
+            showToast('只读模式：请先获取编辑权', true);
+            return;
+        }
+        await runShowCommand('interrupt', {}, '已打断当前播报');
+    }
+
+    async function uploadAudio() {
+        if (showMissing || !canWrite()) {
+            showToast(showMissing ? 'Show Control Plane 未加载' : '只读模式：请先获取编辑权', true);
+            return;
+        }
+        if (!stageOnline() || !hasStageSession()) {
+            showToast('舞台未在线或数字人未连接：无法播放音频', true);
+            return;
+        }
+        const input = $('audioFile');
+        const file = input && input.files && input.files[0];
+        if (!file) {
+            showToast('先选择一个音频文件', true);
+            return;
+        }
+        const button = $('btnAudioUpload');
+        if (button) button.disabled = true;
+        setText('sayHint', '正在上传音频…');
+        const started = Date.now();
+        const result = await enqueue(async () => {
+            const form = new FormData();
+            form.append('file', file, file.name || 'audio');
+            form.append('command_id', newCommandId());
+            form.append('actor', actor);
+            form.append('lease_id', leaseId);
+            if (state && typeof state.revision === 'number') form.append('expected_revision', String(state.revision));
+            const headers = {
+                'X-Show-Actor': actor,
+                'X-Show-Lease': leaseId,
+                'X-Show-Revision': String(state && state.revision !== undefined ? state.revision : 0),
+                'X-Show-Command-Id': form.get('command_id'),
+            };
+            try {
+                const payload = await api('/api/show/audio', {method: 'POST', body: form, headers: headers, timeout: 60000});
+                handleCommandPayload(payload, 'say_audio', '音频已发送', {}, started);
+                if (input) input.value = '';
+                setText('sayHint', '音频已传给舞台数字人，正在播放。');
+                return payload;
+            } catch (err) {
+                handleCommandError(err, 'say_audio');
+                setText('sayHint', '上传失败：' + (err.message || '未知错误'));
+                return null;
+            } finally {
+                renderAll();
+            }
+        });
+        setDisabled('btnAudioUpload', !canWrite() || !stageOnline() || !hasStageSession());
+        return result;
+    }
+
+    // ── 语音输入（本机麦克风 → /api/tts/transcribe）────────
+    function voiceStatus(text, isError) {
+        const el = $('voiceStatus');
+        if (!el) return;
+        el.textContent = text;
+        el.classList.toggle('is-error', !!isError);
+    }
+
+    function stopVoiceTracks() {
+        if (voice && voice.stream) {
+            voice.stream.getTracks().forEach((track) => track.stop());
+        }
+        voice = null;
+    }
+
+    async function startVoice() {
+        if (voice) return stopVoice();
+        if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            voiceStatus('麦克风只在 https 或 127.0.0.1 页面可用，请用 https 访问本页。', true);
+            return;
+        }
+        if (typeof MediaRecorder === 'undefined') {
+            voiceStatus('当前浏览器不支持录音，请用 Chrome / Edge。', true);
+            return;
+        }
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({audio: {
+                channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true,
+            }});
+            const chunks = [];
+            const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+                ? 'audio/webm;codecs=opus'
+                : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '');
+            const recorder = mime ? new MediaRecorder(stream, {mimeType: mime}) : new MediaRecorder(stream);
+            voice = {stream, recorder, chunks, startedAt: Date.now()};
+            recorder.ondataavailable = (event) => {
+                if (event.data && event.data.size) chunks.push(event.data);
+            };
+            recorder.onstop = () => uploadVoice();
+            recorder.start();
+            const btn = $('btnVoice');
+            if (btn) btn.classList.add('is-recording');
+            setText('btnVoiceLabel', '结束并识别');
+            voiceStatus('正在收音…再点一下结束');
+            clearTimeout(voice.timer);
+            voice.timer = setTimeout(() => { if (voice) stopVoice(); }, 60000);
+        } catch (e) {
+            const name = (e && e.name) || '';
+            voiceStatus(name === 'NotAllowedError' ? '麦克风权限被拒，请允许后重试。' : ('打开麦克风失败：' + ((e && e.message) || name)), true);
+        }
+    }
+
+    function stopVoice() {
+        if (!voice || !voice.recorder) return;
+        const rec = voice.recorder;
+        if (voice.timer) clearTimeout(voice.timer);
+        try { rec.stop(); } catch (e) { /* ignore */ }
+        const btn = $('btnVoice');
+        if (btn) btn.classList.remove('is-recording');
+        setText('btnVoiceLabel', '语音输入');
+        voiceStatus('正在识别…');
+    }
+
+    async function uploadVoice() {
+        const rec = voice;
+        if (!rec) return;
+        const chunks = rec.chunks || [];
+        stopVoiceTracks();
+        if (!chunks.length) {
+            voiceStatus('没有录到声音，再点一次试试。', true);
+            return;
+        }
+        const blob = new Blob(chunks, {type: rec.recorder.mimeType || 'audio/webm'});
+        const form = new FormData();
+        form.append('file', blob, 'voice.webm');
+        try {
+            const payload = await api('/api/tts/transcribe', {method: 'POST', body: form, timeout: 30000});
+            const text = String((payload.data && payload.data.text) || '').trim();
+            if (!text) {
+                voiceStatus('没有识别出文字，再说一次。', true);
+                return;
+            }
+            if ($('sayText')) $('sayText').value = text;
+            voiceStatus('已识别：' + text.slice(0, 80) + (text.length > 80 ? '…' : ''));
+            if ($('voiceAutoSend') && $('voiceAutoSend').checked) sendSay();
+        } catch (e) {
+            voiceStatus('识别失败：' + e.message, true);
+        }
+    }
+
+    async function toggleVoice() {
+        if (voice) stopVoice();
+        else await startVoice();
+    }
+
+    // ── 租约操作 ───────────────────────────────────────────
+    async function acquireLease() {
+        actor = String(($('leaseActor') && $('leaseActor').value) || '').trim();
+        if (!actor) {
+            showToast('先填写编导名（例如 director-01）', true);
+            if ($('leaseActor')) $('leaseActor').focus();
+            return;
+        }
+        try { localStorage.setItem(ACTOR_KEY, actor); } catch (e) { /* ignore */ }
+        const payload = await runShowCommand('lease_acquire', {ttl_sec: LEASE_TTL_SEC}, '已获取编辑权', {leaseAction: true});
+        if (payload) {
+            const data = payload.data || {};
+            const id = data.lease_id || (state && state.lease && state.lease.id) || '';
+            if (id) {
+                leaseId = id;
+                showToast('编辑权已生效，8 秒自动续约');
+                renderAll();
+            }
+        }
+    }
+
+    function renewLease(silent) {
+        if (!canWrite()) return;
+        runShowCommand('lease_renew', {}, silent ? '' : '租约已续约', {leaseAction: true, silent: !!silent});
+    }
+
+    async function releaseLease() {
+        if (!ownLease()) {
+            showToast('当前没有可释放的编辑权', true);
+            return;
+        }
+        await runShowCommand('lease_release', {}, '已释放编辑权', {leaseAction: true});
+        leaseId = '';
+        renderAll();
+    }
+
+    function releaseOnUnload() {
+        if (!leaseId || !actor || showMissing) return;
+        const body = {
+            command_id: newCommandId(),
+            actor: actor,
+            action: 'lease_release',
+            lease_id: leaseId,
+        };
+        const headers = {'Content-Type': 'application/json'};
+        if (token) headers['X-Control-Token'] = token;
+        try {
+            fetch('/api/show/command', {
+                method: 'POST',
+                headers: headers,
+                body: JSON.stringify(body),
+                keepalive: true,
+            }).catch(() => {});
+        } catch (e) { /* ignore */ }
+    }
+
+    // ── 绑定 ────────────────────────────────────────────────
+    function bind() {
+        const click = (id, fn) => {
+            const el = $(id);
+            if (el) el.addEventListener('click', fn);
+        };
+
+        click('btnLeaseAcquire', acquireLease);
+        click('btnLeaseRenew', () => renewLease(false));
+        click('btnLeaseRelease', releaseLease);
+
+        click('btnPreviewSet', () => previewSet('预览已更新'));
+        click('btnTake', takeNow);
+        click('btnPanic', armPanic);
+        click('btnRecover', () => runShowCommand('recover', {}, '已恢复直播'));
+        click('btnRollback', () => runShowCommand('rollback', {}, '已回退上一节目'));
+
+        click('btnStageStart', () => runShowCommand('avatar_start', {}, '数字人连接'));
+        click('btnStageStop', () => runShowCommand('avatar_stop', {}, '数字人断开'));
+        click('btnStageReconnect', () => runShowCommand('avatar_reconnect', {}, '数字人重连'));
+        click('btnRecStart', () => runShowCommand('record_start', {}, '开始录制'));
+        click('btnRecStop', () => runShowCommand('record_stop', {}, '停止录制'));
+        click('btnDownload', () => {
+            const sid = avatarInfo().sessionid;
+            if (!sid) return showToast('当前没有可下载的录像会话', true);
+            window.open('/record/' + encodeURIComponent(String(sid)), '_blank');
+        });
+        click('btnBigEnter', () => runShowCommand('display_set', {bigscreen: true}, '已进入大屏'));
+        click('btnBigExit', () => runShowCommand('display_set', {bigscreen: false}, '已退出大屏'));
+        click('btnCaptionsToggle', () => {
+            const captions = (state && state.captions) || {};
+            const visible = captions.visible === false;
+            const mode = visible ? ((captions.mode && captions.mode !== 'off') ? captions.mode : 'all') : 'off';
+            runShowCommand('captions_set', {visible: visible, mode: mode}, visible ? '字幕已显示' : '字幕已隐藏');
+        });
+        click('btnCaptionsClear', () => runShowCommand('captions_clear', {}, '已清空舞台字幕'));
+        click('btnAudioMute', () => runShowCommand('audio_set', {muted: true}, '已静音'));
+        click('btnAudioUnmute', () => runShowCommand('audio_set', {muted: false}, '已恢复声音'));
+
+        click('btnSay', sendSay);
+        click('btnSayInterrupt', interruptSay);
+        click('btnAudioUpload', uploadAudio);
+        click('btnVoice', toggleVoice);
+
+        document.querySelectorAll('#presetList .preset-chip').forEach((chip) => {
+            chip.addEventListener('click', () => {
+                if ($('sayText')) $('sayText').value = chip.textContent.trim();
+                if ($('sayType')) $('sayType').value = 'chat';
+            });
+        });
+
+        const say = $('sayText');
+        if (say) {
+            say.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                    event.preventDefault();
+                    sendSay();
+                }
+            });
+        }
+
+        const actorInput = $('leaseActor');
+        if (actorInput) {
+            actorInput.value = actor;
+            actorInput.addEventListener('input', () => {
+                actor = String(actorInput.value || '').trim();
+                if (actor) {
+                    try { localStorage.setItem(ACTOR_KEY, actor); } catch (e) { /* ignore */ }
+                } else {
+                    try { localStorage.removeItem(ACTOR_KEY); } catch (e) { /* ignore */ }
+                }
+                renderAll();
+            });
+            actorInput.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter') {
+                    event.preventDefault();
+                    acquireLease();
+                }
+            });
+        }
+
+        const select = $('previewSceneSelect');
+        if (select) {
+            select.addEventListener('change', () => {
+                const scene = select.value;
+                const def = SCENES[scene] || SCENES.avatar_live;
+                setFormValues({});
+                renderFieldVisibility(scene);
+                formDirty = true;
+                updateFormHint();
+                renderProgramHint();
+            });
+        }
+        ['pvTitle', 'pvText', 'pvQuestion', 'pvAsker', 'pvName', 'pvNote'].forEach((id) => {
+            const el = $(id);
+            if (el) {
+                el.addEventListener('input', () => {
+                    formDirty = true;
+                    updateFormHint();
+                    renderProgramHint();
+                });
+            }
+        });
+
+        const monitorToggle = $('monitorToggle');
+        if (monitorToggle) {
+            monitorToggle.addEventListener('change', () => {
+                if (monitorToggle.checked) {
+                    if (!startMonitor()) monitorToggle.checked = false;
+                } else {
+                    stopMonitor('监听已关闭');
+                }
+            });
+        }
+
+        window.addEventListener('pagehide', releaseOnUnload);
+    }
+
+    // ── 轮询循环 ───────────────────────────────────────────
+    function clockTick() {
+        setText('clock', fmtClock());
+        const own = ownLease();
+        if (own) {
+            const remain = Math.max(0, Math.floor((Number(own.expires_at) - serverNow()) / 1000));
+            setText('leaseStatusText', '编辑权有效 · 剩余 ' + remain + 's');
+        } else if (state && state.lease && state.lease.id) {
+            const active = leaseActive();
+            if (active) {
+                const remain = Math.max(0, Math.floor((Number(active.expires_at) - serverNow()) / 1000));
+                setText('leaseStatusText', '只读 · ' + (active.actor || '他人') + ' 持有编辑权 · 剩余 ' + remain + 's');
+            }
+        }
+    }
+
+    function startLoops() {
+        setText('clock', fmtClock());
+        bind();
+        refreshState();
+        refreshPreflight();
+        refreshAudit();
+        frameTick();
+
+        setInterval(clockTick, 1000);
+        setInterval(() => {
+            if (document.visibilityState === 'hidden') return;
+            refreshState();
+        }, 1500);
+        setInterval(() => {
+            if (document.visibilityState === 'hidden') return;
+            refreshPreflight();
+            if (!showMissing) refreshAudit();
+        }, 5000);
+        setInterval(() => {
+            if (document.visibilityState === 'hidden') return;
+            if (canWrite()) renewLease(true);
+        }, 8000);
+    }
+
+    startLoops();
+
+    window.addEventListener('unhandledrejection', (event) => {
+        const err = event && event.reason;
+        if (err && err.message) {
+            // 保持页面稳定：轮询失败已在各自 catch 中处理，这里只防止控制台未处理拒绝。
+            event.preventDefault();
+        }
+    });
+})();
+</script>
+</body>
+</html>

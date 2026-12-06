@@ -1,0 +1,1294 @@
+"""演出控制面（Show Control Plane v1）的权威状态机。
+
+单一真源：revision + program/preview + 租约 + 幂等命令 + 审计。
+
+本模块刻意不依赖 aiohttp / 网络：舞台下发与 ack 由注入的 deliver 完成
+（生产环境是 ``server/show_routes.py`` 的 StageBridge，单元测试可直接驱动
+状态机）。所有控制面变更都在事件循环内同步提交，不会出现半更新状态。
+
+持久化（2026-12-06 集成要求）：
+- 默认 ``meeting_host/show/state.json``，环境变量 ``SHOW_STATE_PATH`` 覆盖；
+  传 ``state_path=""`` 可关闭（供快速单元测试）。
+- 每次成功改变控制面的命令后原子写入（同目录临时文件 + fsync + os.replace）；
+  重启恢复 revision/program/prev 栈/preview/audio/captions/display/avatar.desired。
+- 租约**不**持久化：进程重启后必须重新 lease_acquire。
+- 幂等结果目前只在内存中保留（最多 MAX_RESULTS 条）。重启后同一
+  command_id 会被当作新命令执行一次，这是已知边界，不影响 revision/节目恢复。
+
+审计：默认 ``meeting_host/show/audit.jsonl``，``SHOW_AUDIT_PATH`` 覆盖；
+JSONL 追加，进程内另保留最近 MAX_AUDIT_MEM 条供 ``/api/show/audit`` 快速返回。
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import binascii
+import copy
+import json
+import os
+import re
+import threading
+import time
+import uuid
+from collections import OrderedDict, deque
+from pathlib import Path
+from typing import Any, Callable, Deque, Dict, List, Optional
+
+from utils.logger import logger
+
+# ─── 常量 ────────────────────────────────────────────────────────────────
+STAGE_STALE_SEC = 12.0
+DEFAULT_LEASE_TTL_SEC = 15.0
+MAX_LEASE_TTL_SEC = 300.0
+MAX_PREV = 20
+MAX_CAPTIONS = 80
+MAX_RECENT_CAPTIONS = 40
+MAX_RESULTS = 512
+MAX_AUDIT_MEM = 500
+MAX_FRAME_BYTES = 512 * 1024
+MAX_TEXT = 6000
+MAX_COMMAND_ID = 64
+
+DEFAULT_STATE_PATH = "meeting_host/show/state.json"
+DEFAULT_AUDIT_PATH = "meeting_host/show/audit.jsonl"
+
+SCENES = (
+    "avatar_live",
+    "holding",
+    "emergency_line",
+    "blackout",
+    "qa_card",
+    "lower_third",
+)
+SCENE_DATA_FIELDS: Dict[str, tuple] = {
+    "avatar_live": (),
+    "holding": ("title", "text"),
+    "emergency_line": ("title", "text"),
+    "blackout": ("note",),
+    "qa_card": ("question", "asker"),
+    "lower_third": ("name", "title", "note"),
+}
+# program_set 直接切到这些场景不需要 confirm=true；带观众内容的卡片需要二次确认。
+SAFE_PROGRAM_SCENES = frozenset({"avatar_live", "holding", "emergency_line", "blackout"})
+CAPTION_MODES = frozenset({"all", "host_only", "off"})
+
+# 由舞台页执行、需要 command + ack 的本地动作。
+STAGE_ACTIONS = frozenset({
+    "avatar_start",
+    "avatar_stop",
+    "avatar_reconnect",
+    "record_start",
+    "record_stop",
+    "captions_clear",
+    "display_set",
+    "audio_set",
+})
+# 服务端自己执行的动作（向舞台声明的会话发文本/打断/上传音频）。
+EFFECT_ACTIONS = frozenset({"say_text", "interrupt"})
+INTERNAL_ACTIONS = frozenset({"audio_upload"})
+LEASE_ACTIONS = frozenset({"lease_acquire", "lease_renew", "lease_release"})
+PUBLIC_ACTIONS = frozenset({
+    "lease_acquire",
+    "lease_renew",
+    "lease_release",
+    "preview_set",
+    "take",
+    "program_set",
+    "rollback",
+    "panic",
+    "recover",
+    "captions_set",
+    "audio_set",
+    "display_set",
+    "avatar_start",
+    "avatar_stop",
+    "avatar_reconnect",
+    "record_start",
+    "record_stop",
+    "captions_clear",
+    "say_text",
+    "interrupt",
+})
+MUTATING_ACTIONS = PUBLIC_ACTIONS - LEASE_ACTIONS - EFFECT_ACTIONS
+ALLOWED_ACTIONS = PUBLIC_ACTIONS | INTERNAL_ACTIONS
+
+_SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_RESERVED_RESULT_KEYS = {"revision", "state", "duplicate", "degraded", "ack"}
+
+
+class ShowCommandError(Exception):
+    """控制面业务错误：路由层翻译成 HTTP 状态 + code + 当前 state。"""
+
+    def __init__(self, message: str, status: int = 400, code: str = "invalid",
+                 data: Optional[Dict[str, Any]] = None):
+        super().__init__(str(message))
+        self.message = str(message)
+        self.status = int(status)
+        self.code = str(code)
+        self.data = data
+
+
+# ─── 小工具 ──────────────────────────────────────────────────────────────
+def _now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def _clean(value: Any, depth: int = 0) -> Any:
+    """把外部上报的任意 JSON 收敛成有界、可序列化的值。"""
+    if isinstance(value, bool) or isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        if value != value or value in (float("inf"), float("-inf")):
+            return None
+        return round(value, 4)
+    if isinstance(value, str):
+        return value[:400]
+    if depth >= 2:
+        return None
+    if isinstance(value, list):
+        return [_clean(item, depth + 1) for item in value[:20]]
+    if isinstance(value, dict):
+        out: Dict[str, Any] = {}
+        for key, item in list(value.items())[:30]:
+            if not isinstance(key, str):
+                continue
+            out[key[:80]] = _clean(item, depth + 1)
+        return out
+    return None
+
+
+def _text(value: Any, limit: int = 2000) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, (dict, list)):
+        return ""
+    return str(value).strip()[:limit]
+
+
+def _as_bool(value: Any) -> Optional[bool]:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    return None
+
+
+def _as_int(value: Any) -> Optional[int]:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value == value:
+        return int(value)
+    if isinstance(value, str):
+        try:
+            return int(value.strip())
+        except ValueError:
+            return None
+    return None
+
+
+def _as_float(value: Any) -> Optional[float]:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)) and value == value:
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value.strip())
+        except ValueError:
+            return None
+    return None
+
+
+def _clean_sessionid(value: Any) -> Optional[str]:
+    text = str(value or "").strip()
+    return text if _SESSION_RE.fullmatch(text) else None
+
+
+def _atomic_write_json(path: Path, payload: Dict[str, Any]) -> None:
+    """同目录临时文件 + fsync + os.replace，避免半截 state.json。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp.%d.%s" % (os.getpid(), uuid.uuid4().hex[:8]))
+    try:
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, separators=(",", ":"))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+        try:  # 目录 fsync 在部分文件系统不可用，失败不影响原子性
+            dir_fd = os.open(str(path.parent), os.O_RDONLY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+        except Exception:
+            pass
+    finally:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except Exception:
+            pass
+
+
+def _resolve_path(explicit: Optional[str], env_name: str, default: str) -> Optional[Path]:
+    """显式参数优先；None 表示读环境变量/默认值；空字符串表示关闭。"""
+    if explicit is not None:
+        value = str(explicit).strip()
+        return Path(value) if value else None
+    raw = os.environ.get(env_name)
+    if raw is not None:
+        raw = raw.strip()
+        return Path(raw) if raw else None
+    return Path(default)
+
+
+class ShowState:
+    """演出控制面权威状态机。"""
+
+    def __init__(self, state_path: Optional[str] = None,
+                 audit_path: Optional[str] = None,
+                 clock: Optional[Callable[[], int]] = None):
+        self._clock = clock or _now_ms
+        self._lock = threading.RLock()
+        self._persist_lock = threading.Lock()
+        self._state_path = _resolve_path(state_path, "SHOW_STATE_PATH", DEFAULT_STATE_PATH)
+        self._audit_path = _resolve_path(audit_path, "SHOW_AUDIT_PATH", DEFAULT_AUDIT_PATH)
+        self._persist_warned = False
+        self._audit_warned = False
+
+        self._results: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
+        self._inflight: Dict[str, asyncio.Future] = {}
+        self._audit_mem: Deque[Dict[str, Any]] = deque(maxlen=MAX_AUDIT_MEM)
+
+        self._init_defaults()
+        self._load_persisted()
+
+    # ─── 初始化 / 持久化 ────────────────────────────────────────────
+    def _init_defaults(self) -> None:
+        now = int(self._clock())
+        self._revision = 0
+        self._updated_at = now
+        self._mode = "live"
+        self._program: Dict[str, Any] = {
+            "scene": "avatar_live", "data": {}, "since": now, "prev": [],
+        }
+        self._preview: Dict[str, Any] = {"scene": "avatar_live", "data": {}}
+        self._captions: Dict[str, Any] = {"visible": True, "mode": "all"}
+        self._recent_captions: List[Dict[str, Any]] = []
+        self._audio: Dict[str, Any] = {"muted": False}
+        self._display: Dict[str, Any] = {"bigscreen": False}
+        self._avatar: Dict[str, Any] = {
+            # 默认必须是 disconnected：舞台页连上控制面后不能自动拉起 WebRTC。
+            "desired": "disconnected",
+            "sessionid": None,
+            "conn": "idle",
+            "speaking": False,
+            "recording": False,
+            "stalled": False,
+            "video": {
+                "width": 0, "height": 0, "frames": 0,
+                "dropped": 0, "last_frame_age_ms": 0,
+            },
+        }
+        self._meeting: Dict[str, Any] = {
+            "running": False, "state": None,
+            "item_title": None, "remaining_sec": None,
+        }
+        self._stage_connected = False
+        self._stage_last_seen_ms: Optional[int] = None
+        self._stage_page: Optional[str] = None
+        self._stage_viewport: Optional[Dict[str, Any]] = None
+        self._stage_applied_revision: Optional[int] = None
+
+        self._frame_bytes: Optional[bytes] = None
+        self._frame_ts_ms: Optional[int] = None
+        self._frame_size = (0, 0)
+        self._frame_seq = 0
+
+        self._lease: Optional[Dict[str, Any]] = None
+        self._monitor_active = False
+
+    def _restore_program(self, raw: Any, now: int) -> Dict[str, Any]:
+        if not isinstance(raw, dict):
+            return {"scene": "avatar_live", "data": {}, "since": now, "prev": []}
+        scene = str(raw.get("scene") or "avatar_live")
+        if scene not in SCENES:
+            scene = "avatar_live"
+        data = self._safe_scene_data(scene, raw.get("data"))
+        since = _as_int(raw.get("since")) or now
+        prev = []
+        entries = raw.get("prev")
+        if isinstance(entries, list):
+            for entry in entries[-MAX_PREV:]:
+                if not isinstance(entry, dict):
+                    continue
+                scene2 = str(entry.get("scene") or "")
+                if scene2 not in SCENES:
+                    continue
+                prev.append({
+                    "scene": scene2,
+                    "data": self._safe_scene_data(scene2, entry.get("data")),
+                    "since": _as_int(entry.get("since")) or now,
+                })
+        return {"scene": scene, "data": data, "since": since, "prev": prev}
+
+    def _restore_preview(self, raw: Any) -> Dict[str, Any]:
+        if not isinstance(raw, dict):
+            return {"scene": "avatar_live", "data": {}}
+        scene = str(raw.get("scene") or "avatar_live")
+        if scene not in SCENES:
+            scene = "avatar_live"
+        return {"scene": scene, "data": self._safe_scene_data(scene, raw.get("data"))}
+
+    def _load_persisted(self) -> None:
+        path = self._state_path
+        if path is None:
+            return
+        try:
+            with open(path, "r", encoding="utf-8") as handle:
+                raw = json.load(handle)
+        except FileNotFoundError:
+            return
+        except Exception as exc:  # 损坏/不可读：保留默认值，不阻塞服务启动
+            logger.warning("[SHOW] state restore failed (%s): %s", path, exc)
+            return
+        if not isinstance(raw, dict):
+            logger.warning("[SHOW] state restore ignored: not a JSON object")
+            return
+        try:
+            now = int(self._clock())
+            revision = _as_int(raw.get("revision"))
+            self._revision = max(0, revision or 0)
+            self._updated_at = _as_int(raw.get("updated_at")) or now
+            self._mode = str(raw.get("mode") or "live")[:40]
+            self._program = self._restore_program(raw.get("program"), now)
+            self._preview = self._restore_preview(raw.get("preview"))
+
+            caps = raw.get("captions")
+            if isinstance(caps, dict):
+                visible = _as_bool(caps.get("visible"))
+                if visible is not None:
+                    self._captions["visible"] = visible
+                mode = str(caps.get("mode") or "")
+                if mode in CAPTION_MODES:
+                    self._captions["mode"] = mode
+                recent = caps.get("recent")
+                if isinstance(recent, list):
+                    self._recent_captions = [
+                        dict(item) for item in recent[-MAX_CAPTIONS:]
+                        if isinstance(item, dict) and item.get("text")
+                    ]
+
+            audio = raw.get("audio")
+            if isinstance(audio, dict):
+                muted = _as_bool(audio.get("muted"))
+                if muted is not None:
+                    self._audio["muted"] = muted
+            display = raw.get("display")
+            if isinstance(display, dict):
+                bigscreen = _as_bool(display.get("bigscreen"))
+                if bigscreen is not None:
+                    self._display["bigscreen"] = bigscreen
+            logger.info("[SHOW] restored revision=%s program=%s prev=%d",
+                        self._revision, self._program.get("scene"),
+                        len(self._program.get("prev") or []))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[SHOW] state restore aborted: %s", exc)
+            self._init_defaults()
+
+    def _persist_payload(self) -> Dict[str, Any]:
+        now = int(self._clock())
+        return {
+            "version": 1,
+            "saved_at": now,
+            "revision": self._revision,
+            "updated_at": self._updated_at,
+            "mode": self._mode,
+            "program": copy.deepcopy(self._program),
+            "preview": copy.deepcopy(self._preview),
+            "captions": {
+                "visible": bool(self._captions["visible"]),
+                "mode": self._captions["mode"],
+                "recent": copy.deepcopy(self._recent_captions[-MAX_CAPTIONS:]),
+            },
+            "audio": {"muted": bool(self._audio["muted"])},
+            "display": {"bigscreen": bool(self._display["bigscreen"])},
+            # 租约刻意不持久化：重启后必须重新 lease_acquire。
+            # avatar.desired 也不持久化：重启后必须回到 disconnected，
+            # 避免舞台页重连时自动拉起新的 WebRTC 会话。
+        }
+
+    def save_state(self) -> bool:
+        """原子写 state.json；失败只记日志，不影响控制面继续工作。"""
+        path = self._state_path
+        if path is None:
+            return False
+        try:
+            with self._lock:
+                payload = self._persist_payload()
+            with self._persist_lock:
+                _atomic_write_json(path, payload)
+            return True
+        except Exception as exc:  # noqa: BLE001
+            if not self._persist_warned:
+                self._persist_warned = True
+                logger.warning("[SHOW] persist state failed (%s): %s", path, exc)
+            else:
+                logger.debug("[SHOW] persist state failed: %s", exc)
+            return False
+
+    # ─── 审计 ────────────────────────────────────────────────────────
+    def _audit(self, record: Dict[str, Any]) -> None:
+        item = {
+            "ts": int(self._clock()),
+            "revision": self._revision,
+            **record,
+        }
+        self._audit_mem.append(item)
+        path = self._audit_path
+        if path is None:
+            return
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with self._persist_lock:
+                with open(path, "a", encoding="utf-8") as handle:
+                    handle.write(json.dumps(item, ensure_ascii=False, default=str) + "\n")
+        except Exception as exc:  # noqa: BLE001
+            if not self._audit_warned:
+                self._audit_warned = True
+                logger.warning("[SHOW] audit write failed (%s): %s", path, exc)
+            else:
+                logger.debug("[SHOW] audit write failed: %s", exc)
+
+    def audit_items(self, limit: int = 100) -> List[Dict[str, Any]]:
+        limit = max(1, min(int(limit), 500))
+        items = list(self._audit_mem)
+        return [copy.deepcopy(item) for item in reversed(items[-limit:])]
+
+    # ─── 快照 / 预检 ──────────────────────────────────────────────────
+    def stage_online(self, now_ms: Optional[int] = None) -> bool:
+        if not self._stage_connected or self._stage_last_seen_ms is None:
+            return False
+        now = int(now_ms if now_ms is not None else self._clock())
+        return (now - self._stage_last_seen_ms) <= int(STAGE_STALE_SEC * 1000)
+
+    def active_lease(self, now_ms: Optional[int] = None) -> Optional[Dict[str, Any]]:
+        now = int(now_ms if now_ms is not None else self._clock())
+        lease = self._lease
+        if not lease:
+            return None
+        if int(lease.get("expires_at") or 0) <= now:
+            return None
+        return copy.deepcopy(lease)
+
+    def stage_session_id(self) -> Optional[str]:
+        return _clean_sessionid(self._avatar.get("sessionid"))
+
+    def set_monitor_active(self, active: bool, now_ms: Optional[int] = None) -> bool:
+        changed = bool(active) != bool(self._monitor_active)
+        self._monitor_active = bool(active)
+        if changed:
+            self._updated_at = int(now_ms if now_ms is not None else self._clock())
+        return changed
+
+    def _frame_info(self, now: int) -> Dict[str, Any]:
+        if self._frame_bytes is None:
+            return {"available": False, "ts": None, "age_sec": None, "width": 0, "height": 0}
+        age = None
+        if self._frame_ts_ms is not None:
+            age = round(max(0.0, (now - self._frame_ts_ms) / 1000.0), 2)
+        return {
+            "available": True,
+            "ts": self._frame_ts_ms,
+            "age_sec": age,
+            "width": self._frame_size[0],
+            "height": self._frame_size[1],
+        }
+
+    def _preflight_data(self, now: int) -> Dict[str, Any]:
+        online = self.stage_online(now)
+        lease = self.active_lease(now)
+        frame = self._frame_info(now)
+        avatar_ok = str(self._avatar.get("conn") or "") == "connected"
+        frame_ok = bool(frame["available"] and frame["age_sec"] is not None
+                        and frame["age_sec"] <= 5.0)
+        checks = [
+            {
+                "id": "stage", "label": "舞台页在线", "ok": online, "critical": True,
+                "detail": "舞台 WS 已注册" if online else "舞台页未连接控制面",
+            },
+            {
+                "id": "avatar", "label": "数字人画面", "ok": avatar_ok, "critical": True,
+                "detail": "媒体连接 %s" % (self._avatar.get("conn") or "idle"),
+            },
+            {
+                "id": "frame", "label": "舞台缩略图", "ok": frame_ok, "critical": False,
+                "detail": ("最近一帧 %.2fs 前" % frame["age_sec"]) if frame["available"]
+                else "尚未收到舞台缩略图",
+            },
+            {
+                "id": "lease", "label": "编导租约", "ok": lease is not None, "critical": False,
+                "detail": ("%s 持有租约" % lease["actor"]) if lease else "当前无人持有租约",
+            },
+            {
+                "id": "audio", "label": "现场声音", "ok": not self._audio["muted"], "critical": False,
+                "detail": "已静音" if self._audio["muted"] else "声音输出正常",
+            },
+            {
+                "id": "captions", "label": "字幕显示", "ok": bool(self._captions["visible"]),
+                "critical": False,
+                "detail": "字幕可见" if self._captions["visible"] else "字幕已隐藏",
+            },
+            {
+                "id": "meeting", "label": "会议状态", "ok": bool(self._meeting.get("running")),
+                "critical": False,
+                "detail": ("会议运行中" if self._meeting.get("running") else "会议未启动"),
+            },
+        ]
+        status = "GO" if all(item["ok"] for item in checks if item["critical"]) else "NO-GO"
+        return {"status": status, "checks": checks}
+
+    def preflight(self, now_ms: Optional[int] = None) -> Dict[str, Any]:
+        now = int(now_ms if now_ms is not None else self._clock())
+        with self._lock:
+            return self._preflight_data(now)
+
+    def snapshot(self, now_ms: Optional[int] = None) -> Dict[str, Any]:
+        now = int(now_ms if now_ms is not None else self._clock())
+        with self._lock:
+            online = self.stage_online(now)
+            age = None
+            if self._stage_last_seen_ms is not None:
+                age = round(max(0.0, (now - self._stage_last_seen_ms) / 1000.0), 2)
+            lease = self.active_lease(now)
+            # lease 字段保留最近一次租约（可能已过期），编导台据此显示“租约已过期”；
+            # 命令/续租只看 active_lease(now)，过期租约不能写。
+            lease_view = copy.deepcopy(self._lease) if self._lease else None
+            return {
+                "revision": self._revision,
+                "updated_at": self._updated_at,
+                "mode": self._mode,
+                "program": copy.deepcopy(self._program),
+                "preview": copy.deepcopy(self._preview),
+                "captions": {
+                    "visible": bool(self._captions["visible"]),
+                    "mode": self._captions["mode"],
+                    # 契约模型之外的附加字段：编导台可直接显示最近字幕。
+                    "recent": copy.deepcopy(self._recent_captions[-MAX_RECENT_CAPTIONS:]),
+                },
+                "audio": copy.deepcopy(self._audio),
+                "display": copy.deepcopy(self._display),
+                "avatar": copy.deepcopy(self._avatar),
+                "meeting": copy.deepcopy(self._meeting),
+                "stage": {
+                    "online": online,
+                    "page": self._stage_page,
+                    "last_seen_age_sec": age,
+                    "frame": self._frame_info(now),
+                    "monitor_active": bool(self._monitor_active),
+                    "applied_revision": self._stage_applied_revision,
+                    "viewport": copy.deepcopy(self._stage_viewport),
+                },
+                "lease": lease_view,
+                "preflight": self._preflight_data(now),
+            }
+
+    # ─── 舞台上报（不改变 revision） ─────────────────────────────────
+    def set_stage_online(self, online: bool, page: Optional[str] = None,
+                         now_ms: Optional[int] = None) -> None:
+        now = int(now_ms if now_ms is not None else self._clock())
+        self._stage_connected = bool(online)
+        if online:
+            self._stage_last_seen_ms = now
+            if page:
+                self._stage_page = _text(page, 80)
+        self._updated_at = now
+
+    def update_stage_hello(self, data: Any, page: Optional[str] = None,
+                           now_ms: Optional[int] = None) -> None:
+        if not isinstance(data, dict):
+            return
+        now = int(now_ms if now_ms is not None else self._clock())
+        self._stage_connected = True
+        if page:
+            self._stage_page = _text(page, 80)
+        if data.get("page"):
+            self._stage_page = _text(data.get("page"), 80)
+        if "sessionid" in data:
+            self._avatar["sessionid"] = _clean_sessionid(data.get("sessionid"))
+        conn = _text(data.get("conn"), 40)
+        if conn:
+            self._avatar["conn"] = conn
+        viewport = data.get("viewport")
+        if isinstance(viewport, dict):
+            self._stage_viewport = _clean(viewport)
+        self._stage_last_seen_ms = now
+        self._updated_at = now
+
+    def update_stage_status(self, data: Any, now_ms: Optional[int] = None) -> None:
+        if not isinstance(data, dict):
+            return
+        now = int(now_ms if now_ms is not None else self._clock())
+        self._stage_connected = True
+        if data.get("page"):
+            self._stage_page = _text(data.get("page"), 80)
+        if "sessionid" in data:
+            self._avatar["sessionid"] = _clean_sessionid(data.get("sessionid"))
+        conn = _text(data.get("conn"), 40)
+        if conn:
+            self._avatar["conn"] = conn
+        for key in ("speaking", "recording"):
+            val = _as_bool(data.get(key))
+            if val is not None:
+                self._avatar[key] = val
+        video = data.get("video")
+        if isinstance(video, dict):
+            target = self._avatar["video"]
+            width = _as_int(video.get("width"))
+            height = _as_int(video.get("height"))
+            frames = _as_int(video.get("frames", video.get("decoded_frames")))
+            dropped = _as_int(video.get("dropped", video.get("dropped_frames")))
+            frame_age = _as_int(video.get("last_frame_age_ms"))
+            if width is not None:
+                target["width"] = max(0, min(width, 8192))
+            if height is not None:
+                target["height"] = max(0, min(height, 8192))
+            if frames is not None:
+                target["frames"] = max(0, frames)
+            if dropped is not None:
+                target["dropped"] = max(0, dropped)
+            if frame_age is not None:
+                target["last_frame_age_ms"] = max(0, min(frame_age, 600000))
+            stalled = _as_bool(video.get("stalled"))
+            if stalled is not None:
+                self._avatar["stalled"] = stalled
+        applied = _as_int(data.get("applied_revision"))
+        if applied is not None:
+            self._stage_applied_revision = max(0, applied)
+        meeting = data.get("meeting")
+        if isinstance(meeting, dict):
+            self.update_meeting(meeting, now_ms=now)
+        self._stage_last_seen_ms = now
+        self._updated_at = now
+
+    def update_meeting(self, data: Any, now_ms: Optional[int] = None) -> None:
+        if not isinstance(data, dict):
+            return
+        now = int(now_ms if now_ms is not None else self._clock())
+        for key in ("running", "state", "item_title", "remaining_sec"):
+            if key not in data:
+                continue
+            if key == "running":
+                val = _as_bool(data.get(key))
+                if val is not None:
+                    self._meeting["running"] = val
+            elif key == "remaining_sec":
+                self._meeting[key] = _as_int(data.get(key))
+            else:
+                self._meeting[key] = _text(data.get(key), 300) or None
+        self._updated_at = now
+
+    def add_caption(self, data: Any, now_ms: Optional[int] = None) -> bool:
+        if not isinstance(data, dict):
+            return False
+        text = _text(data.get("text"), 1200)
+        if not text:
+            return False
+        stamp = _as_int(data.get("t"))
+        if stamp is None:
+            stamp = int(now_ms if now_ms is not None else self._clock())
+        item = {
+            "t": stamp,
+            "speaker": _text(data.get("speaker"), 40) or "鲲语",
+            "text": text,
+            "final": bool(data.get("final", True)),
+        }
+        last = self._recent_captions[-1] if self._recent_captions else None
+        if (last and last.get("text") == item["text"]
+                and last.get("speaker") == item["speaker"]
+                and abs(int(last.get("t") or 0) - stamp) < 5000):
+            last["t"] = stamp
+            last["final"] = item["final"]
+        else:
+            self._recent_captions.append(item)
+            if len(self._recent_captions) > MAX_CAPTIONS:
+                del self._recent_captions[:len(self._recent_captions) - MAX_CAPTIONS]
+        return True
+
+    def recent_captions(self, limit: int = 40) -> List[Dict[str, Any]]:
+        limit = max(1, min(int(limit), MAX_CAPTIONS))
+        return copy.deepcopy(self._recent_captions[-limit:])
+
+    def set_frame(self, data: Any, now_ms: Optional[int] = None) -> bool:
+        if not isinstance(data, dict):
+            return False
+        raw = data.get("jpeg")
+        if not isinstance(raw, str) or not raw:
+            return False
+        if len(raw) > MAX_FRAME_BYTES * 2:
+            return False
+        try:
+            blob = base64.b64decode(raw, validate=True)
+        except (binascii.Error, ValueError):
+            return False
+        if not blob or len(blob) > MAX_FRAME_BYTES or not blob.startswith(b"\xff\xd8"):
+            return False
+        width = _as_int(data.get("w")) or 0
+        height = _as_int(data.get("h")) or 0
+        if width < 0 or height < 0 or width > 4096 or height > 4096:
+            width = height = 0
+        now = int(now_ms if now_ms is not None else self._clock())
+        ts = _as_int(data.get("ts"))
+        if ts is None:
+            ts = now
+        elif ts < 10 ** 12:  # 秒级时间戳统一成毫秒
+            ts = int(ts * 1000)
+        self._frame_bytes = blob
+        self._frame_ts_ms = ts
+        self._frame_size = (width, height)
+        self._frame_seq += 1
+        return True
+
+    def frame(self) -> tuple:
+        return self._frame_bytes, self._frame_ts_ms, self._frame_size
+
+    # ─── 状态变更辅助 ────────────────────────────────────────────────
+    def _bump(self, now: int) -> int:
+        self._revision += 1
+        self._updated_at = now
+        return self._revision
+
+    def _push_prev(self) -> None:
+        prev = self._program.get("prev")
+        if not isinstance(prev, list):
+            prev = []
+            self._program["prev"] = prev
+        prev.append({
+            "scene": self._program.get("scene") or "avatar_live",
+            "data": copy.deepcopy(self._program.get("data") or {}),
+            "since": int(self._program.get("since") or self._now()),
+        })
+        if len(prev) > MAX_PREV:
+            del prev[:len(prev) - MAX_PREV]
+
+    def _set_program(self, scene: str, data: Dict[str, Any], now: int) -> None:
+        self._program["scene"] = scene
+        self._program["data"] = data
+        self._program["since"] = now
+
+    def _safe_scene_data(self, scene: str, data: Any) -> Dict[str, Any]:
+        if data is None:
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        fields = SCENE_DATA_FIELDS.get(scene, ())
+        out: Dict[str, Any] = {}
+        for key in fields:
+            if key not in data:
+                continue
+            value = data.get(key)
+            if value is None:
+                out[key] = ""
+                continue
+            if isinstance(value, (dict, list)):
+                continue
+            limit = 2000 if key in ("text", "question") else 400
+            out[key] = str(value).strip()[:limit]
+        return out
+
+    def _scene_args(self, args: Dict[str, Any]) -> tuple:
+        scene = _text(args.get("scene"), 40)
+        if scene not in SCENES:
+            raise ShowCommandError("未知场景：%s" % (scene or "(空)"), 400, "invalid")
+        data = args.get("data")
+        if data is not None and not isinstance(data, dict):
+            raise ShowCommandError("data 必须是对象", 400, "invalid")
+        return scene, self._safe_scene_data(scene, data)
+
+    def _now(self) -> int:
+        return int(self._clock())
+
+    # ─── 命令执行 ────────────────────────────────────────────────────
+    def _remember(self, command_id: str, result: Dict[str, Any]) -> None:
+        self._results[command_id] = copy.deepcopy(result)
+        while len(self._results) > MAX_RESULTS:
+            self._results.popitem(last=False)
+
+    def _duplicate_result(self, command_id: str) -> Dict[str, Any]:
+        stored = copy.deepcopy(self._results[command_id])
+        stored["duplicate"] = True
+        return stored
+
+    async def execute(self, payload: Dict[str, Any], *,
+                      deliver: Any = None,
+                      executor: Optional[Callable[[str, Dict[str, Any]], Any]] = None,
+                      now_ms: Optional[int] = None,
+                      internal: bool = False) -> Dict[str, Any]:
+        """执行一条控制面命令；返回契约中的 data 对象。
+
+        - duplicate / 并发同 command_id：直接返回首次结果（duplicate=true）；
+        - 业务错误抛 ShowCommandError（HTTP 由 show_routes 翻译）；
+        - deliver 提供 online()/push_state()/send_command()，可为 None（纯状态机测试）。
+        """
+        now = int(now_ms if now_ms is not None else self._clock())
+        if not isinstance(payload, dict):
+            raise ShowCommandError("expected a JSON object", 400, "invalid")
+        command_id = payload.get("command_id")
+        if not isinstance(command_id, str) or not command_id.strip():
+            raise ShowCommandError("command_id is required", 400, "invalid")
+        command_id = command_id.strip()
+        if len(command_id) > MAX_COMMAND_ID:
+            raise ShowCommandError("command_id exceeds %d chars" % MAX_COMMAND_ID,
+                                   400, "invalid")
+        action = _text(payload.get("action"), 40)
+        actor = _text(payload.get("actor"), 80) or "anonymous"
+
+        if command_id in self._results:
+            result = self._duplicate_result(command_id)
+            self._audit(self._audit_record(payload, action, actor, command_id,
+                                           "ok", duplicate=True, result=result))
+            return result
+        inflight = self._inflight.get(command_id)
+        if inflight is not None:
+            result = await inflight
+            result = copy.deepcopy(result)
+            result["duplicate"] = True
+            self._audit(self._audit_record(payload, action, actor, command_id,
+                                           "ok", duplicate=True, result=result))
+            return result
+
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future = loop.create_future()
+        self._inflight[command_id] = fut
+        try:
+            result = await self._execute_new(payload, command_id, action, actor,
+                                             deliver, executor, now, internal)
+            self._remember(command_id, result)
+            fut.set_result(result)
+            return result
+        except BaseException as exc:
+            if not fut.done():
+                fut.set_exception(exc)
+                fut.add_done_callback(self._consume_future)
+            raise
+        finally:
+            self._inflight.pop(command_id, None)
+
+    @staticmethod
+    def _consume_future(fut: asyncio.Future) -> None:
+        try:
+            if not fut.cancelled():
+                fut.exception()
+        except Exception:
+            pass
+
+    def _audit_record(self, payload: Dict[str, Any], action: str, actor: str,
+                      command_id: str, status: str, *, duplicate: bool = False,
+                      result: Optional[Dict[str, Any]] = None,
+                      error: Optional[ShowCommandError] = None) -> Dict[str, Any]:
+        args = payload.get("args")
+        cleaned_args = _clean(args) if isinstance(args, dict) else {}
+        if isinstance(cleaned_args, dict):
+            # 文本类参数在审计里截断，避免审计文件被长台词撑大
+            for key in ("text", "question", "note"):
+                if isinstance(cleaned_args.get(key), str):
+                    cleaned_args[key] = cleaned_args[key][:1000]
+        item: Dict[str, Any] = {
+            "command_id": command_id,
+            "actor": actor,
+            "action": action or "(空)",
+            "args": cleaned_args,
+            "lease_id": _text(payload.get("lease_id"), 128) or None,
+            "status": status,
+            "duplicate": bool(duplicate),
+        }
+        if result is not None:
+            ack = result.get("ack") if isinstance(result.get("ack"), dict) else {}
+            item.update({
+                "revision": result.get("revision", self._revision),
+                "degraded": bool(result.get("degraded")),
+                "ack": copy.deepcopy(ack),
+            })
+        if error is not None:
+            item.update({"code": error.code, "message": error.message,
+                         "revision": self._revision})
+        return item
+
+    async def _execute_new(self, payload: Dict[str, Any], command_id: str,
+                           action: str, actor: str, deliver: Any,
+                           executor: Optional[Callable], now: int,
+                           internal: bool) -> Dict[str, Any]:
+        try:
+            result = await self._run_command(payload, command_id, action, actor,
+                                             deliver, executor, now, internal)
+        except ShowCommandError as exc:
+            self._audit(self._audit_record(payload, action, actor, command_id,
+                                           "error", error=exc))
+            raise
+        self._audit(self._audit_record(payload, action, actor, command_id,
+                                       "ok", result=result))
+        return result
+
+    async def _run_command(self, payload: Dict[str, Any], command_id: str,
+                           action: str, actor: str, deliver: Any,
+                           executor: Optional[Callable], now: int,
+                           internal: bool) -> Dict[str, Any]:
+        if not action:
+            raise ShowCommandError("action is required", 400, "invalid")
+        if action not in ALLOWED_ACTIONS or (action in INTERNAL_ACTIONS and not internal):
+            raise ShowCommandError("不支持的动作：%s" % action, 400, "invalid")
+        args = payload.get("args")
+        if args is None:
+            args = {}
+        if not isinstance(args, dict):
+            raise ShowCommandError("args 必须是对象", 400, "invalid")
+
+        lease_id = _text(payload.get("lease_id"), 128)
+        is_lease_action = action in LEASE_ACTIONS
+        if action in ("lease_renew", "lease_release"):
+            lease = self.active_lease(now)
+            if not lease or not lease_id or lease_id != lease.get("id"):
+                raise ShowCommandError("需要有效的编导租约：请先 lease_acquire",
+                                       403, "lease_required",
+                                       data={"revision": self._revision,
+                                             "state": self.snapshot(now)})
+        if not is_lease_action:
+            expected = payload.get("expected_revision")
+            if expected is None:
+                raise ShowCommandError("expected_revision is required", 400, "invalid")
+            if isinstance(expected, bool) or not isinstance(expected, int):
+                raise ShowCommandError("expected_revision must be an integer",
+                                       400, "invalid")
+            lease = self.active_lease(now)
+            if not lease or not lease_id or lease_id != lease.get("id"):
+                raise ShowCommandError("需要有效的编导租约：请先 lease_acquire",
+                                       403, "lease_required",
+                                       data={"revision": self._revision,
+                                             "state": self.snapshot(now)})
+            if expected != self._revision:
+                raise ShowCommandError("revision 已变化（当前 %d）" % self._revision,
+                                       409, "conflict",
+                                       data={"revision": self._revision,
+                                             "state": self.snapshot(now)})
+
+        mutated = False
+        effect_result: Optional[Dict[str, Any]] = None
+        extra: Dict[str, Any] = {}
+
+        if action == "lease_acquire":
+            ttl = self._lease_ttl(args.get("ttl_sec"))
+            current = self.active_lease(now)
+            requested = lease_id or _text(args.get("lease_id"), 128)
+            if current and (not requested or requested != current.get("id")):
+                raise ShowCommandError(
+                    "租约已被 %s 持有" % current.get("actor"), 409, "lease_held",
+                    data={"revision": self._revision, "state": self.snapshot(now),
+                          "lease": current})
+            if current:
+                current["expires_at"] = now + int(ttl * 1000)
+                current["heartbeat_at"] = now
+                self._lease = current
+            else:
+                self._lease = {
+                    "id": "lease-" + uuid.uuid4().hex[:16],
+                    "actor": actor,
+                    "expires_at": now + int(ttl * 1000),
+                    "heartbeat_at": now,
+                }
+            self._updated_at = now
+            extra["lease_id"] = self._lease["id"]
+
+        elif action == "lease_renew":
+            lease = self.active_lease(now)
+            # 非 lease_acquire 动作的通用检查已保证 lease_id 有效且匹配。
+            ttl = self._lease_ttl(args.get("ttl_sec"))
+            lease["expires_at"] = now + int(ttl * 1000)
+            lease["heartbeat_at"] = now
+            self._lease = lease
+            self._updated_at = now
+            extra["lease_id"] = lease["id"]
+
+        elif action == "lease_release":
+            lease = self.active_lease(now)
+            self._lease = None
+            self._updated_at = now
+            extra["lease_id"] = lease.get("id") if lease else lease_id or None
+
+        elif action == "preview_set":
+            scene, data = self._scene_args(args)
+            self._preview = {"scene": scene, "data": data}
+            self._bump(now)
+            mutated = True
+
+        elif action == "take":
+            preview = copy.deepcopy(self._preview)
+            self._push_prev()
+            self._set_program(preview.get("scene") or "avatar_live",
+                              copy.deepcopy(preview.get("data") or {}), now)
+            self._bump(now)
+            mutated = True
+
+        elif action == "program_set":
+            scene, data = self._scene_args(args)
+            confirm = _as_bool(args.get("confirm"))
+            if confirm is None:
+                confirm = _as_bool(payload.get("confirm"))
+            if scene not in SAFE_PROGRAM_SCENES and confirm is not True:
+                raise ShowCommandError(
+                    "切到 %s 需要 confirm=true 二次确认" % scene,
+                    400, "confirm_required")
+            self._push_prev()
+            self._set_program(scene, data, now)
+            self._bump(now)
+            mutated = True
+
+        elif action == "rollback":
+            prev = self._program.get("prev") or []
+            if not prev:
+                raise ShowCommandError("没有可回退的节目", 400, "invalid")
+            entry = prev.pop()
+            self._set_program(entry.get("scene") or "avatar_live",
+                              copy.deepcopy(entry.get("data") or {}), now)
+            self._bump(now)
+            mutated = True
+
+        elif action == "panic":
+            title = _text(args.get("title"), 200) or "直播暂停"
+            text = _text(args.get("text"), 2000) or "现场信号调整中，请稍候。"
+            self._push_prev()
+            self._set_program("holding", {"title": title, "text": text}, now)
+            self._audio["muted"] = True
+            self._captions["visible"] = False
+            self._bump(now)
+            mutated = True
+
+        elif action == "recover":
+            self._push_prev()
+            self._set_program("avatar_live", {}, now)
+            self._audio["muted"] = False
+            self._captions["visible"] = True
+            self._bump(now)
+            mutated = True
+
+        elif action == "captions_set":
+            visible_present = "visible" in args
+            mode_present = "mode" in args
+            if not visible_present and not mode_present:
+                raise ShowCommandError("captions_set 需要 visible 或 mode", 400, "invalid")
+            if visible_present:
+                visible = _as_bool(args.get("visible"))
+                if visible is None:
+                    raise ShowCommandError("visible 必须是布尔值", 400, "invalid")
+                self._captions["visible"] = visible
+            if mode_present:
+                mode = _text(args.get("mode"), 20)
+                if mode not in CAPTION_MODES:
+                    raise ShowCommandError("mode 必须是 all/host_only/off",
+                                           400, "invalid")
+                self._captions["mode"] = mode
+            self._bump(now)
+            mutated = True
+
+        elif action == "audio_set":
+            muted = _as_bool(args.get("muted"))
+            if muted is None:
+                raise ShowCommandError("muted 必须是布尔值", 400, "invalid")
+            self._audio["muted"] = muted
+            self._bump(now)
+            mutated = True
+
+        elif action == "display_set":
+            bigscreen = _as_bool(args.get("bigscreen"))
+            if bigscreen is None:
+                raise ShowCommandError("bigscreen 必须是布尔值", 400, "invalid")
+            self._display["bigscreen"] = bigscreen
+            self._bump(now)
+            mutated = True
+
+        elif action == "avatar_start":
+            self._avatar["desired"] = "connected"
+            self._bump(now)
+            mutated = True
+
+        elif action == "avatar_stop":
+            self._avatar["desired"] = "disconnected"
+            self._bump(now)
+            mutated = True
+
+        elif action == "avatar_reconnect":
+            self._avatar["desired"] = "connected"
+            self._bump(now)
+            mutated = True
+
+        elif action == "record_start":
+            self._avatar["recording"] = True
+            self._bump(now)
+            mutated = True
+
+        elif action == "record_stop":
+            self._avatar["recording"] = False
+            self._bump(now)
+            mutated = True
+
+        elif action == "captions_clear":
+            self._recent_captions.clear()
+            self._bump(now)
+            mutated = True
+
+        elif action == "say_text":
+            raw_text = args.get("text")
+            text = _text(raw_text, MAX_TEXT + 1)
+            if not text:
+                raise ShowCommandError("text is required", 400, "invalid")
+            if isinstance(raw_text, str) and len(raw_text) > MAX_TEXT:
+                raise ShowCommandError("text exceeds %d characters" % MAX_TEXT,
+                                       400, "invalid")
+            kind = _text(args.get("type"), 20).lower() or "echo"
+            if kind not in ("echo", "chat"):
+                raise ShowCommandError("type must be echo or chat", 400, "invalid")
+            interrupt = _as_bool(args.get("interrupt")) if "interrupt" in args else False
+            if interrupt is None:
+                raise ShowCommandError("interrupt 必须是布尔值", 400, "invalid")
+            effect_result = await self._invoke_effect(executor, action,
+                                                     {"text": text, "type": kind,
+                                                      "interrupt": bool(interrupt)})
+
+        elif action == "interrupt":
+            effect_result = await self._invoke_effect(executor, action, {})
+
+        elif action == "audio_upload":
+            effect_result = await self._invoke_effect(executor, action, args)
+
+        # 控制面变更先落盘，再下发舞台；重启后 revision 与节目不会回退。
+        # 租约/服务端动作也落盘（内容不含租约），保证 state.json 与最近一次
+        # 被接受的命令同步更新。
+        self.save_state()
+
+        snapshot = self.snapshot(now)
+        online = self._deliver_online(deliver)
+        degraded = False
+        if mutated:
+            action_is_stage = action in STAGE_ACTIONS
+            if action_is_stage:
+                pushed = await self._deliver_push(deliver, snapshot) if online else False
+                if online:
+                    ack = await self._deliver_command(deliver, action,
+                                                      _clean(args) or {},
+                                                      self._revision)
+                    ack_meta = {
+                        "stage_online": bool(ack.get("stage_online", online)),
+                        "delivered": bool(ack.get("delivered")),
+                        "acked": bool(ack.get("acked")),
+                        "effect_ms": ack.get("effect_ms"),
+                        "error": ack.get("error"),
+                    }
+                    degraded = not (pushed and ack_meta["delivered"]
+                                    and ack_meta["acked"] and not ack_meta["error"])
+                    stage_result = ack.get("result")
+                    if isinstance(stage_result, dict) and stage_result:
+                        extra["stage_result"] = stage_result
+                else:
+                    ack_meta = {"stage_online": False, "delivered": False,
+                                "acked": False, "effect_ms": None,
+                                "error": "舞台页离线"}
+                    degraded = True
+            elif online:
+                pushed = await self._deliver_push(deliver, snapshot)
+                ack_meta = {"stage_online": online, "delivered": bool(pushed),
+                            "acked": bool(pushed), "effect_ms": 0,
+                            "error": None if pushed else "state push failed"}
+                degraded = not pushed
+            else:
+                ack_meta = {"stage_online": False, "delivered": False,
+                            "acked": False, "effect_ms": None, "error": None}
+                degraded = True
+        else:
+            # 租约/服务端动作不涉及舞台，不因舞台离线而 degraded。
+            ack_meta = {"stage_online": online, "delivered": False,
+                        "acked": False, "effect_ms": None, "error": None}
+            if action in EFFECT_ACTIONS or action in INTERNAL_ACTIONS:
+                degraded = not online
+
+        if effect_result:
+            for key, value in effect_result.items():
+                if key not in _RESERVED_RESULT_KEYS:
+                    extra[key] = value
+
+        result: Dict[str, Any] = {
+            "revision": self._revision,
+            "state": snapshot,
+            "duplicate": False,
+            "degraded": bool(degraded),
+            "ack": ack_meta,
+        }
+        result.update(extra)
+        return result
+
+    @staticmethod
+    def _lease_ttl(value: Any) -> float:
+        ttl = _as_float(value)
+        if ttl is None:
+            return DEFAULT_LEASE_TTL_SEC
+        if ttl <= 0:
+            raise ShowCommandError("ttl_sec 必须大于 0", 400, "invalid")
+        return min(max(ttl, 0.1), MAX_LEASE_TTL_SEC)
+
+    async def _invoke_effect(self, executor: Optional[Callable], action: str,
+                             args: Dict[str, Any]) -> Dict[str, Any]:
+        if executor is None:
+            raise ShowCommandError("服务端动作执行器未配置", 503, "unavailable")
+        try:
+            outcome = executor(action, args)
+            if asyncio.iscoroutine(outcome) or hasattr(outcome, "__await__"):
+                outcome = await outcome
+        except ShowCommandError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise ShowCommandError(str(exc), 503, "unavailable") from exc
+        return outcome if isinstance(outcome, dict) else {}
+
+    @staticmethod
+    def _deliver_online(deliver: Any) -> bool:
+        if deliver is None:
+            return False
+        fn = getattr(deliver, "online", None)
+        if callable(fn):
+            try:
+                return bool(fn())
+            except Exception:  # noqa: BLE001
+                return False
+        return False
+
+    @staticmethod
+    async def _deliver_push(deliver: Any, state: Dict[str, Any]) -> bool:
+        if deliver is None:
+            return False
+        fn = getattr(deliver, "push_state", None)
+        if not callable(fn):
+            return False
+        try:
+            outcome = fn(state)
+            if asyncio.iscoroutine(outcome) or hasattr(outcome, "__await__"):
+                outcome = await outcome
+            return bool(outcome) if outcome is not None else True
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("[SHOW] push state failed: %s", exc)
+            return False
+
+    @staticmethod
+    async def _deliver_command(deliver: Any, action: str, args: Dict[str, Any],
+                               revision: int) -> Dict[str, Any]:
+        fn = getattr(deliver, "send_command", None)
+        if not callable(fn):
+            return {"stage_online": False, "delivered": False, "acked": False,
+                    "effect_ms": None, "error": None}
+        try:
+            outcome = fn(action, args, revision)
+            if asyncio.iscoroutine(outcome) or hasattr(outcome, "__await__"):
+                outcome = await outcome
+            return outcome if isinstance(outcome, dict) else {}
+        except Exception as exc:  # noqa: BLE001
+            return {"stage_online": False, "delivered": False, "acked": False,
+                    "effect_ms": None, "error": str(exc)}

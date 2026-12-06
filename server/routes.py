@@ -383,4 +383,20 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[EVENT] failed to register recap routes: %s", e)
 
+    # 远程编导台：舞台注册、状态聚合、播控中继与缩略图
+    try:
+        from server.control_routes import setup_control_routes
+        setup_control_routes(app)
+        logger.info("[CONTROL] director console enabled at /api/control/*")
+    except Exception as e:
+        logger.warning("[CONTROL] failed to register control routes: %s", e)
+
+    # Show Control Plane v1：权威 ShowState、租约、审计、Program/Preview
+    try:
+        from server.show_routes import setup_show_routes
+        setup_show_routes(app)
+        logger.info("[SHOW] show control enabled at /api/show/*")
+    except Exception as e:
+        logger.warning("[SHOW] failed to register show routes: %s", e)
+
     app.router.add_static('/', path='web')

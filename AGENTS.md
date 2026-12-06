@@ -64,6 +64,7 @@ ssh kuntai 'cat /root/kunyu-app/VERSION'
 - **LLM**：`MAGPIE_BASE_URL=http://127.0.0.1:18010/v1`、`HOST_LLM_MODEL=qwen35b`、`LLM_DISABLE_THINKING=1`。Magpie（141）从 150 不可达。qwen35b 上下文 8192，长会议需截断（代码已对主持问答截断 4000 字符）。
 - **数据位置**：`/root/kunyu-app/data/admin.db`；`data/avatars/a36` 软链到 `/root/musetalk-poc/code/data/avatars/a36`；纪要 `meeting_host/minutes`；KB `meeting_host/kb`。
 - **管理后台监控**：`manage.html#admin` 的运行监控含主机负载（CPU/内存/磁盘/网络/进程）、`npu-smi` 八卡状态、应用→渲染/TTS/ASR/LLM 五条链路探活、会议转写/话权/TTS/渲染与 WebRTC 观看链路；面板 3 秒刷新。接口 `GET /api/admin/metrics`；`host.html` 每 5 秒把浏览器侧 `getStats()` 摘要 POST 到 `/api/host/webrtc-stats`。主机负载依赖 `psutil`（已加入 requirements），NPU 依赖 `npu-smi`。
+- **远程编导台 / Show Control v1（2026-12-06）**：`/console.html` 为权威演出控制面（ShowState revision + 租约 + 幂等命令 + 审计 + Program/Preview/PANIC）；舞台 `/index.html` 自动探测 `/api/show/state` 并加载 `show-agent.js`，否则回退旧 `stage-control.js`。控制面不建立第二路 WebRTC；状态/审计落 `meeting_host/show/`。验收 `venv/bin/python tests/tools/show_control_gate.py`（0 FAIL；真实媒体/90 分钟彩排为 SKIP）。旧 `/api/control/*` 保留兼容，`?show_control=0` 可强制回退。细节见 `deploy/docs/SHOW-CONTROL-20261206.md`；v0 说明见 `DIRECTOR-CONSOLE-20261206.md`。
 - **本机 8010 启动**：`powershell -ExecutionPolicy Bypass -File scripts/start_windows.ps1 -AvatarId a36 -Port 8010`；若系统代理开启，确保 `NO_PROXY` 含 `192.168.41.150` 与内网网段（脚本已补）。
 
 ## 4. 验收命令
@@ -99,7 +100,7 @@ curl -sS http://127.0.0.1:8010/api/host/status
 ## 7. 一键部署包（Agent 入口）
 
 - **入口**：`deploy/agent/deploy.sh`；**契约**：`deploy/agent/contract.json`（Agent 只解析这个）。
-- **文档**：`deploy/docs/AGENT-DEPLOY.md`（一键步骤）、`RUNBOOK.md`（现网运维）、`MODEL-IMAGE-MANIFEST.md`（权重/镜像/端口）、`PITFALLS.md`（踩坑/证据/回滚）、`PORTABLE-BUNDLE.md`（另一台机器搬运/时间）、`NPU-PARTITION.md`（vNPU/共卡实测与限制）、`CAPACITY-PLAN.md`（4卡+KB/RAG/MinerU 规划）、`ASR-ACCURACY-LONGRUN.md`（收音准确率/长稳实测）、`HANDOFF-20261205.md`（未闭环风险/门禁缺口）、`HANDOFF-PERF-20261205.md`（性能基线/优化直测/未闭环风险）、`HANDOFF-20261205-ONECLICK-CAPTURE.md`（外挂采集一键/无感链路：端口/竞态/接管/自动开始/开机自启）、`EXPERIENCE-HANDOFF-20261205.md`（体验优化合并/踩坑）、`TODO-20261205.md`（未完成项）、`VOICE-LIBRARY-TODO-20261205.md`（音色库/主持音色遗留）、`TODO-CLOSEOUT-20261205.md`（统一收口）、`TODO-MASTER-20261205.md`（**唯一执行清单**：全部 TODO 去重/有效性分析/优先级）、`RELEASE-0.1.0-20261205.md`（初始版本发布说明/证据/已知限制）、`RELEASE-0.1.1-20261206.md`（补丁版本：文本保真/种子脚本/显示名）、`EXTERNAL-PATH-TUNNEL-20261205.md`（临时外网隧道/同源 TTS）、`GAPS.md`（未闭环项）。
+- **文档**：`deploy/docs/AGENT-DEPLOY.md`（一键步骤）、`RUNBOOK.md`（现网运维）、`MODEL-IMAGE-MANIFEST.md`（权重/镜像/端口）、`PITFALLS.md`（踩坑/证据/回滚）、`PORTABLE-BUNDLE.md`（另一台机器搬运/时间）、`NPU-PARTITION.md`（vNPU/共卡实测与限制）、`CAPACITY-PLAN.md`（4卡+KB/RAG/MinerU 规划）、`ASR-ACCURACY-LONGRUN.md`（收音准确率/长稳实测）、`HANDOFF-20261205.md`（未闭环风险/门禁缺口）、`HANDOFF-PERF-20261205.md`（性能基线/优化直测/未闭环风险）、`HANDOFF-20261205-ONECLICK-CAPTURE.md`（外挂采集一键/无感链路：端口/竞态/接管/自动开始/开机自启）、`EXPERIENCE-HANDOFF-20261205.md`（体验优化合并/踩坑）、`TODO-20261205.md`（未完成项）、`VOICE-LIBRARY-TODO-20261205.md`（音色库/主持音色遗留）、`TODO-CLOSEOUT-20261205.md`（统一收口）、`TODO-MASTER-20261205.md`（**唯一执行清单**：全部 TODO 去重/有效性分析/优先级）、`RELEASE-0.1.0-20261205.md`（初始版本发布说明/证据/已知限制）、`RELEASE-0.1.1-20261206.md`（补丁版本：文本保真/种子脚本/显示名）、`EXTERNAL-PATH-TUNNEL-20261205.md`（临时外网隧道/同源 TTS）、`DIRECTOR-CONSOLE-20261206.md`（v0 编导台/客屏/旧控制通道）、`SHOW-CONTROL-20261206.md`（**v1 权威演出控制面/租约/Preview-Take-Panic/验收**）、`GAPS.md`（未闭环项）。
 - **只读体检**（不改变现网）：
   ```bash
   ./deploy/agent/deploy.sh preflight --json

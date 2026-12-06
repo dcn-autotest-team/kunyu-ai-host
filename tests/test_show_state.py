@@ -1,0 +1,660 @@
+"""ShowState 权威状态机单元测试（纯内存/临时文件，不联网）。"""
+import asyncio
+import json
+import random
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from server.show_state import (
+    CAPTION_MODES,
+    MAX_COMMAND_ID,
+    MAX_PREV,
+    MAX_RESULTS,
+    SCENES,
+    ShowCommandError,
+    ShowState,
+)
+
+
+class FakeDeliver:
+    """最小 deliver 桩：记录 state 推送与 command，不碰网络。"""
+
+    def __init__(self, online=True, ack=True, push_delay=0.0):
+        self._online = online
+        self._ack = ack
+        self._push_delay = push_delay
+        self.pushed = []
+        self.commands = []
+
+    def online(self):
+        return self._online
+
+    async def push_state(self, state):
+        if self._push_delay:
+            await asyncio.sleep(self._push_delay)
+        self.pushed.append(state)
+        return True
+
+    async def send_command(self, action, args, revision):
+        self.commands.append({"action": action, "args": dict(args), "revision": revision})
+        if not self._ack:
+            return {"stage_online": True, "delivered": True, "acked": False,
+                    "effect_ms": 50, "error": "timeout"}
+        return {"stage_online": True, "delivered": True, "acked": True,
+                "effect_ms": 3, "error": None}
+
+
+class ShowStateTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmpdir = Path(self._tmp.name)
+        self.state = ShowState(state_path="", audit_path="")
+        self._seq = 0
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    async def _cmd(self, action, args=None, *, lease=None, revision=None,
+                   actor="director", cid=None, state=None, deliver=None,
+                   executor=None, now_ms=None, expect_error=None):
+        state = state or self.state
+        self._seq += 1
+        payload = {
+            "command_id": cid or ("c-%d-%d" % (id(state), self._seq)),
+            "action": action,
+            "actor": actor,
+            "args": args or {},
+        }
+        if lease is not None:
+            payload["lease_id"] = lease
+        if revision is not None:
+            payload["expected_revision"] = revision
+        if expect_error is not None:
+            with self.assertRaises(ShowCommandError) as caught:
+                await state.execute(payload, deliver=deliver, executor=executor,
+                                    now_ms=now_ms)
+            self.assertEqual(caught.exception.status, expect_error[0])
+            self.assertEqual(caught.exception.code, expect_error[1])
+            return None
+        return await state.execute(payload, deliver=deliver, executor=executor,
+                                   now_ms=now_ms)
+
+    async def _acquire(self, *, ttl=15, actor="director", now_ms=None,
+                       state=None) -> str:
+        result = await self._cmd("lease_acquire", {"ttl_sec": ttl}, actor=actor,
+                                 state=state, now_ms=now_ms)
+        return result["lease_id"]
+
+    # ─── 默认值与租约 ──────────────────────────────────────────────
+    async def test_defaults_lock_no_auto_media(self):
+        snap = self.state.snapshot()
+        self.assertEqual(snap["revision"], 0)
+        self.assertEqual(snap["mode"], "live")
+        self.assertEqual(snap["program"]["scene"], "avatar_live")
+        self.assertEqual(snap["program"]["prev"], [])
+        self.assertEqual(snap["preview"]["scene"], "avatar_live")
+        self.assertEqual(snap["avatar"]["desired"], "disconnected")
+        self.assertFalse(snap["audio"]["muted"])
+        self.assertTrue(snap["captions"]["visible"])
+        self.assertEqual(snap["captions"]["mode"], "all")
+        self.assertFalse(snap["display"]["bigscreen"])
+        self.assertIsNone(snap["lease"])
+        self.assertFalse(snap["stage"]["online"])
+        self.assertEqual(snap["preflight"]["status"], "NO-GO")
+
+    async def test_lease_required_acquire_renew_release(self):
+        await self._cmd("preview_set", {"scene": "qa_card", "data": {}},
+                        revision=0, expect_error=(403, "lease_required"))
+        lease = await self._acquire(ttl=5, now_ms=10_000)
+        snap = self.state.snapshot(now_ms=10_000)
+        self.assertEqual(snap["lease"]["id"], lease)
+        self.assertEqual(snap["lease"]["actor"], "director")
+
+        renewed = await self._cmd("lease_renew", {"ttl_sec": 30}, lease=lease,
+                                  now_ms=12_000)
+        self.assertEqual(renewed["lease_id"], lease)
+        self.assertGreater(
+            self.state.snapshot(now_ms=12_000)["lease"]["expires_at"], 12_000 + 29_000)
+
+        # 另一个 actor 不能抢租约
+        await self._cmd("lease_acquire", {"ttl_sec": 5}, actor="other",
+                        now_ms=13_000, expect_error=(409, "lease_held"))
+        # 释放后原 lease 立即失效
+        await self._cmd("lease_release", lease=lease, now_ms=14_000)
+        self.assertIsNone(self.state.snapshot(now_ms=14_000)["lease"])
+        await self._cmd("preview_set", {"scene": "qa_card", "data": {}},
+                        lease=lease, revision=0, now_ms=14_100,
+                        expect_error=(403, "lease_required"))
+        # 释放后可以重新申请
+        lease2 = await self._acquire(now_ms=15_000)
+        self.assertNotEqual(lease, lease2)
+
+    async def test_lease_expiry_blocks_and_can_reacquire(self):
+        lease = await self._acquire(ttl=1.0, now_ms=1_000)
+        # 过期前可用
+        await self._cmd("audio_set", {"muted": True}, lease=lease, revision=0,
+                        now_ms=1_500)
+        # 过期后续租/操作都 403
+        await self._cmd("lease_renew", {}, lease=lease, now_ms=2_100,
+                        expect_error=(403, "lease_required"))
+        await self._cmd("audio_set", {"muted": False}, lease=lease, revision=1,
+                        now_ms=2_100, expect_error=(403, "lease_required"))
+        self.assertIsNone(self.state.active_lease(now_ms=2_100))
+        self.assertEqual(self.state.snapshot(now_ms=2_100)["lease"]["id"], lease)
+        lease2 = await self._acquire(ttl=5, now_ms=2_200)
+        self.assertNotEqual(lease, lease2)
+
+    # ─── revision / 幂等 ───────────────────────────────────────────
+    async def test_idempotency_returns_first_result(self):
+        lease = await self._acquire()
+        first = await self._cmd("preview_set", {"scene": "qa_card",
+                                                "data": {"question": "Q?"}},
+                                lease=lease, revision=0, cid="fixed-id")
+        self.assertEqual(first["revision"], 1)
+        self.assertFalse(first["duplicate"])
+        # 即使 revision 已过期、lease 已释放，同 command_id 仍返回首次结果
+        await self._cmd("lease_release", lease=lease)
+        replay = await self._cmd("preview_set", {"scene": "qa_card",
+                                                 "data": {"question": "Q?"}},
+                                 lease=lease, revision=0, cid="fixed-id")
+        self.assertTrue(replay["duplicate"])
+        self.assertEqual(replay["revision"], 1)
+        self.assertEqual(self.state.snapshot()["revision"], 1)
+        self.assertEqual(replay["state"]["preview"]["scene"], "qa_card")
+
+    async def test_stale_revision_conflict_includes_state(self):
+        lease = await self._acquire()
+        await self._cmd("preview_set", {"scene": "qa_card", "data": {}},
+                        lease=lease, revision=0)
+        await self._cmd("take", lease=lease, revision=0,
+                        expect_error=(409, "conflict"))
+        # expect_error helper 已断言；这里检查当前 state 仍可读
+        snap = self.state.snapshot()
+        self.assertEqual(snap["revision"], 1)
+
+    async def test_missing_expected_revision(self):
+        lease = await self._acquire()
+        await self._cmd("take", lease=lease, revision=None,
+                        expect_error=(400, "invalid"))
+
+    async def test_command_id_validation(self):
+        with self.assertRaises(ShowCommandError) as caught:
+            await self.state.execute({"command_id": "", "action": "lease_acquire"})
+        self.assertEqual(caught.exception.status, 400)
+        with self.assertRaises(ShowCommandError):
+            await self.state.execute({"command_id": "x" * (MAX_COMMAND_ID + 1),
+                                      "action": "lease_acquire"})
+        with self.assertRaises(ShowCommandError):
+            await self.state.execute({"command_id": "ok", "action": "reboot"})
+
+    async def test_inflight_duplicate_coalesces(self):
+        lease = await self._acquire()
+        deliver = FakeDeliver(push_delay=0.05)
+        payload = {
+            "command_id": "same-id", "action": "preview_set",
+            "expected_revision": 0, "lease_id": lease, "actor": "director",
+            "args": {"scene": "qa_card", "data": {"question": "Q"}},
+        }
+        first, second = await asyncio.gather(
+            self.state.execute(payload, deliver=deliver),
+            self.state.execute(dict(payload), deliver=deliver),
+        )
+        self.assertEqual(self.state.snapshot()["revision"], 1)
+        self.assertFalse(first["duplicate"])
+        self.assertTrue(second["duplicate"])
+        self.assertEqual(len(deliver.pushed), 1)
+
+    # ─── Program / Preview / Take / Rollback / Panic ───────────────
+    async def test_take_rollback_stack(self):
+        lease = await self._acquire()
+        await self._cmd("preview_set", {"scene": "qa_card",
+                                        "data": {"question": "第一个问题"}},
+                        lease=lease, revision=0)
+        take1 = await self._cmd("take", lease=lease, revision=1)
+        self.assertEqual(take1["state"]["program"]["scene"], "qa_card")
+        self.assertEqual(len(take1["state"]["program"]["prev"]), 1)
+        self.assertEqual(take1["state"]["program"]["prev"][0]["scene"], "avatar_live")
+
+        await self._cmd("preview_set", {"scene": "lower_third",
+                                        "data": {"name": "嘉宾 A", "title": "教授"}},
+                        lease=lease, revision=2)
+        await self._cmd("take", lease=lease, revision=3)
+        self.assertEqual(self.state.snapshot()["program"]["scene"], "lower_third")
+        self.assertEqual(len(self.state.snapshot()["program"]["prev"]), 2)
+
+        rolled = await self._cmd("rollback", lease=lease, revision=4)
+        self.assertEqual(rolled["state"]["program"]["scene"], "qa_card")
+        self.assertEqual(rolled["state"]["program"]["data"]["question"], "第一个问题")
+        rolled2 = await self._cmd("rollback", lease=lease, revision=5)
+        self.assertEqual(rolled2["state"]["program"]["scene"], "avatar_live")
+        await self._cmd("rollback", lease=lease, revision=6,
+                        expect_error=(400, "invalid"))
+
+    async def test_program_set_requires_confirm_for_audience_cards(self):
+        lease = await self._acquire()
+        await self._cmd("program_set", {"scene": "qa_card",
+                                        "data": {"question": "Q"}},
+                        lease=lease, revision=0,
+                        expect_error=(400, "confirm_required"))
+        confirmed = await self._cmd("program_set", {"scene": "qa_card",
+                                                    "data": {"question": "Q"},
+                                                    "confirm": True},
+                                    lease=lease, revision=0)
+        self.assertEqual(confirmed["state"]["program"]["scene"], "qa_card")
+        # 安全场景直接切换
+        safe = await self._cmd("program_set", {"scene": "holding",
+                                               "data": {"title": "待机"}},
+                               lease=lease, revision=1)
+        self.assertEqual(safe["state"]["program"]["scene"], "holding")
+
+    async def test_panic_is_atomic_and_recover(self):
+        lease = await self._acquire()
+        await self._cmd("preview_set", {"scene": "qa_card", "data": {"question": "Q"}},
+                        lease=lease, revision=0)
+        await self._cmd("take", lease=lease, revision=1)
+        await self._cmd("display_set", {"bigscreen": True}, lease=lease, revision=2)
+        before = self.state.snapshot()
+        panic = await self._cmd("panic", {"title": "技术调整", "text": "请稍候"},
+                                lease=lease, revision=3)
+        self.assertEqual(panic["revision"], 4)
+        self.assertEqual(panic["state"]["program"]["scene"], "holding")
+        self.assertEqual(panic["state"]["program"]["data"]["title"], "技术调整")
+        self.assertEqual(panic["state"]["program"]["data"]["text"], "请稍候")
+        self.assertTrue(panic["state"]["audio"]["muted"])
+        self.assertFalse(panic["state"]["captions"]["visible"])
+        # panic 不改变大屏状态，也不停止媒体（desired 保持默认）
+        self.assertTrue(panic["state"]["display"]["bigscreen"])
+        self.assertEqual(panic["state"]["avatar"]["desired"], "disconnected")
+
+        recover = await self._cmd("recover", lease=lease, revision=4)
+        self.assertEqual(recover["state"]["program"]["scene"], "avatar_live")
+        self.assertFalse(recover["state"]["audio"]["muted"])
+        self.assertTrue(recover["state"]["captions"]["visible"])
+        self.assertEqual(recover["revision"], 5)
+        self.assertGreaterEqual(len(recover["state"]["program"]["prev"]),
+                                len(before["program"]["prev"]))
+
+    async def test_panic_default_copy(self):
+        lease = await self._acquire()
+        panic = await self._cmd("panic", lease=lease, revision=0)
+        self.assertEqual(panic["state"]["program"]["scene"], "holding")
+        self.assertTrue(panic["state"]["program"]["data"]["title"])
+        self.assertTrue(panic["state"]["program"]["data"]["text"])
+
+    # ─── captions / audio / display / avatar ──────────────────────
+    async def test_captions_audio_display_and_avatar_commands(self):
+        lease = await self._acquire()
+        r = await self._cmd("captions_set", {"visible": False, "mode": "host_only"},
+                            lease=lease, revision=0)
+        self.assertFalse(r["state"]["captions"]["visible"])
+        self.assertEqual(r["state"]["captions"]["mode"], "host_only")
+        await self._cmd("captions_set", {"mode": "off"}, lease=lease, revision=1)
+        await self._cmd("audio_set", {"muted": True}, lease=lease, revision=2)
+        self.assertTrue(self.state.snapshot()["audio"]["muted"])
+        await self._cmd("display_set", {"bigscreen": True}, lease=lease, revision=3)
+        self.assertTrue(self.state.snapshot()["display"]["bigscreen"])
+
+        await self._cmd("avatar_start", lease=lease, revision=4)
+        self.assertEqual(self.state.snapshot()["avatar"]["desired"], "connected")
+        await self._cmd("avatar_stop", lease=lease, revision=5)
+        self.assertEqual(self.state.snapshot()["avatar"]["desired"], "disconnected")
+        await self._cmd("avatar_reconnect", lease=lease, revision=6)
+        self.assertEqual(self.state.snapshot()["avatar"]["desired"], "connected")
+        await self._cmd("record_start", lease=lease, revision=7)
+        self.assertTrue(self.state.snapshot()["avatar"]["recording"])
+        await self._cmd("record_stop", lease=lease, revision=8)
+        self.assertFalse(self.state.snapshot()["avatar"]["recording"])
+        await self._cmd("captions_clear", lease=lease, revision=9)
+
+    async def test_validation_errors(self):
+        lease = await self._acquire()
+        await self._cmd("preview_set", {"scene": "unknown", "data": {}},
+                        lease=lease, revision=0, expect_error=(400, "invalid"))
+        await self._cmd("preview_set", {"scene": "qa_card", "data": []},
+                        lease=lease, revision=0, expect_error=(400, "invalid"))
+        await self._cmd("captions_set", {"mode": "nope"}, lease=lease, revision=0,
+                        expect_error=(400, "invalid"))
+        await self._cmd("audio_set", {"muted": "yes"}, lease=lease, revision=0,
+                        expect_error=(400, "invalid"))
+        await self._cmd("say_text", {"text": ""}, lease=lease, revision=0,
+                        expect_error=(400, "invalid"))
+        await self._cmd("say_text", {"text": "hi", "type": "bad"}, lease=lease,
+                        revision=0, expect_error=(400, "invalid"))
+
+    # ─── 舞台下发 / 降级 ──────────────────────────────────────────
+    async def test_stage_offline_program_action_degrades_but_advances(self):
+        lease = await self._acquire()
+        r = await self._cmd("program_set", {"scene": "holding", "data": {}},
+                            lease=lease, revision=0)
+        self.assertEqual(r["revision"], 1)
+        self.assertTrue(r["degraded"])
+        self.assertFalse(r["ack"]["stage_online"])
+        self.assertFalse(r["ack"]["delivered"])
+
+    async def test_fake_stage_state_push_and_command_ack(self):
+        lease = await self._acquire()
+        deliver = FakeDeliver(online=True, ack=True)
+        r = await self._cmd("preview_set", {"scene": "qa_card", "data": {"question": "Q"}},
+                            lease=lease, revision=0, deliver=deliver)
+        self.assertEqual(len(deliver.pushed), 1)
+        self.assertEqual(deliver.pushed[0]["revision"], 1)
+        self.assertFalse(r["degraded"])
+        self.assertTrue(r["ack"]["delivered"])
+        self.assertTrue(r["ack"]["acked"])
+
+        r2 = await self._cmd("avatar_start", lease=lease, revision=1, deliver=deliver)
+        self.assertEqual(deliver.commands[-1]["action"], "avatar_start")
+        self.assertEqual(deliver.commands[-1]["revision"], 2)
+        self.assertEqual(len(deliver.pushed), 2)
+        self.assertFalse(r2["degraded"])
+        self.assertTrue(r2["ack"]["acked"])
+
+    async def test_stage_ack_timeout_degrades_without_rollback(self):
+        lease = await self._acquire()
+        deliver = FakeDeliver(online=True, ack=False)
+        r = await self._cmd("record_start", lease=lease, revision=0, deliver=deliver)
+        self.assertEqual(r["revision"], 1)
+        self.assertTrue(r["degraded"])
+        self.assertTrue(r["ack"]["delivered"])
+        self.assertFalse(r["ack"]["acked"])
+        self.assertTrue(self.state.snapshot()["avatar"]["recording"])
+
+    # ─── 审计 / 持久化 / 舞台上报 ─────────────────────────────────
+    async def test_audit_jsonl_and_items(self):
+        audit = self.tmpdir / "audit.jsonl"
+        self.state = ShowState(state_path="", audit_path=str(audit))
+        lease = await self._acquire()
+        await self._cmd("audio_set", {"muted": True}, lease=lease, revision=0)
+        await self._cmd("preview_set", {"scene": "bad", "data": {}}, lease=lease,
+                        revision=1, expect_error=(400, "invalid"))
+        lines = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
+        self.assertGreaterEqual(len(lines), 3)
+        actions = [item["action"] for item in lines]
+        self.assertIn("lease_acquire", actions)
+        self.assertIn("audio_set", actions)
+        self.assertIn("preview_set", actions)
+        self.assertEqual(lines[-1]["status"], "error")
+        self.assertEqual(lines[-1]["code"], "invalid")
+        items = self.state.audit_items(limit=2)
+        self.assertEqual(len(items), 2)
+        self.assertEqual(items[0]["ts"] >= items[1]["ts"], True)
+
+    async def test_persistence_round_trip(self):
+        state_path = self.tmpdir / "state.json"
+        audit_path = self.tmpdir / "audit.jsonl"
+        state = ShowState(state_path=str(state_path), audit_path=str(audit_path))
+        lease = await self._acquire(state=state)
+        await self._cmd("preview_set", {"scene": "qa_card",
+                                        "data": {"question": "重启后还在吗"}},
+                        lease=lease, revision=0, state=state)
+        await self._cmd("take", lease=lease, revision=1, state=state)
+        await self._cmd("avatar_start", lease=lease, revision=2, state=state)
+        await self._cmd("audio_set", {"muted": True}, lease=lease, revision=3, state=state)
+        await self._cmd("captions_set", {"visible": False, "mode": "off"},
+                        lease=lease, revision=4, state=state)
+        await self._cmd("display_set", {"bigscreen": True}, lease=lease, revision=5,
+                        state=state)
+        before = state.snapshot()
+        self.assertTrue(state_path.exists())
+        raw = json.loads(state_path.read_text(encoding="utf-8"))
+        self.assertEqual(raw["revision"], before["revision"])
+
+        restarted = ShowState(state_path=str(state_path), audit_path=str(audit_path))
+        after = restarted.snapshot()
+        self.assertEqual(after["revision"], before["revision"])
+        self.assertEqual(after["program"]["scene"], "qa_card")
+        self.assertEqual(after["program"]["data"]["question"], "重启后还在吗")
+        self.assertEqual(len(after["program"]["prev"]), len(before["program"]["prev"]))
+        self.assertEqual(after["audio"]["muted"], True)
+        self.assertEqual(after["captions"]["visible"], False)
+        self.assertEqual(after["captions"]["mode"], "off")
+        self.assertEqual(after["display"]["bigscreen"], True)
+        # 媒体意图不跨重启：重启后必须回到 disconnected，避免自动拉起 WebRTC
+        self.assertEqual(after["avatar"]["desired"], "disconnected")
+        # 租约必须清空，旧 lease_id 不能继续用
+        self.assertIsNone(after["lease"])
+        await self._cmd("take", lease=lease, revision=after["revision"],
+                        state=restarted, expect_error=(403, "lease_required"))
+        # 重新申请租约后，用恢复的 revision 继续
+        lease2 = await self._acquire(state=restarted)
+        rolled = await self._cmd("rollback", lease=lease2,
+                                 revision=after["revision"], state=restarted)
+        self.assertEqual(rolled["revision"], after["revision"] + 1)
+        self.assertEqual(rolled["state"]["program"]["scene"], "avatar_live")
+
+    async def test_persistence_limits_and_corrupt_file(self):
+        state_path = self.tmpdir / "state.json"
+        state_path.write_text("{not json", encoding="utf-8")
+        state = ShowState(state_path=str(state_path), audit_path="")
+        self.assertEqual(state.snapshot()["revision"], 0)  # 坏文件不阻塞启动
+        lease = await self._acquire(state=state)
+        await self._cmd("preview_set", {"scene": "qa_card", "data": {}},
+                        lease=lease, revision=0, state=state)
+        raw = json.loads(state_path.read_text(encoding="utf-8"))
+        self.assertEqual(raw["revision"], 1)
+        self.assertEqual(raw["preview"]["scene"], "qa_card")
+        self.assertNotIn("lease", raw)
+        # 幂等结果只在内存，重启后同一 command_id 视为新命令（已知边界）
+        await self._cmd("audio_set", {"muted": True}, lease=lease, revision=1,
+                        state=state, cid="mem-only")
+        restarted = ShowState(state_path=str(state_path), audit_path="")
+        lease2 = await self._acquire(state=restarted)
+        restarted_rev = restarted.snapshot()["revision"]
+        again = await self._cmd("audio_set", {"muted": True}, lease=lease2,
+                                revision=restarted_rev, state=restarted, cid="mem-only")
+        self.assertFalse(again["duplicate"])
+        self.assertEqual(again["revision"], restarted_rev + 1)
+
+    async def test_stage_status_and_frame_and_preflight(self):
+        now = 1796550000000
+        self.state.update_stage_hello({"page": "index.html", "sessionid": "sid-stage",
+                                       "conn": "idle", "viewport": {"width": 1920}},
+                                      page="index", now_ms=now)
+        self.assertTrue(self.state.stage_online(now))
+        self.assertEqual(self.state.stage_session_id(), "sid-stage")
+        self.assertEqual(self.state.snapshot(now)["stage"]["page"], "index.html")
+
+        self.state.update_stage_status({"sessionid": "sid-stage", "conn": "connected",
+                                        "speaking": True, "recording": False,
+                                        "video": {"width": 1080, "height": 1920,
+                                                  "decoded_frames": 12,
+                                                  "dropped_frames": 1,
+                                                  "last_frame_age_ms": 40,
+                                                  "stalled": False},
+                                        "applied_revision": 3}, now_ms=now + 100)
+        snap = self.state.snapshot(now + 100)
+        self.assertEqual(snap["avatar"]["conn"], "connected")
+        self.assertTrue(snap["avatar"]["speaking"])
+        self.assertEqual(snap["avatar"]["video"]["frames"], 12)
+        self.assertEqual(snap["stage"]["applied_revision"], 3)
+
+        raw = b"\xff\xd8\xff\xe0" + b"fake" * 40
+        import base64
+        ok = self.state.set_frame({"jpeg": base64.b64encode(raw).decode("ascii"),
+                                   "w": 480, "h": 270, "ts": now + 50}, now_ms=now + 100)
+        self.assertTrue(ok)
+        frame = self.state.frame()
+        self.assertEqual(frame[0], raw)
+        self.assertEqual(frame[2], (480, 270))
+        snap = self.state.snapshot(now + 100)
+        self.assertTrue(snap["stage"]["frame"]["available"])
+        self.assertLess(snap["stage"]["frame"]["age_sec"], 1)
+
+        self.state.update_meeting({"running": True, "state": "live",
+                                   "item_title": "开场"})
+        preflight = self.state.preflight(now + 100)
+        ids = {item["id"]: item["ok"] for item in preflight["checks"]}
+        self.assertTrue(ids["stage"])
+        self.assertTrue(ids["avatar"])
+        self.assertTrue(ids["frame"])
+        self.assertEqual(preflight["status"], "GO")
+
+        self.state.set_stage_online(False, now_ms=now + 200)
+        self.assertFalse(self.state.stage_online(now + 200))
+        # 控制面断开（热回滚）不改变已连接的媒体状态
+        self.assertEqual(self.state.snapshot(now + 200)["avatar"]["conn"], "connected")
+        self.assertEqual(self.state.preflight(now + 200)["status"], "NO-GO")
+
+    async def test_caption_dedupe_and_clear(self):
+        now = 1_000_000
+        self.state.add_caption({"speaker": "鲲语", "text": "大家好", "t": now, "final": True})
+        self.state.add_caption({"speaker": "鲲语", "text": "大家好", "t": now + 1000,
+                                "final": True})
+        self.assertEqual(len(self.state.recent_captions()), 1)
+        self.state.add_caption({"speaker": "鲲语", "text": "第二句", "t": now + 6000})
+        self.assertEqual(len(self.state.recent_captions()), 2)
+        lease = await self._acquire()
+        await self._cmd("captions_clear", lease=lease, revision=0)
+        self.assertEqual(self.state.recent_captions(), [])
+
+    # ─── 10,000 条随机命令序列 + 不变量 ────────────────────────────
+    async def test_10000_random_commands_invariants(self):
+        rng = random.Random(20261206)
+        state = ShowState(state_path="", audit_path="")
+        lease = None
+        revision = 0
+        last_cid = None
+        successes = 0
+        duplicates = 0
+        errors = 0
+        ids = []
+        base = 1796550000000
+
+        def assert_invariants(where):
+            snap = state.snapshot(base)
+            self.assertIsInstance(snap["revision"], int)
+            self.assertGreaterEqual(snap["revision"], revision,
+                                    "revision moved backwards at %s" % where)
+            self.assertIn(snap["program"]["scene"], SCENES, where)
+            self.assertIsInstance(snap["program"]["data"], dict)
+            self.assertLessEqual(len(snap["program"]["prev"]), MAX_PREV)
+            for entry in snap["program"]["prev"]:
+                self.assertIn(entry["scene"], SCENES, where)
+            self.assertIn(snap["preview"]["scene"], SCENES, where)
+            self.assertIsInstance(snap["captions"]["visible"], bool)
+            self.assertIn(snap["captions"]["mode"], CAPTION_MODES)
+            self.assertIsInstance(snap["audio"]["muted"], bool)
+            self.assertIsInstance(snap["display"]["bigscreen"], bool)
+            self.assertIn(snap["avatar"]["desired"], ("connected", "disconnected"))
+            if snap["lease"] is not None:
+                self.assertGreater(snap["lease"]["expires_at"],
+                                   snap["lease"]["heartbeat_at"] - 1, where)
+            self.assertLessEqual(len(state._results), MAX_RESULTS)
+
+        program_scenes = ["holding", "emergency_line", "blackout", "qa_card",
+                          "lower_third", "avatar_live"]
+        mutations = ["preview_set", "take", "program_set", "rollback", "panic",
+                     "recover", "captions_set", "audio_set", "display_set",
+                     "avatar_start", "avatar_stop", "avatar_reconnect",
+                     "record_start", "record_stop", "captions_clear",
+                     "say_text", "interrupt", "lease_renew", "lease_release",
+                     "lease_acquire"]
+
+        for i in range(10000):
+            action = rng.choice(mutations)
+            args = {}
+            # 租约可能已过期/释放：先对齐到当前有效租约，再决定是否重新申请。
+            active = state.active_lease(base + i * 10)
+            if active is not None:
+                lease = active["id"]
+            if action == "preview_set":
+                args = {"scene": rng.choice(program_scenes),
+                        "data": {"question": "q%d" % i, "name": "n%d" % i}}
+            elif action == "program_set":
+                args = {"scene": rng.choice(program_scenes), "confirm": True}
+            elif action == "panic":
+                args = {"title": "T%d" % i, "text": "S%d" % i}
+            elif action == "captions_set":
+                args = {"visible": rng.choice([True, False]),
+                        "mode": rng.choice(list(CAPTION_MODES))}
+            elif action == "audio_set":
+                args = {"muted": rng.choice([True, False])}
+            elif action == "display_set":
+                args = {"bigscreen": rng.choice([True, False])}
+            elif action == "say_text":
+                args = {"text": "台词 %d" % i, "type": rng.choice(["echo", "chat"])}
+            elif action == "lease_acquire":
+                args = {"ttl_sec": rng.choice([0.1, 1, 5, 15])}
+            elif action == "lease_renew":
+                args = {"ttl_sec": rng.choice([1, 5, 15])}
+
+            # 5% 复用上一条 command_id 验证幂等；其余用新 id
+            if last_cid is not None and rng.random() < 0.05:
+                cid = last_cid
+            else:
+                cid = "r-%05d-%s" % (i, uuid_hex(rng))
+                last_cid = cid
+                ids.append(cid)
+            if len(ids) > 600:
+                del ids[:100]
+
+            payload = {"command_id": cid, "action": action, "actor": "rand",
+                       "args": args}
+            if action not in ("lease_acquire", "lease_renew", "lease_release"):
+                payload["expected_revision"] = revision
+                if lease is None:
+                    # 随机动作没有租约时先申请一个
+                    try:
+                        acquired = await state.execute({
+                            "command_id": "r-lease-%d" % i,
+                            "action": "lease_acquire", "actor": "rand",
+                            "args": {"ttl_sec": 15},
+                        }, now_ms=base + i * 10)
+                        lease = acquired["lease_id"]
+                    except ShowCommandError:
+                        lease = None
+                payload["lease_id"] = lease
+
+            prev_revision = state.snapshot(base + i * 10)["revision"]
+            try:
+                result = await state.execute(payload, now_ms=base + i * 10,
+                                             executor=lambda a, x: {"sessionid": "s"})
+            except ShowCommandError as exc:
+                errors += 1
+                self.assertIn(exc.status, (400, 403, 409), "unexpected status")
+                revision = state.snapshot(base + i * 10)["revision"]
+                if exc.code == "lease_required":
+                    active = state.active_lease(base + i * 10)
+                    lease = active["id"] if active else None
+                assert_invariants("error-i=%d action=%s" % (i, action))
+                continue
+
+            current = state.snapshot(base + i * 10)["revision"]
+            if action == "lease_acquire":
+                lease = result.get("lease_id") or lease
+            if result.get("duplicate"):
+                duplicates += 1
+                self.assertEqual(current, prev_revision,
+                                 "duplicate must not bump revision")
+            else:
+                successes += 1
+                if action not in ("lease_acquire", "lease_renew", "lease_release",
+                                  "say_text", "interrupt"):
+                    self.assertEqual(current, prev_revision + 1,
+                                     "mutating action should bump exactly once")
+                else:
+                    self.assertEqual(current, prev_revision,
+                                     "non-mutating action must not bump")
+            for key in ("revision", "state", "duplicate", "degraded", "ack"):
+                self.assertIn(key, result)
+            self.assertEqual(result["revision"], result["state"]["revision"])
+            revision = current
+            assert_invariants("ok-i=%d action=%s" % (i, action))
+
+        # 0 不变量违反由 assert_invariants 保证；这里只做总量核对
+        self.assertEqual(successes + duplicates + errors, 10000)
+        self.assertGreater(successes, 5000)
+
+
+def uuid_hex(rng):
+    return "".join(rng.choice("0123456789abcdef") for _ in range(8))
+
+
+if __name__ == "__main__":
+    unittest.main()

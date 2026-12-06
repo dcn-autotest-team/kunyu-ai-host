@@ -1,0 +1,1650 @@
+/*
+ * 舞台页 ↔ Show Control Plane v1 代理（index.html 专用）
+ *
+ * 职责（与 deploy/docs/SHOW-CONTROL-CONTRACT-20261206.md 对齐）：
+ * 1. 连接 /api/show/ws?role=stage&page=index，上报 hello/status；
+ * 2. 接收全量 state，按 revision 去重并应用 Program/字幕/静音/大屏/数字人状态；
+ * 3. 执行舞台本地命令（数字人启停、录像、清字幕、大屏、静音）并回 ack；
+ * 4. 5fps 推预览帧；编导台监看时把节目音频降采样成 16k mono PCM 推回；
+ * 5. 控制面断开时提供 Esc 本地兜底和 Ctrl+Alt+K 热回滚，不影响媒体会话。
+ *
+ * 与 stage-control.js 的区别：本文件只对接 Show Control Plane，不修改
+ * index.html，也不接管 WebRTC/媒体生命周期；缺失的节目覆盖层会按需创建。
+ */
+(function () {
+    'use strict';
+
+    const VERSION = '1.0.0';
+    if (window.ShowAgent && window.ShowAgent.__showAgent === true) return;
+
+    const LS_TOKEN = 'kunyu_control_token_v1';
+    const params = new URLSearchParams(location.search);
+    let token = params.get('control_token') || params.get('token') || params.get('show_token') || '';
+    if (token) {
+        try { localStorage.setItem(LS_TOKEN, token); } catch (e) { /* 隐私模式 */ }
+    } else {
+        try { token = localStorage.getItem(LS_TOKEN) || ''; } catch (e) { /* ignore */ }
+    }
+
+    const st = {
+        ws: null,
+        stopped: false,
+        retry: 0,
+        retryTimer: null,
+        syncFallbackTimer: null,
+        statusTimer: null,
+        frameTimer: null,
+        canvas: null,
+        frameSeq: 0,
+        audioSeq: 0,
+
+        state: null,
+        lastAppliedRevision: null,
+        hasApplied: false,
+        programScene: 'avatar_live',
+
+        captionMode: 'all',
+        captionVisible: true,
+        speaking: false,
+        lastCaptionText: '',
+        lastCaptionAt: 0,
+        captionHideTimer: null,
+
+        monitorActive: false,
+        audioMuted: false,
+        displayBigscreen: false,
+
+        audioTap: null,
+        audioTapAttempted: false,
+        audioPending: null,
+        audioError: null,
+
+        avatarActionAt: 0,
+        lastDesired: null,
+        avatarReconnectTimer: null,
+
+        captionObserver: null,
+        captionObserverTimer: null,
+
+        stateRequestPending: false,
+        pollTimer: null,
+        pollInFlight: false,
+        pollForceOnce: false,
+        toastTimer: null,
+    };
+
+    // ─── 基础工具 ─────────────────────────────────────────────
+    function nowMs() {
+        try { return performance.now(); } catch (e) { return Date.now(); }
+    }
+
+    function shortError(e) {
+        const text = (e && e.message) || String(e || '未知错误');
+        return text.slice(0, 220);
+    }
+
+    function pageFn(name) {
+        try {
+            const fn = window[name];
+            return typeof fn === 'function' ? fn : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function readConnState() {
+        try {
+            if (typeof connState !== 'undefined' && connState && connState !== 'idle') {
+                return String(connState);
+            }
+        } catch (e) { /* TDZ 或未声明 */ }
+        try {
+            if (window.connState) return String(window.connState);
+        } catch (e) { /* ignore */ }
+        try {
+            if (typeof connState !== 'undefined') return String(connState);
+        } catch (e) { /* ignore */ }
+        return 'idle';
+    }
+
+    function readSessionId() {
+        try {
+            if (typeof sessionid !== 'undefined' && sessionid) return String(sessionid);
+        } catch (e) { /* ignore */ }
+        try {
+            if (window.sessionid) return String(window.sessionid);
+        } catch (e) { /* ignore */ }
+        return null;
+    }
+
+    function readRecording() {
+        try {
+            if (typeof recording !== 'undefined') return !!recording;
+        } catch (e) { /* ignore */ }
+        try {
+            if (typeof window.recording !== 'undefined') return !!window.recording;
+        } catch (e) { /* ignore */ }
+        return !!(st.state && st.state.avatar && st.state.avatar.recording);
+    }
+
+    function readLastFrameAt() {
+        try {
+            if (typeof lastVideoFrameAt !== 'undefined' && lastVideoFrameAt) {
+                return Number(lastVideoFrameAt) || 0;
+            }
+        } catch (e) { /* ignore */ }
+        try {
+            return Number(window.lastVideoFrameAt) || 0;
+        } catch (e) {
+            return 0;
+        }
+    }
+
+    function viewportInfo() {
+        return {
+            width: Math.max(0, Number(window.innerWidth) || 0),
+            height: Math.max(0, Number(window.innerHeight) || 0),
+            dpr: Number(window.devicePixelRatio) || 1,
+            visible: document.visibilityState !== 'hidden',
+        };
+    }
+
+    function videoStats() {
+        const video = document.getElementById('video');
+        let width = 0;
+        let height = 0;
+        let ready = 0;
+        let paused = true;
+        let frames = 0;
+        let dropped = 0;
+        if (video) {
+            width = Number(video.videoWidth) || 0;
+            height = Number(video.videoHeight) || 0;
+            ready = Number(video.readyState) || 0;
+            paused = !!video.paused;
+            try {
+                if (typeof video.getVideoPlaybackQuality === 'function') {
+                    const q = video.getVideoPlaybackQuality();
+                    frames = Number(q.totalVideoFrames) || 0;
+                    dropped = Number(q.droppedVideoFrames) || 0;
+                } else {
+                    frames = Number(video.webkitDecodedFrameCount) || 0;
+                    dropped = Number(video.webkitDroppedFrameCount) || 0;
+                }
+            } catch (e) { /* ignore */ }
+        }
+        const lastFrame = readLastFrameAt();
+        const age = lastFrame ? Math.max(0, Math.round(Date.now() - lastFrame)) : null;
+        const conn = readConnState();
+        return {
+            width: width,
+            height: height,
+            frames: frames,
+            dropped: dropped,
+            last_frame_age_ms: age,
+            ready_state: ready,
+            paused: paused,
+            stalled: conn === 'connected' && age !== null && age > 6000,
+        };
+    }
+
+    function statusPayload() {
+        const conn = readConnState();
+        const revision = Number.isFinite(st.lastAppliedRevision) ? st.lastAppliedRevision : 0;
+        return {
+            page: 'index.html',
+            title: document.title || '',
+            ts: Date.now(),
+            sessionid: readSessionId(),
+            conn: conn,
+            recording: readRecording(),
+            speaking: !!st.speaking,
+            video: videoStats(),
+            applied_revision: revision,
+            program_scene: st.programScene,
+            monitor_active: !!st.monitorActive,
+            audio_monitor_error: st.audioError || null,
+            captions_visible: !!st.captionVisible && st.captionMode !== 'off',
+            captions_mode: st.captionMode,
+            muted: !!st.audioMuted,
+            bigscreen: !!st.displayBigscreen,
+            transport: (st.ws && st.ws.readyState === WebSocket.OPEN)
+                ? 'ws'
+                : (st.pollTimer ? 'poll' : 'off'),
+            viewport: viewportInfo(),
+            url: location.pathname,
+        };
+    }
+
+    function helloPayload() {
+        return {
+            page: 'index.html',
+            title: document.title || '',
+            ts: Date.now(),
+            sessionid: readSessionId(),
+            conn: readConnState(),
+            viewport: viewportInfo(),
+        };
+    }
+
+    function wsUrl() {
+        const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+        let url = proto + location.host + '/api/show/ws?role=stage&page=index';
+        if (token) url += '&token=' + encodeURIComponent(token);
+        return url;
+    }
+
+    function send(payload, maxBuffered) {
+        const ws = st.ws;
+        if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+        if (typeof maxBuffered === 'number' && ws.bufferedAmount > maxBuffered) return false;
+        try {
+            ws.send(JSON.stringify(payload));
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function statusNow() {
+        return send({type: 'status', data: statusPayload()});
+    }
+
+    // ─── 用户可见提示 ─────────────────────────────────────────
+    function showFallbackToast(text) {
+        try {
+            if (!document.body) return;
+            let el = document.getElementById('showAgentToast');
+            if (!el) {
+                el = document.createElement('div');
+                el.id = 'showAgentToast';
+                el.style.position = 'fixed';
+                el.style.top = '16px';
+                el.style.left = '50%';
+                el.style.transform = 'translateX(-50%)';
+                el.style.zIndex = '4000';
+                el.style.maxWidth = '86vw';
+                el.style.padding = '9px 14px';
+                el.style.borderRadius = '9px';
+                el.style.background = 'rgba(24,24,27,.94)';
+                el.style.color = '#FFFFFF';
+                el.style.font = '13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif';
+                el.style.boxShadow = '0 12px 30px rgba(0,0,0,.35)';
+                el.style.pointerEvents = 'none';
+                document.body.appendChild(el);
+            }
+            el.textContent = text;
+            el.style.display = 'block';
+            clearTimeout(st.toastTimer);
+            st.toastTimer = setTimeout(function () {
+                const node = document.getElementById('showAgentToast');
+                if (node) node.style.display = 'none';
+            }, 5200);
+        } catch (e) { /* 提示失败不影响控制面 */ }
+    }
+
+    function notice(text) {
+        const msg = String(text || '').slice(0, 300);
+        try {
+            const el = document.getElementById('monitorNotice');
+            const fn = pageFn('flashMonitorNotice');
+            if (fn && el) {
+                fn(msg);
+                return;
+            }
+        } catch (e) { /* ignore */ }
+        console.warn('[ShowAgent]', msg);
+        showFallbackToast(msg);
+    }
+
+    // ─── 节目覆盖层（缺失时动态创建）──────────────────────────
+    const DYNAMIC_FLAG = '__showAgentDynamic';
+
+    function applyStyle(el, styles) {
+        if (!el || !styles) return;
+        Object.keys(styles).forEach(function (key) {
+            try { el.style[key] = styles[key]; } catch (e) { /* ignore */ }
+        });
+    }
+
+    function ensureRoot(id, className, display, styles) {
+        let el = document.getElementById(id);
+        if (el) return el;
+        el = document.createElement('div');
+        el.id = id;
+        if (className) el.className = className;
+        el[DYNAMIC_FLAG] = true;
+        el.__showAgentDisplay = display || 'flex';
+        el.style.display = 'none';
+        applyStyle(el, styles);
+        document.body.appendChild(el);
+        return el;
+    }
+
+    function ensureChild(id, parent, tag, className, text, styles) {
+        let el = document.getElementById(id);
+        if (el) return el;
+        el = document.createElement(tag || 'div');
+        el.id = id;
+        if (className) el.className = className;
+        if (text) el.textContent = text;
+        applyStyle(el, styles);
+        if (parent) parent.appendChild(el);
+        return el;
+    }
+
+    function ensureOverlays() {
+        if (!document.body) return;
+
+        // 客屏待机 / holding / emergency_line 共用一块品牌待机层
+        const standby = ensureRoot('guestStandby', 'guest-standby', 'flex', {
+            position: 'fixed',
+            top: '0',
+            right: '0',
+            bottom: '0',
+            left: '0',
+            zIndex: '2000',
+            display: 'none',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexDirection: 'column',
+            textAlign: 'center',
+            boxSizing: 'border-box',
+            padding: '6vw',
+            color: '#FFFFFF',
+            gap: 'clamp(12px, 1.6vw, 22px)',
+            background: 'radial-gradient(ellipse at 50% 30%, rgba(215,0,27,.16), transparent 58%), radial-gradient(ellipse at 50% 120%, #1A1B20 0%, #050506 66%)',
+        });
+        ensureChild('guestStandbyTitle', standby, 'div', 'guest-standby-title', '请稍候', {
+            fontSize: 'clamp(24px, 3.6vw, 64px)',
+            fontWeight: '700',
+            lineHeight: '1.2',
+            margin: '0',
+        });
+        ensureChild('guestStandbyText', standby, 'div', 'guest-standby-text', '大会即将开始，感谢您的等待', {
+            fontSize: 'clamp(14px, 1.6vw, 24px)',
+            color: '#D4D4D8',
+            margin: '0',
+        });
+        if (standby[DYNAMIC_FLAG] || !standby.querySelector('.guest-standby-brand')) {
+            ensureChild('guestStandbyBrand', standby, 'div', 'guest-standby-brand', '神州鲲泰 · 智算神州 鲲泰领航', {
+                position: 'absolute',
+                bottom: 'clamp(18px, 3vh, 42px)',
+                left: '0',
+                right: '0',
+                fontSize: 'clamp(9px, .9vw, 14px)',
+                letterSpacing: '.24em',
+                color: '#71717A',
+            });
+        }
+
+        // 黑场
+        const blackout = ensureRoot('showBlackout', 'show-overlay show-blackout', 'flex', {
+            position: 'fixed',
+            top: '0',
+            right: '0',
+            bottom: '0',
+            left: '0',
+            zIndex: '1900',
+            display: 'none',
+            background: '#000000',
+        });
+        ensureChild('showBlackoutNote', blackout, 'span', '', '', {
+            position: 'absolute',
+            bottom: '12px',
+            fontSize: '10px',
+            color: '#1A1A1A',
+            pointerEvents: 'none',
+        });
+
+        // 观众问题卡
+        const qa = ensureRoot('showQaCard', 'show-overlay show-qa', 'flex', {
+            position: 'fixed',
+            top: '0',
+            right: '0',
+            bottom: '0',
+            left: '0',
+            zIndex: '1900',
+            display: 'none',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexDirection: 'column',
+            textAlign: 'center',
+            boxSizing: 'border-box',
+            padding: '6vw',
+            gap: 'clamp(10px, 1.4vw, 20px)',
+            color: '#FFFFFF',
+            background: 'radial-gradient(ellipse at 50% 28%, rgba(215,0,27,.20), transparent 60%), radial-gradient(ellipse at 50% 120%, #1A1B20 0%, #050506 70%)',
+        });
+        if (qa[DYNAMIC_FLAG] && !qa.__showAgentLogoAdded) {
+            try {
+                const logo = document.createElement('img');
+                logo.src = '/assets/kutai-logo-white.png';
+                logo.alt = '神州鲲泰 KUTAI';
+                logo.style.height = 'clamp(38px, 5vw, 74px)';
+                logo.style.width = 'auto';
+                logo.style.opacity = '.96';
+                qa.appendChild(logo);
+                qa.__showAgentLogoAdded = true;
+            } catch (e) { /* ignore */ }
+        }
+        if (qa[DYNAMIC_FLAG]) {
+            ensureChild('showQaLabel', qa, 'div', 'show-qa-label', '观众提问 · AUDIENCE Q&A', {
+                fontSize: 'clamp(10px, 1vw, 14px)',
+                letterSpacing: '.24em',
+                color: '#A1A1AA',
+            });
+        }
+        ensureChild('showQaQuestion', qa, 'div', 'show-qa-question', '', {
+            maxWidth: 'min(84vw, 1200px)',
+            fontSize: 'clamp(24px, 4vw, 60px)',
+            lineHeight: '1.35',
+            fontWeight: '700',
+            letterSpacing: '.01em',
+        });
+        ensureChild('showQaAsker', qa, 'div', 'show-qa-asker', '', {
+            fontSize: 'clamp(13px, 1.4vw, 20px)',
+            color: '#D4D4D8',
+        });
+
+        // 嘉宾名牌
+        const lower = ensureRoot('showLowerThird', 'show-lower-third', 'block', {
+            position: 'fixed',
+            left: 'clamp(20px, 4vw, 72px)',
+            bottom: 'clamp(40px, 7vh, 110px)',
+            zIndex: '1900',
+            display: 'none',
+            minWidth: 'min(34vw, 520px)',
+            maxWidth: 'min(78vw, 900px)',
+            boxSizing: 'border-box',
+            padding: '14px 20px 15px 18px',
+            borderLeft: '4px solid #D7001B',
+            background: 'rgba(6, 7, 9, .78)',
+            color: '#FFFFFF',
+            boxShadow: '0 18px 50px rgba(0,0,0,.35)',
+        });
+        ensureChild('showLowerName', lower, 'div', 'show-lower-name', '', {
+            fontSize: 'clamp(18px, 2.2vw, 34px)',
+            fontWeight: '700',
+            lineHeight: '1.2',
+        });
+        ensureChild('showLowerTitle', lower, 'div', 'show-lower-title', '', {
+            marginTop: '4px',
+            fontSize: 'clamp(11px, 1.2vw, 18px)',
+            color: '#D4D4D8',
+        });
+    }
+
+    function isShown(el) {
+        if (!el) return false;
+        if (el[DYNAMIC_FLAG]) return el.style.display !== 'none';
+        return !el.hasAttribute('hidden') && el.style.display !== 'none';
+    }
+
+    function setShown(el, shown) {
+        if (!el) return;
+        if (el[DYNAMIC_FLAG]) {
+            el.style.display = shown ? (el.__showAgentDisplay || 'flex') : 'none';
+            return;
+        }
+        if (shown) {
+            el.removeAttribute('hidden');
+        } else {
+            el.setAttribute('hidden', '');
+        }
+    }
+
+    function hideAllProgramOverlays() {
+        setShown(document.getElementById('guestStandby'), false);
+        setShown(document.getElementById('showBlackout'), false);
+        setShown(document.getElementById('showQaCard'), false);
+        setShown(document.getElementById('showLowerThird'), false);
+        try { document.body.classList.remove('guest-standby-on'); } catch (e) { /* ignore */ }
+        try { document.body.classList.remove('show-scene-emergency'); } catch (e) { /* ignore */ }
+    }
+
+    function setText(id, text) {
+        const el = document.getElementById(id);
+        if (el) el.textContent = String(text === null || text === undefined ? '' : text);
+    }
+
+    function applyProgram(program) {
+        ensureOverlays();
+        const data = (program && typeof program.data === 'object' && program.data) ? program.data : {};
+        let scene = String((program && program.scene) || 'avatar_live');
+        if (scene === '') scene = 'avatar_live';
+
+        hideAllProgramOverlays();
+
+        if (scene === 'holding' || scene === 'emergency_line') {
+            const standby = document.getElementById('guestStandby');
+            const emergency = scene === 'emergency_line';
+            setText('guestStandbyTitle',
+                data.title || (emergency ? '应急台词' : '请稍候'));
+            setText('guestStandbyText',
+                data.text || (emergency ? '' : '大会即将开始，感谢您的等待'));
+            setShown(standby, true);
+            try {
+                document.body.classList.add('guest-standby-on');
+                document.body.classList.toggle('show-scene-emergency', emergency);
+            } catch (e) { /* ignore */ }
+        } else if (scene === 'blackout') {
+            setText('showBlackoutNote', data.note || '');
+            setShown(document.getElementById('showBlackout'), true);
+        } else if (scene === 'qa_card') {
+            setText('showQaQuestion', data.question || data.text || '');
+            setText('showQaAsker', data.asker || '');
+            setShown(document.getElementById('showQaCard'), true);
+        } else if (scene === 'lower_third') {
+            setText('showLowerName', data.name || '');
+            setText('showLowerTitle', data.title || '');
+            setShown(document.getElementById('showLowerThird'), true);
+        } else {
+            // avatar_live 或未知场景：保持正常画面，不把观众锁在覆盖层里
+            scene = 'avatar_live';
+        }
+
+        st.programScene = scene;
+        try { document.body.dataset.showScene = scene; } catch (e) { /* ignore */ }
+        return scene;
+    }
+
+    function applyCaptions(captions) {
+        const c = (captions && typeof captions === 'object') ? captions : {};
+        let mode = String(c.mode || 'all');
+        if (mode !== 'all' && mode !== 'host_only' && mode !== 'off') mode = 'all';
+        const visible = c.visible !== false && mode !== 'off';
+        st.captionMode = mode;
+        st.captionVisible = visible;
+        try {
+            document.body.classList.toggle('captions-off', !visible);
+            document.body.classList.toggle('captions-host-only', mode === 'host_only');
+            document.body.dataset.showCaptionMode = mode;
+            if (mode !== 'host_only' || !visible) {
+                document.body.classList.remove('show-caption-user');
+            }
+        } catch (e) { /* ignore */ }
+        return {visible: visible, mode: mode};
+    }
+
+    function applyAudio(audio) {
+        const muted = !!(audio && audio.muted);
+        st.audioMuted = muted;
+        const el = document.getElementById('audio');
+        if (el) {
+            try { el.muted = muted; } catch (e) { /* ignore */ }
+        }
+        const hint = document.getElementById('audioHint');
+        if (hint) {
+            hint.textContent = muted
+                ? '现场输出已静音；恢复后点「开启声音」或由编导台恢复。'
+                : '声音已开启';
+        }
+        return {muted: muted};
+    }
+
+    function applyBigscreen(display) {
+        const on = !!(display && display.bigscreen);
+        st.displayBigscreen = on;
+        const stage = document.getElementById('bigscreen');
+        if (!stage) return {bigscreen: on, applied: false};
+        const shown = !stage.hidden;
+        const bodyOn = !!(document.body && document.body.classList.contains('bigscreen-on'));
+        if (on) {
+            if (!shown && !bodyOn) {
+                const enter = pageFn('enterBigScreen');
+                if (enter) {
+                    try {
+                        const p = enter();
+                        if (p && typeof p.catch === 'function') p.catch(function () {});
+                    } catch (e) { /* 覆盖层仍会显示，全屏失败不影响 */ }
+                } else {
+                    stage.hidden = false;
+                    try { document.body.classList.add('bigscreen-on'); } catch (e) { /* ignore */ }
+                    const sync = pageFn('syncBigscreenVideo');
+                    if (sync) { try { sync(); } catch (e) { /* ignore */ } }
+                }
+            }
+        } else if (shown || bodyOn) {
+            const exit = pageFn('exitBigScreen');
+            if (exit) {
+                try { exit(); } catch (e) { /* ignore */ }
+            } else {
+                stage.hidden = true;
+                try { document.body.classList.remove('bigscreen-on'); } catch (e) { /* ignore */ }
+            }
+        }
+        return {bigscreen: on, applied: true};
+    }
+
+    function applyDesired(avatar) {
+        const desire = (avatar && typeof avatar.desired === 'string')
+            ? avatar.desired.trim().toLowerCase()
+            : null;
+        if (!desire) return null;
+        const wantsConnected = ['connected', 'start', 'started', 'running', 'live', 'on'].indexOf(desire) >= 0;
+        const wantsStop = ['idle', 'stop', 'stopped', 'disconnected', 'off', 'offline'].indexOf(desire) >= 0;
+        const conn = readConnState();
+        const stamp = Date.now();
+        const first = st.lastDesired === null || st.lastDesired === undefined;
+        const changed = first || desire !== st.lastDesired;
+        st.lastDesired = desire;
+        // 默认 disconnected 只表示“不要自动拉起媒体”，不能把舞台页本机手动
+        // 点的「开始连接」在下一帧 state 里强制停掉；只有 desired 发生变化才执行。
+        if (!changed) return null;
+        if (!wantsConnected && first) return null;
+        if (stamp - st.avatarActionAt < 4000) return null;
+        try {
+            if (wantsConnected && conn === 'idle') {
+                const start = pageFn('start');
+                if (start) {
+                    st.avatarActionAt = stamp;
+                    start();
+                    return {action: 'start'};
+                }
+            } else if (wantsStop && conn !== 'idle') {
+                const stop = pageFn('stop');
+                if (stop) {
+                    st.avatarActionAt = stamp;
+                    stop();
+                    return {action: 'stop'};
+                }
+            }
+        } catch (e) {
+            console.warn('[ShowAgent] avatar.desired apply failed:', e);
+        }
+        return null;
+    }
+
+    function resetAudioBuffers() {
+        const tap = st.audioTap;
+        if (!tap) return;
+        tap.pending = [];
+        tap.resamplePos = 0;
+        tap.lastSample = null;
+    }
+
+    function setMonitorActive(active) {
+        const on = !!active;
+        st.monitorActive = on;
+        if (on) {
+            ensureAudioTap();
+            resumeAudioTap();
+        } else {
+            resetAudioBuffers();
+        }
+    }
+
+    function extractState(data) {
+        if (!data || typeof data !== 'object') return null;
+        if (data.state && typeof data.state === 'object') return data.state;
+        if (data.revision !== undefined && (data.program || data.avatar || data.captions)) {
+            return data;
+        }
+        return null;
+    }
+
+    function clearSyncFallback() {
+        if (st.syncFallbackTimer) {
+            clearTimeout(st.syncFallbackTimer);
+            st.syncFallbackTimer = null;
+        }
+    }
+
+    function applyState(next, opts) {
+        const options = opts || {};
+        const state = next && typeof next === 'object' ? next : null;
+        if (!state) return false;
+        ensureOverlays();
+
+        const revision = Number(state.revision);
+        const revisionKnown = Number.isFinite(revision);
+        if (!options.force && revisionKnown && Number.isFinite(st.lastAppliedRevision)) {
+            if (revision === st.lastAppliedRevision || revision < st.lastAppliedRevision) {
+                return false;
+            }
+        }
+        if (revisionKnown) st.lastAppliedRevision = revision;
+        st.state = state;
+        st.hasApplied = true;
+        clearSyncFallback();
+
+        applyProgram(state.program || {});
+        applyCaptions(state.captions || {});
+        applyAudio(state.audio || {});
+        applyBigscreen(state.display || {});
+        setMonitorActive(!!(state.stage && state.stage.monitor_active));
+        applyDesired(state.avatar || {});
+
+        statusNow();
+        return true;
+    }
+
+    // ─── 音频监看（节目音频 → 16k mono PCM）──────────────────
+    function attachAudioTap(ctx, audio) {
+        try {
+            const source = ctx.createMediaElementSource(audio);
+            // 先直连输出，保证 createMediaElementSource 后舞台声音不断。
+            source.connect(ctx.destination);
+
+            const processor = typeof ctx.createScriptProcessor === 'function'
+                ? ctx.createScriptProcessor(1024, 2, 2)
+                : (typeof ctx.createJavaScriptNode === 'function'
+                    ? ctx.createJavaScriptNode(1024, 2, 2)
+                    : null);
+            if (!processor) throw new Error('浏览器不支持 ScriptProcessor');
+
+            const sink = ctx.createGain();
+            sink.gain.value = 0;
+            source.connect(processor);
+            processor.connect(sink);
+            sink.connect(ctx.destination);
+
+            const tap = {
+                ctx: ctx,
+                source: source,
+                processor: processor,
+                sink: sink,
+                pending: [],
+                resamplePos: 0,
+                lastSample: null,
+            };
+            processor.onaudioprocess = function (event) {
+                try {
+                    onAudioProcess(event);
+                } catch (e) {
+                    st.audioError = ('音频监看处理失败：' + shortError(e)).slice(0, 240);
+                }
+            };
+            st.audioTap = tap;
+            st.audioPending = null;
+            st.audioError = null;
+            if (ctx.state === 'suspended') {
+                try { ctx.resume().catch(function () {}); } catch (e) { /* ignore */ }
+            }
+            console.info('[ShowAgent] program audio tap ready, sampleRate=', ctx.sampleRate);
+        } catch (e) {
+            st.audioPending = null;
+            st.audioError = ('音频监看不可用：' + shortError(e)).slice(0, 240);
+            console.warn('[ShowAgent] audio tap failed:', e);
+        }
+    }
+
+    function ensureAudioTap() {
+        if (st.audioTap) return;
+        if (st.audioPending) {
+            resumeAudioTap();
+            return;
+        }
+        if (st.audioTapAttempted) return;
+        st.audioTapAttempted = true;
+        try {
+            const audio = document.getElementById('audio');
+            if (!audio) throw new Error('页面缺少 #audio');
+            const Ctor = window.AudioContext || window.webkitAudioContext;
+            if (!Ctor) throw new Error('浏览器不支持 WebAudio AudioContext');
+            const ctx = new Ctor();
+            if (ctx.state === 'suspended') {
+                // 媒体元素一旦接入 suspended 的音频图会静音；等 resume 成功再接管。
+                st.audioPending = {ctx: ctx, audio: audio};
+                try {
+                    ctx.resume().then(function () {
+                        const pending = st.audioPending;
+                        if (pending && pending.ctx === ctx && ctx.state === 'running') {
+                            attachAudioTap(ctx, audio);
+                        }
+                    }).catch(function () {
+                        st.audioError = '音频上下文等待用户手势（suspended）';
+                    });
+                } catch (e) {
+                    st.audioError = ('音频上下文恢复失败：' + shortError(e)).slice(0, 240);
+                }
+                return;
+            }
+            attachAudioTap(ctx, audio);
+        } catch (e) {
+            st.audioError = ('音频监看不可用：' + shortError(e)).slice(0, 240);
+            console.warn('[ShowAgent] audio tap failed:', e);
+        }
+    }
+
+    function resumeAudioTap() {
+        const pending = st.audioPending;
+        if (pending) {
+            try {
+                if (pending.ctx.state === 'running') {
+                    attachAudioTap(pending.ctx, pending.audio);
+                } else if (pending.ctx.state === 'suspended') {
+                    pending.ctx.resume().then(function () {
+                        const item = st.audioPending;
+                        if (item === pending && pending.ctx.state === 'running') {
+                            attachAudioTap(pending.ctx, pending.audio);
+                        }
+                    }).catch(function () {
+                        st.audioError = '音频上下文等待用户手势（suspended）';
+                    });
+                }
+            } catch (e) {
+                st.audioError = ('音频上下文恢复失败：' + shortError(e)).slice(0, 240);
+            }
+            return;
+        }
+        const tap = st.audioTap;
+        if (!tap) return;
+        try {
+            if (tap.ctx.state === 'suspended') {
+                tap.ctx.resume().catch(function () {});
+            }
+        } catch (e) { /* ignore */ }
+    }
+
+    function pcmToBase64(samples) {
+        const buffer = new ArrayBuffer(samples.length * 2);
+        const view = new DataView(buffer);
+        for (let i = 0; i < samples.length; i += 1) {
+            view.setInt16(i * 2, samples[i], true);
+        }
+        const bytes = new Uint8Array(buffer);
+        let binary = '';
+        const step = 0x8000;
+        for (let i = 0; i < bytes.length; i += step) {
+            binary += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + step, bytes.length)));
+        }
+        return btoa(binary);
+    }
+
+    function sendPcmChunk(chunk) {
+        if (!chunk || !chunk.length) return false;
+        if (!st.monitorActive) return false;
+        const ws = st.ws;
+        if (!ws || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > 524288) return false;
+        try {
+            const pcm = pcmToBase64(chunk);
+            const payload = {
+                type: 'audio',
+                data: {
+                    pcm: pcm,
+                    seq: st.audioSeq + 1,
+                    ts: Date.now(),
+                },
+            };
+            if (!send(payload)) return false;
+            st.audioSeq += 1;
+            return true;
+        } catch (e) {
+            st.audioError = ('音频编码失败：' + shortError(e)).slice(0, 240);
+            return false;
+        }
+    }
+
+    function onAudioProcess(event) {
+        if (!st.monitorActive) return;
+        const tap = st.audioTap;
+        if (!tap) return;
+        const ws = st.ws;
+        if (!ws || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > 524288) return;
+
+        const input = event && event.inputBuffer;
+        if (!input || !input.length) return;
+        const length = input.length;
+        const channels = Math.max(1, Number(input.numberOfChannels) || 1);
+
+        const mono = new Float32Array(length);
+        try {
+            for (let ch = 0; ch < channels; ch += 1) {
+                const data = input.getChannelData(ch);
+                for (let i = 0; i < length; i += 1) mono[i] += data[i];
+            }
+            if (channels > 1) {
+                for (let i = 0; i < length; i += 1) mono[i] /= channels;
+            }
+        } catch (e) {
+            st.audioError = ('读取音频失败：' + shortError(e)).slice(0, 240);
+            return;
+        }
+
+        const inRate = Number(input.sampleRate) || Number(tap.ctx.sampleRate) || 48000;
+        const ratio = inRate / 16000;
+        if (!Number.isFinite(ratio) || ratio <= 0) return;
+
+        const maxOut = Math.ceil(length / ratio) + 2;
+        const out = new Float32Array(maxOut);
+        let count = 0;
+        let pos = tap.resamplePos || 0;
+        const previous = tap.lastSample;
+
+        while (pos < length && count < maxOut) {
+            const idx = Math.floor(pos);
+            const frac = pos - idx;
+            let s0;
+            let s1;
+            if (idx === 0 && frac > 0 && previous !== null && previous !== undefined) {
+                s0 = previous;
+                s1 = mono[0];
+            } else {
+                s0 = mono[idx];
+                s1 = (idx + 1 < length) ? mono[idx + 1] : s0;
+            }
+            out[count] = s0 + (s1 - s0) * frac;
+            count += 1;
+            pos += ratio;
+        }
+        tap.resamplePos = pos - length;
+        tap.lastSample = mono[length - 1];
+
+        let pending = tap.pending;
+        if (!pending) {
+            pending = [];
+            tap.pending = pending;
+        }
+        for (let i = 0; i < count; i += 1) {
+            let v = out[i];
+            if (v > 1) v = 1;
+            if (v < -1) v = -1;
+            pending.push(v < 0 ? Math.round(v * 32768) : Math.round(v * 32767));
+        }
+
+        // 20ms @ 16k = 320 个采样点；多块积压时只保留最近约 0.6s。
+        while (pending.length >= 320) {
+            const chunk = pending.splice(0, 320);
+            sendPcmChunk(chunk);
+        }
+        if (pending.length > 9600) pending.splice(0, pending.length - 9600);
+    }
+
+    // ─── 字幕同步 / host_only 本地显示 ────────────────────────
+    function isUserSpeaker(data, speaker) {
+        return !!(data && (data.from === 'user' || data.source === 'user' || data.speaker === 'user'))
+            || String(speaker || '').indexOf('你') === 0;
+    }
+
+    function updateUserCaptionVisibility(fromUser) {
+        try {
+            if (!document.body) return;
+            if (st.captionMode === 'host_only' && st.captionVisible && fromUser) {
+                document.body.classList.add('show-caption-user');
+                clearTimeout(st.captionHideTimer);
+                st.captionHideTimer = setTimeout(function () {
+                    const body = document.body;
+                    if (body) body.classList.remove('show-caption-user');
+                }, 4500);
+            } else if (!fromUser) {
+                document.body.classList.remove('show-caption-user');
+            }
+        } catch (e) { /* ignore */ }
+    }
+
+    function emitCaption(text, speaker, fromUser) {
+        const content = String(text || '').trim();
+        if (!content) return;
+        const stamp = Date.now();
+        if (content === st.lastCaptionText && stamp - st.lastCaptionAt < 600) return;
+        st.lastCaptionText = content;
+        st.lastCaptionAt = stamp;
+        updateUserCaptionVisibility(!!fromUser);
+        send({
+            type: 'caption',
+            data: {
+                speaker: String(speaker || '鲲语').slice(0, 40) || '鲲语',
+                text: content.slice(0, 2000),
+                t: stamp,
+                final: true,
+            },
+        });
+    }
+
+    function trackSubtitle(data, speaker, fullText) {
+        if (!data) return;
+        const fromUser = isUserSpeaker(data, speaker);
+        if (data.status === 'start') {
+            st.speaking = true;
+            updateUserCaptionVisibility(fromUser);
+            return;
+        }
+        if (data.status === 'partial' || data.partial) {
+            return;
+        }
+        st.speaking = false;
+        const text = String(fullText || data.text || '').trim();
+        if (!text) return;
+        emitCaption(text, speaker, fromUser);
+    }
+
+    function installCaptionHook() {
+        try {
+            const sc = window.StageControl;
+            if (!sc || typeof sc.onSubtitle !== 'function') return;
+            if (sc.onSubtitle.__showAgentWrapped === true) return;
+            const original = sc.onSubtitle;
+            const wrapped = function (data, speaker, fullText) {
+                try { trackSubtitle(data, speaker, fullText); } catch (e) { /* ignore */ }
+                return original.apply(sc, arguments);
+            };
+            wrapped.__showAgentWrapped = true;
+            sc.onSubtitle = wrapped;
+        } catch (e) {
+            console.warn('[ShowAgent] caption hook install failed:', e);
+        }
+    }
+
+    function installCaptionObserverFallback() {
+        if (window.StageControl || st.captionObserver) return;
+        const line = document.getElementById('vcLine');
+        if (!line || typeof MutationObserver !== 'function') return;
+        try {
+            const observer = new MutationObserver(function () {
+                clearTimeout(st.captionObserverTimer);
+                st.captionObserverTimer = setTimeout(function () {
+                    try {
+                        const node = document.getElementById('vcLine');
+                        if (!node) return;
+                        let text = String(node.textContent || '').trim();
+                        if (!text) return;
+                        const sp = node.querySelector('.vc-speaker');
+                        const speaker = sp ? String(sp.textContent || '').trim() : '鲲语';
+                        if (sp && speaker) text = text.replace(speaker, '').trim();
+                        if (!text) return;
+                        emitCaption(text, speaker, speaker.indexOf('你') === 0);
+                    } catch (e) { /* ignore */ }
+                }, 1800);
+            });
+            observer.observe(line, {childList: true, subtree: true, characterData: true});
+            st.captionObserver = observer;
+            console.info('[ShowAgent] caption observer fallback installed');
+        } catch (e) {
+            console.warn('[ShowAgent] caption observer install failed:', e);
+        }
+    }
+
+    // ─── 预览帧 ───────────────────────────────────────────────
+    function captureFrame() {
+        const ws = st.ws;
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        if (ws.bufferedAmount > 1500000) return;
+        if (document.visibilityState === 'hidden') return;
+        const video = document.getElementById('video');
+        if (!video || video.readyState < 2) return;
+        if (!video.videoWidth || !video.videoHeight) return;
+        if (!video.srcObject && !video.src) return;
+
+        const targetHeight = Math.min(480, Number(video.videoHeight));
+        if (!targetHeight) return;
+        const width = Math.max(2, Math.round(Number(video.videoWidth) * targetHeight / Number(video.videoHeight)));
+        const height = Math.max(2, Math.round(targetHeight));
+
+        try {
+            if (!st.canvas) st.canvas = document.createElement('canvas');
+            st.canvas.width = width;
+            st.canvas.height = height;
+            const ctx = st.canvas.getContext('2d');
+            if (!ctx) return;
+            ctx.drawImage(video, 0, 0, width, height);
+            const dataUrl = st.canvas.toDataURL('image/jpeg', 0.5);
+            const jpeg = String(dataUrl || '').split(',')[1] || '';
+            if (!jpeg) return;
+            if (!send({
+                type: 'frame',
+                data: {
+                    jpeg: jpeg,
+                    w: width,
+                    h: height,
+                    ts: Date.now(),
+                    seq: st.frameSeq + 1,
+                },
+            }, 1500000)) {
+                return;
+            }
+            st.frameSeq += 1;
+        } catch (e) {
+            // 跨域/解码异常时停止推图重试，不影响媒体。
+            st.canvas = null;
+        }
+    }
+
+    // ─── 命令执行（舞台本地动作）─────────────────────────────
+    function setRecordingRemote(on) {
+        const fn = pageFn('setRecording');
+        if (fn) return fn(on);
+        const sid = readSessionId();
+        if (!sid) throw new Error('数字人还没连上');
+        return fetch('/record', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({type: on ? 'start_record' : 'end_record', sessionid: String(sid)}),
+        }).then(function (response) {
+            return response.json().catch(function () { return {}; }).then(function (data) {
+                if (!response.ok || (data && data.code)) {
+                    throw new Error((data && data.msg) || ('录像操作失败（HTTP ' + response.status + '）'));
+                }
+                return data;
+            });
+        });
+    }
+
+    function clearCaptionsLocal() {
+        const fn = pageFn('clearSubtitles');
+        if (fn) {
+            try { fn(); } catch (e) { /* ignore */ }
+            return {cleared: true};
+        }
+        const line = document.getElementById('vcLine');
+        const partial = document.getElementById('vcPartial');
+        const wrap = document.getElementById('videoCaption');
+        const big = document.getElementById('bigscreenCaption');
+        if (line) line.textContent = '';
+        if (partial) partial.textContent = '';
+        if (wrap) wrap.classList.remove('show');
+        if (big) big.classList.remove('show');
+        return {cleared: true};
+    }
+
+    function handleCommand(msg) {
+        return Promise.resolve().then(function () {
+            const id = msg && msg.id !== undefined && msg.id !== null ? String(msg.id) : '';
+            const action = String((msg && msg.action) || '');
+            const args = (msg && msg.args && typeof msg.args === 'object') ? msg.args : {};
+            const started = nowMs();
+            let result = null;
+            let error = '';
+
+            return Promise.resolve().then(async function () {
+                switch (action) {
+                    case 'avatar_start': {
+                        const conn = readConnState();
+                        st.avatarActionAt = Date.now();
+                        if (conn === 'connected') {
+                            result = {state: 'connected'};
+                        } else if (conn === 'connecting') {
+                            result = {state: 'connecting'};
+                        } else {
+                            const start = pageFn('start');
+                            if (!start) throw new Error('当前页面没有媒体连接');
+                            start();
+                            result = {state: 'starting'};
+                        }
+                        break;
+                    }
+                    case 'avatar_stop': {
+                        const stop = pageFn('stop');
+                        if (!stop) throw new Error('当前页面没有媒体连接');
+                        st.avatarActionAt = Date.now();
+                        stop();
+                        result = {state: 'stopped'};
+                        break;
+                    }
+                    case 'avatar_reconnect': {
+                        const stop = pageFn('stop');
+                        const start = pageFn('start');
+                        if (!stop || !start) throw new Error('当前页面没有媒体连接');
+                        st.avatarActionAt = Date.now();
+                        if (st.avatarReconnectTimer) clearTimeout(st.avatarReconnectTimer);
+                        stop();
+                        st.avatarReconnectTimer = setTimeout(function () {
+                            st.avatarReconnectTimer = null;
+                            try { start(); } catch (e) { console.warn('[ShowAgent] reconnect start failed:', e); }
+                        }, 700);
+                        result = {state: 'reconnecting'};
+                        break;
+                    }
+                    case 'record_start':
+                        result = {recording: true, data: await setRecordingRemote(true)};
+                        break;
+                    case 'record_stop':
+                        result = {recording: false, data: await setRecordingRemote(false)};
+                        break;
+                    case 'captions_clear':
+                        result = clearCaptionsLocal();
+                        break;
+                    case 'display_set': {
+                        const bigscreen = args.bigscreen !== undefined ? !!args.bigscreen : !!args.on;
+                        result = applyBigscreen({bigscreen: bigscreen});
+                        break;
+                    }
+                    case 'audio_set': {
+                        const muted = args.muted !== undefined ? !!args.muted : !!args.mute;
+                        result = applyAudio({muted: muted});
+                        break;
+                    }
+                    case 'captions_set':
+                        // 控制面通常走 state；兼容直接下发命令的旧编导台。
+                        result = applyCaptions({visible: !!args.visible, mode: args.mode || 'all'});
+                        break;
+                    case 'ping':
+                        result = {pong: Date.now()};
+                        break;
+                    case 'say':
+                    case 'say_text':
+                    case 'interrupt':
+                        // 播报/打断由服务端舞台会话处理，舞台代理不重复执行。
+                        throw new Error('action handled by server: ' + action);
+                    default:
+                        throw new Error('unsupported action: ' + action);
+                }
+            }).then(function () {
+                return undefined;
+            }, function (e) {
+                error = (e && e.message) || String(e);
+            }).then(function () {
+                const effect = Math.max(0, Math.round(nowMs() - started));
+                send({
+                    type: 'ack',
+                    id: id,
+                    ok: !error,
+                    effect_ms: effect,
+                    result: result,
+                    error: error || null,
+                });
+                statusNow();
+                setTimeout(captureFrame, 500);
+            });
+        });
+    }
+
+    // ─── 全量状态请求 / HTTP 兜底轮询 ─────────────────────────
+    function stateHeaders() {
+        const headers = {};
+        if (token) headers['X-Control-Token'] = token;
+        return headers;
+    }
+
+    function pollStateOnce() {
+        if (st.pollInFlight) return;
+        if (st.stopped) {
+            stopPolling();
+            return;
+        }
+        if (st.ws && st.ws.readyState === WebSocket.OPEN) {
+            stopPolling();
+            return;
+        }
+        st.pollInFlight = true;
+        // WS 断开期间只读 state，不发送任何写命令；state 生效后由 applyState 落地。
+        fetch('/api/show/state', {headers: stateHeaders(), cache: 'no-store', credentials: 'same-origin'})
+            .then(function (response) {
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                return response.json();
+            })
+            .then(function (body) {
+                if (st.stopped) return;
+                if (st.ws && st.ws.readyState === WebSocket.OPEN) return;
+                const data = body && body.data;
+                const state = extractState(data);
+                if (state) {
+                    // 每次从 WS 切到 HTTP 轮询后，同 revision 也重新对账一次。
+                    applyState(state, {force: st.pollForceOnce});
+                    st.pollForceOnce = false;
+                }
+            })
+            .catch(function (e) {
+                console.debug('[ShowAgent] state poll failed:', e);
+            })
+            .then(function () {
+                st.pollInFlight = false;
+            });
+    }
+
+    function startPolling() {
+        if (st.stopped || st.pollTimer) return;
+        st.pollForceOnce = true;
+        pollStateOnce();
+        st.pollTimer = setInterval(pollStateOnce, 3000);
+    }
+
+    function stopPolling() {
+        if (st.pollTimer) {
+            clearInterval(st.pollTimer);
+            st.pollTimer = null;
+        }
+    }
+
+    function requestFullState() {
+        if (st.stateRequestPending) return;
+        st.stateRequestPending = true;
+        fetch('/api/show/state', {headers: stateHeaders(), cache: 'no-store', credentials: 'same-origin'})
+            .then(function (response) {
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                return response.json();
+            })
+            .then(function (body) {
+                const data = body && body.data;
+                const state = extractState(data);
+                if (state) applyState(state, {force: true});
+            })
+            .catch(function (e) {
+                console.debug('[ShowAgent] state sync failed:', e);
+            })
+            .then(function () {
+                st.stateRequestPending = false;
+            });
+    }
+
+    function syncNow() {
+        ensureOverlays();
+        installCaptionHook();
+        const ws = st.ws;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+            // 重新注册一次 hello，服务端会回 registered/state，完成全量对账。
+            send({type: 'hello', data: helloPayload()});
+            statusNow();
+            setTimeout(requestFullState, 600);
+        } else {
+            requestFullState();
+        }
+    }
+
+    // ─── 生命周期 ─────────────────────────────────────────────
+    function stopLoops() {
+        if (st.statusTimer) {
+            clearInterval(st.statusTimer);
+            st.statusTimer = null;
+        }
+        if (st.frameTimer) {
+            clearInterval(st.frameTimer);
+            st.frameTimer = null;
+        }
+    }
+
+    function startLoops() {
+        if (!st.statusTimer) {
+            st.statusTimer = setInterval(tickStatus, 2000);
+        }
+        if (!st.frameTimer) {
+            st.frameTimer = setInterval(captureFrame, 200);
+        }
+    }
+
+    function tickStatus() {
+        installCaptionHook();
+        ensureOverlays();
+        if (st.monitorActive && !st.audioTap && !st.audioTapAttempted) ensureAudioTap();
+        // 新的媒体轨道会把 audio.muted 重置为 false；以 state 为准重新落一次。
+        if (st.state && st.state.audio && typeof st.state.audio.muted !== 'undefined') {
+            const el = document.getElementById('audio');
+            if (el && el.muted !== !!st.state.audio.muted) el.muted = !!st.state.audio.muted;
+        }
+        statusNow();
+    }
+
+    function scheduleReconnect() {
+        if (st.stopped) return;
+        // WS 断开期间用只读 HTTP 轮询兜底，WS 恢复后由 onopen 停掉。
+        startPolling();
+        if (st.retryTimer) return;
+        const delay = Math.min(15000, 1000 * Math.pow(2, Math.min(st.retry, 4)));
+        st.retry += 1;
+        st.retryTimer = setTimeout(function () {
+            st.retryTimer = null;
+            connect();
+        }, delay);
+    }
+
+    function handleServerHello(data) {
+        installCaptionHook();
+        const state = extractState(data);
+        if (state) {
+            applyState(state, {force: true});
+        } else {
+            requestFullState();
+        }
+        statusNow();
+    }
+
+    function handleRegistered(data) {
+        installCaptionHook();
+        const state = extractState(data);
+        if (state) {
+            applyState(state, {force: true});
+        } else {
+            requestFullState();
+        }
+        statusNow();
+    }
+
+    function connect() {
+        if (st.stopped) return;
+        if (st.ws && (st.ws.readyState === WebSocket.CONNECTING || st.ws.readyState === WebSocket.OPEN)) {
+            return;
+        }
+        if (st.retryTimer) {
+            clearTimeout(st.retryTimer);
+            st.retryTimer = null;
+        }
+
+        let ws;
+        try {
+            ws = new WebSocket(wsUrl());
+        } catch (e) {
+            console.warn('[ShowAgent] websocket create failed:', e);
+            scheduleReconnect();
+            return;
+        }
+        st.ws = ws;
+        // 重连后必须重新应用一次同 revision 的全量 state。
+        st.lastAppliedRevision = null;
+        st.hasApplied = false;
+        clearSyncFallback();
+
+        ws.onopen = function () {
+            if (st.ws !== ws) return;
+            st.retry = 0;
+            stopPolling();
+            installCaptionHook();
+            send({type: 'hello', data: helloPayload()});
+            statusNow();
+            startLoops();
+            captureFrame();
+            // 服务端没有主动发 hello 时，1.5s 后兜底拉一次全量 state。
+            st.syncFallbackTimer = setTimeout(function () {
+                st.syncFallbackTimer = null;
+                if (st.ws === ws && !st.hasApplied) requestFullState();
+            }, 1500);
+        };
+
+        ws.onmessage = function (event) {
+            if (st.ws !== ws) return;
+            let msg;
+            try { msg = JSON.parse(event.data); } catch (e) { return; }
+            if (!msg || typeof msg !== 'object') return;
+            const type = String(msg.type || '');
+            if (type === 'hello') {
+                handleServerHello(msg.data);
+                return;
+            }
+            if (type === 'registered') {
+                handleRegistered(msg.data);
+                return;
+            }
+            if (type === 'state') {
+                const state = extractState(msg.data);
+                if (state) applyState(state, {});
+                return;
+            }
+            if (type === 'command') {
+                handleCommand(msg).catch(function (e) {
+                    console.warn('[ShowAgent] command failed:', e);
+                });
+                return;
+            }
+            if (type === 'error') {
+                const text = (msg.data && msg.data.message) || msg.message || '控制面返回错误';
+                notice(String(text));
+            }
+        };
+
+        ws.onclose = function (event) {
+            if (st.ws !== ws) return;
+            st.ws = null;
+            stopLoops();
+            resetAudioBuffers();
+            clearSyncFallback();
+            const code = event && Number(event.code);
+            if (code === 4008) {
+                st.stopped = true;
+                stopPolling();
+                notice('另一个舞台页正在接管控制面；本页已停止自动重连。关闭另一页后可点 ShowAgent.start() 恢复。');
+                return;
+            }
+            if (code === 4009) {
+                st.stopped = true;
+                stopPolling();
+                notice('舞台控制已由另一个页面接管，本页已停止自动重连。');
+                return;
+            }
+            if (code === 4401) {
+                st.stopped = true;
+                stopPolling();
+                notice('控制面令牌无效或已变更：请在舞台页 URL 加 ?control_token=… 后刷新。');
+                return;
+            }
+            if (st.stopped) return;
+            scheduleReconnect();
+        };
+
+        ws.onerror = function () {
+            // 关闭后统一走 onclose 重连，避免浏览器控制台报错。
+        };
+    }
+
+    function closeControl(showNotice) {
+        const wasActive = !!(st.ws || st.pollTimer);
+        st.stopped = true;
+        if (st.retryTimer) {
+            clearTimeout(st.retryTimer);
+            st.retryTimer = null;
+        }
+        clearSyncFallback();
+        stopLoops();
+        stopPolling();
+        resetAudioBuffers();
+        if (st.ws) {
+            const ws = st.ws;
+            st.ws = null;
+            try { ws.close(1000, 'show-agent hot rollback'); } catch (e) { /* ignore */ }
+        }
+        if (showNotice && wasActive) {
+            notice('控制面已断开（本次会议媒体不受影响；需要恢复时执行 ShowAgent.start()）。');
+        }
+    }
+
+    function startControl() {
+        st.stopped = false;
+        st.retry = 0;
+        if (st.retryTimer) {
+            clearTimeout(st.retryTimer);
+            st.retryTimer = null;
+        }
+        ensureOverlays();
+        installCaptionHook();
+        if (st.ws && st.ws.readyState === WebSocket.OPEN) {
+            send({type: 'hello', data: helloPayload()});
+            statusNow();
+            return;
+        }
+        connect();
+        startPolling();
+    }
+
+    // ─── Esc 本地兜底 / Ctrl+Alt+K 热回滚 ─────────────────────
+    function clearBlockingOverlaysLocal() {
+        ensureOverlays();
+        const guest = document.getElementById('guestStandby');
+        const black = document.getElementById('showBlackout');
+        const qa = document.getElementById('showQaCard');
+        const lower = document.getElementById('showLowerThird');
+        const big = document.getElementById('bigscreen');
+        const anyOverlay = isShown(guest) || isShown(black) || isShown(qa) || isShown(lower);
+        const bigOn = !!(big && (!big.hidden || (document.body && document.body.classList.contains('bigscreen-on'))));
+        const nonLiveScene = st.programScene && st.programScene !== 'avatar_live';
+        if (!anyOverlay && !bigOn && !nonLiveScene) return false;
+
+        hideAllProgramOverlays();
+        if (bigOn) applyBigscreen({bigscreen: false});
+        st.displayBigscreen = false;
+        st.programScene = 'avatar_live';
+        try { document.body.dataset.showScene = 'avatar_live'; } catch (e) { /* ignore */ }
+        if (anyOverlay || bigOn) {
+            notice('已用 Esc 清除节目覆盖层（本地兜底；控制面恢复后会重新对账）。');
+        }
+        statusNow();
+        return true;
+    }
+
+    function bindKeys() {
+        document.addEventListener('keydown', function (event) {
+            const key = String(event.key || '').toLowerCase();
+            if (event.ctrlKey && event.altKey && key === 'k') {
+                event.preventDefault();
+                closeControl(true);
+                return;
+            }
+            if (event.key === 'Escape') {
+                clearBlockingOverlaysLocal();
+            }
+        });
+        document.addEventListener('visibilitychange', function () {
+            if (document.visibilityState === 'visible') statusNow();
+        });
+    }
+
+    function bindAudioResume() {
+        const resume = function () { resumeAudioTap(); };
+        document.addEventListener('pointerdown', resume, true);
+        document.addEventListener('keydown', resume, true);
+    }
+
+    function installStyles() {
+        try {
+            if (document.getElementById('showAgentStyle')) return;
+            const style = document.createElement('style');
+            style.id = 'showAgentStyle';
+            style.textContent = [
+                'body.captions-host-only.show-caption-user #videoCaption,',
+                'body.captions-host-only.show-caption-user #bigscreenCaption {',
+                '  display: none !important;',
+                '}',
+                'body.show-scene-emergency #guestStandbyTitle { color: #FFD0D3; }',
+            ].join('\n');
+            document.head.appendChild(style);
+        } catch (e) { /* ignore */ }
+    }
+
+    // ─── 对外接口 ─────────────────────────────────────────────
+    window.ShowAgent = {
+        __showAgent: true,
+        version: VERSION,
+        status: function () { return statusPayload(); },
+        syncNow: syncNow,
+        close: function () { closeControl(true); },
+        start: startControl,
+    };
+
+    function init() {
+        installStyles();
+        ensureOverlays();
+        installCaptionHook();
+        bindKeys();
+        bindAudioResume();
+        setTimeout(installCaptionObserverFallback, 5000);
+        connect();
+        startPolling();
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init, {once: true});
+    } else {
+        init();
+    }
+
+    window.addEventListener('pagehide', function () {
+        st.stopped = true;
+        if (st.retryTimer) { clearTimeout(st.retryTimer); st.retryTimer = null; }
+        clearSyncFallback();
+        stopLoops();
+        stopPolling();
+        const ws = st.ws;
+        st.ws = null;
+        if (ws) {
+            try { ws.close(1000, 'pagehide'); } catch (e) { /* ignore */ }
+        }
+    });
+})();

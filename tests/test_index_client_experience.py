@@ -1,13 +1,13 @@
-"""index.html 客户端体验包回归测试。
+"""index.html 舞台页体验回归测试。
 
-覆盖三项体验改动，全部用静态页 + Playwright 假后端（假 RTCPeerConnection /
-DataChannel / fetch），不连接 8010/8015/8002/18830，也不依赖真实模型：
+全部用静态页 + Playwright 假后端（假 RTCPeerConnection / DataChannel / fetch），
+不连接 8010/8015/8002/18830，也不依赖真实模型。主页只负责舞台画面与现场声音；
+文本/语音播报已迁到 /console.html，因此这里只覆盖：
 
-1. 重连续播：最后一条 /human 未收到 end 时，自动重连成功后补发一次
-   （interrupt=true）；收到 end 后绝不补发；RESUME_ON_RECONNECT=false 可关闭。
-2. 录制收尾提示：停止录制成功后显示「录像已保存 / 下载可用」，2.6s 淡出，
+1. 录制收尾提示：停止录制成功后显示「录像已保存 / 下载可用」，2.6s 淡出，
    且提示位于画面上沿、不遮挡底部字幕。
-3. 大屏模式眉标与主页品牌口径一致，并保留现有时钟/退出/视频同步逻辑与 id。
+2. 大屏模式眉标与主页品牌口径一致，并保留现有时钟/退出/视频同步逻辑与 id。
+3. 完整字幕抽屉的搜索、筛选与显示设置持久化。
 """
 import re
 import threading
@@ -184,98 +184,6 @@ class IndexBigscreenBrandingTest(unittest.TestCase):
         self.assertIn("function enterBigScreen()", html)
         self.assertIn("function exitBigScreen()", html)
         self.assertIn("setInterval(_updateBigscreenClock, 1000)", html)
-
-
-class IndexResumeAfterReconnectTest(_StaticPageServer):
-    """断线重连后补发最后一条未 finish 的 /human；end / 开关能拦住重发。"""
-
-    def _connect_and_send(self, page, text="断线前还没说完的一句"):
-        page.click("#btnStart")
-        page.wait_for_function(
-            "typeof sessionid !== 'undefined' && sessionid === 'sid-0'"
-        )
-        page.evaluate("window.__pcs[0].setConnectionState('connected')")
-        page.wait_for_function("connState === 'connected'")
-        page.select_option("#txtType", "chat")
-        page.fill("#txtMessage", text)
-        page.click("#btnSend")
-        page.wait_for_function(
-            "window.__humanCalls.length === 1"
-            " && document.getElementById('txtMessage').value === ''"
-        )
-        return text
-
-    def _disconnect_and_wait_auto_reconnect(self, page):
-        page.evaluate("window.__pcs[0].setConnectionState('disconnected')")
-        page.wait_for_function("connState === 'idle' && sessionid === null")
-        # disconnected 的自动重连延迟 3s；等第二个 /offer 回来
-        page.wait_for_function(
-            "window.__pcs.length === 2 && typeof sessionid !== 'undefined'"
-            " && sessionid === 'sid-1'",
-            timeout=9000,
-        )
-        page.evaluate("window.__pcs[1].setConnectionState('connected')")
-        page.wait_for_function("connState === 'connected'")
-
-    def test_auto_reconnect_resends_last_unfinished_line_once(self):
-        from playwright.sync_api import sync_playwright
-
-        with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
-            page = self._open_page(browser)
-            text = self._connect_and_send(page)
-            line = page.evaluate("({ line: _lastHumanLine, armed: _autoReconnectArmed })")
-            self.assertFalse(line["line"]["finished"], line)
-            self.assertFalse(line["line"]["resent"], line)
-
-            self._disconnect_and_wait_auto_reconnect(page)
-            page.wait_for_function("window.__humanCalls.length === 2", timeout=5000)
-            calls = page.evaluate("window.__humanCalls")
-            self.assertEqual(calls[1]["text"], text)
-            self.assertEqual(calls[1]["type"], "chat")
-            self.assertEqual(calls[1]["sessionid"], "sid-1")
-            self.assertTrue(calls[1]["interrupt"], "补发必须带 interrupt=true")
-
-            # 只补发一次：继续等待也不能冒出第三次 /human
-            page.wait_for_timeout(900)
-            self.assertEqual(page.evaluate("window.__humanCalls.length"), 2)
-            self.assertEqual(self._errors, [])
-            browser.close()
-
-    def test_received_end_prevents_resend(self):
-        from playwright.sync_api import sync_playwright
-
-        with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
-            page = self._open_page(browser)
-            self._connect_and_send(page, "这句已经说完了")
-            page.evaluate(
-                "window.__dcs[0].emit({status: 'end', text: '这句已经说完了'})"
-            )
-            page.wait_for_function(
-                "_lastHumanLine && _lastHumanLine.finished === true"
-            )
-
-            self._disconnect_and_wait_auto_reconnect(page)
-            page.wait_for_timeout(1200)
-            self.assertEqual(page.evaluate("window.__humanCalls.length"), 1,
-                             "收到 end 的句子绝不能在重连后补发")
-            self.assertEqual(self._errors, [])
-            browser.close()
-
-    def test_switch_off_disables_resend(self):
-        from playwright.sync_api import sync_playwright
-
-        with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
-            page = self._open_page(browser)
-            page.evaluate("RESUME_ON_RECONNECT = false")
-            self._connect_and_send(page, "开关关掉后不要补发")
-            self._disconnect_and_wait_auto_reconnect(page)
-            page.wait_for_timeout(1200)
-            self.assertEqual(page.evaluate("window.__humanCalls.length"), 1)
-            self.assertEqual(self._errors, [])
-            browser.close()
 
 
 class IndexRecordingToastTest(_StaticPageServer):
