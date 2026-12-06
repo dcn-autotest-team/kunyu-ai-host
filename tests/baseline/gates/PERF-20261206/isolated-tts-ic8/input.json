@@ -1,0 +1,6 @@
+{
+  "REF_FILE": "zh_meet_m01",
+  "TTS_SERVER": "http://127.0.0.1:18818",
+  "omni_tts_prebuffer_sec": 1.28,
+  "omni_tts_initial_codec_chunk_frames": 8
+}

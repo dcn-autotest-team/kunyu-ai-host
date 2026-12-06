@@ -98,6 +98,12 @@ class IndexVoiceSelectTest(unittest.TestCase):
             values = [o["value"] for o in options]
             self.assertIn("zh_female_ref1", values)
             self.assertIn("clone_1", values)
+            self.assertIn(
+                "内部测试·禁商用",
+                next(o["text"] for o in options if o["value"] == "clone_1"))
+            self.assertNotIn(
+                "内部测试",
+                next(o["text"] for o in options if o["value"] == "zh_female_ref1"))
 
             groups = page.evaluate(
                 "Array.from(document.querySelectorAll('#offerRefAudio optgroup'))"

@@ -1,0 +1,77 @@
+{
+  "source": "live-e2e-b m01 cache-miss",
+  "rows": [
+    {
+      "kind": "opening",
+      "dur_s": 10.968,
+      "frames": 527,
+      "max_gap_ms": 7.0,
+      "gaps_over_80ms": 0,
+      "total_gap_ms": 681.9
+    },
+    {
+      "kind": "answer",
+      "dur_s": 5.969,
+      "frames": 291,
+      "max_gap_ms": 8.5,
+      "gaps_over_80ms": 0,
+      "total_gap_ms": 374.9
+    },
+    {
+      "kind": "prompt",
+      "dur_s": 2.929,
+      "frames": 142,
+      "max_gap_ms": 3.0,
+      "gaps_over_80ms": 0,
+      "total_gap_ms": 169.9
+    },
+    {
+      "kind": "advance",
+      "dur_s": 5.41,
+      "frames": 264,
+      "max_gap_ms": 5.5,
+      "gaps_over_80ms": 0,
+      "total_gap_ms": 339.0
+    },
+    {
+      "kind": "time_check",
+      "dur_s": 2.281,
+      "frames": 112,
+      "max_gap_ms": 3.8,
+      "gaps_over_80ms": 0,
+      "total_gap_ms": 134.8
+    },
+    {
+      "kind": "answer",
+      "dur_s": 5.758,
+      "frames": 289,
+      "max_gap_ms": 3.9,
+      "gaps_over_80ms": 0,
+      "total_gap_ms": 70.2
+    },
+    {
+      "kind": "advance",
+      "dur_s": 5.005,
+      "frames": 244,
+      "max_gap_ms": 20.2,
+      "gaps_over_80ms": 0,
+      "total_gap_ms": 351.6
+    },
+    {
+      "kind": "answer",
+      "dur_s": 5.822,
+      "frames": 284,
+      "max_gap_ms": 4.4,
+      "gaps_over_80ms": 0,
+      "total_gap_ms": 363.7
+    },
+    {
+      "kind": "closing",
+      "dur_s": 6.066,
+      "frames": 292,
+      "max_gap_ms": 11.2,
+      "gaps_over_80ms": 0,
+      "total_gap_ms": 404.8
+    }
+  ]
+}

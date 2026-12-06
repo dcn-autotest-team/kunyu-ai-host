@@ -7,14 +7,17 @@
 
 | ID | 内容 | 150 路径 | 大小 | Docker 目标路径 | 必需 |
 |---|---|---|---|---|---|
-| render | MuseTalk V15 代码+模型+avatar | `/root/musetalk-poc`（code/models/a36） | 3.8 GB | `${KUNYU_MODELS_DIR}/render` → 容器 `/root/musetalk-poc` | app/render |
-| avatar-a36 | 单帧形象 | `/root/musetalk-poc/code/data/avatars/a36` | 126 MB | `${KUNYU_MODELS_DIR}/render/avatar_a36` → app `/app/data/avatars/a36` | app |
+| render | MuseTalk V15 代码+模型+avatar | `/root/musetalk-poc`（code/models + wave_stage_man + a36 回退） | 4.3 GB | `${KUNYU_MODELS_DIR}/render` → 容器 `/root/musetalk-poc` | app/render |
+| avatar-wave_stage_man | v2 1080p 形象（286 帧） | `/root/musetalk-poc/code/data/avatars/wave_stage_man` | 131 MB | `${KUNYU_MODELS_DIR}/render/code/data/avatars/wave_stage_man` → app `/app/data/avatars/wave_stage_man` | app/render |
 | asr-sensevoice | SenseVoice-Small int8 | `/root/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17` | 1.1 GB | `${KUNYU_MODELS_DIR}/asr/sensevoice` → `/models/sensevoice` | asr |
 | tts-qwen3 | Qwen3-TTS Base 权重 | `/root/qwen3tts-vllm/weights/Qwen3-TTS-12Hz-1.7B-Base` | 4.3 GB | `${KUNYU_MODELS_DIR}/tts/Qwen3-TTS-12Hz-1.7B-Base` → `/work/weights/...` | tts |
-| tts-ref | 参考音 `ref_1.wav` | `/root/qwen3tts-vllm/ref_1.wav` | 126 KB | `${KUNYU_MODELS_DIR}/tts/ref_1.wav` | seed-voices |
+| tts-voice-seeds | m01 默认 + m02/f03 回退 + 用户音色种子 | `/root/kunyu-app/data/voice-seeds` | 9.9 MB | `${KUNYU_STATE_DIR}/data/voice-seeds` | seed-voices/prebuild-cache |
+| fixed-cache-wave | m01 9 条 + m02 9 条固定话术 | `/root/kunyu-app/meeting_host/cache/clips/wave_stage_man` | 17 MB | `${KUNYU_STATE_DIR}/meeting_host/cache/clips/wave_stage_man` | 可选（可重建） |
+| tts-ref-legacy | 旧 `ref_1.wav` | `/root/qwen3tts-vllm/ref_1.wav` | 126 KB | `${KUNYU_MODELS_DIR}/tts/ref_1.wav` | 可选回退 |
 | llm-qwen35b | Qwen3.6-35B-A3B-w8a8 | `/mnt/data1/models/Qwen3.6-35B-A3B-w8a8` | 约 75 GB（目录） | `${KUNYU_LLM_MODELS_DIR}` → `/models` | llm |
 
 > `/mnt/data1/models` 总目录约 170 GB（含 bf16 等）；只挂载/复制需要的 w8a8 目录。
+> 默认形象 `wave_stage_man`、默认音色 `zh_meet_m01`；a36 旧形象仍在 `render/code/data/avatars/a36`，仅回退用。
 
 ## 2. MuseTalk 权重文件
 
@@ -85,10 +88,11 @@ MUSETALK_BATCH=32 ASCEND_RT_VISIBLE_DEVICES=6 \
 
 ```bash
 # 同机 Docker 迁移：必须 copy（symlink 在 bind mount 里会失效）
-MODE=copy bash deploy/models/export-current.sh /srv/kunyu/models
+MODE=copy bash deploy/models/export-current.sh /srv/kunyu/models /srv/kunyu
 
 # 另一台机器：在源机 copy 后 rsync；LLM 权重单独 rsync
-rsync -a --info=progress2 /tmp/kunyu-models/ <target>:/srv/kunyu/models/
+rsync -a --info=progress2 /tmp/kunyu-bundle/models/ <target>:/srv/kunyu/models/
+rsync -a --info=progress2 /tmp/kunyu-bundle/state/ <target>:/srv/kunyu/
 
 # 校验
 ./deploy/agent/deploy.sh preflight --json
@@ -100,14 +104,16 @@ rsync -a --info=progress2 /tmp/kunyu-models/ <target>:/srv/kunyu/models/
 
 | 项 | 需求 |
 |---|---|
-| 磁盘 | 权重 9GB + 镜像 57GB+ + 状态/数据 ≥20GB；建议 ≥150GB 空闲 |
+| 磁盘 | 权重/缓存 9.5GB + 镜像 57GB+ + 状态/数据 ≥20GB；建议 ≥150GB 空闲 |
 | NPU | 卡 2 TTS、卡 4/5 LLM、卡 6 渲染；卡 0/1/3/7 不归本包 |
 | 端口 | 8010 / 8002 / 18010 / 18800 / 18830；8001 可选 |
 | WebRTC | 浏览器→8010 走 HTTPS/WSS；UDP 由 aiortc 动态端口，host network 必需 |
 
 ## 7. 验证状态
 
-- 150 上 `preflight` 在 `init + MODE=copy export`（9GB bundle）后通过（仅 compose 缺失、旧栈端口 warn）；模型路径/大小/镜像 digest 检查通过。
-- `app` 镜像构建在 150 失败：**Docker Hub `python:3.10-slim-bookworm` 拉取超时**（不是 Dockerfile 语法错误）；未验证。
-- `render` 镜像已构建（24.8GB），未在卡 6 实跑；现网仍 host systemd。
-- `docker compose config`（v5.8.1）通过；`docker compose up` 未执行（端口/NPU 被现网占用）。
+- 150 上 `preflight`（测试状态目录，`MODE=copy` 资产）通过：`missing=[]`，仅旧栈端口 `warn`；`voice:zh_meet_m01`、`cache:wave_stage_man`、`playback:prebuffer` 检查生效。
+- `docker compose config`（v5.8.1）通过；app 挂 `render/code/data/avatars/wave_stage_man`，render `MUSETALK_AVATAR_ID=wave_stage_man`，1.28/1.6/1.2s 默认值生效。
+- `prebuild-cache --dry-run` 对生产缓存 9/9 命中；空缓存时计划 9 条。
+- `render` 镜像已在卡 7 蓝绿实跑（18930）；现网卡 6 仍 host systemd，未切换。
+- `docker compose up` 全栈未在 150 执行（端口/NPU 被现网占用）；另一台服务器未实机 `up`。
+- 60 分钟长稳、真实 Windows 麦克风/系统音频/Wi-Fi 未测。

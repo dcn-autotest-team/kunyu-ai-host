@@ -1,0 +1,1067 @@
+{
+  "schema": "kunyu.show_control_gate.v1",
+  "id": "show-control-run2-20261206T102407Z",
+  "contract": "deploy/docs/SHOW-CONTROL-CONTRACT-20261206.md",
+  "started_at": "2026-12-06T10:24:07+00:00",
+  "finished_at": "2026-12-06T10:26:18+00:00",
+  "status": "FAIL",
+  "fail_count": 1,
+  "skip_count": 3,
+  "pass_count": 25,
+  "checks": [
+    {
+      "name": "unit tests",
+      "status": "FAIL",
+      "detail": "one or more required unit modules failed",
+      "metrics": {
+        "modules": [
+          {
+            "module": "tests.test_show_state",
+            "command": "/root/kunyu-app/venv/bin/python -m unittest tests.test_show_state",
+            "duration_s": 8.698,
+            "ran": 23,
+            "skipped": 0,
+            "rc": 0,
+            "output_tail": "Executing <Task pending name='Task-1' coro=<IsolatedAsyncioTestCase._asyncioLoopRunner() running at /usr/lib/python3.10/unittest/async_case.py:95> wait_for=<Future pending cb=[Task.task_wakeup()] created at /usr/lib/python3.10/asyncio/base_events.py:429> created at /usr/lib/python3.10/unittest/async_case.py:117> took 8.376 seconds\n.......................\n----------------------------------------------------------------------\nRan 23 tests in 8.504s\n\nOK",
+            "status": "PASS",
+            "reason": ""
+          },
+          {
+            "module": "tests.test_show_routes",
+            "command": "/root/kunyu-app/venv/bin/python -m unittest tests.test_show_routes",
+            "duration_s": 3.548,
+            "ran": 20,
+            "skipped": 0,
+            "rc": 0,
+            "output_tail": "/root/kunyu-app/tests/test_show_routes.py:67: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.\nhttps://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config\n  self.app[\"llm_response\"] = lambda text, avatar, datainfo: self.llm_calls.append(\nExecuting <Task pending name='Task-10' coro=<RequestHandler._handle_request() running at /usr/local/lib/python3.10/dist-packages/aiohttp/web_protocol.py:577> wait_for=<Future pending cb=[_chain_future.<locals>._call_check_cancel() at /usr/lib/python3.10/asyncio/futures.py:385, Task.task_wakeup()] created at /usr/lib/python3.10/asyncio/base_events.py:429> cb=[Task.task_wakeup()] created at /usr/local/lib/python3.10/dist-packages/aiohttp/web_protocol.py:684> took 0.177 seconds\n./root/kunyu-app/tests/test_show_routes.py:67: NotAppKeyWarning: It is recommended to use web.AppKey instances for keys.\nhttps://docs.aiohttp.org/en/stable/web_advanced.html#application-s-config\n  self.app[\"llm_response\"] = lambda text, avatar, datainfo: self.llm_calls.append(\n...................\n----------------------------------------------------------------------\nRan 20 tests in 3.319s\n\nOK",
+            "status": "PASS",
+            "reason": ""
+          },
+          {
+            "module": "tests.test_show_control_gate",
+            "command": "/root/kunyu-app/venv/bin/python -m unittest tests.test_show_control_gate",
+            "duration_s": 0.113,
+            "ran": 40,
+            "skipped": 0,
+            "rc": 0,
+            "output_tail": "........................................\n----------------------------------------------------------------------\nRan 40 tests in 0.003s\n\nOK",
+            "status": "PASS",
+            "reason": ""
+          },
+          {
+            "module": "tests.test_control_routes",
+            "command": "/root/kunyu-app/venv/bin/python -m unittest tests.test_control_routes",
+            "duration_s": 0.474,
+            "ran": 10,
+            "skipped": 0,
+            "rc": 1,
+            "output_tail": "\\');\\n        if (actorInput) {\\n            actorInput.value = actor;\\n            actorInput.addEventListener(\\'input\\', () => {\\n                actor = String(actorInput.value || \\'\\').trim();\\n                if (actor) {\\n                    try { localStorage.setItem(ACTOR_KEY, actor); } catch (e) { /* ignore */ }\\n                } else {\\n                    try { localStorage.removeItem(ACTOR_KEY); } catch (e) { /* ignore */ }\\n                }\\n                renderAll();\\n            });\\n            actorInput.addEventListener(\\'keydown\\', (event) => {\\n                if (event.key === \\'Enter\\') {\\n                    event.preventDefault();\\n                    acquireLease();\\n                }\\n            });\\n        }\\n\\n        const select = $(\\'previewSceneSelect\\');\\n        if (select) {\\n            select.addEventListener(\\'change\\', () => {\\n                const scene = select.value;\\n                const def = SCENES[scene] || SCENES.avatar_live;\\n                setFormValues({});\\n                renderFieldVisibility(scene);\\n                formDirty = true;\\n                updateFormHint();\\n                renderProgramHint();\\n            });\\n        }\\n        [\\'pvTitle\\', \\'pvText\\', \\'pvQuestion\\', \\'pvAsker\\', \\'pvName\\', \\'pvNote\\'].forEach((id) => {\\n            const el = $(id);\\n            if (el) {\\n                el.addEventListener(\\'input\\', () => {\\n                    formDirty = true;\\n                    updateFormHint();\\n                    renderProgramHint();\\n                });\\n            }\\n        });\\n\\n        const monitorToggle = $(\\'monitorToggle\\');\\n        if (monitorToggle) {\\n            monitorToggle.addEventListener(\\'change\\', () => {\\n                if (monitorToggle.checked) {\\n                    if (!startMonitor()) monitorToggle.checked = false;\\n                } else {\\n                    stopMonitor(\\'监听已关闭\\');\\n                }\\n            });\\n        }\\n\\n        window.addEventListener(\\'pagehide\\', releaseOnUnload);\\n    }\\n\\n    // ── 轮询循环 ───────────────────────────────────────────\\n    function clockTick() {\\n        setText(\\'clock\\', fmtClock());\\n        const own = ownLease();\\n        if (own) {\\n            const remain = Math.max(0, Math.floor((Number(own.expires_at) - Date.now()) / 1000));\\n            setText(\\'leaseStatusText\\', \\'编辑权有效 · 剩余 \\' + remain + \\'s\\');\\n        } else if (state && state.lease && state.lease.id) {\\n            const active = leaseActive();\\n            if (active) {\\n                const remain = Math.max(0, Math.floor((Number(active.expires_at) - Date.now()) / 1000));\\n                setText(\\'leaseStatusText\\', \\'只读 · \\' + (active.actor || \\'他人\\') + \\' 持有编辑权 · 剩余 \\' + remain + \\'s\\');\\n            }\\n        }\\n    }\\n\\n    function startLoops() {\\n        setText(\\'clock\\', fmtClock());\\n        bind();\\n        refreshState();\\n        refreshPreflight();\\n        refreshAudit();\\n        frameTick();\\n\\n        setInterval(clockTick, 1000);\\n        setInterval(() => {\\n            if (document.visibilityState === \\'hidden\\') return;\\n            refreshState();\\n        }, 1500);\\n        setInterval(() => {\\n            if (document.visibilityState === \\'hidden\\') return;\\n            refreshPreflight();\\n            if (!showMissing) refreshAudit();\\n        }, 5000);\\n        setInterval(() => {\\n            if (document.visibilityState === \\'hidden\\') return;\\n            if (canWrite()) renewLease(true);\\n        }, 8000);\\n    }\\n\\n    startLoops();\\n\\n    window.addEventListener(\\'unhandledrejection\\', (event) => {\\n        const err = event && event.reason;\\n        if (err && err.message) {\\n            // 保持页面稳定：轮询失败已在各自 catch 中处理，这里只防止控制台未处理拒绝。\\n            event.preventDefault();\\n        }\\n    });\\n})();\\n</script>\\n</body>\\n</html>\\n' : btnStandbyShow\n\n----------------------------------------------------------------------\nRan 10 tests in 0.263s\n\nFAILED (failures=1)",
+            "status": "FAIL",
+            "reason": "FAIL: test_console_page_and_stage_bridge_exist (tests.test_control_routes.ConsoleStaticTest)"
+          },
+          {
+            "module": "tests.test_index_client_experience",
+            "command": "/root/kunyu-app/venv/bin/python -m unittest tests.test_index_client_experience",
+            "duration_s": 100.917,
+            "ran": 6,
+            "skipped": 0,
+            "rc": 1,
+            "output_tail": "ges/playwright/_impl/channel_owner.py\", line 352, in finish\n    result = await zone.run_async(lambda: awaitable)\n  File \"/usr/local/lib/python3.10/dist-packages/playwright/_impl/utils/zones.py\", line 58, in run_async\n    return await func()\nplaywright._impl._errors.TimeoutError: Page.select_option: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator(\"#txtType\")\n\n\n======================================================================\nERROR: test_received_end_prevents_resend (tests.test_index_client_experience.IndexResumeAfterReconnectTest)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/root/kunyu-app/tests/test_index_client_experience.py\", line 251, in test_received_end_prevents_resend\n    # 2.6s 后淡出\n  File \"/root/kunyu-app/tests/test_index_client_experience.py\", line 199, in _connect_and_send\n    page.wait_for_function(\n  File \"/usr/local/lib/python3.10/dist-packages/playwright/sync_api/_generated.py\", line 20364, in select_option\n    self._sync(\n  File \"/usr/local/lib/python3.10/dist-packages/playwright/_impl/_sync_base.py\", line 124, in _sync\n    return task.result()\n  File \"/usr/local/lib/python3.10/dist-packages/playwright/_impl/page.py\", line 1465, in select_option\n    return await self._main_frame.select_option(\n  File \"/usr/local/lib/python3.10/dist-packages/playwright/_impl/frame.py\", line 1051, in select_option\n    await self._channel.selectOption(\n  File \"/usr/local/lib/python3.10/dist-packages/playwright/_impl/channel_owner.py\", line 398, in _mapped\n    return mapper(await awaitable)\n  File \"/usr/local/lib/python3.10/dist-packages/playwright/_impl/channel_owner.py\", line 387, in finish\n    raise e from None\n  File \"/usr/local/lib/python3.10/dist-packages/playwright/_impl/channel_owner.py\", line 352, in finish\n    result = await zone.run_async(lambda: awaitable)\n  File \"/usr/local/lib/python3.10/dist-packages/playwright/_impl/utils/zones.py\", line 58, in run_async\n    return await func()\nplaywright._impl._errors.TimeoutError: Page.select_option: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator(\"#txtType\")\n\n\n======================================================================\nERROR: test_switch_off_disables_resend (tests.test_index_client_experience.IndexResumeAfterReconnectTest)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/root/kunyu-app/tests/test_index_client_experience.py\", line 273, in test_switch_off_disables_resend\n  File \"/root/kunyu-app/tests/test_index_client_experience.py\", line 199, in _connect_and_send\n    page.wait_for_function(\n  File \"/usr/local/lib/python3.10/dist-packages/playwright/sync_api/_generated.py\", line 20364, in select_option\n    self._sync(\n  File \"/usr/local/lib/python3.10/dist-packages/playwright/_impl/_sync_base.py\", line 124, in _sync\n    return task.result()\n  File \"/usr/local/lib/python3.10/dist-packages/playwright/_impl/page.py\", line 1465, in select_option\n    return await self._main_frame.select_option(\n  File \"/usr/local/lib/python3.10/dist-packages/playwright/_impl/frame.py\", line 1051, in select_option\n    await self._channel.selectOption(\n  File \"/usr/local/lib/python3.10/dist-packages/playwright/_impl/channel_owner.py\", line 398, in _mapped\n    return mapper(await awaitable)\n  File \"/usr/local/lib/python3.10/dist-packages/playwright/_impl/channel_owner.py\", line 387, in finish\n    raise e from None\n  File \"/usr/local/lib/python3.10/dist-packages/playwright/_impl/channel_owner.py\", line 352, in finish\n    result = await zone.run_async(lambda: awaitable)\n  File \"/usr/local/lib/python3.10/dist-packages/playwright/_impl/utils/zones.py\", line 58, in run_async\n    return await func()\nplaywright._impl._errors.TimeoutError: Page.select_option: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator(\"#txtType\")\n\n\n----------------------------------------------------------------------\nRan 6 tests in 100.824s\n\nFAILED (errors=3)",
+            "status": "FAIL",
+            "reason": "ERROR: test_auto_reconnect_resends_last_unfinished_line_once (tests.test_index_client_experience.IndexResumeAfterReconnectTest)"
+          },
+          {
+            "module": "tests.test_host_webrtc_client",
+            "command": "/root/kunyu-app/venv/bin/python -m unittest tests.test_host_webrtc_client",
+            "duration_s": 4.969,
+            "ran": 3,
+            "skipped": 0,
+            "rc": 0,
+            "output_tail": "127.0.0.1 - - [06/Dec/2026 10:26:02] \"GET /host.html HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:02] \"GET /assets/kutai-logo-white.png HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:02] \"GET /assets/minutes-doc.css HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:02] \"GET /assets/kutai-logo.png HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:02] \"GET /assets/theme.js HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:02] \"GET /assets/theme.css HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:02] \"GET /assets/js/caption-text.js?v=20261205 HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:02] \"GET /assets/js/voiceprint.js?v=20261205 HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:02] \"GET /assets/minutes-doc.js HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:02] \"GET /baseline/player.js HTTP/1.1\" 200 -\n.127.0.0.1 - - [06/Dec/2026 10:26:03] \"GET /host.html HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:03] \"GET /assets/theme.js HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:03] \"GET /assets/kutai-logo.png HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:03] \"GET /assets/theme.css HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:03] \"GET /assets/minutes-doc.css HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:03] \"GET /assets/kutai-logo-white.png HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:03] \"GET /assets/js/caption-text.js?v=20261205 HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:03] \"GET /assets/js/voiceprint.js?v=20261205 HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:03] \"GET /baseline/player.js HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:03] \"GET /assets/minutes-doc.js HTTP/1.1\" 200 -\n.127.0.0.1 - - [06/Dec/2026 10:26:04] \"GET /host.html HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:04] \"GET /assets/theme.css HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:04] \"GET /assets/kutai-logo.png HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:04] \"GET /assets/kutai-logo-white.png HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:04] \"GET /assets/minutes-doc.css HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:04] \"GET /assets/theme.js HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:04] \"GET /assets/js/caption-text.js?v=20261205 HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:04] \"GET /assets/js/voiceprint.js?v=20261205 HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:04] \"GET /assets/minutes-doc.js HTTP/1.1\" 200 -\n127.0.0.1 - - [06/Dec/2026 10:26:04] \"GET /baseline/player.js HTTP/1.1\" 200 -\n.\n----------------------------------------------------------------------\nRan 3 tests in 4.877s\n\nOK",
+            "status": "PASS",
+            "reason": ""
+          }
+        ],
+        "required": [
+          "tests.test_show_state",
+          "tests.test_show_routes",
+          "tests.test_show_control_gate",
+          "tests.test_control_routes",
+          "tests.test_index_client_experience",
+          "tests.test_host_webrtc_client"
+        ],
+        "missing_modules": [],
+        "command": "/root/kunyu-app/venv/bin/python -m unittest tests.test_show_state /root/kunyu-app/venv/bin/python -m unittest tests.test_show_routes /root/kunyu-app/venv/bin/python -m unittest tests.test_show_control_gate /root/kunyu-app/venv/bin/python -m unittest tests.test_control_routes /root/kunyu-app/venv/bin/python -m unittest tests.test_index_client_experience /root/kunyu-app/venv/bin/python -m unittest tests.test_host_webrtc_client"
+      }
+    },
+    {
+      "name": "show state 10k random invariants",
+      "status": "PASS",
+      "detail": "test_show_state passed and source contains 10,000 + random sequence coverage",
+      "metrics": {
+        "source": "/root/kunyu-app/tests/test_show_state.py",
+        "has_10k_literal": true,
+        "has_random": true,
+        "module_status": "PASS",
+        "module_ran": 23
+      }
+    },
+    {
+      "name": "stage DOM contract (index.html)",
+      "status": "PASS",
+      "detail": "all 18 required DOM ids present",
+      "metrics": {
+        "required_ids": 18
+      }
+    },
+    {
+      "name": "console static contract",
+      "status": "PASS",
+      "detail": "console uses /api/show/* and has no /offer or RTCPeerConnection",
+      "metrics": {
+        "show_wired": true,
+        "uses_offer": false,
+        "uses_rtcpeerconnection": false
+      }
+    },
+    {
+      "name": "isolated app /api/show/state",
+      "status": "PASS",
+      "detail": "state shape and Cache-Control: no-store verified",
+      "metrics": {
+        "revision": 0,
+        "program_scene": "avatar_live",
+        "cache_control": "no-store",
+        "port": 18031
+      }
+    },
+    {
+      "name": "contract endpoints preflight/audit",
+      "status": "PASS",
+      "detail": "preflight status=NO-GO with 7 checks; audit returned 0 items",
+      "metrics": {
+        "preflight_status": "NO-GO",
+        "preflight_checks": 7,
+        "audit_items": 0
+      }
+    },
+    {
+      "name": "browser stage registration",
+      "status": "PASS",
+      "detail": "stage online after 0.001s (show-agent loaded by page)",
+      "metrics": {
+        "loaded_by": "page",
+        "waited_s": 0.001,
+        "state": {
+          "revision": 0,
+          "program_scene": "avatar_live",
+          "stage_online": true,
+          "stage_page": "index.html",
+          "last_seen_age_sec": 1.0
+        }
+      }
+    },
+    {
+      "name": "browser console stage online",
+      "status": "PASS",
+      "detail": "console shows stage online",
+      "metrics": {
+        "console_wired": true
+      }
+    },
+    {
+      "name": "browser program preview/take DOM",
+      "status": "PASS",
+      "detail": "preview_set + take applied qa_card on stage DOM",
+      "metrics": {
+        "steps": [
+          {
+            "step": "preview_set",
+            "revision": 1
+          },
+          {
+            "step": "take",
+            "revision": 2
+          },
+          {
+            "step": "rollback",
+            "revision": 3
+          },
+          {
+            "step": "panic",
+            "revision": 4
+          },
+          {
+            "step": "recover",
+            "revision": 5
+          }
+        ],
+        "snapshot": {
+          "guestStandby": false,
+          "showBlackout": false,
+          "showQaCard": true,
+          "showLowerThird": false,
+          "guestStandbyTitle": "请稍候",
+          "guestStandbyText": "大会即将开始，感谢您的等待",
+          "showQaQuestion": "Gate 预览问题",
+          "showQaAsker": "Gate 验收"
+        }
+      }
+    },
+    {
+      "name": "browser rollback",
+      "status": "PASS",
+      "detail": "rollback -> avatar_live, stage DOM matched",
+      "metrics": {
+        "steps": [
+          {
+            "step": "preview_set",
+            "revision": 1
+          },
+          {
+            "step": "take",
+            "revision": 2
+          },
+          {
+            "step": "rollback",
+            "revision": 3
+          },
+          {
+            "step": "panic",
+            "revision": 4
+          },
+          {
+            "step": "recover",
+            "revision": 5
+          }
+        ],
+        "snapshot": {
+          "guestStandby": false,
+          "showBlackout": false,
+          "showQaCard": false,
+          "showLowerThird": false,
+          "guestStandbyTitle": "请稍候",
+          "guestStandbyText": "大会即将开始，感谢您的等待",
+          "showQaQuestion": "Gate 预览问题",
+          "showQaAsker": "Gate 验收"
+        }
+      }
+    },
+    {
+      "name": "browser panic/recover",
+      "status": "PASS",
+      "detail": "panic -> holding/muted/captions off, recover -> avatar_live/unmuted/captions on; stage DOM matched",
+      "metrics": {
+        "steps": [
+          {
+            "step": "preview_set",
+            "revision": 1
+          },
+          {
+            "step": "take",
+            "revision": 2
+          },
+          {
+            "step": "rollback",
+            "revision": 3
+          },
+          {
+            "step": "panic",
+            "revision": 4
+          },
+          {
+            "step": "recover",
+            "revision": 5
+          }
+        ],
+        "panic_snapshot": {
+          "guestStandby": true,
+          "showBlackout": false,
+          "showQaCard": false,
+          "showLowerThird": false,
+          "guestStandbyTitle": "安全提示",
+          "guestStandbyText": "节目暂时中断，请稍候",
+          "showQaQuestion": "Gate 预览问题",
+          "showQaAsker": "Gate 验收"
+        },
+        "recover_snapshot": {
+          "guestStandby": false,
+          "showBlackout": false,
+          "showQaCard": false,
+          "showLowerThird": false,
+          "guestStandbyTitle": "安全提示",
+          "guestStandbyText": "节目暂时中断，请稍候",
+          "showQaQuestion": "Gate 预览问题",
+          "showQaAsker": "Gate 验收"
+        }
+      }
+    },
+    {
+      "name": "browser command ack/effect latency",
+      "status": "PASS",
+      "detail": "ack p95=2.244ms (<= 250); effect p95=0.0ms (<= 1000)",
+      "metrics": {
+        "method": "browser",
+        "commands": 100,
+        "ack_samples": 100,
+        "effect_samples": 100,
+        "acked_count": 100,
+        "failures": [],
+        "latency": {
+          "ack": {
+            "count": 100,
+            "p50": 1.848,
+            "p95": 2.244,
+            "min": 1.747,
+            "max": 5.829
+          },
+          "effect": {
+            "count": 100,
+            "p50": 0.0,
+            "p95": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          }
+        },
+        "ack_ms": [
+          1.985,
+          1.931,
+          1.903,
+          2.06,
+          1.907,
+          1.899,
+          2.163,
+          1.883,
+          1.96,
+          1.863,
+          1.799,
+          1.826,
+          1.821,
+          1.821,
+          1.795,
+          1.944,
+          1.868,
+          1.864,
+          1.803,
+          1.835,
+          1.852,
+          1.844,
+          1.843,
+          1.824,
+          1.812,
+          2.919,
+          1.836,
+          5.829,
+          2.055,
+          1.826,
+          1.805,
+          1.863,
+          1.868,
+          1.861,
+          1.824,
+          1.952,
+          1.826,
+          1.838,
+          1.831,
+          1.865,
+          1.884,
+          1.856,
+          1.877,
+          1.848,
+          1.941,
+          1.865,
+          1.858,
+          1.878,
+          1.823,
+          1.843,
+          1.815,
+          1.824,
+          1.824,
+          1.826,
+          1.932,
+          2.008,
+          2.452,
+          1.834,
+          1.828,
+          5.553,
+          2.244,
+          1.832,
+          1.78,
+          2.049,
+          1.77,
+          1.774,
+          1.756,
+          1.884,
+          1.821,
+          1.836,
+          1.747,
+          1.797,
+          1.944,
+          2.028,
+          1.853,
+          1.846,
+          1.831,
+          1.912,
+          1.837,
+          1.848,
+          1.849,
+          1.822,
+          1.936,
+          1.83,
+          1.826,
+          1.854,
+          1.912,
+          1.819,
+          1.849,
+          1.808,
+          1.841,
+          1.853,
+          1.901,
+          1.935,
+          1.821,
+          5.529,
+          2.222,
+          1.812,
+          1.837,
+          1.813
+        ],
+        "effect_ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "final_revision": 105,
+        "ack_limit_ms": 250.0,
+        "effect_limit_ms": 1000.0
+      }
+    },
+    {
+      "name": "browser stage close -> offline",
+      "status": "PASS",
+      "detail": "stage went offline 0.001s after the page closed",
+      "metrics": {
+        "waited_s": 0.001,
+        "last_state": {
+          "revision": 105,
+          "program_scene": "avatar_live",
+          "stage_online": false,
+          "stage_page": "index.html",
+          "last_seen_age_sec": 0.01
+        },
+        "console_online_after_close": false
+      }
+    },
+    {
+      "name": "console frame image update",
+      "status": "PASS",
+      "detail": "console image updated after fake stage 5fps frames",
+      "metrics": {
+        "before": [
+          {
+            "idx": 0,
+            "id": "",
+            "src": "http://127.0.0.1:18031/assets/kutai-logo-white.png",
+            "naturalWidth": 2221,
+            "naturalHeight": 223,
+            "visible": true
+          },
+          {
+            "idx": 1,
+            "id": "stageFrame",
+            "src": "",
+            "naturalWidth": 0,
+            "naturalHeight": 0,
+            "visible": false
+          },
+          {
+            "idx": 2,
+            "id": "",
+            "src": "http://127.0.0.1:18031/assets/kutai-logo-white.png",
+            "naturalWidth": 2221,
+            "naturalHeight": 223,
+            "visible": true
+          }
+        ],
+        "after": [
+          {
+            "idx": 0,
+            "id": "",
+            "src": "http://127.0.0.1:18031/assets/kutai-logo-white.png",
+            "naturalWidth": 2221,
+            "naturalHeight": 223,
+            "visible": true
+          },
+          {
+            "idx": 1,
+            "id": "stageFrame",
+            "src": "http://127.0.0.1:18031/api/show/frame?ts=1796552774061-8kkmo",
+            "naturalWidth": 32,
+            "naturalHeight": 18,
+            "visible": true
+          },
+          {
+            "idx": 2,
+            "id": "",
+            "src": "http://127.0.0.1:18031/assets/kutai-logo-white.png",
+            "naturalWidth": 2221,
+            "naturalHeight": 223,
+            "visible": false
+          }
+        ],
+        "fake_stage": {
+          "sent": 5
+        },
+        "changed": true
+      }
+    },
+    {
+      "name": "browser page errors",
+      "status": "PASS",
+      "detail": "no pageerror on stage/console pages",
+      "metrics": {
+        "opened": [
+          "console.html",
+          "index.html"
+        ]
+      }
+    },
+    {
+      "name": "fault: duplicate command_id",
+      "status": "PASS",
+      "detail": "second request with same command_id returned duplicate=true and did not re-execute",
+      "metrics": {
+        "duplicate": true,
+        "revision": 1,
+        "first_ack": {
+          "stage_online": true,
+          "delivered": true,
+          "acked": true,
+          "effect_ms": 0,
+          "error": null
+        }
+      }
+    },
+    {
+      "name": "fault: stale expected_revision",
+      "status": "PASS",
+      "detail": "stale expected_revision=0 returned 409 conflict with current state revision 1",
+      "metrics": {
+        "status": 409,
+        "current_revision": 1
+      }
+    },
+    {
+      "name": "fault: second actor lease",
+      "status": "PASS",
+      "detail": "second actor cannot acquire a held lease and gets 403 lease_required without a lease",
+      "metrics": {
+        "acquire_status": 409,
+        "acquire_body": "{'code': 'lease_held', 'message': '租约已被 gate-fault 持有', 'data': {'revision': 1, 'state': {'revision': 1, 'updated_at': 1796552775703, 'mode': 'live', 'program': {'scene': 'avatar_live', 'data': {}, 'since': 1796552775606, 'prev': []}, 'preview': {'scene': 'qa_card', 'data': {'question': 'dup?', 'asker': 'gate'}}, 'captions': {'visible': True, 'mode': 'all', 'recent': []}, 'audio': {'muted': False}",
+        "command_status": 403
+      }
+    },
+    {
+      "name": "fault: stage WS drop + reconnect full state",
+      "status": "PASS",
+      "detail": "stage WS drop -> offline; reconnect -> full state sync (hello + API agree)",
+      "metrics": {
+        "offline_after_s": 0.001,
+        "online_after_s": 0.001,
+        "revision": 1,
+        "program_scene": "avatar_live",
+        "hello_had_state": true
+      }
+    },
+    {
+      "name": "fault: stage offline degraded accept",
+      "status": "PASS",
+      "detail": "program command with stage offline is accepted, degraded=true, stage_online=false, revision advanced",
+      "metrics": {
+        "revision": 2,
+        "ack": {
+          "stage_online": false,
+          "delivered": false,
+          "acked": false,
+          "effect_ms": null,
+          "error": null
+        }
+      }
+    },
+    {
+      "name": "fault: standby then stage close safe",
+      "status": "PASS",
+      "detail": "holding/standby program survives stage close; revision stable; no panic side effect",
+      "metrics": {
+        "revision": 4,
+        "waited_s": 0.001,
+        "program_scene": "holding",
+        "stage_online": false
+      }
+    },
+    {
+      "name": "fault: app restart restores state, clears lease",
+      "status": "PASS",
+      "detail": "state restored across restart (revision=4, program=holding); lease cleared; stage reconnected",
+      "metrics": {
+        "state_path": "/tmp/show-control-gate-c8har2q4/show_state_b.json",
+        "revision": 4,
+        "program_scene": "holding",
+        "lease_after_restart": null,
+        "stage_reconnected_s": 0.001
+      }
+    },
+    {
+      "name": "fault: token enforced",
+      "status": "PASS",
+      "detail": "POST without token rejected; POST with token accepted; stage WS without token rejected",
+      "metrics": {
+        "http_without_token": 401,
+        "http_with_token": 200,
+        "ws_without_token": {
+          "type": "error",
+          "message": "invalid control token"
+        }
+      }
+    },
+    {
+      "name": "preview: fake stage 5fps frames -> /api/show/frame",
+      "status": "PASS",
+      "detail": "fake stage sent 5 frames at 5fps; GET /api/show/frame returned JPEG with frame headers",
+      "metrics": {
+        "bytes": 644,
+        "content_type": "image/jpeg",
+        "x_frame_width": "32",
+        "x_frame_height": "18",
+        "x_frame_ts": "1796552777254",
+        "state_frame": {
+          "available": true,
+          "ts": 1796552777254,
+          "age_sec": 0.4,
+          "width": 32,
+          "height": 18
+        }
+      }
+    },
+    {
+      "name": "audio: fake PCM -> monitor WS",
+      "status": "PASS",
+      "detail": "fake stage PCM was relayed to the monitor WebSocket",
+      "metrics": {
+        "messages": [
+          {
+            "json_type": "audio",
+            "bytes": 925
+          }
+        ]
+      }
+    },
+    {
+      "name": "control-plane command ack/effect latency",
+      "status": "PASS",
+      "detail": "ack p95=2.45ms (<= 250); effect p95=0.0ms (<= 1000)",
+      "metrics": {
+        "method": "fake-stage",
+        "commands": 100,
+        "ack_samples": 100,
+        "effect_samples": 100,
+        "acked_count": 100,
+        "failures": [],
+        "latency": {
+          "ack": {
+            "count": 100,
+            "p50": 1.684,
+            "p95": 2.45,
+            "min": 1.626,
+            "max": 5.712
+          },
+          "effect": {
+            "count": 100,
+            "p50": 0.0,
+            "p95": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          }
+        },
+        "ack_ms": [
+          2.45,
+          1.815,
+          1.777,
+          1.745,
+          1.721,
+          1.732,
+          1.741,
+          1.733,
+          1.721,
+          1.703,
+          1.793,
+          1.717,
+          1.748,
+          1.711,
+          1.726,
+          1.693,
+          1.689,
+          1.724,
+          1.703,
+          1.725,
+          1.8,
+          5.594,
+          1.931,
+          1.69,
+          1.686,
+          1.699,
+          1.677,
+          2.87,
+          1.723,
+          1.758,
+          1.817,
+          1.719,
+          1.672,
+          1.657,
+          1.659,
+          1.647,
+          1.742,
+          1.675,
+          1.684,
+          1.651,
+          2.49,
+          1.703,
+          1.695,
+          1.653,
+          1.645,
+          1.669,
+          1.633,
+          1.671,
+          1.654,
+          1.641,
+          1.739,
+          1.683,
+          1.65,
+          1.649,
+          1.687,
+          1.646,
+          1.667,
+          5.712,
+          1.98,
+          1.65,
+          1.771,
+          1.642,
+          1.64,
+          1.68,
+          1.626,
+          1.64,
+          1.648,
+          1.659,
+          1.65,
+          1.667,
+          1.745,
+          1.659,
+          1.711,
+          1.648,
+          1.679,
+          1.663,
+          1.649,
+          1.647,
+          1.648,
+          1.678,
+          1.737,
+          1.677,
+          1.653,
+          1.666,
+          1.652,
+          1.653,
+          1.707,
+          1.692,
+          1.664,
+          1.67,
+          1.72,
+          1.765,
+          1.662,
+          5.667,
+          1.797,
+          1.632,
+          1.628,
+          1.704,
+          1.649,
+          1.659
+        ],
+        "effect_ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "final_revision": 104,
+        "ack_limit_ms": 250.0,
+        "effect_limit_ms": 1000.0,
+        "note": "fake stage acks immediately; effect_ms is the stage-reported apply time, not browser rendering"
+      }
+    },
+    {
+      "name": "real media A/V (camera/mic/system audio)",
+      "status": "SKIP",
+      "detail": "unmeasurable here: headless Chromium has no camera/mic/system-audio device and the isolated app starts no WebRTC/render pipeline; real devices were not exercised",
+      "metrics": {}
+    },
+    {
+      "name": "real 90-minute rehearsal",
+      "status": "SKIP",
+      "detail": "not run: the gate budget is <5 minutes and no real 90-minute meeting was executed; this must be done in the operator rehearsal",
+      "metrics": {}
+    },
+    {
+      "name": "TTS/render hardware latency",
+      "status": "SKIP",
+      "detail": "not run: the isolated show server mounts no TTS/render/ASR pipeline and no NPU/GPU service was touched; measured hardware latency is out of scope for this control-plane gate",
+      "metrics": {}
+    }
+  ],
+  "environment": {
+    "python": "/root/kunyu-app/venv/bin/python",
+    "sys_python": "/root/kunyu-app/venv/bin/python",
+    "port_policy": "isolated localhost high ports; never 8010/8021-8027",
+    "playwright_available": true,
+    "show_routes_present": true,
+    "show_state_present": true,
+    "show_agent_present": true,
+    "console_present": true,
+    "index_present": true,
+    "python_version": "Python 3.10.12"
+  },
+  "artifacts": {
+    "workdir": "/tmp/show-control-gate-c8har2q4",
+    "server_a": {
+      "port": 18031,
+      "state_path": "/tmp/show-control-gate-c8har2q4/show_state_a.json",
+      "log": "/tmp/show-control-gate-c8har2q4/server_a.log",
+      "start": {
+        "ok": true,
+        "kind": "ready",
+        "port": 18031,
+        "log_tail": ""
+      }
+    },
+    "state_a": {
+      "revision": 0,
+      "program_scene": "avatar_live",
+      "stage_online": false,
+      "stage_page": null,
+      "last_seen_age_sec": null
+    },
+    "preflight_a": {
+      "status": 200,
+      "body": "{'code': 0, 'data': {'status': 'NO-GO', 'checks': [{'id': 'stage', 'label': '舞台页在线', 'ok': False, 'critical': True, 'detail': '舞台页未连接控制面'}, {'id': 'avatar', 'label': '数字人画面', 'ok': False, 'critical': True, 'detail': '媒体连接 idle'}, {'id': 'frame', 'label': '舞台缩略图', 'ok': False, 'critical': False, 'detail': '尚未收到舞台缩略图'}, {'id': 'lease', 'label': '编导租约', 'ok': False, 'critical': False, 'detail': '当前无人持有租约'}, {'id': 'audio', 'label': '现场声音', 'ok': True, 'critical': False, 'detail': '声音输出正常'}, {'id': 'captions', 'label': '字幕显示', 'ok': True, 'critical': False, 'detail': '字幕可见'}, {'id': 'meeting', 'label': '会议状态', 'ok': False, 'critical': False, 'detail': '会议未启动'}]}}"
+    },
+    "audit_a": {
+      "status": 200,
+      "body": "{'code': 0, 'data': {'items': []}}"
+    },
+    "server_b": {
+      "port": 18032,
+      "state_path": "/tmp/show-control-gate-c8har2q4/show_state_b.json",
+      "log": "/tmp/show-control-gate-c8har2q4/server_b.log",
+      "start": {
+        "ok": true,
+        "kind": "ready",
+        "port": 18032,
+        "log_tail": ""
+      },
+      "token": "show-control-gate-token"
+    },
+    "workdir_removed": true,
+    "json": "/root/kunyu-app/tests/baseline/gates/show-control-run2-20261206T102407Z.json",
+    "gate_md": "/root/kunyu-app/tests/baseline/gates/show-control-run2-20261206T102407Z.GATE.md"
+  }
+}

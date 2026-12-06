@@ -1,0 +1,74 @@
+[
+  {
+    "case": "short",
+    "onset_s": 4.861,
+    "speech_s": 1.861,
+    "audio_wall_gap_ms": {
+      "p50": 0.0,
+      "p90": 1.239,
+      "max": 2.017
+    },
+    "audio_gaps_gt100ms": 0,
+    "audio_pts_holes": 0,
+    "events": [
+      [
+        4.723,
+        "start",
+        false
+      ],
+      [
+        6.725,
+        "end",
+        false
+      ]
+    ]
+  },
+  {
+    "case": "long",
+    "onset_s": 3.826,
+    "speech_s": 9.532,
+    "audio_wall_gap_ms": {
+      "p50": 0.18,
+      "p90": 1.806,
+      "max": 16.551
+    },
+    "audio_gaps_gt100ms": 0,
+    "audio_pts_holes": 2,
+    "events": [
+      [
+        3.839,
+        "start",
+        false
+      ],
+      [
+        13.36,
+        "end",
+        false
+      ]
+    ]
+  },
+  {
+    "case": "chat",
+    "onset_s": 4.108,
+    "speech_s": 4.486,
+    "audio_wall_gap_ms": {
+      "p50": 0.176,
+      "p90": 1.723,
+      "max": 8.079
+    },
+    "audio_gaps_gt100ms": 0,
+    "audio_pts_holes": 2,
+    "events": [
+      [
+        4.113,
+        "start",
+        false
+      ],
+      [
+        8.595,
+        "end",
+        false
+      ]
+    ]
+  }
+]

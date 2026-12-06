@@ -1,0 +1,7153 @@
+{
+ "backend": "zipvoice-m01",
+ "base_url": "http://127.0.0.1:18811",
+ "speed": 1.0,
+ "started_at": "2026-12-06T09:58:41",
+ "request": {
+  "reps": 3,
+  "concurrency": [
+   1,
+   4
+  ]
+ },
+ "texts": [
+  {
+   "id": "s01",
+   "len": "short",
+   "text": "下一项吧。",
+   "chars": 5
+  },
+  {
+   "id": "s02",
+   "len": "short",
+   "text": "好的，收到。",
+   "chars": 6
+  },
+  {
+   "id": "s03",
+   "len": "short",
+   "text": "本项预计需要1分钟。",
+   "chars": 10
+  },
+  {
+   "id": "s04",
+   "len": "short",
+   "text": "请张伟补充一下。",
+   "chars": 8
+  },
+  {
+   "id": "s05",
+   "len": "short",
+   "text": "我们十分钟后继续。",
+   "chars": 9
+  },
+  {
+   "id": "s06",
+   "len": "short",
+   "text": "好，散会吧。",
+   "chars": 6
+  },
+  {
+   "id": "m01",
+   "len": "medium",
+   "text": "项目进展先到这里，接下来进入第2项：联调风险。",
+   "chars": 23
+  },
+  {
+   "id": "m02",
+   "len": "medium",
+   "text": "请各位把风险和依赖直接说出来，不要留到会后。",
+   "chars": 22
+  },
+  {
+   "id": "m03",
+   "len": "medium",
+   "text": "联调验收定在周三，具体时间我会后在群里确认。",
+   "chars": 22
+  },
+  {
+   "id": "m04",
+   "len": "medium",
+   "text": "关于权限和审计，由张伟负责，周三前给出结论。",
+   "chars": 22
+  },
+  {
+   "id": "m05",
+   "len": "medium",
+   "text": "这一项还有补充吗？没有的话我们就进入下一项。",
+   "chars": 22
+  },
+  {
+   "id": "m06",
+   "len": "medium",
+   "text": "我先记录一下：接口完成80%，剩余权限和审计待定。",
+   "chars": 25
+  },
+  {
+   "id": "m07",
+   "len": "medium",
+   "text": "会议还有5分钟，请把最关键的一条建议说完。",
+   "chars": 21
+  },
+  {
+   "id": "m08",
+   "len": "medium",
+   "text": "今天依次讨论项目进展、联调风险、行动确认。",
+   "chars": 21
+  },
+  {
+   "id": "l01",
+   "len": "long",
+   "text": "各位好，我是本次会议的 AI 主持鲲语。今天有3项议程：项目进展、联调风险、行动确认。现在开始第一项：项目进展，预计1分钟。",
+   "chars": 62
+  },
+  {
+   "id": "l02",
+   "len": "long",
+   "text": "这一项讨论下来，项目整体进度符合预期，接口已经完成百分之八十，剩下的主要是权限梳理和审计留痕。请张伟在本周三之前把权限清单和审计范围整理出来，发到群里同步。",
+   "chars": 78
+  },
+  {
+   "id": "l03",
+   "len": "long",
+   "text": "联调风险主要有三块：第一是上下游接口版本不一致，第二是测试环境数据和生产不一致，第三是验收时间与发布窗口冲突。建议今天先定下版本冻结时间，再倒排联调计划。",
+   "chars": 77
+  },
+  {
+   "id": "l04",
+   "len": "long",
+   "text": "行动确认部分，我们逐条过一下：张伟负责权限和审计，李娜负责测试数据准备，王强负责联调环境，所有事项周三下午五点前给出书面结论。",
+   "chars": 63
+  },
+  {
+   "id": "l05",
+   "len": "long",
+   "text": "最后提醒一下，本周五下午两点进行上线评审，请各位提前把材料发到会议群里，评审时只讲结论和风险，不再重复过程。",
+   "chars": 54
+  },
+  {
+   "id": "l06",
+   "len": "long",
+   "text": "如果今天时间不够，我们优先确认三件事：版本冻结时间、联调负责人、上线评审时间。其余细节会后在群里继续讨论，纪要我会在散会后十分钟内发出。",
+   "chars": 68
+  }
+ ],
+ "runs": [
+  {
+   "text": "下一项吧。",
+   "chars": 5,
+   "error": null,
+   "ttfb_s": 0.8276,
+   "first_audio_s": 0.8276,
+   "to_0_5s": 0.8276,
+   "to_1_0s": null,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 0.8276,
+   "total_s": 0.8277,
+   "audio_s": 0.7253,
+   "supply_ratio": 0.876,
+   "rtf": 1.141,
+   "chunks": 1,
+   "max_chunk_gap_s": 0.828,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.8257,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.8276,
+     0.7253
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_s01_r0.wav",
+   "id": "s01",
+   "label": "short",
+   "rep": 0,
+   "concurrency": 1,
+   "asr_text": "下一项吧。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 30.4,
+   "dur_ratio": 0.756,
+   "spk_sim_ref": 0.034900546073913574,
+   "spk_sim_prod": 0.021140987053513527
+  },
+  {
+   "text": "好的，收到。",
+   "chars": 6,
+   "error": null,
+   "ttfb_s": 0.8504,
+   "first_audio_s": 0.8504,
+   "to_0_5s": 0.8504,
+   "to_1_0s": null,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 0.8504,
+   "total_s": 0.8505,
+   "audio_s": 0.8107,
+   "supply_ratio": 0.953,
+   "rtf": 1.049,
+   "chunks": 1,
+   "max_chunk_gap_s": 0.85,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9659,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.8504,
+     0.8107
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_s02_r0.wav",
+   "id": "s02",
+   "label": "short",
+   "rep": 0,
+   "concurrency": 1,
+   "asr_text": "好的，收到。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 33.5,
+   "dur_ratio": 0.507,
+   "spk_sim_ref": -0.046614911407232285,
+   "spk_sim_prod": -0.009248027577996254
+  },
+  {
+   "text": "本项预计需要1分钟。",
+   "chars": 10,
+   "error": null,
+   "ttfb_s": 0.9525,
+   "first_audio_s": 0.9525,
+   "to_0_5s": 0.9525,
+   "to_1_0s": 0.9525,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 0.9525,
+   "total_s": 0.9526,
+   "audio_s": 1.5467,
+   "supply_ratio": 1.624,
+   "rtf": 0.616,
+   "chunks": 1,
+   "max_chunk_gap_s": 0.952,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.5815,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9525,
+     1.5467
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_s03_r0.wav",
+   "id": "s03",
+   "label": "short",
+   "rep": 0,
+   "concurrency": 1,
+   "asr_text": "本项预计需要一分钟。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 47.5,
+   "dur_ratio": 0.624,
+   "spk_sim_ref": 0.0626654103398323,
+   "spk_sim_prod": 0.09333576261997223
+  },
+  {
+   "text": "请张伟补充一下。",
+   "chars": 8,
+   "error": null,
+   "ttfb_s": 0.8944,
+   "first_audio_s": 0.8944,
+   "to_0_5s": 0.8944,
+   "to_1_0s": 0.8944,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 0.8944,
+   "total_s": 0.8946,
+   "audio_s": 1.216,
+   "supply_ratio": 1.359,
+   "rtf": 0.736,
+   "chunks": 1,
+   "max_chunk_gap_s": 0.894,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.5699,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.8944,
+     1.216
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_s04_r0.wav",
+   "id": "s04",
+   "label": "short",
+   "rep": 0,
+   "concurrency": 1,
+   "asr_text": "请张伟补充一下。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 39.1,
+   "dur_ratio": 0.661,
+   "spk_sim_ref": 0.05045594274997711,
+   "spk_sim_prod": -0.015141209587454796
+  },
+  {
+   "text": "我们十分钟后继续。",
+   "chars": 9,
+   "error": null,
+   "ttfb_s": 0.9716,
+   "first_audio_s": 0.9716,
+   "to_0_5s": 0.9716,
+   "to_1_0s": 0.9716,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 0.9716,
+   "total_s": 0.9717,
+   "audio_s": 1.3867,
+   "supply_ratio": 1.427,
+   "rtf": 0.701,
+   "chunks": 1,
+   "max_chunk_gap_s": 0.972,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.4504,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9716,
+     1.3867
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_s05_r0.wav",
+   "id": "s05",
+   "label": "short",
+   "rep": 0,
+   "concurrency": 1,
+   "asr_text": "我们10分钟后继续。",
+   "cer_raw": 0.25,
+   "cer": 0.25,
+   "asr_infer_ms": 46.0,
+   "dur_ratio": 0.722,
+   "spk_sim_ref": -0.12010397017002106,
+   "spk_sim_prod": -0.16337774693965912
+  },
+  {
+   "text": "好，散会吧。",
+   "chars": 6,
+   "error": null,
+   "ttfb_s": 0.831,
+   "first_audio_s": 0.831,
+   "to_0_5s": 0.831,
+   "to_1_0s": null,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 0.831,
+   "total_s": 0.8311,
+   "audio_s": 0.8107,
+   "supply_ratio": 0.975,
+   "rtf": 1.025,
+   "chunks": 1,
+   "max_chunk_gap_s": 0.831,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.4003,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.831,
+     0.8107
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_s06_r0.wav",
+   "id": "s06",
+   "label": "short",
+   "rep": 0,
+   "concurrency": 1,
+   "asr_text": "好，散会吧。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 33.1,
+   "dur_ratio": 0.563,
+   "spk_sim_ref": -0.02532118931412697,
+   "spk_sim_prod": -0.012235209345817566
+  },
+  {
+   "text": "项目进展先到这里，接下来进入第2项：联调风险。",
+   "chars": 23,
+   "error": null,
+   "ttfb_s": 0.9885,
+   "first_audio_s": 0.9885,
+   "to_0_5s": 0.9885,
+   "to_1_0s": 0.9885,
+   "to_2_5s": 1.899,
+   "prebuffer_ready_s": 0.9885,
+   "total_s": 2.6862,
+   "audio_s": 3.4133,
+   "supply_ratio": 1.271,
+   "rtf": 0.787,
+   "chunks": 3,
+   "max_chunk_gap_s": 0.989,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.8674,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9885,
+     1.3867
+    ],
+    [
+     1.899,
+     2.688
+    ],
+    [
+     2.6859,
+     3.4133
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m01_r0.wav",
+   "id": "m01",
+   "label": "medium",
+   "rep": 0,
+   "concurrency": 1,
+   "asr_text": "项目进展现到这里，接下来进入第二项联调风险。",
+   "cer_raw": 0.05,
+   "cer": 0.05,
+   "asr_infer_ms": 82.9,
+   "dur_ratio": 0.569,
+   "spk_sim_ref": -0.009728532284498215,
+   "spk_sim_prod": -0.009641896933317184
+  },
+  {
+   "text": "请各位把风险和依赖直接说出来，不要留到会后。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 1.1218,
+   "first_audio_s": 1.1218,
+   "to_0_5s": 1.1218,
+   "to_1_0s": 1.1218,
+   "to_2_5s": 2.0229,
+   "prebuffer_ready_s": 1.1218,
+   "total_s": 2.0232,
+   "audio_s": 3.424,
+   "supply_ratio": 1.692,
+   "rtf": 0.591,
+   "chunks": 2,
+   "max_chunk_gap_s": 1.122,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9466,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     1.1218,
+     2.368
+    ],
+    [
+     2.0229,
+     3.424
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m02_r0.wav",
+   "id": "m02",
+   "label": "medium",
+   "rep": 0,
+   "concurrency": 1,
+   "asr_text": "请各位把风险和依赖直接说出来，不要留到会后。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 83.0,
+   "dur_ratio": 0.669,
+   "spk_sim_ref": 0.0019992636516690254,
+   "spk_sim_prod": -0.052825793623924255
+  },
+  {
+   "text": "联调验收定在周三，具体时间我会后在群里确认。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 0.9438,
+   "first_audio_s": 0.9438,
+   "to_0_5s": 0.9438,
+   "to_1_0s": 0.9438,
+   "to_2_5s": 1.9559,
+   "prebuffer_ready_s": 0.9438,
+   "total_s": 1.9562,
+   "audio_s": 3.424,
+   "supply_ratio": 1.75,
+   "rtf": 0.571,
+   "chunks": 2,
+   "max_chunk_gap_s": 1.012,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 1.0015,
+   "clip_ratio": 1.8e-05,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9438,
+     1.3867
+    ],
+    [
+     1.9559,
+     3.424
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m03_r0.wav",
+   "id": "m03",
+   "label": "medium",
+   "rep": 0,
+   "concurrency": 1,
+   "asr_text": "连调验收定在周三，具体时间我会后在群里确认。",
+   "cer_raw": 0.05,
+   "cer": 0.05,
+   "asr_infer_ms": 82.7,
+   "dur_ratio": 0.648,
+   "spk_sim_ref": 0.03943449258804321,
+   "spk_sim_prod": -0.056119006127119064
+  },
+  {
+   "text": "关于权限和审计，由张伟负责，周三前给出结论。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 0.9027,
+   "first_audio_s": 0.9027,
+   "to_0_5s": 0.9027,
+   "to_1_0s": 0.9027,
+   "to_2_5s": 2.6184,
+   "prebuffer_ready_s": 0.9027,
+   "total_s": 2.6188,
+   "audio_s": 3.328,
+   "supply_ratio": 1.271,
+   "rtf": 0.787,
+   "chunks": 3,
+   "max_chunk_gap_s": 0.903,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.7288,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9027,
+     1.216
+    ],
+    [
+     1.7316,
+     2.112
+    ],
+    [
+     2.6184,
+     3.328
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m04_r0.wav",
+   "id": "m04",
+   "label": "medium",
+   "rep": 0,
+   "concurrency": 1,
+   "asr_text": "关于权限和审计由张伟负责，周三前给出结论。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 80.6,
+   "dur_ratio": 0.533,
+   "spk_sim_ref": 0.017606377601623535,
+   "spk_sim_prod": 0.018431246280670166
+  },
+  {
+   "text": "这一项还有补充吗？没有的话我们就进入下一项。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 0.9406,
+   "first_audio_s": 0.9406,
+   "to_0_5s": 0.9406,
+   "to_1_0s": 0.9406,
+   "to_2_5s": 1.9506,
+   "prebuffer_ready_s": 0.9406,
+   "total_s": 1.9509,
+   "audio_s": 3.424,
+   "supply_ratio": 1.755,
+   "rtf": 0.57,
+   "chunks": 2,
+   "max_chunk_gap_s": 1.01,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9723,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9406,
+     1.3867
+    ],
+    [
+     1.9506,
+     3.424
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m05_r0.wav",
+   "id": "m05",
+   "label": "medium",
+   "rep": 0,
+   "concurrency": 1,
+   "asr_text": "这一项还有补充吗？没有的话，我们就进入下一项。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 82.5,
+   "dur_ratio": 0.751,
+   "spk_sim_ref": -0.033009786158800125,
+   "spk_sim_prod": -0.05014777183532715
+  },
+  {
+   "text": "我先记录一下：接口完成80%，剩余权限和审计待定。",
+   "chars": 25,
+   "error": null,
+   "ttfb_s": 0.8768,
+   "first_audio_s": 0.8768,
+   "to_0_5s": 0.8768,
+   "to_1_0s": 0.8768,
+   "to_2_5s": 1.8073,
+   "prebuffer_ready_s": 0.8768,
+   "total_s": 2.7446,
+   "audio_s": 4.1493,
+   "supply_ratio": 1.512,
+   "rtf": 0.661,
+   "chunks": 3,
+   "max_chunk_gap_s": 0.937,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9144,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.8768,
+     1.056
+    ],
+    [
+     1.8073,
+     2.6027
+    ],
+    [
+     2.7443,
+     4.1493
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m06_r0.wav",
+   "id": "m06",
+   "label": "medium",
+   "rep": 0,
+   "concurrency": 1,
+   "asr_text": "我先记录一下接口完成80%，剩余权限和审计待定。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 96.2,
+   "dur_ratio": 0.665,
+   "spk_sim_ref": 0.01941389963030815,
+   "spk_sim_prod": -0.03641096502542496
+  },
+  {
+   "text": "会议还有5分钟，请把最关键的一条建议说完。",
+   "chars": 21,
+   "error": null,
+   "ttfb_s": 0.9474,
+   "first_audio_s": 0.9474,
+   "to_0_5s": 0.9474,
+   "to_1_0s": 0.9474,
+   "to_2_5s": 2.018,
+   "prebuffer_ready_s": 0.9474,
+   "total_s": 2.0183,
+   "audio_s": 3.2533,
+   "supply_ratio": 1.612,
+   "rtf": 0.62,
+   "chunks": 2,
+   "max_chunk_gap_s": 1.071,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 1.0026,
+   "clip_ratio": 5.8e-05,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9474,
+     1.216
+    ],
+    [
+     2.018,
+     3.2533
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m07_r0.wav",
+   "id": "m07",
+   "label": "medium",
+   "rep": 0,
+   "concurrency": 1,
+   "asr_text": "会议还有5分钟，请把最关键的一条建议说完。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 79.2,
+   "dur_ratio": 0.767,
+   "spk_sim_ref": -0.004954946227371693,
+   "spk_sim_prod": -0.0040508173406124115
+  },
+  {
+   "text": "今天依次讨论项目进展、联调风险、行动确认。",
+   "chars": 21,
+   "error": null,
+   "ttfb_s": 0.9618,
+   "first_audio_s": 0.9618,
+   "to_0_5s": 0.9618,
+   "to_1_0s": 0.9618,
+   "to_2_5s": 1.8755,
+   "prebuffer_ready_s": 0.9618,
+   "total_s": 1.8758,
+   "audio_s": 3.168,
+   "supply_ratio": 1.689,
+   "rtf": 0.592,
+   "chunks": 2,
+   "max_chunk_gap_s": 0.962,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.8426,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9618,
+     1.7067
+    ],
+    [
+     1.8755,
+     3.168
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m08_r0.wav",
+   "id": "m08",
+   "label": "medium",
+   "rep": 0,
+   "concurrency": 1,
+   "asr_text": "今天一次讨论项目进展联调风险行动确认。",
+   "cer_raw": 0.0556,
+   "cer": 0.0556,
+   "asr_infer_ms": 78.0,
+   "dur_ratio": 0.528,
+   "spk_sim_ref": -0.04293794929981232,
+   "spk_sim_prod": -0.02341821976006031
+  },
+  {
+   "text": "各位好，我是本次会议的 AI 主持鲲语。今天有3项议程：项目进展、联调风险、行动确认。现在开始第一项：项目进展，预计1分钟。",
+   "chars": 62,
+   "error": null,
+   "ttfb_s": 1.1912,
+   "first_audio_s": 1.1912,
+   "to_0_5s": 1.1912,
+   "to_1_0s": 1.1912,
+   "to_2_5s": 2.1336,
+   "prebuffer_ready_s": 1.1912,
+   "total_s": 5.7538,
+   "audio_s": 8.6933,
+   "supply_ratio": 1.511,
+   "rtf": 0.662,
+   "chunks": 6,
+   "max_chunk_gap_s": 1.191,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.8532,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     1.1912,
+     2.4427
+    ],
+    [
+     2.1336,
+     3.6587
+    ],
+    [
+     3.1236,
+     5.12
+    ],
+    [
+     3.9449,
+     5.8453
+    ],
+    [
+     4.812,
+     7.0613
+    ],
+    [
+     5.7531,
+     8.6933
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_l01_r0.wav",
+   "id": "l01",
+   "label": "long",
+   "rep": 0,
+   "concurrency": 1,
+   "asr_text": "各位好，我是本次会议的主持坤宇。今天有三项议程，项目进展联调风险行动确认现在开始第一项项目进展预计一分钟。",
+   "cer_raw": 0.0392,
+   "cer": 0.0392,
+   "asr_infer_ms": 185.5,
+   "dur_ratio": 0.701,
+   "spk_sim_ref": -0.017595043405890465,
+   "spk_sim_prod": -0.02105160988867283
+  },
+  {
+   "text": "这一项讨论下来，项目整体进度符合预期，接口已经完成百分之八十，剩下的主要是权限梳理和审计留痕。请张伟在本周三之前把权限清单和审计范围整理出来，发到群里同步。",
+   "chars": 78,
+   "error": null,
+   "ttfb_s": 0.9074,
+   "first_audio_s": 0.9074,
+   "to_0_5s": 0.9074,
+   "to_1_0s": 0.9074,
+   "to_2_5s": 1.84,
+   "prebuffer_ready_s": 0.9074,
+   "total_s": 6.8016,
+   "audio_s": 12.2133,
+   "supply_ratio": 1.796,
+   "rtf": 0.557,
+   "chunks": 7,
+   "max_chunk_gap_s": 1.234,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.8707,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9074,
+     1.216
+    ],
+    [
+     1.84,
+     2.9227
+    ],
+    [
+     2.8252,
+     4.8
+    ],
+    [
+     3.9376,
+     7.328
+    ],
+    [
+     5.1716,
+     10.592
+    ],
+    [
+     5.9495,
+     11.1573
+    ],
+    [
+     6.8004,
+     12.2133
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_l02_r0.wav",
+   "id": "l02",
+   "label": "long",
+   "rep": 0,
+   "concurrency": 1,
+   "asr_text": "这一项讨论下来，项目整体进度符合预期，接口已经完成80%，剩下的主要是权限梳理和审计留痕。请张伟在本周三之前把权限清单和审计范围整理出来，发到群里同步。",
+   "cer_raw": 0.0694,
+   "cer": 0.0,
+   "asr_infer_ms": 243.9,
+   "dur_ratio": 0.741,
+   "spk_sim_ref": 0.008147050626575947,
+   "spk_sim_prod": -0.032423339784145355
+  },
+  {
+   "text": "联调风险主要有三块：第一是上下游接口版本不一致，第二是测试环境数据和生产不一致，第三是验收时间与发布窗口冲突。建议今天先定下版本冻结时间，再倒排联调计划。",
+   "chars": 77,
+   "error": null,
+   "ttfb_s": 1.0149,
+   "first_audio_s": 1.0149,
+   "to_0_5s": 1.0149,
+   "to_1_0s": 1.0149,
+   "to_2_5s": 2.1418,
+   "prebuffer_ready_s": 1.0149,
+   "total_s": 6.5844,
+   "audio_s": 11.968,
+   "supply_ratio": 1.818,
+   "rtf": 0.55,
+   "chunks": 6,
+   "max_chunk_gap_s": 1.168,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9573,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     1.0149,
+     1.5467
+    ],
+    [
+     2.1418,
+     3.744
+    ],
+    [
+     3.3102,
+     6.1867
+    ],
+    [
+     4.4637,
+     8.5547
+    ],
+    [
+     5.5819,
+     10.752
+    ],
+    [
+     6.5833,
+     11.968
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_l03_r0.wav",
+   "id": "l03",
+   "label": "long",
+   "rep": 0,
+   "concurrency": 1,
+   "asr_text": "联调风险主要有3块，第一是上下游接口版本不一致，第二是测试环境数据和生产不一致。第三是验收时间与发布窗口冲突，建议今天先定下版本冻结时间再倒排联调计划。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 238.5,
+   "dur_ratio": 0.741,
+   "spk_sim_ref": 0.027779772877693176,
+   "spk_sim_prod": 0.0067691197618842125
+  },
+  {
+   "text": "行动确认部分，我们逐条过一下：张伟负责权限和审计，李娜负责测试数据准备，王强负责联调环境，所有事项周三下午五点前给出书面结论。",
+   "chars": 63,
+   "error": null,
+   "ttfb_s": 0.8762,
+   "first_audio_s": 0.8762,
+   "to_0_5s": 0.8762,
+   "to_1_0s": 0.8762,
+   "to_2_5s": 2.7229,
+   "prebuffer_ready_s": 0.8762,
+   "total_s": 5.7626,
+   "audio_s": 9.7707,
+   "supply_ratio": 1.696,
+   "rtf": 0.59,
+   "chunks": 6,
+   "max_chunk_gap_s": 1.169,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9337,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.8762,
+     1.056
+    ],
+    [
+     1.7582,
+     2.272
+    ],
+    [
+     2.7229,
+     3.8187
+    ],
+    [
+     3.6742,
+     5.5253
+    ],
+    [
+     4.5926,
+     6.912
+    ],
+    [
+     5.7616,
+     9.7707
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_l04_r0.wav",
+   "id": "l04",
+   "label": "long",
+   "rep": 0,
+   "concurrency": 1,
+   "asr_text": "行动确认部分我们逐条过一下张伟负责权限和审计。李娜负责测试数据准备，王强负责联调环境，所有事项周三下5点前给出书面结论。",
+   "cer_raw": 0.0175,
+   "cer": 0.0175,
+   "asr_infer_ms": 206.6,
+   "dur_ratio": 0.686,
+   "spk_sim_ref": 0.0017634248360991478,
+   "spk_sim_prod": -0.0344926193356514
+  },
+  {
+   "text": "最后提醒一下，本周五下午两点进行上线评审，请各位提前把材料发到会议群里，评审时只讲结论和风险，不再重复过程。",
+   "chars": 54,
+   "error": null,
+   "ttfb_s": 0.9279,
+   "first_audio_s": 0.9279,
+   "to_0_5s": 0.9279,
+   "to_1_0s": 0.9279,
+   "to_2_5s": 1.9651,
+   "prebuffer_ready_s": 0.9279,
+   "total_s": 4.7834,
+   "audio_s": 8.384,
+   "supply_ratio": 1.753,
+   "rtf": 0.571,
+   "chunks": 5,
+   "max_chunk_gap_s": 1.056,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9574,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9279,
+     1.056
+    ],
+    [
+     1.9651,
+     3.2533
+    ],
+    [
+     3.0213,
+     5.6213
+    ],
+    [
+     3.9446,
+     7.328
+    ],
+    [
+     4.7827,
+     8.384
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_l05_r0.wav",
+   "id": "l05",
+   "label": "long",
+   "rep": 0,
+   "concurrency": 1,
+   "asr_text": "最后提醒一下，本周五下午2点进行上线评审，请各位提前把材料发到会议群里。评审时只讲结论和风险，不再重复过程。",
+   "cer_raw": 0.0204,
+   "cer": 0.0204,
+   "asr_infer_ms": 173.2,
+   "dur_ratio": 0.723,
+   "spk_sim_ref": -0.0044537754729390144,
+   "spk_sim_prod": -0.04994281381368637
+  },
+  {
+   "text": "如果今天时间不够，我们优先确认三件事：版本冻结时间、联调负责人、上线评审时间。其余细节会后在群里继续讨论，纪要我会在散会后十分钟内发出。",
+   "chars": 68,
+   "error": null,
+   "ttfb_s": 0.9219,
+   "first_audio_s": 0.9219,
+   "to_0_5s": 0.9219,
+   "to_1_0s": 0.9219,
+   "to_2_5s": 1.8507,
+   "prebuffer_ready_s": 0.9219,
+   "total_s": 6.4985,
+   "audio_s": 10.5067,
+   "supply_ratio": 1.617,
+   "rtf": 0.619,
+   "chunks": 7,
+   "max_chunk_gap_s": 1.067,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 1.0013,
+   "clip_ratio": 3e-05,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9219,
+     1.3867
+    ],
+    [
+     1.8507,
+     2.9333
+    ],
+    [
+     2.7067,
+     3.9893
+    ],
+    [
+     3.5258,
+     4.8853
+    ],
+    [
+     4.3805,
+     5.9413
+    ],
+    [
+     5.4308,
+     8.1387
+    ],
+    [
+     6.4977,
+     10.5067
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_l06_r0.wav",
+   "id": "l06",
+   "label": "long",
+   "rep": 0,
+   "concurrency": 1,
+   "asr_text": "如果今天时间不够，我们优先确认三件事，把本冻结时间联调负责人上线评审时间。其余细节会后在群里继续讨论纪要我会在散会后10分钟内发出。",
+   "cer_raw": 0.0492,
+   "cer": 0.0492,
+   "asr_infer_ms": 211.3,
+   "dur_ratio": 0.695,
+   "spk_sim_ref": 0.007470445707440376,
+   "spk_sim_prod": -0.04551557078957558
+  },
+  {
+   "text": "下一项吧。",
+   "chars": 5,
+   "error": null,
+   "ttfb_s": 0.7971,
+   "first_audio_s": 0.7971,
+   "to_0_5s": 0.7971,
+   "to_1_0s": null,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 0.7971,
+   "total_s": 0.7972,
+   "audio_s": 0.7253,
+   "supply_ratio": 0.91,
+   "rtf": 1.099,
+   "chunks": 1,
+   "max_chunk_gap_s": 0.797,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9445,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.7971,
+     0.7253
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_s01_r1.wav",
+   "id": "s01",
+   "label": "short",
+   "rep": 1,
+   "concurrency": 1,
+   "asr_text": "下一项吧。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 30.1,
+   "dur_ratio": 0.756,
+   "spk_sim_ref": 0.029306218028068542,
+   "spk_sim_prod": -0.07409263402223587
+  },
+  {
+   "text": "好的，收到。",
+   "chars": 6,
+   "error": null,
+   "ttfb_s": 0.8319,
+   "first_audio_s": 0.8319,
+   "to_0_5s": 0.8319,
+   "to_1_0s": null,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 0.8319,
+   "total_s": 0.832,
+   "audio_s": 0.8107,
+   "supply_ratio": 0.974,
+   "rtf": 1.026,
+   "chunks": 1,
+   "max_chunk_gap_s": 0.832,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9217,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.8319,
+     0.8107
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_s02_r1.wav",
+   "id": "s02",
+   "label": "short",
+   "rep": 1,
+   "concurrency": 1,
+   "asr_text": "好的，收到。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 33.0,
+   "dur_ratio": 0.507,
+   "spk_sim_ref": 0.020370658487081528,
+   "spk_sim_prod": 0.07205098867416382
+  },
+  {
+   "text": "本项预计需要1分钟。",
+   "chars": 10,
+   "error": null,
+   "ttfb_s": 1.0138,
+   "first_audio_s": 1.0138,
+   "to_0_5s": 1.0138,
+   "to_1_0s": 1.0138,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 1.0138,
+   "total_s": 1.0139,
+   "audio_s": 1.5467,
+   "supply_ratio": 1.525,
+   "rtf": 0.656,
+   "chunks": 1,
+   "max_chunk_gap_s": 1.014,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.6836,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     1.0138,
+     1.5467
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_s03_r1.wav",
+   "id": "s03",
+   "label": "short",
+   "rep": 1,
+   "concurrency": 1,
+   "asr_text": "本项预计需要一分钟。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 47.2,
+   "dur_ratio": 0.624,
+   "spk_sim_ref": -0.040726903825998306,
+   "spk_sim_prod": -0.0021021063439548016
+  },
+  {
+   "text": "请张伟补充一下。",
+   "chars": 8,
+   "error": null,
+   "ttfb_s": 0.9402,
+   "first_audio_s": 0.9402,
+   "to_0_5s": 0.9402,
+   "to_1_0s": 0.9402,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 0.9402,
+   "total_s": 0.9403,
+   "audio_s": 1.216,
+   "supply_ratio": 1.293,
+   "rtf": 0.773,
+   "chunks": 1,
+   "max_chunk_gap_s": 0.94,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.6299,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9402,
+     1.216
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_s04_r1.wav",
+   "id": "s04",
+   "label": "short",
+   "rep": 1,
+   "concurrency": 1,
+   "asr_text": "请张伟补充一下。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 39.1,
+   "dur_ratio": 0.661,
+   "spk_sim_ref": 0.025693897157907486,
+   "spk_sim_prod": 0.005642019212245941
+  },
+  {
+   "text": "我们十分钟后继续。",
+   "chars": 9,
+   "error": null,
+   "ttfb_s": 0.9148,
+   "first_audio_s": 0.9148,
+   "to_0_5s": 0.9148,
+   "to_1_0s": 0.9148,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 0.9148,
+   "total_s": 0.9149,
+   "audio_s": 1.3867,
+   "supply_ratio": 1.516,
+   "rtf": 0.66,
+   "chunks": 1,
+   "max_chunk_gap_s": 0.915,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.7194,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9148,
+     1.3867
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_s05_r1.wav",
+   "id": "s05",
+   "label": "short",
+   "rep": 1,
+   "concurrency": 1,
+   "asr_text": "我们十0分钟后继续。",
+   "cer_raw": 0.125,
+   "cer": 0.125,
+   "asr_infer_ms": 44.4,
+   "dur_ratio": 0.722,
+   "spk_sim_ref": -0.05681082606315613,
+   "spk_sim_prod": -0.1024385392665863
+  },
+  {
+   "text": "好，散会吧。",
+   "chars": 6,
+   "error": null,
+   "ttfb_s": 0.8328,
+   "first_audio_s": 0.8328,
+   "to_0_5s": 0.8328,
+   "to_1_0s": null,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 0.8328,
+   "total_s": 0.8329,
+   "audio_s": 0.8107,
+   "supply_ratio": 0.973,
+   "rtf": 1.027,
+   "chunks": 1,
+   "max_chunk_gap_s": 0.833,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.5746,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.8328,
+     0.8107
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_s06_r1.wav",
+   "id": "s06",
+   "label": "short",
+   "rep": 1,
+   "concurrency": 1,
+   "asr_text": "好，散会吧。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 33.1,
+   "dur_ratio": 0.563,
+   "spk_sim_ref": -0.053832609206438065,
+   "spk_sim_prod": 0.0038988590240478516
+  },
+  {
+   "text": "项目进展先到这里，接下来进入第2项：联调风险。",
+   "chars": 23,
+   "error": null,
+   "ttfb_s": 0.9839,
+   "first_audio_s": 0.9839,
+   "to_0_5s": 0.9839,
+   "to_1_0s": 0.9839,
+   "to_2_5s": 1.933,
+   "prebuffer_ready_s": 0.9839,
+   "total_s": 2.7432,
+   "audio_s": 3.4133,
+   "supply_ratio": 1.244,
+   "rtf": 0.804,
+   "chunks": 3,
+   "max_chunk_gap_s": 0.984,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 1.0043,
+   "clip_ratio": 5.5e-05,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9839,
+     1.3867
+    ],
+    [
+     1.933,
+     2.688
+    ],
+    [
+     2.7429,
+     3.4133
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m01_r1.wav",
+   "id": "m01",
+   "label": "medium",
+   "rep": 1,
+   "concurrency": 1,
+   "asr_text": "项目进展先到这里，接下来进入第二项联调风险。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 82.3,
+   "dur_ratio": 0.569,
+   "spk_sim_ref": 0.02922496199607849,
+   "spk_sim_prod": 0.015065185725688934
+  },
+  {
+   "text": "请各位把风险和依赖直接说出来，不要留到会后。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 1.0715,
+   "first_audio_s": 1.0715,
+   "to_0_5s": 1.0715,
+   "to_1_0s": 1.0715,
+   "to_2_5s": 1.9144,
+   "prebuffer_ready_s": 1.0715,
+   "total_s": 1.9147,
+   "audio_s": 3.424,
+   "supply_ratio": 1.788,
+   "rtf": 0.559,
+   "chunks": 2,
+   "max_chunk_gap_s": 1.071,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 1.002,
+   "clip_ratio": 0.00011,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     1.0715,
+     2.368
+    ],
+    [
+     1.9144,
+     3.424
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m02_r1.wav",
+   "id": "m02",
+   "label": "medium",
+   "rep": 1,
+   "concurrency": 1,
+   "asr_text": "请各位把风险和依赖直接说出来，不要留到会后。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 82.1,
+   "dur_ratio": 0.669,
+   "spk_sim_ref": -0.03788368031382561,
+   "spk_sim_prod": -0.0751313790678978
+  },
+  {
+   "text": "联调验收定在周三，具体时间我会后在群里确认。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 0.9472,
+   "first_audio_s": 0.9472,
+   "to_0_5s": 0.9472,
+   "to_1_0s": 0.9472,
+   "to_2_5s": 1.9454,
+   "prebuffer_ready_s": 0.9472,
+   "total_s": 1.9458,
+   "audio_s": 3.424,
+   "supply_ratio": 1.76,
+   "rtf": 0.568,
+   "chunks": 2,
+   "max_chunk_gap_s": 0.998,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.7594,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9472,
+     1.3867
+    ],
+    [
+     1.9454,
+     3.424
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m03_r1.wav",
+   "id": "m03",
+   "label": "medium",
+   "rep": 1,
+   "concurrency": 1,
+   "asr_text": "连调验收定在周三，具体时间我会后在群里确认。",
+   "cer_raw": 0.05,
+   "cer": 0.05,
+   "asr_infer_ms": 82.3,
+   "dur_ratio": 0.648,
+   "spk_sim_ref": 0.028595861047506332,
+   "spk_sim_prod": -0.04927274212241173
+  },
+  {
+   "text": "关于权限和审计，由张伟负责，周三前给出结论。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 0.9097,
+   "first_audio_s": 0.9097,
+   "to_0_5s": 0.9097,
+   "to_1_0s": 0.9097,
+   "to_2_5s": 2.6254,
+   "prebuffer_ready_s": 0.9097,
+   "total_s": 2.6257,
+   "audio_s": 3.328,
+   "supply_ratio": 1.267,
+   "rtf": 0.789,
+   "chunks": 3,
+   "max_chunk_gap_s": 0.91,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.7393,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9097,
+     1.216
+    ],
+    [
+     1.74,
+     2.112
+    ],
+    [
+     2.6254,
+     3.328
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m04_r1.wav",
+   "id": "m04",
+   "label": "medium",
+   "rep": 1,
+   "concurrency": 1,
+   "asr_text": "关于权限和审计由张伟负责，周三前给出结论。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 80.0,
+   "dur_ratio": 0.533,
+   "spk_sim_ref": 0.034303486347198486,
+   "spk_sim_prod": 0.026066988706588745
+  },
+  {
+   "text": "这一项还有补充吗？没有的话我们就进入下一项。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 0.9155,
+   "first_audio_s": 0.9155,
+   "to_0_5s": 0.9155,
+   "to_1_0s": 0.9155,
+   "to_2_5s": 1.9105,
+   "prebuffer_ready_s": 0.9155,
+   "total_s": 1.9108,
+   "audio_s": 3.424,
+   "supply_ratio": 1.792,
+   "rtf": 0.558,
+   "chunks": 2,
+   "max_chunk_gap_s": 0.995,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.7875,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9155,
+     1.3867
+    ],
+    [
+     1.9105,
+     3.424
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m05_r1.wav",
+   "id": "m05",
+   "label": "medium",
+   "rep": 1,
+   "concurrency": 1,
+   "asr_text": "这一项还有补充吗？没有的话，我们就进入下一项。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 82.5,
+   "dur_ratio": 0.751,
+   "spk_sim_ref": -0.025743965059518814,
+   "spk_sim_prod": -0.04341556131839752
+  },
+  {
+   "text": "我先记录一下：接口完成80%，剩余权限和审计待定。",
+   "chars": 25,
+   "error": null,
+   "ttfb_s": 0.8799,
+   "first_audio_s": 0.8799,
+   "to_0_5s": 0.8799,
+   "to_1_0s": 0.8799,
+   "to_2_5s": 1.8245,
+   "prebuffer_ready_s": 0.8799,
+   "total_s": 2.7615,
+   "audio_s": 4.1493,
+   "supply_ratio": 1.503,
+   "rtf": 0.666,
+   "chunks": 3,
+   "max_chunk_gap_s": 0.945,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.6352,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.8799,
+     1.056
+    ],
+    [
+     1.8245,
+     2.6027
+    ],
+    [
+     2.7612,
+     4.1493
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m06_r1.wav",
+   "id": "m06",
+   "label": "medium",
+   "rep": 1,
+   "concurrency": 1,
+   "asr_text": "我先记录一下接口完成80%，剩余权限和审计待定。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 95.5,
+   "dur_ratio": 0.665,
+   "spk_sim_ref": 0.008695201948285103,
+   "spk_sim_prod": -0.03622012957930565
+  },
+  {
+   "text": "会议还有5分钟，请把最关键的一条建议说完。",
+   "chars": 21,
+   "error": null,
+   "ttfb_s": 0.8897,
+   "first_audio_s": 0.8897,
+   "to_0_5s": 0.8897,
+   "to_1_0s": 0.8897,
+   "to_2_5s": 1.8852,
+   "prebuffer_ready_s": 0.8897,
+   "total_s": 1.8855,
+   "audio_s": 3.2533,
+   "supply_ratio": 1.725,
+   "rtf": 0.58,
+   "chunks": 2,
+   "max_chunk_gap_s": 0.996,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9982,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.8897,
+     1.216
+    ],
+    [
+     1.8852,
+     3.2533
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m07_r1.wav",
+   "id": "m07",
+   "label": "medium",
+   "rep": 1,
+   "concurrency": 1,
+   "asr_text": "会议还有5分钟，请把最关键的一条建议说完。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 78.5,
+   "dur_ratio": 0.767,
+   "spk_sim_ref": 0.031920600682497025,
+   "spk_sim_prod": 0.005056695081293583
+  },
+  {
+   "text": "今天依次讨论项目进展、联调风险、行动确认。",
+   "chars": 21,
+   "error": null,
+   "ttfb_s": 0.9554,
+   "first_audio_s": 0.9554,
+   "to_0_5s": 0.9554,
+   "to_1_0s": 0.9554,
+   "to_2_5s": 1.8785,
+   "prebuffer_ready_s": 0.9554,
+   "total_s": 1.8789,
+   "audio_s": 3.168,
+   "supply_ratio": 1.686,
+   "rtf": 0.593,
+   "chunks": 2,
+   "max_chunk_gap_s": 0.955,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.8515,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9554,
+     1.7067
+    ],
+    [
+     1.8785,
+     3.168
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m08_r1.wav",
+   "id": "m08",
+   "label": "medium",
+   "rep": 1,
+   "concurrency": 1,
+   "asr_text": "今天一次讨论项目进展，联调风险行动确认。",
+   "cer_raw": 0.0556,
+   "cer": 0.0556,
+   "asr_infer_ms": 77.5,
+   "dur_ratio": 0.528,
+   "spk_sim_ref": 0.04091232270002365,
+   "spk_sim_prod": 0.011872418224811554
+  },
+  {
+   "text": "各位好，我是本次会议的 AI 主持鲲语。今天有3项议程：项目进展、联调风险、行动确认。现在开始第一项：项目进展，预计1分钟。",
+   "chars": 62,
+   "error": null,
+   "ttfb_s": 1.1097,
+   "first_audio_s": 1.1097,
+   "to_0_5s": 1.1097,
+   "to_1_0s": 1.1097,
+   "to_2_5s": 2.0006,
+   "prebuffer_ready_s": 1.1097,
+   "total_s": 5.6,
+   "audio_s": 8.6933,
+   "supply_ratio": 1.552,
+   "rtf": 0.644,
+   "chunks": 6,
+   "max_chunk_gap_s": 1.11,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 1.0028,
+   "clip_ratio": 2.2e-05,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     1.1097,
+     2.4427
+    ],
+    [
+     2.0006,
+     3.6587
+    ],
+    [
+     2.9356,
+     5.12
+    ],
+    [
+     3.7461,
+     5.8453
+    ],
+    [
+     4.6375,
+     7.0613
+    ],
+    [
+     5.5993,
+     8.6933
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_l01_r1.wav",
+   "id": "l01",
+   "label": "long",
+   "rep": 1,
+   "concurrency": 1,
+   "asr_text": "各位好，我是本次会议的主持坤宇。今天有三项议程，项目进展联调风险行动确认。现在开始第一项项目进展，预计一分钟。",
+   "cer_raw": 0.0392,
+   "cer": 0.0392,
+   "asr_infer_ms": 182.4,
+   "dur_ratio": 0.701,
+   "spk_sim_ref": 0.03387439250946045,
+   "spk_sim_prod": 0.017462722957134247
+  },
+  {
+   "text": "这一项讨论下来，项目整体进度符合预期，接口已经完成百分之八十，剩下的主要是权限梳理和审计留痕。请张伟在本周三之前把权限清单和审计范围整理出来，发到群里同步。",
+   "chars": 78,
+   "error": null,
+   "ttfb_s": 0.8929,
+   "first_audio_s": 0.8929,
+   "to_0_5s": 0.8929,
+   "to_1_0s": 0.8929,
+   "to_2_5s": 1.8289,
+   "prebuffer_ready_s": 0.8929,
+   "total_s": 6.8237,
+   "audio_s": 12.2133,
+   "supply_ratio": 1.79,
+   "rtf": 0.559,
+   "chunks": 7,
+   "max_chunk_gap_s": 1.27,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.8085,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.8929,
+     1.216
+    ],
+    [
+     1.8289,
+     2.9227
+    ],
+    [
+     2.8023,
+     4.8
+    ],
+    [
+     3.9118,
+     7.328
+    ],
+    [
+     5.1813,
+     10.592
+    ],
+    [
+     5.9611,
+     11.1573
+    ],
+    [
+     6.8223,
+     12.2133
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_l02_r1.wav",
+   "id": "l02",
+   "label": "long",
+   "rep": 1,
+   "concurrency": 1,
+   "asr_text": "这一项讨论下来，项目整体进度符合预期，接口已经完成80%，剩下的主要是权限梳理和审计留痕。请张伟在本周三之前把权限清单和审计范围整理出来，发到群里同步。",
+   "cer_raw": 0.0694,
+   "cer": 0.0,
+   "asr_infer_ms": 249.9,
+   "dur_ratio": 0.741,
+   "spk_sim_ref": 0.019868582487106323,
+   "spk_sim_prod": -0.02165650576353073
+  },
+  {
+   "text": "联调风险主要有三块：第一是上下游接口版本不一致，第二是测试环境数据和生产不一致，第三是验收时间与发布窗口冲突。建议今天先定下版本冻结时间，再倒排联调计划。",
+   "chars": 77,
+   "error": null,
+   "ttfb_s": 0.9953,
+   "first_audio_s": 0.9953,
+   "to_0_5s": 0.9953,
+   "to_1_0s": 0.9953,
+   "to_2_5s": 2.0596,
+   "prebuffer_ready_s": 0.9953,
+   "total_s": 6.2184,
+   "audio_s": 11.968,
+   "supply_ratio": 1.925,
+   "rtf": 0.52,
+   "chunks": 6,
+   "max_chunk_gap_s": 1.108,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 1.0357,
+   "clip_ratio": 6.8e-05,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9953,
+     1.5467
+    ],
+    [
+     2.0596,
+     3.744
+    ],
+    [
+     3.1674,
+     6.1867
+    ],
+    [
+     4.2692,
+     8.5547
+    ],
+    [
+     5.331,
+     10.752
+    ],
+    [
+     6.2175,
+     11.968
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_l03_r1.wav",
+   "id": "l03",
+   "label": "long",
+   "rep": 1,
+   "concurrency": 1,
+   "asr_text": "联调风险主要有3块，第一是上下游接口版本不一致，第二是测试环境数据和生产不一致。第三实验收时间与发布窗口冲突，建议今天先定下版本冻结时间再倒排联调计划。",
+   "cer_raw": 0.0141,
+   "cer": 0.0141,
+   "asr_infer_ms": 238.4,
+   "dur_ratio": 0.741,
+   "spk_sim_ref": 0.006233680993318558,
+   "spk_sim_prod": -0.014226598665118217
+  },
+  {
+   "text": "行动确认部分，我们逐条过一下：张伟负责权限和审计，李娜负责测试数据准备，王强负责联调环境，所有事项周三下午五点前给出书面结论。",
+   "chars": 63,
+   "error": null,
+   "ttfb_s": 0.8942,
+   "first_audio_s": 0.8942,
+   "to_0_5s": 0.8942,
+   "to_1_0s": 0.8942,
+   "to_2_5s": 2.7141,
+   "prebuffer_ready_s": 0.8942,
+   "total_s": 5.7187,
+   "audio_s": 9.7707,
+   "supply_ratio": 1.709,
+   "rtf": 0.585,
+   "chunks": 6,
+   "max_chunk_gap_s": 1.167,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.8851,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.8942,
+     1.056
+    ],
+    [
+     1.7795,
+     2.272
+    ],
+    [
+     2.7141,
+     3.8187
+    ],
+    [
+     3.6475,
+     5.5253
+    ],
+    [
+     4.5514,
+     6.912
+    ],
+    [
+     5.718,
+     9.7707
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_l04_r1.wav",
+   "id": "l04",
+   "label": "long",
+   "rep": 1,
+   "concurrency": 1,
+   "asr_text": "行动确认部分我们逐条过一下，张伟负责权限和审计，李娜负责测试数据准备，王强负责联调环境。所有事向周三下午5点前给出书面结论。",
+   "cer_raw": 0.0175,
+   "cer": 0.0175,
+   "asr_infer_ms": 204.9,
+   "dur_ratio": 0.686,
+   "spk_sim_ref": 0.01889974996447563,
+   "spk_sim_prod": -0.03316275402903557
+  },
+  {
+   "text": "最后提醒一下，本周五下午两点进行上线评审，请各位提前把材料发到会议群里，评审时只讲结论和风险，不再重复过程。",
+   "chars": 54,
+   "error": null,
+   "ttfb_s": 0.8866,
+   "first_audio_s": 0.8866,
+   "to_0_5s": 0.8866,
+   "to_1_0s": 0.8866,
+   "to_2_5s": 1.9558,
+   "prebuffer_ready_s": 0.8866,
+   "total_s": 4.864,
+   "audio_s": 8.384,
+   "supply_ratio": 1.724,
+   "rtf": 0.58,
+   "chunks": 5,
+   "max_chunk_gap_s": 1.091,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9985,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.8866,
+     1.056
+    ],
+    [
+     1.9558,
+     3.2533
+    ],
+    [
+     3.0465,
+     5.6213
+    ],
+    [
+     3.9948,
+     7.328
+    ],
+    [
+     4.8633,
+     8.384
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_l05_r1.wav",
+   "id": "l05",
+   "label": "long",
+   "rep": 1,
+   "concurrency": 1,
+   "asr_text": "最后提醒一下，本周五下午两点进行上线评审，请各位提前把材料发到会议群里。评审时只讲结论和风险，不再重复过程。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 174.0,
+   "dur_ratio": 0.723,
+   "spk_sim_ref": 0.028639644384384155,
+   "spk_sim_prod": -0.010139708407223225
+  },
+  {
+   "text": "如果今天时间不够，我们优先确认三件事：版本冻结时间、联调负责人、上线评审时间。其余细节会后在群里继续讨论，纪要我会在散会后十分钟内发出。",
+   "chars": 68,
+   "error": null,
+   "ttfb_s": 0.9211,
+   "first_audio_s": 0.9211,
+   "to_0_5s": 0.9211,
+   "to_1_0s": 0.9211,
+   "to_2_5s": 1.8552,
+   "prebuffer_ready_s": 0.9211,
+   "total_s": 6.5439,
+   "audio_s": 10.5067,
+   "supply_ratio": 1.606,
+   "rtf": 0.623,
+   "chunks": 7,
+   "max_chunk_gap_s": 1.086,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 1.0043,
+   "clip_ratio": 6e-06,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9211,
+     1.3867
+    ],
+    [
+     1.8552,
+     2.9333
+    ],
+    [
+     2.7116,
+     3.9893
+    ],
+    [
+     3.5375,
+     4.8853
+    ],
+    [
+     4.395,
+     5.9413
+    ],
+    [
+     5.4568,
+     8.1387
+    ],
+    [
+     6.5432,
+     10.5067
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_l06_r1.wav",
+   "id": "l06",
+   "label": "long",
+   "rep": 1,
+   "concurrency": 1,
+   "asr_text": "如果今天时间不够，我们优先确认三件事，版本冻结时间，联调负责人上线评审时间，其余细节会后在群里继续讨论。纪要我会在散会后10分钟内发出。",
+   "cer_raw": 0.0328,
+   "cer": 0.0328,
+   "asr_infer_ms": 210.2,
+   "dur_ratio": 0.695,
+   "spk_sim_ref": 0.018243733793497086,
+   "spk_sim_prod": -0.059311430901288986
+  },
+  {
+   "text": "下一项吧。",
+   "chars": 5,
+   "error": null,
+   "ttfb_s": 0.8577,
+   "first_audio_s": 0.8577,
+   "to_0_5s": 0.8577,
+   "to_1_0s": null,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 0.8577,
+   "total_s": 0.8579,
+   "audio_s": 0.7253,
+   "supply_ratio": 0.845,
+   "rtf": 1.183,
+   "chunks": 1,
+   "max_chunk_gap_s": 0.858,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.8221,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.8577,
+     0.7253
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_s01_r2.wav",
+   "id": "s01",
+   "label": "short",
+   "rep": 2,
+   "concurrency": 1,
+   "asr_text": "下一项吧。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 30.2,
+   "dur_ratio": 0.756,
+   "spk_sim_ref": 0.06073382496833801,
+   "spk_sim_prod": -0.02627883106470108
+  },
+  {
+   "text": "好的，收到。",
+   "chars": 6,
+   "error": null,
+   "ttfb_s": 0.8422,
+   "first_audio_s": 0.8422,
+   "to_0_5s": 0.8422,
+   "to_1_0s": null,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 0.8422,
+   "total_s": 0.8423,
+   "audio_s": 0.8107,
+   "supply_ratio": 0.962,
+   "rtf": 1.039,
+   "chunks": 1,
+   "max_chunk_gap_s": 0.842,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.7525,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.8422,
+     0.8107
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_s02_r2.wav",
+   "id": "s02",
+   "label": "short",
+   "rep": 2,
+   "concurrency": 1,
+   "asr_text": "好的，收到。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 33.3,
+   "dur_ratio": 0.507,
+   "spk_sim_ref": -0.04053882136940956,
+   "spk_sim_prod": -0.004925327375531197
+  },
+  {
+   "text": "本项预计需要1分钟。",
+   "chars": 10,
+   "error": null,
+   "ttfb_s": 0.9625,
+   "first_audio_s": 0.9625,
+   "to_0_5s": 0.9625,
+   "to_1_0s": 0.9625,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 0.9625,
+   "total_s": 0.9627,
+   "audio_s": 1.5467,
+   "supply_ratio": 1.607,
+   "rtf": 0.622,
+   "chunks": 1,
+   "max_chunk_gap_s": 0.963,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.7256,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9625,
+     1.5467
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_s03_r2.wav",
+   "id": "s03",
+   "label": "short",
+   "rep": 2,
+   "concurrency": 1,
+   "asr_text": "本项预计需要一分钟。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 47.3,
+   "dur_ratio": 0.624,
+   "spk_sim_ref": 0.08368828892707825,
+   "spk_sim_prod": 0.09910108149051666
+  },
+  {
+   "text": "请张伟补充一下。",
+   "chars": 8,
+   "error": null,
+   "ttfb_s": 0.8748,
+   "first_audio_s": 0.8748,
+   "to_0_5s": 0.8748,
+   "to_1_0s": 0.8748,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 0.8748,
+   "total_s": 0.875,
+   "audio_s": 1.216,
+   "supply_ratio": 1.39,
+   "rtf": 0.72,
+   "chunks": 1,
+   "max_chunk_gap_s": 0.875,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.554,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.8748,
+     1.216
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_s04_r2.wav",
+   "id": "s04",
+   "label": "short",
+   "rep": 2,
+   "concurrency": 1,
+   "asr_text": "请张伟补充一下。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 39.1,
+   "dur_ratio": 0.661,
+   "spk_sim_ref": 0.011531952768564224,
+   "spk_sim_prod": 0.00038669072091579437
+  },
+  {
+   "text": "我们十分钟后继续。",
+   "chars": 9,
+   "error": null,
+   "ttfb_s": 0.9097,
+   "first_audio_s": 0.9097,
+   "to_0_5s": 0.9097,
+   "to_1_0s": 0.9097,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 0.9097,
+   "total_s": 0.9099,
+   "audio_s": 1.3867,
+   "supply_ratio": 1.524,
+   "rtf": 0.656,
+   "chunks": 1,
+   "max_chunk_gap_s": 0.91,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.5099,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9097,
+     1.3867
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_s05_r2.wav",
+   "id": "s05",
+   "label": "short",
+   "rep": 2,
+   "concurrency": 1,
+   "asr_text": "我们十分钟后继续。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 44.4,
+   "dur_ratio": 0.722,
+   "spk_sim_ref": -0.0005852282047271729,
+   "spk_sim_prod": -0.1297224462032318
+  },
+  {
+   "text": "好，散会吧。",
+   "chars": 6,
+   "error": null,
+   "ttfb_s": 0.8093,
+   "first_audio_s": 0.8093,
+   "to_0_5s": 0.8093,
+   "to_1_0s": null,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 0.8093,
+   "total_s": 0.8095,
+   "audio_s": 0.8107,
+   "supply_ratio": 1.001,
+   "rtf": 0.999,
+   "chunks": 1,
+   "max_chunk_gap_s": 0.809,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.7016,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.8093,
+     0.8107
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_s06_r2.wav",
+   "id": "s06",
+   "label": "short",
+   "rep": 2,
+   "concurrency": 1,
+   "asr_text": "好散会吧。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 33.2,
+   "dur_ratio": 0.563,
+   "spk_sim_ref": 0.05391138419508934,
+   "spk_sim_prod": 0.08154266327619553
+  },
+  {
+   "text": "项目进展先到这里，接下来进入第2项：联调风险。",
+   "chars": 23,
+   "error": null,
+   "ttfb_s": 0.9429,
+   "first_audio_s": 0.9429,
+   "to_0_5s": 0.9429,
+   "to_1_0s": 0.9429,
+   "to_2_5s": 1.8531,
+   "prebuffer_ready_s": 0.9429,
+   "total_s": 2.6691,
+   "audio_s": 3.4133,
+   "supply_ratio": 1.279,
+   "rtf": 0.782,
+   "chunks": 3,
+   "max_chunk_gap_s": 0.943,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.842,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9429,
+     1.3867
+    ],
+    [
+     1.8531,
+     2.688
+    ],
+    [
+     2.6687,
+     3.4133
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m01_r2.wav",
+   "id": "m01",
+   "label": "medium",
+   "rep": 2,
+   "concurrency": 1,
+   "asr_text": "项目进展先到这里，接下来进入第二项联调风险。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 82.2,
+   "dur_ratio": 0.569,
+   "spk_sim_ref": 0.017126034945249557,
+   "spk_sim_prod": 0.04383197799324989
+  },
+  {
+   "text": "请各位把风险和依赖直接说出来，不要留到会后。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 1.0958,
+   "first_audio_s": 1.0958,
+   "to_0_5s": 1.0958,
+   "to_1_0s": 1.0958,
+   "to_2_5s": 1.9544,
+   "prebuffer_ready_s": 1.0958,
+   "total_s": 1.9547,
+   "audio_s": 3.424,
+   "supply_ratio": 1.752,
+   "rtf": 0.571,
+   "chunks": 2,
+   "max_chunk_gap_s": 1.096,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.8179,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     1.0958,
+     2.368
+    ],
+    [
+     1.9544,
+     3.424
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m02_r2.wav",
+   "id": "m02",
+   "label": "medium",
+   "rep": 2,
+   "concurrency": 1,
+   "asr_text": "请各位把风险和依赖直接说出来，不要留到会后。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 82.4,
+   "dur_ratio": 0.669,
+   "spk_sim_ref": 0.001498514786362648,
+   "spk_sim_prod": -0.0509258434176445
+  },
+  {
+   "text": "联调验收定在周三，具体时间我会后在群里确认。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 0.939,
+   "first_audio_s": 0.939,
+   "to_0_5s": 0.939,
+   "to_1_0s": 0.939,
+   "to_2_5s": 1.9628,
+   "prebuffer_ready_s": 0.939,
+   "total_s": 1.9631,
+   "audio_s": 3.424,
+   "supply_ratio": 1.744,
+   "rtf": 0.573,
+   "chunks": 2,
+   "max_chunk_gap_s": 1.024,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 1.0051,
+   "clip_ratio": 5.5e-05,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.939,
+     1.3867
+    ],
+    [
+     1.9628,
+     3.424
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m03_r2.wav",
+   "id": "m03",
+   "label": "medium",
+   "rep": 2,
+   "concurrency": 1,
+   "asr_text": "连调研收订在周三，具体时间我会后在群里确认。",
+   "cer_raw": 0.15,
+   "cer": 0.15,
+   "asr_infer_ms": 82.1,
+   "dur_ratio": 0.648,
+   "spk_sim_ref": 0.0031823497265577316,
+   "spk_sim_prod": -0.0905051976442337
+  },
+  {
+   "text": "关于权限和审计，由张伟负责，周三前给出结论。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 0.8954,
+   "first_audio_s": 0.8954,
+   "to_0_5s": 0.8954,
+   "to_1_0s": 0.8954,
+   "to_2_5s": 2.5997,
+   "prebuffer_ready_s": 0.8954,
+   "total_s": 2.6001,
+   "audio_s": 3.328,
+   "supply_ratio": 1.28,
+   "rtf": 0.781,
+   "chunks": 3,
+   "max_chunk_gap_s": 0.895,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9248,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.8954,
+     1.216
+    ],
+    [
+     1.7222,
+     2.112
+    ],
+    [
+     2.5997,
+     3.328
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m04_r2.wav",
+   "id": "m04",
+   "label": "medium",
+   "rep": 2,
+   "concurrency": 1,
+   "asr_text": "关于权限和审计由张伟负责，周三前给出结论。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 79.9,
+   "dur_ratio": 0.533,
+   "spk_sim_ref": -0.062353283166885376,
+   "spk_sim_prod": -0.054079972207546234
+  },
+  {
+   "text": "这一项还有补充吗？没有的话我们就进入下一项。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 0.9928,
+   "first_audio_s": 0.9928,
+   "to_0_5s": 0.9928,
+   "to_1_0s": 0.9928,
+   "to_2_5s": 2.0654,
+   "prebuffer_ready_s": 0.9928,
+   "total_s": 2.0657,
+   "audio_s": 3.424,
+   "supply_ratio": 1.658,
+   "rtf": 0.603,
+   "chunks": 2,
+   "max_chunk_gap_s": 1.073,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9594,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9928,
+     1.3867
+    ],
+    [
+     2.0654,
+     3.424
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m05_r2.wav",
+   "id": "m05",
+   "label": "medium",
+   "rep": 2,
+   "concurrency": 1,
+   "asr_text": "这一项还有补充吗？没有的话，我们就进入下一项。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 82.3,
+   "dur_ratio": 0.751,
+   "spk_sim_ref": -0.02636736072599888,
+   "spk_sim_prod": -0.06697283685207367
+  },
+  {
+   "text": "我先记录一下：接口完成80%，剩余权限和审计待定。",
+   "chars": 25,
+   "error": null,
+   "ttfb_s": 0.8694,
+   "first_audio_s": 0.8694,
+   "to_0_5s": 0.8694,
+   "to_1_0s": 0.8694,
+   "to_2_5s": 1.8357,
+   "prebuffer_ready_s": 0.8694,
+   "total_s": 2.782,
+   "audio_s": 4.1493,
+   "supply_ratio": 1.492,
+   "rtf": 0.67,
+   "chunks": 3,
+   "max_chunk_gap_s": 0.966,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.8069,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.8694,
+     1.056
+    ],
+    [
+     1.8357,
+     2.6027
+    ],
+    [
+     2.7815,
+     4.1493
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m06_r2.wav",
+   "id": "m06",
+   "label": "medium",
+   "rep": 2,
+   "concurrency": 1,
+   "asr_text": "我先记录一下接口完成80%，剩余权限和审计代理。",
+   "cer_raw": 0.0909,
+   "cer": 0.0833,
+   "asr_infer_ms": 96.0,
+   "dur_ratio": 0.665,
+   "spk_sim_ref": 0.012144593521952629,
+   "spk_sim_prod": -0.038139812648296356
+  },
+  {
+   "text": "会议还有5分钟，请把最关键的一条建议说完。",
+   "chars": 21,
+   "error": null,
+   "ttfb_s": 0.9012,
+   "first_audio_s": 0.9012,
+   "to_0_5s": 0.9012,
+   "to_1_0s": 0.9012,
+   "to_2_5s": 1.9008,
+   "prebuffer_ready_s": 0.9012,
+   "total_s": 1.9011,
+   "audio_s": 3.2533,
+   "supply_ratio": 1.711,
+   "rtf": 0.584,
+   "chunks": 2,
+   "max_chunk_gap_s": 1.0,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.8282,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9012,
+     1.216
+    ],
+    [
+     1.9008,
+     3.2533
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m07_r2.wav",
+   "id": "m07",
+   "label": "medium",
+   "rep": 2,
+   "concurrency": 1,
+   "asr_text": "会议还有5分钟，请把最关键的一条建议说完。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 78.3,
+   "dur_ratio": 0.767,
+   "spk_sim_ref": 0.0347437784075737,
+   "spk_sim_prod": 0.03602292761206627
+  },
+  {
+   "text": "今天依次讨论项目进展、联调风险、行动确认。",
+   "chars": 21,
+   "error": null,
+   "ttfb_s": 0.9434,
+   "first_audio_s": 0.9434,
+   "to_0_5s": 0.9434,
+   "to_1_0s": 0.9434,
+   "to_2_5s": 1.8712,
+   "prebuffer_ready_s": 0.9434,
+   "total_s": 1.8715,
+   "audio_s": 3.168,
+   "supply_ratio": 1.693,
+   "rtf": 0.591,
+   "chunks": 2,
+   "max_chunk_gap_s": 0.943,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9989,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9434,
+     1.7067
+    ],
+    [
+     1.8712,
+     3.168
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_m08_r2.wav",
+   "id": "m08",
+   "label": "medium",
+   "rep": 2,
+   "concurrency": 1,
+   "asr_text": "今天一次讨论项目进展联调风险行动确认。",
+   "cer_raw": 0.0556,
+   "cer": 0.0556,
+   "asr_infer_ms": 77.6,
+   "dur_ratio": 0.528,
+   "spk_sim_ref": -0.03575317561626434,
+   "spk_sim_prod": -0.02943608909845352
+  },
+  {
+   "text": "各位好，我是本次会议的 AI 主持鲲语。今天有3项议程：项目进展、联调风险、行动确认。现在开始第一项：项目进展，预计1分钟。",
+   "chars": 62,
+   "error": null,
+   "ttfb_s": 1.0879,
+   "first_audio_s": 1.0879,
+   "to_0_5s": 1.0879,
+   "to_1_0s": 1.0879,
+   "to_2_5s": 1.9569,
+   "prebuffer_ready_s": 1.0879,
+   "total_s": 5.4593,
+   "audio_s": 8.6933,
+   "supply_ratio": 1.592,
+   "rtf": 0.628,
+   "chunks": 6,
+   "max_chunk_gap_s": 1.088,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 1.0141,
+   "clip_ratio": 2.9e-05,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     1.0879,
+     2.4427
+    ],
+    [
+     1.9569,
+     3.6587
+    ],
+    [
+     2.8687,
+     5.12
+    ],
+    [
+     3.6565,
+     5.8453
+    ],
+    [
+     4.5193,
+     7.0613
+    ],
+    [
+     5.4586,
+     8.6933
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_l01_r2.wav",
+   "id": "l01",
+   "label": "long",
+   "rep": 2,
+   "concurrency": 1,
+   "asr_text": "各位好，我是本次会议的主持坤宇。今天有三项议程，项目进展、联调风险行动确认。现在开始第一项项目进展预计一分钟。",
+   "cer_raw": 0.0392,
+   "cer": 0.0392,
+   "asr_infer_ms": 182.3,
+   "dur_ratio": 0.701,
+   "spk_sim_ref": -0.03347967937588692,
+   "spk_sim_prod": -0.032598599791526794
+  },
+  {
+   "text": "这一项讨论下来，项目整体进度符合预期，接口已经完成百分之八十，剩下的主要是权限梳理和审计留痕。请张伟在本周三之前把权限清单和审计范围整理出来，发到群里同步。",
+   "chars": 78,
+   "error": null,
+   "ttfb_s": 0.8987,
+   "first_audio_s": 0.8987,
+   "to_0_5s": 0.8987,
+   "to_1_0s": 0.8987,
+   "to_2_5s": 1.8437,
+   "prebuffer_ready_s": 0.8987,
+   "total_s": 6.7495,
+   "audio_s": 12.2133,
+   "supply_ratio": 1.81,
+   "rtf": 0.553,
+   "chunks": 7,
+   "max_chunk_gap_s": 1.223,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.895,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.8987,
+     1.216
+    ],
+    [
+     1.8437,
+     2.9227
+    ],
+    [
+     2.8145,
+     4.8
+    ],
+    [
+     3.9117,
+     7.328
+    ],
+    [
+     5.1349,
+     10.592
+    ],
+    [
+     5.9026,
+     11.1573
+    ],
+    [
+     6.7486,
+     12.2133
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_l02_r2.wav",
+   "id": "l02",
+   "label": "long",
+   "rep": 2,
+   "concurrency": 1,
+   "asr_text": "这一项讨论下来，项目整体进度符合预期，接口已经完成80%，剩下的主要是权限梳理和审计留痕。请张伟在本周三之前把权限清单和审计范围整理出来，发到群里同步。",
+   "cer_raw": 0.0694,
+   "cer": 0.0,
+   "asr_infer_ms": 242.1,
+   "dur_ratio": 0.741,
+   "spk_sim_ref": 0.026250997558236122,
+   "spk_sim_prod": 0.0034693609923124313
+  },
+  {
+   "text": "联调风险主要有三块：第一是上下游接口版本不一致，第二是测试环境数据和生产不一致，第三是验收时间与发布窗口冲突。建议今天先定下版本冻结时间，再倒排联调计划。",
+   "chars": 77,
+   "error": null,
+   "ttfb_s": 1.0142,
+   "first_audio_s": 1.0142,
+   "to_0_5s": 1.0142,
+   "to_1_0s": 1.0142,
+   "to_2_5s": 2.1267,
+   "prebuffer_ready_s": 1.0142,
+   "total_s": 6.4797,
+   "audio_s": 11.968,
+   "supply_ratio": 1.847,
+   "rtf": 0.541,
+   "chunks": 6,
+   "max_chunk_gap_s": 1.164,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.8633,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     1.0142,
+     1.5467
+    ],
+    [
+     2.1267,
+     3.744
+    ],
+    [
+     3.2905,
+     6.1867
+    ],
+    [
+     4.4333,
+     8.5547
+    ],
+    [
+     5.5447,
+     10.752
+    ],
+    [
+     6.4787,
+     11.968
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_l03_r2.wav",
+   "id": "l03",
+   "label": "long",
+   "rep": 2,
+   "concurrency": 1,
+   "asr_text": "联调风险主要有3块，第一是上下游接口板本不一致。第二是测试环境、数据和生产不一致。第三，试验收时间与发布窗口冲突，建议今天先定下版冻结时间再倒排联调计划。",
+   "cer_raw": 0.0423,
+   "cer": 0.0423,
+   "asr_infer_ms": 238.2,
+   "dur_ratio": 0.741,
+   "spk_sim_ref": 0.002457208000123501,
+   "spk_sim_prod": -0.018592461943626404
+  },
+  {
+   "text": "行动确认部分，我们逐条过一下：张伟负责权限和审计，李娜负责测试数据准备，王强负责联调环境，所有事项周三下午五点前给出书面结论。",
+   "chars": 63,
+   "error": null,
+   "ttfb_s": 0.8507,
+   "first_audio_s": 0.8507,
+   "to_0_5s": 0.8507,
+   "to_1_0s": 0.8507,
+   "to_2_5s": 2.6314,
+   "prebuffer_ready_s": 0.8507,
+   "total_s": 5.6926,
+   "audio_s": 9.7707,
+   "supply_ratio": 1.716,
+   "rtf": 0.583,
+   "chunks": 6,
+   "max_chunk_gap_s": 1.176,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9143,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.8507,
+     1.056
+    ],
+    [
+     1.7032,
+     2.272
+    ],
+    [
+     2.6314,
+     3.8187
+    ],
+    [
+     3.5684,
+     5.5253
+    ],
+    [
+     4.516,
+     6.912
+    ],
+    [
+     5.6919,
+     9.7707
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_l04_r2.wav",
+   "id": "l04",
+   "label": "long",
+   "rep": 2,
+   "concurrency": 1,
+   "asr_text": "行动确认部分，我们逐条过一下，张伟负责权限和审计。李娜负责测试数据准备，王强负责联调环境，所有事向周三下午5点前给出书面结论。",
+   "cer_raw": 0.0175,
+   "cer": 0.0175,
+   "asr_infer_ms": 205.4,
+   "dur_ratio": 0.686,
+   "spk_sim_ref": 0.02423727884888649,
+   "spk_sim_prod": -0.04090777412056923
+  },
+  {
+   "text": "最后提醒一下，本周五下午两点进行上线评审，请各位提前把材料发到会议群里，评审时只讲结论和风险，不再重复过程。",
+   "chars": 54,
+   "error": null,
+   "ttfb_s": 0.8728,
+   "first_audio_s": 0.8728,
+   "to_0_5s": 0.8728,
+   "to_1_0s": 0.8728,
+   "to_2_5s": 1.9096,
+   "prebuffer_ready_s": 0.8728,
+   "total_s": 4.7297,
+   "audio_s": 8.384,
+   "supply_ratio": 1.773,
+   "rtf": 0.564,
+   "chunks": 5,
+   "max_chunk_gap_s": 1.056,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.882,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.8728,
+     1.056
+    ],
+    [
+     1.9096,
+     3.2533
+    ],
+    [
+     2.9657,
+     5.6213
+    ],
+    [
+     3.8884,
+     7.328
+    ],
+    [
+     4.729,
+     8.384
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_l05_r2.wav",
+   "id": "l05",
+   "label": "long",
+   "rep": 2,
+   "concurrency": 1,
+   "asr_text": "最后提醒一下，本周五下午2点进行上线评审，请各位提前把材料发到会议群里。评审时只讲结论和风险，不再重复过程。",
+   "cer_raw": 0.0204,
+   "cer": 0.0204,
+   "asr_infer_ms": 173.2,
+   "dur_ratio": 0.723,
+   "spk_sim_ref": 0.024246128275990486,
+   "spk_sim_prod": -0.0428326390683651
+  },
+  {
+   "text": "如果今天时间不够，我们优先确认三件事：版本冻结时间、联调负责人、上线评审时间。其余细节会后在群里继续讨论，纪要我会在散会后十分钟内发出。",
+   "chars": 68,
+   "error": null,
+   "ttfb_s": 0.9473,
+   "first_audio_s": 0.9473,
+   "to_0_5s": 0.9473,
+   "to_1_0s": 0.9473,
+   "to_2_5s": 1.8851,
+   "prebuffer_ready_s": 0.9473,
+   "total_s": 6.5386,
+   "audio_s": 10.5067,
+   "supply_ratio": 1.607,
+   "rtf": 0.622,
+   "chunks": 7,
+   "max_chunk_gap_s": 1.067,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9966,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.9473,
+     1.3867
+    ],
+    [
+     1.8851,
+     2.9333
+    ],
+    [
+     2.7422,
+     3.9893
+    ],
+    [
+     3.5739,
+     4.8853
+    ],
+    [
+     4.4297,
+     5.9413
+    ],
+    [
+     5.4708,
+     8.1387
+    ],
+    [
+     6.5379,
+     10.5067
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c1_l06_r2.wav",
+   "id": "l06",
+   "label": "long",
+   "rep": 2,
+   "concurrency": 1,
+   "asr_text": "如果今天时间不够，我们优先确认三件事，版本冻结时间、联调负责人上线评审时间，其余细节会后在群里继续讨论纪要我会在散会后1分钟内发出。",
+   "cer_raw": 0.0164,
+   "cer": 0.0164,
+   "asr_infer_ms": 210.1,
+   "dur_ratio": 0.695,
+   "spk_sim_ref": -0.022233912721276283,
+   "spk_sim_prod": -0.06321373581886292
+  },
+  {
+   "text": "下一项吧。",
+   "chars": 5,
+   "error": null,
+   "ttfb_s": 0.8483,
+   "first_audio_s": 0.8483,
+   "to_0_5s": 0.8483,
+   "to_1_0s": null,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 0.8483,
+   "total_s": 0.8484,
+   "audio_s": 0.7253,
+   "supply_ratio": 0.855,
+   "rtf": 1.17,
+   "chunks": 1,
+   "max_chunk_gap_s": 0.848,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.8322,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.8483,
+     0.7253
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_s01_r0.wav",
+   "id": "s01",
+   "label": "short",
+   "rep": 0,
+   "concurrency": 4,
+   "asr_text": "下一项吧。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 30.0,
+   "dur_ratio": 0.756,
+   "spk_sim_ref": 0.07701879739761353,
+   "spk_sim_prod": 0.0018066056072711945
+  },
+  {
+   "text": "好的，收到。",
+   "chars": 6,
+   "error": null,
+   "ttfb_s": 0.8658,
+   "first_audio_s": 0.8658,
+   "to_0_5s": 0.8658,
+   "to_1_0s": null,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 0.8658,
+   "total_s": 0.8659,
+   "audio_s": 0.8107,
+   "supply_ratio": 0.936,
+   "rtf": 1.068,
+   "chunks": 1,
+   "max_chunk_gap_s": 0.866,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.7897,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     0.8658,
+     0.8107
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_s02_r0.wav",
+   "id": "s02",
+   "label": "short",
+   "rep": 0,
+   "concurrency": 4,
+   "asr_text": "好的，收到。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 32.9,
+   "dur_ratio": 0.507,
+   "spk_sim_ref": 0.05704214796423912,
+   "spk_sim_prod": 0.015946844592690468
+  },
+  {
+   "text": "请张伟补充一下。",
+   "chars": 8,
+   "error": null,
+   "ttfb_s": 1.7828,
+   "first_audio_s": 1.7828,
+   "to_0_5s": 1.7828,
+   "to_1_0s": 1.7828,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 1.7828,
+   "total_s": 1.783,
+   "audio_s": 1.216,
+   "supply_ratio": 0.682,
+   "rtf": 1.466,
+   "chunks": 1,
+   "max_chunk_gap_s": 1.783,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.774,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     1.7828,
+     1.216
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_s04_r0.wav",
+   "id": "s04",
+   "label": "short",
+   "rep": 0,
+   "concurrency": 4,
+   "asr_text": "请张伟补充一下。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 38.9,
+   "dur_ratio": 0.661,
+   "spk_sim_ref": 0.023769203573465347,
+   "spk_sim_prod": 0.0056418124586343765
+  },
+  {
+   "text": "本项预计需要1分钟。",
+   "chars": 10,
+   "error": null,
+   "ttfb_s": 1.8571,
+   "first_audio_s": 1.8571,
+   "to_0_5s": 1.8571,
+   "to_1_0s": 1.8571,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 1.8571,
+   "total_s": 1.8573,
+   "audio_s": 1.5467,
+   "supply_ratio": 0.833,
+   "rtf": 1.201,
+   "chunks": 1,
+   "max_chunk_gap_s": 1.857,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.6753,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     1.8571,
+     1.5467
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_s03_r0.wav",
+   "id": "s03",
+   "label": "short",
+   "rep": 0,
+   "concurrency": 4,
+   "asr_text": "本项预计需要一分钟。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 47.2,
+   "dur_ratio": 0.624,
+   "spk_sim_ref": 0.0007657036185264587,
+   "spk_sim_prod": 0.08342275023460388
+  },
+  {
+   "text": "我们十分钟后继续。",
+   "chars": 9,
+   "error": null,
+   "ttfb_s": 1.8579,
+   "first_audio_s": 1.8579,
+   "to_0_5s": 1.8579,
+   "to_1_0s": 1.8579,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 1.8579,
+   "total_s": 1.858,
+   "audio_s": 1.3867,
+   "supply_ratio": 0.746,
+   "rtf": 1.34,
+   "chunks": 1,
+   "max_chunk_gap_s": 1.858,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.4347,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     1.8579,
+     1.3867
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_s05_r0.wav",
+   "id": "s05",
+   "label": "short",
+   "rep": 0,
+   "concurrency": 4,
+   "asr_text": "我们十分钟后继续。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 44.5,
+   "dur_ratio": 0.722,
+   "spk_sim_ref": -0.07252179831266403,
+   "spk_sim_prod": -0.09602926671504974
+  },
+  {
+   "text": "好，散会吧。",
+   "chars": 6,
+   "error": null,
+   "ttfb_s": 1.9478,
+   "first_audio_s": 1.9478,
+   "to_0_5s": 1.9478,
+   "to_1_0s": null,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 1.9478,
+   "total_s": 1.9479,
+   "audio_s": 0.8107,
+   "supply_ratio": 0.416,
+   "rtf": 2.403,
+   "chunks": 1,
+   "max_chunk_gap_s": 1.948,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.6044,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     1.9478,
+     0.8107
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_s06_r0.wav",
+   "id": "s06",
+   "label": "short",
+   "rep": 0,
+   "concurrency": 4,
+   "asr_text": "好，散会吧。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 33.2,
+   "dur_ratio": 0.563,
+   "spk_sim_ref": 0.0639694482088089,
+   "spk_sim_prod": 0.07165779173374176
+  },
+  {
+   "text": "请各位把风险和依赖直接说出来，不要留到会后。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 2.2212,
+   "first_audio_s": 2.2212,
+   "to_0_5s": 2.2212,
+   "to_1_0s": 2.2212,
+   "to_2_5s": 3.2216,
+   "prebuffer_ready_s": 2.2212,
+   "total_s": 3.2219,
+   "audio_s": 3.424,
+   "supply_ratio": 1.063,
+   "rtf": 0.941,
+   "chunks": 2,
+   "max_chunk_gap_s": 2.221,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.8732,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     2.2212,
+     2.368
+    ],
+    [
+     3.2216,
+     3.424
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m02_r0.wav",
+   "id": "m02",
+   "label": "medium",
+   "rep": 0,
+   "concurrency": 4,
+   "asr_text": "请各位把风险和依赖直接说出来，不要留到会后。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 82.0,
+   "dur_ratio": 0.669,
+   "spk_sim_ref": 0.0060699451714754105,
+   "spk_sim_prod": -0.03552691638469696
+  },
+  {
+   "text": "项目进展先到这里，接下来进入第2项：联调风险。",
+   "chars": 23,
+   "error": null,
+   "ttfb_s": 1.9099,
+   "first_audio_s": 1.9099,
+   "to_0_5s": 1.9099,
+   "to_1_0s": 1.9099,
+   "to_2_5s": 2.8736,
+   "prebuffer_ready_s": 1.9099,
+   "total_s": 3.7213,
+   "audio_s": 3.4133,
+   "supply_ratio": 0.917,
+   "rtf": 1.09,
+   "chunks": 3,
+   "max_chunk_gap_s": 1.91,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.8499,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     1.9099,
+     1.3867
+    ],
+    [
+     2.8736,
+     2.688
+    ],
+    [
+     3.721,
+     3.4133
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m01_r0.wav",
+   "id": "m01",
+   "label": "medium",
+   "rep": 0,
+   "concurrency": 4,
+   "asr_text": "项目进展现到这里，接下来进入第二项联调风险。",
+   "cer_raw": 0.05,
+   "cer": 0.05,
+   "asr_infer_ms": 82.4,
+   "dur_ratio": 0.569,
+   "spk_sim_ref": 0.017888111993670464,
+   "spk_sim_prod": 0.026650385931134224
+  },
+  {
+   "text": "联调验收定在周三，具体时间我会后在群里确认。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 3.4581,
+   "first_audio_s": 3.4581,
+   "to_0_5s": 3.4581,
+   "to_1_0s": 3.4581,
+   "to_2_5s": 4.6753,
+   "prebuffer_ready_s": 3.4581,
+   "total_s": 4.6756,
+   "audio_s": 3.424,
+   "supply_ratio": 0.732,
+   "rtf": 1.366,
+   "chunks": 2,
+   "max_chunk_gap_s": 3.458,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9351,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     3.4581,
+     1.3867
+    ],
+    [
+     4.6753,
+     3.424
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m03_r0.wav",
+   "id": "m03",
+   "label": "medium",
+   "rep": 0,
+   "concurrency": 4,
+   "asr_text": "连调研收定在周三具体时间我会后在群里确认。",
+   "cer_raw": 0.1,
+   "cer": 0.1,
+   "asr_infer_ms": 82.1,
+   "dur_ratio": 0.648,
+   "spk_sim_ref": 0.01575176790356636,
+   "spk_sim_prod": -0.047631554305553436
+  },
+  {
+   "text": "关于权限和审计，由张伟负责，周三前给出结论。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 3.5885,
+   "first_audio_s": 3.5885,
+   "to_0_5s": 3.5885,
+   "to_1_0s": 3.5885,
+   "to_2_5s": 5.3517,
+   "prebuffer_ready_s": 3.5885,
+   "total_s": 5.352,
+   "audio_s": 3.328,
+   "supply_ratio": 0.622,
+   "rtf": 1.608,
+   "chunks": 3,
+   "max_chunk_gap_s": 3.588,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9062,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     3.5885,
+     1.216
+    ],
+    [
+     4.4565,
+     2.112
+    ],
+    [
+     5.3517,
+     3.328
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m04_r0.wav",
+   "id": "m04",
+   "label": "medium",
+   "rep": 0,
+   "concurrency": 4,
+   "asr_text": "关于权限和审计由张伟负责，周三前给出结论。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 81.0,
+   "dur_ratio": 0.533,
+   "spk_sim_ref": -0.0068910131230950356,
+   "spk_sim_prod": 0.002096099779009819
+  },
+  {
+   "text": "这一项还有补充吗？没有的话我们就进入下一项。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 3.3576,
+   "first_audio_s": 3.3576,
+   "to_0_5s": 3.3576,
+   "to_1_0s": 3.3576,
+   "to_2_5s": 4.566,
+   "prebuffer_ready_s": 3.3576,
+   "total_s": 4.5664,
+   "audio_s": 3.424,
+   "supply_ratio": 0.75,
+   "rtf": 1.334,
+   "chunks": 2,
+   "max_chunk_gap_s": 3.358,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9255,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     3.3576,
+     1.3867
+    ],
+    [
+     4.566,
+     3.424
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m05_r0.wav",
+   "id": "m05",
+   "label": "medium",
+   "rep": 0,
+   "concurrency": 4,
+   "asr_text": "这一项还有补充吗？没有的话，我们就进入下一项。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 102.6,
+   "dur_ratio": 0.751,
+   "spk_sim_ref": 0.021219179034233093,
+   "spk_sim_prod": -0.03551870584487915
+  },
+  {
+   "text": "我先记录一下：接口完成80%，剩余权限和审计待定。",
+   "chars": 25,
+   "error": null,
+   "ttfb_s": 3.4967,
+   "first_audio_s": 3.4967,
+   "to_0_5s": 3.4967,
+   "to_1_0s": 3.4967,
+   "to_2_5s": 4.4602,
+   "prebuffer_ready_s": 3.4967,
+   "total_s": 5.4405,
+   "audio_s": 4.1493,
+   "supply_ratio": 0.763,
+   "rtf": 1.311,
+   "chunks": 3,
+   "max_chunk_gap_s": 3.497,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 1.0188,
+   "clip_ratio": 3e-05,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     3.4967,
+     1.056
+    ],
+    [
+     4.4602,
+     2.6027
+    ],
+    [
+     5.4402,
+     4.1493
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m06_r0.wav",
+   "id": "m06",
+   "label": "medium",
+   "rep": 0,
+   "concurrency": 4,
+   "asr_text": "我先记录一下接口完成80%，剩余权限和审计待定。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 95.7,
+   "dur_ratio": 0.665,
+   "spk_sim_ref": 0.03927243873476982,
+   "spk_sim_prod": 0.007729636505246162
+  },
+  {
+   "text": "会议还有5分钟，请把最关键的一条建议说完。",
+   "chars": 21,
+   "error": null,
+   "ttfb_s": 3.3087,
+   "first_audio_s": 3.3087,
+   "to_0_5s": 3.3087,
+   "to_1_0s": 3.3087,
+   "to_2_5s": 4.364,
+   "prebuffer_ready_s": 3.3087,
+   "total_s": 4.3643,
+   "audio_s": 3.2533,
+   "supply_ratio": 0.745,
+   "rtf": 1.341,
+   "chunks": 2,
+   "max_chunk_gap_s": 3.309,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9107,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     3.3087,
+     1.216
+    ],
+    [
+     4.364,
+     3.2533
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m07_r0.wav",
+   "id": "m07",
+   "label": "medium",
+   "rep": 0,
+   "concurrency": 4,
+   "asr_text": "会议还有5分钟，请把最关键的一条建议说完。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 78.2,
+   "dur_ratio": 0.767,
+   "spk_sim_ref": 0.010502872988581657,
+   "spk_sim_prod": -0.0008830782026052475
+  },
+  {
+   "text": "今天依次讨论项目进展、联调风险、行动确认。",
+   "chars": 21,
+   "error": null,
+   "ttfb_s": 3.7578,
+   "first_audio_s": 3.7578,
+   "to_0_5s": 3.7578,
+   "to_1_0s": 3.7578,
+   "to_2_5s": 4.7172,
+   "prebuffer_ready_s": 3.7578,
+   "total_s": 4.7174,
+   "audio_s": 3.168,
+   "supply_ratio": 0.672,
+   "rtf": 1.489,
+   "chunks": 2,
+   "max_chunk_gap_s": 3.758,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.6779,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     3.7578,
+     1.7067
+    ],
+    [
+     4.7172,
+     3.168
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m08_r0.wav",
+   "id": "m08",
+   "label": "medium",
+   "rep": 0,
+   "concurrency": 4,
+   "asr_text": "今天一次讨论项目进展联调风险行动确认。",
+   "cer_raw": 0.0556,
+   "cer": 0.0556,
+   "asr_infer_ms": 77.3,
+   "dur_ratio": 0.528,
+   "spk_sim_ref": -0.026807419955730438,
+   "spk_sim_prod": -0.042507365345954895
+  },
+  {
+   "text": "各位好，我是本次会议的 AI 主持鲲语。今天有3项议程：项目进展、联调风险、行动确认。现在开始第一项：项目进展，预计1分钟。",
+   "chars": 62,
+   "error": null,
+   "ttfb_s": 3.2168,
+   "first_audio_s": 3.2168,
+   "to_0_5s": 3.2168,
+   "to_1_0s": 3.2168,
+   "to_2_5s": 4.1244,
+   "prebuffer_ready_s": 3.2168,
+   "total_s": 7.7112,
+   "audio_s": 8.6933,
+   "supply_ratio": 1.127,
+   "rtf": 0.887,
+   "chunks": 6,
+   "max_chunk_gap_s": 3.217,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.8435,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     3.2168,
+     2.4427
+    ],
+    [
+     4.1244,
+     3.6587
+    ],
+    [
+     5.0463,
+     5.12
+    ],
+    [
+     5.8527,
+     5.8453
+    ],
+    [
+     6.7437,
+     7.0613
+    ],
+    [
+     7.7105,
+     8.6933
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_l01_r0.wav",
+   "id": "l01",
+   "label": "long",
+   "rep": 0,
+   "concurrency": 4,
+   "asr_text": "各位好，我是本次会议的主持坤宇。今天有三项议程，项目进展联调风险行动确认。现在开始第一项项目进展，预计一分钟。",
+   "cer_raw": 0.0392,
+   "cer": 0.0392,
+   "asr_infer_ms": 183.0,
+   "dur_ratio": 0.701,
+   "spk_sim_ref": 0.004750171676278114,
+   "spk_sim_prod": -0.015643510967493057
+  },
+  {
+   "text": "这一项讨论下来，项目整体进度符合预期，接口已经完成百分之八十，剩下的主要是权限梳理和审计留痕。请张伟在本周三之前把权限清单和审计范围整理出来，发到群里同步。",
+   "chars": 78,
+   "error": null,
+   "ttfb_s": 2.8404,
+   "first_audio_s": 2.8404,
+   "to_0_5s": 2.8404,
+   "to_1_0s": 2.8404,
+   "to_2_5s": 3.8797,
+   "prebuffer_ready_s": 2.8404,
+   "total_s": 8.9381,
+   "audio_s": 12.2133,
+   "supply_ratio": 1.366,
+   "rtf": 0.732,
+   "chunks": 7,
+   "max_chunk_gap_s": 2.84,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 1.0105,
+   "clip_ratio": 1.5e-05,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     2.8404,
+     1.216
+    ],
+    [
+     3.8797,
+     2.9227
+    ],
+    [
+     4.8944,
+     4.8
+    ],
+    [
+     6.0225,
+     7.328
+    ],
+    [
+     7.2793,
+     10.592
+    ],
+    [
+     8.0693,
+     11.1573
+    ],
+    [
+     8.9371,
+     12.2133
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_l02_r0.wav",
+   "id": "l02",
+   "label": "long",
+   "rep": 0,
+   "concurrency": 4,
+   "asr_text": "这一项讨论下来，项目整体进度符合预期，接口已经完成80%，剩下的主要是权限梳理和审计留痕。请张伟在本周三之前把权限清单和审计范围整理出来，发到群里同步。",
+   "cer_raw": 0.0694,
+   "cer": 0.0,
+   "asr_infer_ms": 242.6,
+   "dur_ratio": 0.741,
+   "spk_sim_ref": 0.02908662147819996,
+   "spk_sim_prod": -0.022313842549920082
+  },
+  {
+   "text": "联调风险主要有三块：第一是上下游接口版本不一致，第二是测试环境数据和生产不一致，第三是验收时间与发布窗口冲突。建议今天先定下版本冻结时间，再倒排联调计划。",
+   "chars": 77,
+   "error": null,
+   "ttfb_s": 6.5304,
+   "first_audio_s": 6.5304,
+   "to_0_5s": 6.5304,
+   "to_1_0s": 6.5304,
+   "to_2_5s": 7.5543,
+   "prebuffer_ready_s": 6.5304,
+   "total_s": 11.5694,
+   "audio_s": 11.968,
+   "supply_ratio": 1.034,
+   "rtf": 0.967,
+   "chunks": 6,
+   "max_chunk_gap_s": 6.53,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9759,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     6.5304,
+     1.5467
+    ],
+    [
+     7.5543,
+     3.744
+    ],
+    [
+     8.6273,
+     6.1867
+    ],
+    [
+     9.6792,
+     8.5547
+    ],
+    [
+     10.711,
+     10.752
+    ],
+    [
+     11.5684,
+     11.968
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_l03_r0.wav",
+   "id": "l03",
+   "label": "long",
+   "rep": 0,
+   "concurrency": 4,
+   "asr_text": "联调风险主要有3块，第一是上下游接口板本不一致。第二是测试环境数据和生产不一致。第三是验收时间与发布窗口冲突，建议今天先定下班本冻结时间再倒排联调计划。",
+   "cer_raw": 0.0282,
+   "cer": 0.0282,
+   "asr_infer_ms": 238.0,
+   "dur_ratio": 0.741,
+   "spk_sim_ref": 0.03227328509092331,
+   "spk_sim_prod": 0.015854544937610626
+  },
+  {
+   "text": "行动确认部分，我们逐条过一下：张伟负责权限和审计，李娜负责测试数据准备，王强负责联调环境，所有事项周三下午五点前给出书面结论。",
+   "chars": 63,
+   "error": null,
+   "ttfb_s": 7.879,
+   "first_audio_s": 7.879,
+   "to_0_5s": 7.879,
+   "to_1_0s": 7.879,
+   "to_2_5s": 9.7112,
+   "prebuffer_ready_s": 7.879,
+   "total_s": 12.8359,
+   "audio_s": 9.7707,
+   "supply_ratio": 0.761,
+   "rtf": 1.314,
+   "chunks": 6,
+   "max_chunk_gap_s": 7.879,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 1.0023,
+   "clip_ratio": 1.3e-05,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     7.879,
+     1.056
+    ],
+    [
+     8.7639,
+     2.272
+    ],
+    [
+     9.7112,
+     3.8187
+    ],
+    [
+     10.6735,
+     5.5253
+    ],
+    [
+     11.6281,
+     6.912
+    ],
+    [
+     12.8352,
+     9.7707
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_l04_r0.wav",
+   "id": "l04",
+   "label": "long",
+   "rep": 0,
+   "concurrency": 4,
+   "asr_text": "行动确认部分，我们逐条过一下张伟负责权限和审计。李娜负责测试数据准备，王强负责联调环境。所有事项周三下午5点前给出书面结论。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 204.8,
+   "dur_ratio": 0.686,
+   "spk_sim_ref": 0.023506958037614822,
+   "spk_sim_prod": -0.025223884731531143
+  },
+  {
+   "text": "最后提醒一下，本周五下午两点进行上线评审，请各位提前把材料发到会议群里，评审时只讲结论和风险，不再重复过程。",
+   "chars": 54,
+   "error": null,
+   "ttfb_s": 6.8049,
+   "first_audio_s": 6.8049,
+   "to_0_5s": 6.8049,
+   "to_1_0s": 6.8049,
+   "to_2_5s": 7.9891,
+   "prebuffer_ready_s": 6.8049,
+   "total_s": 11.6285,
+   "audio_s": 8.384,
+   "supply_ratio": 0.721,
+   "rtf": 1.387,
+   "chunks": 5,
+   "max_chunk_gap_s": 6.805,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9168,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     6.8049,
+     1.056
+    ],
+    [
+     7.9891,
+     3.2533
+    ],
+    [
+     9.3296,
+     5.6213
+    ],
+    [
+     10.5492,
+     7.328
+    ],
+    [
+     11.6275,
+     8.384
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_l05_r0.wav",
+   "id": "l05",
+   "label": "long",
+   "rep": 0,
+   "concurrency": 4,
+   "asr_text": "最后提醒一下，本周五下午两点进行上线评审，请各位提前把材料发到会议群里。评审时只讲结论和风险，不再重复过程。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 173.7,
+   "dur_ratio": 0.723,
+   "spk_sim_ref": 0.026333415880799294,
+   "spk_sim_prod": -0.025304783135652542
+  },
+  {
+   "text": "下一项吧。",
+   "chars": 5,
+   "error": null,
+   "ttfb_s": 6.4481,
+   "first_audio_s": 6.4481,
+   "to_0_5s": 6.4481,
+   "to_1_0s": null,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 6.4481,
+   "total_s": 6.4482,
+   "audio_s": 0.7253,
+   "supply_ratio": 0.112,
+   "rtf": 8.89,
+   "chunks": 1,
+   "max_chunk_gap_s": 6.448,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9753,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     6.4481,
+     0.7253
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_s01_r1.wav",
+   "id": "s01",
+   "label": "short",
+   "rep": 1,
+   "concurrency": 4,
+   "asr_text": "下一项吧。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 30.1,
+   "dur_ratio": 0.756,
+   "spk_sim_ref": 0.033978722989559174,
+   "spk_sim_prod": -0.0026910090819001198
+  },
+  {
+   "text": "好的，收到。",
+   "chars": 6,
+   "error": null,
+   "ttfb_s": 4.8896,
+   "first_audio_s": 4.8896,
+   "to_0_5s": 4.8896,
+   "to_1_0s": null,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 4.8896,
+   "total_s": 4.8897,
+   "audio_s": 0.8107,
+   "supply_ratio": 0.166,
+   "rtf": 6.032,
+   "chunks": 1,
+   "max_chunk_gap_s": 4.89,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9724,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     4.8896,
+     0.8107
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_s02_r1.wav",
+   "id": "s02",
+   "label": "short",
+   "rep": 1,
+   "concurrency": 4,
+   "asr_text": "好的，收到。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 33.2,
+   "dur_ratio": 0.507,
+   "spk_sim_ref": 0.0034726299345493317,
+   "spk_sim_prod": 0.07063762843608856
+  },
+  {
+   "text": "本项预计需要1分钟。",
+   "chars": 10,
+   "error": null,
+   "ttfb_s": 2.5402,
+   "first_audio_s": 2.5402,
+   "to_0_5s": 2.5402,
+   "to_1_0s": 2.5402,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 2.5402,
+   "total_s": 2.5403,
+   "audio_s": 1.5467,
+   "supply_ratio": 0.609,
+   "rtf": 1.642,
+   "chunks": 1,
+   "max_chunk_gap_s": 2.54,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.5839,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     2.5402,
+     1.5467
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_s03_r1.wav",
+   "id": "s03",
+   "label": "short",
+   "rep": 1,
+   "concurrency": 4,
+   "asr_text": "本项预计需要一分钟。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 47.0,
+   "dur_ratio": 0.624,
+   "spk_sim_ref": -0.0023727910593152046,
+   "spk_sim_prod": 0.10749761760234833
+  },
+  {
+   "text": "如果今天时间不够，我们优先确认三件事：版本冻结时间、联调负责人、上线评审时间。其余细节会后在群里继续讨论，纪要我会在散会后十分钟内发出。",
+   "chars": 68,
+   "error": null,
+   "ttfb_s": 6.7162,
+   "first_audio_s": 6.7162,
+   "to_0_5s": 6.7162,
+   "to_1_0s": 6.7162,
+   "to_2_5s": 7.6764,
+   "prebuffer_ready_s": 6.7162,
+   "total_s": 12.4239,
+   "audio_s": 10.5067,
+   "supply_ratio": 0.846,
+   "rtf": 1.182,
+   "chunks": 7,
+   "max_chunk_gap_s": 6.716,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 1.003,
+   "clip_ratio": 1.2e-05,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     6.7162,
+     1.3867
+    ],
+    [
+     7.6764,
+     2.9333
+    ],
+    [
+     8.5657,
+     3.9893
+    ],
+    [
+     9.3955,
+     4.8853
+    ],
+    [
+     10.2595,
+     5.9413
+    ],
+    [
+     11.3311,
+     8.1387
+    ],
+    [
+     12.423,
+     10.5067
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_l06_r0.wav",
+   "id": "l06",
+   "label": "long",
+   "rep": 0,
+   "concurrency": 4,
+   "asr_text": "如果今天时间不够，我们优先确认三件事，版本冻结时间、联调负责人上线评审时间，其余细节会后在群里继续讨论。纪要我会在散会后10分钟内发出。",
+   "cer_raw": 0.0328,
+   "cer": 0.0328,
+   "asr_infer_ms": 209.9,
+   "dur_ratio": 0.695,
+   "spk_sim_ref": -0.03431204333901405,
+   "spk_sim_prod": -0.06870700418949127
+  },
+  {
+   "text": "请张伟补充一下。",
+   "chars": 8,
+   "error": null,
+   "ttfb_s": 2.7065,
+   "first_audio_s": 2.7065,
+   "to_0_5s": 2.7065,
+   "to_1_0s": 2.7065,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 2.7065,
+   "total_s": 2.7066,
+   "audio_s": 1.216,
+   "supply_ratio": 0.449,
+   "rtf": 2.226,
+   "chunks": 1,
+   "max_chunk_gap_s": 2.706,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.5746,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     2.7065,
+     1.216
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_s04_r1.wav",
+   "id": "s04",
+   "label": "short",
+   "rep": 1,
+   "concurrency": 4,
+   "asr_text": "请张伟补充一下。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 37.7,
+   "dur_ratio": 0.661,
+   "spk_sim_ref": 0.06882510334253311,
+   "spk_sim_prod": -0.030865829437971115
+  },
+  {
+   "text": "我们十分钟后继续。",
+   "chars": 9,
+   "error": null,
+   "ttfb_s": 2.6329,
+   "first_audio_s": 2.6329,
+   "to_0_5s": 2.6329,
+   "to_1_0s": 2.6329,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 2.6329,
+   "total_s": 2.633,
+   "audio_s": 1.3867,
+   "supply_ratio": 0.527,
+   "rtf": 1.899,
+   "chunks": 1,
+   "max_chunk_gap_s": 2.633,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.5098,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     2.6329,
+     1.3867
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_s05_r1.wav",
+   "id": "s05",
+   "label": "short",
+   "rep": 1,
+   "concurrency": 4,
+   "asr_text": "我们1分钟后继续。",
+   "cer_raw": 0.125,
+   "cer": 0.125,
+   "asr_infer_ms": 42.9,
+   "dur_ratio": 0.722,
+   "spk_sim_ref": -0.04037577658891678,
+   "spk_sim_prod": -0.10442647337913513
+  },
+  {
+   "text": "好，散会吧。",
+   "chars": 6,
+   "error": null,
+   "ttfb_s": 1.7738,
+   "first_audio_s": 1.7738,
+   "to_0_5s": 1.7738,
+   "to_1_0s": null,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 1.7738,
+   "total_s": 1.7739,
+   "audio_s": 0.8107,
+   "supply_ratio": 0.457,
+   "rtf": 2.188,
+   "chunks": 1,
+   "max_chunk_gap_s": 1.774,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.7625,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     1.7738,
+     0.8107
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_s06_r1.wav",
+   "id": "s06",
+   "label": "short",
+   "rep": 1,
+   "concurrency": 4,
+   "asr_text": "好，散会吧。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 31.7,
+   "dur_ratio": 0.563,
+   "spk_sim_ref": 0.006980828940868378,
+   "spk_sim_prod": 0.07189495116472244
+  },
+  {
+   "text": "请各位把风险和依赖直接说出来，不要留到会后。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 1.9309,
+   "first_audio_s": 1.9309,
+   "to_0_5s": 1.9309,
+   "to_1_0s": 1.9309,
+   "to_2_5s": 2.764,
+   "prebuffer_ready_s": 1.9309,
+   "total_s": 2.7643,
+   "audio_s": 3.424,
+   "supply_ratio": 1.239,
+   "rtf": 0.807,
+   "chunks": 2,
+   "max_chunk_gap_s": 1.931,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.7929,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     1.9309,
+     2.368
+    ],
+    [
+     2.764,
+     3.424
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m02_r1.wav",
+   "id": "m02",
+   "label": "medium",
+   "rep": 1,
+   "concurrency": 4,
+   "asr_text": "请各位把风险和依赖直接说出来，不要留到会后。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 80.4,
+   "dur_ratio": 0.669,
+   "spk_sim_ref": -0.026265403255820274,
+   "spk_sim_prod": -0.05698387697339058
+  },
+  {
+   "text": "项目进展先到这里，接下来进入第2项：联调风险。",
+   "chars": 23,
+   "error": null,
+   "ttfb_s": 1.7457,
+   "first_audio_s": 1.7457,
+   "to_0_5s": 1.7457,
+   "to_1_0s": 1.7457,
+   "to_2_5s": 2.6304,
+   "prebuffer_ready_s": 1.7457,
+   "total_s": 3.4247,
+   "audio_s": 3.4133,
+   "supply_ratio": 0.997,
+   "rtf": 1.003,
+   "chunks": 3,
+   "max_chunk_gap_s": 1.746,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9762,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     1.7457,
+     1.3867
+    ],
+    [
+     2.6304,
+     2.688
+    ],
+    [
+     3.4244,
+     3.4133
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m01_r1.wav",
+   "id": "m01",
+   "label": "medium",
+   "rep": 1,
+   "concurrency": 4,
+   "asr_text": "项目进展先到这里，接下来进入第二项联调风险。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 80.1,
+   "dur_ratio": 0.569,
+   "spk_sim_ref": -0.015448521822690964,
+   "spk_sim_prod": -0.03166351839900017
+  },
+  {
+   "text": "联调验收定在周三，具体时间我会后在群里确认。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 2.9365,
+   "first_audio_s": 2.9365,
+   "to_0_5s": 2.9365,
+   "to_1_0s": 2.9365,
+   "to_2_5s": 3.948,
+   "prebuffer_ready_s": 2.9365,
+   "total_s": 3.9483,
+   "audio_s": 3.424,
+   "supply_ratio": 0.867,
+   "rtf": 1.153,
+   "chunks": 2,
+   "max_chunk_gap_s": 2.936,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.8224,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     2.9365,
+     1.3867
+    ],
+    [
+     3.948,
+     3.424
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m03_r1.wav",
+   "id": "m03",
+   "label": "medium",
+   "rep": 1,
+   "concurrency": 4,
+   "asr_text": "连调研收定在周三，具体时间我会后在群里确认。",
+   "cer_raw": 0.1,
+   "cer": 0.1,
+   "asr_infer_ms": 80.2,
+   "dur_ratio": 0.648,
+   "spk_sim_ref": -0.0012246519327163696,
+   "spk_sim_prod": -0.07924255728721619
+  },
+  {
+   "text": "关于权限和审计，由张伟负责，周三前给出结论。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 3.4149,
+   "first_audio_s": 3.4149,
+   "to_0_5s": 3.4149,
+   "to_1_0s": 3.4149,
+   "to_2_5s": 5.1699,
+   "prebuffer_ready_s": 3.4149,
+   "total_s": 5.1702,
+   "audio_s": 3.328,
+   "supply_ratio": 0.644,
+   "rtf": 1.554,
+   "chunks": 3,
+   "max_chunk_gap_s": 3.415,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9684,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     3.4149,
+     1.216
+    ],
+    [
+     4.2914,
+     2.112
+    ],
+    [
+     5.1699,
+     3.328
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m04_r1.wav",
+   "id": "m04",
+   "label": "medium",
+   "rep": 1,
+   "concurrency": 4,
+   "asr_text": "关于权限和审计由张伟负责，周三前给出结论。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 78.3,
+   "dur_ratio": 0.533,
+   "spk_sim_ref": 0.014599248766899109,
+   "spk_sim_prod": 0.003944861702620983
+  },
+  {
+   "text": "这一项还有补充吗？没有的话我们就进入下一项。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 2.8564,
+   "first_audio_s": 2.8564,
+   "to_0_5s": 2.8564,
+   "to_1_0s": 2.8564,
+   "to_2_5s": 3.8846,
+   "prebuffer_ready_s": 2.8564,
+   "total_s": 3.8849,
+   "audio_s": 3.424,
+   "supply_ratio": 0.881,
+   "rtf": 1.135,
+   "chunks": 2,
+   "max_chunk_gap_s": 2.856,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.8393,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     2.8564,
+     1.3867
+    ],
+    [
+     3.8846,
+     3.424
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m05_r1.wav",
+   "id": "m05",
+   "label": "medium",
+   "rep": 1,
+   "concurrency": 4,
+   "asr_text": "这一项还有补充吗？没有的话，我们就进入下一项。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 80.4,
+   "dur_ratio": 0.751,
+   "spk_sim_ref": -0.06551636755466461,
+   "spk_sim_prod": -0.06879132986068726
+  },
+  {
+   "text": "会议还有5分钟，请把最关键的一条建议说完。",
+   "chars": 21,
+   "error": null,
+   "ttfb_s": 2.8427,
+   "first_audio_s": 2.8427,
+   "to_0_5s": 2.8427,
+   "to_1_0s": 2.8427,
+   "to_2_5s": 3.8431,
+   "prebuffer_ready_s": 2.8427,
+   "total_s": 3.8435,
+   "audio_s": 3.2533,
+   "supply_ratio": 0.846,
+   "rtf": 1.181,
+   "chunks": 2,
+   "max_chunk_gap_s": 2.843,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.5956,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     2.8427,
+     1.216
+    ],
+    [
+     3.8431,
+     3.2533
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m07_r1.wav",
+   "id": "m07",
+   "label": "medium",
+   "rep": 1,
+   "concurrency": 4,
+   "asr_text": "会议还有5分钟，请把最关键的一条建议说完。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 76.8,
+   "dur_ratio": 0.767,
+   "spk_sim_ref": -0.014803649857640266,
+   "spk_sim_prod": -0.045038364827632904
+  },
+  {
+   "text": "我先记录一下：接口完成80%，剩余权限和审计待定。",
+   "chars": 25,
+   "error": null,
+   "ttfb_s": 3.5646,
+   "first_audio_s": 3.5646,
+   "to_0_5s": 3.5646,
+   "to_1_0s": 3.5646,
+   "to_2_5s": 4.5049,
+   "prebuffer_ready_s": 3.5646,
+   "total_s": 5.4585,
+   "audio_s": 4.1493,
+   "supply_ratio": 0.76,
+   "rtf": 1.316,
+   "chunks": 3,
+   "max_chunk_gap_s": 3.565,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.8243,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     3.5646,
+     1.056
+    ],
+    [
+     4.5049,
+     2.6027
+    ],
+    [
+     5.4581,
+     4.1493
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m06_r1.wav",
+   "id": "m06",
+   "label": "medium",
+   "rep": 1,
+   "concurrency": 4,
+   "asr_text": "我先记录一下接口完成80%，剩余权限和审计待定。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 93.4,
+   "dur_ratio": 0.665,
+   "spk_sim_ref": 0.011943310499191284,
+   "spk_sim_prod": -0.03149143606424332
+  },
+  {
+   "text": "今天依次讨论项目进展、联调风险、行动确认。",
+   "chars": 21,
+   "error": null,
+   "ttfb_s": 3.4616,
+   "first_audio_s": 3.4616,
+   "to_0_5s": 3.4616,
+   "to_1_0s": 3.4616,
+   "to_2_5s": 4.3846,
+   "prebuffer_ready_s": 3.4616,
+   "total_s": 4.3849,
+   "audio_s": 3.168,
+   "supply_ratio": 0.722,
+   "rtf": 1.384,
+   "chunks": 2,
+   "max_chunk_gap_s": 3.462,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.745,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     3.4616,
+     1.7067
+    ],
+    [
+     4.3846,
+     3.168
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m08_r1.wav",
+   "id": "m08",
+   "label": "medium",
+   "rep": 1,
+   "concurrency": 4,
+   "asr_text": "今天一次讨论项目进展联调风险行动确认。",
+   "cer_raw": 0.0556,
+   "cer": 0.0556,
+   "asr_infer_ms": 75.4,
+   "dur_ratio": 0.528,
+   "spk_sim_ref": -0.06733016669750214,
+   "spk_sim_prod": -0.07561814039945602
+  },
+  {
+   "text": "各位好，我是本次会议的 AI 主持鲲语。今天有3项议程：项目进展、联调风险、行动确认。现在开始第一项：项目进展，预计1分钟。",
+   "chars": 62,
+   "error": null,
+   "ttfb_s": 3.2996,
+   "first_audio_s": 3.2996,
+   "to_0_5s": 3.2996,
+   "to_1_0s": 3.2996,
+   "to_2_5s": 4.242,
+   "prebuffer_ready_s": 3.2996,
+   "total_s": 8.1035,
+   "audio_s": 8.6933,
+   "supply_ratio": 1.073,
+   "rtf": 0.932,
+   "chunks": 6,
+   "max_chunk_gap_s": 3.3,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9615,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     3.2996,
+     2.4427
+    ],
+    [
+     4.242,
+     3.6587
+    ],
+    [
+     5.2409,
+     5.12
+    ],
+    [
+     6.0988,
+     5.8453
+    ],
+    [
+     7.0678,
+     7.0613
+    ],
+    [
+     8.1028,
+     8.6933
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_l01_r1.wav",
+   "id": "l01",
+   "label": "long",
+   "rep": 1,
+   "concurrency": 4,
+   "asr_text": "各位好，我是本次会议的主持坤宇。今天有三项议程，项目进展联调风险行动确认。现在开始第一项项目进展预计一分钟。",
+   "cer_raw": 0.0392,
+   "cer": 0.0392,
+   "asr_infer_ms": 181.4,
+   "dur_ratio": 0.701,
+   "spk_sim_ref": -0.013009925372898579,
+   "spk_sim_prod": -0.03301617503166199
+  },
+  {
+   "text": "这一项讨论下来，项目整体进度符合预期，接口已经完成百分之八十，剩下的主要是权限梳理和审计留痕。请张伟在本周三之前把权限清单和审计范围整理出来，发到群里同步。",
+   "chars": 78,
+   "error": null,
+   "ttfb_s": 2.72,
+   "first_audio_s": 2.72,
+   "to_0_5s": 2.72,
+   "to_1_0s": 2.72,
+   "to_2_5s": 3.639,
+   "prebuffer_ready_s": 2.72,
+   "total_s": 8.5455,
+   "audio_s": 12.2133,
+   "supply_ratio": 1.429,
+   "rtf": 0.7,
+   "chunks": 7,
+   "max_chunk_gap_s": 2.72,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.8617,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     2.72,
+     1.216
+    ],
+    [
+     3.639,
+     2.9227
+    ],
+    [
+     4.5953,
+     4.8
+    ],
+    [
+     5.7197,
+     7.328
+    ],
+    [
+     6.9439,
+     10.592
+    ],
+    [
+     7.7047,
+     11.1573
+    ],
+    [
+     8.5444,
+     12.2133
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_l02_r1.wav",
+   "id": "l02",
+   "label": "long",
+   "rep": 1,
+   "concurrency": 4,
+   "asr_text": "这一项讨论下来，项目整体进度符合预期，接口已经完成80%，剩下的主要是权限梳理和审计留痕。请张伟在本周三之前把权限清单和审计范围整理出来，发到群里同步。",
+   "cer_raw": 0.0694,
+   "cer": 0.0,
+   "asr_infer_ms": 237.1,
+   "dur_ratio": 0.741,
+   "spk_sim_ref": 0.013087736442685127,
+   "spk_sim_prod": -0.034610286355018616
+  },
+  {
+   "text": "联调风险主要有三块：第一是上下游接口版本不一致，第二是测试环境数据和生产不一致，第三是验收时间与发布窗口冲突。建议今天先定下版本冻结时间，再倒排联调计划。",
+   "chars": 77,
+   "error": null,
+   "ttfb_s": 6.9004,
+   "first_audio_s": 6.9004,
+   "to_0_5s": 6.9004,
+   "to_1_0s": 6.9004,
+   "to_2_5s": 7.9427,
+   "prebuffer_ready_s": 6.9004,
+   "total_s": 12.047,
+   "audio_s": 11.968,
+   "supply_ratio": 0.993,
+   "rtf": 1.007,
+   "chunks": 6,
+   "max_chunk_gap_s": 6.9,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9721,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     6.9004,
+     1.5467
+    ],
+    [
+     7.9427,
+     3.744
+    ],
+    [
+     9.0351,
+     6.1867
+    ],
+    [
+     10.1138,
+     8.5547
+    ],
+    [
+     11.1661,
+     10.752
+    ],
+    [
+     12.0462,
+     11.968
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_l03_r1.wav",
+   "id": "l03",
+   "label": "long",
+   "rep": 1,
+   "concurrency": 4,
+   "asr_text": "联调风险主要有3块，第一是上下游接口版本不一致。第二是测试环境数据和生产不一致。第三是验收时间与发布窗口冲突。建议今天先定下版本冻结时间再倒排联调计划。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 234.0,
+   "dur_ratio": 0.741,
+   "spk_sim_ref": 0.017930656671524048,
+   "spk_sim_prod": -0.008743178099393845
+  },
+  {
+   "text": "行动确认部分，我们逐条过一下：张伟负责权限和审计，李娜负责测试数据准备，王强负责联调环境，所有事项周三下午五点前给出书面结论。",
+   "chars": 63,
+   "error": null,
+   "ttfb_s": 7.5539,
+   "first_audio_s": 7.5539,
+   "to_0_5s": 7.5539,
+   "to_1_0s": 7.5539,
+   "to_2_5s": 9.4082,
+   "prebuffer_ready_s": 7.5539,
+   "total_s": 12.4833,
+   "audio_s": 9.7707,
+   "supply_ratio": 0.783,
+   "rtf": 1.278,
+   "chunks": 6,
+   "max_chunk_gap_s": 7.554,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9372,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     7.5539,
+     1.056
+    ],
+    [
+     8.4525,
+     2.272
+    ],
+    [
+     9.4082,
+     3.8187
+    ],
+    [
+     10.3661,
+     5.5253
+    ],
+    [
+     11.2889,
+     6.912
+    ],
+    [
+     12.4826,
+     9.7707
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_l04_r1.wav",
+   "id": "l04",
+   "label": "long",
+   "rep": 1,
+   "concurrency": 4,
+   "asr_text": "行动确认部分，我们逐条过一下张伟负责权限和审计。李娜负责测试数据准备，王强负责联调环境。所有事项周三下午5点前给出书面结论。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 203.5,
+   "dur_ratio": 0.686,
+   "spk_sim_ref": 0.01632555015385151,
+   "spk_sim_prod": -0.033123813569545746
+  },
+  {
+   "text": "最后提醒一下，本周五下午两点进行上线评审，请各位提前把材料发到会议群里，评审时只讲结论和风险，不再重复过程。",
+   "chars": 54,
+   "error": null,
+   "ttfb_s": 6.8732,
+   "first_audio_s": 6.8732,
+   "to_0_5s": 6.8732,
+   "to_1_0s": 6.8732,
+   "to_2_5s": 7.9401,
+   "prebuffer_ready_s": 6.8732,
+   "total_s": 10.7883,
+   "audio_s": 8.384,
+   "supply_ratio": 0.777,
+   "rtf": 1.287,
+   "chunks": 5,
+   "max_chunk_gap_s": 6.873,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9739,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     6.8732,
+     1.056
+    ],
+    [
+     7.9401,
+     3.2533
+    ],
+    [
+     9.0071,
+     5.6213
+    ],
+    [
+     9.9411,
+     7.328
+    ],
+    [
+     10.7876,
+     8.384
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_l05_r1.wav",
+   "id": "l05",
+   "label": "long",
+   "rep": 1,
+   "concurrency": 4,
+   "asr_text": "最后提醒一下，本周五下午2点进行上线评审，请各位提前把材料发到会议群里。评审时只讲结论和风险，不再重复过程。",
+   "cer_raw": 0.0204,
+   "cer": 0.0204,
+   "asr_infer_ms": 171.7,
+   "dur_ratio": 0.723,
+   "spk_sim_ref": 0.018460817635059357,
+   "spk_sim_prod": -0.02351495251059532
+  },
+  {
+   "text": "下一项吧。",
+   "chars": 5,
+   "error": null,
+   "ttfb_s": 5.5016,
+   "first_audio_s": 5.5016,
+   "to_0_5s": 5.5016,
+   "to_1_0s": null,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 5.5016,
+   "total_s": 5.5018,
+   "audio_s": 0.7253,
+   "supply_ratio": 0.132,
+   "rtf": 7.585,
+   "chunks": 1,
+   "max_chunk_gap_s": 5.502,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 1.0189,
+   "clip_ratio": 8.6e-05,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     5.5016,
+     0.7253
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_s01_r2.wav",
+   "id": "s01",
+   "label": "short",
+   "rep": 2,
+   "concurrency": 4,
+   "asr_text": "下一项吧。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 28.5,
+   "dur_ratio": 0.756,
+   "spk_sim_ref": 0.025125006213784218,
+   "spk_sim_prod": -0.006024960428476334
+  },
+  {
+   "text": "好的，收到。",
+   "chars": 6,
+   "error": null,
+   "ttfb_s": 4.3025,
+   "first_audio_s": 4.3025,
+   "to_0_5s": 4.3025,
+   "to_1_0s": null,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 4.3025,
+   "total_s": 4.3026,
+   "audio_s": 0.8107,
+   "supply_ratio": 0.188,
+   "rtf": 5.308,
+   "chunks": 1,
+   "max_chunk_gap_s": 4.303,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.904,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     4.3025,
+     0.8107
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_s02_r2.wav",
+   "id": "s02",
+   "label": "short",
+   "rep": 2,
+   "concurrency": 4,
+   "asr_text": "好的，收到。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 31.2,
+   "dur_ratio": 0.507,
+   "spk_sim_ref": -0.03746066242456436,
+   "spk_sim_prod": -0.04286547750234604
+  },
+  {
+   "text": "本项预计需要1分钟。",
+   "chars": 10,
+   "error": null,
+   "ttfb_s": 2.5604,
+   "first_audio_s": 2.5604,
+   "to_0_5s": 2.5604,
+   "to_1_0s": 2.5604,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 2.5604,
+   "total_s": 2.5605,
+   "audio_s": 1.5467,
+   "supply_ratio": 0.604,
+   "rtf": 1.655,
+   "chunks": 1,
+   "max_chunk_gap_s": 2.56,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.492,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     2.5604,
+     1.5467
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_s03_r2.wav",
+   "id": "s03",
+   "label": "short",
+   "rep": 2,
+   "concurrency": 4,
+   "asr_text": "本项预计需要一分钟。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 45.2,
+   "dur_ratio": 0.624,
+   "spk_sim_ref": 0.043691858649253845,
+   "spk_sim_prod": 0.12728570401668549
+  },
+  {
+   "text": "请张伟补充一下。",
+   "chars": 8,
+   "error": null,
+   "ttfb_s": 2.6692,
+   "first_audio_s": 2.6692,
+   "to_0_5s": 2.6692,
+   "to_1_0s": 2.6692,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 2.6692,
+   "total_s": 2.6693,
+   "audio_s": 1.216,
+   "supply_ratio": 0.456,
+   "rtf": 2.195,
+   "chunks": 1,
+   "max_chunk_gap_s": 2.669,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.7521,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     2.6692,
+     1.216
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_s04_r2.wav",
+   "id": "s04",
+   "label": "short",
+   "rep": 2,
+   "concurrency": 4,
+   "asr_text": "请张伟补充一下。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 37.5,
+   "dur_ratio": 0.661,
+   "spk_sim_ref": 0.03307383134961128,
+   "spk_sim_prod": 0.0317222997546196
+  },
+  {
+   "text": "如果今天时间不够，我们优先确认三件事：版本冻结时间、联调负责人、上线评审时间。其余细节会后在群里继续讨论，纪要我会在散会后十分钟内发出。",
+   "chars": 68,
+   "error": null,
+   "ttfb_s": 6.6085,
+   "first_audio_s": 6.6085,
+   "to_0_5s": 6.6085,
+   "to_1_0s": 6.6085,
+   "to_2_5s": 7.5149,
+   "prebuffer_ready_s": 6.6085,
+   "total_s": 12.0891,
+   "audio_s": 10.5067,
+   "supply_ratio": 0.869,
+   "rtf": 1.151,
+   "chunks": 7,
+   "max_chunk_gap_s": 6.608,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.8176,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     6.6085,
+     1.3867
+    ],
+    [
+     7.5149,
+     2.9333
+    ],
+    [
+     8.345,
+     3.9893
+    ],
+    [
+     9.1589,
+     4.8853
+    ],
+    [
+     10.0009,
+     5.9413
+    ],
+    [
+     11.0308,
+     8.1387
+    ],
+    [
+     12.0883,
+     10.5067
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_l06_r1.wav",
+   "id": "l06",
+   "label": "long",
+   "rep": 1,
+   "concurrency": 4,
+   "asr_text": "如果今天时间不够，我们优先确认三件事，把本冻结时间联调负责人上线评审时间，其余细节会后在群里继续讨论。纪要我会在散会后1分钟内发出。",
+   "cer_raw": 0.0328,
+   "cer": 0.0328,
+   "asr_infer_ms": 205.5,
+   "dur_ratio": 0.695,
+   "spk_sim_ref": -0.023383572697639465,
+   "spk_sim_prod": -0.0535476990044117
+  },
+  {
+   "text": "我们十分钟后继续。",
+   "chars": 9,
+   "error": null,
+   "ttfb_s": 2.7401,
+   "first_audio_s": 2.7401,
+   "to_0_5s": 2.7401,
+   "to_1_0s": 2.7401,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 2.7401,
+   "total_s": 2.7402,
+   "audio_s": 1.3867,
+   "supply_ratio": 0.506,
+   "rtf": 1.976,
+   "chunks": 1,
+   "max_chunk_gap_s": 2.74,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.4946,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     2.7401,
+     1.3867
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_s05_r2.wav",
+   "id": "s05",
+   "label": "short",
+   "rep": 2,
+   "concurrency": 4,
+   "asr_text": "我们十分钟后继续。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 42.6,
+   "dur_ratio": 0.722,
+   "spk_sim_ref": -0.0975019633769989,
+   "spk_sim_prod": -0.13837501406669617
+  },
+  {
+   "text": "好，散会吧。",
+   "chars": 6,
+   "error": null,
+   "ttfb_s": 1.8752,
+   "first_audio_s": 1.8752,
+   "to_0_5s": 1.8752,
+   "to_1_0s": null,
+   "to_2_5s": null,
+   "prebuffer_ready_s": 1.8752,
+   "total_s": 1.8754,
+   "audio_s": 0.8107,
+   "supply_ratio": 0.432,
+   "rtf": 2.313,
+   "chunks": 1,
+   "max_chunk_gap_s": 1.875,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.7916,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     1.8752,
+     0.8107
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_s06_r2.wav",
+   "id": "s06",
+   "label": "short",
+   "rep": 2,
+   "concurrency": 4,
+   "asr_text": "好，散会吧。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 31.8,
+   "dur_ratio": 0.563,
+   "spk_sim_ref": -0.011335045099258423,
+   "spk_sim_prod": 0.011076848953962326
+  },
+  {
+   "text": "请各位把风险和依赖直接说出来，不要留到会后。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 1.8422,
+   "first_audio_s": 1.8422,
+   "to_0_5s": 1.8422,
+   "to_1_0s": 1.8422,
+   "to_2_5s": 2.6765,
+   "prebuffer_ready_s": 1.8422,
+   "total_s": 2.6769,
+   "audio_s": 3.424,
+   "supply_ratio": 1.279,
+   "rtf": 0.782,
+   "chunks": 2,
+   "max_chunk_gap_s": 1.842,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 1.0132,
+   "clip_ratio": 3.7e-05,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     1.8422,
+     2.368
+    ],
+    [
+     2.6765,
+     3.424
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m02_r2.wav",
+   "id": "m02",
+   "label": "medium",
+   "rep": 2,
+   "concurrency": 4,
+   "asr_text": "请各位把风险和依赖直接说出来，不要留到会后。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 81.8,
+   "dur_ratio": 0.669,
+   "spk_sim_ref": -0.0041319504380226135,
+   "spk_sim_prod": -0.04252850264310837
+  },
+  {
+   "text": "项目进展先到这里，接下来进入第2项：联调风险。",
+   "chars": 23,
+   "error": null,
+   "ttfb_s": 1.8296,
+   "first_audio_s": 1.8296,
+   "to_0_5s": 1.8296,
+   "to_1_0s": 1.8296,
+   "to_2_5s": 2.7223,
+   "prebuffer_ready_s": 1.8296,
+   "total_s": 3.5268,
+   "audio_s": 3.4133,
+   "supply_ratio": 0.968,
+   "rtf": 1.033,
+   "chunks": 3,
+   "max_chunk_gap_s": 1.83,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 1.0028,
+   "clip_ratio": 1.8e-05,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     1.8296,
+     1.3867
+    ],
+    [
+     2.7223,
+     2.688
+    ],
+    [
+     3.5265,
+     3.4133
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m01_r2.wav",
+   "id": "m01",
+   "label": "medium",
+   "rep": 2,
+   "concurrency": 4,
+   "asr_text": "项目进展先到这里，接下来进入第二项联调风险。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 79.5,
+   "dur_ratio": 0.569,
+   "spk_sim_ref": -0.033658985048532486,
+   "spk_sim_prod": -0.02985535003244877
+  },
+  {
+   "text": "联调验收定在周三，具体时间我会后在群里确认。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 2.93,
+   "first_audio_s": 2.93,
+   "to_0_5s": 2.93,
+   "to_1_0s": 2.93,
+   "to_2_5s": 3.9783,
+   "prebuffer_ready_s": 2.93,
+   "total_s": 3.9786,
+   "audio_s": 3.424,
+   "supply_ratio": 0.861,
+   "rtf": 1.162,
+   "chunks": 2,
+   "max_chunk_gap_s": 2.93,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9341,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     2.93,
+     1.3867
+    ],
+    [
+     3.9783,
+     3.424
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m03_r2.wav",
+   "id": "m03",
+   "label": "medium",
+   "rep": 2,
+   "concurrency": 4,
+   "asr_text": "连调研收订在周三，具体时间我会后在群里确认。",
+   "cer_raw": 0.15,
+   "cer": 0.15,
+   "asr_infer_ms": 79.1,
+   "dur_ratio": 0.648,
+   "spk_sim_ref": 0.0068916138261556625,
+   "spk_sim_prod": -0.0842079371213913
+  },
+  {
+   "text": "关于权限和审计，由张伟负责，周三前给出结论。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 3.4919,
+   "first_audio_s": 3.4919,
+   "to_0_5s": 3.4919,
+   "to_1_0s": 3.4919,
+   "to_2_5s": 5.3826,
+   "prebuffer_ready_s": 3.4919,
+   "total_s": 5.383,
+   "audio_s": 3.328,
+   "supply_ratio": 0.618,
+   "rtf": 1.617,
+   "chunks": 3,
+   "max_chunk_gap_s": 3.492,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9171,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     3.4919,
+     1.216
+    ],
+    [
+     4.4079,
+     2.112
+    ],
+    [
+     5.3826,
+     3.328
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m04_r2.wav",
+   "id": "m04",
+   "label": "medium",
+   "rep": 2,
+   "concurrency": 4,
+   "asr_text": "关于权限和审计，由张伟负责，周三前给出结论。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 76.7,
+   "dur_ratio": 0.533,
+   "spk_sim_ref": 0.033414892852306366,
+   "spk_sim_prod": 0.01877507194876671
+  },
+  {
+   "text": "这一项还有补充吗？没有的话我们就进入下一项。",
+   "chars": 22,
+   "error": null,
+   "ttfb_s": 2.8941,
+   "first_audio_s": 2.8941,
+   "to_0_5s": 2.8941,
+   "to_1_0s": 2.8941,
+   "to_2_5s": 3.8888,
+   "prebuffer_ready_s": 2.8941,
+   "total_s": 3.8891,
+   "audio_s": 3.424,
+   "supply_ratio": 0.88,
+   "rtf": 1.136,
+   "chunks": 2,
+   "max_chunk_gap_s": 2.894,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9085,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     2.8941,
+     1.3867
+    ],
+    [
+     3.8888,
+     3.424
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m05_r2.wav",
+   "id": "m05",
+   "label": "medium",
+   "rep": 2,
+   "concurrency": 4,
+   "asr_text": "这一项还有补充吗？没有的话，我们就进入下一项。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 79.2,
+   "dur_ratio": 0.751,
+   "spk_sim_ref": -0.052518878132104874,
+   "spk_sim_prod": -0.08886280655860901
+  },
+  {
+   "text": "会议还有5分钟，请把最关键的一条建议说完。",
+   "chars": 21,
+   "error": null,
+   "ttfb_s": 2.8218,
+   "first_audio_s": 2.8218,
+   "to_0_5s": 2.8218,
+   "to_1_0s": 2.8218,
+   "to_2_5s": 3.8664,
+   "prebuffer_ready_s": 2.8218,
+   "total_s": 3.8666,
+   "audio_s": 3.2533,
+   "supply_ratio": 0.841,
+   "rtf": 1.189,
+   "chunks": 2,
+   "max_chunk_gap_s": 2.822,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9994,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     2.8218,
+     1.216
+    ],
+    [
+     3.8664,
+     3.2533
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m07_r2.wav",
+   "id": "m07",
+   "label": "medium",
+   "rep": 2,
+   "concurrency": 4,
+   "asr_text": "会议还有5分钟，请把最关键的一条建议说完。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 75.3,
+   "dur_ratio": 0.767,
+   "spk_sim_ref": 0.027858944609761238,
+   "spk_sim_prod": 0.01947212964296341
+  },
+  {
+   "text": "我先记录一下：接口完成80%，剩余权限和审计待定。",
+   "chars": 25,
+   "error": null,
+   "ttfb_s": 3.71,
+   "first_audio_s": 3.71,
+   "to_0_5s": 3.71,
+   "to_1_0s": 3.71,
+   "to_2_5s": 4.6653,
+   "prebuffer_ready_s": 3.71,
+   "total_s": 5.6242,
+   "audio_s": 4.1493,
+   "supply_ratio": 0.738,
+   "rtf": 1.355,
+   "chunks": 3,
+   "max_chunk_gap_s": 3.71,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.7856,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     3.71,
+     1.056
+    ],
+    [
+     4.6653,
+     2.6027
+    ],
+    [
+     5.6239,
+     4.1493
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m06_r2.wav",
+   "id": "m06",
+   "label": "medium",
+   "rep": 2,
+   "concurrency": 4,
+   "asr_text": "我先记录一下接口完成80%剩余权限和审计待定。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 92.4,
+   "dur_ratio": 0.665,
+   "spk_sim_ref": 0.020436367020010948,
+   "spk_sim_prod": -0.02331238053739071
+  },
+  {
+   "text": "今天依次讨论项目进展、联调风险、行动确认。",
+   "chars": 21,
+   "error": null,
+   "ttfb_s": 3.3598,
+   "first_audio_s": 3.3598,
+   "to_0_5s": 3.3598,
+   "to_1_0s": 3.3598,
+   "to_2_5s": 4.3186,
+   "prebuffer_ready_s": 3.3598,
+   "total_s": 4.3189,
+   "audio_s": 3.168,
+   "supply_ratio": 0.734,
+   "rtf": 1.363,
+   "chunks": 2,
+   "max_chunk_gap_s": 3.36,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.7926,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     3.3598,
+     1.7067
+    ],
+    [
+     4.3186,
+     3.168
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_m08_r2.wav",
+   "id": "m08",
+   "label": "medium",
+   "rep": 2,
+   "concurrency": 4,
+   "asr_text": "今天一一次讨论项目进展，联调风险行动确认。",
+   "cer_raw": 0.1111,
+   "cer": 0.1111,
+   "asr_infer_ms": 74.6,
+   "dur_ratio": 0.528,
+   "spk_sim_ref": -0.019306126981973648,
+   "spk_sim_prod": -0.055730871856212616
+  },
+  {
+   "text": "各位好，我是本次会议的 AI 主持鲲语。今天有3项议程：项目进展、联调风险、行动确认。现在开始第一项：项目进展，预计1分钟。",
+   "chars": 62,
+   "error": null,
+   "ttfb_s": 3.4707,
+   "first_audio_s": 3.4707,
+   "to_0_5s": 3.4707,
+   "to_1_0s": 3.4707,
+   "to_2_5s": 4.3716,
+   "prebuffer_ready_s": 3.4707,
+   "total_s": 7.9673,
+   "audio_s": 8.6933,
+   "supply_ratio": 1.091,
+   "rtf": 0.916,
+   "chunks": 6,
+   "max_chunk_gap_s": 3.471,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.872,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     3.4707,
+     2.4427
+    ],
+    [
+     4.3716,
+     3.6587
+    ],
+    [
+     5.3039,
+     5.12
+    ],
+    [
+     6.1106,
+     5.8453
+    ],
+    [
+     7.0028,
+     7.0613
+    ],
+    [
+     7.9666,
+     8.6933
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_l01_r2.wav",
+   "id": "l01",
+   "label": "long",
+   "rep": 2,
+   "concurrency": 4,
+   "asr_text": "各位好，我是本次会议的主持坤宇。今天有三项议程项目进展联调风险行动确认。现在开始第一项项目进展预计一分钟。",
+   "cer_raw": 0.0392,
+   "cer": 0.0392,
+   "asr_infer_ms": 179.7,
+   "dur_ratio": 0.701,
+   "spk_sim_ref": 0.007991400547325611,
+   "spk_sim_prod": -0.007483372464776039
+  },
+  {
+   "text": "这一项讨论下来，项目整体进度符合预期，接口已经完成百分之八十，剩下的主要是权限梳理和审计留痕。请张伟在本周三之前把权限清单和审计范围整理出来，发到群里同步。",
+   "chars": 78,
+   "error": null,
+   "ttfb_s": 2.8423,
+   "first_audio_s": 2.8423,
+   "to_0_5s": 2.8423,
+   "to_1_0s": 2.8423,
+   "to_2_5s": 3.7998,
+   "prebuffer_ready_s": 2.8423,
+   "total_s": 8.8379,
+   "audio_s": 12.2133,
+   "supply_ratio": 1.382,
+   "rtf": 0.724,
+   "chunks": 7,
+   "max_chunk_gap_s": 2.842,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9905,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     2.8423,
+     1.216
+    ],
+    [
+     3.7998,
+     2.9227
+    ],
+    [
+     4.7936,
+     4.8
+    ],
+    [
+     5.9275,
+     7.328
+    ],
+    [
+     7.1916,
+     10.592
+    ],
+    [
+     7.9754,
+     11.1573
+    ],
+    [
+     8.8367,
+     12.2133
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_l02_r2.wav",
+   "id": "l02",
+   "label": "long",
+   "rep": 2,
+   "concurrency": 4,
+   "asr_text": "这一项讨论下来，项目整体进度符合预期接口已经完成80%，剩下的主要是权限梳理和审计留痕。请张伟在本周三之前把权限清单和审计范围整理出来，发到群里同步。",
+   "cer_raw": 0.0694,
+   "cer": 0.0,
+   "asr_infer_ms": 236.1,
+   "dur_ratio": 0.741,
+   "spk_sim_ref": 0.019134292379021645,
+   "spk_sim_prod": -0.024957893416285515
+  },
+  {
+   "text": "联调风险主要有三块：第一是上下游接口版本不一致，第二是测试环境数据和生产不一致，第三是验收时间与发布窗口冲突。建议今天先定下版本冻结时间，再倒排联调计划。",
+   "chars": 77,
+   "error": null,
+   "ttfb_s": 6.5763,
+   "first_audio_s": 6.5763,
+   "to_0_5s": 6.5763,
+   "to_1_0s": 6.5763,
+   "to_2_5s": 7.62,
+   "prebuffer_ready_s": 6.5763,
+   "total_s": 11.6745,
+   "audio_s": 11.968,
+   "supply_ratio": 1.025,
+   "rtf": 0.975,
+   "chunks": 6,
+   "max_chunk_gap_s": 6.576,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9843,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     6.5763,
+     1.5467
+    ],
+    [
+     7.62,
+     3.744
+    ],
+    [
+     8.7003,
+     6.1867
+    ],
+    [
+     9.7664,
+     8.5547
+    ],
+    [
+     10.8038,
+     10.752
+    ],
+    [
+     11.6737,
+     11.968
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_l03_r2.wav",
+   "id": "l03",
+   "label": "long",
+   "rep": 2,
+   "concurrency": 4,
+   "asr_text": "联调风险主要有3块，第一是上海游接口版本不一致。第二是测试环境数据和生产不一致。第三是验收时间与发布窗口冲突。建议今天先定下班，本冻结时间再倒排联调计划。",
+   "cer_raw": 0.0282,
+   "cer": 0.0282,
+   "asr_infer_ms": 233.4,
+   "dur_ratio": 0.741,
+   "spk_sim_ref": 0.0011570900678634644,
+   "spk_sim_prod": -0.027254557237029076
+  },
+  {
+   "text": "行动确认部分，我们逐条过一下：张伟负责权限和审计，李娜负责测试数据准备，王强负责联调环境，所有事项周三下午五点前给出书面结论。",
+   "chars": 63,
+   "error": null,
+   "ttfb_s": 7.8148,
+   "first_audio_s": 7.8148,
+   "to_0_5s": 7.8148,
+   "to_1_0s": 7.8148,
+   "to_2_5s": 9.7283,
+   "prebuffer_ready_s": 7.8148,
+   "total_s": 12.7959,
+   "audio_s": 9.7707,
+   "supply_ratio": 0.764,
+   "rtf": 1.31,
+   "chunks": 6,
+   "max_chunk_gap_s": 7.815,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 1.0059,
+   "clip_ratio": 7.7e-05,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     7.8148,
+     1.056
+    ],
+    [
+     8.7453,
+     2.272
+    ],
+    [
+     9.7283,
+     3.8187
+    ],
+    [
+     10.6819,
+     5.5253
+    ],
+    [
+     11.6093,
+     6.912
+    ],
+    [
+     12.7952,
+     9.7707
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_l04_r2.wav",
+   "id": "l04",
+   "label": "long",
+   "rep": 2,
+   "concurrency": 4,
+   "asr_text": "行动确认部分，我们逐条过一下张伟负责权限和审计。李娜负责测试数据准备，王强负责联调环境，所有事向周三下午5点前给出书面结论。",
+   "cer_raw": 0.0175,
+   "cer": 0.0175,
+   "asr_infer_ms": 203.3,
+   "dur_ratio": 0.686,
+   "spk_sim_ref": 0.026406461372971535,
+   "spk_sim_prod": -0.014515595510601997
+  },
+  {
+   "text": "最后提醒一下，本周五下午两点进行上线评审，请各位提前把材料发到会议群里，评审时只讲结论和风险，不再重复过程。",
+   "chars": 54,
+   "error": null,
+   "ttfb_s": 6.877,
+   "first_audio_s": 6.877,
+   "to_0_5s": 6.877,
+   "to_1_0s": 6.877,
+   "to_2_5s": 7.9377,
+   "prebuffer_ready_s": 6.877,
+   "total_s": 10.8935,
+   "audio_s": 8.384,
+   "supply_ratio": 0.77,
+   "rtf": 1.299,
+   "chunks": 5,
+   "max_chunk_gap_s": 6.877,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 0.9981,
+   "clip_ratio": 0.0,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     6.877,
+     1.056
+    ],
+    [
+     7.9377,
+     3.2533
+    ],
+    [
+     9.0336,
+     5.6213
+    ],
+    [
+     10.0016,
+     7.328
+    ],
+    [
+     10.8927,
+     8.384
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_l05_r2.wav",
+   "id": "l05",
+   "label": "long",
+   "rep": 2,
+   "concurrency": 4,
+   "asr_text": "最后提醒一下，本周五下午两点进行上线评审，请各位提前把材料发到会议群里。评审时只讲结论和风险，不再重复过程。",
+   "cer_raw": 0.0,
+   "cer": 0.0,
+   "asr_infer_ms": 169.8,
+   "dur_ratio": 0.723,
+   "spk_sim_ref": 0.007622774690389633,
+   "spk_sim_prod": -0.03557252883911133
+  },
+  {
+   "text": "如果今天时间不够，我们优先确认三件事：版本冻结时间、联调负责人、上线评审时间。其余细节会后在群里继续讨论，纪要我会在散会后十分钟内发出。",
+   "chars": 68,
+   "error": null,
+   "ttfb_s": 6.747,
+   "first_audio_s": 6.747,
+   "to_0_5s": 6.747,
+   "to_1_0s": 6.747,
+   "to_2_5s": 7.7684,
+   "prebuffer_ready_s": 6.747,
+   "total_s": 12.8144,
+   "audio_s": 10.5067,
+   "supply_ratio": 0.82,
+   "rtf": 1.22,
+   "chunks": 7,
+   "max_chunk_gap_s": 6.747,
+   "playback_gap_max_s": 0.0,
+   "underrun_total_s": 0.0,
+   "underrun_max_s": 0.0,
+   "peak": 1.0236,
+   "clip_ratio": 6e-06,
+   "rate": 24000,
+   "channels": 1,
+   "timeline": [
+    [
+     6.747,
+     1.3867
+    ],
+    [
+     7.7684,
+     2.9333
+    ],
+    [
+     8.8193,
+     3.9893
+    ],
+    [
+     9.8298,
+     4.8853
+    ],
+    [
+     10.7038,
+     5.9413
+    ],
+    [
+     11.7463,
+     8.1387
+    ],
+    [
+     12.8136,
+     10.5067
+    ]
+   ],
+   "wav": "/root/kunyu-playback-V8uZLP/evidence/zipvoice-m01/wav/c4_l06_r2.wav",
+   "id": "l06",
+   "label": "long",
+   "rep": 2,
+   "concurrency": 4,
+   "asr_text": "如果今天时间不够，我们优先确认三件事版本冻结时间，联调负责人上线评审时间，其余细节会后在群里继续讨论。纪要我会在散会后10分钟内发出。",
+   "cer_raw": 0.0328,
+   "cer": 0.0328,
+   "asr_infer_ms": 204.9,
+   "dur_ratio": 0.695,
+   "spk_sim_ref": -0.03264659643173218,
+   "spk_sim_prod": -0.07399453967809677
+  }
+ ],
+ "warmup": {
+  "error": null,
+  "ttfb_s": 0.7613,
+  "total_s": 0.7615,
+  "audio_s": 0.4053
+ },
+ "aggregate": {
+  "concurrency_1": {
+   "ttfb_s": {
+    "n": 60,
+    "mean": 0.9324,
+    "p50": 0.9183,
+    "p90": 1.0206,
+    "p10": 0.8413,
+    "min": 0.7971,
+    "max": 1.1912
+   },
+   "first_audio_s": {
+    "n": 60,
+    "mean": 0.9324,
+    "p50": 0.9183,
+    "p90": 1.0206,
+    "p10": 0.8413,
+    "min": 0.7971,
+    "max": 1.1912
+   },
+   "to_0_5s": {
+    "n": 60,
+    "mean": 0.9324,
+    "p50": 0.9183,
+    "p90": 1.0206,
+    "p10": 0.8413,
+    "min": 0.7971,
+    "max": 1.1912
+   },
+   "to_1_0s": {
+    "n": 51,
+    "mean": 0.9502,
+    "p50": 0.9402,
+    "p90": 1.0715,
+    "p10": 0.8768,
+    "min": 0.8507,
+    "max": 1.1912
+   },
+   "to_2_5s": {
+    "n": 42,
+    "mean": 2.0364,
+    "p50": 1.948,
+    "p90": 2.6165,
+    "p10": 1.8404,
+    "min": 1.8073,
+    "max": 2.7229
+   },
+   "prebuffer_ready_s": {
+    "n": 60,
+    "mean": 0.9324,
+    "p50": 0.9183,
+    "p90": 1.0206,
+    "p10": 0.8413,
+    "min": 0.7971,
+    "max": 1.1912
+   },
+   "total_s": {
+    "n": 60,
+    "mean": 2.9478,
+    "p50": 1.9907,
+    "p90": 6.5025,
+    "p10": 0.8414,
+    "min": 0.7972,
+    "max": 6.8237
+   },
+   "audio_s": {
+    "n": 60,
+    "mean": 4.7808,
+    "p50": 3.4186,
+    "p90": 10.6528,
+    "p10": 0.8107,
+    "min": 0.7253,
+    "max": 12.2133
+   },
+   "supply_ratio": {
+    "n": 60,
+    "mean": 1.5084,
+    "p50": 1.607,
+    "p90": 1.7902,
+    "p10": 0.9739,
+    "min": 0.845,
+    "max": 1.925
+   },
+   "rtf": {
+    "n": 60,
+    "mean": 0.6955,
+    "p50": 0.622,
+    "p90": 1.0261,
+    "p10": 0.5589,
+    "min": 0.52,
+    "max": 1.183
+   },
+   "max_chunk_gap_s": {
+    "n": 60,
+    "mean": 1.0034,
+    "p50": 0.9955,
+    "p90": 1.1681,
+    "p10": 0.8411,
+    "min": 0.797,
+    "max": 1.27
+   },
+   "playback_gap_max_s": {
+    "n": 60,
+    "mean": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "underrun_total_s": {
+    "n": 60,
+    "mean": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "underrun_max_s": {
+    "n": 60,
+    "mean": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "peak": {
+    "n": 60,
+    "mean": 0.8407,
+    "p50": 0.869,
+    "p90": 1.0026,
+    "p10": 0.5808,
+    "min": 0.4003,
+    "max": 1.0357
+   },
+   "clip_ratio": {
+    "n": 60,
+    "mean": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.0001
+   },
+   "cer": {
+    "n": 60,
+    "mean": 0.0215,
+    "p50": 0.0,
+    "p90": 0.0556,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.25
+   },
+   "spk_sim_ref": {
+    "n": 60,
+    "mean": 0.0044,
+    "p50": 0.0101,
+    "p90": 0.0396,
+    "p10": -0.0409,
+    "min": -0.1201,
+    "max": 0.0837
+   },
+   "spk_sim_prod": {
+    "n": 60,
+    "mean": -0.0211,
+    "p50": -0.0225,
+    "p90": 0.0271,
+    "p10": -0.0677,
+    "min": -0.1634,
+    "max": 0.0991
+   },
+   "dur_ratio": {
+    "n": 60,
+    "mean": 0.6625,
+    "p50": 0.6775,
+    "p90": 0.7515,
+    "p10": 0.5325,
+    "min": 0.507,
+    "max": 0.767
+   },
+   "errors": 0,
+   "chars_per_sec": {
+    "n": 60,
+    "mean": 9.9058,
+    "p50": 10.4808,
+    "p90": 11.4701,
+    "p10": 7.2108,
+    "min": 5.8282,
+    "max": 12.3826
+   },
+   "dur_in_10pct": 0.0
+  },
+  "concurrency_4": {
+   "ttfb_s": {
+    "n": 60,
+    "mean": 3.7134,
+    "p50": 3.2582,
+    "p90": 6.8117,
+    "p10": 1.8409,
+    "min": 0.8483,
+    "max": 7.879
+   },
+   "first_audio_s": {
+    "n": 60,
+    "mean": 3.7134,
+    "p50": 3.2582,
+    "p90": 6.8117,
+    "p10": 1.8409,
+    "min": 0.8483,
+    "max": 7.879
+   },
+   "to_0_5s": {
+    "n": 60,
+    "mean": 3.7134,
+    "p50": 3.2582,
+    "p90": 6.8117,
+    "p10": 1.8409,
+    "min": 0.8483,
+    "max": 7.879
+   },
+   "to_1_0s": {
+    "n": 51,
+    "mean": 3.8108,
+    "p50": 3.2996,
+    "p90": 6.8732,
+    "p10": 1.8579,
+    "min": 1.7457,
+    "max": 7.879
+   },
+   "to_2_5s": {
+    "n": 42,
+    "mean": 5.2311,
+    "p50": 4.4224,
+    "p90": 7.9424,
+    "p10": 2.9084,
+    "min": 2.6304,
+    "max": 9.7283
+   },
+   "prebuffer_ready_s": {
+    "n": 60,
+    "mean": 3.7134,
+    "p50": 3.2582,
+    "p90": 6.8117,
+    "p10": 1.8409,
+    "min": 0.8483,
+    "max": 7.879
+   },
+   "total_s": {
+    "n": 60,
+    "mean": 5.7692,
+    "p50": 4.4756,
+    "p90": 12.0512,
+    "p10": 1.8737,
+    "min": 0.8484,
+    "max": 12.8359
+   },
+   "audio_s": {
+    "n": 60,
+    "mean": 4.7808,
+    "p50": 3.4186,
+    "p90": 10.6528,
+    "p10": 0.8107,
+    "min": 0.7253,
+    "max": 12.2133
+   },
+   "supply_ratio": {
+    "n": 60,
+    "mean": 0.7813,
+    "p50": 0.767,
+    "p90": 1.0946,
+    "p10": 0.4473,
+    "min": 0.112,
+    "max": 1.429
+   },
+   "rtf": {
+    "n": 60,
+    "mean": 1.6912,
+    "p50": 1.3045,
+    "p90": 2.2347,
+    "p10": 0.9131,
+    "min": 0.7,
+    "max": 8.89
+   },
+   "max_chunk_gap_s": {
+    "n": 60,
+    "mean": 3.7134,
+    "p50": 3.2585,
+    "p90": 6.8118,
+    "p10": 1.8408,
+    "min": 0.848,
+    "max": 7.879
+   },
+   "playback_gap_max_s": {
+    "n": 60,
+    "mean": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "underrun_total_s": {
+    "n": 60,
+    "mean": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "underrun_max_s": {
+    "n": 60,
+    "mean": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "peak": {
+    "n": 60,
+    "mean": 0.8518,
+    "p50": 0.9051,
+    "p90": 1.0033,
+    "p10": 0.5944,
+    "min": 0.4347,
+    "max": 1.0236
+   },
+   "clip_ratio": {
+    "n": 60,
+    "mean": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.0001
+   },
+   "cer": {
+    "n": 60,
+    "mean": 0.0176,
+    "p50": 0.0,
+    "p90": 0.0556,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.15
+   },
+   "spk_sim_ref": {
+    "n": 60,
+    "mean": 0.0035,
+    "p50": 0.0078,
+    "p90": 0.0345,
+    "p10": -0.0378,
+    "min": -0.0975,
+    "max": 0.077
+   },
+   "spk_sim_prod": {
+    "n": 60,
+    "mean": -0.0189,
+    "p50": -0.0253,
+    "p90": 0.0356,
+    "p10": -0.076,
+    "min": -0.1384,
+    "max": 0.1273
+   },
+   "dur_ratio": {
+    "n": 60,
+    "mean": 0.6625,
+    "p50": 0.6775,
+    "p90": 0.7515,
+    "p10": 0.5325,
+    "min": 0.507,
+    "max": 0.767
+   },
+   "errors": 0,
+   "chars_per_sec": {
+    "n": 60,
+    "mean": 5.1323,
+    "p50": 4.9403,
+    "p90": 7.7995,
+    "p10": 3.0719,
+    "min": 0.7754,
+    "max": 9.1276
+   },
+   "dur_in_10pct": 0.0
+  },
+  "length_short": {
+   "ttfb_s": {
+    "n": 18,
+    "mean": 0.8841,
+    "p50": 0.8662,
+    "p90": 0.9652,
+    "p10": 0.8221,
+    "min": 0.7971,
+    "max": 1.0138
+   },
+   "first_audio_s": {
+    "n": 18,
+    "mean": 0.8841,
+    "p50": 0.8662,
+    "p90": 0.9652,
+    "p10": 0.8221,
+    "min": 0.7971,
+    "max": 1.0138
+   },
+   "to_0_5s": {
+    "n": 18,
+    "mean": 0.8841,
+    "p50": 0.8662,
+    "p90": 0.9652,
+    "p10": 0.8221,
+    "min": 0.7971,
+    "max": 1.0138
+   },
+   "to_1_0s": {
+    "n": 9,
+    "mean": 0.9371,
+    "p50": 0.9402,
+    "p90": 0.98,
+    "p10": 0.8905,
+    "min": 0.8748,
+    "max": 1.0138
+   },
+   "to_2_5s": {
+    "n": 0
+   },
+   "prebuffer_ready_s": {
+    "n": 18,
+    "mean": 0.8841,
+    "p50": 0.8662,
+    "p90": 0.9652,
+    "p10": 0.8221,
+    "min": 0.7971,
+    "max": 1.0138
+   },
+   "total_s": {
+    "n": 18,
+    "mean": 0.8843,
+    "p50": 0.8664,
+    "p90": 0.9654,
+    "p10": 0.8222,
+    "min": 0.7972,
+    "max": 1.0139
+   },
+   "audio_s": {
+    "n": 18,
+    "mean": 1.0827,
+    "p50": 1.0133,
+    "p90": 1.5467,
+    "p10": 0.7253,
+    "min": 0.7253,
+    "max": 1.5467
+   },
+   "supply_ratio": {
+    "n": 18,
+    "mean": 1.2074,
+    "p50": 1.147,
+    "p90": 1.5496,
+    "p10": 0.8998,
+    "min": 0.845,
+    "max": 1.624
+   },
+   "rtf": {
+    "n": 18,
+    "mean": 0.8738,
+    "p50": 0.886,
+    "p90": 1.1116,
+    "p10": 0.6458,
+    "min": 0.616,
+    "max": 1.183
+   },
+   "max_chunk_gap_s": {
+    "n": 18,
+    "mean": 0.8842,
+    "p50": 0.8665,
+    "p90": 0.9657,
+    "p10": 0.8223,
+    "min": 0.797,
+    "max": 1.014
+   },
+   "playback_gap_max_s": {
+    "n": 18,
+    "mean": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "underrun_total_s": {
+    "n": 18,
+    "mean": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "underrun_max_s": {
+    "n": 18,
+    "mean": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "peak": {
+    "n": 18,
+    "mean": 0.6852,
+    "p50": 0.6926,
+    "p90": 0.9285,
+    "p10": 0.492,
+    "min": 0.4003,
+    "max": 0.9659
+   },
+   "clip_ratio": {
+    "n": 18,
+    "mean": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "cer": {
+    "n": 18,
+    "mean": 0.0208,
+    "p50": 0.0,
+    "p90": 0.0375,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.25
+   },
+   "spk_sim_ref": {
+    "n": 18,
+    "mean": 0.0027,
+    "p50": 0.016,
+    "p90": 0.0613,
+    "p10": -0.0547,
+    "min": -0.1201,
+    "max": 0.0837
+   },
+   "spk_sim_prod": {
+    "n": 18,
+    "mean": -0.009,
+    "p50": -0.0035,
+    "p90": 0.0851,
+    "p10": -0.1106,
+    "min": -0.1634,
+    "max": 0.0991
+   },
+   "dur_ratio": {
+    "n": 18,
+    "mean": 0.6388,
+    "p50": 0.6425,
+    "p90": 0.756,
+    "p10": 0.507,
+    "min": 0.507,
+    "max": 0.756
+   },
+   "errors": 0,
+   "chars_per_sec": {
+    "n": 18,
+    "mean": 8.2054,
+    "p50": 7.96,
+    "p90": 10.0401,
+    "p10": 6.2026,
+    "min": 5.8282,
+    "max": 10.4976
+   },
+   "dur_in_10pct": 0.0
+  },
+  "length_medium": {
+   "ttfb_s": {
+    "n": 24,
+    "mean": 0.9507,
+    "p50": 0.9431,
+    "p90": 1.0479,
+    "p10": 0.8828,
+    "min": 0.8694,
+    "max": 1.1218
+   },
+   "first_audio_s": {
+    "n": 24,
+    "mean": 0.9507,
+    "p50": 0.9431,
+    "p90": 1.0479,
+    "p10": 0.8828,
+    "min": 0.8694,
+    "max": 1.1218
+   },
+   "to_0_5s": {
+    "n": 24,
+    "mean": 0.9507,
+    "p50": 0.9431,
+    "p90": 1.0479,
+    "p10": 0.8828,
+    "min": 0.8694,
+    "max": 1.1218
+   },
+   "to_1_0s": {
+    "n": 24,
+    "mean": 0.9507,
+    "p50": 0.9431,
+    "p90": 1.0479,
+    "p10": 0.8828,
+    "min": 0.8694,
+    "max": 1.1218
+   },
+   "to_2_5s": {
+    "n": 24,
+    "mean": 2.0045,
+    "p50": 1.9237,
+    "p90": 2.4394,
+    "p10": 1.8409,
+    "min": 1.8073,
+    "max": 2.6254
+   },
+   "prebuffer_ready_s": {
+    "n": 24,
+    "mean": 0.9507,
+    "p50": 0.9431,
+    "p90": 1.0479,
+    "p10": 0.8828,
+    "min": 0.8694,
+    "max": 1.1218
+   },
+   "total_s": {
+    "n": 24,
+    "mean": 2.2228,
+    "p50": 1.9907,
+    "p90": 2.7442,
+    "p10": 1.8809,
+    "min": 1.8715,
+    "max": 2.782
+   },
+   "audio_s": {
+    "n": 24,
+    "mean": 3.448,
+    "p50": 3.4186,
+    "p90": 3.9317,
+    "p10": 3.1936,
+    "min": 3.168,
+    "max": 4.1493
+   },
+   "supply_ratio": {
+    "n": 24,
+    "mean": 1.5802,
+    "p50": 1.6875,
+    "p90": 1.7585,
+    "p10": 1.271,
+    "min": 1.244,
+    "max": 1.792
+   },
+   "rtf": {
+    "n": 24,
+    "mean": 0.6438,
+    "p50": 0.5925,
+    "p90": 0.787,
+    "p10": 0.5686,
+    "min": 0.558,
+    "max": 0.804
+   },
+   "max_chunk_gap_s": {
+    "n": 24,
+    "mean": 0.9917,
+    "p50": 0.992,
+    "p90": 1.0724,
+    "p10": 0.9181,
+    "min": 0.895,
+    "max": 1.122
+   },
+   "playback_gap_max_s": {
+    "n": 24,
+    "mean": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "underrun_total_s": {
+    "n": 24,
+    "mean": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "underrun_max_s": {
+    "n": 24,
+    "mean": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "peak": {
+    "n": 24,
+    "mean": 0.8849,
+    "p50": 0.8909,
+    "p90": 1.0024,
+    "p10": 0.7453,
+    "min": 0.6352,
+    "max": 1.0051
+   },
+   "clip_ratio": {
+    "n": 24,
+    "mean": 0.0,
+    "p50": 0.0,
+    "p90": 0.0001,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.0001
+   },
+   "cer": {
+    "n": 24,
+    "mean": 0.0229,
+    "p50": 0.0,
+    "p90": 0.0556,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.15
+   },
+   "spk_sim_ref": {
+    "n": 24,
+    "mean": 0.0018,
+    "p50": 0.0059,
+    "p90": 0.0346,
+    "p10": -0.0372,
+    "min": -0.0624,
+    "max": 0.0409
+   },
+   "spk_sim_prod": {
+    "n": 24,
+    "mean": -0.0254,
+    "p50": -0.0363,
+    "p90": 0.0238,
+    "p10": -0.0637,
+    "min": -0.0905,
+    "max": 0.0438
+   },
+   "dur_ratio": {
+    "n": 24,
+    "mean": 0.6412,
+    "p50": 0.6565,
+    "p90": 0.7622,
+    "p10": 0.5295,
+    "min": 0.528,
+    "max": 0.767
+   },
+   "errors": 0,
+   "chars_per_sec": {
+    "n": 24,
+    "mean": 10.2064,
+    "p50": 10.96,
+    "p90": 11.2975,
+    "p10": 8.4189,
+    "min": 8.3787,
+    "max": 11.5135
+   },
+   "dur_in_10pct": 0.0
+  },
+  "length_long": {
+   "ttfb_s": {
+    "n": 18,
+    "mean": 0.9562,
+    "p50": 0.9215,
+    "p90": 1.0944,
+    "p10": 0.8752,
+    "min": 0.8507,
+    "max": 1.1912
+   },
+   "first_audio_s": {
+    "n": 18,
+    "mean": 0.9562,
+    "p50": 0.9215,
+    "p90": 1.0944,
+    "p10": 0.8752,
+    "min": 0.8507,
+    "max": 1.1912
+   },
+   "to_0_5s": {
+    "n": 18,
+    "mean": 0.9562,
+    "p50": 0.9215,
+    "p90": 1.0944,
+    "p10": 0.8752,
+    "min": 0.8507,
+    "max": 1.1912
+   },
+   "to_1_0s": {
+    "n": 18,
+    "mean": 0.9562,
+    "p50": 0.9215,
+    "p90": 1.0944,
+    "p10": 0.8752,
+    "min": 0.8507,
+    "max": 1.1912
+   },
+   "to_2_5s": {
+    "n": 18,
+    "mean": 2.079,
+    "p50": 1.961,
+    "p90": 2.6562,
+    "p10": 1.8426,
+    "min": 1.8289,
+    "max": 2.7229
+   },
+   "prebuffer_ready_s": {
+    "n": 18,
+    "mean": 0.9562,
+    "p50": 0.9215,
+    "p90": 1.0944,
+    "p10": 0.8752,
+    "min": 0.8507,
+    "max": 1.1912
+   },
+   "total_s": {
+    "n": 18,
+    "mean": 5.9779,
+    "p50": 5.9905,
+    "p90": 6.7651,
+    "p10": 4.8398,
+    "min": 4.7297,
+    "max": 6.8237
+   },
+   "audio_s": {
+    "n": 18,
+    "mean": 10.256,
+    "p50": 10.1387,
+    "p90": 12.2133,
+    "p10": 8.384,
+    "min": 8.384,
+    "max": 12.2133
+   },
+   "supply_ratio": {
+    "n": 18,
+    "mean": 1.7134,
+    "p50": 1.72,
+    "p90": 1.8267,
+    "p10": 1.58,
+    "min": 1.511,
+    "max": 1.925
+   },
+   "rtf": {
+    "n": 18,
+    "mean": 0.5862,
+    "p50": 0.5815,
+    "p90": 0.6328,
+    "p10": 0.5473,
+    "min": 0.52,
+    "max": 0.662
+   },
+   "max_chunk_gap_s": {
+    "n": 18,
+    "mean": 1.1384,
+    "p50": 1.137,
+    "p90": 1.2263,
+    "p10": 1.0637,
+    "min": 1.056,
+    "max": 1.27
+   },
+   "playback_gap_max_s": {
+    "n": 18,
+    "mean": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "underrun_total_s": {
+    "n": 18,
+    "mean": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "underrun_max_s": {
+    "n": 18,
+    "mean": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.0
+   },
+   "peak": {
+    "n": 18,
+    "mean": 0.9374,
+    "p50": 0.9455,
+    "p90": 1.0072,
+    "p10": 0.8603,
+    "min": 0.8085,
+    "max": 1.0357
+   },
+   "clip_ratio": {
+    "n": 18,
+    "mean": 0.0,
+    "p50": 0.0,
+    "p90": 0.0,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.0001
+   },
+   "cer": {
+    "n": 18,
+    "mean": 0.0203,
+    "p50": 0.0175,
+    "p90": 0.0401,
+    "p10": 0.0,
+    "min": 0.0,
+    "max": 0.0492
+   },
+   "spk_sim_ref": {
+    "n": 18,
+    "mean": 0.0095,
+    "p50": 0.0132,
+    "p90": 0.028,
+    "p10": -0.019,
+    "min": -0.0335,
+    "max": 0.0339
+   },
+   "spk_sim_prod": {
+    "n": 18,
+    "mean": -0.0274,
+    "p50": -0.0325,
+    "p90": 0.0045,
+    "p10": -0.0528,
+    "min": -0.0632,
+    "max": 0.0175
+   },
+   "dur_ratio": {
+    "n": 18,
+    "mean": 0.7145,
+    "p50": 0.712,
+    "p90": 0.741,
+    "p10": 0.686,
+    "min": 0.686,
+    "max": 0.741
+   },
+   "errors": 0,
+   "chars_per_sec": {
+    "n": 18,
+    "mean": 11.2055,
+    "p50": 11.1955,
+    "p90": 11.751,
+    "p10": 10.4447,
+    "min": 10.3914,
+    "max": 12.3826
+   },
+   "dur_in_10pct": 0.0
+  }
+ },
+ "finished_at": "2026-12-06T10:04:25"
+}

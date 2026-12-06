@@ -221,6 +221,12 @@ def build_messages(question: str, evidence: List[Evidence], brief: str,
         system += ("\n\n<会议资料简报>\n"
                    + brief.strip()[:default_brief_chars()]
                    + "\n</会议资料简报>")
+    # 资料已能直接回答时，限制小模型追加“具体哪一周/几点/未明确”等免责句：
+    # 这些句子会触发数字守卫和 refused 判定，导致正确资料答案被丢弃。
+    system += ("\n7. 如果资料已经直接回答，只输出该结论句和引用标记；不要补充资料没写、"
+               "没提到、未明确的日期/周次/地点/人员等免责说明。\n"
+               "8. 主持人回答要短，能一句说完就一句。\n"
+               "9. 资料里有完整原句时，原样引用这个完整句子，不要改写、缩写或只保留一个词。")
     lines = []
     for item in evidence:
         loc = item.title
@@ -317,6 +323,7 @@ def answer_with_kb(provider: KBProvider, meeting_id: str, question: str,
             model=LLM_MODEL,
             messages=build_messages(question, evidence, brief, transcript),
             max_tokens=220,
+            temperature=0.0,
             **llm_kwargs,
         )
         raw = (resp.choices[0].message.content or "").strip()

@@ -8,10 +8,14 @@
 ```text
 deploy/
 ├── agent/
-│   ├── deploy.sh          # 入口：preflight/init/up/down/status/verify/logs/backup/rollback/seed-voices
+│   ├── deploy.sh          # 入口：bootstrap/preflight/init/up/down/status/verify/logs/backup/rollback/seed-voices/prebuild-cache
 │   └── contract.json      # Agent 可解析的命令/输出/退出码契约
+├── cache/
+│   ├── seed_wave_m01.json # 默认音色 9 条固定话术（prebuild-cache 输入）
+│   └── seed_wave_m02.json # 回退音色缓存种子
 ├── docker/
 │   ├── compose.yaml       # app + asr + render + tts + llm，profiles: core/full/tts/llm
+│   ├── config.example.yaml # init 复制到 state/config.yaml（容器内路径）
 │   ├── .env.example       # 复制为 .env；不提交真实密钥
 │   ├── app/Dockerfile     # 应用镜像（WebRTC + host runner + TTS 编排）
 │   ├── render/Dockerfile  # NPU 渲染镜像（MuseTalk on 910B4）
@@ -33,14 +37,17 @@ cp .env.example .env
 $EDITOR .env                 # 改 state/models/NPU/镜像
 
 cd ../..
-./deploy/agent/deploy.sh init
-MODE=copy bash deploy/models/export-current.sh /srv/kunyu/models
-# 或把别处打包好的 models 放到 /srv/kunyu/models；LLM 权重单独放 KUNYU_LLM_MODELS_DIR
+# 模型/音色种子/缓存 + 状态（导出到 bundle 目录，再由 bootstrap 拷入 state/models）
+MODE=copy bash deploy/models/export-current.sh /srv/kunyu/bundle/models /srv/kunyu/bundle/state
+# 或把别处打包好的 models/state 直接放到 /srv/kunyu；LLM 权重单独放 KUNYU_LLM_MODELS_DIR
 
+# 一条命令：init -> 拷贝 -> preflight -> up -> seed-voices -> prebuild-cache -> verify
+./deploy/agent/deploy.sh bootstrap --profile full --assets /srv/kunyu/bundle
+# 资产已在 /srv/kunyu 时：./deploy/agent/deploy.sh bootstrap --profile full
+
+# 只检查/预览
 ./deploy/agent/deploy.sh preflight --json
-./deploy/agent/deploy.sh up          # 默认 full；core 只起 app/asr/render
-./deploy/agent/deploy.sh verify
-./deploy/agent/deploy.sh seed-voices
+./deploy/agent/deploy.sh bootstrap --dry-run --assets /srv/kunyu/bundle
 ```
 
 离线预演细节见 `deploy/docs/AGENT-DEPLOY.md` §10–11；踩坑/证据/回滚见 `deploy/docs/PITFALLS.md`；另一台机器的搬运清单/时间见 `deploy/docs/PORTABLE-BUNDLE.md`。
@@ -53,7 +60,8 @@ MODE=copy bash deploy/models/export-current.sh /srv/kunyu/models
 - **Python 依赖全部离线**：app/asr/render 的 cp311 wheelhouse 已放 `deploy/docker/*/wheels`（168/36/72MB），Dockerfile 用 `--no-index` 构建，不访问 PyPI。
 - **`docker compose config` 通过**；`preflight` 现在 `missing=[]`。但 `full up` 未跑（端口/NPU 被现网占用）。
 - **150 现网端口被 systemd/老容器占着**：8010/18800/18830/8002/18010。`up` 前必须先停旧栈；不要两套同时跑。
-- **权重不在镜像里**：MuseTalk 3.6GB、ASR 1.1GB、TTS 4.3GB、LLM 约 75GB（总目录 170GB），必须挂载；`export-current.sh` 只整理布局，不下载。
+- **权重/形象/音色不在镜像里**：MuseTalk 3.6GB、wave_stage_man v2 131MB、ASR 1.1GB、TTS 4.3GB、voice-seeds 9.9MB、m01/m02 缓存 17MB、LLM 约 75GB，必须挂载/导出；`export-current.sh` 只整理布局，不下载。
+- **播放性能默认值已写入**：`compose.yaml`/`.env.example` 默认 `wave_stage_man`、`zh_meet_m01`、audio-first、1.28/1.6/1.2s、prebuffer 1.92；换音色必须 `prebuild-cache`。
 - **render 容器已实跑（卡 7 蓝绿）**：`kunyu-render:demo` 24.8GB；load 10.6s，首次 34.7s（CANN 编译），warm 10.56s→3.2s；必须挂可写 `kernel_meta`，首次用 `prewarm-render`。现网卡 6 仍是 host systemd，未切换。
 - **app 镜像已构建**：`kunyu-app:demo` 25.7GB（本地 `vllm-omni` base + wheelhouse）；`Dockerfile.cpu` 的小基础路径受 Docker Hub 网络限制，未验证。
 

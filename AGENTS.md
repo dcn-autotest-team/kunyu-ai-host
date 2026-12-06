@@ -1,7 +1,7 @@
 # 鲲语 AI 会议主持 — Agent 交接说明
 
 > 本文件面向接手本项目的任意 agent。只写可执行事实与命令；当前状态以文中日期 + 实际核查为准。
-> 最后核对：2026-12-05。
+> 最后核对：2026-12-06。当前发布：**v0.2.0**（git tag `v0.2.0`；发布说明 `deploy/docs/RELEASE-0.2.0-PLAYBACK-20261206.md`）。
 
 ## 1. 部署拓扑（当前）
 
@@ -10,9 +10,9 @@
 - **主部署：150 服务器**（`ssh kuntai` = root@192.168.41.150）
   - 应用：`/root/kunyu-app`，systemd `kunyu-app.service`（Restart=always），HTTPS **8010**
   - 渲染：`/root/musetalk-poc`，systemd `musetalk-render.service`，卡 6，`0.0.0.0:18830`
-  - TTS：`127.0.0.1:8002`（Qwen3-TTS，当前默认音色 `zh_meet_f03`；音色库 20 个：`zh_meet_*` / `zh_fleurs_*` / `zh_spark_*` / `zh_f5_basic` / `zh_test_low`）
+  - TTS：`127.0.0.1:8002`（Qwen3-TTS，当前默认音色 `zh_meet_m01`；m02 缓存保留回退，f03 已退役；音色库 20 个：`zh_meet_*` / `zh_fleurs_*` / `zh_spark_*` / `zh_f5_basic` / `zh_test_low`）
   - ASR：`127.0.0.1:18800`（SenseVoice CPU；主持链路 `HOST_ASR_BACKEND=kuntai`）
-  - LLM：`127.0.0.1:18010/v1`（qwen35b，卡 4/5，**LLM_DISABLE_THINKING=1**；上下文 8192）
+  - LLM：`127.0.0.1:18010/v1`（qwen4-35b，卡 4，**LLM_DISABLE_THINKING=1**；上下文 131072，主持问答截断 12000 字符）
   - 访问：`https://192.168.41.150:8010/host.html`（自签证书，浏览器首次需信任）
 - **本机 8010**：仍保留为回退（本机 4090 + 本地 musetalk），在用户确认 150 稳定前不要停。
 
@@ -57,12 +57,13 @@ ssh kuntai 'cat /root/kunyu-app/VERSION'
 - **ASR 修复门禁缺口（2026-12-05，P0）**：`host/kuntai_asr.py` 的 18s 重叠修复已部署到 8010，但**没有跑 §8 的五道性能门禁、没有 GATE.md**；同步/发布前必须补跑。源码尚未回源 Windows/git，`sync-150.sh` 会覆盖。详见 `deploy/docs/HANDOFF-20261205.md`。
 - **单会话闸门**：同一时间只允许一个页面连 8010。会议中开第二个页面会被拒绝（提示“同一时间只允许一个页面”）；空闲旧页面会在下一次连接时被自动回收。不要开两个标签页。
 - **音色库（8002）持久化**：speaker 存在容器内 `.cache/vllm-omni/speakers`，容器重建会丢；`/root/prod/start_all.sh` 启动成功后自动跑 `python3 scripts/seed_voices_8002.py`（只补缺失音色并校验 `config.yaml` 的 `REF_FILE`；`KUNYU_SKIP_VOICE_SEED=1` 跳过）。音色来源在 `data/voice-seeds/`（FLEURS/AISHELL/user-spark/legacy），默认音色变更需按 §8 走门禁。
-- **TTS 防卡顿配置**（150 config）：`omni_tts_prebuffer_sec: 2.5`、`omni_tts_initial_codec_chunk_frames: 8`；`tts: omnitts`。不要改回纯流式/1.5s，会造成句内断音或句间空档。
-- **渲染延迟**：remote_m150 现在按 2.1/2.4s 分片，render `MUSETALK_BATCH=32`；实测 2.4s 分片约 0.98s，服务端首音频约 4.6s（E2E 客户端探针 8–15s，受客户端缓冲影响），句间 max gap 35ms/无 >100ms 空档。仍达不到 4090 本机效果；render 容器已在卡 7 蓝绿实跑，现网卡 6 未切换，别当成已达标。
+- **TTS 防卡顿配置**（150 config）：`omni_tts_prebuffer_sec: 1.92`、`omni_tts_initial_codec_chunk_frames: 12`；`tts: omnitts`。1.28 为基线，1.92 消除 m01 长句 157/275ms 空洞；不要改回纯流式/1.28 以下。
+- **渲染延迟（2026-12-06 v2 / v0.2.0）**：默认 `wave_stage_man` v2（286 帧、1920×1080、人脸约 240px）；播放分片 **1.28 首片 / 1.6 后片 / 1.2 下限**，audio-first on、`STARTUP_RESERVE=0.1`（LONG 同）、`FIRST_MIN_SEC=0.96`、lookahead 0.25、`KUNYU_TTS_WARMUP=1`/`KEEPWARM_SEC=60`；render v2 4s 组件 p50 **~1.90s**（`BASELINE-CHANGE-20261206-V2`）。gate 证据以 `tests/baseline/gates/RELEASE-0.2.0/` 为准。
+- **固定话术缓存（2026-12-06）**：`meeting_host/cache/clips/wave_stage_man` = m01 **10 条** + m02 9 条（1920×1080，17MB）；m01 10 条含 KB 答案 `联调验收定在周三。`，用于 E2E-A 9/9。换音色/形象必须 `deploy/agent/deploy.sh prebuild-cache` 重建，缓存 key 含 voice/avatar/pipeline；`fixed_cache_build` CLI 已加载 `.env`，缓存命令仍建议 `--no-prune`。
 - **aiortc 依赖必须锁版本**（150 venv）：`aiortc==1.15.0`、`av==17.1.0`、`pylibsrtp==1.0.0`、`aioice==0.10.2`、`cryptography==44.0.3`、`pyOpenSSL==25.0.0`。cryptography 51 会让 DTLS 卡在 connecting、0 帧。
 - **卡 6 首启超时**：`musetalk-render` 首次加载偶发 `Vector core execution timed out (507034)`，systemd 会自动重启兜住；若 `NRestarts` 快速增长再换卡 7/报修。
-- **LLM**：`MAGPIE_BASE_URL=http://127.0.0.1:18010/v1`、`HOST_LLM_MODEL=qwen35b`、`LLM_DISABLE_THINKING=1`。Magpie（141）从 150 不可达。qwen35b 上下文 8192，长会议需截断（代码已对主持问答截断 4000 字符）。
-- **数据位置**：`/root/kunyu-app/data/admin.db`；`data/avatars/a36` 软链到 `/root/musetalk-poc/code/data/avatars/a36`；纪要 `meeting_host/minutes`；KB `meeting_host/kb`。
+- **LLM**：`MAGPIE_BASE_URL=http://127.0.0.1:18010/v1`、`HOST_LLM_MODEL=qwen4-35b`、`LLM_DISABLE_THINKING=1`。Magpie（141）从 150 不可达。qwen4-35b 上下文 131072；主持问答按 12000 字符截断。
+- **数据位置**：`/root/kunyu-app/data/admin.db`；`data/avatars/wave_stage_man` 软链到 `/root/musetalk-poc/code/data/avatars/wave_stage_man`（a36 旧链保留）；固定缓存 `meeting_host/cache/clips/wave_stage_man`（m01 10 + m02 9）；纪要 `meeting_host/minutes`；KB `meeting_host/kb`。
 - **管理后台监控**：`manage.html#admin` 的运行监控含主机负载（CPU/内存/磁盘/网络/进程）、`npu-smi` 八卡状态、应用→渲染/TTS/ASR/LLM 五条链路探活、会议转写/话权/TTS/渲染与 WebRTC 观看链路；面板 3 秒刷新。接口 `GET /api/admin/metrics`；`host.html` 每 5 秒把浏览器侧 `getStats()` 摘要 POST 到 `/api/host/webrtc-stats`。主机负载依赖 `psutil`（已加入 requirements），NPU 依赖 `npu-smi`。
 - **远程编导台 / Show Control v1（2026-12-06）**：`/console.html` 为权威演出控制面（ShowState revision + 租约 + 幂等命令 + 审计 + Program/Preview/PANIC）；舞台 `/index.html` 自动探测 `/api/show/state` 并加载 `show-agent.js`，否则回退旧 `stage-control.js`。控制面不建立第二路 WebRTC；状态/审计落 `meeting_host/show/`。验收 `venv/bin/python tests/tools/show_control_gate.py`（0 FAIL；真实媒体/90 分钟彩排为 SKIP）。旧 `/api/control/*` 保留兼容，`?show_control=0` 可强制回退。细节见 `deploy/docs/SHOW-CONTROL-20261206.md`；v0 说明见 `DIRECTOR-CONSOLE-20261206.md`。
 - **本机 8010 启动**：`powershell -ExecutionPolicy Bypass -File scripts/start_windows.ps1 -AvatarId a36 -Port 8010`；若系统代理开启，确保 `NO_PROXY` 含 `192.168.41.150` 与内网网段（脚本已补）。
@@ -100,14 +101,16 @@ curl -sS http://127.0.0.1:8010/api/host/status
 ## 7. 一键部署包（Agent 入口）
 
 - **入口**：`deploy/agent/deploy.sh`；**契约**：`deploy/agent/contract.json`（Agent 只解析这个）。
-- **文档**：`deploy/docs/AGENT-DEPLOY.md`（一键步骤）、`RUNBOOK.md`（现网运维）、`MODEL-IMAGE-MANIFEST.md`（权重/镜像/端口）、`PITFALLS.md`（踩坑/证据/回滚）、`PORTABLE-BUNDLE.md`（另一台机器搬运/时间）、`NPU-PARTITION.md`（vNPU/共卡实测与限制）、`CAPACITY-PLAN.md`（4卡+KB/RAG/MinerU 规划）、`ASR-ACCURACY-LONGRUN.md`（收音准确率/长稳实测）、`HANDOFF-20261205.md`（未闭环风险/门禁缺口）、`HANDOFF-PERF-20261205.md`（性能基线/优化直测/未闭环风险）、`HANDOFF-20261205-ONECLICK-CAPTURE.md`（外挂采集一键/无感链路：端口/竞态/接管/自动开始/开机自启）、`EXPERIENCE-HANDOFF-20261205.md`（体验优化合并/踩坑）、`TODO-20261205.md`（未完成项）、`VOICE-LIBRARY-TODO-20261205.md`（音色库/主持音色遗留）、`TODO-CLOSEOUT-20261205.md`（统一收口）、`TODO-MASTER-20261205.md`（**唯一执行清单**：全部 TODO 去重/有效性分析/优先级）、`RELEASE-0.1.0-20261205.md`（初始版本发布说明/证据/已知限制）、`RELEASE-0.1.1-20261206.md`（补丁版本：文本保真/种子脚本/显示名）、`EXTERNAL-PATH-TUNNEL-20261205.md`（临时外网隧道/同源 TTS）、`DIRECTOR-CONSOLE-20261206.md`（v0 编导台/客屏/旧控制通道）、`SHOW-CONTROL-20261206.md`（**v1 权威演出控制面/租约/Preview-Take-Panic/验收**）、`GAPS.md`（未闭环项）。
+- **文档**：`deploy/docs/AGENT-DEPLOY.md`（一键步骤）、`RUNBOOK.md`（现网运维）、`MODEL-IMAGE-MANIFEST.md`（权重/镜像/端口）、`PITFALLS.md`（踩坑/证据/回滚）、`PORTABLE-BUNDLE.md`（另一台机器搬运/时间）、`NPU-PARTITION.md`（vNPU/共卡实测与限制）、`CAPACITY-PLAN.md`（4卡+KB/RAG/MinerU 规划）、`ASR-ACCURACY-LONGRUN.md`（收音准确率/长稳实测）、`HANDOFF-20261205.md`（未闭环风险/门禁缺口）、`HANDOFF-PERF-20261205.md`（性能基线/优化直测/未闭环风险）、`HANDOFF-20261205-ONECLICK-CAPTURE.md`（外挂采集一键/无感链路：端口/竞态/接管/自动开始/开机自启）、`EXPERIENCE-HANDOFF-20261205.md`（体验优化合并/踩坑）、`TODO-20261205.md`（未完成项）、`VOICE-LIBRARY-TODO-20261205.md`（音色库/主持音色遗留）、`TODO-CLOSEOUT-20261205.md`（统一收口）、`TODO-MASTER-20261205.md`（**唯一执行清单**：全部 TODO 去重/有效性分析/优先级）、`RELEASE-0.1.0-20261205.md`（初始版本发布说明/证据/已知限制）、`RELEASE-0.1.1-20261206.md`（补丁版本：文本保真/种子脚本/显示名）、`RELEASE-0.2.0-PLAYBACK-20261206.md`（**播放性能版发布说明/一键部署/回滚**）、`PLAYBACK-SMOOTH-20261206.md`（播放卡顿修复/实测/门禁）、`PERF-ROOTCAUSE-20261206.md`（端到端根因 R1–R8/修复清单）、`BASELINE-CHANGE-20261206-V2.md`（v2 1080p render 基线变更）、`BASELINE-CHANGE-WAVE-M01-20261206.md`（m01 候选对照，未签核）、`AVATAR-WAVE-DEPLOY-20261206.md`（v2 形象切换/回滚）、`TTS-VOICE-ASSETS-20261206.md`（克隆音色备份/恢复）、`EXTERNAL-PATH-TUNNEL-20261205.md`（临时外网隧道/同源 TTS）、`DIRECTOR-CONSOLE-20261206.md`（v0 编导台/客屏/旧控制通道）、`SHOW-CONTROL-20261206.md`（**v1 权威演出控制面/租约/Preview-Take-Panic/验收**）、`GAPS.md`（未闭环项）。
+- **v0.2.0 发布补充（2026-12-06）**：`BASELINE-CHANGE-20261206-V020.md`（m01 TTS 基线采用/证据）、`optimization/voice_ab/voice_ab_signoff.json`（f03 vs m01 A/B sha256）、`tests/baseline/gates/RELEASE-0.2.0/`（dry-run、cache 9/0 与 8/1 原始证据）。
 - **只读体检**（不改变现网）：
   ```bash
   ./deploy/agent/deploy.sh preflight --json
   ./deploy/agent/deploy.sh verify
   ./deploy/agent/deploy.sh status --json
   ```
-  150 现状：`preflight` 已 `missing=[]`（Compose v5.8.1 已装），仅旧栈端口 `warn`；`verify` 5 个端点全 200。
+  150 现状：`preflight` 用测试状态目录验证 `missing=[]`（wave/m01/缓存/1.92 检查生效），仅旧栈端口 `warn`；`verify` 5 个端点全 200，`voice=zh_meet_m01`、`cache=18 clips`。另一台服务器实机 `up` 未跑。
+  一键入口：`./deploy/agent/deploy.sh bootstrap --profile full --assets /srv/kunyu/bundle`；先 `--dry-run` 只预览。
 - **不要在当前 150 直接 `up`**：8010/8002/18010/18800/18830 被现网 systemd/容器占用；`up` 前必须人工确认停旧栈，见 `AGENT-DEPLOY.md` §5。
 - **Docker 目标**：`deploy/docker/compose.yaml`（profiles `full/core/tts/llm`），app/asr/render 由 Dockerfile 构建；权重挂载不烘镜像。
 - **Compose 预演（2026-12-04 17:20）**：Compose v5.8.1 已装；`config` full/core 通过；`kunyu-app:demo`（25.5GB）、`kunyu-asr:demo`（24.4GB）、`kunyu-render:demo`（24.8GB）已构建。`compose.rehearsal.yaml` 在 18001/18000 用过**生产 tag** 拉起 app+asr，均 healthy；browser E2E 512 帧/max gap 32ms；UI 通过。ASR 曾因 otel-api 1.46 与 FastAPI 冲突，pin 1.45.3 修复。镜像构建已改为**包内 wheelhouse + `--no-index`**，Compose 二进制也已打包（不再现场下载）。render 容器已在**卡 7 蓝绿实跑**（18930，warm 10.56s→3.2s；必须挂可写 kernel_meta）；app+asr+render 三容器 E2E 通过。tts/llm 容器仍受卡 2/4/5 限制，full `up` 未执行。不要切换现网 8010。
@@ -120,16 +123,16 @@ curl -sS http://127.0.0.1:8010/api/host/status
 > 细则见 `deploy/docs/BASELINE-POLICY.md`；本节只写必须遵守的结论。
 
 - **受管改动**：`host/`、`tts/`、`avatars/`、`server/host_routes.py`、`server/routes.py`（`/human`）、`config.yaml`/`.env` 的 TTS/LLM/render/host 键、`meeting_host/cache/` 的 clip/key、渲染/TTS/LLM/ASR 服务的模型/镜像/vLLM flags/systemd/drop-in，以及任何主持文本/音色/avatar 变更。
-- **唯一基线**：ASR/LLM/render 用 `tests/baseline/20261205_qwen4_f03/{asr,llm,render}.json`；TTS 用同目录 `tts.json`（`zh_meet_f03`，按 `BASELINE-CHANGE-VOICE-F03-20261205` 建立；旧 `20261205_qwen4_full_clean`/`20261204_full_clean` 保留作历史对照）；产品 E2E 用 `tests/baseline/20261204_opt_cache/`（opening 0.142s、final→audio p50 0.220/p90 0.320s）。跑 gate 时显式传 `--baseline tests/baseline/20261205_qwen4_f03`；不要用 ref1 的 TTS 时长阈值评 f03。
+- **唯一基线（v0.2.0 起）**：`tests/baseline/20261206_m01/{asr,tts,llm,render}.json`（TTS 为 m01/IC12/1.92s 实测，`BASELINE-CHANGE-20261206-V020` 采用；ASR/LLM/render/E2E 复制自已批准的 `20261206_v2`，render v2 1080p p50 **1.8985s**；旧 f03/v2 基线保留历史对照）。E2E：A 全缓存 **9/9**（opening 0.257s、final→audio p50 0.102s），B 缓存 miss **8/9+1 live**（opening 0.251s、final p50 0.138s，miss 为指定 KB 答案 `联调验收定在周三。`）。跑 gate 传 `--baseline tests/baseline/20261206_m01`。`20261206_wave_m01` 只作历史候选对照。
 - **必须过五道门**（缺一不可，任何一项 FAIL 不得提交/同步/上线）：
-  1. `scripts/optimization_gate.py --dry-run --baseline tests/baseline/20261205_qwen4_f03`
-  2. `--unit-only --baseline tests/baseline/20261205_qwen4_f03`
-  3. `--components asr,tts,llm,render --baseline tests/baseline/20261205_qwen4_f03`
-  4. E2E-A 全缓存：`--e2e --target-final-audio 0.5 --target-opening-audio 0.5 --baseline tests/baseline/20261205_qwen4_f03`
-  5. E2E-B 缓存 miss（隔离实例，移除指定 KB clip）：`--e2e --target-final-audio 3.2 --target-opening-audio 0.5 --baseline tests/baseline/20261205_qwen4_f03`
+  1. `scripts/optimization_gate.py --dry-run --baseline tests/baseline/20261206_m01`
+  2. `--unit-only --baseline tests/baseline/20261206_m01`
+  3. `--components asr,tts,llm,render --baseline tests/baseline/20261206_m01`
+  4. E2E-A 全缓存：`--e2e --target-final-audio 0.5 --target-opening-audio 0.5 --baseline tests/baseline/20261206_m01`
+  5. E2E-B 缓存 miss（隔离实例，移除指定 KB clip）：`--e2e --target-final-audio 3.2 --target-opening-audio 0.5 --baseline tests/baseline/20261206_m01`
 - **证据**：每次改动必须附 `tests/baseline/gates/<id>.GATE.md`（0 FAIL；SKIP 必须写明原因）；没有 gate artifact 的改动视为未验证。
 - **禁止**用预计/TP1 推算 TP2/模拟管线/单次最快值更新基线；只接受直接实测。环境被 live meeting 或他人 NPU 占用时，报告 blocker，不得用推算值。
-- **换音色/换模型**：额外跑 `--tts-profile matcha_zh_baker`（当前 gate 只支持 `prod_qwen`/`matcha_zh_baker`；f03 等新音色需先扩展 profile 或走 BASELINE-CHANGE），并需要 `optimization/voice_ab/voice_ab_signoff.json`（用户批准 + A/B WAV sha256）；signoff 只豁免旧音色相似度，**不豁免 CER/时长/gap**。f03 已按 `BASELINE-CHANGE-VOICE-F03-20261205` 迁移 TTS 基线，不启用 voice-change 模式。
+- **换音色/换模型**：额外跑 `--tts-profile matcha_zh_baker`（当前 gate 只支持 `prod_qwen`/`matcha_zh_baker`；f03 等新音色需先扩展 profile 或走 BASELINE-CHANGE），并需要 `optimization/voice_ab/voice_ab_signoff.json`（用户批准 + A/B WAV sha256）；signoff 只豁免旧音色相似度，**不豁免 CER/时长/gap**。m01 已按 `BASELINE-CHANGE-20261206-V020` 迁移 TTS 基线，signoff 见 `optimization/voice_ab/voice_ab_signoff.json`，不启用 matcha voice-change 模式；f03 旧基线保留历史对照。
 - **阈值/基线变更**：必须单独提交 `deploy/docs/BASELINE-CHANGE-<date>.md`（旧/新阈值、方法、样本量、证据、影响、批准人）；禁止改松阈值让改动通过。旧基线保留。
 - **演示冻结**：演示前不跑 sync、不重启 8002/18010/8010、不开第二页面、不跑回归；演示后按 `deploy/docs/OPTIMIZATION-DECISIONS-20261205.md` 决策矩阵统一判断。
 

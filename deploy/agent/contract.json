@@ -13,7 +13,15 @@
       "core",
       "tts",
       "llm"
-    ]
+    ],
+    "avatar_id": "wave_stage_man",
+    "tts_voice": "zh_meet_m01",
+    "tts_prebuffer_sec": 1.92,
+    "audio_first": true,
+    "first_chunk_sec": 1.28,
+    "chunk_sec": 1.6,
+    "cache_seed": "deploy/cache/seed_wave_m01.json",
+    "config_template": "deploy/docker/config.example.yaml"
   },
   "commands": {
     "preflight": {
@@ -33,7 +41,7 @@
     "init": {
       "cmd": "deploy/agent/deploy.sh init",
       "args": [],
-      "output": "creates deploy/docker/.env, state dirs, self-signed cert if missing",
+      "output": "creates deploy/docker/.env, state dirs, config.yaml from deploy/docker/config.example.yaml, self-signed cert if missing",
       "side_effects": "writes only .env/state dirs/certs"
     },
     "up": {
@@ -68,7 +76,7 @@
       "args": [
         "--json"
       ],
-      "output": "JSON {ok, endpoints[]}",
+      "output": "JSON {ok, endpoints[], checks[]}（checks 含 voice=zh_meet_m01、cache clips）",
       "side_effects": "none（只发 HTTP 健康检查）"
     },
     "logs": {
@@ -90,8 +98,32 @@
     },
     "seed-voices": {
       "cmd": "deploy/agent/deploy.sh seed-voices",
-      "output": "uploads ref_1.wav to TTS /v1/audio/voices; idempotent",
+      "output": "从 data/voice-seeds 补齐 TTS 音色库并校验 config REF_FILE（默认 m01）；幂等",
       "side_effects": "writes TTS voice cache"
+    },
+    "prebuild-cache": {
+      "cmd": "deploy/agent/deploy.sh prebuild-cache",
+      "args": [
+        "--dry-run",
+        "--voice zh_meet_m01|zh_meet_m02",
+        "--force",
+        "--no-idle-guard"
+      ],
+      "output": "用 deploy/cache/seed_wave_m01.json 生成固定话术缓存（m01 10 条，含 KB 答案 `联调验收定在周三。`）",
+      "side_effects": "writes meeting_host/cache/clips/<avatar>",
+      "requires": "app + TTS 8002 + render 18830；会议空闲"
+    },
+    "bootstrap": {
+      "cmd": "deploy/agent/deploy.sh bootstrap",
+      "args": [
+        "--profile full|core|tts|llm",
+        "--assets <bundle-dir>",
+        "--dry-run",
+        "--allow-busy-ports"
+      ],
+      "output": "init -> copy assets -> preflight -> up -> seed-voices -> prebuild-cache -> verify",
+      "side_effects": "starts containers and writes state/assets",
+      "requires_confirmation": true
     },
     "prewarm-render": {
       "cmd": "deploy/agent/deploy.sh prewarm-render",
@@ -117,14 +149,16 @@
       "port": 18830,
       "health": "GET http://127.0.0.1:18830/health",
       "required": true,
-      "npu": 6
+      "npu": 6,
+      "avatar": "wave_stage_man"
     },
     "tts": {
       "container": "kunyu-tts",
       "port": 8002,
       "health": "GET http://127.0.0.1:8002/v1/audio/voices",
       "required": false,
-      "npu": 2
+      "npu": 2,
+      "default_voice": "zh_meet_m01"
     },
     "llm": {
       "container": "kunyu-llm",
@@ -146,11 +180,17 @@
   "safety": [
     "不要在会议进行中 up/down/restart",
     "不要同时保留 host systemd kunyu-app/musetalk-render 与 compose 容器（端口/NPU 冲突）",
+    "bootstrap 默认拒绝被占用的 8010/8002/18010/18800/18830；先停旧栈",
     "不要提交 deploy/docker/.env、证书、SENSE* 密钥",
     "sync-150.sh 不管理本包；它只同步代码，不管理模型/权重/容器"
   ],
   "pitfalls": "deploy/docs/PITFALLS.md",
   "accuracy_longrun": "deploy/docs/ASR-ACCURACY-LONGRUN.md",
-  "verification_status": "2026-12-05: compose v5.8.1 config pass; app/asr/render images built offline; app+asr blue-green up healthy; render container run on card7 blue-green (18930), host card6 unchanged; 256s WAV soak pass (SenseVoice + Qwen3); ASR 18s split overlap deployed to production 8010 (00:58, 30s smoke CER 30.25%); Qwen3 optional backend verified but not enabled; P0: mandatory five performance gates/GATE.md not run for the deployed host change and source not yet backported to git; full up not run; real microphone/long-run accuracy not verified.",
+  "verification_status": "2026-12-06 v0.2.0: 150 production 8010 verified; §8 gates PASS (dry-run, unit 22 modules, components, E2E-A 9/9 cache, E2E-B 8/9+1 live KB miss) on m01 + wave_stage_man v2 + IC12/1.92s. Evidence tests/baseline/gates/{RELEASE-0.2.0,20261206_160821,20261206_161147,20261206_163214,20261206_163834}. NOT verified: full stack up on a second machine (bundle has known gaps); 60min soak; real Windows mic/system audio/TURN. bootstrap remains dry-run only on 150.",
+  "release": "deploy/docs/RELEASE-0.2.0-PLAYBACK-20261206.md",
+  "playback": "deploy/docs/PLAYBACK-SMOOTH-20261206.md",
+  "perf_rootcause": "deploy/docs/PERF-ROOTCAUSE-20261206.md",
+  "baseline_change_v2": "deploy/docs/BASELINE-CHANGE-20261206-V2.md",
+  "baseline_change_v020": "deploy/docs/BASELINE-CHANGE-20261206-V020.md",
   "portable_bundle": "deploy/docs/PORTABLE-BUNDLE.md"
 }

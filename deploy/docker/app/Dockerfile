@@ -17,6 +17,7 @@ COPY utils /app/utils
 COPY web /app/web
 COPY assets /app/assets
 COPY models /app/models
+COPY deploy/cache /app/deploy/cache
 EXPOSE 8010
 CMD ["python", "app.py", "--transport", "webrtc", "--model", "remote_m150", \
-     "--avatar_id", "a36", "--listenport", "8010", "--config", "config.yaml"]
+     "--avatar_id", "wave_stage_man", "--listenport", "8010", "--config", "config.yaml"]

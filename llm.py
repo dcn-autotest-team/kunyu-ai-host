@@ -94,6 +94,35 @@ def warm_up_llm(opt) -> None:
         logger.warning("llm client warmup skipped: %s", e)
 
 
+# Chat answers are synthesized sentence by sentence.  Splitting at every
+# comma makes short clauses separate TTS requests; the next request only
+# starts after the previous stream ends, leaving ~1.2s of silence between
+# clauses.  Keep short clauses together and split at sentence ends (or a
+# long clause / fragment cap) so the next request starts while the prior
+# audio is still playing.
+TTS_SENTENCE_END = "。！？!?…\n"
+TTS_CLAUSE_END = "，,；;：:"
+TTS_MIN_CLAUSE_CHARS = max(4, int(os.getenv("HOST_TTS_MIN_CLAUSE_CHARS", "16") or 16))
+TTS_MAX_FRAGMENT_CHARS = max(20, int(os.getenv("HOST_TTS_MAX_FRAGMENT_CHARS", "60") or 60))
+
+
+def _speech_fragments(deltas):
+    """Yield TTS-sized fragments from a streaming LLM text delta iterator."""
+    buf = ""
+    for delta in deltas:
+        if not delta:
+            continue
+        for char in delta:
+            buf += char
+            if (char in TTS_SENTENCE_END
+                    or (char in TTS_CLAUSE_END and len(buf) >= TTS_MIN_CLAUSE_CHARS)
+                    or len(buf) >= TTS_MAX_FRAGMENT_CHARS):
+                yield buf
+                buf = ""
+    if buf.strip():
+        yield buf
+
+
 def llm_response(message,avatar_session:'BaseAvatar',datainfo:dict={}):
     try:
         opt = avatar_session.opt
@@ -115,33 +144,26 @@ def llm_response(message,avatar_session:'BaseAvatar',datainfo:dict={}):
             stream_options={"include_usage": True},
             **kwargs,
         )
-        result=""
         first = True
-        for chunk in completion:
-            if len(chunk.choices)>0:
-                #print(chunk.choices[0].delta.content)
+
+        def _text_deltas():
+            nonlocal first
+            for chunk in completion:
+                if not chunk.choices:
+                    continue
                 if first:
-                    end = time.perf_counter()
-                    logger.info(f"llm Time to first chunk: {end-start}s")
+                    end_ = time.perf_counter()
+                    logger.info(f"llm Time to first chunk: {end_-start}s")
                     first = False
                 msg = chunk.choices[0].delta.content
-                if msg is None:
-                    continue
-                lastpos=0
-                #msglist = re.split('[,.!;:，。！?]',msg)
-                for i, char in enumerate(msg):
-                    if char in ",.!;:，。！？：；" :
-                        result = result+msg[lastpos:i+1]
-                        lastpos = i+1
-                        if len(result)>10:
-                            logger.info(result)
-                            avatar_session.put_msg_txt(result,datainfo)
-                            result=""
-                result = result+msg[lastpos:]
+                if msg:
+                    yield msg
+
+        for fragment in _speech_fragments(_text_deltas()):
+            logger.info(fragment)
+            avatar_session.put_msg_txt(fragment, datainfo)
         end = time.perf_counter()
         logger.info(f"llm Time to last chunk: {end-start}s")
-        if result:
-            avatar_session.put_msg_txt(result,datainfo)
 
     except Exception as e:
         logger.exception('llm exceptiopn:')

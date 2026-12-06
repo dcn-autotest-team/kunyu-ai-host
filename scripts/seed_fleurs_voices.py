@@ -78,8 +78,8 @@ DEFAULT_MODEL = ("/root/asr-models/speaker-embedding-models/"
 
 # Fixed labels, assigned by descending mean F0 within each gender.
 LABELS = {
-    "female": [("f01", "FLEURS 女声 01 · 清亮"), ("f02", "FLEURS 女声 02 · 温润")],
-    "male": [("m01", "FLEURS 男声 01 · 清朗"), ("m02", "FLEURS 男声 02 · 沉稳")],
+    "female": [("f01", "林清雅 · 清亮女声"), ("f02", "沈温言 · 温润女声")],
+    "male": [("m01", "陆明澈 · 清朗男声"), ("m02", "陈沉舟 · 沉稳男声")],
 }
 
 

@@ -1,0 +1,64 @@
+Optimization gate plan (DRY RUN — no benchmarks, no service traffic)
+  root:      /root/kunyu-app
+  baseline:  /root/kunyu-app/tests/baseline/20261206_m01
+  interpreter: /root/kunyu-app/venv/bin/python (unit tests use /root/kunyu-app/venv/bin/python)
+  baseline version: v0.1.1
+  external evidence:
+    - quality_thresholds: optimization/quality/thresholds.json
+    - tts_roundtrip_baseline: optimization/quality/results/tts_bench_prod.json
+    - llm_minutes_baseline: optimization/llm/results/prod_qwen35b.json
+  quality thresholds status: PROPOSED — draft acceptance thresholds, NOT yet approved by the product owner. Derived on 2026-12-04 from existing artifacts (paired v_*/w_* MuseTalk-vs-Wav2Lip clips, production TTS bench, ASR 18800 baseline) and will be recalibrated once paired production-avatar candidates exist.
+  tts profile: prod_qwen
+  components: asr(reps=2), tts(reps=3), llm(reps=2), render(reps=3)
+  reps: asr=2, tts=3, llm=2, render=3
+  endpoints: ASR http://127.0.0.1:18800, TTS http://127.0.0.1:8002, LLM http://127.0.0.1:18010/v1, Render http://127.0.0.1:18830, App https://127.0.0.1:8010
+  thresholds:
+    - ASR latency p50 <= 0.0880s (baseline 0.0765s * 1.15)
+    - ASR CER strict <= 0.0468 (baseline 0.0368 + 0.01); segments 14/14
+    - ASR semantic CER <= 0.0100; per-segment <= 0.0500 (thresholds.json, PROPOSED; invalid threshold fails closed)
+    - TTS first_audio p50 <= 1.2505s (baseline 1.1368s)
+    - TTS prebuffer_ready p50 <= 2.2212s (baseline 2.0193s)
+    - TTS supply_ratio p50 >= 0.8000 (baseline 1.1840)
+    - TTS max_chunk_gap p90 <= 2.0734s (baseline 1.7278s * 1.20)
+    - TTS round-trip semantic ASR CER <= 0.0130 (baseline 0.0030 + 0.01; duration ±15.0%/label, soft WARN)
+    - LLM TTFT p50 <= 0.3105s; total p50 <= 0.6325s
+    - LLM minutes JSON/schema/keyword/owner/due >= 1.0000 (39 production samples); no finish_reason=length
+    - Render latency p50 <= 2.0884s (baseline 1.8985s); fps >= 24 and ±0.01; frame count exact; video duration ±0.1s
+    - Render quality evidence: paired full PSNR >= 28.0dB, SSIM >= 0.95; face PSNR >= 28.0dB/SSIM >= 0.92; mouth SSIM >= 0.85 (PROPOSED)
+  targets: none
+  media dir: /root/kunyu-app/meeting_host/gates/<timestamp>
+  output:    /root/kunyu-app/tests/baseline/gates/<timestamp>.json + GATE.md
+  unit tests: 22 module(s) (+4 known gaps)
+    - tests.test_brain_rules
+    - tests.test_tts_markdown_clean
+    - tests.test_tts_first_piece
+    - tests.test_tts_gap
+    - tests.test_omnitts_buffer
+    - tests.test_close_meeting_order
+    - tests.test_turn_detector
+    - tests.test_minutes_engine
+    - tests.test_brain_kb_wiring
+    - tests.test_meeting_id_isolation
+    - tests.test_host_agenda
+    - tests.test_brain_floor_integration
+    - tests.test_voice_failover
+    - tests.test_caption_static
+    - tests.test_speech_gate
+    - tests.test_speech_first
+    - tests.test_theme_static
+    - tests.test_voiceprint_js
+    - tests.test_voiceprint_static
+    - tests.test_voiceprint_store
+    - tests.test_voiceprint_host_client
+    - tests.optimization.test_optimization_gate
+  known test gaps (not in curated set):
+    - tests.test_host_resilience: 1 error: the test stub fail_after_open(*args) predates the `capture` kwarg now passed by HostRunner._start_input.
+    - tests.test_rtc_lifecycle: 6 errors in the 150 venv: aioice/aiortc teardown raises AttributeError 'NoneType' object has no attribute 'call_exception_handler'. Note: the task text said test_rtf_lifecycle; the real module is test_rtc_lifecycle.
+    - tests.test_tts_edge_loop: Import failure: optional edge_tts dependency is not installed.
+    - tests.test_audio_capture: Requires a soundcard microphone/speaker; the 150 server is headless.
+  self-check (baseline evaluated against itself; no measurements):
+    result: 34 PASS, 0 WARN, 0 SKIP, 0 FAIL
+  WARNING: quality thresholds are PROPOSED (not product-approved); gate uses them as proposed acceptance limits
+  WARNING: voice_change thresholds are PROPOSED; the matcha_zh_baker old-voice similarity waiver is a product decision recorded in optimization/voice_ab/voice_ab_signoff.json
+DRY RUN: OK (imports/config/baseline valid, self-check PASS)
+Run the real gate only when the stack is idle; E2E is exclusive.

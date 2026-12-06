@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Kunyu TTS speaker cache backup every 10 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=10min
+Persistent=true
+Unit=kunyu-tts-speakers-backup.service
+
+[Install]
+WantedBy=timers.target

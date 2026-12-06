@@ -1,0 +1,2878 @@
+{
+  "schema": "kunyu.optimization_gate.v1",
+  "run": "20261206_161702",
+  "generated_at": "2026-12-06T16:22:36.819464+00:00",
+  "status": "FAIL",
+  "baseline": {
+    "path": "/root/kunyu-app/tests/baseline/20261206_m01",
+    "version": "v0.1.1"
+  },
+  "components": [
+    "asr",
+    "tts",
+    "llm",
+    "render",
+    "e2e"
+  ],
+  "reps": {
+    "asr": 2,
+    "tts": 3,
+    "llm": 2,
+    "render": 3,
+    "e2e": 1
+  },
+  "targets": {
+    "final_audio": 0.5,
+    "opening_audio": 0.5
+  },
+  "tts_profile": "prod_qwen",
+  "voice_change": {
+    "enabled": false,
+    "profile": "prod_qwen",
+    "baseline_profile": "prod_qwen",
+    "signoff_path": "optimization/voice_ab/voice_ab_signoff.json",
+    "signoff_status": null,
+    "limits": null
+  },
+  "checks": [
+    {
+      "id": "asr.latency_p50",
+      "component": "asr",
+      "metric": "latency p50 (s)",
+      "measured": 0.076,
+      "threshold": 0.087975,
+      "op": "<=",
+      "baseline": 0.0765,
+      "detail": "baseline p50 * 1.15",
+      "status": "PASS"
+    },
+    {
+      "id": "asr.cer",
+      "component": "asr",
+      "metric": "CER (strict)",
+      "measured": 0.0368,
+      "threshold": 0.0468,
+      "op": "<=",
+      "baseline": 0.0368,
+      "detail": "baseline CER + 0.01",
+      "status": "PASS"
+    },
+    {
+      "id": "asr.segments",
+      "component": "asr",
+      "metric": "segments 14/14",
+      "measured": "14/14",
+      "threshold": "14/14",
+      "op": "custom",
+      "baseline": 14,
+      "detail": "reported=14, successful=14, errored_reps=0",
+      "status": "PASS"
+    },
+    {
+      "id": "asr.cer_semantic",
+      "component": "asr",
+      "metric": "CER (semantic)",
+      "measured": 0.0,
+      "threshold": 0.01,
+      "op": "<=",
+      "baseline": 0.0,
+      "detail": "thresholds.json: baseline semantic CER + 1pp (PROPOSED); invalid/missing thresholds fail closed",
+      "status": "PASS"
+    },
+    {
+      "id": "asr.per_segment_cer_semantic",
+      "component": "asr",
+      "metric": "per-segment CER (semantic)",
+      "measured": 0.0,
+      "threshold": 0.05,
+      "op": "<=",
+      "baseline": null,
+      "detail": "thresholds.json per_segment_cer_max (PROPOSED)",
+      "status": "PASS"
+    },
+    {
+      "id": "tts.first_audio_p50",
+      "component": "tts",
+      "metric": "first_audio p50 (s)",
+      "measured": 1.1017,
+      "threshold": 1.25048,
+      "op": "<=",
+      "baseline": 1.1368,
+      "detail": "baseline p50 * 1.10",
+      "status": "PASS"
+    },
+    {
+      "id": "tts.prebuffer_p50",
+      "component": "tts",
+      "metric": "prebuffer_ready p50 (s)",
+      "measured": 1.9869,
+      "threshold": 2.2212300000000003,
+      "op": "<=",
+      "baseline": 2.0193,
+      "detail": "baseline p50 * 1.10",
+      "status": "PASS"
+    },
+    {
+      "id": "tts.supply_ratio_p50",
+      "component": "tts",
+      "metric": "supply_ratio p50 (audio s / wall s)",
+      "measured": 1.068,
+      "threshold": 0.8,
+      "op": ">=",
+      "baseline": 1.184,
+      "detail": "min(0.80, baseline p50 * 0.95)",
+      "status": "PASS"
+    },
+    {
+      "id": "tts.max_chunk_gap_p90",
+      "component": "tts",
+      "metric": "max_chunk_gap p90 (s)",
+      "measured": 1.874,
+      "threshold": 2.07336,
+      "op": "<=",
+      "baseline": 1.7278,
+      "detail": "baseline p90 * 1.20",
+      "status": "PASS"
+    },
+    {
+      "id": "tts.roundtrip_cer",
+      "component": "tts",
+      "metric": "round-trip ASR CER (semantic)",
+      "measured": 0.0,
+      "threshold": 0.013000000000000001,
+      "op": "<=",
+      "baseline": 0.003,
+      "detail": "n=2; baseline source: optimization/quality/results/tts_bench_prod.json; baseline + 0.01",
+      "status": "PASS"
+    },
+    {
+      "id": "tts.duration",
+      "component": "tts",
+      "metric": "audio duration within ±15.0% (soft WARN)",
+      "measured": 0.18840579710144914,
+      "threshold": 0.15,
+      "op": "<=",
+      "baseline": null,
+      "detail": "thresholds.json duration_delta_pct_max=0.15 (15.0%, PROPOSED); green <=5.0%, WARN <=15.0%, FAIL >15.0%; same-text c1 CV evidence: s02 15.5%, s01 14.1%, s05 13.4%; opening: 10.160s vs 9.760s (+4.1%); answer: 5.280s vs 5.760s (+8.3%); advance: 4.480s vs 5.520s (+18.8%); time_check: 2.560s vs 2.880s (+11.1%); closing: 5.440s vs 5.760s (+5.6%)",
+      "status": "FAIL"
+    },
+    {
+      "id": "llm.ttft_p50",
+      "component": "llm",
+      "metric": "TTFT p50 (s)",
+      "measured": 0.2117,
+      "threshold": 0.3105,
+      "op": "<=",
+      "baseline": 0.27,
+      "detail": "baseline p50 * 1.15",
+      "status": "PASS"
+    },
+    {
+      "id": "llm.total_p50",
+      "component": "llm",
+      "metric": "total p50 (s)",
+      "measured": 0.3974,
+      "threshold": 0.6325,
+      "op": "<=",
+      "baseline": 0.55,
+      "detail": "baseline p50 * 1.15",
+      "status": "PASS"
+    },
+    {
+      "id": "llm.keywords.agenda",
+      "component": "llm",
+      "metric": "keywords[agenda] pass rate",
+      "measured": 1.0,
+      "threshold": 1.0,
+      "op": ">=",
+      "baseline": 1.0,
+      "detail": "keywords=['议程']; measured 2/2, baseline 2/2",
+      "status": "PASS"
+    },
+    {
+      "id": "llm.keywords.citation",
+      "component": "llm",
+      "metric": "keywords[citation] pass rate",
+      "measured": 1.0,
+      "threshold": 1.0,
+      "op": ">=",
+      "baseline": 1.0,
+      "detail": "keywords=['周三']; measured 2/2, baseline 2/2",
+      "status": "PASS"
+    },
+    {
+      "id": "llm.keywords.risk",
+      "component": "llm",
+      "metric": "keywords[risk] pass rate",
+      "measured": 1.0,
+      "threshold": 1.0,
+      "op": ">=",
+      "baseline": 1.0,
+      "detail": "keywords=['风险']; measured 2/2, baseline 2/2",
+      "status": "PASS"
+    },
+    {
+      "id": "llm.json_validity",
+      "component": "llm",
+      "metric": "minutes JSON validity",
+      "measured": 1.0,
+      "threshold": 1.0,
+      "op": ">=",
+      "baseline": 1.0,
+      "detail": "production baseline 39 minutes: json=1.0, schema=1.0, keyword=1.0, owner=1.0, due=1.0; source=optimization/llm/results/prod_qwen35b.json",
+      "status": "PASS"
+    },
+    {
+      "id": "llm.minutes_schema_validity",
+      "component": "llm",
+      "metric": "minutes JSON schema validity",
+      "measured": 1.0,
+      "threshold": 1.0,
+      "op": ">=",
+      "baseline": 1.0,
+      "detail": "production baseline 39 minutes: json=1.0, schema=1.0, keyword=1.0, owner=1.0, due=1.0; source=optimization/llm/results/prod_qwen35b.json",
+      "status": "PASS"
+    },
+    {
+      "id": "llm.minutes_keywords",
+      "component": "llm",
+      "metric": "minutes keyword recall",
+      "measured": 1.0,
+      "threshold": 1.0,
+      "op": ">=",
+      "baseline": 1.0,
+      "detail": "production baseline 39 minutes: json=1.0, schema=1.0, keyword=1.0, owner=1.0, due=1.0; source=optimization/llm/results/prod_qwen35b.json",
+      "status": "PASS"
+    },
+    {
+      "id": "llm.minutes_owner",
+      "component": "llm",
+      "metric": "minutes structured owner",
+      "measured": 1.0,
+      "threshold": 1.0,
+      "op": ">=",
+      "baseline": 1.0,
+      "detail": "production baseline 39 minutes: json=1.0, schema=1.0, keyword=1.0, owner=1.0, due=1.0; source=optimization/llm/results/prod_qwen35b.json",
+      "status": "PASS"
+    },
+    {
+      "id": "llm.minutes_due",
+      "component": "llm",
+      "metric": "minutes structured due",
+      "measured": 1.0,
+      "threshold": 1.0,
+      "op": ">=",
+      "baseline": 1.0,
+      "detail": "production baseline 39 minutes: json=1.0, schema=1.0, keyword=1.0, owner=1.0, due=1.0; source=optimization/llm/results/prod_qwen35b.json",
+      "status": "PASS"
+    },
+    {
+      "id": "llm.finish_reason",
+      "component": "llm",
+      "metric": "minutes finish_reason length",
+      "measured": 0,
+      "threshold": 0,
+      "op": "==",
+      "baseline": null,
+      "detail": "finish_reasons=['stop', 'stop']; production baseline 39 minutes: json=1.0, schema=1.0, keyword=1.0, owner=1.0, due=1.0; source=optimization/llm/results/prod_qwen35b.json",
+      "status": "PASS"
+    },
+    {
+      "id": "render.latency_p50",
+      "component": "render",
+      "metric": "latency p50 (s)",
+      "measured": 1.8946,
+      "threshold": 2.08835,
+      "op": "<=",
+      "baseline": 1.8985,
+      "detail": "baseline p50 * 1.10",
+      "status": "PASS"
+    },
+    {
+      "id": "render.fps",
+      "component": "render",
+      "metric": "fps >= 24",
+      "measured": 25.0,
+      "threshold": 24,
+      "op": ">=",
+      "baseline": null,
+      "detail": "fps per rep=[25.0, 25.0, 25.0]",
+      "status": "PASS"
+    },
+    {
+      "id": "render.fps_tolerance",
+      "component": "render",
+      "metric": "fps within ±0.01 of 25.0",
+      "measured": 0.0,
+      "threshold": 0.01,
+      "op": "<=",
+      "baseline": null,
+      "detail": "thresholds.json fps_tolerance (PROPOSED)",
+      "status": "PASS"
+    },
+    {
+      "id": "render.duration",
+      "component": "render",
+      "metric": "video duration within ±0.1s",
+      "measured": 0.0,
+      "threshold": 0.1,
+      "op": "<=",
+      "baseline": null,
+      "detail": "thresholds.json duration_tolerance_s (PROPOSED); 4.0s vs 4.0s; 4.0s vs 4.0s; 4.0s vs 4.0s",
+      "status": "PASS"
+    },
+    {
+      "id": "render.frame_count",
+      "component": "render",
+      "metric": "frame count exact vs input audio/fps",
+      "measured": 0,
+      "threshold": 0,
+      "op": "==",
+      "baseline": null,
+      "detail": "thresholds.json frame_count_exact (PROPOSED); 100 frames @ 25.0 fps for 4.0s; 100 frames @ 25.0 fps for 4.0s; 100 frames @ 25.0 fps for 4.0s",
+      "status": "PASS"
+    },
+    {
+      "id": "quality.video_pairs",
+      "component": "render",
+      "metric": "paired video quality evidence",
+      "measured": "3/3",
+      "threshold": "3/3",
+      "op": "custom",
+      "baseline": null,
+      "detail": "video_paired_biden.json, video_paired_lena.json, video_paired_obama.json; each file must pass its own required checks",
+      "status": "PASS"
+    },
+    {
+      "id": "quality.video_psnr_full",
+      "component": "render",
+      "metric": "paired full PSNR mean (dB)",
+      "measured": 35.060631,
+      "threshold": 28.0,
+      "op": ">=",
+      "baseline": null,
+      "detail": "thresholds.json psnr_full_db_min (PROPOSED); files=3; invalid/missing threshold fails closed",
+      "status": "PASS"
+    },
+    {
+      "id": "quality.video_ssim_full",
+      "component": "render",
+      "metric": "paired full SSIM mean",
+      "measured": 0.988898,
+      "threshold": 0.95,
+      "op": ">=",
+      "baseline": null,
+      "detail": "thresholds.json ssim_full_min (PROPOSED); files=3; invalid/missing threshold fails closed",
+      "status": "PASS"
+    },
+    {
+      "id": "quality.video_psnr_face",
+      "component": "render",
+      "metric": "paired face PSNR mean (dB)",
+      "measured": 29.987295,
+      "threshold": 28.0,
+      "op": ">=",
+      "baseline": null,
+      "detail": "thresholds.json psnr_face_db_min (PROPOSED); files=3; invalid/missing threshold fails closed",
+      "status": "PASS"
+    },
+    {
+      "id": "quality.video_ssim_face",
+      "component": "render",
+      "metric": "paired face SSIM mean",
+      "measured": 0.965558,
+      "threshold": 0.92,
+      "op": ">=",
+      "baseline": null,
+      "detail": "thresholds.json ssim_face_min (PROPOSED); files=3; invalid/missing threshold fails closed",
+      "status": "PASS"
+    },
+    {
+      "id": "quality.video_ssim_mouth",
+      "component": "render",
+      "metric": "paired mouth SSIM mean",
+      "measured": 0.981139,
+      "threshold": 0.85,
+      "op": ">=",
+      "baseline": null,
+      "detail": "thresholds.json ssim_mouth_min (PROPOSED); files=3; invalid/missing threshold fails closed",
+      "status": "PASS"
+    },
+    {
+      "id": "quality.video_frame_count",
+      "component": "render",
+      "metric": "paired frame count exact",
+      "measured": "yes",
+      "threshold": "yes",
+      "op": "custom",
+      "baseline": null,
+      "detail": "thresholds.json frame_count_exact (PROPOSED); paired=[74, 74, 74]",
+      "status": "PASS"
+    },
+    {
+      "id": "e2e.frames",
+      "component": "e2e",
+      "metric": "WAV frames 1665",
+      "measured": 1665,
+      "threshold": 1665,
+      "op": ">=",
+      "baseline": null,
+      "detail": "polls_max=1604, feeder=1665; feed_status=200",
+      "status": "PASS"
+    },
+    {
+      "id": "e2e.feed",
+      "component": "e2e",
+      "metric": "feed accepted",
+      "measured": 200,
+      "threshold": 200,
+      "op": "==",
+      "baseline": null,
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "id": "e2e.feeder_complete",
+      "component": "e2e",
+      "metric": "WAV feeder completed",
+      "measured": 1665,
+      "threshold": 1665,
+      "op": ">=",
+      "baseline": null,
+      "detail": "feeder_t=1796574152.793",
+      "status": "PASS"
+    },
+    {
+      "id": "e2e.errors",
+      "component": "e2e",
+      "metric": "no server ERROR",
+      "measured": 0,
+      "threshold": 0,
+      "op": "==",
+      "baseline": null,
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "id": "e2e.runner_stop",
+      "component": "e2e",
+      "metric": "no runner stop before WAV completion",
+      "measured": 0,
+      "threshold": 0,
+      "op": "==",
+      "baseline": null,
+      "detail": "feeder_t=1796574152.793, early_stops=[]; pass if feeder completed first or no early stop",
+      "status": "PASS"
+    },
+    {
+      "id": "e2e.transcript",
+      "component": "e2e",
+      "metric": "transcript count >= 13",
+      "measured": 15,
+      "threshold": 13,
+      "op": ">=",
+      "baseline": 15,
+      "detail": "",
+      "status": "PASS"
+    },
+    {
+      "id": "e2e.actions",
+      "component": "e2e",
+      "metric": "host actions opening/answer/advance/closing",
+      "measured": "4/4",
+      "threshold": "4/4",
+      "op": "custom",
+      "baseline": null,
+      "detail": "missing=[]; kinds=['opening', 'answer', 'prompt', 'advance', 'time_check', 'answer', 'advance', 'answer', 'closing']",
+      "status": "PASS"
+    },
+    {
+      "id": "e2e.asr_cer",
+      "component": "e2e",
+      "metric": "ASR CER",
+      "measured": 0.0368,
+      "threshold": 0.0468,
+      "op": "<=",
+      "baseline": 0.0368,
+      "detail": "baseline CER + 0.01",
+      "status": "PASS"
+    },
+    {
+      "id": "e2e.final_to_audio_p50",
+      "component": "e2e",
+      "metric": "final_to_audio p50 (s)",
+      "measured": 0.147,
+      "threshold": 0.5,
+      "op": "<=",
+      "baseline": 5.314,
+      "detail": "target override",
+      "status": "PASS"
+    },
+    {
+      "id": "e2e.opening_audio",
+      "component": "e2e",
+      "metric": "opening feed->first audio (s)",
+      "measured": 0.25,
+      "threshold": 0.5,
+      "op": "<=",
+      "baseline": 4.511,
+      "detail": "target override",
+      "status": "PASS"
+    }
+  ],
+  "component_status": {
+    "asr": "PASS",
+    "tts": "FAIL",
+    "llm": "PASS",
+    "render": "PASS",
+    "e2e": "PASS"
+  },
+  "unit_tests": {
+    "status": "PASS",
+    "command": "/root/kunyu-app/venv/bin/python -m unittest tests.test_brain_rules tests.test_tts_markdown_clean tests.test_tts_first_piece tests.test_tts_gap tests.test_omnitts_buffer tests.test_close_meeting_order tests.test_turn_detector tests.test_minutes_engine tests.test_brain_kb_wiring tests.test_meeting_id_isolation tests.test_host_agenda tests.test_brain_floor_integration tests.test_voice_failover tests.test_caption_static tests.test_speech_gate tests.test_speech_first tests.test_theme_static tests.test_voiceprint_js tests.test_voiceprint_static tests.test_voiceprint_store tests.test_voiceprint_host_client tests.optimization.test_optimization_gate",
+    "timeout_s": 240,
+    "tests": [
+      {
+        "module": "tests.test_brain_rules",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 15,
+        "skipped": 0,
+        "duration_s": 0.88,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_tts_markdown_clean",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 12,
+        "skipped": 0,
+        "duration_s": 0.07,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_tts_first_piece",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 5,
+        "skipped": 0,
+        "duration_s": 2.36,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_tts_gap",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 7,
+        "skipped": 0,
+        "duration_s": 3.25,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_omnitts_buffer",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 13,
+        "skipped": 0,
+        "duration_s": 5.6,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_close_meeting_order",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 5,
+        "skipped": 0,
+        "duration_s": 4.59,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_turn_detector",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 5,
+        "skipped": 1,
+        "duration_s": 0.19,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_minutes_engine",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 17,
+        "skipped": 0,
+        "duration_s": 1.19,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_brain_kb_wiring",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 5,
+        "skipped": 0,
+        "duration_s": 0.66,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_meeting_id_isolation",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 11,
+        "skipped": 0,
+        "duration_s": 1.02,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_host_agenda",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 5,
+        "skipped": 0,
+        "duration_s": 0.68,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_brain_floor_integration",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 16,
+        "skipped": 0,
+        "duration_s": 0.97,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_voice_failover",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 10,
+        "skipped": 0,
+        "duration_s": 1.12,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_caption_static",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 13,
+        "skipped": 0,
+        "duration_s": 0.05,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_speech_gate",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 24,
+        "skipped": 0,
+        "duration_s": 0.23,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_speech_first",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 7,
+        "skipped": 0,
+        "duration_s": 0.69,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_theme_static",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 3,
+        "skipped": 0,
+        "duration_s": 0.05,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_voiceprint_js",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 3,
+        "skipped": 0,
+        "duration_s": 0.1,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_voiceprint_static",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 5,
+        "skipped": 0,
+        "duration_s": 0.05,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_voiceprint_store",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 5,
+        "skipped": 0,
+        "duration_s": 0.3,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.test_voiceprint_host_client",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 1,
+        "skipped": 0,
+        "duration_s": 1.6,
+        "reason": "",
+        "output_tail": ""
+      },
+      {
+        "module": "tests.optimization.test_optimization_gate",
+        "status": "PASS",
+        "rc": 0,
+        "ran": 27,
+        "skipped": 0,
+        "duration_s": 0.24,
+        "reason": "",
+        "output_tail": ""
+      }
+    ]
+  },
+  "known_test_gaps": [
+    {
+      "module": "tests.test_host_resilience",
+      "reason": "1 error: the test stub fail_after_open(*args) predates the `capture` kwarg now passed by HostRunner._start_input."
+    },
+    {
+      "module": "tests.test_rtc_lifecycle",
+      "reason": "6 errors in the 150 venv: aioice/aiortc teardown raises AttributeError 'NoneType' object has no attribute 'call_exception_handler'. Note: the task text said test_rtf_lifecycle; the real module is test_rtc_lifecycle."
+    },
+    {
+      "module": "tests.test_tts_edge_loop",
+      "reason": "Import failure: optional edge_tts dependency is not installed."
+    },
+    {
+      "module": "tests.test_audio_capture",
+      "reason": "Requires a soundcard microphone/speaker; the 150 server is headless."
+    }
+  ],
+  "warnings": [
+    "quality thresholds are PROPOSED (not product-approved); gate uses them as proposed acceptance limits",
+    "voice_change thresholds are PROPOSED; the matcha_zh_baker old-voice similarity waiver is a product decision recorded in optimization/voice_ab/voice_ab_signoff.json"
+  ],
+  "measurements": {
+    "asr": {
+      "endpoint": "http://127.0.0.1:18800/asr",
+      "model_health": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "model": "sensevoice-small-int8",
+          "device": "cpu",
+          "threads": 4,
+          "loaded": true
+        }
+      },
+      "batch": {
+        "reps_per_segment": 2,
+        "segments": 14,
+        "latency_s": {
+          "n": 28,
+          "mean": 0.0824,
+          "p50": 0.076,
+          "p90": 0.1128,
+          "min": 0.0561,
+          "max": 0.1354
+        },
+        "latency_per_audio_s": {
+          "n": 28,
+          "mean": 0.0256,
+          "p50": 0.0253,
+          "p90": 0.0278,
+          "min": 0.0227,
+          "max": 0.0306
+        },
+        "rtf": {
+          "n": 28,
+          "mean": 0.0256,
+          "p50": 0.0254,
+          "p90": 0.0278,
+          "min": 0.0227,
+          "max": 0.0306
+        },
+        "cer": 0.0368,
+        "cer_per_segment": [
+          {
+            "index": 0,
+            "cer": 0.2174
+          },
+          {
+            "index": 1,
+            "cer": 0.0
+          },
+          {
+            "index": 2,
+            "cer": 0.0
+          },
+          {
+            "index": 3,
+            "cer": 0.0
+          },
+          {
+            "index": 4,
+            "cer": 0.0
+          },
+          {
+            "index": 5,
+            "cer": 0.0
+          },
+          {
+            "index": 6,
+            "cer": 0.0
+          },
+          {
+            "index": 7,
+            "cer": 0.0
+          },
+          {
+            "index": 8,
+            "cer": 0.0
+          },
+          {
+            "index": 9,
+            "cer": 0.0
+          },
+          {
+            "index": 10,
+            "cer": 0.0
+          },
+          {
+            "index": 11,
+            "cer": 0.0
+          },
+          {
+            "index": 12,
+            "cer": 0.0
+          },
+          {
+            "index": 13,
+            "cer": 0.0
+          }
+        ],
+        "throughput_audio_x_realtime": 40.189,
+        "total_audio_s": 92.74,
+        "total_latency_s": 2.31
+      },
+      "streaming_vad": {
+        "segment_index": 0,
+        "audio_s": 5.66,
+        "last_voice_to_final_s": {
+          "n": 2,
+          "mean": 0.7315,
+          "p50": 0.7315,
+          "p90": 0.7315,
+          "min": 0.7315,
+          "max": 0.7315
+        },
+        "cer": 0.2174,
+        "per_rep": [
+          {
+            "rep": 0,
+            "segment_index": 0,
+            "ref": "后端接口已经完成了百分之八十，剩下的是权限和审计。",
+            "hyp": "后端接口已经完成了80%，剩下的是权限和审计。",
+            "last_voice_to_final_s": 0.7315,
+            "total_feed_s": 6.2409,
+            "cer": 0.2174,
+            "timed_out": false
+          },
+          {
+            "rep": 1,
+            "segment_index": 0,
+            "ref": "后端接口已经完成了百分之八十，剩下的是权限和审计。",
+            "hyp": "后端接口已经完成了80%，剩下的是权限和审计。",
+            "last_voice_to_final_s": 0.7315,
+            "total_feed_s": 6.2408,
+            "cer": 0.2174,
+            "timed_out": false
+          }
+        ],
+        "note": "KuntaiASR 600ms silence window + HTTP inference, fed in real time"
+      },
+      "per_call": [
+        {
+          "index": 0,
+          "rep": 0,
+          "audio_s": 5.964,
+          "latency_s": 0.1353,
+          "rtf": 0.0227,
+          "ref": "后端接口已经完成了百分之八十，剩下的是权限和审计。",
+          "hyp": "后端接口已经完成了80%，剩下的是权限和审计。",
+          "cer": 0.2174,
+          "edit_distance": 5,
+          "ref_chars": 23
+        },
+        {
+          "index": 0,
+          "rep": 1,
+          "audio_s": 5.964,
+          "latency_s": 0.1354,
+          "rtf": 0.0227,
+          "ref": "后端接口已经完成了百分之八十，剩下的是权限和审计。",
+          "hyp": "后端接口已经完成了80%，剩下的是权限和审计。",
+          "cer": 0.2174,
+          "edit_distance": 5,
+          "ref_chars": 23
+        },
+        {
+          "index": 1,
+          "rep": 0,
+          "audio_s": 4.74,
+          "latency_s": 0.1123,
+          "rtf": 0.0237,
+          "ref": "下一项的预算谁负责？我们先不要散会。",
+          "hyp": "下一项的预算谁负责，我们先不要散会。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 16
+        },
+        {
+          "index": 1,
+          "rep": 1,
+          "audio_s": 4.74,
+          "latency_s": 0.112,
+          "rtf": 0.0236,
+          "ref": "下一项的预算谁负责？我们先不要散会。",
+          "hyp": "下一项的预算谁负责，我们先不要散会。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 16
+        },
+        {
+          "index": 2,
+          "rep": 0,
+          "audio_s": 3.708,
+          "latency_s": 0.0902,
+          "rtf": 0.0243,
+          "ref": "主持人，请介绍一下今天的议程。",
+          "hyp": "主持人请介绍一下今天的议程。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 13
+        },
+        {
+          "index": 2,
+          "rep": 1,
+          "audio_s": 3.708,
+          "latency_s": 0.0899,
+          "rtf": 0.0242,
+          "ref": "主持人，请介绍一下今天的议程。",
+          "hyp": "主持人请介绍一下今天的议程。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 13
+        },
+        {
+          "index": 3,
+          "rep": 0,
+          "audio_s": 2.292,
+          "latency_s": 0.0621,
+          "rtf": 0.0271,
+          "ref": "嗯，对。",
+          "hyp": "嗯，对。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 2
+        },
+        {
+          "index": 3,
+          "rep": 1,
+          "audio_s": 2.292,
+          "latency_s": 0.0619,
+          "rtf": 0.027,
+          "ref": "嗯，对。",
+          "hyp": "嗯，对。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 2
+        },
+        {
+          "index": 4,
+          "rep": 0,
+          "audio_s": 2.292,
+          "latency_s": 0.0619,
+          "rtf": 0.027,
+          "ref": "我补充一个风险。",
+          "hyp": "我补充一个风险。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 7
+        },
+        {
+          "index": 4,
+          "rep": 1,
+          "audio_s": 2.292,
+          "latency_s": 0.0619,
+          "rtf": 0.027,
+          "ref": "我补充一个风险。",
+          "hyp": "我补充一个风险。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 7
+        },
+        {
+          "index": 5,
+          "rep": 0,
+          "audio_s": 2.196,
+          "latency_s": 0.061,
+          "rtf": 0.0278,
+          "ref": "我说完了。",
+          "hyp": "我说完了。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 4
+        },
+        {
+          "index": 5,
+          "rep": 1,
+          "audio_s": 2.196,
+          "latency_s": 0.061,
+          "rtf": 0.0278,
+          "ref": "我说完了。",
+          "hyp": "我说完了。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 4
+        },
+        {
+          "index": 6,
+          "rep": 0,
+          "audio_s": 1.836,
+          "latency_s": 0.0561,
+          "rtf": 0.0306,
+          "ref": "下一项吧。",
+          "hyp": "下一项吧。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 4
+        },
+        {
+          "index": 6,
+          "rep": 1,
+          "audio_s": 1.836,
+          "latency_s": 0.0562,
+          "rtf": 0.0306,
+          "ref": "下一项吧。",
+          "hyp": "下一项吧。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 4
+        },
+        {
+          "index": 7,
+          "rep": 0,
+          "audio_s": 3.204,
+          "latency_s": 0.0803,
+          "rtf": 0.0251,
+          "ref": "主持人，还剩几分钟？",
+          "hyp": "主持人还剩几分钟。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 8
+        },
+        {
+          "index": 7,
+          "rep": 1,
+          "audio_s": 3.204,
+          "latency_s": 0.0802,
+          "rtf": 0.025,
+          "ref": "主持人，还剩几分钟？",
+          "hyp": "主持人还剩几分钟。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 8
+        },
+        {
+          "index": 8,
+          "rep": 0,
+          "audio_s": 3.9,
+          "latency_s": 0.0939,
+          "rtf": 0.0241,
+          "ref": "主持人，请问联调验收定在周几？",
+          "hyp": "主持人，请问联调验收定在周几？",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 13
+        },
+        {
+          "index": 8,
+          "rep": 1,
+          "audio_s": 3.9,
+          "latency_s": 0.0938,
+          "rtf": 0.024,
+          "ref": "主持人，请问联调验收定在周几？",
+          "hyp": "主持人，请问联调验收定在周几？",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 13
+        },
+        {
+          "index": 9,
+          "rep": 0,
+          "audio_s": 2.196,
+          "latency_s": 0.061,
+          "rtf": 0.0278,
+          "ref": "下一项吧。",
+          "hyp": "下一项吧。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 4
+        },
+        {
+          "index": 9,
+          "rep": 1,
+          "audio_s": 2.196,
+          "latency_s": 0.0607,
+          "rtf": 0.0277,
+          "ref": "下一项吧。",
+          "hyp": "下一项吧。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 4
+        },
+        {
+          "index": 10,
+          "rep": 0,
+          "audio_s": 4.884,
+          "latency_s": 0.1131,
+          "rtf": 0.0232,
+          "ref": "我们确认由张伟跟进权限，周三完成验收。",
+          "hyp": "我们确认由张伟跟进权限，周三完成验收。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 17
+        },
+        {
+          "index": 10,
+          "rep": 1,
+          "audio_s": 4.884,
+          "latency_s": 0.1126,
+          "rtf": 0.0231,
+          "ref": "我们确认由张伟跟进权限，周三完成验收。",
+          "hyp": "我们确认由张伟跟进权限，周三完成验收。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 17
+        },
+        {
+          "index": 11,
+          "rep": 0,
+          "audio_s": 3.684,
+          "latency_s": 0.0872,
+          "rtf": 0.0237,
+          "ref": "主持人，请介绍一下今天的议程。",
+          "hyp": "主持人请介绍一下今天的议程。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 13
+        },
+        {
+          "index": 11,
+          "rep": 1,
+          "audio_s": 3.684,
+          "latency_s": 0.0869,
+          "rtf": 0.0236,
+          "ref": "主持人，请介绍一下今天的议程。",
+          "hyp": "主持人请介绍一下今天的议程。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 13
+        },
+        {
+          "index": 12,
+          "rep": 0,
+          "audio_s": 2.796,
+          "latency_s": 0.0718,
+          "rtf": 0.0257,
+          "ref": "停一下，我先说个事。",
+          "hyp": "停一下，我先说个事。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 8
+        },
+        {
+          "index": 12,
+          "rep": 1,
+          "audio_s": 2.796,
+          "latency_s": 0.0717,
+          "rtf": 0.0256,
+          "ref": "停一下，我先说个事。",
+          "hyp": "停一下，我先说个事。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 8
+        },
+        {
+          "index": 13,
+          "rep": 0,
+          "audio_s": 2.676,
+          "latency_s": 0.0684,
+          "rtf": 0.0256,
+          "ref": "好，散会吧。",
+          "hyp": "好，散会吧。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 4
+        },
+        {
+          "index": 13,
+          "rep": 1,
+          "audio_s": 2.676,
+          "latency_s": 0.0687,
+          "rtf": 0.0257,
+          "ref": "好，散会吧。",
+          "hyp": "好，散会吧。",
+          "cer": 0.0,
+          "edit_distance": 0,
+          "ref_chars": 4
+        }
+      ]
+    },
+    "tts": {
+      "endpoint": "http://127.0.0.1:8002/v1/audio/speech",
+      "model_health": {
+        "status": 200,
+        "body": ""
+      },
+      "request": {
+        "voice": "zh_meet_m01",
+        "task_type": "Base",
+        "language": "Chinese",
+        "initial_codec_chunk_frames": 12,
+        "prebuffer_sec": 1.92
+      },
+      "warmup": {
+        "text": "预热。",
+        "chars": 3,
+        "ttfb_s": 0.8359,
+        "first_audio_s": 0.8359,
+        "prebuffer_ready_s": null,
+        "prebuffer_sec": 1.92,
+        "total_s": 0.836,
+        "audio_s": 0.64,
+        "supply_ratio": 0.766,
+        "rtf": 1.306,
+        "chunks": 2,
+        "max_chunk_gap_s": 0.836,
+        "rate": 24000,
+        "channels": 1
+      },
+      "aggregate": {
+        "ttfb_s": {
+          "n": 15,
+          "mean": 1.1725,
+          "p50": 1.1017,
+          "p90": 1.2203,
+          "min": 1.0781,
+          "max": 1.9578
+        },
+        "first_audio_s": {
+          "n": 15,
+          "mean": 1.1726,
+          "p50": 1.1017,
+          "p90": 1.2203,
+          "min": 1.0781,
+          "max": 1.9578
+        },
+        "prebuffer_ready_s": {
+          "n": 15,
+          "mean": 2.0259,
+          "p50": 1.9869,
+          "p90": 2.0554,
+          "min": 1.9198,
+          "max": 2.5561
+        },
+        "total_s": {
+          "n": 15,
+          "mean": 5.2586,
+          "p50": 4.4925,
+          "p90": 8.8744,
+          "min": 2.5162,
+          "max": 9.775
+        },
+        "audio_s": {
+          "n": 15,
+          "mean": 5.7813,
+          "p50": 5.36,
+          "p90": 10.128,
+          "min": 2.32,
+          "max": 10.48
+        },
+        "supply_ratio": {
+          "n": 15,
+          "mean": 1.0881,
+          "p50": 1.068,
+          "p90": 1.2134,
+          "min": 0.912,
+          "max": 1.244
+        },
+        "rtf": {
+          "n": 15,
+          "mean": 0.9287,
+          "p50": 0.936,
+          "p90": 1.069,
+          "min": 0.804,
+          "max": 1.096
+        },
+        "max_chunk_gap_s": {
+          "n": 15,
+          "mean": 1.542,
+          "p50": 1.508,
+          "p90": 1.874,
+          "min": 1.096,
+          "max": 2.029
+        }
+      },
+      "by_label": {
+        "opening": {
+          "chars": 62,
+          "ttfb_s": {
+            "n": 3,
+            "mean": 1.1472,
+            "p50": 1.1228,
+            "p90": 1.2153,
+            "min": 1.0804,
+            "max": 1.2384
+          },
+          "first_audio_s": {
+            "n": 3,
+            "mean": 1.1473,
+            "p50": 1.1228,
+            "p90": 1.2154,
+            "min": 1.0805,
+            "max": 1.2385
+          },
+          "prebuffer_ready_s": {
+            "n": 3,
+            "mean": 1.9589,
+            "p50": 1.9405,
+            "p90": 1.9921,
+            "min": 1.9313,
+            "max": 2.005
+          },
+          "total_s": {
+            "n": 3,
+            "mean": 9.1718,
+            "p50": 8.891,
+            "p90": 9.5982,
+            "min": 8.8495,
+            "max": 9.775
+          },
+          "audio_s": {
+            "n": 3,
+            "mean": 10.24,
+            "p50": 10.16,
+            "p90": 10.416,
+            "min": 10.08,
+            "max": 10.48
+          },
+          "supply_ratio": {
+            "n": 3,
+            "mean": 1.119,
+            "p50": 1.139,
+            "p90": 1.171,
+            "min": 1.039,
+            "max": 1.179
+          }
+        },
+        "answer": {
+          "chars": 33,
+          "ttfb_s": {
+            "n": 3,
+            "mean": 1.0971,
+            "p50": 1.0836,
+            "p90": 1.117,
+            "min": 1.0825,
+            "max": 1.1253
+          },
+          "first_audio_s": {
+            "n": 3,
+            "mean": 1.0972,
+            "p50": 1.0836,
+            "p90": 1.117,
+            "min": 1.0825,
+            "max": 1.1254
+          },
+          "prebuffer_ready_s": {
+            "n": 3,
+            "mean": 1.9944,
+            "p50": 1.9864,
+            "p90": 2.0508,
+            "min": 1.93,
+            "max": 2.0669
+          },
+          "total_s": {
+            "n": 3,
+            "mean": 4.8595,
+            "p50": 4.4303,
+            "p90": 5.4989,
+            "min": 4.3822,
+            "max": 5.766
+          },
+          "audio_s": {
+            "n": 3,
+            "mean": 5.4933,
+            "p50": 5.28,
+            "p90": 5.856,
+            "min": 5.2,
+            "max": 6.0
+          },
+          "supply_ratio": {
+            "n": 3,
+            "mean": 1.14,
+            "p50": 1.187,
+            "p90": 1.191,
+            "min": 1.041,
+            "max": 1.192
+          }
+        },
+        "advance": {
+          "chars": 29,
+          "ttfb_s": {
+            "n": 3,
+            "mean": 1.1003,
+            "p50": 1.0803,
+            "p90": 1.1301,
+            "min": 1.0781,
+            "max": 1.1425
+          },
+          "first_audio_s": {
+            "n": 3,
+            "mean": 1.1004,
+            "p50": 1.0804,
+            "p90": 1.1302,
+            "min": 1.0781,
+            "max": 1.1426
+          },
+          "prebuffer_ready_s": {
+            "n": 3,
+            "mean": 2.0037,
+            "p50": 1.9869,
+            "p90": 2.0279,
+            "min": 1.9859,
+            "max": 2.0382
+          },
+          "total_s": {
+            "n": 3,
+            "mean": 4.9522,
+            "p50": 4.9106,
+            "p90": 5.5826,
+            "min": 4.1955,
+            "max": 5.7506
+          },
+          "audio_s": {
+            "n": 3,
+            "mean": 4.9867,
+            "p50": 4.48,
+            "p90": 5.696,
+            "min": 4.48,
+            "max": 6.0
+          },
+          "supply_ratio": {
+            "n": 3,
+            "mean": 1.0077,
+            "p50": 1.043,
+            "p90": 1.063,
+            "min": 0.912,
+            "max": 1.068
+          }
+        },
+        "time_check": {
+          "chars": 14,
+          "ttfb_s": {
+            "n": 3,
+            "mean": 1.3852,
+            "p50": 1.1017,
+            "p90": 1.7866,
+            "min": 1.0962,
+            "max": 1.9578
+          },
+          "first_audio_s": {
+            "n": 3,
+            "mean": 1.3852,
+            "p50": 1.1017,
+            "p90": 1.7866,
+            "min": 1.0962,
+            "max": 1.9578
+          },
+          "prebuffer_ready_s": {
+            "n": 3,
+            "mean": 2.1635,
+            "p50": 2.0147,
+            "p90": 2.4478,
+            "min": 1.9198,
+            "max": 2.5561
+          },
+          "total_s": {
+            "n": 3,
+            "mean": 2.7698,
+            "p50": 2.6168,
+            "p90": 3.0645,
+            "min": 2.5162,
+            "max": 3.1764
+          },
+          "audio_s": {
+            "n": 3,
+            "mean": 2.64,
+            "p50": 2.56,
+            "p90": 2.944,
+            "min": 2.32,
+            "max": 3.04
+          },
+          "supply_ratio": {
+            "n": 3,
+            "mean": 0.9523,
+            "p50": 0.957,
+            "p90": 0.9738,
+            "min": 0.922,
+            "max": 0.978
+          }
+        },
+        "closing": {
+          "chars": 32,
+          "ttfb_s": {
+            "n": 3,
+            "mean": 1.1328,
+            "p50": 1.104,
+            "p90": 1.1753,
+            "min": 1.1014,
+            "max": 1.1931
+          },
+          "first_audio_s": {
+            "n": 3,
+            "mean": 1.1328,
+            "p50": 1.104,
+            "p90": 1.1753,
+            "min": 1.1014,
+            "max": 1.1931
+          },
+          "prebuffer_ready_s": {
+            "n": 3,
+            "mean": 2.0087,
+            "p50": 2.0324,
+            "p90": 2.0333,
+            "min": 1.9602,
+            "max": 2.0335
+          },
+          "total_s": {
+            "n": 3,
+            "mean": 4.5399,
+            "p50": 4.4925,
+            "p90": 4.6547,
+            "min": 4.4319,
+            "max": 4.6952
+          },
+          "audio_s": {
+            "n": 3,
+            "mean": 5.5467,
+            "p50": 5.44,
+            "p90": 5.76,
+            "min": 5.36,
+            "max": 5.84
+          },
+          "supply_ratio": {
+            "n": 3,
+            "mean": 1.2213,
+            "p50": 1.227,
+            "p90": 1.2406,
+            "min": 1.193,
+            "max": 1.244
+          }
+        }
+      },
+      "per_call": [
+        {
+          "text": "各位好，我是本次会议的 AI 主持鲲语。今天有3项议程：项目进展、联调风险、行动确认。现在开始第一项：项目进展，预计1分钟。",
+          "chars": 62,
+          "ttfb_s": 1.1228,
+          "first_audio_s": 1.1228,
+          "prebuffer_ready_s": 1.9313,
+          "prebuffer_sec": 1.92,
+          "total_s": 8.891,
+          "audio_s": 10.48,
+          "supply_ratio": 1.179,
+          "rtf": 0.848,
+          "chunks": 8,
+          "max_chunk_gap_s": 1.628,
+          "rate": 24000,
+          "channels": 1,
+          "label": "opening",
+          "rep": 0
+        },
+        {
+          "text": "各位好，我是本次会议的 AI 主持鲲语。今天有3项议程：项目进展、联调风险、行动确认。现在开始第一项：项目进展，预计1分钟。",
+          "chars": 62,
+          "ttfb_s": 1.0804,
+          "first_audio_s": 1.0805,
+          "prebuffer_ready_s": 1.9405,
+          "prebuffer_sec": 1.92,
+          "total_s": 9.775,
+          "audio_s": 10.16,
+          "supply_ratio": 1.039,
+          "rtf": 0.962,
+          "chunks": 8,
+          "max_chunk_gap_s": 1.748,
+          "rate": 24000,
+          "channels": 1,
+          "label": "opening",
+          "rep": 1
+        },
+        {
+          "text": "各位好，我是本次会议的 AI 主持鲲语。今天有3项议程：项目进展、联调风险、行动确认。现在开始第一项：项目进展，预计1分钟。",
+          "chars": 62,
+          "ttfb_s": 1.2384,
+          "first_audio_s": 1.2385,
+          "prebuffer_ready_s": 2.005,
+          "prebuffer_sec": 1.92,
+          "total_s": 8.8495,
+          "audio_s": 10.08,
+          "supply_ratio": 1.139,
+          "rtf": 0.878,
+          "chunks": 8,
+          "max_chunk_gap_s": 1.707,
+          "rate": 24000,
+          "channels": 1,
+          "label": "opening",
+          "rep": 2
+        },
+        {
+          "text": "今天依次讨论项目进展、联调风险、行动确认。现在是第1项，项目进展。",
+          "chars": 33,
+          "ttfb_s": 1.0836,
+          "first_audio_s": 1.0836,
+          "prebuffer_ready_s": 2.0669,
+          "prebuffer_sec": 1.92,
+          "total_s": 4.3822,
+          "audio_s": 5.2,
+          "supply_ratio": 1.187,
+          "rtf": 0.843,
+          "chunks": 5,
+          "max_chunk_gap_s": 1.443,
+          "rate": 24000,
+          "channels": 1,
+          "label": "answer",
+          "rep": 0
+        },
+        {
+          "text": "今天依次讨论项目进展、联调风险、行动确认。现在是第1项，项目进展。",
+          "chars": 33,
+          "ttfb_s": 1.0825,
+          "first_audio_s": 1.0825,
+          "prebuffer_ready_s": 1.9864,
+          "prebuffer_sec": 1.92,
+          "total_s": 5.766,
+          "audio_s": 6.0,
+          "supply_ratio": 1.041,
+          "rtf": 0.961,
+          "chunks": 6,
+          "max_chunk_gap_s": 1.453,
+          "rate": 24000,
+          "channels": 1,
+          "label": "answer",
+          "rep": 1
+        },
+        {
+          "text": "今天依次讨论项目进展、联调风险、行动确认。现在是第1项，项目进展。",
+          "chars": 33,
+          "ttfb_s": 1.1253,
+          "first_audio_s": 1.1254,
+          "prebuffer_ready_s": 1.93,
+          "prebuffer_sec": 1.92,
+          "total_s": 4.4303,
+          "audio_s": 5.28,
+          "supply_ratio": 1.192,
+          "rtf": 0.839,
+          "chunks": 5,
+          "max_chunk_gap_s": 1.631,
+          "rate": 24000,
+          "channels": 1,
+          "label": "answer",
+          "rep": 2
+        },
+        {
+          "text": "项目进展先到这里。接下来进入第2项：联调风险，预计1分钟。",
+          "chars": 29,
+          "ttfb_s": 1.0781,
+          "first_audio_s": 1.0781,
+          "prebuffer_ready_s": 1.9869,
+          "prebuffer_sec": 1.92,
+          "total_s": 4.1955,
+          "audio_s": 4.48,
+          "supply_ratio": 1.068,
+          "rtf": 0.936,
+          "chunks": 5,
+          "max_chunk_gap_s": 1.363,
+          "rate": 24000,
+          "channels": 1,
+          "label": "advance",
+          "rep": 0
+        },
+        {
+          "text": "项目进展先到这里。接下来进入第2项：联调风险，预计1分钟。",
+          "chars": 29,
+          "ttfb_s": 1.0803,
+          "first_audio_s": 1.0804,
+          "prebuffer_ready_s": 1.9859,
+          "prebuffer_sec": 1.92,
+          "total_s": 5.7506,
+          "audio_s": 6.0,
+          "supply_ratio": 1.043,
+          "rtf": 0.958,
+          "chunks": 6,
+          "max_chunk_gap_s": 1.456,
+          "rate": 24000,
+          "channels": 1,
+          "label": "advance",
+          "rep": 1
+        },
+        {
+          "text": "项目进展先到这里。接下来进入第2项：联调风险，预计1分钟。",
+          "chars": 29,
+          "ttfb_s": 1.1425,
+          "first_audio_s": 1.1426,
+          "prebuffer_ready_s": 2.0382,
+          "prebuffer_sec": 1.92,
+          "total_s": 4.9106,
+          "audio_s": 4.48,
+          "supply_ratio": 0.912,
+          "rtf": 1.096,
+          "chunks": 5,
+          "max_chunk_gap_s": 2.029,
+          "rate": 24000,
+          "channels": 1,
+          "label": "advance",
+          "rep": 2
+        },
+        {
+          "text": "本项刚开始，预计需要1分钟。",
+          "chars": 14,
+          "ttfb_s": 1.9578,
+          "first_audio_s": 1.9578,
+          "prebuffer_ready_s": 2.5561,
+          "prebuffer_sec": 1.92,
+          "total_s": 3.1764,
+          "audio_s": 3.04,
+          "supply_ratio": 0.957,
+          "rtf": 1.045,
+          "chunks": 4,
+          "max_chunk_gap_s": 1.958,
+          "rate": 24000,
+          "channels": 1,
+          "label": "time_check",
+          "rep": 0
+        },
+        {
+          "text": "本项刚开始，预计需要1分钟。",
+          "chars": 14,
+          "ttfb_s": 1.0962,
+          "first_audio_s": 1.0962,
+          "prebuffer_ready_s": 1.9198,
+          "prebuffer_sec": 1.92,
+          "total_s": 2.5162,
+          "audio_s": 2.32,
+          "supply_ratio": 0.922,
+          "rtf": 1.085,
+          "chunks": 4,
+          "max_chunk_gap_s": 1.096,
+          "rate": 24000,
+          "channels": 1,
+          "label": "time_check",
+          "rep": 1
+        },
+        {
+          "text": "本项刚开始，预计需要1分钟。",
+          "chars": 14,
+          "ttfb_s": 1.1017,
+          "first_audio_s": 1.1017,
+          "prebuffer_ready_s": 2.0147,
+          "prebuffer_sec": 1.92,
+          "total_s": 2.6168,
+          "audio_s": 2.56,
+          "supply_ratio": 0.978,
+          "rtf": 1.022,
+          "chunks": 4,
+          "max_chunk_gap_s": 1.102,
+          "rate": 24000,
+          "channels": 1,
+          "label": "time_check",
+          "rep": 2
+        },
+        {
+          "text": "今天的会议到这里，我是鲲语，已经把结论和待办整理到纪要里。散会。",
+          "chars": 32,
+          "ttfb_s": 1.1014,
+          "first_audio_s": 1.1014,
+          "prebuffer_ready_s": 1.9602,
+          "prebuffer_sec": 1.92,
+          "total_s": 4.4319,
+          "audio_s": 5.44,
+          "supply_ratio": 1.227,
+          "rtf": 0.815,
+          "chunks": 5,
+          "max_chunk_gap_s": 1.533,
+          "rate": 24000,
+          "channels": 1,
+          "label": "closing",
+          "rep": 0
+        },
+        {
+          "text": "今天的会议到这里，我是鲲语，已经把结论和待办整理到纪要里。散会。",
+          "chars": 32,
+          "ttfb_s": 1.104,
+          "first_audio_s": 1.104,
+          "prebuffer_ready_s": 2.0335,
+          "prebuffer_sec": 1.92,
+          "total_s": 4.6952,
+          "audio_s": 5.84,
+          "supply_ratio": 1.244,
+          "rtf": 0.804,
+          "chunks": 5,
+          "max_chunk_gap_s": 1.475,
+          "rate": 24000,
+          "channels": 1,
+          "label": "closing",
+          "rep": 1
+        },
+        {
+          "text": "今天的会议到这里，我是鲲语，已经把结论和待办整理到纪要里。散会。",
+          "chars": 32,
+          "ttfb_s": 1.1931,
+          "first_audio_s": 1.1931,
+          "prebuffer_ready_s": 2.0324,
+          "prebuffer_sec": 1.92,
+          "total_s": 4.4925,
+          "audio_s": 5.36,
+          "supply_ratio": 1.193,
+          "rtf": 0.838,
+          "chunks": 5,
+          "max_chunk_gap_s": 1.508,
+          "rate": 24000,
+          "channels": 1,
+          "label": "closing",
+          "rep": 2
+        }
+      ]
+    },
+    "tts_roundtrip": {
+      "cer": 0.0357,
+      "cer_semantic": 0.0,
+      "n": 2,
+      "per_rep": [
+        {
+          "rep": 0,
+          "hyp": "今天依次讨论项目进展、联调风险行动确认。现在是第一项项目进展。",
+          "cer": 0.0357,
+          "cer_semantic": 0.0,
+          "edit_distance": 1,
+          "ref_chars": 28,
+          "latency_s": 0.1306
+        },
+        {
+          "rep": 1,
+          "hyp": "今天依次讨论项目进展、联调风险行动确认。现在是第一项项目进展。",
+          "cer": 0.0357,
+          "cer_semantic": 0.0,
+          "edit_distance": 1,
+          "ref_chars": 28,
+          "latency_s": 0.1297
+        }
+      ],
+      "ref": "今天依次讨论项目进展、联调风险、行动确认。现在是第1项，项目进展。",
+      "audio_s": 5.2
+    },
+    "llm": {
+      "endpoint": "http://127.0.0.1:18010/v1/chat/completions",
+      "model": "qwen4-35b",
+      "model_health": {
+        "status": 200,
+        "body": {
+          "object": "list",
+          "data": [
+            {
+              "id": "qwen4-35b",
+              "object": "model",
+              "created": 1796573866,
+              "owned_by": "vllm",
+              "root": "/models/Qwen4-35B-A3B-w4a8",
+              "parent": null,
+              "max_model_len": 131072,
+              "permission": [
+                {
+                  "id": "modelperm-a3592522309db3ac",
+                  "object": "model_permission",
+                  "created": 1796573866,
+                  "allow_create_engine": false,
+                  "allow_sampling": true,
+                  "allow_logprobs": true,
+                  "allow_search_indices": false,
+                  "allow_view": true,
+                  "allow_fine_tuning": false,
+                  "organization": "*",
+                  "group": null,
+                  "is_blocking": false
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "system_prompt": "你是会议 AI 主持鲲语。只输出一句不超过30字的中文口语回答，只给结论；禁止markdown、分点、编号、括号和推理。优先依据记录；记录没有的，先说“记录里未提及”，再说“这是常识判断”。不要编造具体事实或数字。",
+      "context": "- 后端接口已经完成了80%，剩下的是权限和审计。\n- 下一项的预算谁负责？\n- 主持人请介绍一下今天的议程。\n- 我补充一个风险。\n- 我说完了。\n- 下一项吧。\n- 主持人还剩几分钟。\n- 主持人，请问联调验收定在周几？\n- 我们确认由张伟跟进权限，周三完成验收。\n- 好，散会吧。",
+      "aggregate": {
+        "ttft_s": {
+          "n": 6,
+          "mean": 0.2117,
+          "p50": 0.2117,
+          "p90": 0.2126,
+          "min": 0.2107,
+          "max": 0.213
+        },
+        "total_s": {
+          "n": 6,
+          "mean": 0.3813,
+          "p50": 0.3974,
+          "p90": 0.4216,
+          "min": 0.3247,
+          "max": 0.4218
+        },
+        "completion_tokens": {
+          "n": 6,
+          "mean": 14.0,
+          "p50": 14.0,
+          "p90": 19.0,
+          "min": 9.0,
+          "max": 19.0
+        },
+        "tokens_per_s": {
+          "n": 6,
+          "mean": 35.9967,
+          "p50": 35.225,
+          "p90": 45.065,
+          "min": 27.68,
+          "max": 45.08
+        }
+      },
+      "per_call": [
+        {
+          "question": "主持人请介绍一下今天的议程。",
+          "max_tokens": 64,
+          "ttft_s": 0.2107,
+          "total_s": 0.3964,
+          "chars": 23,
+          "completion_tokens": 14,
+          "tokens_per_s": 35.32,
+          "text": "记录里未提及具体议程内容，建议回顾会议开头确认",
+          "usage": {
+            "prompt_tokens": 206,
+            "total_tokens": 220,
+            "completion_tokens": 14,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0
+            }
+          },
+          "label": "agenda",
+          "rep": 0
+        },
+        {
+          "question": "主持人请介绍一下今天的议程。",
+          "max_tokens": 64,
+          "ttft_s": 0.213,
+          "total_s": 0.3985,
+          "chars": 23,
+          "completion_tokens": 14,
+          "tokens_per_s": 35.13,
+          "text": "记录里未提及具体议程内容，建议回顾会议开头确认",
+          "usage": {
+            "prompt_tokens": 206,
+            "total_tokens": 220,
+            "completion_tokens": 14,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0
+            }
+          },
+          "label": "agenda",
+          "rep": 1
+        },
+        {
+          "question": "主持人，请问联调验收定在周几？",
+          "max_tokens": 64,
+          "ttft_s": 0.2111,
+          "total_s": 0.3247,
+          "chars": 12,
+          "completion_tokens": 9,
+          "tokens_per_s": 27.72,
+          "text": "会议确认联调验收定在周三",
+          "usage": {
+            "prompt_tokens": 211,
+            "total_tokens": 220,
+            "completion_tokens": 9,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0
+            }
+          },
+          "label": "citation",
+          "rep": 0
+        },
+        {
+          "question": "主持人，请问联调验收定在周几？",
+          "max_tokens": 64,
+          "ttft_s": 0.2117,
+          "total_s": 0.3252,
+          "chars": 12,
+          "completion_tokens": 9,
+          "tokens_per_s": 27.68,
+          "text": "会议确认联调验收定在周三",
+          "usage": {
+            "prompt_tokens": 211,
+            "total_tokens": 220,
+            "completion_tokens": 9,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0
+            }
+          },
+          "label": "citation",
+          "rep": 1
+        },
+        {
+          "question": "目前最大的风险你怎么看？",
+          "max_tokens": 64,
+          "ttft_s": 0.2121,
+          "total_s": 0.4218,
+          "chars": 30,
+          "completion_tokens": 19,
+          "tokens_per_s": 45.05,
+          "text": "记录里有人提到要补充一个风险，但具体风险内容未提及，无法判断",
+          "usage": {
+            "prompt_tokens": 206,
+            "total_tokens": 225,
+            "completion_tokens": 19,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0
+            }
+          },
+          "label": "risk",
+          "rep": 0
+        },
+        {
+          "question": "目前最大的风险你怎么看？",
+          "max_tokens": 64,
+          "ttft_s": 0.2117,
+          "total_s": 0.4214,
+          "chars": 30,
+          "completion_tokens": 19,
+          "tokens_per_s": 45.08,
+          "text": "记录里有人提到要补充一个风险，但具体风险内容未提及，无法判断",
+          "usage": {
+            "prompt_tokens": 206,
+            "total_tokens": 225,
+            "completion_tokens": 19,
+            "completion_tokens_details": {
+              "reasoning_tokens": 0
+            }
+          },
+          "label": "risk",
+          "rep": 1
+        }
+      ]
+    },
+    "llm_minutes_probe": {
+      "reps": 2,
+      "valid": 2,
+      "json_validity": 1.0,
+      "schema_validity": 1.0,
+      "keyword_rate": 1.0,
+      "owner_rate": 1.0,
+      "due_rate": 1.0,
+      "finish_reasons": [
+        "stop",
+        "stop"
+      ],
+      "length_count": 0,
+      "max_chars": 711,
+      "case_ids": [
+        "minutes_a",
+        "minutes_b"
+      ],
+      "per_rep": [
+        {
+          "rep": 0,
+          "case_id": "minutes_a",
+          "ok": true,
+          "json_ok": true,
+          "schema_ok": true,
+          "finish_reason": "stop",
+          "text": "{\"items\":[{\"type\":\"decision\",\"text\":\"确认由张伟跟进权限\",\"owner\":\"张伟\",\"due\":null,\"evidence\":[{\"turn_id\":3,\"quote\":\"我们确认由张伟跟进权限\"}]},{\"type\":\"decision\",\"text\":\"确认周三完成验收\",\"owner\":null,\"due\":\"周三\",\"evidence\":[{\"turn_id\":3,\"quote\":\"周三完成验收\"}]},{\"type\":\"open_question\",\"text\":\"下一项的预算谁负责尚未确定\",\"owner\":null,\"due\":null,\"evidence\":[{\"turn_id\":2,\"quote\":\"下一项的预算谁负责？\"}]},{\"type\":\"risk\",\"text\":\"审计材料可能来不及准备\",\"owner\":null,\"due\":null,\"evidence\":[{\"turn_id\":4,\"quote\":\"我担心审计材料可能来不及准备\"}]},{\"type\":\"issue\",\"text\":\"数据库迁移上周报错了两次，已修复\",\"owner\":null,\"due\":null,\"evidence\":[{\"turn_id\":5,\"quote\":\"数据库迁移上周报错了两次，已经修复\"}]},{\"type\":\"issue\",\"text\":\"预算上限定在一百二十万，超过要重新报批\",\"owner\":null,\"due\":null,\"evidence\":[{\"turn_id\":6,\"quote\":\"预算上限定在一百二十万，超过要重新报批\"}]}]}",
+          "chars": 711,
+          "kw_rate": 1.0,
+          "owner_hit": true,
+          "due_hit": true,
+          "schema": {
+            "json_ok": true,
+            "schema_ok": true,
+            "items_count": 6,
+            "bad_type": 0,
+            "bad_text": 0,
+            "bad_owner_due": 0,
+            "missing_evidence": 0,
+            "bad_turn_id": 0,
+            "bad_quote": 0,
+            "over_item_limit": false,
+            "errors": [],
+            "items_text": "确认由张伟跟进权限 张伟\n确认周三完成验收 周三\n下一项的预算谁负责尚未确定\n审计材料可能来不及准备\n数据库迁移上周报错了两次，已修复\n预算上限定在一百二十万，超过要重新报批\n"
+          },
+          "total_s": 2.709
+        },
+        {
+          "rep": 1,
+          "case_id": "minutes_b",
+          "ok": true,
+          "json_ok": true,
+          "schema_ok": true,
+          "finish_reason": "stop",
+          "text": "{\"items\":[{\"type\":\"open_question\",\"text\":\"联调环境还没搭好，谁负责？\",\"owner\":null,\"due\":null,\"evidence\":[{\"turn_id\":11,\"quote\":\"联调环境还没搭好，谁负责？\"}]},{\"type\":\"decision\",\"text\":\"联调环境由王芳负责，明天下午搭好。\",\"owner\":\"王芳\",\"due\":\"明天下午\",\"evidence\":[{\"turn_id\":12,\"quote\":\"联调环境由王芳负责，明天下午搭好。\"}]},{\"type\":\"risk\",\"text\":\"如果接口不稳定，验收可能要延期。\",\"owner\":null,\"due\":null,\"evidence\":[{\"turn_id\":13,\"quote\":\"如果接口不稳定，验收可能要延期。\"}]},{\"type\":\"decision\",\"text\":\"决定先冻结接口，下周一再联调。\",\"owner\":null,\"due\":\"下周一\",\"evidence\":[{\"turn_id\":14,\"quote\":\"我们决定先冻结接口，下周一再联调。\"}]},{\"type\":\"issue\",\"text\":\"日志采集模块昨天挂了，原因还在查。\",\"owner\":null,\"due\":null,\"evidence\":[{\"turn_id\":15,\"quote\":\"日志采集模块昨天挂了，原因还在查。\"}]}]}",
+          "chars": 635,
+          "kw_rate": 1.0,
+          "owner_hit": true,
+          "due_hit": true,
+          "schema": {
+            "json_ok": true,
+            "schema_ok": true,
+            "items_count": 5,
+            "bad_type": 0,
+            "bad_text": 0,
+            "bad_owner_due": 0,
+            "missing_evidence": 0,
+            "bad_turn_id": 0,
+            "bad_quote": 0,
+            "over_item_limit": false,
+            "errors": [],
+            "items_text": "联调环境还没搭好，谁负责？\n联调环境由王芳负责，明天下午搭好。 王芳 明天下午\n如果接口不稳定，验收可能要延期。\n决定先冻结接口，下周一再联调。 下周一\n日志采集模块昨天挂了，原因还在查。\n"
+          },
+          "total_s": 2.5662
+        }
+      ]
+    },
+    "render": {
+      "endpoint": "http://127.0.0.1:18830/render",
+      "model_health": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "avatar_id": "wave_stage_man",
+          "load_sec": 8.62,
+          "frames": 286,
+          "fps": 25,
+          "api": 2,
+          "caps": [
+            "start_frame",
+            "audio_offset_ms"
+          ]
+        }
+      },
+      "input_wav": "meeting_host/gates/20261206_161702/render_input_16k.wav",
+      "input_audio_s": 4.0,
+      "aggregate": {
+        "latency_s": {
+          "n": 3,
+          "mean": 1.8973,
+          "p50": 1.8946,
+          "p90": 1.925,
+          "min": 1.8646,
+          "max": 1.9326
+        },
+        "rtf": {
+          "n": 3,
+          "mean": 0.4743,
+          "p50": 0.474,
+          "p90": 0.4812,
+          "min": 0.466,
+          "max": 0.483
+        }
+      },
+      "per_call": [
+        {
+          "bytes": 479657,
+          "latency_s": 1.8946,
+          "width": 1920,
+          "height": 1080,
+          "fps": 25.0,
+          "frames": 100,
+          "video_s": 4.0,
+          "container": "mov,mp4,m4a,3gp,3g2,mj2",
+          "input_audio_s": 4.0,
+          "rtf": 0.474
+        },
+        {
+          "bytes": 479657,
+          "latency_s": 1.9326,
+          "width": 1920,
+          "height": 1080,
+          "fps": 25.0,
+          "frames": 100,
+          "video_s": 4.0,
+          "container": "mov,mp4,m4a,3gp,3g2,mj2",
+          "input_audio_s": 4.0,
+          "rtf": 0.483
+        },
+        {
+          "bytes": 479657,
+          "latency_s": 1.8646,
+          "width": 1920,
+          "height": 1080,
+          "fps": 25.0,
+          "frames": 100,
+          "video_s": 4.0,
+          "container": "mov,mp4,m4a,3gp,3g2,mj2",
+          "input_audio_s": 4.0,
+          "rtf": 0.466
+        }
+      ]
+    },
+    "e2e": {
+      "run_s": 189.17,
+      "wav_s": 166.418,
+      "sessionid": "eea8eb9d-dc57-4b29-bd98-a99ea03aa9c2",
+      "feed_start_epoch": 1796573975.007,
+      "wav_start_epoch": 1796573986.2931316,
+      "record_start_epoch": 1796573975.235,
+      "transcript_count": 15,
+      "host_log_count": 9,
+      "host_actions": [
+        {
+          "kind": "opening",
+          "text": "各位好，我是本次会议的 AI 主持鲲语。今天有3项议程：项目进展、联调风险、行动确认。现在开始第一项"
+        },
+        {
+          "kind": "answer",
+          "text": "今天依次讨论项目进展、联调风险、行动确认。现在是第1项，项目进展。"
+        },
+        {
+          "kind": "prompt",
+          "text": "谢谢。关于项目进展，哪位还有补充？"
+        },
+        {
+          "kind": "advance",
+          "text": "项目进展先到这里。接下来进入第2项：联调风险，预计1分钟。"
+        },
+        {
+          "kind": "time_check",
+          "text": "本项刚开始，预计需要1分钟。"
+        },
+        {
+          "kind": "answer",
+          "text": "联调验收定在周三。"
+        },
+        {
+          "kind": "advance",
+          "text": "联调风险先到这里。接下来进入第3项：行动确认，预计1分钟。"
+        },
+        {
+          "kind": "answer",
+          "text": "今天依次讨论项目进展、联调风险、行动确认。现在是第3项，行动确认。"
+        },
+        {
+          "kind": "closing",
+          "text": "今天的会议到这里，我是鲲语，已经把结论和待办整理到纪要里。散会。"
+        }
+      ],
+      "minutes_path": "/tmp/kunyu-e2e/minutes/20261206-161935-047071.md",
+      "asr": {
+        "matched_segments": 14,
+        "cer": 0.0368,
+        "final_latency_s": {
+          "n": 14,
+          "mean": -0.1687,
+          "p50": -0.173,
+          "p90": 0.086,
+          "min": -0.571,
+          "max": 0.125
+        },
+        "per_segment": [
+          {
+            "index": 0,
+            "ref": "后端接口已经完成了百分之八十，剩下的是权限和审计。",
+            "hyp": "后端接口已经完成了80%，剩下的是权限和审计。",
+            "similarity": 0.783,
+            "latency_s": 0.043,
+            "cer": 0.217
+          },
+          {
+            "index": 1,
+            "ref": "下一项的预算谁负责？我们先不要散会。",
+            "hyp": "下一项的预算谁负责？我们先不要散会。",
+            "similarity": 1.0,
+            "latency_s": -0.397,
+            "cer": 0.0
+          },
+          {
+            "index": 2,
+            "ref": "主持人，请介绍一下今天的议程。",
+            "hyp": "主持人请介绍一下今天的议程。",
+            "similarity": 1.0,
+            "latency_s": 0.095,
+            "cer": 0.0
+          },
+          {
+            "index": 3,
+            "ref": "嗯，对。",
+            "hyp": "嗯，对。",
+            "similarity": 1.0,
+            "latency_s": -0.397,
+            "cer": 0.0
+          },
+          {
+            "index": 4,
+            "ref": "我补充一个风险。",
+            "hyp": "我补充一个风险。",
+            "similarity": 1.0,
+            "latency_s": 0.061,
+            "cer": 0.0
+          },
+          {
+            "index": 5,
+            "ref": "我说完了。",
+            "hyp": "我说完了。",
+            "similarity": 1.0,
+            "latency_s": -0.435,
+            "cer": 0.0
+          },
+          {
+            "index": 6,
+            "ref": "下一项吧。",
+            "hyp": "下一项吧。",
+            "similarity": 1.0,
+            "latency_s": -0.071,
+            "cer": 0.0
+          },
+          {
+            "index": 7,
+            "ref": "主持人，还剩几分钟？",
+            "hyp": "主持人还剩几分钟。",
+            "similarity": 1.0,
+            "latency_s": -0.275,
+            "cer": 0.0
+          },
+          {
+            "index": 8,
+            "ref": "主持人，请问联调验收定在周几？",
+            "hyp": "主持人，请问联调验收定在周几？",
+            "similarity": 1.0,
+            "latency_s": 0.125,
+            "cer": 0.0
+          },
+          {
+            "index": 9,
+            "ref": "下一项吧。",
+            "hyp": "下一项吧。",
+            "similarity": 1.0,
+            "latency_s": -0.571,
+            "cer": 0.0
+          },
+          {
+            "index": 10,
+            "ref": "我们确认由张伟跟进权限，周三完成验收。",
+            "hyp": "我们确认由张伟跟进权限，周三完成验收。",
+            "similarity": 1.0,
+            "latency_s": 0.045,
+            "cer": 0.0
+          },
+          {
+            "index": 11,
+            "ref": "主持人，请介绍一下今天的议程。",
+            "hyp": "主持人请介绍一下今天的议程。",
+            "similarity": 1.0,
+            "latency_s": -0.339,
+            "cer": 0.0
+          },
+          {
+            "index": 12,
+            "ref": "停一下，我先说个事。",
+            "hyp": "停一下，我先说个事。",
+            "similarity": 1.0,
+            "latency_s": 0.065,
+            "cer": 0.0
+          },
+          {
+            "index": 13,
+            "ref": "好，散会吧。",
+            "hyp": "好，散会吧。",
+            "similarity": 1.0,
+            "latency_s": -0.311,
+            "cer": 0.0
+          }
+        ],
+        "server_infer_s": {
+          "n": 15,
+          "mean": 0.0763,
+          "p50": 0.072,
+          "p90": 0.1088,
+          "min": 0.053,
+          "max": 0.133
+        }
+      },
+      "host_decision": {
+        "decision_s": {
+          "n": 8,
+          "mean": 0.15,
+          "p50": 0.1,
+          "p90": 0.26,
+          "min": 0.0,
+          "max": 0.4
+        },
+        "per_action": [
+          {
+            "kind": "answer",
+            "text": "今天依次讨论项目进展、联调风险、行动确认。现在是第1项，项目进展。",
+            "transcript": "主持人请介绍一下今天的议程。",
+            "decision_s": 0.1
+          },
+          {
+            "kind": "prompt",
+            "text": "谢谢。关于项目进展，哪位还有补充？",
+            "transcript": "我说完了。",
+            "decision_s": 0.1
+          },
+          {
+            "kind": "advance",
+            "text": "项目进展先到这里。接下来进入第2项：联调风险，预计1分钟。",
+            "transcript": "下一项吧。",
+            "decision_s": 0.2
+          },
+          {
+            "kind": "time_check",
+            "text": "本项刚开始，预计需要1分钟。",
+            "transcript": "主持人还剩几分钟。",
+            "decision_s": 0.1
+          },
+          {
+            "kind": "answer",
+            "text": "联调验收定在周三。",
+            "transcript": "主持人，请问联调验收定在周几？",
+            "decision_s": 0.4
+          },
+          {
+            "kind": "advance",
+            "text": "联调风险先到这里。接下来进入第3项：行动确认，预计1分钟。",
+            "transcript": "下一项吧。",
+            "decision_s": 0.2
+          },
+          {
+            "kind": "answer",
+            "text": "今天依次讨论项目进展、联调风险、行动确认。现在是第3项，行动确认。",
+            "transcript": "主持人请介绍一下今天的议程。",
+            "decision_s": 0.1
+          },
+          {
+            "kind": "closing",
+            "text": "今天的会议到这里，我是鲲语，已经把结论和待办整理到纪要里。散会。",
+            "transcript": "好，散会吧。",
+            "decision_s": 0.0
+          }
+        ]
+      },
+      "host_audio": {
+        "opening_first_audio": {
+          "first_audio_s": 0.228,
+          "rms": 0.0555
+        },
+        "first_audio_after_action_s": {
+          "n": 9,
+          "mean": 0.1794,
+          "p50": 0.135,
+          "p90": 0.635,
+          "min": -0.265,
+          "max": 0.635
+        },
+        "per_action": [
+          {
+            "kind": "opening",
+            "first_audio_s": 0.135,
+            "rms": 0.0555
+          },
+          {
+            "kind": "answer",
+            "first_audio_s": 0.235,
+            "rms": 0.0917
+          },
+          {
+            "kind": "prompt",
+            "first_audio_s": 0.635,
+            "rms": 0.0821
+          },
+          {
+            "kind": "advance",
+            "first_audio_s": 0.635,
+            "rms": 0.0593
+          },
+          {
+            "kind": "time_check",
+            "first_audio_s": 0.035,
+            "rms": 0.0716
+          },
+          {
+            "kind": "answer",
+            "first_audio_s": -0.265,
+            "rms": 0.0742
+          },
+          {
+            "kind": "advance",
+            "first_audio_s": -0.265,
+            "rms": 0.0627
+          },
+          {
+            "kind": "answer",
+            "first_audio_s": 0.635,
+            "rms": 0.0805
+          },
+          {
+            "kind": "closing",
+            "first_audio_s": -0.165,
+            "rms": 0.1011
+          }
+        ]
+      },
+      "response": {
+        "final_to_first_audio_s": {
+          "n": 8,
+          "mean": 0.335,
+          "p50": 0.235,
+          "p90": 0.765,
+          "min": -0.165,
+          "max": 0.835
+        },
+        "per_action": [
+          {
+            "kind": "answer",
+            "transcript": "主持人请介绍一下今天的议程。",
+            "final_to_first_audio_s": 0.335
+          },
+          {
+            "kind": "prompt",
+            "transcript": "我说完了。",
+            "final_to_first_audio_s": 0.735
+          },
+          {
+            "kind": "advance",
+            "transcript": "下一项吧。",
+            "final_to_first_audio_s": 0.835
+          },
+          {
+            "kind": "time_check",
+            "transcript": "主持人还剩几分钟。",
+            "final_to_first_audio_s": 0.135
+          },
+          {
+            "kind": "answer",
+            "transcript": "主持人，请问联调验收定在周几？",
+            "final_to_first_audio_s": 0.135
+          },
+          {
+            "kind": "advance",
+            "transcript": "下一项吧。",
+            "final_to_first_audio_s": -0.065
+          },
+          {
+            "kind": "answer",
+            "transcript": "主持人请介绍一下今天的议程。",
+            "final_to_first_audio_s": 0.735
+          },
+          {
+            "kind": "closing",
+            "transcript": "好，散会吧。",
+            "final_to_first_audio_s": -0.165
+          }
+        ]
+      },
+      "host_speech": {
+        "per_line": [],
+        "say_to_tts_first_s": {
+          "n": 0
+        },
+        "say_to_audio_s": {
+          "n": 0
+        },
+        "final_to_audio_s": {
+          "n": 7,
+          "mean": 0.1627,
+          "p50": 0.147,
+          "p90": 0.2614,
+          "min": 0.069,
+          "max": 0.424
+        },
+        "opening": null,
+        "opening_from_feed_s": 0.25
+      },
+      "pcm_audio": {
+        "clock": "receiver_monotonic_ns",
+        "opening_from_feed_s": {
+          "first_audio_s": 0.25
+        },
+        "final_to_audio_s": {
+          "n": 7,
+          "mean": 0.1627,
+          "p50": 0.147,
+          "p90": 0.2614,
+          "min": 0.069,
+          "max": 0.424
+        },
+        "per_action": [
+          {
+            "kind": "answer",
+            "final_to_audio_s": 0.089,
+            "speech_start_to_audio_s": 0.001,
+            "transcript": "主持人请介绍一下今天的议程。"
+          },
+          {
+            "kind": "prompt",
+            "final_to_audio_s": 0.147,
+            "speech_start_to_audio_s": 0.001,
+            "transcript": "我说完了。"
+          },
+          {
+            "kind": "advance",
+            "final_to_audio_s": 0.153,
+            "speech_start_to_audio_s": 0.001,
+            "transcript": "下一项吧。"
+          },
+          {
+            "kind": "time_check",
+            "final_to_audio_s": 0.069,
+            "speech_start_to_audio_s": 0.001,
+            "transcript": "主持人还剩几分钟。"
+          },
+          {
+            "kind": "answer",
+            "final_to_audio_s": 0.424,
+            "speech_start_to_audio_s": 0.001,
+            "transcript": "主持人，请问联调验收定在周几？"
+          },
+          {
+            "kind": "advance",
+            "final_to_audio_s": 0.152,
+            "speech_start_to_audio_s": 0.001,
+            "transcript": "下一项吧。"
+          },
+          {
+            "kind": "answer",
+            "final_to_audio_s": 0.105,
+            "speech_start_to_audio_s": 0.013,
+            "transcript": "主持人请介绍一下今天的议程。"
+          }
+        ]
+      },
+      "server_tts": {
+        "first_chunk_s": {
+          "n": 0
+        },
+        "first_sound_s": {
+          "n": 0
+        },
+        "wall_s": {
+          "n": 0
+        },
+        "audio_s": {
+          "n": 0
+        },
+        "supply_ratio": {
+          "n": 0
+        }
+      },
+      "server_render": {
+        "chunk_render_s": {
+          "n": 0
+        },
+        "chunks": 0
+      },
+      "server_events": {
+        "tts_done": 0,
+        "render_chunks": 0,
+        "asr_infers": 15
+      },
+      "artifact_dir": "meeting_host/gates/20261206_161702/e2e"
+    }
+  },
+  "external_evidence": {
+    "sources": {
+      "quality_thresholds": "optimization/quality/thresholds.json",
+      "tts_roundtrip_baseline": "optimization/quality/results/tts_bench_prod.json",
+      "llm_minutes_baseline": "optimization/llm/results/prod_qwen35b.json"
+    },
+    "warnings": [
+      "quality thresholds are PROPOSED (not product-approved); gate uses them as proposed acceptance limits",
+      "voice_change thresholds are PROPOSED; the matcha_zh_baker old-voice similarity waiver is a product decision recorded in optimization/voice_ab/voice_ab_signoff.json"
+    ],
+    "values": {
+      "quality_threshold_status": "PROPOSED — draft acceptance thresholds, NOT yet approved by the product owner. Derived on 2026-12-04 from existing artifacts (paired v_*/w_* MuseTalk-vs-Wav2Lip clips, production TTS bench, ASR 18800 baseline) and will be recalibrated once paired production-avatar candidates exist.",
+      "voice_change_threshold_status": "PROPOSED — product decision pending. These are not approved acceptance values. The gate hard-caps every value in code (scripts/optimization_gate.py VOICE_CHANGE_CEILINGS); editing this file to a looser value fails tts.voice_ab_thresholds instead of weakening the gate.",
+      "tts_roundtrip_semantic_cer": 0.003,
+      "llm_minutes_baseline": {
+        "n": 39,
+        "json_valid_rate": 1.0,
+        "schema_valid_rate": 1.0,
+        "finish_reason_length_rate": 0.0,
+        "keyword_rate": 1.0,
+        "owner_rate": 1.0,
+        "due_rate": 1.0,
+        "max_chars": 912
+      }
+    }
+  },
+  "quality_thresholds": {
+    "path": "optimization/quality/thresholds.json",
+    "status": "PROPOSED — draft acceptance thresholds, NOT yet approved by the product owner. Derived on 2026-12-04 from existing artifacts (paired v_*/w_* MuseTalk-vs-Wav2Lip clips, production TTS bench, ASR 18800 baseline) and will be recalibrated once paired production-avatar candidates exist.",
+    "values": {
+      "schema": "kunyu-quality-thresholds-v1",
+      "status": "PROPOSED — draft acceptance thresholds, NOT yet approved by the product owner. Derived on 2026-12-04 from existing artifacts (paired v_*/w_* MuseTalk-vs-Wav2Lip clips, production TTS bench, ASR 18800 baseline) and will be recalibrated once paired production-avatar candidates exist.",
+      "baseline_date": "2026-12-04",
+      "video": {
+        "frame_count_exact": true,
+        "fps_tolerance": 0.01,
+        "duration_tolerance_s": 0.1,
+        "black_luma_max": 12.0,
+        "black_std_max": 10.0,
+        "black_frame_ratio_max": 0.01,
+        "frozen_mad_threshold": 0.15,
+        "frozen_frame_ratio_max": 0.999,
+        "frozen_longest_s_max": 5.0,
+        "mouth_motion_ratio_min": 0.5,
+        "audio_corr_min": 0.95,
+        "psnr_full_db_min": 28.0,
+        "psnr_face_db_min": 28.0,
+        "ssim_full_min": 0.95,
+        "ssim_face_min": 0.92,
+        "ssim_mouth_min": 0.85,
+        "lpips_max": 0.35,
+        "provenance": {
+          "psnr_ssim": "Paired v_*/w_* clips measured 2026-12-04: full PSNR 35.1-42.4 dB, full SSIM 0.989-0.996, face PSNR 30.0-37.4, mouth PSNR 34.8-75.4. 192px upscale, blur, freeze and identity-swap sanity cases fail. Face/mouth PSNR thresholds were added after the first production-avatar candidates (Wav2Lip96/256/Ultralight) showed that full-frame PSNR is dominated by the static background.",
+          "frame_counts": "requested exact; production render pipeline emits one frame per 40 ms audio frame",
+          "lpips": "proposed only; LPIPS is not installed on 150, so no LPIPS baseline exists yet",
+          "calibration_cases": "Proposed thresholds pass the 3 paired v_*/w_* clips (worst face PSNR 29.99 dB, face SSIM 0.966) and fail 4 sanity cases: 192px upscale (SSIM 0.893/0.853), blur sigma=4 (PSNR 25.8/SSIM 0.771), first-frame freeze (frozen ratio 0.9865, mouth motion ratio 0.014), identity swap (PSNR 9.6/SSIM 0.245).",
+          "mouth_sharpness": "Laplacian variance in central lip ROI. Calibration pairs cand/ref ratio = 1.00; Wav2Lip256 = 0.90 (passes), Wav2Lip96 = 0.51 (fails), untrained Ultralight = 0.19 (fails). Proposed floor 0.8.",
+          "green_seam": "candidate mouth pixels with G > max(R,B)+15; measured 0.0 on Wav2Lip96/256, Ultralight and hybrid; proposed 0.005 catches a visible green fringe without false positives."
+        },
+        "psnr_mouth_db_min": 30.0,
+        "mouth_sharpness_ratio_min": 0.8,
+        "green_frac_max": 0.005
+      },
+      "tts": {
+        "duration_delta_pct_max": 0.15,
+        "duration_delta_cv_pct": {
+          "s02": 15.5,
+          "s01": 14.1,
+          "s05": 13.4
+        },
+        "clipping_ratio_max": 0.005,
+        "silence_dbfs": -45.0,
+        "silence_ratio_max": 0.7,
+        "baseline_cer": 0.0084,
+        "baseline_cer_semantic": 0.003,
+        "cer_max_pp_over_baseline": 1.0,
+        "cer_abs_max": 0.05,
+        "keyword_recall_min": 1.0,
+        "keywords": [
+          "鲲语",
+          "散会",
+          "下一项",
+          "权限",
+          "周三"
+        ],
+        "provenance": {
+          "baseline_cer": "optimization/tts/prod/bench.json aggregate.concurrency_1.cer.mean = 0.0084 (60 runs, 20 texts × 3 reps, Qwen3-TTS zh_female_ref1, ASR 18800 round-trip)",
+          "duration": "duration_delta_pct_max is stored as a fraction when <=1: 0.15 means 15%. Candidate WAV duration per text is compared with median baseline duration for the same text id. The gate reports green <=5%, WARN between 5% and 15%, and hard-fails only above 15%, because the model's own same-text c1 3-rep variance is 13-16%: s02 1.20/1.60/1.76s (CV 15.5%), s01 0.96/0.96/1.28s (14.1%), s05 1.68/1.92/2.32s (13.4%). The old ±5% limit was below run-to-run noise; a gate probe closing-line delta of +13.1% is within it.",
+          "baseline_cer_p90": "optimization/tts/prod/bench.json aggregate.concurrency_1.cer.p90 = 0.0348; per-utterance TTS check uses p90+1pp because single short clips have high CER variance (baseline max 0.125)",
+          "silence": "baseline prod max silence_ratio 0.618 (short clips are padded); max internal silence 1.18s (m08). Proposed limits add a small margin.",
+          "baseline_cer_semantic": "recomputed with eval_quality.py over all 120 prod runs: semantic mean 0.0030 (number/homophone-normalized); strict mean 0.0227. The original bench aggregate c1 CER mean is 0.0084 under its own normalization.",
+          "per_run_cer_max": "baseline prod semantic per-run max = 0.1111 (4/120 runs >0.05, all short clips); proposed 0.15 still rejects cv3 short-text collapse (s02=1.0)"
+        },
+        "baseline_cer_p90": 0.0348,
+        "longest_internal_silence_s_max": 1.5,
+        "per_run_cer_max": 0.15
+      },
+      "voice_change": {
+        "status": "PROPOSED — product decision pending. These are not approved acceptance values. The gate hard-caps every value in code (scripts/optimization_gate.py VOICE_CHANGE_CEILINGS); editing this file to a looser value fails tts.voice_ab_thresholds instead of weakening the gate.",
+        "applies_to_profile": "matcha_zh_baker",
+        "baseline_profile": "prod_qwen",
+        "signoff_path": "optimization/voice_ab/voice_ab_signoff.json",
+        "semantic_cer_max": 0.013,
+        "duration_delta_pct_max": 0.15,
+        "supply_ratio_min": 1.5,
+        "ttfb_s_max": 0.5,
+        "max_chunk_gap_p90_of_baseline_max": 1.0,
+        "clipping_ratio_max": 0.005,
+        "speaker_consistency_min": 0.8,
+        "old_voice_similarity": "WAIVED only for matcha_zh_baker, and only when signoff_path exists and validates approved_by, approved_at, baseline, candidate, audio_hashes (sha256 of the A/B WAVs) and notes. This waiver is a PRODUCT DECISION, not an engineering default. prod_qwen keeps the old-voice similarity expectation and never enters this mode.",
+        "provenance": {
+          "intent": "A voice change is acceptable only if intelligibility and pacing are not traded away. Old-voice speaker similarity is not a goal of this A/B; the product owner accepts the new voice via the signed signoff and the blind LISTEN review.",
+          "semantic_cer_max": "Stricter than the prod gate (baseline semantic CER 0.003 + 1pp = 0.013); equal to the existing round-trip hard limit, now applied as a voice-change hard limit rather than a soft one.",
+          "duration_delta_pct_max": "Same 15% ceiling as tts.duration, but hard FAIL in voice-change mode (generic TTS gate keeps the 5%/15% WARN band).",
+          "supply_ratio_min": "1.5 audio-seconds per wall-second; production Qwen baseline p50 is 0.865, so the candidate must synthesize well ahead of real time.",
+          "ttfb_s_max": "0.5 s first-audio p50; production baseline p50 is 1.0453 s.",
+          "max_chunk_gap_p90_of_baseline_max": "Candidate max_chunk_gap p90 must be <= the prod_qwen baseline p90 (factor 1.0, baseline 2.2542 s).",
+          "clipping_ratio_max": "Same 0.005 ceiling as the quality evaluator; measured on saved tts/*.wav or per-call clipping_ratio.",
+          "speaker_consistency_min": "0.8 minimum cross-sample speaker-embedding consistency, enforced only when embeddings are supplied; otherwise the gate records an explicit SKIP and requires LISTEN.md evidence.",
+          "evidence": "The signed signoff binds the exact A/B WAV bytes by sha256; the gate re-hashes them on every voice-change run."
+        },
+        "note": "PROPOSED, NOT silently approved: a human product owner must create optimization/voice_ab/voice_ab_signoff.json after listening to both WAVs. The gate never creates the signoff, and without it tts.voice_ab_signoff FAILs."
+      },
+      "asr": {
+        "baseline_cer": 0.0368,
+        "baseline_cer_semantic": 0.0,
+        "cer_max_pp_over_baseline": 1.0,
+        "cer_abs_max": 0.05,
+        "per_segment_cer_max": 0.05,
+        "keyword_recall_min": 1.0,
+        "keywords": [
+          "鲲语",
+          "散会",
+          "下一项",
+          "权限",
+          "周三"
+        ],
+        "provenance": {
+          "baseline_cer": "optimization/asr/results/threads_run1.json services.18800.serial.cer = 0.0368 (14 segments, strict normalization). Semantic normalization (Chinese/Arabic numerals + homophones) makes all 14 segments 0.0.",
+          "per_segment": "proposed: no segment may exceed 5% semantic CER; baseline worst strict segment is 21.7% only because 百分之八十 vs 80% is counted as substitution by strict normalization"
+        }
+      },
+      "revision": "v1.2 (2026-12-04)",
+      "revision_note": "v1.0 calibrated on generic paired clips; v1.1 adds face/mouth PSNR floors and a lip-sharpness floor after optimization/render_radical candidates showed full-frame PSNR is background-dominated; v1.2 adds the voice_change section for the matcha_zh_baker A/B (strict intelligibility/latency, old-voice similarity waived only by a signed product signoff). All values remain PROPOSED."
+    }
+  },
+  "evidence": {
+    "media_dir": "/root/kunyu-app/meeting_host/gates/20261206_161702",
+    "baseline_e2e_artifact": "meeting_host/baseline/20261204_full_clean/e2e"
+  },
+  "failures": [
+    "tts.duration"
+  ],
+  "unit_failures": [],
+  "outputs": {
+    "json": "/root/kunyu-app/tests/baseline/gates/20261206_161702.json",
+    "md": "/root/kunyu-app/tests/baseline/gates/20261206_161702.GATE.md"
+  }
+}

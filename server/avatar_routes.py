@@ -280,8 +280,13 @@ async def list_avatars(request):
         avatars_root = _avatars_root(request)
         origin = str(request.url.origin())
         avatars = admin_db.list_avatars()
+        app_opt = request.app.get("opt")
+        pinned_avatar = ""
+        if getattr(app_opt, "model", "") == "remote_m150":
+            pinned_avatar = str(getattr(app_opt, "avatar_id", "") or "")
         for item in avatars:
             avatar_id = item.get('avatar_id') or ''
+            item["renderable"] = (not pinned_avatar or avatar_id == pinned_avatar)
             avatar_dir = os.path.abspath(os.path.join(avatars_root, avatar_id))
             if (avatar_id
                     and avatar_dir.startswith(avatars_root + os.sep)

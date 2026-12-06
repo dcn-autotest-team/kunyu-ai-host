@@ -1,11 +1,13 @@
-"""设置页信息架构回归（只读/下载类）。
+"""设置页信息架构回归（只读/下载/声纹录入类）。
 
 覆盖：
-- 设置页四个分区：演示工具、运行环境、收音与打断、维护提示；
+- 设置页三个分区：运行环境、声纹库、维护提示；
+- 外挂采集器（下载、采集链接、连接状态）位于实验区；
 - 采集页面链接按当前 host 生成，复制成功/失败均给出可见反馈；
 - /api/host/status 只读展示 capture/source_frames，失败时友好提示并可重试；
 - VERSION 版本行、站内文档/接口链接；
-- 设置页不产生 POST，不包含重启/停止/删除入口；
+- 刷新/复制等只读操作不产生 POST；声纹库只在用户保存/删除时写入；
+- 设置页不包含重启/停止/配置写入入口；
 - 移动端 390px 单列、无横向溢出。
 
 全部用本地静态服务器 + Playwright 路由假数据，不接触真实服务。
@@ -77,6 +79,7 @@ def settings_routes(status=None, config=None, version=VERSION_TEXT):
         # TTS 面板初始化时会读会议默认音色；设置页测试同样给假数据，保持不碰生产
         ("**/api/host/voices", json_route({"code": 0, "data": {
             "voices": [], "uploaded_voices": [], "default": "", "tts_server": ""}})),
+        ("**/api/host/voiceprints", json_route({"code": 0, "data": []})),
         ("**/VERSION", text_route(version)),
     ]
 
@@ -88,23 +91,39 @@ class SettingsStaticTest(unittest.TestCase):
         stop = html.index("</section>", start)
         pane = html[start:stop]
 
-        for marker in ("演示工具", "运行环境", "收音与打断", "维护提示"):
+        for marker in ("运行环境", "声纹库", "维护提示"):
             self.assertIn(marker, pane)
         for element_id in (
-            "pane-settings", "configTable", "capturePageUrl", "captureStatusBadge",
-            "captureModeValue", "captureFramesValue", "settingsBargeinState",
-            "settingsDocLinks",
+            "pane-settings", "configTable", "settingsDocLinks",
+            "vpManageBadge", "vpManageList", "vpManageForm", "vpManageHint",
         ):
             self.assertIn('id="%s"' % element_id, pane)
         self.assertIn("版本 / 构建", html)
 
-        # 只读边界：设置页不出现重启/停止/写入类接口或入口。
+        # 外挂采集器属于实验区，不在设置页。
+        exp_start = html.index('<section class="kt-pane" id="pane-experiment"')
+        exp_stop = html.index("</section>", exp_start)
+        experiment = html[exp_start:exp_stop]
+        self.assertIn("实验区", experiment)
+        self.assertIn("/api/host/status", experiment)
+        for element_id in (
+            "capturePageUrl", "captureStatusBadge", "captureModeValue",
+            "captureFramesValue", "captureSessionValue",
+        ):
+            self.assertIn('id="%s"' % element_id, experiment)
+        self.assertNotIn('id="capturePageUrl"', pane)
+
+        # 只读边界：除声纹库录入外，设置页不出现重启/停止/配置写入入口。
         for dangerous in (
             "/api/host/start", "/api/host/stop", "/api/host/reboot",
             "method: 'POST'", 'method: "POST"', "重启服务</button>", "删除</button>",
         ):
             self.assertNotIn(dangerous, pane)
-        self.assertIn("/api/host/status", pane)
+        self.assertIn("KunyuVoiceprintEnroll.openForm()", pane)
+        # 录入入口已从会议页移除，避免会议中误操作
+        host = (WEB_DIR / "host.html").read_text(encoding="utf-8")
+        self.assertNotIn('id="btnVoiceprints"', host)
+        self.assertNotIn('id="vpMask"', host)
         self.assertIn("/docs.html", pane)
 
         docs = (WEB_DIR / "docs.html").read_text(encoding="utf-8")
@@ -184,8 +203,14 @@ class SettingsPageTest(unittest.TestCase):
 
         headings = page.locator("#pane-settings .settings-section-head h3").all_inner_texts()
         self.assertEqual([h.strip() for h in headings],
-                         ["演示工具", "运行环境", "收音与打断", "维护提示"])
+                         ["运行环境", "声纹库", "维护提示"])
 
+        # 外挂采集器已移到实验区。
+        page.click("#tab-experiment")
+        page.wait_for_function(
+            "document.getElementById('captureStatusBadge').textContent.includes('已连接')",
+            timeout=8000,
+        )
         expected = self.base_url + "/host.html?capture=app"
         self.assertEqual(page.input_value("#capturePageUrl"), expected)
 
@@ -194,31 +219,28 @@ class SettingsPageTest(unittest.TestCase):
         self.assertEqual(page.inner_text("#captureModeValue").strip(), "外挂采集 (app)")
         self.assertEqual(page.inner_text("#captureFramesValue").strip(), "120 帧")
         self.assertEqual(page.inner_text("#captureSessionValue").strip(), "sid-settings-1")
-        self.assertEqual(page.inner_text("#settingsCaptureMode").strip(), "外挂采集 (app)")
-        self.assertEqual(page.inner_text("#settingsCaptureRunning").strip(), "正在收音")
-        self.assertIn("条件满足", page.inner_text("#settingsBargeinState"))
 
         # 复制链接：写入剪贴板并给出成功提示；重复点击幂等。
-        page.locator("#pane-settings button", has_text="复制链接").click()
+        page.locator("#pane-experiment button", has_text="复制链接").click()
         page.wait_for_function("window.__copiedText === '%s'" % expected, timeout=3000)
         self.assertEqual(page.evaluate("window.__copiedText"), expected)
         self.assertIn("已复制", page.inner_text("#copyCaptureMsg"))
-        page.locator("#pane-settings button", has_text="复制链接").click()
+        page.locator("#pane-experiment button", has_text="复制链接").click()
         self.assertIn("已复制", page.inner_text("#copyCaptureMsg"))
 
         # 文档/接口链接
         links = page.locator("#settingsDocLinks a")
-        self.assertEqual(links.count(), 3)
+        self.assertEqual(links.count(), 1)
         hrefs = [links.nth(i).get_attribute("href") for i in range(links.count())]
         self.assertIn("/docs.html", hrefs)
-        self.assertIn("/api/host/status", hrefs)
-        self.assertIn("/api/admin/config", hrefs)
 
         # 刷新/复制均为只读：页面不发生任何 POST 请求。
         posts = []
         page.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
+        page.click("#tab-settings")
         page.locator("#pane-settings button", has_text="刷新只读信息").click()
-        page.locator("#pane-settings button", has_text="刷新连接状态").click()
+        page.click("#tab-experiment")
+        page.locator("#captureStatusPanel button", has_text="刷新连接状态").click()
         page.wait_for_timeout(500)
         self.assertEqual(posts, [])
 
@@ -229,6 +251,7 @@ class SettingsPageTest(unittest.TestCase):
     def test_status_failure_is_friendly_and_retry_recovers(self):
         routes = settings_routes(status=STATUS_BAD)
         context, page, page_errors, console_errors = self.open_settings(routes=routes)
+        page.click("#tab-experiment")
         page.wait_for_function(
             "document.getElementById('captureStatusBadge').textContent === '状态不可用'",
             timeout=8000,
@@ -236,12 +259,10 @@ class SettingsPageTest(unittest.TestCase):
         self.assertEqual(page.inner_text("#captureStatusBadge").strip(), "状态不可用")
         self.assertIn("采集状态暂不可用", page.inner_text("#captureStatusHint"))
         self.assertIn("下载与复制功能不受影响", page.inner_text("#captureStatusHint"))
-        self.assertEqual(page.inner_text("#settingsCaptureMode").strip(), "—")
-        self.assertEqual(page.inner_text("#settingsBargeinState").strip(), "未知")
         self.assertEqual(page.locator("#configTable tbody tr").count(), 7)
 
         # 状态失败不影响下载入口与复制功能。
-        self.assertTrue(page.locator("#pane-settings button", has_text="一键下载并启动").is_visible())
+        self.assertTrue(page.locator("#pane-experiment button", has_text="一键下载并启动").is_visible())
         self.assertEqual(
             page.input_value("#capturePageUrl"),
             self.base_url + "/host.html?capture=app",
@@ -280,7 +301,8 @@ class SettingsPageTest(unittest.TestCase):
             });
             document.execCommand = function () { return false; };
         """)
-        page.locator("#pane-settings button", has_text="复制链接").click()
+        page.click("#tab-experiment")
+        page.locator("#pane-experiment button", has_text="复制链接").click()
         page.wait_for_function(
             "document.getElementById('copyCaptureMsg').textContent.includes('复制失败')",
             timeout=3000,
@@ -305,21 +327,23 @@ class SettingsPageTest(unittest.TestCase):
         )
         self.wait_settings_ready(page)
 
-        grid = page.evaluate("""
-            getComputedStyle(document.querySelector('#pane-settings .settings-tile-grid'))
-                .gridTemplateColumns
-        """)
-        self.assertEqual(len(grid.split()), 1, grid)
-
-        boxes = page.evaluate("""
-            [...document.querySelectorAll('#pane-settings .settings-tile')].map(el => {
+        page.click("#tab-experiment")
+        rows = page.evaluate("""
+            [...document.querySelectorAll('#pane-experiment .settings-kv')].map(el => {
               const r = el.getBoundingClientRect();
               return {x: Math.round(r.x), w: Math.round(r.width)};
             })
         """)
-        self.assertGreaterEqual(len(boxes), 3)
-        self.assertEqual({b["x"] for b in boxes}, {boxes[0]["x"]})
-        self.assertEqual({b["w"] for b in boxes}, {boxes[0]["w"]})
+        self.assertGreaterEqual(len(rows), 3)
+        for row in rows:
+            self.assertGreaterEqual(row["x"], 0)
+            self.assertLessEqual(row["x"] + row["w"], 390)
+        self.assertEqual(
+            page.evaluate(
+                "getComputedStyle(document.querySelector('#configTable tbody tr')).display"
+            ),
+            "block",
+        )
 
         overflow = page.evaluate(
             "document.documentElement.scrollWidth - window.innerWidth"

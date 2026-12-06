@@ -20,7 +20,9 @@ class H(BaseHTTPRequestHandler):
             self.wfile.write(body)
     def do_GET(self):
         if self.path == "/health":
-            self._send(200, json.dumps({"ok": True, "load_sec": m._st.get("load_sec"), "frames": len(m._st.get("frames", []))}).encode())
+            self._send(200, json.dumps({"ok": True, "avatar_id": getattr(m, "AVATAR_ID", None),
+                                        "load_sec": m._st.get("load_sec"),
+                                        "frames": len(m._st.get("frames", []))}).encode())
         else:
             self._send(404, b"{}")
     def do_POST(self):

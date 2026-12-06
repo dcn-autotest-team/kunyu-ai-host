@@ -47,7 +47,9 @@ from pathlib import Path
 from typing import Any
 
 # Voices removed from the production library on purpose; see deploy/profiles/README.md.
-RETIRED = {"zh_female_ref1", "zh_meet_m03"}
+# zh_meet_f03 is still the voice named by tests/baseline/20261205_qwen4_f03/tts.json:
+# re-register it temporarily with --include-retired when running the optimization gates.
+RETIRED = {"zh_female_ref1", "zh_meet_m03", "zh_meet_f03", "zh_meet_f04", "zh_meet_m02", "zh_meet_m04", "zh_test_low"}
 
 MIME_OVERRIDES = {
     ".wav": "audio/wav", ".mp3": "audio/mpeg", ".flac": "audio/flac",

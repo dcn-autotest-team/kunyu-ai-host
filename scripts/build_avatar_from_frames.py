@@ -110,6 +110,11 @@ def main():
     )
     ap.add_argument("--max-frames", type=int, default=0)
     ap.add_argument("--detect-only", action="store_true")
+    ap.add_argument(
+        "--fixed-bbox",
+        default="",
+        help="手动头部框 x1,y1,x2,y2（用于非人类/吉祥物，跳过 S3FD）",
+    )
     ap.add_argument("--source-note", default="")
     args = ap.parse_args()
 
@@ -122,16 +127,27 @@ def main():
     height, width = frames[0].shape[:2]
     print(f"frames={len(frames)} size={width}x{height}")
 
-    fa = FaceAlignment(LandmarksType._2D, flip_input=False, device=args.detect_device)
-    boxes, misses = detect_boxes(fa, frames)
-    widths = [b[2] - b[0] for b in boxes]
-    heights = [b[3] - b[1] for b in boxes]
-    print(
-        f"detect misses={misses} bbox w={min(widths)}..{max(widths)} "
-        f"h={min(heights)}..{max(heights)}"
-    )
-    if misses > max(3, len(frames) // 20):
-        raise SystemExit(f"检测失败帧过多（{misses}/{len(frames)}），不适合做形象")
+    if args.fixed_bbox:
+        try:
+            x1, y1, x2, y2 = [int(v.strip()) for v in args.fixed_bbox.split(",")]
+        except ValueError:
+            raise SystemExit("--fixed-bbox 需要 x1,y1,x2,y2")
+        if not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height):
+            raise SystemExit("--fixed-bbox 超出画面或坐标非法")
+        boxes = [(x1, y1, x2, y2)] * len(frames)
+        misses = 0
+        print(f"fixed bbox={x1},{y1},{x2},{y2} w={x2-x1} h={y2-y1}")
+    else:
+        fa = FaceAlignment(LandmarksType._2D, flip_input=False, device=args.detect_device)
+        boxes, misses = detect_boxes(fa, frames)
+        widths = [b[2] - b[0] for b in boxes]
+        heights = [b[3] - b[1] for b in boxes]
+        print(
+            f"detect misses={misses} bbox w={min(widths)}..{max(widths)} "
+            f"h={min(heights)}..{max(heights)}"
+        )
+        if misses > max(3, len(frames) // 20):
+            raise SystemExit(f"检测失败帧过多（{misses}/{len(frames)}），不适合做形象")
     if args.detect_only:
         return
 

@@ -73,7 +73,9 @@ class HostVoiceprintClientTest(unittest.TestCase):
             page.goto(self.base + "/host.html", wait_until="domcontentloaded")
             page.wait_for_function("_vpLoaded && _vpLibrary.length === 1", timeout=15000)
             self.assertEqual(page.evaluate("() => _vpLibrary[0].name"), "张伟")
-            self.assertEqual(page.locator("#vpCount").inner_text(), "1")
+            # 录入/管理已移到管理工作台设置页，会议页不再有抽屉入口
+            self.assertIsNone(page.evaluate("() => document.getElementById('vpMask')"))
+            self.assertIsNone(page.evaluate("() => document.getElementById('btnVoiceprints')"))
 
             # 服务端 turn 标签能回填到转写行
             page.evaluate("""() => {

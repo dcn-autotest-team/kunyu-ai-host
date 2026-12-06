@@ -1,0 +1,30 @@
+{
+ "text": "联调验收定在周三。",
+ "kind": "answer",
+ "source": "cached 150 production clips (a36/f03 and wave_stage_man/m01)",
+ "items": [
+  {
+   "role": "baseline",
+   "voice": "zh_meet_f03",
+   "path": "optimization/voice_ab/audio/m01_vs_f03/f03_answer.wav",
+   "sha256": "1b95042adbefe2c3326b3ee8b2665c3c917476832aeb0d8fc3f63b5e435dfb45",
+   "bytes": 74284,
+   "sample_rate": 16000,
+   "channels": 1,
+   "bits": 16,
+   "duration_s": 2.32
+  },
+  {
+   "role": "candidate",
+   "voice": "zh_meet_m01",
+   "path": "optimization/voice_ab/audio/m01_vs_f03/m01_answer.wav",
+   "sha256": "9c3f0210d91ea4212673d62b7ef4dfdb2d954a5669d07de5879b9e0293d7ac71",
+   "bytes": 61484,
+   "sample_rate": 16000,
+   "channels": 1,
+   "bits": 16,
+   "duration_s": 1.92
+  }
+ ],
+ "created_at": "2026-12-06T15:30:00Z"
+}

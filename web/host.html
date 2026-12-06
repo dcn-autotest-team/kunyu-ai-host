@@ -3909,6 +3909,15 @@ function vpDbGetAll() {
     }));
 }
 
+function vpDbDelete(id) {
+    return vpOpenDb().then(db => new Promise((resolve, reject) => {
+        const tx = db.transaction(VP_DB_STORE, 'readwrite');
+        tx.objectStore(VP_DB_STORE).delete(id);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+    }));
+}
+
 function vpNormalizeRecord(row) {
     return {
         id: String((row && row.id) || ''),
@@ -3949,12 +3958,24 @@ async function vpLoadLibrary() {
             // 旧版本只存了浏览器 IndexedDB：第一次连上服务端时迁移上去
             const seen = new Set(_vpLibrary.map(p => p.id));
             for (const row of local || []) {
-                if (!row || seen.has(String(row.id))) continue;
+                if (!row || !row.id) continue;
+                if (seen.has(String(row.id))) {
+                    try { await vpDbDelete(row.id); } catch (err) {
+                        console.warn('[voiceprint] local duplicate cleanup failed:', err);
+                    }
+                    continue;
+                }
                 try {
                     const saved = await vpFetchJson('/api/host/voiceprints', {
                         method: 'POST', body: JSON.stringify(row),
                     });
-                    if (saved) _vpLibrary.push(vpNormalizeRecord(saved));
+                    if (saved) {
+                        _vpLibrary.push(vpNormalizeRecord(saved));
+                        seen.add(String(saved.id));
+                        try { await vpDbDelete(row.id); } catch (err) {
+                            console.warn('[voiceprint] local migrated cleanup failed:', err);
+                        }
+                    }
                 } catch (err) {
                     console.warn('[voiceprint] migrate local record failed:', err);
                 }

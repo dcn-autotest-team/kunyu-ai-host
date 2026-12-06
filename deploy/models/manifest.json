@@ -1,16 +1,17 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-04T16:20:00Z",
-  "note": "权重不烘进镜像。Agent 必须先把这些资产放到 KUNYU_MODELS_DIR，再由 deploy.sh preflight 校验。",
+  "generated_at": "2026-12-06T14:50:00Z",
+  "note": "权重不烘进镜像。Agent 必须先把这些资产放到 KUNYU_MODELS_DIR/KUNYU_STATE_DIR，再由 deploy.sh preflight 校验。默认形象 wave_stage_man v2、默认音色 zh_meet_m01。",
   "root": "/srv/kunyu/models",
+  "state_root": "/srv/kunyu",
   "items": [
     {
       "id": "render-musetalk",
       "kind": "model",
       "host_source": "/root/musetalk-poc",
       "bundle_path": "render",
-      "size_hint": "约 3.8 GB（code 129 MB + models 3.6 GB + a36 126 MB）",
-      "required_for": ["render"],
+      "size_hint": "约 4.3 GB（code 129 MB + models 3.6 GB + wave_stage_man 131 MB + a36 126 MB 回退）",
+      "required_for": ["render", "app"],
       "source_urls": [
         "https://hf-mirror.com/TMElyralab/MuseTalk",
         "https://hf-mirror.com/stabilityai/sd-vae-ft-mse",
@@ -23,16 +24,21 @@
         "code/models/sd-vae/config.json",
         "code/models/whisper/pytorch_model.bin",
         "code/models/whisper/config.json",
-        "code/models/whisper/preprocessor_config.json"
+        "code/models/whisper/preprocessor_config.json",
+        "code/data/avatars/wave_stage_man/latents.pt",
+        "code/data/avatars/wave_stage_man/coords.pkl",
+        "code/data/avatars/wave_stage_man/mask_coords.pkl",
+        "code/data/avatars/wave_stage_man/full_imgs/",
+        "code/data/avatars/wave_stage_man/mask/"
       ],
       "sha256": "computed_by_export-current.sh"
     },
     {
-      "id": "avatar-a36",
+      "id": "avatar-wave_stage_man",
       "kind": "data",
-      "host_source": "/root/musetalk-poc/code/data/avatars/a36",
-      "bundle_path": "render/avatar_a36",
-      "size_hint": "126 MB",
+      "host_source": "/root/musetalk-poc/code/data/avatars/wave_stage_man",
+      "bundle_path": "render/code/data/avatars/wave_stage_man",
+      "size_hint": "131 MB（286 帧、1920×1080、11.4s 自然待机）",
       "required_for": ["app", "render"],
       "files": ["latents.pt", "coords.pkl", "mask_coords.pkl", "full_imgs/", "mask/"],
       "sha256": "computed_by_export-current.sh"
@@ -59,19 +65,48 @@
       "sha256": "computed_by_export-current.sh"
     },
     {
-      "id": "tts-ref-voice",
+      "id": "tts-voice-seeds",
+      "kind": "data",
+      "host_source": "/root/kunyu-app/data/voice-seeds",
+      "bundle_path": "state/data/voice-seeds",
+      "bundle_path_fallback": "voice-seeds",
+      "size_hint": "9.9 MB（m01 默认 + m02 回退 + 会议/用户音色种子）",
+      "required_for": ["seed-voices", "prebuild-cache"],
+      "files": [
+        "aishell/seeds.json",
+        "aishell/refs/zh_meet_m01.wav",
+        "aishell/refs/zh_meet_m02.wav",
+        "aishell/refs/zh_meet_f03.wav",
+        "seeds.json",
+        "user-spark-20261205/manifest.json"
+      ],
+      "sha256": "computed_by_export-current.sh"
+    },
+    {
+      "id": "fixed-cache-wave-m01",
+      "kind": "data",
+      "host_source": "/root/kunyu-app/meeting_host/cache/clips/wave_stage_man",
+      "bundle_path": "state/meeting_host/cache/clips/wave_stage_man",
+      "bundle_path_fallback": "cache/clips/wave_stage_man",
+      "size_hint": "17 MB（m01 9 条 + m02 9 条，1920×1080；可用 prebuild-cache 重建）",
+      "required_for": [],
+      "files": ["*/meta.json", "*/audio.wav", "*/video.mp4"],
+      "sha256": "computed_by_export-current.sh"
+    },
+    {
+      "id": "tts-ref-voice-legacy",
       "kind": "data",
       "host_source": "/root/qwen3tts-vllm/ref_1.wav",
       "bundle_path": "tts/ref_1.wav",
-      "size_hint": "126 KB",
-      "required_for": ["seed-voices"],
+      "size_hint": "126 KB（旧 ref1 回退；默认 m01 用 voice-seeds）",
+      "required_for": [],
       "sha256": "computed_by_export-current.sh"
     },
     {
       "id": "llm-qwen35b",
       "kind": "model",
       "host_source": "/mnt/data1/models/Qwen3.6-35B-A3B-w8a8",
-      "bundle_path": "NOT_BUNDLED：170 GB，直接挂 KUNYU_LLM_MODELS_DIR",
+      "bundle_path": "NOT_BUNDLED：75 GB，直接挂 KUNYU_LLM_MODELS_DIR",
       "size_hint": "约 75 GB（目录；含 bf16 另一份时总计约 170 GB）",
       "required_for": ["llm"],
       "sha256": "not computed（体量大；生产按挂载路径校验）"

@@ -210,6 +210,8 @@ class ManageSettingsUITest(unittest.TestCase):
             json_route(METRICS) if metrics_status == 200
             else text_error_route(metrics_status),
         )
+        # 设置页会读取共享声纹库；测试只返回空库，避免落到静态服务器 404。
+        page.route("**/api/host/voiceprints", json_route({"code": 0, "data": []}))
 
     def open_page(self, hash_route="", width=1440, height=900,
                   config_status=200, sessions_status=200, metrics_status=200):
@@ -264,10 +266,10 @@ class ManageSettingsUITest(unittest.TestCase):
         page.wait_for_function(
             "document.getElementById('tab-avatars').getAttribute('aria-selected') === 'true'"
         )
-        self.assertEqual(page.locator(".kt-tab").count(), 4)
-        self.assertEqual(selected_states(page), ["true", "false", "false", "false"])
+        self.assertEqual(page.locator(".kt-tab").count(), 5)
+        self.assertEqual(selected_states(page), ["true", "false", "false", "false", "false"])
 
-        names = ["avatars", "tts", "admin", "settings"]
+        names = ["avatars", "tts", "admin", "settings", "experiment"]
         for name in names:
             tab = page.locator("#tab-" + name)
             self.assertEqual(tab.get_attribute("role"), "tab")
@@ -276,10 +278,10 @@ class ManageSettingsUITest(unittest.TestCase):
             self.assertEqual(page.locator("#" + controls).get_attribute("role"), "tabpanel")
 
         self.assertTrue(page.is_visible("#pane-avatars"))
-        for name in ("tts", "admin", "settings"):
+        for name in ("tts", "admin", "settings", "experiment"):
             self.assertFalse(page.is_visible("#pane-" + name))
 
-        for name in ("tts", "admin", "settings", "avatars"):
+        for name in ("tts", "admin", "settings", "experiment", "avatars"):
             page.click("#tab-" + name)
             self.assertEqual(page.evaluate("location.hash"), "#" + name)
             self.assertEqual(selected_states(page),
@@ -298,9 +300,9 @@ class ManageSettingsUITest(unittest.TestCase):
         self.wait_config_rows(deep)
         self.assertEqual(deep.evaluate("location.hash"), "#settings")
         self.assertTrue(deep.is_visible("#pane-settings"))
-        for name in ("avatars", "tts", "admin"):
+        for name in ("avatars", "tts", "admin", "experiment"):
             self.assertFalse(deep.is_visible("#pane-" + name))
-        self.assertEqual(selected_states(deep), ["false", "false", "false", "true"])
+        self.assertEqual(selected_states(deep), ["false", "false", "false", "true", "false"])
         self.screenshot(deep, "01-settings-hash-1440.png")
 
         # hashchange 动态路由
@@ -343,7 +345,10 @@ class ManageSettingsUITest(unittest.TestCase):
             return false;
         }"""))
 
-        buttons = page.locator("#pane-settings .settings-download button")
+        # 下载工具在实验区；配置表仍在设置页。
+        page.click("#tab-experiment")
+        page.wait_for_selector("#pane-experiment .settings-download button", state="visible")
+        buttons = page.locator("#pane-experiment .settings-download button")
         self.assertGreaterEqual(buttons.count(), 1)
         primary = buttons.first
         self.assertTrue(primary.is_visible())
@@ -385,19 +390,20 @@ class ManageSettingsUITest(unittest.TestCase):
         self.assertEqual(digest, EXPECTED_ZIP_SHA256,
                          "下载得到的 zip 与服务端声明/基线文件不一致")
 
-        self.screenshot(page, "02-settings-config-download-1440.png")
+        self.screenshot(page, "02-experiment-config-download-1440.png")
         self.assertEqual(page_errors, [])
         self.assert_local_only(requests)
 
     def test_copy_link_if_present(self):
-        """设置页当前没有复制链接控件时跳过（任务中的条件项）。"""
+        """实验区当前没有复制链接控件时跳过（任务中的条件项）。"""
         page, _, _, _ = self.open_page("#settings")
         self.wait_config_rows(page)
-        controls = page.locator("#pane-settings button, #pane-settings a").filter(
+        page.click("#tab-experiment")
+        controls = page.locator("#pane-experiment button, #pane-experiment a").filter(
             has_text=re.compile("复制链接|复制")
         )
         if controls.count() == 0:
-            self.skipTest("基线设置页未提供复制链接控件（条件项，跳过）")
+            self.skipTest("实验区未提供复制链接控件（条件项，跳过）")
         first = controls.first
         self.assertTrue(first.is_visible(), "复制链接控件不可见")
         self.assertGreater(len(first.inner_text().strip()), 0)
@@ -492,8 +498,11 @@ class ManageSettingsUITest(unittest.TestCase):
             self.assert_no_horizontal_overflow(page, "%sx%s settings" % (width, height))
             self.assertTrue(page.is_visible("#configTable"))
 
-            left = page.locator("#pane-settings .row.g-4 > .col-lg-7").bounding_box()
-            right = page.locator("#pane-settings .row.g-4 > .col-lg-5").bounding_box()
+            page.click("#tab-experiment")
+            page.wait_for_selector("#pane-experiment .settings-download", state="visible")
+            self.assert_no_horizontal_overflow(page, "%sx%s experiment" % (width, height))
+            left = page.locator("#pane-experiment .row.g-4 > .col-lg-7").bounding_box()
+            right = page.locator("#pane-experiment .row.g-4 > .col-lg-5").bounding_box()
             self.assertIsNotNone(left)
             self.assertIsNotNone(right)
             if width >= 992:
@@ -521,22 +530,22 @@ class ManageSettingsUITest(unittest.TestCase):
         self.wait_config_rows(page)
 
         tabs = page.locator(".kt-tabs [role=tab]")
-        self.assertEqual(tabs.count(), 4)
-        for name in ("avatars", "tts", "admin", "settings"):
+        self.assertEqual(tabs.count(), 5)
+        for name in ("avatars", "tts", "admin", "settings", "experiment"):
             tab = page.locator("#tab-" + name)
             controls = tab.get_attribute("aria-controls")
             panel = page.locator("#" + controls)
             self.assertEqual(panel.get_attribute("role"), "tabpanel")
             self.assertEqual(panel.get_attribute("aria-labelledby"), "tab-" + name)
 
-        self.assertEqual(selected_states(page), ["false", "false", "false", "true"])
+        self.assertEqual(selected_states(page), ["false", "false", "false", "true", "false"])
         self.assertEqual(page.locator("#tab-settings").get_attribute("tabindex"), "0")
-        for name in ("avatars", "tts", "admin"):
+        for name in ("avatars", "tts", "admin", "experiment"):
             self.assertEqual(page.locator("#tab-" + name).get_attribute("tabindex"), "-1")
 
         expected_names = {
             "avatars": "形象管理", "tts": "TTS 语音",
-            "admin": "管理后台", "settings": "设置",
+            "admin": "管理后台", "settings": "设置", "experiment": "实验区",
         }
         for name, label in expected_names.items():
             self.assertEqual(
@@ -551,14 +560,14 @@ class ManageSettingsUITest(unittest.TestCase):
         self.assertEqual(page.evaluate("document.activeElement.id"), "tab-admin")
         self.assertEqual(page.evaluate("location.hash"), "#admin")
         self.assertTrue(page.is_visible("#pane-admin"))
-        self.assertEqual(selected_states(page), ["false", "false", "true", "false"])
+        self.assertEqual(selected_states(page), ["false", "false", "true", "false", "false"])
 
         page.keyboard.press("ArrowRight")
         page.wait_for_timeout(100)
         self.assertEqual(page.evaluate("document.activeElement.id"), "tab-settings")
         self.assertEqual(page.evaluate("location.hash"), "#settings")
         self.assertTrue(page.is_visible("#pane-settings"))
-        self.assertEqual(selected_states(page), ["false", "false", "false", "true"])
+        self.assertEqual(selected_states(page), ["false", "false", "false", "true", "false"])
 
         # 设置页当前可见的按钮必须都能获得焦点，且下载按钮有可读文本。
         buttons = page.evaluate("""() => {
@@ -579,11 +588,31 @@ class ManageSettingsUITest(unittest.TestCase):
             self.assertGreaterEqual(item["tabIndex"], 0, "按钮不在 Tab 序列: %s" % item)
             self.assertGreater(len(item["text"]), 0, "按钮没有可读文本: %s" % item)
 
+        # 实验区的下载按钮同样必须可聚焦、有可读文本。
+        page.click("#tab-experiment")
+        experiment_buttons = page.evaluate("""() => {
+            return [...document.querySelectorAll('#pane-experiment button')]
+                .filter(b => b.offsetParent !== null)
+                .map(b => {
+                    b.focus();
+                    return {
+                        text: (b.innerText || '').trim(),
+                        focused: document.activeElement === b,
+                        tabIndex: b.tabIndex,
+                    };
+                });
+        }""")
+        self.assertGreaterEqual(len(experiment_buttons), 1)
+        for item in experiment_buttons:
+            self.assertTrue(item["focused"], "实验区按钮无法聚焦: %s" % item)
+            self.assertGreaterEqual(item["tabIndex"], 0, "实验区按钮不在 Tab 序列: %s" % item)
+            self.assertGreater(len(item["text"]), 0, "实验区按钮没有可读文本: %s" % item)
+
         self.assertEqual(
             page.get_by_role("button", name=re.compile("一键下载并启动")).count(), 1,
             "下载按钮缺少可访问名称/文本",
         )
-        self.assertIn("一键下载并启动", page.inner_text("#pane-settings .settings-download button"))
+        self.assertIn("一键下载并启动", page.inner_text("#pane-experiment .settings-download button"))
         self.assertEqual(page_errors, [])
 
     # ────────────────────────────────────────────────────────
@@ -656,10 +685,12 @@ class ManageSettingsUITest(unittest.TestCase):
             "document.querySelectorAll('#linksContainer .skeleton').length === 0"
             " && document.querySelectorAll('#serverContainer .skeleton').length === 0"
             " && document.querySelectorAll('#npuContainer .skeleton').length === 0"
-            " && document.getElementById('monitorAlerts').innerText.includes('运行正常')",
+            " && document.getElementById('monitorAlerts').hidden === true",
             timeout=10000,
         )
-        self.assertIn("运行正常", page.inner_text("#monitorAlerts"))
+        # 无告警时不常驻提示条。
+        self.assertTrue(page.locator("#monitorAlerts").is_hidden())
+        self.assertEqual(page.locator("#monitorAlerts .monitor-alert").count(), 0)
         self.assertEqual(page.locator("#configTable").text_content().count("加载失败"), 1)
 
         # 页面仍然可用：可以切回设置页，且错误态可见。

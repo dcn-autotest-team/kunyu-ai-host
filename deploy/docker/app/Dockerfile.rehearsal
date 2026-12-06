@@ -19,4 +19,4 @@ COPY assets /app/assets
 COPY models /app/models
 EXPOSE 18001
 CMD ["python", "app.py", "--transport", "webrtc", "--model", "remote_m150", \
-     "--avatar_id", "a36", "--listenport", "18001", "--config", "config.yaml"]
+     "--avatar_id", "wave_stage_man", "--listenport", "18001", "--config", "config.yaml"]

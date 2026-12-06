@@ -21,14 +21,19 @@
 
 | 项 | 值 | 作用 |
 |---|---|---|
-| `MUSETALK_BATCH` | **32**（systemd drop-in `/etc/systemd/system/musetalk-render.service.d/batch.conf`） | 2.4s 分片渲染约 0.98s；BATCH=16 会 3–4s 并出空档 |
-| `omni_tts_prebuffer_sec` | **2.5**（`/root/kunyu-app/config.yaml`） | 吸收 TTS 供流抖动；首声约 3.5–4.6s 服务端 |
+| `MUSETALK_BATCH` | **32**（systemd drop-in `/etc/systemd/system/musetalk-render.service.d/batch.conf`） | 1.6s 分片渲染约 0.76–1.05s；BATCH=16 会 3–4s 并出空档 |
+| `omni_tts_prebuffer_sec` | **1.92**（`/root/kunyu-app/config.yaml`） | m01 稳定值；1.28 为基线，1.92 消除长句 157/275ms 空洞 |
+| `REF_FILE` | **`zh_meet_m01`**（周明远 · 清朗男声） | 默认音色；m02 缓存保留回退；f03 已退役 |
+| `avatar_id` / render | **`wave_stage_man`** v2（286 帧/1920×1080） | 默认形象；a36 保留回退 |
+| `REMOTE_RENDER_AUDIO_FIRST` | **1**，reserve 0.9/0.75，lookahead 0.25 | 音频先行；首片 1.28s、后片 1.6s、下限 1.2s |
+| `stun` | `''`（LAN 无 STUN） | 首次连接不再等 5s；外网仍需 TURN |
+| 固定缓存 | `meeting_host/cache/clips/wave_stage_man`，**m01 9 + m02 9** | 固定话术 0.24–0.26s；换音色必须重建 |
 | `_remote_tts_generation` | `tts/base_tts.py` | 打断/旧句帧不混入新句 |
 | `capture=none` | `host/runner.py` + `web/host.html` | 「仅播放（不听会）」；无音频设备也能开会 |
 | 单会话保护 | `server/rtc_manager.py` 的 `active` 跳过 | 新页面不能回收进行中的会议 |
 | 页面自动重连 | `web/host.html` | 连接失败后 1.5s 尝试 `connect(true)` + `rebind` |
 
-**这些是 150 热修，不在 git。** 快照：`/root/kunyu-backups/kunyu-demo-snapshot-20261204-1612.tar.gz` 和 `SHA256SUMS-final`。
+**这些是 150 热修，不在 git HEAD。** 快照：`/root/kunyu-backups/kunyu-demo-snapshot-20261204-1612.tar.gz` 和 `SHA256SUMS-final`；2026-12-06 播放补丁已整理为 `PLAYBACK-CHAT-V2-20261206.patch`，发布前需回灌 Windows 源仓。
 
 ## 3. 体检（30 秒）
 
@@ -91,8 +96,10 @@ curl -k -sS https://127.0.0.1:8010/api/host/status | grep -o '"running": [a-z]*'
 ### 5.3 首声慢/句间顿
 
 - 看 `journalctl -u musetalk-render` 的 `/render` 时间和 `[RemoteM150] chunk audio=... render=...`。
-- `render` 应约 0.8–1.0s/2.4s；若 3–4s，检查 `MUSETALK_BATCH` 是否仍是 32，卡 6 是否被别的任务占用。
-- TTS 看 `docker logs prod-tts` 和 `OmniTTS first sound`；prebuffer 2.5 不要改回 1.5 以下。
+- `render` 应约 0.76–1.05s/1.6s；若 3–4s，检查 `MUSETALK_BATCH` 是否仍是 32、`.env` 的 `REMOTE_RENDER_CHUNK_SEC=1.6`/`CHUNK_MIN=1.2` 是否被旧值覆盖，卡 6 是否被别的任务占用。
+- TTS 看 `docker logs prod-tts` 和 `OmniTTS first sound`；`omni_tts_prebuffer_sec` 现为 1.92，不要改回 1.28 以下（1.28 是基线，1.92 消除 m01 长句 157/275ms 空洞）。
+- 检查 `.env`：`REMOTE_RENDER_AUDIO_FIRST=1`、`STARTUP_RESERVE=0.9`、`FIRST_CHUNK=1.28`；若 audio-first 被关，首声会重新叠加首片渲染。
+- 固定话术慢：确认缓存是 m01（9 条）且 `REF_FILE` 与缓存音色一致；换音色后用 `deploy/agent/deploy.sh prebuild-cache` 重建。
 - 仍顿：先 `systemctl restart musetalk-render`；再 `systemctl restart kunyu-app`（会议中不要）。
 
 ### 5.4 TTS 报错/降级
@@ -102,7 +109,8 @@ curl -sS http://127.0.0.1:8002/v1/audio/voices
 docker logs prod-tts --tail=100
 ```
 - 500/timeout：TTS 单卡约 1 路；不要并发合成。
-- 音色丢：容器 `restart` 保留；`rm` 重建丢，用 `deploy/agent/deploy.sh seed-voices` 或 `/root/prod/seed_voices.sh` 重灌。
+- 音色丢：容器 `restart` 保留；`rm` 重建丢，用 `deploy/agent/deploy.sh seed-voices` 或 `/root/prod/seed_voices.sh` 重灌（默认 `zh_meet_m01`；m02 需 `--include-retired`）。
+- 音色与缓存必须一致：`REF_FILE` 改 m02/f03 后，固定话术缓存不会自动命中，必须 `prebuild-cache`。
 
 ### 5.5 ASR/LLM 不可达
 
@@ -160,6 +168,19 @@ systemctl daemon-reload && systemctl restart musetalk-render
 
 # 单文件恢复
 cp /root/kunyu-backups/host.html.demo-final /root/kunyu-app/web/host.html
+
+# 回退音色（m02 缓存已保留）
+# 1) config.yaml REF_FILE: zh_meet_m02
+# 2) deploy/agent/deploy.sh seed-voices --include-retired
+# 3) 固定缓存已含 m02 9 条；无则 deploy.sh prebuild-cache --voice zh_meet_m02
+
+# 回退形象（a36）
+# 恢复 /root/kunyu-backups/avatar-wave-neutral21-20261206-023801/；
+# render drop-in MUSETALK_AVATAR_ID=a36、config.yaml avatar_id=a36、kunyu-app --avatar_id a36。
+
+# 回退 f03 旧缓存
+# cp -a /root/kunyu-backups/playback-20261206/wave-cache-f03-v1-restored/* \
+#   /root/kunyu-app/meeting_host/cache/clips/wave_stage_man/
 ```
 
 数据（纪要/KB/admin.db/音色）不在快照里，单独备份：

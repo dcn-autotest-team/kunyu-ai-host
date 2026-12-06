@@ -43,6 +43,7 @@ import copy
 opt = None
 model = None
 global_avatars = {} # avatar_id: payload
+TTS_WARM_CANCEL = Event()  # set when a real page connects; aborts in-flight warm
         
 
 #####webrtc###############################
@@ -54,6 +55,13 @@ def build_avatar_session(sessionid:str, params:dict)->BaseAvatar:
     opt_this.sessionid = sessionid
 
     avatar_id = params.get('avatar',opt.avatar_id) 
+    # 远程渲染服务一次只加载一个形象；显式选了别的 avatar 时回到当前默认，
+    # 避免待机帧和发言帧来自两个不同的人。
+    if (opt.model == 'remote_m150' and avatar_id and opt.avatar_id
+            and avatar_id != opt.avatar_id):
+        logger.warning("[RemoteM150] avatar %s is not renderable by pinned service; using %s",
+                       avatar_id, opt.avatar_id)
+        avatar_id = opt.avatar_id
     if avatar_id:
         avatar_directory("./data/avatars", avatar_id)
     opt_this.avatar_id = avatar_id
@@ -78,6 +86,9 @@ def build_avatar_session(sessionid:str, params:dict)->BaseAvatar:
     return avatar_session
 
 async def offer(request):
+    # A real page is connecting: never let a keep-warm request sit ahead of
+    # the user's first TTS line in the shared TTS queue.
+    TTS_WARM_CANCEL.set()
     return await rtc_manager.handle_offer(request)
 
 async def whep(request):
@@ -137,6 +148,97 @@ async def _prewarm_session():
     session_manager.add_session(sid, avatar_session)
     await asyncio.sleep(0.5)
     session_manager.remove_session(sid)
+
+
+async def _prewarm_local_audio():
+    """Warm the one-time 24k→16k resampler without sending a TTS request."""
+    try:
+        await asyncio.sleep(0.3)
+
+        def _warm():
+            import resampy
+            import numpy as np
+            start = time.perf_counter()
+            resampy.resample(np.zeros(30720, dtype=np.float32), 24000, 16000)
+            logger.info("[WARMUP] local resampler done in %.2fs", time.perf_counter() - start)
+
+        await asyncio.get_running_loop().run_in_executor(None, _warm)
+    except Exception:
+        logger.exception("[WARMUP] local resampler warm failed (non-fatal)")
+
+
+async def _prewarm_tts():
+    """Keep the TTS decoder warm while no real page is connected.
+
+    The first long live line pays a decoder/graph warmup cost (first chunk
+    ~2s vs ~1.3s warm). A short throw-away synthesis every few seconds while
+    the service is idle removes that cost from the user's opening line.
+    The loop pauses as soon as a real WebRTC page session exists, so it cannot
+    race a meeting's first TTS request. Disable with KUNYU_TTS_WARMUP=0.
+    """
+    if os.environ.get("KUNYU_TTS_WARMUP", "1") == "0":
+        logger.info("[WARMUP] TTS 已由 KUNYU_TTS_WARMUP=0 关闭")
+        return
+    interval = max(4.0, float(os.environ.get("KUNYU_TTS_KEEPWARM_SEC", "8") or 8))
+    await asyncio.sleep(0.3)
+
+    def _has_real_session() -> bool:
+        try:
+            from server.session_manager import session_manager
+            return any(sid != "prewarm" for sid in list(session_manager.sessions))
+        except Exception:
+            return False
+
+    def _warm():
+        import requests
+        text = os.environ.get(
+            "KUNYU_TTS_WARMUP_TEXT",
+            "今天我们讨论项目交付、风险控制和下一步排期。",
+        )
+        body = {
+            "input": text,
+            "voice": getattr(opt, "REF_FILE", "") or "",
+            "response_format": "wav",
+            "speed": 1.0,
+            "language": getattr(opt, "omni_tts_language", "Chinese"),
+            "task_type": getattr(opt, "omni_tts_task_type", "Base"),
+            "stream": True,
+            "stream_format": "audio",
+            "initial_codec_chunk_frames": getattr(
+                opt, "omni_tts_initial_codec_chunk_frames", 0),
+        }
+        t0 = time.perf_counter()
+        first = None
+        total = 0
+        url = getattr(opt, "TTS_SERVER").rstrip("/") + "/v1/audio/speech"
+        with requests.post(url, json=body, stream=True, timeout=(3, 30)) as res:
+            if res.status_code != 200:
+                return
+            for chunk in res.iter_content(chunk_size=None):
+                if TTS_WARM_CANCEL.is_set():
+                    res.close()
+                    return
+                if not chunk:
+                    continue
+                if first is None:
+                    first = time.perf_counter() - t0
+                total += len(chunk)
+        logger.info("[WARMUP] TTS done first=%.2fs audio=%.2fs wall=%.2fs",
+                    first or 0.0, max(0, total - 44) / 48000.0,
+                    time.perf_counter() - t0)
+
+    loop = asyncio.get_running_loop()
+    while True:
+        if _has_real_session():
+            TTS_WARM_CANCEL.set()
+            await asyncio.sleep(2.0)
+            continue
+        TTS_WARM_CANCEL.clear()
+        try:
+            await loop.run_in_executor(None, _warm)
+        except Exception:
+            logger.exception("[WARMUP] TTS 预热失败（不影响服务）")
+        await asyncio.sleep(interval)
 
 
 def main():
@@ -270,6 +372,10 @@ def main():
             await site.start()
             # 启动即预热一次会话：用户第一次点「开始连接」不用再等建模
             asyncio.create_task(_prewarm_session())
+            # TTS 解码器预热放到后台，避免第一句开场多付一次冷启动
+            asyncio.create_task(_prewarm_tts())
+            # 首次重采样是纯本地开销；即使 TTS keep-warm 关闭也应提前做掉
+            asyncio.create_task(_prewarm_local_audio())
             if opt.transport == 'rtcpush':
                 for k in range(opt.max_session):
                     push_url = opt.push_url + (str(k) if k else "")

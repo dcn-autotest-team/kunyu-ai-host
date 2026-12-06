@@ -31,11 +31,12 @@ SENTENCE_MAX_SEC = float(os.getenv("REMOTE_RENDER_SENTENCE_MAX_SEC", "12"))
 # 实测 TTS 供给比 p50 1.14x（最慢句 1.05x）：首片 2.1s 给下一片留出
 # 播放期内的攒片余量；供给掉到 1.0x 附近时才容易在句尾出现空档。
 FIRST_CHUNK_SEC = float(os.getenv("REMOTE_RENDER_FIRST_CHUNK_SEC", "2.1"))
-CHUNK_SEC = float(os.getenv("REMOTE_RENDER_CHUNK_SEC", "2.4"))
-# 切分下限。默认值保持现场验证值（首片 1.6s / 后续 2.0s）；只调小上限
-# 不足以缩短首片，需要同时下调下限，故单独参数化，便于做 2.1→1.8/1.2 试验。
+# 后续片 1.6s：TTS 供给约 1.1x、单片渲染约 0.7s，1.6s 片可在上一片播完前
+# 完成下一片；2.4s 片实测在第二片处出现 0.57–0.78s 空档（2026-12-06）。
+CHUNK_SEC = float(os.getenv("REMOTE_RENDER_CHUNK_SEC", "1.6"))
+# 切分下限。首片 1.6s / 后续 1.2s：只调小上限不足以提前切出下一片。
 FIRST_CHUNK_MIN_SEC = float(os.getenv("REMOTE_RENDER_FIRST_MIN_SEC", "1.6"))
-CHUNK_MIN_SEC = float(os.getenv("REMOTE_RENDER_CHUNK_MIN_SEC", "2.0"))
+CHUNK_MIN_SEC = float(os.getenv("REMOTE_RENDER_CHUNK_MIN_SEC", "1.2"))
 # 下一片预渲染：播放当前片期间，用空闲的 fetch 线程提前 POST 队列头。
 # 只缓存 MP4 bytes，不提前解码、不改 audio-first/continuity/context 状态；
 # 同一时刻最多领先一片，当前片的请求仍先行。设 0 回退为逐片串行。
@@ -97,6 +98,14 @@ AUDIO_FIRST = bool(AF and AF.enabled)
 AUDIO_FIRST_LOOKAHEAD = AF.lookahead_sec if AF else 0.25
 AUDIO_FIRST_VIDEO = AF.video if AF else "drop"
 AUDIO_FIRST_MAX_CHUNK = AF.max_chunk_sec if AF else 2.4
+AUDIO_FIRST_STARTUP_RESERVE = AF.startup_reserve_sec if AF else 0.0
+# Long scripted lines (opening/advance/...) have a larger render first cut and
+# more TTS lookahead; a shorter reserve still covers the render while cutting
+# audible onset. Short Q&A answers keep the full reserve to cover TTS chunk
+# delivery jitter.
+AUDIO_FIRST_STARTUP_RESERVE_LONG = float(os.getenv(
+    "REMOTE_RENDER_AUDIO_FIRST_STARTUP_RESERVE_LONG", "0.65"))
+AUDIO_FIRST_LONG_KINDS = ("opening", "closing", "advance", "time_check", "prompt")
 
 
 def _wav_bytes(samples: np.ndarray, sample_rate: int) -> bytes:
@@ -163,6 +172,7 @@ class RemoteMuseAvatar(BaseAvatar):
         self._prefetch_lock = Lock()
         self._prefetch_ready = {}
         self._prefetch_inflight = {}
+        self._prepared_start = None  # (TTS source token, first render-queue item) until PCM is released
         # 主 fetch 线程正在 POST 的片 id；预取只在它为空时启动，保证当前片先行。
         self._render_active = None
         # 队首观察窗口：新出现的队首先静置 100ms 才允许预取，确保 fetch
@@ -214,6 +224,7 @@ class RemoteMuseAvatar(BaseAvatar):
         self._af_fetch_steps = 0
         self._af_open = False
         self._af_sentence_audio_first = False
+        self._af_start_reserve = 0.0
         self._af_last_video_at = 0.0
         self._af_last_idle_at = 0.0
         # 追踪：当前句 trace id + 是否已记过首帧（跨 chunk 保持）
@@ -288,7 +299,7 @@ class RemoteMuseAvatar(BaseAvatar):
                 return frame
         return self._idle_frame
 
-    def _cut_position(self, samples, first):
+    def _cut_position(self, samples, first, available=False, allow_short=False):
         """40ms 对齐，优先在 80ms 静音后切；长时间无静音则选最近低能量处。"""
         limit = (FIRST_CHUNK_SEC if first else CHUNK_SEC) if self._chunking_enabled else 0
         prefer_silence = limit > 0
@@ -304,8 +315,20 @@ class RemoteMuseAvatar(BaseAvatar):
         min_samples = (0 if min_sec <= 0 else
                        min(max_samples, int(min_sec * self.sample_rate / unit) * unit))
         count = samples.size // unit * unit
-        if count < min_samples:
+        if count == 0:
             return 0
+        if count < min_samples:
+            # The first pre-rendered cut leaves the rest of the prebuffer below
+            # CHUNK_MIN.  Cut it as one piece at the residual threshold so the
+            # pacer starts with the full prebuffer instead of waiting for the
+            # next TTS block and creating a hole.
+            short_min = int(getattr(self, "_short_tail_min", 0) or 0)
+            if allow_short and count >= max(short_min,
+                                            int(0.4 * self.sample_rate / unit) * unit):
+                return count
+            return 0
+        if available:
+            max_samples = min(max_samples, count)
         # 只在当前流末尾已经出现静音时提前切，避免过早为每个停顿单独渲染。
         window = int(0.08 * self.sample_rate)
         if prefer_silence and count >= window and np.sqrt(np.mean(samples[count-window:count] ** 2)) < SILENCE_RMS:
@@ -317,12 +340,69 @@ class RemoteMuseAvatar(BaseAvatar):
         candidates = range(lo, max_samples + 1, unit)
         return min(candidates, key=lambda pos: float(np.mean(samples[pos-unit:pos] ** 2)))
 
+    def prerender_tts_start(self, blocks, sample_count, event):
+        """Prepare one complete, aligned cut while OmniTTS is still filling its buffer."""
+        generation = event.get("_remote_tts_generation")
+        token = event.get("_remote_source_token")
+        if (not token or not self._current(generation) or not PREFETCH_ENABLED
+                or not self._prefetch_context_ok or not self._chunking_enabled
+                or FIRST_CHUNK_SEC <= 0):
+            return True
+        minimum = min(FIRST_CHUNK_MIN_SEC or FIRST_CHUNK_SEC, FIRST_CHUNK_SEC)
+        if sample_count < max(0.2, minimum) * self.sample_rate:
+            return False
+        samples = np.concatenate(blocks) if len(blocks) > 1 else blocks[0]
+        cut = self._cut_position(samples, first=True, available=True)
+        if not cut:
+            return False
+        prebuffer_samples = int(event.get("_remote_prebuffer_samples", 0) or 0)
+        residual = max(int(0.4 * self.sample_rate), prebuffer_samples - cut)
+        self._short_tail_min = residual
+        # A list (not a tuple) so the end flag can be set in place without
+        # changing the object identity that keys the prefetch result.
+        piece = [samples[:cut].copy(), {"_remote_m150_start": True}, generation, False]
+        with self._buf_lock:
+            if self._prepared_start or not self._current(generation):
+                return True
+            with self._prefetch_lock:
+                # The prior sentence's TTS has already ended (single TTS worker),
+                # so an empty render queue means all its pictures are done and its
+                # remaining frames are only draining on the playback clock.
+                # Returning False (not True) keeps the preview retryable: True
+                # tells OmniTTS this sentence's preview is finished and it stops
+                # calling us, so a busy queue would permanently lose the prerender.
+                if self._render_active is not None or self._prefetch_inflight or not self._render_queue.empty():
+                    return False
+                self._prepared_start = (token, piece)
+                self._prefetch_inflight[id(piece)] = Event()
+        try:
+            Thread(target=self._run_prefetch, args=(piece,), name="remote-first-render", daemon=True).start()
+        except RuntimeError:
+            with self._buf_lock:
+                if self._prepared_start and self._prepared_start[1] is piece:
+                    self._discard_prepared_start()
+        return True
+
+    def _discard_prepared_start(self):
+        """Called under _buf_lock when unplayed PCM was cancelled or replaced."""
+        if self._prepared_start is None:
+            return
+        key = id(self._prepared_start[1])
+        self._prepared_start = None
+        with self._prefetch_lock:
+            self._prefetch_ready.pop(key, None)
+            waiting = self._prefetch_inflight.pop(key, None)
+        if waiting is not None:
+            waiting.set()
+
     def _set_tts_generation(self, generation):
         self._tts_context.generation = generation
 
     def _finish_tts_generation(self, generation, token):
         # 兜底 TTS 异常退出时只收尾属于该次合成的句子。
         with self._buf_lock:
+            if self._prepared_start and self._prepared_start[0] == token:
+                self._discard_prepared_start()
             needs_end = (generation == self._active_generation and self._sent_open
                          and self._sent_from_tts and self._sent_owner == token)
         if needs_end:
@@ -451,6 +531,7 @@ class RemoteMuseAvatar(BaseAvatar):
                     self._sent_open = True
                     self._sent_first = True
                     self._sent_owner = owner
+                    self._short_tail = False
                     self._sent_from_tts = from_tts
                     self._pending_ids.add(self._speech_seq)
                     self._pending_sentences = len(self._pending_ids)
@@ -460,14 +541,44 @@ class RemoteMuseAvatar(BaseAvatar):
                 generation = self._sent_generation
                 samples = np.concatenate(self._sent_buf)
                 while samples.size:
-                    cut = samples.size if status == "end" else self._cut_position(samples, self._sent_first)
+                    prepared = None
+                    if self._sent_first and self._prepared_start and self._prepared_start[0] == owner:
+                        first_piece = self._prepared_start[1]
+                        size = first_piece[0].size
+                        if samples.size < size:
+                            if status != "end":
+                                break
+                            self._discard_prepared_start()
+                        # Fallback TTS can reuse the same token with a different waveform.
+                        elif np.array_equal(samples[:size], first_piece[0]):
+                            prepared = first_piece
+                            self._prepared_start = None
+                            # The next frames are the remainder of the prebuffer;
+                            # cut them as one short piece instead of waiting for
+                            # CHUNK_MIN and leaving the pacer to starve.
+                            self._short_tail = True
+                        else:
+                            self._discard_prepared_start()
+                    if prepared is not None:
+                        cut = prepared[0].size
+                    else:
+                        allow_short = bool(getattr(self, "_short_tail", False))
+                        cut = samples.size if status == "end" else self._cut_position(
+                            samples, self._sent_first, allow_short=allow_short)
+                        if cut and allow_short:
+                            self._short_tail = False
                     if not cut:
                         break
                     last = status == "end" and cut == samples.size
                     piece_meta = dict(self._sent_meta)
                     piece_meta["_remote_m150_start"] = self._sent_first
                     piece_meta["_remote_sample_offset"] = self._sent_buf_offset
-                    pieces.append((samples[:cut].copy(), piece_meta, generation, last))
+                    if prepared is not None:
+                        prepared[1].update(piece_meta)
+                        prepared[3] = last
+                        pieces.append(prepared)
+                    else:
+                        pieces.append((samples[:cut].copy(), piece_meta, generation, last))
                     self._sent_buf_offset += cut
                     self._sent_first = False
                     samples = samples[cut:]
@@ -539,7 +650,8 @@ class RemoteMuseAvatar(BaseAvatar):
         logger.info("[RemoteM150] render loop stop")
 
     def _render_legacy_loop(self, quit_event):
-        """The original loop, byte-for-byte (default when AUDIO_FIRST=0)."""
+        """Send paired audio and video on a continuous 20 ms audio clock."""
+        deadline = None
         while not quit_event.is_set():
             try:
                 item = self._frame_queue.get(timeout=0.04)
@@ -561,7 +673,14 @@ class RemoteMuseAvatar(BaseAvatar):
                             self.record_audio_data(payload)
                             break
                     quit_event.wait(0.01)
-                quit_event.wait(0.02)
+                now = time.monotonic()
+                frame_sec = np.asarray(payload).size / self.sample_rate
+                # Queue/scheduling overhead belongs inside this frame's slot.
+                # After starvation, start a new clock instead of bursting overdue audio.
+                if deadline is None or now - deadline >= frame_sec:
+                    deadline = now
+                deadline += frame_sec
+                quit_event.wait(max(0.0, deadline - now))
             elif kind == "video":
                 with self._playback_lock:
                     if self._current(generation):
@@ -669,7 +788,15 @@ class RemoteMuseAvatar(BaseAvatar):
             if not self._current(generation):
                 continue
             if is_start:
-                self._af_t0 = time.perf_counter()
+                # 首句起点保留：先让首片 render/队列准备好再开始音频时钟，
+                # 避免音频先出而视频帧追不上（0 = 旧行为）。长固定句用较短
+                # 保留以压低开场可闻延迟；短回答保留更长以抗 TTS 分块抖动。
+                kind = str((meta or {}).get("kind") or "")
+                reserve = AUDIO_FIRST_STARTUP_RESERVE
+                if kind in AUDIO_FIRST_LONG_KINDS:
+                    reserve = min(reserve, AUDIO_FIRST_STARTUP_RESERVE_LONG)
+                self._af_start_reserve = reserve
+                self._af_t0 = time.perf_counter() + reserve
                 self._af_pushed_steps = 0
                 self._af_open = True
                 if self._af_trace_id:
@@ -685,6 +812,10 @@ class RemoteMuseAvatar(BaseAvatar):
             for step in range(steps):
                 target = (self._af_t0 + (start_step + step) * AUDIO_STEP
                           - AUDIO_FIRST_LOOKAHEAD)
+                if is_start and self._af_start_reserve:
+                    # lookahead 会把首帧目标推到 t0 之前；起点保留期间不能
+                    # 让首句音频提前越过 t0，否则视频仍会落后。
+                    target = max(self._af_t0, target)
                 while time.perf_counter() < target:
                     if self._render_quit.is_set():
                         return
@@ -848,16 +979,18 @@ class RemoteMuseAvatar(BaseAvatar):
             if not claimed:
                 self._render_quit.wait(0.02)
                 continue
-            try:
-                self._prefetch_one(item)
-            except Exception:
-                # 预渲染异常不能让 _fetch_one 永远等 Event；释放占位后按需重试。
-                logger.exception("[RemoteM150] prefetch failed")
-                with self._prefetch_lock:
-                    event = self._prefetch_inflight.pop(id(item), None)
-                if event is not None:
-                    event.set()
-                self._render_quit.wait(0.05)
+            self._run_prefetch(item)
+
+    def _run_prefetch(self, item):
+        try:
+            self._prefetch_one(item)
+        except Exception:
+            # 预渲染异常不能让 _fetch_one 永远等 Event；释放占位后按需重试。
+            logger.exception("[RemoteM150] prefetch failed")
+            with self._prefetch_lock:
+                event = self._prefetch_inflight.pop(id(item), None)
+            if event is not None:
+                event.set()
 
     def _prefetch_one(self, item):
         samples, raw_meta, generation, is_end = item
@@ -897,9 +1030,9 @@ class RemoteMuseAvatar(BaseAvatar):
         result = self._render_http(render_samples, headers)
         with self._prefetch_lock:
             # 请求期间可能已 flush；过期结果丢掉，避免下一句误用。
-            if self._current(generation):
-                self._prefetch_ready[key] = result
             event = self._prefetch_inflight.pop(key, None)
+            if event is not None and self._current(generation):
+                self._prefetch_ready[key] = result
         if event is not None:
             event.set()
         logger.info("[RemoteM150] prefetch audio=%.2fs render=%.2fs start=%s end=%s start_frame=%d",
@@ -949,7 +1082,8 @@ class RemoteMuseAvatar(BaseAvatar):
         is_start = meta.get("_remote_m150_start", True)
         sample_offset = int(meta.get("_remote_sample_offset", 0) or 0)
         meta = {k: v for k, v in meta.items()
-                if k not in ("_remote_m150_start", "_remote_sample_offset")}
+                if k not in ("_remote_m150_start", "_remote_sample_offset",
+                             "_remote_prebuffer_samples")}
         # Material frame for this chunk's first frame.  The chunk's samples are
         # a contiguous slice [sample_offset, sample_offset+N) of the sentence,
         # so this is the audio-derived cursor; it equals the number of frames
@@ -1167,6 +1301,7 @@ class RemoteMuseAvatar(BaseAvatar):
         with self._playback_lock:
             with self._buf_lock:
                 self._active_generation += 1
+                self._discard_prepared_start()
                 self._sent_buf = []
                 self._sent_samples = 0
                 self._sent_buf_offset = 0

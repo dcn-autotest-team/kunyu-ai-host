@@ -1,0 +1,35 @@
+# v0.2.0 E2E cache-hit evidence
+
+## E2E-A gate 20261206_163214 (targets 0.5/0.5)
+cache hits: 9 / misses: 0
+2026-12-06 16:34:40,014 - utils.logger - INFO - [RemoteM150] fixed cache /tmp/kunyu-e2e/cache kinds=opening,closing,advance,time_check,prompt,answer
+2026-12-06 16:34:42,151 - utils.logger - INFO - [RemoteM150] cache hit kind=opening chars=62
+2026-12-06 16:35:15,011 - utils.logger - INFO - [RemoteM150] cache hit kind=answer chars=33
+2026-12-06 16:35:28,675 - utils.logger - INFO - [RemoteM150] cache hit kind=prompt chars=17
+2026-12-06 16:35:43,577 - utils.logger - INFO - [RemoteM150] cache hit kind=advance chars=29
+2026-12-06 16:35:59,195 - utils.logger - INFO - [RemoteM150] cache hit kind=time_check chars=14
+2026-12-06 16:36:15,552 - utils.logger - INFO - [RemoteM150] cache hit kind=answer chars=9
+2026-12-06 16:36:49,479 - utils.logger - INFO - [RemoteM150] cache hit kind=advance chars=29
+2026-12-06 16:37:14,610 - utils.logger - INFO - [RemoteM150] cache hit kind=answer chars=33
+2026-12-06 16:37:27,449 - utils.logger - INFO - [RemoteM150] cache hit kind=closing chars=32
+
+## E2E-B gate 20261206_163834 (targets 3.2/0.5, isolated cache with KB answer clip removed)
+cache hits: 8 / misses: 1
+2026-12-06 16:41:03,951 - utils.logger - INFO - [RemoteM150] fixed cache /tmp/kunyu-e2e/cache kinds=opening,closing,advance,time_check,prompt,answer
+2026-12-06 16:41:06,082 - utils.logger - INFO - [RemoteM150] cache hit kind=opening chars=62
+2026-12-06 16:41:38,950 - utils.logger - INFO - [RemoteM150] cache hit kind=answer chars=33
+2026-12-06 16:41:52,608 - utils.logger - INFO - [RemoteM150] cache hit kind=prompt chars=17
+2026-12-06 16:42:07,513 - utils.logger - INFO - [RemoteM150] cache hit kind=advance chars=29
+2026-12-06 16:42:23,130 - utils.logger - INFO - [RemoteM150] cache hit kind=time_check chars=14
+2026-12-06 16:42:39,435 - utils.logger - INFO - [RemoteM150] cache miss kind=answer chars=9 -> live TTS
+2026-12-06 16:43:13,411 - utils.logger - INFO - [RemoteM150] cache hit kind=advance chars=29
+2026-12-06 16:43:38,544 - utils.logger - INFO - [RemoteM150] cache hit kind=answer chars=33
+2026-12-06 16:43:51,378 - utils.logger - INFO - [RemoteM150] cache hit kind=closing chars=32
+
+## E2E-B miss context (must be live KB answer)
+2026-12-06 16:42:39,059 - utils.logger - INFO - [HOST] transcript: 主持人，请问联调验收定在周几？
+2026-12-06 16:42:39,428 - utils.logger - INFO - [KB] numeric sentence without tag (numbers verified): ['联调验收定在周三']
+2026-12-06 16:42:39,435 - utils.logger - INFO - [RemoteM150] cache miss kind=answer chars=9 -> live TTS
+2026-12-06 16:42:39,435 - utils.logger - INFO - OmniTTS POST http://127.0.0.1:8002/v1/audio/speech voice=zh_meet_m01 text=联调验收定在周三。...
+2026-12-06 16:42:39,437 - utils.logger - INFO - [HOST] say(answer): 联调验收定在周三。
+2026-12-06 16:42:40,519 - utils.logger - INFO - OmniTTS first chunk latency: 1.08s

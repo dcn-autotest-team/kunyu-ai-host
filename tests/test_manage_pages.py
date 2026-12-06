@@ -73,6 +73,15 @@ HOST_STATUS = {
     },
 }
 
+HOST_STATUS_IDLE = {
+    "code": 0,
+    "data": {
+        "capture": "none", "mode": None, "running": False,
+        "source_frames": 0, "sessionid": "",
+        "brain": {"state": "closed"},
+    },
+}
+
 VOICES = {
     "voices": ["voice_a", "voice_b", "v&'q"],
     "uploaded_voices": [{"name": "clone_1", "ref_text": "参考文本"}],
@@ -202,7 +211,7 @@ class ManagePageTest(unittest.TestCase):
             "/manage.html", self.manage_routes())
         page.wait_for_selector("#avatarGrid .avatar-card", timeout=10000)
         self.assertEqual(page.locator("#avatarGrid .avatar-card").count(), 3)
-        self.assertEqual(page.locator(".kt-tab").count(), 4)
+        self.assertEqual(page.locator(".kt-tab").count(), 5)
 
         pending_use = page.locator("#avatarGrid .avatar-card").nth(0).locator("button", has_text="使用")
         completed_use = page.locator("#avatarGrid .avatar-card").nth(1).locator("button", has_text="使用")
@@ -222,6 +231,7 @@ class ManagePageTest(unittest.TestCase):
         page.wait_for_timeout(200)
         self.assertTrue(page.is_visible("#pane-tts"))
         self.assertEqual(page.evaluate("location.hash"), "#tts")
+        page.locator("#pane-tts button", has_text="连接设置").click()
         page.locator("#pane-tts button", has_text="连接测试").click()
         page.wait_for_function(
             "document.getElementById('serverStatusText').textContent === '已连接'",
@@ -273,9 +283,9 @@ class ManagePageTest(unittest.TestCase):
             "voices": ["voice_a", "zh_fleurs_f01"],
             "uploaded_voices": [
                 {"name": "zh_fleurs_f01", "consent": "consent_seed_fleurs_1",
-                 "speaker_description": "FLEURS 女声 01 · 清亮", "ref_text": "起初，他被送往医院。"},
+                 "speaker_description": "林清雅 · 清亮女声", "ref_text": "起初，他被送往医院。"},
                 {"name": "zh_meet_m01", "consent": "consent_seed_aishell_1",
-                 "speaker_description": "会议实录男声 01 · 清朗", "ref_text": "然后的话您可以对外租出去。"},
+                 "speaker_description": "周明远 · 清朗男声", "ref_text": "然后的话您可以对外租出去。"},
                 {"name": "clone_x", "consent": "consent_user_1",
                  "speaker_description": "我的克隆女声"},
                 # 同一批参考音共用描述前缀：名称必须取后半段，否则这一组全叫「Spark 音频」
@@ -300,23 +310,32 @@ class ManagePageTest(unittest.TestCase):
         self.assertEqual(page.inner_text("#voiceCount").strip(), "7 个音色")
         self.assertEqual(page.locator('.voice-row[data-kind="curated"]').count(), 2)
         self.assertEqual(page.locator('.voice-row[data-kind="clone"]').count(), 4)
-        self.assertTrue(page.locator(".tts-tag.is-curated").first.is_visible())
+        self.assertFalse(page.locator(".voice-row .tts-tag.is-curated").count())
 
         # 会议默认音色来自 /api/host/voices 的 default（config.yaml REF_FILE）
         default_row = page.locator(".voice-row", has=page.locator(".tts-tag.is-default"))
         self.assertEqual(default_row.get_attribute("data-name"), "zh_meet_m01")
-        self.assertEqual(page.locator(".tts-tag.is-default").first.inner_text(), "会议默认")
+        self.assertEqual(page.locator(".tts-tag.is-default").first.inner_text(), "默认")
+        page.locator("#pane-tts button", has_text="连接设置").click()
         hint = page.inner_text("#defaultVoiceHint")
         self.assertIn("会议默认音色", hint)
-        self.assertIn("会议实录男声 01", hint)
+        self.assertIn("周明远", hint)
         self.assertIn("zh_meet_m01", hint)
 
         # 共享前缀 / 泛称前缀的描述：名称取后半段，前缀落到描述位
         self.assertEqual(page.locator('.voice-row[data-name="zh_spark_nezha"] .voice-label').inner_text(), "哪吒")
         self.assertEqual(page.locator('.voice-row[data-name="zh_spark_mayun"] .voice-label').inner_text(), "马云")
         self.assertEqual(page.locator('.voice-row[data-name="zh_f5_basic"] .voice-label').inner_text(), "太乙真人")
-        self.assertEqual(page.locator('.voice-row[data-name="zh_spark_nezha"] .voice-desc').inner_text(), "Spark 音频")
-        self.assertEqual(page.locator('.voice-row[data-name="zh_fleurs_f01"] .voice-label').inner_text(), "FLEURS 女声 01")
+        self.assertIn("Spark 音频", page.locator('.voice-row[data-name="zh_spark_nezha"] .voice-desc').inner_text())
+        self.assertEqual(page.locator('.voice-row[data-name="zh_fleurs_f01"] .voice-label').inner_text(), "林清雅")
+
+        # 克隆音色必须带「内部测试·禁商用」标签；选中后详情卡显示使用限制
+        self.assertIn("内部测试", page.inner_text(".tts-policy-banner"))
+        self.assertEqual(
+            page.locator('.voice-row[data-name="clone_x"] .tts-tag.is-restricted').inner_text(),
+            "内部测试·禁商用")
+        page.locator('.voice-row[data-name="clone_x"] button[title="选用此音色"]').click()
+        self.assertIn("仅限内部测试", page.inner_text("#selectedVoiceCard"))
 
         filters = " ".join(page.inner_text("#voiceFilters").split())
         for chip in ("全部 7", "女声 2", "男声 1", "精选 3", "种子 0", "我的克隆 4"):
@@ -342,7 +361,7 @@ class ManagePageTest(unittest.TestCase):
         use_button.click()
         page.wait_for_timeout(200)
         self.assertEqual(len(dialogs), 1)
-        self.assertIn("当前默认「会议实录男声 01」", dialogs[0])
+        self.assertIn("当前默认「周明远」", dialogs[0])
         self.assertNotIn("种子女声", dialogs[0])
         self.assertIsNone(page.evaluate("localStorage.getItem('kunyu_host_voice_v1')"))
 
@@ -353,9 +372,13 @@ class ManagePageTest(unittest.TestCase):
         self.assertEqual(len(dialogs), 1)
         self.assertEqual(page.evaluate("localStorage.getItem('kunyu_host_voice_v1')"), "zh_meet_m01")
 
-        # 关键修复：不再使用字体里不存在的 bi-floppy；保存按钮有图标 + 文案
+        # 不再提供独立「保存」按钮：连接成功后地址自动记住，刷新页面仍可用。
+        self.assertEqual(page.locator(".tts-save-btn").count(), 0)
+        page.locator("#btnCheckServer").click()
+        page.wait_for_function("localStorage.getItem('tts_config') !== null", timeout=8000)
+        saved = json.loads(page.evaluate("localStorage.getItem('tts_config')"))
+        self.assertEqual(saved.get("serverUrl"), page.input_value("#serverUrl").strip())
         self.assertNotIn('bi-floppy', manage_html())
-        self.assertIn("bi-save", manage_html())
         self.assertIn("escapeHtml(uploadedName)", manage_html())
         self.assertEqual(page_errors, [])
         self.assertEqual(console_errors, [])
@@ -385,9 +408,13 @@ class ManagePageTest(unittest.TestCase):
             route.fulfill(status=200, json=payload)
 
         def transcribe_handler(route):
+            body = route.request.post_data or ""
+            gate = "clone-gate.wav" in body
+            text = ("你好，欢迎使用鲲语 AI 会议主持。" if gate
+                    else "大家好，欢迎参加今天的会议。")
             route.fulfill(status=200, json={
                 "code": 0,
-                "data": {"text": "大家好，欢迎参加今天的会议。", "audio_sec": 3.0, "infer_ms": 120},
+                "data": {"text": text, "audio_sec": 4.0 if gate else 3.0, "infer_ms": 120},
             })
 
         def speech_handler(route):
@@ -397,10 +424,14 @@ class ManagePageTest(unittest.TestCase):
         routes.append(("**/v1/audio/voices", voices_handler))
         routes.append(("**/api/tts/transcribe", transcribe_handler))
         routes.append(("**/v1/audio/speech", speech_handler))
+        # 克隆验收/创建要求会议空闲；本测试只验证页面流程，不碰生产
+        routes.append(("**/api/host/status", json_route(HOST_STATUS_IDLE)))
 
         context, page, page_errors, console_errors = self.open_page("/manage.html", routes)
         page.click("#tab-tts")
         page.wait_for_selector(".voice-row", timeout=10000)
+        page.locator("#pane-tts button", has_text="新建克隆音色").click()
+        page.wait_for_selector("#cloneDialog[open]", timeout=5000)
 
         # 三步向导默认状态：未选样本时不能创建
         self.assertTrue(page.is_visible("#cloneStudio"))
@@ -432,7 +463,18 @@ class ManagePageTest(unittest.TestCase):
         page.fill("#cloneDescription", "测试克隆 · 女声")
         self.assertTrue(page.is_disabled("#btnUpload"))
 
-        # 授权是硬性门槛；勾选后创建按钮可用
+        # 验收试听是硬性门槛；通过后仍要勾选授权才可创建
+        page.wait_for_function(
+            "!document.getElementById('btnCloneGate').disabled",
+            timeout=10000,
+        )
+        page.click("#btnCloneGate")
+        page.wait_for_function(
+            "document.getElementById('cloneGateStatus').textContent.includes('验收通过')",
+            timeout=20000,
+        )
+
+        # 授权是硬性门槛；验收 + 勾选后创建按钮可用
         page.check("#cloneConsentCheck", force=True)
         self.assertTrue(page.is_enabled("#btnUpload"))
         page.click("#btnUpload")
@@ -477,24 +519,27 @@ class ManagePageTest(unittest.TestCase):
         routes.append(("**/api/tts/transcribe", lambda route: route.fulfill(status=200, json={
             "code": 0, "data": {"text": "你好。", "audio_sec": 0.4, "infer_ms": 80},
         })))
+        routes.append(("**/api/host/status", json_route(HOST_STATUS_IDLE)))
 
         context, page, page_errors, console_errors = self.open_page("/manage.html", routes)
         page.click("#tab-tts")
         page.wait_for_selector(".voice-row", timeout=10000)
+        page.locator("#pane-tts button", has_text="新建克隆音色").click()
+        page.wait_for_selector("#cloneDialog[open]", timeout=5000)
         page.set_input_files("#cloneAudioFile", {
             "name": "too_short.wav",
             "mimeType": "audio/wav",
             "buffer": wav,
         })
         page.wait_for_selector("#cloneAnalysis:not([hidden])", timeout=10000)
-        self.assertIn("需 1–30 秒", page.inner_text("#cloneChecks"))
+        self.assertIn("需 1–10 秒", page.inner_text("#cloneChecks"))
         page.wait_for_function(
             "document.getElementById('cloneRefText').value.includes('你好')",
             timeout=10000,
         )
         page.check("#cloneConsentCheck", force=True)
         self.assertTrue(page.is_disabled("#btnUpload"))
-        self.assertIn("1–30 秒", page.inner_text("#cloneSubmitHint"))
+        self.assertIn("1–10 秒", page.inner_text("#cloneSubmitHint"))
 
         # 预置 / 精选音色名称不能覆盖
         page.fill("#cloneName", "voice_a")

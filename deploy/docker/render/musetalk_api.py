@@ -17,19 +17,21 @@ import soundfile as sf
 FPS = 25
 BATCH = int(os.environ.get("MUSETALK_BATCH", "16"))
 MAXSEC = 30
+AVATAR_ID = os.environ.get("MUSETALK_AVATAR_ID", "wave_stage_man")
+AVATAR_DIR = os.path.join("data/avatars", AVATAR_ID)
 DEVICE = torch.device("npu:0")
 _lock = threading.Lock()
 _st = {}
 
 def _load_avatar():
-    lat = torch.load("data/avatars/a36/latents.pt", map_location="cpu")
-    coords = pickle.load(open("data/avatars/a36/coords.pkl", "rb"))
-    mask_coords = pickle.load(open("data/avatars/a36/mask_coords.pkl", "rb"))
+    lat = torch.load(os.path.join(AVATAR_DIR, "latents.pt"), map_location="cpu")
+    coords = pickle.load(open(os.path.join(AVATAR_DIR, "coords.pkl"), "rb"))
+    mask_coords = pickle.load(open(os.path.join(AVATAR_DIR, "mask_coords.pkl"), "rb"))
     def imgs(pat):
         fs = sorted(glob.glob(pat), key=lambda x: int(os.path.splitext(os.path.basename(x))[0]))
         return [cv2.imread(f) for f in fs]
-    frames = imgs("data/avatars/a36/full_imgs/*.jpg")
-    masks = imgs("data/avatars/a36/mask/*.png")
+    frames = imgs(os.path.join(AVATAR_DIR, "full_imgs", "*.jpg"))
+    masks = imgs(os.path.join(AVATAR_DIR, "mask", "*.png"))
     return lat, coords, mask_coords, frames, masks
 
 def load():

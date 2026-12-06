@@ -76,7 +76,11 @@ from scipy.signal import butter, sosfiltfilt
 # Voices an operator removed from the production library on purpose.  A rerun
 # must not silently bring them back; --include-retired overrides this.
 #   zh_meet_m03: deleted from 8002 on 2026-12-05 13:45 (see deploy/profiles/README.md).
-RETIRED: set[str] = {"zh_meet_m03"}
+#   zh_meet_f03: deleted from 8002 on 2026-12-06 (see deploy/profiles/README.md).
+#   zh_meet_f04: deleted from 8002 on 2026-12-06 (see deploy/profiles/README.md).
+#   zh_meet_m02: retired 2026-12-06; the default voice moved to zh_meet_m01.
+#   zh_meet_m04: deleted from 8002 on 2026-12-06 (see deploy/profiles/README.md).
+RETIRED: set[str] = {"zh_meet_m03", "zh_meet_f03", "zh_meet_f04", "zh_meet_m02", "zh_meet_m04"}
 
 SR = 16000
 FRAME = 400          # 25 ms
@@ -95,13 +99,13 @@ MAX_CLIP_FRAC = 0.005        # >0.5 % samples at full scale == obvious clipping
 SELECTION: list[dict[str, Any]] = [
     {
         "name": "zh_meet_f01", "gender": "female", "label": "f01",
-        "description": "会议实录女声 01 · 清亮",
+        "description": "苏清和 · 清亮女声",
         "source_id": "rs23_S_004-F",
         "backups": ["rs22_S_004-F", "rs24_S_004-F"],
     },
     {
         "name": "zh_meet_f02", "gender": "female", "label": "f02",
-        "description": "会议实录女声 02 · 明快",
+        "description": "顾晴 · 明快女声",
         "source_id": "rs27_S_005-F",
         "backups": ["rs26_S_005-F"],
     },
@@ -119,7 +123,7 @@ SELECTION: list[dict[str, Any]] = [
     },
     {
         "name": "zh_meet_m01", "gender": "male", "label": "m01",
-        "description": "会议实录男声 01 · 清朗",
+        "description": "周明远 · 清朗男声",
         "source_id": "rs20_S_001-M",
         "backups": ["rs18_S_001-M", "rs21_S_001-M", "rs28_S_001-M"],
     },

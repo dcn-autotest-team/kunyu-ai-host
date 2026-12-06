@@ -1,0 +1,43 @@
+###############################################################################
+# 鲲语 Docker 一键部署默认配置（init 复制到 ${KUNYU_STATE_DIR}/config.yaml）
+# 路径是容器内路径；host systemd 部署请用仓库根目录的 config.yaml。
+###############################################################################
+
+# -------- Audio ----------------------------------------------------------
+l: 10
+m: 8
+r: 10
+
+# -------- Avatar Model ----------------------------------------------------
+model: remote_m150
+avatar_id: wave_stage_man
+render_url: 'http://127.0.0.1:18830'
+batch_size: 16
+
+# -------- Custom Actions --------------------------------------------------
+customvideo_config: '/app/data/actions/actions.json'
+
+# -------- TTS -------------------------------------------------------------
+tts: omnitts
+REF_FILE: zh_meet_m01
+REF_TEXT: ''
+TTS_SERVER: 'http://127.0.0.1:8002'
+omni_tts_task_type: Base
+omni_tts_language: Chinese
+omni_tts_initial_codec_chunk_frames: 12
+# 1.92s 为 150 现网 m01 稳定值（1.28 为基线；1.92 消除长句 157/275ms 空洞）。
+omni_tts_prebuffer_sec: 1.92
+
+# -------- LLM --------------------------------------------------------------
+llm_provider: magpie
+llm_model: qwen4-35b
+
+# -------- Transport --------------------------------------------------------
+transport: webrtc
+# LAN 默认无 STUN；跨公网需 TURN，STUN 只增加直连机会。
+stun: ''
+push_url: ''
+max_session: 4
+listenport: 8010
+ssl_cert: /app/certs/cert.pem
+ssl_key: /app/certs/key.pem

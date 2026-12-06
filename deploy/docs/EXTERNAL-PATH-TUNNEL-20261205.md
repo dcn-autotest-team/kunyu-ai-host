@@ -131,6 +131,53 @@ https://218.23.116.223:33829/kunyu/host.html
 - 浏览器 WebSocket `/kunyu/api/asr` 实测 `OPEN`；`/kunyu/api/tts/ab`、`/kunyu/api/event/pack` 路由返回正确 JSON（不再双前缀 404）。
 - 直连 150 回归：`https://192.168.41.150:8010/manage.html#tts` 正常，TTS 仍为 `http://192.168.41.150:8002`。
 
+### 6.1 访问速度优化（2026-12-06）
+
+外网页面慢的主因在 150 的路径代理 `deploy/relay/kunyu_path_proxy.py`，不是隧道 RTT：
+
+- 旧实现逐 token `re.sub`，`manage.html`（498KB）单次重写约 254ms；实测外网 TTFB 330ms，其中约 250ms 是代理 CPU。
+- 文本响应强制 `Cache-Control: no-store`，每次刷新全量重传；gzip 只在 Apache 端做，150 → 中转机隧道仍传未压缩正文。
+- 非文本响应 `resp.read()` 全量缓冲后才转发（29MB ONNX / 11MB wasm 会整块进内存）。
+
+已在 150 换成 1.1 版（仅 `deploy/relay/kunyu_path_proxy.py`，不属于产品运行时）：
+
+1. 重写改为两次单遍正则（origin + 路径 token），`manage.html` 重写 242ms → 44ms；同时修正旧版多遍重写把 `/assets/vendor/...`、`/tts/index-en.html` 重复加前缀为 `/kunyu/assets/kunyu/...` 的问题。
+2. 代理内先 gzip 再进隧道（`manage.html` 498KB → 95KB），Apache 检测到已有 `Content-Encoding` 直接透传。
+3. 重写结果按上游内容 sha1 缓存；返回弱 `ETag` + `Cache-Control: no-cache`，刷新命中 `If-None-Match` 返回 304（不再重传 95KB）。
+4. 二进制 / TTS 音频改为流式转发；上游 HTTP(S) 连接线程内 keep-alive。
+
+实测（150 → 公网入口，`curl --compressed`）：
+
+| 请求 | 旧 | 新（冷 / 热） |
+|---|---|---|
+| `manage.html` TTFB | 330ms | 195ms / 98ms |
+| `manage.html` 总耗时 | 547ms | 278ms / 151ms |
+| `manage.html` 传输量 | 498KB | 95KB（gzip） |
+| `voiceprint.js` | 257ms TTFB | 5ms 本机 / 命中后 304 |
+| 11MB wasm TTFB | 86ms（全量缓冲） | 3.6ms（流式） |
+| TTS 合成 2 字 | 735ms | 735ms（模型耗时，代理无损） |
+| WebSocket `/api/asr` | 101 | 101 |
+
+剩余下限：公网 RTT 约 90ms（150→141.87 RTT 20.7ms + frp/公网）、TTS 合成本身 0.7–2s、29MB ONNX 首次下载约 3.5s（受隧道带宽限制）。可选下一步：中转机 Apache 启用 HTTP/2（当前只有 HTTP/1.1，`mp-433` 是共享 vhost，需另行确认）。
+
+代理改动后必须手动重启（当前无 systemd 守护）：
+
+```bash
+pkill -f 'kunyu_path_proxy.py'
+cd /root/kunyu-app
+KUNYU_PROXY_PASSWORD='<当前口令>' \
+  nohup python3 deploy/relay/kunyu_path_proxy.py \
+    --listen 127.0.0.1:18081 --prefix /kunyu \
+    --app 127.0.0.1:8010 --tts 127.0.0.1:8002 --user kunyu \
+    >> /tmp/kunyu_proxy.log 2>&1 &
+```
+
+注意：
+- `/tmp/kunyu_proxy_creds` 是两行文本：`user=kunyu` / `password=<口令>`；填认证框时只取 `password=` 后面的值。2026-12-06 有过一次整行复制（33 字符）导致 401；代理 1.1 已兼容整行粘贴与首尾空白。
+- 2026-12-06 16:29 起 Basic Auth realm 改为 `kunyu-20261206`，用于让浏览器丢弃旧 realm 下缓存的错误凭据；口令本身未变。
+- 若从 Windows 源仓库跑 `sync-150.sh`，会用旧版覆盖并回退到 254ms；需要把该文件同步回源仓库后再发布。
+- 缓存/ETag 在代理进程内，重启后首次请求为冷请求（约 44ms 重写 + gzip），随后命中。
+
 ## 7. 已知限制
 
 - 主持页 baseline 模式请求 `/api/host/voiceprints`、`/api/host/speaker-labels`，**在 8010 本机也直接 404**；这是应用缺接口，不是路径代理问题。

@@ -110,7 +110,7 @@
 
     <main class="docs-shell">
         <h1>接口与运维速查</h1>
-        <p class="lead">本页是设置页「文档 / 接口」的站内说明，只列出只读接口与安全边界；不包含重启、写入或删除操作。</p>
+        <p class="lead">本页是设置页「文档 / 接口」的站内说明，列出只读接口、声纹库写入接口与安全边界；不包含重启、停止服务或修改配置文件的操作。</p>
 
         <section class="docs-card">
             <h2><i class="bi bi-signpost-split"></i> 常用页面入口</h2>
@@ -118,7 +118,8 @@
                 <table>
                     <thead><tr><th>页面</th><th>用途</th></tr></thead>
                     <tbody>
-                        <tr><td><code>/manage.html#settings</code></td><td>演示工具下载、采集链接、运行环境与收音状态</td></tr>
+                        <tr><td><code>/manage.html#settings</code></td><td>运行模式、运行环境、声纹库与维护提示</td></tr>
+                        <tr><td><code>/manage.html#experiment</code></td><td>实验区：外挂采集器下载、采集链接与连接状态</td></tr>
                         <tr><td><code>/host.html</code></td><td>会议主持；外挂采集使用 <code>/host.html?capture=app</code></td></tr>
                         <tr><td><code>/index.html</code></td><td>数字人对话主页</td></tr>
                         <tr><td><code>/assets/downloads/</code></td><td>外挂采集器安装包下载目录（静态只读）</td></tr>
@@ -144,7 +145,7 @@
 
         <section class="docs-card">
             <h2><i class="bi bi-braces"></i> 只读接口</h2>
-            <p>以下接口均为 GET，返回 JSON 或 Markdown；设置页只读取，不提交任何写入请求。</p>
+            <p>以下接口均为 GET，返回 JSON 或 Markdown；设置页读取这些信息时不提交写入请求。</p>
             <div class="table-wrap">
                 <table>
                     <thead><tr><th>接口</th><th>用途</th><th>关键字段</th></tr></thead>
@@ -180,11 +181,39 @@
         </section>
 
         <section class="docs-card">
+            <h2><i class="bi bi-person-badge"></i> 声纹库接口（设置页唯一写入项）</h2>
+            <p>声纹库在「管理工作台 → 设置 → 声纹库」录入/删除；会议页只读取并用于说话人标注。接口无额外鉴权，仅在本机内网使用，不要直接暴露到公网。</p>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>接口</th><th>用途</th><th>说明</th></tr></thead>
+                    <tbody>
+                        <tr>
+                            <td><code>GET /api/host/voiceprints</code></td>
+                            <td>读取共享声纹库</td>
+                            <td>含 192 维 embedding；会议页启动时读取</td>
+                        </tr>
+                        <tr>
+                            <td><code>POST /api/host/voiceprints</code></td>
+                            <td>录入/更新声纹</td>
+                            <td>姓名必填、embedding 必须为 192 个有限数值</td>
+                        </tr>
+                        <tr>
+                            <td><code>DELETE /api/host/voiceprints/{id}</code></td>
+                            <td>删除声纹</td>
+                            <td>确认弹窗后调用；删除后会议页刷新生效</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="docs-card">
             <h2><i class="bi bi-shield-check"></i> 安全边界</h2>
             <ul>
-                <li>设置页只读：不提供重启、停止服务、修改 <code>.env</code>/<code>config.yaml</code>、删除文件等按钮。</li>
+                <li>设置页除「运行 Profile」切换和声纹库录入/删除外只读：不提供重启、停止服务、修改 <code>.env</code>/<code>config.yaml</code>、删除文件等按钮。</li>
+                <li>声纹属于生物特征：只为获得本人同意的参会人录入；声纹保存在本机服务端，不上传外网，可随时删除。</li>
                 <li>「复制采集页面链接」只写入浏览器剪贴板；失败时会选中链接，可手动复制。</li>
-                <li>「刷新只读信息」只重新发起 GET 请求，不产生任何写操作。</li>
+                <li>「刷新只读信息」重新发起 GET 请求；声纹库查看/刷新也只读，只有点击保存/删除才会写入。</li>
                 <li>状态接口失败时仅显示友好提示与重试入口，不影响下载、复制和其他页面。</li>
             </ul>
         </section>

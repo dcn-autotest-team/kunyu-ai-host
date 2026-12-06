@@ -1,0 +1,77 @@
+{
+  "endpoint": "http://127.0.0.1:18830/render",
+  "model_health": {
+    "status": 200,
+    "body": {
+      "ok": true,
+      "avatar_id": "wave_stage_man",
+      "load_sec": 8.87,
+      "frames": 286,
+      "fps": 25,
+      "api": 2,
+      "caps": [
+        "start_frame",
+        "audio_offset_ms"
+      ]
+    }
+  },
+  "input_wav": "meeting_host/gates/20261206_091006/render_input_16k.wav",
+  "input_audio_s": 4.0,
+  "aggregate": {
+    "latency_s": {
+      "n": 3,
+      "mean": 1.8993,
+      "p50": 1.8985,
+      "p90": 1.9008,
+      "min": 1.8979,
+      "max": 1.9014
+    },
+    "rtf": {
+      "n": 3,
+      "mean": 0.4747,
+      "p50": 0.475,
+      "p90": 0.475,
+      "min": 0.474,
+      "max": 0.475
+    }
+  },
+  "per_call": [
+    {
+      "bytes": 531951,
+      "latency_s": 1.9014,
+      "width": 1920,
+      "height": 1080,
+      "fps": 25.0,
+      "frames": 100,
+      "video_s": 4.0,
+      "container": "mov,mp4,m4a,3gp,3g2,mj2",
+      "input_audio_s": 4.0,
+      "rtf": 0.475
+    },
+    {
+      "bytes": 531951,
+      "latency_s": 1.8979,
+      "width": 1920,
+      "height": 1080,
+      "fps": 25.0,
+      "frames": 100,
+      "video_s": 4.0,
+      "container": "mov,mp4,m4a,3gp,3g2,mj2",
+      "input_audio_s": 4.0,
+      "rtf": 0.474
+    },
+    {
+      "bytes": 531951,
+      "latency_s": 1.8985,
+      "width": 1920,
+      "height": 1080,
+      "fps": 25.0,
+      "frames": 100,
+      "video_s": 4.0,
+      "container": "mov,mp4,m4a,3gp,3g2,mj2",
+      "input_audio_s": 4.0,
+      "rtf": 0.475
+    }
+  ],
+  "baseline_change": "BASELINE-CHANGE-20261206-V2; old 20261205_qwen4_f03 render baseline retained"
+}

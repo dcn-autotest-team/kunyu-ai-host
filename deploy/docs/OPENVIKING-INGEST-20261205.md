@@ -142,4 +142,5 @@ npu-smi info
 - `viking://user/default/memories/entities/技术结论/鲲语_Qwen4_TTS_实测环境与调优证据_2026-12-05_.md`
 - `viking://user/default/memories/entities/项目/鲲语运维硬知识_Profile门禁_TTS音色_缓存与门禁踩坑_2026-12-05_.md`
 - `viking://user/default/memories/entities/技术结论/Qwen4_vLLM-Ascend_冷启动_TPOT_与长会议批处理结论_2026-12-05_.md`
+- `viking://user/default/memories/events/2026/12/06/鲲语数字人视频生成规范_MiniMax_H3_2026-12-06.md`（2026-12-06，HTTP 200、`synced_ov=true`；本地副本 `deploy/docs/DIGITAL-HUMAN-VIDEO-PROMPT-MINIMAX-H3-20261206.md`）
 - 三次写入均 HTTP 200、`synced_ov=true`（2026-12-05）。

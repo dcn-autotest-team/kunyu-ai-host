@@ -158,7 +158,7 @@
         }
         .settings-meta { margin-top: 10px; font-size: 11px; color: var(--zinc-400); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
 
-        /* ── 设置页：运行 Profile ───────────────────────────── */
+        /* ── 设置页：运行模式 ───────────────────────────────── */
         .profile-warning {
             display: flex; gap: 8px; align-items: flex-start;
             padding: 9px 12px; margin-bottom: 12px;
@@ -177,10 +177,23 @@
         .profile-choice.is-current { border-color: var(--red); background: var(--red-soft); }
         .profile-choice-head { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
         .profile-choice-head strong { font-size: 13px; color: var(--ink); }
+        .profile-choice-tag {
+            display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px;
+            background: var(--red-soft); color: var(--red-ink); font-size: 10px; font-weight: 600;
+            vertical-align: 1px;
+        }
+        .profile-choice-tag.is-experiment { background: #FFFBEB; color: #B45309; }
         .profile-choice small { font-size: 11px; color: var(--zinc-500); line-height: 1.55; }
         .profile-choice-meta { font-size: 11px; color: var(--zinc-700); font-variant-numeric: tabular-nums; }
+        .profile-choice-meta.is-experiment-note { color: #B45309; }
+        .profile-choice-tech { margin: 2px 0 4px; }
+        .profile-choice-tech summary,
+        .profile-details summary { font-size: 11px; color: var(--zinc-500); cursor: pointer; }
+        .profile-choice-tech[open] summary,
+        .profile-details[open] summary { margin-bottom: 4px; }
         .profile-choice-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
         .profile-choice .btn { font-size: 11px; padding: 4px 10px; }
+        .profile-details { margin-top: 10px; }
         .profile-diff {
             margin-top: 10px; padding: 10px 12px; background: #18181B; color: #E4E4E7;
             border-radius: 8px; overflow: hidden;
@@ -222,16 +235,6 @@
             color: var(--ink); font-weight: 600; text-align: right;
             word-break: break-all; min-width: 0;
         }
-        .settings-tile-grid {
-            display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;
-        }
-        .settings-tile {
-            background: #FAFAFA; border: 1px solid var(--line-soft); border-radius: 10px;
-            padding: 14px; min-width: 0;
-        }
-        .settings-tile-label { font-size: 11px; font-weight: 600; color: var(--zinc-500); }
-        .settings-tile-value { margin: 5px 0 3px; font-size: 14px; font-weight: 650; color: var(--ink); word-break: break-word; }
-        .settings-tile-hint { font-size: 11px; color: var(--zinc-500); line-height: 1.55; }
         .settings-doc-links {
             display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px;
             padding-top: 12px; border-top: 1px solid var(--line-soft);
@@ -240,6 +243,57 @@
             font-size: 12px; color: var(--red-dark); text-decoration: none; white-space: nowrap;
         }
         .settings-doc-links a:hover { color: var(--red); text-decoration: underline; }
+
+        /* ── 设置页：声纹库录入/管理 ─────────────────────── */
+        .vp-manage-toolbar {
+            display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px;
+        }
+        .vp-manage-toolbar .btn { font-size: 12px; padding: 7px 12px; }
+        .vp-manage-toolbar .settings-hint { margin-top: 0; flex: 1 1 240px; }
+        .vp-manage-list { display: flex; flex-direction: column; gap: 8px; }
+        .vp-manage-person {
+            display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+            border: 1px solid var(--line-soft); border-radius: 10px; background: #FAFAFA;
+        }
+        .vp-manage-avatar {
+            width: 30px; height: 30px; border-radius: 50%; flex: none;
+            display: inline-flex; align-items: center; justify-content: center;
+            color: #FFFFFF; font-size: 12px; font-weight: 700;
+        }
+        .vp-manage-person-main { min-width: 0; }
+        .vp-manage-name { font-size: 13px; font-weight: 650; color: var(--ink); }
+        .vp-manage-role { font-size: 11px; color: var(--zinc-500); }
+        .vp-manage-del {
+            margin-left: auto; border: 0; background: none; padding: 2px 4px;
+            color: var(--zinc-400); font-size: 12px; cursor: pointer;
+        }
+        .vp-manage-del:hover { color: var(--red-dark); }
+        .vp-manage-empty { padding: 22px 8px; text-align: center; font-size: 12px; line-height: 1.7; color: var(--zinc-400); }
+        .vp-manage-form { margin-top: 14px; padding: 14px; border: 1px dashed var(--line); border-radius: 10px; background: #FAFAFA; }
+        .vp-manage-form[hidden] { display: none; }
+        .vp-manage-form-title { margin-bottom: 10px; font-size: 13px; font-weight: 650; color: var(--ink); }
+        .vp-manage-record { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0 2px; }
+        .vp-manage-record .btn { font-size: 12px; padding: 6px 11px; }
+        .vp-manage-record-status { font-size: 12px; color: var(--zinc-500); }
+        .vp-manage-consent {
+            display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 12px;
+            font-size: 12px; line-height: 1.55; color: var(--zinc-500);
+        }
+        .vp-manage-form-actions { display: flex; justify-content: flex-end; gap: 8px; }
+        @media (max-width: 767.98px) {
+            .vp-manage-form-actions { justify-content: stretch; }
+            .vp-manage-form-actions .btn { flex: 1 1 0; }
+        }
+        html[data-theme] .vp-manage-person,
+        html[data-theme] .vp-manage-form { background: var(--surface) !important; border-color: var(--border) !important; }
+        html[data-theme] .vp-manage-name,
+        html[data-theme] .vp-manage-form-title { color: var(--text-1) !important; }
+        html[data-theme] .vp-manage-role,
+        html[data-theme] .vp-manage-record-status,
+        html[data-theme] .vp-manage-consent,
+        html[data-theme] .vp-manage-empty { color: var(--text-3) !important; }
+        html[data-theme] .vp-manage-del { color: var(--text-4) !important; }
+        html[data-theme] .vp-manage-del:hover { color: var(--red-ink) !important; }
         @media (max-width: 767.98px) {
             .toast-container { top: 62px; right: 12px; left: 12px; max-width: none; }
             .custom-toast { min-width: 0; width: 100%; max-width: none; }
@@ -248,7 +302,6 @@
             .kt-tab small { display: none; }
             .kt-tab strong { font-size: 12px; gap: 4px; }
             .kt-tab svg { width: 13px; height: 13px; }
-            .settings-tile-grid { grid-template-columns: 1fr; }
             .settings-kv { gap: 8px; }
             .settings-section-head { margin-top: 18px; }
             .settings-doc-links { flex-direction: column; align-items: flex-start; }
@@ -282,8 +335,7 @@
         .btn-outline-custom:hover { border-color: var(--red); color: var(--red); background: var(--red-soft); }
         .btn-outline-custom:disabled { opacity: .5; cursor: not-allowed; }
         .btn-primary-custom:focus-visible,
-        .btn-outline-custom:focus-visible,
-        .tts-save-btn:focus-visible {
+        .btn-outline-custom:focus-visible {
             outline: 2px solid var(--red-dark, #B00016); outline-offset: 2px;
         }
 
@@ -339,12 +391,18 @@
         .status-dot.on { background: #18181B; box-shadow: 0 0 0 3px rgba(24, 24, 27, .10); }
         .status-dot.off { background: var(--red, #D7001B); box-shadow: 0 0 0 3px rgba(215, 0, 27, .12); }
 
-        .tts-conn-card { border-left: 3px solid var(--red, #D7001B); }
+        .tts-conn-bar {
+            display: flex; flex-direction: column; gap: 4px;
+            padding: 10px 14px; margin-bottom: 14px;
+            border-left: 3px solid var(--red, #D7001B);
+        }
+        .tts-conn-bar .tts-conn-row { align-items: center; }
+        .tts-conn-bar .input-group { flex: 1 1 auto; min-width: 220px; }
+        .tts-conn-bar .tts-server-kind { flex: none; }
         .tts-conn-row { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; }
         .tts-conn-row .input-group { flex: 1 1 360px; min-width: 0; }
         .tts-conn-row .btn { flex: 0 0 auto; white-space: nowrap; }
-        .tts-conn-row .tts-save-btn { display: inline-flex; align-items: center; gap: 6px; }
-        .tts-conn-hint { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+        .tts-conn-hint { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 0; }
         .tts-server-kind {
             display: inline-flex; align-items: center; gap: 5px;
             padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 600;
@@ -362,7 +420,15 @@
             gap: 16px; align-items: start;
         }
         .tts-main { min-width: 0; }
-        .tts-side { min-width: 0; position: sticky; top: 16px; }
+        .tts-side { min-width: 0; position: static; }
+        @media (min-width: 960px) {
+            .tts-main { display: contents; }
+            #voiceListCard { grid-column: 1; grid-row: 1; }
+            .tts-side { grid-column: 2; grid-row: 1; }
+            #cloneCard { grid-column: 1 / -1; grid-row: 2; }
+            #cloneCard .card-header { width: 100%; max-width: 980px; margin: 0 auto; }
+            #cloneCard .card-body { width: 100%; max-width: 980px; margin: 0 auto; }
+        }
         @media (max-width: 959.98px) {
             .tts-workspace { display: flex; flex-direction: column; align-items: stretch; }
             .tts-main { display: contents; }
@@ -378,8 +444,8 @@
             background: var(--red-soft, #FEF2F2); color: var(--red, #D7001B);
             font-size: 14px;
         }
-        .tts-card-title strong { display: block; font-size: 14px; font-weight: 650; line-height: 1.25; }
-        .tts-card-title small { display: block; margin-top: 1px; font-size: 10.5px; font-weight: 400; color: var(--zinc-500, #71717A); }
+        .tts-card-title strong { display: block; font-size: 15px; font-weight: 650; line-height: 1.25; }
+        .tts-card-title small { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 400; color: var(--zinc-500, #71717A); }
         .tts-count-badge {
             display: inline-flex; align-items: center; justify-content: center;
             min-width: 58px; padding: 3px 9px; border-radius: 999px;
@@ -403,7 +469,7 @@
 
         .tts-filters {
             display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-            padding: 9px 18px; border-bottom: 1px solid var(--line-soft, #F1F1F3);
+            padding: 8px 16px; border-bottom: 1px solid var(--line-soft, #F1F1F3);
         }
         .tts-filter {
             display: inline-flex; align-items: center; gap: 6px;
@@ -425,9 +491,15 @@
         .tts-filter[aria-pressed="true"] .n { background: rgba(215, 0, 27, .10); color: var(--red-dark, #B00016); }
         .tts-filter-summary { margin-left: auto; font-size: 11.5px; color: var(--zinc-500, #71717A); white-space: nowrap; }
 
-        .tts-voice-body { padding: 0 !important; }
+        .tts-voice-body { padding: 0 !important; position: relative; }
+        .tts-voice-body::after {
+            content: ""; display: none; position: absolute; left: 0; right: 0; bottom: 0; height: 26px;
+            background: linear-gradient(to bottom, transparent, var(--surface, #FFFFFF));
+            pointer-events: none; border-radius: 0 0 12px 12px;
+        }
+        .tts-voice-body.is-scrollable::after { display: block; }
         .voice-list-container {
-            max-height: min(54vh, 520px); overflow-y: auto; border: 0; border-radius: 0;
+            max-height: min(58vh, 560px); overflow-y: auto; border: 0; border-radius: 0;
             scrollbar-width: thin;
         }
         .voice-list-container.is-expanded { max-height: none; }
@@ -445,8 +517,8 @@
         .tts-list-more:hover { background: var(--red-soft, #FEF2F2); }
         .tts-list-more:focus-visible { outline: 2px solid rgba(215, 0, 27, .30); outline-offset: 2px; }
         .voice-row {
-            display: grid; grid-template-columns: 42px minmax(0, 1fr) auto;
-            gap: 12px; align-items: center; padding: 12px 18px;
+            display: grid; grid-template-columns: 38px minmax(0, 1fr) auto;
+            gap: 10px; align-items: center; padding: 10px 16px;
             border-bottom: 1px solid var(--line-soft, #F1F1F3);
             transition: background .15s ease, box-shadow .15s ease;
         }
@@ -462,9 +534,9 @@
         .voice-row.voice-row-highlight { animation: voice-row-flash 2.4s ease; box-shadow: inset 3px 0 0 var(--red-fill, #D7001B); }
 
         .voice-avatar {
-            width: 42px; height: 42px; border-radius: 12px; flex: none;
+            width: 38px; height: 38px; border-radius: 10px; flex: none;
             display: inline-grid; place-items: center; position: relative;
-            font-size: 17px; line-height: 1;
+            font-size: 15px; line-height: 1;
         }
         .voice-avatar.gender-female { background: #FEF2F2; color: #D7001B; }
         .voice-avatar.gender-male { background: #EEF2FF; color: #4338CA; }
@@ -481,12 +553,12 @@
         .voice-name-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
         .voice-label {
             max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-            font-size: 13.5px; font-weight: 650; color: var(--ink, #18181B);
+            font-size: 14px; font-weight: 650; color: var(--ink, #18181B);
         }
         .voice-id {
             max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
             font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-            font-size: 10.5px; color: var(--zinc-500, #71717A);
+            font-size: 11px; color: var(--zinc-500, #71717A);
         }
         .tts-tag {
             display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px;
@@ -495,6 +567,7 @@
             white-space: nowrap;
         }
         .tts-tag.is-seed { color: #92400E; background: #FFFBEB; border-color: #FDE68A; }
+        .tts-tag.is-warn { color: #92400E; background: #FFFBEB; border-color: #FDE68A; }
         .tts-tag.is-clone { color: #3F3F46; background: #F4F4F5; border-color: #E4E4E7; }
         .tts-tag.is-curated { color: #6D28D9; background: #F5F3FF; border-color: #DDD6FE; }
         .tts-tag.is-default { color: #FFFFFF; background: var(--red, #D7001B); border-color: var(--red, #D7001B); }
@@ -502,16 +575,66 @@
         .tts-default-hint code { font-size: 11px; }
         .tts-tag.is-female { color: #B00016; background: #FEF2F2; border-color: #F0C9CD; }
         .tts-tag.is-male { color: #3730A3; background: #EEF2FF; border-color: #C7D2FE; }
+        .tts-tag.is-restricted { color: #991B1B; background: #FEF2F2; border-color: #FCA5A5; }
+        html[data-theme] .tts-tag.is-restricted {
+            background: var(--red-fill-soft, #FEF2F2) !important;
+            border-color: #FCA5A5 !important;
+            color: #991B1B !important;
+        }
+        html[data-theme="dark"] .tts-tag.is-restricted {
+            background: #2A1416 !important;
+            border-color: #7F1D1D !important;
+            color: #FCA5A5 !important;
+        }
+        .voice-policy {
+            display: flex; align-items: center; gap: 5px; margin-top: 4px;
+            font-size: 11.5px; line-height: 1.5; font-weight: 600; color: #B42318;
+        }
+        .voice-policy i { font-size: 12px; }
+        html[data-theme="dark"] .voice-policy { color: #FCA5A5; }
+        .sv-ref {
+            margin-top: 4px; font-size: 11.5px; line-height: 1.5; color: var(--zinc-500, #71717A);
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .sv-policy {
+            display: flex; align-items: center; gap: 5px; margin-top: 6px;
+            font-size: 11.5px; line-height: 1.5; font-weight: 600; color: #B42318;
+        }
+        html[data-theme="dark"] .sv-policy { color: #FCA5A5; }
+        .tts-policy-banner {
+            display: flex; align-items: center; gap: 8px;
+            margin: 0 0 12px; padding: 8px 12px;
+            border: 1px solid #FCD34D; border-left: 3px solid #D97706;
+            border-radius: 10px; background: #FFFBEB;
+            color: #78350F; font-size: 12px; line-height: 1.55;
+        }
+        .tts-policy-banner > i { color: #D97706; font-size: 15px; }
+        .tts-policy-banner strong { display: inline; color: #92400E; font-weight: 650; margin: 0; }
+        html[data-theme="dark"] .tts-policy-banner {
+            background: #2A1F0F; border-color: #78350F; border-left-color: #F59E0B; color: #FDE68A;
+        }
+        html[data-theme="dark"] .tts-policy-banner strong { color: #FEF3C7; }
+        .clone-policy-note {
+            display: flex; align-items: flex-start; gap: 8px;
+            margin-top: 10px; padding: 9px 11px;
+            border: 1px dashed #FCA5A5; border-radius: 9px;
+            background: #FEF2F2; color: #991B1B; font-size: 11.5px; line-height: 1.6;
+        }
+        .clone-policy-note i { margin-top: 1px; color: #D7001B; }
+        html[data-theme="dark"] .clone-policy-note { background: #2A1416; border-color: #7F1D1D; color: #FCA5A5; }
         .voice-desc {
-            margin-top: 3px; font-size: 12px; line-height: 1.55; color: var(--zinc-500, #71717A);
+            margin-top: 2px; font-size: 12.5px; line-height: 1.5; color: var(--zinc-500, #71717A);
             display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
         }
         .voice-meta {
-            margin-top: 3px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-            font-size: 11px; color: var(--zinc-500, #71717A);
+            margin-top: 2px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+            font-size: 11.5px; color: var(--zinc-500, #71717A);
         }
         .voice-meta .ref-text {
             max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        @media (max-width: 640px) {
+            .voice-meta .ref-text { display: none; }
         }
 
         .voice-actions { display: flex; align-items: center; gap: 5px; }
@@ -738,6 +861,29 @@
         .clone-mini-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
         .clone-mini-btn.is-busy { pointer-events: none; opacity: .7; }
 
+        .clone-gate {
+            margin-top: 10px; padding: 11px 12px; border: 1px dashed var(--border, #E4E4E7);
+            border-radius: 10px; background: var(--surface-2, #FAFAFA);
+        }
+        .clone-gate-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+        .clone-gate-title { font-size: 12px; font-weight: 650; color: var(--text-1, #18181B); }
+        .clone-gate-sub { margin-top: 2px; font-size: 11px; line-height: 1.5; color: var(--text-3, #71717A); }
+        .clone-gate-status { margin-top: 8px; font-size: 11.5px; line-height: 1.6; color: var(--text-3, #71717A); }
+        .clone-gate-status.is-ok { color: #166534; }
+        .clone-gate-status.is-error { color: var(--red-ink, #B00016); }
+        .clone-gate-status.is-warn { color: var(--warn, #B45309); }
+        .clone-gate-audio { display: block; width: 100%; margin-top: 8px; border-radius: 8px; }
+        .clone-gate-manual {
+            display: flex; align-items: flex-start; gap: 7px; margin-top: 8px;
+            font-size: 11.5px; line-height: 1.5; color: var(--text-2, #3F3F46); cursor: pointer;
+        }
+        .clone-gate-manual input { width: 15px; height: 15px; margin: 1px 0 0; accent-color: var(--red-fill, #D7001B); }
+        html[data-theme] .clone-gate { background: var(--surface) !important; border-color: var(--border) !important; }
+        html[data-theme] .clone-gate-title { color: var(--text-1) !important; }
+        html[data-theme] .clone-gate-sub,
+        html[data-theme] .clone-gate-status { color: var(--text-3) !important; }
+        html[data-theme] .clone-gate-manual { color: var(--text-2) !important; }
+
         .clone-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
         .clone-field { min-width: 0; }
         .clone-optional { margin-left: 3px; color: var(--text-4, #A1A1AA); font-size: 11px; font-weight: 400; }
@@ -758,13 +904,17 @@
         .clone-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
         .clone-consent {
+            position: relative;
             display: flex; align-items: flex-start; gap: 10px;
             margin-top: 14px; padding: 12px; border: 1px solid var(--border, #E4E4E7);
             border-radius: 10px; background: var(--surface-2, #FAFAFA); cursor: pointer;
             transition: border-color .15s ease, background .15s ease;
         }
         .clone-consent.is-checked { border-color: var(--red-soft-border, #F0C9CD); background: var(--red-soft, #FEF2F2); }
-        .clone-consent input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+        .clone-consent input {
+            position: absolute; inset: 0; width: 100%; height: 100%;
+            opacity: 0; cursor: pointer; margin: 0;
+        }
         .clone-consent-check {
             width: 18px; height: 18px; flex: none; margin-top: 1px; border-radius: 5px;
             display: inline-grid; place-items: center;
@@ -782,6 +932,20 @@
         .clone-submit .btn-primary-custom { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
         .clone-submit-hint { font-size: 11.5px; color: var(--text-3, #71717A); line-height: 1.5; }
         .clone-submit-hint.is-ready { color: var(--text-2, #3F3F46); }
+        @media (min-width: 1100px) {
+            #cloneForm {
+                display: grid;
+                grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr) minmax(0, 1fr);
+                gap: 20px; align-items: start;
+            }
+            #cloneForm > .clone-step {
+                border-top: 0; border-left: 1px solid var(--border-2, #F0F0F1);
+                padding: 0 0 0 18px;
+            }
+            #cloneForm > .clone-step[data-step="1"] { border-left: 0; padding-left: 0; }
+            #cloneForm .clone-fields { grid-template-columns: minmax(0, 1fr); }
+            #cloneForm .clone-submit { grid-column: 1 / -1; margin-top: 4px; }
+        }
 
         .clone-record-box { padding: 14px; border: 1px solid var(--border, #E4E4E7); border-radius: 12px; background: var(--surface-2, #FAFAFA); }
         .clone-record-box.is-recording { border-color: var(--red-soft-border, #F0C9CD); background: var(--red-soft, #FEF2F2); }
@@ -954,11 +1118,6 @@
         }
         .monitor-alert.error { background: var(--red-soft); border-color: #F3C4C8; color: var(--red-dark); }
         .monitor-alert.warn { background: #FFFBEB; border-color: #FDE68A; color: #92400E; }
-        .monitor-alert.ok {
-            background: #FFFFFF; border-color: #E4E4E7;
-            border-left: 3px solid var(--red, #D7001B); color: #3F3F46;
-        }
-        .monitor-alert.ok > i { color: var(--red, #D7001B); }
 
         .monitor-kpis {
             display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -1564,13 +1723,6 @@
             border-color: var(--warn-border) !important;
             color: var(--warn-ink) !important;
         }
-        html[data-theme] .monitor-alert.ok {
-            background: var(--surface) !important;
-            border-color: var(--border) !important;
-            border-left-color: var(--red-ink) !important;
-            color: var(--text-2) !important;
-        }
-        html[data-theme] .monitor-alert.ok > i { color: var(--red-ink) !important; }
         html[data-theme] .monitor-kpi .kpi-label { color: var(--text-3) !important; }
         html[data-theme] .monitor-kpi .kpi-label i { color: var(--red-ink) !important; }
         html[data-theme] .monitor-kpi .kpi-value {
@@ -1741,10 +1893,11 @@
         }
         html[data-theme] .profile-choice-head strong,
         html[data-theme] .profile-choice-meta { color: var(--text-1) !important; }
-        html[data-theme] .profile-choice small { color: var(--text-3) !important; }
+        html[data-theme] .profile-choice small,
+        html[data-theme] .profile-choice-tech summary,
+        html[data-theme] .profile-details summary { color: var(--text-3) !important; }
         html[data-theme] .settings-link-box,
-        html[data-theme] .settings-status,
-        html[data-theme] .settings-tile {
+        html[data-theme] .settings-status {
             background: var(--surface-2) !important;
             border-color: var(--border-2) !important;
             border-radius: var(--control-radius) !important;
@@ -1752,9 +1905,6 @@
         html[data-theme] .settings-kv { border-top-color: var(--border-2) !important; }
         html[data-theme] .settings-kv .k { color: var(--text-3) !important; }
         html[data-theme] .settings-kv .v { color: var(--text-1) !important; }
-        html[data-theme] .settings-tile-label { color: var(--text-3) !important; }
-        html[data-theme] .settings-tile-value { color: var(--text-1) !important; }
-        html[data-theme] .settings-tile-hint { color: var(--text-3) !important; }
         html[data-theme] .settings-badge.is-muted {
             background: var(--surface-3) !important;
             color: var(--text-3) !important;
@@ -1770,90 +1920,6 @@
         html[data-theme] .settings-doc-links { border-top-color: var(--border-2) !important; }
         html[data-theme] .settings-doc-links a { color: var(--link-ink) !important; }
         html[data-theme] .settings-doc-links a:hover { color: var(--red-ink) !important; }
-
-        /* ── 界面主题选择卡 ─────────────────────────────────── */
-        html[data-theme] .theme-choice-grid {
-            display: grid;
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 12px;
-        }
-        html[data-theme] .theme-choice {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            width: 100%;
-            min-width: 0;
-            padding: 12px 14px;
-            background: var(--surface-2) !important;
-            border: 1px solid var(--border-2) !important;
-            border-radius: var(--control-radius) !important;
-            color: var(--text-2) !important;
-            font: inherit;
-            text-align: left;
-            cursor: pointer;
-            transition: background .15s ease, border-color .15s ease;
-        }
-        html[data-theme] .theme-choice:hover {
-            background: var(--hover-bg) !important;
-            border-color: var(--red-ink) !important;
-        }
-        html[data-theme] .theme-choice[aria-pressed="true"] {
-            background: var(--red-soft) !important;
-            border-color: var(--red-fill) !important;
-        }
-        html[data-theme] .theme-choice-text {
-            flex: 1;
-            min-width: 0;
-            display: flex;
-            flex-direction: column;
-            gap: 2px;
-        }
-        html[data-theme] .theme-choice-text strong {
-            color: var(--text-1) !important;
-            font-size: 13px;
-            font-weight: 650;
-        }
-        html[data-theme] .theme-choice-text small {
-            color: var(--text-3) !important;
-            font-size: 11px;
-            line-height: 1.45;
-        }
-        html[data-theme] .theme-choice-check {
-            flex: none;
-            color: var(--red-ink) !important;
-            opacity: 0;
-            transition: opacity .15s ease;
-        }
-        html[data-theme] .theme-choice[aria-pressed="true"] .theme-choice-check { opacity: 1; }
-        html[data-theme] .theme-swatch {
-            flex: none;
-            width: 46px;
-            height: 34px;
-            padding: 5px 6px;
-            border-radius: 6px;
-            border: 1px solid;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            gap: 3px;
-            overflow: hidden;
-        }
-        html[data-theme] .theme-swatch i {
-            display: block;
-            height: 3px;
-            border-radius: 999px;
-        }
-        html[data-theme] .theme-swatch-light { background: #FFFFFF; border-color: #E4E4E7; }
-        html[data-theme] .theme-swatch-light i { background: #E4E4E7; }
-        html[data-theme] .theme-swatch-light i:first-child { background: #D7001B; }
-        html[data-theme] .theme-swatch-dark { background: #14161B; border-color: rgba(255, 255, 255, .22); }
-        html[data-theme] .theme-swatch-dark i { background: rgba(255, 255, 255, .28); }
-        html[data-theme] .theme-swatch-dark i:first-child { background: #FF6B78; }
-
-        @media (max-width: 767.98px) {
-            html[data-theme] .theme-choice-grid { grid-template-columns: 1fr; }
-        }
-
 
         /* ── TTS 工作台主题适配 ───────────────────────────── */
         html[data-theme] .tts-search input {
@@ -1909,6 +1975,11 @@
             background: var(--surface-3) !important;
             border-color: var(--border) !important;
             color: var(--text-2) !important;
+        }
+        html[data-theme] .tts-tag.is-warn {
+            background: #FFFBEB !important;
+            border-color: #FDE68A !important;
+            color: #92400E !important;
         }
         html[data-theme] .tts-tag.is-seed {
             background: var(--warn-bg) !important;
@@ -2045,6 +2116,274 @@
         html[data-theme] .voice-list-container { border-color: transparent !important; }
 
     </style>
+<style id="kt-tts-b">
+        /* B 版 TTS：极简白底、扁平列表、右侧合成面板 */
+        .manage-shell .page-head { display: none !important; }
+        html[data-theme] .kt-tabs {
+            background: transparent !important;
+            border: 0 !important;
+            border-bottom: 1px solid var(--border) !important;
+            border-radius: 0 !important;
+            padding: 0 !important;
+            margin: 16px 0 0 !important;
+            width: 100% !important;
+            max-width: none !important;
+            gap: 28px !important;
+            overflow: visible !important;
+        }
+        html[data-theme] .kt-tab {
+            background: transparent !important;
+            border: 0 !important;
+            border-radius: 0 !important;
+            border-bottom: 2px solid transparent !important;
+            padding: 12px 0 11px !important;
+            min-width: 0 !important;
+            flex: 0 0 auto !important;
+            color: var(--text-3) !important;
+        }
+        html[data-theme] .kt-tab svg { display: none !important; }
+        html[data-theme] .kt-tab small { display: none !important; }
+        html[data-theme] .kt-tab strong { font-size: 13px !important; font-weight: 500 !important; }
+        html[data-theme] .kt-tab[aria-selected="true"] {
+            background: transparent !important;
+            border-bottom-color: var(--red-fill) !important;
+            color: var(--text-1) !important;
+            font-weight: 600 !important;
+            box-shadow: none !important;
+        }
+
+        #pane-tts { position: relative; padding-top: 26px; }
+        #pane-tts .pane-head { align-items: center; margin-bottom: 0; }
+        #pane-tts .pane-head h2 {
+            font-size: 26px; font-weight: 650; line-height: 1.2; letter-spacing: -.03em;
+        }
+        #pane-tts .pane-head p { margin-top: 7px; font-size: 13px; color: var(--text-3); }
+        #pane-tts .pane-actions { gap: 14px; }
+        #pane-tts .tts-link-action {
+            border: 0; background: transparent; color: var(--text-3);
+            font-size: 12px; padding: 4px 0; cursor: pointer;
+        }
+        #pane-tts .tts-link-action:hover { color: var(--text-1); }
+        #pane-tts .status-dot.on { background: #0F9D58 !important; box-shadow: 0 0 0 3px rgba(15, 157, 88, .10) !important; }
+        #pane-tts .status-dot.off { background: #C8102E !important; box-shadow: 0 0 0 3px rgba(200, 16, 46, .10) !important; }
+        #pane-tts .tts-count-badge { margin-left: 8px; }
+        #pane-tts .tts-workspace { grid-template-columns: minmax(0, 1fr) 380px; }
+
+        html[data-theme] #pane-tts .tts-tag.is-default {
+            background: transparent !important; border: 0 !important;
+            color: var(--red-fill) !important; font-weight: 600;
+        }
+        html[data-theme] #pane-tts .tts-tag.is-restricted {
+            background: transparent !important; border: 0 !important;
+            color: #B45309 !important;
+        }
+        html[data-theme] #pane-tts .tts-filter[aria-pressed="true"] {
+            background: transparent !important; border: 0 !important;
+            box-shadow: none !important; color: var(--text-1) !important; font-weight: 600;
+        }
+        html[data-theme] #pane-tts .tts-filter .n,
+        html[data-theme] #pane-tts .tts-filter[aria-pressed="true"] .n {
+            background: transparent !important; color: var(--text-4) !important;
+        }
+        html[data-theme] #pane-tts .tts-filter[aria-pressed="true"] .n { color: var(--text-3) !important; }
+
+        html[data-theme] #pane-tts .tts-policy-banner {
+            display: flex; align-items: center; gap: 7px;
+            margin: 16px 0 12px; padding: 0;
+            border: 0 !important; background: transparent !important;
+            color: var(--text-3) !important; font-size: 12px; line-height: 1.5;
+        }
+        #pane-tts .tts-policy-banner > i { color: #B45309 !important; font-size: 14px; }
+        #pane-tts .tts-policy-banner a { color: var(--text-1); font-weight: 500; margin-left: 5px; }
+        #pane-tts .tts-policy-banner a:hover { color: var(--red-fill); }
+
+        html[data-theme] #pane-tts .tts-conn-popover {
+            position: static;
+            width: 100%;
+            margin: 0 0 12px;
+            padding: 12px 14px; border-radius: 10px;
+            border: 1px solid var(--border) !important;
+            background: var(--surface-solid) !important;
+            box-shadow: none !important;
+        }
+        #pane-tts .tts-conn-popover[hidden] { display: none !important; }
+        #pane-tts .tts-conn-row { align-items: center; }
+        #pane-tts .tts-conn-bar, #pane-tts .tts-conn-card { display: none !important; }
+
+        html[data-theme] #pane-tts .glass-card {
+            background: var(--surface-solid) !important;
+            border: 1px solid var(--border) !important;
+            border-radius: 12px !important;
+            box-shadow: none !important;
+            backdrop-filter: none !important;
+        }
+        #pane-tts .tts-card-icon { display: none !important; }
+        #pane-tts .tts-card-title { gap: 0; }
+        #pane-tts .tts-card-title small { display: none !important; }
+        #pane-tts .tts-card-title strong { font-size: 14px; font-weight: 600; }
+        #pane-tts .tts-count-badge {
+            min-width: 0; padding: 0; border: 0; background: transparent;
+            color: var(--text-3); font-size: 11.5px; font-weight: 400;
+        }
+        #pane-tts #voiceListCard .card-header { padding: 14px 20px; }
+        html[data-theme] #pane-tts .tts-voice-toolbar .btn {
+            border: 0 !important; background: transparent !important;
+            box-shadow: none !important; color: var(--text-3) !important;
+            padding: 0 4px !important; font-size: 12px;
+        }
+        html[data-theme] #pane-tts .tts-voice-toolbar .btn:hover { color: var(--text-1) !important; }
+        #pane-tts .tts-voice-toolbar .btn {
+            border: 0; background: transparent; color: var(--text-3);
+            padding: 0 2px; font-size: 12px;
+        }
+        #pane-tts .tts-search input {
+            width: 240px; height: 34px; border-color: var(--border);
+            background: var(--surface-solid); color: var(--text-1);
+        }
+        #pane-tts .tts-filters {
+            gap: 16px; padding: 9px 20px; border-bottom: 1px solid var(--border-2);
+        }
+        #pane-tts .tts-filter {
+            min-height: 24px; padding: 0; border: 0; border-radius: 0;
+            background: transparent; color: var(--text-3);
+            font-size: 12px; font-weight: 400;
+        }
+        #pane-tts .tts-filter:hover { background: transparent; color: var(--text-1); }
+        #pane-tts .tts-filter[aria-pressed="true"] {
+            background: transparent; border: 0; color: var(--text-1); font-weight: 600;
+        }
+        #pane-tts .tts-filter .n,
+        #pane-tts .tts-filter[aria-pressed="true"] .n {
+            min-width: 0; padding: 0; background: transparent; color: var(--text-4);
+            font-size: 11px; font-weight: 400;
+        }
+        #pane-tts .tts-filter[aria-pressed="true"] .n { color: var(--text-3); }
+        #pane-tts .voice-list-container { max-height: 520px; }
+        #pane-tts .voice-row {
+            grid-template-columns: 34px minmax(0, 1fr) auto;
+            gap: 12px; padding: 10px 20px; min-height: 58px;
+        }
+        #pane-tts .voice-avatar {
+            width: 34px; height: 34px; border-radius: 50%;
+            background: var(--surface-3); color: var(--text-3);
+            font-size: 12px; font-weight: 600;
+        }
+        #pane-tts .voice-label { font-size: 13.5px; font-weight: 600; }
+        #pane-tts .voice-id { font-size: 10.5px; color: var(--text-4); }
+        #pane-tts .voice-desc {
+            margin-top: 2px; font-size: 11.5px; color: var(--text-3);
+            -webkit-line-clamp: 1;
+        }
+        #pane-tts .voice-row:hover { background: var(--surface-2) !important; }
+        #pane-tts .voice-row.is-selected {
+            background: var(--surface-2) !important;
+            box-shadow: inset 2px 0 0 var(--red-fill) !important;
+        }
+        #pane-tts .tts-tag {
+            padding: 0; border: 0 !important; border-radius: 0; background: transparent !important;
+            font-size: 10.5px; font-weight: 500; line-height: 1.4;
+        }
+        #pane-tts .tts-tag.is-default { color: var(--red-fill) !important; font-weight: 600; }
+        #pane-tts .tts-tag.is-restricted { color: #B45309 !important; }
+        #pane-tts .voice-actions { gap: 12px; }
+        html[data-theme] #pane-tts .tts-act,
+        html[data-theme] #pane-tts .tts-act:hover {
+            background: transparent !important; border: 0 !important;
+            box-shadow: none !important; color: var(--text-3) !important;
+        }
+        html[data-theme] #pane-tts .tts-act-use,
+        html[data-theme] #pane-tts .tts-act-use:hover {
+            background: transparent !important; border: 0 !important;
+            color: var(--red-fill) !important; font-weight: 600;
+        }
+        html[data-theme] #pane-tts .tts-act-del {
+            width: auto !important; padding: 0 !important;
+            background: transparent !important; border: 0 !important;
+            color: var(--text-4) !important;
+        }
+
+        #pane-tts .tts-voice-select-block { display: none !important; }
+        #pane-tts .tts-selected-voice {
+            display: block;
+            padding: 12px; margin: 0 0 12px;
+            border: 1px solid var(--border-2); border-radius: 9px;
+            background: var(--surface-2);
+        }
+        #pane-tts .tts-selected-voice.is-empty { padding: 10px 12px; font-size: 11.5px; }
+        #pane-tts .tts-selected-voice .sv-head { display: flex; align-items: center; gap: 10px; }
+        #pane-tts .tts-selected-voice .sv-main { flex: 1; min-width: 0; }
+        #pane-tts .tts-selected-voice .sv-ref {
+            margin-top: 7px; font-size: 11px; color: var(--text-3);
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        #pane-tts .tts-selected-voice .sv-actions {
+            display: flex; align-items: center; gap: 16px;
+            margin-top: 8px; padding-left: 44px;
+        }
+        #pane-tts .tts-selected-voice .voice-avatar { width: 34px; height: 34px; border-radius: 50%; }
+        #pane-tts .tts-selected-voice .sv-name strong { font-size: 13px; }
+        #pane-tts .tts-selected-voice .sv-desc { font-size: 11.5px; }
+        #pane-tts .tts-preset {
+            min-height: 26px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px;
+            background: transparent; color: var(--text-3); font-size: 11px;
+        }
+        #pane-tts .tts-synth-actions .btn-primary-custom { height: 38px; border-radius: 8px; font-size: 13px; }
+        #pane-tts .tts-synth-actions .btn-outline-custom { border-color: var(--border); }
+
+        #cloneDialog.tts-clone-dialog {
+            width: min(1080px, 94vw);
+            max-height: 88vh;
+            padding: 0;
+            border: 0;
+            border-radius: 14px;
+            background: var(--surface-solid);
+            color: var(--text-1);
+            box-shadow: 0 32px 80px rgba(0, 0, 0, .35);
+            overflow: hidden;
+        }
+        #cloneDialog::backdrop { background: rgba(0, 0, 0, .45); }
+        #cloneDialog .tts-clone-dialog-head {
+            display: flex; align-items: center; justify-content: space-between; gap: 16px;
+            padding: 15px 24px;
+            border-bottom: 1px solid var(--border);
+        }
+        #cloneDialog .tts-clone-dialog-head strong { display: block; font-size: 15px; font-weight: 650; }
+        #cloneDialog .tts-clone-dialog-head span { display: block; margin-top: 2px; color: var(--text-3); font-size: 11.5px; }
+        #cloneDialog .tts-clone-dialog-close {
+            width: 32px; height: 32px; flex: none; border: 0; border-radius: 8px;
+            background: transparent; color: var(--text-3); font-size: 15px;
+            display: grid; place-items: center;
+        }
+        #cloneDialog .tts-clone-dialog-close:hover { background: var(--surface-3); color: var(--text-1); }
+        #cloneDialog .tts-clone-dialog-body {
+            max-height: calc(88vh - 63px);
+            overflow-y: auto;
+        }
+        #cloneDialog #cloneCard {
+            border: 0 !important;
+            background: transparent !important;
+            box-shadow: none !important;
+            border-radius: 0 !important;
+        }
+        #cloneDialog #cloneCard .card-header { display: none !important; }
+        #cloneDialog #cloneCard .card-body { padding: 20px 24px 24px !important; }
+
+        @media (max-width: 720px) {
+            #cloneDialog.tts-clone-dialog { width: 96vw; max-height: 92vh; }
+            #cloneDialog .tts-clone-dialog-head { padding: 13px 16px; }
+            #cloneDialog .tts-clone-dialog-body { max-height: calc(92vh - 59px); }
+            #cloneDialog #cloneCard .card-body { padding: 16px 16px 20px !important; }
+        }
+
+        @media (max-width: 959.98px) {
+            #pane-tts .tts-conn-popover { position: static; width: 100%; margin: 10px 0 2px; }
+        }
+        @media (max-width: 720px) {
+            #pane-tts .pane-head h2 { font-size: 22px; }
+            #pane-tts .tts-search input { width: 100%; }
+            #pane-tts .voice-row { grid-template-columns: 34px minmax(0, 1fr); }
+        }
+    </style>
     <link rel="stylesheet" href="/assets/theme.css">
 </head>
 
@@ -2075,7 +2414,7 @@
     <main class="manage-shell">
         <div class="page-head">
             <h1>管理工作台</h1>
-            <p>数字人形象、TTS 音色、运行监控与设置集中在这里管理；四个分区互不影响，切换 Tab 不会丢失当前操作。</p>
+                <p>形象、音色、运行监控与系统设置统一管理，切换分区不会丢失当前操作。</p>
         </div>
 
         <nav class="kt-tabs" role="tablist" aria-label="管理工作台分区">
@@ -2109,7 +2448,15 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                     设置
                 </strong>
-                <small>下载 · 运行环境 · 收音</small>
+                <small>运行模式 · 环境 · 声纹</small>
+            </button>
+            <button class="kt-tab" id="tab-experiment" data-tab="experiment" role="tab"
+                    aria-selected="false" aria-controls="pane-experiment">
+                <strong>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v6.5L4.6 18a2 2 0 0 0 1.7 3h11.4a2 2 0 0 0 1.7-3L14 8.5V2"/><path d="M8.5 2h7"/><path d="M7 15h10"/></svg>
+                    实验区
+                </strong>
+                <small>收音实验 · 待重构</small>
             </button>
         </nav>
 
@@ -2142,51 +2489,39 @@
             <div class="pane-head">
                 <div>
                     <h2>TTS 语音</h2>
-                    <p>配置 TTS 服务、管理音色库、试听与合成。会议实际使用的音色仍由服务端 config.yaml 的 REF_FILE 决定。</p>
+                    <p>管理音色、试听与合成。会议默认音色由服务端配置决定。</p>
                 </div>
                 <div class="pane-actions">
                     <span class="server-status">
                         <span class="status-dot off" id="serverDot"></span>
                         <span id="serverStatusText" class="status-text">未连接</span>
                     </span>
+                    <button class="tts-link-action" type="button" onclick="toggleConnSettings()">连接设置</button>
+                    <button class="btn btn-primary-custom" onclick="openCloneDialog()" title="新建克隆音色">
+                        <i class="bi bi-plus-lg"></i> 新建克隆音色
+                    </button>
                 </div>
             </div>
 
-            <div class="pane-note">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
-                <span>
-                    150 Qwen3-TTS（<code>8002</code>）支持克隆 / 上传，克隆音色会进入主持页的音色下拉框；
-                    商汤适配器（<code>8010</code>）只有固定音色，仅用于试听，不会出现在主持页。开会时在主持页右上角选中音色并重新打开画面即可生效。
-                    「精选」来自真实录音参考，首次试听可能需 6–12 秒。
-                </span>
+            <div class="tts-policy-banner" role="note" aria-label="内部测试音色使用限制">
+                <i class="bi bi-shield-exclamation"></i>
+                <span>克隆音色仅限内部测试，不可对外商业演示、客户交付或公开发布。<a href="#" onclick="return false;">了解详情</a></span>
             </div>
 
-            <div class="glass-card tts-conn-card">
-                <div class="card-header">
-                    <span class="tts-card-title">
-                        <span class="tts-card-icon"><i class="bi bi-hdd-network-fill"></i></span>
-                        <span><strong>服务器配置</strong><small>连接音色服务；地址保存在本机浏览器</small></span>
-                    </span>
+            <div class="tts-conn-popover glass-card" id="connPopover" hidden>
+                <div class="tts-conn-row">
+                    <span class="tts-server-kind" id="ttsServerKind"><i class="bi bi-cloud-fill"></i> 未连接</span>
+                    <div class="input-group">
+                        <span class="input-group-text"><i class="bi bi-link-45deg"></i></span>
+                        <input type="text" class="form-control" id="serverUrl" aria-label="TTS 服务器地址" placeholder="http://192.168.41.150:8002" value="">
+                    </div>
+                    <button class="btn btn-primary-custom" onclick="checkServer()" id="btnCheckServer">
+                        <i class="bi bi-plug"></i> 连接测试
+                    </button>
                 </div>
-                <div class="card-body">
-                    <label class="form-label" for="serverUrl">TTS 服务器地址</label>
-                    <div class="tts-conn-row">
-                        <div class="input-group">
-                            <span class="input-group-text"><i class="bi bi-link-45deg"></i></span>
-                            <input type="text" class="form-control" id="serverUrl" placeholder="http://192.168.41.150:8002" value="">
-                        </div>
-                        <button class="btn btn-primary-custom" onclick="checkServer()" id="btnCheckServer">
-                            <i class="bi bi-plug"></i> 连接测试
-                        </button>
-                        <button class="btn btn-outline-custom tts-save-btn" onclick="saveConfig()" title="保存服务器地址到本机浏览器">
-                            <i class="bi bi-save"></i><span>保存</span>
-                        </button>
-                    </div>
-                    <div class="tts-conn-hint">
-                        <span class="tts-server-kind" id="ttsServerKind"><i class="bi bi-cloud-fill"></i> 未连接</span>
-                        <span class="param-hint">8002 可上传 / 克隆；8010 商汤适配器只能使用固定音色。</span>
-                        <span class="param-hint tts-default-hint" id="defaultVoiceHint" hidden></span>
-                    </div>
+                <div class="tts-conn-hint">
+                    <span class="param-hint">8002 支持克隆 / 上传；8010 商汤适配器仅固定音色。</span>
+                    <span class="param-hint tts-default-hint" id="defaultVoiceHint" hidden></span>
                 </div>
             </div>
 
@@ -2196,7 +2531,7 @@
                         <div class="card-header justify-content-between">
                             <span class="tts-card-title">
                                 <span class="tts-card-icon"><i class="bi bi-people-fill"></i></span>
-                                <span><strong>音色库</strong><small>试听、选用、删除克隆音色</small></span>
+                                <span><strong>音色库</strong><small>试听、选用与管理音色</small></span>
                                 <span class="tts-count-badge" id="voiceCount">0 个音色</span>
                             </span>
                             <div class="tts-voice-toolbar">
@@ -2228,12 +2563,6 @@
                                     <strong>还没有音色数据</strong>
                                     <span>先点上方「连接测试」或「刷新」获取音色库</span>
                                 </div>
-                            </div>
-                            <div class="tts-list-foot" id="voiceListFoot" hidden>
-                                <button type="button" class="tts-list-more" onclick="toggleVoiceListExpanded()">
-                                    <span id="voiceListMoreText">展开全部音色</span>
-                                    <i class="bi bi-chevron-down" id="voiceListMoreIcon"></i>
-                                </button>
                             </div>
                         </div>
                     </div>
@@ -2291,7 +2620,7 @@
                                                 <span class="clone-drop-icon"><i class="bi bi-cloud-arrow-up"></i></span>
                                                 <span class="clone-drop-copy">
                                                     <strong>拖入音频，或点击选择文件</strong>
-                                                    <small>wav / mp3 / m4a / flac / webm · 1–30 秒 · 不超过 10MB</small>
+                                                    <small>wav / mp3 / m4a / flac / webm · 1–10 秒 · 不超过 10MB</small>
                                                 </span>
                                             </div>
                                         </div>
@@ -2305,7 +2634,7 @@
                                                     </button>
                                                     <div class="clone-record-copy">
                                                         <div class="clone-record-time" id="cloneRecordTime">0.0s <span>/ 建议 3–5 秒</span></div>
-                                                        <div class="clone-record-hint" id="cloneRecordHint">点击麦克风开始，朗读下方示例；最长 30 秒。</div>
+                                                        <div class="clone-record-hint" id="cloneRecordHint">点击麦克风开始，朗读下方示例；最长 10 秒。</div>
                                                         <div class="clone-record-status" id="cloneRecordStatus" aria-live="polite"></div>
                                                     </div>
                                                 </div>
@@ -2372,6 +2701,30 @@
                                                 <i class="bi bi-stars"></i> 重新识别
                                             </button>
                                         </div>
+
+                                        <div class="clone-gate" id="cloneGate">
+                                            <div class="clone-gate-head">
+                                                <div>
+                                                    <div class="clone-gate-title">验收试听 <span class="text-danger">*</span></div>
+                                                    <div class="clone-gate-sub">
+                                                        用当前样本合成一句固定文本，检查时长、内容和音色是否正常；验收不会创建音色。
+                                                    </div>
+                                                </div>
+                                                <button type="button" class="clone-mini-btn" id="btnCloneGate"
+                                                        onclick="previewCloneGate()" disabled>
+                                                    <i class="bi bi-play-circle"></i>
+                                                    <span id="btnCloneGateText">验收试听</span>
+                                                </button>
+                                            </div>
+                                            <div class="clone-gate-status" id="cloneGateStatus" aria-live="polite">
+                                                请先添加样本并校对参考文本。
+                                            </div>
+                                            <audio id="cloneGateAudio" class="clone-gate-audio" controls hidden></audio>
+                                            <label class="clone-gate-manual" id="cloneGateManualWrap" hidden>
+                                                <input type="checkbox" id="cloneGateManual" onchange="onCloneGateManualChange()">
+                                                <span>ASR 内容校验暂不可用；我已试听并确认内容正确。</span>
+                                            </label>
+                                        </div>
                                     </section>
 
                                     <section class="clone-step" data-step="3">
@@ -2422,6 +2775,10 @@
                                                 <small>声音为本人录制，或已取得说话人明确授权；不会用于冒充他人、诈骗或其他违法用途。授权记录会随音色保存。</small>
                                             </span>
                                         </label>
+                                        <div class="clone-policy-note">
+                                            <i class="bi bi-shield-exclamation"></i>
+                                            <span><strong>内部测试专用：</strong>克隆音色不可用于对外商业演示、客户交付或公开发布；对外请使用「精选 / 会议」音色。</span>
+                                        </div>
                                     </section>
 
                                     <div class="clone-submit">
@@ -2493,7 +2850,7 @@
                             </span>
                         </div>
                         <div class="card-body">
-                            <div class="mb-2">
+                            <div class="mb-2 tts-voice-select-block">
                                 <label class="form-label" for="synthVoice">音色 <span class="text-danger">*</span></label>
                                 <select class="form-select form-select-sm" id="synthVoice">
                                     <option value="">-- 请先刷新音色库 --</option>
@@ -2522,6 +2879,9 @@
                                 <button class="btn btn-outline-custom" onclick="downloadAudio()" id="btnDownload" disabled title="合成成功后可下载音频">
                                     <i class="bi bi-download"></i> 下载
                                 </button>
+                            </div>
+                            <div class="param-hint mt-2" id="synthMeetingHint" hidden>
+                                会议进行中，合成已暂停，避免与会议 TTS 排队；会后再继续。
                             </div>
 
                             <div id="audioPreviewSection" style="display:none; margin-top:16px;">
@@ -2626,6 +2986,19 @@
 
                 </aside>
             </div>
+
+            <dialog id="cloneDialog" class="tts-clone-dialog" aria-label="新建克隆音色">
+                <div class="tts-clone-dialog-head">
+                    <div>
+                        <strong>声音克隆</strong>
+                        <span>3 步创建 · 3–5 秒干净单人语音效果最好</span>
+                    </div>
+                    <button type="button" class="tts-clone-dialog-close" onclick="closeCloneDialog()" aria-label="关闭">
+                        <i class="bi bi-x-lg"></i>
+                    </button>
+                </div>
+                <div class="tts-clone-dialog-body" id="cloneDialogBody"></div>
+            </dialog>
         </section>
 
         <!-- ────────────────────────────────────────────────
@@ -2797,7 +3170,7 @@
             <div class="pane-head">
                 <div>
                     <h2>设置</h2>
-                    <p>演示工具、运行环境、收音与打断、维护提示集中在这里；除「运行 Profile」切换外，本页只读，不提供其他写入或删除操作。</p>
+                    <p>运行环境、声纹库、维护提示集中在这里；除「运行模式」切换和声纹库录入/删除外，本页只读。</p>
                 </div>
                 <div class="pane-actions">
                     <button type="button" class="btn btn-outline-custom" onclick="fetchSettingsAll()">
@@ -2806,11 +3179,192 @@
                 </div>
             </div>
 
-            <!-- 1. 演示工具 -->
+            <!-- 1. 运行环境 -->
             <div class="settings-section-head">
-                <h3>演示工具</h3>
-                <p>下载外挂采集器、复制采集页面链接，并查看采集链路是否已连上。</p>
+                <h3>运行环境</h3>
+                <p>服务启动时的全局配置快照与版本信息；修改配置后需重启服务才会生效。</p>
             </div>
+
+            <!-- 1.1 主持运行模式（切换会重启服务） -->
+            <div class="glass-card mb-4" id="profileSettingsCard">
+                <div class="card-header justify-content-between">
+                    <span class="d-flex align-items-center gap-2"><i class="bi bi-signpost-split"></i> 主持运行模式</span>
+                    <span class="settings-badge is-muted" id="profileActiveBadge">读取中…</span>
+                </div>
+                <div class="card-body">
+                    <div class="profile-warning">
+                        <i class="bi bi-exclamation-triangle-fill"></i>
+                        <span>切换会短暂重启服务，请在会议开始前操作；配置会自动备份，切换失败会自动恢复。</span>
+                    </div>
+                    <div class="profile-choice-grid" id="profileChoices">
+                        <div class="skeleton" style="height:96px;border-radius:10px;"></div>
+                        <div class="skeleton" style="height:96px;border-radius:10px;"></div>
+                    </div>
+                    <div class="settings-hint" id="profileHint" role="status" aria-live="polite">读取中…</div>
+                    <div class="profile-diff" id="profileDiff" hidden>
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <strong id="profileDiffTitle">变更预览</strong>
+                            <button type="button" class="btn btn-sm btn-outline-custom" onclick="hideProfileDiff()">收起</button>
+                        </div>
+                        <pre id="profileDiffText"></pre>
+                    </div>
+                    <details class="profile-details" id="profileDetails">
+                        <summary>技术详情（运维用）</summary>
+                        <div class="settings-kv"><span class="k">低延迟语音服务</span><span class="v" id="profileServiceValue">—</span></div>
+                        <div class="settings-kv"><span class="k">会议状态</span><span class="v" id="profileMeetingValue">—</span></div>
+                        <div class="settings-kv"><span class="k">当前实际参数</span><span class="v" id="profileCurrentValue">—</span></div>
+                    </details>
+                    <div class="profile-actions">
+                        <button type="button" class="btn btn-outline-custom btn-sm" onclick="loadProfiles()">
+                            <i class="bi bi-arrow-clockwise"></i> 刷新状态
+                        </button>
+                        <button type="button" class="btn btn-outline-custom btn-sm" id="btnProfileCurrent" onclick="switchProfile('current')" hidden>
+                            <i class="bi bi-clock-history"></i> 恢复现场配置
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="glass-card mb-4">
+                <div class="card-header justify-content-between">
+                    <span class="d-flex align-items-center gap-2"><i class="bi bi-gear-fill"></i> 全局配置（只读）</span>
+                    <span class="settings-badge is-muted">只读快照</span>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-borderless config-table mb-0" id="configTable">
+                            <tbody>
+                                <tr>
+                                    <th>加载中...</th>
+                                    <td><div class="skeleton" style="height:16px;width:60%;"></div></td>
+                                </tr>
+                                <tr>
+                                    <th>加载中...</th>
+                                    <td><div class="skeleton" style="height:16px;width:45%;"></div></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="settings-doc-links mt-3" id="settingsDocLinks">
+                        <span class="settings-label mb-0">文档 / 接口</span>
+                        <a href="/docs.html" target="_blank" rel="noopener"><i class="bi bi-journal-text"></i> 站内接口与运维速查</a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 1.2 声纹库（说话人标注） -->
+            <div class="settings-section-head">
+                <h3>声纹库</h3>
+                <p>录入参会人声纹后，会议页会把发言自动标注到对应的人；声纹保存在本机服务端，仅供本部署使用，可随时删除。</p>
+            </div>
+            <div class="glass-card mb-4">
+                <div class="card-header justify-content-between">
+                    <span class="d-flex align-items-center gap-2"><i class="bi bi-person-badge"></i> 参会人声纹</span>
+                    <span class="settings-badge is-muted" id="vpManageBadge">读取中…</span>
+                </div>
+                <div class="card-body">
+                    <div class="vp-manage-toolbar">
+                        <button type="button" class="btn btn-primary-custom" onclick="KunyuVoiceprintEnroll.openForm()">
+                            <i class="bi bi-mic-fill"></i> 录入声纹
+                        </button>
+                        <button type="button" class="btn btn-outline-custom" onclick="KunyuVoiceprintEnroll.refresh()">
+                            <i class="bi bi-arrow-clockwise"></i> 刷新声纹库
+                        </button>
+                        <span class="settings-hint" id="vpManageHint" role="status" aria-live="polite">正在读取声纹库…</span>
+                    </div>
+                    <div class="vp-manage-list" id="vpManageList" aria-live="polite"></div>
+                    <div class="vp-manage-empty" id="vpManageEmpty">正在读取声纹库…</div>
+
+                    <div class="vp-manage-form" id="vpManageForm" hidden>
+                        <div class="vp-manage-form-title">录入新声纹</div>
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="settings-label" for="vpManageName">姓名</label>
+                                <input type="text" class="form-control" id="vpManageName"
+                                       maxlength="24" placeholder="如：张伟" autocomplete="off">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="settings-label" for="vpManageRole">角色（可选）</label>
+                                <input type="text" class="form-control" id="vpManageRole"
+                                       maxlength="40" placeholder="如：产品经理" autocomplete="off">
+                            </div>
+                        </div>
+                        <div class="vp-manage-record">
+                            <button type="button" class="btn btn-outline-custom" id="vpManageRecordBtn"
+                                    onclick="KunyuVoiceprintEnroll.toggleRecording()">
+                                <i class="bi bi-mic"></i> 开始录音 10 秒
+                            </button>
+                            <button type="button" class="btn btn-outline-custom"
+                                    onclick="document.getElementById('vpManageFile').click()">
+                                <i class="bi bi-upload"></i> 从音频文件导入
+                            </button>
+                            <input type="file" id="vpManageFile" hidden
+                                   accept="audio/*,.wav,.mp3,.m4a,.ogg,.webm"
+                                   onchange="KunyuVoiceprintEnroll.importFile(event)">
+                            <span class="vp-manage-record-status" id="vpManageRecordStatus">等待录音</span>
+                        </div>
+                        <div class="settings-hint">
+                            录音至少 8 秒，10 秒自动结束；请在安静环境里让本人朗读一段话。导入音频最多取前 15 秒。
+                        </div>
+                        <label class="vp-manage-consent">
+                            <input class="form-check-input mt-0" type="checkbox" id="vpManageConsent">
+                            <span>已获得本人同意：声纹仅保存在本机服务端，用于本部署的会议说话人标注，不上传外网，可随时删除。</span>
+                        </label>
+                        <div class="vp-manage-form-actions">
+                            <button type="button" class="btn btn-outline-custom"
+                                    onclick="KunyuVoiceprintEnroll.cancelForm()">取消</button>
+                            <button type="button" class="btn btn-primary-custom" id="vpManageSaveBtn"
+                                    onclick="KunyuVoiceprintEnroll.save()">
+                                <i class="bi bi-check-lg"></i> 保存声纹
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="settings-hint">
+                        录入或删除后，已打开的会议页刷新一次才会加载新声纹；会议进行中建议会后再操作。
+                        声纹属于生物特征，请只为获得同意的参会人录入。
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2. 维护提示 -->
+            <div class="settings-section-head">
+                <h3>维护提示</h3>
+                <p>哪些变更需要重启、哪些即时生效；本页只说明，不执行。</p>
+            </div>
+            <div class="glass-card mb-4">
+                <div class="card-header"><i class="bi bi-tools"></i> 重启与生效说明</div>
+                <div class="card-body">
+                    <ul class="settings-points mb-0">
+                        <li>修改 <code>config.yaml</code>、环境变量（如 <code>BARGEIN_ENABLE</code>）、模型或端口后，需要重启服务才会生效。</li>
+                        <li>下载采集器、复制采集页面链接即时可用，不需要重启服务。</li>
+                        <li>「全局配置」是服务启动时的快照，页面只读展示，不提供保存、重启或删除按钮。</li>
+                        <li>状态读取失败或复制失败均可重试，不影响下载与其他设置项。</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+        <!-- ────────────────────────────────────────────────
+             实验区
+             ──────────────────────────────────────────────── -->
+        <section class="kt-pane" id="pane-experiment" role="tabpanel" aria-labelledby="tab-experiment" hidden>
+            <div class="pane-head">
+                <div>
+                    <h2>实验区</h2>
+                    <p>外挂采集器等实验性工具放在这里；后续会改用 Rust/C++ 重写，用于提升收音效果。当前版本可下载试用。</p>
+                </div>
+                <div class="pane-actions">
+                    <button type="button" class="btn btn-outline-custom" onclick="fetchCaptureStatus()">
+                        <i class="bi bi-arrow-clockwise"></i> 刷新连接状态
+                    </button>
+                </div>
+            </div>
+
+            <div class="pane-note">
+                <i class="bi bi-info-circle"></i>
+                <span>实验功能可能随重构调整，不影响正式会议页；正式开会可直接在会议页使用电脑声音或麦克风收音。</span>
+            </div>
+
             <div class="glass-card mb-4">
                 <div class="card-header justify-content-between">
                     <span class="d-flex align-items-center gap-2"><i class="bi bi-windows"></i> 外挂采集器（Windows）</span>
@@ -2868,160 +3422,6 @@
                             <i class="bi bi-arrow-clockwise"></i> 刷新连接状态
                         </button>
                     </div>
-                </div>
-            </div>
-
-            <!-- 2. 运行环境 -->
-            <div class="settings-section-head">
-                <h3>运行环境</h3>
-                <p>服务启动时的全局配置快照与版本信息；修改配置后需重启服务才会生效。</p>
-            </div>
-
-            <!-- 2.0 主持运行 Profile（切换会重启 8010） -->
-            <div class="glass-card mb-4" id="profileSettingsCard">
-                <div class="card-header justify-content-between">
-                    <span class="d-flex align-items-center gap-2"><i class="bi bi-signpost-split"></i> 主持运行 Profile</span>
-                    <span class="settings-badge is-muted" id="profileActiveBadge">读取中…</span>
-                </div>
-                <div class="card-body">
-                    <div class="profile-warning">
-                        <i class="bi bi-exclamation-triangle-fill"></i>
-                        <span>切换会重启 8010，会议中不要操作。切换前自动备份 <code>config.yaml</code>/<code>.env</code>；健康检查失败会自动回滚。</span>
-                    </div>
-                    <div class="profile-choice-grid" id="profileChoices">
-                        <div class="skeleton" style="height:96px;border-radius:10px;"></div>
-                        <div class="skeleton" style="height:96px;border-radius:10px;"></div>
-                    </div>
-                    <div class="settings-kv"><span class="k">c2w 服务</span><span class="v" id="profileServiceValue">—</span></div>
-                    <div class="settings-kv"><span class="k">会议状态</span><span class="v" id="profileMeetingValue">—</span></div>
-                    <div class="settings-kv"><span class="k">当前实际</span><span class="v" id="profileCurrentValue">—</span></div>
-                    <div class="profile-diff" id="profileDiff" hidden>
-                        <div class="d-flex justify-content-between align-items-center mb-1">
-                            <strong id="profileDiffTitle">变更预览</strong>
-                            <button type="button" class="btn btn-sm btn-outline-custom" onclick="hideProfileDiff()">收起</button>
-                        </div>
-                        <pre id="profileDiffText"></pre>
-                    </div>
-                    <div class="settings-hint" id="profileHint" role="status" aria-live="polite">读取中…</div>
-                    <div class="profile-actions">
-                        <button type="button" class="btn btn-outline-custom btn-sm" onclick="loadProfiles()">
-                            <i class="bi bi-arrow-clockwise"></i> 刷新 Profile
-                        </button>
-                        <button type="button" class="btn btn-outline-custom btn-sm" id="btnProfileCurrent" onclick="switchProfile('current')" hidden>
-                            <i class="bi bi-clock-history"></i> 切回当前快照
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            <div class="glass-card mb-4">
-                <div class="card-header justify-content-between">
-                    <span class="d-flex align-items-center gap-2"><i class="bi bi-gear-fill"></i> 全局配置（只读）</span>
-                    <span class="settings-badge is-muted">只读快照</span>
-                </div>
-                <div class="card-body">
-                    <div class="table-responsive">
-                        <table class="table table-borderless config-table mb-0" id="configTable">
-                            <tbody>
-                                <tr>
-                                    <th>加载中...</th>
-                                    <td><div class="skeleton" style="height:16px;width:60%;"></div></td>
-                                </tr>
-                                <tr>
-                                    <th>加载中...</th>
-                                    <td><div class="skeleton" style="height:16px;width:45%;"></div></td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                    <div class="settings-doc-links mt-3" id="settingsDocLinks">
-                        <span class="settings-label mb-0">文档 / 接口</span>
-                        <a href="/docs.html" target="_blank" rel="noopener"><i class="bi bi-journal-text"></i> 站内接口与运维速查</a>
-                        <a href="/api/host/status" target="_blank" rel="noopener"><i class="bi bi-braces"></i> 采集状态 API（只读）</a>
-                        <a href="/api/admin/config" target="_blank" rel="noopener"><i class="bi bi-braces"></i> 全局配置 API（只读）</a>
-                    </div>
-                </div>
-            </div>
-
-            <!-- 2.1 界面主题（纯视觉，不改业务配置） -->
-            <div class="glass-card mb-4" id="themeSettingsCard">
-                <div class="card-header justify-content-between">
-                    <span class="d-flex align-items-center gap-2"><i class="bi bi-palette"></i> 界面主题</span>
-                    <span class="settings-badge is-muted" id="themeCurrentBadge">深色演播</span>
-                </div>
-                <div class="card-body">
-                    <div class="theme-choice-grid" role="group" aria-label="管理工作台界面主题">
-                        <button type="button" class="theme-choice" data-theme-choice="dark"
-                                aria-pressed="true" onclick="setManageTheme('dark')">
-                            <span class="theme-swatch theme-swatch-dark" aria-hidden="true"><i></i><i></i><i></i></span>
-                            <span class="theme-choice-text">
-                                <strong>深色演播</strong>
-                                <small>默认 · 与主页演播室一致</small>
-                            </span>
-                            <span class="theme-choice-check" aria-hidden="true"><i class="bi bi-check-lg"></i></span>
-                        </button>
-                        <button type="button" class="theme-choice" data-theme-choice="light"
-                                aria-pressed="false" onclick="setManageTheme('light')">
-                            <span class="theme-swatch theme-swatch-light" aria-hidden="true"><i></i><i></i><i></i></span>
-                            <span class="theme-choice-text">
-                                <strong>明亮专业</strong>
-                                <small>白底 · 品牌红 · 清晰层级</small>
-                            </span>
-                            <span class="theme-choice-check" aria-hidden="true"><i class="bi bi-check-lg"></i></span>
-                        </button>
-                    </div>
-                    <div class="settings-hint mt-3">
-                        选择会保存在本机浏览器（<code>kunyu_theme</code>），与主页、会议主持等页面共用，刷新/跳页后保持；
-                        带 <code>?theme=dark|light</code> 的预览链接优先。主题只影响配色，不改动配置、接口或按钮行为。
-                    </div>
-                </div>
-            </div>
-
-            <!-- 3. 收音与打断 -->
-            <div class="settings-section-head">
-                <h3>收音与打断</h3>
-                <p>当前采集模式与 BARGEIN 条件只读展示；本页不提供任何开关或写入。</p>
-            </div>
-            <div class="glass-card mb-4">
-                <div class="card-header"><i class="bi bi-mic-fill"></i> 当前收音状态</div>
-                <div class="card-body">
-                    <div class="settings-tile-grid">
-                        <div class="settings-tile">
-                            <div class="settings-tile-label">采集模式</div>
-                            <div class="settings-tile-value" id="settingsCaptureMode">—</div>
-                            <div class="settings-tile-hint" id="settingsCaptureModeHint">正在读取状态…</div>
-                        </div>
-                        <div class="settings-tile">
-                            <div class="settings-tile-label">采集运行</div>
-                            <div class="settings-tile-value" id="settingsCaptureRunning">—</div>
-                            <div class="settings-tile-hint" id="settingsCaptureRunningHint">source_frames 只读</div>
-                        </div>
-                        <div class="settings-tile">
-                            <div class="settings-tile-label">BARGEIN 语音打断</div>
-                            <div class="settings-tile-value" id="settingsBargeinState">—</div>
-                            <div class="settings-tile-hint" id="settingsBargeinHint">仅只读判断</div>
-                        </div>
-                    </div>
-                    <div class="param-hint mt-3" id="settingsBargeinNote">
-                        BARGEIN 需要服务端 <code>BARGEIN_ENABLE=1</code> 且当前为麦克风采集模式；现有状态接口不返回该开关值，页面不会也不能修改它。
-                    </div>
-                </div>
-            </div>
-
-            <!-- 4. 维护提示 -->
-            <div class="settings-section-head">
-                <h3>维护提示</h3>
-                <p>哪些变更需要重启、哪些即时生效；本页只说明，不执行。</p>
-            </div>
-            <div class="glass-card mb-4">
-                <div class="card-header"><i class="bi bi-tools"></i> 重启与生效说明</div>
-                <div class="card-body">
-                    <ul class="settings-points mb-0">
-                        <li>修改 <code>config.yaml</code>、环境变量（如 <code>BARGEIN_ENABLE</code>）、模型或端口后，需要重启服务才会生效。</li>
-                        <li>下载采集器、复制采集页面链接即时可用，不需要重启服务。</li>
-                        <li>「全局配置」是服务启动时的快照，页面只读展示，不提供保存、重启或删除按钮。</li>
-                        <li>状态读取失败或复制失败均可重试，不影响下载与其他设置项。</li>
-                    </ul>
                 </div>
             </div>
         </section>
@@ -3123,6 +3523,8 @@
 
         <script src="/vendor/bootstrap/bootstrap.bundle.min.js"></script>
     <script src="/vendor/jquery/jquery-3.6.0.min.js"></script>
+    <script src="/assets/js/voiceprint.js?v=20261205"></script>
+    <script src="/assets/js/voiceprint-enroll.js?v=20261206"></script>
 
     <script>
         // 公共工具：三页统一使用同一份 HTML 转义
@@ -3548,9 +3950,9 @@
                 'saturn_zh_male_shuanglangshaonian_tob': { label: '爽朗少年', gender: 'male', desc: '阳光爽朗的男声 · 商汤固定音色' },
             };
 
-            const CLONE_AUDIO_HINT = '支持 wav, mp3, flac, ogg, aac, webm, mp4；时长需 1–30 秒，最大 10MB';
+            const CLONE_AUDIO_HINT = '支持 wav, mp3, flac, ogg, aac, webm, mp4；时长需 1–10 秒，最大 10MB';
             const CLONE_AUDIO_MIN_SEC = 1;
-            const CLONE_AUDIO_MAX_SEC = 30;
+            const CLONE_AUDIO_MAX_SEC = 10;
 
             // ==================== Utilities ====================
             function getBaseUrl() {
@@ -3562,6 +3964,52 @@
                     opts = Object.assign({}, opts, { signal: AbortSignal.timeout(30000) });
                 }
                 return fetch(url, opts);
+            }
+
+            // 150 TTS 同一时间只处理一路 speech 请求。手机端连续点「试听/合成」
+            // 会把 30–50s 的请求叠成 2 分钟，看起来像“卡住”。这里做单飞：
+            //   - 同一个 key 复用同一个响应（各自 clone，避免 body 被重复消费）；
+            //   - 新请求取消旧请求，避免在 TTS 队列里排队；
+            //   - 合成（高优先级）进行中时，试听直接提示稍候，不抢占。
+            const ttsSpeechState = { key: '', controller: null, promise: null };
+            let ttsSynthLoading = false;
+
+            function ttsSpeechFetch(url, opts, key, timeoutMs = 120000) {
+                if (ttsSpeechState.promise && ttsSpeechState.key === key) {
+                    return ttsSpeechState.promise.then(resp => resp.clone());
+                }
+                const previous = ttsSpeechState.controller;
+                if (previous) {
+                    previous.__superseded = true;
+                    try { previous.abort(); } catch (e) { /* ignore */ }
+                }
+                const controller = new AbortController();
+                const timer = setTimeout(() => { try { controller.abort(); } catch (e) { /* ignore */ } }, timeoutMs);
+                const promise = fetch(url, Object.assign({}, opts, { signal: controller.signal }))
+                    .catch(err => {
+                        if (controller.__superseded) {
+                            const e = new Error('已取消上一次合成');
+                            e.name = 'TtsSupersededError';
+                            throw e;
+                        }
+                        throw err;
+                    })
+                    .finally(() => {
+                        clearTimeout(timer);
+                        if (ttsSpeechState.controller === controller) {
+                            ttsSpeechState.controller = null;
+                            ttsSpeechState.key = '';
+                            ttsSpeechState.promise = null;
+                        }
+                    });
+                ttsSpeechState.key = key;
+                ttsSpeechState.controller = controller;
+                ttsSpeechState.promise = promise;
+                return promise.then(resp => resp.clone());
+            }
+
+            function isTtsSuperseded(err) {
+                return Boolean(err && err.name === 'TtsSupersededError');
             }
 
             // vLLM-Omni 的校验失败会返回 HTTP 200 + {"error":{"message":"...","code":400}}，
@@ -3686,15 +4134,33 @@
                     renderVoiceList(currentVoices);
                     populateVoiceSelect(currentVoices);
                 }
+                selectDefaultVoiceIfEmpty();
+            }
+
+            function selectDefaultVoiceIfEmpty() {
+                const select = document.getElementById('synthVoice');
+                if (!select || select.value || !currentDefaultVoice) return;
+                const option = Array.from(select.options)
+                    .find(item => item.value.toLowerCase() === currentDefaultVoice.toLowerCase());
+                if (!option) return;
+                select.value = option.value;
+                updateSelectedVoice();
             }
 
             // ==================== Server Config ====================
-            function saveConfig() {
-                const config = {
-                    serverUrl: document.getElementById('serverUrl').value,
-                };
-                localStorage.setItem('tts_config', JSON.stringify(config));
-                showToast('<i class="bi bi-check-circle me-1"></i>配置已保存到本地', 'success');
+            // 连接成功后自动记住地址，不再单独提供「保存」按钮。
+            function persistServerUrl() {
+                // URL 参数 ?tts= 是临时覆盖（外网/路径隔离入口），不写入本机记忆。
+                try {
+                    if (new URLSearchParams(window.location.search).get('tts')) return;
+                } catch (e) { /* ignore */ }
+                const input = document.getElementById('serverUrl');
+                if (!input) return;
+                const value = input.value.trim();
+                if (!value) return;
+                try {
+                    localStorage.setItem('tts_config', JSON.stringify({ serverUrl: value }));
+                } catch (e) { /* 隐私模式忽略 */ }
             }
 
             function loadConfig() {
@@ -3752,6 +4218,7 @@
                     renderVoiceList(data);
                     populateVoiceSelect(data);
                     setServerStatus(true);
+                    persistServerUrl();
                     loadDefaultVoice();
                     const items = currentVoiceItems || [];
                     if (isSenseTimeServer(baseUrl)) {
@@ -3790,6 +4257,7 @@
                     renderVoiceList(data);
                     populateVoiceSelect(data);
                     setServerStatus(true);
+                    if (!opts.silent) persistServerUrl();
                     loadDefaultVoice();
 
                     const total = (currentVoiceItems || []).length;
@@ -3820,6 +4288,24 @@
                 return '';
             }
 
+                function auditCloneVoice(voice) {
+                if (!voice || !voice.name) return null;
+                const mime = String(voice.mime_type || '').toLowerCase();
+                const rate = Number(voice.sample_rate || 0);
+                const size = Number(voice.file_size || 0);
+                const text = String(voice.ref_text || '').trim();
+                // 只对 WAV 做近似审计：file_size / (sample_rate * 2) ≈ 时长。
+                if (!mime.includes('wav') || rate <= 0 || size <= 0 || !text) return null;
+                const duration = size / (rate * 2);
+                const cjk = (text.match(/[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]/g) || []).length;
+                const words = (text.match(/[A-Za-z0-9]+/g) || []).length;
+                const expected = Math.max(0.4, cjk / 4.2 + words / 2.4);
+                if (!Number.isFinite(duration) || duration <= 0) return null;
+                const ratio = duration / expected;
+                if (ratio > 2.0 || ratio < 0.55) return { duration, expected, ratio };
+                return null;
+            }
+
             function buildVoiceItems(data) {
                 const uploaded = Array.isArray(data.uploaded_voices) ? data.uploaded_voices : [];
                 const uploadedNames = new Set(uploaded.map(v => String(v.name || '').toLowerCase()));
@@ -3846,6 +4332,10 @@
                     const tags = [{ text: kindLabel, cls: isCurated ? 'is-curated' : (isSeed ? 'is-seed' : 'is-clone') }];
                     if (gender === 'female') tags.push({ text: '女声', cls: 'is-female' });
                     if (gender === 'male') tags.push({ text: '男声', cls: 'is-male' });
+                    if (kind === 'clone') tags.push({ text: '内部测试·禁商用', cls: 'is-restricted' });
+                    if (kind === 'clone' && auditCloneVoice(voice)) {
+                        tags.push({ text: '样本/文本待核', cls: 'is-warn' });
+                    }
                     items.push({
                         name, label, detail: parts.slice(1).join(' · '),
                         desc, refText, createdAt, kind, kindLabel, tags, gender,
@@ -3886,6 +4376,25 @@
                         searchText: `${name} ${label} ${desc} 预设`.toLowerCase(),
                     });
                 }
+                const rankOf = item => {
+                    const name = String(item.name || '').toLowerCase();
+                    if (name.startsWith('zh_meet_')) return 0;
+                    if (item.kind === 'curated') return 1;
+                    if (item.kind === 'seed') return 2;
+                    if (item.kind === 'preset') return 3;
+                    return 4;
+                };
+                items.sort((left, right) => {
+                    const leftDefault = !!currentDefaultVoice
+                        && left.name.toLowerCase() === currentDefaultVoice.toLowerCase();
+                    const rightDefault = !!currentDefaultVoice
+                        && right.name.toLowerCase() === currentDefaultVoice.toLowerCase();
+                    if (leftDefault !== rightDefault) return leftDefault ? -1 : 1;
+                    const leftRank = rankOf(left);
+                    const rightRank = rankOf(right);
+                    if (leftRank !== rightRank) return leftRank - rightRank;
+                    return String(left.label).localeCompare(String(right.label), 'zh');
+                });
                 return items;
             }
 
@@ -3934,6 +4443,7 @@
                         ? (visible ? `显示 ${visible} / ${total}` : '没有匹配的音色')
                         : '0 个音色';
                 }
+                requestAnimationFrame(updateVoiceScrollFade);
             }
 
             function filterVoices() {
@@ -3975,16 +4485,26 @@
             }
 
             function voiceAvatarHtml(item) {
-                const gender = item.gender === 'female' || item.gender === 'male' ? item.gender : 'other';
-                const icon = item.kind === 'preset' ? 'bi-buildings' : 'bi-person-fill';
-                return `<span class="voice-avatar gender-${gender}"><i class="bi ${icon}"></i><span class="voice-live-dot"></span></span>`;
+                const initial = String(item.label || item.name || '?').trim().slice(0, 1).toUpperCase();
+                return `<span class="voice-avatar gender-other">${escapeHtml(initial)}<span class="voice-live-dot"></span></span>`;
             }
 
             function voiceTagsHtml(item) {
                 const isDefault = !!currentDefaultVoice
                     && item.name.toLowerCase() === currentDefaultVoice.toLowerCase();
-                const tags = isDefault ? [{ text: '会议默认', cls: 'is-default' }].concat(item.tags) : item.tags;
+                const tags = [];
+                if (isDefault) tags.push({ text: '默认', cls: 'is-default' });
+                if (item.kind === 'clone') tags.push({ text: '内部测试·禁商用', cls: 'is-restricted' });
                 return tags.map(tag => `<span class="tts-tag ${tag.cls}">${escapeHtml(tag.text)}</span>`).join('');
+            }
+
+            function voiceKindText(item) {
+                const name = String(item.name || '').toLowerCase();
+                if (name.startsWith('zh_meet_')) return '会议音色';
+                if (item.kind === 'curated') return '精选音色';
+                if (item.kind === 'seed') return '种子音色';
+                if (item.kind === 'clone') return '克隆音色';
+                return '预设音色';
             }
 
             function voiceDetailText(item) {
@@ -4000,18 +4520,12 @@
             }
 
             function voiceRowHtml(item) {
-                const created = item.createdAt ? new Date(item.createdAt * 1000).toLocaleDateString('zh-CN') : '';
-                const ref = item.refText
-                    ? `<span class="ref-text" title="${escapeHtml(item.refText)}">参考：${escapeHtml(item.refText)}</span>`
-                    : '';
-                const meta = created || ref
-                    ? `<div class="voice-meta">${created ? `<span><i class="bi bi-clock"></i> ${created}</span>` : ''}${ref}</div>`
-                    : '';
                 const detail = voiceDetailText(item);
-                const desc = detail && detail !== item.label
-                    ? `<div class="voice-desc" title="${escapeHtml(item.desc)}">${escapeHtml(detail)}</div>`
+                const subText = [voiceKindText(item), detail || (item.kind === 'clone' ? '内部测试参考' : '')]
+                    .filter(Boolean).join(' · ');
+                const sub = subText
+                    ? `<div class="voice-desc">${escapeHtml(subText)}</div>`
                     : '';
-                const deletable = item.kind === 'clone';
                 return `<div class="voice-row" data-voice-arg="${voiceArg(item.name)}" data-name="${escapeHtml(item.name)}" data-kind="${item.kind}" data-gender="${item.gender || 'other'}" data-search="${escapeHtml(item.searchText)}">
                     ${voiceAvatarHtml(item)}
                     <div class="voice-info">
@@ -4020,21 +4534,24 @@
                             <span class="voice-id" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</span>
                             ${voiceTagsHtml(item)}
                         </div>
-                        ${desc}
-                        ${meta}
+                        ${sub}
                     </div>
                     <div class="voice-actions">
                         <button type="button" class="tts-act" data-preview-btn onclick="previewVoice('${voiceArg(item.name)}', this)" title="试听此音色" aria-label="试听 ${escapeHtml(item.label)}">
-                            <i class="bi bi-play-fill"></i><span>试听</span>
+                            <span>试听</span>
                         </button>
                         <button type="button" class="tts-act tts-act-use" onclick="selectVoice('${voiceArg(item.name)}')" title="选用此音色" aria-label="选用 ${escapeHtml(item.label)}">
-                            <i class="bi bi-check2"></i><span>选用</span>
+                            <span>选用</span>
                         </button>
-                        ${deletable ? `<button type="button" class="tts-act tts-act-del" onclick="deleteVoice('${voiceArg(item.name)}')" title="删除此音色" aria-label="删除 ${escapeHtml(item.label)}">
-                            <i class="bi bi-trash3"></i>
-                        </button>` : ''}
                     </div>
                 </div>`;
+            }
+
+            function updateVoiceScrollFade() {
+                const list = document.getElementById('voiceListContainer');
+                const body = list && list.closest('.tts-voice-body');
+                if (!body) return;
+                body.classList.toggle('is-scrollable', list.scrollHeight > list.clientHeight + 4);
             }
 
             function renderVoiceList(data) {
@@ -4051,6 +4568,7 @@
                     container.innerHTML = `<div class="tts-empty"><i class="bi bi-inbox"></i><strong>暂无音色</strong><span>${hint}</span></div>`;
                     applyVoiceFilter();
                     updateVoiceListFoot();
+                    updateVoiceScrollFade();
                     return;
                 }
 
@@ -4058,6 +4576,7 @@
                 applyVoiceFilter();
                 updateSelectedVoice();
                 updateVoiceListFoot();
+                updateVoiceScrollFade();
             }
 
             function populateVoiceSelect(data) {
@@ -4102,6 +4621,40 @@
                 }
             }
 
+            function initCloneDialog() {
+                const dialog = document.getElementById('cloneDialog');
+                const body = document.getElementById('cloneDialogBody');
+                const card = document.getElementById('cloneCard');
+                if (!dialog || !body || !card) return;
+                if (card.parentElement !== body) body.appendChild(card);
+                dialog.addEventListener('click', function (event) {
+                    if (event.target === dialog) closeCloneDialog();
+                });
+            }
+
+            function openCloneDialog() {
+                initCloneDialog();
+                const dialog = document.getElementById('cloneDialog');
+                if (dialog && !dialog.open) dialog.showModal();
+            }
+
+            function closeCloneDialog() {
+                const dialog = document.getElementById('cloneDialog');
+                if (dialog && dialog.open) dialog.close();
+            }
+
+            initCloneDialog();
+
+            function toggleConnSettings() {
+                const pop = document.getElementById('connPopover');
+                if (!pop) return;
+                pop.hidden = !pop.hidden;
+                if (!pop.hidden) {
+                    const input = document.getElementById('serverUrl');
+                    if (input) input.focus();
+                }
+            }
+
             function updateSelectedVoice() {
                 const select = document.getElementById('synthVoice');
                 const card = document.getElementById('selectedVoiceCard');
@@ -4113,21 +4666,31 @@
                 });
                 if (!item) {
                     card.className = 'tts-selected-voice is-empty';
-                    card.textContent = '选择音色后，这里会显示音色标签和描述。';
+                    card.textContent = '选择后显示音色详情与参考文本。';
                     return;
                 }
                 card.className = 'tts-selected-voice';
-                card.innerHTML = `${voiceAvatarHtml(item)}
-                    <div class="sv-main">
-                        <div class="sv-name"><strong>${escapeHtml(item.label)}</strong><code>${escapeHtml(item.name)}</code>${voiceTagsHtml(item)}</div>
-                        <div class="sv-desc">${escapeHtml(voiceDetailText(item) || item.refText || '已选择此音色')}</div>
+                card.innerHTML = `
+                    <div class="sv-head">
+                        ${voiceAvatarHtml(item)}
+                        <div class="sv-main">
+                            <div class="sv-name"><strong>${escapeHtml(item.label)}</strong><code>${escapeHtml(item.name)}</code>${voiceTagsHtml(item)}</div>
+                            <div class="sv-desc">${escapeHtml(voiceDetailText(item) || '已选择此音色')}</div>
+                        </div>
                     </div>
-                    <button type="button" class="tts-act" data-preview-btn onclick="previewVoice('${voiceArg(item.name)}', this)" title="试听此音色">
-                        <i class="bi bi-play-fill"></i><span>试听</span>
-                    </button>
-                    ${(!isSenseTimeServer(getBaseUrl()) && item.kind !== 'preset') ? `<button type="button" class="tts-act tts-act-use" onclick="useVoiceForHost('${voiceArg(item.name)}')" title="设为主持音色并打开主持页">
-                        <i class="bi bi-broadcast"></i><span>用于主持</span>
-                    </button>` : ''}`;
+                    ${item.refText ? `<div class="sv-ref">参考：${escapeHtml(item.refText)}</div>` : ''}
+                    ${item.kind === 'clone' ? `<div class="sv-policy"><i class="bi bi-shield-exclamation"></i>仅限内部测试，不可对外商业使用</div>` : ''}
+                    <div class="sv-actions">
+                        <button type="button" class="tts-act" data-preview-btn onclick="previewVoice('${voiceArg(item.name)}', this)" title="试听此音色">
+                            <span>试听</span>
+                        </button>
+                        ${(!isSenseTimeServer(getBaseUrl()) && item.kind !== 'preset') ? `<button type="button" class="tts-act tts-act-use" onclick="useVoiceForHost('${voiceArg(item.name)}')" title="设为主持音色并打开主持页">
+                            <span>用于主持</span>
+                        </button>` : ''}
+                        ${item.kind === 'clone' ? `<button type="button" class="tts-act tts-act-del" onclick="deleteVoice('${voiceArg(item.name)}')" title="删除此音色">
+                            <span>删除音色</span>
+                        </button>` : ''}
+                    </div>`;
             }
 
             function selectVoice(encodedName) {
@@ -4163,6 +4726,9 @@
                 const item = currentVoiceItems.find(voice => voice.name.toLowerCase() === name.toLowerCase());
                 const isDefault = !!currentDefaultVoice
                     && item && item.name.toLowerCase() === currentDefaultVoice.toLowerCase();
+                if (item && item.kind === 'clone') {
+                    if (!confirm(`「${item.label}」是克隆音色，仅限内部测试使用，不可用于对外商业演示或客户交付。确定设为本场会议的主持音色？`)) return;
+                }
                 if (item && item.kind === 'curated' && !isDefault) {
                     const fallback = currentVoiceItems.find(
                         voice => voice.name.toLowerCase() === currentDefaultVoice.toLowerCase()
@@ -4199,6 +4765,18 @@
                     stopPreview();
                     return;
                 }
+                if (isMeetingTtsBusy()) {
+                    showToast('<i class="bi bi-info-circle me-1"></i>会议进行中，请会后再试听', 'info');
+                    return;
+                }
+                if (cloneState.gate.loading) {
+                    showToast('<i class="bi bi-info-circle me-1"></i>验收试听进行中，请稍候', 'info');
+                    return;
+                }
+                if (ttsSynthLoading) {
+                    showToast('<i class="bi bi-info-circle me-1"></i>正在合成语音，请稍候再试听', 'info');
+                    return;
+                }
                 stopPreview();
                 const baseUrl = getBaseUrl();
                 if (!baseUrl) {
@@ -4223,11 +4801,16 @@
                             language: 'Chinese',
                         };
                         if (!isSenseTimeServer(baseUrl) && item.kind !== 'preset') body.task_type = 'Base';
-                        const resp = await ttsFetch(`${baseUrl}/v1/audio/speech`, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify(body),
-                        });
+                        const resp = await ttsSpeechFetch(
+                            `${baseUrl}/v1/audio/speech`,
+                            {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify(body),
+                            },
+                            `preview|${key}|${PREVIEW_TEXT}`,
+                            90000,
+                        );
                         if (!resp.ok) {
                             const text = await resp.text();
                             let message = `${resp.status} ${resp.statusText}`;
@@ -4243,6 +4826,7 @@
                             btn.classList.remove('is-busy');
                             btn.innerHTML = '<i class="bi bi-play-fill"></i><span>试听</span>';
                         }
+                        if (isTtsSuperseded(e)) return;
                         showToast(`<i class="bi bi-x-circle me-1"></i>试听失败: ${escapeHtml(friendlyServiceError(e.message || e))}`, 'error');
                         return;
                     }
@@ -4330,9 +4914,15 @@
             // ==================== Voice Clone Studio ====================
             const CLONE_MAX_SIZE = 10 * 1024 * 1024;
             const CLONE_MIN_SEC = 1;
-            const CLONE_MAX_SEC = 30;
+            // 克隆参考音频只接受 1–10 秒；3–5 秒效果最好。更长的样本会让
+            // ICL 参考上下文变长、合成变慢，也更容易产出异常长/短音频。
+            const CLONE_MAX_SEC = 10;
             const CLONE_REC_RECOMMENDED = '3–5';
-            const CLONE_REC_MAX_SEC = 30;
+            const CLONE_REC_MAX_SEC = 10;
+            const CLONE_GATE_TEXT = '你好，欢迎使用鲲语 AI 会议主持。';
+            const CLONE_GATE_MIN_RATIO = 0.4;
+            const CLONE_GATE_MAX_RATIO = 2.5;
+            const CLONE_GATE_MAX_CER = 0.25;
             const CLONE_PROMPTS = [
                 '大家好，欢迎参加今天的会议，我们现在开始。',
                 '今天主要讨论三件事：当前进度、风险和下一步计划。',
@@ -4362,10 +4952,17 @@
                 lastCreatedName: '',
                 previewUrl: '',
                 previewLoading: false,
+                gate: {
+                    passed: false, hash: '', duration: 0, cer: null, url: '',
+                    manual: false, loading: false, asrUnavailable: false,
+                    token: 0, message: '', kind: '',
+                },
                 record: {
                     stream: null, recorder: null, chunks: [], timer: null, raf: null,
                     ctx: null, analyser: null, startedAt: 0, levels: [], promptIndex: 0,
-                    discard: false, stopping: false,
+                    discard: false, stopping: false, active: false, finalized: false,
+                    sourceNode: null, pcmNode: null, muteNode: null,
+                    pcmChunks: [], pcmLength: 0, pcmSampleRate: 0,
                 },
             };
 
@@ -4469,7 +5066,7 @@
             }
 
             function switchCloneSource(source) {
-                if (source !== 'record' && cloneState.record.recorder && cloneState.record.recorder.state === 'recording') {
+                if (source !== 'record' && cloneState.record.active) {
                     stopCloneRecording(false);
                 }
                 cloneState.source = source;
@@ -4491,7 +5088,7 @@
                     const hint = document.getElementById('cloneRecordHint');
                     if (cloneState.file) {
                         const status = document.getElementById('cloneRecordStatus');
-                        if (status && !cloneState.record.recorder) status.textContent = '重新录制会替换当前样本。';
+                        if (status && !cloneState.record.active) status.textContent = '重新录制会替换当前样本。';
                     }
                 }
             }
@@ -4508,10 +5105,13 @@
                     showToast('<i class="bi bi-exclamation-triangle me-1"></i>音频文件不能超过 10MB', 'error');
                     return;
                 }
+                if (cloneState.gate.hash || cloneState.gate.loading || cloneState.gate.message) {
+                    invalidateCloneGate('样本已更换，请重新验收。');
+                }
 
                 // 正在录制/收尾的录音不能覆盖刚选中的新样本
                 const recordState = cloneState.record;
-                if (recordState.recorder && recordState.recorder.state === 'recording') {
+                if (recordState.active) {
                     stopCloneRecording(true);
                 } else if (recordState.stopping) {
                     recordState.discard = true;
@@ -4589,11 +5189,11 @@
                     cloneState.processedFile = file;
                     cloneState.processedUrl = URL.createObjectURL(file);
                     cloneState.trimRange = { start: 0, end: 0 };
-                    if (badge) { badge.textContent = '待服务端校验'; badge.classList.remove('is-ok'); }
-                    if (meta) meta.textContent = `${formatCloneBytes(file.size)} · 浏览器无法解析波形，上传时由服务端校验`;
+                    if (badge) { badge.textContent = '无法验收'; badge.classList.remove('is-ok'); }
+                    if (meta) meta.textContent = `${formatCloneBytes(file.size)} · 浏览器无法解析波形，请换 wav/mp3`;
                     if (playBtn) playBtn.disabled = true;
                     if (transcribeBtn) transcribeBtn.disabled = false;
-                    setCloneSampleError('浏览器无法解析该音频的波形，但仍可上传；时长与格式会由服务端校验。');
+                    setCloneSampleError('浏览器无法解析该音频波形，无法完成验收；请换 wav/mp3 或重新录制。');
                     updateCloneStepper();
                     updateCloneSubmitState();
                     if (getBaseUrl() && !isSenseTimeServer(getBaseUrl())) {
@@ -4730,7 +5330,7 @@
                 );
                 const duration = cloneState.effectiveDuration || analysis.duration;
                 if (duration < CLONE_MIN_SEC || duration > CLONE_MAX_SEC) {
-                    chip('is-error', 'bi-x-circle', `${formatCloneSec(duration)} · 需 1–30 秒`);
+                    chip('is-error', 'bi-x-circle', `${formatCloneSec(duration)} · 需 1–10 秒`);
                 } else if (duration >= 3 && duration <= 5) {
                     chip('is-ok', 'bi-check-circle', `${formatCloneSec(duration)} · 推荐时长`);
                 } else {
@@ -5005,8 +5605,11 @@
             }
 
             function clearCloneSample(opts = {}) {
-                if (cloneState.record.recorder && cloneState.record.recorder.state === 'recording') {
+                if (cloneState.record.active) {
                     stopCloneRecording(true);
+                }
+                if (cloneState.gate.hash || cloneState.gate.loading || cloneState.gate.message) {
+                    invalidateCloneGate('样本已移除，请重新验收。');
                 }
                 cloneState.analyzeToken += 1;
                 cloneState.transcribeToken += 1;
@@ -5049,41 +5652,435 @@
                 } else if (!cloneState.transcribing) {
                     setCloneAsrState('', '请填写或自动识别参考文本');
                 }
+                if (cloneState.gate.hash || cloneState.gate.loading || cloneState.gate.message) {
+                    invalidateCloneGate('参考文本已修改，请重新验收。');
+                }
                 updateCloneTextMatch();
                 updateCloneStepper();
                 updateCloneSubmitState();
             }
 
-            function updateCloneTextMatch() {
-                const el = document.getElementById('cloneTextMatch');
-                if (!el) return;
+            function cloneTextMatchInfo() {
                 const text = document.getElementById('cloneRefText').value.trim();
                 const duration = cloneState.analysis
                     ? Math.max(0.1, (cloneState.trimRange ? cloneState.trimRange.end - cloneState.trimRange.start : cloneState.analysis.duration))
                     : 0;
-                if (!text) {
-                    el.className = 'clone-textmatch';
-                    el.textContent = '参考文本越准确，音色还原度越高。';
-                    return;
-                }
-                if (!duration) {
-                    el.className = 'clone-textmatch';
-                    el.textContent = `参考文本 ${text.length} 字；等样本分析完成后可校验长度。`;
-                    return;
+                if (!text || !duration) {
+                    return { text, duration, expected: 0, ratio: null, ok: false, unknown: true };
                 }
                 const cjk = (text.match(/[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]/g) || []).length;
                 const words = (text.match(/[A-Za-z0-9]+/g) || []).length;
                 const expected = Math.max(0.4, cjk / 4.2 + words / 2.4);
                 const ratio = duration / expected;
-                if (ratio >= 0.55 && ratio <= 2.0) {
+                return {
+                    text, duration, expected, ratio,
+                    ok: ratio >= 0.55 && ratio <= 2.0,
+                    unknown: false,
+                };
+            }
+
+            function updateCloneTextMatch() {
+                const el = document.getElementById('cloneTextMatch');
+                if (!el) return;
+                const info = cloneTextMatchInfo();
+                if (!info.text) {
+                    el.className = 'clone-textmatch';
+                    el.textContent = '参考文本越准确，音色还原度越高。';
+                    return;
+                }
+                if (info.unknown) {
+                    el.className = 'clone-textmatch';
+                    el.textContent = `参考文本 ${info.text.length} 字；等样本分析完成后可校验长度。`;
+                    return;
+                }
+                if (info.ok) {
                     el.className = 'clone-textmatch is-ok';
-                    el.textContent = `文本 ${text.length} 字 · 音频 ${duration.toFixed(1)} 秒，长度匹配。`;
-                } else if (ratio > 2.0) {
+                    el.textContent = `文本 ${info.text.length} 字 · 音频 ${info.duration.toFixed(1)} 秒，长度匹配。`;
+                } else if (info.ratio > 2.0) {
                     el.className = 'clone-textmatch is-warn';
-                    el.textContent = `文本可能偏短：${text.length} 字对 ${duration.toFixed(1)} 秒音频，请确认是否完整转写。`;
+                    el.textContent = `文本可能偏短：${info.text.length} 字对 ${info.duration.toFixed(1)} 秒音频，请确认是否完整转写。`;
                 } else {
                     el.className = 'clone-textmatch is-warn';
-                    el.textContent = `文本可能偏长：${text.length} 字对 ${duration.toFixed(1)} 秒音频，请确认是否与音频逐字一致。`;
+                    el.textContent = `文本可能偏长：${info.text.length} 字对 ${info.duration.toFixed(1)} 秒音频，请确认是否与音频逐字一致。`;
+                }
+            }
+
+            // ---------- 发布前验收（不创建命名音色） ----------
+            function isMeetingTtsBusy() {
+                // meetingGuard 在另一个 script 块里声明；页面初始化早期它可能
+                // 还不存在，typeof 对未声明变量是安全的。
+                if (typeof meetingGuard === 'undefined' || !meetingGuard) return false;
+                return Boolean(meetingGuard.available && meetingGuard.busy);
+            }
+
+            function isManagementTtsBusy() {
+                return isMeetingTtsBusy() || cloneState.gate.loading || ttsSynthLoading;
+            }
+
+            function cloneGateHash() {
+                const file = cloneState.processedFile || cloneState.file;
+                const refText = document.getElementById('cloneRefText').value.trim();
+                if (!file || !refText) return '';
+                return [
+                    file.name || '', file.size || 0, file.lastModified || 0,
+                    refText, CLONE_GATE_TEXT,
+                ].join('|');
+            }
+
+            function cloneGateOk() {
+                return Boolean(cloneState.gate.passed
+                    && cloneState.gate.hash
+                    && cloneState.gate.hash === cloneGateHash());
+            }
+
+            function setCloneGateStatus(text, kind) {
+                const el = document.getElementById('cloneGateStatus');
+                if (!el) return;
+                el.className = 'clone-gate-status' + (kind ? ' is-' + kind : '');
+                el.textContent = text || '';
+            }
+
+            function clearCloneGateAudio() {
+                const audio = document.getElementById('cloneGateAudio');
+                if (audio) {
+                    try { audio.pause(); } catch (e) { /* ignore */ }
+                    audio.removeAttribute('src');
+                    audio.hidden = true;
+                    try { audio.load(); } catch (e) { /* ignore */ }
+                }
+                if (cloneState.gate.url) {
+                    URL.revokeObjectURL(cloneState.gate.url);
+                    cloneState.gate.url = '';
+                }
+            }
+
+            function invalidateCloneGate(message) {
+                const gate = cloneState.gate;
+                gate.token += 1;
+                gate.passed = false;
+                gate.hash = '';
+                gate.duration = 0;
+                gate.cer = null;
+                gate.manual = false;
+                gate.asrUnavailable = false;
+                gate.loading = false;
+                gate.message = message || '';
+                gate.kind = message ? 'warn' : '';
+                // 正在跑的验收请求也中止，避免旧样本的结果回填。
+                if (ttsSpeechState.controller && String(ttsSpeechState.key || '').startsWith('clone-gate|')) {
+                    ttsSpeechState.controller.__superseded = true;
+                    try { ttsSpeechState.controller.abort(); } catch (e) { /* ignore */ }
+                }
+                clearCloneGateAudio();
+                const manual = document.getElementById('cloneGateManual');
+                if (manual) manual.checked = false;
+                updateCloneGateState();
+                updateCloneSubmitState();
+                updateCloneStepper();
+            }
+
+            function updateCloneGateState() {
+                const gate = cloneState.gate;
+                const file = cloneState.processedFile || cloneState.file;
+                const refText = document.getElementById('cloneRefText').value.trim();
+                const info = cloneTextMatchInfo();
+                const busy = isMeetingTtsBusy();
+                const btn = document.getElementById('btnCloneGate');
+                const btnText = document.getElementById('btnCloneGateText');
+                const ready = Boolean(file && refText && info.ok && !busy
+                    && !gate.loading && !cloneState.uploading && !cloneState.transcribing
+                    && !ttsSynthLoading);
+                if (btn) {
+                    btn.disabled = !ready;
+                    btn.classList.toggle('is-busy', gate.loading);
+                }
+                if (btnText) {
+                    btnText.textContent = gate.loading ? '验收中…'
+                        : (cloneGateOk() ? '重新验收' : '验收试听');
+                }
+                const manualWrap = document.getElementById('cloneGateManualWrap');
+                if (manualWrap) manualWrap.hidden = !gate.asrUnavailable;
+                let text = '';
+                let kind = '';
+                if (busy) {
+                    text = '会议进行中，试听/合成已暂停，避免与会议 TTS 排队；会后可继续验收。';
+                    kind = 'warn';
+                } else if (gate.loading) {
+                    text = '正在合成验收音频…（首次可能 10–30 秒，TTS 正忙时会排队）';
+                } else if (cloneGateOk()) {
+                    text = `✓ 验收通过：输出 ${gate.duration.toFixed(1)} 秒`
+                        + (gate.cer != null ? `，ASR CER ${(gate.cer * 100).toFixed(0)}%` : '（已人工确认内容）');
+                    kind = 'ok';
+                } else if (gate.message) {
+                    text = gate.message;
+                    kind = gate.kind || '';
+                } else if (!file) {
+                    text = '请先添加声音样本并校对参考文本。';
+                } else if (!refText) {
+                    text = '请先校对参考文本。';
+                } else if (!info.ok) {
+                    text = '参考文本与音频时长不匹配，请核对逐字文本后再验收。';
+                    kind = 'warn';
+                } else {
+                    text = '建议先验收试听；验收不会创建音色。';
+                }
+                setCloneGateStatus(text, kind);
+                const audio = document.getElementById('cloneGateAudio');
+                if (audio && gate.url && audio.getAttribute('src') !== gate.url) {
+                    audio.src = gate.url;
+                    audio.hidden = false;
+                }
+            }
+
+            function updateManagementTtsGuards() {
+                const busy = isMeetingTtsBusy();
+                const btnSynth = document.getElementById('btnSynthesize');
+                if (btnSynth) btnSynth.disabled = busy || ttsSynthLoading;
+                const hint = document.getElementById('synthMeetingHint');
+                if (hint) hint.hidden = !busy;
+                updateCloneGateState();
+            }
+
+            function onCloneGateManualChange() {
+                const gate = cloneState.gate;
+                const checked = Boolean(document.getElementById('cloneGateManual').checked);
+                gate.manual = checked;
+                if (checked && gate.asrUnavailable && gateDurationUsable(gate.duration)
+                    && gate.hash === cloneGateHash()) {
+                    gate.passed = true;
+                    gate.message = '';
+                    gate.kind = 'ok';
+                } else if (!checked && gate.passed) {
+                    gate.passed = false;
+                    gate.message = '已取消人工确认；请重新验收或勾选确认。';
+                    gate.kind = 'warn';
+                }
+                updateCloneGateState();
+                updateCloneSubmitState();
+                updateCloneStepper();
+            }
+
+            function gateDurationUsable(duration) {
+                const expected = estimateSpeechSec(CLONE_GATE_TEXT, 1.0);
+                const minSec = Math.max(1, expected * CLONE_GATE_MIN_RATIO);
+                const maxSec = Math.max(8, expected * CLONE_GATE_MAX_RATIO);
+                return Number.isFinite(duration) && duration >= minSec && duration <= maxSec;
+            }
+
+            function cloneFileToDataUrl(file) {
+                return new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(String(reader.result || ''));
+                    reader.onerror = () => reject(reader.error || new Error('读取样本失败'));
+                    reader.readAsDataURL(file);
+                });
+            }
+
+            function probeCloneAudioDuration(blob) {
+                return new Promise((resolve, reject) => {
+                    const url = URL.createObjectURL(blob);
+                    const audio = new Audio();
+                    let done = false;
+                    const cleanup = () => {
+                        audio.onloadedmetadata = null;
+                        audio.onerror = null;
+                        URL.revokeObjectURL(url);
+                    };
+                    audio.preload = 'metadata';
+                    audio.onloadedmetadata = () => {
+                        if (done) return;
+                        done = true;
+                        const duration = audio.duration;
+                        cleanup();
+                        if (Number.isFinite(duration) && duration > 0) resolve(duration);
+                        else reject(new Error('无法读取验收音频时长'));
+                    };
+                    audio.onerror = () => {
+                        if (done) return;
+                        done = true;
+                        cleanup();
+                        reject(new Error('无法解析验收音频'));
+                    };
+                    audio.src = url;
+                });
+            }
+
+            function normalizeGateText(text) {
+                return String(text || '')
+                    .toLowerCase()
+                    .replace(/[\s，。！？、,.!?;；:："'“”‘’（）()【】\[\]《》<>·—–-]/g, '');
+            }
+
+            function cloneCharErrorRate(ref, hyp) {
+                const a = normalizeGateText(ref);
+                const b = normalizeGateText(hyp);
+                if (!a) return 1;
+                const rows = [];
+                for (let i = 0; i <= a.length; i += 1) rows.push([i]);
+                for (let j = 1; j <= b.length; j += 1) rows[0][j] = j;
+                for (let i = 1; i <= a.length; i += 1) {
+                    for (let j = 1; j <= b.length; j += 1) {
+                        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+                        rows[i][j] = Math.min(
+                            rows[i - 1][j] + 1,
+                            rows[i][j - 1] + 1,
+                            rows[i - 1][j - 1] + cost,
+                        );
+                    }
+                }
+                return rows[a.length][b.length] / a.length;
+            }
+
+            async function transcribeCloneGate(blob) {
+                const formData = new FormData();
+                formData.append('file', blob, 'clone-gate.wav');
+                const resp = await ttsFetch('/api/tts/transcribe', { method: 'POST', body: formData });
+                const payload = await resp.json().catch(() => ({}));
+                if (!resp.ok || payload.code !== 0) {
+                    throw new Error(payload.message || `ASR HTTP ${resp.status}`);
+                }
+                return String((payload.data && payload.data.text) || '').trim();
+            }
+
+            async function previewCloneGate() {
+                const gate = cloneState.gate;
+                if (gate.loading) return;
+                const file = cloneState.processedFile || cloneState.file;
+                const refText = document.getElementById('cloneRefText').value.trim();
+                const info = cloneTextMatchInfo();
+                if (isMeetingTtsBusy()) {
+                    showToast('<i class="bi bi-info-circle me-1"></i>会议进行中，请会后再验收试听', 'info');
+                    return;
+                }
+                if (ttsSynthLoading) {
+                    showToast('<i class="bi bi-info-circle me-1"></i>正在合成语音，请稍候再验收', 'info');
+                    return;
+                }
+                if (!file) {
+                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>请先添加声音样本', 'error');
+                    return;
+                }
+                if (!refText) {
+                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>请先校对参考文本', 'error');
+                    return;
+                }
+                if (info.unknown) {
+                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>浏览器无法解析该样本波形，请换 wav/mp3 后再验收', 'error');
+                    return;
+                }
+                if (!info.ok) {
+                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>参考文本与音频时长不匹配，请核对逐字文本', 'error');
+                    return;
+                }
+                const baseUrl = getBaseUrl();
+                if (!baseUrl) {
+                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>请先配置 TTS 服务器地址', 'error');
+                    return;
+                }
+                const token = gate.token + 1;
+                const hash = cloneGateHash();
+                gate.token = token;
+                gate.loading = true;
+                gate.passed = false;
+                gate.hash = '';
+                gate.duration = 0;
+                gate.cer = null;
+                gate.manual = false;
+                gate.asrUnavailable = false;
+                gate.message = '';
+                gate.kind = '';
+                clearCloneGateAudio();
+                const manual = document.getElementById('cloneGateManual');
+                if (manual) manual.checked = false;
+                updateCloneGateState();
+                try {
+                    const dataUrl = await cloneFileToDataUrl(file);
+                    if (token !== gate.token) return;
+                    const body = {
+                        input: CLONE_GATE_TEXT,
+                        ref_audio: dataUrl,
+                        ref_text: refText,
+                        response_format: 'wav',
+                        speed: 1.0,
+                        language: 'Chinese',
+                        task_type: 'Base',
+                    };
+                    const resp = await ttsSpeechFetch(
+                        `${baseUrl}/v1/audio/speech`,
+                        {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(body),
+                        },
+                        `clone-gate|${hash}`,
+                        120000,
+                    );
+                    if (token !== gate.token) return;
+                    if (!resp.ok) {
+                        const raw = await resp.text();
+                        let message = `${resp.status} ${resp.statusText}`;
+                        try { message = ttsErrorMessage(JSON.parse(raw), message); } catch (e) { message = raw.slice(0, 180) || message; }
+                        throw new Error(message);
+                    }
+                    const blob = await resp.blob();
+                    if (token !== gate.token) return;
+                    if (blob.size < 512) throw new Error('服务返回空音频');
+                    const duration = await probeCloneAudioDuration(blob);
+                    if (token !== gate.token) return;
+                    gate.duration = duration;
+                    gate.hash = hash;
+                    gate.url = URL.createObjectURL(blob);
+                    if (!gateDurationUsable(duration)) {
+                        const expected = estimateSpeechSec(CLONE_GATE_TEXT, 1.0);
+                        throw new Error(`输出 ${duration.toFixed(1)} 秒，与预期约 ${expected.toFixed(1)} 秒明显不符；请重录 3–5 秒或核对参考文本`);
+                    }
+                    let asrText = '';
+                    let cer = null;
+                    let asrUnavailable = false;
+                    try {
+                        asrText = await transcribeCloneGate(blob);
+                        if (!asrText) throw new Error('ASR 返回空文本');
+                        cer = cloneCharErrorRate(CLONE_GATE_TEXT, asrText);
+                    } catch (err) {
+                        asrUnavailable = true;
+                        console.warn('[clone-gate] ASR check unavailable:', err);
+                    }
+                    if (token !== gate.token) return;
+                    gate.cer = cer;
+                    gate.asrUnavailable = asrUnavailable;
+                    if (asrUnavailable) {
+                        gate.passed = false;
+                        gate.message = '时长正常，但 ASR 内容校验不可用；请试听后勾选下方确认。';
+                        gate.kind = 'warn';
+                    } else if (cer > CLONE_GATE_MAX_CER) {
+                        gate.passed = false;
+                        gate.message = `内容校验未通过：ASR 识别为“${asrText}”，CER ${(cer * 100).toFixed(0)}%；请核对参考文本或重录。`;
+                        gate.kind = 'error';
+                    } else {
+                        gate.passed = true;
+                        gate.message = '';
+                        gate.kind = 'ok';
+                    }
+                    updateCloneGateState();
+                    updateCloneSubmitState();
+                    updateCloneStepper();
+                } catch (e) {
+                    if (token !== gate.token) return;
+                    if (isTtsSuperseded(e)) {
+                        gate.message = '已取消上一次验收合成。';
+                        gate.kind = 'warn';
+                    } else {
+                        gate.message = `验收失败：${friendlyServiceError(e.message || e)}`;
+                        gate.kind = 'error';
+                    }
+                    updateCloneGateState();
+                    updateCloneSubmitState();
+                    updateCloneStepper();
+                } finally {
+                    if (token === gate.token) {
+                        gate.loading = false;
+                        updateCloneGateState();
+                    }
                 }
             }
 
@@ -5300,20 +6297,25 @@
             function onCloneTrimChange() {
                 if (!cloneState.decoded || !cloneState.analysis) {
                     const trimInfo = document.getElementById('cloneTrimInfo');
-                    if (trimInfo) trimInfo.textContent = '浏览器无法解析该音频，将保持原样上传';
+                    if (trimInfo) trimInfo.textContent = '浏览器无法解析该音频，无法完成验收';
                     return;
                 }
                 buildCloneProcessedFile();
+                if (cloneState.gate.hash || cloneState.gate.loading || cloneState.gate.message) {
+                    invalidateCloneGate('裁剪设置已修改，请重新验收。');
+                }
                 updateCloneStepper();
+                updateCloneSubmitState();
             }
 
             function updateCloneStepper() {
                 const items = document.querySelectorAll('.clone-stepper-item');
                 if (!items.length) return;
                 const sampleDuration = cloneState.effectiveDuration || (cloneState.analysis && cloneState.analysis.duration);
-                const sampleOk = !!cloneState.file && (!cloneState.analysis
-                    || (sampleDuration >= CLONE_MIN_SEC && sampleDuration <= CLONE_MAX_SEC));
-                const textOk = !!document.getElementById('cloneRefText').value.trim();
+                const sampleOk = !!cloneState.file && !!cloneState.analysis
+                    && sampleDuration >= CLONE_MIN_SEC && sampleDuration <= CLONE_MAX_SEC;
+                const info = cloneTextMatchInfo();
+                const textOk = !!info.text && info.ok && cloneGateOk();
                 const nameOk = validateCloneName().ok;
                 const consentOk = !!document.getElementById('cloneConsentCheck').checked;
                 const done = [sampleOk, textOk, nameOk && consentOk];
@@ -5333,16 +6335,23 @@
                 const missing = [];
                 if (!cloneState.file) {
                     missing.push('声音样本');
-                } else if (cloneState.analysis
-                    && ((cloneState.effectiveDuration || cloneState.analysis.duration) < CLONE_MIN_SEC
-                        || (cloneState.effectiveDuration || cloneState.analysis.duration) > CLONE_MAX_SEC)) {
-                    missing.push('1–30 秒的样本');
+                } else if (!cloneState.analysis) {
+                    missing.push('可解析的样本（wav/mp3）');
+                } else if (cloneState.effectiveDuration || cloneState.analysis.duration) {
+                    const sampleDuration = cloneState.effectiveDuration || cloneState.analysis.duration;
+                    if (sampleDuration < CLONE_MIN_SEC || sampleDuration > CLONE_MAX_SEC) {
+                        missing.push('1–10 秒的样本');
+                    }
                 }
+                const info = cloneTextMatchInfo();
                 if (cloneState.transcribing) {
                     missing.push('参考文本（识别中）');
-                } else if (!document.getElementById('cloneRefText').value.trim()) {
+                } else if (!info.text) {
                     missing.push('参考文本');
+                } else if (!info.ok) {
+                    missing.push('与音频匹配的参考文本');
                 }
+                if (!cloneGateOk()) missing.push('验收试听');
                 const nameCheck = validateCloneName();
                 if (!nameCheck.ok) missing.push('语音名称');
                 if (!document.getElementById('cloneConsentCheck').checked) missing.push('授权确认');
@@ -5356,12 +6365,16 @@
                         hint.textContent = '正在上传并登记音色，请稍候…';
                     } else if (ready) {
                         hint.className = 'clone-submit-hint is-ready';
-                        hint.textContent = '创建后会立即加入音色库，并可试听效果';
+                        hint.textContent = '验收已通过，可以创建；创建后可手动试听效果。';
+                    } else if (missing.length === 1 && missing[0] === '验收试听') {
+                        hint.className = 'clone-submit-hint';
+                        hint.textContent = '请先点「验收试听」；验收不会创建音色。';
                     } else {
                         hint.className = 'clone-submit-hint';
                         hint.textContent = '还需：' + missing.join('、');
                     }
                 }
+                updateCloneGateState();
                 renderCloneNameFeedback();
             }
 
@@ -5371,11 +6384,11 @@
                 const durationMatch = raw.match(/Reference audio (too short|too long) \(([\d.]+)s\)/i);
                 if (durationMatch) {
                     const kind = durationMatch[1].toLowerCase() === 'too short' ? '太短' : '太长';
-                    const limit = kind === '太短' ? '至少 1 秒' : '最多 30 秒';
+                    const limit = kind === '太短' ? '至少 1 秒' : '最多 10 秒';
                     return `音频${kind}（${durationMatch[2]} 秒）：${limit}，请裁剪后重新上传`;
                 }
                 if (/At least 1s of clear speech/i.test(raw)) return '音频太短：至少需要 1 秒清晰语音';
-                if (/Maximum 30s supported/i.test(raw)) return '音频太长：最多 30 秒，请裁剪后重新上传';
+                if (/Maximum 30s supported/i.test(raw)) return '音频太长：最多 10 秒，请裁剪后重新上传';
                 if (/Could not decode audio/i.test(raw)) return '音频无法解码，请换 wav、mp3、flac 等常见格式';
                 if (/Unsupported MIME type/i.test(raw)) return '不支持该音频格式，请换 wav、mp3、flac 等常见格式';
                 if (/File size exceeds/i.test(raw)) return '音频文件超过 10MB，请压缩或裁剪后重试';
@@ -5402,7 +6415,7 @@
 
             function cloneRecordMeterTick() {
                 const rec = cloneState.record;
-                if (!rec.analyser || !rec.recorder || rec.recorder.state !== 'recording') return;
+                if (!rec.analyser || !rec.active) { rec.raf = null; return; }
                 const data = new Uint8Array(rec.analyser.fftSize);
                 rec.analyser.getByteTimeDomainData(data);
                 let sum = 0;
@@ -5423,6 +6436,150 @@
                 rec.raf = requestAnimationFrame(cloneRecordMeterTick);
             }
 
+            // 手机浏览器（尤其 OPPO/一加自带浏览器、部分 Android WebView）
+            // 会出现 MediaRecorder 声称支持某 MIME、start() 却抛错，或小
+            // timeslice 只产出空 Blob 的情况。这里始终并行采集一份 PCM，
+            // 在 MediaRecorder 失败时直接编码 WAV，保证“授权成功但录不到声音”
+            // 时仍能拿到可用样本。
+            function mergeClonePcm(chunks, length) {
+                const out = new Float32Array(length);
+                let offset = 0;
+                for (let i = 0; i < chunks.length; i += 1) {
+                    out.set(chunks[i], offset);
+                    offset += chunks[i].length;
+                }
+                return out;
+            }
+
+            function cloneWavFromPcm(rec) {
+                if (!rec.pcmLength || !rec.pcmSampleRate || !rec.pcmChunks.length) return null;
+                const seconds = rec.pcmLength / rec.pcmSampleRate;
+                if (seconds < 0.5) return null;
+                const pcm = mergeClonePcm(rec.pcmChunks, rec.pcmLength);
+                const bufferLike = {
+                    sampleRate: rec.pcmSampleRate,
+                    length: pcm.length,
+                    numberOfChannels: 1,
+                    duration: seconds,
+                    getChannelData: () => pcm,
+                };
+                return exportCloneWav(bufferLike, 0, seconds, 'recording');
+            }
+
+            function cloneRecorderMimeCandidates() {
+                const list = [];
+                const ua = String(navigator.userAgent || '');
+                // iOS Safari 14.5–18.3 只支持 audio/mp4；18.4+ 才支持 WebM。
+                if (/Safari/i.test(ua) && !/Chrome|Chromium|Edg|Android/i.test(ua)) {
+                    list.push('audio/mp4');
+                }
+                ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'].forEach((type) => {
+                    if (!list.includes(type)) list.push(type);
+                });
+                if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) {
+                    return [''];
+                }
+                const supported = list.filter((type) => MediaRecorder.isTypeSupported(type));
+                return supported.length ? supported : [''];
+            }
+
+            function createCloneRecorder(stream, rec) {
+                if (typeof MediaRecorder === 'undefined') return null;
+                const types = cloneRecorderMimeCandidates();
+                for (let i = 0; i < types.length; i += 1) {
+                    const type = types[i];
+                    let recorder = null;
+                    try {
+                        recorder = type ? new MediaRecorder(stream, { mimeType: type }) : new MediaRecorder(stream);
+                    } catch (e) {
+                        console.warn('clone recorder constructor failed:', type || '(default)', e);
+                        continue;
+                    }
+                    recorder.ondataavailable = (event) => {
+                        if (event.data && event.data.size) rec.chunks.push(event.data);
+                    };
+                    recorder.onstop = finalizeCloneRecording;
+                    recorder.onerror = (event) => {
+                        console.warn('clone recorder error:', type || '(default)',
+                            (event && event.error) || event);
+                    };
+                    try {
+                        // Safari 26 对很小的 timeslice 有“空 Blob”回归；1s 既能让
+                        // 长录音有分段，也避开了该问题。
+                        recorder.start(1000);
+                        return recorder;
+                    } catch (e1) {
+                        console.warn('clone recorder start(1000) failed:', type || '(default)', e1);
+                        try {
+                            recorder.start();
+                            return recorder;
+                        } catch (e2) {
+                            console.warn('clone recorder start() failed:', type || '(default)', e2);
+                        }
+                    }
+                }
+                return null;
+            }
+
+            function cloneMicStream() {
+                const preferred = {
+                    audio: {
+                        channelCount: 1,
+                        echoCancellation: false,
+                        noiseSuppression: false,
+                        autoGainControl: false,
+                    },
+                    video: false,
+                };
+                return navigator.mediaDevices.getUserMedia(preferred).catch((err) => {
+                    if (err && (err.name === 'OverconstrainedError' || err.name === 'TypeError'
+                        || err.name === 'NotSupportedError')) {
+                        console.warn('clone mic preferred constraints failed, retry audio:true:', err);
+                        return navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+                    }
+                    throw err;
+                });
+            }
+
+            function startClonePcmCapture(stream, rec) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return false;
+                try {
+                    if (!rec.ctx) rec.ctx = new AudioCtx();
+                    const ctx = rec.ctx;
+                    try {
+                        const resumed = ctx.resume();
+                        if (resumed && resumed.catch) resumed.catch(() => {});
+                    } catch (e) { /* ignore */ }
+                    if (!ctx.createScriptProcessor) return false;
+                    const source = ctx.createMediaStreamSource(stream);
+                    const node = ctx.createScriptProcessor(4096, 1, 1);
+                    const mute = ctx.createGain();
+                    mute.gain.value = 0;
+                    node.connect(mute);
+                    mute.connect(ctx.destination);
+                    source.connect(node);
+                    rec.sourceNode = source;
+                    rec.pcmNode = node;
+                    rec.muteNode = mute;
+                    rec.pcmChunks = [];
+                    rec.pcmLength = 0;
+                    rec.pcmSampleRate = ctx.sampleRate;
+                    node.onaudioprocess = (event) => {
+                        if (cloneState.record !== rec || !rec.active) return;
+                        const input = event.inputBuffer.getChannelData(0);
+                        const copy = new Float32Array(input.length);
+                        copy.set(input);
+                        rec.pcmChunks.push(copy);
+                        rec.pcmLength += copy.length;
+                    };
+                    return true;
+                } catch (e) {
+                    console.warn('clone pcm capture unavailable:', e);
+                    return false;
+                }
+            }
+
             function setCloneRecordUI(recording) {
                 const box = document.getElementById('cloneRecordBox');
                 const btn = document.getElementById('btnCloneRecord');
@@ -5439,6 +6596,19 @@
                 const rec = cloneState.record;
                 if (rec.timer) { clearInterval(rec.timer); rec.timer = null; }
                 if (rec.raf) { cancelAnimationFrame(rec.raf); rec.raf = null; }
+                if (rec.pcmNode) {
+                    try { rec.pcmNode.onaudioprocess = null; } catch (e) { /* ignore */ }
+                    try { rec.pcmNode.disconnect(); } catch (e) { /* ignore */ }
+                    rec.pcmNode = null;
+                }
+                if (rec.sourceNode) {
+                    try { rec.sourceNode.disconnect(); } catch (e) { /* ignore */ }
+                    rec.sourceNode = null;
+                }
+                if (rec.muteNode) {
+                    try { rec.muteNode.disconnect(); } catch (e) { /* ignore */ }
+                    rec.muteNode = null;
+                }
                 if (rec.stream) {
                     rec.stream.getTracks().forEach(track => { try { track.stop(); } catch (e) { /* ignore */ } });
                     rec.stream = null;
@@ -5448,50 +6618,79 @@
                     rec.ctx = null;
                 }
                 rec.analyser = null;
+                rec.active = false;
                 setCloneRecordUI(false);
             }
 
             function stopCloneRecording(discard) {
                 const rec = cloneState.record;
-                if (!rec.recorder || rec.recorder.state !== 'recording') return;
+                if (!rec.active) return;
                 rec.discard = !!discard;
                 rec.stopping = true;
-                try { rec.recorder.stop(); } catch (e) { /* ignore */ }
+                rec.active = false;
                 setCloneRecordUI(false);
                 const status = document.getElementById('cloneRecordStatus');
                 if (status) status.textContent = discard ? '' : '正在处理录音…';
+                if (rec.recorder && rec.recorder.state === 'recording') {
+                    try {
+                        rec.recorder.stop();
+                    } catch (e) {
+                        console.warn('clone recorder stop failed:', e);
+                        finalizeCloneRecording();
+                    }
+                } else {
+                    // MediaRecorder 不可用/启动失败：PCM 兼容模式直接收尾
+                    finalizeCloneRecording();
+                }
             }
 
             function finalizeCloneRecording() {
                 const rec = cloneState.record;
+                if (rec.finalized) return;
+                rec.finalized = true;
                 const recorder = rec.recorder;
                 const chunks = rec.chunks;
                 const startedAt = rec.startedAt;
                 const discard = rec.discard;
+                const mime = String((recorder && recorder.mimeType) || 'audio/webm');
+                const blob = new Blob(chunks, { type: mime });
+                let file = null;
+                let usedPcm = false;
+                if (!discard && blob.size) {
+                    const ext = mime.includes('ogg') ? 'ogg'
+                        : (mime.includes('mp4') || mime.includes('m4a')) ? 'm4a' : 'webm';
+                    const now = new Date();
+                    const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
+                    file = new File([blob], `recording_${stamp}.${ext}`, { type: mime });
+                } else if (!discard) {
+                    // MediaRecorder 没产出数据（手机浏览器常见）：用并行采集的
+                    // PCM 编码成 WAV，避免“授权成功但录不到声音”。
+                    file = cloneWavFromPcm(rec);
+                    usedPcm = Boolean(file);
+                }
                 cleanupCloneRecording();
                 rec.recorder = null;
                 rec.chunks = [];
+                rec.pcmChunks = [];
+                rec.pcmLength = 0;
+                rec.pcmSampleRate = 0;
                 rec.discard = false;
                 rec.stopping = false;
+                const status = document.getElementById('cloneRecordStatus');
                 if (discard) {
-                    const status = document.getElementById('cloneRecordStatus');
                     if (status) status.textContent = '已取消本次录音。';
                     return;
                 }
-                const mime = String((recorder && recorder.mimeType) || 'audio/webm');
-                const blob = new Blob(chunks, { type: mime });
-                if (!blob.size) {
-                    const status = document.getElementById('cloneRecordStatus');
+                if (!file) {
                     if (status) status.textContent = '没有录到声音，请检查麦克风后重试。';
                     return;
                 }
-                const ext = mime.includes('ogg') ? 'ogg' : (mime.includes('mp4') || mime.includes('m4a')) ? 'm4a' : 'webm';
-                const now = new Date();
-                const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
-                const file = new File([blob], `recording_${stamp}.${ext}`, { type: mime });
                 const elapsed = Math.max(0, (performance.now() - startedAt) / 1000);
-                const status = document.getElementById('cloneRecordStatus');
-                if (status) status.textContent = `已录制 ${elapsed.toFixed(1)} 秒，正在检查音质…`;
+                if (status) {
+                    status.textContent = usedPcm
+                        ? `已录制 ${elapsed.toFixed(1)} 秒（兼容模式 WAV），正在检查音质…`
+                        : `已录制 ${elapsed.toFixed(1)} 秒，正在检查音质…`;
+                }
                 setCloneSampleFile(file, 'record');
             }
 
@@ -5508,54 +6707,77 @@
                     return;
                 }
                 if (!window.isSecureContext) {
-                    if (status) status.textContent = '麦克风录制需要 HTTPS 或 localhost 访问；请改用上传文件。';
-                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>麦克风录制需要 HTTPS 访问，请改用上传文件', 'error');
+                    if (status) status.textContent = '当前页面不是安全上下文（HTTPS 证书未被浏览器信任），麦克风不会开放；请改用上传文件。';
+                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>麦克风需要浏览器信任的 HTTPS，请改用上传文件', 'error');
                     return;
                 }
+                // iOS/Safari 要求 AudioContext 在用户手势里创建；先建好再
+                // 等待 getUserMedia，避免授权弹窗后丢失手势上下文。
+                let earlyCtx = null;
                 try {
-                    const stream = await navigator.mediaDevices.getUserMedia({
-                        audio: {
-                            channelCount: 1,
-                            echoCancellation: false,
-                            noiseSuppression: false,
-                            autoGainControl: false,
-                        },
-                    });
-                    let mimeType = '';
-                    if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported) {
-                        ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'].forEach((type) => {
-                            if (!mimeType && MediaRecorder.isTypeSupported(type)) mimeType = type;
-                        });
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) {
+                        earlyCtx = new AudioCtx();
+                        const resumed = earlyCtx.resume();
+                        if (resumed && resumed.catch) resumed.catch(() => {});
                     }
-                    const recorder = mimeType
-                        ? new MediaRecorder(stream, { mimeType })
-                        : new MediaRecorder(stream);
+                } catch (e) {
+                    console.warn('clone audio context unavailable:', e);
+                    earlyCtx = null;
+                }
+                try {
+                    const stream = await cloneMicStream();
                     rec.stream = stream;
-                    rec.recorder = recorder;
                     rec.chunks = [];
                     rec.levels = [];
+                    rec.pcmChunks = [];
+                    rec.pcmLength = 0;
+                    rec.pcmSampleRate = 0;
                     rec.discard = false;
                     rec.stopping = false;
-                    recorder.ondataavailable = (event) => {
-                        if (event.data && event.data.size) rec.chunks.push(event.data);
-                    };
-                    recorder.onstop = finalizeCloneRecording;
-                    recorder.start(100);
+                    rec.finalized = false;
+                    rec.active = true;
+                    rec.ctx = earlyCtx;
+                    earlyCtx = null;
+                    // 部分手机浏览器会把 AudioContext 挂在 suspended；短暂等待
+                    // resume，避免 PCM 兜底没有 onaudioprocess 回调。
+                    if (rec.ctx) {
+                        try {
+                            await Promise.race([
+                                Promise.resolve(rec.ctx.resume()),
+                                new Promise(resolve => setTimeout(resolve, 500)),
+                            ]);
+                        } catch (e) { /* ignore */ }
+                    }
+                    // MediaRecorder 可用时优先用它（兼容面最广）；同时并行
+                    // 采集 PCM，MediaRecorder 失败/空 Blob 时直接落 WAV。
+                    rec.recorder = createCloneRecorder(stream, rec);
+                    const pcmOk = startClonePcmCapture(stream, rec);
+                    if (!rec.recorder && !pcmOk) {
+                        cleanupCloneRecording();
+                        const message = '当前浏览器无法启动录音（录音组件与音频采集均不可用），请改用上传文件。';
+                        if (status) status.textContent = message;
+                        showToast(`<i class="bi bi-x-circle me-1"></i>${escapeHtml(message)}`, 'error');
+                        return;
+                    }
                     rec.startedAt = performance.now();
                     buildCloneRecordMeterBars();
-                    try {
-                        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-                        rec.ctx = new AudioCtx();
-                        const source = rec.ctx.createMediaStreamSource(stream);
-                        rec.analyser = rec.ctx.createAnalyser();
-                        rec.analyser.fftSize = 256;
-                        source.connect(rec.analyser);
-                        rec.raf = requestAnimationFrame(cloneRecordMeterTick);
-                    } catch (e) {
-                        console.warn('clone record meter unavailable:', e);
+                    if (rec.ctx && rec.sourceNode) {
+                        try {
+                            rec.analyser = rec.ctx.createAnalyser();
+                            rec.analyser.fftSize = 256;
+                            rec.sourceNode.connect(rec.analyser);
+                            rec.raf = requestAnimationFrame(cloneRecordMeterTick);
+                        } catch (e) {
+                            console.warn('clone record meter unavailable:', e);
+                        }
                     }
                     setCloneRecordUI(true);
-                    if (status) status.textContent = '正在录制，请自然朗读；点击停止结束。';
+                    if (status) {
+                        status.textContent = rec.recorder
+                            ? '正在录制，请自然朗读；点击停止结束。'
+                            : '正在录制（兼容模式 WAV），请自然朗读；点击停止结束。';
+                    }
                     const timeEl = document.getElementById('cloneRecordTime');
                     const hintEl = document.getElementById('cloneRecordHint');
                     if (hintEl) hintEl.textContent = `最长 ${CLONE_REC_MAX_SEC} 秒；建议 ${CLONE_REC_RECOMMENDED} 秒，避免过长或空白。`;
@@ -5572,13 +6794,16 @@
                         }
                     }, 100);
                 } catch (e) {
+                    if (earlyCtx) { try { earlyCtx.close(); } catch (e2) { /* ignore */ } }
                     cleanupCloneRecording();
                     const name = String(e && e.name || '');
-                    let message = '无法使用麦克风，请改用上传文件。';
+                    let message = `无法使用麦克风${name ? '（' + name + '）' : ''}，请改用上传文件。`;
                     if (name === 'NotAllowedError' || name === 'SecurityError') {
-                        message = '麦克风权限被拒绝，请在浏览器地址栏允许麦克风后重试，或改用上传文件。';
+                        message = '麦克风权限被拒绝，或页面 HTTPS 证书未被系统信任；请允许麦克风后重试，或改用上传文件。';
                     } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
                         message = '没有检测到麦克风设备，请改用上传文件。';
+                    } else if (name === 'NotReadableError' || name === 'AbortError') {
+                        message = '麦克风被其他应用占用或系统未开放权限，请关闭占用后重试，或改用上传文件。';
                     }
                     if (status) status.textContent = message;
                     showToast(`<i class="bi bi-x-circle me-1"></i>${escapeHtml(message)}`, 'error');
@@ -5588,7 +6813,7 @@
 
             function toggleCloneRecording() {
                 const rec = cloneState.record;
-                if (rec.recorder && rec.recorder.state === 'recording') {
+                if (rec.active) {
                     stopCloneRecording(false);
                     return;
                 }
@@ -5598,7 +6823,7 @@
 
             // ---------- 上传 / 创建 ----------
             function resetCloneFormFields() {
-                if (cloneState.record.recorder && cloneState.record.recorder.state === 'recording') {
+                if (cloneState.record.active) {
                     stopCloneRecording(true);
                 }
                 clearCloneSample();
@@ -5655,6 +6880,7 @@
             }
 
             function scrollToCreatedClone() {
+                closeCloneDialog();
                 if (!cloneState.lastCreatedName) return;
                 focusUploadedVoice(cloneState.lastCreatedName, { scroll: true, highlight: true });
                 showToast('<i class="bi bi-list-ul me-1"></i>已在音色库中定位到新建音色', 'info');
@@ -5711,7 +6937,7 @@
                     || (cloneState.analysis && cloneState.analysis.duration);
                 if (cloneState.analysis
                     && (usableDuration < CLONE_MIN_SEC || usableDuration > CLONE_MAX_SEC)) {
-                    showToast(`<i class="bi bi-exclamation-triangle me-1"></i>音频时长 ${Number(usableDuration).toFixed(1)} 秒，需 1–30 秒；请裁剪后重试`, 'error');
+                    showToast(`<i class="bi bi-exclamation-triangle me-1"></i>音频时长 ${Number(usableDuration).toFixed(1)} 秒，需 1–10 秒；请裁剪后重试`, 'error');
                     return;
                 }
 
@@ -5788,8 +7014,8 @@
                     if (previewText) previewText.value = PREVIEW_TEXT;
                     const previewStatus = document.getElementById('clonePreviewStatus');
                     if (previewStatus) {
-                        previewStatus.className = 'clone-preview-status';
-                        previewStatus.textContent = '创建完成，正在提取音色特征并生成试听…';
+                        previewStatus.className = 'clone-preview-status is-ok';
+                        previewStatus.textContent = '音色已创建并通过验收；点「试听效果」可再生成试听（会占用 TTS 队列）。';
                     }
                     const previewAudio = document.getElementById('clonePreviewAudio');
                     if (previewAudio) {
@@ -5809,7 +7035,7 @@
                     } else {
                         showToast(`<i class="bi bi-exclamation-triangle me-1"></i>音色已创建，但列表刷新失败，请点上方「刷新」`, 'info');
                     }
-                    clonePreviewSynth();
+                    // 验收试听已经通过，创建后不再自动再打一次 TTS；用户可手动点「试听效果」。
                 } catch (e) {
                     const friendly = friendlyUploadError(e.message || e);
                     showToast(`<i class="bi bi-x-circle me-1"></i>创建失败: ${escapeHtml(friendly)}`, 'error');
@@ -5826,10 +7052,22 @@
                 if (!name || cloneState.previewLoading) return;
                 const baseUrl = getBaseUrl();
                 if (!baseUrl) return;
+                const status = document.getElementById('clonePreviewStatus');
+                if (isMeetingTtsBusy()) {
+                    if (status) status.textContent = '会议进行中，试听已暂停；会后可继续。';
+                    return;
+                }
+                if (cloneState.gate.loading) {
+                    if (status) status.textContent = '验收试听进行中，请稍候再试听效果。';
+                    return;
+                }
+                if (ttsSynthLoading) {
+                    if (status) status.textContent = '正在合成语音，完成后再试听。';
+                    return;
+                }
                 const textInput = document.getElementById('clonePreviewText');
                 const text = String((textInput && textInput.value.trim()) || PREVIEW_TEXT);
                 const btn = document.getElementById('btnClonePreview');
-                const status = document.getElementById('clonePreviewStatus');
                 const audio = document.getElementById('clonePreviewAudio');
                 const cacheKey = `${baseUrl}|${name.toLowerCase()}|preview|${text}`;
                 const cached = previewCache.get(cacheKey);
@@ -5859,7 +7097,7 @@
                 }
                 if (status) {
                     status.className = 'clone-preview-status';
-                    status.textContent = '正在提取音色特征并合成试听…（首次约 6–12 秒）';
+                    status.textContent = '正在提取音色特征并合成试听…（首次约 6–12 秒；TTS 正忙时会排队，最长约 2 分钟）';
                 }
                 try {
                     const body = {
@@ -5870,15 +7108,16 @@
                         language: 'Chinese',
                         task_type: 'Base',
                     };
-                    const signal = (typeof AbortSignal !== 'undefined' && AbortSignal.timeout)
-                        ? AbortSignal.timeout(90000)
-                        : undefined;
-                    const resp = await ttsFetch(`${baseUrl}/v1/audio/speech`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(body),
-                        signal,
-                    });
+                    const resp = await ttsSpeechFetch(
+                        `${baseUrl}/v1/audio/speech`,
+                        {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(body),
+                        },
+                        `clone-preview|${baseUrl}|${name}|${text}`,
+                        120000,
+                    );
                     if (!resp.ok) {
                         const raw = await resp.text();
                         let message = `${resp.status} ${resp.statusText}`;
@@ -5887,6 +7126,7 @@
                     }
                     const blob = await resp.blob();
                     if (blob.size < 512) throw new Error('服务返回空音频');
+                    warnIfAbnormalDuration(blob, 'wav', text, 1.0);
                     if (cloneState.previewUrl) URL.revokeObjectURL(cloneState.previewUrl);
                     cloneState.previewUrl = URL.createObjectURL(blob);
                     previewCache.set(cacheKey, cloneState.previewUrl);
@@ -5911,11 +7151,16 @@
                         status.textContent = '试听已生成。';
                     }
                 } catch (e) {
-                    if (status) {
+                    if (isTtsSuperseded(e)) {
+                        if (status) {
+                            status.className = 'clone-preview-status';
+                            status.textContent = '已取消上一次试听合成。';
+                        }
+                    } else if (status) {
                         status.className = 'clone-preview-status is-error';
                         status.textContent = `试听失败：${friendlyServiceError(e.message || e)}。音色已创建，可在右侧「试听与合成」重试。`;
                     }
-                    console.error('Clone preview error:', e);
+                    if (!isTtsSuperseded(e)) console.error('Clone preview error:', e);
                 } finally {
                     cloneState.previewLoading = false;
                     if (btn) {
@@ -6009,9 +7254,19 @@
                     // 统一回退到自动检测，保证可用性和响应时间。
                     language = 'Auto';
                 }
+                if (isMeetingTtsBusy()) {
+                    showToast('<i class="bi bi-info-circle me-1"></i>会议进行中，合成已暂停；会后可继续', 'info');
+                    return;
+                }
+                if (cloneState.gate.loading) {
+                    showToast('<i class="bi bi-info-circle me-1"></i>验收试听进行中，请稍候再合成', 'info');
+                    return;
+                }
+                if (ttsSynthLoading) return;
 
+                ttsSynthLoading = true;
                 btnSynthesize.disabled = true;
-                showSpinner('正在合成语音...');
+                showSpinner('正在合成语音（TTS 正忙时最长约 2 分钟）...');
 
                 // Clean up previous audio (including stale preview/download)
                 if (audioUrl) {
@@ -6049,17 +7304,18 @@
                         if (xVectorOnly) body.x_vector_only_mode = true;
                     }
 
-                    const synthSignal = (typeof AbortSignal !== 'undefined' && AbortSignal.timeout)
-                        ? AbortSignal.timeout(120000)
-                        : undefined;
-                    const resp = await ttsFetch(`${baseUrl}/v1/audio/speech`, {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
+                    const resp = await ttsSpeechFetch(
+                        `${baseUrl}/v1/audio/speech`,
+                        {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                            },
+                            body: JSON.stringify(body),
                         },
-                        body: JSON.stringify(body),
-                        signal: synthSignal,
-                    });
+                        `synth|${baseUrl}|${body.voice || 'ref'}|${text}|${format}|${speed}|${language}|${taskType}|${instructions}|${refAudioUrl}`,
+                        120000,
+                    );
 
                     if (!resp.ok) {
                         const errText = await resp.text();
@@ -6106,9 +7362,14 @@
 
                     showToast(`<i class="bi bi-check-circle me-1"></i>语音合成成功！`, 'success');
                 } catch (e) {
-                    showToast(`<i class="bi bi-x-circle me-1"></i>合成失败: ${escapeHtml(friendlyServiceError(e.message || e))}`, 'error');
-                    console.error('Synthesis error:', e);
+                    if (isTtsSuperseded(e)) {
+                        showToast('<i class="bi bi-info-circle me-1"></i>已取消上一次合成，请重试', 'info');
+                    } else {
+                        showToast(`<i class="bi bi-x-circle me-1"></i>合成失败: ${escapeHtml(friendlyServiceError(e.message || e))}`, 'error');
+                        console.error('Synthesis error:', e);
+                    }
                 } finally {
+                    ttsSynthLoading = false;
                     btnSynthesize.disabled = false;
                     hideSpinner();
                 }
@@ -6341,7 +7602,7 @@
             tableBody.append(versionRowHtml());
         }
 
-        // ── 设置页：只读信息（演示工具 / 运行环境 / 收音与打断） ──
+        // ── 设置页：只读信息（演示工具 / 运行环境） ──
         let settingsVersionText = '—';
         let settingsCaptureInFlight = false;
 
@@ -6405,16 +7666,34 @@
         }
 
         // ============================================================
-        // 主持运行 Profile（网页切换）
+        // 主持运行模式（网页切换）
         // ============================================================
         let profileData = null;
         let profileSwitching = false;
-        let meetingGuard = { available: false, busy: true, state: null, running: null, switching_allowed: false };
+        // var 而非 let：克隆门禁会在页面初始化早期调用 isMeetingTtsBusy()，
+        // 用 var 让声明提升后先得到 undefined，避免 TDZ。
+        var meetingGuard = { available: false, busy: true, state: null, running: null, switching_allowed: false };
 
         const PROFILE_LABELS = {
-            stable: '稳定缓存版',
-            c2w: '性能候选 c2w',
-            current: '现场快照'
+            stable: '稳定版',
+            c2w: '低延迟版（实验）',
+            current: '现场配置'
+        };
+
+        // 面向使用者的简单说明；技术参数收在「技术参数」折叠里。
+        const PROFILE_PRESENTATION = {
+            stable: {
+                title: '稳定版',
+                tag: '推荐',
+                tagClass: '',
+                desc: '口型同步优先、音色稳定，适合正式会议和演示。'
+            },
+            c2w: {
+                title: '低延迟版',
+                tag: '实验',
+                tagClass: 'is-experiment',
+                desc: '响应更快、句间停顿更少；个别语句可能出现口型略滞后。'
+            }
         };
 
         function profileMatchesCurrent(profile, current) {
@@ -6433,12 +7712,12 @@
             const cfg = profile.config || {};
             const env = profile.env || {};
             const tts = String(cfg.TTS_SERVER || '').replace(/'/g, '');
-            const pre = cfg.omni_tts_prebuffer_sec != null ? `P${cfg.omni_tts_prebuffer_sec}` : '—';
-            const af = env.REMOTE_RENDER_AUDIO_FIRST === '1' ? 'audio-first on' : 'audio-first off';
-            const co = env.REMOTE_RENDER_CONTINUITY === '1' ? 'continuity on' : 'continuity off';
+            const pre = cfg.omni_tts_prebuffer_sec != null ? `${cfg.omni_tts_prebuffer_sec} 秒` : '—';
+            const af = env.REMOTE_RENDER_AUDIO_FIRST === '1' ? '音频优先（口型可能滞后）' : '口型同步优先';
+            const co = env.REMOTE_RENDER_CONTINUITY === '1' ? '连续输出开' : '连续输出关';
             const chunk = env.REMOTE_RENDER_FIRST_CHUNK_SEC
                 ? `${env.REMOTE_RENDER_FIRST_CHUNK_SEC}/${env.REMOTE_RENDER_CHUNK_SEC}s` : '2.1/2.4s';
-            return `TTS ${tts || '—'} · ${pre} · ${af} · ${co} · ${chunk}`;
+            return `TTS ${tts || '—'} · 预缓冲 ${pre} · ${af} · ${co} · 分片 ${chunk}`;
         }
 
         function renderProfiles(data) {
@@ -6458,74 +7737,108 @@
             const busy = !meeting.available || meeting.switching_allowed === false
                 || meeting.busy === true || apiBusy || hostBusy || backendUnknown;
             const guardUnknown = !meeting.available || !meetingGuard.available || backendUnknown;
+            const profiles = (data.profiles || []).filter(p => p.name !== 'current');
+            const matched = profiles.find(p => profileMatchesCurrent(p, current));
+            const currentName = active || (matched ? matched.name : '');
             const activeBadge = $('#profileActiveBadge');
-            if (active) {
-                activeBadge.text(`当前：${PROFILE_LABELS[active] || active}`).removeClass('is-muted').addClass('is-ok');
+            if (currentName) {
+                activeBadge.text(`当前：${PROFILE_LABELS[currentName] || currentName}`).removeClass('is-muted').addClass('is-ok');
             } else {
-                activeBadge.text('未记录（按实际值判断）').removeClass('is-ok').addClass('is-muted');
+                activeBadge.text('当前：未识别').removeClass('is-ok').addClass('is-muted');
             }
             $('#profileServiceValue').text(
-                data.services.c2w.active
-                    ? `active${data.services.c2w.ready ? ' · ready' : ' · 预热中/未 ready'}`
-                    : 'inactive（切换 c2w 时自动启动）'
+                data.services && data.services.c2w
+                    ? (data.services.c2w.active
+                        ? (data.services.c2w.ready ? '已启动' : '启动中')
+                        : '未启动（切换时自动启动）')
+                    : '—'
             );
             $('#profileMeetingValue').text(
                 guardUnknown
-                    ? '无法确认（禁止切换）'
+                    ? '无法确认（已禁用切换）'
                     : (busy
-                        ? `会议中 · ${meeting.state || meetingGuard.state || 'running'}（禁止切换）`
-                        : '空闲（可切换）')
+                        ? `会议进行中（${meeting.state || meetingGuard.state || 'running'}），禁止切换`
+                        : '空闲，可安全切换')
             );
             $('#profileCurrentValue').text(
-                `TTS ${(current.config || {}).TTS_SERVER || '—'} · P${(current.config || {}).omni_tts_prebuffer_sec || '—'}`
-                + ` · audio-first ${((current.env || {}).REMOTE_RENDER_AUDIO_FIRST === '1') ? 'on' : 'off'}`
-                + ` · continuity ${((current.env || {}).REMOTE_RENDER_CONTINUITY === '1') ? 'on' : 'off'}`
+                `TTS ${String((current.config || {}).TTS_SERVER || '—').replace(/'/g, '')}`
+                + ` · 预缓冲 ${(current.config || {}).omni_tts_prebuffer_sec || '—'} 秒`
+                + ` · ${((current.env || {}).REMOTE_RENDER_AUDIO_FIRST === '1') ? '音频优先（口型可能滞后）' : '口型同步优先'}`
+                + ` · 连续输出 ${((current.env || {}).REMOTE_RENDER_CONTINUITY === '1') ? '开' : '关'}`
             );
             $('#btnProfileCurrent').prop('hidden', !data.current_profile_exists)
                 .prop('disabled', busy);
-            const profiles = (data.profiles || []).filter(p => p.name !== 'current');
             if (!profiles.length) {
-                choices.append('<div class="settings-hint">没有可用 Profile 模板。</div>');
-                return;
+                choices.append('<div class="settings-hint">当前没有可切换的运行模式。</div>');
             }
             profiles.forEach(profile => {
                 const isCurrent = (active === profile.name) ||
                     (!active && profileMatchesCurrent(profile, current));
                 const label = PROFILE_LABELS[profile.name] || profile.name;
+                const present = PROFILE_PRESENTATION[profile.name] || {
+                    title: label, tag: '', tagClass: '', desc: profile.description || ''
+                };
                 const badge = isCurrent
                     ? '<span class="settings-badge is-ok">当前运行</span>'
                     : '<span class="settings-badge is-muted">可切换</span>';
                 const warning = profile.name === 'c2w'
-                    ? '<div class="profile-choice-meta" style="color:#B45309;">注意：audio-first 可能造成口型滞后</div>'
+                    ? '<div class="profile-choice-meta is-experiment-note">实验模式，建议先开一场小会验证；重要会议请用稳定版。</div>'
                     : '';
-                const switchDisabled = isCurrent || busy;
-                const switchText = busy ? '会议中禁止切换' : '切换到此';
+                const switchText = busy ? '会议中不可切换' : '切换到此';
+                const tag = present.tag
+                    ? `<span class="profile-choice-tag ${present.tagClass}">${escapeHtml(present.tag)}</span>`
+                    : '';
                 choices.append(`
                     <div class="profile-choice ${isCurrent ? 'is-current' : ''}" data-profile="${escapeHtml(profile.name)}">
                         <div class="profile-choice-head">
-                            <strong>${escapeHtml(label)}</strong>
+                            <strong>${escapeHtml(present.title)}${tag}</strong>
                             ${badge}
                         </div>
-                        <small>${escapeHtml(profile.description || '')}</small>
-                        <div class="profile-choice-meta">${escapeHtml(profileSummary(profile))}</div>
+                        <small>${escapeHtml(present.desc)}</small>
                         ${warning}
+                        <details class="profile-choice-tech">
+                            <summary>技术参数</summary>
+                            <div class="profile-choice-meta">${escapeHtml(profileSummary(profile))}</div>
+                        </details>
                         <div class="profile-choice-actions">
                             <button type="button" class="btn btn-outline-custom" onclick="previewProfile('${escapeHtml(profile.name)}')">
-                                <i class="bi bi-eye"></i> 预览变更
+                                <i class="bi bi-eye"></i> 查看变更
                             </button>
-                            <button type="button" class="btn btn-primary-custom" onclick="switchProfile('${escapeHtml(profile.name)}')" ${switchDisabled ? 'disabled' : ''} title="${busy ? '会议进行中，已禁止切换' : ''}">
+                            ${isCurrent ? '' : `<button type="button" class="btn ${busy ? 'btn-outline-custom' : 'btn-primary-custom'}" onclick="switchProfile('${escapeHtml(profile.name)}')" ${busy ? 'disabled' : ''} title="${busy ? '会议进行中，已禁止切换' : ''}">
                                 <i class="bi bi-arrow-left-right"></i> ${switchText}
-                            </button>
+                            </button>`}
                         </div>
                     </div>`);
             });
             $('#profileHint').text(guardUnknown
-                ? '无法确认会议状态，切换按钮已禁用；请检查 8010 是否正常。'
+                ? '无法确认会议状态，切换按钮已禁用；请检查服务是否正常。'
                 : (busy
-                    ? `会议进行中（${meeting.state || meetingGuard.state || 'running'}），切换按钮已禁用；可以预览变更，会议结束后再切。`
-                    : (active
-                        ? `当前 active profile：${active}。切换会重启 8010。`
-                        : '当前没有 active profile 记录；按实际配置值判断。切换会重启 8010。')));
+                    ? '会议进行中，切换按钮已禁用；可以查看变更，会议结束后再切换。'
+                    : (currentName
+                        ? `当前使用${PROFILE_LABELS[currentName] || currentName}。切换会重启服务。`
+                        : '当前运行模式未识别；切换会重启服务。')));
+        }
+
+        async function refreshMeetingGuard() {
+            try {
+                const resp = await fetch('/api/host/status', { cache: 'no-store' });
+                if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+                const payload = await resp.json();
+                const h = payload.data || {};
+                if (!('running' in h) && !('brain' in h)) throw new Error('status fields missing');
+                const state = (h.brain || {}).state || null;
+                const busy = !!h.running || state === 'discussing' || state === 'closing';
+                meetingGuard = {
+                    available: true, busy, state, running: !!h.running,
+                    switching_allowed: !busy,
+                };
+            } catch (e) {
+                meetingGuard = {
+                    available: false, busy: true, state: null, running: null,
+                    switching_allowed: false,
+                };
+            }
+            updateManagementTtsGuards();
         }
 
         async function loadProfiles() {
@@ -6553,12 +7866,13 @@
                     meetingGuard = { available: false, busy: true, state: null, running: null,
                                      switching_allowed: false };
                 }
+                updateManagementTtsGuards();
                 if (response.status === 404) {
                     $('#profileActiveBadge').text('后台版本不支持').removeClass('is-ok').addClass('is-warn');
                     $('#profileChoices').empty().append(
-                        '<div class="settings-hint">当前运行的 8010 还没有 Profile API；重启一次后台后，这里才会出现切换按钮。</div>'
+                        '<div class="settings-hint">当前后台版本还不支持在线切换；重启服务后即可使用。</div>'
                     );
-                    $('#profileHint').text('Profile 切换接口未加载（需要一次协调重启）。');
+                    $('#profileHint').text('运行模式切换暂不可用（后台版本较旧）。');
                     return;
                 }
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -6569,11 +7883,12 @@
                 profileData = null;
                 meetingGuard = { available: false, busy: true, state: null, running: null,
                                  switching_allowed: false };
+                updateManagementTtsGuards();
                 $('#profileActiveBadge').text('状态不可用').removeClass('is-ok').addClass('is-warn');
                 $('#profileChoices').empty().append(
-                    '<div class="settings-hint">状态读取失败，切换已禁用；请检查 8010 后重试。</div>'
+                    '<div class="settings-hint">状态读取失败，切换已禁用；请稍后重试。</div>'
                 );
-                $('#profileHint').text(`Profile 读取失败：${err.message || err}`);
+                $('#profileHint').text(`运行模式读取失败：${err.message || err}`);
                 $('#btnProfileCurrent').prop('disabled', true);
             }
         }
@@ -6596,7 +7911,7 @@
                 });
                 const result = await response.json();
                 if (response.status === 403) {
-                    $('#profileHint').text('页面 token 已过期，请刷新 Profile。');
+                    $('#profileHint').text('页面凭证已过期，请刷新状态。');
                     await loadProfiles();
                     return;
                 }
@@ -6628,16 +7943,16 @@
                     && (guardApi.switching_allowed === false || guardApi.busy === true));
             if (guardUnknown || guardBusy) {
                 alert(guardUnknown
-                    ? '无法确认会议状态，已禁止切换 Profile。请检查 8010 状态后再试。'
-                    : `会议进行中（${guardMeeting.state || meetingGuard.state || 'running'}），已禁止切换 Profile。请等会议结束后再试。`);
+                    ? '无法确认会议状态，已禁用切换。请检查服务状态后再试。'
+                    : '会议进行中，已禁用切换。请等会议结束后再试。');
                 loadProfiles();
                 return;
             }
             const label = PROFILE_LABELS[name] || name;
             const extra = name === 'c2w'
-                ? '\n\nc2w 会启用 audio-first，可能造成口型滞后；没有真实 60 分钟会议验收前，请谨慎。'
+                ? '\n\n低延迟版仍在实验阶段，个别语句可能出现口型略滞后；重要会议建议使用稳定版。'
                 : '';
-            if (!confirm(`确认切换到「${label}」？\n\n切换会重启 8010，正在进行的会议会中断。${extra}`)) return;
+            if (!confirm(`确认切换到「${label}」？\n\n切换会重启服务，正在进行的会议会中断。${extra}`)) return;
             profileSwitching = true;
             $('#profileHint').text(`正在启动切换任务：${label}…`);
             fetch('/api/admin/profiles/switch', {
@@ -6653,7 +7968,7 @@
                 }
                 if (response.status === 403) {
                     profileSwitching = false;
-                    $('#profileHint').text('token 已过期，请刷新页面后重试');
+                    $('#profileHint').text('页面凭证已过期，请刷新页面后重试');
                     loadProfiles();
                     return;
                 }
@@ -6662,7 +7977,7 @@
                     $('#profileHint').text(`切换启动失败：${result.message || result.msg || response.status}`);
                     return;
                 }
-                $('#profileHint').text('切换已启动；8010 重启期间页面会短暂断连，正在等待结果…');
+                $('#profileHint').text('切换已启动；服务重启期间页面会短暂断连，正在等待结果…');
                 pollProfileSwitch();
             }).catch(err => {
                 profileSwitching = false;
@@ -6708,14 +8023,21 @@
         }
 
         function initSettings() {
+            fetchSettingsAll();
+        }
+
+        function initExperiment() {
             const input = document.getElementById('capturePageUrl');
             if (input) input.value = currentCapturePageUrl();
-            fetchSettingsAll();
+            fetchCaptureStatus();
         }
 
         async function fetchSettingsAll() {
             // 各请求互不依赖，任一失败只影响对应卡片，不阻塞其他信息。
-            await Promise.all([fetchConfig(), fetchSettingsVersion(), fetchCaptureStatus(), loadProfiles()]);
+            await Promise.all([
+                fetchConfig(), fetchSettingsVersion(), loadProfiles(),
+                window.KunyuVoiceprintEnroll ? window.KunyuVoiceprintEnroll.refresh() : Promise.resolve(),
+            ]);
         }
 
         function copyCaptureLink() {
@@ -6772,32 +8094,8 @@
             app: '外挂采集 (app)',
             none: '仅播放 (none)',
         };
-        const CAPTURE_MODE_HINTS = {
-            server: '服务器本机设备收音',
-            browser: '浏览器 WebRTC 上传',
-            app: '外挂采集器 WebSocket 推流',
-            none: '仅播放，不打开麦克风',
-        };
-
         function captureModeLabel(capture) {
             return CAPTURE_MODE_LABELS[capture] || (capture ? capture : '—');
-        }
-
-        function captureModeHint(capture, mode) {
-            if (CAPTURE_MODE_HINTS[capture]) return CAPTURE_MODE_HINTS[capture];
-            if (mode) return '当前 mode=' + mode;
-            return '状态不可用';
-        }
-
-        function captureRunningText(d) {
-            if (d.capture === 'none') return '仅播放';
-            if (d.running) return '正在收音';
-            const state = d.brain && d.brain.state;
-            if (d.capture === 'app' && (state === 'closing' || state === 'discussing')) {
-                return '等待外挂采集连接';
-            }
-            if (state === 'closed') return '会议已结束';
-            return '未在听会';
         }
 
         function renderCaptureStatus(d) {
@@ -6844,46 +8142,6 @@
                     ? '采集异常：' + d.source_error + ' · 更新 ' + stamp
                     : '更新 ' + stamp + ' · 读取自 /api/host/status（只读）';
             }
-
-            const captureTile = document.getElementById('settingsCaptureMode');
-            if (captureTile) captureTile.textContent = captureModeLabel(capture);
-            const captureTileHint = document.getElementById('settingsCaptureModeHint');
-            if (captureTileHint) captureTileHint.textContent = captureModeHint(capture, d.mode);
-
-            const runningTile = document.getElementById('settingsCaptureRunning');
-            if (runningTile) runningTile.textContent = captureRunningText(d);
-            const runningTileHint = document.getElementById('settingsCaptureRunningHint');
-            if (runningTileHint) runningTileHint.textContent = 'source_frames = ' + frames + '（只读）';
-
-            renderBargeinState(d, capture, mode);
-        }
-
-        function renderBargeinState(d, capture, mode) {
-            const stateEl = document.getElementById('settingsBargeinState');
-            const hintEl = document.getElementById('settingsBargeinHint');
-            let state = '—';
-            let hint = '读取状态后判断。';
-            const exposed = typeof d.bargein_enabled === 'boolean'
-                ? d.bargein_enabled
-                : (typeof d.bargein === 'boolean' ? d.bargein : null);
-            if (exposed !== null) {
-                state = exposed ? '可用（服务端已开启）' : '不可用（服务端关闭）';
-                hint = '来自 /api/host/status 的只读字段。';
-            } else if (capture === 'none') {
-                state = '不可用';
-                hint = '仅播放模式不收音，不会触发语音打断。';
-            } else if (!d.running) {
-                state = '未激活';
-                hint = '未在听会；开始听会后按模式判断。';
-            } else if (mode !== 'mic') {
-                state = '不可用';
-                hint = '当前 mode=' + mode + '，BARGEIN 只在麦克风模式启用。';
-            } else {
-                state = '条件满足 · 开关未知';
-                hint = '页面侧为麦克风模式；服务端 BARGEIN_ENABLE 未在状态接口暴露，实际以服务端为准。';
-            }
-            if (stateEl) stateEl.textContent = state;
-            if (hintEl) hintEl.textContent = hint;
         }
 
         function renderCaptureStatusError(error) {
@@ -6902,18 +8160,6 @@
             const hint = document.getElementById('captureStatusHint');
             if (hint) hint.textContent = '无法读取 /api/host/status：' + msg +
                 '。下载与复制功能不受影响，可点下方按钮重试。';
-            const captureTile = document.getElementById('settingsCaptureMode');
-            const captureTileHint = document.getElementById('settingsCaptureModeHint');
-            if (captureTile) captureTile.textContent = '—';
-            if (captureTileHint) captureTileHint.textContent = '状态接口不可读';
-            const runningTile = document.getElementById('settingsCaptureRunning');
-            const runningTileHint = document.getElementById('settingsCaptureRunningHint');
-            if (runningTile) runningTile.textContent = '—';
-            if (runningTileHint) runningTileHint.textContent = 'source_frames 不可用';
-            const stateEl = document.getElementById('settingsBargeinState');
-            const hintEl = document.getElementById('settingsBargeinHint');
-            if (stateEl) stateEl.textContent = '未知';
-            if (hintEl) hintEl.textContent = '状态接口不可读，暂时无法判断。';
         }
 
         async function fetchCaptureStatus() {
@@ -7118,7 +8364,7 @@
         function renderMetricsError(error) {
             const msg = escapeHtml((error && error.message) || String(error) || '未知错误');
             const box = $('#monitorAlerts');
-            box.empty().append(`
+            box.empty().prop('hidden', false).append(`
                 <div class="monitor-alert error">
                     <i class="bi bi-exclamation-octagon-fill"></i>
                     <span>监控数据加载失败：${msg}
@@ -7153,13 +8399,11 @@
             const box = $('#monitorAlerts');
             box.empty();
             if (!Array.isArray(alerts) || alerts.length === 0) {
-                box.append(`
-                    <div class="monitor-alert ok">
-                        <i class="bi bi-check-circle-fill"></i>
-                        <span>运行正常，未发现告警。</span>
-                    </div>`);
+                // 无告警时整块隐藏，不再常驻“运行正常”提示。
+                box.prop('hidden', true);
                 return;
             }
+            box.prop('hidden', false);
             alerts.forEach(item => {
                 const bad = item.level === 'error';
                 box.append(`
@@ -7622,12 +8866,13 @@
         // Tab 框架：切换、首次初始化、hash 深链
         // ────────────────────────────────────────────────
         (function () {
-            const TABS = ['avatars', 'tts', 'admin', 'settings'];
-            const inited = { avatars: false, tts: false, admin: false, settings: false };
+            const TABS = ['avatars', 'tts', 'admin', 'settings', 'experiment'];
+            const inited = { avatars: false, tts: false, admin: false, settings: false, experiment: false };
             let adminTimer = null;
             let metricsTimer = null;
             let historyTimer = null;
             let profileTimer = null;
+            let ttsMeetingTimer = null;
 
             function paneOf(name) { return document.getElementById('pane-' + name); }
 
@@ -7651,18 +8896,37 @@
                     // 首次进入 TTS 页时静默拉一次音色库，避免一进来只看到「请先连接服务器」
                     refreshVoices({ silent: true });
                 }
+                if (name === 'tts') {
+                    // TTS Tab 不在 settings 的 profileTimer 里；单独轮询会议状态，
+                    // 会议进行中禁用验收/试听/合成，避免管理页把会议 TTS 挤超时。
+                    refreshMeetingGuard();
+                    if (ttsMeetingTimer) clearInterval(ttsMeetingTimer);
+                    ttsMeetingTimer = setInterval(refreshMeetingGuard, 3000);
+                } else if (ttsMeetingTimer) {
+                    clearInterval(ttsMeetingTimer);
+                    ttsMeetingTimer = null;
+                }
                 if (name === 'settings') {
                     if (!inited.settings) {
                         inited.settings = true;
                         initSettings();
                     } else {
                         loadProfiles();
+                        if (window.KunyuVoiceprintEnroll) window.KunyuVoiceprintEnroll.refresh();
                     }
                     if (profileTimer) clearInterval(profileTimer);
                     profileTimer = setInterval(loadProfiles, 3000);
                 } else if (profileTimer) {
                     clearInterval(profileTimer);
                     profileTimer = null;
+                }
+                if (name === 'experiment') {
+                    if (!inited.experiment) {
+                        inited.experiment = true;
+                        initExperiment();
+                    } else {
+                        fetchCaptureStatus();
+                    }
                 }
                 if (name === 'admin') {
                     if (!inited.admin) {
@@ -7710,52 +8974,6 @@
             });
 
             setTab(location.hash.replace('#', ''), true);
-        })();
-    </script>
-
-    <script>
-        // 界面主题：深色/浅色两档即时切换，统一委托 window.KunyuTheme（共享 key kunyu_theme）。
-        // 初始 data-theme 由 <head> 的 /assets/theme.js 决定（URL ?theme=dark|light 预览优先），这里只同步 UI。
-        (function () {
-            var KEY = 'kunyu_theme';
-            var LABELS = {
-                dark: '深色演播',
-                light: '明亮专业'
-            };
-
-            function isTheme(name) {
-                return name === 'dark' || name === 'light';
-            }
-
-            function syncThemeUi(theme) {
-                if (!isTheme(theme)) theme = 'dark';
-                document.querySelectorAll('[data-theme-choice]').forEach(function (btn) {
-                    btn.setAttribute('aria-pressed', btn.dataset.themeChoice === theme ? 'true' : 'false');
-                });
-                var badge = document.getElementById('themeCurrentBadge');
-                if (badge) badge.textContent = LABELS[theme];
-            }
-
-            window.setManageTheme = function (theme) {
-                if (!isTheme(theme)) theme = 'dark';
-                if (window.KunyuTheme && typeof window.KunyuTheme.set === 'function') {
-                    // 写入共享 key 并派发 kunyu:themechange，主页/会议页同步生效
-                    window.KunyuTheme.set(theme);
-                } else {
-                    // theme.js 未加载时的兜底：仍使用共享 key，避免退回页面私有 key
-                    document.documentElement.setAttribute('data-theme', theme);
-                    document.documentElement.style.colorScheme = theme;
-                    try { localStorage.setItem(KEY, theme); } catch (e) { /* 隐私模式忽略 */ }
-                    document.dispatchEvent(new CustomEvent('kunyu:themechange', { detail: { theme: theme } }));
-                }
-                syncThemeUi(theme);
-            };
-
-            document.addEventListener('kunyu:themechange', function (event) {
-                syncThemeUi(event && event.detail && event.detail.theme);
-            });
-
-            syncThemeUi(document.documentElement.getAttribute('data-theme') || 'dark');
         })();
     </script>
 

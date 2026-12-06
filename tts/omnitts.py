@@ -63,6 +63,21 @@ BUFFERED_MODE = os.getenv("OMNI_TTS_BUFFERED", "1").strip().lower() not in (
 BUFFER_MAX_SEC = float(os.getenv("OMNI_TTS_BUFFER_MAX_SEC", "30") or 30)
 # 整句缓冲等待上限（秒）：超时后转为边收边喂，避免长句/慢服务无限不出声。
 BUFFER_MAX_WAIT = float(os.getenv("OMNI_TTS_BUFFER_MAX_WAIT", "20") or 20)
+# 预缓冲下限（秒，仅对 >0 的配置生效）：20ms 帧下缓冲太小会被网络抖动吃光，
+# 句内出现空档。值 <=0 关闭下限保护；生产推荐 1.28s，仍高于下限。
+try:
+    PREBUFFER_FLOOR_SEC = max(
+        0.0, float(os.getenv("OMNI_TTS_PREBUFFER_FLOOR_SEC", "1.0")))
+except (TypeError, ValueError):
+    PREBUFFER_FLOOR_SEC = 1.0
+# 实测供给低于实时的音色（150/8002，2026-12-06）：yanwh 0.71-0.79x、lele 0.92x。
+# 这些音色在 1.28s 预缓冲下长句会欠载；仍可用，但缓冲抬到 2.5s（首声更慢、无空档）。
+SLOW_VOICES = {"yanwh", "lele"}
+try:
+    SLOW_VOICE_PREBUFFER_SEC = max(
+        0.0, float(os.getenv("OMNI_TTS_SLOW_VOICE_PREBUFFER_SEC", "2.5")))
+except (TypeError, ValueError):
+    SLOW_VOICE_PREBUFFER_SEC = 2.5
 # 文本上限（字符）：超过则不做整句缓冲（内存/首声等待都不可控），退回流式。
 MAX_INPUT_CHARS = max(1, int(os.getenv("OMNI_TTS_MAX_CHARS", "400") or 400))
 
@@ -172,7 +187,19 @@ class OmniTTS(BaseTTS):
         self.instructions = getattr(opt, "omni_tts_instructions", "")
         self.src_sr = int(getattr(opt, "omni_tts_src_sr", DEFAULT_SRC_SR))
         # 预缓冲阈值（秒）：>0 时先攒够该时长音频再开始连续送帧。
-        self.prebuffer_sec = float(getattr(opt, "omni_tts_prebuffer_sec", 0) or 0)
+        configured_prebuffer = float(getattr(opt, "omni_tts_prebuffer_sec", 0) or 0)
+        # 0 仍是“关闭缓冲”的显式开关；只有 0 < prebuffer < floor 才夹紧。
+        if 0 < configured_prebuffer < PREBUFFER_FLOOR_SEC:
+            logger.warning(
+                "OmniTTS prebuffer %.2fs below floor %.2fs; clamped "
+                "(set OMNI_TTS_PREBUFFER_FLOOR_SEC=0 to allow smaller)",
+                configured_prebuffer, PREBUFFER_FLOOR_SEC)
+            configured_prebuffer = PREBUFFER_FLOOR_SEC
+        # Keep the configured value as the base: per-sentence voice overrides
+        # (tts.ref_file) must not inherit a previous slow voice's clamped value.
+        self._configured_prebuffer = configured_prebuffer
+        self._slow_prebuffer_warned = False
+        self.prebuffer_sec = self._effective_prebuffer(str(self.voice or "").strip())
         # 服务端首个 codec chunk 帧数：>0 时随请求体下发，缩短首包时间。
         self.initial_frames = int(
             getattr(opt, "omni_tts_initial_codec_chunk_frames", 0) or 0
@@ -398,6 +425,22 @@ class OmniTTS(BaseTTS):
 
     # ========================== 流式音频处理 ==========================
 
+    def _effective_prebuffer(self, voice: str) -> float:
+        """慢音色（供给 <1.0x）用更大预缓冲；0 仍表示显式关闭缓冲。"""
+        prebuffer = getattr(self, "_configured_prebuffer", None)
+        if prebuffer is None:
+            prebuffer = getattr(self, "prebuffer_sec", 0.0)
+        if (0 < prebuffer < SLOW_VOICE_PREBUFFER_SEC
+                and str(voice or "").strip() in SLOW_VOICES):
+            if not getattr(self, "_slow_prebuffer_warned", False):
+                logger.warning(
+                    "OmniTTS slow voice %r: prebuffer %.2fs -> %.2fs "
+                    "(measured supply below realtime; slower onset, no gaps)",
+                    voice, prebuffer, SLOW_VOICE_PREBUFFER_SEC)
+                self._slow_prebuffer_warned = True
+            return SLOW_VOICE_PREBUFFER_SEC
+        return prebuffer
+
     def _buffering_enabled(self, text: str) -> bool:
         """是否启用句内缓冲。OMNI_TTS_BUFFERED=0 或 prebuffer<=0 时走旧流式路径。"""
         if not BUFFERED_MODE:
@@ -553,11 +596,15 @@ class OmniTTS(BaseTTS):
         buf: list[np.ndarray] | None = [] if mode == "buffered" else None
         buffered_samples = 0
         cap_samples = int(BUFFER_MAX_SEC * self.sample_rate) if BUFFER_MAX_SEC > 0 else 0
-        # 预缓冲阈值（16k 样本数）：prebuffer_sec<=0 时不启用，保持原流式。
-        prebuffer_samples = int(self.prebuffer_sec * 16000) if self.prebuffer_sec > 0 else 0
+        # 预缓冲阈值（16k 样本数）：慢音色用更大的有效值，0 保持关闭缓冲。
+        tts_cfg = textevent.get("tts") if isinstance(textevent.get("tts"), dict) else {}
+        effective_voice = str(tts_cfg.get("ref_file") or self.voice or "")
+        effective_prebuffer = self._effective_prebuffer(effective_voice)
+        prebuffer_samples = int(effective_prebuffer * 16000) if effective_prebuffer > 0 else 0
         deadline = t0 + BUFFER_MAX_WAIT if BUFFER_MAX_WAIT > 0 else float("inf")
         prefill_sec = 0.0  # 首帧前已缓冲的音频时长（缓冲代价的可观测值）
         interrupted = False
+        prerender = getattr(self.parent, "prerender_tts_start", None)
 
         def flush_buffer(reason: str):
             nonlocal buf, buffered_samples, prefill_sec
@@ -569,8 +616,8 @@ class OmniTTS(BaseTTS):
             prefill_sec = buffered_samples / self.sample_rate
             buffered_samples = 0
             logger.info(
-                "OmniTTS buffer flush: audio=%.2fs, waited=%.2fs (%s)",
-                prefill_sec, time.perf_counter() - t0, reason,
+                "OmniTTS buffer flush: audio=%.2fs, waited=%.2fs (%s, prebuffer=%.2fs)",
+                prefill_sec, time.perf_counter() - t0, reason, effective_prebuffer,
             )
             writer.write(samples)
 
@@ -592,6 +639,24 @@ class OmniTTS(BaseTTS):
                 if buf is not None:
                     buf.append(block)
                     buffered_samples += block.shape[0]
+                    # Start the first picture as soon as the first cut is available,
+                    # before the prebuffer flush.  The flush can otherwise win the
+                    # race and the preview is never called.
+                    if prerender is not None:
+                        textevent["_remote_prebuffer_samples"] = prebuffer_samples
+                        t_prerender = time.perf_counter()
+                        try:
+                            done = prerender(buf, buffered_samples, textevent)
+                        except Exception:
+                            logger.exception("OmniTTS first-frame preview failed; normal render")
+                            done = True
+                        blocked_ms = (time.perf_counter() - t_prerender) * 1000.0
+                        if blocked_ms > 100.0:
+                            logger.warning(
+                                "OmniTTS prerender blocked TTS thread %.0fms; "
+                                "check prerender_tts_start is non-blocking", blocked_ms)
+                        if done:
+                            prerender = None
                     if prebuffer_samples and buffered_samples >= prebuffer_samples:
                         # 攒够预缓冲时长即连续送帧，后续按流式追加。
                         flush_buffer("prebuffer")

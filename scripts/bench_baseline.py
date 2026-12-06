@@ -107,7 +107,9 @@ def ms(value: float) -> str:
     return f"{value * 1000:.0f}ms"
 
 
-def s(value: float) -> str:
+def s(value: float | None) -> str:
+    if value is None:
+        return "n/a"
     return f"{value:.2f}s"
 
 

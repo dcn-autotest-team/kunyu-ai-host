@@ -2,7 +2,7 @@
 
 > 目的：性能基线是项目交付物的一部分。**任何涉及主持链路的改动，必须用同一套基线/门禁证明“没有变慢、没有变差”，才能提交、合并、同步、上线。**
 > 禁止用“预计/理论上/TP1 推算/模拟管线”更新基线；基线只接受**直接实测**。
-> 最后更新：2026-12-05。
+> 最后更新：2026-12-06（v0.2.0 m01 基线）。
 
 ## 1. 受管范围（改动命中任一项就必须过门禁）
 
@@ -20,37 +20,44 @@
 
 | 类别 | 路径 | 用途 |
 |---|---|---|
-| 组件基线（当前 f03） | `tests/baseline/20261205_qwen4_f03/{asr,tts,llm,render}.json` | ASR/LLM/渲染沿用 qwen4；TTS 为 `zh_meet_f03` 实测（`BASELINE-CHANGE-VOICE-F03-20261205`）；旧基线保留 |
-| 旧组件基线（ref1/qwen4） | `tests/baseline/20261205_qwen4_full_clean/{asr,tts,llm,render}.json` | 历史对照；TTS 为 `zh_female_ref1`，不再作为当前 f03 的判定基线 |
-| 产品 E2E 基线（当前部署） | `tests/baseline/20261204_opt_cache/{summary.md,optimized.json,e2e_result.json}` | 缓存版 9/9：opening **0.142s**、final→audio **p50 0.220 / p90 0.320s** |
+| 组件基线（当前 v0.2.0） | `tests/baseline/20261206_m01/{asr,tts,llm,render}.json` | TTS 为 m01/IC12/1.92 实测（`BASELINE-CHANGE-20261206-V020`）；ASR/LLM/render/E2E 复制自已批准的 `20261206_v2`，render v2 1080p p50 **1.8985s**；旧 f03/v2 基线保留 |
+| 旧组件基线（f03） | `tests/baseline/20261205_qwen4_f03/{asr,tts,llm,render}.json` | ASR/LLM/渲染沿用 qwen4；TTS 为 `zh_meet_f03` 实测；仅历史对照 |
+| 旧组件基线（ref1/qwen4） | `tests/baseline/20261205_qwen4_full_clean/{asr,tts,llm,render}.json` | 历史对照；TTS 为 `zh_female_ref1` |
+| 产品 E2E 基线（当前部署） | `tests/baseline/20261204_opt_cache/{summary.md,optimized.json,e2e_result.json}` | 缓存版 9/9：opening **0.142s**、final→audio **p50 0.220 / p90 0.320s**；v1 对照 |
+| v2 产品 E2E | `tests/baseline/gates/PLAYBACK-20261206/` | v2 全缓存 9/9：opening **0.236s**、final→audio p50 **0.300s** |
 | 历史 E2E 基线 | `tests/baseline/20261204_full_clean/e2e.json` | 优化前 4.511/5.314/5.481s，仅用于解释提升，不作为回归上限 |
 | 质量阈值 | `optimization/quality/thresholds.json`（PROPOSED） | 视频 PSNR/SSIM、TTS 时长/CER、voice-change 等 |
 | 门禁实现 | `scripts/optimization_gate.py` | 唯一判定入口；fail-closed |
 
-产品基线适用范围：150 现网、固定 3 项议程、Qwen3-TTS `zh_meet_f03`、MuseTalk a36、SenseVoice 18800、qwen4-35b 18010、f03 固定句缓存（32 clips）。换议程/换音色/换模型必须建立新基线并更新本文件。
+产品基线适用范围：150 现网、固定 3 项议程、Qwen3-TTS `zh_meet_m01`（IC12/1.92s）、MuseTalk `wave_stage_man` v2（286 帧/1920×1080）、SenseVoice 18800、qwen4-35b 18010、m01 **10 条** + m02 9 条固定句缓存。换议程/换音色/换模型必须建立新基线并更新本文件。m01 TTS 基线按 `BASELINE-CHANGE-20261206-V020` 采用；voice A/B signoff 见 `optimization/voice_ab/voice_ab_signoff.json`。
 
 ## 3. 必须执行的五道门（缺一不可）
 
 ```bash
 cd /root/kunyu-app
 
+# 0) 当前基线（m01 TTS + v2 render；ASR/LLM/E2E 为 v2 同值副本）
+BASELINE="--baseline tests/baseline/20261206_m01"
+
 # 1) 静态/配置自检
-venv/bin/python scripts/optimization_gate.py --dry-run
+venv/bin/python scripts/optimization_gate.py --dry-run $BASELINE
 
 # 2) 单测（0 FAIL；已知环境缺口见 gates/*.GATE.md）
-venv/bin/python scripts/optimization_gate.py --unit-only
+venv/bin/python scripts/optimization_gate.py --unit-only $BASELINE
 
 # 3) 组件门（ASR/TTS/LLM/渲染；TTS 时长 5–15% 只 WARN，>15% FAIL）
-venv/bin/python scripts/optimization_gate.py --components asr,tts,llm,render
+venv/bin/python scripts/optimization_gate.py --components asr,tts,llm,render $BASELINE
 
 # 4) E2E-A：全缓存（9/9），必须 0 FAIL
-venv/bin/python scripts/optimization_gate.py --e2e \
+venv/bin/python scripts/optimization_gate.py --e2e $BASELINE \
   --target-final-audio 0.5 --target-opening-audio 0.5
 
 # 5) E2E-B：缓存 miss（8/9，指定 KB 回答不缓存），验证现场 TTS 路径
 #    在隔离 8016 上跑，不动生产 8010；app 启动见 optimization/integration/ACTIVATE.md
-#    准备 cache_miss：复制 meeting_host/cache，删除 `联调验收定在周三 。` 的 answer clip
-BENCH_API=https://127.0.0.1:8016 venv/bin/python scripts/optimization_gate.py --e2e \
+#    准备 cache_miss：复制 meeting_host/cache，删除 `联调验收定在周三。` 的 answer clip
+#    （wave_stage_man/1da04bc514878ef1ea5c）；命中/未命中日志见
+#    tests/baseline/gates/RELEASE-0.2.0/cache-evidence.txt
+BENCH_API=https://127.0.0.1:8016 venv/bin/python scripts/optimization_gate.py --e2e $BASELINE \
   --target-final-audio 3.2 --target-opening-audio 0.5
 ```
 
@@ -93,13 +100,16 @@ BENCH_API=https://127.0.0.1:8016 venv/bin/python scripts/optimization_gate.py --
 
 ## 7. 当前已接受的最终数字（用于对照）
 
-| 指标 | 基线（full_clean） | 当前接受（opt_cache） |
-|---|---:|---:|
-| opening feed→首声 | 4.511s | **0.142s** |
-| final→audio p50 / p90 | 5.314 / 5.481s | **0.220 / 0.320s** |
-| 缓存命中 | 0/9 | **9/9** |
-| 转写 / 动作 | 15 / 11 | 15 / 11 |
-| ASR CER | 3.68% | 3.68% |
-| E2E 帧/错误 | 1665 / 0 | 1665 / 0 |
+| 指标 | 基线（full_clean） | v1 缓存（opt_cache） | **v0.2.0 当前接受** |
+|---|---:|---:|---:|
+| opening feed→首声 | 4.511s | 0.142s | **0.257s（E2E-A）** |
+| final→audio p50 / p90 | 5.314 / 5.481s | 0.220 / 0.320s | **0.102 / 0.251s（E2E-A）** |
+| 缓存命中 | 0/9 | 9/9 | **9/9（A）；8/9+1 live（B）** |
+| 转写 / 动作 | 15 / 11 | 15 / 11 | **15 / 9** |
+| ASR CER | 3.68% | 3.68% | **3.68%** |
+| E2E 帧/错误 | 1665 / 0 | 1665 / 0 | **1665 / 0** |
 
-> 注意：0.220s 是固定议程 + 预建缓存结果；换议程/自由问答会 miss，E2E-B 的 3.2s 上限就是用来守住这条路径的。
+> 注意：0.102s 是固定议程 + 预建缓存结果；自由问答/KB miss 走 E2E-B：
+> opening 0.251s、final→audio p50 0.138s，3.2s 上限就是守住这条路径。
+> 证据：`tests/baseline/gates/20261206_163214.GATE.md`、`..._163834.GATE.md`、
+> `tests/baseline/gates/RELEASE-0.2.0/cache-evidence.txt`。

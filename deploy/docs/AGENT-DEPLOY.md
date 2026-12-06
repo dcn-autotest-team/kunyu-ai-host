@@ -8,7 +8,7 @@
 | 场景 | 做法 |
 |---|---|
 | 150 现网继续用 systemd | 不执行本包 `up`；只用 `preflight/verify` 做体检，见 `RUNBOOK.md` |
-| 新同构机器/蓝绿机器 | 按本手册 `init → models → preflight → up → verify` |
+| 新同构机器/蓝绿机器 | 一条命令 `bootstrap`（内含 init → models/assets → preflight → up → seed-voices → prebuild-cache → verify） |
 | 已有 Docker 但没 compose | 先装 `docker-compose-plugin`；没有它 `up` 不工作 |
 
 **本包不会自动停旧栈。** 旧栈（host systemd / `prod-tts` / `llm35b`）占着 8010/8002/18010/18800/18830，`up` 前必须由人确认并停掉；两套同时跑会抢端口和 NPU。
@@ -49,7 +49,7 @@ cd <repo-root>
 会生成/创建：
 
 - `deploy/docker/.env`（从 `.env.example` 复制；**不入库**）
-- `${KUNYU_STATE_DIR:=/srv/kunyu}/config.yaml`（从仓库 `config.yaml` 复制；已存在不覆盖）
+- `${KUNYU_STATE_DIR:=/srv/kunyu}/config.yaml`（Docker 默认从 `deploy/docker/config.example.yaml` 复制；host systemd 可设 `KUNYU_CONFIG_SRC=config.yaml`）
 - `certs/cert.pem`、`certs/key.pem`（自签，浏览器首次信任）
 - `data/`、`meeting_host/`、`logs/`、`tts_voices/`、`llm-cache/`、`backups/`
 
@@ -57,16 +57,21 @@ cd <repo-root>
 
 ```yaml
 model: remote_m150
+avatar_id: wave_stage_man        # v2 1080p/286 帧；默认形象
 render_url: 'http://127.0.0.1:18830'
 tts: omnitts
 TTS_SERVER: 'http://127.0.0.1:8002'
-REF_FILE: zh_meet_f03            # 150 当前默认；旧 ref1 仅回退
-omni_tts_prebuffer_sec: 2.5      # 150 现网防句内空档
+REF_FILE: zh_meet_m01            # 150 当前默认；m02 缓存保留回退；f03 已退役
+omni_tts_initial_codec_chunk_frames: 16
+omni_tts_prebuffer_sec: 1.92     # 1.28 为基线；1.92 消除 m01 长句 157/275ms 空洞
+stun: ''                         # LAN 无需 STUN；外网需 TURN
 llm_provider: magpie
 llm_model: qwen4-35b
 ```
 
 `.env` 里的 ASR/LLM 地址由 compose 注入应用容器；`config.yaml` 管 TTS/渲染/LLM provider。
+Docker 的 `init` 默认复制 `deploy/docker/config.example.yaml`（容器内路径 `/app/certs`、`/app/data/actions`）；host systemd 部署才用仓库根目录 `config.yaml`。需要自定义时设 `KUNYU_CONFIG_SRC=<path>`。
+`.env.example` 已带 2026-12-06 播放性能默认值（audio-first、1.28 首片、1.6 后片、0.9 reserve、m01/`wave_stage_man`）。
 
 ## 3. 准备模型/权重
 
@@ -75,16 +80,18 @@ llm_model: qwen4-35b
 **必须用 copy，不能 symlink**：compose 把 `${KUNYU_MODELS_DIR}/render` 挂到容器 `/root/musetalk-poc`；symlink 里的绝对 host 路径会在容器里循环/找不到。
 
 ```bash
-MODE=copy bash deploy/models/export-current.sh /srv/kunyu/models
+MODE=copy bash deploy/models/export-current.sh /srv/kunyu/models /srv/kunyu
 ```
 
-约 9GB（MuseTalk 3.6G + avatar 126M + ASR 1.1G + TTS 4.3G），不含 LLM。
+约 9.5GB（MuseTalk 3.6G + wave_stage_man v2 131M + ASR 1.1G + TTS 4.3G + voice-seeds 9.9M + m01/m02 缓存 17M），不含 LLM。
+第二个参数是状态目录，会导出 `data/voice-seeds` 和 `meeting_host/cache/clips/wave_stage_man`；不传则导出到 models 目录下的 `voice-seeds/`、`cache/clips/`。
 
 ### 3.2 另一台机器
 
-1. 在源机执行 `MODE=copy bash deploy/models/export-current.sh /tmp/kunyu-models`；
-2. `rsync -a /tmp/kunyu-models/ <target>:/srv/kunyu/models/`；
-3. LLM 权重单独放（默认 `/mnt/data1/models/Qwen3.6-35B-A3B-w8a8`），设 `KUNYU_LLM_MODELS_DIR`。
+1. 在源机执行 `MODE=copy bash deploy/models/export-current.sh /tmp/kunyu-bundle/models /tmp/kunyu-bundle/state`；
+2. `rsync -a /tmp/kunyu-bundle/models/ <target>:/srv/kunyu/models/`；
+3. `rsync -a /tmp/kunyu-bundle/state/ <target>:/srv/kunyu/`（含 config.yaml、voice-seeds、m01/m02 缓存）；
+4. LLM 权重单独放（默认 `/mnt/data1/models/Qwen3.6-35B-A3B-w8a8`），设 `KUNYU_LLM_MODELS_DIR`。
 
 ### 3.3 校验
 
@@ -96,10 +103,13 @@ MODE=copy bash deploy/models/export-current.sh /srv/kunyu/models
 
 ```
 model:unet.pth ok
-model:latents.pt ok
+model:latents.pt ok                  # wave_stage_man v2
 model:model.int8.onnx ok
 model:Qwen3-TTS-12Hz-1.7B-Base ok
 model:Qwen3.6-35B-A3B-w8a8 ok
+voice:zh_meet_m01 ok
+cache:wave_stage_man ok              # 或 warn=0，bootstrap 会 prebuild
+playback:prebuffer ok                # 1.92
 ```
 
 缺文件时 `preflight` 会精确报路径；不要靠“跑起来再看”。
@@ -146,11 +156,18 @@ docker stop prod-tts prod-asr llm35b 2>/dev/null || true
 ## 6. 拉起与验收
 
 ```bash
+# 一键（推荐，新机器/蓝绿机）：
+./deploy/agent/deploy.sh bootstrap --profile full --assets /srv/kunyu/bundle
+# 等价手工顺序：
 ./deploy/agent/deploy.sh up            # full: app+asr+render+tts+llm
 # 或 ./deploy/agent/deploy.sh up --profile core（只起 app+asr+render，TTS/LLM 用外部）
-./deploy/agent/deploy.sh verify --json
 ./deploy/agent/deploy.sh seed-voices
+./deploy/agent/deploy.sh prebuild-cache
+./deploy/agent/deploy.sh verify --json
 ```
+
+`bootstrap` 会做 `init -> 拷贝 assets -> preflight -> up -> seed-voices -> prebuild-cache -> verify`；端口被旧栈占用时默认拒绝，确认旧栈已停后才继续。
+`prebuild-cache` 默认用 `deploy/cache/seed_wave_m01.json` 生成 m01 9 条固定话术；`--dry-run` 只列计划，`--voice zh_meet_m02` 可建回退音色缓存；默认检查 `/api/host/status`，会议中会拒绝（`--no-idle-guard` 只能用于已确认无会议）。
 
 `verify` 期望：
 
@@ -161,6 +178,10 @@ docker stop prod-tts prod-asr llm35b 2>/dev/null || true
  {"name":"render","http":200,"ok":true},
  {"name":"tts","http":200,"ok":true},
  {"name":"llm","http":200,"ok":true}
+],
+"checks":[
+ {"name":"voice","voice":"zh_meet_m01","ok":true},
+ {"name":"cache","avatar":"wave_stage_man","clips":9,"ok":true}
 ]}
 ```
 
@@ -178,6 +199,8 @@ docker stop prod-tts prod-asr llm35b 2>/dev/null || true
 ```bash
 ./deploy/agent/deploy.sh status --json
 ./deploy/agent/deploy.sh logs app
+./deploy/agent/deploy.sh bootstrap --dry-run --assets /srv/kunyu/bundle
+./deploy/agent/deploy.sh prebuild-cache --dry-run
 ./deploy/agent/deploy.sh backup
 ./deploy/agent/deploy.sh rollback /srv/kunyu/backups/xxx.tar.gz
 ./deploy/agent/deploy.sh down --keep-volumes
@@ -203,6 +226,26 @@ docker stop prod-tts prod-asr llm35b 2>/dev/null || true
 | app+asr+render 三容器 E2E（卡 7，host TTS/LLM） | **PASS**：start 200；ASR true；504 帧/12s；max gap 46ms；stop 200 |
 | `docker compose up` 全栈 | **tts/llm 容器未实跑**（卡 2/4/5 被现网占用）；app+asr+render 已蓝绿实跑，full 仍需蓝绿机/停旧栈窗口 |
 | 150 现网 systemd 播放/听会 | 已实测（见 `RUNBOOK.md`） |
+
+### 8.1 播放性能版（2026-12-06）
+
+| 项 | 状态 |
+|---|---|
+| `compose.yaml` 默认值 | 已改为 `wave_stage_man` + `zh_meet_m01` + audio-first + 1.28/1.6/1.2s + 0.9 reserve |
+| `docker compose config` | **通过**（app 挂 `render/code/data/avatars/wave_stage_man`；render `MUSETALK_AVATAR_ID=wave_stage_man`） |
+| `preflight`（测试状态目录） | **missing=[]**；`voice:zh_meet_m01`、`cache`、`playback:prebuffer` 检查生效 |
+| `prebuild-cache --dry-run` | **通过**；m01 9 条全部命中（生产缓存）或计划 9 条（空缓存） |
+| `verify` | 5 端点 200；`voice=zh_meet_m01 ok`、`cache=18 clips ok` |
+| `bootstrap --dry-run` | **通过**；只打印步骤，不写文件 |
+| 另一台服务器实机 `up` | **未跑**；一键顺序已固化，仍需物理搬运/NPU 首次编译窗口 |
+
+**已知未验证/边界**（承接上面 §9）：
+
+- 150 生产是 host systemd，不是本包 compose；`bootstrap` 只在本机做过 dry-run。
+- 另一台服务器的 CANN/驱动、卡号、LLM 路径必须与 150 同构；`preflight` 只查存在，不查卡空闲。
+- 60 分钟长稳、真实 Windows 麦克风/系统音频/Wi-Fi、多人抢话未测。
+- m01 音色 TTS 基线与 voice signoff 尚未正式签核；v2 render 基线已批准（`BASELINE-CHANGE-20261206-V2`）。
+- 源码回灌 Windows 源仓前，`sync-150.sh` 会覆盖 150 工作树的生产热修。
 
 ## 9. 已知未验证/边界
 

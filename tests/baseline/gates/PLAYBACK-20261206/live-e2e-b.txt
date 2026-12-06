@@ -1,0 +1,10 @@
+[gate] run=20261206_095327 components=['e2e'] targets={'final_audio': 3.2, 'opening_audio': 0.5} tts_profile=prod_qwen
+[gate] e2e: start
+[gate] e2e: PASS (189.6s)
+
+[gate] status: PASS
+  e2e: PASS
+  warning: quality thresholds are PROPOSED (not product-approved); gate uses them as proposed acceptance limits
+  warning: voice_change thresholds are PROPOSED; the matcha_zh_baker old-voice similarity waiver is a product decision recorded in optimization/voice_ab/voice_ab_signoff.json
+[gate] json: /root/kunyu-playback-V8uZLP/evidence/live-e2e-b/20261206_095327.json
+[gate] report: /root/kunyu-playback-V8uZLP/evidence/live-e2e-b/20261206_095327.GATE.md

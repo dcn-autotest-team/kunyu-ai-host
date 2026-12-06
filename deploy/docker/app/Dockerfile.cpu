@@ -40,4 +40,4 @@ HEALTHCHECK --interval=10s --timeout=8s --start-period=20s --retries=12 \
   CMD python -c "import ssl,urllib.request; ctx=ssl._create_unverified_context(); urllib.request.urlopen('https://127.0.0.1:8010/api/host/status', context=ctx, timeout=5).read(1)"
 
 CMD ["python", "app.py", "--transport", "webrtc", "--model", "remote_m150", \
-     "--avatar_id", "a36", "--listenport", "8010", "--config", "config.yaml"]
+     "--avatar_id", "wave_stage_man", "--listenport", "8010", "--config", "config.yaml"]

@@ -1,0 +1,196 @@
+{
+ "endpoint": "http://127.0.0.1:18010/v1/chat/completions",
+ "model": "qwen4-35b",
+ "model_health": {
+  "status": 200,
+  "body": {
+   "object": "list",
+   "data": [
+    {
+     "id": "qwen4-35b",
+     "object": "model",
+     "created": 1796444357,
+     "owned_by": "vllm",
+     "root": "/models/Qwen4-35B-A3B-w4a8",
+     "parent": null,
+     "max_model_len": 131072,
+     "permission": [
+      {
+       "id": "modelperm-a7d29641612f780d",
+       "object": "model_permission",
+       "created": 1796444357,
+       "allow_create_engine": false,
+       "allow_sampling": true,
+       "allow_logprobs": true,
+       "allow_search_indices": false,
+       "allow_view": true,
+       "allow_fine_tuning": false,
+       "organization": "*",
+       "group": null,
+       "is_blocking": false
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "system_prompt": "你是会议 AI 主持鲲语。只输出一句不超过30字的中文口语回答，只给结论；禁止markdown、分点、编号、括号和推理。优先依据记录；记录没有的，先说“记录里未提及”，再说“这是常识判断”。不要编造具体事实或数字。",
+ "context": "- 后端接口已经完成了80%，剩下的是权限和审计。\n- 下一项的预算谁负责？\n- 主持人请介绍一下今天的议程。\n- 我补充一个风险。\n- 我说完了。\n- 下一项吧。\n- 主持人还剩几分钟。\n- 主持人，请问联调验收定在周几？\n- 我们确认由张伟跟进权限，周三完成验收。\n- 好，散会吧。",
+ "aggregate": {
+  "ttft_s": {
+   "n": 6,
+   "mean": 0.2646,
+   "p50": 0.27,
+   "p90": 0.2662,
+   "min": 0.2629,
+   "max": 0.2669
+  },
+  "total_s": {
+   "n": 6,
+   "mean": 0.4448,
+   "p50": 0.55,
+   "p90": 0.4717,
+   "min": 0.3918,
+   "max": 0.472
+  },
+  "completion_tokens": {
+   "n": 6,
+   "mean": 14.0,
+   "p50": 14.0,
+   "p90": 19.0,
+   "min": 9.0,
+   "max": 19.0
+  },
+  "tokens_per_s": {
+   "n": 6,
+   "mean": 31.0083,
+   "p50": 29.68,
+   "p90": 40.42,
+   "min": 22.88,
+   "max": 40.44
+  }
+ },
+ "per_call": [
+  {
+   "question": "主持人请介绍一下今天的议程。",
+   "max_tokens": 64,
+   "ttft_s": 0.2647,
+   "total_s": 0.472,
+   "chars": 23,
+   "completion_tokens": 14,
+   "tokens_per_s": 29.66,
+   "text": "记录里未提及具体议程内容，建议回顾会议开头确认",
+   "usage": {
+    "prompt_tokens": 206,
+    "total_tokens": 220,
+    "completion_tokens": 14,
+    "completion_tokens_details": {
+     "reasoning_tokens": 0
+    }
+   },
+   "label": "agenda",
+   "rep": 0
+  },
+  {
+   "question": "主持人请介绍一下今天的议程。",
+   "max_tokens": 64,
+   "ttft_s": 0.2642,
+   "total_s": 0.4714,
+   "chars": 23,
+   "completion_tokens": 14,
+   "tokens_per_s": 29.7,
+   "text": "记录里未提及具体议程内容，建议回顾会议开头确认",
+   "usage": {
+    "prompt_tokens": 206,
+    "total_tokens": 220,
+    "completion_tokens": 14,
+    "completion_tokens_details": {
+     "reasoning_tokens": 0
+    }
+   },
+   "label": "agenda",
+   "rep": 1
+  },
+  {
+   "question": "主持人，请问联调验收定在周几？",
+   "max_tokens": 64,
+   "ttft_s": 0.2669,
+   "total_s": 0.3933,
+   "chars": 12,
+   "completion_tokens": 9,
+   "tokens_per_s": 22.88,
+   "text": "会议确认联调验收定在周三",
+   "usage": {
+    "prompt_tokens": 211,
+    "total_tokens": 220,
+    "completion_tokens": 9,
+    "completion_tokens_details": {
+     "reasoning_tokens": 0
+    }
+   },
+   "label": "citation",
+   "rep": 0
+  },
+  {
+   "question": "主持人，请问联调验收定在周几？",
+   "max_tokens": 64,
+   "ttft_s": 0.2655,
+   "total_s": 0.3918,
+   "chars": 12,
+   "completion_tokens": 9,
+   "tokens_per_s": 22.97,
+   "text": "会议确认联调验收定在周三",
+   "usage": {
+    "prompt_tokens": 211,
+    "total_tokens": 220,
+    "completion_tokens": 9,
+    "completion_tokens_details": {
+     "reasoning_tokens": 0
+    }
+   },
+   "label": "citation",
+   "rep": 1
+  },
+  {
+   "question": "目前最大的风险你怎么看？",
+   "max_tokens": 64,
+   "ttft_s": 0.2633,
+   "total_s": 0.4703,
+   "chars": 30,
+   "completion_tokens": 19,
+   "tokens_per_s": 40.4,
+   "text": "记录里有人提到要补充一个风险，但具体风险内容未提及，无法判断",
+   "usage": {
+    "prompt_tokens": 206,
+    "total_tokens": 225,
+    "completion_tokens": 19,
+    "completion_tokens_details": {
+     "reasoning_tokens": 0
+    }
+   },
+   "label": "risk",
+   "rep": 0
+  },
+  {
+   "question": "目前最大的风险你怎么看？",
+   "max_tokens": 64,
+   "ttft_s": 0.2629,
+   "total_s": 0.4699,
+   "chars": 30,
+   "completion_tokens": 19,
+   "tokens_per_s": 40.44,
+   "text": "记录里有人提到要补充一个风险，但具体风险内容未提及，无法判断",
+   "usage": {
+    "prompt_tokens": 206,
+    "total_tokens": 225,
+    "completion_tokens": 19,
+    "completion_tokens_details": {
+     "reasoning_tokens": 0
+    }
+   },
+   "label": "risk",
+   "rep": 1
+  }
+ ],
+ "model_note": "Qwen4-35B-A3B-w4a8, TP1 card4, 131072 ctx, batch8192+async, MTP3, strict host prompt + stop . / newline"
+}

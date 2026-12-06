@@ -56,6 +56,8 @@
         var images = document.querySelectorAll(selector);
         for (var i = 0; i < images.length; i++) {
             var img = images[i];
+            /* 页面显式指定“固定 Logo + 自行处理深色”时不再自动换图（如舞台页） */
+            if (img.hasAttribute('data-logo-fixed')) continue;
             var target = theme === 'dark' ? '/assets/kutai-logo-white.png' : '/assets/kutai-logo.png';
             if (img.getAttribute('src') !== target) img.setAttribute('src', target);
         }

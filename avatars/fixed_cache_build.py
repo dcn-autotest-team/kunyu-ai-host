@@ -33,6 +33,15 @@ try:  # imported as ``avatars.fixed_cache_build`` in the app
 except ImportError:  # direct script/test import from the avatars directory
     from fixed_cache_store import ClipStore, SAMPLE_RATE  # type: ignore[no-redef]
 
+# CLI use must see the same cache caps as the service.  app.py loads .env, but
+# ``python -m avatars.fixed_cache_build`` does not; without this the defaults
+# (32 clips) prune production clips across avatars.
+try:
+    from dotenv import load_dotenv
+    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+except Exception:
+    pass
+
 DEFAULT_MAX_BYTES = int(os.getenv("HOST_FIXED_CACHE_MAX_BYTES", str(200 << 20)))
 DEFAULT_MAX_CLIPS = int(os.getenv("HOST_FIXED_CACHE_MAX_CLIPS", "32"))
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 鲲语 150 一键部署/运维 CLI（Agent 客户端入口）。
 # 契约：deploy/agent/contract.json
-# 用法：deploy/agent/deploy.sh <preflight|init|up|down|status|verify|logs|backup|rollback|seed-voices> [--json]
+# 用法：deploy/agent/deploy.sh <bootstrap|preflight|init|up|down|status|verify|logs|backup|rollback|seed-voices|prebuild-cache> [--json]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -36,7 +36,13 @@ http_code() { # $1=url, $2=extra curl args
 }
 
 CHECK_FILE=""
-check_line() { printf '%s|%s|%s\n' "$1" "$2" "$3" >> "${CHECK_FILE:-/dev/stdout}"; }
+check_line() {
+  local name status detail
+  name=$(printf '%s' "$1" | tr -d '\r')
+  status=$(printf '%s' "$2" | tr -d '\r')
+  detail=$(printf '%s' "$3" | tr -d '\r')
+  printf '%s|%s|%s\n' "$name" "$status" "$detail" >> "${CHECK_FILE:-/dev/stdout}"
+}
 
 preflight() {
   local json="${1:-}"
@@ -70,24 +76,56 @@ preflight() {
     [ -e "$STATE_DIR/$f" ] && check_line "state:$f" ok "$STATE_DIR/$f" || check_line "state:$f" fail "缺 $STATE_DIR/$f"
   done
 
+  local avatar="${KUNYU_AVATAR_ID:-wave_stage_man}"
   for f in \
     "$MODELS_DIR/render/code/models/musetalkV15/unet.pth" \
     "$MODELS_DIR/render/code/models/whisper/pytorch_model.bin" \
-    "$MODELS_DIR/render/avatar_a36/latents.pt" \
+    "$MODELS_DIR/render/code/data/avatars/$avatar/latents.pt" \
     "$MODELS_DIR/asr/sensevoice/model.int8.onnx" \
     "$MODELS_DIR/tts/Qwen3-TTS-12Hz-1.7B-Base" \
-    "$MODELS_DIR/tts/ref_1.wav" \
     "$LLM_MODELS_DIR/Qwen3.6-35B-A3B-w8a8"
   do
     [ -e "$f" ] && check_line "model:$(basename "$f")" ok "$f" || check_line "model:$(basename "$f")" fail "缺 $f"
   done
 
+  # 音色种子：默认 m01；目标机也可通过 config.yaml 的 REF_FILE 指定。
+  local voice_dir="$STATE_DIR/data/voice-seeds"
+  [ -d "$voice_dir" ] || voice_dir="$ROOT/data/voice-seeds"
+  local ref="zh_meet_m01"
+  if [ -f "$STATE_DIR/config.yaml" ]; then
+    ref=$(awk -F': *' '/^REF_FILE:/{gsub(/[ '\''\"]/,"",$2); print $2; exit}' "$STATE_DIR/config.yaml" 2>/dev/null | tr -d '\r' || true)
+    [ -n "$ref" ] || ref="zh_meet_m01"
+  fi
+  if [ -f "$voice_dir/aishell/refs/$ref.wav" ] || [ -f "$voice_dir/refs/$ref.wav" ]; then
+    check_line "voice:$ref" ok "$voice_dir"
+  else
+    check_line "voice:$ref" fail "缺 $voice_dir 中 $ref 的参考音；见 deploy/models/manifest.json"
+  fi
+
+  # 固定话术缓存可以为空；prebuild-cache 会按 seed 重建，不阻塞 preflight。
+  local cache_dir="$STATE_DIR/meeting_host/cache/clips/$avatar"
+  local clips=0
+  [ -d "$cache_dir" ] && clips=$(find -L "$cache_dir" -name meta.json 2>/dev/null | wc -l | tr -d ' ')
+  if [ "${clips:-0}" -ge 1 ]; then
+    check_line "cache:$avatar" ok "$clips clips"
+  else
+    check_line "cache:$avatar" warn "0 clips；bootstrap 会运行 prebuild-cache"
+  fi
+
+  if grep -qE '^omni_tts_prebuffer_sec: +1\.9[0-9]' "$STATE_DIR/config.yaml" 2>/dev/null; then
+    check_line playback:prebuffer ok "1.92s"
+  else
+    check_line playback:prebuffer warn "config.yaml prebuffer 不是 1.92；长句可能仍有 >80ms 空洞"
+  fi
+
   local df_path="$STATE_DIR"; [ -d "$df_path" ] || df_path="$ROOT"
+  local min_disk_gb="${KUNYU_MIN_DISK_GB:-150}"
+  local min_disk_kb=$(( min_disk_gb * 1024 * 1024 ))
   local df_avail; df_avail=$(df -Pk "$df_path" 2>/dev/null | awk 'NR==2{print $4}' || echo 0)
-  if [ "${df_avail:-0}" -ge 157286400 ]; then
+  if [ "${df_avail:-0}" -ge "$min_disk_kb" ]; then
     check_line disk ok "$((df_avail/1024/1024))GB available"
   else
-    check_line disk fail "$((df_avail/1024/1024))GB available, need >=150GB"
+    check_line disk fail "$((df_avail/1024/1024))GB available, need >=${min_disk_gb}GB"
   fi
 
   for p in 8010 8002 18010 18800 18830; do
@@ -125,6 +163,9 @@ PY
     return "$rc"
   else
     awk -F'|' '{printf "%-42s %-4s %s\n",$1,$2,$3}' "$out"
+    # Human mode must fail closed too; otherwise bootstrap would continue
+    # after missing models/certs/images.
+    grep -q '|fail|' "$out" && return 2
   fi
 }
 
@@ -132,7 +173,12 @@ init() {
   [ -f "$ENV_FILE" ] || cp "$EXAMPLE_ENV" "$ENV_FILE"
   load_env
   mkdir -p "$STATE_DIR"/{data,meeting_host,logs,certs} "$STATE_DIR"/{tts_voices,llm-cache,backups}
-  [ -f "$STATE_DIR/config.yaml" ] || cp "$ROOT/config.yaml" "$STATE_DIR/config.yaml"
+  mkdir -p "$STATE_DIR/cache/render_kernel_meta"
+  if [ ! -f "$STATE_DIR/config.yaml" ]; then
+    local cfg_src="${KUNYU_CONFIG_SRC:-$DOCKER_DIR/config.example.yaml}"
+    [ -f "$cfg_src" ] || cfg_src="$ROOT/config.yaml"
+    cp "$cfg_src" "$STATE_DIR/config.yaml"
+  fi
   if [ ! -f "$STATE_DIR/certs/cert.pem" ] || [ ! -f "$STATE_DIR/certs/key.pem" ]; then
     openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
       -keyout "$STATE_DIR/certs/key.pem" -out "$STATE_DIR/certs/cert.pem" \
@@ -151,7 +197,7 @@ compose_up() {
     ( cd "$DOCKER_DIR" && $COMPOSE --env-file .env --profile "$PROFILE" up -d --build )
   fi
   prewarm_render || true
-  verify
+  [ "${NO_VERIFY:-0}" = "1" ] || verify
 }
 
 prewarm_render() {
@@ -183,16 +229,17 @@ status_json() {
   done
   local endpoints=""
   add_ep() { local name="$1" url="$2"; shift 2; local code; code=$(http_code "$url" "$@"); endpoints+="${endpoints:+,}{\"name\":\"$name\",\"http\":$code}"; }
-  add_ep app "https://127.0.0.1:8010/api/host/status" -k
-  add_ep asr "http://127.0.0.1:18800/healthz"
-  add_ep render "http://127.0.0.1:18830/health"
-  add_ep tts "http://127.0.0.1:8002/v1/audio/voices"
-  add_ep llm "http://127.0.0.1:18010/v1/models"
+  add_ep app "https://127.0.0.1:${APP_PORT:-8010}/api/host/status" -k
+  add_ep asr "http://127.0.0.1:${ASR_PORT:-18800}/healthz"
+  add_ep render "http://127.0.0.1:${RENDER_PORT:-18830}/health"
+  add_ep tts "http://127.0.0.1:${TTS_PORT:-8002}/v1/audio/voices"
+  add_ep llm "http://127.0.0.1:${LLM_PORT:-18010}/v1/models"
   printf '{"containers":[%s],"endpoints":[%s]}\n' "$containers" "$endpoints"
 }
 
 verify() {
-  local failures=0 out=""
+  load_env
+  local failures=0 out="" checks=""
   check_ep() {
     local name="$1" url="$2"
     shift 2
@@ -205,12 +252,27 @@ verify() {
       failures=$((failures+1))
     fi
   }
-  check_ep app "https://127.0.0.1:8010/api/host/status" -k
-  check_ep asr "http://127.0.0.1:18800/healthz"
-  check_ep render "http://127.0.0.1:18830/health"
-  check_ep tts "http://127.0.0.1:8002/v1/audio/voices"
-  check_ep llm "http://127.0.0.1:18010/v1/models"
-  printf '{"ok":%s,"endpoints":[%s]}\n' "$([ "$failures" -eq 0 ] && echo true || echo false)" "$out"
+  check_ep app "https://127.0.0.1:${APP_PORT:-8010}/api/host/status" -k
+  check_ep asr "http://127.0.0.1:${ASR_PORT:-18800}/healthz"
+  check_ep render "http://127.0.0.1:${RENDER_PORT:-18830}/health"
+  check_ep tts "http://127.0.0.1:${TTS_PORT:-8002}/v1/audio/voices"
+  check_ep llm "http://127.0.0.1:${LLM_PORT:-18010}/v1/models"
+
+  local voice="${KUNYU_TTS_VOICE:-zh_meet_m01}"
+  if curl -sS --max-time 5 "http://127.0.0.1:${TTS_PORT:-8002}/v1/audio/voices" 2>/dev/null | grep -q "$voice"; then
+    checks+="${checks:+,}{\"name\":\"voice\",\"voice\":\"$voice\",\"ok\":true}"
+  else
+    # 不把 voice 缺失算作端点失败：up 之后先 seed-voices 再 verify 是正常顺序。
+    checks+="${checks:+,}{\"name\":\"voice\",\"voice\":\"$voice\",\"ok\":false,\"hint\":\"run seed-voices\"}"
+  fi
+
+  local avatar="${KUNYU_AVATAR_ID:-wave_stage_man}"
+  local cache_dir="$STATE_DIR/meeting_host/cache/clips/$avatar"
+  local clips=0
+  [ -d "$cache_dir" ] && clips=$(find -L "$cache_dir" -name meta.json 2>/dev/null | wc -l | tr -d ' ')
+  checks+="${checks:+,}{\"name\":\"cache\",\"avatar\":\"$avatar\",\"clips\":${clips:-0},\"ok\":$([ "${clips:-0}" -ge 1 ] && echo true || echo false)}"
+
+  printf '{"ok":%s,"endpoints":[%s],"checks":[%s]}\n' "$([ "$failures" -eq 0 ] && echo true || echo false)" "$out" "$checks"
   [ "$failures" -eq 0 ] || return 1
 }
 
@@ -239,9 +301,11 @@ seed_voices() {
   # The single repair path reads data/voice-seeds and verifies config REF_FILE.
   # It never re-posts existing voices and never resurrects retired defaults.
   if [ -f "$ROOT/scripts/seed_voices_8002.py" ]; then
+    local voices="$STATE_DIR/data/voice-seeds"
+    [ -d "$voices" ] || voices="$ROOT/data/voice-seeds"
     python3 "$ROOT/scripts/seed_voices_8002.py" \
       --api-url "$base" --config "$cfg" \
-      --data-dir "$ROOT/data/voice-seeds" "$@"
+      --data-dir "$voices" "$@"
     return
   fi
   # Legacy fallback for very old bundles; prefer seed_voices_8002.py.
@@ -255,6 +319,120 @@ seed_voices() {
     -F "ref_text=${TTS_REF_TEXT:-然而在这方面申根区有点像一个国家}" \
     -F "speaker_description=${TTS_VOICE_DESC:-种子女声·纯中文}" >/dev/null
   echo "seed voice ok: ${TTS_VOICE:-zh_female_ref1}"
+}
+
+copy_assets() {
+  local src="${1:?usage: copy_assets <bundle-dir>}"
+  [ -d "$src" ] || die "assets 目录不存在：$src" 2
+  load_env
+  log "拷贝资产：$src -> models=$MODELS_DIR state=$STATE_DIR"
+  if [ -d "$src/models" ]; then
+    mkdir -p "$MODELS_DIR"
+    cp -a "$src/models/." "$MODELS_DIR/"
+  fi
+  if [ -d "$src/state/data/voice-seeds" ]; then
+    mkdir -p "$STATE_DIR/data/voice-seeds"
+    cp -a "$src/state/data/voice-seeds/." "$STATE_DIR/data/voice-seeds/"
+  elif [ -d "$src/voice-seeds" ]; then
+    mkdir -p "$STATE_DIR/data/voice-seeds"
+    cp -a "$src/voice-seeds/." "$STATE_DIR/data/voice-seeds/"
+  fi
+  if [ -d "$src/state/meeting_host/cache/clips" ]; then
+    mkdir -p "$STATE_DIR/meeting_host/cache/clips"
+    cp -a "$src/state/meeting_host/cache/clips/." "$STATE_DIR/meeting_host/cache/clips/"
+  elif [ -d "$src/cache/clips" ]; then
+    mkdir -p "$STATE_DIR/meeting_host/cache/clips"
+    cp -a "$src/cache/clips/." "$STATE_DIR/meeting_host/cache/clips/"
+  fi
+  if [ -f "$src/state/config.yaml" ] && [ ! -f "$STATE_DIR/config.yaml" ]; then
+    cp -a "$src/state/config.yaml" "$STATE_DIR/config.yaml"
+  fi
+  log "资产拷贝完成"
+}
+
+prebuild_cache() {
+  load_env
+  local avatar="${KUNYU_AVATAR_ID:-wave_stage_man}"
+  local voice="${KUNYU_TTS_VOICE:-zh_meet_m01}"
+  local seed="$ROOT/deploy/cache/seed_wave_m01.json"
+  local extra=()
+  local dry=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --dry-run) dry=1; shift ;;
+      --force) extra+=(--force); shift ;;
+      --no-idle-guard) extra+=(--no-idle-guard); shift ;;
+      --voice) voice="$2"; shift 2 ;;
+      --avatar) avatar="$2"; shift 2 ;;
+      --seed-file) seed="$2"; shift 2 ;;
+      *) die "unknown prebuild-cache arg: $1" 1 ;;
+    esac
+  done
+  [ -f "$seed" ] || die "缺少缓存种子 $seed" 2
+  local tag="${voice#zh_meet_}"
+  if [ "$voice" != "zh_meet_m01" ] && [ "$seed" = "$ROOT/deploy/cache/seed_wave_m01.json" ]; then
+    seed="$ROOT/deploy/cache/seed_wave_${tag}.json"
+    [ -f "$seed" ] || die "缺少缓存种子 $seed" 2
+  fi
+  local app_url="https://127.0.0.1:${APP_PORT:-8010}"
+  local tts_url="http://127.0.0.1:${TTS_PORT:-8002}"
+  local render_url="http://127.0.0.1:${RENDER_PORT:-18830}"
+  # ClipStore 在 cache root 下再拼 clips/<avatar>/<key>；这里必须传 cache root。
+  local host_cache="$STATE_DIR/meeting_host/cache"
+  local common=(--avatar "$avatar" --voice "$voice" --tts-server "$tts_url"
+                --render-url "$render_url" --app-url "$app_url")
+  [ "$dry" = "1" ] && common+=(--dry-run)
+
+  if docker inspect -f '{{.State.Status}}' kunyu-app 2>/dev/null | grep -q running && \
+     docker exec kunyu-app test -f "/app/deploy/cache/$(basename "$seed")" 2>/dev/null; then
+    docker exec kunyu-app python -m avatars.fixed_cache_prebuild \
+      --from seed --seed-file "/app/deploy/cache/$(basename "$seed")" \
+      --cache-dir "/app/meeting_host/cache" \
+      "${common[@]}" ${extra[@]}
+    return
+  fi
+  if [ -x "$ROOT/venv/bin/python" ]; then
+    ( cd "$ROOT" && venv/bin/python -m avatars.fixed_cache_prebuild \
+      --from seed --seed-file "$seed" --cache-dir "$host_cache" \
+      "${common[@]}" ${extra[@]} )
+    return
+  fi
+  die "prebuild-cache 需要 kunyu-app 容器或 $ROOT/venv/bin/python" 3
+}
+
+bootstrap() {
+  local assets="" dry=0 allow=0
+  PROFILE="${KUNYU_PROFILE:-full}"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --assets) assets="$2"; shift 2 ;;
+      --profile) PROFILE="$2"; shift 2 ;;
+      --dry-run) dry=1; shift ;;
+      --allow-busy-ports) allow=1; shift ;;
+      *) die "unknown bootstrap arg: $1" 1 ;;
+    esac
+  done
+  if [ "$dry" = "1" ]; then
+    log "bootstrap dry-run：profile=$PROFILE assets=${assets:-<none>}"
+    log "步骤：init -> copy assets -> preflight -> up -> seed-voices -> prebuild-cache -> verify"
+    log "不会写文件、不会启动容器。"
+    return 0
+  fi
+  init
+  [ -n "$assets" ] && copy_assets "$assets"
+  load_env
+  preflight --json || die "preflight 未通过；先补 missing 项" 2
+  if [ "$allow" != "1" ]; then
+    local busy=""
+    for p in "${APP_PORT:-8010}" "${TTS_PORT:-8002}" "${LLM_PORT:-18010}" "${ASR_PORT:-18800}" "${RENDER_PORT:-18830}"; do
+      port_busy "$p" && busy+=" $p"
+    done
+    [ -z "$busy" ] || die "端口被占用：$busy；先停旧栈，确认后可用 --allow-busy-ports 跳过本检查" 4
+  fi
+  NO_VERIFY=1 compose_up
+  seed_voices
+  prebuild_cache
+  verify
 }
 
 cmd="${1:-}"; shift || true
@@ -279,7 +457,9 @@ case "$cmd" in
   logs) svc="${1:?usage: deploy.sh logs <service>}"; docker logs -f --tail=200 "kunyu-$svc" ;;
   backup) backup ;;
   rollback) rollback "${1:-}" ;;
-  seed-voices) seed_voices ;;
+  seed-voices) seed_voices "$@" ;;
+  prebuild-cache) prebuild_cache "$@" ;;
+  bootstrap) bootstrap "$@" ;;
   prewarm-render) prewarm_render ;;
-  *) die "usage: $0 {preflight|init|up|down|status|verify|logs|backup|rollback|seed-voices}" 1 ;;
+  *) die "usage: $0 {preflight|init|up|down|status|verify|logs|backup|rollback|seed-voices|prebuild-cache|bootstrap}" 1 ;;
 esac

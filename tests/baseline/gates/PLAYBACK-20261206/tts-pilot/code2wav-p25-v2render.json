@@ -1,0 +1,260 @@
+[
+  {
+    "case": "short",
+    "rep": 1,
+    "decoder_tail_discarded": 0,
+    "audio_missing_ms": 0.0,
+    "audio_pts_holes": 0,
+    "onset_s": 2.625,
+    "speech_s": 2.119,
+    "audio_excess_wall_ms": {
+      "p50": 0.034,
+      "p90": 0.945,
+      "p99": 2.17,
+      "max": 2.544
+    },
+    "audio_excess_pts_ms": {
+      "p50": 0.0,
+      "p90": 0.0,
+      "p99": 0.0,
+      "max": 0.0
+    },
+    "audio_pts_gaps_gt100": 0,
+    "audio_wall_gaps_gt100": 0,
+    "video_interarrival_ms": {
+      "p50": 40.824,
+      "p90": 41.581,
+      "p99": 42.535,
+      "max": 42.676
+    },
+    "video_gaps_gt100": 0,
+    "video_frames_in_speech": 53,
+    "events": [
+      [
+        2.515,
+        "start",
+        false
+      ],
+      [
+        4.752,
+        "end",
+        false
+      ]
+    ]
+  },
+  {
+    "case": "long",
+    "rep": 1,
+    "decoder_tail_discarded": 6,
+    "audio_missing_ms": 420.0,
+    "audio_pts_holes": 2,
+    "onset_s": 4.226,
+    "speech_s": 11.013,
+    "audio_excess_wall_ms": {
+      "p50": 0.193,
+      "p90": 1.962,
+      "p99": 3.355,
+      "max": 403.722
+    },
+    "audio_excess_pts_ms": {
+      "p50": 0.0,
+      "p90": 0.0,
+      "p99": 0.0,
+      "max": 400.0
+    },
+    "audio_pts_gaps_gt100": 1,
+    "audio_wall_gaps_gt100": 1,
+    "video_interarrival_ms": {
+      "p50": 40.068,
+      "p90": 41.635,
+      "p99": 49.204,
+      "max": 77.913
+    },
+    "video_gaps_gt100": 0,
+    "video_frames_in_speech": 274,
+    "events": [
+      [
+        4.106,
+        "start",
+        false
+      ],
+      [
+        15.245,
+        "end",
+        false
+      ]
+    ]
+  },
+  {
+    "case": "chat",
+    "rep": 1,
+    "decoder_tail_discarded": 6,
+    "audio_missing_ms": 0.0,
+    "audio_pts_holes": 0,
+    "onset_s": 4.018,
+    "speech_s": 3.143,
+    "audio_excess_wall_ms": {
+      "p50": 1.275,
+      "p90": 2.104,
+      "p99": 8.706,
+      "max": 16.673
+    },
+    "audio_excess_pts_ms": {
+      "p50": 0.0,
+      "p90": 0.0,
+      "p99": 0.0,
+      "max": 0.0
+    },
+    "audio_pts_gaps_gt100": 0,
+    "audio_wall_gaps_gt100": 0,
+    "video_interarrival_ms": {
+      "p50": 39.945,
+      "p90": 41.034,
+      "p99": 48.31,
+      "max": 58.383
+    },
+    "video_gaps_gt100": 0,
+    "video_frames_in_speech": 78,
+    "events": [
+      [
+        3.88,
+        "start",
+        false
+      ],
+      [
+        7.166,
+        "end",
+        false
+      ]
+    ]
+  },
+  {
+    "case": "short",
+    "rep": 2,
+    "decoder_tail_discarded": 6,
+    "audio_missing_ms": 0.0,
+    "audio_pts_holes": 0,
+    "onset_s": 2.749,
+    "speech_s": 2.279,
+    "audio_excess_wall_ms": {
+      "p50": 1.317,
+      "p90": 2.09,
+      "p99": 2.854,
+      "max": 5.714
+    },
+    "audio_excess_pts_ms": {
+      "p50": 0.0,
+      "p90": 0.0,
+      "p99": 0.0,
+      "max": 0.0
+    },
+    "audio_pts_gaps_gt100": 0,
+    "audio_wall_gaps_gt100": 0,
+    "video_interarrival_ms": {
+      "p50": 41.431,
+      "p90": 42.448,
+      "p99": 44.998,
+      "max": 47.383
+    },
+    "video_gaps_gt100": 0,
+    "video_frames_in_speech": 57,
+    "events": [
+      [
+        2.629,
+        "start",
+        false
+      ],
+      [
+        5.028,
+        "end",
+        false
+      ]
+    ]
+  },
+  {
+    "case": "long",
+    "rep": 2,
+    "decoder_tail_discarded": 6,
+    "audio_missing_ms": 160.0,
+    "audio_pts_holes": 2,
+    "onset_s": 4.256,
+    "speech_s": 9.71,
+    "audio_excess_wall_ms": {
+      "p50": 1.307,
+      "p90": 2.114,
+      "p99": 3.21,
+      "max": 143.935
+    },
+    "audio_excess_pts_ms": {
+      "p50": 0.0,
+      "p90": 0.0,
+      "p99": 0.0,
+      "max": 140.0
+    },
+    "audio_pts_gaps_gt100": 1,
+    "audio_wall_gaps_gt100": 1,
+    "video_interarrival_ms": {
+      "p50": 39.983,
+      "p90": 41.361,
+      "p99": 49.036,
+      "max": 74.6
+    },
+    "video_gaps_gt100": 0,
+    "video_frames_in_speech": 242,
+    "events": [
+      [
+        4.137,
+        "start",
+        false
+      ],
+      [
+        13.97,
+        "end",
+        false
+      ]
+    ]
+  },
+  {
+    "case": "chat",
+    "rep": 2,
+    "decoder_tail_discarded": 6,
+    "audio_missing_ms": 0.0,
+    "audio_pts_holes": 0,
+    "onset_s": 4.394,
+    "speech_s": 3.64,
+    "audio_excess_wall_ms": {
+      "p50": 1.109,
+      "p90": 2.177,
+      "p99": 4.924,
+      "max": 9.762
+    },
+    "audio_excess_pts_ms": {
+      "p50": 0.0,
+      "p90": 0.0,
+      "p99": 0.0,
+      "max": 0.0
+    },
+    "audio_pts_gaps_gt100": 0,
+    "audio_wall_gaps_gt100": 0,
+    "video_interarrival_ms": {
+      "p50": 40.121,
+      "p90": 41.032,
+      "p99": 42.655,
+      "max": 48.917
+    },
+    "video_gaps_gt100": 0,
+    "video_frames_in_speech": 91,
+    "events": [
+      [
+        4.275,
+        "start",
+        false
+      ],
+      [
+        8.037,
+        "end",
+        false
+      ]
+    ]
+  }
+]

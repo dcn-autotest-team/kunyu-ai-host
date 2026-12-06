@@ -1,0 +1,584 @@
+{
+  "run_s": 202.29,
+  "wav_s": 166.418,
+  "sessionid": "5c6b0791-2efa-4684-8de2-60318026200b",
+  "feed_start_epoch": 1796400954.242,
+  "wav_start_epoch": 1796400972.5368953,
+  "record_start_epoch": 1796400958.996,
+  "transcript_count": 15,
+  "host_log_count": 11,
+  "host_actions": [
+    {
+      "kind": "opening",
+      "text": "各位好，我是本次会议的 AI 主持鲲语。今天有3项议程：项目进展、联调风险、行动确认。现在开始第一项"
+    },
+    {
+      "kind": "answer",
+      "text": "今天依次讨论项目进展、联调风险、行动确认。现在是第1项，项目进展。"
+    },
+    {
+      "kind": "yield",
+      "text": "（听到插话，让出话权：我补充一个风险。）"
+    },
+    {
+      "kind": "prompt",
+      "text": "谢谢。关于项目进展，哪位还有补充？"
+    },
+    {
+      "kind": "advance",
+      "text": "项目进展先到这里。接下来进入第2项：联调风险，预计1分钟。"
+    },
+    {
+      "kind": "time_check",
+      "text": "本项刚开始，预计需要1分钟。"
+    },
+    {
+      "kind": "answer",
+      "text": "联调验收定在周三 。具体日期未明确，我先记下来，会后确认 。"
+    },
+    {
+      "kind": "advance",
+      "text": "联调风险先到这里。接下来进入第3项：行动确认，预计1分钟。"
+    },
+    {
+      "kind": "answer",
+      "text": "今天依次讨论项目进展、联调风险、行动确认。现在是第3项，行动确认。"
+    },
+    {
+      "kind": "interrupt",
+      "text": "（已停止播报）"
+    },
+    {
+      "kind": "closing",
+      "text": "今天的会议到这里，我是鲲语，已经把结论和待办整理到纪要里。散会。"
+    }
+  ],
+  "minutes_path": "meeting_host/minutes/20261204-161554-280689.md",
+  "asr": {
+    "matched_segments": 14,
+    "cer": 0.0368,
+    "final_latency_s": {
+      "n": 14,
+      "mean": -0.1699,
+      "p50": -0.167,
+      "p90": 0.072,
+      "min": -0.515,
+      "max": 0.099
+    },
+    "per_segment": [
+      {
+        "index": 0,
+        "ref": "后端接口已经完成了百分之八十，剩下的是权限和审计。",
+        "hyp": "后端接口已经完成了80%，剩下的是权限和审计。",
+        "similarity": 0.783,
+        "latency_s": 0.099,
+        "cer": 0.217
+      },
+      {
+        "index": 1,
+        "ref": "下一项的预算谁负责？我们先不要散会。",
+        "hyp": "下一项的预算谁负责？我们先不要散会。",
+        "similarity": 1.0,
+        "latency_s": -0.341,
+        "cer": 0.0
+      },
+      {
+        "index": 2,
+        "ref": "主持人，请介绍一下今天的议程。",
+        "hyp": "主持人请介绍一下今天的议程。",
+        "similarity": 1.0,
+        "latency_s": 0.051,
+        "cer": 0.0
+      },
+      {
+        "index": 3,
+        "ref": "嗯，对。",
+        "hyp": "嗯，对。",
+        "similarity": 1.0,
+        "latency_s": -0.341,
+        "cer": 0.0
+      },
+      {
+        "index": 4,
+        "ref": "我补充一个风险。",
+        "hyp": "我补充一个风险。",
+        "similarity": 1.0,
+        "latency_s": 0.017,
+        "cer": 0.0
+      },
+      {
+        "index": 5,
+        "ref": "我说完了。",
+        "hyp": "我说完了。",
+        "similarity": 1.0,
+        "latency_s": -0.379,
+        "cer": 0.0
+      },
+      {
+        "index": 6,
+        "ref": "下一项吧。",
+        "hyp": "下一项吧。",
+        "similarity": 1.0,
+        "latency_s": -0.015,
+        "cer": 0.0
+      },
+      {
+        "index": 7,
+        "ref": "主持人，还剩几分钟？",
+        "hyp": "主持人还剩几分钟。",
+        "similarity": 1.0,
+        "latency_s": -0.319,
+        "cer": 0.0
+      },
+      {
+        "index": 8,
+        "ref": "主持人，请问联调验收定在周几？",
+        "hyp": "主持人，请问联调验收定在周几？",
+        "similarity": 1.0,
+        "latency_s": 0.081,
+        "cer": 0.0
+      },
+      {
+        "index": 9,
+        "ref": "下一项吧。",
+        "hyp": "下一项吧。",
+        "similarity": 1.0,
+        "latency_s": -0.515,
+        "cer": 0.0
+      },
+      {
+        "index": 10,
+        "ref": "我们确认由张伟跟进权限，周三完成验收。",
+        "hyp": "我们确认由张伟跟进权限，周三完成验收。",
+        "similarity": 1.0,
+        "latency_s": 0.001,
+        "cer": 0.0
+      },
+      {
+        "index": 11,
+        "ref": "主持人，请介绍一下今天的议程。",
+        "hyp": "主持人请介绍一下今天的议程。",
+        "similarity": 1.0,
+        "latency_s": -0.383,
+        "cer": 0.0
+      },
+      {
+        "index": 12,
+        "ref": "停一下，我先说个事。",
+        "hyp": "停一下，我先说个事。",
+        "similarity": 1.0,
+        "latency_s": 0.021,
+        "cer": 0.0
+      },
+      {
+        "index": 13,
+        "ref": "好，散会吧。",
+        "hyp": "好，散会吧。",
+        "similarity": 1.0,
+        "latency_s": -0.355,
+        "cer": 0.0
+      }
+    ],
+    "server_infer_s": {
+      "n": 15,
+      "mean": 0.0739,
+      "p50": 0.069,
+      "p90": 0.1048,
+      "min": 0.049,
+      "max": 0.13
+    }
+  },
+  "host_decision": {
+    "decision_s": {
+      "n": 10,
+      "mean": 0.84,
+      "p50": 1.2,
+      "p90": 1.2,
+      "min": 0.0,
+      "max": 1.2
+    },
+    "per_action": [
+      {
+        "kind": "answer",
+        "text": "今天依次讨论项目进展、联调风险、行动确认。现在是第1项，项目进展。",
+        "transcript": "主持人请介绍一下今天的议程。",
+        "decision_s": 1.2
+      },
+      {
+        "kind": "yield",
+        "text": "（听到插话，让出话权：我补充一个风险。）",
+        "transcript": "我补充一个风险。",
+        "decision_s": 0.0
+      },
+      {
+        "kind": "prompt",
+        "text": "谢谢。关于项目进展，哪位还有补充？",
+        "transcript": "我说完了。",
+        "decision_s": 1.2
+      },
+      {
+        "kind": "advance",
+        "text": "项目进展先到这里。接下来进入第2项：联调风险，预计1分钟。",
+        "transcript": "下一项吧。",
+        "decision_s": 1.2
+      },
+      {
+        "kind": "time_check",
+        "text": "本项刚开始，预计需要1分钟。",
+        "transcript": "主持人还剩几分钟。",
+        "decision_s": 1.2
+      },
+      {
+        "kind": "answer",
+        "text": "联调验收定在周三 。具体日期未明确，我先记下来，会后确认 。",
+        "transcript": "主持人，请问联调验收定在周几？",
+        "decision_s": 1.2
+      },
+      {
+        "kind": "advance",
+        "text": "联调风险先到这里。接下来进入第3项：行动确认，预计1分钟。",
+        "transcript": "下一项吧。",
+        "decision_s": 1.2
+      },
+      {
+        "kind": "answer",
+        "text": "今天依次讨论项目进展、联调风险、行动确认。现在是第3项，行动确认。",
+        "transcript": "主持人请介绍一下今天的议程。",
+        "decision_s": 1.2
+      },
+      {
+        "kind": "interrupt",
+        "text": "（已停止播报）",
+        "transcript": "停一下，我先说个事。",
+        "decision_s": 0.0
+      },
+      {
+        "kind": "closing",
+        "text": "今天的会议到这里，我是鲲语，已经把结论和待办整理到纪要里。散会。",
+        "transcript": "好，散会吧。",
+        "decision_s": 0.0
+      }
+    ]
+  },
+  "host_audio": {
+    "opening_first_audio": {
+      "first_audio_s": 4.754,
+      "rms": 0.0086
+    },
+    "first_audio_after_action_s": {
+      "n": 11,
+      "mean": 6.0233,
+      "p50": 5.096,
+      "p90": 10.396,
+      "min": 3.496,
+      "max": 12.696
+    },
+    "per_action": [
+      {
+        "kind": "opening",
+        "first_audio_s": 5.696,
+        "rms": 0.0294
+      },
+      {
+        "kind": "answer",
+        "first_audio_s": 4.696,
+        "rms": 0.0266
+      },
+      {
+        "kind": "yield",
+        "first_audio_s": 12.696,
+        "rms": 0.0265
+      },
+      {
+        "kind": "prompt",
+        "first_audio_s": 4.996,
+        "rms": 0.0265
+      },
+      {
+        "kind": "advance",
+        "first_audio_s": 5.096,
+        "rms": 0.032
+      },
+      {
+        "kind": "time_check",
+        "first_audio_s": 3.496,
+        "rms": 0.0186
+      },
+      {
+        "kind": "answer",
+        "first_audio_s": 4.496,
+        "rms": 0.0483
+      },
+      {
+        "kind": "advance",
+        "first_audio_s": 5.196,
+        "rms": 0.0324
+      },
+      {
+        "kind": "answer",
+        "first_audio_s": 5.096,
+        "rms": 0.0317
+      },
+      {
+        "kind": "interrupt",
+        "first_audio_s": 10.396,
+        "rms": 0.0224
+      },
+      {
+        "kind": "closing",
+        "first_audio_s": 4.396,
+        "rms": 0.0224
+      }
+    ]
+  },
+  "response": {
+    "final_to_first_audio_s": {
+      "n": 10,
+      "mean": 6.896,
+      "p50": 6.246,
+      "p90": 10.626,
+      "min": 4.396,
+      "max": 12.696
+    },
+    "per_action": [
+      {
+        "kind": "answer",
+        "transcript": "主持人请介绍一下今天的议程。",
+        "final_to_first_audio_s": 5.896
+      },
+      {
+        "kind": "yield",
+        "transcript": "我补充一个风险。",
+        "final_to_first_audio_s": 12.696
+      },
+      {
+        "kind": "prompt",
+        "transcript": "我说完了。",
+        "final_to_first_audio_s": 6.196
+      },
+      {
+        "kind": "advance",
+        "transcript": "下一项吧。",
+        "final_to_first_audio_s": 6.296
+      },
+      {
+        "kind": "time_check",
+        "transcript": "主持人还剩几分钟。",
+        "final_to_first_audio_s": 4.696
+      },
+      {
+        "kind": "answer",
+        "transcript": "主持人，请问联调验收定在周几？",
+        "final_to_first_audio_s": 5.696
+      },
+      {
+        "kind": "advance",
+        "transcript": "下一项吧。",
+        "final_to_first_audio_s": 6.396
+      },
+      {
+        "kind": "answer",
+        "transcript": "主持人请介绍一下今天的议程。",
+        "final_to_first_audio_s": 6.296
+      },
+      {
+        "kind": "interrupt",
+        "transcript": "停一下，我先说个事。",
+        "final_to_first_audio_s": 10.396
+      },
+      {
+        "kind": "closing",
+        "transcript": "好，散会吧。",
+        "final_to_first_audio_s": 4.396
+      }
+    ]
+  },
+  "host_speech": {
+    "per_line": [
+      {
+        "kind": "opening",
+        "say_epoch": 1796400954.305,
+        "text": "各位好，我是本次会议的 AI 主持鲲语。今天有3项议程：项目进展、联调风险、行动",
+        "say_to_tts_first_s": 3.554,
+        "tts_first_sound_s": 3.55,
+        "say_to_audio_s": 4.448,
+        "final_to_audio_s": null,
+        "render_chunk_s": 0.89
+      },
+      {
+        "kind": "answer",
+        "say_epoch": 1796400995.332,
+        "text": "今天依次讨论项目进展、联调风险、行动确认。现在是第1项，项目进展。",
+        "say_to_tts_first_s": 3.286,
+        "tts_first_sound_s": 3.29,
+        "say_to_audio_s": 4.163,
+        "final_to_audio_s": 5.369,
+        "render_chunk_s": 0.87
+      },
+      {
+        "kind": "prompt",
+        "say_epoch": 1796401008.994,
+        "text": "谢谢。关于项目进展，哪位还有补充？",
+        "say_to_tts_first_s": 3.213,
+        "tts_first_sound_s": 3.21,
+        "say_to_audio_s": 3.977,
+        "final_to_audio_s": 5.183,
+        "render_chunk_s": 0.76
+      },
+      {
+        "kind": "advance",
+        "say_epoch": 1796401023.903,
+        "text": "项目进展先到这里。接下来进入第2项：联调风险，预计1分钟。",
+        "say_to_tts_first_s": 3.418,
+        "tts_first_sound_s": 3.42,
+        "say_to_audio_s": 4.261,
+        "final_to_audio_s": 5.466,
+        "render_chunk_s": 0.84
+      },
+      {
+        "kind": "time_check",
+        "say_epoch": 1796401039.529,
+        "text": "本项刚开始，预计需要1分钟。",
+        "say_to_tts_first_s": 2.614,
+        "tts_first_sound_s": 2.61,
+        "say_to_audio_s": 3.368,
+        "final_to_audio_s": 4.573,
+        "render_chunk_s": 0.75
+      },
+      {
+        "kind": "answer",
+        "say_epoch": 1796401055.539,
+        "text": "联调验收定在周三 。具体日期未明确，我先记下来，会后确认 。",
+        "say_to_tts_first_s": 3.311,
+        "tts_first_sound_s": 3.31,
+        "say_to_audio_s": 4.064,
+        "final_to_audio_s": 5.269,
+        "render_chunk_s": 0.75
+      },
+      {
+        "kind": "advance",
+        "say_epoch": 1796401089.792,
+        "text": "联调风险先到这里。接下来进入第3项：行动确认，预计1分钟。",
+        "say_to_tts_first_s": 3.427,
+        "tts_first_sound_s": 3.43,
+        "say_to_audio_s": 4.311,
+        "final_to_audio_s": 5.515,
+        "render_chunk_s": 0.88
+      },
+      {
+        "kind": "answer",
+        "say_epoch": 1796401114.922,
+        "text": "今天依次讨论项目进展、联调风险、行动确认。现在是第3项，行动确认。",
+        "say_to_tts_first_s": 3.3,
+        "tts_first_sound_s": 3.3,
+        "say_to_audio_s": 4.155,
+        "final_to_audio_s": 5.359,
+        "render_chunk_s": 0.85
+      },
+      {
+        "kind": "closing",
+        "say_epoch": 1796401126.604,
+        "text": "今天的会议到这里，我是鲲语，已经把结论和待办整理到纪要里。散会。",
+        "say_to_tts_first_s": 3.457,
+        "tts_first_sound_s": 3.46,
+        "say_to_audio_s": 4.319,
+        "final_to_audio_s": 4.326,
+        "render_chunk_s": 0.86
+      }
+    ],
+    "say_to_tts_first_s": {
+      "n": 9,
+      "mean": 3.2867,
+      "p50": 3.311,
+      "p90": 3.4764,
+      "min": 2.614,
+      "max": 3.554
+    },
+    "say_to_audio_s": {
+      "n": 9,
+      "mean": 4.1184,
+      "p50": 4.163,
+      "p90": 4.3448,
+      "min": 3.368,
+      "max": 4.448
+    },
+    "final_to_audio_s": {
+      "n": 8,
+      "mean": 5.1325,
+      "p50": 5.314,
+      "p90": 5.4807,
+      "min": 4.326,
+      "max": 5.515
+    },
+    "opening": {
+      "kind": "opening",
+      "say_epoch": 1796400954.305,
+      "text": "各位好，我是本次会议的 AI 主持鲲语。今天有3项议程：项目进展、联调风险、行动",
+      "say_to_tts_first_s": 3.554,
+      "tts_first_sound_s": 3.55,
+      "say_to_audio_s": 4.448,
+      "final_to_audio_s": null,
+      "render_chunk_s": 0.89
+    },
+    "opening_from_feed_s": 4.511
+  },
+  "server_tts": {
+    "first_chunk_s": {
+      "n": 9,
+      "mean": 0.9333,
+      "p50": 0.93,
+      "p90": 0.974,
+      "min": 0.89,
+      "max": 0.99
+    },
+    "first_sound_s": {
+      "n": 9,
+      "mean": 3.2867,
+      "p50": 3.31,
+      "p90": 3.478,
+      "min": 2.61,
+      "max": 3.55
+    },
+    "wall_s": {
+      "n": 8,
+      "mean": 5.7975,
+      "p50": 5.895,
+      "p90": 7.227,
+      "min": 2.62,
+      "max": 10.23
+    },
+    "audio_s": {
+      "n": 8,
+      "mean": 6.7,
+      "p50": 6.76,
+      "p90": 8.696,
+      "min": 2.88,
+      "max": 12.56
+    },
+    "supply_ratio": {
+      "n": 8,
+      "mean": 1.1408,
+      "p50": 1.1439,
+      "p90": 1.2022,
+      "min": 1.0495,
+      "max": 1.2278
+    }
+  },
+  "server_render": {
+    "chunk_render_s": {
+      "n": 31,
+      "mean": 0.7745,
+      "p50": 0.86,
+      "p90": 0.95,
+      "min": 0.29,
+      "max": 0.99
+    },
+    "chunks": 31
+  },
+  "server_events": {
+    "tts_done": 8,
+    "render_chunks": 31,
+    "asr_infers": 15
+  },
+  "artifact_dir": "meeting_host/baseline/20261204_full_clean/e2e"
+}

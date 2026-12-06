@@ -1,0 +1,10 @@
+[Unit]
+Description=Kunyu TTS speaker cache backup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /root/kunyu-app/scripts/backup_tts_speakers.sh
+Nice=10
+IOSchedulingClass=idle

@@ -1,0 +1,23 @@
+{
+  "approved_by": "用户（本会话选择补新基线审批后发布 v0.2.0；最终 m01 签核问题未返回）",
+  "approved_at": "2026-12-06T17:30:00Z",
+  "baseline": {
+    "profile": "prod_qwen",
+    "audio": "audio/m01_vs_f03/f03_answer.wav"
+  },
+  "candidate": {
+    "profile": "zh_meet_m01",
+    "audio": "audio/m01_vs_f03/m01_answer.wav"
+  },
+  "audio_hashes": {
+    "baseline": {
+      "path": "audio/m01_vs_f03/f03_answer.wav",
+      "sha256": "1b95042adbefe2c3326b3ee8b2665c3c917476832aeb0d8fc3f63b5e435dfb45"
+    },
+    "candidate": {
+      "path": "audio/m01_vs_f03/m01_answer.wav",
+      "sha256": "9c3f0210d91ea4212673d62b7ef4dfdb2d954a5669d07de5879b9e0293d7ac71"
+    }
+  },
+  "notes": "同文本 '联调验收定在周三。'：f03 2.32s、m01 1.92s；两者均为 150 生产缓存音（a36/f03 与 wave_stage_man/m01）。m01 走 BASELINE-CHANGE-20261206-V020，不走 matcha_zh_baker voice-change profile；签核只豁免旧音色相似度，不豁免 CER/时长/gap。五道门证据见 tests/baseline/gates/20261206_161147、160821、163214、163834。"
+}

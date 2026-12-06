@@ -36,15 +36,24 @@ services:
       MAGPIE_BASE_URL: http://127.0.0.1:${LLM_PORT:-18010}/v1
       HOST_LLM_MODEL: ${HOST_LLM_MODEL:-qwen35b}
       LLM_DISABLE_THINKING: "1"
-      REMOTE_RENDER_FIRST_CHUNK_SEC: ${REMOTE_RENDER_FIRST_CHUNK_SEC:-2.1}
-      REMOTE_RENDER_CHUNK_SEC: ${REMOTE_RENDER_CHUNK_SEC:-2.4}
+      REMOTE_RENDER_AUDIO_FIRST: ${REMOTE_RENDER_AUDIO_FIRST:-1}
+      REMOTE_RENDER_AUDIO_FIRST_LOOKAHEAD: ${REMOTE_RENDER_AUDIO_FIRST_LOOKAHEAD:-0.25}
+      REMOTE_RENDER_AUDIO_FIRST_VIDEO: ${REMOTE_RENDER_AUDIO_FIRST_VIDEO:-drop}
+      REMOTE_RENDER_AUDIO_FIRST_MAX_CHUNK: ${REMOTE_RENDER_AUDIO_FIRST_MAX_CHUNK:-2.4}
+      REMOTE_RENDER_AUDIO_FIRST_STARTUP_RESERVE: ${REMOTE_RENDER_AUDIO_FIRST_STARTUP_RESERVE:-0.9}
+      REMOTE_RENDER_AUDIO_FIRST_STARTUP_RESERVE_LONG: ${REMOTE_RENDER_AUDIO_FIRST_STARTUP_RESERVE_LONG:-0.75}
+      REMOTE_RENDER_CONTINUITY: ${REMOTE_RENDER_CONTINUITY:-1}
+      REMOTE_RENDER_FIRST_CHUNK_SEC: ${REMOTE_RENDER_FIRST_CHUNK_SEC:-1.28}
+      REMOTE_RENDER_FIRST_MIN_SEC: ${REMOTE_RENDER_FIRST_MIN_SEC:-1.28}
+      REMOTE_RENDER_CHUNK_SEC: ${REMOTE_RENDER_CHUNK_SEC:-1.6}
+      REMOTE_RENDER_CHUNK_MIN_SEC: ${REMOTE_RENDER_CHUNK_MIN_SEC:-1.2}
       REMOTE_RENDER_SENTENCE_MAX_SEC: ${REMOTE_RENDER_SENTENCE_MAX_SEC:-12}
     volumes:
       - ${KUNYU_STATE_DIR:-/srv/kunyu}/config.yaml:/app/config.yaml:ro
       - ${KUNYU_STATE_DIR:-/srv/kunyu}/certs:/app/certs:ro
       - ${KUNYU_STATE_DIR:-/srv/kunyu}/data:/app/data
       - ${KUNYU_STATE_DIR:-/srv/kunyu}/meeting_host:/app/meeting_host
-      - ${KUNYU_MODELS_DIR:-/srv/kunyu/models}/render/avatar_a36:/app/data/avatars/a36:ro
+      - ${KUNYU_MODELS_DIR:-/srv/kunyu/models}/render/code/data/avatars/${KUNYU_AVATAR_ID:-wave_stage_man}:/app/data/avatars/${KUNYU_AVATAR_ID:-wave_stage_man}:ro
     command:
       - python
       - app.py
@@ -53,7 +62,7 @@ services:
       - --model
       - remote_m150
       - --avatar_id
-      - a36
+      - ${KUNYU_AVATAR_ID:-wave_stage_man}
       - --listenport
       - "${APP_PORT:-8010}"
       - --config
@@ -111,6 +120,7 @@ services:
       MUSETALK_HOST: 0.0.0.0
       MUSETALK_PORT: ${RENDER_PORT:-18830}
       MUSETALK_BATCH: ${MUSETALK_BATCH:-32}
+      MUSETALK_AVATAR_ID: ${KUNYU_AVATAR_ID:-wave_stage_man}
       PYTHONUNBUFFERED: "1"
     volumes:
       - ${KUNYU_MODELS_DIR:-/srv/kunyu/models}/render:/root/musetalk-poc:ro

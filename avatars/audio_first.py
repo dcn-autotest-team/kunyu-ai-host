@@ -34,6 +34,9 @@ class AudioFirstSettings:
     lookahead_sec: float = 0.25
     video: str = "drop"          # drop | delay
     max_chunk_sec: float = 2.4
+    # 首句起点保留：pacer 把首句音频时钟推迟该时长，让首片 render 先到，
+    # 避免“音频先出、视频帧追不上”的首帧抖动。0 = 旧行为。
+    startup_reserve_sec: float = 0.0
 
     @classmethod
     def from_env(cls, env=None) -> "AudioFirstSettings":
@@ -46,6 +49,9 @@ class AudioFirstSettings:
             lookahead_sec=max(0.0, env_float(env, "REMOTE_RENDER_AUDIO_FIRST_LOOKAHEAD", 0.25)),
             video=policy,
             max_chunk_sec=max(0.0, env_float(env, "REMOTE_RENDER_AUDIO_FIRST_MAX_CHUNK", 2.4)),
+            # 上限 1.0s：再长就变成首声明显延迟，收益不足以抵消。
+            startup_reserve_sec=min(1.0, max(0.0, env_float(
+                env, "REMOTE_RENDER_AUDIO_FIRST_STARTUP_RESERVE", 0.0))),
         )
 
 
