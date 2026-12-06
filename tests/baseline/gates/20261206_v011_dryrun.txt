@@ -1,0 +1,4 @@
+  WARNING: quality thresholds are PROPOSED (not product-approved); gate uses them as proposed acceptance limits
+  WARNING: voice_change thresholds are PROPOSED; the matcha_zh_baker old-voice similarity waiver is a product decision recorded in optimization/voice_ab/voice_ab_signoff.json
+DRY RUN: OK (imports/config/baseline valid, self-check PASS)
+Run the real gate only when the stack is idle; E2E is exclusive.

@@ -4,7 +4,7 @@
 
 > “鲲语”为项目工作名，商标与正式命名待核定；代码基于 [LiveTalking](https://github.com/lipku/LiveTalking)（Apache-2.0）二次开发。
 >
-> **初始版本 `v0.1.0`（2026-12-05）**：150 生产链路为 app HTTPS `8010`、MuseTalk render `18830`、Qwen3-TTS `8002`（默认音色 `zh_meet_f03`，音色库 20 个）、SenseVoice ASR `18800`、Qwen4-35B LLM `18010`。配置、同步和门禁以 `AGENTS.md` 为准；本文下面的 Windows 本机步骤是 4090 回退/开发路径。
+> **当前版本 `v0.1.1`（2026-12-06）**：150 生产链路为 app HTTPS `8010`、MuseTalk render `18830`、Qwen3-TTS `8002`（默认音色 `zh_meet_f03`，音色库 20 个）、SenseVoice ASR `18800`、Qwen4-35B LLM `18010`。配置、同步和门禁以 `AGENTS.md` 为准；本文下面的 Windows 本机步骤是 4090 回退/开发路径。
 
 ## 它做什么
 
@@ -21,8 +21,8 @@
 
 ## 版本与发布
 
-- 当前初始版本：`v0.1.0`（2026-12-05）
-- 发布说明：[deploy/docs/RELEASE-0.1.0-20261205.md](deploy/docs/RELEASE-0.1.0-20261205.md)
+- 当前版本：`v0.1.1`（2026-12-06；v0.1.0 初始版 + 文本保真/种子脚本/显示名补丁）
+- 发布说明：[deploy/docs/RELEASE-0.1.1-20261206.md](deploy/docs/RELEASE-0.1.1-20261206.md) / [v0.1.0](deploy/docs/RELEASE-0.1.0-20261205.md)
 - 门禁/已知限制/回滚：[AGENTS.md](AGENTS.md)、[deploy/docs/TODO-MASTER-20261205.md](deploy/docs/TODO-MASTER-20261205.md)
 - 源码协作：GitHub `dcn-autotest-team/kunyu-ai-host`；`main` 是发布快照，完整 150 历史在 `deploy-150-20261205` 分支。
 

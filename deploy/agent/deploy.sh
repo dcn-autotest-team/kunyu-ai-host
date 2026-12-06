@@ -234,6 +234,17 @@ rollback() {
 seed_voices() {
   load_env
   local base="${TTS_SERVER:-http://127.0.0.1:8002}"
+  local cfg="${STATE_DIR}/config.yaml"
+  [ -f "$cfg" ] || cfg="$ROOT/config.yaml"
+  # The single repair path reads data/voice-seeds and verifies config REF_FILE.
+  # It never re-posts existing voices and never resurrects retired defaults.
+  if [ -f "$ROOT/scripts/seed_voices_8002.py" ]; then
+    python3 "$ROOT/scripts/seed_voices_8002.py" \
+      --api-url "$base" --config "$cfg" \
+      --data-dir "$ROOT/data/voice-seeds" "$@"
+    return
+  fi
+  # Legacy fallback for very old bundles; prefer seed_voices_8002.py.
   local wav="$MODELS_DIR/tts/ref_1.wav"
   [ -f "$wav" ] || die "缺参考音 $wav" 2
   curl -sS -m 5 "$base/v1/audio/voices" >/dev/null || die "TTS 不可达 $base" 3

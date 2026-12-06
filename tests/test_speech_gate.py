@@ -215,6 +215,18 @@ class SpeechGateTest(unittest.TestCase):
             self.assertIn(token, spoken)
         self.assertNotIn("|", caption)
 
+    def test_prose_operators_and_sharp_names_keep_meaning(self):
+        cases = {
+            "覆盖率>90%，延迟<200ms。": "覆盖率大于90%，延迟小于200ms。",
+            "价格区间 1000~2000 元。": "价格区间 1000到2000 元。",
+            "C# 和 C++ 团队都在用。": "C sharp 和 C++ 团队都在用。",
+            "我们用了 a->b 的调用链。": "我们用了 a到b 的调用链。",
+        }
+        for src, expected in cases.items():
+            with self.subTest(src=src):
+                self.assertEqual(clean_tts_text(src), expected)
+                self.assertNotEqual(clean_tts_text(src), VISUAL_SPOKEN_FALLBACK)
+
     def test_negative_controls_are_not_over_normalized(self):
         for src in CORPUS["negative"]:
             self.assertEqual(clean_tts_text(src), src)

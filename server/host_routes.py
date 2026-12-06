@@ -606,8 +606,15 @@ async def voices(request):
         if name not in names:
             names.append(name)
         uploaded.append(item)
+    display_names = {}
+    for item in uploaded:
+        name = str(item.get("name") or "").strip()
+        desc = str(item.get("speaker_description") or "").strip()
+        if name and desc:
+            display_names[name] = desc
     data["voices"] = names
     data["uploaded_voices"] = uploaded
+    data["display_names"] = display_names
     return web.json_response(
         {"code": 0, "data": data},
         headers={"Cache-Control": "no-store"},
