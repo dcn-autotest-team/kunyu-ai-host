@@ -14,6 +14,14 @@
 | 强制 v0 | `/index.html?show_control=0` | 回退到旧编导台/`/api/control`，用于快速回滚 |
 | 会议页 | `/host.html` | 听会/ASR/纪要仍在这里；页头有「远程控场」入口 |
 
+## 1.1 主题与视觉
+
+编导台加载 `/assets/theme.css`，和 `index.html` / `host.html` 共用 `kunyu_theme`（默认深色，可切浅色）：
+深色背景 `#08090C`、玻璃卡片、`--kt-*` 输入框/按钮/边框、红色顶线与 `#D7001B` 主色；
+浅色为白底卡片。页面加载 `theme.js` 后自动注入主题切换按钮，并随主题切换 logo 明暗版本。
+编导台自有 class（状态条、播报/播控按钮、预检、审计、Program/Preview 面板）已按 `--kt-*` token 对齐，
+不再使用固定的白色卡片/浅色输入框。
+
 ## 2. 控制面
 
 - `GET /api/show/state`：权威 ShowState（revision/program/preview/lease/stage/meeting/preflight）

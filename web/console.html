@@ -426,9 +426,106 @@
             .preflight-head { flex-direction: column; align-items: flex-start; gap: 7px; }
         }
     </style>
+    <link rel="stylesheet" href="/assets/theme.css">
+    <style id="console-theme-align">
+        /* 编导台自有 class 的深浅色对齐：全部走 /assets/theme.css 的 --kt-* token，
+           和 host.html / index.html 使用同一套背景、卡片、输入框、按钮与红色语义。 */
+        html[data-theme="dark"] {
+            --ok: #7EE2A8;
+            --warn: #FBBF24;
+            --bad: #FF6B78;
+            --red-soft: rgba(225, 29, 46, .14);
+            --red-dark: var(--kt-red-ink);
+        }
+        html[data-theme] .topbar {
+            background: var(--kt-header-bg) !important;
+            color: var(--kt-text-1) !important;
+            border-bottom: 1px solid var(--kt-border-2) !important;
+            box-shadow: none !important;
+        }
+        html[data-theme] .topbar .brand-name { color: var(--kt-text-1) !important; }
+        html[data-theme] .topbar .brand-eyebrow { color: var(--kt-text-3) !important; }
+        html[data-theme] .topbar .brand-divider { background: var(--kt-border) !important; }
+        html[data-theme] .clock { color: var(--kt-text-2) !important; }
+        html[data-theme] .top-chip {
+            border-color: var(--kt-border) !important;
+            background: var(--kt-surface-2) !important;
+            color: var(--kt-text-2) !important;
+        }
+        html[data-theme] .top-chip .dot { background: var(--kt-text-4); }
+        html[data-theme="dark"] .top-chip.is-on { color: #EAF7EF !important; border-color: rgba(126,226,168,.38) !important; background: rgba(18,120,64,.18) !important; }
+        html[data-theme="light"] .top-chip.is-on { color: #0F8B4C !important; border-color: rgba(15,139,76,.32) !important; background: #EAF7EF !important; }
+        html[data-theme="dark"] .top-chip.is-off { color: #FFC9CF !important; border-color: rgba(225,29,46,.5) !important; background: rgba(225,29,46,.14) !important; }
+        html[data-theme="light"] .top-chip.is-off { color: #9B111E !important; border-color: #F3C4C8 !important; background: #FEF2F2 !important; }
+        html[data-theme="dark"] .top-chip.is-warn { color: #FFE7C2 !important; border-color: rgba(245,158,11,.45) !important; background: rgba(180,83,9,.2) !important; }
+        html[data-theme="light"] .top-chip.is-warn { color: #7A4A00 !important; border-color: #F5D9A6 !important; background: #FFF7E6 !important; }
+        html[data-theme] .top-link {
+            border-color: var(--kt-border) !important;
+            color: var(--kt-text-2) !important;
+        }
+        html[data-theme] .top-link:hover {
+            border-color: var(--kt-red-line) !important;
+            color: var(--kt-red-ink) !important;
+            background: var(--kt-red-soft) !important;
+        }
+        html[data-theme] .stat {
+            background: var(--kt-surface) !important;
+            border-color: var(--kt-border) !important;
+            box-shadow: var(--kt-shadow-card) !important;
+        }
+        html[data-theme] .stat label,
+        html[data-theme] .stat small { color: var(--kt-text-3) !important; }
+        html[data-theme] .btn {
+            background: var(--kt-surface-2) !important;
+            border-color: var(--kt-border) !important;
+            color: var(--kt-text-2) !important;
+        }
+        html[data-theme] .btn:hover:not(:disabled) {
+            border-color: var(--kt-red-line) !important;
+            color: var(--kt-red-ink) !important;
+            background: var(--kt-red-soft) !important;
+        }
+        html[data-theme] .btn.primary {
+            background: var(--kt-red) !important;
+            border-color: var(--kt-red) !important;
+            color: var(--kt-on-red) !important;
+        }
+        html[data-theme] .btn.primary:hover:not(:disabled) {
+            background: #B00016 !important;
+            border-color: #B00016 !important;
+            color: #FFFFFF !important;
+        }
+        html[data-theme] .btn.danger {
+            background: transparent !important;
+            border-color: var(--kt-red-line) !important;
+            color: var(--kt-red-ink) !important;
+        }
+        html[data-theme] .btn.danger:hover:not(:disabled) {
+            background: var(--kt-red) !important;
+            color: #FFFFFF !important;
+        }
+        html[data-theme="dark"] .banner.warn { background: rgba(180,83,9,.16); border-color: rgba(245,158,11,.34); color: #FDE68A; }
+        html[data-theme="dark"] .banner.info { background: rgba(37,99,235,.14); border-color: rgba(96,165,250,.34); color: #BFDBFE; }
+        html[data-theme="dark"] .banner.bad { background: rgba(185,28,28,.18); border-color: rgba(248,113,113,.42); color: #FECACA; }
+        html[data-theme="dark"] .pp-panel.pgm { background: rgba(225,29,46,.08); border-color: rgba(225,29,46,.45); }
+        html[data-theme="dark"] .pp-panel.pvw { background: rgba(255,255,255,.025); border-color: rgba(255,255,255,.16); }
+        html[data-theme="dark"] .preflight-status.is-go,
+        html[data-theme="dark"] .state-chip.is-on,
+        html[data-theme="dark"] .lease-status.is-own { background: rgba(126,226,168,.10); border-color: rgba(126,226,168,.35); color: #7EE2A8; }
+        html[data-theme="dark"] .preflight-status.is-no,
+        html[data-theme="dark"] .state-chip.is-off { background: rgba(225,29,46,.12); border-color: rgba(225,29,46,.42); color: #FF6B78; }
+        html[data-theme="dark"] .state-chip.is-warn,
+        html[data-theme="dark"] .lease-status.is-other { background: rgba(180,83,9,.18); border-color: rgba(245,158,11,.38); color: #FDE68A; }
+        html[data-theme] .audit-table thead th { background: var(--kt-surface-2) !important; color: var(--kt-text-3) !important; }
+        html[data-theme] .audit-table td { border-bottom-color: var(--kt-border-2) !important; color: var(--kt-text-2) !important; }
+        html[data-theme] .host-item,
+        html[data-theme] .health-item { background: var(--kt-surface-2) !important; border-color: var(--kt-border) !important; }
+        html[data-theme] .feed { color: var(--kt-text-2) !important; }
+    </style>
 </head>
 <body>
-<div class="topbar">
+<div class="topline"></div>
+<header class="topbar kt-header">
     <div class="topbar-inner">
         <a class="brand" href="/index.html" target="_blank" rel="noopener" aria-label="神州鲲泰 鲲语">
             <img src="/assets/kutai-logo-white.png" alt="神州鲲泰 KUTAI">
@@ -438,7 +535,7 @@
                 <span class="brand-name">编导台 · 节目控制</span>
             </span>
         </a>
-        <div class="top-status">
+        <div class="top-status kt-header-actions">
             <span class="top-chip is-off" id="stageOnlineChip"><span class="dot"></span><span id="stageOnlineText">舞台离线</span></span>
             <span class="top-chip" id="revisionChip"><span class="dot"></span><span id="topRevisionText">rev —</span></span>
             <span class="top-chip is-warn" id="leaseChip"><span class="dot"></span><span id="topLeaseText">只读 · 无租约</span></span>
@@ -447,7 +544,7 @@
             <a class="top-link" href="/manage.html" target="_blank" rel="noopener">管理工作台</a>
         </div>
     </div>
-</div>
+</header>
 
 <main class="shell">
     <div class="banner warn" id="mainBanner" hidden></div>
