@@ -1621,7 +1621,9 @@ class MeetingHost:
         cached = self._speech_rewrite_cache.get(key)
         if cached is not None:
             return cached
-        client = OpenAI(api_key="not-needed", base_url=LLM_BASE, timeout=6.0, max_retries=0)
+        client = OpenAI(api_key="not-needed", base_url=LLM_BASE,
+                        timeout=_setting_float(os.environ, "HOST_SPEECH_REWRITE_TIMEOUT", 3.0),
+                        max_retries=0)
         kwargs = {}
         extra = thinking_off_extra_body()
         if extra:

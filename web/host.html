@@ -1915,17 +1915,20 @@ async function loadHostVoices() {
         const payload = await resp.json();
         const data = (payload && payload.code === 0 && payload.data) ? payload.data : {};
         const names = Array.isArray(data.voices) ? data.voices.map(v => String(v)).filter(Boolean) : [];
+        const labels = (data.display_names && typeof data.display_names === 'object') ? data.display_names : {};
+        const labelOf = name => String(labels[name] || name);
         const def = String(data.default || '');
         hostDefaultVoice = def;
         sel.innerHTML = '';
         const defaultOpt = document.createElement('option');
         defaultOpt.value = '';
-        defaultOpt.textContent = def ? `默认音色（${def}）` : '默认音色（服务端配置）';
+        defaultOpt.textContent = def ? `默认音色（${labelOf(def)}）` : '默认音色（服务端配置）';
         sel.appendChild(defaultOpt);
         for (const name of names) {
             const opt = document.createElement('option');
             opt.value = name;
-            opt.textContent = name === def ? `${name}（默认）` : name;
+            const label = labelOf(name);
+            opt.textContent = name === def ? `${label}（默认）` : label;
             sel.appendChild(opt);
         }
         if (saved && names.includes(saved)) {

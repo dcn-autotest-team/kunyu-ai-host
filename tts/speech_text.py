@@ -41,6 +41,10 @@ _CODEISH = re.compile(
     r"SELECT |INSERT |UPDATE |DELETE |rm -rf|curl |git |"
     r"Traceback |File \"|\w+Error: )", re.I)
 _MARKUP_ANY = re.compile(r"[#*`~|｜＃＊<>\[\]{}＄]|-->|->>|__|\$\$?")
+# Prose that happens to contain C#/F#, numeric ranges or comparison operators:
+# keep the meaning in speech instead of letting the fail-closed scrub delete it.
+_C_SHARP = re.compile(r"\b([CF])\s*#")
+_NUM_RANGE = re.compile(r"(\d+(?:\.\d+)?)\s*~\s*(\d+(?:\.\d+)?)")
 _URL = re.compile(r"https?://[^\s，。；、）】]+")
 _EMOJI_SHORTCODE = re.compile(r":[a-z0-9_+\-]+:")
 _DATA_BLOB = re.compile(r"(?ms)^\s*(?:[\[{].*[\]}])\s*$")
@@ -150,7 +154,9 @@ def _is_art_line(line: str) -> bool:
 
 
 def _is_diagramish(line: str) -> bool:
-    return bool(_DIAGRAM_WORD.match(line) or _FLOW_ROW.match(line) or _ASCII_FLOW.search(line))
+    # A single a->b in prose is not a diagram; two or more arrows are.
+    return bool(_DIAGRAM_WORD.match(line) or _FLOW_ROW.match(line)
+                or len(_ASCII_FLOW.findall(line)) >= 2)
 
 
 def _is_label_like(line: str) -> bool:
@@ -431,9 +437,11 @@ def _scrub_output(s: str, mode: str) -> str:
     s = re.sub(r"\\[A-Za-z]+(?:\{[^{}]*\})*", " ", s)
     s = _VISUAL_RE.sub(" ", s)
     s = _ARROW_RE.sub(" ", s)
-    s = _ASCII_FLOW.sub(" ", s)
+    s = _ASCII_FLOW.sub("到", s)
+    s = _C_SHARP.sub(lambda m: f"{m.group(1)} sharp", s)
+    s = _NUM_RANGE.sub(r"\1到\2", s)
     s = s.replace("｜", "|").replace("|", "，").replace("#", "").replace("**", "").replace("__", "")
-    s = s.replace("<", " ").replace(">", " ").replace("＃", "").replace("＊", "")
+    s = s.replace("<", "小于").replace(">", "大于").replace("＃", "").replace("＊", "")
     s = _URL.sub(" 链接 ", s)
     s = _EMOJI_SHORTCODE.sub(" ", s)
     s = s.replace("```", "").replace("~~~", "").replace("`", "").replace("~", "")

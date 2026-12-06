@@ -57,7 +57,9 @@ class RejectThenAcceptTest(unittest.IsolatedAsyncioTestCase):
             state["reject"] = False
             for _ in range(100):
                 await asyncio.sleep(0.1)
-                if sock.connected and sock.sent_frames:
+                # sent_frames can be counted just before the server consumes
+                # the binary message; wait for both sides before asserting.
+                if sock.connected and sock.sent_frames and received:
                     break
 
             self.assertTrue(sock.connected, events)

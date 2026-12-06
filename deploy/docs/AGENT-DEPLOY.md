@@ -60,10 +60,10 @@ model: remote_m150
 render_url: 'http://127.0.0.1:18830'
 tts: omnitts
 TTS_SERVER: 'http://127.0.0.1:8002'
-REF_FILE: zh_female_ref1
+REF_FILE: zh_meet_f03            # 150 当前默认；旧 ref1 仅回退
 omni_tts_prebuffer_sec: 2.5      # 150 现网防句内空档
 llm_provider: magpie
-llm_model: qwen35b
+llm_model: qwen4-35b
 ```
 
 `.env` 里的 ASR/LLM 地址由 compose 注入应用容器；`config.yaml` 管 TTS/渲染/LLM provider。

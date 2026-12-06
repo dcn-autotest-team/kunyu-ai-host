@@ -6,22 +6,22 @@
 > 来源：`TODO-20261205.md`、`TODO-CLOSEOUT-20261205.md`、`VOICE-LIBRARY-TODO-20261205.md`、`GAPS.md`、`HANDOFF-20261205.md`、`HANDOFF-PERF-20261205.md`、`HANDOFF-20261205-ONECLICK-CAPTURE.md`、`GATE-DEBT-20261205-SPEECH.md`、`MONITOR-P1-GATE-20261205.md`、`OPTIMIZATION-DECISIONS-20261205.md`、`EXTERNAL-PATH-TUNNEL-20261205.md`、`LLM-TUNING-20261205.md`、`TTS-TRIM-20261205.md`、`DELTA-REVIEW-20261205.md`、`RELEASE-0.1.0-20261205.md`、`presentation-20261205/`。
 > 说法优先级：本文件 > 旧 TODO；但生产事实仍以现场只读核查为准。
 
-## 0. 结论先行（v0.1.0 重新发布后，2026-12-05 18:05 UTC）
+## 0. 结论先行（v0.1.1 补丁发布后，2026-12-06）
 
 1. **发布门禁已全绿**：全量 unittest 815 tests OK（4 skipped）；dry-run PASS；unit `v010_unit_f03` PASS；components `v010_components_f03` PASS（TTS WARN 无 FAIL）；E2E-A `v010_e2e_a_clean` PASS（final 0.234s/opening 0.197s）；E2E-B `v010_e2e_b_clean` PASS（final 0.225s/opening 0.207s）。
 2. **f03 音色/缓存/基线已闭环**：TTS 时长基线按 `BASELINE-CHANGE-VOICE-F03-20261205` 迁到 f03；旧 ref1 基线保留。f03 固定句缓存已重建 33 条（含 1 条 E2E 实际答案变体），生产 cache 现为 33 f03 + 32 ref1。
 3. **E2E 指标口径已闭环**：用 `KUNYU_E2E_PCM_TIMING=1` 的接收端 PCM 时钟计算 `final_to_audio`，缓存命中不再因无 render 日志而为空；E2E-A/B 均 0 FAIL。
-4. **源码/仓库已闭环**：150 本地 release commit、GitHub `main` 发布快照、完整历史分支、`v0.1.0` tag；worktree 干净，root/web `VERSION=v0.1.0`。
-5. **仍属 v0.1.x 的遗留**：`speech_text` 对 `> < ~ C#` 误伤、声纹 API 无鉴权、真实 Windows/60min 未验收、8002 无 healthcheck、旧 app/隧道未清理；不阻断本初始版本，但下一版应修。
+4. **源码/仓库已闭环**：150 本地 release commit、GitHub `main` 发布快照、完整历史分支、`v0.1.1` tag；worktree 干净，root/web `VERSION=v0.1.1`。
+5. **仍属 v0.1.x 的遗留**：P1-2 文本保真已修、P1-4 改写 timeout 已降；声纹 API 无鉴权、真实 Windows/60min 未验收、8002 无 healthcheck、旧 app/隧道未清理仍未闭环。
 
 ## 1. 现场快照（2026-12-05 16:10–18:05 UTC）
 
 | 项 | 实测 |
 |---|---|
 | 服务 | `kunyu-app` active（15:11:28 启动）；`musetalk-render` active |
-| 代码 | 发布版 `v0.1.0`（re-release）；root/web `VERSION=v0.1.0`（两者一致）；当前 HEAD 以 `git rev-parse` 为准 |
+| 代码 | 发布版 `v0.1.1`（补丁）；root/web `VERSION=v0.1.1`（两者一致）；当前 HEAD 以 `git rev-parse` 为准 |
 | 工作树 | 发布提交后干净；运行代码/gate artifacts/文档已分提交；bundle 见 `/root/kunyu-backups/kunyu-150-main-*.bundle` |
-| GitHub | **已打通**：远端 `main` = 发布快照（保留远端 `config.yaml`/`data/avatars/.gitkeep`），`v0.1.0` tag（重推）；备份分支 `deploy-150-20261205`/`deploy-150-backup` = 完整 150 历史 |
+| GitHub | **已打通**：远端 `main` = 发布快照（保留远端 `config.yaml`/`data/avatars/.gitkeep`），`v0.1.1` tag；备份分支 `deploy-150-20261205`/`deploy-150-backup` = 完整 150 历史 |
 | 同步副作用 | 切分支时远端旧 `config.yaml` 曾覆盖 150 生产配置；已从 13:39 的 f03 备份恢复（`REF_FILE=zh_meet_f03`、prebuffer 2.5、llm qwen4），服务未重启，运行态未受影响 |
 | 8010 | HTTP 200；`running=false`、`error=null`；服务 active（15:11:28 启动，未重启） |
 | 8002 | 20 个音色；默认 `zh_meet_f03`；`zh_female_ref1` 已退役/不在列表 |
@@ -167,9 +167,9 @@ venv/bin/python scripts/optimization_gate.py --components e2e --skip-unit \
 > 证据：`DELTA-REVIEW-20261205.md`；评审时 8010 在跑 live 会话，现已结束。以下 4 项是旧 TODO/交接文档没有覆盖的真实缺陷。
 
 1. **声纹标签跨会议错标（P1-1，最高优先）**：`host/brain.py` 的 `status()` 不返回 `meeting_key`；`_state_payload()` 从 `engine.meeting_key` 取，但真实值在 `engine.store.meeting_key`，所以前端拿到的 `meeting_key` 永远为空；`speaker-labels` 只按 `meeting_id` 读，而 `meeting_id` 跨会议复用、`turn_id` 每场从 1 重置 → 新会议第 1 句会显示上一场第 1 句的说话人。已用 `/tmp/launch-delta/vp_xmeet.py` 复现。**2026-12-05 16:35 已修**：`status()`/`_state_payload()` 改用 `engine.store.meeting_key`；前端 `vpLoadLabels` 已有 `meeting_key` 时优先使用；`list_speaker_labels` 无参时返回 400（不再导出全会议标签）。新增 `tests.test_brain_rules.test_status_exposes_store_meeting_key`（15 项 PASS）与 `tests.test_voiceprint_store` 无参 400 断言（5 项 PASS）。仍需真实会议验证。
-2. **speech_text 误伤正常文本（P1-2）**：`tts/speech_text.py` 的 `_MARKUP_ANY` 把单个 `< > ~ # * [ ] $` 当结构化，`needs_normalization` 命中后 `_scrub_output` 删符号；实测 `覆盖率>90%` → `覆盖率 90%`、`1000~2000` → `10002000`、`C#` → `C`、`a->b` → 整句 fallback。修法：只匹配成对/行首标记和真正的图形行；保留数字区间 `~`、比较符 `> <`、`C#/C++`；补负样本 corpus。
+2. **speech_text 误伤正常文本（P1-2）**：`tts/speech_text.py` 的 `_MARKUP_ANY` 把单个 `< > ~ # * [ ] $` 当结构化，`needs_normalization` 命中后 `_scrub_output` 删符号；实测 `覆盖率>90%` → `覆盖率 90%`、`1000~2000` → `10002000`、`C#` → `C`、`a->b` → 整句 fallback。**2026-12-06 已修**：`_scrub_output` 把 `C#/F#` 转 `C sharp/F sharp`、数字区间转“到”、比较符转“大于/小于”、ASCII 箭头转“到”；`_is_diagramish` 只在 ≥2 个箭头时判图；新增 `test_speech_gate.test_prose_operators_and_sharp_names_keep_meaning`，speech gate PASS（58 tests）。
 3. **声纹 API 无鉴权（P1-3）**：`/api/host/voiceprints`、`/api/host/speaker-labels` 无 token/session 校验；LAN 可读 192 维声纹（生物特征）、删共享声纹、读全会议标签。**2026-12-05 16:36 已加 `speaker-labels` 无参 400**；仍缺鉴权/租户/加密。至少复用单会话闸门或反代鉴权；写/删限本机或加 CSRF/来源校验；前端删除“只存本机、不上传”过期注释并在上传前征得同意。
-4. **结构化答案多一次同步 LLM 改写（P1-4）**：`host/brain.py` 对所有 `needs_normalization` 答案调用 `_rewrite_for_speech`（timeout 6s），`ANSWER_WORKER` 单 worker 串行；一个含 `< > # * [` 的问题会额外最多 6s 才开口，并拖住后续答案。短期只对确有可读结构触发、降 timeout、缓存；根治走 L0 structured output（backlog 1）。
+4. **结构化答案多一次同步 LLM 改写（P1-4）**：`host/brain.py` 对所有 `needs_normalization` 答案调用 `_rewrite_for_speech`（timeout 6s），`ANSWER_WORKER` 单 worker 串行；一个含 `< > # * [` 的问题会额外最多 6s 才开口，并拖住后续答案。**2026-12-06 已缓解**：`_rewrite_for_speech` 默认 timeout 降为 3.0s（`HOST_SPEECH_REWRITE_TIMEOUT` 可覆盖）；P1-2 修复后普通文本不再触发改写。根治仍走 L0 structured output（backlog 1）。
 
 **验收**：P1-1/P1-2 加单测/负样本并通过；P1-3 至少加读/写/删保护；P1-4 有超时/缓存证据；四项完成后重新跑 speech gate + unit gate。
 
@@ -179,15 +179,15 @@ venv/bin/python scripts/optimization_gate.py --components e2e --skip-unit \
 4. **24h render/app RSS/HBM 曲线**：当前 metrics history 只有约 2h；render 进程 RSS 约 28.6GB（已加载模型，不代表泄漏）。需要 24h 观察，排除慢泄漏。来源：`HANDOFF-20261205` P1。
 5. **环境清理与单实例**：停/确认 8015、8016、8020 与 `qwen4-opt-static-c8` 等实验实例；演示/验收只留 8010。8010 的残留 running 状态先确认。来源：`HANDOFF-PERF` #2、`HANDOFF-ONECLICK` §7、`TODO-20261205` 清理候选。
 6. **8002 可靠性（共享服务，需 owner 同意）**：`prod-tts` `restart=no`、无 healthcheck；建议外部健康检查/autoheal（systemd timer 或等价编排）每 30s 探 `/health`，连续 2 次失败重启；DELETE 种子保护、`CustomVoice` 无 voice 崩溃属上游/卡 2 owner。来源：`VOICE-LIBRARY` P1/P2、`TODO-CLOSEOUT` P1。
-7. **部署/种子脚本去 ref1 化**：`deploy/agent/deploy.sh seed-voices` 仍硬编码 `zh_female_ref1`；`/root/prod/seed_voices.sh` 仍重灌 ref1+`zh_test_low`；`.env.example` 仍是 ref1。改为读 `config.yaml REF_FILE` 或直接调用 `scripts/seed_voices_8002.py`；种子参考音与 `ref_text` 必须一字不差。来源：`TODO-CLOSEOUT` P1、`VOICE-LIBRARY` P2、`GAPS` P0-6。
-8. **同源 TTS 代理 + 主持页音色显示名**：直连 LAN 时 8010 页面仍访问 `http://<host>:8002`，Firefox/Safari 会拦；外网隧道已用 `/kunyu/_tts`。需决定是否在 8010 前加同源反代/代理；`host.html` 下拉仍显示技术名（`display_name` 只在 manage 生效）。来源：`TODO-CLOSEOUT` P1、`VOICE-LIBRARY` P2。
+7. **部署/种子脚本去 ref1 化**：**2026-12-06 已修**：`deploy/agent/deploy.sh seed-voices` 改为调用 `scripts/seed_voices_8002.py`（读 seeds、只补缺失、校验 REF_FILE），旧硬编码路径仅留兼容回退；`/root/prod/seed_voices.sh` 已改为同一脚本 wrapper（备份 `.bak-ref1-20261206`），dry-run 显示 20 音色/缺 0/默认 f03 OK；`.env.example` 的 `HOST_TTS_VOICE` 示例改为 `zh_meet_f03`。来源：`TODO-CLOSEOUT` P1、`VOICE-LIBRARY` P2、`GAPS` P0-6。
+8. **同源 TTS 代理 + 主持页音色显示名**：**主持页显示名已修（2026-12-06）**：`/api/host/voices` 返回 `display_names`（来自 `speaker_description`），`host.html` 下拉优先显示友好名。**同源 TTS 代理仍未做**：直连 LAN 时 8010 页面访问 `http://<host>:8002`，Firefox/Safari 会拦；外网隧道已用 `/kunyu/_tts`。需决定是否在 8010 前加同源反代/代理。来源：`TODO-CLOSEOUT` P1、`VOICE-LIBRARY` P2。
 9. **烟测/测试数据清理**：`meeting_host/minutes/20261205-085906-688869*`（deploy-smoke）等测试纪要仍在；先备份再删，不要误删真实纪要。来源：`HANDOFF-20261205` P2、`TODO-20261205` P1/P2。
 10. **外网临时隧道收口**：`kunyu_path_proxy.py` + SSH `-R 18090` 仍在跑，管理页无登录、仅 Basic Auth，口令在 `/tmp/kunyu_proxy_creds`。测试结束应清理并轮换口令；若要长期保留，迁 systemd/EnvironmentFile + IP 白名单/SSO。来源：`EXTERNAL-PATH-TUNNEL` §7/8/9。
 11. **声纹发布验收/安全边界（若声纹随本次上线）**：真实会议多说话人阈值（0.62/0.08）验收、短句继承标注/降权、纪要/回放/导出展示 speaker、speaker-labels 的 PUT/DELETE 纠正入口；`voiceprints` 目前全局表无 `owner_user_id/tenant_id`、`embedding_json` 明文、API 无鉴权（与 host API 一致，内网），对外暴露前必须加归属/访问控制/加密/删除审计/限流。离线匿名 diarization（pyannote/FunASR 等）作为会后增强单列 backlog。来源：`TODO-20261205` 声纹 P1。
 
 ## 4. P2 — 清理/一致性/体验（8 组）
 
-1. **VERSION/下载元数据**：zip sha 已对齐（`8280ee95…`，测试常量一致）；根 `VERSION` 与 `web/VERSION` 已统一为发布标签 `v0.1.0`，`tests.test_settings_features` 5 项 PASS。`sync-150.sh` 已改为同步时同时写 root/web `VERSION`=HEAD，避免旧版根/web 不一致。来源：`TODO-20261205` P2、`GAPS` 版本。
+1. **VERSION/下载元数据**：zip sha 已对齐（`8280ee95…`，测试常量一致）；根 `VERSION` 与 `web/VERSION` 已统一为发布标签 `v0.1.1`，`tests.test_settings_features` 5 项 PASS。`sync-150.sh` 已改为同步时同时写 root/web `VERSION`=HEAD，避免旧版根/web 不一致。来源：`TODO-20261205` P2、`GAPS` 版本。
 2. **主题/首页收尾**：`web/assets/theme.js` 两处改动已提交（`fb6cfc6`：legacy minimal→light、toggle 移到 header），**此项可关闭**；`web/index.html` 主题+avatar 动作仍与 WIP 混在一起，等 avatar 门禁全绿一起提交。同步后重跑 14 页主题冒烟；静态资源可选加 `?v=`。来源：`TODO-20261205` P1/P2。
 3. **声纹体验/资产**：`minutes_turns.speaker_*` 已写入但 Markdown/回放未展示；历史 turn 无 `turn_id` 需离线回填；浏览器端 29MB 模型+11MB ORT 低端机性能待评估；`campplus_cn_common.onnx` 与 `web/assets/vendor/ort/` 被 `.gitignore` 排除，新部署必须跑 `scripts/install-voiceprint-assets.sh`，回源不要丢 `web/assets/js/voiceprint.js`。来源：`TODO-20261205` 声纹 P1。
 4. **`zh_test_low` 去留 + ref1 缓存清理**：`zh_test_low` 仍在客户可选列表；32 个 ref1 clip（约 23MB）是否保留作回退或清理，等 voice 决策后处理。来源：`TODO-CLOSEOUT` P1/P2。
