@@ -1,0 +1,6535 @@
+{
+ "started_at": "2026-12-07T14:18:32.071168",
+ "duration_target_s": 600,
+ "samples": [
+  {
+   "t": 5.0,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653124948,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 245,
+     "dropped": 1,
+     "last_frame_age_ms": 16,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 236,
+     "dropped": 1,
+     "last_frame_age_ms": 13
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 10.0,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653129960,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 366,
+     "dropped": 1,
+     "last_frame_age_ms": 29,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 333,
+     "dropped": 1,
+     "last_frame_age_ms": 63
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 15.1,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653134970,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 491,
+     "dropped": 1,
+     "last_frame_age_ms": 39,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 482,
+     "dropped": 1,
+     "last_frame_age_ms": 13
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 20.1,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653139983,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 617,
+     "dropped": 1,
+     "last_frame_age_ms": 52,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 582,
+     "dropped": 1,
+     "last_frame_age_ms": 13
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 25.1,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653144994,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 738,
+     "dropped": 1,
+     "last_frame_age_ms": 13,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 728,
+     "dropped": 1,
+     "last_frame_age_ms": 47
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 30.1,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653150004,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 860,
+     "dropped": 1,
+     "last_frame_age_ms": 24,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 826,
+     "dropped": 1,
+     "last_frame_age_ms": 14
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 35.1,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653155028,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 982,
+     "dropped": 1,
+     "last_frame_age_ms": 48,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 972,
+     "dropped": 1,
+     "last_frame_age_ms": 14
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 40.1,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653160038,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1105,
+     "dropped": 1,
+     "last_frame_age_ms": 41,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1070,
+     "dropped": 1,
+     "last_frame_age_ms": 48
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 45.1,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653165048,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1228,
+     "dropped": 1,
+     "last_frame_age_ms": 18,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1217,
+     "dropped": 1,
+     "last_frame_age_ms": 48
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 50.1,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653170057,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1350,
+     "dropped": 1,
+     "last_frame_age_ms": 28,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1315,
+     "dropped": 1,
+     "last_frame_age_ms": 48
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 55.2,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653175067,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1472,
+     "dropped": 1,
+     "last_frame_age_ms": 37,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1461,
+     "dropped": 1,
+     "last_frame_age_ms": 48
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 60.2,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653180077,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1594,
+     "dropped": 1,
+     "last_frame_age_ms": 48,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1558,
+     "dropped": 1,
+     "last_frame_age_ms": 48
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 65.2,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653185086,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1715,
+     "dropped": 1,
+     "last_frame_age_ms": 7,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1703,
+     "dropped": 1,
+     "last_frame_age_ms": 15
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 70.2,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653190098,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1837,
+     "dropped": 1,
+     "last_frame_age_ms": 19,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1801,
+     "dropped": 1,
+     "last_frame_age_ms": 49
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 75.2,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653195108,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1958,
+     "dropped": 1,
+     "last_frame_age_ms": 46,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1947,
+     "dropped": 1,
+     "last_frame_age_ms": 16
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 80.2,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653200118,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2081,
+     "dropped": 1,
+     "last_frame_age_ms": 40,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2044,
+     "dropped": 1,
+     "last_frame_age_ms": 49
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 85.2,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653205128,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2202,
+     "dropped": 1,
+     "last_frame_age_ms": 50,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2190,
+     "dropped": 1,
+     "last_frame_age_ms": 49
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 90.2,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653210139,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2324,
+     "dropped": 1,
+     "last_frame_age_ms": 11,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2287,
+     "dropped": 1,
+     "last_frame_age_ms": 50
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 95.2,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653215148,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2446,
+     "dropped": 1,
+     "last_frame_age_ms": 4,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2432,
+     "dropped": 1,
+     "last_frame_age_ms": 50
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 100.2,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653220160,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2567,
+     "dropped": 1,
+     "last_frame_age_ms": 16,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2529,
+     "dropped": 1,
+     "last_frame_age_ms": 50
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 105.3,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653225169,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2688,
+     "dropped": 1,
+     "last_frame_age_ms": 8,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2675,
+     "dropped": 1,
+     "last_frame_age_ms": 50
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 110.3,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653230179,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2811,
+     "dropped": 1,
+     "last_frame_age_ms": 35,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2772,
+     "dropped": 1,
+     "last_frame_age_ms": 0
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 115.3,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653235227,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2933,
+     "dropped": 1,
+     "last_frame_age_ms": 17,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2917,
+     "dropped": 1,
+     "last_frame_age_ms": 17
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 120.3,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653240238,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 3053,
+     "dropped": 1,
+     "last_frame_age_ms": 44,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 3013,
+     "dropped": 1,
+     "last_frame_age_ms": 34
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 125.3,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653245249,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 3179,
+     "dropped": 1,
+     "last_frame_age_ms": 39,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 3163,
+     "dropped": 1,
+     "last_frame_age_ms": 1
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 130.3,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653250261,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 3303,
+     "dropped": 1,
+     "last_frame_age_ms": 34,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 3263,
+     "dropped": 1,
+     "last_frame_age_ms": 1
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 135.4,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653255272,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 3424,
+     "dropped": 1,
+     "last_frame_age_ms": 46,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 3407,
+     "dropped": 1,
+     "last_frame_age_ms": 51
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 140.4,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653260281,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 3546,
+     "dropped": 1,
+     "last_frame_age_ms": 22,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 3505,
+     "dropped": 1,
+     "last_frame_age_ms": 2
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 145.4,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653265291,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 3667,
+     "dropped": 1,
+     "last_frame_age_ms": 15,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 3651,
+     "dropped": 1,
+     "last_frame_age_ms": 2
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 150.4,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653270301,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 3789,
+     "dropped": 2,
+     "last_frame_age_ms": 25,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 3748,
+     "dropped": 1,
+     "last_frame_age_ms": 19
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 155.4,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653275311,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 3911,
+     "dropped": 2,
+     "last_frame_age_ms": 2,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 3894,
+     "dropped": 2,
+     "last_frame_age_ms": 2
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 160.4,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653280323,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4033,
+     "dropped": 2,
+     "last_frame_age_ms": 14,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 3991,
+     "dropped": 2,
+     "last_frame_age_ms": 2
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 165.4,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653285334,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4155,
+     "dropped": 2,
+     "last_frame_age_ms": 9,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4137,
+     "dropped": 2,
+     "last_frame_age_ms": 3
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 170.4,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653290344,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4278,
+     "dropped": 2,
+     "last_frame_age_ms": 3,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4235,
+     "dropped": 2,
+     "last_frame_age_ms": 3
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 175.4,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653295354,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4400,
+     "dropped": 2,
+     "last_frame_age_ms": 13,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4381,
+     "dropped": 2,
+     "last_frame_age_ms": 20
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 180.4,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653300363,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4521,
+     "dropped": 3,
+     "last_frame_age_ms": 22,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4479,
+     "dropped": 2,
+     "last_frame_age_ms": 20
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 185.5,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653305373,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4643,
+     "dropped": 3,
+     "last_frame_age_ms": 32,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4625,
+     "dropped": 3,
+     "last_frame_age_ms": 20
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 190.5,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653310383,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4765,
+     "dropped": 3,
+     "last_frame_age_ms": 26,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4722,
+     "dropped": 3,
+     "last_frame_age_ms": 20
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 195.5,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653315393,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4888,
+     "dropped": 4,
+     "last_frame_age_ms": 36,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4868,
+     "dropped": 4,
+     "last_frame_age_ms": 71
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 200.5,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653320403,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5010,
+     "dropped": 4,
+     "last_frame_age_ms": 46,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4966,
+     "dropped": 4,
+     "last_frame_age_ms": 21
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 205.5,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653325427,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5133,
+     "dropped": 5,
+     "last_frame_age_ms": 3,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5112,
+     "dropped": 5,
+     "last_frame_age_ms": 4
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 210.5,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653330437,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5254,
+     "dropped": 5,
+     "last_frame_age_ms": 12,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5210,
+     "dropped": 5,
+     "last_frame_age_ms": 21
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 215.5,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653335460,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5377,
+     "dropped": 6,
+     "last_frame_age_ms": 35,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5356,
+     "dropped": 6,
+     "last_frame_age_ms": 5
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 220.6,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653340470,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5499,
+     "dropped": 6,
+     "last_frame_age_ms": 44,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5453,
+     "dropped": 6,
+     "last_frame_age_ms": 21
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 225.6,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653345505,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5619,
+     "dropped": 7,
+     "last_frame_age_ms": 32,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5599,
+     "dropped": 7,
+     "last_frame_age_ms": 5
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 230.6,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653350515,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5742,
+     "dropped": 7,
+     "last_frame_age_ms": 43,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5695,
+     "dropped": 7,
+     "last_frame_age_ms": 5
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 235.6,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653355526,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5867,
+     "dropped": 7,
+     "last_frame_age_ms": 37,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5845,
+     "dropped": 7,
+     "last_frame_age_ms": 39
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 240.6,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653360538,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5992,
+     "dropped": 7,
+     "last_frame_age_ms": 32,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5945,
+     "dropped": 7,
+     "last_frame_age_ms": 39
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 271.3,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653391165,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 174,
+     "dropped": 0,
+     "last_frame_age_ms": 11,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 160,
+     "dropped": 0,
+     "last_frame_age_ms": 7
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 276.3,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653396176,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 296,
+     "dropped": 1,
+     "last_frame_age_ms": 22,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 258,
+     "dropped": 1,
+     "last_frame_age_ms": 24
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 281.3,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653401186,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 418,
+     "dropped": 1,
+     "last_frame_age_ms": 32,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 405,
+     "dropped": 1,
+     "last_frame_age_ms": 7
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 286.3,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653406195,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 541,
+     "dropped": 2,
+     "last_frame_age_ms": 42,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 503,
+     "dropped": 2,
+     "last_frame_age_ms": 41
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 291.3,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653411206,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 664,
+     "dropped": 2,
+     "last_frame_age_ms": 3,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 649,
+     "dropped": 2,
+     "last_frame_age_ms": 8
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 296.3,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653416228,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 786,
+     "dropped": 2,
+     "last_frame_age_ms": 25,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 747,
+     "dropped": 2,
+     "last_frame_age_ms": 8
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 301.3,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653421238,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 909,
+     "dropped": 2,
+     "last_frame_age_ms": 35,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 894,
+     "dropped": 2,
+     "last_frame_age_ms": 8
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 306.3,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653426248,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1031,
+     "dropped": 2,
+     "last_frame_age_ms": 45,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 991,
+     "dropped": 2,
+     "last_frame_age_ms": 8
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 311.3,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653431258,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1153,
+     "dropped": 2,
+     "last_frame_age_ms": 5,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1137,
+     "dropped": 2,
+     "last_frame_age_ms": 25
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 316.4,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653436268,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1275,
+     "dropped": 2,
+     "last_frame_age_ms": 16,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1235,
+     "dropped": 2,
+     "last_frame_age_ms": 9
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 321.4,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653441278,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1398,
+     "dropped": 2,
+     "last_frame_age_ms": 43,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1382,
+     "dropped": 2,
+     "last_frame_age_ms": 26
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 326.4,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653446287,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1520,
+     "dropped": 2,
+     "last_frame_age_ms": 18,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1479,
+     "dropped": 2,
+     "last_frame_age_ms": 26
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 331.4,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653451297,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1643,
+     "dropped": 2,
+     "last_frame_age_ms": 29,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1626,
+     "dropped": 2,
+     "last_frame_age_ms": 26
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 336.4,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653456330,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1763,
+     "dropped": 2,
+     "last_frame_age_ms": 62,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1722,
+     "dropped": 2,
+     "last_frame_age_ms": 43
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 341.4,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653461342,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1884,
+     "dropped": 3,
+     "last_frame_age_ms": 24,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1866,
+     "dropped": 3,
+     "last_frame_age_ms": 26
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 346.4,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653466353,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2009,
+     "dropped": 3,
+     "last_frame_age_ms": 2,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 1965,
+     "dropped": 3,
+     "last_frame_age_ms": 43
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 351.4,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653471363,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2134,
+     "dropped": 3,
+     "last_frame_age_ms": 12,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2115,
+     "dropped": 3,
+     "last_frame_age_ms": 43
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 356.5,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653476374,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2260,
+     "dropped": 3,
+     "last_frame_age_ms": 40,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2215,
+     "dropped": 3,
+     "last_frame_age_ms": 27
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 361.5,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653481384,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2381,
+     "dropped": 3,
+     "last_frame_age_ms": 0,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2362,
+     "dropped": 3,
+     "last_frame_age_ms": 27
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 366.5,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653486394,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2503,
+     "dropped": 3,
+     "last_frame_age_ms": 10,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2460,
+     "dropped": 3,
+     "last_frame_age_ms": 44
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 371.5,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653491405,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2625,
+     "dropped": 3,
+     "last_frame_age_ms": 22,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2606,
+     "dropped": 3,
+     "last_frame_age_ms": 28
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 376.5,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653496428,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2747,
+     "dropped": 3,
+     "last_frame_age_ms": 28,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2703,
+     "dropped": 3,
+     "last_frame_age_ms": 44
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 381.5,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653501438,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2869,
+     "dropped": 3,
+     "last_frame_age_ms": 38,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2850,
+     "dropped": 3,
+     "last_frame_age_ms": 28
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 386.5,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653506447,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2992,
+     "dropped": 3,
+     "last_frame_age_ms": 47,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 2948,
+     "dropped": 3,
+     "last_frame_age_ms": 45
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 391.5,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653511456,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 3114,
+     "dropped": 3,
+     "last_frame_age_ms": 7,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 3094,
+     "dropped": 3,
+     "last_frame_age_ms": 28
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 396.5,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653516465,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 3236,
+     "dropped": 3,
+     "last_frame_age_ms": 33,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 3191,
+     "dropped": 3,
+     "last_frame_age_ms": 45
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 401.6,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653521475,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 3358,
+     "dropped": 3,
+     "last_frame_age_ms": 26,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 3338,
+     "dropped": 3,
+     "last_frame_age_ms": 29
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 438.6,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653558531,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4261,
+     "dropped": 3,
+     "last_frame_age_ms": 0,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4214,
+     "dropped": 3,
+     "last_frame_age_ms": 30
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 443.6,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653563540,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4382,
+     "dropped": 3,
+     "last_frame_age_ms": 26,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4360,
+     "dropped": 3,
+     "last_frame_age_ms": 30
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 448.7,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653568572,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4503,
+     "dropped": 3,
+     "last_frame_age_ms": 25,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4456,
+     "dropped": 3,
+     "last_frame_age_ms": 47
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 453.7,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653573582,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4624,
+     "dropped": 3,
+     "last_frame_age_ms": 18,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4600,
+     "dropped": 3,
+     "last_frame_age_ms": 14
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 458.7,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653578596,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4749,
+     "dropped": 3,
+     "last_frame_age_ms": 49,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4700,
+     "dropped": 3,
+     "last_frame_age_ms": 14
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 463.7,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653583608,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4874,
+     "dropped": 3,
+     "last_frame_age_ms": 12,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4849,
+     "dropped": 3,
+     "last_frame_age_ms": 15
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 468.7,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653588632,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4998,
+     "dropped": 3,
+     "last_frame_age_ms": 2,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 4997,
+     "dropped": 3,
+     "last_frame_age_ms": 48
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 473.8,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653593652,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5115,
+     "dropped": 3,
+     "last_frame_age_ms": 6,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5091,
+     "dropped": 3,
+     "last_frame_age_ms": 14
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 478.8,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653598687,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5232,
+     "dropped": 4,
+     "last_frame_age_ms": 22,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5230,
+     "dropped": 4,
+     "last_frame_age_ms": 47
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 483.8,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653603707,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5348,
+     "dropped": 4,
+     "last_frame_age_ms": 45,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5323,
+     "dropped": 4,
+     "last_frame_age_ms": 48
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 488.8,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653608728,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5466,
+     "dropped": 4,
+     "last_frame_age_ms": 15,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5463,
+     "dropped": 4,
+     "last_frame_age_ms": 20
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 493.8,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653613749,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5584,
+     "dropped": 4,
+     "last_frame_age_ms": 3,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5557,
+     "dropped": 4,
+     "last_frame_age_ms": 48
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 498.9,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653618773,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5700,
+     "dropped": 4,
+     "last_frame_age_ms": 58,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5697,
+     "dropped": 4,
+     "last_frame_age_ms": 15
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 503.9,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653623800,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5817,
+     "dropped": 4,
+     "last_frame_age_ms": 5,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5789,
+     "dropped": 4,
+     "last_frame_age_ms": 32
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 508.9,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653628838,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5933,
+     "dropped": 4,
+     "last_frame_age_ms": 12,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 5928,
+     "dropped": 4,
+     "last_frame_age_ms": 16
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 514.0,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653633858,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 6050,
+     "dropped": 4,
+     "last_frame_age_ms": 9,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 6021,
+     "dropped": 4,
+     "last_frame_age_ms": 16
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 519.0,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653638883,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 6168,
+     "dropped": 4,
+     "last_frame_age_ms": 38,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 6161,
+     "dropped": 4,
+     "last_frame_age_ms": 49
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 524.0,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653643927,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 6288,
+     "dropped": 5,
+     "last_frame_age_ms": 49,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 6257,
+     "dropped": 5,
+     "last_frame_age_ms": 49
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 529.1,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653648953,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 6407,
+     "dropped": 5,
+     "last_frame_age_ms": 9,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 6399,
+     "dropped": 5,
+     "last_frame_age_ms": 50
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 534.1,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653653982,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 6525,
+     "dropped": 5,
+     "last_frame_age_ms": 21,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 6493,
+     "dropped": 5,
+     "last_frame_age_ms": 50
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 539.1,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653659034,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 6645,
+     "dropped": 5,
+     "last_frame_age_ms": 23,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 6635,
+     "dropped": 5,
+     "last_frame_age_ms": 0
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 544.2,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653664065,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 6764,
+     "dropped": 5,
+     "last_frame_age_ms": 4,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 6729,
+     "dropped": 5,
+     "last_frame_age_ms": 0
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 549.2,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653669097,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 6883,
+     "dropped": 5,
+     "last_frame_age_ms": 20,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 6871,
+     "dropped": 5,
+     "last_frame_age_ms": 1
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 554.2,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653674109,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 7000,
+     "dropped": 5,
+     "last_frame_age_ms": 15,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 6965,
+     "dropped": 5,
+     "last_frame_age_ms": 35
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 559.3,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653679168,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 7122,
+     "dropped": 5,
+     "last_frame_age_ms": 43,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 7109,
+     "dropped": 5,
+     "last_frame_age_ms": 4
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 564.3,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653684195,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 7237,
+     "dropped": 5,
+     "last_frame_age_ms": 19,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 7200,
+     "dropped": 5,
+     "last_frame_age_ms": 52
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 569.3,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653689235,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 7357,
+     "dropped": 5,
+     "last_frame_age_ms": 7,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 7343,
+     "dropped": 5,
+     "last_frame_age_ms": 2
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 574.3,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653694258,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 7472,
+     "dropped": 5,
+     "last_frame_age_ms": 50,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 7433,
+     "dropped": 5,
+     "last_frame_age_ms": 17
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 579.4,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653699279,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 7597,
+     "dropped": 5,
+     "last_frame_age_ms": 20,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 7581,
+     "dropped": 5,
+     "last_frame_age_ms": 2
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 584.4,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653704292,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 7716,
+     "dropped": 5,
+     "last_frame_age_ms": 17,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 7676,
+     "dropped": 5,
+     "last_frame_age_ms": 19
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 589.4,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653709329,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 7834,
+     "dropped": 5,
+     "last_frame_age_ms": 4,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 7817,
+     "dropped": 5,
+     "last_frame_age_ms": 19
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 594.4,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653714346,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 7953,
+     "dropped": 5,
+     "last_frame_age_ms": 38,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 7912,
+     "dropped": 5,
+     "last_frame_age_ms": 20
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 599.5,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653719369,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 8071,
+     "dropped": 5,
+     "last_frame_age_ms": 28,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 8053,
+     "dropped": 5,
+     "last_frame_age_ms": 14
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "t": 604.5,
+   "browser": {
+    "page": "index.html",
+    "title": "鲲语 · AI 会议主持 | 神州鲲泰 FDE",
+    "ts": 1796653724385,
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "recording": false,
+    "speaking": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 8189,
+     "dropped": 5,
+     "last_frame_age_ms": 26,
+     "ready_state": 4,
+     "paused": false,
+     "stalled": false
+    },
+    "applied_revision": 1,
+    "program_scene": "avatar_live",
+    "monitor_active": false,
+    "audio_monitor_error": null,
+    "captions_visible": true,
+    "captions_mode": "all",
+    "muted": false,
+    "bigscreen": true,
+    "transport": "ws",
+    "viewport": {
+     "width": 1600,
+     "height": 900,
+     "dpr": 1,
+     "visible": true
+    },
+    "url": "/index.html"
+   },
+   "server": {
+    "desired": "disconnected",
+    "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+    "conn": "connected",
+    "speaking": false,
+    "recording": false,
+    "stalled": false,
+    "video": {
+     "width": 1920,
+     "height": 1080,
+     "frames": 8147,
+     "dropped": 5,
+     "last_frame_age_ms": 3
+    }
+   },
+   "stageOnline": true,
+   "bigscreen": true,
+   "pc": 1,
+   "stalls": 0
+  }
+ ],
+ "say_calls": [
+  {
+   "t": 0.0,
+   "status": 200,
+   "code": 0
+  },
+  {
+   "t": 110.3,
+   "status": 200,
+   "code": 0
+  },
+  {
+   "t": 220.6,
+   "status": 200,
+   "code": 0
+  },
+  {
+   "t": 331.4,
+   "status": 200,
+   "code": 0
+  },
+  {
+   "t": 443.6,
+   "status": 200,
+   "code": 0
+  },
+  {
+   "t": 554.2,
+   "status": 200,
+   "code": 0
+  }
+ ],
+ "errors": [],
+ "visibility": [
+  {
+   "phase": "background",
+   "hidden": false,
+   "pc": 1,
+   "stalls": 0
+  },
+  {
+   "phase": "foreground",
+   "hidden": false,
+   "pc": 1,
+   "stalls": 0,
+   "lastAge": 11
+  }
+ ],
+ "connect": {
+  "conn": "connected",
+  "ready": 4,
+  "sid": "225f5a6a-0b71-4687-bb85-a12079e15a67"
+ },
+ "stage_session": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+ "lease": {
+  "status": 200,
+  "lease_id": "lease-de985bfc34f64ec0",
+  "revision": 0
+ },
+ "display_set": {
+  "status": 200,
+  "body": {
+   "code": 0,
+   "data": {
+    "revision": 1,
+    "state": {
+     "revision": 1,
+     "updated_at": 1796653117912,
+     "mode": "live",
+     "program": {
+      "scene": "avatar_live",
+      "data": {},
+      "since": 1796650314586,
+      "prev": []
+     },
+     "preview": {
+      "scene": "avatar_live",
+      "data": {}
+     },
+     "captions": {
+      "visible": true,
+      "mode": "all",
+      "recent": [
+       {
+        "t": 1796650433124,
+        "speaker": "鲲语",
+        "text": "权限遗漏、验收样本不足和回滚演练缺失。\n行动项今天同步，周三完成验收。",
+        "final": true
+       },
+       {
+        "t": 1796650531944,
+        "speaker": "鲲语",
+        "text": "权限遗漏、验收样本不足和回滚演练缺失。\n行动项今天同步，周三完成验收。",
+        "final": true
+       },
+       {
+        "t": 1796650633541,
+        "speaker": "鲲语",
+        "text": "权限遗漏、验收样本不足和回滚演练缺失。\n行动项今天同步，周三完成验收。",
+        "final": true
+       },
+       {
+        "t": 1796652289501,
+        "speaker": "鲲语",
+        "text": "权限遗漏、验收样本不足和回滚演练缺失。\n行动项今天同步，周三完成验收。",
+        "final": true
+       },
+       {
+        "t": 1796652401494,
+        "speaker": "鲲语",
+        "text": "权限遗漏、验收样本不足和回滚演练缺失。\n行动项今天同步，周三完成验收。",
+        "final": true
+       },
+       {
+        "t": 1796652511614,
+        "speaker": "鲲语",
+        "text": "权限遗漏、验收样本不足和回滚演练缺失。\n行动项今天同步，周三完成验收。",
+        "final": true
+       },
+       {
+        "t": 1796652620416,
+        "speaker": "鲲语",
+        "text": "权限遗漏、验收样本不足和回滚演练缺失。\n行动项今天同步，周三完成验收。",
+        "final": true
+       },
+       {
+        "t": 1796652735316,
+        "speaker": "鲲语",
+        "text": "权限遗漏、验收样本不足和回滚演练缺失。\n行动项今天同步，周三完成验收。",
+        "final": true
+       }
+      ]
+     },
+     "audio": {
+      "muted": false
+     },
+     "display": {
+      "bigscreen": true
+     },
+     "avatar": {
+      "desired": "disconnected",
+      "sessionid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+      "conn": "connected",
+      "speaking": false,
+      "recording": false,
+      "stalled": false,
+      "video": {
+       "width": 1920,
+       "height": 1080,
+       "frames": 43,
+       "dropped": 1,
+       "last_frame_age_ms": 13
+      }
+     },
+     "meeting": {
+      "running": false,
+      "state": null,
+      "item_title": null,
+      "remaining_sec": null
+     },
+     "stage": {
+      "online": true,
+      "page": "index.html",
+      "last_seen_age_sec": 1.3,
+      "frame": {
+       "available": true,
+       "ts": 1796653117823,
+       "age_sec": 0.09,
+       "width": 853,
+       "height": 480
+      },
+      "monitor_active": false,
+      "monitor_seq": 0,
+      "applied_revision": 0,
+      "viewport": {
+       "width": 1600,
+       "height": 900,
+       "dpr": 1,
+       "visible": true
+      }
+     },
+     "lease": {
+      "id": "lease-de985bfc34f64ec0",
+      "actor": "soak-real-1796653112",
+      "expires_at": 1796653417901,
+      "heartbeat_at": 1796653117901
+     },
+     "preflight": {
+      "status": "GO",
+      "checks": [
+       {
+        "id": "stage",
+        "label": "舞台页在线",
+        "ok": true,
+        "critical": true,
+        "detail": "舞台 WS 已注册"
+       },
+       {
+        "id": "avatar",
+        "label": "数字人画面",
+        "ok": true,
+        "critical": true,
+        "detail": "媒体连接 connected"
+       },
+       {
+        "id": "frame",
+        "label": "舞台缩略图",
+        "ok": true,
+        "critical": false,
+        "detail": "最近一帧 0.09s 前"
+       },
+       {
+        "id": "lease",
+        "label": "编导租约",
+        "ok": true,
+        "critical": false,
+        "detail": "soak-real-1796653112 持有租约"
+       },
+       {
+        "id": "audio",
+        "label": "现场声音",
+        "ok": true,
+        "critical": false,
+        "detail": "声音输出正常"
+       },
+       {
+        "id": "captions",
+        "label": "字幕显示",
+        "ok": true,
+        "critical": false,
+        "detail": "字幕可见"
+       },
+       {
+        "id": "meeting",
+        "label": "会议状态",
+        "ok": false,
+        "critical": false,
+        "detail": "会议未启动"
+       }
+      ]
+     }
+    },
+    "duplicate": false,
+    "degraded": false,
+    "ack": {
+     "stage_online": true,
+     "delivered": true,
+     "acked": true,
+     "effect_ms": 0,
+     "error": null
+    },
+    "stage_result": {
+     "bigscreen": true,
+     "applied": true
+    }
+   }
+  }
+ },
+ "toggle_done": {
+  "t": 266.2
+ },
+ "finish": {
+  "t": 604.5,
+  "pc": 1,
+  "stalls": 0,
+  "sid": "225f5a6a-0b71-4687-bb85-a12079e15a67",
+  "stage": {
+   "online": true,
+   "page": "index.html",
+   "last_seen_age_sec": 1.85,
+   "frame": {
+    "available": true,
+    "ts": 1796653724429,
+    "age_sec": 0.03,
+    "width": 853,
+    "height": 480
+   },
+   "monitor_active": false,
+   "monitor_seq": 0,
+   "applied_revision": 1,
+   "viewport": {
+    "width": 1600,
+    "height": 900,
+    "dpr": 1,
+    "visible": true
+   }
+  }
+ },
+ "summary": {
+  "samples": 109,
+  "duration_s": 604.5,
+  "max_last_frame_age_ms": 62,
+  "max_dropped": 7,
+  "max_frames": 8189,
+  "approx_fps_p50": 24.4,
+  "pc_count": 1,
+  "stall_calls": 0,
+  "stage_online_end": true,
+  "session_stable": true,
+  "visibility": [
+   {
+    "phase": "background",
+    "hidden": false,
+    "pc": 1,
+    "stalls": 0
+   },
+   {
+    "phase": "foreground",
+    "hidden": false,
+    "pc": 1,
+    "stalls": 0,
+    "lastAge": 11
+   }
+  ],
+  "errors": []
+ }
+}

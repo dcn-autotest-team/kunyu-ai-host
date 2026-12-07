@@ -445,5 +445,65 @@ class VoiceChangeTests(unittest.TestCase):
         self.assertNotIn("tts.voice_ab_signoff", _statuses(checks))
 
 
+class E2ECacheHitTimingTests(unittest.TestCase):
+    """E2E-A has no OmniTTS events; the gate must still measure the receiver."""
+
+    def _baseline(self):
+        return {
+            "e2e": {
+                "source_frames": 1665,
+                "transcript_count": 15,
+                "host_actions": [{"kind": k} for k in gate.E2E_REQUIRED_ACTIONS],
+                "asr": {"cer": 0.0368},
+                "host_speech": {"final_to_audio_s": {"p50": 5.0}},
+            }
+        }
+
+    def _measurement(self, *, live=False):
+        speech = {"per_line": [], "final_to_audio_s": {"n": 0}}
+        if live:
+            speech = {
+                "per_line": [{"kind": "answer", "final_to_audio_s": 2.158}],
+                "final_to_audio_s": {"n": 1, "p50": 2.158},
+            }
+        return {
+            "transcript_count": 15,
+            "host_actions": [{"kind": k} for k in gate.E2E_REQUIRED_ACTIONS],
+            "asr": {"cer": 0.0},
+            "host_speech": speech,
+            "host_audio": {
+                "opening_first_audio": {"first_audio_s": 0.228},
+                "first_audio_after_action_s": {"p50": 0.185},
+            },
+        }
+
+    def test_all_cache_uses_receiver_action_audio(self):
+        checks = gate.evaluate_e2e(
+            self._measurement(), self._baseline(), None,
+            {"final_audio": 0.5, "opening_audio": 0.5},
+            allow_missing_evidence=True,
+        )
+        final = _check(checks, "e2e.final_to_audio_p50")
+        opening = _check(checks, "e2e.opening_audio")
+        self.assertEqual(final["measured"], 0.185)
+        self.assertEqual(final["status"], "PASS")
+        self.assertIn("all-cache", final["detail"])
+        self.assertEqual(opening["measured"], 0.228)
+        self.assertEqual(opening["status"], "PASS")
+        self.assertEqual(_check(checks, "e2e.live_final_to_audio")["status"], "SKIP")
+
+    def test_live_miss_still_uses_host_speech(self):
+        checks = gate.evaluate_e2e(
+            self._measurement(live=True), self._baseline(), None,
+            {"final_audio": 3.2, "opening_audio": 0.5},
+            allow_missing_evidence=True,
+        )
+        final = _check(checks, "e2e.final_to_audio_p50")
+        live = _check(checks, "e2e.live_final_to_audio")
+        self.assertEqual(final["measured"], 2.158)
+        self.assertEqual(live["measured"], 2.158)
+        self.assertEqual(live["status"], "PASS")
+
+
 if __name__ == "__main__":
     unittest.main()

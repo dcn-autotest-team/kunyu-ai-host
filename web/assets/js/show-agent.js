@@ -167,12 +167,15 @@
     // 主 #video 在大屏时被完全盖住，Chrome 会停止它的 rVFC；舞台的
     // “假在线”看门狗只认全局 lastVideoFrameAt。这里给真正可见的
     // #bigscreenVideo 单独挂一个帧时钟，大屏期间持续刷新它。
-    function syncBigscreenClock() {
+    function syncBigscreenClock(force) {
         const big = document.getElementById('bigscreenVideo');
         if (!big || typeof big.requestVideoFrameCallback !== 'function') return;
-        if (big.__kunyuBigClock) return;
+        if (big.__kunyuBigClock && !force) return;
         big.__kunyuBigClock = true;
+        const gen = (big.__kunyuBigClockGen || 0) + 1;
+        big.__kunyuBigClockGen = gen;
         const tick = () => {
+            if (gen !== big.__kunyuBigClockGen) return;
             if (bigscreenOn() && big.srcObject) {
                 try { lastVideoFrameAt = Date.now(); } catch (e) { /* 非舞台页 */ }
             }
@@ -181,6 +184,42 @@
             }
         };
         big.requestVideoFrameCallback(tick);
+    }
+
+    // 页面从后台切回来时先给看门狗一个宽限期。后台期间浏览器会暂停
+    // rVFC，不能把这段“不可见”误判成媒体断流；同时重新挂一次大屏时钟，
+    // 防止浏览器在后台把 rVFC 回调取消。
+    document.addEventListener('visibilitychange', function () {
+        if (document.hidden) return;
+        try { lastVideoFrameAt = Date.now(); } catch (e) { /* 非舞台页 */ }
+        syncBigscreenClock(true);
+    });
+
+    // 进入大屏时 #bigscreenVideo 才真正可见。若它在隐藏期间被浏览器暂停
+    // rVFC，必须强制重挂一次时钟；否则大屏刚打开时看门狗仍可能误判。
+    function hookBigscreenToggle() {
+        if (window.__kunyuBigscreenToggleHook) return;
+        const realEnter = window.enterBigScreen;
+        const realExit = window.exitBigScreen;
+        if (typeof realEnter !== 'function' || typeof realExit !== 'function') return;
+        window.__kunyuBigscreenToggleHook = true;
+        window.enterBigScreen = function () {
+            const result = realEnter.apply(this, arguments);
+            const after = () => {
+                try { lastVideoFrameAt = Date.now(); } catch (e) { /* 非舞台页 */ }
+                syncBigscreenClock(true);
+            };
+            if (result && typeof result.then === 'function') {
+                return result.then(function (value) { after(); return value; });
+            }
+            after();
+            return result;
+        };
+        window.exitBigScreen = function () {
+            const result = realExit.apply(this, arguments);
+            try { lastVideoFrameAt = Date.now(); } catch (e) { /* 非舞台页 */ }
+            return result;
+        };
     }
 
     function videoStats() {
@@ -1657,6 +1696,7 @@
         installStyles();
         ensureOverlays();
         syncBigscreenClock();
+        hookBigscreenToggle();
         installCaptionHook();
         bindKeys();
         bindAudioResume();

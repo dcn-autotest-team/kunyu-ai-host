@@ -430,9 +430,14 @@ class IndexBigscreenVideoSelectionTest(_StaticPageServer):
             page.evaluate("window.__bigTick()")
             self.assertEqual(page.evaluate("lastVideoFrameAt"), 0)
 
-            # 大屏：可见的 #bigscreenVideo 帧必须刷新看门狗时钟。
+            # 大屏：可见的 #bigscreenVideo 帧必须刷新看门狗时钟；进入大屏
+            # 还必须强制重挂一次时钟，不能依赖隐藏期间的旧 rVFC 回调。
             page.evaluate("enterBigScreen()")
             page.wait_for_function("document.getElementById('bigscreen').hidden === false")
+            self.assertGreaterEqual(
+                page.evaluate("document.getElementById('bigscreenVideo').__kunyuBigClockGen"),
+                2,
+            )
             page.evaluate("lastVideoFrameAt = 0")
             page.evaluate("window.__bigTick()")
             self.assertGreater(page.evaluate("lastVideoFrameAt"), 0)
@@ -445,13 +450,168 @@ class IndexBigscreenVideoSelectionTest(_StaticPageServer):
             self.assertEqual(self._errors, [])
             browser.close()
 
+    def test_visibility_grace_prevents_false_reconnect(self):
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            page = self._open_page(browser)
+            page.evaluate("start()")
+            page.wait_for_timeout(400)
+            page.evaluate("__pcs[0].setConnectionState('connected')")
+            page.add_script_tag(
+                url=self.base_url + "/assets/js/show-agent.js?v=test-visibility"
+            )
+            page.wait_for_function("window.ShowAgent && typeof ShowAgent.status === 'function'")
+            page.evaluate(
+                """
+                () => {
+                    const big = document.getElementById('bigscreenVideo');
+                    big.srcObject = new MediaStream();
+                    big.requestVideoFrameCallback = (cb) => { window.__bigTick = cb; };
+                    delete big.__kunyuBigClock;
+                    ShowAgent.syncBigscreenClock();
+                    window.__stallCalls = 0;
+                    const real = scheduleAutoReconnect;
+                    scheduleAutoReconnect = function(kind) {
+                        window.__stallCalls += 1;
+                        return real.apply(this, arguments);
+                    };
+                    Object.defineProperty(document, 'hidden', {configurable: true, value: true});
+                    document.dispatchEvent(new Event('visibilitychange'));
+                    lastVideoFrameAt = Date.now() - 11000;
+                }
+                """
+            )
+            # 后台 12s：看门狗必须跳过，不能重连。
+            page.wait_for_timeout(12000)
+            self.assertEqual(page.evaluate("window.__stallCalls"), 0)
+            self.assertEqual(page.evaluate("__pcs.length"), 1)
+
+            # 回到前台：宽限期先刷新时钟，不能立刻误重连。
+            page.evaluate(
+                """
+                () => {
+                    Object.defineProperty(document, 'hidden', {configurable: true, value: false});
+                    document.dispatchEvent(new Event('visibilitychange'));
+                }
+                """
+            )
+            page.wait_for_timeout(3000)
+            self.assertLess(page.evaluate("Date.now() - lastVideoFrameAt"), 3500)
+            self.assertEqual(page.evaluate("window.__stallCalls"), 0)
+            self.assertEqual(page.evaluate("__pcs.length"), 1)
+            self.assertEqual(self._errors, [])
+            browser.close()
+
+    def test_visible_bigscreen_stall_still_reconnects(self):
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            page = self._open_page(browser)
+            page.evaluate("start()")
+            page.wait_for_timeout(400)
+            page.evaluate("__pcs[0].setConnectionState('connected')")
+            page.add_script_tag(
+                url=self.base_url + "/assets/js/show-agent.js?v=test-stall"
+            )
+            page.wait_for_function("window.ShowAgent && typeof ShowAgent.status === 'function'")
+            page.evaluate(
+                """
+                () => {
+                    const main = document.getElementById('video');
+                    const big = document.getElementById('bigscreenVideo');
+                    main.srcObject = new MediaStream();
+                    big.srcObject = main.srcObject;
+                    document.getElementById('bigscreen').hidden = false;
+                    document.body.classList.add('bigscreen-on');
+                    window.__stallCalls = 0;
+                    const real = scheduleAutoReconnect;
+                    scheduleAutoReconnect = function(kind) {
+                        window.__stallCalls += 1;
+                        return real.apply(this, arguments);
+                    };
+                    main.requestVideoFrameCallback = () => 0;
+                    big.requestVideoFrameCallback = () => 0;
+                    lastVideoFrameAt = Date.now() - 11000;
+                }
+                """
+            )
+            # 可见大屏真的没有帧：看门狗必须触发一次重连，不能被宽限期掩盖。
+            page.wait_for_timeout(13000)
+            self.assertEqual(page.evaluate("window.__stallCalls"), 1)
+            self.assertEqual(page.evaluate("__pcs.length"), 2)
+            self.assertEqual(self._errors, [])
+            browser.close()
+
+    def test_capture_frame_uses_visible_bigscreen(self):
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            page = self._open_page(browser)
+            page.evaluate(
+                """
+                () => {
+                    // 主视频 320x180，大屏视频 640x360；抓帧必须取后者。
+                    const mk = (w, h, color) => {
+                        const c = document.createElement('canvas');
+                        c.width = w; c.height = h;
+                        const ctx = c.getContext('2d');
+                        const draw = () => { ctx.fillStyle = color; ctx.fillRect(0, 0, w, h); requestAnimationFrame(draw); };
+                        draw();
+                        return c.captureStream(25);
+                    };
+                    const main = document.getElementById('video');
+                    const big = document.getElementById('bigscreenVideo');
+                    main.srcObject = mk(320, 180, '#ff0000');
+                    big.srcObject = mk(640, 360, '#0000ff');
+                    document.getElementById('bigscreen').hidden = false;
+                    document.body.classList.add('bigscreen-on');
+                    window.__sent = [];
+                    class FakeWS {
+                        constructor(url) {
+                            this.url = url; this.readyState = 0; this.bufferedAmount = 0;
+                            setTimeout(() => {
+                                this.readyState = 1;
+                                if (this.onopen) this.onopen();
+                            }, 50);
+                        }
+                        send(data) { window.__sent.push(String(data)); }
+                        close() { this.readyState = 3; }
+                    }
+                    FakeWS.CONNECTING = 0; FakeWS.OPEN = 1; FakeWS.CLOSING = 2; FakeWS.CLOSED = 3;
+                    window.WebSocket = FakeWS;
+                }
+                """
+            )
+            page.add_script_tag(
+                url=self.base_url + "/assets/js/show-agent.js?v=test-capture"
+            )
+            page.wait_for_function("window.ShowAgent && typeof ShowAgent.status === 'function'")
+            page.wait_for_timeout(1800)
+            frames = page.evaluate(
+                """
+                () => (window.__sent || []).map(s => {
+                    try { return JSON.parse(s); } catch (e) { return null; }
+                }).filter(m => m && m.type === 'frame' && m.data)
+                """
+            )
+            self.assertTrue(frames, "captureFrame did not send any frame")
+            last = frames[-1]["data"]
+            self.assertEqual((last["w"], last["h"]), (640, 360))
+            self.assertEqual(self._errors, [])
+            browser.close()
+
     def test_capture_and_stats_use_active_video_helper(self):
         source = (WEB_DIR / "assets" / "js" / "show-agent.js").read_text(encoding="utf-8")
         self.assertIn("function activeVideo()", source)
         self.assertIn("const video = activeVideo();", source)
-        self.assertIn("function syncBigscreenClock()", source)
+        self.assertIn("function syncBigscreenClock(force)", source)
         self.assertIn("lastVideoFrameAt = Date.now()", source)
         self.assertIn("syncBigscreenClock: syncBigscreenClock", source)
+        self.assertIn("document.addEventListener('visibilitychange'", source)
 
 
 if __name__ == "__main__":
