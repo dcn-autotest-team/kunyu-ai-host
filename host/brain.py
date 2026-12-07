@@ -15,8 +15,8 @@ from pathlib import Path
 import requests
 import warnings
 from urllib3.exceptions import InsecureRequestWarning
-from openai import OpenAI
 
+from host import llm_pool
 from utils.logger import logger
 from utils import trace
 from utils.llm_compat import qa_context_limit, thinking_off_extra_body, truncate_context
@@ -507,6 +507,7 @@ class MeetingHost:
                     meeting_id=self.meeting_id,
                     agenda=self.agenda,
                     root=MINUTES_DIR,
+                    llm=llm_pool.get_pool().chat,
                 )
             except Exception as exc:
                 logger.warning("[HOST] structured minutes disabled: %s", exc)
@@ -1621,14 +1622,12 @@ class MeetingHost:
         cached = self._speech_rewrite_cache.get(key)
         if cached is not None:
             return cached
-        client = OpenAI(api_key="not-needed", base_url=LLM_BASE,
-                        timeout=_setting_float(os.environ, "HOST_SPEECH_REWRITE_TIMEOUT", 3.0),
-                        max_retries=0)
+        client = llm_pool.get_pool().chat
         kwargs = {}
         extra = thinking_off_extra_body()
         if extra:
             kwargs["extra_body"] = extra
-        resp = client.chat.completions.create(
+        resp = client.completions.create(
             model=LLM_MODEL,
             messages=[
                 {"role": "system", "content": "你是会议 AI 主持鲲语。把给定的结构化内容改写成可直接朗读的中文口语：保留全部关键信息，用一到两句连贯的话；禁止标题、列表、表格、代码、Markdown、emoji、括号注释和流程图；不超过150字。只输出改写后的口语。"},
@@ -1636,6 +1635,7 @@ class MeetingHost:
             ],
             max_tokens=180,
             temperature=0,
+            timeout=_setting_float(os.environ, "HOST_SPEECH_REWRITE_TIMEOUT", 3.0),
             **kwargs,
         )
         out = (resp.choices[0].message.content or "").strip()
@@ -1727,12 +1727,12 @@ class MeetingHost:
             # sense on a public stage.
             return "这个问题我先记下来，会后确认。", []
         try:
-            client = OpenAI(api_key="not-needed", base_url=LLM_BASE, timeout=20.0, max_retries=1)
+            client = llm_pool.get_pool().chat
             kwargs = {}
             extra = thinking_off_extra_body()
             if extra:
                 kwargs["extra_body"] = extra
-            resp = client.chat.completions.create(
+            resp = client.completions.create(
                 model=LLM_MODEL,
                 messages=[
                     {"role": "system", "content": "你是会议 AI 主持鲲语。只输出一句不超过30字的中文口语回答，只给结论；禁止markdown、分点、编号、括号、推理、流程图、表格、代码块和ASCII图形；需要讲结构时用一句口语概括。优先依据记录；记录没有的，先说“记录里未提及”，再说“这是常识判断”。不要编造具体事实或数字。"},
@@ -1741,6 +1741,7 @@ class MeetingHost:
                 max_tokens=64,
                 temperature=0,
                 stop=["。", "\n"],
+                timeout=20.0,
                 **kwargs,
             )
             answer = (resp.choices[0].message.content or "").strip()
