@@ -687,6 +687,7 @@ class Gates:
              timeout: float = 3600, log_name: str = "gate.log") -> tuple[int, Path]:
         self.out_root.mkdir(parents=True, exist_ok=True)
         log_path = self.out_root / log_name
+        log_path.parent.mkdir(parents=True, exist_ok=True)
         env = os.environ.copy()
         env.update({"TORCH_DEVICE_BACKEND_AUTOLOAD": "0"})
         env.update(env_extra or {})
@@ -1408,7 +1409,12 @@ def main() -> int:
     sub.add_parser("status", help="最近一次报告")
     args = ap.parse_args()
     if args.cmd == "scan":
-        return cmd_scan()
+        try:
+            with RunLock(STATE_DIR / "lock"):
+                return cmd_scan()
+        except Busy as exc:
+            print(f"busy: {exc}")
+            return 0
     if args.cmd == "status":
         return cmd_status()
     try:
