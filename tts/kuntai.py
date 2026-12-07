@@ -19,6 +19,7 @@ import soundfile as sf
 
 from registry import register
 from tts import status as tts_status
+from tts import voice_switch
 from tts.base_tts import BaseTTS, State, caption_text, has_pronounceable_text
 from utils.logger import logger
 
@@ -35,6 +36,32 @@ HEALTH_TTL = float(os.getenv("KUNTAI_TTS_HEALTH_TTL", "30") or 30)
 SYNTH_RETRY = max(0, int(os.getenv("KUNTAI_TTS_SYNTH_RETRY", "1") or 1))
 
 BACKEND = "kuntai"
+
+# 商汤云端层是否真的可用：150 上没有 SenseTime key，旧实现在每次降级时都会
+# 建插件、发请求、抛异常，每句白付一次失败。这里做一次性判定并把结论缓存，
+# 让生效的降级链诚实反映在日志与 BACKEND 上。
+_SENSE_AVAILABLE = None
+
+
+def sense_available() -> bool:
+    """True when the SenseTime layer can actually synthesize (key resolvable)."""
+    global _SENSE_AVAILABLE
+    if _SENSE_AVAILABLE is not None:
+        return _SENSE_AVAILABLE
+    try:
+        from utils.sensetime import get_api_key
+        get_api_key()
+        _SENSE_AVAILABLE = True
+    except Exception as e:  # noqa: BLE001 - missing key is an expected state
+        logger.info("[TTS] SenseTime layer disabled (%s); chain is 150 -> Edge", e)
+        _SENSE_AVAILABLE = False
+    return _SENSE_AVAILABLE
+
+
+def reset_sense_available(value=None) -> None:
+    """Testing hook: forget the cached SenseTime availability."""
+    global _SENSE_AVAILABLE
+    _SENSE_AVAILABLE = value
 
 # 首片流式：先并行合成前 HEAD 片再开始喂，其余分片用有界 lookahead 并行合成、按序喂。
 # 默认 HEAD=1 + 短首片合并：2026-12-04 真 150 测量（tests/baseline/tts_gap_20261204*.json）
@@ -92,6 +119,8 @@ class KuntaiTTS(BaseTTS):
         self._fallback_until = 0.0
         self._primary_ok_until = 0.0
         self._last_primary_error = None
+        # 降级换音色只提示一次，避免每句刷日志。
+        self._edge_notice_logged = False
 
     def flush_talk(self):
         super().flush_talk()
@@ -189,6 +218,9 @@ class KuntaiTTS(BaseTTS):
             data = resp.json()
             if resp.status_code == 200 and bool(data.get("loaded", data.get("ok", True))):
                 self._primary_ok_until = now + HEALTH_TTL
+                # 主音色回来了：清掉上一轮的换音色授权，下次降级要重新问。
+                if voice_switch.get_gate().approved:
+                    voice_switch.get_gate().reset()
                 return True
         except Exception as e:
             self._last_primary_error = str(e)
@@ -199,6 +231,8 @@ class KuntaiTTS(BaseTTS):
         return False
 
     def _sense(self):
+        if not sense_available():
+            return None
         if self._fallback is None:
             try:
                 from tts.sensetime import SenseTimeTTS
@@ -239,10 +273,19 @@ class KuntaiTTS(BaseTTS):
         finally:
             parent.put_audio_frame = orig
 
+    def _degrade_reason(self) -> str:
+        return getattr(self, "_last_primary_error", None) or "150 主音色不可用"
+
     def _speak_fallback(self, text: str, textevent) -> bool:
         global BACKEND
         if self.state != State.RUNNING:
             return False  # 已被打断：不要再花一次云端/Edge 合成
+        # 降级后端必然换音色：是否换由操作者在页面上决定（KUNYU_TTS_VOICE_SWITCH_POLICY）。
+        if not voice_switch.get_gate().allow(self._degrade_reason()):
+            logger.warning("[TTS] voice switch not allowed; sentence dropped (reason=%s)",
+                           self._degrade_reason())
+            _mark_error("主音色不可用，按当前策略保持原音色，本句未播")
+            return False
         fb = self._sense()
         if fb is not None and self._speak_with(fb, text, textevent) > 0:
             BACKEND = "sensetime"
@@ -256,6 +299,12 @@ class KuntaiTTS(BaseTTS):
             edge_tts_cfg["ref_file"] = EDGE_VOICE
             edge_event["tts"] = edge_tts_cfg
             if self._speak_with(edge, text, edge_event) > 0:
+                if not self._edge_notice_logged:
+                    logger.warning(
+                        "[TTS] degraded to Edge voice %s (主音色 %s) — 音色已改变",
+                        EDGE_VOICE, getattr(self.opt, "REF_FILE", "-") or "-",
+                    )
+                    self._edge_notice_logged = True
                 BACKEND = "edge"
                 _mark_ok()
                 return True
@@ -278,6 +327,8 @@ class KuntaiTTS(BaseTTS):
                     logger.warning("[TTS] 150 synth HTTP %s; fallback", resp.status_code)
                     return None, None
                 audio, sr = sf.read(io.BytesIO(resp.content), dtype="float32")
+                if voice_switch.get_gate().approved:
+                    voice_switch.get_gate().reset()
                 break
             except requests.Timeout as e:
                 # 单次读超时不熔断：150 在排队/抖动时重试一次就能出音频，

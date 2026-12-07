@@ -15,6 +15,7 @@ from aiohttp import web
 from host.runner import devices, runner, latest_minutes_path, MINUTES_DIR, LIVE_STATES
 from host.minutes.store import list_meetings, lookup_markdown, meeting_db_path
 from server.session_manager import session_manager
+from tts.voice_switch import get_gate as get_voice_switch_gate
 from utils.logger import logger
 
 TMP_DIR = Path(os.getenv("HOST_TMP_DIR", "meeting_host/tmp"))
@@ -125,10 +126,37 @@ async def stop(request):
 
 
 async def status(request):
+    data = await asyncio.to_thread(runner.status)
+    # 换音色请求随状态一起下发：页面 1s 轮询即可弹出确认条，无需另开 SSE。
+    data["tts_voice_switch"] = get_voice_switch_gate().snapshot()
     return web.json_response(
-        {"code": 0, "data": await asyncio.to_thread(runner.status)},
+        {"code": 0, "data": data},
         headers={"Cache-Control": "no-store"},
     )
+
+
+async def tts_voice_switch(request):
+    """Page-side decision for a pending voice switch (approve / decline)."""
+    try:
+        params = await _json_object(request)
+    except web.HTTPRequestEntityTooLarge:
+        raise
+    except Exception:
+        return web.json_response({"code": "invalid", "message": "invalid JSON"}, status=400)
+    approve = params.get("approve")
+    if not isinstance(approve, bool):
+        return web.json_response(
+            {"code": "invalid", "message": "approve must be true or false"}, status=400,
+        )
+    gate = get_voice_switch_gate()
+    if not gate.resolve(approve):
+        return web.json_response(
+            {"code": "stale", "message": "没有待确认的换音色请求",
+             "data": gate.snapshot()}, status=409,
+        )
+    logger.warning("[HOST] operator %s the voice switch",
+                   "approved" if approve else "declined")
+    return web.json_response({"code": 0, "data": gate.snapshot()})
 
 
 async def speak(request):
@@ -630,6 +658,7 @@ def setup_host_routes(app):
     app.router.add_post("/api/host/start", start)
     app.router.add_post("/api/host/stop", stop)
     app.router.add_get("/api/host/status", status)
+    app.router.add_post("/api/host/tts-voice-switch", tts_voice_switch)
     app.router.add_post("/api/host/webrtc-stats", webrtc_stats)
     app.router.add_post("/api/host/rebind", rebind)
     app.router.add_post("/api/host/speak", speak)
