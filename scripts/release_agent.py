@@ -1151,7 +1151,9 @@ class Agent:
         last = float(self.integ.out("log", "-1", "--format=%ct") or 0)
         if not self.force_release and not quiet_enough(now, last):
             return f"quiet period {QUIET_MIN}m not reached"
-        pending = self.report.data["scan"]["candidates"]
+        merged = {m["ref"] for m in self.report.data["merges"] if m["result"] == "PASS"}
+        pending = [c for c in self.report.data["scan"]["candidates"]
+                   if c["ref"] not in merged]
         if pending:
             return f"{len(pending)} candidate(s) still in queue"
         return None
