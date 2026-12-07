@@ -1,0 +1,123 @@
+{
+ "A": {
+  "runs": [
+   {
+    "gate": "20261207_123237",
+    "opening_s": 0.228,
+    "final_to_audio_s": 0.185,
+    "live_miss_s": null,
+    "transcript": 15,
+    "actions": 9
+   },
+   {
+    "gate": "20261207_134246",
+    "opening_s": 0.224,
+    "final_to_audio_s": 0.269,
+    "live_miss_s": null,
+    "transcript": 15,
+    "actions": 9
+   },
+   {
+    "gate": "20261207_134617",
+    "opening_s": 0.213,
+    "final_to_audio_s": 0.263,
+    "live_miss_s": null,
+    "transcript": 15,
+    "actions": 9
+   },
+   {
+    "gate": "20261207_144758",
+    "opening_s": 0.244,
+    "final_to_audio_s": 0.238,
+    "live_miss_s": null,
+    "transcript": 15,
+    "actions": 9
+   },
+   {
+    "gate": "20261207_145108",
+    "opening_s": 0.216,
+    "final_to_audio_s": 0.242,
+    "live_miss_s": null,
+    "transcript": 15,
+    "actions": 9
+   }
+  ],
+  "opening": {
+   "n": 5,
+   "min": 0.213,
+   "median": 0.224,
+   "max": 0.244
+  },
+  "final": {
+   "n": 5,
+   "min": 0.185,
+   "median": 0.242,
+   "max": 0.269
+  },
+  "live": null,
+  "all_pass": true
+ },
+ "B": {
+  "runs": [
+   {
+    "gate": "20261207_123605",
+    "opening_s": 0.211,
+    "final_to_audio_s": 2.158,
+    "live_miss_s": 2.158,
+    "transcript": 15,
+    "actions": 9
+   },
+   {
+    "gate": "20261207_134953",
+    "opening_s": 0.228,
+    "final_to_audio_s": 2.113,
+    "live_miss_s": 2.113,
+    "transcript": 15,
+    "actions": 9
+   },
+   {
+    "gate": "20261207_135321",
+    "opening_s": 0.21,
+    "final_to_audio_s": 2.147,
+    "live_miss_s": 2.147,
+    "transcript": 15,
+    "actions": 9
+   },
+   {
+    "gate": "20261207_145418",
+    "opening_s": 0.219,
+    "final_to_audio_s": 2.25,
+    "live_miss_s": 2.25,
+    "transcript": 15,
+    "actions": 9
+   },
+   {
+    "gate": "20261207_145728",
+    "opening_s": 0.214,
+    "final_to_audio_s": 2.23,
+    "live_miss_s": 2.23,
+    "transcript": 15,
+    "actions": 9
+   }
+  ],
+  "opening": {
+   "n": 5,
+   "min": 0.21,
+   "median": 0.214,
+   "max": 0.228
+  },
+  "final": {
+   "n": 5,
+   "min": 2.113,
+   "median": 2.158,
+   "max": 2.25
+  },
+  "live": {
+   "n": 5,
+   "min": 2.113,
+   "median": 2.158,
+   "max": 2.25
+  },
+  "all_pass": true
+ }
+}

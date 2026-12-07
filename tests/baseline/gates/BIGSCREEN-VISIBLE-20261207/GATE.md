@@ -34,10 +34,10 @@ Chrome 对不可见视频会大量丢帧并停止 `requestVideoFrameCallback`，
 
 关键数值：
 
-- E2E-A n=3：opening **0.213–0.228s（med 0.224）**、final→audio p50
-  **0.185–0.269s（med 0.263）**、15 转写、4/4 动作、CER 0。
-- E2E-B n=3：opening **0.210–0.228s（med 0.211）**、live miss final→audio
-  **2.113–2.158s（med 2.147）**、15 转写、4/4 动作、CER 3.68%。
+- E2E-A n=5：opening **0.213–0.244s（med 0.224）**、final→audio p50
+  **0.185–0.269s（med 0.242）**、15 转写、4/4 动作、CER 0。
+- E2E-B n=5：opening **0.210–0.228s（med 0.214）**、live miss final→audio
+  **2.113–2.250s（med 2.158）**、15 转写、4/4 动作、CER 3.68%。
 - components：ASR 0.0798s/0.0368 CER；LLM TTFT 0.2160s；render p50 1.8965s、25fps。
   TTS first_audio 1.096–1.113s 的两轮 PASS，但 6-rep 30 次调用复测漂到
   **1.317–1.391s**（阈值 1.2505），见 `SAMPLES.md`；components 3 轮 2 PASS / 1 FAIL。
