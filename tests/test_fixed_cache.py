@@ -11,7 +11,9 @@ import unittest
 
 import numpy as np
 
-from avatars.fixed_cache_player import CachedClipPlayer, clip_steps, plan_clip
+from avatars.fixed_cache_player import (
+    CachedClipPlayer, OUTPUT_FPS, clip_steps, plan_clip,
+)
 from avatars.fixed_cache_store import (
     CHUNK, SAMPLE_RATE, ClipStore, clip_key, text_sha256,
 )
@@ -217,7 +219,7 @@ class CachePlayerTest(unittest.TestCase):
         self.assertEqual(len(audio), 50)          # 1 s @20 ms, no sample loss
         self.assertEqual([a[2]["status"] for a in audio if a[2].get("status")],
                          ["start", "end"])
-        self.assertEqual(sum(1 for i in items if i[0] == "video"), 25)
+        self.assertEqual(sum(1 for i in items if i[0] == "video"), OUTPUT_FPS)
         self.assertEqual(len(av._pending_ids), 1)  # held until track consumes end
         np.testing.assert_allclose(
             np.concatenate([a[1] for a in audio]).astype(np.float32) / 32767.0,

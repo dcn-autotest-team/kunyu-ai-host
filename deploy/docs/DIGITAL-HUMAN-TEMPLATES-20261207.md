@@ -1,7 +1,7 @@
 # 数字人模板库：`01-30-.mp4` 拆分与构建（2026-12-07）
 
 > 本文记录用户提供的 3m13s 模板合集如何拆成 30 个动作片段、归并为 10 个主播场景，并构建 9 个可用的 MuseTalk 形象包。
-> 当前生产已于 **2026-12-07 15:22 UTC** 从 `wave_stage_man` v4 切到 **T16 `tpl_meeting_room_man`**；其余模板仍是离线库，切换需无会议窗口。
+> 当前生产以 `GET /api/avatar` 中 `renderable=true` 为准；2026-12-07 15:22 UTC 首次从 `wave_stage_man` v4 切到 T16；16:47 用户切到 T19；17:02 用户最后切到 **T04 `tpl_stage_man_illustrated`**。T16/T13 为首选推荐；切换均需无会议窗口。
 
 ## 1. 源视频与拆分结果
 
@@ -77,7 +77,7 @@
 
 ## 6.1 生产切换记录（2026-12-07 15:22 UTC）
 
-- 切换前确认 `/api/host/status`：`running=false`，无会议。
+- 15:22 首次切换到 T16；16:47 用户切到 T19；17:02 用户最后切到 T04，说明自助切换链路已实际使用。以下为首次 T16 切换记录。
 - 备份：`/root/kunyu-backups/avatar-switch-tpl16-20261207-152224/`（config.yaml、kunyu-app.service、avatar.conf、ROLLBACK.md）。
 - 当前生产包快照：`/root/kunyu-backups/avatar-wave-v4-20261207-150025/wave_stage_man`。
 - 变更：
@@ -101,13 +101,23 @@
 - 点击后前端调用 `POST /api/avatar/activate`（JSON `{"avatar_id": "tpl_..."}`），后端：
   1. 检查 `runner.status()`：`running=true` 或 brain state 不是 `idle/closed` 时返回 **409**，会议中绝不重启渲染；
   2. 备份 `config.yaml`、`kunyu-app.service`、`musetalk-render.service.d/avatar.conf` 到 `/root/kunyu-backups/avatar-switch-<ts>/`；
-  3. 写入新 `avatar_id` / `MUSETALK_AVATAR_ID`，`systemctl daemon-reload`，重启 `musetalk-render`；
-  4. 轮询 `:18830/health`，确认 `avatar_id` 与期望帧数一致（如 380）；
-  5. 失败自动恢复旧配置并重启旧形象；成功后更新运行中的 `opt.avatar_id`，不重启 8010。
-- 一次切换约 **17 秒**（实测 T16↔T13 各 17.1/17.6s，render 加载 8.5–8.8s）。
-- 切换会断开当前已打开的 WebRTC 画面；成功后页面自动跳转 `host.html`，重新点「打开画面」即可。
+  3. 写入新 `avatar_id` / `MUSETALK_AVATAR_ID`，调用 render 的 `POST :18830/avatar` **热切换**（模型常驻，只换 latents/coords/frames/masks；LRU 缓存最近 3 个包）；
+  4. 校验 `:18830/health` 的 `avatar_id` 与期望帧数（如 380）；热切换失败才回退 `systemctl restart musetalk-render`；
+  5. 失败自动恢复旧配置并重启旧形象；成功后关闭空闲 WebRTC 会话、更新运行中的 `opt.avatar_id`，不重启 8010。
+- 热切换实测：`POST /api/avatar/activate` 总耗时 **0.34–0.46 秒**，`load_sec=0.0–0.09`（缓存命中）或 0.28–3.65s（首次冷加载 380 帧）；页面从点按钮到跳转 host 约 3 秒（含页面加载/跳转）。
+- 只有首次 `musetalk-render` 启动要 8–9 秒加载模型；之后切形象不重启进程。
+- 切换会关闭当前已打开的 WebRTC 画面（会议中会先被 409 拒绝）；成功后页面自动跳转 `host.html`，重新点「打开画面」即可。
 - 会议门禁实测：playback-only 进行中调用 activate 返回 409 `会议进行中（state=discussing）`；会议结束后可切。
 - 管理页 `/manage.html#avatars` 中，未加载的模板卡片按钮改为「模板库选择」，跳转本页，避免误以为可以热切。
+
+## 6.3 主页/舞台页选择（2026-12-07）
+
+- `index.html` 的「形象」下拉现在列出：当前生产 + 9 个 `tpl_*` + `wave_stage_man`（v4）；`renderable=false` 的模板标「切换约 18 秒」。
+- 选择模板后点「开始连接」，前端先调用 `POST /api/avatar/activate` 完成切换，再建立 WebRTC；不会再把选中的 A 悄悄回退成默认。
+- 未连接节目时不再自动进大屏：`show-agent.js` 读取 ShowState 的 `display.bigscreen`，但只有页面已连接/连接中/有可恢复会话才自动进入；否则先显示形象下拉和开始连接，避免空大屏盖住控件。
+- 连接成功后仍按 ShowState 自动进大屏；按 Esc /「退出大屏」可回到控制页。
+- 实测：T13 → 选 T16 → 开始连接，约 3s 完成切换+连接，实际画面为 T16；反向 T16 → T13 同样生效。
+- 浏览器可能缓存旧 `index.html` / `show-agent.js`；升级后需要 `Ctrl+F5` 或带 `?v=20261207b` 强制刷新。
 
 ## 7. 已知限制
 

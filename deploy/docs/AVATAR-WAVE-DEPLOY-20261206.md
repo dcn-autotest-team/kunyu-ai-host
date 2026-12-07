@@ -1,4 +1,4 @@
-> **2026-12-07 15:22 UTC 更新**：生产已从 `wave_stage_man` v4 切到 `tpl_meeting_room_man`（T16）；本文保留为 wave 系列的部署/回滚历史，回滚到 v4 的路径仍有效。见 `DIGITAL-HUMAN-TEMPLATES-20261207.md` §6.1。
+> **2026-12-07 更新**：生产已从 `wave_stage_man` v4 切到模板库（15:22 T16，16:47 用户切 T19）；当前以 `/api/avatar` 的 `renderable=true` 为准。本文保留为 wave 系列的部署/回滚历史，回滚到 v4 的路径仍有效。见 `DIGITAL-HUMAN-TEMPLATES-20261207.md` §6.1/§6.2。
 
 # Production avatar switch — wave_stage_man（2026-12-06）
 

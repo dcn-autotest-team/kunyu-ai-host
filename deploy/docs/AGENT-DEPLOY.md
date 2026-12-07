@@ -239,6 +239,18 @@ docker stop prod-tts prod-asr llm35b 2>/dev/null || true
 | `bootstrap --dry-run` | **通过**；只打印步骤，不写文件 |
 | 另一台服务器实机 `up` | **未跑**；一键顺序已固化，仍需物理搬运/NPU 首次编译窗口 |
 
+### 8.2 音画对齐 + 30fps（2026-12-07）
+
+| 项 | 状态 |
+|---|---|
+| 输出帧率 | **30fps**：应用 `.env` `KUNYU_RENDER_FPS=30`；render 容器 `MUSETALK_FPS=30`、`MUSETALK_SOURCE_FPS=25` |
+| 首片屏障 | 首片 `/render` 返回后才开音频时钟；`REMOTE_RENDER_AUDIO_FIRST_DECODE_LEAD=0.2` |
+| 150 实测 | 1.28s 片 render 0.96s、1.6s 片 1.08s；浏览器 1920×1080 解码 **30.0fps**，丢包 0 |
+| 对齐 | trace 修复前 audio 早于 video 750–1843ms；修复后 `render_first_video` → `webrtc_audio_start` **1–3ms** |
+| 回滚 | 应用和 render 同时设回 25fps；只改一边会音画变速 |
+
+详见 `PLAYBACK-AVSYNC-30FPS-20261207.md`。
+
 **已知未验证/边界**（承接上面 §9）：
 
 - 150 生产是 host systemd，不是本包 compose；`bootstrap` 只在本机做过 dry-run。

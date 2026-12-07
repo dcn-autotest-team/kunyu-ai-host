@@ -40,6 +40,12 @@ except ImportError:  # direct script/test import from the avatars directory
     from fixed_cache_store import CachedClip, ClipStore, CHUNK  # type: ignore[no-redef]
 
 CACHE_KINDS_DEFAULT = "opening,closing"
+# 缓存视频仍是 25 fps；播放时钟可到 30 fps，用重复帧保持时长和音画同步。
+OUTPUT_FPS = int(os.getenv("KUNYU_RENDER_FPS",
+                           os.getenv("REMOTE_RENDER_FPS", "25")))
+SOURCE_FPS = 25
+if OUTPUT_FPS not in (25, 30):
+    OUTPUT_FPS = 25
 
 
 def cache_kinds() -> tuple[str, ...]:
@@ -47,16 +53,25 @@ def cache_kinds() -> tuple[str, ...]:
     return tuple(k.strip() for k in raw.split(",") if k.strip())
 
 
-def plan_clip(steps: int, frames: int) -> list[tuple[int, Optional[int]]]:
+def plan_clip(steps: int, frames: int, fps: int = 25) -> list[tuple[int, Optional[int]]]:
     """Return [(audio_step, video_index|None)] for one clip.
 
-    Video is emitted before the audio step it belongs to (2 audio steps =
-    1 frame @25 fps). Missing video frames become None (hold last frame).
+    ``fps=25`` keeps the historical 2 audio steps per frame. At 30 fps a
+    frame is due every 1.667 audio steps; the extra frames reuse the last
+    decoded picture, so duration and A/V stay aligned without rebuilding
+    the 25 fps cache.
     """
+    fps = fps or 25
+    limit = frames if fps == SOURCE_FPS else int(round(frames * fps / SOURCE_FPS))
     plan = []
+    last = -1
     for step in range(steps):
-        vid = step // 2 if step % 2 == 0 and step // 2 < frames else None
-        plan.append((step, vid))
+        out_idx = 0 if step == 0 else int(step * fps / 50.0)
+        if out_idx != last and out_idx < limit:
+            plan.append((step, out_idx))
+            last = out_idx
+        else:
+            plan.append((step, None))
     return plan
 
 
@@ -167,30 +182,39 @@ class CachedClipPlayer:
     def _run(self, avatar, audio, container, vgen, first_frame, meta,
              generation, seq):
         steps = clip_steps(audio)
+        out_fps = OUTPUT_FPS
+        out_total = max(1, int(round(steps * CHUNK / 16000.0 * out_fps)))
         last_frame = first_frame
+        last_out = -1
+        last_src = 0                 # first_frame == source frame 0
+        video_exhausted = False
         padded = np.zeros(steps * CHUNK, dtype=np.float32)
         padded[:audio.size] = audio
         try:
             for step in range(steps):
                 if not self._still_current(avatar, generation, seq):
                     return
-                if step % 2 == 0:
-                    if step == 0:
-                        vid = first_frame
-                    else:
-                        try:
-                            vid = next(vgen).to_ndarray(format="bgr24")
-                        except StopIteration:
-                            vid = last_frame  # hold last frame, never stall audio
-                        except Exception:
-                            vid = last_frame
-                    if vid is not None:
-                        last_frame = vid
+                out_idx = 0 if step == 0 else int(step * out_fps / 50.0)
+                if out_idx != last_out and out_idx < out_total:
+                    last_out = out_idx
+                    target_src = int(out_idx * SOURCE_FPS / out_fps)
+                    if not video_exhausted:
+                        while last_src < target_src:
+                            try:
+                                last_frame = next(vgen).to_ndarray(format="bgr24")
+                                last_src += 1
+                            except StopIteration:
+                                video_exhausted = True
+                                break
+                            except Exception:
+                                video_exhausted = True
+                                break
+                    if last_frame is not None:
                         if not avatar._queue_put(
                                 avatar._frame_queue,
-                                ("video", vid, None, generation), generation):
+                                ("video", last_frame, None, generation), generation):
                             return
-                        if step == 0 and trace is not None:
+                        if out_idx == 0 and trace is not None:
                             trace.event("render_first_video",
                                         trace_id=meta.get("_trace_id"),
                                         turn_id=meta.get("_turn_id"),

@@ -57,6 +57,9 @@
     let toastTimer;
     let pendingAction = '';
     let takeFlashTimer = null;
+    let ftbActive = false;
+    let ftbPrev = null;
+    let panicHoldTimer = null;
     let renewing = false;
     let commandResult = null;
     let confirmationAction = null;
@@ -330,6 +333,11 @@
         const hasFrame = canShowFrame && stageOnline() && !!frameUrl;
         const cover = sceneId === 'blackout' || (!!title && sceneId !== 'lower_third');
         $(bus + 'Canvas').dataset.scene = sceneId;
+        let media = 'empty';
+        if (sceneId === 'blackout') media = 'none';
+        else if (title) media = sceneId === 'lower_third' ? 'lower' : 'card';
+        else if (hasFrame) media = 'image';
+        $(bus + 'Canvas').dataset.media = media;
         if (hasFrame && frame.getAttribute('src') !== frameUrl) frame.src = frameUrl;
         frame.hidden = !hasFrame;
         empty.hidden = !!hasFrame || cover;
@@ -426,6 +434,7 @@
         renderScenes();
         renderCueControls();
         renderCut();
+        renderS1();
     }
 
     function renderCueControls() {
@@ -469,21 +478,29 @@
 
     function takeNow() {
         if ($('btnTake').disabled || !canWrite() || !stageOnline() || formDirty || !previewDiffers()) return;
+        if (ftbActive) return showToast('FTB 黑场中，先解除 FTB', true);
+        if ($('safetyState') && !$('safetyState').hidden) return showToast('安全画面中，先恢复直播', true);
         return runShowCommand('take', {}, '切到' + sceneLabel(state.preview.scene));
     }
 
     function renderCut() {
         const enabled = canWrite() && !pendingAction;
+        const safe = $('safetyState') && !$('safetyState').hidden;
         const prev = state?.program?.prev?.at(-1);
         let hint = '接管播控后可准备待播场景';
-        if (canWrite()) {
+        if (safe) hint = '安全画面中，先恢复直播';
+        else if (ftbActive) hint = 'FTB 黑场中，再按 FTB 解除';
+        else if (canWrite()) {
             if (formDirty) hint = '先应用草稿到预览';
             else if (!stageOnline()) hint = '舞台离线，仍可准备预览';
             else if (!previewDiffers()) hint = '预览与节目相同，选择下一场景';
             else hint = '待切入节目 · ' + sceneLabel(state.preview.scene);
         }
-        setDisabled('btnTake', !enabled || !stageOnline() || formDirty || !previewDiffers());
-        setDisabled('btnRollback', !enabled || !stageOnline() || !prev);
+        setDisabled('btnTake', !enabled || safe || ftbActive || !stageOnline() || formDirty || !previewDiffers());
+        setDisabled('btnRollback', !enabled || safe || ftbActive || !stageOnline() || !prev);
+        setDisabled('btnFtb', !enabled || safe);
+        $('btnFtb').classList.toggle('is-active', ftbActive);
+        $('btnFtb').setAttribute('aria-pressed', String(ftbActive));
         $('btnRollback').title = prev ? '回切到' + sceneLabel(prev.scene) : '暂无上一画面';
         setText('programHint', hint);
         signal('commandStatus', pendingAction ? '执行中 · ' + ACTION_LABELS[pendingAction] : commandResult?.text || '节目切换',
@@ -594,10 +611,46 @@
         set('onAir', programSynced() ? 'true' : 'false');
         set('recording', avatarInfo().recording ? 'true' : 'false');
         const writable = canWrite();
-        const canTake = writable && !formDirty && stageOnline() && previewDiffers();
+        const safe = $('safetyState') && !$('safetyState').hidden;
+        const canTake = writable && !formDirty && !safe && !ftbActive && stageOnline() && previewDiffers();
         set('control', writable ? 'own' : otherLease() ? 'other' : 'readonly');
         set('transition', writable && formDirty ? 'draft' : canTake ? 'armed' : 'idle');
         set('meeting', state?.meeting?.running ? 'running' : 'idle');
+        set('ftb', ftbActive ? 'true' : 'false');
+        set('panic', safe ? 'true' : 'false');
+        set('muted', state?.audio?.muted ? 'true' : 'false');
+    }
+
+    function renderS1() {
+        const safe = $('safetyState') && !$('safetyState').hidden;
+        const stage = stageOnline();
+        const mode = safe ? 'SAFE' : ftbActive ? 'BLACK' : stage && programSynced() ? 'ON AIR' : 'STANDBY';
+        setText('studioOnAirMode', mode);
+        const lamp = $('studioOnAir');
+        if (lamp) lamp.dataset.mode = safe ? 'safe' : ftbActive ? 'ftb' : stage && programSynced() ? 'onair' : 'standby';
+        setText('footStatusText', stage ? 'STAGE ONLINE' : 'STAGE OFFLINE');
+        if ($('footStatus')) $('footStatus').dataset.tone = stage ? 'ok' : 'bad';
+        setText('monitorLock', stage ? 'SYNC' : 'NO LINK');
+        if ($('monitorLock')) $('monitorLock').dataset.tone = stage ? 'ok' : 'muted';
+        setText('studioPgmCover', safe ? 'SAFE / 安全待机' : 'FADE TO BLACK');
+        setText('studioRev', String(state?.revision ?? 0));
+        const revChip = $('studioRevChip');
+        if (revChip) revChip.innerHTML = '<i></i>REV ' + (state?.revision ?? 0);
+        setText('studioArmed', formDirty ? 'DRAFT' : safe || ftbActive || !stage ? 'HOLD'
+            : !state?.preview ? 'STANDBY' : previewDiffers() ? 'ARMED' : 'SAME');
+        if ($('btnPanic')) $('btnPanic').hidden = safe;
+        if ($('btnRecover')) $('btnRecover').hidden = !safe;
+        if ($('safetyState')) $('safetyState').dataset.tone = 'warn';
+        setText('studioDb', state?.audio?.muted ? '-∞ dB' : '-12.4 dB');
+        let command = 'standby · 等待状态';
+        if (pendingAction) command = 'pending ' + pendingAction;
+        else if (safe) command = 'panic · safe';
+        else if (ftbActive) command = 'ftb · black';
+        else if (!stage) command = 'standby · stage offline';
+        else if (formDirty) command = 'draft ' + ($('previewSceneSelect')?.value || '—') + ' · apply to preview';
+        else if (!canWrite()) command = 'readonly · ' + (state?.preview?.scene || '—');
+        else if (state?.preview) command = 'standby ' + state.preview.scene + ' · preview ready';
+        setText('studioCmd', command);
     }
 
     function renderMonitor() {
@@ -620,8 +673,8 @@
         renderPreflight();
         renderAudit();
         renderBanner();
-        renderCaptions(state?.captions?.recent || []);
         renderVisualState();
+        renderS1();
     }
     // 命令成功后以后端返回的全量状态为准；失败时补拉一次，防止 stale revision。
     async function runShowCommand(action, args = {}, label = '', options = {}) {
@@ -976,6 +1029,7 @@
         lastAuditSig = sig;
         if (!items.length) {
             $('auditList').innerHTML = '<tr><td colspan="7" class="audit-empty">暂无命令记录</td></tr>';
+            renderS1Log([]);
             return;
         }
         $('auditList').innerHTML = items.map((row) => {
@@ -991,6 +1045,29 @@
                 + '<td>' + (row.degraded ? '待舞台确认' : '—') + '</td>'
                 + '<td class="mono">' + (effect == null ? '—' : effect + 'ms') + '</td></tr>';
         }).join('');
+        renderS1Log(items);
+    }
+
+    function renderS1Log(items) {
+        const log = $('studioLog');
+        if (!log) return;
+        if (!items.length) {
+            log.innerHTML = '<div class="log-line"><span class="log-time">—</span><span class="log-mark">·</span><span class="log-body">等待命令记录</span></div>';
+            return;
+        }
+        const rows = items.slice(0, 8).reverse();
+        log.innerHTML = rows.map((row) => {
+            const result = row.status || row.result || (row.ok ? 'ok' : '—');
+            const bad = /error|deny|fail/.test(String(result));
+            const warn = !bad && row.degraded;
+            const effect = row.effect_ms ?? row.ack?.effect_ms;
+            const mark = bad ? '×' : warn ? '!' : '✓';
+            return '<div class="log-line"><span class="log-time">' + escapeHtml(fmtTime(row.ts || row.at || row.time)) + '</span>'
+                + '<span class="log-mark ' + (bad ? 'bad' : warn ? 'warn' : '') + '">' + mark + '</span>'
+                + '<span class="log-body"><b>' + escapeHtml(ACTION_LABELS[row.action] || row.action || '—') + '</b> · '
+                + escapeHtml(result) + (effect == null ? '' : ' · ' + effect + 'ms') + '</span></div>';
+        }).join('');
+        log.scrollTop = log.scrollHeight;
     }
 
     function renderCommandStats() {
@@ -1297,6 +1374,81 @@
         }
     }
 
+    function openDrawer(panel, title) {
+        const drawer = $('consoleDrawer');
+        const backdrop = $('drawerBackdrop');
+        if (!drawer || !backdrop) return;
+        setText('drawerTitle', title);
+        drawer.querySelectorAll('[data-drawer-panel]').forEach((section) => {
+            section.hidden = section.dataset.drawerPanel !== panel;
+        });
+        drawer.hidden = false;
+        backdrop.hidden = false;
+        drawer.setAttribute('aria-hidden', 'false');
+        drawer.querySelectorAll('[data-drawer-jump]').forEach((button) => {
+            button.classList.toggle('is-active', button.dataset.drawerJump === panel);
+        });
+    }
+
+    function closeDrawer() {
+        const drawer = $('consoleDrawer');
+        const backdrop = $('drawerBackdrop');
+        if (drawer) { drawer.hidden = true; drawer.setAttribute('aria-hidden', 'true'); }
+        if (backdrop) backdrop.hidden = true;
+    }
+
+    function openEditorPanel() {
+        openDrawer('editor', '编辑待播文案');
+        const scene = state?.preview?.scene;
+        if (!scene || !SCENES[scene]) return;
+        setForm(scene, state.preview.data || {});
+        editorOpen = (SCENES[scene].fields || []).length > 0;
+        formDirty = false;
+        renderScenes();
+        renderCueControls();
+        renderCut();
+        const first = (SCENES[scene].fields || [])[0];
+        if (first) setTimeout(() => $('pv' + cap(first)).focus(), 30);
+    }
+
+    async function toggleFtb() {
+        if (!canWrite() || pendingAction) return;
+        if ($('safetyState') && !$('safetyState').hidden) {
+            showToast('安全画面中，先恢复直播', true);
+            return;
+        }
+        if (ftbActive) {
+            const prev = ftbPrev || {scene: 'avatar_live', data: {}};
+            const res = await runShowCommand('program_set', {scene: prev.scene || 'avatar_live', data: prev.data || {}}, '已解除 FTB');
+            if (res) { ftbActive = false; ftbPrev = null; }
+        } else {
+            const current = state?.program;
+            ftbPrev = current ? {scene: current.scene, data: current.data || {}} : {scene: 'avatar_live', data: {}};
+            const res = await runShowCommand('program_set', {scene: 'blackout', data: {}}, '已切到 FTB');
+            if (res) ftbActive = true;
+        }
+        renderAll();
+    }
+
+    function startPanicHold(event) {
+        if (!canWrite() || pendingAction) return;
+        if ($('safetyState') && !$('safetyState').hidden) return;
+        if (event && event.type === 'keydown' && event.repeat) return;
+        event.preventDefault();
+        const button = $('btnPanic');
+        button.classList.add('is-holding');
+        clearTimeout(panicHoldTimer);
+        panicHoldTimer = setTimeout(() => {
+            button.classList.remove('is-holding');
+            runShowCommand('panic', {}, '已切到安全画面');
+        }, 420);
+    }
+
+    function cancelPanicHold() {
+        clearTimeout(panicHoldTimer);
+        if ($('btnPanic')) $('btnPanic').classList.remove('is-holding');
+    }
+
     function bind() {
         const click = (id, fn) => $(id).addEventListener('click', fn);
 
@@ -1308,9 +1460,33 @@
         click('btnRollback', () => runShowCommand('rollback', {}, '已回切上一画面'));
         click('btnPreviewSet', previewSet);
         click('btnPreviewReset', resetPreview);
-        click('btnPanic', () => safetyAction('panic'));
-        click('btnRecover', () => safetyAction('recover'));
-        click('btnPreflight', () => { $('tabPreflight').checked = true; $('preflightStatus').scrollIntoView({block: 'nearest'}); });
+        click('btnRecover', () => runShowCommand('recover', {}, '已恢复直播'));
+        click('btnFtb', toggleFtb);
+        click('btnPreflight', () => openDrawer('preflight', '上线预检'));
+        const panic = $('btnPanic');
+        panic.addEventListener('pointerdown', startPanicHold);
+        ['pointerup', 'pointerleave', 'pointercancel'].forEach((name) => panic.addEventListener(name, cancelPanicHold));
+        panic.addEventListener('keydown', (event) => {
+            if (event.key === ' ' || event.key === 'Enter') startPanicHold(event);
+        });
+        panic.addEventListener('keyup', (event) => {
+            if (event.key === ' ' || event.key === 'Enter') cancelPanicHold();
+        });
+        panic.addEventListener('blur', cancelPanicHold);
+        click('btnOpenEditor', openEditorPanel);
+        click('btnOpenSpeech', () => openDrawer('speech', '数字人播报'));
+        click('btnOpenAudit', () => openDrawer('audit', '命令记录'));
+        click('btnOpenMeeting', () => openDrawer('meeting', '会议运行'));
+        click('drawerClose', closeDrawer);
+        $('drawerBackdrop').addEventListener('click', closeDrawer);
+        const drawerTitles = {editor: '编辑待播文案', preflight: '上线预检', audit: '命令记录', speech: '数字人播报', meeting: '会议运行'};
+        document.querySelectorAll('[data-drawer-jump]').forEach((button) => {
+            button.addEventListener('click', () => {
+                const panel = button.dataset.drawerJump;
+                if (panel === 'editor') openEditorPanel();
+                else openDrawer(panel, drawerTitles[panel] || '控制面板');
+            });
+        });
 
         click('btnStageToggle', () => runShowCommand(avatarInfo().conn === 'connected' ? 'avatar_stop' : 'avatar_start', {},
             avatarInfo().conn === 'connected' ? '数字人画面断开' : '数字人画面连接'));
@@ -1347,7 +1523,10 @@
             editorOpen = (SCENES[scene]?.fields || []).length > 0;
             formDirty = sceneSignature(collectPreview()) !== sceneSignature(state?.preview);
             updateDraft();
-            if (editorOpen) $('pv' + cap(SCENES[scene].fields[0])).focus();
+            if (editorOpen) {
+                openDrawer('editor', '编辑待播文案');
+                $('pv' + cap(SCENES[scene].fields[0])).focus();
+            }
         });
         click('btnEditPreview', () => {
             if (!state?.preview) return;
@@ -1358,6 +1537,7 @@
             renderCueControls();
             renderCut();
             const first = (SCENES[state.preview.scene]?.fields || [])[0];
+            openDrawer('editor', '编辑待播文案');
             if (first) $('pv' + cap(first)).focus();
         });
         for (const name of FIELD_NAMES) $('pv' + cap(name)).addEventListener('input', updateDraft);
@@ -1392,16 +1572,56 @@
         window.addEventListener('pagehide', releaseOnUnload);
     }
 
+    function fmtTimecode() {
+        const d = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()) + ':' + pad(Math.floor(d.getMilliseconds() / 40));
+    }
+
     function clockTick() {
         setText('clock', fmtClock());
+        setText('studioTimecode', fmtTimecode());
+        setText('studioPgmTc', fmtTimecode());
+        setText('studioPvwTc', fmtTimecode());
         if (state && !stateError && !showMissing) renderControl();
         renderCut();
         if (!controlReady()) renderBanner();
     }
 
+    function ensureStudioBars() {
+        const wave = $('studioWave');
+        if (wave && !wave.children.length) {
+            for (let i = 0; i < 24; i += 1) {
+                const bar = document.createElement('span');
+                bar.style.setProperty('--i', i);
+                wave.append(bar);
+            }
+        }
+        const audio = $('studioAudioBars');
+        if (audio && !audio.children.length) {
+            for (let i = 0; i < 22; i += 1) {
+                const bar = document.createElement('span');
+                bar.style.setProperty('--i', i);
+                audio.append(bar);
+            }
+        }
+        const trace = $('studioTrace');
+        if (trace && !trace.children.length) {
+            for (let i = 0; i < 64; i += 1) {
+                const bar = document.createElement('span');
+                const base = 28 + Math.round(Math.abs(Math.sin(i * .42)) * 54);
+                bar.style.height = Math.min(100, base + Math.round(Math.random() * 16)) + '%';
+                bar.style.setProperty('--i', i);
+                trace.append(bar);
+            }
+        }
+    }
+
     async function startLoops() {
         bind();
-        setText('clock', fmtClock());
+        ensureStudioBars();
+        clockTick();
+        renderAll();
         await fetchState();
         refreshPreflight();
         refreshAudit();

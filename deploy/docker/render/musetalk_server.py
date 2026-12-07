@@ -48,9 +48,9 @@ class H(BaseHTTPRequestHandler):
             self._send(400, json.dumps({
                 "error": "start_frame/audio_offset_ms must be integers"}).encode())
             return
-        if start_frame < 0 or audio_offset_ms < 0 or audio_offset_ms % 40 or audio_offset_ms > 4000:
+        if start_frame < 0 or audio_offset_ms < 0 or audio_offset_ms % 20 or audio_offset_ms > 4000:
             self._send(400, json.dumps({
-                "error": "start_frame>=0; audio_offset_ms in [0,4000] and multiple of 40"}).encode())
+                "error": "start_frame>=0; audio_offset_ms in [0,4000] and multiple of 20"}).encode())
             return
         try:
             t0 = time.time()

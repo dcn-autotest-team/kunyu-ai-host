@@ -71,7 +71,7 @@
   </div>
 
   <div class="notice">
-    <b>现在可以直接在本页选模板。</b>点卡片上的「使用此模板」会切换生产：会重启 18830 渲染服务，约 15–20 秒，并断开当前已打开的画面；<b>会议进行中不可切换</b>。切换成功后自动打开 host 页面，点「打开画面」即可看效果。
+    <b>现在可以直接在本页选模板。</b>点卡片上的「使用此模板」会切换生产：会热切换 18830 形象（模型常驻，约 1–2 秒），并断开当前已打开的画面；<b>会议进行中不可切换</b>。切换成功后自动打开 host 页面，点「打开画面」即可看效果。只有当前生产的那张卡显示「当前使用」置灰，其他模板都可以点；T07 是吉祥物，只保留视频预览。
     T07 蓝鲸吉祥物 MuseTalk 人脸检测失败，仅保留视频模板。
     <div class="meeting-hint" id="meetingHint">会议正在进行，模板切换已暂时禁用；结束会议后再选。</div>
   </div>
@@ -82,7 +82,7 @@
     <div class="mask-card">
       <div class="spinner"></div>
       <h3 id="maskTitle">正在切换数字人…</h3>
-      <p id="maskText">正在重启渲染服务并加载新模板，约 15–20 秒。请不要关闭页面。</p>
+      <p id="maskText">正在热切换形象，约 1–2 秒。请不要关闭页面。</p>
     </div>
   </div>
 
@@ -97,7 +97,7 @@
       <span><i class="dot" style="background:#ffd28e"></i>仅视频（非人类/无脸）</span>
     </div>
     <div class="hr"></div>
-    <b>切换建议：</b>T16 坐姿会议室男主持（人脸 217×294，最贴近会议主持场景，已切换为生产）；T13 暖光演播室女主持（人脸 219×303，演播室质感最好，可随时切换）。
+    <b>切换建议：</b>T16 坐姿会议室男主持（人脸 217×294，最贴近会议主持场景，首选推荐）；T13 暖光演播室女主持（人脸 219×303，演播室质感最好，可随时切换）。
     T01 与旧 v4 同一舞台，但 v4 是原生 1080p/18.2s。
     <div class="hr"></div>
     <button class="use-btn" style="max-width:420px" onclick="useTemplate('wave_stage_man')">回滚到 wave_stage_man v4（18.2s 品牌舞台原版）</button>
@@ -138,7 +138,7 @@ grid.innerHTML = DATA.map(t => `
       <div class="acts">${t.acts.map(a=>`<span class="act">${a}</span>`).join('')}</div>
       <div class="pkg">包：${t.pkg}</div>
       ${t.demo ? `<a class="demo" href="/assets/templates/${t.demo}" target="_blank" rel="noopener">▶ 实拍口播 5 秒</a>` : ''}
-      <button class="use-btn" data-avatar="${t.pkg}" onclick="useTemplate('${t.pkg}')" ${t.pkg === "—" ? "disabled" : ""}>${t.pkg === "—" ? "仅视频，不可上播" : "使用此模板"}</button>
+      <button class="use-btn" data-avatar="${t.pkg}" onclick="useTemplate('${t.pkg}')" ${t.pkg === "—" ? "disabled title=\"该模板没有人脸，MuseTalk 无法驱动，仅视频预览\"" : ""}>${t.pkg === "—" ? "仅视频，不可上播" : "使用此模板"}</button>
     </div>
   </div>
 `).join('');
@@ -170,6 +170,7 @@ function renderState() {
     }
     if (isCurrent) {
       btn.textContent = '当前使用';
+      btn.title = '当前生产正在使用这个形象，无需重复切换';
       btn.classList.add('current');
       btn.disabled = true;
     } else {
@@ -209,8 +210,8 @@ async function useTemplate(avatarId) {
     alert('会议正在进行，切换会打断主持。请等会议结束后再切换。');
     return;
   }
-  if (!confirm(`切换到「${avatarId}」？\n\n会重启渲染服务约 15–20 秒，并断开当前已打开的画面。`)) return;
-  showMask('正在切换数字人…', `正在加载 ${avatarId}，约 15–20 秒。请不要关闭页面。`);
+  if (!confirm(`切换到「${avatarId}」？\n\n会热切换形象约 1–2 秒，并断开当前已打开的画面。`)) return;
+  showMask('正在切换数字人…', `正在加载 ${avatarId}，约 1–2 秒。请不要关闭页面。`);
   try {
     const res = await fetch('/api/avatar/activate', {
       method: 'POST',
@@ -225,7 +226,7 @@ async function useTemplate(avatarId) {
       return;
     }
     showMask('切换成功', `已切换到 ${avatarId}，正在打开画面…`);
-    setTimeout(() => { location.href = '/host.html'; }, 1200);
+    setTimeout(() => { location.href = '/host.html'; }, 600);
   } catch (e) {
     hideMask();
     alert('网络错误：' + (e.message || e));

@@ -496,6 +496,16 @@ async def _wait_render(render_url: str, avatar_id: str, frames: int, timeout: fl
     return last
 
 
+async def _render_hot_swap(render_url: str, avatar_id: str):
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as session:
+        async with session.post(render_url.rstrip("/") + "/avatar",
+                                json={"avatar_id": avatar_id}) as resp:
+            data = await resp.json(content_type=None)
+            if resp.status != 200 or not (data or {}).get("ok"):
+                raise RuntimeError((data or {}).get("error") or f"HTTP {resp.status}")
+            return data
+
+
 async def activate_avatar(request):
     """POST /api/avatar/activate {avatar_id} —— 无会议时切换模板并重启渲染。"""
     if _SWITCH_LOCK.locked():
@@ -586,10 +596,25 @@ async def activate_avatar(request):
                 ("[Service]\nEnvironment=MUSETALK_AVATAR_ID=%s\n" % avatar_id).encode("utf-8")
             )
             await asyncio.to_thread(_systemctl, "daemon-reload")
-            await asyncio.to_thread(_systemctl, "restart", _RENDER_SERVICE)
-            health = await _wait_render(render_url, avatar_id, frames, timeout=50.0)
-            if not health:
-                raise RuntimeError(f"渲染服务未在 50s 内加载 {avatar_id}（期望 {frames} 帧）")
+            load_sec = None
+            try:
+                # 首选热切换：只换 avatar 数据，模型常驻，通常 1–2 秒。
+                swapped = await _render_hot_swap(render_url, avatar_id)
+                if int(swapped.get("frames") or 0) != frames:
+                    raise RuntimeError(
+                        f"热切换帧数不一致: {swapped.get('frames')} != {frames}")
+                load_sec = swapped.get("load_sec")
+                health = await _render_health(render_url)
+                if (not health or health.get("avatar_id") != avatar_id
+                        or int(health.get("frames") or 0) != frames):
+                    raise RuntimeError("热切换后 health 不一致")
+            except Exception as hot_exc:
+                logger.warning("[AVATAR-SWITCH] 热切换失败（%s），回退重启渲染服务", hot_exc)
+                await asyncio.to_thread(_systemctl, "restart", _RENDER_SERVICE)
+                health = await _wait_render(render_url, avatar_id, frames, timeout=50.0)
+                if not health:
+                    raise RuntimeError(f"渲染服务未在 50s 内加载 {avatar_id}（期望 {frames} 帧）")
+                load_sec = health.get("load_sec")
         except Exception as exc:
             logger.exception("[AVATAR-SWITCH] %s -> %s 失败，回滚", old, avatar_id)
             rolled_back = False
@@ -616,13 +641,13 @@ async def activate_avatar(request):
             logger.exception("[AVATAR-SWITCH] 关闭旧 WebRTC 会话失败（不影响切换）")
         app_opt.avatar_id = avatar_id
         logger.info("[AVATAR-SWITCH] %s -> %s ok frames=%s load_sec=%s",
-                    old, avatar_id, frames, health.get("load_sec"))
+                    old, avatar_id, frames, load_sec)
         return json_ok(data={
             "avatar_id": avatar_id,
             "changed": True,
             "previous": old,
             "frames": frames,
-            "load_sec": health.get("load_sec"),
+            "load_sec": load_sec,
             "backup_dir": str(backup_dir),
         })
 

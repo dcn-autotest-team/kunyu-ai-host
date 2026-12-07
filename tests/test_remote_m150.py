@@ -481,11 +481,39 @@ class PrefetchTest(unittest.TestCase):
                 av._fetch_one(piece)
         # PCM 只进 pacer，不再走 _frame_queue；MP4 交给异步视频解码。
         item = av._af_audio_queue.get_nowait()
-        self.assertEqual(item[3:], (True, True, 0))
+        self.assertEqual(item[3:6], (True, True, 0))
+        self.assertIsNotNone(item[6])  # pacer 开时钟后唤醒首片解码
         np.testing.assert_allclose(item[0], samples, atol=1e-6)
         self.assertEqual(av._af_video_sources.qsize(), 1)
         self.assertEqual(av._frame_queue.qsize(), 0)
         self.assertFalse(av._af_sentence_audio_first)
+
+    def test_first_chunk_audio_waits_for_render(self):
+        """首片未 render 完成前，pacer 不能先拿到 PCM（否则嘴型追不上）。"""
+        av = _make()
+        samples = _ramp(320 * 25) / 32768.0
+        mp4 = _make_mp4(_ramp(320 * 25))
+        piece = (samples, {"text": "short"}, 0, True)
+        gate = threading.Event()
+
+        def slow_post(*args, **kwargs):
+            gate.wait(3)
+            return types.SimpleNamespace(status_code=200, content=mp4)
+
+        with patch.object(rmod, "AUDIO_FIRST", True), \
+                patch.object(rmod, "AUDIO_FIRST_MAX_CHUNK", 2.4), \
+                patch.object(rmod.requests, "post", side_effect=slow_post):
+            worker = threading.Thread(target=av._fetch_one, args=(piece,))
+            worker.start()
+            time.sleep(0.2)
+            self.assertTrue(av._af_audio_queue.empty())
+            gate.set()
+            worker.join(3)
+        item = av._af_audio_queue.get_nowait()
+        self.assertEqual(item[3:6], (True, True, 0))
+        self.assertIsNotNone(item[6])
+        self.assertEqual(av._af_video_sources.qsize(), 1)
+        self.assertEqual(av._frame_queue.qsize(), 0)
 
 
 class ChunkPipelineTest(unittest.TestCase):

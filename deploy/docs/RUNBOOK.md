@@ -15,22 +15,23 @@
 | 8001 | Qwen3-ASR（独立服务/评估用；主持链路当前未接） | 容器 `prod-asr` | NPU 卡 1 | `docker logs prod-asr` |
 | 18080 | 旧 host-svc 2D 兜底 | host 进程 | LAM/2D | 非本链路，保留 |
 
-**单会话闸门**：8010 同时只允许一个页面。第二个页面会被拒绝（「已有会议正在使用数字人」），不会关掉正在播的会议；旧页面 WebRTC 掉线时新页面可 `rebind` 接回。不要主动开两个标签页。
+**一个节目、多观众**：8010 只保留一路数字人渲染。第二个页面通过 `MediaRelay` 订阅同一节目，不新建 avatar/渲染线程，也不会关掉正在播的会议；刷新/切页用 `resume` + `viewer_id` 接回同一会话，只替换自己那一路。WHEP 外部集成仍保持显式 sessionid 独占。详见 `STAGE-MULTIVIEW-20261207.md`。
 
 ## 2. 今天已加载的运行时配置（必须知道）
 
 | 项 | 值 | 作用 |
 |---|---|---|
-| `MUSETALK_BATCH` | **32**（systemd drop-in `/etc/systemd/system/musetalk-render.service.d/batch.conf`） | 1.6s 分片渲染约 0.76–1.05s；BATCH=16 会 3–4s 并出空档 |
+| `MUSETALK_BATCH` | **32**（systemd drop-in `/etc/systemd/system/musetalk-render.service.d/batch.conf`） | 30fps 下 1.28s 片约 0.96s、1.6s 片约 1.08s |
+| `KUNYU_RENDER_FPS` / `MUSETALK_FPS` | **30 / 30**（`/root/kunyu-app/.env` + render drop-in `fps.conf`） | 播放器、渲染服务、缓存播放必须一致；只改一边会音画变速 |
 | `omni_tts_prebuffer_sec` | **1.92**（`/root/kunyu-app/config.yaml`） | m01 稳定值；1.28 为基线，1.92 消除长句 157/275ms 空洞 |
 | `REF_FILE` | **`zh_meet_m01`**（周明远 · 清朗男声） | 默认音色；m02 缓存保留回退；f03 已退役 |
-| `avatar_id` / render | **`wave_stage_man`** v2（286 帧/1920×1080） | 默认形象；a36 保留回退 |
-| `REMOTE_RENDER_AUDIO_FIRST` | **1**，reserve 0.9/0.75，lookahead 0.25 | 音频先行；首片 1.28s、后片 1.6s、下限 1.2s |
+| `REMOTE_RENDER_AUDIO_FIRST` | **1**，首片等 render 后才开音频时钟，`DECODE_LEAD=0.2`，lookahead 0.25 | 修复音快嘴慢；首片 1.28s、后片 1.6s、下限 1.2s |
 | `stun` | `''`（LAN 无 STUN） | 首次连接不再等 5s；外网仍需 TURN |
 | 固定缓存 | `meeting_host/cache/clips/wave_stage_man`，**m01 9 + m02 9** | 固定话术 0.24–0.26s；换音色必须重建 |
 | `_remote_tts_generation` | `tts/base_tts.py` | 打断/旧句帧不混入新句 |
 | `capture=none` | `host/runner.py` + `web/host.html` | 「仅播放（不听会）」；无音频设备也能开会 |
-| 单会话保护 | `server/rtc_manager.py` 的 `active` 跳过 | 新页面不能回收进行中的会议 |
+| 节目/观众 | `server/rtc_manager.py` `_programs` + `MediaRelay` | 多屏共享单路渲染；WHEP 仍独占 |
+| 会话续接 | `resume` + `viewer_id`（`web/host.html`/`web/index.html`） | 刷新/切页接回，只替换本标签页连接 |
 | 页面自动重连 | `web/host.html` | 连接失败后 1.5s 尝试 `connect(true)` + `rebind` |
 
 **这些是 150 热修，不在 git HEAD。** 快照：`/root/kunyu-backups/kunyu-demo-snapshot-20261204-1612.tar.gz` 和 `SHA256SUMS-final`；2026-12-06 播放补丁已整理为 `PLAYBACK-CHAT-V2-20261206.patch`，发布前需回灌 Windows 源仓。

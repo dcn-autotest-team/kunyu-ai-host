@@ -349,11 +349,8 @@
         try {
             const query = new URLSearchParams(location.search).get('concept');
             if (CONCEPTS[query]) concept = query;
-            else {
-                const stored = localStorage.getItem('kunyu_studio_concept_v1');
-                if (CONCEPTS[stored]) concept = stored;
-            }
         } catch (err) { /* 隐私模式 */ }
+        // S1 是用户选定基线：无查询参数时默认打开 S1，而不是上次浏览的概念。
         setConcept(concept, true);
         render();
         $('studioPgmSince').textContent = '切换于 ' + shortTime();

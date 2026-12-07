@@ -56,6 +56,11 @@ class CatchUpTest(unittest.TestCase):
         self.assertAlmostEqual(due0, 2.0 + 10 * AUDIO_STEP)
         self.assertAlmostEqual(due1 - due0, VIDEO_STEP)
 
+    def test_30fps_frame_spacing(self):
+        due0 = frame_due_at(5.0, 10, 0, 5.0, fps=30)
+        due1 = frame_due_at(5.0, 10, 1, 5.0, fps=30)
+        self.assertAlmostEqual(due1 - due0, 1.0 / 30.0)
+
 
 if __name__ == "__main__":
     unittest.main()

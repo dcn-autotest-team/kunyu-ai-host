@@ -245,6 +245,43 @@ def close_meeting(meeting_key, ended_at=None, title=None, db_path=None):
         conn.close()
 
 
+def reconcile_interrupted_meetings(db_path=None, cutoff=None):
+    """收口上一个进程遗留的 live 行。
+
+    会议状态在 SQLite 里是业务真身，但进程崩溃/重启后没人会把 status 从
+    live 改成 closed，列表会永远显示“进行中”。启动时只处理本次进程启动
+    之前更新的行，避免误伤另一个仍在运行的实例。
+
+    返回收口的行数。永不抛出到启动流程。
+    """
+    cutoff = cutoff or now_iso()
+    count = 0
+    try:
+        conn = connect(_db(db_path))
+        try:
+            rows = conn.execute(
+                "SELECT meeting_key, meta_json FROM meetings "
+                "WHERE status='live' AND (updated_at IS NULL OR updated_at < ?)",
+                (cutoff,),
+            ).fetchall()
+            ts = now_iso()
+            for row in rows:
+                meta = _json_load(row["meta_json"], {})
+                meta["ended_reason"] = "process_restart"
+                conn.execute(
+                    "UPDATE meetings SET status='closed', "
+                    "ended_at=COALESCE(ended_at, ?), meta_json=?, updated_at=? "
+                    "WHERE meeting_key=? AND status='live'",
+                    (ts, json.dumps(meta, ensure_ascii=False), ts, row["meeting_key"]),
+                )
+                count += 1
+        finally:
+            conn.close()
+    except Exception as exc:
+        logger.warning("[MINUTES] reconcile live meetings failed: %s", exc)
+    return count
+
+
 def meeting_id_for_session(session_dir, db_path=None):
     """Resume helper: the client meeting_id recorded for this session dir."""
     if not session_dir:

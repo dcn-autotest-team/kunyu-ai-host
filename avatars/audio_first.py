@@ -68,8 +68,11 @@ def should_drop_due(due_at: float, now: float, policy: str,
 
 
 def frame_due_at(t0: float | None, start_step: int, frame_index: int,
-                 now: float) -> float:
-    """Wall-clock time at which video frame ``frame_index`` should be shown."""
+                 now: float, fps: int = 25) -> float:
+    """Wall-clock time at which video frame ``frame_index`` should be shown.
+
+    25 fps => 2 audio steps per frame (historical); 30 fps => 33.3 ms.
+    """
     if t0 is None:
         return now
-    return t0 + (start_step + 2 * frame_index) * AUDIO_STEP
+    return t0 + start_step * AUDIO_STEP + frame_index / float(fps or 25)

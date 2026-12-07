@@ -89,6 +89,12 @@ async def start(request):
         return web.json_response({"code": "internal", "message": str(e)}, status=500)
     if was_live and old and status.get("sessionid") and status["sessionid"] != old:
         await _cleanup_old_session(request, old)
+    rtc = request.app.get("rtc_manager")
+    if rtc is not None:
+        try:
+            rtc.notice_meeting_change(status.get("sessionid"), live=True)
+        except Exception:
+            logger.warning("[HOST] rtc meeting-state notify failed:", exc_info=True)
     return web.json_response({"code": 0, "data": status})
 
 
@@ -119,6 +125,12 @@ async def rebind(request):
 async def stop(request):
     try:
         status = await asyncio.to_thread(runner.stop)
+        rtc = request.app.get("rtc_manager")
+        if rtc is not None:
+            try:
+                rtc.notice_meeting_change(status.get("sessionid"), live=False)
+            except Exception:
+                logger.warning("[HOST] rtc meeting-state notify failed:", exc_info=True)
         return web.json_response({"code": 0, "data": status})
     except Exception as e:
         logger.exception("[HOST] stop failed:")

@@ -7,9 +7,9 @@
     <link rel="icon" href="/assets/kutai-logo.png">
     <script src="/assets/theme.js"></script>
     <link rel="stylesheet" href="/assets/theme.css">
-    <link rel="stylesheet" href="/assets/console.css?v=20261207-ui2">
+    <link rel="stylesheet" href="/assets/console.css?v=20261207-s1">
 </head>
-<body class="console">
+<body class="console studio-demo" data-concept="space">
 <svg class="icon-sprite" aria-hidden="true" focusable="false" width="0" height="0">
     <defs>
         <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
@@ -42,397 +42,290 @@
     </defs>
 </svg>
 
-<div class="topline"></div>
+<div class="studio-strip authority-strip" id="controlBar">
+    <span class="strip-lab">KUNYU STUDIO CONTROL</span>
+    <strong class="signal control-signal" data-tone="muted" id="leaseStatus"><span id="leaseStatusText">只读监看</span></strong>
+    <span class="control-note" id="leaseHint">正在连接控制面</span>
+    <span class="operator" id="operatorName"></span>
+    <button class="btn primary" type="button" id="btnLeaseAcquire" disabled>接管播控</button>
+    <button class="btn lease-release" type="button" id="btnLeaseRelease" hidden>交还控制</button>
+    <time class="strip-clock" id="clock" aria-label="本机时间">--:--:--</time>
+    <button class="btn top-settings" type="button" id="btnSettings" aria-haspopup="dialog">设置</button>
+    <span class="kt-header-actions" aria-hidden="true"></span>
+</div>
 
-<header class="topbar">
-    <div class="topbar-inner">
-        <div class="brand">
-            <img class="brand-logo brand-logo--dark" src="/assets/kutai-logo-white.png" alt="神州鲲泰 KUTAI" data-logo-fixed>
-            <img class="brand-logo brand-logo--light" src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI" data-logo-fixed>
-            <span class="brand-divider" aria-hidden="true"></span>
-            <div class="brand-copy">
-                <h1>鲲语编导台</h1>
-                <p>节目播控 · 直播调度</p>
-            </div>
+<header class="studio-header">
+    <div class="studio-brand">
+        <img class="studio-logo studio-logo--dark" src="/assets/kutai-logo-white.png" alt="神州鲲泰 KUTAI" data-logo-fixed>
+        <img class="studio-logo studio-logo--light" src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI" data-logo-fixed>
+        <span class="studio-brand-line" aria-hidden="true"></span>
+        <div class="studio-brand-copy">
+            <h1>鲲语编导台</h1>
+            <p>STUDIO CONTROL · 演出播控</p>
         </div>
-        <div class="top-status">
-            <span class="signal top-chip" data-tone="muted" id="stageOnlineChip" aria-live="polite"><span id="stageOnlineText">等待舞台</span></span>
-            <button class="signal signal-button" type="button" data-tone="muted" id="btnPreflight">预检 <span id="sPreflight">—</span></button>
-            <time class="clock" id="clock" aria-label="本机时间" title="本机时间">--:--:--</time>
-            <a class="btn top-link" href="/index.html" target="_blank" rel="noopener">
-                <svg class="icon" aria-hidden="true"><use href="#i-external"></use></svg>打开舞台
-            </a>
-            <button class="btn top-settings" type="button" id="btnSettings" aria-haspopup="dialog">
-                <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>设置
-            </button>
+    </div>
+    <div class="onair-tower">
+        <div class="onair-lamp" id="studioOnAir">
+            <span class="onair-dot" aria-hidden="true"></span>
+            <span class="onair-mode" id="studioOnAirMode">ON AIR</span>
+            <span class="onair-sub">PROGRAM 01</span>
         </div>
+        <time class="studio-timecode" id="studioTimecode">--:--:--:--</time>
+    </div>
+    <div class="studio-status">
+        <span class="status-chip" data-tone="muted" id="stageOnlineChip"><i></i><span id="stageOnlineText">等待舞台</span></span>
+        <button class="status-chip status-button" type="button" data-tone="muted" id="btnPreflight">预检 <span id="sPreflight">—</span></button>
+        <span class="status-chip" data-tone="muted" id="studioRevChip"><i></i>REV 0</span>
+        <span class="signal" id="safetyState" data-tone="warn" hidden>安全画面</span>
     </div>
 </header>
+<div class="banner" id="mainBanner" role="status" hidden></div>
 
-<main class="shell">
-    <section class="control-bar" id="controlBar" aria-label="播控状态">
-        <div class="control-info">
-            <span class="control-emblem" aria-hidden="true"><svg class="icon"><use href="#i-lock"></use></svg></span>
-            <div class="control-state">
-                <span class="control-kicker">播控权限</span>
-                <strong class="signal control-signal" data-tone="muted" id="leaseStatus"><span id="leaseStatusText">只读监看</span></strong>
-                <span class="control-note" id="leaseHint">正在连接控制面</span>
+<main class="studio-main">
+    <aside class="source-rack s-panel">
+        <header class="rack-head">
+            <span class="rack-kicker">信号源 <em>SOURCES</em></span>
+            <span class="rack-count">05 CH</span>
+            <span class="rack-mode">ROUTER</span>
+            <button class="btn quiet rack-edit" type="button" id="btnOpenEditor">编辑文案</button>
+            <span class="detail rack-dirty" id="formDirtyHint">等待预览</span>
+            <span class="detail rack-hint" id="stageHint"></span>
+        </header>
+        <div class="rack-list">
+            <button class="source rack-source" type="button" data-scene="avatar_live">
+                <span class="rack-num">01</span><span class="rack-icon" aria-hidden="true"><svg class="icon"><use href="#i-live"></use></svg></span>
+                <span class="rack-copy"><strong>数字人直播</strong><small>AVATAR · 1080P50</small></span>
+                <span class="rack-tally"><i class="badge pgm">PGM</i><i class="badge pvw">PVW</i></span><span class="rack-led" aria-hidden="true"></span>
+            </button>
+            <button class="source rack-source" type="button" data-scene="holding">
+                <span class="rack-num">02</span><span class="rack-icon" aria-hidden="true"><svg class="icon"><use href="#i-hold"></use></svg></span>
+                <span class="rack-copy"><strong>品牌待机</strong><small>HOLDING · 1080P50</small></span>
+                <span class="rack-tally"><i class="badge pgm">PGM</i><i class="badge pvw">PVW</i></span><span class="rack-led" aria-hidden="true"></span>
+            </button>
+            <button class="source rack-source" type="button" data-scene="qa_card">
+                <span class="rack-num">03</span><span class="rack-icon" aria-hidden="true"><svg class="icon"><use href="#i-question"></use></svg></span>
+                <span class="rack-copy"><strong>观众问题卡</strong><small>QA CARD · 1080P50</small></span>
+                <span class="rack-tally"><i class="badge pgm">PGM</i><i class="badge pvw">PVW</i></span><span class="rack-led" aria-hidden="true"></span>
+            </button>
+            <button class="source rack-source" type="button" data-scene="lower_third">
+                <span class="rack-num">04</span><span class="rack-icon" aria-hidden="true"><svg class="icon"><use href="#i-id"></use></svg></span>
+                <span class="rack-copy"><strong>嘉宾名牌</strong><small>LOWER THIRD · 1080P50</small></span>
+                <span class="rack-tally"><i class="badge pgm">PGM</i><i class="badge pvw">PVW</i></span><span class="rack-led" aria-hidden="true"></span>
+            </button>
+            <button class="source rack-source" type="button" data-scene="emergency_line">
+                <span class="rack-num">05</span><span class="rack-icon" aria-hidden="true"><svg class="icon"><use href="#i-alert"></use></svg></span>
+                <span class="rack-copy"><strong>应急提示</strong><small>EMERGENCY · 1080P50</small></span>
+                <span class="rack-tally"><i class="badge pgm">PGM</i><i class="badge pvw">PVW</i></span><span class="rack-led" aria-hidden="true"></span>
+            </button>
+        </div>
+        <div class="rack-audio">
+            <div class="rack-audio-head"><span>主输出电平 <em>MASTER</em></span><b id="studioDb">-∞ dB</b></div>
+            <div class="audio-bars" id="studioAudioBars" aria-hidden="true"></div>
+            <div class="audio-monitor" id="monitorInfo" hidden><div class="monitor-meter" aria-hidden="true"><span id="monitorLevel"></span></div><span class="detail" id="monitorStatus"></span></div>
+            <div class="rack-audio-foot"><span>L</span><span>48 kHz</span><span>R</span></div>
+        </div>
+        <details class="utility rack-utility">
+            <summary>维护与录像</summary>
+            <div class="utility-actions">
+                <button class="btn" type="button" id="btnStageReconnect">重连画面</button>
+                <button class="btn" type="button" id="btnCaptionsClear">清空字幕</button>
+                <button class="btn" type="button" id="btnDownload">下载录像</button>
+            </div>
+            <p class="detail" id="stageSync">等待舞台同步</p>
+        </details>
+    </aside>
+
+    <section class="studio-center">
+        <div class="monitor-bay s-panel">
+            <header class="bay-head"><span class="bay-kicker">MULTIVIEWER</span><strong>PROGRAM / PREVIEW</strong><span class="bay-signal"><i></i>SIGNAL LOCK</span></header>
+            <div class="monitor-grid">
+                <div class="monitor pgm-monitor">
+                    <div class="monitor-label">
+                        <span class="monitor-tally pgm">PGM 01</span><strong>节目输出</strong>
+                        <span class="signal monitor-state" id="programSync" data-tone="muted">等待状态</span>
+                    </div>
+                    <div class="monitor-viewport viewport" id="programCanvas" data-scene="avatar_live" data-media="empty">
+                        <img class="signal-frame monitor-img" id="stageFrame" alt="舞台数字人回传画面" hidden>
+                        <div class="signal-empty" id="previewEmpty"><strong id="previewEmptyTitle">等待舞台回传</strong><span id="previewEmptyText">舞台上线后自动接收画面</span></div>
+                        <div class="scene-card s-scene-card" id="programCard" hidden>
+                            <img class="scene-brand s-scene-brand" src="/assets/kutai-logo-white.png" alt="神州鲲泰">
+                            <strong class="scene-title s-scene-title" id="programCardTitle"></strong><span class="scene-text s-scene-text" id="programCardText"></span>
+                        </div>
+                        <span class="hud-corners" aria-hidden="true"></span><span class="hud-scan" aria-hidden="true"></span>
+                        <span class="hud-onair" aria-hidden="true">LIVE</span>
+                        <span class="hud-tc" id="studioPgmTc">--:--:--:--</span><span class="hud-res" aria-hidden="true">1080P50</span>
+                        <span class="hud-rec" aria-hidden="true">REC</span>
+                        <div class="hud-wave" id="studioWave" aria-hidden="true"></div>
+                        <span class="hud-cover" id="studioPgmCover" aria-hidden="true"></span>
+                    </div>
+                    <div class="monitor-foot">
+                        <div><strong id="programScene">—</strong><small id="programSince"></small></div>
+                        <label class="check monitor-switch"><input type="checkbox" id="monitorToggle">节目监听</label>
+                        <span class="monitor-lock" id="monitorLock" data-tone="muted">SYNC</span>
+                    </div>
+                </div>
+                <div class="monitor pvw-monitor">
+                    <div class="monitor-label">
+                        <span class="monitor-tally pvw">PVW 02</span><strong>待播预览</strong>
+                        <span class="signal monitor-state" id="previewStatus" data-tone="muted">等待状态</span>
+                    </div>
+                    <div class="monitor-viewport viewport" id="previewCanvas" data-scene="holding" data-media="card">
+                        <img class="signal-frame monitor-img" id="previewFrame" alt="用于预览的数字人回传画面" hidden>
+                        <div class="signal-empty" id="nextEmpty"><strong id="nextEmptyTitle">等待待播场景</strong><span id="nextEmptyText"></span></div>
+                        <div class="scene-card s-scene-card" id="previewCard" hidden>
+                            <img class="scene-brand s-scene-brand" src="/assets/kutai-logo-white.png" alt="神州鲲泰">
+                            <strong class="scene-title s-scene-title" id="previewCardTitle"></strong><span class="scene-text s-scene-text" id="previewCardText"></span>
+                        </div>
+                        <span class="hud-corners" aria-hidden="true"></span><span class="hud-scan" aria-hidden="true"></span>
+                        <span class="hud-onair pvw" aria-hidden="true">PREVIEW</span>
+                        <span class="hud-tc" id="studioPvwTc">--:--:--:--</span><span class="hud-res" aria-hidden="true">1080P50</span>
+                    </div>
+                    <div class="pvw-meta">
+                        <div class="pvw-meta-head"><div class="pvw-meta-copy"><span class="pvw-kicker">NEXT SCENE</span><strong id="previewScene">—</strong></div><span class="armed" id="studioArmed">ARMED</span></div>
+                        <small id="previewSummary"></small>
+                        <div class="pvw-queue"><span class="pvw-queue-kicker">QUEUE</span><span><b>03</b> 观众问题卡</span><span><b>04</b> 嘉宾名牌</span></div>
+                    </div>
+                </div>
             </div>
         </div>
-        <div class="control-runtime" aria-label="节目运行状态">
-            <div class="runtime-item runtime-program">
-                <span class="runtime-label">节目</span>
-                <span class="runtime-value" id="runtimeProgram">—</span>
-            </div>
-            <div class="runtime-item runtime-preview">
-                <span class="runtime-label">待播</span>
-                <span class="runtime-value" id="runtimePreview">—</span>
-            </div>
-            <div class="runtime-item runtime-state">
-                <span class="runtime-label">会议</span>
-                <strong class="signal" id="meetingChipState" data-tone="muted" aria-live="polite">未运行</strong>
-            </div>
-            <div class="runtime-item runtime-detail runtime-agenda">
-                <span class="runtime-label">当前议程</span>
-                <span class="runtime-value" id="meetingChipItem">—</span>
-            </div>
-            <div class="runtime-item runtime-detail runtime-remaining">
-                <span class="runtime-label">剩余</span>
-                <span class="runtime-value mono" id="meetingChipRemain">—</span>
+
+        <div class="transition-deck s-panel">
+            <div class="deck-copy"><span class="deck-kicker">TRANSITION</span><strong id="commandStatus" role="status">切播就绪状态</strong><small id="programHint">接管播控后可准备待播场景</small></div>
+            <div class="deck-flow" aria-hidden="true"><span>PVW</span><i><b></b></i><span>PGM</span></div>
+            <div class="deck-keys">
+                <button class="deck-key rollback" id="btnRollback" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-undo"></use></svg><span>ROLLBACK</span><small>回切</small></button>
+                <button class="deck-key ftb" id="btnFtb" type="button"><span>FTB</span><small>FADE TO BLACK</small></button>
+                <button class="deck-key panic" id="btnPanic" type="button"><span>PANIC</span><small>HOLD 400ms</small><i class="hold-fill" aria-hidden="true"></i></button>
+                <button class="deck-key recover" id="btnRecover" type="button" hidden><span>RECOVER</span><small>恢复直播</small></button>
+                <button class="deck-key take" id="btnTake" type="button" aria-keyshortcuts="Shift+Enter" disabled><span class="take-lamp" aria-hidden="true"></span><strong>TAKE</strong><small>SHIFT+ENTER</small></button>
             </div>
         </div>
-        <div class="control-actions">
-            <span class="operator" id="operatorName"></span>
-            <button class="btn primary" type="button" id="btnLeaseAcquire" disabled>接管播控</button>
-            <button class="btn lease-release" type="button" id="btnLeaseRelease" hidden>交还控制</button>
+
+        <div class="cue-sheet s-panel">
+            <header class="cue-head"><span class="cue-kicker">RUNDOWN</span><span class="cue-remain">会议 · <b id="meetingRemain">—</b></span><button class="cue-mode" type="button" id="btnOpenMeeting"><i></i><span id="meetingState">未运行</span></button></header>
+            <div class="cue-track">
+                <div class="cue-item is-live"><b>NOW</b><strong id="meetingItem">—</strong><span>ON AIR</span></div>
+                <div class="cue-item"><b>NEXT</b><strong>嘉宾问答</strong><span>NEXT</span></div>
+                <div class="cue-item"><b>STANDBY</b><strong>收尾与合影</strong><span>STANDBY</span></div>
+            </div>
+            <div class="cue-progress" aria-hidden="true"><i></i></div>
+        </div>
+
+        <div class="command-line s-panel">
+            <span class="cmd-prompt" aria-hidden="true">›</span><span class="cmd-text" id="studioCmd">standby · 等待状态</span><span class="cmd-caret" aria-hidden="true"></span>
+            <span class="cmd-hint">SHIFT+ENTER TAKE · FTB · HOLD PANIC</span>
+            <button class="cmd-speech" type="button" id="btnOpenSpeech">数字人播报</button>
+        </div>
+        <div class="trace-strip s-panel">
+            <header class="trace-head"><span class="trace-kicker">FRAME TRACE</span><span class="trace-state"><i></i>STABLE</span><span>25 FPS</span><span>P95 3.2ms</span></header>
+            <div class="trace-canvas" id="studioTrace" aria-hidden="true"></div>
         </div>
     </section>
-    <div class="banner" id="mainBanner" role="status" hidden></div>
 
-    <div class="desk">
-        <div class="switching">
-            <div class="buses monitor-wall" aria-label="节目与待播监视器">
-                <section class="bus program-bus" aria-labelledby="programHeading">
-                    <header class="panel-head">
-                        <span class="tally">PGM</span>
-                        <h2 id="programHeading">节目输出</h2>
-                        <span class="signal bus-state" id="programSync" data-tone="muted">等待状态</span>
-                    </header>
-                    <div class="viewport" id="programCanvas">
-                        <img class="signal-frame" id="stageFrame" alt="舞台数字人回传画面" hidden>
-                        <div class="signal-empty" id="previewEmpty">
-                            <strong id="previewEmptyTitle">等待舞台回传</strong>
-                            <span id="previewEmptyText">舞台上线后自动接收画面</span>
-                        </div>
-                        <div class="scene-card" id="programCard" hidden>
-                            <img class="scene-brand" src="/assets/kutai-logo-white.png" alt="神州鲲泰">
-                            <strong class="scene-title" id="programCardTitle"></strong>
-                            <span class="scene-text" id="programCardText"></span>
-                        </div>
-                        <span class="monitor-state" aria-hidden="true">
-                            <span class="monitor-on">On Air</span>
-                            <span class="monitor-off">Standby</span>
-                        </span>
-                        <span class="rec-flag" aria-hidden="true"><i></i>REC</span>
-                    </div>
-                    <footer class="bus-footer">
-                        <div class="bus-description">
-                            <strong id="programScene">—</strong>
-                            <small id="programSince"></small>
-                        </div>
-                        <label class="check monitor-switch"><input type="checkbox" id="monitorToggle">节目监听</label>
-                    </footer>
-                    <div class="monitor" id="monitorInfo" hidden>
-                        <div class="monitor-meter" aria-hidden="true"><span id="monitorLevel"></span></div>
-                        <span class="detail" id="monitorStatus"></span>
-                    </div>
-                </section>
-
-                <section class="bus preview-bus" aria-labelledby="previewHeading">
-                    <header class="panel-head">
-                        <span class="tally">PVW</span>
-                        <h2 id="previewHeading">待播预览</h2>
-                        <span class="signal bus-state" id="previewStatus" data-tone="muted">等待状态</span>
-                    </header>
-                    <div class="viewport" id="previewCanvas">
-                        <img class="signal-frame" id="previewFrame" alt="用于预览的数字人回传画面" hidden>
-                        <div class="signal-empty" id="nextEmpty">
-                            <strong id="nextEmptyTitle">等待待播场景</strong>
-                            <span id="nextEmptyText"></span>
-                        </div>
-                        <div class="scene-card" id="previewCard" hidden>
-                            <img class="scene-brand" src="/assets/kutai-logo-white.png" alt="神州鲲泰">
-                            <strong class="scene-title" id="previewCardTitle"></strong>
-                            <span class="scene-text" id="previewCardText"></span>
-                        </div>
-                        <span class="monitor-state monitor-state--pvw" aria-hidden="true"><span class="monitor-preview">Preview</span></span>
-                    </div>
-                    <footer class="bus-footer">
-                        <div class="bus-description">
-                            <strong id="previewScene">—</strong>
-                            <small id="previewSummary"></small>
-                        </div>
-                        <span class="detail preview-caption">预览示意</span>
-                    </footer>
-                </section>
+    <aside class="studio-rail">
+        <section class="rail-panel signal-panel s-panel">
+            <header class="rail-head"><span class="rail-kicker">信号链 <em>SIGNAL</em></span><span class="rail-live"><i></i>LIVE</span></header>
+            <div class="signal-list">
+                <div class="signal-row"><span class="signal-led" data-tone="ok" aria-hidden="true"></span><div><strong>数字人画面</strong><small>AVATAR LINK</small></div><span class="signal signal-value" data-tone="muted" id="avatarStatus">—</span><button class="signal-toggle" type="button" id="btnStageToggle">连接</button></div>
+                <div class="signal-row"><span class="signal-led" data-tone="ok" aria-hidden="true"></span><div><strong>现场声音</strong><small>MASTER AUDIO</small></div><span class="signal signal-value" data-tone="muted" id="stateAudio">—</span><button class="signal-toggle" type="button" id="btnAudioToggle">静音</button></div>
+                <div class="signal-row"><span class="signal-led" data-tone="ok" aria-hidden="true"></span><div><strong>现场字幕</strong><small>CAPTIONS</small></div><span class="signal signal-value" data-tone="muted" id="stateCaptions">—</span><button class="signal-toggle" type="button" id="btnCaptionsToggle">隐藏</button></div>
+                <div class="signal-row"><span class="signal-led" data-tone="ok" aria-hidden="true"></span><div><strong>舞台大屏</strong><small>DISPLAY</small></div><span class="signal signal-value" data-tone="muted" id="stateBigscreen">—</span><button class="signal-toggle" type="button" id="btnBigToggle">大屏</button></div>
+                <div class="signal-row"><span class="signal-led" data-tone="muted" aria-hidden="true"></span><div><strong>录制</strong><small>RECORDER</small></div><span class="signal signal-value" data-tone="muted" id="stateRecording">—</span><button class="signal-toggle" type="button" id="btnRecToggle">录制</button></div>
             </div>
-
-            <section class="panel cues" aria-labelledby="cueHeading">
-                <header class="panel-head">
-                    <h2 id="cueHeading">场景选择</h2>
-                    <span class="detail" id="formDirtyHint">等待预览</span>
-                    <button class="btn quiet cue-edit" type="button" id="btnEditPreview" hidden>
-                        <svg class="icon" aria-hidden="true"><use href="#i-pencil"></use></svg>编辑文案
-                    </button>
-                </header>
-                <div class="cue-body">
-                    <input type="hidden" id="previewSceneSelect" value="avatar_live">
-                    <div class="source-grid" role="group" aria-label="待播场景">
-                        <button class="source" type="button" data-scene="avatar_live" aria-pressed="false">
-                            <span class="source-icon" aria-hidden="true"><svg class="icon"><use href="#i-live"></use></svg></span>
-                            <span class="source-label">数字人直播</span>
-                            <span class="source-badges"><span class="badge-pvw" aria-label="待播预览">PVW</span><span class="badge-pgm" aria-label="当前节目">PGM</span></span>
-                        </button>
-                        <button class="source" type="button" data-scene="holding" aria-pressed="false">
-                            <span class="source-icon" aria-hidden="true"><svg class="icon"><use href="#i-hold"></use></svg></span>
-                            <span class="source-label">品牌待机</span>
-                            <span class="source-badges"><span class="badge-pvw" aria-label="待播预览">PVW</span><span class="badge-pgm" aria-label="当前节目">PGM</span></span>
-                        </button>
-                        <button class="source" type="button" data-scene="qa_card" aria-pressed="false">
-                            <span class="source-icon" aria-hidden="true"><svg class="icon"><use href="#i-question"></use></svg></span>
-                            <span class="source-label">观众问题卡</span>
-                            <span class="source-badges"><span class="badge-pvw" aria-label="待播预览">PVW</span><span class="badge-pgm" aria-label="当前节目">PGM</span></span>
-                        </button>
-                        <button class="source" type="button" data-scene="lower_third" aria-pressed="false">
-                            <span class="source-icon" aria-hidden="true"><svg class="icon"><use href="#i-id"></use></svg></span>
-                            <span class="source-label">嘉宾名牌</span>
-                            <span class="source-badges"><span class="badge-pvw" aria-label="待播预览">PVW</span><span class="badge-pgm" aria-label="当前节目">PGM</span></span>
-                        </button>
-                        <button class="source" type="button" data-scene="emergency_line" aria-pressed="false">
-                            <span class="source-icon" aria-hidden="true"><svg class="icon"><use href="#i-alert"></use></svg></span>
-                            <span class="source-label">应急提示</span>
-                            <span class="source-badges"><span class="badge-pvw" aria-label="待播预览">PVW</span><span class="badge-pgm" aria-label="当前节目">PGM</span></span>
-                        </button>
-                        <button class="source" type="button" data-scene="blackout" aria-pressed="false">
-                            <span class="source-icon" aria-hidden="true"><svg class="icon"><use href="#i-blackout"></use></svg></span>
-                            <span class="source-label">黑场</span>
-                            <span class="source-badges"><span class="badge-pvw" aria-label="待播预览">PVW</span><span class="badge-pgm" aria-label="当前节目">PGM</span></span>
-                        </button>
-                    </div>
-                    <div class="preview-fields" id="previewFields" hidden>
-                        <label class="field" id="fieldName" hidden>嘉宾姓名<input id="pvName" maxlength="200" placeholder="输入姓名"></label>
-                        <label class="field" id="fieldTitle" hidden><span id="pvTitleLabel">标题</span><input id="pvTitle" maxlength="200" placeholder="输入画面标题"></label>
-                        <label class="field field-wide" id="fieldText" hidden>正文<textarea id="pvText" maxlength="2000" rows="2" placeholder="输入观众将看到的正文"></textarea></label>
-                        <label class="field field-wide" id="fieldQuestion" hidden>观众问题<textarea id="pvQuestion" maxlength="2000" rows="2" placeholder="输入要展示的问题"></textarea></label>
-                        <label class="field" id="fieldAsker" hidden>提问人<input id="pvAsker" maxlength="200" placeholder="选填"></label>
-                        <label class="field" id="fieldNote" hidden>内部备注<input id="pvNote" maxlength="1000" placeholder="选填，仅编导可见"></label>
-                    </div>
-                    <div class="cue-actions" id="cueActions" hidden>
-                        <button class="btn quiet" id="btnPreviewReset" type="button">还原草稿</button>
-                        <button class="btn preview-button" id="btnPreviewSet" type="button">应用到预览</button>
-                    </div>
-                </div>
-            </section>
-
-            <section class="panel cut-bar" aria-label="节目切换">
-                <div class="cut-status">
-                    <strong id="commandStatus" role="status">切播就绪状态</strong>
-                    <span class="detail" id="programHint">接管播控后可准备待播场景</span>
-                </div>
-                <div class="cut-actions">
-                    <button class="btn rollback-button" id="btnRollback" type="button" disabled>
-                        <svg class="icon" aria-hidden="true"><use href="#i-undo"></use></svg>回切画面
-                    </button>
-                    <button class="btn take-button" id="btnTake" type="button" aria-keyshortcuts="Shift+Enter" disabled>
-                        <span class="take-lamp" aria-hidden="true"></span>
-                        <strong>TAKE</strong>
-                        <span class="take-label">切到节目</span>
-                        <kbd aria-hidden="true">⇧ ↵</kbd>
-                    </button>
-                </div>
-            </section>
-
-            <section class="panel activity" id="activity" aria-label="现场信息">
-                <input class="tab-radio" type="radio" name="activity-tab" id="tabCaptions" checked>
-                <input class="tab-radio" type="radio" name="activity-tab" id="tabPreflight">
-                <input class="tab-radio" type="radio" name="activity-tab" id="tabAudit">
-                <input class="tab-radio" type="radio" name="activity-tab" id="tabMeeting">
-                <div class="tab-strip">
-                    <label class="tab" for="tabCaptions"><svg class="icon" aria-hidden="true"><use href="#i-captions"></use></svg>现场字幕 <span class="detail" id="captionCount">0 条</span></label>
-                    <label class="tab" for="tabPreflight"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>上线预检</label>
-                    <label class="tab" for="tabAudit"><svg class="icon" aria-hidden="true"><use href="#i-list"></use></svg>命令记录</label>
-                    <label class="tab" for="tabMeeting"><svg class="icon" aria-hidden="true"><use href="#i-users"></use></svg>会议</label>
-                </div>
-                <div class="tab-panels">
-                    <div class="tab-panel panel-captions">
-                        <div class="feed" id="captionFeed"><p class="feed-empty">等待舞台字幕</p></div>
-                    </div>
-                    <div class="tab-panel panel-preflight">
-                        <div class="preflight-head">
-                            <b class="preflight-status is-unknown" id="preflightStatus">NO-GO</b>
-                            <span class="detail" id="preflightSummary">等待预检数据</span>
-                        </div>
-                        <div class="check-list" id="preflightChecks"></div>
-                    </div>
-                    <div class="tab-panel panel-audit">
-                        <div class="audit-summary detail"><span id="auditNote">最近命令</span><span id="cmdLatency">p95 —</span></div>
-                        <div class="audit-wrap">
-                            <table class="audit-table">
-                                <thead><tr><th>时间</th><th>编导</th><th>操作</th><th>版本</th><th>结果</th><th>降级</th><th>耗时</th></tr></thead>
-                                <tbody id="auditList"><tr><td colspan="7" class="audit-empty">等待命令记录</td></tr></tbody>
-                            </table>
-                        </div>
-                    </div>
-                    <div class="tab-panel panel-meeting">
-                        <dl class="meeting-grid">
-                            <div><dt>状态</dt><dd id="meetingState">未运行</dd></div>
-                            <div><dt>当前议程</dt><dd id="meetingItem">—</dd></div>
-                            <div><dt>剩余</dt><dd id="meetingRemain">—</dd></div>
-                        </dl>
-                        <p class="detail" id="meetingHint">在会议主持页启停听会</p>
-                        <a class="btn" href="/host.html" target="_blank" rel="noopener"><svg class="icon" aria-hidden="true"><use href="#i-external"></use></svg>打开会议主持</a>
-                    </div>
-                </div>
-            </section>
-        </div>
-
-        <aside class="operations" aria-label="现场操作">
-            <section class="panel channel-panel" aria-labelledby="stageHeading">
-                <header class="panel-head">
-                    <h2 id="stageHeading">现场控制</h2>
-                    <span class="detail" id="stageHint"></span>
-                </header>
-                <div class="channel-list">
-                    <div class="channel">
-                        <span class="channel-icon" aria-hidden="true"><svg class="icon"><use href="#i-avatar"></use></svg></span>
-                        <div><strong>数字人画面</strong><span class="signal" id="avatarStatus">—</span></div>
-                        <button class="btn channel-action" type="button" id="btnStageToggle">连接画面</button>
-                    </div>
-                    <div class="channel">
-                        <span class="channel-icon" aria-hidden="true"><svg class="icon"><use href="#i-audio"></use></svg></span>
-                        <div><strong>现场声音</strong><span class="signal" id="stateAudio">—</span></div>
-                        <button class="btn channel-action" type="button" id="btnAudioToggle">静音</button>
-                    </div>
-                    <div class="channel">
-                        <span class="channel-icon" aria-hidden="true"><svg class="icon"><use href="#i-captions"></use></svg></span>
-                        <div><strong>现场字幕</strong><span class="signal" id="stateCaptions">—</span></div>
-                        <button class="btn channel-action" type="button" id="btnCaptionsToggle">隐藏字幕</button>
-                    </div>
-                    <div class="channel">
-                        <span class="channel-icon" aria-hidden="true"><svg class="icon"><use href="#i-screen"></use></svg></span>
-                        <div><strong>舞台大屏</strong><span class="signal" id="stateBigscreen">—</span></div>
-                        <button class="btn channel-action" type="button" id="btnBigToggle">进入大屏</button>
-                    </div>
-                    <div class="channel">
-                        <span class="channel-icon" aria-hidden="true"><svg class="icon"><use href="#i-record"></use></svg></span>
-                        <div><strong>录制</strong><span class="signal" id="stateRecording">—</span></div>
-                        <button class="btn channel-action" type="button" id="btnRecToggle">开始录制</button>
-                    </div>
-                </div>
-                <details class="utility">
-                    <summary>维护与录像</summary>
-                    <div class="utility-actions">
-                        <button class="btn" type="button" id="btnStageReconnect"><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>重连画面</button>
-                        <button class="btn" type="button" id="btnCaptionsClear"><svg class="icon" aria-hidden="true"><use href="#i-eraser"></use></svg>清空字幕</button>
-                        <button class="btn" type="button" id="btnDownload"><svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>下载录像</button>
-                    </div>
-                    <p class="detail" id="stageSync">等待舞台同步</p>
-                </details>
-            </section>
-
-            <section class="panel safety-panel" aria-labelledby="safetyHeading">
-                <header class="panel-head">
-                    <h2 id="safetyHeading">安全控制</h2>
-                    <span class="signal" id="safetyState" hidden>安全画面</span>
-                </header>
-                <div class="safety-note"><svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg>紧急操作需二次确认，节目与声音会同步切换</div>
-                <div class="safety-actions">
-                    <button class="btn panic-button" id="btnPanic" type="button" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>紧急遮断</button>
-                    <button class="btn recover-button" id="btnRecover" type="button" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-live"></use></svg>恢复直播</button>
-                </div>
-            </section>
-
-            <section class="panel speech" aria-labelledby="speechHeading">
-                <header class="panel-head">
-                    <h2 id="speechHeading">数字人播报</h2>
-                </header>
-                <div class="speech-body">
-                    <textarea id="sayText" rows="3" maxlength="6000" aria-label="播报内容" placeholder="输入现场要播报的内容"></textarea>
-                    <div class="speech-options">
-                        <select id="sayType" aria-label="播报方式">
-                            <option value="echo">照读文本</option>
-                            <option value="chat">智能回答</option>
-                        </select>
-                        <label class="check"><input type="checkbox" id="sayInterrupt">先打断当前句</label>
-                    </div>
-                    <div class="speech-actions">
-                        <button class="btn primary" type="button" id="btnSay" aria-keyshortcuts="Control+Enter Meta+Enter"><svg class="icon" aria-hidden="true"><use href="#i-send"></use></svg>发送播报</button>
-                        <button class="btn" type="button" id="btnSayInterrupt"><svg class="icon" aria-hidden="true"><use href="#i-stop"></use></svg>打断播报</button>
-                        <button class="btn voice-btn" type="button" id="btnVoice"><svg class="icon" aria-hidden="true"><use href="#i-mic"></use></svg><span id="btnVoiceLabel">语音输入</span></button>
-                    </div>
-                    <span class="detail" id="voiceStatus" role="status"></span>
-                    <details class="utility">
-                        <summary>快捷话术与音频</summary>
-                        <div class="presets" id="presetList">
-                            <button class="btn quiet" type="button" data-kind="chat">请用三句话介绍你自己</button>
-                            <button class="btn quiet" type="button" data-kind="chat">介绍一下神州鲲泰</button>
-                            <button class="btn quiet" type="button" data-kind="chat">数字人适合哪些会议场景</button>
-                            <button class="btn quiet" type="button" data-kind="chat">帮我拟一段会议开场白</button>
-                            <button class="btn quiet" type="button" data-kind="echo">请各位来宾稍候，大会即将开始</button>
-                        </div>
-                        <label class="check"><input type="checkbox" id="voiceAutoSend">语音识别后直接播报</label>
-                        <label class="field audio-file">驱动音频<input type="file" id="audioFile" accept="audio/*"></label>
-                        <button class="btn" type="button" id="btnAudioUpload"><svg class="icon" aria-hidden="true"><use href="#i-wave"></use></svg>上传并播放</button>
-                    </details>
-                    <span class="detail" id="sayHint" role="status"></span>
-                </div>
-            </section>
-        </aside>
-    </div>
-
-    <footer class="console-foot">
-        <span class="foot-brand">KUNYU SHOW CONTROL</span>
-        <span>神州鲲泰 · 数字人编播</span>
-        <span class="foot-hint"><kbd>⇧</kbd><kbd>↵</kbd> 节目切换</span>
-        <span class="foot-version">v0.2.0</span>
-    </footer>
+        </section>
+        <section class="rail-panel log-panel s-panel" id="eventLogPanel">
+            <header class="rail-head"><span class="rail-kicker">事件日志 <em>EVENT LOG</em></span><button class="rail-link" type="button" id="btnOpenAudit">详情</button><span class="log-cursor" aria-hidden="true">_</span></header>
+            <div class="log-list" id="studioLog"></div>
+        </section>
+        <section class="rail-panel system-panel s-panel">
+            <header class="rail-head"><span class="rail-kicker">系统状态 <em>SYSTEM</em></span><span class="system-stage">STAGE 01</span></header>
+            <div class="system-grid"><div><span>REV</span><b id="studioRev">0</b></div><div><span>TAKE P95</span><b id="cmdLatency">—</b></div><div><span>RENDER</span><b>25fps</b></div><div><span>VOICE</span><b>m02</b></div></div>
+        </section>
+    </aside>
 </main>
+
+<footer class="studio-footer">
+    <span class="foot-kicker">KUNYU STUDIO CONTROL</span>
+    <span>SHIFT+ENTER TAKE · FTB · HOLD PANIC 400ms</span>
+    <span class="foot-status" id="footStatus" data-tone="muted"><i></i><span id="footStatusText">STAGE OFFLINE</span></span>
+    <span class="foot-demo">S1 · DEEP SPACE</span>
+</footer>
+<div id="activity" hidden></div>
+
+<div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
+<aside class="console-drawer" id="consoleDrawer" aria-hidden="true" hidden>
+    <div class="drawer-head"><span class="drawer-kicker">STUDIO PANEL</span><h2 id="drawerTitle">控制面板</h2><button class="drawer-close" type="button" id="drawerClose" aria-label="关闭面板">×</button></div>
+    <nav class="drawer-nav" aria-label="控制面板分区">
+        <button type="button" data-drawer-jump="editor">文案</button>
+        <button type="button" data-drawer-jump="preflight">预检</button>
+        <button type="button" data-drawer-jump="audit">审计</button>
+        <button type="button" data-drawer-jump="speech">播报</button>
+        <button type="button" data-drawer-jump="meeting">会议</button>
+    </nav>
+    <div class="drawer-body">
+        <div class="drawer-section" data-drawer-panel="editor" hidden>
+            <div class="drawer-section-head"><span class="drawer-kicker">SCENE</span><h3>编辑待播文案</h3></div>
+            <input type="hidden" id="previewSceneSelect" value="avatar_live">
+            <div class="preview-fields" id="previewFields" hidden>
+                <label class="field" id="fieldName" hidden>嘉宾姓名<input id="pvName" maxlength="200" placeholder="输入姓名"></label>
+                <label class="field" id="fieldTitle" hidden><span id="pvTitleLabel">标题</span><input id="pvTitle" maxlength="200" placeholder="输入画面标题"></label>
+                <label class="field field-wide" id="fieldText" hidden>正文<textarea id="pvText" maxlength="2000" rows="2" placeholder="输入观众将看到的正文"></textarea></label>
+                <label class="field field-wide" id="fieldQuestion" hidden>观众问题<textarea id="pvQuestion" maxlength="2000" rows="2" placeholder="输入要展示的问题"></textarea></label>
+                <label class="field" id="fieldAsker" hidden>提问人<input id="pvAsker" maxlength="200" placeholder="选填"></label>
+                <label class="field" id="fieldNote" hidden>内部备注<input id="pvNote" maxlength="1000" placeholder="选填，仅编导可见"></label>
+            </div>
+            <div class="cue-actions" id="cueActions" hidden><button class="btn quiet" id="btnPreviewReset" type="button">还原草稿</button><button class="btn preview-button" id="btnPreviewSet" type="button">应用到预览</button></div>
+            <p class="detail">选择有字段的场景后，在此编辑；应用后返回切播台 TAKE。</p>
+            <button class="btn quiet" id="btnEditPreview" type="button" hidden>编辑当前场景</button>
+        </div>
+        <div class="drawer-section" data-drawer-panel="preflight" hidden>
+            <div class="drawer-section-head"><span class="drawer-kicker">PREFLIGHT</span><h3>上线预检</h3></div>
+            <div class="preflight-head"><b class="preflight-status is-unknown" id="preflightStatus">NO-GO</b><span class="detail" id="preflightSummary">等待预检数据</span></div>
+            <div class="check-list" id="preflightChecks"></div>
+        </div>
+        <div class="drawer-section" data-drawer-panel="audit" hidden>
+            <div class="drawer-section-head"><span class="drawer-kicker">AUDIT</span><h3>命令记录</h3></div>
+            <div class="audit-summary detail"><span id="auditNote">最近命令</span><span id="cmdLatency2">p95 —</span></div>
+            <div class="audit-wrap"><table class="audit-table"><thead><tr><th>时间</th><th>编导</th><th>操作</th><th>版本</th><th>结果</th><th>降级</th><th>耗时</th></tr></thead><tbody id="auditList"><tr><td colspan="7" class="audit-empty">等待命令记录</td></tr></tbody></table></div>
+        </div>
+        <div class="drawer-section" data-drawer-panel="speech" hidden>
+            <div class="drawer-section-head"><span class="drawer-kicker">SPEECH</span><h3>数字人播报</h3></div>
+            <textarea id="sayText" rows="4" maxlength="6000" aria-label="播报内容" placeholder="输入现场要播报的内容"></textarea>
+            <div class="speech-options"><select id="sayType" aria-label="播报方式"><option value="echo">照读文本</option><option value="chat">智能回答</option></select><label class="check"><input type="checkbox" id="sayInterrupt">先打断当前句</label></div>
+            <div class="speech-actions"><button class="btn primary" type="button" id="btnSay" aria-keyshortcuts="Control+Enter Meta+Enter"><svg class="icon"><use href="#i-send"></use></svg>发送播报</button><button class="btn" type="button" id="btnSayInterrupt"><svg class="icon"><use href="#i-stop"></use></svg>打断播报</button><button class="btn voice-btn" type="button" id="btnVoice"><svg class="icon"><use href="#i-mic"></use></svg><span id="btnVoiceLabel">语音输入</span></button></div>
+            <span class="detail" id="voiceStatus" role="status"></span>
+            <details class="utility"><summary>快捷话术与音频</summary><div class="presets" id="presetList"><button class="btn quiet" type="button" data-kind="chat">请用三句话介绍你自己</button><button class="btn quiet" type="button" data-kind="chat">介绍一下神州鲲泰</button><button class="btn quiet" type="button" data-kind="chat">数字人适合哪些会议场景</button><button class="btn quiet" type="button" data-kind="chat">帮我拟一段会议开场白</button><button class="btn quiet" type="button" data-kind="echo">请各位来宾稍候，大会即将开始</button></div><label class="check"><input type="checkbox" id="voiceAutoSend">语音识别后直接播报</label><label class="field audio-file">驱动音频<input type="file" id="audioFile" accept="audio/*"></label><button class="btn" type="button" id="btnAudioUpload">上传并播放</button></details>
+            <span class="detail" id="sayHint" role="status"></span>
+        </div>
+        <div class="drawer-section" data-drawer-panel="meeting" hidden>
+            <div class="drawer-section-head"><span class="drawer-kicker">MEETING</span><h3>会议运行</h3></div>
+            <p class="detail" id="meetingHint">在会议主持页启停听会</p>
+            <a class="btn" href="/host.html" target="_blank" rel="noopener">打开会议主持 ↗</a>
+        </div>
+    </div>
+</aside>
 
 <dialog class="desk-dialog" id="settingsDialog" aria-labelledby="settingsHeading">
     <form id="settingsForm">
-        <header class="dialog-head">
-            <h2 id="settingsHeading">编导台设置</h2>
-            <button class="btn quiet" type="button" id="btnCloseSettings" aria-label="关闭设置">关闭</button>
-        </header>
+        <header class="dialog-head"><div class="dialog-title"><span class="micro-label">Workspace</span><h2 id="settingsHeading">编导台设置</h2></div><button class="btn quiet" type="button" id="btnCloseSettings" aria-label="关闭设置">关闭</button></header>
         <div class="dialog-body settings-fields">
             <label class="field">编导名称<input id="leaseActor" maxlength="32" autocomplete="off" required></label>
             <label class="field">控制令牌<input id="settingsToken" type="password" autocomplete="off" aria-describedby="settingsAuth" placeholder="留空则继续使用已保存令牌"></label>
             <p class="detail" id="settingsAuth" role="status"></p>
             <label class="check" id="clearTokenRow" hidden><input type="checkbox" id="clearToken">清除本机保存的令牌</label>
-            <div class="settings-row"><strong>工作台外观</strong><span class="kt-header-actions"></span></div>
+            <div class="settings-row"><strong>工作台外观</strong><span class="detail">顶栏可切换深/浅色</span></div>
             <div class="settings-row"><strong>节目切换快捷键</strong><kbd>Shift + Enter</kbd></div>
-            <nav class="settings-links" aria-label="相关页面">
-                <a href="/manage.html" target="_blank" rel="noopener">运行监控 ↗</a>
-                <a href="/docs.html" target="_blank" rel="noopener">使用文档 ↗</a>
-            </nav>
+            <nav class="settings-links" aria-label="相关页面"><a href="/manage.html" target="_blank" rel="noopener">运行监控 ↗</a><a href="/docs.html" target="_blank" rel="noopener">使用文档 ↗</a></nav>
         </div>
         <footer class="dialog-actions"><button class="btn primary" type="submit" id="btnSaveSettings">保存设置</button></footer>
     </form>
 </dialog>
 
 <dialog class="desk-dialog" id="confirmDialog" aria-labelledby="confirmHeading" aria-describedby="confirmText">
-    <form method="dialog">
-        <header class="dialog-head"><h2 id="confirmHeading"></h2></header>
-        <div class="dialog-body"><p id="confirmText"></p></div>
-        <footer class="dialog-actions">
-            <button class="btn" value="cancel" autofocus>取消</button>
-            <button class="btn primary" id="btnConfirm" value="confirm">确认</button>
-        </footer>
-    </form>
+    <form method="dialog"><header class="dialog-head"><h2 id="confirmHeading"></h2></header><div class="dialog-body"><p id="confirmText"></p></div><footer class="dialog-actions"><button class="btn" value="cancel" autofocus>取消</button><button class="btn primary" id="btnConfirm" value="confirm">确认</button></footer></form>
 </dialog>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-
-<script src="/assets/console.js?v=20261207-ui2"></script>
+<script src="/assets/console.js?v=20261207-s1"></script>
 </body>
 </html>

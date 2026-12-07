@@ -18,8 +18,9 @@ class InputError(ValueError):
     """Bad or unusable client audio; the HTTP layer maps it to 400."""
 
 
-FPS = 25
-SPF = 16000 // FPS  # 640 samples per video frame (40 ms)
+FPS = int(os.environ.get("MUSETALK_FPS", "25"))
+SOURCE_FPS = int(os.environ.get("MUSETALK_SOURCE_FPS", "25"))
+SPF = 16000 // FPS  # legacy nominal samples per output frame
 BATCH = int(os.environ.get("MUSETALK_BATCH", "16"))
 MAXSEC = 30
 AVATAR_ID = os.environ.get("MUSETALK_AVATAR_ID", "wave_stage_man")
@@ -30,13 +31,18 @@ _st = {}
 
 
 def _offset_plan(total_samples, audio_offset_ms):
-    """audio_offset_ms -> (offset_frames, offset_samples), both 40 ms aligned."""
+    """audio_offset_ms -> (offset_output_frames, offset_samples).
+
+    Samples come from milliseconds (16 samples/ms), not a fixed 40 ms grid,
+    so 30 fps output keeps audio and Whisper feature indices aligned.
+    """
     if not audio_offset_ms:
         return 0, 0
     frames = int(round(float(audio_offset_ms) * FPS / 1000.0))
     frames = max(0, frames)
-    frames = min(frames, total_samples // SPF)
-    return frames, frames * SPF
+    samples = max(0, int(round(float(audio_offset_ms) * 16000.0 / 1000.0)))
+    samples = min(samples, total_samples)
+    return frames, samples
 
 def _load_avatar():
     lat = torch.load(os.path.join(AVATAR_DIR, "latents.pt"), map_location="cpu")
@@ -93,7 +99,7 @@ def render(wav16, start_frame=0, audio_offset_ms=0):
     if offset_samples:
         wav16 = total_wav[offset_samples:]
     dur = len(wav16) / 16000.0
-    nframes = max(1, int(dur * FPS))
+    nframes = max(1, int(round(dur * FPS)))
     feats = _features(st["audio"], total_wav)
     start_frame = int(start_frame) % len(st["frames"])
     out = []
@@ -102,12 +108,13 @@ def render(wav16, start_frame=0, audio_offset_ms=0):
         af = np.stack([_feat_chunk(st, feats, offset_frames + s + i) for i in range(n)])
         af = torch.from_numpy(af).to(DEVICE, dtype=st["unet"].model.dtype)
         af = st["pe"](af)
-        lb = torch.cat([st["lat"][(start_frame + s + i) % len(st["lat"])]
-                        for i in range(n)]).to(DEVICE, dtype=st["unet"].model.dtype)
+        src_idx = [(start_frame + int((s + i) * SOURCE_FPS / FPS))
+                   % len(st["lat"]) for i in range(n)]
+        lb = torch.cat([st["lat"][idx] for idx in src_idx]).to(DEVICE, dtype=st["unet"].model.dtype)
         pred = st["unet"].model(lb, st["timesteps"], encoder_hidden_states=af).sample
         imgs = st["vae"].decode_latents(pred)
         for i in range(n):
-            idx = (start_frame + s + i) % len(st["frames"])
+            idx = src_idx[i]
             bbox = st["coords"][idx]
             x1, y1, x2, y2 = bbox
             res = cv2.resize(imgs[i].astype(np.uint8), (x2 - x1, y2 - y1))

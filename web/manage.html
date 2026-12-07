@@ -3674,12 +3674,18 @@
                             </div>` : ''}
                             <div class="card-actions mt-auto">
                                 ${a.status === 'completed'
-                                    ? (a.renderable === false && a.avatar_id.startsWith('tpl_')
-                                        ? `<button class="btn btn-sm btn-outline-custom" onclick="window.open('/templates.html','_blank')">
-                                               <i class="bi bi-grid"></i> 模板库选择
-                                           </button>`
-                                        : `<button class="btn btn-sm btn-primary-custom" onclick="useAvatar('${enc}')">
-                                               <i class="bi bi-play-fill"></i> 使用
+                                    ? ((a.avatar_id.startsWith('tpl_') || a.avatar_id === 'wave_stage_man')
+                                        ? (a.renderable === true
+                                            ? `<button class="btn btn-sm btn-primary-custom" disabled
+                                                       title="当前渲染服务正在使用这个形象">
+                                                   <i class="bi bi-check2"></i> 当前使用
+                                               </button>`
+                                            : `<button class="btn btn-sm btn-primary-custom" onclick="applyTemplate('${enc}')">
+                                                   <i class="bi bi-play-fill"></i> 应用此模板
+                                               </button>`)
+                                        : `<button class="btn btn-sm btn-outline-secondary" disabled
+                                                   title="历史版本，不参与模板切换；需要时到模板库回滚">
+                                               <i class="bi bi-clock-history"></i> 历史版本
                                            </button>`)
                                     : `<button class="btn btn-sm btn-primary-custom" disabled
                                                title="生成完成后才能使用">
@@ -3907,6 +3913,28 @@
                 loadAvatars();
             } catch (e) {
                 alert('网络错误: ' + e.message);
+            }
+        }
+
+        async function applyTemplate(encodedId) {
+            const avatar = decodeURIComponent(encodedId);
+            if (!confirm(`应用模板「${avatar}」？\n\n切换约 0.5–2 秒；会议进行中不可切换。`)) return;
+            try {
+                const res = await fetch('/api/avatar/activate', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({avatar_id: avatar}),
+                });
+                const result = await res.json().catch(() => ({}));
+                if (!res.ok || result.code !== 0) {
+                    showToast('<i class="bi bi-x-circle me-1"></i>' + (result.msg || `切换失败（HTTP ${res.status}）`), 'error');
+                    return;
+                }
+                const d = result.data || {};
+                showToast(`<i class="bi bi-check2-circle me-1"></i>已应用 ${avatar}${d.load_sec != null ? '（' + d.load_sec + 's）' : ''}`);
+                if (typeof loadAvatars === 'function') await loadAvatars();
+            } catch (e) {
+                showToast('<i class="bi bi-x-circle me-1"></i>网络错误：' + (e.message || e), 'error');
             }
         }
 

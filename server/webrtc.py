@@ -19,6 +19,7 @@ import asyncio
 import json
 import logging
 import math
+import os
 import threading
 import time
 from collections import deque
@@ -34,7 +35,15 @@ from utils import trace
 
 AUDIO_PTIME = 0.020  # 20ms audio packetization
 VIDEO_CLOCK_RATE = 90000
-VIDEO_PTIME = 0.040 #1 / 25  # 30fps
+# 与 avatar/renderserver 的 KUNYU_RENDER_FPS 保持一致；25 为历史默认。
+VIDEO_FPS = int(os.getenv("KUNYU_RENDER_FPS",
+                          os.getenv("REMOTE_RENDER_FPS", "25")))
+if VIDEO_FPS not in (25, 30):
+    VIDEO_FPS = 25
+VIDEO_PTIME = 1.0 / VIDEO_FPS
+# exact RTP ticks per frame (90000/30=3000); int(VIDEO_PTIME*90000) would
+# truncate to 2999 and slowly drift A/V over a long meeting.
+VIDEO_TICKS = VIDEO_CLOCK_RATE // VIDEO_FPS
 VIDEO_TIME_BASE = fractions.Fraction(1, VIDEO_CLOCK_RATE)
 SAMPLE_RATE = 16000
 AUDIO_TIME_BASE = fractions.Fraction(1, SAMPLE_RATE)
@@ -101,7 +110,9 @@ class PlayerStreamTrack(MediaStreamTrack):
             expected = self.current_frame_count + 1
             elapsed = int((now - self._start) / period)
             self.current_frame_count = max(expected, elapsed)
-            self._timestamp = self.current_frame_count * int(period * clock)
+            ticks = (VIDEO_TICKS if self.kind == "video"
+                     else int(AUDIO_PTIME * SAMPLE_RATE))
+            self._timestamp = self.current_frame_count * ticks
             wait = self._start + self.current_frame_count * period - now
             if wait > 0:
                 await asyncio.sleep(wait)

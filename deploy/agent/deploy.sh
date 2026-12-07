@@ -117,6 +117,11 @@ preflight() {
   else
     check_line playback:prebuffer warn "config.yaml prebuffer 不是 1.92；长句可能仍有 >80ms 空洞"
   fi
+  if [ "${KUNYU_RENDER_FPS:-30}" = "30" ]; then
+    check_line playback:fps ok "30fps（render 必须同为 MUSETALK_FPS=30）"
+  else
+    check_line playback:fps warn "KUNYU_RENDER_FPS=${KUNYU_RENDER_FPS:-unset}；与 render 的 MUSETALK_FPS 必须一致"
+  fi
 
   local df_path="$STATE_DIR"; [ -d "$df_path" ] || df_path="$ROOT"
   local min_disk_gb="${KUNYU_MIN_DISK_GB:-150}"
@@ -271,6 +276,16 @@ verify() {
   local clips=0
   [ -d "$cache_dir" ] && clips=$(find -L "$cache_dir" -name meta.json 2>/dev/null | wc -l | tr -d ' ')
   checks+="${checks:+,}{\"name\":\"cache\",\"avatar\":\"$avatar\",\"clips\":${clips:-0},\"ok\":$([ "${clips:-0}" -ge 1 ] && echo true || echo false)}"
+
+  local want_fps="${KUNYU_RENDER_FPS:-30}"
+  local render_fps
+  render_fps=$(curl -sS --max-time 5 "http://127.0.0.1:${RENDER_PORT:-18830}/health" 2>/dev/null \
+    | sed -n 's/.*"fps": *\([0-9][0-9]*\).*/\1/p' | head -1)
+  if [ "${render_fps:-0}" = "$want_fps" ]; then
+    checks+="${checks:+,}{\"name\":\"render_fps\",\"expected\":${want_fps},\"actual\":${render_fps},\"ok\":true}"
+  else
+    checks+="${checks:+,}{\"name\":\"render_fps\",\"expected\":${want_fps},\"actual\":${render_fps:-0},\"ok\":false,\"hint\":\"render MUSETALK_FPS 必须与 KUNYU_RENDER_FPS 一致\"}"
+  fi
 
   printf '{"ok":%s,"endpoints":[%s],"checks":[%s]}\n' "$([ "$failures" -eq 0 ] && echo true || echo false)" "$out" "$checks"
   [ "$failures" -eq 0 ] || return 1

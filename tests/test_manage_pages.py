@@ -26,18 +26,20 @@ AVATARS = {
     "code": 0,
     "data": {"avatars": [
         {
-            "avatar_id": "x pending", "name": "待生成", "description": "生成中",
-            "model_type": "musetalk", "status": "pending", "thumbnail": "",
+            "avatar_id": "tpl_demo", "name": "模板候选", "description": "",
+            "model_type": "musetalk", "status": "completed", "thumbnail": "",
+            "renderable": False,
             "created_at": "2026-12-04T10:00:00", "updated_at": "2026-12-04T10:00:00",
         },
         {
-            "avatar_id": "x done", "name": "已完成", "description": "",
-            "model_type": "wav2lip", "status": "completed", "thumbnail": "",
+            "avatar_id": "tpl_live", "name": "当前渲染", "description": "",
+            "model_type": "musetalk", "status": "completed", "thumbnail": "",
+            "renderable": True,
             "created_at": "2026-12-04T09:00:00", "updated_at": "2026-12-04T09:00:00",
         },
         {
-            "avatar_id": "x failed", "name": "失败", "description": "",
-            "model_type": "musetalk", "status": "failed", "thumbnail": "",
+            "avatar_id": "x pending", "name": "待生成", "description": "生成中",
+            "model_type": "musetalk", "status": "pending", "thumbnail": "",
             "created_at": "2026-12-04T08:00:00", "updated_at": "2026-12-04T08:00:00",
         },
     ]},
@@ -193,6 +195,8 @@ class ManagePageTest(unittest.TestCase):
     def manage_routes(self, avatars=None, config=None, sessions=None, minutes=None, voices=None):
         routes = [
             ("**/api/avatar", json_route(avatars or AVATARS)),
+            ("**/api/avatar/activate", json_route({"code": 0, "data": {
+                "avatar_id": "tpl_demo", "changed": True, "load_sec": 0.1}})),
             ("**/api/avatar/tasks", json_route(TASKS)),
             ("**/api/admin/config", json_route(config or CONFIG)),
             ("**/api/admin/sessions", json_route(sessions or SESSIONS)),
@@ -213,18 +217,27 @@ class ManagePageTest(unittest.TestCase):
         self.assertEqual(page.locator("#avatarGrid .avatar-card").count(), 3)
         self.assertEqual(page.locator(".kt-tab").count(), 5)
 
-        pending_use = page.locator("#avatarGrid .avatar-card").nth(0).locator("button", has_text="使用")
-        completed_use = page.locator("#avatarGrid .avatar-card").nth(1).locator("button", has_text="使用")
-        self.assertTrue(pending_use.is_disabled())
-        self.assertFalse(completed_use.is_disabled())
+        apply_btn = page.locator("#avatarGrid .avatar-card").nth(0).locator(
+            "button", has_text="应用此模板")
+        live_btn = page.locator("#avatarGrid .avatar-card").nth(1).locator(
+            "button", has_text="当前使用")
+        pending_btn = page.locator("#avatarGrid .avatar-card").nth(2).locator(
+            "button[title='生成完成后才能使用']")
+        self.assertFalse(apply_btn.is_disabled())
+        self.assertTrue(live_btn.is_disabled())
+        self.assertTrue(pending_btn.is_disabled())
 
-        # 完成形象可以「使用」，URL 带上 avatar 参数
-        page.evaluate("window.__opened=[]; window.open=function(u){window.__opened.push(u); return null;}; 0")
-        completed_use.click()
-        self.assertEqual(page.evaluate("window.__opened"), ["/index.html?avatar=x%20done"])
+        # 模板卡片改为「应用此模板」→ POST /api/avatar/activate，成功后刷新列表
+        posts = []
+        page.on("request", lambda r: posts.append(r.post_data) if r.method == "POST" else None)
+        page.on("dialog", lambda d: d.accept())
+        apply_btn.click()
+        page.wait_for_timeout(500)
+        self.assertTrue(any('"tpl_demo"' in (p or "") for p in posts), posts)
         # 未完成形象即使被直接调用也不会打开
+        page.evaluate("window.__opened=[]; window.open=function(u){window.__opened.push(u); return null;}; 0")
         page.evaluate("useAvatar('x%20pending')")
-        self.assertEqual(page.evaluate("window.__opened"), ["/index.html?avatar=x%20done"])
+        self.assertEqual(page.evaluate("window.__opened"), [])
 
         # TTS Tab + 连接测试
         page.click("#tab-tts")
