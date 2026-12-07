@@ -727,6 +727,11 @@ class SpeechCompletionTest(unittest.TestCase):
         from tts.omnitts import OmniTTS
         from tts.kuntai import KuntaiTTS
         from tts.sensetime import SenseTimeTTS
+        from tts import voice_switch
+        # 本用例验证“部分失败也要收句”，不是操作者换音色确认；把降级闸放到 auto，
+        # 否则 ask 策略会等 8 秒审批窗口，超过用例的 2 秒等待。
+        voice_switch.reset_gate_for_tests(voice_switch.VoiceSwitchGate(policy="auto"))
+        self.addCleanup(voice_switch.reset_gate_for_tests, None)
         avatar = _make()
         opt = types.SimpleNamespace(fps=25, TTS_SERVER="http://invalid", REF_FILE="ref")
         with patch("tts.omnitts.requests.get", side_effect=ConnectionError("offline")):
