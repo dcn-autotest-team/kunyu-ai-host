@@ -5,6 +5,32 @@
 > 证据见 `deploy/docs/RELEASE-0.2.0-PLAYBACK-20261206.md` 与
 > `tests/baseline/gates/`。本文件保留当时的未达成分析，作为历史记录。
 >
+> **2026-12-06 22:26 UTC 复测更正（本地 12-07 06:26）**：上述“五道门全 PASS”只对应
+> 发布时 16:xx 的配置/时点，**不代表当前生产**。当前 `KUNYU_TTS_WARMUP=1`
+> 让 8010 每 60s 向共享 8002 发周期预热；最新全量 gate（`tests/baseline/gates/
+> 20261206_222617.GATE.md`，即 `GATE.md`）为 **FAIL**：
+> `tts.max_chunk_gap_p90 3.9104s`（阈 2.0734）、`tts.duration 16.7%`（阈 15%）、
+> `e2e.live_final_to_audio 4.697s`（目标 3.2s）、`e2e.opening_audio` 无数据；
+> 同一时段预热日志出现首块 3.70–6.08s。先关闭/隔离周期预热并重跑，才能恢复发布结论。
+>
+> **2026-12-07 03:15–03:36 UTC 修复/复测**：已把 150 `/root/kunyu-app/.env`
+> 的 `KUNYU_TTS_WARMUP` 从 1 改为 **0** 并重启 `kunyu-app.service`；启动只做
+> 一次本地重采样预热（0.68s，不发 TTS 请求），日志确认无周期预热。隔离 TTS
+> 18818/渲染 18937 的 components 门禁 `20261207_031533` **PASS**（TTS 仅
+> `tts.duration 10.1%` 软 WARN，max_chunk_gap_p90 1.848s / 阈 2.073s），
+> E2E-B `20261207_033628` **PASS 11/11**（8 hit/1 live、live 2.073s、
+> opening 0.240s、0 error）。dry-run 自检 34 PASS / 0 FAIL。
+>
+> **2026-12-07 04:45–05:02 UTC 生产共享复测（共享 8002/18830，warmup=0）**：
+> components `20261207_044516` **PASS**（TTS first 1.095s / prebuffer 1.978s /
+> gap p90 1.707s / supply 1.114x，duration 13.0% 软 WARN；LLM TTFT 0.216s，
+> minutes 全 PASS；render p50 1.897s）；E2E-A `20261207_045219` **PASS 9/9**
+> （opening 0.257s、cached final p50 0.149s、0 error）；E2E-B `20261207_045808`
+> **PASS 11/11**（8 hit/1 live、live 2.171s、cached p50 0.106s、opening
+> 0.257s、0 error、共享 8002 首块 1.10s）。60min 完整会议 3635.8s / 36358
+> 帧 / closed / 550 条 / 8 个主持动作 / 0 error；纪要 3 项，但
+> `联调验收定在周几` 仍列为待确认（主持回答未回写纪要，残余质量缺口）。
+>
 > 只记录“这次确实没做到、下次模型/环境换代后值得重跑”的事项；已完成的事实不写入。
 > 记录日期：2026-12-06（UTC）。项目：`/root/kunyu-app`（150 鲲语 AI 主持）。
 

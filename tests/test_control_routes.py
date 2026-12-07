@@ -244,6 +244,9 @@ class ConsoleStaticTest(unittest.TestCase):
     def test_console_page_and_stage_bridge_exist(self):
         repo = Path(__file__).resolve().parents[1]
         console = (repo / "web" / "console.html").read_text(encoding="utf-8")
+        # 交互逻辑独立成可缓存脚本；API 端点字面量不再要求挤在 HTML 里。
+        console_js = (repo / "web" / "assets" / "console.js").read_text(encoding="utf-8")
+        console_css = (repo / "web" / "assets" / "console.css").read_text(encoding="utf-8")
         index = (repo / "web" / "index.html").read_text(encoding="utf-8")
         bridge = (repo / "web" / "assets" / "js" / "show-agent.js").read_text(encoding="utf-8")
         for key in (
@@ -252,12 +255,20 @@ class ConsoleStaticTest(unittest.TestCase):
             "programScene", "previewScene",
         ):
             self.assertIn(f'id="{key}"', console, key)
-        self.assertIn("/api/show/state", console)
-        self.assertIn("/api/show/command", console)
-        self.assertIn("/api/show/audio", console)
-        self.assertIn("/api/show/monitor", console)
-        self.assertNotIn("/offer", console)
-        self.assertNotIn("RTCPeerConnection", console)
+        for key in ("btnSettings", "settingsDialog", "confirmDialog", "programSync",
+                    "previewStatus", "activity", "stageHint", "btnEditPreview",
+                    "btnLeaseRelease", "commandStatus", "settingsForm"):
+            self.assertIn(f'id="{key}"', console, key)
+        self.assertIn("/assets/console.js", console)
+        self.assertIn("/assets/console.css", console)
+        for endpoint in ("/api/show/state", "/api/show/command", "/api/show/audio", "/api/show/monitor"):
+            self.assertIn(endpoint, console_js, endpoint)
+        self.assertIn("lease_takeover", console_js)
+        self.assertIn("settingsDialog", console_js)
+        self.assertNotIn("/offer", console + console_js)
+        self.assertNotIn("RTCPeerConnection", console + console_js)
+        self.assertIn(".viewport", console_css)
+        self.assertIn("prefers-reduced-motion", console_css)
         self.assertIn("show-agent.js", index)
         self.assertIn("guestStandby", index)
         self.assertIn("setRecording", index)

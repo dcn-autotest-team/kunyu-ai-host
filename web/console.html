@@ -2,3069 +2,437 @@
 <html lang="zh-CN" data-theme="dark">
 <head>
     <meta charset="UTF-8">
-    <script src="/assets/theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>节目播控 · 编导台 | 神州鲲泰 鲲语</title>
+    <title>节目播控 · 鲲语编导台</title>
     <link rel="icon" href="/assets/kutai-logo.png">
+    <script src="/assets/theme.js"></script>
     <link rel="stylesheet" href="/assets/theme.css">
-    <style>
-        /* ============================================================
-         * 编导台 · 节目播控（Show Control）
-         * 视觉参照广播级播控台：PGM/PVW 双总线、红色 Tally、
-         * 分区控制面板、等宽数字与低干扰底色。
-         * 页面自身样式加载在 theme.css 之后，只使用自己的 --c-* token；
-         * 深浅色由 html[data-theme] 切换，业务与按钮行为不受影响。
-         * ============================================================ */
-        :root {
-            --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Helvetica Neue", sans-serif;
-            --mono: ui-monospace, SFMono-Regular, "SF Mono", Consolas, "Liberation Mono", monospace;
-            --r-pane: 8px;
-            --r-ctl: 5px;
-            --gap: 14px;
-
-            --c-page: #0A0B0E;
-            --c-panel: #101216;
-            --c-panel-2: #0C0E12;
-            --c-head: rgba(255, 255, 255, .025);
-            --c-line: rgba(255, 255, 255, .09);
-            --c-line-2: rgba(255, 255, 255, .055);
-            --c-line-strong: rgba(255, 255, 255, .16);
-            --c-text: #E7E9ED;
-            --c-text-2: #ADB3BD;
-            --c-text-3: #868D98;
-            --c-text-4: #5E6672;
-            --c-btn: #171A20;
-            --c-btn-hover: #1E222A;
-            --c-red: #B8121F;
-            --c-red-bright: #D21C2C;
-            --c-red-ink: #D96971;
-            --c-red-soft: rgba(184, 18, 31, .08);
-            --c-red-line: rgba(184, 18, 31, .32);
-            --c-green: #69A98A;
-            --c-green-ink: #8FC3A8;
-            --c-green-soft: rgba(105, 169, 138, .08);
-            --c-amber: #C39A52;
-            --c-amber-soft: rgba(195, 154, 82, .07);
-            --c-blue: #8A97A8;
-            --c-blue-soft: rgba(138, 151, 168, .08);
-            --c-overlay: rgba(8, 9, 12, .72);
-            --c-meter: rgba(255, 255, 255, .08);
-            --c-key-top: #2A2E36;
-            --c-key-bottom: #14171C;
-            --c-key-top-hover: #313741;
-            --c-key-bottom-hover: #191D23;
-            --c-key-top-active: #101317;
-            --c-key-bottom-active: #181C22;
-            --c-key-border: #363C46;
-            --c-key-border-bottom: #050607;
-            --c-key-hi: rgba(255, 255, 255, .11);
-            --c-key-shadow: rgba(0, 0, 0, .45);
-        }
-        html[data-theme="light"] {
-            --c-page: #F4F5F7;
-            --c-panel: #FFFFFF;
-            --c-panel-2: #F8F9FB;
-            --c-head: #FBFBFC;
-            --c-line: #E2E4E9;
-            --c-line-2: #EDEFF3;
-            --c-line-strong: #CDD2DA;
-            --c-text: #16181D;
-            --c-text-2: #505660;
-            --c-text-3: #7C838E;
-            --c-text-4: #A3A9B2;
-            --c-btn: #FFFFFF;
-            --c-btn-hover: #F1F3F6;
-            --c-red: #A90E1A;
-            --c-red-bright: #C01322;
-            --c-red-ink: #941720;
-            --c-red-soft: #F8ECEE;
-            --c-red-line: #E2B9BE;
-            --c-green: #33795A;
-            --c-green-ink: #2C6B4F;
-            --c-green-soft: #EDF4F0;
-            --c-amber: #8A5C20;
-            --c-amber-soft: #F7F2E8;
-            --c-blue: #5D6878;
-            --c-blue-soft: #F1F3F5;
-            --c-overlay: rgba(8, 9, 12, .72);
-            --c-meter: #EDEFF3;
-            --c-key-top: #FFFFFF;
-            --c-key-bottom: #EDEFF3;
-            --c-key-top-hover: #FAFBFC;
-            --c-key-bottom-hover: #E8EBEF;
-            --c-key-top-active: #E4E7ED;
-            --c-key-bottom-active: #F1F3F6;
-            --c-key-border: #CDD2DA;
-            --c-key-border-bottom: #B6BCC7;
-            --c-key-hi: #FFFFFF;
-            --c-key-shadow: rgba(20, 24, 31, .10);
-        }
-
-        * { box-sizing: border-box; }
-        html, body { margin: 0; padding: 0; }
-        body {
-            font-family: var(--font);
-            color: var(--c-text);
-            -webkit-font-smoothing: antialiased;
-            min-height: 100vh;
-        }
-        a { color: inherit; text-decoration: none; }
-        button, input, select, textarea { font: inherit; }
-        ::placeholder { color: var(--c-text-4); opacity: 1; }
-        [hidden] { display: none !important; }
-        .icon { width: 15px; height: 15px; flex: none; }
-        .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
-
-        /* ── 顶栏：品牌 + 状态灯 + 时钟 ─────────────────────────── */
-        .topbar { position: sticky; top: 0; z-index: 40; border-bottom: 1px solid var(--c-line-2); }
-        .topbar-inner {
-            max-width: 1680px; margin: 0 auto; min-height: 58px; padding: 0 20px;
-            display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
-        }
-        .brand { display: inline-flex; align-items: center; gap: 12px; min-width: 0; }
-        .brand img { height: 26px; width: auto; display: block; }
-        .brand-divider { width: 1px; height: 24px; background: var(--c-line); }
-        .brand-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-        .brand-eyebrow {
-            font-family: var(--mono); font-size: 9px; line-height: 1; letter-spacing: .2em;
-            color: var(--c-text-3); text-transform: uppercase; white-space: nowrap;
-        }
-        .brand-name { font-size: 17px; line-height: 1.1; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
-        .brand-name em {
-            font-style: normal; font-family: var(--mono); font-size: 9px; font-weight: 500;
-            letter-spacing: .12em; color: var(--c-text-3); margin-left: 10px; padding-left: 10px;
-            border-left: 1px solid var(--c-line);
-        }
-        .top-status { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-        .top-chip {
-            display: inline-flex; align-items: center; gap: 7px;
-            height: 26px; max-width: 270px; padding: 0 9px; border-radius: 4px;
-            border: 1px solid var(--c-line-strong); background: var(--c-panel-2);
-            font-size: 11px; line-height: 1; color: var(--c-text-2); white-space: nowrap;
-            overflow: hidden;
-        }
-        .top-chip span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-        .top-chip .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--c-text-4); flex: none; }
-        .top-chip.is-on { color: var(--c-text-2); border-color: var(--c-line); background: var(--c-panel-2); }
-        .top-chip.is-on .dot { background: var(--c-green); box-shadow: 0 0 0 3px var(--c-green-soft); }
-        .top-chip.is-off { color: var(--c-text-2); border-color: var(--c-line); background: var(--c-panel-2); }
-        .top-chip.is-off .dot { background: var(--c-red-bright); }
-        .top-chip.is-warn { color: var(--c-text-2); border-color: var(--c-line); background: var(--c-panel-2); }
-        .top-chip.is-warn .dot { background: var(--c-amber); }
-        .clock {
-            font-family: var(--mono); font-size: 13px; line-height: 1; color: var(--c-text-2);
-            letter-spacing: .05em; font-variant-numeric: tabular-nums; padding: 0 2px;
-        }
-        .top-sep { width: 1px; height: 18px; background: var(--c-line); }
-        .top-link {
-            display: inline-flex; align-items: center; height: 26px; padding: 0 7px;
-            border: 1px solid transparent; border-radius: 4px;
-            color: var(--c-text-3); font-size: 11px; white-space: nowrap;
-            transition: color .15s ease, border-color .15s ease, background .15s ease;
-        }
-        .top-link:hover { color: var(--c-text); border-color: var(--c-line-strong); background: var(--c-panel-2); }
-        /* theme.js 自动注入的切换按钮：收敛成同一个 console 控件尺寸 */
-        .kunyu-theme-toggle {
-            height: 26px; padding: 0 9px !important; border-radius: 4px !important;
-            border-color: var(--c-line-strong) !important; background: var(--c-panel-2) !important;
-            color: var(--c-text-3) !important; font-size: 11px !important;
-        }
-        .kunyu-theme-toggle svg { width: 12px !important; height: 12px !important; }
-        .kunyu-theme-toggle:hover {
-            border-color: var(--c-red-line) !important; background: var(--c-red-soft) !important;
-            color: var(--c-red-ink) !important;
-        }
-
-        /* ── 页面骨架 ─────────────────────────────────────────── */
-        .shell { max-width: 1680px; margin: 0 auto; padding: 14px 20px 36px; }
-        .banner {
-            display: flex; align-items: center; gap: 8px;
-            min-height: 34px; padding: 8px 11px; margin: 0 0 12px;
-            border: 1px solid var(--c-line); border-left: 3px solid var(--c-text-4);
-            border-radius: 4px; background: var(--c-panel-2);
-            font-size: 11px; line-height: 1.5; color: var(--c-text-2);
-        }
-        .banner.warn { border-left-color: var(--c-amber); }
-        .banner.info { border-left-color: var(--c-text-4); }
-        .banner.bad { border-left-color: var(--c-red-bright); color: var(--c-red-ink); }
-        .banner[hidden] { display: none !important; }
-        .banner b { font-weight: 650; }
-
-        /* ── 状态排：一条硬件式指示条，而不是九张卡片 ─────────── */
-        .status-rail {
-            display: grid; grid-template-columns: repeat(9, minmax(0, 1fr));
-            margin: 0 0 14px; min-height: 50px;
-            border: 1px solid var(--c-line); border-radius: var(--r-pane);
-            background: var(--c-panel); overflow: hidden;
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .035), inset 0 -1px 0 rgba(0, 0, 0, .28);
-        }
-        .stat { padding: 8px 11px 9px; border-right: 1px solid var(--c-line-2); min-width: 0; }
-        .stat:last-child { border-right: 0; }
-        .stat label {
-            display: block; font-size: 9px; line-height: 1.2; font-weight: 500;
-            letter-spacing: .1em; color: var(--c-text-3); text-transform: uppercase;
-            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-        }
-        .stat b {
-            position: relative; display: block; margin-top: 4px; padding-left: 9px;
-            font-size: 12px; line-height: 1.25; font-weight: 600;
-            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-        }
-        .stat b::before {
-            content: ""; position: absolute; left: 0; top: 50%; width: 5px; height: 5px;
-            margin-top: -2.5px; border-radius: 50%; background: transparent;
-        }
-        .stat small {
-            display: block; margin-top: 2px; font-size: 9px; line-height: 1.2; color: var(--c-text-4);
-            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-        }
-        .stat b.is-ok { color: var(--c-text-2); }
-        .stat b.is-ok::before { background: var(--c-green); }
-        .stat b.is-warn { color: var(--c-text-2); }
-        .stat b.is-warn::before { background: var(--c-amber); }
-        .stat b.is-bad { color: var(--c-red-ink); }
-        .stat b.is-bad::before { background: var(--c-red-bright); }
-        .stat b.is-muted { color: var(--c-text-3); }
-        #sRevision, #sFrame, #cmdLatency { font-family: var(--mono); font-size: 11px; font-weight: 500; }
-
-        /* ── 主工作区 ─────────────────────────────────────────── */
-        .board { display: flex; gap: var(--gap); align-items: flex-start; }
-        .col-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); }
-        .col-side { flex: 0 0 440px; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); }
-
-        .pane {
-            background: linear-gradient(180deg, rgba(255, 255, 255, .022), transparent 110px), var(--c-panel);
-            border: 1px solid var(--c-line);
-            border-radius: var(--r-pane); overflow: hidden; min-width: 0;
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .035);
-        }
-        .pane-head {
-            display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 0 13px;
-            border-bottom: 1px solid var(--c-line); background: var(--c-head);
-        }
-        .pane-title { font-size: 12.5px; line-height: 1; font-weight: 650; letter-spacing: .01em; white-space: nowrap; }
-        .pane-sub {
-            font-family: var(--mono); font-size: 8.5px; line-height: 1; letter-spacing: .14em;
-            color: var(--c-text-4); text-transform: uppercase; white-space: nowrap;
-        }
-        .head-note {
-            margin-left: auto; font-family: var(--mono); font-size: 9px; line-height: 1.3;
-            letter-spacing: .05em; color: var(--c-text-3); white-space: nowrap;
-            overflow: hidden; text-overflow: ellipsis;
-        }
-        .tally {
-            display: inline-flex; align-items: center; justify-content: center;
-            height: 19px; min-width: 34px; padding: 0 6px; border-radius: 3px;
-            font-family: var(--mono); font-size: 9px; font-weight: 700; letter-spacing: .1em;
-            flex: none;
-        }
-        .tally.is-pgm { background: var(--c-red); color: #FFFFFF; }
-        .tally.is-pvw { background: var(--c-green); color: #062812; }
-        .tally.is-ctl { background: var(--c-panel-2); border: 1px solid var(--c-line); color: var(--c-text-3); }
-
-        /* ── PGM 节目监视器 + 节目信息 ────────────────────────── */
-        .monitor-pane { border-top: 2px solid var(--c-red); }
-        .monitor-body {
-            display: grid; grid-template-columns: minmax(0, 1.62fr) minmax(240px, .85fr);
-            min-height: 0;
-        }
-        .preview-body {
-            position: relative; display: flex; align-items: center; justify-content: center;
-            aspect-ratio: 16 / 9; min-width: 0; overflow: hidden;
-            background:
-                radial-gradient(ellipse at 50% 0%, rgba(184, 18, 31, .08), transparent 58%),
-                #050608;
-        }
-        #stageFrame {
-            display: block; width: 100%; height: 100%; object-fit: contain;
-            background: #000;
-        }
-        #stageFrame[hidden] { display: none !important; }
-        .preview-empty {
-            position: absolute; inset: 0; z-index: 1;
-            display: flex; flex-direction: column; align-items: center; justify-content: center;
-            gap: 7px; padding: 22px; text-align: center; color: var(--c-text-3);
-        }
-        .preview-empty[hidden] { display: none !important; }
-        .preview-empty img { height: 30px; width: auto; opacity: .92; }
-        .preview-empty b { color: #E7E9ED; font-size: 13px; font-weight: 600; letter-spacing: .01em; }
-        .preview-empty span { max-width: 390px; font-size: 10px; line-height: 1.65; color: #8B929D; }
-        .preview-empty code { color: #C9CED6; font-family: var(--mono); }
-        .preview-badge {
-            position: absolute; top: 9px; left: 9px; z-index: 3;
-            display: inline-flex; align-items: center; gap: 6px;
-            height: 23px; padding: 0 8px; border-radius: 3px;
-            background: var(--c-overlay); border: 1px solid rgba(255, 255, 255, .18);
-            color: #E7E9ED; font-size: 9.5px; letter-spacing: .04em;
-            backdrop-filter: blur(8px);
-        }
-        .preview-badge .dot { width: 6px; height: 6px; border-radius: 50%; background: #6E7480; flex: none; }
-        .preview-badge.is-live { border-color: rgba(105, 169, 138, .42); }
-        .preview-badge.is-live .dot { background: var(--c-green); box-shadow: 0 0 0 3px var(--c-green-soft); }
-        .preview-badge.is-warn .dot { background: var(--c-amber); }
-        .preview-program-chip {
-            position: absolute; top: 9px; right: 9px; z-index: 3;
-            display: inline-flex; align-items: center; height: 23px; padding: 0 8px;
-            border-radius: 3px; background: rgba(184, 18, 31, .90);
-            border: 1px solid rgba(255, 255, 255, .22);
-            color: #FFFFFF; font-family: var(--mono); font-size: 9.5px; font-weight: 650; letter-spacing: .06em;
-            white-space: nowrap;
-        }
-        .monitor-side {
-            display: flex; flex-direction: column; min-width: 0;
-            padding: 12px 13px; border-left: 1px solid var(--c-line); background: var(--c-panel-2);
-        }
-        .monitor-kicker {
-            font-family: var(--mono); font-size: 9px; line-height: 1; letter-spacing: .13em;
-            color: var(--c-text-4); text-transform: uppercase;
-        }
-        .pp-scene { display: flex; align-items: baseline; gap: 7px; margin-top: 6px; min-width: 0; }
-        .pp-scene b {
-            font-family: var(--mono); font-size: 19px; line-height: 1.15; font-weight: 700;
-            letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-        }
-        .pp-scene span { font-size: 10px; color: var(--c-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .pp-summary {
-            margin-top: 7px; font-size: 12px; line-height: 1.55; color: var(--c-text-2);
-            white-space: pre-wrap; word-break: break-word; min-height: 33px; max-height: 96px; overflow: auto;
-        }
-        .pp-meta { margin-top: 5px; font-family: var(--mono); font-size: 9.5px; color: var(--c-text-4); }
-        .spec-list {
-            margin-top: auto; padding-top: 9px; border-top: 1px solid var(--c-line-2);
-            display: flex; flex-direction: column; gap: 5px;
-        }
-        .spec-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-width: 0; }
-        .spec-row span { flex: none; font-size: 9.5px; color: var(--c-text-3); }
-        .spec-row b {
-            min-width: 0; font-family: var(--mono); font-size: 9.5px; line-height: 1.4; font-weight: 500;
-            color: var(--c-text-2); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-        }
-
-        /* ── 播控台：按功能分行的按键区 ───────────────────────── */
-        .deck-pane { border-top: 2px solid var(--c-line-strong); }
-        .deck-body { padding: 0 13px 10px; }
-        .state-chips { display: flex; flex-wrap: wrap; gap: 5px; padding: 9px 0 8px; border-bottom: 1px solid var(--c-line-2); }
-        .state-chip {
-            display: inline-flex; align-items: center; gap: 6px;
-            height: 23px; padding: 0 8px; border-radius: 3px;
-            border: 1px solid var(--c-line); background: var(--c-panel-2);
-            font-size: 10px; line-height: 1; color: var(--c-text-2); white-space: nowrap;
-        }
-        .state-chip::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--chip-led, var(--c-text-4)); flex: none; }
-        .state-chip.is-on { --chip-led: var(--c-green); }
-        .state-chip.is-off { --chip-led: var(--c-red-bright); }
-        .state-chip.is-warn { --chip-led: var(--c-amber); }
-        .deck-row {
-            display: grid; grid-template-columns: 74px minmax(0, 1fr); align-items: center; gap: 10px;
-            min-height: 47px; border-bottom: 1px solid var(--c-line-2);
-        }
-        .deck-row:last-of-type { border-bottom: 0; }
-        .deck-label {
-            display: flex; align-items: center; gap: 7px;
-            font-size: 11px; font-weight: 600; color: var(--c-text-2); white-space: nowrap;
-        }
-        .deck-label .led { width: 5px; height: 5px; border-radius: 50%; background: var(--c-line-strong); flex: none; }
-        .deck-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-        .deck-actions .btn { min-width: 88px; }
-        .say-hint { margin-top: 8px; font-size: 10.5px; line-height: 1.55; color: var(--c-text-3); }
-        .say-hint.is-error { color: var(--c-red-ink); }
-
-        /* ── 通用按钮：哑光键帽 + 上沿高光 + 下沿阴影 ─────────── */
-        .btn {
-            display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-            min-height: 32px; padding: 0 11px; border-radius: var(--r-ctl);
-            border: 1px solid var(--c-key-border); border-bottom: 2px solid var(--c-key-border-bottom);
-            background: linear-gradient(180deg, var(--c-key-top), var(--c-key-bottom));
-            color: var(--c-text-2); font-size: 11.5px; line-height: 1.2; font-weight: 500;
-            letter-spacing: .015em; cursor: pointer; white-space: nowrap; text-shadow: 0 1px 0 rgba(0, 0, 0, .28);
-            box-shadow: inset 0 1px 0 var(--c-key-hi), inset 0 -1px 0 rgba(0, 0, 0, .35),
-                        inset 1px 0 0 rgba(255, 255, 255, .025), inset -1px 0 0 rgba(0, 0, 0, .20),
-                        0 1px 1px var(--c-key-shadow);
-            transition: border-color .12s ease, color .12s ease, box-shadow .12s ease;
-        }
-        .btn:hover:not(:disabled) {
-            border-color: var(--c-line-strong); border-bottom-color: var(--c-key-border-bottom);
-            background: linear-gradient(180deg, var(--c-key-top-hover), var(--c-key-bottom-hover));
-            color: var(--c-text);
-            box-shadow: inset 0 1px 0 var(--c-key-hi), inset 0 -1px 0 rgba(0, 0, 0, .35),
-                        inset 1px 0 0 rgba(255, 255, 255, .025), inset -1px 0 0 rgba(0, 0, 0, .20),
-                        0 1px 2px var(--c-key-shadow);
-        }
-        .btn:active:not(:disabled) {
-            background: linear-gradient(180deg, var(--c-key-top-active), var(--c-key-bottom-active));
-            box-shadow: inset 0 2px 4px rgba(0, 0, 0, .42), inset 0 1px 0 rgba(255, 255, 255, .02);
-            transform: translateY(1px);
-        }
-        .btn:focus-visible { outline: 2px solid var(--c-red-bright); outline-offset: 2px; }
-        .btn:disabled {
-            background: var(--c-panel-2); border-color: var(--c-line); border-bottom-color: var(--c-line);
-            color: var(--c-text-3); text-shadow: none; box-shadow: none; opacity: 1; cursor: not-allowed;
-        }
-        .btn.primary {
-            background: linear-gradient(180deg, #F0F2F4, #C9CFD7);
-            border-color: #F4F5F7; border-bottom-color: #8A909A;
-            color: #14161A; text-shadow: 0 1px 0 rgba(255, 255, 255, .75);
-            box-shadow: inset 0 1px 0 #FFFFFF, 0 1px 2px rgba(0, 0, 0, .38);
-        }
-        .btn.primary:hover:not(:disabled) {
-            background: linear-gradient(180deg, #F7F8FA, #D5DAE0);
-            border-color: #FFFFFF; border-bottom-color: #8A909A; color: #14161A;
-        }
-        .btn.primary:active:not(:disabled) {
-            background: linear-gradient(180deg, #C5CBD3, #E0E4E9);
-            box-shadow: inset 0 2px 4px rgba(0, 0, 0, .28);
-        }
-        .btn.primary:disabled {
-            background: var(--c-panel-2); border-color: var(--c-line); border-bottom-color: var(--c-line);
-            color: var(--c-text-3); box-shadow: none; text-shadow: none; opacity: 1;
-        }
-        .btn.danger {
-            color: var(--c-red-ink);
-            border-color: var(--c-key-border); border-bottom-color: var(--c-key-border-bottom);
-            box-shadow: inset 0 1px 0 var(--c-key-hi), inset 0 0 0 1px var(--c-red-soft), 0 1px 1px var(--c-key-shadow);
-        }
-        .btn.danger:disabled {
-            color: var(--c-text-3); border-color: var(--c-line); border-bottom-color: var(--c-line);
-            box-shadow: none;
-        }
-        .btn.danger:hover:not(:disabled) {
-            background: linear-gradient(180deg, var(--c-key-top-hover), var(--c-key-bottom-hover));
-            border-color: var(--c-red-line); color: var(--c-red-ink);
-        }
-        .btn.ghost { color: var(--c-text-3); }
-        .btn.ghost:hover:not(:disabled) { color: var(--c-text); }
-        .btn.wide { grid-column: 1 / -1; }
-        html[data-theme="light"] .btn:not(.primary) { text-shadow: 0 1px 0 rgba(255, 255, 255, .9); }
-        html[data-theme="light"] .btn:disabled,
-        html[data-theme="light"] .btn:not(.primary):disabled { text-shadow: none; }
-        html[data-theme="light"] .btn.primary {
-            background: linear-gradient(180deg, #2B3038, #171A20);
-            border-color: #3A404B; border-bottom-color: #050607;
-            color: #FFFFFF; text-shadow: 0 1px 0 rgba(0, 0, 0, .40);
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 1px 2px rgba(0, 0, 0, .25);
-        }
-        html[data-theme="light"] .btn.primary:hover:not(:disabled) {
-            background: linear-gradient(180deg, #333942, #1B1F26);
-            border-color: #474E5A; border-bottom-color: #050607; color: #FFFFFF;
-        }
-        html[data-theme="light"] .btn.primary:active:not(:disabled) {
-            background: linear-gradient(180deg, #101317, #1D2128);
-            box-shadow: inset 0 2px 4px rgba(0, 0, 0, .40);
-        }
-        html[data-theme="light"] .btn.primary:disabled {
-            background: var(--c-panel-2); border-color: var(--c-line); border-bottom-color: var(--c-line);
-            color: var(--c-text-3); box-shadow: none; text-shadow: none;
-        }
-        .btn-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-top: 8px; }
-        .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-        .field label { font-size: 10px; line-height: 1.3; color: var(--c-text-3); }
-        .input, .select, .textarea {
-            width: 100%; border: 1px solid var(--c-line); border-radius: var(--r-ctl);
-            padding: 7px 9px; font-size: 11.5px; line-height: 1.45; outline: none;
-        }
-        .input:disabled, .select:disabled, .textarea:disabled { opacity: .55; cursor: not-allowed; }
-        .textarea { resize: vertical; min-height: 54px; }
-        .select { padding: 6px 8px; }
-        .switch { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--c-text-2); cursor: pointer; user-select: none; }
-        .switch input { width: 13px; height: 13px; accent-color: var(--c-red); }
-        .switch input:disabled { cursor: not-allowed; }
-
-        /* ── PVW / 上屏：导演最常操作的区域 ───────────────────── */
-        .pvw-pane { border-top: 2px solid var(--c-green); }
-        .pvw-body { padding: 11px 13px 13px; }
-        .next-block {
-            padding: 9px 11px; border: 1px solid var(--c-line); border-left: 3px solid var(--c-green);
-            border-radius: 4px; background: var(--c-panel-2);
-        }
-        .pp-label {
-            font-family: var(--mono); font-size: 8.5px; line-height: 1; letter-spacing: .13em;
-            color: var(--c-text-4); text-transform: uppercase;
-        }
-        .next-block .pp-scene { margin-top: 6px; }
-        .next-block .pp-scene b { font-size: 17px; }
-        .next-block .pp-summary { margin-top: 5px; min-height: 31px; max-height: 78px; }
-        .preview-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 9px; }
-        #fieldText, #fieldQuestion { grid-column: 1 / -1; }
-        .apply-row { display: flex; align-items: center; gap: 9px; margin-top: 9px; }
-        .apply-row .say-hint { margin: 0; }
-        .take-row { display: grid; grid-template-columns: minmax(0, 1fr) 100px; gap: 7px; margin-top: 12px; align-items: stretch; }
-        .take-btn {
-            display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-            min-height: 58px; border: 1px solid #D12A3A; border-bottom: 3px solid #5E0007;
-            border-radius: var(--r-ctl); color: #FFFFFF; cursor: pointer;
-            background: linear-gradient(180deg, #C11424, #93000E);
-            text-shadow: 0 1px 0 rgba(0, 0, 0, .40);
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), inset 0 -1px 0 rgba(0, 0, 0, .30), 0 2px 4px rgba(0, 0, 0, .38);
-            transition: border-color .12s ease, box-shadow .12s ease;
-        }
-        .take-btn:hover:not(:disabled) {
-            background: linear-gradient(180deg, #CC1A2B, #A00010);
-            border-color: #E03A4A; border-bottom-color: #5E0007;
-        }
-        .take-btn:active:not(:disabled) {
-            background: linear-gradient(180deg, #8C000D, #B00F1E);
-            box-shadow: inset 0 3px 6px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .05);
-            transform: translateY(1px);
-        }
-        .take-btn:focus-visible { outline: 2px solid #E03A4A; outline-offset: 2px; }
-        .take-btn:disabled {
-            background: var(--c-panel-2); border-color: var(--c-line); border-bottom-color: var(--c-line);
-            color: var(--c-text-3); text-shadow: none; box-shadow: none; cursor: not-allowed;
-        }
-        .take-btn .key-main { font-size: 17px; line-height: 1; font-weight: 800; letter-spacing: .18em; }
-        .take-btn .key-sub { font-size: 9px; line-height: 1; letter-spacing: .12em; opacity: .80; }
-        .btn.tall { min-height: 58px; }
-        .panic-row { display: flex; align-items: center; gap: 7px; margin-top: 8px; flex-wrap: wrap; }
-        .panic-btn {
-            display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-            min-height: 36px; min-width: 124px; padding: 0 10px; border-radius: var(--r-ctl);
-            border: 1px solid var(--c-key-border); border-bottom: 2px solid var(--c-key-border-bottom);
-            background: linear-gradient(180deg, var(--c-key-top), var(--c-key-bottom));
-            color: var(--c-red-ink); font-size: 11.5px; font-weight: 700; letter-spacing: .04em;
-            cursor: pointer; text-shadow: 0 1px 0 rgba(0, 0, 0, .28);
-            box-shadow: inset 0 1px 0 var(--c-key-hi), 0 1px 1px var(--c-key-shadow);
-            transition: color .12s ease, border-color .12s ease;
-        }
-        .panic-btn .panic-mark {
-            display: inline-flex; align-items: center; justify-content: center;
-            width: 15px; height: 15px; border-radius: 2px; background: var(--c-red-bright); color: #FFFFFF;
-            font-family: var(--mono); font-size: 9px; font-weight: 800; text-shadow: none;
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18);
-        }
-        .panic-btn:hover:not(:disabled) {
-            background: linear-gradient(180deg, var(--c-key-top-hover), var(--c-key-bottom-hover));
-            border-color: var(--c-red-line);
-        }
-        .panic-btn:disabled {
-            background: var(--c-panel-2); border-color: var(--c-line); border-bottom-color: var(--c-line);
-            color: var(--c-text-3); box-shadow: none; text-shadow: none; opacity: 1; cursor: not-allowed;
-        }
-        .panic-btn:disabled .panic-mark { background: var(--c-line-strong); color: var(--c-panel); box-shadow: none; }
-        .panic-btn.is-armed {
-            background: linear-gradient(180deg, #C11424, #93000E);
-            border-color: #D12A3A; border-bottom-color: #5E0007; color: #FFFFFF;
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 2px 4px rgba(0, 0, 0, .38);
-            animation: panic-pulse 1.1s ease-in-out infinite;
-        }
-        .panic-btn.is-armed .panic-mark { background: #FFFFFF; color: var(--c-red); }
-        @keyframes panic-pulse { 0%, 100% { box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 0 0 0 rgba(184, 18, 31, .30); } 50% { box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 0 0 6px rgba(184, 18, 31, 0); } }
-        .panic-hint { font-size: 10px; line-height: 1.4; color: var(--c-red-ink); font-weight: 600; }
-        .recover-btn { min-height: 36px; }
-
-        /* ── 编辑权租约 ──────────────────────────────────────── */
-        .lease-pane { border-top: 2px solid var(--c-line-strong); }
-        .lease-body { padding: 10px 13px 11px; }
-        .lease-row { display: grid; grid-template-columns: minmax(0, 1fr) 100px; gap: 7px; }
-        .lease-sub { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; }
-        .lease-status {
-            flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-start; gap: 7px;
-            min-height: 30px; padding: 6px 9px; border-radius: 4px;
-            border: 1px solid var(--c-line); background: var(--c-panel-2);
-            font-size: 11px; line-height: 1.35; font-weight: 600; color: var(--c-text-3);
-        }
-        .lease-status .dot { width: 6px; height: 6px; margin-top: 4px; border-radius: 50%; background: var(--c-text-4); flex: none; }
-        .lease-status.is-own { color: var(--c-text-2); }
-        .lease-status.is-own .dot { background: var(--c-green); }
-        .lease-status.is-other { color: var(--c-text-2); }
-        .lease-status.is-other .dot { background: var(--c-amber); }
-        .lease-meta { margin-top: 5px; font-family: var(--mono); font-size: 9px; line-height: 1.45; color: var(--c-text-4); }
-        .lease-body .say-hint { margin-top: 5px; }
-
-        /* ── 播报驱动 ────────────────────────────────────────── */
-        .speech-pane { border-top: 2px solid var(--c-line-strong); }
-        .speech-body { padding: 11px 13px 12px; }
-        .speech-body .field { margin-bottom: 0; }
-        .voice-row { display: flex; align-items: center; gap: 8px; margin-top: 7px; flex-wrap: wrap; }
-        .voice-btn { display: inline-flex; align-items: center; gap: 5px; min-height: 30px; }
-        .voice-btn.is-recording {
-            background: linear-gradient(180deg, #C11424, #93000E);
-            border-color: #D12A3A; border-bottom-color: #5E0007; color: #FFFFFF;
-            text-shadow: 0 1px 0 rgba(0, 0, 0, .35);
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 1px 2px rgba(0, 0, 0, .4);
-            animation: voice-pulse 1.4s ease-in-out infinite;
-        }
-        @keyframes voice-pulse { 0%, 100% { box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 0 0 0 rgba(184, 18, 31, .24); } 50% { box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 0 0 6px rgba(184, 18, 31, 0); } }
-        .voice-status { flex: 1 1 130px; min-width: 110px; font-size: 10px; line-height: 1.45; color: var(--c-text-3); }
-        .voice-status.is-error { color: var(--c-red-ink); }
-        .say-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-        .say-controls .select { width: 112px; flex: none; }
-        .say-controls .spacer { flex: 1 1 auto; }
-        .mini-details { margin-top: 8px; border-top: 1px solid var(--c-line-2); }
-        .mini-details summary {
-            list-style: none; cursor: pointer; padding: 7px 0 2px;
-            font-size: 10px; font-weight: 600; letter-spacing: .06em; color: var(--c-text-3);
-            display: flex; align-items: center; gap: 6px; user-select: none;
-        }
-        .mini-details summary::-webkit-details-marker { display: none; }
-        .mini-details summary::before { content: "+"; font-family: var(--mono); color: var(--c-text-4); }
-        .mini-details[open] summary::before { content: "−"; }
-        .mini-details summary:hover { color: var(--c-text-2); }
-        .presets { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; padding-top: 7px; }
-        .presets .label { font-size: 9px; color: var(--c-text-4); flex: none; }
-        .preset-chip {
-            max-width: 100%; padding: 4px 8px; border: 1px solid var(--c-line); border-radius: 3px;
-            background: transparent; color: var(--c-text-2); font-size: 10px; line-height: 1.35;
-            cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-        }
-        .preset-chip:hover { border-color: var(--c-line-strong); background: var(--c-panel); color: var(--c-text); }
-        .monitor-strip { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--c-line-2); }
-        .monitor-top { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
-        .monitor-status { flex: 1 1 140px; min-width: 0; font-size: 10px; line-height: 1.45; color: var(--c-text-3); overflow: hidden; text-overflow: ellipsis; }
-        .monitor-status.is-on { color: var(--c-green); font-weight: 600; }
-        .monitor-status.is-error { color: var(--c-red-ink); }
-        .monitor-meter { height: 4px; margin-top: 7px; border-radius: 2px; overflow: hidden; background: var(--c-meter); }
-        .monitor-meter span { display: block; width: 0; height: 100%; background: var(--c-green); transition: width .12s linear; }
-
-        /* ── 下方工作区：字幕 / 预检 / 审计 / 会议 ───────────── */
-        .lower-pane { margin-top: 0; }
-        .tabs { position: relative; }
-        .tab-radio { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-        .tab-strip {
-            display: flex; align-items: stretch; min-height: 42px; padding: 0 6px;
-            border-bottom: 1px solid var(--c-line); background: var(--c-head);
-        }
-        .tab {
-            display: inline-flex; align-items: center; gap: 8px; padding: 0 11px;
-            border-bottom: 2px solid transparent; margin-bottom: -1px;
-            font-size: 11.5px; font-weight: 600; color: var(--c-text-3); cursor: pointer;
-            user-select: none; white-space: nowrap;
-        }
-        .tab:hover { color: var(--c-text); background: var(--c-line-2); }
-        .tab-note {
-            max-width: 150px; font-family: var(--mono); font-size: 9px; font-weight: 500;
-            letter-spacing: .03em; color: var(--c-text-4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-        }
-        #tabCaptions:checked ~ .tab-strip label[for="tabCaptions"],
-        #tabPreflight:checked ~ .tab-strip label[for="tabPreflight"],
-        #tabAudit:checked ~ .tab-strip label[for="tabAudit"],
-        #tabMeeting:checked ~ .tab-strip label[for="tabMeeting"] {
-            color: var(--c-text); border-bottom-color: var(--c-red); background: var(--c-panel);
-        }
-        #tabCaptions:checked ~ .tab-strip label[for="tabCaptions"] .tab-note,
-        #tabPreflight:checked ~ .tab-strip label[for="tabPreflight"] .tab-note,
-        #tabAudit:checked ~ .tab-strip label[for="tabAudit"] .tab-note { color: var(--c-text-2); }
-        .tab-panels { position: relative; }
-        .tab-panel { display: none; height: 252px; overflow: auto; }
-        #tabCaptions:checked ~ .tab-panels > .panel-captions,
-        #tabPreflight:checked ~ .tab-panels > .panel-preflight,
-        #tabAudit:checked ~ .tab-panels > .panel-audit,
-        #tabMeeting:checked ~ .tab-panels > .panel-meeting { display: block; }
-        .feed { padding: 4px 13px 10px; color: var(--c-text-2); }
-        .feed-empty { padding: 34px 14px; text-align: center; font-size: 11px; line-height: 1.7; color: var(--c-text-4); }
-        .cap-item { padding: 8px 0 9px; border-bottom: 1px solid var(--c-line-2); }
-        .cap-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
-        .cap-speaker { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600; color: var(--c-text-2); }
-        .cap-speaker::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--c-red); }
-        .cap-speaker.is-user::before { background: var(--c-blue); }
-        .cap-time { font-family: var(--mono); font-size: 9px; color: var(--c-text-4); }
-        .cap-text { margin: 0; font-size: 12px; line-height: 1.6; color: var(--c-text-2); word-break: break-word; }
-        .preflight-head { display: flex; align-items: center; gap: 12px; padding: 11px 13px 8px; }
-        .preflight-status {
-            display: inline-flex; align-items: center; justify-content: center;
-            min-width: 82px; height: 34px; padding: 0 12px; border-radius: 4px;
-            font-family: var(--mono); font-size: 15px; font-weight: 750; letter-spacing: .04em;
-            border: 1px solid var(--c-line); background: var(--c-panel-2); color: var(--c-text-3);
-            flex: none;
-        }
-        .preflight-status.is-go { border-color: var(--c-green); color: var(--c-green); }
-        .preflight-status.is-no { border-color: var(--c-red-line); color: var(--c-red-ink); }
-        .preflight-status.is-unknown { border-style: dashed; }
-        .preflight-summary { font-size: 10.5px; line-height: 1.55; color: var(--c-text-3); min-width: 0; }
-        .check-list { display: flex; flex-direction: column; gap: 4px; padding: 0 13px; }
-        .check-row {
-            display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px;
-            border: 1px solid var(--c-line-2); border-radius: 3px; background: var(--c-panel-2);
-            font-size: 10.5px; line-height: 1.45;
-        }
-        .check-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; margin-top: 4px; background: var(--c-text-4); }
-        .check-row.is-ok .check-dot { background: var(--c-green); }
-        .check-row.is-bad .check-dot { background: var(--c-red-bright); box-shadow: 0 0 0 3px var(--c-red-soft); }
-        .check-row.is-warn .check-dot { background: var(--c-amber); box-shadow: 0 0 0 3px var(--c-amber-soft); }
-        .check-main { flex: 1; min-width: 0; }
-        .check-label { font-weight: 600; color: var(--c-text-2); }
-        .check-detail { margin-top: 1px; font-size: 9.5px; color: var(--c-text-3); word-break: break-word; }
-        .check-critical { flex: none; font-size: 8.5px; padding: 1px 5px; border-radius: 2px; background: var(--c-red-soft); color: var(--c-red-ink); border: 1px solid var(--c-red-line); }
-        .check-critical.optional { background: var(--c-panel); color: var(--c-text-3); border-color: var(--c-line); }
-        .panel-preflight .say-hint { padding: 7px 13px 10px; margin-top: 0; }
-        .audit-wrap { height: 100%; overflow: auto; }
-        .audit-table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
-        .audit-table thead th {
-            position: sticky; top: 0; z-index: 1; text-align: left;
-            padding: 6px 9px; background: var(--c-panel-2); color: var(--c-text-3);
-            font-weight: 600; font-size: 9px; letter-spacing: .05em;
-            border-bottom: 1px solid var(--c-line); white-space: nowrap;
-        }
-        .audit-table td { padding: 5px 9px; border-bottom: 1px solid var(--c-line-2); color: var(--c-text-2); white-space: nowrap; }
-        .audit-table td.audit-detail { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
-        .audit-table .mono { font-family: var(--mono); font-size: 9.5px; }
-        .audit-result { font-family: var(--mono); font-size: 9.5px; font-weight: 650; }
-        .audit-result.ok { color: var(--c-green); }
-        .audit-result.bad { color: var(--c-red-ink); }
-        .audit-result.warn { color: var(--c-amber); }
-        .audit-empty { padding: 22px 10px; text-align: center; color: var(--c-text-4); font-size: 10.5px; }
-        .meeting-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 11px 13px 0; }
-        .meeting-item { padding: 7px 9px; border: 1px solid var(--c-line-2); border-radius: 3px; background: var(--c-panel-2); min-width: 0; }
-        .meeting-item label { display: block; font-size: 9px; color: var(--c-text-3); }
-        .meeting-item b { display: block; margin-top: 2px; font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .panel-meeting .say-hint { padding: 0 13px; margin-top: 8px; }
-        .links { display: flex; flex-wrap: wrap; gap: 5px; padding: 9px 13px 0; }
-        .quick-link {
-            display: inline-flex; align-items: center; padding: 4px 8px;
-            border: 1px solid var(--c-line); border-radius: 3px; background: transparent;
-            font-size: 10px; color: var(--c-text-3);
-        }
-        .quick-link:hover { border-color: var(--c-line-strong); color: var(--c-text); }
-
-        /* ── 提示 / 页脚 ─────────────────────────────────────── */
-        .toast {
-            position: fixed; left: 50%; bottom: 22px; z-index: 60;
-            transform: translate(-50%, 10px);
-            max-width: min(92vw, 720px); padding: 8px 15px; border-radius: 4px;
-            background: rgba(10, 12, 16, .94); border: 1px solid rgba(255, 255, 255, .16);
-            color: #F2F3F5; font-size: 11.5px; line-height: 1.5; text-align: center;
-            opacity: 0; pointer-events: none; transition: opacity .2s ease, transform .2s ease;
-            box-shadow: 0 18px 50px rgba(0, 0, 0, .35);
-        }
-        .toast.show { opacity: 1; transform: translate(-50%, 0); }
-        .toast.is-error { border-color: rgba(255, 77, 99, .62); background: rgba(72, 8, 16, .96); color: #FFD9DE; }
-        .footer {
-            max-width: 1680px; margin: 0 auto; padding: 0 20px 22px;
-            display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap;
-            font-size: 9.5px; line-height: 1.5; color: var(--c-text-4);
-        }
-
-        @media (max-width: 1120px) {
-            .board { flex-direction: column; }
-            .col-main { display: contents; }
-            .col-side { flex: 1 1 auto; width: 100%; order: 3; }
-            .lower-pane { order: 4; }
-            .monitor-body { grid-template-columns: minmax(0, 1.45fr) minmax(230px, .8fr); }
-            .status-rail { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-            .stat:nth-child(5), .stat:nth-child(9) { border-right: 0; }
-            .stat:nth-child(n+6) { border-top: 1px solid var(--c-line-2); }
-            .stat:nth-child(6) { border-right: 1px solid var(--c-line-2); }
-        }
-        @media (max-width: 820px) {
-            .topbar-inner { padding: 8px 14px; gap: 10px; }
-            .brand img { height: 22px; }
-            .brand-divider { display: none; }
-            .brand-name { font-size: 15px; }
-            .brand-name em { display: none; }
-            .top-status { width: 100%; margin-left: 0; }
-            .shell { padding: 12px 12px 28px; }
-            .status-rail { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-            .stat:nth-child(3n) { border-right: 0; }
-            .stat:nth-child(n+4) { border-top: 1px solid var(--c-line-2); }
-            .monitor-body { grid-template-columns: minmax(0, 1fr); }
-            .monitor-side { border-left: 0; border-top: 1px solid var(--c-line); }
-            .preview-fields { grid-template-columns: minmax(0, 1fr); }
-            .take-row { grid-template-columns: minmax(0, 1fr) 84px; }
-            .tab-strip { overflow-x: auto; padding: 0 2px; }
-            .tab { padding: 0 8px; }
-            .meeting-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-            .tab-panel { height: 270px; }
-        }
-        @media (prefers-reduced-motion: reduce) {
-            .panic-btn.is-armed, .voice-btn.is-recording { animation: none; }
-            .btn, .toast { transition: none; }
-        }
-    </style>
+    <link rel="stylesheet" href="/assets/console.css?v=20261207-ui2">
 </head>
-<body>
+<body class="console">
+<svg class="icon-sprite" aria-hidden="true" focusable="false" width="0" height="0">
+    <defs>
+        <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+        <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+        <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+        <symbol id="i-live" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M4.93 19.07a10 10 0 0 1 0-14.14"/></symbol>
+        <symbol id="i-hold" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9v6"/><path d="M15 9v6"/></symbol>
+        <symbol id="i-question" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 1.5-2.5 2-2.5 3.5"/><path d="M12 16h.01"/></symbol>
+        <symbol id="i-id" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M15 9h4"/><path d="M15 13h4"/><path d="M7 16.5h4"/></symbol>
+        <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+        <symbol id="i-blackout" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1"/></symbol>
+        <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+        <symbol id="i-captions" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 11h4"/><path d="M13 11h4"/><path d="M7 15h3"/><path d="M12 15h5"/></symbol>
+        <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></symbol>
+        <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+        <symbol id="i-avatar" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="12" cy="10" r="3"/><path d="M6.5 19a6 6 0 0 1 11 0"/></symbol>
+        <symbol id="i-audio" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></symbol>
+        <symbol id="i-screen" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></symbol>
+        <symbol id="i-record" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/></symbol>
+        <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v4"/><path d="M12 16h.01"/></symbol>
+        <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 19v3"/></symbol>
+        <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
+        <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+        <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2 12h2"/><path d="M6 8v8"/><path d="M10 5v14"/><path d="M14 9v6"/><path d="M18 7v10"/><path d="M22 12h-2"/></symbol>
+        <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></symbol>
+        <symbol id="i-eraser" viewBox="0 0 24 24"><path d="m7 21-4-4 10-10 8 8-7 7H7z"/><path d="m14 6 4-4 8 8-4 4"/></symbol>
+        <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></symbol>
+        <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></symbol>
+    </defs>
+</svg>
+
 <div class="topline"></div>
-<header class="topbar kt-header">
+
+<header class="topbar">
     <div class="topbar-inner">
-        <a class="brand" href="/index.html" target="_blank" rel="noopener" aria-label="神州鲲泰 鲲语">
-            <img src="/assets/kutai-logo-white.png" alt="神州鲲泰 KUTAI">
-            <span class="brand-divider"></span>
-            <span class="brand-title">
-                <span class="brand-eyebrow">SHOW CONTROL · DIRECTOR CONSOLE</span>
-                <span class="brand-name">节目播控<em>PLAYOUT DESK</em></span>
-            </span>
-        </a>
-        <div class="top-status kt-header-actions">
-            <span class="top-chip is-off" id="stageOnlineChip"><span class="dot"></span><span id="stageOnlineText">舞台离线</span></span>
-            <span class="top-chip" id="revisionChip"><span class="dot"></span><span id="topRevisionText">rev —</span></span>
-            <span class="top-chip is-warn" id="leaseChip"><span class="dot"></span><span id="topLeaseText">只读 · 无租约</span></span>
-            <span class="clock" id="clock">--:--:--</span>
-            <span class="top-sep"></span>
-            <a class="top-link" id="stagePageLink" href="/index.html" target="_blank" rel="noopener">舞台页 ↗</a>
-            <a class="top-link" href="/manage.html" target="_blank" rel="noopener">管理台</a>
+        <div class="brand">
+            <img class="brand-logo brand-logo--dark" src="/assets/kutai-logo-white.png" alt="神州鲲泰 KUTAI" data-logo-fixed>
+            <img class="brand-logo brand-logo--light" src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI" data-logo-fixed>
+            <span class="brand-divider" aria-hidden="true"></span>
+            <div class="brand-copy">
+                <h1>鲲语编导台</h1>
+                <p>节目播控 · 直播调度</p>
+            </div>
+        </div>
+        <div class="top-status">
+            <span class="signal top-chip" data-tone="muted" id="stageOnlineChip" aria-live="polite"><span id="stageOnlineText">等待舞台</span></span>
+            <button class="signal signal-button" type="button" data-tone="muted" id="btnPreflight">预检 <span id="sPreflight">—</span></button>
+            <time class="clock" id="clock" aria-label="本机时间" title="本机时间">--:--:--</time>
+            <a class="btn top-link" href="/index.html" target="_blank" rel="noopener">
+                <svg class="icon" aria-hidden="true"><use href="#i-external"></use></svg>打开舞台
+            </a>
+            <button class="btn top-settings" type="button" id="btnSettings" aria-haspopup="dialog">
+                <svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg>设置
+            </button>
         </div>
     </div>
 </header>
 
 <main class="shell">
-    <div class="banner warn" id="mainBanner" hidden></div>
-
-    <section class="status-rail" aria-label="节目控制状态">
-        <div class="stat"><label>控制面</label><b id="sRevision">—</b></div>
-        <div class="stat"><label>舞台</label><b id="sStage">—</b></div>
-        <div class="stat"><label>数字人</label><b id="sAvatar">—</b></div>
-        <div class="stat"><label>录制</label><b id="sRec">—</b></div>
-        <div class="stat"><label>画面帧龄</label><b id="sFrame">—</b></div>
-        <div class="stat"><label>会议</label><b id="sMeeting">—</b></div>
-        <div class="stat"><label>上线预检</label><b id="sPreflight">—</b></div>
-        <div class="stat"><label>编辑权</label><b id="sLease">—</b></div>
-        <div class="stat"><label>命令延迟</label><b id="cmdLatency">p95 —</b><small id="cmdLatencyNote">n=0</small></div>
+    <section class="control-bar" id="controlBar" aria-label="播控状态">
+        <div class="control-info">
+            <span class="control-emblem" aria-hidden="true"><svg class="icon"><use href="#i-lock"></use></svg></span>
+            <div class="control-state">
+                <span class="control-kicker">播控权限</span>
+                <strong class="signal control-signal" data-tone="muted" id="leaseStatus"><span id="leaseStatusText">只读监看</span></strong>
+                <span class="control-note" id="leaseHint">正在连接控制面</span>
+            </div>
+        </div>
+        <div class="control-runtime" aria-label="节目运行状态">
+            <div class="runtime-item runtime-program">
+                <span class="runtime-label">节目</span>
+                <span class="runtime-value" id="runtimeProgram">—</span>
+            </div>
+            <div class="runtime-item runtime-preview">
+                <span class="runtime-label">待播</span>
+                <span class="runtime-value" id="runtimePreview">—</span>
+            </div>
+            <div class="runtime-item runtime-state">
+                <span class="runtime-label">会议</span>
+                <strong class="signal" id="meetingChipState" data-tone="muted" aria-live="polite">未运行</strong>
+            </div>
+            <div class="runtime-item runtime-detail runtime-agenda">
+                <span class="runtime-label">当前议程</span>
+                <span class="runtime-value" id="meetingChipItem">—</span>
+            </div>
+            <div class="runtime-item runtime-detail runtime-remaining">
+                <span class="runtime-label">剩余</span>
+                <span class="runtime-value mono" id="meetingChipRemain">—</span>
+            </div>
+        </div>
+        <div class="control-actions">
+            <span class="operator" id="operatorName"></span>
+            <button class="btn primary" type="button" id="btnLeaseAcquire" disabled>接管播控</button>
+            <button class="btn lease-release" type="button" id="btnLeaseRelease" hidden>交还控制</button>
+        </div>
     </section>
+    <div class="banner" id="mainBanner" role="status" hidden></div>
 
-    <div class="board">
-        <div class="col-main">
-            <!-- PGM：观众看到的节目输出 -->
-            <section class="pane monitor-pane" aria-label="节目输出监看">
-                <div class="pane-head">
-                    <span class="tally is-pgm">PGM</span>
-                    <span class="pane-title">节目输出</span>
-                    <span class="pane-sub">PROGRAM</span>
-                    <span class="head-note" id="previewMode">PROGRAM OUTPUT · OFFLINE</span>
-                </div>
-                <div class="monitor-body">
-                    <div class="preview-body">
-                        <img id="stageFrame" alt="舞台实时节目画面" hidden>
-                        <div class="preview-empty" id="previewEmpty">
-                            <img src="/assets/kutai-logo-white.png" alt="神州鲲泰 KUTAI">
-                            <b id="previewEmptyTitle">等待舞台画面</b>
-                            <span id="previewEmptyText">在投屏电脑打开 <code>/index.html</code> 并保持在线；这里显示舞台每 200ms 左右的低延迟缩略图，不会建立第二路 WebRTC。</span>
+    <div class="desk">
+        <div class="switching">
+            <div class="buses monitor-wall" aria-label="节目与待播监视器">
+                <section class="bus program-bus" aria-labelledby="programHeading">
+                    <header class="panel-head">
+                        <span class="tally">PGM</span>
+                        <h2 id="programHeading">节目输出</h2>
+                        <span class="signal bus-state" id="programSync" data-tone="muted">等待状态</span>
+                    </header>
+                    <div class="viewport" id="programCanvas">
+                        <img class="signal-frame" id="stageFrame" alt="舞台数字人回传画面" hidden>
+                        <div class="signal-empty" id="previewEmpty">
+                            <strong id="previewEmptyTitle">等待舞台回传</strong>
+                            <span id="previewEmptyText">舞台上线后自动接收画面</span>
                         </div>
-                        <span class="preview-badge" id="previewBadge"><span class="dot"></span><span id="previewBadgeText">未连接</span></span>
-                        <span class="preview-program-chip" id="previewProgramChip">PGM · —</span>
+                        <div class="scene-card" id="programCard" hidden>
+                            <img class="scene-brand" src="/assets/kutai-logo-white.png" alt="神州鲲泰">
+                            <strong class="scene-title" id="programCardTitle"></strong>
+                            <span class="scene-text" id="programCardText"></span>
+                        </div>
+                        <span class="monitor-state" aria-hidden="true">
+                            <span class="monitor-on">On Air</span>
+                            <span class="monitor-off">Standby</span>
+                        </span>
+                        <span class="rec-flag" aria-hidden="true"><i></i>REC</span>
                     </div>
-                    <aside class="monitor-side">
-                        <span class="monitor-kicker">ON AIR · 当前节目</span>
-                        <div class="pp-scene"><b id="programScene">—</b><span id="programSceneLabel"></span></div>
-                        <div class="pp-summary" id="programSummary">等待控制面状态</div>
-                        <div class="pp-meta" id="programSince">—</div>
-                        <div class="spec-list">
-                            <div class="spec-row"><span>页面</span><b id="stagePage">—</b></div>
-                            <div class="spec-row"><span>会话</span><b id="stageSid">—</b></div>
-                            <div class="spec-row"><span>数字人</span><b id="avatarMeta">—</b></div>
-                            <div class="spec-row"><span>同步</span><b id="stageSync">尚未同步</b></div>
-                            <div class="spec-row"><span>帧龄</span><b id="frameAge">—</b></div>
+                    <footer class="bus-footer">
+                        <div class="bus-description">
+                            <strong id="programScene">—</strong>
+                            <small id="programSince"></small>
                         </div>
-                    </aside>
+                        <label class="check monitor-switch"><input type="checkbox" id="monitorToggle">节目监听</label>
+                    </footer>
+                    <div class="monitor" id="monitorInfo" hidden>
+                        <div class="monitor-meter" aria-hidden="true"><span id="monitorLevel"></span></div>
+                        <span class="detail" id="monitorStatus"></span>
+                    </div>
+                </section>
+
+                <section class="bus preview-bus" aria-labelledby="previewHeading">
+                    <header class="panel-head">
+                        <span class="tally">PVW</span>
+                        <h2 id="previewHeading">待播预览</h2>
+                        <span class="signal bus-state" id="previewStatus" data-tone="muted">等待状态</span>
+                    </header>
+                    <div class="viewport" id="previewCanvas">
+                        <img class="signal-frame" id="previewFrame" alt="用于预览的数字人回传画面" hidden>
+                        <div class="signal-empty" id="nextEmpty">
+                            <strong id="nextEmptyTitle">等待待播场景</strong>
+                            <span id="nextEmptyText"></span>
+                        </div>
+                        <div class="scene-card" id="previewCard" hidden>
+                            <img class="scene-brand" src="/assets/kutai-logo-white.png" alt="神州鲲泰">
+                            <strong class="scene-title" id="previewCardTitle"></strong>
+                            <span class="scene-text" id="previewCardText"></span>
+                        </div>
+                        <span class="monitor-state monitor-state--pvw" aria-hidden="true"><span class="monitor-preview">Preview</span></span>
+                    </div>
+                    <footer class="bus-footer">
+                        <div class="bus-description">
+                            <strong id="previewScene">—</strong>
+                            <small id="previewSummary"></small>
+                        </div>
+                        <span class="detail preview-caption">预览示意</span>
+                    </footer>
+                </section>
+            </div>
+
+            <section class="panel cues" aria-labelledby="cueHeading">
+                <header class="panel-head">
+                    <h2 id="cueHeading">场景选择</h2>
+                    <span class="detail" id="formDirtyHint">等待预览</span>
+                    <button class="btn quiet cue-edit" type="button" id="btnEditPreview" hidden>
+                        <svg class="icon" aria-hidden="true"><use href="#i-pencil"></use></svg>编辑文案
+                    </button>
+                </header>
+                <div class="cue-body">
+                    <input type="hidden" id="previewSceneSelect" value="avatar_live">
+                    <div class="source-grid" role="group" aria-label="待播场景">
+                        <button class="source" type="button" data-scene="avatar_live" aria-pressed="false">
+                            <span class="source-icon" aria-hidden="true"><svg class="icon"><use href="#i-live"></use></svg></span>
+                            <span class="source-label">数字人直播</span>
+                            <span class="source-badges"><span class="badge-pvw" aria-label="待播预览">PVW</span><span class="badge-pgm" aria-label="当前节目">PGM</span></span>
+                        </button>
+                        <button class="source" type="button" data-scene="holding" aria-pressed="false">
+                            <span class="source-icon" aria-hidden="true"><svg class="icon"><use href="#i-hold"></use></svg></span>
+                            <span class="source-label">品牌待机</span>
+                            <span class="source-badges"><span class="badge-pvw" aria-label="待播预览">PVW</span><span class="badge-pgm" aria-label="当前节目">PGM</span></span>
+                        </button>
+                        <button class="source" type="button" data-scene="qa_card" aria-pressed="false">
+                            <span class="source-icon" aria-hidden="true"><svg class="icon"><use href="#i-question"></use></svg></span>
+                            <span class="source-label">观众问题卡</span>
+                            <span class="source-badges"><span class="badge-pvw" aria-label="待播预览">PVW</span><span class="badge-pgm" aria-label="当前节目">PGM</span></span>
+                        </button>
+                        <button class="source" type="button" data-scene="lower_third" aria-pressed="false">
+                            <span class="source-icon" aria-hidden="true"><svg class="icon"><use href="#i-id"></use></svg></span>
+                            <span class="source-label">嘉宾名牌</span>
+                            <span class="source-badges"><span class="badge-pvw" aria-label="待播预览">PVW</span><span class="badge-pgm" aria-label="当前节目">PGM</span></span>
+                        </button>
+                        <button class="source" type="button" data-scene="emergency_line" aria-pressed="false">
+                            <span class="source-icon" aria-hidden="true"><svg class="icon"><use href="#i-alert"></use></svg></span>
+                            <span class="source-label">应急提示</span>
+                            <span class="source-badges"><span class="badge-pvw" aria-label="待播预览">PVW</span><span class="badge-pgm" aria-label="当前节目">PGM</span></span>
+                        </button>
+                        <button class="source" type="button" data-scene="blackout" aria-pressed="false">
+                            <span class="source-icon" aria-hidden="true"><svg class="icon"><use href="#i-blackout"></use></svg></span>
+                            <span class="source-label">黑场</span>
+                            <span class="source-badges"><span class="badge-pvw" aria-label="待播预览">PVW</span><span class="badge-pgm" aria-label="当前节目">PGM</span></span>
+                        </button>
+                    </div>
+                    <div class="preview-fields" id="previewFields" hidden>
+                        <label class="field" id="fieldName" hidden>嘉宾姓名<input id="pvName" maxlength="200" placeholder="输入姓名"></label>
+                        <label class="field" id="fieldTitle" hidden><span id="pvTitleLabel">标题</span><input id="pvTitle" maxlength="200" placeholder="输入画面标题"></label>
+                        <label class="field field-wide" id="fieldText" hidden>正文<textarea id="pvText" maxlength="2000" rows="2" placeholder="输入观众将看到的正文"></textarea></label>
+                        <label class="field field-wide" id="fieldQuestion" hidden>观众问题<textarea id="pvQuestion" maxlength="2000" rows="2" placeholder="输入要展示的问题"></textarea></label>
+                        <label class="field" id="fieldAsker" hidden>提问人<input id="pvAsker" maxlength="200" placeholder="选填"></label>
+                        <label class="field" id="fieldNote" hidden>内部备注<input id="pvNote" maxlength="1000" placeholder="选填，仅编导可见"></label>
+                    </div>
+                    <div class="cue-actions" id="cueActions" hidden>
+                        <button class="btn quiet" id="btnPreviewReset" type="button">还原草稿</button>
+                        <button class="btn preview-button" id="btnPreviewSet" type="button">应用到预览</button>
+                    </div>
                 </div>
             </section>
 
-            <!-- 播控：按信号链分组，而不是一墙同名按钮 -->
-            <section class="pane deck-pane" aria-label="播控">
-                <div class="pane-head">
-                    <span class="tally is-ctl">CTL</span>
-                    <span class="pane-title">播控</span>
-                    <span class="pane-sub">PLAYOUT</span>
-                    <span class="head-note">SHOW STATE</span>
+            <section class="panel cut-bar" aria-label="节目切换">
+                <div class="cut-status">
+                    <strong id="commandStatus" role="status">切播就绪状态</strong>
+                    <span class="detail" id="programHint">接管播控后可准备待播场景</span>
                 </div>
-                <div class="deck-body">
-                    <div class="state-chips">
-                        <span class="state-chip" id="avatarStatus">数字人 —</span>
-                        <span class="state-chip" id="stateBigscreen">大屏 —</span>
-                        <span class="state-chip" id="stateCaptions">字幕 —</span>
-                        <span class="state-chip" id="stateAudio">声音 —</span>
-                    </div>
-                    <div class="deck-row">
-                        <span class="deck-label"><span class="led"></span>画面</span>
-                        <div class="deck-actions">
-                            <button class="btn" id="btnStageStart">连接画面</button>
-                            <button class="btn danger" id="btnStageStop">断开画面</button>
-                            <button class="btn" id="btnStageReconnect">重新连接</button>
-                        </div>
-                    </div>
-                    <div class="deck-row">
-                        <span class="deck-label"><span class="led"></span>录制</span>
-                        <div class="deck-actions">
-                            <button class="btn" id="btnRecStart">开始录制</button>
-                            <button class="btn danger" id="btnRecStop">停止录制</button>
-                            <button class="btn" id="btnDownload">下载录像</button>
-                        </div>
-                    </div>
-                    <div class="deck-row">
-                        <span class="deck-label"><span class="led"></span>大屏</span>
-                        <div class="deck-actions">
-                            <button class="btn" id="btnBigEnter">进入大屏</button>
-                            <button class="btn" id="btnBigExit">退出大屏</button>
-                        </div>
-                    </div>
-                    <div class="deck-row">
-                        <span class="deck-label"><span class="led"></span>字幕</span>
-                        <div class="deck-actions">
-                            <button class="btn" id="btnCaptionsToggle">隐藏字幕</button>
-                            <button class="btn danger" id="btnCaptionsClear">清空字幕</button>
-                        </div>
-                    </div>
-                    <div class="deck-row">
-                        <span class="deck-label"><span class="led"></span>声音</span>
-                        <div class="deck-actions">
-                            <button class="btn" id="btnAudioMute">静音现场</button>
-                            <button class="btn" id="btnAudioUnmute">恢复声音</button>
-                        </div>
-                    </div>
-                    <div class="say-hint" id="stageHint">播控按钮在舞台在线且持有编辑权时可用。</div>
+                <div class="cut-actions">
+                    <button class="btn rollback-button" id="btnRollback" type="button" disabled>
+                        <svg class="icon" aria-hidden="true"><use href="#i-undo"></use></svg>回切画面
+                    </button>
+                    <button class="btn take-button" id="btnTake" type="button" aria-keyshortcuts="Shift+Enter" disabled>
+                        <span class="take-lamp" aria-hidden="true"></span>
+                        <strong>TAKE</strong>
+                        <span class="take-label">切到节目</span>
+                        <kbd aria-hidden="true">⇧ ↵</kbd>
+                    </button>
                 </div>
             </section>
 
-            <!-- 下方工作区 -->
-            <section class="pane lower-pane" aria-label="现场工作区">
-                <div class="tabs">
-                    <input class="tab-radio" type="radio" name="lower-tab" id="tabCaptions" checked>
-                    <input class="tab-radio" type="radio" name="lower-tab" id="tabPreflight">
-                    <input class="tab-radio" type="radio" name="lower-tab" id="tabAudit">
-                    <input class="tab-radio" type="radio" name="lower-tab" id="tabMeeting">
-                    <div class="tab-strip" role="tablist">
-                        <label class="tab" for="tabCaptions">现场字幕 <span class="tab-note" id="captionCount">0 条</span></label>
-                        <label class="tab" for="tabPreflight">上线预检 <span class="tab-note" id="preflightNote">等待预检</span></label>
-                        <label class="tab" for="tabAudit">命令审计 <span class="tab-note" id="auditNote">最近 20 条</span></label>
-                        <label class="tab" for="tabMeeting">会议</label>
+            <section class="panel activity" id="activity" aria-label="现场信息">
+                <input class="tab-radio" type="radio" name="activity-tab" id="tabCaptions" checked>
+                <input class="tab-radio" type="radio" name="activity-tab" id="tabPreflight">
+                <input class="tab-radio" type="radio" name="activity-tab" id="tabAudit">
+                <input class="tab-radio" type="radio" name="activity-tab" id="tabMeeting">
+                <div class="tab-strip">
+                    <label class="tab" for="tabCaptions"><svg class="icon" aria-hidden="true"><use href="#i-captions"></use></svg>现场字幕 <span class="detail" id="captionCount">0 条</span></label>
+                    <label class="tab" for="tabPreflight"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>上线预检</label>
+                    <label class="tab" for="tabAudit"><svg class="icon" aria-hidden="true"><use href="#i-list"></use></svg>命令记录</label>
+                    <label class="tab" for="tabMeeting"><svg class="icon" aria-hidden="true"><use href="#i-users"></use></svg>会议</label>
+                </div>
+                <div class="tab-panels">
+                    <div class="tab-panel panel-captions">
+                        <div class="feed" id="captionFeed"><p class="feed-empty">等待舞台字幕</p></div>
                     </div>
-                    <div class="tab-panels">
-                        <div class="tab-panel panel-captions">
-                            <div class="feed" id="captionFeed">
-                                <div class="feed-empty" id="captionEmpty">还没有字幕。舞台收到 TTS 播报或会议转写后，会同步到这里，方便编导核对现场。</div>
-                            </div>
+                    <div class="tab-panel panel-preflight">
+                        <div class="preflight-head">
+                            <b class="preflight-status is-unknown" id="preflightStatus">NO-GO</b>
+                            <span class="detail" id="preflightSummary">等待预检数据</span>
                         </div>
-                        <div class="tab-panel panel-preflight">
-                            <div class="preflight-head">
-                                <b class="preflight-status is-unknown" id="preflightStatus">NO-GO</b>
-                                <div class="preflight-summary" id="preflightSummary">等待 /api/show/preflight 数据。只有全部检查通过时才会显示 GO。</div>
-                            </div>
-                            <div class="check-list" id="preflightChecks"></div>
-                            <div class="say-hint">critical 检查未通过时固定为 NO-GO；预检数据缺失时不会声称 GO。</div>
+                        <div class="check-list" id="preflightChecks"></div>
+                    </div>
+                    <div class="tab-panel panel-audit">
+                        <div class="audit-summary detail"><span id="auditNote">最近命令</span><span id="cmdLatency">p95 —</span></div>
+                        <div class="audit-wrap">
+                            <table class="audit-table">
+                                <thead><tr><th>时间</th><th>编导</th><th>操作</th><th>版本</th><th>结果</th><th>降级</th><th>耗时</th></tr></thead>
+                                <tbody id="auditList"><tr><td colspan="7" class="audit-empty">等待命令记录</td></tr></tbody>
+                            </table>
                         </div>
-                        <div class="tab-panel panel-audit">
-                            <div class="audit-wrap">
-                                <table class="audit-table">
-                                    <thead>
-                                    <tr>
-                                        <th>时间</th>
-                                        <th>操作人</th>
-                                        <th>动作</th>
-                                        <th>版本</th>
-                                        <th>结果</th>
-                                        <th>降级</th>
-                                        <th>效果</th>
-                                    </tr>
-                                    </thead>
-                                    <tbody id="auditList">
-                                    <tr><td colspan="7" class="audit-empty">等待审计数据…</td></tr>
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-                        <div class="tab-panel panel-meeting">
-                            <div class="meeting-grid">
-                                <div class="meeting-item"><label>状态</label><b id="meetingState">未运行</b></div>
-                                <div class="meeting-item"><label>当前议程</label><b id="meetingItem">—</b></div>
-                                <div class="meeting-item"><label>剩余</label><b id="meetingRemain">—</b></div>
-                                <div class="meeting-item"><label>控制面</label><b id="meetingControl">—</b></div>
-                            </div>
-                            <div class="say-hint" id="meetingHint">听会启停在投屏电脑的 host.html；本页只读展示会议状态，静音/恢复走总控 audio_set。</div>
-                            <div class="links">
-                                <a class="quick-link" href="/host.html" target="_blank" rel="noopener">会议听会页 ↗</a>
-                                <a class="quick-link" href="/manage.html" target="_blank" rel="noopener">运行监控 ↗</a>
-                                <a class="quick-link" href="/docs.html" target="_blank" rel="noopener">使用文档 ↗</a>
-                            </div>
-                        </div>
+                    </div>
+                    <div class="tab-panel panel-meeting">
+                        <dl class="meeting-grid">
+                            <div><dt>状态</dt><dd id="meetingState">未运行</dd></div>
+                            <div><dt>当前议程</dt><dd id="meetingItem">—</dd></div>
+                            <div><dt>剩余</dt><dd id="meetingRemain">—</dd></div>
+                        </dl>
+                        <p class="detail" id="meetingHint">在会议主持页启停听会</p>
+                        <a class="btn" href="/host.html" target="_blank" rel="noopener"><svg class="icon" aria-hidden="true"><use href="#i-external"></use></svg>打开会议主持</a>
                     </div>
                 </div>
             </section>
         </div>
 
-        <aside class="col-side">
-            <!-- 编辑权 -->
-            <section class="pane lease-pane" aria-label="编辑权">
-                <div class="pane-head">
-                    <span class="tally is-ctl">KEY</span>
-                    <span class="pane-title">编辑权</span>
-                    <span class="pane-sub">LEASE</span>
-                    <span class="head-note" id="leaseHeadNote">READ-ONLY</span>
+        <aside class="operations" aria-label="现场操作">
+            <section class="panel channel-panel" aria-labelledby="stageHeading">
+                <header class="panel-head">
+                    <h2 id="stageHeading">现场控制</h2>
+                    <span class="detail" id="stageHint"></span>
+                </header>
+                <div class="channel-list">
+                    <div class="channel">
+                        <span class="channel-icon" aria-hidden="true"><svg class="icon"><use href="#i-avatar"></use></svg></span>
+                        <div><strong>数字人画面</strong><span class="signal" id="avatarStatus">—</span></div>
+                        <button class="btn channel-action" type="button" id="btnStageToggle">连接画面</button>
+                    </div>
+                    <div class="channel">
+                        <span class="channel-icon" aria-hidden="true"><svg class="icon"><use href="#i-audio"></use></svg></span>
+                        <div><strong>现场声音</strong><span class="signal" id="stateAudio">—</span></div>
+                        <button class="btn channel-action" type="button" id="btnAudioToggle">静音</button>
+                    </div>
+                    <div class="channel">
+                        <span class="channel-icon" aria-hidden="true"><svg class="icon"><use href="#i-captions"></use></svg></span>
+                        <div><strong>现场字幕</strong><span class="signal" id="stateCaptions">—</span></div>
+                        <button class="btn channel-action" type="button" id="btnCaptionsToggle">隐藏字幕</button>
+                    </div>
+                    <div class="channel">
+                        <span class="channel-icon" aria-hidden="true"><svg class="icon"><use href="#i-screen"></use></svg></span>
+                        <div><strong>舞台大屏</strong><span class="signal" id="stateBigscreen">—</span></div>
+                        <button class="btn channel-action" type="button" id="btnBigToggle">进入大屏</button>
+                    </div>
+                    <div class="channel">
+                        <span class="channel-icon" aria-hidden="true"><svg class="icon"><use href="#i-record"></use></svg></span>
+                        <div><strong>录制</strong><span class="signal" id="stateRecording">—</span></div>
+                        <button class="btn channel-action" type="button" id="btnRecToggle">开始录制</button>
+                    </div>
                 </div>
-                <div class="lease-body">
-                    <div class="lease-row">
-                        <input class="input" id="leaseActor" type="text" placeholder="编导名，例如 director-01" maxlength="32" autocomplete="off">
-                        <button class="btn primary" id="btnLeaseAcquire">获取编辑权</button>
+                <details class="utility">
+                    <summary>维护与录像</summary>
+                    <div class="utility-actions">
+                        <button class="btn" type="button" id="btnStageReconnect"><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>重连画面</button>
+                        <button class="btn" type="button" id="btnCaptionsClear"><svg class="icon" aria-hidden="true"><use href="#i-eraser"></use></svg>清空字幕</button>
+                        <button class="btn" type="button" id="btnDownload"><svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg>下载录像</button>
                     </div>
-                    <div class="lease-sub">
-                        <div class="lease-status" id="leaseStatus"><span class="dot"></span><span id="leaseStatusText">只读 · 无租约</span></div>
-                        <button class="btn" id="btnLeaseRenew">续约</button>
-                        <button class="btn" id="btnLeaseRelease">释放</button>
-                    </div>
-                    <div class="lease-meta" id="leaseExpiry">—</div>
-                    <div class="say-hint" id="leaseHint">填写编导名后获取编辑权。无租约时整页只读；所有写命令都会带 lease_id 与 expected_revision。</div>
+                    <p class="detail" id="stageSync">等待舞台同步</p>
+                </details>
+            </section>
+
+            <section class="panel safety-panel" aria-labelledby="safetyHeading">
+                <header class="panel-head">
+                    <h2 id="safetyHeading">安全控制</h2>
+                    <span class="signal" id="safetyState" hidden>安全画面</span>
+                </header>
+                <div class="safety-note"><svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg>紧急操作需二次确认，节目与声音会同步切换</div>
+                <div class="safety-actions">
+                    <button class="btn panic-button" id="btnPanic" type="button" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>紧急遮断</button>
+                    <button class="btn recover-button" id="btnRecover" type="button" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-live"></use></svg>恢复直播</button>
                 </div>
             </section>
 
-            <!-- PVW：预览、编辑、TAKE -->
-            <section class="pane pvw-pane" aria-label="预览与上屏">
-                <div class="pane-head">
-                    <span class="tally is-pvw">PVW</span>
-                    <span class="pane-title">预览 / 上屏</span>
-                    <span class="pane-sub">NEXT</span>
-                    <span class="head-note" id="programRevision">rev —</span>
-                </div>
-                <div class="pvw-body">
-                    <div class="next-block">
-                        <div class="pp-label">NEXT · 待上屏</div>
-                        <div class="pp-scene"><b id="previewScene">—</b><span id="previewSceneLabel"></span></div>
-                        <div class="pp-summary" id="previewSummary">等待控制面状态</div>
-                    </div>
-
-                    <div class="field" style="margin-top:9px;">
-                        <label for="previewSceneSelect">场景</label>
-                        <select class="select" id="previewSceneSelect">
-                            <option value="avatar_live">avatar_live · 数字人直播</option>
-                            <option value="holding">holding · 品牌待机</option>
-                            <option value="emergency_line">emergency_line · 应急台词</option>
-                            <option value="blackout">blackout · 黑场</option>
-                            <option value="qa_card">qa_card · 观众问题卡</option>
-                            <option value="lower_third">lower_third · 嘉宾名牌</option>
-                        </select>
-                    </div>
-
-                    <div class="preview-fields" id="previewFields">
-                        <div class="pv-field field" id="fieldTitle">
-                            <label for="pvTitle" id="pvTitleLabel">标题</label>
-                            <input class="input" id="pvTitle" type="text" placeholder="例如：大会即将开始">
-                        </div>
-                        <div class="pv-field field" id="fieldText">
-                            <label for="pvText">正文</label>
-                            <textarea class="textarea" id="pvText" rows="2" placeholder="观众将看到的正文"></textarea>
-                        </div>
-                        <div class="pv-field field" id="fieldQuestion">
-                            <label for="pvQuestion">观众问题</label>
-                            <textarea class="textarea" id="pvQuestion" rows="2" placeholder="要展示在问题卡上的提问"></textarea>
-                        </div>
-                        <div class="pv-field field" id="fieldAsker">
-                            <label for="pvAsker">提问人</label>
-                            <input class="input" id="pvAsker" type="text" placeholder="例如：现场来宾">
-                        </div>
-                        <div class="pv-field field" id="fieldName">
-                            <label for="pvName">嘉宾姓名</label>
-                            <input class="input" id="pvName" type="text" placeholder="例如：张总">
-                        </div>
-                        <div class="pv-field field" id="fieldNote">
-                            <label for="pvNote" id="pvNoteLabel">备注（不上屏）</label>
-                            <input class="input" id="pvNote" type="text" placeholder="仅内部提示，不显示给观众">
-                        </div>
-                    </div>
-
-                    <div class="apply-row">
-                        <button class="btn" id="btnPreviewSet">应用到预览</button>
-                        <span class="say-hint" id="formDirtyHint">草稿已同步</span>
-                    </div>
-
-                    <div class="take-row">
-                        <button class="take-btn" id="btnTake">
-                            <span class="key-main">TAKE</span>
-                            <span class="key-sub">上屏到节目</span>
-                        </button>
-                        <button class="btn tall" id="btnRollback">回退上一节目</button>
-                    </div>
-
-                    <div class="panic-row">
-                        <button class="panic-btn" id="btnPanic"><span class="panic-mark">!</span>PANIC</button>
-                        <button class="btn recover-btn" id="btnRecover">RECOVER · 恢复直播</button>
-                        <span class="panic-hint" id="panicHint"></span>
-                    </div>
-
-                    <div class="say-hint" id="programHint">获取编辑权后可修改预览；确认 PVW 后点 TAKE 上屏。</div>
-                </div>
-            </section>
-
-            <!-- 播报 -->
-            <section class="pane speech-pane" aria-label="播报驱动">
-                <div class="pane-head">
-                    <span class="tally is-ctl">SPEECH</span>
-                    <span class="pane-title">播报驱动</span>
-                    <span class="pane-sub">VOICE</span>
-                    <span class="head-note">say_text</span>
-                </div>
+            <section class="panel speech" aria-labelledby="speechHeading">
+                <header class="panel-head">
+                    <h2 id="speechHeading">数字人播报</h2>
+                </header>
                 <div class="speech-body">
-                    <div class="field">
-                        <label for="sayText">输入要播报的文本</label>
-                        <textarea class="textarea" id="sayText" rows="3" placeholder="输入要播报的文本…">你好，我是鲲语，很高兴主持本次会议。</textarea>
-                    </div>
-                    <div class="voice-row">
-                        <button class="btn ghost voice-btn" id="btnVoice" type="button" title="用本机麦克风说话，识别后填入">
-                            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
-                            <span id="btnVoiceLabel">语音输入</span>
-                        </button>
-                        <span class="voice-status" id="voiceStatus">点一下说话，再点一下结束并识别</span>
-                        <label class="switch"><input type="checkbox" id="voiceAutoSend" checked><span>识别后自动发送</span></label>
-                    </div>
-
-                    <details class="mini-details">
-                        <summary>快捷话术</summary>
-                        <div class="presets" id="presetList">
-                            <button class="preset-chip" type="button">请用三句话介绍你自己</button>
-                            <button class="preset-chip" type="button">介绍一下神州鲲泰</button>
-                            <button class="preset-chip" type="button">数字人适合哪些会议场景</button>
-                            <button class="preset-chip" type="button">帮我拟一段会议开场白</button>
-                            <button class="preset-chip" type="button">请各位来宾稍候，大会即将开始</button>
-                        </div>
-                    </details>
-
-                    <div class="say-controls">
-                        <select class="select" id="sayType">
-                            <option value="echo">Echo 复读</option>
-                            <option value="chat">Chat LLM</option>
+                    <textarea id="sayText" rows="3" maxlength="6000" aria-label="播报内容" placeholder="输入现场要播报的内容"></textarea>
+                    <div class="speech-options">
+                        <select id="sayType" aria-label="播报方式">
+                            <option value="echo">照读文本</option>
+                            <option value="chat">智能回答</option>
                         </select>
-                        <label class="switch"><input type="checkbox" id="sayInterrupt" checked><span>先打断当前句</span></label>
-                        <span class="spacer"></span>
-                        <button class="btn primary" id="btnSay">发送</button>
-                        <button class="btn" id="btnSayInterrupt">打断</button>
+                        <label class="check"><input type="checkbox" id="sayInterrupt">先打断当前句</label>
                     </div>
-
-                    <details class="mini-details">
-                        <summary>音频驱动 · 上传 WAV / MP3 对口型播放</summary>
-                        <div class="field" style="margin-top:6px;">
-                            <input class="input" type="file" id="audioFile" accept="audio/*">
+                    <div class="speech-actions">
+                        <button class="btn primary" type="button" id="btnSay" aria-keyshortcuts="Control+Enter Meta+Enter"><svg class="icon" aria-hidden="true"><use href="#i-send"></use></svg>发送播报</button>
+                        <button class="btn" type="button" id="btnSayInterrupt"><svg class="icon" aria-hidden="true"><use href="#i-stop"></use></svg>打断播报</button>
+                        <button class="btn voice-btn" type="button" id="btnVoice"><svg class="icon" aria-hidden="true"><use href="#i-mic"></use></svg><span id="btnVoiceLabel">语音输入</span></button>
+                    </div>
+                    <span class="detail" id="voiceStatus" role="status"></span>
+                    <details class="utility">
+                        <summary>快捷话术与音频</summary>
+                        <div class="presets" id="presetList">
+                            <button class="btn quiet" type="button" data-kind="chat">请用三句话介绍你自己</button>
+                            <button class="btn quiet" type="button" data-kind="chat">介绍一下神州鲲泰</button>
+                            <button class="btn quiet" type="button" data-kind="chat">数字人适合哪些会议场景</button>
+                            <button class="btn quiet" type="button" data-kind="chat">帮我拟一段会议开场白</button>
+                            <button class="btn quiet" type="button" data-kind="echo">请各位来宾稍候，大会即将开始</button>
                         </div>
-                        <div class="btn-row">
-                            <button class="btn" id="btnAudioUpload">上传并播放</button>
-                        </div>
+                        <label class="check"><input type="checkbox" id="voiceAutoSend">语音识别后直接播报</label>
+                        <label class="field audio-file">驱动音频<input type="file" id="audioFile" accept="audio/*"></label>
+                        <button class="btn" type="button" id="btnAudioUpload"><svg class="icon" aria-hidden="true"><use href="#i-wave"></use></svg>上传并播放</button>
                     </details>
-
-                    <div class="say-hint" id="sayHint">文本按 say_text 下发舞台；中断只结束当前句。上传音频走 /api/show/audio。</div>
-
-                    <div class="monitor-strip">
-                        <div class="monitor-top">
-                            <label class="switch"><input type="checkbox" id="monitorToggle"><span>监听节目音频</span></label>
-                            <span class="monitor-status" id="monitorStatus">未监听。点击开关授权播放，约 120ms 缓冲。</span>
-                        </div>
-                        <div class="monitor-meter" aria-hidden="true"><span id="monitorLevel"></span></div>
-                    </div>
+                    <span class="detail" id="sayHint" role="status"></span>
                 </div>
             </section>
         </aside>
     </div>
+
+    <footer class="console-foot">
+        <span class="foot-brand">KUNYU SHOW CONTROL</span>
+        <span>神州鲲泰 · 数字人编播</span>
+        <span class="foot-hint"><kbd>⇧</kbd><kbd>↵</kbd> 节目切换</span>
+        <span class="foot-version">v0.2.0</span>
+    </footer>
 </main>
 
-<footer class="footer">
-    <span>神州鲲泰 · 智算神州 鲲泰领航 · shenzhoukuntai.com</span>
-    <span>编导台只下发控制命令，不建立第二路 WebRTC；舞台页仍是唯一渲染会话。</span>
-</footer>
+<dialog class="desk-dialog" id="settingsDialog" aria-labelledby="settingsHeading">
+    <form id="settingsForm">
+        <header class="dialog-head">
+            <h2 id="settingsHeading">编导台设置</h2>
+            <button class="btn quiet" type="button" id="btnCloseSettings" aria-label="关闭设置">关闭</button>
+        </header>
+        <div class="dialog-body settings-fields">
+            <label class="field">编导名称<input id="leaseActor" maxlength="32" autocomplete="off" required></label>
+            <label class="field">控制令牌<input id="settingsToken" type="password" autocomplete="off" aria-describedby="settingsAuth" placeholder="留空则继续使用已保存令牌"></label>
+            <p class="detail" id="settingsAuth" role="status"></p>
+            <label class="check" id="clearTokenRow" hidden><input type="checkbox" id="clearToken">清除本机保存的令牌</label>
+            <div class="settings-row"><strong>工作台外观</strong><span class="kt-header-actions"></span></div>
+            <div class="settings-row"><strong>节目切换快捷键</strong><kbd>Shift + Enter</kbd></div>
+            <nav class="settings-links" aria-label="相关页面">
+                <a href="/manage.html" target="_blank" rel="noopener">运行监控 ↗</a>
+                <a href="/docs.html" target="_blank" rel="noopener">使用文档 ↗</a>
+            </nav>
+        </div>
+        <footer class="dialog-actions"><button class="btn primary" type="submit" id="btnSaveSettings">保存设置</button></footer>
+    </form>
+</dialog>
+
+<dialog class="desk-dialog" id="confirmDialog" aria-labelledby="confirmHeading" aria-describedby="confirmText">
+    <form method="dialog">
+        <header class="dialog-head"><h2 id="confirmHeading"></h2></header>
+        <div class="dialog-body"><p id="confirmText"></p></div>
+        <footer class="dialog-actions">
+            <button class="btn" value="cancel" autofocus>取消</button>
+            <button class="btn primary" id="btnConfirm" value="confirm">确认</button>
+        </footer>
+    </form>
+</dialog>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script>
-(function () {
-    'use strict';
-
-    const TOKEN_KEY = 'kunyu_control_token_v1';
-    const ACTOR_KEY = 'kunyu_show_actor_v1';
-    const LEASE_TTL_SEC = 45;
-    const SCENES = {
-        avatar_live: {label: '数字人直播', fields: [], summary: () => '数字人正常工作画面'},
-        holding: {label: '品牌待机', fields: ['title', 'text'], summary: (d) => joinParts([d.title, d.text]) || '（待机文案未填写）'},
-        emergency_line: {label: '应急台词', fields: ['title', 'text'], summary: (d) => joinParts([d.title, d.text]) || '（应急台词未填写）'},
-        blackout: {label: '黑场', fields: ['note'], summary: (d) => d.note ? ('内部备注：' + d.note) : '黑场（仅内部备注，不上屏）'},
-        qa_card: {label: '观众问题卡', fields: ['question', 'asker'], summary: (d) => {
-            const q = d.question ? ('Q：' + d.question) : '（问题未填写）';
-            return d.asker ? (q + '\n—— ' + d.asker) : q;
-        }},
-        lower_third: {label: '嘉宾名牌', fields: ['name', 'title', 'note'], summary: (d) => {
-            const head = joinParts([d.name, d.title]) || '（姓名/头衔未填写）';
-            return d.note ? (head + '\n备注：' + d.note) : head;
-        }},
-    };
-
-    const qs = new URLSearchParams(location.search);
-    let token = (qs.get('token') || qs.get('control_token') || '').trim();
-    if (token) {
-        try { localStorage.setItem(TOKEN_KEY, token); } catch (e) { /* ignore */ }
-    } else {
-        try { token = (localStorage.getItem(TOKEN_KEY) || '').trim(); } catch (e) { token = ''; }
-    }
-
-    let actor = (qs.get('actor') || '').trim();
-    if (!actor) {
-        try { actor = (localStorage.getItem(ACTOR_KEY) || '').trim(); } catch (e) { actor = ''; }
-    } else {
-        try { localStorage.setItem(ACTOR_KEY, actor); } catch (e) { /* ignore */ }
-    }
-
-    let state = null;
-    let stateAt = 0;
-    let serverSkewMs = 0;
-    let stateError = '';
-    let authError = false;
-    let showMissing = false;
-    let showMissingReason = '';
-    let leaseId = '';
-    let preflight = null;
-    let auditItems = [];
-    let cmdSamples = [];
-    let lastCommandMs = null;
-    let panicArmedUntil = 0;
-    let panicTimer = null;
-    let frameTimer = null;
-    let frameBusy = false;
-    let lastFrameAt = 0;
-    let frameMisses = 0;
-    let formReady = false;
-    let formDirty = false;
-    let lastPreviewSig = '';
-    let lastAuditSig = '';
-    let lastCaptionSig = '';
-    let auditSoonTimer = null;
-    let commandChain = Promise.resolve();
-    let voice = null;
-    let monitor = {
-        enabled: false, ws: null, ctx: null, gain: null, nextTime: 0,
-        chunks: 0, retries: 0, timer: null, errors: 0,
-    };
-    let toastTimer = null;
-
-    const $ = (id) => document.getElementById(id);
-    const cap = (text) => text.charAt(0).toUpperCase() + text.slice(1);
-
-    function setText(id, text) {
-        const el = $(id);
-        if (el) el.textContent = text == null ? '' : String(text);
-    }
-
-    function setTone(id, tone) {
-        const el = $(id);
-        if (!el) return;
-        el.classList.remove('is-ok', 'is-warn', 'is-bad', 'is-muted');
-        if (tone) el.classList.add('is-' + tone);
-    }
-
-    function showToast(message, isError) {
-        const el = $('toast');
-        if (!el) return;
-        el.textContent = String(message || '');
-        el.classList.toggle('is-error', !!isError);
-        el.classList.add('show');
-        clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => el.classList.remove('show'), isError ? 4200 : 2600);
-    }
-
-    function setBanner(html, kind) {
-        const el = $('mainBanner');
-        if (!el) return;
-        if (!html) {
-            el.hidden = true;
-            el.innerHTML = '';
-            return;
-        }
-        el.hidden = false;
-        el.className = 'banner ' + (kind || 'warn');
-        el.innerHTML = html;
-    }
-
-    function escapeHtml(text) {
-        return String(text == null ? '' : text)
-            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-    }
-
-    function setDisabled(id, disabled) {
-        const el = $(id);
-        if (el) el.disabled = !!disabled;
-    }
-
-    function joinParts(parts) {
-        return (parts || []).map((x) => String(x == null ? '' : x).trim()).filter(Boolean).join(' · ');
-    }
-
-    function serverNow() {
-        return Date.now() + serverSkewMs;
-    }
-
-    function fmtTime(value) {
-        let n = Number(value);
-        if (!Number.isFinite(n) || n <= 0) return '—';
-        if (n < 1e12) n *= 1000;
-        const d = new Date(n);
-        return [d.getHours(), d.getMinutes(), d.getSeconds()]
-            .map((x) => String(x).padStart(2, '0')).join(':');
-    }
-
-    function fmtClock() {
-        const d = new Date();
-        return [d.getHours(), d.getMinutes(), d.getSeconds()]
-            .map((x) => String(x).padStart(2, '0')).join(':');
-    }
-
-    function fmtRemain(seconds) {
-        const n = Number(seconds);
-        if (!Number.isFinite(n)) return '—';
-        const over = n < 0;
-        const abs = Math.round(Math.abs(n));
-        const mm = Math.floor(abs / 60);
-        const ss = abs % 60;
-        return (over ? '超时 ' : '') + String(mm).padStart(2, '0') + ':' + String(ss).padStart(2, '0');
-    }
-
-    function fmtAge(seconds) {
-        const n = Number(seconds);
-        if (!Number.isFinite(n) || n < 0) return '—';
-        return n < 10 ? (n.toFixed(1) + 's') : (Math.round(n) + 's');
-    }
-
-    function sceneLabel(scene) {
-        const def = SCENES[scene];
-        return def ? def.label : (scene || '未知场景');
-    }
-
-    function sceneSummary(scene, data) {
-        const def = SCENES[scene];
-        if (!def) return '—';
-        return def.summary(data || {});
-    }
-
-    function newCommandId() {
-        try {
-            if (window.crypto && typeof window.crypto.randomUUID === 'function') {
-                return window.crypto.randomUUID();
-            }
-        } catch (e) { /* ignore */ }
-        return 'cmd-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
-    }
-
-    async function api(path, options) {
-        const opts = Object.assign({cache: 'no-store'}, options || {});
-        const timeout = opts.timeout || 8000;
-        delete opts.timeout;
-        const headers = Object.assign({}, opts.headers || {});
-        if (token) headers['X-Control-Token'] = token;
-        opts.headers = headers;
-        let abortTimer = null;
-        if (typeof AbortController !== 'undefined' && !opts.signal) {
-            const controller = new AbortController();
-            opts.signal = controller.signal;
-            abortTimer = setTimeout(() => {
-                try { controller.abort(); } catch (e) { /* ignore */ }
-            }, timeout);
-        }
-        try {
-            const response = await fetch(path, opts);
-            const dateHeader = response.headers.get('Date');
-            if (dateHeader) {
-                const serverMs = Date.parse(dateHeader);
-                if (Number.isFinite(serverMs)) serverSkewMs = serverMs - Date.now();
-            }
-            let payload = null;
-            try { payload = await response.json(); } catch (e) { payload = null; }
-            if (response.status === 401) {
-                authError = true;
-                setBanner('<b>控制令牌无效或缺失。</b> 服务器设置了 KUNYU_CONTROL_TOKEN；请在页面地址后加 <code>?token=&lt;令牌&gt;</code> 后刷新。', 'bad');
-            }
-            if (!response.ok || (payload && payload.code && payload.code !== 0)) {
-                const message = (payload && (payload.message || payload.msg || payload.error))
-                    || ('请求失败（HTTP ' + response.status + '）');
-                const err = new Error(message);
-                err.status = response.status;
-                err.code = payload && payload.code;
-                err.payload = payload;
-                throw err;
-            }
-            return payload || {};
-        } finally {
-            if (abortTimer) clearTimeout(abortTimer);
-        }
-    }
-
-    function stateFromPayload(payload) {
-        if (!payload) return null;
-        const data = payload.data;
-        if (data && data.state && typeof data.state === 'object') return data.state;
-        if (data && typeof data.revision === 'number' && data.program) return data;
-        if (payload.state && typeof payload.state === 'object') return payload.state;
-        return null;
-    }
-
-    function markShowMissing(reason) {
-        if (showMissing) return;
-        showMissing = true;
-        showMissingReason = reason || 'HTTP 404';
-        preflight = null;
-        auditItems = [];
-        lastAuditSig = '';
-        stopMonitor('Show Control Plane 未加载');
-        renderAll();
-    }
-
-    function clearShowMissing() {
-        if (!showMissing) return;
-        showMissing = false;
-        showMissingReason = '';
-        showToast('Show Control Plane 已连接');
-        renderAll();
-        refreshPreflight();
-        refreshAudit();
-    }
-
-    function extractStateLoose(payload) {
-        return stateFromPayload(payload);
-    }
-
-    function leaseActive() {
-        const lease = state && state.lease;
-        if (!lease || !lease.id) return null;
-        const until = Number(lease.expires_at || 0);
-        if (!Number.isFinite(until) || until <= serverNow()) return null;
-        return lease;
-    }
-
-    function ownLease() {
-        const lease = leaseActive();
-        if (!lease || !leaseId || lease.id !== leaseId) return null;
-        return lease;
-    }
-
-    function canWrite() {
-        return !showMissing && !!ownLease();
-    }
-
-    function otherLease() {
-        const lease = leaseActive();
-        if (!lease) return null;
-        if (lease.actor === actor && lease.id === leaseId) return null;
-        return lease;
-    }
-
-    function stageOnline() {
-        return !!(state && state.stage && state.stage.online);
-    }
-
-    function avatarInfo() {
-        return (state && state.avatar) || {};
-    }
-
-    function hasStageSession() {
-        const avatar = avatarInfo();
-        return !!(avatar.sessionid || avatar.conn === 'connected');
-    }
-
-    function setState(next, source) {
-        if (!next || typeof next !== 'object') return;
-        if (state && typeof next.revision === 'number' && typeof state.revision === 'number'
-            && next.revision < state.revision && source === 'poll') {
-            return;
-        }
-        state = next;
-        stateAt = Date.now();
-        stateError = '';
-        authError = false;
-        if (showMissing) clearShowMissing();
-        const lease = state.lease;
-        if (lease && lease.id && lease.actor === actor && Number(lease.expires_at || 0) > serverNow()) {
-            leaseId = lease.id;
-        } else if (leaseId) {
-            const mine = lease && lease.id === leaseId && Number(lease.expires_at || 0) > serverNow();
-            if (!mine) leaseId = '';
-        }
-        if (state.preflight && Array.isArray(state.preflight.checks)) {
-            preflight = state.preflight;
-        }
-        renderAll();
-    }
-
-    // ── 渲染：顶栏 / 状态条 ─────────────────────────────────
-    function renderTop() {
-        const online = stageOnline();
-        const chip = $('stageOnlineChip');
-        if (chip) {
-            chip.className = 'top-chip ' + (showMissing ? 'is-off' : online ? 'is-on' : 'is-off');
-            setText('stageOnlineText', showMissing ? '控制面未加载' : online ? '舞台在线' : '舞台离线');
-        }
-        const revision = state ? ('rev ' + state.revision) : 'rev —';
-        setText('topRevisionText', revision);
-        const revChip = $('revisionChip');
-        if (revChip) revChip.className = 'top-chip ' + (state ? 'is-on' : '');
-
-        const own = ownLease();
-        const other = otherLease();
-        const leaseChip = $('leaseChip');
-        let leaseText = '只读 · 无租约';
-        let leaseChipClass = 'is-warn';
-        if (showMissing) {
-            leaseText = '只读 · 未加载';
-            leaseChipClass = 'is-off';
-        } else if (own) {
-            leaseText = '编辑权 · ' + (own.actor || actor);
-            leaseChipClass = 'is-on';
-        } else if (other) {
-            leaseText = '只读 · 被 ' + (other.actor || '他人') + ' 占用';
-            leaseChipClass = 'is-warn';
-        }
-        setText('topLeaseText', leaseText);
-        if (leaseChip) leaseChip.className = 'top-chip ' + leaseChipClass;
-    }
-
-    function renderStatusStrip() {
-        const revision = state ? ('r' + state.revision) : '—';
-        setText('sRevision', showMissing ? '未加载' : revision);
-        setTone('sRevision', showMissing ? 'bad' : state ? 'ok' : 'muted');
-
-        const online = stageOnline();
-        setText('sStage', showMissing ? '未加载' : state ? (online ? '在线' : '离线') : '—');
-        setTone('sStage', online ? 'ok' : showMissing ? 'bad' : 'muted');
-
-        const avatar = avatarInfo();
-        const conn = String(avatar.conn || 'idle');
-        const speaking = !!avatar.speaking;
-        const recording = !!avatar.recording;
-        const connText = conn === 'connected' ? '直播中' : conn === 'connecting' ? '连接中' : conn === 'error' ? '异常' : '未连接';
-        setText('sAvatar', speaking ? connText + ' · 发言' : connText);
-        setTone('sAvatar', conn === 'connected' ? 'ok' : conn === 'connecting' ? 'warn' : avatar.sessionid ? 'bad' : 'muted');
-
-        setText('sRec', recording ? '录制中' : avatar.sessionid ? '未录制' : '无会话');
-        setTone('sRec', recording ? 'warn' : avatar.sessionid ? 'muted' : 'muted');
-
-        const frame = (state && state.stage && state.stage.frame) || {};
-        const frameOk = !!frame.available && Number(frame.age_sec) <= 5;
-        setText('sFrame', showMissing ? '—' : frame.available ? fmtAge(frame.age_sec) : '无画面');
-        setTone('sFrame', frameOk ? 'ok' : frame.available ? 'warn' : 'muted');
-
-        const meeting = (state && state.meeting) || {};
-        setText('sMeeting', meeting.running ? '进行中' : state ? '未运行' : '—');
-        setTone('sMeeting', meeting.running ? 'ok' : 'muted');
-
-        const pf = preflightView();
-        setText('sPreflight', showMissing ? '未加载' : pf.status);
-        setTone('sPreflight', pf.status === 'GO' ? 'ok' : 'bad');
-
-        const own = ownLease();
-        const other = otherLease();
-        setText('sLease', showMissing ? '只读' : own ? '编辑权' : other ? '被占用' : '只读');
-        setTone('sLease', own ? 'ok' : other ? 'warn' : 'muted');
-    }
-
-    function renderCommandStats() {
-        if (!cmdSamples.length) {
-            setText('cmdLatency', 'p95 —');
-            setText('cmdLatencyNote', 'n=0');
-            return;
-        }
-        const p95 = percentile(cmdSamples, 95);
-        setText('cmdLatency', 'p95 ' + p95 + 'ms');
-        setText('cmdLatencyNote', '最近 ' + (lastCommandMs == null ? '—' : lastCommandMs + 'ms') + ' · n=' + cmdSamples.length);
-    }
-
-    function percentile(values, p) {
-        if (!values.length) return null;
-        const sorted = values.slice().sort((a, b) => a - b);
-        const index = Math.max(0, Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1));
-        return sorted[index];
-    }
-
-    // ── 渲染：节目 / 预览 ──────────────────────────────────
-    function renderScenes() {
-        const program = (state && state.program) || {};
-        const preview = (state && state.preview) || {};
-        const programScene = program.scene || '—';
-        const previewScene = preview.scene || '—';
-        setText('programScene', programScene);
-        setText('programSceneLabel', programScene === '—' ? '' : '· ' + sceneLabel(programScene));
-        setText('programSummary', programScene === '—' ? '等待控制面状态' : sceneSummary(programScene, program.data));
-        setText('programSince', program.since ? ('自 ' + fmtTime(program.since)) : '');
-        setText('previewScene', previewScene);
-        setText('previewSceneLabel', previewScene === '—' ? '' : '· ' + sceneLabel(previewScene));
-        setText('previewSummary', previewScene === '—' ? '等待控制面状态' : sceneSummary(previewScene, preview.data));
-        setText('previewProgramChip', 'PGM · ' + programScene);
-        setText('programRevision', state ? ('rev ' + state.revision) : 'rev —');
-    }
-
-    function setFieldVisible(field, visible) {
-        const el = $('field' + cap(field));
-        if (el) el.hidden = !visible;
-    }
-
-    function renderFieldVisibility(scene) {
-        const def = SCENES[scene] || SCENES.avatar_live;
-        ['title', 'text', 'question', 'asker', 'name', 'note'].forEach((field) => {
-            setFieldVisible(field, def.fields.indexOf(field) >= 0);
-        });
-        const titleLabel = $('pvTitleLabel');
-        if (titleLabel) titleLabel.textContent = scene === 'lower_third' ? '头衔 / 副标题' : '标题';
-        const noteLabel = $('pvNoteLabel');
-        if (noteLabel) noteLabel.textContent = scene === 'blackout' ? '内部备注（不上屏）' : '备注（不上屏）';
-    }
-
-    function formDataOf(scene) {
-        const def = SCENES[scene] || {fields: []};
-        const data = {};
-        def.fields.forEach((field) => {
-            const el = $('pv' + cap(field));
-            const value = el ? String(el.value || '').trim() : '';
-            if (value) data[field] = value;
-        });
-        return data;
-    }
-
-    function setFormValues(data) {
-        data = data || {};
-        ['title', 'text', 'question', 'asker', 'name', 'note'].forEach((field) => {
-            const el = $('pv' + cap(field));
-            if (el) el.value = String(data[field] == null ? '' : data[field]);
-        });
-    }
-
-    function initPreviewForm() {
-        if (formReady || !state) return;
-        const preview = state.preview || {};
-        const scene = SCENES[preview.scene] ? preview.scene : 'avatar_live';
-        const select = $('previewSceneSelect');
-        if (select) select.value = scene;
-        setFormValues(preview.data || {});
-        renderFieldVisibility(scene);
-        formReady = true;
-        formDirty = false;
-        updateFormHint();
-    }
-
-    function syncPreviewForm() {
-        if (!state) return;
-        const preview = state.preview || {};
-        const sig = JSON.stringify(preview);
-        if (sig === lastPreviewSig) return;
-        lastPreviewSig = sig;
-        if (!formReady) {
-            initPreviewForm();
-            return;
-        }
-        if (formDirty) return;
-        const scene = SCENES[preview.scene] ? preview.scene : 'avatar_live';
-        const select = $('previewSceneSelect');
-        if (select && select.value !== scene) select.value = scene;
-        const current = formDataOf(scene);
-        if (JSON.stringify(current) !== JSON.stringify(preview.data || {})) {
-            setFormValues(preview.data || {});
-        }
-        renderFieldVisibility(scene);
-    }
-
-    function updateFormHint() {
-        const hint = $('formDirtyHint');
-        if (!hint) return;
-        hint.textContent = formDirty ? '草稿未应用' : '草稿已同步';
-        hint.classList.toggle('is-error', !!formDirty);
-    }
-
-    function renderScenesAvailability() {
-        const writable = canWrite();
-        setDisabled('previewSceneSelect', !writable);
-        ['pvTitle', 'pvText', 'pvQuestion', 'pvAsker', 'pvName', 'pvNote'].forEach((id) => {
-            const el = $(id);
-            if (el) el.disabled = !writable;
-        });
-        setDisabled('btnPreviewSet', !writable);
-        setDisabled('btnTake', !writable);
-        setDisabled('btnPanic', !writable);
-        setDisabled('btnRecover', !writable);
-        const prev = state && state.program && Array.isArray(state.program.prev) ? state.program.prev : [];
-        setDisabled('btnRollback', !writable || !prev.length);
-    }
-
-    // ── 渲染：预检 ─────────────────────────────────────────
-    function preflightView() {
-        const raw = preflight || {};
-        const checks = Array.isArray(raw.checks) ? raw.checks : [];
-        const failing = checks.filter((check) => !check.ok);
-        const criticalFailing = failing.filter((check) => check.critical);
-        const serverGo = raw.status === undefined || raw.status === null || raw.status === 'GO';
-        // 与 ShowState 一致：critical 才是 GO 的硬门槛；非 critical 只作为提示。
-        const status = checks.length && !criticalFailing.length && serverGo ? 'GO' : 'NO-GO';
-        return {checks: checks, failing: failing, criticalFailing: criticalFailing, status: status, raw: raw};
-    }
-
-    function renderPreflight() {
-        const view = preflightView();
-        const statusEl = $('preflightStatus');
-        if (statusEl) {
-            statusEl.textContent = showMissing ? 'NO-GO' : view.status;
-            statusEl.className = 'preflight-status ' + (showMissing ? 'is-unknown' : view.status === 'GO' ? 'is-go' : 'is-no');
-        }
-        let note = '无预检数据';
-        let summary = '预检数据缺失时不会显示 GO；请检查 /api/show/preflight。';
-        if (showMissing) {
-            note = 'Show Control Plane 未加载';
-            summary = '当前后端没有 /api/show/preflight；页面保持只读，不会回退到旧控制接口。';
-        } else if (view.checks.length) {
-            const criticalFail = view.criticalFailing.length;
-            const warnings = view.failing.filter((check) => !check.critical);
-            note = criticalFail
-                ? (criticalFail + ' 项 critical 未通过')
-                : view.failing.length
-                    ? (warnings.length + ' 项提示未通过')
-                    : ('全部 ' + view.checks.length + ' 项通过');
-            if (view.status === 'GO') {
-                summary = warnings.length
-                    ? ('critical 全部通过，可以 GO；' + warnings.length + ' 项提示：' + warnings.map((check) => check.label || check.id || '?').join('、') + '。')
-                    : ('全部 ' + view.checks.length + ' 项检查通过，可以 GO。');
-            } else {
-                summary = 'critical 检查未通过（' + view.criticalFailing.map((check) => check.label || check.id || '?').join('、') + '），禁止声称 GO。';
-            }
-        } else if (state && state.preflight) {
-            summary = '控制面只返回了状态，没有逐项 checks；按 NO-GO 处理。';
-        }
-        setText('preflightNote', note);
-        setText('preflightSummary', summary);
-
-        const list = $('preflightChecks');
-        if (!list) return;
-        if (!view.checks.length) {
-            list.innerHTML = '<div class="check-row is-bad"><span class="check-dot"></span><div class="check-main"><div class="check-label">' +
-                escapeHtml(showMissing ? 'Show Control Plane 未加载' : '预检未上报') +
-                '</div><div class="check-detail">等待后端返回 checks；当前按 NO-GO。</div></div></div>';
-            return;
-        }
-        list.innerHTML = view.checks.map((check) => {
-            const ok = !!check.ok;
-            const rowClass = ok ? 'is-ok' : (check.critical ? 'is-bad' : 'is-warn');
-            return '<div class="check-row ' + rowClass + '">' +
-                '<span class="check-dot"></span>' +
-                '<div class="check-main"><div class="check-label">' + escapeHtml(check.label || check.id || '检查项') + '</div>' +
-                '<div class="check-detail">' + escapeHtml(check.detail || '') + '</div></div>' +
-                '<span class="check-critical' + (check.critical ? '' : ' optional') + '">' + (check.critical ? 'critical' : '提示') + '</span>' +
-                '</div>';
-        }).join('');
-    }
-
-    // ── 渲染：租约 ─────────────────────────────────────────
-    function renderLease() {
-        const actorInput = $('leaseActor');
-        if (actorInput && document.activeElement !== actorInput) actorInput.value = actor;
-        setDisabled('leaseActor', !!ownLease());
-
-        const own = ownLease();
-        const other = otherLease();
-        const active = leaseActive();
-        const statusEl = $('leaseStatus');
-        const statusText = $('leaseStatusText');
-        let text = '只读 · 无租约';
-        let cls = 'lease-status';
-        let tone = 'muted';
-        let note = '—';
-
-        if (showMissing) {
-            text = '只读 · Show Control Plane 未加载';
-            cls = 'lease-status';
-            note = '后端未加载，无法获取编辑权';
-        } else if (own) {
-            const remain = Math.max(0, Math.floor((Number(own.expires_at) - serverNow()) / 1000));
-            text = '编辑权有效 · 剩余 ' + remain + 's';
-            cls = 'lease-status is-own';
-            tone = 'ok';
-            note = 'actor=' + (own.actor || actor) + ' · lease=' + String(own.id || '').slice(0, 12) + '… · 到期 ' + fmtTime(own.expires_at);
-        } else if (active) {
-            const remain = Math.max(0, Math.floor((Number(active.expires_at) - serverNow()) / 1000));
-            text = '只读 · ' + (active.actor || '他人') + ' 持有编辑权 · 剩余 ' + remain + 's';
-            cls = 'lease-status is-other';
-            tone = 'warn';
-            note = 'lease=' + String(active.id || '').slice(0, 12) + '… · 到期 ' + fmtTime(active.expires_at);
-        } else if (state && state.lease && state.lease.id) {
-            text = '只读 · 租约已过期';
-            note = '可重新获取编辑权';
-            tone = 'warn';
-        }
-        if (statusEl) statusEl.className = cls;
-        if (statusText) statusText.textContent = text;
-        setText('leaseStatusText', text);
-        setText('leaseExpiry', note);
-        setTone('sLease', tone);
-
-        const acquire = $('btnLeaseAcquire');
-        if (acquire) {
-            const blocked = !actor || showMissing || !!own || !!active;
-            acquire.disabled = blocked;
-            acquire.textContent = own ? '已持有编辑权' : active ? '编辑权被占用' : showMissing ? '控制面未加载' : '获取编辑权';
-        }
-        setDisabled('btnLeaseRenew', !own || showMissing);
-        setDisabled('btnLeaseRelease', !own || showMissing);
-
-        const headNote = $('leaseHeadNote');
-        if (headNote) headNote.textContent = own ? 'HOLDER' : 'READ-ONLY';
-        const hint = $('leaseHint');
-        if (hint) {
-            hint.textContent = showMissing
-                ? 'Show Control Plane 未加载：整页只读，页面不会回退到旧控制接口，并会自动重试。'
-                : own
-                    ? '你持有编辑权；页面每 8 秒自动续约。离开页面会尝试释放租约。'
-                    : active
-                        ? '只读：编辑权由 ' + (active.actor || '他人') + ' 持有，租约过期或释放后才能获取。'
-                        : '填写编导名后获取编辑权。无租约时整页只读；所有写命令都会带 lease_id 与 expected_revision。';
-            hint.classList.toggle('is-error', !!showMissing);
-        }
-    }
-
-    // ── 渲染：播控 / 会议 / 监听 ───────────────────────────
-    function renderPlayout() {
-        const avatar = avatarInfo();
-        const conn = String(avatar.conn || 'idle');
-        const recording = !!avatar.recording;
-        const speaking = !!avatar.speaking;
-        const sid = String(avatar.sessionid || '');
-        const display = (state && state.display) || {};
-        const captions = (state && state.captions) || {};
-        const audio = (state && state.audio) || {};
-        const bigscreen = !!display.bigscreen;
-        const captionsVisible = captions.visible !== false;
-        const muted = !!audio.muted;
-
-        setText('stateBigscreen', bigscreen ? '大屏 开' : '大屏 关');
-        setText('stateCaptions', captionsVisible ? '字幕 显示' : '字幕 隐藏');
-        setText('stateAudio', muted ? '声音 静音' : '声音 正常');
-        const speakingText = speaking ? ' · 发言中' : '';
-        setText('avatarStatus', conn === 'connected' ? '数字人 直播中' + speakingText : conn === 'connecting' ? '数字人 连接中' : '数字人 未连接');
-        const bigChip = $('stateBigscreen');
-        if (bigChip) bigChip.className = 'state-chip ' + (bigscreen ? 'is-on' : '');
-        const capChip = $('stateCaptions');
-        if (capChip) capChip.className = 'state-chip ' + (captionsVisible ? 'is-on' : 'is-warn');
-        const audChip = $('stateAudio');
-        if (audChip) audChip.className = 'state-chip ' + (muted ? 'is-off' : 'is-on');
-        const avChip = $('avatarStatus');
-        if (avChip) avChip.className = 'state-chip ' + (conn === 'connected' ? 'is-on' : conn === 'connecting' ? 'is-warn' : 'is-off');
-
-        setText('stagePage', (state && state.stage && state.stage.page) || '—');
-        setText('stageSid', sid || '—');
-        setText('avatarMeta', (conn === 'connected' ? 'connected' : conn) + (speaking ? ' · speaking' : '') + (recording ? ' · rec' : ''));
-        const stage = (state && state.stage) || {};
-        const syncAge = stage.last_seen_age_sec;
-        setText('stageSync', syncAge === undefined || syncAge === null ? '尚未同步' : (fmtAge(syncAge) + ' 前同步'));
-        const frame = stage.frame || {};
-        setText('frameAge', frame.available ? (fmtAge(frame.age_sec) + ' / ' + (frame.width || '?') + '×' + (frame.height || '?')) : '无缩略图');
-
-        const badge = $('previewBadge');
-        let badgeText = '未连接';
-        let badgeClass = 'preview-badge';
-        if (showMissing) {
-            badgeText = '控制面未加载';
-        } else if (!stageOnline()) {
-            badgeText = '舞台离线';
-        } else if (frame.available && Number(frame.age_sec) <= 5) {
-            badgeText = '节目输出 · 在线';
-            badgeClass += ' is-live';
-        } else {
-            badgeText = '等待画面';
-            badgeClass += ' is-warn';
-        }
-        if (badge) badge.className = badgeClass;
-        setText('previewBadgeText', badgeText);
-        setText('previewMode', showMissing ? 'PROGRAM OUTPUT · NO API' : 'PROGRAM OUTPUT · ' + (stageOnline() ? 'LIVE' : 'OFFLINE'));
-
-        const title = showMissing ? 'Show Control Plane 未加载' : !stageOnline() ? '舞台离线' : '等待舞台画面';
-        const body = showMissing
-            ? '后端还没有 /api/show/* 路由。本页保持只读并自动重试，不会回退到旧控制接口。'
-            : !stageOnline()
-                ? '在投屏电脑打开 /index.html 并保持在线；舞台上线后这里会自动出现节目画面。'
-                : '舞台在线，正在等待低延迟缩略图（约 200ms 一张），不会建立第二路 WebRTC。';
-        setText('previewEmptyTitle', title);
-        setText('previewEmptyText', body);
-        const frameImg = $('stageFrame');
-        const emptyBox = $('previewEmpty');
-        if ((showMissing || !stageOnline()) && frameImg && !frameImg.hidden) {
-            frameImg.hidden = true;
-            if (emptyBox) emptyBox.hidden = false;
-        }
-        renderStageHint();
-
-        setText('btnCaptionsToggle', captionsVisible ? '隐藏字幕' : '显示字幕');
-    }
-
-    function renderPlayoutAvailability() {
-        const writable = canWrite();
-        const stage = stageOnline();
-        const avatar = avatarInfo();
-        const recording = !!avatar.recording;
-        const connected = String(avatar.conn || 'idle') === 'connected';
-        const sid = String(avatar.sessionid || '');
-        const display = (state && state.display) || {};
-        const audio = (state && state.audio) || {};
-        const bigscreen = !!display.bigscreen;
-        const muted = !!audio.muted;
-
-        ['btnStageStart', 'btnStageStop', 'btnStageReconnect',
-            'btnRecStart', 'btnRecStop', 'btnBigEnter', 'btnBigExit',
-            'btnCaptionsToggle', 'btnCaptionsClear', 'btnAudioMute', 'btnAudioUnmute'].forEach((id) => {
-            setDisabled(id, !writable || !stage);
-        });
-        setDisabled('btnStageStart', !writable || !stage || connected);
-        setDisabled('btnRecStart', !writable || !stage || !connected || recording);
-        setDisabled('btnRecStop', !writable || !stage || !recording);
-        setDisabled('btnDownload', !sid || recording);
-        setDisabled('btnBigEnter', !writable || !stage || bigscreen);
-        setDisabled('btnBigExit', !writable || !stage || !bigscreen);
-        setDisabled('btnCaptionsToggle', !writable || !stage);
-        setDisabled('btnCaptionsClear', !writable || !stage);
-        setDisabled('btnAudioMute', !writable || !stage || muted);
-        setDisabled('btnAudioUnmute', !writable || !stage || !muted);
-        setDisabled('btnSay', !writable || !stage || !hasStageSession());
-        setDisabled('btnSayInterrupt', !writable || !stage || !hasStageSession());
-        setDisabled('btnAudioUpload', !writable || !stage || !hasStageSession());
-    }
-
-    function renderStageHint() {
-        const hint = $('stageHint');
-        if (!hint) return;
-        let text = '就绪：控制命令会实时下发舞台。';
-        let bad = false;
-        if (showMissing) {
-            text = 'Show Control Plane 未加载：整页只读并自动重试，不会回退到旧控制接口。';
-            bad = true;
-        } else if (!actor) {
-            text = '先填写编导名并获取编辑权；当前只读。';
-        } else if (otherLease()) {
-            text = '只读：编辑权由 ' + (otherLease().actor || '他人') + ' 持有。';
-        } else if (!ownLease()) {
-            text = '只读：点「获取编辑权」后才能下发命令。';
-        } else if (!stageOnline()) {
-            text = '已持有编辑权；舞台离线，播控按钮禁用，节目/预览命令会记为 degraded。';
-        } else if (!hasStageSession()) {
-            text = '舞台在线；数字人画面未连接，播报/录制需先连接画面。';
-        }
-        hint.textContent = text;
-        hint.classList.toggle('is-error', bad);
-    }
-
-    function renderProgramHint() {
-        const hint = $('programHint');
-        if (!hint) return;
-        let text = '先「应用到预览」，确认 PVW 后点 TAKE 上屏；PANIC 会立即切安全画面并静音。';
-        let bad = false;
-        if (showMissing) {
-            text = 'Show Control Plane 未加载：节目/预览只读，页面不会回退到旧控制接口。';
-            bad = true;
-        } else if (!actor) {
-            text = '只读：填写编导名并获取编辑权后可修改预览、TAKE 上屏。';
-        } else if (otherLease()) {
-            text = '只读：编辑权由 ' + (otherLease().actor || '他人') + ' 持有。';
-        } else if (!ownLease()) {
-            text = '只读：获取编辑权后可修改预览、TAKE 上屏。';
-        } else if (formDirty) {
-            text = '预览草稿有未应用修改：TAKE 会先应用草稿，再上屏。';
-            bad = true;
-        } else if (!stageOnline()) {
-            text = '舞台离线：preview/take 仍会推进控制面 revision（degraded），舞台重连后按全量 state 对账。';
-        }
-        hint.textContent = text;
-        hint.classList.toggle('is-error', bad);
-    }
-
-    function renderMeeting() {
-        const meeting = (state && state.meeting) || {};
-        const running = !!meeting.running;
-        const labels = {discussing: '讨论中', closing: '收尾中', idle: '待启动', closed: '已结束'};
-        setText('meetingState', running ? (labels[meeting.state] || ('运行中：' + (meeting.state || ''))) : '未运行');
-        setTone('meetingState', running ? 'ok' : 'muted');
-        setText('meetingItem', meeting.item_title || '—');
-        setText('meetingRemain', meeting.remaining_sec === undefined || meeting.remaining_sec === null ? '—' : fmtRemain(meeting.remaining_sec));
-        setText('meetingControl', showMissing ? '未加载' : running ? '纳入总控' : 'standby');
-        setTone('meetingControl', showMissing ? 'bad' : running ? 'ok' : 'muted');
-        setText('meetingHint', running
-            ? '会议进行中；本页只读展示状态。现场启停仍在投屏电脑的 host.html。'
-            : '听会启停在投屏电脑的 host.html；本页只读展示会议状态。');
-    }
-
-    function renderMonitor() {
-        const toggle = $('monitorToggle');
-        if (toggle) toggle.checked = !!monitor.enabled;
-        setDisabled('monitorToggle', (showMissing || !stageOnline()) && !monitor.enabled);
-        const status = $('monitorStatus');
-        if (status) {
-            let text = '未监听。点击开关授权播放，约 120ms 缓冲。';
-            let cls = 'monitor-status';
-            if (showMissing) {
-                text = 'Show Control Plane 未加载：监听不可用。';
-                cls += ' is-error';
-            } else if (!stageOnline() && !monitor.enabled) {
-                text = '舞台离线；监听不可用。';
-            } else if (monitor.enabled) {
-                if (monitor.ws && monitor.ws.readyState === 1) {
-                    text = '监听中 · 已接收 ' + monitor.chunks + ' 块 · 约 120ms 缓冲';
-                    cls += ' is-on';
-                } else {
-                    text = '监听已开启 · 正在连接…';
-                }
-            }
-            status.textContent = text;
-            status.className = cls;
-        }
-        const level = $('monitorLevel');
-        if (level) {
-            level.style.width = monitor.enabled && (monitor.ws && monitor.ws.readyState === 1) ? '62%' : '0%';
-        }
-    }
-
-    function renderCaptions(items) {
-        const feed = $('captionFeed');
-        if (!feed) return;
-        const listed = (items || []).slice(-40);
-        setText('captionCount', listed.length + ' 条');
-        const sig = JSON.stringify(listed);
-        if (sig === lastCaptionSig) return;
-        lastCaptionSig = sig;
-        if (!listed.length) {
-            feed.innerHTML = '<div class="feed-empty" id="captionEmpty">还没有字幕。舞台收到 TTS 播报或会议转写后，会同步到这里，方便编导核对现场。</div>';
-            return;
-        }
-        feed.innerHTML = listed.map((item) => {
-            const speaker = String(item.speaker || '鲲语');
-            const isUser = speaker === '你' || speaker === 'user' || speaker === 'guest' || speaker === '会场';
-            return '<div class="cap-item">' +
-                '<div class="cap-meta"><span class="cap-speaker' + (isUser ? ' is-user' : '') + '">' + escapeHtml(speaker) + '</span>' +
-                '<span class="cap-time">' + fmtTime(item.t) + '</span></div>' +
-                '<p class="cap-text">' + escapeHtml(item.text) + '</p></div>';
-        }).join('');
-        feed.scrollTop = feed.scrollHeight;
-    }
-
-    function renderAudit() {
-        const tbody = $('auditList');
-        if (!tbody) return;
-        const items = auditItems.slice(0, 20);
-        const sig = JSON.stringify([showMissing, items]);
-        if (sig === lastAuditSig) return;
-        lastAuditSig = sig;
-        if (!items.length) {
-            const empty = showMissing ? 'Show Control Plane 未加载：审计不可用。' : '暂无审计记录。';
-            tbody.innerHTML = '<tr><td colspan="7" class="audit-empty">' + escapeHtml(empty) + '</td></tr>';
-            return;
-        }
-        tbody.innerHTML = items.map((row) => {
-            row = row || {};
-            const resultRaw = row.result !== undefined ? row.result
-                : row.status !== undefined ? row.status
-                    : (row.ok ? 'ok' : '—');
-            const ok = resultRaw === 'ok' || resultRaw === true || resultRaw === 'success' || resultRaw === 0;
-            const resultText = resultRaw === true ? 'ok' : resultRaw === false ? 'error' : String(resultRaw);
-            const cls = ok ? 'ok' : (String(resultRaw).indexOf('deny') >= 0 || String(resultRaw).indexOf('fail') >= 0 || resultRaw === 'error') ? 'bad' : 'warn';
-            const degraded = row.degraded === true || row.degraded === 'true' ? '是' : row.degraded ? escapeHtml(row.degraded) : '—';
-            let effect = row.effect_ms;
-            if ((effect === undefined || effect === null) && row.ack && typeof row.ack === 'object') {
-                effect = row.ack.effect_ms;
-            }
-            const effectText = effect === undefined || effect === null ? '—' : (effect + 'ms');
-            return '<tr data-actor="' + escapeHtml(row.actor || '') + '" data-action="' + escapeHtml(row.action || '') + '" data-result="' + escapeHtml(resultText) + '">' +
-                '<td class="mono">' + fmtTime(row.ts || row.at || row.time) + '</td>' +
-                '<td>' + escapeHtml(row.actor || '—') + '</td>' +
-                '<td class="mono">' + escapeHtml(row.action || '—') + '</td>' +
-                '<td class="mono">' + (row.revision === undefined ? '—' : ('r' + escapeHtml(row.revision))) + '</td>' +
-                '<td><span class="audit-result ' + cls + '">' + escapeHtml(resultText) + '</span></td>' +
-                '<td>' + degraded + '</td>' +
-                '<td class="mono">' + escapeHtml(effectText) + '</td></tr>';
-        }).join('');
-    }
-
-    function renderAll() {
-        renderTop();
-        renderStatusStrip();
-        renderScenes();
-        syncPreviewForm();
-        renderCommandStats();
-        renderLease();
-        renderPlayout();
-        renderPlayoutAvailability();
-        renderScenesAvailability();
-        renderProgramHint();
-        renderMeeting();
-        renderMonitor();
-        renderPreflight();
-        renderAudit();
-        renderBanner();
-        const capState = state && state.captions;
-        renderCaptions((capState && Array.isArray(capState.recent)) ? capState.recent
-            : (state && state.captions_stream) || (state && state.stage && state.stage.captions) || []);
-    }
-
-    function renderBanner() {
-        if (authError) {
-            setBanner('<b>控制令牌无效或缺失。</b> 服务器设置了控制令牌；请在页面地址后加 <code>?token=&lt;令牌&gt;</code> 后刷新。', 'bad');
-            return;
-        }
-        if (showMissing) {
-            setBanner('<b>Show Control Plane 未加载。</b> 当前后端没有 <code>/api/show/*</code> 路由（' + escapeHtml(showMissingReason) + '）。本页保持只读并自动重试，不会回退到旧控制接口；部署新版后端并重启服务后再操作。', 'bad');
-            return;
-        }
-        if (stateError) {
-            setBanner('<b>控制面不可用。</b> ' + escapeHtml(stateError) + '。保留最后一次状态，正在自动重试。', 'bad');
-            return;
-        }
-        if (!actor) {
-            setBanner('只读模式：在右侧填写编导名并获取编辑权后即可操作。', 'info');
-            return;
-        }
-        const other = otherLease();
-        if (other) {
-            setBanner('只读模式：编辑权由 <b>' + escapeHtml(other.actor || '他人') + '</b> 持有（到期 ' + fmtTime(other.expires_at) + '）。', 'warn');
-            return;
-        }
-        if (!ownLease()) {
-            setBanner('只读模式：当前没有编辑权。点右侧「获取编辑权」开始控制；所有写命令会带 revision 与 lease。', 'info');
-            return;
-        }
-        if (!stageOnline()) {
-            setBanner('已持有编辑权，但舞台离线：播控按钮禁用；preview/take 仍会推进 revision（degraded），舞台重连后自动对账。', 'warn');
-            return;
-        }
-        const avatar = avatarInfo();
-        const frame = (state && state.stage && state.stage.frame) || {};
-        if (avatar.stalled || (frame.available && Number(frame.age_sec) > 8)) {
-            setBanner('舞台画面超过 8 秒没有新帧：可能假在线。检查投屏电脑浏览器，必要时点「重新连接」。', 'bad');
-            return;
-        }
-        const pf = preflightView();
-        if (pf.checks.length && pf.status === 'NO-GO') {
-            setBanner('上线预检 <b>NO-GO</b>：' + pf.failing.map((check) => escapeHtml(check.label || check.id || '检查项')).join('、') + '。处理完再上线。', 'bad');
-            return;
-        }
-        setBanner('');
-    }
-
-    // ── 命令 ───────────────────────────────────────────────
-    function enqueue(fn) {
-        const next = commandChain.then(fn, fn);
-        commandChain = next.catch(() => {});
-        return next;
-    }
-
-    function describeAck(ack) {
-        ack = ack || {};
-        if (ack.acked) {
-            return ack.effect_ms === undefined || ack.effect_ms === null ? '舞台已确认' : ('ack ' + ack.effect_ms + 'ms');
-        }
-        if (ack.delivered) return '已送达舞台，等待回执';
-        if (ack.stage_online === false) return '舞台离线';
-        return '已下发控制面';
-    }
-
-    function recordLatency(ack, started) {
-        ack = ack || {};
-        const effect = Number(ack.effect_ms);
-        const elapsed = Math.max(0, Date.now() - started);
-        let ms = Number.isFinite(effect) && effect >= 0 ? Math.round(effect) : elapsed;
-        if (!Number.isFinite(ms) || ms < 0) ms = elapsed;
-        lastCommandMs = ms;
-        cmdSamples.push(ms);
-        if (cmdSamples.length > 50) cmdSamples.shift();
-        renderCommandStats();
-    }
-
-    function handleCommandPayload(payload, action, label, opts, started) {
-        const data = (payload && payload.data) || {};
-        if (data.state) {
-            setState(data.state, 'command');
-        } else if (data.revision !== undefined && state && typeof data.revision === 'number') {
-            state = Object.assign({}, state, {revision: data.revision});
-        }
-        const ack = data.ack || {};
-        if (!opts.leaseAction) recordLatency(ack, started);
-        const duplicate = !!data.duplicate;
-        const degraded = !!data.degraded || ack.stage_online === false;
-
-        if (action === 'lease_acquire') {
-            const leaseObj = data.lease || (data.state && data.state.lease) || null;
-            const id = data.lease_id || (leaseObj && leaseObj.id) || (state && state.lease && state.lease.id) || '';
-            if (id) {
-                leaseId = id;
-                if (!data.state && leaseObj) {
-                    state = Object.assign({}, state || {}, {lease: leaseObj});
-                } else if (!data.state && state && state.lease && state.lease.id === id) {
-                    leaseId = id;
-                }
-            }
-        } else if (action === 'lease_release') {
-            leaseId = '';
-        }
-
-        if (action === 'preview_set') {
-            formDirty = false;
-            lastPreviewSig = '';
-        }
-
-        if (!opts.silent) {
-            let message = label || action;
-            if (duplicate) {
-                message += ' · 幂等重复（前次请求已生效）';
-            } else {
-                const ackText = describeAck(ack);
-                if (ackText) message += ' · ' + ackText;
-                if (degraded) message += ' · degraded，控制面已生效';
-            }
-            showToast(message);
-        }
-        renderAll();
-        refreshAuditSoon();
-        if (!data.state) refreshState();
-    }
-
-    function handleCommandError(err, action) {
-        const code = String(err.code || '');
-        if (err.status === 404 || err.status === 405) {
-            markShowMissing('HTTP ' + err.status);
-            showToast('Show Control Plane 未加载：命令未执行（页面不会回退旧接口）', true);
-            return;
-        }
-        if (code === 'lease_held') {
-            const heldState = extractStateLoose(err.payload);
-            if (heldState) setState(heldState, 'command');
-            const lease = err.payload && err.payload.data && err.payload.data.lease;
-            showToast('编辑权已被 ' + ((lease && lease.actor) || '他人') + ' 持有，未获取成功', true);
-            refreshState();
-            return;
-        }
-        if (err.status === 409 && code && code !== 'conflict') {
-            showToast((err.message || '命令被拒绝') + '（' + code + '）', true);
-            refreshState();
-            return;
-        }
-        if (err.status === 409 || code === 'conflict') {
-            const nextState = extractStateLoose(err.payload);
-            if (nextState) setState(nextState, 'command');
-            else refreshState();
-            const rev = nextState && nextState.revision !== undefined ? nextState.revision : (state && state.revision);
-            showToast('revision 冲突：控制面已更新' + (rev !== undefined ? ('到 r' + rev) : '') + '，已刷新状态，请重试', true);
-            refreshAuditSoon();
-            return;
-        }
-        if (err.status === 403 || code === 'lease_required' || code === 'lease_expired') {
-            leaseId = '';
-            renderAll();
-            showToast('需要有效租约（lease_required）：请重新获取编辑权', true);
-            refreshState();
-            return;
-        }
-        if (err.status === 401) {
-            authError = true;
-            renderBanner();
-            showToast('控制令牌无效或缺失', true);
-            return;
-        }
-        showToast((action === 'lease_acquire' ? '获取编辑权' : '命令') + '失败：' + err.message, true);
-    }
-
-    function runShowCommand(action, args, label, options) {
-        const opts = options || {};
-        return enqueue(async () => {
-            if (showMissing) {
-                showToast('Show Control Plane 未加载：不会执行命令，也不会回退旧接口', true);
-                return null;
-            }
-            if (!opts.leaseAction && !canWrite()) {
-                showToast('只读模式：请先获取编辑权', true);
-                renderAll();
-                return null;
-            }
-            const started = Date.now();
-            const body = {
-                command_id: newCommandId(),
-                actor: actor || 'anonymous',
-                action: action,
-                args: args || {},
-            };
-            if (action !== 'lease_acquire' && leaseId) body.lease_id = leaseId;
-            if (!opts.leaseAction && state && typeof state.revision === 'number') body.expected_revision = state.revision;
-            try {
-                const payload = await api('/api/show/command', {
-                    method: 'POST',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify(body),
-                    timeout: 10000,
-                });
-                handleCommandPayload(payload, action, label, opts, started);
-                return payload;
-            } catch (err) {
-                handleCommandError(err, action);
-                return null;
-            }
-        });
-    }
-
-    function refreshAuditSoon() {
-        clearTimeout(auditSoonTimer);
-        auditSoonTimer = setTimeout(refreshAudit, 350);
-    }
-
-    // ── 状态 / 预检 / 审计轮询 ─────────────────────────────
-    let stateBusy = false;
-
-    async function refreshState() {
-        if (stateBusy) return;
-        stateBusy = true;
-        try {
-            const payload = await api('/api/show/state', {timeout: 6000});
-            const next = payload && payload.data;
-            if (next && typeof next === 'object') {
-                setState(next, 'poll');
-            }
-        } catch (err) {
-            if (err.status === 404 || err.status === 405) {
-                markShowMissing('HTTP ' + err.status);
-            } else if (err.status !== 401) {
-                stateError = err.message;
-                renderBanner();
-            }
-        } finally {
-            stateBusy = false;
-        }
-    }
-
-    async function refreshPreflight() {
-        if (showMissing) return;
-        try {
-            const payload = await api('/api/show/preflight', {timeout: 6000});
-            if (payload && payload.data && typeof payload.data === 'object') {
-                preflight = payload.data;
-                renderPreflight();
-                renderStatusStrip();
-                renderBanner();
-            }
-        } catch (err) {
-            if (err.status === 404 || err.status === 405) {
-                markShowMissing('HTTP ' + err.status);
-            }
-        }
-    }
-
-    async function refreshAudit() {
-        if (showMissing) return;
-        try {
-            const payload = await api('/api/show/audit?limit=20', {timeout: 6000});
-            const data = (payload && payload.data) || {};
-            auditItems = Array.isArray(data.items) ? data.items : [];
-            setText('auditNote', '最近 ' + auditItems.length + ' 条 · ' + fmtClock());
-            renderAudit();
-        } catch (err) {
-            if (err.status === 404 || err.status === 405) {
-                markShowMissing('HTTP ' + err.status);
-            }
-        }
-    }
-
-    // ── 舞台缩略图（低延迟轮询）────────────────────────────
-    function frameTick() {
-        clearTimeout(frameTimer);
-        if (document.visibilityState === 'hidden') {
-            frameTimer = setTimeout(frameTick, 1000);
-            return;
-        }
-        if (frameBusy) {
-            frameTimer = setTimeout(frameTick, 250);
-            return;
-        }
-        const img = $('stageFrame');
-        const empty = $('previewEmpty');
-        if (!img) return;
-        frameBusy = true;
-        const frameStarted = Date.now();
-        const probe = new Image();
-        let finished = false;
-        const done = (ok) => {
-            if (finished) return;
-            finished = true;
-            frameBusy = false;
-            if (ok) {
-                frameMisses = 0;
-                lastFrameAt = Date.now();
-                if (img.getAttribute('src') !== probe.src) img.src = probe.src;
-                img.hidden = false;
-                if (empty) empty.hidden = true;
-            } else {
-                frameMisses += 1;
-                if (!lastFrameAt || Date.now() - lastFrameAt > 1800 || frameMisses >= 2) {
-                    img.hidden = true;
-                    if (empty) empty.hidden = false;
-                    if (empty && !state) {
-                        setText('previewEmptyTitle', showMissing ? 'Show Control Plane 未加载' : '等待控制面');
-                    }
-                }
-            }
-            const elapsed = Date.now() - frameStarted;
-            frameTimer = setTimeout(frameTick, ok ? Math.max(40, 220 - elapsed) : 220);
-        };
-        probe.onload = () => done(true);
-        probe.onerror = () => done(false);
-        setTimeout(() => done(false), 900);
-        probe.src = '/api/show/frame?ts=' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
-    }
-
-    // ── 节目音频监听（PCM → AudioContext）──────────────────
-    function monitorUrl() {
-        const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-        return proto + '//' + location.host + '/api/show/monitor' + (token ? ('?token=' + encodeURIComponent(token)) : '');
-    }
-
-    function startMonitor() {
-        if (showMissing) {
-            showToast('Show Control Plane 未加载：音频监听不可用', true);
-            return false;
-        }
-        if (!stageOnline()) {
-            showToast('舞台离线：先等舞台上线再监听', true);
-            return false;
-        }
-        const AudioCtor = window.AudioContext || window.webkitAudioContext;
-        if (!AudioCtor) {
-            showToast('当前浏览器不支持 AudioContext', true);
-            return false;
-        }
-        try {
-            if (!monitor.ctx || monitor.ctx.state === 'closed') {
-                monitor.ctx = new AudioCtor();
-                monitor.gain = monitor.ctx.createGain();
-                monitor.gain.gain.value = 1;
-                monitor.gain.connect(monitor.ctx.destination);
-            }
-            if (monitor.ctx.state === 'suspended' && monitor.ctx.resume) {
-                monitor.ctx.resume().catch(() => {});
-            }
-        } catch (err) {
-            showToast('无法启动音频监听：' + ((err && err.message) || err), true);
-            return false;
-        }
-        monitor.enabled = true;
-        monitor.chunks = 0;
-        monitor.errors = 0;
-        monitor.nextTime = 0;
-        monitor.retries = 0;
-        openMonitorWs();
-        renderMonitor();
-        return true;
-    }
-
-    function openMonitorWs() {
-        if (!monitor.enabled) return;
-        clearTimeout(monitor.timer);
-        let ws = null;
-        try { ws = new WebSocket(monitorUrl()); } catch (err) {
-            monitor.enabled = false;
-            setMonitorStatus('无法建立监听连接：' + ((err && err.message) || err), true);
-            renderMonitor();
-            return;
-        }
-        monitor.ws = ws;
-        ws.onopen = () => {
-            monitor.retries = 0;
-            setMonitorStatus('监听中 · 等待节目音频', false);
-            renderMonitor();
-        };
-        ws.onmessage = (event) => handleMonitorMessage(event.data);
-        ws.onerror = () => {
-            setMonitorStatus('监听连接异常', true);
-        };
-        ws.onclose = (event) => {
-            if (monitor.ws === ws) monitor.ws = null;
-            if (event && (event.code === 4401 || event.code === 4403)) {
-                monitor.enabled = false;
-                setMonitorStatus('监听被拒绝：控制令牌无效或缺失', true);
-                renderMonitor();
-                return;
-            }
-            if (!monitor.enabled) {
-                renderMonitor();
-                return;
-            }
-            if (monitor.retries < 3) {
-                monitor.retries += 1;
-                setMonitorStatus('监听断开，' + monitor.retries + '/3 次重连中…', false);
-                monitor.timer = setTimeout(openMonitorWs, 1500);
-            } else {
-                setMonitorStatus('监听已断开；关闭开关后可重试', true);
-                monitor.enabled = false;
-                renderMonitor();
-            }
-        };
-    }
-
-    function stopMonitor(reason) {
-        monitor.enabled = false;
-        clearTimeout(monitor.timer);
-        const ws = monitor.ws;
-        monitor.ws = null;
-        if (ws) {
-            try { ws.close(); } catch (e) { /* ignore */ }
-        }
-        if (monitor.ctx && monitor.ctx.state === 'running' && monitor.ctx.suspend) {
-            monitor.ctx.suspend().catch(() => {});
-        }
-        monitor.nextTime = 0;
-        if (reason) setMonitorStatus(reason, false);
-        renderMonitor();
-    }
-
-    function setMonitorStatus(text, isError) {
-        const el = $('monitorStatus');
-        if (!el) return;
-        el.textContent = text;
-        el.className = 'monitor-status' + (isError ? ' is-error' : monitor.enabled ? ' is-on' : '');
-    }
-
-    function handleMonitorMessage(raw) {
-        let payload = null;
-        if (typeof raw === 'string') {
-            const trimmed = raw.trim();
-            if (trimmed.charAt(0) === '{') {
-                try { payload = JSON.parse(trimmed); } catch (e) { payload = null; }
-            }
-        }
-        let pcm = null;
-        if (payload) {
-            if (payload.type === 'error') {
-                monitor.enabled = false;
-                setMonitorStatus('监听错误：' + (payload.message || '服务端拒绝'), true);
-                renderMonitor();
-                return;
-            }
-            if (payload.type === 'audio') {
-                pcm = payload.pcm || (payload.data && payload.data.pcm) || null;
-            } else if (payload.type === 'hello' || payload.type === 'state') {
-                return;
-            } else {
-                pcm = payload.pcm || (payload.data && payload.data.pcm) || null;
-            }
-        } else if (typeof raw === 'string' && raw.length > 40) {
-            pcm = raw;
-        }
-        if (!pcm) return;
-        decodePlayPcm(pcm);
-    }
-
-    function decodePlayPcm(pcmBase64) {
-        if (!monitor.ctx || !monitor.enabled) return;
-        let base64 = String(pcmBase64 || '').trim();
-        if (!base64) return;
-        base64 = base64.replace(/^data:[^,]*,/, '');
-        let binary = '';
-        try { binary = atob(base64); } catch (err) {
-            monitor.errors += 1;
-            return;
-        }
-        if (binary.length < 4) return;
-        const samples = Math.floor(binary.length / 2);
-        const pcmBytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i += 1) pcmBytes[i] = binary.charCodeAt(i);
-        const int16 = new Int16Array(samples);
-        for (let i = 0; i < samples; i += 1) {
-            let value = pcmBytes[i * 2] | (pcmBytes[i * 2 + 1] << 8);
-            if (value >= 0x8000) value -= 0x10000;
-            int16[i] = value;
-        }
-        const ctx = monitor.ctx;
-        let buffer = null;
-        try {
-            buffer = ctx.createBuffer(1, samples, 16000);
-        } catch (err) {
-            monitor.errors += 1;
-            return;
-        }
-        const channel = buffer.getChannelData(0);
-        for (let i = 0; i < samples; i += 1) channel[i] = int16[i] / 32768;
-        const source = ctx.createBufferSource();
-        source.buffer = buffer;
-        if (monitor.gain) source.connect(monitor.gain);
-        else source.connect(ctx.destination);
-        const now = ctx.currentTime;
-        if (monitor.nextTime < now + 0.04 || monitor.nextTime > now + 0.6) {
-            monitor.nextTime = now + 0.12;
-        }
-        try {
-            source.start(monitor.nextTime);
-        } catch (err) {
-            monitor.errors += 1;
-            monitor.nextTime = now + 0.12;
-            return;
-        }
-        monitor.nextTime += buffer.duration;
-        monitor.chunks += 1;
-        if (monitor.chunks % 20 === 0) {
-            setMonitorStatus('监听中 · 已接收 ' + monitor.chunks + ' 块 · 约 120ms 缓冲', false);
-        }
-    }
-
-    // ── 预览表单 / 节目操作 ────────────────────────────────
-    function collectPreview() {
-        const select = $('previewSceneSelect');
-        const scene = select ? select.value : 'avatar_live';
-        return {scene: scene, data: formDataOf(scene)};
-    }
-
-    function validatePreview(args) {
-        const data = args.data || {};
-        if (args.scene === 'qa_card' && !String(data.question || '').trim()) {
-            showToast('问题卡需要填写观众问题', true);
-            return false;
-        }
-        if (args.scene === 'lower_third' && !String(data.name || '').trim()) {
-            showToast('嘉宾名牌需要填写姓名', true);
-            return false;
-        }
-        if ((args.scene === 'holding' || args.scene === 'emergency_line')
-            && !String(data.title || '').trim() && !String(data.text || '').trim()) {
-            showToast('待机/应急画面至少填写标题或正文', true);
-            return false;
-        }
-        return true;
-    }
-
-    async function previewSet(label) {
-        const args = collectPreview();
-        if (!validatePreview(args)) return false;
-        const payload = await runShowCommand('preview_set', args, label || '预览已更新');
-        if (payload) {
-            formDirty = false;
-            updateFormHint();
-            return true;
-        }
-        return false;
-    }
-
-    async function takeNow() {
-        if (!canWrite()) {
-            showToast('只读模式：请先获取编辑权', true);
-            return;
-        }
-        const draft = collectPreview();
-        if (formDirty) {
-            if (!validatePreview(draft)) return;
-            const currentPreview = (state && state.preview) || {};
-            const same = currentPreview.scene === draft.scene
-                && JSON.stringify(currentPreview.data || {}) === JSON.stringify(draft.data);
-            if (!same) {
-                const previewPayload = await runShowCommand('preview_set', draft, '预览已应用');
-                if (!previewPayload) return;
-            } else {
-                formDirty = false;
-                updateFormHint();
-                renderProgramHint();
-            }
-        }
-        await runShowCommand('take', {}, 'TAKE 已上屏');
-    }
-
-    function armPanic() {
-        if (!canWrite()) {
-            showToast('只读模式：请先获取编辑权', true);
-            return;
-        }
-        const btn = $('btnPanic');
-        if (Date.now() < panicArmedUntil) {
-            panicArmedUntil = 0;
-            clearTimeout(panicTimer);
-            if (btn) {
-                btn.classList.remove('is-armed');
-                btn.textContent = 'PANIC · 一键安全';
-            }
-            setText('panicHint', '');
-            runShowCommand('panic', {title: '技术暂停', text: '现场设备调整中，请稍候'}, 'PANIC 已执行');
-            return;
-        }
-        panicArmedUntil = Date.now() + 5000;
-        if (btn) {
-            btn.classList.add('is-armed');
-            btn.textContent = '再点一次确认 PANIC';
-        }
-        setText('panicHint', '5 秒内再点一次确认：切安全画面、静音、隐藏字幕');
-        clearTimeout(panicTimer);
-        panicTimer = setTimeout(() => {
-            panicArmedUntil = 0;
-            if (btn) {
-                btn.classList.remove('is-armed');
-                btn.textContent = 'PANIC · 一键安全';
-            }
-            setText('panicHint', '');
-        }, 5000);
-    }
-
-    // ── 播报 / 音频 ────────────────────────────────────────
-    async function sendSay() {
-        if (showMissing || !ownLease()) {
-            showToast(showMissing ? 'Show Control Plane 未加载' : '只读模式：请先获取编辑权', true);
-            return;
-        }
-        if (!stageOnline()) {
-            showToast('舞台离线：播报不可发送', true);
-            return;
-        }
-        const text = String(($('sayText') && $('sayText').value) || '').trim();
-        if (!text) {
-            showToast('先写一句要让数字人说的话', true);
-            return;
-        }
-        const type = ($('sayType') && $('sayType').value) || 'echo';
-        const interrupt = !!($('sayInterrupt') && $('sayInterrupt').checked);
-        const payload = await runShowCommand('say_text', {text: text, type: type, interrupt: interrupt}, interrupt ? '已打断并发送' : '播报已发送');
-        if (payload) $('sayText').value = '';
-    }
-
-    async function interruptSay() {
-        if (!canWrite()) {
-            showToast('只读模式：请先获取编辑权', true);
-            return;
-        }
-        await runShowCommand('interrupt', {}, '已打断当前播报');
-    }
-
-    async function uploadAudio() {
-        if (showMissing || !canWrite()) {
-            showToast(showMissing ? 'Show Control Plane 未加载' : '只读模式：请先获取编辑权', true);
-            return;
-        }
-        if (!stageOnline() || !hasStageSession()) {
-            showToast('舞台未在线或数字人未连接：无法播放音频', true);
-            return;
-        }
-        const input = $('audioFile');
-        const file = input && input.files && input.files[0];
-        if (!file) {
-            showToast('先选择一个音频文件', true);
-            return;
-        }
-        const button = $('btnAudioUpload');
-        if (button) button.disabled = true;
-        setText('sayHint', '正在上传音频…');
-        const started = Date.now();
-        const result = await enqueue(async () => {
-            const form = new FormData();
-            form.append('file', file, file.name || 'audio');
-            form.append('command_id', newCommandId());
-            form.append('actor', actor);
-            form.append('lease_id', leaseId);
-            if (state && typeof state.revision === 'number') form.append('expected_revision', String(state.revision));
-            const headers = {
-                'X-Show-Actor': actor,
-                'X-Show-Lease': leaseId,
-                'X-Show-Revision': String(state && state.revision !== undefined ? state.revision : 0),
-                'X-Show-Command-Id': form.get('command_id'),
-            };
-            try {
-                const payload = await api('/api/show/audio', {method: 'POST', body: form, headers: headers, timeout: 60000});
-                handleCommandPayload(payload, 'say_audio', '音频已发送', {}, started);
-                if (input) input.value = '';
-                setText('sayHint', '音频已传给舞台数字人，正在播放。');
-                return payload;
-            } catch (err) {
-                handleCommandError(err, 'say_audio');
-                setText('sayHint', '上传失败：' + (err.message || '未知错误'));
-                return null;
-            } finally {
-                renderAll();
-            }
-        });
-        setDisabled('btnAudioUpload', !canWrite() || !stageOnline() || !hasStageSession());
-        return result;
-    }
-
-    // ── 语音输入（本机麦克风 → /api/tts/transcribe）────────
-    function voiceStatus(text, isError) {
-        const el = $('voiceStatus');
-        if (!el) return;
-        el.textContent = text;
-        el.classList.toggle('is-error', !!isError);
-    }
-
-    function stopVoiceTracks() {
-        if (voice && voice.stream) {
-            voice.stream.getTracks().forEach((track) => track.stop());
-        }
-        voice = null;
-    }
-
-    async function startVoice() {
-        if (voice) return stopVoice();
-        if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-            voiceStatus('麦克风只在 https 或 127.0.0.1 页面可用，请用 https 访问本页。', true);
-            return;
-        }
-        if (typeof MediaRecorder === 'undefined') {
-            voiceStatus('当前浏览器不支持录音，请用 Chrome / Edge。', true);
-            return;
-        }
-        try {
-            const stream = await navigator.mediaDevices.getUserMedia({audio: {
-                channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true,
-            }});
-            const chunks = [];
-            const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-                ? 'audio/webm;codecs=opus'
-                : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '');
-            const recorder = mime ? new MediaRecorder(stream, {mimeType: mime}) : new MediaRecorder(stream);
-            voice = {stream, recorder, chunks, startedAt: Date.now()};
-            recorder.ondataavailable = (event) => {
-                if (event.data && event.data.size) chunks.push(event.data);
-            };
-            recorder.onstop = () => uploadVoice();
-            recorder.start();
-            const btn = $('btnVoice');
-            if (btn) btn.classList.add('is-recording');
-            setText('btnVoiceLabel', '结束并识别');
-            voiceStatus('正在收音…再点一下结束');
-            clearTimeout(voice.timer);
-            voice.timer = setTimeout(() => { if (voice) stopVoice(); }, 60000);
-        } catch (e) {
-            const name = (e && e.name) || '';
-            voiceStatus(name === 'NotAllowedError' ? '麦克风权限被拒，请允许后重试。' : ('打开麦克风失败：' + ((e && e.message) || name)), true);
-        }
-    }
-
-    function stopVoice() {
-        if (!voice || !voice.recorder) return;
-        const rec = voice.recorder;
-        if (voice.timer) clearTimeout(voice.timer);
-        try { rec.stop(); } catch (e) { /* ignore */ }
-        const btn = $('btnVoice');
-        if (btn) btn.classList.remove('is-recording');
-        setText('btnVoiceLabel', '语音输入');
-        voiceStatus('正在识别…');
-    }
-
-    async function uploadVoice() {
-        const rec = voice;
-        if (!rec) return;
-        const chunks = rec.chunks || [];
-        stopVoiceTracks();
-        if (!chunks.length) {
-            voiceStatus('没有录到声音，再点一次试试。', true);
-            return;
-        }
-        const blob = new Blob(chunks, {type: rec.recorder.mimeType || 'audio/webm'});
-        const form = new FormData();
-        form.append('file', blob, 'voice.webm');
-        try {
-            const payload = await api('/api/tts/transcribe', {method: 'POST', body: form, timeout: 30000});
-            const text = String((payload.data && payload.data.text) || '').trim();
-            if (!text) {
-                voiceStatus('没有识别出文字，再说一次。', true);
-                return;
-            }
-            if ($('sayText')) $('sayText').value = text;
-            voiceStatus('已识别：' + text.slice(0, 80) + (text.length > 80 ? '…' : ''));
-            if ($('voiceAutoSend') && $('voiceAutoSend').checked) sendSay();
-        } catch (e) {
-            voiceStatus('识别失败：' + e.message, true);
-        }
-    }
-
-    async function toggleVoice() {
-        if (voice) stopVoice();
-        else await startVoice();
-    }
-
-    // ── 租约操作 ───────────────────────────────────────────
-    async function acquireLease() {
-        actor = String(($('leaseActor') && $('leaseActor').value) || '').trim();
-        if (!actor) {
-            showToast('先填写编导名（例如 director-01）', true);
-            if ($('leaseActor')) $('leaseActor').focus();
-            return;
-        }
-        try { localStorage.setItem(ACTOR_KEY, actor); } catch (e) { /* ignore */ }
-        const payload = await runShowCommand('lease_acquire', {ttl_sec: LEASE_TTL_SEC}, '已获取编辑权', {leaseAction: true});
-        if (payload) {
-            const data = payload.data || {};
-            const id = data.lease_id || (state && state.lease && state.lease.id) || '';
-            if (id) {
-                leaseId = id;
-                showToast('编辑权已生效，8 秒自动续约');
-                renderAll();
-            }
-        }
-    }
-
-    function renewLease(silent) {
-        if (!canWrite()) return;
-        runShowCommand('lease_renew', {}, silent ? '' : '租约已续约', {leaseAction: true, silent: !!silent});
-    }
-
-    async function releaseLease() {
-        if (!ownLease()) {
-            showToast('当前没有可释放的编辑权', true);
-            return;
-        }
-        await runShowCommand('lease_release', {}, '已释放编辑权', {leaseAction: true});
-        leaseId = '';
-        renderAll();
-    }
-
-    function releaseOnUnload() {
-        if (!leaseId || !actor || showMissing) return;
-        const body = {
-            command_id: newCommandId(),
-            actor: actor,
-            action: 'lease_release',
-            lease_id: leaseId,
-        };
-        const headers = {'Content-Type': 'application/json'};
-        if (token) headers['X-Control-Token'] = token;
-        try {
-            fetch('/api/show/command', {
-                method: 'POST',
-                headers: headers,
-                body: JSON.stringify(body),
-                keepalive: true,
-            }).catch(() => {});
-        } catch (e) { /* ignore */ }
-    }
-
-    // ── 绑定 ────────────────────────────────────────────────
-    function bind() {
-        const click = (id, fn) => {
-            const el = $(id);
-            if (el) el.addEventListener('click', fn);
-        };
-
-        click('btnLeaseAcquire', acquireLease);
-        click('btnLeaseRenew', () => renewLease(false));
-        click('btnLeaseRelease', releaseLease);
-
-        click('btnPreviewSet', () => previewSet('预览已更新'));
-        click('btnTake', takeNow);
-        click('btnPanic', armPanic);
-        click('btnRecover', () => runShowCommand('recover', {}, '已恢复直播'));
-        click('btnRollback', () => runShowCommand('rollback', {}, '已回退上一节目'));
-
-        click('btnStageStart', () => runShowCommand('avatar_start', {}, '数字人连接'));
-        click('btnStageStop', () => runShowCommand('avatar_stop', {}, '数字人断开'));
-        click('btnStageReconnect', () => runShowCommand('avatar_reconnect', {}, '数字人重连'));
-        click('btnRecStart', () => runShowCommand('record_start', {}, '开始录制'));
-        click('btnRecStop', () => runShowCommand('record_stop', {}, '停止录制'));
-        click('btnDownload', () => {
-            const sid = avatarInfo().sessionid;
-            if (!sid) return showToast('当前没有可下载的录像会话', true);
-            window.open('/record/' + encodeURIComponent(String(sid)), '_blank');
-        });
-        click('btnBigEnter', () => runShowCommand('display_set', {bigscreen: true}, '已进入大屏'));
-        click('btnBigExit', () => runShowCommand('display_set', {bigscreen: false}, '已退出大屏'));
-        click('btnCaptionsToggle', () => {
-            const captions = (state && state.captions) || {};
-            const visible = captions.visible === false;
-            const mode = visible ? ((captions.mode && captions.mode !== 'off') ? captions.mode : 'all') : 'off';
-            runShowCommand('captions_set', {visible: visible, mode: mode}, visible ? '字幕已显示' : '字幕已隐藏');
-        });
-        click('btnCaptionsClear', () => runShowCommand('captions_clear', {}, '已清空舞台字幕'));
-        click('btnAudioMute', () => runShowCommand('audio_set', {muted: true}, '已静音'));
-        click('btnAudioUnmute', () => runShowCommand('audio_set', {muted: false}, '已恢复声音'));
-
-        click('btnSay', sendSay);
-        click('btnSayInterrupt', interruptSay);
-        click('btnAudioUpload', uploadAudio);
-        click('btnVoice', toggleVoice);
-
-        document.querySelectorAll('#presetList .preset-chip').forEach((chip) => {
-            chip.addEventListener('click', () => {
-                if ($('sayText')) $('sayText').value = chip.textContent.trim();
-                if ($('sayType')) $('sayType').value = 'chat';
-            });
-        });
-
-        const say = $('sayText');
-        if (say) {
-            say.addEventListener('keydown', (event) => {
-                if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-                    event.preventDefault();
-                    sendSay();
-                }
-            });
-        }
-
-        const actorInput = $('leaseActor');
-        if (actorInput) {
-            actorInput.value = actor;
-            actorInput.addEventListener('input', () => {
-                actor = String(actorInput.value || '').trim();
-                if (actor) {
-                    try { localStorage.setItem(ACTOR_KEY, actor); } catch (e) { /* ignore */ }
-                } else {
-                    try { localStorage.removeItem(ACTOR_KEY); } catch (e) { /* ignore */ }
-                }
-                renderAll();
-            });
-            actorInput.addEventListener('keydown', (event) => {
-                if (event.key === 'Enter') {
-                    event.preventDefault();
-                    acquireLease();
-                }
-            });
-        }
-
-        const select = $('previewSceneSelect');
-        if (select) {
-            select.addEventListener('change', () => {
-                const scene = select.value;
-                const def = SCENES[scene] || SCENES.avatar_live;
-                setFormValues({});
-                renderFieldVisibility(scene);
-                formDirty = true;
-                updateFormHint();
-                renderProgramHint();
-            });
-        }
-        ['pvTitle', 'pvText', 'pvQuestion', 'pvAsker', 'pvName', 'pvNote'].forEach((id) => {
-            const el = $(id);
-            if (el) {
-                el.addEventListener('input', () => {
-                    formDirty = true;
-                    updateFormHint();
-                    renderProgramHint();
-                });
-            }
-        });
-
-        const monitorToggle = $('monitorToggle');
-        if (monitorToggle) {
-            monitorToggle.addEventListener('change', () => {
-                if (monitorToggle.checked) {
-                    if (!startMonitor()) monitorToggle.checked = false;
-                } else {
-                    stopMonitor('监听已关闭');
-                }
-            });
-        }
-
-        window.addEventListener('pagehide', releaseOnUnload);
-    }
-
-    // ── 轮询循环 ───────────────────────────────────────────
-    function clockTick() {
-        setText('clock', fmtClock());
-        const own = ownLease();
-        if (own) {
-            const remain = Math.max(0, Math.floor((Number(own.expires_at) - serverNow()) / 1000));
-            setText('leaseStatusText', '编辑权有效 · 剩余 ' + remain + 's');
-        } else if (state && state.lease && state.lease.id) {
-            const active = leaseActive();
-            if (active) {
-                const remain = Math.max(0, Math.floor((Number(active.expires_at) - serverNow()) / 1000));
-                setText('leaseStatusText', '只读 · ' + (active.actor || '他人') + ' 持有编辑权 · 剩余 ' + remain + 's');
-            }
-        }
-    }
-
-    function startLoops() {
-        setText('clock', fmtClock());
-        bind();
-        refreshState();
-        refreshPreflight();
-        refreshAudit();
-        frameTick();
-
-        setInterval(clockTick, 1000);
-        setInterval(() => {
-            if (document.visibilityState === 'hidden') return;
-            refreshState();
-        }, 1500);
-        setInterval(() => {
-            if (document.visibilityState === 'hidden') return;
-            refreshPreflight();
-            if (!showMissing) refreshAudit();
-        }, 5000);
-        setInterval(() => {
-            if (document.visibilityState === 'hidden') return;
-            if (canWrite()) renewLease(true);
-        }, 8000);
-    }
-
-    startLoops();
-
-    window.addEventListener('unhandledrejection', (event) => {
-        const err = event && event.reason;
-        if (err && err.message) {
-            // 保持页面稳定：轮询失败已在各自 catch 中处理，这里只防止控制台未处理拒绝。
-            event.preventDefault();
-        }
-    });
-})();
-</script>
+<script src="/assets/console.js?v=20261207-ui2"></script>
 </body>
 </html>

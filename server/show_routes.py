@@ -207,30 +207,47 @@ class StageBridge:
         self.pending.clear()
 
     # ─── 监看 ──────────────────────────────────────────────────────
-    async def add_monitor(self, ws: web.WebSocketResponse) -> None:
-        self.monitors.add(ws)
-        changed = self.state.set_monitor_active(True)
-        if changed:
-            await self.push_state()
+    async def _reconcile_monitors(self) -> None:
+        """Prune dead subscribers and publish the first/last monitor transition.
 
-    async def remove_monitor(self, ws: web.WebSocketResponse) -> None:
-        self.monitors.discard(ws)
+        monitor_active/monitor_seq are independent of the program revision: a
+        state push here must be applied by the stage even when revision is
+        unchanged (the stage applies monitor_seq separately).
+        """
+        for ws in list(self.monitors):
+            if ws.closed:
+                self.monitors.discard(ws)
         changed = self.state.set_monitor_active(bool(self.monitors))
         if changed:
             await self.push_state()
+
+    async def add_monitor(self, ws: web.WebSocketResponse) -> None:
+        self.monitors.add(ws)
+        await self._reconcile_monitors()
+
+    async def remove_monitor(self, ws: web.WebSocketResponse) -> None:
+        self.monitors.discard(ws)
+        await self._reconcile_monitors()
 
     async def broadcast_audio(self, data: Any) -> None:
         if not self.monitors or not isinstance(data, dict):
             return
         payload = {"type": "audio", "data": data}
+        removed = False
         for ws in list(self.monitors):
             if ws.closed:
                 self.monitors.discard(ws)
+                removed = True
                 continue
             try:
                 await ws.send_json(payload)
             except Exception:  # noqa: BLE001
                 self.monitors.discard(ws)
+                removed = True
+        # A failed/closed final subscriber must turn the tap off even before
+        # the route's cleanup runs.
+        if removed and not self.monitors:
+            await self._reconcile_monitors()
 
 
 SHOW_STAGE = web.AppKey("show_stage", StageBridge)
@@ -275,6 +292,9 @@ def _make_effect_executor(request: web.Request):
                 avatar.flush_talk()
             datainfo: Dict[str, Any] = {"kind": "manual"}
             if kind == "echo":
+                # 整段 echo 的 text 就是操作者原稿，可以进入舞台资料层；
+                # chat 会被 LLM 拆成多个 TTS 片段，片段文本不能当完整原稿。
+                datainfo["_display_full"] = True
                 avatar.put_msg_txt(text, datainfo)
             else:
                 llm = app.get("llm_response")
@@ -482,8 +502,10 @@ async def show_monitor(request: web.Request) -> web.WebSocketResponse:
     bridge: StageBridge = request.app[SHOW_STAGE]
     ws = web.WebSocketResponse(heartbeat=20)
     await ws.prepare(request)
-    await bridge.add_monitor(ws)
     try:
+        # Registration is inside try/finally so cancellation during the first
+        # state push cannot leave a phantom monitor behind.
+        await bridge.add_monitor(ws)
         async for _msg in ws:
             pass
     except (asyncio.CancelledError, ConnectionResetError):

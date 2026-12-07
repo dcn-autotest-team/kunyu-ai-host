@@ -27,6 +27,7 @@ import resampy
 import requests
 from typing import Iterator
 
+from tts import voice_switch
 from utils.logger import logger
 from utils import trace
 from . import status as tts_status
@@ -322,7 +323,18 @@ class OmniTTS(BaseTTS):
         if tts_status.last_error() is None:
             tts_status.mark_error("主语音与兜底全部失败，未播出音频")
 
+    def _voice_switch_reason(self) -> str:
+        from tts import status as tts_status
+        return "8002 OmniTTS 不可用：%s" % (tts_status.last_error() or "无音频")
+
     def _use_fallback(self, msg: tuple[str, dict]):
+        # 换音色必须由操作者确认：这一层（omnitts -> kuntai）是真正的降级边界，
+        # 一旦放行，主持人的声音就换人了。kuntai 内部那层闸只覆盖它自己的主音色。
+        if not voice_switch.get_gate().allow(self._voice_switch_reason()):
+            from tts import status as tts_status
+            logger.warning("[TTS] voice switch not allowed; sentence dropped (omni -> fallback blocked)")
+            tts_status.mark_error("主音色不可用，按当前策略保持原音色，本句未播")
+            return
         try:
             if self.fallback is None:
                 from .kuntai import KuntaiTTS

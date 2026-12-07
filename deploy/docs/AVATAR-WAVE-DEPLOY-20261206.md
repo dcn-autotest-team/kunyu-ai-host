@@ -1,3 +1,5 @@
+> **2026-12-07 15:22 UTC 更新**：生产已从 `wave_stage_man` v4 切到 `tpl_meeting_room_man`（T16）；本文保留为 wave 系列的部署/回滚历史，回滚到 v4 的路径仍有效。见 `DIGITAL-HUMAN-TEMPLATES-20261207.md` §6.1。
+
 # Production avatar switch — wave_stage_man（2026-12-06）
 
 > 记录生产默认形象从 `a36` 切到 `wave_stage_man` 的实际变更、验证和回滚。
@@ -6,13 +8,13 @@
 ## 1. 变更
 
 - 新形象包：`/root/musetalk-poc/code/data/avatars/wave_stage_man`
-  - **v3 生产版：286 帧、1920×1080、11.4 秒照片级待机**
-  - 来自用户提供的 `01-host_photo_idle_15s_1080p.mp4` 前 0–285 帧；25fps、闭嘴、双手放下、固定机位
+  - **v4 生产版：456 帧、1920×1080、18.2 秒照片级动作循环**
+  - 来自用户提供的 `01-host_actions_photo.mp4` 全片；25fps、闭嘴、动作自然
   - 全身舞台构图，左右「神州数码 / KUNTAI 神州鲲泰」logo 完整
-  - 脸检测 bbox **121–123 × 150–153 px**；虽然比 v2 插画脸小，但源是照片级，
-    实际观感/嘴部细节明显优于插画 v2
-  - 源帧：`/root/kunyu-app/data/avatar_src/wave_stage_man_v3_idle_frames`
+  - 脸检测 bbox 约 **117–124 × 124–162 px**；源是照片级，实际观感清楚
+  - 源帧：`/root/kunyu-app/data/avatar_src/wave_stage_man_v4_idle_frames`
   - 旧版备份：
+    - v3 照片级全身 1080p：`/root/kunyu-backups/avatar-wave-v3-20261207-062136/wave_stage_man`
     - v2 插画 1080p：`/root/kunyu-backups/avatar-wave-v2-20261206-102407/wave_stage_man`
     - 123 帧无缝往返包：`/root/kunyu-backups/avatar-wave-boomerang2-20261206-064250/wave_stage_man`
     - 21 帧自然包：`/root/kunyu-backups/avatar-wave-neutral21-20261206-023801/wave_stage_man`
@@ -36,7 +38,7 @@
 ## 2. 验证（2026-12-06 01:45–01:48 UTC）
 
 ```text
-18830 /health -> {"avatar_id":"wave_stage_man","frames":286,"load_sec":8.62,...}
+18830 /health -> {"avatar_id":"wave_stage_man","frames":456,"load_sec":10.65,...}
 8010 /api/host/status -> running=false, tts_error=null, render_error=null
 8010 /api/avatar -> wave_stage_man renderable=true, a36 renderable=false
 ```
@@ -53,8 +55,10 @@
   - v2：用户提供的 1080p 待机素材，脸约 180×240，286 帧/11.4s；
     3.2s 音频渲染 2.35s；隔离 app 8023 实测 1920×1080、25fps 正常，
     Chat LLM 问答链路无错误。
-  - v3（当前生产）：照片级全身舞台 1080p，286 帧/11.4s；左右 logo 完整；
+  - v3：照片级全身舞台 1080p，286 帧/11.4s；左右 logo 完整；
     隔离 app 8024 与生产 host.html 均实测 1920×1080/25fps、画面正常。
+  - v4（当前生产）：照片级全身动作视频 1080p，456 帧/18.2s；
+    含自然动作/挥手，左右 logo 完整；生产 host.html 实测 1920×1080/25fps 正常。
 - 隔离测试实例 8021/18931 已停止，卡 7 已释放。
 
 ## 3. 已知缺口

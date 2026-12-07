@@ -9,11 +9,15 @@ import asyncio
 import os
 import json
 import re
+import subprocess
+import time
 import uuid
 import shutil
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
+import aiohttp
 from aiohttp import web
 
 from server import admin_db
@@ -417,6 +421,204 @@ async def get_avatar_thumbnail(request):
 
 # ─── 路由注册 ──────────────────────────────────────────────────────────────
 
+# ─── 模板在线切换 ────────────────────────────────────────────────────────
+# 18830 渲染服务一次只加载一个 MuseTalk 形象；切换需要重启 musetalk-render。
+# 这里只允许“无会议”时操作，并在失败时自动回滚配置和渲染服务。
+
+_SWITCH_LOCK = asyncio.Lock()
+_APP_ROOT = Path(__file__).resolve().parents[1]
+_MUSETALK_AVATARS = Path("/root/musetalk-poc/code/data/avatars")
+_CONFIG_PATH = _APP_ROOT / "config.yaml"
+_APP_UNIT = Path("/etc/systemd/system/kunyu-app.service")
+_RENDER_DROPIN = Path("/etc/systemd/system/musetalk-render.service.d/avatar.conf")
+_BACKUP_ROOT = Path("/root/kunyu-backups")
+_RENDER_SERVICE = "musetalk-render"
+
+
+def _avatar_frames(avatar_id: str) -> int:
+    try:
+        info = json.loads((_MUSETALK_AVATARS / avatar_id / "avatar_info.json").read_text(encoding="utf-8"))
+        count = int(info.get("frame_count") or 0)
+        if count:
+            return count
+    except Exception:
+        pass
+    try:
+        return len(list((_MUSETALK_AVATARS / avatar_id / "full_imgs").glob("*.jpg")))
+    except Exception:
+        return 0
+
+
+def _ensure_avatar_link(avatar_id: str) -> None:
+    target = _MUSETALK_AVATARS / avatar_id
+    if not target.is_dir():
+        raise ValueError(f"模板包不存在: {avatar_id}")
+    link = _APP_ROOT / "data" / "avatars" / avatar_id
+    if link.is_symlink():
+        if link.resolve() != target.resolve():
+            link.unlink()
+            link.symlink_to(target)
+    elif link.exists():
+        if not link.is_dir():
+            raise ValueError(f"形象路径不是目录: {link}")
+    else:
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(target)
+
+
+def _systemctl(*args: str) -> None:
+    result = subprocess.run(["systemctl", *args], capture_output=True, text=True, timeout=60)
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"systemctl {' '.join(args)} failed: {(result.stderr or result.stdout).strip()[:240]}"
+        )
+
+
+async def _render_health(render_url: str):
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=3)) as session:
+        async with session.get(render_url.rstrip("/") + "/health") as resp:
+            return await resp.json(content_type=None)
+
+
+async def _wait_render(render_url: str, avatar_id: str, frames: int, timeout: float = 50.0):
+    deadline = time.monotonic() + timeout
+    last = None
+    while time.monotonic() < deadline:
+        try:
+            data = await _render_health(render_url)
+            last = data
+            if (data.get("avatar_id") == avatar_id
+                    and (not frames or int(data.get("frames") or 0) == frames)):
+                return data
+        except Exception:
+            pass
+        await asyncio.sleep(1.0)
+    return last
+
+
+async def activate_avatar(request):
+    """POST /api/avatar/activate {avatar_id} —— 无会议时切换模板并重启渲染。"""
+    if _SWITCH_LOCK.locked():
+        return json_error("另一个模板切换正在进行，请稍候", status=409)
+    async with _SWITCH_LOCK:
+        try:
+            params = await request.json()
+        except Exception:
+            return json_error("invalid JSON", status=400)
+        if not isinstance(params, dict):
+            return json_error("expected a JSON object", status=400)
+        avatar_id = str(params.get("avatar_id") or "").strip()
+        if not avatar_id:
+            return json_error("avatar_id is required", status=400)
+        try:
+            avatar_directory(_APP_ROOT / "data" / "avatars", avatar_id)
+        except ValueError:
+            return json_error("invalid avatar_id", status=400)
+        if not (avatar_id == "wave_stage_man" or avatar_id.startswith("tpl_")):
+            return json_error("只允许切换模板库形象或 wave_stage_man", status=400)
+
+        app_opt = request.app.get("opt")
+        if not app_opt or getattr(app_opt, "model", "") != "remote_m150":
+            return json_error("当前服务不是 remote_m150，不能在线切换", status=400)
+
+        try:
+            from host.runner import runner
+            status = await asyncio.to_thread(runner.status)
+        except Exception:
+            logger.exception("[AVATAR-SWITCH] 无法读取会议状态")
+            return json_error("无法确认会议状态，已拒绝切换", status=503)
+        brain = status.get("brain") or {}
+        state = brain.get("state")
+        if status.get("running") or state not in (None, "idle", "closed"):
+            return json_error(f"会议进行中（state={state}），结束后再切换", status=409)
+
+        old = str(getattr(app_opt, "avatar_id", "") or "")
+        if not old:
+            return json_error("当前形象未知，已拒绝切换", status=500)
+        if avatar_id == old:
+            return json_ok(data={"avatar_id": avatar_id, "changed": False,
+                                 "frames": _avatar_frames(avatar_id)})
+        try:
+            _ensure_avatar_link(avatar_id)
+        except ValueError as exc:
+            return json_error(str(exc), status=400)
+
+        frames = _avatar_frames(avatar_id)
+        if not frames:
+            return json_error(f"模板包没有可用帧: {avatar_id}", status=400)
+
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+        backup_dir = _BACKUP_ROOT / f"avatar-switch-{stamp}"
+        if backup_dir.exists():
+            backup_dir = _BACKUP_ROOT / f"avatar-switch-{stamp}-{int(time.time() * 1000) % 1000}"
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            old_cfg = _CONFIG_PATH.read_bytes()
+            old_unit = _APP_UNIT.read_bytes()
+            old_dropin = _RENDER_DROPIN.read_bytes()
+        except Exception as exc:
+            return json_error(f"读取当前配置失败: {exc}", status=500)
+        for path, data in ((_CONFIG_PATH, old_cfg), (_APP_UNIT, old_unit), (_RENDER_DROPIN, old_dropin)):
+            (backup_dir / path.name).write_bytes(data)
+        (backup_dir / "switch.json").write_text(
+            json.dumps({"from": old, "to": avatar_id, "frames": frames,
+                        "created_at": datetime.now(timezone.utc).isoformat()},
+                       ensure_ascii=False, indent=2), encoding="utf-8")
+
+        render_url = str(getattr(app_opt, "render_url", "http://127.0.0.1:18830"))
+        old_frames = _avatar_frames(old)
+        try:
+            new_cfg, n_cfg = re.subn(
+                rb"(?m)^avatar_id:\s*([^\r\n#]+)",
+                b"avatar_id: " + avatar_id.encode("utf-8"), old_cfg,
+            )
+            if n_cfg != 1:
+                raise RuntimeError("config.yaml 未找到唯一的 avatar_id")
+            new_unit, n_unit = re.subn(
+                rb"--avatar_id\s+([^\s]+)",
+                b"--avatar_id " + avatar_id.encode("utf-8"), old_unit,
+            )
+            if n_unit < 1:
+                raise RuntimeError("kunyu-app.service 未找到 --avatar_id")
+            _CONFIG_PATH.write_bytes(new_cfg)
+            _APP_UNIT.write_bytes(new_unit)
+            _RENDER_DROPIN.write_bytes(
+                ("[Service]\nEnvironment=MUSETALK_AVATAR_ID=%s\n" % avatar_id).encode("utf-8")
+            )
+            await asyncio.to_thread(_systemctl, "daemon-reload")
+            await asyncio.to_thread(_systemctl, "restart", _RENDER_SERVICE)
+            health = await _wait_render(render_url, avatar_id, frames, timeout=50.0)
+            if not health:
+                raise RuntimeError(f"渲染服务未在 50s 内加载 {avatar_id}（期望 {frames} 帧）")
+        except Exception as exc:
+            logger.exception("[AVATAR-SWITCH] %s -> %s 失败，回滚", old, avatar_id)
+            rolled_back = False
+            try:
+                _CONFIG_PATH.write_bytes(old_cfg)
+                _APP_UNIT.write_bytes(old_unit)
+                _RENDER_DROPIN.write_bytes(old_dropin)
+                await asyncio.to_thread(_systemctl, "daemon-reload")
+                await asyncio.to_thread(_systemctl, "restart", _RENDER_SERVICE)
+                rolled_back = await _wait_render(render_url, old, old_frames, timeout=50.0) is not None
+            except Exception:
+                logger.exception("[AVATAR-SWITCH] 回滚失败")
+            return json_error(
+                f"切换失败（{exc}）；{'已回滚到 ' + old if rolled_back else '回滚未确认，请人工检查'}",
+                status=500,
+            )
+
+        app_opt.avatar_id = avatar_id
+        logger.info("[AVATAR-SWITCH] %s -> %s ok frames=%s load_sec=%s",
+                    old, avatar_id, frames, health.get("load_sec"))
+        return json_ok(data={
+            "avatar_id": avatar_id,
+            "changed": True,
+            "previous": old,
+            "frames": frames,
+            "load_sec": health.get("load_sec"),
+            "backup_dir": str(backup_dir),
+        })
+
 def _mark_stale_avatars_failed():
     """把上次进程遗留的 pending/running 记录标记为 failed。
 
@@ -452,6 +654,7 @@ def setup_avatar_routes(app):
 
     # 形象管理
     app.router.add_get("/api/avatar", list_avatars)
+    app.router.add_post("/api/avatar/activate", activate_avatar)
     app.router.add_post("/api/avatar", create_avatar)
     app.router.add_put("/api/avatar/{avatar_id}", update_avatar)
     app.router.add_delete("/api/avatar/{avatar_id}", delete_avatar)

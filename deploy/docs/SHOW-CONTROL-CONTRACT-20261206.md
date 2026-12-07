@@ -44,12 +44,18 @@
     "page": "index.html",
     "last_seen_age_sec": 0.4,
     "frame": {"available": true, "ts": 1796550000000, "age_sec": 0.3, "width": 480, "height": 270},
-    "monitor_active": false
+    "monitor_active": false,
+    "monitor_seq": 0
   },
   "lease": {"id": "…", "actor": "director-01", "expires_at": 1796550015000, "heartbeat_at": 1796550000000},
   "preflight": {"status": "GO", "checks": [{"id": "stage", "label": "舞台页在线", "ok": true, "critical": true, "detail": "…"}]}
 }
 ```
+
+`stage.monitor_active` 的开关由 `stage.monitor_seq` 独立排序，不依赖节目 `revision`：
+第一个监看者接入、最后一个离开（或最后一条监看连接发送失败）时 seq +1，并向舞台推送与
+当前 revision 相同的 state；舞台比较 seq 应用开关，避免同 revision 的节目状态去重把
+监听开关吞掉。服务端重启后 seq 从 0 重新开始，舞台在收到新的 hello 时重置本地基线。
 
 场景（program/preview）：
 - `avatar_live`：正常工作画面
@@ -76,7 +82,8 @@
 
 - `command_id` 必填，≤64 chars；同 id 第二次请求返回首次结果，`duplicate=true`，不重新执行。
 - `expected_revision` 必填（lease 动作除外）；不等于当前 revision 返回 HTTP 409 `code=conflict`，附当前 state。
-- 非 `lease_acquire` 动作必须带有效 `lease_id`，否则 HTTP 403 `code=lease_required`。
+- 除 `lease_acquire` 和 `lease_takeover` 外，命令必须带有效 `lease_id`，否则 HTTP 403 `code=lease_required`。
+- `lease_takeover` 要求 `args.expected_lease_id` 为非空字符串，缺失返回 HTTP 400 `code=invalid`。租约已变更或过期时返回 HTTP 409 `code=lease_changed`，附 `data.state`。
 - 成功返回：
 
 ```json
@@ -97,6 +104,7 @@
 | action | args | 说明 |
 | --- | --- | --- |
 | `lease_acquire` | `ttl_sec?` | 获取/续租；无租约或过期时成功；返回 `lease_id` |
+| `lease_takeover` | `expected_lease_id,ttl_sec?` | ID 匹配当前有效租约时签发新租约，返回 `lease_id` 与原持有人 `previous_actor`，沿用当前 program 和 revision |
 | `lease_renew` | — | 续租；租约失效 403 |
 | `lease_release` | — | 主动释放 |
 | `preview_set` | `scene,data` | 只改 preview |
@@ -104,7 +112,7 @@
 | `program_set` | `scene,data` | 直接改 program；要求 `confirm=true` 若非安全场景 |
 | `rollback` | — | 回到 prev 栈上一个 program |
 | `panic` | `title?,text?` | 原子：program=holding+安全文案，audio.muted=true，captions.visible=false |
-| `recover` | — | program=avatar_live，audio.muted=false，captions.visible=true |
+| `recover` | — | program=avatar_live，audio.muted=false，captions.visible=true，字幕模式 `off` 恢复为 `all`，保留 `host_only` |
 | `captions_set` | `visible,mode` | mode: `all/host_only/off` |
 | `audio_set` | `muted` | — |
 | `display_set` | `bigscreen` | 大屏覆盖层 |

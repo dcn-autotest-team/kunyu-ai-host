@@ -301,6 +301,11 @@
             50% { box-shadow: 0 0 0 5px rgba(215, 0, 27, .16); opacity: 1; }
         }
 
+        .sr-only {
+            position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+            overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+        }
+
         /* ── 大屏模式（仅 fullscreen 时显示）────────────── */
         #stage:fullscreen {
             max-width: none; width: 100vw; height: 100vh;
@@ -1084,8 +1089,14 @@
 </style>
     <link rel="stylesheet" href="/assets/minutes-doc.css">
     <link rel="stylesheet" href="/assets/theme.css">
+    <link rel="stylesheet" href="/assets/stage-sidebar.css?v=20261207m">
 </head>
 <body>
+<div id="ttsVoiceSwitchBar" role="status" aria-live="polite" style="display:none;position:sticky;top:0;z-index:99;background:#fdf6ec;border-bottom:1px solid #f0e2c8;color:#37352f;padding:10px 16px;font:14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;align-items:center;gap:12px;flex-wrap:wrap">
+    <span id="ttsVoiceSwitchText" style="flex:1 1 260px">主音色不可用，是否改用备用音色继续播报？</span>
+    <button id="ttsVoiceSwitchYes" type="button" style="background:#2eaadc;color:#fff;border:0;border-radius:6px;padding:6px 12px;font-size:14px;cursor:pointer">换备用音色</button>
+    <button id="ttsVoiceSwitchNo" type="button" style="background:#efedea;color:#37352f;border:1px solid #e9e7e4;border-radius:6px;padding:6px 12px;font-size:14px;cursor:pointer">保持原音色</button>
+</div>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
     <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
     <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></symbol>
@@ -1220,6 +1231,31 @@
                             <div class="caption-partial" id="captionPartial" aria-hidden="true"></div>
                         </div>
                     </div>
+                    <aside class="host-sidebar" id="hostStageSidebar" role="region"
+                           aria-label="屏幕资料：表格与图表原文" hidden>
+                        <div class="ss-head">
+                            <div class="ss-head-copy">
+                                <span class="ss-eyebrow">Screen material</span>
+                                <div class="ss-title-row">
+                                    <span class="ss-title">屏幕资料</span>
+                                    <span class="ss-kind" data-ss-kind>资料</span>
+                                </div>
+                            </div>
+                            <div class="ss-head-tools">
+                                <span class="ss-auto" title="自动同步最新资料"
+                                      aria-label="自动同步最新资料"><i aria-hidden="true"></i>自动</span>
+                                <button type="button" class="ss-close" onclick="closeHostStageSidebar()"
+                                        aria-label="关闭屏幕资料">×</button>
+                            </div>
+                        </div>
+                        <div class="ss-body" data-ss-body tabindex="0" aria-label="屏幕资料内容，可滚动"></div>
+                        <button type="button" class="ss-scroll-hint" data-ss-scroll-hint hidden>
+                            滚动查看完整资料 <span aria-hidden="true">↓</span>
+                        </button>
+                        <div class="ss-cites" data-ss-cites hidden></div>
+                    </aside>
+                    <div class="sr-only" id="hostSidebarAnnounce"
+                         aria-live="polite" aria-atomic="true"></div>
                     <div class="stage-overlay">
                         <div class="stage-top">
                             <img src="/assets/kutai-logo-white.png" alt="神州鲲泰 KUTAI">
@@ -1509,6 +1545,8 @@
 </div>
 
 <script src="/assets/js/caption-text.js?v=20261205"></script>
+<script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
+<script src="/assets/js/stage-sidebar.js?v=20261207m"></script>
 <script src="/assets/js/voiceprint.js?v=20261205"></script>
 <script src="/assets/minutes-doc.js"></script>
 <script>
@@ -4405,6 +4443,121 @@ if (document.getElementById('transcript')) {
     });
 }
 
+let _hostSidebarSig = '';
+let _hostSidebarDismissed = '';
+let _hostSidebarMeeting = '';
+let _hostSidebarHideTimer = null;
+let _hostSidebarStaleTimer = null;
+const HOST_SIDEBAR_HIDE_MS = 220;
+const HOST_SIDEBAR_STALE_MS = 8000;
+
+function markHostSidebarStale() {
+    const root = document.getElementById('hostStageSidebar');
+    if (!root || root.hidden) return;
+    if (_hostSidebarStaleTimer) return;
+    // 单次状态接口抖动不应把正在展示的资料撤掉；持续失联才收起。
+    _hostSidebarStaleTimer = setTimeout(() => {
+        _hostSidebarStaleTimer = null;
+        hideHostSidebar(false);
+    }, HOST_SIDEBAR_STALE_MS);
+}
+
+function clearHostSidebarStale() {
+    if (!_hostSidebarStaleTimer) return;
+    clearTimeout(_hostSidebarStaleTimer);
+    _hostSidebarStaleTimer = null;
+}
+
+function hostSidebarReducedMotion() {
+    return !!(window.matchMedia
+        && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+
+function revealHostSidebar(root) {
+    if (!root) return;
+    if (_hostSidebarHideTimer) {
+        clearTimeout(_hostSidebarHideTimer);
+        _hostSidebarHideTimer = null;
+    }
+    if (root.hidden) {
+        root.hidden = false;
+        root.classList.remove('is-visible');
+        void root.offsetWidth;
+    }
+    requestAnimationFrame(() => {
+        if (!root.hidden && !_hostSidebarHideTimer) root.classList.add('is-visible');
+    });
+}
+
+function hideHostSidebar(clear) {
+    const root = document.getElementById('hostStageSidebar');
+    const stage = document.getElementById('stage');
+    clearHostSidebarStale();
+    if (!root) return;
+    root.classList.remove('is-visible');
+    if (_hostSidebarHideTimer) clearTimeout(_hostSidebarHideTimer);
+    const delay = hostSidebarReducedMotion() ? 0 : HOST_SIDEBAR_HIDE_MS;
+    _hostSidebarHideTimer = setTimeout(() => {
+        root.hidden = true;
+        if (clear) {
+            const body = root.querySelector('[data-ss-body]');
+            const cites = root.querySelector('[data-ss-cites]');
+            if (body) body.replaceChildren();
+            if (cites) { cites.replaceChildren(); cites.hidden = true; }
+        }
+        if (stage) stage.classList.remove('has-sidebar');
+        _hostSidebarHideTimer = null;
+    }, delay);
+}
+
+function closeHostStageSidebar() {
+    // 记住用户关掉的是哪一条；同一句的 start/end 重复事件不再弹回。
+    _hostSidebarDismissed = _hostSidebarSig;
+    hideHostSidebar(false);
+}
+
+function renderHostStageSidebar(brain) {
+    const root = document.getElementById('hostStageSidebar');
+    const stage = document.getElementById('stage');
+    if (!root || !stage || !window.KunyuStageSidebar) return;
+    if (!brain) {
+        markHostSidebarStale();
+        return;
+    }
+    clearHostSidebarStale();
+    const meetingKey = String((brain && (brain.meeting_key || brain.meeting_id)) || '');
+    if (meetingKey && meetingKey !== _hostSidebarMeeting) {
+        _hostSidebarMeeting = meetingKey;
+        _hostSidebarSig = '';
+        _hostSidebarDismissed = '';
+    }
+    if (!brain || brain.state === 'closed') {
+        hideHostSidebar(false);
+        return;
+    }
+    const pick = window.KunyuStageSidebar.pickLatestAnswer(brain.host_log || []);
+    const sig = pick ? ('host|' + pick.sig) : 'host|none';
+    // 内容未变且面板仍可见：保留当前状态。面板已因失联/关闭而收起时，
+    // 继续走下面的 dismissed/structured 判断，恢复后同一份资料才能重新出现。
+    if (sig === _hostSidebarSig && !root.hidden) return;
+    _hostSidebarSig = sig;
+    if (!pick || !pick.structured || sig === _hostSidebarDismissed) {
+        hideHostSidebar(false);
+        return;
+    }
+    const blocks = window.KunyuStageSidebar.parseBlocks(pick.text);
+    if (!blocks.length) {
+        hideHostSidebar(false);
+        return;
+    }
+    const kind = window.KunyuStageSidebar.kindLabel(blocks);
+    window.KunyuStageSidebar.renderInto(root, blocks, kind, pick.entry.citations || []);
+    revealHostSidebar(root);
+    stage.classList.add('has-sidebar');
+    const announce = document.getElementById('hostSidebarAnnounce');
+    if (announce) announce.textContent = '屏幕资料已更新：' + kind;
+}
+
 function renderStatus(data) {
     const brain = data.brain;
     lastStatusData = data || {};
@@ -4412,6 +4565,7 @@ function renderStatus(data) {
     renderAbnormalBanner(data);
     lastBrain = brain || null;
     renderStageOverlay(data);
+    renderHostStageSidebar(brain);
     updateAiState(brain, data);
     const adjustBtn = document.getElementById('btnAgendaAdjust');
     if (adjustBtn) {
@@ -5045,6 +5199,47 @@ async function reportWebrtcStats() {
 
 setInterval(reportWebrtcStats, 5000);
 
+let ttsSwitchSubmitting = false;
+
+// 换音色确认条：主音色不可用时要由操作者决定是否换声，不再静默切换。
+function renderTtsVoiceSwitch(info) {
+    const bar = document.getElementById('ttsVoiceSwitchBar');
+    if (!bar) return;
+    if (!info || !info.pending) { bar.style.display = 'none'; return; }
+    const text = document.getElementById('ttsVoiceSwitchText');
+    if (text) {
+        const reason = info.reason || '主音色不可用';
+        const left = Math.max(0, Math.round((info.wait_seconds || 0) - (info.waited_s || 0)));
+        text.textContent = `当前音色不可用（${reason}）。改用备用音色继续播报？`
+            + (left ? ` ${left} 秒内未选择将按默认策略处理。` : '');
+    }
+    bar.style.display = 'flex';
+}
+
+async function decideTtsVoiceSwitch(approve) {
+    if (ttsSwitchSubmitting) return;
+    ttsSwitchSubmitting = true;
+    try {
+        const r = await fetch('/api/host/tts-voice-switch', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ approve: !!approve }),
+        });
+        if (!r.ok && r.status !== 409) showError('换音色确认失败');
+        refreshStatus();
+    } catch (e) {
+        showError('换音色确认失败：' + (e.message || '网络错误'));
+    } finally {
+        ttsSwitchSubmitting = false;
+    }
+}
+
+(function bindTtsVoiceSwitch() {
+    const yes = document.getElementById('ttsVoiceSwitchYes');
+    const no = document.getElementById('ttsVoiceSwitchNo');
+    if (yes) yes.addEventListener('click', () => decideTtsVoiceSwitch(true));
+    if (no) no.addEventListener('click', () => decideTtsVoiceSwitch(false));
+})();
+
 async function refreshStatus() {
     try {
         const resp = await fetch('/api/host/status', { cache: 'no-store' });
@@ -5054,6 +5249,7 @@ async function refreshStatus() {
         if (payload.capture === 'browser' && wasAttachedToMeeting() && !browserCapture) payload.running = false;
         trackLive(payload);
         renderStatus(payload);
+        renderTtsVoiceSwitch(payload.tts_voice_switch);
         if (window.hostBaseline) window.hostBaseline.observe(payload);
     } catch (e) {
         renderStatus({});

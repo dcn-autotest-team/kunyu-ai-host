@@ -2,9 +2,11 @@
 """Measured performance baseline for the Kunyu 150 stack.
 
 Covers every model/service used by the live host flow:
-  ASR   SenseVoice int8   POST http://127.0.0.1:18800/asr
-  TTS   Qwen3-TTS 1.7B    POST http://127.0.0.1:8002/v1/audio/speech (stream)
-  LLM   qwen35b           POST http://127.0.0.1:18010/v1/chat/completions (stream)
+  ASR   qwen3-asr (8001, 主用) / SenseVoice int8 (18800, 降级链首)
+                          POST http://127.0.0.1:8001/v1/... 或 18800/asr
+  TTS   vllm-omni         POST http://127.0.0.1:8002/v1/audio/speech (stream)
+  LLM   qwen4-35b         POST http://127.0.0.1:18010/v1/chat/completions (stream)
+                          （18010 为在用后端，只绑回环；环境变量名沿用 MAGPIE_BASE_URL）
   Render MuseTalk         POST http://127.0.0.1:18830/render
   E2E   real WebRTC run   tests/tools/run_host_scenario.py
 
@@ -602,7 +604,7 @@ LLM_CASES = [
 
 def llm_stream(question: str, max_tokens: int, cfg: dict) -> dict:
     body = {
-        "model": cfg.get("llm_model") or "qwen35b",
+        "model": cfg.get("llm_model") or "qwen4-35b",
         "messages": [
             {"role": "system", "content": LLM_SYSTEM},
             {"role": "user", "content": f"会议记录：\n{LLM_CONTEXT}\n\n问题：{question}"},
@@ -1120,7 +1122,7 @@ def build_summary(env: dict, results: dict) -> str:
     llm = results.get("llm") or {}
     lagg = llm.get("aggregate") or {}
     if lagg:
-        lines += ["## LLM（qwen35b，18010）", "",
+        lines += ["## LLM（qwen4-35b，18010）", "",
                   "| 指标 | 值 |", "|---|---|",
                   f"| 首 token p50 | {s(lagg['ttft_s'].get('p50', 0))} |",
                   f"| 整段回答 p50 | {s(lagg['total_s'].get('p50', 0))} |",

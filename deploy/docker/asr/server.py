@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 import numpy as np
 import sherpa_onnx
 import soundfile as sf
-from fastapi import FastAPI, File, UploadFile, Query
+from fastapi import FastAPI, File, UploadFile, Query, HTTPException
 from fastapi.responses import JSONResponse
 
 MODEL = os.environ.get(
@@ -60,6 +60,27 @@ def _decode(y: np.ndarray, sr: int):
     return s.result.text
 
 
+def _load_audio(raw: bytes):
+    """Decode an upload or raise ValueError; both routes share this boundary."""
+    if not raw:
+        raise ValueError("empty audio file")
+    try:
+        y, sr = sf.read(io.BytesIO(raw), dtype="float32")
+    except Exception:
+        try:
+            with wave.open(io.BytesIO(raw)) as w:
+                sr = w.getframerate()
+                y = (np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
+                     .astype(np.float32) / 32768.0)
+        except Exception as exc:  # noqa: BLE001
+            raise ValueError("audio cannot be decoded") from exc
+    if y.ndim > 1:
+        y = y.mean(axis=1)
+    if not sr or sr <= 0 or y.size == 0:
+        raise ValueError("audio is empty")
+    return y, sr
+
+
 @app.get("/healthz")
 def healthz():
     return {"ok": True, "model": "sensevoice-small-int8", "device": "cpu",
@@ -70,14 +91,9 @@ def healthz():
 async def asr(file: UploadFile = File(...), warm: bool = Query(False), lang: str = Query("")):
     raw = await file.read()
     try:
-        y, sr = sf.read(io.BytesIO(raw), dtype="float32")
-    except Exception:
-        # 退化路径：按 wav 解析
-        with wave.open(io.BytesIO(raw)) as w:
-            sr = w.getframerate()
-            y = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
-    if y.ndim > 1:
-        y = y.mean(axis=1)
+        y, sr = _load_audio(raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     use_lang = (lang or LANG_DEFAULT).strip()
     if use_lang != _rec_lang[0]:
@@ -104,9 +120,12 @@ async def asr(file: UploadFile = File(...), warm: bool = Query(False), lang: str
 async def asr_chunked(file: UploadFile = File(...), chunk_sec: float = Query(2.0)):
     """把长音频按 chunk_sec 切开逐段识别，模拟"边说边识别"的增量延迟"""
     raw = await file.read()
-    y, sr = sf.read(io.BytesIO(raw), dtype="float32")
-    if y.ndim > 1:
-        y = y.mean(axis=1)
+    try:
+        y, sr = _load_audio(raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not (chunk_sec > 0) or chunk_sec != chunk_sec or chunk_sec == float("inf"):
+        raise HTTPException(status_code=400, detail="chunk_sec must be a positive finite number")
     total = round(len(y) / sr, 3)
 
     n = int(sr * chunk_sec)

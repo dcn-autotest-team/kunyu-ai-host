@@ -16,11 +16,9 @@
 
 ## 1.1 主题与视觉
 
-编导台加载 `/assets/theme.css`，和 `index.html` / `host.html` 共用 `kunyu_theme`（默认深色，可切浅色）：
-深色背景 `#08090C`、玻璃卡片、`--kt-*` 输入框/按钮/边框、红色顶线与 `#D7001B` 主色；
-浅色为白底卡片。页面加载 `theme.js` 后自动注入主题切换按钮，并随主题切换 logo 明暗版本。
-编导台自有 class（状态条、播报/播控按钮、预检、审计、Program/Preview 面板）已按 `--kt-*` token 对齐，
-不再使用固定的白色卡片/浅色输入框。
+编导台加载 `/assets/theme.css` 与页面专属 `/assets/console.css`，和 `index.html` / `host.html` 共用 `kunyu_theme`（默认深色，可切浅色）。
+2026-12-07 起主题切换收进顶栏「设置」对话框，顶栏只保留舞台状态/预检/时钟/设置等日常入口；深/浅色均使用编导台自有 `--desk-*`/token。
+详细布局与交互见 `CONSOLE-REDESIGN-20261207.md`。
 
 ## 2. 控制面
 
@@ -34,7 +32,8 @@
 - `GET /api/show/monitor?token=`：节目 PCM 监看通道
 
 场景：`avatar_live`、`holding`、`emergency_line`、`blackout`、`qa_card`、`lower_third`。
-动作：`lease_acquire/renew/release`、`preview_set`、`take`、`program_set`、`rollback`、`panic`、`recover`、`captions_set`、`audio_set`、`display_set`、`avatar_start/stop/reconnect`、`record_start/stop`、`captions_clear`、`say_text`、`interrupt`。
+动作：`lease_acquire/takeover/renew/release`、`preview_set`、`take`、`program_set`、`rollback`、`panic`、`recover`、`captions_set`、`audio_set`、`display_set`、`avatar_start/stop/reconnect`、`record_start/stop`、`captions_clear`、`say_text`、`interrupt`。
+`lease_takeover` 需要 `args.expected_lease_id`，只在该租约仍是当前有效租约时换发新租约；`recover` 会把 `captions.mode=off` 恢复为 `all`，保留 `host_only`。
 
 状态持久化：`meeting_host/show/state.json`（`SHOW_STATE_PATH` 可覆盖）；重启恢复 revision/program/prev/preview/audio/captions/display/avatar.desired；租约重启后清空，需重新获取。
 
