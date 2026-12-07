@@ -969,7 +969,12 @@ def check_console_static_contract(report: Report) -> None:
     if not CONSOLE_HTML.exists():
         report.fail("console static contract", "web/console.html missing")
         return
-    text = CONSOLE_HTML.read_text(encoding="utf-8", errors="replace")
+    console_js = ROOT / "web" / "assets" / "console.js"
+    if not console_js.exists():
+        report.fail("console static contract", "web/assets/console.js missing")
+        return
+    text = (CONSOLE_HTML.read_text(encoding="utf-8", errors="replace")
+            + console_js.read_text(encoding="utf-8", errors="replace"))
     wired = ("/api/show/state" in text) or ("/api/show/command" in text)
     metrics = {
         "show_wired": wired,
@@ -1477,6 +1482,9 @@ def run_browser_e2e(report: Report, server: IsolatedServer, client: ShowClient) 
             console_wired = False
             if CONSOLE_HTML.exists():
                 console_text = CONSOLE_HTML.read_text(encoding="utf-8", errors="replace")
+                console_js_path = ROOT / "web" / "assets" / "console.js"
+                if console_js_path.exists():
+                    console_text += console_js_path.read_text(encoding="utf-8", errors="replace")
                 console_wired = ("/api/show/state" in console_text) or ("/api/show/command" in console_text)
             if console_wired:
                 console_page = context.new_page()
@@ -2428,6 +2436,8 @@ def _environment() -> Dict[str, Any]:
         ("server/show_routes.py", SHOW_ROUTES),
         ("web/assets/js/show-agent.js", SHOW_AGENT),
         ("web/console.html", CONSOLE_HTML),
+        ("web/assets/console.js", ROOT / "web" / "assets" / "console.js"),
+        ("web/assets/console.css", ROOT / "web" / "assets" / "console.css"),
         ("web/index.html", INDEX_HTML),
         ("tests/test_show_state.py", ROOT / "tests" / "test_show_state.py"),
         ("tests/test_show_routes.py", ROOT / "tests" / "test_show_routes.py"),

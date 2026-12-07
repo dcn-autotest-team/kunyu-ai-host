@@ -81,7 +81,7 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
                                     now_ms=now_ms)
             self.assertEqual(caught.exception.status, expect_error[0])
             self.assertEqual(caught.exception.code, expect_error[1])
-            return None
+            return caught.exception
         return await state.execute(payload, deliver=deliver, executor=executor,
                                    now_ms=now_ms)
 
@@ -107,6 +107,29 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(snap["lease"])
         self.assertFalse(snap["stage"]["online"])
         self.assertEqual(snap["preflight"]["status"], "NO-GO")
+
+    async def test_monitor_seq_is_independent_of_revision(self):
+        snap = self.state.snapshot(now_ms=10_000)
+        self.assertFalse(snap["stage"]["monitor_active"])
+        self.assertEqual(snap["stage"]["monitor_seq"], 0)
+        self.assertEqual(snap["revision"], 0)
+
+        self.assertTrue(self.state.set_monitor_active(True, now_ms=10_010))
+        snap = self.state.snapshot(now_ms=10_010)
+        self.assertTrue(snap["stage"]["monitor_active"])
+        self.assertEqual(snap["stage"]["monitor_seq"], 1)
+        self.assertEqual(snap["revision"], 0)  # 监听不改变节目 revision
+
+        # second monitor joins: no transition, no new seq
+        self.assertFalse(self.state.set_monitor_active(True, now_ms=10_020))
+        self.assertEqual(self.state.snapshot(now_ms=10_020)["stage"]["monitor_seq"], 1)
+
+        # last monitor leaves: publish off with a newer sequence
+        self.assertTrue(self.state.set_monitor_active(False, now_ms=10_030))
+        snap = self.state.snapshot(now_ms=10_030)
+        self.assertFalse(snap["stage"]["monitor_active"])
+        self.assertEqual(snap["stage"]["monitor_seq"], 2)
+        self.assertEqual(snap["revision"], 0)
 
     async def test_lease_required_acquire_renew_release(self):
         await self._cmd("preview_set", {"scene": "qa_card", "data": {}},
@@ -147,8 +170,60 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
                         now_ms=2_100, expect_error=(403, "lease_required"))
         self.assertIsNone(self.state.active_lease(now_ms=2_100))
         self.assertEqual(self.state.snapshot(now_ms=2_100)["lease"]["id"], lease)
+        error = await self._cmd("lease_takeover", {"expected_lease_id": lease},
+                                now_ms=2_100, expect_error=(409, "lease_changed"))
+        self.assertEqual(error.data["state"], self.state.snapshot(now_ms=2_100))
         lease2 = await self._acquire(ttl=5, now_ms=2_200)
         self.assertNotEqual(lease, lease2)
+
+    async def test_lease_takeover_handoff(self):
+        old_lease = await self._acquire(actor="director", now_ms=10_000)
+        before = await self._cmd("program_set", {"scene": "holding", "data": {"title": "待机"}},
+                                 lease=old_lease, revision=0, now_ms=10_100)
+        result = await self._cmd("lease_takeover", {"expected_lease_id": old_lease, "ttl_sec": 25},
+                                 actor="relief", now_ms=11_000)
+        new_lease = result["lease_id"]
+        self.assertNotEqual(new_lease, old_lease)
+        self.assertEqual(result["state"]["lease"], {
+            "id": new_lease, "actor": "relief", "expires_at": 36_000, "heartbeat_at": 11_000,
+        })
+        self.assertEqual(result["revision"], before["revision"])
+        self.assertEqual(result["state"]["program"], before["state"]["program"])
+        self.assertEqual(result["previous_actor"], "director")
+        audit = self.state.audit_items(limit=1)[0]
+        self.assertEqual((audit["action"], audit["status"]), ("lease_takeover", "ok"))
+        self.assertEqual((audit["actor"], audit["previous_actor"]), ("relief", "director"))
+
+        for action, args, revision in (
+            ("audio_set", {"muted": True}, before["revision"]),
+            ("lease_renew", {}, None),
+            ("lease_release", {}, None),
+        ):
+            with self.subTest(action=action):
+                await self._cmd(action, args, lease=old_lease, revision=revision,
+                                now_ms=12_000, expect_error=(403, "lease_required"))
+        accepted = await self._cmd("audio_set", {"muted": True}, lease=new_lease,
+                                   revision=before["revision"], now_ms=12_000)
+        self.assertTrue(accepted["state"]["audio"]["muted"])
+
+    async def test_lease_takeover_rejects_stale_confirmation_after_same_name_handoff(self):
+        lease = await self._acquire(now_ms=10_000)
+        args = {"expected_lease_id": lease}
+        handoff = await self._cmd("lease_takeover", args, now_ms=11_000)
+        current = handoff["state"]["lease"]
+        self.assertNotEqual(current["id"], lease)
+        self.assertEqual(current["actor"], "director")
+        self.assertEqual(current["expires_at"], 26_000)
+
+        error = await self._cmd("lease_takeover", args, actor="other",
+                                now_ms=12_000, expect_error=(409, "lease_changed"))
+        self.assertEqual(error.data["state"]["lease"], current)
+        self.assertEqual(self.state.active_lease(now_ms=12_000), current)
+
+    async def test_lease_takeover_requires_expected_lease_id(self):
+        lease = await self._acquire()
+        await self._cmd("lease_takeover", lease=lease, expect_error=(400, "invalid"))
+        self.assertEqual(self.state.active_lease()["id"], lease)
 
     # ─── revision / 幂等 ───────────────────────────────────────────
     async def test_idempotency_returns_first_result(self):
@@ -259,10 +334,11 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
                         lease=lease, revision=0)
         await self._cmd("take", lease=lease, revision=1)
         await self._cmd("display_set", {"bigscreen": True}, lease=lease, revision=2)
+        await self._cmd("captions_set", {"mode": "off"}, lease=lease, revision=3)
         before = self.state.snapshot()
         panic = await self._cmd("panic", {"title": "技术调整", "text": "请稍候"},
-                                lease=lease, revision=3)
-        self.assertEqual(panic["revision"], 4)
+                                lease=lease, revision=4)
+        self.assertEqual(panic["revision"], 5)
         self.assertEqual(panic["state"]["program"]["scene"], "holding")
         self.assertEqual(panic["state"]["program"]["data"]["title"], "技术调整")
         self.assertEqual(panic["state"]["program"]["data"]["text"], "请稍候")
@@ -272,13 +348,20 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(panic["state"]["display"]["bigscreen"])
         self.assertEqual(panic["state"]["avatar"]["desired"], "disconnected")
 
-        recover = await self._cmd("recover", lease=lease, revision=4)
+        recover = await self._cmd("recover", lease=lease, revision=5)
         self.assertEqual(recover["state"]["program"]["scene"], "avatar_live")
         self.assertFalse(recover["state"]["audio"]["muted"])
         self.assertTrue(recover["state"]["captions"]["visible"])
-        self.assertEqual(recover["revision"], 5)
+        self.assertEqual(recover["state"]["captions"]["mode"], "all")
+        self.assertEqual(recover["revision"], 6)
         self.assertGreaterEqual(len(recover["state"]["program"]["prev"]),
                                 len(before["program"]["prev"]))
+
+        await self._cmd("captions_set", {"visible": False, "mode": "host_only"},
+                        lease=lease, revision=6)
+        host_only = await self._cmd("recover", lease=lease, revision=7)
+        self.assertTrue(host_only["state"]["captions"]["visible"])
+        self.assertEqual(host_only["state"]["captions"]["mode"], "host_only")
 
     async def test_panic_default_copy(self):
         lease = await self._acquire()

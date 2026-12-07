@@ -14,7 +14,7 @@
 (function () {
     'use strict';
 
-    const VERSION = '1.0.0';
+    const VERSION = '1.0.1';
     if (window.ShowAgent && window.ShowAgent.__showAgent === true) return;
 
     const LS_TOKEN = 'kunyu_control_token_v1';
@@ -51,6 +51,7 @@
         captionHideTimer: null,
 
         monitorActive: false,
+        lastMonitorSeq: null,
         audioMuted: false,
         displayBigscreen: false,
 
@@ -764,6 +765,39 @@
         }
     }
 
+    // stage.monitor_seq is independent of the program revision.  The first
+    // monitor connecting and the last one leaving do not change revision, so
+    // the normal snapshot dedupe must not swallow this transition.
+    function applyMonitorState(state, options, stale, revisionEqual) {
+        const stage = state.stage && typeof state.stage === 'object' ? state.stage : null;
+        if (!stage) return false;
+        const seq = Number(stage.monitor_seq);
+        const seqKnown = Number.isFinite(seq);
+        if (seqKnown) {
+            if (Number.isFinite(st.lastMonitorSeq) && seq <= st.lastMonitorSeq) return false;
+            st.lastMonitorSeq = seq;
+            const on = !!stage.monitor_active;
+            if (on !== st.monitorActive) {
+                setMonitorActive(on);
+                statusNow();
+                return true;
+            }
+            return false;
+        }
+        // Backward compatibility with a server that predates monitor_seq:
+        // trust forced/full syncs and equal-revision pushes (monitor changes
+        // do not bump revision), but never a stale lower-revision snapshot.
+        if (options.force || !stale || revisionEqual) {
+            const on = !!stage.monitor_active;
+            if (on !== st.monitorActive) {
+                setMonitorActive(on);
+                statusNow();
+                return true;
+            }
+        }
+        return false;
+    }
+
     function applyState(next, opts) {
         const options = opts || {};
         const state = next && typeof next === 'object' ? next : null;
@@ -772,11 +806,17 @@
 
         const revision = Number(state.revision);
         const revisionKnown = Number.isFinite(revision);
-        if (!options.force && revisionKnown && Number.isFinite(st.lastAppliedRevision)) {
-            if (revision === st.lastAppliedRevision || revision < st.lastAppliedRevision) {
-                return false;
-            }
-        }
+        const revisionEqual = revisionKnown && Number.isFinite(st.lastAppliedRevision)
+            && revision === st.lastAppliedRevision;
+        const stale = !options.force && revisionKnown
+            && Number.isFinite(st.lastAppliedRevision)
+            && (revision === st.lastAppliedRevision || revision < st.lastAppliedRevision);
+
+        // Apply the monitor transition before the revision gate: it is
+        // ordered by monitor_seq, not by command revision.
+        applyMonitorState(state, options, stale, revisionEqual);
+        if (stale) return false;
+
         if (revisionKnown) st.lastAppliedRevision = revision;
         st.state = state;
         st.hasApplied = true;
@@ -786,7 +826,6 @@
         applyCaptions(state.captions || {});
         applyAudio(state.audio || {});
         applyBigscreen(state.display || {});
-        setMonitorActive(!!(state.stage && state.stage.monitor_active));
         applyDesired(state.avatar || {});
 
         statusNow();
@@ -1453,6 +1492,10 @@
 
     function handleServerHello(data) {
         installCaptionHook();
+        // A server restart resets its monitor_seq to 0/1.  A new hello is a
+        // new ordering authority, so re-baseline instead of comparing against
+        // the previous process's sequence.
+        st.lastMonitorSeq = null;
         const state = extractState(data);
         if (state) {
             applyState(state, {force: true});

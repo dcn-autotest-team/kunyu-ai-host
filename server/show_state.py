@@ -86,11 +86,8 @@ STAGE_ACTIONS = frozenset({
 # 服务端自己执行的动作（向舞台声明的会话发文本/打断/上传音频）。
 EFFECT_ACTIONS = frozenset({"say_text", "interrupt"})
 INTERNAL_ACTIONS = frozenset({"audio_upload"})
-LEASE_ACTIONS = frozenset({"lease_acquire", "lease_renew", "lease_release"})
-PUBLIC_ACTIONS = frozenset({
-    "lease_acquire",
-    "lease_renew",
-    "lease_release",
+LEASE_ACTIONS = frozenset({"lease_acquire", "lease_takeover", "lease_renew", "lease_release"})
+PUBLIC_ACTIONS = LEASE_ACTIONS | frozenset({
     "preview_set",
     "take",
     "program_set",
@@ -309,6 +306,9 @@ class ShowState:
 
         self._lease: Optional[Dict[str, Any]] = None
         self._monitor_active = False
+        # 监听开关的独立序号：它不属于节目 revision。舞台页据此在
+        # 同 revision 的 state 推送中仍能应用首/末监听者的开关。
+        self._monitor_seq = 0
 
     def _restore_program(self, raw: Any, now: int) -> Dict[str, Any]:
         if not isinstance(raw, dict):
@@ -490,6 +490,7 @@ class ShowState:
         changed = bool(active) != bool(self._monitor_active)
         self._monitor_active = bool(active)
         if changed:
+            self._monitor_seq += 1
             self._updated_at = int(now_ms if now_ms is not None else self._clock())
         return changed
 
@@ -588,6 +589,7 @@ class ShowState:
                     "last_seen_age_sec": age,
                     "frame": self._frame_info(now),
                     "monitor_active": bool(self._monitor_active),
+                    "monitor_seq": self._monitor_seq,
                     "applied_revision": self._stage_applied_revision,
                     "viewport": copy.deepcopy(self._stage_viewport),
                 },
@@ -911,6 +913,8 @@ class ShowState:
                 "degraded": bool(result.get("degraded")),
                 "ack": copy.deepcopy(ack),
             })
+            if action == "lease_takeover" and "previous_actor" in result:
+                item["previous_actor"] = result["previous_actor"]
         if error is not None:
             item.update({"code": error.code, "message": error.message,
                          "revision": self._revision})
@@ -991,18 +995,29 @@ class ShowState:
                 current["heartbeat_at"] = now
                 self._lease = current
             else:
-                self._lease = {
-                    "id": "lease-" + uuid.uuid4().hex[:16],
-                    "actor": actor,
-                    "expires_at": now + int(ttl * 1000),
-                    "heartbeat_at": now,
-                }
+                self._lease = self._new_lease(actor, now, ttl)
             self._updated_at = now
             extra["lease_id"] = self._lease["id"]
 
+        elif action == "lease_takeover":
+            expected_id = args.get("expected_lease_id")
+            if not isinstance(expected_id, str) or not expected_id.strip():
+                raise ShowCommandError("expected_lease_id is required", 400, "invalid")
+            # 读取与替换之间不让出事件循环，确保确认针对当前有效租约。
+            current = self.active_lease(now)
+            if not current or expected_id != current["id"]:
+                raise ShowCommandError(
+                    "编导租约已变化，请重新确认", 409, "lease_changed",
+                    data={"revision": self._revision, "state": self.snapshot(now)})
+            ttl = self._lease_ttl(args.get("ttl_sec"))
+            self._lease = self._new_lease(actor, now, ttl)
+            self._updated_at = now
+            extra["lease_id"] = self._lease["id"]
+            extra["previous_actor"] = current["actor"]
+
         elif action == "lease_renew":
             lease = self.active_lease(now)
-            # 非 lease_acquire 动作的通用检查已保证 lease_id 有效且匹配。
+            # 上方校验已保证租约有效且 lease_id 匹配。
             ttl = self._lease_ttl(args.get("ttl_sec"))
             lease["expires_at"] = now + int(ttl * 1000)
             lease["heartbeat_at"] = now
@@ -1069,6 +1084,8 @@ class ShowState:
             self._set_program("avatar_live", {}, now)
             self._audio["muted"] = False
             self._captions["visible"] = True
+            if self._captions["mode"] == "off":
+                self._captions["mode"] = "all"
             self._bump(now)
             mutated = True
 
@@ -1225,6 +1242,15 @@ class ShowState:
         }
         result.update(extra)
         return result
+
+    @staticmethod
+    def _new_lease(actor: str, now: int, ttl: float) -> Dict[str, Any]:
+        return {
+            "id": "lease-" + uuid.uuid4().hex[:16],
+            "actor": actor,
+            "expires_at": now + int(ttl * 1000),
+            "heartbeat_at": now,
+        }
 
     @staticmethod
     def _lease_ttl(value: Any) -> float:

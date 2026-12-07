@@ -27,6 +27,7 @@ from server.show_routes import (
     get_show_state,
     setup_show_routes,
 )
+from server.show_state import ShowState
 
 
 class FakeAvatar:
@@ -495,18 +496,48 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         stage = await self._stage(sessionid="sid-stage")
         monitor = await self._monitor()
         await asyncio.sleep(0.02)
-        self.assertTrue(self.state.snapshot()["stage"]["monitor_active"])
+        snap = self.state.snapshot()
+        self.assertTrue(snap["stage"]["monitor_active"])
+        self.assertEqual(snap["stage"]["monitor_seq"], 1)
+        # First subscriber pushes the same program revision to the stage.
+        pushed = await stage.receive_json(timeout=2)
+        self.assertEqual(pushed["type"], "state")
+        self.assertTrue(pushed["data"]["stage"]["monitor_active"])
+        self.assertEqual(pushed["data"]["stage"]["monitor_seq"], 1)
+        self.assertEqual(pushed["data"]["revision"], snap["revision"])
+
+        # A second monitor joining must not change the sequence.
+        monitor2 = await self._monitor()
+        await asyncio.sleep(0.02)
+        self.assertEqual(self.state.snapshot()["stage"]["monitor_seq"], 1)
+
         pcm = "AAAA" * 160
         await stage.send_json({"type": "audio", "data": {
             "pcm": pcm, "seq": 7, "ts": 1796550000999,
         }})
-        msg = await monitor.receive_json(timeout=2)
-        self.assertEqual(msg["type"], "audio")
-        self.assertEqual(msg["data"]["seq"], 7)
-        self.assertEqual(msg["data"]["pcm"], pcm)
+        for each in (monitor, monitor2):
+            msg = await each.receive_json(timeout=2)
+            self.assertEqual(msg["type"], "audio")
+            self.assertEqual(msg["data"]["seq"], 7)
+            self.assertEqual(msg["data"]["pcm"], pcm)
+
         await monitor.close()
         await asyncio.sleep(0.02)
-        self.assertFalse(self.state.snapshot()["stage"]["monitor_active"])
+        # One monitor left: still active, sequence unchanged.
+        snap = self.state.snapshot()
+        self.assertTrue(snap["stage"]["monitor_active"])
+        self.assertEqual(snap["stage"]["monitor_seq"], 1)
+
+        await monitor2.close()
+        await asyncio.sleep(0.05)
+        snap = self.state.snapshot()
+        self.assertFalse(snap["stage"]["monitor_active"])
+        self.assertEqual(snap["stage"]["monitor_seq"], 2)
+        off = await stage.receive_json(timeout=2)
+        self.assertEqual(off["type"], "state")
+        self.assertFalse(off["data"]["stage"]["monitor_active"])
+        self.assertEqual(off["data"]["stage"]["monitor_seq"], 2)
+        self.assertEqual(off["data"]["revision"], snap["revision"])
 
     # ─── say_text / interrupt 目标隔离 ────────────────────────────
     async def test_say_text_targets_only_stage_declared_session(self):
@@ -521,6 +552,8 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(body["data"]["sessionid"], "sid-stage")
         self.assertEqual(stage_avatar.flushed, 1)
         self.assertEqual(stage_avatar.spoken[-1][0], "请你介绍本次大会")
+        # 整段 echo 才允许舞台资料层把这段原文当完整原稿。
+        self.assertIs(stage_avatar.spoken[-1][1].get("_display_full"), True)
         self.assertEqual(other_avatar.spoken, [])
         self.assertEqual(other_avatar.flushed, 0)
         self.assertEqual(body["data"]["revision"], 0)
@@ -555,6 +588,8 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(calls)
         self.assertEqual(calls[0][0], "介绍一下鲲语")
         self.assertIs(calls[0][1], stage_avatar)
+        # chat 会被 LLM 拆成多个 TTS 片段，不能标记为完整原稿。
+        self.assertNotIn("_display_full", calls[0][2])
         self.assertEqual(stage_avatar.spoken, [])
 
     # ─── 音频上传 ─────────────────────────────────────────────────
@@ -674,6 +709,25 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         resp, body = await self._post("audio_set", {"muted": True},
                                        lease=lease2, revision=0)
         self.assertEqual(resp.status, 200)
+
+
+class MonitorRelayFailureTest(unittest.IsolatedAsyncioTestCase):
+    async def test_failed_last_send_turns_monitor_off(self):
+        state = ShowState(state_path="", audit_path="")
+        bridge = StageBridge(state)
+        state.set_monitor_active(True)
+
+        class DeadMonitor:
+            closed = False
+
+            async def send_json(self, payload):
+                raise ConnectionResetError("gone")
+
+        bridge.monitors.add(DeadMonitor())
+        await bridge.broadcast_audio({"pcm": "AAAA"})
+        self.assertEqual(bridge.monitors, set())
+        self.assertFalse(state.snapshot()["stage"]["monitor_active"])
+        self.assertEqual(state.snapshot()["stage"]["monitor_seq"], 2)
 
 
 if __name__ == "__main__":
