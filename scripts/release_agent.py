@@ -532,8 +532,8 @@ class Integration:
 
     def _ensure_exclude(self) -> None:
         exclude = self.path / ".git" / "info" / "exclude"
-        lines = ["/config.yaml", "/.env", "/certs/", "/meeting_host/", "/data/",
-                 "/logs/", "/optimization/", "/models/", "/evidence/",
+        lines = ["/config.yaml", "/.env", "/VERSION", "/certs/", "/meeting_host/",
+                 "/data/", "/logs/", "/optimization/", "/models/", "/evidence/",
                  "/tests/baseline/20*", "/web/baseline/local"]
         text = exclude.read_text(encoding="utf-8") if exclude.exists() else ""
         have = set(text.splitlines())
@@ -552,6 +552,7 @@ class Integration:
         files = {
             "config.yaml": ROOT / "config.yaml",
             ".env": ROOT / ".env",
+            "VERSION": ROOT / "VERSION",
         }
         for rel, src in files.items():
             dst = self.path / rel

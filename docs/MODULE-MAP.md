@@ -206,6 +206,9 @@ assets/js/       caption-text / show-agent / stage-control / stage-sidebar / voi
 接口规模      HTTP/WS 路由前缀：/api（67 处）、/v1（6）、/offer、/sse、/human*、/record 等
 测试          100 个顶层测试文件 + 7 个 tools 门禁脚本；全量 956 条，按本次核对为
               2 failures + 2 errors（均为环境/版本既有项：torch 扩展、speechbrain 嵌入、界面版本号）
+发布代理      scripts/release_agent.py + kunyu-release-agent.timer（每 10 分钟扫描 pr/*
+              与本地分支；逐个 merge+门禁；22:00 Asia/Shanghai 后队列空/静默/干净才发布）
+              状态 /root/kunyu-release/；文档 deploy/docs/NIGHTLY-RELEASE-AGENT-20261207.md
 ```
 
 ## 写入这份文件的边界
