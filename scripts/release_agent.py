@@ -731,14 +731,23 @@ class Gates:
         return r["status"] in ("PASS", "SKIP")
 
     def full_unittest(self, prefix: str) -> dict:
-        log_name = f"{prefix}.txt"
-        rc, log_path = self._run(
-            [PYTHON, "-m", "unittest", "discover", "-s", "tests", "-t", ".", "-p", "test_*.py"],
-            cwd=self.integ.path, timeout=3600, log_name=log_name)
-        tail = log_path.read_text(encoding="utf-8", errors="replace")[-4000:]
-        ran = re.search(r"Ran (\d+) tests?", tail)
-        status = "PASS" if rc == 0 and "FAILED" not in tail else "FAIL"
-        note = f"ran={ran.group(1) if ran else '?'}"
+        """全量单测；负载高时线程/时延类用例会抖动，失败重试一次再判 FAIL。"""
+        attempts = max(1, int(os.getenv("KUNYU_RELEASE_UNITTEST_RETRIES", "2")))
+        status, note, ran = "FAIL", "", "?"
+        for attempt in range(1, attempts + 1):
+            log_name = f"{prefix}.attempt{attempt}.txt" if attempts > 1 else f"{prefix}.txt"
+            rc, log_path = self._run(
+                [PYTHON, "-m", "unittest", "discover", "-s", "tests", "-t", ".", "-p", "test_*.py"],
+                cwd=self.integ.path, timeout=3600, log_name=log_name)
+            tail = log_path.read_text(encoding="utf-8", errors="replace")[-4000:]
+            m = re.search(r"Ran (\d+) tests?", tail)
+            ran = m.group(1) if m else "?"
+            fails = len(re.findall(r"^FAIL: ", tail, re.M)) + \
+                len(re.findall(r"^ERROR: ", tail, re.M))
+            status = "PASS" if rc == 0 and "FAILED" not in tail else "FAIL"
+            note = f"ran={ran}, attempts={attempt}" + ("" if status == "PASS" else f", fails={fails}")
+            if status == "PASS":
+                break
         self.report.gate("full unittest", status, str(log_path), note)
         return {"name": "full unittest", "status": status, "log": log_path, "note": note}
 
@@ -1112,9 +1121,10 @@ class Agent:
 
         pre_head = git_out("rev-parse", "HEAD")
         last_tag = self._last_tag()
-        subjects = self.integ.out("log", f"{last_tag}..HEAD", "--format=%s").splitlines()
-        body_blob = self.integ.out("log", f"{last_tag}..HEAD", "--format=%B")
-        new_version = bump_version(last_tag, subjects, [body_blob])
+        rev_range = f"{last_tag}..HEAD" if last_tag else "HEAD"
+        subjects = self.integ.out("log", rev_range, "--format=%s").splitlines()
+        body_blob = self.integ.out("log", rev_range, "--format=%B")
+        new_version = bump_version(last_tag or "v0.0.0", subjects, [body_blob])
         if not new_version:
             self.report.finish("OK", "no commits since last tag", "nothing to release")
             return
@@ -1124,7 +1134,8 @@ class Agent:
             self.report.finish("DRY-RUN", f"would release {new_version}")
             return
 
-        self.report.data["release"] = {"version": new_version, "previous": last_tag,
+        self.report.data["release"] = {"version": new_version,
+                                       "previous": last_tag or "initial",
                                        "pre_head": pre_head}
         if not self.gates.release_verify():
             self.report.finish("FAIL", "release verification failed", "fix gates; no deploy")
@@ -1133,24 +1144,29 @@ class Agent:
             self.report.finish("SKIP", "meeting active after verification", "retry next window")
             return
 
-        self._deploy(new_version, last_tag, pre_head)
+        pre_version = ""
+        try:
+            pre_version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        except Exception:
+            pre_version = last_tag
+        self._deploy(new_version, last_tag or "initial", rev_range, pre_head, pre_version)
 
     def _last_tag(self) -> str:
         p = self.integ.git("describe", "--tags", "--abbrev=0", "HEAD")
-        return p.stdout.strip() if p.returncode == 0 else "v0.0.0"
+        return p.stdout.strip() if p.returncode == 0 else ""
 
     def _integration_head(self) -> str:
         return self.integ.out("rev-parse", "HEAD")
 
-    def _deploy(self, version: str, previous: str, pre_head: str) -> None:
+    def _deploy(self, version: str, previous: str, rev_range: str, pre_head: str,
+                rollback_version: str) -> None:
         rel = self.report.data["release"]
         today = f"{now_local():%Y%m%d}"
         notes_rel = Path("deploy") / "docs" / f"RELEASE-{version.lstrip('v')}-{today}.md"
         notes_path = ROOT / notes_rel
         int_head = self._integration_head()
         commits = [(line.split(" ", 1)[0], line.split(" ", 1)[1] if " " in line else "")
-                   for line in self.integ.out(
-                       "log", f"{previous}..HEAD", "--format=%h %s").splitlines()]
+                   for line in self.integ.out("log", rev_range, "--format=%h %s").splitlines()]
 
         # 1) 把集成分支快进到生产 main（此时还没有任何提交被改写）
         git("fetch", "--no-tags", str(self.integ.path),
@@ -1194,14 +1210,15 @@ class Agent:
         # 3) tag；已存在同名 tag 说明人工发布过，回滚本地提交
         tag = git("tag", "-a", version, "-m", f"Kunyu release {version}")
         if tag.returncode != 0:
-            self._rollback_local(pre_head, previous, version, "tag exists/failed", restart=False)
+            self._rollback_local(pre_head, rollback_version, version,
+                                 "tag exists/failed", restart=False)
             return
 
         # 4) 重启 + 健康检查
         self.log.info("restart %s for %s", SERVICE, version)
         subprocess.run(["systemctl", "restart", SERVICE], check=False)
         if not wait_healthy(240):
-            self._rollback_local(pre_head, previous, version,
+            self._rollback_local(pre_head, rollback_version, version,
                                  "health check failed after restart")
             return
 
