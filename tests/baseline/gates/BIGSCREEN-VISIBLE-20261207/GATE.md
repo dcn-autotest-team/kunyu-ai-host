@@ -1,0 +1,62 @@
+# 大屏可见视频修复 — GATE（2026-12-07）
+
+## 变更
+
+大屏覆盖层（`.bigscreen-stage`，`z-index:1000`）会完整盖住主 `#video`。
+Chrome 对不可见视频会大量丢帧并停止 `requestVideoFrameCallback`，导致：
+
+1. 编导台预览/`videoStats` 读到 99.9% dropped 和上百秒 `frame_age`；
+2. 舞台“假在线”看门狗把被遮住的 `#video` 误判为断流，反复重建 WebRTC 会话。
+
+修复内容：
+
+- `web/assets/js/show-agent.js`：`videoStats()` / `captureFrame()` 使用
+  `activeVideo()`，大屏时读 `#bigscreenVideo`；`syncBigscreenClock()` 给可见的
+  `#bigscreenVideo` 单独挂帧时钟，大屏期间刷新全局 `lastVideoFrameAt`，
+  避免舞台看门狗把被遮住的 `#video` 误判为断流。
+- `web/index.html`（仅入库的防御层）：`activeStageVideo()` / `markVideoFrame()`
+  在大屏时只认 `#bigscreenVideo`；进入/退出大屏和页面回到前台时重置
+  `lastVideoFrameAt` 宽限期。
+- `scripts/optimization_gate.py`：E2E-A 全缓存时 `host_speech` 为空（缓存行
+  不发 OmniTTS 事件），改为回退到接收端 `host_audio.first_audio_after_action_s`
+  和 `opening_first_audio.first_audio_s`；不放松任何阈值。
+
+## 门禁（全部只读/隔离）
+
+| 门 | 结果 | 证据 |
+|---|---|---|
+| dry-run | OK | `dry-run.txt` |
+| unit（默认 23 模块） | PASS | `tests/baseline/gates/20261207_121319.GATE.md` |
+| unit（本次客户端 6 测试） | PASS | `unit-client.GATE.md`（gate 20261207_130337） |
+| components asr/tts/llm/render | PASS（TTS 1 WARN） | `components.GATE.md`（gate 20261207_121844） |
+| E2E-A 全缓存（隔离 8016） | PASS 9/9 | `e2e-a.GATE.md`（gate 20261207_123237） |
+| E2E-B 缓存 miss（隔离 8017） | PASS 8 缓存 + 1 live | `e2e-b.GATE.md`（gate 20261207_123605） |
+
+关键数值：
+
+- E2E-A：opening **0.228s**、final→audio p50 **0.185s**、15 转写、4/4 动作、CER 0。
+- E2E-B：opening **0.211s**、live miss final→audio **2.158s**（0.66s render）、
+  15 转写、4/4 动作、CER 3.68%（基线 3.68%）。
+- components：ASR 0.0798s/0.0368 CER；TTS first_audio 1.1497s、prebuffer 2.0514s；
+  LLM TTFT 0.2160s；render p50 1.8965s、25fps。
+
+说明：E2E-A/B 使用隔离 app（8016 全缓存、8017 删指定 KB answer clip），
+复用生产 8002/18010/18800/18830；没有在生产 8010 上建立会议。
+
+## 极限测试
+
+`live-stress.json`：真实 8016 app + 真实 Qwen3-TTS/MuseTalk/LLM，Chromium
+舞台页，大屏开启，3 段实时长回答（含 LLM/TTS/render） + 60 次进出大屏：
+
+- 48 个采样；浏览器可见 video：max dropped **9**、max frame age **4.572s**、
+  近似 **25.5fps**；`stalled` 全为 false。
+- `RTCPeerConnection` 构造 **1 次**，`scheduleAutoReconnect` 调用 **0 次**。
+- 页面 JS 异常 **0**。
+
+## 未覆盖/残留
+
+- 本机 Chromium 为 headless，不能完整复现桌面 Chrome 的窗口遮挡；遮挡条件由
+  浏览器单元测试 `test_only_visible_video_frame_updates_watchdog_clock` 直接模拟。
+- 60min 长稳、真实 Windows 麦克风/系统音频、Wi‑Fi 抖动仍未测。
+- 每句 TTS 预缓冲约 2.2s（`omni_tts_prebuffer_sec=1.92`）没有改；这是独立的
+  首声延迟优化，降回 1.28 会重新引入 157/275ms 空洞，需单独基线变更。

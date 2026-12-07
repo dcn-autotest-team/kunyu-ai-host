@@ -1362,6 +1362,38 @@ let everConnected = false;
 let manualDisconnect = false;
 let stallReconnectPending = false;   // 假在线（连接在但画面不再出帧）
 let lastVideoFrameAt = 0;
+
+// 大屏模式会把主 #video 完整盖住（见 .bigscreen-stage），Chrome 对不可见
+// 视频会大量丢帧并停止 requestVideoFrameCallback。因此“最近解码帧”必须
+// 只认当前可见的 video：大屏时用 #bigscreenVideo，普通舞台用 #video。
+function bigscreenStageVisible() {
+    const stage = document.getElementById('bigscreen');
+    return !!stage && !stage.hidden;
+}
+
+function activeStageVideo() {
+    const big = document.getElementById('bigscreenVideo');
+    const main = document.getElementById('video');
+    return bigscreenStageVisible() ? (big || main) : (main || big);
+}
+
+function markVideoFrame(video) {
+    if (!video || typeof video.requestVideoFrameCallback !== 'function') return;
+    if (video.__kunyuFrameHook) return;
+    video.__kunyuFrameHook = true;
+    const onFrame = () => {
+        if (video === activeStageVideo()) lastVideoFrameAt = Date.now();
+        if (typeof video.requestVideoFrameCallback === 'function') {
+            video.requestVideoFrameCallback(onFrame);
+        }
+    };
+    video.requestVideoFrameCallback(onFrame);
+}
+
+function markVideoElements() {
+    markVideoFrame(document.getElementById('video'));
+    markVideoFrame(document.getElementById('bigscreenVideo'));
+}
 let resumedNoticePending = false;
 let noticeTimer = null;
 let recStartedAt = 0;
@@ -1510,15 +1542,10 @@ function start() {
         if (evt.track.kind === 'video') {
             document.getElementById('video').srcObject = evt.streams[0];
             syncBigscreenVideo();
-            // 记录最近解码帧时间：连接在但长时间无新帧（假在线）时自动重连
-            const markFrame = () => {
-                lastVideoFrameAt = Date.now();
-                const v = document.getElementById('video');
-                if (v && pc && typeof v.requestVideoFrameCallback === 'function') {
-                    v.requestVideoFrameCallback(markFrame);
-                }
-            };
-            markFrame();
+            // 记录最近解码帧时间：连接在但长时间无新帧（假在线）时自动重连。
+            // 大屏时只认 #bigscreenVideo 的帧，不能把被遮住的 #video 当在线。
+            lastVideoFrameAt = Date.now();
+            markVideoElements();
         } else {
             const audioEl = document.getElementById('audio');
             audioEl.srcObject = evt.streams[0];
@@ -2389,6 +2416,7 @@ function syncBigscreenVideo() {
     if (main && main.srcObject) {
         bs.srcObject = main.srcObject;
         bs.play().catch(() => {});
+        markVideoFrame(bs);
         if (empty) empty.style.display = 'none';
     } else {
         bs.srcObject = null;
@@ -2424,6 +2452,9 @@ async function enterBigScreen() {
     stage.hidden = false;
     document.body.classList.add('bigscreen-on');
     syncBigscreenVideo();
+    // 切换可见元素时给看门狗一个宽限期，避免刚切大屏/退出大屏就误判卡死。
+    lastVideoFrameAt = Date.now();
+    markVideoElements();
     _updateBigscreenClock();
     if (!_bigscreenTimer) _bigscreenTimer = setInterval(_updateBigscreenClock, 1000);
     // 进入大屏立即重绘当前句：大屏排版与窗口字幕不同，且大屏字幕 8s 隐藏后
@@ -2450,6 +2481,10 @@ function exitBigScreen() {
     const stage = document.getElementById('bigscreen');
     if (stage) stage.hidden = true;
     document.body.classList.remove('bigscreen-on');
+    lastVideoFrameAt = Date.now();
+    markVideoElements();
+    const main = document.getElementById('video');
+    if (main && main.play) main.play().catch(() => {});
     if (_bigscreenTimer) { clearInterval(_bigscreenTimer); _bigscreenTimer = null; }
     if (window.StageControl) window.StageControl.syncNow();
 }
@@ -2512,6 +2547,15 @@ document.querySelectorAll('#manageDropdown a').forEach((link) => {
 
 tickMonitorClock();
 setInterval(tickMonitorClock, 30000);
+// 页面从后台切回来时先给一个宽限期；后台期间 rVFC 被浏览器暂停，
+// 不能把这段“不可见”误判成媒体断流。
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+        lastVideoFrameAt = Date.now();
+        markVideoElements();
+    }
+});
+
 // 假在线看门狗：显示“直播中”但 10 秒没有新解码帧 → 自动重连
 setInterval(() => {
     if (document.hidden || manualDisconnect) return;

@@ -356,5 +356,103 @@ class IndexCaptionToolsTest(_StaticPageServer):
             browser.close()
 
 
+class IndexBigscreenVideoSelectionTest(_StaticPageServer):
+    """大屏覆盖层盖住 #video 后，统计/预览必须切到可见的 #bigscreenVideo。"""
+
+    def test_video_stats_follow_visible_element(self):
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            page = self._open_page(browser)
+            # 静态测试服务器没有 /api/show/state 探测接口；直接加载
+            # show-agent，验证其统计选择逻辑本身。
+            page.add_script_tag(
+                url=self.base_url + "/assets/js/show-agent.js?v=test-visible-video"
+            )
+            page.wait_for_function(
+                "window.ShowAgent && typeof window.ShowAgent.status === 'function'"
+            )
+            page.evaluate(
+                """
+                () => {
+                    const main = document.getElementById('video');
+                    const big = document.getElementById('bigscreenVideo');
+                    main.getVideoPlaybackQuality = () => ({
+                        totalVideoFrames: 111, droppedVideoFrames: 11,
+                    });
+                    big.getVideoPlaybackQuality = () => ({
+                        totalVideoFrames: 222, droppedVideoFrames: 22,
+                    });
+                }
+                """
+            )
+
+            self.assertEqual(page.evaluate("ShowAgent.status().video.frames"), 111)
+            page.evaluate("enterBigScreen()")
+            page.wait_for_function("document.getElementById('bigscreen').hidden === false")
+            self.assertEqual(page.evaluate("ShowAgent.status().video.frames"), 222)
+            page.evaluate("exitBigScreen()")
+            page.wait_for_function("document.getElementById('bigscreen').hidden === true")
+            self.assertEqual(page.evaluate("ShowAgent.status().video.frames"), 111)
+            self.assertEqual(self._errors, [])
+            browser.close()
+
+    def test_bigscreen_frame_clock_only_runs_when_visible(self):
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            page = self._open_page(browser)
+            page.add_script_tag(
+                url=self.base_url + "/assets/js/show-agent.js?v=test-bigscreen-clock"
+            )
+            page.wait_for_function(
+                "window.ShowAgent && typeof ShowAgent.syncBigscreenClock === 'function' "
+                "&& typeof lastVideoFrameAt !== 'undefined'"
+            )
+            page.evaluate(
+                """
+                () => {
+                    const main = document.getElementById('video');
+                    const big = document.getElementById('bigscreenVideo');
+                    main.srcObject = new MediaStream();
+                    big.srcObject = main.srcObject;
+                    big.requestVideoFrameCallback = (cb) => { window.__bigTick = cb; };
+                    delete big.__kunyuBigClock;
+                    ShowAgent.syncBigscreenClock();
+                }
+                """
+            )
+
+            # 普通舞台：大屏时钟不刷新，避免隐藏元素掩盖真正的 #video 断流。
+            page.evaluate("lastVideoFrameAt = 0")
+            page.evaluate("window.__bigTick()")
+            self.assertEqual(page.evaluate("lastVideoFrameAt"), 0)
+
+            # 大屏：可见的 #bigscreenVideo 帧必须刷新看门狗时钟。
+            page.evaluate("enterBigScreen()")
+            page.wait_for_function("document.getElementById('bigscreen').hidden === false")
+            page.evaluate("lastVideoFrameAt = 0")
+            page.evaluate("window.__bigTick()")
+            self.assertGreater(page.evaluate("lastVideoFrameAt"), 0)
+
+            page.evaluate("exitBigScreen()")
+            page.wait_for_function("document.getElementById('bigscreen').hidden === true")
+            page.evaluate("lastVideoFrameAt = 0")
+            page.evaluate("window.__bigTick()")
+            self.assertEqual(page.evaluate("lastVideoFrameAt"), 0)
+            self.assertEqual(self._errors, [])
+            browser.close()
+
+    def test_capture_and_stats_use_active_video_helper(self):
+        source = (WEB_DIR / "assets" / "js" / "show-agent.js").read_text(encoding="utf-8")
+        self.assertIn("function activeVideo()", source)
+        self.assertIn("const video = activeVideo();", source)
+        self.assertIn("function syncBigscreenClock()", source)
+        self.assertIn("lastVideoFrameAt = Date.now()", source)
+        self.assertIn("syncBigscreenClock: syncBigscreenClock", source)
+
+
 if __name__ == "__main__":
     unittest.main()

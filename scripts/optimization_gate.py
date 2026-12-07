@@ -123,6 +123,7 @@ CURATED_TESTS = [
     "tests.test_host_agenda",
     "tests.test_brain_floor_integration",
     "tests.test_voice_failover",
+    "tests.test_backend_validation",
     "tests.test_caption_static",
     "tests.test_speech_gate",
     "tests.test_speech_first",
@@ -1640,15 +1641,42 @@ def evaluate_e2e(meas, baseline, evidence, targets, *, allow_missing_evidence=Fa
     base_final = _dig(be, "host_speech", "final_to_audio_s", "p50")
     target = targets.get("final_audio")
     limit = target if target is not None else (base_final * 1.10 if base_final is not None else None)
+    measured_final = _dig(meas, "host_speech", "final_to_audio_s", "p50")
+    final_detail = "target override" if target is not None else "baseline p50 * 1.10"
+    if measured_final is None:
+        # E2E-A is all cache hits: cached lines never emit OmniTTS events, so
+        # host_speech is empty.  The receiver-side action->first-audio metric
+        # is the same product latency and is populated on the cache path.
+        measured_final = _dig(meas, "host_audio", "first_audio_after_action_s", "p50")
+        if measured_final is not None:
+            final_detail += "; all-cache: host_audio action->first_audio"
     _add(checks, "e2e.final_to_audio_p50", comp, "final_to_audio p50 (s)",
-         _dig(meas, "host_speech", "final_to_audio_s", "p50"), limit, "<=", baseline=base_final,
-         detail="target override" if target is not None else "baseline p50 * 1.10")
+         measured_final, limit, "<=", baseline=base_final, detail=final_detail)
+
+    # The p50 above is dominated by cache hits; it must not hide the one live
+    # TTS miss.  The live per-line latency is the product's real Q&A path.
+    live_lines = (meas.get("host_speech") or {}).get("per_line") or []
+    live_values = [float(x["final_to_audio_s"]) for x in live_lines
+                   if x.get("final_to_audio_s") is not None]
+    if live_values:
+        live_max = max(live_values)
+        _add(checks, "e2e.live_final_to_audio", comp, "live miss final_to_audio (s)",
+             live_max, limit, "<=", baseline=None,
+             detail="live per_line max; target override, not cache p50")
+    else:
+        _skip(checks, "e2e.live_final_to_audio", comp,
+              "live miss final_to_audio (s)", "no live miss (all cache hits)")
 
     target = targets.get("opening_audio")
     if target is not None:
+        measured_opening = _dig(meas, "host_speech", "opening_from_feed_s")
+        if measured_opening is None:
+            measured_opening = _dig(meas, "host_audio", "opening_first_audio", "first_audio_s")
         _add(checks, "e2e.opening_audio", comp, "opening feed->first audio (s)",
-             _dig(meas, "host_speech", "opening_from_feed_s"), target, "<=",
-             baseline=_dig(be, "host_speech", "opening_from_feed_s"), detail="target override")
+             measured_opening, target, "<=",
+             baseline=_dig(be, "host_speech", "opening_from_feed_s"),
+             detail="target override" if measured_opening is not None
+             else "target override; no opening audio sample")
     return checks
 
 

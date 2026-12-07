@@ -149,8 +149,42 @@
         };
     }
 
+    // 大屏覆盖层会完整盖住主 #video；统计/预览必须读当前可见的元素，
+    // 否则会拿到上百秒的 frame_age 和接近 100% 的 dropped。
+    function activeVideo() {
+        const big = document.getElementById('bigscreenVideo');
+        const main = document.getElementById('video');
+        const stage = document.getElementById('bigscreen');
+        if (stage && !stage.hidden) return big || main;
+        return main || big;
+    }
+
+    function bigscreenOn() {
+        const stage = document.getElementById('bigscreen');
+        return !!stage && !stage.hidden;
+    }
+
+    // 主 #video 在大屏时被完全盖住，Chrome 会停止它的 rVFC；舞台的
+    // “假在线”看门狗只认全局 lastVideoFrameAt。这里给真正可见的
+    // #bigscreenVideo 单独挂一个帧时钟，大屏期间持续刷新它。
+    function syncBigscreenClock() {
+        const big = document.getElementById('bigscreenVideo');
+        if (!big || typeof big.requestVideoFrameCallback !== 'function') return;
+        if (big.__kunyuBigClock) return;
+        big.__kunyuBigClock = true;
+        const tick = () => {
+            if (bigscreenOn() && big.srcObject) {
+                try { lastVideoFrameAt = Date.now(); } catch (e) { /* 非舞台页 */ }
+            }
+            if (typeof big.requestVideoFrameCallback === 'function') {
+                big.requestVideoFrameCallback(tick);
+            }
+        };
+        big.requestVideoFrameCallback(tick);
+    }
+
     function videoStats() {
-        const video = document.getElementById('video');
+        const video = activeVideo();
         let width = 0;
         let height = 0;
         let ready = 0;
@@ -1062,7 +1096,7 @@
         if (!ws || ws.readyState !== WebSocket.OPEN) return;
         if (ws.bufferedAmount > 1500000) return;
         if (document.visibilityState === 'hidden') return;
-        const video = document.getElementById('video');
+        const video = activeVideo();
         if (!video || video.readyState < 2) return;
         if (!video.videoWidth || !video.videoHeight) return;
         if (!video.srcObject && !video.src) return;
@@ -1614,6 +1648,7 @@
         version: VERSION,
         status: function () { return statusPayload(); },
         syncNow: syncNow,
+        syncBigscreenClock: syncBigscreenClock,
         close: function () { closeControl(true); },
         start: startControl,
     };
@@ -1621,6 +1656,7 @@
     function init() {
         installStyles();
         ensureOverlays();
+        syncBigscreenClock();
         installCaptionHook();
         bindKeys();
         bindAudioResume();
