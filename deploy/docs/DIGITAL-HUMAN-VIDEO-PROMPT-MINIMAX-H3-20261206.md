@@ -1,7 +1,7 @@
 # 鲲语数字人视频生成规范（MiniMax H3 / 参考图 I2V）
 
 > 用途：给“根据参考图生成数字人源视频”的模型/agent 使用。目标不是单纯好看，而是生成能直接进入鲲语 MuseTalk 数字人链路的源视频。
-> 当前生产基线：`wave_stage_man` v3，照片级全身舞台、1920×1080、25fps、286 帧/11.4s、左右 logo 完整；源视频是 `01-host_photo_idle_15s_1080p.mp4`。
+> 当前生产基线：`wave_stage_man` v4，照片级全身动作、1920×1080、25fps、456 帧/18.2s、左右 logo 完整；源视频是 `01-host_actions_photo.mp4`。旧 v3 照片级待机（286 帧/11.4s）保留作回滚。
 > 下游构建：`scripts/build_avatar_from_frames.py` → MuseTalk render；源视频不合格会在建包/口播阶段暴露，不能靠后期调帧补救。
 
 ## 0. 一句话要求

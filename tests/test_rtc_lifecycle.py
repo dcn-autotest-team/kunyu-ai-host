@@ -365,8 +365,8 @@ class RTCLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.sessions.has_session("idle-old"))
         self.assertTrue(self.sessions.has_session("new-active"))
 
-    async def test_offer_rejected_while_meeting_bound_session_alive(self):
-        """会议进行中且绑定会话仍存活：拒绝第二个页面（防止抢 GPU/打断会议）。"""
+    async def test_offer_joins_meeting_bound_session_as_viewer(self):
+        """会议进行中第二个浏览器页面成为观众，共享同一节目，不再重复渲染。"""
         sdp_a = await self._make_whep_offer()
         first = await self.http.post("/whep?sessionid=meeting-live", data=sdp_a)
         self.assertEqual(first.status, 201, await first.text())
@@ -378,14 +378,16 @@ class RTCLifecycleTest(unittest.IsolatedAsyncioTestCase):
             client.addTransceiver("audio", direction="recvonly")
             client.addTransceiver("video", direction="recvonly")
             await client.setLocalDescription(await client.createOffer())
-            rejected = await self.http.post(
+            joined = await self.http.post(
                 "/offer",
                 json={"sdp": client.localDescription.sdp, "type": "offer"},
             )
-            body = await rejected.json()
-        self.assertEqual(body.get("code"), -1)
-        self.assertIn("只允许一个页面", body.get("msg", ""))
+            body = await joined.json()
+        self.assertIn("sessionid", body)
+        self.assertEqual(body.get("sessionid"), "meeting-live")
+        self.assertEqual(len(self.sessions.sessions), 1)
         self.assertTrue(self.sessions.has_session("meeting-live"))
+        self.assertEqual(len(self.rtc.pcs_by_session["meeting-live"]), 2)
 
     async def test_offer_accepted_when_bound_session_gone(self):
         """刷新场景：旧会话已随页面卸载回收，brain 还指向旧 sid 时不能误拒新连接。"""
@@ -400,6 +402,98 @@ class RTCLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second.status, 201, await second.text())
         self.assertFalse(self.sessions.has_session("stale-old"))
         self.assertTrue(self.sessions.has_session("fresh"))
+
+    async def test_two_browser_pages_share_one_program(self):
+        """两个都不是 WHEP 的浏览器页面共用一个节目/渲染，不建第二套会话。"""
+        builds = []
+
+        def build(sid, params):
+            builds.append(sid)
+            return RelayAvatar()
+
+        self.sessions.init_builder(build)
+
+        async def offer():
+            client = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+            self.addAsyncCleanup(client.close)
+            client.addTransceiver("audio", direction="recvonly")
+            client.addTransceiver("video", direction="recvonly")
+            await client.setLocalDescription(await client.createOffer())
+            resp = await self.http.post(
+                "/offer",
+                json={"sdp": client.localDescription.sdp, "type": "offer"},
+            )
+            return client, await resp.json()
+
+        _, a = await offer()
+        _, b = await offer()
+        self.assertIn("sessionid", a)
+        self.assertIn("sessionid", b)
+        self.assertEqual(a.get("sessionid"), b.get("sessionid"))
+        self.assertEqual(len(builds), 1)
+        self.assertEqual(len(self.sessions.sessions), 1)
+        sid = a["sessionid"]
+        self.assertEqual(len(self.rtc.pcs_by_session[sid]), 2)
+        self.assertEqual(len(self.rtc._programs), 1)
+
+    async def test_resume_reuses_program_without_rebuild(self):
+        """刷新/切页: 带 resume 的 offer 复用同一会话，旧连接让位，不重建 avatar。"""
+        builds = []
+
+        def build(sid, params):
+            builds.append(sid)
+            return RelayAvatar()
+
+        self.sessions.init_builder(build)
+
+        async def offer(extra=None):
+            client = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+            self.addAsyncCleanup(client.close)
+            client.addTransceiver("audio", direction="recvonly")
+            client.addTransceiver("video", direction="recvonly")
+            await client.setLocalDescription(await client.createOffer())
+            body = {"sdp": client.localDescription.sdp, "type": "offer"}
+            body.update(extra or {})
+            resp = await self.http.post("/offer", json=body)
+            return client, await resp.json()
+
+        _, first = await offer()
+        sid = first["sessionid"]
+        _, resumed = await offer({"resume": sid})
+        self.assertIn("sessionid", resumed)
+        self.assertEqual(resumed.get("sessionid"), sid)
+        self.assertEqual(len(builds), 1)
+        self.assertEqual(len(self.sessions.sessions), 1)
+        self.assertEqual(len(self.rtc.pcs_by_session[sid]), 1)
+        self.assertTrue(self.sessions.has_session(sid))
+
+    async def test_last_viewer_gets_grace_before_program_release(self):
+        """最后一路观众离开后保留宽限，刷新页能在宽限内接回；超时才释放。"""
+        avatar = RelayAvatar()
+        self.sessions.init_builder(lambda sid, params: avatar)
+        self.rtc.detach_grace = 0.25
+        client, answer = await self._open_offer()
+        sid = answer["sessionid"]
+        pc = next(iter(self.rtc.pcs_by_session[sid]))
+        await self.rtc._detach_peer(sid, pc)
+        self.assertTrue(self.sessions.has_session(sid))
+        async with _timeout(3):
+            while self.sessions.has_session(sid):
+                await asyncio.sleep(0.02)
+        self.assertFalse(self.sessions.has_session(sid))
+        self.assertFalse(self.rtc._programs.get(sid))
+
+    async def _open_offer(self):
+        client = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+        self.addAsyncCleanup(client.close)
+        client.addTransceiver("audio", direction="recvonly")
+        client.addTransceiver("video", direction="recvonly")
+        await client.setLocalDescription(await client.createOffer())
+        resp = await self.http.post(
+            "/offer",
+            json={"sdp": client.localDescription.sdp, "type": "offer"},
+        )
+        return client, await resp.json()
 
     async def test_close_detaches_subtitle_queue_without_close_event(self):
         avatar = RelayAvatar()

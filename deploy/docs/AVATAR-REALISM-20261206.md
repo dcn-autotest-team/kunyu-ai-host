@@ -12,23 +12,27 @@
 4. MuseTalk 官方明确承认：人脸区域 256、部分身份细节（唇形/颜色/胡须）保留不好、单帧生成有 jitter；建议叠加 GFPGAN 等超分。
 5. 当前源是风格化插画，不是真人/高质量写实素材；插画+低分辨率人脸再经 256 生成，真实感上限很低。
 
-## 1. 当前生产状态（2026-12-06 v3）
+## 1. 当前生产状态（2026-12-07 v4）
 
-- 用户提供了三版素材后，当前生产 `wave_stage_man` 已换成 **v3 照片级全身舞台版**：
-  - `01-host_photo_idle_15s_1080p.mp4` 前 0–285 帧
-  - 286 帧、1920×1080、约 11.4 秒；25fps；双手放下；固定机位
-  - 左右「神州数码 / KUNTAI 神州鲲泰」logo 完整
-  - 脸 bbox 121–123 × 150–153 px；源是照片级，实际观感明显优于插画的 v2
-  - 3.2s 音频渲染约 2.35s；隔离 app 8024 和生产 host.html 均实测 1080p 正常
-  - `GET :18830/health` 期望 `avatar_id=wave_stage_man, frames=286`
+- 用户提供了第四版动作素材后，当前生产 `wave_stage_man` 已换成 **v4 照片级动作版**：
+  - `01-host_actions_photo.mp4` 全片：456 帧、1920×1080、18.2 秒
+  - 25fps；真人照片级；双手自然动作/挥手；左右「神州数码 / KUNTAI 神州鲲泰」logo 完整
+  - 脸 bbox 约 117–124 × 124–162 px；源是照片级，实际观感清楚
+  - 渲染 3.2s 音频约 2.4s；生产 host.html 实测 1920×1080/25fps 正常
+  - `GET :18830/health` 期望 `avatar_id=wave_stage_man, frames=456`
 - 旧版备份：
+  - v3 照片级全身 1080p：`/root/kunyu-backups/avatar-wave-v3-20261207-062136/wave_stage_man`
   - v2 插画 1080p：`/root/kunyu-backups/avatar-wave-v2-20261206-102407/wave_stage_man`
   - 123 帧无缝往返包：`/root/kunyu-backups/avatar-wave-boomerang2-20261206-064250/wave_stage_man`
   - 21 帧自然包：`/root/kunyu-backups/avatar-wave-neutral21-20261206-023801/wave_stage_man`
   - 原挥手包：`/root/kunyu-backups/avatar-wave-package-20261206-015801/wave_stage_man`
-- 质量判断：v3 的“真人质感 + 完整 logo”是目前最好的一版；脸像素比 v2 小，
-  但照片级细节弥补了这一点。若还想再提升，优先给 4K 或更近的胸像但保留 logo 安全边距，
-  而不是继续在 1080p 全身图上调帧。
+- 质量判断：v4 的“真人质感 + 完整 logo + 自然动作”是目前最好的一版；
+  18.2 秒循环比 11.4 秒更不容易看出重复。若还要提升，优先给 4K 或更近的胸像但保留 logo
+  安全边距，而不是继续在 1080p 全身图上调帧。
+
+## 1.1 模板库补充（2026-12-07）
+
+用户又提供了 3m13s 的 `01-30-.mp4` 模板合集（1280×720/25fps，30 个 3.8s 动作片段，10 个主播场景）。已拆成 30 个 clean 片段并构建 9 个 MuseTalk 包；其中 **T16 坐姿会议室男主持**（人脸 217–230×294–312）和 **T13 暖光演播室女主持**（219–231×303–325）的实测人脸细节明显优于 v4（约 120×160）。**2026-12-07 15:22 UTC 生产已切到 T16**；T13 保留备选，v4 保留回滚。模板库页面 `/templates.html`，细节见 `DIGITAL-HUMAN-TEMPLATES-20261207.md`。
 
 ## 2. 业内专业做法
 

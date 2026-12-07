@@ -3674,9 +3674,13 @@
                             </div>` : ''}
                             <div class="card-actions mt-auto">
                                 ${a.status === 'completed'
-                                    ? `<button class="btn btn-sm btn-primary-custom" onclick="useAvatar('${enc}')">
-                                           <i class="bi bi-play-fill"></i> 使用
-                                       </button>`
+                                    ? (a.renderable === false && a.avatar_id.startsWith('tpl_')
+                                        ? `<button class="btn btn-sm btn-outline-custom" onclick="window.open('/templates.html','_blank')">
+                                               <i class="bi bi-grid"></i> 模板库选择
+                                           </button>`
+                                        : `<button class="btn btn-sm btn-primary-custom" onclick="useAvatar('${enc}')">
+                                               <i class="bi bi-play-fill"></i> 使用
+                                           </button>`)
                                     : `<button class="btn btn-sm btn-primary-custom" disabled
                                                title="生成完成后才能使用">
                                            <i class="bi bi-play-fill"></i> 使用
@@ -3911,6 +3915,10 @@
             const item = avatarMap[avatar];
             if (!item || item.status !== 'completed') {
                 showToast('<i class="bi bi-exclamation-triangle me-1"></i>该形象还未生成完成，暂不能使用', 'error');
+                return;
+            }
+            if (item.renderable === false && avatar.startsWith('tpl_')) {
+                window.open('/templates.html', '_blank');
                 return;
             }
             window.open('/index.html?avatar=' + encodeURIComponent(avatar), '_blank');

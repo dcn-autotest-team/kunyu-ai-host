@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>数字人模板库 · 鲲语</title>
+<script src="/assets/theme.js"></script>
+<link rel="stylesheet" href="/assets/theme.css">
+<style>
+  :root{--bg:#0d1017;--card:#151922;--line:#252b38;--text:#eef1f7;--muted:#9aa4b6;--red:#d7001b;--ok:#2ecc71;--warn:#f5a623;}
+  body{margin:0;background:radial-gradient(1200px 600px at 50% -10%,#1b2438 0%,#0d1017 55%);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;}
+  .wrap{max-width:1440px;margin:0 auto;padding:36px 28px 64px;}
+  .top{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;flex-wrap:wrap;}
+  h1{font-size:30px;margin:0 0 10px;letter-spacing:.5px;}
+  .sub{color:var(--muted);font-size:14px;line-height:1.7;max-width:900px;}
+  .back{color:var(--text);text-decoration:none;border:1px solid var(--line);padding:10px 16px;border-radius:10px;font-size:13px;background:var(--card);white-space:nowrap;}
+  .notice{margin:24px 0 30px;border:1px solid #3a2a15;background:#1c1710;color:#e8c98c;border-radius:12px;padding:14px 18px;font-size:13px;line-height:1.8;}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:20px;}
+  .card{background:linear-gradient(180deg,#171c26 0%,#121620 100%);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.25);display:flex;flex-direction:column;}
+  .video{width:100%;aspect-ratio:16/9;object-fit:cover;background:#000;display:block;}
+  .body{padding:14px 16px 16px;display:flex;flex-direction:column;gap:8px;flex:1;}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:10px;}
+  .name{font-size:17px;font-weight:700;}
+  .tag{font-size:11px;padding:3px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap;}
+  .tag.rec{color:#8ef0b8;border-color:#1f5c3b;background:#10241a;}
+  .tag.video{color:#ffd28e;border-color:#5c3f1f;background:#241a10;}
+  .tag.illus{color:#9fd0ff;border-color:#1f3f5c;background:#101c24;}
+  .tag.info{color:#cfd6e4;}
+  .meta{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;font-size:12px;color:var(--muted);}
+  .meta b{color:#dfe5f0;font-weight:600;}
+  .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px;}
+  .act{font-size:11px;color:#c8d1e0;background:#1b2230;border:1px solid #283246;border-radius:7px;padding:4px 8px;}
+  .pkg{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:#8fa0bb;background:#0e131c;border:1px dashed #2a3448;border-radius:7px;padding:6px 8px;overflow-wrap:anywhere;}
+  .demo{display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-top:4px;padding:8px 10px;border-radius:9px;background:#3a0d14;border:1px solid #6b1b26;color:#ffb3bd;text-decoration:none;font-size:12px;font-weight:600;}
+  .demo:hover{background:#4a111a;color:#fff;}
+  .current-line{margin-top:10px;font-size:13px;color:#9fd0ff;background:#101c24;border:1px solid #1f3f5c;border-radius:9px;padding:7px 10px;display:inline-block;}
+  .tag.current{display:none;color:#07130c;background:#2ecc71;border-color:#2ecc71;font-weight:700;}
+  .card.is-current{border-color:#2ecc71;box-shadow:0 0 0 1px rgba(46,204,113,.35),0 10px 30px rgba(0,0,0,.25);}
+  .card.is-current .tag.current{display:inline-block;}
+  .use-btn{width:100%;margin-top:6px;padding:10px 12px;border-radius:9px;border:1px solid #6b1b26;background:#3a0d14;color:#ffb3bd;font-size:13px;font-weight:700;cursor:pointer;}
+  .use-btn:hover:not(:disabled){background:#4a111a;color:#fff;}
+  .use-btn:disabled{opacity:.55;cursor:not-allowed;}
+  .use-btn.current{background:#10241a;border-color:#1f5c3b;color:#8ef0b8;cursor:default;}
+  .meeting-hint{margin-top:8px;color:#ff9d9d;font-size:12px;display:none;}
+  .mask{position:fixed;inset:0;background:rgba(5,7,11,.72);backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;z-index:99;}
+  .mask.show{display:flex;}
+  .mask-card{width:min(460px,90vw);background:#151922;border:1px solid #2a3448;border-radius:16px;padding:26px 24px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.5);}
+  .mask-card h3{margin:0 0 10px;font-size:19px;}
+  .mask-card p{margin:0;color:#9aa4b6;font-size:13px;line-height:1.7;}
+  .spinner{width:34px;height:34px;border-radius:50%;border:3px solid #2a3448;border-top-color:#d7001b;margin:0 auto 16px;animation:spin 1s linear infinite;}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .foot{margin-top:38px;border-top:1px solid var(--line);padding-top:20px;color:var(--muted);font-size:13px;line-height:1.9;}
+  .foot b{color:#dfe5f0;}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;font-size:12px;}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle;}
+  .hr{height:1px;background:var(--line);margin:10px 0;}
+  @media (max-width:520px){h1{font-size:23px}.wrap{padding:24px 16px 48px}.meta{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1>鲲语数字人模板库</h1>
+      <div class="sub">
+        从 <b>01-30-.mp4</b> 拆分：3m13s / 1280×720 / 25fps，共 <b>30 个动作片段</b>，归并为 <b>10 个主播场景</b>。已去掉左下角烧录标签；T13/T25 重新裁成胸像，人脸更大。
+      </div>
+      <div class="current-line" id="currentLine">当前生产：读取中…</div>
+    </div>
+    <a class="back" href="/manage.html#avatars">返回形象管理</a>
+  </div>
+
+  <div class="notice">
+    <b>现在可以直接在本页选模板。</b>点卡片上的「使用此模板」会切换生产：会重启 18830 渲染服务，约 15–20 秒，并断开当前已打开的画面；<b>会议进行中不可切换</b>。切换成功后自动打开 host 页面，点「打开画面」即可看效果。
+    T07 蓝鲸吉祥物 MuseTalk 人脸检测失败，仅保留视频模板。
+    <div class="meeting-hint" id="meetingHint">会议正在进行，模板切换已暂时禁用；结束会议后再选。</div>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <div class="mask" id="switchMask">
+    <div class="mask-card">
+      <div class="spinner"></div>
+      <h3 id="maskTitle">正在切换数字人…</h3>
+      <p id="maskText">正在重启渲染服务并加载新模板，约 15–20 秒。请不要关闭页面。</p>
+    </div>
+  </div>
+
+  <div class="foot">
+    <div class="hr"></div>
+    <b>构建结果：</b>9 个 MuseTalk 可用包（T01/T04/T10/T13/T16/T19/T22/T25/T28）+ 1 个视频模板（T07）。
+    每个主播另有两个动作片段（挥手/倾听/点头/致谢等），共 30 个 3.8s 片段，源文件在
+    <span class="pkg">data/avatar_src/templates/clips_720p/</span>。
+    <div class="legend">
+      <span><i class="dot" style="background:#2ecc71"></i>推荐 / 当前生产</span>
+      <span><i class="dot" style="background:#9fd0ff"></i>插画风格（MuseTalk 可驱动，但不是照片级）</span>
+      <span><i class="dot" style="background:#ffd28e"></i>仅视频（非人类/无脸）</span>
+    </div>
+    <div class="hr"></div>
+    <b>切换建议：</b>T16 坐姿会议室男主持（人脸 217×294，最贴近会议主持场景，已切换为生产）；T13 暖光演播室女主持（人脸 219×303，演播室质感最好，可随时切换）。
+    T01 与旧 v4 同一舞台，但 v4 是原生 1080p/18.2s。
+    <div class="hr"></div>
+    <button class="use-btn" style="max-width:420px" onclick="useTemplate('wave_stage_man')">回滚到 wave_stage_man v4（18.2s 品牌舞台原版）</button>
+  </div>
+</div>
+
+<script>
+const DATA = [
+  {n:"01", id:"tpl_stage_man", name:"品牌舞台男主持", scene:"品牌舞台 · 全身", face:"120×160", frames:"380 帧 / 15.2s", acts:["待机","开场挥手","倾听"], tag:"info", tagText:"与 v4 同场景", video:"t01.mp4", pkg:"tpl_stage_man"},
+  {n:"04", id:"tpl_stage_man_illustrated", name:"品牌舞台插画男主持", scene:"品牌舞台 · 插画", face:"124×194", frames:"95 帧 / 3.8s", acts:["开场挥手","讲解","点头"], tag:"illus", tagText:"插画", video:"t04.mp4", pkg:"tpl_stage_man_illustrated"},
+  {n:"07", id:"", name:"鲲泰蓝鲸吉祥物", scene:"品牌舞台 · 3D 吉祥物", face:"人脸检测失败", frames:"95 帧 / 3.8s", acts:["开场挥手","点头","讲解"], tag:"video", tagText:"仅视频", video:"t07.mp4", pkg:"—", posterOnly:true},
+  {n:"10", id:"tpl_datacenter_woman", name:"数据中心女主持", scene:"数据中心 · 讲解", face:"143×210", frames:"95 帧 / 3.8s", acts:["讲解","致谢","倾听"], tag:"info", tagText:"单动作", video:"t10.mp4", pkg:"tpl_datacenter_woman"},
+  {n:"13", id:"tpl_warm_studio_woman", name:"暖光演播室女主持", scene:"暖光演播室 · 胸像", face:"219×303", frames:"380 帧 / 15.2s", acts:["待机","倾听","致谢"], tag:"rec", tagText:"推荐", video:"t13.mp4", pkg:"tpl_warm_studio_woman"},
+  {n:"16", id:"tpl_meeting_room_man", name:"坐姿会议室男主持", scene:"会议室 · 坐姿", face:"217×294", frames:"380 帧 / 15.2s", acts:["待机","点头","倾听"], tag:"rec", tagText:"推荐", video:"t16.mp4", pkg:"tpl_meeting_room_man", demo:"t16_live_demo_face.mp4"},
+  {n:"19", id:"tpl_white_studio_woman", name:"白棚女主持", scene:"白棚 · 全身", face:"122×168", frames:"380 帧 / 15.2s", acts:["待机","倾听","致谢"], tag:"info", tagText:"白棚", video:"t19.mp4", pkg:"tpl_white_studio_woman"},
+  {n:"22", id:"tpl_dark_stage_man", name:"深蓝灯光舞台男主持", scene:"深蓝灯光舞台", face:"148×203", frames:"380 帧 / 15.2s", acts:["待机","点头","倾听"], tag:"info", tagText:"舞台", video:"t22.mp4", pkg:"tpl_dark_stage_man"},
+  {n:"25", id:"tpl_warm_illustrated_woman", name:"暖色插画女主持", scene:"暖色插画 · 胸像", face:"267×354", frames:"380 帧 / 15.2s", acts:["待机","点头","倾听"], tag:"illus", tagText:"插画", video:"t25.mp4", pkg:"tpl_warm_illustrated_woman"},
+  {n:"28", id:"tpl_led_hall_man", name:"LED 演播厅男主持", scene:"LED 演播厅", face:"126×170", frames:"380 帧 / 15.2s", acts:["待机","倾听","致谢"], tag:"info", tagText:"LED", video:"t28.mp4", pkg:"tpl_led_hall_man"}
+];
+const grid = document.getElementById('grid');
+grid.innerHTML = DATA.map(t => `
+  <div class="card" data-avatar="${t.pkg}" data-id="${t.id}">
+    ${t.posterOnly
+      ? `<img class="video" src="/assets/templates/${t.video.replace(".mp4",".jpg")}" alt="${t.name}">`
+      : `<video class="video" src="/assets/templates/${t.video}" poster="/assets/templates/${t.video.replace(".mp4",".jpg")}" muted autoplay loop playsinline preload="metadata"></video>`}
+    <div class="body">
+      <div class="row">
+        <div class="name">T${t.n} ${t.name}</div>
+        <span class="tag current">当前生产</span>
+        <span class="tag ${t.tag}">${t.tagText}</span>
+      </div>
+      <div class="meta">
+        <div>场景：<b>${t.scene}</b></div>
+        <div>人脸：<b>${t.face}</b></div>
+        <div>素材：<b>${t.frames}</b></div>
+        <div>动作：<b>${t.acts.length} 个</b></div>
+      </div>
+      <div class="acts">${t.acts.map(a=>`<span class="act">${a}</span>`).join('')}</div>
+      <div class="pkg">包：${t.pkg}</div>
+      ${t.demo ? `<a class="demo" href="/assets/templates/${t.demo}" target="_blank" rel="noopener">▶ 实拍口播 5 秒</a>` : ''}
+      <button class="use-btn" data-avatar="${t.pkg}" onclick="useTemplate('${t.pkg}')" ${t.pkg === "—" ? "disabled" : ""}>${t.pkg === "—" ? "仅视频，不可上播" : "使用此模板"}</button>
+    </div>
+  </div>
+`).join('');
+
+let currentAvatar = "";
+let meetingRunning = false;
+
+function showMask(title, text) {
+  document.getElementById('maskTitle').textContent = title;
+  document.getElementById('maskText').textContent = text;
+  document.getElementById('switchMask').classList.add('show');
+}
+function hideMask() { document.getElementById('switchMask').classList.remove('show'); }
+
+function renderState() {
+  const nameById = {};
+  DATA.forEach(t => { nameById[t.id] = `T${t.n} ${t.name}`; });
+  document.querySelectorAll('.card').forEach(card => {
+    const id = card.dataset.id || '';
+    const isCurrent = !!id && id === currentAvatar;
+    card.classList.toggle('is-current', isCurrent);
+    const btn = card.querySelector('.use-btn');
+    if (!btn) return;
+    if (card.dataset.avatar === '—') {
+      btn.textContent = '仅视频，不可上播';
+      btn.disabled = true;
+      btn.classList.remove('current');
+      return;
+    }
+    if (isCurrent) {
+      btn.textContent = '当前使用';
+      btn.classList.add('current');
+      btn.disabled = true;
+    } else {
+      btn.textContent = '使用此模板';
+      btn.classList.remove('current');
+      btn.disabled = meetingRunning;
+    }
+  });
+  const line = document.getElementById('currentLine');
+  line.textContent = currentAvatar
+    ? `当前生产：${nameById[currentAvatar] || currentAvatar}（${currentAvatar}）`
+    : '当前生产：读取失败，请刷新';
+  document.getElementById('meetingHint').style.display = meetingRunning ? 'block' : 'none';
+}
+
+async function refreshState() {
+  try {
+    const [avatarsRes, statusRes] = await Promise.all([
+      fetch('/api/avatar', {cache: 'no-store'}),
+      fetch('/api/host/status', {cache: 'no-store'}),
+    ]);
+    const avatars = (await avatarsRes.json()).data.avatars || [];
+    const st = (await statusRes.json()).data || {};
+    const cur = avatars.find(a => a.renderable === true);
+    currentAvatar = cur ? cur.avatar_id : '';
+    const state = (st.brain || {}).state;
+    meetingRunning = (st.running === true) || (state && state !== 'idle' && state !== 'closed');
+  } catch (e) {
+    console.error('refresh state failed', e);
+  }
+  renderState();
+}
+
+async function useTemplate(avatarId) {
+  if (!avatarId || avatarId === '—') return;
+  if (meetingRunning) {
+    alert('会议正在进行，切换会打断主持。请等会议结束后再切换。');
+    return;
+  }
+  if (!confirm(`切换到「${avatarId}」？\n\n会重启渲染服务约 15–20 秒，并断开当前已打开的画面。`)) return;
+  showMask('正在切换数字人…', `正在加载 ${avatarId}，约 15–20 秒。请不要关闭页面。`);
+  try {
+    const res = await fetch('/api/avatar/activate', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({avatar_id: avatarId}),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.code !== 0) {
+      hideMask();
+      alert(data.msg || `切换失败（HTTP ${res.status}）`);
+      refreshState();
+      return;
+    }
+    showMask('切换成功', `已切换到 ${avatarId}，正在打开画面…`);
+    setTimeout(() => { location.href = '/host.html'; }, 1200);
+  } catch (e) {
+    hideMask();
+    alert('网络错误：' + (e.message || e));
+    refreshState();
+  }
+}
+
+refreshState();
+setInterval(refreshState, 5000);
+</script>
+</body>
+</html>
