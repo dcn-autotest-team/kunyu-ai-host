@@ -14,7 +14,12 @@ from avatars.musetalk.whisper.audio2feature import Audio2Feature
 from avatars.musetalk.myutil import get_image_blending
 import soundfile as sf
 
+class InputError(ValueError):
+    """Bad or unusable client audio; the HTTP layer maps it to 400."""
+
+
 FPS = 25
+SPF = 16000 // FPS  # 640 samples per video frame (40 ms)
 BATCH = int(os.environ.get("MUSETALK_BATCH", "16"))
 MAXSEC = 30
 AVATAR_ID = os.environ.get("MUSETALK_AVATAR_ID", "wave_stage_man")
@@ -22,6 +27,16 @@ AVATAR_DIR = os.path.join("data/avatars", AVATAR_ID)
 DEVICE = torch.device("npu:0")
 _lock = threading.Lock()
 _st = {}
+
+
+def _offset_plan(total_samples, audio_offset_ms):
+    """audio_offset_ms -> (offset_frames, offset_samples), both 40 ms aligned."""
+    if not audio_offset_ms:
+        return 0, 0
+    frames = int(round(float(audio_offset_ms) * FPS / 1000.0))
+    frames = max(0, frames)
+    frames = min(frames, total_samples // SPF)
+    return frames, frames * SPF
 
 def _load_avatar():
     lat = torch.load(os.path.join(AVATAR_DIR, "latents.pt"), map_location="cpu")
@@ -65,23 +80,34 @@ def _feat_chunk(st, feats, idx):
                                             audio_feat_length=[2, 2], fps=FPS)
     return sel.reshape(-1, 384)
 
-def render(wav16):
-    """wav16: float32 16k mono -> (list of BGR frames, dur)"""
+def render(wav16, start_frame=0, audio_offset_ms=0):
+    """wav16: float32 16k mono -> (list of BGR frames, dur).
+
+    start_frame selects the material frame for output frame 0.
+    audio_offset_ms uses the leading samples only as Whisper context; output
+    starts at that 40 ms aligned offset.  Defaults preserve legacy behaviour.
+    """
     st = load()
+    total_wav = wav16
+    offset_frames, offset_samples = _offset_plan(len(total_wav), audio_offset_ms)
+    if offset_samples:
+        wav16 = total_wav[offset_samples:]
     dur = len(wav16) / 16000.0
     nframes = max(1, int(dur * FPS))
-    feats = _features(st["audio"], wav16)
+    feats = _features(st["audio"], total_wav)
+    start_frame = int(start_frame) % len(st["frames"])
     out = []
     for s in range(0, nframes, BATCH):
         n = min(BATCH, nframes - s)
-        af = np.stack([_feat_chunk(st, feats, s + i) for i in range(n)])
+        af = np.stack([_feat_chunk(st, feats, offset_frames + s + i) for i in range(n)])
         af = torch.from_numpy(af).to(DEVICE, dtype=st["unet"].model.dtype)
         af = st["pe"](af)
-        lb = torch.cat([st["lat"][(s + i) % len(st["lat"])] for i in range(n)]).to(DEVICE, dtype=st["unet"].model.dtype)
+        lb = torch.cat([st["lat"][(start_frame + s + i) % len(st["lat"])]
+                        for i in range(n)]).to(DEVICE, dtype=st["unet"].model.dtype)
         pred = st["unet"].model(lb, st["timesteps"], encoder_hidden_states=af).sample
         imgs = st["vae"].decode_latents(pred)
         for i in range(n):
-            idx = (s + i) % len(st["frames"])
+            idx = (start_frame + s + i) % len(st["frames"])
             bbox = st["coords"][idx]
             x1, y1, x2, y2 = bbox
             res = cv2.resize(imgs[i].astype(np.uint8), (x2 - x1, y2 - y1))
@@ -89,35 +115,63 @@ def render(wav16):
                                           st["masks"][idx], st["mask_coords"][idx]))
     return out, dur
 
-def make_avatar_video(audio_bytes: bytes):
+
+def make_avatar_video(audio_bytes: bytes, start_frame: int = 0, audio_offset_ms: int = 0):
+    if not audio_bytes:
+        raise InputError("empty audio")
     t0 = time.time()
-    tmpd = tempfile.mkdtemp()
-    a_in = os.path.join(tmpd, "in.bin")
-    a_16k = os.path.join(tmpd, "a16.wav")
-    with open(a_in, "wb") as f:
-        f.write(audio_bytes)
-    r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", a_in, "-ar", "16000", "-ac", "1", "-f", "wav", a_16k],
-                       capture_output=True, timeout=60)
-    if r.returncode != 0:
-        raise ValueError("音频转 16k 失败：" + (r.stderr or b"").decode("utf-8", "ignore")[:150])
-    wav, sr = sf.read(a_16k, dtype="float32")
-    if sr != 16000:
-        raise ValueError("采样率异常: %s" % sr)
-    if len(wav) < 3200:
-        raise ValueError("音频太短（<0.2s）")
-    with _lock:
-        frames, dur = render(wav)
-    h, w = frames[0].shape[:2]
-    out_path = os.path.join(tmpd, "out.mp4")
-    p = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24",
-                          "-s", "%dx%d" % (w, h), "-r", str(FPS), "-i", "-", "-i", a_16k,
-                          "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
-                          "-c:a", "aac", "-movflags", "+faststart", "-shortest", out_path],
-                         stdin=subprocess.PIPE)
-    for f in frames:
-        p.stdin.write(f.tobytes())
-    p.stdin.close()
-    p.wait()
-    mp4 = open(out_path, "rb").read()
-    stat = {"gen_ms": round((time.time() - t0) * 1000, 1), "audio_sec": round(dur, 3), "frames": len(frames)}
+    with tempfile.TemporaryDirectory(prefix="musetalk-render-") as tmpd:
+        a_in = os.path.join(tmpd, "in.bin")
+        a_16k = os.path.join(tmpd, "a16.wav")
+        with open(a_in, "wb") as f:
+            f.write(audio_bytes)
+        try:
+            r = subprocess.run(
+                ["ffmpeg", "-y", "-loglevel", "error", "-i", a_in, "-ar", "16000",
+                 "-ac", "1", "-f", "wav", a_16k],
+                capture_output=True, timeout=60)
+        except subprocess.TimeoutExpired as exc:
+            raise InputError("audio conversion timed out") from exc
+        except OSError as exc:
+            raise InputError("ffmpeg is unavailable") from exc
+        if r.returncode != 0:
+            raise InputError("音频转 16k 失败：" + (r.stderr or b"").decode(
+                "utf-8", "ignore")[:150])
+        try:
+            wav, sr = sf.read(a_16k, dtype="float32")
+        except Exception as exc:  # noqa: BLE001
+            raise InputError("decoded audio is unreadable") from exc
+        if sr != 16000:
+            raise InputError("采样率异常: %s" % sr)
+        if len(wav) < 3200:
+            raise InputError("音频太短（<0.2s）")
+        _, offset_samples = _offset_plan(len(wav), audio_offset_ms)
+        if len(wav) - offset_samples < 3200:
+            raise InputError("audio_offset 后有效音频太短（<0.2s）")
+        with _lock:
+            frames, dur = render(wav, start_frame=start_frame,
+                                 audio_offset_ms=audio_offset_ms)
+        h, w = frames[0].shape[:2]
+        out_path = os.path.join(tmpd, "out.mp4")
+        a_src = a_16k
+        if offset_samples:
+            a_src = os.path.join(tmpd, "aout.wav")
+            sf.write(a_src, wav[offset_samples:], 16000, subtype="PCM_16")
+        p = subprocess.Popen(
+            ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo",
+             "-pix_fmt", "bgr24", "-s", "%dx%d" % (w, h), "-r", str(FPS),
+             "-i", "-", "-i", a_src, "-c:v", "libx264", "-preset", "veryfast",
+             "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart",
+             "-shortest", out_path],
+            stdin=subprocess.PIPE)
+        for f in frames:
+            p.stdin.write(f.tobytes())
+        p.stdin.close()
+        if p.wait() != 0:
+            raise RuntimeError("ffmpeg video encode failed")
+        with open(out_path, "rb") as fh:
+            mp4 = fh.read()
+    stat = {"gen_ms": round((time.time() - t0) * 1000, 1),
+            "audio_sec": round(dur, 3), "frames": len(frames),
+            "start_frame": int(start_frame), "audio_offset_ms": int(audio_offset_ms)}
     return mp4, stat
