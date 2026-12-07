@@ -1,0 +1,20 @@
+[Unit]
+Description=Kunyu release agent (PR scan/merge/gate, nightly release)
+After=network-online.target kunyu-app.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/root/kunyu-app
+Environment=PYTHONUNBUFFERED=1
+Environment=KUNYU_RELEASE_STATE_DIR=/root/kunyu-release
+Environment=KUNYU_RELEASE_TZ=Asia/Shanghai
+Environment=KUNYU_RELEASE_WINDOW_START=22:00
+Environment=KUNYU_RELEASE_QUIET_MIN=45
+Environment=KUNYU_RELEASE_BASELINE=tests/baseline/20261206_m01
+Environment=KUNYU_RELEASE_E2E_PORT=8020
+ExecStart=/root/kunyu-app/venv/bin/python /root/kunyu-app/scripts/release_agent.py run
+# 全量门禁 + E2E-A/B + UI 可能跑上一小时以上；oneshot 允许最长 6 小时。
+TimeoutStartSec=21600
+Nice=10
+IOSchedulingClass=best-effort

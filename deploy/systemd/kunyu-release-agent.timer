@@ -1,0 +1,13 @@
+[Unit]
+Description=Run Kunyu release agent every 10 minutes
+
+[Timer]
+OnBootSec=5min
+# 从“上一次跑完”开始算 10 分钟，避免长门禁任务结束后立刻重跑。
+OnUnitInactiveSec=10min
+AccuracySec=30s
+Persistent=true
+Unit=kunyu-release-agent.service
+
+[Install]
+WantedBy=timers.target
