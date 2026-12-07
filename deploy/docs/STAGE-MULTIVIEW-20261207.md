@@ -72,6 +72,7 @@
 | 双观众 10min soak | 两页持续 25fps、无 10s 看门狗、刷新/切导播台均保持同一 session；详见 `tests/baseline/gates/VIEWER-CHURN-20261207/prod-multiplex-soak-10min.json` |
 | host + stage 声音 | 投影出声、host 静音；投影刷新仍出声；投影关闭后 host 自动接管 |
 | 大屏可见视频 | `pcCount=1`、`stallCalls=0`、frames 222、dropped 2 |
+| 生产 8010 重启后 | 两页同 session，refresh 0.250s/console 切回均 `session_kept=true`，`created=1`、`rejected=0` |
 
 单元/集成：`tests.test_rtc_lifecycle` + `tests.test_rtc_viewer_resume` 共 **22** 项通过；
 `tests.test_index_client_experience` **9** 项通过。E2E-A 3/3 PASS（opening 0.220–0.241s，

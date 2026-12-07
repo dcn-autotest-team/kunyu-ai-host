@@ -53,7 +53,7 @@
 | 客户端静态/浏览器测试 | PASS（9 测试） | `tests.test_index_client_experience` |
 | E2E-A 全缓存（隔离 8018，生产代码） | 3/3 PASS | `20261207_165929`、`170713`、`171030` |
 | E2E-B 缓存 miss（隔离 8019，复制 cache 移除指定 answer clip） | 2/2 PASS | `20261207_170324`、`171352` |
-| components asr/tts/llm/render | **FAIL（仅 TTS 服务尾部/时长）** | `20261207_164841`；TTS `max_chunk_gap_p90=2.6464s` vs 2.07336s；ASR/LLM/render PASS |
+| components asr/tts/llm/render | **FAIL（TTS 尾部 + 未入基线的 30fps render）** | `20261207_164841`：TTS `max_chunk_gap_p90=2.6464s` vs 2.07336s；`20261207_172823`：TTS 仅 duration WARN，render latency 2.1257s vs 2.08835s、fps=30 vs 25fps baseline；ASR/LLM PASS |
 | E2E-A 单次（隔离 8016，T16 无固定缓存） | FAIL（cache miss） | `20261207_165205`；不是 viewer 改动，是 T16 未预建 cache；不能作为 E2E 证据 |
 
 E2E-A：opening **0.220–0.241s**、final→audio p50 **0.246–0.469s**（目标 0.5）；
