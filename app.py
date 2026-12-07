@@ -18,6 +18,7 @@
 import json
 import os
 import time
+from datetime import datetime
 
 # .env 必须在任何本地模块导入前加载：utils/sensetime.py、llm.py、tts/kuntai.py
 # 都在模块导入时读取环境变量，晚加载会让密钥/URL 回退成默认值。
@@ -243,6 +244,8 @@ async def _prewarm_tts():
 
 def main():
     global rtc_manager, opt, model,load_avatar
+    # 本进程启动时刻：只收口比它更早的 live 会议，避免误伤其他实例。
+    startup_cutoff = datetime.now().isoformat(timespec="seconds")
     # 解析命令行参数
     from config import parse_args
     opt = parse_args()
@@ -265,6 +268,16 @@ def main():
     # 初始化管理数据库（形象管理）
     from server import admin_db
     admin_db.init_db(os.path.join(getattr(opt, 'data_path', './data'), 'admin.db'))
+
+    # 上一次进程遗留的 live 会议在 SQLite 里会永远显示“进行中”；
+    # 启动时收口为 closed + meta.ended_reason=process_restart。
+    try:
+        from host.minutes.store import reconcile_interrupted_meetings
+        stopped = reconcile_interrupted_meetings(cutoff=startup_cutoff)
+        if stopped:
+            logger.warning("[HOST] marked %d interrupted meeting(s) closed", stopped)
+    except Exception:
+        logger.warning("[HOST] meeting reconcile failed:", exc_info=True)
 
     # 预热 LLM 客户端，避免第一轮 chat 多付 0.9s 初始化
     try:
@@ -333,6 +346,7 @@ def main():
 
     appasync.on_shutdown.append(on_shutdown)
     appasync.router.add_post("/offer", offer)
+    appasync.router.add_post("/api/rtc/viewer-leave", rtc_manager.handle_viewer_leave)
     appasync.router.add_get("/record/{sessionid}", download_record)
 
     # 注册 server/routes.py 中的通用 API 路由

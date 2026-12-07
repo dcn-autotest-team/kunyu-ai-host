@@ -1,0 +1,2630 @@
+{
+  "origin": "https://127.0.0.1:8016",
+  "seconds": 30.0,
+  "started_at": "2026-12-07T16:43:48+0000",
+  "A_first": {
+    "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+    "connState": "connected",
+    "pcState": "connected",
+    "lastVideoFrameAt": 1796661829645,
+    "frameAgeMs": 43,
+    "videoTime": 0.184018,
+    "audioTime": 0.240525,
+    "audioMuted": true,
+    "video": {
+      "framesDecoded": 5,
+      "framesPerSecond": 27,
+      "packetsLost": 0,
+      "jitter": 0
+    },
+    "audio": null,
+    "starts": 1,
+    "reconnects": [],
+    "error": null,
+    "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+  },
+  "B_first": {
+    "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+    "connState": "connected",
+    "pcState": "connected",
+    "lastVideoFrameAt": 1796661829940,
+    "frameAgeMs": 62,
+    "videoTime": 0.004578,
+    "audioTime": 0.060778,
+    "audioMuted": true,
+    "video": {
+      "framesDecoded": 1,
+      "framesPerSecond": null,
+      "packetsLost": 0,
+      "jitter": 0
+    },
+    "audio": null,
+    "starts": 1,
+    "reconnects": [],
+    "error": null,
+    "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+  },
+  "samples": [
+    {
+      "t": 0.0,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661829977,
+        "frameAgeMs": 27,
+        "videoTime": 0.500013,
+        "audioTime": 0.556518,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 13,
+          "framesPerSecond": 26,
+          "packetsLost": 0,
+          "jitter": 0.001
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661829940,
+        "frameAgeMs": 66,
+        "videoTime": 0.008445,
+        "audioTime": 0.064642,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 1,
+          "framesPerSecond": null,
+          "packetsLost": 0,
+          "jitter": 0
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 0.5,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661830478,
+        "frameAgeMs": 31,
+        "videoTime": 1.004731,
+        "audioTime": 1.061239,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 25,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.001
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661830442,
+        "frameAgeMs": 70,
+        "videoTime": 0.514665,
+        "audioTime": 0.570871,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 13,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.001
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 1.01,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661831003,
+        "frameAgeMs": 13,
+        "videoTime": 1.511233,
+        "audioTime": 1.567744,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 37,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661831003,
+        "frameAgeMs": 15,
+        "videoTime": 1.020165,
+        "audioTime": 1.07637,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 25,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 1.52,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661831487,
+        "frameAgeMs": 34,
+        "videoTime": 2.016958,
+        "audioTime": 2.073462,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 50,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661831487,
+        "frameAgeMs": 37,
+        "videoTime": 1.52589,
+        "audioTime": 1.582093,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 38,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 2.02,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661831975,
+        "frameAgeMs": 51,
+        "videoTime": 2.522027,
+        "audioTime": 2.578533,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 62,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.001
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661832005,
+        "frameAgeMs": 23,
+        "videoTime": 2.030764,
+        "audioTime": 2.086963,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 50,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.001
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 2.53,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661832501,
+        "frameAgeMs": 30,
+        "videoTime": 3.026428,
+        "audioTime": 3.082936,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 74,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661832501,
+        "frameAgeMs": 32,
+        "videoTime": 2.535238,
+        "audioTime": 2.591436,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 62,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 3.03,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661832988,
+        "frameAgeMs": 47,
+        "videoTime": 3.530894,
+        "audioTime": 3.5874,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 87,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661832988,
+        "frameAgeMs": 50,
+        "videoTime": 3.039865,
+        "audioTime": 3.096064,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 75,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 3.54,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661833535,
+        "frameAgeMs": 6,
+        "videoTime": 4.036648,
+        "audioTime": 4.093154,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 99,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.001
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661833535,
+        "frameAgeMs": 8,
+        "videoTime": 3.545362,
+        "audioTime": 3.601561,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 87,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.001
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 4.04,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661833934,
+        "frameAgeMs": 112,
+        "videoTime": 4.541443,
+        "audioTime": 4.59795,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 111,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661833995,
+        "frameAgeMs": 53,
+        "videoTime": 4.050262,
+        "audioTime": 4.10646,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 99,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 4.55,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661834486,
+        "frameAgeMs": 65,
+        "videoTime": 5.046318,
+        "audioTime": 5.102823,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 123,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661834547,
+        "frameAgeMs": 6,
+        "videoTime": 4.555179,
+        "audioTime": 4.611377,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 112,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 5.05,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661834983,
+        "frameAgeMs": 73,
+        "videoTime": 5.551192,
+        "audioTime": 5.6077,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 136,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661835015,
+        "frameAgeMs": 43,
+        "videoTime": 5.06032,
+        "audioTime": 5.116519,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 124,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 5.56,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661835509,
+        "frameAgeMs": 52,
+        "videoTime": 6.056467,
+        "audioTime": 6.112975,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 147,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661835448,
+        "frameAgeMs": 115,
+        "videoTime": 5.565391,
+        "audioTime": 5.621589,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 135,
+          "framesPerSecond": 23,
+          "packetsLost": 0,
+          "jitter": 0.004
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 6.06,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661836004,
+        "frameAgeMs": 62,
+        "videoTime": 6.561628,
+        "audioTime": 6.618135,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 160,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661836066,
+        "frameAgeMs": 4,
+        "videoTime": 6.072286,
+        "audioTime": 6.128486,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 148,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 6.57,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661836563,
+        "frameAgeMs": 10,
+        "videoTime": 7.068572,
+        "audioTime": 7.125087,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 173,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661836563,
+        "frameAgeMs": 12,
+        "videoTime": 6.577207,
+        "audioTime": 6.633405,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 161,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 7.07,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661837028,
+        "frameAgeMs": 50,
+        "videoTime": 7.573663,
+        "audioTime": 7.630169,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 184,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661836966,
+        "frameAgeMs": 114,
+        "videoTime": 7.082264,
+        "audioTime": 7.138462,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 172,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 7.58,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661837560,
+        "frameAgeMs": 23,
+        "videoTime": 8.078197,
+        "audioTime": 8.134703,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 197,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661837529,
+        "frameAgeMs": 55,
+        "videoTime": 7.586784,
+        "audioTime": 7.642983,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 185,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 8.08,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661838053,
+        "frameAgeMs": 34,
+        "videoTime": 8.582777,
+        "audioTime": 8.639283,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 209,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.004
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661838053,
+        "frameAgeMs": 36,
+        "videoTime": 8.091582,
+        "audioTime": 8.14778,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 197,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.004
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 8.59,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661838487,
+        "frameAgeMs": 105,
+        "videoTime": 9.087512,
+        "audioTime": 9.144018,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 221,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661838579,
+        "frameAgeMs": 15,
+        "videoTime": 8.596022,
+        "audioTime": 8.652221,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 209,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 9.09,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661839072,
+        "frameAgeMs": 26,
+        "videoTime": 9.593471,
+        "audioTime": 9.649976,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 234,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.001
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661839072,
+        "frameAgeMs": 28,
+        "videoTime": 9.102079,
+        "audioTime": 9.158277,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 222,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 9.6,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661839564,
+        "frameAgeMs": 38,
+        "videoTime": 10.098056,
+        "audioTime": 10.154564,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 246,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661839533,
+        "frameAgeMs": 71,
+        "videoTime": 9.606676,
+        "audioTime": 9.662875,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 234,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.001
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 10.1,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661840086,
+        "frameAgeMs": 21,
+        "videoTime": 10.602678,
+        "audioTime": 10.659185,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 258,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661840086,
+        "frameAgeMs": 23,
+        "videoTime": 10.111348,
+        "audioTime": 10.167547,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 246,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 11.06,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661840995,
+        "frameAgeMs": 70,
+        "videoTime": 0.697986,
+        "audioTime": 0.765632,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 17,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661841031,
+        "frameAgeMs": 36,
+        "videoTime": 11.069283,
+        "audioTime": 11.125482,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 269,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 11.56,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661841566,
+        "frameAgeMs": 4,
+        "videoTime": 1.202704,
+        "audioTime": 1.270348,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 30,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661841566,
+        "frameAgeMs": 6,
+        "videoTime": 11.573987,
+        "audioTime": 11.630185,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 282,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 12.07,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661842037,
+        "frameAgeMs": 37,
+        "videoTime": 1.707371,
+        "audioTime": 1.775016,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 42,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661842068,
+        "frameAgeMs": 9,
+        "videoTime": 12.078827,
+        "audioTime": 12.135025,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 294,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 12.57,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661842534,
+        "frameAgeMs": 45,
+        "videoTime": 2.212159,
+        "audioTime": 2.279803,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 54,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661842534,
+        "frameAgeMs": 47,
+        "videoTime": 12.583699,
+        "audioTime": 12.639896,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 306,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 13.08,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661843002,
+        "frameAgeMs": 83,
+        "videoTime": 2.71786,
+        "audioTime": 2.785506,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 67,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661843064,
+        "frameAgeMs": 23,
+        "videoTime": 13.089147,
+        "audioTime": 13.145345,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 319,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 13.58,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661843530,
+        "frameAgeMs": 60,
+        "videoTime": 3.22246,
+        "audioTime": 3.290104,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 79,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661843530,
+        "frameAgeMs": 61,
+        "videoTime": 13.593764,
+        "audioTime": 13.649962,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 331,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 14.09,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661844090,
+        "frameAgeMs": 4,
+        "videoTime": 3.727084,
+        "audioTime": 3.794728,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 91,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661844090,
+        "frameAgeMs": 6,
+        "videoTime": 14.098353,
+        "audioTime": 14.154552,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 343,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 14.59,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661844595,
+        "frameAgeMs": 4,
+        "videoTime": 4.231741,
+        "audioTime": 4.299387,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 104,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661844595,
+        "frameAgeMs": 6,
+        "videoTime": 14.603013,
+        "audioTime": 14.659211,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 356,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 15.1,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661845060,
+        "frameAgeMs": 44,
+        "videoTime": 4.736573,
+        "audioTime": 4.804219,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 116,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661845060,
+        "frameAgeMs": 46,
+        "videoTime": 15.107966,
+        "audioTime": 15.164165,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 368,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 15.6,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661845560,
+        "frameAgeMs": 49,
+        "videoTime": 5.2422,
+        "audioTime": 5.309845,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 128,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.004
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661845590,
+        "frameAgeMs": 21,
+        "videoTime": 15.613424,
+        "audioTime": 15.669622,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 380,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 16.11,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661846107,
+        "frameAgeMs": 7,
+        "videoTime": 5.746515,
+        "audioTime": 5.814161,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 141,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661846046,
+        "frameAgeMs": 69,
+        "videoTime": 16.117564,
+        "audioTime": 16.173762,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 392,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 16.61,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661846596,
+        "frameAgeMs": 22,
+        "videoTime": 6.250756,
+        "audioTime": 6.318401,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 153,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661846596,
+        "frameAgeMs": 24,
+        "videoTime": 16.621848,
+        "audioTime": 16.678045,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 405,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 17.12,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661847091,
+        "frameAgeMs": 31,
+        "videoTime": 6.754989,
+        "audioTime": 6.822634,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 164,
+          "framesPerSecond": 23,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661847091,
+        "frameAgeMs": 33,
+        "videoTime": 17.126184,
+        "audioTime": 17.182382,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 417,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 17.62,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661847524,
+        "frameAgeMs": 103,
+        "videoTime": 7.259793,
+        "audioTime": 7.327439,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 177,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661847555,
+        "frameAgeMs": 74,
+        "videoTime": 17.631058,
+        "audioTime": 17.687255,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 429,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 18.13,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661848117,
+        "frameAgeMs": 14,
+        "videoTime": 7.764206,
+        "audioTime": 7.831852,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 190,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661848117,
+        "frameAgeMs": 16,
+        "videoTime": 18.135335,
+        "audioTime": 18.191533,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 442,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 18.63,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661848584,
+        "frameAgeMs": 52,
+        "videoTime": 8.268478,
+        "audioTime": 8.336122,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 201,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661848615,
+        "frameAgeMs": 22,
+        "videoTime": 18.63965,
+        "audioTime": 18.695848,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 453,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 19.14,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661849018,
+        "frameAgeMs": 122,
+        "videoTime": 8.772877,
+        "audioTime": 8.840522,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 214,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661849141,
+        "frameAgeMs": 1,
+        "videoTime": 19.144038,
+        "audioTime": 19.200237,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 466,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 19.64,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661849574,
+        "frameAgeMs": 70,
+        "videoTime": 9.27731,
+        "audioTime": 9.344976,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 226,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661849635,
+        "frameAgeMs": 11,
+        "videoTime": 19.648563,
+        "audioTime": 19.704761,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 478,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 20.14,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661850129,
+        "frameAgeMs": 20,
+        "videoTime": 9.781751,
+        "audioTime": 9.849396,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 238,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661850129,
+        "frameAgeMs": 22,
+        "videoTime": 20.1531,
+        "audioTime": 20.209298,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 490,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 22.94,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661852934,
+        "frameAgeMs": 16,
+        "videoTime": 0.52772,
+        "audioTime": 0.572508,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 13,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.001
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661852934,
+        "frameAgeMs": 18,
+        "videoTime": 22.953857,
+        "audioTime": 23.010054,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 558,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 23.45,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661853444,
+        "frameAgeMs": 10,
+        "videoTime": 1.031935,
+        "audioTime": 1.076725,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 26,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.001
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661853443,
+        "frameAgeMs": 13,
+        "videoTime": 23.458481,
+        "audioTime": 23.514679,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 571,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 23.95,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661853937,
+        "frameAgeMs": 22,
+        "videoTime": 1.536747,
+        "audioTime": 1.581536,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 37,
+          "framesPerSecond": 23,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661853937,
+        "frameAgeMs": 23,
+        "videoTime": 23.962811,
+        "audioTime": 24.019008,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 583,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.004
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 24.46,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661854449,
+        "frameAgeMs": 14,
+        "videoTime": 2.041278,
+        "audioTime": 2.086065,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 50,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661854449,
+        "frameAgeMs": 16,
+        "videoTime": 24.467463,
+        "audioTime": 24.523662,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 595,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 24.96,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661854959,
+        "frameAgeMs": 9,
+        "videoTime": 2.545583,
+        "audioTime": 2.590369,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 62,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661854928,
+        "frameAgeMs": 41,
+        "videoTime": 24.971521,
+        "audioTime": 25.027717,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 607,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 25.47,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661855407,
+        "frameAgeMs": 65,
+        "videoTime": 3.049732,
+        "audioTime": 3.094527,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 75,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661855471,
+        "frameAgeMs": 3,
+        "videoTime": 25.475987,
+        "audioTime": 25.532183,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 619,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 25.97,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661855919,
+        "frameAgeMs": 57,
+        "videoTime": 3.554062,
+        "audioTime": 3.598848,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 87,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661855887,
+        "frameAgeMs": 91,
+        "videoTime": 25.980183,
+        "audioTime": 26.03638,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 632,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 26.48,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661856410,
+        "frameAgeMs": 70,
+        "videoTime": 4.05849,
+        "audioTime": 4.103275,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 99,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661856474,
+        "frameAgeMs": 8,
+        "videoTime": 26.484482,
+        "audioTime": 26.540679,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 644,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 26.98,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661856922,
+        "frameAgeMs": 63,
+        "videoTime": 4.56262,
+        "audioTime": 4.607406,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 111,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661856922,
+        "frameAgeMs": 64,
+        "videoTime": 26.988605,
+        "audioTime": 27.044802,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 656,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 27.48,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661857434,
+        "frameAgeMs": 55,
+        "videoTime": 5.066674,
+        "audioTime": 5.111461,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 123,
+          "framesPerSecond": 23,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661857434,
+        "frameAgeMs": 56,
+        "videoTime": 27.492693,
+        "audioTime": 27.54889,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 669,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 27.99,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661857946,
+        "frameAgeMs": 47,
+        "videoTime": 5.570778,
+        "audioTime": 5.615564,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 136,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661857978,
+        "frameAgeMs": 16,
+        "videoTime": 27.996754,
+        "audioTime": 28.052952,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 681,
+          "framesPerSecond": 25,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 28.49,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661858491,
+        "frameAgeMs": 6,
+        "videoTime": 6.074542,
+        "audioTime": 6.119328,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 148,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661858459,
+        "frameAgeMs": 39,
+        "videoTime": 28.500529,
+        "audioTime": 28.556726,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 693,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 29.0,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661858937,
+        "frameAgeMs": 64,
+        "videoTime": 6.578766,
+        "audioTime": 6.623553,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 160,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661859001,
+        "frameAgeMs": 2,
+        "videoTime": 29.004907,
+        "audioTime": 29.061104,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 705,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 29.5,
+      "A": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661859418,
+        "frameAgeMs": 87,
+        "videoTime": 7.0835,
+        "audioTime": 7.128292,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 172,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "B": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661859418,
+        "frameAgeMs": 89,
+        "videoTime": 29.509739,
+        "audioTime": 29.565936,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 717,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      }
+    }
+  ],
+  "events": {
+    "refresh_start": 10.1,
+    "refresh": {
+      "before": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661840086,
+        "frameAgeMs": 21,
+        "videoTime": 10.602678,
+        "audioTime": 10.659185,
+        "audioMuted": false,
+        "video": {
+          "framesDecoded": 258,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.002
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "after": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661840486,
+        "frameAgeMs": 76,
+        "videoTime": 0.194597,
+        "audioTime": 0.26224,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 5,
+          "framesPerSecond": 26,
+          "packetsLost": 0,
+          "jitter": 0.001
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "session_kept": true
+    },
+    "console_start": 20.14,
+    "console": {
+      "before": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661850129,
+        "frameAgeMs": 23,
+        "videoTime": 9.785057,
+        "audioTime": 9.852696,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 238,
+          "framesPerSecond": 24,
+          "packetsLost": 0,
+          "jitter": 0.003
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "after": {
+        "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+        "connState": "connected",
+        "pcState": "connected",
+        "lastVideoFrameAt": 1796661852435,
+        "frameAgeMs": 11,
+        "videoTime": 0.023664,
+        "audioTime": 0.068453,
+        "audioMuted": true,
+        "video": {
+          "framesDecoded": 1,
+          "framesPerSecond": null,
+          "packetsLost": 0,
+          "jitter": 0
+        },
+        "audio": null,
+        "starts": 1,
+        "reconnects": [],
+        "error": null,
+        "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+      },
+      "session_kept": true
+    }
+  },
+  "A_last": {
+    "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+    "connState": "connected",
+    "pcState": "connected",
+    "lastVideoFrameAt": 1796661859963,
+    "frameAgeMs": 47,
+    "videoTime": 7.588058,
+    "audioTime": 7.632889,
+    "audioMuted": true,
+    "video": {
+      "framesDecoded": 185,
+      "framesPerSecond": 24,
+      "packetsLost": 0,
+      "jitter": 0.002
+    },
+    "audio": null,
+    "starts": 1,
+    "reconnects": [],
+    "error": null,
+    "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+  },
+  "B_last": {
+    "sessionid": "b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+    "connState": "connected",
+    "pcState": "connected",
+    "lastVideoFrameAt": 1796661859963,
+    "frameAgeMs": 49,
+    "videoTime": 30.014271,
+    "audioTime": 30.07047,
+    "audioMuted": false,
+    "video": {
+      "framesDecoded": 730,
+      "framesPerSecond": 24,
+      "packetsLost": 0,
+      "jitter": 0.002
+    },
+    "audio": null,
+    "starts": 1,
+    "reconnects": [],
+    "error": null,
+    "page_url": "https://127.0.0.1:8016/index.html?show_control=0"
+  },
+  "server_markers": {
+    "created": [],
+    "render_stops": [],
+    "viewer_joins": [
+      "2026-12-07 16:43:49,410 - utils.logger - INFO - [RTC] viewer joins program session=b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3",
+      "2026-12-07 16:43:49,925 - utils.logger - INFO - [RTC] viewer joins program session=b8f4abeb-e125-42ec-9a5c-2f50fc9e4de3"
+    ],
+    "single_session_closes": [],
+    "rejects": [],
+    "closed_pcs": [
+      "2026-12-07 16:43:56,687 - utils.logger - INFO - Connection state is closed",
+      "2026-12-07 16:44:00,121 - utils.logger - INFO - Connection state is closed",
+      "2026-12-07 16:44:10,166 - utils.logger - INFO - Connection state is closed"
+    ]
+  }
+}

@@ -40,7 +40,7 @@ class SessionBusyError(RuntimeError):
 class RTCManager:
     """
     WebRTC 连接管理器。
-    
+
     管理 PeerConnection 生命周期、音视频轨道收发、DataChannel。
     """
 
@@ -69,6 +69,19 @@ class RTCManager:
         # 同一时间只允许一个浏览器节目会话；并发首连时串行化建会话
         self._program_lock = asyncio.Lock()
         self._peer_connected: Dict[object, bool] = {}
+        # pc -> 页面实例 id（同一标签页刷新用同一个 viewer_id，只替换自己那一路）
+        self._viewer_ids: Dict[object, str] = {}
+        # 多屏声音归属：stage 优先，其次 host，再其次首个 viewer。
+        self._viewer_roles: Dict[object, str] = {}
+        self._viewer_seq: Dict[object, int] = {}
+        self._viewer_seq_next = 0
+        # viewer_id -> 首次出现序号：刷新后同一标签页保持原来的声音优先级。
+        self._viewer_priority: Dict[str, int] = {}
+        # pc -> 本次连接的实例号：刷新后的新连接与旧 pagehide beacon 区分开。
+        self._viewer_instances: Dict[object, int] = {}
+        self._viewer_instance_next = 0
+        self._viewer_session: Dict[object, str] = {}
+        self._viewer_channels: Dict[object, set] = {}
         self._pending_connections = {}
         # pc -> 已挂到 avatar 上的字幕队列 / 推送任务，close 时确定性回收
         self._datachannel_queues: Dict[object, set] = {}
@@ -76,10 +89,26 @@ class RTCManager:
         # 未连接回收宽限期（测试可缩短）
         self.unconnected_timeout = 30.0
 
-    def _track_peer(self, sessionid, pc):
+    def _track_peer(self, sessionid, pc, viewer_id=None, role=None):
         self.pcs.add(pc)
         self.pcs_by_session.setdefault(sessionid, set()).add(pc)
         self._peer_connected.setdefault(pc, False)
+        if viewer_id:
+            self._viewer_ids[pc] = str(viewer_id)[:64]
+        self._viewer_roles[pc] = str(role or "")[:16]
+        if viewer_id:
+            priority = self._viewer_priority.get(str(viewer_id)[:64])
+            if priority is None:
+                priority = self._viewer_seq_next
+                self._viewer_priority[str(viewer_id)[:64]] = priority
+                self._viewer_seq_next += 1
+        else:
+            priority = self._viewer_seq_next
+            self._viewer_seq_next += 1
+        self._viewer_seq[pc] = priority
+        self._viewer_instances[pc] = self._viewer_instance_next
+        self._viewer_instance_next += 1
+        self._viewer_session[pc] = sessionid
 
         async def expire_unconnected_peer():
             if pc.connectionState != "connected" and pc in self.pcs_by_session.get(sessionid, ()):
@@ -139,14 +168,41 @@ class RTCManager:
         pc.addTrack(relay.subscribe(player.audio))
         pc.addTrack(relay.subscribe(player.video))
 
-    async def _create_pc_and_answer(self, avatar_session, sessionid, offer):
+    def _audio_owner_pc(self, sessionid):
+        """节目里唯一该出声的观众：stage 优先，其次 host，再其次首个 viewer。"""
+        pcs = list(self.pcs_by_session.get(sessionid) or ())
+        if not pcs:
+            return None
+        rank = {"stage": 0, "host": 1}
+        return min(pcs, key=lambda pc: (rank.get(self._viewer_roles.get(pc, ""), 2),
+                                        self._viewer_seq.get(pc, 0)))
+
+    def _viewer_state(self, sessionid, pc):
+        pcs = list(self.pcs_by_session.get(sessionid) or ())
+        owner = self._audio_owner_pc(sessionid)
+        return {"type": "viewer_state", "audio_owner": bool(owner is pc),
+                "viewer_count": len(pcs), "role": self._viewer_roles.get(pc, "")}
+
+    def _notify_viewer_state(self, sessionid):
+        pcs = list(self.pcs_by_session.get(sessionid) or ())
+        for pc in pcs:
+            payload = json.dumps(self._viewer_state(sessionid, pc), ensure_ascii=False)
+            for channel in list(self._viewer_channels.get(pc, ())):
+                try:
+                    if getattr(channel, "readyState", "") == "open":
+                        channel.send(payload)
+                except Exception:
+                    logger.debug("[RTC] viewer_state send failed", exc_info=True)
+
+    async def _create_pc_and_answer(self, avatar_session, sessionid, offer,
+                                    viewer_id=None, role=None):
         """创建 PeerConnection、添加轨道、SDP 交换，返回已完成 answer 的 pc"""
         # stun 为空时传空列表（禁用 STUN），否则传入指定 STUN
         ice_servers = [RTCIceServer(urls=self.opt.stun)] if self.opt.stun else []
         pc = RTCPeerConnection(
             configuration=RTCConfiguration(iceServers=ice_servers)
         )
-        self._track_peer(sessionid, pc)
+        self._track_peer(sessionid, pc, viewer_id=viewer_id, role=role)
 
         # 添加发送轨道
         self._add_tracks(pc, avatar_session, sessionid)
@@ -248,23 +304,41 @@ class RTCManager:
             except Exception:
                 logger.exception("[RTC] meeting rebind failed:")
 
-    async def _replace_browser_peers(self, sessionid):
-        """刷新页面的旧连接让位给新连接；节目和渲染线程保持不动。"""
-        pcs = self.pcs_by_session.pop(sessionid, set())
-        for pc in pcs:
+    async def _replace_browser_peers(self, sessionid, viewer_id=None):
+        """刷新页面的旧连接让位给新连接；节目和其他观众保持不动。
+
+        只关闭同一个 viewer_id 的旧 pc。没有 viewer_id 时什么都不关：
+        宁可让旧连接自行掉线，也不能把另一个屏幕踢黑。
+        """
+        if not viewer_id:
+            return
+        pcs = self.pcs_by_session.get(sessionid, set())
+        stale = [pc for pc in pcs if self._viewer_ids.get(pc) == viewer_id]
+        for pc in stale:
+            pcs.discard(pc)
             self.pcs.discard(pc)
             timer = self._pending_connections.pop(pc, None)
             if timer is not None:
                 timer.cancel()
             self._players.pop(pc, None)
             self._peer_connected.pop(pc, None)
+            self._viewer_ids.pop(pc, None)
+            self._viewer_roles.pop(pc, None)
+            self._viewer_seq.pop(pc, None)
+            self._viewer_instances.pop(pc, None)
+            self._viewer_session.pop(pc, None)
+            self._viewer_channels.pop(pc, None)
             try:
                 await pc.close()
             except Exception:
                 logger.exception("close stale browser pc for %s failed:", sessionid)
             await self._discard_datachannel(pc, session_manager.get_session(sessionid))
+        if pcs:
+            self._notify_viewer_state(sessionid)
+        else:
+            self.pcs_by_session.pop(sessionid, None)
 
-    async def _browser_session(self, params, resume=None):
+    async def _browser_session(self, params, resume=None, viewer_id=None):
         """浏览器页面的会话选择：续接 -> 复用当前节目 -> 新建。
 
         resume 只用于“同一标签页刷新/离开后回来”，此时关闭旧 pc、复用
@@ -285,7 +359,7 @@ class RTCManager:
             if target:
                 self._cancel_release(target)
                 if target == resumed:
-                    await self._replace_browser_peers(target)
+                    await self._replace_browser_peers(target, viewer_id)
                 else:
                     logger.info("[RTC] viewer joins program session=%s", target)
                 self._sync_brain_session(target)
@@ -299,12 +373,22 @@ class RTCManager:
 
     async def _negotiate(self, params, offer, sessionid=None, browser=False):
         created = False
+        viewer_id = None
+        role = None
         if browser:
             # 浏览器使用“节目 + 观众”模型：不再因第二个页面而拒绝/回收。
             resume = params.pop("resume", None)
             if resume is not None:
                 resume = str(resume).strip() or None
-            sessionid, created = await self._browser_session(params, resume=resume)
+            viewer_id = params.pop("viewer_id", None)
+            if viewer_id is not None:
+                viewer_id = str(viewer_id).strip()[:64] or None
+            role = str(params.pop("role", "") or "").strip().lower()
+            if role not in ("stage", "host", "viewer"):
+                role = None
+            sessionid, created = await self._browser_session(
+                params, resume=resume, viewer_id=viewer_id
+            )
         else:
             await self._enforce_single_active_session(sessionid)
             try:
@@ -317,7 +401,8 @@ class RTCManager:
         try:
             known = set(self.pcs_by_session.get(sessionid, ()))
             pc = await self._create_pc_and_answer(
-                session_manager.get_session(sessionid), sessionid, offer
+                session_manager.get_session(sessionid), sessionid, offer,
+                viewer_id=viewer_id, role=role,
             )
         except (Exception, asyncio.CancelledError):
             current = set(self.pcs_by_session.get(sessionid, ()))
@@ -329,6 +414,9 @@ class RTCManager:
                     and not self.pcs_by_session.get(sessionid)):
                 await self.close_session(sessionid)
             raise
+        if browser:
+            # 新观众加入可能改变 audio_owner（例如 stage 后加入，原 host 要静音）。
+            self._notify_viewer_state(sessionid)
         return pc, sessionid
 
     async def handle_offer(self, request):
@@ -357,6 +445,7 @@ class RTCManager:
         except InvalidOfferError as e:
             return web.json_response({"code": -1, "msg": str(e)}, status=400)
         logger.info('offer sessionid=%s negotiated in %.2fs', sessionid, time.monotonic() - t_start)
+        audio_owner = self._audio_owner_pc(sessionid) is pc
 
         return web.Response(
             content_type="application/json",
@@ -364,8 +453,38 @@ class RTCManager:
                 "sdp": pc.localDescription.sdp,
                 "type": pc.localDescription.type,
                 "sessionid": sessionid,
+                "audio_owner": audio_owner,
+                "viewer_instance": self._viewer_instances.get(pc),
             }),
         )
+
+    async def handle_viewer_leave(self, request):
+        """页面 pagehide/关闭时主动释放自己的观众连接。
+
+        ICE 超时可能要几十秒；主动上报让另一个页面立即接管声音/主输出，
+        同时不会碰同节目的其他 viewer，也不销毁 avatar/渲染线程。
+        """
+        try:
+            params = await request.json()
+        except Exception:
+            params = None
+        if not isinstance(params, dict):
+            return web.json_response({"code": "invalid", "message": "invalid JSON"}, status=400)
+        sessionid = str(params.get("sessionid") or "").strip()
+        viewer_id = str(params.get("viewer_id") or "").strip()[:64]
+        if not sessionid or not viewer_id:
+            return web.json_response({"code": "invalid", "message": "sessionid and viewer_id are required"}, status=400)
+        raw_instance = params.get("instance")
+        try:
+            instance = None if raw_instance is None else int(raw_instance)
+        except (TypeError, ValueError):
+            instance = None
+        victims = [pc for pc in list(self.pcs_by_session.get(sessionid) or ())
+                   if self._viewer_ids.get(pc) == viewer_id
+                   and (instance is None or self._viewer_instances.get(pc) == instance)]
+        for pc in victims:
+            await self._detach_peer(sessionid, pc)
+        return web.json_response({"code": 0, "detached": len(victims)})
 
     def _detach_msgqueue(self, pc, avatar_session, msgqueue):
         """把字幕队列从 pc 记录和 avatar 上同时摘掉（可重复调用）。"""
@@ -420,6 +539,13 @@ class RTCManager:
         @pc.on("datachannel")
         async def on_datachannel(channel):
             logger.info("datachannel open: %s", channel.label)
+            self._viewer_channels.setdefault(pc, set()).add(channel)
+            sid = self._viewer_session.get(pc)
+            if sid:
+                try:
+                    channel.send(json.dumps(self._viewer_state(sid, pc), ensure_ascii=False))
+                except Exception:
+                    logger.debug("[RTC] initial viewer_state send failed", exc_info=True)
             msgqueue = queue.Queue()
             self._datachannel_queues.setdefault(pc, set()).add(msgqueue)
             avatar_session.add_msgqueue(msgqueue)
@@ -428,6 +554,7 @@ class RTCManager:
 
             @channel.on("close")
             async def on_close():
+                self._viewer_channels.get(pc, set()).discard(channel)
                 task.cancel()
                 self._detach_msgqueue(pc, avatar_session, msgqueue)
 
@@ -524,6 +651,12 @@ class RTCManager:
         if timer is not None:
             timer.cancel()
         was_connected = self._peer_connected.pop(pc, False)
+        self._viewer_ids.pop(pc, None)
+        self._viewer_roles.pop(pc, None)
+        self._viewer_seq.pop(pc, None)
+        self._viewer_instances.pop(pc, None)
+        self._viewer_session.pop(pc, None)
+        self._viewer_channels.pop(pc, None)
         self._players.pop(pc, None)
         avatar = session_manager.get_session(sessionid)
         try:
@@ -532,6 +665,7 @@ class RTCManager:
             logger.exception("detach pc for session %s failed:", sessionid)
         await self._discard_datachannel(pc, avatar)
         if pcs:
+            self._notify_viewer_state(sessionid)
             return
         self.pcs_by_session.pop(sessionid, None)
         meeting_bound = self._meeting_active_session() == sessionid
@@ -550,6 +684,21 @@ class RTCManager:
         self._release_timers[sessionid] = loop.call_later(
             delay, lambda: asyncio.ensure_future(self._release_if_idle(sessionid))
         )
+
+    def notice_meeting_change(self, sessionid, live):
+        """会议开始/结束时重新计算无人观看会话的宽限。
+
+        会议结束后还按“会议宽限”把会话留 10 分钟，会让卡 6 在空会议室里
+        继续空转；这里立即切回短宽限。
+        """
+        if not sessionid or sessionid not in self._release_timers:
+            return
+        if self.pcs_by_session.get(sessionid):
+            return
+        if not session_manager.has_session(sessionid):
+            return
+        self._cancel_release(sessionid)
+        self._schedule_release(sessionid, meeting_bound=bool(live))
 
     async def _release_if_idle(self, sessionid):
         self._release_timers.pop(sessionid, None)
@@ -591,6 +740,12 @@ class RTCManager:
             if player is not None:
                 players.add(player)
             self._peer_connected.pop(pc, None)
+            self._viewer_ids.pop(pc, None)
+            self._viewer_roles.pop(pc, None)
+            self._viewer_seq.pop(pc, None)
+            self._viewer_instances.pop(pc, None)
+            self._viewer_session.pop(pc, None)
+            self._viewer_channels.pop(pc, None)
         if program is not None and program.get("player") is not None:
             players.add(program["player"])
         task = asyncio.create_task(
@@ -621,6 +776,12 @@ class RTCManager:
                     logger.exception("close pc for session %s failed:", sessionid)
                 finally:
                     self._peer_connected.pop(pc, None)
+                    self._viewer_ids.pop(pc, None)
+                    self._viewer_roles.pop(pc, None)
+                    self._viewer_seq.pop(pc, None)
+                    self._viewer_instances.pop(pc, None)
+                    self._viewer_session.pop(pc, None)
+                    self._viewer_channels.pop(pc, None)
                     await self._discard_datachannel(pc, avatar)
             # 一个节目只有一个 HumanPlayer；多个观众共享同一实例，只能关一次。
             for player in players:

@@ -1,0 +1,46 @@
+{
+ "label": "new-viewer-model",
+ "web_root": "/root/kunyu-arch/web",
+ "before": {
+  "conn": "connected",
+  "bigscreen": true,
+  "lastAgeMs": 49,
+  "stats": {
+   "width": 640,
+   "height": 360,
+   "frames": 222,
+   "dropped": 2,
+   "last_frame_age_ms": 50,
+   "ready_state": 4,
+   "paused": false,
+   "stalled": false
+  },
+  "bigQuality": {
+   "frames": 222,
+   "dropped": 2
+  },
+  "pcCount": 1,
+  "stallCalls": 0
+ },
+ "after": {
+  "lastAgeMs": 1,
+  "pcCount": 1,
+  "stallCalls": 0,
+  "stats": {
+   "width": 640,
+   "height": 360,
+   "frames": 222,
+   "dropped": 2,
+   "last_frame_age_ms": 2,
+   "ready_state": 4,
+   "paused": false,
+   "stalled": false
+  },
+  "bigQuality": {
+   "frames": 222,
+   "dropped": 2
+  },
+  "hidden": false
+ },
+ "errors": []
+}

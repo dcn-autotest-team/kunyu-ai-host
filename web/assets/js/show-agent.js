@@ -281,6 +281,7 @@
             captions_visible: !!st.captionVisible && st.captionMode !== 'off',
             captions_mode: st.captionMode,
             muted: !!st.audioMuted,
+            server_muted: !!st.serverAudioMuted,
             bigscreen: !!st.displayBigscreen,
             transport: (st.ws && st.ws.readyState === WebSocket.OPEN)
                 ? 'ws'
@@ -642,7 +643,13 @@
     }
 
     function applyAudio(audio) {
-        const muted = !!(audio && audio.muted);
+        const stateMuted = !!(audio && audio.muted);
+        const viewer = window.__kunyuViewerAudio || null;
+        // 多观众模型：节目级静音之外，非 audio_owner 的副屏也要本地静音；
+        // index.html 的“开启声音”按钮可以覆盖副屏静音（viewerAudioOverride）。
+        const ownerMuted = !!(viewer && viewer.owner === false && !viewer.override);
+        const muted = stateMuted || ownerMuted;
+        st.serverAudioMuted = stateMuted;
         st.audioMuted = muted;
         const el = document.getElementById('audio');
         if (el) {
@@ -664,8 +671,12 @@
         if (!stage) return {bigscreen: on, applied: false};
         const shown = !stage.hidden;
         const bodyOn = !!(document.body && document.body.classList.contains('bigscreen-on'));
+        // 页面还没连上节目（也没有可恢复会话）时，先不自动进大屏；
+        // 否则刚打开主页就只剩一块空大屏，形象下拉/开始连接都被盖住。
+        const allowAuto = typeof window.kunyuAllowAutoBigscreen === 'function'
+            ? !!window.kunyuAllowAutoBigscreen() : true;
         if (on) {
-            if (!shown && !bodyOn) {
+            if (allowAuto && !shown && !bodyOn) {
                 const enter = pageFn('enterBigScreen');
                 if (enter) {
                     try {
@@ -1740,6 +1751,9 @@
         ensureOverlays();
         syncBigscreenClock();
         hookBigscreenToggle();
+        window.addEventListener('kunyu-stage-connected', function () {
+            try { syncNow(); } catch (e) { /* ignore */ }
+        });
         installCaptionHook();
         bindKeys();
         bindAudioResume();

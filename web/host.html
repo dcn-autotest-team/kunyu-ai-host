@@ -1154,6 +1154,9 @@
                 <a class="kt-btn kt-btn-secondary" id="remoteConsoleEntry" href="/console.html" target="_blank" rel="noopener" title="手机/平板远程控场：播报、流程、问答入口">
                     <svg class="kt-icon" aria-hidden="true"><use href="#i-activity"/></svg>远程控场
                 </a>
+                <a class="kt-btn kt-btn-secondary" href="/templates.html" target="_blank" rel="noopener" title="选择数字人形象：切换后回本页重新点「打开画面」">
+                    <svg class="kt-icon" aria-hidden="true"><use href="#i-video"/></svg>选择形象
+                </a>
                 <a class="kt-btn kt-btn-secondary" href="/manage.html" target="_blank" title="形象、音色、声纹与运行监控">
                     <svg class="kt-icon" aria-hidden="true"><use href="#i-activity"/></svg>管理工作台
                 </a>
@@ -1555,15 +1558,27 @@ let connectAbort = null;   // /offer 超时与「重新打开」共用的中止�
 // 节目会话跨刷新/跨页面续接：sessionStorage 在同一标签页的导航间保留，
 // 刷新回来带 resume 即可接回同一路音视频，不必重建数字人。
 const SS_STAGE_SID = 'kunyu_stage_sid_v1';
+const SS_VIEWER_ID = 'kunyu_viewer_id_v1';
 let forceNewStageSession = false;   // 换音色等需要重建节目时置位
 function storedStageSession() {
     try { return sessionStorage.getItem(SS_STAGE_SID) || ''; } catch (e) { return ''; }
 }
-function rememberStageSession(sid) {
+function stageViewerId() {
     try {
-        if (sid) sessionStorage.setItem(SS_STAGE_SID, sid);
-        else sessionStorage.removeItem(SS_STAGE_SID);
-    } catch (e) { /* 隐私模式 */ }
+        let v = sessionStorage.getItem(SS_VIEWER_ID);
+        if (!v) {
+            v = (crypto.randomUUID ? crypto.randomUUID() : ('v' + Math.random().toString(36).slice(2)));
+            sessionStorage.setItem(SS_VIEWER_ID, v);
+        }
+        return v;
+    } catch (e) { return ''; }
+}
+function rememberStageSession(sid) {
+    if (!sid) return;   // 连接抖动时保留续接凭据
+    try { sessionStorage.setItem(SS_STAGE_SID, sid); } catch (e) { /* 隐私模式 */ }
+}
+function forgetStageSession() {
+    try { sessionStorage.removeItem(SS_STAGE_SID); } catch (e) { /* 隐私模式 */ }
 }
 // 大屏字幕：优先用 WebRTC DataChannel 的 TTS start/end 事件（精确到每段语音），
 // 拿不到时回落到 /api/host/status 轮询。
@@ -1808,12 +1823,27 @@ function attachCaptionChannel(pc) {
         dc.onmessage = evt => {
             let d = null;
             try { d = JSON.parse(evt.data); } catch (e) { return; }
+            if (d && d.type === 'viewer_state') { applyViewerState(d); return; }
             handleCaptionEvent(d);
         };
         dc.onclose = () => { dc = null; _ttsSpeaking = false; _dcSeen = false; };
     } catch (e) { console.warn('[host] caption channel unavailable:', e); }
 }
 let connecting = false, liveMeeting = false, inputRunning = false, starting = false, stopping = false;
+// 多观众时声音只归一个页面（stage 优先）；host 副屏默认静音，可手动开启。
+let viewerAudioOwner = true;
+let viewerAudioOverride = false;
+let viewerInstance = null;
+function applyViewerAudio() {
+    const audio = document.getElementById('audio');
+    if (!audio) return;
+    audio.muted = !viewerAudioOwner && !viewerAudioOverride;
+}
+function applyViewerState(data) {
+    if (!data || typeof data !== 'object') return;
+    if (data.audio_owner !== undefined) viewerAudioOwner = !!data.audio_owner;
+    applyViewerAudio();
+}
 let autoLoopbackNote = false;   // 本机无麦克风时自动切电脑声音的提示标记
 let spectatorTab = false;       // 会议已在别的页面进行：本页不自动接管，避免投影页失去声音
 // 服务端有没有声卡：没有（如 150）时改由浏览器采集、WebSocket 推 16k PCM
@@ -2461,7 +2491,7 @@ async function connect(silent) {
             } else {
                 const audio = document.getElementById('audio');
                 audio.srcObject = evt.streams[0];
-                audio.muted = false;
+                applyViewerAudio();
                 audio.volume = 1.0;
                 audio.play().then(() => { document.getElementById('btnAudio').style.display = 'none'; })
                     .catch(() => { document.getElementById('btnAudio').style.display = 'inline-flex'; });
@@ -2535,7 +2565,9 @@ async function connect(silent) {
         const selectedVoice = hostVoiceValue();
         console.info('[host] voice ready after %dms (selected=%s)',
             Math.round(performance.now() - voiceWaitT0), selectedVoice || 'default');
-        const offerBody = { sdp: myPc.localDescription.sdp, type: 'offer' };
+        const offerBody = { sdp: myPc.localDescription.sdp, type: 'offer', role: 'host' };
+        const tabViewerId = stageViewerId();
+        if (tabViewerId) offerBody.viewer_id = tabViewerId;
         if (selectedVoice) offerBody.refaudio = selectedVoice;
         if (forceNewStageSession) {
             // 换音色/换形象需要新节目；否则续接会沿用旧音色。
@@ -2553,7 +2585,12 @@ async function connect(silent) {
         await myPc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: answer.sdp }));
         if (gen !== frameGen) return;   // 用户中途点了关闭，别把已关闭的会话又登记回来
         setSession(answer.sessionid);
+        viewerInstance = (answer.viewer_instance !== undefined) ? answer.viewer_instance : null;
         forceNewStageSession = false;
+        if (answer.audio_owner !== undefined) {
+            viewerAudioOwner = !!answer.audio_owner;
+            applyViewerAudio();
+        }
         startPolling();
         // 如果后台还有一场进行中的会议，把画面接回这场会议，而不是另起一场
         await refreshStatus();
@@ -2628,6 +2665,8 @@ function disconnect() {
 
 function enableAudio() {
     const audio = document.getElementById('audio');
+    viewerAudioOverride = true;
+    applyViewerAudio();
     audio.muted = false;
     audio.volume = 1.0;
     audio.play().then(() => { document.getElementById('btnAudio').style.display = 'none'; }).catch(e => { console.error(e); showError('声音没有播放出来，请再点一次「开启声音」。'); });
@@ -5524,5 +5563,16 @@ vpBootstrap();
 if (!referenceMode) startPolling();
 </script>
 <script src="/baseline/player.js"></script>
+
+<script>
+window.addEventListener('pagehide', function () {
+    try {
+        const sid = (typeof sessionid !== 'undefined' && sessionid) || storedStageSession();
+        if (!sid || !navigator.sendBeacon) return;
+        const body = JSON.stringify({sessionid: sid, viewer_id: stageViewerId(), instance: viewerInstance});
+        navigator.sendBeacon('/api/rtc/viewer-leave', new Blob([body], {type: 'application/json'}));
+    } catch (e) { /* ignore */ }
+});
+</script>
 </body>
 </html>

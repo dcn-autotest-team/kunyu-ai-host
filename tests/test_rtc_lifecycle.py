@@ -457,15 +457,49 @@ class RTCLifecycleTest(unittest.IsolatedAsyncioTestCase):
             resp = await self.http.post("/offer", json=body)
             return client, await resp.json()
 
-        _, first = await offer()
+        _, first = await offer({"viewer_id": "tab-a"})
         sid = first["sessionid"]
-        _, resumed = await offer({"resume": sid})
+        _, resumed = await offer({"resume": sid, "viewer_id": "tab-a"})
         self.assertIn("sessionid", resumed)
         self.assertEqual(resumed.get("sessionid"), sid)
         self.assertEqual(len(builds), 1)
         self.assertEqual(len(self.sessions.sessions), 1)
         self.assertEqual(len(self.rtc.pcs_by_session[sid]), 1)
         self.assertTrue(self.sessions.has_session(sid))
+
+    async def test_resume_only_replaces_the_same_tab(self):
+        """一个标签页刷新只替换它自己的连接，另一个屏幕继续播放。"""
+        self.sessions.init_builder(lambda sid, params: RelayAvatar())
+
+        async def offer(viewer_id, resume=None):
+            client = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+            self.addAsyncCleanup(client.close)
+            client.addTransceiver("audio", direction="recvonly")
+            client.addTransceiver("video", direction="recvonly")
+            await client.setLocalDescription(await client.createOffer())
+            body = {"sdp": client.localDescription.sdp, "type": "offer",
+                    "viewer_id": viewer_id}
+            if resume:
+                body["resume"] = resume
+            resp = await self.http.post("/offer", json=body)
+            return client, await resp.json()
+
+        _, first = await offer("tab-a")
+        _, second = await offer("tab-b")
+        sid = first["sessionid"]
+        self.assertEqual(second.get("sessionid"), sid)
+        pcs = self.rtc.pcs_by_session[sid]
+        self.assertEqual(len(pcs), 2)
+        old_a = next(pc for pc in pcs if self.rtc._viewer_ids.get(pc) == "tab-a")
+
+        _, resumed = await offer("tab-a", resume=sid)
+        self.assertEqual(resumed.get("sessionid"), sid)
+        pcs = self.rtc.pcs_by_session[sid]
+        self.assertEqual(len(pcs), 2)
+        self.assertEqual(sorted(self.rtc._viewer_ids[pc] for pc in pcs),
+                         ["tab-a", "tab-b"])
+        new_a = next(pc for pc in pcs if self.rtc._viewer_ids.get(pc) == "tab-a")
+        self.assertIsNot(new_a, old_a)
 
     async def test_last_viewer_gets_grace_before_program_release(self):
         """最后一路观众离开后保留宽限，刷新页能在宽限内接回；超时才释放。"""

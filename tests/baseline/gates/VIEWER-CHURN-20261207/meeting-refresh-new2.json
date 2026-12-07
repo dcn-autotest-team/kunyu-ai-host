@@ -1,0 +1,270 @@
+{
+  "origin": "https://127.0.0.1:8016",
+  "started_at": "2026-12-07T16:37:59+0000",
+  "page_connect": {
+    "sessionid": "8012ed05-9642-4d70-9f2d-bc5f9b615fc8",
+    "connState": "connected",
+    "pcState": "connected",
+    "lastVideoFrameAt": 1796661480015,
+    "video": {},
+    "audioTime": 0.036357,
+    "error": null,
+    "starts": 1,
+    "reconnects": []
+  },
+  "start": {
+    "status": 200,
+    "body": {
+      "code": 0,
+      "data": {
+        "running": true,
+        "mode": "loopback",
+        "device": null,
+        "capture": "none",
+        "started_at": 1796661480.099375,
+        "sessionid": "8012ed05-9642-4d70-9f2d-bc5f9b615fc8",
+        "meeting_id": "viewer-refresh-repro",
+        "asr_connected": false,
+        "asr_backend": null,
+        "asr_effective_backend": null,
+        "asr_diagnostics": null,
+        "tts_backend": "omnitts",
+        "asr_error": null,
+        "wav_started_at": null,
+        "source_frames": 0,
+        "source_rms": 0,
+        "wav_completed": false,
+        "source_error": null,
+        "error": null,
+        "tts_error": null,
+        "llm_error": null,
+        "render_audio_only": false,
+        "render_error": null,
+        "last_minutes_path": "meeting_host/minutes/20261207-163441-388536.md",
+        "agenda_editable": true,
+        "brain": {
+          "sessionid": "8012ed05-9642-4d70-9f2d-bc5f9b615fc8",
+          "meeting_id": "viewer-refresh-repro",
+          "meeting_key": "20261207-163800-092367-structured",
+          "run_id": "viewer-refresh-repro:1796661480",
+          "state": "discussing",
+          "current": 0,
+          "agenda": [
+            {
+              "title": "进展",
+              "minutes": 1,
+              "status": "active"
+            },
+            {
+              "title": "风险",
+              "minutes": 1,
+              "status": "pending"
+            },
+            {
+              "title": "确认",
+              "minutes": 1,
+              "status": "pending"
+            }
+          ],
+          "transcript": [],
+          "host_log": [],
+          "partial": "",
+          "speaking": false,
+          "started_at": 1796661480.0988138,
+          "last_voice_at": 1796661480.0921905,
+          "minutes_path": "",
+          "error": null,
+          "last_citations": [],
+          "unresolved": [],
+          "kb": {
+            "provider": "local",
+            "meeting_id": "viewer-refresh-repro",
+            "ready": false,
+            "building": false,
+            "docs": [],
+            "chunk_count": 0,
+            "brief_ready": false,
+            "error": ""
+          },
+          "event_id": "",
+          "event_title": "",
+          "muted": false,
+          "standby": false,
+          "item_started_at": 1796661480.0988138,
+          "item_elapsed_sec": 0,
+          "item_remaining_sec": 60,
+          "next_title": "风险",
+          "next": {
+            "index": 1,
+            "title": "风险",
+            "minutes": 1
+          }
+        }
+      }
+    }
+  },
+  "before_speak": {
+    "running": true,
+    "sessionid": "8012ed05-9642-4d70-9f2d-bc5f9b615fc8",
+    "brain_sessionid": "8012ed05-9642-4d70-9f2d-bc5f9b615fc8",
+    "state": "discussing",
+    "speaking": true,
+    "host_log": 1,
+    "transcript": 0,
+    "render_error": null,
+    "tts_error": null,
+    "source_frames": 0
+  },
+  "speak": {
+    "status": 200,
+    "body": {
+      "code": 0
+    }
+  },
+  "before_refresh": {
+    "page": {
+      "sessionid": "8012ed05-9642-4d70-9f2d-bc5f9b615fc8",
+      "connState": "connected",
+      "pcState": "connected",
+      "lastVideoFrameAt": 1796661486129,
+      "video": {},
+      "audioTime": 6.092951,
+      "error": null,
+      "starts": 1,
+      "reconnects": []
+    },
+    "meeting": {
+      "running": true,
+      "sessionid": "8012ed05-9642-4d70-9f2d-bc5f9b615fc8",
+      "brain_sessionid": "8012ed05-9642-4d70-9f2d-bc5f9b615fc8",
+      "state": "discussing",
+      "speaking": true,
+      "host_log": 1,
+      "transcript": 0,
+      "render_error": null,
+      "tts_error": null,
+      "source_frames": 0
+    }
+  },
+  "second_page": {
+    "sessionid": "8012ed05-9642-4d70-9f2d-bc5f9b615fc8",
+    "connState": "connected",
+    "pcState": "connected",
+    "lastVideoFrameAt": 1796661490210,
+    "video": {},
+    "audioTime": 3.855078,
+    "error": null,
+    "starts": 1,
+    "reconnects": []
+  },
+  "first_page_during_second": {
+    "sessionid": "8012ed05-9642-4d70-9f2d-bc5f9b615fc8",
+    "connState": "connected",
+    "pcState": "connected",
+    "lastVideoFrameAt": 1796661490210,
+    "video": {},
+    "audioTime": 10.250818,
+    "error": null,
+    "starts": 1,
+    "reconnects": []
+  },
+  "meeting_during_second": {
+    "running": true,
+    "sessionid": "8012ed05-9642-4d70-9f2d-bc5f9b615fc8",
+    "brain_sessionid": "8012ed05-9642-4d70-9f2d-bc5f9b615fc8",
+    "state": "discussing",
+    "speaking": true,
+    "host_log": 1,
+    "transcript": 0,
+    "render_error": null,
+    "tts_error": null,
+    "source_frames": 0
+  },
+  "first_page_after_second": {
+    "sessionid": "8012ed05-9642-4d70-9f2d-bc5f9b615fc8",
+    "connState": "connected",
+    "pcState": "connected",
+    "lastVideoFrameAt": 1796661491297,
+    "video": {},
+    "audioTime": 11.267319,
+    "error": null,
+    "starts": 1,
+    "reconnects": []
+  },
+  "after_reload_before_start": {
+    "sessionid": null,
+    "connState": "idle",
+    "pcState": null,
+    "lastVideoFrameAt": 0,
+    "video": {},
+    "audioTime": 0,
+    "error": null,
+    "starts": 0,
+    "reconnects": []
+  },
+  "after_refresh_page": {
+    "sessionid": "8012ed05-9642-4d70-9f2d-bc5f9b615fc8",
+    "connState": "connected",
+    "pcState": "connected",
+    "lastVideoFrameAt": 1796661491561,
+    "video": {},
+    "audioTime": 0.064884,
+    "error": null,
+    "starts": 1,
+    "reconnects": []
+  },
+  "after_refresh_seconds": 0.261,
+  "after_refresh_start_error": null,
+  "after_refresh_meeting": {
+    "running": true,
+    "sessionid": "8012ed05-9642-4d70-9f2d-bc5f9b615fc8",
+    "brain_sessionid": "8012ed05-9642-4d70-9f2d-bc5f9b615fc8",
+    "state": "discussing",
+    "speaking": true,
+    "host_log": 2,
+    "transcript": 0,
+    "render_error": null,
+    "tts_error": null,
+    "source_frames": 0
+  },
+  "session_kept": true,
+  "brain_kept": true,
+  "speak_after_refresh": {
+    "status": 200,
+    "body": {
+      "code": 0
+    }
+  },
+  "after_speak_status": {
+    "running": true,
+    "sessionid": "8012ed05-9642-4d70-9f2d-bc5f9b615fc8",
+    "brain_sessionid": "8012ed05-9642-4d70-9f2d-bc5f9b615fc8",
+    "state": "discussing",
+    "speaking": true,
+    "host_log": 2,
+    "transcript": 0,
+    "render_error": null,
+    "tts_error": null,
+    "source_frames": 0
+  },
+  "after_speak_page": {
+    "sessionid": "8012ed05-9642-4d70-9f2d-bc5f9b615fc8",
+    "connState": "connected",
+    "pcState": "connected",
+    "lastVideoFrameAt": 1796661495581,
+    "video": {},
+    "audioTime": 4.092769,
+    "error": null,
+    "starts": 1,
+    "reconnects": []
+  },
+  "server_markers": {
+    "created": [
+      "2026-12-07 16:37:59,988 - utils.logger - INFO - Creating sessionid=8012ed05-9642-4d70-9f2d-bc5f9b615fc8, current session num=0"
+    ],
+    "single_session_closes": [],
+    "render_stops": [],
+    "rebinds": [],
+    "rejects": []
+  }
+}

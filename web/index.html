@@ -1031,15 +1031,29 @@ let pc = null;
 let sessionid = null;
 // 节目会话跨刷新续接：与 host.html 共用同一个 sessionStorage 键。
 const SS_STAGE_SID = 'kunyu_stage_sid_v1';
+const SS_VIEWER_ID = 'kunyu_viewer_id_v1';
 let _autoAttachTried = false;
 function storedStageSession() {
     try { return sessionStorage.getItem(SS_STAGE_SID) || ''; } catch (e) { return ''; }
 }
-function rememberStageSession(sid) {
+function stageViewerId() {
     try {
-        if (sid) sessionStorage.setItem(SS_STAGE_SID, sid);
-        else sessionStorage.removeItem(SS_STAGE_SID);
-    } catch (e) { /* 隐私模式 */ }
+        let v = sessionStorage.getItem(SS_VIEWER_ID);
+        if (!v) {
+            v = (crypto.randomUUID ? crypto.randomUUID() : ('v' + Math.random().toString(36).slice(2)));
+            sessionStorage.setItem(SS_VIEWER_ID, v);
+        }
+        return v;
+    } catch (e) { return ''; }
+}
+function rememberStageSession(sid) {
+    // 连接失败时 setSessionId(null) 不能清掉续接凭据，否则一次网络抖动
+    // 后刷新会从“接回同一节目”退化成“重建数字人”。
+    if (!sid) return;
+    try { sessionStorage.setItem(SS_STAGE_SID, sid); } catch (e) { /* 隐私模式 */ }
+}
+function forgetStageSession() {
+    try { sessionStorage.removeItem(SS_STAGE_SID); } catch (e) { /* 隐私模式 */ }
 }
 // data channel（接收字幕等消息）
 let dc = null;
@@ -1151,6 +1165,13 @@ function watchFirstVideoFrame() {
 
 // ─── 从 URL 参数预填（由形象管理页「使用」跳转而来）─────────
 const _query = new URLSearchParams(location.search);
+let currentAvatarId = '';
+// 没有已连接/待恢复的节目时，不自动进大屏，先让用户看到形象下拉和开始连接。
+window.kunyuAllowAutoBigscreen = function () {
+    try {
+        return connState === 'connected' || connState === 'connecting' || !!storedStageSession();
+    } catch (e) { return true; }
+};
 
 // ─── 形象下拉：默认走服务端，可选已生成完成的形象 ─────────
 async function loadAvatarOptions() {
@@ -1160,13 +1181,18 @@ async function loadAvatarOptions() {
         const res = await fetch('/api/avatar');
         const result = await res.json();
         if (result.code !== 0) return;
-        (result.data.avatars || []).forEach(a => {
+        const avatars = result.data.avatars || [];
+        const current = avatars.find(a => a.renderable === true);
+        if (current) currentAvatarId = current.avatar_id;
+        avatars.forEach(a => {
             if (a.status !== 'completed') return;
-            if (a.renderable === false) return;
+            const isTemplate = a.avatar_id.startsWith('tpl_') || a.avatar_id === 'wave_stage_man';
+            if (a.renderable === false && !isTemplate) return;
             if ([...sel.options].some(o => o.value === a.avatar_id)) return;
             const opt = document.createElement('option');
             opt.value = a.avatar_id;
-            opt.textContent = a.name ? `${a.name}（${a.avatar_id}）` : a.avatar_id;
+            const label = a.name ? `${a.name}（${a.avatar_id}）` : a.avatar_id;
+            opt.textContent = label + (a.renderable === false ? ' · 切换约 1–2 秒' : '');
             sel.appendChild(opt);
         });
     } catch (e) { /* 接口不可用时保留下拉里的默认项 */ }
@@ -1304,6 +1330,26 @@ function toggleAdvanced() {
 // 首次连接要等服务端建会话（实测冷启约 30s），所以「连接中」必须看得见——
 // 否则用户看到一个「断开连接」按钮却拿不到 sessionid，点发送只会收到一句“请先连接”。
 let connState = 'idle';
+// 多观众时声音只归一个页面：stage 优先，其次 host；副屏默认静音但保留画面。
+let viewerAudioOwner = true;
+let viewerAudioOverride = false;
+let viewerInstance = null;
+function applyViewerAudio() {
+    const audio = document.getElementById('audio');
+    if (!audio) return;
+    window.__kunyuViewerAudio = {owner: viewerAudioOwner, override: viewerAudioOverride};
+    let serverMuted = false;
+    try {
+        const st = window.ShowAgent && ShowAgent.status ? ShowAgent.status() : null;
+        if (st) serverMuted = !!(st.server_muted !== undefined ? st.server_muted : st.muted);
+    } catch (e) { /* ignore */ }
+    audio.muted = serverMuted || (!viewerAudioOwner && !viewerAudioOverride);
+}
+function applyViewerState(data) {
+    if (!data || typeof data !== 'object') return;
+    if (data.audio_owner !== undefined) viewerAudioOwner = !!data.audio_owner;
+    applyViewerAudio();
+}
 let _connectTimer = null;
 let _connectStart = 0;
 
@@ -1360,6 +1406,7 @@ function updateStatus(state) {
         badge.className = 'session-badge connected';
         badge.innerHTML = '<span class="status-dot on"></span>已连接';
         stopConnectTimer();
+        try { window.dispatchEvent(new Event('kunyu-stage-connected')); } catch (e) { /* ignore */ }
     } else if (connState === 'connecting') {
         badge.className = 'session-badge connecting';
         badge.innerHTML = '<span class="status-dot wait"></span>连接中… 0s';
@@ -1454,6 +1501,8 @@ function hideAudioHint() {
 
 function enableAudio() {
     const audioEl = document.getElementById('audio');
+    viewerAudioOverride = true;
+    applyViewerAudio();
     audioEl.muted = false;
     audioEl.volume = 1.0;
     audioEl.play().then(hideAudioHint).catch(err => showError('音频播放失败：' + (err.message || err)));
@@ -1535,10 +1584,13 @@ async function negotiate(myPc, mySeq, myAbort) {
             type: offer.type,
             avatar: document.getElementById('offerAvatar').value || undefined,
             refaudio: document.getElementById('offerRefAudio').value || undefined,
+            role: 'stage',
         };
         // 刷新/切页回来：接回同一路节目，不再重建数字人。
         const resumeSid = storedStageSession();
         if (resumeSid) body.resume = resumeSid;
+        const tabViewerId = stageViewerId();
+        if (tabViewerId) body.viewer_id = tabViewerId;
         const res = await fetch('/offer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: myAbort.signal });
         if (stale()) return;
         // 服务端异常时可能回 HTML/纯文本，res.json() 抛 SyntaxError 会掩盖真实状态
@@ -1560,6 +1612,11 @@ async function negotiate(myPc, mySeq, myAbort) {
             return;
         }
         if (answer.sessionid) setSessionId(answer.sessionid);
+        viewerInstance = (answer.viewer_instance !== undefined) ? answer.viewer_instance : null;
+        if (answer.audio_owner !== undefined) {
+            viewerAudioOwner = !!answer.audio_owner;
+            applyViewerAudio();
+        }
         await myPc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: answer.sdp }));
     } catch (e) {
         // 旧连接失败不要影响当前连接
@@ -1583,13 +1640,45 @@ async function negotiate(myPc, mySeq, myAbort) {
     }
 }
 
-function start() {
+async function ensureSelectedAvatar() {
+    const sel = document.getElementById('offerAvatar');
+    const wanted = sel ? sel.value : '';
+    if (!wanted || wanted === currentAvatarId) return true;
+    const btn = document.getElementById('btnStart');
+    if (btn) btn.disabled = true;
+    beginOpening();
+    setStatusCopy('正在切换数字人形象', '热切换形象，约 1–2 秒');
+    try {
+        const res = await fetch('/api/avatar/activate', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({avatar_id: wanted}),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.code !== 0) {
+            throw new Error(data.msg || `切换失败（HTTP ${res.status}）`);
+        }
+        currentAvatarId = wanted;
+        console.info('[index] avatar switched to %s', wanted);
+        return true;
+    } catch (e) {
+        showError('切换形象失败：' + (e.message || e));
+        failOpening('切换形象失败，请重新选择或稍后重试');
+        return false;
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+async function start() {
     if (!start._auto) {
         manualDisconnect = false;
         everConnected = false;
         autoReconnectTries = 0;
         clearTimeout(autoReconnectTimer);
     }
+    const avatarReady = await ensureSelectedAvatar();
+    if (!avatarReady) { updateStatus(false); return; }
     stallReconnectPending = false;
     lastVideoFrameAt = 0;
     document.getElementById('offerError').style.display = 'none';
@@ -1634,7 +1723,7 @@ function start() {
         } else {
             const audioEl = document.getElementById('audio');
             audioEl.srcObject = evt.streams[0];
-            audioEl.muted = false;
+            applyViewerAudio();
             audioEl.volume = 1.0;
             audioEl.play().then(hideAudioHint).catch(err => {
                 console.warn('audio autoplay blocked:', err);
@@ -1681,6 +1770,10 @@ function start() {
             data = JSON.parse(evt.data);
         } catch (e) {
             data = { text: evt.data };
+        }
+        if (data && data.type === 'viewer_state') {
+            applyViewerState(data);
+            return;
         }
         displaySubtitle(data);
     });
@@ -1745,6 +1838,7 @@ function scheduleAutoReconnect(kind) {
 
 function stop() {
     manualDisconnect = true;
+    forgetStageSession();
     clearTimeout(autoReconnectTimer);
     connectSeq++;   // 让在途 offer 的 answer 失效
     if (connectAbort) { try { connectAbort.abort(); } catch (_) {} connectAbort = null; }
@@ -2955,7 +3049,7 @@ startStageSidebarPolling();
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261207';
+    var show = '/assets/js/show-agent.js?v=20261207b';
     if (forced === '0') return load(legacy);
     if (forced === '1') return load(show);
     // 自动探测：Show Control Plane 已部署就切 v1，否则保持 v0。
@@ -2975,3 +3069,18 @@ startStageSidebarPolling();
 })();
 </script>
 
+<script>
+window.addEventListener('pagehide', function () {
+    try {
+        const sid = (typeof sessionid !== 'undefined' && sessionid) || storedStageSession();
+        if (!sid || !navigator.sendBeacon) return;
+        const body = JSON.stringify({sessionid: sid, viewer_id: stageViewerId(), instance: viewerInstance});
+        navigator.sendBeacon('/api/rtc/viewer-leave', new Blob([body], {type: 'application/json'}));
+    } catch (e) { /* ignore */ }
+});
+window.addEventListener('pageshow', function (event) {
+    if (!event.persisted || manualDisconnect) return;
+    // 从 bfcache 回来时服务端已收到 pagehide leave；重新接回同一节目。
+    try { start(); } catch (e) { /* ignore */ }
+});
+</script>
