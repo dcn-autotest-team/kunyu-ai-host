@@ -183,6 +183,8 @@ KUNYU_PROXY_PASSWORD='<当前口令>' \
 - 主持页 baseline 模式请求 `/api/host/voiceprints`、`/api/host/speaker-labels`，**在 8010 本机也直接 404**；这是应用缺接口，不是路径代理问题。
 - “一键采集”下载的 Windows 脚本不带 Basic Auth，经公网代理会 401；需要时另加临时 token/凭据。
 - 外网 WebRTC 是否可连取决于网络/TURN。一次实测 index 画面可连；host 页面不保证。
+  2026-12-07：已在 87 部署 TURN/TCP 并由 150 路径代理注入页面；tailnet 路径已验证，
+  公网 TCP 33830 仍待 FRP/NAT 映射，详见 `TURN-TCP-20261207.md`。
 - 外网与 150 直连共享同一套数据/音色库/单会话闸门；外网创建的测试音色会出现在 150 音色库，测完删除。
 - 入口只在隧道 + 代理 + Apache 三样同时在线时可用；150 重启会断开。
 

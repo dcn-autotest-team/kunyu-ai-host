@@ -36,6 +36,7 @@ import argparse
 import base64
 import gzip
 import hashlib
+import json
 import os
 import hmac
 import http.client
@@ -115,12 +116,58 @@ _PATH_RE = re.compile(
     b"(?<!kunyu)(?:"
     + b"|".join(re.escape(token) for token in _PATH_TOKENS)
     + b")"
+    # Root director console link from web/index.html and web/host.html.
+    # Leave /event/console.html alone; /event/ is rewritten separately below.
+    + b"|(?<!kunyu)(?<!event)(?:/console.html)"
     + b"|(?<!kunyu)(?<!api)(?:/event/|/tts/)"
     + b"|(?:href|src|action)=\"/\""
 )
 
 _HEAD_RE = re.compile(rb"<head[^>]*>", re.I)
 _META_MARKER = b'<meta name="kunyu-tts-base"'
+_TURN_MARKER = b'window.KUNYU_ICE_SERVERS='
+
+
+def build_ice_script(raw):
+    """Turn a JSON ICE-server list into a safe inline script for the pages.
+
+    The external entry only proxies HTTP/WS.  WebRTC media needs a relay that
+    the browser can reach and that can reach 150; the TURN server on 141.87
+    fulfils both.  The script is injected only into pages served under
+    ``/kunyu/``, so direct LAN access keeps its host-candidate-only path.
+    """
+    if not raw:
+        return b""
+    try:
+        servers = json.loads(raw)
+    except ValueError as exc:
+        raise ValueError("KUNYU_TURN_ICE_JSON is not valid JSON: %s" % exc)
+    if not isinstance(servers, list) or not servers:
+        raise ValueError("KUNYU_TURN_ICE_JSON must be a non-empty JSON array")
+    for item in servers:
+        if not isinstance(item, dict):
+            raise ValueError("each ICE server must be a JSON object")
+        urls = item.get("urls")
+        if isinstance(urls, str):
+            valid_urls = bool(urls.strip())
+        elif isinstance(urls, list):
+            valid_urls = bool(urls) and all(
+                isinstance(url, str) and url.strip() for url in urls
+            )
+        else:
+            valid_urls = False
+        if not valid_urls:
+            raise ValueError("each ICE server needs a non-empty urls string or list")
+        for key in ("username", "credential"):
+            value = item.get(key)
+            if value is not None and not isinstance(value, str):
+                raise ValueError("ICE server %s must be a string" % key)
+    # JSON already escapes quotes; replacing "</" prevents a value from
+    # closing the inline <script> element.
+    text = json.dumps(servers, ensure_ascii=False, separators=(",", ":"))
+    text = text.replace("</", "<\\/")
+    return (b'<script>window.KUNYU_ICE_SERVERS=' + text.encode("utf-8")
+            + b';</script>')
 
 _TLS_CONTEXT = ssl._create_unverified_context()
 _THREAD_STATE = threading.local()
@@ -191,7 +238,7 @@ def rewrite_origins(body, public_base):
     return ORIGIN_RE.sub(public_base.encode(), body)
 
 
-def rewrite_text(body, prefix, content_type, public_base):
+def rewrite_text(body, prefix, content_type, public_base, ice_script=b""):
     prefix_b = prefix.encode()
     body = rewrite_origins(body, public_base)
     if "text/html" in content_type and _META_MARKER not in body:
@@ -199,6 +246,11 @@ def rewrite_text(body, prefix, content_type, public_base):
             lambda m: m.group(0)
             + b'\n<meta name="kunyu-base-path" content="' + prefix_b + b'">'
             + b'\n<meta name="kunyu-tts-base" content="' + prefix_b + b'/_tts">',
+            body, count=1,
+        )
+    if "text/html" in content_type and ice_script and _TURN_MARKER not in body:
+        body = _HEAD_RE.sub(
+            lambda m: m.group(0) + b"\n" + ice_script,
             body, count=1,
         )
 
@@ -212,7 +264,8 @@ def rewrite_text(body, prefix, content_type, public_base):
 
 
 class ProxyConfig:
-    def __init__(self, prefix, app, tts, user, password, app_scheme="https", tts_scheme="http"):
+    def __init__(self, prefix, app, tts, user, password, app_scheme="https", tts_scheme="http",
+                 ice_script=b""):
         self.prefix = "/" + prefix.strip("/")
         self.app = app
         self.tts = tts
@@ -220,6 +273,7 @@ class ProxyConfig:
         self.password = password
         self.app_scheme = app_scheme
         self.tts_scheme = tts_scheme
+        self.ice_script = ice_script
         # Do not use /tts: the app itself has legacy /tts/index.html pages.
         self.tts_prefix = self.prefix + "/_tts"
 
@@ -583,14 +637,19 @@ class Handler(BaseHTTPRequestHandler):
             etag = entry["etag"]
             encoded = entry["encoded"]
         else:
-            body_out = rewrite_text(upstream_body, cfg.prefix, ctype, public_base)
+            body_out = rewrite_text(upstream_body, cfg.prefix, ctype, public_base,
+                                    cfg.ice_script)
+            # ETag must cover the rewritten body, not just the upstream bytes:
+            # otherwise a browser that cached pages under older rewrite rules
+            # revalidates with the same tag and keeps stale rewrite output.
+            rewritten_validator = hashlib.sha1(body_out).hexdigest()
             encoded = ""
             if gzip_ok and len(body_out) >= GZIP_MIN_BYTES:
                 body_out = gzip.compress(body_out, compresslevel=GZIP_LEVEL)
                 encoded = "gzip"
             etag = 'W/"kpp-%s-%s"' % (
                 hashlib.sha1(
-                    (validator + public_base + ("gz" if encoded else "id")).encode()
+                    (rewritten_validator + public_base + ("gz" if encoded else "id")).encode()
                 ).hexdigest()[:16],
                 encoded or "id",
             )
@@ -654,17 +713,30 @@ def main():
     parser.add_argument("--tts-scheme", default="http", choices=("http", "https"))
     parser.add_argument("--user", default="")
     parser.add_argument("--password", default="")
+    parser.add_argument("--turn-ice-json", default="",
+                        help="JSON array of ICE servers injected into /kunyu/ HTML pages")
     args = parser.parse_args()
 
     listen_host, listen_port = parse_hostport(args.listen)
     password = args.password or os.environ.get("KUNYU_PROXY_PASSWORD", "")
+    turn_raw = args.turn_ice_json or os.environ.get("KUNYU_TURN_ICE_JSON", "")
+    try:
+        ice_script = build_ice_script(turn_raw)
+    except ValueError as exc:
+        print("kunyu path proxy: %s" % exc, file=sys.stderr)
+        raise SystemExit(2)
     config = ProxyConfig(args.prefix, parse_hostport(args.app), parse_hostport(args.tts),
-                         args.user, password, args.app_scheme, args.tts_scheme)
+                         args.user, password, args.app_scheme, args.tts_scheme,
+                         ice_script)
     Handler.config = config
     server = ThreadingHTTPServer((listen_host, listen_port), Handler)
     server.daemon_threads = True
     print("kunyu path proxy listening on http://%s:%d%s/ -> app %s, tts %s"
           % (listen_host, listen_port, config.prefix, args.app, args.tts), flush=True)
+    if ice_script:
+        urls = [item.get("urls") for item in json.loads(turn_raw)]
+        print("kunyu path proxy: injecting TURN ICE servers %s into HTML pages" % urls,
+              flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
