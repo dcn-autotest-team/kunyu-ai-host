@@ -117,6 +117,16 @@ class MeetingStateTest(unittest.TestCase):
 
 
 class GateOutcomeTest(unittest.TestCase):
+    def test_failing_modules_are_deduped(self):
+        text = (
+            "FAIL: test_a (tests.test_remote_m150.PrefetchTest)\n"
+            "FAIL: test_b (tests.test_remote_m150.FetchLoopTest)\n"
+            "ERROR: test_c (tests.kb.test_prefetch.KBTest)\n"
+            "FAIL: bare_line_without_module\n"
+        )
+        self.assertEqual(ra.failing_test_modules(text),
+                         ["tests.kb.test_prefetch", "tests.test_remote_m150"])
+
     def test_pass_and_fail(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)

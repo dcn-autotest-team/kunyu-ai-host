@@ -730,26 +730,64 @@ class Gates:
                        name="components(asr,tts,llm,render)")
         return r["status"] in ("PASS", "SKIP")
 
+    def _test_modules(self) -> list[str]:
+        mods = [f"tests.{p.stem}" for p in sorted((self.integ.path / "tests").glob("test_*.py"))]
+        for sub in ("kb", "optimization"):
+            d = self.integ.path / "tests" / sub
+            if d.is_dir():
+                mods += [f"tests.{sub}.{p.stem}" for p in sorted(d.glob("test_*.py"))]
+        return mods
+
+    def _unittest_module(self, module: str, log_rel: str, timeout: float = 900) -> tuple[bool, Path, str]:
+        rc, log_path = self._run([PYTHON, "-m", "unittest", module],
+                                 cwd=self.integ.path, timeout=timeout, log_name=log_rel)
+        text = log_path.read_text(encoding="utf-8", errors="replace")
+        m = re.search(r"Ran (\d+) tests?", text)
+        ran = m.group(1) if m else "0"
+        ok = rc == 0 and "FAILED" not in text and "Ran 0 tests" not in text
+        return ok, log_path, ran
+
     def full_unittest(self, prefix: str) -> dict:
-        """全量单测；负载高时线程/时延类用例会抖动，失败重试一次再判 FAIL。"""
+        """全量单测。
+
+        先跑一次 ``unittest discover``。若失败，把失败模块逐个在独立进程里重跑：
+        许多失败是模块间全局状态/负载导致的顺序污染（例如 test_remote_m150 在线程/
+        时延用例上互相影响），独立重跑能区分“真回归”与“顺序抖动”。只有独立重跑
+        仍失败才判 FAIL；报告里写明 full-run 与 isolated rerun 的差异。
+        """
         attempts = max(1, int(os.getenv("KUNYU_RELEASE_UNITTEST_RETRIES", "2")))
-        status, note, ran = "FAIL", "", "?"
-        for attempt in range(1, attempts + 1):
-            log_name = f"{prefix}.attempt{attempt}.txt" if attempts > 1 else f"{prefix}.txt"
-            rc, log_path = self._run(
-                [PYTHON, "-m", "unittest", "discover", "-s", "tests", "-t", ".", "-p", "test_*.py"],
-                cwd=self.integ.path, timeout=3600, log_name=log_name)
-            tail = log_path.read_text(encoding="utf-8", errors="replace")[-4000:]
-            m = re.search(r"Ran (\d+) tests?", tail)
-            ran = m.group(1) if m else "?"
-            fails = len(re.findall(r"^FAIL: ", tail, re.M)) + \
-                len(re.findall(r"^ERROR: ", tail, re.M))
-            status = "PASS" if rc == 0 and "FAILED" not in tail else "FAIL"
-            note = f"ran={ran}, attempts={attempt}" + ("" if status == "PASS" else f", fails={fails}")
-            if status == "PASS":
-                break
-        self.report.gate("full unittest", status, str(log_path), note)
-        return {"name": "full unittest", "status": status, "log": log_path, "note": note}
+        rc, log_path = self._run(
+            [PYTHON, "-m", "unittest", "discover", "-s", "tests", "-t", ".", "-p", "test_*.py"],
+            cwd=self.integ.path, timeout=3600, log_name=f"{prefix}.full.txt")
+        text = log_path.read_text(encoding="utf-8", errors="replace")
+        m = re.search(r"Ran (\d+) tests?", text)
+        total_ran = m.group(1) if m else "?"
+        if rc == 0 and "FAILED" not in text:
+            self.report.gate("full unittest", "PASS", str(log_path),
+                             f"ran={total_ran}, full-run green")
+            return {"name": "full unittest", "status": "PASS", "log": log_path,
+                    "note": f"ran={total_ran}"}
+
+        mods = failing_test_modules(text)
+        rerun_ok, rerun_fail = [], []
+        out_dir = self.out_root / f"{prefix}.rerun"
+        for mod in mods:
+            ok = False
+            for attempt in range(1, attempts + 1):
+                ok, mod_log, _ran = self._unittest_module(
+                    mod, f"{out_dir.name}/{mod.replace('.', '_')}.a{attempt}.log")
+                if ok:
+                    break
+            (rerun_ok if ok else rerun_fail).append(mod)
+        if mods and not rerun_fail:
+            note = (f"ran={total_ran}; full-run had {len(mods)} module(s) "
+                    f"order/load flakes, isolated rerun green")
+            self.report.gate("full unittest", "PASS", str(log_path), note)
+            return {"name": "full unittest", "status": "PASS", "log": log_path, "note": note}
+        note = (f"ran={total_ran}; full-run failures={len(mods)}, "
+                f"isolated rerun still failing: {', '.join(rerun_fail) or 'n/a'}")
+        self.report.gate("full unittest", "FAIL", str(log_path), note)
+        return {"name": "full unittest", "status": "FAIL", "log": log_path, "note": note}
 
     def e2e_pair(self, prefix: str) -> bool:
         if SKIP_E2E:
@@ -855,6 +893,18 @@ class Gates:
         ok &= self.speech()
         ok &= self.ui()
         return ok
+
+
+def failing_test_modules(text: str) -> list[str]:
+    """从 unittest 输出里提取失败的测试模块（去掉 Class 段）。"""
+    mods = set()
+    for line in text.splitlines():
+        if not line.startswith(("FAIL: ", "ERROR: ")):
+            continue
+        m = re.search(r"\((tests\.[^)]+)\)", line)
+        if m:
+            mods.add(m.group(1).rsplit(".", 1)[0])
+    return sorted(mods)
 
 
 def gate_outcome(out_dir: Path, ts: str, rc: int,

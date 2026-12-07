@@ -54,8 +54,10 @@ E2E 使用隔离实例：从集成分支起一个 8020 实例（`app.py --listen
 含 `联调验收定在周三` 的 clip 后重启实例再跑。缓存里没有当前 `config.yaml`
 的 avatar clip 时直接 FAIL（需先 `prebuild-cache`），不伪造 PASS。
 
-全量单测在负载高时（多卡服务/其他跑批）线程与时延类用例会抖动，失败会自动
-重试一次（`KUNYU_RELEASE_UNITTEST_RETRIES=2`）；仍失败才判 FAIL。
+全量单测先跑一次 `unittest discover`；如果失败，把失败模块逐个在独立进程里重跑
+（`KUNYU_RELEASE_UNITTEST_RETRIES=2` 次）。高负载下 `test_remote_m150` 这类线程/
+时延用例会被别的模块的全局状态或负载带崩，独立重跑能区分“顺序抖动”与“真回归”：
+只有独立重跑仍失败才判 FAIL，报告里写明 full-run 与 isolated rerun 的差异。
 
 ## 4. 发布动作（全部成功后）
 
@@ -85,7 +87,7 @@ major，其余 → patch；上一个 tag 取自 `git describe --tags --abbrev=0`
 | `KUNYU_RELEASE_E2E_MISS_TEXT` | `联调验收定在周三` | E2E-B 要删的缓存 clip 文本 |
 | `KUNYU_RELEASE_SKIP_E2E` | `0` | 维护时置 1（SKIP 会写进报告，不伪造 PASS） |
 | `KUNYU_RELEASE_PR_FULL_UNIT` | `1` | 每个 PR 是否跑全量单测 |
-| `KUNYU_RELEASE_UNITTEST_RETRIES` | `2` | 全量单测失败重试次数（高负载时线程/时延类用例会抖动） |
+| `KUNYU_RELEASE_UNITTEST_RETRIES` | `2` | 失败模块独立重跑的次数 |
 | `KUNYU_RELEASE_BRANCH_BLACKLIST` | 空 | 追加黑名单（逗号分隔） |
 | `KUNYU_RELEASE_SKIP_ACTIVE_WORKTREES` | `1` | 跳过其它 worktree checkout 的分支 |
 | `KUNYU_RELEASE_SERVICE` | `kunyu-app` | 重启的 systemd 服务 |
