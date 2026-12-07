@@ -48,6 +48,8 @@ chmod 755 "$STATE_DIR"
 
 systemctl daemon-reload
 systemctl enable --now kunyu-release-agent.timer
+# 已启用时 enable --now 不会重载新 unit，显式 restart 一次让 OnActiveSec 生效。
+systemctl restart kunyu-release-agent.timer
 
 echo
 systemctl --no-pager list-timers kunyu-release-agent.timer

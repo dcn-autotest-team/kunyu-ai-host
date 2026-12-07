@@ -2,11 +2,12 @@
 Description=Run Kunyu release agent every 10 minutes
 
 [Timer]
-OnBootSec=5min
-# 从“上一次跑完”开始算 10 分钟，避免长门禁任务结束后立刻重跑。
+# 首次：timer 启动（安装/开机）后 2 分钟先跑一次；之后从“上一次跑完”开始
+# 算 10 分钟，避免长门禁任务结束后立刻重跑。只用 OnBootSec 时，在已经开机
+# 很久的机器上启用会得到 NEXT=n/a（OnBootSec 已成为过去时刻）。
+OnActiveSec=2min
 OnUnitInactiveSec=10min
 AccuracySec=30s
-Persistent=true
 Unit=kunyu-release-agent.service
 
 [Install]

@@ -6,7 +6,8 @@
 
 ## 1. 它做什么
 
-timer 每 10 分钟（`OnUnitInactiveSec=10min`）拉起一次 `run`，单次运行按顺序：
+timer 每 10 分钟（`OnUnitInactiveSec=10min`，首次在 timer 启动 2 分钟后由
+`OnActiveSec=2min` 触发）拉起一次 `run`，单次运行按顺序：
 
 1. **前置检查**（任一不满足就只写报告并退出）
    - `HOLD` 文件存在 → 暂停；
