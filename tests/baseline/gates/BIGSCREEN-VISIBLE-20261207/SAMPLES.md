@@ -47,22 +47,30 @@
 
 ## 4. Components 与 TTS 服务漂移
 
-- components gate：121844 PASS（TTS WARN）、135719 PASS（TTS WARN）、
+- components gate 重启前：121844 PASS（TTS WARN）、135719 PASS（TTS WARN）、
   140003 **FAIL（仅 TTS）**。
-- 6-rep TTS（30 次调用）复测两次：
+- 6-rep TTS（30 次调用）重启前：
 
 | run | first_audio p50 | prebuffer p50 | max_chunk_gap p90 | 对比阈值 |
 |---|---:|---:|---:|---|
 | 20261207_tts6 | 1.391 | 2.420 | 2.015 | first/prebuffer **FAIL**；gap PASS |
 | 20261207_tts6b | 1.317 | 2.376 | 1.961 | first/prebuffer **FAIL**；gap PASS |
+| 20261207_tts6c（重启后） | **1.110** | **1.993** | **1.771** | **三项 PASS** |
 | 门禁阈值 | 1.2505 | 2.2212 | 2.0734 | — |
 
-结论：**TTS 共享 8002 当前比 v0.2.0 基线慢约 16–25%**，不是客户端修复引入的；
-客户端修复不碰 TTS。要“接近完美”必须先解决这个独立服务/资源问题（专用 TTS 实例
-或经批准的基线变更），不能改松阈值。
+- 重启后 components gate 两轮：first p50 1.188/1.118 已恢复，但 first p90
+  2.26/2.005、prebuffer p90 3.25/3.27、gap p90 **2.534/2.269**，仍因
+  **尾部尖峰** FAIL。
+- 15:41 现场会议（5 项议程 + `zh_spark_yanglan`，无固定缓存）opening
+  `cache miss`，`first_sound=5.30s`、`wall=16.42s`。这是“未缓存自定义议程/音色
+  + TTS 尾部尖峰”，不是客户端大屏修复，也不是网速。
+
+结论：**重启修复了持续中心漂移，没有修复 2–4s 尾部尖峰**。客户端修复不碰 TTS；
+全门禁仍不能宣称 0 FAIL。要“接近完美”需专用 TTS/尾延迟调优，或对自定义议程
+预建缓存；不能改松阈值。
 
 ## 5. 仍未覆盖
 
 - 真实 Windows Chrome 的窗口遮挡（headless 用停止 rVFC + 强制 `#bigscreen` 模拟）。
 - 真实 Wi‑Fi/VPN 抖动、60min 会议、真实麦克风/系统音频。
-- TTS 服务在长时间会议后的漂移根因（需要独立排查/专用实例）。
+- TTS 尾部尖峰的根因（专用实例/vLLM 参数/预热策略，需单独变更）。

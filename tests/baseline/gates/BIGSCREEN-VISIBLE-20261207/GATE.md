@@ -65,6 +65,9 @@ Chrome 对不可见视频会大量丢帧并停止 `requestVideoFrameCallback`，
 - 60min 长稳、真实 Windows 麦克风/系统音频、Wi‑Fi 抖动仍未测。
 - 每句 TTS 预缓冲约 2.2s（`omni_tts_prebuffer_sec=1.92`）没有改；这是独立的
   首声延迟优化，降回 1.28 会重新引入 157/275ms 空洞，需单独基线变更。
-- **TTS 共享 8002 当前漂移**：30 次调用 first_audio p50 1.317–1.391s > 1.2505s、
-  prebuffer 2.376–2.420s > 2.2212s；components 三轮 2 PASS / 1 FAIL。客户端
-  修复不碰 TTS；要全门禁稳定需专用 TTS 或经批准的基线变更，不能改松阈值。
+- **TTS 共享 8002**：重启前 30 次 first_audio p50 1.317–1.391s；2026-12-07
+  15:21 重启服务后 30 次 p50 **1.110s**、gap p90 **1.771s**（恢复）；
+  但随后 components 两轮仍因尾部尖峰 FAIL（gap p90 **2.534/2.269**）。
+  15:41 现场 5 项议程/`zh_spark_yanglan` 无缓存，opening live
+  `first_sound=5.30s`。客户端修复不碰 TTS；全门禁仍不能宣称 0 FAIL。
+  详见 `TTS-RESTART-20261207.md`。
