@@ -7,7 +7,8 @@
 > 生产配置：`wave_stage_man` v2（1920×1080/286 帧）+ `zh_meet_m01` +
 > Qwen3-TTS(8002) + MuseTalk(18830) + Qwen4-35B(18010) + SenseVoice(18800)。
 > 结论：固定话术全缓存 9/9 命中，opening 0.257s、final→audio p50 0.102s；
-> 现场 KB 问答 8/9+1 live，opening 0.251s、final→audio p50 0.138s；五道门 0 FAIL。
+> 现场 KB 问答 8/9+1 live，opening 0.251s；live miss final→audio **2.239s**（接收端 2.31s），
+> 8 条缓存行 p50 0.138s；五道门 0 FAIL。live miss audit：`gates/RELEASE-0.2.0/live-miss.GATE.md`。
 
 ## 1. 本版解决的问题
 
@@ -69,15 +70,16 @@ OMNI_TTS_PREBUFFER_FLOOR_SEC=0.6
 | 场景 | 结果 | 说明 |
 |---|---:|---|
 | 固定话术开场/串场/收尾 | **opening 0.257s** | E2E-A 全缓存 **9 hit / 0 miss**；final→audio p50 **0.102s**、p90 0.251s |
-| 现场 KB 问答（缓存 miss） | **final→audio p50 0.138s** | E2E-B **8 hit / 1 miss**；miss 为 `联调验收定在周三。`，live TTS m01；opening 0.251s |
+| 现场 KB 问答（缓存 miss） | **live miss final→audio 2.239s**（接收端 2.31s）；8 条缓存行 p50 0.138s | E2E-B **8 hit / 1 miss**；miss 为 `联调验收定在周三。`，live TTS m01；opening 0.251s；目标 3.2s PASS |
 | TTS 组件 | first_audio p50 **1.153s** | 15 calls；阈值 1.2505s；prebuffer 1.988s（阈 2.221s）；gap p90 1.881s（阈 2.073s） |
 | 渲染 | p50 **1.875s**（4s 音频） | v2 1080p；阈 2.0884s；25fps/100 帧 |
 | ASR | CER **3.68%**，p50 0.076s | 14 段；阈 4.68% |
 | LLM | TTFT p50 **0.212s**，total p50 **0.398s** | 阈 0.3105/0.6325s |
 | E2E 整场 | 1665 帧 / 15 转写 / 9 动作 / 0 ERROR | 隔离 8016；166.4s WAV |
 
-对比优化前（`20261204_full_clean`）：开场 4.511s → 0.257s；问答首声 p50
-5.314s → 0.138s（KB 缓存 miss 场景）；断音从有 → 0 个 >80ms。
+对比优化前（`20261204_full_clean`）：开场 4.511s → 0.257s；现场 live miss
+问答 5.314s → **2.239s**（接收端 2.31s）；缓存行 p50 0.138s 仅作缓存对照；
+断音从有 → 0 个 >80ms。
 
 ## 4. 代码/资产变更
 
@@ -152,7 +154,7 @@ rsync -a /srv/kunyu/bundle/models/ /srv/kunyu/models/
 | 2 | Unit-only | PASS；22 modules | `tests/baseline/gates/20261206_160821.GATE.md` |
 | 3 | 组件 ASR/TTS/LLM/render | PASS；TTS 1 WARN（时长 11.6%），0 FAIL | `tests/baseline/gates/20261206_161147.GATE.md` |
 | 4 | E2E-A 全缓存 | PASS；**9 hit/0 miss**，opening 0.257s，final p50 0.102s | `tests/baseline/gates/20261206_163214.GATE.md` |
-| 5 | E2E-B 缓存 miss | PASS；**8 hit/1 miss**，miss=KB 答案，opening 0.251s，final p50 0.138s | `tests/baseline/gates/20261206_163834.GATE.md` |
+| 5 | E2E-B 缓存 miss | PASS；**8 hit/1 miss**，miss=KB 答案，opening 0.251s，**live miss final→audio 2.239s**，缓存行 p50 0.138s | `tests/baseline/gates/20261206_163834.GATE.md` + `RELEASE-0.2.0/live-miss.GATE.md` |
 
 缓存命中原始日志：`tests/baseline/gates/RELEASE-0.2.0/cache-evidence.txt`。
 基线变更：`deploy/docs/BASELINE-CHANGE-20261206-V020.md`；

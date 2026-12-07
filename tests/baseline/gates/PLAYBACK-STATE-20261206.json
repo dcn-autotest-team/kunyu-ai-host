@@ -1,0 +1,1250 @@
+{
+  "gate": "PLAYBACK-STATE-20261206",
+  "kind": "playback-show-state-extreme",
+  "started_at": "2026-12-06 22:17:54",
+  "finished_at": "2026-12-06 22:17:54",
+  "summary": {
+    "PASS": 205,
+    "FAIL": 0,
+    "SKIP": 0
+  },
+  "checks": [
+    {
+      "name": "GET /api/show/state 200 + 全字段",
+      "status": "PASS",
+      "detail": "status=200 missing=[]",
+      "metrics": {}
+    },
+    {
+      "name": "state Cache-Control: no-store",
+      "status": "PASS",
+      "detail": "no-store",
+      "metrics": {}
+    },
+    {
+      "name": "GET /api/show/preflight 200 JSON/no-store",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "GET /api/show/audit?limit=1 200 JSON/no-store",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "audit limit=0 收敛为 1",
+      "status": "PASS",
+      "detail": "[]",
+      "metrics": {}
+    },
+    {
+      "name": "audit limit=9999 收敛为 500",
+      "status": "PASS",
+      "detail": "items=0",
+      "metrics": {}
+    },
+    {
+      "name": "audit limit=abc 回退 100",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "frame 未收到缩略图 -> 404",
+      "status": "PASS",
+      "detail": "status=404",
+      "metrics": {}
+    },
+    {
+      "name": "POST /api/show/state -> 405",
+      "status": "PASS",
+      "detail": "status=405",
+      "metrics": {}
+    },
+    {
+      "name": "GET /api/show/command -> 405",
+      "status": "PASS",
+      "detail": "status=405",
+      "metrics": {}
+    },
+    {
+      "name": "POST /api/show/preflight -> 405",
+      "status": "PASS",
+      "detail": "status=405",
+      "metrics": {}
+    },
+    {
+      "name": "命令非法 JSON -> 400 invalid",
+      "status": "PASS",
+      "detail": "status=400 body={'code': 'invalid', 'message': 'invalid JSON'}",
+      "metrics": {}
+    },
+    {
+      "name": "命令非对象 list -> 400",
+      "status": "PASS",
+      "detail": "status=400 body={'code': 'invalid', 'message': 'expected a JSON object'}",
+      "metrics": {}
+    },
+    {
+      "name": "命令非对象 str -> 400",
+      "status": "PASS",
+      "detail": "status=400 body={'code': 'invalid', 'message': 'expected a JSON object'}",
+      "metrics": {}
+    },
+    {
+      "name": "命令非对象 int -> 400",
+      "status": "PASS",
+      "detail": "status=400 body={'code': 'invalid', 'message': 'expected a JSON object'}",
+      "metrics": {}
+    },
+    {
+      "name": "命令非对象 NoneType -> 400",
+      "status": "PASS",
+      "detail": "status=400 body={'code': 'invalid', 'message': 'invalid JSON'}",
+      "metrics": {}
+    },
+    {
+      "name": "lease_acquire 成功并返回 lease_id",
+      "status": "PASS",
+      "detail": "lease-49a810d4e7464a0e",
+      "metrics": {}
+    },
+    {
+      "name": "缺 command_id -> 400 invalid",
+      "status": "PASS",
+      "detail": "status=400 code=invalid",
+      "metrics": {}
+    },
+    {
+      "name": "空 command_id -> 400 invalid",
+      "status": "PASS",
+      "detail": "status=400 code=invalid",
+      "metrics": {}
+    },
+    {
+      "name": "command_id 非字符串 -> 400 invalid",
+      "status": "PASS",
+      "detail": "status=400 code=invalid",
+      "metrics": {}
+    },
+    {
+      "name": "command_id 65 字符 -> 400 invalid",
+      "status": "PASS",
+      "detail": "status=400 code=invalid",
+      "metrics": {}
+    },
+    {
+      "name": "缺 action -> 400 invalid",
+      "status": "PASS",
+      "detail": "status=400 code=invalid",
+      "metrics": {}
+    },
+    {
+      "name": "未知 action -> 400 invalid",
+      "status": "PASS",
+      "detail": "status=400 code=invalid",
+      "metrics": {}
+    },
+    {
+      "name": "大小写变体 Say_Text -> 400 invalid",
+      "status": "PASS",
+      "detail": "status=400 code=invalid",
+      "metrics": {}
+    },
+    {
+      "name": "public 调 internal audio_upload -> 400 invalid",
+      "status": "PASS",
+      "detail": "status=400 code=invalid",
+      "metrics": {}
+    },
+    {
+      "name": "args 非对象 -> 400 invalid",
+      "status": "PASS",
+      "detail": "status=400 code=invalid",
+      "metrics": {}
+    },
+    {
+      "name": "缺 expected_revision -> 400 invalid",
+      "status": "PASS",
+      "detail": "status=400 code=invalid",
+      "metrics": {}
+    },
+    {
+      "name": "expected_revision=null -> 400 invalid",
+      "status": "PASS",
+      "detail": "status=400 code=invalid",
+      "metrics": {}
+    },
+    {
+      "name": "expected_revision=true(bool) -> 400 invalid",
+      "status": "PASS",
+      "detail": "status=400 code=invalid",
+      "metrics": {}
+    },
+    {
+      "name": "expected_revision='1' -> 400 invalid",
+      "status": "PASS",
+      "detail": "status=400 code=invalid",
+      "metrics": {}
+    },
+    {
+      "name": "expected_revision=1.0 -> 400 invalid",
+      "status": "PASS",
+      "detail": "status=400 code=invalid",
+      "metrics": {}
+    },
+    {
+      "name": "command_id 63 字符可接受",
+      "status": "PASS",
+      "detail": "status=200 code=0",
+      "metrics": {}
+    },
+    {
+      "name": "command_id 64 字符可接受",
+      "status": "PASS",
+      "detail": "status=200 code=0",
+      "metrics": {}
+    },
+    {
+      "name": "command_id 首尾空白自动 trim",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "基线写命令成功（revision>0）",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "过期 expected_revision -> 409 conflict",
+      "status": "PASS",
+      "detail": "status=409 body-code=conflict rev=1",
+      "metrics": {}
+    },
+    {
+      "name": "超前 expected_revision -> 409 conflict",
+      "status": "PASS",
+      "detail": "status=409 rev=1",
+      "metrics": {}
+    },
+    {
+      "name": "无 lease 写命令 -> 403 lease_required",
+      "status": "PASS",
+      "detail": "status=403 code=lease_required",
+      "metrics": {}
+    },
+    {
+      "name": "错误 lease_id 写命令 -> 403 lease_required",
+      "status": "PASS",
+      "detail": "status=403",
+      "metrics": {}
+    },
+    {
+      "name": "无租约 lease_renew -> 403",
+      "status": "PASS",
+      "detail": "status=403 code=lease_required",
+      "metrics": {}
+    },
+    {
+      "name": "无租约 lease_release -> 403",
+      "status": "PASS",
+      "detail": "status=403 code=lease_required",
+      "metrics": {}
+    },
+    {
+      "name": "ttl_sec=0 -> 400",
+      "status": "PASS",
+      "detail": "status=400 code=invalid",
+      "metrics": {}
+    },
+    {
+      "name": "ttl_sec=-1 -> 400",
+      "status": "PASS",
+      "detail": "status=400 code=invalid",
+      "metrics": {}
+    },
+    {
+      "name": "ttl_sec=abc(回退默认15s) -> 200",
+      "status": "PASS",
+      "detail": "status=200 code=0",
+      "metrics": {}
+    },
+    {
+      "name": "ttl_sec=true(bool,回退默认15s) -> 200",
+      "status": "PASS",
+      "detail": "status=200 code=0",
+      "metrics": {}
+    },
+    {
+      "name": "ttl_sec=1e9(封顶300s) -> 200",
+      "status": "PASS",
+      "detail": "status=200 code=0",
+      "metrics": {}
+    },
+    {
+      "name": "ttl_sec=0.1s -> 200",
+      "status": "PASS",
+      "detail": "status=200 code=0",
+      "metrics": {}
+    },
+    {
+      "name": "ttl=0.1 获取成功",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "过期租约仍在 snapshot.lease 但 active_lease 为空",
+      "status": "PASS",
+      "detail": "expires_at=1796595467716",
+      "metrics": {}
+    },
+    {
+      "name": "过期后 lease_renew -> 403",
+      "status": "PASS",
+      "detail": "status=403",
+      "metrics": {}
+    },
+    {
+      "name": "过期后 lease_release -> 403",
+      "status": "PASS",
+      "detail": "status=403",
+      "metrics": {}
+    },
+    {
+      "name": "过期后新 actor 可获取",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "租约被占 -> 第二 actor 409 lease_held",
+      "status": "PASS",
+      "detail": "status=409 code=lease_held",
+      "metrics": {}
+    },
+    {
+      "name": "持有者带 lease_id 重新 acquire 可续期",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "持有者 release -> 200",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "释放后第二 actor 可获取",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "preview_set avatar_live 200 + revision+1",
+      "status": "PASS",
+      "detail": "status=200 rev=1->2 preview=avatar_live",
+      "metrics": {}
+    },
+    {
+      "name": "preview_set holding 200 + revision+1",
+      "status": "PASS",
+      "detail": "status=200 rev=2->3 preview=holding",
+      "metrics": {}
+    },
+    {
+      "name": "preview_set emergency_line 200 + revision+1",
+      "status": "PASS",
+      "detail": "status=200 rev=3->4 preview=emergency_line",
+      "metrics": {}
+    },
+    {
+      "name": "preview_set blackout 200 + revision+1",
+      "status": "PASS",
+      "detail": "status=200 rev=4->5 preview=blackout",
+      "metrics": {}
+    },
+    {
+      "name": "preview_set qa_card 200 + revision+1",
+      "status": "PASS",
+      "detail": "status=200 rev=5->6 preview=qa_card",
+      "metrics": {}
+    },
+    {
+      "name": "preview_set lower_third 200 + revision+1",
+      "status": "PASS",
+      "detail": "status=200 rev=6->7 preview=lower_third",
+      "metrics": {}
+    },
+    {
+      "name": "preview data 越界字段剔除/截断",
+      "status": "PASS",
+      "detail": "title=400 text=2000 keys=['title', 'text']",
+      "metrics": {}
+    },
+    {
+      "name": "preview data null/数字归一化",
+      "status": "PASS",
+      "detail": "{'title': '', 'text': '123'}",
+      "metrics": {}
+    },
+    {
+      "name": "preview_set 非法 scene/data 'unknown' -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "preview_set 非法 scene/data '' -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "preview_set 非法 scene/data 'holding' -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "preview_set 非法 scene/data None -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "take 应用 preview 到 program",
+      "status": "PASS",
+      "detail": "status=200 program=qa_card prev=1",
+      "metrics": {}
+    },
+    {
+      "name": "rollback 恢复上一节目",
+      "status": "PASS",
+      "detail": "status=200 program=avatar_live",
+      "metrics": {}
+    },
+    {
+      "name": "prev 空时 rollback -> 400",
+      "status": "PASS",
+      "detail": "status=400 drained=0",
+      "metrics": {}
+    },
+    {
+      "name": "program_set avatar_live 无需 confirm -> 200",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "program_set holding 无需 confirm -> 200",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "program_set emergency_line 无需 confirm -> 200",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "program_set blackout 无需 confirm -> 200",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "program_set qa_card 缺 confirm -> 400 confirm_required",
+      "status": "PASS",
+      "detail": "status=400 code=confirm_required",
+      "metrics": {}
+    },
+    {
+      "name": "program_set qa_card confirm=True -> 200",
+      "status": "PASS",
+      "detail": "status=200 code=0",
+      "metrics": {}
+    },
+    {
+      "name": "program_set qa_card confirm=1 -> 200",
+      "status": "PASS",
+      "detail": "status=200 code=0",
+      "metrics": {}
+    },
+    {
+      "name": "program_set qa_card confirm='true' -> 400",
+      "status": "PASS",
+      "detail": "status=400 code=confirm_required",
+      "metrics": {}
+    },
+    {
+      "name": "program_set qa_card confirm=False -> 400",
+      "status": "PASS",
+      "detail": "status=400 code=confirm_required",
+      "metrics": {}
+    },
+    {
+      "name": "program_set qa_card confirm=0 -> 400",
+      "status": "PASS",
+      "detail": "status=400 code=confirm_required",
+      "metrics": {}
+    },
+    {
+      "name": "program_set qa_card confirm=None -> 400",
+      "status": "PASS",
+      "detail": "status=400 code=confirm_required",
+      "metrics": {}
+    },
+    {
+      "name": "program_set lower_third 缺 confirm -> 400 confirm_required",
+      "status": "PASS",
+      "detail": "status=400 code=confirm_required",
+      "metrics": {}
+    },
+    {
+      "name": "program_set lower_third confirm=True -> 200",
+      "status": "PASS",
+      "detail": "status=200 code=0",
+      "metrics": {}
+    },
+    {
+      "name": "program_set lower_third confirm=1 -> 200",
+      "status": "PASS",
+      "detail": "status=200 code=0",
+      "metrics": {}
+    },
+    {
+      "name": "program_set lower_third confirm='true' -> 400",
+      "status": "PASS",
+      "detail": "status=400 code=confirm_required",
+      "metrics": {}
+    },
+    {
+      "name": "program_set lower_third confirm=False -> 400",
+      "status": "PASS",
+      "detail": "status=400 code=confirm_required",
+      "metrics": {}
+    },
+    {
+      "name": "program_set lower_third confirm=0 -> 400",
+      "status": "PASS",
+      "detail": "status=400 code=confirm_required",
+      "metrics": {}
+    },
+    {
+      "name": "program_set lower_third confirm=None -> 400",
+      "status": "PASS",
+      "detail": "status=400 code=confirm_required",
+      "metrics": {}
+    },
+    {
+      "name": "舞台在线 + avatar connected -> preflight GO",
+      "status": "PASS",
+      "detail": "status=GO",
+      "metrics": {}
+    },
+    {
+      "name": "panic 默认文案 + holding + 静音 + 字幕隐藏",
+      "status": "PASS",
+      "detail": "scene=holding audio={'muted': True} caps=False",
+      "metrics": {}
+    },
+    {
+      "name": "panic 超长文案截断",
+      "status": "PASS",
+      "detail": "title=200 text=2000",
+      "metrics": {}
+    },
+    {
+      "name": "recover 恢复 avatar_live + 解除静音 + 字幕显示",
+      "status": "PASS",
+      "detail": "scene=avatar_live",
+      "metrics": {}
+    },
+    {
+      "name": "captions visible=True -> 200",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "captions visible=False -> 200",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "captions visible=1 -> 200",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "captions visible=0 -> 200",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "captions visible='true' -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "captions visible=2 -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "captions visible=None -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "captions visible=[] -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "captions mode='all' -> 200",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "captions mode='host_only' -> 200",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "captions mode='off' -> 200",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "captions mode='ALL' -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "captions mode='' -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "captions mode=None -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "captions mode='bogus' -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "captions_set 空 args -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "audio_set muted=True -> 200",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "audio_set muted=False -> 200",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "audio_set muted=1 -> 200",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "audio_set muted=0 -> 200",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "audio_set muted='true' -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "audio_set muted=2 -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "audio_set muted=None -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "audio_set muted={} -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "display_set bigscreen=True -> 200",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "display_set bigscreen=False -> 200",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "display_set bigscreen=1 -> 200",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "display_set bigscreen=0 -> 200",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "display_set bigscreen='true' -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "display_set bigscreen=2 -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "display_set bigscreen=None -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "display_set bigscreen={} -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "avatar_start 200 + revision+1",
+      "status": "PASS",
+      "detail": "status=200 desired=connected recording=False",
+      "metrics": {}
+    },
+    {
+      "name": "avatar_stop 200 + revision+1",
+      "status": "PASS",
+      "detail": "status=200 desired=disconnected recording=False",
+      "metrics": {}
+    },
+    {
+      "name": "avatar_reconnect 200 + revision+1",
+      "status": "PASS",
+      "detail": "status=200 desired=connected recording=False",
+      "metrics": {}
+    },
+    {
+      "name": "record_start 200 + revision+1",
+      "status": "PASS",
+      "detail": "status=200 desired=connected recording=True",
+      "metrics": {}
+    },
+    {
+      "name": "record_stop 200 + revision+1",
+      "status": "PASS",
+      "detail": "status=200 desired=connected recording=False",
+      "metrics": {}
+    },
+    {
+      "name": "captions_clear 清空 recent",
+      "status": "PASS",
+      "detail": "status=200 recent=0",
+      "metrics": {}
+    },
+    {
+      "name": "无舞台会话 say_text -> 409 unavailable",
+      "status": "PASS",
+      "detail": "status=409 code=unavailable",
+      "metrics": {}
+    },
+    {
+      "name": "无舞台会话 interrupt -> 409 unavailable",
+      "status": "PASS",
+      "detail": "status=409",
+      "metrics": {}
+    },
+    {
+      "name": "say_text len=0 -> 400",
+      "status": "PASS",
+      "detail": "status=400 code=invalid",
+      "metrics": {}
+    },
+    {
+      "name": "say_text len=3 -> 400",
+      "status": "PASS",
+      "detail": "status=400 code=invalid",
+      "metrics": {}
+    },
+    {
+      "name": "say_text len=None -> 400",
+      "status": "PASS",
+      "detail": "status=400 code=invalid",
+      "metrics": {}
+    },
+    {
+      "name": "say_text len=3 -> 200",
+      "status": "PASS",
+      "detail": "status=200 code=0",
+      "metrics": {}
+    },
+    {
+      "name": "say_text len=6 -> 200",
+      "status": "PASS",
+      "detail": "status=200 code=0",
+      "metrics": {}
+    },
+    {
+      "name": "say_text len=6000 -> 200",
+      "status": "PASS",
+      "detail": "status=200 code=0",
+      "metrics": {}
+    },
+    {
+      "name": "say_text len=6001 -> 400",
+      "status": "PASS",
+      "detail": "status=400 code=invalid",
+      "metrics": {}
+    },
+    {
+      "name": "say_text echo 调用 put_msg_txt（含数字转字符串）",
+      "status": "PASS",
+      "detail": "messages=['123', '你好，鲲语。', '字字字字字字字字字字字字']",
+      "metrics": {}
+    },
+    {
+      "name": "say_text type='echo' -> 200",
+      "status": "PASS",
+      "detail": "status=200 code=0",
+      "metrics": {}
+    },
+    {
+      "name": "say_text type='chat' -> 200",
+      "status": "PASS",
+      "detail": "status=200 code=0",
+      "metrics": {}
+    },
+    {
+      "name": "say_text type='CHAT' -> 200",
+      "status": "PASS",
+      "detail": "status=200 code=0",
+      "metrics": {}
+    },
+    {
+      "name": "say_text type='bad' -> 400",
+      "status": "PASS",
+      "detail": "status=400 code=invalid",
+      "metrics": {}
+    },
+    {
+      "name": "say_text type='' -> 200",
+      "status": "PASS",
+      "detail": "status=200 code=0",
+      "metrics": {}
+    },
+    {
+      "name": "say_text type=None -> 200",
+      "status": "PASS",
+      "detail": "status=200 code=0",
+      "metrics": {}
+    },
+    {
+      "name": "say_text chat 调度 llm_response",
+      "status": "PASS",
+      "detail": "llm_calls=2",
+      "metrics": {}
+    },
+    {
+      "name": "say_text interrupt=True -> 200",
+      "status": "PASS",
+      "detail": "status=200 flushes=1",
+      "metrics": {}
+    },
+    {
+      "name": "say_text interrupt=1 -> 200",
+      "status": "PASS",
+      "detail": "status=200 flushes=1",
+      "metrics": {}
+    },
+    {
+      "name": "say_text interrupt='true' -> 400",
+      "status": "PASS",
+      "detail": "status=400 flushes=0",
+      "metrics": {}
+    },
+    {
+      "name": "say_text interrupt=2 -> 400",
+      "status": "PASS",
+      "detail": "status=400 flushes=0",
+      "metrics": {}
+    },
+    {
+      "name": "say_text interrupt=None -> 400",
+      "status": "PASS",
+      "detail": "status=400 flushes=0",
+      "metrics": {}
+    },
+    {
+      "name": "interrupt 调用 flush_talk",
+      "status": "PASS",
+      "detail": "status=200 flushes=1",
+      "metrics": {}
+    },
+    {
+      "name": "audio 缺 revision header -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "audio revision 非整数 -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "audio 空文件 -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "audio command_id 65 字符 -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "audio 过期 revision -> 409",
+      "status": "PASS",
+      "detail": "status=409",
+      "metrics": {}
+    },
+    {
+      "name": "audio 错误 lease -> 403",
+      "status": "PASS",
+      "detail": "status=403",
+      "metrics": {}
+    },
+    {
+      "name": "audio 正常上传 -> 200 且入队",
+      "status": "PASS",
+      "detail": "status=200 audio=[{'bytes': 3244, 'datainfo': {'source': 'audit'}}]",
+      "metrics": {}
+    },
+    {
+      "name": "audio 同 command_id 重放 -> duplicate=true 且不重复入队",
+      "status": "PASS",
+      "detail": "status=200 duplicate=True audio=1",
+      "metrics": {}
+    },
+    {
+      "name": "audio >50MB -> 400",
+      "status": "PASS",
+      "detail": "status=400 code=invalid",
+      "metrics": {}
+    },
+    {
+      "name": "第二舞台接管：state.page 更新为第二页",
+      "status": "PASS",
+      "detail": "page=audit-stage-2",
+      "metrics": {}
+    },
+    {
+      "name": "旧舞台收到 4009 关闭",
+      "status": "PASS",
+      "detail": "msg-type=8 code=4009 extra=stage taken over",
+      "metrics": {}
+    },
+    {
+      "name": "接管时在途命令 ack 失败但控制面接受",
+      "status": "PASS",
+      "detail": "status=200 ack={'stage_online': False, 'delivered': True, 'acked': False, 'effect_ms': None, 'error': '舞台页被新页面接管'}",
+      "metrics": {}
+    },
+    {
+      "name": "舞台 2 秒不 ack：degraded + delivered + 超时错误",
+      "status": "PASS",
+      "detail": "status=200 elapsed=2.01s ack={'stage_online': True, 'delivered': True, 'acked': False, 'effect_ms': 2000, 'error': '舞台 2 秒内未确认'}",
+      "metrics": {}
+    },
+    {
+      "name": "舞台 ack ok=false -> acked/true + degraded + error",
+      "status": "PASS",
+      "detail": "ack={'stage_online': True, 'delivered': True, 'acked': True, 'effect_ms': 999, 'error': 'fake stage failure'}",
+      "metrics": {}
+    },
+    {
+      "name": "舞台 ack effect_ms 非数字 -> 本地耗时兜底、result 非 dict 忽略",
+      "status": "PASS",
+      "detail": "ack={'stage_online': True, 'delivered': True, 'acked': True, 'effect_ms': 0, 'error': None}",
+      "metrics": {}
+    },
+    {
+      "name": "非法/未知 WS 消息被忽略且连接存活",
+      "status": "PASS",
+      "detail": "closed=False rev=48",
+      "metrics": {}
+    },
+    {
+      "name": "status 数值越界钳制 + 非法 sessionid 丢弃",
+      "status": "PASS",
+      "detail": "video={'width': 8192, 'height': 0, 'frames': 0, 'dropped': 99999999, 'last_frame_age_ms': 600000} applied=0",
+      "metrics": {}
+    },
+    {
+      "name": "合法 JPEG 帧 -> /api/show/frame 200",
+      "status": "PASS",
+      "detail": "status=200 bytes=633 w=1920",
+      "metrics": {}
+    },
+    {
+      "name": "非法/超大/空帧被拒绝，旧帧保留",
+      "status": "PASS",
+      "detail": "status=200 w=1920",
+      "metrics": {}
+    },
+    {
+      "name": "合法 JPEG + 越界尺寸 -> w/h 归零",
+      "status": "PASS",
+      "detail": "status=200 w=0 h=0",
+      "metrics": {}
+    },
+    {
+      "name": "200 条字幕洪峰 -> recent 上限 40",
+      "status": "PASS",
+      "detail": "recent=40",
+      "metrics": {}
+    },
+    {
+      "name": "WS 超过 1.5MB 消息 -> 连接被关闭",
+      "status": "PASS",
+      "detail": "type=8 close=1009",
+      "metrics": {}
+    },
+    {
+      "name": "role!=stage -> 先发 error 再 4400",
+      "status": "PASS",
+      "detail": "first={'type': 'error', 'message': 'only role=stage is accepted'} close=4400",
+      "metrics": {}
+    },
+    {
+      "name": "舞台关闭 -> online=false",
+      "status": "PASS",
+      "detail": "online=False",
+      "metrics": {}
+    },
+    {
+      "name": "舞台重连 -> online=true + hello 携带全量 state",
+      "status": "PASS",
+      "detail": "online=True page=reconnected",
+      "metrics": {}
+    },
+    {
+      "name": "两个监看 WS -> monitor_active=true",
+      "status": "PASS",
+      "detail": "monitor_active=True",
+      "metrics": {}
+    },
+    {
+      "name": "舞台 PCM 广播到两个监看端",
+      "status": "PASS",
+      "detail": "got=2",
+      "metrics": {}
+    },
+    {
+      "name": "关闭一个监看仍 active",
+      "status": "PASS",
+      "detail": "monitor_active=True",
+      "metrics": {}
+    },
+    {
+      "name": "关闭全部监看 -> monitor_active=false",
+      "status": "PASS",
+      "detail": "monitor_active=False",
+      "metrics": {}
+    },
+    {
+      "name": "有 token 时无 header 写命令 -> 401",
+      "status": "PASS",
+      "detail": "status=401",
+      "metrics": {}
+    },
+    {
+      "name": "错误 token -> 401",
+      "status": "PASS",
+      "detail": "status=401",
+      "metrics": {}
+    },
+    {
+      "name": "正确 token -> 200",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "GET state 不受 token 限制（只读）",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "舞台 WS 无 token -> error + 4401",
+      "status": "PASS",
+      "detail": "first={'type': 'error', 'message': 'invalid control token'} close=4401",
+      "metrics": {}
+    },
+    {
+      "name": "监看 WS 无 token -> error + 4401",
+      "status": "PASS",
+      "detail": "first={'type': 'error', 'message': 'invalid control token'} close=4401",
+      "metrics": {}
+    },
+    {
+      "name": "10 并发同 command_id：全部 200、仅 1 次执行、revision+1",
+      "status": "PASS",
+      "detail": "statuses=[200, 200, 200, 200, 200, 200, 200, 200, 200, 200] dup_true=9 rev=49->50",
+      "metrics": {}
+    },
+    {
+      "name": "20 并发同 revision：1 成功 / 19 conflict / revision+1",
+      "status": "PASS",
+      "detail": "ok=1 conflict=19 rev=50->51",
+      "metrics": {}
+    },
+    {
+      "name": "10 并发 lease_acquire：1 成功 / 9 lease_held",
+      "status": "PASS",
+      "detail": "ok=1 held=9",
+      "metrics": {}
+    },
+    {
+      "name": "100 条顺序写命令 p95 < 250ms",
+      "status": "PASS",
+      "detail": "p50=3.3ms p95=3.9ms max=7.2ms",
+      "metrics": {
+        "p50_ms": 3.28,
+        "p95_ms": 3.91,
+        "max_ms": 7.17
+      }
+    },
+    {
+      "name": "state.json 已写入且 revision/program 一致",
+      "status": "PASS",
+      "detail": "file_rev=151 api_rev=151 scene=avatar_live",
+      "metrics": {}
+    },
+    {
+      "name": "state.json 不含租约字段",
+      "status": "PASS",
+      "detail": "['version', 'saved_at', 'revision', 'updated_at', 'mode', 'program', 'preview', 'captions', 'audio', 'display']",
+      "metrics": {}
+    },
+    {
+      "name": "新 ShowState 恢复 revision/program/preview/captions",
+      "status": "PASS",
+      "detail": "rev=151 scene=avatar_live",
+      "metrics": {}
+    },
+    {
+      "name": "重启后 lease 清空、avatar.desired=disconnected",
+      "status": "PASS",
+      "detail": "lease=None desired=disconnected",
+      "metrics": {}
+    },
+    {
+      "name": "损坏 state truncated.json -> 默认值不崩溃",
+      "status": "PASS",
+      "detail": "rev=0 scene=avatar_live",
+      "metrics": {}
+    },
+    {
+      "name": "损坏 state array.json -> 默认值不崩溃",
+      "status": "PASS",
+      "detail": "rev=0 scene=avatar_live",
+      "metrics": {}
+    },
+    {
+      "name": "损坏 state empty.json -> 默认值不崩溃",
+      "status": "PASS",
+      "detail": "rev=0 scene=avatar_live",
+      "metrics": {}
+    },
+    {
+      "name": "损坏 state badtypes.json -> 默认值不崩溃",
+      "status": "PASS",
+      "detail": "rev=0 scene=avatar_live",
+      "metrics": {}
+    },
+    {
+      "name": "state 写入失败时控制面仍工作（只告警）",
+      "status": "PASS",
+      "detail": "lease=lease-2617ba9f1b424db6",
+      "metrics": {}
+    },
+    {
+      "name": "audit.jsonl 可解析且 API 返回最近记录",
+      "status": "PASS",
+      "detail": "lines=286 api=5",
+      "metrics": {}
+    },
+    {
+      "name": "审计记录字段完整",
+      "status": "PASS",
+      "detail": "['ack', 'action', 'actor', 'args', 'command_id', 'degraded', 'duplicate', 'lease_id', 'revision', 'status', 'ts']",
+      "metrics": {}
+    },
+    {
+      "name": "重复命令写入 duplicate=true 审计",
+      "status": "PASS",
+      "detail": "dupes=10",
+      "metrics": {}
+    }
+  ],
+  "extra": {
+    "port": 18052
+  }
+}

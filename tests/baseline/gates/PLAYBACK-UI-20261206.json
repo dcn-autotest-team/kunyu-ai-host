@@ -1,0 +1,589 @@
+{
+  "gate": "PLAYBACK-UI-20261206",
+  "kind": "playback-ui-playwright",
+  "finished_at": "2026-12-06 22:43:25",
+  "summary": {
+    "PASS": 93,
+    "FAIL": 2,
+    "SKIP": 1,
+    "WARN": 0
+  },
+  "checks": [
+    {
+      "name": "console 舞台在线状态",
+      "status": "PASS",
+      "detail": "text='舞台在线'",
+      "metrics": {}
+    },
+    {
+      "name": "console 预检 GO（假舞台 conn=connected）",
+      "status": "PASS",
+      "detail": "text='GO'",
+      "metrics": {}
+    },
+    {
+      "name": "console 获取编辑权命令 HTTP 200",
+      "status": "PASS",
+      "detail": "ok=True",
+      "metrics": {}
+    },
+    {
+      "name": "console 获取编辑权 -> 状态/UI 最终生效",
+      "status": "PASS",
+      "detail": "state_lease=True ui='编辑权有效 · 剩余 45s' wait=3ms",
+      "metrics": {}
+    },
+    {
+      "name": "租约获取瞬间无轮询覆盖（极限连点）",
+      "status": "PASS",
+      "detail": "UI 在 3ms 内才稳定为编辑权有效；同 revision 的 /api/show/state 轮询会把 lease 覆盖成只读",
+      "metrics": {}
+    },
+    {
+      "name": "console 续约命令成功",
+      "status": "PASS",
+      "detail": "btnLeaseRenew 可用",
+      "metrics": {}
+    },
+    {
+      "name": "console preview_set avatar_live",
+      "status": "PASS",
+      "detail": "state.preview=avatar_live data={}",
+      "metrics": {}
+    },
+    {
+      "name": "console preview_set holding",
+      "status": "PASS",
+      "detail": "state.preview=holding data={'title': '技术暂停', 'text': '现场设备调整中，请稍候'}",
+      "metrics": {}
+    },
+    {
+      "name": "console preview_set emergency_line",
+      "status": "PASS",
+      "detail": "state.preview=emergency_line data={'title': '应急台词', 'text': '请保持安静'}",
+      "metrics": {}
+    },
+    {
+      "name": "console preview_set blackout",
+      "status": "PASS",
+      "detail": "state.preview=blackout data={'note': '暗场备注'}",
+      "metrics": {}
+    },
+    {
+      "name": "console preview_set qa_card",
+      "status": "PASS",
+      "detail": "state.preview=qa_card data={'question': '联调验收定在什么时候？', 'asker': '现场来宾'}",
+      "metrics": {}
+    },
+    {
+      "name": "console preview_set lower_third",
+      "status": "PASS",
+      "detail": "state.preview=lower_third data={'name': '张总', 'title': '主讲人', 'note': '内部备注'}",
+      "metrics": {}
+    },
+    {
+      "name": "console qa_card 空问题被前端拦截（不新增 revision）",
+      "status": "PASS",
+      "detail": "preview=lower_third（拦截 toast 不改变状态）",
+      "metrics": {}
+    },
+    {
+      "name": "console TAKE 上屏 qa_card + prev 入栈",
+      "status": "PASS",
+      "detail": "program=qa_card prev=1",
+      "metrics": {}
+    },
+    {
+      "name": "console 回退上一节目",
+      "status": "PASS",
+      "detail": "program=avatar_live",
+      "metrics": {}
+    },
+    {
+      "name": "console PANIC 第一次点击进入 5s 待确认",
+      "status": "PASS",
+      "detail": "text='再点一次确认 PANIC'",
+      "metrics": {}
+    },
+    {
+      "name": "console PANIC 确认 -> holding/静音/字幕隐藏",
+      "status": "PASS",
+      "detail": "program=True audio={'muted': True}",
+      "metrics": {}
+    },
+    {
+      "name": "console RECOVER -> avatar_live/恢复声音",
+      "status": "PASS",
+      "detail": "program=avatar_live",
+      "metrics": {}
+    },
+    {
+      "name": "console 连接画面 -> avatar_start",
+      "status": "PASS",
+      "detail": "desired=connected commands=['avatar_start']",
+      "metrics": {}
+    },
+    {
+      "name": "console 断开画面 -> avatar_stop",
+      "status": "PASS",
+      "detail": "desired=disconnected",
+      "metrics": {}
+    },
+    {
+      "name": "console 重新连接 -> avatar_reconnect",
+      "status": "PASS",
+      "detail": "desired=connected",
+      "metrics": {}
+    },
+    {
+      "name": "console 开始录制 -> record_start",
+      "status": "PASS",
+      "detail": "recording=True",
+      "metrics": {}
+    },
+    {
+      "name": "console 录制中下载按钮禁用",
+      "status": "PASS",
+      "detail": "btnDownload disabled while recording",
+      "metrics": {}
+    },
+    {
+      "name": "console 停止录制 -> record_stop + 下载按钮可用",
+      "status": "PASS",
+      "detail": "recording=False",
+      "metrics": {}
+    },
+    {
+      "name": "console 进入大屏 -> display_set true",
+      "status": "PASS",
+      "detail": "bigscreen=True",
+      "metrics": {}
+    },
+    {
+      "name": "console 退出大屏 -> display_set false",
+      "status": "PASS",
+      "detail": "bigscreen=False",
+      "metrics": {}
+    },
+    {
+      "name": "console 隐藏字幕 -> captions_set off",
+      "status": "PASS",
+      "detail": "captions={'visible': False, 'mode': 'off', 'recent': [{'t': 1796596953236, 'speaker': '鲲语', 'text': '初始字幕', 'final': True}]}",
+      "metrics": {}
+    },
+    {
+      "name": "console 显示字幕 -> captions_set visible",
+      "status": "PASS",
+      "detail": "captions={'visible': True, 'mode': 'all', 'recent': [{'t': 1796596953236, 'speaker': '鲲语', 'text': '初始字幕', 'final': True}]}",
+      "metrics": {}
+    },
+    {
+      "name": "console 清空字幕 -> captions_clear",
+      "status": "PASS",
+      "detail": "recent=[]",
+      "metrics": {}
+    },
+    {
+      "name": "console 静音现场 -> audio_set true",
+      "status": "PASS",
+      "detail": "audio={'muted': True}",
+      "metrics": {}
+    },
+    {
+      "name": "console 恢复声音 -> audio_set false",
+      "status": "PASS",
+      "detail": "audio={'muted': False}",
+      "metrics": {}
+    },
+    {
+      "name": "console 播报 Echo -> say_text echo",
+      "status": "PASS",
+      "detail": "messages=[{'text': 'UI 测试播报', 'datainfo': {'kind': 'manual'}}]",
+      "metrics": {}
+    },
+    {
+      "name": "console 播报 Chat -> say_text chat + LLM 调度",
+      "status": "PASS",
+      "detail": "cmd=True llm_calls=1",
+      "metrics": {}
+    },
+    {
+      "name": "console Ctrl+Enter 发送 say_text",
+      "status": "PASS",
+      "detail": "cmd=True messages=['UI 测试播报', '快捷键播报']",
+      "metrics": {}
+    },
+    {
+      "name": "console 打断 -> interrupt flush_talk",
+      "status": "PASS",
+      "detail": "flushes=4",
+      "metrics": {}
+    },
+    {
+      "name": "console 上传音频 -> /api/show/audio 入队",
+      "status": "PASS",
+      "detail": "audio=[{'bytes': 32044, 'datainfo': {'source': 'ui-audit'}}]",
+      "metrics": {}
+    },
+    {
+      "name": "console 监听开关 -> monitor WS + monitor_active",
+      "status": "PASS",
+      "detail": "state=True ui='监听中 · 已接收 0 块 · 约 120ms 缓冲'",
+      "metrics": {}
+    },
+    {
+      "name": "console 收到舞台 PCM -> 已接收计数",
+      "status": "PASS",
+      "detail": "ui='监听中 · 已接收 20 块 · 约 120ms 缓冲'",
+      "metrics": {}
+    },
+    {
+      "name": "console 主题切换",
+      "status": "PASS",
+      "detail": "'dark' -> 'light'",
+      "metrics": {}
+    },
+    {
+      "name": "console 标签 tabCaptions 可切换",
+      "status": "PASS",
+      "detail": "checked=True",
+      "metrics": {}
+    },
+    {
+      "name": "console 标签 tabPreflight 可切换",
+      "status": "PASS",
+      "detail": "checked=True",
+      "metrics": {}
+    },
+    {
+      "name": "console 标签 tabAudit 可切换",
+      "status": "PASS",
+      "detail": "checked=True",
+      "metrics": {}
+    },
+    {
+      "name": "console 标签 tabMeeting 可切换",
+      "status": "PASS",
+      "detail": "checked=True",
+      "metrics": {}
+    },
+    {
+      "name": "console 释放编辑权 -> 状态清空 + 页面只读",
+      "status": "PASS",
+      "detail": "lease_null=True preview_disabled=True",
+      "metrics": {}
+    },
+    {
+      "name": "console 全部控件动作均进入审计",
+      "status": "PASS",
+      "detail": "missing=[] actions=32",
+      "metrics": {}
+    },
+    {
+      "name": "console 页面无 JS 异常",
+      "status": "PASS",
+      "detail": "errors=[]",
+      "metrics": {}
+    },
+    {
+      "name": "console 只读扫描未误发命令",
+      "status": "PASS",
+      "detail": "POST count=32",
+      "metrics": {}
+    },
+    {
+      "name": "index 页加载 show-agent 并注册舞台",
+      "status": "PASS",
+      "detail": "show-agent online",
+      "metrics": {}
+    },
+    {
+      "name": "show-agent 场景 avatar_live -> 无遮罩",
+      "status": "PASS",
+      "detail": "cmd=True hidden=True",
+      "metrics": {}
+    },
+    {
+      "name": "show-agent 场景 holding -> #guestStandby 可见",
+      "status": "PASS",
+      "detail": "cmd=True visible=True",
+      "metrics": {}
+    },
+    {
+      "name": "show-agent 场景 emergency_line -> #guestStandby 可见",
+      "status": "PASS",
+      "detail": "cmd=True visible=True",
+      "metrics": {}
+    },
+    {
+      "name": "show-agent 场景 blackout -> #showBlackout 可见",
+      "status": "PASS",
+      "detail": "cmd=True visible=True",
+      "metrics": {}
+    },
+    {
+      "name": "show-agent 场景 qa_card -> #showQaCard 可见",
+      "status": "PASS",
+      "detail": "cmd=True visible=True",
+      "metrics": {}
+    },
+    {
+      "name": "show-agent 场景 lower_third -> #showLowerThird 可见",
+      "status": "PASS",
+      "detail": "cmd=True visible=True",
+      "metrics": {}
+    },
+    {
+      "name": "监看开启：服务端 monitor_active=true",
+      "status": "PASS",
+      "detail": "server=True",
+      "metrics": {}
+    },
+    {
+      "name": "真实 show-agent 收到同 revision 的 monitor_active 推送",
+      "status": "FAIL",
+      "detail": "server=True page=False baseline=False；同 revision 被 applyState 丢弃 -> 舞台不会启动音频 tap",
+      "metrics": {}
+    },
+    {
+      "name": "revision 变化后 show-agent 才应用 monitor_active",
+      "status": "PASS",
+      "detail": "page=True（缺陷恢复路径：任意写命令 bump revision 后生效）",
+      "metrics": {}
+    },
+    {
+      "name": "监看关闭：服务端 monitor_active=false",
+      "status": "PASS",
+      "detail": "server=False",
+      "metrics": {}
+    },
+    {
+      "name": "真实 show-agent 关闭监看后停止 tap（同 revision 推送）",
+      "status": "FAIL",
+      "detail": "server=False page=True；监听关闭同样被 revision 去重忽略，舞台会继续采集/发送 PCM",
+      "metrics": {}
+    },
+    {
+      "name": "show-agent 字幕 MutationObserver 回退上报",
+      "status": "PASS",
+      "detail": "recent=['UI字幕回退测试']",
+      "metrics": {}
+    },
+    {
+      "name": "第二舞台接管后仍在线",
+      "status": "PASS",
+      "detail": "stage online",
+      "metrics": {}
+    },
+    {
+      "name": "第二页关闭后旧页不抢回舞台（4009 停止重连）",
+      "status": "PASS",
+      "detail": "online=False（true 表示旧页自动重连，接管语义失效）",
+      "metrics": {}
+    },
+    {
+      "name": "show-agent 页面无 JS 异常",
+      "status": "PASS",
+      "detail": "errors=[]",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /host.html 加载 + 标题/关键元素",
+      "status": "PASS",
+      "detail": "title='鲲语 · AI 会议主持 | 神州鲲泰 FDE' key=#btnStart count=1",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /host.html 无 JS 异常",
+      "status": "PASS",
+      "detail": "errors=[]",
+      "metrics": {}
+    },
+    {
+      "name": "host.html 只读加载未启动会议/未建立 WebRTC",
+      "status": "PASS",
+      "detail": "posts=[]",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /console.html?actor=readonly-audit 加载 + 标题/关键元素",
+      "status": "PASS",
+      "detail": "title='节目播控 · 编导台 | 神州鲲泰 鲲语' key=#stageOnlineChip count=1",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /console.html?actor=readonly-audit 无 JS 异常",
+      "status": "PASS",
+      "detail": "errors=[]",
+      "metrics": {}
+    },
+    {
+      "name": "console.html 只读加载未发播控命令",
+      "status": "PASS",
+      "detail": "posts=[]",
+      "metrics": {}
+    },
+    {
+      "name": "现网 console 显示舞台状态",
+      "status": "PASS",
+      "detail": "ui='舞台离线'",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /manage.html 加载 + 标题/关键元素",
+      "status": "PASS",
+      "detail": "title='管理工作台 · 鲲语' key=#tab-admin count=1",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /manage.html 无 JS 异常",
+      "status": "PASS",
+      "detail": "errors=[]",
+      "metrics": {}
+    },
+    {
+      "name": "manage.html 只读加载未触发写操作",
+      "status": "PASS",
+      "detail": "posts=[]",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /minutes.html 加载 + 标题/关键元素",
+      "status": "PASS",
+      "detail": "title='会议纪要 · 鲲语' key=body count=1",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /minutes.html 无 JS 异常",
+      "status": "PASS",
+      "detail": "errors=[]",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /docs.html 加载 + 标题/关键元素",
+      "status": "PASS",
+      "detail": "title='接口与运维速查 · 鲲语' key=body count=1",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /docs.html 无 JS 异常",
+      "status": "PASS",
+      "detail": "errors=[]",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /admin.html 加载 + 标题/关键元素",
+      "status": "PASS",
+      "detail": "title='管理工作台 · 鲲语' key=body count=1",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /admin.html 无 JS 异常",
+      "status": "PASS",
+      "detail": "errors=[]",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /avatars.html 加载 + 标题/关键元素",
+      "status": "PASS",
+      "detail": "title='管理工作台 · 鲲语' key=body count=1",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /avatars.html 无 JS 异常",
+      "status": "PASS",
+      "detail": "errors=[]",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /avatar.html 加载 + 标题/关键元素",
+      "status": "PASS",
+      "detail": "title='Avatar 生成 - LiveTalking' key=body count=1",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /avatar.html 无 JS 异常",
+      "status": "PASS",
+      "detail": "errors=[]",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /voice_ab.html 加载 + 标题/关键元素",
+      "status": "PASS",
+      "detail": "title='音色 A/B 试听 · 鲲语' key=body count=1",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /voice_ab.html 无 JS 异常",
+      "status": "PASS",
+      "detail": "errors=[]",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /virtualcam.html 加载 + 标题/关键元素",
+      "status": "PASS",
+      "detail": "title='LiveTalking - 虚拟摄像头控制台' key=body count=1",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /virtualcam.html 无 JS 异常",
+      "status": "PASS",
+      "detail": "errors=[]",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /index-en.html 加载 + 标题/关键元素",
+      "status": "PASS",
+      "detail": "title='LiveTalking - Real-time Digital Human' key=body count=1",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /index-en.html 无 JS 异常",
+      "status": "PASS",
+      "detail": "errors=[]",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /admin-en.html 加载 + 标题/关键元素",
+      "status": "PASS",
+      "detail": "title='Admin Console - LiveTalking' key=body count=1",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /admin-en.html 无 JS 异常",
+      "status": "PASS",
+      "detail": "errors=[]",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /avatar-en.html 加载 + 标题/关键元素",
+      "status": "PASS",
+      "detail": "title='Avatar Creator - LiveTalking' key=body count=1",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /avatar-en.html 无 JS 异常",
+      "status": "PASS",
+      "detail": "errors=[]",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /avatars-en.html 加载 + 标题/关键元素",
+      "status": "PASS",
+      "detail": "title='Avatar Manager - LiveTalking' key=body count=1",
+      "metrics": {}
+    },
+    {
+      "name": "现网页面 /avatars-en.html 无 JS 异常",
+      "status": "PASS",
+      "detail": "errors=[]",
+      "metrics": {}
+    },
+    {
+      "name": "现网 index.html 不做 UI 加载（避免接管用户舞台 WS）",
+      "status": "SKIP",
+      "detail": "safety skip；舞台页由隔离实例 + 门禁覆盖",
+      "metrics": {}
+    }
+  ]
+}

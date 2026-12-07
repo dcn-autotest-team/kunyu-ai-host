@@ -1,0 +1,143 @@
+{
+  "started_at": "2026-12-07T13:47:41.060562+00:00",
+  "base": "https://127.0.0.1:8010",
+  "sizes": [
+    {
+      "stage": "舞台在线",
+      "programSync": "舞台已应用",
+      "onAir": "flex",
+      "frameVisible": true,
+      "overflowX": false,
+      "horizontalScroll": 0,
+      "theme": "dark",
+      "width": 1920,
+      "height": 1080,
+      "page_errors": []
+    },
+    {
+      "stage": "舞台在线",
+      "programSync": "舞台已应用",
+      "onAir": "flex",
+      "frameVisible": true,
+      "overflowX": false,
+      "horizontalScroll": 0,
+      "theme": "dark",
+      "width": 1440,
+      "height": 900,
+      "page_errors": []
+    },
+    {
+      "stage": "舞台在线",
+      "programSync": "舞台已应用",
+      "onAir": "flex",
+      "frameVisible": true,
+      "overflowX": false,
+      "horizontalScroll": 0,
+      "theme": "dark",
+      "width": 1280,
+      "height": 800,
+      "page_errors": []
+    },
+    {
+      "stage": "舞台在线",
+      "programSync": "舞台已应用",
+      "onAir": "flex",
+      "frameVisible": true,
+      "overflowX": false,
+      "horizontalScroll": 0,
+      "theme": "dark",
+      "width": 1024,
+      "height": 768,
+      "page_errors": []
+    },
+    {
+      "stage": "舞台在线",
+      "programSync": "舞台已应用",
+      "onAir": "flex",
+      "frameVisible": true,
+      "overflowX": false,
+      "horizontalScroll": 0,
+      "theme": "dark",
+      "width": 390,
+      "height": 844,
+      "page_errors": []
+    },
+    {
+      "stage": "舞台在线",
+      "programSync": "舞台已应用",
+      "onAir": "flex",
+      "frameVisible": true,
+      "overflowX": false,
+      "horizontalScroll": 0,
+      "theme": "light",
+      "width": 1920,
+      "height": 1080,
+      "page_errors": []
+    },
+    {
+      "stage": "舞台在线",
+      "programSync": "舞台已应用",
+      "onAir": "flex",
+      "frameVisible": true,
+      "overflowX": false,
+      "horizontalScroll": 0,
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "page_errors": []
+    },
+    {
+      "stage": "舞台在线",
+      "programSync": "舞台已应用",
+      "onAir": "flex",
+      "frameVisible": true,
+      "overflowX": false,
+      "horizontalScroll": 0,
+      "theme": "light",
+      "width": 1280,
+      "height": 800,
+      "page_errors": []
+    },
+    {
+      "stage": "舞台在线",
+      "programSync": "舞台已应用",
+      "onAir": "flex",
+      "frameVisible": true,
+      "overflowX": false,
+      "horizontalScroll": 0,
+      "theme": "light",
+      "width": 1024,
+      "height": 768,
+      "page_errors": []
+    },
+    {
+      "stage": "舞台在线",
+      "programSync": "舞台已应用",
+      "onAir": "flex",
+      "frameVisible": true,
+      "overflowX": false,
+      "horizontalScroll": 0,
+      "theme": "light",
+      "width": 390,
+      "height": 844,
+      "page_errors": []
+    }
+  ],
+  "interaction": {
+    "lease": "本机控制中",
+    "take_enabled": true,
+    "scene_fields_visible": true,
+    "draft_hint": "草稿未应用",
+    "draft_reset_hint": "预览已确认",
+    "preflight_tab": true,
+    "audit_tab": true,
+    "settings_open": true,
+    "theme_toggle": true,
+    "theme_after_toggle": "light",
+    "lease_after": "只读监看",
+    "page_errors": []
+  },
+  "page_errors": [],
+  "stage_online_after_close": false,
+  "finished_at": "2026-12-07T13:48:20.463347+00:00"
+}

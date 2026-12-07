@@ -1,0 +1,109 @@
+{
+  "gate": "PLAYBACK-DEEP-MONITOR-20261206",
+  "kind": "monitor-browser-sync",
+  "finished_at": "2026-12-06 23:58:06",
+  "summary": {
+    "PASS": 16,
+    "FAIL": 0,
+    "SKIP": 0,
+    "WARN": 0
+  },
+  "checks": [
+    {
+      "name": "PANIC -> 舞台 #audio 实际静音",
+      "status": "PASS",
+      "detail": "muted=True",
+      "metrics": {}
+    },
+    {
+      "name": "RECOVER -> 舞台 #audio 实际恢复",
+      "status": "PASS",
+      "detail": "muted=False",
+      "metrics": {}
+    },
+    {
+      "name": "第一个编导台开监听 -> monitor_active=true",
+      "status": "PASS",
+      "detail": "state=True console=True seq=1",
+      "metrics": {}
+    },
+    {
+      "name": "同 revision 推送被真实 show-agent 应用（开）",
+      "status": "PASS",
+      "detail": "stage=True revision=2 seq=1",
+      "metrics": {}
+    },
+    {
+      "name": "监听开关不改变节目 revision",
+      "status": "PASS",
+      "detail": "rev=2->2",
+      "metrics": {}
+    },
+    {
+      "name": "第二个编导台开监听 -> 仍 active，seq 不重复",
+      "status": "PASS",
+      "detail": "active=True seq=1 console2=True",
+      "metrics": {}
+    },
+    {
+      "name": "关闭一个编导台 -> 仍 active，seq 不变",
+      "status": "PASS",
+      "detail": "active=True seq=1",
+      "metrics": {}
+    },
+    {
+      "name": "舞台页断开 -> 编导监听仍 active（订阅独立于舞台）",
+      "status": "PASS",
+      "detail": "online=False active=True",
+      "metrics": {}
+    },
+    {
+      "name": "舞台重连后仍应用监听状态（hello 全量）",
+      "status": "PASS",
+      "detail": "stage=True server=True seq=1",
+      "metrics": {}
+    },
+    {
+      "name": "舞台重连后编导台继续收到 PCM",
+      "status": "PASS",
+      "detail": "console2 monitor status 已接收",
+      "metrics": {}
+    },
+    {
+      "name": "最后一个编导台关闭 -> active=false + seq+1",
+      "status": "PASS",
+      "detail": "active=False seq=2",
+      "metrics": {}
+    },
+    {
+      "name": "同 revision 关闭被真实 show-agent 应用（停 tap）",
+      "status": "PASS",
+      "detail": "stage=False revision=2 seq=2",
+      "metrics": {}
+    },
+    {
+      "name": "最后监看关闭后舞台停止上行 PCM（tone 仍在播）",
+      "status": "PASS",
+      "detail": "audio_calls=148->148；舞台 WS 在线=True",
+      "metrics": {}
+    },
+    {
+      "name": "快速重新开监听 -> active/seq+1 且舞台恢复 tap",
+      "status": "PASS",
+      "detail": "active=True seq=3 stage=True console=True",
+      "metrics": {}
+    },
+    {
+      "name": "舞台页无 JS 异常",
+      "status": "PASS",
+      "detail": "[]",
+      "metrics": {}
+    },
+    {
+      "name": "编导台页无 JS 异常",
+      "status": "PASS",
+      "detail": "c1=[] c2=[]",
+      "metrics": {}
+    }
+  ]
+}

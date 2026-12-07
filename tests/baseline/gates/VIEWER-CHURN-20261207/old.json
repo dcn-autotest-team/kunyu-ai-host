@@ -1,0 +1,686 @@
+{
+  "origin": "https://127.0.0.1:8017",
+  "started_at": "2026-12-07T16:08:30+0000",
+  "notes": "old model: new page/refresh rebuilds avatar; sessionid changes",
+  "server_log": "/tmp/kunyu-e2e/logs/livetalking.log",
+  "A_first": {
+    "t": 1796659711284,
+    "sessionid": "02f67922-0411-4095-b69c-085ffc953afd",
+    "connState": "connected",
+    "pcState": "connected",
+    "iceState": "connected",
+    "lastVideoFrameAt": 1796659711234,
+    "video": {},
+    "starts": 1,
+    "reconnects": [],
+    "videoTime": 0,
+    "audioTime": 0.029381,
+    "page_url": "https://127.0.0.1:8017/index.html?show_control=0",
+    "label": "A after first connect"
+  },
+  "B_connect": {
+    "t": 1796659711588,
+    "sessionid": "db0bd8b3-8d0b-4b0f-a570-5b4ea4d207b3",
+    "connState": "connected",
+    "pcState": "connected",
+    "iceState": "connected",
+    "lastVideoFrameAt": 1796659711538,
+    "video": {},
+    "starts": 1,
+    "reconnects": [],
+    "videoTime": 0,
+    "audioTime": 0.048528,
+    "page_url": "https://127.0.0.1:8017/index.html?show_control=0",
+    "label": "B first connect"
+  },
+  "A_after_second_page_2s": {
+    "t": 1796659713591,
+    "sessionid": "02f67922-0411-4095-b69c-085ffc953afd",
+    "connState": "connected",
+    "pcState": "connected",
+    "iceState": "connected",
+    "lastVideoFrameAt": 1796659711572,
+    "video": {},
+    "starts": 1,
+    "reconnects": [],
+    "videoTime": 2.294916,
+    "audioTime": 2.335919,
+    "page_url": "https://127.0.0.1:8017/index.html?show_control=0",
+    "label": "A 2s after second page"
+  },
+  "B_after_second_page_2s": {
+    "t": 1796659713592,
+    "sessionid": "db0bd8b3-8d0b-4b0f-a570-5b4ea4d207b3",
+    "connState": "connected",
+    "pcState": "connected",
+    "iceState": "connected",
+    "lastVideoFrameAt": 1796659713551,
+    "video": {},
+    "starts": 1,
+    "reconnects": [],
+    "videoTime": 1.991751,
+    "audioTime": 2.053141,
+    "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+  },
+  "ping_pong_samples": [
+    {
+      "t": 549537.576,
+      "A": {
+        "t": 1796659713594,
+        "sessionid": "02f67922-0411-4095-b69c-085ffc953afd",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659711572,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 2.297664,
+        "audioTime": 2.338655,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      },
+      "B": {
+        "t": 1796659713595,
+        "sessionid": "db0bd8b3-8d0b-4b0f-a570-5b4ea4d207b3",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659713551,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 1.994011,
+        "audioTime": 2.055391,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 549538.079,
+      "A": {
+        "t": 1796659714098,
+        "sessionid": "02f67922-0411-4095-b69c-085ffc953afd",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659711572,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 2.801795,
+        "audioTime": 2.842787,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      },
+      "B": {
+        "t": 1796659714099,
+        "sessionid": "db0bd8b3-8d0b-4b0f-a570-5b4ea4d207b3",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659714097,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 2.498433,
+        "audioTime": 2.559814,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 549538.584,
+      "A": {
+        "t": 1796659714601,
+        "sessionid": "02f67922-0411-4095-b69c-085ffc953afd",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659711572,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 3.305171,
+        "audioTime": 3.346163,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      },
+      "B": {
+        "t": 1796659714602,
+        "sessionid": "db0bd8b3-8d0b-4b0f-a570-5b4ea4d207b3",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659714584,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 3.001705,
+        "audioTime": 3.063086,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 549539.087,
+      "A": {
+        "t": 1796659715104,
+        "sessionid": "02f67922-0411-4095-b69c-085ffc953afd",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659711572,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 3.808318,
+        "audioTime": 3.84931,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      },
+      "B": {
+        "t": 1796659715106,
+        "sessionid": "db0bd8b3-8d0b-4b0f-a570-5b4ea4d207b3",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659715098,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 3.504872,
+        "audioTime": 3.566253,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 549539.59,
+      "A": {
+        "t": 1796659715608,
+        "sessionid": "02f67922-0411-4095-b69c-085ffc953afd",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659711572,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 4.311694,
+        "audioTime": 4.352686,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      },
+      "B": {
+        "t": 1796659715609,
+        "sessionid": "db0bd8b3-8d0b-4b0f-a570-5b4ea4d207b3",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659715600,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 4.008337,
+        "audioTime": 4.069717,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 549540.094,
+      "A": {
+        "t": 1796659716111,
+        "sessionid": "02f67922-0411-4095-b69c-085ffc953afd",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659711572,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 4.815298,
+        "audioTime": 4.85629,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      },
+      "B": {
+        "t": 1796659716113,
+        "sessionid": "db0bd8b3-8d0b-4b0f-a570-5b4ea4d207b3",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659716051,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 4.51202,
+        "audioTime": 4.573401,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 549540.597,
+      "A": {
+        "t": 1796659716615,
+        "sessionid": "02f67922-0411-4095-b69c-085ffc953afd",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659711572,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 5.318973,
+        "audioTime": 5.359965,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      },
+      "B": {
+        "t": 1796659716616,
+        "sessionid": "db0bd8b3-8d0b-4b0f-a570-5b4ea4d207b3",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659716535,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 5.015633,
+        "audioTime": 5.077017,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 549541.101,
+      "A": {
+        "t": 1796659717119,
+        "sessionid": "02f67922-0411-4095-b69c-085ffc953afd",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659711572,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 5.822674,
+        "audioTime": 5.863665,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      },
+      "B": {
+        "t": 1796659717120,
+        "sessionid": "db0bd8b3-8d0b-4b0f-a570-5b4ea4d207b3",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659717098,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 5.519338,
+        "audioTime": 5.580719,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 549541.605,
+      "A": {
+        "t": 1796659717622,
+        "sessionid": null,
+        "connState": "idle",
+        "pcState": "disconnected",
+        "iceState": "disconnected",
+        "lastVideoFrameAt": 1796659711572,
+        "video": {},
+        "starts": 1,
+        "reconnects": [
+          {
+            "at": 1796659717502,
+            "kind": "disconnected"
+          }
+        ],
+        "videoTime": 6.326488,
+        "audioTime": 6.367479,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      },
+      "B": {
+        "t": 1796659717624,
+        "sessionid": "db0bd8b3-8d0b-4b0f-a570-5b4ea4d207b3",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659717589,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 6.023441,
+        "audioTime": 6.084821,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 549542.109,
+      "A": {
+        "t": 1796659718126,
+        "sessionid": null,
+        "connState": "idle",
+        "pcState": "disconnected",
+        "iceState": "disconnected",
+        "lastVideoFrameAt": 1796659711572,
+        "video": {},
+        "starts": 1,
+        "reconnects": [
+          {
+            "at": 1796659717502,
+            "kind": "disconnected"
+          }
+        ],
+        "videoTime": 6.830272,
+        "audioTime": 6.871263,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      },
+      "B": {
+        "t": 1796659718128,
+        "sessionid": "db0bd8b3-8d0b-4b0f-a570-5b4ea4d207b3",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659718101,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 6.526897,
+        "audioTime": 6.588276,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 549542.613,
+      "A": {
+        "t": 1796659718630,
+        "sessionid": null,
+        "connState": "idle",
+        "pcState": "disconnected",
+        "iceState": "disconnected",
+        "lastVideoFrameAt": 1796659711572,
+        "video": {},
+        "starts": 1,
+        "reconnects": [
+          {
+            "at": 1796659717502,
+            "kind": "disconnected"
+          }
+        ],
+        "videoTime": 7.334089,
+        "audioTime": 7.37508,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      },
+      "B": {
+        "t": 1796659718631,
+        "sessionid": "db0bd8b3-8d0b-4b0f-a570-5b4ea4d207b3",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659718613,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 7.030736,
+        "audioTime": 7.092116,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 549543.116,
+      "A": {
+        "t": 1796659719134,
+        "sessionid": null,
+        "connState": "idle",
+        "pcState": "disconnected",
+        "iceState": "disconnected",
+        "lastVideoFrameAt": 1796659711572,
+        "video": {},
+        "starts": 1,
+        "reconnects": [
+          {
+            "at": 1796659717502,
+            "kind": "disconnected"
+          }
+        ],
+        "videoTime": 7.837612,
+        "audioTime": 7.878603,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      },
+      "B": {
+        "t": 1796659719135,
+        "sessionid": "db0bd8b3-8d0b-4b0f-a570-5b4ea4d207b3",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659719101,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 7.534256,
+        "audioTime": 7.595636,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 549543.619,
+      "A": {
+        "t": 1796659719637,
+        "sessionid": null,
+        "connState": "idle",
+        "pcState": "disconnected",
+        "iceState": "disconnected",
+        "lastVideoFrameAt": 1796659711572,
+        "video": {},
+        "starts": 1,
+        "reconnects": [
+          {
+            "at": 1796659717502,
+            "kind": "disconnected"
+          }
+        ],
+        "videoTime": 8.340862,
+        "audioTime": 8.381852,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      },
+      "B": {
+        "t": 1796659719638,
+        "sessionid": "db0bd8b3-8d0b-4b0f-a570-5b4ea4d207b3",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659719634,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 8.03769,
+        "audioTime": 8.099069,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 549544.123,
+      "A": {
+        "t": 1796659720140,
+        "sessionid": null,
+        "connState": "idle",
+        "pcState": "disconnected",
+        "iceState": "disconnected",
+        "lastVideoFrameAt": 1796659711572,
+        "video": {},
+        "starts": 1,
+        "reconnects": [
+          {
+            "at": 1796659717502,
+            "kind": "disconnected"
+          }
+        ],
+        "videoTime": 8.844332,
+        "audioTime": 8.885323,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      },
+      "B": {
+        "t": 1796659720142,
+        "sessionid": "db0bd8b3-8d0b-4b0f-a570-5b4ea4d207b3",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659720134,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 8.540847,
+        "audioTime": 8.602226,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 549544.626,
+      "A": {
+        "t": 1796659720643,
+        "sessionid": null,
+        "connState": "connecting",
+        "pcState": "new",
+        "iceState": "new",
+        "lastVideoFrameAt": 1796659720518,
+        "video": {},
+        "starts": 2,
+        "reconnects": [
+          {
+            "at": 1796659717502,
+            "kind": "disconnected"
+          }
+        ],
+        "videoTime": 9.347414,
+        "audioTime": 9.388407,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      },
+      "B": {
+        "t": 1796659720645,
+        "sessionid": "db0bd8b3-8d0b-4b0f-a570-5b4ea4d207b3",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659720623,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 9.044036,
+        "audioTime": 9.105416,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      }
+    },
+    {
+      "t": 549545.129,
+      "A": {
+        "t": 1796659721147,
+        "sessionid": "7fad4e9b-ea87-4231-af0b-37b1761fc162",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659721131,
+        "video": {},
+        "starts": 2,
+        "reconnects": [
+          {
+            "at": 1796659717502,
+            "kind": "disconnected"
+          }
+        ],
+        "videoTime": 0.420037,
+        "audioTime": 0.480804,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      },
+      "B": {
+        "t": 1796659721149,
+        "sessionid": "db0bd8b3-8d0b-4b0f-a570-5b4ea4d207b3",
+        "connState": "connected",
+        "pcState": "connected",
+        "iceState": "connected",
+        "lastVideoFrameAt": 1796659720623,
+        "video": {},
+        "starts": 1,
+        "reconnects": [],
+        "videoTime": 9.547881,
+        "audioTime": 9.609261,
+        "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+      }
+    }
+  ],
+  "A_refresh": {
+    "before": {
+      "t": 1796659721651,
+      "sessionid": "7fad4e9b-ea87-4231-af0b-37b1761fc162",
+      "connState": "connected",
+      "pcState": "connected",
+      "iceState": "connected",
+      "lastVideoFrameAt": 1796659721585,
+      "video": {},
+      "starts": 2,
+      "reconnects": [
+        {
+          "at": 1796659717502,
+          "kind": "disconnected"
+        }
+      ],
+      "videoTime": 0.92393,
+      "audioTime": 0.984696,
+      "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+    },
+    "first_ready": {
+      "t": 1796659721899,
+      "sessionid": "e83af267-88dc-477d-9e5c-6cd93b521557",
+      "connState": "connected",
+      "pcState": "connected",
+      "iceState": "connected",
+      "lastVideoFrameAt": 1796659721844,
+      "video": {},
+      "starts": 1,
+      "reconnects": [],
+      "videoTime": 0,
+      "audioTime": 0.054055,
+      "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+    },
+    "seconds_to_connected": 0.248,
+    "session_kept": false
+  },
+  "A_console_switch": {
+    "before": {
+      "t": 1796659721900,
+      "sessionid": "e83af267-88dc-477d-9e5c-6cd93b521557",
+      "connState": "connected",
+      "pcState": "connected",
+      "iceState": "connected",
+      "lastVideoFrameAt": 1796659721844,
+      "video": {},
+      "starts": 1,
+      "reconnects": [],
+      "videoTime": 0,
+      "audioTime": 0.055307,
+      "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+    },
+    "after": {
+      "t": 1796659724182,
+      "sessionid": "18b1430d-96bb-400e-99f0-bd7ad62c3750",
+      "connState": "connected",
+      "pcState": "connected",
+      "iceState": "connected",
+      "lastVideoFrameAt": 1796659724125,
+      "video": {},
+      "starts": 1,
+      "reconnects": [],
+      "videoTime": 0,
+      "audioTime": 0.055913,
+      "page_url": "https://127.0.0.1:8017/index.html?show_control=0"
+    },
+    "seconds_to_connected": 2.282,
+    "session_kept": false
+  },
+  "server_counts": {
+    "path": "/tmp/kunyu-e2e/logs/livetalking.log",
+    "created": [
+      "02f67922-0411-4095-b69c-085ffc953afd",
+      "db0bd8b3-8d0b-4b0f-a570-5b4ea4d207b3",
+      "7fad4e9b-ea87-4231-af0b-37b1761fc162",
+      "e83af267-88dc-477d-9e5c-6cd93b521557",
+      "18b1430d-96bb-400e-99f0-bd7ad62c3750"
+    ],
+    "single_session_closes": 2,
+    "rejected": 0,
+    "created_count": 5
+  },
+  "wall_seconds": 15.7
+}

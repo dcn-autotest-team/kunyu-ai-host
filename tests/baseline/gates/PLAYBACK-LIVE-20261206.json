@@ -1,0 +1,1149 @@
+{
+  "gate": "PLAYBACK-LIVE-20261206",
+  "kind": "playback-live-and-backends",
+  "finished_at": "2026-12-06 22:31:29",
+  "summary": {
+    "PASS": 156,
+    "FAIL": 0,
+    "SKIP": 1,
+    "WARN": 6
+  },
+  "checks": [
+    {
+      "name": "GET /api/admin/config",
+      "status": "PASS",
+      "detail": "status=200 ms=5",
+      "metrics": {
+        "status": 200,
+        "ms": 4.7
+      }
+    },
+    {
+      "name": "GET /api/admin/sessions",
+      "status": "PASS",
+      "detail": "status=200 ms=1",
+      "metrics": {
+        "status": 200,
+        "ms": 0.5
+      }
+    },
+    {
+      "name": "GET /api/admin/health/live",
+      "status": "PASS",
+      "detail": "status=200 ms=0",
+      "metrics": {
+        "status": 200,
+        "ms": 0.4
+      }
+    },
+    {
+      "name": "GET /api/admin/health/ready",
+      "status": "PASS",
+      "detail": "status=200 ms=1",
+      "metrics": {
+        "status": 200,
+        "ms": 0.5
+      }
+    },
+    {
+      "name": "GET /api/admin/metrics",
+      "status": "PASS",
+      "detail": "status=200 ms=4",
+      "metrics": {
+        "status": 200,
+        "ms": 4.2
+      }
+    },
+    {
+      "name": "GET /api/admin/metrics/history?limit=20",
+      "status": "PASS",
+      "detail": "status=200 ms=5",
+      "metrics": {
+        "status": 200,
+        "ms": 5.4
+      }
+    },
+    {
+      "name": "GET /api/admin/profiles",
+      "status": "PASS",
+      "detail": "status=200 ms=12",
+      "metrics": {
+        "status": 200,
+        "ms": 12.2
+      }
+    },
+    {
+      "name": "GET /api/admin/profiles/switch/status",
+      "status": "PASS",
+      "detail": "status=200 ms=1",
+      "metrics": {
+        "status": 200,
+        "ms": 0.9
+      }
+    },
+    {
+      "name": "GET /api/avatar",
+      "status": "PASS",
+      "detail": "status=200 ms=1",
+      "metrics": {
+        "status": 200,
+        "ms": 1.3
+      }
+    },
+    {
+      "name": "GET /api/avatar/wave_stage_man/thumbnail",
+      "status": "PASS",
+      "detail": "status=200 ms=1",
+      "metrics": {
+        "status": 200,
+        "ms": 1.3
+      }
+    },
+    {
+      "name": "GET /api/avatar/tasks",
+      "status": "PASS",
+      "detail": "status=200 ms=0",
+      "metrics": {
+        "status": 200,
+        "ms": 0.5
+      }
+    },
+    {
+      "name": "GET /api/avatar/task/nonexistent-task",
+      "status": "PASS",
+      "detail": "status=404 ms=0",
+      "metrics": {
+        "status": 404,
+        "ms": 0.4
+      }
+    },
+    {
+      "name": "GET /api/host/status",
+      "status": "PASS",
+      "detail": "status=200 ms=4",
+      "metrics": {
+        "status": 200,
+        "ms": 3.7
+      }
+    },
+    {
+      "name": "GET /api/host/devices",
+      "status": "PASS",
+      "detail": "status=200 ms=1",
+      "metrics": {
+        "status": 200,
+        "ms": 0.5
+      }
+    },
+    {
+      "name": "GET /api/host/voices",
+      "status": "PASS",
+      "detail": "status=200 ms=3",
+      "metrics": {
+        "status": 200,
+        "ms": 2.7
+      }
+    },
+    {
+      "name": "GET /api/host/minutes/list",
+      "status": "PASS",
+      "detail": "status=200 ms=5",
+      "metrics": {
+        "status": 200,
+        "ms": 5.0
+      }
+    },
+    {
+      "name": "GET /api/host/minutes",
+      "status": "PASS",
+      "detail": "status=200 ms=1",
+      "metrics": {
+        "status": 200,
+        "ms": 1.3
+      }
+    },
+    {
+      "name": "GET /api/host/voiceprints",
+      "status": "PASS",
+      "detail": "status=200 ms=1",
+      "metrics": {
+        "status": 200,
+        "ms": 1.1
+      }
+    },
+    {
+      "name": "GET /api/host/speaker-labels",
+      "status": "PASS",
+      "detail": "status=400 ms=0",
+      "metrics": {
+        "status": 400,
+        "ms": 0.4
+      }
+    },
+    {
+      "name": "GET /api/kb/status",
+      "status": "PASS",
+      "detail": "status=200 ms=1",
+      "metrics": {
+        "status": 200,
+        "ms": 1.4
+      }
+    },
+    {
+      "name": "GET /api/kb/providers",
+      "status": "PASS",
+      "detail": "status=200 ms=1",
+      "metrics": {
+        "status": 200,
+        "ms": 0.6
+      }
+    },
+    {
+      "name": "GET /api/kb/metrics",
+      "status": "PASS",
+      "detail": "status=400 ms=0",
+      "metrics": {
+        "status": 400,
+        "ms": 0.4
+      }
+    },
+    {
+      "name": "GET /api/kb/chunk?id=nonexistent",
+      "status": "PASS",
+      "detail": "status=400 ms=0",
+      "metrics": {
+        "status": 400,
+        "ms": 0.4
+      }
+    },
+    {
+      "name": "GET /api/tts/ab",
+      "status": "PASS",
+      "detail": "status=200 ms=1",
+      "metrics": {
+        "status": 200,
+        "ms": 0.7
+      }
+    },
+    {
+      "name": "GET /api/event/health",
+      "status": "PASS",
+      "detail": "status=200 ms=10",
+      "metrics": {
+        "status": 200,
+        "ms": 10.2
+      }
+    },
+    {
+      "name": "GET /api/event/preflight",
+      "status": "PASS",
+      "detail": "status=400 ms=0",
+      "metrics": {
+        "status": 400,
+        "ms": 0.5
+      }
+    },
+    {
+      "name": "GET /api/event/state",
+      "status": "PASS",
+      "detail": "status=400 ms=0",
+      "metrics": {
+        "status": 400,
+        "ms": 0.4
+      }
+    },
+    {
+      "name": "GET /api/event/packs",
+      "status": "PASS",
+      "detail": "status=200 ms=1",
+      "metrics": {
+        "status": 200,
+        "ms": 1.2
+      }
+    },
+    {
+      "name": "GET /api/event/pack",
+      "status": "PASS",
+      "detail": "status=400 ms=0",
+      "metrics": {
+        "status": 400,
+        "ms": 0.4
+      }
+    },
+    {
+      "name": "GET /api/event/qa/status",
+      "status": "PASS",
+      "detail": "status=400 ms=0",
+      "metrics": {
+        "status": 400,
+        "ms": 0.4
+      }
+    },
+    {
+      "name": "GET /api/event/qa/list",
+      "status": "PASS",
+      "detail": "status=400 ms=0",
+      "metrics": {
+        "status": 400,
+        "ms": 0.4
+      }
+    },
+    {
+      "name": "GET /api/event/qa/export",
+      "status": "PASS",
+      "detail": "status=400 ms=0",
+      "metrics": {
+        "status": 400,
+        "ms": 0.4
+      }
+    },
+    {
+      "name": "GET /api/event/recap",
+      "status": "PASS",
+      "detail": "status=400 ms=0",
+      "metrics": {
+        "status": 400,
+        "ms": 0.4
+      }
+    },
+    {
+      "name": "GET /api/event/backup",
+      "status": "PASS",
+      "detail": "status=400 ms=0",
+      "metrics": {
+        "status": 400,
+        "ms": 0.4
+      }
+    },
+    {
+      "name": "GET /api/show/state",
+      "status": "PASS",
+      "detail": "status=200 ms=1",
+      "metrics": {
+        "status": 200,
+        "ms": 0.7
+      }
+    },
+    {
+      "name": "GET /api/show/preflight",
+      "status": "PASS",
+      "detail": "status=200 ms=0",
+      "metrics": {
+        "status": 200,
+        "ms": 0.4
+      }
+    },
+    {
+      "name": "GET /api/show/audit?limit=20",
+      "status": "PASS",
+      "detail": "status=200 ms=1",
+      "metrics": {
+        "status": 200,
+        "ms": 0.6
+      }
+    },
+    {
+      "name": "GET /api/show/frame",
+      "status": "PASS",
+      "detail": "status=404 ms=0",
+      "metrics": {
+        "status": 404,
+        "ms": 0.4
+      }
+    },
+    {
+      "name": "GET /api/control/state",
+      "status": "PASS",
+      "detail": "status=200 ms=4",
+      "metrics": {
+        "status": 200,
+        "ms": 3.5
+      }
+    },
+    {
+      "name": "GET /api/control/frame",
+      "status": "PASS",
+      "detail": "status=404 ms=0",
+      "metrics": {
+        "status": 404,
+        "ms": 0.4
+      }
+    },
+    {
+      "name": "GET /v1/audio/voices",
+      "status": "PASS",
+      "detail": "status=200 ms=0",
+      "metrics": {
+        "status": 200,
+        "ms": 0.4
+      }
+    },
+    {
+      "name": "8010 只读路由无 5xx/无异常",
+      "status": "PASS",
+      "detail": "failed=0/41",
+      "metrics": {}
+    },
+    {
+      "name": "页面 /host.html 200 HTML",
+      "status": "PASS",
+      "detail": "status=200 bytes=263102 ctype=text/html",
+      "metrics": {}
+    },
+    {
+      "name": "页面 /console.html 200 HTML",
+      "status": "PASS",
+      "detail": "status=200 bytes=154908 ctype=text/html",
+      "metrics": {}
+    },
+    {
+      "name": "页面 /manage.html 200 HTML",
+      "status": "PASS",
+      "detail": "status=200 bytes=497686 ctype=text/html",
+      "metrics": {}
+    },
+    {
+      "name": "页面 /index.html 200 HTML",
+      "status": "PASS",
+      "detail": "status=200 bytes=126010 ctype=text/html",
+      "metrics": {}
+    },
+    {
+      "name": "页面 /admin.html 200 HTML",
+      "status": "PASS",
+      "detail": "status=200 bytes=1114 ctype=text/html",
+      "metrics": {}
+    },
+    {
+      "name": "页面 /avatars.html 200 HTML",
+      "status": "PASS",
+      "detail": "status=200 bytes=1120 ctype=text/html",
+      "metrics": {}
+    },
+    {
+      "name": "页面 /minutes.html 200 HTML",
+      "status": "PASS",
+      "detail": "status=200 bytes=7231 ctype=text/html",
+      "metrics": {}
+    },
+    {
+      "name": "页面 /docs.html 200 HTML",
+      "status": "PASS",
+      "detail": "status=200 bytes=12340 ctype=text/html",
+      "metrics": {}
+    },
+    {
+      "name": "页面 /virtualcam.html 200 HTML",
+      "status": "PASS",
+      "detail": "status=200 bytes=24793 ctype=text/html",
+      "metrics": {}
+    },
+    {
+      "name": "页面 /voice_ab.html 200 HTML",
+      "status": "PASS",
+      "detail": "status=200 bytes=11635 ctype=text/html",
+      "metrics": {}
+    },
+    {
+      "name": "页面 /index-en.html 200 HTML",
+      "status": "PASS",
+      "detail": "status=200 bytes=26159 ctype=text/html",
+      "metrics": {}
+    },
+    {
+      "name": "页面 /admin-en.html 200 HTML",
+      "status": "PASS",
+      "detail": "status=200 bytes=16858 ctype=text/html",
+      "metrics": {}
+    },
+    {
+      "name": "页面 /avatar-en.html 200 HTML",
+      "status": "PASS",
+      "detail": "status=200 bytes=16936 ctype=text/html",
+      "metrics": {}
+    },
+    {
+      "name": "页面 /avatars-en.html 200 HTML",
+      "status": "PASS",
+      "detail": "status=200 bytes=32924 ctype=text/html",
+      "metrics": {}
+    },
+    {
+      "name": "页面 /avatar.html 200 HTML",
+      "status": "PASS",
+      "detail": "status=200 bytes=21070 ctype=text/html",
+      "metrics": {}
+    },
+    {
+      "name": "根路径重定向到 /index.html",
+      "status": "PASS",
+      "detail": "status=200 location=None",
+      "metrics": {}
+    },
+    {
+      "name": "POST /api/show/state -> 405",
+      "status": "PASS",
+      "detail": "status=405",
+      "metrics": {}
+    },
+    {
+      "name": "POST /api/host/status -> 405",
+      "status": "PASS",
+      "detail": "status=405",
+      "metrics": {}
+    },
+    {
+      "name": "POST /api/control/state -> 405",
+      "status": "PASS",
+      "detail": "status=405",
+      "metrics": {}
+    },
+    {
+      "name": "未知路由 -> 404",
+      "status": "PASS",
+      "detail": "status=404",
+      "metrics": {}
+    },
+    {
+      "name": "CORS 预检 /api/show/command 通过",
+      "status": "PASS",
+      "detail": "status=200 allow-origin=https://192.168.41.150:8010",
+      "metrics": {}
+    },
+    {
+      "name": "现网 host 状态可解析（会议未误启动）",
+      "status": "PASS",
+      "detail": "running=False tts=omnitts",
+      "metrics": {}
+    },
+    {
+      "name": "现网 show state 契约完整",
+      "status": "PASS",
+      "detail": "revision=54 stage_online=False",
+      "metrics": {}
+    },
+    {
+      "name": "现网舞台页状态（测试未接管 WS）",
+      "status": "SKIP",
+      "detail": "online=False page=index.html；离线不判失败（外部页面可能已关闭）",
+      "metrics": {}
+    },
+    {
+      "name": "POST webrtc-stats 合法 -> 200",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "POST webrtc-stats 非法 sessionid {'sessionid': '../bad'} -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "POST webrtc-stats 非法 sessionid {'sessionid': ''} -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "POST webrtc-stats 非法 sessionid {'sessionid': 'xxxxxxxxxxxxxxxxxxxxxxxxx -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "POST webrtc-stats 异常数值被清洗不 5xx",
+      "status": "PASS",
+      "detail": "status=200 body=b'{\"code\": 0}'",
+      "metrics": {}
+    },
+    {
+      "name": "POST /api/host/start 非法/未运行 -> 4xx/安全 no-op",
+      "status": "PASS",
+      "detail": "status=400 body=b'{\"code\": \"invalid\", \"message\": \"event must be an object\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "POST /api/host/start 非法/未运行 -> 4xx/安全 no-op",
+      "status": "PASS",
+      "detail": "status=400 body=b'{\"code\": \"invalid\", \"message\": \"start_at must be an integer\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "POST /api/host/start 非法/未运行 -> 4xx/安全 no-op",
+      "status": "PASS",
+      "detail": "status=400 body=b'{\"code\": \"invalid\", \"message\": \"sessionid not found; connect the web page first\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "POST /api/host/rebind 非法/未运行 -> 4xx/安全 no-op",
+      "status": "PASS",
+      "detail": "status=400 body=b'{\"code\": \"invalid\", \"message\": \"meeting is not running\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "POST /api/host/speak 非法/未运行 -> 4xx/安全 no-op",
+      "status": "PASS",
+      "detail": "status=400 body=b'{\"code\": \"invalid\", \"message\": \"host is not running\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "POST /api/host/agenda 非法/未运行 -> 4xx/安全 no-op",
+      "status": "PASS",
+      "detail": "status=400 body=b'{\"code\": \"invalid\", \"message\": \"items is required\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "POST /api/host/feed 非法/未运行 -> 4xx/安全 no-op",
+      "status": "PASS",
+      "detail": "status=400 body=b'{\"code\": \"invalid\", \"message\": \"file is required\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "POST /api/host/interrupt 非法/未运行 -> 4xx/安全 no-op",
+      "status": "PASS",
+      "detail": "status=200 body=b'{\"code\": 0}'",
+      "metrics": {}
+    },
+    {
+      "name": "POST /api/host/stop（未运行）不报 5xx",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "host 错误路径后仍为未运行",
+      "status": "PASS",
+      "detail": "running=False",
+      "metrics": {}
+    },
+    {
+      "name": "POST show/command 非法 None -> 4xx",
+      "status": "PASS",
+      "detail": "status=400 body=b'{\"code\": \"invalid\", \"message\": \"invalid JSON\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "POST show/command 非法 {'action': 'captions_set'} -> 4xx",
+      "status": "PASS",
+      "detail": "status=400 body=b'{\"code\": \"invalid\", \"message\": \"command_id is required\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "POST show/command 非法 {'command_id': 'x'} -> 4xx",
+      "status": "PASS",
+      "detail": "status=400 body=b'{\"code\": \"invalid\", \"message\": \"action is required\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "POST show/command 非法 {'command_id': 'x', 'action': 'unknown'} -> 4xx",
+      "status": "PASS",
+      "detail": "status=400 body=b'{\"code\": \"invalid\", \"message\": \"\\\\u4e0d\\\\u652f\\\\u6301\\\\u7684\\\\u52a8\\\\u4f5c\\\\uff1aunknown\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "POST show/command 非法 {'command_id': 'x', 'action': 'program_set', -> 4xx",
+      "status": "PASS",
+      "detail": "status=400 body=b'{\"code\": \"invalid\", \"message\": \"expected_revision is required\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "POST show/command 非法 JSON -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "POST show/audio 缺 revision -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "POST show/audio 空文件 -> 4xx",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "POST /api/control/send 非法 {'text': ''} -> 4xx",
+      "status": "PASS",
+      "detail": "status=400 body=b'{\"code\": \"invalid\", \"message\": \"text is required\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "POST /api/control/send 非法 {'text': 'x', 'type': 'bad'} -> 4xx",
+      "status": "PASS",
+      "detail": "status=400 body=b'{\"code\": \"invalid\", \"message\": \"type must be echo or chat\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "POST /api/control/command 非法 {'action': 'unknown-action'} -> 4xx",
+      "status": "PASS",
+      "detail": "status=400 body=b'{\"code\": \"invalid\", \"message\": \"\\\\u4e0d\\\\u652f\\\\u6301\\\\u7684\\\\u52a8\\\\u4f5c\\\\uff1aunknown-action\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "POST /api/control/command 非法 {} -> 4xx",
+      "status": "PASS",
+      "detail": "status=400 body=b'{\"code\": \"invalid\", \"message\": \"action is required\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "POST control/audio 缺文件 -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "POST /human 无会话 -> 业务错误不崩溃",
+      "status": "PASS",
+      "detail": "status=200 body=b'{\"code\": -1, \"msg\": \"session not found\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "POST /is_speaking 无会话 -> 业务错误不崩溃",
+      "status": "PASS",
+      "detail": "status=200 body=b'{\"code\": -1, \"msg\": \"session not found\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "POST /interrupt_talk 无会话 -> 业务错误不崩溃",
+      "status": "PASS",
+      "detail": "status=200 body=b'{\"code\": -1, \"msg\": \"session not found\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "POST /record 无会话 -> 业务错误不崩溃",
+      "status": "PASS",
+      "detail": "status=200 body=b'{\"code\": -1, \"msg\": \"session not found\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "POST /set_audiotype 无会话 -> 业务错误不崩溃",
+      "status": "PASS",
+      "detail": "status=200 body=b'{\"code\": -1, \"msg\": \"session not found\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "POST /humanaudio 缺文件 -> 业务错误不崩溃",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "POST tts/transcribe 空文件 -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "POST tts/transcribe 1s WAV -> ASR 200",
+      "status": "PASS",
+      "detail": "status=200 ms=96 body=b'{\"code\": 0, \"data\": {\"text\": \"Yeah.\", \"audio_sec\": 1.0, \"infer_ms\": 35.8}}'",
+      "metrics": {
+        "ms": 96.4
+      }
+    },
+    {
+      "name": "render /health 200 + 1920x1080/fps25",
+      "status": "PASS",
+      "detail": "status=200 body=b'{\"ok\": true, \"avatar_id\": \"wave_stage_man\", \"load_sec\": 8.62, \"frames\": 286, \"fps\": 25, \"api\": 2, \"caps\": [\"start_frame\", \"audio_offset_ms\"]}'",
+      "metrics": {}
+    },
+    {
+      "name": "GET /render -> 404",
+      "status": "PASS",
+      "detail": "status=404",
+      "metrics": {}
+    },
+    {
+      "name": "POST /health -> 404",
+      "status": "PASS",
+      "detail": "status=404",
+      "metrics": {}
+    },
+    {
+      "name": "render 非法 header start_frame=-1 -> 400",
+      "status": "PASS",
+      "detail": "status=400 body=b'{\"error\": \"start_frame>=0; audio_offset_ms in [0,4000] and multiple of 40\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "render 非法 header audio_offset_ms=41 -> 400",
+      "status": "PASS",
+      "detail": "status=400 body=b'{\"error\": \"start_frame>=0; audio_offset_ms in [0,4000] and multiple of 40\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "render 非法 header audio_offset_ms=4001 -> 400",
+      "status": "PASS",
+      "detail": "status=400 body=b'{\"error\": \"start_frame>=0; audio_offset_ms in [0,4000] and multiple of 40\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "render 非法 header audio_offset_ms=abc -> 400",
+      "status": "PASS",
+      "detail": "status=400 body=b'{\"error\": \"start_frame/audio_offset_ms must be integers\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "render 非法 header start_frame=abc -> 400",
+      "status": "PASS",
+      "detail": "status=400 body=b'{\"error\": \"start_frame/audio_offset_ms must be integers\"}'",
+      "metrics": {}
+    },
+    {
+      "name": "render 非法音频 empty -> 4xx 且服务存活",
+      "status": "WARN",
+      "detail": "status=500 body=b'{\"error\": \"ValueError: \\\\u97f3\\\\u9891\\\\u8f6c 16k \\\\u5931\\\\u8d25\\\\uff1a/tmp/tmptl_ltuuq/in.bin: Invalid dat'",
+      "metrics": {}
+    },
+    {
+      "name": "render 非法音频 garbage -> 4xx 且服务存活",
+      "status": "WARN",
+      "detail": "status=500 body=b'{\"error\": \"ValueError: \\\\u97f3\\\\u9891\\\\u8f6c 16k \\\\u5931\\\\u8d25\\\\uff1a/tmp/tmpzg5butvu/in.bin: Invalid dat'",
+      "metrics": {}
+    },
+    {
+      "name": "非法输入后 render 仍健康",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "render 首片 0.2s -> 200 MP4",
+      "status": "PASS",
+      "detail": "status=200 bytes=98688 total_ms=351.2 gen_ms=351.2",
+      "metrics": {
+        "ms": 352.2,
+        "bytes": 98688
+      }
+    },
+    {
+      "name": "render 常规 2s -> 200 MP4",
+      "status": "PASS",
+      "detail": "status=200 bytes=257122 total_ms=1089.0 gen_ms=1083.5",
+      "metrics": {
+        "ms": 1090.3,
+        "bytes": 257122
+      }
+    },
+    {
+      "name": "render continuity start_frame=25/offset=40 -> 200",
+      "status": "PASS",
+      "detail": "status=200 start=25 offset=40",
+      "metrics": {}
+    },
+    {
+      "name": "render 3 并发 0.5s 全部 200",
+      "status": "PASS",
+      "detail": "statuses=[200, 200, 200] wall=827ms p50=652ms",
+      "metrics": {
+        "wall_ms": 826.8
+      }
+    },
+    {
+      "name": "TTS /v1/audio/voices 200 + m01 在列",
+      "status": "PASS",
+      "detail": "status=200 voices=17",
+      "metrics": {}
+    },
+    {
+      "name": "TTS 短句非流式 -> 200 WAV",
+      "status": "PASS",
+      "detail": "status=200 bytes=61484 ms=1240",
+      "metrics": {
+        "ms": 1239.6,
+        "bytes": 61484
+      }
+    },
+    {
+      "name": "TTS 短句流式 -> 200 + 首块",
+      "status": "PASS",
+      "detail": "status=200 bytes=61484 first_chunk=1258ms total=1258ms",
+      "metrics": {
+        "first_chunk_ms": 1257.8,
+        "total_ms": 1257.9
+      }
+    },
+    {
+      "name": "TTS 非法 空 input -> 4xx",
+      "status": "PASS",
+      "detail": "status=400 ms=2 body=b'{\"error\":{\"message\":\"Input text cannot be empty\",\"type\":\"BadRequestError\",\"param\":null,\"code\":400}}'",
+      "metrics": {}
+    },
+    {
+      "name": "TTS 非法 缺 input -> 4xx",
+      "status": "PASS",
+      "detail": "status=400 ms=1 body=b'{\"error\":{\"message\":\"[{\\'type\\': \\'missing\\', \\'loc\\': (\\'body\\', \\'input\\'), \\'msg\\': \\'Field required\\', \\'input\\''",
+      "metrics": {}
+    },
+    {
+      "name": "TTS 非法 不存在的音色 -> 4xx",
+      "status": "PASS",
+      "detail": "status=400 ms=1 body=b'{\"error\":{\"message\":\"Base task with built-in speaker \\'no_such_voice_xyz\\' requires \\'ref_audio\\' for vo'",
+      "metrics": {}
+    },
+    {
+      "name": "TTS 非法 非法 response_format -> 4xx",
+      "status": "PASS",
+      "detail": "status=400 ms=1 body=b'{\"error\":{\"message\":\"[{\\'type\\': \\'literal_error\\', \\'loc\\': (\\'body\\', \\'response_format\\'), \\'msg\\': \\\\\"Input s'",
+      "metrics": {}
+    },
+    {
+      "name": "TTS 非法 非法 task_type -> 4xx",
+      "status": "PASS",
+      "detail": "status=400 ms=1 body=b'{\"error\":{\"message\":\"[{\\'type\\': \\'literal_error\\', \\'loc\\': (\\'body\\', \\'task_type\\'), \\'msg\\': \\\\\"Input should '",
+      "metrics": {}
+    },
+    {
+      "name": "TTS 非法 speed=0 -> 4xx",
+      "status": "PASS",
+      "detail": "status=400 ms=1 body=b'{\"error\":{\"message\":\"[{\\'type\\': \\'greater_than_equal\\', \\'loc\\': (\\'body\\', \\'speed\\'), \\'msg\\': \\'Input should '",
+      "metrics": {}
+    },
+    {
+      "name": "TTS 非法 speed=-1 -> 4xx",
+      "status": "PASS",
+      "detail": "status=400 ms=1 body=b'{\"error\":{\"message\":\"[{\\'type\\': \\'greater_than_equal\\', \\'loc\\': (\\'body\\', \\'speed\\'), \\'msg\\': \\'Input should '",
+      "metrics": {}
+    },
+    {
+      "name": "TTS 非法 speed=10 -> 4xx",
+      "status": "PASS",
+      "detail": "status=400 ms=1 body=b'{\"error\":{\"message\":\"[{\\'type\\': \\'less_than_equal\\', \\'loc\\': (\\'body\\', \\'speed\\'), \\'msg\\': \\'Input should be '",
+      "metrics": {}
+    },
+    {
+      "name": "TTS 非法 input 非字符串 -> 4xx",
+      "status": "PASS",
+      "detail": "status=400 ms=1 body=b'{\"error\":{\"message\":\"[{\\'type\\': \\'string_type\\', \\'loc\\': (\\'body\\', \\'input\\'), \\'msg\\': \\'Input should be a va'",
+      "metrics": {}
+    },
+    {
+      "name": "TTS 360 字长文本 -> 200",
+      "status": "PASS",
+      "detail": "status=200 bytes=2430764 ms=37833",
+      "metrics": {
+        "ms": 37833.1,
+        "chars": 324
+      }
+    },
+    {
+      "name": "TTS 6000+ 字流式首块 + 主动断开不崩溃",
+      "status": "PASS",
+      "detail": "status=200 first_chunk=1336ms bytes_read=49152",
+      "metrics": {}
+    },
+    {
+      "name": "TTS 2 并发短句全部 200",
+      "status": "PASS",
+      "detail": "statuses=[200, 200] wall=2105ms",
+      "metrics": {
+        "wall_ms": 2104.9
+      }
+    },
+    {
+      "name": "TTS 2MB JSON（短 input + 非法 format）-> 4xx 不 5xx",
+      "status": "PASS",
+      "detail": "status=400 ms=7",
+      "metrics": {}
+    },
+    {
+      "name": "ASR /healthz 200",
+      "status": "PASS",
+      "detail": "status=200 body=b'{\"ok\":true,\"model\":\"sensevoice-small-int8\",\"device\":\"cpu\",\"threads\":4,\"loaded\":true}'",
+      "metrics": {}
+    },
+    {
+      "name": "ASR /health 404（契约用 /healthz）",
+      "status": "PASS",
+      "detail": "status=404",
+      "metrics": {}
+    },
+    {
+      "name": "GET /asr -> 405",
+      "status": "PASS",
+      "detail": "status=405",
+      "metrics": {}
+    },
+    {
+      "name": "ASR 2s 音调 WAV -> 200 + infer_ms",
+      "status": "PASS",
+      "detail": "status=200 text='I.' infer_ms=52.8 ms=55",
+      "metrics": {
+        "ms": 54.7
+      }
+    },
+    {
+      "name": "ASR 空文件 -> 4xx（当前 500/断连，健壮性缺口）",
+      "status": "WARN",
+      "detail": "status=500 body=b'Internal Server Error'",
+      "metrics": {}
+    },
+    {
+      "name": "ASR 非音频 -> 4xx（当前 500/断连，健壮性缺口）",
+      "status": "WARN",
+      "detail": "status=None body=b'ClientOSError: [Errno 104] Connection reset by peer'",
+      "metrics": {}
+    },
+    {
+      "name": "ASR 非法输入后仍健康",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "ASR ?lang=en -> 200 或明确 4xx",
+      "status": "PASS",
+      "detail": "status=200 text='Yeah.'",
+      "metrics": {}
+    },
+    {
+      "name": "ASR ?warm=true -> 200",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "ASR /asr/chunked 6s/2s -> 200 + ≥2 段",
+      "status": "PASS",
+      "detail": "status=200 ms=160 segs=3",
+      "metrics": {
+        "ms": 159.7
+      }
+    },
+    {
+      "name": "ASR 2 并发 1.5s 全部 200",
+      "status": "PASS",
+      "detail": "statuses=[200, 200] wall=113ms",
+      "metrics": {
+        "wall_ms": 113.4
+      }
+    },
+    {
+      "name": "LLM /v1/models 200 + qwen4-35b",
+      "status": "PASS",
+      "detail": "status=200 body=b'{\"object\":\"list\",\"data\":[{\"id\":\"qwen4-35b\",\"object\":\"model\",\"created\":1796596287,\"owned_by\":\"vllm\",\"root\":\"/models/Qwen4-35B-A3B-w4a8\",\"parent\":null,\"max_model_'",
+      "metrics": {}
+    },
+    {
+      "name": "LLM 短问答非流式 -> 200",
+      "status": "PASS",
+      "detail": "status=200 ms=272 text='你好'",
+      "metrics": {
+        "ms": 272.4
+      }
+    },
+    {
+      "name": "LLM 短问答流式 -> 200 + 首 token",
+      "status": "PASS",
+      "detail": "status=200 first=269ms total=286ms",
+      "metrics": {
+        "first_chunk_ms": 269.0
+      }
+    },
+    {
+      "name": "LLM 非法 空 messages -> 4xx",
+      "status": "PASS",
+      "detail": "status=400 ms=1 body=b'{\"error\":{\"message\":\"messages must be a non-empty list. (parameter=messages)\",\"type\":\"BadRequestErro'",
+      "metrics": {}
+    },
+    {
+      "name": "LLM 非法 缺 messages -> 4xx",
+      "status": "PASS",
+      "detail": "status=400 ms=1 body=b'{\"error\":{\"message\":\"1 validation error:\\\\n  {\\'type\\': \\'missing\\', \\'loc\\': \\'body.messages\\', \\'msg\\': \\'Fiel'",
+      "metrics": {}
+    },
+    {
+      "name": "LLM 非法 非法 model -> 4xx",
+      "status": "PASS",
+      "detail": "status=404 ms=2 body=b'{\"error\":{\"message\":\"The model `no-such-model` does not exist. Valid aliases: qwen4-35b.\",\"type\":\"No'",
+      "metrics": {}
+    },
+    {
+      "name": "LLM 非法 max_tokens=0 -> 4xx",
+      "status": "PASS",
+      "detail": "status=400 ms=4 body=b'{\"error\":{\"message\":\"max_tokens must be at least 1, got 0. (parameter=max_tokens, value=0)\",\"type\":\"'",
+      "metrics": {}
+    },
+    {
+      "name": "LLM 非法 max_tokens=-1 -> 4xx",
+      "status": "PASS",
+      "detail": "status=400 ms=4 body=b'{\"error\":{\"message\":\"max_tokens must be at least 1, got -1. (parameter=max_tokens, value=-1)\",\"type\"'",
+      "metrics": {}
+    },
+    {
+      "name": "LLM 非法 messages 非数组 -> 4xx",
+      "status": "PASS",
+      "detail": "status=400 ms=1 body=b'{\"error\":{\"message\":\"1 validation error:\\\\n  {\\'type\\': \\'list_type\\', \\'loc\\': \\'body.messages\\', \\'msg\\': \\'In'",
+      "metrics": {}
+    },
+    {
+      "name": "LLM 200k 字超长 prompt：不 5xx；200 时确认 token 上限",
+      "status": "PASS",
+      "detail": "status=200 ms=575 prompt_tokens=100023",
+      "metrics": {}
+    },
+    {
+      "name": "LLM 200k 字被静默截断到 <=131072 tokens（应用侧需自行截断）",
+      "status": "PASS",
+      "detail": "prompt_tokens=100023（输入 20 万汉字）",
+      "metrics": {}
+    },
+    {
+      "name": "LLM 3 并发短问答全部 200",
+      "status": "PASS",
+      "detail": "statuses=[200, 200, 200] wall=557ms",
+      "metrics": {
+        "wall_ms": 557.0
+      }
+    },
+    {
+      "name": "8001 Qwen3-ASR /health 可达",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    },
+    {
+      "name": "8001 Qwen3-ASR /v1/models 200",
+      "status": "PASS",
+      "detail": "status=200 body=b'{\"object\":\"list\",\"data\":[{\"id\":\"qwen3-asr\",\"object\":\"model\",\"created\":1796596288,\"owned_by\":\"vllm\",\"root\":\"/work/weights'",
+      "metrics": {}
+    },
+    {
+      "name": "18802 备用 TTS 端口在监听",
+      "status": "PASS",
+      "detail": "listening=True",
+      "metrics": {}
+    },
+    {
+      "name": "18802 /healthz 200 + loaded",
+      "status": "PASS",
+      "detail": "status=200 body=b'{\"ok\":true,\"loaded\":true,\"sr\":44100}'",
+      "metrics": {}
+    },
+    {
+      "name": "18802 /tts/wav 短句 -> 200 WAV",
+      "status": "PASS",
+      "detail": "status=200 bytes=82210 ms=443",
+      "metrics": {
+        "ms": 443.3
+      }
+    },
+    {
+      "name": "18802 空文本 -> 4xx（当前 200 返回静音，健壮性缺口）",
+      "status": "WARN",
+      "detail": "status=200 bytes=4548 body=b'RIFF\\xbc\\x11\\x00\\x00WAVEfmt \\x10\\x00\\x00\\x00\\x01\\x00\\x01\\x00D\\xac\\x00\\x00\\x88X\\x01\\x00\\x02\\x00\\x10\\x00data\\x98\\x11\\x00\\x00\\xff\\xff\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xff\\xff\\xff\\xff\\xff\\xff\\xff\\xff\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\xff\\xff\\x00\\x00\\x00\\x00\\x00\\x00\\xff\\xff'",
+      "metrics": {}
+    },
+    {
+      "name": "18802 speed=0 -> 4xx",
+      "status": "WARN",
+      "detail": "status=500 body=b'Internal Server Error'",
+      "metrics": {}
+    }
+  ]
+}

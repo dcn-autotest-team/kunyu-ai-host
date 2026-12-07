@@ -1,0 +1,144 @@
+{
+  "gate": "PLAYBACK-CHAIN-20261206",
+  "kind": "playback-chain-tts-render",
+  "finished_at": "2026-12-06 22:30:33",
+  "summary": {
+    "PASS": 15,
+    "FAIL": 0,
+    "SKIP": 0,
+    "WARN": 1
+  },
+  "checks": [
+    {
+      "name": "短句 10 字 首声链路 <=3.2s",
+      "status": "PASS",
+      "detail": "tts_first=1139.2ms prebuf1.92=1867.2ms render=760.0ms audible≈1967.2ms audio=2.00s",
+      "metrics": {
+        "label": "短句 10 字",
+        "text": "各位好，我是鲲语。",
+        "tts_first_chunk_ms": 1139.166580978781,
+        "tts_prebuffer_ms": 1867.1727529726923,
+        "tts_total_ms": 2451.658638950903,
+        "audio_sec": 2.0,
+        "render_ms": 760.0,
+        "render_bytes": 205305,
+        "audible_est_ms": 1967.2
+      }
+    },
+    {
+      "name": "中句 30 字 首声链路 <=3.2s",
+      "status": "PASS",
+      "detail": "tts_first=1151.4ms prebuf1.92=2063.6ms render=753.8ms audible≈2163.6ms audio=4.08s",
+      "metrics": {
+        "label": "中句 30 字",
+        "text": "今天我们讨论项目交付、风险控制和下一步排期。",
+        "tts_first_chunk_ms": 1151.3609690009616,
+        "tts_prebuffer_ms": 2063.601422996726,
+        "tts_total_ms": 4192.302107985597,
+        "audio_sec": 4.08,
+        "render_ms": 753.8,
+        "render_bytes": 207970,
+        "audible_est_ms": 2163.6
+      }
+    },
+    {
+      "name": "长句 50 字 首声链路 <=3.2s",
+      "status": "PASS",
+      "detail": "tts_first=1078.4ms prebuf1.92=2055.0ms render=753.5ms audible≈2155.0ms audio=6.56s",
+      "metrics": {
+        "label": "长句 50 字",
+        "text": "今天我们讨论项目交付、风险控制、人员安排，以及下一步的排期和验收标准。",
+        "tts_first_chunk_ms": 1078.4003320150077,
+        "tts_prebuffer_ms": 2055.011330987327,
+        "tts_total_ms": 6053.1566349673085,
+        "audio_sec": 6.56,
+        "render_ms": 753.5,
+        "render_bytes": 207833,
+        "audible_est_ms": 2155.0
+      }
+    },
+    {
+      "name": "三档文本首声估算 p50 <=3.2s（目标 E2E-B live miss）",
+      "status": "PASS",
+      "detail": "p50=2155ms max=2164ms",
+      "metrics": {
+        "p50_ms": 2155.0,
+        "max_ms": 2163.6
+      }
+    },
+    {
+      "name": "首片 1.28s render p50 < 1.90s（v2 4s 组件基线）",
+      "status": "PASS",
+      "detail": "p50=754ms values=[760, 754, 754]",
+      "metrics": {
+        "render_p50_ms": 753.8
+      }
+    },
+    {
+      "name": "缓存 clip 数量 = 19（m01 10 + m02 9）",
+      "status": "PASS",
+      "detail": "clips=19",
+      "metrics": {}
+    },
+    {
+      "name": "每个 clip 文件/manifest/哈希/尺寸/时长一致",
+      "status": "PASS",
+      "detail": "bad=0 []",
+      "metrics": {}
+    },
+    {
+      "name": "音色分组 m01=10 / m02=9",
+      "status": "PASS",
+      "detail": "{'zh_meet_m02': 9, 'zh_meet_m01': 10}",
+      "metrics": {}
+    },
+    {
+      "name": "KB 答案缓存 `联调验收定在周三。` 存在",
+      "status": "PASS",
+      "detail": "matches=1",
+      "metrics": {}
+    },
+    {
+      "name": "缓存 kind 覆盖 opening/closing/advance/time_check/prompt/answer",
+      "status": "PASS",
+      "detail": "{'advance': 4, 'answer': 7, 'opening': 2, 'prompt': 2, 'closing': 2, 'time_check': 2}",
+      "metrics": {}
+    },
+    {
+      "name": "缓存总体积约 17MB（15–20MB）",
+      "status": "PASS",
+      "detail": "total=16.5MB",
+      "metrics": {}
+    },
+    {
+      "name": "抽查缓存音频送 render -> 200 MP4",
+      "status": "PASS",
+      "detail": "clip=10197031eb7be74bc727 render=766ms bytes=207807",
+      "metrics": {}
+    },
+    {
+      "name": "空文本 TTS -> 400（不产生渲染请求）",
+      "status": "PASS",
+      "detail": "status=400 body=b'{\"error\":{\"message\":\"Input text cannot be empty\",\"type\":\"BadRequestError\",\"param\":null,\"code\":400}}'",
+      "metrics": {}
+    },
+    {
+      "name": "未知音色 TTS -> 400",
+      "status": "PASS",
+      "detail": "status=400",
+      "metrics": {}
+    },
+    {
+      "name": "空音频 render -> 4xx/5xx 且快速失败（不挂死）",
+      "status": "WARN",
+      "detail": "status=500 ms=53 body=b'{\"error\": \"ValueError: \\\\u97f3\\\\u9891\\\\u8f6c 16k \\\\u5931\\\\u8d25\\\\uff1a/tmp/tmpmhicfv43'",
+      "metrics": {}
+    },
+    {
+      "name": "边界测试后 render 仍健康",
+      "status": "PASS",
+      "detail": "status=200",
+      "metrics": {}
+    }
+  ]
+}

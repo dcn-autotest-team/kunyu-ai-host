@@ -1,0 +1,276 @@
+{
+  "origin": "https://127.0.0.1:8017",
+  "started_at": "2026-12-07T16:11:29+0000",
+  "page_connect": {
+    "sessionid": "9194531a-3481-4046-8594-9a9a63099d7b",
+    "connState": "connected",
+    "pcState": "connected",
+    "lastVideoFrameAt": 1796659889958,
+    "video": {},
+    "audioTime": 0.025811,
+    "error": null,
+    "starts": 1,
+    "reconnects": []
+  },
+  "start": {
+    "status": 200,
+    "body": {
+      "code": 0,
+      "data": {
+        "running": true,
+        "mode": "loopback",
+        "device": null,
+        "capture": "none",
+        "started_at": 1796659890.0275266,
+        "sessionid": "9194531a-3481-4046-8594-9a9a63099d7b",
+        "meeting_id": "viewer-refresh-repro",
+        "asr_connected": false,
+        "asr_backend": null,
+        "tts_backend": "omnitts",
+        "asr_error": null,
+        "wav_started_at": null,
+        "source_frames": 0,
+        "source_rms": 0,
+        "wav_completed": false,
+        "source_error": null,
+        "error": null,
+        "tts_error": null,
+        "llm_error": null,
+        "render_audio_only": false,
+        "render_error": null,
+        "last_minutes_path": "/tmp/kunyu-e2e/minutes/20261207-161026-953128.md",
+        "agenda_editable": true,
+        "brain": {
+          "sessionid": "9194531a-3481-4046-8594-9a9a63099d7b",
+          "meeting_id": "viewer-refresh-repro",
+          "meeting_key": "20261207-161130-020495-structured",
+          "run_id": "viewer-refresh-repro:1796659890",
+          "state": "discussing",
+          "current": 0,
+          "agenda": [
+            {
+              "title": "进展",
+              "minutes": 1,
+              "status": "active"
+            },
+            {
+              "title": "风险",
+              "minutes": 1,
+              "status": "pending"
+            },
+            {
+              "title": "确认",
+              "minutes": 1,
+              "status": "pending"
+            }
+          ],
+          "transcript": [],
+          "host_log": [],
+          "partial": "",
+          "speaking": false,
+          "started_at": 1796659890.025222,
+          "last_voice_at": 1796659890.0203497,
+          "minutes_path": "",
+          "error": null,
+          "last_citations": [],
+          "unresolved": [],
+          "kb": {
+            "provider": "local",
+            "meeting_id": "viewer-refresh-repro",
+            "ready": false,
+            "building": false,
+            "docs": [],
+            "chunk_count": 0,
+            "brief_ready": false,
+            "error": ""
+          },
+          "event_id": "",
+          "event_title": "",
+          "muted": false,
+          "standby": false,
+          "item_started_at": 1796659890.025222,
+          "item_elapsed_sec": 0,
+          "item_remaining_sec": 60,
+          "next_title": "风险",
+          "next": {
+            "index": 1,
+            "title": "风险",
+            "minutes": 1
+          }
+        }
+      }
+    }
+  },
+  "before_speak": {
+    "running": true,
+    "sessionid": "9194531a-3481-4046-8594-9a9a63099d7b",
+    "brain_sessionid": "9194531a-3481-4046-8594-9a9a63099d7b",
+    "state": "discussing",
+    "speaking": true,
+    "host_log": 1,
+    "transcript": 0,
+    "render_error": null,
+    "tts_error": null,
+    "source_frames": 0
+  },
+  "speak": {
+    "status": 200,
+    "body": {
+      "code": 0
+    }
+  },
+  "before_refresh": {
+    "page": {
+      "sessionid": "9194531a-3481-4046-8594-9a9a63099d7b",
+      "connState": "connected",
+      "pcState": "connected",
+      "lastVideoFrameAt": 1796659896050,
+      "video": {},
+      "audioTime": 6.069862,
+      "error": null,
+      "starts": 1,
+      "reconnects": []
+    },
+    "meeting": {
+      "running": true,
+      "sessionid": "9194531a-3481-4046-8594-9a9a63099d7b",
+      "brain_sessionid": "9194531a-3481-4046-8594-9a9a63099d7b",
+      "state": "discussing",
+      "speaking": true,
+      "host_log": 1,
+      "transcript": 0,
+      "render_error": null,
+      "tts_error": null,
+      "source_frames": 0
+    }
+  },
+  "second_page": {
+    "sessionid": null,
+    "connState": "idle",
+    "pcState": null,
+    "lastVideoFrameAt": 0,
+    "video": {},
+    "audioTime": 0,
+    "error": "已有会议正在使用数字人（同一时间只允许一个页面）。请关闭其他页面或等待会议结束后再连接。",
+    "starts": 1,
+    "reconnects": []
+  },
+  "first_page_during_second": {
+    "sessionid": "9194531a-3481-4046-8594-9a9a63099d7b",
+    "connState": "connected",
+    "pcState": "connected",
+    "lastVideoFrameAt": 1796659900175,
+    "video": {},
+    "audioTime": 10.204539,
+    "error": null,
+    "starts": 1,
+    "reconnects": []
+  },
+  "meeting_during_second": {
+    "running": true,
+    "sessionid": "9194531a-3481-4046-8594-9a9a63099d7b",
+    "brain_sessionid": "9194531a-3481-4046-8594-9a9a63099d7b",
+    "state": "discussing",
+    "speaking": true,
+    "host_log": 1,
+    "transcript": 0,
+    "render_error": null,
+    "tts_error": null,
+    "source_frames": 0
+  },
+  "first_page_after_second": {
+    "sessionid": "9194531a-3481-4046-8594-9a9a63099d7b",
+    "connState": "connected",
+    "pcState": "connected",
+    "lastVideoFrameAt": 1796659901136,
+    "video": {},
+    "audioTime": 11.215686,
+    "error": null,
+    "starts": 1,
+    "reconnects": []
+  },
+  "after_reload_before_start": {
+    "sessionid": null,
+    "connState": "idle",
+    "pcState": null,
+    "lastVideoFrameAt": 0,
+    "video": {},
+    "audioTime": 0,
+    "error": null,
+    "starts": 0,
+    "reconnects": []
+  },
+  "after_refresh_page": {
+    "sessionid": "d3d3e620-7ac7-409d-8c1c-909b3f8b97af",
+    "connState": "connected",
+    "pcState": "connected",
+    "lastVideoFrameAt": 1796659901405,
+    "video": {},
+    "audioTime": 0.05821,
+    "error": null,
+    "starts": 1,
+    "reconnects": []
+  },
+  "after_refresh_seconds": 0.27,
+  "after_refresh_start_error": null,
+  "after_refresh_meeting": {
+    "running": true,
+    "sessionid": "9194531a-3481-4046-8594-9a9a63099d7b",
+    "brain_sessionid": "9194531a-3481-4046-8594-9a9a63099d7b",
+    "state": "discussing",
+    "speaking": false,
+    "host_log": 1,
+    "transcript": 0,
+    "render_error": null,
+    "tts_error": null,
+    "source_frames": 0
+  },
+  "session_kept": false,
+  "brain_kept": true,
+  "speak_after_refresh": {
+    "status": 200,
+    "body": {
+      "code": 0
+    }
+  },
+  "after_speak_status": {
+    "running": true,
+    "sessionid": "9194531a-3481-4046-8594-9a9a63099d7b",
+    "brain_sessionid": "9194531a-3481-4046-8594-9a9a63099d7b",
+    "state": "discussing",
+    "speaking": false,
+    "host_log": 1,
+    "transcript": 0,
+    "render_error": null,
+    "tts_error": null,
+    "source_frames": 0
+  },
+  "after_speak_page": {
+    "sessionid": "d3d3e620-7ac7-409d-8c1c-909b3f8b97af",
+    "connState": "connected",
+    "pcState": "connected",
+    "lastVideoFrameAt": 1796659905444,
+    "video": {},
+    "audioTime": 4.076187,
+    "error": null,
+    "starts": 1,
+    "reconnects": []
+  },
+  "server_markers": {
+    "created": [
+      "2026-12-07 16:11:29,930 - utils.logger - INFO - Creating sessionid=9194531a-3481-4046-8594-9a9a63099d7b, current session num=0",
+      "2026-12-07 16:11:41,378 - utils.logger - INFO - Creating sessionid=d3d3e620-7ac7-409d-8c1c-909b3f8b97af, current session num=0"
+    ],
+    "single_session_closes": [
+      "2026-12-07 16:11:29,925 - utils.logger - INFO - Single-session policy: closing idle session 53678eae-ef4e-4c8c-bc91-902771e45856"
+    ],
+    "render_stops": [
+      "2026-12-07 16:11:29,930 - utils.logger - INFO - [RemoteM150] render loop stop",
+      "2026-12-07 16:11:41,226 - utils.logger - INFO - [RemoteM150] render loop stop"
+    ],
+    "rebinds": [],
+    "rejects": [
+      "2026-12-07 16:11:36,300 - utils.logger - WARNING - Rejecting offer: 已有会议正在使用数字人（同一时间只允许一个页面）。请关闭其他页面或等待会议结束后再连接。"
+    ]
+  }
+}
