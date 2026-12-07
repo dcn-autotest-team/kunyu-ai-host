@@ -110,6 +110,12 @@ class KuntaiASR:
         self.dropped = 0
         self._stop = threading.Event()
         self._ready = threading.Event()
+        # Candidate: stop-safe intake/delivery. A worker final requested
+        # while an HTTP call is still unwinding must not reach the brain
+        # after the runner stopped.
+        self._closing = False
+        self._deliver_lock = threading.RLock()
+        self._stop_grace = float(os.getenv("HOST_ASR_STOP_GRACE", "10") or 10)
         self._lock = threading.Lock()
         self._queue = queue.Queue()
         self._worker = None
@@ -152,10 +158,15 @@ class KuntaiASR:
         logger.info("KunTai 150 ASR connected: %s", ASR_URL)
 
     def send_pcm(self, pcm: bytes):
-        if not self.connected or self._stop.is_set():
+        if not self.connected or self._closing:
             self.dropped += 1
             return
         with self._lock:
+            # Re-check under the same lock close() uses: an already admitted
+            # frame must not enqueue an utterance after the stop sentinel.
+            if self._closing:
+                self.dropped += 1
+                return
             for off in range(0, len(pcm), FRAME_BYTES):
                 frame = pcm[off:off + FRAME_BYTES]
                 if len(frame) < FRAME_BYTES:
@@ -247,6 +258,32 @@ class KuntaiASR:
         data = resp.json()
         return _fix_name((data.get("text") or "").strip())
 
+    def _deliver(self, text: str) -> bool:
+        # No callback after stop: close() settles in-progress callbacks and
+        # any later worker final is dropped instead of reaching the brain.
+        with self._deliver_lock:
+            if self._closing:
+                logger.info("[%s] dropped final after close: %s", self.name, text[:60])
+                return False
+            if self.on_final:
+                try:
+                    self.on_final(text)
+                except Exception:
+                    logger.exception("[%s] on_final failed:", self.name)
+            return True
+
+    def _notify_error(self, message: str):
+        self.error = message
+        with self._deliver_lock:
+            if self._closing:
+                logger.info("[%s] suppressed error after close: %s", self.name, message)
+                return
+            if self.on_error:
+                try:
+                    self.on_error(message)
+                except Exception:
+                    pass
+
     def _run(self):
         while True:
             item = self._queue.get()
@@ -266,21 +303,12 @@ class KuntaiASR:
                         self.name, time.perf_counter() - t0, audio_sec, text,
                     )
                     self._last_text = text
-                    if self.on_final:
-                        try:
-                            self.on_final(text)
-                        except Exception:
-                            logger.exception("[%s] on_final failed:", self.name)
+                    self._deliver(text)
                 else:
                     logger.info("[%s] empty transcript audio=%.1fs", self.name, audio_sec)
             except Exception as e:
-                self.error = str(e)
                 logger.warning("[%s] request failed: %s", self.name, e)
-                if self.on_error:
-                    try:
-                        self.on_error(self.error)
-                    except Exception:
-                        pass
+                self._notify_error(str(e))
             finally:
                 self._queue.task_done()
 
@@ -294,10 +322,18 @@ class KuntaiASR:
 
     def close(self):
         self._stop.set()
-        with self._lock:
-            if self._speech:
-                self._flush_locked()
-        self._queue.put(None)
-        if self._worker:
-            self._worker.join(timeout=5)
+        # Setting _closing under the delivery lock waits out an in-progress
+        # callback, so no callback can start after close() returns.
+        with self._deliver_lock:
+            with self._lock:
+                self._closing = True
+                if self._speech:
+                    self._flush_locked()
+            self._queue.put(None)
+        # Never join the worker from its own callback thread: RuntimeError
+        # would otherwise leave the retired worker alive and reporting a
+        # connected backend while all later PCM is dropped.
+        worker = self._worker
+        if worker is not None and worker is not threading.current_thread():
+            worker.join(timeout=self._stop_grace)
         self.connected = False

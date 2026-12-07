@@ -35,8 +35,8 @@ def latest_minutes_path():
 
 def _asr_class():
     if ASR_BACKEND in ("qwen3", "qwen", "8001"):
-        from host.qwen_asr import QwenASR
-        return QwenASR
+        from host.hybrid_asr import HybridASR
+        return HybridASR
     if ASR_BACKEND in ("kuntai", "150", "sherpa"):
         from host.failover_asr import FailoverASR
         return FailoverASR
@@ -555,6 +555,15 @@ class HostRunner:
             "meeting_id": host.meeting_id if host else None,
             "asr_connected": bool(asr and asr.connected),
             "asr_backend": getattr(asr, "backend", None),
+            # Candidate diagnostics: preferred vs actually-serving backend and
+            # per-utterance Qwen->SenseVoice recovery counters.
+            "asr_effective_backend": getattr(asr, "effective_backend", None)
+            or getattr(asr, "backend", None),
+            "asr_diagnostics": (
+                asr.diagnostics()
+                if asr is not None and callable(getattr(asr, "diagnostics", None))
+                else None
+            ),
             "tts_backend": tts_backend(),
             "asr_error": getattr(asr, "error", None),
             "wav_started_at": getattr(source, "started_at", None) if self.mode == "wav" else None,
