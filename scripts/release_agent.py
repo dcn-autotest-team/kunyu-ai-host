@@ -1299,13 +1299,16 @@ class Agent:
         for sub in sorted(self.gates.out_root.glob("*")):
             if not sub.is_dir():
                 continue
-            for name in (f"{sub.name}.json", f"{sub.name}.GATE.md",
-                         f"{sub.name}.SPEECH-GATE.md"):
-                src = sub / name
-                if src.exists():
-                    dst = dest / name
-                    shutil.copy2(src, dst)
-                    copied.append(dst)
+            for src in sorted(sub.iterdir()):
+                if not src.is_file():
+                    continue
+                if not (src.suffix in (".json", ".md")
+                        or src.name.endswith(".GATE.md")
+                        or src.name.endswith(".SPEECH-GATE.md")):
+                    continue
+                dst = dest / src.name
+                shutil.copy2(src, dst)
+                copied.append(dst)
         return copied
 
     def _rollback_local(self, pre_head: str, previous: str, version: str,
