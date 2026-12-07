@@ -21,4 +21,6 @@ KUTAI / 神州鲲泰 名称、LOGO 与品牌素材归神州鲲泰所有，仅用
 AI 生成内容：本项目输出的数字人画面、语音与文本均为 AI 合成，对外演示须明确标注，
 不得用于冒充真人或未经授权的声音/形象克隆。
 
-前端静态依赖：Bootstrap 5.3 / Bootstrap Icons / jQuery（MIT），已本地化到 web/vendor。
+前端静态依赖：Bootstrap 5.3 / Bootstrap Icons / jQuery / markdown-it 15.0.3（MIT），
+已本地化到 web/vendor。markdown-it 来源与完整性校验值见
+web/vendor/markdown-it/15.0.3/README.md。

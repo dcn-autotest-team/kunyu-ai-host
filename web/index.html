@@ -6,6 +6,7 @@
     <title>鲲语 · AI 会议主持 | 神州鲲泰 FDE</title>
     <link rel="icon" href="/assets/kutai-logo.png">
     <link rel="stylesheet" href="/assets/theme.css">
+    <link rel="stylesheet" href="/assets/stage-sidebar.css?v=20261207m">
     <style>
         /* ════════════════════════════════════════════════════════
            舞台页 · 红白灰 / 共享 token
@@ -156,6 +157,38 @@
         .stage-card {
             overflow: hidden;
         }
+
+        /* ── 屏幕资料侧栏（覆盖在画面安全区，不重排直播构图） ──
+           内容与面板样式见 /assets/stage-sidebar.css；这里只负责
+           “资料打开时字幕在左侧安全区内居中”，视频尺寸保持不变。 */
+        .stage-layout {
+            display: grid; grid-template-columns: minmax(0, 1fr);
+            align-items: start;
+        }
+        #videoFrame.has-sidebar .video-caption {
+            right: calc(min(38%, 400px) + 28px);
+        }
+        #videoFrame.has-sidebar.has-wide-table .video-caption {
+            right: calc(min(48%, 600px) + 28px);
+        }
+        .bigscreen-video-wrap.has-sidebar .bigscreen-caption {
+            left: calc((100% - min(34vw, 560px) - 44px) / 2);
+            right: auto; transform: translateX(-50%);
+            max-width: min(34em, calc(100% - min(34vw, 560px) - 64px));
+        }
+        .bigscreen-video-wrap.has-sidebar.has-wide-table .bigscreen-caption {
+            left: calc((100% - min(44vw, 760px) - 44px) / 2);
+            max-width: min(34em, calc(100% - min(44vw, 760px) - 64px));
+        }
+        @media (max-width: 1400px) {
+            #videoFrame.has-sidebar .video-caption { right: 0; }
+        }
+        @media (max-width: 900px) {
+            .bigscreen-video-wrap.has-sidebar .bigscreen-caption {
+                left: 50%; right: auto; transform: translateX(-50%);
+                max-width: min(34em, 82%);
+            }
+        }
         .card-head {
             display: flex; align-items: center; gap: 10px;
             padding: 11px 16px;
@@ -224,10 +257,15 @@
         #video {
             position: absolute; inset: 0;
             width: 100%; height: 100%; object-fit: contain;
+            object-position: center center;
             background: #050506;
             opacity: 0; transform: scale(1.02);
-            transition: opacity .5s ease, transform .8s cubic-bezier(.22, .61, .36, 1);
+            transition: opacity .5s ease, transform .8s cubic-bezier(.22, .61, .36, 1),
+                        object-position .55s cubic-bezier(.22, .61, .36, 1);
         }
+        /* 资料层打开时，16:9 画面平滑左移，把右侧 pillarbox 让给资料；
+           画面尺寸不变，也不会盖住右上角的品牌字标。 */
+        #videoFrame.has-sidebar #video { object-position: left center; }
         .kt-video-frame.is-live #video { opacity: 1; transform: none; }
 
         /* ── 待机空态：红白灰线稿 + 点阵 + 淡红光晕 ───────────── */
@@ -495,7 +533,7 @@
         .delay-4 { animation-delay: 150ms; }
 
         @media (prefers-reduced-motion: reduce) {
-            .fade-up, #video, .kt-video-status.is-on,
+            .fade-up, #video, #bigscreenVideo, .kt-video-status.is-on,
             .kt-vs-eq i, .kt-vs-bar i, .kt-spin, .monitor-rec.is-rec::before,
             .console-rec.is-rec::before, .stage-btn { animation: none !important; transition: none !important; }
             .caption-drawer, .caption-drawer-backdrop, .rec-toast { transition: none !important; }
@@ -558,8 +596,14 @@
             padding: 6px 12px; background: rgba(255, 255, 255, .04);
         }
         .bigscreen-dot { width: 7px; height: 7px; border-radius: 50%; background: #D7001B; box-shadow: 0 0 0 4px rgba(215, 0, 27, .18); }
+        .bigscreen-main { display: flex; flex: 1; min-height: 0; gap: clamp(14px, 1.6vw, 28px); }
         .bigscreen-video-wrap { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: clamp(10px, 1.8vw, 24px) 0; }
-        #bigscreenVideo { width: 100%; height: 100%; object-fit: contain; background: #000; border-radius: 4px; box-shadow: 0 30px 80px -40px rgba(0, 0, 0, .9); }
+        #bigscreenVideo {
+            width: 100%; height: 100%; object-fit: contain; object-position: center center;
+            background: #000; border-radius: 4px; box-shadow: 0 30px 80px -40px rgba(0, 0, 0, .9);
+            transition: object-position .55s cubic-bezier(.22, .61, .36, 1);
+        }
+        .bigscreen-video-wrap.has-sidebar #bigscreenVideo { object-position: left center; }
         .bigscreen-empty {
             position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
             color: #A1A1AA; font-size: 14px; pointer-events: none;
@@ -764,6 +808,31 @@
                     </div>
                     <div class="sr-only" id="captionAnnounce" aria-live="polite" aria-atomic="true"></div>
                     <div id="recToast" class="rec-toast" role="status" aria-live="polite"></div>
+
+                    <aside class="stage-sidebar" id="stageSidebar" role="region"
+                           aria-label="屏幕资料：表格与图表原文" hidden>
+                        <div class="ss-head">
+                            <div class="ss-head-copy">
+                                <span class="ss-eyebrow">Screen material</span>
+                                <div class="ss-title-row">
+                                    <span class="ss-title">屏幕资料</span>
+                                    <span class="ss-kind" data-ss-kind>资料</span>
+                                </div>
+                            </div>
+                            <div class="ss-head-tools">
+                                <span class="ss-auto" title="自动同步最新资料"
+                                      aria-label="自动同步最新资料"><i aria-hidden="true"></i>自动</span>
+                                <button type="button" class="ss-close" onclick="closeStageSidebar()"
+                                        aria-label="关闭屏幕资料">×</button>
+                            </div>
+                        </div>
+                        <div class="ss-body" data-ss-body tabindex="0" aria-label="屏幕资料内容，可滚动"></div>
+                        <button type="button" class="ss-scroll-hint" data-ss-scroll-hint hidden>
+                            滚动查看完整资料 <span aria-hidden="true">↓</span>
+                        </button>
+                        <div class="ss-cites" data-ss-cites hidden></div>
+                    </aside>
+                    <div class="sr-only" id="sidebarAnnounce" aria-live="polite" aria-atomic="true"></div>
                 </div>
             </div>
 
@@ -887,10 +956,35 @@
         <img src="/assets/kutai-logo-white.png" alt="神州鲲泰 KUTAI">
         <span class="bigscreen-live"><span class="bigscreen-dot"></span>AI 主持中</span>
     </div>
-    <div class="bigscreen-video-wrap">
-        <video id="bigscreenVideo" autoplay playsinline muted></video>
-        <div id="bigscreenEmpty" class="bigscreen-empty" style="display: none;">画面准备中，马上开始</div>
-        <div id="bigscreenCaption" class="bigscreen-caption"></div>
+    <div class="bigscreen-main">
+        <div class="bigscreen-video-wrap">
+            <video id="bigscreenVideo" autoplay playsinline muted></video>
+            <div id="bigscreenEmpty" class="bigscreen-empty" style="display: none;">画面准备中，马上开始</div>
+            <div id="bigscreenCaption" class="bigscreen-caption"></div>
+            <aside class="bigscreen-sidebar" id="bigscreenSidebar" role="region"
+                   aria-label="屏幕资料：表格与图表原文" hidden>
+                <div class="ss-head">
+                    <div class="ss-head-copy">
+                        <span class="ss-eyebrow">Screen material</span>
+                        <div class="ss-title-row">
+                            <span class="ss-title">屏幕资料</span>
+                            <span class="ss-kind" data-ss-kind>资料</span>
+                        </div>
+                    </div>
+                    <div class="ss-head-tools">
+                        <span class="ss-auto" title="自动同步最新资料"
+                              aria-label="自动同步最新资料"><i aria-hidden="true"></i>自动</span>
+                        <button type="button" class="ss-close" onclick="closeStageSidebar()"
+                                aria-label="关闭屏幕资料">×</button>
+                    </div>
+                </div>
+                <div class="ss-body" data-ss-body tabindex="0" aria-label="屏幕资料内容，可滚动"></div>
+                <button type="button" class="ss-scroll-hint" data-ss-scroll-hint hidden>
+                    滚动查看完整资料 <span aria-hidden="true">↓</span>
+                </button>
+                <div class="ss-cites" data-ss-cites hidden></div>
+            </aside>
+        </div>
     </div>
     <div class="bigscreen-bottom">
         <div>
@@ -929,10 +1023,24 @@
 <div class="caption-drawer-backdrop" id="captionBackdrop" onclick="closeCaptionDrawer()"></div>
 
 <script src="/assets/js/caption-text.js?v=20261205"></script>
+<script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
+<script src="/assets/js/stage-sidebar.js?v=20261207m"></script>
 <script>
 
 let pc = null;
 let sessionid = null;
+// 节目会话跨刷新续接：与 host.html 共用同一个 sessionStorage 键。
+const SS_STAGE_SID = 'kunyu_stage_sid_v1';
+let _autoAttachTried = false;
+function storedStageSession() {
+    try { return sessionStorage.getItem(SS_STAGE_SID) || ''; } catch (e) { return ''; }
+}
+function rememberStageSession(sid) {
+    try {
+        if (sid) sessionStorage.setItem(SS_STAGE_SID, sid);
+        else sessionStorage.removeItem(SS_STAGE_SID);
+    } catch (e) { /* 隐私模式 */ }
+}
 // data channel（接收字幕等消息）
 let dc = null;
 
@@ -1299,6 +1407,7 @@ function setVideoEmpty(msg) {
 
 function setSessionId(sid) {
     sessionid = sid;
+    rememberStageSession(sid);
     document.getElementById('sessionIdDisplay').textContent = 'SID: ' + (sid || '-');
     if (window.StageControl) window.StageControl.syncNow();
 }
@@ -1362,38 +1471,6 @@ let everConnected = false;
 let manualDisconnect = false;
 let stallReconnectPending = false;   // 假在线（连接在但画面不再出帧）
 let lastVideoFrameAt = 0;
-
-// 大屏模式会把主 #video 完整盖住（见 .bigscreen-stage），Chrome 对不可见
-// 视频会大量丢帧并停止 requestVideoFrameCallback。因此“最近解码帧”必须
-// 只认当前可见的 video：大屏时用 #bigscreenVideo，普通舞台用 #video。
-function bigscreenStageVisible() {
-    const stage = document.getElementById('bigscreen');
-    return !!stage && !stage.hidden;
-}
-
-function activeStageVideo() {
-    const big = document.getElementById('bigscreenVideo');
-    const main = document.getElementById('video');
-    return bigscreenStageVisible() ? (big || main) : (main || big);
-}
-
-function markVideoFrame(video) {
-    if (!video || typeof video.requestVideoFrameCallback !== 'function') return;
-    if (video.__kunyuFrameHook) return;
-    video.__kunyuFrameHook = true;
-    const onFrame = () => {
-        if (video === activeStageVideo()) lastVideoFrameAt = Date.now();
-        if (typeof video.requestVideoFrameCallback === 'function') {
-            video.requestVideoFrameCallback(onFrame);
-        }
-    };
-    video.requestVideoFrameCallback(onFrame);
-}
-
-function markVideoElements() {
-    markVideoFrame(document.getElementById('video'));
-    markVideoFrame(document.getElementById('bigscreenVideo'));
-}
 let resumedNoticePending = false;
 let noticeTimer = null;
 let recStartedAt = 0;
@@ -1459,6 +1536,9 @@ async function negotiate(myPc, mySeq, myAbort) {
             avatar: document.getElementById('offerAvatar').value || undefined,
             refaudio: document.getElementById('offerRefAudio').value || undefined,
         };
+        // 刷新/切页回来：接回同一路节目，不再重建数字人。
+        const resumeSid = storedStageSession();
+        if (resumeSid) body.resume = resumeSid;
         const res = await fetch('/offer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: myAbort.signal });
         if (stale()) return;
         // 服务端异常时可能回 HTML/纯文本，res.json() 抛 SyntaxError 会掩盖真实状态
@@ -1542,10 +1622,15 @@ function start() {
         if (evt.track.kind === 'video') {
             document.getElementById('video').srcObject = evt.streams[0];
             syncBigscreenVideo();
-            // 记录最近解码帧时间：连接在但长时间无新帧（假在线）时自动重连。
-            // 大屏时只认 #bigscreenVideo 的帧，不能把被遮住的 #video 当在线。
-            lastVideoFrameAt = Date.now();
-            markVideoElements();
+            // 记录最近解码帧时间：连接在但长时间无新帧（假在线）时自动重连
+            const markFrame = () => {
+                lastVideoFrameAt = Date.now();
+                const v = document.getElementById('video');
+                if (v && pc && typeof v.requestVideoFrameCallback === 'function') {
+                    v.requestVideoFrameCallback(markFrame);
+                }
+            };
+            markFrame();
         } else {
             const audioEl = document.getElementById('audio');
             audioEl.srcObject = evt.streams[0];
@@ -1896,7 +1981,253 @@ function captionSpeakerName(data) {
     return (data && data.from === 'user') ? '你' : '鲲语';
 }
 
+// ─── 屏幕资料侧栏：数字人读不出来的表格/框图/代码 ─────────
+// 两路数据：
+//   1) /api/host/status 的 brain.host_log → answer 条目的 text 是主持链路
+//      speech-first 保留的 display 原文；
+//   2) DataChannel 的 _display_text → 仅编导台整段 echo 的原始文本；
+//      主持链路的 TTS 分段不是完整原稿，不能上资料层。
+// 表格/框图只在侧栏完整展示，字幕和 TTS 仍走摘要，互不污染。
+const STAGE_SIDEBAR_POLL_MS = 1500;
+const SIDEBAR_HIDE_MS = 220;
+let _sidebarPollTimer = null;
+let _sidebarHostSig = null;
+let _sidebarMeetingKey = '';
+let _sidebarSig = '';
+let _sidebarSource = '';
+let _sidebarDismissedSig = '';
+let _sidebarFrameTimer = null;
+
+function stageSidebarRoots() {
+    return [
+        document.getElementById('stageSidebar'),
+        document.getElementById('bigscreenSidebar'),
+    ];
+}
+
+function stageSidebarVisible() {
+    return stageSidebarRoots().some((root) => root && !root.hidden);
+}
+
+function sidebarReducedMotion() {
+    return !!(window.matchMedia
+        && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+
+function sidebarFill(root, blocks, kind, citations) {
+    return window.KunyuStageSidebar.renderInto(root, blocks, kind, citations);
+}
+
+function sidebarMaxColumns(blocks) {
+    let cols = 0;
+    (blocks || []).forEach((block) => {
+        if (block && block.type === 'table') {
+            cols = Math.max(cols, (block.header || []).length);
+        }
+    });
+    return cols;
+}
+
+function sidebarSafeAreaClass(on, wide) {
+    const frame = document.getElementById('videoFrame');
+    const bigWrap = document.querySelector('.bigscreen-video-wrap');
+    [frame, bigWrap].forEach((node) => {
+        if (!node) return;
+        node.classList.toggle('has-sidebar', on);
+        node.classList.toggle('has-wide-table', on && !!wide);
+    });
+}
+
+function revealSidebarRoot(root) {
+    if (!root) return;
+    if (root._sidebarHideTimer) {
+        clearTimeout(root._sidebarHideTimer);
+        root._sidebarHideTimer = null;
+    }
+    if (root.hidden) {
+        root.hidden = false;
+        root.classList.remove('is-visible');
+        void root.offsetWidth; // 从隐藏态开始播入场动画
+    }
+    requestAnimationFrame(() => {
+        // 若同一拍内又被收起，不要在本帧把面板重新点亮。
+        if (!root.hidden && !root._sidebarHideTimer) root.classList.add('is-visible');
+    });
+}
+
+function concealSidebarRoot(root, clear) {
+    if (!root) return;
+    if (root._sidebarHideTimer) clearTimeout(root._sidebarHideTimer);
+    root.classList.remove('is-visible');
+    const delay = sidebarReducedMotion() ? 0 : SIDEBAR_HIDE_MS;
+    root._sidebarHideTimer = setTimeout(() => {
+        root.hidden = true;
+        if (clear) {
+            const body = root.querySelector('[data-ss-body]');
+            const cites = root.querySelector('[data-ss-cites]');
+            if (body) body.replaceChildren();
+            if (cites) { cites.replaceChildren(); cites.hidden = true; }
+        }
+        root._sidebarHideTimer = null;
+    }, delay);
+}
+
+function showStageSidebar(payload) {
+    if (!window.KunyuStageSidebar || !payload) return;
+    const text = String(payload.text || '').trim();
+    if (!text) return;
+    const sig = String(payload.sig || '');
+    if (sig && sig === _sidebarDismissedSig) return;
+    // 同一合成单元的 TTS start/end 都带同一份 _display_text：内容没变且
+    // 面板仍可见时保留 DOM 与阅读位置；已收起时允许资料恢复后重新出现。
+    if (sig && sig === _sidebarSig && stageSidebarVisible()) return;
+    const blocks = window.KunyuStageSidebar.parseBlocks(text);
+    if (!blocks.length) return;
+    const kind = window.KunyuStageSidebar.kindLabel(blocks);
+    const wideTable = sidebarMaxColumns(blocks) >= 4;
+    _sidebarSig = sig;
+    _sidebarSource = payload.source || '';
+    let shown = false;
+    stageSidebarRoots().forEach((root) => {
+        if (!root) return;
+        sidebarFill(root, blocks, kind, payload.citations || []);
+        root.classList.toggle('has-wide-table', wideTable);
+        revealSidebarRoot(root);
+        shown = true;
+    });
+    if (!shown) return;
+    const announce = document.getElementById('sidebarAnnounce');
+    if (announce) announce.textContent = '屏幕资料已更新：' + kind;
+    if (_sidebarFrameTimer) {
+        clearTimeout(_sidebarFrameTimer);
+        _sidebarFrameTimer = null;
+    }
+    sidebarSafeAreaClass(true, wideTable);
+    const sheetMode = !!(window.matchMedia
+        && window.matchMedia('(max-width: 1400px)').matches);
+    document.body.classList.toggle('sidebar-sheet-open', sheetMode);
+    if (sheetMode) {
+        const stageCard = document.querySelector('.stage-card');
+        if (stageCard) stageCard.classList.add('stage-card-static');
+    }
+    const layout = document.querySelector('.stage-layout');
+    if (layout) layout.classList.add('has-sidebar');
+}
+
+function hideStageSidebar(clear) {
+    stageSidebarRoots().forEach((root) => concealSidebarRoot(root, clear));
+    if (_sidebarFrameTimer) clearTimeout(_sidebarFrameTimer);
+    const delay = sidebarReducedMotion() ? 0 : SIDEBAR_HIDE_MS;
+    _sidebarFrameTimer = setTimeout(() => {
+        sidebarSafeAreaClass(false, false);
+        document.body.classList.remove('sidebar-sheet-open');
+        const layout = document.querySelector('.stage-layout');
+        if (layout) layout.classList.remove('has-sidebar');
+        _sidebarFrameTimer = null;
+    }, delay);
+    if (clear) _sidebarSig = '';
+}
+
+function closeStageSidebar() {
+    // 记住用户关掉的是哪一条；同一句的 start/end 重复事件不再弹回。
+    _sidebarDismissedSig = _sidebarSig;
+    hideStageSidebar(false);
+}
+
+async function pollStageSidebar() {
+    if (document.hidden || !window.KunyuStageSidebar) return;
+    let body = null;
+    try {
+        const resp = await fetch('/api/host/status', { cache: 'no-store' });
+        if (!resp.ok) return;
+        body = await resp.json();
+    } catch (e) {
+        return; // 状态接口不可达时保留当前侧栏，下一次再试
+    }
+    const data = body && body.data;
+    if (!data) return;
+    const brain = data.brain;
+    // 会议进行中打开/刷新舞台页：自动接回画面（同标签页刷新会续接同一节目，
+    // 新标签页则作为观众加入，不重复渲染）。
+    if (!_autoAttachTried && !pc && !connectAbort && !manualDisconnect
+            && brain && (brain.state === 'discussing' || brain.state === 'closing')) {
+        _autoAttachTried = true;
+        start._auto = true;
+        try { start(); } finally { start._auto = false; }
+    }
+    if (!brain) {
+        _sidebarHostSig = null;
+        _sidebarMeetingKey = '';
+        // 没有会议状态时，host 轮询和编导台 DataChannel 推来的资料都要收起，
+        // 否则会议结束后上一次表格会留在直播画面上。
+        if (_sidebarSource) {
+            _sidebarSource = '';
+            hideStageSidebar(false);
+        }
+        return;
+    }
+    const meetingKey = String(brain.meeting_key || brain.meeting_id || '');
+    if (meetingKey && meetingKey !== _sidebarMeetingKey) {
+        const meetingChanged = !!_sidebarMeetingKey;
+        _sidebarMeetingKey = meetingKey;
+        _sidebarHostSig = null;
+        _sidebarDismissedSig = '';
+        // 新会议开始时，上一场由编导台直接推来的资料不能继续留在画面上。
+        if (meetingChanged && _sidebarSource === 'channel') {
+            _sidebarSource = '';
+            hideStageSidebar(false);
+        }
+    }
+    if (brain.state === 'closed') {
+        if (_sidebarSource) {
+            _sidebarSource = '';
+            hideStageSidebar(false);
+        }
+        return;
+    }
+    const pick = window.KunyuStageSidebar.pickLatestAnswer(brain.host_log || []);
+    const sig = pick ? ('host|' + pick.sig) : 'host|none';
+    if (sig === _sidebarHostSig && stageSidebarVisible()) return;
+    _sidebarHostSig = sig;
+    if (pick && pick.structured) {
+        showStageSidebar({
+            text: pick.text,
+            citations: pick.entry.citations || [],
+            source: 'host',
+            sig: sig,
+        });
+    } else if (_sidebarSource === 'host') {
+        _sidebarSource = '';
+        hideStageSidebar(false);
+    }
+}
+
+function stageSidebarFromChannel(data) {
+    if (!window.KunyuStageSidebar || !data || typeof data !== 'object') return;
+    // 主持链路的 _display_text 是“念出来的 TTS 分段”，不是完整 display 原稿，
+    // 不能当屏幕资料。只有编导台整段 echo 才可用：服务端新标记是
+    // _display_full；旧版 show 路由没有该标记，但 echo/chat 都带 kind=manual。
+    if (!data._display_full && data.kind !== 'manual') return;
+    const display = data._display_text;
+    if (!display || !window.KunyuStageSidebar.isStructured(display)) return;
+    // 远程渲染事件带 _remote_speech_id：同一段播报的重复事件复用签名，
+    // 新播报（即使文字相同）仍然会刷新侧栏。
+    const sig = 'channel|' + String(data._remote_speech_id
+        || data._trace_id || data.trace_id || '') + '|' + String(display);
+    showStageSidebar({ text: display, citations: [], source: 'channel', sig: sig });
+}
+
+function startStageSidebarPolling() {
+    if (_sidebarPollTimer) return;
+    pollStageSidebar();
+    _sidebarPollTimer = setInterval(pollStageSidebar, STAGE_SIDEBAR_POLL_MS);
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) pollStageSidebar();
+    });
+}
+
 function displaySubtitle(data) {
+    try { stageSidebarFromChannel(data); } catch (e) { /* 侧栏失败不影响字幕 */ }
     if (!data || !data.text) return;
     const fromUser = !!(data.from === 'user' || data.source === 'user' || data.speaker === 'user');
     const speaker = captionSpeakerName(data);
@@ -2416,7 +2747,6 @@ function syncBigscreenVideo() {
     if (main && main.srcObject) {
         bs.srcObject = main.srcObject;
         bs.play().catch(() => {});
-        markVideoFrame(bs);
         if (empty) empty.style.display = 'none';
     } else {
         bs.srcObject = null;
@@ -2451,10 +2781,14 @@ async function enterBigScreen() {
     if (!stage) return;
     stage.hidden = false;
     document.body.classList.add('bigscreen-on');
+    // 资料已在窗口模式就位时，进入大屏重播一次入场动画，避免“突然出现”。
+    const bigSide = document.getElementById('bigscreenSidebar');
+    if (bigSide && !bigSide.hidden) {
+        bigSide.classList.remove('is-visible');
+        void bigSide.offsetWidth;
+        requestAnimationFrame(() => bigSide.classList.add('is-visible'));
+    }
     syncBigscreenVideo();
-    // 切换可见元素时给看门狗一个宽限期，避免刚切大屏/退出大屏就误判卡死。
-    lastVideoFrameAt = Date.now();
-    markVideoElements();
     _updateBigscreenClock();
     if (!_bigscreenTimer) _bigscreenTimer = setInterval(_updateBigscreenClock, 1000);
     // 进入大屏立即重绘当前句：大屏排版与窗口字幕不同，且大屏字幕 8s 隐藏后
@@ -2481,10 +2815,6 @@ function exitBigScreen() {
     const stage = document.getElementById('bigscreen');
     if (stage) stage.hidden = true;
     document.body.classList.remove('bigscreen-on');
-    lastVideoFrameAt = Date.now();
-    markVideoElements();
-    const main = document.getElementById('video');
-    if (main && main.play) main.play().catch(() => {});
     if (_bigscreenTimer) { clearInterval(_bigscreenTimer); _bigscreenTimer = null; }
     if (window.StageControl) window.StageControl.syncNow();
 }
@@ -2497,6 +2827,19 @@ document.addEventListener('keydown', (e) => {
     const stage = document.getElementById('bigscreen');
     if (e.key === 'Escape' && stage && !stage.hidden) exitBigScreen();
 });
+// 常态舞台：Esc 关闭资料层；大屏/字幕抽屉打开时交给它们优先处理。
+// 用 capture 先于已有 Escape 处理器判断，避免一次 Esc 同时关掉抽屉和资料层。
+document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const big = document.getElementById('bigscreen');
+    if (big && !big.hidden) return;
+    const drawer = document.getElementById('captionDrawer');
+    if (drawer && drawer.classList.contains('open')) return;
+    const settings = document.getElementById('captionSettings');
+    if (settings && !settings.hidden) return;
+    const side = document.getElementById('stageSidebar');
+    if (side && !side.hidden) closeStageSidebar();
+}, true);
 // 客屏待机是编导台远程控制的；控制通道断掉时，现场可用 Esc 兜底退出，
 // 不允许一块“请稍候”把大会画面永久盖住。
 document.addEventListener('keydown', (e) => {
@@ -2547,15 +2890,6 @@ document.querySelectorAll('#manageDropdown a').forEach((link) => {
 
 tickMonitorClock();
 setInterval(tickMonitorClock, 30000);
-// 页面从后台切回来时先给一个宽限期；后台期间 rVFC 被浏览器暂停，
-// 不能把这段“不可见”误判成媒体断流。
-document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) {
-        lastVideoFrameAt = Date.now();
-        markVideoElements();
-    }
-});
-
 // 假在线看门狗：显示“直播中”但 10 秒没有新解码帧 → 自动重连
 setInterval(() => {
     if (document.hidden || manualDisconnect) return;
@@ -2569,6 +2903,7 @@ initCaptionUi();
 loadAvatarOptions();
 loadVoiceOptions();
 loadActionChoreo();
+startStageSidebarPolling();
 (function bindConsoleMeta() {
     const av = document.getElementById('offerAvatar');
     const voice = document.getElementById('offerRefAudio');
@@ -2620,7 +2955,7 @@ loadActionChoreo();
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261206';
+    var show = '/assets/js/show-agent.js?v=20261207';
     if (forced === '0') return load(legacy);
     if (forced === '1') return load(show);
     // 自动探测：Show Control Plane 已部署就切 v1，否则保持 v0。
