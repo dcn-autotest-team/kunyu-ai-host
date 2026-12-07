@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>编导台动效方案 Demo · 鲲语</title>
+    <link rel="icon" href="/assets/kutai-logo.png">
+    <script src="/assets/theme.js"></script>
+    <link rel="stylesheet" href="/assets/theme.css">
+    <link rel="stylesheet" href="/assets/console.css?v=20261207-ui2">
+    <link rel="stylesheet" href="/assets/motion-demo.css?v=20261207-motion1">
+</head>
+<body class="console motion-demo" data-motion="A" data-stage="online" data-on-air="true" data-recording="false" data-control="own" data-transition="armed" data-meeting="idle">
+<svg class="icon-sprite" aria-hidden="true" focusable="false" width="0" height="0">
+    <defs>
+        <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+        <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+        <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+        <symbol id="i-live" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M4.93 19.07a10 10 0 0 1 0-14.14"/></symbol>
+        <symbol id="i-hold" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9v6"/><path d="M15 9v6"/></symbol>
+        <symbol id="i-question" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 1.5-2.5 2-2.5 3.5"/><path d="M12 16h.01"/></symbol>
+        <symbol id="i-id" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M15 9h4"/><path d="M15 13h4"/><path d="M7 16.5h4"/></symbol>
+        <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+        <symbol id="i-blackout" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1"/></symbol>
+        <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+        <symbol id="i-captions" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 11h4"/><path d="M13 11h4"/><path d="M7 15h3"/><path d="M12 15h5"/></symbol>
+        <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></symbol>
+        <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+        <symbol id="i-avatar" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="12" cy="10" r="3"/><path d="M6.5 19a6 6 0 0 1 11 0"/></symbol>
+        <symbol id="i-audio" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></symbol>
+        <symbol id="i-screen" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></symbol>
+        <symbol id="i-record" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/></symbol>
+        <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v4"/><path d="M12 16h.01"/></symbol>
+        <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 19v3"/></symbol>
+        <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
+        <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+        <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2 12h2"/><path d="M6 8v8"/><path d="M10 5v14"/><path d="M14 9v6"/><path d="M18 7v10"/><path d="M22 12h-2"/></symbol>
+        <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></symbol>
+        <symbol id="i-eraser" viewBox="0 0 24 24"><path d="m7 21-4-4 10-10 8 8-7 7H7z"/><path d="m14 6 4-4 8 8-4 4"/></symbol>
+        <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></symbol>
+        <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></symbol>
+    </defs>
+</svg>
+
+<header class="demo-bar">
+    <div class="demo-bar-inner">
+        <div class="demo-brand">
+            <img class="brand-logo brand-logo--dark" src="/assets/kutai-logo-white.png" alt="神州鲲泰 KUTAI" data-logo-fixed>
+            <img class="brand-logo brand-logo--light" src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI" data-logo-fixed>
+            <div class="demo-brand-copy">
+                <span class="demo-kicker">Motion Lab · 2026-12-07</span>
+                <strong>鲲语编导台 · 动效方案</strong>
+                <small>不改主题 / 不改配色 / 只比较节奏与反馈</small>
+            </div>
+        </div>
+        <div class="demo-variants" role="group" aria-label="动效方案">
+            <button class="demo-variant" type="button" data-motion-pick="A" aria-pressed="true"><b>A</b><span>播出克制</span><small>180–220ms</small></button>
+            <button class="demo-variant" type="button" data-motion-pick="B" aria-pressed="false"><b>B</b><span>导播呼吸</span><small>220–260ms</small></button>
+            <button class="demo-variant" type="button" data-motion-pick="C" aria-pressed="false"><b>C</b><span>硬件即时</span><small>100–140ms</small></button>
+        </div>
+        <div class="demo-status">
+            <span class="signal top-chip" data-tone="ok" id="demoStage"><span>舞台在线</span></span>
+            <button class="signal signal-button" type="button" data-tone="ok">预检 <span>GO</span></button>
+            <time class="clock" id="demoClock" aria-label="本机时间">--:--:--</time>
+        </div>
+        <div class="demo-actions">
+            <button class="btn primary" type="button" id="demoPlay">播放演示</button>
+            <button class="btn" type="button" id="demoReplay">重播入场</button>
+            <span class="kt-header-actions"></span>
+        </div>
+    </div>
+    <p class="demo-caption" id="demoCaption">A · 播出克制：180–220ms，快出慢收；只在 opacity/transform 上动，适合长时间盯屏。</p>
+    <p class="demo-hint">操作：点场景 tile 选择 PVW → 点 TAKE；点标签看指示条；点右侧通道/录制看状态反馈。A/B/C 可随时切换。</p>
+</header>
+
+<main class="shell demo-shell">
+    <section class="control-bar" aria-label="播控状态">
+        <div class="control-info">
+            <span class="control-emblem" aria-hidden="true"><svg class="icon"><use href="#i-lock"></use></svg></span>
+            <div class="control-state">
+                <span class="control-kicker">播控权限</span>
+                <strong class="signal control-signal" data-tone="ok"><span>本机控制中</span></strong>
+                <span class="control-note">控制权自动续约 · Demo</span>
+            </div>
+        </div>
+        <div class="control-runtime">
+            <div class="runtime-item runtime-program"><span class="runtime-label">节目</span><span class="runtime-value" id="demoRuntimeProgram">数字人直播</span></div>
+            <div class="runtime-item runtime-preview"><span class="runtime-label">待播</span><span class="runtime-value" id="demoRuntimePreview">品牌待机</span></div>
+            <div class="runtime-item runtime-state"><span class="runtime-label">会议</span><strong class="signal" data-tone="muted">未运行</strong></div>
+        </div>
+        <div class="control-actions">
+            <span class="operator">编导 · DEMO</span>
+            <button class="btn" type="button" id="demoRelease">交还控制</button>
+        </div>
+    </section>
+
+    <div class="desk">
+        <div class="switching">
+            <div class="buses monitor-wall" aria-label="节目与待播监视器">
+                <section class="bus program-bus" aria-labelledby="demoProgramHeading">
+                    <header class="panel-head">
+                        <span class="tally">PGM</span>
+                        <h2 id="demoProgramHeading">节目输出</h2>
+                        <span class="signal bus-state" id="demoProgramSync" data-tone="ok">舞台已应用</span>
+                    </header>
+                    <div class="viewport" id="demoPgmViewport" data-scene="avatar_live" data-media="image">
+                        <img class="signal-frame" id="demoPgmImg" src="/assets/a36_action_ref.jpg" alt="数字人节目画面">
+                        <div class="scene-card" id="demoPgmCard">
+                            <img class="scene-brand" src="/assets/kutai-logo-white.png" alt="神州鲲泰">
+                            <strong class="scene-title" id="demoPgmTitle"></strong>
+                            <span class="scene-text" id="demoPgmText"></span>
+                        </div>
+                        <span class="monitor-state" aria-hidden="true"><span class="monitor-on">On Air</span><span class="monitor-off">Standby</span></span>
+                        <span class="rec-flag" aria-hidden="true"><i></i>REC</span>
+                    </div>
+                    <footer class="bus-footer">
+                        <div class="bus-description"><strong id="demoProgramScene">数字人直播</strong><small id="demoProgramSince">切换于 14:20:00</small></div>
+                        <label class="check monitor-switch"><input type="checkbox" id="demoMonitorToggle">节目监听</label>
+                    </footer>
+                </section>
+
+                <section class="bus preview-bus" aria-labelledby="demoPreviewHeading">
+                    <header class="panel-head">
+                        <span class="tally">PVW</span>
+                        <h2 id="demoPreviewHeading">待播预览</h2>
+                        <span class="signal bus-state" id="demoPreviewStatus" data-tone="ok">已确认</span>
+                    </header>
+                    <div class="viewport" id="demoPvwViewport" data-scene="holding" data-media="card">
+                        <img class="signal-frame" id="demoPvwImg" src="/assets/a36_action_ref.jpg" alt="数字人预览画面">
+                        <div class="scene-card" id="demoPvwCard">
+                            <img class="scene-brand" src="/assets/kutai-logo-white.png" alt="神州鲲泰">
+                            <strong class="scene-title" id="demoPvwTitle">大会即将开始</strong>
+                            <span class="scene-text" id="demoPvwText">请各位来宾稍候，会议即将开始</span>
+                        </div>
+                        <span class="monitor-state monitor-state--pvw" aria-hidden="true"><span class="monitor-preview">Preview</span></span>
+                    </div>
+                    <footer class="bus-footer">
+                        <div class="bus-description"><strong id="demoPreviewScene">品牌待机</strong><small id="demoPreviewSummary">大会即将开始 · 请各位来宾稍候</small></div>
+                        <span class="detail preview-caption">预览示意</span>
+                    </footer>
+                </section>
+            </div>
+
+            <section class="panel cues" aria-labelledby="demoCueHeading">
+                <header class="panel-head">
+                    <h2 id="demoCueHeading">场景选择</h2>
+                    <span class="detail" id="demoDirty">预览已确认</span>
+                </header>
+                <div class="cue-body">
+                    <div class="source-grid" role="group" aria-label="待播场景">
+                        <button class="source" type="button" data-scene="avatar_live" aria-pressed="false"><span class="source-icon" aria-hidden="true"><svg class="icon"><use href="#i-live"></use></svg></span><span class="source-label">数字人直播</span><span class="source-badges"><span class="badge-pvw" aria-label="待播预览">PVW</span><span class="badge-pgm" aria-label="当前节目">PGM</span></span></button>
+                        <button class="source" type="button" data-scene="holding" aria-pressed="true"><span class="source-icon" aria-hidden="true"><svg class="icon"><use href="#i-hold"></use></svg></span><span class="source-label">品牌待机</span><span class="source-badges"><span class="badge-pvw" aria-label="待播预览">PVW</span><span class="badge-pgm" aria-label="当前节目">PGM</span></span></button>
+                        <button class="source" type="button" data-scene="qa_card" aria-pressed="false"><span class="source-icon" aria-hidden="true"><svg class="icon"><use href="#i-question"></use></svg></span><span class="source-label">观众问题卡</span><span class="source-badges"><span class="badge-pvw" aria-label="待播预览">PVW</span><span class="badge-pgm" aria-label="当前节目">PGM</span></span></button>
+                        <button class="source" type="button" data-scene="lower_third" aria-pressed="false"><span class="source-icon" aria-hidden="true"><svg class="icon"><use href="#i-id"></use></svg></span><span class="source-label">嘉宾名牌</span><span class="source-badges"><span class="badge-pvw" aria-label="待播预览">PVW</span><span class="badge-pgm" aria-label="当前节目">PGM</span></span></button>
+                        <button class="source" type="button" data-scene="emergency_line" aria-pressed="false"><span class="source-icon" aria-hidden="true"><svg class="icon"><use href="#i-alert"></use></svg></span><span class="source-label">应急提示</span><span class="source-badges"><span class="badge-pvw" aria-label="待播预览">PVW</span><span class="badge-pgm" aria-label="当前节目">PGM</span></span></button>
+                        <button class="source" type="button" data-scene="blackout" aria-pressed="false"><span class="source-icon" aria-hidden="true"><svg class="icon"><use href="#i-blackout"></use></svg></span><span class="source-label">黑场</span><span class="source-badges"><span class="badge-pvw" aria-label="待播预览">PVW</span><span class="badge-pgm" aria-label="当前节目">PGM</span></span></button>
+                    </div>
+                </div>
+            </section>
+
+            <section class="panel cut-bar" aria-label="节目切换">
+                <div class="cut-status">
+                    <strong id="demoCommand" role="status">待切入节目 · 品牌待机</strong>
+                    <span class="detail" id="demoHint">预览已确认，可以 TAKE</span>
+                </div>
+                <div class="cut-actions">
+                    <button class="btn rollback-button" id="demoRollback" type="button"><svg class="icon" aria-hidden="true"><use href="#i-undo"></use></svg>回切画面</button>
+                    <button class="btn take-button" id="demoTake" type="button" aria-keyshortcuts="Shift+Enter">
+                        <span class="take-lamp" aria-hidden="true"></span><strong>TAKE</strong><span class="take-label">切到节目</span><kbd aria-hidden="true">⇧ ↵</kbd>
+                    </button>
+                </div>
+            </section>
+
+            <section class="panel activity" id="demoActivity" aria-label="现场信息">
+                <input class="tab-radio" type="radio" name="demo-tab" id="tabCaptions" checked>
+                <input class="tab-radio" type="radio" name="demo-tab" id="tabPreflight">
+                <input class="tab-radio" type="radio" name="demo-tab" id="tabAudit">
+                <input class="tab-radio" type="radio" name="demo-tab" id="tabMeeting">
+                <div class="tab-strip">
+                    <label class="tab" for="tabCaptions"><svg class="icon" aria-hidden="true"><use href="#i-captions"></use></svg>现场字幕 <span class="detail">3 条</span></label>
+                    <label class="tab" for="tabPreflight"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg>上线预检</label>
+                    <label class="tab" for="tabAudit"><svg class="icon" aria-hidden="true"><use href="#i-list"></use></svg>命令记录</label>
+                    <label class="tab" for="tabMeeting"><svg class="icon" aria-hidden="true"><use href="#i-users"></use></svg>会议</label>
+                    <span class="tab-indicator" id="demoTabIndicator" aria-hidden="true"></span>
+                </div>
+                <div class="tab-panels">
+                    <div class="tab-panel panel-captions">
+                        <div class="feed">
+                            <div class="cap-item"><div class="cap-meta"><span class="cap-speaker">鲲语</span><span>14:20:01</span></div><p class="cap-text">各位来宾，大家好。欢迎来到今天的会议现场。</p></div>
+                            <div class="cap-item"><div class="cap-meta"><span class="cap-speaker is-user">你</span><span>14:20:12</span></div><p class="cap-text">今天主要讨论数字人主持在会议场景里的落地。</p></div>
+                            <div class="cap-item"><div class="cap-meta"><span class="cap-speaker">鲲语</span><span>14:20:25</span></div><p class="cap-text">我会先介绍整体流程，然后请嘉宾提问。</p></div>
+                        </div>
+                    </div>
+                    <div class="tab-panel panel-preflight">
+                        <div class="preflight-head"><b class="preflight-status is-go" id="demoPreflightStatus">GO</b><span class="detail">全部关键项通过</span></div>
+                        <div class="check-list">
+                            <div class="check-row is-ok"><span class="check-dot"></span><div class="check-main"><div class="check-label">舞台画面</div><div class="check-detail">数字人回传正常</div></div><span class="check-critical">关键项</span></div>
+                            <div class="check-row is-ok"><span class="check-dot"></span><div class="check-main"><div class="check-label">声音与字幕</div><div class="check-detail">TTS 与字幕已就绪</div></div><span class="check-critical">关键项</span></div>
+                            <div class="check-row is-warn"><span class="check-dot"></span><div class="check-main"><div class="check-label">网络抖动</div><div class="check-detail">最近 5 分钟有 1 次重连</div></div><span class="check-critical optional">提示</span></div>
+                        </div>
+                    </div>
+                    <div class="tab-panel panel-audit">
+                        <div class="audit-summary detail"><span>最近 3 条 · 1.5 秒刷新</span><span>p95 3ms</span></div>
+                        <div class="audit-wrap"><table class="audit-table"><thead><tr><th>时间</th><th>编导</th><th>操作</th><th>版本</th><th>结果</th><th>降级</th><th>耗时</th></tr></thead><tbody>
+                            <tr><td class="mono">14:19:12</td><td>编导 · DEMO</td><td>接管播控</td><td class="mono">r89</td><td><span class="audit-result ok">ok</span></td><td>—</td><td class="mono">2ms</td></tr>
+                            <tr><td class="mono">14:19:42</td><td>编导 · DEMO</td><td>应用到预览</td><td class="mono">r90</td><td><span class="audit-result ok">ok</span></td><td>—</td><td class="mono">3ms</td></tr>
+                            <tr><td class="mono">14:20:00</td><td>编导 · DEMO</td><td>切到节目</td><td class="mono">r91</td><td><span class="audit-result ok">ok</span></td><td>—</td><td class="mono">4ms</td></tr>
+                        </tbody></table></div>
+                    </div>
+                    <div class="tab-panel panel-meeting">
+                        <dl class="meeting-grid"><div><dt>状态</dt><dd>讨论中</dd></div><div><dt>当前议程</dt><dd>数字人主持流程</dd></div><div><dt>剩余</dt><dd>18:42</dd></div></dl>
+                        <p class="detail">Demo 数据；真实页面从 /api/host/status 获取。</p>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <aside class="operations" aria-label="现场操作">
+            <section class="panel channel-panel" aria-labelledby="demoStageHeading">
+                <header class="panel-head"><h2 id="demoStageHeading">现场控制</h2><span class="detail">演示模式</span></header>
+                <div class="channel-list">
+                    <div class="channel"><span class="channel-icon" aria-hidden="true"><svg class="icon"><use href="#i-avatar"></use></svg></span><div><strong>数字人画面</strong><span class="signal" data-tone="ok" id="demoAvatarState">已连接 · 待机</span></div><button class="btn channel-action" type="button" id="demoAvatarToggle">断开画面</button></div>
+                    <div class="channel"><span class="channel-icon" aria-hidden="true"><svg class="icon"><use href="#i-audio"></use></svg></span><div><strong>现场声音</strong><span class="signal" data-tone="ok" id="demoAudioState">有声</span></div><button class="btn channel-action" type="button" id="demoAudioToggle">静音</button></div>
+                    <div class="channel"><span class="channel-icon" aria-hidden="true"><svg class="icon"><use href="#i-captions"></use></svg></span><div><strong>现场字幕</strong><span class="signal" data-tone="ok" id="demoCaptionsState">显示中</span></div><button class="btn channel-action" type="button" id="demoCaptionsToggle">隐藏字幕</button></div>
+                    <div class="channel"><span class="channel-icon" aria-hidden="true"><svg class="icon"><use href="#i-record"></use></svg></span><div><strong>录制</strong><span class="signal" data-tone="muted" id="demoRecState">未录制</span></div><button class="btn channel-action" type="button" id="demoRecToggle">开始录制</button></div>
+                </div>
+                <details class="utility">
+                    <summary>维护与录像</summary>
+                    <div class="utility-actions"><button class="btn" type="button">重连画面</button><button class="btn" type="button">清空字幕</button><button class="btn" type="button">下载录像</button></div>
+                    <p class="detail">Demo 模式不连接真实舞台。</p>
+                </details>
+            </section>
+
+            <section class="panel safety-panel" aria-labelledby="demoSafetyHeading">
+                <header class="panel-head"><h2 id="demoSafetyHeading">安全控制</h2><span class="signal" id="demoSafetyState" data-tone="warn" hidden>安全画面</span></header>
+                <div class="safety-note"><svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg>紧急操作需二次确认，节目与声音会同步切换</div>
+                <div class="safety-actions">
+                    <button class="btn panic-button" id="demoPanic" type="button" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>紧急遮断</button>
+                    <button class="btn recover-button" id="demoRecover" type="button" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-live"></use></svg>恢复直播</button>
+                </div>
+            </section>
+
+            <section class="panel speech" aria-labelledby="demoSpeechHeading">
+                <header class="panel-head"><h2 id="demoSpeechHeading">数字人播报</h2></header>
+                <div class="speech-body">
+                    <textarea id="demoSayText" rows="2" aria-label="播报内容">请用三句话介绍你自己</textarea>
+                    <div class="speech-options">
+                        <select aria-label="播报方式"><option>照读文本</option><option>智能回答</option></select>
+                        <label class="check"><input type="checkbox">先打断当前句</label>
+                    </div>
+                    <div class="speech-actions">
+                        <button class="btn primary" type="button" id="demoSay"><svg class="icon" aria-hidden="true"><use href="#i-send"></use></svg>发送播报</button>
+                        <button class="btn" type="button" id="demoStop"><svg class="icon" aria-hidden="true"><use href="#i-stop"></use></svg>打断播报</button>
+                    </div>
+                    <details class="utility">
+                        <summary>快捷话术与音频</summary>
+                        <div class="presets"><button class="btn quiet" type="button">请用三句话介绍你自己</button><button class="btn quiet" type="button">介绍一下神州鲲泰</button></div>
+                    </details>
+                </div>
+            </section>
+        </aside>
+    </div>
+
+    <footer class="console-foot">
+        <span class="foot-brand">KUNYU MOTION LAB</span>
+        <span>同一神州鲲泰主题 · 仅用于动效选型</span>
+        <span class="foot-hint"><kbd>⇧</kbd><kbd>↵</kbd> TAKE</span>
+        <span class="foot-version">DEMO</span>
+    </footer>
+</main>
+
+<dialog class="desk-dialog" id="demoDialog" aria-labelledby="demoDialogTitle" aria-describedby="demoDialogText">
+    <form method="dialog">
+        <header class="dialog-head"><h2 id="demoDialogTitle">紧急遮断</h2></header>
+        <div class="dialog-body"><p id="demoDialogText">会把节目切到安全待机、静音现场声音并隐藏字幕。</p></div>
+        <footer class="dialog-actions">
+            <button class="btn" value="cancel" autofocus>取消</button>
+            <button class="btn primary" value="confirm">确认</button>
+        </footer>
+    </form>
+</dialog>
+
+<div class="toast" id="demoToast" role="status" aria-live="polite"></div>
+
+<script src="/assets/js/motion-demo.js?v=20261207-motion1"></script>
+</body>
+</html>

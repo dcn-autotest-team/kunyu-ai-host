@@ -1,0 +1,277 @@
+/* ============================================================
+ * 动效选型 Demo —— A/B/C 三套节奏，仅覆盖动效变量与 Demo 外壳
+ * 主题、颜色、组件外观全部沿用 console.css / theme.css
+ * ============================================================ */
+
+/* ---------- Demo 顶栏（替代真实 console 的 topbar） ---------- */
+.demo-bar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: var(--c-header);
+    border-bottom: 1px solid var(--c-line);
+    backdrop-filter: blur(18px) saturate(1.2);
+    -webkit-backdrop-filter: blur(18px) saturate(1.2);
+    animation: ui-slide-down .4s var(--c-ease) both;
+}
+.demo-bar-inner {
+    width: min(100%, var(--c-max));
+    margin-inline: auto;
+    padding: 9px clamp(14px, 2vw, 30px);
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+.demo-brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.demo-brand-copy { display: grid; gap: 1px; min-width: 0; }
+.demo-kicker {
+    font: 700 9px var(--c-mono);
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: var(--c-text-4);
+}
+.demo-brand-copy strong { font-size: 16px; font-weight: 720; white-space: nowrap; }
+.demo-brand-copy small { font-size: 11px; color: var(--c-text-3); white-space: nowrap; }
+
+.demo-variants {
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid var(--c-line);
+    border-radius: 10px;
+    background: var(--c-surface-2);
+}
+.demo-variant {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 7px;
+    align-items: center;
+    padding: 5px 10px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--c-text-3);
+    text-align: left;
+    cursor: pointer;
+    transition: background-color .16s ease, border-color .16s ease, color .16s ease, transform .12s var(--c-ease);
+}
+.demo-variant:active { transform: scale(.98); }
+.demo-variant b { grid-row: 1 / 3; align-self: center; font: 700 13px var(--c-mono); color: var(--c-text-4); }
+.demo-variant span { font-size: 12px; font-weight: 650; color: var(--c-text-2); }
+.demo-variant small { font-size: 9.5px; color: var(--c-text-4); }
+.demo-variant:hover { border-color: var(--c-line-strong); background: var(--c-hover); }
+.demo-variant[aria-pressed="true"] {
+    border-color: var(--c-line-strong);
+    background: var(--c-surface-solid);
+    box-shadow: 0 6px 16px -12px #000;
+}
+.demo-variant[aria-pressed="true"] b { color: var(--c-pgm); }
+.demo-variant[aria-pressed="true"] span { color: var(--c-text); }
+
+.demo-status { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.demo-actions { display: flex; align-items: center; gap: 7px; }
+.demo-caption {
+    width: min(100%, var(--c-max));
+    margin-inline: auto;
+    padding: 0 clamp(14px, 2vw, 30px) 9px;
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--c-text-3);
+}
+.demo-caption strong { color: var(--c-text-2); font-weight: 650; }
+.demo-hint {
+    width: min(100%, var(--c-max));
+    margin-inline: auto;
+    padding: 0 clamp(14px, 2vw, 30px) 9px;
+    font-size: 10.5px;
+    line-height: 1.5;
+    color: var(--c-text-4);
+}
+
+/* ---------- Demo 主体 ---------- */
+.demo-shell { padding-top: 14px; }
+.demo-shell .control-bar { animation-delay: 0s; }
+
+/* ---------- 变体变量 ---------- */
+body[data-motion="A"] {
+    --demo-ease: cubic-bezier(.22, 1, .36, 1);
+    --demo-tab: 200ms;
+    --demo-panel: 180ms;
+    --demo-media: 160ms;
+    --demo-mid: 160ms;
+    --demo-fast: 120ms;
+    --c-ease: var(--demo-ease);
+}
+body[data-motion="B"] {
+    --demo-ease: cubic-bezier(.2, .85, .25, 1);
+    --demo-tab: 240ms;
+    --demo-panel: 220ms;
+    --demo-media: 200ms;
+    --demo-mid: 180ms;
+    --demo-fast: 140ms;
+    --c-ease: var(--demo-ease);
+}
+body[data-motion="C"] {
+    --demo-ease: cubic-bezier(.2, 0, 0, 1);
+    --demo-tab: 140ms;
+    --demo-panel: 120ms;
+    --demo-media: 100ms;
+    --demo-mid: 90ms;
+    --demo-fast: 80ms;
+    --c-ease: var(--demo-ease);
+}
+
+/* 入场：C 明显更快，B 更慢 */
+body[data-motion="A"] :is(.buses, .cues, .cut-bar, .activity, .channel-panel, .safety-panel, .speech) { animation-duration: .46s; }
+body[data-motion="B"] :is(.buses, .cues, .cut-bar, .activity, .channel-panel, .safety-panel, .speech) { animation-duration: .56s; }
+body[data-motion="C"] :is(.buses, .cues, .cut-bar, .activity, .channel-panel, .safety-panel, .speech) { animation-duration: .3s; }
+body[data-motion="A"] .demo-bar { animation-duration: .4s; }
+body[data-motion="B"] .demo-bar { animation-duration: .48s; }
+body[data-motion="C"] .demo-bar { animation-duration: .28s; }
+
+/* ---------- tab 指示条：一条线滑过去 ---------- */
+.motion-demo .tab { border-bottom: 0 !important; }
+.motion-demo .tab-strip { position: relative; }
+.motion-demo .tab-indicator {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 0;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--c-pgm);
+    pointer-events: none;
+    transition: transform var(--demo-tab) var(--c-ease), width var(--demo-tab) var(--c-ease);
+}
+
+/* tab 面板：4px 轻移 + 淡入 */
+.motion-demo #tabCaptions:checked ~ .tab-panels .panel-captions,
+.motion-demo #tabPreflight:checked ~ .tab-panels .panel-preflight,
+.motion-demo #tabAudit:checked ~ .tab-panels .panel-audit,
+.motion-demo #tabMeeting:checked ~ .tab-panels .panel-meeting {
+    display: block;
+    animation: demo-panel-in var(--demo-panel) var(--c-ease) both;
+}
+@keyframes demo-panel-in {
+    from { opacity: 0; transform: translateY(4px); }
+}
+
+/* ---------- 场景 tile ---------- */
+.motion-demo .source:active:not(:disabled) {
+    transform: translateY(0) scale(.985);
+    transition-duration: var(--demo-fast);
+}
+body[data-motion="A"] .source:hover:not(:disabled) { transform: translateY(-1px); }
+body[data-motion="B"] .source:hover:not(:disabled) { transform: translateY(-2px); }
+body[data-motion="C"] .source:hover:not(:disabled),
+body[data-motion="C"] .btn:hover:not(:disabled) { transform: none; }
+body[data-motion="C"] .source:active:not(:disabled) { transform: translateY(0) scale(.99); transition-duration: 50ms; }
+
+/* PVW/PGM 徽标：淡入 + 2px 上抬，而不是瞬现 */
+.motion-demo .source-badges :is(.badge-pvw, .badge-pgm) {
+    display: inline-flex;
+    opacity: 0;
+    transform: translateY(-2px);
+    transition: opacity var(--demo-mid) ease, transform var(--demo-mid) var(--c-ease);
+}
+.motion-demo .source[aria-pressed="true"] .badge-pvw,
+.motion-demo .source[data-program="true"] .badge-pgm {
+    opacity: 1;
+    transform: none;
+}
+
+/* ---------- PGM tally：只用 opacity 的常驻光晕 ---------- */
+.motion-demo .program-bus .tally { position: relative; }
+.motion-demo .program-bus .tally::after {
+    content: "";
+    position: absolute;
+    inset: -5px;
+    border-radius: 9px;
+    box-shadow: 0 0 18px color-mix(in srgb, var(--c-pgm) 55%, transparent);
+    opacity: .4;
+    pointer-events: none;
+}
+body.motion-demo[data-on-air="true"] .program-bus .tally { animation: none; }
+body.motion-demo[data-motion="A"][data-on-air="true"] .program-bus .tally::after { animation: demo-tally-glow 2.8s ease-in-out infinite; }
+body.motion-demo[data-motion="B"][data-on-air="true"] .program-bus .tally::after { animation: demo-tally-glow 2.2s ease-in-out infinite; }
+body.motion-demo[data-motion="C"] .program-bus .tally::after { opacity: .55; animation: none; }
+@keyframes demo-tally-glow {
+    0%, 100% { opacity: .4; }
+    50% { opacity: 1; }
+}
+
+/* C 模式：状态点常亮，不做呼吸 */
+body[data-motion="C"] .top-chip[data-tone="ok"]::before,
+body[data-motion="C"] .monitor-on::before,
+body[data-motion="C"] .take-lamp,
+body[data-motion="C"] .rec-flag i { animation: none; }
+
+/* ---------- PGM/PVW 换源：旧画面留到新画面出现 ---------- */
+.motion-demo .viewport .signal-frame,
+.motion-demo .viewport .scene-card {
+    transition: opacity var(--demo-media) var(--c-ease);
+}
+.motion-demo .viewport[data-media="image"] .scene-card { opacity: 0; }
+.motion-demo .viewport[data-media="card"] .signal-frame { opacity: 0; }
+.motion-demo .viewport[data-media="none"] :is(.signal-frame, .scene-card) { opacity: 0; }
+.motion-demo .viewport[data-media="lower"] .scene-card { opacity: 1; }
+
+/* ---------- details 箭头 ---------- */
+.motion-demo .utility summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    list-style: none;
+}
+.motion-demo .utility summary::-webkit-details-marker { display: none; }
+.motion-demo .utility summary::after {
+    content: "";
+    width: 6px;
+    height: 6px;
+    margin-left: auto;
+    border-right: 1.5px solid var(--c-text-3);
+    border-bottom: 1.5px solid var(--c-text-3);
+    transform: rotate(-45deg);
+    transition: transform var(--demo-mid) var(--c-ease);
+}
+.motion-demo .utility[open] summary::after { transform: rotate(45deg); }
+
+/* ---------- Toast / Dialog 按变体调速 ---------- */
+body[data-motion="A"] .toast { transition-duration: .18s, .22s; }
+body[data-motion="B"] .toast { transition-duration: .22s, .26s; }
+body[data-motion="C"] .toast { transition-duration: .12s, .16s; }
+body[data-motion="A"] .desk-dialog[open] { animation-duration: .22s; }
+body[data-motion="B"] .desk-dialog[open] { animation-duration: .26s; }
+body[data-motion="C"] .desk-dialog[open] { animation-duration: .16s; }
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 1280px) {
+    .demo-brand-copy small { display: none; }
+    .demo-variants { margin-left: 0; }
+}
+@media (max-width: 1040px) {
+    .demo-bar-inner { row-gap: 7px; }
+    .demo-status { width: 100%; margin-left: 0; justify-content: flex-start; }
+    .demo-actions { margin-left: auto; }
+}
+@media (max-width: 760px) {
+    .demo-variants { width: 100%; overflow-x: auto; }
+    .demo-variant { flex: none; }
+    .demo-actions { width: 100%; justify-content: flex-start; }
+    .demo-actions .btn { flex: none; }
+}
+@media (max-width: 560px) {
+    .demo-brand-copy strong { font-size: 15px; }
+    .demo-caption { font-size: 11px; }
+    .demo-variant small { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .motion-demo .tab-indicator,
+    .motion-demo .viewport .signal-frame,
+    .motion-demo .viewport .scene-card,
+    .motion-demo .source-badges :is(.badge-pvw, .badge-pgm) { transition: none; }
+    .motion-demo .program-bus .tally::after,
+    .motion-demo .utility summary::after { animation: none; }
+}
