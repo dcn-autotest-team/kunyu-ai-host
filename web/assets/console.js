@@ -2055,9 +2055,84 @@
     // The exercise is deliberately closed over its own model: it has no transport,
     // lease, command helper, event forwarding or dependency on the live ShowState.
     let practiceOpen = false;
+    // Confine the hole/contrast layer to the rehearsal floor. Never overlay the real PGM,
+    // lease or emergency controls. The callout is in the actionable region's document
+    // flow, not an absolute tooltip over a button; it follows zoom, reflow and scrolling.
+    function bindPracticeCoach() {
+        const floor = $('practiceFloor'), tip = $('practiceCoach'), home = $('practiceReading');
+        // Older cached markup still has the independent exercise without contextual tips.
+        if (!floor?.querySelector || !tip || !home) return null;
+        const stops = Array.from(floor.querySelectorAll('[data-spot-stop]'));
+        const marks = Array.from($('practiceProgress').querySelectorAll('li'));
+        const toggle = $('practiceCoachToggle');
+        let enabled = true, current = null, frame = 0;
+        const frameLater = (action) => {
+            cancelAnimationFrame(frame); frame = requestAnimationFrame(action);
+        };
+        function reveal() {
+            // Only reposition after a requested step or viewport resize, never on user
+            // scroll; don't pull focus back from a real emergency key or exit control.
+            const el = document.activeElement;
+            if (!practiceOpen || !enabled || !current?.contains(el)) return;
+            const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
+            const top = Math.max(8, ($('controlBar')?.getBoundingClientRect().bottom || 0) + 8);
+            const height = document.documentElement.clientHeight;
+            const toast = $('toast');
+            const bottom = toast?.classList.contains('show') ? Math.min(height - 12, toast.getBoundingClientRect().top - 8) : height - 12;
+            const first = Math.min(r.top, t.top), last = Math.max(r.bottom, t.bottom);
+            // Native instant scroll is reduced-motion safe. Large text/short viewport:
+            // prefer the action; the tip stays immediately after it in reading order.
+            let delta = 0;
+            if (first < top) delta = first - top;
+            else if (last > bottom) delta = Math.min(last - bottom, first - top);
+            if (delta) window.scrollBy({top: delta, behavior: 'instant'});
+        }
+        function render(phase, buttons, selected) {
+            if (frame) cancelAnimationFrame(frame);
+            const stop = stops[phase], active = practiceOpen && !!stop;
+            current = active ? stop : null;
+            floor.dataset.spotlight = String(active && enabled);
+            floor.dataset.step = current?.dataset.spotStop || '';
+            const anchor = active && enabled ? stop.querySelector('.tour-actions') : null;
+            if (anchor) {
+                if (anchor.nextElementSibling !== tip) anchor.after(tip);
+            } else if (tip.parentElement !== home) home.append(tip);
+            stops.forEach((s, i) => {
+                s.dataset.current = String(active && i === phase);
+                s.querySelectorAll('button').forEach(b => {
+                    if (active && buttons.includes(b.id)) b.setAttribute('aria-describedby','practiceStep practiceHint');
+                    else b.removeAttribute('aria-describedby');
+                });
+            });
+            marks.forEach((m,i) => {
+                m.dataset.done = String(practiceOpen && i < phase);
+                if (active && i === phase) m.setAttribute('aria-current','step'); else m.removeAttribute('aria-current');
+            });
+            if (toggle) {
+                toggle.hidden = !active;
+                toggle.setAttribute('aria-pressed', String(enabled));
+                toggle.textContent = enabled ? '关闭聚光，自行练习' : '继续聚光指引';
+            }
+            $('practiceRestart').hidden = !active || phase === 0;
+            setText('practiceSelected', selected ? '已选：林岚 · 产品负责人' : '尚未选材');
+        }
+        function focus(b) {
+            b.focus({preventScroll: !!current && enabled});
+            if (current && enabled) { reveal(); frameLater(reveal); }
+        }
+        function onResize() {
+            if (practiceOpen && current?.contains(document.activeElement)) { reveal(); frameLater(reveal); }
+        }
+        window.addEventListener('resize', onResize);
+        floor.addEventListener('focusin', onResize);
+        if (typeof ResizeObserver === 'function') new ResizeObserver(onResize).observe(floor);
+        return {render, focus, reset(){ enabled = true; }, toggle(){ enabled = !enabled; }};
+    }
+
     function bindPractice() {
         const panel = $('directorPractice'), start = $('practiceStart');
         if (!panel || !start) return () => {};
+        const coach = bindPracticeCoach();
         const steps = [
             ['挑选素材', '嘉宾林岚即将发言。哪一项是她的名牌？', ['practicePickGuest', 'practicePickHold']],
             ['准备待播', '你选中了名牌。把它放入待播预览；此时观众屏仍应是主持人。', ['practicePreview']],
@@ -2074,17 +2149,21 @@
             panel.hidden = !practiceOpen;
             start.setAttribute('aria-expanded', String(practiceOpen));
             if (document.body) document.body.dataset.practicing = String(practiceOpen);
-            if (!practiceOpen) return;
+            if (!practiceOpen) { coach?.render(0, [], null); return; }
             const [title, hint, choices] = steps[phase];
             setText('practiceStep', phase === 5 ? title : '第 ' + (phase + 1) + ' / 5 步 · ' + title);
             setText('practiceHint', note || hint);
             setText('practicePvw', sample[practice.preview] || '尚未预览');
             setText('practicePgm', sample[practice.program]);
+            setText('practiceTakeCue', practice.preview ? '将上屏：' + sample[practice.preview] : '尚无待播素材');
             for (const [,,buttons] of steps) for (const id of buttons) $(id).hidden = !choices.includes(id);
             $('practiceBack').hidden = phase === 0;
+            coach?.render(phase, choices, practice.selected);
         }
         function move(next) {
-            phase = next; paint(); $(steps[phase][2][0]).focus();
+            phase = next; paint();
+            const target = $(steps[phase][2][0]);
+            if (coach) coach.focus(target); else target.focus();
         }
         function stop(returnFocus) {
             if (!practiceOpen) return;
@@ -2093,7 +2172,11 @@
         }
         start.addEventListener('click', () => {
             if (practiceOpen) return $(steps[phase][2][0]).focus();
-            practiceOpen = true; practice = emptyDesk(); history = []; move(0);
+            practiceOpen = true; practice = emptyDesk(); history = []; coach?.reset(); move(0);
+        });
+        $('practiceCoachToggle')?.addEventListener('click', () => { if (practiceOpen && coach) { coach.toggle(); move(phase); } });
+        $('practiceRestart')?.addEventListener('click', () => {
+            if (practiceOpen) { practice = emptyDesk(); history = []; move(0); }
         });
         $('practiceExit').addEventListener('click', () => stop(true));
         $('practiceBack').addEventListener('click', () => {

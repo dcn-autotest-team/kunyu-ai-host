@@ -7,7 +7,7 @@
     <link rel="icon" href="/assets/kutai-logo.png">
     <script src="/assets/theme.js"></script>
     <link rel="stylesheet" href="/assets/theme.css">
-    <link rel="stylesheet" href="/assets/console.css?v=20261209-director-lab-1">
+    <link rel="stylesheet" href="/assets/console.css?v=20261209-director-spot-1">
 </head>
 <body class="console studio-demo" data-concept="space">
 <svg class="icon-sprite" aria-hidden="true" focusable="false" width="0" height="0">
@@ -87,29 +87,51 @@
         <label for="directorMode">工作区</label>
         <select id="directorMode"><option value="normal">普通模式</option><option value="expert">专家模式</option></select>
         <span id="directorModeHint" class="detail">普通模式按播出顺序操作；工作区不改变控制权。</span>
-        <button type="button" class="btn primary" id="practiceStart" aria-expanded="false" aria-controls="directorPractice">用样例练一次</button>
+        <button type="button" class="btn primary" id="practiceStart" aria-expanded="false" aria-controls="directorPractice">新手实操 · 跟着练一次</button>
         <button type="button" class="btn quiet" id="directorGuideToggle" aria-expanded="false" aria-controls="directorGuide">操作速查</button>
     </div>
     <section id="directorPractice" class="practice-room" aria-labelledby="practiceTitle" hidden>
-        <header class="practice-header"><div><span class="desk-eyebrow">本机练习 · 不连接大屏</span><h2 id="practiceTitle">让一张嘉宾名牌上屏，再撤下</h2></div>
+        <header class="practice-header"><div><span class="desk-eyebrow">本机练习 · 不连接大屏</span><h2 id="practiceTitle">嘉宾登台：播出姓名，再回到主持人</h2></div>
             <button type="button" class="btn quiet" id="practiceExit">退出练习</button></header>
-        <div class="practice-buses">
-            <div class="practice-bus"><span>待播预览 · 仅练习</span><strong id="practicePvw">尚未预览</strong></div>
-            <div class="practice-bus practice-program"><span>模拟观众屏 · 不是真实现场</span><strong id="practicePgm">主持人画面</strong></div>
+        <p class="practice-boundary">在亮起的区域动手操作。练习不会接管、发声或切换现场；随时可按 Esc 退出。</p>
+        <ol id="practiceProgress" class="practice-progress" aria-label="练习进度">
+            <li>选素材</li><li>放入预览</li><li>模拟上屏</li><li>核对回传</li><li>撤下</li>
+        </ol>
+        <div id="practiceFloor" class="practice-floor" data-spotlight="false">
+            <section class="practice-stop practice-sources" data-spot-stop="source" aria-label="练习素材">
+                <span class="tour-label">素材架</span><h3>选一张卡片</h3>
+                <div class="tour-actions"><button type="button" class="btn tour-source" id="practicePickGuest"><span class="tour-initial" aria-hidden="true">林</span><span>嘉宾名牌 · 林岚</span></button>
+                    <button type="button" class="btn tour-source" id="practicePickHold"><span class="tour-initial" aria-hidden="true">会</span><span>会前待机</span></button></div>
+                <p class="tour-readout" id="practiceSelected">尚未选材</p>
+            </section>
+            <section class="practice-stop practice-preview" data-spot-stop="preview" aria-label="练习待播预览">
+                <span class="tour-label">PVW · 仅导播可见</span><h3>待播预览</h3>
+                <div class="tour-screen"><strong id="practicePvw">尚未预览</strong></div>
+                <div class="tour-actions"><button type="button" class="btn primary" id="practicePreview" hidden>放入练习预览</button></div>
+            </section>
+            <section class="practice-stop practice-cut" data-spot-stop="take" aria-label="练习切换键">
+                <span class="tour-label">切换键</span><h3>让观众看见待播画面</h3><p class="tour-cue" id="practiceTakeCue">尚无待播素材</p>
+                <div class="tour-actions"><button type="button" class="btn primary" id="practiceTake" hidden>确认切到模拟观众屏</button></div>
+            </section>
+            <section class="practice-stop practice-output" data-spot-stop="check" aria-label="练习节目输出">
+                <span class="tour-label">PGM · 模拟观众所见</span><h3>模拟观众屏</h3>
+                <div class="tour-screen"><strong id="practicePgm">主持人画面</strong></div>
+                <div class="tour-actions"><button type="button" class="btn" id="practiceCheck" hidden>现在是林岚的名牌</button>
+                    <button type="button" class="btn" id="practiceWrong" hidden>现在仍是主持人</button></div>
+            </section>
+            <section class="practice-stop practice-return" data-spot-stop="withdraw" aria-label="练习回切键">
+                <span class="tour-label">回切键</span><h3>回到上一画面</h3>
+                <div class="tour-actions"><button type="button" class="btn primary" id="practiceWithdraw" hidden>撤下名牌，回到主持人</button></div>
+            </section>
         </div>
-        <p class="practice-boundary">这里只练操作，不会接管、发声或切换现场。退出可返回工作台。</p>
-        <div class="practice-instruction" aria-live="polite" aria-atomic="true"><strong id="practiceStep"></strong><p id="practiceHint"></p></div>
-        <div class="practice-choices">
-            <button type="button" class="btn" id="practicePickGuest">嘉宾名牌 · 林岚</button>
-            <button type="button" class="btn" id="practicePickHold">会前待机</button>
-            <button type="button" class="btn primary" id="practicePreview" hidden>放入练习预览</button>
-            <button type="button" class="btn primary" id="practiceTake" hidden>确认切到模拟观众屏</button>
-            <button type="button" class="btn" id="practiceCheck" hidden>现在是林岚的名牌</button>
-            <button type="button" class="btn" id="practiceWrong" hidden>现在仍是主持人</button>
-            <button type="button" class="btn primary" id="practiceWithdraw" hidden>撤下名牌，回到主持人</button>
-            <button type="button" class="btn" id="practiceAgain" hidden>再练一次</button>
+        <div id="practiceReading"><div class="practice-instruction practice-coach" id="practiceCoach" role="status" aria-live="polite" aria-atomic="true">
+            <strong id="practiceStep"></strong><p id="practiceHint"></p></div></div>
+        <nav class="practice-nav" aria-label="练习选项">
             <button type="button" class="btn quiet" id="practiceBack" hidden>重做上一步</button>
-        </div>
+            <button type="button" class="btn quiet" id="practiceCoachToggle" aria-pressed="true">关闭聚光，自行练习</button>
+            <button type="button" class="btn quiet" id="practiceRestart">从头开始</button>
+            <button type="button" class="btn" id="practiceAgain" hidden>再练一次</button>
+        </nav>
     </section>
     <div class="director-guide" id="directorGuide" hidden>
         <div class="director-guide-copy" aria-live="polite" aria-atomic="true"><strong id="directorGuideStep"></strong><p id="directorGuideText"></p></div>
@@ -431,6 +453,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="/assets/js/stage-sidebar.js?v=20261208c"></script>
-<script src="/assets/console.js?v=20261209-director-lab-1"></script>
+<script src="/assets/console.js?v=20261209-director-spot-1"></script>
 </body>
 </html>
