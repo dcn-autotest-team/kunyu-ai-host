@@ -486,7 +486,7 @@
 
     function programSynced() {
         const applied = state?.stage?.applied_revision;
-        return stageOnline() && Number.isInteger(state.revision) && state.revision >= 0 && applied === state.revision;
+        return stageFresh() && Number.isInteger(state.revision) && state.revision >= 0 && applied === state.revision;
     }
 
     function paintCanvas(bus, scene, emptyTitle, emptyText) {
@@ -531,7 +531,7 @@
         const next = formDirty ? collectPreview() : state?.preview;
         const [title, text] = sceneParts(next?.scene, next?.data);
 
-        signal('programSync', !stage ? (state ? '舞台离线' : '等待状态') : !synced ? '等待舞台确认'
+        signal('programSync', !stage ? (state ? '舞台离线' : '等待状态') : !stageFresh() ? '舞台状态过期' : !synced ? '等待舞台确认'
             : staleFrame ? '数字人回传停滞' : '舞台已应用', !stage ? 'muted' : !synced || staleFrame ? 'warn' : 'ok');
         setText('programScene', sceneLabel(programTarget?.scene));
         setText('programSince', appliedProgram?.since ? '切换于 ' + fmtTime(appliedProgram.since) : program ? '控制面场景' : '');
@@ -652,6 +652,7 @@
 
     function takeNow() {
         if ($('btnTake').disabled || !canWrite() || !stageOnline() || formDirty || !previewDiffers()) return;
+        if (ordinaryView() && !stageFresh()) return showToast('舞台状态过期，请先核对现场', true);
         if (ftbActive) return showToast('FTB 黑场中，先解除 FTB', true);
         if ($('safetyState') && !$('safetyState').hidden) return showToast('安全画面中，先恢复直播', true);
         return runShowCommand('take', {}, '切到' + sceneLabel(state.preview.scene));
@@ -946,7 +947,7 @@
         else if (!stageOnline()) block = '舞台离线，恢复后才能 TAKE';
         else if (formDirty) block = '先应用草稿到预览';
         else if (!previewDiffers()) block = '先从「信号源」选择待播画面';
-        setDisabled('btnTake', !enabled || safe || ftbActive || !stageOnline() || formDirty || !previewDiffers());
+        setDisabled('btnTake', !enabled || safe || ftbActive || !stageOnline() || (ordinaryView() && !stageFresh()) || formDirty || !previewDiffers());
         setDisabled('btnRollback', !enabled || safe || ftbActive || !stageOnline() || !prev);
         setDisabled('btnFtb', !enabled || safe);
         setDisabled('btnPanic', !enabled);
@@ -959,6 +960,7 @@
         $('btnRollback').title = prev ? '回切到' + sceneLabel(prev.scene) : '暂无上一画面';
         setText('programHint', hint);
         renderDeckSteps();
+        renderDirectorTask();
         signal('commandStatus', pendingAction ? '执行中 · ' + ACTION_LABELS[pendingAction] : commandResult?.text || '节目切换',
             pendingAction ? 'muted' : commandResult?.tone || 'muted');
     }
@@ -1063,7 +1065,7 @@
         const set = (key, value) => {
             if (body.dataset[key] !== value) body.dataset[key] = value;
         };
-        set('stage', state?.stage?.online ? 'online' : 'offline');
+        set('stage', stageOnline() ? 'online' : 'offline');
         set('onAir', programSynced() ? 'true' : 'false');
         set('recording', avatarInfo().recording ? 'true' : 'false');
         const writable = canWrite();
@@ -1091,13 +1093,13 @@
         }
         const railLive = $('studioRailLive');
         if (railLive) {
-            railLive.dataset.tone = stage ? 'ok' : 'bad';
-            setText('studioRailLiveText', stage ? 'LIVE' : 'OFFLINE');
+            railLive.dataset.tone = !stage ? 'bad' : stageFresh() ? 'ok' : 'warn';
+            setText('studioRailLiveText', !stage ? 'OFFLINE' : stageFresh() ? '舞台在线' : '心跳过期');
         }
         setText('footStatusText', stage ? 'STAGE ONLINE' : 'STAGE OFFLINE');
         if ($('footStatus')) $('footStatus').dataset.tone = stage ? 'ok' : 'bad';
-        setText('monitorLock', stage ? 'SYNC' : 'NO LINK');
-        if ($('monitorLock')) $('monitorLock').dataset.tone = stage ? 'ok' : 'muted';
+        setText('monitorLock', !stage ? 'NO LINK' : programSynced() ? 'SYNC' : 'WAIT');
+        if ($('monitorLock')) $('monitorLock').dataset.tone = programSynced() ? 'ok' : 'muted';
         setText('studioPgmCover', safe ? 'SAFE / 安全待机' : 'FADE TO BLACK');
         setText('studioRev', String(state?.revision ?? 0));
         const revChip = $('studioRevChip');
@@ -1286,7 +1288,7 @@
             await refreshState();
             // A newer cue may skip this one. Do not attribute its ACK to the old cue.
             if (state?.revision > revision) return;
-            if (stageOnline() && state?.revision === revision && state.stage?.applied_revision === revision) {
+            if (programSynced() && state?.revision === revision) {
                 commandResult = {text: '舞台已应用 · 确认完成', tone: 'ok'};
                 if (action === 'take' || action === 'graphic_take') flashTake();
                 renderCut();
@@ -2049,12 +2051,120 @@
         if ($('btnPanic')) $('btnPanic').classList.remove('is-holding');
     }
 
+    // A view preference and a local exercise, never an alternate playout state.
+    // The exercise is deliberately closed over its own model: it has no transport,
+    // lease, command helper, event forwarding or dependency on the live ShowState.
+    let practiceOpen = false;
+    function bindPractice() {
+        const panel = $('directorPractice'), start = $('practiceStart');
+        if (!panel || !start) return () => {};
+        const steps = [
+            ['挑选素材', '嘉宾林岚即将发言。哪一项是她的名牌？', ['practicePickGuest', 'practicePickHold']],
+            ['准备待播', '你选中了名牌。把它放入待播预览；此时观众屏仍应是主持人。', ['practicePreview']],
+            ['核对并上屏', '先读待播预览，确认姓名和头衔。收到导播口令后，切到模拟观众屏。', ['practiceTake']],
+            ['确认结果', '看模拟观众屏，而不是旁边的待播预览。现在台上是什么？', ['practiceCheck', 'practiceWrong']],
+            ['撤下名牌', '嘉宾发言结束。撤下名牌，让模拟观众屏回到主持人画面。', ['practiceWithdraw']],
+            ['练习完成', '你已完成一次上屏和撤下。正式操作时，舞台回执之外还要现场核对投影和外放。', ['practiceAgain']],
+        ];
+        // Moving backwards rewinds the sample; no commands are undone on the stage.
+        const sample = {guest: '林岚 · 产品负责人', host: '主持人画面'};
+        const emptyDesk = () => ({selected: null, preview: null, program: 'host', previous: null});
+        let phase = 0, practice = emptyDesk(), history = [];
+        function paint(note) {
+            panel.hidden = !practiceOpen;
+            start.setAttribute('aria-expanded', String(practiceOpen));
+            if (document.body) document.body.dataset.practicing = String(practiceOpen);
+            if (!practiceOpen) return;
+            const [title, hint, choices] = steps[phase];
+            setText('practiceStep', phase === 5 ? title : '第 ' + (phase + 1) + ' / 5 步 · ' + title);
+            setText('practiceHint', note || hint);
+            setText('practicePvw', sample[practice.preview] || '尚未预览');
+            setText('practicePgm', sample[practice.program]);
+            for (const [,,buttons] of steps) for (const id of buttons) $(id).hidden = !choices.includes(id);
+            $('practiceBack').hidden = phase === 0;
+        }
+        function move(next) {
+            phase = next; paint(); $(steps[phase][2][0]).focus();
+        }
+        function stop(returnFocus) {
+            if (!practiceOpen) return;
+            practiceOpen = false; phase = 0; practice = emptyDesk(); history = []; paint();
+            if (returnFocus) start.focus();
+        }
+        start.addEventListener('click', () => {
+            if (practiceOpen) return $(steps[phase][2][0]).focus();
+            practiceOpen = true; practice = emptyDesk(); history = []; move(0);
+        });
+        $('practiceExit').addEventListener('click', () => stop(true));
+        $('practiceBack').addEventListener('click', () => {
+            if (!practiceOpen || !history.length) return;
+            practice = history.pop(); move(phase - 1);
+        });
+        for (const [idx,step] of steps.entries()) for (const [choice,id] of step[2].entries()) {
+            $(id).addEventListener('click', () => {
+                if (!practiceOpen || idx !== phase) return;
+                if (choice) return paint(idx === 0 ? '会前待机不是嘉宾名牌。找包含嘉宾姓名的素材。' : '再看标为「模拟观众屏」的画面：它显示的是谁？');
+                if (id === 'practiceAgain') { practice = emptyDesk(); history = []; return move(0); }
+                history.push({...practice});
+                if (id === 'practicePickGuest') practice.selected = 'guest';
+                if (id === 'practicePreview') practice.preview = practice.selected;
+                if (id === 'practiceTake') { practice.previous = practice.program; practice.program = practice.preview; }
+                if (id === 'practiceWithdraw') { practice.program = practice.previous; practice.previous = null; }
+                move(idx + 1);
+            });
+        }
+        panel.addEventListener('keydown', e => {
+            if (e.key === 'Escape' && practiceOpen) { e.preventDefault(); e.stopPropagation(); stop(true); }
+        });
+        return stop;
+    }
+
+    // The ordinary view derives every live label from the existing state, never from
+    // advancing the tutorial. The coach can focus a control or open a read-only drawer;
+    // it cannot claim a lease, preview a scene, cut or recover.
+    function ordinaryView() { return $('directorMode')?.value === 'normal'; }
+    function taskForDirector() {
+        const pf = preflightView();
+        if (!controlReady() || !stageOnline() || !stageFresh()) return ['检查现场连接', '先查看预检中的舞台状态。未恢复前可以在本机练习，不要切播。', '查看预检', 'preflight'];
+        if (!canWrite()) return ['确认谁在播控', otherLease() ? '另一位编导正在控制。先与对方交接，再决定是否接管。' : '现在只读。准备操作时，再用顶栏按钮接管播控。', '定位控制权', 'btnLeaseAcquire'];
+        if (pendingAction) return ['正在执行，请勿重复操作', '等当前命令返回，再核对舞台回执。', '看节目输出', 'directorOutput'];
+        if (ftbActive || ($('safetyState') && !$('safetyState').hidden)) return ['正在显示安全画面或黑场', '确认可以恢复后，再使用对应的现场安全控制。', '定位安全控制', ftbActive ? 'btnFtb' : 'btnRecover'];
+        if (!pf.checks.length || pf.status !== 'GO') return ['核对播前预检', '关键项未确认时，先排除阻塞。查看预检不会改变现场。', '查看预检', 'preflight'];
+        if (formDirty) return ['把文案应用到待播', '草稿不会上屏。检查文案，使用「应用到预览」完成准备。', '继续编辑', 'editor'];
+        if (previewDiffers()) return ['核对即将上屏的内容', '比较待播与节目输出。确认素材和导播口令后，再按「确认上屏」。', '定位上屏核对区', 'normalReview'];
+        if (!programSynced()) return ['等待舞台确认', '现场没有该版本的回执，请勿重发。', '看节目输出', 'directorOutput'];
+        return ['准备下一幅画面', '从素材中选一种。有姓名或文案的画面可以先填好再预览。', '定位素材', 'directorSources'];
+    }
+    function renderDirectorTask() {
+        if (!$('normalTask') || !ordinaryView()) return;
+        const pf = preflightView(), [title, hint, action] = taskForDirector();
+        setText('normalTitle', title); setText('normalHint', hint); setText('normalGo', action);
+        setText('normalPreflight', !controlReady() || !pf.checks.length ? '等待预检' : pf.status === 'GO' ? '关键项已通过' : '未通过，先查阻塞');
+        setText('normalReceipt', !controlReady() ? '未取得现场状态' : !stageOnline() ? '舞台离线' : !stageFresh() ? '舞台状态过期' :
+            !programSynced() ? '等待舞台确认 · 不代表已上屏' : '舞台已应用 · 投影和外放仍须现场核对');
+        const next = state?.preview;
+        const detail = next ? sceneParts(next.scene, next.data || {}).filter(Boolean).join(' · ') : '';
+        setText('normalReviewText', formDirty ? '草稿尚未应用，不能切到节目。' : next ?
+            '将切到：' + sceneLabel(next.scene) + (detail ? ' · ' + detail : '') + '。请核对待播画面，再确认。' : '等待可上屏的预览。');
+    }
+    function followDirectorTask() {
+        if (practiceOpen || !ordinaryView()) return;
+        const target = taskForDirector()[3];
+        if (target === 'preflight') return openDrawer('preflight', '上线预检');
+        if (target === 'editor') return openEditorPanel();
+        const el = $(target);
+        if (el && !el.hidden && !el.disabled) el.focus();
+    }
+
+
     // Reading or changing the view must never invoke a real show command.
     function bindDirectorGuide() {
         const desk = $('directorDesk');
         if (!desk) return; // New JS may briefly be served alongside old HTML.
         const mode = $('directorMode'), toggle = $('directorGuideToggle'), guide = $('directorGuide');
         const prev = $('directorGuidePrev'), next = $('directorGuideNext'), close = $('directorGuideClose');
+        const stopPractice = bindPractice();
+        $('normalGo')?.addEventListener('click', followDirectorTask);
         const steps = [
             ['先看舞台，再接管', '看顶栏的舞台连接和「预检」；舞台离线或预检未通过时，先不要上屏。要操作时再点「接管播控」。若已有编导控制，先和对方交接。'],
             ['选源，准备待播', '从「信号源」选画面。例如选「嘉宾名牌」，核对姓名和头衔，再点「应用到预览」。待播预览（PVW）不是观众画面；标为草稿时还不能上屏。'],
@@ -2068,8 +2178,12 @@
         function render() {
             const expert = mode.value === 'expert';
             desk.hidden = false;
+            if (document.body) document.body.dataset.directorView = expert ? 'expert' : 'normal';
+            if ($('normalTask')) $('normalTask').hidden = expert;
+            $('btnTake')?.setAttribute('aria-keyshortcuts', expert ? 'Shift+Enter' : 'Enter');
+            renderDirectorTask();
             document.querySelectorAll('[data-director-diagnostic]').forEach((el) => { el.hidden = !expert; });
-            setText('directorModeHint', expert ? '已显示帧龄和系统指标；播控权限不变。' : '专家模式另显示帧龄和系统指标。');
+            setText('directorModeHint', expert ? '专家台：多画面、并行控制、日志与帧龄；控制权不变。' : '普通台：按准备、核对、上屏操作；与专家台共用同一现场。');
             toggle.setAttribute('aria-expanded', String(opened));
             guide.hidden = !opened;
             setText('directorGuideStep', '第 ' + (step + 1) + ' / ' + steps.length + ' 步 · ' + steps[step][0]);
@@ -2084,6 +2198,7 @@
             toggle.focus();
         }
         mode.addEventListener('change', () => {
+            stopPractice(false);
             store('kunyu_console_view_v1', mode.value === 'expert' ? 'expert' : 'normal');
             render();
         });
@@ -2120,7 +2235,20 @@
         click('btnProgramme', openProgrammePanel);
         click('btnProgrammeSave', saveProgramme);
         click('btnCloseSettings', () => settings.close());
-        click('btnTake', takeNow);
+        // Capture what a normal operator saw at press time. Polling, lease handoff or
+        // a changed PVW between pointer/key down and click must not cut a different cue.
+        let armedPress = null;
+        const takeContext = () => JSON.stringify([leaseId, state?.revision, sceneSignature(state?.preview)]);
+        const armPress = () => { armedPress = ordinaryView() ? takeContext() : null; };
+        $('btnTake').addEventListener('pointerdown', armPress);
+        $('btnTake').addEventListener('keydown', e => { if (!e.repeat && (e.key === 'Enter' || e.key === ' ')) armPress(); });
+        for (const name of ['pointercancel', 'blur']) $('btnTake').addEventListener(name, () => { armedPress = null; });
+        click('btnTake', () => {
+            const changed = ordinaryView() && armedPress !== null && armedPress !== takeContext();
+            armedPress = null;
+            if (changed) return showToast('待播内容或控制权已更新，请重新核对', true);
+            if (!practiceOpen) return takeNow();
+        });
         click('btnRollback', () => runShowCommand('rollback', {}, '已回切上一画面'));
         click('btnPreviewSet', previewSet);
         click('btnPreviewReset', resetPreview);
@@ -2258,8 +2386,10 @@
         });
         window.addEventListener('keydown', (event) => {
             if (event.key !== 'Enter' || !event.shiftKey || event.defaultPrevented) return;
+            if (practiceOpen) { event.preventDefault(); return; }
             if (document.activeElement?.matches('textarea, input, select') || settings.open || confirmation.open || !$('consoleDrawer').hidden) return;
             event.preventDefault();
+            if (ordinaryView()) { if (!$('btnTake').disabled) $('btnTake').focus(); return; }
             takeNow();
         });
         window.addEventListener('pagehide', releaseOnUnload);
