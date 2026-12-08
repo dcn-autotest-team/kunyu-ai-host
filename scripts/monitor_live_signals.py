@@ -258,16 +258,19 @@ def _gate_windows(log_dir: Path, start: datetime, until: datetime,
     """
     windows: list[tuple] = []
     current: Optional[dict] = None
+    # 会话可能在窗口开始前就启动（门禁跑到一半才进来）：边界要往前多看
+    # 一段，事件过滤仍按窗口本身。
+    boundary_floor = start - timedelta(hours=4)
     for path in _log_files(log_dir):
         try:
             file_clock = datetime.fromtimestamp(path.stat().st_mtime) + offset
-            if file_clock < start - timedelta(seconds=60):
+            if file_clock < start - timedelta(hours=4):
                 continue
             with path.open("r", encoding="utf-8", errors="ignore") as handle:
                 for line in handle:
                     m = _TS.match(line)
                     ts = _parse_ts(m.group(1)) if m else None
-                    if ts is None or ts < start or ts > until:
+                    if ts is None or ts > until or ts < boundary_floor:
                         continue
                     body = line[m.end():] if m else line
                     if _MEETING_START.search(body):

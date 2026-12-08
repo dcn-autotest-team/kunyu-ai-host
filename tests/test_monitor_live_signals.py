@@ -54,6 +54,25 @@ class MonitorSignalsTest(unittest.TestCase):
         self.assertEqual(stats.early_replies(), 1)
         self.assertEqual(stats.alerts(), [])
 
+    def test_gate_session_started_before_window_is_excluded(self):
+        """窗口从门禁会话中途开始（监控刚启动/看最近 N 分钟）时也要排除。"""
+        base = datetime(2026, 12, 8, 17, 0, 0)
+        with tempfile.TemporaryDirectory() as td:
+            self._write(td, [
+                log_line(base - timedelta(minutes=5),
+                          "[HOST] runner started mode=wav session=gate-old"),
+                log_line(base - timedelta(minutes=5) + timedelta(seconds=1),
+                          "notify:{'_trace_id': 'host-baseline-v1:1:l1:t0', "
+                          "'status': 'start', '_remote_speech_id': 1}"),
+                log_line(base + timedelta(seconds=10),
+                          "[ASR-Qwen3] utterance queued: speech=0.6s audio=1.6s overlap=0.0s"),
+                log_line(base + timedelta(seconds=20), "[HOST] runner stopped"),
+            ], mtime=base + timedelta(minutes=5))
+            stats = monitor.collect(base, base + timedelta(minutes=5), Path(td),
+                                    timedelta(0))
+        self.assertEqual(stats.utterances, [])
+        self.assertEqual(stats.gate_windows, 1)
+
     def test_short_utterances_and_playback_gaps_raise_alerts(self):
         base = datetime(2026, 12, 8, 17, 0, 0)
         lines = []
