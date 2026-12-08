@@ -164,6 +164,28 @@ class ClipStore:
         return fh
 
     # ── lookup ───────────────────────────────────────────────
+    def voices(self, avatar_id: str) -> dict[str, int]:
+        """音色 -> 可用 clip 数。缓存 key 含音色，换音色后旧 clip 全部 miss。"""
+        counts: dict[str, int] = {}
+        base = self.root / "clips" / avatar_id
+        if not base.is_dir():
+            return counts
+        for meta_path in base.glob("*/meta.json"):
+            try:
+                meta = ClipMeta.from_dict(json.loads(meta_path.read_text("utf-8")))
+            except Exception:
+                continue
+            if (meta.schema != SCHEMA or meta.pipeline != self.pipeline
+                    or meta.avatar_id != avatar_id or meta.sample_rate != SAMPLE_RATE
+                    or meta.fps != FPS):
+                continue
+            if not (meta_path.parent / "audio16k.wav").is_file():
+                continue
+            if not (meta_path.parent / "video.mp4").is_file():
+                continue
+            counts[meta.voice] = counts.get(meta.voice, 0) + 1
+        return counts
+
     def lookup(self, *, kind: str, text: str, avatar_id: str, voice: str,
                tts_engine: str = "omnitts",
                check_video: bool = False) -> Optional[CachedClip]:

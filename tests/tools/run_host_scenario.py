@@ -158,6 +158,10 @@ async def run(args: argparse.Namespace) -> int:
             offer_payload["refaudio"] = args.refaudio
         if args.reftext:
             offer_payload["reftext"] = args.reftext
+        if args.new_session:
+            # 门禁要可复现：不复用舞台页当前的节目会话。固定缓存 key 含音色，
+            # 复用页面会话（可能选了别的音色）会让 E2E-A 全缓存必然 miss。
+            offer_payload["new_session"] = True
         async with session.post(args.server + "/offer", json=offer_payload) as r:
             answer = await r.json(content_type=None)
         if answer.get("code") not in (0, None):
@@ -269,6 +273,8 @@ async def main() -> None:
     parser.add_argument("--agenda", default="")
     parser.add_argument("--refaudio", default="", help="per-session TTS voice name")
     parser.add_argument("--reftext", default="", help="optional reference text")
+    parser.add_argument("--new-session", action="store_true",
+                        help="不加入舞台页现有节目，按 config 音色新建会话（门禁可复现）")
     parser.add_argument("--meeting-id", default="", help="KB meeting id (baseline: host-baseline-v1)")
     parser.add_argument("--timeout", type=float, default=0,
                         help="seconds after feed; 0 = 2x WAV duration + 60")

@@ -256,19 +256,38 @@ class RemoteMuseAvatar(BaseAvatar):
         # Fixed-line cache player (None unless HOST_FIXED_CACHE=1). A broken
         # cache must never stop the avatar, so construction is best-effort.
         self._fixed_cache = None
+        self._fixed_cache_info = {"enabled": False, "voice": "", "voices": {},
+                                  "voice_missing": False}
         if FIXED_CACHE_ENABLED:
             try:
                 from avatars.fixed_cache_player import CachedClipPlayer
                 from avatars.fixed_cache_store import ClipStore
+                store = ClipStore(FIXED_CACHE_DIR)
+                cache_voice = str(getattr(opt, "REF_FILE", "") or "")
                 self._fixed_cache = CachedClipPlayer(
-                    ClipStore(FIXED_CACHE_DIR),
+                    store,
                     avatar_id=str(getattr(opt, "avatar_id", "")),
-                    voice=str(getattr(opt, "REF_FILE", "")),
+                    voice=cache_voice,
                     tts_engine=str(getattr(opt, "tts", "omnitts")),
                     kinds=FIXED_CACHE_KINDS,
                 )
-                logger.info("[RemoteM150] fixed cache %s kinds=%s",
-                            FIXED_CACHE_DIR, ",".join(FIXED_CACHE_KINDS))
+                # Cache key 含音色：页面选了别的音色（/offer 的 refaudio）时
+                # 旧 clip 全部 miss，固定话术会逐条实时合成（首声慢 1–3s）。
+                # 这里显性化，运维不用再靠现象猜。
+                voices = store.voices(str(getattr(opt, "avatar_id", "")))
+                info = {"enabled": True, "voice": cache_voice, "voices": voices,
+                        "voice_missing": bool(cache_voice and not voices.get(cache_voice))}
+                self._fixed_cache_info = info
+                logger.info("[RemoteM150] fixed cache %s kinds=%s voice=%s voices=%s",
+                            FIXED_CACHE_DIR, ",".join(FIXED_CACHE_KINDS),
+                            cache_voice or "-", voices)
+                if info["voice_missing"]:
+                    logger.warning(
+                        "[RemoteM150] fixed cache has no clips for voice=%r "
+                        "(cached voices=%s); fixed lines will synthesize live "
+                        "(+1-3s first sound). Rebuild: "
+                        "deploy/agent/deploy.sh prebuild-cache (avatar=%s voice=%s)",
+                        cache_voice, voices, getattr(opt, "avatar_id", ""), cache_voice)
             except Exception as exc:
                 logger.warning("[RemoteM150] fixed cache disabled: %s", exc)
                 self._fixed_cache = None
@@ -478,7 +497,8 @@ class RemoteMuseAvatar(BaseAvatar):
     def render_status(self):
         """渲染健康度快照：audio-only 降级标志与最近一次错误，供 runner.status() 上报。"""
         return {"audio_only": bool(self._audio_only), "error": self._render_error,
-                "video_resync_drops": int(self._af_resync_drops)}
+                "video_resync_drops": int(self._af_resync_drops),
+                "fixed_cache": dict(self._fixed_cache_info or {})}
 
     def put_msg_txt(self, msg, datainfo=None):
         """Serve opening/closing from the fixed-line cache, else live TTS.

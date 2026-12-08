@@ -534,7 +534,7 @@ class HostRunner:
         except Exception:
             tts_error = None
         # render_* 来自当前会话的 remote_m150 头像（audio-only 兜底标志/最近错误）。
-        render_audio_only, render_error = False, None
+        render_audio_only, render_error, fixed_cache = False, None, None
         try:
             from server.session_manager import session_manager
             avatar = session_manager.get_session(host.sessionid) if host else None
@@ -543,6 +543,7 @@ class HostRunner:
                 st = snap() or {}
                 render_audio_only = bool(st.get("audio_only"))
                 render_error = st.get("error")
+                fixed_cache = st.get("fixed_cache")
         except Exception:
             pass
         return {
@@ -576,6 +577,9 @@ class HostRunner:
             "llm_error": (brain or {}).get("error") if brain else self.error,
             "render_audio_only": render_audio_only,
             "render_error": render_error,
+            # 固定话术缓存的音色覆盖情况（voice_missing=True 表示该音色没有
+            # clip，固定行会实时合成、首声慢 1-3s）。
+            "fixed_cache": fixed_cache,
             "last_minutes_path": latest_minutes_path(),
             "agenda_editable": bool(host and host.state in LIVE_STATES),
             "brain": brain,

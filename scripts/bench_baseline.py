@@ -853,8 +853,13 @@ def run_e2e(reps: int = 1) -> dict:
         "--wav", str(BASELINE_WAV), "--out", str(e2e_dir),
         "--server", API, "--agenda", str(agenda_path),
         "--meeting-id", "host-baseline-v1",
+        # 门禁不复用舞台页当前节目会话：固定缓存 key 含音色，页面选了别的
+        # 音色时复用它会让 E2E-A（全缓存 0.5s）必然 miss。
+        "--new-session",
         "--timeout", "240", "--settle", "8",
     ]
+    if os.getenv("KUNYU_E2E_REF_AUDIO"):
+        cmd += ["--refaudio", os.environ["KUNYU_E2E_REF_AUDIO"]]
     if os.getenv("KUNYU_E2E_PCM_TIMING") == "1":
         cmd.append("--pcm-timing")
     t0 = time.perf_counter()

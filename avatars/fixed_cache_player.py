@@ -100,8 +100,29 @@ class CachedClipPlayer:
         self.tts_engine = tts_engine
         self.kinds = kinds or cache_kinds()
         self.require_kind = require_kind
+        self._warned_voices: set[str] = set()
 
     # ── lookup ───────────────────────────────────────────────
+    def _warn_missing_voice(self, voice: str) -> None:
+        """缓存 key 含音色：某音色一个 clip 都没有时显性告警（只报一次）。"""
+        if not voice or voice in self._warned_voices:
+            return
+        try:
+            voices = self.store.voices(self.avatar_id)
+        except Exception:
+            return
+        if voices.get(voice):
+            return
+        self._warned_voices.add(voice)
+        try:
+            from utils.logger import logger
+            logger.warning(
+                "[FixedCache] no clips for voice=%r (cached=%s, avatar=%s); "
+                "this voice always synthesizes live (+1-3s on fixed lines)",
+                voice, voices, self.avatar_id)
+        except Exception:
+            pass
+
     def _voice_for(self, datainfo: dict) -> str:
         """Per-message voice override must match the clip or it is a miss."""
         tts = (datainfo or {}).get("tts")
@@ -117,11 +138,13 @@ class CachedClipPlayer:
             return False
         if self.require_kind and kind not in self.kinds:
             return False
+        voice = self._voice_for(datainfo)
         clip = self.store.lookup(kind=kind, text=text, avatar_id=self.avatar_id,
-                                 voice=self._voice_for(datainfo),
+                                 voice=voice,
                                  tts_engine=self.tts_engine,
                                  check_video=False)
         if clip is None:
+            self._warn_missing_voice(voice)
             return False
         return self.play(avatar, clip, text, kind, datainfo)
 

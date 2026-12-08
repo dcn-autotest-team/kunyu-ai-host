@@ -173,6 +173,49 @@ class ClipStoreTest(unittest.TestCase):
         self.assertEqual(res["remaining"], 1)
 
 
+class VoiceAvailabilityTest(unittest.TestCase):
+    """缓存 key 含音色：换音色必须有可见的“没有 clip”信号。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = ClipStore(self.tmp.name)
+        self.audio = np.zeros(SAMPLE_RATE, dtype=np.float32)
+        self.audio[100:SAMPLE_RATE - 100] = 0.2
+        self.store.write(kind="opening", text="各位好", avatar_id="a36",
+                         voice="v1", audio16k=self.audio,
+                         mp4_bytes=_make_mp4(self.audio.size))
+        self.store.write(kind="closing", text="散会", avatar_id="a36",
+                         voice="v1", audio16k=self.audio,
+                         mp4_bytes=_make_mp4(self.audio.size))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_voices_lists_cached_voices(self):
+        self.assertEqual(self.store.voices("a36").get("v1"), 2)
+        self.assertEqual(self.store.voices("a37"), {})
+
+    def test_player_warns_once_for_uncached_voice(self):
+        from unittest.mock import patch
+        player = CachedClipPlayer(self.store, avatar_id="a36", voice="v2",
+                                  kinds=("opening", "closing"))
+        av = FakeAvatar()
+        with patch("utils.logger.logger") as fake_logger:
+            self.assertFalse(player.maybe_play(av, "各位好", {"kind": "opening"}))
+            self.assertFalse(player.maybe_play(av, "各位好", {"kind": "opening"}))
+        self.assertEqual(len(fake_logger.warning.call_args_list), 1)
+        self.assertIn("no clips for voice", fake_logger.warning.call_args.args[0])
+
+    def test_known_voice_does_not_warn_on_text_miss(self):
+        from unittest.mock import patch
+        player = CachedClipPlayer(self.store, avatar_id="a36", voice="v1",
+                                  kinds=("opening", "closing"))
+        av = FakeAvatar()
+        with patch("utils.logger.logger") as fake_logger:
+            self.assertFalse(player.maybe_play(av, "没缓存的句子", {"kind": "opening"}))
+        self.assertEqual(fake_logger.warning.call_args_list, [])
+
+
 class PlanTest(unittest.TestCase):
     def test_video_precedes_audio_and_one_frame_per_two_steps(self):
         plan = plan_clip(6, 3)
