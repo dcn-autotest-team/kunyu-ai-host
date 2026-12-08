@@ -3847,7 +3847,6 @@ let _vpMeetingKey = '';          // 客户端 meeting_id（localStorage 口径�
 let _vpDbMeetingKey = '';        // meeting_host/minutes/meetings.db 的 meeting_key
 let _vpTurnSpeakers = new Map(); // turn_id -> speaker（服务端标签）
 let _vpSynced = false;
-let _vpPrevSpeaker = null;
 let _vpQueue = Promise.resolve();
 let _vpLabelsTimer = null;
 
@@ -4102,7 +4101,6 @@ function vpObserveTranscript(list, meetingId, dbKey) {
         _vpSpeakers = new Map();
         _vpTurnSpeakers = new Map();
         _vpSeen = new Set();
-        _vpPrevSpeaker = null;
         vpResetAudioRing();
         vpLoadLabels(mid, key);
     }
@@ -4148,25 +4146,24 @@ function vpObserveTranscript(list, meetingId, dbKey) {
 }
 
 function vpFallbackSpeaker(reason) {
-    if (_vpPrevSpeaker && _vpPrevSpeaker.name && _vpPrevSpeaker.name !== '未识别') {
-        return { ..._vpPrevSpeaker, inherited: true, reason: reason || '' };
-    }
-    return { name: '未识别', unknown: true, color: 'var(--zinc-300)', reason: reason || '' };
+    // A nearby speaker is not evidence for the current turn.
+    return { name: '未识别', matched: false, unknown: true, color: 'var(--zinc-300)', reason: reason || '' };
 }
 
 function vpFinalizeSpeaker(key, speaker, item) {
     _vpSpeakers.set(key, speaker);
     if (item && item.turnId) _vpTurnSpeakers.set(item.turnId, speaker);
-    if (speaker && speaker.matched) _vpPrevSpeaker = { ...speaker };
     vpSaveLabelsSoon();
     vpRefreshSpeakerNode(key);
-    // 服务端持久化：meeting_key + turn_id 回写 minutes_turns.speaker_*
-    if (item && item.turnId) vpPostSpeakerLabel(item, speaker);
+    // Unknown is a local review state, not a name to write over a server label.
+    if (item && item.turnId && speaker && speaker.matched === true && !speaker.inherited) {
+        vpPostSpeakerLabel(item, speaker);
+    }
 }
 
 function vpIdentifyEntry(item) {
     const plain = item.text.replace(/[，。！？；：、…,.!?;:\s]/g, '');
-    // 短句（“嗯/对/好”）用固定窗口很容易切到别人，直接沿用上一位
+    // 短句（“嗯/对/好”）没有足够证据区分发言人。
     if (plain.length < VP_MIN_TEXT_CHARS) return vpFinalizeSpeaker(item.key, vpFallbackSpeaker('短句'), item);
     return vpEnsureEngine().then(ok => {
         if (!ok) return vpFinalizeSpeaker(item.key, vpFallbackSpeaker('引擎未就绪'), item);
