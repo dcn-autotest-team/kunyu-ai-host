@@ -2777,6 +2777,9 @@ window.kunyuApplyProgramGraphic = applyProgramGraphic;
 
 async function pollStageSidebar() {
     if (document.hidden || !window.KunyuStageSidebar) return;
+    // 权威资料来自 Show Control。仅在实时链路明确已连接时略过；首次接回、
+    // 重连中、旧版模式仍走原有轮询，下一次 tick 会重新读取当前状态。
+    if (window.__kunyuShowControl && pc && pc.connectionState === 'connected') return;
     let body = null;
     try {
         const resp = await fetch('/api/host/status', { cache: 'no-store' });
@@ -3009,6 +3012,23 @@ function captionTime(t) {
         .map(n => String(n).padStart(2, '0')).join(':');
 }
 
+// 保持已在正确位置的节点及其键盘焦点；历史列表已有的草稿留在末尾。
+function placeCaptionNodes(parent, ordered) {
+    let cursor = parent.firstElementChild;
+    if (!cursor) {
+        const fragment = document.createDocumentFragment();
+        for (const node of ordered) fragment.appendChild(node);
+        parent.appendChild(fragment);
+        return;
+    }
+    const focus = parent.contains(document.activeElement) ? document.activeElement : null;
+    for (const node of ordered) {
+        if (node === cursor) cursor = cursor.nextElementSibling;
+        else parent.insertBefore(node, cursor);
+    }
+    if (focus && document.activeElement !== focus) focus.focus({preventScroll: true});
+}
+
 function refreshCaptionChips() {
     const box = document.getElementById('captionChips');
     if (!box) return;
@@ -3020,37 +3040,45 @@ function refreshCaptionChips() {
     });
     if (_capSpeakerFilter && !counts.has(_capSpeakerFilter)) _capSpeakerFilter = '';
     box.hidden = !_capHistory.length;
-    box.textContent = '';
+    const old = new Map(Array.from(box.children, chip => [chip.dataset.speaker, chip]));
+    const ordered = [];
 
     function addChip(label, value, count, color) {
-        const chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = 'cd-chip';
-        chip.dataset.speaker = value;
-        chip.setAttribute('aria-pressed', value === _capSpeakerFilter ? 'true' : 'false');
-        if (color) {
-            const dot = document.createElement('span');
-            dot.className = 'cd-chip-dot';
-            dot.setAttribute('aria-hidden', 'true');
-            chip.style.setProperty('--cd-color', color);
-            chip.append(dot);
+        let chip = old.get(value);
+        if (!chip) {
+            chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'cd-chip';
+            chip.dataset.speaker = value;
+            if (color) {
+                const dot = document.createElement('span');
+                dot.className = 'cd-chip-dot';
+                dot.setAttribute('aria-hidden', 'true');
+                chip.style.setProperty('--cd-color', color);
+                chip.append(dot);
+            }
+            chip.append(document.createTextNode(label));
+            const num = document.createElement('span');
+            num.className = 'cd-chip-count';
+            chip.append(num);
+            chip.onclick = () => {
+                _capSpeakerFilter = value;
+                _capStickBottom = true;
+                renderCaptionHistory(true);
+                updateCaptionDraft();
+            };
         }
-        chip.append(document.createTextNode(label));
-        const num = document.createElement('span');
-        num.className = 'cd-chip-count';
-        num.textContent = String(count);
-        chip.append(num);
-        chip.onclick = () => {
-            _capSpeakerFilter = value;
-            _capStickBottom = true;
-            renderCaptionHistory(true);
-            updateCaptionDraft();
-        };
-        box.appendChild(chip);
+        old.delete(value);
+        const pressed = value === _capSpeakerFilter ? 'true' : 'false';
+        if (chip.getAttribute('aria-pressed') !== pressed) chip.setAttribute('aria-pressed', pressed);
+        const num = chip.lastElementChild;
+        if (num.textContent !== String(count)) num.textContent = String(count);
+        ordered.push(chip);
     }
-
     addChip('全部', '', _capHistory.length, null);
     names.forEach(name => addChip(name, name, counts.get(name), captionSpeakerColor(name)));
+    for (const stale of old.values()) stale.remove();
+    placeCaptionNodes(box, ordered);
 }
 
 function filteredCaptionEntries() {
@@ -3108,9 +3136,12 @@ function joinCaptionTexts(entries) {
     return out;
 }
 
-function captionTurnNode(turn, query, isLive) {
+// 只保留当前可见的回合。以首条记录的对象标识作键，同一毫秒也不会撞键。
+let _capTurnRows = new Map();
+
+function captionTurnNode(turn) {
     const row = document.createElement('article');
-    row.className = 'cd-item' + (isLive ? ' is-live' : '');
+    row.className = 'cd-item';
     row.dataset.speaker = turn.speaker;
     row.style.setProperty('--cd-color', captionSpeakerColor(turn.speaker));
 
@@ -3128,30 +3159,66 @@ function captionTurnNode(turn, query, isLive) {
     name.textContent = turn.speaker;
     const time = document.createElement('time');
     time.className = 'cd-time';
-    time.dateTime = new Date(turn.start).toISOString();
-    time.textContent = captionTime(turn.start);
     const copy = document.createElement('button');
     copy.type = 'button';
     copy.className = 'cd-copy';
     copy.title = '复制这段发言';
     copy.setAttribute('aria-label', `复制 ${turn.speaker} 的这段发言`);
     copy.innerHTML = '<svg aria-hidden="true"><use href="#i-copy"/></svg><span>复制</span>';
-    copy.onclick = () => copyCaptionText(joinCaptionTexts(turn.entries));
-    head.append(name, time);
-    if (isLive) {
-        const now = document.createElement('span');
-        now.className = 'cd-now';
-        now.textContent = '刚刚';
-        head.append(now);
-    }
-    head.append(copy);
+    head.append(name, time, copy);
 
     const body = document.createElement('div');
     body.className = 'cd-text';
-    appendHighlighted(body, joinCaptionTexts(turn.entries), query);
     main.append(head, body);
     row.append(avatar, main);
-    return row;
+    const view = {row, time, body, copy, entries: [], query: null, start: null, liveTag: null};
+    copy.onclick = () => copyCaptionText(joinCaptionTexts(view.entries));
+    return view;
+}
+
+function patchCaptionTurn(view, turn, query, live) {
+    if (view.start !== turn.start) {
+        view.time.dateTime = new Date(turn.start).toISOString();
+        view.time.textContent = captionTime(turn.start);
+        view.start = turn.start;
+    }
+    // 过滤会把原本分开的句子合为一段；不能只按段首或条数判断正文没变。
+    if (view.query !== query || view.entries.length !== turn.entries.length
+        || !turn.entries.every((e, i) => e === view.entries[i])) {
+        view.entries = turn.entries;
+        view.query = query;
+        if (query) view.body.replaceChildren();
+        appendHighlighted(view.body, joinCaptionTexts(view.entries), query);
+    }
+    if (live && !view.liveTag) {
+        const tag = document.createElement('span');
+        tag.className = 'cd-now';
+        tag.textContent = '刚刚';
+        view.copy.before(tag);
+        view.liveTag = tag;
+        view.row.classList.add('is-live');
+    } else if (!live && view.liveTag) {
+        view.liveTag.remove();
+        view.liveTag = null;
+        view.row.classList.remove('is-live');
+    }
+}
+
+function reconcileCaptionTurns(list, turns, query, lastEntry) {
+    const next = new Map();
+    for (const turn of turns) {
+        const first = turn.entries[0], last = turn.entries[turn.entries.length - 1];
+        const view = _capTurnRows.get(first) || captionTurnNode(turn);
+        const live = !query && !_capSpeakerFilter && last === lastEntry
+            && Date.now() - last.t < CAP_LIVE_WINDOW_MS;
+        patchCaptionTurn(view, turn, query, live);
+        next.set(first, view);
+    }
+    for (const [key, view] of _capTurnRows) {
+        if (!next.has(key)) view.row.remove();
+    }
+    placeCaptionNodes(list, Array.from(next.values(), view => view.row));
+    _capTurnRows = next;
 }
 
 function updateCaptionMeta(items, total) {
@@ -3285,7 +3352,7 @@ function renderCaptionHistory(forceScroll) {
     const q = (document.getElementById('captionSearch')?.value || '').trim().toLowerCase();
     const following = forceScroll || _capStickBottom;
     const prevTop = list.scrollTop;
-    list.textContent = '';
+    reconcileCaptionTurns(list, captionTurns(items), q, _capHistory[total - 1]);
 
     if (!items.length) {
         empty.hidden = false;
@@ -3300,22 +3367,10 @@ function renderCaptionHistory(forceScroll) {
                 : '连接并开始对话后，完整字幕会实时出现在这里。';
         }
         if (hint) hint.hidden = noMatch;
-        updateCaptionDraft();
     } else {
         empty.hidden = true;
-        const lastEntry = _capHistory[total - 1];
-        const turns = captionTurns(items);
-        const frag = document.createDocumentFragment();
-        turns.forEach(turn => {
-            const lastOfTurn = turn.entries[turn.entries.length - 1];
-            const isLive = !q && !_capSpeakerFilter
-                && lastEntry === lastOfTurn
-                && Date.now() - lastOfTurn.t < CAP_LIVE_WINDOW_MS;
-            frag.appendChild(captionTurnNode(turn, q, isLive));
-        });
-        list.appendChild(frag);
-        updateCaptionDraft();
     }
+    updateCaptionDraft();
 
     updateCaptionMeta(items, total);
 
