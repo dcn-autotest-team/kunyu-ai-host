@@ -166,6 +166,13 @@ AF_SLICE_WAIT = min(0.005, VIDEO_STEP_SEC / 4.0)
 AF_QUEUE_CAP = int(os.getenv("REMOTE_RENDER_VIDEO_QUEUE_CAP", "3"))
 # 发送队列里常驻的目标帧数：2 帧在 30fps 下是 67ms，既够抗抖动又不会迟到。
 AF_QUEUE_TARGET = max(1, int(os.getenv("REMOTE_RENDER_VIDEO_QUEUE_TARGET", "2")))
+# 解码后的原始帧队列。旧值 8 帧（267ms@30fps）会把解码线程卡在播放速度上：
+# 每片 MP4 解码到 8 帧就阻塞，后面的 /render 结果无法继续解码，fetch 线程
+# 又被 _af_video_sources(4) 卡住，整条渲染管线退化成“跟着播放走”。
+# 实测旧值 300 字 live TTS 会累计 500+ resync drops；64 帧（2.1s）留够
+# 一片 render 的余量后 0 drops。放大后解码线程能一次把整片帧释放出来。
+AF_RAW_QUEUE = max(8, int(os.getenv("REMOTE_RENDER_RAW_QUEUE", "64")))
+AF_SOURCE_QUEUE = max(4, int(os.getenv("REMOTE_RENDER_SOURCE_QUEUE", "16")))
 
 
 def _wav_bytes(samples: np.ndarray, sample_rate: int) -> bytes:
@@ -295,8 +302,8 @@ class RemoteMuseAvatar(BaseAvatar):
         # and status helpers never need getattr guards; threads only start
         # when AUDIO_FIRST is on.
         self._af_audio_queue = queue.Queue()
-        self._video_queue = queue.Queue(maxsize=8)
-        self._af_video_sources = queue.Queue(maxsize=4)
+        self._video_queue = queue.Queue(maxsize=AF_RAW_QUEUE)
+        self._af_video_sources = queue.Queue(maxsize=AF_SOURCE_QUEUE)
         self._af_pending_video = None
         self._af_t0 = None
         self._af_pushed_steps = 0
@@ -307,6 +314,11 @@ class RemoteMuseAvatar(BaseAvatar):
         self._af_dropped_frames = 0
         self._af_resync_drops = 0
         self._af_video_started = False
+        # 音频欠载（TTS 供给 <1x）时，音频内容实际比 t0 晚；视频 due 必须
+        # 跟着同一个偏移一起后退，否则画面会在音频停顿期间继续前进，随后
+        # 永久错位。偏移只增不减，下一句 start 时归零。
+        self._af_anchor_shift = 0.0
+        self._af_starve_started_at = None
         self._af_start_reserve = 0.0
         self._af_last_video_at = 0.0
         self._af_last_idle_at = 0.0
@@ -316,8 +328,10 @@ class RemoteMuseAvatar(BaseAvatar):
         self._af_turn_id = None
         self._af_video_marked = False
         if AUDIO_FIRST:
-            logger.info("[RemoteM150] audio-first on lookahead=%.2fs video=%s max_chunk=%.1fs",
-                        AUDIO_FIRST_LOOKAHEAD, AUDIO_FIRST_VIDEO, AUDIO_FIRST_MAX_CHUNK)
+            logger.info("[RemoteM150] audio-first on lookahead=%.2fs video=%s max_chunk=%.1fs "
+                        "raw_q=%d source_q=%d trace=%s",
+                        AUDIO_FIRST_LOOKAHEAD, AUDIO_FIRST_VIDEO, AUDIO_FIRST_MAX_CHUNK,
+                        AF_RAW_QUEUE, AF_SOURCE_QUEUE, AV_TRACE)
         logger.info("[RemoteM150] render_url=%s idle_frame=%s continuity=%s context_ms=%.0f fps=%d",
                     self.render_url, "ok" if self._idle_frame is not None else "none",
                     "on" if CONTINUITY else "off", CONTEXT_MS, RENDER_FPS)
@@ -788,11 +802,14 @@ class RemoteMuseAvatar(BaseAvatar):
                 except Exception:
                     aq = vq = None
                 logger.info(
-                    "[AVTRACE] aq=%s vq=%s t0=%s steps=%s fq=%s vfq=%s",
+                    "[AVTRACE] aq=%s vq=%s t0=%s steps=%s fq=%s vfq=%s "
+                    "afq=%s rq=%s srcq=%s",
                     aq, vq,
                     ('%.3f' % (time.perf_counter() - self._af_t0)) if self._af_t0 else '-',
                     self._af_pushed_steps, self._frame_queue.qsize(),
-                    self._video_queue.qsize())
+                    self._video_queue.qsize(),
+                    self._af_audio_queue.qsize(), self._render_queue.qsize(),
+                    self._af_video_sources.qsize())
             # At most one due video frame per iteration keeps 25 fps pacing.
             if self._af_push_due_video(quit_event):
                 continue
@@ -856,14 +873,15 @@ class RemoteMuseAvatar(BaseAvatar):
             self._af_pending_video = None
             return True
         now = time.perf_counter()
-        if due_at > now:
+        effective_due = due_at + self._af_anchor_shift
+        if effective_due > now:
             # 首帧严格等 due，保证不会早于音频；后续帧允许提前 2 帧入队，
             # 让 WebRTC 视频队列有 2 帧余量，减少 30fps 下的调度空档。
             lead = VIDEO_QUEUE_LEAD if self._af_video_marked else 0.0
-            if due_at - now > lead:
+            if effective_due - now > lead:
                 self._af_pending_video = item
                 # Short wait so audio/frame_queue marks stay responsive.
-                quit_event.wait(min(0.020, due_at - now))
+                quit_event.wait(min(0.020, effective_due - now))
                 return True
         with self._playback_lock:
             if not self._current(generation):
@@ -893,6 +911,14 @@ class RemoteMuseAvatar(BaseAvatar):
         except Exception:
             return 0
 
+    def _af_track_audio_depth(self):
+        """音轨里还没发出去的 20ms 帧数；用于区分“欠载”和“已提前缓冲”。"""
+        try:
+            depths = self.output.queue_depths()
+            return int(depths[0] or 0)
+        except Exception:
+            return 0
+
     def _af_played_step(self):
         if self._af_t0 is None:
             return 0
@@ -915,10 +941,26 @@ class RemoteMuseAvatar(BaseAvatar):
                 samples, meta, generation, is_start, is_end, start_step, clock_evt = \
                     self._af_audio_queue.get(timeout=0.02)
             except queue.Empty:
+                # 源音频欠载，且音轨里也没有余量时才计入“真实停顿”。
+                # 只看 target 是否过期会被正常 lookahead 误伤。
+                if (self._af_t0 is not None and self._af_open
+                        and self._af_track_audio_depth() <= 1
+                        and self._af_starve_started_at is None):
+                    self._af_starve_started_at = time.perf_counter()
                 continue
             if not self._current(generation):
                 continue
+            if self._af_starve_started_at is not None:
+                gap = time.perf_counter() - self._af_starve_started_at
+                self._af_starve_started_at = None
+                if gap > AUDIO_STEP:
+                    # 音频实际停顿了 gap 秒；把视频时钟同步后移，画面跟音频
+                    # 一起冻结/恢复，而不是在音频空档里继续动。
+                    self._af_anchor_shift = max(self._af_anchor_shift, gap)
             if is_start:
+                # 新句从新的 t0 重新计时，上一句的欠载偏移不带入。
+                self._af_anchor_shift = 0.0
+                self._af_starve_started_at = None
                 # 首片已经 render 完成（或音频兜底）才会走到这里；decode lead
                 # 覆盖 MP4 解码/首帧入队。音频首帧不早于 t0，视频首帧也在 t0。
                 reserve = max(AUDIO_FIRST_STARTUP_RESERVE, AUDIO_FIRST_DECODE_LEAD)
@@ -1037,11 +1079,12 @@ class RemoteMuseAvatar(BaseAvatar):
                     frames_seen += 1
                     self._af_video_frames += 1
                     now = time.perf_counter()
-                    if should_drop_due(due, now, AUDIO_FIRST_VIDEO,
+                    effective_due = due + self._af_anchor_shift
+                    if should_drop_due(effective_due, now, AUDIO_FIRST_VIDEO,
                                        tolerance_sec=VIDEO_DROP_TOLERANCE):
                         self._af_dropped_frames += 1
                         continue  # too late: never show stale lips
-                    if should_resync_due(due, now, self._af_video_started,
+                    if should_resync_due(effective_due, now, self._af_video_started,
                                          VIDEO_RESYNC_LAG_SEC):
                         # delay 策略的有界追帧：画面已经起播后，落后音频超过
                         # 阈值的帧直接丢，避免“永不丢帧”把声画错位一直累积。
@@ -1519,6 +1562,8 @@ class RemoteMuseAvatar(BaseAvatar):
             self._af_fetch_steps = 0
             self._af_t0 = None
             self._af_pushed_steps = 0
+            self._af_anchor_shift = 0.0
+            self._af_starve_started_at = None
             if hasattr(self.output, "flush_pending"):
                 self.output.flush_pending()
             # start 可能已通过 data channel；按原事件发送一个兼容旧页面的取消终态。
