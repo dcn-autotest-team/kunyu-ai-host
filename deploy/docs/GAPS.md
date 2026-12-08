@@ -67,8 +67,10 @@
 
 - [x] A/V 丢帧：`.env` `REMOTE_RENDER_AUDIO_FIRST_VIDEO` 由 `drop` 改为 `delay`
   （备份在 `/root/kunyu-backups/`）；隔离实测 0 丢帧、30fps、元素偏移
-  28.0–30.8ms/漂移 0。门禁 `tests/tools/av_sync_gate.py`，
-  artifact `tests/baseline/gates/AVSYNC-RELEASE-FINAL-20261208.GATE.md`。
+  28.0–30.8ms/漂移 0；部署后 frame media offset p50 -20.3ms/p95_abs
+  38.9ms。门禁 `tests/tools/av_sync_gate.py`，
+  artifact `tests/baseline/gates/AVSYNC-RELEASE-FINAL-20261208.GATE.md`、
+  `AVSYNC-POSTDEPLOY3-20261208.GATE.md`。
 - [x] T16 固定缓存缺失：已重建 `tpl_meeting_room_man` 10 条 30fps/m01 clip，
   E2E-A 由 miss 转 PASS；E2E-B live miss 2.329s/3.2s PASS。
 - [x] **render 30fps/T16 基线已批准并迁移（2026-12-08）**：旧基线
@@ -77,8 +79,10 @@
   帧，单帧 18.1ms 快于旧 19.0ms），旧基线保留回滚。AGENTS §8 与
   `scripts/release_agent.py` 默认值已更新；详见
   `BASELINE-CHANGE-20261208-RENDER-30FPS.md`。
-- [ ] **提交/同步**：当前工作树有大量未提交改动；`release_agent` 要求
-  clean worktree。先 commit → push → `sync-150.sh`；`.env` 不在同步范围，
-  目标机需单独保留 `REMOTE_RENDER_AUDIO_FIRST_VIDEO=delay`。
+- [x] **提交/推送/部署（2026-12-08）**：release commit 已 push 到 `backup`
+  的 `main`；150 本机按 `sync-150.sh` 同款步骤执行 `git archive HEAD`
+  （排除 `.env/config/data/meeting_host/...`）+ 写 VERSION + 重启 + 健康
+  检查。`.env` 的 `delay` 与 T16 缓存保留。备注：本沙箱 `ssh kuntai`
+  公钥被拒且脚本为 CRLF，原脚本无法直接运行。
 - 备注：E2E-B 隔离实例必须用 8016–8020，`run_host_scenario.py --pcm-timing`
   只认这个 allow-list；否则 rc=2。

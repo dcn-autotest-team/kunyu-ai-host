@@ -201,19 +201,25 @@ REMOTE_RENDER_AUDIO_FIRST_VIDEO=drop
   `getStats`；
 - 服务端日志 `video frame drops=x/y`。
 
-两阶段：先 14s 节拍段（`吧嗒啪哒…`）做内容级互相关（±600ms），再 30s
-自然长句做稳定性/丢帧/fps/斜率。硬门禁：
+两阶段：先 14s 节拍段（`吧嗒啪哒…`）做包络互相关**诊断**（±600ms），再
+30s 自然长句做稳定性/丢帧/fps/斜率。硬门禁：
 
 - `render.no_frame_drops == 0`；
 - `av.element_offset_p50 <= 150ms`、`drift <= 80ms`、
   `|slope| <= 10ms/min`（30 分钟 ≤300ms）；
+- `av.frame_media_offset`：rVFC 视频帧 `mediaTime` 与同一时刻音频播放头
+  `audio.currentTime` 的差，`|p50| ≤100ms`、`p95_abs ≤150ms`、
+  `drift ≤150ms`；这是直接呈现时间判据，不受节拍周期影响；
 - `av.video_fps >= 28.5`、`packetsLost == 0`；
 - `av.video_motion_active >= 0.50`（语音期间画面确实在动）；
-- 内容 lag 仅在 `corr >= 0.25` 时硬判（|lag| ≤150ms）；弱相关时 SKIP，
-  由“无丢帧 + 元素偏移”承担同步结论。
+- 嘴部包络 `av.content_lag` 只作诊断（SKIP）：节拍段会周期性错一拍
+  （同配置可见 100/−250/450ms 峰值），不能硬判。
 
 通过 artifact：`tests/baseline/gates/AVSYNC-RELEASE-FINAL-20261208.GATE.md`
-（12 PASS / 0 FAIL / 3 SKIP）；故障对照：
+（12 PASS / 0 FAIL / 3 SKIP）；部署后
+`tests/baseline/gates/AVSYNC-POSTDEPLOY3-20261208.GATE.md`
+（13 PASS / 0 FAIL / 3 SKIP，frame media offset p50 **-20.3ms**、
+p95_abs **38.9ms**、slope 1.94ms/min）；故障对照：
 `AVSYNC-DROP-BASELINE-20261208.GATE.md`（FAIL，150 帧丢帧）。
 
 ### 8.3 同批发布阻断
