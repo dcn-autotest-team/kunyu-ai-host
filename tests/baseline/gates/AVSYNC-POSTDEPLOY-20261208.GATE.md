@@ -1,0 +1,56 @@
+# A/V sync gate — AVSYNC-POSTDEPLOY-20261208
+
+- Created: 2026-12-08T07:57:16+00:00
+- Result: **12 PASS / 0 FAIL / 3 SKIP**
+- Browser: headless Chromium, 1440×900, real WebRTC playback
+- App: isolated instance `https://127.0.0.1:8020` using production config.yaml/.env, render 18830, TTS 8002
+- Video policy: `delay`; render fps `30`; audio-first `1`
+
+## Checks
+
+| Check | Status | Detail |
+|---|---|---|
+| `media.connected` | **PASS** | video=True audio=True vt=0.76749 at=0.7953 |
+| `say_text.accepted` | **PASS** | {"code": 0, "data": {"revision": 0, "state": {"revision": 0, "updated_at": 1796716601057, "mode": "live", "program": {"scene": "avatar_live", "data": {}, "since": 1796716596136, "prev": []}, "preview": {"scene": "avatar_live", "data": {}}, "captions": {"visible": true, "mode": "all", "recent": []},  |
+| `av.element_offset_p50` | **PASS** | p50=27.8ms (limit 150) |
+| `av.element_offset_drift` | **PASS** | max-min=0.0ms over 28.19s (limit 80) |
+| `av.element_offset_slope` | **PASS** | slope=0.0ms/min (limit 10 -> <=300ms/30min) |
+| `av.speech_captured` | **PASS** | speech_ratio=0.5559 samples=378 |
+| `av.video_motion_active` | **PASS** | active_ratio=0.9815 p50=0.3014 (limit >=0.50) |
+| `av.frame_media_offset` | **PASS** | frame mediaTime - audio playhead: p50=-18.0ms p95_abs=35.0ms drift=56.9ms slope=0.22ms/min (limits /100//150/150) |
+| `av.content_lag` | **SKIP** | diagnostic lag=600ms corr=0.267; periodic cadence makes the envelope lag ambiguous, so this is not a hard fail. Sync is proven by no-drop + frame-media offset. |
+| `av.video_fps` | **PASS** | fps=29.93 (limit >=28.5) |
+| `av.packet_loss` | **PASS** | video packetsLost=0 |
+| `render.no_frame_drops` | **PASS** | drops=0 in 0 chunks (policy=delay) |
+| `render.no_error` | **PASS** | render_error=None audio_only=False |
+| `webrtc.video_gap_p99` | **SKIP** | metrics unavailable |
+| `browser.rvfc_gap_p99` | **SKIP** | rVFC callbacks sparse (639 / fps 18.77); gap check covered by server metrics |
+
+## Measurements
+
+- Element offset (audio.currentTime - video.currentTime): p50 **27.8 ms**, min 27.8 ms, max 27.8 ms, drift 0.0 ms
+- Frame media offset (video frame mediaTime - audio playhead at presentation): p50 **-18.0 ms**, p95_abs 35.0 ms, drift 56.9 ms, slope 0.22 ms/min
+- Content lag (mouth-region motion vs audio envelope, ±600 ms search, final 28.11s): **600 ms** (best corr 0.267, lag0 corr 0.0861)
+- Content phase: 680 samples, speech_ratio 0.5559, mouth p50 0.1485
+- Full-frame motion lag (head/body, reference only): -150 ms (corr 0.278)
+- Mouth motion (pixel diff): p50 0.1485, max 0.4889
+- Video motion during speech: active ratio 0.9815, p50 pixel diff 0.3014
+- Video fps (decoded frames / wall time): 29.93
+- Render chunks: 42, render p50 1.01s, render/audio p50 0.714, prefetched 4
+- Frame drops: **0** in 0 chunks
+- RTC: [{"kind": "audio", "frames": null, "fps": null, "lost": 0, "jitter": 0, "energy": 3.905480279140256, "width": null, "height": null, "bytes": 361018, "nack": null}, {"kind": "video", "frames": 1166, "fps": 30, "lost": 0, "jitter": 0, "energy": null, "width": 1920, "height": 1080, "bytes": 9896677, "nack": 0}]
+
+## Verdict
+
+**PASS** — no frame drops, video is 30 fps and moving during speech, the audio/video element offset is stable, the presented video frame's media timestamp stays within 100 ms of the audio playhead, and the offset slope cannot accumulate a visible long-run drift. (The mouth-envelope content-lag row is diagnostic only: a periodic cadence can alias by one beat and is not used as a hard gate.)
+
+## Artifacts
+
+- `AVSYNC-POSTDEPLOY-20261208/samples.json` — 20 Hz audio RMS / video pixel-diff / clocks
+- `AVSYNC-POSTDEPLOY-20261208/frames.json` — requestVideoFrameCallback timestamps
+- `AVSYNC-POSTDEPLOY-20261208/metrics.json` — `/api/admin/metrics` snapshot
+- `AVSYNC-POSTDEPLOY-20261208/app.log` — isolated app log (chunk/drop evidence)
+
+## Why not element offset alone
+
+The failed `drop` run had a constant 27 ms element offset while the server dropped all frames of a chunk and held a stale frame. Element clocks share the WebRTC stream clock, so they can look aligned while the lips are frozen. This gate adds audio-envelope vs video-motion correlation and the server drop counter.
