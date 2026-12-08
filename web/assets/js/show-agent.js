@@ -155,6 +155,10 @@
     }
 
     function readLastFrameAt() {
+        if (typeof window.stagePresentedFrameAgeMs === 'function') {
+            const age = window.stagePresentedFrameAgeMs();
+            return age === null ? 0 : Date.now() - age;
+        }
         try {
             if (typeof lastVideoFrameAt !== 'undefined' && lastVideoFrameAt) {
                 return Number(lastVideoFrameAt) || 0;
@@ -195,6 +199,7 @@
     // “假在线”看门狗只认全局 lastVideoFrameAt。这里给真正可见的
     // #bigscreenVideo 单独挂一个帧时钟，大屏期间持续刷新它。
     function syncBigscreenClock(force) {
+        if (typeof window.stagePresentedFrameAgeMs === 'function') return;  // New stage owns the observer.
         const big = document.getElementById('bigscreenVideo');
         if (!big || typeof big.requestVideoFrameCallback !== 'function') return;
         if (big.__kunyuBigClock && !force) return;
@@ -204,7 +209,7 @@
         const tick = () => {
             if (gen !== big.__kunyuBigClockGen) return;
             if (bigscreenOn() && big.srcObject) {
-                try { lastVideoFrameAt = Date.now(); } catch (e) { /* 非舞台页 */ }
+                try { if (typeof lastVideoFrameAt !== 'undefined') lastVideoFrameAt = Date.now(); } catch (e) { /* 非舞台页 */ }
             }
             if (typeof big.requestVideoFrameCallback === 'function') {
                 big.requestVideoFrameCallback(tick);
@@ -218,7 +223,7 @@
     // 防止浏览器在后台把 rVFC 回调取消。
     document.addEventListener('visibilitychange', function () {
         if (document.hidden) return;
-        try { lastVideoFrameAt = Date.now(); } catch (e) { /* 非舞台页 */ }
+        try { if (typeof lastVideoFrameAt !== 'undefined') lastVideoFrameAt = Date.now(); } catch (e) { /* 非舞台页 */ }
         syncBigscreenClock(true);
     });
 
@@ -236,7 +241,7 @@
             if (!st.applyingBigscreen) st.bigscreenLocal = true;
             const result = realEnter.apply(this, arguments);
             const after = () => {
-                try { lastVideoFrameAt = Date.now(); } catch (e) { /* 非舞台页 */ }
+                try { if (typeof lastVideoFrameAt !== 'undefined') lastVideoFrameAt = Date.now(); } catch (e) { /* 非舞台页 */ }
                 syncBigscreenClock(true);
             };
             if (result && typeof result.then === 'function') {
@@ -248,7 +253,7 @@
         window.exitBigScreen = function () {
             if (!st.applyingBigscreen) st.bigscreenLocal = false;
             const result = realExit.apply(this, arguments);
-            try { lastVideoFrameAt = Date.now(); } catch (e) { /* 非舞台页 */ }
+            try { if (typeof lastVideoFrameAt !== 'undefined') lastVideoFrameAt = Date.now(); } catch (e) { /* 非舞台页 */ }
             return result;
         };
     }

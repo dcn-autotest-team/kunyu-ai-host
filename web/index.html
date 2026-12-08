@@ -1274,7 +1274,7 @@
                 </div>
             </div>
             <p class="console-hint" id="audioHint">本页只负责画面与现场声音。播报、控场请用「远程编导台」；听不到声音时点「开启声音」。</p>
-            <audio id="audio" autoplay></audio>
+            <audio id="audio"></audio>
             <div id="offerError" class="error-box" style="display:none;"></div>
         </article>
     </section>
@@ -1584,6 +1584,8 @@ let viewerInstance = null;
 // #audio 元素上，<video controls> 只改 video.muted/volume，所以两套元素必须桥接，
 // 否则原生静音按钮看起来“无效”。
 let pageAudioMuted = false;
+let _audioPausedWithPicture = false;
+let _previewHeld = false;  // An actual pause event, not the initial pre-track paused state.
 let _videoAudioBridge = false;   // 原生控制条已接管
 // 程序写入 <video> 的 muted/volume。volumechange 事件异步派发，不能用
 // 临时标志位区分“程序回写”和“用户操作”，只能比对这份期望值。
@@ -1624,6 +1626,20 @@ function syncVideoMuteIndicator(silent) {
     setVideoMutedOnly(silent);
 }
 
+function holdVoiceForPausedPreview(audio) {
+    const big = document.getElementById('bigscreen');
+    if (!_previewHeld || (big && !big.hidden) || !audio || !audio.srcObject) return false;
+    _audioPausedWithPicture = true;
+    audio.pause();
+    return true;
+}
+
+function resumePictureAudio(audio) {
+    if (!_audioPausedWithPicture) return;
+    _audioPausedWithPicture = false;
+    if (audio && audio.srcObject) audio.play().then(hideAudioHint).catch(showAudioHint);
+}
+
 function bindNativeAudioControls() {
     const video = document.getElementById('video');
     const audio = document.getElementById('audio');
@@ -1631,7 +1647,18 @@ function bindNativeAudioControls() {
     _videoAudioBridge = true;
     _videoAudioExpected = {muted: video.muted, volume: video.volume};
     // 视频开始播放后才允许同步 muted（自动播放策略只约束起播那一刻）。
-    video.addEventListener('playing', () => applyViewerAudio());
+    // The native pause button controls only #video, not the independent #audio
+    // element. A paused stage picture must not leave the presenter speaking.
+    video.addEventListener('pause', () => {
+        if (!video.paused || !video.srcObject) return;
+        _previewHeld = true;
+        if (!audio.paused) holdVoiceForPausedPreview(audio);
+    });
+    video.addEventListener('playing', () => {
+        _previewHeld = false;
+        applyViewerAudio();
+        resumePictureAudio(audio);
+    });
     video.addEventListener('volumechange', () => {
         const expected = _videoAudioExpected;
         if (expected && video.muted === expected.muted && video.volume === expected.volume) {
@@ -1642,7 +1669,7 @@ function bindNativeAudioControls() {
         if (!pageAudioMuted) viewerAudioOverride = true;   // 用户明确要声音
         audio.volume = video.volume;
         applyViewerAudio();
-        if (pageAudioMuted) return;
+        if (pageAudioMuted || holdVoiceForPausedPreview(audio)) return;
         audio.play().then(hideAudioHint).catch(err => {
             console.warn('audio autoplay blocked:', err);
             showAudioHint();
@@ -1824,7 +1851,8 @@ function enableAudio() {
     viewerAudioOverride = true;
     pageAudioMuted = false;
     applyViewerAudio();
-    audioEl.volume = 1.0;
+    audioEl.volume = document.getElementById('video').volume;
+    if (holdVoiceForPausedPreview(audioEl)) return;
     audioEl.play().then(hideAudioHint).catch(err => showError('音频播放失败：' + (err.message || err)));
 }
 
@@ -1839,7 +1867,63 @@ let autoReconnectTimer = null;
 let everConnected = false;
 let manualDisconnect = false;
 let stallReconnectPending = false;   // 假在线（连接在但画面不再出帧）
-let lastVideoFrameAt = 0;
+// Only monitor frames presented on the surface the audience is actually seeing.
+let stageFrameWatch = null;
+function resetStageFrameWatch() {
+    const old = stageFrameWatch;
+    stageFrameWatch = null;
+    if (old && old.callback != null && typeof old.video.cancelVideoFrameCallback === 'function') {
+        old.video.cancelVideoFrameCallback(old.callback);
+    }
+}
+function activeStageVideo() {
+    const big = document.getElementById('bigscreen');
+    return document.getElementById(big && !big.hidden ? 'bigscreenVideo' : 'video');
+}
+function stagePresentedFrameAgeMs() {
+    const s = stageFrameWatch;
+    if (!s || !s.observed || s.video !== activeStageVideo() || s.stream !== s.video.srcObject
+        || document.hidden || s.video.paused || s.video.ended) return null;
+    return Math.max(0, Math.round(performance.now() - s.at));
+}
+function visibleStageVideoStalled() {
+    const video = activeStageVideo();
+    if (document.hidden || !video || !video.srcObject || video.paused || video.ended) {
+        resetStageFrameWatch();
+        return false;
+    }
+    const now = performance.now();
+    if (!stageFrameWatch || stageFrameWatch.video !== video || stageFrameWatch.stream !== video.srcObject) {
+        resetStageFrameWatch();
+        stageFrameWatch = {video, stream: video.srcObject, at: now, count: null, callback: null, observed: false};
+    }
+    const state = stageFrameWatch;
+    if (typeof video.requestVideoFrameCallback === 'function') {
+        // One observer on the active surface shared by the watchdog and console.
+        if (state.callback == null) {
+            const onFrame = () => {
+                if (stageFrameWatch !== state) return;
+                state.observed = true;
+                state.at = performance.now();
+                state.callback = video.requestVideoFrameCallback(onFrame);
+            };
+            state.callback = video.requestVideoFrameCallback(onFrame);
+        }
+    } else if (typeof video.getVideoPlaybackQuality === 'function') {
+        const quality = video.getVideoPlaybackQuality();
+        const presented = quality.totalVideoFrames - quality.droppedVideoFrames;
+        if (!Number.isFinite(presented) || presented <= 0) return false;
+        if (presented !== state.count) {
+            state.count = presented;
+            state.observed = true;
+            state.at = now;
+        }
+    } else {
+        // No frame signal is not evidence of a stalled feed.
+        return false;
+    }
+    return now - state.at > 10000;
+}
 let resumedNoticePending = false;
 let noticeTimer = null;
 let recStartedAt = 0;
@@ -2000,7 +2084,9 @@ async function start() {
         clearTimeout(autoReconnectTimer);
     }
     stallReconnectPending = false;
-    lastVideoFrameAt = 0;
+    _previewHeld = false;
+    _audioPausedWithPicture = false;
+    resetStageFrameWatch();
     document.getElementById('offerError').style.display = 'none';
     clearSubtitles();
     // 清掉上一次连接（含连接中/异常残留），避免旧 pc 抢同一个全局变量
@@ -2041,31 +2127,29 @@ async function start() {
             const started = videoEl.play();
             if (started && typeof started.catch === 'function') started.catch(() => {});
             syncBigscreenVideo();
-            // 记录最近解码帧时间：连接在但长时间无新帧（假在线）时自动重连
-            const markFrame = () => {
-                lastVideoFrameAt = Date.now();
-                const v = document.getElementById('video');
-                if (v && pc && typeof v.requestVideoFrameCallback === 'function') {
-                    v.requestVideoFrameCallback(markFrame);
-                }
-            };
-            markFrame();
         } else {
             const audioEl = document.getElementById('audio');
+            // A re-offered track must not jump from the operator's set level to 100%.
+            audioEl.volume = document.getElementById('video').volume;
             audioEl.srcObject = evt.streams[0];
             applyViewerAudio();
-            audioEl.volume = 1.0;
+            if (holdVoiceForPausedPreview(audioEl)) return;
             audioEl.play().then(hideAudioHint).catch(err => {
                 console.warn('audio autoplay blocked:', err);
                 showAudioHint();
             });
         }
     });
+    let interruptedSid = null;  // Same peer can recover from disconnected without a new SDP answer.
     myPc.addEventListener('connectionstatechange', () => {
         // 旧连接的状态变化不影响当前 UI
         if (myPc !== pc) return;
-        if (myPc.connectionState === 'connected') { updateStatus(true); }
-        else if (myPc.connectionState === 'disconnected' || myPc.connectionState === 'failed') {
+        if (myPc.connectionState === 'connected') {
+            if (interruptedSid && !sessionid) setSessionId(interruptedSid);
+            interruptedSid = null;
+            updateStatus(true);
+        } else if (myPc.connectionState === 'disconnected' || myPc.connectionState === 'failed') {
+            if (myPc.connectionState === 'disconnected' && sessionid) interruptedSid = sessionid;
             updateStatus(false);
             setSessionId(null);
             if (myPc.connectionState === 'failed') {
@@ -2159,6 +2243,13 @@ function scheduleAutoReconnect(kind) {
     clearTimeout(autoReconnectTimer);
     autoReconnectTimer = setTimeout(() => {
         if (manualDisconnect) return;
+        if (kind === 'stalled' && (connState !== 'connected' || !visibleStageVideoStalled())) {
+            // Frames may have resumed during the reconnect grace period.
+            stallReconnectPending = false;
+            autoReconnectTries = Math.max(0, autoReconnectTries - 1);
+            resumedNoticePending = false;
+            return;
+        }
         // 舞台窗口常被编导台/其它窗口遮挡，Chrome 会把它判为 hidden 并节流
         // 定时器；WebRTC 在后台仍可重建，不能等窗口可见才重连。
         start._auto = true;
@@ -2168,6 +2259,7 @@ function scheduleAutoReconnect(kind) {
 
 // 从后台切回时立即补一次重连（不依赖被节流的 setTimeout）。
 document.addEventListener('visibilitychange', function () {
+    resetStageFrameWatch();
     if (document.hidden || manualDisconnect || !everConnected) return;
     if (connState === 'connected' || connState === 'connecting') return;
     clearTimeout(autoReconnectTimer);
@@ -2177,6 +2269,7 @@ document.addEventListener('visibilitychange', function () {
 });
 
 function stop() {
+    resetStageFrameWatch();
     manualDisconnect = true;
     forgetStageSession();
     clearTimeout(autoReconnectTimer);
@@ -3620,6 +3713,8 @@ async function enterBigScreen() {
     if (!stage) return;
     stage.hidden = false;
     document.body.classList.add('bigscreen-on');
+    // Projection is a separate playing surface, even if the preview was paused.
+    resumePictureAudio(document.getElementById('audio'));
     // 资料已在窗口模式就位时，进入大屏重播一次入场动画，避免“突然出现”。
     const bigSide = document.getElementById('bigscreenSidebar');
     if (bigSide && !bigSide.hidden) {
@@ -3640,7 +3735,9 @@ async function enterBigScreen() {
         if (cap) { cap.textContent = ''; cap.classList.remove('show'); }
     }
     try {
-        await stage.requestFullscreen({ navigationUI: 'hide' });
+        // Program overlays (blackout / emergency / Q&A / lower third) are siblings
+        // of #bigscreen. Fullscreen the document so the browser can paint them.
+        await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
     } catch (e) {
         console.warn('fullscreen unavailable, using overlay:', e);
     }
@@ -3654,6 +3751,7 @@ function exitBigScreen() {
     const stage = document.getElementById('bigscreen');
     if (stage) stage.hidden = true;
     document.body.classList.remove('bigscreen-on');
+    holdVoiceForPausedPreview(document.getElementById('audio'));
     if (_bigscreenTimer) { clearInterval(_bigscreenTimer); _bigscreenTimer = null; }
     if (window.StageControl) window.StageControl.syncNow();
 }
@@ -3732,8 +3830,8 @@ setInterval(tickMonitorClock, 30000);
 // 假在线看门狗：显示“直播中”但 10 秒没有新解码帧 → 自动重连
 setInterval(() => {
     if (document.hidden || manualDisconnect) return;
-    if (connState !== 'connected' || !lastVideoFrameAt) return;
-    if (Date.now() - lastVideoFrameAt > 10000 && !stallReconnectPending) {
+    if (connState !== 'connected') return;
+    if (visibleStageVideoStalled() && !stallReconnectPending) {
         stallReconnectPending = true;
         scheduleAutoReconnect('stalled');
     }
@@ -3762,7 +3860,7 @@ initCaptionUi();
 (function () {
     var q = new URLSearchParams(location.search);
     var forced = q.get('show_control');
-    var legacySrc = '/assets/js/stage-control.js?v=20261206b';
+    var legacySrc = '/assets/js/stage-control.js?v=20261209-stage';
     function setShowActive(on) {
         // 资料层用哪套数据源：Show Control 生效时只认 show state 的 graphic；
         // 回滚/旧服务器（legacy）才退回 host_log + DataChannel 自动上屏。
@@ -3780,7 +3878,7 @@ initCaptionUi();
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261208-graphic';
+    var show = '/assets/js/show-agent.js?v=20261209-stage';
     if (forced === '0') { setShowActive(false); return load(legacy); }
     if (forced === '1') return load(show);
     // 自动探测：Show Control Plane 已部署就切 v1，否则保持 v0。

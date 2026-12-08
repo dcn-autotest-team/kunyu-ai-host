@@ -26,6 +26,11 @@
         graphic_preview: '资料到预览', graphic_take: '资料上屏', graphic_clear: '清除图形',
         graphic_page: '资料翻页',
     };
+    const STAGE_CONFIRMED = {
+        take: '切播完成', panic: '安全画面已生效', recover: '直播已恢复',
+        graphic_take: '屏幕资料已上屏', graphic_clear: '屏幕资料已清除', graphic_page: '资料翻页已确认',
+        program_set: '节目切换完成', rollback: '已回切上一画面',
+    };
     const GRAPHIC_LAYOUTS = {
         side: '两栏 · 数字人左 / 资料右',
         over_shoulder: '肩上卡 · 画面右侧',
@@ -78,7 +83,6 @@
     let pendingAction = '';
     let takeFlashTimer = null;
     let ftbActive = false;
-    let ftbPrev = null;
     let panicHoldTimer = null;
     let drawerReturnFocus = null;
     let renewing = false;
@@ -361,6 +365,8 @@
         if (state && seenVersion !== stateVersion && (next.revision < state.revision ||
             (next.revision === state.revision && next.updated_at <= state.updated_at))) return;
         state = next;
+        // FTB belongs to the show, not this tab. Ordinary black cues stay independent.
+        ftbActive = next.program?.scene === 'blackout' && next.program?.data?.ftb === '1';
         stateVersion += 1;
         stateAt = Date.now();
         stateError = '';
@@ -1189,13 +1195,16 @@
             }
             commandResult = describeResult(action, data, started);
             renderAll();
-            if (!options.silent) showToast(label + (commandResult.note ? ' · ' + commandResult.note : ''), commandResult.tone === 'bad');
-            refreshAuditSoon();
-            if (!data.state || action === 'preview_set' || action === 'take' || action === 'graphic_preview') {
-                refreshState();
-                if (['take', 'panic', 'recover', 'graphic_take', 'graphic_clear',
-                     'graphic_page'].includes(action)) awaitConfirm(action);
+            const verifyStage = Object.prototype.hasOwnProperty.call(STAGE_CONFIRMED, action);
+            if (verifyStage) {
+                if (!options.silent) showToast('命令已提交，等待舞台确认');
+                // A successful HTTP response confirms control-plane state, not stage output.
+                if (Number.isInteger(data.revision)) awaitConfirm(action, data.revision);
+            } else if (!options.silent) {
+                showToast(label + (commandResult.note ? ' · ' + commandResult.note : ''), commandResult.tone === 'bad');
             }
+            refreshAuditSoon();
+            if (!data.state || action === 'preview_set' || action === 'graphic_preview') refreshState();
             return data;
         } catch (err) {
             if (err.name === 'AbortError') showToast('请求超时，正在核对控制面状态', true);
@@ -1238,9 +1247,8 @@
         const elapsed = Math.round(effect >= 0 && Number.isFinite(effect) ? effect : Date.now() - started);
         const prefix = ACTION_LABELS[action] || action;
         const applied = data.state?.stage?.applied_revision;
-        const sceneAction = ['take', 'panic', 'recover', 'graphic_take',
-                             'graphic_clear', 'graphic_page'].includes(action);
-        if (data.duplicate) return {text: prefix + ' · 已确认', tone: 'ok', note: elapsed + 'ms'};
+        const sceneAction = Object.prototype.hasOwnProperty.call(STAGE_CONFIRMED, action);
+        if (data.duplicate && !sceneAction) return {text: prefix + ' · 已确认', tone: 'ok', note: elapsed + 'ms'};
         if (data.degraded || ack.stage_online === false) return {text: prefix + ' · 已写入，切换待舞台确认', tone: 'warn', note: elapsed + 'ms'};
         if (sceneAction && (!Number.isInteger(applied) || applied < data.revision)) {
             return {text: prefix + ' · 已下发，等待舞台应用', tone: 'ok', note: elapsed + 'ms'};
@@ -1258,21 +1266,17 @@
         takeFlashTimer = setTimeout(() => document.body.classList.remove('take-flash'), 760);
     }
 
-    async function awaitConfirm(action) {
-        const revision = state?.revision;
+    async function awaitConfirm(action, revision) {
         for (let attempt = 0; attempt < 16 && (pendingAction === '' || pendingAction === action); attempt += 1) {
             await new Promise((resolve) => setTimeout(resolve, attempt < 4 ? 250 : 500));
             await refreshState();
-            if (stageOnline() && state?.stage?.applied_revision >= revision) {
+            // A newer cue may skip this one. Do not attribute its ACK to the old cue.
+            if (state?.revision > revision) return;
+            if (stageOnline() && state?.revision === revision && state.stage?.applied_revision === revision) {
                 commandResult = {text: '舞台已应用 · 确认完成', tone: 'ok'};
                 if (action === 'take' || action === 'graphic_take') flashTake();
                 renderCut();
-                if (action === 'take') return showToast('切播完成 · 已确认舞台画面');
-                if (action === 'graphic_take') return showToast('屏幕资料已上屏 · 已确认舞台画面');
-                if (action === 'graphic_clear') return showToast('屏幕资料已清除 · 已确认舞台画面');
-                if (action === 'graphic_page') return showToast('资料翻页已确认');
-                if (action === 'recover') return showToast('直播已恢复 · 声音和字幕已打开');
-                return showToast('安全画面已生效');
+                return showToast(STAGE_CONFIRMED[action] + ' · 舞台已确认');
             }
         }
         if (state?.stage?.online) showToast((ACTION_LABELS[action] || '操作') + '已下发，舞台确认较慢', true);
@@ -1999,14 +2003,15 @@
             return;
         }
         if (ftbActive) {
-            const prev = ftbPrev || {scene: 'avatar_live', data: {}};
-            const res = await runShowCommand('program_set', {scene: prev.scene || 'avatar_live', data: prev.data || {}}, '已解除 FTB');
-            if (res) { ftbActive = false; ftbPrev = null; }
+            // Roll back the server's live program stack; never resend audience text
+            // as a new, unconfirmed program_set, or trust a stale local snapshot.
+            if (state.program?.prev?.length) {
+                await runShowCommand('rollback', {}, '解除 FTB');
+            } else {
+                await runShowCommand('program_set', {scene: 'avatar_live', data: {}}, '解除 FTB');
+            }
         } else {
-            const current = state?.program;
-            ftbPrev = current ? {scene: current.scene, data: current.data || {}} : {scene: 'avatar_live', data: {}};
-            const res = await runShowCommand('program_set', {scene: 'blackout', data: {}}, '已切到 FTB');
-            if (res) ftbActive = true;
+            await runShowCommand('program_set', {scene: 'blackout', data: {ftb: '1'}}, '切到 FTB');
         }
         renderAll();
     }

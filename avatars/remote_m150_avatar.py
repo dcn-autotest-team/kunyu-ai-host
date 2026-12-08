@@ -187,6 +187,17 @@ AF_RAW_QUEUE = max(8, int(os.getenv("REMOTE_RENDER_RAW_QUEUE", "64")))
 AF_SOURCE_QUEUE = max(4, int(os.getenv("REMOTE_RENDER_SOURCE_QUEUE", "16")))
 
 
+class _SpeechClock(Event):
+    """Pacer-owned origin and starvation offset, carried with every video chunk."""
+    def __init__(self):
+        super().__init__()
+        self.origin = None
+        self.shift = 0.0
+        self.end_at = 0.0
+        self.retire_at = float("inf")
+        self.video_started = False
+
+
 def _wav_bytes(samples: np.ndarray, sample_rate: int) -> bytes:
     pcm = (np.clip(samples, -1.0, 1.0) * 32767.0).astype(np.int16)
     buf = io.BytesIO()
@@ -319,6 +330,7 @@ class RemoteMuseAvatar(BaseAvatar):
         self._af_pending_video = None
         self._af_t0 = None
         self._af_pushed_steps = 0
+        self._af_playing_clock = self._af_fetch_clock = None
         self._af_fetch_steps = 0
         self._af_open = False
         self._af_sentence_audio_first = False
@@ -838,8 +850,8 @@ class RemoteMuseAvatar(BaseAvatar):
                     if frame is not None and self._af_track_video_depth() <= AF_QUEUE_CAP:
                         with self._playback_lock:
                             self.output.push_video_frame(frame)
+                            # An idle/held image is not the first speech frame.
                             self._last_video_frame = frame
-                            self._af_video_started = True
                         self._af_last_idle_at = now
                         self._af_next_push_at = max(now + AF_SLICE_WAIT,
                                                     self._af_next_push_at + VIDEO_STEP_SEC)
@@ -880,16 +892,18 @@ class RemoteMuseAvatar(BaseAvatar):
                 item = self._video_queue.get_nowait()
             except queue.Empty:
                 return False
-        img, generation, due_at = item
-        if not self._current(generation):
+        img, generation, due_at = item[:3]
+        clock = item[3] if len(item) > 3 else None
+        if not self._current(generation) or (clock and now >= clock.retire_at):
             self._af_pending_video = None
             return True
         now = time.perf_counter()
-        effective_due = due_at + self._af_anchor_shift
+        effective_due = due_at + (clock.shift if clock else self._af_anchor_shift)
         if effective_due > now:
             # 首帧严格等 due，保证不会早于音频；后续帧允许提前 2 帧入队，
             # 让 WebRTC 视频队列有 2 帧余量，减少 30fps 下的调度空档。
-            lead = VIDEO_QUEUE_LEAD if self._af_video_marked else 0.0
+            started = clock.video_started if clock else self._af_video_started
+            lead = VIDEO_QUEUE_LEAD if started else 0.0
             if effective_due - now > lead:
                 self._af_pending_video = item
                 # Short wait so audio/frame_queue marks stay responsive.
@@ -899,7 +913,12 @@ class RemoteMuseAvatar(BaseAvatar):
             if not self._current(generation):
                 self._af_pending_video = None
                 return True
+            if clock and time.perf_counter() >= clock.retire_at:
+                self._af_pending_video = None
+                return True
             self.output.push_video_frame(img)
+            if clock:
+                clock.video_started = True
             self._last_video_frame = img
             self.record_video_data(img)
             self._af_last_video_at = time.perf_counter()
@@ -972,6 +991,8 @@ class RemoteMuseAvatar(BaseAvatar):
                     # pacer 的目标时间也加同一个 shift，避免停顿后一次性
                     # 补发整段音频（那会让 audio 冲到 video 前面）。
                     self._af_anchor_shift += gap
+                    if not is_start and clock_evt is not None:
+                        clock_evt.shift = self._af_anchor_shift
                     logger.info("[RemoteM150] audio starvation %.2fs -> "
                                 "clock shift %.2fs", gap, self._af_anchor_shift)
             if is_start:
@@ -985,10 +1006,16 @@ class RemoteMuseAvatar(BaseAvatar):
                     AUDIO_FIRST_LONG_DECODE_LEAD, meta,
                     AUDIO_FIRST_LONG_KINDS, AUDIO_FIRST_LONG_MIN_CHARS)
                 self._af_start_reserve = reserve
-                self._af_t0 = time.perf_counter() + reserve
+                previous = self._af_playing_clock
+                self._af_t0 = max(time.perf_counter() + reserve,
+                                  previous.end_at if previous else 0.0)
+                if previous is not None:
+                    previous.retire_at = self._af_t0
+                self._af_playing_clock = clock_evt
                 self._af_pushed_steps = 0
                 self._af_open = True
                 if clock_evt is not None:
+                    clock_evt.origin = self._af_t0
                     clock_evt.set()
                 if self._af_trace_id:
                     trace.set_current_line(self._af_trace_id, self._af_turn_id)
@@ -1004,7 +1031,7 @@ class RemoteMuseAvatar(BaseAvatar):
                 target = (self._af_t0 + self._af_anchor_shift
                           + (start_step + step) * AUDIO_STEP
                           - AUDIO_FIRST_LOOKAHEAD)
-                if is_start and self._af_start_reserve:
+                if is_start:
                     # lookahead 会把首帧目标推到 t0 之前；起点保留期间不能
                     # 让首句音频提前越过 t0，否则视频仍会落后。
                     target = max(self._af_t0, target)
@@ -1042,6 +1069,9 @@ class RemoteMuseAvatar(BaseAvatar):
             if stale:
                 continue
             if is_end:
+                if clock_evt is not None:
+                    clock_evt.end_at = (clock_evt.origin + clock_evt.shift
+                                        + (start_step + steps) * AUDIO_STEP)
                 self._queue_put(self._frame_queue,
                                 ("sentence_end", None, None, generation), generation)
                 self._af_open = False
@@ -1054,13 +1084,14 @@ class RemoteMuseAvatar(BaseAvatar):
             except queue.Empty:
                 continue
             if len(item) >= 4:
-                mp4, generation, start_step, clock_evt = item
+                mp4, generation, start_step, clock_evt = item[:4]
             else:
                 mp4, generation, start_step = item
                 clock_evt = None
             if not self._current(generation):
                 continue
-            ok = self._af_feed_video(mp4, generation, start_step, clock_evt)
+            sample_count = item[4] if len(item) > 4 else None
+            ok = self._af_feed_video(mp4, generation, start_step, clock_evt, sample_count)
             if not self._current(generation):
                 continue
             if ok:
@@ -1071,12 +1102,12 @@ class RemoteMuseAvatar(BaseAvatar):
                 if not self._render_error:
                     self._render_error = "render decode failed (audio-first)"
 
-    def _af_feed_video(self, mp4, generation, start_step, clock_evt=None):
+    def _af_feed_video(self, mp4, generation, start_step, clock_evt=None, sample_count=None):
         """Decode frames; drop leading ones whose audio time already passed.
 
-        Frame j covers audio steps [start+2j, start+2j+2). Frames are queued
-        one at a time into a small bounded queue; the render loop paces them
-        at 25 fps and drops any that arrive more than one frame late.
+        Frame j starts at j / RENDER_FPS on the chunk's audio clock. The
+        render service requires at least 200 ms of PCM; never enqueue the
+        video tail corresponding only to synthetic zeros sent to that service.
         """
         if pyav is None:
             return False
@@ -1085,8 +1116,11 @@ class RemoteMuseAvatar(BaseAvatar):
         if clock_evt is not None:
             # 首片必须等 pacer 设好 t0；否则 due 会退化成“现在”，帧会
             # 在音频时钟启动前就被推出去。
-            if not clock_evt.wait(3.0):
-                logger.warning("[RemoteM150] first-chunk clock not ready in 3s")
+            while not clock_evt.wait(0.05):
+                if not self._current(generation):
+                    return False
+            if time.perf_counter() >= clock_evt.retire_at:
+                return True  # obsolete speech, not a renderer failure
         try:
             container = pyav.open(io.BytesIO(mp4))
             frames_seen = 0
@@ -1105,24 +1139,32 @@ class RemoteMuseAvatar(BaseAvatar):
                 for frame in container.decode(stream):
                     if not self._current(generation):
                         return False
+                    if (sample_count is not None
+                            and frames_seen * self.sample_rate >= sample_count * RENDER_FPS):
+                        break
+                    if clock_evt and time.perf_counter() >= clock_evt.retire_at:
+                        return True
                     img = frame.to_ndarray(format="bgr24")
-                    due = self._af_due_at(start_step, frames_seen)
+                    origin = clock_evt.origin if clock_evt else self._af_t0
+                    due = frame_due_at(origin, start_step, frames_seen, time.perf_counter(),
+                                       fps=RENDER_FPS)
                     frames_seen += 1
                     self._af_video_frames += 1
                     now = time.perf_counter()
-                    effective_due = due + self._af_anchor_shift
+                    effective_due = due + (clock_evt.shift if clock_evt else self._af_anchor_shift)
                     if should_drop_due(effective_due, now, AUDIO_FIRST_VIDEO,
                                        tolerance_sec=VIDEO_DROP_TOLERANCE):
                         self._af_dropped_frames += 1
                         continue  # too late: never show stale lips
-                    if should_resync_due(effective_due, now, self._af_video_started,
+                    started = clock_evt.video_started if clock_evt else self._af_video_started
+                    if should_resync_due(effective_due, now, started,
                                          VIDEO_RESYNC_LAG_SEC):
                         # delay 策略的有界追帧：画面已经起播后，落后音频超过
                         # 阈值的帧直接丢，避免“永不丢帧”把声画错位一直累积。
                         self._af_resync_drops += 1
                         continue
                     if not self._queue_put(self._video_queue,
-                                           (img, generation, due), generation):
+                                           (img, generation, due, clock_evt), generation):
                         return False
             finally:
                 container.close()
@@ -1357,11 +1399,13 @@ class RemoteMuseAvatar(BaseAvatar):
                      if AUDIO_FIRST_MAX_CHUNK > 0 else 0)
             if is_start:
                 af_ok = (not limit or samples.size <= limit)
+                self._af_fetch_clock = _SpeechClock() if af_ok else None
                 self._af_sentence_audio_first = af_ok
                 self._af_fetch_steps = 0
             else:
                 af_ok = self._af_sentence_audio_first
             if af_ok:
+                start_clock = self._af_fetch_clock
                 steps = int(-(-samples.size // self.chunk))
                 af_start_step = self._af_fetch_steps
                 self._af_fetch_steps += steps
@@ -1370,9 +1414,8 @@ class RemoteMuseAvatar(BaseAvatar):
                     # 首片必须先有画面（或明确降级为纯音频）才让 pacer
                     # 开时钟；否则短回答会出现音频先跑、嘴型追 0.5–1.8s。
                     pending_start_audio = item
-                    start_clock = Event()
                 else:
-                    self._af_audio_queue.put(item + (None,))
+                    self._af_audio_queue.put(item + (start_clock,))
                 audio_first_chunk = True
                 if is_end:
                     self._af_sentence_audio_first = False
@@ -1452,7 +1495,7 @@ class RemoteMuseAvatar(BaseAvatar):
                 # Decode in the dedicated video thread so the next chunk's
                 # audio can be queued while this video drains at 25 fps.
                 self._queue_put(self._af_video_sources,
-                                (mp4, generation, af_start_step, start_clock),
+                                (mp4, generation, af_start_step, start_clock, samples.size),
                                 generation)
             else:
                 self._audio_only = True
@@ -1524,11 +1567,18 @@ class RemoteMuseAvatar(BaseAvatar):
 
     def _feed_frames(self, samples, meta, generation, is_start, is_end, video):
         steps = int(np.ceil(samples.size / self.chunk))
+        next_video = 0
         for step in range(steps):
             if not self._current(generation):
                 return False
-            if video and step % 2 == 0 and step // 2 < len(video):
-                img = video[step // 2]
+            # Enqueue each output picture in the 20 ms PCM slot containing
+            # its timestamp. Integer sample arithmetic also excludes frames
+            # from the padding added solely to satisfy the render service.
+            slot_end = min((step + 1) * self.chunk, samples.size)
+            while (next_video < len(video)
+                    and next_video * self.sample_rate < slot_end * RENDER_FPS):
+                img = video[next_video]
+                next_video += 1
                 if not self._queue_put(self._frame_queue, ("video", img, None, generation), generation):
                     return False
             seg = samples[step*self.chunk:(step+1)*self.chunk]
@@ -1593,6 +1643,7 @@ class RemoteMuseAvatar(BaseAvatar):
             self._af_sentence_audio_first = False
             self._af_fetch_steps = 0
             self._af_t0 = None
+            self._af_playing_clock = self._af_fetch_clock = None
             self._af_pushed_steps = 0
             self._af_anchor_shift = 0.0
             self._af_starve_started_at = None

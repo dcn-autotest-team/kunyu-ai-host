@@ -71,11 +71,16 @@
     }
 
     function readLastFrameAt() {
+        if (typeof window.stagePresentedFrameAgeMs === 'function') {
+            const age = window.stagePresentedFrameAgeMs();
+            return age === null ? 0 : Date.now() - age;
+        }
         return (typeof lastVideoFrameAt !== 'undefined') ? Number(lastVideoFrameAt || 0) : 0;
     }
 
     function stageStatus() {
-        const video = document.getElementById('video');
+        const video = typeof window.activeStageVideo === 'function'
+            ? window.activeStageVideo() : document.getElementById('video');
         const audio = document.getElementById('audio');
         const bigscreen = document.getElementById('bigscreen');
         const guest = document.getElementById('guestStandby');
@@ -137,7 +142,8 @@
     }
 
     function captureFrame() {
-        const video = document.getElementById('video');
+        const video = typeof window.activeStageVideo === 'function'
+            ? window.activeStageVideo() : document.getElementById('video');
         if (!video || video.readyState < 2 || !video.videoWidth) return;
         if (document.visibilityState === 'hidden') return;
         if (readConnState() !== 'connected') return;

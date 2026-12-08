@@ -216,6 +216,137 @@ class DecodeFeedTest(unittest.TestCase):
         self.assertEqual(av._frame_queue.qsize(), 0)
 
 
+class LipSyncTimingTest(unittest.TestCase):
+    def test_whole_utterance_visits_all_video_frames_in_their_pcm_slots(self):
+        for fps in (25, 30):
+            with self.subTest(fps=fps), patch.object(rmod, "RENDER_FPS", fps):
+                avatar = _make()
+                samples = _ramp(16000).astype(np.float32) / 32768.0
+                self.assertTrue(avatar._feed_frames(samples, {}, 0, True, True, list(range(fps))))
+                audio = []
+                pictures = []
+                statuses = []
+                while not avatar._frame_queue.empty():
+                    kind, data, event, _ = avatar._frame_queue.get_nowait()
+                    if kind == "audio":
+                        audio.append(data)
+                        if event.get("status"):
+                            statuses.append(event["status"])
+                    elif kind == "video":
+                        pictures.append((data, len(audio)))
+                self.assertEqual(pictures, [(n, n * 50 // fps) for n in range(fps)])
+                self.assertEqual(statuses, ["start", "end"])
+                np.testing.assert_array_equal(np.concatenate(audio), (samples * 32767).astype(np.int16))
+
+    def test_short_tail_does_not_play_render_only_zero_padding(self):
+        avatar = _make()
+        samples = np.zeros(320, np.float32)  # 20 ms; render needs 200 ms
+        rendered = _make_mp4(np.zeros(3200, np.int16), n_video=6, fps=30)
+        response = {"mp4": rendered}
+        with patch.object(rmod, "AUDIO_FIRST", True), patch.object(rmod, "RENDER_FPS", 30):
+            avatar._af_sentence_audio_first = True
+            avatar._af_fetch_steps = 50
+            avatar._fetch_one((samples, {"_remote_m150_start": False}, 0, True),
+                              claim_result=response)
+            event = threading.Event()
+            avatar._render_quit = event
+            avatar._af_t0 = time.perf_counter() + 1  # never drop a frame for lateness
+            feed = avatar._af_feed_video
+
+            def feed_once(*args, **kwargs):
+                try:
+                    return feed(*args, **kwargs)
+                finally:
+                    event.set()
+
+            with patch.object(avatar, "_af_feed_video", side_effect=feed_once):
+                avatar._af_video_loop()
+        self.assertEqual(avatar._video_queue.qsize(), 1)
+        due = avatar._video_queue.get_nowait()[2]
+        self.assertAlmostEqual(due, avatar._af_t0 + 1.0)
+
+    def test_idle_frame_does_not_arm_speech_resync(self):
+        avatar = _make()
+        stop = threading.Event()
+        with patch.object(avatar, "_stall_frame", return_value=np.zeros((1, 1, 3), np.uint8)), \
+                patch.object(avatar.output, "push_video_frame", side_effect=lambda frame: stop.set()):
+            avatar._render_audio_first_loop(stop)
+        self.assertFalse(avatar._af_video_started)
+
+    def test_trace_id_is_not_required_for_post_start_video_lookahead(self):
+        avatar = _make()
+        frame = np.zeros((1, 1, 3), np.uint8)
+        avatar._af_trace_id = None
+        avatar.width = avatar.height = 1
+        avatar._af_pending_video = (frame, 0, 100.0)
+        with patch.object(rmod.time, "perf_counter", return_value=100.0), \
+                patch.object(rmod, "VIDEO_QUEUE_LEAD", 0.066):
+            self.assertTrue(avatar._af_push_due_video(threading.Event()))
+            avatar._af_pending_video = (frame, 0, 100.04)
+            self.assertTrue(avatar._af_push_due_video(threading.Event()))
+        self.assertEqual(len(avatar.output.video), 2)
+
+
+    def test_late_previous_sentence_cannot_occupy_new_sentence_video_slots(self):
+        """Hold the decoder across two real pacer epochs in one interrupt generation."""
+        avatar = _make()
+        avatar.width = avatar.height = 1
+        avatar._render_quit = stop = threading.Event()
+        b_started = threading.Event()
+        output_push = avatar.output.push_audio_frame
+        onsets = {}
+
+        def push(pcm, event):
+            if event.get("status") == "start":
+                onsets[event["text"]] = avatar._af_t0
+                if event["text"] == "B":
+                    b_started.set()
+            return output_push(pcm, event)
+
+        pcm = np.zeros(3200, np.int16)
+        mp4 = _make_mp4(pcm, n_video=6, fps=30)
+        def enqueue(text, start, end):
+            avatar._fetch_one((pcm.astype(np.float32), {
+                "text": text, "_remote_m150_start": start,
+            }, 0, end), claim_result={"mp4": mp4})
+
+        with patch.object(rmod, "AUDIO_FIRST", True), patch.object(rmod, "RENDER_FPS", 30), \
+                patch.object(rmod, "AUDIO_FIRST_LOOKAHEAD", 0), \
+                patch.object(rmod, "AUDIO_FIRST_DECODE_LEAD", 0), \
+                patch.object(rmod, "AUDIO_FIRST_STARTUP_RESERVE", 0), \
+                patch.object(rmod, "AUDIO_FIRST_VIDEO", "delay"), \
+                patch.object(avatar.output, "push_audio_frame", side_effect=push):
+            enqueue("A", True, False)
+            enqueue("A", False, True)
+            enqueue("B", True, True)
+            t = threading.Thread(target=avatar._af_pacer_loop, daemon=True)
+            t.start()
+            try:
+                a1, a2, b1 = (avatar._af_video_sources.get_nowait() for _ in range(3))
+                self.assertTrue(a1[3].wait(1))
+                self.assertTrue(avatar._af_feed_video(*a1))
+                self.assertEqual(avatar._video_queue.qsize(), 6)
+                self.assertTrue(b_started.wait(2), "new audio sentence did not start")
+                self.assertGreater(onsets["B"] - onsets["A"], .3)
+                # A's first-chunk raw frames were queued on time, but their
+                # output worker was stalled. They must not be sent after B.
+                for _ in range(6):
+                    avatar._af_push_due_video(stop)
+                with self.subTest(stage="already queued"):
+                    self.assertEqual(len(avatar.output.video), 0, "stale A pictures over B's voice")
+                # Its delayed continuation must not be dated on B's t0 + .2s.
+                self.assertTrue(avatar._af_feed_video(*a2))
+                with self.subTest(stage="decoded late"):
+                    self.assertEqual(avatar._video_queue.qsize(), 0, "A continuation uses B's clock")
+                while not avatar._video_queue.empty():
+                    avatar._video_queue.get_nowait()
+                self.assertTrue(avatar._af_feed_video(*b1))
+                self.assertEqual(avatar._video_queue.qsize(), 6)
+                self.assertAlmostEqual(avatar._video_queue.get_nowait()[2], onsets["B"])
+            finally:
+                stop.set()
+                t.join(1)
+
 class FlushTest(unittest.TestCase):
     def test_flush_drops_everything(self):
         av = _make()
