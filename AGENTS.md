@@ -4,6 +4,8 @@
 > 最后核对：2026-12-08。当前发布：**v0.2.0**（git tag `v0.2.0`；发布说明 `deploy/docs/RELEASE-0.2.0-PLAYBACK-20261206.md`）；2026-12-08 发布前准备/话音同步验收见 `deploy/docs/RELEASE-PREP-20261208.md`。
 > 模块职责、成员清单与上下游：`docs/MODULE-MAP.md`（L2 模块地图，2026-12-07）。
 
+> 首次处理故障：先按[故障排查与验收手册](docs/AGENT-TROUBLESHOOTING.md)记录反例、判据和放行证据。
+
 ## 1. 部署拓扑（当前）
 
 - **源码唯一真身**：本仓库 `D:\agent\kunyu-ai-host`（git，main）；改动先在这里提交。
