@@ -3951,7 +3951,7 @@
                 return;
             }
             if (item.renderable === false && avatar.startsWith('tpl_')) {
-                window.open('/templates.html', '_blank');
+                window.open('templates.html', '_blank');
                 return;
             }
             window.open('/index.html?avatar=' + encodeURIComponent(avatar), '_blank');
@@ -7836,9 +7836,39 @@
             return `TTS ${tts || '—'} · 预缓冲 ${pre} · ${af} · ${co} · 分片 ${chunk}`;
         }
 
+        let lastProfileCards = null;
+        function updateProfileCards(container, markup) {
+            // Keep the live DOM on identical polls: keyboard focus, selections and
+            // open details are the operator's state, not data from the server.
+            if (lastProfileCards && lastProfileCards.markup === markup
+                    && lastProfileCards.first === container.firstElementChild) return;
+            const current = document.activeElement;
+            const open = new Set();
+            let focus = null;
+            container.querySelectorAll('[data-profile]').forEach(card => {
+                const details = card.querySelector('details');
+                if (details && details.open) open.add(card.dataset.profile);
+                if (card.contains(current)) {
+                    const buttons = Array.from(card.querySelectorAll('button'));
+                    focus = {profile: card.dataset.profile, button: buttons.indexOf(current)};
+                }
+            });
+            container.innerHTML = markup;
+            lastProfileCards = {markup, first: container.firstElementChild};
+            container.querySelectorAll('[data-profile]').forEach(card => {
+                const details = card.querySelector('details');
+                if (details) details.open = open.has(card.dataset.profile);
+                if (focus && focus.profile === card.dataset.profile) {
+                    const button = card.querySelectorAll('button')[focus.button];
+                    const target = button && !button.disabled ? button : card.querySelector('summary');
+                    if (target) target.focus({preventScroll: true});
+                }
+            });
+        }
+
         function renderProfiles(data) {
             profileData = data;
-            const choices = $('#profileChoices').empty();
+            const choices = [];
             const active = data.active || '';
             const current = data.current || {};
             const apiMeeting = data.meeting || null;
@@ -7885,7 +7915,7 @@
             $('#btnProfileCurrent').prop('hidden', !data.current_profile_exists)
                 .prop('disabled', busy);
             if (!profiles.length) {
-                choices.append('<div class="settings-hint">当前没有可切换的运行模式。</div>');
+                choices.push('<div class="settings-hint">当前没有可切换的运行模式。</div>');
             }
             profiles.forEach(profile => {
                 const isCurrent = (active === profile.name) ||
@@ -7904,7 +7934,7 @@
                 const tag = present.tag
                     ? `<span class="profile-choice-tag ${present.tagClass}">${escapeHtml(present.tag)}</span>`
                     : '';
-                choices.append(`
+                choices.push(`
                     <div class="profile-choice ${isCurrent ? 'is-current' : ''}" data-profile="${escapeHtml(profile.name)}">
                         <div class="profile-choice-head">
                             <strong>${escapeHtml(present.title)}${tag}</strong>
@@ -7926,6 +7956,7 @@
                         </div>
                     </div>`);
             });
+            updateProfileCards(document.getElementById('profileChoices'), choices.join(''));
             $('#profileHint').text(guardUnknown
                 ? '无法确认会议状态，切换按钮已禁用；请检查服务是否正常。'
                 : (busy
