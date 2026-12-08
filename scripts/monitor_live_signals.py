@@ -30,7 +30,6 @@ from __future__ import annotations
 import argparse
 import ast
 import json
-import os
 import re
 import statistics
 import sys
@@ -188,37 +187,39 @@ def _log_files(log_dir: Path) -> list[Path]:
     return files
 
 
-def _last_log_ts(path: Path) -> Optional[datetime]:
-    """最后一条带时间戳的日志时间（日志里的本地时区）。"""
-    try:
-        with path.open("rb") as handle:
-            handle.seek(0, os.SEEK_END)
-            size = handle.tell()
-            handle.seek(max(0, size - 64 * 1024))
-            chunk = handle.read().decode("utf-8", "ignore")
-    except OSError:
-        return None
-    for line in reversed(chunk.splitlines()):
-        m = _TS.match(line)
-        if m:
-            return _parse_ts(m.group(1))
-    return None
-
-
 def clock_offset(log_dir: Path) -> timedelta:
-    """日志时间与主机时钟的偏移（150 上日志是 UTC+8，主机 date 是 UTC）。"""
-    files = _log_files(log_dir)
-    for path in reversed(files):
-        last = _last_log_ts(path)
-        if last is None:
+    """日志时钟相对 UTC 的偏移（按最近时间戳的“整点多数”投票）。
+
+    150 上 kunyu-app 用 TZ=Asia/Shanghai 写日志（UTC+8），但同一份共享日志
+    里也可能有按 UTC 写日志的测试实例。用“最后一条 vs 文件 mtime”会被混写
+    带偏（曾算出 -8h，窗口全空），所以取最近 N 条时间戳相对 utcnow 的整点
+    偏移，谁多听谁的。
+    """
+    from collections import Counter
+    now_utc = datetime.utcnow()
+    votes: Counter = Counter()
+    for path in list(reversed(_log_files(log_dir)))[:2]:
+        try:
+            with path.open("r", encoding="utf-8", errors="ignore") as handle:
+                tail_lines = handle.readlines()[-400:]
+        except OSError:
             continue
-        mtime = datetime.fromtimestamp(path.stat().st_mtime)
-        return last - mtime
-    return timedelta(0)
+        for line in tail_lines:
+            m = _TS.match(line)
+            if not m:
+                continue
+            ts = _parse_ts(m.group(1))
+            hours = round((ts - now_utc).total_seconds() / 3600.0)
+            if -14 <= hours <= 14:
+                votes[hours] += 1
+    if not votes:
+        return timedelta(0)
+    hours = votes.most_common(1)[0][0]
+    return timedelta(hours=hours)
 
 
 def log_now(log_dir: Path, offset: Optional[timedelta] = None) -> datetime:
-    return datetime.now() + (offset if offset is not None else clock_offset(log_dir))
+    return datetime.utcnow() + (offset if offset is not None else clock_offset(log_dir))
 
 
 def iter_events(lines: Iterable[str], since: Optional[datetime] = None,
@@ -271,7 +272,7 @@ def _gate_windows(log_dir: Path, start: datetime, until: datetime,
     boundary_floor = start - timedelta(hours=4)
     for path in _log_files(log_dir):
         try:
-            file_clock = datetime.fromtimestamp(path.stat().st_mtime) + offset
+            file_clock = datetime.utcfromtimestamp(path.stat().st_mtime) + offset
             if file_clock < start - timedelta(hours=4):
                 continue
             with path.open("r", encoding="utf-8", errors="ignore") as handle:
@@ -311,7 +312,7 @@ def collect(windows_start: datetime, until: datetime,
 
     for path in _log_files(log_dir):
         try:
-            file_clock = datetime.fromtimestamp(path.stat().st_mtime) + offset
+            file_clock = datetime.utcfromtimestamp(path.stat().st_mtime) + offset
             if file_clock < windows_start - timedelta(seconds=60):
                 continue
             with path.open("r", encoding="utf-8", errors="ignore") as handle:
@@ -366,22 +367,32 @@ def print_report(stats: WindowStats) -> None:
         print("  ✓ 本窗口未发现切段/接话/掉帧异常")
 
 
-def run_once(minutes: int, log_dir: Path) -> int:
-    offset = clock_offset(log_dir)
+def resolve_offset(log_dir: Path, hours: Optional[float]) -> timedelta:
+    """显式 --log-offset-hours 优先；否则按最近时间戳多数投票。"""
+    if hours is not None:
+        return timedelta(hours=hours)
+    return clock_offset(log_dir)
+
+
+def run_once(minutes: int, log_dir: Path, hours: Optional[float] = None) -> int:
+    offset = resolve_offset(log_dir, hours)
     until = log_now(log_dir, offset)
     start = until - timedelta(minutes=minutes)
     stats = collect(start, until, log_dir, offset)
+    print(f"[monitor] log clock offset {offset} (window in log clock)")
     print_report(stats)
     return 0
 
 
-def run_follow(window: int, out_dir: Path, log_dir: Path) -> int:
+def run_follow(window: int, out_dir: Path, log_dir: Path,
+               hours: Optional[float] = None) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     jsonl = out_dir / "live-signals.jsonl"
     human = out_dir / "live-signals.log"
-    offset = clock_offset(log_dir)
+    offset = resolve_offset(log_dir, hours)
     start = log_now(log_dir, offset) - timedelta(seconds=window)
-    print(f"[monitor] watching {log_dir}/livetalking.log*, window={window}s, out={out_dir}")
+    print(f"[monitor] watching {log_dir}/livetalking.log*, window={window}s, "
+          f"clock offset {offset}, out={out_dir}", flush=True)
     try:
         while True:
             time.sleep(window)
@@ -415,13 +426,17 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--minutes", type=int, default=30)
     parser.add_argument("--follow", action="store_true", help="常驻，每 window 秒落一条摘要")
     parser.add_argument("--window", type=int, default=120)
+    parser.add_argument(
+        "--log-offset-hours", type=float, default=None,
+        help="日志时钟相对 UTC 的偏移（150 上 kunyu-app 是 8）；默认自动投票")
     args = parser.parse_args(argv)
     if not args.log_dir.is_dir():
         print(f"log dir not found: {args.log_dir}", file=sys.stderr)
         return 2
     if args.follow:
-        return run_follow(max(30, args.window), args.out, args.log_dir)
-    return run_once(max(1, args.minutes), args.log_dir)
+        return run_follow(max(30, args.window), args.out, args.log_dir,
+                          args.log_offset_hours)
+    return run_once(max(1, args.minutes), args.log_dir, args.log_offset_hours)
 
 
 if __name__ == "__main__":

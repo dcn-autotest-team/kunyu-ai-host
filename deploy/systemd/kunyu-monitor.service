@@ -5,9 +5,10 @@ After=kunyu-app.service
 [Service]
 Type=simple
 WorkingDirectory=/root/kunyu-app
-# 日志时间戳是 Asia/Shanghai（与 kunyu-app 一致），监控按日志时钟对齐。
+# 日志时间戳是 UTC+8（kunyu-app 的 TZ=Asia/Shanghai）。共享日志里可能有按 UTC
+# 写日志的测试进程，所以显式钉住偏移，不靠自动投票。
 Environment=TZ=Asia/Shanghai
-ExecStart=/root/kunyu-app/venv/bin/python scripts/monitor_live_signals.py --follow --window 120
+ExecStart=/root/kunyu-app/venv/bin/python scripts/monitor_live_signals.py --follow --window 120 --log-offset-hours 8
 Restart=always
 RestartSec=5
 StandardOutput=append:/root/kunyu-app/logs/monitor.log

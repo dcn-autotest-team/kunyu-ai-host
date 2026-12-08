@@ -4,7 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,7 +25,8 @@ class MonitorSignalsTest(unittest.TestCase):
         path = Path(directory) / "livetalking.log"
         path.write_text("".join(lines), encoding="utf-8")
         if mtime is not None:
-            stamp = mtime.timestamp()
+            # 监控按 UTC 解释文件 mtime；测试里显式用 UTC epoch，避免依赖进程 TZ。
+            stamp = mtime.replace(tzinfo=timezone.utc).timestamp()
             os.utime(path, (stamp, stamp))
         return path
 
