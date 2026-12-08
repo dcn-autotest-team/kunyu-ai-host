@@ -305,6 +305,25 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         # recover 也入 prev 栈，rollback 回到 panic 的 holding
         self.assertEqual(rollback["data"]["state"]["program"]["scene"], "holding")
 
+    async def test_graphic_preview_take_clear_over_http(self):
+        lease = await self._acquire()
+        resp, preview = await self._post("graphic_preview", {
+            "text": "| 项目 | 状态 |\n| --- | --- |\n| 联调 | 完成 |",
+            "title": "联调验收", "layout": "side", "pages": 1,
+        }, lease=lease, revision=0)
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(preview["data"]["state"]["graphic"]["preview"]["title"],
+                         "联调验收")
+        self.assertIsNone(preview["data"]["state"]["graphic"]["program"])
+        resp, take = await self._post("graphic_take", lease=lease, revision=1)
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(take["data"]["state"]["graphic"]["program"]["title"],
+                         "联调验收")
+        resp, clear = await self._post("graphic_clear", {"target": "all"},
+                                       lease=lease, revision=2)
+        self.assertEqual(resp.status, 200)
+        self.assertIsNone(clear["data"]["state"]["graphic"]["program"])
+
     async def test_stage_offline_program_action_degrades(self):
         lease = await self._acquire()
         resp, body = await self._post(
@@ -659,8 +678,10 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(calls)
         self.assertEqual(calls[0][0], "介绍一下鲲语")
         self.assertIs(calls[0][1], stage_avatar)
-        # chat 会被 LLM 拆成多个 TTS 片段，不能标记为完整原稿。
+        # chat 会被 LLM 拆成多个 TTS 片段，不能标记为完整原稿；标成 partial，
+        # 舞台资料层只认整段 echo，避免半段 Markdown 一闪而过。
         self.assertNotIn("_display_full", calls[0][2])
+        self.assertIs(calls[0][2].get("_display_partial"), True)
         self.assertEqual(stage_avatar.spoken, [])
 
     # ─── 音频上传 ─────────────────────────────────────────────────

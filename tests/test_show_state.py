@@ -395,6 +395,85 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.state.snapshot()["avatar"]["recording"])
         await self._cmd("captions_clear", lease=lease, revision=9)
 
+    async def test_graphic_preview_take_page_and_clear(self):
+        lease = await self._acquire()
+        table = "| 项目 | 状态 |\\n| --- | --- |\\n| 联调 | 完成 |\\n| 验收 | 周三 |"
+        preview = await self._cmd("graphic_preview", {
+            "text": table, "title": "联调验收", "layout": "side",
+            "citations": [{"n": 1, "title": "联调方案", "section": "验收计划",
+                           "page": "3"}],
+            "pages": 2,
+        }, lease=lease, revision=0)
+        self.assertEqual(preview["revision"], 1)
+        g = preview["state"]["graphic"]["preview"]
+        self.assertEqual(g["title"], "联调验收")
+        self.assertEqual(g["layout"], "side")
+        self.assertEqual(g["pages"], 2)
+        self.assertEqual(g["citations"][0]["n"], 1)
+        self.assertIsNone(preview["state"]["graphic"]["program"])
+
+        taken = await self._cmd("graphic_take", lease=lease, revision=1)
+        self.assertEqual(taken["revision"], 2)
+        program = taken["state"]["graphic"]["program"]
+        self.assertEqual(program["text"], table)
+        self.assertIsNotNone(program.get("taken_at"))
+
+        paged = await self._cmd("graphic_page", {"page": 2, "target": "program"},
+                                lease=lease, revision=2)
+        self.assertEqual(paged["state"]["graphic"]["program"]["page"], 2)
+        # 越界页收敛到最后一页，不报错，也不额外 bump revision
+        clamped = await self._cmd("graphic_page", {"page": 99, "target": "program"},
+                                  lease=lease, revision=3)
+        self.assertEqual(clamped["state"]["graphic"]["program"]["page"], 2)
+        self.assertEqual(clamped["revision"], 3)
+
+        cleared = await self._cmd("graphic_clear", {"target": "all"},
+                                  lease=lease, revision=3)
+        self.assertIsNone(cleared["state"]["graphic"]["program"])
+        self.assertIsNone(cleared["state"]["graphic"]["preview"])
+        self.assertEqual(cleared["revision"], 4)
+
+        # 没有预览不能上屏
+        await self._cmd("graphic_take", lease=lease, revision=4,
+                        expect_error=(400, "invalid"))
+
+    async def test_graphic_validation_limits_and_panic_clears(self):
+        lease = await self._acquire()
+        await self._cmd("graphic_preview", {"text": ""}, lease=lease, revision=0,
+                        expect_error=(400, "invalid"))
+        await self._cmd("graphic_preview", {"text": "x" * 6001}, lease=lease,
+                        revision=0, expect_error=(400, "invalid"))
+        await self._cmd("graphic_page", {"page": 1}, lease=lease, revision=0,
+                        expect_error=(400, "invalid"))
+        bad_target = await self._cmd("graphic_clear", {"target": "nope"},
+                                     lease=lease, revision=0,
+                                     expect_error=(400, "invalid"))
+        self.assertIn("target", bad_target.message)
+
+        await self._cmd("graphic_preview", {"text": "| a | b |\\n| --- | --- |\\n| 1 | 2 |",
+                                             "layout": "full"}, lease=lease, revision=0)
+        await self._cmd("graphic_take", lease=lease, revision=1)
+        self.assertTrue(self.state.snapshot()["graphic"]["program"])
+        panic = await self._cmd("panic", lease=lease, revision=2)
+        self.assertIsNone(panic["state"]["graphic"]["program"])
+
+    async def test_graphic_page_preview_target_and_persist(self):
+        path = self.tmpdir / "state-graphic.json"
+        state = ShowState(state_path=str(path), audit_path="")
+        lease = await self._acquire(state=state)
+        await self._cmd("graphic_preview", {"text": "| a | b |\\n| --- | --- |\\n| 1 | 2 |",
+                                             "pages": 3, "page": 1},
+                        lease=lease, revision=0, state=state)
+        paged = await self._cmd("graphic_page", {"page": 2, "target": "preview"},
+                                lease=lease, revision=1, state=state)
+        self.assertEqual(paged["state"]["graphic"]["preview"]["page"], 2)
+        await self._cmd("graphic_take", lease=lease, revision=2, state=state)
+        restored = ShowState(state_path=str(path), audit_path="")
+        snap = restored.snapshot()
+        self.assertEqual(snap["graphic"]["program"]["page"], 2)
+        self.assertEqual(snap["graphic"]["program"]["pages"], 3)
+        self.assertEqual(snap["graphic"]["program"]["layout"], "side")
+
     async def test_validation_errors(self):
         lease = await self._acquire()
         await self._cmd("preview_set", {"scene": "unknown", "data": {}},

@@ -55,6 +55,28 @@ class StageSidebarStaticTest(unittest.TestCase):
         self.assertIn("function stageSidebarFromChannel(data)", html)
         self.assertIn("closeStageSidebar()", html)
 
+    def test_console_graphic_source_is_wired(self):
+        # 资料是独立 DSK 源：编导台能预览/TAKE/清屏/翻页，舞台只用 show state。
+        html = (WEB_DIR / "console.html").read_text(encoding="utf-8")
+        self.assertIn('id="btnGraphicSource"', html)
+        self.assertIn('data-drawer-panel="graphic"', html)
+        self.assertIn('id="btnGraphicPreview"', html)
+        self.assertIn('id="btnGraphicTake"', html)
+        self.assertIn('id="btnGraphicClear"', html)
+        self.assertIn('id="btnGraphicNext"', html)
+        self.assertIn("/vendor/markdown-it/15.0.3/markdown-it.umd.min.js", html)
+        self.assertIn("/assets/js/stage-sidebar.js", html)
+        js = (WEB_DIR / "assets" / "console.js").read_text(encoding="utf-8")
+        for action in ("graphic_preview", "graphic_take", "graphic_clear",
+                       "graphic_page"):
+            self.assertIn(action, js)
+        stage = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+        self.assertIn("kunyuApplyProgramGraphic", stage)
+        self.assertIn("graphic-side", stage)
+        sidebar = (WEB_DIR / "assets" / "js" / "stage-sidebar.js").read_text(
+            encoding="utf-8")
+        self.assertIn("paginateBlocks", sidebar)
+
     def test_host_fullscreen_sidebar_is_wired(self):
         html = (WEB_DIR / "host.html").read_text(encoding="utf-8")
         self.assertIn('id="hostStageSidebar"', html)

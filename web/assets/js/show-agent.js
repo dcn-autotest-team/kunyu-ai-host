@@ -75,6 +75,11 @@
         lastMonitorSeq: null,
         audioMuted: false,
         displayBigscreen: false,
+        // 编导台最近一次下发的 display.bigscreen，以及本页用户最后一次手动
+        // 大屏选择（null = 跟随编导台）。见 applyBigscreen。
+        bigscreenState: null,
+        bigscreenLocal: null,
+        applyingBigscreen: false,
 
         audioTap: null,
         audioTapAttempted: false,
@@ -226,6 +231,9 @@
         if (typeof realEnter !== 'function' || typeof realExit !== 'function') return;
         window.__kunyuBigscreenToggleHook = true;
         window.enterBigScreen = function () {
+            // 本页手动进大屏：记住本页选择，后续 state 对账不再收回（编导台
+            // 真正切换 display.bigscreen 时才清掉）。
+            if (!st.applyingBigscreen) st.bigscreenLocal = true;
             const result = realEnter.apply(this, arguments);
             const after = () => {
                 try { lastVideoFrameAt = Date.now(); } catch (e) { /* 非舞台页 */ }
@@ -238,6 +246,7 @@
             return result;
         };
         window.exitBigScreen = function () {
+            if (!st.applyingBigscreen) st.bigscreenLocal = false;
             const result = realExit.apply(this, arguments);
             try { lastVideoFrameAt = Date.now(); } catch (e) { /* 非舞台页 */ }
             return result;
@@ -646,6 +655,20 @@
         return scene;
     }
 
+    function applyGraphic(graphic, scene) {
+        const program = (graphic && typeof graphic === 'object') ? graphic.program : null;
+        const hook = typeof window.kunyuApplyProgramGraphic === 'function'
+            ? window.kunyuApplyProgramGraphic : null;
+        if (!hook) return {graphic: null, applied: false};
+        try {
+            hook(program, scene);
+            return {graphic: program ? program.id : null, applied: true};
+        } catch (e) {
+            console.warn('[ShowAgent] graphic apply failed:', e);
+            return {graphic: null, applied: false};
+        }
+    }
+
     function applyCaptions(captions) {
         const c = (captions && typeof captions === 'object') ? captions : {};
         let mode = String(c.mode || 'all');
@@ -696,7 +719,16 @@
     }
 
     function applyBigscreen(display) {
-        const on = !!(display && display.bigscreen);
+        const stateOn = !!(display && display.bigscreen);
+        // display.bigscreen 是编导台的期望值；舞台页本机点「大屏模式」也是现场
+        // 常用入口。编导台没改期望值时（state 里值没变化），必须保留本页的选择，
+        // 否则状态对账/重连 syncNow 会把刚打开的大屏连同大屏字幕一起收回去。
+        // 只有编导台真的切换了 display.bigscreen（或下发 display_set 命令）才以它为准。
+        if (stateOn !== st.bigscreenState) {
+            st.bigscreenState = stateOn;
+            st.bigscreenLocal = null;
+        }
+        const on = st.bigscreenLocal === null ? stateOn : st.bigscreenLocal;
         st.displayBigscreen = on;
         const stage = document.getElementById('bigscreen');
         if (!stage) return {bigscreen: on, applied: false};
@@ -706,29 +738,35 @@
         // 否则刚打开主页就只剩一块空大屏，形象下拉/开始连接都被盖住。
         const allowAuto = typeof window.kunyuAllowAutoBigscreen === 'function'
             ? !!window.kunyuAllowAutoBigscreen() : true;
-        if (on) {
-            if (allowAuto && !shown && !bodyOn) {
-                const enter = pageFn('enterBigScreen');
-                if (enter) {
-                    try {
-                        const p = enter();
-                        if (p && typeof p.catch === 'function') p.catch(function () {});
-                    } catch (e) { /* 覆盖层仍会显示，全屏失败不影响 */ }
+        // 这里的 enter/exit 是状态落地，不是用户本页操作，不能记成本页选择。
+        st.applyingBigscreen = true;
+        try {
+            if (on) {
+                if (allowAuto && !shown && !bodyOn) {
+                    const enter = pageFn('enterBigScreen');
+                    if (enter) {
+                        try {
+                            const p = enter();
+                            if (p && typeof p.catch === 'function') p.catch(function () {});
+                        } catch (e) { /* 覆盖层仍会显示，全屏失败不影响 */ }
+                    } else {
+                        stage.hidden = false;
+                        try { document.body.classList.add('bigscreen-on'); } catch (e) { /* ignore */ }
+                        const sync = pageFn('syncBigscreenVideo');
+                        if (sync) { try { sync(); } catch (e) { /* ignore */ } }
+                    }
+                }
+            } else if (shown || bodyOn) {
+                const exit = pageFn('exitBigScreen');
+                if (exit) {
+                    try { exit(); } catch (e) { /* ignore */ }
                 } else {
-                    stage.hidden = false;
-                    try { document.body.classList.add('bigscreen-on'); } catch (e) { /* ignore */ }
-                    const sync = pageFn('syncBigscreenVideo');
-                    if (sync) { try { sync(); } catch (e) { /* ignore */ } }
+                    stage.hidden = true;
+                    try { document.body.classList.remove('bigscreen-on'); } catch (e) { /* ignore */ }
                 }
             }
-        } else if (shown || bodyOn) {
-            const exit = pageFn('exitBigScreen');
-            if (exit) {
-                try { exit(); } catch (e) { /* ignore */ }
-            } else {
-                stage.hidden = true;
-                try { document.body.classList.remove('bigscreen-on'); } catch (e) { /* ignore */ }
-            }
+        } finally {
+            st.applyingBigscreen = false;
         }
         return {bigscreen: on, applied: true};
     }
@@ -844,6 +882,9 @@
         const options = opts || {};
         const state = next && typeof next === 'object' ? next : null;
         if (!state) return false;
+        // 能拿到 ShowState 就说明 v1 控制面在跑：舞台资料层改为只认
+        // 编导台 TAKE 的 graphic.program，host_log/DataChannel 不再自动上屏。
+        try { window.__kunyuShowControl = true; } catch (e) { /* ignore */ }
         ensureOverlays();
 
         const revision = Number(state.revision);
@@ -864,7 +905,8 @@
         st.hasApplied = true;
         clearSyncFallback();
 
-        applyProgram(state.program || {});
+        const scene = applyProgram(state.program || {});
+        applyGraphic(state.graphic || {}, scene);
         applyCaptions(state.captions || {});
         applyAudio(state.audio || {});
         applyBigscreen(state.display || {});
@@ -1351,6 +1393,9 @@
                         break;
                     case 'display_set': {
                         const bigscreen = args.bigscreen !== undefined ? !!args.bigscreen : !!args.on;
+                        // 编导台命令是权威操作，清掉本页大屏选择后再落地。
+                        st.bigscreenLocal = null;
+                        st.bigscreenState = bigscreen;
                         result = applyBigscreen({bigscreen: bigscreen});
                         break;
                     }
@@ -1725,7 +1770,12 @@
         if (!anyOverlay && !bigOn && !nonLiveScene) return false;
 
         hideAllProgramOverlays();
-        if (bigOn) applyBigscreen({bigscreen: false});
+        if (bigOn) {
+            // 本机 Esc 兜底：即使编导台期望大屏开着也先关掉，并记成本页选择，
+            // 否则下一次 state 对账又会把大屏拉回来。
+            st.bigscreenLocal = false;
+            applyBigscreen({bigscreen: false});
+        }
         st.displayBigscreen = false;
         st.programScene = 'avatar_live';
         try { document.body.dataset.showScene = 'avatar_live'; } catch (e) { /* ignore */ }

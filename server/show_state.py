@@ -48,6 +48,11 @@ MAX_AUDIT_MEM = 500
 MAX_FRAME_BYTES = 512 * 1024
 MAX_TEXT = 6000
 MAX_COMMAND_ID = 64
+MAX_GRAPHIC_TEXT = 6000
+MAX_GRAPHIC_CITATIONS = 6
+MAX_GRAPHIC_PAGES = 50
+GRAPHIC_LAYOUTS = frozenset({"side", "over_shoulder", "full"})
+GRAPHIC_KINDS = frozenset({"table", "diagram", "code", "material"})
 
 DEFAULT_STATE_PATH = "meeting_host/show/state.json"
 DEFAULT_AUDIT_PATH = "meeting_host/show/audit.jsonl"
@@ -103,6 +108,10 @@ PUBLIC_ACTIONS = LEASE_ACTIONS | frozenset({
     "record_start",
     "record_stop",
     "captions_clear",
+    "graphic_preview",
+    "graphic_take",
+    "graphic_clear",
+    "graphic_page",
     "say_text",
     "interrupt",
 })
@@ -276,6 +285,9 @@ class ShowState:
         self._recent_captions: List[Dict[str, Any]] = []
         self._audio: Dict[str, Any] = {"muted": False}
         self._display: Dict[str, Any] = {"bigscreen": False}
+        # 广播图形层（DSK）：preview 只给编导看，take 后才上 Program。
+        # 和 scene 分开，资料可以独立于“数字人/待机/黑场”上下屏。
+        self._graphic: Dict[str, Any] = {"preview": None, "program": None}
         self._avatar: Dict[str, Any] = {
             # 默认必须是 disconnected：舞台页连上控制面后不能自动拉起 WebRTC。
             "desired": "disconnected",
@@ -391,6 +403,12 @@ class ShowState:
                 bigscreen = _as_bool(display.get("bigscreen"))
                 if bigscreen is not None:
                     self._display["bigscreen"] = bigscreen
+            graphic = raw.get("graphic")
+            if isinstance(graphic, dict):
+                self._graphic = {
+                    "preview": self._restore_graphic(graphic.get("preview"), now),
+                    "program": self._restore_graphic(graphic.get("program"), now),
+                }
             logger.info("[SHOW] restored revision=%s program=%s prev=%d",
                         self._revision, self._program.get("scene"),
                         len(self._program.get("prev") or []))
@@ -415,6 +433,7 @@ class ShowState:
             },
             "audio": {"muted": bool(self._audio["muted"])},
             "display": {"bigscreen": bool(self._display["bigscreen"])},
+            "graphic": copy.deepcopy(self._graphic),
             # 租约刻意不持久化：重启后必须重新 lease_acquire。
             # avatar.desired 也不持久化：重启后必须回到 disconnected，
             # 避免舞台页重连时自动拉起新的 WebRTC 会话。
@@ -590,6 +609,7 @@ class ShowState:
                 },
                 "audio": copy.deepcopy(self._audio),
                 "display": copy.deepcopy(self._display),
+                "graphic": copy.deepcopy(self._graphic),
                 "avatar": copy.deepcopy(self._avatar),
                 "meeting": copy.deepcopy(self._meeting),
                 "stage": {
@@ -810,6 +830,91 @@ class ShowState:
             limit = 2000 if key in ("text", "question") else 400
             out[key] = str(value).strip()[:limit]
         return out
+
+    def _graphic_payload(self, raw: Any, now: int, *,
+                         lenient: bool = False) -> Optional[Dict[str, Any]]:
+        """把外部提交的资料层收敛成可下发/可持久化的图形对象。
+
+        lenient=True 用于 state.json 恢复：坏字段丢弃而不是让服务启动失败。
+        """
+        if not isinstance(raw, dict):
+            if lenient:
+                return None
+            raise ShowCommandError("graphic 必须是对象", 400, "invalid")
+        text_raw = raw.get("text")
+        if not isinstance(text_raw, str):
+            if lenient:
+                return None
+            raise ShowCommandError("graphic.text 必须是字符串", 400, "invalid")
+        text = text_raw.replace("\u200b", "")
+        if len(text) > MAX_GRAPHIC_TEXT:
+            if not lenient:
+                raise ShowCommandError(
+                    "graphic.text 超过 %d 字符" % MAX_GRAPHIC_TEXT, 400, "invalid")
+            text = text[:MAX_GRAPHIC_TEXT]
+        if not text.strip():
+            if lenient:
+                return None
+            raise ShowCommandError("graphic.text 不能为空", 400, "invalid")
+
+        title = _text(raw.get("title"), 400)
+        kind = _text(raw.get("kind"), 20).lower() or "material"
+        if kind not in GRAPHIC_KINDS:
+            kind = "material"
+        layout = _text(raw.get("layout"), 20).lower() or "side"
+        if layout not in GRAPHIC_LAYOUTS:
+            layout = "side"
+        source = _text(raw.get("source"), 40) or "console"
+
+        citations: List[Dict[str, Any]] = []
+        raw_cites = raw.get("citations")
+        if isinstance(raw_cites, list):
+            for index, item in enumerate(raw_cites[:MAX_GRAPHIC_CITATIONS]):
+                if not isinstance(item, dict):
+                    continue
+                citations.append({
+                    "n": _as_int(item.get("n")) or index + 1,
+                    "title": _text(item.get("title"), 200),
+                    "section": _text(item.get("section"), 200),
+                    "page": _text(item.get("page"), 20),
+                })
+
+        pages = _as_int(raw.get("pages")) or 1
+        pages = max(1, min(MAX_GRAPHIC_PAGES, pages))
+        page = _as_int(raw.get("page")) or 1
+        page = max(1, min(pages, page))
+        graphic_id = _text(raw.get("id"), 64) or (
+            "g-" + uuid.uuid4().hex[:12])
+        return {
+            "id": graphic_id,
+            "title": title,
+            "kind": kind,
+            "layout": layout,
+            "text": text,
+            "citations": citations,
+            "page": page,
+            "pages": pages,
+            "source": source,
+            "since": int(_as_int(raw.get("since")) or now),
+        }
+
+    def _restore_graphic(self, raw: Any, now: int) -> Optional[Dict[str, Any]]:
+        graphic = self._graphic_payload(raw, now, lenient=True)
+        if graphic is None:
+            return None
+        taken_at = _as_int(raw.get("taken_at")) if isinstance(raw, dict) else None
+        if taken_at:
+            graphic["taken_at"] = taken_at
+        return graphic
+
+    def _graphic_args(self, args: Dict[str, Any], now: int) -> Dict[str, Any]:
+        raw = args.get("graphic")
+        if raw is None:
+            raw = args
+        graphic = self._graphic_payload(raw, now)
+        if graphic is None:
+            raise ShowCommandError("graphic 无效", 400, "invalid")
+        return graphic
 
     def _scene_args(self, args: Dict[str, Any]) -> tuple:
         scene = _text(args.get("scene"), 40)
@@ -1087,6 +1192,8 @@ class ShowState:
             self._set_program("holding", {"title": title, "text": text}, now)
             self._audio["muted"] = True
             self._captions["visible"] = False
+            # 安全画面是最高优先级：图形层也必须下屏，不能压在“直播暂停”上。
+            self._graphic["program"] = None
             self._bump(now)
             mutated = True
 
@@ -1134,6 +1241,53 @@ class ShowState:
             self._display["bigscreen"] = bigscreen
             self._bump(now)
             mutated = True
+
+        elif action == "graphic_preview":
+            self._graphic["preview"] = self._graphic_args(args, now)
+            self._bump(now)
+            mutated = True
+
+        elif action == "graphic_take":
+            preview = self._graphic.get("preview")
+            if not isinstance(preview, dict):
+                raise ShowCommandError("预览没有屏幕资料，先应用预览",
+                                       400, "invalid")
+            program = copy.deepcopy(preview)
+            program["taken_at"] = now
+            program["since"] = now
+            self._graphic["program"] = program
+            self._bump(now)
+            mutated = True
+
+        elif action == "graphic_clear":
+            target = _text(args.get("target"), 20).lower() or "program"
+            if target not in ("program", "preview", "all"):
+                raise ShowCommandError("target 必须是 program/preview/all",
+                                       400, "invalid")
+            if target in ("program", "all"):
+                self._graphic["program"] = None
+            if target in ("preview", "all"):
+                self._graphic["preview"] = None
+            self._bump(now)
+            mutated = True
+
+        elif action == "graphic_page":
+            target = _text(args.get("target"), 20).lower() or "program"
+            if target not in ("program", "preview"):
+                raise ShowCommandError("target 必须是 program/preview",
+                                       400, "invalid")
+            graphic = self._graphic.get(target)
+            if not isinstance(graphic, dict):
+                raise ShowCommandError("当前没有可翻页的资料", 400, "invalid")
+            page = _as_int(args.get("page"))
+            if page is None:
+                raise ShowCommandError("page 必须是整数", 400, "invalid")
+            pages = max(1, _as_int(graphic.get("pages")) or 1)
+            page = max(1, min(page, pages))
+            if graphic.get("page") != page:
+                graphic["page"] = page
+                self._bump(now)
+                mutated = True
 
         elif action == "avatar_start":
             self._avatar["desired"] = "connected"

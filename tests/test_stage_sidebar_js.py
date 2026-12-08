@@ -42,6 +42,8 @@ const HTML_INLINE = '<script>alert(1)</script>';
 const INDENTED_FENCE = '  ```python\nprint(1)\n  ```';
 const START_LIST = '3. 三\n4. 四';
 const SINGLE_BULLET = '- 云服务：与AWS合作，';
+const LONG_TABLE = '| 项目 | 状态 |\n| --- | --- |\n'
+  + '| A | 1 |\n| B | 2 |\n| C | 3 |\n| D | 4 |\n| E | 5 |\n| F | 6 |\n| G | 7 |';
 const TWO_BULLETS = '- 华为\n- AWS';
 const THREE_BULLETS = '- 华为\n- 微软\n- AWS';
 const HEADING_TWO = '## 品牌\n- 华为\n- AWS';
@@ -73,6 +75,19 @@ function inlineTypes(tokens) {
 console.log(JSON.stringify({
   version: S.version,
   markdownIt: S.MARKDOWN_IT_VERSION,
+  pages: (function () {
+    var pages = S.paginateBlocks(S.parseBlocks(LONG_TABLE),
+      {maxRows: 3, maxBlocks: 4, maxListItems: 3});
+    return {
+      count: S.pageCount(S.parseBlocks(LONG_TABLE), {maxRows: 3}),
+      pages: pages.map(function (page) {
+        return page.map(function (b) {
+          return {type: b.type, rows: (b.rows || []).length,
+                  header: b.header || []};
+        });
+      }),
+    };
+  })(),
   structured: {
     table: S.isStructured(TABLE),
     prose: S.isStructured(PROSE),
@@ -271,6 +286,19 @@ class StageSidebarJsTest(unittest.TestCase):
         self.assertEqual(labels["box"], "图表")
         self.assertEqual(labels["code"], "代码")
         self.assertEqual(labels["markdown"], "表格")
+
+    def test_table_paginates_with_header_repeated(self):
+        pages = self.data["pages"]
+        self.assertEqual(pages["count"], 3)
+        self.assertEqual(len(pages["pages"]), 3)
+        total_rows = 0
+        for page in pages["pages"]:
+            self.assertEqual(len(page), 1)
+            self.assertEqual(page[0]["type"], "table")
+            self.assertLessEqual(page[0]["rows"], 3)
+            self.assertEqual(page[0]["header"], ["项目", "状态"])
+            total_rows += page[0]["rows"]
+        self.assertEqual(total_rows, 7)
 
     def test_pick_latest_answer(self):
         pick = self.data["pick"]

@@ -542,8 +542,12 @@ async def control_send(request: web.Request) -> web.Response:
             avatar.flush_talk()
         datainfo = {"kind": "manual"}
         if kind == "echo":
+            # 与 show v1 的 say_text 保持一致：整段 echo 才允许上舞台资料层。
+            datainfo["_display_full"] = True
             avatar.put_msg_txt(text, datainfo)
         else:
+            # chat 的 _display_text 是 LLM 流式口播片段，不是整段原稿。
+            datainfo["_display_partial"] = True
             llm = request.app.get("llm_response")
             if llm is None:
                 raise ControlError("LLM 未初始化", 503)

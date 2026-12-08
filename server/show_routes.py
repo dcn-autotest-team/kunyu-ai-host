@@ -331,6 +331,10 @@ def _make_effect_executor(request: web.Request):
                 datainfo["_display_full"] = True
                 avatar.put_msg_txt(text, datainfo)
             else:
+                # chat 的 _display_text 是 LLM 流式口播片段（一句一改），不是
+                # 整段原稿：标成 _display_partial，舞台资料层据此拒收，避免半段
+                # Markdown（标题/列表）一闪而过。字幕仍用 _display_text 原文。
+                datainfo["_display_partial"] = True
                 llm = app.get("llm_response")
                 if llm is None:
                     raise ShowCommandError("LLM 未初始化", 503, "unavailable")

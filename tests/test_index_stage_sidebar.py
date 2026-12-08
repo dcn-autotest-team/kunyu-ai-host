@@ -242,6 +242,9 @@ class StageSidebarBrowserTest(unittest.TestCase):
         self._set_status(STATUS_TABLE)
         page.wait_for_function("!document.getElementById('stageSidebar').hidden")
         self._set_status(STATUS_PLAIN)
+        # 自动收起有最短停留：刚上屏的表格不能 1 秒内就被下一轮状态撤掉。
+        page.wait_for_timeout(500)
+        self.assertFalse(page.evaluate("document.getElementById('stageSidebar').hidden"))
         page.wait_for_function(
             "document.getElementById('stageSidebar').hidden === true"
         )
@@ -251,7 +254,7 @@ class StageSidebarBrowserTest(unittest.TestCase):
 
     def test_sidebar_overlays_without_resizing_video(self):
         page = self._open_page()
-        # <=1400 常态舞台是全屏阅读 sheet；>1400 才是广播覆盖层。
+        # >1400 是广播覆盖层；<=1400 也保留右侧覆盖（见下一条用例）。
         page.set_viewport_size({"width": 1600, "height": 900})
         frame_before = page.locator("#videoFrame").bounding_box()
         self._set_status(STATUS_TABLE)
@@ -281,22 +284,112 @@ class StageSidebarBrowserTest(unittest.TestCase):
         self.assertEqual(len(page.query_selector_all("#stageSidebar .ss-auto")), 1)
         self.assertEqual(self._errors, [])
 
-    def test_normal_sheet_is_full_viewport(self):
-        page = self._open_page()  # 1280 <= 1400：常态页使用全屏阅读层
+    def test_1366_keeps_video_visible_with_right_overlay(self):
+        # 1366/1440 投影是广播尺寸：资料层必须收窄成右侧覆盖层，不能用
+        # 整屏 sheet 把数字人和口型一起盖住（现场会误判成掉线）。
+        page = self._open_page()
+        page.set_viewport_size({"width": 1366, "height": 768})
+        frame_before = page.locator("#videoFrame").bounding_box()
         self._set_status(STATUS_TABLE)
         page.wait_for_function("!document.getElementById('stageSidebar').hidden")
-        page.wait_for_timeout(350)
+        page.wait_for_timeout(400)
         rect = page.locator("#stageSidebar").bounding_box()
+        frame = page.locator("#videoFrame").bounding_box()
         view = page.viewport_size
-        self.assertAlmostEqual(rect["x"], 0, delta=0.5)
-        self.assertAlmostEqual(rect["y"], 0, delta=0.5)
-        self.assertAlmostEqual(rect["width"], view["width"], delta=0.5)
-        self.assertAlmostEqual(rect["height"], view["height"], delta=0.5)
-        self.assertIn("sidebar-sheet-open", page.evaluate("document.body.className"))
+        self.assertEqual(
+            page.locator("#stageSidebar").evaluate(
+                "el => getComputedStyle(el).position"), "absolute")
+        self.assertLessEqual(rect["width"], view["width"] * 0.5 + 1)
+        self.assertLess(rect["width"], frame["width"])
+        self.assertLessEqual(rect["height"], frame["height"] + 1)
+        self.assertNotIn("sidebar-sheet-open", page.evaluate("document.body.className"))
+        # 视频尺寸不变，右侧只是覆盖，不是重排。
+        self.assertAlmostEqual(frame_before["width"], frame["width"], delta=0.5)
+        self.assertAlmostEqual(frame_before["height"], frame["height"], delta=0.5)
+        self.assertIn("has-sidebar", page.locator("#videoFrame").get_attribute("class") or "")
+        self.assertEqual(self._errors, [])
+
+    def test_program_graphic_two_box_and_pagination(self):
+        # Show Control 的正式资料：默认两栏构图，数字人缩进左 62%，资料右 38%；
+        # 表格按 6 行分页、表头重复、页码写在类型徽标里。
+        page = self._open_page()
+        page.set_viewport_size({"width": 1600, "height": 1000})
+        rows = "\n".join("| 项目%d | 完成 | 张三 |" % i for i in range(1, 9))
+        table = "| 项目 | 状态 | 负责人 |\n| --- | --- | --- |\n" + rows
+        graphic = {"id": "g-test", "title": "联调验收", "layout": "side",
+                   "text": table, "citations": [], "page": 1, "pages": 2}
+        page.evaluate(
+            "(g) => window.kunyuApplyProgramGraphic(g, 'avatar_live')", graphic)
+        page.wait_for_function("!document.getElementById('stageSidebar').hidden")
+        page.wait_for_timeout(400)
+        frame = page.locator("#videoFrame").bounding_box()
+        side = page.locator("#stageSidebar").bounding_box()
+        video = page.locator("#video").bounding_box()
+        classes = page.locator("#videoFrame").get_attribute("class") or ""
+        self.assertIn("has-graphic", classes)
+        self.assertIn("graphic-side", classes)
+        self.assertIn("is-docked",
+                      page.locator("#stageSidebar").get_attribute("class") or "")
+        self.assertEqual(
+            page.locator("#stageSidebar").evaluate(
+                "el => getComputedStyle(el).position"), "absolute")
+        self.assertGreaterEqual(side["width"], frame["width"] * 0.30)
+        self.assertLessEqual(side["width"], frame["width"] * 0.40)
+        self.assertGreaterEqual(video["width"], frame["width"] * 0.55)
+        self.assertLessEqual(video["width"], frame["width"] * 0.65)
+        kind = page.inner_text("#stageSidebar [data-ss-kind]")
+        self.assertIn("表格", kind)
+        self.assertIn("1/2", kind)
+        self.assertLessEqual(
+            page.locator("#stageSidebar .ss-table tbody tr").count(), 6)
+
+        page.evaluate(
+            """(g) => window.kunyuApplyProgramGraphic(
+                 Object.assign({}, g, {page: 2}), 'avatar_live')""", graphic)
+        page.wait_for_function(
+            "document.getElementById('stageSidebar').innerText.includes('2/2')")
+        self.assertGreaterEqual(
+            page.locator("#stageSidebar .ss-table tbody tr").count(), 1)
+        self.assertIn("项目7", page.inner_text("#stageSidebar [data-ss-body]"))
+
+        # 离开 avatar_live（如 holding/PANIC）图形必须下屏，不能压在安全画面上。
+        page.evaluate(
+            "(g) => window.kunyuApplyProgramGraphic(g, 'holding')", graphic)
+        page.wait_for_function("document.getElementById('stageSidebar').hidden === true")
+        self.assertNotIn("has-graphic",
+                         page.locator("#videoFrame").get_attribute("class") or "")
+        self.assertEqual(self._errors, [])
+
+    def test_show_control_suppresses_host_log_auto_material(self):
+        # v1 控制面生效时，资料只认编导台 TAKE 的 graphic；host_log 轮询不能
+        # 再自动把答疑表格弹上屏（这就是“闪一下”的来源）。
+        page = self._open_page()
+        page.evaluate("window.__kunyuShowControl = true")
+        self._set_status(STATUS_TABLE)
+        page.wait_for_timeout(600)
+        self.assertTrue(page.evaluate("document.getElementById('stageSidebar').hidden"))
+        self.assertEqual(self._errors, [])
+
+    def test_graphic_over_shoulder_keeps_full_video(self):
+        page = self._open_page()
+        table = "| 指标 | 数值 |\n| --- | --- |\n| 覆盖率 | 92% |"
+        graphic = {"id": "g-over", "title": "指标", "layout": "over_shoulder",
+                   "text": table, "citations": [], "page": 1, "pages": 1}
+        page.evaluate(
+            "(g) => window.kunyuApplyProgramGraphic(g, 'avatar_live')", graphic)
+        page.wait_for_function("!document.getElementById('stageSidebar').hidden")
+        page.wait_for_timeout(300)
+        frame = page.locator("#videoFrame").bounding_box()
+        video = page.locator("#video").bounding_box()
+        self.assertIn("graphic-over",
+                      page.locator("#videoFrame").get_attribute("class") or "")
+        self.assertIn("is-over",
+                      page.locator("#stageSidebar").get_attribute("class") or "")
+        self.assertGreaterEqual(video["width"], frame["width"] * 0.95)
         self.assertEqual(self._errors, [])
 
     def test_normal_sheet_does_not_cover_bigscreen(self):
-        page = self._open_page()  # 1280 <= 1400：常态页使用全屏阅读层
+        page = self._open_page()  # 1280：右侧覆盖层；进大屏时让位给大屏资料层
         self._set_status(STATUS_TABLE)
         page.wait_for_function("!document.getElementById('stageSidebar').hidden")
         self.assertNotEqual(
@@ -589,6 +682,49 @@ class StageSidebarBrowserTest(unittest.TestCase):
             table,
         )
         page.wait_for_function("!document.getElementById('stageSidebar').hidden")
+        self.assertIn("覆盖率", page.inner_text("#stageSidebar [data-ss-body]"))
+        self.assertEqual(self._errors, [])
+
+    def test_chat_stream_fragments_do_not_open_sidebar(self):
+        # LLM chat 的 _display_text 是逐句 TTS 片段：片段里恰好带两个标题时
+        # 会被 isStructured 当成资料，弹 1.5s 又消失。服务端 chat 分支标
+        # _display_partial，舞台资料层必须拒收；字幕不受影响。
+        page = self._open_page()
+        chunk = ("\n\n## 第一章：远古传说与文明起源\n\n"
+                 "### 一、盘古开天与女娲造人\n\n"
+                 "在遥远的上古时代，中国大地上流传着各种美丽的传说。")
+        page.evaluate(
+            """(chunk) => displaySubtitle({
+                status: 'start', text: '第一章：远古传说。',
+                kind: 'manual', _display_partial: true,
+                _display_text: chunk, _remote_speech_id: 42,
+            })""",
+            chunk,
+        )
+        page.wait_for_timeout(500)
+        self.assertTrue(page.evaluate("document.getElementById('stageSidebar').hidden"))
+        # 字幕仍按 _display_text 正常出现，只是不进资料层。
+        page.wait_for_timeout(1600)
+        self.assertTrue(page.evaluate("document.getElementById('stageSidebar').hidden"))
+        self.assertEqual(self._errors, [])
+
+    def test_channel_material_survives_status_polls_without_meeting(self):
+        # 编导台直控（echo 整段原稿）时没有会议 brain；资料不能因为 1.5s
+        # 状态轮询看到 brain=null 就被撤掉，否则现场只看到一闪。
+        page = self._open_page()
+        table = "| 指标 | 数值 |\n| --- | --- |\n| 覆盖率 | 92% |"
+        page.evaluate(
+            """(table) => displaySubtitle({
+                status: 'start', text: '覆盖率 92%。',
+                kind: 'manual', _display_full: true,
+                _display_text: table, _remote_speech_id: 'echo-1',
+            })""",
+            table,
+        )
+        page.wait_for_function("!document.getElementById('stageSidebar').hidden")
+        page.evaluate("pollStageSidebar()")
+        page.wait_for_timeout(2000)  # 跨过至少一次 1.5s 轮询
+        self.assertFalse(page.evaluate("document.getElementById('stageSidebar').hidden"))
         self.assertIn("覆盖率", page.inner_text("#stageSidebar [data-ss-body]"))
         self.assertEqual(self._errors, [])
 

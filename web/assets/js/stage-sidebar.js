@@ -987,6 +987,133 @@
     }
 
     /**
+     * 把块描述切成“一屏能读完”的页：表格按行拆、列表按项拆，表头每页重复。
+     * 编导台与舞台页共用同一份规则，页码才会一致；默认 6 行 / 4 块。
+     */
+    function paginateBlocks(blocks, options) {
+        var opts = options || {};
+        var maxRows = Math.max(1, Number(opts.maxRows) || 6);
+        var maxBlocks = Math.max(1, Number(opts.maxBlocks) || 4);
+        var maxListItems = Math.max(1, Number(opts.maxListItems) || 6);
+        var pages = [];
+        var current = [];
+        var rows = 0;
+        var count = 0;
+
+        function flush() {
+            if (current.length) {
+                pages.push(current);
+                current = [];
+                rows = 0;
+                count = 0;
+            }
+        }
+
+        function pushBlock(block, blockRows) {
+            blockRows = Math.max(1, Number(blockRows) || 1);
+            if (current.length
+                    && (count >= maxBlocks || rows + blockRows > maxRows)) {
+                flush();
+            }
+            current.push(block);
+            rows += blockRows;
+            count += 1;
+            if (rows >= maxRows || count >= maxBlocks) flush();
+        }
+
+        (blocks || []).forEach(function (block) {
+            if (!block) return;
+            if (block.type === 'table') {
+                var rowsData = block.rows || [];
+                var header = block.header || [];
+                var headerInline = block.headerInline || [];
+                var rowsInline = block.rowsInline || [];
+                if (!rowsData.length) {
+                    pushBlock(block, 1);
+                    return;
+                }
+                var start = 0;
+                while (start < rowsData.length) {
+                    if (current.length && (count >= maxBlocks || rows >= maxRows)) {
+                        flush();
+                    }
+                    var remaining = (current.length ? maxRows - rows : maxRows);
+                    if (remaining <= 0) { flush(); continue; }
+                    var take = Math.min(remaining, rowsData.length - start);
+                    var pageRows = rowsData.slice(start, start + take);
+                    var pageInline = rowsInline.slice(start, start + take);
+                    current.push({
+                        type: 'table',
+                        header: header,
+                        rows: pageRows,
+                        headerInline: headerInline,
+                        rowsInline: pageInline,
+                        align: block.align || [],
+                    });
+                    rows += take;
+                    count += 1;
+                    start += take;
+                    if (rows >= maxRows || count >= maxBlocks) flush();
+                }
+                return;
+            }
+            if (block.type === 'list') {
+                var items = block.items || [];
+                var itemStart = 0;
+                if (!items.length) {
+                    pushBlock(block, 1);
+                    return;
+                }
+                while (itemStart < items.length) {
+                    if (current.length && (count >= maxBlocks || rows >= maxRows)) {
+                        flush();
+                    }
+                    var rowRoom = (current.length ? maxRows - rows : maxRows);
+                    if (rowRoom <= 0) { flush(); continue; }
+                    var takeItems = Math.min(maxListItems, items.length - itemStart,
+                                             rowRoom);
+                    if (takeItems <= 0) takeItems = Math.min(maxListItems,
+                                                             items.length - itemStart);
+                    var chunk = items.slice(itemStart, itemStart + takeItems);
+                    current.push({
+                        type: 'list',
+                        ordered: block.ordered,
+                        start: chunk[0] && chunk[0].ordered
+                            ? (chunk[0].start || 1)
+                            : (block.start || 1),
+                        items: chunk,
+                    });
+                    rows += chunk.length;
+                    count += 1;
+                    itemStart += takeItems;
+                    if (rows >= maxRows || count >= maxBlocks) flush();
+                }
+                return;
+            }
+            if (block.type === 'quote' && block.blocks && block.blocks.length) {
+                // 引用里如果还嵌着表格，递归分页后按顺序排放。
+                var nested = paginateBlocks(block.blocks, opts);
+                nested.forEach(function (page) {
+                    pushBlock({type: 'quote', blocks: page,
+                               text: blockPlainText({type: 'quote', blocks: page})}, 1);
+                });
+                return;
+            }
+            pushBlock(block, 1);
+        });
+        flush();
+        return pages;
+    }
+
+    function pageCount(blocks, options) {
+        return Math.max(1, paginateBlocks(blocks, options).length);
+    }
+
+    function parseGraphicPages(value, options) {
+        return paginateBlocks(parseBlocks(value), options);
+    }
+
+    /**
      * 把 parseBlocks() 的结果填进一个侧栏容器。
      * 容器需包含 [data-ss-kind] / [data-ss-body] / [data-ss-cites]。
      */
@@ -1048,6 +1175,9 @@
         normalizeText: normalizeText,
         isStructured: isStructured,
         parseBlocks: parseBlocks,
+        paginateBlocks: paginateBlocks,
+        pageCount: pageCount,
+        parseGraphicPages: parseGraphicPages,
         parseInline: parseInline,
         pickLatestAnswer: pickLatestAnswer,
         kindLabel: kindLabel,

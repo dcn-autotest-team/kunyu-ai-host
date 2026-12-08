@@ -257,7 +257,9 @@ class ConsoleStaticTest(unittest.TestCase):
             self.assertIn(f'id="{key}"', console, key)
         for key in ("btnSettings", "settingsDialog", "confirmDialog", "programSync",
                     "previewStatus", "activity", "stageHint", "btnEditPreview",
-                    "btnLeaseRelease", "commandStatus", "settingsForm"):
+                    "btnLeaseRelease", "commandStatus", "settingsForm",
+                    "btnProgramme", "programmeAvatar", "programmeVoice",
+                    "btnProgrammeSave", "programmeStatus"):
             self.assertIn(f'id="{key}"', console, key)
         self.assertIn("/assets/console.js", console)
         self.assertIn("/assets/console.css", console)
@@ -286,8 +288,10 @@ class ConsoleStaticTest(unittest.TestCase):
             'id="btnVoice"', 'id="audioFile"', 'id="txtType"',
         ):
             self.assertNotIn(removed, index, removed)
-        self.assertIn('id="offerAvatar"', index)
-        self.assertIn('id="offerRefAudio"', index)
+        # 形象/音色已搬到编导台「节目设置」：舞台页只保留运输与播放按钮。
+        self.assertNotIn('id="offerAvatar"', index)
+        self.assertNotIn('id="offerRefAudio"', index)
+        self.assertNotIn('id="advancedPanel"', index)
         self.assertIn('id="btnStart"', index)
 
 

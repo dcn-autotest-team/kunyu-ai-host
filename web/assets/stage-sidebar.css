@@ -29,8 +29,9 @@
     box-shadow:
         0 28px 80px -34px rgba(0, 0, 0, .95),
         0 0 0 1px rgba(0, 0, 0, .26);
-    -webkit-backdrop-filter: blur(18px) saturate(1.12);
-    backdrop-filter: blur(18px) saturate(1.12);
+    /* 底色已 95%/90% 不透明，18px 背景模糊几乎看不出效果，却会让 1080p
+       视频每帧参与一次大半径模糊合成；广播机（尤其投影/低端 GPU）会掉帧，
+       表现为口型停滞。这里不再启用 backdrop-filter。 */
     opacity: 0;
     transform: translateX(18px) scale(.992);
     transition: opacity .22s ease,
@@ -345,7 +346,7 @@ html[data-theme] .ss-table tbody tr:nth-child(odd) td {
     .stage-sidebar, .bigscreen-sidebar, .host-sidebar { transform: none; opacity: 1; }
 }
 
-/* ── 响应式：中小屏变成全屏阅读 sheet，而不是塞在不够高的视频框里 */
+/* ── 响应式：广播尺寸保留画面，手机尺寸才用全屏阅读 sheet ───── */
 /* 进入大屏后，常态页的全屏阅读层不能压在大屏（z-index 1000）上面。 */
 body.bigscreen-on .stage-sidebar { display: none !important; }
 
@@ -364,19 +365,24 @@ body.sidebar-sheet-open .stage-card {
 }
 
 @media (max-width: 1400px) {
-    /* 常态舞台的 16:9 框高度受限，侧栏塞在框里读不了；改成全屏阅读层。 */
-    .stage-sidebar,
+    /* 1366/1440 投影仍要看得见数字人：资料层收窄成右侧覆盖层，不能再用
+       整屏 sheet（整屏会把画面和口型一起盖住，观众以为掉线）。 */
+    .stage-sidebar {
+        top: 14px; right: 14px; bottom: auto;
+        width: min(46%, 420px);
+        max-height: calc(100% - 28px);
+    }
     .stage-sidebar.has-wide-table {
-        position: fixed; inset: 0; width: auto; height: auto;
-        max-height: none; border: 0; border-radius: 0; z-index: 1500;
-        background: #0B0C0F;
-        padding-top: env(safe-area-inset-top);
-        padding-bottom: env(safe-area-inset-bottom);
+        top: 14px;
+        width: min(50%, 480px);
+        max-height: calc(100% - 28px);
     }
 }
 
-/* 大屏/主持页只有手机尺寸才全屏；1366/1440 仍保留观众画面。 */
+/* 真正的小屏（手机/竖屏）才切全屏阅读层；900px 以上仍是广播画面。 */
 @media (max-width: 900px) {
+    .stage-sidebar,
+    .stage-sidebar.has-wide-table,
     .bigscreen-sidebar,
     .bigscreen-sidebar.has-wide-table,
     #stage:fullscreen .host-sidebar {
@@ -399,4 +405,65 @@ body.sidebar-sheet-open .stage-card {
     .ss-title { font-size: 15px; }
     .ss-head::before { left: 14px; right: 14px; }
     .ss-table { font-size: 12.5px; }
+}
+
+/* ── Show Control 广播图形：两栏 / 肩上 / 全屏 ─────────────────
+   side：资料固定占画面右侧 38%，数字人缩进左侧 62% 的 Presenter 框，
+   不遮挡、不压脸。over_shoulder：保留原右侧卡片；full：显式全屏图形。
+   小屏（≤900）仍走上面的整屏 sheet。 */
+@media (min-width: 901px) {
+    .stage-sidebar.is-docked,
+    .bigscreen-sidebar.is-docked {
+        top: 14px; right: 14px; bottom: 14px; left: auto;
+        width: calc(38% - 28px);
+        max-height: none; height: auto;
+        border-radius: 12px;
+    }
+    .stage-sidebar.is-docked.has-wide-table,
+    .stage-sidebar.has-wide-table.is-docked {
+        top: 14px;
+        width: calc(38% - 28px);
+        max-height: none;
+    }
+    .bigscreen-sidebar.is-docked {
+        top: 10px; right: 10px; bottom: 10px;
+        width: calc(38% - 20px);
+    }
+    .stage-sidebar.is-over {
+        top: 16%; right: 14px; bottom: auto;
+        width: min(36%, 380px);
+        max-height: calc(84% - 14px);
+    }
+    .bigscreen-sidebar.is-over {
+        top: 18%; right: clamp(14px, 2vw, 28px); bottom: auto;
+        width: min(34vw, 560px);
+        max-height: calc(82% - clamp(12px, 2vh, 24px));
+    }
+    .stage-sidebar.is-full,
+    .bigscreen-sidebar.is-full {
+        position: absolute; inset: 0; width: auto; height: auto;
+        max-height: none; border: 0; border-radius: 0; z-index: 30;
+        background: #0B0C0F;
+    }
+}
+
+/* 广播两栏的资料层是“节目画面”而不是小卡片：字号按 1080p 投影再放大一档，
+   表格仍允许横向滚动（不硬折行）。 */
+@media (min-width: 901px) {
+    .stage-sidebar.is-docked .ss-p,
+    .stage-sidebar.is-docked .ss-list,
+    .stage-sidebar.is-docked .ss-quote,
+    .bigscreen-sidebar.is-docked .ss-p,
+    .bigscreen-sidebar.is-docked .ss-list,
+    .bigscreen-sidebar.is-docked .ss-quote {
+        font-size: clamp(15px, 1.15vw, 21px);
+    }
+    .stage-sidebar.is-docked .ss-table,
+    .bigscreen-sidebar.is-docked .ss-table {
+        font-size: clamp(14px, 1.05vw, 19px);
+    }
+    .stage-sidebar.is-docked .ss-h3,
+    .bigscreen-sidebar.is-docked .ss-h3 {
+        font-size: clamp(19px, 1.3vw, 24px);
+    }
 }
