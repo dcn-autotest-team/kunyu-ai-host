@@ -235,7 +235,15 @@ class RTCManager:
             configuration=RTCConfiguration(iceServers=ice_servers)
         )
         self._track_peer(sessionid, pc, viewer_id=viewer_id, role=role)
+        try:
+            await self._configure_peer_answer(pc, avatar_session, sessionid, offer)
+        except (Exception, asyncio.CancelledError):
+            # Roll back this offer only; a concurrent viewer may already have its answer.
+            await self._detach_peer(sessionid, pc)
+            raise
+        return pc
 
+    async def _configure_peer_answer(self, pc, avatar_session, sessionid, offer):
         # 添加发送轨道
         self._add_tracks(pc, avatar_session, sessionid)
 
@@ -259,8 +267,6 @@ class RTCManager:
             raise InvalidOfferError("offer must include audio and video")
         answer = await pc.createAnswer()
         await pc.setLocalDescription(answer)
-
-        return pc
 
     def _meeting_active_session(self):
         """返回仍在进行中的会议所绑定的 sessionid（无会议/已结束返回 None）。
@@ -462,15 +468,11 @@ class RTCManager:
             except (ValueError, FileNotFoundError) as exc:
                 raise InvalidOfferError("invalid avatar session parameters") from exc
         try:
-            known = set(self.pcs_by_session.get(sessionid, ()))
             pc = await self._create_pc_and_answer(
                 session_manager.get_session(sessionid), sessionid, offer,
                 viewer_id=viewer_id, role=role,
             )
         except (Exception, asyncio.CancelledError):
-            current = set(self.pcs_by_session.get(sessionid, ()))
-            for stale in current - known:
-                await self._detach_peer(sessionid, stale)
             # 本次新建的会话协商失败：没有观众也没有会议绑定时直接释放，
             # 避免占着会话槽位；已有节目只回收这一路失败的连接。
             if (created and self._meeting_active_session() != sessionid
