@@ -2,11 +2,14 @@
 
 Regression background (2026-12-06): production offer negotiation took
 0.54-5.02s. The page waited up to 5000ms for ICE gathering (public STUN was
-unreachable on the LAN) and then up to 1200ms for /api/host/voices, even when a
-voice was already saved in localStorage. These tests use a FakePC whose ICE
-gathering never completes and a deliberately slow voices endpoint, and assert
-the offer goes out with the saved voice without either long wait.
+unreachable on the LAN) and then up to 1200ms for the voice library.
+
+Since 2026-12-08 the host page no longer owns a voice picker: 主题音色统一由
+编导台「节目设置」（/api/programme）管理，`/offer` 不传 `refaudio`，也不
+等待音色库。These tests pin that the offer still goes out fast, carries no
+per-page voice, and that the page only *displays* the programme voice.
 """
+import json
 import threading
 import unittest
 from functools import partial
@@ -23,13 +26,16 @@ def _playwright_or_skip():
         raise unittest.SkipTest("playwright not installed") from exc
 
 
-def _init_script(saved_voice: str, voice_delay_ms: int) -> str:
+def _init_script(legacy_voice: str, programme_delay_ms: int,
+                 programme_voice: str = "", default_voice: str = "zh_meet_m01") -> str:
     return r"""
 (() => {
-  const SAVED = %s;
-  const VOICE_DELAY = %d;
+  const LEGACY = %s;
+  const PROGRAMME_DELAY = %d;
+  const PROGRAMME_VOICE = %s;
+  const DEFAULT_VOICE = %s;
   try {
-    if (SAVED) localStorage.setItem('kunyu_host_voice_v1', SAVED);
+    if (LEGACY) localStorage.setItem('kunyu_host_voice_v1', LEGACY);
     else localStorage.removeItem('kunyu_host_voice_v1');
   } catch (e) {}
   window.__offerRequests = [];
@@ -86,28 +92,20 @@ def _init_script(saved_voice: str, voice_delay_ms: int) -> str:
       try { body = JSON.parse((opts && opts.body) || '{}'); } catch (e) {}
       window.__offerRequests.push({ at: performance.now(), body });
       return Promise.resolve(jsonResp(
-        { type: 'answer', sdp: 'v=0 fake answer', sessionid: 'sid-0' }, 0));
+        { type: 'answer', sdp: 'v=0 fake answer', sessionid: 'sid-0',
+          voice: PROGRAMME_VOICE || DEFAULT_VOICE }, 0));
     }
-    if (target.indexOf('/api/host/voices') >= 0) {
+    if (target.indexOf('/api/programme') >= 0) {
       return Promise.resolve(jsonResp(
-        { code: 0, data: { default: 'zh_meet_m01', voices: [
-          'zh_meet_m01', 'zh_meet_m02', 'zh_spark_nezha', 'yanwh', 'lele'],
-          uploaded_voices: [
-            { name: 'zh_meet_m01', consent: 'consent_seed_aishell_1' },
-            { name: 'zh_spark_nezha', consent: 'consent_user_spark_1' },
-            { name: 'yanwh', consent: 'consent_v1' },
-          ] } },
-        VOICE_DELAY));
+        { code: 0, data: { version: 1, voice: PROGRAMME_VOICE,
+                           default_voice: DEFAULT_VOICE, updated_at: 0 } },
+        PROGRAMME_DELAY));
     }
     return Promise.resolve(jsonResp({ code: 0, msg: 'ok', data: {} }, 0));
   };
 })();
-""" % (json_quote(saved_voice), int(voice_delay_ms))
-
-
-def json_quote(value: str) -> str:
-    import json
-    return json.dumps(value)
+""" % (json.dumps(legacy_voice), int(programme_delay_ms),
+       json.dumps(programme_voice), json.dumps(default_voice))
 
 
 class HostFastConnectTest(unittest.TestCase):
@@ -127,14 +125,15 @@ class HostFastConnectTest(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
 
-    def _run(self, saved_voice, voice_delay_ms):
+    def _run(self, legacy_voice="", programme_delay_ms=0,
+             programme_voice="", default_voice="zh_meet_m01"):
         from playwright.sync_api import sync_playwright
-        result = {}
         errors = []
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
             page = browser.new_page()
-            page.add_init_script(_init_script(saved_voice, voice_delay_ms))
+            page.add_init_script(_init_script(
+                legacy_voice, programme_delay_ms, programme_voice, default_voice))
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(self.base_url + "/host.html", wait_until="domcontentloaded")
             page.evaluate(
@@ -144,20 +143,45 @@ class HostFastConnectTest(unittest.TestCase):
                 "() => ({at: window.__offerRequests[0].at, start: window.__start,"
                 " body: window.__offerRequests[0].body,"
                 " ice: window.__pcs[0].iceGatheringState,"
-                " saved: (() => { try { return localStorage.getItem('kunyu_host_voice_v1') || ''; }"
+                " legacy: (() => { try { return localStorage.getItem('kunyu_host_voice_v1') || ''; }"
                 " catch (e) { return ''; } })()})")
             browser.close()
         self.assertEqual(errors, [])
         return result, (result["at"] - result["start"])
 
-    def test_saved_slow_voice_is_migrated_and_offer_uses_fast_voice(self):
-        result, elapsed = self._run("yanwh", 2500)
-        # 600ms ICE cap; a saved voice must not add the 250ms voice wait.
+    def test_offer_carries_no_voice_and_does_not_wait_for_programme(self):
+        # /api/programme 慢 2.5s：连接不能被它拖住（音色由服务端读设置）。
+        result, elapsed = self._run(
+            programme_delay_ms=2500, programme_voice="zh_spark_yanglan")
         self.assertLess(elapsed, 1200, result)
-        # yanwh is below realtime: one-time migration to the male m01 voice.
-        self.assertEqual(result["saved"], "zh_meet_m01", result)
-        self.assertEqual(result["body"].get("refaudio"), "zh_meet_m01", result)
+        self.assertNotIn("refaudio", result["body"], result)
+        self.assertNotIn("new_session", result["body"], result)
         self.assertEqual(result["ice"], "gathering", result)
+
+    def test_programme_voice_is_displayed_read_only(self):
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            page = browser.new_page()
+            page.add_init_script(_init_script("", 0, "zh_spark_yanglan", "zh_meet_m01"))
+            page.goto(self.base_url + "/host.html", wait_until="domcontentloaded")
+            page.wait_for_function(
+                "document.getElementById('hostVoiceApplied').textContent.indexOf('zh_spark_yanglan') >= 0",
+                timeout=8000)
+            info = page.evaluate(
+                "() => ({text: document.getElementById('hostVoiceApplied').textContent,"
+                " title: document.getElementById('hostVoiceApplied').title,"
+                " hasSelect: !!document.getElementById('hostVoice')})")
+            browser.close()
+        self.assertFalse(info["hasSelect"], info)          # 主持页不再自带音色下拉
+        self.assertEqual(info["text"], "zh_spark_yanglan", info)
+        self.assertIn("节目设置", info["title"], info)
+
+    def test_legacy_saved_voice_is_ignored_and_cleared(self):
+        result, _ = self._run(legacy_voice="yanwh")
+        # 旧版自存音色不再进入 /offer；读到就清掉，避免下次又被误用。
+        self.assertNotIn("refaudio", result["body"], result)
+        self.assertEqual(result["legacy"], "", result)
 
     def test_index_page_gets_same_lan_ice_fast_path(self):
         from playwright.sync_api import sync_playwright
@@ -175,50 +199,6 @@ class HostFastConnectTest(unittest.TestCase):
         self.assertTrue(info["lan"], info)
         self.assertFalse(info["pub"], info)
         self.assertTrue(info["local"], info)
-
-    def test_voice_speed_helpers(self):
-        from playwright.sync_api import sync_playwright
-        with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
-            page = browser.new_page()
-            page.goto(self.base_url + "/host.html", wait_until="domcontentloaded")
-            info = page.evaluate(
-                "() => ({slowYanwh: hostVoiceIsSlow('yanwh'),"
-                " slowLele: hostVoiceIsSlow('lele'),"
-                " slowM01: hostVoiceIsSlow('zh_meet_m01'),"
-                " fast: FAST_HOST_VOICES, migrate: VOICE_MIGRATIONS})")
-            browser.close()
-        self.assertTrue(info["slowYanwh"], info)
-        self.assertTrue(info["slowLele"], info)
-        self.assertFalse(info["slowM01"], info)
-        self.assertIn("zh_meet_m01", info["fast"], info)
-        self.assertEqual(info["migrate"].get("yanwh"), "zh_meet_m01", info)
-        self.assertEqual(info["migrate"].get("zh_meet_m02"), "zh_meet_m01", info)
-
-    def test_clone_voice_options_are_marked_internal_test_only(self):
-        from playwright.sync_api import sync_playwright
-        with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
-            page = browser.new_page()
-            page.add_init_script(_init_script("", 0))
-            page.goto(self.base_url + "/host.html", wait_until="domcontentloaded")
-            page.evaluate("() => loadHostVoices()")
-            page.wait_for_function(
-                "document.getElementById('hostVoice').dataset.loaded === '1'", timeout=8000)
-            texts = page.eval_on_selector_all(
-                "#hostVoice option",
-                "els => els.map(e => ({v: e.value, t: e.textContent}))")
-            browser.close()
-        by_name = {item["v"]: item["t"] for item in texts}
-        self.assertIn("内部测试·禁商用", by_name["zh_spark_nezha"], by_name)
-        self.assertIn("内部测试·禁商用", by_name["yanwh"], by_name)
-        self.assertNotIn("内部测试", by_name["zh_meet_m01"], by_name)
-
-    def test_first_visitor_waits_at_most_250ms_for_voice_list(self):
-        result, elapsed = self._run("", 2500)
-        # 600ms cap + 250ms voice cap (the old code used 5000 + 1200).
-        self.assertLess(elapsed, 1400, result)
-        self.assertFalse(result["body"].get("refaudio"), result)
 
 
 if __name__ == "__main__":

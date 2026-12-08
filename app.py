@@ -37,6 +37,7 @@ from server.routes import setup_routes
 from server.avatar_paths import avatar_directory
 from server.rtc_manager import RTCManager
 from server.session_manager import session_manager
+from server.programme_state import programme_voice
 
 import asyncio
 from utils.logger import logger
@@ -67,6 +68,14 @@ def build_avatar_session(sessionid:str, params:dict)->BaseAvatar:
         avatar_directory("./data/avatars", avatar_id)
     opt_this.avatar_id = avatar_id
     ref_audio = params.get('refaudio','') #音色
+    # 记录建会话时的节目音色设置（不是最终会话音色）：RTC 层据此判断
+    # “节目设置是否变了”，只在这种情况下重建会话，避免和显式 refaudio
+    # 的测试/外部会话来回抢着重建。
+    programme_at_build = programme_voice()
+    opt_this.programme_voice = programme_at_build or getattr(opt, "REF_FILE", "")
+    if not ref_audio:
+        # 舞台页不再自己保存音色：编导台「节目设置」写入的下一场音色在这里生效。
+        ref_audio = programme_at_build
     ref_text = params.get('reftext','')
     if (avatar_id and avatar_id != opt.avatar_id):
         # Avoid reloading if already cached globally

@@ -50,6 +50,7 @@
     <button class="btn primary" type="button" id="btnLeaseAcquire" disabled>接管播控</button>
     <button class="btn lease-release" type="button" id="btnLeaseRelease" hidden>交还控制</button>
     <time class="strip-clock" id="clock" aria-label="本机时间">--:--:--</time>
+    <button class="btn top-settings" type="button" id="btnProgramme">节目设置</button>
     <button class="btn top-settings" type="button" id="btnSettings" aria-haspopup="dialog">设置</button>
     <span class="kt-header-actions" aria-hidden="true"></span>
 </div>
@@ -85,7 +86,7 @@
     <aside class="source-rack s-panel">
         <header class="rack-head">
             <span class="rack-kicker">信号源 <em>SOURCES</em></span>
-            <span class="rack-count">05 CH</span>
+            <span class="rack-count">06 CH</span>
             <span class="rack-mode">ROUTER</span>
             <button class="btn quiet rack-edit" type="button" id="btnOpenEditor">编辑文案</button>
             <span class="detail rack-dirty" id="formDirtyHint">等待预览</span>
@@ -116,6 +117,11 @@
                 <span class="rack-num">05</span><span class="rack-icon" aria-hidden="true"><svg class="icon"><use href="#i-alert"></use></svg></span>
                 <span class="rack-copy"><strong>应急提示</strong><small>EMERGENCY · OVERLAY</small></span>
                 <span class="rack-tally"><i class="badge pgm">PGM</i><i class="badge pvw">PVW</i></span><span class="rack-led" aria-hidden="true"></span>
+            </button>
+            <button class="source rack-source" type="button" id="btnGraphicSource" data-graphic="1">
+                <span class="rack-num">06</span><span class="rack-icon" aria-hidden="true"><svg class="icon"><use href="#i-screen"></use></svg></span>
+                <span class="rack-copy"><strong>屏幕资料</strong><small>GRAPHIC · DSK</small></span>
+                <span class="rack-tally"><i class="badge pgm" id="graphicPgmBadge">PGM</i><i class="badge pvw" id="graphicPvwBadge">PVW</i></span><span class="rack-led" aria-hidden="true"></span>
             </button>
         </div>
         <div class="rack-audio">
@@ -259,8 +265,10 @@
         <button type="button" data-drawer-jump="editor">文案</button>
         <button type="button" data-drawer-jump="preflight">预检</button>
         <button type="button" data-drawer-jump="audit">审计</button>
+        <button type="button" data-drawer-jump="graphic">资料</button>
         <button type="button" data-drawer-jump="speech">播报</button>
         <button type="button" data-drawer-jump="meeting">会议</button>
+        <button type="button" data-drawer-jump="programme">节目</button>
     </nav>
     <div class="drawer-body">
         <div class="drawer-section" data-drawer-panel="editor" hidden>
@@ -297,10 +305,52 @@
             <details class="utility"><summary>快捷话术与音频</summary><div class="presets" id="presetList"><button class="btn quiet" type="button" data-kind="chat">请用三句话介绍你自己</button><button class="btn quiet" type="button" data-kind="chat">介绍一下神州鲲泰</button><button class="btn quiet" type="button" data-kind="chat">数字人适合哪些会议场景</button><button class="btn quiet" type="button" data-kind="chat">帮我拟一段会议开场白</button><button class="btn quiet" type="button" data-kind="echo">请各位来宾稍候，大会即将开始</button></div><label class="check"><input type="checkbox" id="voiceAutoSend">语音识别后直接播报</label><label class="field audio-file">驱动音频<input type="file" id="audioFile" accept="audio/*"></label><button class="btn" type="button" id="btnAudioUpload">上传并播放</button></details>
             <span class="detail" id="sayHint" role="status"></span>
         </div>
+        <div class="drawer-section" data-drawer-panel="graphic" hidden>
+            <div class="drawer-section-head"><span class="drawer-kicker">GRAPHIC · DSK</span><h3>屏幕资料</h3></div>
+            <label class="field">标题<input id="graphicTitle" maxlength="400" placeholder="例如：联调验收安排"></label>
+            <label class="field">版式
+                <select id="graphicLayout">
+                    <option value="side">两栏 · 数字人左 / 资料右</option>
+                    <option value="over_shoulder">肩上卡 · 画面右侧</option>
+                    <option value="full">全屏图形 · 显式 TAKE</option>
+                </select>
+            </label>
+            <label class="field field-wide">资料原文
+                <textarea id="graphicText" rows="8" maxlength="6000"
+                          placeholder="粘贴 Markdown 表格 / 框图 / 代码；一页最多 6 行，超出自动分页"></textarea>
+            </label>
+            <div class="speech-actions graphic-actions">
+                <button class="btn" type="button" id="btnGraphicGrab">抓取最近答疑</button>
+                <button class="btn" type="button" id="btnGraphicPreview">应用到预览 →</button>
+                <button class="btn primary" type="button" id="btnGraphicTake">图形 TAKE</button>
+                <button class="btn quiet" type="button" id="btnGraphicClear">清除图形</button>
+            </div>
+            <div class="speech-options graphic-pages">
+                <button class="btn quiet" type="button" id="btnGraphicPrev">上一页</button>
+                <span class="detail" id="graphicPageLabel">1 / 1</span>
+                <button class="btn quiet" type="button" id="btnGraphicNext">下一页</button>
+            </div>
+            <p class="detail" id="graphicStatus" role="status">资料独立于场景：预览确认后按「图形 TAKE」上屏，不会自动消失。</p>
+        </div>
         <div class="drawer-section" data-drawer-panel="meeting" hidden>
             <div class="drawer-section-head"><span class="drawer-kicker">MEETING</span><h3>会议运行</h3></div>
             <p class="detail" id="meetingHint">在会议主持页启停听会</p>
             <a class="btn" href="/host.html" target="_blank" rel="noopener">打开会议主持 ↗</a>
+        </div>
+        <div class="drawer-section" data-drawer-panel="programme" hidden>
+            <div class="drawer-section-head"><span class="drawer-kicker">PROGRAMME</span><h3>节目设置</h3></div>
+            <label class="field">形象
+                <select id="programmeAvatar" aria-describedby="programmeAvatarNote"></select>
+            </label>
+            <p class="detail" id="programmeAvatarNote">切换形象会重启渲染，约 1–3 秒；会议进行中不可切换。</p>
+            <label class="field">音色
+                <select id="programmeVoice" aria-describedby="programmeVoiceNote"></select>
+            </label>
+            <p class="detail" id="programmeVoiceNote">音色按会话生效：下一次打开/重连画面才换音色，当前节目保持原音色。</p>
+            <div class="speech-actions">
+                <button class="btn primary" type="button" id="btnProgrammeSave">保存节目设置</button>
+            </div>
+            <p class="detail" id="programmeStatus" role="status">等待读取节目设置</p>
         </div>
     </div>
 </aside>
@@ -326,6 +376,8 @@
 </dialog>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script src="/assets/console.js?v=20261208-resilience"></script>
+<script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
+<script src="/assets/js/stage-sidebar.js?v=20261208c"></script>
+<script src="/assets/console.js?v=20261208-programme1"></script>
 </body>
 </html>

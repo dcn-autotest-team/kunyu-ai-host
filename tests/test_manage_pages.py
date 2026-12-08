@@ -312,8 +312,23 @@ class ManagePageTest(unittest.TestCase):
         }
         host_voices = {"code": 0, "data": {
             **curated, "default": "zh_meet_m01", "tts_server": "http://127.0.0.1:8002"}}
+        programme_posts = []
+
+        def _programme_route(route):
+            if route.request.method == "POST":
+                try:
+                    programme_posts.append(json.loads(route.request.post_data or "{}"))
+                except Exception:
+                    programme_posts.append({})
+            route.fulfill(status=200, content_type="application/json", body=json.dumps({
+                "code": 0, "data": {"version": 1, "voice": "zh_meet_m01",
+                                    "updated_at": 0, "updated_by": "",
+                                    "default_voice": "zh_meet_m01"}}))
+
+        routes = self.manage_routes(voices=curated)
+        routes.append(("**/api/programme", _programme_route))
         context, page, page_errors, console_errors = self.open_page(
-            "/manage.html", self.manage_routes(voices=curated), host_voices=host_voices)
+            "/manage.html", routes, host_voices=host_voices)
         page.click("#tab-tts")
         page.wait_for_selector(".voice-row", timeout=10000)
         # /api/host/voices 回来后会重绘一次列表并打上默认标签
@@ -365,7 +380,8 @@ class ManagePageTest(unittest.TestCase):
         self.assertTrue(page.is_visible("#voiceSearch"))
         self.assertTrue(page.is_visible("#selectedVoiceCard"))
 
-        # 「用于主持」的延迟提示引用当前默认音色，而不是写死的旧默认「种子女声」
+        # 「用于主持」现在统一写编导台「节目设置」（/api/programme），不再在
+        # 浏览器里自存音色；取消确认时不写入。
         page.evaluate("window.__opened=[]; window.open=function(u){window.__opened.push(u); return null;}; 0")
         dialogs = []
         page.on("dialog", lambda d: (dialogs.append(d.message), d.dismiss()))
@@ -376,14 +392,17 @@ class ManagePageTest(unittest.TestCase):
         self.assertEqual(len(dialogs), 1)
         self.assertIn("当前默认「周明远」", dialogs[0])
         self.assertNotIn("种子女声", dialogs[0])
+        self.assertEqual(programme_posts, [])
         self.assertIsNone(page.evaluate("localStorage.getItem('kunyu_host_voice_v1')"))
 
-        # 选的本身就是会议默认音色：不需要再确认
+        # 选的本身就是会议默认音色：不需要再确认，写入节目设置并打开主持页
         page.locator('.voice-row[data-name="zh_meet_m01"] button[title="选用此音色"]').click()
         use_button.click()
-        page.wait_for_timeout(200)
+        page.wait_for_timeout(300)
         self.assertEqual(len(dialogs), 1)
-        self.assertEqual(page.evaluate("localStorage.getItem('kunyu_host_voice_v1')"), "zh_meet_m01")
+        self.assertEqual(programme_posts[-1].get("voice"), "zh_meet_m01", programme_posts)
+        self.assertIn("/host.html", page.evaluate("window.__opened[0]"))
+        self.assertIsNone(page.evaluate("localStorage.getItem('kunyu_host_voice_v1')"))
 
         # 不再提供独立「保存」按钮：连接成功后地址自动记住，刷新页面仍可用。
         self.assertEqual(page.locator(".tts-save-btn").count(), 0)

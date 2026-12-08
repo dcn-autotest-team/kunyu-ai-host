@@ -23,6 +23,13 @@
         avatar_reconnect: '重连画面', record_start: '开始录制', record_stop: '停止录制',
         display_set: '大屏切换', captions_set: '切换字幕', captions_clear: '清空字幕', audio_set: '切换现场声音',
         say_text: '播报文本', interrupt: '打断播报', audio_upload: '播放驱动音频',
+        graphic_preview: '资料到预览', graphic_take: '资料上屏', graphic_clear: '清除图形',
+        graphic_page: '资料翻页',
+    };
+    const GRAPHIC_LAYOUTS = {
+        side: '两栏 · 数字人左 / 资料右',
+        over_shoulder: '肩上卡 · 画面右侧',
+        full: '全屏图形 · 显式 TAKE',
     };
 
     const $ = (id) => document.getElementById(id);
@@ -83,6 +90,11 @@
     let lastPreviewSig = '';
     let sourceDrafts = {};
     let appliedProgram = null;
+    // 屏幕资料（DSK）草稿：独立于场景预览；预览/take/翻页都走 ShowState。
+    let graphicDirty = false;
+    let graphicCitations = [];
+    let graphicSaving = false;
+    let lastGraphicSig = '';
     let frameUrl = '';
     let frameStamp = '';
     let traceSamples = [];
@@ -114,11 +126,13 @@
 
     function signal(id, text, tone = 'muted') {
         setText(id, text);
-        $(id).dataset.tone = tone;
+        const el = $(id);
+        if (el) el.dataset.tone = tone;
     }
 
     function setDisabled(id, disabled) {
-        $(id).disabled = disabled;
+        const el = $(id);
+        if (el) el.disabled = disabled;
     }
 
     function showToast(message, isError = false) {
@@ -636,6 +650,234 @@
         return runShowCommand('take', {}, '切到' + sceneLabel(state.preview.scene));
     }
 
+    // ─── 屏幕资料（独立 DSK 键）──────────────────────────────
+    function graphicProgram() {
+        return (state && state.graphic && state.graphic.program) || null;
+    }
+
+    function graphicPreviewObj() {
+        return (state && state.graphic && state.graphic.preview) || null;
+    }
+
+    function graphicPages(text) {
+        try {
+            const lib = window.KunyuStageSidebar;
+            if (!lib || !lib.pageCount) return 1;
+            const height = Number(state?.stage?.viewport?.height)
+                || Number(window.innerHeight) || 1080;
+            const maxRows = height >= 1000 ? 6 : height >= 850 ? 5
+                : height >= 780 ? 4 : 3;
+            return Math.max(1, lib.pageCount(lib.parseBlocks(text),
+                {maxRows: maxRows, maxBlocks: 4, maxListItems: maxRows}));
+        } catch (err) { return 1; }
+    }
+
+    function graphicSignature(item) {
+        if (!item) return '';
+        return [item.id, item.title, item.layout, item.page, item.pages, item.text].join('|');
+    }
+
+    function syncGraphicForm(force) {
+        const preview = graphicPreviewObj();
+        const program = graphicProgram();
+        const source = preview || program;
+        if (!source) return;
+        if (graphicDirty && !force) return;
+        const sig = graphicSignature(source);
+        if (!force && sig === lastGraphicSig) return;
+        $('graphicTitle').value = source.title || '';
+        $('graphicText').value = source.text || '';
+        $('graphicLayout').value = source.layout || 'side';
+        graphicCitations = Array.isArray(source.citations) ? source.citations.slice() : [];
+        graphicDirty = false;
+        lastGraphicSig = sig;
+    }
+
+    function openGraphicPanel() {
+        syncGraphicForm(false);
+        openDrawer('graphic', '屏幕资料');
+        renderGraphic();
+    }
+
+    function graphicPreview() {
+        if (!canWrite() || pendingAction) return;
+        const text = String($('graphicText').value || '');
+        if (!text.trim()) {
+            showToast('请先粘贴屏幕资料', true);
+            $('graphicText').focus();
+            return;
+        }
+        const pages = graphicPages(text);
+        graphicSaving = true;
+        renderGraphic();
+        runShowCommand('graphic_preview', {
+            id: 'g-' + newCommandId(),
+            title: String($('graphicTitle').value || '').trim(),
+            kind: 'material',
+            layout: String($('graphicLayout').value || 'side'),
+            text: text,
+            citations: graphicCitations,
+            pages: pages,
+            page: 1,
+            source: 'console',
+        }, '屏幕资料已到预览').then((data) => {
+            graphicSaving = false;
+            if (data) {
+                graphicDirty = false;
+                lastGraphicSig = '';
+                syncGraphicForm(true);
+                showToast('资料已到预览 · 在「图形 TAKE」上屏');
+            }
+            renderGraphic();
+        });
+    }
+
+    function graphicTake() {
+        const preview = graphicPreviewObj();
+        if (!preview) return showToast('先把资料应用到预览', true);
+        if (!canWrite() || pendingAction || !stageOnline()) return;
+        const program = graphicProgram();
+        if (program && program.id === preview.id && program.page === preview.page) {
+            return showToast('这张资料已经在节目上', true);
+        }
+        runShowCommand('graphic_take', {}, '屏幕资料上屏').then((data) => {
+            if (data) {
+                flashTake();
+                closeDrawer();
+            }
+        });
+    }
+
+    function graphicClear() {
+        if (!canWrite() || pendingAction) return;
+        if (!graphicProgram() && !graphicPreviewObj()) return;
+        runShowCommand('graphic_clear', {target: 'all'}, '屏幕资料已清除').then(() => {
+            graphicDirty = false;
+            lastGraphicSig = '';
+            closeDrawer();
+        });
+    }
+
+    function graphicPageTarget() {
+        const program = graphicProgram();
+        const preview = graphicPreviewObj();
+        if (!preview) return program ? {item: program, name: 'program'} : null;
+        if (!program) return {item: preview, name: 'preview'};
+        if (program.id === preview.id) {
+            // 同一张已上屏：翻节目页，所有观众同步。
+            return {item: program, name: 'program'};
+        }
+        // 正在准备新资料：翻预览页，TAKE 后再上屏。
+        return {item: preview, name: 'preview'};
+    }
+
+    function graphicPage(delta) {
+        const target = graphicPageTarget();
+        if (!target || !canWrite() || pendingAction) return;
+        const pages = Math.max(1, Number(target.item.pages) || 1);
+        const page = Math.max(1, Math.min(pages, (Number(target.item.page) || 1) + delta));
+        if (page === (Number(target.item.page) || 1)) return;
+        runShowCommand('graphic_page', {
+            page: page,
+            target: target.name,
+        }, '资料翻到第 ' + page + ' 页');
+    }
+
+    async function grabLatestGraphic() {
+        if (!canWrite() || pendingAction) return;
+        let text = '';
+        let title = '';
+        let citations = [];
+        let capped = false;
+        let source = '';
+        try {
+            const resp = await fetch('/api/host/status', {cache: 'no-store'});
+            if (resp.ok) {
+                const body = await resp.json();
+                const log = (body.data && body.data.brain && body.data.brain.host_log) || [];
+                const lib = window.KunyuStageSidebar;
+                const pick = lib && lib.pickLatestAnswer ? lib.pickLatestAnswer(log) : null;
+                if (pick && pick.structured) {
+                    const entry = pick.entry || {};
+                    text = pick.text;
+                    title = (entry.citations && entry.citations[0]
+                        && entry.citations[0].title) || '最近答疑';
+                    citations = Array.isArray(entry.citations) ? entry.citations.slice() : [];
+                    source = '会议答疑';
+                }
+            }
+        } catch (err) { /* 会议未启动时继续试最近 chat 回答 */ }
+        if (!text) {
+            try {
+                const resp = await fetch('/api/host/last-chat', {cache: 'no-store'});
+                if (resp.ok) {
+                    const body = await resp.json();
+                    const data = body.data || {};
+                    if (data.text) {
+                        text = String(data.text);
+                        title = '最近回答';
+                        capped = !!data.capped;
+                        source = capped ? '最近 chat（远超朗读预算）' : '最近 chat';
+                    }
+                }
+            } catch (err) { /* 两个来源都失败时下面统一提示 */ }
+        }
+        if (!text) {
+            showToast('最近没有可上屏的答疑或 chat 回答', true);
+            return;
+        }
+        $('graphicText').value = text.slice(0, 6000);
+        $('graphicTitle').value = title;
+        graphicCitations = citations;
+        graphicDirty = true;
+        renderGraphic();
+        showToast('已抓取' + source + (capped ? ' · 完整回答，朗读已截断' : '')
+            + ' · 检查后点「应用到预览」');
+    }
+
+    function renderGraphic() {
+        const source = $('btnGraphicSource');
+        if (!source) return;
+        const program = graphicProgram();
+        const preview = graphicPreviewObj();
+        source.dataset.program = program ? 'true' : 'false';
+        source.setAttribute('aria-pressed', String(!!preview));
+        const pageTarget = graphicPageTarget();
+        const target = pageTarget ? pageTarget.item : null;
+        const page = target ? Number(target.page) || 1 : 1;
+        const pages = target ? Math.max(1, Number(target.pages) || 1) : 1;
+        setText('graphicPageLabel', pageTarget
+            ? (pageTarget.name === 'program' ? 'PGM ' : 'PVW ') + page + ' / ' + pages
+            : '—');
+        const writable = canWrite() && !pendingAction && !graphicSaving;
+        setDisabled('btnGraphicGrab', !writable);
+        setDisabled('btnGraphicPreview', !writable);
+        setDisabled('btnGraphicTake', !writable || !stageOnline() || !preview
+            || (!!program && program.id === preview.id && program.page === preview.page));
+        setDisabled('btnGraphicClear', !writable || (!program && !preview));
+        setDisabled('btnGraphicPrev', !writable || !target || page <= 1);
+        setDisabled('btnGraphicNext', !writable || !target || page >= pages);
+        let text = '资料独立于场景：预览确认后按「图形 TAKE」上屏，不会自动消失。';
+        let tone = 'muted';
+        if (graphicDirty) {
+            text = '资料草稿未应用 · 点「应用到预览」';
+            tone = 'warn';
+        } else if (program) {
+            const live = !state?.program
+                || ['avatar_live', 'lower_third'].includes(state.program.scene);
+            text = '节目上屏中：' + (program.title || '屏幕资料')
+                + ' · 第 ' + page + '/' + pages + ' 页 · 常驻直到清除/替换'
+                + (live ? '' : '（当前节目不是直播画面，图形暂不显示）');
+            tone = live ? 'ok' : 'warn';
+        } else if (preview) {
+            text = '预览就绪：' + (preview.title || '屏幕资料')
+                + ' · 第 ' + page + '/' + pages + ' 页';
+            tone = 'muted';
+        }
+        signal('graphicStatus', text, tone);
+        if (!graphicDirty) syncGraphicForm(false);
+    }
+
     function renderDeckSteps() {
         const wrap = $('deckSteps');
         if (!wrap) return;
@@ -897,6 +1139,7 @@
         renderCueControls();
         renderCut();
         renderPlayout();
+        renderGraphic();
         renderMeeting();
         renderMonitor();
         renderPreflight();
@@ -948,9 +1191,10 @@
             renderAll();
             if (!options.silent) showToast(label + (commandResult.note ? ' · ' + commandResult.note : ''), commandResult.tone === 'bad');
             refreshAuditSoon();
-            if (!data.state || action === 'preview_set' || action === 'take') {
+            if (!data.state || action === 'preview_set' || action === 'take' || action === 'graphic_preview') {
                 refreshState();
-                if (['take', 'panic', 'recover'].includes(action)) awaitConfirm(action);
+                if (['take', 'panic', 'recover', 'graphic_take', 'graphic_clear',
+                     'graphic_page'].includes(action)) awaitConfirm(action);
             }
             return data;
         } catch (err) {
@@ -994,7 +1238,8 @@
         const elapsed = Math.round(effect >= 0 && Number.isFinite(effect) ? effect : Date.now() - started);
         const prefix = ACTION_LABELS[action] || action;
         const applied = data.state?.stage?.applied_revision;
-        const sceneAction = ['take', 'panic', 'recover'].includes(action);
+        const sceneAction = ['take', 'panic', 'recover', 'graphic_take',
+                             'graphic_clear', 'graphic_page'].includes(action);
         if (data.duplicate) return {text: prefix + ' · 已确认', tone: 'ok', note: elapsed + 'ms'};
         if (data.degraded || ack.stage_online === false) return {text: prefix + ' · 已写入，切换待舞台确认', tone: 'warn', note: elapsed + 'ms'};
         if (sceneAction && (!Number.isInteger(applied) || applied < data.revision)) {
@@ -1020,9 +1265,12 @@
             await refreshState();
             if (stageOnline() && state?.stage?.applied_revision >= revision) {
                 commandResult = {text: '舞台已应用 · 确认完成', tone: 'ok'};
-                if (action === 'take') flashTake();
+                if (action === 'take' || action === 'graphic_take') flashTake();
                 renderCut();
                 if (action === 'take') return showToast('切播完成 · 已确认舞台画面');
+                if (action === 'graphic_take') return showToast('屏幕资料已上屏 · 已确认舞台画面');
+                if (action === 'graphic_clear') return showToast('屏幕资料已清除 · 已确认舞台画面');
+                if (action === 'graphic_page') return showToast('资料翻页已确认');
                 if (action === 'recover') return showToast('直播已恢复 · 声音和字幕已打开');
                 return showToast('安全画面已生效');
             }
@@ -1577,6 +1825,127 @@
         }
     }
 
+    // ─── 节目设置（形象/音色）：下一次打开或重连画面生效 ─────────────
+    // 舞台页不再放这两个选择；形象走 /api/avatar/activate（会中 409），
+    // 音色写 /api/programme，舞台建会话时不带 refaudio 时由服务端读这份设置。
+    let programme = null;
+    let programmeAvatars = [];
+    let programmeVoices = {};
+    let programmeBusy = false;
+
+    function programmeStatus(text, error) {
+        setText('programmeStatus', text);
+        const el = $('programmeStatus');
+        if (el) el.classList.toggle('is-error', !!error);
+    }
+
+    function renderProgramme() {
+        const avatarSel = $('programmeAvatar');
+        const voiceSel = $('programmeVoice');
+        if (!avatarSel || !voiceSel) return;
+        const current = programmeAvatars.find((item) => item.renderable) || null;
+        avatarSel.innerHTML = '';
+        programmeAvatars.forEach((item) => {
+            const opt = document.createElement('option');
+            opt.value = item.avatar_id;
+            opt.textContent = item.name || item.avatar_id;
+            avatarSel.appendChild(opt);
+        });
+        if (current) avatarSel.value = current.avatar_id;
+        if (!avatarSel.options.length) {
+            avatarSel.add(new Option('形象列表不可用', ''));
+            avatarSel.disabled = true;
+        }
+
+        const data = programme || {};
+        const defaultVoice = String(data.default_voice || '');
+        voiceSel.innerHTML = '';
+        voiceSel.add(new Option(defaultVoice ? `服务端默认（${defaultVoice}）` : '服务端默认音色', ''));
+        const names = Array.isArray(programmeVoices.voices) ? programmeVoices.voices : [];
+        const display = programmeVoices.display_names || {};
+        names.forEach((name) => {
+            voiceSel.add(new Option(display[name] ? `${display[name]}（${name}）` : name, name));
+        });
+        const saved = String(data.voice || '');
+        if (saved && !names.includes(saved)) {
+            voiceSel.add(new Option(`${saved}（不在音色库）`, saved));
+        }
+        voiceSel.value = saved;
+    }
+
+    async function loadProgramme(options = {}) {
+        if (!options.quiet) programmeStatus('正在读取节目设置…');
+        try {
+            const [progPayload, avatarPayload] = await Promise.all([
+                api('/api/programme'),
+                api('/api/avatar'),
+            ]);
+            programme = progPayload.data || {};
+            const avatars = (avatarPayload.data && avatarPayload.data.avatars) || [];
+            programmeAvatars = avatars.filter((item) => {
+                if (!item || item.status !== 'completed') return false;
+                return item.renderable === true
+                    || item.avatar_id.startsWith('tpl_')
+                    || item.avatar_id === 'wave_stage_man';
+            });
+            try {
+                const voicePayload = await api('/api/host/voices', {timeout: 20000});
+                programmeVoices = voicePayload.data || {};
+            } catch (err) {
+                programmeVoices = {};
+            }
+            renderProgramme();
+            if (!options.quiet) {
+                const current = programmeAvatars.find((item) => item.renderable);
+                programmeStatus('当前形象：' + (current ? current.name || current.avatar_id : '未知')
+                    + '；音色：' + (programme.voice || '服务端默认'));
+            }
+        } catch (err) {
+            programmeStatus('读取失败：' + err.message, true);
+        }
+    }
+
+    async function saveProgramme() {
+        if (programmeBusy) return;
+        const avatarSel = $('programmeAvatar');
+        const voiceSel = $('programmeVoice');
+        const wantedAvatar = avatarSel ? avatarSel.value : '';
+        const wantedVoice = voiceSel ? voiceSel.value : '';
+        const currentAvatar = (programmeAvatars.find((item) => item.renderable) || {}).avatar_id || '';
+        programmeBusy = true;
+        setDisabled('btnProgrammeSave', true);
+        try {
+            if (wantedAvatar && wantedAvatar !== currentAvatar) {
+                programmeStatus('正在切换形象…');
+                const payload = await api('/api/avatar/activate', {
+                    method: 'POST', headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({avatar_id: wantedAvatar}), timeout: 30000,
+                });
+                programmeStatus('形象已切换：' + (avatarSel.selectedOptions[0]?.textContent || wantedAvatar));
+            }
+            const payload = await api('/api/programme', {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({voice: wantedVoice, actor}),
+            });
+            programme = payload.data || {};
+            programmeStatus((wantedVoice ? `已保存音色「${wantedVoice}」` : '已恢复服务端默认音色')
+                + '；下一次打开/重连画面生效。');
+            await loadProgramme({quiet: true});
+        } catch (err) {
+            const conflict = err.status === 409;
+            programmeStatus((conflict ? '形象切换被拒绝：' : '保存失败：')
+                + (err.message || '未知错误'), true);
+        } finally {
+            programmeBusy = false;
+            setDisabled('btnProgrammeSave', false);
+        }
+    }
+
+    function openProgrammePanel() {
+        openDrawer('programme', '节目设置');
+        loadProgramme();
+    }
+
     function openDrawer(panel, title) {
         const drawer = $('consoleDrawer');
         const backdrop = $('drawerBackdrop');
@@ -1667,6 +2036,8 @@
         click('btnLeaseAcquire', takeoverControl);
         click('btnLeaseRelease', releaseControl);
         click('btnSettings', openSettings);
+        click('btnProgramme', openProgrammePanel);
+        click('btnProgrammeSave', saveProgramme);
         click('btnCloseSettings', () => settings.close());
         click('btnTake', takeNow);
         click('btnRollback', () => runShowCommand('rollback', {}, '已回切上一画面'));
@@ -1686,6 +2057,20 @@
         });
         panic.addEventListener('blur', cancelPanicHold);
         click('btnOpenEditor', openEditorPanel);
+        click('btnGraphicSource', openGraphicPanel);
+        click('btnGraphicPreview', graphicPreview);
+        click('btnGraphicTake', graphicTake);
+        click('btnGraphicClear', graphicClear);
+        click('btnGraphicGrab', grabLatestGraphic);
+        click('btnGraphicPrev', () => graphicPage(-1));
+        click('btnGraphicNext', () => graphicPage(1));
+        ['graphicTitle', 'graphicText'].forEach((id) => {
+            const el = $(id);
+            if (el) el.addEventListener('input', () => { graphicDirty = true; renderGraphic(); });
+        });
+        if ($('graphicLayout')) {
+            $('graphicLayout').addEventListener('change', () => { graphicDirty = true; renderGraphic(); });
+        }
         click('btnOpenSpeech', () => openDrawer('speech', '数字人播报'));
         click('btnOpenAudit', () => openDrawer('audit', '命令记录'));
         click('btnOpenMeeting', () => openDrawer('meeting', '会议运行'));
@@ -1702,11 +2087,13 @@
             if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
             else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
         });
-        const drawerTitles = {editor: '编辑待播文案', preflight: '上线预检', audit: '命令记录', speech: '数字人播报', meeting: '会议运行'};
+        const drawerTitles = {editor: '编辑待播文案', graphic: '屏幕资料', preflight: '上线预检', audit: '命令记录', speech: '数字人播报', meeting: '会议运行', programme: '节目设置'};
         document.querySelectorAll('[data-drawer-jump]').forEach((button) => {
             button.addEventListener('click', () => {
                 const panel = button.dataset.drawerJump;
                 if (panel === 'editor') openEditorPanel();
+                else if (panel === 'graphic') openGraphicPanel();
+                else if (panel === 'programme') openProgrammePanel();
                 else openDrawer(panel, drawerTitles[panel] || '控制面板');
             });
         });

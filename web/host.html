@@ -170,12 +170,15 @@
 
         /* ── 视频 ─────────────────────────────────────────── */
         .kt-video-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-        .kt-voice-pick { display: flex; align-items: center; gap: 6px; }
+        .kt-voice-pick { display: flex; align-items: center; gap: 6px; min-width: 0; }
         .kt-voice-pick label { font-size: 11px; color: var(--zinc-500); white-space: nowrap; }
-        .kt-voice-pick .kt-select { width: 156px; height: 30px; }
+        .kt-voice-value {
+            font-size: 12px; color: inherit; max-width: 190px;
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
         @media (max-width: 900px) {
             .kt-voice-pick { flex: 1 1 100%; }
-            .kt-voice-pick .kt-select { width: 100%; }
+            .kt-voice-value { max-width: none; }
         }
         .kt-video-frame {
             position: relative; width: 100%; max-width: 640px; margin: 0 auto;
@@ -978,12 +981,10 @@
                 color: var(--kt-text-1) !important;
             }
             /* 下拉/多行输入不在 theme.css 的 focus 列表里，补回红色焦点环 */
-            html[data-theme] #hostVoice:focus,
             html[data-theme] #device:focus,
             html[data-theme] #kbManual:focus {
                 border-color: var(--kt-red-line) !important;
             }
-            html[data-theme="dark"] #hostVoice:focus,
             html[data-theme="dark"] #device:focus,
             html[data-theme="dark"] #kbManual:focus {
                 box-shadow: 0 0 0 3px var(--kt-red-soft) !important;
@@ -1089,7 +1090,7 @@
 </style>
     <link rel="stylesheet" href="/assets/minutes-doc.css">
     <link rel="stylesheet" href="/assets/theme.css">
-    <link rel="stylesheet" href="/assets/stage-sidebar.css?v=20261207m">
+    <link rel="stylesheet" href="/assets/stage-sidebar.css?v=20261208c">
 </head>
 <body>
 <div id="ttsVoiceSwitchBar" role="status" aria-live="polite" style="display:none;position:sticky;top:0;z-index:99;background:#fdf6ec;border-bottom:1px solid #f0e2c8;color:#37352f;padding:10px 16px;font:14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;align-items:center;gap:12px;flex-wrap:wrap">
@@ -1183,11 +1184,9 @@
                         </div>
                     </div>
                     <div class="kt-video-actions">
-                        <div class="kt-voice-pick" title="主持音色：打开画面前选择；切换后重新打开画面生效。新音色在「管理工作台 → TTS 语音」上传。">
-                            <label for="hostVoice">音色</label>
-                            <select class="kt-select" id="hostVoice" onchange="onHostVoiceChange()" aria-label="主持音色">
-                                <option value="">默认音色（服务端配置）</option>
-                            </select>
+                        <div class="kt-voice-pick" title="主持音色由编导台「节目设置」统一管理；保存后下一次打开/重连画面生效。">
+                            <label>音色</label>
+                            <span class="kt-voice-value" id="hostVoiceApplied" role="status" aria-live="polite">读取中…</span>
                         </div>
                         <button class="kt-btn kt-btn-primary" id="btnStartTop" type="button"
                                 onclick="document.getElementById('btnStart').click()" disabled
@@ -1549,7 +1548,7 @@
 
 <script src="/assets/js/caption-text.js?v=20261205"></script>
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
-<script src="/assets/js/stage-sidebar.js?v=20261207m"></script>
+<script src="/assets/js/stage-sidebar.js?v=20261208c"></script>
 <script src="/assets/js/voiceprint.js?v=20261205"></script>
 <script src="/assets/minutes-doc.js"></script>
 <script>
@@ -1559,7 +1558,6 @@ let connectAbort = null;   // /offer 超时与「重新打开」共用的中止�
 // 刷新回来带 resume 即可接回同一路音视频，不必重建数字人。
 const SS_STAGE_SID = 'kunyu_stage_sid_v1';
 const SS_VIEWER_ID = 'kunyu_viewer_id_v1';
-let forceNewStageSession = false;   // 换音色等需要重建节目时置位
 function storedStageSession() {
     try { return sessionStorage.getItem(SS_STAGE_SID) || ''; } catch (e) { return ''; }
 }
@@ -1863,161 +1861,43 @@ const LS_MODE = 'kunyu_host_input_mode_v1';
 const LS_DEVICE = 'kunyu_host_input_device_v1';
 const LS_MEETING = 'kunyu_host_meeting_id_v1';
 const LS_KB_MANUAL = 'kunyu_host_kb_manual_v1';
-const LS_HOST_VOICE = 'kunyu_host_voice_v1';
-let hostVoicesReady = null;
-let hostDefaultVoice = '';
-let hostCloneVoices = new Set();
-// 语音合成速度实测（150/8002，2026-12-06 干净顺序测量）：
-//   yanwh 0.71-0.79x 实时 → 长句会欠载；lele 0.92x；zh_meet_m01 1.19x。
-// 低于 1.0x 的音色在 1.28s 预缓冲下可能出现句内空档，标记为慢速但仍可选。
-const SLOW_HOST_VOICES = ['yanwh', 'lele'];
-const FAST_HOST_VOICES = ['zh_meet_m01'];
-// 一次性迁移：浏览器里遗留的 yanwh 低于实时，换成男声 m01（清朗、供给快）；
-// zh_meet_f03 / zh_meet_f04 / zh_meet_m02 / zh_meet_m04 / zh_test_low 已于 2026-12-06 从 8002 删除，遗留选择同样迁到 m01。
-const VOICE_MIGRATIONS = { yanwh: 'zh_meet_m01', zh_meet_f03: 'zh_meet_m01', zh_meet_f04: 'zh_meet_m01', zh_meet_m02: 'zh_meet_m01', zh_meet_m04: 'zh_meet_m01', zh_test_low: 'zh_meet_m01' };
+// 旧版主持页把音色存在浏览器里；现在统一由编导台「节目设置」管理，读到就清掉。
+const LS_HOST_VOICE_LEGACY = 'kunyu_host_voice_v1';
 
-function hostVoiceIsSlow(name) {
-    return SLOW_HOST_VOICES.includes(String(name || '').trim());
-}
-
-function migrateSavedHostVoice(raw) {
-    const saved = String(raw || '').trim();
-    const target = VOICE_MIGRATIONS[saved];
-    if (!target) return saved;
+// 主持音色统一由编导台「节目设置」（/api/programme）管理：本页只显示，真正
+// 应用在 /offer 建会话时由服务端读取；保存后下一次打开/重连画面生效。
+async function loadProgrammeVoice() {
+    const el = document.getElementById('hostVoiceApplied');
     try {
-        console.warn('[host] saved voice %s is retired or below realtime; migrating to %s',
-            saved, target);
-    } catch (e) {}
-    return target;
-}
-
-// Saved voice is read synchronously at page load. It lets /offer carry the
-// user's voice before /api/host/voices resolves, so opening the picture never
-// waits on the voice list (the first fixed line used the default voice and
-// missed the voice-keyed fixed-line cache whenever that wait timed out).
-let savedHostVoice = '';
-try {
-    const rawSavedVoice = localStorage.getItem(LS_HOST_VOICE) || '';
-    savedHostVoice = migrateSavedHostVoice(rawSavedVoice);
-    if (savedHostVoice !== rawSavedVoice.trim()) {
-        localStorage.setItem(LS_HOST_VOICE, savedHostVoice);
-    }
-} catch (e) { /* 隐私模式 */ }
-
-function hostVoiceSelect() {
-    return document.getElementById('hostVoice');
-}
-
-function hostVoiceValue() {
-    const sel = hostVoiceSelect();
-    if (sel && sel.dataset && sel.dataset.loaded === '1') {
-        return sel.value ? sel.value.trim() : '';
-    }
-    // List still loading: the saved value is already known and is the same
-    // value loadHostVoices() would select if the list contains it.
-    return savedHostVoice ? savedHostVoice.trim() : '';
-}
-
-function onHostVoiceChange() {
-    const sel = hostVoiceSelect();
-    if (!sel) return;
-    // 音色变化必须重建节目；否则刷新/重开会续接旧音色。
-    forceNewStageSession = true;
-    savedHostVoice = sel.value || '';
-    try { localStorage.setItem(LS_HOST_VOICE, sel.value || ''); } catch (e) { /* 隐私模式 */ }
-    const voice = sel.value || '';
-    if (voice && hostCloneVoices.has(voice.toLowerCase())) {
-        sel.title = `本场使用克隆音色 ${voice}：仅限内部测试，不可对外商业使用。`;
-    } else if (voice && hostVoiceIsSlow(voice)) {
-        sel.title = `本场使用音色 ${voice}；实测合成速度低于实时，长句可能出现停顿，建议改用 zh_meet_m01。`;
-    } else if (voice) {
-        sel.title = `本场使用音色 ${voice}；首次用新音色时固定句缓存会重新生成，开场/收尾可能稍慢。`;
-    } else {
-        sel.title = '本场使用服务端默认音色；打开画面前选择，切换后重新打开画面生效。';
-    }
-    if (sessionid) {
-        const hint = document.getElementById('startHint');
-        if (hint) {
-            hint.style.display = '';
-            hint.textContent = '主持音色已切换；重新点「打开画面」后生效，当前会议继续使用原音色。';
-        }
-    }
-}
-
-async function loadHostVoices() {
-    const sel = hostVoiceSelect();
-    if (!sel) return;
-    let saved = '';
-    try { saved = localStorage.getItem(LS_HOST_VOICE) || ''; } catch (e) { /* 隐私模式 */ }
-    try {
-        const resp = await fetch('/api/host/voices', { cache: 'no-store' });
+        const resp = await fetch('/api/programme', { cache: 'no-store' });
         const payload = await resp.json();
         const data = (payload && payload.code === 0 && payload.data) ? payload.data : {};
-        const names = Array.isArray(data.voices) ? data.voices.map(v => String(v)).filter(Boolean) : [];
-        const labels = (data.display_names && typeof data.display_names === 'object') ? data.display_names : {};
-        const labelOf = name => String(labels[name] || name);
-        const uploaded = Array.isArray(data.uploaded_voices) ? data.uploaded_voices : [];
-        hostCloneVoices = new Set(uploaded.filter(item => {
-            const consent = String((item && item.consent) || '').toLowerCase();
-            return !consent.includes('fleurs') && !consent.includes('aishell') && !consent.startsWith('consent_seed_');
-        }).map(item => String((item && item.name) || '').toLowerCase()).filter(Boolean));
-        const def = String(data.default || '');
-        hostDefaultVoice = def;
-        sel.innerHTML = '';
-        const defaultOpt = document.createElement('option');
-        defaultOpt.value = '';
-        defaultOpt.textContent = def ? `默认音色（${labelOf(def)}）` : '默认音色（服务端配置）';
-        sel.appendChild(defaultOpt);
-        for (const name of names) {
-            const opt = document.createElement('option');
-            opt.value = name;
-            const label = labelOf(name);
-            const slow = hostVoiceIsSlow(name);
-            const clone = hostCloneVoices.has(name.toLowerCase());
-            opt.textContent = (name === def ? `${label}（默认）` : label)
-                + (slow ? '（较慢，不推荐）' : '')
-                + (clone ? '（内部测试·禁商用）' : '');
-            if (clone) {
-                opt.title = '克隆音色仅限内部测试，不可对外商业使用。';
-            } else if (slow) {
-                opt.title = '实测合成速度低于实时，长句可能停顿；建议改用 zh_meet_m01。';
-            }
-            sel.appendChild(opt);
+        const saved = String(data.voice || '').trim();
+        const fallback = String(data.default_voice || '').trim();
+        if (el) {
+            el.textContent = saved || fallback || '服务端默认';
+            el.title = saved
+                ? `节目音色：${saved}（编导台 → 节目设置 修改）`
+                : `节目音色：服务端默认${fallback ? ` ${fallback}` : ''}（编导台 → 节目设置 修改）`;
         }
-        if (saved && names.includes(saved)) {
-            sel.value = saved;
-            savedHostVoice = saved;
-        } else if (saved) {
-            savedHostVoice = '';
-            try { localStorage.removeItem(LS_HOST_VOICE); } catch (e) { /* ignore */ }
-        }
-        sel.dataset.loaded = '1';
-        if (payload && payload.message) {
-            sel.title = `音色库提示：${payload.message}；仍可使用默认音色。`;
-        }
+        try { localStorage.removeItem(LS_HOST_VOICE_LEGACY); } catch (e) { /* 隐私模式 */ }
     } catch (e) {
-        console.warn('[host] load voices failed:', e);
-        // The saved name was never verified against the server list; do not
-        // put an unknown voice into /offer.
-        savedHostVoice = '';
-        sel.innerHTML = '<option value="">默认音色（服务端配置）</option>';
-        sel.title = '音色库暂时不可用；将使用服务端默认音色。';
+        if (el) {
+            el.textContent = '服务端默认';
+            el.title = '读取节目设置失败；将使用服务端默认音色（可在编导台 → 节目 中设置）';
+        }
     }
 }
 
-async function waitForHostVoices(maxMs) {
-    // A saved voice is available synchronously, so the offer can go out now
-    // and the list can finish loading in the background. Only a first-time
-    // visitor (no saved value) waits briefly for the server default.
-    if (hostVoiceValue()) {
-        console.info('[host] voice wait skipped: saved voice already known');
-        return;
-    }
-    if (!hostVoicesReady) return;
-    await Promise.race([
-        hostVoicesReady,
-        new Promise(resolve => setTimeout(resolve, Math.max(0, Number(maxMs) || 0))),
-    ]);
+// /offer 应答带回来这个会话的真实音色：显示实际生效值，避免“设置写了 X、
+// 节目其实还在旧音色”。
+function showAppliedVoice(answer) {
+    if (!answer || answer.voice === undefined) return;
+    const el = document.getElementById('hostVoiceApplied');
+    if (!el) return;
+    const voice = String(answer.voice || '').trim();
+    el.textContent = voice || '服务端默认';
+    el.title = `本节目实际音色：${voice || '服务端默认'}（编导台 → 节目设置 修改）`;
 }
 
 function newUuid() {
@@ -2557,25 +2437,13 @@ async function connect(silent) {
         });
         if (gen !== frameGen) return;
         console.info('[host] ICE gathered after %dms', Math.round(performance.now() - t0));
-        // 音色库可能还在加载（尤其是一键/自动模式）：有已保存音色时立即继续，
-        // 让 /offer 直接带上它；没有时才最多等 250ms 拿服务端默认音色。
-        const voiceWaitT0 = performance.now();
-        await waitForHostVoices(250);
-        if (gen !== frameGen) return;
-        const selectedVoice = hostVoiceValue();
-        console.info('[host] voice ready after %dms (selected=%s)',
-            Math.round(performance.now() - voiceWaitT0), selectedVoice || 'default');
+        // 音色由编导台「节目设置」统一管理：/offer 不传 refaudio，服务端按节目
+        // 设置建会话；设置变了会重建节目（下一次打开/重连画面生效）。
         const offerBody = { sdp: myPc.localDescription.sdp, type: 'offer', role: 'host' };
         const tabViewerId = stageViewerId();
         if (tabViewerId) offerBody.viewer_id = tabViewerId;
-        if (selectedVoice) offerBody.refaudio = selectedVoice;
-        if (forceNewStageSession) {
-            // 换音色/换形象需要新节目；否则续接会沿用旧音色。
-            offerBody.new_session = true;
-        } else {
-            const resumeSid = storedStageSession();
-            if (resumeSid) offerBody.resume = resumeSid;
-        }
+        const resumeSid = storedStageSession();
+        if (resumeSid) offerBody.resume = resumeSid;
         const resp = await fetch('/offer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(offerBody), signal: abort.signal });
         const answer = await resp.json();
         if (answer.code && answer.code !== 0) throw new Error(answer.msg || 'offer failed');
@@ -2585,8 +2453,8 @@ async function connect(silent) {
         await myPc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: answer.sdp }));
         if (gen !== frameGen) return;   // 用户中途点了关闭，别把已关闭的会话又登记回来
         setSession(answer.sessionid);
+        showAppliedVoice(answer);
         viewerInstance = (answer.viewer_instance !== undefined) ? answer.viewer_instance : null;
-        forceNewStageSession = false;
         if (answer.audio_owner !== undefined) {
             viewerAudioOwner = !!answer.audio_owner;
             applyViewerAudio();
@@ -5490,7 +5358,11 @@ restoreInputMode();
 initDevicePersistence();
 renderAgendaEditor();
 initMeter();
-hostVoicesReady = loadHostVoices();
+loadProgrammeVoice();
+// 页面切回前台时刷新一次节目音色显示（编导台可能刚保存了新音色）。
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) loadProgrammeVoice();
+});
 if (!referenceMode) loadDevices();
 // 页面卸载/刷新时释放浏览器采集（麦克风/共享音频指示灯不能常亮）
 window.addEventListener('beforeunload', () => stopBrowserCapture());

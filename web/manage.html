@@ -4753,7 +4753,7 @@
                 input.focus();
             }
 
-            function useVoiceForHost(encodedName) {
+            async function useVoiceForHost(encodedName) {
                 const name = decodeVoiceArg(encodedName);
                 if (isSenseTimeServer(getBaseUrl())) {
                     showToast('<i class="bi bi-info-circle me-1"></i>商汤固定音色只用于试听，不能设为主持音色', 'info');
@@ -4772,13 +4772,30 @@
                     const defaultLabel = fallback ? fallback.label : (currentDefaultVoice || '服务端默认音色');
                     if (!confirm(`「${item.label}」来自真实录音参考，合成延迟可能高于当前默认「${defaultLabel}」。确定设为本场会议的主持音色？`)) return;
                 }
+                // 统一写编导台「节目设置」（/api/programme）：舞台页/主持页都不再
+                // 自己存音色，服务端建会话时读取；保存后下一次打开/重连画面生效。
                 try {
-                    localStorage.setItem('kunyu_host_voice_v1', name);
+                    // 与编导台共用控制令牌（未配置令牌的部署放行）。
+                    let controlToken = '';
+                    try { controlToken = localStorage.getItem('kunyu_control_token_v1') || ''; } catch (e) { /* 隐私模式 */ }
+                    const res = await fetch('/api/programme', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            ...(controlToken ? {'X-Control-Token': controlToken} : {}),
+                        },
+                        body: JSON.stringify({voice: name, actor: 'manage'}),
+                    });
+                    const payload = await res.json().catch(() => ({}));
+                    if (!res.ok || payload.code !== 0) {
+                        throw new Error(payload.message || ('HTTP ' + res.status));
+                    }
                 } catch (e) {
-                    showToast('<i class="bi bi-x-circle me-1"></i>浏览器存储不可用，无法保存主持音色', 'error');
+                    showToast(`<i class="bi bi-x-circle me-1"></i>写入节目设置失败：${escapeHtml(e.message || e)}`, 'error');
                     return;
                 }
-                showToast(`<i class="bi bi-broadcast me-1"></i>已设为主持音色「${escapeHtml(name)}」，正在打开主持页`, 'success');
+                try { localStorage.removeItem('kunyu_host_voice_v1'); } catch (e) { /* 隐私模式 */ }
+                showToast(`<i class="bi bi-broadcast me-1"></i>已写入节目设置「${escapeHtml(name)}」，打开/重连画面后生效；正在打开主持页`, 'success');
                 window.open('/host.html', '_blank');
             }
 

@@ -370,6 +370,23 @@ class RTCManager:
         else:
             self.pcs_by_session.pop(sessionid, None)
 
+    def _programme_voice_now(self) -> str:
+        """编导台「节目设置」当前生效的音色（空设置 = config.yaml 默认）。"""
+        saved = ""
+        try:
+            from server.programme_state import programme_voice
+            saved = str(programme_voice() or "").strip()
+        except Exception:  # 节目设置模块不可用时不能影响建会话
+            saved = ""
+        return saved or str(getattr(self.opt, "REF_FILE", "") or "")
+
+    @staticmethod
+    def _programme_voice_at_build(sessionid: str):
+        """会话创建时的节目音色；None 表示无法判断（外部/旧会话）。"""
+        session = session_manager.get_session(sessionid)
+        opt = getattr(session, "opt", None)
+        return getattr(opt, "programme_voice", None)
+
     async def _browser_session(self, params, resume=None, viewer_id=None):
         """浏览器页面的会话选择：续接 -> 复用当前节目 -> 新建。
 
@@ -388,6 +405,20 @@ class RTCManager:
                 for sid in list(self._programs):
                     if sid != active:
                         await self.close_session(sid)
+            if target:
+                # 音色是会话级参数：续接旧会话会保留旧音色。只有“编导台节目
+                # 设置”在建会话之后变了，才重建节目（下一次打开/重连生效）。
+                # 不能用会话当前 REF_FILE 做比较：显式 refaudio 建的会话会被
+                # 另一个页面反复重建（音频测试/外部集成就会来回抢会话）。
+                setting_now = self._programme_voice_now()
+                setting_at_build = self._programme_voice_at_build(target)
+                if (setting_at_build is not None and setting_now
+                        and str(setting_at_build).strip() != setting_now):
+                    logger.warning(
+                        "[RTC] programme voice %s -> %s; rebuilding session=%s",
+                        setting_at_build or "(default)", setting_now or "(default)", target)
+                    await self.close_session(target)
+                    target = None
             if target:
                 self._cancel_release(target)
                 if target == resumed:
@@ -478,6 +509,17 @@ class RTCManager:
             return web.json_response({"code": -1, "msg": str(e)}, status=400)
         logger.info('offer sessionid=%s negotiated in %.2fs', sessionid, time.monotonic() - t_start)
         audio_owner = self._audio_owner_pc(sessionid) is pc
+        # 音色是会话级参数：带 refaudio 续接已有节目不会改声音。把会话实际
+        # 音色回给页面，页面可据此提示/重连，而不是“看着连上了、声音没变”。
+        session = session_manager.get_session(sessionid)
+        s_opt = getattr(session, "opt", None) if session is not None else None
+        applied_voice = str(getattr(s_opt, "REF_FILE", "") or "")
+        requested_voice = str(params.get("refaudio") or "").strip()
+        if requested_voice and requested_voice != applied_voice:
+            logger.warning(
+                "[RTC] offer requested voice=%s but session=%s uses voice=%s "
+                "(send new_session=true to rebuild the program)",
+                requested_voice, sessionid, applied_voice or "-")
 
         return web.Response(
             content_type="application/json",
@@ -487,6 +529,7 @@ class RTCManager:
                 "sessionid": sessionid,
                 "audio_owner": audio_owner,
                 "viewer_instance": self._viewer_instances.get(pc),
+                "voice": applied_voice,
             }),
         )
 

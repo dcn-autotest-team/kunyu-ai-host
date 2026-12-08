@@ -334,6 +334,14 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[HOST] failed to register voiceprint routes: %s", e)
 
+    # 节目设置（形象/音色：下一次打开或重连画面生效）
+    try:
+        from server.programme_routes import setup_programme_routes
+        setup_programme_routes(app)
+        logger.info("[PROGRAMME] settings routes enabled at /api/programme")
+    except Exception as e:
+        logger.warning("[PROGRAMME] failed to register programme routes: %s", e)
+
     # 注册会议知识库 API（/api/kb/*）
     try:
         from server.kb_routes import setup_kb_routes
