@@ -2505,7 +2505,7 @@
 
             <div class="tts-policy-banner" role="note" aria-label="内部测试音色使用限制">
                 <i class="bi bi-shield-exclamation"></i>
-                <span>克隆音色仅限内部测试，不可对外商业演示、客户交付或公开发布。<a href="#" onclick="return false;">了解详情</a></span>
+                <span>克隆音色仅限内部测试，不可对外商业演示、客户交付或公开发布。</span>
             </div>
 
             <div class="tts-conn-popover glass-card" id="connPopover" hidden>
@@ -2556,6 +2556,7 @@
                             <button class="tts-filter" data-filter="clone" aria-pressed="false" onclick="setVoiceFilter('clone')">我的克隆 <span class="n" id="filterCloneCount">0</span></button>
                             <span class="tts-filter-summary" id="voiceFilterSummary">等待连接</span>
                         </div>
+                        <div id="voiceCatalogueStale" class="small px-3 py-1" role="status" hidden>音色库未更新，以下为上次成功获取的列表。</div>
                         <div class="card-body tts-voice-body">
                             <div class="voice-list-container" id="voiceListContainer">
                                 <div class="tts-empty">
@@ -3130,7 +3131,11 @@
                     <div class="glass-card h-100">
                         <div class="card-header justify-content-between">
                             <span class="d-flex align-items-center gap-2"><i class="bi bi-list-check"></i> 最近会议 SLI</span>
-                            <span class="monitor-stamp">P50 / P90</span>
+                            <span class="d-flex align-items-center gap-2">
+                                <span class="monitor-stamp" id="sliHistoryStamp" role="status">P50 / P90</span>
+                                <button type="button" class="btn btn-outline-custom btn-sm" id="historyRetry"
+                                        onclick="fetchHistory()" hidden>重试</button>
+                            </span>
                         </div>
                         <div class="card-body" id="sliContainer">
                             <div class="empty-state py-3">
@@ -3428,43 +3433,43 @@
     </main>
 
     <!-- 创建形象对话框 -->
-    <div class="modal fade" id="createModal" tabindex="-1">
+    <div class="modal fade" id="createModal" tabindex="-1" aria-labelledby="createModalTitle">
         <div class="modal-dialog">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title"><i class="bi bi-plus-circle-fill me-2"></i>新建形象</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <h5 class="modal-title" id="createModalTitle"><i class="bi bi-plus-circle-fill me-2" aria-hidden="true"></i>新建形象</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
                 </div>
                 <div class="modal-body">
                     <form id="createForm">
                         <div class="mb-3">
-                            <label class="form-label">名称</label>
-                            <input type="text" class="form-control" name="name" placeholder="如: 我的数字人" required>
+                            <label class="form-label" for="createAvatarName">名称</label>
+                            <input type="text" class="form-control" name="name" id="createAvatarName" placeholder="如: 我的数字人" required>
                         </div>
                         <div class="mb-3">
-                            <label class="form-label">Avatar ID</label>
-                            <input type="text" class="form-control" name="avatar_id" placeholder="如: my_avatar_001" required>
+                            <label class="form-label" for="createAvatarId">Avatar ID</label>
+                            <input type="text" class="form-control" name="avatar_id" id="createAvatarId" placeholder="如: my_avatar_001" required>
                         </div>
                         <div class="row">
                             <div class="col-7 mb-3">
-                                <label class="form-label">算法模型</label>
+                                <label class="form-label" for="createModel">算法模型</label>
                                 <select class="form-select" name="model_type" id="createModel">
                                     <option value="wav2lip" selected>Wav2Lip</option>
                                     <option value="musetalk">MuseTalk</option>
                                 </select>
                             </div>
                             <div class="col-5 mb-3">
-                                <label class="form-label">Face大小 <span class="text-muted small">img_size</span></label>
+                                <label class="form-label" for="createImgSize">Face大小 <span class="text-muted small">img_size</span></label>
                                 <input type="number" class="form-control" name="img_size" id="createImgSize" value="256">
                             </div>
                         </div>
                         <div class="mb-3">
-                            <label class="form-label">视频文件</label>
-                            <input type="file" class="form-control" name="video_file" accept="video/*" required>
+                            <label class="form-label" for="createAvatarVideo">视频文件</label>
+                            <input type="file" class="form-control" name="video_file" id="createAvatarVideo" accept="video/*" required>
                         </div>
                         <div class="mb-3">
-                            <label class="form-label">描述</label>
-                            <textarea class="form-control" name="description" rows="2" placeholder="可选"></textarea>
+                            <label class="form-label" for="createAvatarDescription">描述</label>
+                            <textarea class="form-control" name="description" id="createAvatarDescription" rows="2" placeholder="可选"></textarea>
                         </div>
                     </form>
                     <div class="alert alert-danger d-none" id="createError"></div>
@@ -3490,23 +3495,23 @@
     </div>
 
     <!-- 编辑形象对话框 -->
-    <div class="modal fade" id="editModal" tabindex="-1">
+    <div class="modal fade" id="editModal" tabindex="-1" aria-labelledby="editModalTitle">
         <div class="modal-dialog">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title"><i class="bi bi-pencil-square me-2"></i>编辑形象</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <h5 class="modal-title" id="editModalTitle"><i class="bi bi-pencil-square me-2" aria-hidden="true"></i>编辑形象</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
                 </div>
                 <div class="modal-body">
                     <form id="editForm">
                         <input type="hidden" name="avatar_id">
                         <div class="mb-3">
-                            <label class="form-label">名称</label>
-                            <input type="text" class="form-control" name="name">
+                            <label class="form-label" for="editAvatarName">名称</label>
+                            <input type="text" class="form-control" name="name" id="editAvatarName">
                         </div>
                         <div class="mb-3">
-                            <label class="form-label">描述</label>
-                            <textarea class="form-control" name="description" rows="2"></textarea>
+                            <label class="form-label" for="editAvatarDescription">描述</label>
+                            <textarea class="form-control" name="description" id="editAvatarDescription" rows="2"></textarea>
                         </div>
                     </form>
                     <div class="alert alert-danger d-none" id="editError"></div>
@@ -4232,83 +4237,108 @@
                 }
             }
 
-            // ==================== Server Check ====================
-            async function checkServer() {
-                const baseUrl = getBaseUrl();
-                if (!baseUrl) {
-                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>请输入服务器地址', 'error');
-                    return;
+            // ==================== Server Check / Voice List ====================
+            let voiceProbeId = 0;
+            let voiceSpinnerId = 0;
+            let lastCatalogueUrl = null;
+
+            async function fetchVoiceCatalogue(baseUrl) {
+                const resp = await ttsFetch(`${baseUrl}/v1/audio/voices`);
+                const data = await resp.json().catch(() => null);
+                if (!resp.ok || isTtsErrorPayload(data)) {
+                    throw new Error(ttsErrorMessage(data, `${resp.status} ${resp.statusText}`));
                 }
-
-                showSpinner('正在连接服务器...');
-                setServerStatus(false);
-
-                try {
-                    const resp = await ttsFetch(`${baseUrl}/v1/audio/voices`, { method: 'GET' });
-
-                    const data = await resp.json().catch(() => ({}));
-                    if (!resp.ok || isTtsErrorPayload(data)) {
-                        throw new Error(ttsErrorMessage(data, `${resp.status} ${resp.statusText}`));
-                    }
-                    currentVoices = data;
-                    renderVoiceList(data);
-                    populateVoiceSelect(data);
-                    setServerStatus(true);
-                    persistServerUrl();
-                    loadDefaultVoice();
-                    const items = currentVoiceItems || [];
-                    if (isSenseTimeServer(baseUrl)) {
-                        showToast(`<i class="bi bi-check-circle me-1"></i>连接成功！商汤固定音色 ${items.length} 个（不支持克隆 / 上传）`, 'success');
-                    } else {
-                        const cloneCount = items.filter(item => item.kind !== 'preset').length;
-                        showToast(`<i class="bi bi-check-circle me-1"></i>连接成功！共 ${items.length} 个音色，其中 ${cloneCount} 个可克隆 / 选用`, 'success');
-                    }
-                } catch (e) {
-                    const msg = (e && e.name === 'TimeoutError') ? '连接超时：TTS 服务未启动或地址不可达' : e.message;
-                    showToast(`<i class="bi bi-x-circle me-1"></i>${escapeHtml(msg)}`, 'error');
-                    console.error('Connection error:', e);
-                } finally {
-                    hideSpinner();
+                // Both services return names and/or uploaded voice records. Empty
+                // arrays are valid; a login page or arbitrary JSON is not a catalogue.
+                const names = data && data.voices;
+                const records = data && data.uploaded_voices;
+                if ((!Array.isArray(names) && !Array.isArray(records)) ||
+                        (names != null && (!Array.isArray(names) || !names.every(
+                            name => typeof name === 'string' && name.trim()))) ||
+                        (records != null && (!Array.isArray(records) || !records.every(
+                            item => item && typeof item.name === 'string' && item.name.trim())))) {
+                    throw new Error('TTS 服务未返回有效的音色列表，请确认服务器地址');
                 }
+                return data;
             }
 
-            // ==================== Voice List ====================
-            async function refreshVoices(opts = {}) {
+            function markVoiceCatalogueOffline(baseUrl) {
+                setServerStatus(false);
+                if (lastCatalogueUrl !== null && lastCatalogueUrl !== baseUrl) {
+                    // Never present another server's list as a choice on this one.
+                    currentVoices = { voices: [], uploaded_voices: [] };
+                    renderVoiceList(currentVoices);
+                    populateVoiceSelect(currentVoices);
+                    lastCatalogueUrl = null;
+                }
+                document.getElementById('voiceCatalogueStale').hidden = lastCatalogueUrl === null;
+            }
+
+            async function probeVoiceCatalogue(check, silent) {
                 const baseUrl = getBaseUrl();
+                const id = ++voiceProbeId;
+                const current = () => id === voiceProbeId && baseUrl === getBaseUrl();
                 if (!baseUrl) {
-                    if (!opts.silent) showToast('<i class="bi bi-exclamation-triangle me-1"></i>请先配置服务器地址', 'error');
+                    markVoiceCatalogueOffline(baseUrl);
+                    if (!silent) showToast('<i class="bi bi-exclamation-triangle me-1"></i>'
+                        + (check ? '请输入服务器地址' : '请先配置服务器地址'), 'error');
                     return false;
                 }
-
-                if (!opts.silent) showSpinner('正在获取音色库...');
-
+                if (!silent) {
+                    voiceSpinnerId = id;
+                    showSpinner(check ? '正在连接服务器...' : '正在获取音色库...');
+                }
+                if (check) setServerStatus(false);
                 try {
-                    const resp = await ttsFetch(`${baseUrl}/v1/audio/voices`);
-                    const data = await resp.json().catch(() => ({}));
-                    if (!resp.ok || isTtsErrorPayload(data)) {
-                        throw new Error(ttsErrorMessage(data, `${resp.status} ${resp.statusText}`));
-                    }
-
+                    const data = await fetchVoiceCatalogue(baseUrl);
+                    if (!current()) return false;
                     currentVoices = data;
                     renderVoiceList(data);
                     populateVoiceSelect(data);
+                    lastCatalogueUrl = baseUrl;
+                    document.getElementById('voiceCatalogueStale').hidden = true;
                     setServerStatus(true);
-                    if (!opts.silent) persistServerUrl();
+                    if (!silent) persistServerUrl();
                     loadDefaultVoice();
-
-                    const total = (currentVoiceItems || []).length;
-                    if (!opts.silent) {
-                        showToast(`<i class="bi bi-check-circle me-1"></i>已刷新，共 ${total} 个音色`, 'success');
+                    const items = currentVoiceItems;
+                    if (check) {
+                        if (isSenseTimeServer(baseUrl)) {
+                            showToast(`<i class="bi bi-check-circle me-1"></i>连接成功！商汤固定音色 ${items.length} 个（不支持克隆 / 上传）`, 'success');
+                        } else {
+                            const cloneCount = items.filter(item => item.kind !== 'preset').length;
+                            showToast(`<i class="bi bi-check-circle me-1"></i>连接成功！共 ${items.length} 个音色，其中 ${cloneCount} 个可克隆 / 选用`, 'success');
+                        }
+                    } else if (!silent) {
+                        showToast(`<i class="bi bi-check-circle me-1"></i>已刷新，共 ${items.length} 个音色`, 'success');
                     }
                     return true;
                 } catch (e) {
-                    if (!opts.silent) showToast(`<i class="bi bi-x-circle me-1"></i>获取失败: ${escapeHtml(e.message || e)}`, 'error');
-                    console.error('Refresh voices error:', e);
+                    if (!current()) return false;
+                    markVoiceCatalogueOffline(baseUrl);
+                    if (!silent) {
+                        const msg = check && e.name === 'TimeoutError'
+                            ? '连接超时：TTS 服务未启动或地址不可达' : (e.message || e);
+                        showToast(`<i class="bi bi-x-circle me-1"></i>${check ? '' : '获取失败: '}${escapeHtml(msg)}`, 'error');
+                    }
+                    console.error(check ? 'Connection error:' : 'Refresh voices error:', e);
                     return false;
                 } finally {
-                    if (!opts.silent) hideSpinner();
+                    if (!silent && voiceSpinnerId === id) hideSpinner();
                 }
             }
+
+            async function checkServer() {
+                await probeVoiceCatalogue(true, false);
+            }
+
+            async function refreshVoices(opts = {}) {
+                return probeVoiceCatalogue(false, opts.silent);
+            }
+
+            document.getElementById('serverUrl').addEventListener('input', () => {
+                ++voiceProbeId;
+                markVoiceCatalogueOffline(getBaseUrl());
+            });
 
             function cleanVoiceLabel(desc, name) {
                 const raw = String(desc || '').trim();
@@ -4663,8 +4693,15 @@
                 const card = document.getElementById('cloneCard');
                 if (!dialog || !body || !card) return;
                 if (card.parentElement !== body) body.appendChild(card);
+                if (dialog.dataset.recordingLifecycleBound) return;
+                dialog.dataset.recordingLifecycleBound = '1';
                 dialog.addEventListener('click', function (event) {
                     if (event.target === dialog) closeCloneDialog();
+                });
+                dialog.addEventListener('cancel', () => stopCloneRecording(true));
+                // Also cover a native dialog.close(); ignore an old close event after reopening.
+                dialog.addEventListener('close', () => {
+                    if (!dialog.open) stopCloneRecording(true);
                 });
             }
 
@@ -4676,7 +4713,10 @@
 
             function closeCloneDialog() {
                 const dialog = document.getElementById('cloneDialog');
-                if (dialog && dialog.open) dialog.close();
+                if (dialog && dialog.open) {
+                    stopCloneRecording(true);
+                    dialog.close();
+                }
             }
 
             initCloneDialog();
@@ -5013,7 +5053,7 @@
                 record: {
                     stream: null, recorder: null, chunks: [], timer: null, raf: null,
                     ctx: null, analyser: null, startedAt: 0, levels: [], promptIndex: 0,
-                    discard: false, stopping: false, active: false, finalized: false,
+                    discard: false, stopping: false, active: false, finalized: false, pending: null,
                     sourceNode: null, pcmNode: null, muteNode: null,
                     pcmChunks: [], pcmLength: 0, pcmSampleRate: 0,
                 },
@@ -5119,7 +5159,7 @@
             }
 
             function switchCloneSource(source) {
-                if (source !== 'record' && cloneState.record.active) {
+                if (source !== 'record' && (cloneState.record.active || cloneState.record.pending)) {
                     stopCloneRecording(false);
                 }
                 cloneState.source = source;
@@ -5164,11 +5204,7 @@
 
                 // 正在录制/收尾的录音不能覆盖刚选中的新样本
                 const recordState = cloneState.record;
-                if (recordState.active) {
-                    stopCloneRecording(true);
-                } else if (recordState.stopping) {
-                    recordState.discard = true;
-                }
+                if (recordState.pending || recordState.active || recordState.stopping) stopCloneRecording(true);
 
                 stopCloneSamplePlayback();
                 revokeCloneProcessedUrl();
@@ -5658,9 +5694,7 @@
             }
 
             function clearCloneSample(opts = {}) {
-                if (cloneState.record.active) {
-                    stopCloneRecording(true);
-                }
+                stopCloneRecording(true);
                 if (cloneState.gate.hash || cloneState.gate.loading || cloneState.gate.message) {
                     invalidateCloneGate('样本已移除，请重新验收。');
                 }
@@ -6574,7 +6608,7 @@
                 return null;
             }
 
-            function cloneMicStream() {
+            function cloneMicStream(request) {
                 const preferred = {
                     audio: {
                         channelCount: 1,
@@ -6585,6 +6619,7 @@
                     video: false,
                 };
                 return navigator.mediaDevices.getUserMedia(preferred).catch((err) => {
+                    if (cloneState.record.pending !== request) throw err;
                     if (err && (err.name === 'OverconstrainedError' || err.name === 'TypeError'
                         || err.name === 'NotSupportedError')) {
                         console.warn('clone mic preferred constraints failed, retry audio:true:', err);
@@ -6645,6 +6680,20 @@
                 }
             }
 
+            function stopCloneTracks(stream) {
+                if (stream) stream.getTracks().forEach(track => { try { track.stop(); } catch (e) { /* ignore */ } });
+            }
+
+            function releaseCloneRequest(request) {
+                if (!request) return;
+                stopCloneTracks(request.stream);
+                if (request.ctx) {
+                    try { request.ctx.close().catch(() => {}); } catch (e) { /* ignore */ }
+                }
+                request.stream = null;
+                request.ctx = null;
+            }
+
             function cleanupCloneRecording() {
                 const rec = cloneState.record;
                 if (rec.timer) { clearInterval(rec.timer); rec.timer = null; }
@@ -6662,10 +6711,8 @@
                     try { rec.muteNode.disconnect(); } catch (e) { /* ignore */ }
                     rec.muteNode = null;
                 }
-                if (rec.stream) {
-                    rec.stream.getTracks().forEach(track => { try { track.stop(); } catch (e) { /* ignore */ } });
-                    rec.stream = null;
-                }
+                stopCloneTracks(rec.stream);
+                rec.stream = null;
                 if (rec.ctx) {
                     try { rec.ctx.close(); } catch (e) { /* ignore */ }
                     rec.ctx = null;
@@ -6677,6 +6724,15 @@
 
             function stopCloneRecording(discard) {
                 const rec = cloneState.record;
+                if (rec.pending) {
+                    const request = rec.pending;
+                    rec.pending = null;
+                    releaseCloneRequest(request);
+                }
+                if (discard && rec.stopping) {
+                    rec.discard = true;
+                    stopCloneTracks(rec.stream);
+                }
                 if (!rec.active) return;
                 rec.discard = !!discard;
                 rec.stopping = true;
@@ -6687,6 +6743,8 @@
                 if (rec.recorder && rec.recorder.state === 'recording') {
                     try {
                         rec.recorder.stop();
+                        // Do not depend on the queued final data/stop event to release hardware on dismissal.
+                        if (discard) stopCloneTracks(rec.stream);
                     } catch (e) {
                         console.warn('clone recorder stop failed:', e);
                         finalizeCloneRecording();
@@ -6750,6 +6808,7 @@
             async function startCloneRecording() {
                 const rec = cloneState.record;
                 const status = document.getElementById('cloneRecordStatus');
+                if (rec.pending || rec.active) return;
                 if (rec.stopping) {
                     if (status) status.textContent = '上一段录音还在处理，请稍候…';
                     return;
@@ -6766,21 +6825,36 @@
                 }
                 // iOS/Safari 要求 AudioContext 在用户手势里创建；先建好再
                 // 等待 getUserMedia，避免授权弹窗后丢失手势上下文。
-                let earlyCtx = null;
+                const request = { stream: null, ctx: null };
+                rec.pending = request;
                 try {
                     const AudioCtx = window.AudioContext || window.webkitAudioContext;
                     if (AudioCtx) {
-                        earlyCtx = new AudioCtx();
-                        const resumed = earlyCtx.resume();
+                        request.ctx = new AudioCtx();
+                        const resumed = request.ctx.resume();
                         if (resumed && resumed.catch) resumed.catch(() => {});
                     }
                 } catch (e) {
                     console.warn('clone audio context unavailable:', e);
-                    earlyCtx = null;
                 }
                 try {
-                    const stream = await cloneMicStream();
+                    const stream = await cloneMicStream(request);
+                    if (rec.pending !== request) { stopCloneTracks(stream); return; }
+                    request.stream = stream;
+                    // Keep start-up resources on this attempt across every await. A close
+                    // may release them while permission or AudioContext.resume is outstanding.
+                    if (request.ctx) {
+                        try {
+                            await Promise.race([
+                                Promise.resolve(request.ctx.resume()),
+                                new Promise(resolve => setTimeout(resolve, 500)),
+                            ]);
+                        } catch (e) { /* ignore */ }
+                    }
+                    if (rec.pending !== request) return;
                     rec.stream = stream;
+                    rec.ctx = request.ctx;
+                    request.stream = request.ctx = null;
                     rec.chunks = [];
                     rec.levels = [];
                     rec.pcmChunks = [];
@@ -6790,18 +6864,6 @@
                     rec.stopping = false;
                     rec.finalized = false;
                     rec.active = true;
-                    rec.ctx = earlyCtx;
-                    earlyCtx = null;
-                    // 部分手机浏览器会把 AudioContext 挂在 suspended；短暂等待
-                    // resume，避免 PCM 兜底没有 onaudioprocess 回调。
-                    if (rec.ctx) {
-                        try {
-                            await Promise.race([
-                                Promise.resolve(rec.ctx.resume()),
-                                new Promise(resolve => setTimeout(resolve, 500)),
-                            ]);
-                        } catch (e) { /* ignore */ }
-                    }
                     // MediaRecorder 可用时优先用它（兼容面最广）；同时并行
                     // 采集 PCM，MediaRecorder 失败/空 Blob 时直接落 WAV。
                     rec.recorder = createCloneRecorder(stream, rec);
@@ -6847,7 +6909,7 @@
                         }
                     }, 100);
                 } catch (e) {
-                    if (earlyCtx) { try { earlyCtx.close(); } catch (e2) { /* ignore */ } }
+                    if (rec.pending !== request) return;
                     cleanupCloneRecording();
                     const name = String(e && e.name || '');
                     let message = `无法使用麦克风${name ? '（' + name + '）' : ''}，请改用上传文件。`;
@@ -6861,6 +6923,9 @@
                     if (status) status.textContent = message;
                     showToast(`<i class="bi bi-x-circle me-1"></i>${escapeHtml(message)}`, 'error');
                     console.error('Clone recording error:', e);
+                } finally {
+                    if (rec.pending === request) rec.pending = null;
+                    releaseCloneRequest(request);
                 }
             }
 
@@ -6876,9 +6941,7 @@
 
             // ---------- 上传 / 创建 ----------
             function resetCloneFormFields() {
-                if (cloneState.record.active) {
-                    stopCloneRecording(true);
-                }
+                stopCloneRecording(true);
                 clearCloneSample();
                 const nameInput = document.getElementById('cloneName');
                 const descInput = document.getElementById('cloneDescription');
@@ -8762,7 +8825,7 @@
 
         // ── 历史趋势 / 会议 SLI ─────────────────────────────
         let historyLoading = false;
-        let historyAvailable = false;
+        let historyLastSuccess = null;
 
         function sparklineSvg(values, color) {
             const nums = (values || []).filter(v => v != null && isFinite(v)).map(Number);
@@ -8873,25 +8936,43 @@
         async function fetchHistory() {
             if (historyLoading) return;
             historyLoading = true;
+            $('#historyRetry').prop('disabled', true);
             try {
                 const response = await fetch('/api/admin/metrics/history?minutes=180&points=240',
                                               { cache: 'no-store' });
+                // Older servers do not expose history. Only a first-load 404 is optional.
+                if (response.status === 404 && !historyLastSuccess) {
+                    $('#historyRow').hide();
+                    return;
+                }
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
                 const result = await response.json();
                 if (result.code !== 0) throw new Error(result.msg || '历史数据不可用');
                 const data = result.data || {};
                 if (!data.available) throw new Error('历史库未初始化');
-                $('#historyRow').show();
-                historyAvailable = true;
-                $('#historyStamp').text(
-                    `更新 ${new Date().toLocaleTimeString('zh-CN', { hour12: false })} · 近 3 小时`
-                );
                 renderTrends(data.samples || []);
                 renderSli(data.meetings || []);
+                historyLastSuccess = new Date();
+                $('#historyStamp').text(
+                    `更新 ${historyLastSuccess.toLocaleTimeString('zh-CN', { hour12: false })} · 近 3 小时`
+                );
+                $('#sliHistoryStamp').text('P50 / P90');
+                $('#historyRetry').prop('hidden', true);
+                $('#historyRow').show();
             } catch (err) {
-                // 重启前旧进程没有 /history：先隐藏，不影响现有监控。
-                if (!historyAvailable) $('#historyRow').hide();
+                if (historyLastSuccess) {
+                    const when = historyLastSuccess.toLocaleString('zh-CN', { hour12: false });
+                    $('#historyStamp').text(`刷新失败 · 上次成功 ${when}`);
+                    $('#sliHistoryStamp').text('刷新失败 · 非最新');
+                } else {
+                    $('#historyStamp, #sliHistoryStamp').text('加载失败');
+                    $('#trendContainer').text('暂时无法读取历史趋势。');
+                    $('#sliContainer').text('暂时无法读取最近会议。');
+                }
+                $('#historyRetry').prop('hidden', false);
+                $('#historyRow').show();
             } finally {
+                $('#historyRetry').prop('disabled', false);
                 historyLoading = false;
             }
         }
