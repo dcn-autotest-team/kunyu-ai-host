@@ -29,9 +29,10 @@ import subprocess
 import threading
 import time
 import unicodedata
+import weakref
 from collections import OrderedDict
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Union
 
 from utils.logger import logger
 from utils.llm_compat import thinking_off_extra_body
@@ -82,8 +83,18 @@ _FILLERS = (
 # Format: {"spoken variant": "canonical term"}.
 QUERY_ALIASES: Dict[str, str] = {}
 
-# Process-wide caches (see module docstring). Keys are (root, meeting_id, ...).
-_INDEX_CACHE: "OrderedDict[Tuple[str, str], Dict]" = OrderedDict()
+# File build locks are root-scoped; retrieval caches additionally identify the SQLite source.
+_CacheScope = Tuple[str, str]
+_INDEX_RETRY = object()
+
+
+class _QueryGeneration:
+    """Held strongly only by query scorers that might still publish a result."""
+
+
+_QUERY_GENERATIONS = weakref.WeakValueDictionary()
+_INDEX_FLIGHTS: Dict[Tuple[_CacheScope, str], Tuple[float, concurrent.futures.Future]] = {}
+_INDEX_CACHE: "OrderedDict[Tuple[_CacheScope, str], Dict]" = OrderedDict()
 _QUERY_CACHE: "OrderedDict[Tuple, Dict]" = OrderedDict()
 _CACHE_LOCK = threading.RLock()
 _MAX_INDEX_ENTRIES = max(4, env_int("KB_INDEX_MAX_ENTRIES", 16))
@@ -160,8 +171,11 @@ def _pool() -> concurrent.futures.ThreadPoolExecutor:
     return _PREFETCH_POOL
 
 
-def _cache_key(root: str, meeting_id: str, query: str, top_k: int,
+def _cache_key(root: Union[str, _CacheScope], meeting_id: str, query: str, top_k: int,
                max_chars: int, filters: Optional[Dict]) -> Tuple:
+    # Older callers pass just the containing directory of meetings.db.
+    if isinstance(root, str):
+        root = (root, str(Path(root) / "meetings.db"))
     return (root, meeting_id, normalize_query(query), int(top_k), int(max_chars),
             _filters_key(filters))
 
@@ -173,12 +187,22 @@ def _filters_key(filters: Optional[Dict]) -> Tuple:
                         for k, v in filters.items()))
 
 
-def _invalidate(root: str, meeting_id: str) -> int:
+def _invalidate(root: Union[str, _CacheScope], meeting_id: str) -> int:
     """Drop the index and every cached query for one meeting. Returns count."""
     removed = 0
     with _CACHE_LOCK:
-        _INDEX_CACHE.pop((root, meeting_id), None)
-        for key in [k for k in _QUERY_CACHE if k[0] == root and k[1] == meeting_id]:
+        if isinstance(root, str):
+            # A root-only purge predates multiple DBs per root. Drop every
+            # matching namespace (including unpublished builds), not just one.
+            scopes = {k[0] for cache in (_INDEX_CACHE, _INDEX_FLIGHTS, _QUERY_CACHE, _QUERY_GENERATIONS)
+                      for k in cache if k[0][0] == root and k[1] == meeting_id}
+        else:
+            scopes = {root}
+        for scope in scopes:
+            _QUERY_GENERATIONS.pop((scope, meeting_id), None)
+            _INDEX_FLIGHTS.pop((scope, meeting_id), None)
+            _INDEX_CACHE.pop((scope, meeting_id), None)
+        for key in [k for k in _QUERY_CACHE if k[0] in scopes and k[1] == meeting_id]:
             _QUERY_CACHE.pop(key, None)
             removed += 1
     return removed
@@ -384,6 +408,7 @@ class LocalPackProvider:
         self.root = Path(root) if root else KB_DIR
         self.db_path = Path(db_path) if db_path else meeting_db_path()
         self._cache_root = str(self.root.resolve())
+        self._cache_scope = (self._cache_root, str(self.db_path.resolve()))
         self.enable_brief = enable_brief if enable_brief is not None else os.getenv("KB_BRIEF", "1") not in ("0", "false", "off")
         # Per-request observability; safe to read after retrieve/warm.
         self.last_cache_hit = False
@@ -517,7 +542,7 @@ class LocalPackProvider:
                 meeting_id, self.db_path, provider=self.name, status="queued", error="",
                 started_at=None, queue_at=time.time(),
             )
-            _invalidate(self._cache_root, meeting_id)
+            _invalidate(self._cache_scope, meeting_id)
             threading.Thread(
                 target=self._run_queued_build, args=(meeting_id, list(files or []), manual, lock),
                 name=f"kb-build-{meeting_id}", daemon=True,
@@ -547,7 +572,7 @@ class LocalPackProvider:
         path = self._dir(meeting_id)
         path.mkdir(parents=True, exist_ok=True)
         try:
-            _invalidate(self._cache_root, meeting_id)
+            _invalidate(self._cache_scope, meeting_id)
             pack = self._pack(meeting_id)
             raw_index = dict(pack.get("raw") or {})
             manual_text = (manual or "").strip()[:20000] or str(pack.get("manual_md") or "")
@@ -657,7 +682,7 @@ class LocalPackProvider:
                 manual_md=manual_text, chunk_count=len(chunks),
                 brief_ready=bool(brief.strip()), brief_md=brief,
             )
-            _invalidate(self._cache_root, meeting_id)
+            _invalidate(self._cache_scope, meeting_id)
             logger.info("[KB] pack ready: %s docs=%d chunks=%d", meeting_id, len(docs), len(chunks))
             return self.status(meeting_id)
         except Exception as exc:
@@ -728,19 +753,59 @@ class LocalPackProvider:
     # ── retrieval ─────────────────────────────────────────────
     def _load_index(self, meeting_id: str) -> Optional[Dict]:
         """Load/tokenize the DB corpus, reusing a process-wide LRU index cache."""
-        pack = self._pack(meeting_id)
-        if not pack or pack.get("status") != "ready":
+        key = (self._cache_scope, meeting_id)
+        while True:
+            pack = self._pack(meeting_id)
+            if not pack or pack.get("status") != "ready":
+                self.last_index_hit = False
+                return None
+            stamp = pack.get("updated_at") or 0
+            with _CACHE_LOCK:
+                cached = _INDEX_CACHE.get(key)
+                if cached and cached.get("stamp") == stamp:
+                    _INDEX_CACHE.move_to_end(key)
+                    self.last_index_hit = True
+                    return cached
+                flight = _INDEX_FLIGHTS.get(key)
+                leader = flight is None or flight[0] != stamp
+                if leader:
+                    flight = (stamp, concurrent.futures.Future())
+                    _INDEX_FLIGHTS[key] = flight
             self.last_index_hit = False
-            return None
-        stamp = pack.get("updated_at") or 0
-        key = (self._cache_root, meeting_id)
-        with _CACHE_LOCK:
-            cached = _INDEX_CACHE.get(key)
-            if cached and cached.get("stamp") == stamp:
-                _INDEX_CACHE.move_to_end(key)
-                self.last_index_hit = True
-                return cached
-        self.last_index_hit = False
+            future = flight[1]
+            if not leader:
+                index = future.result()  # Never wait with the cache lock held.
+            else:
+                try:
+                    index = self._build_index(meeting_id, stamp)
+                    # Pack metadata and chunks come from separate DB reads. Do
+                    # not label new chunks with a retired stamp (or vice versa).
+                    current = get_pack(meeting_id, self.db_path)
+                    valid = (current and current.get("status") == "ready"
+                             and (current.get("updated_at") or 0) == stamp)
+                    with _CACHE_LOCK:
+                        if _INDEX_FLIGHTS.get(key) is not flight:
+                            index = _INDEX_RETRY
+                        else:
+                            del _INDEX_FLIGHTS[key]
+                            if valid:
+                                _INDEX_CACHE[key] = index
+                                _INDEX_CACHE.move_to_end(key)
+                                while len(_INDEX_CACHE) > _MAX_INDEX_ENTRIES:
+                                    _INDEX_CACHE.popitem(last=False)
+                            else:
+                                index = _INDEX_RETRY
+                except BaseException as exc:
+                    with _CACHE_LOCK:
+                        if _INDEX_FLIGHTS.get(key) is flight:
+                            del _INDEX_FLIGHTS[key]
+                    future.set_exception(exc)
+                    raise
+                future.set_result(index)
+            if index is not _INDEX_RETRY:
+                return index
+
+    def _build_index(self, meeting_id: str, stamp: float) -> Dict:
         chunks = []
         df: Dict[str, int] = {}
         total_len = 0
@@ -753,23 +818,12 @@ class LocalPackProvider:
                 df[token] = df.get(token, 0) + 1
             total_len += len(item["_tokens"])
             chunks.append(item)
-        index = {
+        return {
             "stamp": stamp,
             "chunks": chunks,
             "df": df,
             "avgdl": (total_len / len(chunks)) if chunks else 0.0,
         }
-        with _CACHE_LOCK:
-            # Another thread may have loaded the same stamp meanwhile.
-            current = _INDEX_CACHE.get(key)
-            if current and current.get("stamp") == stamp:
-                _INDEX_CACHE.move_to_end(key)
-                return current
-            _INDEX_CACHE[key] = index
-            _INDEX_CACHE.move_to_end(key)
-            while len(_INDEX_CACHE) > _MAX_INDEX_ENTRIES:
-                _INDEX_CACHE.popitem(last=False)
-        return index
 
     def warm(self, meeting_id: str) -> Dict:
         """Preload the tokenized index before the first question."""
@@ -876,6 +930,15 @@ class LocalPackProvider:
                 break
         return items
 
+    def _score_to_cache(self, key, meeting_id, query, top_k, max_chars, filters, ttl_s):
+        # Take this before scoring (including an empty/missing pack). A build
+        # or delete can complete before this caller gets to publish its result.
+        with _CACHE_LOCK:
+            generation = _QUERY_GENERATIONS.setdefault(key[:2], _QueryGeneration())
+        items = self._score(meeting_id, query, top_k, max_chars, filters)
+        self._cache_put(key, items, ttl_s, generation)
+        return items
+
     @staticmethod
     def _cache_get(key: Tuple) -> Tuple[Optional[List[Dict]], bool]:
         with _CACHE_LOCK:
@@ -889,10 +952,13 @@ class LocalPackProvider:
             return [dict(item) for item in entry.get("items", [])], True
 
     @staticmethod
-    def _cache_put(key: Tuple, items: List[Dict], ttl_s: float) -> None:
+    def _cache_put(key: Tuple, items: List[Dict], ttl_s: float,
+                   generation: Optional[_QueryGeneration] = None) -> None:
         if ttl_s <= 0:
             return
         with _CACHE_LOCK:
+            if generation is not None and _QUERY_GENERATIONS.get(key[:2]) is not generation:
+                return
             _QUERY_CACHE[key] = {
                 "expires_at": time.time() + float(ttl_s),
                 "items": [dict(item) for item in items],
@@ -921,14 +987,13 @@ class LocalPackProvider:
         if not query:
             self.last_retrieve_ms = 0.0
             return []
-        key = _cache_key(self._cache_root, meeting_id, query, top_k, max_chars, filters)
+        key = _cache_key(self._cache_scope, meeting_id, query, top_k, max_chars, filters)
         items, hit = self._cache_get(key)
         if hit:
             self.last_cache_hit = True
         else:
-            items = self._score(meeting_id, query, top_k, max_chars, filters)
             ttl = float(env_int("KB_PREFETCH_TTL_S", 300))
-            self._cache_put(key, items, ttl)
+            items = self._score_to_cache(key, meeting_id, query, top_k, max_chars, filters, ttl)
         elapsed_ms = (time.perf_counter() - started) * 1000
         self.last_retrieve_ms = round(elapsed_ms, 2)
         if self.last_deadline_ms and elapsed_ms > self.last_deadline_ms:
@@ -954,12 +1019,11 @@ class LocalPackProvider:
         warm = self.warm(meeting_id)
 
         def job(text: str) -> bool:
-            key = _cache_key(self._cache_root, meeting_id, text, top_k, max_chars, filters)
+            key = _cache_key(self._cache_scope, meeting_id, text, top_k, max_chars, filters)
             items, hit = self._cache_get(key)
             if hit:
                 return True
-            items = self._score(meeting_id, text, top_k, max_chars, filters)
-            self._cache_put(key, items, ttl_s)
+            self._score_to_cache(key, meeting_id, text, top_k, max_chars, filters, ttl_s)
             return True
 
         futures = [_pool().submit(job, text) for text in cleaned]
@@ -997,9 +1061,9 @@ class LocalPackProvider:
             if meeting_id is None:
                 return {"index_entries": index_entries, "query_entries": query_entries}
             meeting_id = validate_meeting_id(meeting_id)
-            index_loaded = (self._cache_root, meeting_id) in _INDEX_CACHE
+            index_loaded = (self._cache_scope, meeting_id) in _INDEX_CACHE
             per_meeting = sum(1 for k in _QUERY_CACHE
-                              if k[0] == self._cache_root and k[1] == meeting_id)
+                              if k[0] == self._cache_scope and k[1] == meeting_id)
             return {
                 "index_entries": index_entries,
                 "query_entries": query_entries,
@@ -1035,6 +1099,6 @@ class LocalPackProvider:
             delete_pack(meeting_id, self.db_path)
             if path.is_dir():
                 shutil.rmtree(path)
-            _invalidate(self._cache_root, meeting_id)
+            _invalidate(self._cache_scope, meeting_id)
         finally:
             _release_build_lock(self._cache_root, meeting_id)
