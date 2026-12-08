@@ -13,6 +13,7 @@ import aiohttp
 from aiohttp import web
 
 from host.runner import devices, runner, latest_minutes_path, MINUTES_DIR, LIVE_STATES
+from host.last_chat import read_last_chat
 from host.minutes.store import list_meetings, lookup_markdown, meeting_db_path
 from server.session_manager import session_manager
 from tts.voice_switch import get_gate as get_voice_switch_gate
@@ -289,6 +290,18 @@ async def webrtc_stats(request):
         logger.warning("[HOST] webrtc stats record failed: %s", exc)
         return web.json_response({"code": "internal", "message": "stats unavailable"}, status=500)
     return web.json_response({"code": 0})
+
+
+async def last_chat(request):
+    """最近一次编导台 chat 的完整回答（朗读可能已按预算截断）。
+
+    `llm.py` 在流结束后把完整文本写到 `meeting_host/chat/last.json`；编导台
+    「抓取最近答疑」在没有结构化 host_log 时回退到这里，实现“超出部分只
+    显示不朗读”。
+    """
+    data = await asyncio.to_thread(read_last_chat)
+    return web.json_response({"code": 0, "data": data},
+                             headers={"Cache-Control": "no-store"})
 
 
 @_serialize_lifecycle
@@ -670,6 +683,7 @@ def setup_host_routes(app):
     app.router.add_post("/api/host/start", start)
     app.router.add_post("/api/host/stop", stop)
     app.router.add_get("/api/host/status", status)
+    app.router.add_get("/api/host/last-chat", last_chat)
     app.router.add_post("/api/host/tts-voice-switch", tts_voice_switch)
     app.router.add_post("/api/host/webrtc-stats", webrtc_stats)
     app.router.add_post("/api/host/rebind", rebind)
