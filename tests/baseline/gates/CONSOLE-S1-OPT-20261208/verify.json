@@ -1,0 +1,79 @@
+{
+  "id": "CONSOLE-S1-OPT-20261208",
+  "date": "2026-12-08",
+  "source": {
+    "web/console.html": "923a90bfe903376e61890aef8ab98662d1c52feb5b498791b9a54888084a2415",
+    "web/assets/console.css": "1949b1109889aaadfdb84431e913f0dcd3e2361d309b913e40e38c5b715f0e0f",
+    "web/assets/console.js": "bc981dc9d4cfba6617f2c2a993020acfa42820001ee15d90b39ad3e24e75347a"
+  },
+  "browser_online": {
+    "stage": "ONLINE",
+    "on_air": "ON AIR",
+    "footer": "STAGE ONLINE",
+    "signal": "SIGNAL LOCK",
+    "pgm_resolution": "1920×1080",
+    "pvw_resolution": "853×480 (frame proxy)",
+    "frame_age_sec": 0.2,
+    "frame_age_p95_sec": 0.2,
+    "trace_state": "STABLE",
+    "meter": "NO METER",
+    "rec_hidden": true,
+    "pageerrors": []
+  },
+  "browser_offline": {
+    "stage": "OFFLINE",
+    "on_air": "STANDBY",
+    "footer": "STAGE OFFLINE",
+    "signal": "NO SIGNAL",
+    "pgm_resolution": "NO SIGNAL",
+    "pvw_resolution": "NO SIGNAL",
+    "frame_age": "—",
+    "frame_age_p95": "—",
+    "trace_state": "OFFLINE",
+    "meter": "NO METER",
+    "rec_hidden": true,
+    "audio_meter_frozen_scale_y": 0.12,
+    "pageerrors": []
+  },
+  "viewport": {
+    "1920x1080": {
+      "page_height": 1080,
+      "horizontal_overflow": false
+    },
+    "1440x900": {
+      "page_height": 900,
+      "horizontal_overflow": false
+    },
+    "1024x768": {
+      "page_height": 1143,
+      "horizontal_overflow": false
+    },
+    "390x844": {
+      "page_height": 1993,
+      "horizontal_overflow": false
+    }
+  },
+  "drawer": {
+    "opens": "#consoleDrawer visible",
+    "focus_inside": true,
+    "escape_closes": true,
+    "focus_returns": "btnOpenSpeech",
+    "tab_trap": true
+  },
+  "no_fake_telemetry": [
+    "1080P50",
+    "25fps",
+    "m02",
+    "03 观众问题卡"
+  ],
+  "unit_tests": {
+    "control_routes_show_routes_show_state": 59,
+    "stage_sidebar_js_fixed_cache": 28
+  },
+  "gate": {
+    "status": "PASS_WITH_SKIPS",
+    "pass": 26,
+    "skip": 3,
+    "fail": 0
+  }
+}

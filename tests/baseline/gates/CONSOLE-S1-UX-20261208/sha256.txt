@@ -1,0 +1,12 @@
+2db63e1dd9b7f15990c39a13758d50d3f339831df179edf0a56e68c1a8db7223  web/console.html
+4a009bf4b660e83d99cb6f7632b6f03812c157b63e3a0561fae7de9c8a294752  web/assets/console.css
+159f308f313d50d59b67ac22da83d9197702997a5229be56de1600252fa65cf1  web/assets/console.js
+c8ba45af067863628dfb41fd9c8786f64d8430709282f29b135eb6a573303078  tests/baseline/gates/CONSOLE-S1-UX-20261208/01-dark-1920.png
+b1bb345d6d4f7dd7844291ecb5f00b0d47bada7e09365e225facd81c7da1c714  tests/baseline/gates/CONSOLE-S1-UX-20261208/02-light-1920.png
+0e801e069f0580fe7fc0c8128a413a8babde891b6b0fd1b5610f8214ec5cf94f  tests/baseline/gates/CONSOLE-S1-UX-20261208/03-dark-1440.png
+f59aa194759e13cfc715d554fe1166a4d519eb567c3846ac9724c39437fd4a3d  tests/baseline/gates/CONSOLE-S1-UX-20261208/04-dark-1024.png
+451d874537a1bc818aca09913517e806f090a32e8f3438643d4f21f22242c963  tests/baseline/gates/CONSOLE-S1-UX-20261208/05-dark-390.png
+e60eada3d2570b0cba5cc5526c88de3fdfdb30a7df3dd70d35f1ad51466e676d  tests/baseline/gates/CONSOLE-S1-UX-20261208/06-dark-draft-1920.png
+f32757a63a12739d78e8ddf72972a1083bc4fb11bc17b0deaf6dddec2c13b170  tests/baseline/gates/CONSOLE-S1-UX-20261208/07-dark-offline-1920.png
+62c53d3d7b952cab23adb48b7166d74136a3f69b2f6054ad3d261a17b51ce6a0  tests/baseline/gates/CONSOLE-S1-UX-20261208/08-dark-preview-ready-1920.png
+d911bd6a8b2ff777fa4a6d0699f620f88827bebbf7a22c3419ac0421487bcbcb  tests/baseline/gates/CONSOLE-S1-UX-20261208/verify.json

@@ -1,0 +1,98 @@
+{
+  "id": "CONSOLE-S1-UX-20261208",
+  "date": "2026-12-08",
+  "source": {
+    "web/console.html": "2db63e1dd9b7f15990c39a13758d50d3f339831df179edf0a56e68c1a8db7223",
+    "web/assets/console.css": "4a009bf4b660e83d99cb6f7632b6f03812c157b63e3a0561fae7de9c8a294752",
+    "web/assets/console.js": "159f308f313d50d59b67ac22da83d9197702997a5229be56de1600252fa65cf1"
+  },
+  "intent": "字体可读性 + 操作流明确化（用户反馈：字体不清晰、逻辑操作界面不易用）",
+  "typography": {
+    "base_px": 15,
+    "operator_hint_px": 12.5,
+    "signal_name_px": 14,
+    "event_log_px": 11,
+    "form_input_px": 14,
+    "step_chip_px": 11.5,
+    "min_secondary_px": 9.5
+  },
+  "viewport": {
+    "1920x1080": {
+      "page_height": 1080,
+      "horizontal_overflow": false
+    },
+    "1440x900": {
+      "page_height": 900,
+      "horizontal_overflow": false
+    },
+    "1024x768": {
+      "page_height": 1167,
+      "horizontal_overflow": false
+    },
+    "390x844": {
+      "page_height": 2261,
+      "horizontal_overflow": false
+    }
+  },
+  "operation_flow": {
+    "steps": [
+      "接管",
+      "选源",
+      "应用",
+      "TAKE"
+    ],
+    "draft_steps": [
+      "lease:done",
+      "select:done",
+      "apply:current",
+      "take:pending"
+    ],
+    "preview_ready_steps": [
+      "lease:done",
+      "select:done",
+      "apply:done",
+      "take:current"
+    ],
+    "offline_steps": [
+      "lease:done",
+      "select:done",
+      "apply:done",
+      "take:wait"
+    ],
+    "source_selection": "有文案源打开编辑抽屉；无文案源（数字人直播）直接应用预览",
+    "draft_reopen": "关闭抽屉后点「继续编辑草稿」保留输入，不重置",
+    "disabled_take": "只读/草稿/无预览/舞台离线/FTB/安全画面时 TAKE 变灰",
+    "disabled_panic": "未接管时 PANIC 变灰",
+    "pnl_dynamic": [
+      "studioPgmLive",
+      "studioRailLive"
+    ],
+    "real_telemetry_preserved": [
+      "frame age",
+      "frame age p95",
+      "stage online",
+      "signal lock/no frame/frame lag"
+    ]
+  },
+  "isolated_flow_test": {
+    "server": "tests/tools/show_control_gate.py IsolatedServer",
+    "port": 18044,
+    "pageerrors": []
+  },
+  "gate": {
+    "status": "PASS_WITH_SKIPS",
+    "pass": 26,
+    "skip": 3,
+    "fail": 0
+  },
+  "screenshots": {
+    "01-dark-1920": "production, stage online (frame LAG in this capture), read-only",
+    "02-light-1920": "production, light",
+    "03-dark-1440": "production",
+    "04-dark-1024": "production",
+    "05-dark-390": "production",
+    "06-dark-draft-1920": "isolated, own lease, draft step 3",
+    "07-dark-offline-1920": "isolated, stage closed, TAKE wait",
+    "08-dark-preview-ready-1920": "isolated, preview applied, step 4 / TAKE active"
+  }
+}

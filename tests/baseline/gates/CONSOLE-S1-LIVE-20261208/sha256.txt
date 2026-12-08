@@ -1,0 +1,3 @@
+27dd25a2aa04403eecb2175a44e3c8183c029d1a9ba73cbfd8cda7dd1d2a43e9  web/console.html
+8cc9a2ba77f5dab25770fa5cc35336b8dd80efd6f03ac9eee005600bddade471  web/assets/console.css
+d3f6b447e71adf81d95eeed84915d05379a66bac70c107512aad49406be11333  web/assets/console.js
