@@ -16,12 +16,6 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-INIT_VOICE = """
-(() => {
-  try { localStorage.setItem('kunyu_host_voice_v1', %s); } catch (e) {}
-})();
-"""
-
 INIT_PERF = r"""
 (() => {
   const st = window.__perfState = {
@@ -145,8 +139,8 @@ def main() -> int:
     ap.add_argument("--server", default="https://127.0.0.1:8021")
     ap.add_argument("--out", default="/tmp/perf-e2e/baseline/browser")
     ap.add_argument("--runs", type=int, default=3)
-    ap.add_argument("--voice", default="yanwh", help="voice written to localStorage before page load")
-    ap.add_argument("--expect-voice", default="", help="selector value expected after load/migration; default=--voice")
+    ap.add_argument("--voice", default="", help="expected programme voice display (empty = read /api/programme)")
+    ap.add_argument("--expect-voice", default="", help="displayed voice expected after load; default=--voice")
     ap.add_argument("--idle-between", type=float, default=10.0)
     ap.add_argument("--settle-after-first-frame", type=float, default=3.0)
     ap.add_argument("--timeout", type=float, default=30.0)
@@ -164,7 +158,6 @@ def main() -> int:
             "--autoplay-policy=no-user-gesture-required",
         ])
         ctx = browser.new_context(ignore_https_errors=True, viewport={"width": 1600, "height": 1000})
-        ctx.add_init_script(INIT_VOICE % json.dumps(args.voice))
         ctx.add_init_script(INIT_PERF)
         page = ctx.new_page()
         page.on("console", lambda m: console_rows.append({
@@ -178,19 +171,22 @@ def main() -> int:
         goto_ms = (time.perf_counter() - t_goto) * 1000
         page.wait_for_timeout(500)
         result["page_load"] = {"goto_ms": round(goto_ms, 1), "navigation": nav_timing(page)}
-        result["voice_selector_initial"] = page.evaluate(
-            "() => { const s=document.getElementById('hostVoice'); return {value:s.value, options:Array.from(s.options).map(o=>o.value), saved:(()=>{try{return localStorage.getItem('kunyu_host_voice_v1')}catch(e){return null}})()}; }")
+        # 音色统一由编导台「节目设置」管理：主持页只显示，不再有下拉/本地存储。
+        result["programme"] = page.evaluate(
+            "async () => { try { const r=await fetch('/api/programme',{cache:'no-store'});"
+            " const j=await r.json(); return (j && j.data) || {}; } catch(e) { return {}; } }")
+        result["voice_display_initial"] = page.evaluate(
+            "() => (document.getElementById('hostVoiceApplied')||{}).textContent || ''")
         page.screenshot(path=str(out / "page_loaded.png"))
 
         for i in range(1, args.runs + 1):
             page.evaluate("window.__perfReset()")
-            sel = page.evaluate("() => document.getElementById('hostVoice').value")
-            saved = page.evaluate("() => { try { return localStorage.getItem('kunyu_host_voice_v1'); } catch(e) { return null; } }")
-            if sel != expect_voice:
-                result["errors"].append({"kind": "voice_selector_mismatch", "run": i,
-                                         "expected": expect_voice, "actual": sel, "saved": saved})
-            run = {"run": i, "voice_selector": sel, "voice_expected": expect_voice,
-                   "voice_migrated": sel == expect_voice, "localStorage_voice": saved,
+            sel = page.evaluate(
+                "() => (document.getElementById('hostVoiceApplied')||{}).textContent || ''")
+            if expect_voice and sel != expect_voice:
+                result["errors"].append({"kind": "voice_display_mismatch", "run": i,
+                                         "expected": expect_voice, "actual": sel})
+            run = {"run": i, "voice_display": sel, "voice_expected": expect_voice,
                    "status_before": page.evaluate("""async () => {
                        const r = await fetch('/api/host/status', {cache:'no-store'});
                        const j = await r.json(); const d = (j && j.data) || {};
