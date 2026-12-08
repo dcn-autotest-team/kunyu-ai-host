@@ -1,6 +1,19 @@
 /* Rehearsal only: no network, audio, stage controls or automatic transitions. */
 (() => {
   'use strict';
+  /* Site navigation is independent of rehearsal state: it only opens links. */
+  const navTrigger = document.getElementById('siteTrigger'), navMenu = document.getElementById('siteDropdown');
+  if (navTrigger && navMenu) {
+    const setNav = open => { navMenu.hidden = !open; navTrigger.setAttribute('aria-expanded', String(open)); };
+    navTrigger.addEventListener('click', event => { event.stopPropagation(); setNav(navMenu.hidden); });
+    document.addEventListener('click', event => { if (!navMenu.hidden && !event.target.closest('#siteMenu')) setNav(false); });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !navMenu.hidden) { setNav(false); navTrigger.focus(); }
+      else if (event.key === 'ArrowDown' && event.target === navTrigger && navMenu.hidden) {
+        event.preventDefault(); setNav(true); navMenu.querySelector('a')?.focus();
+      }
+    });
+  }
   function start() {
     const el = id => document.getElementById(id);
     const core = globalThis.KunyuKickoffCore;

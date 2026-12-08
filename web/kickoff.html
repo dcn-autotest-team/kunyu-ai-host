@@ -5,16 +5,30 @@
   <meta name="color-scheme" content="dark light">
   <title>启动会彩排台 · 鲲语</title>
   <link rel="stylesheet" href="./assets/theme.css">
-  <link rel="stylesheet" href="./assets/kickoff.css">
+  <link rel="stylesheet" href="./assets/kickoff.css?v=20261208a">
   <script defer src="./assets/js/kickoff-core.js"></script>
   <script defer src="./assets/js/kickoff-desk-programs.js"></script>
-  <script defer src="./assets/js/kickoff-app.js"></script>
+  <script defer src="./assets/js/kickoff-app.js?v=20261208a"></script>
 </head>
 <body>
 <a class="skip" href="#desk">跳到导播台</a>
 <header class="mast"><div class="mast-in">
   <div class="brand"><b>鲲语编导台</b><span class="mast-divider"></span><span>年度启动会彩排</span></div>
-  <div class="local"><i aria-hidden="true"></i> 彩排模式</div>
+  <div class="mast-side">
+    <nav class="mast-nav" aria-label="站内导航">
+      <div class="nav-menu" id="siteMenu">
+        <button class="nav-trigger" id="siteTrigger" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="siteDropdown">站内导航<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+        <div class="nav-dropdown" id="siteDropdown" role="menu" aria-labelledby="siteTrigger" hidden>
+          <a role="menuitem" href="/index.html">数字人主页<small>对话与舞台大屏</small></a>
+          <a role="menuitem" href="/host.html">会议主持<small>听会 · 主持 · 纪要</small></a>
+          <a role="menuitem" href="/console.html">远程编导台<small>手机 / 平板控场 · 播报与客屏</small></a>
+          <a role="menuitem" href="/manage.html">管理工作台<small>形象 · 音色 · 运行监控</small></a>
+          <a role="menuitem" href="/templates.html">数字人模板<small>形象模板库与启用</small></a>
+        </div>
+      </div>
+    </nav>
+    <div class="local"><i aria-hidden="true"></i> 彩排模式</div>
+  </div>
 </div></header>
 <main class="wrap" id="desk" tabindex="-1">
   <header class="hero"><div><p class="eyebrow"><span class="line"></span> EVENT CONTROL ROOM</p><h1>年度启动会<span>彩排台</span></h1><p class="subtitle">神州数码 · 正式主持 / 单次受控问答</p></div>
