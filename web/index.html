@@ -328,6 +328,7 @@
             opacity: .92;
         }
         .empty-title { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.4; color: var(--mon-text); }
+        .empty-text:empty { display: none; }
         .empty-text { margin: 0; max-width: 420px; font-size: 13px; line-height: 1.6; color: var(--mon-muted); }
 
         /* ── 连接中 / 首帧等待 ───────────────────────────────── */
@@ -563,6 +564,11 @@
 
         .stage-divider { width: 1px; height: 20px; background: var(--kt-border); margin: 0 2px; }
         /* 提示占位固定：控制栏换行时，悬停或 Tab 聚焦也不会挤动按钮或遮住字幕。 */
+        .stage-first-step { display: none; font-size: 12px; color: var(--kt-text-2); }
+        /* 首次待机才显示这句；连接、重试和断开各有既有状态文案，不重复指导。 */
+        .stage-card:has(#videoEmpty:not(.hide) #videoEmptyText:empty):not(:has(#videoStatus.is-on)) .stage-first-step {
+            display: inline;
+        }
         .stage-actions {
             margin-inline-start: auto; display: inline-flex;
             align-items: center; gap: 6px;
@@ -1132,7 +1138,7 @@
 
 <main class="page">
     <section class="stage-hero fade-up">
-        <div class="eyebrow">12/28 启动会 · 舞台投屏</div>
+        <div class="eyebrow">舞台监看</div>
         <h1>鲲语 · AI 会议主持</h1>
     </section>
 
@@ -1177,8 +1183,8 @@
                             <circle cx="126" cy="56" r="4" fill="#E11D2E"/>
                             <path d="M92 80v78M428 80v78" stroke="#FFFFFF" opacity=".08" stroke-linecap="round"/>
                         </svg>
-                        <div class="empty-title">准备开演</div>
-                        <p class="empty-text" id="videoEmptyText">点下方「开始连接」唤醒数字人主持</p>
+                        <div class="empty-title">等待画面</div>
+                        <p class="empty-text" id="videoEmptyText"></p>
                     </div>
 
                     <div class="kt-video-status" id="videoStatus" role="status" aria-live="polite">
@@ -1228,10 +1234,11 @@
             </div>
 
             <div class="stage-controls">
-                <button class="stage-btn btn-primary-custom" id="btnStart" onclick="start()">
+                <button class="stage-btn btn-primary-custom" id="btnStart" aria-describedby="stageFirstStep" onclick="start()">
                     <svg class="icon" aria-hidden="true"><use href="#i-plug"/></svg>
                     开始连接
                 </button>
+                <span class="stage-first-step" id="stageFirstStep">连接后确认画面和声音。</span>
                 <button class="stage-btn btn-danger-custom" id="btnStop" onclick="stop()" style="display:none;">断开连接</button>
                 <button class="stage-btn btn-outline-custom console-rec" id="btnRecToggle" onclick="toggleRecord()">开始录制</button>
                 <button class="stage-btn btn-outline-custom" id="btnCaptions" aria-haspopup="dialog" aria-controls="captionDrawer" aria-expanded="false" onclick="openCaptionDrawer()">
@@ -1415,7 +1422,7 @@
 </aside>
 <div class="caption-drawer-backdrop" id="captionBackdrop" onclick="closeCaptionDrawer()"></div>
 
-<script src="/assets/js/caption-text.js?v=20261205"></script>
+<script src="/assets/js/caption-text.js?v=20261209"></script>
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="/assets/js/stage-sidebar.js?v=20261208c"></script>
 <script>
@@ -2379,13 +2386,17 @@ const captionWords = typeof Intl.Segmenter === 'function'
     ? new Intl.Segmenter('zh', {granularity: 'word'}) : null;
 function firstCaptionPhrase(text) {
     const clause = (text.match(/^[^，。！？；、,;!?\n]+[，。！？；、,;!?]?/u) || [text])[0];
-    if (Array.from(clause).length <= 52) return clause;
+    // wrap() keeps the rolling tail. Only pass a whole first clause when both
+    // surfaces can fit it; otherwise use a bounded word prefix, never the tail.
+    if (clause.length <= SUB_MAX_UNITS || (clause.length <= 52
+        && !KunyuCaption.wrap(clause, SUB_MAX_UNITS, SUB_MAX_LINES).truncated
+        && !KunyuCaption.wrap(clause, 24, 2).truncated)) return clause;
     // 无标点长句只给有限开头，不随钟表推进。保留词/字素；如果连第一个
     // 单词都太长（例如 URL），宁可等待 end，也不切断专名或百分数。
     if (!captionWords) return '';
     let prefix = '';
     for (const {segment} of captionWords.segment(clause)) {
-        if ((prefix + segment).length > 24) break;
+        if (prefix.length + segment.length > SUB_MAX_UNITS) break;
         prefix += segment;
     }
     return prefix.trimEnd();

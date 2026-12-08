@@ -112,6 +112,34 @@ class StageEntryBrowser(unittest.TestCase):
                 self.assertTrue(hint.is_visible())
                 self.assertEqual(before, btn.bounding_box())
 
+    def test_first_step_is_contextual_not_a_tour_or_a_program_caption(self):
+        p = self.page
+        for width in (390, 1280):
+            with self.subTest(width=width):
+                p.set_viewport_size({"width": width, "height": 850})
+                p.goto("http://stage.test/index.html?show_control=0")
+                start = p.get_by_role("button", name="开始连接", exact=True)
+                tip = p.locator("#stageFirstStep")
+                self.assertEqual(p.locator(".stage-hero .eyebrow").inner_text(), "舞台监看")
+                self.assertTrue(tip.is_visible())
+                self.assertEqual(start.get_attribute("aria-describedby"), "stageFirstStep")
+                self.assertTrue(tip.evaluate("e => e.previousElementSibling.id === 'btnStart'"))
+                self.assertEqual(p.locator("#videoEmptyText").inner_text(), "")
+                p.evaluate("beginOpening(); setVideoEmpty('正在连接数字人…');")
+                self.assertTrue(tip.is_hidden())
+                p.evaluate("markStageLive(); showAudioHint();")
+                self.assertTrue(tip.is_hidden())
+                self.assertTrue(p.get_by_role("button", name="开启声音", exact=True).is_visible())
+                p.get_by_role("button", name="大屏模式", exact=True).click()
+                p.wait_for_function("!document.querySelector('#bigscreen').hidden")
+                self.assertNotIn("连接后确认", p.locator("#bigscreen").inner_text())
+                self.assertTrue(p.get_by_role("button", name="退出大屏 · Esc").is_visible())
+                p.keyboard.press("Escape")
+                p.wait_for_function("document.querySelector('#bigscreen').hidden")
+                p.evaluate("stop()")
+                self.assertTrue(tip.is_hidden())
+                self.assertIn("开始连接", p.locator("#videoEmptyText").inner_text())
+
     def test_clock_recording_and_transient_notice_still_fit_a_narrow_header(self):
         p = self.page
         p.set_viewport_size({"width": 320, "height": 720})

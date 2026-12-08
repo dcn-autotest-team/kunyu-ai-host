@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 
-FALLBACK_SPEECH = "这部分结构我放在侧栏里，先不逐字念。"
+FALLBACK_SPEECH = "这段内容不适合逐字朗读。"
 
 _VISUAL_RANGES = "\u2500-\u257F\u2580-\u259F\u2800-\u28FF\u25A0-\u25FF"
 _ARROW_RANGES = "\u2190-\u21FF"
@@ -24,7 +24,7 @@ _ARROW_RE = re.compile(rf"[{_ARROW_RANGES}]")
 _TABLE_ROW = re.compile(r"(?m)^\s*(?:>\s*)?[|｜].*[|｜]\s*$")
 _TABLE_SEP = re.compile(r"(?m)^\s*(?:>\s*)?[|｜]?\s*:?-{3,}\s*([|｜]\s*:?-{3,}\s*)+[|｜]?\s*$")
 _HR = re.compile(r"(?m)^(?:-{3,}|\*{3,}|_{3,})[ \t]*$")
-_PARTIAL = re.compile(r"(?m)^(?:[-+*•·]|\d{1,3}[.)、]?|#{1,6}|>)[ \t]*$")
+_PARTIAL = re.compile(r"(?m)^(?:[-+*•·]|\d{1,3}[.)、]|#{1,6}|>)[ \t]*$")
 _PARTIAL_MARKUP = re.compile(r"(?m)^[ \t]*(?:\*\*|__|`|\[|\]|\(|\))[ \t]*$")
 _CODE_BLOCK = re.compile(r"(?ms)^[ \t]*(?:```|~~~)([^\n`~]*)\n(.*?)^[ \t]*(?:```|~~~)[ \t]*$")
 _CODE_FENCE = re.compile(r"(?m)^[ \t]*(?:```|~~~)[^\n]*$")
@@ -53,7 +53,16 @@ _YAMLISH = re.compile(r"(?m)^\s*(?:-\s+)?[A-Za-z_][\w-]*:\s+")
 _CSVISH = re.compile(r"(?m)^(?:\S+,){2,}\S+$|^(?:\S+\t){2,}\S+$")
 _KEYVALUE = re.compile(r"^(?P<label>[^：:\n|]{1,16})[：:]\s*(?P<value>\S.*)$")
 _DIM_HEADERS = {"方面", "维度", "要素", "特点", "指标", "模块", "名称", "类别"}
-_HTML_TAG = re.compile(r"<[^>\n]{1,200}>")
+# Tags start with a name; a pair of numeric comparisons is not one HTML tag.
+_HTML_TAG = re.compile(r"</?[A-Za-z][A-Za-z0-9:-]*(?:[ \t]+[^<>\n]{0,200})?[ \t]*/?>")
+_STATUS_MARK = re.compile(r"[❌❎✖✗✘✅☑✔✓]\ufe0f?")
+_CROSS_MARKS = frozenset("❌❎✖✗✘")
+
+
+def _name_status_mark(match: re.Match) -> str:
+    # Name the mark, do not invert the following claim (which can be negated).
+    return "叉号标记：" if match[0][0] in _CROSS_MARKS else "勾号标记："
+
 _HTML_VISUAL = re.compile(r"<(?:svg|canvas|img|table|iframe|script|style|pre|code)\b", re.I)
 _LATEX = re.compile(r"\$\$?[^$\n]+\$\$?")
 _LATEX_PAREN = re.compile(r"\\\([^)]*\\\)|\\\[[^\]]*\\\]")
@@ -108,7 +117,7 @@ def needs_normalization(text: str) -> bool:
         or _URL.search(text) or _EMOJI_SHORTCODE.search(text)
         or _DATA_BLOB.search(text) or _INDENTED_CODE.search(text)
         or _YAMLISH.search(text) or _CSVISH.search(text)
-        or _EMOJI_RE.search(text) or _BIDI_RE.search(text)
+        or _EMOJI_RE.search(text) or _STATUS_MARK.search(text) or _BIDI_RE.search(text)
         or _CONTROL_RE.search(text)
     )
 
@@ -122,15 +131,7 @@ def needs_normalization(text: str) -> bool:
 # 连续的小写英文单词（"red red" 算一组），组内不拆分。
 _LATIN_LOWER_RUN = re.compile(r"[a-z]{3,}(?:[ \u3000\t]+[a-z]{3,})*")
 _LATIN_GLUE = set("._-/\\@#:")
-_KEEP_LATIN = frozenset({
-    "ai", "api", "app", "asr", "cpu", "csv", "dns", "gpu", "gpt", "http",
-    "https", "ios", "ip", "java", "javascript", "json", "kb", "llm", "ml",
-    "nlp", "npu", "ocr", "pdf", "pip", "ppt", "python", "qwen", "rag", "sdk",
-    "sql", "ssh", "tts", "ui", "url", "usb", "ux", "vpn", "wifi", "yaml",
-    "docker", "git", "go", "typescript", "npm", "conda", "linux", "android",
-    "windows", "moe", "bm25", "cuda", "pc", "web", "http2", "email", "excel",
-    "word", "apps", "ipv4", "ipv6",
-})
+_KNOWN_INSERTS = frozenset({"vast", "another", "just", "red red"})
 _SPACE_RUN = re.compile(r"[ \u3000\t]+")
 
 
@@ -153,7 +154,7 @@ def sanitize_mixed_ascii(text: str) -> str:
     """Remove lowercase English words the model glued into Chinese speech.
 
     Conservative on purpose: only a plain lowercase run (>=3 letters per word,
-    no digits/code punctuation, not a known term) that touches CJK and is not
+    no digits/code punctuation, a known model insertion) that touches CJK and is not
     part of another Latin run is dropped.  Acronyms (AI/CPU), names (Kunpeng),
     code-ish tokens (`ls -l`, a->b, C#, e-mail) and English-only sentences
     survive.  Call this for the spoken text only: the caption/display keeps the
@@ -165,8 +166,8 @@ def sanitize_mixed_ascii(text: str) -> str:
     last = 0
     dropped = False
     for match in _LATIN_LOWER_RUN.finditer(text):
-        words = re.split(r"[ \u3000\t]+", match.group(0))
-        if any(word in _KEEP_LATIN for word in words):
+        # Unknown terms may be names, commands or operational states. Keep them.
+        if _SPACE_RUN.sub(" ", match.group(0)) not in _KNOWN_INSERTS:
             continue
         raw_prev = text[match.start() - 1] if match.start() > 0 else ""
         raw_next = text[match.end()] if match.end() < len(text) else ""
@@ -197,6 +198,7 @@ def sanitize_mixed_ascii(text: str) -> str:
 
 def _clean_inline(s: str) -> str:
     s = _BIDI_RE.sub("", s)
+    s = _STATUS_MARK.sub(_name_status_mark, s)
     s = _EMOJI_RE.sub("", s)
     s = _CONTROL_RE.sub("", s)
     s = s.replace("\u00a0", " ").replace("\u3000", " ")
@@ -523,6 +525,7 @@ def _scrub_output(s: str, mode: str) -> str:
     s = _C_SHARP.sub(lambda m: f"{m.group(1)} sharp", s)
     s = _NUM_RANGE.sub(r"\1到\2", s)
     s = s.replace("｜", "|").replace("|", "，").replace("#", "").replace("**", "").replace("__", "")
+    s = s.replace("<=", "小于等于").replace(">=", "大于等于")
     s = s.replace("<", "小于").replace(">", "大于").replace("＃", "").replace("＊", "")
     s = _URL.sub(" 链接 ", s)
     s = _EMOJI_SHORTCODE.sub(" ", s)
