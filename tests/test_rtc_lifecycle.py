@@ -438,9 +438,9 @@ class RTCLifecycleTest(unittest.IsolatedAsyncioTestCase):
 
 
     @patch("aioice.ice.get_host_addresses", new=lambda **kwargs: ["127.0.0.1"])
-    async def test_cancelled_offer_preserves_other_viewers_first_sender_frame(self):
+    async def test_cancelled_offer_preserves_other_viewers_first_decoded_frame(self):
         # Two viewers join one program. A drops during SDP; B already got a valid
-        # answer. B's negotiated outgoing track must still provide its first frame.
+        # answer. B must still decode its first video frame on the receiver without retrying.
         import numpy as np
 
         class FrameAvatar(RelayAvatar):
@@ -483,16 +483,13 @@ class RTCLifecycleTest(unittest.IsolatedAsyncioTestCase):
                 leaving.cancel()
                 await asyncio.gather(leaving, return_exceptions=True)
 
+        self.assertTrue(leaving.cancelled())
         sid = answer["sessionid"]
         self.assertEqual({self.rtc._viewer_ids[p] for p in self.rtc.pcs_by_session.get(sid, ())},
                          {"staying"})
-        # Observe B's actual MediaRelay sender subscription (not browser decode).
-        # No live venue, UDP transport, timeout-based reconnection, or mocked relay:
-        # FrameAvatar feeds synthetic pixels through the normal HumanPlayer queue.
-        peer, = self.rtc.pcs_by_session[sid]
-        track = next(s.track for s in peer.getSenders() if s.track and s.track.kind == "video")
+        await viewer.setRemoteDescription(RTCSessionDescription(sdp=answer["sdp"], type="answer"))
+        track = next(r.track for r in viewer.getReceivers() if r.track and r.track.kind == "video")
         frame = await asyncio.wait_for(track.recv(), 5)
-        track.stop()
         self.assertEqual((frame.width, frame.height), (64, 48))
 
     async def test_resume_reuses_program_without_rebuild(self):
