@@ -854,7 +854,9 @@
         if (!source) return;
         const program = graphicProgram();
         const preview = graphicPreviewObj();
-        source.dataset.program = program ? 'true' : 'false';
+        const applied = !!program && stageFresh() && programSynced();
+        const layerVisible = ['avatar_live', 'lower_third'].includes(state?.program?.scene);
+        source.dataset.program = String(applied && layerVisible);
         source.setAttribute('aria-pressed', String(!!preview));
         const pageTarget = graphicPageTarget();
         const target = pageTarget ? pageTarget.item : null;
@@ -877,12 +879,16 @@
             text = '资料草稿未应用 · 点「应用到预览」';
             tone = 'warn';
         } else if (program) {
-            const live = !state?.program
-                || ['avatar_live', 'lower_third'].includes(state.program.scene);
-            text = '节目上屏中：' + (program.title || '屏幕资料')
-                + ' · 第 ' + page + '/' + pages + ' 页 · 常驻直到清除/替换'
-                + (live ? '' : '（当前节目不是直播画面，图形暂不显示）');
-            tone = live ? 'ok' : 'warn';
+            // The control-plane target and the stage receipt are different. PVW may also
+            // be paging a different graphic: the PGM description must use its own page.
+            const receipt = !controlReady() ? '舞台状态待核实'
+                : !stageOnline() ? '舞台离线，尚不能确认'
+                : !stageFresh() ? '舞台状态过期，尚不能确认'
+                : !applied ? '等待舞台确认' : '舞台已应用';
+            text = receipt + ' · 节目资料：' + (program.title || '屏幕资料')
+                + ' · 第 ' + (Number(program.page) || 1) + '/' + (Number(program.pages) || 1) + ' 页'
+                + (applied && !layerVisible ? '（当前场景不显示图形）' : '');
+            tone = applied && layerVisible ? 'ok' : 'warn';
         } else if (preview) {
             text = '预览就绪：' + (preview.title || '屏幕资料')
                 + ' · 第 ' + page + '/' + pages + ' 页';

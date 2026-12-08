@@ -39,7 +39,7 @@ function mount(prefs = {}, blocked = false) {
         state = {program:{scene:'avatar_live'}, graphic:{preview:{id:'a', text:'A', layout:'side', page:1, pages:1}}, stage:{connected:true}};
         stateAt = Date.now();
         globalThis.api = {renderGraphic, graphicTake, graphicPreview, graphicClear, describeResult,
-          setPreview(x){state.graphic.preview=x}, setOnline(x){state.stage.connected=x}, synced(rev, applied){state.revision=rev;state.stage.applied_revision=applied;return programSynced()}};
+          setPreview(x){state.graphic.preview=x}, setGraphicProgram(x,scene='avatar_live'){state.graphic.program=x;state.program={scene}},setStale(x){state.stage.stale=x}, setOnline(x){state.stage.connected=x}, synced(rev, applied){state.revision=rev;state.stage.applied_revision=applied;return programSynced()}};
         bind();`;
     assert.ok(js.includes('    startLoops();'));
     vm.runInNewContext(js.replace('    startLoops();', () => boot), ctx);
@@ -111,4 +111,30 @@ test('offline cannot TAKE; failed clear keeps drawer open; delayed ACK is not pr
         assert.match(res.text,/等待舞台应用/);
     }
     assert.equal(a.api.synced(6,6), true);
+});
+
+test('graphic drawer and PGM tally require current stage receipt; distinguish offline, stale and obscured', () => {
+    const a = mount(), status = a.$('graphicStatus'), source = a.$('btnGraphicSource');
+    const pgm = {id:'b',title:'议程',page:2,pages:4};
+    a.api.setGraphicProgram(pgm);
+    // The independently edited PVW is page 1/9. Never pair its page with the PGM title.
+    a.api.setPreview({id:'c',title:'资料 C',page:1,pages:9});
+    for (const [online,stale,applied,pattern] of [
+        [true,false,5,/等待舞台确认/], [true,false,7,/等待舞台确认/],
+        [false,false,6,/舞台离线/], [true,true,6,/状态过期/],
+        [true,false,null,/等待舞台确认/]
+    ]) {
+        a.api.setOnline(online); a.api.setStale(stale); a.api.synced(6,applied); a.api.renderGraphic();
+        assert.match(status.textContent, pattern);
+        assert.notEqual(status.dataset.tone, 'ok');
+        assert.equal(source.dataset.program, 'false');
+    }
+    a.api.setStale(false); a.api.setOnline(true); a.api.synced(6,6); a.api.renderGraphic();
+    assert.match(status.textContent, /舞台已应用.*议程.*2\/4/);
+    assert.equal(status.dataset.tone, 'ok'); assert.equal(source.dataset.program, 'true');
+    a.api.setGraphicProgram(pgm,'holding'); a.api.renderGraphic();
+    assert.match(status.textContent, /当前场景不显示图形/);
+    assert.equal(status.dataset.tone,'warn'); assert.equal(source.dataset.program, 'false');
+    assert.equal(a.$('graphicPageLabel').textContent, 'PVW 1 / 9');
+    assert.deepEqual(a.calls, []);
 });
