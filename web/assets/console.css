@@ -2010,3 +2010,99 @@ body.console .director-guide { margin-top: .45rem; border-top: 1px solid var(--s
 body.console .director-guide[hidden], body.console .director-desk[hidden] { display: none; }
 body.console .director-guide-copy { flex: 1 1 26rem; min-width: 0; }
 body.console .director-guide-copy p { margin: .15rem 0 0; font-size: .85rem; line-height: 1.5; color: var(--s-muted); }
+/* Ordinary: a task-led show desk, not the expert rack with two panels missing.
+   The source, monitors, TAKE and emergency keys retain their original DOM identities. */
+body.console .normal-heading, body.console .ordinary-word { display: none; }
+body.console .normal-heading, body.console .normal-task, body.console .practice-room {
+    overflow-wrap: anywhere; min-width: 0;
+}
+body.console .normal-heading, body.console .normal-task { padding: .8rem 1rem; }
+body.console .desk-eyebrow { font: 650 .73rem/1.5 var(--s-font); color: var(--s-red-ink); }
+body.console :is(.normal-heading, .normal-task, .practice-room) h2 {
+    font: 650 clamp(1rem, 1.5vw, 1.3rem)/1.4 var(--s-font); color: var(--s-text); margin: .15rem 0;
+}
+body.console :is(.normal-heading, .normal-task, .practice-room) p {
+    margin: .2rem 0; font: 400 .9rem/1.55 var(--s-font); color: var(--s-muted);
+}
+body.console .normal-task { grid-area: task; display: grid; gap: 1rem;
+    grid-template-columns: 1.5fr minmax(12rem, 1fr); align-items: center; }
+body.console .normal-brief .btn { margin-top: .4rem; }
+body.console .normal-checklist { margin: 0; display: grid; gap: .5rem; }
+body.console .normal-checklist div { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: .5rem; }
+body.console .normal-checklist dt { color: var(--s-muted); }
+body.console .normal-checklist dd { margin: 0; color: var(--s-text); }
+body.console[data-director-view="normal"] .studio-main {
+    width: 100%; max-width: 94rem; margin-inline: auto; align-content: start; align-items: start;
+    grid-template-columns: minmax(0, 1fr) minmax(15rem, 23rem);
+    grid-template-areas: "task signals" "sources signals" "monitors signals" "execute signals";
+}
+body.console[data-director-view="normal"] :is(.studio-center, .studio-rail) { display: contents; }
+body.console[data-director-view="normal"] .source-rack { grid-area: sources; height: auto; }
+body.console[data-director-view="normal"] .monitor-bay { grid-area: monitors; }
+body.console[data-director-view="normal"] .transition-deck { grid-area: execute; display: flex; flex-wrap: wrap; align-items: center; }
+body.console[data-director-view="normal"] .signal-panel { grid-area: signals; }
+body.console[data-director-view="normal"] :is(.source-rack .rack-head, .source-rack .rack-audio, .source-rack .rack-utility,
+    .studio-center .cue-sheet, .studio-center .command-line, .log-panel, .monitor-bay .bay-head,
+    .trace-strip, .system-panel, .transition-deck .deck-flow, .transition-deck .deck-steps,
+    .transition-deck .deck-kicker, .transition-deck #programHint, .expert-word, .studio-footer > span:nth-child(2)) { display: none; }
+body.console[data-director-view="normal"] .normal-heading, body.console[data-director-view="normal"] .ordinary-word { display: block; }
+body.console[data-director-view="normal"] .rack-list {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(3.2rem, auto);
+    min-height: 0; overflow: visible; flex: none; border-top: 1px solid var(--s-line-soft);
+}
+body.console[data-director-view="normal"] .rack-source { min-width: 0; grid-template-columns: 1.3rem minmax(0, 1fr) auto;
+    padding: .45rem .65rem; gap: .4rem; border: 1px solid var(--s-line-soft); border-width: 0 1px 1px 0; }
+body.console[data-director-view="normal"] .rack-tally { display: flex; }
+body.console[data-director-view="normal"] :is(.rack-num,.rack-led,.rack-copy small) { display: none; }
+body.console[data-director-view="normal"] .monitor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+body.console[data-director-view="normal"] .review-heading { flex: 1 1 22rem; }
+body.console[data-director-view="normal"] .review-heading p { white-space: pre-line; max-height: 6.5rem; overflow-y: auto; }
+body.console[data-director-view="normal"] .deck-copy { min-width: 0; max-width: 100%; }
+body.console[data-director-view="normal"] .deck-keys { flex: 1 1 100%; flex-wrap: wrap; }
+
+body.console .practice-room { margin-top: .7rem; padding: clamp(.75rem, 2vw, 1.2rem); border: 1px solid var(--s-line);
+    border-radius: var(--s-radius); background: var(--s-panel-solid); }
+body.console .practice-header, body.console .practice-choices { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; }
+body.console .practice-header { justify-content: space-between; }
+body.console .practice-buses { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .6rem; margin: .7rem 0; }
+body.console .practice-bus { padding: .7rem; display: grid; gap: .35rem; min-width: 0; border: 1px solid var(--s-line);
+    border-inline-start: 3px solid var(--s-pvw); border-radius: var(--s-radius); background: var(--s-log); }
+body.console .practice-bus span { color: var(--s-muted); font-size: .8rem; }
+body.console .practice-program { border-inline-start-color: var(--s-red); }
+body.console .practice-choices { margin-top: .65rem; }
+body.console :is(.practice-room, .normal-task, .director-tools) :is(button,select):focus-visible,
+body.console :is(#directorSources, #directorOutput, #normalReview):focus-visible { outline: 2px solid var(--s-pvw); outline-offset: 2px; }
+body.console :is(#directorSources, #directorOutput, #normalReview) { scroll-margin-block-start: 7rem; }
+/* Keep live readouts and emergency keys visible during practice, but do not leave
+   adjacent live actions looking like part of the simulated exercise. */
+body.console[data-practicing="true"] :is(#directorGuide, #directorGuideToggle, #normalTask, .source-rack, .pvw-monitor,
+    .review-heading, .deck-copy, .deck-flow, #btnTake, #btnRollback, #btnFtb, .cue-sheet, .command-line,
+    .signal-toggle, .log-panel, .trace-strip, .system-panel, .monitor-switch, #btnLeaseAcquire, #btnLeaseRelease,
+    #btnSettings, #btnProgramme, #btnPreflight) { display: none; }
+body.console[data-practicing="true"] .transition-deck::before { content: "真实现场 · 紧急控制（不属于练习）"; color: var(--s-red-ink); font-weight: 650; }
+body.console[data-practicing="true"] .monitor-bay .normal-heading { display: none; }
+body.console[data-practicing="true"] .studio-main { grid-template-columns: minmax(0, 1fr) minmax(14rem, 1fr);
+    grid-template-areas: "execute execute" "monitors signals"; }
+body.console[data-practicing="true"] :is(.studio-center,.studio-rail) { display: contents; }
+body.console[data-practicing="true"] .transition-deck { grid-area: execute; }
+body.console[data-practicing="true"] .monitor-bay { grid-area: monitors; }
+body.console[data-practicing="true"] .signal-panel { grid-area: signals; }
+body.console[data-practicing="true"] .monitor-grid { grid-template-columns: minmax(0,1fr); }
+@media (max-width: 980px) {
+    body.console[data-director-view="normal"] .studio-main { grid-template-columns: minmax(0,1fr);
+        grid-template-areas: "task" "sources" "monitors" "execute" "signals"; }
+    body.console[data-practicing="true"] .studio-main { grid-template-columns: minmax(0,1fr); grid-template-areas: "execute" "monitors" "signals"; }
+}
+@media (max-width: 600px) {
+    body.console .normal-task, body.console[data-director-view="normal"] .monitor-grid { grid-template-columns: minmax(0,1fr); }
+    body.console[data-director-view="normal"] .rack-list { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    body.console[data-director-view="normal"] .deck-key { flex: 1 1 6rem; }
+    body.console[data-director-view="normal"] .deck-key.take { flex-basis: 100%; }
+    body.console .practice-buses { grid-template-columns: minmax(0,1fr); }
+    body.console .practice-choices .btn { flex: 1 1 9rem; }
+}
+
+body.console .normal-tools { grid-column: 1 / -1; padding-top: .35rem; border-top: 1px solid var(--s-line-soft); }
+body.console .normal-tools summary { width: fit-content; cursor: pointer; color: var(--s-muted); }
+body.console .normal-tools > div { display: flex; flex-wrap: wrap; gap: .45rem; }
+body.console[data-practicing="true"] .practice-boundary { color: var(--s-text); }
