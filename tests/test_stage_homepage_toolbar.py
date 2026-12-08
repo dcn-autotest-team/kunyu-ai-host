@@ -82,6 +82,18 @@ class StageEntryBrowser(unittest.TestCase):
         self.page.route("**/*", serve)
         self.page.add_init_script("window.WebSocket=class extends EventTarget { close(){} send(){} };")
 
+    def wait_for_windowed_stage(self, cdp):
+        self.page.wait_for_function("document.querySelector('#bigscreen').hidden && !document.fullscreenElement")
+        # The overlay, the Fullscreen API and the browser window settle separately.
+        end = monotonic() + 3
+        while True:
+            state = cdp.send("Browser.getWindowForTarget")["bounds"]["windowState"]
+            if state == "normal":
+                return
+            if monotonic() >= end:
+                self.fail(f"browser window still {state} after leaving the stage")
+            sleep(0.02)
+
     def test_hint_does_not_move_any_controls_or_cover_the_picture(self):
         p = self.page
         for width in (320, 390, 1280, 1920):
@@ -115,6 +127,7 @@ class StageEntryBrowser(unittest.TestCase):
 
     def test_first_step_is_contextual_not_a_tour_or_a_program_caption(self):
         p = self.page
+        cdp = p.context.new_cdp_session(p)
         for width in (390, 1280):
             with self.subTest(width=width):
                 p.set_viewport_size({"width": width, "height": 850})
@@ -132,11 +145,11 @@ class StageEntryBrowser(unittest.TestCase):
                 self.assertTrue(tip.is_hidden())
                 self.assertTrue(p.get_by_role("button", name="开启声音", exact=True).is_visible())
                 p.get_by_role("button", name="大屏模式", exact=True).click()
-                p.wait_for_function("!document.querySelector('#bigscreen').hidden")
+                p.wait_for_function("document.fullscreenElement === document.documentElement && !document.querySelector('#bigscreen').hidden")
                 self.assertNotIn("连接后确认", p.locator("#bigscreen").inner_text())
                 self.assertTrue(p.get_by_role("button", name="退出大屏 · Esc").is_visible())
                 p.keyboard.press("Escape")
-                p.wait_for_function("document.querySelector('#bigscreen').hidden")
+                self.wait_for_windowed_stage(cdp)
                 p.evaluate("stop()")
                 self.assertTrue(tip.is_hidden())
                 self.assertIn("开始连接", p.locator("#videoEmptyText").inner_text())
@@ -179,14 +192,7 @@ class StageEntryBrowser(unittest.TestCase):
                 p.get_by_role("button", name="大屏模式", exact=True).click()
                 p.keyboard.press("Escape")
                 self.assertTrue(p.evaluate("() => window.nativeStageRequest"), "native entry was not exercised")
-                p.wait_for_function("document.querySelector('#bigscreen').hidden && !document.fullscreenElement")
-                # CDP window-state can be asynchronous with respect to the DOM.
-                # A resizable browser window is the operational postcondition.
-                end = monotonic() + 3
-                while cdp.send("Browser.getWindowForTarget")["bounds"]["windowState"] == "fullscreen":
-                    if monotonic() >= end:
-                        self.fail("native window stayed fullscreen after the stage closed")
-                    sleep(0.02)
+                self.wait_for_windowed_stage(cdp)
                 p.set_viewport_size({"width": width + 1, "height": 850})
                 self.assertEqual(p.evaluate("window.innerWidth"), width + 1)
 
