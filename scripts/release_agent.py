@@ -183,6 +183,24 @@ def meeting_active(status: dict | None) -> bool:
     return bool(data.get("running")) or brain.get("state") in ("discussing", "closing")
 
 
+def release_host_blocker(status: dict | None) -> str | None:
+    """Only a successful, well-formed host response can confirm idle."""
+    if status is None:
+        return "8010 /api/host/status unreachable"
+    data = status.get("data") if isinstance(status, dict) else None
+    if (not isinstance(data, dict) or status.get("code") != 0
+            or type(data.get("running")) is not bool
+            or (data.get("brain") is not None and not isinstance(data["brain"], dict))):
+        return "8010 /api/host/status invalid"
+    return "a meeting is active" if meeting_active(status) else None
+
+
+def release_safety_blocker() -> str | None:
+    if (STATE_DIR / "HOLD").exists():
+        return "HOLD marker present"
+    return release_host_blocker(host_status())
+
+
 def gate_process_running() -> str | None:
     """返回正在跑的 python 门禁/E2E 进程（排除 shell 包装和自己的进程）。
 
@@ -1058,12 +1076,11 @@ class Agent:
         if busy:
             return f"another gate is running: {busy[:80]}"
         st = host_status()
-        pf["host_status"] = "ok" if st else "unreachable"
-        pf["meeting_active"] = meeting_active(st)
-        if st is None:
-            return "8010 /api/host/status unreachable"
-        if meeting_active(st):
-            return "a meeting is active"
+        blocker = release_host_blocker(st)
+        pf["host_status"] = blocker if blocker and blocker.startswith("8010") else "ok"
+        pf["meeting_active"] = blocker == "a meeting is active"
+        if blocker:
+            return blocker
         dirty = git("status", "--porcelain", "--untracked-files=all").stdout.strip()
         pf["dirty_lines"] = len(dirty.splitlines()) if dirty else 0
         if dirty:
@@ -1164,8 +1181,9 @@ class Agent:
             self.report.data["next"] = reason
             self.report.finish("OK", "no release", reason)
             return
-        if meeting_active(host_status()):
-            self.report.finish("SKIP", "meeting started before release", "retry next tick")
+        blocker = release_safety_blocker()
+        if blocker:
+            self.report.finish("SKIP", f"{blocker} before release", "retry next tick")
             return
         dirty = git("status", "--porcelain", "--untracked-files=all").stdout.strip()
         if dirty:
@@ -1193,8 +1211,9 @@ class Agent:
         if not self.gates.release_verify():
             self.report.finish("FAIL", "release verification failed", "fix gates; no deploy")
             return
-        if meeting_active(host_status()):
-            self.report.finish("SKIP", "meeting active after verification", "retry next window")
+        blocker = release_safety_blocker()
+        if blocker:
+            self.report.finish("SKIP", f"{blocker} after verification", "retry next window")
             return
 
         pre_version = ""

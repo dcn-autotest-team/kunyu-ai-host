@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -84,6 +86,17 @@ class ManagedPathTest(unittest.TestCase):
         self.assertFalse(ra.touches_managed([]))
 
 
+class SystemdReleaseConfigTest(unittest.TestCase):
+    def test_release_service_uses_current_agent_baseline(self):
+        service = (REPO_ROOT / "deploy/systemd/kunyu-release-agent.service").read_text()
+        active = (line for line in service.splitlines() if line.strip().startswith("Environment="))
+        self.assertFalse(
+            any("KUNYU_RELEASE_BASELINE=" in line for line in active),
+            "The tracked systemd unit must inherit the release agent baseline; "
+            "use a site-specific drop-in for intentional overrides.",
+        )
+
+
 class WindowTest(unittest.TestCase):
     def test_parse_hhmm(self):
         self.assertEqual(ra.parse_hhmm("22:00"), 1320)
@@ -114,6 +127,52 @@ class MeetingStateTest(unittest.TestCase):
         self.assertTrue(ra.meeting_active({"data": {"running": True}}))
         self.assertTrue(ra.meeting_active({"data": {"brain": {"state": "discussing"}}}))
         self.assertTrue(ra.meeting_active({"data": {"brain": {"state": "closing"}}}))
+
+
+class ReleaseSafetyRecheckTest(unittest.TestCase):
+    IDLE = {"code": 0, "data": {"running": False, "brain": None}}
+
+    def run_release(self, statuses, hold_after_gates=False):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            report = SimpleNamespace(data={}, finish=Mock())
+            def verify():
+                if hold_after_gates:
+                    (state / "HOLD").touch()
+                return True
+            agent = SimpleNamespace(
+                release_reason=lambda: None, report=report, dry_run=False,
+                integ=SimpleNamespace(out=lambda *args: "fix(av): repair stage"),
+                _last_tag=lambda: "v0.2.0",
+                gates=SimpleNamespace(release_verify=Mock(side_effect=verify)),
+                _deploy=Mock(),
+            )
+            with (patch.object(ra, "STATE_DIR", state),
+                  patch.object(ra, "host_status", side_effect=statuses),
+                  patch.object(ra, "git", return_value=SimpleNamespace(stdout="")),
+                  patch.object(ra, "git_out", return_value="test-head")):
+                ra.Agent.maybe_release(agent)
+            return agent
+
+    def test_unreachable_before_gates_never_reaches_release(self):
+        agent = self.run_release([None, self.IDLE])
+        agent.gates.release_verify.assert_not_called()
+        agent._deploy.assert_not_called()
+
+    def test_unreachable_or_malformed_after_gates_does_not_deploy(self):
+        for status in (None, {"code": 1, "data": {}}, {"code": 0, "data": {}}):
+            with self.subTest(status=status):
+                agent = self.run_release([self.IDLE, status])
+                agent.gates.release_verify.assert_called_once()
+                agent._deploy.assert_not_called()
+
+    def test_hold_added_during_gates_does_not_deploy(self):
+        agent = self.run_release([self.IDLE, self.IDLE], hold_after_gates=True)
+        agent.gates.release_verify.assert_called_once()
+        agent._deploy.assert_not_called()
+
+    def test_verified_idle_still_allows_deploy(self):
+        self.run_release([self.IDLE, self.IDLE])._deploy.assert_called_once()
 
 
 class GateOutcomeTest(unittest.TestCase):
