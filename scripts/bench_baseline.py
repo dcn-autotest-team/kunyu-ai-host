@@ -771,6 +771,23 @@ def ensure_idle() -> dict:
 TS_RE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d+) - .* - (INFO|WARNING|ERROR) - (.*)$")
 
 
+def _server_log_tz():
+    """kunyu-app 用 TZ=Asia/Shanghai 写日志，门禁进程通常跑在 UTC。
+
+    不显式换算会把日志 epoch 当成 UTC，和录屏/feed 的客户端 epoch 差 8 小时
+    （2026-12-08 e2e.opening_audio 报 28801s 就是这个原因）。
+    """
+    name = (os.getenv("KUNYU_LOG_TZ", "Asia/Shanghai") or "Asia/Shanghai").strip()
+    try:
+        from zoneinfo import ZoneInfo
+        return ZoneInfo(name)
+    except Exception:  # tzdata 缺失时退回进程本地时区（旧行为）
+        return None
+
+
+_LOG_TZ = _server_log_tz()
+
+
 def parse_server_log(text: str) -> list[dict]:
     events = []
     for line in text.splitlines():
@@ -778,7 +795,10 @@ def parse_server_log(text: str) -> list[dict]:
         if not m:
             continue
         ts_s, level, msg = m.groups()
-        epoch = datetime.strptime(ts_s, "%Y-%m-%d %H:%M:%S,%f").timestamp()
+        dt = datetime.strptime(ts_s, "%Y-%m-%d %H:%M:%S,%f")
+        if _LOG_TZ is not None:
+            dt = dt.replace(tzinfo=_LOG_TZ)
+        epoch = dt.timestamp()
         ev = {"t": round(epoch, 3), "level": level, "msg": msg}
         mm = re.match(r"OmniTTS first chunk latency: (\d+\.\d+)s", msg)
         if mm:
@@ -1059,11 +1079,9 @@ def run_e2e(reps: int = 1) -> dict:
             "final_to_audio_s": (pcm_audio or {}).get("final_to_audio_s") or stats(
                 [x["final_to_audio_s"] for x in speech if x.get("final_to_audio_s") is not None]),
             "opening": opening_speech,
+            # 没有 PCM 直采时用录屏 RMS 的客户端时钟测量（同一时钟，不混日志时区）。
             "opening_from_feed_s": (pcm_audio or {}).get("opening_from_feed_s", {}).get("first_audio_s")
-                if pcm_audio else (
-                    round(opening_speech["say_to_audio_s"] + (opening_speech["say_epoch"] - float(feed_t0)), 3)
-                    if opening_speech and feed_t0 else None
-                ),
+                if pcm_audio else ((opening or {}).get("first_audio_s") if opening else None),
         },
         "pcm_audio": pcm_audio,
         "server_tts": {

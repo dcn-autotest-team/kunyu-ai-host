@@ -1,19 +1,15 @@
 #!/usr/bin/env python3
-"""E2E-B cache-miss gate on an isolated app with a private fixed-line cache.
+"""E2E-B cache-miss gate (and E2E-A cache-hit mode) on an isolated app.
 
-The standard gate commands in AGENTS §8 assume a hand-built isolated instance
-with the KB-answer clip removed.  This wrapper makes that reproducible:
-
-* copies the current avatar's production cache into a private runtime,
-* deletes the clip whose meta contains the miss text (default
-  ``联调验收定在周三``),
-* starts an isolated app on a free port (production 8010 is untouched),
-* runs ``optimization_gate.py --components e2e --skip-unit`` against it with
-  ``BENCH_API``/``KUNYU_LOG_FILE`` pointed at the isolation,
-* writes ``tests/baseline/gates/<id>.json/.GATE.md``.
+``--mode miss`` (default) reproduces E2E-B: private cache with the KB-answer
+clip removed.  ``--mode hit`` keeps the whole fixed cache and is the isolated
+form of E2E-A, so the gate never drives the production 8010 stage (and never
+disturbs a live show).  Both modes point ``BENCH_API``/``KUNYU_LOG_FILE`` at
+the isolated instance and write ``tests/baseline/gates/<id>.json/.GATE.md``.
 
 Usage:
     venv/bin/python tests/tools/e2e_b_gate.py --id E2E-B-20261208
+    venv/bin/python tests/tools/e2e_b_gate.py --mode hit --id E2E-A-20261208
 """
 from __future__ import annotations
 
@@ -62,6 +58,9 @@ def main() -> int:
     parser.add_argument("--baseline", default="tests/baseline/20261206_m01")
     parser.add_argument("--target-final-audio", type=float, default=3.2)
     parser.add_argument("--target-opening-audio", type=float, default=0.5)
+    # E2E-A（全缓存）复用同一套隔离环境：--mode hit 不删 clip，验证缓存命中。
+    parser.add_argument("--mode", choices=["miss", "hit"], default="miss",
+                        help="miss=E2E-B 删指定 KB clip；hit=E2E-A 保留全缓存")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--keep-runtime", action="store_true")
     args = parser.parse_args()
@@ -81,10 +80,12 @@ def main() -> int:
     runtime = av.setup_runtime(port, avatar)
     cache_dst = runtime / "meeting_host" / "cache" / "clips" / avatar
     shutil.copytree(cache_src, cache_dst, dirs_exist_ok=True)
-    removed = remove_miss_clips(runtime / "meeting_host" / "cache", args.miss_text)
-    print(f"[e2e-b] avatar={avatar} cache={len(list(cache_dst.iterdir()))} clips, "
+    removed = 0
+    if args.mode == "miss":
+        removed = remove_miss_clips(runtime / "meeting_host" / "cache", args.miss_text)
+    print(f"[e2e-{args.mode}] avatar={avatar} cache={len(list(cache_dst.iterdir()))} clips, "
           f"removed {removed} miss clip(s) for {args.miss_text!r}", flush=True)
-    if removed == 0:
+    if args.mode == "miss" and removed == 0:
         print("FAIL: miss clip not found; E2E-B cannot prove a live miss", flush=True)
         shutil.rmtree(runtime, ignore_errors=True)
         return 2

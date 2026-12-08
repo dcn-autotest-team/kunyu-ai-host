@@ -98,12 +98,18 @@ FIXED_CACHE_LOG = os.getenv("HOST_FIXED_CACHE_LOG", "0").strip().lower() in (
 
 # ── audio-first + video async (REMOTE_RENDER_AUDIO_FIRST=0 keeps today) ──────
 try:
-    from avatars.audio_first import AudioFirstSettings, AUDIO_STEP, should_drop_due, frame_due_at
+    from avatars.audio_first import (
+        AudioFirstSettings, AUDIO_STEP, should_drop_due, should_resync_due,
+        frame_due_at,
+    )
 except Exception:  # a broken optional helper must not stop the avatar
     AudioFirstSettings = None
     AUDIO_STEP = 0.020
 
     def should_drop_due(due_at, now, policy, tolerance_sec=0.040):
+        return False
+
+    def should_resync_due(due_at, now, started, max_lag_sec):
         return False
 
     def frame_due_at(t0, start_step, frame_index, now):
@@ -139,6 +145,12 @@ VIDEO_QUEUE_LEAD = max(
 VIDEO_DROP_TOLERANCE = max(
     1.0 / float(RENDER_FPS or 25),
     float(os.getenv("REMOTE_RENDER_VIDEO_DROP_TOLERANCE", "0.08")))
+# delay 策略的“有界追帧”：已经出过画面后，落后音频时钟超过该阈值的帧直接
+# 丢弃，让内容重新锚定到音频，而不是像纯 delay 那样把不同步一直累积下去。
+# 首片/首句不受影响（播放开始前不丢帧），所以不会重演纯 drop 的“整句冻住”。
+# 0 = 关闭（保留旧 delay 语义，供 A/B 对照）。
+VIDEO_RESYNC_LAG_SEC = max(0.0, float(os.getenv(
+    "REMOTE_RENDER_VIDEO_RESYNC_LAG_SEC", "0.25")))
 
 # 推帧节拍按帧率算，不按毫秒写死：30fps 下一帧 33.3ms，20ms 固定等待会让
 # 循环错过 due 时刻，表现为"停一下再跳"。任何空洞不得超过 1.15 帧；超时
@@ -274,6 +286,8 @@ class RemoteMuseAvatar(BaseAvatar):
         self._af_sentence_audio_first = False
         self._af_video_frames = 0
         self._af_dropped_frames = 0
+        self._af_resync_drops = 0
+        self._af_video_started = False
         self._af_start_reserve = 0.0
         self._af_last_video_at = 0.0
         self._af_last_idle_at = 0.0
@@ -463,7 +477,8 @@ class RemoteMuseAvatar(BaseAvatar):
 
     def render_status(self):
         """渲染健康度快照：audio-only 降级标志与最近一次错误，供 runner.status() 上报。"""
-        return {"audio_only": bool(self._audio_only), "error": self._render_error}
+        return {"audio_only": bool(self._audio_only), "error": self._render_error,
+                "video_resync_drops": int(self._af_resync_drops)}
 
     def put_msg_txt(self, msg, datainfo=None):
         """Serve opening/closing from the fixed-line cache, else live TTS.
@@ -570,6 +585,8 @@ class RemoteMuseAvatar(BaseAvatar):
                         self._af_trace_id = meta.get("_trace_id")
                         self._af_turn_id = meta.get("_turn_id")
                         self._af_video_marked = False
+                        self._af_video_started = False
+                        self._af_resync_drops = 0
                     if status != "start" and self._sent_generation != self._active_generation:
                         return
                     self._sent_generation = self._active_generation
@@ -773,6 +790,7 @@ class RemoteMuseAvatar(BaseAvatar):
                         with self._playback_lock:
                             self.output.push_video_frame(frame)
                             self._last_video_frame = frame
+                            self._af_video_started = True
                         self._af_last_idle_at = now
                         self._af_next_push_at = max(now + AF_SLICE_WAIT,
                                                     self._af_next_push_at + VIDEO_STEP_SEC)
@@ -835,6 +853,7 @@ class RemoteMuseAvatar(BaseAvatar):
             self._last_video_frame = img
             self.record_video_data(img)
             self._af_last_video_at = time.perf_counter()
+            self._af_video_started = True
             # 落后就立刻补下一格，正常则严格 +1 帧；绝不突发补多帧。
             self._af_next_push_at = max(
                 self._af_last_video_at + AF_SLICE_WAIT,
@@ -997,11 +1016,17 @@ class RemoteMuseAvatar(BaseAvatar):
                     due = self._af_due_at(start_step, frames_seen)
                     frames_seen += 1
                     self._af_video_frames += 1
-                    if should_drop_due(due, time.perf_counter(),
-                                       AUDIO_FIRST_VIDEO,
+                    now = time.perf_counter()
+                    if should_drop_due(due, now, AUDIO_FIRST_VIDEO,
                                        tolerance_sec=VIDEO_DROP_TOLERANCE):
                         self._af_dropped_frames += 1
                         continue  # too late: never show stale lips
+                    if should_resync_due(due, now, self._af_video_started,
+                                         VIDEO_RESYNC_LAG_SEC):
+                        # delay 策略的有界追帧：画面已经起播后，落后音频超过
+                        # 阈值的帧直接丢，避免“永不丢帧”把声画错位一直累积。
+                        self._af_resync_drops += 1
+                        continue
                     if not self._queue_put(self._video_queue,
                                            (img, generation, due), generation):
                         return False
@@ -1011,6 +1036,12 @@ class RemoteMuseAvatar(BaseAvatar):
                 logger.info("[RemoteM150] video frame drops=%d/%d tolerance=%.3fs",
                             self._af_dropped_frames, self._af_video_frames,
                             VIDEO_DROP_TOLERANCE)
+            if self._af_resync_drops:
+                logger.info(
+                    "[RemoteM150] video resync drops=%d/%d lag>%.0fms "
+                    "(policy=%s; re-anchored to audio clock)",
+                    self._af_resync_drops, self._af_video_frames,
+                    VIDEO_RESYNC_LAG_SEC * 1000.0, AUDIO_FIRST_VIDEO)
             return frames_seen > 0
         except Exception:
             logger.exception("[RemoteM150] audio-first mp4 decode failed")

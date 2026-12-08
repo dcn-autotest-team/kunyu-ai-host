@@ -21,6 +21,7 @@ Usage:
 import os
 import time
 import io
+import math
 import soundfile as sf
 import numpy as np
 import resampy
@@ -82,6 +83,20 @@ except (TypeError, ValueError):
 # 文本上限（字符）：超过则不做整句缓冲（内存/首声等待都不可控），退回流式。
 MAX_INPUT_CHARS = max(1, int(os.getenv("OMNI_TTS_MAX_CHARS", "400") or 400))
 
+# ── 自适应预缓冲（负载/TTS 变慢时不欠载）────────────────────────
+# 固定预缓冲只能覆盖固定长度的空档：线上实测供给率会掉到 0.55–0.98x
+#（拷贝大文件、转码、共享 8002 时更明显），长句尾部必欠载。这里在首块之后
+# 用“首块之后的实测供给率 + 剩余文本量”估算所需 lead：快供给仍按配置的
+# 1.92s 出声（首声不变），慢供给最多多等 6s，换整句不空档。
+ADAPTIVE_PREBUFFER_MAX_SEC = max(0.0, float(
+    os.getenv("OMNI_TTS_ADAPTIVE_PREBUFFER_MAX_SEC", "6") or 6))
+ADAPTIVE_EXPECT_SEC_PER_CHAR = max(0.05, float(
+    os.getenv("OMNI_TTS_EXPECT_SEC_PER_CHAR", "0.30") or 0.30))
+ADAPTIVE_RATE_MIN_SEC = max(0.2, float(
+    os.getenv("OMNI_TTS_ADAPTIVE_RATE_MIN_SEC", "0.6") or 0.6))
+ADAPTIVE_MARGIN_SEC = max(0.0, float(
+    os.getenv("OMNI_TTS_ADAPTIVE_MARGIN_SEC", "0.35") or 0.35))
+
 # ── 单句失控生成保护 ─────────────────────────────────────────────
 # Qwen3-TTS 偶发退化：一句十几字的文本会连续生成数分钟音频。2026-12-08 现场
 # 实测「也有人说他生在四川江油。」(12 字) 返回 321.2s 音频（26.8s/字），
@@ -91,6 +106,46 @@ MAX_INPUT_CHARS = max(1, int(os.getenv("OMNI_TTS_MAX_CHARS", "400") or 400))
 RUNAWAY_FACTOR = float(os.getenv("OMNI_TTS_RUNAWAY_FACTOR", "3") or 3)
 RUNAWAY_FLOOR_SEC = float(os.getenv("OMNI_TTS_RUNAWAY_FLOOR_SEC", "18") or 18)
 RUNAWAY_HARD_SEC = float(os.getenv("OMNI_TTS_RUNAWAY_HARD_SEC", "120") or 120)
+
+# ── 服务端限长（根治失控生成，而不是等它生成完再截断）────────────
+# Qwen3-TTS 是 12Hz codec：12 token ≈ 1s 音频（2026-12-08 实测
+# max_new_tokens=12 → 0.88s、1.21s 返回）。按文本长度下发 max_new_tokens，
+# 让服务端在 token 层直接停；客户端 runaway guard 只作兜底。
+# 0 = 自动；负数 = 不下发（旧行为，供 A/B 对照）。
+TOKENS_PER_AUDIO_SEC = float(os.getenv("OMNI_TTS_TOKENS_PER_SEC", "12") or 12)
+CAP_SEC_PER_CHAR = float(os.getenv("OMNI_TTS_CAP_SEC_PER_CHAR", "0.22") or 0.22)
+CAP_SEC_FACTOR = float(os.getenv("OMNI_TTS_CAP_SEC_FACTOR", "1.8") or 1.8)
+CAP_SEC_MARGIN = float(os.getenv("OMNI_TTS_CAP_SEC_MARGIN", "1.5") or 1.5)
+CAP_SEC_MAX = float(os.getenv("OMNI_TTS_CAP_SEC_MAX", "120") or 120)
+TOKEN_CAP_OVERRIDE = int(os.getenv("OMNI_TTS_MAX_NEW_TOKENS", "0") or 0)
+
+
+def server_token_cap(text: str) -> int:
+    """按文本长度给服务端的 max_new_tokens；0 表示不下发。"""
+    if TOKEN_CAP_OVERRIDE > 0:
+        return TOKEN_CAP_OVERRIDE
+    if TOKEN_CAP_OVERRIDE < 0:
+        return 0
+    chars = max(1, len(text or ""))
+    cap_sec = min(CAP_SEC_MAX, CAP_SEC_MARGIN + CAP_SEC_FACTOR * CAP_SEC_PER_CHAR * chars)
+    return max(24, int(math.ceil(cap_sec * TOKENS_PER_AUDIO_SEC)))
+
+
+def adaptive_prebuffer_target(base_sec: float, rate: float | None,
+                              produced_sec: float, expected_sec: float,
+                              max_sec: float | None = None) -> float:
+    """本句实际需要的预缓冲（秒）。
+
+    ``rate`` 是首块之后的实测供给率（音频秒/墙秒）：>=1 时不需要额外缓冲；
+    低于 1 时按“剩余文本还需多久”补齐缺口，并在 ``max_sec`` 处封顶。
+    """
+    base = max(0.0, float(base_sec or 0.0))
+    if rate is None or not base:
+        return base
+    remaining = max(0.0, float(expected_sec or 0.0) - float(produced_sec or 0.0))
+    need = remaining * max(0.0, 1.0 - rate) + ADAPTIVE_MARGIN_SEC
+    cap = ADAPTIVE_PREBUFFER_MAX_SEC if max_sec is None else max(0.0, max_sec)
+    return min(cap, max(base, need))
 
 
 def max_utterance_sec(text: str) -> float:
@@ -392,11 +447,16 @@ class OmniTTS(BaseTTS):
             body["instructions"] = instructions
         if self.initial_frames > 0:
             body["initial_codec_chunk_frames"] = self.initial_frames
+        # 服务端限长：避免 12Hz codec 退化时生成数分钟音频（曾出现 24 字→321s）。
+        token_cap = server_token_cap(text)
+        if token_cap > 0:
+            body["max_new_tokens"] = token_cap
         # if ref_text:
         #     body["ref_text"] = ref_text
 
         start = time.perf_counter()
-        logger.info(f"OmniTTS POST {url} voice={voice} text={text[:60]}...")
+        logger.info(f"OmniTTS POST {url} voice={voice} text={text[:60]}... "
+                    f"max_new_tokens={token_cap}")
 
         res = None
         try:
@@ -629,6 +689,15 @@ class OmniTTS(BaseTTS):
         effective_voice = str(tts_cfg.get("ref_file") or self.voice or "")
         effective_prebuffer = self._effective_prebuffer(effective_voice)
         prebuffer_samples = int(effective_prebuffer * 16000) if effective_prebuffer > 0 else 0
+        # 自适应预缓冲：target 先等于配置值；首块之后按实测供给率 + 剩余文本量
+        # 抬高（上限 ADAPTIVE_PREBUFFER_MAX_SEC），快供给时完全不变。
+        target_samples = prebuffer_samples
+        expected_sec = min(120.0, ADAPTIVE_EXPECT_SEC_PER_CHAR * max(1, len(text)) + 0.6)
+        produced_sec = 0.0
+        produced_total = 0.0
+        first_block_at: float | None = None
+        first_block_audio = 0.0
+        rate_est: float | None = None
         deadline = t0 + BUFFER_MAX_WAIT if BUFFER_MAX_WAIT > 0 else float("inf")
         prefill_sec = 0.0  # 首帧前已缓冲的音频时长（缓冲代价的可观测值）
         interrupted = False
@@ -648,8 +717,11 @@ class OmniTTS(BaseTTS):
             prefill_sec = buffered_samples / self.sample_rate
             buffered_samples = 0
             logger.info(
-                "OmniTTS buffer flush: audio=%.2fs, waited=%.2fs (%s, prebuffer=%.2fs)",
+                "OmniTTS buffer flush: audio=%.2fs, waited=%.2fs "
+                "(%s, prebuffer=%.2fs, target=%.2fs, supply=%s)",
                 prefill_sec, time.perf_counter() - t0, reason, effective_prebuffer,
+                target_samples / 16000.0,
+                "n/a" if rate_est is None else "%.2fx" % rate_est,
             )
             writer.write(samples)
 
@@ -680,11 +752,26 @@ class OmniTTS(BaseTTS):
                 if buf is not None:
                     buf.append(block)
                     buffered_samples += block.shape[0]
+                    produced_total += block.shape[0] / 16000.0
+                    now = time.perf_counter()
+                    produced_sec = produced_total
+                    if first_block_at is None:
+                        first_block_at = now
+                        first_block_audio = produced_sec
+                    elif (target_samples
+                          and now - first_block_at >= ADAPTIVE_RATE_MIN_SEC
+                          and produced_sec - first_block_audio >= 0.3):
+                        # 用“首块之后”的供给率，避免把首包 TTFB 误算成低速率。
+                        rate_est = ((produced_sec - first_block_audio)
+                                    / (now - first_block_at))
+                        target_sec = adaptive_prebuffer_target(
+                            effective_prebuffer, rate_est, produced_sec, expected_sec)
+                        target_samples = int(target_sec * 16000)
                     # Start the first picture as soon as the first cut is available,
                     # before the prebuffer flush.  The flush can otherwise win the
                     # race and the preview is never called.
                     if prerender is not None:
-                        textevent["_remote_prebuffer_samples"] = prebuffer_samples
+                        textevent["_remote_prebuffer_samples"] = target_samples
                         t_prerender = time.perf_counter()
                         try:
                             done = prerender(buf, buffered_samples, textevent)
@@ -698,7 +785,7 @@ class OmniTTS(BaseTTS):
                                 "check prerender_tts_start is non-blocking", blocked_ms)
                         if done:
                             prerender = None
-                    if prebuffer_samples and buffered_samples >= prebuffer_samples:
+                    if target_samples and buffered_samples >= target_samples:
                         # 攒够预缓冲时长即连续送帧，后续按流式追加。
                         flush_buffer("prebuffer")
                     elif cap_samples and buffered_samples >= cap_samples:

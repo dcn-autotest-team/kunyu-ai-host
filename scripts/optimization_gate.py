@@ -1839,6 +1839,19 @@ def run_tts_roundtrip(media_dir: Path, reps: int = 2) -> dict:
         return {"error": str(exc), "traceback": traceback.format_exc()}
 
 
+def _is_injected_test_error(line: str) -> bool:
+    """故障注入类单测写的 ERROR 日志不算 e2e 服务端错误。
+
+    `tests.test_voice_failover` 会故意用 http://invalid 和伪造的半截流验证兜底；
+    这些日志和 e2e 共用 logs/app.log，若不排除，门禁会把“测试注入的故障”
+    当成生产 ERROR（2026-12-08 07:12 gate 的 e2e.errors=2 即此类）。
+    """
+    text = str(line or "")
+    return ("http://invalid" in text
+            or "sensetime tts stream error: partial stream" in text
+            or "OmniTTS 服务不可达 http://invalid" in text)
+
+
 def _read_e2e_evidence(artifact_dir: Path | None) -> dict | None:
     if artifact_dir is None or not (artifact_dir / "result.json").exists():
         return None
@@ -1859,10 +1872,13 @@ def _read_e2e_evidence(artifact_dir: Path | None) -> dict | None:
     run_log_path = artifact_dir / "run.log"
     if run_log_path.exists():
         run_log = run_log_path.read_text(encoding="utf-8", errors="replace")
-    error_lines = [line for line in server_log.splitlines() if " - ERROR - " in line]
+    error_lines = [line for line in server_log.splitlines()
+                   if " - ERROR - " in line and not _is_injected_test_error(line)]
     events = bench.parse_server_log(server_log) if server_log else []
     error_events = [{"t": e.get("t"), "msg": e.get("msg", "")}
-                    for e in events if e.get("level") == "ERROR"]
+                    for e in events
+                    if e.get("level") == "ERROR"
+                    and not _is_injected_test_error(e.get("msg", ""))]
     runner_stops = [float(e["t"]) for e in events if "runner stopped" in e.get("msg", "")]
     feeder_frames = None
     feeder_t = None

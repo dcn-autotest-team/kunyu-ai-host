@@ -67,6 +67,20 @@ def should_drop_due(due_at: float, now: float, policy: str,
     return due_at < now - tolerance_sec
 
 
+def should_resync_due(due_at: float, now: float, started: bool,
+                      max_lag_sec: float) -> bool:
+    """``delay`` 策略的有界追帧：播放开始后，落后音频时钟太多的帧直接丢弃。
+
+    纯 ``delay`` 永不丢帧，视频内容会一直落后音频，听与看的时间差越拉越大；
+    纯 ``drop`` 又会在首片渲染超出音频起点时把整句丢光。这里只在“已经出过
+    画面”之后、且落后超过 ``max_lag_sec`` 时丢过期帧，让画面重新锚定到音频
+    时钟：代价是一次跳帧，而不是持续的声画不同步。
+    """
+    if not started or max_lag_sec <= 0:
+        return False
+    return due_at < now - max_lag_sec
+
+
 def frame_due_at(t0: float | None, start_step: int, frame_index: int,
                  now: float, fps: int = 25) -> float:
     """Wall-clock time at which video frame ``frame_index`` should be shown.

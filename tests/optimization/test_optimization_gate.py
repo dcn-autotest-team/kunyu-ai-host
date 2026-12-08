@@ -505,5 +505,29 @@ class E2ECacheHitTimingTests(unittest.TestCase):
         self.assertEqual(live["status"], "PASS")
 
 
+class E2EEvidenceClockTests(unittest.TestCase):
+    """e2e 证据的时区与故障注入日志不能污染门禁。"""
+
+    def test_app_log_shanghai_time_is_normalised_to_utc(self):
+        from zoneinfo import ZoneInfo
+        from unittest.mock import patch
+        from scripts import bench_baseline as bench
+        line = ("2026-12-08 15:08:48,069 - utils.logger - INFO - "
+                "[HOST] runner stopped\n")
+        with patch.object(bench, "_LOG_TZ", ZoneInfo("Asia/Shanghai")):
+            events = bench.parse_server_log(line)
+        # 15:08:48 Shanghai == 07:08:48 UTC
+        self.assertAlmostEqual(events[0]["t"], 1796713728.069, places=3)
+
+    def test_fault_injection_errors_are_not_counted(self):
+        self.assertTrue(gate._is_injected_test_error(
+            "2026-12-08 07:11:19,932 - utils.logger - ERROR - "
+            "OmniTTS 服务不可达 http://invalid: offline"))
+        self.assertTrue(gate._is_injected_test_error(
+            "sensetime tts stream error: partial stream"))
+        self.assertFalse(gate._is_injected_test_error(
+            "OmniTTS 服务不可达 http://127.0.0.1:8002"))
+
+
 if __name__ == "__main__":
     unittest.main()

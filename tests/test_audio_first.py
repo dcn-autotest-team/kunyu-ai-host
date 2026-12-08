@@ -5,6 +5,7 @@ import unittest
 
 from avatars.audio_first import (
     AUDIO_STEP, VIDEO_STEP, AudioFirstSettings, frame_due_at, should_drop_due,
+    should_resync_due,
 )
 
 
@@ -60,6 +61,34 @@ class CatchUpTest(unittest.TestCase):
         due0 = frame_due_at(5.0, 10, 0, 5.0, fps=30)
         due1 = frame_due_at(5.0, 10, 1, 5.0, fps=30)
         self.assertAlmostEqual(due1 - due0, 1.0 / 30.0)
+
+
+class ResyncTest(unittest.TestCase):
+    """delay 策略的有界追帧：起播前不丢，起播后只丢明显过期的帧。"""
+
+    def test_no_drop_before_playback_starts(self):
+        # 首片渲染超出音频起点时，帧都“过期”，但此时不能丢，否则整句冻住。
+        self.assertFalse(should_resync_due(0.0, 5.0, started=False,
+                                           max_lag_sec=0.35))
+
+    def test_drop_only_beyond_lag_threshold(self):
+        now = 10.0
+        self.assertFalse(should_resync_due(9.80, now, started=True,
+                                           max_lag_sec=0.35))
+        self.assertFalse(should_resync_due(9.66, now, started=True,
+                                           max_lag_sec=0.35))
+        self.assertTrue(should_resync_due(9.60, now, started=True,
+                                          max_lag_sec=0.35))
+        self.assertTrue(should_resync_due(5.0, now, started=True,
+                                          max_lag_sec=0.35))
+
+    def test_zero_threshold_disables_resync(self):
+        self.assertFalse(should_resync_due(0.0, 10.0, started=True,
+                                           max_lag_sec=0.0))
+
+    def test_future_frames_never_drop(self):
+        self.assertFalse(should_resync_due(10.2, 10.0, started=True,
+                                           max_lag_sec=0.35))
 
 
 if __name__ == "__main__":

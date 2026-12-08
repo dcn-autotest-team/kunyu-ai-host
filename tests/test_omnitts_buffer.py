@@ -400,5 +400,29 @@ class CodecChunkFramesTest(unittest.TestCase):
         self.assertNotIn("initial_codec_chunk_frames", body)
 
 
+class ServerTokenCapBodyTest(unittest.TestCase):
+    """限长必须在请求体里下发（服务端 token 层直接停）。"""
+
+    def _post_body(self):
+        tts, parent, calls = _make()
+        res = TimedResponse([_pcm(_ramp(8000))])
+        with patch("tts.omnitts.requests.post", return_value=res) as post:
+            tts.txt_to_audio(("配置句。", {}))
+        return post.call_args.kwargs["json"]
+
+    def test_body_contains_max_new_tokens(self):
+        body = self._post_body()
+        cap = body.get("max_new_tokens")
+        self.assertIsInstance(cap, int)
+        self.assertGreaterEqual(cap, 24)
+        self.assertEqual(cap, omnitts.server_token_cap("配置句。"))
+
+    def test_body_omits_cap_when_disabled(self):
+        # OMNI_TTS_MAX_NEW_TOKENS=-1 时退回旧行为（A/B 对照）。
+        with patch.object(omnitts, "TOKEN_CAP_OVERRIDE", -1):
+            body = self._post_body()
+        self.assertNotIn("max_new_tokens", body)
+
+
 if __name__ == "__main__":
     unittest.main()
