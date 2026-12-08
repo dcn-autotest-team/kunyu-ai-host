@@ -2107,10 +2107,30 @@ function renderStageOverlay(data) {
 
 function showError(msg) { alert(msg); }
 
-// ── 画面打开状态机：idle → opening → live / error ─────────────
+// ── 画面打开状态机：idle → opening → live / delayed / error（delayed 可等到迟来的首帧） ─────────────
 let stagePhase = 'idle';
-let openingStartedAt = 0, openingTicker = null, openingHideTimer = null, openingSilent = false;
+let openingStartedAt = 0, openingTicker = null, openingHideTimer = null;
 let frameGen = 0;
+let mediaAnswerAt = null, videoTrackSeen = false;
+let cancelFrameWatch = null, autoStartAfterFrame = null;
+const FIRST_FRAME_WAIT_MS = 25000;  // 超时只提示重试，不关会、不重拨；迟来的首帧仍可恢复
+
+function awaitingPicture() { return stagePhase === 'opening' || stagePhase === 'delayed'; }
+
+function clearFrameWatch() {
+    if (cancelFrameWatch) cancelFrameWatch();
+    cancelFrameWatch = null;
+}
+
+function showOpeningStep(text) {
+    if (stagePhase === 'opening') setStatusCopy(null, text);
+}
+
+function showDelayedPicture() {
+    setStatusCopy('尚未收到画面首帧', videoTrackSeen
+        ? '视频轨道已接入，但浏览器还没有解码出画面。可继续等待或重新打开。'
+        : '服务已应答，但浏览器还没有收到视频轨道。可继续等待或重新打开。');
+}
 
 function setStatusCopy(title, sub) {
     const titleEl = document.getElementById('videoStatusTitle');
@@ -2126,13 +2146,14 @@ function updateSessionBadge() {
     let text = '画面未打开', on = false, busy = false;
     if (stagePhase === 'live') { text = '画面已打开'; on = true; }
     else if (stagePhase === 'opening') { text = '正在打开画面'; busy = true; }
+    else if (stagePhase === 'delayed') { text = '未收到画面首帧'; }
     else if (stagePhase === 'error') { text = '画面没有打开'; }
     else if (liveMeeting) { text = '会议进行中 · 画面断开'; }
     if (badgeText) badgeText.textContent = text;
     if (badge) badge.classList.toggle('is-on', on || busy);
     if (badgeDot) badgeDot.className = 'kt-dot ' + (on ? 'is-on' : busy ? 'is-busy' : 'is-off');
     const stageText = document.getElementById('stageLiveText');
-    if (stageText) stageText.textContent = stagePhase !== 'live' ? (stagePhase === 'opening' ? '正在打开' : '未打开')
+    if (stageText) stageText.textContent = stagePhase !== 'live' ? (stagePhase === 'delayed' ? '等待首帧' : stagePhase === 'opening' ? '正在打开' : '未打开')
         : statusUnavailable ? '会议状态待确认' : !liveMeeting ? '画面已打开'
         : pendingRebind ? '正在接回会议' : spectatorTab ? '本页未接管' : 'AI 主持中';
     const stageDot = document.getElementById('stageDot');
@@ -2173,16 +2194,17 @@ function tickOpening() {
         return;
     }
     const s = Math.floor((performance.now() - openingStartedAt) / 1000);
-    const sub = document.getElementById('videoStatusSub');
-    if (sub && !openingSilent) {
-        if (s >= 20) sub.textContent = '服务响应较慢，仍在努力打开…';
-        else if (s >= 10) sub.textContent = '首次打开需要加载形象，马上就好…';
-        else if (s >= 3) sub.textContent = '正在加载数字人形象…';
-        else sub.textContent = '正在连接画面…';
+    if (mediaAnswerAt !== null && performance.now() - mediaAnswerAt >= FIRST_FRAME_WAIT_MS) {
+        // 信令已成功但画面仍未解码。保留原连接，人工重试或迟到的首帧都可恢复。
+        clearInterval(openingTicker); openingTicker = null;
+        stagePhase = 'delayed';
+        showDelayedPicture();
+        updateButtons();
+        updateSessionBadge();
     }
     const wait = document.getElementById('videoStatusWait');
     if (wait) {
-        if (s >= 5) { wait.textContent = '已等待 ' + s + ' 秒'; wait.classList.add('is-on'); }
+        if (s >= 5 && stagePhase !== 'delayed') { wait.textContent = '已等待 ' + s + ' 秒'; wait.classList.add('is-on'); }
         else wait.classList.remove('is-on');
     }
     const retry = document.getElementById('videoStatusRetry');
@@ -2190,7 +2212,11 @@ function tickOpening() {
 }
 
 function beginOpening(silent) {
-    openingSilent = !!silent;
+    clearFrameWatch();
+    clearTimeout(openingHideTimer);
+    autoStartAfterFrame = null;
+    mediaAnswerAt = null;
+    videoTrackSeen = false;
     stagePhase = 'opening';
     const stage = document.getElementById('stage');
     stage.classList.remove('is-live', 'is-error');
@@ -2211,11 +2237,14 @@ function beginOpening(silent) {
     openingTicker = setInterval(tickOpening, 500);
     tickOpening();
     setConnectLoading(true);
+    updateButtons();
     updateSessionBadge();
 }
 
 function markStageLive() {
-    if (stagePhase !== 'opening') return;
+    if (!awaitingPicture()) return;
+    clearFrameWatch();
+    console.info('[host] first video frame after %dms', Math.round(performance.now() - openingStartedAt));
     stagePhase = 'live';
     clearInterval(openingTicker); openingTicker = null;
     const stage = document.getElementById('stage');
@@ -2228,10 +2257,16 @@ function markStageLive() {
     const video = document.getElementById('video');
     if (video) { const p = video.play(); if (p && p.catch) p.catch(() => {}); }
     setConnectLoading(false);
+    updateButtons();
     updateSessionBadge();
+    const start = autoStartAfterFrame; autoStartAfterFrame = null;
+    if (start) start();
 }
 
 function failOpening(message, silent) {
+    clearFrameWatch();
+    clearTimeout(openingHideTimer);
+    autoStartAfterFrame = null;
     stagePhase = 'error';
     clearInterval(openingTicker); openingTicker = null;
     const stage = document.getElementById('stage');
@@ -2260,6 +2295,8 @@ function mediaNetworkHint(message) {
 }
 
 function resetStageIdle() {
+    clearFrameWatch();
+    autoStartAfterFrame = null;
     stagePhase = 'idle';
     clearInterval(openingTicker); openingTicker = null;
     clearTimeout(openingHideTimer);
@@ -2283,32 +2320,23 @@ function retryOpen() {
 
 // 首帧真正解码后才把画面亮出来，避免「先黑屏、再突然出现」
 function watchFirstVideoFrame(video, gen) {
-    let done = false;
-    const fire = () => {
-        if (done || gen !== frameGen) return;
-        done = true;
-        markStageLive();
+    clearFrameWatch();
+    if (!awaitingPicture()) return;
+    const stream = video.srcObject;
+    let active = true, frameId = null;
+    const cleanup = () => {
+        active = false;
+        for (const name of ['loadeddata', 'playing', 'timeupdate']) video.removeEventListener(name, check);
+        if (frameId !== null && typeof video.cancelVideoFrameCallback === 'function')
+            video.cancelVideoFrameCallback(frameId);
     };
-    if (typeof video.requestVideoFrameCallback === 'function') {
-        video.requestVideoFrameCallback(() => {
-            if (gen === frameGen) fire();
-        });
-        // 兜底：个别浏览器不打首帧回调时，至少等 playing + 有画面尺寸
-        const fallback = () => {
-            if (gen !== frameGen || done) return;
-            if (video.readyState >= 2 && video.videoWidth > 0) fire();
-        };
-        video.addEventListener('loadeddata', fallback);
-        video.addEventListener('playing', fallback);
-    } else {
-        const onReady = () => {
-            if (gen !== frameGen || done) return;
-            if (video.videoWidth > 0) fire();
-        };
-        video.addEventListener('loadeddata', onReady);
-        video.addEventListener('playing', onReady);
-        video.addEventListener('timeupdate', onReady);
-    }
+    const check = () => {
+        if (active && gen === frameGen && stream && video.srcObject === stream
+                && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) markStageLive();
+    };
+    cancelFrameWatch = cleanup;
+    for (const name of ['loadeddata', 'playing', 'timeupdate']) video.addEventListener(name, check);
+    if (typeof video.requestVideoFrameCallback === 'function') frameId = video.requestVideoFrameCallback(check);
 }
 
 // LAN / localhost does not need STUN: host candidates are enough. A public
@@ -2371,16 +2399,19 @@ async function connect(silent) {
         myPc.addTransceiver('audio', { direction: 'recvonly' });
         attachCaptionChannel(myPc);
         myPc.addEventListener('track', evt => {
-            if (myPc !== pc) return;
+            if (myPc !== pc || gen !== frameGen) return;
             if (evt.track.kind === 'video') {
                 const video = document.getElementById('video');
-                video.srcObject = evt.streams[0];
+                videoTrackSeen = true;
+                if (stagePhase === 'delayed') showDelayedPicture();
+                else showOpeningStep('视频轨道已接入，正在等待首帧…');
+                video.srcObject = evt.streams[0] || new MediaStream([evt.track]);
                 const p = video.play(); if (p && p.catch) p.catch(() => {});
                 console.info('[host] video track after %dms', Math.round(performance.now() - t0));
                 watchFirstVideoFrame(video, gen);
             } else {
                 const audio = document.getElementById('audio');
-                audio.srcObject = evt.streams[0];
+                audio.srcObject = evt.streams[0] || new MediaStream([evt.track]);
                 applyViewerAudio();
                 audio.volume = 1.0;
                 audio.play().then(() => { document.getElementById('btnAudio').style.display = 'none'; })
@@ -2414,6 +2445,8 @@ async function connect(silent) {
         });
         const offer = await myPc.createOffer();
         await myPc.setLocalDescription(offer);
+        if (gen !== frameGen || myPc !== pc) return;
+        showOpeningStep('正在收集媒体连接信息…');
         const gatherCap = iceGatherMaxMs();
         await new Promise(resolve => {
             if (myPc.iceGatheringState === 'complete') {
@@ -2454,6 +2487,7 @@ async function connect(silent) {
         if (tabViewerId) offerBody.viewer_id = tabViewerId;
         const resumeSid = storedStageSession();
         if (resumeSid) offerBody.resume = resumeSid;
+        showOpeningStep('正在等待数字人服务应答…');
         const resp = await fetch('/offer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(offerBody), signal: abort.signal });
         const answer = await resp.json();
         if (answer.code && answer.code !== 0) throw new Error(answer.msg || 'offer failed');
@@ -2461,7 +2495,9 @@ async function connect(silent) {
         if (gen !== frameGen || myPc !== pc || myPc.signalingState !== 'have-local-offer') return;
         console.info('[host] offer answered after %dms', Math.round(performance.now() - t0));
         await myPc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: answer.sdp }));
-        if (gen !== frameGen) return;   // 用户中途点了关闭，别把已关闭的会话又登记回来
+        if (gen !== frameGen || myPc !== pc) return;   // 已关闭的会话不能被重新登记
+        mediaAnswerAt = performance.now();
+        if (!videoTrackSeen) showOpeningStep('服务已应答，正在等待视频轨道…');
         setSession(answer.sessionid);
         showAppliedVoice(answer);
         viewerInstance = (answer.viewer_instance !== undefined) ? answer.viewer_instance : null;
@@ -5246,6 +5282,8 @@ function updateButtons() {
     // 外挂模式仍允许「仅播放」；capture=none 时按原有流程显示。
     const appActive = APP_CAPTURE_MODE && (!lastStatusData || lastStatusData.capture !== 'none');
     const showLiveActions = liveMeeting || stopping;
+    // 收音恢复、停止等会中动作不依赖画面；会前开启必须等本次首帧。
+    const canStartMeeting = !!sessionid && !awaitingPicture();
     // 会前只留「开始听会」；会中只留「打断/结束」，不再摆一排灰按钮
     btnInterrupt.style.display = showLiveActions ? '' : 'none';
     btnInterrupt.disabled = false;
@@ -5273,7 +5311,7 @@ function updateButtons() {
         }
     } else {
         btnStart.style.display = '';
-        btnStart.disabled = !sessionid;
+        btnStart.disabled = !canStartMeeting;
         btnStart.innerHTML = icon('i-broadcast') + '开始听会';
     }
     // 视频卡头里的快捷主按钮跟随下方主按钮的状态，保证 720/960 高度下
@@ -5287,7 +5325,7 @@ function updateButtons() {
     const btnPlaybackOnly = document.getElementById('btnPlaybackOnly');
     if (btnPlaybackOnly) {
         btnPlaybackOnly.style.display = (!liveMeeting && !starting) ? '' : 'none';
-        btnPlaybackOnly.disabled = !sessionid || starting;
+        btnPlaybackOnly.disabled = !canStartMeeting || starting;
     }
     if (!liveMeeting) spectatorTab = false;
     const startHint = document.getElementById('startHint');
@@ -5323,6 +5361,8 @@ function updateButtons() {
         const appFrames = Number((lastStatusData || {}).source_frames || 0);
         if (statusUnavailable) {
             startHint.textContent = '会议状态暂时无法确认。';
+        } else if (!liveMeeting && awaitingPicture()) {
+            startHint.textContent = stagePhase === 'delayed' ? '尚未收到画面，可继续等待或点「重新打开」。' : '正在打开画面，首帧出现后可开始听会。';
         } else if (!sessionid && !liveMeeting) {
             startHint.textContent = '先点「打开画面」，再回来点「开始听会」。';
         } else if (!liveMeeting) {
@@ -5350,7 +5390,7 @@ function setVideoEmpty(title, sub) {
     const s = empty.querySelector('.kt-empty-sub');
     if (t && title) t.textContent = title;
     if (s && sub) s.textContent = sub;
-    if (stagePhase === 'opening' || stagePhase === 'live') return;
+    if (awaitingPicture() || stagePhase === 'live') return;
     empty.style.display = 'flex';
 }
 
@@ -5419,7 +5459,8 @@ try {
     const savedManual = localStorage.getItem(LS_KB_MANUAL);
     if (savedManual) document.getElementById('kbManual').value = savedManual;
 } catch (e) {}
-if (!referenceMode) { refreshStatus(); refreshKb(); }
+const initialHostStatus = referenceMode ? null : refreshStatus();
+if (!referenceMode) refreshKb();
 if (ONE_CLICK_MODE && APP_CAPTURE_MODE && !referenceMode) {
     const hint = document.getElementById('startHint');
     if (hint) hint.textContent = AUTO_START_MODE
@@ -5428,9 +5469,12 @@ if (ONE_CLICK_MODE && APP_CAPTURE_MODE && !referenceMode) {
 
     function maybeAutoStartMeeting() {
         if (!AUTO_START_MODE) return;
+        if (awaitingPicture()) { autoStartAfterFrame = maybeAutoStartMeeting; return; }
+        if (stagePhase !== 'live') return;
+        const gen = frameGen;
         let tries = 0;
         const tick = function () {
-            if (liveMeeting || starting || !sessionid) return;
+            if (gen !== frameGen || stagePhase !== 'live' || liveMeeting || starting || !sessionid) return;
             if (statusUnavailable) {  // Do not autostart another meeting during a status outage.
                 if (++tries < 50) setTimeout(tick, 100);
                 return;
@@ -5447,14 +5491,23 @@ if (ONE_CLICK_MODE && APP_CAPTURE_MODE && !referenceMode) {
     }
 
     // 自动打开画面；带自动播放开关的演示浏览器会连会议也一起拉起。
-    setTimeout(function () {
+    let oneClickAttempted = false;
+    function openOneClick() {
+        if (oneClickAttempted) return;
+        oneClickAttempted = true;
         if (!sessionid && !connecting && !liveMeeting && !pc) {
             const opening = connect(true);
-            if (opening && opening.then) opening.then(maybeAutoStartMeeting);
+            const gen = frameGen;
+            if (opening && opening.then) opening.then(() => { if (gen === frameGen) maybeAutoStartMeeting(); });
         } else {
             maybeAutoStartMeeting();
         }
-    }, 900);
+    }
+    // 已取得会议状态时不再空等；状态慢/不可用时仍按原 900ms 兜底，绝不并发重拨。
+    const fallback = setTimeout(openOneClick, 900);
+    initialHostStatus.then(() => {
+        if (!statusUnavailable) { clearTimeout(fallback); openOneClick(); }
+    });
 }
 if (EVENT_PACK_ID) {
     loadEventPack().catch(e => {
