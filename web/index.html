@@ -111,12 +111,7 @@
             max-width: var(--stage-max); margin: 0 auto;
             padding: 22px var(--stage-pad) 0;
         }
-        .stage-hero {
-            display: flex; align-items: flex-end; justify-content: space-between;
-            gap: 20px; margin-bottom: 16px;
-        }
-        .stage-hero-copy { min-width: 0; }
-        .stage-hero-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .stage-hero { margin-bottom: 16px; }
         .eyebrow {
             display: inline-flex; align-items: center; gap: 8px;
             margin: 0 0 6px;
@@ -130,11 +125,6 @@
             font-size: clamp(22px, 2vw, 26px);
             line-height: 1.25; font-weight: 700; letter-spacing: -.02em;
         }
-        .lead {
-            margin: 0; max-width: 720px;
-            font-size: 13px; line-height: 1.6;
-        }
-        .stage-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 
         /* ── 通用按钮：尺寸 + 共享配色 ───────────────────────── */
         .stage-btn {
@@ -347,7 +337,6 @@
         }
         .empty-title { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.4; color: var(--mon-text); }
         .empty-text { margin: 0; max-width: 420px; font-size: 13px; line-height: 1.6; color: var(--mon-muted); }
-        .empty-sub { margin: 2px 0 0; font-size: 12px; line-height: 1.5; color: var(--mon-dim); }
 
         /* ── 连接中 / 首帧等待 ───────────────────────────────── */
         .kt-video-status {
@@ -581,7 +570,25 @@
         .picker-option[aria-selected="true"] .picker-option-check { opacity: 1; }
 
         .stage-divider { width: 1px; height: 20px; background: var(--kt-border); margin: 0 2px; }
-        .stage-spacer { flex: 1 1 auto; }
+        /* Keep the inline hint's space: Tab and hover must not move the control
+           or cover captions, even when the player toolbar wraps. */
+        .stage-actions {
+            margin-inline-start: auto; display: inline-flex;
+            align-items: center; gap: 6px;
+        }
+        .stage-actions .stage-fullscreen {
+            width: 44px; height: 44px; flex: none; padding: 0;
+        }
+        .stage-actions .stage-fullscreen:focus-visible {
+            outline: 2px solid var(--kt-red-ink); outline-offset: 2px;
+        }
+        .stage-action-hint {
+            order: -1; visibility: hidden; font-size: 12px; color: var(--kt-text-2);
+        }
+        .stage-fullscreen:focus-visible + .stage-action-hint { visibility: visible; }
+        @media (hover: hover) {
+            .stage-fullscreen:hover + .stage-action-hint { visibility: visible; }
+        }
         .console-rec::before {
             content: ''; width: 7px; height: 7px; border-radius: 50%;
             background: var(--kt-text-4); transition: background .15s ease;
@@ -937,8 +944,6 @@
             .brand-product { display: none; }
         }
         @media (max-width: 900px) {
-            .stage-hero { flex-direction: column; align-items: flex-start; gap: 12px; }
-            .stage-actions { justify-content: flex-start; }
             .header-inner { flex-wrap: wrap; gap: 10px 14px; }
             .header-status { margin-left: auto; }
         }
@@ -958,13 +963,12 @@
             .theme-picker { width: 100%; max-width: none; }
             .picker-trigger { max-width: none; }
             .stage-controls .stage-btn:not(.primary):not(.icon-only) { height: 34px; padding: 0 10px; }
-            .stage-divider, .stage-spacer { display: none; }
+            .stage-divider { display: none; }
             .advanced-panel { margin: 0 13px; }
             .console-hint { padding: 0 13px 10px; }
             .footer { flex-direction: column; }
             .sid { display: none; }
             .empty-title { font-size: 16px; }
-            .empty-sub { display: none; }
             .stage-empty-art { width: 200px; }
             .kt-video-frame { min-height: 180px; }
         }
@@ -1138,19 +1142,8 @@
 
 <main class="page">
     <section class="stage-hero fade-up">
-        <div class="stage-hero-copy">
-            <div class="eyebrow">12/28 启动会 · 舞台投屏</div>
-            <div class="stage-hero-line">
-                <h1>鲲语 · AI 会议主持</h1>
-            </div>
-            <p class="lead">画面、字幕与现场声音；形象、音色与播报控场交给远程编导台。</p>
-        </div>
-        <div class="stage-actions">
-            <button class="stage-btn btn-outline-custom" onclick="enterBigScreen()">
-                <svg class="icon" aria-hidden="true"><use href="#i-maximize"/></svg>
-                大屏模式
-            </button>
-        </div>
+        <div class="eyebrow">12/28 启动会 · 舞台投屏</div>
+        <h1>鲲语 · AI 会议主持</h1>
     </section>
 
     <section class="stage-layout">
@@ -1199,7 +1192,6 @@
                         </svg>
                         <div class="empty-title">准备开演</div>
                         <p class="empty-text" id="videoEmptyText">点下方「开始连接」唤醒数字人主持</p>
-                        <p class="empty-sub">播报与控场请用远程编导台</p>
                     </div>
 
                     <div class="kt-video-status" id="videoStatus" role="status" aria-live="polite">
@@ -1269,7 +1261,12 @@
                     <svg class="icon" aria-hidden="true"><use href="#i-volume"/></svg>
                     开启声音
                 </button>
-                <span class="stage-spacer"></span>
+                <span class="stage-actions">
+                    <button type="button" class="stage-btn btn-outline-custom icon-only stage-fullscreen" aria-label="大屏模式" onclick="enterBigScreen()">
+                        <svg class="icon" aria-hidden="true"><use href="#i-maximize"/></svg>
+                    </button>
+                    <span class="stage-action-hint" aria-hidden="true">大屏模式</span>
+                </span>
 
                 <div class="caption-settings" id="captionSettings" role="dialog" aria-label="字幕显示设置" hidden>
                     <h3>字幕显示</h3>
@@ -1292,7 +1289,7 @@
                     <p class="cs-note">只影响本机画面字幕；大屏投屏与录屏保持默认样式。</p>
                 </div>
             </div>
-            <p class="console-hint" id="audioHint">本页只负责画面与现场声音。播报、控场请用「远程编导台」；听不到声音时点「开启声音」。</p>
+            <p class="console-hint" id="audioHint"></p>
             <audio id="audio"></audio>
             <div id="offerError" class="error-box" style="display:none;"></div>
         </article>
@@ -1300,7 +1297,6 @@
 
     <footer class="footer fade-up delay-2">
         <span>神州鲲泰 · 智算神州 鲲泰领航</span>
-        <span>舞台页只负责画面与现场声音 · 形象音色与播报控场在远程编导台</span>
     </footer>
 </main>
 

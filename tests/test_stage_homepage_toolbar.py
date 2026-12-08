@@ -1,0 +1,131 @@
+"""Stage entry: a quiet standby page, with a discoverable fullscreen control.
+
+Run with python -m unittest discover -s tests -p test_stage_homepage_toolbar.py.
+The browser fixture reads only local web/ assets and does not create a show.
+"""
+import os
+from html.parser import HTMLParser
+from pathlib import Path
+import unittest
+from urllib.parse import urlsplit
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    sync_playwright = None
+
+WEB = Path(__file__).resolve().parents[1] / "web"
+
+
+class _Buttons(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.buttons = []
+        self.current = None
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if tag == "button":
+            self.current = (attributes, [], [])
+            self.buttons.append(self.current)
+        elif self.current:
+            self.current[1].append((tag, attributes))
+
+    def handle_data(self, data):
+        if self.current:
+            self.current[2].append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "button":
+            self.current = None
+
+
+class StageEntryMarkup(unittest.TestCase):
+    def test_fullscreen_is_one_named_native_icon_button(self):
+        buttons = _Buttons()
+        buttons.feed((WEB / "index.html").read_text(encoding="utf-8"))
+        matches = [b for b in buttons.buttons if b[0].get("onclick") == "enterBigScreen()"]
+        self.assertEqual(len(matches), 1)
+        attrs, children, words = matches[0]
+        self.assertEqual(attrs.get("aria-label"), "大屏模式")
+        self.assertEqual(attrs.get("type"), "button")
+        self.assertFalse("".join(words).strip(), "Only the icon belongs inside the button")
+        self.assertTrue(any(tag == "svg" and a.get("aria-hidden") == "true" for tag, a in children))
+        self.assertTrue(any(tag == "use" and a.get("href") == "#i-maximize" for tag, a in children))
+
+
+@unittest.skipIf(sync_playwright is None, "Playwright is required")
+class StageEntryBrowser(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        pw = sync_playwright().start()
+        cls.addClassCleanup(pw.stop)
+        opts = {"executable_path": os.environ["KUNYU_TEST_CHROMIUM"]} if os.getenv("KUNYU_TEST_CHROMIUM") else {}
+        cls.browser = pw.chromium.launch(**opts)
+        cls.addClassCleanup(cls.browser.close)
+
+    def setUp(self):
+        self.page = self.browser.new_page(reduced_motion="reduce")
+        self.addCleanup(self.page.close)
+        self.page.set_default_timeout(3500)
+
+        def serve(route):
+            url = urlsplit(route.request.url)
+            if url.hostname != "stage.test":
+                return route.abort()
+            path = (WEB / url.path.lstrip("/")).resolve()
+            if path.is_relative_to(WEB) and path.is_file():
+                return route.fulfill(path=str(path))
+            return route.fulfill(status=204, body="")
+
+        self.page.route("**/*", serve)
+        self.page.add_init_script("window.WebSocket=class extends EventTarget { close(){} send(){} };")
+
+    def test_hint_does_not_move_any_controls_or_cover_the_picture(self):
+        p = self.page
+        for width in (320, 390, 1280, 1920):
+            with self.subTest(width=width):
+                p.set_viewport_size({"width": width, "height": 900})
+                p.goto("http://stage.test/index.html?show_control=0")
+                btn = p.get_by_role("button", name="大屏模式", exact=True)
+                hint = p.locator(".stage-action-hint")
+                self.assertTrue(p.get_by_role("button", name="开始连接", exact=True).is_visible())
+                self.assertTrue(p.locator("#statusBadge").is_visible())
+                self.assertTrue(p.locator(".stage-controls").get_by_role("button", name="大屏模式", exact=True).is_visible())
+                p.mouse.move(0, 0)
+                self.assertTrue(hint.is_hidden())
+                before = btn.bounding_box()
+                self.assertGreaterEqual(min(before["width"], before["height"]), 44)
+                self.assertGreaterEqual(before["x"], 0)
+                self.assertLessEqual(before["x"] + before["width"], width)
+                self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth"), width)
+                btn.hover()
+                self.assertTrue(hint.is_visible())
+                self.assertEqual(before, btn.bounding_box())
+                self.assertGreaterEqual(hint.bounding_box()["y"], p.locator("#videoFrame").bounding_box()["y"] + p.locator("#videoFrame").bounding_box()["height"] - 1)
+                p.mouse.move(0, 0)
+                # From subtitle settings, disabled download and hidden audio are
+                # skipped on standby; Tab must reach fullscreen using the real order.
+                p.locator("#btnCaptionSettings").focus()
+                p.keyboard.press("Tab")
+                self.assertTrue(btn.evaluate("b => b === document.activeElement"))
+                self.assertTrue(hint.is_visible())
+                self.assertEqual(before, btn.bounding_box())
+
+    def test_keyboard_activation_and_escape_work_without_native_fullscreen(self):
+        p = self.page
+        p.add_init_script("Element.prototype.requestFullscreen = () => Promise.reject(new Error('not available'));")
+        p.goto("http://stage.test/index.html?show_control=0")
+        btn = p.get_by_role("button", name="大屏模式", exact=True)
+        for key in ("Enter", "Space"):
+            with self.subTest(key=key):
+                btn.focus()
+                p.keyboard.press(key)
+                self.assertTrue(p.locator("#bigscreen").is_visible())
+                self.assertTrue(p.get_by_role("button", name="退出大屏 · Esc").is_visible())
+                p.keyboard.press("Escape")
+                self.assertTrue(p.locator("#bigscreen").is_hidden())
+
+
+if __name__ == "__main__":
+    unittest.main()
