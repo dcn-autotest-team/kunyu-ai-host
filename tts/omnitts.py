@@ -89,13 +89,19 @@ MAX_INPUT_CHARS = max(1, int(os.getenv("OMNI_TTS_MAX_CHARS", "400") or 400))
 # 用“首块之后的实测供给率 + 剩余文本量”估算所需 lead：快供给仍按配置的
 # 1.92s 出声（首声不变），慢供给最多多等 6s，换整句不空档。
 ADAPTIVE_PREBUFFER_MAX_SEC = max(0.0, float(
-    os.getenv("OMNI_TTS_ADAPTIVE_PREBUFFER_MAX_SEC", "6") or 6))
+    os.getenv("OMNI_TTS_ADAPTIVE_PREBUFFER_MAX_SEC", "8") or 8))
 ADAPTIVE_EXPECT_SEC_PER_CHAR = max(0.05, float(
     os.getenv("OMNI_TTS_EXPECT_SEC_PER_CHAR", "0.30") or 0.30))
 ADAPTIVE_RATE_MIN_SEC = max(0.2, float(
     os.getenv("OMNI_TTS_ADAPTIVE_RATE_MIN_SEC", "0.6") or 0.6))
 ADAPTIVE_MARGIN_SEC = max(0.0, float(
     os.getenv("OMNI_TTS_ADAPTIVE_MARGIN_SEC", "0.35") or 0.35))
+# 首块后的供给率会被首包 TTFB/负载低谷高估：0.59x 实测后来掉到 0.45x，
+# 4.11s 的目标仍然欠载。低于 0.9x 时按“实测率 - 0.15”保守估算缺口。
+ADAPTIVE_RATE_SAFETY = max(0.0, float(
+    os.getenv("OMNI_TTS_ADAPTIVE_RATE_SAFETY", "0.15") or 0.15))
+ADAPTIVE_SLOW_RATE = max(0.0, float(
+    os.getenv("OMNI_TTS_ADAPTIVE_SLOW_RATE", "0.9") or 0.9))
 # 渲染前瞻：远端 /render 每片要 ~0.75 倍音频时长，视频帧必须比音频早一片
 # 渲染完，否则口型会稳定落后音频（2026-12-08 实测 content lag ~600ms）。
 # 在基础预缓冲之上再加这段 lead；0 = 关（旧行为）。
@@ -148,7 +154,10 @@ def adaptive_prebuffer_target(base_sec: float, rate: float | None,
     if rate is None or not base:
         return base
     remaining = max(0.0, float(expected_sec or 0.0) - float(produced_sec or 0.0))
-    need = remaining * max(0.0, 1.0 - rate) + ADAPTIVE_MARGIN_SEC
+    effective_rate = rate
+    if rate < ADAPTIVE_SLOW_RATE:
+        effective_rate = max(0.0, rate - ADAPTIVE_RATE_SAFETY)
+    need = remaining * max(0.0, 1.0 - effective_rate) + ADAPTIVE_MARGIN_SEC
     cap = ADAPTIVE_PREBUFFER_MAX_SEC if max_sec is None else max(0.0, max_sec)
     return min(cap, max(base, need))
 

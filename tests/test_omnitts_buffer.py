@@ -433,5 +433,22 @@ class ServerTokenCapBodyTest(unittest.TestCase):
         self.assertNotIn("max_new_tokens", body)
 
 
+class AdaptivePrebufferTest(unittest.TestCase):
+    """慢供给时 target 要覆盖实测缺口，而不是被首块高估的速率骗过。"""
+
+    def test_fast_supply_keeps_base(self):
+        self.assertAlmostEqual(
+            omnitts.adaptive_prebuffer_target(2.72, 1.2, 4.0, 20.0), 2.72)
+
+    def test_slow_supply_reserves_measured_deficit(self):
+        # 0.59x 时实际可能掉到 0.45x；13.5s 句子的剩余 7.6s 需要约 4.2s。
+        target = omnitts.adaptive_prebuffer_target(2.72, 0.59, 5.92, 13.5)
+        self.assertGreaterEqual(target, 4.5)
+
+    def test_cap_bounds_first_sound(self):
+        target = omnitts.adaptive_prebuffer_target(2.72, 0.4, 2.0, 60.0)
+        self.assertAlmostEqual(target, omnitts.ADAPTIVE_PREBUFFER_MAX_SEC)
+
+
 if __name__ == "__main__":
     unittest.main()

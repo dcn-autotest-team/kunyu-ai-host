@@ -968,11 +968,12 @@ class RemoteMuseAvatar(BaseAvatar):
                 if gap > AUDIO_STEP:
                     # 音频实际停顿了 gap 秒；把视频时钟同步后移，画面跟音频
                     # 一起冻结/恢复，而不是在音频空档里继续动。
-                    before = self._af_anchor_shift
-                    self._af_anchor_shift = max(self._af_anchor_shift, gap)
-                    if self._af_anchor_shift > before:
-                        logger.info("[RemoteM150] audio starvation %.2fs -> "
-                                    "video shift %.2fs", gap, self._af_anchor_shift)
+                    # 累计而不是取 max：多次停顿的总延迟都要叠加。音频
+                    # pacer 的目标时间也加同一个 shift，避免停顿后一次性
+                    # 补发整段音频（那会让 audio 冲到 video 前面）。
+                    self._af_anchor_shift += gap
+                    logger.info("[RemoteM150] audio starvation %.2fs -> "
+                                "clock shift %.2fs", gap, self._af_anchor_shift)
             if is_start:
                 # 新句从新的 t0 重新计时，上一句的欠载偏移不带入。
                 self._af_anchor_shift = 0.0
@@ -1000,7 +1001,8 @@ class RemoteMuseAvatar(BaseAvatar):
             steps = int(-(-samples.size // self.chunk))
             stale = False
             for step in range(steps):
-                target = (self._af_t0 + (start_step + step) * AUDIO_STEP
+                target = (self._af_t0 + self._af_anchor_shift
+                          + (start_step + step) * AUDIO_STEP
                           - AUDIO_FIRST_LOOKAHEAD)
                 if is_start and self._af_start_reserve:
                     # lookahead 会把首帧目标推到 t0 之前；起点保留期间不能
