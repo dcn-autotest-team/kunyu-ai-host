@@ -1,7 +1,7 @@
 # 数字人模板库：`01-30-.mp4` 拆分与构建（2026-12-07）
 
 > 本文记录用户提供的 3m13s 模板合集如何拆成 30 个动作片段、归并为 10 个主播场景，并构建 9 个可用的 MuseTalk 形象包。
-> 当前生产以 `GET /api/avatar` 中 `renderable=true` 为准；2026-12-07 15:22 UTC 首次从 `wave_stage_man` v4 切到 T16；16:47 用户切到 T19；17:02 用户最后切到 **T04 `tpl_stage_man_illustrated`**。T16/T13 为首选推荐；切换均需无会议窗口。
+> 当前生产以 `GET /api/avatar` 中 `renderable=true` 为准；2026-12-07 15:22 UTC 首次从 `wave_stage_man` v4 切到 T16；16:47 用户切到 T19；17:02 切到 T04；2026-12-08 00:33 当前为 **T25 `tpl_warm_illustrated_woman`**（380 帧，插画）。T16/T13 为首选推荐；切换均需无会议窗口。
 
 ## 1. 源视频与拆分结果
 

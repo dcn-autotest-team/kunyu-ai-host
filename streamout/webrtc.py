@@ -40,6 +40,11 @@ class WebRTCOutput(BaseOutput):
             return self._player.get_buffer_size()
         return 0
 
+    def queue_depths(self):
+        if self._player and hasattr(self._player, 'queue_depths'):
+            return self._player.queue_depths()
+        return (None, None)
+
     # 停顿探针接口：只有 WebRTC 输出（HumanPlayer）能真正 duck/报播报能量；
     # 其它 transport 没有这些方法，HostRunner 会按“duck 不可用”退回。
     def duck(self, ms) -> bool:

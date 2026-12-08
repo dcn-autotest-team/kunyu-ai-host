@@ -95,28 +95,62 @@ class StageBridge:
     def __init__(self, state: ShowState) -> None:
         self.state = state
         self.stage_ws: Optional[web.WebSocketResponse] = None
+        # 舞台页身份（浏览器标签页 sessionStorage 里的 owner_id）：同一个
+        # 标签页刷新可接管自己，其他标签页在现役页面关闭前只能待命，避免
+        # 随手打开一个 index.html 就把会场大屏踢成“离线”。
+        self.stage_owner: Optional[str] = None
         self.pending: Dict[str, Dict[str, Any]] = {}
         self.monitors: set = set()
 
     # ─── 在线判定 / 下发 ────────────────────────────────────────────
     def online(self) -> bool:
+        # “可下发”只要求 WS 连接在：页面被遮挡/冻结时心跳会停，但浏览器
+        # 网络线程仍会回 pong。命令实际生效仍由 2 秒 ack 超时兜底。
         ws = self.stage_ws
-        return bool(ws is not None and not ws.closed and self.state.stage_online())
+        return bool(ws is not None and not ws.closed)
 
-    async def attach(self, ws: web.WebSocketResponse, page: Optional[str] = None) -> None:
+    async def attach(self, ws: web.WebSocketResponse, page: Optional[str] = None,
+                     owner: Optional[str] = None) -> bool:
+        """注册舞台页；返回是否成为主舞台。
+
+        规则（同一时间只有一个可执行舞台）：
+        - 没有现役页面：接受；
+        - 同一 owner（标签页刷新）：接管自己，旧连接 4009；
+        - 不同 owner：现役页面还连着就拒绝新页面（4008 待命），绝不踢会场大屏；
+        - 没有 owner 的旧客户端：保持原来的“后到先得”行为。
+        """
+        owner = (owner or "").strip()[:64] or None
         old = self.stage_ws
-        self.stage_ws = ws
-        if old is not None and old is not ws and not old.closed:
+        if old is not None and not old.closed and old is not ws:
+            old_owner = self.stage_owner
+            if owner and old_owner and owner != old_owner:
+                logger.info("[SHOW] stage rejected owner=%s page=%s (incumbent owner=%s)",
+                            owner, page, old_owner)
+                return False
+            if owner and not old_owner:
+                # 新页面有身份、现役页没有：保护正在播的旧页面。
+                logger.info("[SHOW] stage rejected owner=%s page=%s (legacy incumbent online)",
+                            owner, page)
+                return False
+            if not owner and old_owner:
+                # 无身份页面不允许挤掉有主舞台。
+                logger.info("[SHOW] stage rejected anonymous page=%s (incumbent owner=%s)",
+                            page, old_owner)
+                return False
             self._fail_pending("舞台页被新页面接管")
             try:
                 await old.close(code=4009, message=b"stage taken over")
             except Exception:  # noqa: BLE001
                 logger.debug("[SHOW] close old stage ws failed", exc_info=True)
+        self.stage_ws = ws
+        self.stage_owner = owner
         self.state.set_stage_online(True, page=page)
+        return True
 
     async def detach(self, ws: web.WebSocketResponse) -> None:
         if self.stage_ws is ws:
             self.stage_ws = None
+            self.stage_owner = None
             self.state.set_stage_online(False)
             self._fail_pending("舞台页已断开")
             logger.info("[SHOW] stage websocket detached page=%s",
@@ -452,9 +486,15 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
     ws = web.WebSocketResponse(heartbeat=20, max_msg_size=MAX_WS_MSG_BYTES)
     await ws.prepare(request)
     page = request.query.get("page")
-    await bridge.attach(ws, page=page)
+    owner = request.query.get("owner")
+    if not await bridge.attach(ws, page=page, owner=owner):
+        await ws.send_json({"type": "error",
+                            "message": "另一个舞台页正在控制；本页进入待命"})
+        await ws.close(code=4008, message=b"stage busy")
+        return ws
     await ws.send_json({"type": "hello", "data": {"state": state.snapshot()}})
-    logger.info("[SHOW] stage websocket connected from %s", request.remote)
+    logger.info("[SHOW] stage websocket connected from %s page=%s owner=%s",
+                request.remote, page, owner or "-")
 
     try:
         async for msg in ws:

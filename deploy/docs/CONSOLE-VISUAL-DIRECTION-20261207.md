@@ -4,7 +4,7 @@
 
 ## 1. 已选定
 
-- **S1 深空控制台**（`web/studio-demo.html?concept=space`）是用户明确选择的方向。
+- **S1 深空控制台** 是用户明确选择的方向；**2026-12-08 已合并到真实 `/console.html`**。
 - S2 硬体切换台、S3 光幕演播厅**未选**，保留为备选参考，不作为默认。
 - 用户原话：**“这是我喜欢的风格，我选择 S1。”**
 
@@ -20,6 +20,7 @@
 
 - Demo：`web/studio-demo.html`、`web/assets/studio-demo.css`、`web/assets/js/studio-demo.js`。
 - S1/S2/S3 截图与 sha256：`tests/baseline/gates/CONSOLE-S1-20261207/`（S1 深色/浅色 1920、1024、390；S2/S3 对照）。
+- 真实落地/优化后的截图与 sha256：`tests/baseline/gates/CONSOLE-S1-UX-20261208/`；门禁 `CONSOLE-S1-UX-20261208`（字体可读性与操作流 pass）。
 - 真实编导调研：`deploy/docs/research/DIRECTOR-WORKFLOW-20261207.md`（29 个来源；P0/P1 已部分进 Demo：FTB、PANIC 按住、黑场移出 tile、RUNDOWN、EVENT LOG）。
 - OpenViking 动效调研：`deploy/docs/research/OPENVIKING-MOTION-20261207.md`（commit `3342ff57e2c4ad7dfb7a003788b0a265236c4081`）。
 

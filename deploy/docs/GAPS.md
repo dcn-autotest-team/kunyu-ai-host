@@ -62,3 +62,23 @@
 ```
 
 任一项失败：不要对客户说“已上线”，按 `RUNBOOK.md` 回滚。
+
+## 2026-12-08 发布前追加（话音同步）
+
+- [x] A/V 丢帧：`.env` `REMOTE_RENDER_AUDIO_FIRST_VIDEO` 由 `drop` 改为 `delay`
+  （备份在 `/root/kunyu-backups/`）；隔离实测 0 丢帧、30fps、元素偏移
+  28.0–30.8ms/漂移 0。门禁 `tests/tools/av_sync_gate.py`，
+  artifact `tests/baseline/gates/AVSYNC-RELEASE-FINAL-20261208.GATE.md`。
+- [x] T16 固定缓存缺失：已重建 `tpl_meeting_room_man` 10 条 30fps/m01 clip，
+  E2E-A 由 miss 转 PASS；E2E-B live miss 2.329s/3.2s PASS。
+- [x] **render 30fps/T16 基线已批准并迁移（2026-12-08）**：旧基线
+  `20261206_m01` 是 `wave_stage_man` 25fps；新官方基线
+  `tests/baseline/20261208_t16_30fps/` 为 T16 30fps 实测（p50 2.176s/120
+  帧，单帧 18.1ms 快于旧 19.0ms），旧基线保留回滚。AGENTS §8 与
+  `scripts/release_agent.py` 默认值已更新；详见
+  `BASELINE-CHANGE-20261208-RENDER-30FPS.md`。
+- [ ] **提交/同步**：当前工作树有大量未提交改动；`release_agent` 要求
+  clean worktree。先 commit → push → `sync-150.sh`；`.env` 不在同步范围，
+  目标机需单独保留 `REMOTE_RENDER_AUDIO_FIRST_VIDEO=delay`。
+- 备注：E2E-B 隔离实例必须用 8016–8020，`run_host_scenario.py --pcm-timing`
+  只认这个 allow-list；否则 rc=2。

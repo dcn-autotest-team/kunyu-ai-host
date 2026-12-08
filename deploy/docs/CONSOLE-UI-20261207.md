@@ -1,6 +1,6 @@
 # 编导台 UI 重设计 v2（2026-12-07）
 
-> 后续方向（2026-12-07 用户选定）：**S1 深空控制台** 是下一版真实 `/console.html` 的视觉/动效基线，见 `CONSOLE-VISUAL-DIRECTION-20261207.md`。本文件仍记录现网 v2；S1 尚未合并真实 API。
+> 2026-12-08：**S1 深空控制台已合并到真实 `/console.html`**，见 `CONSOLE-S1-20261208.md`。本文件保留为 v2 历史记录。
 
 > 本版替代同日 v1。v1 证据保留在 `tests/baseline/gates/CONSOLE-UI-20261207/`，用于对照。
 > 范围：`web/console.html`、`web/assets/console.css`、`web/assets/console.js`。API/命令契约不变。

@@ -1,0 +1,78 @@
+{
+  "endpoint": "http://127.0.0.1:18830/render",
+  "model_health": {
+    "status": 200,
+    "body": {
+      "ok": true,
+      "avatar_id": "tpl_meeting_room_man",
+      "load_sec": 0.25,
+      "frames": 380,
+      "fps": 30,
+      "api": 2,
+      "caps": [
+        "start_frame",
+        "audio_offset_ms"
+      ]
+    }
+  },
+  "input_wav": "meeting_host/gates/20261208_031832/render_input_16k.wav",
+  "input_audio_s": 4.0,
+  "aggregate": {
+    "latency_s": {
+      "n": 3,
+      "mean": 2.1989,
+      "p50": 2.1932,
+      "p90": 2.2088,
+      "min": 2.1907,
+      "max": 2.2127
+    },
+    "rtf": {
+      "n": 3,
+      "mean": 0.5497,
+      "p50": 0.548,
+      "p90": 0.552,
+      "min": 0.548,
+      "max": 0.553
+    }
+  },
+  "per_call": [
+    {
+      "bytes": 426875,
+      "latency_s": 2.2127,
+      "width": 1920,
+      "height": 1080,
+      "fps": 30.0,
+      "frames": 120,
+      "video_s": 4.0,
+      "container": "mov,mp4,m4a,3gp,3g2,mj2",
+      "input_audio_s": 4.0,
+      "rtf": 0.553
+    },
+    {
+      "bytes": 426875,
+      "latency_s": 2.1907,
+      "width": 1920,
+      "height": 1080,
+      "fps": 30.0,
+      "frames": 120,
+      "video_s": 4.0,
+      "container": "mov,mp4,m4a,3gp,3g2,mj2",
+      "input_audio_s": 4.0,
+      "rtf": 0.548
+    },
+    {
+      "bytes": 426875,
+      "latency_s": 2.1932,
+      "width": 1920,
+      "height": 1080,
+      "fps": 30.0,
+      "frames": 120,
+      "video_s": 4.0,
+      "container": "mov,mp4,m4a,3gp,3g2,mj2",
+      "input_audio_s": 4.0,
+      "rtf": 0.548
+    }
+  ],
+  "baseline_change": "BASELINE-CHANGE-20261208-RENDER-30FPS; tpl_meeting_room_man 1080p 30fps (old 20261206_m01 was wave_stage_man 25fps)",
+  "note": "Render latency is frame-count bound: 120 frames @30fps vs 100 @25fps for the same 4.0s input."
+}

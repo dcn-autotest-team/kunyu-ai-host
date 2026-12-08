@@ -510,6 +510,7 @@ class ShowState:
 
     def _preflight_data(self, now: int) -> Dict[str, Any]:
         online = self.stage_online(now)
+        connected = bool(self._stage_connected)
         lease = self.active_lease(now)
         frame = self._frame_info(now)
         avatar_ok = str(self._avatar.get("conn") or "") == "connected"
@@ -518,7 +519,9 @@ class ShowState:
         checks = [
             {
                 "id": "stage", "label": "舞台页在线", "ok": online, "critical": True,
-                "detail": "舞台 WS 已注册" if online else "舞台页未连接控制面",
+                "detail": ("舞台 WS 已注册" if online
+                           else "舞台心跳暂停（页面在后台或被冻结）" if connected
+                           else "舞台页未连接控制面"),
             },
             {
                 "id": "avatar", "label": "数字人画面", "ok": avatar_ok, "critical": True,
@@ -559,10 +562,16 @@ class ShowState:
     def snapshot(self, now_ms: Optional[int] = None) -> Dict[str, Any]:
         now = int(now_ms if now_ms is not None else self._clock())
         with self._lock:
-            online = self.stage_online(now)
+            # 展示/下发用“连接态”：页面被浏览器遮挡/冻结时 JS 心跳会停，但
+            # WebSocket 仍由浏览器网络线程保活，不能据此判离线。心跳新鲜度单独
+            # 用 stale/last_seen_age_sec 表达，编导台显示“画面暂停”而不是“离线”。
+            connected = bool(self._stage_connected)
+            online = connected
             age = None
             if self._stage_last_seen_ms is not None:
                 age = round(max(0.0, (now - self._stage_last_seen_ms) / 1000.0), 2)
+            stale = bool(connected and age is not None
+                         and age > STAGE_STALE_SEC)
             lease = self.active_lease(now)
             # lease 字段保留最近一次租约（可能已过期），编导台据此显示“租约已过期”；
             # 命令/续租只看 active_lease(now)，过期租约不能写。
@@ -585,6 +594,8 @@ class ShowState:
                 "meeting": copy.deepcopy(self._meeting),
                 "stage": {
                     "online": online,
+                    "connected": connected,
+                    "stale": stale,
                     "page": self._stage_page,
                     "last_seen_age_sec": age,
                     "frame": self._frame_info(now),

@@ -1,0 +1,477 @@
+{
+  "endpoint": "http://127.0.0.1:18800/asr",
+  "model_health": {
+    "status": 200,
+    "body": {
+      "ok": true,
+      "model": "sensevoice-small-int8",
+      "device": "cpu",
+      "threads": 4,
+      "loaded": true
+    }
+  },
+  "batch": {
+    "reps_per_segment": 2,
+    "segments": 14,
+    "latency_s": {
+      "n": 28,
+      "mean": 0.0802,
+      "p50": 0.0765,
+      "p90": 0.1094,
+      "min": 0.0533,
+      "max": 0.1321
+    },
+    "latency_per_audio_s": {
+      "n": 28,
+      "mean": 0.0249,
+      "p50": 0.0248,
+      "p90": 0.0272,
+      "min": 0.0219,
+      "max": 0.0291
+    },
+    "rtf": {
+      "n": 28,
+      "mean": 0.0249,
+      "p50": 0.0248,
+      "p90": 0.0272,
+      "min": 0.0219,
+      "max": 0.0291
+    },
+    "cer": 0.0368,
+    "cer_per_segment": [
+      {
+        "index": 0,
+        "cer": 0.2174
+      },
+      {
+        "index": 1,
+        "cer": 0.0
+      },
+      {
+        "index": 2,
+        "cer": 0.0
+      },
+      {
+        "index": 3,
+        "cer": 0.0
+      },
+      {
+        "index": 4,
+        "cer": 0.0
+      },
+      {
+        "index": 5,
+        "cer": 0.0
+      },
+      {
+        "index": 6,
+        "cer": 0.0
+      },
+      {
+        "index": 7,
+        "cer": 0.0
+      },
+      {
+        "index": 8,
+        "cer": 0.0
+      },
+      {
+        "index": 9,
+        "cer": 0.0
+      },
+      {
+        "index": 10,
+        "cer": 0.0
+      },
+      {
+        "index": 11,
+        "cer": 0.0
+      },
+      {
+        "index": 12,
+        "cer": 0.0
+      },
+      {
+        "index": 13,
+        "cer": 0.0
+      }
+    ],
+    "throughput_audio_x_realtime": 41.289,
+    "total_audio_s": 92.74,
+    "total_latency_s": 2.25
+  },
+  "streaming_vad": {
+    "segment_index": 0,
+    "audio_s": 5.66,
+    "last_voice_to_final_s": {
+      "n": 2,
+      "mean": 0.7287,
+      "p50": 0.7287,
+      "p90": 0.7293,
+      "min": 0.7279,
+      "max": 0.7295
+    },
+    "cer": 0.2174,
+    "per_rep": [
+      {
+        "rep": 0,
+        "segment_index": 0,
+        "ref": "后端接口已经完成了百分之八十，剩下的是权限和审计。",
+        "hyp": "后端接口已经完成了80%，剩下的是权限和审计。",
+        "last_voice_to_final_s": 0.7279,
+        "total_feed_s": 6.2371,
+        "cer": 0.2174,
+        "timed_out": false
+      },
+      {
+        "rep": 1,
+        "segment_index": 0,
+        "ref": "后端接口已经完成了百分之八十，剩下的是权限和审计。",
+        "hyp": "后端接口已经完成了80%，剩下的是权限和审计。",
+        "last_voice_to_final_s": 0.7295,
+        "total_feed_s": 6.2385,
+        "cer": 0.2174,
+        "timed_out": false
+      }
+    ],
+    "note": "KuntaiASR 600ms silence window + HTTP inference, fed in real time"
+  },
+  "per_call": [
+    {
+      "index": 0,
+      "rep": 0,
+      "audio_s": 5.964,
+      "latency_s": 0.1321,
+      "rtf": 0.0222,
+      "ref": "后端接口已经完成了百分之八十，剩下的是权限和审计。",
+      "hyp": "后端接口已经完成了80%，剩下的是权限和审计。",
+      "cer": 0.2174,
+      "edit_distance": 5,
+      "ref_chars": 23
+    },
+    {
+      "index": 0,
+      "rep": 1,
+      "audio_s": 5.964,
+      "latency_s": 0.1308,
+      "rtf": 0.0219,
+      "ref": "后端接口已经完成了百分之八十，剩下的是权限和审计。",
+      "hyp": "后端接口已经完成了80%，剩下的是权限和审计。",
+      "cer": 0.2174,
+      "edit_distance": 5,
+      "ref_chars": 23
+    },
+    {
+      "index": 1,
+      "rep": 0,
+      "audio_s": 4.74,
+      "latency_s": 0.1079,
+      "rtf": 0.0228,
+      "ref": "下一项的预算谁负责？我们先不要散会。",
+      "hyp": "下一项的预算谁负责，我们先不要散会。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 16
+    },
+    {
+      "index": 1,
+      "rep": 1,
+      "audio_s": 4.74,
+      "latency_s": 0.1078,
+      "rtf": 0.0227,
+      "ref": "下一项的预算谁负责？我们先不要散会。",
+      "hyp": "下一项的预算谁负责，我们先不要散会。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 16
+    },
+    {
+      "index": 2,
+      "rep": 0,
+      "audio_s": 3.708,
+      "latency_s": 0.0866,
+      "rtf": 0.0234,
+      "ref": "主持人，请介绍一下今天的议程。",
+      "hyp": "主持人请介绍一下今天的议程。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 13
+    },
+    {
+      "index": 2,
+      "rep": 1,
+      "audio_s": 3.708,
+      "latency_s": 0.0865,
+      "rtf": 0.0233,
+      "ref": "主持人，请介绍一下今天的议程。",
+      "hyp": "主持人请介绍一下今天的议程。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 13
+    },
+    {
+      "index": 3,
+      "rep": 0,
+      "audio_s": 2.292,
+      "latency_s": 0.0592,
+      "rtf": 0.0258,
+      "ref": "嗯，对。",
+      "hyp": "嗯，对。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 2
+    },
+    {
+      "index": 3,
+      "rep": 1,
+      "audio_s": 2.292,
+      "latency_s": 0.0591,
+      "rtf": 0.0258,
+      "ref": "嗯，对。",
+      "hyp": "嗯，对。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 2
+    },
+    {
+      "index": 4,
+      "rep": 0,
+      "audio_s": 2.292,
+      "latency_s": 0.0592,
+      "rtf": 0.0258,
+      "ref": "我补充一个风险。",
+      "hyp": "我补充一个风险。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 7
+    },
+    {
+      "index": 4,
+      "rep": 1,
+      "audio_s": 2.292,
+      "latency_s": 0.0591,
+      "rtf": 0.0258,
+      "ref": "我补充一个风险。",
+      "hyp": "我补充一个风险。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 7
+    },
+    {
+      "index": 5,
+      "rep": 0,
+      "audio_s": 2.196,
+      "latency_s": 0.0588,
+      "rtf": 0.0268,
+      "ref": "我说完了。",
+      "hyp": "我说完了。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 4
+    },
+    {
+      "index": 5,
+      "rep": 1,
+      "audio_s": 2.196,
+      "latency_s": 0.0586,
+      "rtf": 0.0267,
+      "ref": "我说完了。",
+      "hyp": "我说完了。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 4
+    },
+    {
+      "index": 6,
+      "rep": 0,
+      "audio_s": 1.836,
+      "latency_s": 0.0535,
+      "rtf": 0.0291,
+      "ref": "下一项吧。",
+      "hyp": "下一项吧。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 4
+    },
+    {
+      "index": 6,
+      "rep": 1,
+      "audio_s": 1.836,
+      "latency_s": 0.0533,
+      "rtf": 0.029,
+      "ref": "下一项吧。",
+      "hyp": "下一项吧。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 4
+    },
+    {
+      "index": 7,
+      "rep": 0,
+      "audio_s": 3.204,
+      "latency_s": 0.0781,
+      "rtf": 0.0244,
+      "ref": "主持人，还剩几分钟？",
+      "hyp": "主持人还剩几分钟。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 8
+    },
+    {
+      "index": 7,
+      "rep": 1,
+      "audio_s": 3.204,
+      "latency_s": 0.0776,
+      "rtf": 0.0242,
+      "ref": "主持人，还剩几分钟？",
+      "hyp": "主持人还剩几分钟。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 8
+    },
+    {
+      "index": 8,
+      "rep": 0,
+      "audio_s": 3.9,
+      "latency_s": 0.0908,
+      "rtf": 0.0233,
+      "ref": "主持人，请问联调验收定在周几？",
+      "hyp": "主持人，请问联调验收定在周几？",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 13
+    },
+    {
+      "index": 8,
+      "rep": 1,
+      "audio_s": 3.9,
+      "latency_s": 0.0905,
+      "rtf": 0.0232,
+      "ref": "主持人，请问联调验收定在周几？",
+      "hyp": "主持人，请问联调验收定在周几？",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 13
+    },
+    {
+      "index": 9,
+      "rep": 0,
+      "audio_s": 2.196,
+      "latency_s": 0.0587,
+      "rtf": 0.0267,
+      "ref": "下一项吧。",
+      "hyp": "下一项吧。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 4
+    },
+    {
+      "index": 9,
+      "rep": 1,
+      "audio_s": 2.196,
+      "latency_s": 0.0585,
+      "rtf": 0.0266,
+      "ref": "下一项吧。",
+      "hyp": "下一项吧。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 4
+    },
+    {
+      "index": 10,
+      "rep": 0,
+      "audio_s": 4.884,
+      "latency_s": 0.1095,
+      "rtf": 0.0224,
+      "ref": "我们确认由张伟跟进权限，周三完成验收。",
+      "hyp": "我们确认由张伟跟进权限，周三完成验收。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 17
+    },
+    {
+      "index": 10,
+      "rep": 1,
+      "audio_s": 4.884,
+      "latency_s": 0.1093,
+      "rtf": 0.0224,
+      "ref": "我们确认由张伟跟进权限，周三完成验收。",
+      "hyp": "我们确认由张伟跟进权限，周三完成验收。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 17
+    },
+    {
+      "index": 11,
+      "rep": 0,
+      "audio_s": 3.684,
+      "latency_s": 0.0861,
+      "rtf": 0.0234,
+      "ref": "主持人，请介绍一下今天的议程。",
+      "hyp": "主持人请介绍一下今天的议程。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 13
+    },
+    {
+      "index": 11,
+      "rep": 1,
+      "audio_s": 3.684,
+      "latency_s": 0.086,
+      "rtf": 0.0233,
+      "ref": "主持人，请介绍一下今天的议程。",
+      "hyp": "主持人请介绍一下今天的议程。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 13
+    },
+    {
+      "index": 12,
+      "rep": 0,
+      "audio_s": 2.796,
+      "latency_s": 0.0706,
+      "rtf": 0.0252,
+      "ref": "停一下，我先说个事。",
+      "hyp": "停一下，我先说个事。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 8
+    },
+    {
+      "index": 12,
+      "rep": 1,
+      "audio_s": 2.796,
+      "latency_s": 0.0743,
+      "rtf": 0.0266,
+      "ref": "停一下，我先说个事。",
+      "hyp": "停一下，我先说个事。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 8
+    },
+    {
+      "index": 13,
+      "rep": 0,
+      "audio_s": 2.676,
+      "latency_s": 0.0754,
+      "rtf": 0.0282,
+      "ref": "好，散会吧。",
+      "hyp": "好，散会吧。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 4
+    },
+    {
+      "index": 13,
+      "rep": 1,
+      "audio_s": 2.676,
+      "latency_s": 0.0681,
+      "rtf": 0.0254,
+      "ref": "好，散会吧。",
+      "hyp": "好，散会吧。",
+      "cer": 0.0,
+      "edit_distance": 0,
+      "ref_chars": 4
+    }
+  ]
+}

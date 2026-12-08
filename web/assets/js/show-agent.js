@@ -18,6 +18,7 @@
     if (window.ShowAgent && window.ShowAgent.__showAgent === true) return;
 
     const LS_TOKEN = 'kunyu_control_token_v1';
+    const SS_OWNER = 'kunyu_stage_owner_v1';
     const params = new URLSearchParams(location.search);
     let token = params.get('control_token') || params.get('token') || params.get('show_token') || '';
     if (token) {
@@ -26,9 +27,29 @@
         try { token = localStorage.getItem(LS_TOKEN) || ''; } catch (e) { /* ignore */ }
     }
 
+    // 舞台页身份：用 sessionStorage 而不是 localStorage——同一标签页刷新
+    // 保持身份（刷新可接管自己），新开标签页拿到新身份，只能等主舞台让位。
+    let stageOwner = '';
+    function stageOwnerId() {
+        if (stageOwner) return stageOwner;
+        try {
+            stageOwner = sessionStorage.getItem(SS_OWNER) || '';
+            if (!stageOwner) {
+                stageOwner = 'pg-' + (window.crypto && window.crypto.randomUUID
+                    ? window.crypto.randomUUID()
+                    : Date.now().toString(36) + Math.random().toString(36).slice(2));
+                sessionStorage.setItem(SS_OWNER, stageOwner);
+            }
+        } catch (e) {
+            stageOwner = 'pg-' + Date.now().toString(36) + Math.random().toString(36).slice(2);
+        }
+        return stageOwner;
+    }
+
     const st = {
         ws: null,
         stopped: false,
+        standby: false,
         retry: 0,
         retryTimer: null,
         syncFallbackTimer: null,
@@ -304,7 +325,8 @@
 
     function wsUrl() {
         const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
-        let url = proto + location.host + '/api/show/ws?role=stage&page=index';
+        let url = proto + location.host + '/api/show/ws?role=stage&page=index'
+            + '&owner=' + encodeURIComponent(stageOwnerId());
         if (token) url += '&token=' + encodeURIComponent(token);
         return url;
     }
@@ -1493,7 +1515,8 @@
         // WS 断开期间用只读 HTTP 轮询兜底，WS 恢复后由 onopen 停掉。
         startPolling();
         if (st.retryTimer) return;
-        const delay = Math.min(15000, 1000 * Math.pow(2, Math.min(st.retry, 4)));
+        const cap = st.standby ? 8000 : 15000;
+        const delay = Math.min(cap, 1000 * Math.pow(2, Math.min(st.retry, 4)));
         st.retry += 1;
         st.retryTimer = setTimeout(function () {
             st.retryTimer = null;
@@ -1554,6 +1577,7 @@
         ws.onopen = function () {
             if (st.ws !== ws) return;
             st.retry = 0;
+            st.standby = false;
             stopPolling();
             installCaptionHook();
             send({type: 'hello', data: helloPayload()});
@@ -1606,15 +1630,19 @@
             clearSyncFallback();
             const code = event && Number(event.code);
             if (code === 4008) {
-                st.stopped = true;
-                stopPolling();
-                notice('另一个舞台页正在接管控制面；本页已停止自动重连。关闭另一页后可点 ShowAgent.start() 恢复。');
+                // 现役舞台页还在控制。不要停死：进入待命，保持只读轮询并
+                // 定时重连；对方关闭/断线后本页自动接管。
+                st.standby = true;
+                st.retry = 0;
+                notice('另一个舞台页正在控制；本页待命中，对方关闭后会自动接管。');
+                scheduleReconnect();
                 return;
             }
             if (code === 4009) {
-                st.stopped = true;
-                stopPolling();
-                notice('舞台控制已由另一个页面接管，本页已停止自动重连。');
+                st.standby = true;
+                st.retry = 0;
+                notice('舞台控制已由另一个页面接管；本页待命，对方关闭后会自动接管。');
+                scheduleReconnect();
                 return;
             }
             if (code === 4401) {

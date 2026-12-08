@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 import warnings
 from contextlib import contextmanager
@@ -99,9 +100,12 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         return avatar
 
     async def _stage(self, sessionid="sid-stage", conn="connected",
-                     page="index.html", client=None):
+                     page="index.html", client=None, owner=None):
         client = client or self.client
-        ws = await client.ws_connect("/api/show/ws?role=stage&page=index")
+        url = "/api/show/ws?role=stage&page=index"
+        if owner:
+            url += "&owner=" + owner
+        ws = await client.ws_connect(url)
         self._websockets.append(ws)
         hello = await ws.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")
@@ -390,6 +394,34 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.state.snapshot()["avatar"]["recording"])
         await ws.close()
 
+    async def test_stage_command_delivered_when_heartbeat_is_stale(self):
+        # 页面被遮挡/冻结时心跳会停，但 WS 仍连着；命中“降级但可下发”，
+        # 不能像离线一样直接丢弃命令（否则编导台什么都按不动）。
+        ws = await self._stage(sessionid="sid-stage")
+        lease = await self._acquire()
+        self.state.set_stage_online(True, now_ms=int(time.time() * 1000) - 60000)
+        self.assertFalse(self.state.stage_online())
+        snap = self.state.snapshot()
+        self.assertTrue(snap["stage"]["online"])
+        self.assertTrue(snap["stage"]["stale"])
+
+        async def acker():
+            while True:
+                msg = await ws.receive_json(timeout=2)
+                if msg.get("type") != "command":
+                    continue
+                await ws.send_json({"type": "ack", "id": msg["id"], "ok": True,
+                                    "effect_ms": 5, "result": {}, "error": None})
+                return msg
+
+        task = asyncio.create_task(acker())
+        resp, body = await self._post("record_start", lease=lease, revision=0)
+        command = await task
+        self.assertEqual(resp.status, 200, body)
+        self.assertEqual(command["action"], "record_start")
+        self.assertTrue(body["data"]["ack"]["delivered"])
+        self.assertTrue(body["data"]["ack"]["acked"])
+
     async def test_stage_reconnect_full_state_sync_and_no_replay(self):
         ws = await self._stage(sessionid="sid-stage")
         lease = await self._acquire()
@@ -444,6 +476,45 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(close.type, web.WSMsgType.CLOSE)
         self.assertEqual(close.data, 4009)
         self.assertTrue(self.state.stage_online())
+
+    async def test_other_stage_owner_is_rejected_while_incumbent_online(self):
+        # 会场大屏（owner=pg-a）在线时，另一个标签页（pg-b）只能待命，
+        # 绝不能把大屏踢成离线。
+        ws1 = await self._stage(owner="pg-a")
+        ws2 = await self.client.ws_connect("/api/show/ws?role=stage&page=index&owner=pg-b")
+        self._websockets.append(ws2)
+        error = await ws2.receive_json(timeout=2)
+        self.assertEqual(error["type"], "error")
+        close = await ws2.receive()
+        self.assertEqual(close.type, web.WSMsgType.CLOSE)
+        self.assertEqual(close.data, 4008)
+        # 大屏仍在控制，且仍能收到命令
+        self.assertFalse(ws1.closed)
+        self.assertEqual(self.bridge.stage_owner, "pg-a")
+        self.assertTrue(self.bridge.online())
+        self.assertTrue(self.state.snapshot()["stage"]["online"])
+
+    async def test_same_owner_refresh_takes_over(self):
+        ws1 = await self._stage(owner="pg-a")
+        ws2 = await self.client.ws_connect("/api/show/ws?role=stage&page=index&owner=pg-a")
+        self._websockets.append(ws2)
+        hello = await ws2.receive_json(timeout=2)
+        self.assertEqual(hello["type"], "hello")
+        close = await ws1.receive()
+        self.assertEqual(close.data, 4009)
+        self.assertEqual(self.bridge.stage_owner, "pg-a")
+        self.assertFalse(ws2.closed)
+        self.assertTrue(self.state.snapshot()["stage"]["online"])
+
+    async def test_new_owner_takes_over_after_incumbent_disconnects(self):
+        ws1 = await self._stage(owner="pg-a")
+        await ws1.close()
+        await asyncio.sleep(0.05)
+        self.assertFalse(self.state.snapshot()["stage"]["online"])
+        ws2 = await self._stage(owner="pg-b")
+        self.assertEqual(self.bridge.stage_owner, "pg-b")
+        self.assertFalse(ws2.closed)
+        self.assertTrue(self.state.snapshot()["stage"]["online"])
 
     # ─── 预检 / frame / caption ────────────────────────────────────
     async def test_preflight_go_with_connected_stage_and_avatar(self):

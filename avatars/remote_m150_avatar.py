@@ -64,9 +64,16 @@ CONTEXT_MS = max(0.0, float(os.getenv("REMOTE_RENDER_CONTEXT_MS", "0")))
 # 输出帧率：25 为历史基线，30 提升口型/待机的观感；渲染服务和
 # server/webrtc.py 的播放时钟必须使用同一个 KUNYU_RENDER_FPS。
 # 素材（latents/full_imgs）仍是 25 fps，时间轴按 SOURCE_FPS 映射。
-RENDER_FPS = int(os.getenv("KUNYU_RENDER_FPS",
-                           os.getenv("REMOTE_RENDER_FPS", "25")))
-SOURCE_FPS = int(os.getenv("REMOTE_RENDER_SOURCE_FPS", "25"))
+_RENDER_FPS_RAW = os.getenv("KUNYU_RENDER_FPS",
+                            os.getenv("REMOTE_RENDER_FPS", "25"))
+try:
+    RENDER_FPS = int(_RENDER_FPS_RAW)
+except (TypeError, ValueError):
+    RENDER_FPS = 25
+try:
+    SOURCE_FPS = int(os.getenv("REMOTE_RENDER_SOURCE_FPS", "25"))
+except (TypeError, ValueError):
+    SOURCE_FPS = 25
 if RENDER_FPS not in (25, 30):
     RENDER_FPS = 25
 # While speaking, a render/queue stall holds the last video frame instead of
@@ -104,6 +111,8 @@ except Exception:  # a broken optional helper must not stop the avatar
 
 AF = AudioFirstSettings.from_env() if AudioFirstSettings else None
 AUDIO_FIRST = bool(AF and AF.enabled)
+AV_TRACE = str(os.getenv('KUNYU_AV_TRACE', '0')).strip().lower() not in (
+    '', '0', 'false', 'off', 'no')
 AUDIO_FIRST_LOOKAHEAD = AF.lookahead_sec if AF else 0.25
 AUDIO_FIRST_VIDEO = AF.video if AF else "drop"
 AUDIO_FIRST_MAX_CHUNK = AF.max_chunk_sec if AF else 2.4
@@ -124,6 +133,27 @@ AUDIO_FIRST_DECODE_LEAD = max(
 # 0 = 严格到 due 才入队（旧行为，queue_depth 常年 1）。
 VIDEO_QUEUE_LEAD = max(
     0.0, float(os.getenv("REMOTE_RENDER_VIDEO_QUEUE_LEAD", "0.066")))
+# 音频优先模式下，视频帧晚到多少还能显示。默认 1 帧（40ms@25fps）会在
+# 分片起点/解码抖动时丢帧，看起来像“跳帧”；放宽到 2 帧（80ms@25）只增加
+# 最多 80ms 视频滞后，不改变音频时钟，明显更不容易出现跳帧。
+VIDEO_DROP_TOLERANCE = max(
+    1.0 / float(RENDER_FPS or 25),
+    float(os.getenv("REMOTE_RENDER_VIDEO_DROP_TOLERANCE", "0.08")))
+
+# 推帧节拍按帧率算，不按毫秒写死：30fps 下一帧 33.3ms，20ms 固定等待会让
+# 循环错过 due 时刻，表现为"停一下再跳"。任何空洞不得超过 1.15 帧；超时
+# 就重推上一帧，保持稳定节奏。
+VIDEO_STEP_SEC = 1.0 / float(RENDER_FPS or 25)
+AF_STALL_AFTER = (float(os.getenv("REMOTE_RENDER_STALL_AFTER_FRAMES", "1.15"))
+                  * VIDEO_STEP_SEC)
+AF_IDLE_MIN_STEP = (float(os.getenv("REMOTE_RENDER_IDLE_MIN_FRAMES", "0.9"))
+                    * VIDEO_STEP_SEC)
+AF_SLICE_WAIT = min(0.005, VIDEO_STEP_SEC / 4.0)
+# 发送队列里最多允许多少帧视频在排队（帧）。超过就不再补重复帧，
+# 避免像 exp1 那样把视频堆成几秒、越播越落后。
+AF_QUEUE_CAP = int(os.getenv("REMOTE_RENDER_VIDEO_QUEUE_CAP", "3"))
+# 发送队列里常驻的目标帧数：2 帧在 30fps 下是 67ms，既够抗抖动又不会迟到。
+AF_QUEUE_TARGET = max(1, int(os.getenv("REMOTE_RENDER_VIDEO_QUEUE_TARGET", "2")))
 
 
 def _wav_bytes(samples: np.ndarray, sample_rate: int) -> bytes:
@@ -242,9 +272,12 @@ class RemoteMuseAvatar(BaseAvatar):
         self._af_fetch_steps = 0
         self._af_open = False
         self._af_sentence_audio_first = False
+        self._af_video_frames = 0
+        self._af_dropped_frames = 0
         self._af_start_reserve = 0.0
         self._af_last_video_at = 0.0
         self._af_last_idle_at = 0.0
+        self._af_next_push_at = 0.0
         # 追踪：当前句 trace id + 是否已记过首帧（跨 chunk 保持）
         self._af_trace_id = None
         self._af_turn_id = None
@@ -709,24 +742,40 @@ class RemoteMuseAvatar(BaseAvatar):
 
     def _render_audio_first_loop(self, quit_event):
         """Audio is pushed by the pacer; this loop drains paced video + marks."""
+        _trace_next = time.perf_counter() + 1.0
         while not quit_event.is_set():
+            if AV_TRACE and time.perf_counter() >= _trace_next:
+                _trace_next += 1.0
+                try:
+                    aq, vq = self.output.queue_depths()
+                except Exception:
+                    aq = vq = None
+                logger.info(
+                    "[AVTRACE] aq=%s vq=%s t0=%s steps=%s fq=%s vfq=%s",
+                    aq, vq,
+                    ('%.3f' % (time.perf_counter() - self._af_t0)) if self._af_t0 else '-',
+                    self._af_pushed_steps, self._frame_queue.qsize(),
+                    self._video_queue.qsize())
             # At most one due video frame per iteration keeps 25 fps pacing.
             if self._af_push_due_video(quit_event):
                 continue
             try:
-                item = self._frame_queue.get(timeout=0.02)
+                item = self._frame_queue.get(timeout=AF_SLICE_WAIT)
             except queue.Empty:
                 now = time.perf_counter()
-                if (now - self._af_last_video_at > 0.12
-                        and now - self._af_last_idle_at >= 0.04
+                if (now - self._af_last_video_at > AF_STALL_AFTER
+                        and now - self._af_last_idle_at >= AF_IDLE_MIN_STEP
                         and self._video_queue.empty()
-                        and self._af_pending_video is None):
+                        and self._af_pending_video is None
+                        and self._af_track_video_depth() < AF_QUEUE_TARGET):
                     frame = self._stall_frame(advance=True)
-                    if frame is not None:
+                    if frame is not None and self._af_track_video_depth() <= AF_QUEUE_CAP:
                         with self._playback_lock:
                             self.output.push_video_frame(frame)
                             self._last_video_frame = frame
                         self._af_last_idle_at = now
+                        self._af_next_push_at = max(now + AF_SLICE_WAIT,
+                                                    self._af_next_push_at + VIDEO_STEP_SEC)
                 continue
             kind, payload, eventpoint, generation = item
             if kind == "audio":
@@ -750,6 +799,14 @@ class RemoteMuseAvatar(BaseAvatar):
 
     def _af_push_due_video(self, quit_event):
         """Pop one video frame; wait until its audio timestamp, drop only gaps."""
+        now = time.perf_counter()
+        # 深度伺服：发送队列里保留 AF_QUEUE_TARGET 帧。低于目标就立刻补
+        # （真实帧优先，没有就重复上一帧），达到目标后只在帧网格上推。
+        # 既不堆成几秒（exp1 的病），也不把队列抽干（cadence2 的病）。
+        depth = self._af_track_video_depth()
+        if depth >= AF_QUEUE_TARGET and now < self._af_next_push_at:
+            quit_event.wait(min(AF_SLICE_WAIT, self._af_next_push_at - now))
+            return True
         item = self._af_pending_video
         if item is None:
             try:
@@ -778,12 +835,24 @@ class RemoteMuseAvatar(BaseAvatar):
             self._last_video_frame = img
             self.record_video_data(img)
             self._af_last_video_at = time.perf_counter()
+            # 落后就立刻补下一格，正常则严格 +1 帧；绝不突发补多帧。
+            self._af_next_push_at = max(
+                self._af_last_video_at + AF_SLICE_WAIT,
+                self._af_next_push_at + VIDEO_STEP_SEC)
             if self._af_trace_id and not self._af_video_marked:
                 trace.event("render_first_video", trace_id=self._af_trace_id,
                             turn_id=self._af_turn_id)
                 self._af_video_marked = True
         self._af_pending_video = None
         return True
+
+    def _af_track_video_depth(self):
+        """发送队列里还没上网络的视频帧数；读不到就当 0（不阻塞节拍）。"""
+        try:
+            depths = self.output.queue_depths()
+            return int(depths[1] or 0)
+        except Exception:
+            return 0
 
     def _af_played_step(self):
         if self._af_t0 is None:
@@ -909,6 +978,8 @@ class RemoteMuseAvatar(BaseAvatar):
         """
         if pyav is None:
             return False
+        self._af_video_frames = 0
+        self._af_dropped_frames = 0
         if clock_evt is not None:
             # 首片必须等 pacer 设好 t0；否则 due 会退化成“现在”，帧会
             # 在音频时钟启动前就被推出去。
@@ -925,15 +996,21 @@ class RemoteMuseAvatar(BaseAvatar):
                     img = frame.to_ndarray(format="bgr24")
                     due = self._af_due_at(start_step, frames_seen)
                     frames_seen += 1
+                    self._af_video_frames += 1
                     if should_drop_due(due, time.perf_counter(),
                                        AUDIO_FIRST_VIDEO,
-                                       tolerance_sec=1.0 / max(1, RENDER_FPS)):
+                                       tolerance_sec=VIDEO_DROP_TOLERANCE):
+                        self._af_dropped_frames += 1
                         continue  # too late: never show stale lips
                     if not self._queue_put(self._video_queue,
                                            (img, generation, due), generation):
                         return False
             finally:
                 container.close()
+            if self._af_dropped_frames:
+                logger.info("[RemoteM150] video frame drops=%d/%d tolerance=%.3fs",
+                            self._af_dropped_frames, self._af_video_frames,
+                            VIDEO_DROP_TOLERANCE)
             return frames_seen > 0
         except Exception:
             logger.exception("[RemoteM150] audio-first mp4 decode failed")

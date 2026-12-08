@@ -15,12 +15,13 @@ from avatars.fixed_cache_player import (
     CachedClipPlayer, OUTPUT_FPS, clip_steps, plan_clip,
 )
 from avatars.fixed_cache_store import (
-    CHUNK, SAMPLE_RATE, ClipStore, clip_key, text_sha256,
+    CHUNK, FPS, SAMPLE_RATE, ClipStore, clip_key, text_sha256,
 )
 
 
-def _make_mp4(n_audio_samples: int, fps: int = 25) -> bytes:
+def _make_mp4(n_audio_samples: int, fps: int = None) -> bytes:
     import av
+    fps = fps or FPS
     n_frames = max(1, n_audio_samples // SAMPLE_RATE * fps)
     buf = io.BytesIO()
     c = av.open(buf, mode="w", format="mp4")
@@ -138,7 +139,7 @@ class ClipStoreTest(unittest.TestCase):
                                 voice="v1", audio16k=audio,
                                 mp4_bytes=_make_mp4(audio.size))
         self.assertTrue(clip.dir.is_dir())
-        self.assertEqual(clip.meta.frames, 25)
+        self.assertEqual(clip.meta.frames, FPS)
         hit = self.store.lookup(kind="opening", text="各位好", avatar_id="a36",
                                 voice="v1", check_video=True)
         self.assertIsNotNone(hit)

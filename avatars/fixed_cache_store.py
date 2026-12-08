@@ -35,7 +35,14 @@ import soundfile as sf
 SCHEMA = 1
 PIPELINE_VERSION = os.getenv("HOST_FIXED_CACHE_PIPELINE", "fixed-v1")
 SAMPLE_RATE = 16000
-FPS = 25
+_FPS_RAW = os.getenv("KUNYU_RENDER_FPS",
+                    os.getenv("REMOTE_RENDER_FPS", "25"))
+try:
+    FPS = int(_FPS_RAW)
+except (TypeError, ValueError):
+    FPS = 25
+if FPS not in (25, 30):
+    FPS = 25
 CHUNK = 320  # 20 ms @16k, same as BaseAvatar/opt.fps=50
 
 

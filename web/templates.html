@@ -99,6 +99,7 @@
     <div class="hr"></div>
     <b>切换建议：</b>T16 坐姿会议室男主持（人脸 217×294，最贴近会议主持场景，首选推荐）；T13 暖光演播室女主持（人脸 219×303，演播室质感最好，可随时切换）。
     T01 与旧 v4 同一舞台，但 v4 是原生 1080p/18.2s。
+    <b>想要自然待机请选 380 帧 / 15.2s 的照片级模板</b>（T16/T13/T01/T19/T22/T28）；T04、T10 是 95 帧 / 3.8s 的动作片段，循环更频繁；T04/T25 是插画风格，动作幅度有限，观感会更僵。
     <div class="hr"></div>
     <button class="use-btn" style="max-width:420px" onclick="useTemplate('wave_stage_man')">回滚到 wave_stage_man v4（18.2s 品牌舞台原版）</button>
   </div>
@@ -210,7 +211,15 @@ async function useTemplate(avatarId) {
     alert('会议正在进行，切换会打断主持。请等会议结束后再切换。');
     return;
   }
-  if (!confirm(`切换到「${avatarId}」？\n\n会热切换形象约 1–2 秒，并断开当前已打开的画面。`)) return;
+  const shortLoop = ['tpl_stage_man_illustrated', 'tpl_datacenter_woman'].includes(avatarId);
+  const illustrated = ['tpl_stage_man_illustrated', 'tpl_warm_illustrated_woman'].includes(avatarId);
+  const warning = (shortLoop
+      ? '\n\n注意：这是 95 帧 / 3.8s 的动作片段，循环较频繁；想要自然待机建议选 380 帧 / 15.2s 的模板。'
+      : '')
+    + (illustrated
+      ? '\n\n这是插画风格，动作幅度和真实感有限，观感会比照片级更僵；想要自然建议选 T16 或 T13。'
+      : '');
+  if (!confirm(`切换到「${avatarId}」？\n\n会热切换形象约 1–2 秒，并断开当前已打开的画面。${warning}`)) return;
   showMask('正在切换数字人…', `正在加载 ${avatarId}，约 1–2 秒。请不要关闭页面。`);
   try {
     const res = await fetch('/api/avatar/activate', {

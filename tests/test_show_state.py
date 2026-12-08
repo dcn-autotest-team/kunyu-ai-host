@@ -584,6 +584,27 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.state.snapshot(now + 200)["avatar"]["conn"], "connected")
         self.assertEqual(self.state.preflight(now + 200)["status"], "NO-GO")
 
+    async def test_stage_connected_stays_online_when_heartbeat_is_throttled(self):
+        # 浏览器会把被遮挡/后台的舞台页定时器压到约 1 次/分钟；心跳变旧
+        # 不能把 stage.online 判成离线（编导台只需要降级成“画面暂停”）。
+        now = 1796550000000
+        self.state.update_stage_hello({"page": "index.html", "sessionid": "sid-stage"},
+                                      page="index", now_ms=now)
+        stale_at = now + 20 * 1000
+        snap = self.state.snapshot(stale_at)
+        self.assertTrue(snap["stage"]["online"])
+        self.assertTrue(snap["stage"]["connected"])
+        self.assertTrue(snap["stage"]["stale"])
+        self.assertGreater(snap["stage"]["last_seen_age_sec"], 12)
+
+        fresh = self.state.snapshot(now + 1000)
+        self.assertTrue(fresh["stage"]["online"])
+        self.assertFalse(fresh["stage"]["stale"])
+
+        self.state.set_stage_online(False, now_ms=stale_at + 1)
+        self.assertFalse(self.state.snapshot(stale_at + 1)["stage"]["online"])
+        self.assertFalse(self.state.snapshot(stale_at + 1)["stage"]["connected"])
+
     async def test_caption_dedupe_and_clear(self):
         now = 1_000_000
         self.state.add_caption({"speaker": "鲲语", "text": "大家好", "t": now, "final": True})

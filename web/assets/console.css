@@ -12,9 +12,9 @@ html[data-theme] body.studio-demo {
     --s-red-ink: #FF6B78;
     --s-ok: #7EE2A8;
     --s-warn: #FBBF24;
-    --s-text: #F1F3F7;
-    --s-muted: #A4ABB5;
-    --s-dim: #6E7682;
+    --s-text: #F5F7FA;
+    --s-muted: #BAC2CC;
+    --s-dim: #8A929E;
     --s-line: rgba(255, 255, 255, .10);
     --s-line-soft: rgba(255, 255, 255, .06);
     --s-panel: rgba(12, 14, 20, .74);
@@ -35,8 +35,8 @@ html[data-theme] body.studio-demo {
     --s-base: 180ms;
     --s-slow: 240ms;
     --s-media: 160ms;
-    --s-mono: ui-monospace, SFMono-Regular, "SF Mono", Consolas, monospace;
-    --s-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    --s-mono: "Cascadia Mono", "SF Mono", "Roboto Mono", Consolas, "Microsoft YaHei", "PingFang SC", monospace;
+    --s-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif;
 
     margin: 0;
     min-width: 0;
@@ -121,9 +121,9 @@ html[data-theme] body.studio-demo[data-concept="stage"] {
 
 /* ---------- 浅色主题 ---------- */
 html[data-theme="light"] body.studio-demo {
-    --s-text: #18181B;
-    --s-muted: #52525B;
-    --s-dim: #71717A;
+    --s-text: #111114;
+    --s-muted: #44444C;
+    --s-dim: #5F5F68;
     --s-ok: #15803D;
     --s-warn: #B45309;
     --s-red-ink: #B00016;
@@ -476,6 +476,8 @@ html[data-theme="light"] body[data-concept="deck"] .studio-timecode { background
     opacity: .75;
 }
 body[data-muted="true"] .audio-bars span { animation-play-state: paused; transform: scaleY(.18); opacity: .35; }
+body[data-meter="none"] .audio-bars span,
+body[data-meter="none"] .hud-wave span { animation: none; transform: scaleY(.12); opacity: .22; }
 .rack-audio-foot { display: flex; justify-content: space-between; margin-top: 4px; font: 500 7.5px var(--s-mono); color: var(--s-dim); }
 
 /* ---------- 监视器墙 ---------- */
@@ -804,9 +806,6 @@ body[data-panic="true"] .hud-cover { display: grid; }
 .pvw-meta strong { font-size: 14px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .armed { flex: none; padding: 3px 6px; border: 1px solid color-mix(in srgb, var(--s-pvw) 45%, rgba(255, 255, 255, .12)); border-radius: 3px; font: 700 7.5px var(--s-mono); letter-spacing: .1em; color: #D4D5D8; }
 .pvw-meta small { font-size: 11px; color: #9AA0AA; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.pvw-queue { margin-top: auto; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .07); display: grid; gap: 3px; font: 500 9px var(--s-mono); color: #9AA0AA; }
-.pvw-queue-kicker { font: 600 7.5px var(--s-mono); letter-spacing: .12em; color: #6E7682; }
-.pvw-queue b { color: var(--s-red-ink); font-weight: 700; margin-right: 4px; }
 
 /* ---------- 切播台 ---------- */
 .transition-deck {
@@ -1018,6 +1017,9 @@ html[data-theme="light"] .log-panel::before { background: repeating-linear-gradi
 .log-line .log-mark { color: var(--s-ok); }
 .log-line .log-mark.bad { color: var(--s-red-ink); }
 .log-line .log-mark.warn { color: var(--s-warn); }
+.log-empty { margin: auto; display: grid; gap: 4px; text-align: center; color: var(--s-dim); }
+.log-empty span { font: 700 9px var(--s-mono); letter-spacing: .16em; color: var(--s-muted); }
+.log-empty small { font: 500 8px var(--s-mono); color: var(--s-dim); }
 .log-line .log-body { min-width: 0; overflow-wrap: anywhere; }
 .log-line .log-body b { color: var(--s-text); font-weight: 600; }
 
@@ -1049,6 +1051,7 @@ html[data-theme="light"] .log-panel::before { background: repeating-linear-gradi
     border-radius: 1px 1px 0 0;
     background: linear-gradient(180deg, rgba(225, 29, 46, .4), rgba(225, 29, 46, .78));
     opacity: .3;
+    transition: height .35s linear, opacity .35s linear;
 }
 .trace-canvas::after {
     content: "";
@@ -1333,8 +1336,8 @@ html[data-theme] body.console.studio-demo {
 /* 顶栏权限条：S1 的 authority strip */
 .authority-strip {
     height: auto;
-    min-height: 42px;
-    padding-block: 6px;
+    min-height: 38px;
+    padding-block: 4px;
     flex-wrap: wrap;
     gap: 10px;
     position: sticky;
@@ -1574,3 +1577,420 @@ kbd { padding: 1px 4px; border: 1px solid var(--s-line); border-radius: 2px; col
 .drawer-nav button { flex: 1; height: 26px; border: 1px solid transparent; border-radius: 3px; background: transparent; color: var(--s-muted); font: 600 10px var(--s-font); cursor: pointer; }
 .drawer-nav button:hover { background: var(--s-hover); color: var(--s-text); }
 .drawer-nav button.is-active { border-color: var(--s-red-line); background: var(--s-red-soft); color: var(--s-red-ink); }
+
+.studio-main { padding-bottom: 6px; }
+.authority-strip { min-height: 34px; padding-block: 2px; }
+.studio-header { height: 75px; }
+@media (max-width: 980px) { .studio-header { height: auto; min-height: 75px; } }
+
+.bay-signal[data-tone="bad"] { color: var(--s-red-ink); }
+.bay-signal[data-tone="warn"] { color: var(--s-warn); }
+.trace-state[data-tone="ok"] { color: var(--s-ok); }
+.trace-state[data-tone="warn"] { color: var(--s-warn); }
+.trace-state[data-tone="bad"] { color: var(--s-red-ink); }
+.trace-state[data-tone="muted"] { color: var(--s-muted); }
+.trace-head b { color: var(--s-text); font-weight: 600; }
+.system-grid b[data-tone="ok"] { color: var(--s-ok); }
+.system-grid b[data-tone="bad"] { color: var(--s-red-ink); }
+.system-grid b[data-tone="muted"] { color: var(--s-muted); }
+/* 离屏/离台时暂停装饰性循环动效，避免持续 paint */
+body[data-stage="offline"] .hud-scan,
+body[data-stage="offline"] .onair-lamp::before,
+body[data-stage="offline"] .trace-canvas::after,
+body[data-stage="offline"] .audio-bars span,
+body[data-stage="offline"] .hud-wave span,
+body[data-stage="offline"] .onair-dot { animation-play-state: paused; }
+/* 1440×900 / 低高度桌面：压掉装饰条的纵向开销，主控区不滚动 */
+@media (max-height: 920px) and (min-width: 981px) {
+    .authority-strip { min-height: 32px; padding-block: 1px; }
+    .studio-header { height: 70px; }
+    .studio-main { padding-block: 6px 4px; }
+    .trace-strip { min-height: 56px; padding-block: 4px; }
+    .trace-canvas { height: 24px; }
+    .command-line { min-height: 42px; }
+    .cue-sheet { padding-block: 6px; }
+}
+
+/* ============================================================
+ * 可读性 / 操作流 pass（2026-12-08 用户反馈：字体不清晰、操作不易用）
+ * 原则：二级信息 ≥10.5px，中文 ≥11px，正文输入 ≥14px；
+ *       顶部先给“下一步”，切播台给 4 步操作流；不改 KUTAI 配色。
+ * ============================================================ */
+body.console.studio-demo {
+    font-size: 15px;
+    line-height: 1.55;
+}
+
+body.console.studio-demo .authority-strip .strip-lab {
+    font-size: 10.5px;
+    letter-spacing: .10em;
+}
+body.console.studio-demo .authority-strip .control-signal { font-size: 13.5px; }
+body.console.studio-demo .authority-strip .control-note,
+body.console.studio-demo .authority-strip .operator { font-size: 11.5px; }
+body.console.studio-demo .authority-strip .btn {
+    min-height: 32px;
+    font-size: 12.5px;
+    padding-inline: 12px;
+}
+body.console.studio-demo .authority-strip .top-settings {
+    min-height: 30px;
+    font-size: 12px;
+}
+body.console.studio-demo .authority-strip .strip-clock { font-size: 12px; }
+
+body.console.studio-demo .studio-brand-copy h1 { font-size: 20px; }
+body.console.studio-demo .studio-brand-copy p { font-size: 10px; letter-spacing: .10em; }
+body.console.studio-demo .status-chip {
+    height: 30px;
+    padding-inline: 10px;
+    font-size: 10.5px;
+}
+body.console.studio-demo .onair-mode { font-size: 15px; }
+body.console.studio-demo .onair-sub { font-size: 9.5px; }
+body.console.studio-demo .studio-timecode { font-size: 24px; }
+
+/* 信号源机架：去掉重复装饰词，给中文和操作按钮留空间 */
+body.console.studio-demo .rack-head {
+    height: 40px;
+    gap: 8px;
+    padding-inline: 10px;
+}
+body.console.studio-demo .rack-kicker { font-size: 12px; }
+body.console.studio-demo .rack-kicker em { font-size: 9.5px; letter-spacing: .08em; }
+body.console.studio-demo .rack-count { font-size: 10px; }
+body.console.studio-demo .rack-mode,
+body.console.studio-demo .rack-dirty { display: none; }
+body.console.studio-demo .rack-edit {
+    min-height: 28px !important;
+    font-size: 11.5px !important;
+    padding-inline: 9px !important;
+}
+body.console.studio-demo .rack-num { font-size: 11px; }
+body.console.studio-demo .rack-copy strong { font-size: 14.5px; }
+body.console.studio-demo .rack-copy small { font-size: 10px; letter-spacing: .03em; }
+body.console.studio-demo .badge { font-size: 8.5px; }
+body.console.studio-demo .rack-audio-head { font-size: 9.5px; }
+body.console.studio-demo .rack-audio-head b { font-size: 11px; }
+body.console.studio-demo .rack-audio-foot { font-size: 9px; }
+
+/* 监视器 */
+body.console.studio-demo .monitor-label {
+    height: 38px;
+    padding-inline: 12px;
+}
+body.console.studio-demo .monitor-tally { padding: 4px 7px; font-size: 10px; }
+body.console.studio-demo .monitor-label strong { font-size: 15px; }
+body.console.studio-demo .monitor-state { font-size: 10.5px; }
+body.console.studio-demo .monitor-foot strong { font-size: 15px; }
+body.console.studio-demo .monitor-foot small { font-size: 11px; letter-spacing: 0; }
+body.console.studio-demo .monitor-lock { font-size: 10px; }
+body.console.studio-demo .hud-onair { font-size: 10px; padding: 4px 8px; }
+body.console.studio-demo .hud-rec { font-size: 10px; }
+body.console.studio-demo .hud-tc { font-size: 12px; bottom: 10px; }
+body.console.studio-demo .hud-res { font-size: 10px; bottom: 10px; }
+body.console.studio-demo .pvw-kicker { font-size: 9.5px; letter-spacing: .08em; }
+body.console.studio-demo .pvw-meta strong { font-size: 15px; }
+body.console.studio-demo .armed { font-size: 9px; }
+body.console.studio-demo .pvw-meta small { font-size: 11.5px; }
+
+/* 切播台：操作流 + 可读提示 */
+body.console.studio-demo .deck-kicker { font-size: 10px; letter-spacing: .10em; }
+body.console.studio-demo .deck-copy { gap: 3px; }
+body.console.studio-demo .deck-copy strong { font-size: 15px; }
+body.console.studio-demo .deck-copy small {
+    font-size: 12.5px;
+    color: var(--s-text);
+    line-height: 1.35;
+    white-space: normal;
+}
+body.console.studio-demo .deck-flow { font-size: 9px; }
+body.console.studio-demo .deck-key { min-height: 64px; }
+body.console.studio-demo .deck-key span { font-size: 12px; }
+body.console.studio-demo .deck-key small { font-size: 9px; letter-spacing: .02em; }
+body.console.studio-demo .deck-key.take strong { font-size: 21px; }
+body.console.studio-demo .deck-key.take { min-width: 148px; }
+
+body.console.studio-demo .deck-steps {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin-top: 3px;
+}
+body.console.studio-demo .deck-steps > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 7px;
+    border: 1px solid var(--s-line-soft);
+    border-radius: 3px;
+    background: var(--s-log);
+    color: var(--s-muted);
+    font: 600 10.5px/1 var(--s-font);
+    letter-spacing: 0;
+    white-space: nowrap;
+    transition: border-color .16s ease, background-color .16s ease, color .16s ease;
+}
+body.console.studio-demo .deck-steps b {
+    display: grid;
+    place-items: center;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: var(--s-line-soft);
+    color: var(--s-dim);
+    font: 700 9px/1 var(--s-mono);
+}
+body.console.studio-demo .deck-steps > span.is-current {
+    border-color: var(--s-red-line);
+    background: var(--s-red-soft);
+    color: var(--s-text);
+    box-shadow: 0 0 14px -8px rgba(225, 29, 46, .7);
+}
+body.console.studio-demo .deck-steps > span.is-current b {
+    background: var(--s-red);
+    color: #fff;
+}
+body.console.studio-demo .deck-steps > span.is-done {
+    border-color: rgba(126, 226, 168, .30);
+    background: rgba(126, 226, 168, .07);
+    color: var(--s-ok);
+}
+body.console.studio-demo .deck-steps > span.is-done b {
+    background: rgba(126, 226, 168, .16);
+    color: var(--s-ok);
+}
+body.console.studio-demo .deck-steps > span.is-wait {
+    border-color: rgba(251, 191, 36, .32);
+    color: var(--s-warn);
+}
+
+/* 运行单 */
+body.console.studio-demo .cue-head { height: 29px; }
+body.console.studio-demo .cue-kicker { font-size: 10px; letter-spacing: .10em; }
+body.console.studio-demo .cue-remain { font-size: 10.5px; }
+body.console.studio-demo .cue-mode { font-size: 9.5px; }
+body.console.studio-demo .cue-item b { font-size: 10px; }
+body.console.studio-demo .cue-item strong { font-size: 13px; }
+body.console.studio-demo .cue-item span { font-size: 8.5px; }
+
+/* 命令条 / 帧迹 */
+body.console.studio-demo .command-line { min-height: 50px; }
+body.console.studio-demo .cmd-text { font-size: 12px; letter-spacing: 0; }
+body.console.studio-demo .cmd-hint { font-size: 9.5px; }
+body.console.studio-demo #cmdLatency { font-size: 11px; }
+body.console.studio-demo .trace-head { height: 24px; font-size: 10px; }
+body.console.studio-demo .trace-kicker { font-size: 10px; letter-spacing: .10em; }
+
+/* 右轨：信号链 / 事件 / 系统 */
+body.console.studio-demo .rail-head { height: 37px; padding-inline: 12px; }
+body.console.studio-demo .rail-kicker { font-size: 11px; }
+body.console.studio-demo .rail-kicker em { font-size: 8.5px; letter-spacing: .08em; }
+body.console.studio-demo .rail-live { font-size: 9px; }
+body.console.studio-demo .signal-row { min-height: 49px; padding: 7px 12px; }
+body.console.studio-demo .signal-row strong { font-size: 14px; }
+body.console.studio-demo .signal-row small { font-size: 9px; letter-spacing: .02em; }
+body.console.studio-demo .signal-value { font-size: 11px; }
+body.console.studio-demo .signal-toggle { height: 28px; min-width: 46px; font-size: 10.5px; }
+
+body.console.studio-demo .log-line {
+    grid-template-columns: 62px 12px minmax(0, 1fr);
+    padding: 6px 0;
+    font-size: 11px;
+    line-height: 1.5;
+}
+body.console.studio-demo .log-empty span { font-size: 11px; }
+body.console.studio-demo .log-empty small { font-size: 10px; }
+
+body.console.studio-demo .system-stage { font-size: 9px; }
+body.console.studio-demo .system-grid span { font-size: 9.5px; }
+body.console.studio-demo .system-grid b { font-size: 13px; }
+
+body.console.studio-demo .studio-footer { font-size: 9.5px; }
+body.console.studio-demo .foot-kicker { font-size: 9.5px; }
+body.console.studio-demo .foot-status { font-size: 9.5px; }
+
+/* 抽屉：输入 14px、应用按钮置底、步骤说明 */
+body.console.studio-demo .drawer-nav button { height: 30px; font-size: 12px; }
+body.console.studio-demo .drawer-head h2 { font-size: 17px; }
+body.console.studio-demo .drawer-kicker { font-size: 10px; }
+body.console.studio-demo .drawer-close { width: 32px; height: 32px; font-size: 18px; }
+body.console.studio-demo .drawer-section-head h3 { font-size: 15px; }
+body.console.studio-demo .drawer-body { padding: 16px 18px 26px; }
+body.console.studio-demo .field { font-size: 12px; }
+body.console.studio-demo .field input,
+body.console.studio-demo .field textarea,
+body.console.studio-demo .speech-body textarea,
+body.console.studio-demo .speech-body select,
+body.console.studio-demo .drawer-section textarea,
+body.console.studio-demo .drawer-section select,
+body.console.studio-demo .drawer-section input[type="text"],
+body.console.studio-demo .drawer-section input[type="password"] {
+    padding: 9px 10px;
+    font-size: 14px;
+}
+body.console.studio-demo .detail { font-size: 12px; line-height: 1.55; }
+body.console.studio-demo .drawer-step-note {
+    color: var(--s-muted);
+    padding: 8px 10px;
+    border-left: 3px solid var(--s-red-line);
+    background: var(--s-red-soft);
+    border-radius: 3px;
+}
+body.console.studio-demo .cue-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    margin: 12px -18px 0;
+    padding: 10px 18px;
+    border-top: 1px solid var(--s-line);
+    background: var(--s-panel-solid);
+    box-shadow: 0 -18px 30px -22px #000;
+}
+body.console.studio-demo .cue-actions .btn {
+    min-height: 38px;
+    font-size: 13px;
+}
+body.console.studio-demo .btn.preview-button:not(:disabled) {
+    border-color: var(--s-red-line);
+    background: var(--s-red-soft);
+    color: var(--s-red-ink);
+    font-weight: 700;
+}
+body.console.studio-demo .btn { min-height: 34px; font-size: 12.5px; }
+body.console.studio-demo .check { font-size: 11.5px; }
+body.console.studio-demo .micro-label { font-size: 10px; }
+body.console.studio-demo kbd { font-size: 10px; }
+body.console.studio-demo .toast { font-size: 13px; padding: 10px 16px; }
+body.console.studio-demo .banner { font-size: 12px; padding: 10px 13px; }
+
+/* 切播台空间不足时收起装饰性 PVW→PGM 流程，把宽度让给步骤和 TAKE */
+@media (max-width: 1220px) {
+    body.console.studio-demo .deck-flow { display: none; }
+}
+@media (max-width: 720px) {
+    body.console.studio-demo .monitor-tally { font-size: 9.5px; }
+    body.console.studio-demo .monitor-label strong { font-size: 14px; }
+    body.console.studio-demo .monitor-state { font-size: 9.5px; }
+    body.console.studio-demo .hud-tc,
+    body.console.studio-demo .hud-res { font-size: 10px; }
+    body.console.studio-demo .deck-key { min-height: 56px; }
+    body.console.studio-demo .deck-key.take { min-width: 0; }
+    body.console.studio-demo .cue-item strong { font-size: 12.5px; }
+    body.console.studio-demo .cmd-hint { display: none; }
+}
+/* 收紧装饰性留白，保证 1920×1080 / 1440×900 不因字号放大而纵向溢出 */
+body.console.studio-demo .transition-deck { min-height: 96px; padding: 8px 14px; gap: 12px; }
+body.console.studio-demo .cue-sheet { padding: 7px 12px 8px; }
+body.console.studio-demo .cue-track { padding-top: 6px; }
+body.console.studio-demo .cue-item { padding: 6px 9px; }
+body.console.studio-demo .cue-progress { margin-top: 6px; }
+body.console.studio-demo .command-line { min-height: 46px; }
+body.console.studio-demo .trace-strip { min-height: 62px; padding: 5px 12px; }
+body.console.studio-demo .trace-canvas { height: 27px; }
+
+@media (max-height: 920px) and (min-width: 981px) {
+    body.console.studio-demo .transition-deck { min-height: 90px; padding-block: 6px; }
+    body.console.studio-demo .cue-sheet { padding-block: 5px 6px; }
+    body.console.studio-demo .command-line { min-height: 42px; }
+    body.console.studio-demo .trace-strip { min-height: 56px; padding-block: 4px; }
+    body.console.studio-demo .trace-canvas { height: 24px; }
+    body.console.studio-demo .studio-main { padding-block: 6px 4px; }
+}
+body.console.studio-demo .rack-edit[data-tone="warn"] {
+    border-color: rgba(251, 191, 36, .45);
+    color: var(--s-warn);
+    background: rgba(251, 191, 36, .08);
+}
+body.console.studio-demo .deck-steps > span { height: 24px; font-size: 11.5px; }
+body.console.studio-demo .deck-steps b { width: 16px; height: 16px; font-size: 9.5px; }
+body.console.studio-demo .rack-copy small,
+body.console.studio-demo .rack-count { font-size: 10.5px; }
+body.console.studio-demo .signal-row small { font-size: 10px; }
+body.console.studio-demo .status-chip { font-size: 11px; }
+body.console.studio-demo .system-grid span { font-size: 10px; }
+body.console.studio-demo .trace-head,
+body.console.studio-demo .trace-kicker { font-size: 10.5px; }
+body.console.studio-demo .cue-item b,
+body.console.studio-demo .cue-item span { font-size: 9.5px; }
+body.console.studio-demo .studio-footer,
+body.console.studio-demo .foot-kicker,
+body.console.studio-demo .foot-status { font-size: 10px; }
+body.console.studio-demo .deck-key small { font-size: 9.5px; }
+body.console.studio-demo .pvw-kicker { font-size: 10px; }
+@media (max-width: 1440px) {
+    body.console.studio-demo .deck-flow { display: none; }
+}
+@media (max-height: 920px) and (min-width: 981px) {
+    body.console.studio-demo .studio-main { padding-block: 5px 3px; }
+}
+body.console.studio-demo .bay-head { height: 40px; }
+body.console.studio-demo .bay-kicker { font-size: 10px; letter-spacing: .10em; }
+body.console.studio-demo .bay-head strong { font-size: 12px; letter-spacing: .03em; }
+body.console.studio-demo .bay-signal { font-size: 10px; }
+@media (max-width: 720px) {
+    body.console.studio-demo .bay-head { height: auto; min-height: 40px; flex-wrap: wrap; row-gap: 2px; padding-block: 7px; }
+    body.console.studio-demo .bay-kicker { display: none; }
+    body.console.studio-demo .bay-head strong { font-size: 11px; white-space: normal; }
+}
+body.console.studio-demo .bay-head { height: 38px; }
+@media (max-height: 920px) and (min-width: 981px) {
+    body.console.studio-demo .studio-main { padding-block: 4px 2px; }
+    body.console.studio-demo .authority-strip .btn { min-height: 30px; }
+}
+@media (max-height: 920px) and (min-width: 981px) {
+    body.console.studio-demo .studio-main { padding-bottom: 1px; }
+}
+@media (max-width: 1220px) {
+    body.console.studio-demo .rack-source { grid-template-columns: 24px 26px minmax(0, 1fr) 6px; }
+    body.console.studio-demo .rack-tally { display: none; }
+}
+@media (max-width: 1220px) {
+    body.console.studio-demo .rack-count { display: none; }
+}
+/* 不可执行的 TAKE 不再保持红色主操作外观 */
+body.console.studio-demo .deck-key.take:disabled {
+    background: var(--s-key);
+    border-color: var(--s-line);
+    color: var(--s-muted);
+    opacity: .62;
+    box-shadow: none;
+}
+body.console.studio-demo .deck-key.take:disabled strong,
+body.console.studio-demo .deck-key.take:disabled small { color: var(--s-muted); }
+
+/* HUD PGM 状态跟随 ON AIR / STANDBY / BLACK / SAFE */
+body.console.studio-demo .hud-onair[data-tone="muted"] {
+    border-color: rgba(255, 255, 255, .30);
+    background: rgba(0, 0, 0, .46);
+    color: rgba(255, 255, 255, .72);
+    box-shadow: none;
+}
+body.console.studio-demo .hud-onair[data-tone="warn"] {
+    border-color: rgba(251, 191, 36, .60);
+    background: rgba(251, 191, 36, .12);
+    color: var(--s-warn);
+    box-shadow: none;
+}
+body.console.studio-demo .hud-onair[data-tone="bad"] {
+    border-color: var(--s-red-line);
+    background: var(--s-red-soft);
+    color: var(--s-red-ink);
+    box-shadow: none;
+}
+body.console.studio-demo .rail-live[data-tone="bad"] { color: var(--s-red-ink); }
+body.console.studio-demo .rail-live[data-tone="muted"] { color: var(--s-muted); }
+body.console.studio-demo .deck-key.panic:disabled {
+    color: var(--s-muted);
+    border-color: var(--s-line);
+    background: var(--s-key);
+    opacity: .55;
+}
+body.console.studio-demo .deck-key.recover:disabled {
+    color: var(--s-muted);
+    border-color: var(--s-line);
+    background: var(--s-key);
+    opacity: .55;
+}

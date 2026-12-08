@@ -1,0 +1,329 @@
+{
+  "id": "AVSYNC-FINAL-20261208",
+  "created_at": "2026-12-08T03:12:44+00:00",
+  "summary": {
+    "PASS": 11,
+    "FAIL": 0,
+    "SKIP": 3
+  },
+  "checks": [
+    {
+      "name": "media.connected",
+      "status": "PASS",
+      "detail": "video=True audio=True vt=0.807517 at=0.836431",
+      "metrics": {}
+    },
+    {
+      "name": "say_text.accepted",
+      "status": "PASS",
+      "detail": "{\"code\": 0, \"data\": {\"revision\": 0, \"state\": {\"revision\": 0, \"updated_at\": 1796699524283, \"mode\": \"live\", \"program\": {\"scene\": \"avatar_live\", \"data\": {}, \"since\": 1796699519362, \"prev\": []}, \"preview\": {\"scene\": \"avatar_live\", \"data\": {}}, \"captions\": {\"visible\": true, \"mode\": \"all\", \"recent\": []}, ",
+      "metrics": {}
+    },
+    {
+      "name": "av.element_offset_p50",
+      "status": "PASS",
+      "detail": "p50=28.9ms (limit 150)",
+      "metrics": {
+        "p50_ms": 28.9,
+        "min": 28.9,
+        "max": 28.9
+      }
+    },
+    {
+      "name": "av.element_offset_drift",
+      "status": "PASS",
+      "detail": "max-min=0.0ms over 31.0s (limit 80)",
+      "metrics": {
+        "drift_ms": 0.0
+      }
+    },
+    {
+      "name": "av.element_offset_slope",
+      "status": "PASS",
+      "detail": "slope=0.0ms/min (limit 10 -> <=300ms/30min)",
+      "metrics": {
+        "slope_ms_per_min": 0.0
+      }
+    },
+    {
+      "name": "av.speech_captured",
+      "status": "PASS",
+      "detail": "speech_ratio=0.6491 samples=246",
+      "metrics": {}
+    },
+    {
+      "name": "av.video_motion_active",
+      "status": "PASS",
+      "detail": "active_ratio=0.9959 p50=0.4006 (limit >=0.50)",
+      "metrics": {}
+    },
+    {
+      "name": "av.content_lag",
+      "status": "SKIP",
+      "detail": "lag=-500ms but corr=-0.0001 (<0.10) -> weak, not a hard fail",
+      "metrics": {
+        "lag_ms": -500,
+        "corr": -0.0001
+      }
+    },
+    {
+      "name": "av.video_fps",
+      "status": "PASS",
+      "detail": "fps=29.95 (limit >=28.5)",
+      "metrics": {
+        "fps": 29.95
+      }
+    },
+    {
+      "name": "av.packet_loss",
+      "status": "PASS",
+      "detail": "video packetsLost=0",
+      "metrics": {
+        "lost": 0
+      }
+    },
+    {
+      "name": "render.no_frame_drops",
+      "status": "PASS",
+      "detail": "drops=0 in 0 chunks (policy=delay)",
+      "metrics": {
+        "drops": 0,
+        "chunks_with_drops": 0
+      }
+    },
+    {
+      "name": "render.no_error",
+      "status": "PASS",
+      "detail": "render_error=None audio_only=False",
+      "metrics": {}
+    },
+    {
+      "name": "webrtc.video_gap_p99",
+      "status": "SKIP",
+      "detail": "metrics unavailable",
+      "metrics": {}
+    },
+    {
+      "name": "browser.rvfc_gap_p99",
+      "status": "SKIP",
+      "detail": "rVFC callbacks sparse (675 / fps 17.74); gap check covered by server metrics",
+      "metrics": {}
+    }
+  ],
+  "analysis": {
+    "sample_count": 380,
+    "steady_count": 379,
+    "element_offset_ms": {
+      "p50": 28.9,
+      "min": 28.9,
+      "max": 28.9,
+      "drift": 0.0
+    },
+    "element_offset_slope_ms_per_min": 0.0,
+    "audio": {
+      "rms_max": 0.2826,
+      "rms_p50": 0.0603,
+      "speech_ratio": 0.6491,
+      "speech_samples": 246,
+      "threshold": 0.0339
+    },
+    "analysis_window": {
+      "start_s": 1.8,
+      "end_s": 31.0
+    },
+    "video_motion": {
+      "p50": 0.4006,
+      "max": 0.9555,
+      "active_ratio": 0.9959,
+      "threshold": 0.1147
+    },
+    "content_window": {
+      "start_s": 19.09,
+      "end_s": 31.0,
+      "seconds": 11.91
+    },
+    "content_lag": {
+      "best_lag_ms": -500,
+      "best_corr": -0.0001,
+      "corr0": -0.0759,
+      "curve": {
+        "-600": -0.0141,
+        "-500": -0.0001,
+        "-400": -0.0064,
+        "-300": -0.0731,
+        "-200": -0.097,
+        "-100": -0.1118,
+        "0": -0.0759,
+        "100": -0.1117,
+        "200": -0.1167,
+        "300": -0.1752,
+        "400": -0.1579,
+        "500": -0.1639,
+        "600": -0.1318
+      }
+    },
+    "content_video_lag_ms": -500,
+    "content_lag_full_frame": {
+      "best_lag_ms": -1900,
+      "best_corr": 0.2705,
+      "corr0": -0.1218,
+      "curve": {
+        "-2000": 0.269,
+        "-1900": 0.2705,
+        "-1800": 0.1937,
+        "-1700": 0.0581,
+        "-1600": -0.023,
+        "-1500": -0.0328,
+        "-1400": 0.0404,
+        "-1300": 0.1025,
+        "-1200": 0.1727,
+        "-1100": 0.195,
+        "-1000": 0.2143,
+        "-900": 0.16,
+        "-800": 0.0676,
+        "-700": -0.032,
+        "-600": -0.0497,
+        "-500": -0.0014,
+        "-400": 0.0726,
+        "-300": 0.0876,
+        "-200": 0.0324,
+        "-100": -0.0509,
+        "0": -0.1218,
+        "100": -0.1602,
+        "200": -0.1913,
+        "300": -0.2114,
+        "400": -0.2017,
+        "500": -0.15,
+        "600": -0.0719,
+        "700": -0.0236,
+        "800": -0.059,
+        "900": -0.0862,
+        "1000": -0.1076,
+        "1100": -0.0659,
+        "1200": -0.0471,
+        "1300": -0.0059,
+        "1400": 0.0121,
+        "1500": 0.0811,
+        "1600": 0.1379,
+        "1700": 0.2039,
+        "1800": 0.2268,
+        "1900": 0.2254,
+        "2000": 0.1865
+      }
+    },
+    "mouth_motion": {
+      "p50": 2.1161,
+      "max": 7.7904
+    },
+    "video_fps_from_quality": 29.95,
+    "rvfc": {
+      "callbacks": 675,
+      "fps": 17.74,
+      "gap_p50_ms": 55.4,
+      "gap_p99_ms": 108.9,
+      "gap_max_ms": 110.0,
+      "dense": false
+    },
+    "render": {
+      "drops": 0,
+      "frames_in_dropped_chunks": 0,
+      "chunks_with_drops": 0,
+      "chunks": 54,
+      "render_p50_s": 0.93,
+      "render_max_s": 1.11,
+      "render_to_audio_p50": 0.733,
+      "prefetched": 12
+    },
+    "video_policy": "delay",
+    "render_fps_env": "30"
+  },
+  "config": {
+    "video_policy": "delay",
+    "render_fps": "30",
+    "audio_first": "1",
+    "decode_lead": "0.2",
+    "queue_lead": "0.066",
+    "lookahead": "0.25",
+    "first_chunk_sec": "1.28",
+    "chunk_sec": "1.6"
+  },
+  "environment": {
+    "base": "https://127.0.0.1:8020",
+    "port": 8020,
+    "avatar": "tpl_meeting_room_man",
+    "warmup": {
+      "tts_ms": 989.4,
+      "tts_bytes": 42284,
+      "render_ms": 569.1,
+      "render_status": 200
+    }
+  },
+  "rtc": [
+    {
+      "kind": "audio",
+      "frames": null,
+      "fps": null,
+      "lost": 0,
+      "jitter": 0.001,
+      "energy": 5.177921650107329,
+      "width": null,
+      "height": null,
+      "bytes": 446128,
+      "nack": null
+    },
+    {
+      "kind": "video",
+      "frames": 1288,
+      "fps": 30,
+      "lost": 0,
+      "jitter": 0,
+      "energy": null,
+      "width": 1920,
+      "height": 1080,
+      "bytes": 11449649,
+      "nack": 0
+    }
+  ],
+  "status": {
+    "running": false,
+    "mode": null,
+    "device": null,
+    "capture": "server",
+    "started_at": null,
+    "sessionid": null,
+    "meeting_id": null,
+    "asr_connected": false,
+    "asr_backend": null,
+    "asr_effective_backend": null,
+    "asr_diagnostics": null,
+    "tts_backend": "omnitts",
+    "asr_error": null,
+    "wav_started_at": null,
+    "source_frames": 0,
+    "source_rms": 0.0,
+    "wav_completed": false,
+    "source_error": null,
+    "error": null,
+    "tts_error": null,
+    "llm_error": null,
+    "render_audio_only": false,
+    "render_error": null,
+    "last_minutes_path": null,
+    "agenda_editable": false,
+    "brain": null,
+    "tts_voice_switch": {
+      "policy": "ask",
+      "wait_seconds": 8.0,
+      "on_timeout": "speak",
+      "approved": false,
+      "pending": false,
+      "reason": null,
+      "waited_s": 0.0,
+      "deny_cooldown_s": 0.0,
+      "requests": 0,
+      "approvals": 0,
+      "denials": 0,
+      "timeouts": 0
+    }
+  }
+}

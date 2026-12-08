@@ -41,11 +41,21 @@ except ImportError:  # direct script/test import from the avatars directory
 
 CACHE_KINDS_DEFAULT = "opening,closing"
 # 缓存视频仍是 25 fps；播放时钟可到 30 fps，用重复帧保持时长和音画同步。
-OUTPUT_FPS = int(os.getenv("KUNYU_RENDER_FPS",
-                           os.getenv("REMOTE_RENDER_FPS", "25")))
+_OUTPUT_FPS_RAW = os.getenv("KUNYU_RENDER_FPS",
+                            os.getenv("REMOTE_RENDER_FPS", "25"))
+try:
+    OUTPUT_FPS = int(_OUTPUT_FPS_RAW)
+except (TypeError, ValueError):
+    OUTPUT_FPS = 25
 SOURCE_FPS = 25
 if OUTPUT_FPS not in (25, 30):
     OUTPUT_FPS = 25
+# 缓存播放也提前 3 帧入队，避免 20ms 音频步进把视频轨饿出空档。
+try:
+    CACHE_VIDEO_LEAD_FRAMES = max(0, int(os.getenv(
+        "HOST_FIXED_CACHE_VIDEO_LEAD_FRAMES", "3")))
+except (TypeError, ValueError):
+    CACHE_VIDEO_LEAD_FRAMES = 3
 
 
 def cache_kinds() -> tuple[str, ...]:
@@ -165,7 +175,7 @@ class CachedClipPlayer:
             avatar.speaking = True
         t = threading.Thread(target=self._run, name="cache-clip", daemon=True,
                              args=(avatar, audio, container, vgen, first, meta,
-                                   generation, seq))
+                                   generation, seq, clip.meta.fps))
         t.start()
         return True
 
@@ -180,12 +190,13 @@ class CachedClipPlayer:
         return True
 
     def _run(self, avatar, audio, container, vgen, first_frame, meta,
-             generation, seq):
+             generation, seq, src_fps=SOURCE_FPS):
         steps = clip_steps(audio)
         out_fps = OUTPUT_FPS
+        src_fps = src_fps or SOURCE_FPS
         out_total = max(1, int(round(steps * CHUNK / 16000.0 * out_fps)))
         last_frame = first_frame
-        last_out = -1
+        queued_out = -1
         last_src = 0                 # first_frame == source frame 0
         video_exhausted = False
         padded = np.zeros(steps * CHUNK, dtype=np.float32)
@@ -195,9 +206,10 @@ class CachedClipPlayer:
                 if not self._still_current(avatar, generation, seq):
                     return
                 out_idx = 0 if step == 0 else int(step * out_fps / 50.0)
-                if out_idx != last_out and out_idx < out_total:
-                    last_out = out_idx
-                    target_src = int(out_idx * SOURCE_FPS / out_fps)
+                desired = min(out_total - 1, out_idx + CACHE_VIDEO_LEAD_FRAMES)
+                while queued_out < desired:
+                    queued_out += 1
+                    target_src = int(queued_out * src_fps / out_fps)
                     if not video_exhausted:
                         while last_src < target_src:
                             try:
@@ -214,7 +226,7 @@ class CachedClipPlayer:
                                 avatar._frame_queue,
                                 ("video", last_frame, None, generation), generation):
                             return
-                        if out_idx == 0 and trace is not None:
+                        if queued_out == 0 and trace is not None:
                             trace.event("render_first_video",
                                         trace_id=meta.get("_trace_id"),
                                         turn_id=meta.get("_turn_id"),

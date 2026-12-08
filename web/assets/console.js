@@ -3,7 +3,10 @@
 
     const TOKEN_KEY = 'kunyu_control_token_v1';
     const ACTOR_KEY = 'kunyu_show_actor_v1';
-    const LEASE_TTL_SEC = 45;
+    const LEASE_KEY = 'kunyu_show_lease_v1';
+    // 租约 TTL 要覆盖浏览器对后台页面的定时器节流（隐藏页 interval 会被
+    // 压到约 1 次/分钟）；45 秒会让编导台一被遮挡就丢控制权。
+    const LEASE_TTL_SEC = 300;
     const SCENES = {
         avatar_live: {label: '数字人直播', fields: []},
         holding: {label: '品牌待机', fields: ['title', 'text']},
@@ -48,11 +51,21 @@
     let authError = false;
     let showMissing = false;
     let leaseId = '';
+    let autoLeaseAt = 0;
+    let leaseNoticeShown = false;
+    // 同一浏览器重开/刷新编导台时自动接回原来的控制权（服务器重启、页面
+    // 刷新、窗口被遮挡都会重建租约）。只在最近 15 分钟内持有过才自动接回。
+    try {
+        const savedLease = JSON.parse(stored(LEASE_KEY) || 'null');
+        if (savedLease && savedLease.id && savedLease.actor === actor
+                && Date.now() - Number(savedLease.at || 0) < 15 * 60 * 1000) {
+            leaseId = savedLease.id;
+        }
+    } catch (err) { /* 存储损坏时按无租约处理 */ }
     let preflight = null;
     let auditItems = [];
     let cmdSamples = [];
     let lastAuditSig = '';
-    let lastCaptionSig = '';
     let auditSoonTimer;
     let toastTimer;
     let pendingAction = '';
@@ -60,6 +73,7 @@
     let ftbActive = false;
     let ftbPrev = null;
     let panicHoldTimer = null;
+    let drawerReturnFocus = null;
     let renewing = false;
     let commandResult = null;
     let confirmationAction = null;
@@ -71,6 +85,8 @@
     let appliedProgram = null;
     let frameUrl = '';
     let frameStamp = '';
+    let traceSamples = [];
+    let traceSampleAt = 0;
     let uploadBusy = false;
     let voice = null;
     const monitor = {
@@ -174,7 +190,11 @@
     }
 
     function controlReady() {
-        return !!state && !showMissing && !stateError && Date.now() - stateAt < 5500;
+        // 后台标签页的轮询会被浏览器节流到约 1 次/分钟；5.5 秒窗口会让编导台
+        // 刚被遮挡就显示“控制面未连接”并拒绝写入。状态过期由服务端 revision
+        // 校验兜底（过期 revision 会返回 409 并自动重新同步）。
+        const maxAge = 90000;
+        return !!state && !showMissing && !stateError && Date.now() - stateAt < maxAge;
     }
 
     function leaseActive() {
@@ -196,11 +216,120 @@
     }
 
     function stageOnline() {
-        return controlReady() && !!state.stage?.online;
+        const stage = state?.stage;
+        if (!controlReady() || !stage) return false;
+        // 新版服务端用 connected（WS 连接态）判断舞台是否在线；老页面回退 online。
+        return typeof stage.connected === 'boolean' ? !!stage.connected : !!stage.online;
+    }
+
+    function stageFresh() {
+        const stage = state?.stage;
+        return stageOnline() && !stage?.stale;
+    }
+
+    function rememberLease(id) {
+        try {
+            store(LEASE_KEY, id ? JSON.stringify({id, actor, at: Date.now()}) : '');
+        } catch (err) { /* 浏览器可能阻止存储 */ }
+    }
+
+    function rememberedLeaseId() {
+        if (leaseId) return leaseId;
+        try {
+            const saved = JSON.parse(stored(LEASE_KEY) || 'null');
+            if (saved && saved.id && saved.actor === actor
+                    && Date.now() - Number(saved.at || 0) < 15 * 60 * 1000) return saved.id;
+        } catch (err) { /* 存储损坏时按无租约处理 */ }
+        return '';
+    }
+
+    // 刷新/服务器重启/页面被遮挡都会让租约失效；自动接回，但绝不抢其他编导
+    // 的有效租约（服务端会返回 lease_held）。
+    async function autoLease(force) {
+        const intent = rememberedLeaseId();
+        if (!intent || !controlReady() || authError || pendingAction) return false;
+        if (!force && (ownLease() || otherLease())) return !!ownLease();
+        if (Date.now() - autoLeaseAt < 10000) return false;
+        autoLeaseAt = Date.now();
+        try {
+            const payload = await api('/api/show/command', {
+                method: 'POST', headers: {'Content-Type': 'application/json'}, timeout: 8000,
+                body: JSON.stringify({
+                    command_id: newCommandId(), actor, action: 'lease_acquire',
+                    args: {ttl_sec: LEASE_TTL_SEC},
+                }),
+            });
+            const data = payload?.data || {};
+            if (data.lease_id) {
+                leaseId = data.lease_id;
+                rememberLease(leaseId);
+            }
+            if (data.state) setState(data.state);
+            if (!leaseNoticeShown) {
+                leaseNoticeShown = true;
+                showToast('已自动接回控制权');
+            }
+            renderAll();
+            return true;
+        } catch (err) {
+            autoLeaseAt = Date.now() + 30000;
+            if (err.code === 'lease_held') {
+                // 其他编导正在控制：尊重对方，别再自动抢回；等本机显式接管。
+                rememberLease('');
+                leaseNoticeShown = false;
+            }
+            return false;
+        }
+    }
+
+    function queueAutoLease() {
+        if (!rememberedLeaseId() || !controlReady() || authError) return;
+        if (ownLease() || otherLease()) return;
+        setTimeout(() => { autoLease().catch(() => {}); }, 400);
     }
 
     function avatarInfo() {
         return state?.avatar || {};
+    }
+
+    function avatarResolution() {
+        const video = avatarInfo().video || {};
+        return video.width && video.height ? video.width + '×' + video.height : '';
+    }
+
+    function percentile(values, ratio) {
+        if (!values.length) return null;
+        const sorted = values.slice().sort((a, b) => a - b);
+        return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil((sorted.length - 1) * ratio)))];
+    }
+
+    function renderTraceBars(age) {
+        const trace = $('studioTrace');
+        if (!trace) return;
+        const online = stageOnline();
+        if (online && Number.isFinite(age) && Date.now() - traceSampleAt >= 1400) {
+            traceSamples.push(age);
+            if (traceSamples.length > 64) traceSamples.shift();
+            traceSampleAt = Date.now();
+        }
+        if (!online) {
+            traceSamples = [];
+            traceSampleAt = 0;
+        }
+        const p95 = percentile(traceSamples, .95);
+        setText('studioTraceP95', p95 == null ? '—' : fmtAge(p95));
+        const bars = Array.from(trace.children);
+        bars.forEach((bar, index) => {
+            const value = traceSamples[traceSamples.length - bars.length + index];
+            if (!online || value == null) {
+                bar.style.height = '6%';
+                bar.style.opacity = '.16';
+                return;
+            }
+            const level = Math.min(1.5, Math.max(0, Number(value)));
+            bar.style.height = (8 + level / 1.5 * 92).toFixed(1) + '%';
+            bar.style.opacity = (0.3 + level / 1.5 * 0.55).toFixed(2);
+        });
     }
 
     function hasStageSession() {
@@ -225,8 +354,15 @@
             showMissing = false;
             refreshAudit();
         }
-        if (leaseId && next.lease?.id !== leaseId) {
+        const nextLease = next.lease;
+        const nextLeaseActive = !!nextLease && Number(nextLease.expires_at) > Date.now() + serverSkewMs;
+        // 只有“另一个有效的租约”才清掉本机控制权；服务端重启后 lease=null
+        // 或本机租约过期时保留 leaseId，交给 autoLease 自动接回。
+        if (leaseId && nextLeaseActive && nextLease.id !== leaseId) {
             leaseId = '';
+            // 控制权已被别的编导接管：清掉自动接回意图，避免对方交还后本页
+            // 又悄悄抢回控制（需要显式点“接管”）。
+            rememberLease('');
             // 失去控制权时收起编辑区并丢弃本机草稿，避免只读页显示旧预览。
             editorOpen = false;
             if (formDirty) {
@@ -238,6 +374,7 @@
         if (Array.isArray(next.preflight?.checks)) preflight = next.preflight;
         syncPreviewForm();
         renderAll();
+        queueAutoLease();
     }
 
     // 顶栏和权限
@@ -246,8 +383,15 @@
         const mine = ownLease();
         const other = otherLease();
         const acquiring = pendingAction === 'lease_acquire' || pendingAction === 'lease_takeover';
-        $('stageOnlineChip').dataset.tone = !ready ? 'muted' : stageOnline() ? 'ok' : 'warn';
-        setText('stageOnlineText', !ready ? '控制面未连接' : stageOnline() ? '舞台在线' : '舞台离线');
+        const stage = stageOnline();
+        const fresh = stageFresh();
+        $('stageOnlineChip').dataset.tone = !ready ? 'muted' : !stage ? 'warn' : fresh ? 'ok' : 'warn';
+        setText('stageOnlineText', !ready ? '控制面未连接'
+            : !stage ? '舞台离线' : fresh ? '舞台在线' : '舞台在线 · 画面暂停');
+        const stageAge = state?.stage?.last_seen_age_sec;
+        $('stageOnlineChip').title = !stage ? '舞台页未连接控制面'
+            : fresh ? '舞台心跳正常'
+            : '舞台连接仍在，但页面心跳已停 ' + fmtAge(stageAge) + '（页面可能在后台或已冻结）';
         const pf = preflightView();
         $('btnPreflight').dataset.tone = !ready || !pf.checks.length ? 'muted' : pf.status === 'GO' ? 'ok' : 'warn';
         setText('sPreflight', !ready ? '—' : pf.checks.length ? pf.status : '等待');
@@ -269,7 +413,9 @@
         $('leaseStatus').dataset.tone = $('leaseStatusText').dataset.tone;
         $('btnLeaseAcquire').hidden = !!mine && !authError;
         $('btnLeaseRelease').hidden = !mine || authError;
-        setText('btnLeaseAcquire', acquiring ? '接管中…' : authError ? '填写令牌' : other && ready ? '接管…' : '接管播控');
+        setText('btnLeaseAcquire', acquiring ? '接管中…' : authError ? '填写令牌' : other && ready ? '接管控制' : '接管播控');
+        $('btnLeaseAcquire').title = authError ? '控制令牌无效，请先在设置中填写'
+            : other && ready ? '从当前编导手中接管控制' : '取得编导控制权，开始操作';
         setText('btnLeaseRelease', pendingAction === 'lease_release' ? '交还中…' : '交还控制');
         setDisabled('btnLeaseAcquire', !ready || !!pendingAction);
         setDisabled('btnLeaseRelease', !canWrite() || !!pendingAction);
@@ -426,6 +572,7 @@
         editorOpen = false;
         lastPreviewSig = '';
         syncPreviewForm();
+        closeDrawer();
         renderAll();
     }
 
@@ -442,11 +589,17 @@
         const scene = $('previewSceneSelect').value;
         sourceButtons.forEach((button) => {
             button.disabled = !writable;
+            button.title = !writable ? '先接管播控再选择信号源' : '选择为待播预览；有文案的场景会打开编辑面板';
             button.setAttribute('aria-pressed', String(!!state && button.dataset.scene === scene));
             button.dataset.program = String(!!appliedProgram && button.dataset.scene === appliedProgram.scene);
         });
         for (const name of FIELD_NAMES) setDisabled('pv' + cap(name), !writable);
         $('cueActions').hidden = !formDirty;
+        if ($('btnOpenEditor')) {
+            setText('btnOpenEditor', formDirty ? '继续编辑草稿' : '编辑文案');
+            $('btnOpenEditor').dataset.tone = formDirty ? 'warn' : 'muted';
+            $('btnOpenEditor').title = formDirty ? '草稿尚未应用，继续编辑后需点「应用到预览」' : '编辑当前待播场景文案';
+        }
         const hasFields = (SCENES[scene]?.fields || []).length > 0;
         $('previewFields').hidden = !hasFields || (!formDirty && !editorOpen);
         $('btnEditPreview').hidden = !writable || formDirty || !hasFields;
@@ -483,26 +636,67 @@
         return runShowCommand('take', {}, '切到' + sceneLabel(state.preview.scene));
     }
 
+    function renderDeckSteps() {
+        const wrap = $('deckSteps');
+        if (!wrap) return;
+        const mine = canWrite();
+        const ready = controlReady();
+        const dirty = formDirty;
+        const diff = previewDiffers();
+        const safe = !!state && state.program?.scene === 'holding' && !!state.audio?.muted && !captionsVisible();
+        const stage = stageOnline();
+        const states = {
+            lease: !ready ? 'wait' : mine ? 'done' : 'current',
+            select: !mine ? 'pending' : (!dirty && !diff ? 'current' : 'done'),
+            apply: !mine ? 'pending' : dirty ? 'current' : (diff ? 'done' : 'pending'),
+            take: !mine ? 'pending' : (!dirty && diff ? (safe || ftbActive || !stage ? 'wait' : 'current') : 'pending'),
+        };
+        wrap.querySelectorAll('[data-step]').forEach((node) => {
+            const key = node.dataset.step;
+            const value = states[key] || 'pending';
+            node.dataset.state = value;
+            node.classList.toggle('is-current', value === 'current');
+            node.classList.toggle('is-done', value === 'done');
+            node.classList.toggle('is-wait', value === 'wait');
+            if (value === 'current') node.setAttribute('aria-current', 'step');
+            else node.removeAttribute('aria-current');
+        });
+    }
+
     function renderCut() {
         const enabled = canWrite() && !pendingAction;
-        const safe = $('safetyState') && !$('safetyState').hidden;
+        const safe = !!state && state.program?.scene === 'holding' && !!state.audio?.muted && !captionsVisible();
         const prev = state?.program?.prev?.at(-1);
-        let hint = '接管播控后可准备待播场景';
-        if (safe) hint = '安全画面中，先恢复直播';
-        else if (ftbActive) hint = 'FTB 黑场中，再按 FTB 解除';
-        else if (canWrite()) {
-            if (formDirty) hint = '先应用草稿到预览';
-            else if (!stageOnline()) hint = '舞台离线，仍可准备预览';
-            else if (!previewDiffers()) hint = '预览与节目相同，选择下一场景';
-            else hint = '待切入节目 · ' + sceneLabel(state.preview.scene);
-        }
+        let hint = '第 1 步 · 点右上角「接管播控」开始';
+        if (authError) hint = '控制令牌无效 · 点「设置」填写后再接管';
+        else if (!controlReady()) hint = '控制面连接中 · 连接恢复后再操作';
+        else if (safe) hint = '安全画面中 · 先点 RECOVER 恢复直播';
+        else if (ftbActive) hint = 'FTB 黑场中 · 再按 FTB 解除';
+        else if (!canWrite()) hint = otherLease() ? '第 1 步 · 点右上角「接管控制」取得控制' : '第 1 步 · 点右上角「接管播控」开始';
+        else if (formDirty) hint = '第 3 步 · 在文案面板点「应用到预览」';
+        else if (!stageOnline()) hint = previewDiffers() ? '预览已就绪 · 舞台离线，恢复后按 TAKE' : '舞台离线 · 可先选择待播源';
+        else if (!previewDiffers()) hint = '第 2 步 · 从左侧信号源选择待播画面';
+        else hint = '第 4 步 · 点 TAKE 上屏（Shift+Enter）';
+        let block = '';
+        if (!enabled) block = '先接管播控';
+        else if (safe) block = '安全画面中，先恢复直播';
+        else if (ftbActive) block = 'FTB 黑场中，先解除 FTB';
+        else if (!stageOnline()) block = '舞台离线，恢复后才能 TAKE';
+        else if (formDirty) block = '先应用草稿到预览';
+        else if (!previewDiffers()) block = '先从左侧选择待播源';
         setDisabled('btnTake', !enabled || safe || ftbActive || !stageOnline() || formDirty || !previewDiffers());
         setDisabled('btnRollback', !enabled || safe || ftbActive || !stageOnline() || !prev);
         setDisabled('btnFtb', !enabled || safe);
+        setDisabled('btnPanic', !enabled);
+        setDisabled('btnRecover', !enabled);
+        $('btnPanic').title = enabled ? '按住 420ms 切到安全画面' : '先接管播控才能紧急遮断';
+        $('btnRecover').title = enabled ? '恢复数字人直播、声音和字幕' : '先接管播控才能恢复直播';
+        $('btnTake').title = block || '切到预览场景（Shift+Enter）';
         $('btnFtb').classList.toggle('is-active', ftbActive);
         $('btnFtb').setAttribute('aria-pressed', String(ftbActive));
         $('btnRollback').title = prev ? '回切到' + sceneLabel(prev.scene) : '暂无上一画面';
         setText('programHint', hint);
+        renderDeckSteps();
         signal('commandStatus', pendingAction ? '执行中 · ' + ACTION_LABELS[pendingAction] : commandResult?.text || '节目切换',
             pendingAction ? 'muted' : commandResult?.tone || 'muted');
     }
@@ -628,6 +822,16 @@
         setText('studioOnAirMode', mode);
         const lamp = $('studioOnAir');
         if (lamp) lamp.dataset.mode = safe ? 'safe' : ftbActive ? 'ftb' : stage && programSynced() ? 'onair' : 'standby';
+        const pgmHud = $('studioPgmLive');
+        if (pgmHud) {
+            pgmHud.textContent = mode === 'ON AIR' ? 'LIVE' : mode;
+            pgmHud.dataset.tone = mode === 'ON AIR' ? 'ok' : safe || ftbActive ? 'bad' : 'muted';
+        }
+        const railLive = $('studioRailLive');
+        if (railLive) {
+            railLive.dataset.tone = stage ? 'ok' : 'bad';
+            setText('studioRailLiveText', stage ? 'LIVE' : 'OFFLINE');
+        }
         setText('footStatusText', stage ? 'STAGE ONLINE' : 'STAGE OFFLINE');
         if ($('footStatus')) $('footStatus').dataset.tone = stage ? 'ok' : 'bad';
         setText('monitorLock', stage ? 'SYNC' : 'NO LINK');
@@ -638,10 +842,35 @@
         if (revChip) revChip.innerHTML = '<i></i>REV ' + (state?.revision ?? 0);
         setText('studioArmed', formDirty ? 'DRAFT' : safe || ftbActive || !stage ? 'HOLD'
             : !state?.preview ? 'STANDBY' : previewDiffers() ? 'ARMED' : 'SAME');
+        const frame = state?.stage?.frame;
+        const ageValue = frame && Number.isFinite(Number(frame.age_sec)) ? Number(frame.age_sec) : null;
+        const ageText = ageValue == null ? '—' : fmtAge(ageValue);
+        setText('studioFrameAge', stage ? ageText : '—');
+        setText('studioTraceAge', stage ? ageText : '—');
+        const avatar = avatarInfo();
+        const resolution = avatarResolution();
+        const frameRes = frame?.width && frame?.height ? frame.width + '×' + frame.height : '';
+        const pgmRes = stage ? (avatar.conn === 'connected' && resolution ? resolution : frameRes || 'NO FRAME') : 'NO SIGNAL';
+        setText('studioPgmRes', pgmRes);
+        setText('studioPvwRes', stage ? (frameRes || resolution || 'NO FRAME') : 'NO SIGNAL');
+        setText('studioStageState', stage ? 'ONLINE' : 'OFFLINE');
+        if ($('studioStageState')) $('studioStageState').dataset.tone = stage ? 'ok' : 'bad';
+        const lagging = stage && ageValue != null && ageValue > 1.5;
+        const hasFrame = !!(stage && frame?.available);
+        const signalText = !stage ? 'NO SIGNAL' : !hasFrame ? 'NO FRAME' : lagging ? 'FRAME LAG' : 'SIGNAL LOCK';
+        setText('studioBaySignalText', signalText);
+        if ($('studioBaySignal')) $('studioBaySignal').dataset.tone = !stage ? 'bad' : !hasFrame || lagging ? 'warn' : 'ok';
+        const traceState = safe ? 'SAFE' : ftbActive ? 'BLACK' : !stage ? 'OFFLINE' : lagging ? 'LAG' : programSynced() ? 'STABLE' : 'WAIT';
+        setText('studioTraceStateText', traceState);
+        if ($('studioTraceState')) $('studioTraceState').dataset.tone = !stage ? 'bad' : safe || lagging || !programSynced() ? 'warn' : 'ok';
+        renderTraceBars(ageValue);
         if ($('btnPanic')) $('btnPanic').hidden = safe;
         if ($('btnRecover')) $('btnRecover').hidden = !safe;
         if ($('safetyState')) $('safetyState').dataset.tone = 'warn';
-        setText('studioDb', state?.audio?.muted ? '-∞ dB' : '-12.4 dB');
+        const meterText = state?.audio?.muted ? 'MUTED' : 'NO METER';
+        setText('studioDb', meterText);
+        document.body.dataset.meter = 'none';
+        if ($('studioRec')) $('studioRec').hidden = !avatar.recording || !stage;
         let command = 'standby · 等待状态';
         if (pendingAction) command = 'pending ' + pendingAction;
         else if (safe) command = 'panic · safe';
@@ -698,14 +927,22 @@
             });
             const data = payload.data || {};
             if (data.state) setState(data.state);
-            if (action === 'lease_acquire' || action === 'lease_takeover') leaseId = data.lease_id || '';
-            if (action === 'lease_release') leaseId = '';
+            if (action === 'lease_acquire' || action === 'lease_takeover') {
+                leaseId = data.lease_id || '';
+                rememberLease(leaseId);
+                leaseNoticeShown = false;
+            }
+            if (action === 'lease_release') {
+                leaseId = '';
+                rememberLease('');
+            }
             if (action === 'preview_set') {
                 formDirty = false;
                 editorOpen = false;
                 sourceDrafts = {};
                 lastPreviewSig = '';
                 syncPreviewForm();
+                closeDrawer();
             }
             commandResult = describeResult(action, data, started);
             renderAll();
@@ -814,24 +1051,6 @@
         });
     }
 
-    async function safetyAction(action) {
-        if (!canWrite() || pendingAction) return;
-        const safe = action === 'panic';
-        const current = {leaseId, actor};
-        const result = await confirmAction({
-            title: safe ? '紧急遮断' : '恢复直播',
-            text: safe ? '会把节目切到安全待机、静音现场声音并隐藏字幕。' : '会回到数字人直播画面、恢复声音和字幕。',
-            label: safe ? '紧急遮断' : '恢复直播',
-        });
-        if (!result) return;
-        if (!current.leaseId || result.leaseId !== leaseId || result.actor !== actor) {
-            showToast('控制权已变化，请重新确认', true);
-            return;
-        }
-        await runShowCommand(action === 'panic' ? 'panic' : 'recover', {},
-            action === 'panic' ? '已切到安全画面' : '已恢复直播');
-    }
-
     async function releaseControl() {
         if (!ownLease() || pendingAction) return;
         if (formDirty) {
@@ -877,18 +1096,23 @@
     }
 
     function renewControl() {
-        if (!canWrite() || renewing || pendingAction || document.visibilityState === 'hidden') return;
+        // 不再跳过 visibilityState=hidden：编导台常被放在后台/被舞台页遮挡，
+        // 跳过后 TTL 一到就丢控制权。TTL 300 秒足以覆盖后台定时器节流。
+        if (!canWrite() || renewing || pendingAction) return;
         renewing = true;
         api('/api/show/command', {
             method: 'POST', headers: {'Content-Type': 'application/json'}, timeout: 6000,
             body: JSON.stringify({command_id: newCommandId(), actor, action: 'lease_renew', args: {ttl_sec: LEASE_TTL_SEC}, lease_id: leaseId}),
         }).then((payload) => {
+            rememberLease(leaseId);
             if (payload?.data?.state) setState(payload.data.state);
         }).catch((err) => {
             if (err.code === 'lease_required' || err.status === 403) {
                 leaseId = '';
                 renderAll();
-                showToast('控制权已失效，请重新接管', true);
+                autoLease(true).then((ok) => {
+                    if (!ok) showToast('控制权已失效，请重新接管', true);
+                });
             }
         }).finally(() => { renewing = false; });
     }
@@ -999,29 +1223,7 @@
             renderAll();
         }
     }
-    // 字幕、命令记录与轮询
-    function renderCaptions(items) {
-        const listed = (items || []).slice(-40);
-        setText('captionCount', listed.length + ' 条');
-        const sig = JSON.stringify(listed);
-        if (sig === lastCaptionSig) return;
-        lastCaptionSig = sig;
-        const feed = $('captionFeed');
-        if (!listed.length) {
-            feed.innerHTML = '<p class="feed-empty">等待舞台字幕</p>';
-            return;
-        }
-        const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 24;
-        feed.innerHTML = listed.map((item) => {
-            const speaker = String(item.speaker || '鲲语');
-            const user = ['你', 'user', 'guest', '会场'].includes(speaker);
-            return '<div class="cap-item"><div class="cap-meta"><span class="cap-speaker' + (user ? ' is-user' : '') + '">'
-                + escapeHtml(speaker) + '</span><span>' + fmtTime(item.t) + '</span></div>'
-                + '<p class="cap-text">' + escapeHtml(item.text) + '</p></div>';
-        }).join('');
-        if (atBottom) feed.scrollTop = feed.scrollHeight;
-    }
-
+    // 命令记录与轮询
     function renderAudit() {
         const items = (auditItems || []).slice(0, 20);
         const sig = JSON.stringify(items);
@@ -1052,7 +1254,7 @@
         const log = $('studioLog');
         if (!log) return;
         if (!items.length) {
-            log.innerHTML = '<div class="log-line"><span class="log-time">—</span><span class="log-mark">·</span><span class="log-body">等待命令记录</span></div>';
+            log.innerHTML = '<div class="log-empty"><span>NO EVENTS</span><small>等待编导命令</small></div>';
             return;
         }
         const rows = items.slice(0, 8).reverse();
@@ -1076,7 +1278,8 @@
             return;
         }
         const sorted = cmdSamples.slice().sort((a, b) => a - b);
-        setText('cmdLatency', 'p95 ' + sorted[Math.max(0, Math.ceil(sorted.length * .95) - 1)] + 'ms');
+        const p95 = 'p95 ' + sorted[Math.max(0, Math.ceil(sorted.length * .95) - 1)] + 'ms';
+        setText('cmdLatency', p95);
     }
 
     async function refreshAudit() {
@@ -1378,6 +1581,7 @@
         const drawer = $('consoleDrawer');
         const backdrop = $('drawerBackdrop');
         if (!drawer || !backdrop) return;
+        drawerReturnFocus = document.activeElement;
         setText('drawerTitle', title);
         drawer.querySelectorAll('[data-drawer-panel]').forEach((section) => {
             section.hidden = section.dataset.drawerPanel !== panel;
@@ -1388,6 +1592,7 @@
         drawer.querySelectorAll('[data-drawer-jump]').forEach((button) => {
             button.classList.toggle('is-active', button.dataset.drawerJump === panel);
         });
+        drawer.focus();
     }
 
     function closeDrawer() {
@@ -1395,15 +1600,22 @@
         const backdrop = $('drawerBackdrop');
         if (drawer) { drawer.hidden = true; drawer.setAttribute('aria-hidden', 'true'); }
         if (backdrop) backdrop.hidden = true;
+        if (drawerReturnFocus && document.contains(drawerReturnFocus)) {
+            try { drawerReturnFocus.focus(); } catch (err) { /* 已卸载 */ }
+        }
+        drawerReturnFocus = null;
     }
 
     function openEditorPanel() {
-        openDrawer('editor', '编辑待播文案');
-        const scene = state?.preview?.scene;
+        const draftScene = $('previewSceneSelect')?.value;
+        const scene = formDirty && draftScene && SCENES[draftScene] ? draftScene : state?.preview?.scene;
         if (!scene || !SCENES[scene]) return;
-        setForm(scene, state.preview.data || {});
+        openDrawer('editor', formDirty ? '继续编辑待播草稿' : '编辑待播文案');
+        if (!formDirty) {
+            setForm(scene, state.preview?.data || {});
+            formDirty = false;
+        }
         editorOpen = (SCENES[scene].fields || []).length > 0;
-        formDirty = false;
         renderScenes();
         renderCueControls();
         renderCut();
@@ -1479,6 +1691,17 @@
         click('btnOpenMeeting', () => openDrawer('meeting', '会议运行'));
         click('drawerClose', closeDrawer);
         $('drawerBackdrop').addEventListener('click', closeDrawer);
+        $('consoleDrawer').addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') { event.preventDefault(); closeDrawer(); return; }
+            if (event.key !== 'Tab') return;
+            const focusables = Array.from($('consoleDrawer').querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'))
+                .filter((el) => !el.disabled && !el.closest('[hidden]') && el.offsetParent !== null);
+            if (!focusables.length) return;
+            const first = focusables[0];
+            const last = focusables[focusables.length - 1];
+            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+        });
         const drawerTitles = {editor: '编辑待播文案', preflight: '上线预检', audit: '命令记录', speech: '数字人播报', meeting: '会议运行'};
         document.querySelectorAll('[data-drawer-jump]').forEach((button) => {
             button.addEventListener('click', () => {
@@ -1513,7 +1736,7 @@
         click('btnAudioUpload', uploadAudio);
         click('btnSaveSettings', (event) => { event.preventDefault(); saveSettings(); });
 
-        for (const button of sourceButtons) button.addEventListener('click', () => {
+        for (const button of sourceButtons) button.addEventListener('click', async () => {
             const scene = button.dataset.scene;
             const previous = $('previewSceneSelect').value;
             if (formDirty) sourceDrafts[previous] = collectPreview();
@@ -1526,6 +1749,8 @@
             if (editorOpen) {
                 openDrawer('editor', '编辑待播文案');
                 $('pv' + cap(SCENES[scene].fields[0])).focus();
+            } else if (formDirty) {
+                await previewSet();
             }
         });
         click('btnEditPreview', () => {
@@ -1609,9 +1834,9 @@
         if (trace && !trace.children.length) {
             for (let i = 0; i < 64; i += 1) {
                 const bar = document.createElement('span');
-                const base = 28 + Math.round(Math.abs(Math.sin(i * .42)) * 54);
-                bar.style.height = Math.min(100, base + Math.round(Math.random() * 16)) + '%';
                 bar.style.setProperty('--i', i);
+                bar.style.height = '6%';
+                bar.style.opacity = '.16';
                 trace.append(bar);
             }
         }
@@ -1626,13 +1851,15 @@
         refreshPreflight();
         refreshAudit();
         setInterval(clockTick, 1000);
-        setInterval(() => { if (document.visibilityState !== 'hidden') fetchState(); }, 1500);
+        // 后台也要轮询：浏览器对隐藏页节流到约 1 次/分钟，但这仍足以让
+        // controlReady 保持可用并在服务端重启后自动接回控制权。
+        setInterval(fetchState, 1500);
         setInterval(() => {
             if (document.visibilityState === 'hidden') return;
             refreshPreflight();
             refreshAudit();
         }, 5000);
-        setInterval(renewControl, 8000);
+        setInterval(renewControl, 15000);
         const frameLoop = async () => {
             try { await refreshFrame(); } catch (err) { /* 下一帧再试 */ }
             setTimeout(frameLoop, 200);
@@ -1641,7 +1868,8 @@
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible') {
                 stateAt = 0;
-                setTimeout(fetchState, 1000);
+                fetchState();
+                queueAutoLease();
             }
         });
     }

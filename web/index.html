@@ -403,6 +403,125 @@
             transition: border-color .15s ease, box-shadow .15s ease;
         }
         .stage-select:focus { outline: none; border-color: var(--kt-red); box-shadow: 0 0 0 3px var(--kt-red-soft); }
+
+        /* ── 主题化下拉（形象 / 音色共用；原生 select 只存值，不露系统 popup） ── */
+        .theme-picker { position: relative; display: inline-flex; flex: 0 0 auto; max-width: 260px; }
+        .theme-picker.is-block { display: flex; width: 100%; max-width: none; }
+        .picker-trigger {
+            display: inline-flex; align-items: center; gap: 8px;
+            width: 100%; min-width: 132px; max-width: 260px;
+            padding: 0 10px 0 11px;
+            background-image: none; text-align: left;
+        }
+        .theme-picker.is-block .picker-trigger { max-width: none; }
+        .picker-trigger-label {
+            flex: 1 1 auto; min-width: 0;
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .picker-trigger-tags { display: inline-flex; gap: 4px; flex: none; }
+        .picker-tag {
+            flex: none; padding: 2px 5px; border-radius: 4px;
+            border: 1px solid var(--kt-border-2); background: var(--kt-surface-2);
+            font-size: 10px; line-height: 1.3; letter-spacing: .04em;
+            color: var(--kt-text-3); white-space: nowrap;
+        }
+        .picker-tag.is-warn { color: var(--kt-warning); border-color: var(--kt-border-2); }
+        .picker-trigger .picker-chevron {
+            flex: none; width: 13px; height: 13px;
+            color: var(--kt-text-3);
+            transition: transform .16s ease, color .16s ease;
+        }
+        .picker-trigger[aria-expanded="true"] {
+            border-color: var(--kt-red-line);
+            box-shadow: 0 0 0 3px var(--kt-red-soft);
+        }
+        .picker-trigger[aria-expanded="true"] .picker-chevron {
+            transform: rotate(180deg); color: var(--kt-red-ink);
+        }
+
+        .picker-menu {
+            position: absolute; top: calc(100% + 8px); left: 0; z-index: 70;
+            width: max-content; min-width: min(100%, 320px); max-width: min(420px, calc(100vw - 24px));
+            padding: 6px;
+            background: var(--kt-surface-solid);
+            border: 1px solid var(--kt-border);
+            border-radius: 12px;
+            box-shadow: var(--kt-shadow-pop);
+        }
+        .theme-picker.is-block .picker-menu {
+            min-width: min(100%, 360px); max-width: min(560px, calc(100vw - 24px));
+        }
+        .picker-menu[hidden] { display: none !important; }
+        .picker-menu.is-up { top: auto; bottom: calc(100% + 8px); }
+        .picker-menu-head {
+            display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+            padding: 6px 10px 6px; border-bottom: 1px solid var(--kt-border-2);
+            font-size: 11px; letter-spacing: .06em; color: var(--kt-text-4);
+        }
+        .picker-menu-head small { font-size: 10px; letter-spacing: 0; color: var(--kt-text-4); }
+        .picker-menu-list {
+            max-height: 322px; overflow-y: auto; overscroll-behavior: contain;
+            margin-top: 4px;
+            scrollbar-width: thin; scrollbar-color: var(--kt-border) transparent;
+        }
+        .picker-menu-list::-webkit-scrollbar { width: 7px; }
+        .picker-menu-list::-webkit-scrollbar-thumb { background: var(--kt-border); border-radius: 4px; }
+        .picker-menu-note {
+            margin-top: 4px; padding: 7px 10px 3px;
+            border-top: 1px solid var(--kt-border-2);
+            font-size: 11px; line-height: 1.45; color: var(--kt-text-4);
+        }
+        .picker-group-label {
+            padding: 8px 10px 3px;
+            font-size: 10px; letter-spacing: .06em; color: var(--kt-text-4);
+            white-space: nowrap;
+        }
+        .picker-option {
+            display: flex; align-items: center; gap: 10px;
+            width: 100%; padding: 7px 9px; border: 0; border-radius: 8px;
+            background: transparent; color: var(--kt-text-1);
+            font-size: 13px; text-align: left; cursor: pointer;
+        }
+        .picker-option:hover, .picker-option.is-active { background: var(--kt-hover-bg); }
+        .picker-option[aria-selected="true"] { background: var(--kt-red-soft); }
+        .picker-option[aria-selected="true"] .picker-option-title { color: var(--kt-red-ink); }
+        .picker-option:focus-visible { outline: 1px solid var(--kt-red-line); outline-offset: -1px; }
+        .picker-thumb {
+            flex: none; width: 34px; height: 34px; border-radius: 8px;
+            object-fit: cover; background: var(--kt-surface-2);
+            border: 1px solid var(--kt-border-2);
+        }
+        .picker-thumb.is-fallback {
+            display: inline-flex; align-items: center; justify-content: center;
+            font-size: 12px; font-weight: 600; color: var(--kt-text-3);
+        }
+        .picker-option-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+        .picker-option-name {
+            display: flex; align-items: center; gap: 6px; min-width: 0;
+            font-weight: 500; line-height: 1.45;
+        }
+        .picker-option-title {
+            min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .picker-option-tags { display: inline-flex; gap: 4px; flex: none; }
+        .picker-option-meta {
+            display: flex; align-items: center; gap: 6px; min-width: 0;
+            font-size: 11px; line-height: 1.35; color: var(--kt-text-3);
+        }
+        .picker-option-meta .po-id {
+            min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 10px; color: var(--kt-text-4);
+        }
+        .picker-option-meta .po-note { flex: none; }
+        .picker-option-meta .po-note.is-warn { color: var(--kt-warning); }
+        .picker-option-meta .po-note.is-ready { color: var(--kt-success); }
+        .picker-option-check {
+            flex: none; width: 14px; height: 14px; opacity: 0;
+            color: var(--kt-red-ink);
+        }
+        .picker-option[aria-selected="true"] .picker-option-check { opacity: 1; }
+
         .stage-divider { width: 1px; height: 20px; background: var(--kt-border); margin: 0 2px; }
         .stage-spacer { flex: 1 1 auto; }
         .console-rec::before {
@@ -535,7 +654,7 @@
         @media (prefers-reduced-motion: reduce) {
             .fade-up, #video, #bigscreenVideo, .kt-video-status.is-on,
             .kt-vs-eq i, .kt-vs-bar i, .kt-spin, .monitor-rec.is-rec::before,
-            .console-rec.is-rec::before, .stage-btn { animation: none !important; transition: none !important; }
+            .console-rec.is-rec::before, .stage-btn, .picker-chevron { animation: none !important; transition: none !important; }
             .caption-drawer, .caption-drawer-backdrop, .rec-toast { transition: none !important; }
         }
         @media print {
@@ -566,6 +685,8 @@
             .stage-controls { padding: 10px 13px; gap: 6px; }
             .control-field { width: 100%; }
             .stage-select { max-width: none; width: 100%; }
+            .theme-picker { width: 100%; max-width: none; }
+            .picker-trigger { max-width: none; }
             .stage-controls .stage-btn:not(.primary):not(.icon-only) { height: 34px; padding: 0 10px; }
             .stage-divider, .stage-spacer { display: none; }
             .advanced-panel { margin: 0 13px; }
@@ -837,12 +958,31 @@
             </div>
 
             <div class="stage-controls">
-                <label class="control-field" for="offerAvatar">
-                    <span class="control-label">形象</span>
-                    <select class="stage-select" id="offerAvatar">
-                        <option value="">服务端默认形象</option>
-                    </select>
-                </label>
+                <div class="control-field">
+                    <span class="control-label" id="avatarLabel">形象</span>
+                    <div class="theme-picker" id="avatarPicker">
+                        <button type="button" class="stage-select picker-trigger" id="offerAvatarTrigger"
+                                aria-haspopup="listbox" aria-expanded="false" aria-controls="avatarMenu"
+                                aria-labelledby="avatarLabel">
+                            <span class="picker-trigger-label" id="offerAvatarLabel">服务端默认形象</span>
+                            <span class="picker-trigger-tags" id="offerAvatarTags" hidden></span>
+                            <svg class="picker-chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+                        </button>
+                        <div class="picker-menu" id="avatarMenu" role="listbox" tabindex="-1"
+                             aria-labelledby="avatarLabel" hidden>
+                            <div class="picker-menu-head">
+                                <span>选择形象</span>
+                                <small id="avatarMenuCount"></small>
+                            </div>
+                            <div class="picker-menu-list" id="avatarMenuList"></div>
+                            <div class="picker-menu-note">选好后点「开始连接」应用；会议中需结束后再切换。</div>
+                        </div>
+                        <!-- 原生 select 只存值（对接 /offer 和切换逻辑），不参与展示 -->
+                        <select class="sr-only" id="offerAvatar" tabindex="-1" aria-hidden="true">
+                            <option value="">服务端默认形象</option>
+                        </select>
+                    </div>
+                </div>
                 <button class="stage-btn btn-primary-custom" id="btnStart" onclick="start()">
                     <svg class="icon" aria-hidden="true"><use href="#i-plug"/></svg>
                     开始连接
@@ -895,13 +1035,32 @@
             <div class="advanced-panel" id="advancedPanel" hidden>
                 <div class="advanced-grid">
                     <div class="field" style="grid-column: 1 / -1;">
-                        <label for="offerRefAudio">音色</label>
-                        <select class="stage-select" id="offerRefAudio" style="max-width:none;width:100%;">
-                            <option value="">服务端默认音色</option>
-                        </select>
+                        <label id="voiceLabel" for="offerRefAudioTrigger">音色</label>
+                        <div class="theme-picker is-block" id="voicePicker">
+                            <button type="button" class="stage-select picker-trigger" id="offerRefAudioTrigger"
+                                    aria-haspopup="listbox" aria-expanded="false" aria-controls="voiceMenu"
+                                    aria-labelledby="voiceLabel">
+                                <span class="picker-trigger-label" id="offerRefAudioLabel">服务端默认音色</span>
+                                <span class="picker-trigger-tags" id="offerRefAudioTags" hidden></span>
+                                <svg class="picker-chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+                            </button>
+                            <div class="picker-menu" id="voiceMenu" role="listbox" tabindex="-1"
+                                 aria-labelledby="voiceLabel" hidden>
+                                <div class="picker-menu-head">
+                                    <span>选择音色</span>
+                                    <small id="voiceMenuCount"></small>
+                                </div>
+                                <div class="picker-menu-list" id="voiceMenuList"></div>
+                                <div class="picker-menu-note">音色按会话生效：重新打开画面（开始连接）后换音色，当前会话保持原音色。</div>
+                            </div>
+                            <!-- 原生 select 只存值（/offer 的 refaudio），不参与展示 -->
+                            <select class="sr-only" id="offerRefAudio" tabindex="-1" aria-hidden="true">
+                                <option value="">服务端默认音色</option>
+                            </select>
+                        </div>
                     </div>
                 </div>
-                <p class="hint" id="offerVoiceHint">音色名称对应 TTS 音色库里的参考音频与参考文本；留空使用 config.yaml 的 REF_FILE。可在「管理工作台 → TTS 语音」试听或上传克隆音色。</p>
+                <p class="hint" id="offerVoiceHint">音色按会话生效：选择后重新打开画面（开始连接）才会换音色，当前会话保持原音色。音色名称对应 TTS 音色库里的参考音频与参考文本；留空使用 config.yaml 的 REF_FILE。可在「管理工作台 → TTS 语音」试听或上传克隆音色。</p>
                 <div class="advanced-sub" id="actionChoreo" hidden>
                     <div class="advanced-sub-head">动作编排 <span class="advanced-sub-note">按服务端 customvideo_config 切换空闲动作</span></div>
                     <div class="inline-field">
@@ -1166,6 +1325,8 @@ function watchFirstVideoFrame() {
 // ─── 从 URL 参数预填（由形象管理页「使用」跳转而来）─────────
 const _query = new URLSearchParams(location.search);
 let currentAvatarId = '';
+// 当前节目会话实际使用的音色（由 /api/admin/sessions 回读，用于 trigger 的「待应用」标记）
+let appliedVoice = '';
 // 没有已连接/待恢复的节目时，不自动进大屏，先让用户看到形象下拉和开始连接。
 window.kunyuAllowAutoBigscreen = function () {
     try {
@@ -1174,6 +1335,17 @@ window.kunyuAllowAutoBigscreen = function () {
 };
 
 // ─── 形象下拉：默认走服务端，可选已生成完成的形象 ─────────
+// 展示名去掉「（Txx 模板）」这类后缀，模板编号单独做小标签；
+// 原始 id 放在副标题里，避免长串 id 把选项撑得看不清。
+function avatarNameParts(name, id) {
+    const raw = String(name || id || '').trim();
+    const tagMatch = raw.match(/[（(](T\d+)\s*模板[）)]/);
+    const tag = tagMatch ? tagMatch[1] : '';
+    let label = raw.replace(/[（(][^）)]*模板[）)]/g, '').trim();
+    if (!label) label = String(id || '');
+    return {label, tag, raw};
+}
+
 async function loadAvatarOptions() {
     const sel = document.getElementById('offerAvatar');
     if (!sel) return;
@@ -1191,15 +1363,386 @@ async function loadAvatarOptions() {
             if ([...sel.options].some(o => o.value === a.avatar_id)) return;
             const opt = document.createElement('option');
             opt.value = a.avatar_id;
-            const label = a.name ? `${a.name}（${a.avatar_id}）` : a.avatar_id;
-            opt.textContent = label + (a.renderable === false ? ' · 切换约 1–2 秒' : '');
+            const parts = avatarNameParts(a.name, a.avatar_id);
+            const switchNote = a.renderable === false ? '开始前切换约 1–2 秒' : '';
+            opt.textContent = parts.label
+                + (parts.tag ? ` · ${parts.tag}` : '')
+                + (switchNote ? `（${switchNote}）` : '');
+            opt.dataset.label = parts.label;
+            if (parts.tag) opt.dataset.tag = parts.tag;
+            opt.dataset.renderable = a.renderable === false ? '0' : '1';
+            if (a.thumbnail) opt.dataset.thumb = a.thumbnail;
             sel.appendChild(opt);
         });
+        // 没选过、URL 也没指定时，直接把当前正在渲染的形象显示出来，
+        // 避免页面写着「服务端默认形象」但大屏上其实是某个模板。
+        if (current && !sel.value && !_query.get('avatar')) sel.value = current.avatar_id;
     } catch (e) { /* 接口不可用时保留下拉里的默认项 */ }
+    if (window.kunyuAvatarPicker) window.kunyuAvatarPicker.refresh();
 }
+
+// ─── 主题化下拉：形象 / 音色共用（原生 select 只负责存值） ──
+// 系统 popup 在深/浅主题下都不受控，而且会把所有选项连同长 id 一次铺开。
+// 这里统一成带分组、缩略图（可选）、限高滚动和键盘操作的 listbox。
+function initThemedPicker(cfg) {
+    const picker = document.getElementById(cfg.picker);
+    const trigger = document.getElementById(cfg.trigger);
+    const triggerLabel = document.getElementById(cfg.label);
+    const triggerTags = document.getElementById(cfg.tags);
+    const menu = document.getElementById(cfg.menu);
+    const list = document.getElementById(cfg.list);
+    const countEl = cfg.count ? document.getElementById(cfg.count) : null;
+    const select = document.getElementById(cfg.select);
+    if (!picker || !trigger || !triggerLabel || !menu || !list || !select) return null;
+
+    const metaOf = cfg.metaOf;
+    const groupsOf = cfg.groupsOf;
+    const idPrefix = cfg.idPrefix || 'pickerOption';
+    const fallbackTitle = cfg.fallbackTitle || '使用服务端当前配置';
+    let activeId = null;
+
+    function addTags(container, tags, warn) {
+        container.innerHTML = '';
+        (tags || []).forEach(text => {
+            if (!text) return;
+            const chip = document.createElement('span');
+            chip.className = 'picker-tag' + (warn ? ' is-warn' : '');
+            chip.textContent = text;
+            container.appendChild(chip);
+        });
+        container.hidden = !container.childElementCount;
+    }
+
+    function syncTrigger() {
+        const meta = metaOf(select.options[select.selectedIndex]);
+        triggerLabel.textContent = meta.label;
+        const tags = (meta.tags || []).slice();
+        if (meta.triggerTag) tags.push(meta.triggerTag);
+        addTags(triggerTags, tags, meta.warn);
+        trigger.title = meta.title || (meta.value ? `${meta.label}（${meta.value}）` : fallbackTitle);
+        trigger.disabled = !!select.disabled;
+    }
+
+    function makeThumb(meta) {
+        const fallback = () => {
+            const span = document.createElement('span');
+            span.className = 'picker-thumb is-fallback';
+            span.textContent = (meta.label || '自').slice(0, 1);
+            span.setAttribute('aria-hidden', 'true');
+            return span;
+        };
+        if (!meta.thumb) return fallback();
+        const img = new Image();
+        img.className = 'picker-thumb';
+        img.alt = '';
+        img.loading = 'lazy';
+        img.src = meta.thumb;
+        img.addEventListener('error', () => {
+            const span = fallback();
+            if (img.parentNode) img.replaceWith(span);
+        });
+        return img;
+    }
+
+    function rowId(value) {
+        return idPrefix + '-' + (value ? value.replace(/[^A-Za-z0-9_-]/g, '_') : 'default');
+    }
+
+    function makeRow(meta) {
+        const row = document.createElement('div');
+        row.className = 'picker-option';
+        row.id = rowId(meta.value);
+        row.setAttribute('role', 'option');
+        row.setAttribute('aria-selected', String(meta.value === select.value));
+        row.dataset.value = meta.value;
+        row.title = meta.title || (meta.id ? `${meta.label}（${meta.id}）` : meta.label);
+        if (meta.thumb !== null) row.appendChild(makeThumb(meta));
+
+        const main = document.createElement('div');
+        main.className = 'picker-option-main';
+        const name = document.createElement('span');
+        name.className = 'picker-option-name';
+        const title = document.createElement('span');
+        title.className = 'picker-option-title';
+        title.textContent = meta.label;
+        name.appendChild(title);
+        if (meta.tags && meta.tags.length) {
+            const tags = document.createElement('span');
+            tags.className = 'picker-option-tags';
+            meta.tags.forEach(text => {
+                if (!text) return;
+                const chip = document.createElement('span');
+                chip.className = 'picker-tag' + (meta.warn ? ' is-warn' : '');
+                chip.textContent = text;
+                tags.appendChild(chip);
+            });
+            if (tags.childElementCount) name.appendChild(tags);
+        }
+        main.appendChild(name);
+
+        if (meta.id || meta.note) {
+            const metaLine = document.createElement('span');
+            metaLine.className = 'picker-option-meta';
+            if (meta.id) {
+                const idEl = document.createElement('span');
+                idEl.className = 'po-id';
+                idEl.textContent = meta.id;
+                metaLine.appendChild(idEl);
+            }
+            if (meta.note) {
+                const note = document.createElement('span');
+                note.className = 'po-note' + (meta.warn ? ' is-warn' : (meta.ready ? ' is-ready' : ''));
+                note.textContent = meta.note;
+                metaLine.appendChild(note);
+            }
+            main.appendChild(metaLine);
+        }
+        row.appendChild(main);
+
+        const check = document.createElement('span');
+        check.className = 'picker-option-check';
+        check.setAttribute('aria-hidden', 'true');
+        check.textContent = '✓';
+        row.appendChild(check);
+
+        row.addEventListener('click', () => commit(meta.value));
+        return row;
+    }
+
+    function renderMenu() {
+        list.innerHTML = '';
+        activeId = null;
+        groupsOf(select).forEach(group => {
+            const options = group.options || [];
+            if (!options.length) return;
+            if (group.label) {
+                const head = document.createElement('div');
+                head.className = 'picker-group-label';
+                head.textContent = group.label;
+                list.appendChild(head);
+            }
+            options.forEach(opt => list.appendChild(makeRow(metaOf(opt))));
+        });
+    }
+
+    function setActive(id, scroll) {
+        const rows = [...list.querySelectorAll('.picker-option')];
+        activeId = id;
+        rows.forEach(r => r.classList.toggle('is-active', r.id === id));
+        if (id) menu.setAttribute('aria-activedescendant', id);
+        else menu.removeAttribute('aria-activedescendant');
+        if (scroll !== false) {
+            const row = rows.find(r => r.id === id);
+            if (row) row.scrollIntoView({block: 'nearest'});
+        }
+    }
+
+    function positionMenu() {
+        // 控制条/高级面板在卡片里，卡片本身 overflow:hidden；向下打开会被裁掉，
+        // 所以按可用空间选择向上/向下，并限制列表高度。
+        const rect = trigger.getBoundingClientRect();
+        const card = picker.closest('.stage-card');
+        const cardRect = card ? card.getBoundingClientRect() : null;
+        const clipTop = cardRect ? cardRect.top : 0;
+        const clipBottom = cardRect ? cardRect.bottom : window.innerHeight;
+        const gap = 8;
+        const below = clipBottom - rect.bottom - gap - 6;
+        const above = rect.top - clipTop - gap - 6;
+        menu.classList.remove('is-up');
+        list.style.maxHeight = '';
+        const natural = menu.offsetHeight;
+        if (below >= natural) return;
+        if (below >= above) {
+            list.style.maxHeight = Math.max(96, Math.min(322, below - 70)) + 'px';
+            return;
+        }
+        menu.classList.add('is-up');
+        // 头部 + 底部说明大约 70px，剩下给列表
+        list.style.maxHeight = Math.max(96, Math.min(322, above - 70)) + 'px';
+    }
+
+    function openMenu() {
+        if (trigger.disabled) return;
+        renderMenu();
+        menu.hidden = false;
+        trigger.setAttribute('aria-expanded', 'true');
+        positionMenu();
+        if (countEl) {
+            const more = list.scrollHeight > list.clientHeight + 1;
+            countEl.textContent = `${select.options.length} 个` + (more ? ' · 可滚动' : '');
+        }
+        const rows = [...list.querySelectorAll('.picker-option')];
+        const selected = rows.find(r => r.dataset.value === select.value) || rows[0];
+        setActive(selected ? selected.id : null, false);
+        menu.focus({preventScroll: true});
+        if (selected) selected.scrollIntoView({block: 'nearest'});
+    }
+
+    function closeMenu(focusTrigger) {
+        if (menu.hidden) return;
+        menu.hidden = true;
+        trigger.setAttribute('aria-expanded', 'false');
+        menu.removeAttribute('aria-activedescendant');
+        list.querySelectorAll('.picker-option.is-active').forEach(r => r.classList.remove('is-active'));
+        activeId = null;
+        if (focusTrigger) trigger.focus();
+    }
+
+    function commit(value) {
+        if (select.value !== value) {
+            select.value = value;
+            select.dispatchEvent(new Event('change', {bubbles: true}));
+        }
+        syncTrigger();
+        closeMenu(true);
+    }
+
+    trigger.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (menu.hidden) openMenu(); else closeMenu();
+    });
+    trigger.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openMenu();
+        } else if (e.key === 'Escape') {
+            closeMenu();
+        }
+    });
+    menu.addEventListener('keydown', (e) => {
+        const rows = [...list.querySelectorAll('.picker-option')];
+        const idx = rows.findIndex(r => r.id === activeId);
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            const step = e.key === 'ArrowDown' ? 1 : -1;
+            const next = Math.min(rows.length - 1, Math.max(0, idx + step));
+            if (rows[next]) setActive(rows[next].id);
+        } else if (e.key === 'Home' || e.key === 'End') {
+            e.preventDefault();
+            const row = rows[e.key === 'Home' ? 0 : rows.length - 1];
+            if (row) setActive(row.id);
+        } else if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            if (idx >= 0) commit(rows[idx].dataset.value);
+        } else if (e.key === 'Escape') {
+            e.preventDefault();
+            closeMenu(true);
+        } else if (e.key === 'Tab') {
+            // 关闭并把焦点放回 trigger，默认 Tab 行为继续走到下一个控件
+            closeMenu(true);
+        }
+    });
+    document.addEventListener('pointerdown', (e) => {
+        if (!menu.hidden && !picker.contains(e.target)) closeMenu();
+    }, true);
+    window.addEventListener('resize', () => closeMenu());
+    select.addEventListener('change', syncTrigger);
+
+    syncTrigger();
+    return {
+        refresh: function () {
+            syncTrigger();
+            if (!menu.hidden) openMenu();
+        },
+        close: function () { closeMenu(); },
+    };
+}
+
+function avatarPickerMeta(opt) {
+    if (!opt || !opt.value) {
+        return {value: '', id: '', label: '服务端默认形象', tags: [], note: '跟随服务端当前配置',
+                thumb: null, ready: false, warn: false};
+    }
+    const ready = opt.dataset.renderable !== '0';
+    return {
+        value: opt.value,
+        id: opt.value,
+        label: opt.dataset.label || opt.value,
+        tags: opt.dataset.tag ? [opt.dataset.tag] : [],
+        note: opt.dataset.note || (ready ? '当前渲染' : ''),
+        thumb: opt.dataset.thumb || '',
+        ready: ready,
+        warn: !ready,
+        // 选了但还没点「开始连接」热切换：在 trigger 上标出来，别让人误以为已生效
+        triggerTag: (opt.value && opt.value !== currentAvatarId) ? '待应用' : '',
+    };
+}
+
+function avatarPickerGroups(select) {
+    const opts = [...select.options];
+    const def = opts.find(o => !o.value);
+    const ready = opts.filter(o => o.value && o.dataset.renderable !== '0');
+    const switchable = opts.filter(o => o.value && o.dataset.renderable === '0');
+    return [
+        {label: null, options: def ? [def] : []},
+        {label: '已加载 · 可直接使用', options: ready},
+        {label: '可切换 · 开始前约 1–2 秒', options: switchable},
+    ];
+}
+
+function voicePickerMeta(opt) {
+    if (!opt) {
+        return {value: '', id: '', label: '服务端默认音色', tags: [], note: '跟随服务端配置',
+                thumb: null, ready: false, warn: false};
+    }
+    if (!opt.value) {
+        const def = opt.dataset.voice || '';
+        return {value: '', id: '', label: '服务端默认音色', tags: def ? [def] : [],
+                note: '跟随服务端配置', thumb: null, ready: false, warn: false,
+                triggerTag: (def && appliedVoice && appliedVoice !== def) ? '待应用' : ''};
+    }
+    return {
+        value: opt.value,
+        id: opt.dataset.showId === '1' ? opt.value : '',
+        label: opt.dataset.label || opt.value,
+        tags: (opt.dataset.tags || '').split('|').filter(Boolean),
+        note: opt.dataset.note || '',
+        thumb: null,
+        ready: false,
+        warn: opt.dataset.warn === '1',
+        // 音色是会话级参数：与当前会话实际音色不同就标「待应用」
+        triggerTag: (opt.value && opt.value !== appliedVoice) ? '待应用' : '',
+    };
+}
+
+function voicePickerGroups(select) {
+    const direct = [];
+    const groups = [];
+    [...select.children].forEach(child => {
+        if (child.tagName === 'OPTGROUP') {
+            groups.push({label: child.label || '音色', options: [...child.children]});
+        } else if (child.tagName === 'OPTION') {
+            direct.push(child);
+        }
+    });
+    return [{label: null, options: direct}, ...groups];
+}
+
+window.kunyuAvatarPicker = initThemedPicker({
+    picker: 'avatarPicker', trigger: 'offerAvatarTrigger', label: 'offerAvatarLabel',
+    tags: 'offerAvatarTags', menu: 'avatarMenu', list: 'avatarMenuList',
+    count: 'avatarMenuCount', select: 'offerAvatar', idPrefix: 'avatarOption',
+    fallbackTitle: '使用服务端当前形象',
+    metaOf: avatarPickerMeta,
+    groupsOf: avatarPickerGroups,
+});
+
+window.kunyuVoicePicker = initThemedPicker({
+    picker: 'voicePicker', trigger: 'offerRefAudioTrigger', label: 'offerRefAudioLabel',
+    tags: 'offerRefAudioTags', menu: 'voiceMenu', list: 'voiceMenuList',
+    count: 'voiceMenuCount', select: 'offerRefAudio', idPrefix: 'voiceOption',
+    fallbackTitle: '使用服务端默认音色',
+    metaOf: voicePickerMeta,
+    groupsOf: voicePickerGroups,
+});
 
 // ─── 音色下拉：读取 TTS 音色库（预置 + 克隆），留空走服务端默认 ───
 const LS_HOST_VOICE = 'kunyu_host_voice_v1';
+// 合成速度低于实时的音色（与 host.html 同一口径）：只做提示，仍然可选。
+const SLOW_HOST_VOICES = ['yanwh', 'lele'];
+function hostVoiceIsSlowName(name) {
+    return SLOW_HOST_VOICES.includes(String(name || '').trim());
+}
 
 async function loadVoiceOptions() {
     const sel = document.getElementById('offerRefAudio');
@@ -1214,6 +1757,9 @@ async function loadVoiceOptions() {
         const data = (payload && payload.code === 0 && payload.data) ? payload.data : {};
         const names = Array.isArray(data.voices) ? data.voices.map(v => String(v)).filter(Boolean) : [];
         const uploadedItems = Array.isArray(data.uploaded_voices) ? data.uploaded_voices : [];
+        const displayNames = (data.display_names && typeof data.display_names === 'object')
+            ? data.display_names : {};
+        const labelOf = name => String(displayNames[name] || name);
         const cloneNames = new Set(uploadedItems.filter(v => {
             const consent = String((v && v.consent) || '').toLowerCase();
             return !consent.includes('fleurs') && !consent.includes('aishell') && !consent.startsWith('consent_seed_');
@@ -1223,6 +1769,7 @@ async function loadVoiceOptions() {
         const defaultOpt = document.createElement('option');
         defaultOpt.value = '';
         defaultOpt.textContent = def ? `服务端默认音色（${def}）` : '服务端默认音色';
+        defaultOpt.dataset.voice = def;
         sel.appendChild(defaultOpt);
         const appendGroup = (label, items) => {
             if (!items.length) return;
@@ -1232,9 +1779,28 @@ async function loadVoiceOptions() {
                 const opt = document.createElement('option');
                 opt.value = name;
                 const clone = cloneNames.has(name.toLowerCase());
+                const slow = hostVoiceIsSlowName(name);
+                const labelText = labelOf(name);
                 opt.textContent = (name === def ? `${name}（默认）` : name)
-                    + (clone ? '（内部测试·禁商用）' : '');
-                if (clone) opt.title = '克隆音色仅限内部测试，不可对外商业使用。';
+                    + (clone ? '（内部测试·禁商用）' : '')
+                    + (slow ? '（较慢，不推荐）' : '');
+                opt.dataset.label = labelText;
+                opt.dataset.showId = labelText !== name ? '1' : '0';
+                const tags = [];
+                if (name === def) tags.push('默认');
+                if (clone) tags.push('克隆');
+                if (slow) tags.push('慢');
+                if (tags.length) opt.dataset.tags = tags.join('|');
+                const notes = [];
+                if (clone) notes.push('仅限内部测试·禁商用');
+                if (slow) notes.push('合成低于实时，长句可能停顿');
+                if (notes.length) opt.dataset.note = notes.join('；');
+                opt.dataset.warn = (clone || slow) ? '1' : '0';
+                if (clone) {
+                    opt.title = '克隆音色仅限内部测试，不可对外商业使用。';
+                } else if (slow) {
+                    opt.title = '实测合成速度低于实时，长句可能停顿；建议改用 zh_meet_m01。';
+                }
                 group.appendChild(opt);
             });
             sel.appendChild(group);
@@ -1246,15 +1812,17 @@ async function loadVoiceOptions() {
             try { localStorage.removeItem(LS_HOST_VOICE); } catch (e) { /* ignore */ }
         }
         if (hint) {
-            hint.textContent = payload && payload.message
-                ? `音色库提示：${payload.message}；可继续使用服务端默认音色。`
-                : '音色名称对应 TTS 音色库里的参考音频与参考文本；留空使用 config.yaml 的 REF_FILE。可在「管理工作台 → TTS 语音」试听或上传克隆音色。克隆音色仅限内部测试，不可对外商业使用。';
+            hint.textContent = '音色按会话生效：选择后重新打开画面（开始连接）才会换音色，当前会话保持原音色。'
+                + (payload && payload.message
+                    ? `音色库提示：${payload.message}；可继续使用服务端默认音色。`
+                    : '音色名称对应 TTS 音色库里的参考音频与参考文本；留空使用 config.yaml 的 REF_FILE。可在「管理工作台 → TTS 语音」试听或上传克隆音色。克隆音色仅限内部测试，不可对外商业使用。');
         }
     } catch (e) {
         sel.innerHTML = '<option value="">服务端默认音色</option>';
-        if (hint) hint.textContent = '音色库暂不可用；本场将使用服务端默认音色。';
+        if (hint) hint.textContent = '音色按会话生效：选择后重新打开画面（开始连接）才会换音色。音色库暂不可用；本场将使用服务端默认音色。';
     }
     updateConsoleMeta();
+    if (window.kunyuVoicePicker) window.kunyuVoicePicker.refresh();
 }
 
 // ─── 动作编排：仅在服务端配置了 customvideo_config 时显示 ───
@@ -1295,10 +1863,15 @@ if (_query.get('avatar')) {
     if (sel && ![...sel.options].some(o => o.value === v)) {
         const opt = document.createElement('option');
         opt.value = v;
-        opt.textContent = v + '（来自形象管理）';
+        const parts = avatarNameParts(v, v);
+        opt.textContent = `${parts.label}（来自形象管理）`;
+        opt.dataset.label = parts.label;
+        opt.dataset.note = '来自形象管理页链接';
+        opt.dataset.renderable = '0';
         sel.appendChild(opt);
     }
     if (sel) sel.value = v;
+    if (window.kunyuAvatarPicker) window.kunyuAvatarPicker.refresh();
 }
 
 function updateConsoleMeta() {
@@ -1306,7 +1879,12 @@ function updateConsoleMeta() {
     const voice = document.getElementById('offerRefAudio');
     const avEl = document.getElementById('statAvatar');
     const voiceEl = document.getElementById('statVoice');
-    if (avEl) avEl.textContent = (av && av.value) ? av.value : '服务端默认';
+    if (avEl) {
+        const chosen = av && av.selectedOptions && av.selectedOptions[0];
+        avEl.textContent = (av && av.value)
+            ? ((chosen && chosen.dataset && chosen.dataset.label) || av.value)
+            : '服务端默认';
+    }
     if (voiceEl) voiceEl.textContent = (voice && voice.value.trim()) ? voice.value.trim() : '服务端默认';
 }
 
@@ -1450,6 +2028,21 @@ function setVideoEmpty(msg) {
     } else {
         el.classList.add('hide');
     }
+}
+
+// 会话建立后回读该会话的真实音色：resume/加入已有节目时 /offer 的 refaudio
+// 不会生效，只有服务端会话上的 REF_FILE 才是正在用的音色。
+async function syncAppliedVoice(sid) {
+    if (!sid) return;
+    try {
+        const res = await fetch('/api/admin/sessions', {cache: 'no-store'});
+        if (!res.ok) return;
+        const payload = await res.json();
+        const sessions = (payload && payload.code === 0 && payload.data && payload.data.sessions) || [];
+        const mine = sessions.find(item => item && item.sessionid === sid);
+        if (mine && mine.REF_FILE !== undefined) appliedVoice = String(mine.REF_FILE || '');
+        if (window.kunyuVoicePicker) window.kunyuVoicePicker.refresh();
+    } catch (e) { /* 会话信息不可用时保留旧值 */ }
 }
 
 function setSessionId(sid) {
@@ -1611,7 +2204,10 @@ async function negotiate(myPc, mySeq, myAbort) {
             console.warn('丢弃过期 answer：signalingState=' + myPc.signalingState);
             return;
         }
-        if (answer.sessionid) setSessionId(answer.sessionid);
+        if (answer.sessionid) {
+            setSessionId(answer.sessionid);
+            syncAppliedVoice(answer.sessionid);
+        }
         viewerInstance = (answer.viewer_instance !== undefined) ? answer.viewer_instance : null;
         if (answer.audio_owner !== undefined) {
             viewerAudioOwner = !!answer.audio_owner;
@@ -1659,6 +2255,7 @@ async function ensureSelectedAvatar() {
             throw new Error(data.msg || `切换失败（HTTP ${res.status}）`);
         }
         currentAvatarId = wanted;
+        if (window.kunyuAvatarPicker) window.kunyuAvatarPicker.refresh();
         console.info('[index] avatar switched to %s', wanted);
         return true;
     } catch (e) {
@@ -1829,12 +2426,22 @@ function scheduleAutoReconnect(kind) {
     clearTimeout(autoReconnectTimer);
     autoReconnectTimer = setTimeout(() => {
         if (manualDisconnect) return;
-        // 断线后页面可能已被用户切走；回来时再连
-        if (document.hidden) { scheduleAutoReconnect('hidden'); return; }
+        // 舞台窗口常被编导台/其它窗口遮挡，Chrome 会把它判为 hidden 并节流
+        // 定时器；WebRTC 在后台仍可重建，不能等窗口可见才重连。
         start._auto = true;
         try { start(); } finally { start._auto = false; }
     }, delay);
 }
+
+// 从后台切回时立即补一次重连（不依赖被节流的 setTimeout）。
+document.addEventListener('visibilitychange', function () {
+    if (document.hidden || manualDisconnect || !everConnected) return;
+    if (connState === 'connected' || connState === 'connecting') return;
+    clearTimeout(autoReconnectTimer);
+    autoReconnectTimer = null;
+    if (autoReconnectTries >= 6) autoReconnectTries = 0;
+    scheduleAutoReconnect('visible');
+});
 
 function stop() {
     manualDisconnect = true;
@@ -3049,7 +3656,7 @@ startStageSidebarPolling();
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261207b';
+    var show = '/assets/js/show-agent.js?v=20261208-resilience';
     if (forced === '0') return load(legacy);
     if (forced === '1') return load(show);
     // 自动探测：Show Control Plane 已部署就切 v1，否则保持 v0。

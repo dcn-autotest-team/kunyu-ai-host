@@ -132,7 +132,8 @@
 - `GET /api/show/audit?limit=100` → `{code:0,data:{items:[…]}}`
 - `GET /api/show/frame` → 最新 JPEG（404 = 无画面；`X-Frame-Ts/Width/Height`）
 - `POST /api/show/audio` → multipart 音频上送；头部 `X-Show-Actor/X-Show-Lease/X-Show-Revision/X-Control-Token`；返回同 command 结果
-- `GET /api/show/ws?role=stage&page=index&token=…` → 舞台 WS
+- `GET /api/show/ws?role=stage&page=index&owner=<tab-id>&token=…` → 舞台 WS
+  （`owner` 是舞台标签页 `sessionStorage` 里的稳定 id；同一标签刷新保持不变）
 - `GET /api/show/monitor?token=…` → 编导台音频监看 WS
 
 鉴权：设置了 `KUNYU_CONTROL_TOKEN` 或 `EVENT_CONTROL_TOKEN` 时，POST 要求 `X-Control-Token`；WS 要求 `token` query。
@@ -162,6 +163,17 @@
 - `avatar.desired` 与实际 conn 不一致时，舞台执行 start/stop；`avatar_start/stop/reconnect` 命令也直接执行。
 - `record_start/stop` 执行 `setRecording`。
 - 舞台每 2s 上报 status；frame 目标 5fps（质量 0.5，最大高 480）；音频 PCM 20ms/块。
+
+主舞台与待命（同一时间只有一个可执行舞台）：
+- 没有现役舞台：任何舞台页连上即成为主舞台。
+- 同一 `owner`（标签页刷新）：接管自己，旧连接收到 `4009` 关闭。
+- 不同 `owner`，且现役舞台 WS 仍连着：新页面收到 `4008`，**只读待命**（继续
+  HTTP 轮询 state + 定时重连），不会把会场大屏踢下线；现役舞台关闭/断线后
+  待命页自动接管。
+- 不带 `owner` 的旧客户端保留“后到先得”兼容行为（收到 `4009`）。
+- `stage.online` 表示 **WS 连接在**；`stage.stale=true` 只表示心跳超过
+  `STAGE_STALE_SEC (12s)`（页面被遮挡/冻结），编导台显示“画面暂停”而不是离线。
+  预检 `stage` 仍按心跳新鲜度判定。
 
 ## 6. 舞台 DOM 契约（index.html 由主 agent 补齐）
 

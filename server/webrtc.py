@@ -36,8 +36,12 @@ from utils import trace
 AUDIO_PTIME = 0.020  # 20ms audio packetization
 VIDEO_CLOCK_RATE = 90000
 # 与 avatar/renderserver 的 KUNYU_RENDER_FPS 保持一致；25 为历史默认。
-VIDEO_FPS = int(os.getenv("KUNYU_RENDER_FPS",
-                          os.getenv("REMOTE_RENDER_FPS", "25")))
+_VIDEO_FPS_RAW = os.getenv("KUNYU_RENDER_FPS",
+                           os.getenv("REMOTE_RENDER_FPS", "25"))
+try:
+    VIDEO_FPS = int(_VIDEO_FPS_RAW)
+except (TypeError, ValueError):
+    VIDEO_FPS = 25
 if VIDEO_FPS not in (25, 30):
     VIDEO_FPS = 25
 VIDEO_PTIME = 1.0 / VIDEO_FPS
@@ -334,6 +338,14 @@ class HumanPlayer:
 
     def get_buffer_size(self) -> int:
         return self.__video._queue.qsize()
+
+    def queue_depths(self):
+        """(audio_frames, video_frames) waiting in the two sender tracks."""
+        try:
+            return (self.__audio.stats().get('queue_depth'),
+                    self.__video.stats().get('queue_depth'))
+        except Exception:
+            return (None, None)
 
     def flush_pending(self):
         self.__audio.flush_pending()

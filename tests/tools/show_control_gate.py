@@ -1014,7 +1014,9 @@ from aiohttp import web
 
 app = web.Application()
 from server.show_routes import setup_show_routes
-setup_show_routes(app)
+setup_show_routes(app,
+                  state_path=os.environ.get("SHOW_STATE_PATH"),
+                  audit_path=os.environ.get("SHOW_AUDIT_PATH"))
 
 # index.html still loads the legacy stage-control.js; mount that compatibility
 # channel too when the module is available.  Failures are non-fatal here.
@@ -1076,6 +1078,9 @@ class IsolatedServer:
             env["KUNYU_CONTROL_TOKEN"] = self.token
             env["EVENT_CONTROL_TOKEN"] = self.token
         env["SHOW_STATE_PATH"] = str(self.state_path)
+        # 审计也必须落在隔离目录；否则门禁的 lease_acquire/captions 会写进
+        # 生产的 meeting_host/show/audit.jsonl，污染编导台审计与交接排查。
+        env["SHOW_AUDIT_PATH"] = str(self.workdir / f"audit_{self.label}.jsonl")
         env["GATE_ROOT"] = str(ROOT)
         env["GATE_WEB_DIR"] = str(WEB_DIR)
         env["GATE_PORT"] = str(self.port)

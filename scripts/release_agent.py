@@ -62,7 +62,7 @@ REMOTE = os.getenv("KUNYU_RELEASE_REMOTE", "backup")
 INTEGRATION_BRANCH = os.getenv("KUNYU_RELEASE_INTEGRATION_BRANCH", "release/integration")
 PR_REFSPEC = os.getenv(
     "KUNYU_RELEASE_PR_REFSPEC", "+refs/heads/pr/*:refs/remotes/upstream/pr/*")
-BASELINE = os.getenv("KUNYU_RELEASE_BASELINE", "tests/baseline/20261206_m01")
+BASELINE = os.getenv("KUNYU_RELEASE_BASELINE", "tests/baseline/20261208_t16_30fps")
 TZ_NAME = os.getenv("KUNYU_RELEASE_TZ", "Asia/Shanghai")
 WINDOW_START = os.getenv("KUNYU_RELEASE_WINDOW_START", "22:00")
 QUIET_MIN = int(os.getenv("KUNYU_RELEASE_QUIET_MIN", "45"))
