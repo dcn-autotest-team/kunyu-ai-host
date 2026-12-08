@@ -265,6 +265,51 @@ class HostStageOverlayBrowserTest(unittest.TestCase):
         finally:
             page.close()
 
+    def test_confirmed_guest_is_not_projected_in_host_only(self):
+        page = self._open(f"?event_pack={self.PACK_ID}")
+        try:
+            page.wait_for_selector("#stageCaption.is-host-only", state="attached")
+            page.evaluate("handleCaptionEvent({from:'user',status:'final',text:'会场提问'})")
+            self.assertFalse(page.get_by_text("会场提问", exact=True).is_visible())
+            page.evaluate("handleCaptionEvent({status:'start',text:'主持回答'}); handleCaptionEvent({status:'end',text:'主持回答'})")
+            self.assertTrue(page.get_by_text("主持回答", exact=True).is_visible())
+        finally:
+            page.close()
+
+    def test_host_holds_first_phrase_without_audio_progress(self):
+        page = self._open(f"?event_pack={self.PACK_ID}")
+        try:
+            page.wait_for_selector("#stageCaption.is-host-only", state="attached")
+            page.clock.install()
+            page.evaluate("handleCaptionEvent({status:'start',text:'先核对名单，下一项是预算，最后确认时间。',_remote_speech_id:31})")
+            words = page.locator("#captionFinal .caption-text")
+            self.assertEqual(words.text_content(), "先核对名单，")
+            page.clock.fast_forward(4000)
+            self.assertEqual(words.text_content(), "先核对名单，")
+            page.evaluate("handleCaptionEvent({status:'end',cancelled:true,_remote_speech_id:31})")
+            self.assertEqual(page.locator("#captionFinal").text_content(), "")
+        finally:
+            page.close()
+
+    def test_cancelled_and_late_ends_do_not_replace_current_phrase(self):
+        page = self._open(f"?event_pack={self.PACK_ID}")
+        try:
+            page.wait_for_selector("#stageCaption.is-host-only", state="attached")
+            page.evaluate("""() => {
+                handleCaptionEvent({status:'start',text:'旧句，未播完',_remote_speech_id:7});
+                handleCaptionEvent({status:'end',cancelled:true,_remote_speech_id:7});
+                handleCaptionEvent({status:'end',text:'旧句，未播完',_remote_speech_id:7});
+            }""")
+            self.assertEqual(page.locator("#captionFinal").text_content(), "")
+            page.evaluate("""() => {
+                handleCaptionEvent({status:'start',text:'新句，稍后再说尾句。',_remote_speech_id:8});
+                handleCaptionEvent({status:'end',text:'迟到',_remote_speech_id:6});
+                handleCaptionEvent({source:'guest',speaker:'嘉宾甲',status:'final',text:'场内插话'});
+            }""")
+            self.assertEqual(page.locator(".caption-final .caption-text").text_content(), "新句，")
+        finally:
+            page.close()
+
     def test_captions_off_hides_caption_dock(self):
         page = self._open(f"?event_pack={self.PACK_ID_OFF}")
         try:

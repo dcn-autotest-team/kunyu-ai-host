@@ -396,7 +396,7 @@ class IndexCaptionToolsTest(_StaticPageServer):
                 "window.__dcs[0].emit({text: '这是一条新到的字幕。', speaker: 'host'})"
             )
             page.wait_for_function("!document.getElementById('captionFollow').hidden")
-            self.assertIn("1 条新字幕", page.inner_text("#captionFollowText"))
+            self.assertIn("1 条新发言", page.inner_text("#captionFollowText"))
             self.assertLess(
                 page.evaluate("document.getElementById('captionList').scrollTop"), 5
             )

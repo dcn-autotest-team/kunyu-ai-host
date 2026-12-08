@@ -491,12 +491,13 @@
                             <label class="ed-check"><input type="checkbox" data-bind="stage.show_speaker"><span><strong>显示演讲者名牌</strong>姓名与职务</span></label>
                         </div>
                         <div class="ed-field" style="margin-top:12px">
-                            <label class="ed-label" for="captionsSelect">字幕显示范围</label>
-                            <select class="ed-select" id="captionsSelect" data-bind="stage.captions">
-                                <option value="off">关闭字幕</option>
-                                <option value="host_only">仅显示主持词</option>
-                                <option value="all">显示全部发言</option>
+                            <label class="ed-label" for="captionsSelect">会议页字幕预设</label>
+                            <select class="ed-select" id="captionsSelect" data-bind="stage.captions" aria-describedby="captionsPresetHelp">
+                                <option value="off">关闭</option>
+                                <option value="host_only">仅主持人</option>
+                                <option value="all">全部发言</option>
                             </select>
+                            <small id="captionsPresetHelp">只用于打开此议程的会议页，不改变编导台的节目输出。</small>
                         </div>
                     </div>
                 </details>

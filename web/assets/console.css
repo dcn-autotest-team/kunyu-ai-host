@@ -987,6 +987,12 @@ body[data-panic="true"] .hud-cover { display: grid; }
     cursor: pointer;
     transition: background-color .16s ease, border-color .16s ease, color .16s ease;
 }
+.caption-channel .signal-toggle { font-family: var(--s-font); }
+.caption-channel select { background: var(--s-key); color: var(--s-text); color-scheme: dark; }
+.caption-channel [role="switch"][aria-checked="true"] { color: var(--s-ok); border-color: currentColor; }
+.caption-channel:has(#stateCaptions[data-tone="ok"]) .signal-led { background: var(--s-ok); }
+.caption-channel:has(#stateCaptions[data-tone="warn"]) .signal-led { background: var(--s-warn); }
+.caption-channel .signal-toggle:focus-visible { outline: 2px solid var(--s-pvw); outline-offset: 2px; }
 .signal-toggle:hover { background: var(--s-hover); border-color: var(--s-muted); color: var(--s-text); }
 
 .log-panel { min-height: 0; }

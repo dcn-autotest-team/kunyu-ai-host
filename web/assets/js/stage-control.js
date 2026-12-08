@@ -282,9 +282,11 @@
     }
 
     function setCaptionsVisible(visible) {
-        document.body.classList.toggle('captions-off', !visible);
-        const big = document.getElementById('bigscreenCaption');
-        if (big && !visible) big.classList.remove('show');
+        if (typeof window.applyStageCaptionPolicy === 'function') {
+            window.applyStageCaptionPolicy('desk', visible);
+        } else {
+            document.body.classList.toggle('captions-off', !visible);
+        }
         return {visible: !!visible};
     }
 

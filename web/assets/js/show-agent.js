@@ -676,14 +676,19 @@
 
     function applyCaptions(captions) {
         const c = (captions && typeof captions === 'object') ? captions : {};
-        let mode = String(c.mode || 'all');
-        if (mode !== 'all' && mode !== 'host_only' && mode !== 'off') mode = 'all';
-        const visible = c.visible !== false && mode !== 'off';
+        if (c.visible == null && c.mode == null) return {visible: st.captionVisible, mode: st.captionMode};
+        let mode = c.mode == null ? st.captionMode : String(c.mode);
+        if (mode !== 'all' && mode !== 'host_only' && mode !== 'off') mode = 'off';
+        const visible = (c.visible == null ? st.captionVisible : c.visible === true) && mode !== 'off';
         st.captionMode = mode;
         st.captionVisible = visible;
         try {
-            document.body.classList.toggle('captions-off', !visible);
-            document.body.classList.toggle('captions-host-only', mode === 'host_only');
+            if (typeof window.applyStageCaptionPolicy === 'function') {
+                window.applyStageCaptionPolicy('desk', visible, mode);
+            } else {
+                document.body.classList.toggle('captions-off', !visible);
+                document.body.classList.toggle('captions-host-only', mode === 'host_only');
+            }
             document.body.dataset.showCaptionMode = mode;
             if (mode !== 'host_only' || !visible) {
                 clearUserCaptionVisibility();
@@ -1178,6 +1183,7 @@
 
     // ─── 字幕同步 / host_only 本地显示 ────────────────────────
     function isUserSpeaker(data, speaker) {
+        if (window.KunyuCaption?.isAudience) return KunyuCaption.isAudience(data) || speaker === '你';
         return !!(data && (data.from === 'user' || data.source === 'user' || data.speaker === 'user'))
             || String(speaker || '').indexOf('你') === 0;
     }
@@ -1466,7 +1472,7 @@
                     }
                     case 'captions_set':
                         // 控制面通常走 state；兼容直接下发命令的旧编导台。
-                        result = applyCaptions({visible: !!args.visible, mode: args.mode || 'all'});
+                        result = applyCaptions(args);
                         break;
                     case 'ping':
                         result = {pong: Date.now()};

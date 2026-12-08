@@ -79,12 +79,8 @@ class StageMeaningTest(unittest.TestCase):
         # Exercise the stage helper and real wrapping engine, not a simulated
         # words-per-second clock. The audio path supplies only start / end.
         code = """
-            const fs=require('node:fs'),vm=require('node:vm');
             const C=require('./web/assets/js/caption-text');
-            const html=fs.readFileSync('./web/index.html','utf8');
-            const script=html.match(/const captionWords =[\\s\\S]*?function firstCaptionPhrase\\(text\\)[\\s\\S]*?\\n\\}/)[0];
-            const first=vm.runInNewContext(script+'\\nfirstCaptionPhrase',
-                {Intl,KunyuCaption:C,SUB_MAX_UNITS:20,SUB_MAX_LINES:2});
+            const first=text=>C.firstPhrase(text,20,2);
             const neg='不允许销售团队在尚未收到本项目书面审批并完成最后一轮价格复核之前直接向合作伙伴正式公布下一年度的销售指标';
             const cases=[neg.slice(0,40),neg.slice(0,41),neg.slice(0,48),neg.slice(0,49),neg,neg+neg];
             console.log(JSON.stringify(cases.flatMap(raw=>[20,24].map(width=>{

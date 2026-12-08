@@ -104,6 +104,25 @@ class ConsoleSafety(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((p["scene"], p["data"].get("name")), ("lower_third", "演示嘉宾"))
         self.assertFalse(self.errors)
 
+    async def test_hiding_captions_preserves_host_only_across_reload(self):
+        await self.external("captions_set", {"visible": True, "mode": "host_only"})
+        await self.page.reload()
+        switch = self.page.locator("#btnCaptionsToggle")
+        await switch.click()
+        caps = self.state.snapshot()["captions"]
+        self.assertEqual((caps["visible"], caps["mode"]), (False, "host_only"))
+        await self.page.reload()
+        await switch.click()
+        caps = self.state.snapshot()["captions"]
+        self.assertEqual((caps["visible"], caps["mode"]), (True, "host_only"))
+        await self.page.get_by_label("字幕发言范围").select_option("all")
+        await self.page.wait_for_function("!document.getElementById('btnCaptionsToggle').disabled")
+        self.assertEqual(self.state.snapshot()["captions"]["mode"], "all")
+        self.assertIn("待确认", await self.page.locator("#stateCaptions").inner_text())
+        self.applied = self.state.snapshot()["revision"]
+        await self.page.wait_for_function("document.getElementById('stateCaptions').textContent === '已开启'")
+        self.assertFalse(self.errors)
+
     async def test_regular_black_cue_is_not_an_ftb(self):
         await self.external("program_set", {"scene": "blackout", "data": {"note": "换场"}})
         self.applied = self.state.snapshot()["revision"]

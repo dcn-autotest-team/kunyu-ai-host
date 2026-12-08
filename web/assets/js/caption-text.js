@@ -5,7 +5,7 @@
  * 分隔线、粗体标记、emoji，直接上屏会出现 "#"、"-"、"**" 和表情符号。
  * 这里统一转成纯文本，并按直播字幕习惯折成有限行（默认 2 行 × 24 字）。
  *
- * 纯函数，无 DOM 依赖；浏览器挂到 window.KunyuCaption，Node 走 module.exports。
+ * 文本处理不依赖 DOM；播放时钟只读传入的媒体元素。浏览器和 Node 共用。
  */
 (function (root, factory) {
     if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -199,7 +199,64 @@
         return /^[ \t]*(?:#{1,6}|[-*+•·][ \t]|\d{1,3}(?:[.)][ \t]+|、)|\||>)/.test(String(text == null ? '' : text));
     }
 
+    var words = typeof Intl.Segmenter === 'function'
+        ? new Intl.Segmenter('zh', {granularity: 'word'}) : null;
+    var pause = /[，。！？；、,;!?\n]/u;
+
+    function firstPhrase(text, units, lines) {
+        var at = text.search(pause);
+        var clause = at < 0 ? text : text.slice(0, at + 1);
+        if (clause.length <= units || (clause.length <= 52 && !wrap(clause, units, lines).truncated
+            && !wrap(clause, 24, 2).truncated)) return clause;
+        // wrap 保留末尾；开口时应显示从头读得到的词，而不是整段的尾巴。
+        if (!words) return '';
+        var prefix = '';
+        for (var entry of words.segment(clause)) {
+            if (prefix.length + entry.segment.length > units) break;
+            prefix += entry.segment;
+        }
+        return prefix.trimEnd();
+    }
+
+    function phraseEnd(text, shown, target) {
+        for (var i = Math.min(text.length, target); i > shown; i--) {
+            if (pause.test(text[i - 1])) return i;
+        }
+        return shown;
+    }
+
+    function isAudience(cue) {
+        return !!cue && [cue.from, cue.source, cue.speaker].some(function (value) {
+            return value === 'user' || value === 'guest' || value === '你' || value === '会场';
+        });
+    }
+
+    // 只累加本段在同一媒体源上的播放进度。墙钟只能识别跳时，不能替音轨推进字幕。
+    function playoutClock(media) {
+        var source, position, sampledAt, played = 0;
+        function elapsed() {
+            var next = media && (media.srcObject || media.currentSrc);
+            var pos = media && media.currentTime;
+            var at = performance.now();
+            var delta = pos - position;
+            if (next && source === next && !media.paused && !media.seeking && media.readyState >= 2
+                    && delta >= 0 && delta <= (at - sampledAt) / 1000 + 0.25) {
+                played += delta;
+            }
+            source = next;
+            position = pos;
+            sampledAt = at;
+            return played;
+        }
+        elapsed();
+        return elapsed;
+    }
+
     return {
+        playoutClock: playoutClock,
+        firstPhrase: firstPhrase,
+        phraseEnd: phraseEnd,
+        isAudience: isAudience,
         toPlain: toPlain,
         wrap: wrap,
         startsBlock: startsBlock,

@@ -139,9 +139,21 @@ class StageCaptionPlayout(unittest.TestCase):
         p=self.p
         line="同时在多个城市布局了区域生产基地；应用场景；主要服务于关键行业的国产化替代需求，包括：；政府电子政务"
         p.clock.install()
+        p.evaluate("""() => {
+            const audio = document.getElementById('audio');
+            audio.srcObject = new MediaStream();
+            window.playedTo = 10;
+            Object.defineProperties(audio, {
+                currentTime: {get: () => window.playedTo}, paused: {get: () => false},
+                readyState: {get: () => HTMLMediaElement.HAVE_FUTURE_DATA}
+            });
+        }""")
         p.evaluate("s=>say('start',s,25)",line)
         first=p.evaluate("_subVisible")
         self.assertGreater(first,0)
+        p.clock.fast_forward(3000)
+        self.assertEqual(p.evaluate("_subVisible"), first, "stalled audio must not reveal the next phrase")
+        p.evaluate("window.playedTo += 3")
         p.clock.fast_forward(3000)
         shown=p.locator('#bigscreenCaption').text_content()
         self.assertIn("应用场景",shown)
@@ -149,6 +161,73 @@ class StageCaptionPlayout(unittest.TestCase):
         self.assertEqual(p.evaluate("_capHistory.length"),0)
         p.evaluate("s=>say('end',s,25)",line)
         self.assertEqual(p.evaluate("_capHistory[0].text"),line)
+
+    def test_real_media_pause_and_resume_gates_phrase_reveal(self):
+        p = self.p
+        p.evaluate("""async () => {
+            const audio = document.getElementById('audio');
+            const ctx = new AudioContext(), out = ctx.createMediaStreamDestination();
+            const source = ctx.createOscillator();
+            source.connect(out); source.start();
+            audio.srcObject = out.stream; audio.muted = true;
+            window.closeCaptionFixture = async () => { source.stop(); await ctx.close(); };
+            await ctx.resume(); await audio.play();
+        }""")
+        try:
+            p.wait_for_function("document.getElementById('audio').currentTime > 0")
+            p.evaluate("""() => {
+                document.getElementById('audio').pause();
+                say('start', '开场，预算另议，下午确认。', 26);
+            }""")
+            p.wait_for_timeout(1600)  # long enough for the former wall clock to reveal the next phrase
+            words = p.locator("#vcLine .vc-text")
+            self.assertEqual(words.text_content(), "开场，")
+            p.evaluate("document.getElementById('audio').play()")
+            p.wait_for_function("document.querySelector('#vcLine .vc-text').textContent.includes('预算另议')", timeout=6000)
+            self.assertEqual(p.evaluate("_capHistory.length"), 0)
+            p.evaluate("say('end', '开场，预算另议，下午确认。', 26, {cancelled:true})")
+            self.assertEqual(p.locator("#vcLine").text_content(), "")
+            self.assertEqual(p.evaluate("_capHistory.length"), 0)
+        finally:
+            p.evaluate("closeCaptionFixture()")
+
+    def test_local_switch_hides_picture_not_history_and_never_controls_program(self):
+        p = self.p
+        p.goto("http://stage.test/index.html?show_control=0")
+        switch = p.get_by_role("switch", name="字幕", exact=True)
+        switch.press("Space")
+        self.assertEqual(switch.get_attribute("aria-checked"), "false")
+        p.evaluate("""displaySubtitle({status:'start',text:'供回看',_remote_speech_id:8});
+                      displaySubtitle({status:'end',text:'供回看',_remote_speech_id:8});""")
+        self.assertFalse(p.locator("#videoCaption").is_visible())
+        p.get_by_role("button", name="发言记录", exact=True).click()
+        self.assertIn("供回看", p.locator("#captionList").inner_text())
+        p.keyboard.press("Escape")
+        switch.press("Space")
+        self.assertFalse(p.locator("#videoCaption").evaluate("e=>e.classList.contains('show')"))
+        p.goto("http://stage.test/index.html?show_control=1")
+        p.wait_for_function("window.controlSocket && typeof controlSocket.onmessage === 'function'")
+        self.assertEqual(switch.count(), 0)
+        p.evaluate("""controlSocket.onmessage({data:JSON.stringify({type:'state',data:{
+            revision:90,program:{scene:'avatar_live'},captions:{visible:true,mode:'host_only'}}})})""")
+        self.assertIn("仅主持人", p.locator("#stageCaptionStatus").inner_text())
+        self.assertEqual(switch.count(), 0)
+
+    def test_projection_closes_private_panels_and_preserves_current_phrase(self):
+        p = self.p
+        p.set_viewport_size({"width": 320, "height": 720})
+        p.evaluate("state(12,false,true);say('start','先核对本次验收的范围，后面的决定不能抢先出现。',51)")
+        p.get_by_role("button", name="发言记录", exact=True).click()
+        p.wait_for_function("document.activeElement.id === 'captionSearch'")
+        p.evaluate("enterBigScreen()")
+        self.assertEqual(p.locator("#captionDrawer").get_attribute("aria-hidden"), "true")
+        self.assertTrue(p.locator("#captionSettings").is_hidden())
+        self.assertEqual(p.locator(".vc-text").text_content(), p.locator(".bc-text").text_content())
+        self.assertNotIn("后面的", p.locator(".bc-text").text_content())
+        self.assertEqual(p.evaluate("_capHistory.length"), 0)
+        p.evaluate("exitBigScreen()")
+        lines = p.locator(".vc-text").evaluate("e=>e.clientHeight / parseFloat(getComputedStyle(e).lineHeight)")
+        self.assertLessEqual(lines, 2.1)
 
     def test_remote_hide_resume_recovers_only_an_active_segment(self):
         p=self.p

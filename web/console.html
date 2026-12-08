@@ -7,7 +7,7 @@
     <link rel="icon" href="/assets/kutai-logo.png">
     <script src="/assets/theme.js"></script>
     <link rel="stylesheet" href="/assets/theme.css">
-    <link rel="stylesheet" href="/assets/console.css?v=20261209-director-spot-1">
+    <link rel="stylesheet" href="/assets/console.css?v=20261209-captions-1">
 </head>
 <body class="console studio-demo" data-concept="space">
 <svg class="icon-sprite" aria-hidden="true" focusable="false" width="0" height="0">
@@ -207,7 +207,6 @@
             <summary>维护与录像</summary>
             <div class="utility-actions">
                 <button class="btn" type="button" id="btnStageReconnect">重连画面</button>
-                <button class="btn" type="button" id="btnCaptionsClear">清空字幕</button>
                 <button class="btn" type="button" id="btnDownload">下载录像</button>
             </div>
             <p class="detail" id="stageSync">等待舞台同步</p>
@@ -310,7 +309,15 @@
             <div class="signal-list">
                 <div class="signal-row"><span class="signal-led" data-tone="ok" aria-hidden="true"></span><div><strong>数字人画面</strong><small>AVATAR LINK</small></div><span class="signal signal-value" data-tone="muted" id="avatarStatus">—</span><button class="signal-toggle" type="button" id="btnStageToggle">连接</button></div>
                 <div class="signal-row"><span class="signal-led" data-tone="ok" aria-hidden="true"></span><div><strong>现场声音</strong><small>MASTER AUDIO</small></div><span class="signal signal-value" data-tone="muted" id="stateAudio">—</span><button class="signal-toggle" type="button" id="btnAudioToggle">静音</button></div>
-                <div class="signal-row"><span class="signal-led" data-tone="ok" aria-hidden="true"></span><div><strong>现场字幕</strong><small>CAPTIONS</small></div><span class="signal signal-value" data-tone="muted" id="stateCaptions">—</span><button class="signal-toggle" type="button" id="btnCaptionsToggle">隐藏</button></div>
+                <div class="signal-row caption-channel" role="group" aria-label="节目字幕">
+                    <span class="signal-led" aria-hidden="true"></span>
+                    <div><strong>字幕</strong><small class="signal-value" data-tone="muted" id="stateCaptions" role="status">等待舞台</small></div>
+                    <button class="signal-toggle" type="button" role="switch" aria-label="字幕" aria-checked="false"
+                            aria-describedby="stateCaptions" id="btnCaptionsToggle" disabled>—</button>
+                    <select class="signal-toggle" id="captionScope" aria-label="字幕发言范围" disabled>
+                        <option value="all">全部发言</option><option value="host_only">仅主持人</option>
+                    </select>
+                </div>
                 <div class="signal-row"><span class="signal-led" data-tone="ok" aria-hidden="true"></span><div><strong>舞台大屏</strong><small>DISPLAY</small></div><span class="signal signal-value" data-tone="muted" id="stateBigscreen">—</span><button class="signal-toggle" type="button" id="btnBigToggle">大屏</button></div>
                 <div class="signal-row"><span class="signal-led" data-tone="muted" aria-hidden="true"></span><div><strong>录制</strong><small>RECORDER</small></div><span class="signal signal-value" data-tone="muted" id="stateRecording">—</span><button class="signal-toggle" type="button" id="btnRecToggle">录制</button></div>
             </div>
@@ -454,6 +461,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="/assets/js/stage-sidebar.js?v=20261208c"></script>
-<script src="/assets/console.js?v=20261209-director-keys-1"></script>
+<script src="/assets/console.js?v=20261209-director-keys-captions-1"></script>
 </body>
 </html>

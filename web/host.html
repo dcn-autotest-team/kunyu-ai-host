@@ -392,7 +392,7 @@
             max-width: min(78%, 1180px);
         }
         #stage.is-pack-stage:fullscreen .stage-caption .caption-final {
-            display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+            display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
         }
         #stage.is-pack-stage:not(:fullscreen) .stage-bottom-left {
             max-width: clamp(240px, 45%, 360px);
@@ -445,7 +445,9 @@
         .stage-countdown[hidden], .stage-speaker[hidden],
         .stage-speaker-title[hidden], .stage-next[hidden] { display: none !important; }
         #stage.is-pack-title-hidden .stage-title { display: none; }
-        /* 字幕显示范围：host_only 隐藏会场 partial；off 隐藏整个字幕坞 */
+        /* 草稿只供操作端阅读。范围过滤按来源，不按发言人显示名。 */
+        #stage:fullscreen .caption-partial,
+        .stage-caption.is-host-only[data-caption-source="user"],
         .stage-caption.is-host-only .caption-partial { display: none; }
         .stage-caption.is-captions-off { display: none !important; }
 
@@ -1436,10 +1438,10 @@
                     </div>
                     <div class="kt-log-tabs" role="tablist" aria-label="会议记录">
                         <button type="button" class="kt-log-tab is-active" id="tabTranscript" onclick="setLogTab('transcript')">
-                            大家说了什么<span class="kt-count" id="transcriptCount">0</span>
+                            发言记录<span class="kt-count" id="transcriptCount">0</span>
                         </button>
                         <button type="button" class="kt-log-tab" id="tabHostlog" onclick="setLogTab('hostlog')">
-                            鲲语说了什么<span class="kt-count" id="hostlogCount">0</span>
+                            主持日志<span class="kt-count" id="hostlogCount">0</span>
                         </button>
                     </div>
                 </div>
@@ -1546,7 +1548,7 @@
     </div>
 </div>
 
-<script src="/assets/js/caption-text.js?v=20261205"></script>
+<script src="/assets/js/caption-text.js?v=20261209-captions-2"></script>
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="/assets/js/stage-sidebar.js?v=20261208c"></script>
 <script src="/assets/js/voiceprint.js?v=20261205"></script>
@@ -1581,7 +1583,14 @@ function forgetStageSession() {
 // 大屏字幕：优先用 WebRTC DataChannel 的 TTS start/end 事件（精确到每段语音），
 // 拿不到时回落到 /api/host/status 轮询。
 let dc = null, _dcSeen = false, _capTimer = null, _capKey = '', _wasSpeaking = false;
-let _ttsSpeaking = false;
+let _ttsSpeaking = false, _hostCue = null;
+const _retiredHostCues = new Set();
+
+function retireHostCue(id) {
+    if (id == null) return;
+    _retiredHostCues.add(id);
+    if (_retiredHostCues.size > 500) _retiredHostCues.delete(_retiredHostCues.values().next().value);
+}
 
 function stageCaptionEl() { return document.getElementById('stageCaption'); }
 function captionFinalEl() { return document.getElementById('captionFinal'); }
@@ -1598,6 +1607,9 @@ function setStageCaptionEmpty() {
 }
 
 function clearStageCaptionNow() {
+    retireHostCue(_hostCue?.id);
+    _hostCue = null;
+    _ttsSpeaking = false;
     clearTimeout(_capTimer);
     _capTimer = null;
     resetStageCaptionBuffer();
@@ -1636,12 +1648,11 @@ const CAPTION_IDLE_RESET_MS = 5000;
 const CAPTION_HOLD_MS = 5000;
 const CAPTION_REVEAL_MS = 120;
 let _capBuf = '', _capSpeaker = '', _capAt = 0;
-// 按语音进度逐字显示：TTS 一个分段可能有好几秒，整段一次性上屏会
-// 领先语音太多。用“汉字数/秒”估算本段时长，分段结束立即补齐。
+// 语速只用于估算短语推进；确认分段结束才补齐全文。
 let _capRate = 5.0;
 let _capRevealTimer = null;
 let _capChunkRaw = '';
-let _capChunkAt = 0;
+let _capPlayed = null;
 let _capChunkStart = 0;
 let _capVisible = 0;
 
@@ -1662,6 +1673,7 @@ function resetStageCaptionBuffer() {
     _capSpeaker = '';
     _capAt = 0;
     _capChunkRaw = '';
+    _capPlayed = null;
     _capChunkStart = 0;
     _capVisible = 0;
 }
@@ -1698,9 +1710,13 @@ function captionRevealTick() {
     if (!_capChunkRaw) return;
     const chars = Math.max(1, captionPlain(_capChunkRaw).length);
     const expected = Math.max(500, chars / _capRate * 1000);
-    const p = Math.min(1, (Date.now() - _capChunkAt) / expected);
-    _capVisible = _capChunkStart + Math.floor(_capChunkRaw.length * p);
-    renderStageCaption();
+    const p = Math.min(1, _capPlayed() * 1000 / expected);
+    const target = Math.floor(_capChunkRaw.length * p);
+    const next = KunyuCaption.phraseEnd(_capChunkRaw, _capVisible - _capChunkStart, target);
+    if (_capVisible !== _capChunkStart + next) {
+        _capVisible = _capChunkStart + next;
+        renderStageCaption();
+    }
     if (p >= 1) stopCaptionReveal();
 }
 
@@ -1708,17 +1724,17 @@ function startCaptionReveal(rawText) {
     stopCaptionReveal();
     _capChunkRaw = String(rawText || '');
     _capChunkStart = Math.max(0, _capBuf.length - _capChunkRaw.length);
-    _capChunkAt = Date.now();
-    _capVisible = _capChunkStart;
+    _capPlayed = KunyuCaption.playoutClock(document.getElementById('audio'));
+    _capVisible = _capChunkStart + KunyuCaption.firstPhrase(_capChunkRaw, CAPTION_MAX_UNITS, CAPTION_MAX_LINES).length;
     renderStageCaption();
-    _capRevealTimer = setInterval(captionRevealTick, CAPTION_REVEAL_MS);
+    if (_capVisible < _capBuf.length) _capRevealTimer = setInterval(captionRevealTick, CAPTION_REVEAL_MS);
 }
 
 function finishCaptionReveal() {
     stopCaptionReveal();
     if (_capChunkRaw) {
         const chars = Math.max(1, captionPlain(_capChunkRaw).length);
-        const duration = (Date.now() - _capChunkAt) / 1000;
+        const duration = _capPlayed ? _capPlayed() : 0;
         if (duration >= 0.5) {
             const rate = chars / duration;
             // 每段实测语速做指数平滑，下一段估算更贴近真实播放
@@ -1726,6 +1742,7 @@ function finishCaptionReveal() {
         }
     }
     _capChunkRaw = '';
+    _capPlayed = null;
     _capVisible = _capBuf.length;
     renderStageCaption();
 }
@@ -1737,7 +1754,8 @@ function appendStageCaption(text, speaker) {
     const plainCheck = captionPlain(text);
     if (!plainCheck) return;
     const now = Date.now();
-    if (!_capBuf || (speaker && _capSpeaker && speaker !== _capSpeaker)
+    const cap = stageCaptionEl();
+    if (!_capBuf || cap?.dataset.captionSource === 'user' || (speaker && _capSpeaker && speaker !== _capSpeaker)
             || now - _capAt > CAPTION_IDLE_RESET_MS) {
         resetStageCaptionBuffer();
     }
@@ -1753,11 +1771,15 @@ function appendStageCaption(text, speaker) {
     _capAt = now;
     clearTimeout(_capTimer);
     _capTimer = null;
+    if (cap) cap.dataset.captionSource = 'host';
     startCaptionReveal(text);
 }
 
 // 整句替换（轮询兜底、用户 final 用）：清掉上一条再上屏
-function showStageCaption(text, speaker) {
+// 旧轮询只传固定的“会场”/“鲲语”；媒体事件显式传来源，不按姓名推断。
+function showStageCaption(text, speaker, fromUser = speaker === '会场') {
+    const cap = stageCaptionEl();
+    if (cap) cap.dataset.captionSource = fromUser ? 'user' : 'host';
     resetStageCaptionBuffer();
     if (!captionPlain(text)) {
         setStageCaptionEmpty();
@@ -1782,23 +1804,41 @@ function showStagePartial(text) {
 }
 
 function handleCaptionEvent(d) {
-    if (!d || !d.text) return;
-    _dcSeen = true;
+    if (!d) return;
+    const id = d._remote_speech_id ?? null;
+    const fromUser = KunyuCaption.isAudience(d);
     const speaker = captionSpeakerLabel(d);
-    const fromUser = d.from === 'user' || d.source === 'user';
+    const matches = !fromUser && _hostCue && (id !== null ? id === _hostCue.id
+        : _hostCue.id === null && speaker === _hostCue.speaker && d.text === _hostCue.text);
+    if (id !== null && _retiredHostCues.has(id)) return;
+    if (d.cancelled === true) {
+        if (!fromUser) retireHostCue(id);
+        if (matches) clearStageCaptionNow();
+        return;
+    }
+    if (!d.text) return;
+    _dcSeen = true;
+    // 会场定稿仍进发言记录，但不能盖过主持人或打断正在播的段落。
+    if (fromUser && (_ttsSpeaking || stageCaptionEl()?.classList.contains('is-host-only'))) return;
     if (d.status === 'start') {
         _ttsSpeaking = !fromUser;
         if (!fromUser) setAiState('speaking');
-        if (fromUser) showStageCaption(d.text, speaker);
-        else appendStageCaption(d.text, speaker);
+        if (fromUser) showStageCaption(d.text, speaker, true);
+        else {
+            if (matches) return;
+            retireHostCue(_hostCue?.id);
+            _hostCue = {id, speaker, text: d.text};
+            appendStageCaption(d.text, speaker);
+        }
     } else if (d.status === 'end') {
         if (fromUser) {
             // 用户识别结果没有固定的 status：结束事件也当作一句 final 展示
-            showStageCaption(d.text, speaker);
+            showStageCaption(d.text, speaker, true);
             holdStageCaption(4000);
         } else {
-            // start 丢失时用 end 兜底；正常情况 text 已在缓冲里，不能重复追加
-            if (!_capBuf) appendStageCaption(d.text, speaker);
+            if (!matches) return;
+            retireHostCue(_hostCue.id);
+            _hostCue = null;
             finishCaptionReveal();
             _capAt = Date.now();
             _ttsSpeaking = false;
@@ -1810,21 +1850,32 @@ function handleCaptionEvent(d) {
     } else if (d.status === 'partial' || d.partial) {
         showStagePartial(d.text);
     } else if (fromUser) {
-        showStageCaption(d.text, speaker);
+        showStageCaption(d.text, speaker, true);
         holdStageCaption(4000);
     }
 }
 
-function attachCaptionChannel(pc) {
+function attachCaptionChannel(peer) {
     try {
-        dc = pc.createDataChannel('chat');
-        dc.onmessage = evt => {
+        const channel = dc = peer.createDataChannel('chat');
+        clearStageCaptionNow();
+        _retiredHostCues.clear();
+        channel.onmessage = evt => {
+            if (channel !== dc || peer !== pc || ['disconnected', 'failed', 'closed'].includes(peer.connectionState)) return;
             let d = null;
             try { d = JSON.parse(evt.data); } catch (e) { return; }
             if (d && d.type === 'viewer_state') { applyViewerState(d); return; }
             handleCaptionEvent(d);
         };
-        dc.onclose = () => { dc = null; _ttsSpeaking = false; _dcSeen = false; };
+        channel.onclose = () => {
+            if (channel !== dc) return;
+            clearStageCaptionNow();
+            dc = null;
+            _dcSeen = false;
+        };
+        peer.addEventListener('connectionstatechange', () => {
+            if (peer === pc && channel === dc && peer.connectionState === 'disconnected') clearStageCaptionNow();
+        });
     } catch (e) { console.warn('[host] caption channel unavailable:', e); }
 }
 let connecting = false, liveMeeting = false, inputRunning = false, starting = false, stopping = false;
@@ -4652,7 +4703,7 @@ function renderStatus(data) {
     // 字幕：优先走 DataChannel 的 TTS start/end；通道未建立时才用轮询兜底。
     // 轮询兜底时会同时取“鲲语最后一句”和“会场最后一句”，按时间取更晚的一条。
     const lastHost = (brain.host_log || []).slice(-1)[0];
-    const lastUser = (brain.transcript || []).slice(-1)[0];
+    const lastUser = stageCaptionEl()?.classList.contains('is-host-only') ? null : (brain.transcript || []).slice(-1)[0];
     const dcOpen = !!(dc && dc.readyState === 'open');
     if (!_dcSeen && !dcOpen) {
         let latest = null;

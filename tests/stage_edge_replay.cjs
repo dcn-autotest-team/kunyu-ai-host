@@ -26,7 +26,7 @@ function setup(program = true) {
     const classes = new Set(), stage = {hidden:true};
     const body = {dataset:{},classList:{contains:v=>classes.has(v), add:v=>classes.add(v),
         remove:v=>classes.delete(v),toggle:(v,on)=>on?classes.add(v):classes.delete(v)}};
-    const ctx = {URLSearchParams, Intl, console, location:{search: program?'?program_output=1':''},
+    const ctx = {URLSearchParams, Intl, console, KunyuCaption:require('../web/assets/js/caption-text'), location:{search: program?'?program_output=1':''},
         document:{body,readyState:'loading',getElementById:n=>n==='bigscreen'?stage:null,
             addEventListener(){},fullscreenElement:null}, localStorage:{getItem:()=>null},
         sessionid:7, connectSeq:1, connState:'idle', _capDrawerOpen:false,

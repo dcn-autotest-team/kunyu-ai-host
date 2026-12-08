@@ -202,6 +202,7 @@
             transform: translateX(-50%);
             max-width: min(34em, calc(100% - 38% - 64px));
         }
+        #videoFrame.has-graphic.graphic-full .video-caption,
         .bigscreen-video-wrap.has-graphic.graphic-full .bigscreen-caption {
             display: none;
         }
@@ -392,7 +393,9 @@
             letter-spacing: .01em; word-break: break-word; white-space: pre-line;
             text-shadow: 0 1px 2px rgba(0, 0, 0, .35);
         }
-        .vc-speaker { display: inline; margin-right: 8px; font-size: .8em; font-weight: 500; color: rgba(255, 255, 255, .60); }
+        .vc-line { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: .5em; }
+        .vc-text { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+        .vc-speaker { max-width: 5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .8em; font-weight: 500; color: rgba(255, 255, 255, .60); }
         .vc-partial { max-width: 82%; color: rgba(255, 255, 255, .48); font-size: clamp(12px, 1vw, 14px); line-height: 1.5; text-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
         .video-caption.caption-theme-yellow .vc-line { color: #FFE27A; }
         .video-caption.caption-theme-yellow .vc-speaker { color: rgba(255, 226, 122, .62); }
@@ -422,6 +425,12 @@
             padding: 12px 16px;
             border-top: 1px solid var(--kt-border-2);
         }
+        #stageCaptionStatus { color: var(--kt-text-3); font-size: 13px; padding: 4px 7px; }
+        body:not([data-caption-owner="desk"]) #stageCaptionStatus small { display: none; }
+        #stageCaptionStatus small { font-size: 12px; }
+        #stageCaptionStatus strong { color: var(--kt-text-1); font-weight: 550; }
+        #btnLocalCaptions[hidden], #stageCaptionStatus[hidden] { display: none; }
+        #btnLocalCaptions[aria-checked="true"] strong { color: var(--kt-text-1); }
         .control-field { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
         .control-label { font-size: 12px; color: var(--kt-text-3); white-space: nowrap; }
         .stage-select {
@@ -1015,13 +1024,18 @@
             font-weight: 500; color: inherit; opacity: .82; font-size: .75em; }
         .bc-text { min-width: 0; white-space: pre-line; overflow: hidden; overflow-wrap: anywhere;
             display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+        body:not(.directed-projection) .bigscreen-caption.caption-size-small { font-size: clamp(15px, 2vw, 42px); }
+        body:not(.directed-projection) .bigscreen-caption.caption-size-large { font-size: clamp(20px, 3vw, 64px); }
+        body:not(.directed-projection) .bigscreen-caption.caption-theme-yellow { color: #ffe27a; }
+        body:not(.directed-projection) .bigscreen-caption.caption-theme-light { background: #f8f9fb; color: #101114; }
         body.directed-projection #bigscreen :is(.ss-close,.ss-scroll-hint,.bigscreen-exit),
         body.directed-projection :is(#captionDrawer,#captionBackdrop) { display: none !important; }
         body.directed-projection #bigscreenSidebar { pointer-events: none; }
         body.captions-host-only [data-caption-source="user"] { display: none !important; }
         @media (max-width: 900px) {
             /* 与原资料单页 sheet 一致：导播切入整屏资料时，字幕不叠在资料上。 */
-            body.directed-projection .bigscreen-video-wrap.has-graphic .bigscreen-caption { visibility: hidden; }
+            #videoFrame.has-graphic .video-caption,
+            .bigscreen-video-wrap.has-graphic .bigscreen-caption { visibility: hidden; }
         }
         .bigscreen-bottom { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; border-top: 1px solid rgba(255, 255, 255, .10); padding-top: clamp(10px, 1.4vw, 18px); }
         .bigscreen-eyebrow { margin-bottom: 6px; font-size: 12px; color: #A1A1AA; }
@@ -1035,7 +1049,7 @@
         .bigscreen-exit { border: 1px solid rgba(255, 255, 255, .22); background: transparent; color: #E4E4E7; border-radius: 999px; padding: 8px 14px; font-size: 12px; cursor: pointer; }
         .bigscreen-exit:hover { border-color: #D7001B; color: #FFFFFF; background: rgba(215, 0, 27, .14); }
         body.bigscreen-on { overflow: hidden; }
-        body.captions-off #videoCaption, body.captions-off #bigscreenCaption { display: none !important; }
+        body.captions-off :is(#videoCaption, #bigscreenCaption, #captionAnnounce) { display: none !important; }
 
         /* ── 编导台远程客屏 / Show Control 覆盖层 ─────────── */
         .guest-standby {
@@ -1080,7 +1094,7 @@
         }
     </style>
 </head>
-<body>
+<body class="captions-off" data-caption-owner="pending">
 <div class="topline"></div>
 
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -1230,11 +1244,14 @@
                 <span class="stage-first-step" id="stageFirstStep">连接后确认画面和声音。</span>
                 <button class="stage-btn btn-danger-custom" id="btnStop" onclick="stop()" style="display:none;">断开连接</button>
                 <button class="stage-btn btn-outline-custom console-rec" id="btnRecToggle" onclick="toggleRecord()">开始录制</button>
-                <button class="stage-btn btn-outline-custom" id="btnCaptions" aria-haspopup="dialog" aria-controls="captionDrawer" aria-expanded="false" onclick="openCaptionDrawer()">
-                    <svg class="icon" aria-hidden="true"><use href="#i-captions"/></svg>
-                    完整字幕
+                <button type="button" class="stage-btn btn-outline-custom" id="btnLocalCaptions" role="switch" aria-label="字幕" aria-checked="true" onclick="toggleLocalCaptions()" hidden>
+                    <svg class="icon" aria-hidden="true"><use href="#i-captions"/></svg>字幕 <strong id="localCaptionValue">开</strong>
                 </button>
-                <button class="stage-btn btn-outline-custom icon-only stage-btn-sm" id="btnCaptionSettings" aria-label="字幕显示设置" title="字幕显示设置" aria-haspopup="dialog" aria-expanded="false" onclick="toggleCaptionSettings()">
+                <span id="stageCaptionStatus" role="status" title="节目字幕由编导控制">字幕 · <strong>等待编导同步</strong> <small>编导控制</small></span>
+                <button type="button" class="stage-btn btn-outline-custom" id="btnCaptions" aria-haspopup="dialog" aria-controls="captionDrawer" aria-expanded="false" onclick="openCaptionDrawer()">
+                    发言记录
+                </button>
+                <button class="stage-btn btn-outline-custom icon-only stage-btn-sm" id="btnCaptionSettings" aria-label="显示设置" title="显示设置" aria-controls="captionSettings" aria-haspopup="dialog" aria-expanded="false" onclick="toggleCaptionSettings()">
                     <svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>
                 </button>
                 <button class="stage-btn btn-outline-custom icon-only stage-btn-sm" id="btnDownload" onclick="downloadRecord()" disabled aria-label="下载录像" title="下载录像">
@@ -1251,8 +1268,8 @@
                     <span class="stage-action-hint" aria-hidden="true">大屏模式</span>
                 </span>
 
-                <div class="caption-settings" id="captionSettings" role="dialog" aria-label="字幕显示设置" hidden>
-                    <h3>字幕显示</h3>
+                <div class="caption-settings" id="captionSettings" role="dialog" aria-label="显示设置" hidden>
+                    <h3>显示设置</h3>
                     <div class="cs-row">
                         <label for="captionFontSize">字号</label>
                         <select id="captionFontSize">
@@ -1269,7 +1286,7 @@
                             <option value="light">黑字浅底</option>
                         </select>
                     </div>
-                    <p class="cs-note">只影响本机画面字幕；大屏投屏与录屏保持默认样式。</p>
+                    <p class="cs-note">用于本页和手动大屏。编导投影固定为白字深底，不改变录像。</p>
                 </div>
             </div>
             <p class="console-hint" id="audioHint"></p>
@@ -1357,12 +1374,12 @@
 </div>
 
 <aside class="caption-drawer" id="captionDrawer" role="dialog" aria-modal="true"
-       aria-label="完整字幕" aria-hidden="true" inert>
+       aria-label="发言记录" aria-hidden="true" inert>
     <header class="cd-head">
         <div class="cd-head-main">
             <div class="cd-eyebrow">Live transcript</div>
             <div class="cd-title-row">
-                <h2 class="cd-title">完整字幕</h2>
+                <h2 class="cd-title">发言记录</h2>
                 <span class="cd-live" id="captionLive" data-state="idle"><i aria-hidden="true"></i><span id="captionLiveText">待机</span></span>
             </div>
             <div class="cd-sub">
@@ -1373,25 +1390,25 @@
                 <span id="captionClock">尚未开始</span>
             </div>
         </div>
-        <button type="button" class="cd-close" aria-label="关闭完整字幕" onclick="closeCaptionDrawer()">
+        <button type="button" class="cd-close" aria-label="关闭发言记录" onclick="closeCaptionDrawer()">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
         </button>
     </header>
     <div class="cd-tools">
         <div class="cd-search">
             <svg class="cd-search-icon" aria-hidden="true"><use href="#i-search"/></svg>
-            <input id="captionSearch" type="search" placeholder="搜索发言人、关键词…" autocomplete="off" aria-label="搜索字幕">
+            <input id="captionSearch" type="search" placeholder="搜索发言人、关键词…" autocomplete="off" aria-label="搜索发言">
             <button type="button" class="cd-search-clear" id="captionSearchClear" aria-label="清除搜索" hidden>×</button>
         </div>
         <div class="cd-chips" id="captionChips" role="group" aria-label="按发言人筛选"></div>
     </div>
     <div class="cd-body">
-        <div class="caption-list" id="captionList" role="log" aria-live="off" aria-relevant="additions" aria-label="完整字幕记录"></div>
+        <div class="caption-list" id="captionList" role="log" aria-live="off" aria-relevant="additions" aria-label="发言记录列表"></div>
         <div class="caption-empty" id="captionEmpty">
             <span class="cd-empty-icon" aria-hidden="true"><svg><use href="#i-captions"/></svg></span>
-            <div class="cd-empty-title" id="captionEmptyTitle">还没有字幕</div>
-            <p class="cd-empty-text" id="captionEmptyText">连接并开始对话后，完整字幕会实时出现在这里。</p>
-            <p class="cd-empty-hint" id="captionEmptyHint">每条字幕保留说话人与时间；向上翻阅时自动暂停跟随。</p>
+            <div class="cd-empty-title" id="captionEmptyTitle">还没有发言记录</div>
+            <p class="cd-empty-text" id="captionEmptyText">连接后，已确认的发言会按时间出现在这里。</p>
+            <p class="cd-empty-hint" id="captionEmptyHint">向上翻阅会暂停跟随，不影响画面字幕。</p>
         </div>
         <button type="button" class="cd-follow" id="captionFollow" onclick="followLatestCaptions()" hidden>
             <span id="captionFollowText">回到最新</span>
@@ -1404,14 +1421,14 @@
                 <svg aria-hidden="true"><use href="#i-copy"/></svg>复制全部
             </button>
             <button type="button" class="cd-link" onclick="exportCaptions()">导出 TXT</button>
-            <button type="button" class="cd-link is-danger" onclick="clearCaptionHistory()">清空</button>
+            <button type="button" class="cd-link is-danger" onclick="clearCaptionHistory()">清空本页记录</button>
         </div>
-        <span class="cd-foot-note">仅保存本页</span>
+        <span class="cd-foot-note">本页最近 500 条 · 不影响投影</span>
     </footer>
 </aside>
 <div class="caption-drawer-backdrop" id="captionBackdrop" onclick="closeCaptionDrawer()"></div>
 
-<script src="/assets/js/caption-text.js?v=20261209"></script>
+<script src="/assets/js/caption-text.js?v=20261209-captions-2"></script>
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="/assets/js/stage-sidebar.js?v=20261208c"></script>
 <script>
@@ -2390,7 +2407,7 @@ const SUB_MAX_UNITS = 20, SUB_MAX_LINES = 2;
 const SUB_HOLD_MS = 3500, SUB_REVEAL_MS = 120;
 let _subBuf = '', _subSpeaker = '', _subChunkRaw = '', _subVisible = 0, _subFromUser = false;
 let _activeCue = null, _asrDraft = null, _asrDrawTimer = null;
-let _subRate = 5.0, _subRevealTimer = null, _subCueAt = 0, _subRevealFrom = 0;
+let _subRate = 5.0, _subRevealTimer = null, _subPlayed = null, _subRevealFrom = 0;
 const _retiredCueIds = new Set();
 
 function subtitlePlain(text) {
@@ -2429,7 +2446,7 @@ function resetSubtitleBuffer() {
     _subBuf = _subSpeaker = _subChunkRaw = '';
     _subVisible = 0;
     _subFromUser = false;
-    _subCueAt = 0;
+    _subPlayed = null;
 }
 
 // 只传已接受的媒体生命周期。老舞台代理仍收到原有 onSubtitle；新版
@@ -2451,25 +2468,8 @@ function spokenText(text) {
     return subtitlePlain(raw);
 }
 
-const captionWords = typeof Intl.Segmenter === 'function'
-    ? new Intl.Segmenter('zh', {granularity: 'word'}) : null;
 function firstCaptionPhrase(text) {
-    const clause = (text.match(/^[^，。！？；、,;!?\n]+[，。！？；、,;!?]?/u) || [text])[0];
-    // wrap() keeps the rolling tail. Only pass a whole first clause when both
-    // surfaces can fit it; otherwise use a bounded word prefix, never the tail.
-    if (clause.length <= SUB_MAX_UNITS || (clause.length <= 52
-        && !KunyuCaption.wrap(clause, SUB_MAX_UNITS, SUB_MAX_LINES).truncated
-        && !KunyuCaption.wrap(clause, 24, 2).truncated)) return clause;
-    // 无标点长句只给有限开头，不随钟表推进。保留词/字素；如果连第一个
-    // 单词都太长（例如 URL），宁可等待 end，也不切断专名或百分数。
-    if (!captionWords) return '';
-    let prefix = '';
-    for (const {segment} of captionWords.segment(clause)) {
-        if (prefix.length + segment.length > SUB_MAX_UNITS) break;
-        prefix += segment;
-    }
-    return prefix.trimEnd();
-
+    return KunyuCaption.firstPhrase(text, SUB_MAX_UNITS, SUB_MAX_LINES);
 }
 
 // 导播隐藏只影响本机画面。恢复时仍在播的段落可继续显示；已结束的
@@ -2517,8 +2517,7 @@ function stopSubtitleReveal() {
 function subtitleRevealTick() {
     _subRevealTimer = null;
     if (!_activeCue || !_subBuf || _subFromUser) return;
-    const target = _subRevealFrom + Math.floor(
-        Math.max(0, Date.now() - _subCueAt) / 1000 * _subRate);
+    const target = _subRevealFrom + Math.floor(_subPlayed() * _subRate);
     // 只在标点边界推进，绝不把专名/英文词从中间切开；没有标点的长句
     // 维持第一小句，等 end 再补齐。
     let visible = Math.min(_subBuf.length, target);
@@ -2538,15 +2537,15 @@ function subtitleRevealTick() {
 function startSubtitleReveal(from) {
     stopSubtitleReveal();
     _subRevealFrom = Math.max(0, Number(from) || 0);
-    _subCueAt = Date.now();
+    _subPlayed = KunyuCaption.playoutClock(document.getElementById('audio'));
     if (_subRevealFrom >= _subBuf.length) return;
     _subRevealTimer = setTimeout(subtitleRevealTick, SUB_REVEAL_MS);
 }
 
 // 只对正常播完的分段校准；被打断/取消的 end 不算语速。
 function noteSubtitleRate() {
-    if (!_subBuf || !_subCueAt) return;
-    const duration = (Date.now() - _subCueAt) / 1000;
+    if (!_subBuf || !_subPlayed) return;
+    const duration = _subPlayed();
     if (duration < 0.5) return;
     const rate = _subBuf.length / duration;
     if (rate >= 2 && rate <= 12) _subRate = _subRate * 0.7 + rate * 0.3;
@@ -2554,31 +2553,31 @@ function noteSubtitleRate() {
 
 function renderSubtitle() {
     if (_capDrawerOpen) updateCaptionDraft();
-    const {wrap, line, partial} = captionEls();
-    if (!line) return;
-    if (wrap) wrap.dataset.captionSource = _subFromUser ? 'user' : 'host';
-    if (!_subBuf) {
+    const {wrap, line} = captionEls();
+    paintStageCaption(wrap, line, 'vc', SUB_MAX_UNITS);
+}
+
+function paintStageCaption(wrap, line, prefix, units) {
+    if (!wrap || !line) return;
+    wrap.dataset.captionSource = _subFromUser ? 'user' : 'host';
+    const text = _subBuf && KunyuCaption.wrap(_subBuf.slice(0, _subVisible), units, SUB_MAX_LINES).text;
+    wrap.classList.toggle('show', !!text);
+    if (!text) {
         line.textContent = '';
-        if (wrap) wrap.classList.remove('show');
         return;
     }
-    const layout = KunyuCaption.wrap(_subBuf.slice(0, _subVisible),
-                                     SUB_MAX_UNITS, SUB_MAX_LINES);
-    if (!layout.text) {
-        if (!_subVisible) {
-            line.textContent = '';
-            if (wrap) wrap.classList.remove('show');
-        }
-        return;
+    // 两种尺寸共用说话人与正文；重绘同一短语不拆 DOM、不重触发入场。
+    let by = line.firstElementChild, words = line.lastElementChild;
+    if (!by || by === words) {
+        by = document.createElement('span');
+        by.className = prefix + '-speaker';
+        words = document.createElement('span');
+        words.className = prefix + '-text';
+        line.replaceChildren(by, words);
     }
-    // 会议字幕惯例：说话人以低调前缀跟随正文，不做独立标签块
-    line.textContent = '';
-    const by = document.createElement('span');
-    by.className = 'vc-speaker';
-    by.textContent = _subSpeaker || '鲲语';
-    line.append(by, document.createTextNode(layout.text));
-    if (partial) partial.textContent = '';
-    if (wrap) wrap.classList.add('show');
+    const speaker = publicCaptionSpeaker(_subSpeaker);
+    if (by.textContent !== speaker) by.textContent = speaker;
+    if (words.textContent !== text) words.textContent = text;
 }
 
 // 视图切换只重绘当前分段；只有匹配的正常 end 才能写入历史。
@@ -2641,7 +2640,7 @@ function captionSpeakerName(data) {
             return s;
         }
     }
-    return (data && data.from === 'user') ? '你' : '鲲语';
+    return KunyuCaption.isAudience(data) ? '你' : '鲲语';
 }
 
 // ─── 屏幕资料侧栏：数字人读不出来的表格/框图/代码 ─────────
@@ -3018,7 +3017,7 @@ function displaySubtitle(data) {
     if (!status && (data.queued === true || data.generated === true
         || ['queued','generated','preparing'].includes(data.type))) return;
     if (key !== null && _retiredCueIds.has(key)) return;
-    const fromUser = data.from === 'user' || data.source === 'user' || data.speaker === 'user';
+    const fromUser = KunyuCaption.isAudience(data);
     const speaker = captionSpeakerName(data);
     const text = spokenText(data.text);
     const matches = !!_activeCue && (key !== null
@@ -3049,7 +3048,7 @@ function displaySubtitle(data) {
         noteSubtitleRate();
         showSubtitleCue(cue.text, cue.speaker);
         const el = document.getElementById('captionAnnounce');
-        if (el) el.textContent = cue.speaker + '：' + cue.text;
+        if (el && !document.body.classList.contains('captions-off')) el.textContent = cue.speaker + '：' + cue.text;
         recordCaption(cue.text, cue.speaker, cue.key !== null);
         holdSubtitle(SUB_HOLD_MS);
     } else if (fromUser && (!status || status === 'final' || status === 'end')) {
@@ -3072,7 +3071,7 @@ function displaySubtitle(data) {
             recordCaption(text, speaker);
             return;
         }
-        showSubtitleCue(text, speaker);
+        showSubtitleCue(text, speaker, speaker !== '鲲语');
         recordCaption(text, speaker);
         holdSubtitle(4000);
     } else {
@@ -3418,7 +3417,7 @@ function updateFollowPill() {
     const label = document.getElementById('captionFollowText');
     if (label) {
         label.textContent = _capUnread > 0
-            ? `回到最新 · ${_capUnread} 条新字幕`
+            ? `回到最新 · ${_capUnread} 条新发言`
             : '回到最新';
     }
 }
@@ -3518,11 +3517,11 @@ function renderCaptionHistory(forceScroll) {
         const title = document.getElementById('captionEmptyTitle');
         const text = document.getElementById('captionEmptyText');
         const hint = document.getElementById('captionEmptyHint');
-        if (title) title.textContent = noMatch ? '没有找到匹配字幕' : '还没有字幕';
+        if (title) title.textContent = noMatch ? '没有找到匹配的发言' : '还没有发言记录';
         if (text) {
             text.textContent = noMatch
                 ? '换个关键词，或切换发言人筛选再试。'
-                : '连接并开始对话后，完整字幕会实时出现在这里。';
+                : '连接后，已确认的发言会按时间出现在这里。';
         }
         if (hint) hint.hidden = noMatch;
     } else {
@@ -3549,8 +3548,7 @@ function renderCaptionHistory(forceScroll) {
 function openCaptionDrawer() {
     const drawer = document.getElementById('captionDrawer');
     const backdrop = document.getElementById('captionBackdrop');
-    if (!drawer) return;
-    if (_capDrawerOpen) return;
+    if (!drawer || _capDrawerOpen || document.body.classList.contains('bigscreen-on')) return;
     _capDrawerOpen = true;
     drawer.inert = false;
     document.getElementById('btnCaptions').setAttribute('aria-expanded', 'true');
@@ -3605,7 +3603,7 @@ function fallbackCopy(text, done) {
 }
 
 function copyCaptionText(text) {
-    const done = () => flashMonitorNotice('字幕已复制');
+    const done = () => flashMonitorNotice('发言记录已复制');
     if (navigator.clipboard && window.isSecureContext) {
         navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
     } else {
@@ -3616,7 +3614,7 @@ function copyCaptionText(text) {
 function copyAllCaptions() {
     const items = filteredCaptionEntries();
     if (!items.length) {
-        flashMonitorNotice('没有可复制的字幕');
+        flashMonitorNotice('没有可复制的发言');
         return;
     }
     const text = items.map(e => `[${captionTime(e.t)}] ${e.speaker}：${e.text}`).join('\n');
@@ -3625,10 +3623,10 @@ function copyAllCaptions() {
 
 function clearCaptionHistory() {
     if (!_capHistory.length) {
-        flashMonitorNotice('还没有字幕');
+        flashMonitorNotice('还没有发言记录');
         return;
     }
-    if (!window.confirm('清空本页完整字幕？（不影响会议纪要和服务端记录）')) return;
+    if (!window.confirm('清空本页的发言记录？会议纪要和服务端记录不会删除。')) return;
     _capHistory = [];
     _capSpeakerFilter = '';
     _capUnread = 0;
@@ -3640,7 +3638,7 @@ function clearCaptionHistory() {
 function exportCaptions() {
     const items = filteredCaptionEntries();
     if (!items.length) {
-        flashMonitorNotice('没有可导出的字幕');
+        flashMonitorNotice('没有可导出的发言');
         return;
     }
     const pad = n => String(n).padStart(2, '0');
@@ -3656,12 +3654,39 @@ function exportCaptions() {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 3000);
-    flashMonitorNotice('字幕已导出');
+    flashMonitorNotice('发言记录已导出');
+}
+
+// 可见性只管显示。收起字幕不能中断播报、结束当前句或停止发言记录。
+function applyStageCaptionPolicy(owner, visible, mode = 'all') {
+    const body = document.body;
+    if (owner === 'local' && visible == null) {
+        visible = true;
+        try { visible = sessionStorage.getItem('kunyu_stage_captions') !== 'off'; } catch (e) {}
+    }
+    const on = owner !== 'pending' && !!visible && mode !== 'off';
+    body.dataset.captionOwner = owner;
+    body.classList.toggle('captions-off', !on);
+    body.classList.toggle('captions-host-only', mode === 'host_only');
+    const button = document.getElementById('btnLocalCaptions');
+    button.hidden = owner !== 'local';
+    button.setAttribute('aria-checked', String(on));
+    document.getElementById('localCaptionValue').textContent = on ? '开' : '关';
+    const status = document.getElementById('stageCaptionStatus');
+    status.hidden = owner === 'local';
+    const label = owner === 'pending' ? '等待编导同步' : !on ? '已关闭' : mode === 'host_only' ? '仅主持人' : '全部发言';
+    const value = status.querySelector('strong');
+    if (value.textContent !== label) value.textContent = label;
+}
+
+function toggleLocalCaptions() {
+    if (document.body.dataset.captionOwner !== 'local') return;
+    const visible = document.body.classList.contains('captions-off');
+    try { sessionStorage.setItem('kunyu_stage_captions', visible ? 'on' : 'off'); } catch (e) {}
+    applyStageCaptionPolicy('local', visible);
 }
 
 function applyCaptionSettings() {
-    const cap = document.getElementById('videoCaption');
-    if (!cap) return;
     let size = 'normal', theme = 'dark';
     try {
         size = localStorage.getItem(CAP_SIZE_KEY) || 'normal';
@@ -3669,9 +3694,11 @@ function applyCaptionSettings() {
     } catch (e) {}
     if (!['small', 'normal', 'large'].includes(size)) size = 'normal';
     if (!['dark', 'yellow', 'light'].includes(theme)) theme = 'dark';
-    cap.classList.remove('caption-size-small', 'caption-size-normal', 'caption-size-large',
-                         'caption-theme-dark', 'caption-theme-yellow', 'caption-theme-light');
-    cap.classList.add('caption-size-' + size, 'caption-theme-' + theme);
+    for (const cap of document.querySelectorAll('#videoCaption, #bigscreenCaption')) {
+        cap.classList.remove('caption-size-small', 'caption-size-normal', 'caption-size-large',
+                             'caption-theme-dark', 'caption-theme-yellow', 'caption-theme-light');
+        cap.classList.add('caption-size-' + size, 'caption-theme-' + theme);
+    }
     const fs = document.getElementById('captionFontSize');
     const th = document.getElementById('captionTheme');
     if (fs) fs.value = size;
@@ -3695,7 +3722,10 @@ function toggleCaptionSettings() {
     const open = panel.hidden;
     panel.hidden = !open;
     if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (open) applyCaptionSettings();
+    if (open) {
+        applyCaptionSettings();
+        document.getElementById('captionFontSize').focus({preventScroll: true});
+    }
 }
 
 function closeCaptionSettings() {
@@ -3751,7 +3781,10 @@ function initCaptionUi() {
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
             if (_capDrawerOpen) closeCaptionDrawer();
-            closeCaptionSettings();
+            if (!document.getElementById('captionSettings').hidden) {
+                closeCaptionSettings();
+                document.getElementById('btnCaptionSettings').focus({preventScroll: true});
+            }
             return;
         }
         // 阅读转录时的常用键：/ 聚焦搜索，Esc 关闭；输入框内不劫持
@@ -3966,28 +3999,14 @@ function _updateBigscreenClock() {
 // 大屏字幕与画面字幕共用同一份累积文本，只换排版宽度；不显示抖动中的 partial
 function renderBigscreenSubtitle() {
     const cap = document.getElementById('bigscreenCaption');
-    if (!cap) return;
-    cap.dataset.captionSource = _subFromUser ? 'user' : 'host';
-    const layout = _subBuf && KunyuCaption.wrap(_subBuf.slice(0, _subVisible), 24, 2);
-    if (!layout || !layout.text) {
-        cap.classList.remove('show');
-        cap.textContent = '';
-        return;
-    }
-    const label = document.createElement('span');
-    label.className = 'bc-speaker';
-    label.textContent = publicCaptionSpeaker(_subSpeaker);
-    const text = document.createElement('span');
-    text.className = 'bc-text';
-    text.textContent = layout.text;
-    cap.replaceChildren(label, text);
-    cap.classList.add('show');
-
+    paintStageCaption(cap, cap, 'bc', 24);
 }
 
 async function enterBigScreen() {
     const stage = document.getElementById('bigscreen');
     if (!stage) return;
+    if (_capDrawerOpen) closeCaptionDrawer();
+    closeCaptionSettings();
     const intent = ++_bigscreenIntent;
     _nativeBigscreenIntent = 0;
     stage.hidden = false;
@@ -4158,11 +4177,14 @@ initCaptionUi();
 (function () {
     var q = new URLSearchParams(location.search);
     var forced = q.get('show_control');
-    var legacySrc = '/assets/js/stage-control.js?v=20261209-stage';
+    var legacySrc = '/assets/js/stage-control.js?v=20261209-captions-1';
+    var standalone = forced === '0';
     function setShowActive(on) {
         // 资料层用哪套数据源：Show Control 生效时只认 show state 的 graphic；
         // 回滚/旧服务器（legacy）才退回 host_log + DataChannel 自动上屏。
-        try { window.__kunyuShowControl = !!on; syncDirectedProjection(); } catch (e) { /* ignore */ }
+        window.__kunyuShowControl = !!on;
+        applyStageCaptionPolicy(!on && standalone ? 'local' : 'pending');
+        syncDirectedProjection();
     }
     function load(src) {
         var s = document.createElement('script');
@@ -4170,14 +4192,14 @@ initCaptionUi();
         s.async = false;
         s.onerror = function () {
             // v1 脚本缺失/损坏时不要留下没有控制桥的舞台页。
-            if (src.indexOf('show-agent') >= 0) { setShowActive(false); load(legacySrc); }
+            if (src.indexOf('show-agent') >= 0) { load(legacySrc); }
         };
         setShowActive(src.indexOf('show-agent') >= 0);
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261209-stage-revision-caption';
-    if (forced === '0') { setShowActive(false); return load(legacy); }
+    var show = '/assets/js/show-agent.js?v=20261209-captions-1';
+    if (forced === '0') return load(legacy);
     if (forced === '1') return load(show);
     // 自动探测：Show Control Plane 已部署就切 v1，否则保持 v0。
     // 这样升级不需要和 8010 重启精确对齐，回滚用 ?show_control=0 即可。
@@ -4188,6 +4210,7 @@ initCaptionUi();
     try { token = token || localStorage.getItem('kunyu_control_token_v1') || ''; } catch (e) { token = ''; }
     fetch('/api/show/state', {cache: 'no-store', headers: token ? {'X-Control-Token': token} : {}}).then(function (r) {
         clearTimeout(timer);
+        standalone = !programOutputRequested && (r.status === 404 || r.status === 405);
         pick(r.ok ? show : legacy);
     }).catch(function () {
         clearTimeout(timer);

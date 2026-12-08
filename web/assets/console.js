@@ -27,7 +27,7 @@
         graphic_page: '资料翻页',
     };
     const STAGE_CONFIRMED = {
-        take: '切播完成', panic: '安全画面已生效', recover: '直播已恢复',
+        captions_set: '字幕设置已应用', take: '切播完成', panic: '安全画面已生效', recover: '直播已恢复',
         graphic_take: '屏幕资料已上屏', graphic_clear: '屏幕资料已清除', graphic_page: '资料翻页已确认',
         program_set: '节目切换完成', rollback: '已回切上一画面',
     };
@@ -358,6 +358,11 @@
 
     function captionsVisible() {
         return state?.captions?.visible !== false && state?.captions?.mode !== 'off';
+    }
+
+    function captionScope() {
+        // 旧版本把范围写成 off，已无法还原；重新开启前展示保守的范围。
+        return ['off', 'host_only'].includes(state?.captions?.mode) ? 'host_only' : 'all';
     }
 
     function setState(next, seenVersion) {
@@ -983,20 +988,24 @@
             : connecting ? '连接中' : avatar.conn === 'error' ? '连接异常' : '未连接';
         signal('avatarStatus', online ? connLabel : '—', online ? (avatar.speaking && avatar.stalled) || connecting ? 'warn' : connected ? 'ok' : 'muted' : 'muted');
         signal('stateAudio', online ? soundLabel : '—', online ? muted ? 'warn' : 'ok' : 'muted');
-        signal('stateCaptions', online ? captions ? '显示中' : '已隐藏' : '—', online && captions ? 'ok' : 'muted');
+        const captionConfirmed = online && programSynced();
+        signal('stateCaptions', !online ? '等待舞台' : !captionConfirmed ? '待确认' : captions ? '已开启' : '已关闭',
+            !online ? 'muted' : !captionConfirmed ? 'warn' : captions ? 'ok' : 'muted');
         signal('stateBigscreen', online ? bigscreen ? '大屏中' : '常规画面' : '—', online && bigscreen ? 'ok' : 'muted');
         signal('stateRecording', online ? recording ? '录制中' : '未录制' : '—', online && recording ? 'bad' : 'muted');
         setText('stageHint', !online ? '等待舞台上线' : canWrite() ? '' : '只读监看');
         setText('btnStageToggle', connecting ? '连接中…' : connected ? '断开画面' : '连接画面');
         setText('btnAudioToggle', muted ? '恢复声音' : '静音');
-        setText('btnCaptionsToggle', captions ? '隐藏字幕' : '显示字幕');
+        setText('btnCaptionsToggle', state ? (captions ? '开' : '关') : '—');
+        $('btnCaptionsToggle').setAttribute('aria-checked', String(!!state && captions));
+        $('captionScope').value = captionScope();
         setText('btnBigToggle', bigscreen ? '退出大屏' : '进入大屏');
         setText('btnRecToggle', recording ? '停止录制' : '开始录制');
         setDisabled('btnStageToggle', !active || connecting);
         setDisabled('btnStageReconnect', !active || connecting);
         setDisabled('btnAudioToggle', !active);
         setDisabled('btnCaptionsToggle', !active);
-        setDisabled('btnCaptionsClear', !active);
+        setDisabled('captionScope', !active);
         setDisabled('btnBigToggle', !active);
         setDisabled('btnRecToggle', !active || (!connected && !recording));
         setDisabled('btnDownload', !avatar.sessionid || recording);
@@ -2403,14 +2412,12 @@
         click('btnStageReconnect', () => runShowCommand('avatar_reconnect', {}, '数字人画面重连'));
         click('btnAudioToggle', () => runShowCommand('audio_set', {muted: !state?.audio?.muted},
             state?.audio?.muted ? '现场声音已恢复' : '现场声音已静音'));
-        click('btnCaptionsToggle', () => {
-            const mode = state?.captions?.mode;
-            runShowCommand('captions_set', {
-                visible: !captionsVisible(),
-                mode: captionsVisible() ? 'off' : mode && mode !== 'off' ? mode : 'all',
-            });
-        });
-        click('btnCaptionsClear', () => runShowCommand('captions_clear', {}, '字幕已清空'));
+        click('btnCaptionsToggle', () => runShowCommand('captions_set', {
+            visible: !captionsVisible(), mode: captionScope(),
+        }));
+        $('captionScope').addEventListener('change', () => runShowCommand('captions_set', {
+            visible: captionsVisible(), mode: $('captionScope').value,
+        }));
         click('btnBigToggle', () => runShowCommand('display_set', {bigscreen: !state?.display?.bigscreen}));
         click('btnRecToggle', () => runShowCommand(avatarInfo().recording ? 'record_stop' : 'record_start', {}));
         click('btnDownload', () => {
