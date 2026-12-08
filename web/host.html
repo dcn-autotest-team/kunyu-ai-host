@@ -3823,7 +3823,7 @@ let _trInitialized = false, _hlInitialized = false, _trPartialText = '';
 // 声纹库由「管理工作台 → 设置 → 声纹库」统一录入；会议页只读取并自动标注。
 const VP_DB_NAME = 'kunyu_voiceprints';
 const VP_DB_STORE = 'people';
-const VP_LABEL_PREFIX = 'kunyu_speaker_labels_v1:';
+const VP_LABEL_PREFIX = 'kunyu_speaker_run_labels_v2:';
 const VP_RATE = 16000;
 const VP_RING_SECONDS = 30;
 const VP_CAPTURE_MS = 4000;
@@ -3847,7 +3847,6 @@ let _vpMeetingKey = '';          // 客户端 meeting_id（localStorage 口径�
 let _vpDbMeetingKey = '';        // meeting_host/minutes/meetings.db 的 meeting_key
 let _vpTurnSpeakers = new Map(); // turn_id -> speaker（服务端标签）
 let _vpSynced = false;
-let _vpPrevSpeaker = null;
 let _vpQueue = Promise.resolve();
 let _vpLabelsTimer = null;
 
@@ -4006,22 +4005,25 @@ function vpMeetingIdOf(brain) {
 }
 
 async function vpLoadLabels(meetingId, dbKey) {
+    // meeting_id belongs to a client and can span runs. Load only a precise run.
+    if (!dbKey) return;
+    const scope = _vpTurnSpeakers;
     try {
-        const raw = sessionStorage.getItem(VP_LABEL_PREFIX + meetingId);
+        const raw = sessionStorage.getItem(VP_LABEL_PREFIX + dbKey);
         const obj = raw ? JSON.parse(raw) : {};
         Object.keys(obj || {}).forEach(key => {
             const item = obj[key];
             if (item && item.name) _vpSpeakers.set(key, item);
         });
     } catch (e) { /* 隐私模式 */ }
-    if (!dbKey && !meetingId) return;
     try {
         const query = new URLSearchParams();
-        if (dbKey) query.set('meeting_key', dbKey);
+        query.set('meeting_key', dbKey);
         if (meetingId) query.set('meeting_id', meetingId);
         const rows = await vpFetchJson('/api/host/speaker-labels?' + query.toString());
+        if (scope !== _vpTurnSpeakers) return;
         (rows || []).forEach(row => {
-            if (row && row.turn_id && row.speaker) {
+            if (row && row.meeting_key === dbKey && row.turn_id && row.speaker) {
                 _vpTurnSpeakers.set(String(row.turn_id), row.speaker);
             }
         });
@@ -4047,9 +4049,10 @@ function vpApplyTurnLabels() {
 
 function vpPostSpeakerLabel(item, speaker) {
     if (!item || !item.turnId || !speaker || !speaker.name) return;
-    const meetingKey = item.dbKey || _vpDbMeetingKey;
-    const meetingId = item.meetingId || _vpMeetingKey;
-    if (!meetingKey && !meetingId) return;
+    const meetingKey = item.dbKey;
+    const meetingId = item.meetingId || '';
+    // Never fill a previous utterance's missing key from a later run.
+    if (!meetingKey) return;
     const payload = {
         meeting_key: meetingKey,
         meeting_id: meetingId,
@@ -4077,12 +4080,13 @@ function vpPostSpeakerLabel(item, speaker) {
 }
 
 function vpSaveLabels() {
+    if (!_vpDbMeetingKey) return;
     try {
         const obj = {};
         _vpSpeakers.forEach((item, key) => {
             if (item && item.name && !item.pending) obj[key] = item;
         });
-        sessionStorage.setItem(VP_LABEL_PREFIX + _vpMeetingKey, JSON.stringify(obj));
+        sessionStorage.setItem(VP_LABEL_PREFIX + _vpDbMeetingKey, JSON.stringify(obj));
     } catch (e) { /* 隐私模式 / 配额 */ }
 }
 
@@ -4093,19 +4097,21 @@ function vpSaveLabelsSoon() {
 
 function vpObserveTranscript(list, meetingId, dbKey) {
     if (!_vpLoaded) return;
-    const mid = String(meetingId || 'default');
+    const mid = String(meetingId || '');
     const key = String(dbKey || '');
     if (mid !== _vpMeetingKey || key !== _vpDbMeetingKey) {
+        clearTimeout(_vpLabelsTimer);
         _vpMeetingKey = mid;
         _vpDbMeetingKey = key;
         _vpSynced = false;
         _vpSpeakers = new Map();
+        // This map also serves as a unique generation token, including A → B → A.
         _vpTurnSpeakers = new Map();
         _vpSeen = new Set();
-        _vpPrevSpeaker = null;
         vpResetAudioRing();
-        vpLoadLabels(mid, key);
+        if (key) vpLoadLabels(mid, key);
     }
+    if (!mid && !key) return;
     vpApplyTurnLabels();
     const entries = list || [];
     if (!_vpSynced) {
@@ -4127,6 +4133,7 @@ function vpObserveTranscript(list, meetingId, dbKey) {
             turnId: x.turn_id == null ? '' : String(x.turn_id),
             meetingId: mid,
             dbKey: key,
+            scope: _vpTurnSpeakers,
         });
     });
     if (!fresh.length) return;
@@ -4148,27 +4155,29 @@ function vpObserveTranscript(list, meetingId, dbKey) {
 }
 
 function vpFallbackSpeaker(reason) {
-    if (_vpPrevSpeaker && _vpPrevSpeaker.name && _vpPrevSpeaker.name !== '未识别') {
-        return { ..._vpPrevSpeaker, inherited: true, reason: reason || '' };
-    }
-    return { name: '未识别', unknown: true, color: 'var(--zinc-300)', reason: reason || '' };
+    // A nearby speaker is not evidence for the current turn.
+    return { name: '未识别', matched: false, unknown: true, color: 'var(--zinc-300)', reason: reason || '' };
 }
 
 function vpFinalizeSpeaker(key, speaker, item) {
+    if (item && item.scope && item.scope !== _vpTurnSpeakers) return;
     _vpSpeakers.set(key, speaker);
     if (item && item.turnId) _vpTurnSpeakers.set(item.turnId, speaker);
-    if (speaker && speaker.matched) _vpPrevSpeaker = { ...speaker };
     vpSaveLabelsSoon();
     vpRefreshSpeakerNode(key);
-    // 服务端持久化：meeting_key + turn_id 回写 minutes_turns.speaker_*
-    if (item && item.turnId) vpPostSpeakerLabel(item, speaker);
+    // Unknown is a local review state, not a name to write over a server label.
+    if (item && item.turnId && speaker && speaker.matched === true && !speaker.inherited) {
+        vpPostSpeakerLabel(item, speaker);
+    }
 }
 
 function vpIdentifyEntry(item) {
+    if (item.scope && item.scope !== _vpTurnSpeakers) return;
     const plain = item.text.replace(/[，。！？；：、…,.!?;:\s]/g, '');
-    // 短句（“嗯/对/好”）用固定窗口很容易切到别人，直接沿用上一位
+    // 短句（“嗯/对/好”）没有足够证据区分发言人。
     if (plain.length < VP_MIN_TEXT_CHARS) return vpFinalizeSpeaker(item.key, vpFallbackSpeaker('短句'), item);
     return vpEnsureEngine().then(ok => {
+        if (item.scope && item.scope !== _vpTurnSpeakers) return;
         if (!ok) return vpFinalizeSpeaker(item.key, vpFallbackSpeaker('引擎未就绪'), item);
         const pcm = vpSliceRecent(VP_CAPTURE_MS);
         if (!pcm || pcm.length < VP_RATE * VP_MIN_PCM_SECONDS) {
@@ -4531,6 +4540,7 @@ function renderStatus(data) {
     const timeEl = document.getElementById('timeLine');
     const mini = document.getElementById('agendaMini');
     if (!brain) {
+        vpObserveTranscript([], '', ''); // invalidate in-flight identification on manual reset
         const lastMinutes = data.last_minutes_path;
         document.getElementById('runStatus').textContent = lastMinutes ? '上一场已结束，纪要可查看' : '还没开始主持';
         const stageNow = document.getElementById('stageNow');
