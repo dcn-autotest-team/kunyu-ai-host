@@ -112,6 +112,23 @@ class StageEntryBrowser(unittest.TestCase):
                 self.assertTrue(hint.is_visible())
                 self.assertEqual(before, btn.bounding_box())
 
+    def test_clock_recording_and_transient_notice_still_fit_a_narrow_header(self):
+        p = self.page
+        p.set_viewport_size({"width": 320, "height": 720})
+        p.goto("http://stage.test/index.html?show_control=0")
+        p.evaluate("""() => {
+            recStartedAt = Date.now() - 65000;
+            updateRecChip();
+            flashMonitorNotice('已恢复直播');
+        }""")
+        for selector in ("#monitorClock", "#monitorLive", "#monitorRec", "#monitorNotice"):
+            item = p.locator(".card-head " + selector)
+            self.assertTrue(item.is_visible(), selector)
+            box = item.bounding_box()
+            self.assertGreaterEqual(box["x"], 0)
+            self.assertLessEqual(box["x"] + box["width"], 320)
+        self.assertEqual(p.locator("#monitorNotice").inner_text(), "已恢复直播")
+
     def test_keyboard_activation_and_escape_work_without_native_fullscreen(self):
         p = self.page
         p.add_init_script("Element.prototype.requestFullscreen = () => Promise.reject(new Error('not available'));")

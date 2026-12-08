@@ -238,7 +238,7 @@
             }
         }
         .card-head {
-            display: flex; align-items: center; gap: 10px;
+            display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
             padding: 11px 16px;
             border-bottom: 1px solid var(--kt-border-2);
             min-height: 52px;
@@ -250,7 +250,7 @@
             background: var(--kt-red-soft); color: var(--kt-red-ink);
         }
         .icon-box .icon { width: 16px; height: 16px; }
-        .head-tools { margin-left: auto; display: flex; align-items: center; gap: 10px; min-width: 0; }
+        .head-tools { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 10px; min-width: 0; }
         .head-link {
             display: inline-flex; align-items: center; gap: 4px;
             font-size: 12px; padding: 4px 2px; white-space: nowrap;
@@ -281,17 +281,9 @@
         .monitor-rec[hidden] { display: none; }
         .head-note { font-size: 12px; white-space: nowrap; }
 
-        .monitor-topbar {
-            display: flex; align-items: center; gap: 12px;
-            height: 34px; padding: 0 16px;
-            background: var(--mon-bar);
-            border-bottom: 1px solid var(--mon-line);
-            color: var(--mon-muted); font-size: 12px;
-        }
-        .monitor-label { color: var(--mon-muted); white-space: nowrap; }
-        .monitor-notice { margin-left: 10px; font-size: 12px; color: #A7E8BE; opacity: 0; transition: opacity .25s ease; }
-        .monitor-notice.show { opacity: 1; }
-        .monitor-clock { margin-left: auto; color: var(--mon-muted); font-variant-numeric: tabular-nums; }
+        .monitor-notice { font-size: 12px; color: var(--kt-success); }
+        .monitor-notice:not(.show) { display: none; }
+        .monitor-clock { font-size: 12px; color: var(--kt-text-3); font-variant-numeric: tabular-nums; }
 
         .stage-monitor { background: var(--mon-bg); }
         .kt-video-frame {
@@ -570,8 +562,7 @@
         .picker-option[aria-selected="true"] .picker-option-check { opacity: 1; }
 
         .stage-divider { width: 1px; height: 20px; background: var(--kt-border); margin: 0 2px; }
-        /* Keep the inline hint's space: Tab and hover must not move the control
-           or cover captions, even when the player toolbar wraps. */
+        /* 提示占位固定：控制栏换行时，悬停或 Tab 聚焦也不会挤动按钮或遮住字幕。 */
         .stage-actions {
             margin-inline-start: auto; display: inline-flex;
             align-items: center; gap: 6px;
@@ -956,7 +947,6 @@
             .card-head { padding: 10px 13px; gap: 8px; }
             .head-tools { gap: 8px; }
             .head-link { display: none; }
-            .monitor-topbar { padding: 0 12px; }
             .stage-controls { padding: 10px 13px; gap: 6px; }
             .control-field { width: 100%; }
             .stage-select { max-width: none; width: 100%; }
@@ -1153,6 +1143,7 @@
                     <span class="icon-box"><svg class="icon" aria-hidden="true"><use href="#i-monitor"/></svg></span>
                     直播画面
                 </span>
+                <span class="monitor-clock" id="monitorClock">--:--</span>
                 <div class="head-tools">
                     <span class="monitor-live" id="monitorLive"><i class="monitor-dot"></i><span id="monitorLiveText">待机</span></span>
                     <span class="monitor-rec" id="monitorRec" hidden>REC · 00:00</span>
@@ -1165,10 +1156,6 @@
             </div>
 
             <div class="stage-monitor">
-                <div class="monitor-topbar">
-                    <span class="monitor-label">鲲语 · 舞台画面</span>
-                    <span class="monitor-clock" id="monitorClock">--:--</span>
-                </div>
                 <div class="kt-video-frame" id="videoFrame">
                     <video id="video" autoplay playsinline muted controls></video>
 
