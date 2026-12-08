@@ -1994,3 +1994,19 @@ body.console.studio-demo .deck-key.recover:disabled {
     background: var(--s-key);
     opacity: .55;
 }
+
+/* Local workspace controls: visual density only; safety and signal controls stay in both views. */
+body.console .director-desk { margin: .45rem .75rem 0; padding: .45rem .7rem; color: var(--s-text); }
+body.console .director-tools, body.console .director-guide, body.console .director-guide-actions {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .45rem .7rem;
+}
+body.console .director-tools label, body.console .director-guide-copy strong { font-size: .85rem; }
+body.console .director-tools select {
+    font: inherit; font-size: .85rem; color: var(--s-text); background: var(--s-key);
+    border: 1px solid var(--s-key-border); border-radius: var(--s-chip-radius); padding: .25rem .4rem;
+}
+body.console .director-tools .detail { flex: 1 1 10rem; }
+body.console .director-guide { margin-top: .45rem; border-top: 1px solid var(--s-line); padding-top: .45rem; }
+body.console .director-guide[hidden], body.console .director-desk[hidden] { display: none; }
+body.console .director-guide-copy { flex: 1 1 26rem; min-width: 0; }
+body.console .director-guide-copy p { margin: .15rem 0 0; font-size: .85rem; line-height: 1.5; color: var(--s-muted); }

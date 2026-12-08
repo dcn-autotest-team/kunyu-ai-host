@@ -7,7 +7,7 @@
     <link rel="icon" href="/assets/kutai-logo.png">
     <script src="/assets/theme.js"></script>
     <link rel="stylesheet" href="/assets/theme.css">
-    <link rel="stylesheet" href="/assets/console.css?v=20261207-s1">
+    <link rel="stylesheet" href="/assets/console.css?v=20261209-director-guide-1">
 </head>
 <body class="console studio-demo" data-concept="space">
 <svg class="icon-sprite" aria-hidden="true" focusable="false" width="0" height="0">
@@ -81,6 +81,19 @@
     </div>
 </header>
 <div class="banner" id="mainBanner" role="status" hidden></div>
+
+<section class="director-desk s-panel" id="directorDesk" aria-label="导播工作区" hidden>
+    <div class="director-tools">
+        <label for="directorMode">工作区</label>
+        <select id="directorMode"><option value="normal">普通模式</option><option value="expert">专家模式</option></select>
+        <span id="directorModeHint" class="detail">专家模式另显示帧龄和系统指标。</span>
+        <button type="button" class="btn quiet" id="directorGuideToggle" aria-expanded="false" aria-controls="directorGuide">新手指引</button>
+    </div>
+    <div class="director-guide" id="directorGuide" hidden>
+        <div class="director-guide-copy" aria-live="polite" aria-atomic="true"><strong id="directorGuideStep"></strong><p id="directorGuideText"></p></div>
+        <div class="director-guide-actions"><button type="button" class="btn quiet" id="directorGuidePrev">上一步</button><button type="button" class="btn" id="directorGuideNext">下一步</button><button type="button" class="btn quiet" id="directorGuideClose">收起</button></div>
+    </div>
+</section>
 
 <main class="studio-main">
     <aside class="source-rack s-panel">
@@ -196,7 +209,7 @@
         </div>
 
         <div class="transition-deck s-panel">
-            <div class="deck-copy"><span class="deck-kicker">节目切换 · TRANSITION</span><strong id="commandStatus" role="status">切播就绪状态</strong><small id="programHint">第 1 步 · 点右上角「接管播控」开始</small><div class="deck-steps" id="deckSteps" aria-label="操作步骤"><span data-step="lease"><b>1</b>接管</span><span data-step="select"><b>2</b>选源</span><span data-step="apply"><b>3</b>应用</span><span data-step="take"><b>4</b>TAKE</span></div></div>
+            <div class="deck-copy"><span class="deck-kicker">节目切换 · TRANSITION</span><strong id="commandStatus" role="status">切播就绪状态</strong><small id="programHint">第 1 步 · 点顶栏「接管播控」开始</small><div class="deck-steps" id="deckSteps" aria-label="操作步骤"><span data-step="lease"><b>1</b>接管</span><span data-step="select"><b>2</b>选源</span><span data-step="apply"><b>3</b>应用</span><span data-step="take"><b>4</b>TAKE</span></div></div>
             <div class="deck-flow" aria-hidden="true"><span>PVW</span><i><b></b></i><span>PGM</span></div>
             <div class="deck-keys">
                 <button class="deck-key rollback" id="btnRollback" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-undo"></use></svg><span>ROLLBACK</span><small>回切上一画面</small></button>
@@ -222,7 +235,7 @@
             <span class="cmd-hint">Shift+Enter 上屏 · FTB 只黑画面 · 长按 PANIC 静音遮断</span>
             <button class="cmd-speech" type="button" id="btnOpenSpeech">数字人播报</button>
         </div>
-        <div class="trace-strip s-panel">
+        <div class="trace-strip s-panel" data-director-diagnostic>
             <header class="trace-head"><span class="trace-kicker">帧龄跟踪 · FRAME AGE</span><span class="trace-state" id="studioTraceState" data-tone="muted"><i></i><span id="studioTraceStateText">STANDBY</span></span><span>AGE <b id="studioTraceAge">—</b></span><span>P95 AGE <b id="studioTraceP95">—</b></span></header>
             <div class="trace-canvas" id="studioTrace" aria-hidden="true"></div>
         </div>
@@ -243,7 +256,7 @@
             <header class="rail-head"><span class="rail-kicker">事件日志 <em>EVENT LOG</em></span><button class="rail-link" type="button" id="btnOpenAudit">详情</button><span class="log-cursor" aria-hidden="true">_</span></header>
             <div class="log-list" id="studioLog"></div>
         </section>
-        <section class="rail-panel system-panel s-panel">
+        <section class="rail-panel system-panel s-panel" data-director-diagnostic>
             <header class="rail-head"><span class="rail-kicker">系统状态 <em>SYSTEM</em></span><span class="system-stage">STAGE 01</span></header>
             <div class="system-grid"><div><span>REV</span><b id="studioRev">0</b></div><div><span>TAKE P95</span><b id="cmdLatency">—</b></div><div><span>FRAME AGE</span><b id="studioFrameAge">—</b></div><div><span>STAGE</span><b id="studioStageState">—</b></div></div>
         </section>
@@ -378,6 +391,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="/assets/js/stage-sidebar.js?v=20261208c"></script>
-<script src="/assets/console.js?v=20261209-drawer-keys"></script>
+<script src="/assets/console.js?v=20261209-director-guide-2"></script>
 </body>
 </html>
