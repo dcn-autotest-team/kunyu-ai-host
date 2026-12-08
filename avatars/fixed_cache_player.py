@@ -152,6 +152,7 @@ class CachedClipPlayer:
     def play(self, avatar, clip: CachedClip, text: str, kind: str,
              datainfo: Optional[dict] = None) -> bool:
         # Preload BEFORE claiming the speech id: failure => live fallback.
+        generation = avatar._active_generation
         container = None
         try:
             audio = clip.read_audio()
@@ -170,7 +171,6 @@ class CachedClipPlayer:
             container.close()
             return False
 
-        generation = avatar._active_generation
         meta = {"text": text, "_display_text": text, "kind": kind}
         # 缓存播放也要携带会议追踪上下文，否则 cached opening/closing
         # 在 SLI 里没有首音频/首帧时间点。
@@ -178,6 +178,17 @@ class CachedClipPlayer:
             value = (datainfo or {}).get(key)
             if value is not None:
                 meta[key] = value
+        admit = getattr(avatar, "_admit_cached_clip", None)
+        if admit is not None:
+            def enqueue(seq):
+                meta["_remote_speech_id"] = seq
+                self._run(avatar, audio, container, vgen, first, meta,
+                          generation, seq, clip.meta.fps, fifo=True)
+
+            return admit(generation, (datainfo or {}).get("_remote_fifo_ticket"),
+                         enqueue, container.close)
+
+        # Older duck-typed avatars keep their original ownership contract.
         with avatar._buf_lock:
             if not avatar._current(generation):
                 container.close()
@@ -213,7 +224,7 @@ class CachedClipPlayer:
         return True
 
     def _run(self, avatar, audio, container, vgen, first_frame, meta,
-             generation, seq, src_fps=SOURCE_FPS):
+             generation, seq, src_fps=SOURCE_FPS, fifo=False):
         steps = clip_steps(audio)
         out_fps = OUTPUT_FPS
         src_fps = src_fps or SOURCE_FPS
@@ -226,7 +237,7 @@ class CachedClipPlayer:
         padded[:audio.size] = audio
         try:
             for step in range(steps):
-                if not self._still_current(avatar, generation, seq):
+                if not avatar._current(generation) or (not fifo and not self._still_current(avatar, generation, seq)):
                     return
                 out_idx = 0 if step == 0 else int(step * out_fps / 50.0)
                 desired = min(out_total - 1, out_idx + CACHE_VIDEO_LEAD_FRAMES)
@@ -280,7 +291,7 @@ class CachedClipPlayer:
                               ("sentence_end", None, None, generation),
                               generation)
             with avatar._buf_lock:
-                if generation == avatar._active_generation:
+                if not fifo and generation == avatar._active_generation:
                     avatar._sent_open = False
                     avatar._sent_owner = None
                     avatar._sent_meta = {}
