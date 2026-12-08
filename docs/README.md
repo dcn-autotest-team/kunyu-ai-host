@@ -3,6 +3,7 @@
 | 我现在要做什么 | 先读什么 | 能据此确认什么 |
 |---|---|---|
 | 演示或彩排 | [舞台大屏验收清单](../deploy/docs/STAGE-DEMO-ACCEPTANCE-20261209.md) | **待验证**：用演示电脑、投影和现场音响跑开场、混排、打断和恢复；开始前记下实际提交。 |
+| 排节目单或练播控 | [议程彩排台](../web/kickoff.html)与[彩排说明](KICKOFF-REHEARSAL.md) → [编导台](../web/console.html)「用样例练一次」 | **隔离**：彩排台不连会场、不写正式导播台；演练只在本页模拟，真实 PANIC 仍可用。现场投影音响仍须按验收清单实测。 |
 | 检查性能回归 | [门禁准则](../deploy/docs/BASELINE-POLICY.md) → [T16 / 30fps 批准记录](../deploy/docs/BASELINE-CHANGE-20261208-RENDER-30FPS.md) | **现行**：确定比较基线与隔离测试；[12 月 8 日发布前记录](../deploy/docs/RELEASE-PREP-20261208.md)只证明当次样本。 |
 | 接手现有 150 环境 | [项目交接](../AGENTS.md)与 [ASR 主用 / 回退说明](../deploy/docs/ASR-QWEN3-20261206.md) | 先确认目标实例、提交、运行配置和会议状态。不把历史端口、音色或回滚命令直接套用到现网。 |
 | 安装新机 | [宿主机部署手册](../deploy/docs/AI-DEPLOY-PLAYBOOK-20261208.md)；离线包或 Compose 预演看[部署包手册](../deploy/docs/AGENT-DEPLOY.md) | 两份文档面向不同部署方式，不是连续操作步骤。新机仍须独立验收。 |
