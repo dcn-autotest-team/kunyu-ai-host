@@ -200,7 +200,7 @@
             <div class="deck-flow" aria-hidden="true"><span>PVW</span><i><b></b></i><span>PGM</span></div>
             <div class="deck-keys">
                 <button class="deck-key rollback" id="btnRollback" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-undo"></use></svg><span>ROLLBACK</span><small>回切上一画面</small></button>
-                <button class="deck-key ftb" id="btnFtb" type="button"><span>FTB</span><small>淡出黑场</small></button>
+                <button class="deck-key ftb" id="btnFtb" type="button" title="只黑画面，不切声音；需要同时静音请用 PANIC"><span>FTB</span><small>淡出黑场</small></button>
                 <button class="deck-key panic" id="btnPanic" type="button"><span>PANIC</span><small>紧急遮断 · 按住</small><i class="hold-fill" aria-hidden="true"></i></button>
                 <button class="deck-key recover" id="btnRecover" type="button" hidden><span>RECOVER</span><small>恢复直播</small></button>
                 <button class="deck-key take" id="btnTake" type="button" aria-keyshortcuts="Shift+Enter" disabled><span class="take-lamp" aria-hidden="true"></span><strong>TAKE</strong><small>上屏 · Shift+Enter</small></button>
@@ -219,7 +219,7 @@
 
         <div class="command-line s-panel">
             <span class="cmd-prompt" aria-hidden="true">›</span><span class="cmd-text" id="studioCmd">standby · 等待状态</span><span class="cmd-caret" aria-hidden="true"></span>
-            <span class="cmd-hint">Shift+Enter 上屏 · FTB 黑场 · 长按 PANIC 紧急</span>
+            <span class="cmd-hint">Shift+Enter 上屏 · FTB 只黑画面 · 长按 PANIC 静音遮断</span>
             <button class="cmd-speech" type="button" id="btnOpenSpeech">数字人播报</button>
         </div>
         <div class="trace-strip s-panel">
@@ -252,7 +252,7 @@
 
 <footer class="studio-footer">
     <span class="foot-kicker">KUNYU STUDIO CONTROL</span>
-    <span>Shift+Enter 上屏 · FTB 黑场 · 长按 PANIC 紧急</span>
+    <span>Shift+Enter 上屏 · FTB 只黑画面 · 长按 PANIC 静音遮断</span>
     <span class="foot-status" id="footStatus" data-tone="muted"><i></i><span id="footStatusText">STAGE OFFLINE</span></span>
     <span class="foot-demo">S1 · DEEP SPACE</span>
 </footer>
@@ -378,6 +378,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="/assets/js/stage-sidebar.js?v=20261208c"></script>
-<script src="/assets/console.js?v=20261208-programme1"></script>
+<script src="/assets/console.js?v=20261208-ftb-ack1"></script>
 </body>
 </html>

@@ -69,7 +69,7 @@ SCENE_DATA_FIELDS: Dict[str, tuple] = {
     "avatar_live": (),
     "holding": ("title", "text"),
     "emergency_line": ("title", "text"),
-    "blackout": ("note",),
+    "blackout": ("note", "ftb"),
     "qa_card": ("question", "asker"),
     "lower_third": ("name", "title", "note"),
 }
