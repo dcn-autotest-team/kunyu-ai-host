@@ -111,19 +111,50 @@
         .pane-head p { margin: 3px 0 0; font-size: 12px; color: var(--zinc-500); max-width: 860px; }
         .pane-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
-        .avatar-shoot-guide { padding: 14px 16px; line-height: 1.65; }
-        .avatar-shoot-guide h3 { font-size: 15px; margin: 0 0 6px; }
-        .avatar-shoot-guide p { margin: 0 0 8px; }
-        .avatar-shoot-guide ol { margin: 0 0 12px; padding-left: 1.5em; }
-        .avatar-shoot-guide li + li { margin-top: 4px; }
-        .avatar-shoot-guide figure { margin: 6px 0 12px; max-width: 28rem; }
-        .avatar-guide-film { width: 100%; max-width: 40rem; height: auto; margin: 6px 0; border-radius: 8px; }
-        .avatar-shoot-guide img, #avatarLocalPreview { display: block; width: 100%; height: auto; border-radius: 8px; }
+        /* 拍摄指南：原生弹层独占焦点；只滚正文，关闭和返回始终留在视口。 */
+        #avatarGuidePanel {
+            width: min(48rem, calc(100% - 1.5rem)); max-width: none;
+            max-height: calc(100% - 1.5rem); max-height: calc(100dvh - 1.5rem);
+            padding: 0; border: 0; margin: auto; background: transparent; color: inherit;
+            border-radius: var(--card-radius, 12px); overflow: hidden;
+        }
+        #avatarGuidePanel::backdrop { background: rgba(12, 12, 16, .72); }
+        html:has(#avatarGuidePanel[open]) { overflow: hidden; }
+        .avatar-guide-dialog-content { max-height: calc(100vh - 1.5rem); max-height: calc(100dvh - 1.5rem); }
+        .avatar-guide-dialog-content .modal-header, .avatar-guide-dialog-content .modal-footer { flex: none; }
+        /* Bootstrap 通常在 .modal 上声明这些尺寸；原生 dialog 没有该祖先。 */
+        .avatar-guide-dialog-content .modal-header { padding: .85rem 1.25rem; border-bottom: 1px solid var(--border-2); }
+        .avatar-guide-dialog-content .modal-body { padding: 1rem 1.25rem; }
+        .avatar-guide-dialog-content .modal-footer { padding: .55rem 1rem; border-top: 1px solid var(--border-2); }
+        .avatar-guide-dialog-content .btn-close { box-sizing: border-box; width: 2.5rem; height: 2.5rem; margin: -.35rem -.45rem -.35rem 0; background-size: .9rem; }
+        #createModal:has(#createSubmit:disabled) .avatar-shoot-detail { display: none; }
+        .avatar-guide-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; line-height: 1.55; }
+        .avatar-guide-scroll h3 { margin: 0 0 .4rem; font-size: .96rem; font-weight: 650; }
+        .avatar-guide-layout { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
+        .avatar-guide-layout figure { margin: 0; }
+        .avatar-guide-layout img, #avatarLocalPreview { display: block; width: 100%; height: auto; border-radius: 8px; }
+        .avatar-guide-layout figcaption { padding-top: .4rem; font-size: .76rem; color: var(--text-3); }
+        .avatar-guide-checks { margin: 0; }
+        .avatar-guide-checks dt { margin: 0; color: var(--text-1); }
+        .avatar-guide-checks dd { margin: 0 0 .55rem; color: var(--text-2); }
+        .avatar-guide-review { margin: .85rem 0; padding-block: .65rem; border-block: 1px solid var(--border-2); }
+        .avatar-guide-review summary, .avatar-shoot-detail summary { cursor: pointer; font-weight: 600; }
+        .avatar-guide-review p { margin: .5rem 0 0; }
+        .avatar-guide-film { display: block; width: 100%; max-height: 40vh; object-fit: contain; margin-block: .55rem; border-radius: 8px; }
+        .avatar-guide-film-note { margin-top: .4rem; }
+        .avatar-shoot-detail { margin: .45rem 0; }
+        .avatar-shoot-detail summary { width: fit-content; color: var(--red-ink); }
+        .avatar-shoot-detail summary[aria-haspopup="dialog"] { list-style: none; text-decoration: underline; text-underline-offset: .2em; }
+        .avatar-shoot-detail summary::-webkit-details-marker { display: none; }
+        .avatar-shoot-detail summary:focus-visible, .avatar-guide-scroll summary:focus-visible { outline: 2px solid var(--red-ink); outline-offset: 2px; }
         #avatarLocalPreview { max-height: 14rem; object-fit: contain; background: var(--kt-surface-2); }
-        .avatar-shoot-detail summary { padding: 8px 0; cursor: pointer; color: var(--kt-red-ink); }
-        .avatar-shoot-detail summary:focus-visible { outline: 2px solid var(--kt-red-ink); outline-offset: 2px; }
-        .avatar-shoot-detail .avatar-shoot-guide { padding: 4px 0; }
-        #avatarLocalPreview[hidden], #avatarGuidePanel[hidden] { display: none; }
+        #avatarLocalPreview[hidden], #avatarGuidePanel[hidden], .avatar-guide-film[hidden] { display: none; }
+        @media (max-width: 575px) {
+            .avatar-guide-layout { grid-template-columns: minmax(0, 1fr); gap: .6rem; }
+            .avatar-guide-layout img { max-height: 23vh; object-fit: contain; background: var(--surface-2); }
+            .avatar-guide-dialog-content .modal-header, .avatar-guide-dialog-content .modal-body { padding: .75rem; }
+            .avatar-guide-dialog-content .modal-footer { padding: .35rem .55rem; }
+        }
 
         /* ── 通用提示条 ───────────────────────────────────── */
         .pane-note {
@@ -2487,7 +2518,7 @@
                     <button class="btn btn-primary-custom" onclick="openCreate()">
                         <i class="bi bi-plus-lg"></i> 新建形象
                     </button>
-                    <button class="btn btn-outline-custom" id="avatarGuideButton" type="button" aria-expanded="false" aria-controls="avatarGuidePanel">
+                    <button class="btn btn-outline-custom" id="avatarGuideButton" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="avatarGuidePanel">
                         <i class="bi bi-camera-video" aria-hidden="true"></i> 拍摄指南
                     </button>
                     <button class="btn btn-outline-custom" onclick="loadAvatars()" title="刷新列表">
@@ -2496,24 +2527,40 @@
                 </div>
             </div>
 
-            <section class="glass-card avatar-shoot-guide" id="avatarGuidePanel" aria-label="数字人拍摄指南" hidden></section>
+            <dialog id="avatarGuidePanel" aria-label="数字人拍摄指南" hidden></dialog>
             <template id="avatarGuideContent">
-                <h3>怎样拍一段可用的主持人原片？</h3>
-                <p class="small">下面是拍摄建议，不是系统门槛。请用本人或已获授权的人像。</p>
-                <ol>
-                    <li><strong>先看取景。</strong>一个人正对镜头，镜头与眼睛同高，画面里留出双肩和完整下巴；不要贴着嘴巴裁切。</li>
-                    <li><strong>再看光和机位。</strong>脸两侧亮度接近，嘴唇边缘清楚。固定手机，选不晃动的背景，一镜到底，不用切镜或美颜特效。</li>
-                    <li><strong>自然说一句，停一下。</strong>可念「各位来宾，欢迎来到年度启动会」，闭口停一拍，再继续。不要用手、头发或麦克风挡住嘴。</li>
-                </ol>
-                <figure><img src="assets/avatar-guide-framing.webp" width="959" height="540" loading="lazy" decoding="async" alt="讲者平视镜头，头部、下巴和双肩入画；正面光线均匀，嘴部无遮挡。" onerror="this.closest('figure').hidden = true"><figcaption class="small text-muted">AI 生成的取景示意，非数字人输出效果。</figcaption></figure>
-                <div class="mb-3">
-                    <button class="btn btn-outline-custom btn-sm avatar-guide-film-toggle" type="button" aria-expanded="false">观看 15 秒示范</button>
-                    <video class="avatar-guide-film" controls playsinline muted preload="none" aria-label="15 秒拍摄示范（无声）" hidden></video>
-                    <p class="small text-muted mb-0 avatar-guide-film-note" role="status">AI 制作的无声示意，不是生成素材或数字人输出。也可以直接照上面的文字拍摄。</p>
+                <div class="modal-content avatar-guide-dialog-content">
+                    <header class="modal-header">
+                        <h2 class="modal-title h5 mb-0">数字人拍摄指南</h2>
+                        <button class="btn-close avatar-guide-close" type="button" aria-label="关闭拍摄指南"></button>
+                    </header>
+                    <div class="modal-body avatar-guide-scroll">
+                        <h3>照着这个取景，试拍一句话</h3>
+                        <p class="small text-muted mb-2">拍摄建议，不是上传门槛。只使用本人或已获授权的影像。</p>
+                        <div class="avatar-guide-layout">
+                            <figure>
+                                <img src="assets/avatar-guide-framing.webp" width="959" height="540" loading="lazy" decoding="async" alt="单人正面半身取景，眼睛平视镜头，下巴和肩膀完整，嘴唇清晰。" onerror="this.closest('figure').hidden = true">
+                                <figcaption>推荐取景 · AI 示意，非数字人输出效果。</figcaption>
+                            </figure>
+                            <dl class="avatar-guide-checks">
+                                <dt>构图</dt><dd>一个人正对镜头，眼睛与镜头同高。下巴被切掉，就把机位往后挪。</dd>
+                                <dt>光线</dt><dd>面向窗或灯，让嘴唇两侧都清楚。脸暗、背景亮，就换个方向。</dd>
+                                <dt>动作</dt><dd>固定机位，一镜到底。说「欢迎来到年度启动会」，闭口停一拍；不要捂嘴或转头。</dd>
+                            </dl>
+                        </div>
+                        <details class="avatar-guide-review">
+                            <summary>怎么判断这条素材能不能用？</summary>
+                            <p><strong>上传前：</strong>回看开头、中间、结尾。嘴被挡住、脸出框或中途切镜，就重拍。</p>
+                            <p><strong>生成后：</strong>先在隔离彩排中听同一句话。声音起时开口、停时闭口，嘴边不跳动，再上大屏。</p>
+                        </details>
+                        <button class="btn btn-outline-custom btn-sm avatar-guide-film-toggle" type="button" aria-expanded="false">观看 15 秒示范</button>
+                        <video class="avatar-guide-film" controls playsinline muted preload="none" aria-label="15 秒拍摄示范（无声）" hidden></video>
+                        <p class="small text-muted mb-0 avatar-guide-film-note" role="status">无声取景示意，不会用作生成素材。</p>
+                    </div>
+                    <footer class="modal-footer">
+                        <button class="btn btn-primary-custom avatar-guide-return" type="button">返回形象管理</button>
+                    </footer>
                 </div>
-                <h3>怎么知道拍好了？</h3>
-                <p><strong>上传前：</strong>回放开头、中间和结尾。下巴出框就退后一点，嘴边有阴影就把灯移到前方，背景或脸突然跳动就重拍连续镜头。</p>
-                <p class="mb-0"><strong>生成后：</strong>「已完成」不等于验收通过。请在隔离彩排中用同一句话核对开口、停顿闭口和声音；嘴边跳动或声音先到、嘴后动，先不要上大屏。</p>
             </template>
             <div class="row g-4" id="avatarGrid"></div>
         </section>
@@ -3505,7 +3552,7 @@
                             <input type="file" class="form-control" name="video_file" id="createAvatarVideo" accept="video/*" required aria-describedby="avatarUploadRules">
                             <p class="form-text mb-1" id="avatarUploadRules"><strong>上传要求：</strong>每次 1 个视频，单文件不超过 100 MiB。推荐 MP4，请先检查文件能正常播放。</p>
                             <details class="avatar-shoot-detail" id="avatarGuideInForm">
-                                <summary>拍摄与验收指南</summary>
+                                <summary role="button" aria-haspopup="dialog" aria-controls="avatarGuidePanel" aria-expanded="false">怎么拍？查看拍摄指南</summary>
                                 <div class="avatar-shoot-guide"></div>
                             </details>
                             <p class="small mb-1" id="avatarPreviewHint" role="status">选择后可在本机预览原片；点「提交生成」才上传。</p>
@@ -3628,18 +3675,102 @@
                 });
             };
             const button = byId('avatarGuideButton'), panel = byId('avatarGuidePanel');
-            button.addEventListener('click', () => {
-                const opening = panel.hidden;
-                if (opening) mount(panel, 'avatarPaneDemo');
-                else if (closeFilm) closeFilm();
-                panel.hidden = !opening;
-                button.setAttribute('aria-expanded', String(opening));
-            });
-            const detail = byId('avatarGuideInForm');
-            detail.addEventListener('toggle', () => {
-                if (detail.open) mount(detail.querySelector('.avatar-shoot-guide'), 'avatarFormDemo');
-                else if (closeFilm) closeFilm();
-            });
+            const detail = byId('avatarGuideInForm'), create = byId('createModal');
+            // 只有一个可操作的弹窗。先收起 Bootstrap 新建窗，再显示浏览器原生指南；
+            // 返回时 show 同一个表单，切勿 openCreate()（它会 reset）。
+            let returningToForm = false;
+            if (typeof panel.showModal === 'function') {
+                const inner = detail.querySelector('summary');
+                let opener = null, formScroll = 0, formReady = false;
+                create.addEventListener('shown.bs.modal', () => { formReady = true; });
+                create.addEventListener('hide.bs.modal', () => { formReady = false; });
+                const showGuide = () => {
+                    mount(panel, 'avatarPaneDemo');
+                    const back = panel.querySelector('.avatar-guide-return');
+                    back.textContent = returningToForm ? '继续填写' : '返回形象管理';
+                    panel.querySelector('.avatar-guide-review').open = false;
+                    panel.hidden = false;
+                    panel.showModal();
+                    panel.querySelector('.avatar-guide-scroll').scrollTop = 0;
+                    panel.querySelector('.avatar-guide-close').focus({preventScroll: true});
+                };
+                const open = trigger => {
+                    if (opener || (trigger === inner && byId('createSubmit').disabled)) return;
+                    opener = trigger;
+                    opener.setAttribute('aria-expanded', 'true');
+                    returningToForm = trigger === inner;
+                    if (!returningToForm) { showGuide(); return; }
+                    formScroll = create.scrollTop;
+                    byId('avatarLocalPreview').pause();
+                    create.addEventListener('hidden.bs.modal', showGuide, {once: true});
+                    // Bootstrap ignores hide() during the opening fade.
+                    if (formReady) createModal.hide();
+                    else create.addEventListener('shown.bs.modal', () => createModal.hide(), {once: true});
+                };
+                button.addEventListener('click', () => open(button));
+                inner.addEventListener('click', event => { event.preventDefault(); open(inner); });
+                const dismiss = () => {
+                    // 原生 close 事件在下一帧派发；不要让音视频在已关闭的弹层里继续。
+                    if (closeFilm) closeFilm();
+                    panel.close();
+                };
+                panel.addEventListener('cancel', event => { event.preventDefault(); dismiss(); });
+                panel.addEventListener('click', event => {
+                    if (event.target.closest('.avatar-guide-close, .avatar-guide-return')) dismiss();
+                });
+                panel.addEventListener('keydown', event => {
+                    if (event.key !== 'Tab') return;
+                    const first = panel.querySelector('.avatar-guide-close');
+                    const last = panel.querySelector('.avatar-guide-return');
+                    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+                    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+                });
+                panel.addEventListener('close', () => {
+                    if (closeFilm) closeFilm();
+                    panel.hidden = true;
+                    const previous = opener;
+                    previous.setAttribute('aria-expanded', 'false');
+                    if (returningToForm) {
+                        create.addEventListener('shown.bs.modal', () => {
+                            create.scrollTop = formScroll;
+                            previous.focus({preventScroll: true});
+                            opener = null; returningToForm = false;
+                        }, {once: true});
+                        createModal.show();
+                    } else { opener = null; previous.focus({preventScroll: true}); }
+                });
+            } else {
+                // 老式嵌入浏览器没有 <dialog> API，保留原来的可展开图文与手动视频。
+                const summary = detail.querySelector('summary');
+                for (const trigger of [button, summary]) trigger.removeAttribute('aria-haspopup');
+                panel.addEventListener('click', event => {
+                    if (event.target.closest('.avatar-guide-close, .avatar-guide-return')) {
+                        button.click(); button.focus();
+                    }
+                });
+                detail.addEventListener('click', event => {
+                    if (event.target.closest('.avatar-guide-close, .avatar-guide-return')) {
+                        detail.open = false; summary.focus();
+                    }
+                });
+                button.addEventListener('click', () => {
+                    const opening = panel.hidden;
+                    if (opening) { mount(panel, 'avatarPaneDemo'); panel.setAttribute('open', ''); }
+                    else { panel.removeAttribute('open'); if (closeFilm) closeFilm(); }
+                    panel.hidden = !opening;
+                    button.setAttribute('aria-expanded', String(opening));
+                });
+                detail.addEventListener('toggle', () => {
+                    summary.setAttribute('aria-expanded', String(detail.open));
+                    if (detail.open) {
+                        const nested = detail.querySelector('.avatar-shoot-guide');
+                        mount(nested, 'avatarFormDemo');
+                        const back = nested.querySelector('.avatar-guide-return');
+                        if (back) back.textContent = '继续填写';
+                    }
+                    else if (closeFilm) closeFilm();
+                });
+            }
             const picker = byId('createAvatarVideo'), video = byId('avatarLocalPreview');
             const hint = byId('avatarPreviewHint'), initialHint = hint.textContent;
             let currentURL = null;
@@ -3682,7 +3813,7 @@
                 clearPreview(); picker.setCustomValidity(''); detail.open = false;
             };
             byId('createForm').addEventListener('reset', reset);
-            byId('createModal').addEventListener('hide.bs.modal', reset);
+            create.addEventListener('hide.bs.modal', () => { if (!returningToForm) reset(); });
             window.addEventListener('pagehide', event => {
                 if (closeFilm) closeFilm();
                 if (event.persisted) { if (currentURL) video.pause(); }
