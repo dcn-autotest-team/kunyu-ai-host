@@ -70,6 +70,22 @@ class CaptureGuideTests(unittest.TestCase):
         self.assertEqual(content[:4], b"RIFF")
         self.assertEqual(content[8:12], b"WEBP")
 
+    def test_on_demand_film_has_no_eager_source_and_is_not_creation_input(self):
+        guide = re.search(r'<template id="avatarGuideContent">(.*?)</template>', HTML, re.S).group(1)
+        film = re.search(r'<video[^>]*class="avatar-guide-film"[^>]*>(.*?)</video>', guide, re.S)
+        self.assertIsNotNone(film)
+        self.assertNotRegex(film.group(), r'\b(src|poster|autoplay)\s*=|<source\b')
+        self.assertNotIn("autoplay", film.group())
+        self.assertIn('preload="none"', film.group())
+        self.assertIn("无声", film.group())
+        self.assertIn('type="button" aria-expanded="false">观看 15 秒示范', guide)
+        self.assertEqual(HTML.count("assets/avatar-guide-demo-15s.mp4"), 1)
+        for prefix in ("/", "/kunyu/"):
+            self.assertEqual(urljoin(prefix + "manage.html", "assets/avatar-guide-demo-15s.mp4"),
+                             prefix + "assets/avatar-guide-demo-15s.mp4")
+        movie = (ROOT / "web/assets/avatar-guide-demo-15s.mp4").read_bytes()
+        self.assertEqual(movie[4:8], b"ftyp")
+
     @unittest.skipUnless(shutil.which("node"), "Node is required to exercise the page's event handlers")
     def test_local_guide_events_without_network(self):
         result = subprocess.run(["node", "-"], input=EVENTS, cwd=ROOT, text=True,
@@ -101,19 +117,38 @@ function boot(){
     const doc={getElementById:id=>t[id]}, win=new El(), revoked=[], created=[];
     const url={createObjectURL:f=>{created.push(f);return 'blob:local/'+created.length}, revokeObjectURL:u=>revoked.push(u)};
     const nested=new El(); t.avatarGuideInForm.querySelector=()=>nested;
+    function filmParts(target){
+        const toggle=new El(),film=new El(),note=new El();film.hidden=true;note.textContent='无声示意';
+        const selectors={'.avatar-guide-film-toggle':toggle,'.avatar-guide-film':film,'.avatar-guide-film-note':note};
+        target.querySelector=name=>selectors[name];return {toggle,film,note};
+    }
+    const pageFilm=filmParts(t.avatarGuidePanel), modalFilm=filmParts(nested);
     t.avatarGuidePanel.hidden=t.avatarLocalPreview.hidden=true;
     t.avatarGuideContent.content={cloneNode:()=>new El()};
     t.avatarPreviewHint.textContent='initial';
     // No fetch/XHR/FormData in the VM: guide/preview must never submit or start a job.
     vm.runInNewContext(source,{document:doc,window:win,URL:url});
     const select=(size)=>{t.createAvatarVideo.files=size==null?[]:[{size}];t.createAvatarVideo.emit('change');};
-    return {t,win,created,revoked,nested,url,select};
+    return {t,win,created,revoked,nested,url,select,pageFilm,modalFilm};
 }
 test('both guide controls lazily reveal the same content and do not duplicate on reopen',()=>{
     const {t,nested}=boot();const p=t.avatarGuidePanel,b=t.avatarGuideButton,d=t.avatarGuideInForm;
     assert.equal(p.children.length,0); b.emit('click');assert.equal(b.attrs['aria-expanded'],'true');assert.equal(p.hidden,false);
     b.emit('click');assert.equal(b.attrs['aria-expanded'],'false');b.emit('click');assert.equal(p.children.length,1);
     d.open=true;d.emit('toggle');d.open=false;d.emit('toggle');d.open=true;d.emit('toggle');assert.equal(nested.children.length,1);
+});
+test('tutorial is inert until clicked, does not autoplay, and closes cleanly between entrances',()=>{
+    const {t,pageFilm:p,modalFilm:m,select,created}=boot(); const trigger=t.avatarGuideButton,d=t.avatarGuideInForm;
+    assert.equal(p.film.src,undefined);trigger.emit('click');assert.equal(p.film.src,undefined);
+    d.open=true;d.emit('toggle');assert.equal(m.film.src,undefined);
+    p.toggle.emit('click');assert.equal(p.film.src,'assets/avatar-guide-demo-15s.mp4');
+    assert.equal(p.film.hidden,false);assert.equal(p.toggle.attrs['aria-controls'],p.film.id);
+    assert.notEqual(m.toggle.attrs['aria-controls'],p.film.id);assert.equal(p.toggle.attrs['aria-expanded'],'true');
+    m.toggle.emit('click');assert.equal(p.film.src,undefined);assert.equal(p.film.hidden,true);
+    assert.equal(m.film.src,'assets/avatar-guide-demo-15s.mp4');assert.equal(t.avatarLocalPreview.src,undefined);
+    assert.equal(created.length,0);m.film.error={};m.film.emit('error');assert.match(m.note.textContent,/图文/);
+    d.open=false;d.emit('toggle');assert.equal(m.film.src,undefined);assert.equal(m.toggle.attrs['aria-expanded'],'false');
+    select(20);assert.match(t.avatarLocalPreview.src,/^blob:/);assert.equal(m.film.src,undefined);
 });
 test('exact per-file cap is allowed, oversize or clearing releases the previous clip',()=>{
     const {t,created,revoked,select}=boot();const v=t.avatarLocalPreview,limit=100*1024*1024;

@@ -117,6 +117,7 @@
         .avatar-shoot-guide ol { margin: 0 0 12px; padding-left: 1.5em; }
         .avatar-shoot-guide li + li { margin-top: 4px; }
         .avatar-shoot-guide figure { margin: 6px 0 12px; max-width: 28rem; }
+        .avatar-guide-film { width: 100%; max-width: 40rem; height: auto; margin: 6px 0; border-radius: 8px; }
         .avatar-shoot-guide img, #avatarLocalPreview { display: block; width: 100%; height: auto; border-radius: 8px; }
         #avatarLocalPreview { max-height: 14rem; object-fit: contain; background: var(--kt-surface-2); }
         .avatar-shoot-detail summary { padding: 8px 0; cursor: pointer; color: var(--kt-red-ink); }
@@ -2505,6 +2506,11 @@
                     <li><strong>自然说一句，停一下。</strong>可念「各位来宾，欢迎来到年度启动会」，闭口停一拍，再继续。不要用手、头发或麦克风挡住嘴。</li>
                 </ol>
                 <figure><img src="assets/avatar-guide-framing.webp" width="959" height="540" loading="lazy" decoding="async" alt="讲者平视镜头，头部、下巴和双肩入画；正面光线均匀，嘴部无遮挡。" onerror="this.closest('figure').hidden = true"><figcaption class="small text-muted">AI 生成的取景示意，非数字人输出效果。</figcaption></figure>
+                <div class="mb-3">
+                    <button class="btn btn-outline-custom btn-sm avatar-guide-film-toggle" type="button" aria-expanded="false">观看 15 秒示范</button>
+                    <video class="avatar-guide-film" controls playsinline muted preload="none" aria-label="15 秒拍摄示范（无声）" hidden></video>
+                    <p class="small text-muted mb-0 avatar-guide-film-note" role="status">AI 制作的无声示意，不是生成素材或数字人输出。也可以直接照上面的文字拍摄。</p>
+                </div>
                 <h3>怎么知道拍好了？</h3>
                 <p><strong>上传前：</strong>回放开头、中间和结尾。下巴出框就退后一点，嘴边有阴影就把灯移到前方，背景或脸突然跳动就重拍连续镜头。</p>
                 <p class="mb-0"><strong>生成后：</strong>「已完成」不等于验收通过。请在隔离彩排中用同一句话核对开口、停顿闭口和声音；嘴边跳动或声音先到、嘴后动，先不要上大屏。</p>
@@ -3588,19 +3594,51 @@
         function bindAvatarCaptureGuide() {
             const byId = id => document.getElementById(id);
             const guide = byId('avatarGuideContent');
-            const mount = target => {
-                if (!target.firstElementChild) target.appendChild(guide.content.cloneNode(true));
+            let closeFilm = null;
+            const mount = (target, id) => {
+                if (target.firstElementChild) return;
+                target.appendChild(guide.content.cloneNode(true));
+                const toggle = target.querySelector('.avatar-guide-film-toggle');
+                const film = target.querySelector('.avatar-guide-film');
+                const note = target.querySelector('.avatar-guide-film-note'), initial = note.textContent;
+                film.id = id;
+                toggle.setAttribute('aria-controls', id);
+                toggle.addEventListener('click', () => {
+                    const opening = film.hidden;
+                    if (closeFilm) closeFilm();
+                    if (!opening) return;
+                    film.hidden = false;
+                    toggle.setAttribute('aria-expanded', 'true');
+                    toggle.textContent = '收起示范';
+                    // No media URL in the template. Even opening the guide does not fetch the movie.
+                    film.src = 'assets/avatar-guide-demo-15s.mp4';
+                    closeFilm = () => {
+                        film.hidden = true;
+                        film.pause();
+                        film.removeAttribute('src');
+                        film.load();
+                        toggle.setAttribute('aria-expanded', 'false');
+                        toggle.textContent = '观看 15 秒示范';
+                        note.textContent = initial;
+                        closeFilm = null;
+                    };
+                });
+                film.addEventListener('error', () => {
+                    if (!film.hidden && film.error) note.textContent = '示范暂时不能播放，请按上面的图文说明拍摄。';
+                });
             };
             const button = byId('avatarGuideButton'), panel = byId('avatarGuidePanel');
             button.addEventListener('click', () => {
                 const opening = panel.hidden;
-                if (opening) mount(panel);
+                if (opening) mount(panel, 'avatarPaneDemo');
+                else if (closeFilm) closeFilm();
                 panel.hidden = !opening;
                 button.setAttribute('aria-expanded', String(opening));
             });
             const detail = byId('avatarGuideInForm');
             detail.addEventListener('toggle', () => {
-                if (detail.open) mount(detail.querySelector('.avatar-shoot-guide'));
+                if (detail.open) mount(detail.querySelector('.avatar-shoot-guide'), 'avatarFormDemo');
+                else if (closeFilm) closeFilm();
             });
             const picker = byId('createAvatarVideo'), video = byId('avatarLocalPreview');
             const hint = byId('avatarPreviewHint'), initialHint = hint.textContent;
@@ -3639,10 +3677,14 @@
                 if (!currentURL || !video.error) return;
                 hint.textContent = '此浏览器不能播放这段原片，请用本机播放器检查；这不是生成结果。';
             });
-            const reset = () => { clearPreview(); picker.setCustomValidity(''); detail.open = false; };
+            const reset = () => {
+                if (closeFilm) closeFilm();
+                clearPreview(); picker.setCustomValidity(''); detail.open = false;
+            };
             byId('createForm').addEventListener('reset', reset);
             byId('createModal').addEventListener('hide.bs.modal', reset);
             window.addEventListener('pagehide', event => {
+                if (closeFilm) closeFilm();
                 if (event.persisted) { if (currentURL) video.pause(); }
                 else clearPreview();
             });
