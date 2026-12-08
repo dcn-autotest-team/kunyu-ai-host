@@ -89,6 +89,17 @@ class KickoffRehearsalTest(unittest.TestCase):
         expect(stage).to_contain_text("执行计划与协同安排")
         expect(stage).not_to_contain_text("待审核答案")
 
+    def test_uses_repository_theme_tokens(self):
+        p = self.page
+        self.assertEqual(p.locator("html").get_attribute("data-theme"), "dark")
+        self.assertEqual(p.locator('link[href="./assets/theme.css"]').count(), 1)
+        self.assertEqual(p.evaluate(
+            "getComputedStyle(document.documentElement).getPropertyValue('--kt-red').trim().toLowerCase()"),
+            "#d7001b")
+        self.select("01")
+        self.assertEqual(p.locator("#take-button").evaluate(
+            "el => getComputedStyle(el).backgroundColor"), "rgb(225, 29, 46)")
+
     def test_skip_zero_and_mobile_layout(self):
         p = self.page
         for width in (320, 390):
