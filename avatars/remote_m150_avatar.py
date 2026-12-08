@@ -838,8 +838,8 @@ class RemoteMuseAvatar(BaseAvatar):
                     if frame is not None and self._af_track_video_depth() <= AF_QUEUE_CAP:
                         with self._playback_lock:
                             self.output.push_video_frame(frame)
+                            # An idle/held image is not the first speech frame.
                             self._last_video_frame = frame
-                            self._af_video_started = True
                         self._af_last_idle_at = now
                         self._af_next_push_at = max(now + AF_SLICE_WAIT,
                                                     self._af_next_push_at + VIDEO_STEP_SEC)
@@ -889,7 +889,7 @@ class RemoteMuseAvatar(BaseAvatar):
         if effective_due > now:
             # 首帧严格等 due，保证不会早于音频；后续帧允许提前 2 帧入队，
             # 让 WebRTC 视频队列有 2 帧余量，减少 30fps 下的调度空档。
-            lead = VIDEO_QUEUE_LEAD if self._af_video_marked else 0.0
+            lead = VIDEO_QUEUE_LEAD if self._af_video_started else 0.0
             if effective_due - now > lead:
                 self._af_pending_video = item
                 # Short wait so audio/frame_queue marks stay responsive.
@@ -1054,13 +1054,14 @@ class RemoteMuseAvatar(BaseAvatar):
             except queue.Empty:
                 continue
             if len(item) >= 4:
-                mp4, generation, start_step, clock_evt = item
+                mp4, generation, start_step, clock_evt = item[:4]
             else:
                 mp4, generation, start_step = item
                 clock_evt = None
             if not self._current(generation):
                 continue
-            ok = self._af_feed_video(mp4, generation, start_step, clock_evt)
+            sample_count = item[4] if len(item) > 4 else None
+            ok = self._af_feed_video(mp4, generation, start_step, clock_evt, sample_count)
             if not self._current(generation):
                 continue
             if ok:
@@ -1071,12 +1072,12 @@ class RemoteMuseAvatar(BaseAvatar):
                 if not self._render_error:
                     self._render_error = "render decode failed (audio-first)"
 
-    def _af_feed_video(self, mp4, generation, start_step, clock_evt=None):
+    def _af_feed_video(self, mp4, generation, start_step, clock_evt=None, sample_count=None):
         """Decode frames; drop leading ones whose audio time already passed.
 
-        Frame j covers audio steps [start+2j, start+2j+2). Frames are queued
-        one at a time into a small bounded queue; the render loop paces them
-        at 25 fps and drops any that arrive more than one frame late.
+        Frame j starts at j / RENDER_FPS on the chunk's audio clock. The
+        render service requires at least 200 ms of PCM; never enqueue the
+        video tail corresponding only to synthetic zeros sent to that service.
         """
         if pyav is None:
             return False
@@ -1105,6 +1106,9 @@ class RemoteMuseAvatar(BaseAvatar):
                 for frame in container.decode(stream):
                     if not self._current(generation):
                         return False
+                    if (sample_count is not None
+                            and frames_seen * self.sample_rate >= sample_count * RENDER_FPS):
+                        break
                     img = frame.to_ndarray(format="bgr24")
                     due = self._af_due_at(start_step, frames_seen)
                     frames_seen += 1
@@ -1452,7 +1456,7 @@ class RemoteMuseAvatar(BaseAvatar):
                 # Decode in the dedicated video thread so the next chunk's
                 # audio can be queued while this video drains at 25 fps.
                 self._queue_put(self._af_video_sources,
-                                (mp4, generation, af_start_step, start_clock),
+                                (mp4, generation, af_start_step, start_clock, samples.size),
                                 generation)
             else:
                 self._audio_only = True
@@ -1524,11 +1528,18 @@ class RemoteMuseAvatar(BaseAvatar):
 
     def _feed_frames(self, samples, meta, generation, is_start, is_end, video):
         steps = int(np.ceil(samples.size / self.chunk))
+        next_video = 0
         for step in range(steps):
             if not self._current(generation):
                 return False
-            if video and step % 2 == 0 and step // 2 < len(video):
-                img = video[step // 2]
+            # Enqueue each output picture in the 20 ms PCM slot containing
+            # its timestamp. Integer sample arithmetic also excludes frames
+            # from the padding added solely to satisfy the render service.
+            slot_end = min((step + 1) * self.chunk, samples.size)
+            while (next_video < len(video)
+                    and next_video * self.sample_rate < slot_end * RENDER_FPS):
+                img = video[next_video]
+                next_video += 1
                 if not self._queue_put(self._frame_queue, ("video", img, None, generation), generation):
                     return False
             seg = samples[step*self.chunk:(step+1)*self.chunk]

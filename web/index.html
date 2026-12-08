@@ -1584,6 +1584,7 @@ let viewerInstance = null;
 // #audio 元素上，<video controls> 只改 video.muted/volume，所以两套元素必须桥接，
 // 否则原生静音按钮看起来“无效”。
 let pageAudioMuted = false;
+let _audioPausedWithPicture = false;
 let _videoAudioBridge = false;   // 原生控制条已接管
 // 程序写入 <video> 的 muted/volume。volumechange 事件异步派发，不能用
 // 临时标志位区分“程序回写”和“用户操作”，只能比对这份期望值。
@@ -1624,6 +1625,12 @@ function syncVideoMuteIndicator(silent) {
     setVideoMutedOnly(silent);
 }
 
+function resumePictureAudio(audio) {
+    if (!_audioPausedWithPicture) return;
+    _audioPausedWithPicture = false;
+    if (audio && audio.srcObject) audio.play().then(hideAudioHint).catch(showAudioHint);
+}
+
 function bindNativeAudioControls() {
     const video = document.getElementById('video');
     const audio = document.getElementById('audio');
@@ -1631,7 +1638,19 @@ function bindNativeAudioControls() {
     _videoAudioBridge = true;
     _videoAudioExpected = {muted: video.muted, volume: video.volume};
     // 视频开始播放后才允许同步 muted（自动播放策略只约束起播那一刻）。
-    video.addEventListener('playing', () => applyViewerAudio());
+    // The native pause button controls only #video, not the independent #audio
+    // element. A paused stage picture must not leave the presenter speaking.
+    video.addEventListener('pause', () => {
+        const big = document.getElementById('bigscreen');
+        if (!video.paused || !video.srcObject || !audio.srcObject || audio.paused
+            || (big && !big.hidden)) return;
+        _audioPausedWithPicture = true;
+        audio.pause();
+    });
+    video.addEventListener('playing', () => {
+        applyViewerAudio();
+        resumePictureAudio(audio);
+    });
     video.addEventListener('volumechange', () => {
         const expected = _videoAudioExpected;
         if (expected && video.muted === expected.muted && video.volume === expected.volume) {
@@ -1839,7 +1858,51 @@ let autoReconnectTimer = null;
 let everConnected = false;
 let manualDisconnect = false;
 let stallReconnectPending = false;   // 假在线（连接在但画面不再出帧）
-let lastVideoFrameAt = 0;
+// Only monitor frames presented on the surface the audience is actually seeing.
+let stageFrameWatch = null;
+function resetStageFrameWatch() {
+    const old = stageFrameWatch;
+    stageFrameWatch = null;
+    if (old && old.callback != null && typeof old.video.cancelVideoFrameCallback === 'function') {
+        old.video.cancelVideoFrameCallback(old.callback);
+    }
+}
+function visibleStageVideoStalled() {
+    const big = document.getElementById('bigscreen');
+    const video = document.getElementById(big && !big.hidden ? 'bigscreenVideo' : 'video');
+    if (document.hidden || !video || !video.srcObject || video.paused || video.ended) {
+        resetStageFrameWatch();
+        return false;
+    }
+    const now = performance.now();
+    if (!stageFrameWatch || stageFrameWatch.video !== video || stageFrameWatch.stream !== video.srcObject) {
+        resetStageFrameWatch();
+        stageFrameWatch = {video, stream: video.srcObject, at: now, count: null, callback: null};
+    }
+    const state = stageFrameWatch;
+    if (typeof video.requestVideoFrameCallback === 'function') {
+        // At most one callback per watchdog tick, including across reconnects.
+        if (state.callback == null) {
+            state.callback = video.requestVideoFrameCallback(() => {
+                if (stageFrameWatch !== state) return;
+                state.at = performance.now();
+                state.callback = null;
+            });
+        }
+    } else if (typeof video.getVideoPlaybackQuality === 'function') {
+        const quality = video.getVideoPlaybackQuality();
+        const presented = quality.totalVideoFrames - quality.droppedVideoFrames;
+        if (!Number.isFinite(presented) || presented <= 0) return false;
+        if (presented !== state.count) {
+            state.count = presented;
+            state.at = now;
+        }
+    } else {
+        // No frame signal is not evidence of a stalled feed.
+        return false;
+    }
+    return now - state.at > 10000;
+}
 let resumedNoticePending = false;
 let noticeTimer = null;
 let recStartedAt = 0;
@@ -2000,7 +2063,8 @@ async function start() {
         clearTimeout(autoReconnectTimer);
     }
     stallReconnectPending = false;
-    lastVideoFrameAt = 0;
+    _audioPausedWithPicture = false;
+    resetStageFrameWatch();
     document.getElementById('offerError').style.display = 'none';
     clearSubtitles();
     // 清掉上一次连接（含连接中/异常残留），避免旧 pc 抢同一个全局变量
@@ -2041,15 +2105,6 @@ async function start() {
             const started = videoEl.play();
             if (started && typeof started.catch === 'function') started.catch(() => {});
             syncBigscreenVideo();
-            // 记录最近解码帧时间：连接在但长时间无新帧（假在线）时自动重连
-            const markFrame = () => {
-                lastVideoFrameAt = Date.now();
-                const v = document.getElementById('video');
-                if (v && pc && typeof v.requestVideoFrameCallback === 'function') {
-                    v.requestVideoFrameCallback(markFrame);
-                }
-            };
-            markFrame();
         } else {
             const audioEl = document.getElementById('audio');
             audioEl.srcObject = evt.streams[0];
@@ -2159,6 +2214,13 @@ function scheduleAutoReconnect(kind) {
     clearTimeout(autoReconnectTimer);
     autoReconnectTimer = setTimeout(() => {
         if (manualDisconnect) return;
+        if (kind === 'stalled' && (connState !== 'connected' || !visibleStageVideoStalled())) {
+            // Frames may have resumed during the reconnect grace period.
+            stallReconnectPending = false;
+            autoReconnectTries = Math.max(0, autoReconnectTries - 1);
+            resumedNoticePending = false;
+            return;
+        }
         // 舞台窗口常被编导台/其它窗口遮挡，Chrome 会把它判为 hidden 并节流
         // 定时器；WebRTC 在后台仍可重建，不能等窗口可见才重连。
         start._auto = true;
@@ -2168,6 +2230,7 @@ function scheduleAutoReconnect(kind) {
 
 // 从后台切回时立即补一次重连（不依赖被节流的 setTimeout）。
 document.addEventListener('visibilitychange', function () {
+    resetStageFrameWatch();
     if (document.hidden || manualDisconnect || !everConnected) return;
     if (connState === 'connected' || connState === 'connecting') return;
     clearTimeout(autoReconnectTimer);
@@ -2177,6 +2240,7 @@ document.addEventListener('visibilitychange', function () {
 });
 
 function stop() {
+    resetStageFrameWatch();
     manualDisconnect = true;
     forgetStageSession();
     clearTimeout(autoReconnectTimer);
@@ -3620,6 +3684,8 @@ async function enterBigScreen() {
     if (!stage) return;
     stage.hidden = false;
     document.body.classList.add('bigscreen-on');
+    // Projection is a separate playing surface, even if the preview was paused.
+    resumePictureAudio(document.getElementById('audio'));
     // 资料已在窗口模式就位时，进入大屏重播一次入场动画，避免“突然出现”。
     const bigSide = document.getElementById('bigscreenSidebar');
     if (bigSide && !bigSide.hidden) {
@@ -3654,6 +3720,12 @@ function exitBigScreen() {
     const stage = document.getElementById('bigscreen');
     if (stage) stage.hidden = true;
     document.body.classList.remove('bigscreen-on');
+    const main = document.getElementById('video');
+    const audio = document.getElementById('audio');
+    if (main && main.srcObject && main.paused && audio && audio.srcObject && !audio.paused) {
+        _audioPausedWithPicture = true;
+        audio.pause();
+    }
     if (_bigscreenTimer) { clearInterval(_bigscreenTimer); _bigscreenTimer = null; }
     if (window.StageControl) window.StageControl.syncNow();
 }
@@ -3732,8 +3804,8 @@ setInterval(tickMonitorClock, 30000);
 // 假在线看门狗：显示“直播中”但 10 秒没有新解码帧 → 自动重连
 setInterval(() => {
     if (document.hidden || manualDisconnect) return;
-    if (connState !== 'connected' || !lastVideoFrameAt) return;
-    if (Date.now() - lastVideoFrameAt > 10000 && !stallReconnectPending) {
+    if (connState !== 'connected') return;
+    if (visibleStageVideoStalled() && !stallReconnectPending) {
         stallReconnectPending = true;
         scheduleAutoReconnect('stalled');
     }
