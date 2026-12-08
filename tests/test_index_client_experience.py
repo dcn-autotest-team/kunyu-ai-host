@@ -311,8 +311,10 @@ class IndexCaptionToolsTest(_StaticPageServer):
             self.assertIn("“苏轼兄弟忠厚，不可杀之”", joined)
 
             page.click("#btnCaptions")
+            # 同一发言人的连续分段合并成一段（一人一段），不再是每条 TTS
+            # 分段各占一行；4 条记录 → 3 个发言段。
             page.wait_for_function(
-                "document.querySelectorAll('.cd-item').length === 4"
+                "document.querySelectorAll('.cd-item').length === 3"
             )
             page.fill("#captionSearch", "章惇")
             page.wait_for_function(
@@ -320,7 +322,7 @@ class IndexCaptionToolsTest(_StaticPageServer):
             )
             self.assertIn("1 / 4", page.inner_text("#captionCount"))
             page.fill("#captionSearch", "")
-            page.select_option("#captionSpeakerFilter", "你")
+            page.click('.cd-chip[data-speaker="你"]')
             page.wait_for_function(
                 "document.querySelectorAll('.cd-item').length === 1"
             )
@@ -351,6 +353,79 @@ class IndexCaptionToolsTest(_StaticPageServer):
             self.assertIn("caption-theme-yellow", classes)
             page.wait_for_function("typeof _capHistory !== 'undefined'")
             self.assertEqual(page.evaluate("() => _capHistory.length"), 4)
+
+            self.assertEqual(self._errors, [])
+            browser.close()
+
+    def test_live_follow_grouping_and_draft(self):
+        """长列表：一人一段分组、翻阅时暂停跟随、回到最新、正在说草稿。"""
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            page = self._open_page(browser)
+            page.set_viewport_size({"width": 1280, "height": 720})
+            page.evaluate("() => sessionStorage.removeItem('kunyu_caption_history_v1')")
+            self._connect(page)
+
+            for i in range(24):
+                # 每两位换人：连续同发言人应合并成一段
+                speaker = ["host", "host", "user", "user", "说话人 2", "说话人 2"][i % 6]
+                page.evaluate(
+                    "(args) => window.__dcs[0].emit({text: args.t, speaker: args.s})",
+                    {"t": f"第 {i + 1} 条测试字幕，用来验证长列表滚动与分组。",
+                     "s": speaker},
+                )
+            page.wait_for_timeout(250)
+            page.click("#btnCaptions")
+            page.wait_for_function("document.querySelectorAll('.cd-item').length >= 10")
+
+            # 同一发言人连续发言合并成一段，24 条记录不应渲染成 24 段
+            turns = page.evaluate(
+                "document.querySelectorAll('.cd-item:not(.is-draft)').length"
+            )
+            self.assertLess(turns, 24)
+
+            # 用户向上翻阅后，新字幕不能抢滚动位置，并出现“回到最新”
+            page.evaluate(
+                "() => { const l = document.getElementById('captionList');"
+                " l.scrollTop = 0; l.dispatchEvent(new Event('scroll')); }"
+            )
+            page.wait_for_timeout(150)
+            page.evaluate(
+                "window.__dcs[0].emit({text: '这是一条新到的字幕。', speaker: 'host'})"
+            )
+            page.wait_for_function("!document.getElementById('captionFollow').hidden")
+            self.assertIn("1 条新字幕", page.inner_text("#captionFollowText"))
+            self.assertLess(
+                page.evaluate("document.getElementById('captionList').scrollTop"), 5
+            )
+
+            page.click("#captionFollow")
+            page.wait_for_function("document.getElementById('captionFollow').hidden")
+            gap = page.evaluate(
+                "() => { const l = document.getElementById('captionList');"
+                " return l.scrollHeight - l.scrollTop - l.clientHeight; }"
+            )
+            self.assertLess(gap, 5)
+
+            # 正在播报的尾巴先以草稿出现，分段结束后入库并移除草稿
+            page.evaluate(
+                "window.__dcs[0].emit({status: 'start', text: '正在播报中。', speaker: 'host'})"
+            )
+            page.wait_for_function(
+                "!!document.getElementById('captionDraft')"
+                " && document.querySelector('.cd-draft-text').textContent.trim().length > 0"
+            )
+            self.assertIn("正在说", page.inner_text(".cd-item.is-draft"))
+            self.assertTrue(page.inner_text(".cd-draft-text").strip())
+            page.evaluate(
+                "window.__dcs[0].emit({status: 'end', text: '正在播报中。', speaker: 'host'})"
+            )
+            page.wait_for_function("!document.getElementById('captionDraft')")
+            self.assertEqual(
+                page.evaluate("() => _capHistory.length"), 26
+            )
 
             self.assertEqual(self._errors, [])
             browser.close()

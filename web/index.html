@@ -575,45 +575,257 @@
         .caption-settings .cs-row select { min-width: 132px; height: 32px; padding: 0 8px; border: 1px solid var(--kt-border); border-radius: 7px; background: var(--kt-input-bg); color: var(--kt-text-1); font-size: 13px; }
         .caption-settings .cs-note { margin: 10px 0 0; font-size: 12px; line-height: 1.5; color: var(--kt-text-3); }
 
-        /* ── 完整字幕抽屉 ───────────────────────────────────── */
+        /* ── 完整字幕 · 实时转录侧栏 ─────────────────────────── */
         .caption-drawer {
             position: fixed; top: 0; right: 0; bottom: 0; z-index: 60;
-            width: min(440px, 94vw); display: flex; flex-direction: column;
-            background: var(--kt-surface-solid); border-left: 1px solid var(--kt-border);
-            box-shadow: var(--kt-shadow-pop);
-            transform: translateX(102%); transition: transform .22s ease;
+            width: min(480px, 96vw); display: flex; flex-direction: column;
+            background:
+                linear-gradient(180deg, rgba(225, 29, 46, .06), transparent 210px),
+                var(--kt-surface-solid);
+            border-left: 1px solid var(--kt-border);
+            box-shadow: -30px 0 90px -34px rgba(0, 0, 0, .92);
+            transform: translateX(102%);
+            transition: transform .26s cubic-bezier(.22, .61, .36, 1);
         }
         .caption-drawer.open { transform: none; }
+        .caption-drawer::before {
+            content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; z-index: 2;
+            background: linear-gradient(90deg, var(--kt-red-bright), rgba(225, 29, 46, 0) 72%);
+            pointer-events: none;
+        }
         .caption-drawer-backdrop {
-            position: fixed; inset: 0; z-index: 55; background: var(--kt-overlay);
-            opacity: 0; pointer-events: none; transition: opacity .2s ease;
+            position: fixed; inset: 0; z-index: 55;
+            background: color-mix(in srgb, var(--kt-page-bg) 42%, transparent);
+            opacity: 0; pointer-events: none;
+            transition: opacity .22s ease;
         }
         .caption-drawer-backdrop.open { opacity: 1; pointer-events: auto; }
-        .caption-drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px 12px; border-bottom: 1px solid var(--kt-border); }
-        .cd-title { font-size: 15px; font-weight: 600; }
-        .cd-count { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--kt-text-3); }
-        .cd-close { width: 30px; height: 30px; border: 1px solid var(--kt-border); border-radius: 8px; background: var(--kt-surface-2); color: var(--kt-text-2); font-size: 18px; line-height: 1; cursor: pointer; }
-        .caption-drawer-tools { display: flex; gap: 8px; padding: 12px 18px 0; }
-        #captionSearch { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border: 1px solid var(--kt-border); border-radius: 8px; background: var(--kt-input-bg); color: var(--kt-text-1); font-size: 13px; }
-        #captionSpeakerFilter { width: 124px; height: 34px; padding: 0 6px; border: 1px solid var(--kt-border); border-radius: 8px; background: var(--kt-surface-solid); color: var(--kt-text-2); font-size: 13px; }
-        .cd-actions { display: flex; gap: 16px; padding: 8px 18px 10px; border-bottom: 1px solid var(--kt-border-2); }
-        .cd-link { border: 0; background: none; padding: 0; cursor: pointer; font-size: 12px; color: var(--kt-text-3); }
-        .cd-link:hover { color: var(--kt-red-ink); text-decoration: underline; }
-        .caption-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 18px 18px; }
-        .cd-item { padding: 10px 0 11px; border-bottom: 1px solid var(--kt-border-2); }
-        .cd-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
-        .cd-speaker { display: inline-flex; align-items: center; gap: 5px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; }
-        .cd-speaker::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--cd-color, var(--kt-red)); flex: none; }
-        .cd-meta time { font-size: 12px; color: var(--kt-text-3); font-variant-numeric: tabular-nums; }
-        .cd-copy { margin-left: auto; border: 0; background: none; cursor: pointer; font-size: 12px; color: var(--kt-text-3); }
+
+        .cd-head {
+            display: flex; align-items: flex-start; justify-content: space-between; gap: 14px;
+            padding: 18px 18px 13px;
+            border-bottom: 1px solid var(--kt-border-2);
+        }
+        .cd-eyebrow {
+            display: flex; align-items: center; gap: 7px;
+            font-size: 10px; font-weight: 650; letter-spacing: .16em; text-transform: uppercase;
+            color: var(--kt-text-4);
+        }
+        .cd-eyebrow::before { content: ""; width: 14px; height: 2px; background: var(--kt-red); flex: none; }
+        .cd-title-row { display: flex; align-items: center; gap: 9px; margin-top: 6px; }
+        .cd-title { margin: 0; font-size: 18px; line-height: 1.2; font-weight: 650; letter-spacing: -.015em; color: var(--kt-text-1); }
+        .cd-live {
+            display: inline-flex; align-items: center; gap: 5px;
+            height: 20px; padding: 0 8px 0 7px; border-radius: 999px;
+            border: 1px solid var(--kt-border); background: var(--kt-surface-2);
+            color: var(--kt-text-3); font-size: 10px; font-weight: 600; letter-spacing: .06em;
+        }
+        .cd-live i { width: 6px; height: 6px; border-radius: 50%; background: var(--kt-text-4); flex: none; }
+        .cd-live[data-state="live"] {
+            color: var(--kt-red-ink); border-color: var(--kt-red-line); background: var(--kt-red-soft);
+        }
+        .cd-live[data-state="live"] i {
+            background: var(--kt-red-bright);
+            animation: cd-dot-pulse 1.8s ease-in-out infinite;
+        }
+        .cd-sub {
+            display: flex; align-items: center; gap: 6px; margin-top: 6px;
+            font-size: 11.5px; line-height: 1.5; color: var(--kt-text-3);
+            font-variant-numeric: tabular-nums;
+        }
+        .cd-sub .cd-dot { color: var(--kt-text-4); opacity: .55; }
+        .cd-close {
+            width: 32px; height: 32px; flex: none; display: grid; place-items: center;
+            border: 1px solid var(--kt-border); border-radius: 9px;
+            background: var(--kt-surface-2); color: var(--kt-text-2); cursor: pointer;
+            transition: color .15s ease, border-color .15s ease, background .15s ease;
+        }
+        .cd-close svg { width: 15px; height: 15px; }
+        .cd-close:hover { color: var(--kt-red-ink); border-color: var(--kt-red-line); background: var(--kt-red-soft); }
+        .cd-close:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--kt-red-soft); }
+
+        .cd-tools { display: flex; flex-direction: column; gap: 9px; padding: 13px 18px 9px; }
+        .cd-search { position: relative; display: flex; align-items: center; }
+        .cd-search-icon { position: absolute; left: 11px; width: 15px; height: 15px; color: var(--kt-text-4); pointer-events: none; }
+        #captionSearch {
+            width: 100%; height: 36px; padding: 0 34px; border: 1px solid var(--kt-border);
+            border-radius: 9px; background: var(--kt-input-bg); color: var(--kt-text-1);
+            font-size: 13px; transition: border-color .15s ease, box-shadow .15s ease;
+        }
+        #captionSearch::placeholder { color: var(--kt-text-4); }
+        #captionSearch:focus { outline: none; border-color: var(--kt-red-line); box-shadow: 0 0 0 3px var(--kt-red-soft); }
+        #captionSearch::-webkit-search-cancel-button { display: none; }
+        .cd-search-clear {
+            position: absolute; right: 6px; width: 24px; height: 24px;
+            border: 0; border-radius: 6px; background: transparent;
+            color: var(--kt-text-3); font-size: 15px; line-height: 1; cursor: pointer;
+        }
+        .cd-search-clear:hover { color: var(--kt-text-1); background: var(--kt-hover-bg); }
+        .cd-search-clear[hidden] { display: none; }
+
+        .cd-chips {
+            display: flex; align-items: center; gap: 6px;
+            overflow-x: auto; padding-bottom: 2px;
+            scrollbar-width: none;
+        }
+        .cd-chips[hidden] { display: none; }
+        .cd-chips::-webkit-scrollbar { display: none; }
+        .cd-chip {
+            display: inline-flex; align-items: center; gap: 6px; flex: none;
+            height: 27px; padding: 0 10px; border-radius: 999px;
+            border: 1px solid var(--kt-border); background: transparent;
+            color: var(--kt-text-3); font-size: 11.5px; font-weight: 500; white-space: nowrap;
+            cursor: pointer; transition: color .15s ease, border-color .15s ease, background .15s ease;
+        }
+        .cd-chip:hover { color: var(--kt-text-1); background: var(--kt-hover-bg); }
+        .cd-chip .cd-chip-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--cd-color, var(--kt-text-4)); flex: none; }
+        .cd-chip .cd-chip-count { color: var(--kt-text-4); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+        .cd-chip[aria-pressed="true"] {
+            color: color-mix(in srgb, var(--cd-color, var(--kt-red-ink)) 62%, var(--kt-text-1));
+            border-color: color-mix(in srgb, var(--cd-color, var(--kt-red)) 46%, transparent);
+            background: color-mix(in srgb, var(--cd-color, var(--kt-red)) 13%, transparent);
+        }
+        .cd-chip[aria-pressed="true"] .cd-chip-count { color: inherit; opacity: .72; }
+        .cd-chip:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--kt-red-soft); }
+
+        .cd-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+        .cd-body.is-paused::after {
+            content: ""; position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; height: 76px;
+            background: linear-gradient(180deg, transparent, var(--kt-surface-solid) 68%);
+            pointer-events: none;
+        }
+        .caption-list {
+            flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+            padding: 3px 10px 26px;
+            scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--kt-text-3) 26%, transparent) transparent;
+        }
+        .caption-list::-webkit-scrollbar { width: 8px; }
+        .caption-list::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--kt-text-3) 24%, transparent); border-radius: 8px; }
+        .caption-list::-webkit-scrollbar-track { background: transparent; }
+
+        .cd-item {
+            display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px;
+            padding: 11px 8px 12px; border-radius: 10px;
+            transition: background .15s ease;
+        }
+        .cd-item + .cd-item { margin-top: 2px; }
+        .cd-item:hover { background: var(--kt-hover-bg); }
+        .cd-avatar {
+            width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+            background: var(--cd-color, var(--kt-red)); color: #FFFFFF;
+            font-size: 12px; font-weight: 650; line-height: 1;
+            box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16);
+            user-select: none;
+        }
+        .cd-main { min-width: 0; }
+        .cd-headline { display: flex; align-items: baseline; gap: 7px; min-width: 0; margin-bottom: 3px; }
+        .cd-name {
+            max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+            font-size: 12.5px; font-weight: 600; letter-spacing: .01em;
+            color: color-mix(in srgb, var(--cd-color, var(--kt-red)) 58%, var(--kt-text-1));
+        }
+        .cd-time { font-size: 10.5px; color: var(--kt-text-4); font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+        .cd-now { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 600; color: var(--kt-red-ink); }
+        .cd-now::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--kt-red-bright); }
+        .cd-copy {
+            margin-left: auto; display: inline-flex; align-items: center; gap: 4px;
+            border: 0; background: none; padding: 2px 4px; border-radius: 5px;
+            color: var(--kt-text-4); font-size: 10.5px; cursor: pointer;
+            opacity: 0; transition: opacity .15s ease, color .15s ease;
+        }
+        .cd-copy svg { width: 12px; height: 12px; }
+        .cd-item:hover .cd-copy, .cd-copy:focus-visible { opacity: 1; }
         .cd-copy:hover { color: var(--kt-text-2); }
-        .cd-text { font-size: 13px; line-height: 1.65; color: var(--kt-text-2); word-break: break-word; }
-        .cd-text mark { background: #FFF1A8; color: inherit; padding: 0 1px; border-radius: 2px; }
-        .caption-empty { padding: 46px 24px; text-align: center; font-size: 13px; line-height: 1.7; color: var(--kt-text-3); }
+        @media (hover: none) { .cd-copy { opacity: 1; } }
+        .cd-text {
+            font-size: 14px; line-height: 1.75; color: var(--kt-text-2);
+            letter-spacing: .004em; word-break: break-word;
+        }
+        .cd-text mark { background: #FDE68A; color: #3F2E00; padding: 0 2px; border-radius: 3px; }
+        .cd-item.is-live { position: relative; background: linear-gradient(90deg, var(--kt-red-soft), transparent 74%); }
+        .cd-item.is-live::before {
+            content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 2px;
+            border-radius: 2px; background: var(--kt-red-bright);
+        }
+
+        .cd-item.is-draft { background: linear-gradient(90deg, var(--kt-red-soft), transparent 68%); }
+        .cd-item.is-draft .cd-avatar { opacity: .82; }
+        .cd-draft-text { font-size: 14px; line-height: 1.75; color: var(--kt-text-3); word-break: break-word; }
+        .cd-caret {
+            display: inline-block; width: 2px; height: 1.05em; margin-left: 2px;
+            vertical-align: -.12em; background: var(--kt-red-bright);
+            animation: cd-blink 1s steps(1, end) infinite;
+        }
+
+        .cd-follow {
+            position: absolute; left: 50%; bottom: 14px; z-index: 3;
+            transform: translateX(-50%);
+            display: inline-flex; align-items: center; gap: 5px;
+            height: 34px; padding: 0 13px 0 14px;
+            border: 1px solid var(--kt-red-line); border-radius: 999px;
+            background: var(--kt-surface-solid); color: var(--kt-text-1);
+            font-size: 12px; font-weight: 500; cursor: pointer; white-space: nowrap;
+            box-shadow: 0 14px 34px -14px rgba(0, 0, 0, .72);
+            animation: cd-rise-in .18s ease-out;
+        }
+        .cd-follow svg { width: 13px; height: 13px; color: var(--kt-red-ink); }
+        .cd-follow b { color: var(--kt-red-ink); font-weight: 650; font-variant-numeric: tabular-nums; }
+        .cd-follow:hover { background: var(--kt-red-soft); }
+        .cd-follow[hidden] { display: none; }
+
+        .caption-empty {
+            position: absolute; inset: 0; display: flex; flex-direction: column;
+            align-items: center; justify-content: center; gap: 7px;
+            padding: 34px 30px 60px; text-align: center; pointer-events: none;
+        }
+        .caption-empty[hidden] { display: none; }
+        .cd-empty-icon {
+            width: 46px; height: 46px; margin-bottom: 5px; border-radius: 13px;
+            display: grid; place-items: center;
+            border: 1px solid var(--kt-border); background: var(--kt-surface-2);
+            color: var(--kt-text-4);
+        }
+        .cd-empty-icon svg { width: 21px; height: 21px; }
+        .cd-empty-title { font-size: 14px; font-weight: 600; color: var(--kt-text-2); }
+        .cd-empty-text { margin: 0; max-width: 280px; font-size: 12px; line-height: 1.7; color: var(--kt-text-3); }
+        .cd-empty-hint { margin: 5px 0 0; max-width: 280px; font-size: 11px; line-height: 1.6; color: var(--kt-text-4); }
+
+        .cd-foot {
+            display: flex; align-items: center; justify-content: space-between; gap: 12px;
+            padding: 10px 18px; border-top: 1px solid var(--kt-border-2);
+            background: var(--kt-surface-solid);
+        }
+        .cd-foot-actions { display: flex; align-items: center; gap: 15px; }
+        .cd-link {
+            display: inline-flex; align-items: center; gap: 4px; border: 0; background: none;
+            padding: 0; cursor: pointer; font-size: 11.5px; color: var(--kt-text-3);
+        }
+        .cd-link svg { width: 13px; height: 13px; }
+        .cd-link:hover { color: var(--kt-text-1); text-decoration: underline; text-underline-offset: 2px; }
+        .cd-link.is-danger:hover { color: var(--kt-red-ink); }
+        .cd-foot-note { font-size: 10.5px; color: var(--kt-text-4); white-space: nowrap; }
+
+        @keyframes cd-dot-pulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(225, 29, 46, .30); }
+            50% { box-shadow: 0 0 0 4px rgba(225, 29, 46, 0); }
+        }
+        @keyframes cd-blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+        @keyframes cd-rise-in {
+            from { opacity: 0; transform: translate(-50%, 6px); }
+            to { opacity: 1; transform: translate(-50%, 0); }
+        }
+
         @media (max-width: 640px) {
             .caption-drawer { width: 100vw; }
-            .caption-drawer-tools { flex-wrap: wrap; }
-            #captionSpeakerFilter { width: 100%; }
+            .cd-head { padding: 14px 14px 12px; }
+            .cd-tools { padding: 12px 14px 8px; }
+            .caption-list { padding: 3px 7px 24px; }
+            .cd-foot { padding: 10px 14px; }
+            .cd-text, .cd-draft-text { font-size: 14.5px; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .caption-drawer { transition: none; }
+            .cd-live i, .cd-caret, .cd-follow { animation: none; }
         }
 
         .footer {
@@ -811,6 +1023,8 @@
     <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
     <symbol id="i-captions" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="14" x="3" y="5" rx="2"/><path d="M7 15h4"/><path d="M15 15h2"/><path d="M7 11h2"/><path d="M13 11h4"/></symbol>
     <symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M1 14h6"/><path d="M9 8h6"/><path d="M17 16h6"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4.2-4.2"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="i-activity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
     <symbol id="i-console" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="M9 9h12"/></symbol>
@@ -1162,22 +1376,56 @@
 
 <aside class="caption-drawer" id="captionDrawer" role="dialog" aria-modal="true"
        aria-label="完整字幕" aria-hidden="true">
-    <header class="caption-drawer-head">
-        <div class="cd-title">完整字幕 <span class="cd-count" id="captionCount">0 条</span></div>
-        <button type="button" class="cd-close" aria-label="关闭完整字幕" onclick="closeCaptionDrawer()">×</button>
+    <header class="cd-head">
+        <div class="cd-head-main">
+            <div class="cd-eyebrow">Live transcript</div>
+            <div class="cd-title-row">
+                <h2 class="cd-title">完整字幕</h2>
+                <span class="cd-live" id="captionLive" data-state="idle"><i aria-hidden="true"></i><span id="captionLiveText">待机</span></span>
+            </div>
+            <div class="cd-sub">
+                <span id="captionCount">0 条</span>
+                <span class="cd-dot" aria-hidden="true">·</span>
+                <span id="captionSpeakers">0 位发言人</span>
+                <span class="cd-dot" aria-hidden="true">·</span>
+                <span id="captionClock">尚未开始</span>
+            </div>
+        </div>
+        <button type="button" class="cd-close" aria-label="关闭完整字幕" onclick="closeCaptionDrawer()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
     </header>
-    <div class="caption-drawer-tools">
-        <input id="captionSearch" type="search" placeholder="搜索字幕…" autocomplete="off">
-        <select id="captionSpeakerFilter" aria-label="按发言人筛选">
-            <option value="">全部发言人</option>
-        </select>
+    <div class="cd-tools">
+        <div class="cd-search">
+            <svg class="cd-search-icon" aria-hidden="true"><use href="#i-search"/></svg>
+            <input id="captionSearch" type="search" placeholder="搜索发言人、关键词…" autocomplete="off" aria-label="搜索字幕">
+            <button type="button" class="cd-search-clear" id="captionSearchClear" aria-label="清除搜索" hidden>×</button>
+        </div>
+        <div class="cd-chips" id="captionChips" role="group" aria-label="按发言人筛选"></div>
     </div>
-    <div class="cd-actions">
-        <button type="button" class="cd-link" onclick="copyAllCaptions()">复制全部</button>
-        <button type="button" class="cd-link" onclick="clearCaptionHistory()">清空</button>
+    <div class="cd-body">
+        <div class="caption-list" id="captionList" role="log" aria-live="off" aria-relevant="additions" aria-label="完整字幕记录"></div>
+        <div class="caption-empty" id="captionEmpty">
+            <span class="cd-empty-icon" aria-hidden="true"><svg><use href="#i-captions"/></svg></span>
+            <div class="cd-empty-title" id="captionEmptyTitle">还没有字幕</div>
+            <p class="cd-empty-text" id="captionEmptyText">连接并开始对话后，完整字幕会实时出现在这里。</p>
+            <p class="cd-empty-hint" id="captionEmptyHint">每条字幕保留说话人与时间；向上翻阅时自动暂停跟随。</p>
+        </div>
+        <button type="button" class="cd-follow" id="captionFollow" onclick="followLatestCaptions()" hidden>
+            <span id="captionFollowText">回到最新</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
     </div>
-    <div class="caption-list" id="captionList"></div>
-    <div class="caption-empty" id="captionEmpty">还没有字幕。连接并开始对话后，完整字幕会出现在这里。</div>
+    <footer class="cd-foot">
+        <div class="cd-foot-actions">
+            <button type="button" class="cd-link" onclick="copyAllCaptions()">
+                <svg aria-hidden="true"><use href="#i-copy"/></svg>复制全部
+            </button>
+            <button type="button" class="cd-link" onclick="exportCaptions()">导出 TXT</button>
+            <button type="button" class="cd-link is-danger" onclick="clearCaptionHistory()">清空</button>
+        </div>
+        <span class="cd-foot-note">仅保存本页</span>
+    </footer>
 </aside>
 <div class="caption-drawer-backdrop" id="captionBackdrop" onclick="closeCaptionDrawer()"></div>
 
@@ -1912,17 +2160,77 @@ let connState = 'idle';
 let viewerAudioOwner = true;
 let viewerAudioOverride = false;
 let viewerInstance = null;
+// 本页自己的静音（用户点浏览器原生控制条或「静音」按钮）。声音真正落在
+// #audio 元素上，<video controls> 只改 video.muted/volume，所以两套元素必须桥接，
+// 否则原生静音按钮看起来“无效”。
+let pageAudioMuted = false;
+let _videoAudioBridge = false;   // 原生控制条已接管
+// 程序写入 <video> 的 muted/volume。volumechange 事件异步派发，不能用
+// 临时标志位区分“程序回写”和“用户操作”，只能比对这份期望值。
+let _videoAudioExpected = null;
+
 function applyViewerAudio() {
     const audio = document.getElementById('audio');
     if (!audio) return;
-    window.__kunyuViewerAudio = {owner: viewerAudioOwner, override: viewerAudioOverride};
+    window.__kunyuViewerAudio = {
+        owner: viewerAudioOwner,
+        override: viewerAudioOverride,
+        localMuted: pageAudioMuted,
+    };
     let serverMuted = false;
     try {
         const st = window.ShowAgent && ShowAgent.status ? ShowAgent.status() : null;
         if (st) serverMuted = !!(st.server_muted !== undefined ? st.server_muted : st.muted);
     } catch (e) { /* ignore */ }
-    audio.muted = serverMuted || (!viewerAudioOwner && !viewerAudioOverride);
+    const silent = pageAudioMuted || serverMuted || (!viewerAudioOwner && !viewerAudioOverride);
+    audio.muted = silent;
+    syncVideoMuteIndicator(silent);
 }
+
+function setVideoMutedOnly(muted) {
+    const video = document.getElementById('video');
+    if (!video || video.muted === muted) return;
+    video.muted = muted;
+    _videoAudioExpected = {muted: muted, volume: video.volume};
+}
+
+// 节目静音 / 副屏静音 / 本页静音都要回写到 <video>，让原生控制条的
+// 扬声器图标显示真实状态；否则图标一直显示“已静音”，用户点它其实是取消静音，
+// 看起来就完全没反应。
+function syncVideoMuteIndicator(silent) {
+    if (!_videoAudioBridge) return;
+    const video = document.getElementById('video');
+    if (!video || video.paused) return;   // 播放前保持 muted，保证静音自动播放能起
+    setVideoMutedOnly(silent);
+}
+
+function bindNativeAudioControls() {
+    const video = document.getElementById('video');
+    const audio = document.getElementById('audio');
+    if (!video || !audio || _videoAudioBridge) return;
+    _videoAudioBridge = true;
+    _videoAudioExpected = {muted: video.muted, volume: video.volume};
+    // 视频开始播放后才允许同步 muted（自动播放策略只约束起播那一刻）。
+    video.addEventListener('playing', () => applyViewerAudio());
+    video.addEventListener('volumechange', () => {
+        const expected = _videoAudioExpected;
+        if (expected && video.muted === expected.muted && video.volume === expected.volume) {
+            return;   // 程序回写引发的 volumechange，不是用户操作
+        }
+        _videoAudioExpected = {muted: video.muted, volume: video.volume};
+        pageAudioMuted = !!video.muted;
+        if (!pageAudioMuted) viewerAudioOverride = true;   // 用户明确要声音
+        audio.volume = video.volume;
+        applyViewerAudio();
+        if (pageAudioMuted) return;
+        audio.play().then(hideAudioHint).catch(err => {
+            console.warn('audio autoplay blocked:', err);
+            showAudioHint();
+        });
+    });
+}
+bindNativeAudioControls();
+
 function applyViewerState(data) {
     if (!data || typeof data !== 'object') return;
     if (data.audio_owner !== undefined) viewerAudioOwner = !!data.audio_owner;
@@ -2095,8 +2403,8 @@ function hideAudioHint() {
 function enableAudio() {
     const audioEl = document.getElementById('audio');
     viewerAudioOverride = true;
+    pageAudioMuted = false;
     applyViewerAudio();
-    audioEl.muted = false;
     audioEl.volume = 1.0;
     audioEl.play().then(hideAudioHint).catch(err => showError('音频播放失败：' + (err.message || err)));
 }
@@ -2306,7 +2614,17 @@ async function start() {
     myPc.addEventListener('track', evt => {
         if (myPc !== pc) return;
         if (evt.track.kind === 'video') {
-            document.getElementById('video').srcObject = evt.streams[0];
+            const videoEl = document.getElementById('video');
+            // 新流起播前先静音（自动播放策略只放行静音视频）；播放起来后
+            // 'playing' 会把真实声音状态（静音/有声）同步回原生控制条。
+            setVideoMutedOnly(true);
+            // 声音只在 #audio 上播。即使某天服务端把音轨并进同一个 stream，
+            // 这里也只给画面，避免解除静音后出现两路重复声音。
+            const srcStream = evt.streams && evt.streams[0];
+            const videoTracks = srcStream ? srcStream.getVideoTracks() : [];
+            videoEl.srcObject = new MediaStream(videoTracks.length ? videoTracks : [evt.track]);
+            const started = videoEl.play();
+            if (started && typeof started.catch === 'function') started.catch(() => {});
             syncBigscreenVideo();
             // 记录最近解码帧时间：连接在但长时间无新帧（假在线）时自动重连
             const markFrame = () => {
@@ -2462,6 +2780,10 @@ function stop() {
     setSessionId(null);
     document.getElementById('video').srcObject = null;
     document.getElementById('audio').srcObject = null;
+    // 下次起播必须回到静音，否则新 srcObject 的自动播放可能被浏览器拦下。
+    setVideoMutedOnly(true);
+    pageAudioMuted = false;
+    viewerAudioOverride = false;
     setVideoEmpty('点「开始连接」后出现画面');
     clearSubtitles();
     const bsVideo = document.getElementById('bigscreenVideo');
@@ -2534,9 +2856,11 @@ function clearSubtitles() {
     if (wrap) wrap.classList.remove('show');
     const big = document.getElementById('bigscreenCaption');
     if (big) big.classList.remove('show');
+    if (_capDrawerOpen) updateCaptionDraft();
 }
 
 function renderSubtitle() {
+    if (_capDrawerOpen) updateCaptionDraft();
     const {wrap, line, partial} = captionEls();
     if (!line) return;
     if (!_subBuf) {
@@ -2615,6 +2939,7 @@ function finishSubtitleReveal() {
     _subVisible = _subBuf.length;
     renderSubtitle();
     renderBigscreenSubtitle();
+    if (_capDrawerOpen) updateCaptionDraft();
 }
 
 function appendSubtitleCue(text, speaker) {
@@ -2977,10 +3302,16 @@ const CAP_HISTORY_KEY = 'kunyu_caption_history_v1';
 const CAP_HISTORY_MAX = 500;
 const CAP_SIZE_KEY = 'kunyu_caption_size_v1';
 const CAP_THEME_KEY = 'kunyu_caption_theme_v1';
-const CAP_SPEAKER_COLORS = ['#D7001B', '#2563EB', '#059669', '#B45309', '#7C3AED', '#0891B2'];
+const CAP_GROUP_GAP_MS = 90000;       // 同一发言人 90s 内继续同一段
+const CAP_LIVE_WINDOW_MS = 12000;     // 最近 12s 的发言标为“正在说”
+const CAP_FOLLOW_THRESHOLD = 56;      // 距底部小于该值视为跟随
+const CAP_SPEAKER_COLORS = ['#059669', '#B45309', '#7C3AED', '#0891B2', '#DB2777', '#65A30D'];
 let _capHistory = loadCaptionHistory();
 let _capDrawerOpen = false;
 let _capStickBottom = true;
+let _capSpeakerFilter = '';
+let _capUnread = 0;
+let _capLiveTimer = null;
 
 function loadCaptionHistory() {
     try {
@@ -3016,19 +3347,32 @@ function recordCaption(text, speaker) {
         if (_capHistory.length > CAP_HISTORY_MAX) {
             _capHistory.splice(0, _capHistory.length - CAP_HISTORY_MAX);
         }
+        if (_capDrawerOpen && !_capStickBottom) _capUnread += 1;
     }
     saveCaptionHistory();
-    if (_capDrawerOpen) {
-        refreshCaptionSpeakers();
-        renderCaptionHistory(true);
-    }
+    if (_capDrawerOpen) renderCaptionHistory();
+    updateCaptionDraft();
 }
 
+// 会议转录产品（Zoom / Teams / 飞书妙记）的惯例：发言人以稳定颜色区分，
+// 主持人固定品牌红，观众用蓝色；未知/后排发言人从冷色系里哈希取色。
 function captionSpeakerColor(name) {
-    let hash = 0;
     const s = String(name || '');
+    if (s === '鲲语') return '#E11D2E';
+    if (s === '你') return '#2563EB';
+    let hash = 0;
     for (let i = 0; i < s.length; i++) hash = (hash * 31 + s.charCodeAt(i)) >>> 0;
     return CAP_SPEAKER_COLORS[hash % CAP_SPEAKER_COLORS.length];
+}
+
+function captionSpeakerInitial(name) {
+    const s = String(name || '').trim();
+    if (!s) return '?';
+    if (s === '鲲语') return '鲲';
+    if (s === '你') return '你';
+    const m = s.match(/^说话人\s*(\d+)/);
+    if (m) return m[1];
+    return s.slice(0, 1).toUpperCase();
 }
 
 function captionTime(t) {
@@ -3037,29 +3381,53 @@ function captionTime(t) {
         .map(n => String(n).padStart(2, '0')).join(':');
 }
 
-function refreshCaptionSpeakers() {
-    const sel = document.getElementById('captionSpeakerFilter');
-    if (!sel) return;
-    const current = sel.value;
+function refreshCaptionChips() {
+    const box = document.getElementById('captionChips');
+    if (!box) return;
     const names = [];
-    _capHistory.forEach(e => { if (!names.includes(e.speaker)) names.push(e.speaker); });
-    sel.textContent = '';
-    const all = document.createElement('option');
-    all.value = '';
-    all.textContent = '全部发言人';
-    sel.append(all);
-    names.forEach(name => {
-        const opt = document.createElement('option');
-        opt.value = name;
-        opt.textContent = name;
-        sel.append(opt);
+    const counts = new Map();
+    _capHistory.forEach(e => {
+        if (!counts.has(e.speaker)) { names.push(e.speaker); counts.set(e.speaker, 0); }
+        counts.set(e.speaker, counts.get(e.speaker) + 1);
     });
-    sel.value = names.includes(current) ? current : '';
+    if (_capSpeakerFilter && !counts.has(_capSpeakerFilter)) _capSpeakerFilter = '';
+    box.hidden = !_capHistory.length;
+    box.textContent = '';
+
+    function addChip(label, value, count, color) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'cd-chip';
+        chip.dataset.speaker = value;
+        chip.setAttribute('aria-pressed', value === _capSpeakerFilter ? 'true' : 'false');
+        if (color) {
+            const dot = document.createElement('span');
+            dot.className = 'cd-chip-dot';
+            dot.setAttribute('aria-hidden', 'true');
+            chip.style.setProperty('--cd-color', color);
+            chip.append(dot);
+        }
+        chip.append(document.createTextNode(label));
+        const num = document.createElement('span');
+        num.className = 'cd-chip-count';
+        num.textContent = String(count);
+        chip.append(num);
+        chip.onclick = () => {
+            _capSpeakerFilter = value;
+            _capStickBottom = true;
+            renderCaptionHistory(true);
+            updateCaptionDraft();
+        };
+        box.appendChild(chip);
+    }
+
+    addChip('全部', '', _capHistory.length, null);
+    names.forEach(name => addChip(name, name, counts.get(name), captionSpeakerColor(name)));
 }
 
 function filteredCaptionEntries() {
     const q = (document.getElementById('captionSearch')?.value || '').trim().toLowerCase();
-    const speaker = (document.getElementById('captionSpeakerFilter')?.value || '');
+    const speaker = _capSpeakerFilter;
     return _capHistory.filter(e =>
         (!speaker || e.speaker === speaker)
         && (!q || e.text.toLowerCase().includes(q) || e.speaker.toLowerCase().includes(q))
@@ -3085,56 +3453,256 @@ function appendHighlighted(el, text, query) {
     if (pos < text.length) el.append(text.slice(pos));
 }
 
+// 同一发言人连续发言合并成一段；换人或静默超过 90s 才断开。
+// 与 whosaid / 飞书妙记的“一人一段”一致，避免每句都重复头像和名字。
+function captionTurns(items) {
+    const turns = [];
+    items.forEach(item => {
+        const last = turns[turns.length - 1];
+        if (last && last.speaker === item.speaker && item.t - last.end <= CAP_GROUP_GAP_MS) {
+            last.entries.push(item);
+            last.end = item.t;
+        } else {
+            turns.push({speaker: item.speaker, start: item.t, end: item.t, entries: [item]});
+        }
+    });
+    return turns;
+}
+
+function joinCaptionTexts(entries) {
+    let out = '';
+    entries.forEach(entry => {
+        const text = String(entry.text || '');
+        if (!out) { out = text; return; }
+        if (/[A-Za-z0-9,.;:!?]$/.test(out.slice(-1)) && /^[A-Za-z0-9]/.test(text.slice(0, 1))) out += ' ';
+        out += text;
+    });
+    return out;
+}
+
+function captionTurnNode(turn, query, isLive) {
+    const row = document.createElement('article');
+    row.className = 'cd-item' + (isLive ? ' is-live' : '');
+    row.dataset.speaker = turn.speaker;
+    row.style.setProperty('--cd-color', captionSpeakerColor(turn.speaker));
+
+    const avatar = document.createElement('span');
+    avatar.className = 'cd-avatar';
+    avatar.setAttribute('aria-hidden', 'true');
+    avatar.textContent = captionSpeakerInitial(turn.speaker);
+
+    const main = document.createElement('div');
+    main.className = 'cd-main';
+    const head = document.createElement('div');
+    head.className = 'cd-headline';
+    const name = document.createElement('span');
+    name.className = 'cd-name';
+    name.textContent = turn.speaker;
+    const time = document.createElement('time');
+    time.className = 'cd-time';
+    time.dateTime = new Date(turn.start).toISOString();
+    time.textContent = captionTime(turn.start);
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'cd-copy';
+    copy.title = '复制这段发言';
+    copy.setAttribute('aria-label', `复制 ${turn.speaker} 的这段发言`);
+    copy.innerHTML = '<svg aria-hidden="true"><use href="#i-copy"/></svg><span>复制</span>';
+    copy.onclick = () => copyCaptionText(joinCaptionTexts(turn.entries));
+    head.append(name, time);
+    if (isLive) {
+        const now = document.createElement('span');
+        now.className = 'cd-now';
+        now.textContent = '刚刚';
+        head.append(now);
+    }
+    head.append(copy);
+
+    const body = document.createElement('div');
+    body.className = 'cd-text';
+    appendHighlighted(body, joinCaptionTexts(turn.entries), query);
+    main.append(head, body);
+    row.append(avatar, main);
+    return row;
+}
+
+function updateCaptionMeta(items, total) {
+    const count = document.getElementById('captionCount');
+    const speakers = document.getElementById('captionSpeakers');
+    const clock = document.getElementById('captionClock');
+    if (count) {
+        count.textContent = items.length === total ? `${total} 条` : `${items.length} / ${total} 条`;
+    }
+    if (speakers) {
+        const names = new Set();
+        _capHistory.forEach(e => names.add(e.speaker));
+        speakers.textContent = `${names.size} 位发言人`;
+    }
+    if (clock) {
+        clock.textContent = _capHistory.length ? `${captionTime(_capHistory[0].t).slice(0, 5)} 起` : '尚未开始';
+    }
+    updateCaptionLiveState();
+}
+
+function updateCaptionLiveState() {
+    const pill = document.getElementById('captionLive');
+    const text = document.getElementById('captionLiveText');
+    if (!pill) return;
+    const live = !!(pc && pc.connectionState === 'connected');
+    pill.dataset.state = live ? 'live' : 'idle';
+    if (text) text.textContent = live ? '实时' : '待机';
+}
+
+function updateFollowPill() {
+    const btn = document.getElementById('captionFollow');
+    const list = document.getElementById('captionList');
+    if (!btn) return;
+    const q = (document.getElementById('captionSearch')?.value || '').trim();
+    const show = _capDrawerOpen && !q && !_capSpeakerFilter
+        && !_capStickBottom && !!list && list.scrollHeight > list.clientHeight + 8;
+    btn.hidden = !show;
+    const body = btn.parentElement;
+    if (body) body.classList.toggle('is-paused', show);
+    if (!show) return;
+    const label = document.getElementById('captionFollowText');
+    if (label) {
+        label.textContent = _capUnread > 0
+            ? `回到最新 · ${_capUnread} 条新字幕`
+            : '回到最新';
+    }
+}
+
+function followLatestCaptions() {
+    const list = document.getElementById('captionList');
+    _capStickBottom = true;
+    _capUnread = 0;
+    if (list) {
+        // 与 Teams / host.html 的“回到最新”一致：直接跳到底，避免平滑滚动
+        // 过程中的中间态把按钮重新点亮。
+        list.scrollTop = list.scrollHeight;
+    }
+    updateFollowPill();
+}
+
+// 正在播报的草稿行：TTS 分段还在逐字显示时，侧栏也能看到“正在说”，
+// 不影响已完成的字幕入库。参考 streaming STT 的 committed + preview tail。
+function updateCaptionDraft() {
+    const list = document.getElementById('captionList');
+    if (!list) return;
+    let row = document.getElementById('captionDraft');
+    const q = (document.getElementById('captionSearch')?.value || '').trim();
+    const text = (!_capDrawerOpen || q || _capSpeakerFilter || !_subChunkRaw)
+        ? ''
+        : subtitlePlain(_subChunkRaw.slice(0, Math.max(0, _subVisible)));
+    if (!text.trim()) {
+        if (row) row.remove();
+        if (!_capHistory.length) {
+            const empty = document.getElementById('captionEmpty');
+            if (empty) empty.hidden = false;
+        }
+        return;
+    }
+    const emptyBox = document.getElementById('captionEmpty');
+    if (emptyBox) emptyBox.hidden = true;
+    if (!row) {
+        row = document.createElement('article');
+        row.className = 'cd-item is-draft';
+        row.id = 'captionDraft';
+        row.style.setProperty('--cd-color', captionSpeakerColor(_subSpeaker || '鲲语'));
+        const avatar = document.createElement('span');
+        avatar.className = 'cd-avatar';
+        avatar.setAttribute('aria-hidden', 'true');
+        avatar.textContent = captionSpeakerInitial(_subSpeaker || '鲲语');
+        const main = document.createElement('div');
+        main.className = 'cd-main';
+        const head = document.createElement('div');
+        head.className = 'cd-headline';
+        const name = document.createElement('span');
+        name.className = 'cd-name';
+        name.textContent = _subSpeaker || '鲲语';
+        const now = document.createElement('span');
+        now.className = 'cd-now';
+        now.textContent = '正在说';
+        const draft = document.createElement('div');
+        draft.className = 'cd-draft-text';
+        const textNode = document.createTextNode('');
+        const caret = document.createElement('span');
+        caret.className = 'cd-caret';
+        caret.setAttribute('aria-hidden', 'true');
+        draft.append(textNode, caret);
+        head.append(name, now);
+        main.append(head, draft);
+        row.append(avatar, main);
+        row._draftText = textNode;
+        row._draftName = name;
+        row._draftAvatar = avatar;
+        list.appendChild(row);
+    }
+    if (row._draftText) row._draftText.nodeValue = text;
+    if (row._draftName) row._draftName.textContent = _subSpeaker || '鲲语';
+    if (row._draftAvatar) {
+        row._draftAvatar.textContent = captionSpeakerInitial(_subSpeaker || '鲲语');
+        row.style.setProperty('--cd-color', captionSpeakerColor(_subSpeaker || '鲲语'));
+    }
+    if (_capStickBottom && !q) list.scrollTop = list.scrollHeight;
+}
+
 function renderCaptionHistory(forceScroll) {
     const list = document.getElementById('captionList');
     const empty = document.getElementById('captionEmpty');
-    const count = document.getElementById('captionCount');
     if (!list || !empty) return;
-    refreshCaptionSpeakers();
+    refreshCaptionChips();
+    const total = _capHistory.length;
     const items = filteredCaptionEntries();
     const q = (document.getElementById('captionSearch')?.value || '').trim().toLowerCase();
+    const following = forceScroll || _capStickBottom;
+    const prevTop = list.scrollTop;
     list.textContent = '';
+
     if (!items.length) {
-        empty.style.display = '';
-        empty.textContent = _capHistory.length
-            ? '没有匹配的字幕。换个关键词或筛选条件试试。'
-            : '还没有字幕。连接并开始对话后，完整字幕会出现在这里。';
+        empty.hidden = false;
+        const noMatch = total > 0;
+        const title = document.getElementById('captionEmptyTitle');
+        const text = document.getElementById('captionEmptyText');
+        const hint = document.getElementById('captionEmptyHint');
+        if (title) title.textContent = noMatch ? '没有找到匹配字幕' : '还没有字幕';
+        if (text) {
+            text.textContent = noMatch
+                ? '换个关键词，或切换发言人筛选再试。'
+                : '连接并开始对话后，完整字幕会实时出现在这里。';
+        }
+        if (hint) hint.hidden = noMatch;
+        updateCaptionDraft();
     } else {
-        empty.style.display = 'none';
+        empty.hidden = true;
+        const lastEntry = _capHistory[total - 1];
+        const turns = captionTurns(items);
         const frag = document.createDocumentFragment();
-        items.forEach(item => {
-            const row = document.createElement('article');
-            row.className = 'cd-item';
-            const meta = document.createElement('div');
-            meta.className = 'cd-meta';
-            const chip = document.createElement('span');
-            chip.className = 'cd-speaker';
-            chip.textContent = item.speaker;
-            chip.style.setProperty('--cd-color', captionSpeakerColor(item.speaker));
-            const time = document.createElement('time');
-            time.textContent = captionTime(item.t);
-            const copy = document.createElement('button');
-            copy.type = 'button';
-            copy.className = 'cd-copy';
-            copy.textContent = '复制';
-            copy.onclick = () => copyCaptionText(item.text);
-            meta.append(chip, time, copy);
-            const body = document.createElement('div');
-            body.className = 'cd-text';
-            appendHighlighted(body, item.text, q);
-            row.append(meta, body);
-            frag.appendChild(row);
+        turns.forEach(turn => {
+            const lastOfTurn = turn.entries[turn.entries.length - 1];
+            const isLive = !q && !_capSpeakerFilter
+                && lastEntry === lastOfTurn
+                && Date.now() - lastOfTurn.t < CAP_LIVE_WINDOW_MS;
+            frag.appendChild(captionTurnNode(turn, q, isLive));
         });
         list.appendChild(frag);
+        updateCaptionDraft();
     }
-    if (count) {
-        count.textContent = items.length === _capHistory.length
-            ? `${_capHistory.length} 条`
-            : `${items.length} / ${_capHistory.length} 条`;
-    }
-    if (forceScroll || (_capDrawerOpen && _capStickBottom)) {
+
+    updateCaptionMeta(items, total);
+
+    if (following && !q) {
         list.scrollTop = list.scrollHeight;
+        _capStickBottom = true;
+        _capUnread = 0;
+    } else if (!q) {
+        list.scrollTop = prevTop;
     }
+    if (q) {
+        const mark = list.querySelector('mark');
+        if (mark) mark.scrollIntoView({block: 'center'});
+    }
+    updateFollowPill();
 }
 
 function openCaptionDrawer() {
@@ -3143,10 +3711,15 @@ function openCaptionDrawer() {
     if (!drawer) return;
     _capDrawerOpen = true;
     _capStickBottom = true;
+    _capUnread = 0;
     drawer.classList.add('open');
     drawer.setAttribute('aria-hidden', 'false');
     if (backdrop) backdrop.classList.add('open');
+    updateCaptionLiveState();
     renderCaptionHistory(true);
+    updateCaptionDraft();
+    if (_capLiveTimer) clearInterval(_capLiveTimer);
+    _capLiveTimer = setInterval(updateCaptionLiveState, 4000);
     requestAnimationFrame(() => {
         const search = document.getElementById('captionSearch');
         if (search) search.focus();
@@ -3157,11 +3730,15 @@ function closeCaptionDrawer() {
     const drawer = document.getElementById('captionDrawer');
     const backdrop = document.getElementById('captionBackdrop');
     _capDrawerOpen = false;
+    _capUnread = 0;
+    if (_capLiveTimer) { clearInterval(_capLiveTimer); _capLiveTimer = null; }
     if (drawer) {
         drawer.classList.remove('open');
         drawer.setAttribute('aria-hidden', 'true');
     }
     if (backdrop) backdrop.classList.remove('open');
+    updateCaptionDraft();
+    updateFollowPill();
 }
 
 function fallbackCopy(text, done) {
@@ -3204,8 +3781,33 @@ function clearCaptionHistory() {
     }
     if (!window.confirm('清空本页完整字幕？（不影响会议纪要和服务端记录）')) return;
     _capHistory = [];
+    _capSpeakerFilter = '';
+    _capUnread = 0;
     saveCaptionHistory();
     renderCaptionHistory(true);
+    updateCaptionDraft();
+}
+
+function exportCaptions() {
+    const items = filteredCaptionEntries();
+    if (!items.length) {
+        flashMonitorNotice('没有可导出的字幕');
+        return;
+    }
+    const pad = n => String(n).padStart(2, '0');
+    const d = new Date();
+    const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+    const text = items.map(e => `[${captionTime(e.t)}] ${e.speaker}：${e.text}`).join('\n') + '\n';
+    const blob = new Blob([text], {type: 'text/plain;charset=utf-8'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `kunyu-transcript-${stamp}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+    flashMonitorNotice('字幕已导出');
 }
 
 function applyCaptionSettings() {
@@ -3261,19 +3863,44 @@ function initCaptionUi() {
     if (fs) fs.addEventListener('change', onCaptionSettingChange);
     if (th) th.addEventListener('change', onCaptionSettingChange);
     const search = document.getElementById('captionSearch');
-    const filter = document.getElementById('captionSpeakerFilter');
-    if (search) search.addEventListener('input', () => renderCaptionHistory(true));
-    if (filter) filter.addEventListener('change', () => renderCaptionHistory(true));
+    const clear = document.getElementById('captionSearchClear');
+    if (search) search.addEventListener('input', () => {
+        if (clear) clear.hidden = !search.value;
+        renderCaptionHistory(true);
+        updateCaptionDraft();
+    });
+    if (clear && search) {
+        clear.addEventListener('click', () => {
+            search.value = '';
+            clear.hidden = true;
+            renderCaptionHistory(true);
+            updateCaptionDraft();
+            search.focus();
+        });
+    }
     const list = document.getElementById('captionList');
     if (list) {
         list.addEventListener('scroll', () => {
-            _capStickBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+            const stick = list.scrollHeight - list.scrollTop - list.clientHeight < CAP_FOLLOW_THRESHOLD;
+            if (stick && !_capStickBottom) _capUnread = 0;
+            _capStickBottom = stick;
+            updateFollowPill();
         });
     }
     document.addEventListener('keydown', (e) => {
-        if (e.key !== 'Escape') return;
-        if (_capDrawerOpen) closeCaptionDrawer();
-        closeCaptionSettings();
+        if (e.key === 'Escape') {
+            if (_capDrawerOpen) closeCaptionDrawer();
+            closeCaptionSettings();
+            return;
+        }
+        // 阅读转录时的常用键：/ 聚焦搜索，Esc 关闭；输入框内不劫持
+        if (e.key === '/' && _capDrawerOpen) {
+            const t = e.target;
+            const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+            if (typing) return;
+            e.preventDefault();
+            if (search) search.focus();
+        }
     });
     document.addEventListener('click', (e) => {
         const panel = document.getElementById('captionSettings');
@@ -3656,7 +4283,7 @@ startStageSidebarPolling();
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261208-resilience';
+    var show = '/assets/js/show-agent.js?v=20261208-mute';
     if (forced === '0') return load(legacy);
     if (forced === '1') return load(show);
     // 自动探测：Show Control Plane 已部署就切 v1，否则保持 v0。
