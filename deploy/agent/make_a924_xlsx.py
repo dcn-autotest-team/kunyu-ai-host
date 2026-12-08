@@ -208,11 +208,18 @@ ws = mk("3.测试环境", [22, 34, 34, 16], tab=BLUE)
 r = band(ws, 1, "一、主机与硬件环境", 4, 16)
 rows = [
     ("主机名 / IP", "localhost.localdomain / 192.168.41.54", "kuntai / 192.168.41.150", ""),
+    ("服务器型号", "KunTai 系列（SMBIOS 未烧录，显示 To be filled by O.E.M.）",
+     "KunTai R624 K2（Kunpeng 920 平台，2 路 CPU，Hi171x BMC）", "150 已确认，w916 未烧录"),
     ("操作系统", "openEuler 24.03 (LTS-SP2)", "Ubuntu 22.04 LTS", ""),
     ("内核", "6.6.0-98.0.0.103.oe2403sp2.aarch64", "5.15.0-25-generic", ""),
-    ("CPU 型号 / 核数", "Kunpeng-920 2.6GHz / 64 核（32 核×2 路）", "Intel/AMD / 128 核（64 核×2 路）", "★ 关键差异"),
+    ("CPU 型号 / 核数", "Kunpeng-920 2.6GHz / 64 核（32 核×2 路）", "Kunpeng-920 / 128 核（64 核×2 路）", "★ 关键差异（核数 1:2）"),
     ("内存", "250 GB（可用 ~175 GB）", "1005 GB", ""),
-    ("NPU 型号 / 数量", "910B4-1 / 4 张（单卡 HBM 64GB）", "910B4-1 / 8 张（单卡 HBM 64GB）", "★ 差异"),
+    ("NPU 板卡型号", "Atlas 300I A2（300IA2），板卡 Part No. IT22PDHC（4 张）",
+     "Atlas 300I A2（300IA2），板卡 Part No. IT22PDHC（8 张）", "同型号板卡，数量不同"),
+    ("NPU 芯片 / 数量", "Ascend 910B4-1，4 颗（每卡 1 颗，单芯片 HBM 64GB）",
+     "Ascend 910B4-1，8 颗（每卡 1 颗，单芯片 HBM 64GB）", "★ 芯片数 4 vs 8"),
+    ("NPU 卡序列号（示例）", "10262A590819 / 10262A438147 / 10262A590821 / 10262A438196",
+     "1025AC768597 / 1025AC768624 / 1025AC768618 / …（共 8 张）", "均单卡单芯片（lib 侧 8/4 个独立板卡序列号）"),
     ("NPU 健康状态", "4/4 OK，温度 35–36℃，功耗 70–74W", "8/8 OK", ""),
     ("驱动版本", "26.2.rc1", "26.2.rc1", "一致"),
     ("固件版本", "9.2.0.2.200", "9.2.0.2.200", "一致"),
@@ -226,9 +233,16 @@ for rr in range(r - len(rows), r):
     c = ws.cell(row=rr, column=4)
     if c.value and "★" in str(c.value):
         c.fill = PatternFill("solid", fgColor=PALE_AMBER)
+KEYWORDS = ("KunTai R624 K2", "Atlas 300I A2", "Ascend 910B4-1", "Kunpeng-920")
+for row_cells in ws.iter_rows(min_row=1, max_row=ws.max_row, max_col=4):
+    for cell in row_cells:
+        if isinstance(cell.value, str) and any(k in cell.value for k in KEYWORDS):
+            cell.font = Font(name=FONT, size=10, bold=True, color=NAVY)
+
 r += 1
 r = band(ws, r, "二、部署拓扑（w916 四卡）", 4, 12)
 ws.print_title_rows = "1:2"
+r = note(ws, r, "四张物理卡均为 Atlas 300I A2（板卡 IT22PDHC），每卡 1 颗 Ascend 910B4-1，单芯片 HBM 64GB。", 4, 20)
 r = table(ws, r, ["服务", "卡 / 端口", "镜像", "资源占用"],
           [["LLM Qwen4-35B-A3B-w4a8", "卡 0 / 18010", "vllm-ascend:qwen4-35b-a3b", "HBM 58.8 GB / KV 25.05 GiB"],
            ["TTS Qwen3-TTS-1.7B", "卡 1 / 8002", "vllm-omni:v0.20.0", "HBM 24.6 GB"],
@@ -260,6 +274,7 @@ rows = [
     ("TTS 镜像", "quay.io/ascend/vllm-omni:v0.20.0（17.1GB）", "同左", "一致"),
     ("ASR 镜像", "quay.io/ascend/vllm-ascend:v0.23.0（17.9GB）", "quay.nju.edu.cn/ascend/vllm-ascend:nightly-main-openeuler", "w916 用 v0.23.0（CANN 9.1，实测可用）"),
     ("render 镜像", "kunyu-render:rehearsal（17.4GB）", "kunyu-render:rehearsal", "一致"),
+    ("NPU 板卡 / 芯片", "Atlas 300I A2（IT22PDHC）/ Ascend 910B4-1", "Atlas 300I A2（IT22PDHC）/ Ascend 910B4-1", "同型号板卡与芯片"),
 ]
 r = table(ws, r, ["组件", "w916", "150", "一致性判定"], rows, fmts=["@", "@", "@", "@"], freeze=True)
 for rr in range(r - len(rows), r):

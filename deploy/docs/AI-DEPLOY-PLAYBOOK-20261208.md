@@ -12,8 +12,8 @@
 |---|---|---|
 | 驱动 | **26.2.rc1**（CANN 9.3 镜像必需；26.1.1 下 `hcclGetRootInfo` 曾失败） | `cat /usr/local/Ascend/driver/version.info` |
 | 固件 | **9.2.0.2.200** | `cat /usr/local/Ascend/firmware/version.info` |
-| 架构 | aarch64 | `uname -m` |
-| 卡 | ≥4 张 910B4（LLM/TTS/ASR/render 各一张；LLM 单卡 46G 权重 + ~25GB KV） | `npu-smi info` |
+| 服务器/架构 | KunTai R624 K2（Kunpeng 920）或同级 aarch64 服务器 | `dmidecode -t 1` / `uname -m` |
+| NPU 卡 | ≥4 张 **Atlas 300I A2（300IA2，板卡 Part No. IT22PDHC）**，每卡 1 颗 Ascend 910B4-1（64GB HBM）；LLM/TTS/ASR/render 各一张（LLM 单卡 46G 权重 + ~25GB KV） | `npu-smi info` / `npu-smi info -t board -i 0` |
 | 磁盘 | 根盘 ≥50G 给镜像；权重放数据盘（LLM 46G + TTS 4.3G + ASR 4.4G + render 5.5G） | `df -h` / `findmnt` |
 | Docker | 有且可用（openEuler 上 `docker.service` 常为 **disabled**） | `systemctl is-active docker` |
 
