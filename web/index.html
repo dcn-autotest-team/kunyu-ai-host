@@ -1463,6 +1463,16 @@ let dc = null;
 // error（警示图标+重新连接）。drivingState !== 'frame' 时清首帧事件监听，防止旧流迟到的 playing 撤掉错误提示。
 let drivingState = 'idle';
 let _openingTicker = null, _openingStartedAt = 0, _openingHideTimer = null, _frameGen = 0;
+let _answerAppliedAt = null, _remoteVideoStream = null, _sawRemoteFrame = false;
+let _removeFirstFrameWatch = null;
+const STAGE_SETUP_MS = 15000, STAGE_OFFER_MS = 60000, STAGE_FIRST_FRAME_MS = 25000;
+function clearFirstFrameWatch() {
+    if (_removeFirstFrameWatch) _removeFirstFrameWatch();
+    _removeFirstFrameWatch = null;
+}
+function pictureWaitCopy() {
+    return _remoteVideoStream ? '已接入视频轨道，正在等待可显示的首帧。' : '服务已应答，正在等待远端视频轨道。';
+}
 
 function _videoFrame() { return document.getElementById('videoFrame'); }
 
@@ -1476,16 +1486,15 @@ function setStatusCopy(title, sub) {
 function tickOpening() {
     if (drivingState !== 'opening') { clearInterval(_openingTicker); _openingTicker = null; return; }
     const s = Math.floor((Date.now() - _openingStartedAt) / 1000);
-    const sub = document.getElementById('videoStatusSub');
-    if (sub) {
-        if (s >= 20) sub.textContent = '服务响应较慢，仍在努力打开…';
-        else if (s >= 10) sub.textContent = '首次连接需要加载数字人形象，马上就好…';
-        else if (s >= 3) sub.textContent = '正在加载数字人形象…';
-        else sub.textContent = '正在连接画面…';
+    if (_answerAppliedAt !== null && performance.now() - _answerAppliedAt >= STAGE_FIRST_FRAME_MS) {
+        // 信令已应答，但还没有本代远端画面。保留连接，支持晚到首帧，不自行重拨。
+        clearInterval(_openingTicker); _openingTicker = null;
+        drivingState = 'delayed';
+        setStatusCopy('尚未收到数字人画面', pictureWaitCopy() + '可继续等待或点「重新连接」。');
     }
     const wait = document.getElementById('videoStatusWait');
     if (wait) {
-        if (s >= 5) { wait.textContent = '已等待 ' + s + ' 秒'; wait.classList.add('is-on'); }
+        if (s >= 5 && drivingState !== 'delayed') { wait.textContent = '已等待 ' + s + ' 秒'; wait.classList.add('is-on'); }
         else wait.classList.remove('is-on');
     }
     const retry = document.getElementById('videoStatusRetry');
@@ -1493,6 +1502,9 @@ function tickOpening() {
 }
 
 function beginOpening() {
+    clearFirstFrameWatch();
+    clearTimeout(_openingHideTimer);
+    _answerAppliedAt = null; _remoteVideoStream = null; _sawRemoteFrame = false;
     drivingState = 'opening';
     const frame = _videoFrame();
     if (frame) { frame.classList.remove('is-live', 'is-error'); frame.classList.add('is-opening'); }
@@ -1512,8 +1524,11 @@ function beginOpening() {
 }
 
 function markStageLive() {
-    if (drivingState !== 'opening') return;
+    if ((drivingState !== 'opening' && drivingState !== 'delayed') || !_sawRemoteFrame || _answerAppliedAt === null) return;
+    clearFirstFrameWatch();
     drivingState = 'live';
+    renderStageMediaState();
+    console.info('[index] first remote video frame after %dms', Math.round(Date.now() - _openingStartedAt));
     clearInterval(_openingTicker); _openingTicker = null;
     const frame = _videoFrame();
     if (frame) { frame.classList.remove('is-opening', 'is-error'); frame.classList.add('is-live'); }
@@ -1528,6 +1543,7 @@ function markStageLive() {
 }
 
 function failOpening(message) {
+    clearFirstFrameWatch(); clearTimeout(_openingHideTimer);
     drivingState = 'error';
     clearInterval(_openingTicker); _openingTicker = null;
     const frame = _videoFrame();
@@ -1545,21 +1561,34 @@ function failOpening(message) {
 
 // 首帧门控：requestVideoFrameCallback 一帧即 live，loadeddata/playing 兜底；
 // 每次连接递增帧代号，旧代的回调/事件不允许把新连接的状态误置为 live。
-function watchFirstVideoFrame() {
-    const v = document.getElementById('video');
-    if (!v) return;
-    const gen = ++_frameGen;
-    const done = () => { if (gen === _frameGen) markStageLive(); };
-    if (typeof v.requestVideoFrameCallback === 'function') {
-        v.requestVideoFrameCallback(() => done());
+function watchFirstVideoFrame(myPc, seq, stream) {
+    clearFirstFrameWatch();
+    if (drivingState !== 'opening' && drivingState !== 'delayed') return;
+    _remoteVideoStream = stream; _sawRemoteFrame = false;
+    setStatusCopy(drivingState === 'delayed' ? '尚未收到数字人画面' : '正在打开数字人画面',
+        pictureWaitCopy() + (drivingState === 'delayed' ? '可继续等待或点「重新连接」。' : ''));
+    const gen = ++_frameGen, cleanups = [];
+    let active = true;
+    _removeFirstFrameWatch = () => { active = false; cleanups.forEach(fn => fn()); };
+    for (const id of ['video', 'bigscreenVideo']) {
+        const video = document.getElementById(id);
+        if (!video) continue;
+        const check = () => {
+            if (!stream.getVideoTracks().some(track => !track.muted && track.readyState !== 'ended')) return;
+            if (!active || gen !== _frameGen || seq !== connectSeq || myPc !== pc || video !== activeStageVideo()
+                || video.srcObject !== stream || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+            _sawRemoteFrame = true;
+            markStageLive();
+        };
+        for (const event of ['loadeddata','playing','timeupdate']) {
+            video.addEventListener(event, check);
+            cleanups.push(() => video.removeEventListener(event, check));
+        }
+        if (typeof video.requestVideoFrameCallback === 'function') {
+            const callback = video.requestVideoFrameCallback(check);
+            cleanups.push(() => { if (typeof video.cancelVideoFrameCallback === 'function') video.cancelVideoFrameCallback(callback); });
+        }
     }
-    const onReady = () => {
-        v.removeEventListener('loadeddata', onReady);
-        v.removeEventListener('playing', onReady);
-        done();
-    };
-    v.addEventListener('loadeddata', onReady);
-    v.addEventListener('playing', onReady);
 }
 
 
@@ -1732,6 +1761,24 @@ function setConnectButtons(state) {
     }
 }
 
+function renderStageMediaState() {
+    const live = connState === 'connected' && drivingState === 'live';
+    if (live) autoReconnectTries = 0;   // 通道接通但首帧未到，不重置重试预算
+    if (live && resumedNoticePending) { resumedNoticePending = false; flashMonitorNotice('已恢复直播'); }
+    const statConn = document.getElementById('statConn');
+    if (statConn) {
+        statConn.textContent = connState === 'connected' ? (live ? '直播中' : '等待首帧') : (connState === 'connecting' ? '连接中' : '未连接');
+        statConn.classList.toggle('is-live', live);
+    }
+    const liveChip = document.getElementById('monitorLive');
+    const liveText = document.getElementById('monitorLiveText');
+    if (liveChip && liveText) {
+        liveChip.classList.toggle('is-live', live);
+        liveChip.classList.toggle('is-wait', connState === 'connecting' || (connState === 'connected' && !live));
+        liveText.textContent = connState === 'connected' ? (live ? '直播中' : '等待首帧') : (connState === 'connecting' ? '连接中…' : '待机');
+    }
+}
+
 function updateStatus(state) {
     if (typeof state === 'boolean') state = state ? 'connected' : 'idle';
     connState = state === 'connected' ? 'connected' : (state === 'connecting' ? 'connecting' : 'idle');
@@ -1739,12 +1786,7 @@ function updateStatus(state) {
     if (!badge) return;
     if (connState === 'connected') {
         everConnected = true;
-        autoReconnectTries = 0;
         clearTimeout(autoReconnectTimer);
-        if (resumedNoticePending) {
-            resumedNoticePending = false;
-            flashMonitorNotice('已恢复直播');
-        }
         badge.className = 'session-badge connected';
         badge.innerHTML = '<span class="status-dot on"></span>已连接';
         stopConnectTimer();
@@ -1758,18 +1800,7 @@ function updateStatus(state) {
         badge.innerHTML = '<span class="status-dot off"></span>未连接';
         stopConnectTimer();
     }
-    const statConn = document.getElementById('statConn');
-    if (statConn) {
-        statConn.textContent = connState === 'connected' ? '直播中' : (connState === 'connecting' ? '连接中' : '未连接');
-        statConn.classList.toggle('is-live', connState === 'connected');
-    }
-    const liveChip = document.getElementById('monitorLive');
-    const liveText = document.getElementById('monitorLiveText');
-    if (liveChip && liveText) {
-        liveChip.classList.toggle('is-live', connState === 'connected');
-        liveChip.classList.toggle('is-wait', connState === 'connecting');
-        liveText.textContent = connState === 'connected' ? '直播中' : (connState === 'connecting' ? '连接中…' : '待机');
-    }
+    renderStageMediaState();
     setConnectButtons(connState);
     if (window.StageControl) window.StageControl.syncNow();
 }
@@ -1796,15 +1827,16 @@ function setVideoEmpty(msg) {
 
 // 会话建立后回读该会话的真实音色：resume/加入已有节目时 /offer 的 refaudio
 // 不会生效，只有服务端会话上的 REF_FILE 才是正在用的音色。
-async function syncAppliedVoice(sid) {
+async function syncAppliedVoice(sid, signal, seq = connectSeq) {
     if (!sid) return;
     try {
-        const res = await fetch('/api/admin/sessions', {cache: 'no-store'});
+        const res = await fetch('/api/admin/sessions', {cache: 'no-store', signal});
         if (!res.ok) return;
         const payload = await res.json();
         const sessions = (payload && payload.code === 0 && payload.data && payload.data.sessions) || [];
         const mine = sessions.find(item => item && item.sessionid === sid);
-        if (mine && mine.REF_FILE !== undefined) appliedVoice = String(mine.REF_FILE || '');
+        if (seq === connectSeq && !(signal && signal.aborted) && mine && mine.REF_FILE !== undefined)
+            appliedVoice = String(mine.REF_FILE || '');
     } catch (e) { /* 会话信息不可用时保留旧值 */ }
 }
 
@@ -1901,6 +1933,10 @@ function visibleStageVideoStalled() {
         resetStageFrameWatch();
         return false;
     }
+    if (video.srcObject === _remoteVideoStream && (drivingState === 'opening' || drivingState === 'delayed')) {
+        resetStageFrameWatch();
+        return false;  // 不把「还没有首帧」误判为播放中冻结，避免重拨风暴
+    }
     const now = performance.now();
     if (!stageFrameWatch || stageFrameWatch.video !== video || stageFrameWatch.stream !== video.srcObject) {
         resetStageFrameWatch();
@@ -1963,6 +1999,27 @@ function iceGatherMaxMs() {
 
 async function negotiate(myPc, mySeq, myAbort) {
     const stale = () => myPc !== pc || mySeq !== connectSeq || myPc.signalingState === 'closed';
+    const t0 = performance.now();
+    let timer;
+    const clearDeadline = () => clearTimeout(timer);
+    myAbort.signal.addEventListener('abort', clearDeadline, {once:true});
+    const deadline = (phase, ms) => {
+        clearDeadline();
+        setStatusCopy('正在打开数字人画面', phase + '…');
+        timer = setTimeout(() => {
+            if (stale()) return;
+            // HTTP 取消并不证明远端已停止。只清理本页连接，保留可续接凭据，不自动创建新会话。
+            const message = phase + '超时（' + ms / 1000 + ' 秒）。点「重新连接」再试。';
+            pc = null;
+            myAbort.abort();
+            if (dc) { try { dc.close(); } catch (_) {} dc = null; }
+            try { myPc.close(); } catch (_) {}
+            if (connectAbort === myAbort) connectAbort = null;
+            clearTimeout(autoReconnectTimer); manualDisconnect = true;
+            updateStatus(false); setSessionId(null); showError(message); failOpening(message);
+        }, ms);
+    };
+    deadline('正在准备媒体连接', STAGE_SETUP_MS);
     try {
         myPc.addTransceiver('video', { direction: 'recvonly' });
         myPc.addTransceiver('audio', { direction: 'recvonly' });
@@ -1991,30 +2048,26 @@ async function negotiate(myPc, mySeq, myAbort) {
         });
         if (stale()) return;
         const offer = myPc.localDescription;
-        if (!offer) return;
+        if (!offer) throw new Error('浏览器没有生成可用的媒体协商信息');
         // 形象由编导台「节目设置」通过 /api/avatar/activate 热切换；音色取上一场
         // 保存的节目设置。音色是会话级参数：续接旧会话会保留旧音色，所以与当前
         // 会话实际音色不同时必须显式 new_session 重建节目。
-        let programmeVoice = '';
-        try {
-            const programmeRes = await fetch('/api/programme', {cache: 'no-store'});
-            const programmePayload = await programmeRes.json();
-            if (programmePayload && programmePayload.code === 0 && programmePayload.data) {
-                programmeVoice = String(programmePayload.data.voice || '');
-            }
-        } catch (e) { /* 设置接口不可用时走服务端默认音色 */ }
-        const body = {
-            sdp: offer.sdp,
-            type: offer.type,
-            refaudio: programmeVoice || undefined,
-            role: 'stage',
-        };
         const resumeSid = storedStageSession();
-        let applyVoice = false;
-        if (resumeSid) {
-            await syncAppliedVoice(resumeSid);
-            applyVoice = programmeVoice !== (appliedVoice || '');
-        }
+        deadline('正在读取节目音色设置', STAGE_SETUP_MS);
+        const readProgramme = async () => {
+            try {
+                const res = await fetch('/api/programme', {cache: 'no-store', signal: myAbort.signal});
+                const payload = await res.json();
+                if (payload && payload.code === 0 && payload.data) return String(payload.data.voice || '');
+            } catch (_) { /* 保留设置接口不可用时的既有默认音色策略 */ }
+            return '';
+        };
+        // 两项只读查询不互相依赖；仍须两者均结束后才决定续接或重建，超时不猜音色。
+        const [programmeVoice] = await Promise.all([readProgramme(),
+            resumeSid ? syncAppliedVoice(resumeSid, myAbort.signal, mySeq) : null]);
+        if (stale()) return;
+        const body = {sdp: offer.sdp, type: offer.type, refaudio: programmeVoice || undefined, role: 'stage'};
+        const applyVoice = !!resumeSid && programmeVoice !== (appliedVoice || '');
         if (applyVoice) {
             body.new_session = true;
             console.info('[index] programme voice changed: rebuilding session %s -> %s',
@@ -2025,11 +2078,14 @@ async function negotiate(myPc, mySeq, myAbort) {
         }
         const tabViewerId = stageViewerId();
         if (tabViewerId) body.viewer_id = tabViewerId;
+        console.info('[index] sending offer after %dms', Math.round(performance.now() - t0));
+        deadline('正在等待数字人服务应答', STAGE_OFFER_MS);
         const res = await fetch('/offer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: myAbort.signal });
         if (stale()) return;
         // 服务端异常时可能回 HTML/纯文本，res.json() 抛 SyntaxError 会掩盖真实状态
         let answer = null;
         try { answer = await res.json(); } catch (_) { /* 按下面的 HTTP 状态处理 */ }
+        if (stale()) return;
         // 检查服务端返回的错误码
         if (answer && answer.code && answer.code !== 0) {
             throw new Error(answer.msg || 'Unknown server error');
@@ -2043,7 +2099,7 @@ async function negotiate(myPc, mySeq, myAbort) {
         // 只接受属于本 pc 当前 offer 的 answer，重复/过期的一律丢弃
         if (myPc.signalingState !== 'have-local-offer') {
             console.warn('丢弃过期 answer：signalingState=' + myPc.signalingState);
-            return;
+            throw new Error('本次媒体协商已失效，请重新连接');
         }
         if (answer.sessionid) {
             setSessionId(answer.sessionid);
@@ -2055,14 +2111,21 @@ async function negotiate(myPc, mySeq, myAbort) {
                 showError(`音色未应用：当前节目仍使用「${appliedVoice || '默认'}」`);
             }
             // 回读会话真实 REF_FILE 校准当前音色。
-            syncAppliedVoice(answer.sessionid);
+            syncAppliedVoice(answer.sessionid, myAbort.signal, mySeq);
         }
         viewerInstance = (answer.viewer_instance !== undefined) ? answer.viewer_instance : null;
         if (answer.audio_owner !== undefined) {
             viewerAudioOwner = !!answer.audio_owner;
             applyViewerAudio();
         }
+        console.info('[index] offer answered after %dms', Math.round(performance.now() - t0));
+        deadline('正在应用媒体应答', STAGE_SETUP_MS);
         await myPc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: answer.sdp }));
+        if (stale()) return;
+        _answerAppliedAt = performance.now();
+        setStatusCopy('正在打开数字人画面', pictureWaitCopy());
+        markStageLive();  // 首帧也可能在 setRemoteDescription 完成前先到
+
     } catch (e) {
         // 旧连接失败不要影响当前连接
         if (stale()) return;
@@ -2080,6 +2143,8 @@ async function negotiate(myPc, mySeq, myAbort) {
         _frameGen++;
         failOpening(mediaNetworkHint(netErrText(e)));
     } finally {
+        clearDeadline();
+        myAbort.signal.removeEventListener('abort', clearDeadline);
         // 只清理自己这一代的中止器，别把新连接的覆盖掉
         if (connectAbort === myAbort) connectAbort = null;
     }
@@ -2109,7 +2174,6 @@ async function start() {
     updateStatus('connecting');
     beginOpening();
     setVideoEmpty('正在连接数字人…');
-    watchFirstVideoFrame();
     const config = { sdpSemantics: 'unified-plan' };
     const defaultIceServers = isPrivateLanHost(location.hostname) ? [] : [{ urls: [
         'stun:stun.miwifi.com:3478',
@@ -2119,7 +2183,17 @@ async function start() {
         && Array.isArray(window.KUNYU_ICE_SERVERS))
         ? window.KUNYU_ICE_SERVERS : defaultIceServers;
     if (iceServers.length) config.iceServers = iceServers;
-    const myPc = new RTCPeerConnection(config);
+    let myPc, myChannel;
+    try {
+        myPc = new RTCPeerConnection(config);
+        myChannel = myPc.createDataChannel('chat');
+    } catch (e) {
+        if (myPc) { try { myPc.close(); } catch (_) {} }
+        myAbort.abort(); connectAbort = null;
+        updateStatus(false); setSessionId(null);
+        const message = netErrText(e); showError(message); failOpening(message);
+        return;
+    }
     pc = myPc;
     myPc.addEventListener('track', evt => {
         if (myPc !== pc) return;
@@ -2136,6 +2210,7 @@ async function start() {
             const started = videoEl.play();
             if (started && typeof started.catch === 'function') started.catch(() => {});
             syncBigscreenVideo();
+            watchFirstVideoFrame(myPc, mySeq, videoEl.srcObject);
         } else {
             const audioEl = document.getElementById('audio');
             // A re-offered track must not jump from the operator's set level to 100%.
@@ -2166,6 +2241,7 @@ async function start() {
                 // failed 不会自愈：先摘引用再关，回收 pc 并给出可重来的提示。
                 // （disconnected 可能自动恢复，保持原样不动）
                 if (pc === myPc) pc = null;
+                myAbort.abort();
                 try { myPc.close(); } catch (_) {}
                 _frameGen++;   // 让旧流迟到的首帧回调全部失效
                 failOpening(mediaNetworkHint('连接已断开，点「重新连接」再试一次'));
@@ -2177,7 +2253,6 @@ async function start() {
     });
 
     // ─── DataChannel：连接建立时创建，接收服务端推送的字幕 ───
-    const myChannel = myPc.createDataChannel('chat');
     dc = myChannel;
     dc.addEventListener('open', () => {
         console.log('datachannel open');
@@ -2292,6 +2367,8 @@ function stop() {
     if (dc) { dc.close(); dc = null; }
     if (pc) { pc.close(); pc = null; }
     _frameGen++;   // 旧流的首帧回调全部失效
+    clearFirstFrameWatch(); clearTimeout(_openingHideTimer);
+    _remoteVideoStream = null; _answerAppliedAt = null; _sawRemoteFrame = false;
     drivingState = 'idle';
     clearInterval(_openingTicker); _openingTicker = null;
     const frame = _videoFrame();
