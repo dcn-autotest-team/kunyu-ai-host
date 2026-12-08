@@ -1,6 +1,7 @@
 ###############################################################################
 #  远程 MuseTalk：流式 TTS PCM → 有界分块 → /render MP4 → WebRTC 音视频帧
 ###############################################################################
+from collections import deque
 import io
 import os
 import queue
@@ -187,6 +188,18 @@ AF_RAW_QUEUE = max(8, int(os.getenv("REMOTE_RENDER_RAW_QUEUE", "64")))
 AF_SOURCE_QUEUE = max(4, int(os.getenv("REMOTE_RENDER_SOURCE_QUEUE", "16")))
 
 
+class _PlaybackTurn:
+    """Compressed/PCM work awaiting its turn; never buffer decoded future images."""
+    def __init__(self):
+        self.jobs = deque()
+        self.draining = False
+        self.has_pcm = False
+        self._render_tail = None
+        self._af_fetch_clock = None
+        self._af_fetch_steps = 0
+        self._af_sentence_audio_first = False
+
+
 class _SpeechClock(Event):
     """Pacer-owned origin and starvation offset, carried with every video chunk."""
     def __init__(self):
@@ -248,6 +261,11 @@ class RemoteMuseAvatar(BaseAvatar):
         self._sent_from_tts = False
         self._retired_owners = set()
         self._speech_seq = 0
+        # Dict insertion order is the admission FIFO, including TTS before first PCM.
+        self._turns = {}
+        self._tts_tickets = deque()
+        self._submit_lock = Lock()
+        self._open_inputs = {}
         self._pending_ids = set()
         self._pending_sentences = 0
         self._tts_context = local()
@@ -517,16 +535,107 @@ class RemoteMuseAvatar(BaseAvatar):
         if waiting is not None:
             waiting.set()
 
+    def _reserve_turn_locked(self):
+        self._speech_seq += 1
+        seq = self._speech_seq
+        self._turns[seq] = _PlaybackTurn()
+        self._pending_ids.add(seq)
+        self._pending_sentences = len(self._pending_ids)
+        self.speaking = True
+        return seq
+
+    def _release_turn_locked(self, seq):
+        self._turns.pop(seq, None)
+        self._pending_ids.discard(seq)
+        self._pending_sentences = len(self._pending_ids)
+        self.speaking = bool(self._pending_ids)
+        head = next(iter(self._turns), None)
+        if head is not None:
+            self._kick_turn_locked(head, background=True)
+
+    def _kick_turn_locked(self, seq, background):
+        turn = self._turns[seq]
+        if not turn.jobs or turn.draining or next(iter(self._turns)) != seq:
+            return False
+        turn.draining = True
+        if background:
+            # notify() can run inside the transport lock. Never write media there.
+            Thread(target=self._drain_turn, args=(seq, turn), daemon=True,
+                   name="remote-playback").start()
+            return False
+        return True
+
+    def _drain_turn(self, seq, turn):
+        while True:
+            with self._buf_lock:
+                if self._turns.get(seq) is not turn or not turn.jobs:
+                    turn.draining = False
+                    return
+                run, _ = turn.jobs.popleft()
+            run()
+
+    def _play_when_head(self, seq, generation, run):
+        # Private direct _fetch_one() callers without an admission use its
+        # original synchronous semantics. Production media always has a ticket.
+        if seq is None:
+            if self._current(generation):
+                run()
+            return
+        with self._buf_lock:
+            turn = self._turns.get(seq)
+            if turn is None or not self._current(generation):
+                return
+            turn.jobs.append((run, None))
+            drain = self._kick_turn_locked(seq, background=False)
+        if drain:
+            self._drain_turn(seq, turn)
+
+    def _push_speech_audio(self, pcm, event):
+        accepted = self.output.push_audio_frame(pcm, event)
+        # Before the first video, RTMPOutput buffers raw PCM (no events).
+        # A later line may supply the first video that drains it. Do not wait
+        # for an impossible callback or fabricate a caption; the sink's FIFO
+        # already owns every sample of this line. All other sinks use notify.
+        if (accepted is not False and event and event.get("status") == "end"
+                and getattr(self.opt, "transport", None) == "rtmp"
+                and getattr(self.output, "_streamer", True) is None):
+            seq = event.get("_remote_speech_id")
+            with self._buf_lock:
+                if seq is not None and seq == next(iter(self._turns), None):
+                    self._release_turn_locked(seq)
+        return accepted
+
+    def _admit_cached_clip(self, generation, reserved_id, enqueue, close):
+        with self._buf_lock:
+            if self._current(generation) and (reserved_id is None or reserved_id in self._turns):
+                seq = reserved_id if reserved_id is not None else self._reserve_turn_locked()
+                self._turns[seq].jobs.append((lambda: enqueue(seq), close))
+                self._kick_turn_locked(seq, background=True)
+                return True
+        # The explicit interrupt won during preload: do not resurrect it as live TTS.
+        close()
+        return True
+
     def _set_tts_generation(self, generation):
         self._tts_context.generation = generation
+        with self._buf_lock:
+            self._tts_context.ticket = (self._tts_tickets.popleft()
+                                        if generation == self._active_generation and self._tts_tickets
+                                        else None)
 
     def _finish_tts_generation(self, generation, token):
         # 兜底 TTS 异常退出时只收尾属于该次合成的句子。
         with self._buf_lock:
             if self._prepared_start and self._prepared_start[0] == token:
                 self._discard_prepared_start()
-            needs_end = (generation == self._active_generation and self._sent_open
-                         and self._sent_from_tts and self._sent_owner == token)
+            needs_end = (generation == self._active_generation and
+                         ((self._sent_open and self._sent_from_tts and self._sent_owner == token)
+                          or token in self._open_inputs))
+            ticket = getattr(self._tts_context, "ticket", None)
+            turn = self._turns.get(ticket)
+            if generation == self._active_generation and turn is not None and not turn.has_pcm:
+                # TTS returned (or failed) without ever producing a frame.
+                self._release_turn_locked(ticket)
         if needs_end:
             self.put_audio_frame(np.zeros(self.chunk, dtype=np.float32),
                                  {"status": "end", "_remote_tts_generation": generation,
@@ -544,24 +653,47 @@ class RemoteMuseAvatar(BaseAvatar):
         With HOST_FIXED_CACHE unset this is exactly BaseAvatar.put_msg_txt.
         Any lookup/load/decode problem falls through to the live TTS path.
         """
-        player = getattr(self, "_fixed_cache", None)
-        if player is None:
-            super().put_msg_txt(msg, datainfo)
+        if not msg:
             return
         datainfo = dict(datainfo or {})
         kind = datainfo.get("kind")
-        if kind in player.kinds:
-            try:
-                if player.maybe_play(self, msg, datainfo):
-                    logger.info("[RemoteM150] cache hit kind=%s chars=%d",
+        player = self._fixed_cache
+        with self._buf_lock:
+            generation = self._active_generation
+            if not self._current(generation):
+                return
+            seq = self._reserve_turn_locked()
+        datainfo["_remote_fifo_ticket"] = seq
+        try:
+            if player is not None and kind in player.kinds:
+                try:
+                    if player.maybe_play(self, msg, datainfo):
+                        logger.info("[RemoteM150] cache hit kind=%s chars=%d",
+                                    kind, len(msg or ""))
+                        return
+                except Exception:
+                    logger.exception("[RemoteM150] fixed cache play failed; live TTS")
+                if FIXED_CACHE_LOG:
+                    logger.info("[RemoteM150] cache miss kind=%s chars=%d -> live TTS",
                                 kind, len(msg or ""))
-                    return
-            except Exception:
-                logger.exception("[RemoteM150] fixed cache play failed; live TTS")
-            if FIXED_CACHE_LOG:
-                logger.info("[RemoteM150] cache miss kind=%s chars=%d -> live TTS",
-                            kind, len(msg or ""))
-        super().put_msg_txt(msg, datainfo)
+            # Pair queue submission with BaseTTS's existing per-worker generation
+            # hooks, including a request that fails before its first PCM callback.
+            with self._submit_lock:
+                with self._buf_lock:
+                    if seq not in self._turns or not self._current(generation):
+                        return
+                    if not hasattr(self, "tts"):
+                        self._release_turn_locked(seq)
+                        return
+                    self._tts_tickets.append(seq)
+                super().put_msg_txt(msg, datainfo)
+        except BaseException:
+            with self._buf_lock:
+                if seq in self._tts_tickets:
+                    self._tts_tickets.remove(seq)
+                if seq in self._turns:
+                    self._release_turn_locked(seq)
+            raise
 
     def prewarm_fixed_line(self, text, kind):
         """Optional background cache build; never blocks or breaks the line.
@@ -609,6 +741,7 @@ class RemoteMuseAvatar(BaseAvatar):
         tts_generation = meta.pop("_remote_tts_generation", None)
         audio_generation = meta.pop("_remote_generation", None)
         source_token = meta.pop("_remote_source_token", None)
+        ticket = meta.pop("_remote_fifo_ticket", None)
         status = meta.get("status")
         owner = source_token if source_token is not None else get_ident()
         thread_generation = getattr(self._tts_context, "generation", None)
@@ -624,9 +757,25 @@ class RemoteMuseAvatar(BaseAvatar):
                     return
                 if self._sent_generation != self._active_generation and status != "start":
                     return
-                if status != "start" and (owner in self._retired_owners or
-                                            (self._sent_open and self._sent_owner != owner)):
+                if ticket is not None and ticket not in self._turns:
                     return
+                if owner in self._retired_owners and status != "start":
+                    return
+                # Independent upload/TTS sources may overlap in wall time. Keep
+                # each assembler until its own end instead of sealing someone else's.
+                if self._sent_open and self._sent_owner != owner:
+                    if status != "start" and owner not in self._open_inputs:
+                        return
+                    self._open_inputs[self._sent_owner] = (
+                        self._sent_buf, self._sent_samples, self._sent_buf_offset,
+                        self._sent_meta, self._sent_first, self._sent_from_tts, self._short_tail)
+                    self._sent_open = False
+                saved = self._open_inputs.pop(owner, None)
+                if saved is not None:
+                    (self._sent_buf, self._sent_samples, self._sent_buf_offset, self._sent_meta,
+                     self._sent_first, self._sent_from_tts, self._short_tail) = saved
+                    self._sent_open = True
+                    self._sent_owner = owner
                 pieces = []
                 if status == "start" and self._sent_open:
                     # 新句覆盖旧句前先封口，且旧来源的后续非 start 帧不混入新句。
@@ -640,28 +789,21 @@ class RemoteMuseAvatar(BaseAvatar):
                 if status == "start" or not self._sent_open:
                     if status == "start":
                         self._retired_owners.discard(owner)
-                        self._af_trace_id = meta.get("_trace_id")
-                        self._af_turn_id = meta.get("_turn_id")
-                        self._af_video_marked = False
-                        self._af_video_started = False
-                        self._af_resync_drops = 0
                     if status != "start" and self._sent_generation != self._active_generation:
                         return
                     self._sent_generation = self._active_generation
                     self._sent_buf = []
                     self._sent_samples = 0
                     self._sent_buf_offset = 0
-                    self._speech_seq += 1
+                    seq = ticket if ticket is not None else self._reserve_turn_locked()
+                    self._turns[seq].has_pcm = True
                     self._sent_meta = {k: v for k, v in meta.items() if k != "status"}
-                    self._sent_meta["_remote_speech_id"] = self._speech_seq
+                    self._sent_meta["_remote_speech_id"] = seq
                     self._sent_open = True
                     self._sent_first = True
                     self._sent_owner = owner
                     self._short_tail = False
                     self._sent_from_tts = from_tts
-                    self._pending_ids.add(self._speech_seq)
-                    self._pending_sentences = len(self._pending_ids)
-                    self.speaking = True
                 self._sent_buf.append(np.asarray(audio_chunk, dtype=np.float32).copy())
                 self._sent_samples += np.asarray(audio_chunk).size
                 generation = self._sent_generation
@@ -744,14 +886,19 @@ class RemoteMuseAvatar(BaseAvatar):
         if eventpoint and eventpoint.get("status") in ("start", "end"):
             with self._buf_lock:
                 speech_id = eventpoint.get("_remote_speech_id")
-                if eventpoint["status"] == "start":
-                    self._caption_meta = dict(eventpoint)
-                else:
-                    self._pending_ids.discard(speech_id)
-                    self._pending_sentences = len(self._pending_ids)
-                    self.speaking = bool(self._pending_ids)
-                    if self._caption_meta and self._caption_meta.get("_remote_speech_id") == speech_id:
+                if speech_id is not None:
+                    if speech_id != next(iter(self._turns), None):
+                        return  # cancelled, duplicate, or not the consuming owner
+                    if eventpoint["status"] == "start":
+                        if self._caption_meta is not None:
+                            return
+                        self._caption_meta = dict(eventpoint)
+                    else:
+                        turn = self._turns[speech_id]
+                        if turn._af_fetch_clock is not None:
+                            turn._af_fetch_clock.retire_at = time.perf_counter()
                         self._caption_meta = None
+                        self._release_turn_locked(speech_id)
         super().notify(eventpoint)
 
     def render(self, quit_event):
@@ -794,7 +941,7 @@ class RemoteMuseAvatar(BaseAvatar):
                     with self._playback_lock:
                         if not self._current(generation):
                             break
-                        accepted = self.output.push_audio_frame(payload, eventpoint)
+                        accepted = self._push_speech_audio(payload, eventpoint)
                         if accepted is not False:
                             self.record_audio_data(payload)
                             break
@@ -863,7 +1010,7 @@ class RemoteMuseAvatar(BaseAvatar):
                     with self._playback_lock:
                         if not self._current(generation):
                             break
-                        accepted = self.output.push_audio_frame(payload, eventpoint)
+                        accepted = self._push_speech_audio(payload, eventpoint)
                         if accepted is not False:
                             self.record_audio_data(payload)
                             break
@@ -999,6 +1146,10 @@ class RemoteMuseAvatar(BaseAvatar):
                 # 新句从新的 t0 重新计时，上一句的欠载偏移不带入。
                 self._af_anchor_shift = 0.0
                 self._af_starve_started_at = None
+                self._af_trace_id = meta.get("_trace_id")
+                self._af_turn_id = meta.get("_turn_id")
+                self._af_video_marked = self._af_video_started = False
+                self._af_resync_drops = 0
                 # 首片已经 render 完成（或音频兜底）才会走到这里；decode lead
                 # 覆盖 MP4 解码/首帧入队。音频首帧不早于 t0，视频首帧也在 t0。
                 reserve = startup_reserve_sec(
@@ -1026,6 +1177,11 @@ class RemoteMuseAvatar(BaseAvatar):
                 self._af_pushed_steps = start_step
                 self._af_open = True
             steps = int(-(-samples.size // self.chunk))
+            # Mirror paired playback: one 20 ms source packet cannot carry
+            # both events. Its separate silent end must reach the consuming track.
+            single = is_start and is_end and steps == 1
+            if single:
+                steps += 1
             stale = False
             for step in range(steps):
                 target = (self._af_t0 + self._af_anchor_shift
@@ -1058,7 +1214,7 @@ class RemoteMuseAvatar(BaseAvatar):
                     with self._playback_lock:
                         if not self._current(generation):
                             break
-                        if self.output.push_audio_frame(pcm, ep) is not False:
+                        if self._push_speech_audio(pcm, ep) is not False:
                             self.record_audio_data(pcm)
                             self._af_pushed_steps = start_step + step + 1
                             break
@@ -1365,6 +1521,9 @@ class RemoteMuseAvatar(BaseAvatar):
         meta = {k: v for k, v in meta.items()
                 if k not in ("_remote_m150_start", "_remote_sample_offset",
                              "_remote_prebuffer_samples")}
+        seq = meta.get("_remote_speech_id")
+        with self._buf_lock:
+            state = self._turns.get(seq, self)
         # Material frame for this chunk's first frame.  The chunk's samples are
         # a contiguous slice [sample_offset, sample_offset+N) of the sentence,
         # so this is the audio-derived cursor; it equals the number of frames
@@ -1379,15 +1538,15 @@ class RemoteMuseAvatar(BaseAvatar):
             # env var cannot turn every chunk into a 400 -> audio-only.
             context_samples = min((self._context_cfg_samples // unit) * unit,
                                   4000 * self.sample_rate // 1000)
-            prev = None if is_start else self._render_tail
+            prev = None if is_start else state._render_tail
             if prev is not None and prev.size:
                 usable = (min(prev.size, context_samples) // unit) * unit
                 if usable:
                     context_prefix = prev[-usable:].copy()
             base = prev if prev is not None else np.zeros(0, dtype=np.float32)
-            self._render_tail = np.concatenate([base, samples])[-context_samples:].copy()
-        elif getattr(self, "_render_tail", None) is not None:
-            self._render_tail = None
+            state._render_tail = np.concatenate([base, samples])[-context_samples:].copy()
+        elif getattr(state, "_render_tail", None) is not None:
+            state._render_tail = None
         # Decide per sentence: audio-first only if the first cut fits the
         # safety cap (sentence-rendering TTS sends whole long lines -> old path).
         audio_first_chunk = False
@@ -1399,26 +1558,26 @@ class RemoteMuseAvatar(BaseAvatar):
                      if AUDIO_FIRST_MAX_CHUNK > 0 else 0)
             if is_start:
                 af_ok = (not limit or samples.size <= limit)
-                self._af_fetch_clock = _SpeechClock() if af_ok else None
-                self._af_sentence_audio_first = af_ok
-                self._af_fetch_steps = 0
+                state._af_fetch_clock = _SpeechClock() if af_ok else None
+                state._af_sentence_audio_first = af_ok
+                state._af_fetch_steps = 0
             else:
-                af_ok = self._af_sentence_audio_first
+                af_ok = state._af_sentence_audio_first
             if af_ok:
-                start_clock = self._af_fetch_clock
+                start_clock = state._af_fetch_clock
                 steps = int(-(-samples.size // self.chunk))
-                af_start_step = self._af_fetch_steps
-                self._af_fetch_steps += steps
+                af_start_step = state._af_fetch_steps
+                state._af_fetch_steps += steps
                 item = (samples, meta, generation, is_start, is_end, af_start_step)
                 if is_start:
                     # 首片必须先有画面（或明确降级为纯音频）才让 pacer
                     # 开时钟；否则短回答会出现音频先跑、嘴型追 0.5–1.8s。
                     pending_start_audio = item
                 else:
-                    self._af_audio_queue.put(item + (start_clock,))
+                    self._play_when_head(seq, generation, lambda item=item: self._af_audio_queue.put(item + (start_clock,)))
                 audio_first_chunk = True
                 if is_end:
-                    self._af_sentence_audio_first = False
+                    state._af_sentence_audio_first = False
         result = claim_result
         prefetched = result is not None
         if result is None and claim_wait is not None:
@@ -1483,6 +1642,16 @@ class RemoteMuseAvatar(BaseAvatar):
                     (context_prefix.size * 1000 // self.sample_rate)
                     if context_prefix is not None and context_prefix.size else 0,
                     prefetched)
+        # Keep rendering/prefetching other lines. Only the current consumed
+        # owner may hand PCM/MP4 to either of the two playback writers.
+        self._play_when_head(seq, generation, lambda: self._deliver_rendered(
+            samples, meta, generation, is_start, is_end, result, audio_first_chunk,
+            pending_start_audio, af_start_step, start_clock))
+
+    def _deliver_rendered(self, samples, meta, generation, is_start, is_end, result,
+                          audio_first_chunk, pending_start_audio, af_start_step, start_clock):
+        if not self._current(generation):
+            return
         mp4 = result.get("mp4")
         if audio_first_chunk:
             # 首片音频在 render 返回后才交给 pacer；video 线程等 pacer 开
@@ -1601,7 +1770,7 @@ class RemoteMuseAvatar(BaseAvatar):
         return True
 
     def flush_talk(self):
-        with self._playback_lock:
+        with self._submit_lock, self._playback_lock:
             with self._buf_lock:
                 self._active_generation += 1
                 self._discard_prepared_start()
@@ -1614,11 +1783,18 @@ class RemoteMuseAvatar(BaseAvatar):
                 self._sent_open = False
                 self._sent_owner = None
                 self._retired_owners.clear()
+                self._open_inputs.clear()
+                self._tts_tickets.clear()
+                pending_close = [close for turn in self._turns.values()
+                                 for _, close in turn.jobs if close is not None]
+                self._turns.clear()
                 self._pending_ids.clear()
                 self._pending_sentences = 0
                 self.speaking = False
             # 空闲动作是用户选择的状态，应跨句子保留；BaseAvatar.flush_talk
             # 会把它清成 0（那是为了中断一次性动作音频），这里恢复选择。
+            for close in pending_close:
+                close()
             idle_state = self.custom_audiotype
             super().flush_talk()
             if idle_state > 1 and idle_state in self.custom_img_cycle:
@@ -1652,7 +1828,7 @@ class RemoteMuseAvatar(BaseAvatar):
             # start 可能已通过 data channel；按原事件发送一个兼容旧页面的取消终态。
             if self._caption_meta and self._caption_meta.get("text"):
                 event = dict(self._caption_meta, status="end", cancelled=True)
-                self.notify(event)
+                super().notify(event)
             self._caption_meta = None
 
     def inference_batch(self, index, audiofeat_batch):
