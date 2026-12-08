@@ -61,6 +61,8 @@ _GATE_MARKERS = ("host-baseline", "e2e", "bench", "AVSYNC", "CONSOLE-")
 SHORT_UTTERANCE_SEC = 1.5
 HOST_EARLY_REPLY_SEC = 2.0
 NOTIFY_GAP_ALERT_SEC = 0.5
+# end→start 间隔超过这个值的，视为两条独立播报/两个会话，不算“段间停顿”。
+GAP_CEILING_SEC = 10.0
 MIN_FPS_ALERT = 24.0
 RESYNC_DROPS_ALERT = 30
 
@@ -97,14 +99,20 @@ class WindowStats:
         return n
 
     def speech_gaps(self) -> list[float]:
-        """同一段播报里 end→下一个 start 的停顿（秒）。"""
+        """同一段播报里 end→下一个 start 的停顿（秒）。
+
+        只统计 <= GAP_CEILING_SEC 的间隔：更大的间隔是两条独立播报/两个会话
+        （例如聊天问答之间、会议间隙），不是“一句话被切成段”。
+        """
         gaps = []
         ends = sorted(self.notify_end)
         starts = sorted(self.notify_start)
         for ts, _sid in ends:
             for nxt, _nsid in starts:
                 if nxt > ts:
-                    gaps.append((nxt - ts).total_seconds())
+                    gap = (nxt - ts).total_seconds()
+                    if gap <= GAP_CEILING_SEC:
+                        gaps.append(gap)
                     break
         return gaps
 

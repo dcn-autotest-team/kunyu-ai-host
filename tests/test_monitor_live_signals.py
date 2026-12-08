@@ -105,6 +105,19 @@ class MonitorSignalsTest(unittest.TestCase):
         self.assertIn("掉帧", joined)
         self.assertIn("追帧丢帧", joined)
 
+    def test_long_gap_between_speeches_is_not_a_stutter(self):
+        base = datetime(2026, 12, 8, 17, 0, 0)
+        with tempfile.TemporaryDirectory() as td:
+            self._write(td, [
+                log_line(base, "notify:{'status': 'end', '_remote_speech_id': 1}"),
+                log_line(base + timedelta(seconds=60),
+                          "notify:{'status': 'start', '_remote_speech_id': 2}"),
+            ], mtime=base + timedelta(minutes=5))
+            stats = monitor.collect(base, base + timedelta(minutes=5), Path(td),
+                                    timedelta(0))
+        self.assertEqual(stats.speech_gaps(), [])
+        self.assertEqual(stats.alerts(), [])
+
     def test_tts_request_interval(self):
         base = datetime(2026, 12, 8, 17, 0, 0)
         with tempfile.TemporaryDirectory() as td:
