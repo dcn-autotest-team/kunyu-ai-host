@@ -669,18 +669,27 @@
         const viewer = window.__kunyuViewerAudio || null;
         // 多观众模型：节目级静音之外，非 audio_owner 的副屏也要本地静音；
         // index.html 的“开启声音”按钮可以覆盖副屏静音（viewerAudioOverride）。
+        // 本页自己的静音（viewer.localMuted）也必须在里面，否则编导台每推一次
+        // 状态就会把用户刚点的静音重新打开。
         const ownerMuted = !!(viewer && viewer.owner === false && !viewer.override);
-        const muted = stateMuted || ownerMuted;
+        const localMuted = !!(viewer && viewer.localMuted);
+        const muted = stateMuted || localMuted || ownerMuted;
         st.serverAudioMuted = stateMuted;
         st.audioMuted = muted;
         const el = document.getElementById('audio');
         if (el) {
             try { el.muted = muted; } catch (e) { /* ignore */ }
         }
+        // 让 <video> 原生控制条的扬声器图标跟随真实声音状态。
+        if (typeof window.applyViewerAudio === 'function') {
+            try { window.applyViewerAudio(); } catch (e) { /* ignore */ }
+        }
         const hint = document.getElementById('audioHint');
         if (hint) {
             hint.textContent = muted
-                ? '现场输出已静音；恢复后点「开启声音」或由编导台恢复。'
+                ? (stateMuted
+                    ? '现场输出已静音；恢复后点「开启声音」或由编导台恢复。'
+                    : '本页已静音；点「开启声音」或浏览器控制条恢复。')
                 : '声音已开启';
         }
         return {muted: muted};
@@ -1502,8 +1511,11 @@
         installCaptionHook();
         ensureOverlays();
         if (st.monitorActive && !st.audioTap && !st.audioTapAttempted) ensureAudioTap();
-        // 新的媒体轨道会把 audio.muted 重置为 false；以 state 为准重新落一次。
-        if (st.state && st.state.audio && typeof st.state.audio.muted !== 'undefined') {
+        // 新的媒体轨道会把 audio.muted 重置为 false；统一用页面的
+        // applyViewerAudio 落一次（节目静音、副屏静音、本页静音都算在内）。
+        if (typeof window.applyViewerAudio === 'function') {
+            try { window.applyViewerAudio(); } catch (e) { /* ignore */ }
+        } else if (st.state && st.state.audio && typeof st.state.audio.muted !== 'undefined') {
             const el = document.getElementById('audio');
             if (el && el.muted !== !!st.state.audio.muted) el.muted = !!st.state.audio.muted;
         }
