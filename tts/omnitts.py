@@ -82,6 +82,22 @@ except (TypeError, ValueError):
 # 文本上限（字符）：超过则不做整句缓冲（内存/首声等待都不可控），退回流式。
 MAX_INPUT_CHARS = max(1, int(os.getenv("OMNI_TTS_MAX_CHARS", "400") or 400))
 
+# ── 单句失控生成保护 ─────────────────────────────────────────────
+# Qwen3-TTS 偶发退化：一句十几字的文本会连续生成数分钟音频。2026-12-08 现场
+# 实测「也有人说他生在四川江油。」(12 字) 返回 321.2s 音频（26.8s/字），
+# 正常句子 p99 只有 1.28s/字，听感就是持续杂音。这里按文本长度给一个宽松
+# 上限，超过就截断并结束本句。只截断，不置 _omni_failed（否则会触发 60s
+# 冷却 / 换音色兜底，导致整句重播或后续静音）。
+RUNAWAY_FACTOR = float(os.getenv("OMNI_TTS_RUNAWAY_FACTOR", "3") or 3)
+RUNAWAY_FLOOR_SEC = float(os.getenv("OMNI_TTS_RUNAWAY_FLOOR_SEC", "18") or 18)
+RUNAWAY_HARD_SEC = float(os.getenv("OMNI_TTS_RUNAWAY_HARD_SEC", "120") or 120)
+
+
+def max_utterance_sec(text: str) -> float:
+    """一句文本允许的最长音频时长（秒）。"""
+    expected = 0.4 * max(1, len(text or "")) + 1.5
+    return min(RUNAWAY_HARD_SEC, max(RUNAWAY_FLOOR_SEC, RUNAWAY_FACTOR * expected))
+
 # 探测缓存：server_url -> 服务端已注册的音色列表。
 # 一个进程只探一次，避免每个新会话都打远端（抖动时会把超时累加到连接时间上）。
 _PROBE_CACHE: dict[str, list] = {}
@@ -616,6 +632,10 @@ class OmniTTS(BaseTTS):
         deadline = t0 + BUFFER_MAX_WAIT if BUFFER_MAX_WAIT > 0 else float("inf")
         prefill_sec = 0.0  # 首帧前已缓冲的音频时长（缓冲代价的可观测值）
         interrupted = False
+        runaway = False
+        limit_sec = max_utterance_sec(text)
+        limit_samples = int(limit_sec * self.sample_rate)
+        total_samples = 0
         prerender = getattr(self.parent, "prerender_tts_start", None)
 
         def flush_buffer(reason: str):
@@ -647,6 +667,15 @@ class OmniTTS(BaseTTS):
             for block in self._iter_pcm16k(audio_stream):
                 if self.state != State.RUNNING:
                     interrupted = True
+                    break
+                total_samples += int(block.shape[0])
+                if total_samples > limit_samples:
+                    runaway = True
+                    logger.error(
+                        "OmniTTS runaway guard: %d chars produced >%.1fs audio "
+                        "(limit %.1fs); truncating sentence",
+                        len(text), total_samples / self.sample_rate, limit_sec,
+                    )
                     break
                 if buf is not None:
                     buf.append(block)
@@ -714,4 +743,4 @@ class OmniTTS(BaseTTS):
             else:
                 flush_buffer("end")
         writer.finish()
-        log_done()
+        log_done(" (runaway truncated)" if runaway else "")
