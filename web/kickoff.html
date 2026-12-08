@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>启动会彩排台 · 鲲语</title>
+  <link rel="stylesheet" href="./assets/kickoff.css">
+  <script defer src="./assets/js/kickoff-core.js"></script>
+  <script defer src="./assets/js/kickoff-app.js"></script>
+</head>
+<body>
+<a class="skip" href="#desk">跳到导播台</a>
+<header class="mast"><div class="mast-in">
+  <div class="brand"><svg viewBox="0 0 36 36" class="brandmark" aria-hidden="true"><rect width="36" height="36" rx="10" fill="currentColor"/><g fill="none" stroke="#f6faec" stroke-width="2.1" stroke-linecap="round"><path d="M6.5 19c4-8 8 8 13 0s7-7 10-2M9 23c4-5 8 5 12 0s6-5 7-4"/></g></svg><b>鲲语</b><span class="mast-divider"></span><span>数字人主持工作台</span></div>
+  <div class="local"><i aria-hidden="true"></i> 彩排模式</div>
+</div></header>
+<main class="wrap" id="desk" tabindex="-1">
+  <header class="hero"><div><p class="eyebrow"><span class="line"></span> EVENT CONTROL ROOM</p><h1>年度启动会<span>彩排台</span></h1><p class="subtitle">神州数码 · 正式主持 / 单次受控问答</p></div>
+    <div class="hero-right"><span class="safety-title">隔离彩排</span><p>不会控制正式会场，也不会外发声音。</p></div>
+  </header>
+  <noscript><p class="noscript">当前浏览器未启用 JavaScript，无法操作彩排台。</p></noscript>
+  <div class="desk-grid">
+    <aside class="rundown card" aria-labelledby="rundown-title">
+      <div class="section-head"><div><p class="eyebrow">RUNDOWN</p><h2 id="rundown-title">节目单</h2></div><span id="total-duration" class="duration" aria-label="计划总时长">待加载</span></div>
+      <p class="rundown-hint">时间从开场起算。点选只预览，不上屏。</p>
+      <ol id="cue-list" aria-label="按顺序排列的节目环节"></ol>
+    </aside>
+    <div class="workspace">
+      <section class="console card" aria-labelledby="console-title">
+        <div class="section-head"><div><p class="eyebrow">SWITCHER</p><h2 id="console-title">导播台</h2></div><span class="tag">手动切换</span></div>
+        <div class="monitors">
+          <section class="monitor preview" aria-labelledby="preview-title">
+            <div class="monitor-head"><span class="marker" aria-hidden="true"></span><h3 id="preview-title">待播预览</h3><span lang="en">PREVIEW</span></div>
+            <div id="preview-panel" class="screen-body"><p>选一个环节，先核对台本。</p></div>
+          </section>
+          <section class="monitor program" aria-labelledby="program-title">
+            <div class="monitor-head"><span class="marker" aria-hidden="true"></span><h3 id="program-title">上屏模拟</h3><span lang="en">PROGRAM</span></div>
+            <div id="program-panel" class="screen-body"><p>尚无上屏内容。</p></div>
+          </section>
+        </div>
+        <div class="actions"><button id="take-button" disabled type="button" class="take">确认上屏（模拟）</button><button id="takeover-button" disabled type="button" class="takeover">停止模拟 · 真人接管</button></div>
+        <div id="notice" class="notice" role="status" aria-live="polite" aria-atomic="true">选择节目后，确认无误再模拟上屏。</div>
+      </section>
+      <section class="script card" aria-labelledby="script-title">
+        <div class="section-head"><div><p class="eyebrow">CUE SHEET</p><h2 id="script-title">编辑待播环节</h2></div><span class="tag">彩排台本</span></div>
+        <p class="hint">修改只保留在当前页面，刷新会丢失。时长设为 0 分钟可跳过该环节。</p>
+        <form id="edit-form">
+          <div class="form-row"><label for="edit-title">环节名称<input id="edit-title" disabled name="title" type="text" required></label><label for="edit-minutes">时长（分钟）<input id="edit-minutes" disabled name="minutes" type="number" required min="0" step="1" inputmode="numeric"></label><label for="edit-owner">负责人<input id="edit-owner" disabled name="owner" type="text"></label></div>
+          <label for="edit-content">主持词 / 环节内容<textarea id="edit-content" disabled name="content" rows="3"></textarea></label><label for="edit-backup">备用串词<textarea id="edit-backup" disabled name="backup" rows="2"></textarea></label>
+          <button class="plain" type="submit" disabled>保存环节修改</button>
+        </form>
+      </section>
+      <section id="qa-panel" class="qa card" aria-labelledby="qa-title">
+        <div class="section-head"><div><p class="eyebrow">MODERATED Q&amp;A</p><h2 id="qa-title">受控问答</h2></div><span class="tag">一个问答窗口</span></div>
+        <div class="prompt"><span>主问题</span><p>启动会结束后，各团队第一件需要确认的事是什么？</p></div>
+        <div class="prompt backup"><span>备题</span><p>会后从哪里能查看正式安排和行动清单？</p></div>
+        <p class="hint">由导播在线下从这两题中选一题。草稿只供导播核对，审核后可模拟发布一次。</p>
+        <label for="qa-answer">回答草稿<textarea id="qa-answer" disabled rows="3" placeholder="写下准备审核的回答"></textarea></label>
+        <div class="qa-buttons"><button id="qa-draft" disabled class="plain" type="button">保存草稿</button><button id="qa-approve" disabled class="plain" type="button">审核通过</button><button id="qa-release" disabled class="take" type="button">发布已审核回答（模拟）</button></div>
+      </section>
+      <section class="log card" aria-labelledby="log-title"><div class="section-head"><div><p class="eyebrow">SESSION LOG</p><h2 id="log-title">彩排记录</h2></div><button class="quiet" id="reset-button" type="button">重置彩排</button></div>
+        <ol id="event-log" aria-label="本场彩排操作记录"></ol>
+      </section>
+    </div>
+  </div>
+</main>
+<footer><span>鲲语</span> / 数字人主持工作台</footer>
+</body>
+</html>
