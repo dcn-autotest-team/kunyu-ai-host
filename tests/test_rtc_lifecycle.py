@@ -436,6 +436,65 @@ class RTCLifecycleTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.rtc.pcs_by_session[sid]), 2)
         self.assertEqual(len(self.rtc._programs), 1)
 
+
+    @patch("aioice.ice.get_host_addresses", new=lambda **kwargs: ["127.0.0.1"])
+    async def test_cancelled_offer_preserves_other_viewers_first_sender_frame(self):
+        # Two viewers join one program. A drops during SDP; B already got a valid
+        # answer. B's negotiated outgoing track must still provide its first frame.
+        import numpy as np
+
+        class FrameAvatar(RelayAvatar):
+            def __init__(self):
+                super().__init__()
+                self.output = SimpleNamespace(_player=None)
+
+            def render(self, quit_event):
+                pixels = np.full((48, 64, 3), 80, dtype=np.uint8)
+                while not quit_event.is_set():
+                    self.output._player.push_video(pixels)
+                    quit_event.wait(0.04)
+
+        self.sessions.init_builder(lambda sid, params: FrameAvatar())
+        other_offer = RTCSessionDescription(sdp=await self._make_whep_offer(), type="offer")
+        viewer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+        self.addAsyncCleanup(viewer.close)
+        viewer.addTransceiver("audio", direction="recvonly")
+        viewer.addTransceiver("video", direction="recvonly")
+        await viewer.setLocalDescription(await viewer.createOffer())
+        entered = asyncio.Event()
+        original = RTCPeerConnection.setRemoteDescription
+
+        async def hold_one(pc, desc):
+            if self.rtc._viewer_ids.get(pc) == "leaving":
+                entered.set()
+                await asyncio.Event().wait()
+            return await original(pc, desc)
+
+        with patch.object(RTCPeerConnection, "setRemoteDescription", hold_one):
+            leaving = asyncio.create_task(self.rtc._negotiate(
+                {"viewer_id": "leaving"}, other_offer, browser=True))
+            try:
+                await asyncio.wait_for(entered.wait(), 5)
+                response = await self.http.post("/offer", json={
+                    "viewer_id": "staying", "sdp": viewer.localDescription.sdp, "type": "offer"})
+                self.assertEqual(response.status, 200, await response.text())
+                answer = await response.json()
+            finally:
+                leaving.cancel()
+                await asyncio.gather(leaving, return_exceptions=True)
+
+        sid = answer["sessionid"]
+        self.assertEqual({self.rtc._viewer_ids[p] for p in self.rtc.pcs_by_session.get(sid, ())},
+                         {"staying"})
+        # Observe B's actual MediaRelay sender subscription (not browser decode).
+        # No live venue, UDP transport, timeout-based reconnection, or mocked relay:
+        # FrameAvatar feeds synthetic pixels through the normal HumanPlayer queue.
+        peer, = self.rtc.pcs_by_session[sid]
+        track = next(s.track for s in peer.getSenders() if s.track and s.track.kind == "video")
+        frame = await asyncio.wait_for(track.recv(), 5)
+        track.stop()
+        self.assertEqual((frame.width, frame.height), (64, 48))
+
     async def test_resume_reuses_program_without_rebuild(self):
         """刷新/切页: 带 resume 的 offer 复用同一会话，旧连接让位，不重建 avatar。"""
         builds = []
