@@ -2342,6 +2342,9 @@ function subtitlePlain(text) {
 
 function publicCaptionSpeaker(speaker) { return speaker === '你' ? '会场发言人' : speaker || '鲲语'; }
 
+// 显式节目输出与日常监看是不同入口；不能把普通远程观众页变成锁屏。
+const programOutputRequested = new URLSearchParams(location.search).get('program_output') === '1';
+
 function cueKey(data) {
     // _remote_speech_id 是服务端为每段真实播放分配的 ID（0 也有效）。
     // trace_id/turn_id 可由多段共享，绝不将其误用为分段身份。
@@ -2899,6 +2902,8 @@ function startStageSidebarPolling() {
 function displaySubtitle(data) {
     if (!data || typeof data !== 'object') return;
     const key = cueKey(data), status = data.status;
+    if (!status && (data.queued === true || data.generated === true
+        || ['queued','generated','preparing'].includes(data.type))) return;
     if (key !== null && _retiredCueIds.has(key)) return;
     const fromUser = data.from === 'user' || data.source === 'user' || data.speaker === 'user';
     const speaker = captionSpeakerName(data);
@@ -2935,6 +2940,18 @@ function displaySubtitle(data) {
     } else if (fromUser && (!status || status === 'final' || status === 'end')) {
         if (!text) return;
         showSubtitleCue(text, speaker, true);
+        recordCaption(text, speaker);
+        holdSubtitle(4000);
+    } else if (!status && key === null && typeof data.speaker === 'string' && data.speaker.trim()
+        && !data.type && !data.kind && !data._display_text && !data._display_full && !data._display_partial) {
+        // 老协议的整句定稿没有 start/end，但有明确署名。保留历史/未读/分组；
+        // 普通监看保留旧的整句显示，显式节目输出不把它当作实时播报证明。
+        if (!text) return;
+        if (programOutputRequested) {
+            recordCaption(text, speaker);
+            return;
+        }
+        showSubtitleCue(text, speaker);
         recordCaption(text, speaker);
         holdSubtitle(4000);
     } else {
@@ -3767,7 +3784,8 @@ let _bigscreenTimer = null;
 
 // 由 show-agent 实际应用控制状态后才获得 data-show-caption-mode；加载脚本并非已经接管。
 function syncDirectedProjection() {
-    const on = !!(window.__kunyuShowControl && document.body.hasAttribute('data-show-caption-mode')
+    const on = !!(programOutputRequested && document.fullscreenElement
+        && window.__kunyuShowControl && document.body.hasAttribute('data-show-caption-mode')
         && document.body.classList.contains('bigscreen-on'));
     document.body.classList.toggle('directed-projection', on);
     for (const node of document.querySelectorAll('body > .site-header, body > main.page')) node.inert = on;
@@ -3884,6 +3902,7 @@ function exitBigScreen() {
 }
 
 document.addEventListener('fullscreenchange', () => {
+    syncDirectedProjection();
     const stage = document.getElementById('bigscreen');
     if (!document.fullscreenElement && stage && !stage.hidden) exitBigScreen();
 });

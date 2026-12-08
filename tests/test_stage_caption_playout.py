@@ -48,7 +48,7 @@ class StageCaptionPlayout(unittest.TestCase):
                 createDataChannel(){this.ch=new EventTarget();this.ch.close=()=>{};return this.ch;}
                 close(){} addTransceiver(){} createOffer(){return new Promise(()=>{});}
             }; window.KUNYU_ICE_SERVERS=[];""")
-        self.p.goto("http://stage.test/index.html?show_control=1")
+        self.p.goto("http://stage.test/index.html?show_control=1&program_output=1")
         self.p.wait_for_function("window.controlSocket && typeof controlSocket.onmessage==='function'")
         self.p.evaluate("""() => {
             window.state=(rev,big=true,visible=true,graphic=null,mode='all')=>controlSocket.onmessage({
@@ -179,7 +179,7 @@ class StageCaptionPlayout(unittest.TestCase):
         rev=100
         p.evaluate("r=>state(r,true,true)",rev)
         p.evaluate("r=>{say('start','第一组指标 P95 是 99.9%，第二组在侧栏。',r);}",rev)
-        p.wait_for_function("!document.querySelector('#bigscreen').hidden")
+        p.wait_for_function("!!document.fullscreenElement && document.body.classList.contains('directed-projection')")
         report=p.locator("#bigscreenCaption").evaluate("""el=>{const text=el.querySelector('.bc-text');
             return {speaker:el.querySelector('.bc-speaker')?.textContent,visible:getComputedStyle(el).display!=='none',
             lines:text?Math.round(text.getBoundingClientRect().height/parseFloat(getComputedStyle(text).lineHeight)):0,
@@ -215,6 +215,31 @@ class StageCaptionPlayout(unittest.TestCase):
         self.assertEqual(p.evaluate("_capHistory.at(-1).text"), "仅会场历史可见")
         p.locator("#stageSidebar").wait_for(state="hidden")  # allow its existing exit transition
         p.evaluate("r=>say('end','第一组指标 P95 是 99.9%，第二组在侧栏。',r)",rev)
+
+    def test_normal_remote_preview_keeps_clickable_exit(self):
+        p=self.p
+        p.goto("http://stage.test/index.html?show_control=1")
+        p.wait_for_function("window.controlSocket && typeof controlSocket.onmessage==='function'")
+        p.evaluate("""async () => {await start();controlSocket.onmessage({data:JSON.stringify({type:'state',
+            data:{revision:1,program:{scene:'avatar_live'},display:{bigscreen:true},captions:{visible:true}}})});}""")
+        p.wait_for_function("!!document.fullscreenElement && !document.getElementById('bigscreen').hidden")
+        p.locator(".bigscreen-exit").click()
+        p.wait_for_function("!document.fullscreenElement && document.getElementById('bigscreen').hidden")
+
+    def test_legacy_named_finals_enter_program_history_but_never_replace_real_cue(self):
+        p=self.p
+        p.evaluate("""() => {say('start','仍在说',40);
+            displaySubtitle({speaker:'说话人 2',text:'老协议的定稿'});
+            displaySubtitle({speaker:'host',text:'同样应该进历史'});
+            displaySubtitle({speaker:'host',text:'还没播放',queued:true});
+            displaySubtitle({speaker:'host',text:'刚生成',generated:true});
+            displaySubtitle({speaker:'host',text:'取消',cancelled:true});
+            displaySubtitle({speaker:'host',text:'仅供资料',_display_full:true});
+            displaySubtitle({speaker:'host',text:'无起点的新版稿',_remote_speech_id:41});}""")
+        self.assertEqual(p.evaluate("_capHistory.map(e=>[e.speaker,e.text])"),
+                         [["说话人 2","老协议的定稿"],["鲲语","同样应该进历史"]])
+        self.assertEqual(p.locator("#bigscreenCaption .bc-text").text_content(),"仍在说")
+        self.assertTrue(p.evaluate("ShowAgent.status().speaking"))
 
     def test_legacy_keeps_local_projection_exit(self):
         p=self.p
