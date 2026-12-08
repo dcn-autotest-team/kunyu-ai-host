@@ -179,13 +179,33 @@ class StageKeyboardTest(unittest.IsolatedAsyncioTestCase):
         await p.wait_for_function("!document.querySelector('#btnTake').disabled")
         return p
 
+    async def test_take_shortcut_help_follows_the_current_mode(self):
+        p = await self.console_page()
+        take = p.locator("#btnTake")
+        for mode, keys, hint in (
+            ("normal", "Enter", "Shift+Enter 定位「确认上屏」，再按 Enter 上屏"),
+            ("expert", "Shift+Enter", "Shift+Enter 直接上屏"),
+            ("normal", "Enter", "Shift+Enter 定位「确认上屏」，再按 Enter 上屏"),
+        ):
+            with self.subTest(mode=mode):
+                await p.locator("#directorMode").select_option(mode)
+                await p.get_by_role("button", name="设置", exact=True).click()
+                settings = p.get_by_role("dialog", name="编导台设置")
+                help_text = await settings.inner_text()
+                await settings.get_by_role("button", name="关闭设置").click()
+                self.assertIn(hint, help_text)
+                self.assertEqual(await take.get_attribute("aria-keyshortcuts"), keys)
+                self.assertEqual(await take.get_attribute("title"), hint)
+        self.assertNotIn("take", self.commands)
+
     async def test_take_shortcut_does_not_fire_from_modal_drawer(self):
         p=await self.console_page()
-        await p.locator("#directorMode").select_option("expert")  # Shift+Enter is armed only here.
+        # Only the expert shortcut can cut directly outside the drawer.
+        await p.locator("#directorMode").select_option("expert")
         old=self.state.snapshot()["program"]["scene"]
         self.assertNotEqual(old,self.state.snapshot()["preview"]["scene"])
         await p.locator("#btnPreflight").click()
-        await p.locator('#consoleDrawer [data-drawer-jump="audit"]').focus()
+        await p.get_by_role("dialog").get_by_role("button", name="审计", exact=True).focus()
         # Shift+Enter on the drawer's navigation button is not an on-air command.
         await p.keyboard.press("Shift+Enter")
         await p.wait_for_timeout(180)
@@ -203,7 +223,7 @@ class StageKeyboardTest(unittest.IsolatedAsyncioTestCase):
         trigger=p.locator("#btnPreflight")
         await trigger.focus()
         await p.keyboard.press("Enter")
-        await p.locator('#consoleDrawer [data-drawer-jump="audit"]').click()
+        await p.get_by_role("dialog").get_by_role("button", name="审计", exact=True).click()
         self.assertEqual(await p.locator("#drawerTitle").inner_text(),"命令记录")
         await p.keyboard.press("Escape")
         self.assertTrue(await p.locator("#consoleDrawer").is_hidden())

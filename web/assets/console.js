@@ -939,12 +939,13 @@
         else if (formDirty) hint = '第 3 步 · 在文案面板点「应用到预览」';
         else if (!stageOnline()) hint = previewDiffers() ? '预览已就绪 · 舞台离线，恢复后按 TAKE' : '舞台离线 · 可先选择待播源';
         else if (!previewDiffers()) hint = '第 2 步 · 从「信号源」选择待播画面';
-        else hint = '第 4 步 · 点 TAKE 上屏（Shift+Enter）';
+        else hint = ordinaryView() ? '第 4 步 · 核对待播后点「确认上屏」' : '第 4 步 · 点 TAKE 上屏（Shift+Enter）';
         let block = '';
         if (!enabled) block = '先接管播控';
         else if (safe) block = '安全画面中，先恢复直播';
         else if (ftbActive) block = 'FTB 黑场中，先解除 FTB';
         else if (!stageOnline()) block = '舞台离线，恢复后才能 TAKE';
+        else if (ordinaryView() && !stageFresh()) block = '舞台状态过期，请先核对现场';
         else if (formDirty) block = '先应用草稿到预览';
         else if (!previewDiffers()) block = '先从「信号源」选择待播画面';
         setDisabled('btnTake', !enabled || safe || ftbActive || !stageOnline() || (ordinaryView() && !stageFresh()) || formDirty || !previewDiffers());
@@ -954,7 +955,7 @@
         setDisabled('btnRecover', !enabled);
         $('btnPanic').title = enabled ? '按住 420ms 切到安全画面' : '先接管播控才能紧急遮断';
         $('btnRecover').title = enabled ? '恢复数字人直播、声音和字幕' : '先接管播控才能恢复直播';
-        $('btnTake').title = block || '切到预览场景（Shift+Enter）';
+        renderTakeHint(block);
         $('btnFtb').classList.toggle('is-active', ftbActive);
         $('btnFtb').setAttribute('aria-pressed', String(ftbActive));
         $('btnRollback').title = prev ? '回切到' + sceneLabel(prev.scene) : '暂无上一画面';
@@ -2206,6 +2207,12 @@
     // advancing the tutorial. The coach can focus a control or open a read-only drawer;
     // it cannot claim a lease, preview a scene, cut or recover.
     function ordinaryView() { return $('directorMode')?.value === 'normal'; }
+    function renderTakeHint(block = '') {
+        const hint = ordinaryView() ? 'Shift+Enter 定位「确认上屏」，再按 Enter 上屏' : 'Shift+Enter 直接上屏';
+        setText('settingsTakeShortcut', hint);
+        const take = $('btnTake');
+        if (take && (block || !take.disabled)) take.title = block || hint;
+    }
     function taskForDirector() {
         const pf = preflightView();
         if (!controlReady() || !stageOnline() || !stageFresh()) return ['检查现场连接', '先查看预检中的舞台状态。未恢复前可以在本机练习，不要切播。', '查看预检', 'preflight'];
@@ -2264,6 +2271,7 @@
             if (document.body) document.body.dataset.directorView = expert ? 'expert' : 'normal';
             if ($('normalTask')) $('normalTask').hidden = expert;
             $('btnTake')?.setAttribute('aria-keyshortcuts', expert ? 'Shift+Enter' : 'Enter');
+            renderTakeHint();
             renderDirectorTask();
             document.querySelectorAll('[data-director-diagnostic]').forEach((el) => { el.hidden = !expert; });
             setText('directorModeHint', expert ? '专家台：多画面、并行控制、日志与帧龄；控制权不变。' : '普通台：按准备、核对、上屏操作；与专家台共用同一现场。');
