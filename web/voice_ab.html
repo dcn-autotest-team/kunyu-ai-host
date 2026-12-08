@@ -52,7 +52,10 @@
         .ab-badge { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; background: var(--red-soft); color: var(--red); font-weight: 700; font-size: 12px; }
         .ab-name { font-size: 12px; color: var(--zinc-500); }
         .ab-player audio { width: 100%; height: 34px; }
-        .ab-actions { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
+        .ab-actions { margin-top: 10px; display: flex; gap: 6px 8px; flex-wrap: wrap; align-items: center; }
+        .ab-status { color: var(--kt-text-2, var(--zinc-700)); font-size: 12px; }
+        .ab-actions button:focus-visible, .toggle-names:focus-visible { outline: 2px solid var(--kt-red-ink, var(--red)); outline-offset: 3px; }
+        .ab-actions button:disabled { opacity: .6; cursor: not-allowed; }
         .ab-actions button { border: 1px solid var(--line); background: #fff; color: var(--zinc-700); border-radius: 8px; padding: 5px 12px; font-size: 12px; cursor: pointer; }
         .ab-actions button:hover { border-color: var(--red); color: var(--red); }
         .empty { background: #fff; border: 1px dashed var(--line); border-radius: 12px; padding: 40px 20px; text-align: center; color: var(--zinc-500); }
@@ -74,6 +77,7 @@
             .page-header-inner > .kunyu-theme-toggle { grid-column: 3; justify-self: end; }
             .ab-head { flex-direction: column; gap: 6px; }
             .ab-actions { margin-top: 0; }
+            .ab-actions button, .toggle-names { min-height: 44px; }
         }
 
         /* 统一主题：深色覆盖（浅色保留原观感） */
@@ -132,7 +136,7 @@
 <main class="shell">
     <div class="hero">
         <h1>音色 A/B 试听</h1>
-        <p>同一句、同一参数（WAV / 语速 1.0 / Base），只换音色。音色名默认隐藏，方便盲听；点右上角按钮再显示。</p>
+        <p>同一句、同一参数（WAV / 语速 1.0 / Base），只换音色。默认盲听，点「显示音色名」可揭晓。试听只在本页播放，不会切换会场音色。</p>
     </div>
     <div class="intro-card">
         <div class="meta" id="meta"><span>加载中…</span></div>
@@ -143,7 +147,8 @@
 <script>
     let manifest = null;
     let showNames = false;
-    let pairAudio = {};
+    const pairAudio = {};
+    let sequence = null;
 
     function escapeHtml(value) {
         return String(value == null ? '' : value)
@@ -163,15 +168,83 @@
         document.getElementById('toggleNames').textContent = showNames ? '隐藏音色名' : '显示音色名';
     }
 
+    // The native controls and all row buttons share one local listening channel.
+    function pauseOthers(keep) {
+        Object.values(pairAudio).forEach(pair => {
+            [pair.A, pair.B].forEach(audio => {
+                if (audio && audio !== keep && !audio.paused) audio.pause();
+            });
+        });
+    }
+
+    function endSequence(run, message) {
+        if (sequence !== run) return;
+        sequence = null;                    // invalidate callbacks before pause/re-entry
+        run.pair.A.onended = run.pair.B.onended = null;
+        run.pair.button.textContent = 'A → B 顺序播放';
+        run.pair.status.textContent = message;
+    }
+
+    function playSide(run, side) {
+        const pair = run.pair;
+        const audio = pair[side];
+        run.audio = audio;
+        pair.status.textContent = '正在准备 ' + side + '…';
+        const owns = () => sequence === run && run.audio === audio;
+        audio.onended = () => {
+            if (!owns() || !audio.ended) return;
+            audio.onended = null;
+            if (side === 'A') playSide(run, 'B');
+            else endSequence(run, '顺播完成');
+        };
+        const fail = () => {
+            if (!owns()) return;
+            endSequence(run, side + ' 未能播放，可重试或使用下方播放器。');
+            if (!audio.paused) audio.pause();
+        };
+        try {
+            audio.currentTime = 0;
+            Promise.resolve(audio.play()).then(() => {
+                if (owns() && !audio.paused) pair.status.textContent = '正在播放 ' + side;
+            }, fail);
+        } catch (e) { fail(); }
+    }
+
     function playPair(id) {
         const pair = pairAudio[id];
         if (!pair || !pair.A || !pair.B) return;
-        try { pair.A.pause(); pair.B.pause(); } catch (e) {}
-        pair.A.currentTime = 0;
-        pair.B.currentTime = 0;
-        pair.A.onended = () => { pair.B.play().catch(() => {}); };
-        pair.A.play().catch(() => {});
+        const wasActive = sequence && sequence.pair === pair;
+        if (sequence) endSequence(sequence, '顺播已停止');
+        pauseOthers(null);
+        if (wasActive) return;
+        const run = {pair, audio: null};
+        sequence = run;
+        pair.button.textContent = '停止顺播';
+        playSide(run, 'A');
     }
+
+    function bindPlayer(pair, side) {
+        const audio = pair[side];
+        if (!audio) return;
+        audio.addEventListener('play', () => {
+            if (audio.paused) return;       // queued event from a player since stopped
+            if (sequence && sequence.audio !== audio) endSequence(sequence, '顺播已停止');
+            pauseOthers(audio);
+        });
+        audio.addEventListener('pause', () => {
+            if (sequence && sequence.audio === audio && audio.paused && !audio.ended)
+                endSequence(sequence, '顺播已停止');
+        });
+        audio.addEventListener('error', () => {
+            if (sequence && sequence.audio === audio)
+                endSequence(sequence, side + ' 未能播放，可重试或使用下方播放器。');
+        });
+    }
+
+    window.addEventListener('pagehide', () => {
+        if (sequence) endSequence(sequence, '顺播已停止');
+        pauseOthers(null);
+    });
 
     function render() {
         const rows = document.getElementById('rows');
@@ -192,15 +265,19 @@
         rows.innerHTML = manifest.sentences.map((item, idx) => {
             const id = 's' + idx;
             const files = item.files || {};
+            const has = side => typeof files[side] === 'string' && !!files[side].trim();
             return `
                 <div class="ab-row">
                     <div class="ab-head">
                         <div>
-                            <span class="ab-index">${String(idx + 1).padStart(2, '0')}</span>
+                            <span class="ab-index" id="${id}Index">${String(idx + 1).padStart(2, '0')}</span>
                             <span class="ab-label">${escapeHtml(item.label || '')}</span>
                             <div class="ab-text">${escapeHtml(item.text || '')}</div>
                         </div>
-                        <div class="ab-actions"><button type="button" onclick="playPair('${id}')">A → B 顺序播放</button></div>
+                        <div class="ab-actions">
+                            <button type="button" id="${id}Pair" aria-describedby="${id}Index" ${has('A') && has('B') ? '' : 'disabled'} onclick="playPair('${id}')">A → B 顺序播放</button>
+                            <span class="ab-status" id="${id}Status" role="status" aria-atomic="true"></span>
+                        </div>
                     </div>
                     <div class="ab-players">
                         ${['A', 'B'].map(side => `
@@ -209,7 +286,7 @@
                                     <span class="ab-badge">${side}</span>
                                     <span class="ab-name" data-side="${side}">音色 ${side}</span>
                                 </div>
-                                <audio controls preload="none" id="${id}${side}" src="/api/tts/ab/${encodeURIComponent(files[side] || '')}"></audio>
+                                ${has(side) ? `<audio controls preload="none" aria-label="第 ${idx + 1} 句，音色 ${side}" id="${id}${side}" src="/api/tts/ab/${encodeURIComponent(files[side])}"></audio>` : `<span class="ab-status">未提供 ${side} 音频</span>`}
                             </div>`).join('')}
                     </div>
                 </div>`;
@@ -219,7 +296,11 @@
             pairAudio[id] = {
                 A: document.getElementById(id + 'A'),
                 B: document.getElementById(id + 'B'),
+                status: document.getElementById(id + 'Status'),
+                button: document.getElementById(id + 'Pair'),
             };
+            bindPlayer(pairAudio[id], 'A');
+            bindPlayer(pairAudio[id], 'B');
         });
         renderNames();
     }

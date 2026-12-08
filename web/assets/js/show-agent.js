@@ -74,7 +74,7 @@
         monitorActive: false,
         lastMonitorSeq: null,
         audioMuted: false,
-        displayBigscreen: false,
+        bigscreenTransition: null,
         // 编导台最近一次下发的 display.bigscreen，以及本页用户最后一次手动
         // 大屏选择（null = 跟随编导台）。见 applyBigscreen。
         bigscreenState: null,
@@ -317,7 +317,7 @@
             captions_mode: st.captionMode,
             muted: !!st.audioMuted,
             server_muted: !!st.serverAudioMuted,
-            bigscreen: !!st.displayBigscreen,
+            bigscreen: readBigscreen(),
             transport: (st.ws && st.ws.readyState === WebSocket.OPEN)
                 ? 'ws'
                 : (st.pollTimer ? 'poll' : 'off'),
@@ -686,7 +686,7 @@
             document.body.classList.toggle('captions-host-only', mode === 'host_only');
             document.body.dataset.showCaptionMode = mode;
             if (mode !== 'host_only' || !visible) {
-                document.body.classList.remove('show-caption-user');
+                clearUserCaptionVisibility();
             }
         } catch (e) { /* ignore */ }
         return {visible: visible, mode: mode};
@@ -723,6 +723,14 @@
         return {muted: muted};
     }
 
+    function readBigscreen() {
+        const stage = document.getElementById('bigscreen');
+        if (!stage || stage.hidden) return false;
+        // A normal monitor can use the overlay; the explicit program output
+        // is only ready once the native fullscreen has actually been granted.
+        return params.get('program_output') !== '1' || !!document.fullscreenElement;
+    }
+
     function applyBigscreen(display) {
         const stateOn = !!(display && display.bigscreen);
         // display.bigscreen 是编导台的期望值；舞台页本机点「大屏模式」也是现场
@@ -734,9 +742,8 @@
             st.bigscreenLocal = null;
         }
         const on = st.bigscreenLocal === null ? stateOn : st.bigscreenLocal;
-        st.displayBigscreen = on;
         const stage = document.getElementById('bigscreen');
-        if (!stage) return {bigscreen: on, applied: false};
+        if (!stage) return {bigscreen: false, applied: false};
         const shown = !stage.hidden;
         const bodyOn = !!(document.body && document.body.classList.contains('bigscreen-on'));
         // 页面还没连上节目（也没有可恢复会话）时，先不自动进大屏；
@@ -752,7 +759,13 @@
                     if (enter) {
                         try {
                             const p = enter();
-                            if (p && typeof p.catch === 'function') p.catch(function () {});
+                            if (p && typeof p.then === 'function') {
+                                const settled = Promise.resolve(p).catch(function () {});
+                                st.bigscreenTransition = settled;
+                                settled.then(function () {
+                                    if (st.bigscreenTransition === settled) st.bigscreenTransition = null;
+                                });
+                            }
                         } catch (e) { /* 覆盖层仍会显示，全屏失败不影响 */ }
                     } else {
                         stage.hidden = false;
@@ -773,7 +786,15 @@
         } finally {
             st.applyingBigscreen = false;
         }
-        return {bigscreen: on, applied: true};
+        const actual = readBigscreen();
+        return {bigscreen: actual, applied: actual === on && (on || stage.hidden)};
+    }
+
+    function cancelAvatarReconnect() {
+        if (st.avatarReconnectTimer !== null) {
+            clearTimeout(st.avatarReconnectTimer);
+            st.avatarReconnectTimer = null;
+        }
     }
 
     function applyDesired(avatar) {
@@ -791,6 +812,7 @@
         // 默认 disconnected 只表示“不要自动拉起媒体”，不能把舞台页本机手动
         // 点的「开始连接」在下一帧 state 里强制停掉；只有 desired 发生变化才执行。
         if (!changed) return null;
+        if (wantsStop && !first) cancelAvatarReconnect();
         if (!wantsConnected && first) return null;
         if (stamp - st.avatarActionAt < 4000) return null;
         try {
@@ -1160,30 +1182,37 @@
             || String(speaker || '').indexOf('你') === 0;
     }
 
-    function updateUserCaptionVisibility(fromUser) {
+    function clearUserCaptionVisibility() {
+        const body = document.body;
+        if (!body) return;
+        body.classList.remove('show-caption-user');
+        body.classList.remove('preview-caption-user');
+    }
+
+    function updateUserCaptionVisibility(fromUser, previewOnly) {
         try {
             if (!document.body) return;
             if (st.captionMode === 'host_only' && st.captionVisible && fromUser) {
-                document.body.classList.add('show-caption-user');
+                // A guest final may overlap real host playout. Keep the ordinary
+                // monitor's guest-turn mask, but never cover the host on program.
+                clearUserCaptionVisibility();
+                document.body.classList.add(previewOnly ? 'preview-caption-user' : 'show-caption-user');
                 clearTimeout(st.captionHideTimer);
-                st.captionHideTimer = setTimeout(function () {
-                    const body = document.body;
-                    if (body) body.classList.remove('show-caption-user');
-                }, 4500);
+                st.captionHideTimer = setTimeout(clearUserCaptionVisibility, 4500);
             } else if (!fromUser) {
-                document.body.classList.remove('show-caption-user');
+                clearUserCaptionVisibility();
             }
         } catch (e) { /* ignore */ }
     }
 
-    function emitCaption(text, speaker, fromUser) {
+    function emitCaption(text, speaker, fromUser, distinctPlayback) {
         const content = String(text || '').trim();
         if (!content) return;
         const stamp = Date.now();
-        if (content === st.lastCaptionText && stamp - st.lastCaptionAt < 600) return;
+        if (!distinctPlayback && content === st.lastCaptionText && stamp - st.lastCaptionAt < 600) return;
         st.lastCaptionText = content;
         st.lastCaptionAt = stamp;
-        updateUserCaptionVisibility(!!fromUser);
+        updateUserCaptionVisibility(!!fromUser, fromUser && window.kunyuCaptionPlayoutEvents && st.speaking);
         send({
             type: 'caption',
             data: {
@@ -1198,6 +1227,11 @@
     function trackSubtitle(data, speaker, fullText) {
         if (!data) return;
         const fromUser = isUserSpeaker(data, speaker);
+        if (data.cancelled === true) {
+            st.speaking = false;
+            statusNow();
+            return; // 没有已确认的终点，不把旧句上报为定稿
+        }
         if (data.status === 'start') {
             st.speaking = true;
             updateUserCaptionVisibility(fromUser);
@@ -1206,13 +1240,14 @@
         if (data.status === 'partial' || data.partial) {
             return;
         }
-        st.speaking = false;
+        if (!fromUser || !window.kunyuCaptionPlayoutEvents) st.speaking = false;
         const text = String(fullText || data.text || '').trim();
         if (!text) return;
-        emitCaption(text, speaker, fromUser);
+        emitCaption(text, speaker, fromUser, window.kunyuCaptionPlayoutEvents && data._remote_speech_id != null);
     }
 
     function installCaptionHook() {
+        if (window.kunyuCaptionPlayoutEvents) return;
         try {
             const sc = window.StageControl;
             if (!sc || typeof sc.onSubtitle !== 'function') return;
@@ -1230,7 +1265,7 @@
     }
 
     function installCaptionObserverFallback() {
-        if (window.StageControl || st.captionObserver) return;
+        if (window.kunyuCaptionPlayoutEvents || window.StageControl || st.captionObserver) return;
         const line = document.getElementById('vcLine');
         if (!line || typeof MutationObserver !== 'function') return;
         try {
@@ -1352,6 +1387,7 @@
             return Promise.resolve().then(async function () {
                 switch (action) {
                     case 'avatar_start': {
+                        cancelAvatarReconnect();
                         const conn = readConnState();
                         st.avatarActionAt = Date.now();
                         if (conn === 'connected') {
@@ -1367,6 +1403,7 @@
                         break;
                     }
                     case 'avatar_stop': {
+                        cancelAvatarReconnect();
                         const stop = pageFn('stop');
                         if (!stop) throw new Error('当前页面没有媒体连接');
                         st.avatarActionAt = Date.now();
@@ -1379,12 +1416,14 @@
                         const start = pageFn('start');
                         if (!stop || !start) throw new Error('当前页面没有媒体连接');
                         st.avatarActionAt = Date.now();
-                        if (st.avatarReconnectTimer) clearTimeout(st.avatarReconnectTimer);
+                        cancelAvatarReconnect();
                         stop();
-                        st.avatarReconnectTimer = setTimeout(function () {
+                        const timer = setTimeout(function () {
+                            if (st.avatarReconnectTimer !== timer) return;
                             st.avatarReconnectTimer = null;
                             try { start(); } catch (e) { console.warn('[ShowAgent] reconnect start failed:', e); }
                         }, 700);
+                        st.avatarReconnectTimer = timer;
                         result = {state: 'reconnecting'};
                         break;
                     }
@@ -1403,6 +1442,12 @@
                         st.bigscreenLocal = null;
                         st.bigscreenState = bigscreen;
                         result = applyBigscreen({bigscreen: bigscreen});
+                        if (bigscreen && st.bigscreenTransition) {
+                            await st.bigscreenTransition;
+                            const actual = readBigscreen();
+                            result = {bigscreen: actual, applied: actual};
+                        }
+                        if (!result.applied) throw new Error('大屏切换未生效，请检查舞台连接及全屏状态');
                         break;
                     }
                     case 'audio_set': {
@@ -1700,6 +1745,7 @@
         ws.onclose = function (event) {
             if (st.ws !== ws) return;
             st.ws = null;
+            cancelAvatarReconnect();
             stopLoops();
             resetAudioBuffers();
             clearSyncFallback();
@@ -1736,6 +1782,7 @@
     }
 
     function closeControl(showNotice) {
+        cancelAvatarReconnect();
         const wasActive = !!(st.ws || st.pollTimer);
         st.stopped = true;
         if (st.retryTimer) {
@@ -1794,7 +1841,6 @@
             st.bigscreenLocal = false;
             applyBigscreen({bigscreen: false});
         }
-        st.displayBigscreen = false;
         st.programScene = 'avatar_live';
         try { document.body.dataset.showScene = 'avatar_live'; } catch (e) { /* ignore */ }
         if (anyOverlay || bigOn) {
@@ -1833,6 +1879,8 @@
             const style = document.createElement('style');
             style.id = 'showAgentStyle';
             style.textContent = [
+                'body.captions-host-only.preview-caption-user #videoCaption,',
+                'body.captions-host-only.preview-caption-user:not(.directed-projection) #bigscreenCaption,',
                 'body.captions-host-only.show-caption-user #videoCaption,',
                 'body.captions-host-only.show-caption-user #bigscreenCaption {',
                 '  display: none !important;',
@@ -1862,6 +1910,10 @@
         window.addEventListener('kunyu-stage-connected', function () {
             try { syncNow(); } catch (e) { /* ignore */ }
         });
+        window.addEventListener('kunyu-stage-caption', e => {
+            if (!window.kunyuCaptionPlayoutEvents || !e.detail) return;
+            trackSubtitle(e.detail.data, e.detail.speaker, e.detail.text);
+        });
         installCaptionHook();
         bindKeys();
         bindAudioResume();
@@ -1877,6 +1929,7 @@
     }
 
     window.addEventListener('pagehide', function () {
+        cancelAvatarReconnect();
         st.stopped = true;
         if (st.retryTimer) { clearTimeout(st.retryTimer); st.retryTimer = null; }
         clearSyncFallback();

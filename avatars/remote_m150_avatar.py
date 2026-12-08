@@ -1041,7 +1041,10 @@ class RemoteMuseAvatar(BaseAvatar):
                 return False
         img, generation, due_at = item[:3]
         clock = item[3] if len(item) > 3 else None
-        if not self._current(generation) or (clock and now >= clock.retire_at):
+        # A refused frame is eligible only until the next picture is due.
+        # Don't replay old lips when the transport finally drains.
+        if ((len(item) > 4 and now >= item[4]) or not self._current(generation)
+                or (clock and now >= clock.retire_at)):
             self._af_pending_video = None
             return True
         now = time.perf_counter()
@@ -1060,25 +1063,34 @@ class RemoteMuseAvatar(BaseAvatar):
             if not self._current(generation):
                 self._af_pending_video = None
                 return True
-            if clock and time.perf_counter() >= clock.retire_at:
+            accepted_at = time.perf_counter()
+            if ((len(item) > 4 and accepted_at >= item[4])
+                    or (clock and accepted_at >= clock.retire_at)):
                 self._af_pending_video = None
                 return True
-            self.output.push_video_frame(img)
-            if clock:
-                clock.video_started = True
-            self._last_video_frame = img
-            self.record_video_data(img)
-            self._af_last_video_at = time.perf_counter()
-            self._af_video_started = True
-            # 落后就立刻补下一格，正常则严格 +1 帧；绝不突发补多帧。
-            self._af_next_push_at = max(
-                self._af_last_video_at + AF_SLICE_WAIT,
-                self._af_next_push_at + VIDEO_STEP_SEC)
-            if self._af_trace_id and not self._af_video_marked:
-                trace.event("render_first_video", trace_id=self._af_trace_id,
-                            turn_id=self._af_turn_id)
-                self._af_video_marked = True
-        self._af_pending_video = None
+            if self.output.push_video_frame(img) is not False:  # legacy sinks return None
+                if clock:
+                    clock.video_started = True
+                self._last_video_frame = img
+                self.record_video_data(img)
+                self._af_last_video_at = time.perf_counter()
+                self._af_video_started = True
+                self._af_next_push_at = max(
+                    self._af_last_video_at + AF_SLICE_WAIT,
+                    self._af_next_push_at + VIDEO_STEP_SEC)
+                if self._af_trace_id and not self._af_video_marked:
+                    # Sender accepted this image, not proof of receiver presentation.
+                    trace.event("render_first_video", trace_id=self._af_trace_id,
+                                turn_id=self._af_turn_id)
+                    self._af_video_marked = True
+                self._af_pending_video = None
+                return True
+            until = effective_due + VIDEO_STEP_SEC
+            self._af_pending_video = ((img, generation, due_at, clock, until)
+                                      if time.perf_counter() < until else None)
+        # Never hold the playback lock while waiting for space: audio/interrupts
+        # must remain independent. At most one due picture is held for retry.
+        quit_event.wait(AF_SLICE_WAIT)
         return True
 
     def _af_track_video_depth(self):

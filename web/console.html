@@ -7,7 +7,7 @@
     <link rel="icon" href="/assets/kutai-logo.png">
     <script src="/assets/theme.js"></script>
     <link rel="stylesheet" href="/assets/theme.css">
-    <link rel="stylesheet" href="/assets/console.css?v=20261207-s1">
+    <link rel="stylesheet" href="/assets/console.css?v=20261209-director-lab-1">
 </head>
 <body class="console studio-demo" data-concept="space">
 <svg class="icon-sprite" aria-hidden="true" focusable="false" width="0" height="0">
@@ -68,7 +68,7 @@
     <div class="onair-tower">
         <div class="onair-lamp" id="studioOnAir">
             <span class="onair-dot" aria-hidden="true"></span>
-            <span class="onair-mode" id="studioOnAirMode">ON AIR</span>
+            <span class="onair-mode" id="studioOnAirMode">STANDBY</span>
             <span class="onair-sub">PROGRAM 01</span>
         </div>
         <time class="studio-timecode" id="studioTimecode">--:--:--:--</time>
@@ -82,8 +82,58 @@
 </header>
 <div class="banner" id="mainBanner" role="status" hidden></div>
 
+<section class="director-desk s-panel" id="directorDesk" aria-label="导播工作区" hidden>
+    <div class="director-tools">
+        <label for="directorMode">工作区</label>
+        <select id="directorMode"><option value="normal">普通模式</option><option value="expert">专家模式</option></select>
+        <span id="directorModeHint" class="detail">普通模式按播出顺序操作；工作区不改变控制权。</span>
+        <button type="button" class="btn primary" id="practiceStart" aria-expanded="false" aria-controls="directorPractice">用样例练一次</button>
+        <button type="button" class="btn quiet" id="directorGuideToggle" aria-expanded="false" aria-controls="directorGuide">操作速查</button>
+    </div>
+    <section id="directorPractice" class="practice-room" aria-labelledby="practiceTitle" hidden>
+        <header class="practice-header"><div><span class="desk-eyebrow">本机练习 · 不连接大屏</span><h2 id="practiceTitle">让一张嘉宾名牌上屏，再撤下</h2></div>
+            <button type="button" class="btn quiet" id="practiceExit">退出练习</button></header>
+        <div class="practice-buses">
+            <div class="practice-bus"><span>待播预览 · 仅练习</span><strong id="practicePvw">尚未预览</strong></div>
+            <div class="practice-bus practice-program"><span>模拟观众屏 · 不是真实现场</span><strong id="practicePgm">主持人画面</strong></div>
+        </div>
+        <p class="practice-boundary">这里只练操作，不会接管、发声或切换现场。退出可返回工作台。</p>
+        <div class="practice-instruction" aria-live="polite" aria-atomic="true"><strong id="practiceStep"></strong><p id="practiceHint"></p></div>
+        <div class="practice-choices">
+            <button type="button" class="btn" id="practicePickGuest">嘉宾名牌 · 林岚</button>
+            <button type="button" class="btn" id="practicePickHold">会前待机</button>
+            <button type="button" class="btn primary" id="practicePreview" hidden>放入练习预览</button>
+            <button type="button" class="btn primary" id="practiceTake" hidden>确认切到模拟观众屏</button>
+            <button type="button" class="btn" id="practiceCheck" hidden>现在是林岚的名牌</button>
+            <button type="button" class="btn" id="practiceWrong" hidden>现在仍是主持人</button>
+            <button type="button" class="btn primary" id="practiceWithdraw" hidden>撤下名牌，回到主持人</button>
+            <button type="button" class="btn" id="practiceAgain" hidden>再练一次</button>
+            <button type="button" class="btn quiet" id="practiceBack" hidden>重做上一步</button>
+        </div>
+    </section>
+    <div class="director-guide" id="directorGuide" hidden>
+        <div class="director-guide-copy" aria-live="polite" aria-atomic="true"><strong id="directorGuideStep"></strong><p id="directorGuideText"></p></div>
+        <div class="director-guide-actions"><button type="button" class="btn quiet" id="directorGuidePrev">上一步</button><button type="button" class="btn" id="directorGuideNext">下一步</button><button type="button" class="btn quiet" id="directorGuideClose">收起</button></div>
+    </div>
+</section>
+
 <main class="studio-main">
-    <aside class="source-rack s-panel">
+    <section class="normal-task s-panel" id="normalTask" aria-labelledby="normalTitle" hidden>
+        <div class="normal-brief"><span class="desk-eyebrow">现场播控 · 不是本机练习</span><h2 id="normalTitle">本次要做什么？</h2>
+            <p id="normalHint">先核对舞台和控制权；未接管也可以做本机练习。</p>
+            <button class="btn quiet" type="button" id="normalGo">查看预检</button></div>
+        <dl class="normal-checklist"><div><dt>播前预检</dt><dd id="normalPreflight">等待读取</dd></div>
+            <div><dt>舞台回执</dt><dd id="normalReceipt">等待状态</dd></div></dl>
+        <details class="normal-tools"><summary>其他现场工具</summary>
+            <p>此台负责现场播出。「节目设置」配置形象与音色，不是节目单编辑器。观众屏不需要操作。</p>
+            <div><button type="button" class="btn quiet" data-drawer-jump="programme">节目设置</button>
+                <button type="button" class="btn quiet" data-drawer-jump="meeting">会议运行</button>
+                <button type="button" class="btn quiet" data-drawer-jump="speech">数字人播报</button>
+                <button type="button" class="btn quiet" data-drawer-jump="audit">命令记录</button></div>
+        </details>
+    </section>
+    <aside class="source-rack s-panel" id="directorSources" tabindex="-1">
+        <div class="normal-heading" id="normalSourcesHeading"><span class="desk-eyebrow">01 · 准备</span><h2>选下一幅画面</h2><p>选中不会替换节目输出。有文字的素材先编辑，再应用到待播预览。</p></div>
         <header class="rack-head">
             <span class="rack-kicker">信号源 <em>SOURCES</em></span>
             <span class="rack-count">06 CH</span>
@@ -143,9 +193,10 @@
 
     <section class="studio-center">
         <div class="monitor-bay s-panel">
-            <header class="bay-head"><span class="bay-kicker">多画面 · MULTIVIEWER</span><strong>节目 / 预览 · PROGRAM · PREVIEW</strong><span class="bay-signal" id="studioBaySignal" data-tone="ok"><i></i><span id="studioBaySignalText">SIGNAL LOCK</span></span></header>
+            <div class="normal-heading"><span class="desk-eyebrow">02 · 核对</span><h2>比较待播和节目输出</h2><p>待播只有编导能看。节目输出以舞台回执为准，现场投影与声音需另外核对。</p></div>
+            <header class="bay-head"><span class="bay-kicker">多画面 · MULTIVIEWER</span><strong>节目 / 预览 · PROGRAM · PREVIEW</strong><span class="bay-signal" id="studioBaySignal" data-tone="muted"><i></i><span id="studioBaySignalText">等待状态</span></span></header>
             <div class="monitor-grid">
-                <div class="monitor pgm-monitor">
+                <div class="monitor pgm-monitor" id="directorOutput" tabindex="-1">
                     <div class="monitor-label">
                         <span class="monitor-tally pgm">PGM 01</span><strong>节目输出</strong>
                         <span class="signal monitor-state" id="programSync" data-tone="muted">等待状态</span>
@@ -158,7 +209,7 @@
                             <strong class="scene-title s-scene-title" id="programCardTitle"></strong><span class="scene-text s-scene-text" id="programCardText"></span>
                         </div>
                         <span class="hud-corners" aria-hidden="true"></span><span class="hud-scan" aria-hidden="true"></span>
-                        <span class="hud-onair" id="studioPgmLive" data-tone="ok" aria-hidden="true">LIVE</span>
+                        <span class="hud-onair" id="studioPgmLive" data-tone="muted" aria-hidden="true">STANDBY</span>
                         <span class="hud-tc" id="studioPgmTc">--:--:--:--</span><span class="hud-res" id="studioPgmRes">NO FRAME</span>
                         <span class="hud-rec" id="studioRec" aria-hidden="true" hidden>REC</span>
                         <div class="hud-wave" id="studioWave" aria-hidden="true"></div>
@@ -196,14 +247,16 @@
         </div>
 
         <div class="transition-deck s-panel">
-            <div class="deck-copy"><span class="deck-kicker">节目切换 · TRANSITION</span><strong id="commandStatus" role="status">切播就绪状态</strong><small id="programHint">第 1 步 · 点右上角「接管播控」开始</small><div class="deck-steps" id="deckSteps" aria-label="操作步骤"><span data-step="lease"><b>1</b>接管</span><span data-step="select"><b>2</b>选源</span><span data-step="apply"><b>3</b>应用</span><span data-step="take"><b>4</b>TAKE</span></div></div>
+            <div class="normal-heading review-heading" id="normalReview" tabindex="-1"><span class="desk-eyebrow">03 · 现场执行</span>
+                <h2>确认后再上屏</h2><p id="normalReviewText">等待可上屏的预览。</p><small class="detail">此处切换场景。「屏幕资料」在资料面板独立预览、上屏和撤下。</small></div>
+            <div class="deck-copy"><span class="deck-kicker">节目切换 · TRANSITION</span><strong id="commandStatus" role="status">切播就绪状态</strong><small id="programHint">第 1 步 · 点顶栏「接管播控」开始</small><div class="deck-steps" id="deckSteps" aria-label="操作步骤"><span data-step="lease"><b>1</b>接管</span><span data-step="select"><b>2</b>选源</span><span data-step="apply"><b>3</b>应用</span><span data-step="take"><b>4</b>TAKE</span></div></div>
             <div class="deck-flow" aria-hidden="true"><span>PVW</span><i><b></b></i><span>PGM</span></div>
             <div class="deck-keys">
-                <button class="deck-key rollback" id="btnRollback" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-undo"></use></svg><span>ROLLBACK</span><small>回切上一画面</small></button>
-                <button class="deck-key ftb" id="btnFtb" type="button" title="只黑画面，不切声音；需要同时静音请用 PANIC"><span>FTB</span><small>淡出黑场</small></button>
-                <button class="deck-key panic" id="btnPanic" type="button"><span>PANIC</span><small>紧急遮断 · 按住</small><i class="hold-fill" aria-hidden="true"></i></button>
-                <button class="deck-key recover" id="btnRecover" type="button" hidden><span>RECOVER</span><small>恢复直播</small></button>
-                <button class="deck-key take" id="btnTake" type="button" aria-keyshortcuts="Shift+Enter" disabled><span class="take-lamp" aria-hidden="true"></span><strong>TAKE</strong><small>上屏 · Shift+Enter</small></button>
+                <button class="deck-key rollback" id="btnRollback" type="button" disabled><svg class="icon" aria-hidden="true"><use href="#i-undo"></use></svg><span class="expert-word">ROLLBACK</span><span class="ordinary-word">回切</span><small>回到上一画面</small></button>
+                <button class="deck-key ftb" id="btnFtb" type="button" title="只黑画面，不切声音；需要同时静音请用 PANIC"><span class="expert-word">FTB</span><span class="ordinary-word">黑场</span><small>只黑画面，不静音</small></button>
+                <button class="deck-key panic" id="btnPanic" type="button"><span class="expert-word">PANIC</span><span class="ordinary-word">紧急遮断</span><small>按住，静音并遮断</small><i class="hold-fill" aria-hidden="true"></i></button>
+                <button class="deck-key recover" id="btnRecover" type="button" hidden><span class="expert-word">RECOVER</span><span class="ordinary-word">恢复</span><small>恢复直播</small></button>
+                <button class="deck-key take" id="btnTake" type="button" aria-keyshortcuts="Shift+Enter" disabled><span class="take-lamp" aria-hidden="true"></span><strong class="expert-word">TAKE</strong><strong class="ordinary-word">确认上屏</strong><small class="expert-word">上屏 · Shift+Enter</small><small class="ordinary-word">切到真实舞台</small></button>
             </div>
         </div>
 
@@ -222,7 +275,7 @@
             <span class="cmd-hint">Shift+Enter 上屏 · FTB 只黑画面 · 长按 PANIC 静音遮断</span>
             <button class="cmd-speech" type="button" id="btnOpenSpeech">数字人播报</button>
         </div>
-        <div class="trace-strip s-panel">
+        <div class="trace-strip s-panel" data-director-diagnostic>
             <header class="trace-head"><span class="trace-kicker">帧龄跟踪 · FRAME AGE</span><span class="trace-state" id="studioTraceState" data-tone="muted"><i></i><span id="studioTraceStateText">STANDBY</span></span><span>AGE <b id="studioTraceAge">—</b></span><span>P95 AGE <b id="studioTraceP95">—</b></span></header>
             <div class="trace-canvas" id="studioTrace" aria-hidden="true"></div>
         </div>
@@ -230,7 +283,7 @@
 
     <aside class="studio-rail">
         <section class="rail-panel signal-panel s-panel">
-            <header class="rail-head"><span class="rail-kicker">信号链 <em>SIGNAL</em></span><span class="rail-live" id="studioRailLive" data-tone="ok"><i></i><span id="studioRailLiveText">LIVE</span></span></header>
+            <header class="rail-head"><span class="rail-kicker">信号链 <em>SIGNAL</em></span><span class="rail-live" id="studioRailLive" data-tone="muted"><i></i><span id="studioRailLiveText">等待状态</span></span></header>
             <div class="signal-list">
                 <div class="signal-row"><span class="signal-led" data-tone="ok" aria-hidden="true"></span><div><strong>数字人画面</strong><small>AVATAR LINK</small></div><span class="signal signal-value" data-tone="muted" id="avatarStatus">—</span><button class="signal-toggle" type="button" id="btnStageToggle">连接</button></div>
                 <div class="signal-row"><span class="signal-led" data-tone="ok" aria-hidden="true"></span><div><strong>现场声音</strong><small>MASTER AUDIO</small></div><span class="signal signal-value" data-tone="muted" id="stateAudio">—</span><button class="signal-toggle" type="button" id="btnAudioToggle">静音</button></div>
@@ -243,7 +296,7 @@
             <header class="rail-head"><span class="rail-kicker">事件日志 <em>EVENT LOG</em></span><button class="rail-link" type="button" id="btnOpenAudit">详情</button><span class="log-cursor" aria-hidden="true">_</span></header>
             <div class="log-list" id="studioLog"></div>
         </section>
-        <section class="rail-panel system-panel s-panel">
+        <section class="rail-panel system-panel s-panel" data-director-diagnostic>
             <header class="rail-head"><span class="rail-kicker">系统状态 <em>SYSTEM</em></span><span class="system-stage">STAGE 01</span></header>
             <div class="system-grid"><div><span>REV</span><b id="studioRev">0</b></div><div><span>TAKE P95</span><b id="cmdLatency">—</b></div><div><span>FRAME AGE</span><b id="studioFrameAge">—</b></div><div><span>STAGE</span><b id="studioStageState">—</b></div></div>
         </section>
@@ -378,6 +431,6 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="/assets/js/stage-sidebar.js?v=20261208c"></script>
-<script src="/assets/console.js?v=20261209-drawer-keys"></script>
+<script src="/assets/console.js?v=20261209-director-lab-1"></script>
 </body>
 </html>

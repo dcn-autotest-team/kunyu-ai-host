@@ -28,7 +28,8 @@
     const save = form.querySelector('button[type="submit"]'), edits = new Map(), nodes = new Map();
     for (const [k, max] of Object.entries({title:120,owner:80,topic:500,question:500,backupQuestion:500,content:4000,backup:4000}))
       inputs[k].maxLength = max;
-    for (const template of core.templates) {
+    const deskPrograms = globalThis.KunyuKickoffDeskPrograms?.(core) || core.templates;
+    for (const template of deskPrograms) {
       const option = make('option', '', template.label); option.value = template.id; pickTemplate.append(option);
     }
     let state = core.create(), editing = false, editorId = null, shownId = null;
@@ -197,7 +198,7 @@
     }
     useTemplate.addEventListener('click',() => {
       if (!canEdit()) return;
-      const picked=core.templates.find(t=>t.id===pickTemplate.value);
+      const picked=deskPrograms.find(t=>t.id===pickTemplate.value);
       if (picked) replacePlan(picked.cues,'「'+picked.label+'」模板');
     });
     importButton.addEventListener('click',()=>{if (state.mode!=='program') fileInput.click();});
