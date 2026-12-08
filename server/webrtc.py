@@ -327,7 +327,7 @@ class HumanPlayer:
     def push_video(self, frame):
         from av import VideoFrame
         new_frame = VideoFrame.from_ndarray(frame, format="bgr24")
-        self.__video.enqueue(new_frame)
+        return self.__video.enqueue(new_frame)
 
     def push_audio(self, frame, eventpoint=None):
         from av import AudioFrame

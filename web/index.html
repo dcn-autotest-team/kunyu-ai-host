@@ -2413,7 +2413,7 @@ function firstCaptionPhrase(text) {
 // 末句不应在历史停留期内重新冒上大屏。草稿/历史及音量均不触碰。
 new MutationObserver(changes => {
     if (!document.body.classList.contains('captions-off') && !_activeCue && _subBuf
-        && changes.some(x => (x.oldValue || '').split(/\\s+/).includes('captions-off'))) {
+        && changes.some(x => (x.oldValue || '').split(/\s+/).includes('captions-off'))) {
         _subBuf = '';
         _subVisible = 0;
         finishSubtitleReveal();
@@ -2939,9 +2939,15 @@ function displaySubtitle(data) {
         holdSubtitle(SUB_HOLD_MS);
     } else if (fromUser && (!status || status === 'final' || status === 'end')) {
         if (!text) return;
-        showSubtitleCue(text, speaker, true);
+        // Guest captions are independent of the host playback lifecycle. A final
+        // can arrive mid-sentence without meaning that speech was interrupted.
+        if (_activeCue) {
+            clearAsrDraft();
+        } else {
+            showSubtitleCue(text, speaker, true);
+            holdSubtitle(4000);
+        }
         recordCaption(text, speaker);
-        holdSubtitle(4000);
     } else if (!status && key === null && typeof data.speaker === 'string' && data.speaker.trim()
         && !data.type && !data.kind && !data._display_text && !data._display_full && !data._display_partial) {
         // 老协议的整句定稿没有 start/end，但有明确署名。保留历史/未读/分组；
@@ -2957,7 +2963,7 @@ function displaySubtitle(data) {
     } else {
         return;
     }
-    reportCaptionEvent(data, speaker, status === 'end' ? _subBuf : text);
+    reportCaptionEvent(data, speaker, !fromUser && status === 'end' ? _subBuf : text);
 }
 
 

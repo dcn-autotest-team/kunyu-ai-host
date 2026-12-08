@@ -1,0 +1,105 @@
+// Tests the production handlers with a deterministic clock and sender. No live meeting.
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+const root = path.resolve(__dirname, '..');
+const html = fs.readFileSync(path.join(root,'web/index.html'),'utf8');
+const agent = fs.readFileSync(path.join(root,'web/assets/js/show-agent.js'),'utf8');
+function between(s, a, b) {
+    const i = s.indexOf(a), j = s.indexOf(b,i);
+    assert.ok(i >= 0 && j > i, 'production handler boundaries: ' + a);
+    return s.slice(i,j);
+}
+function setup(program = true) {
+    const timers = new Map(), calls = [], history = [], messages = [];
+    let now = 1000, id = 0, observe;
+    function later(fn, ms) { timers.set(++id, {at: now+ms,fn}); return id; }
+    function advance(ms) {
+        const end = now+ms;
+        for (;;) {
+            const first = [...timers].sort((a,b)=>a[1].at-b[1].at)[0];
+            if (!first || first[1].at > end) break;
+            timers.delete(first[0]); now=first[1].at; first[1].fn();
+        }
+        now=end;
+    }
+    const classes = new Set(), stage = {hidden:true};
+    const body = {dataset:{},classList:{contains:v=>classes.has(v), add:v=>classes.add(v),
+        remove:v=>classes.delete(v),toggle:(v,on)=>on?classes.add(v):classes.delete(v)}};
+    const ctx = {URLSearchParams, Intl, console, location:{search: program?'?program_output=1':''},
+        document:{body,readyState:'loading',getElementById:n=>n==='bigscreen'?stage:null,
+            addEventListener(){},fullscreenElement:null}, localStorage:{getItem:()=>null},
+        sessionid:7, connectSeq:1, connState:'idle', _capDrawerOpen:false,
+        setTimeout:later,clearTimeout:n=>timers.delete(n), performance:{now:()=>now},
+        MutationObserver:class { constructor(fn){observe=fn} observe(){} },
+        finishSubtitleReveal(){}, recordCaption:t=>history.push(t), renderSubtitle(){},
+        renderBigscreenSubtitle(){}, statusNow(){}, captureFrame(){}, send:m=>messages.push(m),
+        addEventListener(){}, kunyuAllowAutoBigscreen:()=>false, start:()=>calls.push('start'),
+        stop:()=>calls.push('stop'), dispatchEvent(){}, CustomEvent:class {}};
+    ctx.window=ctx; vm.createContext(ctx);
+    const run = code=>vm.runInContext(code,ctx);
+    // Inject only test seams within the original closure; command, caption, state and acknowledgements stay real.
+    const seam = `send = m=>window.send(m); statusNow=()=>{}; captureFrame=()=>{};
+        window.command=handleCommand; window.track=trackSubtitle; window.mode=applyCaptions; window.tally=()=>st.speaking;`;
+    run(agent.replace('    // ─── 对外接口', seam + '\n    // ─── 对外接口'));
+    run(between(html, 'let _capTimer =', 'function renderSubtitle()') +
+        between(html,'function appendSubtitleCue(', '// ─── 屏幕资料侧栏') +
+        between(html,'function displaySubtitle(', '// ─── 完整字幕抽屉'));
+    run('reportCaptionEvent=(d,s,t)=>track(d,s,t);');
+    return {ctx,run,classes,stage,calls,history,messages,advance,show:old=>observe([{oldValue:old}]),
+            cmd:async(id,action,args={})=>{await ctx.command({id,action,args});return messages.find(m=>m.id===id);}};
+}
+test('latest stop wins; ordinary reconnect still starts once', async()=>{
+    const f=setup(); await f.cmd('r','avatar_reconnect'); f.advance(100); await f.cmd('s','avatar_stop');
+    f.advance(700); assert.deepEqual(f.calls,['stop','stop']);
+    await f.cmd('r2','avatar_reconnect'); f.advance(700);
+    assert.deepEqual(f.calls,['stop','stop','stop','start']);
+});
+test('unconnected stage cannot acknowledge success; ordinary overlay may succeed without native fullscreen',async()=>{
+    const f=setup(false); const a=await f.cmd('d','display_set',{bigscreen:true});
+    assert.equal(f.stage.hidden,true); assert.equal(a.ok,false); assert.equal(a.result.applied,false);
+    f.ctx.kunyuAllowAutoBigscreen=()=>true;
+    const b=await f.cmd('d2','display_set',{bigscreen:true});
+    assert.equal(b.ok,true); assert.equal(b.result.applied,true); assert.equal(f.stage.hidden,false);
+});
+test('formal program without native fullscreen cannot claim a successful projection',async()=>{
+    const f=setup(); f.ctx.kunyuAllowAutoBigscreen=()=>true;
+    const b=await f.cmd('d','display_set',{bigscreen:true});
+    assert.equal(f.stage.hidden,false); assert.equal(b.ok,false); assert.equal(b.result.applied,false);
+});
+test('guest final during host playout never cuts the host or changes host-only visibility',()=>{
+    const f=setup(); f.ctx.mode({mode:'host_only',visible:true});
+    f.run("displaySubtitle({status:'start',text:'主持',_remote_speech_id:7});displaySubtitle({from:'user',status:'end',text:'嘉宾'});");
+    assert.deepEqual(f.history,['嘉宾']); assert.equal(f.ctx.tally(),true);
+    assert.equal(f.run('_subBuf'),'主持'); assert.equal(f.classes.has('show-caption-user'),false);
+    f.run("displaySubtitle({status:'end',text:'主持',_remote_speech_id:7})");
+    assert.deepEqual(f.history,['嘉宾','主持']); assert.equal(f.ctx.tally(),false);
+    assert.deepEqual(f.messages.filter(x=>x.type==='caption').map(x=>x.data.text),f.history);
+});
+test('re-enabling captions in multi-class projection never replays completed speech',()=>{
+    const f=setup(); f.classes.add('bigscreen-on'); f.classes.add('directed-projection');
+    f.run("displaySubtitle({status:'start',text:'结束',_remote_speech_id:8})");
+    f.show('bigscreen-on directed-projection captions-off'); assert.equal(f.run('_subBuf'),'结束');
+    f.run("displaySubtitle({status:'end',text:'结束',_remote_speech_id:8})");
+    f.show('bigscreen-on directed-projection captions-off'); assert.equal(f.run('_subBuf'),'');
+    assert.deepEqual(f.history,['结束']);
+});
+
+test('guest final does not turn an interrupted host into a completed sentence',()=>{
+    const f=setup(); f.ctx.mode({mode:'host_only',visible:true});
+    f.run("displaySubtitle({status:'start',text:'未播完',_remote_speech_id:71});displaySubtitle({from:'user',status:'final',text:'插话'});");
+    f.run("displaySubtitle({status:'end',cancelled:true,text:'未播完',_remote_speech_id:71});displaySubtitle({status:'end',text:'未播完',_remote_speech_id:71})");
+    assert.deepEqual(f.history,['插话']); assert.equal(f.ctx.tally(),false);
+    assert.deepEqual(f.messages.filter(x=>x.type==='caption').map(x=>x.data.text),['插话']);
+});
+test('two successive reconnects complete only the latest request', async()=>{
+    const f=setup(); await f.cmd('r','avatar_reconnect'); f.advance(100);
+    await f.cmd('r2','avatar_reconnect'); f.advance(650); assert.deepEqual(f.calls,['stop','stop']);
+    f.advance(50); assert.deepEqual(f.calls,['stop','stop','start']);
+});
+test('formal program waits for native activation before a successful acknowledgment',async()=>{
+    const f=setup(); f.ctx.kunyuAllowAutoBigscreen=()=>true;
+    f.ctx.enterBigScreen=async()=>{ f.stage.hidden=false; await Promise.resolve(); f.ctx.document.fullscreenElement=f.ctx.document.body; };
+    const a=await f.cmd('d','display_set',{bigscreen:true});
+    assert.equal(a.ok,true); assert.equal(a.result.applied,true);
+});
