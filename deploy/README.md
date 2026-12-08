@@ -73,3 +73,20 @@ MODE=copy bash deploy/models/export-current.sh /srv/kunyu/bundle/models /srv/kun
 - Agent 可以先 `preflight` 报缺哪个文件，而不是拉一个 30GB 镜像后才发现缺权重。
 
 详见 `deploy/docs/MODEL-IMAGE-MANIFEST.md`。
+
+## AI 一键部署（2026-12-08 新增）
+
+新机器（含非 150 的裸机）从零部署，按实测沉淀走这一条路：
+
+- 踩坑手册（驱动/固件基线、HCCL 选网卡、数据盘 fstab、单卡容器设备号等 13 条）：`deploy/docs/AI-DEPLOY-PLAYBOOK-20261208.md`
+- 一键执行器（预检 → 计划 → 部署 → 验证门禁，退出码区分缺件/环境漂移/启动/验证失败）：`deploy/agent/ai-deploy.sh`
+- 已验证的目标机配置：`deploy/agent/targets/w916.conf`（4×910B4，卡0 LLM / 卡1 TTS / 卡2 ASR / 卡3 render）
+
+```bash
+# 在目标机本机执行（agent 负责把脚本 + 配置 + 权重/镜像传过去）
+bash deploy/agent/ai-deploy.sh --config deploy/agent/targets/w916.conf --check
+bash deploy/agent/ai-deploy.sh --config deploy/agent/targets/w916.conf --dry-run
+bash deploy/agent/ai-deploy.sh --config deploy/agent/targets/w916.conf
+```
+
+若目标机驱动/固件低于基线（26.2.rc1 / 9.2.0.2.200），执行器返回退出码 3 并给出升级命令，不会带病部署。
