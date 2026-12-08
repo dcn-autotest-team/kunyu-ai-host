@@ -1176,11 +1176,11 @@
         } catch (e) { /* ignore */ }
     }
 
-    function emitCaption(text, speaker, fromUser) {
+    function emitCaption(text, speaker, fromUser, distinctPlayback) {
         const content = String(text || '').trim();
         if (!content) return;
         const stamp = Date.now();
-        if (content === st.lastCaptionText && stamp - st.lastCaptionAt < 600) return;
+        if (!distinctPlayback && content === st.lastCaptionText && stamp - st.lastCaptionAt < 600) return;
         st.lastCaptionText = content;
         st.lastCaptionAt = stamp;
         updateUserCaptionVisibility(!!fromUser);
@@ -1198,6 +1198,11 @@
     function trackSubtitle(data, speaker, fullText) {
         if (!data) return;
         const fromUser = isUserSpeaker(data, speaker);
+        if (data.cancelled === true) {
+            st.speaking = false;
+            statusNow();
+            return; // 没有已确认的终点，不把旧句上报为定稿
+        }
         if (data.status === 'start') {
             st.speaking = true;
             updateUserCaptionVisibility(fromUser);
@@ -1209,10 +1214,11 @@
         st.speaking = false;
         const text = String(fullText || data.text || '').trim();
         if (!text) return;
-        emitCaption(text, speaker, fromUser);
+        emitCaption(text, speaker, fromUser, window.kunyuCaptionPlayoutEvents && data._remote_speech_id != null);
     }
 
     function installCaptionHook() {
+        if (window.kunyuCaptionPlayoutEvents) return;
         try {
             const sc = window.StageControl;
             if (!sc || typeof sc.onSubtitle !== 'function') return;
@@ -1230,7 +1236,7 @@
     }
 
     function installCaptionObserverFallback() {
-        if (window.StageControl || st.captionObserver) return;
+        if (window.kunyuCaptionPlayoutEvents || window.StageControl || st.captionObserver) return;
         const line = document.getElementById('vcLine');
         if (!line || typeof MutationObserver !== 'function') return;
         try {
@@ -1861,6 +1867,10 @@
         hookBigscreenToggle();
         window.addEventListener('kunyu-stage-connected', function () {
             try { syncNow(); } catch (e) { /* ignore */ }
+        });
+        window.addEventListener('kunyu-stage-caption', e => {
+            if (!window.kunyuCaptionPlayoutEvents || !e.detail) return;
+            trackSubtitle(e.detail.data, e.detail.speaker, e.detail.text);
         });
         installCaptionHook();
         bindKeys();
