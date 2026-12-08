@@ -840,6 +840,101 @@ def _first_audio_after(rms_per_sec: list[dict], record_start_epoch: float, after
     return None, None
 
 
+def _pcm_response_evidence(cap, feed_epoch, host_log, transcript):
+    """Attribute an onset only inside a unique, closed receiver speech interval."""
+    feed = int(cap["feed_sent_ns"])
+    def to_ns(epoch):
+        return feed + round((float(epoch) - feed_epoch) * 1e9)
+
+    by_id = {}
+    for mark in cap.get("speech_events") or []:
+        tid = mark.get("_trace_id")
+        if tid and mark.get("status") in ("start", "end"):
+            by_id.setdefault(tid, []).append(mark)
+    intervals = {}
+    for tid, marks in by_id.items():
+        starts = [m for m in marks if m["status"] == "start"]
+        ends = [m for m in marks if m["status"] == "end"]
+        if len(starts) == len(ends) == 1:
+            a, b = starts[0], ends[0]
+            if a["received_ns"] < b["received_ns"]:
+                intervals[tid] = (a, b["received_ns"])
+
+    frames = sorted(cap.get("frames") or [], key=lambda f: f["received_ns"])
+    def first_audio(start, end):
+        for f in frames:
+            t, sample = f["received_ns"], f.get("first_above_threshold_sample")
+            rate = f.get("sample_rate") or 0
+            if t >= end:
+                break
+            if t < start or sample is None or not 0 <= sample < (f.get("samples") or 0) or rate <= 0:
+                continue
+            onset = t + round(sample / rate * 1e9)
+            if onset < end:
+                return onset
+        return None
+
+    # A receiver start for a different trace invalidates the attribution from
+    # that point, even if the second trace never delivered an end marker.
+    all_starts = [m for m in cap.get("speech_events") or [] if m.get("status") == "start"]
+    rows, used, opening = [], set(), None
+    for index, log in enumerate(host_log):
+        kind, t = log.get("kind"), log.get("t")
+        if kind not in ("opening", "answer", "advance", "prompt", "time_check"):
+            continue
+        prev = [x for x in transcript if t is not None and 0 <= float(t) - float(x["t"]) < 15]
+        log_turn = log.get("_turn_id", log.get("turn_id"))
+        if log_turn is not None:
+            prev = [x for x in prev if str(x.get("turn_id")) == str(log_turn)]
+        src = max(prev, key=lambda x: float(x["t"])) if prev and kind != "opening" else None
+        src_time = to_ns(src["t"]) if src else feed
+        row = {"kind": kind, "final_to_audio_s": None, "speech_start_to_audio_s": None,
+               "transcript": ((src or {}).get("text") or "")[:30]}
+        if kind != "opening":
+            rows.append(row)
+        if t is None or (src is None and kind != "opening"):
+            continue
+        log_id = log.get("_trace_id") or log.get("trace_id")
+        turn = log.get("_turn_id", log.get("turn_id", (src or {}).get("turn_id")))
+        # Legacy host_log has times rounded to 0.1 s, not trace IDs. It may
+        # match only one same-kind bounded marker, never a nearest neighbour.
+        next_action = min((to_ns(x["t"]) for x in host_log[index+1:] if x.get("t") is not None),
+                          default=float("inf"))
+        candidates = []
+        for tid, (a, end) in intervals.items():
+            start = a["received_ns"]
+            mt = a.get("_turn_id")
+            if tid in used or (log_id is not None and tid != log_id):
+                continue
+            if a.get("kind") not in (None, kind) or (turn is not None and mt is not None and str(mt) != str(turn)):
+                continue
+            identified = log_id is not None or (turn is not None and mt is not None)
+            if not identified and (a.get("kind") != kind or start < to_ns(t) - 50_000_000):
+                continue
+            if start < src_time or (not identified and start >= next_action):
+                continue
+            # Overlapping marker windows cannot identify the owner of a PCM sample.
+            if any(m.get("_trace_id") != tid and start <= m["received_ns"] < end for m in all_starts):
+                continue
+            if any(k != tid and aa["received_ns"] <= start < ee for k, (aa, ee) in intervals.items()):
+                continue
+            candidates.append((tid, start, end))
+        if len(candidates) != 1:
+            continue
+        tid, start, end = candidates[0]
+        used.add(tid)
+        onset = first_audio(start, end)
+        if onset is None:
+            continue
+        if kind == "opening":
+            opening = {"first_audio_s": round((onset - feed) / 1e9, 3)}
+        else:
+            row.update(final_to_audio_s=round((onset - src_time) / 1e9, 3),
+                       speech_start_to_audio_s=round((onset - start) / 1e9, 3))
+    return {"clock": "receiver_monotonic_ns", "opening_from_feed_s": opening,
+            "final_to_audio_s": stats(r["final_to_audio_s"] for r in rows), "per_action": rows}
+
+
 def run_e2e(reps: int = 1) -> dict:
     ensure_idle()
     e2e_dir = MEDIA / "e2e"
@@ -913,8 +1008,12 @@ def run_e2e(reps: int = 1) -> dict:
             "latency_s": round(float(ordered[-1]["t"]) - (wav_t0 + float(seg["end"])), 3),
             "cer": round(cer(seg.get("text", ""), hyp)[0], 3),
         })
-    matched_cer = (sum(cer(m["ref"], m["hyp"])[1] for m in matches) /
-                   sum(cer(m["ref"], m["hyp"])[2] for m in matches)) if matches else None
+    # Similarity filters are useful to measure final timing, not accuracy.
+    # Score the whole reference and capture once: unmatched phrases, extra
+    # recognitions, and wrong text must all count in the reported corpus CER.
+    reference = "".join(seg.get("text") or "" for seg in spec.get("segments") or [])
+    recognized = "".join(str(x.get("text") or "") for x in sorted(transcript, key=lambda x: x["t"]))
+    corpus_cer = cer(reference, recognized)[0] if wav_t0 and normalize_text(reference) else None
 
     # Decision latency: final transcript -> host action queued.
     decisions = []
@@ -964,17 +1063,21 @@ def run_e2e(reps: int = 1) -> dict:
     # Speech-line latency from the server log: say -> TTS first sound -> render chunk.
     speech = []
     says = [e for e in events if e.get("kind") == "say"]
-    for say in says:
+    cache = [(e["t"], m.group(1), m.group(2)) for e in events if
+             (m := re.match(r"\[RemoteM150\] cache (hit|miss) kind=(\S+) chars=\d+", e.get("msg", "")))]
+    for index, say in enumerate(says):
         t_say = float(say["t"])
+        # A renderer record emitted by a later line is never this line's sound.
+        stop = float(says[index + 1]["t"]) if index + 1 < len(says) else float("inf")
+        prior = float(says[index - 1]["t"]) if index else float("-inf")
+        outcomes = [(status, kind) for t, status, kind in cache if prior < t <= t_say]
+        if outcomes == [("hit", say.get("say_kind"))]:
+            continue
         tts = next((e for e in events if e.get("kind") == "tts_first_sound"
-                    and t_say <= float(e["t"]) <= t_say + 12), None)
-        if tts is None:
-            continue
-        render = next((e for e in events if e.get("kind") == "render_chunk"
-                       and float(tts["t"]) - 0.2 <= float(e["t"]) <= float(tts["t"]) + 15
+                    and t_say <= float(e["t"]) < min(t_say + 12, stop)), None)
+        render = next((e for e in events if tts and e.get("kind") == "render_chunk"
+                       and max(t_say, float(tts["t"]) - 0.2) <= float(e["t"]) < min(float(tts["t"]) + 15, stop)
                        and e.get("is_start") == "True"), None)
-        if render is None:
-            continue
         prev = [e for e in events if e.get("kind") == "transcript"
                 and float(e["t"]) <= t_say and t_say - float(e["t"]) < 12]
         src = max(prev, key=lambda e: float(e["t"])) if prev else None
@@ -982,60 +1085,17 @@ def run_e2e(reps: int = 1) -> dict:
             "kind": say.get("say_kind"),
             "say_epoch": round(t_say, 3),
             "text": (say.get("text") or "")[:40],
-            "say_to_tts_first_s": round(float(tts["t"]) - t_say, 3),
-            "tts_first_sound_s": round(float(tts["value"]), 3),
-            "say_to_audio_s": round(float(render["t"]) - t_say, 3),
-            "final_to_audio_s": round(float(render["t"]) - float(src["t"]), 3) if src else None,
-            "render_chunk_s": render.get("render"),
+            "say_to_tts_first_s": round(float(tts["t"]) - t_say, 3) if tts else None,
+            "tts_first_sound_s": round(float(tts["value"]), 3) if tts else None,
+            "say_to_audio_s": round(float(render["t"]) - t_say, 3) if render else None,
+            "final_to_audio_s": round(float(render["t"]) - float(src["t"]), 3) if src and render else None,
+            "render_chunk_s": (render or {}).get("render"),
         })
     opening_speech = next((x for x in speech if x["kind"] == "opening"), None)
     pcm_audio = None
     cap = bundle.get("pcm_capture") or {}
-    if cap.get("frames") and cap.get("feed_sent_ns") and feed_t0:
-        base = int(cap["feed_sent_ns"]) - float(feed_t0) * 1e9
-        frames = cap.get("frames") or []
-        starts = [e for e in (cap.get("speech_events") or []) if e.get("status") == "start"]
-
-        def first_audio_ns(start_ns):
-            for f in frames:
-                if f.get("received_ns", 0) >= start_ns and f.get("first_above_threshold_sample") is not None:
-                    sr = f.get("sample_rate") or 16000
-                    return f["received_ns"] + f["first_above_threshold_sample"] / sr * 1e9
-            return None
-
-        opening_ns = first_audio_ns(int(cap["feed_sent_ns"]))
-        opening_pcm = None
-        if opening_ns is not None:
-            opening_pcm = {"first_audio_s": round((opening_ns - int(cap["feed_sent_ns"])) / 1e9, 3)}
-        per_action = []
-        for log in host_log:
-            kind = log.get("kind")
-            if kind in ("opening", "closing", "yield", "interrupt"):
-                continue
-            t = log.get("t")
-            if not t:
-                continue
-            prev = [x for x in transcript if float(x.get("t", 0)) <= float(t) and float(t) - float(x.get("t")) < 15]
-            if not prev or not starts:
-                continue
-            src = max(prev, key=lambda x: float(x.get("t")))
-            host_t = float(t)
-            st = min(starts, key=lambda e: abs((e["received_ns"] - base) / 1e9 - host_t))
-            audio_ns = first_audio_ns(st["received_ns"])
-            if audio_ns is None:
-                continue
-            per_action.append({
-                "kind": kind,
-                "final_to_audio_s": round((audio_ns - base) / 1e9 - float(src.get("t")), 3),
-                "speech_start_to_audio_s": round((audio_ns - st["received_ns"]) / 1e9, 3),
-                "transcript": (src.get("text") or "")[:30],
-            })
-        pcm_audio = {
-            "clock": "receiver_monotonic_ns",
-            "opening_from_feed_s": opening_pcm,
-            "final_to_audio_s": stats([x["final_to_audio_s"] for x in per_action]),
-            "per_action": per_action,
-        }
+    if cap.get("feed_sent_ns") is not None and feed_t0 is not None:
+        pcm_audio = _pcm_response_evidence(cap, float(feed_t0), host_log, transcript)
 
     # Server-side stage stats.
     tts_first = [e["value"] for e in events if e.get("kind") == "tts_first_sound"]
@@ -1059,7 +1119,7 @@ def run_e2e(reps: int = 1) -> dict:
         "minutes_path": brain.get("minutes_path"),
         "asr": {
             "matched_segments": len(matches),
-            "cer": round(matched_cer, 4) if matched_cer is not None else None,
+            "cer": round(corpus_cer, 4) if corpus_cer is not None else None,
             "final_latency_s": stats([m["latency_s"] for m in matches]),
             "per_segment": matches,
             "server_infer_s": stats(asr_infer),
@@ -1085,7 +1145,7 @@ def run_e2e(reps: int = 1) -> dict:
                 [x["final_to_audio_s"] for x in speech if x.get("final_to_audio_s") is not None]),
             "opening": opening_speech,
             # 没有 PCM 直采时用录屏 RMS 的客户端时钟测量（同一时钟，不混日志时区）。
-            "opening_from_feed_s": (pcm_audio or {}).get("opening_from_feed_s", {}).get("first_audio_s")
+            "opening_from_feed_s": ((pcm_audio or {}).get("opening_from_feed_s") or {}).get("first_audio_s")
                 if pcm_audio else ((opening or {}).get("first_audio_s") if opening else None),
         },
         "pcm_audio": pcm_audio,

@@ -1356,9 +1356,15 @@ class ShowState:
             if action_is_stage:
                 pushed = await self._deliver_push(deliver, snapshot) if online else False
                 if online:
-                    ack = await self._deliver_command(deliver, action,
-                                                      _clean(args) or {},
-                                                      self._revision)
+                    if action == "audio_set" and self._audio["muted"] != snapshot["audio"]["muted"]:
+                        # A newer audio decision (e.g. PANIC) won during push_state.
+                        # Never send its opposite or wait for its ACK.
+                        ack = {"stage_online": True, "delivered": False, "acked": False,
+                               "effect_ms": None, "error": "音频指令已被更新的状态取代"}
+                    else:
+                        ack = await self._deliver_command(deliver, action,
+                                                          _clean(args) or {},
+                                                          snapshot["revision"])
                     ack_meta = {
                         "stage_online": bool(ack.get("stage_online", online)),
                         "delivered": bool(ack.get("delivered")),
@@ -1399,7 +1405,7 @@ class ShowState:
                     extra[key] = value
 
         result: Dict[str, Any] = {
-            "revision": self._revision,
+            "revision": snapshot["revision"],
             "state": snapshot,
             "duplicate": False,
             "degraded": bool(degraded),

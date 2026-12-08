@@ -853,7 +853,7 @@
     // stage.monitor_seq is independent of the program revision.  The first
     // monitor connecting and the last one leaving do not change revision, so
     // the normal snapshot dedupe must not swallow this transition.
-    function applyMonitorState(state, options, stale, revisionEqual) {
+    function applyMonitorState(state, stale, revisionEqual) {
         const stage = state.stage && typeof state.stage === 'object' ? state.stage : null;
         if (!stage) return false;
         const seq = Number(stage.monitor_seq);
@@ -872,7 +872,7 @@
         // Backward compatibility with a server that predates monitor_seq:
         // trust forced/full syncs and equal-revision pushes (monitor changes
         // do not bump revision), but never a stale lower-revision snapshot.
-        if (options.force || !stale || revisionEqual) {
+        if (!stale || revisionEqual) {
             const on = !!stage.monitor_active;
             if (on !== st.monitorActive) {
                 setMonitorActive(on);
@@ -896,13 +896,14 @@
         const revisionKnown = Number.isFinite(revision);
         const revisionEqual = revisionKnown && Number.isFinite(st.lastAppliedRevision)
             && revision === st.lastAppliedRevision;
-        const stale = !options.force && revisionKnown
-            && Number.isFinite(st.lastAppliedRevision)
-            && (revision === st.lastAppliedRevision || revision < st.lastAppliedRevision);
+        // Force reconciles the same revision. It must not roll back a newer
+        // PANIC pushed on this connection. A new socket resets the baseline.
+        const stale = revisionKnown && Number.isFinite(st.lastAppliedRevision)
+            && (revision < st.lastAppliedRevision || (revisionEqual && !options.force));
 
         // Apply the monitor transition before the revision gate: it is
         // ordered by monitor_seq, not by command revision.
-        applyMonitorState(state, options, stale, revisionEqual);
+        applyMonitorState(state, stale, revisionEqual);
         if (stale) return false;
 
         if (revisionKnown) st.lastAppliedRevision = revision;
@@ -1406,6 +1407,15 @@
                     }
                     case 'audio_set': {
                         const muted = args.muted !== undefined ? !!args.muted : !!args.mute;
+                        // A backpressured command may land after a newer state
+                        // push. Keep the authoritative program audio; other
+                        // imperative commands still run under their old contract.
+                        const known = st.state && st.state.audio;
+                        if (Number.isInteger(msg.revision) && Number.isFinite(st.lastAppliedRevision)
+                                && msg.revision <= st.lastAppliedRevision && known
+                                && typeof known.muted === 'boolean' && muted !== known.muted) {
+                            throw new Error('音频指令已被更新的状态取代');
+                        }
                         result = applyAudio({muted: muted});
                         break;
                     }
@@ -1462,6 +1472,7 @@
             return;
         }
         st.pollInFlight = true;
+        const source = st.ws;
         // WS 断开期间只读 state，不发送任何写命令；state 生效后由 applyState 落地。
         fetch('/api/show/state', {headers: stateHeaders(), cache: 'no-store', credentials: 'same-origin'})
             .then(function (response) {
@@ -1469,7 +1480,7 @@
                 return response.json();
             })
             .then(function (body) {
-                if (st.stopped) return;
+                if (st.stopped || st.ws !== source) return;
                 if (st.ws && st.ws.readyState === WebSocket.OPEN) return;
                 const data = body && body.data;
                 const state = extractState(data);
@@ -1504,12 +1515,14 @@
     function requestFullState() {
         if (st.stateRequestPending) return;
         st.stateRequestPending = true;
+        const source = st.ws;
         fetch('/api/show/state', {headers: stateHeaders(), cache: 'no-store', credentials: 'same-origin'})
             .then(function (response) {
                 if (!response.ok) throw new Error('HTTP ' + response.status);
                 return response.json();
             })
             .then(function (body) {
+                if (st.stopped || st.ws !== source) return;
                 const data = body && body.data;
                 const state = extractState(data);
                 if (state) applyState(state, {force: true});

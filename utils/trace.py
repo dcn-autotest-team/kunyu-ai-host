@@ -303,9 +303,9 @@ def summary(run_id: Optional[str] = None) -> Dict[str, Any]:
         first_sound = bucket.get("tts_first_sound")
         audio_start = bucket.get("webrtc_audio_start")
         render = bucket.get("render_first_video")
-        done = bucket.get("speech_done")
+        # A cancelled or silent line can finish without ever producing sound.
         f2a = None
-        for candidate in (audio_start, first_sound, done):
+        for candidate in (audio_start, first_sound):
             f2a = _ms((candidate or {}).get("t"), (final or {}).get("t"))
             if f2a is not None:
                 break
