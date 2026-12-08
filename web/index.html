@@ -251,12 +251,6 @@
         }
         .icon-box .icon { width: 16px; height: 16px; }
         .head-tools { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 10px; min-width: 0; }
-        .head-link {
-            display: inline-flex; align-items: center; gap: 4px;
-            font-size: 12px; padding: 4px 2px; white-space: nowrap;
-        }
-        .head-link:hover { color: var(--kt-red-ink); }
-        .head-link .icon { width: 14px; height: 14px; }
         .monitor-live {
             display: inline-flex; align-items: center; gap: 6px;
             font-size: 12px; white-space: nowrap;
@@ -952,7 +946,6 @@
             .stage-hero { margin-bottom: 12px; }
             .card-head { padding: 10px 13px; gap: 8px; }
             .head-tools { gap: 8px; }
-            .head-link { display: none; }
             .stage-controls { padding: 10px 13px; gap: 6px; }
             .control-field { width: 100%; }
             .stage-select { max-width: none; width: 100%; }
@@ -1092,7 +1085,6 @@
 
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
     <symbol id="i-monitor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="4" rx="2"/><path d="M8 21h8"/><path d="M12 18v3"/><circle cx="17" cy="8.5" r="1"/></symbol>
-    <symbol id="i-external" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
     <symbol id="i-maximize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
     <symbol id="i-plug" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></symbol>
     <symbol id="i-unplug" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m19 5-3 3"/><path d="m2 22 3-3"/><path d="M6.3 9.7 3 13l8 8 3.3-3.3"/><path d="M9.7 6.3 13 3l8 8-3.3 3.3"/><path d="m14 10 4 4"/></symbol>
@@ -1123,7 +1115,8 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
                 </button>
                 <div class="nav-dropdown" id="manageDropdown" role="menu" aria-labelledby="manageTrigger" hidden>
-                    <a role="menuitem" href="/console.html" target="_blank">远程编导台<small>手机 / 平板控场 · 播报与客屏</small></a>
+                    <a role="menuitem" href="/console.html" target="_blank" rel="noopener" data-console-link>远程编导台<small>手机 / 平板控场 · 播报与客屏</small></a>
+                    <a role="menuitem" href="./kickoff.html" target="_blank" rel="noopener noreferrer">启动会彩排<small>编排节目单 · 本机彩排</small></a>
                     <a role="menuitem" href="/host.html" target="_blank">会议主持<small>听会 · 主持 · 纪要</small></a>
                     <a role="menuitem" href="/manage.html" target="_blank">管理工作台<small>形象 · 音色 · 运行监控</small></a>
                 </div>
@@ -1154,10 +1147,6 @@
                     <span class="monitor-live" id="monitorLive"><i class="monitor-dot"></i><span id="monitorLiveText">待机</span></span>
                     <span class="monitor-rec" id="monitorRec" hidden>REC · 00:00</span>
                     <span class="monitor-notice" id="monitorNotice"></span>
-                    <a class="head-link" href="/console.html" target="_blank" rel="noopener" data-console-link>
-                        远程编导台
-                        <svg class="icon" aria-hidden="true"><use href="#i-external"/></svg>
-                    </a>
                 </div>
             </div>
 

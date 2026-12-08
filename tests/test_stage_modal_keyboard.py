@@ -124,7 +124,7 @@ class StageKeyboardTest(unittest.IsolatedAsyncioTestCase):
                 self.assertGreaterEqual(box["x"],-0.5)
                 self.assertLessEqual(box["x"]+box["width"],width+0.5)
                 self.assertEqual(await p.evaluate("document.documentElement.scrollWidth"),width)
-                self.assertEqual(await menu.get_by_role("menuitem").count(),3)
+                self.assertEqual(await menu.get_by_role("menuitem").count(),4)
                 await p.keyboard.press("Escape")
                 self.assertTrue(await menu.is_hidden())
                 self.assertTrue(await opener.evaluate("e=>e===document.activeElement"))
@@ -136,6 +136,34 @@ class StageKeyboardTest(unittest.IsolatedAsyncioTestCase):
                 await p.locator("#captionFontSize").select_option("large")
                 await p.keyboard.press("Escape")
                 self.assertTrue(await settings.is_hidden())
+
+    async def test_kickoff_opens_from_stage_and_console_without_replacing_either(self):
+        p = self.page
+        await p.context.route("**/*", self.route)  # Include the rehearsal tab.
+        for name, opener, role in (
+            ("index.html", "#manageTrigger", "menuitem"),
+            ("console.html", ".normal-tools summary", "link"),
+        ):
+            with self.subTest(page=name):
+                url = f"http://keyboard.test/{name}?control_token=fixture"
+                await p.goto(url)
+                if name == "index.html":
+                    self.assertEqual(await p.locator(".card-head a[href*='console.html']").count(), 0)
+                    self.assertEqual(await p.locator("#manageDropdown [data-console-link]").count(), 1)
+                await p.locator(opener).click()
+                source_url = p.url  # The console consumes its control token on load.
+                link = p.get_by_role(role, name="启动会彩排")
+                self.assertEqual(await link.count(), 1)
+                self.assertEqual(await link.get_attribute("href"), "./kickoff.html")
+                async with p.expect_popup() as popup:
+                    await link.click()
+                desk = await popup.value
+                await desk.get_by_role("button", name="编排节目单").wait_for(timeout=3500)
+                self.assertEqual(desk.url, "http://keyboard.test/kickoff.html")
+                self.assertEqual(p.url, source_url)
+                self.assertTrue(await desk.locator("#take-button").is_disabled())
+                await desk.close()
+        self.assertEqual(self.commands, [])
 
     async def console_page(self):
         p=self.page
@@ -153,10 +181,11 @@ class StageKeyboardTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_take_shortcut_does_not_fire_from_modal_drawer(self):
         p=await self.console_page()
+        await p.locator("#directorMode").select_option("expert")  # Shift+Enter is armed only here.
         old=self.state.snapshot()["program"]["scene"]
         self.assertNotEqual(old,self.state.snapshot()["preview"]["scene"])
         await p.locator("#btnPreflight").click()
-        await p.locator('[data-drawer-jump="audit"]').focus()
+        await p.locator('#consoleDrawer [data-drawer-jump="audit"]').focus()
         # Shift+Enter on the drawer's navigation button is not an on-air command.
         await p.keyboard.press("Shift+Enter")
         await p.wait_for_timeout(180)
@@ -174,7 +203,7 @@ class StageKeyboardTest(unittest.IsolatedAsyncioTestCase):
         trigger=p.locator("#btnPreflight")
         await trigger.focus()
         await p.keyboard.press("Enter")
-        await p.locator('[data-drawer-jump="audit"]').click()
+        await p.locator('#consoleDrawer [data-drawer-jump="audit"]').click()
         self.assertEqual(await p.locator("#drawerTitle").inner_text(),"命令记录")
         await p.keyboard.press("Escape")
         self.assertTrue(await p.locator("#consoleDrawer").is_hidden())
