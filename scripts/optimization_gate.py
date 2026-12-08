@@ -127,6 +127,7 @@ CURATED_TESTS = [
     "tests.test_caption_static",
     "tests.test_speech_gate",
     "tests.test_speech_first",
+    "tests.test_llm_fragments",
     "tests.test_theme_static",
     "tests.test_voiceprint_js",
     "tests.test_voiceprint_static",

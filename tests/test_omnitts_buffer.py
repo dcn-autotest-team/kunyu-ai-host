@@ -155,11 +155,17 @@ def _wav(samples: np.ndarray, sample_rate: int) -> bytes:
 
 def _feed(tts, samples, text="一句话。", src_sr=16000, delay=0.0,
           split=733, on_chunk=None, wav=False):
-    """把合成音频按指定分块/延迟送进替身响应，跑一遍 txt_to_audio。"""
+    """把合成音频按指定分块/延迟送进替身响应，跑一遍 txt_to_audio。
+
+    这里验收的是基础预缓冲阈值（omni_tts_prebuffer_sec）契约。生产 .env 会
+    设 OMNI_TTS_RENDER_LEAD_SEC=0.8（额外渲染前瞻），gate 会加载 .env，若
+    不钉住它，本文件的阈值断言就会随部署环境漂移。
+    """
     payload = _wav(samples, src_sr) if wav else _pcm(samples)
     chunks = [payload[i:i + split] for i in range(0, len(payload), split)]
     res = TimedResponse(chunks, delay=delay, on_chunk=on_chunk)
-    with patch("tts.omnitts.requests.post", return_value=res):
+    with patch("tts.omnitts.requests.post", return_value=res), \
+            patch.object(omnitts, "RENDER_LEAD_SEC", 0.0):
         tts.txt_to_audio((text, {}))
     return res
 
@@ -168,19 +174,22 @@ def _feed(tts, samples, text="一句话。", src_sr=16000, delay=0.0,
 
 
 class PrebufferStageTest(unittest.TestCase):
+    # 这些用例断言的是“攒够阈值才出声”这一样本级契约。替身按需给块
+    # （delay=0，消费线程拉一块才产一块），on_chunk(idx) 即“已处理 idx 块”，
+    # 因此断言的块数与机器负载无关；若加块间 sleep，慢负载下消费线程会落后
+    # 于网络替身，observed[12] 会假失败（2026-12-08 gate 复现）。
     def test_no_frame_fed_before_prebuffer_threshold(self):
-        # 现场节奏：每块 160ms @24k、块间 30ms（0.4x 实时压缩到测试尺度）。
-        # 攒够 1.5s 前一帧不送；跨过阈值后必须已经开始送帧。
+        # 每块 160ms @24k。攒够 1.5s 前一帧不送；跨过阈值后必须已经开始送帧。
         tts, parent, calls = _make(src_sr=24000)
         samples = _ramp(SRC_BLOCK_24K * 20)          # 3.2s @24k
         observed = {}
 
         def on_chunk(idx):
-            # idx 从 0 计：此刻已交付 idx+1 块、idx 块已完全离开网络替身。
+            # idx 从 0 计：此刻消费线程已处理完 idx 块。
             observed[idx] = len(parent.frames)
 
         res = _feed(tts, samples, src_sr=24000, split=SRC_BLOCK_24K * 2,
-                    delay=0.03, on_chunk=on_chunk)
+                    delay=0.0, on_chunk=on_chunk)
 
         self.assertIsNotNone(res.done_at)
         self.assertEqual(calls, [])
@@ -201,7 +210,7 @@ class PrebufferStageTest(unittest.TestCase):
         # 3.0s 音频：过阈值后开始按序送帧，且边收边喂（不是攒整句）。
         tts, parent, calls = _make()
         samples = _ramp(48000)
-        res = _feed(tts, samples, delay=0.02, split=4000)
+        res = _feed(tts, samples, delay=0.0, split=4000)
 
         self.assertIsNotNone(res.done_at)
         self.assertEqual(calls, [])
@@ -225,7 +234,7 @@ class PrebufferStageTest(unittest.TestCase):
         # 0.6s 音频（短句）不足 1.5s：正常结束后一次性送出，不丢样本。
         tts, parent, calls = _make()
         samples = _ramp(9600)
-        res = _feed(tts, samples, delay=0.03)
+        res = _feed(tts, samples, delay=0.0)
 
         self.assertIsNotNone(res.done_at)
         self.assertEqual(calls, [])

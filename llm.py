@@ -94,16 +94,21 @@ def warm_up_llm(opt) -> None:
         logger.warning("llm client warmup skipped: %s", e)
 
 
-# Chat answers are synthesized sentence by sentence.  Splitting at every
-# comma makes short clauses separate TTS requests; the next request only
-# starts after the previous stream ends, leaving ~1.2s of silence between
-# clauses.  Keep short clauses together and split at sentence ends (or a
-# long clause / fragment cap) so the next request starts while the prior
-# audio is still playing.
+# Chat answers are synthesized in sentence groups, not tiny clauses.  One
+# fragment == one TTS request: every request pays ~1.0-1.9 s of first-sound
+# latency, restarts the renderer at frame 0 and resets prosody, so splitting
+# every ~16 chars makes the answer sound like "say one bit, pause, say the
+# next".  Merge whole sentences until TTS_MIN_FRAGMENT_CHARS and only cut
+# mid-sentence when TTS_MAX_FRAGMENT_CHARS forces it (preferring the last
+# clause break).  Merging costs only the time the model needs to stream those
+# characters, which is small next to the TTS first-sound latency.
 TTS_SENTENCE_END = "。！？!?…\n"
 TTS_CLAUSE_END = "，,；;：:"
-TTS_MIN_CLAUSE_CHARS = max(4, int(os.getenv("HOST_TTS_MIN_CLAUSE_CHARS", "16") or 16))
-TTS_MAX_FRAGMENT_CHARS = max(20, int(os.getenv("HOST_TTS_MAX_FRAGMENT_CHARS", "60") or 60))
+TTS_MIN_FRAGMENT_CHARS = max(
+    20, int(os.getenv("HOST_TTS_MIN_FRAGMENT_CHARS", "60") or 60))
+TTS_MAX_FRAGMENT_CHARS = max(
+    TTS_MIN_FRAGMENT_CHARS,
+    int(os.getenv("HOST_TTS_MAX_FRAGMENT_CHARS", "140") or 140))
 
 
 def _speech_fragments(deltas):
@@ -114,11 +119,19 @@ def _speech_fragments(deltas):
             continue
         for char in delta:
             buf += char
-            if (char in TTS_SENTENCE_END
-                    or (char in TTS_CLAUSE_END and len(buf) >= TTS_MIN_CLAUSE_CHARS)
-                    or len(buf) >= TTS_MAX_FRAGMENT_CHARS):
-                yield buf
-                buf = ""
+            if char in TTS_SENTENCE_END:
+                if buf.strip() and len(buf.strip()) >= TTS_MIN_FRAGMENT_CHARS:
+                    yield buf
+                    buf = ""
+                continue
+            if len(buf) >= TTS_MAX_FRAGMENT_CHARS:
+                # Prefer the last clause break so no phrase is cut in half; a
+                # punctuation-free run falls back to a hard cut at the cap.
+                cut = max(buf.rfind(c) for c in TTS_CLAUSE_END) + 1
+                if cut <= 0:
+                    cut = len(buf)
+                yield buf[:cut]
+                buf = buf[cut:]
     if buf.strip():
         yield buf
 
