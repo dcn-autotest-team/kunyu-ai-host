@@ -93,7 +93,7 @@
         }
         .nav-dropdown a small { font-size: 12px; }
         @media (max-width: 680px) {
-            .nav-dropdown { left: 0; right: auto; }
+            .nav-dropdown { left: 50%; right: auto; transform: translateX(-50%); }
         }
         .header-status { display: flex; align-items: center; gap: 10px; margin-left: 4px; }
 
@@ -1236,7 +1236,7 @@
                 </button>
                 <button class="stage-btn btn-danger-custom" id="btnStop" onclick="stop()" style="display:none;">断开连接</button>
                 <button class="stage-btn btn-outline-custom console-rec" id="btnRecToggle" onclick="toggleRecord()">开始录制</button>
-                <button class="stage-btn btn-outline-custom" id="btnCaptions" onclick="openCaptionDrawer()">
+                <button class="stage-btn btn-outline-custom" id="btnCaptions" aria-haspopup="dialog" aria-controls="captionDrawer" aria-expanded="false" onclick="openCaptionDrawer()">
                     <svg class="icon" aria-hidden="true"><use href="#i-captions"/></svg>
                     完整字幕
                 </button>
@@ -1359,7 +1359,7 @@
 </div>
 
 <aside class="caption-drawer" id="captionDrawer" role="dialog" aria-modal="true"
-       aria-label="完整字幕" aria-hidden="true">
+       aria-label="完整字幕" aria-hidden="true" inert>
     <header class="cd-head">
         <div class="cd-head-main">
             <div class="cd-eyebrow">Live transcript</div>
@@ -3337,7 +3337,10 @@ function openCaptionDrawer() {
     const drawer = document.getElementById('captionDrawer');
     const backdrop = document.getElementById('captionBackdrop');
     if (!drawer) return;
+    if (_capDrawerOpen) return;
     _capDrawerOpen = true;
+    drawer.inert = false;
+    document.getElementById('btnCaptions').setAttribute('aria-expanded', 'true');
     _capStickBottom = true;
     _capUnread = 0;
     drawer.classList.add('open');
@@ -3350,18 +3353,23 @@ function openCaptionDrawer() {
     _capLiveTimer = setInterval(updateCaptionLiveState, 4000);
     requestAnimationFrame(() => {
         const search = document.getElementById('captionSearch');
-        if (search) search.focus();
+        if (_capDrawerOpen && search) search.focus({preventScroll: true});
     });
 }
 
 function closeCaptionDrawer() {
     const drawer = document.getElementById('captionDrawer');
     const backdrop = document.getElementById('captionBackdrop');
+    if (!_capDrawerOpen) return;
     _capDrawerOpen = false;
+    const opener = document.getElementById('btnCaptions');
+    opener.setAttribute('aria-expanded', 'false');
+    opener.focus({preventScroll: true});
     _capUnread = 0;
     if (_capLiveTimer) { clearInterval(_capLiveTimer); _capLiveTimer = null; }
     if (drawer) {
         drawer.classList.remove('open');
+        drawer.inert = true;
         drawer.setAttribute('aria-hidden', 'true');
     }
     if (backdrop) backdrop.classList.remove('open');
@@ -3515,6 +3523,18 @@ function initCaptionUi() {
             updateFollowPill();
         });
     }
+    const drawer = document.getElementById('captionDrawer');
+    drawer.addEventListener('keydown', (e) => {
+        if (e.key !== 'Tab' || !_capDrawerOpen) return;
+        // Search results, speaker filters and the follow button can appear while open.
+        const controls = [...drawer.querySelectorAll('button:not(:disabled), input:not(:disabled), a[href], [tabindex="0"]')]
+            .filter(el => el.getClientRects().length > 0);
+        const first = controls[0], last = controls[controls.length - 1];
+        if (first && ((e.shiftKey && e.target === first) || (!e.shiftKey && e.target === last))) {
+            e.preventDefault();
+            (e.shiftKey ? last : first).focus();
+        }
+    });
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
             if (_capDrawerOpen) closeCaptionDrawer();

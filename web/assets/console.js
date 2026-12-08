@@ -1954,7 +1954,7 @@
         const drawer = $('consoleDrawer');
         const backdrop = $('drawerBackdrop');
         if (!drawer || !backdrop) return;
-        drawerReturnFocus = document.activeElement;
+        if (drawer.hidden) drawerReturnFocus = document.activeElement;
         setText('drawerTitle', title);
         drawer.querySelectorAll('[data-drawer-panel]').forEach((section) => {
             section.hidden = section.dataset.drawerPanel !== panel;
@@ -2089,7 +2089,7 @@
             if (!focusables.length) return;
             const first = focusables[0];
             const last = focusables[focusables.length - 1];
-            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+            if (event.shiftKey && (document.activeElement === first || document.activeElement === $('consoleDrawer'))) { event.preventDefault(); last.focus(); }
             else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
         });
         const drawerTitles = {editor: '编辑待播文案', graphic: '屏幕资料', preflight: '上线预检', audit: '命令记录', speech: '数字人播报', meeting: '会议运行', programme: '节目设置'};
@@ -2182,7 +2182,7 @@
         });
         window.addEventListener('keydown', (event) => {
             if (event.key !== 'Enter' || !event.shiftKey || event.defaultPrevented) return;
-            if (document.activeElement?.matches('textarea, input, select') || settings.open || confirmation.open) return;
+            if (document.activeElement?.matches('textarea, input, select') || settings.open || confirmation.open || !$('consoleDrawer').hidden) return;
             event.preventDefault();
             takeNow();
         });

@@ -1844,6 +1844,8 @@ function applyViewerState(data) {
 }
 let autoLoopbackNote = false;   // 本机无麦克风时自动切电脑声音的提示标记
 let spectatorTab = false;       // 会议已在别的页面进行：本页不自动接管，避免投影页失去声音
+let pendingRebind = null, rebindFailed = false, statusUnavailable = false;
+let statusRequest = 0, statusApplied = 0;
 // 服务端有没有声卡：没有（如 150）时改由浏览器采集、WebSocket 推 16k PCM
 let serverCapture = true;
 let browserCapture = null;      // {stream, ctx, src, node, ws, mode}
@@ -2130,12 +2132,20 @@ function updateSessionBadge() {
     if (badge) badge.classList.toggle('is-on', on || busy);
     if (badgeDot) badgeDot.className = 'kt-dot ' + (on ? 'is-on' : busy ? 'is-busy' : 'is-off');
     const stageText = document.getElementById('stageLiveText');
-    if (stageText) stageText.textContent = stagePhase === 'live' ? 'AI 主持中' : stagePhase === 'opening' ? '正在打开' : '未打开';
+    if (stageText) stageText.textContent = stagePhase !== 'live' ? (stagePhase === 'opening' ? '正在打开' : '未打开')
+        : statusUnavailable ? '会议状态待确认' : !liveMeeting ? '画面已打开'
+        : pendingRebind ? '正在接回会议' : spectatorTab ? '本页未接管' : 'AI 主持中';
     const stageDot = document.getElementById('stageDot');
     if (stageDot) stageDot.style.opacity = stagePhase === 'live' ? '1' : stagePhase === 'opening' ? '.7' : '.4';
 }
 
 function setSession(sid) {
+    if (sid !== sessionid) {
+        if (pendingRebind) pendingRebind.abort();
+        pendingRebind = null;
+        rebindFailed = false;
+        if (liveMeeting && !baselineMode) spectatorTab = true;
+    }
     sessionid = sid;
     rememberStageSession(sid);
     updateButtons();
@@ -2466,24 +2476,12 @@ async function connect(silent) {
         reconnectFailed = false;
         autoReconnectTried = false;
         if (liveMeeting && !baselineMode && (silent || wasAttachedToMeeting())) {
-            try { sessionStorage.setItem(SS_ATTACHED, '1'); } catch (e) {}
-            try {
-                const rb = await fetch('/api/host/rebind', {
-                    method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ sessionid: answer.sessionid })
-                });
-                if (!rb.ok) {
-                    let msg = '会议还没接回来';
-                    try { const j = await rb.json(); msg = j.message || msg; } catch (err) {}
-                    console.warn('[host] rebind failed:', msg);
-                }
-            } catch (err) {
-                console.warn('[host] rebind request failed:', err);
-            }
-            refreshStatus();
+            await takeoverMeeting(true);
         } else if (liveMeeting && !baselineMode) {
             // 全新的第二个标签页：不抢正在进行的会议，只提示可手动接管
             spectatorTab = true;
+            updateButtons();
+            updateSessionBadge();
             console.warn('[host] meeting is live in another page; not taking over');
             refreshStatus();
         }
@@ -5172,10 +5170,15 @@ async function decideTtsVoiceSwitch(approve) {
 })();
 
 async function refreshStatus() {
+    const seq = ++statusRequest;
     try {
         const resp = await fetch('/api/host/status', { cache: 'no-store' });
         const data = await resp.json();
-        const payload = data.data || {};
+        if (!resp.ok || data.code !== 0 || !data.data) throw new Error('会议状态不可用');
+        if (seq < statusApplied) return;
+        statusApplied = seq;
+        statusUnavailable = false;
+        const payload = data.data;
         // 断线后服务端可能尚未反映断开；本页没有采集流时应允许恢复收音。
         if (payload.capture === 'browser' && wasAttachedToMeeting() && !browserCapture) payload.running = false;
         trackLive(payload);
@@ -5183,28 +5186,56 @@ async function refreshStatus() {
         renderTtsVoiceSwitch(payload.tts_voice_switch);
         if (window.hostBaseline) window.hostBaseline.observe(payload);
     } catch (e) {
-        renderStatus({});
+        if (seq < statusApplied) return;
+        statusApplied = seq;
+        statusUnavailable = true;  // Unknown is not a confirmed empty meeting.
+        document.getElementById('asrText').textContent = '状态待确认';
+        document.getElementById('asrPill').classList.remove('is-on');
+        document.getElementById('dotASR').className = 'kt-dot is-off';
+        renderHostStageSidebar(null);
+        updateButtons();
+        updateSessionBadge();
     }
 }
 
-async function takeoverMeeting() {
+async function takeoverMeeting(automatic = false) {
     if (!sessionid) return showError('请先点「打开画面」');
+    if (pendingRebind || !liveMeeting) return;
+    const sid = sessionid, gen = frameGen, op = new AbortController();
+    const current = () => pendingRebind === op && gen === frameGen && sid === sessionid && liveMeeting;
+    pendingRebind = op;
+    spectatorTab = true;
+    rebindFailed = false;
+    updateButtons();
+    updateSessionBadge();
+    const timer = setTimeout(() => op.abort(), 10000);
     try {
         const rb = await fetch('/api/host/rebind', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ sessionid }),
+            body: JSON.stringify({ sessionid: sid }), signal: op.signal,
         });
-        if (!rb.ok) {
-            let msg = '接管失败';
-            try { const j = await rb.json(); msg = j.message || msg; } catch (e) {}
-            throw new Error(msg);
+        const result = await rb.json();
+        if (!current()) return;
+        if (!rb.ok || result.code !== 0 || String(result.data?.sessionid ?? '') !== String(sid)) {
+            throw new Error(result.message || '服务端未确认本页会话');
         }
+        // Ignore status requests started before this acknowledgement.
+        statusApplied = ++statusRequest;
         spectatorTab = false;
         try { sessionStorage.setItem(SS_ATTACHED, '1'); } catch (e) {}
         refreshStatus();
-        updateButtons();
     } catch (e) {
-        showError('接管失败：' + (e.message || '网络错误'));
+        if (!current()) return;
+        rebindFailed = true;
+        if (automatic) console.warn('[host] rebind failed:', e.message || e);
+        else showError('接管失败：' + (e.message || '网络错误'));
+    } finally {
+        clearTimeout(timer);
+        if (pendingRebind === op) {
+            pendingRebind = null;
+            updateButtons();
+            updateSessionBadge();
+        }
     }
 }
 
@@ -5260,17 +5291,28 @@ function updateButtons() {
     }
     if (!liveMeeting) spectatorTab = false;
     const startHint = document.getElementById('startHint');
+    if (statusUnavailable) {
+        [btnStart, btnStartTop, btnPlaybackOnly, btnInterrupt, btnStop].forEach(btn => {
+            if (btn) btn.disabled = true;
+        });
+    }
     if (spectatorTab && liveMeeting) {
         btnStart.style.display = 'none';
         btnInterrupt.style.display = 'none';
         btnStop.style.display = 'none';
         const tk = document.getElementById('btnTakeover');
-        if (tk) tk.style.display = '';
+        if (tk) {
+            tk.style.display = '';
+            tk.disabled = !sessionid || !!pendingRebind || statusUnavailable;
+        }
         const top = document.getElementById('btnStartTop');
         if (top) top.style.display = 'none';
         if (startHint) {
             startHint.style.display = '';
-            startHint.textContent = '会议正在另一个页面进行中；要切到本页请点「接管会议」。';
+            startHint.textContent = statusUnavailable ? '会议状态暂时无法确认。'
+                : pendingRebind ? '正在将会议接回本页…'
+                : rebindFailed ? '会议未接回本页，后台会议未被结束。点「接管会议」重试。'
+                : '会议正在另一个页面进行中；要切到本页请点「接管会议」。';
         }
         return;
     }
@@ -5279,7 +5321,9 @@ function updateButtons() {
     if (startHint) {
         startHint.style.display = '';
         const appFrames = Number((lastStatusData || {}).source_frames || 0);
-        if (!sessionid && !liveMeeting) {
+        if (statusUnavailable) {
+            startHint.textContent = '会议状态暂时无法确认。';
+        } else if (!sessionid && !liveMeeting) {
             startHint.textContent = '先点「打开画面」，再回来点「开始听会」。';
         } else if (!liveMeeting) {
             startHint.textContent = appActive
@@ -5325,6 +5369,8 @@ function trackLive(data) {
     booted = true;
     liveMeeting = !!brain && (brain.state === 'discussing' || brain.state === 'closing');
     inputRunning = !!data.running;
+    if (liveMeeting && !baselineMode && (firstPoll || (sessionid && data.sessionid
+            && String(sessionid) !== String(data.sessionid)))) spectatorTab = true;
     if (liveMeeting && !pc) {
         // 刷新/切页回来：只要这个标签页之前看过这场会（有绑定标记或
         // 持久化 session），就直接续接画面；不能再要求“采集还在跑”，
@@ -5342,6 +5388,9 @@ function trackLive(data) {
         }
     }
     if (!liveMeeting) {
+        if (pendingRebind) pendingRebind.abort();
+        pendingRebind = null;
+        rebindFailed = false;
         autoReconnectTried = false;
         if (stopping) stopping = false;   // 会议已结束/已丢：不能一直卡在“正在收尾”
         if (brain && brain.state === 'closed') clearAttached();
@@ -5382,6 +5431,10 @@ if (ONE_CLICK_MODE && APP_CAPTURE_MODE && !referenceMode) {
         let tries = 0;
         const tick = function () {
             if (liveMeeting || starting || !sessionid) return;
+            if (statusUnavailable) {  // Do not autostart another meeting during a status outage.
+                if (++tries < 50) setTimeout(tick, 100);
+                return;
+            }
             // 事件包还没加载完就等一会儿，避免自动开始失败。
             if (EVENT_PACK_ID && !eventPackCache && tries < 50) {
                 tries += 1;
