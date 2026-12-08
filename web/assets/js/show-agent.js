@@ -686,7 +686,7 @@
             document.body.classList.toggle('captions-host-only', mode === 'host_only');
             document.body.dataset.showCaptionMode = mode;
             if (mode !== 'host_only' || !visible) {
-                document.body.classList.remove('show-caption-user');
+                clearUserCaptionVisibility();
             }
         } catch (e) { /* ignore */ }
         return {visible: visible, mode: mode};
@@ -1182,18 +1182,25 @@
             || String(speaker || '').indexOf('你') === 0;
     }
 
-    function updateUserCaptionVisibility(fromUser) {
+    function clearUserCaptionVisibility() {
+        const body = document.body;
+        if (!body) return;
+        body.classList.remove('show-caption-user');
+        body.classList.remove('preview-caption-user');
+    }
+
+    function updateUserCaptionVisibility(fromUser, previewOnly) {
         try {
             if (!document.body) return;
             if (st.captionMode === 'host_only' && st.captionVisible && fromUser) {
-                document.body.classList.add('show-caption-user');
+                // A guest final may overlap real host playout. Keep the ordinary
+                // monitor's guest-turn mask, but never cover the host on program.
+                clearUserCaptionVisibility();
+                document.body.classList.add(previewOnly ? 'preview-caption-user' : 'show-caption-user');
                 clearTimeout(st.captionHideTimer);
-                st.captionHideTimer = setTimeout(function () {
-                    const body = document.body;
-                    if (body) body.classList.remove('show-caption-user');
-                }, 4500);
+                st.captionHideTimer = setTimeout(clearUserCaptionVisibility, 4500);
             } else if (!fromUser) {
-                document.body.classList.remove('show-caption-user');
+                clearUserCaptionVisibility();
             }
         } catch (e) { /* ignore */ }
     }
@@ -1205,9 +1212,7 @@
         if (!distinctPlayback && content === st.lastCaptionText && stamp - st.lastCaptionAt < 600) return;
         st.lastCaptionText = content;
         st.lastCaptionAt = stamp;
-        if (!(fromUser && window.kunyuCaptionPlayoutEvents && st.speaking)) {
-            updateUserCaptionVisibility(!!fromUser);
-        }
+        updateUserCaptionVisibility(!!fromUser, fromUser && window.kunyuCaptionPlayoutEvents && st.speaking);
         send({
             type: 'caption',
             data: {
@@ -1874,6 +1879,8 @@
             const style = document.createElement('style');
             style.id = 'showAgentStyle';
             style.textContent = [
+                'body.captions-host-only.preview-caption-user #videoCaption,',
+                'body.captions-host-only.preview-caption-user:not(.directed-projection) #bigscreenCaption,',
                 'body.captions-host-only.show-caption-user #videoCaption,',
                 'body.captions-host-only.show-caption-user #bigscreenCaption {',
                 '  display: none !important;',

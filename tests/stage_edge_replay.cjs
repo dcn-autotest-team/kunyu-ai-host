@@ -103,3 +103,55 @@ test('formal program waits for native activation before a successful acknowledgm
     const a=await f.cmd('d','display_set',{bigscreen:true});
     assert.equal(a.ok,true); assert.equal(a.result.applied,true);
 });
+
+function overlapSurfaces() {
+    const f=setup();
+    const doc=f.ctx.document, captionAnnounce={textContent:''}; let css='';
+    const get=doc.getElementById;
+    doc.getElementById=id=>id==='captionAnnounce'?captionAnnounce:get(id);
+    doc.createElement=()=>({}); doc.head={appendChild:el=>{css=el.textContent;}};
+    f.run(between(agent,'function installStyles()', '    // ─── 对外接口')+';installStyles()');
+    // Evaluate the installed display:none rules against the two simulated body
+    // states; do not infer visibility from _subBuf or from speaking alone.
+    const hidden=id=>css.split('}').some(block=>{
+        const [selectors,decl]=block.split('{'); if (!/display:\s*none/.test(decl || '')) return false;
+        return selectors.split(',').some(raw=>{
+            const s=raw.trim(); if (!s.endsWith(' #'+id)) return false;
+            const no=[...s.matchAll(/:not\(\.([\w-]+)\)/g)].map(x=>x[1]);
+            const yes=[...s.replace(/:not\([^)]+\)/g,'').matchAll(/\.([\w-]+)/g)].map(x=>x[1]);
+            return no.every(k=>!f.classes.has(k)) && yes.every(k=>f.classes.has(k));
+        });
+    });
+    const project=on=>{
+        f.ctx.document.fullscreenElement=on?doc.body:null; f.stage.hidden=!on;
+        for (const c of ['bigscreen-on','directed-projection']) on?f.classes.add(c):f.classes.delete(c);
+    };
+    const host=id=>f.run(`displaySubtitle({status:'start',text:'主持的整句',_remote_speech_id:${id}})`);
+    const guest=()=>f.run("displaySubtitle({from:'user',status:'final',text:'会场发言'})");
+    const end=id=>f.run(`displaySubtitle({status:'end',text:'主持的整句',_remote_speech_id:${id}})`);
+    return {f,hidden,project,host,guest,end,captionAnnounce};
+}
+test('after leaving projection, host-only hides the local guest turn without cancelling host playout',()=>{
+    const {f,hidden,project,host,guest,end,captionAnnounce}=overlapSurfaces();
+    project(true); f.ctx.mode({mode:'all',visible:true}); host(100);
+    f.ctx.mode({mode:'all',visible:false}); project(false);
+    f.ctx.mode({mode:'host_only',visible:true}); guest();
+    assert.equal(hidden('videoCaption'),true,'the exited projection is a local monitor');
+    assert.equal(f.ctx.tally(),true); assert.deepEqual(f.history,['会场发言']);
+    assert.equal(captionAnnounce.textContent,''); end(100); end(100);
+    assert.deepEqual(f.history,['会场发言','主持的整句']);
+    assert.equal(captionAnnounce.textContent,'鲲语：主持的整句'); assert.equal(f.ctx.tally(),false);
+    assert.deepEqual(f.messages.filter(x=>x.type==='caption').map(x=>x.data.text),f.history);
+    assert.equal(hidden('videoCaption'),false);
+});
+test('host caption survives guest final on program and immediate re-entry while local mask expires',()=>{
+    const {f,hidden,project,host,guest,end}=overlapSurfaces();
+    f.ctx.mode({mode:'host_only',visible:true}); project(true); host(101); guest();
+    assert.equal(f.run('_subBuf'),'主持的整句'); assert.equal(hidden('bigscreenCaption'),false);
+    project(false); assert.equal(hidden('videoCaption'),true);
+    project(true); assert.equal(hidden('bigscreenCaption'),false);
+    project(false); f.advance(4500); assert.equal(hidden('videoCaption'),false);
+    assert.equal(f.ctx.tally(),true); assert.deepEqual(f.history,['会场发言']); end(101);
+    assert.deepEqual(f.history,['会场发言','主持的整句']);
+});
+
