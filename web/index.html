@@ -2395,12 +2395,13 @@ function stop() {
 // ─── 画面内字幕（悬浮在视频底部；纯文本 + 两行滚动）───
 let _capTimer = null;
 
-// 音轨 start/end 是服务端已取帧的粗粒度边界，不是扬声器时钟。
-// 中途不按“字数/秒”猜已读位置；ASR 草稿的合并定时器只负责减少侧栏重绘。
+// 音轨 start/end 是服务端已取帧的时刻，字幕以它为时间轴跟读；语速用
+// 已播完分段实测校准（默认 5 字/秒，150 实测 5.0–5.5），end 一定补齐全文。
 const SUB_MAX_UNITS = 20, SUB_MAX_LINES = 2;
 const SUB_HOLD_MS = 3500, SUB_REVEAL_MS = 120;
 let _subBuf = '', _subSpeaker = '', _subChunkRaw = '', _subVisible = 0, _subFromUser = false;
 let _activeCue = null, _asrDraft = null, _asrDrawTimer = null;
+let _subRate = 5.0, _subRevealTimer = null, _subCueAt = 0, _subRevealFrom = 0;
 const _retiredCueIds = new Set();
 
 function subtitlePlain(text) {
@@ -2435,9 +2436,11 @@ function resetSubtitleBuffer() {
     if (_activeCue) retireCue(_activeCue.key);
     _activeCue = null;
     clearAsrDraft();
+    stopSubtitleReveal();
     _subBuf = _subSpeaker = _subChunkRaw = '';
     _subVisible = 0;
     _subFromUser = false;
+    _subCueAt = 0;
 }
 
 // 只传已接受的媒体生命周期。老舞台代理仍收到原有 onSubtitle；新版
@@ -2515,6 +2518,51 @@ function clearSubtitles() {
     if (_capDrawerOpen) updateCaptionDraft();
 }
 
+function stopSubtitleReveal() {
+    if (_subRevealTimer) {
+        clearTimeout(_subRevealTimer);
+        _subRevealTimer = null;
+    }
+}
+
+function subtitleRevealTick() {
+    _subRevealTimer = null;
+    if (!_activeCue || !_subBuf || _subFromUser) return;
+    const target = _subRevealFrom + Math.floor(
+        Math.max(0, Date.now() - _subCueAt) / 1000 * _subRate);
+    // 只在标点边界推进，绝不把专名/英文词从中间切开；没有标点的长句
+    // 维持第一小句，等 end 再补齐。
+    let visible = Math.min(_subBuf.length, target);
+    while (visible > _subVisible && visible < _subBuf.length
+           && !'，。！？；、,;!?\n'.includes(_subBuf[visible - 1])) {
+        visible -= 1;
+    }
+    if (visible > _subVisible) {
+        _subVisible = visible;
+        finishSubtitleReveal();
+    }
+    if (_subVisible < _subBuf.length) {
+        _subRevealTimer = setTimeout(subtitleRevealTick, SUB_REVEAL_MS);
+    }
+}
+
+function startSubtitleReveal(from) {
+    stopSubtitleReveal();
+    _subRevealFrom = Math.max(0, Number(from) || 0);
+    _subCueAt = Date.now();
+    if (_subRevealFrom >= _subBuf.length) return;
+    _subRevealTimer = setTimeout(subtitleRevealTick, SUB_REVEAL_MS);
+}
+
+// 只对正常播完的分段校准；被打断/取消的 end 不算语速。
+function noteSubtitleRate() {
+    if (!_subBuf || !_subCueAt) return;
+    const duration = (Date.now() - _subCueAt) / 1000;
+    if (duration < 0.5) return;
+    const rate = _subBuf.length / duration;
+    if (rate >= 2 && rate <= 12) _subRate = _subRate * 0.7 + rate * 0.3;
+}
+
 function renderSubtitle() {
     if (_capDrawerOpen) updateCaptionDraft();
     const {wrap, line, partial} = captionEls();
@@ -2556,9 +2604,14 @@ function appendSubtitleCue(text, speaker, key) {
     _activeCue = {text, speaker, key};
     document.body.classList.remove('show-caption-user');
     _subSpeaker = speaker;
-    _subBuf = _subChunkRaw = firstCaptionPhrase(text);
-    _subVisible = _subBuf.length;
+    // 先显示能马上读到的第一小句，其余按 start→end 的实际时长跟读。
+    _subBuf = _subChunkRaw = text;
+    _subVisible = Math.min(text.length, firstCaptionPhrase(text).length);
     finishSubtitleReveal();
+    // 没有标点边界可依时保持旧行为：等 end 一次补齐，避免切断专名。
+    if (/[，。！？；、,;!?\n]/.test(text.slice(_subVisible))) {
+        startSubtitleReveal(_subVisible);
+    }
 }
 
 function showSubtitleCue(text, speaker, fromUser = false) {
@@ -3003,6 +3056,8 @@ function displaySubtitle(data) {
     } else if (status === 'end' && !fromUser) {
         if (!matches) return;
         const cue = _activeCue;
+        stopSubtitleReveal();
+        noteSubtitleRate();
         showSubtitleCue(cue.text, cue.speaker);
         const el = document.getElementById('captionAnnounce');
         if (el) el.textContent = cue.speaker + '：' + cue.text;

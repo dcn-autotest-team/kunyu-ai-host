@@ -135,6 +135,21 @@ class StageCaptionPlayout(unittest.TestCase):
         p.evaluate("s=>say('end',s,24)",line)
         self.assertEqual(p.evaluate("_capHistory[0].text"),line)
 
+    def test_punctuated_line_advances_with_playout_before_end(self):
+        p=self.p
+        line="同时在多个城市布局了区域生产基地；应用场景；主要服务于关键行业的国产化替代需求，包括：；政府电子政务"
+        p.clock.install()
+        p.evaluate("s=>say('start',s,25)",line)
+        first=p.evaluate("_subVisible")
+        self.assertGreater(first,0)
+        p.clock.fast_forward(3000)
+        shown=p.locator('#bigscreenCaption').text_content()
+        self.assertIn("应用场景",shown)
+        self.assertGreater(p.evaluate("_subVisible"),first)
+        self.assertEqual(p.evaluate("_capHistory.length"),0)
+        p.evaluate("s=>say('end',s,25)",line)
+        self.assertEqual(p.evaluate("_capHistory[0].text"),line)
+
     def test_remote_hide_resume_recovers_only_an_active_segment(self):
         p=self.p
         p.evaluate("state(40,false,true);say('start','仍在说',30)")
