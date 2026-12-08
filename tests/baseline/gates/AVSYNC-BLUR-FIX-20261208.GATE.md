@@ -33,7 +33,11 @@
 
 ## AV 专用证据
 
-- `AVSYNC-FIX-20261208.GATE.md`：13 PASS / 0 FAIL / 3 SKIP，resync=0。
+- `AVSYNC-FIX2-20261208.GATE.md`：最终代码（TTS cap 8s + clock shift 后）
+  13 PASS / 0 FAIL / 3 SKIP，resync=0，frame media offset p50 −23.2ms / p95_abs 39.7ms。
+- `AVSYNC-CONTENT2-20261208.GATE.md`：非周期嘴部内容测试，mouth best lag 150ms
+  （诊断项），resync=0；full-frame lag −300ms（包络相关，参考）。
+- `AVSYNC-FIX-20261208.GATE.md`：首次修复后 13 PASS / 0 FAIL / 3 SKIP，resync=0。
 - `AVSYNC-OLD-ALL-CONTROL-20261208.GATE.md`：2 FAIL，resync=1342（故障对照）。
 - `AVSYNC-ROOTCAUSE-20261208.GATE.md`：旧门禁盲区证据（13 PASS 但内容 lag 异常）。
 - 单测：`tests.test_audio_first`、`tests.test_remote_m150`、`tests.test_omnitts_buffer`
