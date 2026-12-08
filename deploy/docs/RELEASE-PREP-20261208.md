@@ -148,9 +148,9 @@ asr/tts/llm/e2e 复制旧基线）。批准后实测：
 
 ## 6. 发布前剩余动作
 
-1. **提交/推送/部署**：`ee8c316` 已 push 到 `backup` 的 `main`；门禁修正
-   （frame-media 判据）随后续 commit 推送并在 150 本机重新部署。当前
-   `/root/kunyu-app/VERSION` 与 `web/VERSION` 记录部署 commit（见文件）。
+1. **提交/推送/部署**：release commits `ee8c316`（release）+ `8754b26`
+   （frame-media 判据）+ 本文件更新已 push 到 `backup` 的 `main`；最终
+   部署以 `/root/kunyu-app/VERSION` 为准（与当前 HEAD 一致）。
 2. **sync-150.sh 说明**：本沙箱的 `ssh kuntai` 公钥被拒，且脚本是 CRLF
    行尾（Linux 下 `set -o pipefail` 报错），无法按原脚本执行；已按脚本
    同款步骤在 150 本机执行 `git archive HEAD | tar -x`（排除
