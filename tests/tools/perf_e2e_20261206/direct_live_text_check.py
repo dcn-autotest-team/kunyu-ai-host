@@ -87,6 +87,8 @@ async def run(args) -> int:
                 break
             await asyncio.sleep(0.05)
         body = {"sdp": pc.localDescription.sdp, "type": "offer", "refaudio": args.voice}
+        if args.new_session:
+            body["new_session"] = True
         async with session.post(args.server + "/offer", json=body) as r:
             answer = await r.json(content_type=None)
         if answer.get("code") not in (0, None):
@@ -97,7 +99,7 @@ async def run(args) -> int:
         await asyncio.sleep(0.5)
 
         payload = {
-            "sessionid": sid, "text": args.text, "type": "echo",
+            "sessionid": sid, "text": args.text, "type": args.type,
             "interrupt": True, "trace_id": args.trace_id, "kind": args.kind,
         }
         t_post = time.time()
@@ -152,6 +154,10 @@ def main() -> int:
     ap.add_argument("--text", required=True)
     ap.add_argument("--voice", default="zh_meet_m01")
     ap.add_argument("--kind", default="answer")
+    ap.add_argument("--type", dest="type", choices=["echo", "chat"], default="echo",
+                    help="echo=直接播报这段文字；chat=走 LLM 回答（验证分句/朗读预算）")
+    ap.add_argument("--new-session", action="store_true",
+                    help="新建会话，不加入舞台页现有节目")
     ap.add_argument("--trace-id", default=f"direct-live-{int(time.time())}")
     ap.add_argument("--max-wait", type=float, default=12.0)
     ap.add_argument("--out", default="/tmp/perf-e2e/postfix/m01-p192/direct-live")
