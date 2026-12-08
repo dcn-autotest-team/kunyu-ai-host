@@ -1538,7 +1538,7 @@ def evaluate_video_quality_evidence(thresholds: dict | None) -> list[dict]:
             if value is not None:
                 vals.append(value)
         limit = _threshold_number(qvideo, thr_key, default)
-        _add(checks, cid, comp, label, min(vals) if vals else None, limit, ">=",
+        _add(checks, cid, comp, label, min(vals) if len(vals) == len(loaded) else None, limit, ">=",
              detail=f"thresholds.json {thr_key} (PROPOSED); files={len(loaded)}; "
                     "invalid/missing threshold fails closed")
     frame_ok = True
@@ -1547,7 +1547,7 @@ def evaluate_video_quality_evidence(thresholds: dict | None) -> list[dict]:
         fd = _dig(data, "metrics", "frames_decoded") or {}
         ref, cand, paired = fd.get("ref"), fd.get("cand"), fd.get("paired")
         paired_frames.append(paired)
-        if ref is None or cand is None or ref != cand or (paired is not None and paired != ref):
+        if not all(type(n) is int and n > 0 for n in (ref, cand, paired)) or not ref == cand == paired:
             frame_ok = False
     _add(checks, "quality.video_frame_count", comp, "paired frame count exact",
          "yes" if frame_ok else "no", "yes", "custom",
@@ -1651,37 +1651,52 @@ def evaluate_e2e(meas, baseline, evidence, targets, *, allow_missing_evidence=Fa
     limit = target if target is not None else (base_final * 1.10 if base_final is not None else None)
     measured_final = _dig(meas, "host_speech", "final_to_audio_s", "p50")
     final_detail = "target override" if target is not None else "baseline p50 * 1.10"
-    if measured_final is None:
-        # E2E-A is all cache hits: cached lines never emit OmniTTS events, so
-        # host_speech is empty.  The receiver-side action->first-audio metric
-        # is the same product latency and is populated on the cache path.
+    # For a current run, missing/incomplete observation is not an all-cache
+    # hit, and action->audio (a different origin) is not final->audio. Keep
+    # the legacy approximation for historical baseline reconstruction only.
+    def latency(value):
+        n = _finite_number(value)
+        return n if n is not None and n >= 0 else None
+
+    lines = (meas.get("host_speech") or {}).get("per_line") or []
+    live_lines = [x for x in lines if x.get("kind") not in ("opening", "closing")]
+    live_values = [latency(x.get("final_to_audio_s")) for x in live_lines]
+    pcm = meas.get("pcm_audio")
+    pcm_rows = (pcm or {}).get("per_action") or []
+    incomplete_pcm = pcm is not None and (
+        not pcm_rows or any(latency(x.get("final_to_audio_s")) is None for x in pcm_rows))
+    cache_only = (evidence or {}).get("verified_all_cache", False)
+    historical = allow_missing_evidence and evidence is None and not lines and pcm is None
+    if measured_final is None and historical:
         measured_final = _dig(meas, "host_audio", "first_audio_after_action_s", "p50")
         if measured_final is not None:
-            final_detail += "; all-cache: host_audio action->first_audio"
+            final_detail += "; all-cache: host_audio action->first_audio (historical estimate)"
+    if incomplete_pcm:
+        final_detail += "; receiver onset missing for one or more responses"
     _add(checks, "e2e.final_to_audio_p50", comp, "final_to_audio p50 (s)",
-         measured_final, limit, "<=", baseline=base_final, detail=final_detail)
+         latency(measured_final), limit, "<=", baseline=base_final, detail=final_detail,
+         status="FAIL" if incomplete_pcm else None)
 
-    # The p50 above is dominated by cache hits; it must not hide the one live
-    # TTS miss.  The live per-line latency is the product's real Q&A path.
-    live_lines = (meas.get("host_speech") or {}).get("per_line") or []
-    live_values = [float(x["final_to_audio_s"]) for x in live_lines
-                   if x.get("final_to_audio_s") is not None]
     if live_values:
-        live_max = max(live_values)
+        # A missing/negative attempted answer is not discarded from the tail.
+        live_max = max(live_values) if None not in live_values else None
         _add(checks, "e2e.live_final_to_audio", comp, "live miss final_to_audio (s)",
              live_max, limit, "<=", baseline=None,
              detail="live per_line max; target override, not cache p50")
-    else:
+    elif cache_only or historical:
         _skip(checks, "e2e.live_final_to_audio", comp,
               "live miss final_to_audio (s)", "no live miss (all cache hits)")
+    else:
+        _add(checks, "e2e.live_final_to_audio", comp, "live miss final_to_audio (s)",
+             None, limit, "<=", detail="no live latency or positive all-cache evidence")
 
     target = targets.get("opening_audio")
     if target is not None:
         measured_opening = _dig(meas, "host_speech", "opening_from_feed_s")
-        if measured_opening is None:
+        if measured_opening is None and pcm is None:
             measured_opening = _dig(meas, "host_audio", "opening_first_audio", "first_audio_s")
         _add(checks, "e2e.opening_audio", comp, "opening feed->first audio (s)",
-             measured_opening, target, "<=",
+             latency(measured_opening), target, "<=",
              baseline=_dig(be, "host_speech", "opening_from_feed_s"),
              detail="target override" if measured_opening is not None
              else "target override; no opening audio sample")
@@ -1887,6 +1902,15 @@ def _read_e2e_evidence(artifact_dir: Path | None) -> dict | None:
                     for e in events
                     if e.get("level") == "ERROR"
                     and not _is_injected_test_error(e.get("msg", ""))]
+    # The renderer emits one ordered hit/miss per eligible utterance and the
+    # host logs one say on submission. Neither missing TTS lines nor no logs
+    # prove cache hits. Compare against the actual utterances in this capture.
+    speaks = [e.get("say_kind") for e in events if e.get("kind") == "say"]
+    outcomes = [m.groups() for e in events if
+                (m := re.match(r"\[RemoteM150\] cache (hit|miss) kind=(\S+) chars=\d+", e.get("msg", "")))]
+    actions = [x.get("kind") for x in (final.get("brain") or {}).get("host_log") or []]
+    verified_all_cache = bool(actions and actions == speaks and
+                              outcomes == [("hit", kind) for kind in speaks])
     runner_stops = [float(e["t"]) for e in events if "runner stopped" in e.get("msg", "")]
     feeder_frames = None
     feeder_t = None
@@ -1903,6 +1927,7 @@ def _read_e2e_evidence(artifact_dir: Path | None) -> dict | None:
     early_stops = []
     early_stop_count = None
     return {
+        "verified_all_cache": verified_all_cache,
         "artifact_dir": str(artifact_dir),
         "max_source_frames": max_frames,
         "feed_status": result.get("feed_status"),

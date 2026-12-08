@@ -34,17 +34,26 @@ PCM_THRESHOLD = 0.005  # full scale; raw onset candidate, before speech attribut
 ISOLATED_TIMING_SERVERS = {"http://127.0.0.1:8016", "https://127.0.0.1:8016", "http://127.0.0.1:8017", "https://127.0.0.1:8017", "http://127.0.0.1:8018", "https://127.0.0.1:8018", "http://127.0.0.1:8019", "https://127.0.0.1:8019", "http://127.0.0.1:8020", "https://127.0.0.1:8020"}
 
 
+def _by_sample(frame, arr):
+    channels = len(frame.layout.channels)
+    return arr.T if frame.format.is_planar else arr.reshape(frame.samples, channels)
+
+
+def _amplitude(samples):
+    amplitude = samples.astype(np.float64)
+    if samples.dtype.kind in "iu":
+        scale = (np.iinfo(samples.dtype).max + 1.0)
+        if samples.dtype.kind == "u":
+            scale /= 2
+            amplitude -= scale
+        amplitude /= scale
+    return amplitude
+
+
 def pcm_frame_observation(frame, samples: np.ndarray, received_ns: int) -> dict:
     """Record receiver timing and energy without guessing which utterance owns a frame."""
     channels = len(frame.layout.channels)
-    by_sample = samples.T if frame.format.is_planar else samples.reshape(frame.samples, channels)
-    amplitude = by_sample.astype(np.float64)
-    if samples.dtype.kind in "iu":
-        peak_scale = (np.iinfo(samples.dtype).max + 1.0)
-        if samples.dtype.kind == "u":
-            peak_scale /= 2
-            amplitude -= peak_scale
-        amplitude /= peak_scale
+    amplitude = _amplitude(_by_sample(frame, samples))
     strength = np.max(np.abs(amplitude), axis=1)
     crossing = np.flatnonzero(strength >= PCM_THRESHOLD)
     return {
@@ -69,7 +78,7 @@ class Recorder:
     def add(self, frame) -> None:  # aiortc AudioFrame
         received_ns = time.monotonic_ns()
         arr = frame.to_ndarray()
-        self.frames.append((time.time(), arr.copy()))
+        self.frames.append((time.time(), _by_sample(frame, arr).copy()))
         if self.pcm_timing is not None:
             self.pcm_timing.append(pcm_frame_observation(frame, arr, received_ns))
         self.sample_rate = frame.sample_rate
@@ -79,15 +88,13 @@ class Recorder:
         if not self.frames:
             return {"seconds": 0, "rms": []}
         sr = self.sample_rate or 48000
-        data = np.concatenate([a for _, a in self.frames], axis=1).T
-        sf.write(str(path), data, sr)
-        mono = data.mean(axis=1)
+        data = np.concatenate([a for _, a in self.frames], axis=0)
+        sf.write(str(path), _amplitude(data) if data.dtype.kind == "u" else data, sr)
         # RMS per wall-clock second, relative to the first frame
         t_first = self.frames[0][0]
         starts = np.array([t - t_first for t, _ in self.frames])
-        durations = np.array([a.shape[1] / sr for _, a in self.frames])
-        scale = 32768.0 if data.dtype.kind in "iu" else 1.0
-        rms = np.array([float(np.sqrt(np.mean((a.mean(axis=0) / scale) ** 2))) for _, a in self.frames])
+        durations = np.array([a.shape[0] / sr for _, a in self.frames])
+        rms = np.array([float(np.sqrt(np.mean(_amplitude(a) ** 2))) for _, a in self.frames])
         out = []
         for sec in range(int(starts[-1] + durations[-1]) + 1):
             mask = (starts + durations > sec) & (starts < sec + 1)
