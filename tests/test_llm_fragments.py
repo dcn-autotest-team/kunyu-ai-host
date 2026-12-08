@@ -67,6 +67,32 @@ class SpeechFragmentsTest(unittest.TestCase):
         text = "第一句。第二句，带逗号；第三句：还有冒号。第四句没有标点结尾"
         self.assertEqual("".join(fragments_delta(text, step=5)), text)
 
+    def test_speech_budget_stops_tts_but_keeps_full_text(self):
+        sentence = "这是一段用于测试朗读预算的中文说明，应该按句子切开。"
+        text = sentence * 60  # ~2500 chars
+        state = {}
+        spoken = list(llm._speech_budget_stream([text], 600, state))
+        self.assertLessEqual(sum(len(piece) for piece in spoken), 600)
+        # 超过预算的片段不再送 TTS，但完整文本仍然收齐（供编导台“只显示”）。
+        self.assertEqual(state["full"], text)
+        self.assertEqual(state["spoken_chars"], sum(len(p) for p in spoken))
+        self.assertTrue(state["capped"])
+        self.assertLess(state["spoken_chars"], len(text))
+
+    def test_speech_budget_zero_is_unlimited(self):
+        text = "第一句。第二句。第三句。"
+        state = {}
+        spoken = list(llm._speech_budget_stream([text], 0, state))
+        self.assertEqual("".join(spoken), text)
+        self.assertEqual(state["full"], text)
+        self.assertFalse(state["capped"])
+
+    def test_fragment_cap_default_is_small_enough_for_buffer(self):
+        # 2026-12-08：默认从 140 降到 90，避免单次 TTS 超过预缓冲窗口。
+        self.assertLessEqual(llm.TTS_MAX_FRAGMENT_CHARS, 90)
+        self.assertLessEqual(llm.TTS_MAX_FRAGMENT_CHARS,
+                             llm.MAX_CHAT_SPEECH_CHARS)
+
 
 if __name__ == "__main__":
     unittest.main()
