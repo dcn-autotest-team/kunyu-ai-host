@@ -96,6 +96,11 @@ ADAPTIVE_RATE_MIN_SEC = max(0.2, float(
     os.getenv("OMNI_TTS_ADAPTIVE_RATE_MIN_SEC", "0.6") or 0.6))
 ADAPTIVE_MARGIN_SEC = max(0.0, float(
     os.getenv("OMNI_TTS_ADAPTIVE_MARGIN_SEC", "0.35") or 0.35))
+# 渲染前瞻：远端 /render 每片要 ~0.75 倍音频时长，视频帧必须比音频早一片
+# 渲染完，否则口型会稳定落后音频（2026-12-08 实测 content lag ~600ms）。
+# 在基础预缓冲之上再加这段 lead；0 = 关（旧行为）。
+RENDER_LEAD_SEC = max(0.0, float(
+    os.getenv("OMNI_TTS_RENDER_LEAD_SEC", "0") or 0))
 
 # ── 单句失控生成保护 ─────────────────────────────────────────────
 # Qwen3-TTS 偶发退化：一句十几字的文本会连续生成数分钟音频。2026-12-08 现场
@@ -689,9 +694,13 @@ class OmniTTS(BaseTTS):
         effective_voice = str(tts_cfg.get("ref_file") or self.voice or "")
         effective_prebuffer = self._effective_prebuffer(effective_voice)
         prebuffer_samples = int(effective_prebuffer * 16000) if effective_prebuffer > 0 else 0
-        # 自适应预缓冲：target 先等于配置值；首块之后按实测供给率 + 剩余文本量
-        # 抬高（上限 ADAPTIVE_PREBUFFER_MAX_SEC），快供给时完全不变。
-        target_samples = prebuffer_samples
+        # 自适应预缓冲：target 先等于配置值（+渲染前瞻）；首块之后按实测供给率
+        # + 剩余文本量抬高（上限 ADAPTIVE_PREBUFFER_MAX_SEC），快供给时不变。
+        base_prebuffer = effective_prebuffer
+        if prebuffer_samples and RENDER_LEAD_SEC > 0:
+            base_prebuffer = effective_prebuffer + RENDER_LEAD_SEC
+        target_samples = (int(base_prebuffer * 16000)
+                          if prebuffer_samples else 0)
         expected_sec = min(120.0, ADAPTIVE_EXPECT_SEC_PER_CHAR * max(1, len(text)) + 0.6)
         produced_sec = 0.0
         produced_total = 0.0
@@ -765,7 +774,7 @@ class OmniTTS(BaseTTS):
                         rate_est = ((produced_sec - first_block_audio)
                                     / (now - first_block_at))
                         target_sec = adaptive_prebuffer_target(
-                            effective_prebuffer, rate_est, produced_sec, expected_sec)
+                            base_prebuffer, rate_est, produced_sec, expected_sec)
                         target_samples = int(target_sec * 16000)
                     # Start the first picture as soon as the first cut is available,
                     # before the prebuffer flush.  The flush can otherwise win the
