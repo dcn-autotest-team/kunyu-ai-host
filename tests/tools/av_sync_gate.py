@@ -414,6 +414,7 @@ def run_browser(base: str, text: str, duration: float, headful: bool = False,
             time.sleep(content_duration)
             page.evaluate("() => window.__av.marks.push({name: 'content_end', now: performance.now()})")
 
+        page.evaluate("() => window.__av.marks.push({name: 'prose_start', now: performance.now()})")
         result["say"] = {}
         for attempt in range(10):
             result["say"] = say(text, f"avsync-say-{attempt}", True)
@@ -565,6 +566,40 @@ def mouth_evidence(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
     return dict(result, status="PASS", reason="clear mouth-motion envelope within 150 ms")
 
 
+def prose_mouth_activity(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Liveness only, not viseme alignment. Never substitute body movement."""
+    def result(status, reason):
+        return {"status": status, "reason": reason}
+
+    if len(rows) < 2:
+        return result("REVIEW", "natural speech capture missing")
+    try:
+        clock, rms, motion = np.array([[r.get(k) for k in ("now", "rms", "mouthDiff")]
+                                      for r in rows], dtype=float).T
+    except (TypeError, ValueError):
+        return result("REVIEW", "invalid natural speech measurement")
+    dt = np.diff(clock)
+    if (not np.isfinite([clock, rms, motion]).all() or (dt <= 0).any()
+            or (dt > 3 * SAMPLE_MS).any() or (rms < 0).any() or (motion < 0).any()):
+        return result("REVIEW", "natural speech clock, audio or mouth ROI incomplete")
+    voiced = rms[1:] >= max(0.004, 0.12 * float(rms.max()))
+    if dt[voiced].sum() < 1000:
+        return result("REVIEW", "less than one second of measurable natural speech")
+    # Accumulate observed VOICED time without motion. Pauses do not count as
+    # speech; real movement (even during a pause) breaks a frozen interval.
+    still_ms = weak_ms = longest = 0.0
+    for elapsed, speaking, change in zip(dt, voiced, motion[1:]):
+        delta = elapsed if speaking else 0.0
+        still_ms = still_ms + delta if change == 0 else 0.0
+        weak_ms = weak_ms + delta if change < 0.05 else 0.0
+        longest = max(longest, weak_ms)
+        if still_ms >= 1500:
+            return result("FAIL", "mouth ROI unchanged for at least 1.5 s of voiced natural speech")
+    if longest >= 1000 or not (motion[1:][voiced] >= 0.05).any():
+        return result("REVIEW", "weak mouth motion during sustained natural speech")
+    return result("PASS", "mouth ROI active in natural speech; not a phoneme alignment test")
+
+
 def analyze(data: Dict[str, Any], log_text: str, env: Dict[str, str], duration: float,
             content_window_sec: float = 12.0) -> Dict[str, Any]:
     samples = data.get("samples") or []
@@ -654,6 +689,15 @@ def analyze(data: Dict[str, Any], log_text: str, env: Dict[str, str], duration: 
     if measured and measured[0].get("mouthDiff") is None:
         measured = measured[1:]
     out["mouth_evidence"] = mouth_evidence(measured)
+    prose_start = next((m.get("now") for m in data.get("marks") or []
+                        if m.get("name") == "prose_start"), None)
+    # New captures mark the request so even a missing/empty phase is visible.
+    # Older two-phase captures marked only probe end; a probe-only fixture
+    # without any later samples provides no natural-speech measurement.
+    later = [r for r in samples if (prose_start is not None and r["now"] >= prose_start)
+             or (prose_start is None and content_end_now is not None and r["now"] > content_end_now)]
+    if prose_start is not None or later:
+        out["prose_mouth_activity"] = prose_mouth_activity(later)
     if len(content_rows) >= 40:
         ct = np.array([s["now"] / 1000.0 for s in content_rows])
         crms = moving_average(np.array([s["rms"] for s in content_rows]), 3)
@@ -808,6 +852,14 @@ def build_checks(bundle: Dict[str, Any]) -> List[Dict[str, Any]]:
     result = bundle["browser"]
     analysis = bundle["analysis"]
     env = bundle["env"]
+    # Bundles from a real run declare the endpoint; a standalone content
+    # probe can be analyzed without pretending to have observed server health.
+    live = bool(bundle.get("environment", {}).get("base") or "data" in result)
+
+    def unavailable(name, detail):
+        status = "REVIEW" if live else "SKIP"
+        checks.append({"name": name, "status": status, "detail": detail, "metrics": {}})
+        print(f"  [{status}] {name}: {detail}", flush=True)
 
     check(checks, "media.connected", result.get("connected", False),
           f"video={result.get('media', {}).get('video')} audio={result.get('media', {}).get('audio')} "
@@ -866,6 +918,15 @@ def build_checks(bundle: Dict[str, Any]) -> List[Dict[str, Any]]:
                    "metrics": probe})
     print(f"  [{probe['status']}] av.mouth_envelope: {probe}", flush=True)
 
+    prose = analysis.get("prose_mouth_activity")
+    if live and not any(m.get("name") == "prose_start" for m in
+                        (result.get("data") or {}).get("marks") or []):
+        unavailable("av.prose_mouth_activity", "natural speech phase mark missing")
+    elif prose is not None:
+        checks.append({"name": "av.prose_mouth_activity", "status": prose["status"],
+                       "detail": prose["reason"], "metrics": prose})
+        print(f"  [{prose['status']}] av.prose_mouth_activity: {prose}", flush=True)
+
     fps = analysis.get("video_fps_from_quality", 0)
     check(checks, "av.video_fps", fps >= 28.5, f"fps={fps} (limit >=28.5)",
           {"fps": fps})
@@ -873,25 +934,34 @@ def build_checks(bundle: Dict[str, Any]) -> List[Dict[str, Any]]:
     rtc = result.get("rtc") or []
     video_rtc = next((r for r in rtc if r.get("kind") == "video"), {}) if isinstance(rtc, list) else {}
     lost = video_rtc.get("lost")
-    check(checks, "av.packet_loss",
-          lost is None or lost <= 0,
-          f"video packetsLost={lost}", {"lost": lost})
+    if lost is None:
+        unavailable("av.packet_loss", "receiver packet-loss counter unavailable")
+    else:
+        check(checks, "av.packet_loss", lost <= 0,
+              f"video packetsLost={lost}", {"lost": lost})
 
     render = analysis.get("render") or {}
     total_drops = int(render.get("drops", 0)) + int(render.get("resync_drops", 0))
-    check(checks, "render.no_frame_drops",
-          total_drops == 0,
-          f"drops={render.get('drops')} resync_drops={render.get('resync_drops')} "
-          f"in {render.get('chunks_with_drops')}+{render.get('resync_reports')} chunks "
-          f"(policy={analysis.get('video_policy')})",
-          {"drops": render.get("drops"), "resync_drops": render.get("resync_drops"),
-           "chunks_with_drops": render.get("chunks_with_drops"),
-           "resync_reports": render.get("resync_reports")})
+    if not any(render.get(k) for k in ("chunks", "chunks_with_drops", "resync_reports")):
+        unavailable("render.no_frame_drops", "no renderer chunk or drop telemetry")
+    else:
+        check(checks, "render.no_frame_drops",
+              total_drops == 0,
+              f"drops={render.get('drops')} resync_drops={render.get('resync_drops')} "
+              f"in {render.get('chunks_with_drops')}+{render.get('resync_reports')} chunks "
+              f"(policy={analysis.get('video_policy')})",
+              {"drops": render.get("drops"), "resync_drops": render.get("resync_drops"),
+               "chunks_with_drops": render.get("chunks_with_drops"),
+               "resync_reports": render.get("resync_reports")})
 
     status = (result.get("status") or {}).get("data") or {}
-    check(checks, "render.no_error",
-          not status.get("render_error") and not status.get("render_audio_only"),
-          f"render_error={status.get('render_error')} audio_only={status.get('render_audio_only')}")
+    if (not status.get("render_error") and not status.get("render_audio_only")
+            and not ("render_error" in status and isinstance(status.get("render_audio_only"), bool))):
+        unavailable("render.no_error", "renderer status unavailable")
+    else:
+        check(checks, "render.no_error",
+              not status.get("render_error") and not status.get("render_audio_only"),
+              f"render_error={status.get('render_error')} audio_only={status.get('render_audio_only')}")
 
     metrics = result.get("metrics") or {}
     webrtc = (((metrics.get("data") or {}).get("webrtc") or {}) if isinstance(metrics.get("data"), dict)
@@ -911,6 +981,8 @@ def build_checks(bundle: Dict[str, Any]) -> List[Dict[str, Any]]:
         check(checks, "browser.rvfc_gap_p99", rvfc.get("gap_p99_ms", 0) <= 120,
               f"gap_p99={rvfc.get('gap_p99_ms')}ms gap_max={rvfc.get('gap_max_ms')}ms fps={rvfc.get('fps')}",
               rvfc)
+    elif gap_p99 is None:
+        unavailable("browser.rvfc_gap_p99", "sparse browser callbacks and no server gap measurement")
     else:
         check(checks, "browser.rvfc_gap_p99", True,
               f"rVFC callbacks sparse ({rvfc.get('callbacks')} / fps {rvfc.get('fps')}); "

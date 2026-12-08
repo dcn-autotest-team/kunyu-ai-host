@@ -9,7 +9,6 @@ import argparse
 import json
 import re
 import statistics
-from bisect import bisect_left
 from pathlib import Path
 
 
@@ -29,7 +28,6 @@ def summarize(result_path: Path, trace_path: Path, applog_path: Path | None, out
     feed_ns = b["pcm_capture"]["feed_sent_ns"]
     offset = round(feed_epoch * 1e9) - feed_ns  # receiver monotonic ns -> epoch ns
     frames = sorted(b["pcm_capture"]["frames"], key=lambda f: f["received_ns"])
-    frame_stamps = [f["received_ns"] for f in frames]
 
     def to_epoch_s(mono_ns):
         return (mono_ns + offset) / 1e9
@@ -95,7 +93,7 @@ def summarize(result_path: Path, trace_path: Path, applog_path: Path | None, out
                 onset_ns = audible_ns(cand[0])
                 row["audible_start_s"] = round(to_epoch_s(onset_ns) - feed_epoch, 3)
                 row["leading_silence_s"] = round((onset_ns - s) / 1e9, 3)
-                after = [f for f in sel if f["received_ns"] >= onset_ns]
+                after = [f for f in sel if f["received_ns"] >= cand[0]["received_ns"]]
                 diffs = [y["received_ns"] - x["received_ns"] for x, y in zip(after, after[1:])]
                 row["pcm_gap_max_after_onset_ms"] = round(max(diffs) / 1e6, 1) if diffs else 0.0
                 row["pcm_gaps_over_80ms"] = sum(d > 80_000_000 for d in diffs)
@@ -105,15 +103,20 @@ def summarize(result_path: Path, trace_path: Path, applog_path: Path | None, out
         rows.append(row)
 
     # line end -> next line start (trace timestamps and receiver markers)
-    rows_sorted = sorted([r for r in rows if r.get("first_sound_s") is not None], key=lambda r: r["first_sound_s"])
+    # A cached (or missing) utterance has no raw TTS first-sound event. Keep
+    # it in queue order rather than omitting it or jumping over it in transitions.
+    rows_sorted = sorted(rows, key=lambda r: lines[r["trace_id"]]["host_line_queued"]["t"])
     transitions = []
     for prev, nxt in zip(rows_sorted, rows_sorted[1:]):
-        if prev.get("speech_done_s") is not None:
+        done, sound = prev.get("speech_done_s"), nxt.get("first_sound_s")
+        end, audible_start = prev.get("marker_end_s"), nxt.get("audible_start_s")
+        if (done is not None and sound is not None) or (end is not None and audible_start is not None):
             transitions.append({
                 "from": prev["kind"], "to": nxt["kind"],
-                "speech_done_to_next_first_sound_s": round(nxt["first_sound_s"] - prev["speech_done_s"], 3),
-                "marker_end_to_next_audible_s": round(nxt["audible_start_s"] - prev["marker_end_s"], 3)
-                if prev.get("marker_end_s") is not None and nxt.get("audible_start_s") is not None else None,
+                "speech_done_to_next_first_sound_s": round(sound - done, 3)
+                if done is not None and sound is not None else None,
+                "marker_end_to_next_audible_s": round(audible_start - end, 3)
+                if end is not None and audible_start is not None else None,
             })
 
     feed_to_first = round(first_audible_epoch - feed_epoch, 3) if first_audible_epoch else None
