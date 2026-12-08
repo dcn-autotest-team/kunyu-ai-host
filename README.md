@@ -4,13 +4,13 @@
 
 > “鲲语”为项目工作名，商标与正式命名待核定；代码基于 [LiveTalking](https://github.com/lipku/LiveTalking)（Apache-2.0）二次开发。
 >
-> **当前版本 `v0.1.1`（2026-12-06）**：150 生产链路为 app HTTPS `8010`、MuseTalk render `18830`、Qwen3-TTS `8002`（默认音色 `zh_meet_f03`，音色库 20 个）、SenseVoice ASR `18800`、Qwen4-35B LLM `18010`。配置、同步和门禁以 `AGENTS.md` 为准；本文下面的 Windows 本机步骤是 4090 回退/开发路径。
+> **从这里找资料：[文档导航](docs/README.md)。** 要上大屏，先看演示验收清单；要部署，先区分现场运行和新机安装。下文的 Windows 4090 步骤只用于本机开发或回退。
 
 ## 它做什么
 
-- 实时数字人画面与口型（MuseTalk，25fps；150 渲染服务 `18830`）
-- Qwen3-TTS 克隆音色库与主持页按会话选音色（150 `8002`，默认 `zh_meet_f03`）
-- 150 SenseVoice ASR（`18800`；可选 Qwen3-ASR `8001`，无自动 fallback 前不切默认）
+- 实时数字人画面与口型（MuseTalk；仓库批准的渲染基线为 T16 / 30fps）
+- Qwen3-TTS 音色库，编导台可设置节目音色；实际选用的音色要与该形象的固定话术缓存匹配
+- 主持语音识别支持 Qwen3-ASR 主用、SenseVoice 故障回退，实际服务以目标环境的配置与状态为准
 - Qwen4-35B 会议问答与纪要（150 `18010`，OpenAI 兼容 `/v1`）
 - 会议主持状态机：开场、议程推进、提问回答、打断、收尾、纪要
 - 会议资料库（轻量版本地包）：上传 PDF/Word/PPT/Markdown 后，主持人回答带「资料n」依据，答不出会明确拒答并记入纪要缺口
@@ -21,9 +21,9 @@
 
 ## 版本与发布
 
-- 当前版本：`v0.1.1`（2026-12-06；v0.1.0 初始版 + 文本保真/种子脚本/显示名补丁）
-- 发布说明：[deploy/docs/RELEASE-0.1.1-20261206.md](deploy/docs/RELEASE-0.1.1-20261206.md) / [v0.1.0](deploy/docs/RELEASE-0.1.0-20261205.md)
-- 门禁/已知限制/回滚：[AGENTS.md](AGENTS.md)、[deploy/docs/TODO-MASTER-20261205.md](deploy/docs/TODO-MASTER-20261205.md)
+- 仓库页面版本见 [web/VERSION](web/VERSION)；它不证明目标机器正在运行同一提交。
+- 历史发布说明：[v0.2.0 播放性能版](deploy/docs/RELEASE-0.2.0-PLAYBACK-20261206.md) · [v0.1.1](deploy/docs/RELEASE-0.1.1-20261206.md) · [v0.1.0](deploy/docs/RELEASE-0.1.0-20261205.md)。
+- 基线、演示放行和部署入口按用途整理在[文档导航](docs/README.md)。
 - 源码协作：GitHub `dcn-autotest-team/kunyu-ai-host`；`main` 是发布快照，完整 150 历史在 `deploy-150-20261205` 分支。
 
 ## 仓库不含什么
@@ -76,17 +76,17 @@ New-Item -ItemType Junction -Path "models\sd-vae" -Target "models\sd-vae-ft-mse"
 
 视频输出默认不叠加第三方角标；如需恢复上游 `LiveTalking` 角标，设 `LIVETALKING_WATERMARK=1`。
 
-### 3. 150 生产语音服务（ASR/TTS）
+### 3. 150 部署链路（与本机开发区分）
 
-150 现网由 systemd/容器托管，正常不需要从本机起隧道：
+下面是仓库交接记录的 150 服务分工，不是对当前服务器的在线探测：
 
 - 应用：`https://192.168.41.150:8010`（`kunyu-app.service`）
 - 渲染：`http://192.168.41.150:18830`（`musetalk-render.service`，卡 6）
-- TTS：`http://127.0.0.1:8002`（容器 `prod-tts`，Qwen3-TTS，默认 `zh_meet_f03`）
-- ASR：`http://127.0.0.1:18800`（SenseVoice CPU；主持链路 `HOST_ASR_BACKEND=kuntai`）
+- TTS：Qwen3-TTS `8002`。基线采样音色、节目选择和运行时音色是三件事，不要把历史 f03 当作现场默认。
+- ASR：[Qwen3 主用及故障回退说明](deploy/docs/ASR-QWEN3-20261206.md)；主用 Qwen3-ASR `8001`，故障链含 SenseVoice `18800`。
 - LLM：`http://127.0.0.1:18010/v1`（qwen4-35b）
 
-**本机 4090 回退/开发**：如需从 Windows 连 150 的 ASR/TTS，可保留 SSH 隧道方式，但端口以现网 `.env` 为准（ASR `18800`、TTS `8002`）；`tts: kuntai` 是旧 `vits-melo` 回滚路径，不是当前默认。TTS 失败时仍会按 `.env` 配置回退商汤/EdgeTTS；`GET /api/host/status` 的 `asr_backend` / `tts_backend` 显示实际后端。商汤 key 通过 `SENSETIME_KEY_DB` / `SENSETIME_KEY_ENV` 从加密库读取。
+**本机 4090 回退/开发**：如需从 Windows 连接 150，由值守人核对目标环境的 ASR/TTS 配置；不要把 `18800` 当作 Qwen3 的端口。`tts: kuntai` 是旧 `vits-melo` 回滚路径。`GET /api/host/status` 用于检查后端状态。
 
 ### 4. 配置密钥与模型
 
@@ -112,7 +112,7 @@ set SENSETIME_KEY_ENV=D:\agent\fde_v2\code\.env
 .\scripts\start_windows.ps1 -AvatarId <avatar_id> -Port 8010
 ```
 
-或手动（`config.yaml` 已设 `tts: kuntai`；也可以用 `--tts kuntai` 显式指定）：
+或显式选择本机旧 `kuntai` TTS 后端（仅适用于已配置该回退服务的开发机；不表示仓库或现场的默认配置）：
 
 ```bash
 python app.py --transport webrtc --model musetalk --avatar_id <avatar_id> --listenport 8010 --tts kuntai
@@ -120,7 +120,7 @@ python app.py --transport webrtc --model musetalk --avatar_id <avatar_id> --list
 
 打开：
 
-- 工作台：[http://127.0.0.1:8010/index.html](http://127.0.0.1:8010/index.html)
+- 舞台大屏：`/index.html`；编导操作：`/console.html`
 - 会议主持：[http://127.0.0.1:8010/host.html](http://127.0.0.1:8010/host.html)
 - 形象管理：`/avatars.html`
 - 管理后台：`/admin.html`
