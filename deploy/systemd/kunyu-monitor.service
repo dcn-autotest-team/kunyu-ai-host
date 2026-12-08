@@ -1,0 +1,17 @@
+[Unit]
+Description=Kunyu live-signal monitor (read-only watcher over livetalking.log)
+After=kunyu-app.service
+
+[Service]
+Type=simple
+WorkingDirectory=/root/kunyu-app
+# 日志时间戳是 Asia/Shanghai（与 kunyu-app 一致），监控按日志时钟对齐。
+Environment=TZ=Asia/Shanghai
+ExecStart=/root/kunyu-app/venv/bin/python scripts/monitor_live_signals.py --follow --window 120
+Restart=always
+RestartSec=5
+StandardOutput=append:/root/kunyu-app/logs/monitor.log
+StandardError=append:/root/kunyu-app/logs/monitor.log
+
+[Install]
+WantedBy=multi-user.target
