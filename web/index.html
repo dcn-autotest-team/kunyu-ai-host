@@ -3781,6 +3781,18 @@ function downloadRecord() {
 
 // ─── 会议大屏投屏模式 ─────────────────────────────────────
 let _bigscreenTimer = null;
+let _bigscreenIntent = 0;       // 每次打开/关闭都是新意图，原生全屏可能稍后才兑现。
+let _nativeBigscreenIntent = 0; // 只有成功进入原生全屏的这一次，系统退出才收起覆盖层。
+let _nativeBigscreenExit = null;
+
+function leaveNativeBigscreen() {
+    if (document.fullscreenElement && !_nativeBigscreenExit) {
+        _nativeBigscreenExit = document.exitFullscreen().catch(() => {}).finally(() => {
+            _nativeBigscreenExit = null;
+        });
+    }
+    return _nativeBigscreenExit;
+}
 
 // 由 show-agent 实际应用控制状态后才获得 data-show-caption-mode；加载脚本并非已经接管。
 function syncDirectedProjection() {
@@ -3855,6 +3867,8 @@ function renderBigscreenSubtitle() {
 async function enterBigScreen() {
     const stage = document.getElementById('bigscreen');
     if (!stage) return;
+    const intent = ++_bigscreenIntent;
+    _nativeBigscreenIntent = 0;
     stage.hidden = false;
     document.body.classList.add('bigscreen-on');
     syncDirectedProjection();
@@ -3881,17 +3895,29 @@ async function enterBigScreen() {
     try {
         // Program overlays (blackout / emergency / Q&A / lower third) are siblings
         // of #bigscreen. Fullscreen the document so the browser can paint them.
+        // 快速退出后再次打开：先等上一次本页发出的原生退出完成。
+        if (_nativeBigscreenExit) await _nativeBigscreenExit;
+        if (intent !== _bigscreenIntent) return;
         await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
     } catch (e) {
         console.warn('fullscreen unavailable, using overlay:', e);
     }
+    if (intent !== _bigscreenIntent) {
+        // Esc 可早于 requestFullscreen 完成；只撤销迟到的文档全屏，
+        // 不能退出用户后来打开的大屏，也不能退出独立视频的原生全屏。
+        if (stage.hidden && document.fullscreenElement === document.documentElement) {
+            await leaveNativeBigscreen();
+        }
+        return;
+    }
+    if (document.fullscreenElement === document.documentElement) _nativeBigscreenIntent = intent;
     if (window.StageControl) window.StageControl.syncNow();
 }
 
 function exitBigScreen() {
-    if (document.fullscreenElement) {
-        document.exitFullscreen().catch(() => {});
-    }
+    ++_bigscreenIntent;
+    _nativeBigscreenIntent = 0;
+    leaveNativeBigscreen();
     const stage = document.getElementById('bigscreen');
     if (stage) stage.hidden = true;
     document.body.classList.remove('bigscreen-on');
@@ -3904,7 +3930,12 @@ function exitBigScreen() {
 document.addEventListener('fullscreenchange', () => {
     syncDirectedProjection();
     const stage = document.getElementById('bigscreen');
-    if (!document.fullscreenElement && stage && !stage.hidden) exitBigScreen();
+    if (!stage || stage.hidden) return;
+    if (document.fullscreenElement === document.documentElement) {
+        _nativeBigscreenIntent = _bigscreenIntent;
+    } else if (!document.fullscreenElement && _nativeBigscreenIntent === _bigscreenIntent) {
+        exitBigScreen();
+    }
 });
 document.addEventListener('keydown', (e) => {
     const stage = document.getElementById('bigscreen');

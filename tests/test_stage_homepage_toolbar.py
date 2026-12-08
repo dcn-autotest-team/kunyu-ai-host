@@ -4,6 +4,7 @@ Run with python -m unittest discover -s tests -p test_stage_homepage_toolbar.py.
 The browser fixture reads only local web/ assets and does not create a show.
 """
 import os
+from time import monotonic, sleep
 from html.parser import HTMLParser
 from pathlib import Path
 import unittest
@@ -156,6 +157,67 @@ class StageEntryBrowser(unittest.TestCase):
             self.assertGreaterEqual(box["x"], 0)
             self.assertLessEqual(box["x"] + box["width"], 320)
         self.assertEqual(p.locator("#monitorNotice").inner_text(), "已恢复直播")
+
+    def test_rapid_native_escape_restores_document_and_browser_window(self):
+        # Observe the genuine request's settlement, not just the local overlay:
+        # after Escape it is possible to see both values false *before* Chrome enters.
+        p = self.page
+        p.add_init_script("""(() => {
+            const request = Element.prototype.requestFullscreen;
+            Element.prototype.requestFullscreen = function (...args) {
+                const native = request.apply(this, args);
+                window.nativeStageRequest = native.then(() => true, () => false);
+                return native;
+            };
+        })();""")
+        cdp = p.context.new_cdp_session(p)
+        url = "http://stage.test/index.html?show_control=0"
+        for width in (390, 1280, 390):
+            with self.subTest(width=width):
+                p.set_viewport_size({"width": width, "height": 850})
+                p.goto(url)
+                p.get_by_role("button", name="大屏模式", exact=True).click()
+                p.keyboard.press("Escape")
+                self.assertTrue(p.evaluate("() => window.nativeStageRequest"), "native entry was not exercised")
+                p.wait_for_function("document.querySelector('#bigscreen').hidden && !document.fullscreenElement")
+                # CDP window-state can be asynchronous with respect to the DOM.
+                # A resizable browser window is the operational postcondition.
+                end = monotonic() + 3
+                while cdp.send("Browser.getWindowForTarget")["bounds"]["windowState"] == "fullscreen":
+                    if monotonic() >= end:
+                        self.fail("native window stayed fullscreen after the stage closed")
+                    sleep(0.02)
+                p.set_viewport_size({"width": width + 1, "height": 850})
+                self.assertEqual(p.evaluate("window.innerWidth"), width + 1)
+
+    def test_old_enter_completion_does_not_close_a_new_projection(self):
+        p = self.page
+        # The first native request is real; hold only its notification back to
+        # the application until the user has exited and entered a second time.
+        p.add_init_script("""(() => {
+            const request = Element.prototype.requestFullscreen;
+            const gate = new Promise(done => { window.releaseFirstEnter = done; });
+            let count = 0;
+            Element.prototype.requestFullscreen = function (...args) {
+                const native = request.apply(this, args);
+                return (++count === 1) ? native.then(() => gate) : native;
+            };
+        })();""")
+        p.goto("http://stage.test/index.html?show_control=0")
+        btn = p.get_by_role("button", name="大屏模式", exact=True)
+        btn.click()
+        p.wait_for_function("!!document.fullscreenElement")
+        p.keyboard.press("Escape")
+        p.wait_for_function("!document.fullscreenElement && document.querySelector('#bigscreen').hidden")
+        btn.click()
+        p.wait_for_function("!!document.fullscreenElement")
+        p.evaluate("releaseFirstEnter()")
+        self.assertTrue(p.evaluate("!document.querySelector('#bigscreen').hidden && !!document.fullscreenElement"))
+        # Exiting via the browser API (without the on-page exit control) must
+        # still close the new projection and leave its normal toolbar available.
+        p.evaluate("document.exitFullscreen()")
+        p.wait_for_function("!document.fullscreenElement && document.querySelector('#bigscreen').hidden")
+        self.assertTrue(btn.is_visible())
 
     def test_keyboard_activation_and_escape_work_without_native_fullscreen(self):
         p = self.page
