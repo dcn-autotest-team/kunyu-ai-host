@@ -1,0 +1,417 @@
+#!/usr/bin/env python3
+"""现场信号监控：量化“语音输入被切段”和“播报被切段”。
+
+只读 ``/var/log/kunyu-ai-host/livetalking.log*``，不改任何运行时行为。
+
+盯两类信号：
+
+输入侧（会议听会）
+- ``[ASR-*] utterance queued: speech=Xs``：VAD 每切一段就是一次 ASR 请求。
+  短段占比高（<1.5s）说明用户话没说完就被切走。
+- ``[HOST] transcript`` 之后 2s 内出现 ``[HOST] say(...)``：主持人过早接话。
+- ``[HOST] yield floor``：主持人让出话权（被打断）。
+
+输出侧（数字人播报）
+- ``OmniTTS POST``：每次请求就是一次独立合成；请求之间的间隔约等于句子边界。
+- ``notify: {... 'status': 'start'/'end'}``：音轨消费时间，end→下一个 start
+  的间隔就是听众听到的停顿。
+- ``video resync drops=``、``actual avg final fps``：画面追帧丢帧/掉帧。
+
+用法::
+
+    # 看最近 30 分钟，直接打印报告
+    venv/bin/python scripts/monitor_live_signals.py --once --minutes 30
+
+    # 常驻：每 120s 落一条窗口摘要（jsonl + 人类可读），异常同时打 stdout
+    venv/bin/python scripts/monitor_live_signals.py --follow --window 120
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+import json
+import os
+import re
+import statistics
+import sys
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Iterable, Optional
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_LOG_DIR = Path("/var/log/kunyu-ai-host")
+DEFAULT_OUT = ROOT / "meeting_host" / "monitor"
+
+_TS = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}) - ")
+_ASR_UTT = re.compile(r"\[(ASR[^\]]*)\] utterance queued: speech=(\d+\.\d+)s audio=(\d+\.\d+)s")
+_TRANSCRIPT = re.compile(r"\[HOST\] transcript: (.*)")
+_HOST_SAY = re.compile(r"\[HOST\] say\(([^)]+)\): (.*)")
+_YIELD = re.compile(r"\[HOST\] yield floor: (.*)")
+_TTS_POST = re.compile(r"OmniTTS POST .*?text=(.*)")
+_NOTIFY = re.compile(r"notify:(\{.*\})")
+_RESYNC = re.compile(r"video resync drops=(\d+)/(\d+) lag>")
+_FPS = re.compile(r"actual avg final fps:(\d+\.\d+)")
+_MEETING_START = re.compile(r"\[HOST\] runner started.*?session=([^\s]+)")
+_MEETING_STOP = re.compile(r"\[HOST\] runner stopped")
+# 门禁/E2E 用的合成会议 run_id；这些会话不算“真实使用”，统计时排除。
+_GATE_MARKERS = ("host-baseline", "e2e", "bench", "AVSYNC", "CONSOLE-")
+
+SHORT_UTTERANCE_SEC = 1.5
+HOST_EARLY_REPLY_SEC = 2.0
+NOTIFY_GAP_ALERT_SEC = 0.5
+MIN_FPS_ALERT = 24.0
+RESYNC_DROPS_ALERT = 30
+
+
+@dataclass
+class WindowStats:
+    start: datetime
+    end: datetime
+    utterances: list[float] = field(default_factory=list)
+    transcripts: list[tuple] = field(default_factory=list)
+    host_says: list[tuple] = field(default_factory=list)
+    yields: int = 0
+    tts_posts: list[float] = field(default_factory=list)
+    notify_start: list[tuple] = field(default_factory=list)  # (ts, speech_id)
+    notify_end: list[tuple] = field(default_factory=list)
+    resync_drops: list[int] = field(default_factory=list)
+    fps: list[float] = field(default_factory=list)
+    gate_windows: int = 0
+
+    # ── 派生指标 ─────────────────────────────────────────────
+    def short_share(self) -> Optional[float]:
+        if not self.utterances:
+            return None
+        return sum(1 for d in self.utterances if d < SHORT_UTTERANCE_SEC) / len(self.utterances)
+
+    def early_replies(self) -> int:
+        """transcript 之后很快出现的主持人播报（含插话）。"""
+        n = 0
+        for ts, _text in self.transcripts:
+            for host_ts, kind, _htext in self.host_says:
+                if 0 <= (host_ts - ts).total_seconds() <= HOST_EARLY_REPLY_SEC:
+                    n += 1
+                    break
+        return n
+
+    def speech_gaps(self) -> list[float]:
+        """同一段播报里 end→下一个 start 的停顿（秒）。"""
+        gaps = []
+        ends = sorted(self.notify_end)
+        starts = sorted(self.notify_start)
+        for ts, _sid in ends:
+            for nxt, _nsid in starts:
+                if nxt > ts:
+                    gaps.append((nxt - ts).total_seconds())
+                    break
+        return gaps
+
+    def tts_request_gap_p50(self) -> Optional[float]:
+        if len(self.tts_posts) < 3:
+            return None
+        gaps = [b - a for a, b in zip(sorted(self.tts_posts), sorted(self.tts_posts)[1:])]
+        return statistics.median(gaps)
+
+    def alerts(self) -> list[str]:
+        out = []
+        share = self.short_share()
+        if share is not None and len(self.utterances) >= 5 and share >= 0.4:
+            out.append(f"{share:.0%} 的 ASR 段 <{SHORT_UTTERANCE_SEC}s（话没说完就被切段）")
+        early = self.early_replies()
+        if self.transcripts and early >= max(3, len(self.transcripts) // 2):
+            out.append(f"{early}/{len(self.transcripts)} 段用户发言后 {HOST_EARLY_REPLY_SEC:.0f}s 内主持人接话")
+        if self.yields:
+            out.append(f"主持人被插话让出话权 {self.yields} 次")
+        gaps = self.speech_gaps()
+        if gaps:
+            bad = [g for g in gaps if g > NOTIFY_GAP_ALERT_SEC]
+            if bad:
+                out.append(f"播报段间停顿 >{NOTIFY_GAP_ALERT_SEC}s：{len(bad)} 次，最大 {max(bad):.1f}s")
+        if self.fps and min(self.fps) < MIN_FPS_ALERT:
+            out.append(f"渲染掉帧：最低 {min(self.fps):.1f}fps")
+        if self.resync_drops and max(self.resync_drops) >= RESYNC_DROPS_ALERT:
+            out.append(f"画面追帧丢帧：单次最多 {max(self.resync_drops)} 帧")
+        return out
+
+    def summary(self) -> dict:
+        share = self.short_share()
+        gaps = self.speech_gaps()
+        return {
+            "window": [self.start.isoformat(timespec="seconds"), self.end.isoformat(timespec="seconds")],
+            "asr": {
+                "utterances": len(self.utterances),
+                "speech_sec": [round(d, 2) for d in self.utterances],
+                "short_share": None if share is None else round(share, 3),
+                "transcripts": [
+                    {"t": ts.strftime("%H:%M:%S"), "text": text[:80]}
+                    for ts, text in self.transcripts[-12:]
+                ],
+            },
+            "host": {
+                "lines": len(self.host_says),
+                "early_replies": self.early_replies(),
+                "yields": self.yields,
+                "kinds": sorted({kind for _ts, kind, _t in self.host_says}),
+            },
+            "tts": {
+                "requests": len(self.tts_posts),
+                "request_gap_p50_s": None if self.tts_request_gap_p50() is None
+                else round(self.tts_request_gap_p50(), 2),
+            },
+            "playback": {
+                "speech_gaps_gt_0_5s": sum(1 for g in gaps if g > NOTIFY_GAP_ALERT_SEC),
+                "speech_gap_max_s": round(max(gaps), 3) if gaps else 0.0,
+                "fps_min": min(self.fps) if self.fps else None,
+                "resync_drops_max": max(self.resync_drops) if self.resync_drops else 0,
+            },
+            "alerts": self.alerts(),
+            "gate_windows_excluded": self.gate_windows,
+        }
+
+
+def _parse_ts(raw: str) -> datetime:
+    return datetime.strptime(raw, "%Y-%m-%d %H:%M:%S,%f")
+
+
+def _log_files(log_dir: Path) -> list[Path]:
+    files = sorted(log_dir.glob("livetalking.log*"), key=lambda p: p.stat().st_mtime)
+    return files
+
+
+def _last_log_ts(path: Path) -> Optional[datetime]:
+    """最后一条带时间戳的日志时间（日志里的本地时区）。"""
+    try:
+        with path.open("rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            handle.seek(max(0, size - 64 * 1024))
+            chunk = handle.read().decode("utf-8", "ignore")
+    except OSError:
+        return None
+    for line in reversed(chunk.splitlines()):
+        m = _TS.match(line)
+        if m:
+            return _parse_ts(m.group(1))
+    return None
+
+
+def clock_offset(log_dir: Path) -> timedelta:
+    """日志时间与主机时钟的偏移（150 上日志是 UTC+8，主机 date 是 UTC）。"""
+    files = _log_files(log_dir)
+    for path in reversed(files):
+        last = _last_log_ts(path)
+        if last is None:
+            continue
+        mtime = datetime.fromtimestamp(path.stat().st_mtime)
+        return last - mtime
+    return timedelta(0)
+
+
+def log_now(log_dir: Path, offset: Optional[timedelta] = None) -> datetime:
+    return datetime.now() + (offset if offset is not None else clock_offset(log_dir))
+
+
+def iter_events(lines: Iterable[str], since: Optional[datetime] = None,
+                until: Optional[datetime] = None) -> Iterable[tuple]:
+    """Yield (timestamp, kind, payload) from log lines."""
+    ts: Optional[datetime] = None
+    for line in lines:
+        m = _TS.match(line)
+        if m:
+            ts = _parse_ts(m.group(1))
+            body = line[m.end():]
+        else:
+            body = line  # 多行消息的续行，沿用上一条时间戳
+        if ts is None or (since and ts < since) or (until and ts > until):
+            continue
+        if m_asr := _ASR_UTT.search(body):
+            yield ts, "asr_utt", float(m_asr.group(2))
+        elif m_tr := _TRANSCRIPT.search(body):
+            yield ts, "transcript", m_tr.group(1).strip()
+        elif m_say := _HOST_SAY.search(body):
+            yield ts, "host_say", (m_say.group(1), m_say.group(2).strip())
+        elif m_yield := _YIELD.search(body):
+            yield ts, "yield", m_yield.group(1).strip()
+        elif m_tts := _TTS_POST.search(body):
+            yield ts, "tts_post", m_tts.group(1)
+        elif m_notify := _NOTIFY.search(body):
+            try:
+                event = ast.literal_eval(m_notify.group(1))
+            except (ValueError, SyntaxError):
+                continue
+            if isinstance(event, dict):
+                yield ts, "notify", event
+        elif m_resync := _RESYNC.search(body):
+            yield ts, "resync", int(m_resync.group(1))
+        elif m_fps := _FPS.search(body):
+            yield ts, "fps", float(m_fps.group(1))
+
+
+def _gate_windows(log_dir: Path, start: datetime, until: datetime,
+                  offset: timedelta) -> list[tuple]:
+    """门禁/E2E 合成的会议时间窗（这些会话的日志不能算现场信号）。
+
+    会话由 ``[HOST] runner started session=…`` 起、``runner stopped`` 止；
+    会话内出现 ``host-baseline-v1:`` 这类 run_id 就判定为门禁。
+    """
+    windows: list[tuple] = []
+    current: Optional[dict] = None
+    for path in _log_files(log_dir):
+        try:
+            file_clock = datetime.fromtimestamp(path.stat().st_mtime) + offset
+            if file_clock < start - timedelta(seconds=60):
+                continue
+            with path.open("r", encoding="utf-8", errors="ignore") as handle:
+                for line in handle:
+                    m = _TS.match(line)
+                    ts = _parse_ts(m.group(1)) if m else None
+                    if ts is None or ts < start or ts > until:
+                        continue
+                    body = line[m.end():] if m else line
+                    if _MEETING_START.search(body):
+                        current = {"start": ts, "end": until, "gate": False}
+                    elif current and any(mark in body for mark in _GATE_MARKERS):
+                        current["gate"] = True
+                    elif _MEETING_STOP.search(body) and current:
+                        current["end"] = ts
+                        if current["gate"]:
+                            windows.append((current["start"], current["end"]))
+                        current = None
+        except OSError:
+            continue
+    if current and current["gate"]:
+        windows.append((current["start"], current["end"]))
+    return windows
+
+
+def collect(windows_start: datetime, until: datetime,
+            log_dir: Path = DEFAULT_LOG_DIR,
+            offset: Optional[timedelta] = None) -> WindowStats:
+    stats = WindowStats(start=windows_start, end=until)
+    if offset is None:
+        offset = clock_offset(log_dir)
+    gates = _gate_windows(log_dir, windows_start, until, offset)
+    stats.gate_windows = len(gates)
+
+    def in_gate(ts: datetime) -> bool:
+        return any(a <= ts <= b for a, b in gates)
+
+    for path in _log_files(log_dir):
+        try:
+            file_clock = datetime.fromtimestamp(path.stat().st_mtime) + offset
+            if file_clock < windows_start - timedelta(seconds=60):
+                continue
+            with path.open("r", encoding="utf-8", errors="ignore") as handle:
+                for ts, kind, payload in iter_events(handle, windows_start, until):
+                    if in_gate(ts):
+                        continue
+                    if kind == "asr_utt":
+                        stats.utterances.append(payload)
+                    elif kind == "transcript":
+                        stats.transcripts.append((ts, payload))
+                    elif kind == "host_say":
+                        stats.host_says.append((ts, payload[0], payload[1]))
+                    elif kind == "yield":
+                        stats.yields += 1
+                    elif kind == "tts_post":
+                        stats.tts_posts.append(ts.timestamp())
+                    elif kind == "notify":
+                        status = payload.get("status")
+                        sid = payload.get("_remote_speech_id")
+                        if status == "start":
+                            stats.notify_start.append((ts, sid))
+                        elif status == "end":
+                            stats.notify_end.append((ts, sid))
+                    elif kind == "resync":
+                        stats.resync_drops.append(payload)
+                    elif kind == "fps":
+                        stats.fps.append(payload)
+        except OSError:
+            continue
+    return stats
+
+
+def print_report(stats: WindowStats) -> None:
+    summary = stats.summary()
+    print(f"窗口 {summary['window'][0]} → {summary['window'][1]}")
+    asr = summary["asr"]
+    print(f"  输入：ASR 段 {asr['utterances']} 个"
+          f"，短段占比 {asr['short_share'] if asr['short_share'] is not None else 'n/a'}")
+    for item in asr["transcripts"]:
+        print(f"    {item['t']} {item['text']}")
+    host = summary["host"]
+    print(f"  主持：播报 {host['lines']} 句，其中紧接用户发言 {host['early_replies']} 句"
+          f"，让出话权 {host['yields']} 次")
+    tts = summary["tts"]
+    print(f"  播报：TTS 请求 {tts['requests']} 次，请求间隔中位 {tts['request_gap_p50_s']}s")
+    play = summary["playback"]
+    print(f"  音轨：段间停顿 >0.5s {play['speech_gaps_gt_0_5s']} 次（最大 {play['speech_gap_max_s']}s）"
+          f"；最低 {play['fps_min'] or 'n/a'}fps；追帧丢帧最多 {play['resync_drops_max']} 帧")
+    if summary["alerts"]:
+        print("  ⚠ " + "；".join(summary["alerts"]))
+    else:
+        print("  ✓ 本窗口未发现切段/接话/掉帧异常")
+
+
+def run_once(minutes: int, log_dir: Path) -> int:
+    offset = clock_offset(log_dir)
+    until = log_now(log_dir, offset)
+    start = until - timedelta(minutes=minutes)
+    stats = collect(start, until, log_dir, offset)
+    print_report(stats)
+    return 0
+
+
+def run_follow(window: int, out_dir: Path, log_dir: Path) -> int:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    jsonl = out_dir / "live-signals.jsonl"
+    human = out_dir / "live-signals.log"
+    offset = clock_offset(log_dir)
+    start = log_now(log_dir, offset) - timedelta(seconds=window)
+    print(f"[monitor] watching {log_dir}/livetalking.log*, window={window}s, out={out_dir}")
+    try:
+        while True:
+            time.sleep(window)
+            now = log_now(log_dir, offset)
+            stats = collect(start, now, log_dir, offset)
+            summary = stats.summary()
+            with jsonl.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(summary, ensure_ascii=False) + "\n")
+            with human.open("a", encoding="utf-8") as handle:
+                ts = now.strftime("%Y-%m-%d %H:%M:%S")
+                handle.write(f"[{ts}] ASR 段 {summary['asr']['utterances']}"
+                             f"，短段 {summary['asr']['short_share']}"
+                             f"，TTS {summary['tts']['requests']} 请求"
+                             f"，停顿>0.5s {summary['playback']['speech_gaps_gt_0_5s']}"
+                             f"，fps_min {summary['playback']['fps_min']}"
+                             f"，alerts {len(summary['alerts'])}\n")
+                for alert in summary["alerts"]:
+                    handle.write(f"  ⚠ {alert}\n")
+            for alert in summary["alerts"]:
+                print(f"[monitor {now.strftime('%H:%M:%S')}] ⚠ {alert}", flush=True)
+            start = now
+    except KeyboardInterrupt:
+        return 0
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--log-dir", type=Path, default=DEFAULT_LOG_DIR)
+    parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument("--once", action="store_true", help="分析最近 N 分钟后退出")
+    parser.add_argument("--minutes", type=int, default=30)
+    parser.add_argument("--follow", action="store_true", help="常驻，每 window 秒落一条摘要")
+    parser.add_argument("--window", type=int, default=120)
+    args = parser.parse_args(argv)
+    if not args.log_dir.is_dir():
+        print(f"log dir not found: {args.log_dir}", file=sys.stderr)
+        return 2
+    if args.follow:
+        return run_follow(max(30, args.window), args.out, args.log_dir)
+    return run_once(max(1, args.minutes), args.log_dir)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

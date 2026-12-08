@@ -150,8 +150,14 @@ def llm_response(message,avatar_session:'BaseAvatar',datainfo:dict={}):
             kwargs['extra_body'] = extra
         completion = client.chat.completions.create(
             model=model,
-            messages=[{'role': 'system', 'content': '你是一个知识助手，尽量以简短、口语化的方式输出'},
-                    {'role': 'user', 'content': message}],
+            messages=[
+                # 语音场景：模型偶尔在中文里插英文词（vast/another/just），
+                # 中文 TTS 会读成半截英文；源头先约束语言，clean_tts_text
+                # 再兜底删掉夹带的小写英文单词。
+                {'role': 'system', 'content': (
+                    '你是一个中文知识助手，尽量以简短、口语化的方式用简体中文回答。'
+                    '不要夹带英文单词或拼音（AI、CPU、GPU、API 等常见缩写除外）。')},
+                {'role': 'user', 'content': message}],
             stream=True,
             # Display token usage in the last line of the streamed response.
             stream_options={"include_usage": True},

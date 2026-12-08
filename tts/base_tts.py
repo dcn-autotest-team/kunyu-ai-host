@@ -18,7 +18,7 @@ _MD_LINE = re.compile(r"(?m)^[ \t]*(?:#{1,6}|>)[ \t]*")
 # stays in host_log/minutes; TTS and the lower-third caption get a short,
 # structure-aware rendering (alt summary, table header, code notice, fallback).
 from .speech_text import FALLBACK_SPEECH as VISUAL_SPOKEN_FALLBACK
-from .speech_text import needs_normalization, normalize_speech
+from .speech_text import needs_normalization, normalize_speech, sanitize_mixed_ascii
 
 
 def clean_tts_text(text: str) -> str:
@@ -27,16 +27,19 @@ def clean_tts_text(text: str) -> str:
     Qwen3-TTS 遇到 `**` 等标记会在相邻音节上打结/拖长（实测同一句
     7.0s → 9.5s，出现“需需”“的的”），聊天回复和粘贴的稿子里很常见。
     只清理不影响发音的符号，正文保持不变。
+
+    最后再删掉模型夹在中文里的小写英文单词（"中部是vast的高原"）；显示/
+    字幕仍用原文（caption_text 取 _display_text），只有发音被改。
     """
     if not text:
         return text
     raw = text.replace("\u200b", "")
     if needs_normalization(raw):
-        return normalize_speech(raw, "speech")
+        return sanitize_mixed_ascii(normalize_speech(raw, "speech"))
     text = _MD_INLINE.sub("", raw)
     text = text.replace("~~", "")
     text = _MD_LINE.sub("", text)
-    return text
+    return sanitize_mixed_ascii(text)
 
 
 def caption_text(text: str, textevent: dict = None) -> str:

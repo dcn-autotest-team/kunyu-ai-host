@@ -113,6 +113,88 @@ def needs_normalization(text: str) -> bool:
     )
 
 
+# ── 中文语音里夹带的英文单词 ─────────────────────────────────────
+# Qwen 系模型偶尔在中文句子中间插一个英文词（"中部是vast的高原"、
+# "什么也不干，just 抬头看天"、"橙 red red 的柿子"）。中文 TTS 会把它读成
+# 半截英文，听感像卡了一下。显示通道保留原文，送 TTS 的文本在确定性层删掉
+# 这类噪声；大写缩写（AI/CPU）、含数字（x86/GPT-4）、常见术语（Python/
+# Docker）和纯英文句子都不动。
+# 连续的小写英文单词（"red red" 算一组），组内不拆分。
+_LATIN_LOWER_RUN = re.compile(r"[a-z]{3,}(?:[ \u3000\t]+[a-z]{3,})*")
+_LATIN_GLUE = set("._-/\\@#:")
+_KEEP_LATIN = frozenset({
+    "ai", "api", "app", "asr", "cpu", "csv", "dns", "gpu", "gpt", "http",
+    "https", "ios", "ip", "java", "javascript", "json", "kb", "llm", "ml",
+    "nlp", "npu", "ocr", "pdf", "pip", "ppt", "python", "qwen", "rag", "sdk",
+    "sql", "ssh", "tts", "ui", "url", "usb", "ux", "vpn", "wifi", "yaml",
+    "docker", "git", "go", "typescript", "npm", "conda", "linux", "android",
+    "windows", "moe", "bm25", "cuda", "pc", "web", "http2", "email", "excel",
+    "word", "apps", "ipv4", "ipv6",
+})
+_SPACE_RUN = re.compile(r"[ \u3000\t]+")
+
+
+def _is_cjk(ch: str) -> bool:
+    o = ord(ch)
+    return 0x3400 <= o <= 0x4DBF or 0x4E00 <= o <= 0x9FFF or 0xF900 <= o <= 0xFAFF
+
+
+def _neighbor_char(text: str, i: int, step: int) -> str:
+    while 0 <= i < len(text) and text[i] in " \u3000\t":
+        i += step
+    return text[i] if 0 <= i < len(text) else ""
+
+
+def _is_latin_alnum(ch: str) -> bool:
+    return bool(ch) and ch.isascii() and ch.isalnum()
+
+
+def sanitize_mixed_ascii(text: str) -> str:
+    """Remove lowercase English words the model glued into Chinese speech.
+
+    Conservative on purpose: only a plain lowercase run (>=3 letters per word,
+    no digits/code punctuation, not a known term) that touches CJK and is not
+    part of another Latin run is dropped.  Acronyms (AI/CPU), names (Kunpeng),
+    code-ish tokens (`ls -l`, a->b, C#, e-mail) and English-only sentences
+    survive.  Call this for the spoken text only: the caption/display keeps the
+    original answer.
+    """
+    if not text:
+        return text
+    pieces = []
+    last = 0
+    dropped = False
+    for match in _LATIN_LOWER_RUN.finditer(text):
+        words = re.split(r"[ \u3000\t]+", match.group(0))
+        if any(word in _KEEP_LATIN for word in words):
+            continue
+        raw_prev = text[match.start() - 1] if match.start() > 0 else ""
+        raw_next = text[match.end()] if match.end() < len(text) else ""
+        if raw_prev in _LATIN_GLUE or raw_next in _LATIN_GLUE:
+            continue
+        prev_char = _neighbor_char(text, match.start() - 1, -1)
+        next_char = _neighbor_char(text, match.end(), 1)
+        # 属于另一段英文（"C sharp"、"red red" 之外的拉丁串）就不动。
+        if _is_latin_alnum(prev_char) or _is_latin_alnum(next_char):
+            continue
+        if not ((prev_char and _is_cjk(prev_char)) or
+                (next_char and _is_cjk(next_char))):
+            continue
+        start, end = match.start(), match.end()
+        while start > 0 and text[start - 1] in " \u3000\t":
+            start -= 1
+        while end < len(text) and text[end] in " \u3000\t":
+            end += 1
+        pieces.append(text[last:start])
+        last = end
+        dropped = True
+    if not dropped:
+        return text
+    pieces.append(text[last:])
+    out = _SPACE_RUN.sub(" ", "".join(pieces))
+    return re.sub(r" +([，。！？、；：,.!?;:])", r"\1", out)
+
+
 def _clean_inline(s: str) -> str:
     s = _BIDI_RE.sub("", s)
     s = _EMOJI_RE.sub("", s)
