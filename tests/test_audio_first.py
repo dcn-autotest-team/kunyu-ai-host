@@ -5,7 +5,7 @@ import unittest
 
 from avatars.audio_first import (
     AUDIO_STEP, VIDEO_STEP, AudioFirstSettings, frame_due_at, should_drop_due,
-    should_resync_due,
+    should_resync_due, startup_reserve_sec,
 )
 
 
@@ -61,6 +61,30 @@ class CatchUpTest(unittest.TestCase):
         due0 = frame_due_at(5.0, 10, 0, 5.0, fps=30)
         due1 = frame_due_at(5.0, 10, 1, 5.0, fps=30)
         self.assertAlmostEqual(due1 - due0, 1.0 / 30.0)
+
+
+class StartupReserveTest(unittest.TestCase):
+    """长句先等 render 跑一片，短回答保持小延迟。"""
+
+    def test_short_answer_keeps_small_lead(self):
+        self.assertAlmostEqual(
+            startup_reserve_sec(0.1, 0.2, 1.0, {"text": "联调验收定在周三。"}),
+            0.2)
+
+    def test_long_text_uses_long_lead(self):
+        text = "这是一段超过六十个字符的长句，用来检查首片渲染前瞻。" * 3
+        self.assertAlmostEqual(
+            startup_reserve_sec(0.1, 0.2, 1.0, {"text": text}), 1.0)
+
+    def test_kind_opening_uses_long_lead(self):
+        self.assertAlmostEqual(
+            startup_reserve_sec(0.1, 0.2, 1.0, {"kind": "opening", "text": "短"},
+                                long_kinds=("opening", "closing", "advance")),
+            1.0)
+
+    def test_env_values_are_floored(self):
+        self.assertAlmostEqual(
+            startup_reserve_sec(-1, 0.2, -1.0, {"text": "x" * 80}), 0.2)
 
 
 class ResyncTest(unittest.TestCase):

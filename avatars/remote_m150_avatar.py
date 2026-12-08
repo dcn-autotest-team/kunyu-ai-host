@@ -100,7 +100,7 @@ FIXED_CACHE_LOG = os.getenv("HOST_FIXED_CACHE_LOG", "0").strip().lower() in (
 try:
     from avatars.audio_first import (
         AudioFirstSettings, AUDIO_STEP, should_drop_due, should_resync_due,
-        frame_due_at,
+        frame_due_at, startup_reserve_sec,
     )
 except Exception:  # a broken optional helper must not stop the avatar
     AudioFirstSettings = None
@@ -111,6 +111,10 @@ except Exception:  # a broken optional helper must not stop the avatar
 
     def should_resync_due(due_at, now, started, max_lag_sec):
         return False
+
+    def startup_reserve_sec(base, decode_lead, long_lead, meta=None,
+                            long_kinds=(), long_min_chars=60):
+        return max(base, decode_lead)
 
     def frame_due_at(t0, start_step, frame_index, now):
         return now
@@ -975,13 +979,10 @@ class RemoteMuseAvatar(BaseAvatar):
                 self._af_starve_started_at = None
                 # 首片已经 render 完成（或音频兜底）才会走到这里；decode lead
                 # 覆盖 MP4 解码/首帧入队。音频首帧不早于 t0，视频首帧也在 t0。
-                text = str(meta.get("text") or "")
-                kind = str(meta.get("kind") or "")
-                long_line = (kind in AUDIO_FIRST_LONG_KINDS
-                             or len(text) >= AUDIO_FIRST_LONG_MIN_CHARS)
-                reserve = max(AUDIO_FIRST_STARTUP_RESERVE, AUDIO_FIRST_DECODE_LEAD)
-                if long_line:
-                    reserve = max(reserve, AUDIO_FIRST_LONG_DECODE_LEAD)
+                reserve = startup_reserve_sec(
+                    AUDIO_FIRST_STARTUP_RESERVE, AUDIO_FIRST_DECODE_LEAD,
+                    AUDIO_FIRST_LONG_DECODE_LEAD, meta,
+                    AUDIO_FIRST_LONG_KINDS, AUDIO_FIRST_LONG_MIN_CHARS)
                 self._af_start_reserve = reserve
                 self._af_t0 = time.perf_counter() + reserve
                 self._af_pushed_steps = 0

@@ -81,6 +81,27 @@ def should_resync_due(due_at: float, now: float, started: bool,
     return due_at < now - max_lag_sec
 
 
+def startup_reserve_sec(base_reserve: float, decode_lead: float,
+                       long_lead: float, meta=None,
+                       long_kinds=(), long_min_chars: int = 60) -> float:
+    """First-audio delay before the pacer starts.
+
+    Long scripted/chat lines need an extra render lead: the first chunk is
+    rendered before audio starts, but chunk 2/3 render (~1.0s each) would
+    otherwise finish after their audio slots, so their leading frames are
+    already late.  Short answers keep the small lead so final->audio stays
+    inside the release target.
+    """
+    meta = meta or {}
+    kind = str(meta.get("kind") or "")
+    text = str(meta.get("text") or "")
+    reserve = max(0.0, float(base_reserve or 0.0),
+                  float(decode_lead or 0.0))
+    if kind in tuple(long_kinds) or len(text) >= max(1, int(long_min_chars)):
+        reserve = max(reserve, float(long_lead or 0.0))
+    return reserve
+
+
 def frame_due_at(t0: float | None, start_step: int, frame_index: int,
                  now: float, fps: int = 25) -> float:
     """Wall-clock time at which video frame ``frame_index`` should be shown.
