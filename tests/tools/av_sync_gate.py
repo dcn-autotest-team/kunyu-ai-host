@@ -26,7 +26,10 @@ Usage:
 Outputs:
     tests/baseline/gates/<id>.json
     tests/baseline/gates/<id>.GATE.md
-    tests/baseline/gates/<id>/samples.json, frames.json, metrics.json, app.log
+    tests/baseline/gates/<id>/samples.json, frames.json, marks.json, metrics.json, app.log
+
+Exit 0: no failed checks (inspect REVIEW; NOT a content sign-off); 1: failed;
+2: setup error; 3: inconclusive evidence when --require-evidence is requested.
 """
 from __future__ import annotations
 
@@ -61,7 +64,7 @@ DEFAULT_TEXT = (
     "显存占用和网络抖动，并在每周例会上同步进展。最后，请各位负责人确认本月的交付节点，"
     "把待办事项写进纪要，散会后按计划推进。"
 )
-CONTENT_TEXT = "吧嗒啪哒，吧嗒啪哒，吧嗒啪哒，吧嗒啪哒，吧嗒啪哒，吧嗒啪哒，吧嗒啪哒，吧嗒啪哒。"
+CONTENT_TEXT = "怕。爸爸慢慢说，别急。门外有人吗？哦，八点半，我们把白布铺好。"
 WARMUP_TEXT = "预热检查，画面和声音都正常，稍后正式开始。"
 SAMPLE_HZ = 20
 SAMPLE_MS = 1000 // SAMPLE_HZ
@@ -166,12 +169,14 @@ def stop_app(proc: subprocess.Popen) -> None:
             pass
 
 
-def wait_status(base: str, timeout: float = 60.0) -> bool:
+def wait_status(base: str, proc: subprocess.Popen, timeout: float = 60.0) -> bool:
     deadline = time.time() + timeout
     while time.time() < deadline:
+        if proc.poll() is not None:
+            return False
         try:
             r = requests.get(base + "/api/host/status", verify=False, timeout=2)
-            if r.status_code == 200:
+            if r.status_code == 200 and proc.poll() is None:
                 return True
         except Exception:
             pass
@@ -396,11 +401,11 @@ def run_browser(base: str, text: str, duration: float, headful: bool = False,
         })
         result["init"] = init
 
-        # Phase 1: plosive cadence for a strong audio-envelope / mouth-motion
-        # correlation (content-lag check).  Phase 2: natural prose for offset
+        # Phase 1: irregular speech for an audio-envelope / mouth-motion probe.  Phase 2: natural prose for offset
         # stability, frame drops, fps and long-run drift.
         result["content_say"] = {}
         if content_text:
+            page.evaluate("() => window.__av.marks.push({name: 'content_start', now: performance.now()})")
             for attempt in range(10):
                 result["content_say"] = say(content_text, f"avsync-content-{attempt}", True)
                 if result["content_say"].get("code") == 0:
@@ -498,6 +503,68 @@ def cross_correlation(a: np.ndarray, v: np.ndarray, max_lag: int = 20,
     }
 
 
+def mouth_evidence(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Conservative envelope probe, NOT a phoneme/viseme recognizer.
+
+    Use the observer's actual clock, not the requested setInterval cadence.
+    A high peak alone can be a periodic alias. Return REVIEW for inadequate
+    or ambiguous evidence; a stable RTP timeline must never upgrade it.
+    """
+    def review(reason: str) -> Dict[str, Any]:
+        return {"status": "REVIEW", "reason": reason}
+
+    if len(rows) < 40:
+        return review("less than 40 mouth/audio samples")
+    values = [[r.get(k) for k in ("now", "rms", "mouthDiff")] for r in rows]
+    if any(x is None for row in values for x in row):
+        return review("mouth ROI or audio measurement missing")
+    pts = np.asarray(values, dtype=float)
+    if not np.isfinite(pts).all():
+        return review("non-finite mouth/audio sample")
+    times, rms, motion = pts.T
+    gaps = np.diff(times)
+    if times[-1] - times[0] < 2000 or np.any(gaps <= 0) or np.max(gaps) > 3 * SAMPLE_MS:
+        return review("insufficient or discontinuous sample clock")
+    grid = np.arange(times[0], times[-1], SAMPLE_MS)
+    a = np.interp(grid, times, rms)
+    v = np.interp(grid, times, motion)
+    speech = a >= max(0.004, 0.12 * float(a.max()))
+    if speech.sum() < 20:
+        return review("less than one second of measurable speech")
+    if float(np.max(v[speech])) < 0.05:
+        return {"status": "FAIL", "reason": "no measurable mouth-region motion during speech"}
+    # Use the same central window for every lag so an edge outlier cannot win
+    # simply because a different slice of the probe was compared. Exclude long
+    # silence before and after the utterance from the statistic.
+    radius = 12  # +/- 600 ms at 20 Hz
+    live = np.flatnonzero(speech)
+    left = max(radius, int(live[0]) - 3)
+    right = min(len(a) - radius, int(live[-1]) + 4)
+    if right - left < 30:
+        return review("too little voiced interval with overlap for all lags")
+    aa = a[left:right]
+    if float(aa.std()) < 1e-6:
+        return review("audio envelope has no distinct timing")
+    scores = {}
+    for lag in range(-radius, radius + 1):
+        vv = v[left + lag:right + lag]
+        if float(vv.std()) >= 1e-6:
+            scores[lag] = float(np.corrcoef(aa, vv)[0, 1])
+    if not scores:
+        return review("mouth envelope has no distinct timing")
+    best = max(scores, key=scores.get)
+    rivals = [s for k, s in scores.items() if abs(k - best) >= 3]
+    peak = scores[best]
+    margin = peak - max(rivals, default=peak)
+    result = {"lag_ms": best * SAMPLE_MS, "peak": round(peak, 3),
+              "peak_margin": round(margin, 3), "samples": right - left}
+    if peak < 0.55 or margin < 0.12 or abs(best) == radius:
+        return dict(result, status="REVIEW", reason="weak, aliased, or search-boundary peak")
+    if abs(best * SAMPLE_MS) > 150:
+        return dict(result, status="FAIL", reason="clear envelope lag exceeds 150 ms")
+    return dict(result, status="PASS", reason="clear mouth-motion envelope within 150 ms")
+
+
 def analyze(data: Dict[str, Any], log_text: str, env: Dict[str, str], duration: float,
             content_window_sec: float = 12.0) -> Dict[str, Any]:
     samples = data.get("samples") or []
@@ -567,7 +634,7 @@ def analyze(data: Dict[str, Any], log_text: str, env: Dict[str, str], duration: 
 
     # Mouth-region motion is the lip-sync signal; the physically meaningful
     # search band is +/-600 ms (a larger lag cannot be called "lip sync").
-    # The gate's phase 1 is a plosive cadence, so analyze that phase when the
+    # Phase 1 is a dedicated speech probe; analyze that phase when the
     # browser marked its end; otherwise fall back to the tail of the one phase.
     content_end_now = None
     for mark in data.get("marks") or []:
@@ -576,6 +643,17 @@ def analyze(data: Dict[str, Any], log_text: str, env: Dict[str, str], duration: 
             break
     content_rows = ([s for s in steady if s["now"] <= content_end_now]
                     if content_end_now is not None else steady)
+    # A missing mouth crop is not interchangeable with head/body motion.
+    # A phase mark is required to exclude the warmup and later free prose.
+    start = next((m["now"] for m in data.get("marks", [])
+                  if m.get("name") == "content_start" and m.get("now") is not None), None)
+    measured = [s for s in samples if start is not None and content_end_now is not None
+                and start <= s["now"] <= content_end_now]
+    # First frame difference requires a previous image; ignore only the initial
+    # unprimed sample, not subsequent ROI capture failures.
+    if measured and measured[0].get("mouthDiff") is None:
+        measured = measured[1:]
+    out["mouth_evidence"] = mouth_evidence(measured)
     if len(content_rows) >= 40:
         ct = np.array([s["now"] / 1000.0 for s in content_rows])
         crms = moving_average(np.array([s["rms"] for s in content_rows]), 3)
@@ -768,8 +846,8 @@ def build_checks(bundle: Dict[str, Any]) -> List[Dict[str, Any]]:
 
     fa = analysis.get("frame_av_offset_ms") or {}
     if fa.get("frames") is None:
-        check(checks, "av.frame_media_offset", False, "no rVFC media/audio pairs",
-              skip=True)
+        checks.append({"name": "av.frame_media_offset", "status": "REVIEW",
+                       "detail": "insufficient rVFC media/audio pairs", "metrics": {}})
     else:
         check(checks, "av.frame_media_offset",
               abs(fa.get("p50_ms", 0)) <= 100
@@ -780,16 +858,13 @@ def build_checks(bundle: Dict[str, Any]) -> List[Dict[str, Any]]:
               f"slope={fa.get('slope_ms_per_min')}ms/min (limits |100|/150/150)",
               fa)
 
-    lag = analysis.get("content_video_lag_ms")
-    corr = (analysis.get("content_lag") or {}).get("best_corr")
-    if lag is None:
-        check(checks, "av.content_lag", False, "no cross-correlation", skip=True)
-    else:
-        check(checks, "av.content_lag", True,
-              f"diagnostic lag={lag}ms corr={corr}; periodic cadence makes the "
-              "envelope lag ambiguous, so this is not a hard fail. Sync is "
-              "proven by no-drop + frame-media offset.",
-              {"lag_ms": lag, "corr": corr}, skip=True)
+    probe = analysis.get("mouth_evidence") or {
+        "status": "REVIEW", "reason": "no measured mouth/audio probe"}
+    checks.append({"name": "av.mouth_envelope", "status": probe["status"],
+                   "detail": (f"{probe['reason']}; lag={probe.get('lag_ms')} ms, "
+                              f"peak={probe.get('peak')}, margin={probe.get('peak_margin')}"),
+                   "metrics": probe})
+    print(f"  [{probe['status']}] av.mouth_envelope: {probe}", flush=True)
 
     fps = analysis.get("video_fps_from_quality", 0)
     check(checks, "av.video_fps", fps >= 28.5, f"fps={fps} (limit >=28.5)",
@@ -844,10 +919,15 @@ def build_checks(bundle: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def summarize(checks: List[Dict[str, Any]]) -> Dict[str, int]:
-    out = {"PASS": 0, "FAIL": 0, "SKIP": 0}
+    out = {"PASS": 0, "FAIL": 0, "REVIEW": 0, "SKIP": 0}
     for c in checks:
         out[c["status"]] = out.get(c["status"], 0) + 1
     return out
+
+
+def gate_exit(summary: Dict[str, int], require_evidence: bool) -> int:
+    # Keep non-strict callers working; the report still says REVIEW, not PASS.
+    return 1 if summary["FAIL"] else 3 if require_evidence and summary["REVIEW"] else 0
 
 
 def write_report(bundle: Dict[str, Any], gate_id: str, out_json: Path, out_md: Path,
@@ -883,7 +963,7 @@ def write_report(bundle: Dict[str, Any], gate_id: str, out_json: Path, out_md: P
         f"# A/V sync gate — {gate_id}",
         "",
         f"- Created: {datetime.now(timezone.utc).isoformat(timespec='seconds')}",
-        f"- Result: **{summary['PASS']} PASS / {summary['FAIL']} FAIL / {summary['SKIP']} SKIP**",
+        f"- Result: **{summary['PASS']} PASS / {summary['FAIL']} FAIL / {summary['REVIEW']} REVIEW / {summary['SKIP']} SKIP**",
         f"- Browser: headless Chromium, 1440×900, real WebRTC playback",
         f"- App: isolated instance `{bundle['environment']['base']}` using production "
         f"config.yaml/.env, render 18830, TTS 8002",
@@ -912,7 +992,7 @@ def write_report(bundle: Dict[str, Any], gate_id: str, out_json: Path, out_md: P
         f"p95_abs {(analysis.get('frame_av_offset_ms') or {}).get('p95_abs_ms')} ms, "
         f"drift {(analysis.get('frame_av_offset_ms') or {}).get('drift_ms')} ms, "
         f"slope {(analysis.get('frame_av_offset_ms') or {}).get('slope_ms_per_min')} ms/min",
-        f"- Content lag (mouth-region motion vs audio envelope, ±600 ms search, "
+        f"- Legacy diagnostic lag (fixed-cadence estimate, ±600 ms search, "
         f"final {analysis.get('content_window', {}).get('seconds')}s): "
         f"**{analysis.get('content_video_lag_ms')} ms** "
         f"(best corr {(analysis.get('content_lag') or {}).get('best_corr')}, "
@@ -941,14 +1021,13 @@ def write_report(bundle: Dict[str, Any], gate_id: str, out_json: Path, out_md: P
         "",
         "## Verdict",
         "",
-        "**PASS** — no frame drops, video is 30 fps and moving during speech, "
-        "the audio/video element offset is stable, the presented video frame's "
-        "media timestamp stays within 100 ms of the audio playhead, and the "
-        "offset slope cannot accumulate a visible long-run drift. (The "
-        "mouth-envelope content-lag row is diagnostic only: a periodic cadence "
-        "can alias by one beat and is not used as a hard gate.)"
-        if summary["FAIL"] == 0 else
-        "**FAIL** — see failed checks above. Do not release/sync until fixed.",
+        ("**FAIL** — see failed checks above."
+         if summary["FAIL"] else
+         "**REVIEW** — required mouth or presentation evidence is inconclusive. Inspect a "
+         "synchronized recording of the stage; clock checks cannot clear this result."
+         if summary["REVIEW"] else
+         "**PASS** — measured transport and mouth-envelope checks passed. This "
+         "is not proof of phoneme/viseme accuracy or venue-device playback."),
         "",
         "## Artifacts",
         "",
@@ -972,7 +1051,7 @@ def main() -> int:
     parser.add_argument("--id", default="", help="gate id / output basename")
     parser.add_argument("--text", default=DEFAULT_TEXT)
     parser.add_argument("--content-text", default=CONTENT_TEXT,
-                        help="plosive cadence used for the content-lag phase")
+                        help="irregular speech used for the content-lag phase")
     parser.add_argument("--content-duration", type=float, default=12.0)
     parser.add_argument("--no-content-phase", action="store_true")
     parser.add_argument("--duration", type=float, default=38.0)
@@ -980,6 +1059,8 @@ def main() -> int:
                         help="seconds at the end of speech used for content-lag correlation")
     parser.add_argument("--video-policy", choices=["drop", "delay"], default=None,
                         help="override REMOTE_RENDER_AUDIO_FIRST_VIDEO (default: .env)")
+    parser.add_argument("--require-evidence", action="store_true",
+                        help="exit 3 when measurements require manual review")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--headful", action="store_true")
     parser.add_argument("--keep-runtime", action="store_true")
@@ -991,7 +1072,9 @@ def main() -> int:
     evidence_dir = GATES / gate_id
     evidence_dir.mkdir(parents=True, exist_ok=True)
 
-    port = args.port or free_port()
+    if args.port and not 8020 <= args.port <= 8039:
+        parser.error("--port must be an isolated gate port in 8020..8039")
+    port = free_port(args.port, args.port) if args.port else free_port()
     base = f"https://127.0.0.1:{port}"
     import yaml
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
@@ -1015,7 +1098,7 @@ def main() -> int:
     env_preview.setdefault("REMOTE_RENDER_AUDIO_FIRST", "1")
     proc = start_app(runtime, port, args.video_policy)
     try:
-        if not wait_status(base, 60):
+        if not wait_status(base, proc, 60):
             print("[gate] FAIL: isolated app did not become ready", flush=True)
             stop_app(proc)
             return 2
@@ -1053,6 +1136,8 @@ def main() -> int:
         (evidence_dir / "frames.json").write_text(
             json.dumps(browser["data"].get("frames") or [], ensure_ascii=False) + "\n",
             encoding="utf-8")
+        (evidence_dir / "marks.json").write_text(
+            json.dumps(browser["data"].get("marks") or []) + "\n", encoding="utf-8")
         (evidence_dir / "metrics.json").write_text(
             json.dumps(browser.get("metrics") or {}, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8")
@@ -1064,11 +1149,11 @@ def main() -> int:
         write_report(bundle, gate_id, out_json, out_md, evidence_dir)
 
         print(f"[gate] {summary['PASS']} PASS / {summary['FAIL']} FAIL / "
-              f"{summary['SKIP']} SKIP", flush=True)
+              f"{summary['REVIEW']} REVIEW / {summary['SKIP']} SKIP", flush=True)
         print(f"[gate] report: {out_md}", flush=True)
         if not args.keep_runtime:
             shutil.rmtree(runtime, ignore_errors=True)
-        return 0 if summary["FAIL"] == 0 else 1
+        return gate_exit(summary, args.require_evidence)
     finally:
         try:
             stop_app(proc)
