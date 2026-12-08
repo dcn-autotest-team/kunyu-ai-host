@@ -96,6 +96,7 @@
     let appliedProgram = null;
     // 屏幕资料（DSK）草稿：独立于场景预览；预览/take/翻页都走 ShowState。
     let graphicDirty = false;
+    let graphicEditRevision = 0;
     let graphicCitations = [];
     let graphicSaving = false;
     let lastGraphicSig = '';
@@ -485,7 +486,7 @@
 
     function programSynced() {
         const applied = state?.stage?.applied_revision;
-        return stageOnline() && Number.isInteger(applied) && applied >= state.revision;
+        return stageOnline() && Number.isInteger(state.revision) && state.revision >= 0 && applied === state.revision;
     }
 
     function paintCanvas(bus, scene, emptyTitle, emptyText) {
@@ -705,6 +706,11 @@
         renderGraphic();
     }
 
+    function markGraphicEdited() {
+        graphicDirty = true;
+        graphicEditRevision += 1;
+    }
+
     function graphicPreview() {
         if (!canWrite() || pendingAction) return;
         const text = String($('graphicText').value || '');
@@ -713,6 +719,7 @@
             $('graphicText').focus();
             return;
         }
+        const submittedEdit = graphicEditRevision;
         const pages = graphicPages(text);
         graphicSaving = true;
         renderGraphic();
@@ -728,11 +735,13 @@
             source: 'console',
         }, '屏幕资料已到预览').then((data) => {
             graphicSaving = false;
-            if (data) {
+            if (data && graphicEditRevision === submittedEdit) {
                 graphicDirty = false;
                 lastGraphicSig = '';
                 syncGraphicForm(true);
                 showToast('资料已到预览 · 在「图形 TAKE」上屏');
+            } else if (data) {
+                showToast('上一版资料已到预览；新编辑仍是草稿，请重新应用');
             }
             renderGraphic();
         });
@@ -740,24 +749,23 @@
 
     function graphicTake() {
         const preview = graphicPreviewObj();
-        if (!preview) return showToast('先把资料应用到预览', true);
+        if (graphicDirty || !preview) return showToast('先把资料应用到预览', true);
         if (!canWrite() || pendingAction || !stageOnline()) return;
         const program = graphicProgram();
         if (program && program.id === preview.id && program.page === preview.page) {
             return showToast('这张资料已经在节目上', true);
         }
         runShowCommand('graphic_take', {}, '屏幕资料上屏').then((data) => {
-            if (data) {
-                flashTake();
-                closeDrawer();
-            }
+            if (data) closeDrawer(); // awaitConfirm owns the stage-applied flash.
         });
     }
 
     function graphicClear() {
         if (!canWrite() || pendingAction) return;
         if (!graphicProgram() && !graphicPreviewObj()) return;
-        runShowCommand('graphic_clear', {target: 'all'}, '屏幕资料已清除').then(() => {
+        const submittedEdit = graphicEditRevision;
+        runShowCommand('graphic_clear', {target: 'all'}, '屏幕资料已清除').then((data) => {
+            if (!data || graphicEditRevision !== submittedEdit) return;
             graphicDirty = false;
             lastGraphicSig = '';
             closeDrawer();
@@ -835,7 +843,7 @@
         $('graphicText').value = text.slice(0, 6000);
         $('graphicTitle').value = title;
         graphicCitations = citations;
-        graphicDirty = true;
+        markGraphicEdited();
         renderGraphic();
         showToast('已抓取' + source + (capped ? ' · 完整回答，朗读已截断' : '')
             + ' · 检查后点「应用到预览」');
@@ -858,7 +866,7 @@
         const writable = canWrite() && !pendingAction && !graphicSaving;
         setDisabled('btnGraphicGrab', !writable);
         setDisabled('btnGraphicPreview', !writable);
-        setDisabled('btnGraphicTake', !writable || !stageOnline() || !preview
+        setDisabled('btnGraphicTake', !writable || !stageOnline() || graphicDirty || !preview
             || (!!program && program.id === preview.id && program.page === preview.page));
         setDisabled('btnGraphicClear', !writable || (!program && !preview));
         setDisabled('btnGraphicPrev', !writable || !target || page <= 1);
@@ -915,15 +923,15 @@
         const enabled = canWrite() && !pendingAction;
         const safe = !!state && state.program?.scene === 'holding' && !!state.audio?.muted && !captionsVisible();
         const prev = state?.program?.prev?.at(-1);
-        let hint = '第 1 步 · 点右上角「接管播控」开始';
+        let hint = '第 1 步 · 点顶栏「接管播控」开始';
         if (authError) hint = '控制令牌无效 · 点「设置」填写后再接管';
         else if (!controlReady()) hint = '控制面连接中 · 连接恢复后再操作';
         else if (safe) hint = '安全画面中 · 先点 RECOVER 恢复直播';
         else if (ftbActive) hint = 'FTB 黑场中 · 再按 FTB 解除';
-        else if (!canWrite()) hint = otherLease() ? '第 1 步 · 点右上角「接管控制」取得控制' : '第 1 步 · 点右上角「接管播控」开始';
+        else if (!canWrite()) hint = otherLease() ? '第 1 步 · 点顶栏「接管控制」取得控制' : '第 1 步 · 点顶栏「接管播控」开始';
         else if (formDirty) hint = '第 3 步 · 在文案面板点「应用到预览」';
         else if (!stageOnline()) hint = previewDiffers() ? '预览已就绪 · 舞台离线，恢复后按 TAKE' : '舞台离线 · 可先选择待播源';
-        else if (!previewDiffers()) hint = '第 2 步 · 从左侧信号源选择待播画面';
+        else if (!previewDiffers()) hint = '第 2 步 · 从「信号源」选择待播画面';
         else hint = '第 4 步 · 点 TAKE 上屏（Shift+Enter）';
         let block = '';
         if (!enabled) block = '先接管播控';
@@ -931,7 +939,7 @@
         else if (ftbActive) block = 'FTB 黑场中，先解除 FTB';
         else if (!stageOnline()) block = '舞台离线，恢复后才能 TAKE';
         else if (formDirty) block = '先应用草稿到预览';
-        else if (!previewDiffers()) block = '先从左侧选择待播源';
+        else if (!previewDiffers()) block = '先从「信号源」选择待播画面';
         setDisabled('btnTake', !enabled || safe || ftbActive || !stageOnline() || formDirty || !previewDiffers());
         setDisabled('btnRollback', !enabled || safe || ftbActive || !stageOnline() || !prev);
         setDisabled('btnFtb', !enabled || safe);
@@ -1250,7 +1258,7 @@
         const sceneAction = Object.prototype.hasOwnProperty.call(STAGE_CONFIRMED, action);
         if (data.duplicate && !sceneAction) return {text: prefix + ' · 已确认', tone: 'ok', note: elapsed + 'ms'};
         if (data.degraded || ack.stage_online === false) return {text: prefix + ' · 已写入，切换待舞台确认', tone: 'warn', note: elapsed + 'ms'};
-        if (sceneAction && (!Number.isInteger(applied) || applied < data.revision)) {
+        if (sceneAction && (!Number.isInteger(data.revision) || data.revision < 0 || applied !== data.revision)) {
             return {text: prefix + ' · 已下发，等待舞台应用', tone: 'ok', note: elapsed + 'ms'};
         }
         if (ack.delivered && !ack.acked) return {text: prefix + ' · 已送达舞台', tone: 'ok', note: elapsed + 'ms'};
@@ -2035,7 +2043,69 @@
         if ($('btnPanic')) $('btnPanic').classList.remove('is-holding');
     }
 
+    // Reading or changing the view must never invoke a real show command.
+    function bindDirectorGuide() {
+        const desk = $('directorDesk');
+        if (!desk) return; // New JS may briefly be served alongside old HTML.
+        const mode = $('directorMode'), toggle = $('directorGuideToggle'), guide = $('directorGuide');
+        const prev = $('directorGuidePrev'), next = $('directorGuideNext'), close = $('directorGuideClose');
+        const steps = [
+            ['先看舞台，再接管', '看顶栏的舞台连接和「预检」；舞台离线或预检未通过时，先不要上屏。要操作时再点「接管播控」。若已有编导控制，先和对方交接。'],
+            ['选源，准备待播', '从「信号源」选画面。例如选「嘉宾名牌」，核对姓名和头衔，再点「应用到预览」。待播预览（PVW）不是观众画面；标为草稿时还不能上屏。'],
+            ['核对待播，再上屏', '比较「节目输出」和「待播预览」。导演给口令后，手动点中央的 TAKE 才切场景。表格、长文等屏幕资料走独立通道：在「屏幕资料」中先应用到预览，再用「图形 TAKE」。'],
+            ['确认观众看到什么', '「已下发」只表示命令已提交，不要重复点。「舞台已应用」是舞台端的回执，不代表投影或音响正常；让现场同事核对大屏、外放和口型。'],
+            ['撤下或交还', '撤屏幕资料用「清除图形」，会同时清除节目和预览里的资料。撤场景用可用的 ROLLBACK 回切上一画面。FTB 只黑画面，不静音；紧急遮断用长按 PANIC，确认安全再恢复。交班用「交还控制」。'],
+        ];
+        let step = 0;
+        mode.value = stored('kunyu_console_view_v1') === 'expert' ? 'expert' : 'normal';
+        let opened = mode.value === 'normal' && stored('kunyu_console_guide_v1') !== 'closed';
+        function render() {
+            const expert = mode.value === 'expert';
+            desk.hidden = false;
+            document.querySelectorAll('[data-director-diagnostic]').forEach((el) => { el.hidden = !expert; });
+            setText('directorModeHint', expert ? '已显示帧龄和系统指标；播控权限不变。' : '专家模式另显示帧龄和系统指标。');
+            toggle.setAttribute('aria-expanded', String(opened));
+            guide.hidden = !opened;
+            setText('directorGuideStep', '第 ' + (step + 1) + ' / ' + steps.length + ' 步 · ' + steps[step][0]);
+            setText('directorGuideText', steps[step][1]);
+            prev.disabled = step === 0;
+            next.textContent = step === steps.length - 1 ? '读完指引' : '下一步';
+        }
+        function dismiss() {
+            opened = false;
+            store('kunyu_console_guide_v1', 'closed');
+            render();
+            toggle.focus();
+        }
+        mode.addEventListener('change', () => {
+            store('kunyu_console_view_v1', mode.value === 'expert' ? 'expert' : 'normal');
+            render();
+        });
+        toggle.addEventListener('click', () => {
+            if (opened) return dismiss();
+            opened = true; step = 0; render();
+        });
+        prev.addEventListener('click', () => {
+            if (step > 0) step -= 1;
+            render();
+            if (prev.disabled) next.focus();
+        });
+        next.addEventListener('click', () => {
+            if (step === steps.length - 1) return dismiss();
+            step += 1; render();
+        });
+        close.addEventListener('click', dismiss);
+        // Shift+Enter is a scene TAKE elsewhere. Reading the guide isn't an armed shortcut.
+        desk.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' && event.shiftKey) {
+                event.preventDefault(); event.stopPropagation();
+            }
+        });
+        render();
+    }
+
     function bind() {
+        bindDirectorGuide();
         const click = (id, fn) => $(id).addEventListener('click', fn);
 
         click('btnLeaseAcquire', takeoverControl);
@@ -2071,10 +2141,10 @@
         click('btnGraphicNext', () => graphicPage(1));
         ['graphicTitle', 'graphicText'].forEach((id) => {
             const el = $(id);
-            if (el) el.addEventListener('input', () => { graphicDirty = true; renderGraphic(); });
+            if (el) el.addEventListener('input', () => { markGraphicEdited(); renderGraphic(); });
         });
         if ($('graphicLayout')) {
-            $('graphicLayout').addEventListener('change', () => { graphicDirty = true; renderGraphic(); });
+            $('graphicLayout').addEventListener('change', () => { markGraphicEdited(); renderGraphic(); });
         }
         click('btnOpenSpeech', () => openDrawer('speech', '数字人播报'));
         click('btnOpenAudit', () => openDrawer('audit', '命令记录'));
