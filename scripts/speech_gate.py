@@ -18,6 +18,8 @@ import os
 import platform
 import subprocess
 import sys
+import tempfile
+import unittest
 import time
 from pathlib import Path
 
@@ -46,6 +48,73 @@ def git_version() -> str:
         return "unknown"
 
 
+def _collect(out: Path) -> int:
+    """Capture completed unittest results; do not infer coverage from stdout."""
+    rows, fuzz, corpus = {}, set(), set()
+    def save():
+        snapshot = {"tests": list(rows.values()), "fuzz": len(fuzz),
+                    "corpus": {key: sum(k == key for k, _ in corpus) for key in CORPUS}}
+        tmp = out.with_suffix(".tmp")
+        tmp.write_text(json.dumps(snapshot), encoding="utf-8")
+        tmp.replace(out)
+
+    class EvidenceResult(unittest.TextTestResult):
+        def mark(self, test, status):
+            rows[test.id()] = {"test": str(test), "status": status}
+
+        def addSuccess(self, test):
+            super().addSuccess(test)
+            self.mark(test, "ok")
+
+        def addSkip(self, test, reason):
+            super().addSkip(test, reason)
+            self.mark(test, "skipped")
+
+        def addError(self, test, err):
+            super().addError(test, err)
+            self.mark(test, "ERROR")
+
+        def addFailure(self, test, err):
+            super().addFailure(test, err)
+            self.mark(test, "FAIL")
+
+        def addExpectedFailure(self, test, err):
+            super().addExpectedFailure(test, err)
+            self.mark(test, "expected failure")
+
+        def addUnexpectedSuccess(self, test):
+            super().addUnexpectedSuccess(test)
+            self.mark(test, "unexpected success")
+
+        def addSubTest(self, test, subtest, err):
+            super().addSubTest(test, subtest, err)
+            if err:
+                self.mark(test, "FAIL")
+                return
+            if test.__class__.__module__ != "tests.test_speech_gate":
+                return
+            method = test.id().rsplit(".", 1)[-1]
+            index = subtest.params.get("index")
+            if type(index) is not int or index < 0:
+                return
+            if method == "test_seeded_fuzz_never_leaks":
+                fuzz.add(index)
+            elif method == "test_corpus_diversity_and_no_leaks":
+                category = subtest.params.get("category")
+                if category in CORPUS and index < len(CORPUS[category]):
+                    corpus.add((category, index))
+
+        def stopTest(self, test):
+            super().stopTest(test)
+            save()
+
+    suite = unittest.defaultTestLoader.loadTestsFromNames(MODULES)
+    runner = unittest.TextTestRunner(verbosity=2, resultclass=EvidenceResult)
+    result = runner.run(suite)
+    save()
+    return 0 if result.testsRun > 0 and result.wasSuccessful() else 1
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--timestamp", default="")
@@ -56,37 +125,48 @@ def main() -> int:
     ts = args.timestamp or time.strftime("%Y%m%d_%H%M%S", time.gmtime())
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    cmd = [sys.executable, "-m", "unittest", *MODULES, "-v"]
     t0 = time.perf_counter()
-    proc = subprocess.run(
-        cmd, cwd=ROOT, capture_output=True, text=True, timeout=120,
-        env=dict(os.environ, TORCH_DEVICE_BACKEND_AUTOLOAD="0"),
-    )
+    with tempfile.TemporaryDirectory() as tmp:
+        evidence_file = Path(tmp) / "evidence.json"
+        cmd = [sys.executable, str(Path(__file__).resolve()), "--collect-unittest", str(evidence_file)]
+        try:
+            proc = subprocess.run(
+                cmd, cwd=ROOT, capture_output=True, text=True, timeout=120,
+                env=dict(os.environ, TORCH_DEVICE_BACKEND_AUTOLOAD="0"),
+            )
+            rc, output = proc.returncode, (proc.stdout or "") + (proc.stderr or "")
+        except subprocess.TimeoutExpired:
+            rc, output = 124, "TIMEOUT: unittest exceeded 120 seconds"
+        try:
+            observed = json.loads(evidence_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            observed = {}
     elapsed = round(time.perf_counter() - t0, 3)
-    output = proc.stdout + proc.stderr
-    status = "PASS" if proc.returncode == 0 else "FAIL"
-    tests = []
-    for line in output.splitlines():
-        if "... " in line and line.strip().endswith(("ok", "FAIL", "ERROR", "skipped")):
-            name = line.split(" ... ")[0].strip()
-            result = line.split(" ... ")[-1].strip()
-            tests.append({"test": name, "status": result})
+    tests = observed.get("tests", [])
+    fuzz = observed.get("fuzz", 0)
+    categories = observed.get("corpus", {})
+    count = sum(categories.values())
+    expected = {k: len(v) for k, v in CORPUS.items()}
+    complete = (bool(tests) and all(t["status"] == "ok" for t in tests)
+                and bool(expected) and categories == expected and count > 0 and fuzz >= 200
+                and all(any(("(" + m + ".") in t["test"] for t in tests) for m in MODULES))
+    status = "PASS" if rc == 0 and complete else "FAIL"
 
     report = {
         "schema": "speech-gate/1",
         "timestamp": ts,
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "status": status,
-        "returncode": proc.returncode,
+        "returncode": rc,
         "elapsed_s": elapsed,
         "version": git_version(),
         "host": platform.node(),
-        "command": " ".join(cmd),
+        "command": " ".join([sys.executable, str(Path(__file__).resolve()), "--collect-unittest", "<temporary-evidence>"]),
         "modules": list(MODULES),
         "tests": tests,
-        "corpus_cases": sum(len(v) for v in CORPUS.values()),
-        "corpus_categories": {k: len(v) for k, v in CORPUS.items()},
-        "fuzz_cases": 200,
+        "corpus_cases": count,
+        "corpus_categories": categories,
+        "fuzz_cases": fuzz,
         "cases": [
             "box-drawing diagrams: light/heavy/double/nested",
             "ASCII art and +---+ frames without labels",
@@ -101,13 +181,13 @@ def main() -> int:
             "bidi/zero-width/emoji/control chars",
             "XSS-ish text and raw tags",
             "large ASCII art bounded output",
-            "seeded fuzz: 200 random token combinations",
+            "seeded fuzz: randomized token combinations (completed count reported separately)",
             "plain prose unchanged (no false positives)",
             "put_msg_txt keeps original _display_text for host_log/minutes",
         ],
         "notes": [
             "No NPU/TTS/LLM services are used; safe during a live meeting.",
-            "Failure means a drawing/markup token leaked to TTS or caption.",
+            "FAIL means a test failed or required execution evidence is incomplete, skipped or timed out.",
             "Original rich text is preserved in host_log/minutes by put_msg_txt.",
         ],
     }
@@ -122,10 +202,10 @@ def main() -> int:
         f"- Generated: {report['generated_at']}",
         f"- Version: `{report['version']}`",
         f"- Modules: {len(MODULES)}; tests: {len(tests)}",
-        f"- Corpus: {sum(len(v) for v in CORPUS.values())} cases in {len(CORPUS)} categories; seeded fuzz: 200",
+        f"- Completed corpus: {count} cases in {sum(n > 0 for n in categories.values())} categories; seeded fuzz: {fuzz}",
         f"- Elapsed: {elapsed}s",
         "",
-        "## Cases covered",
+        "## Intended coverage",
         "",
     ]
     lines += [f"- {x}" for x in report["cases"]]
@@ -148,4 +228,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--collect-unittest":
+        raise SystemExit(_collect(Path(sys.argv[2])))
     raise SystemExit(main())
