@@ -111,6 +111,19 @@
         .pane-head p { margin: 3px 0 0; font-size: 12px; color: var(--zinc-500); max-width: 860px; }
         .pane-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
+        .avatar-shoot-guide { padding: 14px 16px; line-height: 1.65; }
+        .avatar-shoot-guide h3 { font-size: 15px; margin: 0 0 6px; }
+        .avatar-shoot-guide p { margin: 0 0 8px; }
+        .avatar-shoot-guide ol { margin: 0 0 12px; padding-left: 1.5em; }
+        .avatar-shoot-guide li + li { margin-top: 4px; }
+        .avatar-shoot-guide figure { margin: 6px 0 12px; max-width: 28rem; }
+        .avatar-shoot-guide img, #avatarLocalPreview { display: block; width: 100%; height: auto; border-radius: 8px; }
+        #avatarLocalPreview { max-height: 14rem; object-fit: contain; background: var(--kt-surface-2); }
+        .avatar-shoot-detail summary { padding: 8px 0; cursor: pointer; color: var(--kt-red-ink); }
+        .avatar-shoot-detail summary:focus-visible { outline: 2px solid var(--kt-red-ink); outline-offset: 2px; }
+        .avatar-shoot-detail .avatar-shoot-guide { padding: 4px 0; }
+        #avatarLocalPreview[hidden], #avatarGuidePanel[hidden] { display: none; }
+
         /* ── 通用提示条 ───────────────────────────────────── */
         .pane-note {
             display: flex; align-items: flex-start; gap: 8px;
@@ -2467,11 +2480,14 @@
             <div class="pane-head">
                 <div>
                     <h2>形象管理</h2>
-                    <p>上传一段正面讲话视频生成数字人形象。Wav2Lip / MuseTalk 默认 256 面部尺寸；生成期间可以离开本页，回来后进度会自动恢复。</p>
+                    <p>先准备一段单人正面讲话视频，再新建形象。生成期间可以离开本页，回来后查看进度。</p>
                 </div>
                 <div class="pane-actions">
                     <button class="btn btn-primary-custom" onclick="openCreate()">
                         <i class="bi bi-plus-lg"></i> 新建形象
+                    </button>
+                    <button class="btn btn-outline-custom" id="avatarGuideButton" type="button" aria-expanded="false" aria-controls="avatarGuidePanel">
+                        <i class="bi bi-camera-video" aria-hidden="true"></i> 拍摄指南
                     </button>
                     <button class="btn btn-outline-custom" onclick="loadAvatars()" title="刷新列表">
                         <i class="bi bi-arrow-clockwise"></i>
@@ -2479,6 +2495,20 @@
                 </div>
             </div>
 
+            <section class="glass-card avatar-shoot-guide" id="avatarGuidePanel" aria-label="数字人拍摄指南" hidden></section>
+            <template id="avatarGuideContent">
+                <h3>怎样拍一段可用的主持人原片？</h3>
+                <p class="small">下面是拍摄建议，不是系统门槛。请用本人或已获授权的人像。</p>
+                <ol>
+                    <li><strong>先看取景。</strong>一个人正对镜头，镜头与眼睛同高，画面里留出双肩和完整下巴；不要贴着嘴巴裁切。</li>
+                    <li><strong>再看光和机位。</strong>脸两侧亮度接近，嘴唇边缘清楚。固定手机，选不晃动的背景，一镜到底，不用切镜或美颜特效。</li>
+                    <li><strong>自然说一句，停一下。</strong>可念「各位来宾，欢迎来到年度启动会」，闭口停一拍，再继续。不要用手、头发或麦克风挡住嘴。</li>
+                </ol>
+                <figure><img src="assets/avatar-guide-framing.webp" width="959" height="540" loading="lazy" decoding="async" alt="讲者平视镜头，头部、下巴和双肩入画；正面光线均匀，嘴部无遮挡。" onerror="this.closest('figure').hidden = true"><figcaption class="small text-muted">AI 生成的取景示意，非数字人输出效果。</figcaption></figure>
+                <h3>怎么知道拍好了？</h3>
+                <p><strong>上传前：</strong>回放开头、中间和结尾。下巴出框就退后一点，嘴边有阴影就把灯移到前方，背景或脸突然跳动就重拍连续镜头。</p>
+                <p class="mb-0"><strong>生成后：</strong>「已完成」不等于验收通过。请在隔离彩排中用同一句话核对开口、停顿闭口和声音；嘴边跳动或声音先到、嘴后动，先不要上大屏。</p>
+            </template>
             <div class="row g-4" id="avatarGrid"></div>
         </section>
 
@@ -3460,12 +3490,20 @@
                             </div>
                             <div class="col-5 mb-3">
                                 <label class="form-label" for="createImgSize">Face大小 <span class="text-muted small">img_size</span></label>
-                                <input type="number" class="form-control" name="img_size" id="createImgSize" value="256">
+                                <input type="number" class="form-control" name="img_size" id="createImgSize" value="256" aria-describedby="avatarCropSizeHint">
+                                <div class="form-text" id="avatarCropSizeHint">不是原片分辨率。Wav2Lip 使用此值；MuseTalk 固定为 256。</div>
                             </div>
                         </div>
                         <div class="mb-3">
                             <label class="form-label" for="createAvatarVideo">视频文件</label>
-                            <input type="file" class="form-control" name="video_file" id="createAvatarVideo" accept="video/*" required>
+                            <input type="file" class="form-control" name="video_file" id="createAvatarVideo" accept="video/*" required aria-describedby="avatarUploadRules">
+                            <p class="form-text mb-1" id="avatarUploadRules"><strong>上传要求：</strong>每次 1 个视频，单文件不超过 100 MiB。推荐 MP4，请先检查文件能正常播放。</p>
+                            <details class="avatar-shoot-detail" id="avatarGuideInForm">
+                                <summary>拍摄与验收指南</summary>
+                                <div class="avatar-shoot-guide"></div>
+                            </details>
+                            <p class="small mb-1" id="avatarPreviewHint" role="status">选择后可在本机预览原片；点「提交生成」才上传。</p>
+                            <video id="avatarLocalPreview" controls playsinline muted preload="metadata" aria-label="本机原片预览" hidden></video>
                         </div>
                         <div class="mb-3">
                             <label class="form-label" for="createAvatarDescription">描述</label>
@@ -3546,6 +3584,70 @@
         // ============================================================
         const createModal = new bootstrap.Modal(document.getElementById('createModal'));
         const editModal = new bootstrap.Modal(document.getElementById('editModal'));
+        // 拍摄说明在两个真实入口共用；素材预览只用本地对象地址，不触发任何任务。
+        function bindAvatarCaptureGuide() {
+            const byId = id => document.getElementById(id);
+            const guide = byId('avatarGuideContent');
+            const mount = target => {
+                if (!target.firstElementChild) target.appendChild(guide.content.cloneNode(true));
+            };
+            const button = byId('avatarGuideButton'), panel = byId('avatarGuidePanel');
+            button.addEventListener('click', () => {
+                const opening = panel.hidden;
+                if (opening) mount(panel);
+                panel.hidden = !opening;
+                button.setAttribute('aria-expanded', String(opening));
+            });
+            const detail = byId('avatarGuideInForm');
+            detail.addEventListener('toggle', () => {
+                if (detail.open) mount(detail.querySelector('.avatar-shoot-guide'));
+            });
+            const picker = byId('createAvatarVideo'), video = byId('avatarLocalPreview');
+            const hint = byId('avatarPreviewHint'), initialHint = hint.textContent;
+            let currentURL = null;
+            const clearPreview = () => {
+                if (currentURL) {
+                    video.pause();
+                    video.removeAttribute('src');
+                    video.load();
+                    URL.revokeObjectURL(currentURL);
+                    currentURL = null;
+                }
+                video.hidden = true;
+                hint.textContent = initialHint;
+            };
+            picker.addEventListener('change', () => {
+                clearPreview();
+                picker.setCustomValidity('');
+                const file = picker.files && picker.files[0];
+                if (!file) return;
+                if (file.size > 100 * 1024 * 1024) {
+                    hint.textContent = '文件超过 100 MiB，请另选较小的视频。';
+                    picker.setCustomValidity(hint.textContent);
+                    return;
+                }
+                try { currentURL = URL.createObjectURL(file); }
+                catch (_) {
+                    hint.textContent = '此浏览器无法预览原片，请用本机播放器检查。';
+                    return;
+                }
+                video.src = currentURL;
+                video.hidden = false;
+                hint.textContent = '本机原片预览（默认静音）。确认开口、停顿和画面后再提交。';
+            });
+            video.addEventListener('error', () => {
+                if (!currentURL || !video.error) return;
+                hint.textContent = '此浏览器不能播放这段原片，请用本机播放器检查；这不是生成结果。';
+            });
+            const reset = () => { clearPreview(); picker.setCustomValidity(''); detail.open = false; };
+            byId('createForm').addEventListener('reset', reset);
+            byId('createModal').addEventListener('hide.bs.modal', reset);
+            window.addEventListener('pagehide', event => {
+                if (event.persisted) { if (currentURL) video.pause(); }
+                else clearPreview();
+            });
+        }
+        bindAvatarCaptureGuide();
         const STATUS_LABEL = {
             'pending': ['生成中', 'status-pending'],
             'running': ['生成中', 'status-running'],
