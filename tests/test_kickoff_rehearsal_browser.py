@@ -1,4 +1,5 @@
 """The kickoff desk must work offline and must not accidentally control production."""
+import json
 import os
 import unittest
 from pathlib import Path
@@ -29,7 +30,7 @@ class KickoffRehearsalTest(unittest.TestCase):
         self.errors, self.external = [], []
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
         self.page.on("request", lambda request: self.external.append(request.url)
-                     if not request.url.startswith("file:") else None)
+                     if not request.url.startswith(("file:", "blob:")) else None)
         self.page.goto((ROOT / "web/kickoff.html").as_uri())
         expect(self.page.locator("#total-duration")).to_have_text("180 分钟")
 
@@ -50,13 +51,19 @@ class KickoffRehearsalTest(unittest.TestCase):
         expect(stage).not_to_contain_text("正式开场")
         take.click()
         expect(stage).to_contain_text("正式开场")
+        expect(p.locator("#mode-edit")).to_be_disabled()
+        expect(p.locator("#edit-form")).to_be_hidden()
+        p.locator("#takeover-button").click()
+        expect(stage).to_contain_text("真人接管")
+        p.locator("#mode-edit").click()
         self.select("02")
         p.locator("#edit-minutes").fill("24")
         expect(take).to_be_disabled()
         p.locator("#edit-form button[type=submit]").click()
         expect(p.locator("#total-duration")).to_have_text("184 分钟")
+        p.locator("#mode-play").click()
         expect(take).to_be_disabled()
-        expect(stage).to_contain_text("正式开场")
+        expect(stage).to_contain_text("真人接管")
         self.select("02")
         take.click()
         expect(stage).to_contain_text("领导致辞")
@@ -105,10 +112,82 @@ class KickoffRehearsalTest(unittest.TestCase):
         for width in (320, 390):
             p.set_viewport_size({"width": width, "height": 844})
             self.assertEqual(p.evaluate("document.documentElement.scrollWidth"), width)
+        p.locator("#mode-edit").click()
         self.select("09")
         p.locator("#edit-minutes").fill("0")
         p.locator("#edit-form button[type=submit]").click()
         expect(p.locator("#total-duration")).to_have_text("165 分钟")
+        expect(p.locator('[data-cue-id="09"]')).to_be_enabled()  # still editable
+        p.locator("#mode-play").click()
         expect(p.locator('[data-cue-id="09"]')).to_be_disabled()
-        expect(p.locator('[data-cue-edit="09"]')).to_be_visible()
         expect(p.locator("#take-button")).to_be_disabled()
+
+    def confirm_next(self):
+        self.page.once("dialog", lambda dialog: dialog.accept())
+
+    def test_template_and_order_can_be_changed_without_going_on_air(self):
+        p = self.page
+        p.locator("#mode-edit").click()
+        expect(p.locator("#program-panel")).to_be_hidden()
+        p.locator("#template-select").select_option("meeting-90")
+        self.confirm_next()
+        p.locator("#template-apply").click()
+        expect(p.locator("#total-duration")).to_have_text("90 分钟")
+        first = p.locator('[data-cue-id]').first.get_attribute("data-cue-id")
+        self.select(first)
+        p.locator("#cue-add").click()
+        p.locator("#edit-title").fill("现场议题")
+        p.locator("#edit-topic").fill("如何交接会后资料")
+        p.locator("#edit-minutes").fill("6")
+        p.locator("#edit-form button[type=submit]").click()
+        expect(p.locator("#total-duration")).to_have_text("96 分钟")
+        p.locator("#cue-up").click()
+        expect(p.locator('[data-cue-id]').first).to_contain_text("现场议题")
+        self.confirm_next()
+        p.locator("#cue-delete").click()
+        expect(p.locator("#total-duration")).to_have_text("90 分钟")
+        p.locator("#mode-play").click()
+        expect(p.locator("#take-button")).to_be_disabled()
+
+    def test_native_handoff_exports_only_plan_then_director_imports_it(self):
+        p = self.page
+        p.locator("#mode-edit").click()
+        self.select("07")
+        p.locator("#edit-question").fill("现场批准过的主问题")
+        p.locator("#edit-backup-question").fill("另一个批准问题")
+        p.locator("#edit-minutes").fill("3")
+        p.locator("#edit-form button[type=submit]").click()
+        with p.expect_download() as info:
+            p.locator("#plan-export").click()
+        plan = json.loads(Path(info.value.path()).read_text())
+        self.assertEqual(set(plan), {"schema", "cues"})
+        self.assertEqual(plan["schema"], "kunyu-kickoff-plan/1")
+        qa = next(c for c in plan["cues"] if c["kind"] == "qa")
+        self.assertEqual((qa["question"], qa["backupQuestion"], qa["minutes"]),
+                         ("现场批准过的主问题", "另一个批准问题", 3))
+        p.reload()
+        expect(p.locator("#total-duration")).to_have_text("180 分钟")
+        expect(p.locator("#plan-tools")).to_be_hidden()
+        self.confirm_next()
+        p.locator("#plan-import").set_input_files({
+            "name": "启动会节目单.json", "mimeType": "application/json",
+            "buffer": json.dumps(plan, ensure_ascii=False).encode()
+        })
+        expect(p.locator("#total-duration")).to_have_text("181 分钟")
+        expect(p.locator("#qa-question-text")).to_have_text("现场批准过的主问题")
+        expect(p.locator("#qa-backup-text")).to_have_text("另一个批准问题")
+        expect(p.locator("#take-button")).to_be_disabled()
+
+    def test_reject_invalid_import_and_block_editor_during_output(self):
+        p = self.page
+        p.locator("#plan-import").set_input_files({
+            "name": "invalid.json", "mimeType": "application/json",
+            "buffer": b'{"schema":"kunyu-kickoff-plan/1","cues":[{"id":"x"}]}'
+        })
+        expect(p.locator("#notice")).to_contain_text("原节目单保留")
+        expect(p.locator("#total-duration")).to_have_text("180 分钟")
+        self.select("01")
+        p.locator("#take-button").click()
+        expect(p.locator("#mode-edit")).to_be_disabled()
+        expect(p.locator("#plan-import-button")).to_be_disabled()
+        expect(p.locator("#program-panel")).to_contain_text("正式开场")

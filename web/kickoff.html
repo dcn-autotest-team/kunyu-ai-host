@@ -20,6 +20,29 @@
     <div class="hero-right"><span class="safety-title">隔离彩排</span><p>不会控制正式会场，也不会外发声音。</p></div>
   </header>
   <noscript><p class="noscript">当前浏览器未启用 JavaScript，无法操作彩排台。</p></noscript>
+  <div class="plan-bar card" aria-label="节目单模式">
+    <div class="mode-actions" role="group" aria-label="选择操作模式">
+      <button id="mode-play" class="plain" type="button" aria-pressed="true">导播播出</button>
+      <button id="mode-edit" class="plain" type="button" aria-pressed="false">编排节目单</button>
+    </div>
+    <button id="plan-import-button" class="plain" type="button">打开节目单</button>
+    <input id="plan-import" type="file" accept=".json,application/json" hidden>
+  </div>
+  <div id="notice" class="notice plan-notice" role="status" aria-live="polite" aria-atomic="true">选择节目后，确认无误再模拟上屏。</div>
+  <div id="plan-tools" class="card plan-tools" hidden>
+    <div class="plan-tools-row">
+      <label for="template-select">节目单模板<select id="template-select"></select></label>
+      <button id="template-apply" class="plain" type="button">使用这个模板</button>
+      <button id="plan-export" class="plain" type="button">导出节目单</button>
+    </div>
+    <div class="plan-tools-row" role="group" aria-label="调整选中的节目环节">
+      <button id="cue-add" class="plain" type="button">新增环节</button>
+      <button id="cue-up" class="plain" type="button" disabled>上移</button>
+      <button id="cue-down" class="plain" type="button" disabled>下移</button>
+      <button id="cue-delete" class="plain" type="button" disabled>删除环节</button>
+    </div>
+    <p class="hint">先从左侧选环节再调整。编排不会上屏；交接给导播时导出节目单，不带彩排记录。</p>
+  </div>
   <div class="desk-grid">
     <aside class="rundown card" aria-labelledby="rundown-title">
       <div class="section-head"><div><p class="eyebrow">RUNDOWN</p><h2 id="rundown-title">节目单</h2></div><span id="total-duration" class="duration" aria-label="计划总时长">待加载</span></div>
@@ -40,22 +63,23 @@
           </section>
         </div>
         <div class="actions"><button id="take-button" disabled type="button" class="take">确认上屏（模拟）</button><button id="takeover-button" disabled type="button" class="takeover">停止模拟 · 真人接管</button></div>
-        <div id="notice" class="notice" role="status" aria-live="polite" aria-atomic="true">选择节目后，确认无误再模拟上屏。</div>
       </section>
-      <section class="script card" aria-labelledby="script-title">
-        <div class="section-head"><div><p class="eyebrow">CUE SHEET</p><h2 id="script-title">编辑待播环节</h2></div><span class="tag">彩排台本</span></div>
-        <p class="hint">修改只保留在当前页面，刷新会丢失。时长设为 0 分钟可跳过该环节。</p>
+      <section class="script card" aria-labelledby="script-title" hidden>
+        <div class="section-head"><div><p class="eyebrow">CUE SHEET</p><h2 id="script-title">编辑选中的环节</h2></div><span class="tag">彩排台本</span></div>
+        <p class="hint">时长设为 0 分钟可跳过该环节。改好后先保存修改，再导出节目单。</p>
         <form id="edit-form">
           <div class="form-row"><label for="edit-title">环节名称<input id="edit-title" disabled name="title" type="text" required></label><label for="edit-minutes">时长（分钟）<input id="edit-minutes" disabled name="minutes" type="number" required min="0" step="1" inputmode="numeric"></label><label for="edit-owner">负责人<input id="edit-owner" disabled name="owner" type="text"></label></div>
+          <div class="form-row topic-row"><label for="edit-topic">议题<input id="edit-topic" disabled name="topic" type="text"></label><label for="edit-kind">展示类型<select id="edit-kind" disabled name="kind"><option value="fixed">鲲语定稿</option><option value="human">真人环节</option><option value="break">茶歇或过渡</option><option value="qa">受控问答</option><option value="buffer">机动时间</option></select></label></div>
+          <div id="edit-qa-fields" class="form-row topic-row" hidden><label for="edit-question">正式问题<input id="edit-question" disabled type="text" name="question"></label><label for="edit-backup-question">备用问题<input id="edit-backup-question" disabled type="text" name="backupQuestion"></label></div>
           <label for="edit-content">主持词 / 环节内容<textarea id="edit-content" disabled name="content" rows="3"></textarea></label><label for="edit-backup">备用串词<textarea id="edit-backup" disabled name="backup" rows="2"></textarea></label>
           <button class="plain" type="submit" disabled>保存环节修改</button>
         </form>
       </section>
       <section id="qa-panel" class="qa card" aria-labelledby="qa-title">
         <div class="section-head"><div><p class="eyebrow">MODERATED Q&amp;A</p><h2 id="qa-title">受控问答</h2></div><span class="tag">一个问答窗口</span></div>
-        <div class="prompt"><span>主问题</span><p>启动会结束后，各团队第一件需要确认的事是什么？</p></div>
-        <div class="prompt backup"><span>备题</span><p>会后从哪里能查看正式安排和行动清单？</p></div>
-        <p class="hint">由导播在线下从这两题中选一题。草稿只供导播核对，审核后可模拟发布一次。</p>
+        <div class="prompt"><span>主问题</span><p id="qa-question-text">从节目单读取</p></div>
+        <div class="prompt backup"><span>备题</span><p id="qa-backup-text">从节目单读取</p></div>
+        <p class="hint">从节目单中的题目选一道。草稿只给导播看，审核后才能模拟发布一次。</p>
         <label for="qa-answer">回答草稿<textarea id="qa-answer" disabled rows="3" placeholder="写下准备审核的回答"></textarea></label>
         <div class="qa-buttons"><button id="qa-draft" disabled class="plain" type="button">保存草稿</button><button id="qa-approve" disabled class="plain" type="button">审核通过</button><button id="qa-release" disabled class="take" type="button">发布已审核回答（模拟）</button></div>
       </section>

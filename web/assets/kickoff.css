@@ -58,3 +58,15 @@ footer{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted)
 
 .qa-state{margin-top:9px;padding:6px 9px;border-left:2px solid var(--kt-red-line);background:var(--kt-surface-2);color:var(--kt-text-2);font-size:13px}.cue-row[data-program="true"] .cue-status{display:inline-flex;padding:2px 4px;border-radius:3px;background:var(--kt-red);color:var(--kt-on-red)}.cue-row[data-program="true"]{box-shadow:inset 3px 0 var(--kt-red)}input:disabled,textarea:disabled{color:var(--kt-text-3);background:var(--kt-surface-2);opacity:1}
 .cue-row:disabled{background:var(--kt-surface-2);color:var(--kt-text-3);cursor:not-allowed}.cue-row:disabled .cue-number{border-style:dashed}.cue-edit-only{display:block;margin:0 13px 8px 51px;max-width:calc(100% - 64px);min-height:36px;text-align:left;border:1px solid var(--line);border-radius:5px;background:var(--kt-input-bg);color:var(--kt-text-2);padding:5px 9px;font-size:12px;font-weight:650}
+
+/* Template authoring is separate from the program controls. */
+.plan-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;margin-bottom:10px}
+.mode-actions,.plan-tools-row{display:flex;align-items:end;flex-wrap:wrap;gap:8px}
+.mode-actions [aria-pressed=true]{color:var(--kt-red-ink);background:var(--kt-red-soft);border-color:var(--kt-red-line)}
+.plan-notice{margin:0 0 12px}
+.plan-tools{padding:14px 16px;margin-bottom:14px}
+.plan-tools-row+.plan-tools-row{margin-top:10px}
+.plan-tools-row label{display:grid;gap:4px;font-size:12px;color:var(--kt-text-3);flex:0 1 240px;min-width:0}
+.plan-tools-row button{min-width:0}
+.topic-row{grid-template-columns:minmax(0,2fr) minmax(0,1fr);margin-top:10px}
+@media(max-width:490px){.plan-bar{padding:9px 10px}.plan-tools{padding:11px}.plan-tools-row label{flex:1 1 100%}.topic-row{grid-template-columns:1fr}}

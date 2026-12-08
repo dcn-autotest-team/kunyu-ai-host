@@ -21,28 +21,94 @@
     ['11', '正式收尾', 4, 'fixed', '鲲语', '感谢各位来宾、各位同事的参与，本次年度启动会到此结束。', '感谢各位的参与，再见。'],
     ['12', '机动时间', 4, 'buffer', '导演', '', '']
   ].map(([id, title, minutes, kind, owner, content, backup]) =>
-    Object.freeze({id, title, minutes, kind, owner, content, backup})));
+    Object.freeze({id, title, minutes, kind, owner, content, backup, topic:'',
+      question:kind === 'qa' ? '启动会结束后，各团队第一件需要确认的事是什么？' : '',
+      backupQuestion:kind === 'qa' ? '会后从哪里能查看正式安排和行动清单？' : ''})));
+
+  const meeting90 = Object.freeze([
+    ['01', '开场与议程', 5, 'fixed'], ['02', '核心议题', 35, 'human'],
+    ['03', '专题讨论', 25, 'human'], ['04', '行动确认', 20, 'human'], ['05', '总结收尾', 5, 'fixed']
+  ].map(([id,title,minutes,kind]) => Object.freeze({id,title,minutes,kind,owner:'',topic:'',
+    content:'',backup:'',question:'',backupQuestion:''})));
+  const newCue = (id) => ({id,title:'待命名环节',minutes:5,kind:'human',owner:'',
+    topic:'',content:'',backup:'',question:'',backupQuestion:''});
+  const templates = Object.freeze([
+    Object.freeze({id:'annual-180',label:'年度启动会 · 180 分钟',cues:template}),
+    Object.freeze({id:'meeting-90',label:'专题会议 · 90 分钟',cues:meeting90}),
+    Object.freeze({id:'blank',label:'从空白开始',cues:Object.freeze([Object.freeze(newCue('01'))])})
+  ]);
 
   const kinds = new Set(['fixed', 'human', 'break', 'qa', 'buffer']);
-  const fields = new Set(['title', 'minutes', 'owner', 'content', 'backup']);
+  const limits = Object.freeze({title:120, owner:80, topic:500, content:4000, backup:4000, question:500, backupQuestion:500});
+  const optional = new Set(['topic', 'question', 'backupQuestion']);
+  const fields = new Set(['kind', 'minutes', ...Object.keys(limits)]);
+  const schema = 'kunyu-kickoff-plan/1', maxBytes = 64 * 1024, maxCues = 64;
   const emptyAnswers = Object.freeze({stagedAnswer: '', approvedAnswer: '', releasedAnswer: ''});
-  const validMinutes = (minutes) => Number.isSafeInteger(minutes) && minutes >= 0 && minutes <= 180;
-  function checkCue(cue) {
-    if (!cue || typeof cue.id !== 'string' || !cue.id.trim() || !kinds.has(cue.kind) ||
-        ![cue.title, cue.owner, cue.content, cue.backup].every((v) => typeof v === 'string') ||
-        !cue.title.trim() || !validMinutes(cue.minutes) || (cue.kind === 'qa' && cue.minutes > 2))
-      throw new TypeError('节目单格式不正确；时长应为 0–180 的整数，0 表示跳过；受控问答最多 2 分钟。');
+  const own = (obj,k) => Object.prototype.hasOwnProperty.call(obj,k);
+  function cleanCue(cue) {
+    if (!cue || typeof cue !== 'object' || Array.isArray(cue) || !own(cue,'id') ||
+        typeof cue.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/.test(cue.id))
+      throw new TypeError('节目编号须为不超过 48 位的字母、数字、连字符或下划线，并由字母或数字开头。');
+    if (!own(cue,'kind') || !kinds.has(cue.kind)) throw new TypeError('未知的环节类型。');
+    if (!own(cue,'minutes') || !Number.isSafeInteger(cue.minutes) || cue.minutes < 0 || cue.minutes > 180)
+      throw new TypeError('时长须为 0–180 的整数，0 表示跳过。');
+    const clean = {id:cue.id,kind:cue.kind,minutes:cue.minutes};
+    for (const [key,max] of Object.entries(limits)) {
+      const value = own(cue,key) ? cue[key] : optional.has(key) ? '' : undefined;
+      if (typeof value !== 'string' || value.length > max ||
+          (key === 'title' && !value.trim())) throw new TypeError('节目文字类型或长度不合要求：' + key + '，最多 ' + max + ' 字符。');
+      clean[key] = value;
+    }
+    return clean;
   }
-  function layout(cues = template) {
-    if (!Array.isArray(cues) || !cues.length) throw new TypeError('节目单不能为空。');
-    const ids = new Set();
-    let total = 0, hasQa = false;
-    const rows = cues.map((cue) => {
-      checkCue(cue);
+  // Count UTF-8 bytes, including supplementary characters. No TextEncoder dependency in thin browser hosts.
+  function fits(text) {
+    if (text.length > maxBytes) return false;
+    let bytes = 0;
+    for (const ch of text) {
+      const n = ch.codePointAt(0);
+      bytes += n < 128 ? 1 : n < 2048 ? 2 : n < 65536 ? 3 : 4;
+      if (bytes > maxBytes) return false;
+    }
+    return true;
+  }
+  function cleanPlan(cues) {
+    if (!Array.isArray(cues) || !cues.length || cues.length > maxCues)
+      throw new TypeError('节目单应含 1–64 个环节。');
+    const ids = new Set(), clean = [];
+    let hasQa = false;
+    for (const input of cues) {
+      const cue = cleanCue(input);
       if (ids.has(cue.id)) throw new TypeError('节目编号不能重复。');
       if (cue.kind === 'qa' && hasQa) throw new TypeError('每场只能有一个受控问答环节。');
       ids.add(cue.id);
       if (cue.kind === 'qa') hasQa = true;
+      clean.push(cue);
+    }
+    return clean;
+  }
+  function packed(cues) {
+    const text = JSON.stringify({schema,cues});
+    if (!fits(text)) throw new TypeError('节目单超过 64 KiB，请缩短长稿或拆分节目单。');
+    return text;
+  }
+  function forHandoff(cues) {
+    const clean = cleanPlan(cues);
+    packed(clean); // Every accepted edit must remain exportable.
+    return clean;
+  }
+  function exportPlan(cues) { return packed(cleanPlan(cues)); }
+  function importPlan(text) {
+    if (typeof text !== 'string' || !fits(text)) throw new TypeError('请提供不超过 64 KiB 的节目单 JSON 文件。');
+    let value;
+    try { value = JSON.parse(text); } catch (_) { throw new TypeError('节目单 JSON 损坏，原计划未更改。'); }
+    if (!value || typeof value !== 'object' || Array.isArray(value) || value.schema !== schema)
+      throw new TypeError('无法识别的节目单格式或版本。');
+    return forHandoff(value.cues);
+  }
+  function layout(cues = template) {
+    let total = 0;
+    const rows = cleanPlan(cues).map((cue) => {
       const start = total;
       total += cue.minutes;
       return {...cue, start, end: total};
@@ -50,8 +116,7 @@
     return {rows, total};
   }
   function create(cues = template) {
-    layout(cues);
-    return {cues: cues.map((c) => ({...c})), previewId: null, programId: null, mode: 'idle',
+    return {cues: forHandoff(cues), previewId: null, programId: null, mode: 'idle',
       interruptedIds: [], qaUsed: false, ...emptyAnswers, eventLog: [], problem: ''};
   }
   const reject = (state, problem) => ({...state, problem});
@@ -90,11 +155,49 @@
         if (cue.id === state.programId) return reject(state, '当前台上的环节不能修改。');
         if (!patch || typeof patch !== 'object' || Array.isArray(patch) ||
             !Object.keys(patch).length || Object.keys(patch).some((key) => !fields.has(key)))
-          return reject(state, '只允许修改标题、时长、负责人、定稿和备用稿。');
+          return reject(state, '修改中包含未知字段。');
+        if (state.mode === 'program' && own(patch,'kind') && patch.kind !== cue.kind)
+          return reject(state, '模拟上屏期间不能改动环节类型。');
         const changed = {...cue, ...patch};
-        try { checkCue(changed); } catch (error) { return reject(state, error.message); }
-        return step(state, {cues: state.cues.map((c) => c.id === cue.id ? changed : c),
-          previewId: state.previewId === cue.id ? null : state.previewId}, type, cue.id, '已修改：' + changed.title);
+        let cues;
+        try { cues = forHandoff(state.cues.map((c) => c.id === cue.id ? changed : c)); }
+        catch (error) { return reject(state, error.message); }
+        return step(state, {cues, previewId: state.previewId === cue.id ? null : state.previewId},
+          type, cue.id, '已修改：' + changed.title);
+      }
+      case 'add':
+      case 'remove':
+      case 'move':
+      case 'loadPlan': {
+        if (state.mode === 'program') return reject(state, '正在模拟上屏，请先结束当前彩排或真人接管再调整节目单。');
+        let cues = state.cues.slice(), id = action.id || null, message;
+        const index = cues.findIndex((c) => c.id === id);
+        if (type === 'add') {
+          if (cues.length >= maxCues) return reject(state, '节目单最多 64 个环节。');
+          let at = cues.length;
+          if (action.afterId !== undefined && action.afterId !== null) {
+            at = cues.findIndex((c) => c.id === action.afterId) + 1;
+            if (at === 0) return reject(state, '没有找到插入位置。');
+          }
+          let n = 1;
+          do { id = 'cue-' + n++; } while (get(id) || state.interruptedIds.includes(id));
+          cues.splice(at, 0, newCue(id)); message = '已增加环节。';
+        } else if (type === 'loadPlan') {
+          cues = action.cues; id = null; message = '已载入节目单，尚未上屏。';
+        } else {
+          if (index === -1) return reject(state, '没有找到要调整的环节。');
+          if (type === 'remove') {
+            if (cues.length === 1) return reject(state, '请至少保留一个可编辑的环节。');
+            cues.splice(index,1); message = '已删除环节。';
+          } else {
+            const delta = action.direction;
+            if ((delta !== -1 && delta !== 1) || index + delta < 0 || index + delta >= cues.length)
+              return reject(state, '无法继续向这个方向移动。');
+            [cues[index],cues[index+delta]] = [cues[index+delta],cues[index]]; message = '已调整环节顺序。';
+          }
+        }
+        try { cues = forHandoff(cues); } catch (error) { return reject(state, error.message); }
+        return step(state, {cues, previewId:null, ...emptyAnswers}, type, id, message);
       }
       case 'draft':
       case 'approve':
@@ -123,5 +226,5 @@
         return reject(state, '未知彩排操作。');
     }
   }
-  return Object.freeze({template, create, reducer, layout});
+  return Object.freeze({template, templates, create, reducer, layout, exportPlan, importPlan});
 }));
