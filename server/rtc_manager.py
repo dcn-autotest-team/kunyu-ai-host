@@ -18,6 +18,38 @@ from aiortc.rtcrtpsender import RTCRtpSender
 from utils.logger import logger
 
 
+def _configure_aiortc_video_bitrate() -> None:
+    """Raise aiortc's 1080p encoder budget (default H264 = 1 Mbps).
+
+    Measured on 150: 1920x1080@30 inbound H264 was 0.4-1.6 Mbps during speech,
+    which is visibly soft on the big screen.  The render source itself is
+    sharp (cache-frame Laplacian matches the 1920x1080 JPEG), so the loss is
+    the second WebRTC encode.  6 Mbps keeps 1080p30 detail on a LAN; values
+    stay env-tunable for remote/NAT deployments.
+    """
+    try:
+        target = int(os.getenv("KUNYU_WEBRTC_VIDEO_BITRATE", "6000000"))
+        ceiling = int(os.getenv("KUNYU_WEBRTC_VIDEO_MAX_BITRATE", "10000000"))
+    except (TypeError, ValueError):
+        target, ceiling = 6000000, 10000000
+    try:
+        from aiortc.codecs import h264, vpx
+        h264.DEFAULT_BITRATE = max(h264.MIN_BITRATE, target)
+        h264.MAX_BITRATE = max(h264.MAX_BITRATE, ceiling)
+        # H264 is preferred; VP8 is the fallback. libvpx at 1080p needs more
+        # than aiortc's 500 kbps default too, but keep it below H264.
+        vpx.DEFAULT_BITRATE = max(vpx.MIN_BITRATE, min(target // 2, ceiling))
+        vpx.MAX_BITRATE = max(vpx.MAX_BITRATE, min(ceiling, target))
+        logger.info("[RTC] video encoder budget h264=%d/%d vpx=%d/%d bps",
+                    h264.DEFAULT_BITRATE, h264.MAX_BITRATE,
+                    vpx.DEFAULT_BITRATE, vpx.MAX_BITRATE)
+    except Exception:
+        logger.exception("[RTC] failed to configure video encoder bitrate")
+
+
+_configure_aiortc_video_bitrate()
+
+
 # def _rand_session_id(n: int = 6) -> int:
 #     """生成 N 位随机 session ID"""
 #     return random.randint(10 ** (n - 1), 10 ** n - 1)

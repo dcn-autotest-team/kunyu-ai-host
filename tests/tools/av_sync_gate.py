@@ -684,10 +684,21 @@ def analyze(data: Dict[str, Any], log_text: str, env: Dict[str, str], duration: 
 
     drops = [(int(a), int(b)) for a, b in re.findall(
         r"video frame drops=(\d+)/(\d+)", log_text)]
+    # delay 策略不会记 “video frame drops”，但会记累计的 “video resync
+    # drops=N/M”；N 每句 start 归零。按增量求和，避免把累计值当总量。
+    resync = [(int(a), int(b)) for a, b in re.findall(
+        r"video resync drops=(\d+)/(\d+)", log_text)]
+    resync_total = 0
+    resync_prev = 0
+    for total, _frames in resync:
+        resync_total += total if total < resync_prev else total - resync_prev
+        resync_prev = total
     out["render"] = {
         "drops": sum(d for d, _ in drops),
         "frames_in_dropped_chunks": sum(tot for _, tot in drops),
         "chunks_with_drops": len(drops),
+        "resync_drops": resync_total,
+        "resync_reports": len(resync),
     }
     chunk_matches = re.findall(
         r"chunk audio=(\d+\.\d+)s render=(\d+\.\d+)s.*?prefetched=(True|False)", log_text)
@@ -792,11 +803,15 @@ def build_checks(bundle: Dict[str, Any]) -> List[Dict[str, Any]]:
           f"video packetsLost={lost}", {"lost": lost})
 
     render = analysis.get("render") or {}
+    total_drops = int(render.get("drops", 0)) + int(render.get("resync_drops", 0))
     check(checks, "render.no_frame_drops",
-          render.get("drops", 0) == 0,
-          f"drops={render.get('drops')} in {render.get('chunks_with_drops')} chunks "
+          total_drops == 0,
+          f"drops={render.get('drops')} resync_drops={render.get('resync_drops')} "
+          f"in {render.get('chunks_with_drops')}+{render.get('resync_reports')} chunks "
           f"(policy={analysis.get('video_policy')})",
-          {"drops": render.get("drops"), "chunks_with_drops": render.get("chunks_with_drops")})
+          {"drops": render.get("drops"), "resync_drops": render.get("resync_drops"),
+           "chunks_with_drops": render.get("chunks_with_drops"),
+           "resync_reports": render.get("resync_reports")})
 
     status = (result.get("status") or {}).get("data") or {}
     check(checks, "render.no_error",
@@ -919,7 +934,9 @@ def write_report(bundle: Dict[str, Any], gate_id: str, out_json: Path, out_md: P
         f"render/audio p50 {analysis.get('render', {}).get('render_to_audio_p50')}, "
         f"prefetched {analysis.get('render', {}).get('prefetched')}",
         f"- Frame drops: **{analysis.get('render', {}).get('drops')}** "
-        f"in {analysis.get('render', {}).get('chunks_with_drops')} chunks",
+        f"in {analysis.get('render', {}).get('chunks_with_drops')} chunks; "
+        f"resync drops **{analysis.get('render', {}).get('resync_drops')}** "
+        f"in {analysis.get('render', {}).get('resync_reports')} reports",
         f"- RTC: {json.dumps(result.get('rtc'), ensure_ascii=False)[:500]}",
         "",
         "## Verdict",

@@ -135,6 +135,14 @@ AUDIO_FIRST_LONG_KINDS = ("opening", "closing", "advance", "time_check", "prompt
 # 口型在后面追”。见 2026-12-07 A/V 对齐修复。
 AUDIO_FIRST_DECODE_LEAD = max(
     0.0, float(os.getenv("REMOTE_RENDER_AUDIO_FIRST_DECODE_LEAD", "0.20")))
+# 长句（chat 90 字片段/开场等）第一片的 render 要到 1.0s 左右；音频若只等
+# 0.2s 就起播，第 2/3 片会在音频已经走过片头后才解码，触发成串 resync
+# drops（实测 35 帧/句）。长句多等 1.0s 让 render 先跑一片；短回答仍用
+# 0.2s，避免把 final->audio 延迟推过 3.2s 门禁。
+AUDIO_FIRST_LONG_DECODE_LEAD = max(
+    0.0, float(os.getenv("REMOTE_RENDER_LONG_DECODE_LEAD", "1.0")))
+AUDIO_FIRST_LONG_MIN_CHARS = max(
+    1, int(os.getenv("REMOTE_RENDER_LONG_MIN_CHARS", "60")))
 # 首帧之后允许提前 2 帧进入 WebRTC 视频队列，吸收 20ms 调度抖动；
 # 0 = 严格到 due 才入队（旧行为，queue_depth 常年 1）。
 VIDEO_QUEUE_LEAD = max(
@@ -803,13 +811,13 @@ class RemoteMuseAvatar(BaseAvatar):
                     aq = vq = None
                 logger.info(
                     "[AVTRACE] aq=%s vq=%s t0=%s steps=%s fq=%s vfq=%s "
-                    "afq=%s rq=%s srcq=%s",
+                    "afq=%s rq=%s srcq=%s shift=%.3f",
                     aq, vq,
                     ('%.3f' % (time.perf_counter() - self._af_t0)) if self._af_t0 else '-',
                     self._af_pushed_steps, self._frame_queue.qsize(),
                     self._video_queue.qsize(),
                     self._af_audio_queue.qsize(), self._render_queue.qsize(),
-                    self._af_video_sources.qsize())
+                    self._af_video_sources.qsize(), self._af_anchor_shift)
             # At most one due video frame per iteration keeps 25 fps pacing.
             if self._af_push_due_video(quit_event):
                 continue
@@ -956,14 +964,24 @@ class RemoteMuseAvatar(BaseAvatar):
                 if gap > AUDIO_STEP:
                     # 音频实际停顿了 gap 秒；把视频时钟同步后移，画面跟音频
                     # 一起冻结/恢复，而不是在音频空档里继续动。
+                    before = self._af_anchor_shift
                     self._af_anchor_shift = max(self._af_anchor_shift, gap)
+                    if self._af_anchor_shift > before:
+                        logger.info("[RemoteM150] audio starvation %.2fs -> "
+                                    "video shift %.2fs", gap, self._af_anchor_shift)
             if is_start:
                 # 新句从新的 t0 重新计时，上一句的欠载偏移不带入。
                 self._af_anchor_shift = 0.0
                 self._af_starve_started_at = None
                 # 首片已经 render 完成（或音频兜底）才会走到这里；decode lead
                 # 覆盖 MP4 解码/首帧入队。音频首帧不早于 t0，视频首帧也在 t0。
+                text = str(meta.get("text") or "")
+                kind = str(meta.get("kind") or "")
+                long_line = (kind in AUDIO_FIRST_LONG_KINDS
+                             or len(text) >= AUDIO_FIRST_LONG_MIN_CHARS)
                 reserve = max(AUDIO_FIRST_STARTUP_RESERVE, AUDIO_FIRST_DECODE_LEAD)
+                if long_line:
+                    reserve = max(reserve, AUDIO_FIRST_LONG_DECODE_LEAD)
                 self._af_start_reserve = reserve
                 self._af_t0 = time.perf_counter() + reserve
                 self._af_pushed_steps = 0
@@ -1069,6 +1087,16 @@ class RemoteMuseAvatar(BaseAvatar):
         try:
             container = pyav.open(io.BytesIO(mp4))
             frames_seen = 0
+            if AV_TRACE:
+                due0 = self._af_due_at(start_step, 0)
+                logger.info(
+                    "[AVTRACE] decode start_step=%s due0=%+.3fs shift=%.3fs "
+                    "vfq=%d srcq=%d t0=%s steps=%s",
+                    start_step, due0 + self._af_anchor_shift - time.perf_counter(),
+                    self._af_anchor_shift, self._video_queue.qsize(),
+                    self._af_video_sources.qsize(),
+                    ('%.3f' % (time.perf_counter() - self._af_t0)) if self._af_t0 else '-',
+                    self._af_pushed_steps)
             try:
                 stream = container.streams.video[0]
                 for frame in container.decode(stream):
@@ -1102,9 +1130,10 @@ class RemoteMuseAvatar(BaseAvatar):
             if self._af_resync_drops:
                 logger.info(
                     "[RemoteM150] video resync drops=%d/%d lag>%.0fms "
-                    "(policy=%s; re-anchored to audio clock)",
+                    "(policy=%s; shift=%.3fs; re-anchored to audio clock)",
                     self._af_resync_drops, self._af_video_frames,
-                    VIDEO_RESYNC_LAG_SEC * 1000.0, AUDIO_FIRST_VIDEO)
+                    VIDEO_RESYNC_LAG_SEC * 1000.0, AUDIO_FIRST_VIDEO,
+                    self._af_anchor_shift)
             return frames_seen > 0
         except Exception:
             logger.exception("[RemoteM150] audio-first mp4 decode failed")
