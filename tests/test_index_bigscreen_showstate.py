@@ -67,8 +67,8 @@ class IndexBigscreenShowStateTest(unittest.TestCase):
         self.pw.stop()
 
     # ── helpers ───────────────────────────────────────────────
-    def _open(self):
-        page = self.browser.new_page()
+    def _open(self, page=None):
+        page = page or self.browser.new_page()
         page.route(
             "**/api/show/state",
             lambda route: route.fulfill(
@@ -114,6 +114,42 @@ class IndexBigscreenShowStateTest(unittest.TestCase):
         )
 
     # ── cases ────────────────────────────────────────────────
+    def test_busy_retries_notify_once_until_stage_is_accepted(self):
+        page = self.browser.new_page()
+        page.add_init_script("""window.sockets=[];
+            window.WebSocket=class {
+              static OPEN=1; static CONNECTING=0; readyState=0; bufferedAmount=0;
+              constructor(){sockets.push(this)} send(){} close(){}
+            };""")
+        self._open(page)
+        page.clock.install()
+        page.evaluate("""() => {
+          window.notices=[];
+          const flash=window.flashMonitorNotice;
+          window.flashMonitorNotice = t => {notices.push(t); flash(t)};
+          window.openWire = () => {
+            const w=sockets.at(-1); w.readyState=1; w.onopen(); return w;
+          };
+          window.busy = () => {
+            const w=openWire();
+            w.onmessage({data: JSON.stringify({type:'error', message:'另一个舞台页正在控制；本页进入待命'})});
+            w.readyState=3; w.onclose({code:4008});
+          };
+        }""")
+        for n in (1, 2):
+            page.evaluate("busy()")
+            page.clock.fast_forward(1100)
+            self.assertEqual(page.evaluate("sockets.length"), n + 1, "standby must keep retrying")
+        self.assertEqual(page.evaluate("notices.filter(t=>t.includes('待命')).length"), 1)
+        page.evaluate("""state => {
+          const w=openWire();
+          w.onmessage({data:JSON.stringify({type:'hello', data:{state}})});
+          w.onmessage({data:JSON.stringify({type:'error', message:'控制面测试错误'})});
+          w.readyState=3; w.onclose({code:4009});
+        }""", self.state)
+        self.assertIn("控制面测试错误", page.evaluate("notices"))
+        self.assertEqual(page.evaluate("notices.filter(t=>t.includes('待命')).length"), 2)
+
     def test_local_bigscreen_survives_state_sync_and_keeps_caption(self):
         page = self._open()
         try:

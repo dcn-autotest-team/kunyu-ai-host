@@ -1647,7 +1647,15 @@
         }, delay);
     }
 
+    function enterStandby(code) {
+        if (st.standby) return;
+        st.standby = true;
+        notice(code === 4009 ? '舞台控制已由另一个页面接管；本页待命，对方关闭后会自动接管。'
+            : '另一个舞台页正在控制；本页待命中，对方关闭后会自动接管。');
+    }
+
     function handleServerHello(data) {
+        st.standby = false;  // WS 打开后仍可能被拒绝；服务端 hello 才表示获准接管。
         installCaptionHook();
         // A server restart resets its monitor_seq to 0/1.  A new hello is a
         // new ordering authority, so re-baseline instead of comparing against
@@ -1663,6 +1671,7 @@
     }
 
     function handleRegistered(data) {
+        st.standby = false;
         installCaptionHook();
         const state = extractState(data);
         if (state) {
@@ -1700,7 +1709,6 @@
         ws.onopen = function () {
             if (st.ws !== ws) return;
             st.retry = 0;
-            st.standby = false;
             stopPolling();
             installCaptionHook();
             send({type: 'hello', data: helloPayload()});
@@ -1741,7 +1749,8 @@
             }
             if (type === 'error') {
                 const text = (msg.data && msg.data.message) || msg.message || '控制面返回错误';
-                notice(String(text));
+                if (text === '另一个舞台页正在控制；本页进入待命') enterStandby(4008);
+                else notice(String(text));
             }
         };
 
@@ -1753,19 +1762,10 @@
             resetAudioBuffers();
             clearSyncFallback();
             const code = event && Number(event.code);
-            if (code === 4008) {
-                // 现役舞台页还在控制。不要停死：进入待命，保持只读轮询并
-                // 定时重连；对方关闭/断线后本页自动接管。
-                st.standby = true;
+            if (code === 4008 || code === 4009) {
+                // error、close 和后续重试属于同一次待命；只通知一次，继续自动接管。
+                enterStandby(code);
                 st.retry = 0;
-                notice('另一个舞台页正在控制；本页待命中，对方关闭后会自动接管。');
-                scheduleReconnect();
-                return;
-            }
-            if (code === 4009) {
-                st.standby = true;
-                st.retry = 0;
-                notice('舞台控制已由另一个页面接管；本页待命，对方关闭后会自动接管。');
                 scheduleReconnect();
                 return;
             }
@@ -1788,6 +1788,7 @@
         cancelAvatarReconnect();
         const wasActive = !!(st.ws || st.pollTimer);
         st.stopped = true;
+        st.standby = false;
         if (st.retryTimer) {
             clearTimeout(st.retryTimer);
             st.retryTimer = null;
