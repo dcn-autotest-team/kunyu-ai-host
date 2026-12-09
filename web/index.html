@@ -2041,8 +2041,6 @@ async function negotiate(myPc, mySeq, myAbort) {
             timer = setTimeout(() => finish('cap'), gatherCap);
         });
         if (stale()) return;
-        const offer = myPc.localDescription;
-        if (!offer) throw new Error('浏览器没有生成可用的媒体协商信息');
         // 形象由编导台「节目设置」通过 /api/avatar/activate 热切换；音色取上一场
         // 保存的节目设置。音色是会话级参数：续接旧会话会保留旧音色，所以与当前
         // 会话实际音色不同时必须显式 new_session 重建节目。
@@ -2060,6 +2058,9 @@ async function negotiate(myPc, mySeq, myAbort) {
         const [programmeVoice] = await Promise.all([readProgramme(),
             resumeSid ? syncAppliedVoice(resumeSid, myAbort.signal, mySeq) : null]);
         if (stale()) return;
+        // 单次 /offer 不补发候选；节目设置读取期间，浏览器可能又收到了中继候选。
+        const offer = myPc.localDescription;
+        if (!offer) throw new Error('浏览器没有生成可用的媒体协商信息');
         const body = {sdp: offer.sdp, type: offer.type, refaudio: programmeVoice || undefined, role: 'stage'};
         const applyVoice = !!resumeSid && programmeVoice !== (appliedVoice || '');
         if (applyVoice) {

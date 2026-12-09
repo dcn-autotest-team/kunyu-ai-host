@@ -9,7 +9,7 @@ function section(a,b) {
 }
 function deferred() {let resolve; const promise=new Promise(r=>resolve=r);return {promise,resolve};}
 const settle = ()=>new Promise(r=>setImmediate(r));
-function setup({resume='',voice='A',applied='A',delay={},block='',big=false}={}) {
+function setup({resume='',voice='A',applied='A',delay={},block='',big=false,gathering=false}={}) {
     let now=0,seq=0,sid=resume,offers=0,readApplied=0,stuck=block;
     const gate=deferred(), pcs=[], errors=[], requests=[], timers=new Map(), elements=new Map();
     function later(fn,ms,repeat=false){const id=++seq;timers.set(id,{fn,ms,at:now+ms,repeat});return id;}
@@ -41,7 +41,7 @@ function setup({resume='',voice='A',applied='A',delay={},block='',big=false}={})
     el('bigscreen').hidden=!big;
     class Stream{constructor(tracks){this.tracks=tracks;}getVideoTracks(){return this.tracks.filter(t=>t.kind==='video');}}
     class PC extends EventTarget{
-        constructor(){super();if(stuck==='peer')throw Error('peer fixture unsupported');pcs.push(this);this.signalingState='stable';this.iceGatheringState='complete';this.connectionState='new';}
+        constructor(){super();if(stuck==='peer')throw Error('peer fixture unsupported');pcs.push(this);this.signalingState='stable';this.iceGatheringState=gathering?'gathering':'complete';this.connectionState='new';}
         addTransceiver(){} createDataChannel(){if(stuck==='channel')throw Error('channel unavailable');const c=new EventTarget();c.close=()=>{};return c;}
         async createOffer(){if(stuck==='create') await gate.promise;return {type:'offer',sdp:'fixture'};}
         async setLocalDescription(d){this.localDescription=d;this.signalingState=stuck==='unstable'?'stable':'have-local-offer';}
@@ -167,3 +167,26 @@ test('a fresh first connection sends only programme read before its offer; keeps
     const event=new Event('track');event.track={kind:'audio'};event.streams=[{}];h.pcs[0].dispatchEvent(event);
     assert.equal(h.el('audio').volume,.31);
 });
+
+for (const lateRelay of [true, false]) {
+    test(lateRelay ? 'offer includes relay gathered during the programme read'
+                   : 'offer keeps host SDP when no later candidate arrives', async () => {
+        const h = setup({block: 'programme', gathering: true});
+        h.run("location.hostname = 'stage.example'");
+        await h.start();
+        const peer = h.pcs[0];
+        const host = 'v=0\r\na=candidate:1 1 udp 100 192.0.2.1 5000 typ host\r\n';
+        const relay = 'a=candidate:2 1 udp 90 192.0.2.2 6000 typ relay\r\n';
+        peer.localDescription = {type: 'offer', sdp: host};
+        await h.advance(5000);
+        assert.deepEqual(h.requests.map(request => request.key), ['programme']);
+        await h.advance(200);
+        if (lateRelay) peer.localDescription = {type: 'offer', sdp: host + relay};
+        h.unblock();
+        await h.advance(0);
+        const offers = h.requests.filter(request => request.key === 'offer');
+        assert.equal(offers.length, 1);
+        assert.equal(offers[0].at, 5200);
+        assert.equal(offers[0].body.sdp, lateRelay ? host + relay : host);
+    });
+}
