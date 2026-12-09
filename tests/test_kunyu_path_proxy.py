@@ -54,6 +54,18 @@ class KunyuPathProxyRewriteTests(unittest.TestCase):
             self.assertEqual(rewritten.count(b'href="/kunyu/console.html"'), expected, name)
             self.assertNotIn(b'href="/console.html"', rewritten, name)
 
+    def test_stage_brand_assets_keep_single_prefix_for_both_themes(self):
+        raw = (ROOT / "web" / "index.html").read_bytes()
+        rewritten = self.rewrite(raw)
+        for theme, asset in (("light", "kutai-logo.png"), ("dark", "kutai-logo-white.png")):
+            with self.subTest(theme=theme):
+                tag = f'src="/kunyu/assets/{asset}" data-logo-fixed data-brand-theme="{theme}"'.encode()
+                self.assertEqual(rewritten.count(tag), 1)
+                self.assertNotIn(tag.replace(b"/kunyu/", b"/kunyu/kunyu/"), rewritten)
+                self.assertTrue((ROOT / "web" / "assets" / asset).read_bytes().startswith(
+                    b"\x89PNG\r\n\x1a\n"
+                ))
+
     def test_event_console_page_keeps_single_prefix(self):
         raw = (ROOT / "event_host" / "web" / "qa-console.html").read_bytes()
         rewritten = self.rewrite(raw)
