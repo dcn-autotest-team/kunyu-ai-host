@@ -130,6 +130,7 @@
       if (pre) previewScreen(kinds[pre.kind] + ' · ' + clock(pre.start)+'–'+clock(pre.end),pre.title,
         [pre.topic && '议题：' + pre.topic, pre.content || '此环节没有预设主持词。'].filter(Boolean).join('\n'));
       else previewScreen('待播预览','尚未选定环节','在节目单中点选环节，核对台本后再确认上屏。');
+      el('program-panel').dataset.mode = state.mode;
       if (state.mode === 'takeover') programScreen('模拟已停止','真人接管','要恢复彩排，请重新选择一个环节预览，再确认上屏。');
       else if (state.mode !== 'program' || !on) programScreen('尚未上屏','等待开场','预览和编辑台本都不会影响这里。');
       else if (on.kind === 'qa') programScreen('模拟上屏 · 受控问答',on.title,state.releasedAnswer || (state.qaUsed ? '本场问答已结束。':'等待导演放行回答。'));

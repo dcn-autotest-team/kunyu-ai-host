@@ -68,6 +68,24 @@ class KickoffRehearsalTest(unittest.TestCase):
         take.click()
         expect(stage).to_contain_text("领导致辞")
 
+    def test_standby_photo_yields_to_program_and_takeover(self):
+        p = self.page
+        stage = p.locator("#program-panel")
+
+        def backdrop():
+            return stage.evaluate("el => getComputedStyle(el, '::after').backgroundImage")
+
+        self.assertIn("standby.webp", backdrop())
+        self.select("01")
+        self.assertIn("standby.webp", backdrop())
+        p.locator("#take-button").click()
+        self.assertEqual(backdrop(), "none")
+        p.locator("#takeover-button").click()
+        self.assertEqual(backdrop(), "none")
+        self.confirm_next()
+        p.locator("#reset-button").click()
+        self.assertIn("standby.webp", backdrop())
+
     def test_answer_approval_and_no_replay_after_takeover(self):
         p = self.page
         take = p.locator("#take-button")
