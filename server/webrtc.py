@@ -34,6 +34,9 @@ import numpy as np
 from utils import trace
 
 AUDIO_PTIME = 0.020  # 20ms audio packetization
+# A sparse sender can strand the last ~310 ms in Opus / receiver buffers.
+# Drain only after end or interrupt; never append padding to programme PCM.
+AUDIO_DRAIN_PACKETS = 20
 VIDEO_CLOCK_RATE = 90000
 # 与 avatar/renderserver 的 KUNYU_RENDER_FPS 保持一致；25 为历史默认。
 _VIDEO_FPS_RAW = os.getenv("KUNYU_RENDER_FPS",
@@ -76,6 +79,8 @@ class PlayerStreamTrack(MediaStreamTrack):
         self._queue = queue.Queue(maxsize=100)
         self._queue_lock = threading.Lock()
         self._queue_generation = 0
+        self._sent_audio = False
+        self._drain_packets = 0
         self.current_frame_count = 0
         # 停顿探针的 duck 窗口：只静音音频帧，视频/句子事件/PTS 都不动。
         # 没有消费者时只留一个截止时间，不阻塞、不 flush、不入队。
@@ -129,20 +134,44 @@ class PlayerStreamTrack(MediaStreamTrack):
         player._start(self)
         while self.readyState == "live":
             try:
-                frame, eventpoint, generation = self._queue.get_nowait()
+                item = self._queue.get_nowait()
             except queue.Empty:
-                await asyncio.sleep(0.005)
-                continue
+                if not self._drain_packets:
+                    await asyncio.sleep(0.005)
+                    continue
+                item = None
+            pts, time_base = await self.next_timestamp()
+            if self.readyState != "live":
+                raise MediaStreamError
+            if item is None:
+                # The next real frame may have arrived while waiting for this tick.
+                with self._queue_lock:
+                    try:
+                        item = self._queue.get_nowait()
+                    except queue.Empty:
+                        if not self._drain_packets:
+                            continue
+                        self._drain_packets -= 1
+                        quiet = AudioFrame(format="s16", layout="mono",
+                                           samples=round(SAMPLE_RATE * AUDIO_PTIME))
+                        quiet.planes[0].update(bytes(quiet.planes[0].buffer_size))
+                        quiet.sample_rate = SAMPLE_RATE
+                        quiet.pts, quiet.time_base = pts, time_base
+                        return quiet
+            frame, eventpoint, generation = item
             if frame is None:
                 self.stop()
                 raise MediaStreamError
-            pts, time_base = await self.next_timestamp()
             # 打断可能发生在等待时间戳期间，不能再发旧帧或旧字幕。
             with self._queue_lock:
                 if generation != self._queue_generation:
                     continue
                 frame.pts = pts
                 frame.time_base = time_base
+                if self.kind == "audio":
+                    self._sent_audio = True
+                    self._drain_packets = (AUDIO_DRAIN_PACKETS if eventpoint
+                                           and eventpoint.get("status") == "end" else 0)
                 if eventpoint and self._player is not None:
                     self._player.notify(eventpoint)
             if (self.kind == 'audio' and eventpoint
@@ -261,6 +290,8 @@ class PlayerStreamTrack(MediaStreamTrack):
         self._clear_duck()
         with self._queue_lock:
             self._queue_generation += 1
+            if self._sent_audio:
+                self._drain_packets = AUDIO_DRAIN_PACKETS
             while True:
                 try:
                     self._queue.get_nowait()
