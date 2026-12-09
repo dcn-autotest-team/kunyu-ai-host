@@ -28,16 +28,43 @@ class DirectorJourney(unittest.IsolatedAsyncioTestCase):
             self.commands.append(route.request.post_data_json["action"])
         await safety.ConsoleSafety.route(self, route)
 
+    async def test_normal_first_screen_and_chinese_status_copy(self):
+        # The first screen is a live desk, not an open tutorial or decorative instruments.
+        page = self.page
+        await page.set_viewport_size({"width": 1366, "height": 768})
+        await page.evaluate("scrollTo(0,0)")
+        for selector in ("#directorOutput", ".pvw-monitor", "#btnFtb", "#btnPanic",
+                         "#avatarStatus", "#stateAudio", "#stateCaptions"):
+            box = await page.locator(selector).bounding_box()
+            self.assertIsNotNone(box, selector)
+            self.assertGreaterEqual(box["y"], 0, selector)
+            self.assertLessEqual(box["y"] + box["height"], 768, selector)
+        self.assertTrue(await page.locator("#btnRecToggle").is_hidden())
+        await page.get_by_text("大屏与录制", exact=True).click()
+        self.assertTrue(await page.locator("#btnRecToggle").is_visible())
+        self.assertTrue(await page.locator("#btnBigToggle").is_visible())
+        self.assertIn("只黑画面，不静音", await page.locator("#btnFtb").inner_text())
+        self.assertIn("静音", await page.locator("#btnPanic").inner_text())
+        self.assertIn("本机监听", await page.locator(".monitor-switch").inner_text())
+        jargon = r"\b(?:PGM|PVW|TAKE|FTB|PANIC|ROLLBACK|RECOVER|STANDBY|FRAME|SYNC|GO|REV)\b"
+        for mode in ("normal", "expert"):
+            await page.locator("#directorMode").select_option(mode)
+            self.assertNotRegex(await page.locator("body").inner_text(), jargon)
+            await page.locator("#btnPreflight").click()
+            self.assertNotRegex(await page.locator("#consoleDrawer").inner_text(), jargon + r"|媒体连接 idle|舞台 WS")
+            await page.locator("#drawerClose").click()
+        self.assertEqual(self.commands, ["lease_acquire"])
+        self.assertFalse(self.errors)
+
     async def test_first_visit_preview_take_verify_and_clear(self):
         page = self.page
         # Fixture acquires the lease through the ordinary button. No other startup command.
         self.assertEqual(self.commands, ["lease_acquire"])
         self.assertTrue(await page.locator("#directorGuide").is_hidden())
         await page.locator("#directorGuideToggle").click()
-        topic = page.get_by_text("为什么还不能上屏？", exact=True)
-        await topic.press("Shift+Enter")
-        await topic.click()
-        self.assertIn("嘉宾名牌", await topic.locator("..").inner_text())
+        await page.locator("#directorGuideNext").press("Shift+Enter")
+        await page.locator("#directorGuideNext").click()
+        self.assertIn("嘉宾名牌", await page.locator("#directorGuideText").inner_text())
         await page.locator("#directorMode").select_option("expert")
         self.assertTrue(await page.locator(".trace-strip").is_visible())
         await page.locator("#directorMode").select_option("normal")
@@ -145,7 +172,7 @@ class DirectorJourney(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.page.locator("#directorMode").input_value(), "expert")
         self.assertFalse(await self.page.locator("#directorGuide").is_visible())
         await self.page.locator("#directorGuideToggle").click()
-        for sel in ["#directorGuide summary:first-of-type >> nth=0", "#btnPanic", "#btnFtb", "#programSync"]:
+        for sel in ["#directorGuideStep", "#btnPanic", "#btnFtb", "#programSync"]:
             self.assertTrue(await self.page.locator(sel).is_visible(), sel)
         self.assertTrue(await self.page.evaluate(
             "document.documentElement.scrollWidth <= window.innerWidth + 1"))

@@ -69,7 +69,10 @@ test('reference is opt-in, never steals focus or sends commands, and retains wor
 test('reference is usable without browser storage; emergency controls remain available', () => {
     const a = mount({kunyu_console_view_v1:'other'}, true);
     assert.equal(a.$('directorMode').value, 'normal');
-    a.$('directorGuideToggle').fire('click'); a.$('directorGuideClose').fire('click');
+    a.$('directorGuideToggle').fire('click');
+    a.$('directorGuideNext').fire('click'); a.$('directorGuidePrev').fire('click');
+    assert.equal(a.active(), a.$('directorGuideNext'));
+    a.$('directorGuideClose').fire('click');
     assert.equal(a.active(), a.$('directorGuideToggle'));
     a.$('directorMode').value='expert'; a.$('directorMode').fire('change');
     assert.deepEqual(a.calls, []);
@@ -130,6 +133,6 @@ test('graphic drawer and PGM tally require current stage receipt; distinguish of
     a.api.setGraphicProgram(pgm,'holding'); a.api.renderGraphic();
     assert.match(status.textContent, /当前场景不显示图形/);
     assert.equal(status.dataset.tone,'warn'); assert.equal(source.dataset.program, 'false');
-    assert.equal(a.$('graphicPageLabel').textContent, 'PVW 1 / 9');
+    assert.equal(a.$('graphicPageLabel').textContent, '待播 1 / 9');
     assert.deepEqual(a.calls, []);
 });
