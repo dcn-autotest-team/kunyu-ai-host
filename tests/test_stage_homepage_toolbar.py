@@ -97,6 +97,21 @@ class StageEntryBrowser(unittest.TestCase):
                 self.fail(f"browser window still {state} after leaving the stage")
             sleep(0.02)
 
+    def test_stage_brand_uses_original_red_in_both_themes(self):
+        p = self.page
+        p.set_viewport_size({"width": 320, "height": 720})
+        p.goto("http://stage.test/index.html?show_control=0")
+        brand = p.get_by_role("link", name="神州鲲泰", exact=True)
+        for theme, asset in (("dark", "kutai-logo-white.png"), ("light", "kutai-logo.png")):
+            with self.subTest(theme=theme):
+                p.evaluate("theme => { document.documentElement.dataset.theme = theme; }", theme)
+                visible = brand.locator("img:visible")
+                self.assertEqual(visible.count(), 1)
+                self.assertEqual(visible.get_attribute("src"), "/assets/" + asset)
+                visible.evaluate("img => img.decode()")
+                self.assertEqual(visible.evaluate("img => getComputedStyle(img).filter"), "none")
+                self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth"), 320)
+
     def test_standby_actions_fit_above_picture_and_keep_keyboard_order(self):
         p = self.page
         for width in (320, 390, 1280, 1920):
