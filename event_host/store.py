@@ -211,10 +211,10 @@ def _seed(directory):
     return save_pack(default_pack())
 
 
-def list_packs():
-    """列出全部事件包元信息；空目录自动 seed 一份。"""
-    directory = _ensure_dir()
-    if not any(directory.glob("*.json")):
+def list_packs(*, seed=True):
+    """列出事件包；只读调用可禁止在空目录创建样例。"""
+    directory = _ensure_dir() if seed else pack_dir()
+    if seed and not any(directory.glob("*.json")):
         _seed(directory)
 
     items = []

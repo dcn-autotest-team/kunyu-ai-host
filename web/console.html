@@ -7,7 +7,7 @@
     <link rel="icon" href="/assets/kutai-logo.png">
     <script src="/assets/theme.js"></script>
     <link rel="stylesheet" href="/assets/theme.css">
-    <link rel="stylesheet" href="/assets/console.css?v=20261209-captions-1">
+    <link rel="stylesheet" href="/assets/console.css?v=20261209-captions-materials-1">
 </head>
 <body class="console studio-demo" data-concept="space">
 <svg class="icon-sprite" aria-hidden="true" focusable="false" width="0" height="0">
@@ -143,7 +143,8 @@
     <section class="normal-task s-panel" id="normalTask" aria-labelledby="normalTitle" hidden>
         <div class="normal-brief"><span class="desk-eyebrow">现场播控 · 不是本机练习</span><h2 id="normalTitle">本次要做什么？</h2>
             <p id="normalHint">先核对舞台和控制权；未接管也可以做本机练习。</p>
-            <button class="btn quiet" type="button" id="normalGo">查看预检</button></div>
+            <button class="btn quiet" type="button" id="normalGo">查看预检</button>
+            <button class="btn" type="button" data-drawer-jump="materials">查本场资料</button></div>
         <dl class="normal-checklist"><div><dt>播前预检</dt><dd id="normalPreflight">等待读取</dd></div>
             <div><dt>舞台回执</dt><dd id="normalReceipt">等待状态</dd></div></dl>
         <details class="normal-tools"><summary>其他现场工具</summary>
@@ -388,32 +389,57 @@
             <details class="utility"><summary>快捷话术与音频</summary><div class="presets" id="presetList"><button class="btn quiet" type="button" data-kind="chat">请用三句话介绍你自己</button><button class="btn quiet" type="button" data-kind="chat">介绍一下神州鲲泰</button><button class="btn quiet" type="button" data-kind="chat">数字人适合哪些会议场景</button><button class="btn quiet" type="button" data-kind="chat">帮我拟一段会议开场白</button><button class="btn quiet" type="button" data-kind="echo">请各位来宾稍候，大会即将开始</button></div><label class="check"><input type="checkbox" id="voiceAutoSend">语音识别后直接播报</label><label class="field audio-file">驱动音频<input type="file" id="audioFile" accept="audio/*"></label><button class="btn" type="button" id="btnAudioUpload">上传并播放</button></details>
             <span class="detail" id="sayHint" role="status"></span>
         </div>
+        <section class="drawer-section material-lookup" data-drawer-panel="materials" hidden>
+            <p class="material-private" id="materialHelp">只在编导台查看，不会让数字人开口，也不会改变大屏。</p>
+            <p class="detail" id="materialMeeting"></p>
+            <label class="field" id="materialPackField" hidden>选择要准备的会议
+                <select id="materialPack"><option value="">请选择会议</option></select>
+            </label>
+            <form id="materialForm">
+                <label class="field" for="materialQuestion">你想查什么？</label>
+                <input id="materialQuestion" type="text" maxlength="200" autocomplete="off" required
+                       aria-describedby="materialHelp" placeholder="例如：联调验收定在哪一天？">
+                <button class="btn primary" type="submit" id="btnMaterialFind" disabled>查找</button>
+            </form>
+            <p class="detail" id="materialStatus" role="status" aria-atomic="true">输入问题或关键词，就能查找本场会议的资料。</p>
+            <button class="btn quiet" type="button" id="btnMaterialRefresh" hidden>重新读取当前会议</button>
+            <div id="materialResult" hidden>
+                <h3>口播参考</h3><p id="materialExcerpt"></p>
+                <details id="materialEvidence"><summary>查看原文 · <span id="materialSource"></span></summary><p id="materialPassage"></p></details>
+                <p class="detail">只想核对资料？看到这里就可以了。如果要在现场使用，先选一种草稿：</p>
+                <div class="speech-actions">
+                    <button class="btn" type="button" id="btnMaterialSpeech">放入播报草稿</button>
+                    <button class="btn" type="button" id="btnMaterialGraphic">放入上屏草稿</button>
+                </div>
+            </div>
+        </section>
         <div class="drawer-section" data-drawer-panel="graphic" hidden>
             <div class="drawer-section-head"><span class="drawer-kicker">GRAPHIC · DSK</span><h3>屏幕资料</h3></div>
+            <button class="btn" type="button" data-drawer-jump="materials">查本场资料</button>
             <label class="field">标题<input id="graphicTitle" maxlength="400" placeholder="例如：联调验收安排"></label>
             <label class="field">版式
                 <select id="graphicLayout">
                     <option value="side">两栏 · 数字人左 / 资料右</option>
                     <option value="over_shoulder">肩上卡 · 画面右侧</option>
-                    <option value="full">全屏图形 · 显式 TAKE</option>
+                    <option value="full">全屏 · 资料覆盖数字人画面</option>
                 </select>
             </label>
             <label class="field field-wide">资料原文
                 <textarea id="graphicText" rows="8" maxlength="6000"
-                          placeholder="粘贴 Markdown 表格 / 框图 / 代码；一页最多 6 行，超出自动分页"></textarea>
+                          placeholder="输入或粘贴给观众看的文字、表格，长资料会自动分页"></textarea>
             </label>
             <div class="speech-actions graphic-actions">
                 <button class="btn" type="button" id="btnGraphicGrab">抓取最近答疑</button>
-                <button class="btn" type="button" id="btnGraphicPreview">应用到预览 →</button>
-                <button class="btn primary" type="button" id="btnGraphicTake">图形 TAKE</button>
-                <button class="btn quiet" type="button" id="btnGraphicClear">清除图形</button>
+                <button class="btn" type="button" id="btnGraphicPreview">预览资料</button>
+                <button class="btn primary" type="button" id="btnGraphicTake" title="图形 TAKE">确认上屏</button>
+                <button class="btn quiet" type="button" id="btnGraphicClear">撤下资料</button>
             </div>
             <div class="speech-options graphic-pages">
                 <button class="btn quiet" type="button" id="btnGraphicPrev">上一页</button>
                 <span class="detail" id="graphicPageLabel">1 / 1</span>
                 <button class="btn quiet" type="button" id="btnGraphicNext">下一页</button>
             </div>
-            <p class="detail" id="graphicStatus" role="status">资料独立于场景：预览确认后按「图形 TAKE」上屏，不会自动消失。</p>
+            <p class="detail" id="graphicStatus" role="status">先点「预览资料」核对，再点「确认上屏」给观众看。</p>
         </div>
         <div class="drawer-section" data-drawer-panel="meeting" hidden>
             <div class="drawer-section-head"><span class="drawer-kicker">MEETING</span><h3>会议运行</h3></div>
@@ -461,6 +487,7 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="/assets/js/stage-sidebar.js?v=20261208c"></script>
-<script src="/assets/console.js?v=20261209-director-keys-captions-1"></script>
+<script src="/assets/console-materials.js?v=20261209-materials-1"></script>
+<script src="/assets/console.js?v=20261209-director-keys-captions-materials-1"></script>
 </body>
 </html>

@@ -99,6 +99,7 @@
     let graphicEditRevision = 0;
     let graphicCitations = [];
     let graphicSaving = false;
+    let materialDesk = null;
     let lastGraphicSig = '';
     let frameUrl = '';
     let frameStamp = '';
@@ -745,7 +746,7 @@
                 graphicDirty = false;
                 lastGraphicSig = '';
                 syncGraphicForm(true);
-                showToast('资料已到预览 · 在「图形 TAKE」上屏');
+                showToast('资料已到预览；核对后点「确认上屏」。');
             } else if (data) {
                 showToast('上一版资料已到预览；新编辑仍是草稿，请重新应用');
             }
@@ -808,6 +809,7 @@
         let text = '';
         let title = '';
         let citations = [];
+        const previousEdit = graphicEditRevision;
         let capped = false;
         let source = '';
         try {
@@ -846,13 +848,14 @@
             showToast('最近没有可上屏的答疑或 chat 回答', true);
             return;
         }
+        if (previousEdit !== graphicEditRevision) return;
         $('graphicText').value = text.slice(0, 6000);
         $('graphicTitle').value = title;
         graphicCitations = citations;
         markGraphicEdited();
         renderGraphic();
         showToast('已抓取' + source + (capped ? ' · 完整回答，朗读已截断' : '')
-            + ' · 检查后点「应用到预览」');
+            + ' · 检查后点「预览资料」');
     }
 
     function renderGraphic() {
@@ -879,10 +882,10 @@
         setDisabled('btnGraphicClear', !writable || (!program && !preview));
         setDisabled('btnGraphicPrev', !writable || !target || page <= 1);
         setDisabled('btnGraphicNext', !writable || !target || page >= pages);
-        let text = '资料独立于场景：预览确认后按「图形 TAKE」上屏，不会自动消失。';
+        let text = '先点「预览资料」核对，再点「确认上屏」给观众看。';
         let tone = 'muted';
         if (graphicDirty) {
-            text = '资料草稿未应用 · 点「应用到预览」';
+            text = canWrite() ? '这是草稿，尚未上屏。下一步点「预览资料」。' : '这是本机草稿，尚未上屏。需要上屏时，请先接管播控。';
             tone = 'warn';
         } else if (program) {
             // The control-plane target and the stage receipt are different. PVW may also
@@ -1977,6 +1980,7 @@
     }
 
     function openDrawer(panel, title) {
+        if (panel !== 'materials') materialDesk?.leave();
         const drawer = $('consoleDrawer');
         const backdrop = $('drawerBackdrop');
         if (!drawer || !backdrop) return;
@@ -1992,9 +1996,11 @@
             button.classList.toggle('is-active', button.dataset.drawerJump === panel);
         });
         drawer.focus();
+        if (panel === 'materials') materialDesk?.open();
     }
 
     function closeDrawer() {
+        materialDesk?.leave();
         const drawer = $('consoleDrawer');
         const backdrop = $('drawerBackdrop');
         if (drawer) { drawer.hidden = true; drawer.setAttribute('aria-hidden', 'true'); }
@@ -2267,9 +2273,9 @@
         const steps = [
             ['先看舞台，再接管', '看顶栏的舞台连接和「预检」；舞台离线或预检未通过时，先不要上屏。要操作时再点「接管播控」。若已有编导控制，先和对方交接。'],
             ['选源，准备待播', '从「信号源」选画面。例如选「嘉宾名牌」，核对姓名和头衔，再点「应用到预览」。待播预览（PVW）不是观众画面；标为草稿时还不能上屏。'],
-            ['核对待播，再上屏', '比较「节目输出」和「待播预览」。导演给口令后，手动点中央的 TAKE 才切场景。表格、长文等屏幕资料走独立通道：在「屏幕资料」中先应用到预览，再用「图形 TAKE」。'],
+            ['核对待播，再上屏', '比较「节目输出」和「待播预览」。导演给口令后，手动点中央的 TAKE 才切场景。表格、长文等屏幕资料走独立通道：在「屏幕资料」中先点「预览资料」，再点「确认上屏」。'],
             ['确认观众看到什么', '「已下发」只表示命令已提交，不要重复点。「舞台已应用」是舞台端的回执，不代表投影或音响正常；让现场同事核对大屏、外放和口型。'],
-            ['撤下或交还', '撤屏幕资料用「清除图形」，会同时清除节目和预览里的资料。撤场景用可用的 ROLLBACK 回切上一画面。FTB 只黑画面，不静音；紧急遮断用长按 PANIC，确认安全再恢复。交班用「交还控制」。'],
+            ['撤下或交还', '撤屏幕资料用「撤下资料」，会同时清除节目和预览里的资料。撤场景用可用的 ROLLBACK 回切上一画面。FTB 只黑画面，不静音；紧急遮断用长按 PANIC，确认安全再恢复。交班用「交还控制」。'],
         ];
         let step = 0;
         mode.value = stored('kunyu_console_view_v1') === 'expert' ? 'expert' : 'normal';
@@ -2366,6 +2372,34 @@
         });
         panic.addEventListener('blur', cancelPanicHold);
         click('btnOpenEditor', openEditorPanel);
+        materialDesk = window.createMaterialDesk?.({
+            api,
+            hasDraft: (kind, hit) => kind === 'graphic' ? graphicDirty
+                : !!$('sayText').value.trim() && $('sayText').value.trim() !== hit.excerpt,
+            confirmReplace: kind => confirmAction({
+                title: '替换现有' + (kind === 'speech' ? '播报' : '上屏') + '草稿？',
+                text: '原草稿有编辑过的内容。取消会保留原文，替换也不会发声或上屏。',
+                label: '替换草稿',
+            }),
+            useDraft(kind, hit, question) {
+                if (kind === 'speech') {
+                    $('sayText').value = hit.excerpt;
+                    $('sayType').value = 'echo';
+                    $('sayInterrupt').checked = false;
+                    openDrawer('speech', '数字人播报');
+                    $('sayText').focus();
+                    showToast('已放入播报草稿，尚未播报。核对后点「发送播报」。');
+                } else {
+                    $('graphicTitle').value = question;
+                    $('graphicText').value = hit.text;
+                    $('graphicLayout').value = 'side';
+                    graphicCitations = [hit.citation];
+                    markGraphicEdited();
+                    openGraphicPanel();
+                    $('graphicText').focus();
+                }
+            },
+        });
         click('btnGraphicSource', openGraphicPanel);
         click('btnGraphicPreview', graphicPreview);
         click('btnGraphicTake', graphicTake);
@@ -2396,7 +2430,7 @@
             if (event.shiftKey && (document.activeElement === first || document.activeElement === $('consoleDrawer'))) { event.preventDefault(); last.focus(); }
             else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
         });
-        const drawerTitles = {editor: '编辑待播文案', graphic: '屏幕资料', preflight: '上线预检', audit: '命令记录', speech: '数字人播报', meeting: '会议运行', programme: '节目设置'};
+        const drawerTitles = {materials: '查本场资料', editor: '编辑待播文案', graphic: '屏幕资料', preflight: '上线预检', audit: '命令记录', speech: '数字人播报', meeting: '会议运行', programme: '节目设置'};
         document.querySelectorAll('[data-drawer-jump]').forEach((button) => {
             button.addEventListener('click', () => {
                 const panel = button.dataset.drawerJump;

@@ -35,6 +35,7 @@ from typing import Any, Dict, Optional
 from aiohttp import web
 
 from server.session_manager import session_manager
+from server.show_materials import MaterialReader
 from server.show_state import (
     MAX_FRAME_BYTES,
     ShowCommandError,
@@ -47,6 +48,7 @@ MAX_AUDIO_BYTES = 50 * 1024 * 1024
 MAX_WS_MSG_BYTES = MAX_FRAME_BYTES * 3
 
 SHOW_STATE = web.AppKey("show_state", ShowState)
+SHOW_MATERIALS = web.AppKey("show_materials", MaterialReader)
 
 
 def _env_token() -> str:
@@ -384,6 +386,27 @@ async def show_frame_get(request: web.Request) -> web.Response:
     )
 
 
+async def show_materials(request: web.Request) -> web.Response:
+    """Private desk lookup. No lease, revision, audit entry or stage command."""
+    if not _authorized(request):
+        return _unauthorized()
+    question = None
+    if request.method == "POST":
+        try:
+            payload = await request.json()
+        except web.HTTPRequestEntityTooLarge:
+            raise
+        except ValueError:
+            payload = None
+        question = payload.get("question") if isinstance(payload, dict) else None
+        if not isinstance(question, str) or not 1 <= len(question.strip()) <= 200:
+            return _no_store({"code": "invalid", "message": "请输入 1 到 200 字的问题。"}, 400)
+        question = question.strip()
+    data = await request.app[SHOW_MATERIALS].read(
+        question, request.query.get("pack", ""), request.query.get("scope", ""))
+    return _no_store({"code": 0, "data": data})
+
+
 async def show_command_post(request: web.Request) -> web.Response:
     if not _authorized(request):
         return _unauthorized()
@@ -567,10 +590,14 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
         state = ShowState(state_path=state_path, audit_path=audit_path)
     app[SHOW_STATE] = state
     app[SHOW_STAGE] = StageBridge(state)
+    app[SHOW_MATERIALS] = MaterialReader()
+    app.on_cleanup.append(app[SHOW_MATERIALS].close)
     app.router.add_get("/api/show/state", show_state_get)
     app.router.add_get("/api/show/preflight", show_preflight_get)
     app.router.add_get("/api/show/audit", show_audit_get)
     app.router.add_get("/api/show/frame", show_frame_get)
+    app.router.add_get("/api/show/materials", show_materials)
+    app.router.add_post("/api/show/materials", show_materials)
     app.router.add_post("/api/show/command", show_command_post)
     app.router.add_post("/api/show/audio", show_audio_post)
     app.router.add_get("/api/show/ws", show_ws)

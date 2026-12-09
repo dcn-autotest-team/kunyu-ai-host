@@ -1534,6 +1534,14 @@ kbd { padding: 1px 4px; border: 1px solid var(--s-line); border-radius: 2px; col
 .drawer-close:hover { border-color: var(--s-red-line); color: var(--s-red-ink); }
 .drawer-body { flex: 1; overflow: auto; padding: 14px 16px 24px; }
 .drawer-section { display: grid; gap: 8px; }
+.material-lookup form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; }
+.material-lookup form label { grid-column: 1 / -1; }
+.material-lookup .material-private { color: var(--s-text); border-inline-start: 3px solid var(--s-pvw); padding-inline-start: .65rem; }
+.material-lookup #materialResult:not([hidden]) { display: grid; gap: .65rem; padding: .85rem; border: 1px solid var(--s-line); border-radius: var(--s-radius); }
+.material-lookup p, .material-lookup h3 { margin: 0; }
+.material-lookup :is(p, summary) { overflow-wrap: anywhere; line-height: 1.55; }
+.material-lookup summary { cursor: pointer; color: var(--s-pvw); }
+.material-lookup #materialPassage { white-space: pre-wrap; margin-top: .4rem; }
 .drawer-section-head { display: grid; gap: 1px; padding-bottom: 6px; border-bottom: 1px solid var(--s-line-soft); }
 .drawer-section-head h3 { font-size: 13px; font-weight: 650; }
 
