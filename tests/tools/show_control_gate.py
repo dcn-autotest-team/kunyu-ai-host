@@ -67,6 +67,10 @@ REQUIRED_UNIT_MODULES = [
     "tests.test_show_routes",
     "tests.test_show_control_gate",
     "tests.test_control_routes",
+    "tests.test_console_programme",
+    "tests.test_console_director",
+    "tests.test_console_practice",
+    "tests.test_console_spotlight",
     "tests.test_index_client_experience",
     "tests.test_host_webrtc_client",
 ]
@@ -88,7 +92,6 @@ STAGE_DOM_IDS = [
     "showBlackout", "showBlackoutNote",
     "showQaCard", "showQaQuestion", "showQaAsker",
     "showLowerThird", "showLowerName", "showLowerTitle",
-    "offerAvatar", "offerRefAudio",
 ]
 
 SCENES = {"avatar_live", "holding", "emergency_line", "blackout", "qa_card", "lower_third"}
@@ -973,8 +976,8 @@ def check_console_static_contract(report: Report) -> None:
     if not console_js.exists():
         report.fail("console static contract", "web/assets/console.js missing")
         return
-    text = (CONSOLE_HTML.read_text(encoding="utf-8", errors="replace")
-            + console_js.read_text(encoding="utf-8", errors="replace"))
+    html = CONSOLE_HTML.read_text(encoding="utf-8", errors="replace")
+    text = html + console_js.read_text(encoding="utf-8", errors="replace")
     wired = ("/api/show/state" in text) or ("/api/show/command" in text)
     metrics = {
         "show_wired": wired,
@@ -987,6 +990,9 @@ def check_console_static_contract(report: Report) -> None:
                     metrics)
         return
     problems = []
+    for selector in ("programmeAvatar", "programmeVoice"):
+        if f'id="{selector}"' not in html:
+            problems.append(f"missing programme setting: {selector}")
     if "/offer" in text:
         problems.append("console contains /offer")
     if "RTCPeerConnection" in text:
@@ -995,7 +1001,7 @@ def check_console_static_contract(report: Report) -> None:
         report.fail("console static contract", "; ".join(problems), metrics)
     else:
         report.add("console static contract", "PASS",
-                   "console uses /api/show/* and has no /offer or RTCPeerConnection", metrics)
+                   "programme selectors present; console uses /api/show/* and has no /offer or RTCPeerConnection", metrics)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

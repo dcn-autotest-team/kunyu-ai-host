@@ -126,6 +126,41 @@ class SpotlightTour(unittest.IsolatedAsyncioTestCase):
         for k in ("revision","program","preview","graphic"):
             self.assertEqual(after[k],before[k],k)
 
+    async def test_offline_custom_name_never_leaves_the_exercise(self):
+        ctx = await self.browser.new_context(viewport={"width": 320, "height": 568})
+        self.addAsyncCleanup(ctx.close)
+        page = await ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        await page.route("**/*", self.route)
+
+        async def offline(route):
+            if route.request.method not in ("GET", "HEAD"):
+                self.writes.append((route.request.method, route.request.url))
+            await route.fulfill(status=503, json={"msg": "offline fixture"})
+
+        await page.route("**/api/**", offline)
+        await page.goto("http://console.test/console.html?actor=offline-viewer")
+        await page.locator("#practiceStart").click()
+        await page.locator("#practicePickGuest").click()
+        name = "甲乙丙丁戊己庚辛壬癸甲乙丙丁戊己"
+        await page.get_by_role("textbox", name="练习嘉宾姓名").fill(name)
+        await page.locator("#practicePreview").click()
+        await page.locator("#practiceTake").click()
+        self.assertIn(name, await page.locator("#practicePgm").inner_text())
+        width = await page.evaluate("document.documentElement.scrollWidth")
+        self.assertLessEqual(width, 321, await page.evaluate("""() => [...document.querySelectorAll('body *')]
+            .filter(el => el.getBoundingClientRect().right > innerWidth + 1)
+            .slice(0, 10).map(el => el.id || el.className || el.tagName)"""))
+        await page.locator("#practiceCheck").click()
+        await page.locator("#practiceWithdraw").click()
+        self.assertIn("练习完成", await page.locator("#practiceStep").inner_text())
+        await page.reload()
+        self.assertTrue(await page.locator("#directorPractice").is_hidden())
+        self.assertNotIn(name, await page.evaluate("JSON.stringify(localStorage) + JSON.stringify(sessionStorage)"))
+        self.assertEqual(self.writes, [])
+        self.assertEqual(errors, [])
+
     async def test_forced_colors_fallback_and_uncovered_safety_keys(self):
         p=self.page
         await p.emulate_media(forced_colors="active",reduced_motion="reduce")

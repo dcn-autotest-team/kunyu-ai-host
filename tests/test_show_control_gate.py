@@ -10,6 +10,8 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
@@ -20,6 +22,20 @@ from tests.tools import show_control_gate as gate
 
 def _check(name="x", status="PASS", detail="ok", metrics=None):
     return {"name": name, "status": status, "detail": detail, "metrics": metrics or {}}
+
+
+class ProgrammeContractTest(unittest.TestCase):
+    def test_missing_programme_selector_fails_even_if_js_references_it(self):
+        html = gate.CONSOLE_HTML.read_text(encoding="utf-8")
+        with TemporaryDirectory() as tmp:
+            console = Path(tmp) / "console.html"
+            for selector in ("programmeAvatar", "programmeVoice"):
+                with self.subTest(selector=selector), patch.object(gate, "CONSOLE_HTML", console):
+                    console.write_text(html.replace(f'id="{selector}"', ""), encoding="utf-8")
+                    report = gate.Report()
+                    gate.check_console_static_contract(report)
+                    self.assertEqual(report.checks[0]["status"], "FAIL")
+                    self.assertIn(selector, report.checks[0]["detail"])
 
 
 class PercentileTest(unittest.TestCase):

@@ -1028,7 +1028,9 @@
         setDisabled('btnRecover', !active || (state.program?.scene === 'avatar_live' && !muted && captions));
         const speechReady = active && hasStageSession();
         setDisabled('btnVoice', !available);
-        setDisabled('btnSay', !speechReady || uploadBusy);
+        const speechBlock = speechSendBlock();
+        setText('sayHint', speechBlock || (muted ? '注意：舞台声音已静音。' : ''));
+        setDisabled('btnSay', !!speechBlock);
         setDisabled('btnSayInterrupt', !speechReady);
         setDisabled('btnAudioUpload', !speechReady || uploadBusy);
     }
@@ -1452,8 +1454,17 @@
         showToast(message);
     }
 
+    function speechSendBlock() {
+        if (!stageOnline()) return '请先在投屏电脑打开舞台页。';
+        if (!canWrite()) return '当前为只读，接管播控后才能播报。';
+        if (!hasStageSession()) return '请先在投屏电脑连接数字人画面。';
+        if (ordinaryView() && !stageFresh()) return '舞台状态过期，等连接恢复后再播报。';
+        if (ordinaryView() && !$('safetyState').hidden) return '紧急遮断中，恢复直播后再播报。';
+        return pendingAction || uploadBusy ? '请等待当前操作完成。' : '';
+    }
+
     function sendSay() {
-        if (!canWrite() || pendingAction || !stageOnline()) return;
+        if (speechSendBlock()) return;
         const text = $('sayText').value.trim();
         if (!text) {
             $('sayText').focus();
@@ -1984,7 +1995,13 @@
         const drawer = $('consoleDrawer');
         const backdrop = $('drawerBackdrop');
         if (!drawer || !backdrop) return;
-        if (drawer.hidden) drawerReturnFocus = document.activeElement;
+        if (drawer.hidden) {
+            drawerReturnFocus = document.activeElement;
+            if ($('drawerSafety')) {
+                cancelPanicHold();
+                $('drawerSafety').append($('btnPanic'), $('btnRecover'));
+            }
+        }
         setText('drawerTitle', title);
         drawer.querySelectorAll('[data-drawer-panel]').forEach((section) => {
             section.hidden = section.dataset.drawerPanel !== panel;
@@ -1995,7 +2012,8 @@
         drawer.querySelectorAll('[data-drawer-jump]').forEach((button) => {
             button.classList.toggle('is-active', button.dataset.drawerJump === panel);
         });
-        drawer.focus();
+        const input = panel === 'speech' ? $('sayText') : panel === 'graphic' ? $('graphicText') : null;
+        (input && !input.disabled ? input : drawer).focus();
         if (panel === 'materials') materialDesk?.open();
     }
 
@@ -2003,6 +2021,10 @@
         materialDesk?.leave();
         const drawer = $('consoleDrawer');
         const backdrop = $('drawerBackdrop');
+        if ($('drawerSafety')?.contains($('btnPanic'))) {
+            cancelPanicHold();
+            $('btnTake').before($('btnPanic'), $('btnRecover'));
+        }
         if (drawer) { drawer.hidden = true; drawer.setAttribute('aria-hidden', 'true'); }
         if (backdrop) backdrop.hidden = true;
         if (drawerReturnFocus && document.contains(drawerReturnFocus)) {
@@ -2048,6 +2070,12 @@
         renderAll();
     }
 
+    function safetyCommand(action, notice) {
+        // The pressed key disappears on success. Keep keyboard focus in the open dialog.
+        if ($('drawerSafety')?.contains(document.activeElement)) $('consoleDrawer').focus();
+        return runShowCommand(action, {}, notice);
+    }
+
     function startPanicHold(event) {
         if (!canWrite() || pendingAction) return;
         if ($('safetyState') && !$('safetyState').hidden) return;
@@ -2058,7 +2086,7 @@
         clearTimeout(panicHoldTimer);
         panicHoldTimer = setTimeout(() => {
             button.classList.remove('is-holding');
-            runShowCommand('panic', {}, '已切到安全画面');
+            safetyCommand('panic', '已切到安全画面');
         }, 420);
     }
 
@@ -2151,22 +2179,39 @@
         const coach = bindPracticeCoach();
         const steps = [
             ['挑选素材', '嘉宾林岚即将发言。哪一项是她的名牌？', ['practicePickGuest', 'practicePickHold']],
-            ['准备待播', '你选中了名牌。把它放入待播预览；此时观众屏仍应是主持人。', ['practicePreview']],
+            ['准备待播', '可修改这张练习名牌的姓名，再放入待播预览；观众屏仍应是主持人。', ['practicePreview']],
             ['核对并上屏', '先读待播预览，确认姓名和头衔。收到导播口令后，切到模拟观众屏。', ['practiceTake']],
             ['确认结果', '看模拟观众屏，而不是旁边的待播预览。现在台上是什么？', ['practiceCheck', 'practiceWrong']],
             ['撤下名牌', '嘉宾发言结束。撤下名牌，让模拟观众屏回到主持人画面。', ['practiceWithdraw']],
             ['练习完成', '你已完成一次上屏和撤下。正式操作时，舞台回执之外还要现场核对投影和外放。', ['practiceAgain']],
         ];
         // Moving backwards rewinds the sample; no commands are undone on the stage.
-        const sample = {guest: '林岚 · 产品负责人', host: '主持人画面'};
-        const emptyDesk = () => ({selected: null, preview: null, program: 'host', previous: null});
+        const guestInput = $('practiceName');
+        const emptyDesk = () => ({name: '林岚', selected: null, preview: null, program: 'host', previous: null});
         let phase = 0, practice = emptyDesk(), history = [];
+        function validateName() {
+            const empty = !practice.name.trim();
+            $('practicePreview').disabled = empty;
+            guestInput?.setAttribute('aria-invalid', String(empty));
+            if ($('practiceNameError')) $('practiceNameError').hidden = phase !== 1 || !empty;
+        }
+        guestInput?.addEventListener('input', () => {
+            if (!practiceOpen || phase !== 1) return;
+            practice.name = guestInput.value;
+            validateName();
+        });
         function paint(note) {
             panel.hidden = !practiceOpen;
             start.setAttribute('aria-expanded', String(practiceOpen));
             if (document.body) document.body.dataset.practicing = String(practiceOpen);
             if (!practiceOpen) { coach?.render(0, [], null); return; }
             const [title, hint, choices] = steps[phase];
+            const name = practice.name.trim();
+            const sample = {guest: name + ' · 产品负责人', host: '主持人画面'};
+            if ($('practiceNameField')) $('practiceNameField').hidden = phase !== 1;
+            if (guestInput && guestInput.value !== practice.name) guestInput.value = practice.name;
+            validateName();
+            setText('practiceCheck', '现在是' + name + '的名牌');
             setText('practiceStep', phase === 5 ? title : '第 ' + (phase + 1) + ' / 5 步 · ' + title);
             setText('practiceHint', note || hint);
             setText('practicePvw', sample[practice.preview] || '尚未预览');
@@ -2203,6 +2248,7 @@
             $(id).addEventListener('click', () => {
                 if (!practiceOpen || idx !== phase) return;
                 if (choice) return paint(idx === 0 ? '会前待机不是嘉宾名牌。找包含嘉宾姓名的素材。' : '再看标为「模拟观众屏」的画面：它显示的是谁？');
+                if (id === 'practicePreview' && !practice.name.trim()) return;
                 if (id === 'practiceAgain') { practice = emptyDesk(); history = []; return move(0); }
                 history.push({...practice});
                 if (id === 'practicePickGuest') practice.selected = 'guest';
@@ -2358,7 +2404,7 @@
         click('btnRollback', () => runShowCommand('rollback', {}, '已回切上一画面'));
         click('btnPreviewSet', previewSet);
         click('btnPreviewReset', resetPreview);
-        click('btnRecover', () => runShowCommand('recover', {}, '已恢复直播'));
+        click('btnRecover', () => safetyCommand('recover', '已恢复直播'));
         click('btnFtb', toggleFtb);
         click('btnPreflight', () => openDrawer('preflight', '上线预检'));
         const panic = $('btnPanic');
@@ -2387,7 +2433,6 @@
                     $('sayType').value = 'echo';
                     $('sayInterrupt').checked = false;
                     openDrawer('speech', '数字人播报');
-                    $('sayText').focus();
                     showToast('已放入播报草稿，尚未播报。核对后点「发送播报」。');
                 } else {
                     $('graphicTitle').value = question;
@@ -2396,7 +2441,6 @@
                     graphicCitations = [hit.citation];
                     markGraphicEdited();
                     openGraphicPanel();
-                    $('graphicText').focus();
                 }
             },
         });

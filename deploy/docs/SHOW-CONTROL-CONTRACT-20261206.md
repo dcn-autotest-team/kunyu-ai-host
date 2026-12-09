@@ -175,7 +175,7 @@
   `STAGE_STALE_SEC (12s)`（页面被遮挡/冻结），编导台显示“画面暂停”而不是离线。
   预检 `stage` 仍按心跳新鲜度判定。
 
-## 6. 舞台 DOM 契约（index.html 由主 agent 补齐）
+## 6. 舞台 DOM 与节目设置契约
 
 必须存在的 id：
 - `video`、`audio`、`bigscreen`、`videoCaption`、`bigscreenCaption`
@@ -183,8 +183,9 @@
 - `showBlackout`、`showBlackoutNote`
 - `showQaCard`、`showQaQuestion`、`showQaAsker`
 - `showLowerThird`、`showLowerName`、`showLowerTitle`
-- `offerAvatar`、`offerRefAudio`
 - 原函数：`start()`、`stop()`、`setRecording(on)`、`clearSubtitles()`、`enterBigScreen()`、`exitBigScreen()`
+
+形象和音色只在编导台 `console.html` 的「节目设置」中选择（`programmeAvatar`、`programmeVoice`）。舞台页不再有 `offerAvatar` 或 `offerRefAudio`；门禁从编导台验证读取、保存和会议中拒绝切换的路径。
 
 舞台 agent 暴露 `window.ShowAgent`：
 ```js

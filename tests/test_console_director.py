@@ -74,6 +74,65 @@ class DirectorJourney(unittest.IsolatedAsyncioTestCase):
                           "graphic_preview", "graphic_take", "graphic_clear"])
         self.assertFalse(self.errors)
 
+    async def test_drawer_focus_and_return_without_sending(self):
+        page = self.page
+        opener = page.locator("#btnGraphicSource")
+        await opener.click()
+        self.assertEqual(await page.evaluate("document.activeElement.id"), "graphicText")
+        await page.locator('#consoleDrawer [data-drawer-jump="speech"]').click()
+        self.assertEqual(await page.evaluate("document.activeElement.id"), "sayText")
+        await page.keyboard.press("Escape")
+        self.assertTrue(await opener.evaluate("b => document.activeElement === b"))
+        self.assertEqual(self.commands, ["lease_acquire"])
+
+    async def test_speech_shortcut_obeys_the_same_session_guard_as_send(self):
+        page = self.page
+        await page.locator("#btnGraphicSource").click()
+        await page.locator('#consoleDrawer [data-drawer-jump="speech"]').click()
+        speech = page.locator("#sayText")
+        await speech.fill("隔离播报")
+        self.assertTrue(await page.locator("#btnSay").is_disabled())
+        await speech.press("Control+Enter")
+        self.assertEqual(self.commands, ["lease_acquire"])
+        self.assertIn("连接数字人", await page.locator("#sayHint").inner_text())
+        self.state.update_stage_status({"sessionid": "4242", "conn": "connected"})
+        await page.wait_for_function("!document.getElementById('btnSay').disabled")
+        async with page.expect_request(lambda r: r.url.endswith("/api/show/command")):
+            await speech.press("Control+Enter")
+        self.assertEqual(self.commands, ["lease_acquire", "say_text"])
+
+    async def test_drawer_keeps_emergency_hold_and_recovery(self):
+        page = self.page
+        await page.set_viewport_size({"width": 390, "height": 844})
+        await page.locator("#btnGraphicSource").click()
+        drawer = page.get_by_role("dialog", name="屏幕资料")
+        panic = drawer.locator("#btnPanic")
+        self.assertTrue(await panic.is_visible())
+        await panic.click()
+        self.assertEqual(self.commands, ["lease_acquire"])
+        await panic.focus()
+        await page.keyboard.down("Space")
+        try:
+            await drawer.locator("#btnRecover").wait_for()
+        finally:
+            await page.keyboard.up("Space")
+        self.assertTrue(self.state.snapshot()["audio"]["muted"])
+        await drawer.locator('[data-drawer-jump="speech"]').click()
+        self.state.update_stage_status({"sessionid": "4242", "conn": "connected"})
+        await page.wait_for_function("document.getElementById('sayHint').textContent.includes('紧急遮断')")
+        self.assertTrue(await page.locator("#btnSay").is_disabled())
+        await page.locator("#sayText").fill("尚未恢复，不应播报")
+        await page.locator("#sayText").press("Control+Enter")
+        drawer = page.get_by_role("dialog", name="数字人播报")
+        panic = drawer.locator("#btnPanic")
+        await drawer.locator("#btnRecover").click()
+        await panic.wait_for()
+        self.assertFalse(self.state.snapshot()["audio"]["muted"])
+        await page.keyboard.press("Escape")
+        self.assertTrue(await page.locator(".deck-keys #btnPanic").is_visible())
+        self.assertEqual(self.commands, ["lease_acquire", "panic", "recover"])
+        self.assertFalse(self.errors)
+
     async def test_small_viewport_safety_and_preferences(self):
         await self.page.set_viewport_size({"width": 390, "height": 844})
         await self.page.locator("#directorMode").select_option("expert")

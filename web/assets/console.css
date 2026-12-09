@@ -1312,7 +1312,10 @@ body[data-concept="stage"] .trace-strip { padding: 6px 16px; }
     .strip-clock { font-size: 9px; }
     .studio-status { gap: 4px; }
     .status-chip { height: 25px; padding-inline: 7px; font-size: 8px; }
-    .onair-tower { flex-wrap: wrap; }
+    .studio-header { grid-template-columns: minmax(0, 1fr); }
+    .studio-brand { gap: 8px; }
+    .studio-logo { max-width: 48%; object-fit: contain; object-position: left; }
+    .onair-tower { grid-column: 1; flex-wrap: wrap; }
     .studio-timecode { font-size: 15px; }
     .rack-source { min-width: 210px; }
     .cue-item { min-width: 158px; }
@@ -1529,6 +1532,9 @@ kbd { padding: 1px 4px; border: 1px solid var(--s-line); border-radius: 2px; col
 @keyframes drawer-in { from { opacity: 0; transform: translateX(24px); } }
 .drawer-head { flex: none; display: flex; align-items: center; gap: 9px; padding: 14px 16px; border-bottom: 1px solid var(--s-line-soft); }
 .drawer-head h2 { font-size: 15px; font-weight: 680; }
+#drawerSafety { margin-inline-start: auto; }
+body.console.studio-demo #drawerSafety .deck-key { min-height: 44px; height: auto; padding: .35rem .6rem; }
+#drawerSafety + .drawer-close { margin-left: 0; flex-shrink: 0; }
 .drawer-kicker { font: 600 8px var(--s-mono); letter-spacing: .14em; color: var(--s-dim); }
 .drawer-close { margin-left: auto; width: 28px; height: 28px; border: 1px solid var(--s-line); border-radius: 3px; background: transparent; color: var(--s-muted); cursor: pointer; font-size: 16px; line-height: 1; }
 .drawer-close:hover { border-color: var(--s-red-line); color: var(--s-red-ink); }
@@ -2142,6 +2148,10 @@ body.console .practice-stop {
 body.console .practice-stop h3 { margin: .1rem 0 .45rem; color: var(--s-text); font: 650 1rem/1.4 var(--s-font); }
 body.console .practice-sources { grid-area: source; }
 body.console .practice-preview { grid-area: preview; }
+body.console #practiceNameField { margin: .35rem 0 .5rem; }
+body.console #practiceName { width: 100%; min-width: 0; }
+body.console #practiceNameError { color: var(--s-red-ink); }
+body.console .tour-screen strong, body.console .tour-cue { overflow-wrap: anywhere; }
 body.console .practice-cut { grid-area: take; }
 body.console .practice-output { grid-area: check; }
 body.console .practice-return { grid-area: withdraw; }

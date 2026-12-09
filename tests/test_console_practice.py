@@ -41,6 +41,43 @@ class PracticeDesk(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.writes[n_writes:], [])
         self.assertEqual(self.errors, [])
 
+    async def test_custom_guest_is_previewed_before_mock_take_and_never_published(self):
+        page = self.page
+        await page.set_viewport_size({"width": 390, "height": 844})
+        before = self.state.snapshot()
+        writes = len(self.writes)
+        await page.locator("#practiceStart").click()
+        await page.locator("#practicePickGuest").click()
+        guest = page.get_by_role("textbox", name="练习嘉宾姓名")
+        self.assertTrue(await guest.is_visible())
+        await guest.fill("  ")
+        preview = page.locator("#practicePreview")
+        self.assertTrue(await preview.is_disabled())
+        self.assertEqual(await guest.get_attribute("aria-invalid"), "true")
+        await guest.fill("  周舟  ")
+        self.assertIn("尚未预览", await page.locator("#practicePvw").inner_text())
+        await preview.click()
+        self.assertIn("周舟", await page.locator("#practicePvw").inner_text())
+        self.assertIn("主持人", await page.locator("#practicePgm").inner_text())
+        await page.locator("#practiceBack").click()
+        self.assertEqual((await guest.input_value()).strip(), "周舟")
+        await guest.fill("陈嘉宁")
+        await preview.click()
+        await page.locator("#practiceTake").click()
+        self.assertIn("陈嘉宁", await page.locator("#practicePgm").inner_text())
+        await page.get_by_role("button", name="现在是陈嘉宁的名牌").click()
+        await page.locator("#practiceWithdraw").click()
+        self.assertIn("主持人", await page.locator("#practicePgm").inner_text())
+        await page.locator("#practiceAgain").click()
+        await page.locator("#practicePickGuest").click()
+        self.assertEqual(await guest.input_value(), "林岚")
+        self.assertEqual(self.writes[writes:], [])
+        after = self.state.snapshot()
+        for key in ("revision", "program", "preview", "graphic"):
+            self.assertEqual(after[key], before[key], key)
+        self.assertEqual(after["lease"]["id"], before["lease"]["id"])
+        self.assertEqual(self.errors, [])
+
     async def test_mode_changes_composition_without_disarming_or_cutting(self):
         page = self.page
         await page.locator('.source[data-scene="lower_third"]').click()

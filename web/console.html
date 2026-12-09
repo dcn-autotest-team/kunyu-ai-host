@@ -7,7 +7,7 @@
     <link rel="icon" href="/assets/kutai-logo.png">
     <script src="/assets/theme.js"></script>
     <link rel="stylesheet" href="/assets/theme.css">
-    <link rel="stylesheet" href="/assets/console.css?v=20261209-captions-materials-1">
+    <link rel="stylesheet" href="/assets/console.css?v=20261209-drawer-practice-1">
 </head>
 <body class="console studio-demo" data-concept="space">
 <svg class="icon-sprite" aria-hidden="true" focusable="false" width="0" height="0">
@@ -107,6 +107,8 @@
             <section class="practice-stop practice-preview" data-spot-stop="preview" aria-label="练习待播预览">
                 <span class="tour-label">PVW · 仅导播可见</span><h3>待播预览</h3>
                 <div class="tour-screen"><strong id="practicePvw">尚未预览</strong></div>
+                <label class="field" id="practiceNameField" hidden>练习嘉宾姓名<input id="practiceName" maxlength="16" autocomplete="off" aria-describedby="practiceNameError"></label>
+                <small id="practiceNameError" hidden>请填入姓名，再放入练习预览。</small>
                 <div class="tour-actions"><button type="button" class="btn primary" id="practicePreview" hidden>放入练习预览</button></div>
             </section>
             <section class="practice-stop practice-cut" data-spot-stop="take" aria-label="练习切换键">
@@ -344,7 +346,7 @@
 
 <div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
 <aside class="console-drawer" id="consoleDrawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" tabindex="-1" aria-hidden="true" hidden>
-    <div class="drawer-head"><span class="drawer-kicker">STUDIO PANEL</span><h2 id="drawerTitle">控制面板</h2><button class="drawer-close" type="button" id="drawerClose" aria-label="关闭面板">×</button></div>
+    <div class="drawer-head"><span class="drawer-kicker">STUDIO PANEL</span><h2 id="drawerTitle">控制面板</h2><div id="drawerSafety" role="group" aria-label="现场紧急控制"></div><button class="drawer-close" type="button" id="drawerClose" aria-label="关闭面板">×</button></div>
     <nav class="drawer-nav" aria-label="控制面板分区">
         <button type="button" data-drawer-jump="editor">文案</button>
         <button type="button" data-drawer-jump="preflight">预检</button>
@@ -488,6 +490,6 @@
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="/assets/js/stage-sidebar.js?v=20261208c"></script>
 <script src="/assets/console-materials.js?v=20261209-materials-1"></script>
-<script src="/assets/console.js?v=20261209-director-keys-captions-materials-1"></script>
+<script src="/assets/console.js?v=20261209-drawer-practice-1"></script>
 </body>
 </html>
