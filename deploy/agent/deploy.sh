@@ -271,6 +271,19 @@ verify() {
     checks+="${checks:+,}{\"name\":\"voice\",\"voice\":\"$voice\",\"ok\":false,\"hint\":\"run seed-voices\"}"
   fi
 
+  # 音色库审计（只读）：种子期望 vs 8002 实际，缺哪个、还剩多少。
+  local py="$ROOT/venv/bin/python"
+  [ -x "$py" ] || py=python3
+  local audit=""
+  if [ -f "$ROOT/scripts/seed_voices_8002.py" ]; then
+    audit=$(cd "$ROOT" && "$py" scripts/seed_voices_8002.py --dry-run --json 2>/dev/null | tail -1)
+  fi
+  if [ -n "$audit" ] && printf '%s' "$audit" | grep -q '"status": "ok"'; then
+    checks+="${checks:+,}{\"name\":\"voice_library\",\"ok\":true,\"audit\":$audit}"
+  else
+    checks+="${checks:+,}{\"name\":\"voice_library\",\"ok\":false,\"hint\":\"run deploy.sh seed-voices\"}"
+  fi
+
   local avatar="${KUNYU_AVATAR_ID:-wave_stage_man}"
   local cache_dir="$STATE_DIR/meeting_host/cache/clips/$avatar"
   local clips=0

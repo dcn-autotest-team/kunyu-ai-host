@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+import re
 import tempfile
 import time
 import uuid
@@ -24,6 +25,7 @@ ASR_URL = (os.environ.get("HOST_ASR_URL") or "http://127.0.0.1:18800").rstrip("/
 MAX_TRANSCRIBE_BYTES = 10 * 1024 * 1024
 VOICE_AB_DIR = Path(os.getenv("VOICE_AB_DIR", "data/voice_ab"))
 _lifecycle_lock = web.AppKey("host_lifecycle_lock", asyncio.Lock)
+_AVATAR_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 
 def _serialize_lifecycle(handler):
@@ -674,9 +676,52 @@ async def voices(request):
     )
 
 
+def _clips_root() -> Path:
+    raw = (os.environ.get("HOST_FIXED_CACHE_DIR") or "").strip()
+    base = Path(raw) if raw else Path(__file__).resolve().parents[1] / "meeting_host" / "cache"
+    return base / "clips"
+
+
+async def cache_coverage(request):
+    """固定话术缓存覆盖：某个形象下每个音色已缓存的条数。
+
+    编导台用它提示「选了音色但固定句仍要走实时 TTS」，只读 meta.json，
+    不触发构建、不碰渲染。
+    """
+    avatar = str(request.query.get("avatar") or "").strip()
+    if not _AVATAR_RE.fullmatch(avatar) or avatar in (".", ".."):
+        return web.json_response(
+            {"code": "invalid", "message": "avatar required"}, status=400,
+            headers={"Cache-Control": "no-store"},
+        )
+    root = _clips_root() / avatar
+
+    def scan() -> dict[str, int]:
+        counts: dict[str, int] = {}
+        if not root.is_dir():
+            return counts
+        for meta in root.glob("*/meta.json"):
+            try:
+                data = json.loads(meta.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            name = str(data.get("voice") or "").strip()
+            if name:
+                counts[name] = counts.get(name, 0) + 1
+        return counts
+
+    counts = await asyncio.to_thread(scan)
+    return web.json_response(
+        {"code": 0, "data": {"avatar": avatar, "voices": counts,
+                             "total": sum(counts.values())}},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 def setup_host_routes(app):
     app[_lifecycle_lock] = asyncio.Lock()
     app.router.add_get("/api/host/voices", voices)
+    app.router.add_get("/api/host/cache-coverage", cache_coverage)
     app.router.add_get("/api/tts/ab", voice_ab_manifest)
     app.router.add_get("/api/tts/ab/{name}", voice_ab_file)
     app.router.add_post("/api/tts/transcribe", transcribe)

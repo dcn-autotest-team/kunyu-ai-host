@@ -119,6 +119,19 @@ class SeedVoices8002Test(unittest.TestCase):
                        encoding="utf-8")
         self.assertIn("zh_top", seed.collect_expected(self.tmp))
 
+    def test_user_clone_manifest_is_discovered_with_consent(self):
+        clone = self.tmp / "user-clones" / "manifest.json"
+        clone.parent.mkdir(parents=True, exist_ok=True)
+        clone.write_text(json.dumps({"voices": [{
+            "name": "yanwh", "ref": "refs/yanwh.wav", "ref_text": "大家好。",
+            "consent": "consent_v1_test", "description": "男声 · 活力",
+        }]}), encoding="utf-8")
+        expected = seed.collect_expected(self.tmp)
+        self.assertEqual(expected["yanwh"]["consent"], "consent_v1_test")
+        self.assertEqual(expected["yanwh"]["description"], "男声 · 活力")
+        # 缺失的可选顶层 manifest 不应产生 WARN（由 collect_expected 静默跳过）。
+        self.assertFalse((self.tmp / "manifest.json").exists())
+
     def test_parse_ref_file_strips_quotes_and_comments(self):
         self.assertEqual(seed.parse_ref_file(self.config), "zh_meet_f03")
         self.config.write_text("REF_FILE: zh_meet_m02  # 默认\n", encoding="utf-8")

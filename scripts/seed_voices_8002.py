@@ -127,6 +127,10 @@ def collect_expected(data_dir: Path) -> dict[str, dict[str, Any]]:
         | set(data_dir.glob("*/manifest.json"))
     )
     for manifest in manifests:
+        # ``data/voice-seeds/manifest.json`` is an optional generic slot; only
+        # warn when a manifest exists but cannot be parsed.
+        if not manifest.is_file():
+            continue
         try:
             payload = json.loads(manifest.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:

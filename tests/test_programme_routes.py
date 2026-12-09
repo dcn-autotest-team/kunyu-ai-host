@@ -89,6 +89,29 @@ class ProgrammeRoutesTest(unittest.IsolatedAsyncioTestCase):
                 payload = await resp.json()
             self.assertEqual(payload["data"]["voice"], "clone_1")
 
+    async def test_unknown_voice_is_rejected_when_library_is_available(self):
+        with mock.patch("server.programme_routes._known_voices",
+                        new=mock.AsyncMock(return_value=["zh_meet_m01"])):
+            async with self.client.post("/api/programme",
+                                        json={"voice": "clone_1"}) as resp:
+                self.assertEqual(resp.status, 400)
+                payload = await resp.json()
+            self.assertEqual(payload["code"], "unknown_voice")
+            async with self.client.post("/api/programme",
+                                        json={"voice": "zh_meet_m01"}) as resp:
+                self.assertEqual(resp.status, 200)
+                payload = await resp.json()
+            self.assertEqual(payload["data"]["voice"], "zh_meet_m01")
+
+    async def test_voice_check_fails_open_when_tts_unreachable(self):
+        with mock.patch("server.programme_routes._known_voices",
+                        new=mock.AsyncMock(return_value=None)):
+            async with self.client.post("/api/programme",
+                                        json={"voice": "clone_1"}) as resp:
+                self.assertEqual(resp.status, 200)
+                payload = await resp.json()
+            self.assertEqual(payload["data"]["voice"], "clone_1")
+
     async def test_corrupt_file_falls_back_to_defaults(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text("{not json", encoding="utf-8")
