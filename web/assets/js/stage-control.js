@@ -293,7 +293,8 @@
     function setAudioMuted(muted) {
         const audio = document.getElementById('audio');
         if (!audio) return {muted: false};
-        audio.muted = !!muted;
+        if (typeof window.applyViewerAudio === 'function') window.applyViewerAudio(!!muted);
+        else audio.muted = !!muted;
         const hint = document.getElementById('stageMuteHint');
         if (hint) hint.textContent = muted ? '节目已静音，由编导台恢复。' : '';
         return {muted: !!muted};

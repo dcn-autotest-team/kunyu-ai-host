@@ -1577,6 +1577,8 @@ let viewerInstance = null;
 // #audio 元素上，<video controls> 只改 video.muted/volume，所以两套元素必须桥接，
 // 否则原生静音按钮看起来“无效”。
 let pageAudioMuted = false;
+let audioNeedsGesture = false;
+let legacyProgramMuted = false;
 let _audioPausedWithPicture = false;
 let _previewHeld = false;  // An actual pause event, not the initial pre-track paused state.
 let _videoAudioBridge = false;   // 原生控制条已接管
@@ -1584,7 +1586,13 @@ let _videoAudioBridge = false;   // 原生控制条已接管
 // 临时标志位区分“程序回写”和“用户操作”，只能比对这份期望值。
 let _videoAudioExpected = null;
 
-function applyViewerAudio() {
+function programAudioMuted() {
+    const st = window.ShowAgent && ShowAgent.status ? ShowAgent.status() : null;
+    return st ? !!(st.server_muted !== undefined ? st.server_muted : st.muted) : legacyProgramMuted;
+}
+
+function applyViewerAudio(legacyMuted) {
+    if (typeof legacyMuted === 'boolean') legacyProgramMuted = legacyMuted;
     const audio = document.getElementById('audio');
     if (!audio) return;
     window.__kunyuViewerAudio = {
@@ -1592,14 +1600,11 @@ function applyViewerAudio() {
         override: viewerAudioOverride,
         localMuted: pageAudioMuted,
     };
-    let serverMuted = false;
-    try {
-        const st = window.ShowAgent && ShowAgent.status ? ShowAgent.status() : null;
-        if (st) serverMuted = !!(st.server_muted !== undefined ? st.server_muted : st.muted);
-    } catch (e) { /* ignore */ }
+    const serverMuted = programAudioMuted();
     const silent = pageAudioMuted || serverMuted || (!viewerAudioOwner && !viewerAudioOverride);
     audio.muted = silent;
     syncVideoMuteIndicator(silent);
+    renderAudioPrompt(serverMuted);
 }
 
 function setVideoMutedOnly(muted) {
@@ -1646,6 +1651,7 @@ function bindNativeAudioControls() {
         if (!video.paused || !video.srcObject) return;
         _previewHeld = true;
         if (!audio.paused) holdVoiceForPausedPreview(audio);
+        renderAudioPrompt();
     });
     video.addEventListener('playing', () => {
         _previewHeld = false;
@@ -1832,28 +1838,52 @@ function netErrText(e) {
     return raw;
 }
 
-function showAudioHint() {
+function renderAudioPrompt(serverMuted = programAudioMuted()) {
+    const audio = document.getElementById('audio');
+    const video = document.getElementById('video');
+    const big = document.getElementById('bigscreen');
+    const paused = _previewHeld && video && video.srcObject && (!big || big.hidden);
+    const localMuted = audio && audio.srcObject && (pageAudioMuted || (!viewerAudioOwner && !viewerAudioOverride));
+    const offerListen = !paused && (audioNeedsGesture || localMuted);
     const btn = document.getElementById('btnAudio');
-    if (btn) btn.style.display = 'inline-block';
+    if (btn) {
+        btn.style.display = offerListen ? 'inline-block' : 'none';
+        btn.disabled = serverMuted;
+    }
+    const message = paused ? '画面已暂停，声音也已暂停。点画面上的 ▶ 继续播放。'
+        : !offerListen ? ''
+        : serverMuted ? '节目恢复声音后，可点「开启声音」在本页监听。'
+        : localMuted ? '本页已静音，点「开启声音」仅在本机监听。'
+        : '若听不到声音，点「开启声音」重试。';
     const hint = document.getElementById('audioHint');
-    if (hint) hint.textContent = '若听不到声音，点“开启声音”';
+    if (hint && hint.textContent !== message) hint.textContent = message;
+}
+
+function showAudioHint() {
+    audioNeedsGesture = true;
+    renderAudioPrompt();
 }
 
 function hideAudioHint() {
-    const btn = document.getElementById('btnAudio');
-    if (btn) btn.style.display = 'none';
-    const hint = document.getElementById('audioHint');
-    if (hint) hint.textContent = '';
+    audioNeedsGesture = false;
+    renderAudioPrompt();
 }
 
 function enableAudio() {
     const audioEl = document.getElementById('audio');
+    if (programAudioMuted() || holdVoiceForPausedPreview(audioEl)) return;
     viewerAudioOverride = true;
     pageAudioMuted = false;
     applyViewerAudio();
     audioEl.volume = document.getElementById('video').volume;
-    if (holdVoiceForPausedPreview(audioEl)) return;
-    audioEl.play().then(hideAudioHint).catch(err => showError('音频播放失败：' + (err.message || err)));
+    const source = audioEl.srcObject;
+    audioEl.play().then(() => {
+        if (audioEl.srcObject === source) hideAudioHint();
+    }).catch(err => {
+        if (audioEl.srcObject !== source) return;
+        showAudioHint();
+        showError('音频播放失败：' + (err.message || err));
+    });
 }
 
 // ─── WebRTC ────────────────────────────────────────────────
@@ -2342,6 +2372,7 @@ function stop() {
     setVideoMutedOnly(true);
     pageAudioMuted = false;
     viewerAudioOverride = false;
+    hideAudioHint();
     setVideoEmpty('点「开始连接」后出现画面');
     clearSubtitles();
     const bsVideo = document.getElementById('bigscreenVideo');
@@ -3967,6 +3998,7 @@ async function enterBigScreen() {
     syncDirectedProjection();
     // Projection is a separate playing surface, even if the preview was paused.
     resumePictureAudio(document.getElementById('audio'));
+    renderAudioPrompt();
     // 资料已在窗口模式就位时，进入大屏重播一次入场动画，避免“突然出现”。
     const bigSide = document.getElementById('bigscreenSidebar');
     if (bigSide && !bigSide.hidden) {
@@ -4016,6 +4048,7 @@ function exitBigScreen() {
     document.body.classList.remove('bigscreen-on');
     syncDirectedProjection();
     holdVoiceForPausedPreview(document.getElementById('audio'));
+    renderAudioPrompt();
     if (_bigscreenTimer) { clearInterval(_bigscreenTimer); _bigscreenTimer = null; }
     if (window.StageControl) window.StageControl.syncNow();
 }
@@ -4130,7 +4163,7 @@ initCaptionUi();
 (function () {
     var q = new URLSearchParams(location.search);
     var forced = q.get('show_control');
-    var legacySrc = '/assets/js/stage-control.js?v=20261209-home-1';
+    var legacySrc = '/assets/js/stage-control.js?v=20261209-listen-1';
     var standalone = forced === '0';
     function setShowActive(on) {
         // 资料层用哪套数据源：Show Control 生效时只认 show state 的 graphic；

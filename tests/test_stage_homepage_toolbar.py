@@ -170,7 +170,12 @@ class StageEntryBrowser(unittest.TestCase):
                     p.evaluate("msg => controlSocket.onmessage({data: JSON.stringify(msg)})", msg)
                     self.assertEqual("节目已静音" in p.locator("#stageMuteHint").inner_text(), muted)
                     self.assertIn("开启声音", p.locator("#audioHint").inner_text())
-                    self.assertTrue(p.get_by_role("button", name="开启声音", exact=True).is_visible())
+                    listen = p.get_by_role("button", name="开启声音", exact=True)
+                    self.assertTrue(listen.is_visible())
+                    self.assertEqual(listen.is_disabled(), muted)
+                    if muted:
+                        p.evaluate("enableAudio(); applyViewerAudio()")
+                        self.assertTrue(p.locator("#audio").evaluate("a => a.muted"))
                 p.evaluate("hideAudioHint()")
                 self.assertTrue(p.locator("#audioHint").is_hidden())
 

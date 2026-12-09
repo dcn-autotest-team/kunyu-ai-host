@@ -127,6 +127,38 @@ class IndexAudioMuteTest(unittest.TestCase):
         audio_volume = page.evaluate("document.getElementById('audio').volume")
         self.assertAlmostEqual(audio_volume, 0.25, places=3)
 
+    def test_secondary_screen_can_choose_local_monitoring(self):
+        page = self._new_page()
+        page.evaluate(SETUP_AUDIO_VIDEO)
+        page.evaluate("applyViewerState({audio_owner:false})")
+        self.assertTrue(page.locator("#audio").evaluate("a => a.muted"))
+        listen = page.get_by_role("button", name="开启声音", exact=True)
+        self.assertTrue(listen.is_visible(), "a muted secondary screen needs a local listening action")
+        page.evaluate("""() => {
+          const a=document.querySelector('#audio'), play=a.play;
+          a.pause();
+          a.play=()=>{ a.play=play; return Promise.reject(new DOMException('blocked', 'NotAllowedError')); };
+        }""")
+        listen.click()
+        page.locator("#offerError").wait_for(state="visible")
+        self.assertTrue(listen.is_visible(), "a failed local unlock must remain retryable")
+        listen.click()
+        listen.wait_for(state="hidden", timeout=3500)  # after the real play() promise resolves
+        self.assertTrue(page.locator("#audio").evaluate("a => !a.paused && !a.muted"))
+        self.assertTrue(page.evaluate("viewerAudioOverride && !viewerAudioOwner"),
+                        "local listening does not take ownership")
+
+    def test_paused_picture_explains_silence_without_restarting(self):
+        page = self._new_page()
+        page.evaluate(SETUP_AUDIO_VIDEO)
+        page.evaluate("document.querySelector('#video').pause()")
+        page.wait_for_function("document.querySelector('#audioHint').textContent.includes('画面已暂停')")
+        self.assertTrue(page.locator("#audio").evaluate("a => a.paused"))
+        self.assertTrue(page.get_by_role("button", name="开启声音", exact=True).is_hidden())
+        page.evaluate("document.querySelector('#video').play()")
+        page.wait_for_function("!document.querySelector('#audio').paused")
+        self.assertNotIn("画面已暂停", page.locator("#audioHint").text_content())
+
     def test_program_mute_writes_back_to_native_indicator(self):
         page = self._new_page()
         state = page.evaluate(SETUP_AUDIO_VIDEO)
