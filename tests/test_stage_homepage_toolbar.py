@@ -97,6 +97,35 @@ class StageEntryBrowser(unittest.TestCase):
                 self.fail(f"browser window still {state} after leaving the stage")
             sleep(0.02)
 
+    def test_stage_brand_uses_original_red_in_both_themes(self):
+        p = self.page
+        p.set_viewport_size({"width": 320, "height": 720})
+        p.goto("http://stage.test/index.html?show_control=0")
+        brand = p.get_by_role("link", name="神州鲲泰", exact=True)
+        for theme, asset in (("dark", "kutai-logo-white.png"), ("light", "kutai-logo.png")):
+            with self.subTest(theme=theme):
+                p.evaluate("theme => { document.documentElement.dataset.theme = theme; }", theme)
+                visible = brand.locator("img:visible")
+                self.assertEqual(visible.count(), 1)
+                self.assertEqual(visible.get_attribute("src"), "/assets/" + asset)
+                visible.evaluate("img => img.decode()")
+                self.assertEqual(visible.evaluate("img => getComputedStyle(img).filter"), "none")
+                self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth"), 320)
+
+    def test_brand_follows_theme_button_and_persists_on_reload(self):
+        p = self.page
+        p.set_viewport_size({"width": 320, "height": 720})
+        p.goto("http://stage.test/index.html?show_control=0")
+        logo = p.get_by_role("link", name="神州鲲泰", exact=True).locator("img:visible")
+        for label, asset in (("切换到浅色模式", "kutai-logo.png"),
+                             ("切换到深色模式", "kutai-logo-white.png")):
+            with self.subTest(label=label):
+                p.get_by_role("button", name=label, exact=True).click()
+                self.assertEqual(logo.get_attribute("src"), "/assets/" + asset)
+                p.reload()
+                self.assertEqual(logo.get_attribute("src"), "/assets/" + asset)
+                logo.evaluate("img => img.decode()")
+
     def test_standby_actions_fit_above_picture_and_keep_keyboard_order(self):
         p = self.page
         for width in (320, 390, 1280, 1920):

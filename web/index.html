@@ -58,13 +58,17 @@
             padding: 10px var(--stage-pad);
             display: flex; align-items: center; gap: 14px;
         }
-        .brand { display: inline-flex; align-items: center; }
+        .brand { display: inline-flex; align-items: center; flex: none; }
         .brand img { height: 34px; width: auto; display: block; }
-        /* 舞台页固定用竖排 Logo：深色下整体转白，避免白色横版字标过宽 */
-        html[data-theme="dark"] .brand img[data-logo-fixed] {
-            filter: brightness(0) invert(1) opacity(.96);
+        .brand img[data-brand-theme="dark"] { display: none; }
+        html[data-theme="dark"] .brand img[data-brand-theme="light"] { display: none; }
+        /* 用原厂深色主题字标保留红色；不能用滤镜把整张图涂白。 */
+        html[data-theme="dark"] .brand img[data-brand-theme="dark"] {
+            display: block;
+            width: 120px;
+            height: auto;
         }
-        html[data-theme="light"] .brand img[data-logo-fixed] { filter: none; }
+        html[data-theme="dark"] .brand { min-height: 34px; }
         .brand-divider { width: 1px; height: 22px; flex: none; }
         .brand-product { font-size: 13px; white-space: nowrap; }
         .nav { margin-left: auto; display: flex; align-items: center; gap: 18px; }
@@ -1075,7 +1079,8 @@
 <header class="site-header">
     <div class="header-inner">
         <a class="brand" href="/index.html" aria-label="神州鲲泰">
-            <img src="/assets/kutai-logo.png" data-logo-fixed alt="神州鲲泰 KUTAI">
+            <img src="/assets/kutai-logo.png" data-logo-fixed data-brand-theme="light" alt="">
+            <img src="/assets/kutai-logo-white.png" data-logo-fixed data-brand-theme="dark" alt="">
         </a>
         <span class="brand-divider"></span>
         <span class="brand-product">鲲语 · AI 会议主持</span>
