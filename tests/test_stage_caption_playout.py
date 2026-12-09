@@ -153,8 +153,9 @@ class StageCaptionPlayout(unittest.TestCase):
         self.assertGreater(first,0)
         p.clock.fast_forward(3000)
         self.assertEqual(p.evaluate("_subVisible"), first, "stalled audio must not reveal the next phrase")
-        p.evaluate("window.playedTo += 3")
-        p.clock.fast_forward(3000)
+        # The opener is now brief; advance enough audio to reach the second clause.
+        p.evaluate("window.playedTo += 5")
+        p.clock.fast_forward(5000)
         shown=p.locator('#bigscreenCaption').text_content()
         self.assertIn("应用场景",shown)
         self.assertGreater(p.evaluate("_subVisible"),first)

@@ -10,7 +10,7 @@ function between(s, a, b) {
     assert.ok(i >= 0 && j > i, 'production handler boundaries: ' + a);
     return s.slice(i,j);
 }
-function setup(program = true) {
+function setup(program = true, audio = null) {
     const timers = new Map(), calls = [], history = [], messages = [];
     let now = 1000, id = 0, observe;
     function later(fn, ms) { timers.set(++id, {at: now+ms,fn}); return id; }
@@ -27,7 +27,7 @@ function setup(program = true) {
     const body = {dataset:{},classList:{contains:v=>classes.has(v), add:v=>classes.add(v),
         remove:v=>classes.delete(v),toggle:(v,on)=>on?classes.add(v):classes.delete(v)}};
     const ctx = {URLSearchParams, Intl, console, KunyuCaption:require('../web/assets/js/caption-text'), location:{search: program?'?program_output=1':''},
-        document:{body,readyState:'loading',getElementById:n=>n==='bigscreen'?stage:null,
+        document:{body,readyState:'loading',getElementById:n=>n==='bigscreen'?stage:n==='audio'?audio:null,
             addEventListener(){},fullscreenElement:null}, localStorage:{getItem:()=>null},
         sessionid:7, connectSeq:1, connState:'idle', _capDrawerOpen:false,
         setTimeout:later,clearTimeout:n=>timers.delete(n), performance:{now:()=>now},
@@ -155,3 +155,53 @@ test('host caption survives guest final on program and immediate re-entry while 
     assert.deepEqual(f.history,['会场发言','主持的整句']);
 });
 
+
+test('short word groups reveal before end, including long clauses without punctuation', () => {
+    const audio = {srcObject:{},currentTime:0,paused:false,seeking:false,readyState:3};
+    const f = setup(true, audio);
+    const line = '今天我们先介绍整体项目进展然后来看技术平台的后续安排';
+    f.ctx.displaySubtitle({status:'start',text:line,_remote_speech_id:99});
+    const start = f.run('_subVisible');
+    assert.ok(start >= 3 && start <= 7, 'only a short preview can show at start');
+    for (let i=0; i<20; i++) { audio.currentTime += 0.12; f.advance(120); }
+    const active = f.run('_subVisible');
+    assert.ok(active > start && active < line.length, 'real playback advances before end');
+    audio.paused = true;
+    f.advance(1800);
+    assert.equal(f.run('_subVisible'), active, 'wall time cannot reveal while paused');
+    assert.equal(f.history.length, 0);
+    f.ctx.displaySubtitle({status:'end',text:line,_remote_speech_id:99});
+    assert.deepEqual(f.history, [line]);
+});
+test('playout groups preserve English words, decimals and the full original text', () => {
+    const cap = require('../web/assets/js/caption-text');
+    const line = '今天测试 latency 3.25 秒然后进入验证阶段';
+    const stops = cap.revealStops(line);
+    for (const word of ['latency', '3.25']) {
+        const at = line.indexOf(word);
+        assert.ok(stops.every(end => end <= at || end >= at+word.length));
+    }
+    assert.equal(stops.at(-1), line.length);
+});
+
+test('host monitor and big-screen path both advance without punctuation', () => {
+    const html = fs.readFileSync(path.join(root,'web/host.html'),'utf8');
+    const line = '今天我们先介绍整体项目进展然后来看技术平台的后续安排';
+    const audio = {srcObject:{},currentTime:0,paused:false,seeking:false,readyState:3};
+    let now=0, interval;
+    const ctx = {
+        KunyuCaption:require('../web/assets/js/caption-text'),
+        performance:{now:()=>now}, document:{getElementById:()=>audio},
+        renderStageCaption(){}, setInterval(cb){interval=cb;return 1;}, stopCaptionReveal(){},
+        captionPlain:s=>s, CAPTION_REVEAL_MS:120, CAPTION_MAX_UNITS:20, CAPTION_MAX_LINES:2,
+        _capBuf:line,_capPlayed:null,_capChunkRaw:'',_capChunkStart:0,_capVisible:0,_capRate:5,
+        _capRevealTimer:null,_capStops:[],
+    };
+    vm.createContext(ctx);
+    vm.runInContext(between(html,'function captionRevealTick()', 'function finishCaptionReveal()'),ctx);
+    ctx.startCaptionReveal(line);
+    const first=ctx._capVisible;
+    assert.ok(first >= 3 && first <= 7);
+    for (let i=0;i<20;i++) { now+=120; audio.currentTime+=0.12; interval(); }
+    assert.ok(ctx._capVisible > first && ctx._capVisible < line.length);
+});

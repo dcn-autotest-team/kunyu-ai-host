@@ -1548,7 +1548,7 @@
     </div>
 </div>
 
-<script src="/assets/js/caption-text.js?v=20261209-captions-2"></script>
+<script src="/assets/js/caption-text.js?v=20261209-captions-3"></script>
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="/assets/js/stage-sidebar.js?v=20261208c"></script>
 <script src="/assets/js/voiceprint.js?v=20261205"></script>
@@ -1652,7 +1652,7 @@ let _capBuf = '', _capSpeaker = '', _capAt = 0;
 let _capRate = 5.0;
 let _capRevealTimer = null;
 let _capChunkRaw = '';
-let _capPlayed = null;
+let _capPlayed = null, _capStops = [];
 let _capChunkStart = 0;
 let _capVisible = 0;
 
@@ -1708,16 +1708,13 @@ function renderStageCaption() {
 
 function captionRevealTick() {
     if (!_capChunkRaw) return;
-    const chars = Math.max(1, captionPlain(_capChunkRaw).length);
-    const expected = Math.max(500, chars / _capRate * 1000);
-    const p = Math.min(1, _capPlayed() * 1000 / expected);
-    const target = Math.floor(_capChunkRaw.length * p);
-    const next = KunyuCaption.phraseEnd(_capChunkRaw, _capVisible - _capChunkStart, target);
+    const target = Math.floor(_capPlayed() * _capRate);
+    const next = KunyuCaption.revealThrough(_capStops, target, _capVisible - _capChunkStart);
     if (_capVisible !== _capChunkStart + next) {
         _capVisible = _capChunkStart + next;
         renderStageCaption();
     }
-    if (p >= 1) stopCaptionReveal();
+    if (_capVisible >= _capBuf.length) stopCaptionReveal();
 }
 
 function startCaptionReveal(rawText) {
@@ -1725,7 +1722,8 @@ function startCaptionReveal(rawText) {
     _capChunkRaw = String(rawText || '');
     _capChunkStart = Math.max(0, _capBuf.length - _capChunkRaw.length);
     _capPlayed = KunyuCaption.playoutClock(document.getElementById('audio'));
-    _capVisible = _capChunkStart + KunyuCaption.firstPhrase(_capChunkRaw, CAPTION_MAX_UNITS, CAPTION_MAX_LINES).length;
+    _capStops = KunyuCaption.revealStops(_capChunkRaw);
+    _capVisible = _capChunkStart + (_capStops[0] || 0);
     renderStageCaption();
     if (_capVisible < _capBuf.length) _capRevealTimer = setInterval(captionRevealTick, CAPTION_REVEAL_MS);
 }
