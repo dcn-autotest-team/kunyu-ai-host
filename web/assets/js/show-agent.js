@@ -1301,7 +1301,7 @@
         const ws = st.ws;
         if (!ws || ws.readyState !== WebSocket.OPEN) return;
         if (ws.bufferedAmount > 1500000) return;
-        if (document.visibilityState === 'hidden') return;
+        // 导播台在前台时舞台标签可能在后台，仍要发送监看帧。
         const video = activeVideo();
         if (!video || video.readyState < 2) return;
         if (!video.videoWidth || !video.videoHeight) return;
