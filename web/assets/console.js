@@ -918,32 +918,6 @@
         if (!graphicDirty) syncGraphicForm(false);
     }
 
-    function renderDeckSteps() {
-        const wrap = $('deckSteps');
-        if (!wrap) return;
-        const mine = canWrite();
-        const ready = controlReady();
-        const dirty = formDirty;
-        const diff = previewDiffers();
-        const safe = !!state && state.program?.scene === 'holding' && !!state.audio?.muted && !captionsVisible();
-        const stage = stageOnline();
-        const states = {
-            lease: !ready ? 'wait' : mine ? 'done' : 'current',
-            select: !mine ? 'pending' : (!dirty && !diff ? 'current' : 'done'),
-            apply: !mine ? 'pending' : dirty ? 'current' : (diff ? 'done' : 'pending'),
-            take: !mine ? 'pending' : (!dirty && diff ? (safe || ftbActive || !stage ? 'wait' : 'current') : 'pending'),
-        };
-        wrap.querySelectorAll('[data-step]').forEach((node) => {
-            const key = node.dataset.step;
-            const value = states[key] || 'pending';
-            node.dataset.state = value;
-            node.classList.toggle('is-current', value === 'current');
-            node.classList.toggle('is-done', value === 'done');
-            node.classList.toggle('is-wait', value === 'wait');
-            if (value === 'current') node.setAttribute('aria-current', 'step');
-            else node.removeAttribute('aria-current');
-        });
-    }
 
     function renderCut() {
         const enabled = canWrite() && !pendingAction;
@@ -960,7 +934,9 @@
         else if (!previewDiffers()) hint = '第 2 步 · 从「待播素材」选择待播画面';
         else hint = ordinaryView() ? '第 4 步 · 核对待播后点「确认上屏」' : '第 4 步 · 点「确认上屏」（Shift+Enter）';
         let block = '';
-        if (!enabled) block = '先接管播控';
+        if (pendingAction) block = '等待当前操作完成';
+        else if (!controlReady()) block = '检查控制台连接';
+        else if (!enabled) block = '先接管播控';
         else if (safe) block = '安全画面中，先恢复直播';
         else if (ftbActive) block = '黑场中，请先解除黑场';
         else if (!stageOnline()) block = '舞台离线，恢复后才能上屏';
@@ -980,8 +956,9 @@
         $('btnFtb').classList.toggle('is-active', ftbActive);
         $('btnFtb').setAttribute('aria-pressed', String(ftbActive));
         $('btnRollback').title = prev ? '回切到' + sceneLabel(prev.scene) : '暂无上一画面';
-        setText('programHint', hint);
-        renderDeckSteps();
+        $('btnTake').dataset.block = block;
+        setText('programHint', ordinaryView() ? hint : block);
+
         renderDirectorTask();
         signal('commandStatus', pendingAction ? '执行中 · ' + ACTION_LABELS[pendingAction] : commandResult?.text || '节目切换',
             pendingAction ? 'muted' : commandResult?.tone || 'muted');
@@ -1031,7 +1008,7 @@
         let syncText = '等待舞台同步';
         if (online) {
             if (!connected) syncText = '数字人未连接';
-            else if (avatar.speaking) syncText = frame?.available ? '发言回传帧龄 ' + fmtAge(frame.age_sec) : '等待发言画面回传';
+            else if (avatar.speaking) syncText = frame?.available ? '距上次发言画面更新 ' + fmtAge(frame.age_sec) : '等待发言画面回传';
             else syncText = '数字人待机' + (frame?.available ? ' · 末帧 ' + fmtAge(frame.age_sec) + '前' : '');
             syncText += ' · 版本 ' + state.revision;
         }
@@ -1145,7 +1122,7 @@
         }
         setText('footStatusText', stage ? '舞台在线' : '舞台离线');
         if ($('footStatus')) $('footStatus').dataset.tone = stage ? 'ok' : 'bad';
-        setText('monitorLock', !stage ? '未连接' : programSynced() ? '已同步' : '待确认');
+        setText('monitorLock', !stage ? '未连接' : programSynced() ? '舞台已应用' : '等待回执');
         if ($('monitorLock')) $('monitorLock').dataset.tone = programSynced() ? 'ok' : 'muted';
         setText('studioPgmCover', safe ? '安全画面' : '黑场');
         setText('studioRev', String(state?.revision ?? 0));
@@ -1161,19 +1138,19 @@
         const avatar = avatarInfo();
         const resolution = avatarResolution();
         const frameRes = frame?.width && frame?.height ? frame.width + '×' + frame.height : '';
-        const pgmRes = stage ? (avatar.conn === 'connected' && resolution ? resolution : frameRes || '等待画面') : '无回传';
+        const pgmRes = stage ? (avatar.conn === 'connected' && resolution ? resolution : frameRes || '无回传') : '未连接';
         setText('studioPgmRes', pgmRes);
-        setText('studioPvwRes', stage ? (frameRes || resolution || '等待画面') : '无回传');
+        setText('studioPvwRes', stage ? (frameRes || resolution || '无回传') : '未连接');
         setText('studioStageState', stage ? '在线' : '离线');
         if ($('studioStageState')) $('studioStageState').dataset.tone = stage ? 'ok' : 'bad';
         const lagging = stage && ageValue != null && ageValue > 1.5;
         const hasFrame = !!(stage && frame?.available);
-        const signalText = !stage ? '无回传' : !hasFrame ? '等待画面' : lagging ? '回传延迟' : '回传正常';
+        const signalText = !stage ? '未连接' : !hasFrame ? '无回传' : lagging ? '回传更新慢' : '有画面回传';
         setText('studioBaySignalText', signalText);
         if ($('studioBaySignal')) $('studioBaySignal').dataset.tone = !stage ? 'bad' : !hasFrame || lagging ? 'warn' : 'ok';
-        const traceState = !stage ? '离线' : safe ? '安全画面' : ftbActive ? '黑场' : lagging ? '回传延迟' : programSynced() ? '已同步' : '待确认';
+        const traceState = !stage ? '离线' : !applied ? '等待回执' : safe ? '安全画面' : ftbActive ? '黑场' : signalText;
         setText('studioTraceStateText', traceState);
-        if ($('studioTraceState')) $('studioTraceState').dataset.tone = !stage ? 'bad' : safe || lagging || !programSynced() ? 'warn' : 'ok';
+        if ($('studioTraceState')) $('studioTraceState').dataset.tone = !stage ? 'bad' : safe || lagging || !hasFrame || !applied ? 'warn' : 'ok';
         renderTraceBars(ageValue);
         if ($('btnPanic')) $('btnPanic').hidden = safe;
         if ($('btnRecover')) $('btnRecover').hidden = !safe;
@@ -1182,15 +1159,6 @@
         setText('studioDb', meterText);
         document.body.dataset.meter = 'none';
         if ($('studioRec')) $('studioRec').hidden = !avatar.recording || !stage;
-        let command = '等待现场状态';
-        if (pendingAction) command = '执行中：' + (ACTION_LABELS[pendingAction] || '现场操作');
-        else if (safe) command = '紧急遮断 · 安全画面并静音';
-        else if (ftbActive) command = '黑场 · 声音不变';
-        else if (!stage) command = '舞台离线';
-        else if (formDirty) command = '文案草稿：' + sceneLabel($('previewSceneSelect')?.value) + ' · 尚未应用到待播';
-        else if (!canWrite()) command = '只读监看 · 待播：' + sceneLabel(state?.preview?.scene);
-        else if (state?.preview) command = '待播就绪：' + sceneLabel(state.preview.scene);
-        setText('studioCmd', command);
     }
 
     function renderMonitor() {
@@ -1551,11 +1519,14 @@
         }
     }
     // 操作记录与轮询
-    function auditResultText(result) {
-        const labels = {ok: '成功', error: '失败', denied: '已拒绝', failed: '失败', pending: '处理中'};
-        return labels[result] || '结果待核实';
+    function auditOutcome(result, bad, warn) {
+        if (result === 'denied') return '已拒绝';
+        if (bad) return '失败';
+        if (warn) return '待确认';
+        if (result === 'pending') return '处理中';
+        if (result === 'ok') return '已受理';
+        return /[\u4e00-\u9fff]/.test(result) ? result : '未确认';
     }
-
     function renderAudit() {
         const items = (auditItems || []).slice(0, 20);
         const sig = JSON.stringify(items);
@@ -1568,14 +1539,14 @@
         }
         $('auditList').innerHTML = items.map((row) => {
             const result = row.status || row.result || (row.ok ? 'ok' : '—');
-            const bad = /error|deny|fail/.test(String(result));
+            const bad = /error|deny|denied|fail/.test(String(result));
             const warn = result === 'ok' && row.degraded;
             const effect = row.effect_ms ?? row.ack?.effect_ms;
             return '<tr><td class="mono">' + fmtTime(row.ts || row.at || row.time) + '</td>'
                 + '<td>' + escapeHtml(row.actor || '—') + '</td>'
                 + '<td>' + escapeHtml(ACTION_LABELS[row.action] || '其他操作') + '</td>'
                 + '<td class="mono">' + (row.revision == null ? '—' : row.revision) + '</td>'
-                + '<td><span class="audit-result ' + (bad ? 'bad' : warn ? 'warn' : 'ok') + '">' + escapeHtml(auditResultText(result)) + '</span></td>'
+                + '<td><span class="audit-result ' + (bad ? 'bad' : warn ? 'warn' : 'ok') + '">' + escapeHtml(auditOutcome(result, bad, warn)) + '</span></td>'
                 + '<td>' + (row.degraded ? '待舞台确认' : '—') + '</td>'
                 + '<td class="mono">' + (effect == null ? '—' : effect + 'ms') + '</td></tr>';
         }).join('');
@@ -1586,20 +1557,20 @@
         const log = $('studioLog');
         if (!log) return;
         if (!items.length) {
-            log.innerHTML = '<div class="log-empty"><span>暂无操作记录</span><small>等待编导命令</small></div>';
+            log.innerHTML = '<div class="log-empty"><span>暂无操作</span></div>';
             return;
         }
         const rows = items.slice(0, 8).reverse();
         log.innerHTML = rows.map((row) => {
             const result = row.status || row.result || (row.ok ? 'ok' : '—');
-            const bad = /error|deny|fail/.test(String(result));
+            const bad = /error|deny|denied|fail/.test(String(result));
             const warn = !bad && row.degraded;
             const effect = row.effect_ms ?? row.ack?.effect_ms;
             const mark = bad ? '×' : warn ? '!' : '✓';
             return '<div class="log-line"><span class="log-time">' + escapeHtml(fmtTime(row.ts || row.at || row.time)) + '</span>'
                 + '<span class="log-mark ' + (bad ? 'bad' : warn ? 'warn' : '') + '">' + mark + '</span>'
                 + '<span class="log-body"><b>' + escapeHtml(ACTION_LABELS[row.action] || '其他操作') + '</b> · '
-                + escapeHtml(auditResultText(result)) + (effect == null ? '' : ' · ' + effect + 'ms') + '</span></div>';
+                + escapeHtml(auditOutcome(result, bad, warn)) + (effect == null ? '' : ' · ' + effect + 'ms') + '</span></div>';
         }).join('');
         log.scrollTop = log.scrollHeight;
     }
@@ -2182,12 +2153,12 @@
             // Roll back the server's live program stack; never resend audience text
             // as a new, unconfirmed program_set, or trust a stale local snapshot.
             if (state.program?.prev?.length) {
-                await runShowCommand('rollback', {}, '已解除黑场');
+                await runShowCommand('rollback', {}, '解除黑场');
             } else {
-                await runShowCommand('program_set', {scene: 'avatar_live', data: {}}, '已解除黑场');
+                await runShowCommand('program_set', {scene: 'avatar_live', data: {}}, '解除黑场');
             }
         } else {
-            await runShowCommand('program_set', {scene: 'blackout', data: {ftb: '1'}}, '已切到黑场');
+            await runShowCommand('program_set', {scene: 'blackout', data: {ftb: '1'}}, '切到黑场');
         }
         renderAll();
     }
@@ -2279,7 +2250,7 @@
         let step = 0;
         mode.value = stored('kunyu_console_view_v1') === 'expert' ? 'expert' : 'normal';
         let opened = false; // Open help on demand; show the live desk first.
-        function render() {
+        function render(workspaceChanged = false) {
             const expert = mode.value === 'expert';
             desk.hidden = false;
             if (document.body) document.body.dataset.directorView = expert ? 'expert' : 'normal';
@@ -2288,6 +2259,10 @@
             renderTakeHint();
             renderDirectorTask();
             document.querySelectorAll('[data-director-diagnostic]').forEach((el) => { el.hidden = !expert; });
+            if (workspaceChanged && $('extraSignals')) $('extraSignals').open = expert;
+            if (!expert && $('expertDetails')) $('expertDetails').open = false;
+            if (expert) setText('programHint', $('btnTake')?.dataset.block || '');
+            setText('directorModeHint', expert ? '' : '普通台：按准备、核对、上屏操作；与专家台共用同一现场。');
             toggle.setAttribute('aria-expanded', String(opened));
             guide.hidden = !opened;
             if (guidePrev && guideNext) {
@@ -2304,7 +2279,7 @@
         }
         mode.addEventListener('change', () => {
             store('kunyu_console_view_v1', mode.value === 'expert' ? 'expert' : 'normal');
-            render();
+            render(true);
         });
         toggle.addEventListener('click', () => {
             if (opened) return dismiss();
@@ -2328,7 +2303,11 @@
                 event.preventDefault(); dismiss();
             }
         });
-        render();
+        // Reading a disclosure with the keyboard is not a scene-cut shortcut.
+        $('expertDetails')?.addEventListener('keydown', event => {
+            if (event.key === 'Enter' && event.shiftKey) { event.preventDefault(); event.stopPropagation(); }
+        });
+        render(true);
     }
 
     function bind() {

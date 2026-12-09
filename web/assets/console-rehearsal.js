@@ -34,10 +34,10 @@
         return true;
     }
     function takeBlock(s) {
-        if (s.complete) return '已回到主持人画面。本场彩排完成。';
+        if (s.complete) return '本场已完成。';
         if (s.pending) return '已下发，等待模拟舞台回执。';
-        if (dirty(s)) return '草稿还没应用。重新打开素材，应用到预览后才能上屏。';
-        if (!s.preview) return '还没有待播画面。先从信号源准备一张卡。';
+        if (dirty(s)) return '草稿尚未应用。';
+        if (!s.preview) return '尚无待播画面。';
         return same(s.program, s.preview) ? '这幅画面已经在节目输出。' : '';
     }
     function request(s, action) {
@@ -64,29 +64,33 @@
         if (cut.action === 'take' && isGoal(s, s.program)) s.playedGoal = true;
         if (cut.action === 'rollback' && s.playedGoal && s.program.scene === 'avatar_live') s.complete = true;
     }
+    // Progress comes from material actually applied to preview/program, never clicks.
+    function step(s) {
+        if (s.complete) return 4;
+        if (s.program.scene !== 'avatar_live') return 3;
+        return !dirty(s) && isGoal(s, s.preview) ? 2 : 1;
+    }
     function direction(s) {
         const guest = s.lesson === 'guest';
-        if (s.complete) return guest ? '你用待播准备了名牌，用节目输出核对了结果，也把画面交还给了主持人。'
-            : (s.usedHint ? '茶歇卡已播出并回切。再练一次，可以试试不看提示。' : '你独立完成了待播、上屏和回切。');
-        if (s.pending) return '口令已下发，等模拟舞台确认。此时不要重复切换。';
-        if (isGoal(s, s.program)) return guest ? '名牌已经播出。介绍结束，请回到主持人画面。' : '茶歇结束，请把节目交还给主持人。';
-        if (s.program.scene !== 'avatar_live') return '播出的不是这场需要的画面。先恢复主持人，再准备目标素材。';
-        if (!dirty(s) && isGoal(s, s.preview)) return guest ? '上屏口令到了。核对待播预览中的「' + s.preview.title + '」，让观众看到这张名牌。'
-            : '收到口令：茶歇开始。';
-        if (guest && !dirty(s) && s.preview?.scene === 'lower_third') return '待播姓名是「' + s.preview.title + '」。这次登台的是林岚，先修正姓名；节目输出还没变。';
-        if (s.preview && !dirty(s)) return guest ? '待播不是嘉宾名牌，可以重新准备。主持人画面还没变。' : '核对待播：需要一张标题为「茶歇十分钟」的品牌待机卡。';
-        return guest ? '林岚准备上台。先备好一张嘉宾名牌，暂时别播。' : '请准备标题为「茶歇十分钟」的品牌待机卡，等口令播出，再回到主持人。';
+        if (s.complete) return guest ? '已回到主持人，嘉宾登台彩排完成。' : '已独立完成茶歇切换。';
+        if (s.pending) return '等待模拟回执，不要重复切换。';
+        if (isGoal(s, s.program)) return '点「回切」，回到主持人画面。';
+        if (s.program.scene !== 'avatar_live') return '画面不符。先回切，再更换待播素材。';
+        if (step(s) === 2) return guest ? '核对待播姓名「林岚」，确认上屏。' : '茶歇开始：核对待播卡，确认上屏。';
+        if (!dirty(s) && s.preview) return guest && s.preview.scene === 'lower_third'
+            ? '先修正姓名：把名牌改为「林岚」。'
+            : guest ? '请改用「嘉宾名牌」，填写林岚。' : '请把品牌待机标题改为「茶歇十分钟」。';
+        return guest ? '给林岚准备一张「嘉宾名牌」。' : '准备一张标题为「茶歇十分钟」的品牌待机卡。';
     }
     function hint(s) {
-        if (s.complete) return '在正式台上，拿到舞台回执后还要核对现场投影和外放。';
-        if (s.pending) return '节目输出只在收到模拟回执后更新。';
-        if (s.program.scene !== 'avatar_live') return '切换区的「回切」会恢复上一幅画面。';
-        if (!dirty(s) && isGoal(s, s.preview)) return '待播预览还没有播出。核对后用「确认上屏」，再看节目输出。';
-        return s.lesson === 'guest' ? '选「嘉宾名牌」，填写姓名，然后点「应用到预览」。节目输出仍应是主持人。'
-            : '选「品牌待机」，把标题改为「茶歇十分钟」，应用到预览。';
+        if (s.complete) return '正式播出时，还要核对现场投影和声音。';
+        if (s.pending) return '收到模拟回执前，节目画面不会改变。';
+        if (step(s) === 3) return '回切会恢复上一幅节目画面。';
+        if (step(s) === 2) return '待播只有编导可见。确认上屏后看节目画面。';
+        return s.lesson === 'guest' ? '填好姓名后点「应用到预览」。' : '修改品牌待机标题，再点「应用到预览」。';
     }
 
-    if (typeof module !== 'undefined' && module.exports) module.exports = {create, dirty, validation, apply, takeBlock, request, acknowledge, direction};
+    if (typeof module !== 'undefined' && module.exports) module.exports = {create, dirty, validation, apply, takeBlock, request, acknowledge, direction, step};
     if (typeof document === 'undefined') return;
 
     const $ = id => document.getElementById(id);
@@ -102,29 +106,37 @@
         overlay.hidden = !card || card.scene === 'avatar_live';
         write(overlay.querySelector('.s-scene-title'), card ? card.title || (card.scene === 'holding' ? '请稍候' : '') : '');
         write(overlay.querySelector('.s-scene-text'), card?.detail || '');
-        write($(id + 'Source'), card ? SOURCES[card.scene] : '尚未备播');
+        write($(id + 'Source'), card ? SOURCES[card.scene] : '');
         write($(id + 'Status'), status);
     }
     function paint() {
         const s = state, guest = s.lesson === 'guest';
-        write($('lessonNumber'), guest ? '彩排 01 / 02　·　跟着做' : '彩排 02 / 02　·　独立练习');
+        const current = step(s);
+        write($('lessonNumber'), guest ? '第 1 场 · 跟着练' : '第 2 场 · 自己试');
+        write($('lessonStep'), current === 4 ? '练习完成' : '第 ' + current + ' / 3 步 · ' + ['准备待播', '确认上屏', '回到主持人'][current - 1]);
+        $('skipTask').hidden = !guest || s.complete;
+        for (const el of [...buttons, $('take'), $('rollback')]) {
+            const target = current === 1 ? el.dataset.source === (guest ? 'lower_third' : 'holding') :
+                current === 2 ? el.id === 'take' : current === 3 && el.id === 'rollback';
+            el.classList.toggle('lesson-target', !!(target && !s.pending));
+        }
         write($('lessonTitle'), guest ? '嘉宾登台' : '会中茶歇');
         write($('lessonCue'), direction(s));
         $('nextLesson').hidden = !s.complete;
-        write($('nextLesson'), guest ? '换个任务，自己来 →' : '再练一次');
+        write($('nextLesson'), guest ? '换个任务：会中茶歇 →' : '再练本场');
         $('lessonHint').hidden = !showHint;
         $('hintToggle').setAttribute('aria-expanded', String(showHint));
-        write($('hintToggle'), showHint ? '收起提示' : '给我一个提示');
+        write($('hintToggle'), showHint ? '收起提示' : '提示');
         if (showHint) write($('lessonHint'), hint(s));
         for (const button of buttons) {
             button.disabled = s.complete || !!s.pending;
             button.setAttribute('aria-pressed', String(button.dataset.source === s.selected));
         }
         bus('pgm', s.program, s.pending ? '已下发 · 等待模拟回执' : s.received ? '模拟舞台已应用' : '初始画面 · 本机样例');
-        bus('pvw', s.preview, dirty(s) ? '另有草稿 · 尚未应用' : same(s.preview, s.program) ? '与节目输出相同' : s.preview ? '已应用到待播' : '从信号源开始准备');
+        bus('pvw', s.preview, dirty(s) ? '另有草稿 · 尚未应用' : same(s.preview, s.program) ? '与节目输出相同' : s.preview ? '已应用到待播' : '');
         const reason = takeBlock(s);
         $('take').setAttribute('aria-disabled', String(!!reason));
-        write($('cutReason'), reason || '待播已就绪 · ' + (s.preview.title || SOURCES[s.preview.scene]));
+        write($('cutReason'), s.pending || dirty(s) ? reason : '');
         $('rollback').setAttribute('aria-disabled', String(s.complete || !s.previous.length || !!s.pending));
         write($('backReason'), s.previous.length ? '回到' + SOURCES[s.previous[s.previous.length - 1].scene] : '没有上一画面');
     }
@@ -132,7 +144,7 @@
         const message = validation(state);
         $('mainField').setAttribute('aria-invalid', String(!!message));
         $('applyPreview').disabled = !!message;
-        write($('fieldHelp'), message || '应用后只更新待播，节目输出不会改变。');
+        write($('fieldHelp'), message || '只更新待播，不会上屏。');
     }
     function openEditor(scene) {
         if (!state || state.complete || state.pending) return;
@@ -200,6 +212,7 @@
         if (showHint) state.usedHint = true;
         paint();
     });
+    $('skipTask').addEventListener('click', () => start('break'));
     $('nextLesson').addEventListener('click', () => start('break'));
     $('exitLesson').addEventListener('click', leave);
     $('again').addEventListener('click', () => start('guest'));

@@ -65,3 +65,14 @@
 @media (prefers-reduced-motion: reduce) {
     .rehearsal *, .rehearsal *::before, .rehearsal *::after { animation: none !important; transition: none !important; }
 }
+
+/* One instruction beside its optional hint, one highlighted action on the desk. */
+.rehearsal .lesson-call { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: .2rem .65rem; }
+.rehearsal #lessonStep { grid-column: 1; color: var(--s-pvw); }
+.rehearsal #lessonCue { grid-column: 1; }
+.rehearsal #hintToggle { grid-column: 2; grid-row: 1 / span 2; }
+.rehearsal #lessonHint { grid-column: 1 / -1; font-size: .95rem; }
+.rehearsal #skipTask { margin-inline-start: auto; }
+.rehearsal .lesson-target { outline: 2px solid var(--s-pvw); outline-offset: 1px; }
+.rehearsal .lesson-target:focus-visible { outline: 3px double currentColor; outline-offset: 3px; }
+@media (forced-colors: active) { .rehearsal .lesson-target { outline-color: Highlight; } }

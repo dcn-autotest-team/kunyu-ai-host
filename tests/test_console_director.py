@@ -66,6 +66,12 @@ class DirectorJourney(unittest.IsolatedAsyncioTestCase):
         await page.locator("#directorGuideNext").click()
         self.assertIn("嘉宾名牌", await page.locator("#directorGuideText").inner_text())
         await page.locator("#directorMode").select_option("expert")
+        summary = page.locator("#expertDetails > summary")
+        self.assertTrue(await page.locator(".trace-strip").is_hidden())
+        await summary.focus()
+        await summary.press("Shift+Enter")
+        self.assertFalse(await page.locator("#expertDetails").evaluate("e => e.open"))
+        await summary.press("Enter")
         self.assertTrue(await page.locator(".trace-strip").is_visible())
         await page.locator("#directorMode").select_option("normal")
         self.assertFalse(await page.locator(".trace-strip").is_visible())
@@ -176,3 +182,30 @@ class DirectorJourney(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(await self.page.locator(sel).is_visible(), sel)
         self.assertTrue(await self.page.evaluate(
             "document.documentElement.scrollWidth <= window.innerWidth + 1"))
+
+    async def test_expert_first_view_and_mobile_safety_dock(self):
+        page = self.page
+        await page.locator("#directorMode").select_option("expert")
+        for width, height in [(1440, 900), (1024, 768), (390, 844), (320, 700)]:
+            await page.set_viewport_size({"width": width, "height": height})
+            await page.evaluate("window.scrollTo(0,0)")
+            for selector in ["#btnTake", "#btnPanic", "#btnFtb", "#btnRollback"]:
+                self.assertTrue(await page.locator(selector).evaluate("""e => {
+                    const r = e.getBoundingClientRect(), x = r.x+r.width/2, y = r.y+r.height/2;
+                    return x >= 0 && x < innerWidth && y >= 0 && y < innerHeight &&
+                          e.contains(document.elementFromPoint(x,y));
+                }"""), (width, selector))
+            if width <= 700:
+                await page.evaluate("window.scrollTo(0,document.body.scrollHeight)")
+                self.assertTrue(await page.locator("#btnPanic").evaluate("""e => {
+                    const r = e.getBoundingClientRect();
+                    return r.top > innerHeight - 130 && r.bottom <= innerHeight &&
+                        e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                }"""), width)
+                await page.evaluate("window.scrollTo(0,0)")
+            self.assertTrue(await page.locator("#eventLogPanel").is_hidden())
+            self.assertTrue(await page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"), width)
+        visible = await page.locator("body").inner_text()
+        for jargon in ["STANDBY", "ARMED", "NO SIGNAL", "ROLLBACK", "PGM", "PVW", "待编排环节"]:
+            self.assertNotIn(jargon, visible)
+        self.assertEqual(self.commands, ["lease_acquire"])

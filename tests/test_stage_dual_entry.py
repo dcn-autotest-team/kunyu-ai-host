@@ -290,6 +290,7 @@ class DualEntry(unittest.IsolatedAsyncioTestCase):
         previous = await stage.evaluate("viewerInstance")
         player = self.rtc._programs[sid]["player"]
         await desk.locator("#directorMode").select_option("expert")
+        await desk.get_by_text("工具与诊断", exact=True).click(timeout=5000)
         await desk.get_by_text("维护与录像", exact=True).click(timeout=5000)
         await desk.get_by_role("button", name="重连画面", exact=True).click(timeout=5000)
         await stage.wait_for_function("old => viewerInstance > old && drivingState === 'live'", arg=previous, timeout=16000)
