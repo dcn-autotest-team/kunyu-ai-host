@@ -47,38 +47,33 @@ function mount(prefs = {}, blocked = false) {
         resolve: async v => {pending(v); await new Promise(setImmediate);}};
 }
 
-test('first visit: five reading steps, ordinary diagnostics only; no show command; skip/reopen/restore', () => {
-    const a = mount(), { $, calls } = a;
+test('reference is opt-in, never steals focus or sends commands, and retains workspace mode', () => {
+    const a = mount(), {$, calls} = a;
     assert.equal($('directorMode').value, 'normal');
+    assert.ok($('directorGuide').hidden);
+    assert.ok(a.diagnostics.length && a.diagnostics.every(n => n.hidden));
+    assert.equal(a.active(), undefined);
+    $('directorGuideToggle').fire('click');
     assert.equal($('directorGuide').hidden, false);
-    assert.equal(a.diagnostics.length, 2);
-    assert.ok(a.diagnostics.every(n => n.hidden));
-    assert.equal(a.active(), undefined, 'first visit must not steal focus');
-    assert.ok($('directorGuidePrev').disabled);
     const key = {key:'Enter',shiftKey:true,preventDefault(){this.prevented=true},stopPropagation(){this.stopped=true}};
     $('directorDesk').fire('keydown', key);
     assert.ok(key.prevented && key.stopped);
-    for(let i=1;i<5;i++) $('directorGuideNext').fire('click');
-    assert.match($('directorGuideStep').textContent, /5 \/ 5/);
-    $('directorGuideNext').fire('click');
-    assert.equal($('directorGuide').hidden, true);
+    $('directorDesk').fire('keydown', {key:'Escape', preventDefault(){}});
+    assert.ok($('directorGuide').hidden);
     assert.equal(a.active(), $('directorGuideToggle'));
-    const b = mount(a.prefs); assert.ok(b.$('directorGuide').hidden);
-    b.$('directorGuideToggle').fire('click'); assert.match(b.$('directorGuideStep').textContent, /1 \/ 5/);
     $('directorMode').value='expert'; $('directorMode').fire('change');
     assert.ok(a.diagnostics.every(n => !n.hidden));
     assert.equal(mount(a.prefs).$('directorMode').value, 'expert');
-    assert.deepEqual(calls, []); assert.deepEqual(b.calls, []);
+    assert.deepEqual(calls, []);
 });
-test('no browser storage or corrupt preference: guide works, danger controls never inside diagnostics', () => {
+test('reference is usable without browser storage; emergency controls remain available', () => {
     const a = mount({kunyu_console_view_v1:'other'}, true);
     assert.equal(a.$('directorMode').value, 'normal');
-    a.$('directorGuideNext').fire('click'); a.$('directorGuidePrev').fire('click');
-    assert.equal(a.active(), a.$('directorGuideNext'));
+    a.$('directorGuideToggle').fire('click'); a.$('directorGuideClose').fire('click');
+    assert.equal(a.active(), a.$('directorGuideToggle'));
     a.$('directorMode').value='expert'; a.$('directorMode').fire('change');
     assert.deepEqual(a.calls, []);
     for (const name of ['btnTake','btnPanic','btnRecover','btnRollback','btnFtb','leaseStatus','programSync']) assert.ok(a.$(name));
-    assert.match(a.diagnostics[0].id,/trace-strip/); assert.match(a.diagnostics[1].id,/system-panel/);
 });
 test('editing B while preview A exists cannot TAKE A, including a direct activation', () => {
     const a=mount(); a.api.renderGraphic(); assert.equal(a.$('btnGraphicTake').disabled,false);

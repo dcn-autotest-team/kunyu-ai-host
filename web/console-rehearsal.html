@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+    <title>本机彩排 · 鲲语编导台</title>
+    <link rel="icon" href="assets/kutai-logo.png">
+    <link rel="stylesheet" href="assets/console.css?v=20261209-rehearsal-1">
+    <link rel="stylesheet" href="assets/console-rehearsal.css?v=1">
+    <script src="assets/console-rehearsal.js?v=1" defer></script>
+</head>
+<body class="console studio-demo rehearsal" data-concept="space" data-director-view="normal">
+<header class="lesson-bar">
+    <div class="lesson-wrap lesson-bar-inner">
+        <img class="lesson-logo" src="assets/kutai-logo-white.png" alt="神州鲲泰 KUTAI">
+        <strong>编导台 <span>/</span> 本机彩排</strong>
+        <span class="local-label">不连接现场</span>
+        <button type="button" class="btn quiet" id="exitLesson" hidden>退出彩排</button>
+    </div>
+</header>
+<noscript><p class="lesson-wrap">此彩排需要启用 JavaScript。关闭此页即可返回，不会连接或改变现场。</p></noscript>
+<main class="lesson-wrap lesson-desk" id="lessonDesk" hidden>
+    <section class="lesson-brief" aria-labelledby="lessonTitle">
+        <div class="lesson-intro"><span id="lessonNumber" class="lesson-kicker"></span><h1 id="lessonTitle" tabindex="-1"></h1></div>
+        <div class="lesson-call">
+            <span class="lesson-kicker">导播口令</span><p id="lessonCue" role="status" aria-live="polite" aria-atomic="true"></p>
+        </div>
+    </section>
+    <section class="lesson-sourcebar" aria-label="练习信号源">
+        <strong>信号源</strong>
+        <button type="button" class="source btn" data-source="holding" aria-haspopup="dialog"><span aria-hidden="true">▣</span> 品牌待机</button>
+        <button type="button" class="source btn" data-source="lower_third" aria-haspopup="dialog"><span aria-hidden="true">▤</span> 嘉宾名牌</button>
+        <button type="button" class="btn quiet" id="hintToggle" aria-controls="lessonHint" aria-expanded="false">给我一个提示</button>
+        <p id="lessonHint" class="lesson-hint" role="status" hidden></p>
+    </section>
+    <div class="monitor-grid lesson-monitors" aria-label="练习双屏">
+        <section class="monitor pgm-monitor" aria-labelledby="pgmLabel">
+            <header class="monitor-label"><span class="monitor-tally pgm">PGM</span><strong id="pgmLabel">节目输出</strong><span class="bus-who">模拟观众所见</span></header>
+            <div class="monitor-viewport" id="pgmCanvas">
+                <img class="monitor-img" src="assets/a36_action_ref.jpg" alt="演练用主持人定帧">
+                <div class="s-scene-card" hidden><img class="s-scene-brand" src="assets/kutai-logo-white.png" alt=""><strong class="s-scene-title"></strong><span class="s-scene-text"></span></div>
+                <span class="empty-preview" hidden>还没有待播画面</span>
+            </div>
+            <div class="bus-foot"><strong id="pgmSource"></strong><span id="pgmStatus"></span></div>
+        </section>
+        <section class="monitor pvw-monitor" aria-labelledby="pvwLabel">
+            <header class="monitor-label"><span class="monitor-tally pvw">PVW</span><strong id="pvwLabel">待播预览</strong><span class="bus-who">仅编导可见</span></header>
+            <div class="monitor-viewport" id="pvwCanvas">
+                <img class="monitor-img" src="assets/a36_action_ref.jpg" alt="演练用主持人定帧">
+                <div class="s-scene-card" hidden><img class="s-scene-brand" src="assets/kutai-logo-white.png" alt=""><strong class="s-scene-title"></strong><span class="s-scene-text"></span></div>
+                <span class="empty-preview" hidden>还没有待播画面</span>
+            </div>
+            <div class="bus-foot"><strong id="pvwSource"></strong><span id="pvwStatus"></span></div>
+        </section>
+    </div>
+    <section class="lesson-deck s-panel" aria-labelledby="cutTitle">
+        <div class="lesson-deck-copy"><h2 id="cutTitle">节目切换</h2><p id="cutReason"></p></div>
+        <div class="lesson-keys">
+            <button type="button" class="deck-key rollback" id="rollback" aria-describedby="backReason"><strong>回切</strong><small id="backReason">没有上一画面</small></button>
+            <button type="button" class="deck-key take" id="take" aria-describedby="cutReason"><strong>确认上屏</strong><small>切到模拟节目输出</small></button>
+            <button type="button" class="btn primary" id="nextLesson" hidden></button>
+        </div>
+    </section>
+    <footer class="lesson-footer">使用本地样例，不接管、不发声。正式播出还需核对舞台回执、现场投影和外放。</footer>
+</main>
+<dialog id="lessonEditor" class="lesson-editor" aria-labelledby="editorTitle">
+    <form id="editForm">
+        <header class="drawer-head"><div><span class="lesson-kicker">待播草稿 · 本机</span><h2 id="editorTitle">编辑待播文案</h2></div><button class="btn quiet" id="closeEditor" type="button">暂存并关闭</button></header>
+        <div class="lesson-fields">
+            <label class="field"><span id="mainLabel">嘉宾姓名</span><input id="mainField" maxlength="200" autocomplete="off" aria-describedby="fieldHelp"></label>
+            <label class="field"><span id="detailLabel">头衔</span><input id="detailField" maxlength="200" autocomplete="off"></label>
+            <p id="fieldHelp" class="detail"></p>
+        </div>
+        <footer><button type="submit" id="applyPreview" class="btn preview-button">应用到预览 →</button></footer>
+    </form>
+</dialog>
+<section class="lesson-wrap lesson-exit" id="ended" hidden aria-labelledby="exitTitle">
+    <span class="lesson-kicker">本机彩排</span><h1 id="exitTitle" tabindex="-1">已退出彩排</h1>
+    <p>练习内容已清空，没有操作正式节目或租约。回到原编导台后，请核对当前画面和控制权。</p>
+    <button type="button" id="again" class="btn">重新练习</button>
+</section>
+</body>
+</html>

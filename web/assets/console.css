@@ -2033,15 +2033,15 @@ body.console .director-guide-copy p { margin: .15rem 0 0; font-size: .85rem; lin
 /* Ordinary: a task-led show desk, not the expert rack with two panels missing.
    The source, monitors, TAKE and emergency keys retain their original DOM identities. */
 body.console .normal-heading, body.console .ordinary-word { display: none; }
-body.console .normal-heading, body.console .normal-task, body.console .practice-room {
+body.console .normal-heading, body.console .normal-task {
     overflow-wrap: anywhere; min-width: 0;
 }
 body.console .normal-heading, body.console .normal-task { padding: .8rem 1rem; }
 body.console .desk-eyebrow { font: 650 .73rem/1.5 var(--s-font); color: var(--s-red-ink); }
-body.console :is(.normal-heading, .normal-task, .practice-room) h2 {
+body.console :is(.normal-heading, .normal-task) h2 {
     font: 650 clamp(1rem, 1.5vw, 1.3rem)/1.4 var(--s-font); color: var(--s-text); margin: .15rem 0;
 }
-body.console :is(.normal-heading, .normal-task, .practice-room) p {
+body.console :is(.normal-heading, .normal-task) p {
     margin: .2rem 0; font: 400 .9rem/1.55 var(--s-font); color: var(--s-muted);
 }
 body.console .normal-task { grid-area: task; display: grid; gap: 1rem;
@@ -2080,142 +2080,27 @@ body.console[data-director-view="normal"] .review-heading p { white-space: pre-l
 body.console[data-director-view="normal"] .deck-copy { min-width: 0; max-width: 100%; }
 body.console[data-director-view="normal"] .deck-keys { flex: 1 1 100%; flex-wrap: wrap; }
 
-body.console .practice-room { margin-top: .7rem; padding: clamp(.75rem, 2vw, 1.2rem); border: 1px solid var(--s-line);
-    border-radius: var(--s-radius); background: var(--s-panel-solid); }
-body.console .practice-header, body.console .practice-choices { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; }
-body.console .practice-header { justify-content: space-between; }
-body.console .practice-buses { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .6rem; margin: .7rem 0; }
-body.console .practice-bus { padding: .7rem; display: grid; gap: .35rem; min-width: 0; border: 1px solid var(--s-line);
-    border-inline-start: 3px solid var(--s-pvw); border-radius: var(--s-radius); background: var(--s-log); }
-body.console .practice-bus span { color: var(--s-muted); font-size: .8rem; }
-body.console .practice-program { border-inline-start-color: var(--s-red); }
-body.console .practice-choices { margin-top: .65rem; }
-body.console :is(.practice-room, .normal-task, .director-tools) :is(button,select):focus-visible,
+body.console :is(.normal-task, .director-tools, .director-guide) :is(button,select,a,summary):focus-visible,
 body.console :is(#directorSources, #directorOutput, #normalReview):focus-visible { outline: 2px solid var(--s-pvw); outline-offset: 2px; }
 body.console :is(#directorSources, #directorOutput, #normalReview) { scroll-margin-block-start: 7rem; }
-/* Keep live readouts and emergency keys visible during practice, but do not leave
-   adjacent live actions looking like part of the simulated exercise. */
-body.console[data-practicing="true"] :is(#directorGuide, #directorGuideToggle, #normalTask, .source-rack, .pvw-monitor,
-    .review-heading, .deck-copy, .deck-flow, #btnTake, #btnRollback, #btnFtb, .cue-sheet, .command-line,
-    .signal-toggle, .log-panel, .trace-strip, .system-panel, .monitor-switch, #btnLeaseAcquire, #btnLeaseRelease,
-    #btnSettings, #btnProgramme, #btnPreflight) { display: none; }
-body.console[data-practicing="true"] .transition-deck::before { content: "真实现场 · 紧急控制（不属于练习）"; color: var(--s-red-ink); font-weight: 650; }
-body.console[data-practicing="true"] .monitor-bay .normal-heading { display: none; }
-body.console[data-practicing="true"] .studio-main { grid-template-columns: minmax(0, 1fr) minmax(14rem, 1fr);
-    grid-template-areas: "execute execute" "monitors signals"; }
-body.console[data-practicing="true"] :is(.studio-center,.studio-rail) { display: contents; }
-body.console[data-practicing="true"] .transition-deck { grid-area: execute; }
-body.console[data-practicing="true"] .monitor-bay { grid-area: monitors; }
-body.console[data-practicing="true"] .signal-panel { grid-area: signals; }
-body.console[data-practicing="true"] .monitor-grid { grid-template-columns: minmax(0,1fr); }
 @media (max-width: 980px) {
     body.console[data-director-view="normal"] .studio-main { grid-template-columns: minmax(0,1fr);
         grid-template-areas: "task" "sources" "monitors" "execute" "signals"; }
-    body.console[data-practicing="true"] .studio-main { grid-template-columns: minmax(0,1fr); grid-template-areas: "execute" "monitors" "signals"; }
 }
 @media (max-width: 600px) {
     body.console .normal-task, body.console[data-director-view="normal"] .monitor-grid { grid-template-columns: minmax(0,1fr); }
     body.console[data-director-view="normal"] .rack-list { grid-template-columns: repeat(2, minmax(0,1fr)); }
     body.console[data-director-view="normal"] .deck-key { flex: 1 1 6rem; }
     body.console[data-director-view="normal"] .deck-key.take { flex-basis: 100%; }
-    body.console .practice-buses { grid-template-columns: minmax(0,1fr); }
-    body.console .practice-choices .btn { flex: 1 1 9rem; }
 }
 
 body.console .normal-tools { grid-column: 1 / -1; padding-top: .35rem; border-top: 1px solid var(--s-line-soft); }
 body.console .normal-tools summary { width: fit-content; cursor: pointer; color: var(--s-muted); }
 body.console .normal-tools > div { display: flex; flex-wrap: wrap; gap: .45rem; }
-body.console[data-practicing="true"] .practice-boundary { color: var(--s-text); }
 
-/* Contextual rehearsal: this stacking context ends at the simulated desk. The
-   transparent hit layer never consumes clicks, including on incorrect answers. */
-body.console .practice-floor {
-    position: relative; isolation: isolate; display: grid;
-    grid-template-columns: minmax(11rem,.8fr) repeat(2,minmax(0,1fr));
-    grid-template-areas: "source preview check" "source take withdraw";
-    gap: .65rem; padding: .65rem; border: 1px solid var(--s-line);
-    border-radius: var(--s-radius); background: var(--s-log);
-}
-body.console .practice-floor::before {
-    content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: 1;
-    background: #0a0b0e; opacity: 0; pointer-events: none;
-}
-body.console .practice-floor[data-spotlight="true"]::before { opacity: .5; }
-body.console .practice-stop {
-    position: relative; min-width: 0; padding: .7rem .8rem; border: 1px solid var(--s-line);
-    background: var(--s-panel-solid); border-radius: var(--s-radius);
-}
-body.console .practice-stop h3 { margin: .1rem 0 .45rem; color: var(--s-text); font: 650 1rem/1.4 var(--s-font); }
-body.console .practice-sources { grid-area: source; }
-body.console .practice-preview { grid-area: preview; }
-body.console #practiceNameField { margin: .35rem 0 .5rem; }
-body.console #practiceName { width: 100%; min-width: 0; }
-body.console #practiceNameError { color: var(--s-red-ink); }
-body.console .tour-screen strong, body.console .tour-cue { overflow-wrap: anywhere; }
-body.console .practice-cut { grid-area: take; }
-body.console .practice-output { grid-area: check; }
-body.console .practice-return { grid-area: withdraw; }
-body.console .practice-floor[data-spotlight="true"] .practice-stop[data-current="true"] {
-    z-index: 2; outline: 2px solid var(--s-red-ink); outline-offset: -1px;
-    box-shadow: 0 0 0 3px var(--s-red-soft);
-}
-body.console .tour-label { color: var(--s-muted); font: 600 .71rem/1.45 var(--s-mono); }
-body.console .tour-actions, body.console .practice-nav { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
-body.console .tour-actions .btn { min-height: 42px; white-space: normal; line-height: 1.35; }
-body.console .tour-source { display: flex; align-items: center; gap: .4rem; text-align: left; }
-body.console .tour-initial { display: grid; place-items: center; width: 1.45rem; height: 1.45rem; font-family: var(--s-font);
-    border: 1px solid var(--s-key-border); border-radius: 3px; color: var(--s-text); }
-body.console .tour-screen { display: grid; place-items: center; padding: .7rem; min-height: 3.25rem;
-    background: var(--s-log); border: 1px solid var(--s-line); border-inline-start: 3px solid var(--s-pvw);
-    border-radius: var(--s-radius); margin: .3rem 0 .5rem; }
-body.console .practice-output .tour-screen { border-inline-start-color: var(--s-red); }
-body.console .practice-progress { list-style: none; counter-reset: practice-count; display: flex; flex-wrap: wrap;
-    gap: .4rem .85rem; margin: .6rem 0; padding: 0; color: var(--s-muted); }
-body.console .practice-progress li { counter-increment: practice-count; font: 550 .78rem/1.6 var(--s-font); }
-body.console .practice-progress li::before { content: counter(practice-count) "."; margin-inline-end: .18rem; }
-body.console .practice-progress [aria-current="step"] { color: var(--s-text); font-weight: 750; border-bottom: 2px solid var(--s-red); }
-body.console .practice-progress [data-done="true"]::before { content: "✓"; }
-body.console .practice-stop .practice-coach {
-    position: relative; margin: .7rem 0 .1rem; padding: .6rem .7rem; border: 1px solid var(--s-red-line);
-    border-inline-start: 3px solid var(--s-red); background: var(--s-red-soft); border-radius: var(--s-radius);
-}
-body.console .practice-stop .practice-coach::before {
-    content: ""; position: absolute; inset-block-start: -.35rem; inset-inline-start: .9rem;
-    width: .55rem; height: .55rem; background: var(--s-panel-solid);
-    border-inline-start: 1px solid var(--s-red-line); border-block-start: 1px solid var(--s-red-line); transform: rotate(45deg);
-}
-body.console .practice-room .practice-coach p { color: var(--s-text); line-height: 1.5; font-size: .88rem; }
-body.console .practice-nav { margin-top: .6rem; }
-body.console .practice-room .tour-readout { font-size: .8rem; margin-top: .5rem; }
-body.console #practiceReading:not(:empty) { margin-top: .5rem; }
-@media (max-width: 760px) {
-    body.console .practice-floor { grid-template-columns: repeat(2,minmax(0,1fr)); grid-template-areas: "source source" "preview check" "take withdraw"; }
-}
-@media (max-width: 520px) {
-    body.console .practice-floor { grid-template-columns: minmax(0,1fr); grid-template-areas: "source" "preview" "take" "check" "withdraw"; padding: .4rem; gap: .4rem; }
-    body.console .practice-progress { gap: .25rem .55rem; }
-    body.console .practice-stop { padding: .55rem .65rem; }
-}
-@media (forced-colors: active) {
-    body.console .practice-floor[data-spotlight="true"]::before { opacity: 0; }
-    body.console .practice-stop[data-current="true"], body.console .practice-stop .practice-coach { outline: 2px solid Highlight; }
-}
-@media (prefers-reduced-motion: reduce) {
-    body.console .practice-room *, body.console .practice-room *::before { animation: none !important; transition: none !important; scroll-behavior: auto; }
-}
-body.console .practice-room .tour-cue { font-size: .84rem; margin: .15rem 0 .45rem; color: var(--s-text); }
-
-/* Keep the evidence for a decision readable without lighting up the other keys. */
-body.console .practice-floor[data-spotlight="true"][data-step="take"] .practice-preview .tour-screen,
-body.console .practice-floor[data-spotlight="true"][data-step="withdraw"] .practice-output .tour-screen {
-    position: relative; z-index: 2; background: var(--s-panel-solid);
-}
-@media (max-width: 520px) {
-    body.console .practice-floor[data-spotlight="true"] .practice-stop[data-current="false"] {
-        display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; padding: .3rem .6rem;
-    }
-    body.console .practice-floor[data-spotlight="true"] .practice-stop[data-current="false"] :is(h3,.tour-actions) { display: none; }
-    body.console .practice-floor[data-spotlight="true"] .practice-stop[data-current="false"] :is(.tour-screen,.tour-cue,.tour-readout) {
-        margin: 0; min-height: 0; padding: .1rem .35rem; font-size: .8rem;
-    }
-}
+body.console .director-guide { align-items: start; }
+body.console .director-guide-topics { flex: 1 1 30rem; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap: .4rem 1rem; }
+body.console .director-guide-topics summary { cursor: pointer; padding: .4rem 0; font-weight: 600; }
+body.console .director-guide-topics p { margin: 0 0 .5rem; line-height: 1.6; color: var(--s-muted); }
+body.console #practiceStart { text-decoration: none; }
+body.console #practiceStart small { color: var(--s-muted); font-weight: 400; }

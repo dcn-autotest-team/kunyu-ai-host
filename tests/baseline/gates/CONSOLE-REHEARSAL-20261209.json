@@ -1,0 +1,1176 @@
+{
+  "schema": "kunyu.show_control_gate.v1",
+  "id": "CONSOLE-REHEARSAL-20261209",
+  "contract": "deploy/docs/SHOW-CONTROL-CONTRACT-20261206.md",
+  "started_at": "2026-12-09T10:01:19+00:00",
+  "finished_at": "2026-12-09T10:03:07+00:00",
+  "status": "PASS_WITH_SKIPS",
+  "fail_count": 0,
+  "skip_count": 3,
+  "pass_count": 26,
+  "checks": [
+    {
+      "name": "unit tests",
+      "status": "PASS",
+      "detail": "10 modules passed",
+      "metrics": {
+        "modules": [
+          {
+            "module": "tests.test_show_state",
+            "command": "/root/kunyu-app/venv/bin/python -m unittest tests.test_show_state",
+            "duration_s": 7.856,
+            "ran": 31,
+            "skipped": 0,
+            "rc": 0,
+            "output_tail": "Executing <Task pending name='Task-1' coro=<IsolatedAsyncioTestCase._asyncioLoopRunner() running at /usr/lib/python3.10/unittest/async_case.py:95> wait_for=<Future pending cb=[Task.task_wakeup()] created at /usr/lib/python3.10/asyncio/base_events.py:429> created at /usr/lib/python3.10/unittest/async_case.py:117> took 7.507 seconds\n...............................\n----------------------------------------------------------------------\nRan 31 tests in 7.662s\n\nOK",
+            "status": "PASS",
+            "reason": ""
+          },
+          {
+            "module": "tests.test_show_routes",
+            "command": "/root/kunyu-app/venv/bin/python -m unittest tests.test_show_routes",
+            "duration_s": 3.736,
+            "ran": 26,
+            "skipped": 0,
+            "rc": 0,
+            "output_tail": ".Executing <Task pending name='Task-13' coro=<RequestHandler._handle_request() running at /usr/local/lib/python3.10/dist-packages/aiohttp/web_protocol.py:577> wait_for=<Future pending cb=[_chain_future.<locals>._call_check_cancel() at /usr/lib/python3.10/asyncio/futures.py:385, Task.task_wakeup()] created at /usr/lib/python3.10/asyncio/base_events.py:429> cb=[Task.task_wakeup()] created at /usr/local/lib/python3.10/dist-packages/aiohttp/web_protocol.py:684> took 0.145 seconds\n.........................\n----------------------------------------------------------------------\nRan 26 tests in 3.499s\n\nOK",
+            "status": "PASS",
+            "reason": ""
+          },
+          {
+            "module": "tests.test_show_control_gate",
+            "command": "/root/kunyu-app/venv/bin/python -m unittest tests.test_show_control_gate",
+            "duration_s": 0.138,
+            "ran": 48,
+            "skipped": 0,
+            "rc": 0,
+            "output_tail": "................................................\n----------------------------------------------------------------------\nRan 48 tests in 0.005s\n\nOK",
+            "status": "PASS",
+            "reason": ""
+          },
+          {
+            "module": "tests.test_control_routes",
+            "command": "/root/kunyu-app/venv/bin/python -m unittest tests.test_control_routes",
+            "duration_s": 0.45,
+            "ran": 11,
+            "skipped": 0,
+            "rc": 0,
+            "output_tail": "...........\n----------------------------------------------------------------------\nRan 11 tests in 0.258s\n\nOK",
+            "status": "PASS",
+            "reason": ""
+          },
+          {
+            "module": "tests.test_console_programme",
+            "command": "/root/kunyu-app/venv/bin/python -m unittest tests.test_console_programme",
+            "duration_s": 2.268,
+            "ran": 2,
+            "skipped": 0,
+            "rc": 0,
+            "output_tail": "127.0.0.1 - - [09/Dec/2026 10:01:32] \"GET /console.html?actor=director HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:01:32] \"GET /assets/theme.js HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:01:32] \"GET /assets/theme.css HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:01:32] \"GET /assets/console.css?v=20261209-rehearsal-1 HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:01:32] \"GET /assets/kutai-logo-white.png HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:01:32] \"GET /assets/kutai-logo.png HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:01:32] \"GET /assets/js/stage-sidebar.js?v=20261208c HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:01:32] \"GET /vendor/markdown-it/15.0.3/markdown-it.umd.min.js HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:01:32] \"GET /assets/console-materials.js?v=20261209-materials-1 HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:01:32] \"GET /assets/console.js?v=20261209-rehearsal-1 HTTP/1.1\" 200 -\n.127.0.0.1 - - [09/Dec/2026 10:01:33] \"GET /console.html?actor=director HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:01:33] \"GET /assets/theme.css HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:01:33] \"GET /assets/theme.js HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:01:33] \"GET /assets/console.css?v=20261209-rehearsal-1 HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:01:33] \"GET /assets/kutai-logo-white.png HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:01:33] \"GET /assets/kutai-logo.png HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:01:33] \"GET /vendor/markdown-it/15.0.3/markdown-it.umd.min.js HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:01:33] \"GET /assets/js/stage-sidebar.js?v=20261208c HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:01:33] \"GET /assets/console.js?v=20261209-rehearsal-1 HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:01:33] \"GET /assets/console-materials.js?v=20261209-materials-1 HTTP/1.1\" 200 -\n.\n----------------------------------------------------------------------\nRan 2 tests in 2.123s\n\nOK",
+            "status": "PASS",
+            "reason": ""
+          },
+          {
+            "module": "tests.test_console_director",
+            "command": "/root/kunyu-app/venv/bin/python -m unittest tests.test_console_director",
+            "duration_s": 11.298,
+            "ran": 6,
+            "skipped": 0,
+            "rc": 0,
+            "output_tail": "✔ reference is opt-in, never steals focus or sends commands, and retains workspace mode (9.991733ms)\n✔ reference is usable without browser storage; emergency controls remain available (1.761859ms)\n✔ editing B while preview A exists cannot TAKE A, including a direct activation (1.989016ms)\n✔ slow preview reply never overwrites a newer edit; applying again enables the correct TAKE (7.013484ms)\n✔ offline cannot TAKE; failed clear keeps drawer open; delayed ACK is not presented as applied (2.546827ms)\n✔ graphic drawer and PGM tally require current stage receipt; distinguish offline, stale and obscured (2.159568ms)\nℹ tests 6\nℹ suites 0\nℹ pass 6\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 80.908779\n\n......\n----------------------------------------------------------------------\nRan 6 tests in 11.135s\n\nOK",
+            "status": "PASS",
+            "reason": ""
+          },
+          {
+            "module": "tests.test_console_practice",
+            "command": "/root/kunyu-app/venv/bin/python -m unittest tests.test_console_practice",
+            "duration_s": 12.89,
+            "ran": 4,
+            "skipped": 0,
+            "rc": 0,
+            "output_tail": "....\n----------------------------------------------------------------------\nRan 4 tests in 12.726s\n\nOK",
+            "status": "PASS",
+            "reason": ""
+          },
+          {
+            "module": "tests.test_console_spotlight",
+            "command": "/root/kunyu-app/venv/bin/python -m unittest tests.test_console_spotlight",
+            "duration_s": 9.048,
+            "ran": 5,
+            "skipped": 0,
+            "rc": 0,
+            "output_tail": ".....\n----------------------------------------------------------------------\nRan 5 tests in 8.888s\n\nOK",
+            "status": "PASS",
+            "reason": ""
+          },
+          {
+            "module": "tests.test_index_client_experience",
+            "command": "/root/kunyu-app/venv/bin/python -m unittest tests.test_index_client_experience",
+            "duration_s": 43.371,
+            "ran": 10,
+            "skipped": 0,
+            "rc": 0,
+            "output_tail": "27.0.0.1 - - [09/Dec/2026 10:02:43] \"POST /api/rtc/viewer-leave HTTP/1.1\" 501 -\n127.0.0.1 - - [09/Dec/2026 10:02:43] code 404, message File not found\n127.0.0.1 - - [09/Dec/2026 10:02:43] \"GET /api/show/state HTTP/1.1\" 404 -\n127.0.0.1 - - [09/Dec/2026 10:02:43] code 404, message File not found\n127.0.0.1 - - [09/Dec/2026 10:02:43] \"GET /api/control/ws?role=stage&page=index HTTP/1.1\" 404 -\n.127.0.0.1 - - [09/Dec/2026 10:02:44] \"GET /index.html HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:44] \"GET /assets/stage-sidebar.css?v=20261208c HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:44] \"GET /assets/kutai-logo.png HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:44] \"GET /assets/kutai-logo-white.png HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:44] \"GET /assets/theme.css HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:44] \"GET /assets/theme.js HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:44] \"GET /assets/js/caption-text.js?v=20261209-captions-2 HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:44] \"GET /vendor/markdown-it/15.0.3/markdown-it.umd.min.js HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:44] \"GET /assets/js/stage-sidebar.js?v=20261208c HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:44] code 404, message File not found\n127.0.0.1 - - [09/Dec/2026 10:02:44] \"GET /api/show/state HTTP/1.1\" 404 -\n127.0.0.1 - - [09/Dec/2026 10:02:44] \"GET /assets/js/stage-control.js?v=20261209-listen-1 HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:44] code 404, message File not found\n127.0.0.1 - - [09/Dec/2026 10:02:44] \"GET /api/control/ws?role=stage&page=index HTTP/1.1\" 404 -\n127.0.0.1 - - [09/Dec/2026 10:02:45] code 404, message File not found\n127.0.0.1 - - [09/Dec/2026 10:02:45] \"GET /api/programme HTTP/1.1\" 404 -\n127.0.0.1 - - [09/Dec/2026 10:02:45] code 404, message File not found\n127.0.0.1 - - [09/Dec/2026 10:02:45] \"GET /api/admin/sessions HTTP/1.1\" 404 -\n127.0.0.1 - - [09/Dec/2026 10:02:45] code 404, message File not found\n127.0.0.1 - - [09/Dec/2026 10:02:45] \"GET /api/control/ws?role=stage&page=index HTTP/1.1\" 404 -\n.127.0.0.1 - - [09/Dec/2026 10:02:46] \"GET /index.html HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:46] \"GET /assets/theme.css HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:46] \"GET /assets/stage-sidebar.css?v=20261208c HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:46] \"GET /assets/theme.js HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:46] \"GET /assets/kutai-logo.png HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:46] \"GET /assets/kutai-logo-white.png HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:46] \"GET /assets/js/caption-text.js?v=20261209-captions-2 HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:46] \"GET /vendor/markdown-it/15.0.3/markdown-it.umd.min.js HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:46] \"GET /assets/js/stage-sidebar.js?v=20261208c HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:46] code 404, message File not found\n127.0.0.1 - - [09/Dec/2026 10:02:46] \"GET /api/show/state HTTP/1.1\" 404 -\n127.0.0.1 - - [09/Dec/2026 10:02:46] \"GET /assets/js/stage-control.js?v=20261209-listen-1 HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:46] code 404, message File not found\n127.0.0.1 - - [09/Dec/2026 10:02:46] \"GET /api/control/ws?role=stage&page=index HTTP/1.1\" 404 -\n127.0.0.1 - - [09/Dec/2026 10:02:47] code 404, message File not found\n127.0.0.1 - - [09/Dec/2026 10:02:47] \"GET /api/programme HTTP/1.1\" 404 -\n127.0.0.1 - - [09/Dec/2026 10:02:47] code 404, message File not found\n127.0.0.1 - - [09/Dec/2026 10:02:47] \"GET /api/admin/sessions HTTP/1.1\" 404 -\n127.0.0.1 - - [09/Dec/2026 10:02:47] code 404, message File not found\n127.0.0.1 - - [09/Dec/2026 10:02:47] \"GET /api/control/ws?role=stage&page=index HTTP/1.1\" 404 -\n127.0.0.1 - - [09/Dec/2026 10:02:49] code 404, message File not found\n127.0.0.1 - - [09/Dec/2026 10:02:49] \"GET /api/control/ws?role=stage&page=index HTTP/1.1\" 404 -\n.\n----------------------------------------------------------------------\nRan 10 tests in 43.279s\n\nOK",
+            "status": "PASS",
+            "reason": ""
+          },
+          {
+            "module": "tests.test_host_webrtc_client",
+            "command": "/root/kunyu-app/venv/bin/python -m unittest tests.test_host_webrtc_client",
+            "duration_s": 4.425,
+            "ran": 3,
+            "skipped": 0,
+            "rc": 0,
+            "output_tail": "127.0.0.1 - - [09/Dec/2026 10:02:51] \"GET /host.html HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:51] \"GET /assets/minutes-doc.css HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:51] \"GET /assets/stage-sidebar.css?v=20261208c HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:51] \"GET /assets/theme.css HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:51] \"GET /assets/theme.js HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:51] \"GET /assets/kutai-logo.png HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:51] \"GET /assets/kutai-logo-white.png HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:51] \"GET /assets/js/caption-text.js?v=20261209-captions-2 HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:51] \"GET /vendor/markdown-it/15.0.3/markdown-it.umd.min.js HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:51] \"GET /assets/js/stage-sidebar.js?v=20261208c HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:51] \"GET /assets/minutes-doc.js HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:51] \"GET /assets/js/voiceprint.js?v=20261205 HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:51] \"GET /baseline/player.js HTTP/1.1\" 200 -\n.127.0.0.1 - - [09/Dec/2026 10:02:52] \"GET /host.html HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:52] \"GET /assets/stage-sidebar.css?v=20261208c HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:52] \"GET /assets/minutes-doc.css HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:52] \"GET /assets/theme.js HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:52] \"GET /assets/theme.css HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:52] \"GET /assets/kutai-logo.png HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:52] \"GET /assets/kutai-logo-white.png HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:52] \"GET /assets/js/caption-text.js?v=20261209-captions-2 HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:52] \"GET /vendor/markdown-it/15.0.3/markdown-it.umd.min.js HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:52] \"GET /assets/js/voiceprint.js?v=20261205 HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:52] \"GET /baseline/player.js HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:52] \"GET /assets/minutes-doc.js HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:52] \"GET /assets/js/stage-sidebar.js?v=20261208c HTTP/1.1\" 200 -\n.127.0.0.1 - - [09/Dec/2026 10:02:53] \"GET /host.html HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:53] \"GET /assets/theme.css HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:53] \"GET /assets/minutes-doc.css HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:53] \"GET /assets/kutai-logo.png HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:53] \"GET /assets/stage-sidebar.css?v=20261208c HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:53] \"GET /assets/theme.js HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:53] \"GET /assets/kutai-logo-white.png HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:53] \"GET /assets/js/caption-text.js?v=20261209-captions-2 HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:53] \"GET /vendor/markdown-it/15.0.3/markdown-it.umd.min.js HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:53] \"GET /assets/js/voiceprint.js?v=20261205 HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:53] \"GET /baseline/player.js HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:53] \"GET /assets/minutes-doc.js HTTP/1.1\" 200 -\n127.0.0.1 - - [09/Dec/2026 10:02:53] \"GET /assets/js/stage-sidebar.js?v=20261208c HTTP/1.1\" 200 -\n.\n----------------------------------------------------------------------\nRan 3 tests in 4.333s\n\nOK",
+            "status": "PASS",
+            "reason": ""
+          }
+        ],
+        "required": [
+          "tests.test_show_state",
+          "tests.test_show_routes",
+          "tests.test_show_control_gate",
+          "tests.test_control_routes",
+          "tests.test_console_programme",
+          "tests.test_console_director",
+          "tests.test_console_practice",
+          "tests.test_console_spotlight",
+          "tests.test_index_client_experience",
+          "tests.test_host_webrtc_client"
+        ],
+        "missing_modules": [],
+        "command": "/root/kunyu-app/venv/bin/python -m unittest tests.test_show_state /root/kunyu-app/venv/bin/python -m unittest tests.test_show_routes /root/kunyu-app/venv/bin/python -m unittest tests.test_show_control_gate /root/kunyu-app/venv/bin/python -m unittest tests.test_control_routes /root/kunyu-app/venv/bin/python -m unittest tests.test_console_programme /root/kunyu-app/venv/bin/python -m unittest tests.test_console_director /root/kunyu-app/venv/bin/python -m unittest tests.test_console_practice /root/kunyu-app/venv/bin/python -m unittest tests.test_console_spotlight /root/kunyu-app/venv/bin/python -m unittest tests.test_index_client_experience /root/kunyu-app/venv/bin/python -m unittest tests.test_host_webrtc_client"
+      }
+    },
+    {
+      "name": "show state 10k random invariants",
+      "status": "PASS",
+      "detail": "test_show_state passed and source contains 10,000 + random sequence coverage",
+      "metrics": {
+        "source": "/tmp/kunyu-console-rehearsal.2F6W8AN4/tests/test_show_state.py",
+        "has_10k_literal": true,
+        "has_random": true,
+        "module_status": "PASS",
+        "module_ran": 31
+      }
+    },
+    {
+      "name": "stage DOM contract (index.html)",
+      "status": "PASS",
+      "detail": "all 16 required DOM ids present",
+      "metrics": {
+        "required_ids": 16
+      }
+    },
+    {
+      "name": "console static contract",
+      "status": "PASS",
+      "detail": "programme selectors present; console uses /api/show/* and has no /offer or RTCPeerConnection",
+      "metrics": {
+        "show_wired": true,
+        "uses_offer": false,
+        "uses_rtcpeerconnection": false
+      }
+    },
+    {
+      "name": "isolated app /api/show/state",
+      "status": "PASS",
+      "detail": "state shape and Cache-Control: no-store verified",
+      "metrics": {
+        "revision": 0,
+        "program_scene": "avatar_live",
+        "cache_control": "no-store",
+        "port": 39561
+      }
+    },
+    {
+      "name": "contract endpoints preflight/audit",
+      "status": "PASS",
+      "detail": "preflight endpoint returned status=NO-GO with 7 checks (NO-GO is expected in the media-less isolated app); audit returned 0 items",
+      "metrics": {
+        "preflight_status": "NO-GO",
+        "preflight_checks": 7,
+        "audit_items": 0
+      }
+    },
+    {
+      "name": "browser stage registration",
+      "status": "PASS",
+      "detail": "stage online after 0.001s (show-agent loaded by page)",
+      "metrics": {
+        "loaded_by": "page",
+        "waited_s": 0.001,
+        "state": {
+          "revision": 0,
+          "program_scene": "avatar_live",
+          "stage_online": true,
+          "stage_page": "index.html",
+          "last_seen_age_sec": 1.0
+        }
+      }
+    },
+    {
+      "name": "browser console stage online",
+      "status": "PASS",
+      "detail": "console shows stage online",
+      "metrics": {
+        "console_wired": true
+      }
+    },
+    {
+      "name": "browser program preview/take DOM",
+      "status": "PASS",
+      "detail": "preview_set + take applied qa_card on stage DOM",
+      "metrics": {
+        "steps": [
+          {
+            "step": "preview_set",
+            "revision": 1
+          },
+          {
+            "step": "take",
+            "revision": 2
+          },
+          {
+            "step": "rollback",
+            "revision": 3
+          },
+          {
+            "step": "panic",
+            "revision": 4
+          },
+          {
+            "step": "recover",
+            "revision": 5
+          }
+        ],
+        "snapshot": {
+          "guestStandby": false,
+          "showBlackout": false,
+          "showQaCard": true,
+          "showLowerThird": false,
+          "guestStandbyTitle": "请稍候",
+          "guestStandbyText": "大会即将开始，感谢您的等待",
+          "showQaQuestion": "Gate 预览问题",
+          "showQaAsker": "Gate 验收"
+        }
+      }
+    },
+    {
+      "name": "browser rollback",
+      "status": "PASS",
+      "detail": "rollback -> avatar_live, stage DOM matched",
+      "metrics": {
+        "steps": [
+          {
+            "step": "preview_set",
+            "revision": 1
+          },
+          {
+            "step": "take",
+            "revision": 2
+          },
+          {
+            "step": "rollback",
+            "revision": 3
+          },
+          {
+            "step": "panic",
+            "revision": 4
+          },
+          {
+            "step": "recover",
+            "revision": 5
+          }
+        ],
+        "snapshot": {
+          "guestStandby": false,
+          "showBlackout": false,
+          "showQaCard": false,
+          "showLowerThird": false,
+          "guestStandbyTitle": "请稍候",
+          "guestStandbyText": "大会即将开始，感谢您的等待",
+          "showQaQuestion": "Gate 预览问题",
+          "showQaAsker": "Gate 验收"
+        }
+      }
+    },
+    {
+      "name": "browser panic/recover",
+      "status": "PASS",
+      "detail": "panic -> holding/muted/captions off, recover -> avatar_live/unmuted/captions on; stage DOM matched",
+      "metrics": {
+        "steps": [
+          {
+            "step": "preview_set",
+            "revision": 1
+          },
+          {
+            "step": "take",
+            "revision": 2
+          },
+          {
+            "step": "rollback",
+            "revision": 3
+          },
+          {
+            "step": "panic",
+            "revision": 4
+          },
+          {
+            "step": "recover",
+            "revision": 5
+          }
+        ],
+        "panic_snapshot": {
+          "guestStandby": true,
+          "showBlackout": false,
+          "showQaCard": false,
+          "showLowerThird": false,
+          "guestStandbyTitle": "安全提示",
+          "guestStandbyText": "节目暂时中断，请稍候",
+          "showQaQuestion": "Gate 预览问题",
+          "showQaAsker": "Gate 验收"
+        },
+        "recover_snapshot": {
+          "guestStandby": false,
+          "showBlackout": false,
+          "showQaCard": false,
+          "showLowerThird": false,
+          "guestStandbyTitle": "安全提示",
+          "guestStandbyText": "节目暂时中断，请稍候",
+          "showQaQuestion": "Gate 预览问题",
+          "showQaAsker": "Gate 验收"
+        }
+      }
+    },
+    {
+      "name": "browser command ack/effect latency",
+      "status": "PASS",
+      "detail": "ack p95=2.109ms (<= 250); effect p95=0.0ms (<= 1000)",
+      "metrics": {
+        "method": "browser",
+        "commands": 100,
+        "ack_samples": 100,
+        "effect_samples": 100,
+        "acked_count": 100,
+        "failures": [],
+        "latency": {
+          "ack": {
+            "count": 100,
+            "p50": 1.8,
+            "p95": 2.109,
+            "min": 1.759,
+            "max": 5.821
+          },
+          "effect": {
+            "count": 100,
+            "p50": 0.0,
+            "p95": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          }
+        },
+        "ack_ms": [
+          1.87,
+          1.807,
+          1.913,
+          1.844,
+          1.857,
+          1.795,
+          1.887,
+          1.859,
+          1.796,
+          1.76,
+          1.77,
+          1.773,
+          1.761,
+          1.775,
+          1.776,
+          1.781,
+          2.71,
+          1.815,
+          1.785,
+          3.677,
+          1.809,
+          1.789,
+          1.766,
+          1.778,
+          1.766,
+          1.89,
+          1.773,
+          1.788,
+          1.768,
+          1.784,
+          1.776,
+          1.777,
+          1.845,
+          1.776,
+          5.821,
+          2.109,
+          1.802,
+          1.759,
+          1.821,
+          1.795,
+          1.793,
+          1.786,
+          1.81,
+          1.782,
+          1.932,
+          1.79,
+          1.79,
+          1.782,
+          1.771,
+          1.786,
+          1.766,
+          1.791,
+          1.8,
+          1.775,
+          1.864,
+          1.801,
+          1.783,
+          1.77,
+          1.778,
+          1.79,
+          1.79,
+          1.788,
+          1.846,
+          1.89,
+          1.786,
+          1.796,
+          1.776,
+          1.77,
+          1.793,
+          1.813,
+          1.786,
+          5.642,
+          2.203,
+          1.876,
+          1.801,
+          1.774,
+          1.787,
+          1.777,
+          1.812,
+          1.964,
+          1.998,
+          1.887,
+          1.989,
+          1.877,
+          1.912,
+          1.859,
+          1.859,
+          1.895,
+          1.864,
+          1.846,
+          1.859,
+          1.852,
+          1.918,
+          1.985,
+          1.889,
+          1.839,
+          1.83,
+          1.841,
+          1.84,
+          1.835
+        ],
+        "effect_ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "final_revision": 105,
+        "ack_limit_ms": 250.0,
+        "effect_limit_ms": 1000.0
+      }
+    },
+    {
+      "name": "browser stage close -> offline",
+      "status": "PASS",
+      "detail": "stage went offline 0.001s after the page closed",
+      "metrics": {
+        "waited_s": 0.001,
+        "last_state": {
+          "revision": 105,
+          "program_scene": "avatar_live",
+          "stage_online": false,
+          "stage_page": "index.html",
+          "last_seen_age_sec": 0.01
+        },
+        "console_online_after_close": false
+      }
+    },
+    {
+      "name": "console frame image update",
+      "status": "PASS",
+      "detail": "console image updated after fake stage 5fps frames",
+      "metrics": {
+        "before": [
+          {
+            "idx": 0,
+            "id": "",
+            "src": "http://127.0.0.1:39561/assets/kutai-logo-white.png",
+            "naturalWidth": 2221,
+            "naturalHeight": 223,
+            "visible": true
+          },
+          {
+            "idx": 1,
+            "id": "",
+            "src": "http://127.0.0.1:39561/assets/kutai-logo.png",
+            "naturalWidth": 1194,
+            "naturalHeight": 435,
+            "visible": false
+          },
+          {
+            "idx": 2,
+            "id": "stageFrame",
+            "src": "",
+            "naturalWidth": 0,
+            "naturalHeight": 0,
+            "visible": false
+          },
+          {
+            "idx": 3,
+            "id": "",
+            "src": "http://127.0.0.1:39561/assets/kutai-logo-white.png",
+            "naturalWidth": 2221,
+            "naturalHeight": 223,
+            "visible": false
+          },
+          {
+            "idx": 4,
+            "id": "previewFrame",
+            "src": "",
+            "naturalWidth": 0,
+            "naturalHeight": 0,
+            "visible": false
+          },
+          {
+            "idx": 5,
+            "id": "",
+            "src": "http://127.0.0.1:39561/assets/kutai-logo-white.png",
+            "naturalWidth": 2221,
+            "naturalHeight": 223,
+            "visible": false
+          }
+        ],
+        "after": [
+          {
+            "idx": 0,
+            "id": "",
+            "src": "http://127.0.0.1:39561/assets/kutai-logo-white.png",
+            "naturalWidth": 2221,
+            "naturalHeight": 223,
+            "visible": true
+          },
+          {
+            "idx": 1,
+            "id": "",
+            "src": "http://127.0.0.1:39561/assets/kutai-logo.png",
+            "naturalWidth": 1194,
+            "naturalHeight": 435,
+            "visible": false
+          },
+          {
+            "idx": 2,
+            "id": "stageFrame",
+            "src": "blob:http://127.0.0.1:39561/3f3ab1da-6000-46f7-97ba-88820a9ac851",
+            "naturalWidth": 32,
+            "naturalHeight": 18,
+            "visible": true
+          },
+          {
+            "idx": 3,
+            "id": "",
+            "src": "http://127.0.0.1:39561/assets/kutai-logo-white.png",
+            "naturalWidth": 2221,
+            "naturalHeight": 223,
+            "visible": false
+          },
+          {
+            "idx": 4,
+            "id": "previewFrame",
+            "src": "",
+            "naturalWidth": 0,
+            "naturalHeight": 0,
+            "visible": false
+          },
+          {
+            "idx": 5,
+            "id": "",
+            "src": "http://127.0.0.1:39561/assets/kutai-logo-white.png",
+            "naturalWidth": 2221,
+            "naturalHeight": 223,
+            "visible": false
+          }
+        ],
+        "fake_stage": {
+          "sent": 5
+        },
+        "changed": true
+      }
+    },
+    {
+      "name": "browser page errors",
+      "status": "PASS",
+      "detail": "no pageerror on stage/console pages",
+      "metrics": {
+        "opened": [
+          "console.html",
+          "index.html"
+        ]
+      }
+    },
+    {
+      "name": "fault: duplicate command_id",
+      "status": "PASS",
+      "detail": "second request with same command_id returned duplicate=true and did not re-execute",
+      "metrics": {
+        "duplicate": true,
+        "revision": 1,
+        "first_ack": {
+          "stage_online": true,
+          "delivered": true,
+          "acked": true,
+          "effect_ms": 0,
+          "error": null
+        }
+      }
+    },
+    {
+      "name": "fault: stale expected_revision",
+      "status": "PASS",
+      "detail": "stale expected_revision=0 returned 409 conflict with current state revision 1",
+      "metrics": {
+        "status": 409,
+        "current_revision": 1
+      }
+    },
+    {
+      "name": "fault: second actor lease",
+      "status": "PASS",
+      "detail": "second actor cannot acquire a held lease and gets 403 lease_required without a lease",
+      "metrics": {
+        "acquire_status": 409,
+        "acquire_body": "{'code': 'lease_held', 'message': '租约已被 gate-fault 持有', 'data': {'revision': 1, 'state': {'revision': 1, 'updated_at': 1796810584541, 'mode': 'live', 'program': {'scene': 'avatar_live', 'data': {}, 'since': 1796810584438, 'prev': []}, 'preview': {'scene': 'qa_card', 'data': {'question': 'dup?', 'asker': 'gate'}}, 'captions': {'visible': True, 'mode': 'all', 'recent': []}, 'audio': {'muted': False}",
+        "command_status": 403
+      }
+    },
+    {
+      "name": "fault: stage WS drop + reconnect full state",
+      "status": "PASS",
+      "detail": "stage WS drop -> offline; reconnect -> full state sync (hello + API agree)",
+      "metrics": {
+        "offline_after_s": 0.001,
+        "online_after_s": 0.001,
+        "revision": 1,
+        "program_scene": "avatar_live",
+        "hello_had_state": true
+      }
+    },
+    {
+      "name": "fault: stage offline degraded accept",
+      "status": "PASS",
+      "detail": "program_set with stage offline is accepted, degraded=true, stage_online=false, revision advanced",
+      "metrics": {
+        "revision": 2,
+        "ack": {
+          "stage_online": false,
+          "delivered": false,
+          "acked": false,
+          "effect_ms": null,
+          "error": null
+        }
+      }
+    },
+    {
+      "name": "fault: standby then stage close safe",
+      "status": "PASS",
+      "detail": "holding/standby program survives stage close; revision stable; no panic side effect",
+      "metrics": {
+        "revision": 4,
+        "waited_s": 0.001,
+        "program_scene": "holding",
+        "stage_online": false
+      }
+    },
+    {
+      "name": "fault: app restart restores state, clears lease",
+      "status": "PASS",
+      "detail": "state restored across restart (revision=4, program=holding); lease cleared; stage reconnected",
+      "metrics": {
+        "state_path": "/tmp/show-control-gate-8pbnn71b/show_state_b.json",
+        "revision": 4,
+        "program_scene": "holding",
+        "lease_after_restart": null,
+        "stage_reconnected_s": 0.001
+      }
+    },
+    {
+      "name": "fault: token enforced",
+      "status": "PASS",
+      "detail": "POST without token rejected; POST with token accepted; stage WS without token rejected",
+      "metrics": {
+        "http_without_token": 401,
+        "http_with_token": 200,
+        "ws_without_token": {
+          "type": "error",
+          "message": "invalid control token"
+        }
+      }
+    },
+    {
+      "name": "preview: fake stage 5fps frames -> /api/show/frame",
+      "status": "PASS",
+      "detail": "fake stage sent 5 frames at 5fps; GET /api/show/frame returned JPEG with frame headers",
+      "metrics": {
+        "bytes": 644,
+        "content_type": "image/jpeg",
+        "x_frame_width": "32",
+        "x_frame_height": "18",
+        "x_frame_ts": "1796810586086",
+        "state_frame": {
+          "available": true,
+          "ts": 1796810586086,
+          "age_sec": 0.4,
+          "width": 32,
+          "height": 18
+        }
+      }
+    },
+    {
+      "name": "audio: fake PCM -> monitor WS",
+      "status": "PASS",
+      "detail": "fake stage PCM was relayed to the monitor WebSocket",
+      "metrics": {
+        "messages": [
+          {
+            "json_type": "audio",
+            "bytes": 925
+          }
+        ]
+      }
+    },
+    {
+      "name": "control-plane command ack/effect latency",
+      "status": "PASS",
+      "detail": "ack p95=2.358ms (<= 250); effect p95=0.0ms (<= 1000)",
+      "metrics": {
+        "method": "fake-stage",
+        "commands": 100,
+        "ack_samples": 100,
+        "effect_samples": 100,
+        "acked_count": 100,
+        "failures": [],
+        "latency": {
+          "ack": {
+            "count": 100,
+            "p50": 1.829,
+            "p95": 2.358,
+            "min": 1.788,
+            "max": 5.751
+          },
+          "effect": {
+            "count": 100,
+            "p50": 0.0,
+            "p95": 0.0,
+            "min": 0.0,
+            "max": 0.0
+          }
+        },
+        "ack_ms": [
+          2.394,
+          2.075,
+          1.927,
+          1.916,
+          1.921,
+          1.954,
+          1.919,
+          2.054,
+          1.939,
+          1.925,
+          1.913,
+          1.929,
+          2.005,
+          1.953,
+          1.905,
+          1.898,
+          1.902,
+          2.015,
+          1.917,
+          1.938,
+          5.73,
+          2.167,
+          1.84,
+          1.828,
+          1.808,
+          1.825,
+          1.812,
+          4.211,
+          1.851,
+          1.842,
+          1.824,
+          1.825,
+          1.852,
+          1.823,
+          1.846,
+          1.823,
+          1.927,
+          1.829,
+          1.809,
+          1.811,
+          1.793,
+          1.83,
+          1.864,
+          1.861,
+          1.839,
+          1.835,
+          1.903,
+          1.821,
+          1.817,
+          1.855,
+          1.803,
+          1.817,
+          1.796,
+          1.822,
+          1.816,
+          1.914,
+          1.827,
+          5.751,
+          2.048,
+          1.866,
+          1.812,
+          1.821,
+          1.818,
+          1.876,
+          1.883,
+          1.92,
+          1.812,
+          1.817,
+          1.819,
+          1.81,
+          1.867,
+          1.805,
+          1.817,
+          1.816,
+          1.911,
+          1.811,
+          1.821,
+          1.81,
+          1.806,
+          1.811,
+          1.846,
+          1.802,
+          1.803,
+          1.806,
+          1.91,
+          1.82,
+          1.808,
+          1.83,
+          1.811,
+          1.815,
+          1.807,
+          1.809,
+          1.797,
+          1.821,
+          5.453,
+          2.358,
+          1.805,
+          1.797,
+          1.788,
+          1.8
+        ],
+        "effect_ms": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "final_revision": 104,
+        "ack_limit_ms": 250.0,
+        "effect_limit_ms": 1000.0,
+        "note": "fake stage acks immediately; effect_ms is the stage-reported apply time, not browser rendering"
+      }
+    },
+    {
+      "name": "real media A/V (camera/mic/system audio)",
+      "status": "SKIP",
+      "detail": "unmeasurable here: headless Chromium has no camera/mic/system-audio device and the isolated app starts no WebRTC/render pipeline; real devices were not exercised",
+      "metrics": {}
+    },
+    {
+      "name": "real 90-minute rehearsal",
+      "status": "SKIP",
+      "detail": "not run: the gate budget is <5 minutes and no real 90-minute meeting was executed; this must be done in the operator rehearsal",
+      "metrics": {}
+    },
+    {
+      "name": "TTS/render hardware latency",
+      "status": "SKIP",
+      "detail": "not run: the isolated show server mounts no TTS/render/ASR pipeline and no NPU/GPU service was touched; measured hardware latency is out of scope for this control-plane gate",
+      "metrics": {}
+    }
+  ],
+  "environment": {
+    "python": "/root/kunyu-app/venv/bin/python",
+    "sys_python": "/root/kunyu-app/venv/bin/python",
+    "port_policy": "isolated localhost high ports; never 8010/8021-8027",
+    "playwright_available": true,
+    "show_routes_present": true,
+    "show_state_present": true,
+    "show_agent_present": true,
+    "console_present": true,
+    "index_present": true,
+    "source_sha256": {
+      "server/show_state.py": "1796acc81f76b1d5129e87a243bcadb0f00fc825b3ccd2afaa134f4e938a9a83",
+      "server/show_routes.py": "6740c918378d3d714ebcb14dd9dce97af3ff6fc2584c46eefe5b641946548dd4",
+      "web/assets/js/show-agent.js": "752dcb37069c12c3afd822c604854439cdfa8bd05f1acbf8447780e8db21a352",
+      "web/console.html": "59806e15da22905565514c1db21657c5eeaa07cae87615b28770739992b82087",
+      "web/assets/console.js": "95e6a953850a9fa1cff361d13186b20facdf87c40d44f51f173357c3fa77d79e",
+      "web/assets/console.css": "b138905b29a7172e014a1a2728855ddde38e3a6a7c28910896c0d242292321e3",
+      "web/index.html": "7fac87107ca29fbae42da8fa902ace9526489b8262e5fc74acb23a56c6affb7b",
+      "tests/test_show_state.py": "24636950bb35232eab2472a48027032103d767357a8e288549eb069b5e39eb28",
+      "tests/test_show_routes.py": "8ce13799dd640673a5e19df9b8162e3dd0f25c5ceed113cc8e4911102171aa36",
+      "tests/tools/show_control_gate.py": "54d2c9c68fa699d4743d4c6c3a4e35b35064e400edcd3700d6cb8ff76ae68414",
+      "tests/test_show_control_gate.py": "3aeab00eb86cca990a8a30d8b8f2fe1fc040dd6f1e7f5b9add50960f7c6ea99a"
+    },
+    "python_version": "Python 3.10.12"
+  },
+  "artifacts": {
+    "workdir": "/tmp/show-control-gate-8pbnn71b",
+    "server_a": {
+      "port": 39561,
+      "state_path": "/tmp/show-control-gate-8pbnn71b/show_state_a.json",
+      "log": "/tmp/show-control-gate-8pbnn71b/server_a.log",
+      "start": {
+        "ok": true,
+        "kind": "ready",
+        "port": 39561,
+        "log_tail": ""
+      }
+    },
+    "state_a": {
+      "revision": 0,
+      "program_scene": "avatar_live",
+      "stage_online": false,
+      "stage_page": null,
+      "last_seen_age_sec": null
+    },
+    "preflight_a": {
+      "status": 200,
+      "body": "{'code': 0, 'data': {'status': 'NO-GO', 'checks': [{'id': 'stage', 'label': '舞台页在线', 'ok': False, 'critical': True, 'detail': '舞台页未连接控制面'}, {'id': 'avatar', 'label': '数字人画面', 'ok': False, 'critical': True, 'detail': '媒体连接 idle'}, {'id': 'frame', 'label': '舞台缩略图', 'ok': False, 'critical': False, 'detail': '尚未收到舞台缩略图'}, {'id': 'lease', 'label': '编导租约', 'ok': False, 'critical': False, 'detail': '当前无人持有租约'}, {'id': 'audio', 'label': '现场声音', 'ok': True, 'critical': False, 'detail': '声音输出正常'}, {'id': 'captions', 'label': '字幕显示', 'ok': True, 'critical': False, 'detail': '字幕可见'}, {'id': 'meeting', 'label': '会议状态', 'ok': False, 'critical': False, 'detail': '会议未启动'}]}}"
+    },
+    "audit_a": {
+      "status": 200,
+      "body": "{'code': 0, 'data': {'items': []}}"
+    },
+    "server_b": {
+      "port": 39562,
+      "state_path": "/tmp/show-control-gate-8pbnn71b/show_state_b.json",
+      "log": "/tmp/show-control-gate-8pbnn71b/server_b.log",
+      "start": {
+        "ok": true,
+        "kind": "ready",
+        "port": 39562,
+        "log_tail": ""
+      },
+      "token": "show-control-gate-token"
+    },
+    "workdir_removed": true,
+    "json": "/tmp/kunyu-console-rehearsal.2F6W8AN4/tests/baseline/gates/CONSOLE-REHEARSAL-20261209.json",
+    "gate_md": "/tmp/kunyu-console-rehearsal.2F6W8AN4/tests/baseline/gates/CONSOLE-REHEARSAL-20261209.GATE.md"
+  }
+}

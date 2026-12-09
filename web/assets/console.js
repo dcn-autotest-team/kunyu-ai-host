@@ -2095,175 +2095,6 @@
         if ($('btnPanic')) $('btnPanic').classList.remove('is-holding');
     }
 
-    // A view preference and a local exercise, never an alternate playout state.
-    // The exercise is deliberately closed over its own model: it has no transport,
-    // lease, command helper, event forwarding or dependency on the live ShowState.
-    let practiceOpen = false;
-    // Confine the hole/contrast layer to the rehearsal floor. Never overlay the real PGM,
-    // lease or emergency controls. The callout is in the actionable region's document
-    // flow, not an absolute tooltip over a button; it follows zoom, reflow and scrolling.
-    function bindPracticeCoach() {
-        const floor = $('practiceFloor'), tip = $('practiceCoach'), home = $('practiceReading');
-        // Older cached markup still has the independent exercise without contextual tips.
-        if (!floor?.querySelector || !tip || !home) return null;
-        const stops = Array.from(floor.querySelectorAll('[data-spot-stop]'));
-        const marks = Array.from($('practiceProgress').querySelectorAll('li'));
-        const toggle = $('practiceCoachToggle');
-        let enabled = true, current = null, frame = 0;
-        const frameLater = (action) => {
-            cancelAnimationFrame(frame); frame = requestAnimationFrame(action);
-        };
-        function reveal() {
-            // Only reposition after a requested step or viewport resize, never on user
-            // scroll; don't pull focus back from a real emergency key or exit control.
-            const el = document.activeElement;
-            if (!practiceOpen || !enabled || !current?.contains(el)) return;
-            const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
-            const top = Math.max(8, ($('controlBar')?.getBoundingClientRect().bottom || 0) + 8);
-            const height = document.documentElement.clientHeight;
-            const toast = $('toast');
-            const bottom = toast?.classList.contains('show') ? Math.min(height - 12, toast.getBoundingClientRect().top - 8) : height - 12;
-            const first = Math.min(r.top, t.top), last = Math.max(r.bottom, t.bottom);
-            // Native instant scroll is reduced-motion safe. Large text/short viewport:
-            // prefer the action; the tip stays immediately after it in reading order.
-            let delta = 0;
-            if (first < top) delta = first - top;
-            else if (last > bottom) delta = Math.min(last - bottom, first - top);
-            if (delta) window.scrollBy({top: delta, behavior: 'instant'});
-        }
-        function render(phase, buttons, selected) {
-            if (frame) cancelAnimationFrame(frame);
-            const stop = stops[phase], active = practiceOpen && !!stop;
-            current = active ? stop : null;
-            floor.dataset.spotlight = String(active && enabled);
-            floor.dataset.step = current?.dataset.spotStop || '';
-            const anchor = active && enabled ? stop.querySelector('.tour-actions') : null;
-            if (anchor) {
-                if (anchor.nextElementSibling !== tip) anchor.after(tip);
-            } else if (tip.parentElement !== home) home.append(tip);
-            stops.forEach((s, i) => {
-                s.dataset.current = String(active && i === phase);
-                s.querySelectorAll('button').forEach(b => {
-                    if (active && buttons.includes(b.id)) b.setAttribute('aria-describedby','practiceStep practiceHint');
-                    else b.removeAttribute('aria-describedby');
-                });
-            });
-            marks.forEach((m,i) => {
-                m.dataset.done = String(practiceOpen && i < phase);
-                if (active && i === phase) m.setAttribute('aria-current','step'); else m.removeAttribute('aria-current');
-            });
-            if (toggle) {
-                toggle.hidden = !active;
-                toggle.setAttribute('aria-pressed', String(enabled));
-                toggle.textContent = enabled ? '关闭聚光，自行练习' : '继续聚光指引';
-            }
-            $('practiceRestart').hidden = !active || phase === 0;
-            setText('practiceSelected', selected ? '已选：林岚 · 产品负责人' : '尚未选材');
-        }
-        function focus(b) {
-            b.focus({preventScroll: !!current && enabled});
-            if (current && enabled) { reveal(); frameLater(reveal); }
-        }
-        function onResize() {
-            if (practiceOpen && current?.contains(document.activeElement)) { reveal(); frameLater(reveal); }
-        }
-        window.addEventListener('resize', onResize);
-        floor.addEventListener('focusin', onResize);
-        if (typeof ResizeObserver === 'function') new ResizeObserver(onResize).observe(floor);
-        return {render, focus, reset(){ enabled = true; }, toggle(){ enabled = !enabled; }};
-    }
-
-    function bindPractice() {
-        const panel = $('directorPractice'), start = $('practiceStart');
-        if (!panel || !start) return () => {};
-        const coach = bindPracticeCoach();
-        const steps = [
-            ['挑选素材', '嘉宾林岚即将发言。哪一项是她的名牌？', ['practicePickGuest', 'practicePickHold']],
-            ['准备待播', '可修改这张练习名牌的姓名，再放入待播预览；观众屏仍应是主持人。', ['practicePreview']],
-            ['核对并上屏', '先读待播预览，确认姓名和头衔。收到导播口令后，切到模拟观众屏。', ['practiceTake']],
-            ['确认结果', '看模拟观众屏，而不是旁边的待播预览。现在台上是什么？', ['practiceCheck', 'practiceWrong']],
-            ['撤下名牌', '嘉宾发言结束。撤下名牌，让模拟观众屏回到主持人画面。', ['practiceWithdraw']],
-            ['练习完成', '你已完成一次上屏和撤下。正式操作时，舞台回执之外还要现场核对投影和外放。', ['practiceAgain']],
-        ];
-        // Moving backwards rewinds the sample; no commands are undone on the stage.
-        const guestInput = $('practiceName');
-        const emptyDesk = () => ({name: '林岚', selected: null, preview: null, program: 'host', previous: null});
-        let phase = 0, practice = emptyDesk(), history = [];
-        function validateName() {
-            const empty = !practice.name.trim();
-            $('practicePreview').disabled = empty;
-            guestInput?.setAttribute('aria-invalid', String(empty));
-            if ($('practiceNameError')) $('practiceNameError').hidden = phase !== 1 || !empty;
-        }
-        guestInput?.addEventListener('input', () => {
-            if (!practiceOpen || phase !== 1) return;
-            practice.name = guestInput.value;
-            validateName();
-        });
-        function paint(note) {
-            panel.hidden = !practiceOpen;
-            start.setAttribute('aria-expanded', String(practiceOpen));
-            if (document.body) document.body.dataset.practicing = String(practiceOpen);
-            if (!practiceOpen) { coach?.render(0, [], null); return; }
-            const [title, hint, choices] = steps[phase];
-            const name = practice.name.trim();
-            const sample = {guest: name + ' · 产品负责人', host: '主持人画面'};
-            if ($('practiceNameField')) $('practiceNameField').hidden = phase !== 1;
-            if (guestInput && guestInput.value !== practice.name) guestInput.value = practice.name;
-            validateName();
-            setText('practiceCheck', '现在是' + name + '的名牌');
-            setText('practiceStep', phase === 5 ? title : '第 ' + (phase + 1) + ' / 5 步 · ' + title);
-            setText('practiceHint', note || hint);
-            setText('practicePvw', sample[practice.preview] || '尚未预览');
-            setText('practicePgm', sample[practice.program]);
-            setText('practiceTakeCue', practice.preview ? '将上屏：' + sample[practice.preview] : '尚无待播素材');
-            for (const [,,buttons] of steps) for (const id of buttons) $(id).hidden = !choices.includes(id);
-            $('practiceBack').hidden = phase === 0;
-            coach?.render(phase, choices, practice.selected);
-        }
-        function move(next) {
-            phase = next; paint();
-            const target = $(steps[phase][2][0]);
-            if (coach) coach.focus(target); else target.focus();
-        }
-        function stop(returnFocus) {
-            if (!practiceOpen) return;
-            practiceOpen = false; phase = 0; practice = emptyDesk(); history = []; paint();
-            if (returnFocus) start.focus();
-        }
-        start.addEventListener('click', () => {
-            if (practiceOpen) return $(steps[phase][2][0]).focus();
-            practiceOpen = true; practice = emptyDesk(); history = []; coach?.reset(); move(0);
-        });
-        $('practiceCoachToggle')?.addEventListener('click', () => { if (practiceOpen && coach) { coach.toggle(); move(phase); } });
-        $('practiceRestart')?.addEventListener('click', () => {
-            if (practiceOpen) { practice = emptyDesk(); history = []; move(0); }
-        });
-        $('practiceExit').addEventListener('click', () => stop(true));
-        $('practiceBack').addEventListener('click', () => {
-            if (!practiceOpen || !history.length) return;
-            practice = history.pop(); move(phase - 1);
-        });
-        for (const [idx,step] of steps.entries()) for (const [choice,id] of step[2].entries()) {
-            $(id).addEventListener('click', () => {
-                if (!practiceOpen || idx !== phase) return;
-                if (choice) return paint(idx === 0 ? '会前待机不是嘉宾名牌。找包含嘉宾姓名的素材。' : '再看标为「模拟观众屏」的画面：它显示的是谁？');
-                if (id === 'practicePreview' && !practice.name.trim()) return;
-                if (id === 'practiceAgain') { practice = emptyDesk(); history = []; return move(0); }
-                history.push({...practice});
-                if (id === 'practicePickGuest') practice.selected = 'guest';
-                if (id === 'practicePreview') practice.preview = practice.selected;
-                if (id === 'practiceTake') { practice.previous = practice.program; practice.program = practice.preview; }
-                if (id === 'practiceWithdraw') { practice.program = practice.previous; practice.previous = null; }
-                move(idx + 1);
-            });
-        }
-        panel.addEventListener('keydown', e => {
-            if (e.key === 'Escape' && practiceOpen) { e.preventDefault(); e.stopPropagation(); stop(true); }
-        });
-        return stop;
-    }
-
     // The ordinary view derives every live label from the existing state, never from
     // advancing the tutorial. The coach can focus a control or open a read-only drawer;
     // it cannot claim a lease, preview a scene, cut or recover.
@@ -2299,7 +2130,7 @@
             '将切到：' + sceneLabel(next.scene) + (detail ? ' · ' + detail : '') + '。请核对待播画面，再确认。' : '等待可上屏的预览。');
     }
     function followDirectorTask() {
-        if (practiceOpen || !ordinaryView()) return;
+        if (!ordinaryView()) return;
         const target = taskForDirector()[3];
         if (target === 'preflight') return openDrawer('preflight', '上线预检');
         if (target === 'editor') return openEditorPanel();
@@ -2313,19 +2144,9 @@
         const desk = $('directorDesk');
         if (!desk) return; // New JS may briefly be served alongside old HTML.
         const mode = $('directorMode'), toggle = $('directorGuideToggle'), guide = $('directorGuide');
-        const prev = $('directorGuidePrev'), next = $('directorGuideNext'), close = $('directorGuideClose');
-        const stopPractice = bindPractice();
         $('normalGo')?.addEventListener('click', followDirectorTask);
-        const steps = [
-            ['先看舞台，再接管', '看顶栏的舞台连接和「预检」；舞台离线或预检未通过时，先不要上屏。要操作时再点「接管播控」。若已有编导控制，先和对方交接。'],
-            ['选源，准备待播', '从「信号源」选画面。例如选「嘉宾名牌」，核对姓名和头衔，再点「应用到预览」。待播预览（PVW）不是观众画面；标为草稿时还不能上屏。'],
-            ['核对待播，再上屏', '比较「节目输出」和「待播预览」。导演给口令后，手动点中央的 TAKE 才切场景。表格、长文等屏幕资料走独立通道：在「屏幕资料」中先点「预览资料」，再点「确认上屏」。'],
-            ['确认观众看到什么', '「已下发」只表示命令已提交，不要重复点。「舞台已应用」是舞台端的回执，不代表投影或音响正常；让现场同事核对大屏、外放和口型。'],
-            ['撤下或交还', '撤屏幕资料用「撤下资料」，会同时清除节目和预览里的资料。撤场景用可用的 ROLLBACK 回切上一画面。FTB 只黑画面，不静音；紧急遮断用长按 PANIC，确认安全再恢复。交班用「交还控制」。'],
-        ];
-        let step = 0;
         mode.value = stored('kunyu_console_view_v1') === 'expert' ? 'expert' : 'normal';
-        let opened = mode.value === 'normal' && stored('kunyu_console_guide_v1') !== 'closed';
+        let opened = false;
         function render() {
             const expert = mode.value === 'expert';
             desk.hidden = false;
@@ -2338,40 +2159,27 @@
             setText('directorModeHint', expert ? '专家台：多画面、并行控制、日志与帧龄；控制权不变。' : '普通台：按准备、核对、上屏操作；与专家台共用同一现场。');
             toggle.setAttribute('aria-expanded', String(opened));
             guide.hidden = !opened;
-            setText('directorGuideStep', '第 ' + (step + 1) + ' / ' + steps.length + ' 步 · ' + steps[step][0]);
-            setText('directorGuideText', steps[step][1]);
-            prev.disabled = step === 0;
-            next.textContent = step === steps.length - 1 ? '读完指引' : '下一步';
         }
         function dismiss() {
             opened = false;
-            store('kunyu_console_guide_v1', 'closed');
             render();
             toggle.focus();
         }
         mode.addEventListener('change', () => {
-            stopPractice(false);
             store('kunyu_console_view_v1', mode.value === 'expert' ? 'expert' : 'normal');
             render();
         });
         toggle.addEventListener('click', () => {
             if (opened) return dismiss();
-            opened = true; step = 0; render();
+            opened = true; render();
         });
-        prev.addEventListener('click', () => {
-            if (step > 0) step -= 1;
-            render();
-            if (prev.disabled) next.focus();
-        });
-        next.addEventListener('click', () => {
-            if (step === steps.length - 1) return dismiss();
-            step += 1; render();
-        });
-        close.addEventListener('click', dismiss);
+        $('directorGuideClose')?.addEventListener('click', dismiss);
         // Shift+Enter is a scene TAKE elsewhere. Reading the guide isn't an armed shortcut.
         desk.addEventListener('keydown', (event) => {
             if (event.key === 'Enter' && event.shiftKey) {
                 event.preventDefault(); event.stopPropagation();
+            } else if (event.key === 'Escape' && opened) {
+                event.preventDefault(); dismiss();
             }
         });
         render();
@@ -2399,7 +2207,7 @@
             const changed = ordinaryView() && armedPress !== null && armedPress !== takeContext();
             armedPress = null;
             if (changed) return showToast('待播内容或控制权已更新，请重新核对', true);
-            if (!practiceOpen) return takeNow();
+            return takeNow();
         });
         click('btnRollback', () => runShowCommand('rollback', {}, '已回切上一画面'));
         click('btnPreviewSet', previewSet);
@@ -2562,7 +2370,6 @@
         });
         window.addEventListener('keydown', (event) => {
             if (event.key !== 'Enter' || !event.shiftKey || event.defaultPrevented) return;
-            if (practiceOpen) { event.preventDefault(); return; }
             if (document.activeElement?.matches('textarea, input, select') || settings.open || confirmation.open || !$('consoleDrawer').hidden) return;
             event.preventDefault();
             if (ordinaryView()) { if (!$('btnTake').disabled) $('btnTake').focus(); return; }

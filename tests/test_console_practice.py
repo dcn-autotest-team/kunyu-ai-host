@@ -2,6 +2,7 @@
 import unittest
 
 from tests import test_console_stage_safety as safety
+from tests.console_rehearsal_fixture import URL, nameplate, observe_lesson
 
 
 @unittest.skipIf(safety.async_playwright is None, "Playwright required")
@@ -15,68 +16,106 @@ class PracticeDesk(unittest.IsolatedAsyncioTestCase):
             self.writes.append((route.request.url, route.request.post_data))
         await safety.ConsoleSafety.route(self, route)
 
-    async def test_first_task_at_phone_width_and_keyboard_escape(self):
-        page = self.page
-        await page.set_viewport_size({"width": 390, "height": 844})
-        before = self.state.snapshot()
-        n_writes = len(self.writes)
-        await page.locator("#practiceStart").press("Enter")
-        for selector in ["#practicePickGuest", "#practicePreview", "#practiceTake", "#practiceCheck", "#practiceWithdraw"]:
-            self.assertTrue(await page.locator(selector).evaluate("(b) => b === document.activeElement"))
-            await page.keyboard.press("Shift+Enter")
-            self.assertTrue(await page.locator(selector).is_visible())
-            await page.keyboard.press("Enter")
-        self.assertIn("练习完成", await page.locator("#practiceStep").inner_text())
-        self.assertIn("主持人", await page.locator("#practicePgm").inner_text())
-        self.assertTrue(await page.locator("#btnPanic").is_visible())
-        self.assertTrue(await page.locator("#programSync").is_visible())
-        self.assertFalse(await page.locator("#btnTake").is_visible())
-        self.assertTrue(await page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"))
-        await page.keyboard.press("Escape")
-        self.assertTrue(await page.locator("#directorPractice").is_hidden())
-        self.assertTrue(await page.locator("#practiceStart").evaluate("(b) => b === document.activeElement"))
-        after = self.state.snapshot()
-        for k in ("program", "preview", "graphic", "revision"):
-            self.assertEqual(after[k], before[k])
-        self.assertEqual(self.writes[n_writes:], [])
-        self.assertEqual(self.errors, [])
-
-    async def test_custom_guest_is_previewed_before_mock_take_and_never_published(self):
-        page = self.page
-        await page.set_viewport_size({"width": 390, "height": 844})
-        before = self.state.snapshot()
-        writes = len(self.writes)
-        await page.locator("#practiceStart").click()
-        await page.locator("#practicePickGuest").click()
-        guest = page.get_by_role("textbox", name="练习嘉宾姓名")
-        self.assertTrue(await guest.is_visible())
-        await guest.fill("  ")
-        preview = page.locator("#practicePreview")
-        self.assertTrue(await preview.is_disabled())
-        self.assertEqual(await guest.get_attribute("aria-invalid"), "true")
-        await guest.fill("  周舟  ")
-        self.assertIn("尚未预览", await page.locator("#practicePvw").inner_text())
-        await preview.click()
-        self.assertIn("周舟", await page.locator("#practicePvw").inner_text())
-        self.assertIn("主持人", await page.locator("#practicePgm").inner_text())
-        await page.locator("#practiceBack").click()
-        self.assertEqual((await guest.input_value()).strip(), "周舟")
-        await guest.fill("陈嘉宁")
-        await preview.click()
-        await page.locator("#practiceTake").click()
-        self.assertIn("陈嘉宁", await page.locator("#practicePgm").inner_text())
-        await page.get_by_role("button", name="现在是陈嘉宁的名牌").click()
-        await page.locator("#practiceWithdraw").click()
-        self.assertIn("主持人", await page.locator("#practicePgm").inner_text())
-        await page.locator("#practiceAgain").click()
-        await page.locator("#practicePickGuest").click()
-        self.assertEqual(await guest.input_value(), "林岚")
-        self.assertEqual(self.writes[writes:], [])
+    async def test_armed_expert_launches_and_closes_lesson_without_touching_live_lease(self):
+        live = self.page
+        await live.locator("#directorMode").select_option("expert")
+        await live.locator('.source[data-scene="lower_third"]').click()
+        await live.locator("#pvName").fill("实际备播")
+        await live.locator("#btnPreviewSet").click()
+        await live.locator("#btnTake:enabled").wait_for()
+        before, writes = self.state.snapshot(), len(self.writes)
+        faults = []
+        await observe_lesson(live.context, faults)
+        entry = live.get_by_role("link", name="练一次切播")
+        self.assertEqual(await entry.get_attribute("target"), "_blank")
+        async with live.context.expect_page() as opened:
+            await entry.press("Enter")
+        lesson = await opened.value
+        await lesson.wait_for_url(URL)
+        self.assertTrue(await lesson.evaluate("window.opener === null"))
+        await nameplate(lesson, "林岚")
+        await lesson.keyboard.press("Shift+Enter")
+        self.assertEqual(await lesson.evaluate("document.activeElement.id"), "take")
+        await lesson.keyboard.press("Enter")
+        await lesson.locator('#pgmCanvas[data-scene="lower_third"]').wait_for()
+        await lesson.get_by_role("button", name="退出彩排").click()
+        await lesson.get_by_role("heading", name="已退出彩排").wait_for()
+        await lesson.reload()
+        self.assertTrue(await lesson.locator("#take").is_disabled())
+        await lesson.close()
         after = self.state.snapshot()
         for key in ("revision", "program", "preview", "graphic"):
             self.assertEqual(after[key], before[key], key)
         self.assertEqual(after["lease"]["id"], before["lease"]["id"])
-        self.assertEqual(self.errors, [])
+        self.assertEqual(self.writes[writes:], [])
+        self.assertFalse(faults)
+
+        # Positive control: the exact same shortcut CAN cut the armed fixture's real cue.
+        await live.locator("#directorOutput").focus()
+        await live.keyboard.press("Shift+Enter")
+        await live.wait_for_function("document.getElementById('programSync').textContent.includes('等待舞台确认')")
+        self.assertEqual(self.state.snapshot()["program"]["data"]["name"], "实际备播")
+        self.assertEqual(len(self.writes), writes + 1)
+        self.assertFalse(self.errors)
+
+    async def test_other_operator_can_rehearse_without_claiming_or_releasing_anything(self):
+        before, writes = self.state.snapshot(), len(self.writes)
+        ctx = await self.browser.new_context()
+        self.addAsyncCleanup(ctx.close)
+        faults = []
+        await observe_lesson(ctx, faults)
+        page = await ctx.new_page()
+        await page.route("**/*", self.route)
+        await page.goto("http://console.test/console.html?actor=observer")
+        await page.wait_for_function("document.getElementById('leaseStatusText').textContent.includes('其他编导')")
+        async with ctx.expect_page() as opened:
+            await page.get_by_role("link", name="练一次切播").click()
+        lesson = await opened.value
+        await nameplate(lesson, "练习用姓名")
+        await lesson.locator("#take").click()
+        await lesson.locator('#pgmCanvas[data-scene="lower_third"]').wait_for()
+        await lesson.close()
+        after = self.state.snapshot()
+        self.assertEqual(self.writes[writes:], [])
+        self.assertEqual(after["lease"]["id"], before["lease"]["id"])
+        for key in ("revision", "program", "preview", "graphic"):
+            self.assertEqual(after[key], before[key], key)
+        self.assertFalse(faults)
+
+    async def test_offline_desk_with_old_lease_record_can_still_open_static_lesson(self):
+        ctx = await self.browser.new_context()
+        self.addAsyncCleanup(ctx.close)
+        faults, unavailable = [], []
+        await observe_lesson(ctx, faults)
+        await ctx.add_init_script("""if (location.pathname === '/console.html') {
+            localStorage.setItem('kunyu_show_actor_v1','offline');
+            localStorage.setItem('kunyu_show_lease_v1', JSON.stringify({id:'expired-fixture',actor:'offline',at:Date.now()}));
+        }""")
+        page = await ctx.new_page()
+        await page.route("**/*", self.route)
+
+        async def offline(route):
+            unavailable.append(route.request.method)
+            await route.fulfill(status=503, json={"msg": "offline fixture"})
+
+        await page.route("**/api/**", offline)
+        async with page.expect_response(lambda r: r.url.endswith("/api/show/state") and r.status == 503):
+            await page.goto("http://console.test/console.html?actor=offline&note=fixture")
+        saved = await page.evaluate("JSON.stringify(localStorage)")
+        async with ctx.expect_page() as opened:
+            await page.get_by_role("link", name="练一次切播").click()
+        lesson = await opened.value
+        await lesson.wait_for_url(URL)
+        self.assertEqual(await lesson.evaluate("document.referrer"), "")
+        await nameplate(lesson, "林岚")
+        await lesson.locator("#take").click()
+        await lesson.locator('#pgmCanvas[data-scene="lower_third"]').wait_for()
+        await lesson.locator("#rollback").click()
+        await lesson.locator("#nextLesson").wait_for()
+        await lesson.close()
+        self.assertTrue(all(method in ("GET", "HEAD") for method in unavailable), unavailable)
+        self.assertEqual(await page.evaluate("JSON.stringify(localStorage)"), saved)
+        self.assertFalse(faults)
 
     async def test_mode_changes_composition_without_disarming_or_cutting(self):
         page = self.page

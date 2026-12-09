@@ -32,9 +32,12 @@ class DirectorJourney(unittest.IsolatedAsyncioTestCase):
         page = self.page
         # Fixture acquires the lease through the ordinary button. No other startup command.
         self.assertEqual(self.commands, ["lease_acquire"])
-        await page.locator("#directorGuideNext").press("Shift+Enter")
-        await page.locator("#directorGuideNext").click()
-        self.assertIn("嘉宾名牌", await page.locator("#directorGuideText").inner_text())
+        self.assertTrue(await page.locator("#directorGuide").is_hidden())
+        await page.locator("#directorGuideToggle").click()
+        topic = page.get_by_text("为什么还不能上屏？", exact=True)
+        await topic.press("Shift+Enter")
+        await topic.click()
+        self.assertIn("嘉宾名牌", await topic.locator("..").inner_text())
         await page.locator("#directorMode").select_option("expert")
         self.assertTrue(await page.locator(".trace-strip").is_visible())
         await page.locator("#directorMode").select_option("normal")
@@ -136,12 +139,13 @@ class DirectorJourney(unittest.IsolatedAsyncioTestCase):
     async def test_small_viewport_safety_and_preferences(self):
         await self.page.set_viewport_size({"width": 390, "height": 844})
         await self.page.locator("#directorMode").select_option("expert")
+        await self.page.locator("#directorGuideToggle").click()
         await self.page.locator("#directorGuideClose").click()
         await self.page.reload()
         self.assertEqual(await self.page.locator("#directorMode").input_value(), "expert")
         self.assertFalse(await self.page.locator("#directorGuide").is_visible())
         await self.page.locator("#directorGuideToggle").click()
-        for sel in ["#directorGuideNext", "#btnPanic", "#btnFtb", "#programSync"]:
+        for sel in ["#directorGuide summary:first-of-type >> nth=0", "#btnPanic", "#btnFtb", "#programSync"]:
             self.assertTrue(await self.page.locator(sel).is_visible(), sel)
         self.assertTrue(await self.page.evaluate(
             "document.documentElement.scrollWidth <= window.innerWidth + 1"))

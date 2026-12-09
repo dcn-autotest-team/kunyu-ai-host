@@ -28,27 +28,41 @@ function mount() {
   return {$,c,commands,win,body,focus:()=>active};
 }
 const shift = () => ({key:'Enter',shiftKey:true,preventDefault(){this.defaultPrevented=true;},stopPropagation(){}});
-test('explicit opt-in, hands-on nameplate, wrong choices do not advance, reset/back and no writes to show',()=>{
-  const { $,c,commands,win,focus }=mount(); const live=c.inspect();
-  const click=id=>{assert.ok($(id),'missing '+id); assert.ok(!$(id).hidden && !$(id).disabled,id+' is actionable'); $(id).fire('click');};
-  assert.ok($('directorPractice').hidden); click('practiceStart'); assert.equal(focus(),$('practicePickGuest'));
-  click('practicePickHold'); assert.match($('practiceStep').textContent,/1 \/ 5/);
-  click('practicePickGuest'); assert.match($('practiceStep').textContent,/2 \/ 5/);
-  assert.match($('practicePvw').textContent,/尚未/);
-  click('practicePreview'); assert.match($('practicePvw').textContent,/林岚/); assert.match($('practicePgm').textContent,/主持人/);
-  click('practiceBack'); assert.match($('practicePvw').textContent,/尚未/); click('practicePreview');
-  click('practiceTake'); assert.match($('practicePgm').textContent,/林岚/);
-  click('practiceWrong'); assert.match($('practiceStep').textContent,/4 \/ 5/);
-  click('practiceCheck'); click('practiceWithdraw'); assert.match($('practicePgm').textContent,/主持人/);
-  assert.match($('practiceStep').textContent,/练习完成/);
-  const ev=shift();win.fire('keydown',ev);assert.ok(ev.defaultPrevented);assert.deepEqual(commands,[]);
-  click('practiceExit');assert.equal(focus(),$('practiceStart'));click('practiceStart');
-  assert.match($('practiceStep').textContent,/1 \/ 5/);assert.equal(c.inspect(),live);
+const lesson = require('../web/assets/console-rehearsal.js');
+test('editing, applying, requesting and receiving are distinct; the output waits for its receipt', () => {
+  const s=lesson.create();
+  s.selected='lower_third';
+  s.drafts.lower_third.title='   ';
+  assert.equal(lesson.apply(s),false);
+  s.drafts.lower_third.title='  周舟  ';
+  assert.equal(lesson.apply(s),true); assert.equal(s.preview.title,'周舟');
+  s.drafts.lower_third.title='许青';
+  assert.equal(s.preview.title,'周舟'); assert.ok(lesson.dirty(s));
+  assert.equal(lesson.request(s,'take'),false); assert.equal(lesson.apply(s),true);
+  assert.ok(lesson.request(s,'take')); assert.equal(s.program.scene,'avatar_live');
+  assert.equal(lesson.request(s,'take'),false);
+  lesson.acknowledge(s);
+  assert.equal(s.program.title,'许青'); assert.ok(lesson.takeBlock(s));
+  assert.ok(lesson.request(s,'rollback')); assert.equal(s.program.title,'许青');
+  lesson.acknowledge(s); assert.equal(s.program.scene,'avatar_live'); assert.equal(s.complete,false,'wrong guest is not the brief');
+  s.drafts.lower_third.title='林岚'; lesson.apply(s);
+  lesson.request(s,'take'); lesson.acknowledge(s);
+  lesson.request(s,'rollback'); lesson.acknowledge(s);
+  assert.ok(s.complete); assert.equal(lesson.request(s,'take'),false);
 });
-test('changing views while practicing cannot publish or replace an active programme; keyboard opens normal review only',()=>{
+test('independent brief is scored on the actual card, receipt and recovery, not an action count', () => {
+  const s=lesson.create('break'); s.selected='holding';
+  for(const title of ['错误标题','茶歇十分钟']){
+    s.drafts.holding.title=title; lesson.apply(s);
+    lesson.request(s,'take'); lesson.acknowledge(s);
+    assert.equal(s.complete,false);
+    lesson.request(s,'rollback'); lesson.acknowledge(s);
+    assert.equal(s.complete,title==='茶歇十分钟');
+  }
+});
+test('changing workspace mode retains the programme; only expert shortcut cuts',()=>{
   const {$,c,win,commands,body,focus}=mount(),live=c.inspect();
-  $('practiceStart').fire('click'); $('practicePickGuest').fire('click');
-  $('directorMode').value='expert'; $('directorMode').fire('change');assert.ok($('directorPractice').hidden);
+  $('directorMode').value='expert'; $('directorMode').fire('change');
   assert.equal(body.dataset.directorView,'expert');assert.ok($('normalTask').hidden);
   $('directorMode').value='normal';$('directorMode').fire('change');assert.ok(!$('normalTask').hidden);
   assert.equal(c.inspect(),live);assert.deepEqual(commands,[]);
