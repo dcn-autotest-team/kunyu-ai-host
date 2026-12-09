@@ -298,14 +298,18 @@ def main(argv: list[str] | None = None) -> int:
             f"(present: {sorted(present.values())})")
 
     summary["status"] = "ok" if not still_missing and (not ref_file or default_ok) else "incomplete"
+    if still_missing:
+        log(f"ERROR voices still missing: {', '.join(still_missing)}")
+    elif not ref_file or default_ok:
+        log(f"{'plan complete' if args.dry_run else f'library complete: {len(present)} voice(s)'}")
+    # Keep the JSON summary as the last line so callers (deploy.sh verify) can
+    # parse it with ``tail -1``.
     if args.json:
         print(json.dumps(summary, ensure_ascii=False))
     if still_missing:
-        log(f"ERROR voices still missing: {', '.join(still_missing)}")
         return 1
     if ref_file and not default_ok:
         return 1
-    log(f"{'plan complete' if args.dry_run else f'library complete: {len(present)} voice(s)'}")
     return 0
 
 
