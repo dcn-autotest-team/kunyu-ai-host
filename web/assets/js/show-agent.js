@@ -717,13 +717,10 @@
         if (typeof window.applyViewerAudio === 'function') {
             try { window.applyViewerAudio(); } catch (e) { /* ignore */ }
         }
-        const hint = document.getElementById('audioHint');
+        const hint = document.getElementById('stageMuteHint');
         if (hint) {
-            hint.textContent = muted
-                ? (stateMuted
-                    ? '现场输出已静音；恢复后点「开启声音」或由编导台恢复。'
-                    : '本页已静音；点「开启声音」或浏览器控制条恢复。')
-                : '声音已开启';
+            hint.textContent = stateMuted ? '节目已静音，由编导台恢复。'
+                : muted ? '本页已静音，可用画面音量键或「开启声音」恢复。' : '';
         }
         return {muted: muted};
     }

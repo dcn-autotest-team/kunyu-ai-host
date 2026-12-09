@@ -294,8 +294,8 @@
         const audio = document.getElementById('audio');
         if (!audio) return {muted: false};
         audio.muted = !!muted;
-        const hint = document.getElementById('audioHint');
-        if (hint) hint.textContent = muted ? '现场输出已静音；恢复后点「开启声音」或由编导台恢复。' : '声音已开启';
+        const hint = document.getElementById('stageMuteHint');
+        if (hint) hint.textContent = muted ? '节目已静音，由编导台恢复。' : '';
         return {muted: !!muted};
     }
 

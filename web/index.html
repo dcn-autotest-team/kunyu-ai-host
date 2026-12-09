@@ -92,10 +92,7 @@
             background: var(--kt-red-soft); color: var(--kt-red-ink); outline: none;
         }
         .nav-dropdown a small { font-size: 12px; }
-        @media (max-width: 680px) {
-            .nav-dropdown { left: 50%; right: auto; transform: translateX(-50%); }
-        }
-        .header-status { display: flex; align-items: center; gap: 10px; margin-left: 4px; }
+        .nav-trigger { min-height: 44px; }
 
         .session-badge {
             display: inline-flex; align-items: center; gap: 6px;
@@ -111,21 +108,6 @@
             max-width: var(--stage-max); margin: 0 auto;
             padding: 22px var(--stage-pad) 0;
         }
-        .stage-hero { margin-bottom: 16px; }
-        .eyebrow {
-            display: inline-flex; align-items: center; gap: 8px;
-            margin: 0 0 6px;
-            font-size: 12px; font-weight: 650; letter-spacing: .01em;
-        }
-        .eyebrow::before {
-            content: ''; width: 16px; height: 2px; background: var(--kt-red); flex: none;
-        }
-        .stage-hero h1 {
-            margin: 0 0 4px;
-            font-size: clamp(22px, 2vw, 26px);
-            line-height: 1.25; font-weight: 700; letter-spacing: -.02em;
-        }
-
         /* ── 通用按钮：尺寸 + 共享配色 ───────────────────────── */
         .stage-btn {
             display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -244,7 +226,7 @@
             border-bottom: 1px solid var(--kt-border-2);
             min-height: 52px;
         }
-        .head-title { display: inline-flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 600; }
+        .head-title { display: inline-flex; align-items: center; gap: 9px; margin: 0; font-size: 18px; line-height: 1.3; font-weight: 650; }
         .icon-box {
             width: 28px; height: 28px; border-radius: 8px; flex: none;
             display: inline-flex; align-items: center; justify-content: center;
@@ -284,7 +266,8 @@
         .kt-video-frame {
             position: relative; width: 100%;
             aspect-ratio: 16 / 9;
-            max-height: calc(100vh - 390px);
+            max-height: calc(100vh - 220px);
+            max-height: calc(100svh - 220px);
             min-height: 200px;
             overflow: hidden;
             background: #050506;
@@ -322,7 +305,7 @@
             margin-bottom: 2px;
             opacity: .92;
         }
-        .empty-title { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.4; color: var(--mon-text); }
+
         .empty-text:empty { display: none; }
         .empty-text { margin: 0; max-width: 420px; font-size: 13px; line-height: 1.6; color: var(--mon-muted); }
 
@@ -423,9 +406,11 @@
             position: relative;
             display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
             padding: 12px 16px;
-            border-top: 1px solid var(--kt-border-2);
+            border-bottom: 1px solid var(--kt-border-2);
         }
-        #stageCaptionStatus { color: var(--kt-text-3); font-size: 13px; padding: 4px 7px; }
+        .stage-controls .stage-btn { min-height: 44px; }
+        .stage-controls [hidden], #btnDownload:disabled { display: none; }
+        #stageCaptionStatus { display: block; margin: 8px 0; color: var(--kt-text-2); font-size: 13px; }
         body:not([data-caption-owner="desk"]) #stageCaptionStatus small { display: none; }
         #stageCaptionStatus small { font-size: 12px; }
         #stageCaptionStatus strong { color: var(--kt-text-1); font-weight: 550; }
@@ -566,29 +551,10 @@
         .picker-option[aria-selected="true"] .picker-option-check { opacity: 1; }
 
         .stage-divider { width: 1px; height: 20px; background: var(--kt-border); margin: 0 2px; }
-        /* 提示占位固定：控制栏换行时，悬停或 Tab 聚焦也不会挤动按钮或遮住字幕。 */
-        .stage-first-step { display: none; font-size: 12px; color: var(--kt-text-2); }
-        /* 首次待机才显示这句；连接、重试和断开各有既有状态文案，不重复指导。 */
-        .stage-card:has(#videoEmpty:not(.hide) #videoEmptyText:empty):not(:has(#videoStatus.is-on)) .stage-first-step {
-            display: inline;
-        }
-        .stage-actions {
-            margin-inline-start: auto; display: inline-flex;
-            align-items: center; gap: 6px;
-        }
-        .stage-actions .stage-fullscreen {
-            width: 44px; height: 44px; flex: none; padding: 0;
-        }
-        .stage-actions .stage-fullscreen:focus-visible {
-            outline: 2px solid var(--kt-red-ink); outline-offset: 2px;
-        }
-        .stage-action-hint {
-            order: -1; visibility: hidden; font-size: 12px; color: var(--kt-text-2);
-        }
-        .stage-fullscreen:focus-visible + .stage-action-hint { visibility: visible; }
-        @media (hover: hover) {
-            .stage-fullscreen:hover + .stage-action-hint { visibility: visible; }
-        }
+        .stage-first-step { display: none; margin: 0; color: var(--mon-text); font-size: 16px; }
+        .stage-card:has(#videoEmptyText:empty):not(:has(#videoStatus.is-on)) .stage-first-step { display: block; }
+        .stage-actions { margin-inline-start: auto; display: inline-flex; }
+        .stage-controls .stage-btn:focus-visible { outline: 2px solid var(--kt-red-ink); outline-offset: 2px; }
         .console-rec::before {
             content: ''; width: 7px; height: 7px; border-radius: 50%;
             background: var(--kt-text-4); transition: background .15s ease;
@@ -629,12 +595,14 @@
 
         /* ── 字幕设置浮层 ───────────────────────────────────── */
         .caption-settings {
-            position: absolute; right: 0; bottom: calc(100% + 10px); z-index: 40;
-            width: 292px; padding: 14px 16px 12px;
+            flex: 0 0 100%; min-width: 0; padding: 12px 16px;
             background: var(--kt-surface-solid); border: 1px solid var(--kt-border); border-radius: 10px;
             box-shadow: var(--kt-shadow-pop);
         }
         .caption-settings[hidden] { display: none; }
+        .caption-settings .cs-row, .caption-settings .cs-note { max-width: 32em; }
+        .connection-info { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+        .connection-info .sid { overflow-wrap: anywhere; color: var(--kt-text-2); }
         .caption-settings h3 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
         .caption-settings .cs-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 13px; }
         .caption-settings .cs-row select { min-width: 132px; height: 32px; padding: 0 8px; border: 1px solid var(--kt-border); border-radius: 7px; background: var(--kt-input-bg); color: var(--kt-text-1); font-size: 13px; }
@@ -893,13 +861,6 @@
             .cd-live i, .cd-caret, .cd-follow { animation: none; }
         }
 
-        .footer {
-            margin-top: 24px; padding: 14px 0 32px;
-            border-top: 1px solid var(--kt-border-2);
-            display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-            font-size: 12px;
-        }
-
         /* ── 动效：统一 260ms / 上浮 6px / 错峰 40–120ms ───── */
         @keyframes rise {
             from { opacity: 0; transform: translateY(6px); }
@@ -935,7 +896,7 @@
             .caption-drawer, .caption-drawer-backdrop, .rec-toast { transition: none !important; }
         }
         @media print {
-            .site-header, .stage-actions, .stage-controls, .footer, .caption-settings { display: none !important; }
+            .site-header, .stage-actions, .stage-controls, .caption-settings { display: none !important; }
             .fade-up { animation: none !important; }
         }
 
@@ -945,14 +906,12 @@
         }
         @media (max-width: 900px) {
             .header-inner { flex-wrap: wrap; gap: 10px 14px; }
-            .header-status { margin-left: auto; }
         }
         @media (max-width: 640px) {
             .header-inner { padding: 10px 16px; }
             .brand img { height: 30px; }
             .page { padding: 18px 16px 0; }
-            .stage-hero h1 { font-size: 22px; }
-            .stage-hero { margin-bottom: 12px; }
+            .head-title { font-size: 17px; }
             .card-head { padding: 10px 13px; gap: 8px; }
             .head-tools { gap: 8px; }
             .stage-controls { padding: 10px 13px; gap: 6px; }
@@ -960,13 +919,11 @@
             .stage-select { max-width: none; width: 100%; }
             .theme-picker { width: 100%; max-width: none; }
             .picker-trigger { max-width: none; }
-            .stage-controls .stage-btn:not(.primary):not(.icon-only) { height: 34px; padding: 0 10px; }
+            .stage-controls .stage-btn { padding: 0 9px; }
             .stage-divider { display: none; }
             .advanced-panel { margin: 0 13px; }
             .console-hint { padding: 0 13px 10px; }
-            .footer { flex-direction: column; }
-            .sid { display: none; }
-            .empty-title { font-size: 16px; }
+            .stage-first-step { font-size: 14px; }
             .stage-empty-art { width: 200px; }
             .kt-video-frame { min-height: 180px; }
         }
@@ -1121,8 +1078,8 @@
             <img src="/assets/kutai-logo.png" data-logo-fixed alt="神州鲲泰 KUTAI">
         </a>
         <span class="brand-divider"></span>
-        <span class="brand-product">FDE · 鲲语 AI 会议主持</span>
-        <nav class="nav">
+        <span class="brand-product">鲲语 · AI 会议主持</span>
+        <nav class="nav" aria-label="工作台">
             <div class="nav-menu" id="manageMenu">
                 <button type="button" class="nav-trigger" id="manageTrigger" aria-haspopup="menu" aria-expanded="false" aria-controls="manageDropdown" onclick="toggleManageMenu(event)">
                     管理工作台
@@ -1136,33 +1093,82 @@
                 </div>
             </div>
         </nav>
-        <div class="header-status">
-            <span class="session-badge disconnected" id="statusBadge"><span class="status-dot off"></span>未连接</span>
-            <span class="sid" id="sessionIdDisplay">SID: -</span>
-        </div>
     </div>
 </header>
 
 <main class="page">
-    <section class="stage-hero fade-up">
-        <div class="eyebrow">舞台监看</div>
-        <h1>鲲语 · AI 会议主持</h1>
-    </section>
-
-    <section class="stage-layout">
-        <article class="card stage-card fade-up delay-1">
+    <section class="stage-layout" aria-labelledby="stageHeading">
+        <article class="card stage-card fade-up">
             <div class="card-head">
-                <span class="head-title">
+                <h1 class="head-title" id="stageHeading">
                     <span class="icon-box"><svg class="icon" aria-hidden="true"><use href="#i-monitor"/></svg></span>
-                    直播画面
-                </span>
+                    鲲语 · 舞台监看
+                </h1>
                 <span class="monitor-clock" id="monitorClock">--:--</span>
                 <div class="head-tools">
-                    <span class="monitor-live" id="monitorLive"><i class="monitor-dot"></i><span id="monitorLiveText">待机</span></span>
+                    <span class="monitor-live" id="monitorLive"><i class="monitor-dot"></i><span id="monitorLiveText">未连接</span></span>
                     <span class="monitor-rec" id="monitorRec" hidden>REC · 00:00</span>
                     <span class="monitor-notice" id="monitorNotice"></span>
                 </div>
             </div>
+
+            <div class="stage-controls">
+                <button class="stage-btn btn-primary-custom" id="btnStart" aria-describedby="stageFirstStep" onclick="start()">
+                    <svg class="icon" aria-hidden="true"><use href="#i-plug"/></svg>
+                    开始连接
+                </button>
+                <button class="stage-btn btn-danger-custom" id="btnStop" onclick="stop()" style="display:none;">断开连接</button>
+                <button class="stage-btn btn-outline-custom console-rec" id="btnRecToggle" onclick="toggleRecord()" hidden>开始录制</button>
+                <button type="button" class="stage-btn btn-outline-custom" id="btnLocalCaptions" role="switch" aria-label="字幕" aria-checked="true" onclick="toggleLocalCaptions()" hidden>
+                    <svg class="icon" aria-hidden="true"><use href="#i-captions"/></svg>字幕 <strong id="localCaptionValue">开</strong>
+                </button>
+                <button type="button" class="stage-btn btn-outline-custom" id="btnCaptions" aria-haspopup="dialog" aria-controls="captionDrawer" aria-expanded="false" onclick="openCaptionDrawer()">
+                    发言记录
+                </button>
+                <button class="stage-btn btn-outline-custom" id="btnCaptionSettings" aria-label="显示设置" title="显示设置" aria-controls="captionSettings" aria-haspopup="dialog" aria-expanded="false" onclick="toggleCaptionSettings()">
+                    <svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>设置
+                </button>
+                <button class="stage-btn btn-outline-custom icon-only stage-btn-sm" id="btnDownload" onclick="downloadRecord()" disabled aria-label="下载录像" title="下载录像">
+                    <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
+                </button>
+                <button class="stage-btn btn-outline-custom" id="btnAudio" onclick="enableAudio()" style="display:none;">
+                    <svg class="icon" aria-hidden="true"><use href="#i-volume"/></svg>
+                    开启声音
+                </button>
+                <span class="stage-actions">
+                    <button type="button" class="stage-btn btn-outline-custom stage-fullscreen" aria-label="大屏模式" onclick="enterBigScreen()">
+                        <svg class="icon" aria-hidden="true"><use href="#i-maximize"/></svg>大屏
+                    </button>
+                </span>
+
+                <div class="caption-settings" id="captionSettings" role="dialog" aria-label="显示设置" hidden>
+                    <h3>显示设置</h3>
+                    <span id="stageCaptionStatus" role="status" title="节目字幕由编导控制">字幕 · <strong>等待编导同步</strong> <small>编导控制</small></span>
+                    <div class="cs-row">
+                        <label for="captionFontSize">字号</label>
+                        <select id="captionFontSize">
+                            <option value="small">小</option>
+                            <option value="normal" selected>标准</option>
+                            <option value="large">大</option>
+                        </select>
+                    </div>
+                    <div class="cs-row">
+                        <label for="captionTheme">配色</label>
+                        <select id="captionTheme">
+                            <option value="dark" selected>白字深底</option>
+                            <option value="yellow">黄字深底</option>
+                            <option value="light">黑字浅底</option>
+                        </select>
+                    </div>
+                    <p class="cs-note">只调整本页和手动大屏的字幕样式，不改变节目和录像。</p>
+                    <div class="connection-info">
+                        <span class="session-badge disconnected" id="statusBadge"><span class="status-dot off"></span>未连接</span>
+                        <span class="sid" id="sessionIdDisplay" hidden></span>
+                    </div>
+                </div>
+            </div>
+            <p class="console-hint" id="stageMuteHint" role="status"></p>
+            <p class="console-hint" id="audioHint"></p>
 
             <div class="stage-monitor">
                 <div class="kt-video-frame" id="videoFrame">
@@ -1186,7 +1192,7 @@
                             <circle cx="126" cy="56" r="4" fill="#E11D2E"/>
                             <path d="M92 80v78M428 80v78" stroke="#FFFFFF" opacity=".08" stroke-linecap="round"/>
                         </svg>
-                        <div class="empty-title">等待画面</div>
+                        <p class="stage-first-step" id="stageFirstStep">点「开始连接」，查看数字人画面。</p>
                         <p class="empty-text" id="videoEmptyText"></p>
                     </div>
 
@@ -1236,68 +1242,11 @@
                 </div>
             </div>
 
-            <div class="stage-controls">
-                <button class="stage-btn btn-primary-custom" id="btnStart" aria-describedby="stageFirstStep" onclick="start()">
-                    <svg class="icon" aria-hidden="true"><use href="#i-plug"/></svg>
-                    开始连接
-                </button>
-                <span class="stage-first-step" id="stageFirstStep">连接后确认画面和声音。</span>
-                <button class="stage-btn btn-danger-custom" id="btnStop" onclick="stop()" style="display:none;">断开连接</button>
-                <button class="stage-btn btn-outline-custom console-rec" id="btnRecToggle" onclick="toggleRecord()">开始录制</button>
-                <button type="button" class="stage-btn btn-outline-custom" id="btnLocalCaptions" role="switch" aria-label="字幕" aria-checked="true" onclick="toggleLocalCaptions()" hidden>
-                    <svg class="icon" aria-hidden="true"><use href="#i-captions"/></svg>字幕 <strong id="localCaptionValue">开</strong>
-                </button>
-                <span id="stageCaptionStatus" role="status" title="节目字幕由编导控制">字幕 · <strong>等待编导同步</strong> <small>编导控制</small></span>
-                <button type="button" class="stage-btn btn-outline-custom" id="btnCaptions" aria-haspopup="dialog" aria-controls="captionDrawer" aria-expanded="false" onclick="openCaptionDrawer()">
-                    发言记录
-                </button>
-                <button class="stage-btn btn-outline-custom icon-only stage-btn-sm" id="btnCaptionSettings" aria-label="显示设置" title="显示设置" aria-controls="captionSettings" aria-haspopup="dialog" aria-expanded="false" onclick="toggleCaptionSettings()">
-                    <svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>
-                </button>
-                <button class="stage-btn btn-outline-custom icon-only stage-btn-sm" id="btnDownload" onclick="downloadRecord()" disabled aria-label="下载录像" title="下载录像">
-                    <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
-                </button>
-                <button class="stage-btn btn-outline-custom" id="btnAudio" onclick="enableAudio()" style="display:none;">
-                    <svg class="icon" aria-hidden="true"><use href="#i-volume"/></svg>
-                    开启声音
-                </button>
-                <span class="stage-actions">
-                    <button type="button" class="stage-btn btn-outline-custom icon-only stage-fullscreen" aria-label="大屏模式" onclick="enterBigScreen()">
-                        <svg class="icon" aria-hidden="true"><use href="#i-maximize"/></svg>
-                    </button>
-                    <span class="stage-action-hint" aria-hidden="true">大屏模式</span>
-                </span>
-
-                <div class="caption-settings" id="captionSettings" role="dialog" aria-label="显示设置" hidden>
-                    <h3>显示设置</h3>
-                    <div class="cs-row">
-                        <label for="captionFontSize">字号</label>
-                        <select id="captionFontSize">
-                            <option value="small">小</option>
-                            <option value="normal" selected>标准</option>
-                            <option value="large">大</option>
-                        </select>
-                    </div>
-                    <div class="cs-row">
-                        <label for="captionTheme">配色</label>
-                        <select id="captionTheme">
-                            <option value="dark" selected>白字深底</option>
-                            <option value="yellow">黄字深底</option>
-                            <option value="light">黑字浅底</option>
-                        </select>
-                    </div>
-                    <p class="cs-note">用于本页和手动大屏。编导投影固定为白字深底，不改变录像。</p>
-                </div>
-            </div>
-            <p class="console-hint" id="audioHint"></p>
             <audio id="audio"></audio>
             <div id="offerError" class="error-box" style="display:none;"></div>
         </article>
     </section>
 
-    <footer class="footer fade-up delay-2">
-        <span>神州鲲泰 · 智算神州 鲲泰领航</span>
-    </footer>
 </main>
 
 <div id="guestStandby" class="guest-standby" hidden aria-live="polite">
@@ -1781,7 +1730,7 @@ function renderStageMediaState() {
     if (liveChip && liveText) {
         liveChip.classList.toggle('is-live', live);
         liveChip.classList.toggle('is-wait', connState === 'connecting' || (connState === 'connected' && !live));
-        liveText.textContent = connState === 'connected' ? (live ? '直播中' : '等待首帧') : (connState === 'connecting' ? '连接中…' : '待机');
+        liveText.textContent = connState === 'connected' ? (live ? '直播中' : '等待首帧') : (connState === 'connecting' ? '连接中…' : '未连接');
     }
 }
 
@@ -1815,7 +1764,7 @@ function updateStatus(state) {
 function notReadyMsg() {
     return connState === 'connecting'
         ? '数字人还在连接中，请等连接完成后重试'
-        : '数字人还没连上，先在页面下方点「开始连接」';
+        : '数字人还没连上，请先点「开始连接」';
 }
 
 // 画面区覆盖层：连接中 / 首帧还没到时给一句话，别让用户对着黑框猜
@@ -1849,7 +1798,11 @@ async function syncAppliedVoice(sid, signal, seq = connectSeq) {
 function setSessionId(sid) {
     sessionid = sid;
     rememberStageSession(sid);
-    document.getElementById('sessionIdDisplay').textContent = 'SID: ' + (sid || '-');
+    const display = document.getElementById('sessionIdDisplay');
+    display.hidden = !sid;
+    display.textContent = sid ? '会话：' + sid : '';
+    document.getElementById('btnRecToggle').hidden = !sid;
+    if (!sid) hideAudioHint();
     if (window.StageControl) window.StageControl.syncNow();
 }
 
@@ -1890,7 +1843,7 @@ function hideAudioHint() {
     const btn = document.getElementById('btnAudio');
     if (btn) btn.style.display = 'none';
     const hint = document.getElementById('audioHint');
-    if (hint) hint.textContent = '声音已开启';
+    if (hint) hint.textContent = '';
 }
 
 function enableAudio() {
@@ -4177,7 +4130,7 @@ initCaptionUi();
 (function () {
     var q = new URLSearchParams(location.search);
     var forced = q.get('show_control');
-    var legacySrc = '/assets/js/stage-control.js?v=20261209-captions-1';
+    var legacySrc = '/assets/js/stage-control.js?v=20261209-home-1';
     var standalone = forced === '0';
     function setShowActive(on) {
         // 资料层用哪套数据源：Show Control 生效时只认 show state 的 graphic；
@@ -4198,7 +4151,7 @@ initCaptionUi();
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261209-captions-1';
+    var show = '/assets/js/show-agent.js?v=20261209-home-1';
     if (forced === '0') return load(legacy);
     if (forced === '1') return load(show);
     // 自动探测：Show Control Plane 已部署就切 v1，否则保持 v0。

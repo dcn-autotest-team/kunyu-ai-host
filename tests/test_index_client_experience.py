@@ -195,6 +195,8 @@ class IndexRecordingToastTest(_StaticPageServer):
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
             page = self._open_page(browser)
+            self.assertTrue(page.locator("#btnRecToggle").is_hidden())
+            self.assertTrue(page.locator("#btnDownload").is_hidden())
             page.click("#btnStart")
             page.wait_for_function(
                 "typeof sessionid !== 'undefined' && sessionid === 'sid-0'"
@@ -220,6 +222,7 @@ class IndexRecordingToastTest(_StaticPageServer):
             page.wait_for_function(
                 "document.getElementById('recToast').classList.contains('show')"
             )
+            self.assertTrue(page.locator("#btnDownload").is_visible())
             # 文件大小来自假 HEAD 的 2 MB
             page.wait_for_function(
                 "document.getElementById('recToast').textContent.indexOf('2.0 MB') >= 0"
@@ -473,57 +476,80 @@ class IndexBigscreenVideoSelectionTest(_StaticPageServer):
             self.assertEqual(self._errors, [])
             browser.close()
 
+    def _play_stage_frames(self, page):
+        # Empty MediaStreams never play; freeze real canvas frames, not a synthetic age.
+        page.evaluate("""async () => {
+            const canvas = document.createElement('canvas');
+            canvas.width = canvas.height = 32;
+            const ctx = canvas.getContext('2d');
+            const stream = canvas.captureStream(0);
+            const track = stream.getVideoTracks()[0];
+            let n = 0;
+            function draw() {
+                ctx.fillStyle = ++n % 2 ? '#432' : '#234';
+                ctx.fillRect(0, 0, 32, 32);
+                track.requestFrame();
+            }
+            const main = document.getElementById('video');
+            main.muted = true;
+            main.srcObject = stream;
+            window.__stageFrames = setInterval(draw, 60);
+            draw();
+            await main.play();
+        }""")
+
     def test_bigscreen_frame_clock_only_runs_when_visible(self):
         from playwright.sync_api import sync_playwright
 
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
             page = self._open_page(browser)
-            page.add_script_tag(
-                url=self.base_url + "/assets/js/show-agent.js?v=test-bigscreen-clock"
-            )
-            page.wait_for_function(
-                "window.ShowAgent && typeof ShowAgent.syncBigscreenClock === 'function' "
-                "&& typeof lastVideoFrameAt !== 'undefined'"
-            )
-            page.evaluate(
-                """
-                () => {
-                    const main = document.getElementById('video');
-                    const big = document.getElementById('bigscreenVideo');
-                    main.srcObject = new MediaStream();
-                    big.srcObject = main.srcObject;
-                    big.requestVideoFrameCallback = (cb) => { window.__bigTick = cb; };
-                    delete big.__kunyuBigClock;
-                    ShowAgent.syncBigscreenClock();
+            page.add_script_tag(url=self.base_url + "/assets/js/show-agent.js")
+            self._play_stage_frames(page)
+            page.evaluate("""() => {
+                window.__tick = {};
+                for (const id of ['video', 'bigscreenVideo']) {
+                    const el = document.getElementById(id);
+                    el.requestVideoFrameCallback = cb => { __tick[id] = cb; return 1; };
+                    el.cancelVideoFrameCallback = () => {};
                 }
-                """
-            )
+                visibleStageVideoStalled();
+            }""")
+            age = "ShowAgent.status().video.last_frame_age_ms"
+            self.assertIsNone(page.evaluate(age))
+            page.evaluate("__tick.video()")
+            self.assertIsNotNone(page.evaluate(age))
 
-            # 普通舞台：大屏时钟不刷新，避免隐藏元素掩盖真正的 #video 断流。
-            page.evaluate("lastVideoFrameAt = 0")
-            page.evaluate("window.__bigTick()")
-            self.assertEqual(page.evaluate("lastVideoFrameAt"), 0)
-
-            # 大屏：可见的 #bigscreenVideo 帧必须刷新看门狗时钟；进入大屏
-            # 还必须强制重挂一次时钟，不能依赖隐藏期间的旧 rVFC 回调。
-            page.evaluate("enterBigScreen()")
-            page.wait_for_function("document.getElementById('bigscreen').hidden === false")
-            self.assertGreaterEqual(
-                page.evaluate("document.getElementById('bigscreenVideo').__kunyuBigClockGen"),
-                2,
-            )
-            page.evaluate("lastVideoFrameAt = 0")
-            page.evaluate("window.__bigTick()")
-            self.assertGreater(page.evaluate("lastVideoFrameAt"), 0)
-
-            page.evaluate("exitBigScreen()")
-            page.wait_for_function("document.getElementById('bigscreen').hidden === true")
-            page.evaluate("lastVideoFrameAt = 0")
-            page.evaluate("window.__bigTick()")
-            self.assertEqual(page.evaluate("lastVideoFrameAt"), 0)
+            # 已遮住或已退出的画面即使迟到一帧，也不能冒充当前画面。
+            page.get_by_role("button", name="大屏模式").click()
+            page.wait_for_function("!document.getElementById('bigscreenVideo').paused")
+            page.evaluate("visibleStageVideoStalled(); __tick.video()")
+            self.assertIsNone(page.evaluate(age))
+            page.evaluate("__tick.bigscreenVideo()")
+            self.assertIsNotNone(page.evaluate(age))
+            page.keyboard.press("Escape")
+            page.wait_for_function("document.getElementById('bigscreen').hidden")
+            page.evaluate("visibleStageVideoStalled(); __tick.bigscreenVideo()")
+            self.assertIsNone(page.evaluate(age))
+            page.evaluate("__tick.video()")
+            self.assertIsNotNone(page.evaluate(age))
             self.assertEqual(self._errors, [])
             browser.close()
+
+    def _connected_stage(self, page):
+        page.evaluate("start()")
+        page.wait_for_function("__pcs.length === 1 && sessionid === 'sid-0'")
+        page.evaluate("__pcs[0].setConnectionState('connected')")
+        page.add_script_tag(url=self.base_url + "/assets/js/show-agent.js")
+        self._play_stage_frames(page)
+        page.evaluate("""() => {
+            window.__stallCalls = 0;
+            const real = scheduleAutoReconnect;
+            scheduleAutoReconnect = function(kind) {
+                if (kind === 'stalled') window.__stallCalls += 1;
+                return real.apply(this, arguments);
+            };
+        }""")
 
     def test_visibility_grace_prevents_false_reconnect(self):
         from playwright.sync_api import sync_playwright
@@ -531,49 +557,22 @@ class IndexBigscreenVideoSelectionTest(_StaticPageServer):
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
             page = self._open_page(browser)
-            page.evaluate("start()")
-            page.wait_for_timeout(400)
-            page.evaluate("__pcs[0].setConnectionState('connected')")
-            page.add_script_tag(
-                url=self.base_url + "/assets/js/show-agent.js?v=test-visibility"
-            )
-            page.wait_for_function("window.ShowAgent && typeof ShowAgent.status === 'function'")
-            page.evaluate(
-                """
-                () => {
-                    const big = document.getElementById('bigscreenVideo');
-                    big.srcObject = new MediaStream();
-                    big.requestVideoFrameCallback = (cb) => { window.__bigTick = cb; };
-                    delete big.__kunyuBigClock;
-                    ShowAgent.syncBigscreenClock();
-                    window.__stallCalls = 0;
-                    const real = scheduleAutoReconnect;
-                    scheduleAutoReconnect = function(kind) {
-                        window.__stallCalls += 1;
-                        return real.apply(this, arguments);
-                    };
-                    Object.defineProperty(document, 'hidden', {configurable: true, value: true});
-                    document.dispatchEvent(new Event('visibilitychange'));
-                    lastVideoFrameAt = Date.now() - 11000;
-                }
-                """
-            )
-            # 后台 12s：看门狗必须跳过，不能重连。
+            self._connected_stage(page)
+            page.wait_for_function("() => { visibleStageVideoStalled(); return stagePresentedFrameAgeMs() !== null; }")
+            page.evaluate("""() => {
+                clearInterval(window.__stageFrames);
+                Object.defineProperty(document, 'hidden', {configurable: true, value: true});
+                document.dispatchEvent(new Event('visibilitychange'));
+            }""")
             page.wait_for_timeout(12000)
             self.assertEqual(page.evaluate("window.__stallCalls"), 0)
             self.assertEqual(page.evaluate("__pcs.length"), 1)
-
-            # 回到前台：宽限期先刷新时钟，不能立刻误重连。
-            page.evaluate(
-                """
-                () => {
-                    Object.defineProperty(document, 'hidden', {configurable: true, value: false});
-                    document.dispatchEvent(new Event('visibilitychange'));
-                }
-                """
-            )
+            page.evaluate("""() => {
+                Object.defineProperty(document, 'hidden', {configurable: true, value: false});
+                document.dispatchEvent(new Event('visibilitychange'));
+            }""")
             page.wait_for_timeout(3000)
-            self.assertLess(page.evaluate("Date.now() - lastVideoFrameAt"), 3500)
+            self.assertFalse(page.evaluate("visibleStageVideoStalled()"))
             self.assertEqual(page.evaluate("window.__stallCalls"), 0)
             self.assertEqual(page.evaluate("__pcs.length"), 1)
             self.assertEqual(self._errors, [])
@@ -585,36 +584,12 @@ class IndexBigscreenVideoSelectionTest(_StaticPageServer):
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
             page = self._open_page(browser)
-            page.evaluate("start()")
-            page.wait_for_timeout(400)
-            page.evaluate("__pcs[0].setConnectionState('connected')")
-            page.add_script_tag(
-                url=self.base_url + "/assets/js/show-agent.js?v=test-stall"
-            )
-            page.wait_for_function("window.ShowAgent && typeof ShowAgent.status === 'function'")
-            page.evaluate(
-                """
-                () => {
-                    const main = document.getElementById('video');
-                    const big = document.getElementById('bigscreenVideo');
-                    main.srcObject = new MediaStream();
-                    big.srcObject = main.srcObject;
-                    document.getElementById('bigscreen').hidden = false;
-                    document.body.classList.add('bigscreen-on');
-                    window.__stallCalls = 0;
-                    const real = scheduleAutoReconnect;
-                    scheduleAutoReconnect = function(kind) {
-                        window.__stallCalls += 1;
-                        return real.apply(this, arguments);
-                    };
-                    main.requestVideoFrameCallback = () => 0;
-                    big.requestVideoFrameCallback = () => 0;
-                    lastVideoFrameAt = Date.now() - 11000;
-                }
-                """
-            )
-            # 可见大屏真的没有帧：看门狗必须触发一次重连，不能被宽限期掩盖。
-            page.wait_for_timeout(13000)
+            self._connected_stage(page)
+            page.get_by_role("button", name="大屏模式").click()
+            page.wait_for_function("() => { visibleStageVideoStalled(); return stagePresentedFrameAgeMs() !== null; }")
+            page.evaluate("clearInterval(window.__stageFrames)")
+            # 已经播放的大屏真的停止出帧：必须触发一次重连，不能被宽限期掩盖。
+            page.wait_for_function("__pcs.length === 2", timeout=17000)
             self.assertEqual(page.evaluate("window.__stallCalls"), 1)
             self.assertEqual(page.evaluate("__pcs.length"), 2)
             self.assertEqual(self._errors, [])

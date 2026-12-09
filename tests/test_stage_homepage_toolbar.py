@@ -42,7 +42,7 @@ class _Buttons(HTMLParser):
 
 
 class StageEntryMarkup(unittest.TestCase):
-    def test_fullscreen_is_one_named_native_icon_button(self):
+    def test_fullscreen_is_one_named_native_button_with_visible_label(self):
         buttons = _Buttons()
         buttons.feed((WEB / "index.html").read_text(encoding="utf-8"))
         matches = [b for b in buttons.buttons if b[0].get("onclick") == "enterBigScreen()"]
@@ -50,7 +50,7 @@ class StageEntryMarkup(unittest.TestCase):
         attrs, children, words = matches[0]
         self.assertEqual(attrs.get("aria-label"), "大屏模式")
         self.assertEqual(attrs.get("type"), "button")
-        self.assertFalse("".join(words).strip(), "Only the icon belongs inside the button")
+        self.assertEqual("".join(words).strip(), "大屏")
         self.assertTrue(any(tag == "svg" and a.get("aria-hidden") == "true" for tag, a in children))
         self.assertTrue(any(tag == "use" and a.get("href") == "#i-maximize" for tag, a in children))
 
@@ -80,7 +80,10 @@ class StageEntryBrowser(unittest.TestCase):
             return route.fulfill(status=204, body="")
 
         self.page.route("**/*", serve)
-        self.page.add_init_script("window.WebSocket=class extends EventTarget { close(){} send(){} };")
+        self.page.add_init_script("""window.WebSocket=class extends EventTarget {
+            constructor() { super(); window.controlSocket = this; }
+            close() {} send() {}
+        };""")
 
     def wait_for_windowed_stage(self, cdp):
         self.page.wait_for_function("document.querySelector('#bigscreen').hidden && !document.fullscreenElement")
@@ -94,36 +97,34 @@ class StageEntryBrowser(unittest.TestCase):
                 self.fail(f"browser window still {state} after leaving the stage")
             sleep(0.02)
 
-    def test_hint_does_not_move_any_controls_or_cover_the_picture(self):
+    def test_standby_actions_fit_above_picture_and_keep_keyboard_order(self):
         p = self.page
         for width in (320, 390, 1280, 1920):
             with self.subTest(width=width):
                 p.set_viewport_size({"width": width, "height": 900})
                 p.goto("http://stage.test/index.html?show_control=0")
-                btn = p.get_by_role("button", name="大屏模式", exact=True)
-                hint = p.locator(".stage-action-hint")
-                self.assertTrue(p.get_by_role("button", name="开始连接", exact=True).is_visible())
-                self.assertTrue(p.locator("#statusBadge").is_visible())
-                self.assertTrue(p.locator(".stage-controls").get_by_role("button", name="大屏模式", exact=True).is_visible())
-                p.mouse.move(0, 0)
-                self.assertTrue(hint.is_hidden())
-                before = btn.bounding_box()
-                self.assertGreaterEqual(min(before["width"], before["height"]), 44)
-                self.assertGreaterEqual(before["x"], 0)
-                self.assertLessEqual(before["x"] + before["width"], width)
+                full = p.get_by_role("button", name="大屏模式", exact=True)
+                start = p.get_by_role("button", name="开始连接", exact=True)
+                picture = p.locator("#videoFrame").bounding_box()
+                self.assertTrue(p.locator("#monitorLive").is_visible())
+                self.assertTrue(p.locator("#btnRecToggle").is_hidden())
+                self.assertTrue(p.locator("#btnDownload").is_hidden())
+                self.assertTrue(p.locator("#sessionIdDisplay").is_hidden())
+                self.assertNotIn("声音已开启", p.locator("body").inner_text())
+                for button in (start, full):
+                    box = button.bounding_box()
+                    self.assertGreaterEqual(min(box["height"], box["width"]), 44)
+                    self.assertGreaterEqual(box["x"], 0)
+                    self.assertLessEqual(box["x"] + box["width"], width)
+                    self.assertLessEqual(box["y"] + box["height"], picture["y"] + 1)
                 self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth"), width)
-                btn.hover()
-                self.assertTrue(hint.is_visible())
-                self.assertEqual(before, btn.bounding_box())
-                self.assertGreaterEqual(hint.bounding_box()["y"], p.locator("#videoFrame").bounding_box()["y"] + p.locator("#videoFrame").bounding_box()["height"] - 1)
-                p.mouse.move(0, 0)
-                # From subtitle settings, disabled download and hidden audio are
-                # skipped on standby; Tab must reach fullscreen using the real order.
+                before = full.bounding_box()
+                full.hover()
+                self.assertEqual(before, full.bounding_box())
                 p.locator("#btnCaptionSettings").focus()
                 p.keyboard.press("Tab")
-                self.assertTrue(btn.evaluate("b => b === document.activeElement"))
-                self.assertTrue(hint.is_visible())
-                self.assertEqual(before, btn.bounding_box())
+                self.assertTrue(full.evaluate("b => b === document.activeElement"))
+                self.assertEqual(before, full.bounding_box())
 
     def test_first_step_is_contextual_not_a_tour_or_a_program_caption(self):
         p = self.page
@@ -134,10 +135,10 @@ class StageEntryBrowser(unittest.TestCase):
                 p.goto("http://stage.test/index.html?show_control=0")
                 start = p.get_by_role("button", name="开始连接", exact=True)
                 tip = p.locator("#stageFirstStep")
-                self.assertEqual(p.locator(".stage-hero .eyebrow").inner_text(), "舞台监看")
+                self.assertTrue(p.get_by_role("heading", name="鲲语 · 舞台监看", level=1).is_visible())
                 self.assertTrue(tip.is_visible())
                 self.assertEqual(start.get_attribute("aria-describedby"), "stageFirstStep")
-                self.assertTrue(tip.evaluate("e => e.previousElementSibling.id === 'btnStart'"))
+                self.assertTrue(p.locator("#videoEmpty #stageFirstStep").is_visible())
                 self.assertEqual(p.locator("#videoEmptyText").inner_text(), "")
                 p.evaluate("beginOpening(); setVideoEmpty('正在连接数字人…');")
                 self.assertTrue(tip.is_hidden())
@@ -153,6 +154,25 @@ class StageEntryBrowser(unittest.TestCase):
                 p.evaluate("stop()")
                 self.assertTrue(tip.is_hidden())
                 self.assertIn("开始连接", p.locator("#videoEmptyText").inner_text())
+
+    def test_mute_broadcasts_preserve_browser_audio_recovery(self):
+        p = self.page
+        for mode in ("1", "0"):
+            with self.subTest(mode=mode):
+                p.goto("http://stage.test/index.html?show_control=" + mode)
+                p.wait_for_function("window.controlSocket && typeof controlSocket.onmessage === 'function'")
+                p.evaluate("showAudioHint()")
+                for revision, muted in enumerate((True, False), 1):
+                    msg = ({"type": "state", "data": {"revision": revision, "program": {"scene": "avatar_live"},
+                                                     "audio": {"muted": muted}}}
+                           if mode == "1" else {"type": "command", "id": str(revision),
+                                                "action": "audio_mute_set", "args": {"muted": muted}})
+                    p.evaluate("msg => controlSocket.onmessage({data: JSON.stringify(msg)})", msg)
+                    self.assertEqual("节目已静音" in p.locator("#stageMuteHint").inner_text(), muted)
+                    self.assertIn("开启声音", p.locator("#audioHint").inner_text())
+                    self.assertTrue(p.get_by_role("button", name="开启声音", exact=True).is_visible())
+                p.evaluate("hideAudioHint()")
+                self.assertTrue(p.locator("#audioHint").is_hidden())
 
     def test_clock_recording_and_transient_notice_still_fit_a_narrow_header(self):
         p = self.page
