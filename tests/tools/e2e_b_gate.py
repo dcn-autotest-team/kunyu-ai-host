@@ -8,8 +8,9 @@ disturbs a live show).  Both modes point ``BENCH_API``/``KUNYU_LOG_FILE`` at
 the isolated instance and write ``tests/baseline/gates/<id>.json/.GATE.md``.
 
 Usage:
-    venv/bin/python tests/tools/e2e_b_gate.py --id E2E-B-20261208
-    venv/bin/python tests/tools/e2e_b_gate.py --mode hit --id E2E-A-20261208
+    BASE=tests/baseline/20261208_t16_30fps
+    venv/bin/python tests/tools/e2e_b_gate.py --baseline "$BASE" --mode hit
+    venv/bin/python tests/tools/e2e_b_gate.py --baseline "$BASE" --mode miss
 """
 from __future__ import annotations
 
@@ -53,10 +54,10 @@ def remove_miss_clips(cache_root: Path, marker: str) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="E2E-B cache-miss gate")
-    parser.add_argument("--id", default="E2E-B-" + datetime.now().strftime("%Y%m%d-%H%M%S"))
+    parser.add_argument("--id", help="new artifact id; existing reports are never reused")
     parser.add_argument("--miss-text", default="联调验收定在周三")
-    parser.add_argument("--baseline", default="tests/baseline/20261206_m01")
-    parser.add_argument("--target-final-audio", type=float, default=3.2)
+    parser.add_argument("--baseline", default="tests/baseline/20261208_t16_30fps")
+    parser.add_argument("--target-final-audio", type=float, help="seconds; hit defaults to 0.5, miss to 3.2")
     parser.add_argument("--target-opening-audio", type=float, default=0.5)
     # E2E-A（全缓存）复用同一套隔离环境：--mode hit 不删 clip，验证缓存命中。
     parser.add_argument("--mode", choices=["miss", "hit"], default="miss",
@@ -64,6 +65,17 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--keep-runtime", action="store_true")
     args = parser.parse_args()
+    if args.id is None:
+        args.id = ("E2E-A-" if args.mode == "hit" else "E2E-B-") + datetime.now().strftime("%Y%m%d-%H%M%S")
+    if not args.id or Path(args.id).name != args.id or args.id in (".", ".."):
+        parser.error("--id must be a single filename")
+    if args.target_final_audio is None:
+        args.target_final_audio = 0.5 if args.mode == "hit" else 3.2
+    out_json = GATES / f"{args.id}.json"
+    out_md = GATES / f"{args.id}.GATE.md"
+    if out_json.exists() or out_md.exists():
+        print(f"FAIL: report already exists for {args.id}; use a new --id", flush=True)
+        return 2
 
     import yaml
     av = _load_av_module()
@@ -92,7 +104,7 @@ def main() -> int:
 
     proc = av.start_app(runtime, port, video_policy=None)
     try:
-        if not av.wait_status(base, 90):
+        if not av.wait_status(base, proc, timeout=90):
             print("FAIL: isolated app did not become ready", flush=True)
             return 2
         print(f"[e2e-b] isolated app ready at {base}", flush=True)
@@ -112,15 +124,25 @@ def main() -> int:
         ]
         print(f"[e2e-b] gate: {' '.join(cmd)}", flush=True)
         rc = subprocess.call(cmd, cwd=str(ROOT), env=env)
-        out_json = GATES / f"{args.id}.json"
-        if out_json.exists():
+        if rc:
+            return rc
+        if not out_json.is_file() or not out_md.is_file():
+            print(f"FAIL: missing JSON or GATE.md for {args.id}", flush=True)
+            return 1
+        try:
             data = json.loads(out_json.read_text(encoding="utf-8"))
-            status = data.get("status")
-            failures = data.get("failures") or []
-            print(f"[e2e-b] gate status={status} failures={failures}", flush=True)
-            return 0 if rc == 0 and status in ("PASS", "SKIP") else 1
-        print(f"[e2e-b] no gate json at {out_json}", flush=True)
-        return rc or 1
+        except (OSError, ValueError) as exc:
+            print(f"FAIL: cannot read {out_json}: {exc}", flush=True)
+            return 1
+        if not isinstance(data, dict) or data.get("run") != args.id:
+            print(f"FAIL: report does not identify this run ({args.id})", flush=True)
+            return 1
+        components = data.get("component_status")
+        passed = (data.get("status") == "PASS" and isinstance(components, dict)
+                  and components.get("e2e") == "PASS" and data.get("failures") == [])
+        print(f"[e2e-b] gate status={data.get('status')} components={components} "
+              f"failures={data.get('failures')}", flush=True)
+        return 0 if passed else 1
     finally:
         av.stop_app(proc)
         if not args.keep_runtime:
