@@ -1,0 +1,425 @@
+{
+  "gate": "FIRST-FRAME-BENCH-20261209",
+  "status": "PASS (tool only)",
+  "base": "d467629e62bf67f94a2c04c66747d5a358a75320",
+  "old_bench_blob": "03d426b3e320b61017cddf270c4fc45e306e70f6",
+  "candidate_bench_blob": "43dc9f6a39d338edf4b76f6d8fbf535cb79afac4",
+  "input_patch_sha256": "d8dd943d406529fc5a023d3bdc8a9dfaaa2bcaa6a241879fbbdfdf87121789a6",
+  "unit": {
+    "new": "3/3",
+    "neighbours": "8/8 (includes Node replay: 8/8)",
+    "invalid_zero_runs_exit": 2
+  },
+  "cases": [
+    {
+      "case": "A-positive",
+      "bench_exit": 0,
+      "required_exit": 0,
+      "exit_contract_met": true,
+      "outcome_from_raw": {
+        "attempted": 2,
+        "presented": 2,
+        "missing_runs": [],
+        "passed": true
+      },
+      "peer_cleanup_pending_after_measurement": 2,
+      "runs": [
+        {
+          "run": 1,
+          "input": "av",
+          "offer_ms": 150.3,
+          "track_ms": 153,
+          "first_frame_ms": 219.8,
+          "rvfc_meta": {
+            "presentedFrames": 2,
+            "mediaTime": 0.054,
+            "width": 160,
+            "height": 96
+          },
+          "generated_video": 165,
+          "sent_packets": {
+            "audio": 274,
+            "video": 165
+          },
+          "sampled_rx_audio_packets": 199,
+          "sampled_rx_decoded": 120,
+          "rx_at_timeout": null
+        },
+        {
+          "run": 2,
+          "input": "av",
+          "offer_ms": 189.9,
+          "track_ms": 192,
+          "first_frame_ms": 253.7,
+          "rvfc_meta": {
+            "presentedFrames": 2,
+            "mediaTime": 0.052,
+            "width": 160,
+            "height": 96
+          },
+          "generated_video": 165,
+          "sent_packets": {
+            "audio": 274,
+            "video": 165
+          },
+          "sampled_rx_audio_packets": 144,
+          "sampled_rx_decoded": 87,
+          "rx_at_timeout": null
+        }
+      ]
+    },
+    {
+      "case": "A-no-video",
+      "bench_exit": 0,
+      "required_exit": 1,
+      "exit_contract_met": false,
+      "outcome_from_raw": {
+        "attempted": 1,
+        "presented": 0,
+        "missing_runs": [
+          1
+        ],
+        "passed": false
+      },
+      "peer_cleanup_pending_after_measurement": 1,
+      "runs": [
+        {
+          "run": 1,
+          "input": "no-video",
+          "offer_ms": 140.3,
+          "track_ms": 143,
+          "first_frame_ms": null,
+          "rvfc_meta": null,
+          "generated_video": 0,
+          "sent_packets": {
+            "audio": 314,
+            "video": 0
+          },
+          "sampled_rx_audio_packets": 200,
+          "sampled_rx_decoded": null,
+          "rx_at_timeout": null
+        }
+      ]
+    },
+    {
+      "case": "A-decoded-no-presentation",
+      "bench_exit": 0,
+      "required_exit": 1,
+      "exit_contract_met": false,
+      "outcome_from_raw": {
+        "attempted": 1,
+        "presented": 0,
+        "missing_runs": [
+          1
+        ],
+        "passed": false
+      },
+      "peer_cleanup_pending_after_measurement": 1,
+      "runs": [
+        {
+          "run": 1,
+          "input": "drain",
+          "offer_ms": 146.4,
+          "track_ms": 149.2,
+          "first_frame_ms": null,
+          "rvfc_meta": null,
+          "generated_video": 188,
+          "sent_packets": {
+            "audio": 312,
+            "video": 188
+          },
+          "sampled_rx_audio_packets": 200,
+          "sampled_rx_decoded": 120,
+          "rx_at_timeout": null
+        }
+      ]
+    },
+    {
+      "case": "B-positive",
+      "bench_exit": 0,
+      "required_exit": 0,
+      "exit_contract_met": true,
+      "outcome_from_raw": {
+        "attempted": 2,
+        "presented": 2,
+        "missing_runs": [],
+        "passed": true
+      },
+      "peer_cleanup_pending_after_measurement": 2,
+      "runs": [
+        {
+          "run": 1,
+          "input": "av",
+          "offer_ms": 187.9,
+          "track_ms": 190.2,
+          "first_frame_ms": 260.4,
+          "rvfc_meta": {
+            "presentedFrames": 2,
+            "mediaTime": 0.054,
+            "width": 160,
+            "height": 96
+          },
+          "generated_video": 170,
+          "sent_packets": {
+            "audio": 283,
+            "video": 170
+          },
+          "sampled_rx_audio_packets": 197,
+          "sampled_rx_decoded": 118,
+          "rx_at_timeout": null
+        },
+        {
+          "run": 2,
+          "input": "av",
+          "offer_ms": 180.4,
+          "track_ms": 182.8,
+          "first_frame_ms": 255.5,
+          "rvfc_meta": {
+            "presentedFrames": 2,
+            "mediaTime": 0.054,
+            "width": 160,
+            "height": 96
+          },
+          "generated_video": 168,
+          "sent_packets": {
+            "audio": 278,
+            "video": 168
+          },
+          "sampled_rx_audio_packets": 133,
+          "sampled_rx_decoded": 81,
+          "rx_at_timeout": null
+        }
+      ]
+    },
+    {
+      "case": "B-no-video",
+      "bench_exit": 1,
+      "required_exit": 1,
+      "exit_contract_met": true,
+      "outcome_from_raw": {
+        "attempted": 1,
+        "presented": 0,
+        "missing_runs": [
+          1
+        ],
+        "passed": false
+      },
+      "peer_cleanup_pending_after_measurement": 1,
+      "runs": [
+        {
+          "run": 1,
+          "input": "no-video",
+          "offer_ms": 144.8,
+          "track_ms": 147.5,
+          "first_frame_ms": null,
+          "rvfc_meta": null,
+          "generated_video": 0,
+          "sent_packets": {
+            "audio": 315,
+            "video": 0
+          },
+          "sampled_rx_audio_packets": 196,
+          "sampled_rx_decoded": null,
+          "rx_at_timeout": {
+            "connection": "connected",
+            "ice": "connected",
+            "dtls": "connected",
+            "videoTrack": true,
+            "readyState": 0,
+            "width": 0,
+            "height": 0,
+            "selectedPair": {
+              "local": "prflx",
+              "remote": "host"
+            },
+            "videoRtp": []
+          }
+        }
+      ]
+    },
+    {
+      "case": "B-decoded-no-presentation",
+      "bench_exit": 1,
+      "required_exit": 1,
+      "exit_contract_met": true,
+      "outcome_from_raw": {
+        "attempted": 1,
+        "presented": 0,
+        "missing_runs": [
+          1
+        ],
+        "passed": false
+      },
+      "peer_cleanup_pending_after_measurement": 1,
+      "runs": [
+        {
+          "run": 1,
+          "input": "drain",
+          "offer_ms": 149.7,
+          "track_ms": 152.5,
+          "first_frame_ms": null,
+          "rvfc_meta": null,
+          "generated_video": 186,
+          "sent_packets": {
+            "audio": 309,
+            "video": 186
+          },
+          "sampled_rx_audio_packets": 199,
+          "sampled_rx_decoded": 120,
+          "rx_at_timeout": {
+            "connection": "connected",
+            "ice": "connected",
+            "dtls": "connected",
+            "videoTrack": true,
+            "readyState": 0,
+            "width": 0,
+            "height": 0,
+            "selectedPair": {
+              "local": "prflx",
+              "remote": "host"
+            },
+            "videoRtp": [
+              {
+                "packets": 176,
+                "bytes": 34239,
+                "framesReceived": 176,
+                "framesDecoded": 176
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "case": "B-mixed",
+      "bench_exit": 1,
+      "required_exit": 1,
+      "exit_contract_met": true,
+      "outcome_from_raw": {
+        "attempted": 3,
+        "presented": 2,
+        "missing_runs": [
+          2
+        ],
+        "passed": false
+      },
+      "peer_cleanup_pending_after_measurement": 3,
+      "runs": [
+        {
+          "run": 1,
+          "input": "av",
+          "offer_ms": 187,
+          "track_ms": 189.6,
+          "first_frame_ms": 260,
+          "rvfc_meta": {
+            "presentedFrames": 2,
+            "mediaTime": 0.053,
+            "width": 160,
+            "height": 96
+          },
+          "generated_video": 169,
+          "sent_packets": {
+            "audio": 281,
+            "video": 169
+          },
+          "sampled_rx_audio_packets": 197,
+          "sampled_rx_decoded": 118,
+          "rx_at_timeout": null
+        },
+        {
+          "run": 2,
+          "input": "no-video",
+          "offer_ms": 190.2,
+          "track_ms": 192.7,
+          "first_frame_ms": null,
+          "rvfc_meta": null,
+          "generated_video": 0,
+          "sent_packets": {
+            "audio": 312,
+            "video": 0
+          },
+          "sampled_rx_audio_packets": 133,
+          "sampled_rx_decoded": null,
+          "rx_at_timeout": {
+            "connection": "connected",
+            "ice": "connected",
+            "dtls": "connected",
+            "videoTrack": true,
+            "readyState": 0,
+            "width": 0,
+            "height": 0,
+            "selectedPair": {
+              "local": "prflx",
+              "remote": "host"
+            },
+            "videoRtp": []
+          }
+        },
+        {
+          "run": 3,
+          "input": "av",
+          "offer_ms": 146.8,
+          "track_ms": 149.3,
+          "first_frame_ms": 212.1,
+          "rvfc_meta": {
+            "presentedFrames": 2,
+            "mediaTime": 0.056,
+            "width": 160,
+            "height": 96
+          },
+          "generated_video": 168,
+          "sent_packets": {
+            "audio": 278,
+            "video": 168
+          },
+          "sampled_rx_audio_packets": 42,
+          "sampled_rx_decoded": 26,
+          "rx_at_timeout": null
+        }
+      ]
+    },
+    {
+      "case": "B-no-route",
+      "bench_exit": 1,
+      "required_exit": 1,
+      "exit_contract_met": true,
+      "outcome_from_raw": {
+        "attempted": 1,
+        "presented": 0,
+        "missing_runs": [
+          1
+        ],
+        "passed": false
+      },
+      "peer_cleanup_pending_after_measurement": 0,
+      "runs": [
+        {
+          "run": 1,
+          "input": "no-route",
+          "offer_ms": 671.3,
+          "track_ms": 673.9,
+          "first_frame_ms": null,
+          "rvfc_meta": null,
+          "generated_video": 0,
+          "sent_packets": {
+            "audio": 0,
+            "video": 0
+          },
+          "sampled_rx_audio_packets": null,
+          "sampled_rx_decoded": null,
+          "rx_at_timeout": {
+            "connection": "new",
+            "ice": "new",
+            "dtls": "new",
+            "videoTrack": true,
+            "readyState": 0,
+            "width": 0,
+            "height": 0,
+            "selectedPair": null,
+            "videoRtp": []
+          }
+        }
+      ]
+    }
+  ]
+}

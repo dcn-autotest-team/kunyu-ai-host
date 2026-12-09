@@ -4,7 +4,8 @@ Measures click -> ICE gathered / offer answered / video readyState>=2 /
 first decoded video frame / currentTime>0 / playing. Uses fake media devices;
 no production service is touched (pass an isolated --server).
 
-Evidence: <out>/browser_runs.json, console.jsonl, screenshots.
+Evidence: <out>/browser_runs.json, console.jsonl, screenshots. A missing
+presented frame in any run fails the benchmark, even after a valid answer.
 """
 from __future__ import annotations
 
@@ -13,8 +14,6 @@ import json
 import statistics
 import time
 from pathlib import Path
-
-from playwright.sync_api import sync_playwright
 
 INIT_PERF = r"""
 (() => {
@@ -134,7 +133,47 @@ def wait_state(page, timeout_s=30.0):
     return last
 
 
+def receiver_at_timeout(page):
+    # Only this tab's video receiver, before disconnect. Do not save SDP,
+    # addresses, ports, candidate URLs or credentials in this snapshot.
+    return page.evaluate("""async () => {
+      const peer = typeof pc === 'undefined' ? null : pc;
+      const rx = peer?.getReceivers().find(r => r.track?.kind === 'video');
+      const v = document.getElementById('video');
+      const out = {connection: peer?.connectionState ?? null, ice: peer?.iceConnectionState ?? null,
+                   dtls: rx?.transport?.state ?? null, videoTrack: !!rx,
+                   readyState: v.readyState, width: v.videoWidth, height: v.videoHeight,
+                   selectedPair: null, videoRtp: null};
+      if (!rx) return out;
+      try {
+        const pair = rx.transport?.iceTransport?.getSelectedCandidatePair?.();
+        if (pair) out.selectedPair = {local: pair.local?.type, remote: pair.remote?.type};
+      } catch (_) { /* not available on every browser */ }
+      let timer;
+      try {
+        const report = await Promise.race([
+          rx.getStats(), new Promise(resolve => { timer = setTimeout(resolve, 1000); })
+        ]);
+        if (report) {
+          out.videoRtp = [...report.values()].filter(s => s.type === 'inbound-rtp' && s.kind === 'video')
+            .map(s => ({packets: s.packetsReceived ?? null, bytes: s.bytesReceived ?? null,
+                        framesReceived: s.framesReceived ?? null, framesDecoded: s.framesDecoded ?? null}));
+        }
+      } catch (_) { /* null means unavailable, not zero packets */ }
+      finally { clearTimeout(timer); }
+      return out;
+    }""")
+
+
+def first_frame_outcome(runs):
+    missing = [r["run"] for r in runs if r.get("firstFrameMs") is None]
+    return {"attempted": len(runs), "presented": len(runs) - len(missing),
+            "missing_runs": missing, "passed": bool(runs) and not missing}
+
+
 def main() -> int:
+    from playwright.sync_api import sync_playwright
+
     ap = argparse.ArgumentParser()
     ap.add_argument("--server", default="https://127.0.0.1:8021")
     ap.add_argument("--out", default="/tmp/perf-e2e/baseline/browser")
@@ -145,6 +184,8 @@ def main() -> int:
     ap.add_argument("--settle-after-first-frame", type=float, default=3.0)
     ap.add_argument("--timeout", type=float, default=30.0)
     args = ap.parse_args()
+    if args.runs < 1:
+        ap.error("--runs must be positive")
     expect_voice = args.expect_voice or args.voice
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -197,6 +238,7 @@ def main() -> int:
             run.update(state)
             if state.get("firstFrameMs") is None:
                 run["failed"] = "no first video frame within timeout"
+                run["receiver_at_timeout"] = receiver_at_timeout(page)
                 page.screenshot(path=str(out / f"run{i}_failed.png"))
             else:
                 page.wait_for_timeout(int(args.settle_after_first_frame * 1000))
@@ -224,7 +266,9 @@ def main() -> int:
                             render_error: d.render_error, tts_error: d.tts_error};
                 }""")
             result["runs"].append(run)
-            page.click("#btnDisconnect")
+            disconnect = page.locator("#btnDisconnect")
+            if disconnect.is_visible() and disconnect.is_enabled():
+                disconnect.click()
             page.wait_for_timeout(int(args.idle_between * 1000))
 
         browser.close()
@@ -246,11 +290,12 @@ def main() -> int:
     for key in ("iceMs", "offerMs", "trackMs", "ready2Ms", "currentTimeMs", "firstFrameMs", "playingMs"):
         summary[key] = stats(key)
     summary["fps_window"] = [r.get("fps_window") for r in result["runs"]]
+    summary["first_frame_outcome"] = first_frame_outcome(result["runs"])
     summary["errors"] = result["errors"]
     result["summary"] = summary
     (out / "browser_summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(summary, ensure_ascii=False, indent=2))
-    return 0
+    return 0 if summary["first_frame_outcome"]["passed"] else 1
 
 
 if __name__ == "__main__":
