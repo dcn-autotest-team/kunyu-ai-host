@@ -1,0 +1,228 @@
+{
+  "base": "b9fc1ac5c2002c1381f043abb51f9fa742c260cf",
+  "candidate_stage_blob": "fd39bfb4c8ef3cfd0316031a13a7c49d6ba339ee",
+  "environment": "isolated loopback Chromium / TURN over TCP, synthetic 160x96 video",
+  "timings_ms": {
+    "receiver_turn_connect_delay": 5400,
+    "ice_gather_cap": 5000,
+    "programme_response_delay": 1600,
+    "stats_sample_after_wait": 900,
+    "wait_for_remote_frame_and_live_inline": 12000,
+    "wait_for_remote_frame_and_live_full_js": 26000
+  },
+  "fields": {
+    "version": "full-js denotes a repeat with repository stage scripts",
+    "offer_at": "milliseconds after click, when the local HTTP handler saw the POST",
+    "offer_types": "number of relay lines in the receiver localDescription when the POST was observed",
+    "sentCandidateTypes": "candidate types in that HTTP request body, including repeated SDP media sections",
+    "iceTimes": "candidate-event millisecond offsets on the instrumented browser peers",
+    "answerMs": "click to application of remote description",
+    "frame": "first callback for the remote 160x96 canvas stream on #video in milliseconds from click",
+    "packets": "inbound video RTP packetsReceived",
+    "received": "inbound video framesReceived",
+    "decoded": "inbound video framesDecoded",
+    "null": "no observation/report, not a measured numeric zero"
+  },
+  "runs": [
+    {
+      "version": "base-late",
+      "offer": [
+        {
+          "path": "/kunyu/offer",
+          "sentCandidateTypes": [],
+          "at": 6649,
+          "types": 3
+        }
+      ],
+      "unhandled": [],
+      "external": [],
+      "browser": "158.0.8127.0",
+      "pc": "connecting",
+      "ice": "checking",
+      "dtls": null,
+      "selected": null,
+      "pairState": null,
+      "localRelayProtocol": null,
+      "packets": null,
+      "received": null,
+      "decoded": null,
+      "frame": null,
+      "stage": "opening",
+      "answerMs": 6807,
+      "active": "video",
+      "video": 0,
+      "iceErr": [],
+      "iceCnt": [
+        "relay",
+        "relay",
+        "relay",
+        "relay"
+      ],
+      "iceTimes": [
+        5482,
+        5482,
+        5483,
+        6735
+      ],
+      "configured": 1,
+      "receiver": "complete",
+      "sender": "complete"
+    },
+    {
+      "version": "candidate-late",
+      "offer": [
+        {
+          "path": "/kunyu/offer",
+          "sentCandidateTypes": [
+            "relay",
+            "relay",
+            "relay"
+          ],
+          "at": 6640,
+          "types": 3
+        }
+      ],
+      "unhandled": [],
+      "external": [],
+      "browser": "158.0.8127.0",
+      "pc": "connected",
+      "ice": "connected",
+      "dtls": "connected",
+      "selected": [
+        "relay",
+        "relay"
+      ],
+      "pairState": "succeeded",
+      "localRelayProtocol": "tcp",
+      "packets": 24,
+      "received": 24,
+      "decoded": 23,
+      "frame": {
+        "target": "video",
+        "ms": 6908,
+        "width": 160,
+        "height": 96
+      },
+      "stage": "live",
+      "answerMs": 6787,
+      "active": "video",
+      "video": 160,
+      "iceErr": [],
+      "iceCnt": [
+        "relay",
+        "relay",
+        "relay",
+        "relay"
+      ],
+      "iceTimes": [
+        5485,
+        5485,
+        5485,
+        6718
+      ],
+      "configured": 1,
+      "receiver": "complete",
+      "sender": "complete"
+    },
+    {
+      "version": "base-late-full-js",
+      "offer": [
+        {
+          "path": "/kunyu/offer",
+          "sentCandidateTypes": [],
+          "at": 6646,
+          "types": 3
+        }
+      ],
+      "unhandled": [],
+      "external": [],
+      "browser": "158.0.8127.0",
+      "pc": "closed",
+      "ice": "closed",
+      "dtls": null,
+      "selected": null,
+      "pairState": null,
+      "localRelayProtocol": null,
+      "packets": null,
+      "received": null,
+      "decoded": null,
+      "frame": null,
+      "stage": "error",
+      "answerMs": 6783,
+      "active": "video",
+      "video": 2,
+      "iceErr": [],
+      "iceCnt": [
+        "relay",
+        "relay",
+        "relay",
+        "relay"
+      ],
+      "iceTimes": [
+        5496,
+        5497,
+        5497,
+        6715
+      ],
+      "configured": 1,
+      "receiver": "complete",
+      "sender": "complete"
+    },
+    {
+      "version": "candidate-late-full-js",
+      "offer": [
+        {
+          "path": "/kunyu/offer",
+          "sentCandidateTypes": [
+            "relay",
+            "relay",
+            "relay"
+          ],
+          "at": 6669,
+          "types": 3
+        }
+      ],
+      "unhandled": [],
+      "external": [],
+      "browser": "158.0.8127.0",
+      "pc": "connected",
+      "ice": "connected",
+      "dtls": "connected",
+      "selected": [
+        "relay",
+        "relay"
+      ],
+      "pairState": "succeeded",
+      "localRelayProtocol": "tcp",
+      "packets": 24,
+      "received": 24,
+      "decoded": 24,
+      "frame": {
+        "target": "video",
+        "ms": 6905,
+        "width": 160,
+        "height": 96
+      },
+      "stage": "live",
+      "answerMs": 6849,
+      "active": "video",
+      "video": 160,
+      "iceErr": [],
+      "iceCnt": [
+        "relay",
+        "relay",
+        "relay",
+        "relay"
+      ],
+      "iceTimes": [
+        5498,
+        5498,
+        5498,
+        6765
+      ],
+      "configured": 1,
+      "receiver": "complete",
+      "sender": "complete"
+    }
+  ]
+}
