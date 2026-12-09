@@ -1,0 +1,326 @@
+"""Same-origin transport for the active stage when WebRTC media cannot get through.
+
+The primary stage exchanges its private control-socket key for a short-lived,
+single-use WebSocket ticket. Only the current programme can be viewed. Frames
+are never saved to disk, nor is this endpoint a general-purpose proxy.
+"""
+import asyncio
+import hmac
+import io
+import json
+import os
+import re
+import secrets
+import time
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from fractions import Fraction
+from urllib.parse import urlsplit
+
+import av
+from aiohttp import web
+from pyee.asyncio import AsyncIOEventEmitter
+
+from utils.logger import logger
+
+
+MIME = 'video/mp4; codecs="avc1.42C01F,mp4a.40.2"'
+PROTOCOL = "kunyu-stage-v1"
+_VIEWER = re.compile(r"[a-zA-Z0-9_-]{1,64}\Z")
+
+
+class _Sink(io.RawIOBase):
+    def __init__(self):
+        self.data = bytearray()
+
+    def writable(self):
+        return True
+
+    def write(self, buf):
+        if len(self.data) + len(buf) > 3 * 1024 * 1024:
+            raise BufferError("stage media fragment too large")
+        self.data.extend(buf)
+        return len(buf)
+
+    def take(self):
+        buf = bytes(self.data)
+        self.data.clear()
+        return buf
+
+
+class StageMux:
+    """Low-latency fragmented MP4. Both tracks use the same monotonic clock."""
+    def __init__(self):
+        self.sink = _Sink()
+        self.out = None
+        self.pcm = deque()
+        self.samples = 0
+        self.last_pts = -1
+
+    def _open(self, frame):
+        self.out = av.open(self.sink, "w", format="mp4", options={
+            "movflags": "empty_moov+default_base_moof+frag_keyframe",
+            "frag_duration": "180000", "max_interleave_delta": "100000",
+            "flush_packets": "1",
+        })
+        scale = min(1, 1280 / frame.width, 720 / frame.height)
+        self.video = self.out.add_stream("libx264", rate=30)
+        self.video.width = max(2, int(frame.width * scale) // 2 * 2)
+        self.video.height = max(2, int(frame.height * scale) // 2 * 2)
+        self.video.pix_fmt = "yuv420p"
+        self.video.codec_context.thread_count = 2
+        self.video.codec_context.time_base = Fraction(1, 90000)
+        self.video.options = {"preset": "ultrafast", "tune": "zerolatency",
+                              "profile": "baseline", "level": "3.1", "crf": "23",
+                              "x264-params": "keyint=30:scenecut=0:vbv-maxrate=3000:vbv-bufsize=1500"}
+        self.audio = self.out.add_stream("aac", rate=16000)
+        self.audio.layout = "mono"
+        self.audio.bit_rate = 48000
+
+    def push(self, video, audio, elapsed):
+        if self.out is None:
+            self._open(video)
+        self.pcm.extend(audio)
+        if len(self.pcm) > 30 or elapsed * 16000 - self.samples > 32000:
+            raise BufferError("stage media encoder fell behind")
+        while self.samples <= round(elapsed * 16000):
+            pcm = av.AudioFrame(format="s16", layout="mono", samples=320)
+            if self.pcm:
+                src = self.pcm.popleft()
+                if (src.sample_rate, src.samples, src.layout.name, src.format.name) != (16000, 320, "mono", "s16"):
+                    raise ValueError("unexpected programme PCM format")
+                data = bytes(src.planes[0])[:640]
+            else:
+                data = bytes(640)
+            pcm.planes[0].update(data)
+            pcm.pts, pcm.sample_rate, pcm.time_base = self.samples, 16000, Fraction(1, 16000)
+            self.samples += 320
+            for packet in self.audio.encode(pcm):
+                self.out.mux(packet)
+        scaled = video.reformat(width=self.video.width, height=self.video.height, format="yuv420p")
+        if scaled is video:
+            # The relay's other subscribers may still be encoding the original.
+            scaled = av.VideoFrame.from_ndarray(scaled.to_ndarray(), format="yuv420p")
+        self.last_pts = max(self.last_pts + 1, round(elapsed * 90000))
+        scaled.pts, scaled.time_base = self.last_pts, Fraction(1, 90000)
+        for packet in self.video.encode(scaled):
+            self.out.mux(packet)
+        return self.sink.take()
+
+    def close(self):
+        if self.out is not None:
+            try:
+                for stream in (self.audio, self.video):
+                    for packet in stream.encode(None):
+                        self.out.mux(packet)
+            finally:
+                self.out.close()
+                self.out = None
+        return self.sink.take()
+
+
+class _Messages(AsyncIOEventEmitter):
+    label = "stage-stream"
+    readyState = "open"
+
+    def __init__(self):
+        super().__init__()
+        self.queue = asyncio.Queue(maxsize=64)
+
+    def send(self, text):
+        self.queue.put_nowait(text)
+
+
+class StageViewer(AsyncIOEventEmitter):
+    """One viewer of the RTCManager programme, with an HTTPS media sink."""
+    def __init__(self):
+        super().__init__()
+        self.connectionState = "connected"
+        self.tracks = {}
+        self.channel = _Messages()
+        self.closed = asyncio.Event()
+
+    async def close(self):
+        if self.closed.is_set():
+            return
+        self.connectionState = "closed"
+        self.channel.readyState = "closed"
+        self.channel.emit("close")
+        self.closed.set()
+        for track in self.tracks.values():
+            track.stop()
+
+
+class StageMediaGate:
+    def __init__(self):
+        self.ticket = None
+        self.busy = False
+
+    def issue(self, control_ws, origin, viewer, resume):
+        value = secrets.token_urlsafe(32)
+        self.ticket = (value, time.monotonic() + 12, control_ws, origin, viewer, resume)
+        return value
+
+    def consume(self, value, control_ws, origin):
+        item = self.ticket
+        if (not item or not value or not value.isascii() or not hmac.compare_digest(item[0], value)
+                or time.monotonic() >= item[1] or item[2] is not control_ws or item[3] != origin):
+            return None
+        self.ticket = None
+        return item[4:]
+
+
+GATE = web.AppKey("stage_media_gate", StageMediaGate)
+
+
+def enabled():
+    return os.getenv("KUNYU_STAGE_HTTPS_MEDIA", "1") != "0"
+
+
+def _same_origin_post(request):
+    origin = request.headers.get("Origin", "")
+    try:
+        src = urlsplit(origin)
+        if src.scheme not in ("https", "http") or not src.netloc or src.path or src.query or src.fragment or src.username:
+            return False
+    except ValueError:
+        return False
+    # Fetch Metadata is browser-controlled. The authenticated path proxy forwards
+    # it unchanged even though it replaces Host with the loopback upstream.
+    site = request.headers.get("Sec-Fetch-Site")
+    if site is not None:
+        return site == "same-origin"
+    return origin == request.scheme + "://" + request.host
+
+
+async def media_ticket(request):
+    from server.show_routes import SHOW_STAGE, _authorized
+    bridge = request.app[SHOW_STAGE]
+    owner_ws = bridge.stage_ws
+    key = request.headers.get("X-Kunyu-Stage", "")
+    if not enabled() or not request.app.get("rtc_manager"):
+        raise web.HTTPServiceUnavailable(text="同源媒体通道未启用")
+    if (not _authorized(request) or not _same_origin_post(request) or not bridge.online()
+            or not key.isascii() or not key or not hmac.compare_digest(key, bridge.media_key)):
+        raise web.HTTPForbidden(text="只有当前主舞台可连接节目流")
+    if request.content_type != "application/json" or request.content_length is None or request.content_length > 2048:
+        raise web.HTTPBadRequest(text="invalid stage media request")
+    try:
+        data = await request.json()
+    except ValueError:
+        raise web.HTTPBadRequest(text="invalid stage media request")
+    if (not isinstance(data, dict) or not isinstance(data.get("viewer_id"), str)
+            or not _VIEWER.fullmatch(data["viewer_id"])):
+        raise web.HTTPBadRequest(text="invalid stage viewer")
+    resume = str(data.get("resume") or "")
+    if resume and not _VIEWER.fullmatch(resume):
+        raise web.HTTPBadRequest(text="invalid stage resume")
+    if bridge.stage_ws is not owner_ws or not bridge.online() or not hmac.compare_digest(key, bridge.media_key):
+        raise web.HTTPForbidden(text="主舞台已更换")
+    token = request.app[GATE].issue(owner_ws, request.headers["Origin"], data["viewer_id"], resume)
+    return web.json_response({"ticket": token}, headers={"Cache-Control": "no-store"})
+
+
+async def _pump(ws, peer):
+    video, audio = peer.tracks["video"], peer.tracks["audio"]
+    pending = deque()
+    mux = StageMux()
+    # Keep libav off the aiohttp loop and close it on the same worker even when
+    # a browser disappears in the middle of an encode.
+    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stage-media")
+    loop = asyncio.get_running_loop()
+
+    async def collect_audio():
+        while True:
+            frame = await audio.recv()
+            if len(pending) >= 30:
+                raise BufferError("stage media audio backlog")
+            pending.append(frame)
+
+    async def stream():
+        start, previous_slot = None, -1
+        while True:
+            frame = await asyncio.wait_for(video.recv(), timeout=12)
+            now = loop.time()
+            if start is None:
+                start = now
+            slot = round((now - start) * 30)
+            if slot <= previous_slot:
+                continue  # Never encode more than 30fps even for a faster programme.
+            previous_slot = slot
+            batch = list(pending)
+            pending.clear()
+            chunk = await loop.run_in_executor(pool, mux.push, frame, batch, now - start)
+            if chunk:
+                await asyncio.wait_for(ws.send_bytes(chunk), timeout=3)
+
+    async def messages():
+        while True:
+            data = await peer.channel.queue.get()
+            await asyncio.wait_for(ws.send_json({"event": data}), timeout=3)
+
+    async def watch_socket():
+        # Receive-only: the only expected application action is closing the tab.
+        await ws.receive()
+
+    tasks = [asyncio.create_task(coro) for coro in
+             (stream(), collect_audio(), messages(), watch_socket(), peer.closed.wait())]
+    try:
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            task.result()
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        try:
+            await loop.run_in_executor(pool, mux.close)
+        finally:
+            pool.shutdown(wait=False)
+
+
+async def media_ws(request):
+    from server.show_routes import SHOW_STAGE
+    bridge = request.app[SHOW_STAGE]
+    gate = request.app[GATE]
+    protocols = [x.strip() for x in request.headers.get("Sec-WebSocket-Protocol", "").split(",")]
+    if not enabled() or not bridge.online() or len(protocols) != 2 or protocols[0] != PROTOCOL:
+        raise web.HTTPForbidden(text="invalid stage media request")
+    owner_ws = bridge.stage_ws
+    ids = gate.consume(protocols[1], owner_ws, request.headers.get("Origin"))
+    if not ids:
+        raise web.HTTPForbidden(text="expired stage media ticket")
+    if gate.busy:
+        raise web.HTTPConflict(text="主舞台媒体通道正在使用")
+    gate.busy = True
+    ws = web.WebSocketResponse(protocols=[PROTOCOL], heartbeat=15, max_msg_size=1024)
+    peer = StageViewer()
+    manager = request.app["rtc_manager"]
+    sid = None
+    try:
+        await ws.prepare(request)
+        if bridge.stage_ws is not owner_ws or not bridge.online():
+            raise PermissionError("stage ownership changed")
+        bridge.media_viewer = peer
+        sid, info = await manager.open_stage_stream(peer, *ids)
+        if peer.closed.is_set() or bridge.stage_ws is not owner_ws:
+            raise PermissionError("stage ownership changed")
+        await ws.send_json({"session": info, "mime": MIME})
+        await _pump(ws, peer)
+    except Exception as exc:
+        # After a WS upgrade errors are protocol close frames, never HTTP 500 bodies.
+        logger.warning("[STAGE-MEDIA] stream ended: %s", type(exc).__name__)
+        if ws.prepared and not ws.closed:
+            await ws.close(code=1011, message=b"programme stream unavailable")
+    finally:
+        try:
+            if sid:
+                await manager.close_stage_stream(sid, peer)
+            await peer.close()
+            if ws.prepared and not ws.closed:
+                await ws.close()
+        finally:
+            if bridge.media_viewer is peer:
+                bridge.media_viewer = None
+            gate.busy = False
+    return ws

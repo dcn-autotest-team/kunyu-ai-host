@@ -297,7 +297,7 @@ class ShowState:
             "recording": False,
             "stalled": False,
             "video": {
-                "width": 0, "height": 0, "frames": 0,
+                "width": 0, "height": 0, "frames": 0, "presented": False,
                 "dropped": 0, "last_frame_age_ms": 0,
             },
         }
@@ -532,7 +532,8 @@ class ShowState:
         connected = bool(self._stage_connected)
         lease = self.active_lease(now)
         frame = self._frame_info(now)
-        avatar_ok = str(self._avatar.get("conn") or "") == "connected"
+        media_connected = self._avatar["conn"] == "connected"
+        avatar_ok = online and media_connected and self._avatar["video"]["presented"] and not self._avatar["stalled"]
         frame_ok = bool(frame["available"] and frame["age_sec"] is not None
                         and frame["age_sec"] <= 5.0)
         checks = [
@@ -544,7 +545,8 @@ class ShowState:
             },
             {
                 "id": "avatar", "label": "数字人画面", "ok": avatar_ok, "critical": True,
-                "detail": "媒体连接 %s" % (self._avatar.get("conn") or "idle"),
+                "detail": ("节目画面已呈现" if avatar_ok else "画面停滞" if media_connected and self._avatar["stalled"]
+                           else "媒体已接通，等待舞台首帧" if media_connected else "媒体连接 %s" % self._avatar["conn"]),
             },
             {
                 "id": "frame", "label": "舞台缩略图", "ok": frame_ok, "critical": False,
@@ -633,6 +635,7 @@ class ShowState:
                          now_ms: Optional[int] = None) -> None:
         now = int(now_ms if now_ms is not None else self._clock())
         self._stage_connected = bool(online)
+        self._avatar["video"]["presented"] = False
         if online:
             self._stage_last_seen_ms = now
             if page:
@@ -677,8 +680,10 @@ class ShowState:
             if val is not None:
                 self._avatar[key] = val
         video = data.get("video")
+        target = self._avatar["video"]
+        target["presented"] = (isinstance(video, dict) and video.get("presented") is True
+                               and conn == "connected")
         if isinstance(video, dict):
-            target = self._avatar["video"]
             width = _as_int(video.get("width"))
             height = _as_int(video.get("height"))
             frames = _as_int(video.get("frames", video.get("decoded_frames")))

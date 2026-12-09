@@ -28,6 +28,7 @@ import asyncio
 import hmac
 import json
 import os
+import secrets
 import time
 import uuid
 from typing import Any, Dict, Optional
@@ -97,6 +98,8 @@ class StageBridge:
     def __init__(self, state: ShowState) -> None:
         self.state = state
         self.stage_ws: Optional[web.WebSocketResponse] = None
+        self.media_key = ""
+        self.media_viewer = None
         # 舞台页身份（浏览器标签页 sessionStorage 里的 owner_id）：同一个
         # 标签页刷新可接管自己，其他标签页在现役页面关闭前只能待命，避免
         # 随手打开一个 index.html 就把会场大屏踢成“离线”。
@@ -144,6 +147,9 @@ class StageBridge:
                 await old.close(code=4009, message=b"stage taken over")
             except Exception:  # noqa: BLE001
                 logger.debug("[SHOW] close old stage ws failed", exc_info=True)
+        if self.media_viewer is not None:
+            await self.media_viewer.close()
+        self.media_key = secrets.token_urlsafe(32)
         self.stage_ws = ws
         self.stage_owner = owner
         self.state.set_stage_online(True, page=page)
@@ -151,6 +157,9 @@ class StageBridge:
 
     async def detach(self, ws: web.WebSocketResponse) -> None:
         if self.stage_ws is ws:
+            self.media_key = ""
+            if self.media_viewer is not None:
+                await self.media_viewer.close()
             self.stage_ws = None
             self.stage_owner = None
             self.state.set_stage_online(False)
@@ -535,7 +544,12 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
                             "message": "另一个舞台页正在控制；本页进入待命"})
         await ws.close(code=4008, message=b"stage busy")
         return ws
-    await ws.send_json({"type": "hello", "data": {"state": state.snapshot()}})
+    hello = {"state": state.snapshot()}
+    if owner and request.app.get("rtc_manager") is not None:
+        from server.stage_media import enabled
+        if enabled():
+            hello["media_key"] = bridge.media_key
+    await ws.send_json({"type": "hello", "data": hello})
     logger.info("[SHOW] stage websocket connected from %s page=%s owner=%s",
                 request.remote, page, owner or "-")
 
@@ -618,6 +632,11 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
     app.router.add_post("/api/show/audio", show_audio_post)
     app.router.add_get("/api/show/ws", show_ws)
     app.router.add_get("/api/show/monitor", show_monitor)
+    if app.get("rtc_manager") is not None:
+        from server.stage_media import GATE, StageMediaGate, media_ticket, media_ws
+        app[GATE] = StageMediaGate()
+        app.router.add_post("/api/show/media-ticket", media_ticket)
+        app.router.add_get("/api/show/media", media_ws)
     logger.info("[SHOW] show control routes enabled at /api/show/* "
                 "(state=%s audit=%s)",
                 getattr(state, "_state_path", None), getattr(state, "_audit_path", None))

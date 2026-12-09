@@ -1383,6 +1383,7 @@
 <div class="caption-drawer-backdrop" id="captionBackdrop" onclick="closeCaptionDrawer()"></div>
 
 <script src="/assets/js/caption-text.js?v=20261209-captions-3"></script>
+<script src="/assets/js/stage-https-media.js?v=1"></script>
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="/assets/js/stage-sidebar.js?v=20261208c"></script>
 <script>
@@ -1447,7 +1448,8 @@ function tickOpening() {
     if (drivingState !== 'opening') { clearInterval(_openingTicker); _openingTicker = null; return; }
     const s = Math.floor((Date.now() - _openingStartedAt) / 1000);
     if (_answerAppliedAt !== null && performance.now() - _answerAppliedAt >= STAGE_FIRST_FRAME_MS) {
-        // 信令已应答，但还没有本代远端画面。保留连接，支持晚到首帧，不自行重拨。
+        if (pc && pc.transport !== 'https' && canSwitchStageMedia() && switchStageMedia(connectSeq, pc)) return;
+        // 没有可用同源通道时，保留原连接等待晚到首帧。
         clearInterval(_openingTicker); _openingTicker = null;
         drivingState = 'delayed';
         setStatusCopy('尚未收到数字人画面', pictureWaitCopy() + '可继续等待或点「重新连接」。');
@@ -1487,6 +1489,7 @@ function markStageLive() {
     if ((drivingState !== 'opening' && drivingState !== 'delayed') || !_sawRemoteFrame || _answerAppliedAt === null) return;
     clearFirstFrameWatch();
     drivingState = 'live';
+    if (pc?.transport === 'https') { pc.presented(); updateStatus(true); }
     renderStageMediaState();
     console.info('[index] first remote video frame after %dms', Math.round(Date.now() - _openingStartedAt));
     clearInterval(_openingTicker); _openingTicker = null;
@@ -2145,6 +2148,71 @@ async function negotiate(myPc, mySeq, myAbort) {
     }
 }
 
+function canSwitchStageMedia() {
+    return !!(window.KunyuStageMedia?.supported() && window.ShowAgent?.mediaAvailable?.());
+}
+
+function switchStageMedia(seq, previous) {
+    if (seq !== connectSeq || pc !== previous || !canSwitchStageMedia()) return false;
+    const resume = sessionid || storedStageSession() || '';
+    const generation = ++connectSeq;
+    pc = null;
+    if (connectAbort) { connectAbort.abort(); connectAbort = null; }
+    if (dc) { try { dc.close(); } catch (_) {} dc = null; }
+    if (previous) previous.close();
+    beginOpening();
+    updateStatus('connecting');
+    setStatusCopy('正在打开数字人画面', '正在通过同源媒体通道接收节目…');
+    const current = () => generation === connectSeq && pc === link;
+    let link;
+    function failed(reason) {
+        if (generation !== connectSeq) return;
+        pc = null; setSessionId(null); updateStatus(false);
+        clearSubtitles(); failOpening(reason); showError(reason);
+    }
+    try {
+        link = window.KunyuStageMedia.open({
+            ticket: signal => window.ShowAgent.mediaTicket(stageViewerId(), resume, signal),
+            onSession(info) {
+                if (!current()) return;
+                setSessionId(info.sessionid);
+                viewerInstance = info.viewer_instance;
+                viewerAudioOwner = !!info.audio_owner;
+                appliedVoice = info.voice || '';
+                applyViewerAudio();
+                _answerAppliedAt = performance.now();
+                markStageLive();
+            },
+            onTrack(track) {
+                if (!current()) return;
+                const video = track.kind === 'video';
+                const el = document.getElementById(video ? 'video' : 'audio');
+                const stream = new MediaStream([track]);
+                el.srcObject = stream;
+                if (video) {
+                    setVideoMutedOnly(true);
+                    el.play().catch(() => {});
+                    syncBigscreenVideo();
+                    watchFirstVideoFrame(link, generation, stream);
+                } else {
+                    el.volume = document.getElementById('video').volume;
+                    applyViewerAudio();
+                    if (!holdVoiceForPausedPreview(el)) el.play().then(hideAudioHint).catch(showAudioHint);
+                }
+            },
+            onEvent(data) {
+                if (current()) {
+                    if (data?.type === 'viewer_state') applyViewerState(data);
+                    else displaySubtitle(data);
+                }
+            },
+            onError: failed,
+        });
+        pc = link;
+    } catch (_) { failed('无法打开同源节目流'); }
+    return true;
+}
+
 async function start() {
     if (!start._auto) {
         manualDisconnect = false;
@@ -2169,6 +2237,8 @@ async function start() {
     updateStatus('connecting');
     beginOpening();
     setVideoEmpty('正在连接数字人…');
+    if (canSwitchStageMedia() && document.querySelector('meta[name="kunyu-base-path"]') &&
+        !window.KunyuStageMedia.hasTurn(window.KUNYU_ICE_SERVERS) && switchStageMedia(mySeq, null)) return;
     const config = { sdpSemantics: 'unified-plan' };
     const defaultIceServers = isPrivateLanHost(location.hostname) ? [] : [{ urls: [
         'stun:stun.miwifi.com:3478',
@@ -2228,6 +2298,8 @@ async function start() {
             interruptedSid = null;
             updateStatus(true);
         } else if (myPc.connectionState === 'disconnected' || myPc.connectionState === 'failed') {
+            if (myPc.connectionState === 'failed' && _answerAppliedAt !== null &&
+                drivingState !== 'live' && switchStageMedia(mySeq, myPc)) return;
             if (myPc.connectionState === 'disconnected' && sessionid) interruptedSid = sessionid;
             clearSubtitles();
             updateStatus(false);
@@ -4178,7 +4250,7 @@ initCaptionUi();
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261209-monitor-1';
+    var show = '/assets/js/show-agent.js?v=20261209-stage-media';
     if (forced === '0') return load(legacy);
     if (forced === '1') return load(show);
     // 自动探测：Show Control Plane 已部署就切 v1，否则保持 v0。

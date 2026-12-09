@@ -484,6 +484,36 @@ class RTCManager:
             self._notify_viewer_state(sessionid)
         return pc, sessionid
 
+    async def open_stage_stream(self, peer, viewer_id, resume):
+        """Attach the HTTPS stage to the same player/relay as the LAN viewers."""
+        current = self._current_program_sid()
+        sid, _ = await self._browser_session({}, resume=resume if resume == current else None,
+                                              viewer_id=viewer_id)
+        avatar = session_manager.get_session(sid)
+        self._track_peer(sid, peer, viewer_id=viewer_id, role="stage")
+        try:
+            if peer.closed.is_set():
+                raise ConnectionError("stage left during programme selection")
+            program = self._ensure_program(sid, avatar)
+            player, relay = program["player"], program["relay"]
+            self._players[peer] = player
+            for track in (player.video, player.audio):
+                peer.tracks[track.kind] = relay.subscribe(track, buffered=False)
+            self._setup_datachannel(peer, avatar)
+            peer.emit("datachannel", peer.channel)
+            await peer.wait_for_complete()
+            peer.emit("connectionstatechange")
+            self._notify_viewer_state(sid)
+            return sid, dict(self._viewer_state(sid, peer), sessionid=sid,
+                             viewer_instance=self._viewer_instances[peer],
+                             voice=str(getattr(getattr(avatar, "opt", None), "REF_FILE", "") or ""))
+        except BaseException:
+            await self._detach_peer(sid, peer)
+            raise
+
+    async def close_stage_stream(self, sid, peer):
+        await self._detach_peer(sid, peer)
+
     async def handle_offer(self, request):
         """处理 WebRTC offer 信令"""
         try:
@@ -883,5 +913,5 @@ class RTCManager:
         for timer in list(self._release_timers.values()):
             timer.cancel()
         self._release_timers.clear()
-        sessionids = set(self.pcs_by_session) | set(self._closing_sessions)
+        sessionids = set(self.pcs_by_session) | set(self._closing_sessions) | set(self._programs)
         await asyncio.gather(*(self.close_session(sid) for sid in sessionids))

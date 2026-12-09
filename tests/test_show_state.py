@@ -623,8 +623,11 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.state.snapshot(now)["stage"]["page"], "index.html")
 
         self.state.update_stage_status({"sessionid": "sid-stage", "conn": "connected",
+                                        "video": {"decoded_frames": 12, "presented": False}}, now_ms=now)
+        self.assertEqual(self.state.preflight(now)["status"], "NO-GO")
+        self.state.update_stage_status({"sessionid": "sid-stage", "conn": "connected",
                                         "speaking": True, "recording": False,
-                                        "video": {"width": 1080, "height": 1920,
+                                        "video": {"width": 1080, "height": 1920, "presented": True,
                                                   "decoded_frames": 12,
                                                   "dropped_frames": 1,
                                                   "last_frame_age_ms": 40,

@@ -121,6 +121,7 @@
 
     function readConnState() {
         try {
+            if (typeof drivingState !== 'undefined' && drivingState === 'error') return 'error';
             if (typeof connState !== 'undefined' && connState && connState !== 'idle') {
                 return String(connState);
             }
@@ -293,6 +294,9 @@
             last_frame_age_ms: age,
             ready_state: ready,
             paused: paused,
+            presented: typeof drivingState !== 'undefined' && drivingState === 'live' && conn === 'connected'
+                && typeof _remoteVideoStream !== 'undefined' && !!_remoteVideoStream
+                && video?.srcObject === _remoteVideoStream && ready >= 2 && width > 0 && height > 0,
             stalled: conn === 'connected' && age !== null && age > 6000,
         };
     }
@@ -1654,7 +1658,9 @@
             : '另一个舞台页正在控制；本页待命中，对方关闭后会自动接管。');
     }
 
+    let mediaKey = '';
     function handleServerHello(data) {
+        mediaKey = typeof data?.media_key === 'string' ? data.media_key : '';
         st.standby = false;  // WS 打开后仍可能被拒绝；服务端 hello 才表示获准接管。
         installCaptionHook();
         // A server restart resets its monitor_seq to 0/1.  A new hello is a
@@ -1757,6 +1763,7 @@
         ws.onclose = function (event) {
             if (st.ws !== ws) return;
             st.ws = null;
+            mediaKey = '';
             cancelAvatarReconnect();
             stopLoops();
             resetAudioBuffers();
@@ -1902,6 +1909,15 @@
         status: function () { return statusPayload(); },
         syncNow: syncNow,
         syncBigscreenClock: syncBigscreenClock,
+        mediaAvailable: () => !!mediaKey && !st.standby && st.ws?.readyState === WebSocket.OPEN,
+        async mediaTicket(viewer, resume, signal) {
+            if (!this.mediaAvailable()) throw Error('当前页面不是已接管的主舞台');
+            const response = await fetch('/api/show/media-ticket', {method: 'POST', mode: 'same-origin',
+                cache: 'no-store', signal, headers: {...stateHeaders(), 'Content-Type': 'application/json', 'X-Kunyu-Stage': mediaKey},
+                body: JSON.stringify({viewer_id: viewer, resume})});
+            if (!response.ok) throw Error('同源媒体授权失败（HTTP ' + response.status + '）');
+            return (await response.json()).ticket;
+        },
         close: function () { closeControl(true); },
         start: startControl,
     };

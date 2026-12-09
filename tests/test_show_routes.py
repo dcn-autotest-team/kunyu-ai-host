@@ -542,7 +542,7 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         await ws.send_json({"type": "status", "data": {
             "sessionid": "sid-stage", "conn": "connected",
             "video": {"width": 1080, "height": 1920,
-                      "decoded_frames": 5, "dropped_frames": 0,
+                      "decoded_frames": 5, "dropped_frames": 0, "presented": True,
                       "last_frame_age_ms": 30, "stalled": False},
         }})
         await asyncio.sleep(0.02)

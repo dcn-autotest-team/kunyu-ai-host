@@ -997,10 +997,12 @@
         const bigscreen = !!state?.display?.bigscreen;
         const captions = captionsVisible();
         const soundLabel = muted ? '已静音' : '有声';
-        const connLabel = avatar.speaking && avatar.stalled ? '发言画面停滞'
-            : connected ? (avatar.speaking ? '发言中' : '已连接 · 待机')
+        const presented = connected && stageFresh() && avatar.video?.presented === true && !avatar.stalled;
+        const connLabel = connected && avatar.stalled ? '画面停滞'
+            : connected && !presented ? '已接流 · 等待首帧'
+            : presented ? (avatar.speaking ? '发言中' : '已出画 · 待机')
             : connecting ? '连接中' : avatar.conn === 'error' ? '连接异常' : '未连接';
-        signal('avatarStatus', online ? connLabel : '—', online ? (avatar.speaking && avatar.stalled) || connecting ? 'warn' : connected ? 'ok' : 'muted' : 'muted');
+        signal('avatarStatus', online ? connLabel : '—', online ? connecting || (connected && !presented) ? 'warn' : presented ? 'ok' : 'muted' : 'muted');
         signal('stateAudio', online ? soundLabel : '—', online ? muted ? 'warn' : 'ok' : 'muted');
         const captionConfirmed = online && programSynced();
         signal('stateCaptions', !online ? '等待舞台' : !captionConfirmed ? '待确认' : captions ? '已开启' : '已关闭',
@@ -1008,14 +1010,14 @@
         signal('stateBigscreen', online ? bigscreen ? '大屏中' : '常规画面' : '—', online && bigscreen ? 'ok' : 'muted');
         signal('stateRecording', online ? recording ? '录制中' : '未录制' : '—', online && recording ? 'bad' : 'muted');
         setText('stageHint', !online ? '等待舞台上线' : canWrite() ? '' : '只读监看');
-        setText('btnStageToggle', connecting ? '连接中…' : connected ? '断开画面' : '连接画面');
+        setText('btnStageToggle', connecting ? '取消连接' : connected ? '断开画面' : '连接画面');
         setText('btnAudioToggle', muted ? '恢复声音' : '静音');
         setText('btnCaptionsToggle', state ? (captions ? '开' : '关') : '—');
         $('btnCaptionsToggle').setAttribute('aria-checked', String(!!state && captions));
         $('captionScope').value = captionScope();
         setText('btnBigToggle', bigscreen ? '退出大屏' : '进入大屏');
         setText('btnRecToggle', recording ? '停止录制' : '开始录制');
-        setDisabled('btnStageToggle', !active || connecting);
+        setDisabled('btnStageToggle', !active);
         setDisabled('btnStageReconnect', !active || connecting);
         setDisabled('btnAudioToggle', !active);
         setDisabled('btnCaptionsToggle', !active);
@@ -1290,6 +1292,9 @@
         const prefix = ACTION_LABELS[action] || action;
         const applied = data.state?.stage?.applied_revision;
         const sceneAction = Object.prototype.hasOwnProperty.call(STAGE_CONFIRMED, action);
+        if ((action === 'avatar_start' || action === 'avatar_reconnect') && ack.acked && !ack.error) {
+            return {text: prefix + ' · 命令已送达，请看画面状态', tone: 'muted', note: elapsed + 'ms'};
+        }
         if (data.duplicate && !sceneAction) return {text: prefix + ' · 已确认', tone: 'ok', note: elapsed + 'ms'};
         if (data.degraded || ack.stage_online === false) return {text: prefix + ' · 已写入，切换待舞台确认', tone: 'warn', note: elapsed + 'ms'};
         if (sceneAction && (!Number.isInteger(data.revision) || data.revision < 0 || applied !== data.revision)) {
@@ -2384,8 +2389,11 @@
             });
         });
 
-        click('btnStageToggle', () => runShowCommand(avatarInfo().conn === 'connected' ? 'avatar_stop' : 'avatar_start', {},
-            avatarInfo().conn === 'connected' ? '数字人画面断开' : '数字人画面连接'));
+        click('btnStageToggle', () => {
+            const stop = ['connecting', 'connected'].includes(avatarInfo().conn);
+            return runShowCommand(stop ? 'avatar_stop' : 'avatar_start', {},
+                stop ? '已下发断开命令' : '已下发连接命令');
+        });
         click('btnStageReconnect', () => runShowCommand('avatar_reconnect', {}, '数字人画面重连'));
         click('btnAudioToggle', () => runShowCommand('audio_set', {muted: !state?.audio?.muted},
             state?.audio?.muted ? '现场声音已恢复' : '现场声音已静音'));
