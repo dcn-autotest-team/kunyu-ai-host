@@ -506,6 +506,27 @@ async def _render_hot_swap(render_url: str, avatar_id: str):
             return data
 
 
+async def _reconnect_stage_after_switch(app) -> dict:
+    """形象切换后让舞台页立刻重建媒体会话；返回 stage ack 摘要。
+
+    只在 Show Control 已注册舞台桥时生效（``?show_control=0`` 的旧链路没有
+    桥，舞台页仍靠自己的断线/看门狗重连）。失败不影响切换结果。
+    """
+    try:
+        from server.show_routes import SHOW_STAGE
+    except Exception:  # pragma: no cover - 循环导入兜底
+        return {}
+    bridge = app.get(SHOW_STAGE)
+    if bridge is None:
+        return {}
+    try:
+        result = await bridge.request_reconnect(reason="avatar_switch")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[AVATAR-SWITCH] 通知舞台重连失败：%s", exc)
+        return {"error": str(exc)[:300]}
+    return result if isinstance(result, dict) else {}
+
+
 async def activate_avatar(request):
     """POST /api/avatar/activate {avatar_id} —— 无会议时切换模板并重启渲染。"""
     if _SWITCH_LOCK.locked():
@@ -640,14 +661,18 @@ async def activate_avatar(request):
         except Exception:
             logger.exception("[AVATAR-SWITCH] 关闭旧 WebRTC 会话失败（不影响切换）")
         app_opt.avatar_id = avatar_id
-        logger.info("[AVATAR-SWITCH] %s -> %s ok frames=%s load_sec=%s",
-                    old, avatar_id, frames, load_sec)
+        # 立刻让舞台页重建媒体会话：隐藏的舞台标签页要等用户切回来才会被
+        # 看门狗发现，否则现场/编导台会一直停在旧形象上。
+        reconnect = await _reconnect_stage_after_switch(request.app)
+        logger.info("[AVATAR-SWITCH] %s -> %s ok frames=%s load_sec=%s stage=%s",
+                    old, avatar_id, frames, load_sec, reconnect)
         return json_ok(data={
             "avatar_id": avatar_id,
             "changed": True,
             "previous": old,
             "frames": frames,
             "load_sec": load_sec,
+            "stage_reconnect": reconnect,
             "backup_dir": str(backup_dir),
         })
 

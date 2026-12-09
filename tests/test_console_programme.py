@@ -9,6 +9,7 @@ import copy
 import threading
 import time
 import unittest
+from base64 import b64decode
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -21,6 +22,9 @@ except Exception:  # pragma: no cover
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 ACTOR = "director"
 LEASE_ID = "lease-test"
+# 1×1 PNG：舞台回传帧的最小合法替身。
+PNG_1PX = b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==")
 
 AVATARS = [
     {"avatar_id": "tpl_warm_studio_woman", "name": "暖光演播室女主持（T13）",
@@ -98,7 +102,16 @@ class ConsoleProgrammeTest(unittest.TestCase):
                 route.fulfill(json={"code": 0, "data": {"status": "NO-GO", "checks": []}})
             elif "/api/show/audit" in url:
                 route.fulfill(json={"code": 0, "data": {"items": []}})
-            elif "/api/show/frame" in url or "/api/host/status" in url:
+            elif "/api/show/frame" in url:
+                if fake.get("frame_png"):
+                    route.fulfill(
+                        status=200, body=fake["frame_png"],
+                        headers={"Content-Type": "image/png",
+                                 "X-Frame-Ts": str(fake.get("frame_ts") or 1),
+                                 "X-Frame-Width": "853", "X-Frame-Height": "480"})
+                else:
+                    route.fulfill(status=404, json={"code": "notfound"})
+            elif "/api/host/status" in url:
                 route.fulfill(status=404, json={"code": "notfound"})
             elif "/api/host/last-chat" in url:
                 route.fulfill(json={"code": 0, "data": {"text": "", "chars": 0}})
@@ -173,6 +186,48 @@ class ConsoleProgrammeTest(unittest.TestCase):
             # 保存后回读：形象已切到 T16，音色保持 clone_1。
             page.wait_for_function(
                 "document.getElementById('programmeAvatar').value === 'tpl_meeting_room_man'")
+            self.assertEqual(errors, [])
+        finally:
+            page.close()
+
+    def test_avatar_switch_drops_stale_frame_until_stage_reconnects(self):
+        old_ts = 1000
+        state = _state()
+        state["stage"]["frame"] = {"available": True, "ts": old_ts, "age_sec": 0.4,
+                                   "width": 853, "height": 480}
+        state["avatar"]["conn"] = "connected"
+        state["avatar"]["sessionid"] = "sid-old"
+        fake = {
+            "state": state,
+            "avatars": copy.deepcopy(AVATARS),
+            "programme": {"voice": "zh_meet_m01", "default_voice": "zh_meet_m01",
+                          "updated_at": 1, "updated_by": "director"},
+            "programme_posts": [],
+            "activate": [],
+            "activate_status": 200,
+            "frame_png": PNG_1PX,
+            "frame_ts": old_ts,
+        }
+        page, errors = self.open_console(fake)
+        try:
+            page.goto(self.base + "?actor=director", wait_until="domcontentloaded")
+            page.click("#btnProgramme")
+            page.wait_for_function(
+                "document.getElementById('programmeAvatar').options.length === 2")
+            # 切换前 PGM 已经在显示旧形象的回传帧。
+            page.wait_for_function("!document.getElementById('stageFrame').hidden")
+            page.select_option("#programmeAvatar", "tpl_meeting_room_man")
+            page.click("#btnProgrammeSave")
+            page.wait_for_function(
+                "document.getElementById('programmeStatus').textContent.includes('画面重建中')")
+            # 旧帧已摘掉：不会把上一张脸继续挂在 PGM 上。
+            page.wait_for_function("document.getElementById('stageFrame').hidden")
+            self.assertEqual(page.text_content("#previewEmptyTitle"), "形象切换中")
+            # 舞台重建会话并回传新帧后，画面自动恢复，无需切标签页。
+            fake["state"]["avatar"]["sessionid"] = "sid-new"
+            fake["frame_ts"] = int(time.time() * 1000) + 5000
+            page.wait_for_function(
+                "!document.getElementById('stageFrame').hidden", timeout=10000)
             self.assertEqual(errors, [])
         finally:
             page.close()

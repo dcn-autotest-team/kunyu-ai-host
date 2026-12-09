@@ -104,7 +104,8 @@
   3. 写入新 `avatar_id` / `MUSETALK_AVATAR_ID`，调用 render 的 `POST :18830/avatar` **热切换**（模型常驻，只换 latents/coords/frames/masks；LRU 缓存最近 3 个包）；
   4. 校验 `:18830/health` 的 `avatar_id` 与期望帧数（如 380）；热切换失败才回退 `systemctl restart musetalk-render`；
   5. 失败自动恢复旧配置并重启旧形象；成功后关闭空闲 WebRTC 会话、更新运行中的 `opt.avatar_id`，不重启 8010。
-- 热切换实测：`POST /api/avatar/activate` 总耗时 **0.34–0.46 秒**，`load_sec=0.0–0.09`（缓存命中）或 0.28–3.65s（首次冷加载 380 帧）；页面从点按钮到跳转 host 约 3 秒（含页面加载/跳转）。
+  6. 成功后立刻给已连接的舞台页下发 `avatar_reconnect`（Show Control WS 命令，不占编导租约、不改节目状态），舞台 700ms 后重建 WebRTC 会话，新形象在 1–3 秒内自动上屏；不需要再切标签页触发看门狗。编导台同时摘掉旧回传帧并显示「形象切换中」，收到新会话的新帧后自动恢复。
+- 热切换实测：`POST /api/avatar/activate` 总耗时 **0.34–0.46 秒**（含 1.5s 上限的舞台重连 ack 等待；舞台离线时立即返回），`load_sec=0.0–0.09`（缓存命中）或 0.28–3.65s（首次冷加载 380 帧）；页面从点按钮到跳转 host 约 3 秒（含页面加载/跳转）。
 - 只有首次 `musetalk-render` 启动要 8–9 秒加载模型；之后切形象不重启进程。
 - 切换会关闭当前已打开的 WebRTC 画面（会议中会先被 409 拒绝）；成功后页面自动跳转 `host.html`，重新点「打开画面」即可。
 - 会议门禁实测：playback-only 进行中调用 activate 返回 409 `会议进行中（state=discussing）`；会议结束后可切。

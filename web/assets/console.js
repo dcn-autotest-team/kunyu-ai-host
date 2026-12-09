@@ -103,6 +103,10 @@
     let lastGraphicSig = '';
     let frameUrl = '';
     let frameStamp = '';
+    // 换形象后旧回传帧还是上一张脸：只接受晚于这个时间戳的新帧。
+    let frameFloorTs = 0;
+    let avatarSwitchAt = 0;
+    let avatarSwitchSid = '';
     let traceSamples = [];
     let traceSampleAt = 0;
     let uploadBusy = false;
@@ -541,8 +545,14 @@
             : staleFrame ? '数字人回传停滞' : '舞台已应用', !stage ? 'muted' : !synced || staleFrame ? 'warn' : 'ok');
         setText('programScene', sceneLabel(programTarget?.scene));
         setText('programSince', appliedProgram?.since ? '切换于 ' + fmtTime(appliedProgram.since) : program ? '控制面场景' : '');
-        paintCanvas('program', appliedProgram, !stage ? '等待舞台回传' : !appliedProgram ? '等待舞台确认'
-            : liveFrame ? '等待数字人回传' : '数字人画面未连接', !stage ? '在投屏电脑打开舞台页' : '');
+        // 换形象后舞台要重建会话；这段时间旧帧已经摘掉，明确说“切换中”。
+        const switchingAvatar = !!avatarSwitchAt && Date.now() - avatarSwitchAt < 20000;
+        paintCanvas('program', appliedProgram, !stage ? '等待舞台回传'
+            : switchingAvatar ? '形象切换中'
+            : !appliedProgram ? '等待舞台确认'
+            : liveFrame ? '等待数字人回传' : '数字人画面未连接',
+        !stage ? '在投屏电脑打开舞台页'
+            : switchingAvatar ? '正在重建数字人画面，约需 1–3 秒' : '');
 
         signal('previewStatus', !next ? '等待状态' : formDirty ? '草稿 · 待确认' : '已确认',
             !next ? 'muted' : formDirty ? 'warn' : 'ok');
@@ -551,7 +561,8 @@
         $('previewSummary').title = $('previewSummary').textContent;
         setText('runtimeProgram', programTarget ? sceneLabel(programTarget.scene) : '—');
         setText('runtimePreview', next ? (formDirty ? '草稿 · ' : '') + sceneLabel(next.scene) : '—');
-        paintCanvas('preview', next, next ? '数字人信号' : '等待待播场景', next ? (stage ? '等待画面回传' : '舞台离线') : '');
+        paintCanvas('preview', next, next ? '数字人信号' : '等待待播场景',
+            next ? (stage ? (switchingAvatar ? '形象切换中' : '等待画面回传') : '舞台离线') : '');
     }
 
     function draftFields(scene, source) {
@@ -1647,6 +1658,10 @@
             }).catch(() => null);
             if (!response?.ok) break frames;
             if (!response.headers.get('X-Frame-Ts')) break frames;
+            // 形象切换后服务端还留着上一张脸；等舞台重建会话、发出新帧再用。
+            if (Number(response.headers.get('X-Frame-Ts')) <= frameFloorTs) break frames;
+            if (avatarSwitchAt && Date.now() - avatarSwitchAt < 20000
+                    && (state?.avatar?.sessionid || '') === avatarSwitchSid) break frames;
             const blob = await response.blob();
             const stamp = response.headers.get('X-Frame-Ts') + ':' + response.headers.get('X-Frame-Width');
             if (stamp === frameStamp) break frames;
@@ -1668,11 +1683,27 @@
             const previous = frameUrl;
             frameUrl = url;
             frameStamp = stamp;
+            frameFloorTs = 0;
+            avatarSwitchAt = 0;
+            avatarSwitchSid = '';
             if (previous) URL.revokeObjectURL(previous);
             renderScenes();
             return;
         }
         // 待机态没有新帧时保留最后一帧；只有节目离开数字人场景或舞台离线时才隐藏。
+    }
+
+    // 换形象后先把旧帧摘掉：新画面要等舞台重建 WebRTC 会话才有。
+    function holdFrameForAvatarSwitch() {
+        const now = Date.now();
+        frameFloorTs = now;
+        avatarSwitchAt = now;
+        avatarSwitchSid = state?.avatar?.sessionid || '';
+        frameStamp = '';
+        const previous = frameUrl;
+        frameUrl = '';
+        if (previous) URL.revokeObjectURL(previous);
+        renderScenes();
     }
 
     // 节目音频监听：共享 16k PCM 用 AudioContext 平滑播放。
@@ -1875,6 +1906,7 @@
     let programme = null;
     let programmeAvatars = [];
     let programmeVoices = {};
+    let programmeCoverage = {avatar: '', voices: {}};
     let programmeBusy = false;
 
     function programmeStatus(text, error) {
@@ -1915,6 +1947,51 @@
             voiceSel.add(new Option(`${saved}（不在音色库）`, saved));
         }
         voiceSel.value = saved;
+        updateProgrammeVoiceNote();
+    }
+
+    // 音色可选 ≠ 音色已就绪：固定话术缓存按 avatar×voice 分目录，未命中的音色
+    // 会让开场/推进/收尾等固定句全部退回实时 TTS。
+    function updateProgrammeVoiceNote() {
+        const note = $('programmeVoiceNote');
+        const voiceSel = $('programmeVoice');
+        if (!note || !voiceSel) return;
+        const base = '音色按会话生效：下一次打开/重连画面才换音色，当前节目保持原音色。';
+        const current = programmeAvatars.find((item) => item.renderable) || null;
+        const avatar = current ? current.avatar_id : '';
+        const voice = voiceSel.value || String((programme || {}).default_voice || '');
+        if (!avatar || programmeCoverage.avatar !== avatar) {
+            note.textContent = base;
+            note.classList.remove('is-error');
+            return;
+        }
+        const cached = Number(programmeCoverage.voices[voice] || 0);
+        if (cached > 0) {
+            note.textContent = base + ` 固定话术缓存：${cached} 条（${voice}）。`;
+            note.classList.remove('is-error');
+        } else {
+            note.textContent = base + ` 该音色没有固定话术缓存（${voice}）：固定句会走实时 TTS。`;
+            note.classList.add('is-error');
+        }
+    }
+
+    async function loadProgrammeCoverage() {
+        const current = programmeAvatars.find((item) => item.renderable) || null;
+        programmeCoverage = {avatar: '', voices: {}};
+        if (!current) {
+            updateProgrammeVoiceNote();
+            return;
+        }
+        try {
+            const payload = await api(
+                '/api/host/cache-coverage?avatar=' + encodeURIComponent(current.avatar_id),
+                {timeout: 8000});
+            const data = payload.data || {};
+            programmeCoverage = {avatar: String(data.avatar || ''), voices: data.voices || {}};
+        } catch (err) {
+            programmeCoverage = {avatar: '', voices: {}};
+        }
+        updateProgrammeVoiceNote();
     }
 
     async function loadProgramme(options = {}) {
@@ -1939,6 +2016,7 @@
                 programmeVoices = {};
             }
             renderProgramme();
+            loadProgrammeCoverage();
             if (!options.quiet) {
                 const current = programmeAvatars.find((item) => item.renderable);
                 programmeStatus('当前形象：' + (current ? current.name || current.avatar_id : '未知')
@@ -1959,21 +2037,29 @@
         programmeBusy = true;
         setDisabled('btnProgrammeSave', true);
         try {
+            let avatarLabel = '';
             if (wantedAvatar && wantedAvatar !== currentAvatar) {
                 programmeStatus('正在切换形象…');
                 const payload = await api('/api/avatar/activate', {
                     method: 'POST', headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({avatar_id: wantedAvatar}), timeout: 30000,
                 });
-                programmeStatus('形象已切换：' + (avatarSel.selectedOptions[0]?.textContent || wantedAvatar));
+                avatarLabel = avatarSel.selectedOptions[0]?.textContent || wantedAvatar;
+                // 服务端切换成功后会立即通知舞台重建会话；这里先把旧画面摘掉，
+                // 新帧到了自动换上，不用再切标签页。
+                holdFrameForAvatarSwitch();
+                programmeStatus('形象已切换：' + avatarLabel + '，正在重建画面…');
             }
             const payload = await api('/api/programme', {
                 method: 'POST', headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({voice: wantedVoice, actor}),
             });
             programme = payload.data || {};
-            programmeStatus((wantedVoice ? `已保存音色「${wantedVoice}」` : '已恢复服务端默认音色')
-                + '；下一次打开/重连画面生效。');
+            const notes = [];
+            if (avatarLabel) notes.push('形象已切换：' + avatarLabel);
+            notes.push(wantedVoice ? `已保存音色「${wantedVoice}」` : '已恢复服务端默认音色');
+            notes.push(avatarLabel ? '画面重建中，几秒后自动恢复' : '下一次打开/重连画面生效。');
+            programmeStatus(notes.join('；'));
             await loadProgramme({quiet: true});
         } catch (err) {
             const conflict = err.status === 409;
@@ -1986,6 +2072,11 @@
     }
 
     function openProgrammePanel() {
+        const voiceSel = $('programmeVoice');
+        if (voiceSel && !voiceSel.dataset.coverageBound) {
+            voiceSel.dataset.coverageBound = '1';
+            voiceSel.addEventListener('change', updateProgrammeVoiceNote);
+        }
         openDrawer('programme', '节目设置');
         loadProgramme();
     }

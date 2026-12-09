@@ -173,7 +173,8 @@ class StageBridge:
             return False
 
     async def send_command(self, action: str, args: Dict[str, Any],
-                           revision: int) -> Dict[str, Any]:
+                           revision: int,
+                           timeout: float = ACK_TIMEOUT_SEC) -> Dict[str, Any]:
         if not self.online() or self.stage_ws is None:
             return {"stage_online": False, "delivered": False, "acked": False,
                     "effect_ms": None, "error": None}
@@ -193,17 +194,32 @@ class StageBridge:
             return {"stage_online": False, "delivered": False, "acked": False,
                     "effect_ms": None, "error": str(exc)[:300]}
         try:
-            ack = await asyncio.wait_for(fut, timeout=ACK_TIMEOUT_SEC)
+            ack = await asyncio.wait_for(fut, timeout=timeout)
             return ack
         except asyncio.TimeoutError:
             return {
                 "stage_online": self.state.stage_online(),
                 "delivered": True, "acked": False,
                 "effect_ms": int((time.monotonic() - started) * 1000),
-                "error": "舞台 2 秒内未确认",
+                "error": "舞台 %d 秒内未确认" % max(1, int(timeout)),
             }
         finally:
             self.pending.pop(command_id, None)
+
+    async def request_reconnect(self, *, reason: str = "",
+                                timeout: float = 1.5) -> Dict[str, Any]:
+        """让舞台页立刻重建媒体会话（编导台换形象后由服务端调用）。
+
+        这是传输层刷新：不改节目状态、不占编导租约、不写审计。形象热切换后
+        服务端会关掉旧 WebRTC 会话，隐藏的舞台标签页不一定会马上自己重连
+        （帧看门狗只在可见时运行），现场就会一直停在旧形象，直到有人切到
+        那个标签页。由服务端直接下发 avatar_reconnect，换完立即重建画面。
+        """
+        revision = self.state.snapshot().get("revision")
+        revision = int(revision) if isinstance(revision, int) else 0
+        return await self.send_command(
+            "avatar_reconnect", {"reason": reason} if reason else {}, revision,
+            timeout=timeout)
 
     def resolve_ack(self, msg: Dict[str, Any]) -> None:
         command_id = str(msg.get("id") or "")
