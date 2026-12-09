@@ -8,8 +8,8 @@
 
 ## 1. 部署拓扑（当前）
 
-- **源码唯一真身**：本仓库 `D:\agent\kunyu-ai-host`（git，main）；改动先在这里提交。
-- **GitHub**：`https://github.com/dcn-autotest-team/kunyu-ai-host`（main），已登录 `gh` 账号 `dcn-autotest-team`。
+- **源码唯一真身（2026-12-09 起）**：**150 上的 `/root/kunyu-app`**（git，main）。Windows `D:\agent\kunyu-ai-host` 已退役，不再作为发布源，也不再从它覆盖 150；改动直接在 150 仓库提交并推送 GitHub。
+- **GitHub**：`https://github.com/dcn-autotest-team/kunyu-ai-host`（main）。150 的 `backup` 远端已可用（2026-12-09 实测 `git push backup main` 成功）。
 - **主部署：150 服务器**（`ssh kuntai` = root@192.168.41.150）
   - 应用：`/root/kunyu-app`，systemd `kunyu-app.service`（Restart=always），HTTPS **8010**
   - 渲染：`/root/musetalk-poc`，systemd `musetalk-render.service`，卡 6，`0.0.0.0:18830`
@@ -19,7 +19,9 @@
   - 访问：`https://192.168.41.150:8010/host.html`（自签证书，浏览器首次需信任）
 - **本机 8010**：仍保留为回退（本机 4090 + 本地 musetalk），在用户确认 150 稳定前不要停。
 
-## 2. 代码同步（必须按此流程）
+## 2. 代码同步（历史流程，2026-12-09 起停用）
+
+> **不要再用本节流程。** 发布源已改为 150 本地 `/root/kunyu-app`；`scripts/sync-150.sh` 会把旧工作树覆盖到 150，属于回退风险，除非用户明确重新授权。150 直接 `git commit` 后 `git push backup main` 即可。
 
 150 不能认证 GitHub（私有仓库），因此用“本地提交 → SSH archive 覆盖”的单向同步：
 
