@@ -130,6 +130,6 @@ test('graphic drawer and PGM tally require current stage receipt; distinguish of
     a.api.setGraphicProgram(pgm,'holding'); a.api.renderGraphic();
     assert.match(status.textContent, /当前场景不显示图形/);
     assert.equal(status.dataset.tone,'warn'); assert.equal(source.dataset.program, 'false');
-    assert.equal(a.$('graphicPageLabel').textContent, 'PVW 1 / 9');
+    assert.equal(a.$('graphicPageLabel').textContent, '待播 1 / 9');
     assert.deepEqual(a.calls, []);
 });

@@ -128,8 +128,13 @@ class PracticeDesk(unittest.IsolatedAsyncioTestCase):
         for mode in ("expert", "normal"):
             await page.locator("#directorMode").select_option(mode)
             self.assertEqual(await page.locator("#normalTask").is_visible(), mode == "normal")
+            self.assertEqual(await page.locator("#expertDetails > summary").is_visible(), mode == "expert")
             for selector in ["#eventLogPanel", ".trace-strip", ".cue-sheet"]:
-                self.assertEqual(await page.locator(selector).is_visible(), mode == "expert", selector)
+                self.assertTrue(await page.locator(selector).is_hidden(), selector)
+            if mode == "expert":
+                await page.locator("#expertDetails > summary").press("Enter")
+                for selector in ["#eventLogPanel", ".trace-strip", ".cue-sheet"]:
+                    self.assertTrue(await page.locator(selector).is_visible(), selector)
             for selector in ["#btnPanic", "#btnTake", "#programSync", "#btnGraphicSource"]:
                 self.assertTrue(await page.locator(selector).is_visible(), selector)
         await page.locator("#directorOutput").focus()

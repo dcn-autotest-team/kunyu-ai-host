@@ -172,3 +172,27 @@ class RehearsalJourney(unittest.IsolatedAsyncioTestCase):
         await p.get_by_role("button", name="嘉宾名牌").click()
         self.assertEqual(await p.get_by_role("textbox", name="嘉宾姓名").input_value(), "")
         self.assertEqual(await p.locator("#pgmCanvas").get_attribute("data-scene"), "avatar_live")
+
+    async def test_steps_follow_the_receipts_and_skip_discards_pending_cut(self):
+        p = self.page
+        step = p.locator("#lessonStep")
+        await nameplate(p, "其他人")
+        self.assertIn("1 / 3", await step.inner_text())
+        await nameplate(p, "林岚")
+        self.assertIn("2 / 3", await step.inner_text())
+        pending = await p.locator("#take").evaluate("""b => {b.click(); b.click();
+            return [document.querySelector('#lessonStep').textContent, document.querySelector('#pgmCanvas').dataset.scene];}""")
+        self.assertIn("2 / 3", pending[0])
+        self.assertEqual(pending[1], "avatar_live")
+        await p.locator('#pgmCanvas[data-scene="lower_third"]').wait_for()
+        self.assertIn("3 / 3", await step.inner_text())
+        await p.locator("#skipTask").click()
+        self.assertEqual(await p.locator("#lessonTitle").inner_text(), "会中茶歇")
+        self.assertIn("1 / 3", await step.inner_text())
+        self.assertEqual(await p.locator("#pgmCanvas").get_attribute("data-scene"), "avatar_live")
+        source = p.get_by_role("button", name="品牌待机")
+        await source.click()
+        await p.keyboard.press("Escape")
+        self.assertTrue(await source.evaluate("e => document.activeElement === e"))
+        await p.keyboard.press("Escape")
+        self.assertTrue(await p.locator("#exitTitle").evaluate("e => document.activeElement === e"))
