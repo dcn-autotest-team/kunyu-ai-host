@@ -225,6 +225,33 @@
         return shown;
     }
 
+    // 预先按词分成约 4 个字一组；标点可提前收尾，但长句不等标点。
+    // 停止点使用原串偏移，切片不拆英文词、数字和代理对。
+    function revealStops(text) {
+        var parts = words ? Array.from(words.segment(text), function (entry) { return entry.segment; })
+            : (text.match(/[A-Za-z0-9]+|[\s\S]/gu) || []);
+        var stops = [], at = 0, start = 0, units = 0;
+        parts.forEach(function (part, i) {
+            at += part.length;
+            units += Array.from(part.trim()).length;
+            var next = parts[i + 1] || '';
+            if (pause.test(part) || (units >= 4 && !/^[，。！？；、,;!?\n]/u.test(next))) {
+                if (at > start) stops.push(at);
+                start = at;
+                units = 0;
+            }
+        });
+        if (at > start) stops.push(at);
+        return stops;
+    }
+
+    function revealThrough(stops, target, shown) {
+        for (var i = 0; i < stops.length && stops[i] <= target; i++) {
+            shown = Math.max(shown, stops[i]);
+        }
+        return shown;
+    }
+
     function isAudience(cue) {
         return !!cue && [cue.from, cue.source, cue.speaker].some(function (value) {
             return value === 'user' || value === 'guest' || value === '你' || value === '会场';
@@ -254,6 +281,8 @@
 
     return {
         playoutClock: playoutClock,
+        revealStops: revealStops,
+        revealThrough: revealThrough,
         firstPhrase: firstPhrase,
         phraseEnd: phraseEnd,
         isAudience: isAudience,
