@@ -27,7 +27,7 @@ class StageMediaRecovery(unittest.IsolatedAsyncioTestCase):
         ])
 
     async def asyncSetUp(self):
-        self.tickets, self.media, self.offers = [], [], 0
+        self.tickets, self.media, self.offers, self.acks = [], [], 0, {}
         self.deny, self.old, self.unavailable = False, False, False
         app = web.Application()
         async def handle(request):
@@ -36,8 +36,11 @@ class StageMediaRecovery(unittest.IsolatedAsyncioTestCase):
                 await ws.prepare(request)
                 self.ctrl = ws
                 await ws.send_json({"type": "hello", "data": {"media_key": "fixture-stage", "viewer": False}})
-                async for _ in ws:
-                    pass
+                async for message in ws:
+                    if message.type == 1:
+                        payload = message.json()
+                        if payload.get("type") == "ack":
+                            self.acks[payload["id"]] = payload
                 return ws
             if request.path == "/api/show/media-ticket":
                 body = await request.json()
@@ -103,6 +106,25 @@ class StageMediaRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.media), 2)
         self.assertEqual(self.tickets[1], dict(self.tickets[0], resume="test-programme", resume_only=True))
         self.assertEqual(self.offers, 0)
+
+    async def test_stale_stop_cannot_cut_connected_successor_and_stale_start_cannot_reopen(self):
+        async def command_and_ack(action, revision, key):
+            await self.ctrl.send_json({"type": "command", "action": action, "revision": revision, "id": key})
+            for _ in range(100):
+                if key in self.acks:
+                    return self.acks[key]
+                await asyncio.sleep(.02)
+            self.fail("no stage acknowledgment")
+        await self.ctrl.send_json({"type": "state", "data": {"revision": 42, "avatar": {"desired": "connected"}}})
+        self.assertFalse((await command_and_ack("avatar_stop", 41, "old-end"))["ok"])
+        await self.live()
+        self.assertFalse(self.media[0].closed)
+        await self.ctrl.send_json({"type": "state", "data": {"revision": 43, "avatar": {"desired": "disconnected"}}})
+        self.assertTrue((await command_and_ack("avatar_stop", 43, "current-end"))["ok"])
+        self.assertFalse((await command_and_ack("avatar_start", 42, "old-start"))["ok"])
+        self.assertFalse((await command_and_ack("avatar_reconnect", 42, "old-reconnect"))["ok"])
+        await asyncio.sleep(.8)
+        self.assertEqual((len(self.tickets), self.offers), (1, 0))
 
     async def test_online_after_network_loss_resumes_when_control_returns(self):
         # Browser's network returns before the primary control socket is ready.

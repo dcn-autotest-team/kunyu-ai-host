@@ -1444,6 +1444,17 @@
             let error = '';
 
             return Promise.resolve().then(async function () {
+                // A delayed stop from a finished meeting must not cut its successor
+                // (nor may a delayed start reopen a deliberately stopped show).
+                if (['avatar_stop', 'avatar_start', 'avatar_reconnect'].includes(action) &&
+                        Number.isInteger(msg.revision) && Number.isFinite(st.lastAppliedRevision) &&
+                        msg.revision < st.lastAppliedRevision) {
+                    const desired = st.state?.avatar?.desired;
+                    if ((action === 'avatar_stop' && desired === 'connected') ||
+                            (action !== 'avatar_stop' && desired === 'disconnected')) {
+                        throw new Error('数字人指令已被更新的会议状态取代');
+                    }
+                }
                 switch (action) {
                     case 'avatar_start': {
                         cancelAvatarReconnect();
