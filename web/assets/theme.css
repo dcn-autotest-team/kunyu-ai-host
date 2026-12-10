@@ -483,32 +483,39 @@ html[data-theme="light"] ::-webkit-scrollbar-thumb { background: #D4D4D8; border
 .kunyu-theme-toggle {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    justify-content: center;
     flex: none;
-    padding: 6px 12px;
-    border-radius: 999px;
-    border: 1px solid var(--kt-border, rgba(255, 255, 255, .12));
-    background: var(--kt-surface-2, rgba(255, 255, 255, .06));
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    /* 倒角 + 半透明玻璃：只留图标，靠 hover 提示功能 */
+    border-radius: 11px;
+    border: 1px solid rgba(255, 255, 255, .12);
+    background: rgba(255, 255, 255, .06);
+    backdrop-filter: blur(10px) saturate(130%);
+    -webkit-backdrop-filter: blur(10px) saturate(130%);
     color: var(--kt-text-2, #C9CCD2);
-    font-family: inherit;
-    font-size: 12px;
-    line-height: 1.4;
     cursor: pointer;
     white-space: nowrap;
     transition: color .15s ease, border-color .15s ease, background .15s ease;
     -webkit-tap-highlight-color: transparent;
+}
+html[data-theme="light"] .kunyu-theme-toggle {
+    border-color: rgba(24, 24, 27, .10);
+    background: rgba(255, 255, 255, .72);
+    color: #52525B;
 }
 .kunyu-theme-toggle:hover {
     border-color: var(--kt-red-line, rgba(225, 29, 46, .42));
     color: var(--kt-red-ink, #FF6B78);
     background: var(--kt-red-soft, rgba(225, 29, 46, .14));
 }
+.kunyu-theme-toggle svg { width: 20px; height: 20px; }
 .kunyu-theme-toggle:focus-visible {
     outline: 2px solid var(--kt-red-bright, #E11D2E);
     outline-offset: 2px;
 }
-.kunyu-theme-toggle svg { width: 14px; height: 14px; flex: none; }
-.kunyu-theme-toggle .kunyu-theme-label { display: inline; }
+.kunyu-theme-toggle svg { width: 21px; height: 21px; flex: none; }
 /* 浮动兜底位置（页面没有可插入的顶栏时） */
 .kunyu-theme-toggle.is-floating {
     position: fixed;
@@ -520,8 +527,7 @@ html[data-theme="light"] ::-webkit-scrollbar-thumb { background: #D4D4D8; border
     box-shadow: 0 12px 30px -18px rgba(0, 0, 0, .6);
 }
 @media (max-width: 640px) {
-    .kunyu-theme-toggle { padding: 6px 9px; }
-    .kunyu-theme-toggle .kunyu-theme-label { display: none; }
+    .kunyu-theme-toggle { width: 44px; height: 44px; }
 }
 
 /* 主题切换时避免大面积过渡闪烁（只给关键容器加短过渡） */
@@ -540,4 +546,95 @@ html[data-theme] .docs-header {
     html[data-theme] .kt-page-header,
     html[data-theme] .page-header,
     html[data-theme] .docs-header { transition: none; }
+}
+
+.kt-page-logo { width: clamp(72px, 12vw, 120px); height: 28px; object-fit: contain; vertical-align: middle; }
+html[data-theme="dark"] .kt-page-logo { content: url("/assets/kutai-logo-white.png"); }
+
+/* ============================================================
+ * 工艺打磨 · 视觉细节统一层（V4）
+ * 只做质感 / 可读性微调；不改结构、不改业务状态。
+ * 追加在页面样式之后，局部页面规则（更高优先级）仍可覆盖。
+ * ============================================================ */
+
+/* 文字渲染：中英文与数字更锐利，行高更稳 */
+html { -webkit-text-size-adjust: 100%; text-rendering: optimizeLegibility; }
+body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+
+/* 选区高亮：品牌红，深浅两套 */
+html[data-theme="dark"] ::selection { background: rgba(225, 29, 46, .32); color: #FFFFFF; }
+html[data-theme="light"] ::selection { background: rgba(215, 0, 27, .16); color: #18181B; }
+
+/* 滚动条：更细、全圆角、内嵌质感；同时兼容 Firefox */
+html[data-theme="dark"] { scrollbar-color: #2E323C #0B0D11; scrollbar-width: thin; }
+html[data-theme="light"] { scrollbar-color: #C9C9CE #F4F4F5; scrollbar-width: thin; }
+html[data-theme="dark"] ::-webkit-scrollbar { width: 9px; height: 9px; }
+html[data-theme="dark"] ::-webkit-scrollbar-track { background: transparent; }
+html[data-theme="dark"] ::-webkit-scrollbar-thumb {
+    background: #2E323C; border-radius: 999px;
+    border: 2px solid transparent; background-clip: padding-box;
+}
+html[data-theme="dark"] ::-webkit-scrollbar-thumb:hover { background: #3D424E; background-clip: padding-box; }
+html[data-theme="dark"] ::-webkit-scrollbar-corner { background: transparent; }
+html[data-theme="light"] ::-webkit-scrollbar { width: 9px; height: 9px; }
+html[data-theme="light"] ::-webkit-scrollbar-track { background: transparent; }
+html[data-theme="light"] ::-webkit-scrollbar-thumb {
+    background: #C9C9CE; border-radius: 999px;
+    border: 2px solid transparent; background-clip: padding-box;
+}
+html[data-theme="light"] ::-webkit-scrollbar-thumb:hover { background: #B4B4BB; background-clip: padding-box; }
+
+/* 键盘焦点：链接 / 按钮统一品牌红描边；页面自身 :focus-visible 规则优先级更高 */
+html[data-theme] :where(a[href], button, summary, [role="button"], [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 2px solid var(--kt-red-bright, #E11D2E);
+    outline-offset: 2px;
+}
+html[data-theme="light"] :where(a[href], button, summary, [role="button"], [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline-color: var(--kt-red, #D7001B);
+}
+
+/* 浅色工作台：卡片补一层柔和层次 + 悬停轻抬升；保留品牌红左边线，不改结构 */
+html[data-theme="light"] .glass-card,
+html[data-theme="light"] .session-card,
+html[data-theme="light"] .avatar-card,
+html[data-theme="light"] .empty-state {
+    box-shadow: 0 1px 2px rgba(24, 24, 27, .05), 0 18px 40px -34px rgba(24, 24, 27, .28) !important;
+}
+@media (hover: hover) and (pointer: fine) {
+    html[data-theme="light"] .avatar-card:hover,
+    html[data-theme="light"] .session-card:hover,
+    html[data-theme="light"] .glass-card:hover {
+        transform: translateY(-2px) !important;
+        box-shadow: 0 16px 34px -26px rgba(215, 0, 27, .30), 0 1px 2px rgba(24, 24, 27, .06) !important;
+    }
+}
+
+/* 主题切换按钮在窄屏更紧凑，避免顶栏多占一行 */
+@media (max-width: 640px) {
+    .kunyu-theme-toggle { width: 38px; height: 38px; }
+}
+
+/* 暗色页面的极轻底纹：细颗粒 + 四角暗角
+ * 只加 4%~5% 的胶片颗粒和很浅的暗角，像监视器画面；
+ * 全部 pointer-events:none，不影响交互；浅色主题不加，避免脏灰。
+ * 提供页面自己已有 body 背景时也不冲突（这是叠在最上层的纹理层）。 */
+html[data-theme="dark"] body::before {
+    content: "";
+    position: fixed; inset: 0;
+    z-index: 2147483000;
+    pointer-events: none;
+    background: radial-gradient(126% 100% at 50% 42%, transparent 62%, rgba(0, 0, 0, .13) 100%);
+}
+html[data-theme="dark"] body::after {
+    content: "";
+    position: fixed; inset: 0;
+    z-index: 2147483000;
+    pointer-events: none;
+    opacity: .045;
+    mix-blend-mode: soft-light;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-size: 160px 160px;
+}
+@media (prefers-reduced-motion: reduce) {
+    html[data-theme="dark"] body::after { opacity: .03; }
 }

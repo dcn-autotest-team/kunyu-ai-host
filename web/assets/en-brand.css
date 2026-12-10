@@ -1,0 +1,123 @@
+/* ============================================================
+ * LiveTalking 英文调试页 · 品牌视觉统一层
+ * 仅由 index-en.html / admin-en.html 加载；复用 theme.css 的 --kt-* 令牌。
+ * 只做版式与观感统一，不改接口、按钮行为与交互逻辑。
+ * ============================================================ */
+
+/* 字体：与主站一致（不再用 Inter / 蓝色 SaaS 观感） */
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+/* 页头：与主站 .kt-page-header 同构 */
+.kt-page-header-inner {
+    max-width: 1320px; margin: 0 auto; padding: 12px 28px;
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+}
+.kt-page-header img { height: 34px; width: auto; display: block; }
+.kt-page-title { font-size: 14px; font-weight: 650; letter-spacing: .01em; color: var(--kt-text-1); }
+.kt-page-sub { font-size: 12px; color: var(--kt-text-3, #71717A); }
+.kt-page-links { margin-left: auto; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.kt-page-link {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 12px; color: var(--kt-text-2, #3F3F46); text-decoration: none;
+    background: none; border: 0; padding: 0; cursor: pointer;
+    transition: color .16s ease;
+}
+.kt-page-link:hover { color: var(--kt-red-ink, #B00016); }
+.en-sid { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--kt-text-4, #A1A1AA); }
+
+/* 页面容器 / 英文标题区 */
+.en-shell { max-width: 1320px; margin: 0 auto; padding: 26px 20px 48px; }
+.en-page-head { margin: 0 0 18px; }
+.en-page-head h1 {
+    margin: 0; font-size: clamp(22px, 2.3vw, 32px); font-weight: 750;
+    letter-spacing: -.02em; color: var(--kt-text-1);
+}
+.en-page-head p { margin: 6px 0 0; font-size: 13px; color: var(--kt-text-3); }
+/* 工具行允许换行：窄屏/中等屏按钮不会顶出视口；宽屏仍是一行 */
+.en-shell .d-flex { flex-wrap: wrap; }
+
+/* 会话徽标：语义与主站一致（连接 = 品牌红，断开 = 中性） */
+.session-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px; font-size: 11px;
+    border: 1px solid var(--kt-border, #E4E4E7); color: var(--kt-text-3, #71717A);
+    background: transparent; white-space: nowrap;
+}
+.session-badge.connected {
+    border-color: var(--kt-red-line, #F3C4C8) !important;
+    background: var(--kt-red-soft, #FEF2F2) !important;
+    color: var(--kt-red-ink, #B00016) !important;
+}
+.session-badge.disconnected {
+    border-color: var(--kt-border, #E4E4E7) !important;
+    background: var(--kt-surface-2, #F4F4F5) !important;
+    color: var(--kt-text-3, #71717A) !important;
+}
+.status-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.status-dot.on { background: var(--kt-red-bright, #E11D2E); }
+.status-dot.off { background: var(--kt-text-4, #A1A1AA); }
+
+/* 快捷入口卡：品牌红小图标方块 + 轻抬升，替代原来的蓝色大图标 */
+.quick-link .en-ico {
+    width: 34px; height: 34px; margin: 0 auto 8px; border-radius: 10px;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: var(--kt-red-soft, #FEF2F2); color: var(--kt-red-ink, #B00016);
+    border: 1px solid var(--kt-red-line, #F3C4C8);
+}
+.quick-link .en-ico .bi { font-size: 1rem; line-height: 1; }
+.quick-link .fw-bold { font-size: 14px; color: var(--kt-text-1); }
+.quick-link .small { color: var(--kt-text-3); }
+@media (hover: hover) and (pointer: fine) {
+    .quick-link .glass-card { transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease; }
+    .quick-link:hover .glass-card {
+        transform: translateY(-2px);
+        border-color: var(--kt-red-line);
+        box-shadow: 0 16px 34px -28px rgba(215, 0, 27, .30);
+    }
+}
+
+/* 卡片圆角 / 表格 / 会话的收口 */
+.glass-card { border-radius: var(--kt-radius, 14px) !important; }
+.config-table th {
+    background: transparent !important;
+    color: var(--kt-text-3) !important;
+    font-weight: 600 !important; text-transform: uppercase;
+    font-size: .78rem !important; letter-spacing: .06em !important;
+    border-bottom: 1px solid var(--kt-border) !important;
+}
+.config-table td { background: transparent !important; color: var(--kt-text-1) !important; font-weight: 500 !important; }
+/* 覆盖 theme.css 给所有 th 的 surface-2 底色：配置表 th 是行标签，不该有填充块 */
+html[data-theme] .config-table th,
+html[data-theme] .config-table td { background: transparent !important; }
+.config-table tr + tr th, .config-table tr + tr td { border-top: 1px solid var(--kt-border-2) !important; }
+.session-card { border-left: 3px solid var(--kt-red, #D7001B); }
+.session-id { color: var(--kt-red-ink, #B00016) !important; }
+.session-header { border-bottom-color: var(--kt-border-2) !important; }
+.session-detail-item strong { color: var(--kt-text-3) !important; }
+.empty-state { color: var(--kt-text-3) !important; }
+.empty-state i { color: var(--kt-text-4) !important; }
+
+/* 字幕列表（DataChannel） */
+.subtitle-list {
+    border-radius: 10px;
+    background: var(--kt-surface-2, #F4F4F5);
+    border: 1px solid var(--kt-border, #E4E4E7);
+}
+.subtitle-item.user { background: var(--kt-red-soft, #FEF2F2); }
+.subtitle-item.bot { background: var(--kt-surface-3, #E4E4E7); }
+.subtitle-empty { color: var(--kt-text-4, #A1A1AA); }
+
+/* admin-en：标题行与语义色收敛 */
+.header-title { color: var(--kt-text-1) !important; }
+.header-title .text-primary { color: var(--kt-red-ink) !important; }
+
+/* 窄屏：页头两行、控件不溢出 */
+@media (max-width: 720px) {
+    .kt-page-header-inner { padding: 9px 14px 10px; gap: 6px 10px; }
+    .kt-page-header img { height: 28px; }
+    .kt-page-sub { display: none; }
+    .kt-page-links { margin-left: auto; gap: 10px; }
+    .en-shell { padding: 18px 14px 40px; }
+}

@@ -9,9 +9,9 @@
     <link rel="stylesheet" href="/vendor/bootstrap-icons/bootstrap-icons.css">
     <style>
         :root {
-            --primary: #4361ee;
-            --primary-dark: #3f37c9;
-            --bg: #f0f4fc;
+            --primary: #D7001B;
+            --primary-dark: #B00016;
+            --bg: #FAFAFA;
             --card-bg: rgba(255,255,255,0.85);
             --radius: 14px;
         }
@@ -43,8 +43,8 @@
         .card-header i { color: var(--primary); }
         .card-body { padding: 20px; }
         .btn-primary-custom {
-            background: linear-gradient(135deg, #4361ee, #3f37c9);
-            border: none;
+            background: linear-gradient(180deg, #E42535, #C00D1E);
+            border: 1px solid rgba(255,255,255,.12);
             color: #fff;
             font-weight: 600;
             border-radius: 8px;
@@ -52,10 +52,10 @@
             cursor: pointer;
             transition: transform 0.2s, box-shadow 0.2s;
         }
-        .btn-primary-custom:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(67,97,238,0.3); color: #fff; }
+        .btn-primary-custom:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(215,0,27,0.3); color: #fff; }
         .btn-primary-custom:active { transform: translateY(0); }
-        .btn-danger-custom { background: #ef4444; border: none; color: #fff; font-weight: 600; border-radius: 8px; padding: 8px 16px; cursor: pointer; transition: transform 0.2s, box-shadow 0.2s; }
-        .btn-danger-custom:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(239,68,68,0.3); }
+        .btn-danger-custom { background: #D7001B; border: none; color: #fff; font-weight: 600; border-radius: 8px; padding: 8px 16px; cursor: pointer; transition: transform 0.2s, box-shadow 0.2s; }
+        .btn-danger-custom:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(215,0,27,0.3); }
         .btn-danger-custom:active { transform: translateY(0); }
         .btn-outline-custom { border: 2px solid var(--primary); color: var(--primary); font-weight: 600; border-radius: 8px; padding: 8px 16px; background: transparent; cursor: pointer; transition: all 0.2s; }
         .btn-outline-custom:hover { background: var(--primary); color: #fff; }
@@ -167,26 +167,33 @@
         }
     </style>
     <link rel="stylesheet" href="/assets/theme.css">
+    <link rel="stylesheet" href="/assets/en-brand.css">
 </head>
 <body>
 
-<nav class="navbar navbar-dark" style="background: linear-gradient(135deg, #4361ee, #3f37c9); box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
-    <div class="container-fluid px-4">
-        <span class="navbar-brand"><i class="bi bi-camera-video-fill me-2"></i>LiveTalking</span>
-        <div class="kt-header-actions d-flex gap-2">
+<div class="topline"></div>
+<header class="kt-page-header">
+    <div class="kt-page-header-inner">
+        <a href="/index.html"><img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI"></a>
+        <span class="kt-page-title">LiveTalking</span>
+        <span class="kt-page-sub">Real-time digital human</span>
+        <span class="kt-page-links">
+            <a class="kt-page-link" href="/avatars-en.html" target="_blank">Avatars</a>
+            <a class="kt-page-link" href="/admin-en.html" target="_blank">Admin</a>
+            <a class="kt-page-link" href="/tts/index-en.html" target="_blank">TTS</a>
             <span class="session-badge disconnected" id="statusBadge"><span class="status-dot off"></span>Disconnected</span>
-            <span class="text-white-50 small" id="sessionIdDisplay">SID: -</span>
-        </div>
+            <span class="en-sid" id="sessionIdDisplay">SID: -</span>
+        </span>
     </div>
-</nav>
+</header>
 
-<div class="container mt-4">
+<div class="container en-shell mt-4">
     <!-- Quick Links -->
     <div class="row g-3 mb-2">
         <div class="col-md-3">
             <a href="/avatars-en.html" class="quick-link" target="_blank">
                 <div class="glass-card p-3 text-center">
-                    <i class="bi bi-person-bounding-box fs-2" style="color: #4361ee;"></i>
+                    <span class="en-ico"><i class="bi bi-person-bounding-box"></i></span>
                     <div class="fw-bold mt-2">Avatar Manager</div>
                     <div class="small text-muted">Create · Edit · Use</div>
                 </div>
@@ -195,7 +202,7 @@
         <div class="col-md-3">
             <a href="/admin-en.html" class="quick-link" target="_blank">
                 <div class="glass-card p-3 text-center">
-                    <i class="bi bi-speedometer2 fs-2" style="color: #4361ee;"></i>
+                    <span class="en-ico"><i class="bi bi-speedometer2"></i></span>
                     <div class="fw-bold mt-2">Admin Console</div>
                     <div class="small text-muted">Monitor sessions &amp; config</div>
                 </div>
@@ -204,7 +211,7 @@
         <div class="col-md-3">
             <a href="/tts/index-en.html" class="quick-link" target="_blank">
                 <div class="glass-card p-3 text-center">
-                    <i class="bi bi-soundwave fs-2" style="color: #4361ee;"></i>
+                    <span class="en-ico"><i class="bi bi-soundwave"></i></span>
                     <div class="fw-bold mt-2">TTS Voice Manager</div>
                     <div class="small text-muted">Voices · Clone · Synthesize</div>
                 </div>

@@ -912,9 +912,18 @@
         @media (max-width: 560px) {
             .kt-shell { padding: 0 16px; }
             .kt-brand { gap: 10px; }
-            .kt-brand img { height: 30px; }
+            .kt-brand img { height: 26px; }
             .kt-brand-divider { display: none; }
-            .kt-title { font-size: 19px; }
+            .kt-title { font-size: 17px; }
+            /* 顶栏操作：窄屏单行横向滑动，别让按钮逐个换行把页头撑成好几层 */
+            .kt-header-actions {
+                flex-wrap: nowrap; justify-content: flex-start; gap: 8px;
+                overflow-x: auto; overflow-y: hidden;
+                margin-inline: -4px; padding: 2px 4px 4px;
+                scrollbar-width: none; -webkit-overflow-scrolling: touch;
+            }
+            .kt-header-actions::-webkit-scrollbar { display: none; }
+            .kt-header-actions > * { flex: 0 0 auto; }
             .kt-card { padding: 14px; }
             .kt-card-head { flex-wrap: wrap; }
             .kt-minutes-head { flex-wrap: wrap; }
@@ -1093,6 +1102,7 @@
     <link rel="stylesheet" href="/assets/minutes-doc.css">
     <link rel="stylesheet" href="/assets/theme.css">
     <link rel="stylesheet" href="/assets/stage-sidebar.css?v=20261208c">
+    <link rel="stylesheet" href="/assets/host-studio.css" media="screen">
 </head>
 <body>
 <div id="ttsVoiceSwitchBar" role="status" aria-live="polite" style="display:none;position:sticky;top:0;z-index:99;background:#fdf6ec;border-bottom:1px solid #f0e2c8;color:#37352f;padding:10px 16px;font:14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;align-items:center;gap:12px;flex-wrap:wrap">
@@ -1163,10 +1173,7 @@
                 <a class="kt-btn kt-btn-secondary" href="/manage.html" target="_blank" title="形象、音色、声纹与运行监控">
                     <svg class="kt-icon" aria-hidden="true"><use href="#i-activity"/></svg>管理工作台
                 </a>
-                <a class="kt-link" href="/index.html">
-                    <svg class="kt-icon" aria-hidden="true"><use href="#i-arrow-left"/></svg>
-                    返回主页面
-                </a>
+                <a class="kt-link" href="/index.html" aria-label="返回主页" title="返回主页"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg#home"/></svg></a>
             </div>
         </div>
     </div>
@@ -1177,7 +1184,7 @@
     <div class="kt-grid">
         <section class="kt-col-main">
             <article class="kt-card kt-reveal" style="--d:0ms">
-                <div class="kt-card-head">
+                <div class="kt-card-head kt-monitor-head">
                     <div class="kt-section-title">
                         <span class="kt-icon-tile"><svg class="kt-icon" aria-hidden="true"><use href="#i-video"/></svg></span>
                         <div>
@@ -1213,9 +1220,14 @@
                 <div id="stage" class="kt-video-frame">
                     <video id="video" autoplay playsinline muted></video>
                     <div class="kt-video-empty" id="videoEmpty">
+                        <span class="kt-monitor-label" aria-hidden="true">KV / STUDIO 01</span>
+                        <span class="kt-frame-corners" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
                         <span class="kt-empty-icon"><svg class="kt-icon" aria-hidden="true"><use href="#i-video"/></svg></span>
-                        <div class="kt-empty-title">打开画面后，这里会显示鲲语</div>
+                        <div class="kt-empty-title">主持画面待命</div>
                         <div class="kt-empty-sub">先打开画面，再点「开始听会」</div>
+                        <div class="kt-monitor-readout" aria-hidden="true">
+                            <span>STANDBY</span><span>16:9</span><span>30 FPS</span><span>SRT 16 kHz</span>
+                        </div>
                     </div>
                     <div class="kt-video-status" id="videoStatus" role="status" aria-live="polite">
                         <span class="kt-vs-halo" aria-hidden="true"></span>
@@ -1465,8 +1477,8 @@
                     <div class="kt-drawer-sub" id="minutesDir">AI 主持自动整理 · 内容建议复核</div>
                 </div>
                 <div class="kt-minutes-head-actions">
-                    <button type="button" class="kt-btn kt-btn-secondary" id="minutesCopyBtn" onclick="copyMinutesText()">复制全文</button>
-                    <button type="button" class="kt-btn kt-btn-secondary" onclick="closeMinutesDrawer()">关闭</button>
+                    <button type="button" class="kt-btn kt-btn-secondary" id="minutesCopyBtn" onclick="copyMinutesText()" aria-label="复制全文" title="复制全文"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg?v=2#copy"/></svg></button>
+                    <button type="button" class="kt-btn kt-btn-secondary" onclick="closeMinutesDrawer()" aria-label="关闭会议纪要" title="关闭会议纪要"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg#close"/></svg></button>
                 </div>
             </div>
             <div class="kt-minutes-toolbar">
@@ -1512,7 +1524,7 @@
                     <span class="kt-dot is-off" id="kbDot"></span>
                     <span id="kbPillText">未导入</span>
                 </span>
-                <button type="button" class="kt-btn kt-btn-secondary" onclick="closeKbManage()">关闭</button>
+                <button type="button" class="kt-btn kt-btn-secondary" onclick="closeKbManage()" aria-label="关闭会议资料" title="关闭会议资料"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg#close"/></svg></button>
             </div>
         </div>
         <div class="kt-drawer-body">
@@ -1542,7 +1554,7 @@
                 <div class="kt-drawer-title" id="kbDrawerTitle">资料原文</div>
                 <div class="kt-drawer-sub" id="kbDrawerSub"></div>
             </div>
-            <button type="button" class="kt-btn kt-btn-secondary" onclick="closeKbDrawer()">关闭</button>
+            <button type="button" class="kt-btn kt-btn-secondary" onclick="closeKbDrawer()" aria-label="关闭资料原文" title="关闭资料原文"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg#close"/></svg></button>
         </div>
         <div class="kt-drawer-body" id="kbDrawerBody"></div>
     </div>
@@ -2609,7 +2621,7 @@ function disconnect() {
     if (liveMeeting) {
         setVideoEmpty('画面已关闭，会议仍在进行', '重新点「打开画面」即可继续，会议记录不会丢');
     } else {
-        setVideoEmpty('打开画面后，这里会显示鲲语', '先打开画面，再点「开始听会」');
+        setVideoEmpty('主持画面待命', '先打开画面，再点「开始听会」');
     }
     setSession(null);
 }
@@ -5100,15 +5112,23 @@ function closeMinutesDrawer() {
     if (mask) mask.classList.remove('is-open');
 }
 
+let minutesCopyTimer;
 async function copyMinutesText() {
     const btn = document.getElementById('minutesCopyBtn');
     if (!minutesLastText) return;
     try {
         await navigator.clipboard.writeText(minutesLastText);
         if (btn) {
-            const old = btn.textContent;
-            btn.textContent = '已复制';
-            setTimeout(() => { btn.textContent = old; }, 1600);
+            const icon = btn.querySelector('use');
+            icon.setAttribute('href', '/assets/ui-actions.svg?v=2#copied');
+            btn.setAttribute('aria-label', '已复制');
+            btn.title = '已复制';
+            clearTimeout(minutesCopyTimer);
+            minutesCopyTimer = setTimeout(() => {
+                icon.setAttribute('href', '/assets/ui-actions.svg?v=2#copy');
+                btn.setAttribute('aria-label', '复制全文');
+                btn.title = '复制全文';
+            }, 1600);
         }
     } catch (e) {
         const hint = document.getElementById('minutesHint');
