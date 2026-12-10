@@ -389,7 +389,7 @@ a:hover { color: var(--kt-red-ink); }
  </div>
 </dialog>
 
-<script src="./assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261210d"></script><script src="/assets/js/presentation-desk.js?v=20261210-prepared"></script><script src="/assets/js/kickoff-core.js?v=20261210-prepared"></script><script src="/assets/js/console-rehearsal.js?v=20261210-voice-notice"></script><script>
+<script src="./assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261210d"></script><script src="/assets/js/presentation-desk.js?v=20261210-prepared"></script><script src="/assets/js/kickoff-core.js?v=20261210-prepared"></script><script src="/assets/js/console-rehearsal.js?v=20261210-page-turn"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程',sources:'信号源',materials:'讲者 PPT'};
 const rows={agenda:[['主持人开场','03 分钟','avatar'],['嘉宾对谈','15 分钟','card'],['现场问答','10 分钟','card']],sources:[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']]};
 const extracts={'年度工作摘要':'本次会议将回顾年度重点项目，并公布下一阶段的安排。','嘉宾介绍':'欢迎本场分享嘉宾，就项目实践与现场观众交流。'};
@@ -522,15 +522,18 @@ function paintDeckMonitor(){
  if(!box)return;
  box.hidden=!deck;
  $('pgNum').textContent=deck?'第 '+(Number(deck.page)||1)+' / '+(Number(deck.pages)||1)+' 页':'';
- $('pgPrev').disabled=!!override||!deck||(Number(deck.page)||1)<=1;
- $('pgNext').disabled=!!override||!deck||(Number(deck.page)||1)>=(Number(deck.pages)||1);
+ const controlPage=rehearsalOn()?KunyuRehearsal.plannedProgramPage():(Number(deck?.page)||1);
+ const locked=!!override||!deck||(rehearsalOn()&&!KunyuRehearsal.status().writable);
+ $('pgPrev').disabled=locked||controlPage<=1;
+ $('pgNext').disabled=locked||controlPage>=(Number(deck?.pages)||1);
 }
 function turnDeckPage(step){
  if(rehearsalOn()){
-  const deck=liveDeck('program');if(!deck)return;
-  const page=Math.max(1,Math.min(Number(deck.pages)||1,(Number(deck.page)||1)+step));
-  if(page===(Number(deck.page)||1))return;
-  return rehearsalWrite('graphic_page',{page,target:'program'},'已翻到第 '+page+' 页').then(paintDeckMonitor);
+  const result=KunyuRehearsal.turnProgramPage(step);
+  paintDeckMonitor();paintDeckControls?.();
+  return result
+   .then(({page,degraded})=>note(degraded?'未收到舞台确认':'已翻到第 '+page+' 页',degraded?'error':'stage'))
+   .catch(err=>note('翻页未生效：'+err.message,'error')).finally(paintDeckMonitor);
  }
  if(override||pg.kind!=='slides')return;
  const page=pg.page+step;if(page<1||page>pg.pages)return;
@@ -740,8 +743,8 @@ if(tab==='materials'){
      const isDeck=item=>item&&item.kind==='deck';
      const writable=KunyuRehearsal.status().writable;
      deckTake.disabled=!writable||!isDeck(previewing);
-     deckPrev.disabled=!writable||!isDeck(program)||(program.page||1)<=1;
-     deckNext.disabled=!writable||!isDeck(program)||(program.page||1)>=(program.pages||1);
+     deckPrev.disabled=!writable||!isDeck(program)||KunyuRehearsal.plannedProgramPage()<=1;
+     deckNext.disabled=!writable||!isDeck(program)||KunyuRehearsal.plannedProgramPage()>=(program.pages||1);
      deckBack.disabled=!writable;
      deckOff.disabled=!writable||(!isDeck(program)&&!isDeck(previewing));
      deckStatus.textContent=!writable?'接管后才能上屏':
@@ -750,14 +753,8 @@ if(tab==='materials'){
        '当前无演示文稿';
    };
    deckTake.onclick=()=>rehearsalWrite('graphic_take',{},'文稿已上屏').then(paintDeckControls);
-   const turn=step=>{
-     const program=liveGraphic().program;
-     if(!program)return;
-     const page=Math.min(program.pages||1,Math.max(1,(program.page||1)+step));
-     if(page===(program.page||1))return;
-     rehearsalWrite('graphic_page',{page,target:'program'},'已翻到第 '+page+' 页').then(paintDeckControls);
-   };
-   deckPrev.onclick=()=>turn(-1);deckNext.onclick=()=>turn(1);
+   deckPrev.onclick=()=>turnDeckPage(-1).finally(paintDeckControls);
+   deckNext.onclick=()=>turnDeckPage(1).finally(paintDeckControls);
    deckBack.onclick=()=>rehearsalWrite('deck_back',{},'已回切上份文稿').then(paintDeckControls);
    deckOff.onclick=()=>rehearsalWrite('graphic_clear',{target:'program'},'已撤下文稿').then(paintDeckControls);
    paintDeckControls();

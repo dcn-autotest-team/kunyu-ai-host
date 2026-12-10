@@ -71,8 +71,17 @@
         }
     }
 
+    // An observed change away and back to the same file (deck_back) is a new
+    // presentation context too. Page numbers do not participate in this key.
+    let pageEpoch = 0, pagePlan = null;
+    function pageKey(s) {
+        const g = s?.graphic?.program, p = s?.program;
+        return JSON.stringify([s?.lease?.id,p?.scene,p?.data?.rundown_id,p?.data?.cue_id,
+            g?.kind,g?.id,g?.taken_at,g?.rundown_id,g?.cue_id]);
+    }
     function setState(next) {
         if (!next || typeof next !== 'object') return;
+        if (pageKey(next) !== pageKey(state)) { pageEpoch++; pagePlan = null; }
         state = next;
         try {
             listeners.state?.(state);
@@ -147,11 +156,45 @@
 
     // 命令串行化：上一条还在路上时排队，而不是直接拒绝（连点/快捷键很容易撞上）。
     let queue = Promise.resolve();
-    function command(action, args = {}, options = {}) {
-        const run = () => sendCommand(action, args, options);
+    function enqueue(run) {
         const next = queue.then(run, run);
         queue = next.catch(() => {});
         return next;
+    }
+
+    function command(action, args = {}, options = {}) {
+        return enqueue(() => sendCommand(action, args, options));
+    }
+
+    // Resolve a relative button press only once earlier commands have settled.
+    // It belongs to this lease and this particular TAKE, not the next speaker.
+    function plannedProgramPage() {
+        return pagePlan?.target ?? (Number(state?.graphic?.program?.page) || 1);
+    }
+    function turnProgramPage(step) {
+        const ref = state?.graphic?.program, epoch = pageEpoch, lease = leaseId;
+        if (!status().writable || ref?.kind !== 'deck' || ![1,-1].includes(step))
+            return Promise.reject(new Error('请先接管并上屏文稿'));
+        const clamp = n => Math.max(1, Math.min(Number(ref.pages) || 1, n));
+        const plan = pagePlan || (pagePlan = {count:0,target:Number(ref.page)||1});
+        plan.target = clamp(plan.target + step);
+        plan.count++;
+        return enqueue(async () => {
+            try {
+                if (!status().writable || leaseId !== lease || pageEpoch !== epoch)
+                    throw new Error('播出文稿或控制权已变更');
+                const current = Number(state.graphic.program.page) || 1;
+                const page = clamp(current + step);
+                if (page === current) return {page};
+                const data = await sendCommand('graphic_page', {page, target:'program'});
+                return {page, degraded:data.degraded};
+            } catch (error) {
+                if (pageEpoch === epoch) { pageEpoch++; pagePlan=null; }
+                throw error;
+            } finally {
+                if (--plan.count === 0 && pagePlan === plan) pagePlan = null;
+            }
+        });
     }
 
     async function sendCommand(action, args = {}, options = {}) {
@@ -342,7 +385,7 @@
         requested,
         blocked: requested && !allowed,
         enabled: requested && allowed,
-        start, stop, refresh, acquire, takeover, release, command, post, materials, uploadAudio, stageAudio, status,
+        start, stop, refresh, acquire, takeover, release, command, turnProgramPage, plannedProgramPage, post, materials, uploadAudio, stageAudio, status,
         get state() {
             return state;
         },
