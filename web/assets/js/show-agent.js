@@ -732,6 +732,59 @@
         }
     }
 
+    // This is a browser-surface receipt, not proof from a projector or speakers.
+    function outputReady(state) {
+        if (document.hidden || window.innerWidth <= 0 || window.innerHeight <= 0) return false;
+        const scene = state.program?.scene, data = state.program?.data || {};
+        const live = scene === 'avatar_live' || scene === 'lower_third';
+        const graphic = live ? state.graphic?.program : null;
+        const drawn = el => {
+            if (!el || el.hidden || getComputedStyle(el).visibility !== 'visible') return false;
+            const box = el.getBoundingClientRect();
+            return box.width > 0 && box.height > 0;
+        };
+        const loaded = img => drawn(img) && img.complete && img.naturalWidth > 0 &&
+            img.currentSrc === img.src;
+        const slide = document.getElementById('stageDeckPage');
+        if (graphic?.kind === 'deck') {
+            return loaded(slide) && new URL(slide.currentSrc).pathname.endsWith(
+                '/api/show/decks/' + graphic.id + '/' + Number(graphic.page) + '.jpg');
+        }
+        if (slide && !slide.hidden) return false;
+        if (graphic) {
+            const sig = 'show|' + graphic.id + '|' + (Number(graphic.page) || 1) + '/' + (Number(graphic.pages) || 1);
+            if (typeof _sidebarSig === 'undefined' || _sidebarSig !== sig ||
+                !['stageSidebar','bigscreenSidebar'].some(id => drawn(document.getElementById(id)))) return false;
+            if (graphic.layout === 'full') return true;
+        }
+        if (scene === 'avatar_live') {
+            const video = videoStats();
+            return !!(video.presented && !video.stalled);
+        }
+        const id = {holding:'guestStandby', emergency_line:'guestStandby', blackout:'showBlackout',
+            qa_card:'showQaCard', lower_third:'showLowerThird'}[scene];
+        const element = id && document.getElementById(id);
+        if (!drawn(element)) return false;
+        if (scene === 'holding' && data.cover_id) {
+            const image = element.querySelector('.show-standby-cover');
+            return loaded(image) && typeof stageCoverAsset === 'function' &&
+                image.getAttribute('src') === stageCoverAsset(data.cover_id);
+        }
+        return scene === st.programScene;
+    }
+
+    function reportOutput(ws, state) {
+        const revision = state.revision, deadline = nowMs() + 1800;
+        // Defer until the browser has had a render opportunity; image decoding is asynchronous.
+        function check() {
+            if (ws !== st.ws || st.viewer || st.standby || st.stopped || !Number.isSafeInteger(revision) ||
+                    st.lastAppliedRevision !== revision || nowMs() >= deadline) return;
+            if (outputReady(state)) send({type:'output_applied', revision});
+            else setTimeout(check, 60);
+        }
+        requestAnimationFrame(() => requestAnimationFrame(check));
+    }
+
     function applyCaptions(captions) {
         const c = (captions && typeof captions === 'object') ? captions : {};
         if (c.visible == null && c.mode == null) return {visible: st.captionVisible, mode: st.captionMode};
@@ -2058,7 +2111,10 @@
             }
             if (type === 'state') {
                 const state = extractState(msg.data);
-                if (state) applyState(state, {readOnly: st.viewer, stageAuthority: true});
+                if (state) {
+                    applyState(state, {readOnly: st.viewer, stageAuthority: true});
+                    if (msg.confirm_output === true && !st.viewer) reportOutput(ws, state);
+                }
                 return;
             }
             if (type === 'promote') {
