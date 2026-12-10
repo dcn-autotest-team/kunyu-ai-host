@@ -1747,10 +1747,12 @@
         promoteToStage();
     }
 
-    let mediaKey = '';
+    let mediaKey = '', mediaGrantEpoch = 0;
     function handleServerHello(data) {
         const viewerHello = !!(data && data.viewer);
-        mediaKey = viewerHello ? '' : (typeof data?.media_key === 'string' ? data.media_key : '');
+        const nextKey = viewerHello ? '' : (typeof data?.media_key === 'string' ? data.media_key : '');
+        if (nextKey !== mediaKey) mediaGrantEpoch++;
+        mediaKey = nextKey;
         if (!viewerHello) st.standby = false;  // WS 打开后仍可能被拒绝；服务端 hello 才表示获准接管。
         if (viewerHello || mediaKey) window.dispatchEvent(new Event(
             viewerHello ? 'kunyu-stage-media-standby' : 'kunyu-stage-media-granted'));
@@ -1808,6 +1810,7 @@
 
         ws.onopen = function () {
             if (st.ws !== ws) return;
+            mediaKey = '';  // This socket needs its own server hello, even after a hot restart.
             st.retry = 0;
             stopPolling();
             installCaptionHook();
@@ -2028,6 +2031,7 @@
         syncNow: syncNow,
         syncBigscreenClock: syncBigscreenClock,
         mediaAvailable: () => !!mediaKey && !st.standby && st.ws?.readyState === WebSocket.OPEN,
+        mediaGrantEpoch: () => mediaGrantEpoch,  // Opaque local generation; never expose the key.
         supportsMediaResume: true,
         async mediaTicket(viewer, resume, signal, resumeOnly = false) {
             if (!this.mediaAvailable()) throw Error('当前页面不是已接管的主舞台');
