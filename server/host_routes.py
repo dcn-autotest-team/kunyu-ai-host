@@ -214,8 +214,9 @@ async def close_meeting(request):
     brain = runner.brain
     if not brain or brain.state not in LIVE_STATES:
         return web.json_response({"code": "invalid", "message": "host is not running"}, status=400)
-    await asyncio.to_thread(brain.close_meeting, False)
-    return web.json_response({"code": 0, "data": await asyncio.to_thread(runner.status)},
+    # 先停收音再收尾：麦克风仍在推帧会让收尾被打断，关麦也更快。
+    status = await asyncio.to_thread(runner.stop)
+    return web.json_response({"code": 0, "data": status},
                              headers={"Cache-Control": "no-store"})
 
 
