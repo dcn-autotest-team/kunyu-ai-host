@@ -281,6 +281,49 @@ class StageEntryBrowser(unittest.TestCase):
                 p.evaluate("hideAudioHint()")
                 self.assertTrue(p.locator("#audioHint").is_hidden())
 
+
+    def test_zero_native_volume_recovers_only_with_explicit_stage_click(self):
+        p = self.page
+        p.goto("http://stage.test/index.html?show_control=0")
+        p.evaluate("""() => {
+            updateStatus(true); setVideoEmpty('');
+            const v = document.querySelector('#video'), a = document.querySelector('#audio');
+            v.muted = false; v.volume = .35;
+            const ctx = new AudioContext(), osc = ctx.createOscillator();
+            const dest = ctx.createMediaStreamDestination();
+            osc.connect(dest); osc.start(); a.srcObject = dest.stream;
+            window.stageFixture = {ctx, osc, dest};
+        }""")
+        p.wait_for_function("document.querySelector('#audio').volume === .35")
+        p.evaluate("document.querySelector('#video').volume = 0")
+        p.wait_for_function("document.querySelector('#audio').volume === 0")
+        p.evaluate("hideAudioHint(); applyViewerAudio();")
+        listen = p.locator("#btnAudio")
+        self.assertTrue(listen.is_visible(), "silent, authorized stage must offer local recovery")
+        # A legacy remote request and routine state pushes may not lift a local zero.
+        p.evaluate("enableAudio(); applyViewerAudio();")
+        self.assertEqual(p.evaluate("audio.volume"), 0)
+        listen.click()
+        p.wait_for_function("audio.volume === .35 && video.volume === .35 && !audio.muted")
+        self.assertTrue(p.locator("#btnAudio").is_hidden())
+        self.assertEqual(p.evaluate("audio.srcObject === stageFixture.dest.stream"), True)
+
+    def test_zero_volume_recovery_respects_program_mute_and_native_pause(self):
+        p = self.page
+        p.goto("http://stage.test/index.html?show_control=0")
+        p.evaluate("""() => {
+            updateStatus(true); setVideoEmpty('');
+            const v = document.querySelector('#video'), a = document.querySelector('#audio');
+            a.srcObject = new MediaStream(); v.volume = 0;
+        }""")
+        p.wait_for_function("audio.volume === 0")
+        p.evaluate("applyViewerAudio(true); renderAudioPrompt(true)")
+        self.assertTrue(p.locator("#btnAudio").is_disabled())
+        p.evaluate("enableAudio(true)")
+        self.assertEqual(p.evaluate("audio.volume"), 0)
+        p.evaluate("applyViewerAudio(false); _previewHeld=true; enableAudio(true)")
+        self.assertEqual(p.evaluate("audio.volume"), 0)
+
     def test_status_chips_fit_the_narrow_stage_bar(self):
         p = self.page
         p.set_viewport_size({"width": 320, "height": 720})
