@@ -16,6 +16,7 @@
     return libs.get(name);
   }
   async function word(f) {
+    if (!f || !/\.docx$/i.test(f.name) || f.size > 12*1024*1024) throw Error('请选择 12 MB 以内的 .docx 文件。');
     await load('fflate.js');
     const buf = new Uint8Array(await f.arrayBuffer()), parts = [];
     let size = 0, done = false;
@@ -35,21 +36,26 @@
     const xml = new DOMParser().parseFromString(await new Blob(parts).text(),'application/xml');
     if (xml.doctype || xml.querySelector('parsererror')) throw Error('无法读取 Word 正文。');
     const w='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-    const groups=new Map();
-    for (const p of xml.getElementsByTagNameNS(w,'p')) {
-      const t=Array.from(p.getElementsByTagNameNS(w,'t'),v=>v.textContent).join('').trim();
-      let group=p;
-      for(let n=p.parentElement;n;n=n.parentElement)if(n.localName==='tr'){group=n;break}
-      if(t)groups.set(group,[groups.get(group),t].filter(Boolean).join('　'));
+    const rows=[], seen=new Set();
+    const words=p=>Array.from(p.getElementsByTagNameNS(w,'t'),n=>n.textContent).join('').trim();
+    for(const p of xml.getElementsByTagNameNS(w,'p')) {
+      let tr=p.parentElement;
+      while(tr && !(tr.localName==='tr' && tr.namespaceURI===w)) tr=tr.parentElement;
+      if(!tr) {const s=words(p);if(s)rows.push(s); continue;}
+      if(seen.has(tr))continue;
+      seen.add(tr);
+      const cells=Array.from(tr.children).filter(n=>n.namespaceURI===w && n.localName==='tc');
+      rows.push(cells.map(c=>Array.from(c.getElementsByTagNameNS(w,'p'),words).filter(Boolean).join(' ')).join('\t'));
     }
-    return [...groups.values()].join('\n');
+    return rows.join('\n');
   }
+  window.KunyuAgendaSource=Object.freeze({readWord:word});
   let url, busy=false;
   async function read(f) {
     if (!f || busy) return;
     if (f.size>12*1024*1024) {status.textContent='文件超过 12 MB，请拆分或粘贴文字。';return}
     if(lines.value.trim()&&!confirm('替换待核对的文字？现有议程不变。'))return;
-    busy=true; file.disabled=true;lines.readOnly=true;get('source-build').disabled=true;
+    busy=true; lines.dispatchEvent(new Event('input')); file.disabled=true;lines.readOnly=true;get('source-build').disabled=true;
     image.hidden=true;image.removeAttribute('src');if(url)URL.revokeObjectURL(url);
     let worker;
     try {
@@ -69,7 +75,7 @@
         text=(await worker.recognize(image)).data.text;
       } else throw Error('支持 .docx、TXT、PNG、JPEG、WebP；其他文件请复制文字。');
       if(!text.trim())throw Error('没有读到文字，请对照原件填写。');
-      lines.value=text.trim();status.textContent='请核对：每行一个环节，删去表头和无关内容。';lines.focus();
+      lines.value=text.trimEnd();lines.dispatchEvent(new Event('input'));status.textContent='已读取。请核对环节、时长和台词。';lines.focus();
     }catch(err){status.textContent='未替换议程：'+err.message}
     finally{if(worker)await worker.terminate();busy=false;file.disabled=false;lines.readOnly=false;get('source-build').disabled=false}
   }
