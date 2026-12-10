@@ -1,0 +1,146 @@
+"""Isolated real-index regression: real WS + locally generated H.264/AAC, no venue/TTS."""
+import asyncio
+import os
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+from aiohttp import web
+from playwright.async_api import async_playwright
+
+ROOT = Path(os.environ.get("KUNYU_TEST_ROOT", Path(__file__).resolve().parents[1]))
+MIME = 'video/mp4; codecs="avc1.42C01F,mp4a.40.2"'
+
+
+class StageMediaRecovery(unittest.IsolatedAsyncioTestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not shutil.which("ffmpeg"):
+            raise unittest.SkipTest("ffmpeg required to generate the synthetic programme")
+        cls.clip = subprocess.check_output([
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=25",
+            "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-t", "3", "-c:v", "libx264",
+            "-threads", "1", "-profile:v", "baseline", "-pix_fmt", "yuv420p", "-level", "3.1",
+            "-g", "15", "-c:a", "aac", "-movflags", "empty_moov+default_base_moof+frag_keyframe",
+            "-f", "mp4", "pipe:1"
+        ])
+
+    async def asyncSetUp(self):
+        self.tickets, self.media, self.offers = [], [], 0
+        self.deny, self.old = False, False
+        app = web.Application()
+        async def handle(request):
+            if request.path == "/api/show/ws":
+                ws = web.WebSocketResponse()
+                await ws.prepare(request)
+                self.ctrl = ws
+                await ws.send_json({"type": "hello", "data": {"media_key": "fixture-stage", "viewer": False}})
+                async for _ in ws:
+                    pass
+                return ws
+            if request.path == "/api/show/media-ticket":
+                body = await request.json()
+                self.tickets.append(body)
+                if self.deny or request.headers.get("X-Kunyu-Stage") != "fixture-stage":
+                    return web.json_response({}, status=403)
+                data = {"ticket": "fixture-token"}
+                if body.get("resume_only") and not self.old:
+                    data["resume_only"] = True
+                return web.json_response(data)
+            if request.path == "/api/show/media":
+                ws = web.WebSocketResponse(protocols=["kunyu-stage-v1"])
+                await ws.prepare(request)
+                self.media.append(ws)
+                await ws.send_json({"session": {"sessionid": "test-programme", "viewer_instance": 1, "audio_owner": True},
+                                    "mime": MIME})
+                await ws.send_bytes(self.clip)
+                async for _ in ws:
+                    pass
+                return ws
+            if request.path == "/offer":
+                self.offers += 1
+            if request.path.startswith("/api/") or request.method != "GET":
+                return web.json_response({"code": 0, "data": {}})
+            p = ROOT / "web" / request.path.lstrip("/")
+            if request.path == "/index.html":
+                return web.Response(text=p.read_text().replace("<head>", '<head><meta name="kunyu-base-path" content="/">', 1), content_type="text/html")
+            if p.is_file():
+                return web.FileResponse(p)
+            return web.Response(text="", content_type=("text/css" if request.path.endswith(".css") else "text/javascript"))
+        app.router.add_route("*", "/{tail:.*}", handle)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        self.addAsyncCleanup(runner.cleanup)
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        url = "http://127.0.0.1:" + str(site._server.sockets[0].getsockname()[1])
+        pw = await async_playwright().start()
+        self.addAsyncCleanup(pw.stop)
+        browser = await pw.chromium.launch(executable_path=os.getenv("CHROMIUM_BIN"), args=["--no-sandbox", "--autoplay-policy=no-user-gesture-required"])
+        self.addAsyncCleanup(browser.close)
+        page = self.page = await browser.new_page()
+        await page.goto(url + "/index.html?show_control=1")
+        await page.wait_for_function("window.ShowAgent?.mediaAvailable() && window.KunyuStageMedia?.supported()", timeout=3500)
+        await page.evaluate("start()")
+        await self.live()
+        self.assertEqual(self.offers, 0)
+
+    async def live(self):
+        await self.page.wait_for_function("connState === 'connected' && drivingState === 'live' && document.querySelector('#video').videoWidth === 160", timeout=4500)
+
+    async def lose(self, code=1012):
+        await self.media[-1].close(code=code)
+        await self.page.wait_for_function("connState !== 'connected'", timeout=2000)
+
+    async def test_recovers_same_programme_real_presented_frame(self):
+        await self.lose()
+        await self.live()
+        self.assertEqual(len(self.media), 2)
+        self.assertEqual(self.tickets[1], dict(self.tickets[0], resume="test-programme", resume_only=True))
+        self.assertEqual(self.offers, 0)
+
+    async def test_manual_disconnect_cancels_pending_resume(self):
+        await self.lose()
+        await self.page.evaluate("stop()")
+        await asyncio.sleep(1.4)
+        self.assertEqual((len(self.tickets), self.offers), (1, 0))
+
+    async def test_permission_loss_before_retry(self):
+        await self.lose()
+        await self.ctrl.send_json({"type": "hello", "data": {"viewer": True}})
+        await self.page.wait_for_function("!ShowAgent.mediaAvailable()")
+        await asyncio.sleep(1.4)
+        self.assertEqual((len(self.tickets), self.offers), (1, 0))
+
+    async def test_permission_rejected_at_ticket_is_terminal(self):
+        self.deny = True
+        await self.lose()
+        await asyncio.sleep(1.6)
+        await self.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        await asyncio.sleep(3.3)
+        self.assertEqual((len(self.tickets), len(self.media), self.offers), (2, 1, 0))
+
+    async def test_clean_close_stays_closed_even_on_visibilitychange(self):
+        await self.lose(code=1000)
+        await self.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        await asyncio.sleep(3.3)
+        self.assertEqual((len(self.tickets), self.offers), (1, 0))
+
+    async def test_old_server_must_not_downgrade_to_fresh_attach(self):
+        self.old = True
+        await self.lose()
+        await asyncio.sleep(1.5)
+        self.assertEqual((len(self.tickets), len(self.media), self.offers), (2, 1, 0))
+
+    async def test_rapid_flapping_is_bounded_despite_successful_frames(self):
+        for _ in range(3):
+            await self.lose()
+            await self.live()
+        await self.lose()
+        await asyncio.sleep(4.4)
+        self.assertEqual((len(self.tickets), len(self.media), self.offers), (4, 4, 0))
+
+
+if __name__ == "__main__":
+    unittest.main()

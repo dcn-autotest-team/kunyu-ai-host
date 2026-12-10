@@ -156,9 +156,11 @@ class StageMediaGate:
         self.ticket = None
         self.busy = False
 
-    def issue(self, control_ws, origin, viewer, resume):
+    def issue(self, control_ws, origin, viewer, resume, resume_only=False):
         value = secrets.token_urlsafe(32)
         self.ticket = (value, time.monotonic() + 12, control_ws, origin, viewer, resume)
+        if resume_only:
+            self.ticket += (True,)
         return value
 
     def consume(self, value, control_ws, origin):
@@ -213,12 +215,18 @@ async def media_ticket(request):
             or not _VIEWER.fullmatch(data["viewer_id"])):
         raise web.HTTPBadRequest(text="invalid stage viewer")
     resume = str(data.get("resume") or "")
+    resume_only = data.get("resume_only", False)
+    if not isinstance(resume_only, bool) or (resume_only and not resume):
+        raise web.HTTPBadRequest(text="invalid stage resume")
     if resume and not _VIEWER.fullmatch(resume):
         raise web.HTTPBadRequest(text="invalid stage resume")
     if bridge.stage_ws is not owner_ws or not bridge.online() or not hmac.compare_digest(key, bridge.media_key):
         raise web.HTTPForbidden(text="主舞台已更换")
-    token = request.app[GATE].issue(owner_ws, request.headers["Origin"], data["viewer_id"], resume)
-    return web.json_response({"ticket": token}, headers={"Cache-Control": "no-store"})
+    token = request.app[GATE].issue(owner_ws, request.headers["Origin"], data["viewer_id"], resume, resume_only)
+    result = {"ticket": token}
+    if resume_only:
+        result["resume_only"] = True
+    return web.json_response(result, headers={"Cache-Control": "no-store"})
 
 
 async def _pump(ws, peer):
@@ -302,7 +310,13 @@ async def media_ws(request):
         if bridge.stage_ws is not owner_ws or not bridge.online():
             raise PermissionError("stage ownership changed")
         bridge.media_viewer = peer
-        sid, info = await manager.open_stage_stream(peer, *ids)
+        try:
+            sid, info = await manager.open_stage_stream(peer, *ids)
+        except LookupError:
+            if len(ids) != 3:
+                raise
+            await ws.close(code=1008, message=b"stage programme changed")
+            return ws
         if peer.closed.is_set() or bridge.stage_ws is not owner_ws:
             raise PermissionError("stage ownership changed")
         await ws.send_json({"session": info, "mime": MIME})

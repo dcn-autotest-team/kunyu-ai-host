@@ -2014,13 +2014,16 @@
         syncNow: syncNow,
         syncBigscreenClock: syncBigscreenClock,
         mediaAvailable: () => !!mediaKey && !st.standby && st.ws?.readyState === WebSocket.OPEN,
-        async mediaTicket(viewer, resume, signal) {
+        supportsMediaResume: true,
+        async mediaTicket(viewer, resume, signal, resumeOnly = false) {
             if (!this.mediaAvailable()) throw Error('当前页面不是已接管的主舞台');
             const response = await fetch('/api/show/media-ticket', {method: 'POST', mode: 'same-origin',
                 cache: 'no-store', signal, headers: {...stateHeaders(), 'Content-Type': 'application/json', 'X-Kunyu-Stage': mediaKey},
-                body: JSON.stringify({viewer_id: viewer, resume})});
+                body: JSON.stringify({viewer_id: viewer, resume, ...(resumeOnly ? {resume_only: true} : {})})});
             if (!response.ok) throw Error('同源媒体授权失败（HTTP ' + response.status + '）');
-            return (await response.json()).ticket;
+            const result = await response.json();
+            if (resumeOnly && result.resume_only !== true) throw Error('服务端不支持安全续接，请手动连接');
+            return result.ticket;
         },
         close: function () { closeControl(true); },
         start: startControl,

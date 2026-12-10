@@ -1638,7 +1638,7 @@
 <div class="caption-drawer-backdrop" id="captionBackdrop" onclick="closeCaptionDrawer()"></div>
 
 <script src="/assets/js/caption-text.js?v=20261209-captions-3"></script>
-<script src="/assets/js/stage-https-media.js?v=1"></script>
+<script src="/assets/js/stage-https-media.js?v=2"></script>
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="/assets/js/stage-sidebar.js?v=20261208c"></script>
 <script>
@@ -1744,7 +1744,11 @@ function markStageLive() {
     if ((drivingState !== 'opening' && drivingState !== 'delayed') || !_sawRemoteFrame || _answerAppliedAt === null) return;
     clearFirstFrameWatch();
     drivingState = 'live';
-    if (pc?.transport === 'https') { pc.presented(); updateStatus(true); }
+    if (pc?.transport === 'https') {
+        pc.presented();
+        if (httpsStageRoute) httpsStageRoute.liveSid = sessionid;
+        updateStatus(true);
+    }
     renderStageMediaState();
     console.info('[index] first remote video frame after %dms', Math.round(Date.now() - _openingStartedAt));
     clearInterval(_openingTicker); _openingTicker = null;
@@ -2546,9 +2550,29 @@ function canSwitchStageMedia() {
     return !!(window.KunyuStageMedia?.supported() && window.ShowAgent?.mediaAvailable?.());
 }
 
-function switchStageMedia(seq, previous) {
+// Kept for the entire HTTPS route, including terminal failures: showing a tab
+// must never turn a denied ticket into a fresh WebRTC /offer.
+let httpsStageRoute = null;
+function retryStageMedia(generation, previous, stalled = false) {
+    const route = httpsStageRoute;
+    if (!route?.liveSid || manualDisconnect || !window.ShowAgent?.supportsMediaResume) return;
+    const now = performance.now();
+    route.attempts = route.attempts.filter(at => now - at < 60000);
+    if (route.attempts.length >= 3) return;
+    clearTimeout(autoReconnectTimer);
+    autoReconnectTimer = setTimeout(() => {
+        if (generation !== connectSeq || previous !== pc || httpsStageRoute !== route ||
+                manualDisconnect || !canSwitchStageMedia()) return;
+        if (stalled && !visibleStageVideoStalled()) { stallReconnectPending = false; return; }
+        route.attempts.push(performance.now()); // A single fleeting frame doesn't reset the budget.
+        switchStageMedia(generation, previous, route.liveSid);
+    }, 1000 * (2 ** route.attempts.length));
+}
+function switchStageMedia(seq, previous, resumeOnlySid = '') {
     if (seq !== connectSeq || pc !== previous || !canSwitchStageMedia()) return false;
-    const resume = sessionid || storedStageSession() || '';
+    if (!httpsStageRoute) httpsStageRoute = {liveSid: '', attempts: []};
+    stallReconnectPending = false;
+    const resume = resumeOnlySid || sessionid || storedStageSession() || '';
     const generation = ++connectSeq;
     pc = null;
     if (connectAbort) { connectAbort.abort(); connectAbort = null; }
@@ -2559,14 +2583,15 @@ function switchStageMedia(seq, previous) {
     setStatusCopy('正在打开数字人画面', '正在通过同源媒体通道接收节目…');
     const current = () => generation === connectSeq && pc === link;
     let link;
-    function failed(reason) {
+    function failed(reason, retryable = false) {
         if (generation !== connectSeq) return;
         pc = null; setSessionId(null); updateStatus(false);
         clearSubtitles(); failOpening(reason); showError(reason);
+        if (retryable) retryStageMedia(generation, null);
     }
     try {
         link = window.KunyuStageMedia.open({
-            ticket: signal => window.ShowAgent.mediaTicket(stageViewerId(), resume, signal),
+            ticket: signal => window.ShowAgent.mediaTicket(stageViewerId(), resume, signal, !!resumeOnlySid),
             onSession(info) {
                 if (!current()) return;
                 setSessionId(info.sessionid);
@@ -2608,6 +2633,7 @@ function switchStageMedia(seq, previous) {
 }
 
 async function start() {
+    httpsStageRoute = null;
     if (!start._auto) {
         manualDisconnect = false;
         everConnected = false;
@@ -2780,6 +2806,10 @@ function stopRecChip() {
 }
 
 function scheduleAutoReconnect(kind) {
+    if (httpsStageRoute) {
+        if (kind === 'stalled') retryStageMedia(connectSeq, pc, true);
+        return;
+    }
     if (manualDisconnect || !everConnected) return;
     if (autoReconnectTries >= 6) {
         failOpening(mediaNetworkHint('连接反复中断，请检查网络后点「重新连接」'));
@@ -2810,7 +2840,7 @@ function scheduleAutoReconnect(kind) {
 // 从后台切回时立即补一次重连（不依赖被节流的 setTimeout）。
 document.addEventListener('visibilitychange', function () {
     resetStageFrameWatch();
-    if (document.hidden || manualDisconnect || !everConnected) return;
+    if (document.hidden || manualDisconnect || !everConnected || httpsStageRoute) return;
     if (connState === 'connected' || connState === 'connecting') return;
     clearTimeout(autoReconnectTimer);
     autoReconnectTimer = null;
@@ -4674,7 +4704,7 @@ initCaptionUi();
     }
     function load(src) {
         var s = document.createElement('script');
-        s.src = src;
+        s.src = src.indexOf('show-agent.js') >= 0 ? src + '&media_recovery=1' : src;
         s.async = false;
         s.onerror = function () {
             // v1 脚本缺失/损坏时不要留下没有控制桥的舞台页。

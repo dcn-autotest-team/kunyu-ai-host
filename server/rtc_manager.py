@@ -484,11 +484,21 @@ class RTCManager:
             self._notify_viewer_state(sessionid)
         return pc, sessionid
 
-    async def open_stage_stream(self, peer, viewer_id, resume):
+    async def open_stage_stream(self, peer, viewer_id, resume, resume_only=False):
         """Attach the HTTPS stage to the same player/relay as the LAN viewers."""
-        current = self._current_program_sid()
-        sid, _ = await self._browser_session({}, resume=resume if resume == current else None,
-                                              viewer_id=viewer_id)
+        if resume_only:
+            # Recovery of one audience receiver is never a request to create a
+            # programme, apply other pending settings, or evict another viewer.
+            async with self._program_lock:
+                if (not resume or resume != self._current_program_sid()
+                        or session_manager.get_session(resume) is None):
+                    raise LookupError("stage programme changed")
+                sid = resume
+                self._cancel_release(sid)
+        else:
+            current = self._current_program_sid()
+            sid, _ = await self._browser_session({}, resume=resume if resume == current else None,
+                                                  viewer_id=viewer_id)
         avatar = session_manager.get_session(sid)
         self._track_peer(sid, peer, viewer_id=viewer_id, role="stage")
         try:
