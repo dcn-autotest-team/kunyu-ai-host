@@ -34,7 +34,13 @@ class ReturnBrowser(unittest.IsolatedAsyncioTestCase):
         async def capture(req,handler):
             if req.path.startswith('/api/show/') and req.method=='POST':
                 self.events.append((req.path, (await req.json()).get('action') if req.path.endswith('/command') else None))
-            return await handler(req)
+            response=await handler(req)
+            flag=getattr(self,'commit_then_disconnect',None)
+            if flag and not getattr(self,'allow_reply',False) and req.path.endswith('/director-return') and response.status==200:
+                # The real return handler committed SQLite + ShowState. Drop even Set-Cookie.
+                req.transport.close()
+                flag.set()
+            return response
         app=web.Application(middlewares=[capture])
         self.state=setup_show_routes(app,state_path=str(root/"show.json"),audit_path=str(root/"audit"))
         app.router.add_static("/",path=str(Path(__file__).resolve().parents[1]/"web"))
@@ -159,3 +165,67 @@ class ReturnBrowser(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(first['id'],self.state.snapshot()['lease']['id'])
         self.assertEqual(first['actor'],self.state.snapshot()['lease']['actor'])
         self.assertIn(('/api/show/director-return',None),self.events)
+
+    async def test_lost_whole_resume_response_recovers_without_a_second_consent(self):
+        import asyncio
+        import sqlite3
+        from contextlib import closing
+        page=await self.open()
+        await page.locator("#directorConsentAllow").click()
+        await expect(page.locator("#rbLease")).to_have_text("已接管")
+        orig=self.state.snapshot()
+        cookie=next(c['value'] for c in await self.ctx.cookies() if c['name']=='__Secure-kunyu_director_return')
+        with closing(sqlite3.connect(self.db)) as conn:
+            digest=conn.execute("select proof_digest from director_return_grants").fetchone()[0]
+        await self.shutdown()
+        self.state._lease['expires_at']=self.state._now()-1
+        self.commit_then_disconnect = asyncio.Event()
+        await self.boot()
+        await self.ctx.add_init_script("""window.__returnPrompts=0;new MutationObserver(rs=>{
+            for(const r of rs) if(r.target.id==='directorConsent' && r.attributeName==='open' && r.oldValue===null)
+                window.__returnPrompts++;
+        }).observe(document,{subtree:true,attributes:true,attributeOldValue:true,attributeFilter:['open']})""")
+        page=await self.open()
+        await asyncio.wait_for(self.commit_then_disconnect.wait(),timeout=5)
+        # Some Chromium builds retry a broken pooled socket inside one fetch.
+        # Do not unblock until the JS fetch actually failed and its previous snapshot settled.
+        await page.wait_for_function("window.KunyuRehearsal?.state && !KunyuRehearsal.status().writable",timeout=7000)
+        dropped=sum(path.endswith('/director-return') for path,_ in self.events)
+        self.allow_reply=True
+        first_resume=self.state.snapshot()['lease']['id']
+        self.assertNotEqual(orig['lease']['id'], first_resume)
+        initial=next(c['value'] for c in await self.ctx.cookies() if c['name']=='__Secure-kunyu_director_return')
+        self.assertTrue(initial==cookie, "original proof remains available; never log its value")
+        # The first return request committed on server; *no* HTTP headers/body reached browser.
+        # Observe the actual UI through regular polls, without pressing any buttons.
+        await expect(page.locator('#rbLease')).to_have_text("已接管",timeout=14000)
+        self.assertEqual(await page.evaluate('window.__returnPrompts'),0)
+        self.assertEqual(self.state.snapshot()['lease']['id'],first_resume)
+        self.assertEqual(self.state.snapshot()['lease']['actor'],orig['lease']['actor'])
+        self.assertEqual(sum(path.endswith('/director-return') for path,_ in self.events),dropped+1)
+        self.assertEqual([action for _,action in self.events if action],['lease_acquire'])
+        with closing(sqlite3.connect(self.db)) as conn:
+            new_digest=conn.execute("select proof_digest from director_return_grants").fetchone()[0]
+        self.assertTrue(digest==new_digest,"no second proof granted")
+        for key in ('revision','program','preview','avatar','audio','graphic'):
+            self.assertEqual(self.state.snapshot()[key],orig[key],key)
+
+    async def test_same_actor_label_after_manual_takeover_is_not_authority(self):
+        import uuid
+        page=await self.open();await page.locator("#directorConsentAllow").click()
+        await expect(page.locator("#rbLease")).to_have_text("已接管")
+        prior=self.state.snapshot()['lease'];base=str(self.server.make_url('')).rstrip('/')
+        await self.shutdown()
+        other=await self.pw.request.new_context()
+        self.addAsyncCleanup(other.dispose)
+        flag={'X-Control-Token':'fixture-control-only','X-Kunyu-Director-Return':'1'}
+        resp=await other.post(base+'/api/show/command',headers=flag,data={
+              'command_id':uuid.uuid4().hex,'actor':prior['actor'],'action':'lease_takeover',
+              'args':{'expected_lease_id':prior['id']},'lease_id':''})
+        self.assertEqual(resp.status,200); self.assertIn('set-cookie',resp.headers)
+        other_id=self.state.snapshot()['lease']['id']; self.assertNotEqual(other_id,prior['id'])
+        await self.boot();page=await self.open()
+        await expect(page.locator('#rbLease')).to_have_text("别人在控制")
+        self.assertFalse(await page.evaluate("KunyuRehearsal.status().writable"))
+        self.assertEqual(self.state.snapshot()['lease']['id'],other_id)
+        self.assertEqual([act for _,act in self.events if act],['lease_acquire','lease_takeover'])

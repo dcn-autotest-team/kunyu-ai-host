@@ -9,7 +9,7 @@
     const LEASE_KEY = 'kunyu_console_tab_control_v2';
     // Non-secret local hint. Authority comes from an HttpOnly proof plus server validation.
     const RETURN_KEY = 'kunyu_director_return_hint_v1:' + location.pathname;
-    let lockOwner = '', unlock = null, nextReturnAt = 0;
+    let lockOwner = '', unlock = null, nextReturnAt = 0, triedLease = '', returnPending = false;
     function readHint() {
         try { return JSON.parse(localStorage.getItem(RETURN_KEY)) || null; } catch { return null; }
     }
@@ -137,7 +137,7 @@
         const raw = state?.lease || null;
         const lease = raw && Number(raw.expires_at || 0) > Date.now() ? raw : null;
         return {
-            connected: !!state, continuityPending,
+            connected: !!state, continuityPending: continuityPending || returnPending,
             revision: state?.revision ?? null,
             stageOnline: !!state?.stage?.online,
             stageStale: !!state?.stage?.stale,
@@ -189,19 +189,28 @@
 
     async function returningState(snapshot, expected) {
         const raw = snapshot?.lease, hint = readHint();
-        if (!hint || !raw || hint.run !== raw.control_run || hint.id !== raw.id || hint.actor !== raw.actor) {
+        // A committed return may replace an expired lease before its HTTP reply arrives.
+        // The ID is a hint only. For the same run+actor ask the ORIGINAL private
+        // proof endpoint; a new manual owner, even with the same label, fails there.
+        if (!hint || !raw || hint.run !== raw.control_run || hint.actor !== raw.actor) {
+            returnPending = false;
             if (hint) forgetHint(hint);
             return snapshot;
         }
         // The same profile must not silently produce two writable consoles.
         if (!await ownTab(hint.actor)) {
+            returnPending = false;
             if (savedLease || leaseId) { savedLease=null; rememberLease(''); }
             return snapshot;
         }
-        if (expected !== controlVersion || ((leaseId === raw.id || savedLease?.id === raw.id)
-                && actor === raw.actor && Number(raw.expires_at) > Date.now())) return snapshot;
-        if (Date.now() < nextReturnAt) return snapshot;
-        nextReturnAt = Date.now() + 8000;
+        if (expected !== controlVersion) return snapshot;
+        if (hint.id === raw.id && (leaseId === raw.id || savedLease?.id === raw.id)
+                && actor === raw.actor && Number(raw.expires_at) > Date.now()) {
+            returnPending = false; return snapshot;
+        }
+        returnPending = true;
+        if (Date.now() < nextReturnAt && triedLease === raw.id) return snapshot;
+        triedLease = raw.id; nextReturnAt = Date.now() + 8000;
         try {
             const reply = await api('./api/show/director-return', {method:'POST', headers:{'X-Kunyu-Director-Return':'1'}});
             const result=reply.data, lease=result?.state?.lease;
@@ -209,10 +218,10 @@
                 lease.id !== result.lease_id) return snapshot;
             actor=result.actor; writeStore((k,v)=>sessionStorage.setItem(k,v),ACTOR_KEY,actor);
             rememberLease(lease.id,lease.control_run); rememberHint(lease);
-            nextReturnAt=0;
+            nextReturnAt=0; returnPending=false;
             return result.state;
         } catch (e) {
-            if (e.status === 403 || e.status === 401 || e.status === 404) forgetHint(hint);
+            if (e.status === 403 || e.status === 401 || e.status === 404) { returnPending = false; forgetHint(hint); }
             return snapshot;
         }
     }
@@ -237,7 +246,7 @@
             leaseId && run ? JSON.stringify({id:leaseId, actor, run}) : '');
     }
     function forgetControl(notify = true) {
-        if (notify) forgetHint(readHint());
+        if (notify) { returnPending = false; forgetHint(readHint()); }
         controlVersion++; rememberLease('');
         if (notify) publish();
     }
