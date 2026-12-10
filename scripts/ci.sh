@@ -23,8 +23,10 @@ BASELINE="${KUNYU_CI_BASELINE:-tests/baseline/20261208_t16_30fps}"
 LANE="${1:-static}"
 
 FAILED=()
-note() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
-record() { if [ "$1" -eq 0 ]; then echo "PASS  $2"; else echo "FAIL  $2"; FAILED+=("$2"); fi; }
+START_TS=$(date +%s)
+elapsed() { echo "$(( $(date +%s) - START_TS ))s"; }
+note() { printf '\n\033[1m== %s（累计 %s）\033[0m\n' "$*" "$(elapsed)"; }
+record() { if [ "$1" -eq 0 ]; then echo "PASS  $2（累计 $(elapsed)）"; else echo "FAIL  $2（累计 $(elapsed)）"; FAILED+=("$2"); fi; }
 
 run_static() {
   note "compileall"
@@ -102,6 +104,7 @@ case "$LANE" in
 esac
 
 note "结果"
+echo "总耗时 $(elapsed)（lane=$LANE）"
 if [ "${#FAILED[@]}" -gt 0 ]; then
   printf 'FAILED: %s\n' "${FAILED[@]}"
   exit 1

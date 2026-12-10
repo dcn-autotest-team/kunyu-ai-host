@@ -4,11 +4,13 @@
 
 ## 1. 三层
 
-| 层 | 命令 | 内容 |
-|---|---|---|
-| GitHub 静态门 | `.github/workflows/ci.yml` / `bash scripts/ci.sh static` | `compileall` + 免服务模块（`scripts/ci_static_modules.txt`）+ node 套件（`scripts/ci_node_suites.txt`） |
-| 150 快测 | `bash scripts/ci.sh fast` | static + 门禁 `--dry-run` + `--unit-only` + `agent_text_gate --refs-only` |
-| 150 全量 | `bash scripts/ci.sh full` | 五道门 + 全量 `unittest discover` + `agent_text_gate` 全量（需空闲环境） |
+| 层 | 命令 | 内容 | 耗时 |
+|---|---|---|---|
+| GitHub 静态门 | `.github/workflows/ci.yml` / `bash scripts/ci.sh static` | `compileall` + 免服务模块（`scripts/ci_static_modules.txt`）+ node 套件（`scripts/ci_node_suites.txt`） | **~5s**（实测：113 单测 + 62 node 断言） |
+| 150 快测 | `bash scripts/ci.sh fast` | static + 门禁 `--dry-run` + `--unit-only` + `agent_text_gate --refs-only` | **~1min**（实测 58s；unit 门 40 模块/393 tests） |
+| 150 全量 | `bash scripts/ci.sh full` | 五道门 + 全量 `unittest discover` + `agent_text_gate` 全量（需空闲环境） | **~15–20min**（components 2.6min、E2E-A 3.2min、E2E-B ~3.2min 为历史实测；全量单测 1098 用例 4.3min 实测，现约 1636 用例估 5–8min；tts 抖动重跑会到 30min+） |
+
+`ci.sh` 每次都会打印每段的累计耗时和总耗时。
 
 单模块调试：`venv/bin/python -m unittest tests.test_<area> -v`。
 

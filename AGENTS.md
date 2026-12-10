@@ -157,9 +157,11 @@ curl -sS http://127.0.0.1:8010/api/host/status
 
 | 层 | 触发 | 跑什么 | 时长 |
 |---|---|---|---|
-| GitHub Actions `.github/workflows/ci.yml` | push main / PR | `compileall` + 11 个免服务模块（`scripts/ci_static_modules.txt`）+ 6 个 node 套件（`scripts/ci_node_suites.txt`） | <1min |
-| 150 `bash scripts/ci.sh fast` | 手工 / 发布代理 fast lane | static 全量 + 门禁 dry-run + 门禁 unit-only + `agent_text_gate --refs-only` | ~1min |
-| 150 `bash scripts/ci.sh full` | 发布前 / 夜间 `release_verify` | 五道门（dry-run、unit-only、components、E2E-A、E2E-B）+ 全量单测 + `agent_text_gate` 全量 | 1h+ |
+| GitHub Actions `.github/workflows/ci.yml` | push main / PR | `compileall` + 11 个免服务模块（`scripts/ci_static_modules.txt`）+ 6 个 node 套件（`scripts/ci_node_suites.txt`） | ~5s（150 实测） |
+| 150 `bash scripts/ci.sh fast` | 手工 / 发布代理 fast lane | static 全量 + 门禁 dry-run + 门禁 unit-only + `agent_text_gate --refs-only` | ~1min（实测 58s） |
+| 150 `bash scripts/ci.sh full` | 发布前 / 夜间 `release_verify` | 五道门（dry-run、unit-only、components、E2E-A、E2E-B）+ 全量单测 + `agent_text_gate` 全量 | ~15–20min（components 2.6min、E2E 3.2min/次、全量单测 4.3min@1098 用例为历史实测；抖动重跑 30min+） |
+
+`scripts/ci.sh` 每段打印累计耗时与总耗时，不需要另外掐表。
 
 - **GitHub 层只跑免服务用例**：不装 torch、不连 8010/8001/8002/18830/18010。新增模块进 `ci_static_modules.txt` 前，先在裸 venv 验过（`python3 -m venv /tmp/cienv && /tmp/cienv/bin/pip install aiohttp`，跑通再登记）。
 - **node 套件是纯标准库 `node --test`**，对应 Python 包装器（`test_stage_edges`/`test_stage_open_deadline`/`test_console_director`/`test_host_first_frame`）继续负责把它们接进 discover。
