@@ -79,9 +79,18 @@
         return 'console-next-' + Math.random().toString(36).slice(2, 8);
     }
 
+    const leaseDeadlines = new WeakMap();
+    const tick = () => typeof performance.now === 'function' ? performance.now() : Date.now();
+    function validLease(lease) {
+        if (!lease) return false;
+        const until = leaseDeadlines.get(lease);
+        // No usable server timestamp; retain the legacy local-clock comparison.
+        return until === undefined ? Number(lease.expires_at) > Date.now() : tick() < until;
+    }
     async function api(path, options = {}) {
         const {timeout = 8000, headers = {}, ...opts} = options;
         const controller = new AbortController();
+        const started = tick();
         const timer = setTimeout(() => controller.abort(), timeout);
         try {
             const response = await fetch(path, {
@@ -96,6 +105,19 @@
                 err.code = payload?.code;
                 throw err;
             }
+            const snap = payload.data?.state || payload.data;
+            const stamp = Number(response.headers?.get?.('X-Kunyu-Server-Time-Ms'));
+            // Older app or gateway: HTTP Date is second precision; using its upper
+            // bound loses at most 1s, never adds that second to perceived authority.
+            const httpDate = Date.parse(response.headers?.get?.('Date') || '');
+            const origin = Number.isSafeInteger(stamp) && stamp > 0 ? stamp : httpDate + 999;
+            if (snap?.lease && Number.isSafeInteger(origin) && origin > 0) {
+                // Anchor before the request to avoid extending authority by network/parse delay.
+                const remaining = Number(snap.lease.expires_at) - origin;
+                leaseDeadlines.set(snap.lease, started + Math.max(0, remaining));
+            }
+            if (snap?.lease && snap.preflight?.checks?.some(x => x.id === 'lease' && x.ok === false))
+                leaseDeadlines.set(snap.lease, started);
             if (response.headers?.get?.('X-Kunyu-Return-Enabled') === '1') payload.directorReturnEnabled = true;
             return payload;
         } finally {
@@ -118,7 +140,7 @@
         const current = next.lease, remembered = savedLease || (leaseId ? {id:leaseId,run:leaseRun} : null);
         if (remembered) {
             const matches = current && current.id === remembered.id && current.actor === actor &&
-                Number(current.expires_at) > Date.now() && (savedLease
+                validLease(current) && (savedLease
                     ? !!remembered.run && remembered.run === current.control_run
                     : !remembered.run || remembered.run === current.control_run);
             if (!matches) forgetControl(false);
@@ -135,7 +157,7 @@
     function status() {
         // 过期租约只是历史展示：不能算「别人在控制」，否则本页永远接管不了。
         const raw = state?.lease || null;
-        const lease = raw && Number(raw.expires_at || 0) > Date.now() ? raw : null;
+        const lease = validLease(raw) ? raw : null;
         return {
             connected: !!state, continuityPending: continuityPending || returnPending,
             revision: state?.revision ?? null,
@@ -145,7 +167,7 @@
             leaseId,
             // 只有自己持有租约且未过期才能写，与服务端校验保持一致。
             writable: !!leaseId && !!lease && lease.id === leaseId &&
-                Number(lease.expires_at || 0) > Date.now(),
+                validLease(lease),
             lastError,
         };
     }
@@ -205,12 +227,12 @@
         }
         if (expected !== controlVersion) return snapshot;
         if (hint.id === raw.id && (leaseId === raw.id || savedLease?.id === raw.id)
-                && actor === raw.actor && Number(raw.expires_at) > Date.now()) {
+                && actor === raw.actor && validLease(raw)) {
             returnPending = false; return snapshot;
         }
         returnPending = true;
-        if (Date.now() < nextReturnAt && triedLease === raw.id) return snapshot;
-        triedLease = raw.id; nextReturnAt = Date.now() + 8000;
+        if (tick() < nextReturnAt && triedLease === raw.id) return snapshot;
+        triedLease = raw.id; nextReturnAt = tick() + 8000;
         try {
             const reply = await api('./api/show/director-return', {method:'POST', headers:{'X-Kunyu-Director-Return':'1'}});
             const result=reply.data, lease=result?.state?.lease;
@@ -320,6 +342,11 @@
                 if (data.lease_id) { controlVersion++; rememberLease(data.lease_id, data.state?.lease?.control_run); }
                 if (payload.directorReturnEnabled && data.state?.lease) rememberHint(data.state.lease);
                 else if (bind) dropLock();
+            } else if (action === 'lease_renew') {
+                // An older poll must not replace an acknowledged extension. A late
+                // renewal response cannot resurrect a lease after local handback.
+                if (expected !== controlVersion) return data;
+                controlVersion++;
             } else if (action === 'lease_release') {
                 forgetHint(readHint()); forgetControl(false);
             }

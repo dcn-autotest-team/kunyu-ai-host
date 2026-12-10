@@ -92,6 +92,60 @@ class ReturnBrowser(unittest.IsolatedAsyncioTestCase):
         again=await self.open();await expect(again.locator("#directorConsentAllow")).to_be_visible()
         self.assertIsNone(self.state.active_lease())
 
+    async def test_older_state_poll_does_not_undo_acknowledged_renewal(self):
+        import asyncio
+        page=await self.open()
+        await page.locator('#directorConsentAllow').click()
+        await expect(page.locator('#rbLease')).to_have_text('已接管')
+        selected, release=asyncio.Event(),asyncio.Event()
+        old_id=self.state.active_lease()['id']
+        self.state._lease['expires_at']=self.state._now()+15000
+        async def slow(route):
+            result=await route.fetch()
+            if not selected.is_set():
+                selected.set()
+                await release.wait()
+            await route.fulfill(response=result)
+        await page.route('**/api/show/state',slow)
+        committed=None
+        try:
+            await page.evaluate("() => { window.heldPoll=KunyuRehearsal.refresh(); }")
+            await asyncio.wait_for(selected.wait(),4)
+            committed=await page.evaluate("() => KunyuRehearsal.command('lease_renew',{ttl_sec:300}).then(r=>r.state.lease.expires_at)")
+        finally:
+            release.set()
+        await page.evaluate("() => window.heldPoll")
+        self.assertEqual(await page.evaluate("() => KunyuRehearsal.state.lease.expires_at"),committed)
+        self.assertEqual(self.state.active_lease()['id'],old_id)
+        await expect(page.locator('#rbLease')).to_have_text('已接管')
+
+    async def test_missing_custom_header_uses_standard_http_date(self):
+        await self.ctx.add_init_script("const original=Date.now.bind(Date);Date.now=()=>original()+360000")
+        page=await self.ctx.new_page()
+        async def ordinary_date(route):
+            original=await route.fetch()
+            headers=dict(original.headers)
+            headers.pop('x-kunyu-server-time-ms',None)
+            assert headers.get('date')
+            await route.fulfill(response=original,headers=headers)
+        await page.route('**/api/show/**',ordinary_date)
+        await page.goto(self.url)
+        await page.locator('#directorConsentAllow').click()
+        await expect(page.locator('#rbLease')).to_have_text('已接管')
+
+    async def test_operator_wall_clock_ahead_or_behind_does_not_control_consent(self):
+        # Neither a fast laptop nor a wall-clock correction should discard a healthy origin lease.
+        await self.ctx.add_init_script("const realNow = Date.now.bind(Date); window.clockSkew=360000; Date.now=()=>realNow()+window.clockSkew;")
+        page = await self.open()
+        await page.locator('#directorConsentAllow').click()
+        await expect(page.locator('#rbLease')).to_have_text('已接管')
+        await page.evaluate("() => { window.clockSkew=-360000; return KunyuRehearsal.refresh() }")
+        await expect(page.locator('#rbLease')).to_have_text('已接管')
+        await page.locator('#rbRelease').click()
+        self.assertIsNone(self.state.active_lease())
+        await expect(page.locator('#rbLease')).not_to_have_text('已接管')
+        self.assertEqual([v[1] for v in self.events if v[0].endswith('/command')], ['lease_acquire','lease_release'])
+
     async def test_closed_run_after_real_consent_never_regrants(self):
         page=await self.open(); await page.locator("#directorConsentAllow").click()
         await expect(page.locator("#rbLease")).to_have_text("已接管")
