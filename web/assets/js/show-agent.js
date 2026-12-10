@@ -665,7 +665,9 @@
         } else if (scene === 'lower_third') {
             setText('showLowerName', data.name || '');
             setText('showLowerTitle', data.title || '');
-            setShown(document.getElementById('showLowerThird'), true);
+            const lower = document.getElementById('showLowerThird');
+            if (lower) lower.classList.toggle('is-title-card', data.note === 'kunyu:title-card');
+            setShown(lower, true);
         } else {
             // avatar_live 或未知场景：保持正常画面，不把观众锁在覆盖层里
             scene = 'avatar_live';
@@ -737,7 +739,7 @@
         if (hint) {
             hint.textContent = stateMuted ? '节目已静音，由编导台恢复。' : '';
         }
-        return {muted: muted};
+        return {muted: muted, audio_ready: !!(el && el.srcObject && !el.paused && !el.muted && el.volume > 0)};
     }
 
     function readBigscreen() {
@@ -745,15 +747,15 @@
         if (!stage || stage.hidden) return false;
         // A normal monitor can use the overlay; the explicit program output
         // is only ready once the native fullscreen has actually been granted.
-        return params.get('program_output') !== '1' || !!document.fullscreenElement;
+        return params.get('program_output') !== '1' || document.fullscreenElement === document.documentElement;
     }
 
-    function applyBigscreen(display) {
+    function applyBigscreen(display, fromCommand) {
         const stateOn = !!(display && display.bigscreen);
         // 编导台从“关”切到“开”是一次明确的现场指令：即使还没连上节目也要
         // 把大屏层拉起来（否则操作员点了「舞台大屏」却什么也没发生）。
         // 页面刷新后的首次对账仍走 allowAuto 的门槛，避免只剩一块空大屏。
-        const explicitOn = stateOn && st.bigscreenState === false;
+        const explicitOn = stateOn && (fromCommand || st.bigscreenState === false);
         // display.bigscreen 是编导台的期望值；舞台页本机点「大屏模式」也是现场
         // 常用入口。编导台没改期望值时（state 里值没变化），必须保留本页的选择，
         // 否则状态对账/重连 syncNow 会把刚打开的大屏连同大屏字幕一起收回去。
@@ -1379,9 +1381,10 @@
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({type: on ? 'start_record' : 'end_record', sessionid: String(sid)}),
         }).then(function (response) {
-            return response.json().catch(function () { return {}; }).then(function (data) {
-                if (!response.ok || (data && data.code)) {
-                    throw new Error((data && data.msg) || ('录像操作失败（HTTP ' + response.status + '）'));
+            return response.json().catch(function () { return null; }).then(function (data) {
+                if (!response.ok || data?.code !== 0) {
+                    throw new Error(data?.msg || data?.message || (response.ok
+                        ? '录像接口未返回有效结果' : '录像操作失败（HTTP ' + response.status + '）'));
                 }
                 return data;
             });
@@ -1471,13 +1474,15 @@
                         // 编导台命令是权威操作，清掉本页大屏选择后再落地。
                         st.bigscreenLocal = null;
                         st.bigscreenState = bigscreen;
-                        result = applyBigscreen({bigscreen: bigscreen});
+                        result = applyBigscreen({bigscreen: bigscreen}, true);
                         if (bigscreen && st.bigscreenTransition) {
                             await st.bigscreenTransition;
                             const actual = readBigscreen();
                             result = {bigscreen: actual, applied: actual};
                         }
-                        if (!result.applied) throw new Error('大屏切换未生效，请检查舞台连接及全屏状态');
+                        if (!result.applied) throw new Error(bigscreen
+                            ? '请在舞台页点击「进入浏览器全屏」'
+                            : '舞台大屏未退出，请检查连接');
                         break;
                     }
                     case 'audio_set': {

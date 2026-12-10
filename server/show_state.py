@@ -1250,6 +1250,18 @@ class ShowState:
             self._push_prev()
             self._set_program(preview.get("scene") or "avatar_live",
                               copy.deepcopy(preview.get("data") or {}), now)
+            # A title card explicitly replaces the current PPT; standard TAKE is unchanged.
+            if (args.get("replace_deck") is True and preview.get("scene") == "lower_third"
+                    and (preview.get("data") or {}).get("note") == "kunyu:title-card"
+                    and (self._graphic.get("program") or {}).get("kind") == "deck"):
+                deck = self._graphic["program"]
+                staged = self._graphic.get("preview") or {}
+                if (staged.get("id") == deck.get("id")
+                        and (staged.get("page") == deck.get("page")
+                             or int(staged.get("since") or 0) <= int(deck.get("taken_at") or 0))):
+                    self._graphic["preview"] = None
+                self._graphic["program"] = None
+                self._graphic.pop("previous_deck", None)
             self._bump(now)
             mutated = True
 
@@ -1414,13 +1426,8 @@ class ShowState:
             self._bump(now)
             mutated = True
 
-        elif action == "record_start":
-            self._avatar["recording"] = True
-            self._bump(now)
-            mutated = True
-
-        elif action == "record_stop":
-            self._avatar["recording"] = False
+        elif action in ("record_start", "record_stop"):
+            # 此处受理命令，不把期望值冒充实际录制状态；确认后由 ACK/舞台上报写入。
             self._bump(now)
             mutated = True
 
@@ -1463,8 +1470,10 @@ class ShowState:
         degraded = False
         if mutated:
             action_is_stage = action in STAGE_ACTIONS
+            # The bridge also fans out state to read-only audience screens;
+            # their updates must not depend on the main stage being online.
+            pushed = await self._deliver_push(deliver, snapshot)
             if action_is_stage:
-                pushed = await self._deliver_push(deliver, snapshot) if online else False
                 if online:
                     if action == "audio_set" and self._audio["muted"] != snapshot["audio"]["muted"]:
                         # A newer audio decision (e.g. PANIC) won during push_state.
@@ -1487,13 +1496,17 @@ class ShowState:
                     stage_result = ack.get("result")
                     if isinstance(stage_result, dict) and stage_result:
                         extra["stage_result"] = stage_result
+                        if (action in ("record_start", "record_stop") and not degraded
+                                and snapshot["revision"] == self._revision
+                                and stage_result.get("recording") is (action == "record_start")):
+                            self._avatar["recording"] = stage_result["recording"]
+                            snapshot = self.snapshot(now)
                 else:
                     ack_meta = {"stage_online": False, "delivered": False,
                                 "acked": False, "effect_ms": None,
                                 "error": "舞台页离线"}
                     degraded = True
             elif online:
-                pushed = await self._deliver_push(deliver, snapshot)
                 ack_meta = {"stage_online": online, "delivered": bool(pushed),
                             "acked": bool(pushed), "effect_ms": 0,
                             "error": None if pushed else "state push failed"}
