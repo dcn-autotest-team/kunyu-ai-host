@@ -65,6 +65,7 @@ SCENES = (
     "qa_card",
     "lower_third",
 )
+DECK_SCENES = ("avatar_live", "lower_third")
 SCENE_DATA_FIELDS: Dict[str, tuple] = {
     "avatar_live": (),
     "holding": ("title", "text", "cover_id"),
@@ -1252,6 +1253,11 @@ class ShowState:
         elif action == "preview_set":
             scene, data = self._scene_args(args)
             self._preview = {"scene": scene, "data": data}
+            if (args.get("compose_deck_preview") is True and scene not in DECK_SCENES
+                    and (self._graphic.get("preview") or {}).get("kind") == "deck"):
+                # The operator explicitly queued a new incompatible scene AFTER
+                # the deck. Drop only the draft graphic, not the live document.
+                self._graphic["preview"] = None
             self._bump(now)
             mutated = True
 
@@ -1358,7 +1364,15 @@ class ShowState:
             mutated = True
 
         elif action == "graphic_preview":
-            self._graphic["preview"] = self._graphic_args(args, now)
+            graphic = self._graphic_args(args, now)
+            self._graphic["preview"] = graphic
+            if (args.get("compose_deck_preview") is True and graphic["kind"] == "deck"
+                    and self._preview["scene"] not in DECK_SCENES
+                    and self._program["scene"] in DECK_SCENES):
+                # Rollback deliberately leaves scene preview untouched. When a
+                # director now stages a deck, use the compatible live scene as
+                # its preview base; do not re-TAKE yesterday's holding slide.
+                self._preview = self._restore_preview(self._program)
             self._bump(now)
             mutated = True
 
@@ -1367,7 +1381,7 @@ class ShowState:
             if not isinstance(preview, dict):
                 raise ShowCommandError("预览没有屏幕资料，先应用预览",
                                        400, "invalid")
-            if preview.get("kind") == "deck" and self._program["scene"] not in ("avatar_live", "lower_third"):
+            if preview.get("kind") == "deck" and self._program["scene"] not in DECK_SCENES:
                 raise ShowCommandError("先恢复正常播出场景，再上屏 PPT", 409, "unsafe_scene")
             old = self._graphic.get("program")
             if old and old.get("kind") == "deck" and preview["id"] != old["id"]:
@@ -1382,7 +1396,7 @@ class ShowState:
         elif action == "deck_back":
             old, current = self._graphic.get("previous_deck"), self._graphic.get("program")
             if (not old or not current or current.get("kind") != "deck"
-                    or self._program["scene"] not in ("avatar_live", "lower_third")):
+                    or self._program["scene"] not in DECK_SCENES):
                 raise ShowCommandError("当前不能回切文稿", 409, "invalid")
             self._graphic["previous_deck"], self._graphic["program"] = current, old
             self._bump(now)
@@ -1409,7 +1423,7 @@ class ShowState:
             graphic = self._graphic.get(target)
             if not isinstance(graphic, dict):
                 raise ShowCommandError("当前没有可翻页的资料", 400, "invalid")
-            if target == "program" and graphic.get("kind") == "deck" and self._program["scene"] not in ("avatar_live", "lower_third"):
+            if target == "program" and graphic.get("kind") == "deck" and self._program["scene"] not in DECK_SCENES:
                 raise ShowCommandError("当前场景不可翻页", 409, "unsafe_scene")
             page = _as_int(args.get("page"))
             if page is None:

@@ -377,7 +377,7 @@ function graphicTakeReady(preview,program){
  return preview.kind!=='deck'||!Number(program.taken_at)||Number(preview.since)>Number(program.taken_at);
 }
 function deckTakeReady(){return graphicTakeReady(liveDeck('preview'),liveDeck('program'))}
-function stageDeck(d){const payload={id:d.id,kind:'deck',source:'slides',layout:'full',page:d.page,pages:d.pages,
+function stageDeck(d){const payload={compose_deck_preview:true,id:d.id,kind:'deck',source:'slides',layout:'full',page:d.page,pages:d.pages,
  title:[d.speaker,d.title].filter(Boolean).join(' · '),text:d.title||'演示文稿'};
  if(rehearsalOn())return rehearsalWrite('graphic_preview',payload,'文稿已送入待播').then(paintDeckMonitor);
  stageSource({...d,kind:'slides',text:d.title||'演示文稿',page:d.page,pages:d.pages,url:KunyuDecks.url(d.id,d.page)});
@@ -648,7 +648,7 @@ if(tab==='materials'){
      changed:(d,page)=>{$('apply').textContent='送入资料预览';paintDeckControls()},
      isStaged:(d,page)=>{const p=liveGraphic().preview;return !!p&&p.kind==='deck'&&p.id===d.id&&p.page===page},
      stage:d=>{
-       rehearsalWrite('graphic_preview',{id:d.id,kind:'deck',source:'slides',layout:'full',
+       rehearsalWrite('graphic_preview',{compose_deck_preview:true,id:d.id,kind:'deck',source:'slides',layout:'full',
          page:d.page,pages:d.pages,title:[d.speaker,d.title].filter(Boolean).join(' · '),text:d.title},
          '文稿已送入资料预览').then(paintDeckControls);
      }});
@@ -1586,7 +1586,7 @@ async function rehearsalPreview(draft){
    if(request!==previewRequest||coverChoice!==url||draft.url!==url)return;
  }
  const args=previewArgs(draft,standbyId);
- KunyuRehearsal.command('preview_set',args)
+ KunyuRehearsal.command('preview_set',{...args,compose_deck_preview:true})
    .then(()=>note('已放入待播：'+(args.data.name||args.data.title||args.scene),'stage'))
    .catch(err=>note('放入待播未生效：'+err.message,'error'));
 }
@@ -1952,6 +1952,11 @@ function mountRehearsal(){
    const preview=g.preview;
    const graphicPending=graphicTakeReady(preview,g.program);
    const scenePending=newScenePending(state);
+   // Older clients may leave incompatible scene and graphic drafts side by
+   // side. Do not partially publish the scene and then fail the document.
+   const targetScene=(scenePending?state.preview:state.program)?.scene;
+   if(graphicPending&&preview.kind==='deck'&&!['avatar_live','lower_third'].includes(targetScene))
+     return note('文稿不能在当前场景上屏，请先选数字人画面或标题卡','error');
    if(!graphicPending&&!scenePending){
      return note('待播没有新画面：先在右侧「应用到待播」或送入资料预览','error');
    }
