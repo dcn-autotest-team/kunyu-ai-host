@@ -80,10 +80,8 @@ async def run(root):
                 desk = await ctx.new_page()
                 await stage.goto(url + "/index.html?show_control=1")
                 await desk.goto(url + "/console-next.html?rehearsal=1&remote=1")
-                await desk.locator("#takeoverConfirm").click(timeout=5000)
+                await desk.locator("#rbAcquire").click(timeout=5000)
                 await expect(desk.locator("#rbLease")).to_have_text("已接管")
-                if await desk.locator("#avatarPrompt").is_visible():
-                    await desk.locator("#avatarLater").click()
 
                 def ck(label,result,observed=None):
                     if not result: failures.append(label); print('FAIL',label,observed,flush=True)

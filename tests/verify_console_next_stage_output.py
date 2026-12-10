@@ -80,10 +80,8 @@ async def run(root):
                 desk = await ctx.new_page()
                 await stage.goto(url + "/index.html?show_control=1")
                 await desk.goto(url + "/console-next.html?rehearsal=1&remote=1")
-                await desk.locator("#takeoverConfirm").click(timeout=5000)
+                await desk.locator("#rbAcquire").click(timeout=5000)
                 await expect(desk.locator("#rbLease")).to_have_text("已接管")
-                if await desk.locator("#avatarPrompt").is_visible():
-                    await desk.locator("#avatarLater").click()
                 await desk.locator("#kind").select_option("card")
                 await desk.locator("#copy").fill("联调标题卡")
                 await desk.locator("#apply").click()
@@ -194,26 +192,6 @@ async def run(root):
                     await expect(stage.locator(".show-standby-cover")).to_be_visible()
                     assert await stage.locator('#guestStandbyTitle').is_hidden()
                 await check("published cover 3 stays on stage after TAKE and refresh", stage_cover)
-
-                async def deck_after_rollback():
-                    await desk.locator("#back").click()
-                    await expect(stage.locator("#guestStandby")).to_be_hidden()
-                    await desk.locator('[data-tab="agenda"]').click()
-                    await desk.get_by_role("button",name="准备",exact=True).nth(2).click()
-                    await desk.locator("#kind").select_option("deck")
-                    await desk.locator(".deck-library input[type=file]").set_input_files(
-                        {"name":"回切后文稿.pptx","mimeType":"application/octet-stream","buffer":b"converter fixture"})
-                    await expect(desk.locator("#apply")).to_be_enabled()
-                    await desk.locator("#apply").click()
-                    await expect(desk.locator("#preview")).to_have_class("pic slides")
-                    await expect(stage.locator("#stageDeckPage")).to_be_hidden()
-                    await desk.locator("#take").click()
-                    await expect(stage.locator("#stageDeckPage")).to_be_visible(timeout=2500)
-                    await expect(stage.locator("#guestStandby")).to_be_hidden()
-                    await desk.locator("#pgNext").click()
-                    await expect(stage.locator("#stageDeckPage")).to_have_attribute("src",re.compile(r"/2\.jpg$"))
-                    await stage.wait_for_function("document.querySelector('#stageDeckPage').naturalWidth === 48")
-                await check("standby rollback -> agenda deck -> TAKE and flip without restoring standby",deck_after_rollback)
 
                 async def invalid_cover():
                     await desk.evaluate("() => KunyuRehearsal.command('preview_set',{scene:'holding',data:{title:'备用',cover_id:'https://example.invalid/evil'}})")

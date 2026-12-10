@@ -105,23 +105,14 @@ class StaticContract(unittest.TestCase):
         self.assertNotIn("st.data.running", html)
         self.assertNotIn("data.running?", html)
 
-    def test_entry_checks_avatar_after_takeover(self):
-        html = (WEB / "console-next.html").read_text(encoding="utf-8")
-        # 接管后第二步：数字人没连上要问；舞台页在线直接连，离线则打开舞台页。
-        self.assertIn('id="avatarPrompt"', html)
-        self.assertIn("maybeAskAvatar(KunyuRehearsal.status());", html)
-        self.assertIn("showAvatarPrompt();", html)
-        self.assertIn("requestAvatarConnect();", html)
-        self.assertIn("openStageWindow();", html)
-        self.assertIn("kunyu-flow-stage", html)
-        # 舞台页上线后自动补 avatar_start，不能要求人再点一次。
-        self.assertIn("maybeFinishPendingAvatar();", html)
-        self.assertIn("pendingAvatarConnect", html)
-        # 面板状态按真实链路刷新，不能再只看 desired。
-        self.assertIn("try{paintAvatarLink?.()}catch(_){}", html)
-        self.assertIn("!s.stage?.online?'舞台页未连接'", html)
-        self.assertIn("conn==='connected'&&s.avatar?.video?.presented===true", html)
-        self.assertIn("status.textContent=ready?'画面已连接'", html)
+    def test_entry_uses_inline_controls_without_delayed_start(self):
+        html=(WEB/'console-next.html').read_text(encoding='utf-8')
+        self.assertIn('id="rbConnect"',html)
+        self.assertIn('id="rbStageOpen"',html)
+        self.assertNotIn('id="avatarPrompt"',html)
+        self.assertNotIn('pendingAvatarConnect',html)
+        self.assertIn('directorStageEntry(st,s)',html)
+        self.assertIn("conn==='connected'&&s.avatar?.video?.presented===true",html)
 
     def test_formal_entry_points_at_new_console_with_legacy_rollback(self):
         entry = (WEB / "console.html").read_text(encoding="utf-8")
@@ -289,28 +280,23 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
     async def open_console(self):
         await self.page.goto(self.base + "/console-next.html?rehearsal=1")
         await self.wait_text("#rbLease", "未接管")
-        # 进页时播控空闲会主动问一次「是否接管并占用」；这些用例走按钮接管，先选只读。
         await self.dismiss_takeover_prompt()
 
     async def dismiss_takeover_prompt(self):
-        await self.page.locator("#takeoverPrompt").wait_for(state="visible")
-        await self.page.locator("#takeoverCancel").click()
+        self.assertEqual(await self.page.locator('dialog[open]').count(), 0)
 
     async def take_lease(self):
         await self.page.locator("#rbAcquire").click()
         await self.wait_text("#rbLease", "已接管")
 
-    async def test_free_console_asks_to_take_over_on_entry(self):
+    async def test_free_console_remains_read_only_until_operator_acquires(self):
         await self.start_stage()
-        await self.page.goto(self.base + "/console-next.html?rehearsal=1")
-        prompt = self.page.locator("#takeoverPrompt")
-        await prompt.wait_for(state="visible")
-        self.assertIn("接管并占用播控", await prompt.inner_text())
+        await self.open_console()
         self.assertTrue(await self.page.locator("#take").is_disabled())
-        await self.page.locator("#takeoverConfirm").click()
-        await self.wait_text("#rbLease", "已接管")
+        self.assertIsNone((await self.state())["lease"])
+        await self.take_lease()
         self.assertIsNotNone((await self.state())["lease"])
-        self.assertTrue(await self.page.locator("#takeoverPrompt").is_hidden())
+        self.assertEqual(await self.page.locator('dialog[open]').count(), 0)
         self.assertEqual(self.errors, [])
 
     async def test_occupied_console_does_not_prompt_on_entry(self):
@@ -323,7 +309,7 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.page.goto(self.base + "/console-next.html?rehearsal=1")
         await self.wait_text("#rbLease", "别人在控制")
         # 已被别人占用：不主动弹窗，只在条上给「交接控制」，由操作员自己决定。
-        self.assertTrue(await self.page.locator("#takeoverPrompt").is_hidden())
+        self.assertEqual(await self.page.locator('dialog[open]').count(), 0)
         self.assertTrue(await self.page.locator("#take").is_disabled())
         self.assertEqual(await self.page.locator("#rbAcquire").inner_text(), "交接控制")
         self.assertEqual(self.errors, [])
@@ -474,8 +460,6 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.start_stage(conn="idle")
         await self.open_console()
         await self.take_lease()
-        # 接管后进页第二步会问「数字人画面还没连接」；这条用例走面板按钮，先选稍后。
-        await self.page.locator("#avatarLater").click()
         await self.page.locator('[data-tab="sources"]').click()
         await self.page.locator("#rbAcquire").wait_for(state="hidden")
         await self.page.locator(".avatar-link").wait_for()
@@ -488,62 +472,38 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(c["action"] == "avatar_stop" for c in self.commands))
         self.assertEqual(self.errors, [])
 
-    async def test_takeover_then_asks_to_connect_avatar(self):
-        """接管后若舞台在线但数字人没连上，追问一次；确认即发 avatar_start 并跳到数字人面板。"""
+    async def test_explicit_connect_stays_in_agenda(self):
         await self.start_stage(conn="idle")
-        await self.page.goto(self.base + "/console-next.html?rehearsal=1")
-        await self.page.locator("#takeoverPrompt").wait_for(state="visible")
-        await self.page.locator("#takeoverConfirm").click()
-        await self.wait_text("#rbLease", "已接管")
-        prompt = self.page.locator("#avatarPrompt")
-        await prompt.wait_for(state="visible")
-        self.assertIn("数字人画面还没连接", await prompt.inner_text())
-        self.assertTrue(await self.page.locator("#avatarConfirm").is_visible())
-        self.assertFalse(await self.page.locator("#avatarOpenStage").is_visible())
-        await self.page.locator("#avatarConfirm").click()
-        await self.wait_state(lambda s: s["avatar"]["desired"] == "connected", "avatar start")
-        self.assertTrue(any(c["action"] == "avatar_start" for c in self.commands))
-        self.assertTrue(await prompt.is_hidden())
-        # 确认后自动跳到「信号源 → 数字人主持」，右侧出现连接条。
-        self.assertEqual(await self.page.locator("#list h2").inner_text(), "信号源")
-        await self.page.locator(".avatar-link").wait_for()
-        self.assertIn("正在连接画面", await self.page.locator(".avatar-link small").inner_text())
-        self.assertEqual(self.errors, [])
+        await self.open_console()
+        await self.take_lease()
+        await self.page.locator("#rbConnect").click()
+        await self.wait_state(lambda s:s["avatar"]["desired"]=="connected","avatar start")
+        self.assertTrue(any(c["action"]=="avatar_start" for c in self.commands))
+        self.assertIn("会议议程",await self.page.locator("#list h2").inner_text())
+        self.assertEqual(self.errors,[])
 
-    async def test_takeover_without_stage_offers_to_open_stage_page(self):
-        """舞台页没开时控制台发不了 avatar_start：改问是否打开舞台页，舞台一上线再自动补连接。"""
-        await self.page.goto(self.base + "/console-next.html?rehearsal=1")
-        await self.page.locator("#takeoverPrompt").wait_for(state="visible")
-        await self.page.evaluate(
-            """() => {
-                history.replaceState(null, '', '/kunyu/console-next.html?rehearsal=1');
-                window.__opened = [];
-                window.__reloadedStage = false;
-                window.open = (url, name) => {
-                    window.__opened.push([url || '', name || '']);
-                    return {closed: false, focus(){}, location: {pathname: '/kunyu/index.html',
-                        replace(){window.__reloadedStage = true;}}};
-                };
-            }"""
-        )
-        await self.page.locator("#takeoverConfirm").click()
-        await self.wait_text("#rbLease", "已接管")
-        prompt = self.page.locator("#avatarPrompt")
-        await prompt.wait_for(state="visible")
-        self.assertIn("舞台页还没打开", await prompt.inner_text())
-        self.assertTrue(await self.page.locator("#avatarOpenStage").is_visible())
-        self.assertFalse(await self.page.locator("#avatarConfirm").is_visible())
-        await self.page.locator("#avatarOpenStage").click()
-        opened = await self.page.evaluate("window.__opened")
-        self.assertTrue(any(name == "kunyu-flow-stage" for url, name in opened))
+    async def test_offline_setup_reuses_existing_projection_page_without_reload(self):
+        await self.open_console()
+        await self.take_lease()
+        await self.page.evaluate("""() => {
+            history.replaceState(null,'','/kunyu/console-next.html?rehearsal=1');
+            window.__opened=[]; window.__reloadedStage=false;
+            window.open=(url,name)=>{
+                window.__opened.push([url,name]);
+                return {closed:false,focus(){},location:{origin:location.origin,pathname:'/kunyu/index.html',
+                    replace(){window.__reloadedStage=true;}}};
+            }
+        }""")
+        link=self.page.locator("#rbStageOpen")
+        self.assertTrue(await link.is_visible())
+        await link.click()
+        self.assertEqual(await self.page.evaluate("window.__opened"),[["","kunyu-flow-stage"]])
         self.assertFalse(await self.page.evaluate("window.__reloadedStage"))
-        self.assertFalse(any(c["action"] == "avatar_start" for c in self.commands))
-
-        # 舞台页上线后，控制台自动补一条 avatar_start（不需要人再点一次）。
         await self.start_stage(conn="idle")
-        await self.wait_state(lambda s: s["avatar"]["desired"] == "connected", "auto avatar start")
-        self.assertTrue(any(c["action"] == "avatar_start" for c in self.commands))
-        self.assertEqual(self.errors, [])
+        await self.page.evaluate("KunyuRehearsal.refresh()")
+        self.assertFalse(await link.is_visible())
+        self.assertFalse(any(c["action"]=="avatar_start" for c in self.commands))
+        self.assertEqual(self.errors,[])
 
     async def test_material_text_preview_take_clear(self):
         await self.start_stage()
@@ -619,8 +579,6 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         # 要直接说清先打开舞台页/开始会议。
         await self.open_console()
         await self.take_lease()
-        # 没有舞台页时接管后会先问是否打开舞台页；这条用例只验证播报提示，先跳过。
-        await self.page.locator("#avatarLater").click()
         await self.page.locator('[data-editor="voice"]').click()
         await self.page.locator("#speech").fill("联调验收定在周三。")
         await self.page.locator("#say").click()

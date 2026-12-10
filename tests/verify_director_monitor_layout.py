@@ -50,9 +50,8 @@ async def check(browser, root, width, height, theme):
             url = server.make_url("/console-next.html").with_query(rehearsal="1", remote="1", theme=theme)
             await page.goto(str(url))
             d = page.locator
-            await d("#takeoverConfirm").click()
+            await d("#rbAcquire").click()
             await expect(d("#rbLease")).to_have_text("已接管")
-            await d("#avatarLater").click()
             await expect(d("#take")).to_be_disabled()
             live = page.get_by_role("region", name="播出", exact=True)
             preview = page.get_by_role("region", name="待播", exact=True)
