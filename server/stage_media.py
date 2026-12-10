@@ -258,15 +258,22 @@ async def _pump(ws, peer):
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stage-media")
     loop = asyncio.get_running_loop()
 
+    # A late first picture must not move video zero past already queued programme audio.
+    start = None
+
     async def collect_audio():
+        nonlocal start
         while True:
             frame = await audio.recv()
+            if start is None:
+                start = loop.time()
             if len(pending) >= _STAGE_AUDIO_QUEUE_LIMIT:
                 raise BufferError("stage media audio backlog")
             pending.append(frame)
 
     async def stream():
-        start, previous_slot = None, -1
+        nonlocal start
+        previous_slot = -1
         while True:
             frame = await _timed_io(video.recv(), 12, "stage video wait expired")
             now = loop.time()
