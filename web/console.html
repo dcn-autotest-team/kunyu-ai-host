@@ -13,6 +13,17 @@
 <script>
 (function(){
  var params=new URLSearchParams(location.search);
+ /* 交接单直接进完整议程工作区编辑；改完从工作区「交给正式编导台」回到编导台（agenda=loaded）。 */
+ if(params.get('agenda')==='handoff'){
+   var plan='',target='/meeting-agenda.html';try{plan=sessionStorage.getItem('kunyu.console.agenda')||'';}catch(e){}
+   if(plan){
+     /* 交接单走一次性 sessionStorage（#handoff），不把整份 JSON 塞进地址栏；存储不可用时退回 fragment。 */
+     try{sessionStorage.setItem('kunyu.meeting-agenda.incoming',plan);target+='#handoff';}
+     catch(e){target+='#plan='+encodeURIComponent(plan);}
+   }
+   location.replace(target);
+   return;
+ }
  params.delete('rehearsal');params.delete('remote');params.set('rehearsal','1');params.set('remote','1');
  location.replace('/console-next.html'+(params.toString()?'?'+params.toString():'')+location.hash);
 })();

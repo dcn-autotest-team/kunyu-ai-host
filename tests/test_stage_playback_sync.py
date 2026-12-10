@@ -10,7 +10,7 @@ import unittest
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
-from test_index_webrtc_client import INIT_SCRIPT, WEB_DIR, _playwright_or_skip
+from tests.test_index_webrtc_client import INIT_SCRIPT, WEB_DIR, _playwright_or_skip
 
 
 # Deliver a continuously changing real canvas track + an oscillator-driven
@@ -76,7 +76,11 @@ class StagePlaybackSyncTest(unittest.TestCase):
         if setup:
             page.add_init_script(setup)
         page.goto("http://127.0.0.1:%d/index.html" % self.server.server_port + query, wait_until="domcontentloaded")
-        page.click("#btnStart")
+        # Show Control 接管时舞台页收起了「开始连接」按钮，媒体仍由同一 start() 建立。
+        if page.locator("#btnStart").is_visible():
+            page.click("#btnStart")
+        else:
+            page.evaluate("start()")
         page.wait_for_function("window.__pcs.length && window.__pcs[0].remoteCalls === 1")
         page.evaluate(TRACKS)
         page.wait_for_function("""document.querySelector('#video').getVideoPlaybackQuality().totalVideoFrames > 2
@@ -90,7 +94,7 @@ class StagePlaybackSyncTest(unittest.TestCase):
         page.route("**/api/show/state", lambda route: route.fulfill(json={"data": {"state": state}}))
         page.evaluate("ShowAgent.syncNow()")
         page.wait_for_function("ShowAgent.status().applied_revision === 1")
-        page.locator('button[onclick="enterBigScreen()"]').click()
+        page.evaluate("void enterBigScreen()")
         page.wait_for_function("!!document.fullscreenElement && !document.getElementById('bigscreen').hidden")
         for i, (scene, layer) in enumerate([("blackout", "showBlackout"), ("qa_card", "showQaCard"),
                                            ("emergency_line", "guestStandby"), ("lower_third", "showLowerThird")], 2):

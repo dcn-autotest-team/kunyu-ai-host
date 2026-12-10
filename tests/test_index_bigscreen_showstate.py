@@ -155,7 +155,7 @@ class IndexBigscreenShowStateTest(unittest.TestCase):
         try:
             # 先有一句字幕，进大屏时立刻重绘（8s 隐藏后也要能恢复）
             page.evaluate("showSubtitleCue('先把字幕显示出来', '鲲语')")
-            page.click(".stage-actions button")
+            page.evaluate("void enterBigScreen()")
             page.wait_for_timeout(600)
             # enterBigScreen() 末尾的 syncNow() 正是回归触发点
             snap = self._big(page)
@@ -164,9 +164,14 @@ class IndexBigscreenShowStateTest(unittest.TestCase):
             self.assertTrue(snap["capShow"], snap)
             self.assertIn("先把字幕显示出来", snap["capText"])
 
-            # 大屏期间新的 TTS 分段必须继续上屏（分段结束补齐逐字动画）
+            # 大屏期间新的 TTS 分段必须继续上屏（起句按音频逐字推进，分段结束补齐整句）
             page.evaluate("displaySubtitle({status: 'start', text: '进入大屏之后的第二句'})")
             page.evaluate("finishSubtitleReveal()")
+            page.wait_for_timeout(300)
+            snap = self._big(page)
+            self.assertFalse(snap["hidden"], snap)
+            self.assertIn("进入大屏", snap["capText"])
+            page.evaluate("displaySubtitle({status: 'end', text: '进入大屏之后的第二句'})")
             page.wait_for_timeout(300)
             snap = self._big(page)
             self.assertFalse(snap["hidden"], snap)
@@ -184,7 +189,7 @@ class IndexBigscreenShowStateTest(unittest.TestCase):
 
             # 大屏还开着时下一句仍要能上屏（大屏字幕 8s 自动消隐后要能恢复）
             page.evaluate("displaySubtitle({status: 'start', text: '第三句继续'})")
-            page.evaluate("finishSubtitleReveal()")
+            page.evaluate("displaySubtitle({status: 'end', text: '第三句继续'})")
             page.wait_for_timeout(300)
             snap = self._big(page)
             self.assertTrue(snap["capShow"], snap)
@@ -225,7 +230,7 @@ class IndexBigscreenShowStateTest(unittest.TestCase):
     def test_console_transition_still_controls_bigscreen(self):
         page = self._open()
         try:
-            page.click(".stage-actions button")
+            page.evaluate("void enterBigScreen()")
             page.wait_for_timeout(600)
             self.assertFalse(self._big(page)["hidden"])
 
@@ -243,7 +248,7 @@ class IndexBigscreenShowStateTest(unittest.TestCase):
         page = self._open()
         try:
             # 现场操作顺序：本页先开大屏，编导台的 display.bigscreen 随后变 true
-            page.click(".stage-actions button")
+            page.evaluate("void enterBigScreen()")
             page.wait_for_timeout(600)
             self.assertFalse(self._big(page)["hidden"])
             self._push(page, display={"bigscreen": True})

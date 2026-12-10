@@ -313,8 +313,13 @@
             recording: readRecording(),
             speaking: !!st.speaking,
             video: videoStats(),
-            applied_revision: revision,
+            applied_revision: (() => {
+                const slide = document.getElementById('stageDeckPage');
+                return slide && !slide.hidden && !(slide.complete && slide.naturalWidth) ? null : revision;
+            })(),
             program_scene: st.programScene,
+            role: st.viewer ? 'viewer' : 'stage',
+            viewer: !!st.viewer,
             monitor_active: !!st.monitorActive,
             audio_monitor_error: st.audioError || null,
             captions_visible: !!st.captionVisible && st.captionMode !== 'off',
@@ -341,10 +346,15 @@
         };
     }
 
-    function wsUrl() {
+    function wsUrl(role) {
         const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
-        let url = proto + location.host + '/api/show/ws?role=stage&page=index'
-            + '&owner=' + encodeURIComponent(stageOwnerId());
+        // 注册时带 visible：服务端据此允许可见页从后台占位页手里接管舞台位。
+        // role=viewer 是只读观众屏：收同一份 ShowState，不执行命令、不报帧。
+        const viewerMode = role === 'viewer';
+        let url = proto + location.host + '/api/show/ws?role=' + (viewerMode ? 'viewer' : 'stage')
+            + '&page=index'
+            + '&owner=' + encodeURIComponent(stageOwnerId())
+            + '&visible=' + (document.visibilityState === 'hidden' ? '0' : '1');
         if (token) url += '&token=' + encodeURIComponent(token);
         return url;
     }
@@ -362,6 +372,8 @@
     }
 
     function statusNow() {
+        // 观众屏是只读的：不上报状态，也不参与监视/命令。
+        if (st.viewer) return false;
         return send({type: 'status', data: statusPayload()});
     }
 
@@ -723,8 +735,7 @@
         }
         const hint = document.getElementById('stageMuteHint');
         if (hint) {
-            hint.textContent = stateMuted ? '节目已静音，由编导台恢复。'
-                : muted ? '本页已静音，可用画面音量键或「开启声音」恢复。' : '';
+            hint.textContent = stateMuted ? '节目已静音，由编导台恢复。' : '';
         }
         return {muted: muted};
     }
@@ -739,6 +750,10 @@
 
     function applyBigscreen(display) {
         const stateOn = !!(display && display.bigscreen);
+        // 编导台从“关”切到“开”是一次明确的现场指令：即使还没连上节目也要
+        // 把大屏层拉起来（否则操作员点了「舞台大屏」却什么也没发生）。
+        // 页面刷新后的首次对账仍走 allowAuto 的门槛，避免只剩一块空大屏。
+        const explicitOn = stateOn && st.bigscreenState === false;
         // display.bigscreen 是编导台的期望值；舞台页本机点「大屏模式」也是现场
         // 常用入口。编导台没改期望值时（state 里值没变化），必须保留本页的选择，
         // 否则状态对账/重连 syncNow 会把刚打开的大屏连同大屏字幕一起收回去。
@@ -754,8 +769,8 @@
         const bodyOn = !!(document.body && document.body.classList.contains('bigscreen-on'));
         // 页面还没连上节目（也没有可恢复会话）时，先不自动进大屏；
         // 否则刚打开主页就只剩一块空大屏，形象下拉/开始连接都被盖住。
-        const allowAuto = typeof window.kunyuAllowAutoBigscreen === 'function'
-            ? !!window.kunyuAllowAutoBigscreen() : true;
+        const allowAuto = explicitOn || (typeof window.kunyuAllowAutoBigscreen === 'function'
+            ? !!window.kunyuAllowAutoBigscreen() : true);
         // 这里的 enter/exit 是状态落地，不是用户本页操作，不能记成本页选择。
         st.applyingBigscreen = true;
         try {
@@ -913,6 +928,7 @@
 
     function applyState(next, opts) {
         const options = opts || {};
+        const readOnly = !!options.readOnly;   // 观众屏：只落显示层，不执行舞台动作。
         const state = next && typeof next === 'object' ? next : null;
         if (!state) return false;
         // 能拿到 ShowState 就说明 v1 控制面在跑：舞台资料层改为只认
@@ -931,7 +947,8 @@
 
         // Apply the monitor transition before the revision gate: it is
         // ordered by monitor_seq, not by command revision.
-        applyMonitorState(state, stale, revisionEqual);
+        // 观众屏不听舞台监看音频（避免多屏重复出声）。
+        if (!readOnly) applyMonitorState(state, stale, revisionEqual);
         if (stale) return false;
 
         if (revisionKnown) st.lastAppliedRevision = revision;
@@ -943,8 +960,11 @@
         applyGraphic(state.graphic || {}, scene);
         applyCaptions(state.captions || {});
         applyAudio(state.audio || {});
-        applyBigscreen(state.display || {});
-        applyDesired(state.avatar || {});
+        if (!readOnly) {
+            // 大屏/形象连接是舞台页的输出动作，观众屏不跟随，只显示节目内容。
+            applyBigscreen(state.display || {});
+            applyDesired(state.avatar || {});
+        }
 
         statusNow();
         return true;
@@ -1302,6 +1322,7 @@
 
     // ─── 预览帧 ───────────────────────────────────────────────
     function captureFrame() {
+        if (st.viewer) return;   // 观众屏不回报监视帧
         const ws = st.ws;
         if (!ws || ws.readyState !== WebSocket.OPEN) return;
         if (ws.bufferedAmount > 1500000) return;
@@ -1309,6 +1330,8 @@
         const video = activeVideo();
         if (!video || video.readyState < 2) return;
         if (!video.videoWidth || !video.videoHeight) return;
+        // 1×1/2×2 是占位视频，不是真实舞台帧；推上去只会让播出窗闪黑。
+        if (video.videoWidth < 16 || video.videoHeight < 16) return;
         if (!video.srcObject && !video.src) return;
 
         const targetHeight = Math.min(480, Number(video.videoHeight));
@@ -1654,14 +1677,38 @@
     function enterStandby(code) {
         if (st.standby) return;
         st.standby = true;
-        notice(code === 4009 ? '舞台控制已由另一个页面接管；本页待命，对方关闭后会自动接管。'
-            : '另一个舞台页正在控制；本页待命中，对方关闭后会自动接管。');
+        notice(code === 4009
+            ? '舞台页已由另一个页面接管；本页待命并转为只读观众屏，节目照常跟随。'
+            : '另一个大屏页占着舞台位（可能已最小化）；本页待命并转为只读观众屏，舞台页关闭后会自动接管。');
+    }
+
+    // 服务端在舞台页离开后通知观众屏去抢舞台位；可见页才抢，后台页等切到前台。
+    function promoteToStage() {
+        if (st.stopped) return;
+        const ws = st.ws;
+        st.ws = null;
+        if (ws) { try { ws.close(1000, 'promote'); } catch (e) { /* ignore */ } }
+        st.viewer = false;
+        st.standby = false;
+        st.promotePending = false;
+        connect('stage');
+    }
+
+    function handlePromote(data) {
+        const state = extractState(data);
+        if (state) applyState(state, {readOnly: st.viewer, force: true});
+        if (document.hidden) {
+            st.promotePending = true;
+            return;
+        }
+        promoteToStage();
     }
 
     let mediaKey = '';
     function handleServerHello(data) {
-        mediaKey = typeof data?.media_key === 'string' ? data.media_key : '';
-        st.standby = false;  // WS 打开后仍可能被拒绝；服务端 hello 才表示获准接管。
+        const viewerHello = !!(data && data.viewer);
+        mediaKey = viewerHello ? '' : (typeof data?.media_key === 'string' ? data.media_key : '');
+        if (!viewerHello) st.standby = false;  // WS 打开后仍可能被拒绝；服务端 hello 才表示获准接管。
         installCaptionHook();
         // A server restart resets its monitor_seq to 0/1.  A new hello is a
         // new ordering authority, so re-baseline instead of comparing against
@@ -1669,7 +1716,7 @@
         st.lastMonitorSeq = null;
         const state = extractState(data);
         if (state) {
-            applyState(state, {force: true});
+            applyState(state, {force: true, readOnly: viewerHello || st.viewer});
         } else {
             requestFullState();
         }
@@ -1688,7 +1735,7 @@
         statusNow();
     }
 
-    function connect() {
+    function connect(role) {
         if (st.stopped) return;
         if (st.ws && (st.ws.readyState === WebSocket.CONNECTING || st.ws.readyState === WebSocket.OPEN)) {
             return;
@@ -1698,15 +1745,17 @@
             st.retryTimer = null;
         }
 
+        const asViewer = role === 'viewer';
         let ws;
         try {
-            ws = new WebSocket(wsUrl());
+            ws = new WebSocket(wsUrl(asViewer ? 'viewer' : 'stage'));
         } catch (e) {
             console.warn('[ShowAgent] websocket create failed:', e);
             scheduleReconnect();
             return;
         }
         st.ws = ws;
+        st.viewer = asViewer;
         // 重连后必须重新应用一次同 revision 的全量 state。
         st.lastAppliedRevision = null;
         st.hasApplied = false;
@@ -1717,6 +1766,10 @@
             st.retry = 0;
             stopPolling();
             installCaptionHook();
+            if (asViewer) {
+                // 观众屏只读：不发 status、不报帧，等 hello/state 即可。
+                return;
+            }
             send({type: 'hello', data: helloPayload()});
             statusNow();
             startLoops();
@@ -1744,7 +1797,11 @@
             }
             if (type === 'state') {
                 const state = extractState(msg.data);
-                if (state) applyState(state, {});
+                if (state) applyState(state, {readOnly: st.viewer});
+                return;
+            }
+            if (type === 'promote') {
+                handlePromote(msg.data);
                 return;
             }
             if (type === 'command') {
@@ -1770,10 +1827,12 @@
             clearSyncFallback();
             const code = event && Number(event.code);
             if (code === 4008 || code === 4009) {
-                // error、close 和后续重试属于同一次待命；只通知一次，继续自动接管。
+                // 另一个舞台页在控制/已接管：本页不再空等，转为只读观众屏，
+                // 继续显示同一份节目状态（名牌/资料/字幕/安全画面）。
                 enterStandby(code);
                 st.retry = 0;
-                scheduleReconnect();
+                st.promotePending = true;
+                connect('viewer');
                 return;
             }
             if (code === 4401) {
@@ -1874,7 +1933,21 @@
             }
         });
         document.addEventListener('visibilitychange', function () {
-            if (document.visibilityState === 'visible') statusNow();
+            // 切到后台/被遮挡也要立刻上报：编导台靠 viewport.visible 判断
+            // “回传的是黑帧”，只在恢复时上报会让暂停提示晚到一整个心跳。
+            statusNow();
+            // 之前在待命/观众屏：切到前台后如果是“等接管”状态就抢舞台位；
+            // 完全没有连接时重新注册（服务端会判断后台页是否让位）。
+            if (document.hidden || st.stopped) return;
+            if (st.promotePending && st.viewer) {
+                promoteToStage();
+                return;
+            }
+            if (st.standby && !st.ws) {
+                st.retry = 0;
+                if (st.retryTimer) { clearTimeout(st.retryTimer); st.retryTimer = null; }
+                connect();
+            }
         });
     }
 

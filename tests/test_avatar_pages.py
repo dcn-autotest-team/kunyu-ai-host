@@ -176,13 +176,13 @@ class AvatarAndMinutesPageTest(unittest.TestCase):
             [("**/api/host/minutes", json_route({"code": "invalid"}, 404))],
         )
         page.wait_for_function(
-            "document.getElementById('paper').innerText.includes('纪要不存在')",
+            "document.getElementById('paper').innerText.includes('还没有可显示的纪要')",
             timeout=5000,
         )
         for label in ("文字记录", "主持过程", "会议纪要"):
             page.locator(".tab", has_text=label).click()
             page.wait_for_timeout(200)
-        self.assertIn("纪要不存在", page.inner_text("#paper"))
+        self.assertIn("还没有可显示的纪要", page.inner_text("#paper"))
         self.assertEqual(page.locator(".tab").count(), 3)
         self.assertEqual(page_errors, [])
         context.close()

@@ -318,6 +318,28 @@ def list_meetings(limit=30, db_path=None):
         conn.close()
 
 
+def list_minutes_docs(limit=30, db_path=None):
+    """只有真正生成了纪要的会议，按会议时间倒序。
+
+    库里大量“关会但没有纪要”的测试/空场次行 updated_at 很新，如果先按
+    meetings 取前 N 条再过滤，它们会把真正有纪要的会议挤出窗口。
+    """
+    conn = connect(_db(db_path))
+    try:
+        rows = conn.execute(
+            "SELECT m.meeting_key, m.meeting_id, m.title, m.status, m.started_at, "
+            "m.ended_at, m.updated_at, m.agenda_json, d.md_name, length(d.markdown) AS size, "
+            "d.generated_at FROM meetings m "
+            "JOIN minutes_docs d ON d.meeting_key=m.meeting_key "
+            "WHERE d.md_name IS NOT NULL AND d.md_name <> '' "
+            "ORDER BY COALESCE(m.ended_at, d.generated_at, m.updated_at) DESC LIMIT ?",
+            (int(limit),),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
 # ── KB question log ──────────────────────────────────────────────
 
 def log_kb_query(meeting_id, record, db_path=None):

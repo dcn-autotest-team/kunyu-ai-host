@@ -869,7 +869,68 @@
             + ' · 检查后点「预览资料」');
     }
 
+    let draftDeckId=null, draftDeckPage=0;
+    function deckLiveAllowed() {
+        return canWrite() && !pendingAction && stageFresh()
+            && ['avatar_live','lower_third'].includes(state?.program?.scene);
+    }
+    function renderDeckControls() {
+        if (!$('onAirDeckTools') || !window.KunyuDecks) return;
+        const live = graphicProgram(), preview = graphicPreviewObj(), ok = deckLiveAllowed();
+        const on = live?.kind === 'deck', ready = preview?.kind === 'deck';
+        for (const [id,item,visible] of [['liveSlideMonitor',live,on && ['avatar_live','lower_third'].includes(state?.program?.scene)],['previewSlideMonitor',preview,ready]]) {
+            const img=$(id);
+            img.hidden = !visible;
+            if (visible) {
+                const src=KunyuDecks.url(item.id,item.page);
+                if(img.getAttribute('src')!==src) img.src=src;
+                img.alt=item.title+' · '+item.page+' / '+item.pages;
+            }
+        }
+        $('onAirDeckTools').hidden=!on;
+        setText('deckPageNum',on?'正在播出：'+live.title+' · '+live.page+' / '+live.pages:'');
+        setDisabled('deckPrev',!ok || !on || live.page<=1);
+        setDisabled('deckNext',!ok || !on || live.page>=live.pages);
+        setDisabled('deckBack',!ok || !on || !state?.graphic?.previous_deck);
+        setDisabled('deckOff',!ok || !on);
+        setDisabled('takeDeck',!ready || !ok || preview.id!==draftDeckId || preview.page!==draftDeckPage || (live?.id===preview?.id && live?.page===preview?.page));
+        setText('deckReadyNote',ready?'待播：'+preview.title+' · 第 '+preview.page+' 页':'请将选定页应用到待播。');
+    }
+    function buildDeckRows(){
+        if (!window.KunyuDecks) return;
+        const rows=$('deckCueRows'), body=$('cueDeckBody');
+        const cues=KunyuDecks.libraryCues();
+        for(const cue of cues){
+            const row=document.createElement('button');
+            row.type='button';row.className='deck-cue';row.textContent=cue.title;row.dataset.cue=cue.id;
+            row.setAttribute('aria-expanded','false');row.setAttribute('aria-controls',body.id);
+            rows.append(row);
+            row.onclick=()=>{
+                const expand=row.getAttribute('aria-expanded')!=='true';
+                for(const other of rows.querySelectorAll('.deck-cue'))other.setAttribute('aria-expanded','false');
+                body.hidden=!expand;
+                if(!expand){KunyuDecks.unmount();return}
+                row.after(body);row.setAttribute('aria-expanded','true');
+                draftDeckId=null;draftDeckPage=0;
+                KunyuDecks.mount({list:$('liveDeckLibrary'),editor:$('liveDeckEditor'),title:$('liveDeckTitle'),
+                    apply:$('prepareDeck'),actions:$('deckDraft'),cues:[cue],cueId:cue.id,inline:true,
+                    changed:(d,page)=>{draftDeckId=d.id;draftDeckPage=page;renderDeckControls()},stage:d=>{
+                        if(!canWrite()||pendingAction)return showToast('请先接管播控，再准备待播页',true);
+                        runShowCommand('graphic_preview',{id:d.id,kind:'deck',source:'slides',layout:'full',page:d.page,pages:d.pages,
+                            title:[d.speaker,d.title].filter(Boolean).join(' · '),text:d.title},'文稿已到待播');
+                    }});
+                renderDeckControls();
+            };
+        }
+    }
+    function openSlideLibrary(){
+        const row=$('deckCueRows').querySelector('[aria-expanded="true"]')||Array.from($('deckCueRows').children).find(row=>KunyuDecks.countForCue(row.dataset.cue))||$('deckCueRows').firstElementChild;
+        if(!row)return;
+        if(row.getAttribute('aria-expanded')!=='true')row.click();
+        row.focus();row.scrollIntoView({block:'nearest'});
+    }
     function renderGraphic() {
+        renderDeckControls();
         const source = $('btnGraphicSource');
         if (!source) return;
         const program = graphicProgram();
@@ -1461,8 +1522,9 @@
         if (!stageOnline()) return '请先在投屏电脑打开舞台页。';
         if (!canWrite()) return '当前为只读，接管播控后才能播报。';
         if (!hasStageSession()) return '请先在投屏电脑连接数字人画面。';
-        if (ordinaryView() && !stageFresh()) return '舞台状态过期，等连接恢复后再播报。';
-        if (ordinaryView() && !$('safetyState').hidden) return '紧急遮断中，恢复直播后再播报。';
+        // 安全前置条件与工作区无关：专家台也不能在状态过期或紧急遮断中开口播。
+        if (!stageFresh()) return '舞台状态过期，等连接恢复后再播报。';
+        if (!$('safetyState').hidden) return '紧急遮断中，恢复直播后再播报。';
         return pendingAction || uploadBusy ? '请等待当前操作完成。' : '';
     }
 
@@ -1650,7 +1712,12 @@
 
     // 回传帧用 CAS 加载；仅舞台已应用 avatar_live（或预览选它）时展示。
     async function refreshFrame() {
-        const isShowing = !!state?.stage?.frame?.available && stageOnline()
+        const stage = state?.stage || {};
+        const frameInfo = stage.frame || {};
+        // 舞台页在后台时回传黑帧，占位帧（2×2）也不能贴到播出窗。
+        const frameUsable = !(stage.viewport && stage.viewport.visible === false)
+            && !(Number(frameInfo.width) && Number(frameInfo.width) < 64);
+        const isShowing = !!frameInfo.available && stageOnline() && frameUsable
             && ((appliedProgram?.scene || state?.program?.scene) === 'avatar_live'
                 || $('previewSceneSelect').value === 'avatar_live');
         if (!isShowing || document.visibilityState === 'hidden') return;
@@ -1660,6 +1727,8 @@
             }).catch(() => null);
             if (!response?.ok) break frames;
             if (!response.headers.get('X-Frame-Ts')) break frames;
+            const frameWidth = Number(response.headers.get('X-Frame-Width') || 0);
+            if (frameWidth && frameWidth < 64) break frames;
             // 形象切换后服务端还留着上一张脸；等舞台重建会话、发出新帧再用。
             if (Number(response.headers.get('X-Frame-Ts')) <= frameFloorTs) break frames;
             if (avatarSwitchAt && Date.now() - avatarSwitchAt < 20000
@@ -2248,10 +2317,10 @@
             ['撤下或交还', '撤屏幕资料用「撤下资料」，会同时清除节目和预览里的资料。撤场景用「回切」。点「黑场」只黑画面，不静音；长按「紧急遮断」切安全画面并静音，确认安全再点「恢复直播」。交班用「交还控制」。'],
         ];
         let step = 0;
-        mode.value = stored('kunyu_console_view_v1') === 'expert' ? 'expert' : 'normal';
+        if (mode) mode.value = stored('kunyu_console_view_v1') === 'expert' ? 'expert' : 'normal';
         let opened = false; // Open help on demand; show the live desk first.
         function render(workspaceChanged = false) {
-            const expert = mode.value === 'expert';
+            const expert = !mode || mode.value === 'expert';
             desk.hidden = false;
             if (document.body) document.body.dataset.directorView = expert ? 'expert' : 'normal';
             if ($('normalTask')) $('normalTask').hidden = expert;
@@ -2277,7 +2346,7 @@
             render();
             toggle.focus();
         }
-        mode.addEventListener('change', () => {
+        mode?.addEventListener('change', () => {
             store('kunyu_console_view_v1', mode.value === 'expert' ? 'expert' : 'normal');
             render(true);
         });
@@ -2379,6 +2448,17 @@
         });
         click('btnGraphicSource', openGraphicPanel);
         click('btnGraphicPreview', graphicPreview);
+        buildDeckRows();
+        click('openDecks',openSlideLibrary);
+        click('takeDeck',()=>{if(deckLiveAllowed()&&graphicPreviewObj()?.kind==='deck')runShowCommand('graphic_take',{},'文稿上屏')});
+        for(const [id,delta] of [['deckPrev',-1],['deckNext',1]])click(id,()=>{
+            const current=graphicProgram();
+            if(!deckLiveAllowed()||current?.kind!=='deck')return;
+            const page=current.page+delta;
+            if(page>=1 && page<=current.pages)runShowCommand('graphic_page',{page,target:'program'},'播出文稿翻页');
+        });
+        click('deckBack',()=>{if(deckLiveAllowed())runShowCommand('deck_back',{},'回切上份文稿')});
+        click('deckOff',()=>{if(deckLiveAllowed())runShowCommand('graphic_clear',{target:'program'},'已撤下文稿')});
         click('btnGraphicTake', graphicTake);
         click('btnGraphicClear', graphicClear);
         click('btnGraphicGrab', grabLatestGraphic);
@@ -2553,6 +2633,7 @@
 
     async function startLoops() {
         bind();
+        if (query.get('desk') === 'presentations' && $('openDecks')) openSlideLibrary();
         ensureStudioBars();
         clockTick();
         renderAll();

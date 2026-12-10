@@ -34,7 +34,7 @@ edge_tts
 flask
 #flask_sockets
 opencv-python-headless
-aiortc
+
 aiohttp_cors
 
 #ffmpeg-python
@@ -57,3 +57,12 @@ dashscope
 # Optional: remove these lines if you don't need local ASR
 #funasr
 #modelscope
+
+# A/V stack pinned: AGENTS.md 的「aiortc 必须锁版本」现在由这里 + scripts/agent_text_gate.py 强制。
+# 升级任一版本前先跑 scripts/agent_text_gate.py 与 DTLS 冒烟（cryptography 51 会让 DTLS 卡在 connecting、0 帧）。
+aiortc==1.15.0
+av==17.1.0
+pylibsrtp==1.0.0
+aioice==0.10.2
+cryptography==44.0.3
+pyOpenSSL==25.0.0

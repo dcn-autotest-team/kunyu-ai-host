@@ -8,12 +8,12 @@
 
   // No transport or persistence here. Only an adapter that observed the SAME
   // utterance finishing may return completed:true. "Accepted"/"applied" is not enough.
-  function createRunner({guard, speak, stop, onState = () => {}} = {}) {
+  function createRunner({guard, speak, stop, onState = () => {}, autoAdvance = false} = {}) {
     if ([guard, speak, stop, onState].some(fn => typeof fn !== 'function')) {
       throw new TypeError('议程运行器缺少控制或播报接口。');
     }
     let phase = 'idle', cues = [], ledger = [], index = 0, runId = null, epoch = 0;
-    let active = null, reason = '', stopState = 'none', resumeIndex = null;
+    let active = null, reason = '', stopState = 'none', resumeIndex = null, auto = autoAdvance === true;
     const allowed = () => { try { return guard() === true; } catch (_) { return false; } };
     const validStop = () => stopState === 'none' || stopState === 'confirmed';
     const getState = () => ({
@@ -103,6 +103,12 @@
       if (phase !== 'waiting' || !allowed()) return false;
       ledger[index].status = 'completed'; index++; phase = 'running'; reason = ''; emit(); schedule(); return true;
     }
+    function playThrough() {
+      // Switch a waiting run to one-shot: accept the current hold and auto-advance the rest.
+      if (phase !== 'waiting' || !allowed()) return false;
+      auto = true;
+      ledger[index].status = 'completed'; index++; phase = 'running'; reason = ''; emit(); schedule(); return true;
+    }
     async function pump(e) {
       if (!pendingRun(e) || active) return;
       while (index < cues.length && cues[index].minutes === 0) {
@@ -129,6 +135,11 @@
         active = null;
       }
       if (cue.kind !== 'fixed' || !text) {
+        if (auto) {
+          // Explicit one-shot rehearsal mode: finish the segment without an operator
+          // acknowledgement and move on. Empty segments are passed over, not invented.
+          row.status = 'completed'; index++; reason = ''; emit(); schedule(); return;
+        }
         row.status = 'waiting'; phase = 'waiting';
         reason = text ? '等待编导确认本环节结束。' : '本环节无串词，等待人工确认。';
         emit(); return;
@@ -136,7 +147,7 @@
       row.status = 'completed'; index++; reason = ''; emit(); schedule();
     }
     return Object.freeze({arm, disarm, start, takeover, confirmStopped, resumeNext, finish,
-      continue:proceed, getState});
+      continue:proceed, playThrough, getState});
   }
   return Object.freeze({createRunner});
 }));

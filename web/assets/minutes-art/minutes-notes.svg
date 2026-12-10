@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="200" viewBox="0 0 360 200" fill="none">
+  <defs>
+    <pattern id="md-dots" width="14" height="14" patternUnits="userSpaceOnUse">
+      <circle cx="1.2" cy="1.2" r="1.1" fill="var(--ov-ui-color-border-2)" opacity=".75"/>
+    </pattern>
+    <radialGradient id="md-fade" cx="50%" cy="46%" r="62%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1"/>
+      <stop offset="72%" stop-color="#FFFFFF" stop-opacity=".55"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="md-dotmask">
+      <rect width="360" height="200" fill="url(#md-fade)"/>
+    </mask>
+    <filter id="md-soft" x="-30%" y="-30%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="7" stdDeviation="8" flood-color="#000000" flood-opacity=".10"/>
+    </filter>
+  </defs>
+
+  <!-- 背景点阵（向边缘淡出） -->
+  <rect width="360" height="200" fill="url(#md-dots)" mask="url(#md-dotmask)"/>
+
+  <!-- 对话气泡：会议发言 -->
+  <path d="M58 84 L58 94 L70 84" fill="var(--ov-ui-color-bg-1)"
+        stroke="var(--md-red)" stroke-width="1.6" stroke-linejoin="round"/>
+  <rect x="42" y="50" width="52" height="34" rx="10" fill="var(--ov-ui-color-bg-1)"
+        stroke="var(--md-red)" stroke-width="1.6"/>
+  <circle cx="58" cy="67" r="2.2" fill="var(--md-red)"/>
+  <circle cx="68" cy="67" r="2.2" fill="var(--md-red)" opacity=".62"/>
+  <circle cx="78" cy="67" r="2.2" fill="var(--md-red)" opacity=".3"/>
+
+  <!-- 虚线箭头：从对话指向纪要 -->
+  <path d="M98 88 C104 88 108 85 114 82" stroke="var(--md-red)" stroke-width="1.6"
+        stroke-dasharray="4 4" stroke-linecap="round"/>
+  <path d="M107 78.5 L114 82 L108 87" stroke="var(--md-red)" stroke-width="1.6"
+        stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- 后层纸张 -->
+  <rect x="136" y="46" width="140" height="122" rx="10" fill="var(--ov-ui-color-bg-1)"
+        stroke="var(--ov-ui-color-border-2)" stroke-width="1.5"
+        transform="rotate(3.5 206 107)" opacity=".85"/>
+
+  <!-- 纪要纸面 -->
+  <g transform="rotate(-3 198 103)" filter="url(#md-soft)">
+    <rect x="118" y="38" width="150" height="130" rx="10" fill="var(--ov-ui-color-bg-1)"
+          stroke="var(--ov-ui-color-border-3)" stroke-width="1.8"/>
+    <rect x="134" y="56" width="52" height="8" rx="4" fill="var(--md-red)"/>
+    <rect x="134" y="78" width="108" height="6" rx="3" fill="var(--ov-ui-color-border-2)"/>
+    <rect x="134" y="92" width="88" height="6" rx="3" fill="var(--ov-ui-color-border-2)"/>
+    <rect x="134" y="106" width="70" height="6" rx="3" fill="var(--ov-ui-color-border-2)"/>
+    <rect x="134" y="126" width="34" height="6" rx="3" fill="var(--md-red)" opacity=".5"/>
+    <circle cx="238" cy="144" r="14" fill="var(--md-red)"/>
+    <path d="M231.5 144 L235.7 148.4 L244 139" stroke="#FFFFFF" stroke-width="2.4"
+          stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <!-- 装饰星芒 -->
+  <path d="M301 42 C302 50 306 54 314 55 C306 56 302 60 301 68 C300 60 296 56 288 55 C296 54 300 50 301 42 Z"
+        fill="var(--md-red)" opacity=".8"/>
+  <path d="M85 40 C85.6 44.6 88 47 92.6 47.6 C88 48.2 85.6 50.6 85 55.2 C84.4 50.6 82 48.2 77.4 47.6 C82 47 84.4 44.6 85 40 Z"
+        fill="var(--md-red)" opacity=".45"/>
+</svg>

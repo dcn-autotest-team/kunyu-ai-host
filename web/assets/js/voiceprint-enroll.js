@@ -184,9 +184,10 @@
             _loaded = true;
             render();
             if (_source === 'server') {
+                // 空库时由列表下方的空态卡片说明，避免和这里重复两遍。
                 setHint(_library.length
                     ? '共 ' + _library.length + ' 个声纹（服务端共享）；录入或删除后，已打开的会议页刷新一次生效。'
-                    : '还没有声纹。点击「录入声纹」添加后，会议中的发言会自动标注说话人。');
+                    : '');
             } else {
                 setHint('声纹服务不可用：' + errorText(_lastError) +
                     '。当前显示本机缓存；保存会先写本机，服务恢复后自动迁移到服务端。');
@@ -468,7 +469,7 @@
         if (!consent || !consent.checked) { setStatus('请先勾选“已获得本人同意”'); return; }
         if (!_pendingEmbedding) { setStatus('请先录音或导入音频'); return; }
         if (_library.some(function (p) { return p.name === name; })) {
-            if (!root.confirm('声纹库里已经有“' + name + '”，仍要再添加一条吗？')) return;
+            if (!await root.confirmAction('添加同名声纹', '声纹库里已经有「' + name + '」，继续将新增一条记录。', '继续添加')) return;
         }
         var nearest = null, nearestScore = -1;
         _library.forEach(function (p) {
@@ -476,8 +477,8 @@
             if (score > nearestScore) { nearestScore = score; nearest = p; }
         });
         if (nearest && nearestScore >= VP_MATCH_THRESHOLD) {
-            var ok = root.confirm('这段声纹与已有“' + nearest.name + '”很像（余弦 ' +
-                nearestScore.toFixed(2) + '）。\n\n可能是录音混入了他人声音或环境太吵。仍要保存吗？');
+            var ok = await root.confirmAction('发现相似声纹', '这段声纹与已有“' + nearest.name + '”很像（余弦 ' +
+                nearestScore.toFixed(2) + '）。\n\n可能是录音混入了他人声音或环境太吵。', '仍然保存');
             if (!ok) return;
         }
         var record = {
@@ -526,7 +527,7 @@
     async function removePerson(id) {
         var person = _library.find(function (p) { return p.id === id; });
         if (!person) return;
-        if (!root.confirm('删除“' + person.name + '”的声纹？')) return;
+        if (!await root.confirmAction('删除声纹', '将从声纹库移除「' + person.name + '」的记录。', '删除声纹')) return;
         if (_source !== 'local') {
             try {
                 await fetchJson('/api/host/voiceprints/' + encodeURIComponent(id), { method: 'DELETE' });

@@ -11,33 +11,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <title>启动会彩排台 · 鲲语</title>
+  <script src="./assets/theme.js"></script>
   <link rel="stylesheet" href="./assets/theme.css">
-  <link rel="stylesheet" href="./assets/kickoff.css?v=20261208-art1">
+  <link rel="stylesheet" href="./assets/kickoff.css?v=20261210-tools1">
+  <link rel="stylesheet" href="./assets/meeting-flow.css?v=20261210-flow2">
   <script defer src="./assets/js/kickoff-core.js"></script>
   <script defer src="./assets/js/kickoff-desk-programs.js"></script>
-  <script defer src="./assets/js/kickoff-app.js?v=20261208-art1"></script>
+  <script defer src="./assets/js/meeting-flow.js?v=20261210-flow2"></script>
+  <script defer src="./assets/js/kickoff-app.js?v=20261210-edit-jump"></script>
+  <script defer src="./assets/js/agenda-sources.js"></script>
 </head>
 <body>
 <a class="skip" href="#desk">跳到导播台</a>
 <header class="mast"><div class="mast-in">
-  <div class="brand"><b>鲲语编导台</b><span class="mast-divider"></span><span>年度启动会彩排</span></div>
-  <div class="mast-side">
-    <nav class="mast-nav" aria-label="站内导航">
-      <div class="nav-menu" id="siteMenu">
-        <button class="nav-trigger" id="siteTrigger" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="siteDropdown">站内导航<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-        <div class="nav-dropdown" id="siteDropdown" role="menu" aria-labelledby="siteTrigger" hidden>
-          <a role="menuitem" href="/index.html">数字人主页<small>对话与舞台大屏</small></a>
-          <a role="menuitem" href="/host.html">会议主持<small>听会 · 主持 · 纪要</small></a>
-          <a role="menuitem" href="/console.html">远程编导台<small>手机 / 平板控场 · 播报与客屏</small></a>
-          <a role="menuitem" href="/manage.html">管理工作台<small>形象 · 音色 · 运行监控</small></a>
-          <a role="menuitem" href="/templates.html">数字人模板<small>形象模板库与启用</small></a>
-        </div>
-      </div>
-    </nav>
-    <div class="local"><i aria-hidden="true"></i> 彩排模式</div>
-  </div>
+  <div class="brand"><img class="kt-page-logo" data-logo-fixed src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI"><b>鲲语编导台</b><span class="mast-divider"></span><span>年度启动会彩排</span></div>
+  <div class="mast-side kt-header-actions"></div>
 </div></header>
 <main class="wrap" id="desk" tabindex="-1">
+  <nav class="kt-flow" data-meeting-flow="kickoff" data-note="先把节目单、时长、串词和问答排好，再带去下一步彩排。" aria-label="会议主线" hidden></nav>
   <header class="hero">
     <div class="hero-intro">
       <p class="eyebrow"><span class="line"></span> EVENT CONTROL ROOM</p>
@@ -52,23 +43,90 @@
       <button id="mode-play" class="plain" type="button" aria-pressed="true">导播播出</button>
       <button id="mode-edit" class="plain" type="button" aria-pressed="false">编排节目单</button>
     </div>
-    <button id="plan-import-button" class="plain" type="button">打开节目单</button>
-    <input id="plan-import" type="file" accept=".json,application/json" hidden>
+    <div class="plan-actions">
+      <button id="plan-to-agenda" class="take" type="button">带去议程彩排 →</button>
+      <button id="plan-handoff" class="plain" type="button">交给正式编导台 →</button>
+    </div>
+
   </div>
   <div id="notice" class="notice plan-notice" role="status" aria-live="polite" aria-atomic="true">选择节目后，确认无误再模拟上屏。</div>
   <div id="plan-tools" class="card plan-tools" hidden>
-    <div class="plan-tools-row">
-      <label for="template-select">节目单模板<select id="template-select"></select></label>
-      <button id="template-apply" class="plain" type="button">使用这个模板</button>
-      <button id="plan-export" class="plain" type="button">导出节目单</button>
+    <div class="section-head tools-head">
+      <div><p class="eyebrow">PLAN TOOLS</p><h2>编排工具</h2></div>
+      <span class="tag">仅在本机</span>
     </div>
-    <div class="plan-tools-row" role="group" aria-label="调整选中的节目环节">
-      <button id="cue-add" class="plain" type="button">新增环节</button>
-      <button id="cue-up" class="plain" type="button" disabled>上移</button>
-      <button id="cue-down" class="plain" type="button" disabled>下移</button>
-      <button id="cue-delete" class="plain" type="button" disabled>删除环节</button>
+    <div class="tools-rack">
+      <section class="tool-block" aria-labelledby="tool-template-title">
+        <p id="tool-template-title" class="tool-kicker">模板起步</p>
+        <div class="template-group">
+          <select id="template-select" aria-label="节目单模板"></select>
+          <button id="template-apply" class="plain" type="button">使用这个模板</button>
+        </div>
+      </section>
+      <section class="tool-block" aria-labelledby="tool-cue-title">
+        <p id="tool-cue-title" class="tool-kicker">调整选中环节</p>
+        <div class="cue-tools" role="group" aria-label="调整选中的节目环节">
+          <button id="cue-add" class="plain" type="button">新增环节</button>
+          <span class="move-group">
+            <button id="cue-up" class="plain" type="button" disabled>上移</button>
+            <button id="cue-down" class="plain" type="button" disabled>下移</button>
+          </span>
+          <button id="cue-delete" class="plain danger" type="button" disabled>删除环节</button>
+        </div>
+      </section>
     </div>
-    <p class="hint">先从左侧选环节再调整。编排不会上屏；交接给导播时导出节目单，不带彩排记录。</p>
+    <details class="tool-drawer">
+      <summary>
+        <span class="tool-drawer-copy">
+          <span class="tool-drawer-title">从已有节目单开始</span>
+          <span class="tool-drawer-sub">提取后先核对再生成</span>
+        </span>
+        <span class="tool-drawer-meta">DOCX · TXT · 图片</span>
+        <span class="tool-drawer-chevron" aria-hidden="true"></span>
+      </summary>
+      <div class="tool-body source-grid">
+        <div class="source-input">
+          <label id="source-drop" class="source-drop">
+            <input id="source-file" type="file" accept=".docx,.txt,image/png,image/jpeg,image/webp">
+            <span class="drop-icon" aria-hidden="true"></span>
+            <span class="drop-copy"><b>选择或拖入文件</b><small>Word .docx · TXT · PNG / JPEG / WebP</small></span>
+            <span class="drop-note">不上传</span>
+          </label>
+          <label class="source-lines-label" for="source-lines">待核对文字<span>每行一个环节，也可直接粘贴；0 分钟会跳过</span></label>
+          <textarea id="source-lines" rows="5" placeholder="主持人开场&#10;嘉宾分享&#10;现场问答"></textarea>
+        </div>
+        <div class="source-aside">
+          <p class="tool-kicker">核对后生成</p>
+          <p id="source-status" role="status">等待选择文件或粘贴文字。</p>
+          <img id="source-preview" alt="节目单原图，仅供编排参考" style="max-width:100%;max-height:220px;object-fit:contain" hidden>
+          <ol class="source-steps">
+            <li><span>01</span>选文件或直接粘贴</li>
+            <li><span>02</span>逐行核对环节文字</li>
+            <li><span>03</span>生成后补齐时长</li>
+          </ol>
+          <button id="source-build" class="plain" type="button">用核对后的环节生成议程</button>
+        </div>
+      </div>
+    </details>
+    <details class="tool-drawer">
+      <summary>
+        <span class="tool-drawer-copy">
+          <span class="tool-drawer-title">节目单备份</span>
+          <span class="tool-drawer-sub">导出 JSON，或恢复上一份</span>
+        </span>
+        <span class="tool-drawer-meta">JSON</span>
+        <span class="tool-drawer-chevron" aria-hidden="true"></span>
+      </summary>
+      <div class="tool-body backup-body">
+        <p class="tool-note">备份只含节目单与主持词，不含问答草稿和彩排记录。</p>
+        <div class="tool-actions">
+          <button id="plan-export" class="plain" type="button">导出备份</button>
+          <button id="plan-import-button" class="plain" type="button">恢复备份</button>
+          <input id="plan-import" type="file" accept=".json,application/json" hidden>
+        </div>
+      </div>
+    </details>
+    <p class="hint">先从左侧选环节再调整。编排不会上屏；完成后交接运行单；跨设备时再导出。</p>
   </div>
   <div class="desk-grid">
     <aside class="rundown card" aria-labelledby="rundown-title">

@@ -120,7 +120,7 @@ class IndexSignalingTest(unittest.TestCase):
             page = browser.new_page()
             page.add_init_script(INIT_SCRIPT)
             page.on("pageerror", lambda e: page_errors.append(str(e)))
-            page.goto(self.base_url + "/index.html", wait_until="domcontentloaded")
+            page.goto(self.base_url + "/index.html?show_control=0", wait_until="domcontentloaded")
             page.click("#btnStart")
             page.wait_for_function("window.__offerRequests.length === 1")
             # 取消后立刻重连：第一次的 answer 尚未返回
@@ -235,7 +235,7 @@ class IndexCancelAbortTest(unittest.TestCase):
             page = browser.new_page()
             page.add_init_script(ABORT_INIT_SCRIPT)
             page.on("pageerror", lambda e: page_errors.append(str(e)))
-            page.goto(self.base_url + "/index.html", wait_until="domcontentloaded")
+            page.goto(self.base_url + "/index.html?show_control=0", wait_until="domcontentloaded")
             page.click("#btnStart")
             page.wait_for_function("window.__offerRequests === 1")
             page.click("#btnStop")
@@ -249,7 +249,7 @@ class IndexCancelAbortTest(unittest.TestCase):
             )
             self.assertEqual(state["state"], "idle", state)
             self.assertEqual(state["err"], "none", "主动取消不应显示错误框")
-            self.assertIn("点「开始连接」后出现画面", state["hint"], state)
+            self.assertIn("开始连接", state["hint"], state)
             browser.close()
 
         self.assertEqual(page_errors, [])
@@ -345,7 +345,7 @@ class IndexFailedConnectionStateTest(unittest.TestCase):
             page = browser.new_page()
             page.add_init_script(FAILED_STATE_INIT_SCRIPT)
             page.on("pageerror", lambda e: page_errors.append(str(e)))
-            page.goto(self.base_url + "/index.html", wait_until="domcontentloaded")
+            page.goto(self.base_url + "/index.html?show_control=0", wait_until="domcontentloaded")
             page.click("#btnStart")
             page.wait_for_function("typeof sessionid !== 'undefined' && sessionid === 'sid-0'")
             page.evaluate("window.__pcs[0].setConnectionState('failed')")
@@ -364,8 +364,8 @@ class IndexFailedConnectionStateTest(unittest.TestCase):
             # 断连提示搬到错误浮层里（带「重新连接」按钮），不再是 videoEmpty 纯文字
             self.assertTrue(state["overlayShown"], state)
             self.assertIn("连接已断开", state["hint"], state)
-            # 还能重连：第二次点开始必须真的再发一次 /offer
-            page.click("#btnStart")
+            # 还能重连：失败浮层上的「重新连接」必须真的再发一次 /offer
+            page.click("#videoStatusRetry")
             page.wait_for_function("window.__offerRequests === 2", timeout=8000)
             browser.close()
 
@@ -404,19 +404,19 @@ class IndexRecordingUiTest(unittest.TestCase):
             page = browser.new_page()
             page.add_init_script(FAILED_STATE_INIT_SCRIPT)
             page.on("pageerror", lambda e: page_errors.append(str(e)))
-            page.goto(self.base_url + "/index.html", wait_until="domcontentloaded")
+            page.goto(self.base_url + "/index.html?show_control=0", wait_until="domcontentloaded")
             page.click("#btnStart")
             page.wait_for_function("typeof sessionid !== 'undefined' && sessionid === 'sid-0'")
             page.click("#btnRecToggle")
             page.wait_for_function(
-                "document.getElementById('btnRecToggle').textContent.trim() === '停止录制'"
+                "document.getElementById('btnRecToggle').getAttribute('aria-label') === '停止录制'"
             )
             page.click("#btnStop")
             page.wait_for_function(
                 "document.getElementById('statusBadge').textContent.indexOf('未连接') >= 0"
             )
             state = page.evaluate(
-                "({text: document.getElementById('btnRecToggle').textContent.trim(),"
+                "({text: document.getElementById('btnRecToggle').getAttribute('aria-label'),"
                 " disabled: document.getElementById('btnDownload').disabled})"
             )
             self.assertEqual(state["text"], "开始录制", state)
@@ -475,7 +475,7 @@ class IndexOfferFailureTest(unittest.TestCase):
             page = browser.new_page()
             page.add_init_script(FAILED_OFFER_INIT_SCRIPT)
             page.on("pageerror", lambda e: page_errors.append(str(e)))
-            page.goto(self.base_url + "/index.html", wait_until="domcontentloaded")
+            page.goto(self.base_url + "/index.html?show_control=0", wait_until="domcontentloaded")
             page.click("#btnStart")
             page.wait_for_function(
                 "document.getElementById('offerError').style.display === 'block'",
@@ -490,9 +490,9 @@ class IndexOfferFailureTest(unittest.TestCase):
             self.assertEqual(state["start"], "", state)
             self.assertEqual(state["stop"], "none", state)
             self.assertFalse(state["hidden"], "失败后应重新显示画面区占位提示")
-            self.assertIn("点「开始连接」后出现画面", state["hint"], state)
-            # 失败后还能重试：第二次点开始必须真的再发一次 /offer
-            page.click("#btnStart")
+            self.assertIn("开始连接", state["hint"], state)
+            # 失败后还能重试：失败浮层上的「重新连接」必须真的再发一次 /offer
+            page.click("#videoStatusRetry")
             page.wait_for_function("window.__offerRequests === 2", timeout=8000)
             browser.close()
 

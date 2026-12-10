@@ -34,7 +34,8 @@
             } catch (e) { /* 隐私模式忽略 */ }
         })();
     </script>
-    <script src="/assets/theme.js"></script>
+    <script src="assets/js/stage-cover-url.js"></script>
+    <script src="/assets/theme.js?v=20261210-t1"></script>
     <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="/vendor/bootstrap-icons/bootstrap-icons.css">
     <link rel="stylesheet" href="/assets/brand.css">
@@ -399,17 +400,131 @@
         .btn-secondary:hover { background: #F4F4F5; border-color: #D4D4D8; color: var(--ink); }
 
         /* ── 形象卡片 ─────────────────────────────────────── */
-        .avatar-card { height: 100%; overflow: hidden; display: flex; flex-direction: column; border-left: 3px solid var(--red); }
-        .thumb-wrap { position: relative; }
-        .avatar-thumb { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; background: #F4F4F5; display: block; }
+        .avatar-card {
+            height: 100%; overflow: hidden; display: flex; flex-direction: column;
+            border-left: 3px solid var(--red);
+            transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+        }
+        .avatar-card:hover { transform: translateY(-3px); box-shadow: 0 22px 44px -28px rgba(9, 10, 13, .55); }
+        .thumb-wrap { position: relative; overflow: hidden; background: #F4F4F5; }
+        .thumb-wrap::before {
+            content: ''; position: absolute; inset: 0 0 auto 0; height: 92px; z-index: 1; pointer-events: none;
+            background: linear-gradient(180deg, rgba(8, 9, 12, .38), rgba(8, 9, 12, 0));
+        }
+        .avatar-thumb {
+            width: 100%; aspect-ratio: 4 / 5; object-fit: cover; object-position: center top;
+            background: #F4F4F5; display: block; transition: transform .4s cubic-bezier(.2, .7, .3, 1);
+        }
+        .avatar-card:hover .avatar-thumb { transform: scale(1.03); }
         .thumb-placeholder {
-            width: 100%; aspect-ratio: 1 / 1; display: flex; align-items: center; justify-content: center;
-            background: #F4F4F5; color: #A1A1AA; font-size: 3rem;
+            width: 100%; aspect-ratio: 4 / 5; display: flex; align-items: center; justify-content: center;
+            background: #F4F4F5; color: #A1A1AA; font-size: 2.6rem;
+        }
+        .avatar-live {
+            position: absolute; z-index: 2; left: 10px; top: 10px;
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 4px 9px 4px 8px; border-radius: 999px;
+            background: rgba(8, 9, 12, .62); border: 1px solid rgba(255, 255, 255, .26);
+            color: #fff; font-size: 11px; font-weight: 600; letter-spacing: .02em;
+            backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+        }
+        .avatar-live i {
+            width: 6px; height: 6px; border-radius: 50%; background: #FF4D5B;
+            box-shadow: 0 0 0 3px rgba(255, 77, 91, .24);
+            animation: avatar-live-pulse 2.4s ease-in-out infinite;
+        }
+        @keyframes avatar-live-pulse {
+            0%, 100% { box-shadow: 0 0 0 3px rgba(255, 77, 91, .24); }
+            50% { box-shadow: 0 0 0 5px rgba(255, 77, 91, .08); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .avatar-live i { animation: none; }
+            .avatar-card, .avatar-thumb { transition: none; }
+            .avatar-card:hover, .avatar-card:hover .avatar-thumb { transform: none; }
+        }
+        .avatar-state { position: absolute; z-index: 2; right: 10px; top: 10px; }
+        .avatar-state .badge-status {
+            background: rgba(8, 9, 12, .62); color: #fff; border: 1px solid rgba(255, 255, 255, .24);
+            backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
         }
         .avatar-body { padding: 14px 16px 16px; flex: 1; display: flex; flex-direction: column; }
-        .avatar-name { font-weight: 650; font-size: 14px; margin-bottom: 2px; }
+        .avatar-name {
+            font-weight: 650; font-size: 15px; line-height: 1.35; margin-bottom: 2px;
+            word-break: auto-phrase;
+            display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;
+        }
+        .avatar-id {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 11px; line-height: 1.5; color: var(--zinc-500);
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .avatar-desc {
+            font-size: 12px; line-height: 1.55; color: var(--zinc-500); margin: 7px 0 0;
+            word-break: auto-phrase;
+            display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+        }
+        .avatar-specs {
+            font-size: 11.5px; line-height: 1.65; color: var(--zinc-500); margin-top: 6px;
+            font-variant-numeric: tabular-nums;
+        }
+        .avatar-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+        .avatar-tag {
+            font-size: 10.5px; font-weight: 500; line-height: 1.6; padding: 1px 8px;
+            border-radius: 999px; background: #F4F4F5; color: var(--zinc-500);
+            border: 1px solid transparent; white-space: nowrap;
+        }
         .avatar-meta { font-size: 12px; color: var(--zinc-500); word-break: break-all; line-height: 1.6; }
-        .card-actions { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+        .card-actions { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 14px; }
+        .card-actions .btn-primary-custom { flex: 1 1 auto; min-width: 0; }
+        .card-actions .btn-outline-secondary,
+        .card-actions .btn-outline-danger {
+            flex: 0 0 auto; width: 34px; height: 32px; padding: 0;
+            display: inline-flex; align-items: center; justify-content: center;
+        }
+        .avatar-note { flex: 1 1 auto; font-size: 12px; color: var(--zinc-500); }
+
+        /* 网格末尾的新建入口：补满末行，避免大片空洞 */
+        .avatar-add-card {
+            height: 100%; min-height: 320px; width: 100%; cursor: pointer; padding: 24px;
+            display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+            border: 1px dashed var(--border); border-radius: var(--card-radius, 14px);
+            color: var(--text-3, var(--zinc-500)); background: transparent; text-align: center;
+            transition: border-color .18s ease, color .18s ease, background .18s ease, transform .18s ease;
+        }
+        .avatar-add-card:hover, .avatar-add-card:focus-visible {
+            border-color: var(--red-ink, var(--red)); color: var(--red-ink, var(--red));
+            background: var(--red-soft, #FEF2F2); outline: none; transform: translateY(-2px);
+        }
+        .avatar-add-card .add-badge {
+            width: 52px; height: 52px; border-radius: 50%; display: inline-flex;
+            align-items: center; justify-content: center; font-size: 22px;
+            background: var(--red-soft, #FEF2F2); color: var(--red-ink, var(--red));
+            border: 1px solid var(--red-soft-border, #F3C4C8);
+            transition: transform .18s ease;
+        }
+        .avatar-add-card:hover .add-badge { transform: scale(1.06); }
+        .avatar-add-card strong { font-size: 14px; font-weight: 600; color: var(--text-2, var(--zinc-700)); }
+        .avatar-add-card small { font-size: 11.5px; color: var(--text-4, var(--zinc-500)); }
+
+        /* 版本历史：独立一行，不再把常规卡片拉高 */
+        .avatar-history {
+            margin-top: 2px; padding: 14px 18px; border: 1px solid var(--border);
+            border-radius: var(--card-radius, 14px); background: var(--surface);
+        }
+        .avatar-history summary {
+            cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--text-3, var(--zinc-500));
+            list-style: none; display: flex; align-items: center; gap: 6px;
+        }
+        .avatar-history summary::-webkit-details-marker { display: none; }
+        .avatar-history summary::before { content: '▸'; font-size: 10px; transition: transform .15s ease; }
+        .avatar-history[open] summary::before { transform: rotate(90deg); }
+        .avatar-history .history-row {
+            display: flex; align-items: center; gap: 12px; padding: 10px 0;
+            border-top: 1px solid var(--border-2, var(--border)); margin-top: 10px;
+        }
+        .avatar-history .history-thumb { width: 48px; height: 60px; object-fit: cover; border-radius: 6px; flex: 0 0 auto; }
+        .avatar-history .history-main { flex: 1 1 auto; min-width: 0; }
+        .avatar-history .history-actions { display: flex; gap: 6px; flex: 0 0 auto; }
 
         .badge-status {
             padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap;
@@ -646,24 +761,6 @@
             margin-top: 4px; font-size: 11.5px; line-height: 1.5; color: var(--zinc-500, #71717A);
             overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
         }
-        .sv-policy {
-            display: flex; align-items: center; gap: 5px; margin-top: 6px;
-            font-size: 11.5px; line-height: 1.5; font-weight: 600; color: #B42318;
-        }
-        html[data-theme="dark"] .sv-policy { color: #FCA5A5; }
-        .tts-policy-banner {
-            display: flex; align-items: center; gap: 8px;
-            margin: 0 0 12px; padding: 8px 12px;
-            border: 1px solid #FCD34D; border-left: 3px solid #D97706;
-            border-radius: 10px; background: #FFFBEB;
-            color: #78350F; font-size: 12px; line-height: 1.55;
-        }
-        .tts-policy-banner > i { color: #D97706; font-size: 15px; }
-        .tts-policy-banner strong { display: inline; color: #92400E; font-weight: 650; margin: 0; }
-        html[data-theme="dark"] .tts-policy-banner {
-            background: #2A1F0F; border-color: #78350F; border-left-color: #F59E0B; color: #FDE68A;
-        }
-        html[data-theme="dark"] .tts-policy-banner strong { color: #FEF3C7; }
         .clone-policy-note {
             display: flex; align-items: flex-start; gap: 8px;
             margin-top: 10px; padding: 9px 11px;
@@ -1312,6 +1409,11 @@
             .kt-tab { flex: 1 1 0; min-width: 0; padding: 8px 10px; }
             .kt-tab small { display: none; }
         }
+    #actionDialog { width:min(26rem,calc(100% - 2rem)); margin:auto; padding:24px; border:1px solid var(--border); border-radius:16px; color:var(--text-1); background:var(--surface-solid); box-shadow:0 18px 64px rgba(0,0,0,.25); overflow-wrap:anywhere; }
+        #actionDialog::backdrop { background:rgba(12,14,18,.52); }
+        #actionDialog h2 { font-size:19px; margin:0 0 10px; }
+        #actionDialog p { color:var(--text-2); line-height:1.65; white-space:pre-line; }
+        #actionDialog form { display:flex; justify-content:flex-end; gap:8px; margin-top:24px; }
     </style>
 <style id="kt-manage-themes">
         /* ── A. 明亮专业（与主页浅色一致） ──────────────────────── */
@@ -1748,12 +1850,47 @@
 
         /* 形象 / 状态 */
         html[data-theme] .avatar-name { color: var(--text-1) !important; }
-        html[data-theme] .avatar-meta { color: var(--text-3) !important; }
+        html[data-theme] .avatar-id,
+        html[data-theme] .avatar-desc,
+        html[data-theme] .avatar-specs,
+        html[data-theme] .avatar-meta,
+        html[data-theme] .avatar-note { color: var(--text-3) !important; }
+        html[data-theme] .avatar-state .badge-status {
+            background: rgba(8, 9, 12, .72) !important;
+            color: #fff !important;
+            border: 1px solid rgba(255, 255, 255, .24);
+        }
         html[data-theme] .avatar-thumb,
+        html[data-theme] .thumb-wrap,
         html[data-theme] .thumb-placeholder {
             background: var(--surface-3) !important;
             color: var(--text-4) !important;
         }
+        html[data-theme] .avatar-tag {
+            background: var(--surface-3) !important;
+            color: var(--text-2) !important;
+            border-color: var(--border-2) !important;
+        }
+        html[data-theme] .avatar-card .btn-primary-custom:disabled {
+            background: var(--red-soft) !important;
+            border: 1px solid var(--red-soft-border) !important;
+            color: var(--red-ink) !important;
+            box-shadow: none !important;
+            opacity: 1 !important;
+        }
+        html[data-theme] .avatar-history {
+            background: var(--surface) !important;
+            border-color: var(--border) !important;
+        }
+        html[data-theme] .avatar-history summary { color: var(--text-3) !important; }
+        html[data-theme] .avatar-add-card { border-color: var(--border) !important; color: var(--text-3) !important; }
+        html[data-theme] .avatar-add-card:hover,
+        html[data-theme] .avatar-add-card:focus-visible {
+            border-color: var(--red-ink) !important; color: var(--red-ink) !important;
+            background: var(--red-soft) !important;
+        }
+        html[data-theme] .avatar-card.is-current { border-left-color: var(--red-ink) !important; }
+        html[data-theme] .avatar-card:hover { box-shadow: 0 24px 48px -30px rgba(0, 0, 0, .65) !important; }
         html[data-theme] .server-status { color: var(--text-3) !important; }
         html[data-theme] .status-dot.on { background: var(--status-on) !important; }
         html[data-theme] .status-dot.off { background: var(--red-fill) !important; }
@@ -2169,17 +2306,26 @@
 <style id="kt-tts-b">
         /* B 版 TTS：极简白底、扁平列表、右侧合成面板 */
         .manage-shell .page-head { display: none !important; }
+        html[data-theme] .manage-shell { padding-top: 0 !important; }
+        .kt-page-links .kt-page-link {
+            display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+            min-width: 32px; height: 32px; white-space: nowrap;
+        }
         html[data-theme] .kt-tabs {
             background: transparent !important;
             border: 0 !important;
             border-bottom: 1px solid var(--border) !important;
             border-radius: 0 !important;
             padding: 0 !important;
-            margin: 16px 0 0 !important;
+            margin: 0 !important;
             width: 100% !important;
             max-width: none !important;
             gap: 28px !important;
             overflow: visible !important;
+        }
+        @media (max-width: 767.98px) {
+            html[data-theme] .kt-tabs { gap: 12px !important; overflow-x: auto !important; }
+            html[data-theme] .kt-tabs .kt-tab { flex: 0 0 auto !important; }
         }
         html[data-theme] .kt-tab {
             background: transparent !important;
@@ -2202,7 +2348,9 @@
             box-shadow: none !important;
         }
 
-        #pane-tts { position: relative; padding-top: 26px; }
+        #pane-tts { position: relative; }
+        .kt-pane > .pane-head { padding-top: 16px; align-items: center; }
+        .toolbar-meta { font-size: 13px; color: var(--text-3); }
         #pane-tts .pane-head { align-items: center; margin-bottom: 0; }
         #pane-tts .pane-head h2 {
             font-size: 26px; font-weight: 650; line-height: 1.2; letter-spacing: -.03em;
@@ -2236,16 +2384,6 @@
             background: transparent !important; color: var(--text-4) !important;
         }
         html[data-theme] #pane-tts .tts-filter[aria-pressed="true"] .n { color: var(--text-3) !important; }
-
-        html[data-theme] #pane-tts .tts-policy-banner {
-            display: flex; align-items: center; gap: 7px;
-            margin: 16px 0 12px; padding: 0;
-            border: 0 !important; background: transparent !important;
-            color: var(--text-3) !important; font-size: 12px; line-height: 1.5;
-        }
-        #pane-tts .tts-policy-banner > i { color: #B45309 !important; font-size: 14px; }
-        #pane-tts .tts-policy-banner a { color: var(--text-1); font-weight: 500; margin-left: 5px; }
-        #pane-tts .tts-policy-banner a:hover { color: var(--red-fill); }
 
         html[data-theme] #pane-tts .tts-conn-popover {
             position: static;
@@ -2434,7 +2572,370 @@
             #pane-tts .voice-row { grid-template-columns: 34px minmax(0, 1fr); }
         }
     </style>
-    <link rel="stylesheet" href="/assets/theme.css">
+    <link rel="stylesheet" href="/assets/theme.css?v=20261210-t1">
+    <style id="kt-settings-polish">
+        /* ══════════════════════════════════════════════════════════
+           设置页 · 视觉精修（2026-12-10）
+           只作用于 #pane-settings；加载在 theme.css 之后覆盖通用主题。
+           结构与 id / 文本保持不变，仅调整排版、层级与状态表达。
+           ══════════════════════════════════════════════════════════ */
+        #pane-settings {
+            counter-reset: kt-sec;
+            --set-radius: 16px;
+            --set-gap: 22px;
+        }
+
+        /* ── 页首概览 ─────────────────────────────────────────── */
+        #pane-settings .settings-hero {
+            position: relative;
+            display: flex; align-items: center; justify-content: space-between;
+            gap: 24px; flex-wrap: wrap;
+            padding: 22px 24px 21px;
+            margin: 18px 0 26px;
+            border: 1px solid var(--border);
+            border-radius: var(--set-radius);
+            background:
+                radial-gradient(120% 180% at 0% -20%, var(--red-soft), transparent 55%),
+                var(--surface);
+            box-shadow: var(--shadow-card);
+            overflow: hidden;
+        }
+        html[data-theme="dark"] #pane-settings .settings-hero {
+            background:
+                radial-gradient(90% 150% at 0% -30%, rgba(225, 29, 46, .13), transparent 58%),
+                linear-gradient(180deg, rgba(255, 255, 255, .05), rgba(255, 255, 255, .015));
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 30px 70px -46px #000;
+            backdrop-filter: blur(16px) saturate(130%);
+            -webkit-backdrop-filter: blur(16px) saturate(130%);
+        }
+        #pane-settings .settings-hero::before {
+            content: ""; position: absolute; left: 0; top: 20px; bottom: 20px; width: 3px;
+            border-radius: 0 3px 3px 0;
+            background: linear-gradient(180deg, var(--red-fill), transparent);
+        }
+        #pane-settings .settings-hero-copy { min-width: 0; }
+        #pane-settings .settings-eyebrow {
+            display: inline-flex; align-items: center; gap: 8px;
+            margin-bottom: 9px;
+            font-size: 10px; font-weight: 700; letter-spacing: .16em;
+            color: var(--red-ink); text-transform: uppercase;
+        }
+        #pane-settings .settings-eyebrow::before {
+            content: ""; width: 6px; height: 6px; border-radius: 50%; flex: none;
+            background: var(--red-fill);
+            box-shadow: 0 0 0 3px var(--red-soft), 0 0 12px rgba(225, 29, 46, .55);
+        }
+        #pane-settings .settings-hero h2 {
+            margin: 0 0 6px; font-size: 22px; line-height: 1.2; font-weight: 700;
+            letter-spacing: -.025em; color: var(--text-1);
+        }
+        #pane-settings .settings-hero p {
+            margin: 0; max-width: 640px; font-size: 12.5px; line-height: 1.6;
+            color: var(--text-3);
+        }
+        #pane-settings .settings-hero-side {
+            display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+        }
+        #pane-settings .settings-hero-note {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 7px 12px; border-radius: 999px; white-space: nowrap;
+            border: 1px solid var(--border); background: var(--surface-2);
+            font-size: 11.5px; color: var(--text-3);
+        }
+        #pane-settings .settings-hero-note .bi { color: var(--red-ink); font-size: 12px; }
+        #pane-settings .settings-refresh {
+            display: inline-flex; align-items: center; gap: 7px;
+            padding: 8px 14px 8px 12px; border-radius: 10px;
+            font-size: 12px; font-weight: 600;
+        }
+        #pane-settings .settings-refresh svg { transition: transform .25s ease; }
+        #pane-settings .settings-refresh:hover svg { transform: rotate(90deg); }
+
+        /* ── 分区标题：序号 + 缩进说明 ─────────────────────────── */
+        #pane-settings .settings-section-head {
+            counter-increment: kt-sec;
+            display: flex; flex-direction: column; gap: 4px;
+            margin: 0 0 12px;
+        }
+        #pane-settings .settings-section-head h3 {
+            display: flex; align-items: center; gap: 9px;
+            margin: 0; font-size: 15.5px; font-weight: 700; letter-spacing: -.01em;
+            color: var(--text-1);
+        }
+        #pane-settings .settings-section-head h3::before {
+            content: counter(kt-sec, decimal-leading-zero);
+            display: inline-flex; align-items: center; justify-content: center; flex: none;
+            min-width: 25px; height: 20px; padding: 0 3px;
+            border: 1px solid var(--red-soft-border); border-radius: 6px;
+            background: var(--red-soft); color: var(--red-ink);
+            font: 700 10px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            letter-spacing: .06em;
+        }
+        #pane-settings .settings-section-head p {
+            margin: 0; padding-left: 34px; max-width: 860px;
+            font-size: 12px; line-height: 1.6; color: var(--text-3);
+        }
+        #pane-settings .settings-section-head + .glass-card { margin-top: 2px; }
+        #pane-settings .glass-card + .settings-section-head { margin-top: 34px; }
+
+        /* ── 卡片与卡头 ───────────────────────────────────────── */
+        #pane-settings .glass-card {
+            position: relative;
+            border: 1px solid var(--border) !important;
+            border-radius: var(--set-radius) !important;
+            box-shadow: var(--shadow-card) !important;
+            margin-bottom: 0 !important;
+        }
+        html[data-theme="dark"] #pane-settings .glass-card {
+            background:
+                radial-gradient(120% 90% at 100% 0%, rgba(255, 255, 255, .035), transparent 60%),
+                linear-gradient(180deg, rgba(255, 255, 255, .05), rgba(255, 255, 255, .018)) !important;
+        }
+        #pane-settings .glass-card .card-header {
+            padding: 13px 20px !important;
+            border-bottom: 1px solid var(--border-2) !important;
+            font-size: 13.5px !important;
+        }
+        #pane-settings .glass-card .card-header > .bi,
+        #pane-settings .glass-card .card-header > span > .bi {
+            display: inline-flex; align-items: center; justify-content: center; flex: none;
+            width: 26px; height: 26px; border-radius: 8px;
+            border: 1px solid var(--red-soft-border); background: var(--red-soft);
+            color: var(--red-ink) !important; font-size: 13px;
+        }
+        #pane-settings .glass-card .card-body { padding: 18px 20px 20px !important; }
+        #pane-settings .settings-badge { gap: 6px; border: 1px solid transparent; }
+        #pane-settings .settings-badge::before {
+            content: ""; width: 6px; height: 6px; border-radius: 50%; flex: none;
+            background: currentColor; opacity: .8;
+        }
+
+        /* ── 主持运行模式 ─────────────────────────────────────── */
+        #pane-settings .profile-warning {
+            border-left: 3px solid var(--warn, #B45309);
+            border-radius: 10px;
+        }
+        #pane-settings .profile-choice {
+            padding: 15px 16px;
+            border: 1px solid var(--border-2);
+            border-radius: 12px;
+            background: var(--surface-2);
+            transition: border-color .16s ease, background .16s ease, box-shadow .16s ease;
+        }
+        #pane-settings .profile-choice:hover,
+        #pane-settings .profile-choice:focus-within {
+            border-color: var(--border);
+            box-shadow: 0 16px 30px -28px rgba(0, 0, 0, .8);
+        }
+        html[data-theme="light"] #pane-settings .profile-choice:hover,
+        html[data-theme="light"] #pane-settings .profile-choice:focus-within {
+            box-shadow: 0 16px 30px -26px rgba(24, 24, 27, .28);
+        }
+        #pane-settings .profile-choice-head strong { font-size: 13.5px; }
+        #pane-settings .profile-choice.is-current {
+            border-color: rgba(225, 29, 46, .55) !important;
+            background: linear-gradient(180deg, rgba(225, 29, 46, .09), rgba(225, 29, 46, .02)) !important;
+            box-shadow: inset 3px 0 0 var(--red-fill), inset 0 0 0 1px rgba(225, 29, 46, .16);
+        }
+        html[data-theme="light"] #pane-settings .profile-choice.is-current {
+            border-color: var(--red-soft-border) !important;
+            background: linear-gradient(180deg, #FEF2F2, #FFF9F9) !important;
+            box-shadow: inset 3px 0 0 var(--red-fill), 0 14px 30px -24px rgba(215, 0, 27, .45);
+        }
+        #pane-settings .profile-choice.is-current .settings-badge.is-ok {
+            background: var(--red-soft) !important;
+            color: var(--red-ink) !important;
+            border-color: var(--red-soft-border);
+        }
+        #pane-settings .profile-choice.is-current small,
+        #pane-settings .profile-choice.is-current .profile-choice-tech summary,
+        #pane-settings .profile-choice.is-current .profile-details summary { color: var(--text-2) !important; }
+        #pane-settings .profile-choice .btn { border-radius: 8px; }
+        /* 运行模式加载失败/后台不支持时，让提示占满两列并带警示图标。 */
+        #pane-settings #profileChoices > .settings-hint {
+            grid-column: 1 / -1;
+            display: flex; align-items: center; gap: 10px;
+            margin: 0; padding: 16px 18px;
+            border: 1px dashed var(--border); border-radius: 12px;
+            background: var(--surface-2); font-size: 12.5px;
+        }
+        #pane-settings #profileChoices > .settings-hint::before {
+            content: "!"; display: inline-flex; align-items: center; justify-content: center; flex: none;
+            width: 24px; height: 24px; border-radius: 50%;
+            border: 1px solid var(--warn-border); background: var(--warn-bg);
+            color: var(--warn-ink); font-size: 13px; font-weight: 700;
+        }
+        #pane-settings .profile-choice-tech summary,
+        #pane-settings .profile-details summary {
+            display: inline-flex; align-items: center; gap: 5px;
+            padding: 3px 8px; border-radius: 6px;
+            transition: background .15s ease, color .15s ease;
+        }
+        #pane-settings .profile-choice-tech summary:hover,
+        #pane-settings .profile-details summary:hover {
+            background: var(--hover-bg); color: var(--text-1);
+        }
+        #pane-settings #profileHint {
+            display: flex; align-items: center; gap: 7px;
+            margin-top: 12px; padding: 8px 12px;
+            border: 1px dashed var(--border); border-radius: 9px;
+            background: var(--surface-2);
+        }
+        #pane-settings #profileHint::before {
+            content: ""; width: 6px; height: 6px; border-radius: 50%; flex: none;
+            background: var(--red-fill);
+        }
+        #pane-settings .profile-diff {
+            border: 1px solid var(--border);
+            border-radius: 10px;
+        }
+        #pane-settings .profile-actions { margin-top: 12px; }
+
+        /* ── 全局配置：表 → 规格卡网格（保持 tr 结构） ────────── */
+        html[data-theme] #configTable { display: block; }
+        html[data-theme] #configTable tbody {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 10px;
+            width: 100%;
+            padding: 0;
+            margin: 0;
+        }
+        html[data-theme] #configTable tbody tr {
+            display: flex; flex-direction: column; gap: 4px;
+            padding: 11px 14px;
+            border: 1px solid var(--border-2) !important;
+            border-radius: 11px;
+            background: var(--surface-2) !important;
+            transition: border-color .15s ease, background .15s ease, transform .15s ease;
+        }
+        html[data-theme] #configTable tbody tr:hover {
+            border-color: var(--border) !important;
+            background: var(--hover-bg) !important;
+        }
+        html[data-theme] #configTable tbody th {
+            width: auto !important; padding: 0 !important;
+            border: 0 !important; background: transparent !important;
+            font-size: 11px !important; font-weight: 600 !important;
+            letter-spacing: .015em !important; text-transform: none;
+            color: var(--text-3) !important;
+        }
+        html[data-theme] #configTable tbody td {
+            padding: 0 !important; border: 0 !important; background: transparent !important;
+            font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+            font-size: 13px !important; font-weight: 500 !important;
+            color: var(--text-1) !important; line-height: 1.45;
+            word-break: break-word;
+        }
+        html[data-theme] #configTable tbody td .text-muted { color: var(--text-4) !important; }
+        /* 版本行是最后追加的只读尾注：占满整行，做成表尾分隔线。 */
+        html[data-theme] #configTable tbody tr.config-version-row {
+            grid-column: 1 / -1;
+            flex-direction: row; align-items: baseline; justify-content: space-between; gap: 12px;
+            margin-top: 2px; padding: 10px 2px 0;
+            border: 0 !important;
+            border-top: 1px dashed var(--border) !important;
+            border-radius: 0;
+            background: transparent !important;
+        }
+        html[data-theme] #configTable tbody tr.config-version-row td {
+            font-size: 11.5px !important; color: var(--text-2) !important;
+            text-align: right;
+        }
+        /* 加载失败 / 空配置：整行铺满，避免错误信息缩在一个格子里。 */
+        html[data-theme] #configTable tbody tr.config-span-row {
+            grid-column: 1 / -1;
+            flex-direction: row; align-items: center; gap: 12px;
+        }
+        html[data-theme] #configTable tbody tr.config-span-row td { text-align: left; }
+        #pane-settings .settings-doc-links {
+            margin-top: 16px; padding: 12px 14px;
+            border: 1px dashed var(--border); border-radius: 10px;
+            background: var(--surface-2);
+        }
+        #pane-settings .settings-doc-links .settings-label {
+            margin: 0; font-size: 10px; letter-spacing: .1em; text-transform: uppercase;
+        }
+        #pane-settings .settings-doc-links a { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+
+        /* ── 声纹库 ───────────────────────────────────────────── */
+        #pane-settings .vp-manage-toolbar { margin-bottom: 14px; }
+        #pane-settings .vp-manage-toolbar .btn-primary-custom { border-radius: 9px; }
+        #pane-settings #vpManageHint:empty { display: none; }
+        #pane-settings .vp-manage-empty {
+            position: relative;
+            padding: 74px 18px 26px;
+            border: 1px dashed var(--border); border-radius: 12px;
+            background: var(--surface-2);
+            font-size: 12.5px;
+        }
+        #pane-settings .vp-manage-empty::before {
+            content: ""; position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+            width: 44px; height: 44px; border-radius: 50%;
+            border: 1px solid var(--red-soft-border); background: var(--red-soft);
+        }
+        #pane-settings .vp-manage-empty::after {
+            content: ""; position: absolute; top: 31px; left: 50%; transform: translateX(-50%);
+            width: 22px; height: 22px; background: var(--red-ink);
+            -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z'/%3E%3Cpath d='M19 10v2a7 7 0 0 1-14 0v-2'/%3E%3Cline x1='12' x2='12' y1='19' y2='22'/%3E%3C/svg%3E") center/contain no-repeat;
+            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z'/%3E%3Cpath d='M19 10v2a7 7 0 0 1-14 0v-2'/%3E%3Cline x1='12' x2='12' y1='19' y2='22'/%3E%3C/svg%3E") center/contain no-repeat;
+        }
+        #pane-settings .vp-manage-person { border-radius: 11px; }
+
+        /* ── 维护提示：要点卡片 ───────────────────────────────── */
+        #pane-settings .settings-points {
+            counter-reset: kt-tip;
+            display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px 12px;
+            margin: 0; padding: 0; list-style: none;
+        }
+        #pane-settings .settings-points li {
+            counter-increment: kt-tip;
+            position: relative;
+            padding: 12px 14px 12px 42px;
+            border: 1px solid var(--border-2); border-radius: 11px;
+            background: var(--surface-2);
+            font-size: 12.5px; line-height: 1.65; color: var(--text-2);
+        }
+        #pane-settings .settings-points li::before {
+            content: counter(kt-tip, decimal-leading-zero);
+            position: absolute; left: 13px; top: 12px;
+            font: 700 10px/1.62 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            letter-spacing: .04em; color: var(--red-ink);
+        }
+
+        /* ── 响应式 ───────────────────────────────────────────── */
+        /* 平板宽度（768–991）页头不再挤压成竖排：隐藏副标题、标题不换行。 */
+        @media (min-width: 768px) and (max-width: 991.98px) {
+            html[data-theme] .kt-page-header-inner {
+                flex-wrap: nowrap !important; gap: 10px !important;
+            }
+            html[data-theme] .kt-page-title { flex: none; white-space: nowrap; }
+            html[data-theme] .kt-page-sub { display: none !important; }
+        }
+        @media (max-width: 959.98px) {
+            html[data-theme] #configTable tbody { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @media (max-width: 900px) {
+            #pane-settings .settings-points { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 767.98px) {
+            #pane-settings .settings-hero { padding: 18px 18px 17px; gap: 16px; }
+            #pane-settings .settings-hero h2 { font-size: 19px; }
+            #pane-settings .settings-hero-side { width: 100%; justify-content: space-between; }
+            html[data-theme] #configTable tbody { grid-template-columns: 1fr; }
+            /* 窄屏保持堆叠（与既有审计断言的 display:block 一致）。 */
+            html[data-theme] #configTable tbody tr { display: block; }
+            html[data-theme] #configTable tbody tr.config-version-row { display: flex; }
+            #pane-settings .settings-section-head p { padding-left: 0; }
+            #pane-settings .settings-section-head + .glass-card { margin-top: 0; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            #pane-settings .settings-refresh svg,
+            #pane-settings .profile-choice,
+            html[data-theme] #configTable tbody tr { transition: none; }
+        }
+    </style>
 </head>
 
 <body>
@@ -2446,9 +2947,17 @@
             <span class="kt-page-title">管理工作台</span>
             <span class="kt-page-sub">形象 · 音色 · 运行状态</span>
             <span class="kt-page-links">
-                <a class="kt-page-link" href="/host.html" target="_blank">会议主持</a>
-                <a class="kt-page-link" href="./kickoff.html" target="_blank" rel="noopener">议程彩排</a>
-                <a class="kt-page-link" href="/index.html">返回主页</a>
+                <a class="kt-page-link" href="/host.html" target="_blank" aria-label="会议主持" title="会议主持">
+                    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z M5 10v1a7 7 0 0 0 14 0v-1 M12 18v4 M8 22h8"/></svg>
+                    <span>会议主持</span>
+                </a>
+                <a class="kt-page-link" href="./kickoff.html" target="_blank" rel="noopener" aria-label="议程彩排" title="议程彩排">
+                    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 5h18v14H3z M10 9l5 3-5 3z"/></svg>
+                    <span>议程彩排</span>
+                </a>
+                <a class="kt-page-link" href="/index.html" aria-label="返回主页" title="返回主页">
+                    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M2 11l10-8 10 8 M5 10v11h5v-7h4v7h5V10"/></svg>
+                </a>
             </span>
         </div>
     </header>
@@ -2461,6 +2970,15 @@
         </div>
     </div>
     <div class="toast-container" id="toastContainer"></div>
+
+    <dialog id="actionDialog" aria-labelledby="actionTitle" aria-describedby="actionDetail">
+        <h2 id="actionTitle"></h2>
+        <p id="actionDetail"></p>
+        <form method="dialog">
+            <button class="btn btn-outline-custom" value="cancel" autofocus>取消</button>
+            <button class="btn btn-primary-custom" value="accept" id="actionAccept"></button>
+        </form>
+    </dialog>
 
     <main class="manage-shell">
         <div class="page-head">
@@ -2493,6 +3011,14 @@
                 </strong>
                 <small>运行监控 · 活跃会话</small>
             </button>
+            <button class="kt-tab" id="tab-stage" data-tab="stage" role="tab"
+                    aria-selected="false" aria-controls="pane-stage">
+                <strong>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="m10 9 4.5 2.5L10 14z"/><path d="M8 21h8"/></svg>
+                    舞台待机
+                </strong>
+                <small>轮播图 · 开播封面</small>
+            </button>
             <button class="kt-tab" id="tab-settings" data-tab="settings" role="tab"
                     aria-selected="false" aria-controls="pane-settings">
                 <strong>
@@ -2516,19 +3042,14 @@
              ──────────────────────────────────────────────── -->
         <section class="kt-pane" id="pane-avatars" role="tabpanel" aria-labelledby="tab-avatars">
             <div class="pane-head">
-                <div>
-                    <h2>形象管理</h2>
-                    <p>先准备一段单人正面讲话视频，再新建形象。生成期间可以离开本页，回来后查看进度。</p>
-                </div>
+                <span class="toolbar-meta" id="avatarCount">形象数量待加载</span>
                 <div class="pane-actions">
-                    <button class="btn btn-primary-custom" onclick="openCreate()">
-                        <i class="bi bi-plus-lg"></i> 新建形象
-                    </button>
                     <button class="btn btn-outline-custom" id="avatarGuideButton" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="avatarGuidePanel">
                         <i class="bi bi-camera-video" aria-hidden="true"></i> 拍摄指南
                     </button>
-                    <button class="btn btn-outline-custom" onclick="loadAvatars()" title="刷新列表">
-                        <i class="bi bi-arrow-clockwise"></i>
+                    <button class="btn btn-outline-custom" onclick="loadAvatars()" title="刷新形象列表" aria-label="刷新形象列表"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg#refresh"/></svg></button>
+                    <button class="btn btn-primary-custom" onclick="openCreate()">
+                        <i class="bi bi-plus-lg" aria-hidden="true"></i> 新建形象
                     </button>
                 </div>
             </div>
@@ -2576,10 +3097,7 @@
              ──────────────────────────────────────────────── -->
         <section class="kt-pane" id="pane-tts" role="tabpanel" aria-labelledby="tab-tts" hidden>
             <div class="pane-head">
-                <div>
-                    <h2>TTS 语音</h2>
-                    <p>管理音色、试听与合成。会议默认音色由服务端配置决定。</p>
-                </div>
+                <span class="toolbar-meta">共 <span id="voiceCount">— 个音色</span></span>
                 <div class="pane-actions">
                     <span class="server-status">
                         <span class="status-dot off" id="serverDot"></span>
@@ -2590,11 +3108,6 @@
                         <i class="bi bi-plus-lg"></i> 新建克隆音色
                     </button>
                 </div>
-            </div>
-
-            <div class="tts-policy-banner" role="note" aria-label="内部测试音色使用限制">
-                <i class="bi bi-shield-exclamation"></i>
-                <span>克隆音色仅限内部测试，不可对外商业演示、客户交付或公开发布。</span>
             </div>
 
             <div class="tts-conn-popover glass-card" id="connPopover" hidden>
@@ -2621,7 +3134,6 @@
                             <span class="tts-card-title">
                                 <span class="tts-card-icon"><i class="bi bi-people-fill"></i></span>
                                 <span><strong>音色库</strong><small>试听、选用与管理音色</small></span>
-                                <span class="tts-count-badge" id="voiceCount">0 个音色</span>
                             </span>
                             <div class="tts-voice-toolbar">
                                 <label class="tts-search" for="voiceSearch">
@@ -2631,9 +3143,7 @@
                                 <a class="btn btn-outline-custom btn-sm" href="/voice_ab.html" target="_blank" title="打开音色 A/B 试听页">
                                     <i class="bi bi-soundwave"></i> A/B 试听
                                 </a>
-                                <button class="btn btn-outline-custom btn-sm" onclick="refreshVoices()" title="重新获取音色库">
-                                    <i class="bi bi-arrow-clockwise"></i> 刷新
-                                </button>
+                                <button class="btn btn-outline-custom btn-sm" onclick="refreshVoices()" title="刷新音色库" aria-label="刷新音色库"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg#refresh"/></svg></button>
                             </div>
                         </div>
                         <div class="tts-filters" id="voiceFilters" role="group" aria-label="音色筛选">
@@ -2643,7 +3153,7 @@
                             <button class="tts-filter" data-filter="curated" aria-pressed="false" onclick="setVoiceFilter('curated')" title="精选音色来自真实录音参考，首次合成约 6–12 秒">精选 <span class="n" id="filterCuratedCount">0</span></button>
                             <button class="tts-filter" data-filter="seed" aria-pressed="false" onclick="setVoiceFilter('seed')">种子 <span class="n" id="filterSeedCount">0</span></button>
                             <button class="tts-filter" data-filter="clone" aria-pressed="false" onclick="setVoiceFilter('clone')">我的克隆 <span class="n" id="filterCloneCount">0</span></button>
-                            <span class="tts-filter-summary" id="voiceFilterSummary">等待连接</span>
+                            <span class="tts-filter-summary" id="voiceFilterSummary" hidden>等待连接</span>
                         </div>
                         <div id="voiceCatalogueStale" class="small px-3 py-1" role="status" hidden>音色库未更新，以下为上次成功获取的列表。</div>
                         <div class="card-body tts-voice-body">
@@ -2966,9 +3476,7 @@
                                 <button class="btn btn-primary-custom" onclick="synthesize()" id="btnSynthesize">
                                     <i class="bi bi-play-fill"></i> 合成语音
                                 </button>
-                                <button class="btn btn-outline-custom" onclick="downloadAudio()" id="btnDownload" disabled title="合成成功后可下载音频">
-                                    <i class="bi bi-download"></i> 下载
-                                </button>
+                                <button class="btn btn-outline-custom" onclick="downloadAudio()" id="btnDownload" disabled aria-label="下载合成音频" title="下载合成音频"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg?v=2#download"/></svg></button>
                             </div>
                             <div class="param-hint mt-2" id="synthMeetingHint" hidden>
                                 会议进行中，合成已暂停，避免与会议 TTS 排队；会后再继续。
@@ -3096,14 +3604,9 @@
              ──────────────────────────────────────────────── -->
         <section class="kt-pane" id="pane-admin" role="tabpanel" aria-labelledby="tab-admin" hidden>
             <div class="pane-head">
-                <div>
-                    <h2>运行监控</h2>
-                    <p>服务器负载、服务链路、会议与 WebRTC 指标每 3 秒刷新；全局配置与运行环境在「设置」页只读查看。</p>
-                </div>
+                <span class="toolbar-meta">监控指标每 3 秒刷新</span>
                 <div class="pane-actions">
-                    <button class="btn btn-outline-custom" onclick="refreshData()">
-                        <i class="bi bi-arrow-clockwise"></i> 刷新数据
-                    </button>
+                    <button class="btn btn-outline-custom" onclick="refreshData()" title="刷新数据" aria-label="刷新数据"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg#refresh"/></svg></button>
                 </div>
             </div>
 
@@ -3205,7 +3708,7 @@
             </div>
 
             <div class="row g-4" id="historyRow" style="display:none;">
-                <div class="col-lg-7">
+                <div class="col-lg-6">
                     <div class="glass-card h-100">
                         <div class="card-header justify-content-between">
                             <span class="d-flex align-items-center gap-2"><i class="bi bi-graph-up"></i> 资源与链路趋势</span>
@@ -3216,7 +3719,7 @@
                         </div>
                     </div>
                 </div>
-                <div class="col-lg-5">
+                <div class="col-lg-6">
                     <div class="glass-card h-100">
                         <div class="card-header justify-content-between">
                             <span class="d-flex align-items-center gap-2"><i class="bi bi-list-check"></i> 最近会议 SLI</span>
@@ -3257,18 +3760,254 @@
                 </div>
             </div>
         </section>
+        <style id="kt-admin-polish">
+        /* ── 管理后台看板：对齐、节奏与空态 ─────────────────────
+           只作用于 #pane-admin（页头除外），不改共用卡片变量，
+           避免影响形象 / TTS / 舞台等其它分区。 */
+
+        /* 页头：窄屏不把标题挤成竖排 */
+        .kt-page-header-inner { flex-wrap: wrap; row-gap: 6px; }
+        .kt-page-title, .kt-page-sub { white-space: nowrap; }
+        @media (max-width: 991.98px) {
+            .kt-page-sub { display: none; }
+        }
+        @media (max-width: 767.98px) {
+            .kt-page-header img { height: 26px; }
+            .kt-page-links { gap: 6px; }
+            .kt-page-links .kt-page-link span { display: none; }
+        }
+        @media (max-width: 575.98px) {
+            .kt-page-header img { height: 24px; }
+            /* 图标链接与主题按钮一起换行，仍右对齐；不要再撑满一整行，
+               否则主题按钮会被挤到下一行且贴左。 */
+            .kt-page-links { margin-left: auto; }
+        }
+
+        /* 竖向节奏：标题行 / 告警 / KPI / 卡片统一 18px */
+        #pane-admin > .pane-head { padding-top: 18px; margin-bottom: 18px; align-items: center; }
+        #pane-admin .pane-actions .btn {
+            width: 34px; height: 34px; padding: 0;
+            display: inline-grid; place-items: center;
+        }
+        #pane-admin .monitor-alerts { margin-bottom: 18px; }
+        #pane-admin .monitor-alert { align-items: center; padding: 10px 14px; border-radius: 10px; }
+        #pane-admin .monitor-alert.warn { border-left: 3px solid #F59E0B; }
+        #pane-admin .monitor-alert.error { border-left: 3px solid var(--red-fill); }
+        #pane-admin .monitor-kpis { margin-bottom: 18px; }
+        #pane-admin .row { margin-bottom: 18px; }
+        #pane-admin .row:last-of-type { margin-bottom: 0; }
+        #pane-admin .row > [class*="col-"] > .glass-card { margin-bottom: 0 !important; }
+
+        /* 卡片等高：正文撑满，内容底边对齐 */
+        #pane-admin .glass-card.h-100 { display: flex; flex-direction: column; }
+        #pane-admin .glass-card.h-100 > .card-body { flex: 1 1 auto; min-height: 0; }
+
+        /* KPI 栅格：7 列；768–1199 四列、末项跨两列补满；≤699 两列 */
+        #pane-admin .monitor-kpis { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+        @media (max-width: 1199.98px) {
+            #pane-admin .monitor-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+            #pane-admin #kpiVideo { grid-column: span 2; }
+        }
+        @media (max-width: 699.98px) {
+            #pane-admin .monitor-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        #pane-admin .monitor-kpi .kpi-label { gap: 6px; line-height: 16px; }
+        #pane-admin .monitor-kpi .kpi-label i { width: 14px; text-align: center; font-size: 12px; }
+        #pane-admin .monitor-kpi .kpi-value { margin-top: 4px; line-height: 1.16; }
+        #pane-admin .monitor-kpi .kpi-sub { margin-top: 3px; font-size: 10.5px; }
+
+        /* 链路行：状态点、标题、延迟同一基线；卡片被右侧撑高时，行均分剩余高度 */
+        #pane-admin #linksContainer { display: flex; flex-direction: column; }
+        #pane-admin #linksContainer .link-row { flex: 1 1 auto; align-items: center; gap: 10px; }
+        #pane-admin .link-row .mon-dot,
+        #pane-admin .link-lat { transform: translateY(-8px); }
+        #pane-admin .link-lat { line-height: 19.5px; }
+        #pane-admin .monitor-stamp,
+        #pane-admin .link-lat { font-variant-numeric: tabular-nums; }
+        html[data-theme="light"] #pane-admin .mon-dot.up { box-shadow: 0 0 0 3px rgba(24, 24, 27, .10); }
+        html[data-theme="dark"] #pane-admin .mon-dot.up { box-shadow: 0 0 0 3px rgba(126, 226, 168, .14); }
+        html[data-theme="light"] #pane-admin .mon-dot.degraded { box-shadow: 0 0 0 3px rgba(180, 83, 9, .12); }
+        html[data-theme="dark"] #pane-admin .mon-dot.degraded { box-shadow: 0 0 0 3px rgba(251, 191, 36, .16); }
+        html[data-theme] #pane-admin .mon-dot.down { box-shadow: 0 0 0 3px rgba(215, 0, 27, .16); }
+
+        /* 空态：去掉「卡中卡」，图标收进圆形徽标 */
+        #pane-admin .empty-state {
+            background: transparent !important; border: 0 !important; box-shadow: none !important;
+            -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            padding: 28px 20px !important; border-radius: 0 !important;
+        }
+        #pane-admin .empty-state i {
+            display: grid; place-items: center; width: 52px; height: 52px; margin: 0 0 12px;
+            border-radius: 50%; background: var(--surface-2); border: 1px solid var(--border);
+            color: var(--text-3); font-size: 21px;
+        }
+        html[data-theme] #pane-admin .empty-state i { color: var(--text-3) !important; }
+        #pane-admin .empty-state h5 { margin: 0 0 4px; font-size: 13.5px; }
+        #pane-admin .empty-state p { max-width: 46ch; font-size: 12px; line-height: 1.6; }
+
+        /* 「AI 会议链路」空闲态：占满卡片，指标压到底部 */
+        #pane-admin #meetingContainer { display: flex; flex-direction: column; }
+        #pane-admin #meetingContainer > .empty-state { flex: 1 1 auto; }
+        /* 空闲时固定 4 项，避免 auto-fit 在 992–1199 变成「3+1」落单 */
+        #pane-admin #meetingContainer .metric-grid-4 {
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+        }
+        @media (min-width: 992px) and (max-width: 1199.98px) {
+            #pane-admin #meetingContainer .metric-grid-4 {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+        @media (max-width: 575.98px) {
+            #pane-admin #meetingContainer .metric-grid-4 {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+
+        /* 「服务器负载」：进度条分组之间留白，6 项指标固定 3×2，hostname 脚注贴底 */
+        #pane-admin #serverContainer { display: flex; flex-direction: column; }
+        #pane-admin #serverContainer .monitor-bar { margin: 6px 0 12px; }
+        #pane-admin #serverContainer .metric-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        #pane-admin #serverContainer > .text-muted:last-child { margin-top: auto !important; padding-top: 10px; }
+        @media (max-width: 575.98px) {
+            #pane-admin #serverContainer .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+
+        /* 活跃会话计数：0 时用中性色，避免红点抢注意力 */
+        #pane-admin #sessionCount {
+            background: var(--surface-3) !important;
+            color: var(--text-3) !important;
+            font-variant-numeric: tabular-nums;
+        }
+        #pane-admin #sessionCount.has-sessions {
+            background: var(--red-fill) !important;
+            color: var(--on-red) !important;
+        }
+
+        /* 趋势图：随卡片高度拉伸，右侧 SLI 多高就多高 */
+        #pane-admin #trendContainer { display: flex; flex-direction: column; }
+        #pane-admin #trendContainer > .trend-grid {
+            flex: 1 1 auto; grid-template-rows: repeat(2, minmax(0, 1fr));
+        }
+        #pane-admin #trendContainer .trend-item { display: flex; flex-direction: column; }
+        #pane-admin #trendContainer .trend-svg { flex: 1 1 0; min-height: 44px; }
+        #pane-admin #trendContainer .trend-empty { flex: 1 1 0; }
+
+        /* SLI 表：会议列左对齐，紧凑后不再横向裁切 */
+        #pane-admin .sli-table th,
+        #pane-admin .sli-table td { padding: 5px 4px; }
+        #pane-admin .sli-table th:nth-child(2),
+        #pane-admin .sli-table td:nth-child(2) { text-align: left; }
+        #pane-admin .sli-table tbody tr:hover td,
+        #pane-admin .npu-table tbody tr:hover td { background: var(--surface-2); }
+        #pane-admin .npu-procs { line-height: 1.65; }
+
+        @media (max-width: 1199.98px) {
+            #pane-admin #historyRow > [class*="col-"] { flex: 0 0 100%; max-width: 100%; }
+        }
+        </style>
+        <style>
+        .stage-cover-card { background:var(--kt-surface-solid,#fff); border:1px solid var(--kt-border,var(--zinc-200)); border-radius:14px; padding:clamp(16px,2vw,30px); }
+        .cover-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+        .cover-grid { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(320px,1fr); gap:clamp(18px,2vw,32px); margin:16px 0 0; }
+        .cover-preview { position:relative; aspect-ratio:16/9; overflow:hidden; border-radius:10px; background:#17191d; }
+        .cover-preview img { width:100%; height:100%; object-fit:contain; }
+        .stage-cover-list { list-style:none; padding:0; margin:8px 0 14px; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+        .cover-pick { position:relative; display:block; width:100%; padding:0; border:0; border-radius:6px; background:#18191d; }
+        .cover-pick img { display:block; width:100%; aspect-ratio:16/9; object-fit:contain; border-radius:inherit; }
+        .cover-pick span { position:absolute; bottom:4px; left:5px; background:#141518cf; border-radius:3px; padding:0 4px; color:white; font:500 11px/17px system-ui; }
+        .cover-pick[aria-pressed=true] { outline:2px solid currentColor; outline-offset:2px; }
+        .cover-edit-strip { display:flex; align-items:center; justify-content:flex-end; border-top:1px solid var(--border); padding-top:4px; }
+        #pane-stage #stageCoverSave:disabled { color:var(--text-2); background:transparent; border-color:transparent; box-shadow:none; }
+        .cover-heading, .cover-tools { display:flex; align-items:center; gap:12px; }
+        #coverState, #stageCoverStatus { color:var(--text-2); font-size:14px; }
+        #stageCoverStatus:not(:empty) { margin-top:10px; overflow-wrap:anywhere; }
+        #stageCoverStatus[data-kind="error"] { color:var(--text-1); font-weight:600; }
+        #pane-stage .cover-icon-btn { width:40px; height:40px; padding:0; display:inline-grid; place-items:center; vertical-align:middle; }
+        #pane-stage #stageCoverSave { display:inline-flex; align-items:center; justify-content:center; gap:6px; width:auto; padding:0 12px; }
+        #pane-stage .cover-icon-btn[hidden] { display:none; }
+        #pane-stage .cover-icon-btn:not(#stageCoverSave) { background:transparent; border:1px solid transparent; color:inherit; }
+        #pane-stage .cover-icon-btn:not(:disabled):is(:hover,:focus-visible) { background:var(--kt-surface-2); border-color:currentColor; }
+        .stage-cover-item { min-width:0; }
+        #pane-stage .cover-icon-btn:disabled { opacity:.4; }
+        .cover-pager { display:flex; align-items:center; justify-content:center; }
+        .cover-list-tools { display:flex; align-items:center; gap:4px; }
+        @media(max-width:800px){ .cover-grid { grid-template-columns:1fr; } }
+        </style>
+
+        <!-- ────────────────────────────────────────────────
+             舞台待机轮播图
+             ──────────────────────────────────────────────── -->
+        <section class="kt-pane" id="pane-stage" role="tabpanel" aria-labelledby="tab-stage" hidden>
+            <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+                <title>Game-icons.net — CC BY 3.0</title>
+                <desc>Delapouite: anticlockwise-rotation, cloud-upload, paper-plane, trash-can, previous-button, next-button. Lorc: return-arrow. sbed: cancel. Source: https://game-icons.net/ via Iconify. Adapted to currentColor. License: https://creativecommons.org/licenses/by/3.0/</desc>
+                <symbol id="stage-action-refresh" viewBox="0 0 512 512"><path fill="currentColor" d="M248.91 50a206 206 0 0 1 35.857 3.13c85.207 15.025 152.077 81.895 167.102 167.102c15.023 85.208-24.944 170.917-99.874 214.178c-32.782 18.927-69.254 27.996-105.463 27.553c-46.555-.57-92.675-16.865-129.957-48.15l30.855-36.768a157.85 157.85 0 0 0 180.566 15.797a157.85 157.85 0 0 0 76.603-164.274A157.85 157.85 0 0 0 276.429 100.4a157.84 157.84 0 0 0-139.17 43.862L185 192H57V64l46.34 46.342C141.758 71.962 194.17 50.03 248.91 50"/></symbol>
+                <symbol id="stage-action-close" viewBox="0 0 512 512"><path fill="currentColor" d="M256 16C123.45 16 16 123.45 16 256s107.45 240 240 240s240-107.45 240-240S388.55 16 256 16m0 60c99.41 0 180 80.59 180 180s-80.59 180-180 180S76 355.41 76 256S156.59 76 256 76m-80.625 60c-.97-.005-2.006.112-3.063.313v-.032c-18.297 3.436-45.264 34.743-33.375 46.626l73.157 73.125l-73.156 73.126c-14.63 14.625 29.275 58.534 43.906 43.906L256 299.906l73.156 73.156c14.63 14.628 58.537-29.28 43.906-43.906l-73.156-73.125l73.156-73.124c14.63-14.625-29.275-58.5-43.906-43.875L256 212.157l-73.156-73.125c-2.06-2.046-4.56-3.015-7.47-3.03z"/></symbol>
+                <symbol id="stage-action-image-add" viewBox="0 0 512 512"><path fill="currentColor" d="M200.1 31.2A130.1 132.4 0 0 0 70.03 163.6a130.1 132.4 0 0 0 .55 11.3a80.98 73.47 0 0 0-52.21 68.6A80.98 73.47 0 0 0 99.35 317a80.98 73.47 0 0 0 37.25-8.3a189.3 80.97 0 0 0 70.4 15.6l49-49l49.2 49.2a189.3 80.97 0 0 0 31.3-4.8a91.09 67.8 0 0 0 66 21.1a91.09 67.8 0 0 0 91.1-67.8a91.09 67.8 0 0 0-58-63.1a70.1 81.72 20.61 0 0 2.6-6.2a70.1 81.72 20.61 0 0-36.8-101.2a70.1 81.72 20.61 0 0-76.9 22.8a130.1 132.4 0 0 0-124.4-94.1M256 300.7L181.7 375H233v112h46V375h51.3z"/></symbol>
+                <symbol id="stage-action-publish" viewBox="0 0 512 512"><path fill="currentColor" d="M480 40L32 296l112.148 37.383L448 72L209.404 355.135L320 392zM208 376l-16 96l49.932-83.863z"/></symbol>
+                
+                
+                <symbol id="stage-action-trash" viewBox="0 0 512 512"><path fill="currentColor" d="M199 103v50h-78v30h270v-30h-78v-50zm18 18h78v32h-78zm-79.002 80l30.106 286h175.794l30.104-286zm62.338 13.38l.64 8.98l16 224l.643 8.976l-17.956 1.283l-.64-8.98l-16-224l-.643-8.976zm111.328 0l17.955 1.284l-.643 8.977l-16 224l-.64 8.98l-17.956-1.284l.643-8.977l16-224l.64-8.98zM247 215h18v242h-18z"/></symbol>
+                <symbol id="stage-action-prev" viewBox="0 0 512 512"><path fill="currentColor" d="M427.6 106c15.6.1 27.7 13.8 25.7 29.3c-16 124-16 117.4 0 241.4c2.5 19.8-17.4 35-35.8 27.3l-267-111.1v98.8c0 7.9-8.9 14.2-20 14.3H78.49c-11.1-.1-20-6.4-20-14.3V120.2c.1-7.8 9-14.1 20-14.2h52.01c11 .1 19.9 6.4 20 14.2v98.9l267-111.1c3.2-1.3 6.6-2 10.1-2"/></symbol>
+                <symbol id="stage-action-next" viewBox="0 0 512 512"><path fill="currentColor" d="M84.41 106c-15.63.1-27.67 13.8-25.69 29.3c16 124 16 117.4 0 241.4c-2.54 19.8 17.33 35 35.79 27.3L361.5 292.9v98.8c0 7.9 8.9 14.2 20 14.3h52c11.1-.1 20-6.4 20-14.3V120.2c-.1-7.8-9-14.1-20-14.2h-52c-11 .1-19.9 6.4-20 14.2v98.9L94.51 108c-3.2-1.3-6.63-2-10.1-2"/></symbol>
+                <symbol id="stage-action-undo" viewBox="0 0 512 512"><path fill="currentColor" d="m19.828 18.256l-.002.015c249.642 36.995 371.904 169.983 397.32 278.01c-2.094 5.977-4.496 11.044-7.068 14.968c-17.29 26.383-62.522 40.075-101.654 28.596c5.984-19.75 10.132-39.834 12.07-59.12c-95.46 8.177-212.544 8.42-301.207-22.642c41.727 95.317 99.325 164.465 164.983 230.08c18.296-2.164 35.807-11.35 51.837-25.37c85.218 34.667 188.066-2.555 226.748-60.68c46.922-70.5 74.07-317.52-167.462-383.856H232.81c160.326 54.874 195.73 167.74 191.573 239.03c-37.15-93.627-137.68-191.855-312.38-239.03H19.83z"/></symbol>
+            </svg>
+            <fieldset class="stage-cover-card" id="coverEditor" disabled>
+                <div class="cover-bar">
+                    <div class="cover-heading"><h2 class="h5 mb-0">舞台待机画面</h2><span id="coverState">读取中…</span></div>
+                    <div class="cover-tools">
+                        <button type="button" id="coverChoose" class="cover-icon-btn btn" title="选择封面：可多选，最多 6 张；JPG、PNG 或 WebP，每张不超过 8 MiB" onclick="document.getElementById('stageCoverFile').click()" aria-label="选择封面（可多选）"><svg aria-hidden="true" width="18" height="18"><use href="#stage-action-image-add"/></svg></button>
+                        <button type="button" class="cover-icon-btn btn btn-primary-custom" id="stageCoverSave" onclick="saveStageCovers()" disabled aria-label="发布轮播" title="发布轮播"><svg aria-hidden="true" width="18" height="18"><use href="#stage-action-publish"/></svg><span>发布</span></button>
+                    </div>
+                </div>
+                <input type="file" id="stageCoverFile" multiple accept="image/jpeg,image/png,image/webp" hidden onchange="uploadStageCover(this)">
+                <div id="stageCoverStatus" role="status" aria-live="polite" aria-atomic="true"></div>
+                <div class="cover-grid">
+                    <div>
+                        <div class="cover-preview"><img id="coverPreview" alt="待机封面预览"></div>
+                        <div class="cover-pager mt-2">
+                            <div><button type="button" class="cover-icon-btn btn btn-sm btn-outline-custom" onclick="selectStageCover(coverIndex-1)" aria-label="上一张" title="上一张"><svg aria-hidden="true" width="18" height="18"><use href="#stage-action-prev"/></svg></button>
+                            <span class="small mx-2" id="coverPage"></span>
+                            <button type="button" class="cover-icon-btn btn btn-sm btn-outline-custom" onclick="selectStageCover(coverIndex+1)" aria-label="下一张" title="下一张"><svg aria-hidden="true" width="18" height="18"><use href="#stage-action-next"/></svg></button></div>
+                        </div>
+                    </div>
+                    <div><div class="cover-bar">
+                            <strong>轮播顺序</strong>
+                            <div class="cover-list-tools"><small id="coverCount"></small>
+                                <button type="button" class="cover-icon-btn btn btn-outline-custom" id="coverUndo" onclick="undoCoverRemoval()" hidden aria-label="撤销删除" title="撤销删除"><svg aria-hidden="true" width="18" height="18"><use href="#stage-action-undo"/></svg></button>
+                                <button type="button" class="cover-icon-btn btn btn-outline-custom" id="coverDiscard" onclick="discardStageCovers()" hidden aria-label="放弃更改" title="放弃更改"><svg aria-hidden="true" width="18" height="18"><use href="#stage-action-close"/></svg></button>
+                                <button type="button" class="cover-icon-btn btn btn-outline-custom" id="coverReset" onclick="resetStageCovers()" aria-label="恢复默认" title="恢复默认"><svg aria-hidden="true" width="18" height="18"><use href="#stage-action-refresh"/></svg></button>
+                            </div>
+                        </div>
+                        <ol class="stage-cover-list" id="stageCoverList"></ol>
+                        <div class="cover-edit-strip" role="group" aria-label="编辑所选封面">
+                            <button type="button" class="cover-icon-btn btn" id="coverEarlier" title="前移" aria-label="前移" onclick="stageCoverMove(coverIndex,-1)"><svg aria-hidden="true" width="18" height="18"><use href="#stage-action-prev"/></svg></button>
+                            <button type="button" class="cover-icon-btn btn" id="coverLater" title="后移" aria-label="后移" onclick="stageCoverMove(coverIndex,1)"><svg aria-hidden="true" width="18" height="18"><use href="#stage-action-next"/></svg></button>
+                            <button type="button" class="cover-icon-btn btn" id="coverRemove" title="移除" aria-label="移除" onclick="stageCoverRemove(coverIndex)"><svg aria-hidden="true" width="18" height="18"><use href="#stage-action-trash"/></svg></button>
+                        </div>
+                        <div id="coverAddBuiltins" class="mt-2"></div>
+                    </div>
+                </div>
+            </fieldset>
+
+        </section>
+
         <!-- ────────────────────────────────────────────────
              设置
              ──────────────────────────────────────────────── -->
         <section class="kt-pane" id="pane-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
-            <div class="pane-head">
-                <div>
-                    <h2>设置</h2>
-                    <p>运行环境、声纹库、维护提示集中在这里；除「运行模式」切换和声纹库录入/删除外，本页只读。</p>
+            <div class="settings-hero">
+                <div class="settings-hero-copy">
+                    <span class="settings-eyebrow">运行配置 · SETTINGS</span>
+                    <h2>设置中心</h2>
+                    <p>调整主持运行模式、管理参会人声纹，并查看当前部署的只读配置快照。</p>
                 </div>
-                <div class="pane-actions">
-                    <button type="button" class="btn btn-outline-custom" onclick="fetchSettingsAll()">
-                        <i class="bi bi-arrow-clockwise"></i> 刷新只读信息
+                <div class="settings-hero-side">
+                    <span class="settings-hero-note"><i class="bi bi-shield-check" aria-hidden="true"></i> 切换自动备份 · 失败回滚</span>
+                    <button type="button" class="btn btn-outline-custom settings-refresh" onclick="fetchSettingsAll()" aria-label="刷新只读信息" title="刷新只读信息">
+                        <svg aria-hidden="true" width="15" height="15" style="vertical-align:middle"><use href="/assets/ui-actions.svg?v=2#refresh"/></svg>
+                        <span>刷新</span>
                     </button>
                 </div>
             </div>
@@ -3309,9 +4048,7 @@
                         <div class="settings-kv"><span class="k">当前实际参数</span><span class="v" id="profileCurrentValue">—</span></div>
                     </details>
                     <div class="profile-actions">
-                        <button type="button" class="btn btn-outline-custom btn-sm" onclick="loadProfiles()">
-                            <i class="bi bi-arrow-clockwise"></i> 刷新状态
-                        </button>
+                        <button type="button" class="btn btn-outline-custom btn-sm" onclick="loadProfiles()" title="刷新状态" aria-label="刷新状态"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg#refresh"/></svg></button>
                         <button type="button" class="btn btn-outline-custom btn-sm" id="btnProfileCurrent" onclick="switchProfile('current')" hidden>
                             <i class="bi bi-clock-history"></i> 恢复现场配置
                         </button>
@@ -3361,9 +4098,7 @@
                         <button type="button" class="btn btn-primary-custom" onclick="KunyuVoiceprintEnroll.openForm()">
                             <i class="bi bi-mic-fill"></i> 录入声纹
                         </button>
-                        <button type="button" class="btn btn-outline-custom" onclick="KunyuVoiceprintEnroll.refresh()">
-                            <i class="bi bi-arrow-clockwise"></i> 刷新声纹库
-                        </button>
+                        <button type="button" class="btn btn-outline-custom" onclick="KunyuVoiceprintEnroll.refresh()" title="刷新声纹库" aria-label="刷新声纹库"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg#refresh"/></svg></button>
                         <span class="settings-hint" id="vpManageHint" role="status" aria-live="polite">正在读取声纹库…</span>
                     </div>
                     <div class="vp-manage-list" id="vpManageList" aria-live="polite"></div>
@@ -3443,14 +4178,9 @@
              ──────────────────────────────────────────────── -->
         <section class="kt-pane" id="pane-experiment" role="tabpanel" aria-labelledby="tab-experiment" hidden>
             <div class="pane-head">
-                <div>
-                    <h2>实验区</h2>
-                    <p>外挂采集器等实验性工具放在这里；后续会改用 Rust/C++ 重写，用于提升收音效果。当前版本可下载试用。</p>
-                </div>
+                <span class="toolbar-meta">实验区 · 外挂采集器</span>
                 <div class="pane-actions">
-                    <button type="button" class="btn btn-outline-custom" onclick="fetchCaptureStatus()">
-                        <i class="bi bi-arrow-clockwise"></i> 刷新连接状态
-                    </button>
+                    <button type="button" class="btn btn-outline-custom" onclick="fetchCaptureStatus()" title="刷新连接状态" aria-label="刷新连接状态"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg#refresh"/></svg></button>
                 </div>
             </div>
 
@@ -3495,9 +4225,7 @@
                                 <div class="input-group input-group-sm">
                                     <input type="text" class="form-control" id="capturePageUrl"
                                            value="/host.html?capture=app" readonly>
-                                    <button type="button" class="btn btn-outline-custom" onclick="copyCaptureLink()">
-                                        <i class="bi bi-clipboard"></i> 复制链接
-                                    </button>
+                                    <button type="button" class="btn btn-outline-custom" onclick="copyCaptureLink()" aria-label="复制链接" title="复制链接"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg?v=2#copy"/></svg></button>
                                 </div>
                                 <div class="settings-hint" id="copyCaptureMsg" role="status" aria-live="polite">失败时会选中链接，可手动按 Ctrl+C 复制。</div>
                             </div>
@@ -3512,9 +4240,7 @@
                         <div class="settings-kv"><span class="k">音频帧</span><span class="v" id="captureFramesValue">—</span></div>
                         <div class="settings-kv"><span class="k">当前会话</span><span class="v" id="captureSessionValue">—</span></div>
                         <div class="settings-hint" id="captureStatusHint">正在读取 /api/host/status…</div>
-                        <button type="button" class="btn btn-sm btn-outline-custom mt-2" onclick="fetchCaptureStatus()">
-                            <i class="bi bi-arrow-clockwise"></i> 刷新连接状态
-                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-custom mt-2" onclick="fetchCaptureStatus()" title="刷新连接状态" aria-label="刷新连接状态"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg#refresh"/></svg></button>
                     </div>
                 </div>
             </div>
@@ -3626,7 +4352,7 @@
         <script src="/vendor/bootstrap/bootstrap.bundle.min.js"></script>
     <script src="/vendor/jquery/jquery-3.6.0.min.js"></script>
     <script src="/assets/js/voiceprint.js?v=20261205"></script>
-    <script src="/assets/js/voiceprint-enroll.js?v=20261206"></script>
+    <script src="/assets/js/voiceprint-enroll.js?v=20261210-t2"></script>
 
     <script>
         // 公共工具：三页统一使用同一份 HTML 转义
@@ -3875,6 +4601,7 @@
         }
 
         function renderAvatarsError(error) {
+            document.getElementById('avatarCount').textContent = '形象数量未知';
             const grid = document.getElementById('avatarGrid');
             const msg = escapeHtml((error && error.message) || String(error) || '未知错误');
             grid.innerHTML = `
@@ -3883,9 +4610,7 @@
                         <i class="bi bi-exclamation-triangle"></i>
                         <h5>形象列表加载失败</h5>
                         <p>${msg}。请确认 8010 服务正常后重试。</p>
-                        <button class="btn btn-outline-custom mt-3" onclick="loadAvatars()">
-                            <i class="bi bi-arrow-clockwise"></i> 重新加载
-                        </button>
+                        <button class="btn btn-outline-custom mt-3" onclick="loadAvatars()" title="重新加载" aria-label="重新加载"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg#refresh"/></svg></button>
                     </div>
                 </div>`;
             grid.dataset.loaded = '';
@@ -3906,47 +4631,116 @@
             if (label) label.textContent = status === 'pending' ? '排队中' : '生成进度';
         }
 
+        function avatarDisplayName(id) {
+            const name = avatarMap[id]?.name || id;
+            return id.startsWith('tpl_') ? name.replace(/\s*[（(]\s*T\d+\s*模板\s*[)）]\s*$/i, '') || id : name;
+        }
+
+        // 模板描述里的规格不少：1080p/380帧/15.2s、人脸约 148×203。
+        // 卡片上拆成一行短规格，避免整段文字换行后像日志；识别不了就原样显示描述。
+        function avatarSpecs(description) {
+            if (!description) return '';
+            const face = /人脸约\s*(\d+)\s*[×x]\s*(\d+)/.exec(description);
+            const res = /(\d{3,4}p)\b/i.exec(description);
+            const dims = res ? null : /(\d{3,4})\s*[×x]\s*(\d{3,4})/.exec(description);
+            const frames = /(\d+)\s*帧/.exec(description);
+            const duration = /([\d.]+)\s*s\b/i.exec(description);
+            const parts = [];
+            if (res) parts.push(res[1]);
+            else if (dims) parts.push(`${dims[1]}×${dims[2]}`);
+            if (frames) parts.push(`${frames[1]} 帧`);
+            if (duration) parts.push(`${duration[1]}s`);
+            if (face) parts.push(`人脸 ${face[1]}×${face[2]}`);
+            return parts.length >= 2 ? parts.join(' · ') : '';
+        }
+
         function renderAvatars(avatars) {
             const grid = document.getElementById('avatarGrid');
+            const count = document.getElementById('avatarCount');
             avatarMap = {};
             (avatars || []).forEach(a => { avatarMap[a.avatar_id] = a; });
             if (!avatars || avatars.length === 0) {
+                count.textContent = '共 0 个形象';
                 grid.innerHTML = `
                     <div class="col-12">
                         <div class="empty-state glass-card">
                             <i class="bi bi-inbox"></i>
                             <h5>暂无形象</h5>
-                            <p>点击右上角「新建形象」上传视频开始创建。</p>
+                            <p>准备一段单人正面讲话视频，点击「新建形象」创建第一个形象。</p>
                         </div>
                     </div>`;
                 return;
             }
-            grid.innerHTML = avatars.map(a => {
+            // 只有品牌舞台的版本快照属于这个模板，普通上传形象仍独立展示。
+            const isHistory = a => a.status === 'completed' && /^wave_stage_man_v\d+$/.test(a.avatar_id);
+            const history = avatars.filter(isHistory).sort((a, b) =>
+                b.avatar_id.localeCompare(a.avatar_id, 'en', {numeric: true}));
+            const historyHtml = history.length ? `<details class="avatar-history">
+                <summary>版本历史（${history.length}）</summary>
+                ${history.map(a => {
+                    const id = a.avatar_id;
+                    const version = id.slice('wave_stage_man_'.length);
+                    const hsrc = a.poster || a.thumbnail;
+                    return `<div class="history-row">
+                        ${hsrc ? `<img class="history-thumb" loading="lazy"
+                            src="${escapeHtml(hsrc)}" alt="${version} 预览">` : ''}
+                        <div class="history-main">
+                            <strong>${version}</strong>
+                            <div class="avatar-id">${escapeHtml(a.name || id)}</div>
+                            <div class="avatar-meta">已归档 · 不可直接应用</div>
+                        </div>
+                        <div class="history-actions">
+                            <button class="btn btn-sm btn-outline-secondary" onclick="openEdit('${id}')"
+                                    title="编辑 ${version}" aria-label="编辑 ${version}">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                            <button class="btn btn-sm btn-outline-danger" onclick="removeAvatar('${id}')"
+                                    title="删除 ${version}" aria-label="删除 ${version}">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </div>
+                    </div>`;
+                }).join('')}
+            </details>` : '';
+            const visible = avatars.filter(a => !isHistory(a));
+            count.textContent = `共 ${visible.length} 个形象`;
+            grid.innerHTML = visible.map(a => {
                 const id = escapeHtml(a.avatar_id);
                 const enc = encodeURIComponent(a.avatar_id).replace(/'/g, '%27');
                 const prog = taskProgress[a.avatar_id];
                 const pct = prog ? Math.max(0, Math.min(100, Math.round(prog.progress || 0))) : 0;
                 const showProgress = a.status === 'pending' || a.status === 'running';
+                const posterSrc = a.poster || a.thumbnail;
+                const displayName = avatarDisplayName(a.avatar_id);
+                const tplMatch = /T(\d+)/i.exec(a.name || '');
+                const tplTag = tplMatch ? `T${tplMatch[1]} 模板`
+                    : (a.avatar_id === 'wave_stage_man' ? '品牌舞台' : '自定义形象');
+                const specs = avatarSpecs(a.description);
                 return `
                 <div class="col-md-4 col-lg-3">
-                    <div class="glass-card avatar-card">
+                    <div class="glass-card avatar-card${a.in_use ? ' is-current' : ''}">
                         <div class="thumb-wrap">
-                            ${a.thumbnail
-                                ? `<img class="avatar-thumb" alt="${id}" src="${a.thumbnail}"
+                            ${posterSrc
+                                ? `<img class="avatar-thumb" alt="${escapeHtml(displayName)}" src="${escapeHtml(posterSrc)}"
+                                        loading="lazy" decoding="async"
                                         onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
                                    <div class="thumb-placeholder" style="display:none;"><i class="bi bi-person-bounding-box"></i></div>`
                                 : `<div class="thumb-placeholder"><i class="bi bi-person-bounding-box"></i></div>`}
+                            ${a.in_use ? '<span class="avatar-live"><i></i>使用中</span>' : ''}
+                            ${a.status !== 'completed'
+                                ? `<span class="avatar-state">${statusBadge(a.status)}</span>`
+                                : ''}
                         </div>
                         <div class="avatar-body">
-                            <div class="d-flex justify-content-between align-items-start">
-                                <div class="avatar-name">${escapeHtml(a.name) || id}</div>
-                                ${statusBadge(a.status)}
+                            <div class="avatar-name" title="${escapeHtml(displayName)}">${escapeHtml(displayName)}</div>
+                            <div class="avatar-id" title="${id}">${id}</div>
+                            ${specs
+                                ? `<div class="avatar-specs" title="${escapeHtml(a.description)}">${escapeHtml(specs)}</div>`
+                                : (a.description ? `<p class="avatar-desc" title="${escapeHtml(a.description)}">${escapeHtml(a.description)}</p>` : '')}
+                            <div class="avatar-tags">
+                                <span class="avatar-tag">${escapeHtml(tplTag)}</span>
+                                ${a.model_type ? `<span class="avatar-tag">${escapeHtml(a.model_type)}</span>` : ''}
                             </div>
-                            <div class="avatar-meta mt-1">
-                                <div><i class="bi bi-hash"></i> ${id}</div>
-                                <div><i class="bi bi-cpu"></i> ${escapeHtml(a.model_type) || '未指定'}</div>
-                            </div>
-                            ${a.description ? `<div class="avatar-meta mt-2">${escapeHtml(a.description)}</div>` : ''}
                             ${showProgress ? `
                             <div class="mt-2">
                                 <div class="d-flex justify-content-between small text-muted mb-1">
@@ -3969,25 +4763,30 @@
                                             : `<button class="btn btn-sm btn-primary-custom" onclick="applyTemplate('${enc}')">
                                                    <i class="bi bi-play-fill"></i> 应用此模板
                                                </button>`)
-                                        : `<button class="btn btn-sm btn-outline-secondary" disabled
-                                                   title="历史版本，不参与模板切换；需要时到模板库回滚">
-                                               <i class="bi bi-clock-history"></i> 历史版本
-                                           </button>`)
+                                        : '<span class="avatar-note">非切换模板</span>')
                                     : `<button class="btn btn-sm btn-primary-custom" disabled
                                                title="生成完成后才能使用">
                                            <i class="bi bi-play-fill"></i> 使用
                                        </button>`}
-                                <button class="btn btn-sm btn-outline-secondary" onclick="openEdit('${enc}')">
-                                    <i class="bi bi-pencil"></i> 编辑
+                                <button class="btn btn-sm btn-outline-secondary" onclick="openEdit('${enc}')"
+                                        title="编辑形象信息" aria-label="编辑 ${id}">
+                                    <i class="bi bi-pencil"></i>
                                 </button>
-                                <button class="btn btn-sm btn-outline-danger" onclick="removeAvatar('${enc}')">
+                                <button class="btn btn-sm btn-outline-danger" onclick="removeAvatar('${enc}')"
+                                        title="删除形象" aria-label="删除 ${id}">
                                     <i class="bi bi-trash"></i>
                                 </button>
                             </div>
                         </div>
                     </div>
                 </div>`;
-            }).join('');
+            }).join('') + `<div class="col-md-4 col-lg-3">
+                <button class="avatar-add-card" type="button" onclick="openCreate()" aria-label="上传新形象">
+                    <span class="add-badge"><i class="bi bi-plus-lg" aria-hidden="true"></i></span>
+                    <strong>上传新形象</strong>
+                    <small>用一段正面讲话视频生成</small>
+                </button>
+            </div>` + (history.length ? `<div class="col-12">${historyHtml}</div>` : '');
         }
 
         // ─── 创建（上传视频 + 生成任务 + 元数据）──────────────────
@@ -4071,6 +4870,7 @@
                 setCreateProgress('已提交，正在生成...', 100);
 
                 createModal.hide();
+                showToast('已提交生成。可以离开本页，回来后查看进度。', 'success');
                 form.reset();
                 await loadAvatars();
                 if (taskId) pollTask(taskId, avatar_id);
@@ -4189,22 +4989,36 @@
         }
 
         // ─── 删除 / 使用 ─────────────────────────────────────────
+        function confirmAction(title, detail, action) {
+            const dialog = document.getElementById('actionDialog');
+            if (dialog.open) return Promise.resolve(false);
+            (document.querySelector('.modal.show') || document.body).appendChild(dialog);
+            document.getElementById('actionTitle').textContent = title;
+            document.getElementById('actionDetail').textContent = detail;
+            document.getElementById('actionAccept').textContent = action;
+            dialog.returnValue = '';
+            return new Promise(resolve => {
+                dialog.addEventListener('close', () => resolve(dialog.returnValue === 'accept'), { once: true });
+                dialog.showModal();
+            });
+        }
+
         async function removeAvatar(encodedId) {
             const avatarId = decodeURIComponent(encodedId);
-            if (!confirm(`确定删除形象「${avatarId}」吗？该形象的数据目录也会被删除。`)) return;
+            if (!await confirmAction('删除形象', `「${avatarDisplayName(avatarId)}」及其数据目录将被删除，此操作不可撤销。`, '删除形象')) return;
             try {
                 const res = await fetch(`/api/avatar/${encodedId}`, { method: 'DELETE' });
                 const result = await res.json();
-                if (result.code !== 0) return alert('删除失败: ' + result.msg);
+                if (result.code !== 0) return showToast('删除失败：' + escapeHtml(result.msg), 'error');
                 loadAvatars();
             } catch (e) {
-                alert('网络错误: ' + e.message);
+                showToast('网络错误：' + escapeHtml(e.message), 'error');
             }
         }
 
         async function applyTemplate(encodedId) {
             const avatar = decodeURIComponent(encodedId);
-            if (!confirm(`应用模板「${avatar}」？\n\n切换约 0.5–2 秒；会议进行中不可切换。`)) return;
+            if (!await confirmAction('应用形象模板', `切换为「${avatarDisplayName(avatar)}」，预计需要 0.5–2 秒。会议期间不能切换。`, '应用模板')) return;
             try {
                 const res = await fetch('/api/avatar/activate', {
                     method: 'POST',
@@ -4447,7 +5261,7 @@
                         hint.hidden = true;
                     } else {
                         const item = currentVoiceItems.find(voice => voice.name.toLowerCase() === def.toLowerCase());
-                        hint.innerHTML = `会议默认音色：<strong>${escapeHtml(item ? item.label : def)}</strong> <code>${escapeHtml(def)}</code>`
+                        hint.innerHTML = `会议默认音色（由服务端配置）：<strong>${escapeHtml(item ? item.label : def)}</strong> <code>${escapeHtml(def)}</code>`
                             + (item ? '' : '（不在当前音色库中：请检查 config.yaml 的 REF_FILE 或切换服务器）');
                         hint.hidden = false;
                     }
@@ -4786,6 +5600,7 @@
                 });
                 if (summary) {
                     const total = currentVoiceItems.length;
+                    summary.hidden = voiceFilter === 'all' && !voiceSearchTerm;
                     summary.textContent = total
                         ? (visible ? `显示 ${visible} / ${total}` : '没有匹配的音色')
                         : '0 个音色';
@@ -4868,7 +5683,7 @@
 
             function voiceRowHtml(item) {
                 const detail = voiceDetailText(item);
-                const subText = [voiceKindText(item), detail || (item.kind === 'clone' ? '内部测试参考' : '')]
+                const subText = [voiceKindText(item), detail]
                     .filter(Boolean).join(' · ');
                 const sub = subText
                     ? `<div class="voice-desc">${escapeHtml(subText)}</div>`
@@ -5036,7 +5851,6 @@
                         </div>
                     </div>
                     ${item.refText ? `<div class="sv-ref">参考：${escapeHtml(item.refText)}</div>` : ''}
-                    ${item.kind === 'clone' ? `<div class="sv-policy"><i class="bi bi-shield-exclamation"></i>仅限内部测试，不可对外商业使用</div>` : ''}
                     <div class="sv-actions">
                         <button type="button" class="tts-act" data-preview-btn onclick="previewVoice('${voiceArg(item.name)}', this)" title="试听此音色">
                             <span>试听</span>
@@ -5084,14 +5898,14 @@
                 const isDefault = !!currentDefaultVoice
                     && item && item.name.toLowerCase() === currentDefaultVoice.toLowerCase();
                 if (item && item.kind === 'clone') {
-                    if (!confirm(`「${item.label}」是克隆音色，仅限内部测试使用，不可用于对外商业演示或客户交付。确定设为本场会议的主持音色？`)) return;
+                    if (!await confirmAction('使用克隆音色', `「${item.label}」仅限内部测试，不可用于对外商业演示或客户交付。`, '设为主持音色')) return;
                 }
                 if (item && item.kind === 'curated' && !isDefault) {
                     const fallback = currentVoiceItems.find(
                         voice => voice.name.toLowerCase() === currentDefaultVoice.toLowerCase()
                     );
                     const defaultLabel = fallback ? fallback.label : (currentDefaultVoice || '服务端默认音色');
-                    if (!confirm(`「${item.label}」来自真实录音参考，合成延迟可能高于当前默认「${defaultLabel}」。确定设为本场会议的主持音色？`)) return;
+                    if (!await confirmAction('更换主持音色', `「${item.label}」来自真实录音，合成延迟可能高于当前默认「${defaultLabel}」。`, '设为主持音色')) return;
                 }
                 // 统一写编导台「节目设置」（/api/programme）：舞台页/主持页都不再
                 // 自己存音色，服务端建会话时读取；保存后下一次打开/重连画面生效。
@@ -5243,7 +6057,7 @@
                     showToast('<i class="bi bi-info-circle me-1"></i>精选 / 种子 / 预设音色不可删除', 'info');
                     return;
                 }
-                if (!confirm(`确定要删除音色 "${name}" 吗？此操作不可撤销。`)) return;
+                if (!await confirmAction('删除克隆音色', `「${target.label || name}」将从音色库移除，此操作不可撤销。`, '删除音色')) return;
 
                 const baseUrl = getBaseUrl();
                 showSpinner('正在删除音色...');
@@ -7350,7 +8164,7 @@
                         showToast(`<i class="bi bi-exclamation-triangle me-1"></i>「${escapeHtml(existing.label)}」是精选 / 种子 / 预设音色，不能用同名覆盖；请换一个名称`, 'error');
                         return;
                     }
-                    if (!confirm(`同名克隆音色「${existing.label}」已存在。继续创建会替换它的音频、参考文本和描述，是否继续？`)) return;
+                    if (!await confirmAction('替换同名音色', `将覆盖「${existing.label}」的音频、参考文本和描述。`, '替换音色')) return;
                 }
 
                 if (!consentInput.value.trim()) consentInput.value = generateConsentId();
@@ -7928,7 +8742,9 @@
                 if (result.code !== 0) throw new Error(result.msg || '活跃会话不可用');
                 const sessions = (result.data && result.data.sessions) || [];
                 renderSessions(sessions);
-                $('#sessionCount').text(sessions.length);
+                $('#sessionCount')
+                    .text(sessions.length)
+                    .toggleClass('has-sessions', sessions.length > 0);
             } catch (err) {
                 console.error('Network error fetching sessions', err);
                 renderSessionsError(err);
@@ -7940,7 +8756,7 @@
             const msg = escapeHtml((error && error.message) || String(error) || '未知错误');
             tableBody.empty();
             tableBody.append(`
-                <tr>
+                <tr class="config-span-row">
                     <th>全局配置</th>
                     <td class="text-danger">加载失败：${msg}
                         <button class="btn btn-sm btn-outline-custom ms-2" onclick="fetchConfig()">重试</button>
@@ -7962,7 +8778,7 @@
                     <button class="btn btn-outline-custom mt-2" onclick="fetchSessions()">重试</button>
                 </div>
             `);
-            $('#sessionCount').text('—');
+            $('#sessionCount').text('—').removeClass('has-sessions');
         }
 
         function renderConfig(config) {
@@ -7988,7 +8804,7 @@
 
             if (rows === 0) {
                 tableBody.append(`
-                    <tr>
+                    <tr class="config-span-row">
                         <th>全局配置</th>
                         <td class="text-muted">暂无可用配置项</td>
                     </tr>
@@ -8004,7 +8820,7 @@
         let settingsCaptureInFlight = false;
 
         function versionRowHtml() {
-            return `<tr><th>版本 / 构建</th><td><span id="settingsVersionVal">${escapeHtml(settingsVersionText || '—')}</span></td></tr>`;
+            return `<tr class="config-version-row"><th>版本 / 构建</th><td><span id="settingsVersionVal">${escapeHtml(settingsVersionText || '—')}</span></td></tr>`;
         }
 
         function currentCapturePageUrl() {
@@ -8353,7 +9169,7 @@
             }
         }
 
-        function switchProfile(name) {
+        async function switchProfile(name) {
             if (profileSwitching) return;
             if (!profileData || !profileData.token) {
                 loadProfiles();
@@ -8370,9 +9186,9 @@
                 || !!(guardApi && guardApi.available
                     && (guardApi.switching_allowed === false || guardApi.busy === true));
             if (guardUnknown || guardBusy) {
-                alert(guardUnknown
+                showToast(guardUnknown
                     ? '无法确认会议状态，已禁用切换。请检查服务状态后再试。'
-                    : '会议进行中，已禁用切换。请等会议结束后再试。');
+                    : '会议进行中，已禁用切换。请等会议结束后再试。', 'error');
                 loadProfiles();
                 return;
             }
@@ -8380,7 +9196,7 @@
             const extra = name === 'c2w'
                 ? '\n\n低延迟版仍在实验阶段，个别语句可能出现口型略滞后；重要会议建议使用稳定版。'
                 : '';
-            if (!confirm(`确认切换到「${label}」？\n\n切换会重启服务，正在进行的会议会中断。${extra}`)) return;
+            if (!await confirmAction('切换运行模式', `切换到「${label}」会重启服务，正在进行的会议会中断。${extra}`, '切换并重启')) return;
             profileSwitching = true;
             $('#profileHint').text(`正在启动切换任务：${label}…`);
             fetch('/api/admin/profiles/switch', {
@@ -8750,7 +9566,11 @@
             const valueEl = el.querySelector('.kpi-value');
             const subEl = el.querySelector('.kpi-sub');
             if (valueEl) valueEl.textContent = value;
-            if (subEl) subEl.textContent = sub;
+            if (subEl) {
+                subEl.textContent = sub;
+                // 窄卡片里副标题可能被省略号截断，悬停仍可看全。
+                subEl.title = sub;
+            }
         }
 
         function metricItem(label, value, tone, title) {
@@ -8803,7 +9623,7 @@
                 $('#' + id).text('—');
             });
             // 失败时清掉骨架屏，避免被误认为仍在加载
-            const errEmpty = `<div class="empty-state"><i class="bi bi-exclamation-octagon"></i><h5>监控数据加载失败</h5><p>点击右上角「刷新数据」重试</p></div>`;
+            const errEmpty = `<div class="empty-state"><i class="bi bi-exclamation-octagon"></i><h5>监控数据加载失败</h5><p>点击右上角的刷新按钮重试</p></div>`;
             ['linksContainer', 'serverContainer', 'npuContainer', 'meetingContainer'].forEach(id => {
                 $('#' + id).html(errEmpty);
             });
@@ -8862,7 +9682,8 @@
 
             const cpu = server.cpu || {};
             setKpi('kpiCpu', fmtPct(cpu.percent),
-                    cpu.count ? `${cpu.count} 核 · 负载 ${(server.load || []).map(x => Number(x).toFixed(1)).join(' / ') || '—'}` : '—',
+                    // 卡片标签已写明「CPU 负载」，副标题只留核数与 1/5/15 负载，避免被省略号截断。
+                    cpu.count ? `${cpu.count} 核 · ${(server.load || []).map(x => Number(x).toFixed(1)).join(' / ') || '—'}` : '—',
                     pctTone(cpu.percent, 70, 90));
 
             const mem = server.memory || {};
@@ -8973,7 +9794,7 @@
                 const tts = meeting.tts || {};
                 const audio = meeting.audio || {};
                 const kb = meeting.kb || {};
-                container.append(`<div class="metric-grid mt-2">
+                container.append(`<div class="metric-grid metric-grid-4 mt-2">
                     ${metricItem('采集模式', audio.capture === 'browser' ? '浏览器采集' : ((audio.capture || '—') + ' / ' + (audio.mode || '未启动')) )}
                     ${metricItem('TTS 引擎', (tts.backend || '—') + (tts.error ? ' · 上次异常' : ''), tts.error ? 'warn' : '')}
                     ${metricItem('知识库', kb.ready ? '已就绪' : (kb.error ? '不可用' : '未加载'), kb.ready ? 'good' : (kb.error ? 'warn' : ''))}
@@ -9219,7 +10040,7 @@
                     : '—';
                 return `<tr>
                     <td title="${escapeHtml(item.run_id || '')}">${when}</td>
-                    <td title="${escapeHtml(item.meeting_id || '')}">${escapeHtml((item.meeting_id || '—').slice(0, 14))}</td>
+                    <td title="${escapeHtml(item.meeting_id || '')}">${escapeHtml((item.meeting_id || '—').slice(0, 14).replace(/-+$/, ''))}</td>
                     <td>${fmtDuration(item.duration_sec)}</td>
                     <td>${fmtMs(item.opening_first_audio_ms)}</td>
                     <td class="${sliTone(item.turn_p50_ms)}">${fmtMs(item.turn_p50_ms)}</td>
@@ -9309,11 +10130,228 @@
 
     <script>
         // ────────────────────────────────────────────────
+        // 舞台待机轮播图：草稿式编辑，保存后观众端才切换
+        // ────────────────────────────────────────────────
+        let stageCoverDraft = [];
+        let coverPublished = [];
+        let coverIndex = 0;
+        let coverRemoval = null;
+        let coverDefaults = [];
+        const coverEl = id => document.getElementById(id);
+        const coverIds = slides => slides.map(slide => slide.id);
+        const sameCovers = (a, b) => JSON.stringify(coverIds(a)) === JSON.stringify(coverIds(b));
+        function acceptCoverConfig(data) {
+            coverDefaults = data.builtins;
+            coverPublished = data.slides.length ? data.slides : coverDefaults;
+        }
+        function selectStageCover(index) {
+            const n = stageCoverDraft.length;
+            coverIndex = (index + n) % n;
+            coverEl('coverEarlier').disabled = coverIndex === 0;
+            coverEl('coverLater').disabled = coverIndex === n - 1;
+            coverEl('coverRemove').disabled = n === 1;
+            coverEl('coverPreview').src = stageCoverUrl(stageCoverDraft[coverIndex].url);
+            coverEl('coverPage').textContent = `${coverIndex + 1} / ${n}`;
+            coverEl('stageCoverList').querySelectorAll('.cover-pick').forEach((btn, i) => btn.setAttribute('aria-pressed', i === coverIndex));
+        }
+
+        function stageCoverToken() {
+            try { return localStorage.getItem('kunyu_control_token_v1') || ''; } catch (e) { return ''; }
+        }
+        function stageCoverHeaders(json) {
+            const token = stageCoverToken();
+            const headers = json ? { 'Content-Type': 'application/json' } : {};
+            if (token) headers['X-Control-Token'] = token;
+            return headers;
+        }
+        function stageCoverSay(text, kind) {
+            const el = document.getElementById('stageCoverStatus');
+            if (!el) return;
+            el.textContent = text || '';
+            el.dataset.kind = kind || 'info';
+        }
+        function renderStageCoverList() {
+            const list = document.getElementById('stageCoverList');
+            if (!list) return;
+            list.textContent = '';
+            const slides = stageCoverDraft;
+            const dirty = !sameCovers(slides, coverPublished);
+            const isDefault = sameCovers(slides, coverDefaults);
+            coverEl('coverState').textContent = dirty ? '待发布' : '已生效';
+            coverEl('coverCount').textContent = slides.length + ' / 6';
+            coverEl('coverReset').disabled = isDefault;
+            coverEl('coverDiscard').hidden = !dirty;
+            coverEl('coverUndo').hidden = !coverRemoval;
+            const addBuiltins = coverEl('coverAddBuiltins');
+            addBuiltins.replaceChildren();
+            coverDefaults.forEach((slide, i) => {
+                if (slides.some(item => item.id === slide.id)) return;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'btn btn-sm btn-outline-custom me-1';
+                btn.textContent = '＋ 内置封面 ' + (i + 1);
+                btn.disabled = slides.length >= 6;
+                btn.onclick = () => {
+                    coverRemoval = null;
+                    coverIndex = slides.length;
+                    slides.push(slide);
+                    renderStageCoverList();
+                };
+                addBuiltins.append(btn);
+            });
+            coverEl('stageCoverSave').disabled = !dirty;
+            slides.forEach((slide, i) => {
+                const item = document.createElement('li');
+                item.className = 'stage-cover-item';
+                const pick = document.createElement('button');
+                pick.type = 'button';
+                pick.className = 'cover-pick';
+                const img = document.createElement('img');
+                img.src = stageCoverUrl(slide.url);
+                img.alt = '';
+                const builtin = coverDefaults.findIndex(entry => entry.id === slide.id);
+                const number = document.createElement('span');
+                number.textContent = String(i + 1).padStart(2, '0');
+                pick.title = builtin < 0 ? '上传封面 ' + (i + 1) : '内置封面 ' + (builtin + 1);
+                pick.setAttribute('aria-label', '预览第' + (i + 1) + '张：' + pick.title);
+                pick.append(img, number);
+                pick.onclick = () => selectStageCover(i);
+                item.append(pick);
+                list.append(item);
+            });
+            selectStageCover(Math.min(coverIndex, slides.length - 1));
+            stageCoverSay('');
+        }
+        async function loadStageCovers() {
+            try {
+                const res = await fetch('/api/stage/covers', {cache:'no-store'});
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const payload = await res.json();
+                if (payload.code !== 0 || !Array.isArray(payload.data?.slides)) throw new Error('无效的轮播配置');
+                if (!payload.data.builtins?.length) throw new Error('当前服务尚不支持混排，请先更新服务');
+                acceptCoverConfig(payload.data);
+                discardStageCovers();
+                coverEl('coverEditor').disabled = false;
+            } catch (e) {
+                coverEl('coverState').textContent = '读取失败';
+                stageCoverSay('无法读取当前轮播，请刷新重试：' + e.message, 'error');
+            }
+        }
+        async function uploadStageCover(input) {
+            const files = Array.from(input.files);
+            input.value = '';
+            if (!files.length) return;
+            const remaining = 6 - stageCoverDraft.length;
+            if (files.length > 6) {
+                stageCoverSay(`已选 ${files.length} 张，每组最多 6 张。本次未上传。`, 'error');
+                return;
+            }
+            const oversized = files.find(file => file.size > 8 * 1024 * 1024);
+            if (oversized) {
+                stageCoverSay(`「${oversized.name}」超过 8 MiB，本次未上传。`, 'error');
+                return;
+            }
+            const replace = files.length > remaining;
+            if (replace && !await confirmAction('用所选图片替换整组轮播？',
+                `当前 ${stageCoverDraft.length} 张，加上所选图片会超过 6 张。可用所选 ${files.length} 张建立新草稿；不会删除旧文件，发布前观众画面不变。`, '替换草稿')) {
+                stageCoverSay('已取消选图。');
+                return;
+            }
+            const uploaded = [];
+            coverEl('coverEditor').disabled = true;
+            const failures = [];
+            try {
+                for (const [i, file] of files.entries()) {
+                    stageCoverSay(`正在上传 ${i + 1}/${files.length}：${file.name}`);
+                    try {
+                        const form = new FormData();
+                        form.append('file', file);
+                        const res = await fetch('/api/stage/covers/upload', {method: 'POST', headers: stageCoverHeaders(false), body: form});
+                        const payload = await res.json().catch(() => ({}));
+                        if (!res.ok || payload.code !== 0) throw new Error(payload.msg || ('HTTP ' + res.status));
+                        uploaded.push(payload.data.slide);
+                    } catch (e) {
+                        failures.push(`${file.name}（${e.message || e}）`);
+                    }
+                }
+                if (replace && failures.length) {
+                    stageCoverSay('未替换草稿，原轮播保留。上传失败：' + failures.join('、'), 'error');
+                    return;
+                }
+                if (uploaded.length) {
+                    coverRemoval = null;
+                    coverIndex = replace ? 0 : stageCoverDraft.length;
+                    stageCoverDraft = replace ? uploaded : stageCoverDraft.concat(uploaded);
+                }
+                renderStageCoverList();
+                const summary = `已加入草稿 ${files.length - failures.length}/${files.length} 张。`;
+                stageCoverSay(summary + (failures.length ? '上传失败：' + failures.join('、') : ''), failures.length ? 'error' : '');
+            } finally {
+                coverEl('coverEditor').disabled = false;
+            }
+        }
+        function stageCoverMove(index, delta) {
+            const next = index + delta;
+            if (next < 0 || next >= stageCoverDraft.length) return;
+            const [item] = stageCoverDraft.splice(index, 1);
+            stageCoverDraft.splice(next, 0, item);
+            coverRemoval = null;
+            coverIndex = next;
+            renderStageCoverList();
+        }
+        function stageCoverRemove(index) {
+            coverRemoval = {slides: stageCoverDraft.slice(), index};
+            stageCoverDraft.splice(index, 1);
+            renderStageCoverList();
+        }
+        function undoCoverRemoval() {
+            if (!coverRemoval) return;
+            stageCoverDraft = coverRemoval.slides;
+            coverIndex = coverRemoval.index;
+            coverRemoval = null;
+            renderStageCoverList();
+        }
+        function resetStageCovers() {
+            coverRemoval = null;
+            stageCoverDraft = coverDefaults.slice();
+            coverIndex = 0;
+            renderStageCoverList();
+        }
+        function discardStageCovers() {
+            coverRemoval = null;
+            stageCoverDraft = coverPublished.slice();
+            coverIndex = 0;
+            renderStageCoverList();
+        }
+        async function saveStageCovers() {
+            coverEl('coverEditor').disabled = true;
+            stageCoverSay('正在发布…');
+            try {
+                const res = await fetch('/api/stage/covers', {
+                    method: 'POST', headers: stageCoverHeaders(true),
+                    body: JSON.stringify({slides: sameCovers(stageCoverDraft, coverDefaults) ? [] : coverIds(stageCoverDraft)}),
+                });
+                const payload = await res.json();
+                if (!res.ok || payload.code !== 0) throw new Error(payload.msg || ('HTTP ' + res.status));
+                coverRemoval = null;
+                acceptCoverConfig(payload.data);
+                stageCoverDraft = coverPublished.slice();
+                renderStageCoverList();
+            } catch (e) {
+                stageCoverSay('发布失败：' + e.message, 'error');
+            } finally {
+                coverEl('coverEditor').disabled = false;
+            }
+        }
+    </script>
+
+    <script>
+        // ────────────────────────────────────────────────
         // Tab 框架：切换、首次初始化、hash 深链
         // ────────────────────────────────────────────────
         (function () {
-            const TABS = ['avatars', 'tts', 'admin', 'settings', 'experiment'];
-            const inited = { avatars: false, tts: false, admin: false, settings: false, experiment: false };
+            const TABS = ['avatars', 'tts', 'admin', 'stage', 'settings', 'experiment'];
+            const inited = { avatars: false, tts: false, admin: false, stage: false, settings: false, experiment: false };
             let adminTimer = null;
             let metricsTimer = null;
             let historyTimer = null;
@@ -9351,6 +10389,10 @@
                 } else if (ttsMeetingTimer) {
                     clearInterval(ttsMeetingTimer);
                     ttsMeetingTimer = null;
+                }
+                if (name === 'stage' && !inited.stage) {
+                    inited.stage = true;
+                    loadStageCovers();
                 }
                 if (name === 'settings') {
                     if (!inited.settings) {

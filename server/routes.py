@@ -391,6 +391,14 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[EVENT] failed to register recap routes: %s", e)
 
+    # 舞台待机轮播图：观众只读，管理侧上传/排序/恢复默认
+    try:
+        from server.stage_cover_routes import setup_stage_cover_routes
+        setup_stage_cover_routes(app)
+        logger.info("[STAGE] standby carousel enabled at /api/stage/covers")
+    except Exception as e:
+        logger.warning("[STAGE] failed to register standby carousel routes: %s", e)
+
     # 远程编导台：舞台注册、状态聚合、播控中继与缩略图
     try:
         from server.control_routes import setup_control_routes

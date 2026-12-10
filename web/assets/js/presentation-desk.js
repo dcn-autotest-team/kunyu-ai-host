@@ -1,0 +1,119 @@
+/* A document selection is private. Only the host's explicit stage() can publish it. */
+(() => {
+  const storageKey='kunyu.presentation-library.v1', positions=new Map();
+  let decks=[], selected='', cueId='', speaker='', busy=false, report='', view=null;
+  const el=(tag,text='')=>{const n=document.createElement(tag);n.textContent=text;return n};
+  const btn=(label,fn)=>{const b=el('button',label);b.type='button';b.onclick=fn;return b};
+  const url=(id,page)=>'/api/show/decks/'+id+'/'+page+'.jpg';
+  const valid=d=>d && /^[0-9a-f]{32}$/.test(d.id) && Number.isInteger(d.pages) && d.pages>=1 && d.pages<=50;
+  try{decks=JSON.parse(sessionStorage.getItem(storageKey)||'[]').filter(valid)}catch{}
+  function getCues(){
+    try{return JSON.parse(sessionStorage.getItem('kunyu.console.agenda')||'{}').cues||[]}catch{return []}
+  }
+  function active(){return decks.find(d=>d.id===selected)}
+  function pageOf(d){return positions.get(d.id)||1}
+  function renderEditor(){
+    if(!view)return;
+    const {editor,apply,title,hint,actions}=view, d=active();
+    editor.replaceChildren();if(actions)actions.hidden=!d;apply.hidden=false;apply.disabled=true;
+    if(hint)hint.textContent=d?'将这一页送入待播，再确认上屏':'先添加或选择一份演示文稿';
+    title.textContent=d?d.title:'演示文稿';
+    if(!d){editor.append(el('small','按环节和讲者添加 PPT，选页后再送待播。'));return}
+    const page=pageOf(d), img=el('img');
+    view.changed?.(d,page);img.className='deck-page-image';img.alt=d.title+' · 第 '+page+' 页';
+    function ready(ok){if(view?.editor===editor && img.isConnected && active()===d && pageOf(d)===page){const staged=view.isStaged?.(d,page);apply.disabled=!ok||staged;if(view.isStaged)apply.textContent=staged?'已在待播':'应用到待播';
+      if(view.hint)view.hint.textContent=staged?'待播已是这一页':'将这一页送入待播，再确认上屏';}}
+    img.onload=()=>ready(true);img.onerror=()=>{ready(false);img.alt='此页读取失败，请重新添加文件。'};img.src=url(d.id,page);
+    const nav=el('div');nav.className='deck-pages';
+    const turn=n=>{positions.set(d.id,n);renderEditor()};
+    const prev=btn('‹',()=>turn(page-1)), next=btn('›',()=>turn(page+1));
+    prev.disabled=page===1;next.disabled=page===d.pages;prev.setAttribute('aria-label','草稿上一页');next.setAttribute('aria-label','草稿下一页');
+    const select=el('select');select.setAttribute('aria-label','预览页码');
+    for(let i=1;i<=d.pages;i++)select.add(new Option(i+' / '+d.pages,i,false,i===page));
+    select.onchange=()=>turn(Number(select.value));
+    if(view.inline){
+      const strip=el('div');strip.className='slide-strip';
+      for(let i=1;i<=d.pages;i++){
+        const pick=btn(String(i),()=>{turn(i);editor.querySelector('[aria-pressed="true"]')?.focus()});
+        pick.setAttribute('aria-label','预览第 '+i+' 页');pick.setAttribute('aria-pressed',String(i===page));
+        const thumb=el('img');thumb.loading='lazy';thumb.alt='';thumb.src=url(d.id,i);pick.prepend(thumb);strip.append(pick);
+      }
+      editor.append(img,strip);
+    }else{
+      nav.append(prev,select,next);editor.append(img,nav,el('small',d.cueTitle+' / '+d.speaker));
+    }
+    apply.onclick=()=>{if(!apply.disabled)view?.stage({...d,page,url:url(d.id,page)})};
+  }
+  async function upload(files, cue, who){
+    if(busy||!cue)return;
+    busy=true;const failed=[];
+    for(const [i,file] of files.entries()){
+      report='转换中 '+(i+1)+' / '+files.length+' · '+file.name;renderList();
+      try{
+        if(file.size>32*1024**2)throw Error('超过 32 MB');
+        const form=new FormData();form.append('file',file);const headers={};
+        try{const token=localStorage.getItem('kunyu_control_token_v1');if(token)headers['X-Control-Token']=token}catch{}
+        const res=await fetch('/api/show/decks',{method:'POST',headers,body:form});
+        if([404,405].includes(res.status))throw Error('文稿服务尚未启用');
+        if(res.status===401)throw Error('请设置编导控制令牌');
+        const item=await res.json();if(!res.ok||!valid(item))throw Error(item.message||'转换失败');
+        const d={...item,cueId:cue.id,cueTitle:cue.title,speaker:who.trim()};decks.push(d);if(!view?.inline||cueId===cue.id)selected=d.id;
+        sessionStorage.setItem(storageKey,JSON.stringify(decks));
+      }catch(err){failed.push(file.name+'：'+err.message)}
+    }
+    busy=false;report=failed.length?failed.join('；'):'文稿已就绪，尚未上屏。';renderList();renderEditor();
+  }
+  function renderList(){
+    if(!view)return;
+    const {list,cues}=view;list.replaceChildren();
+    const choices=cues.length?cues:[{id:'general',title:'本场会议'}];
+    if(!choices.some(c=>c.id===cueId))cueId=choices[0].id;
+    if(view.inline){
+      const docs=decks.filter(d=>d.cueId===cueId);
+      for(const d of docs){
+        const pick=btn(d.title+' · '+d.pages+' 页',()=>{selected=d.id;renderList();renderEditor()});
+        pick.className='deck-file';pick.setAttribute('aria-pressed',String(selected===d.id));list.append(pick);
+      }
+      const file=el('input');file.type='file';file.accept='.ppt,.pptx,.pdf';file.multiple=true;file.hidden=true;
+      const add=btn('添加 PPT',()=>file.click());add.disabled=busy;
+      const target=choices.find(c=>c.id===cueId)||choices[0];
+      file.onchange=()=>upload(Array.from(file.files),target,target.speaker||'');
+      const tools=el('div');tools.className='deck-add';tools.append(add,file,el('small','PPT、PPTX 或 PDF · 每份最多 32 MB'));
+      list.append(tools);
+      if(report){const status=el('small',report);status.setAttribute('role','status');list.append(status)}
+      return;
+    }
+    const cue=el('select');cue.setAttribute('aria-label','所属环节');
+    for(const c of choices)cue.add(new Option(c.title,c.id,false,c.id===cueId));
+    cue.onchange=()=>{cueId=cue.value};
+    const who=el('input');who.placeholder='讲者姓名';who.maxLength=80;who.setAttribute('aria-label','讲者姓名');who.value=speaker;
+    const file=el('input');file.type='file';file.multiple=true;file.accept='.ppt,.pptx,.pdf';file.hidden=true;
+    const add=btn('添加 PPT',()=>file.click());
+    who.oninput=()=>{speaker=who.value;add.disabled=busy||!speaker.trim()};
+    const known=el('datalist');known.id='deck-speakers';
+    for(const name of new Set(decks.map(d=>d.speaker)))known.append(new Option(name));
+    who.setAttribute('list',known.id);add.disabled=busy||!speaker.trim();who.disabled=cue.disabled=busy;
+    file.onchange=()=>{const files=Array.from(file.files);if(files.length)upload(files,choices.find(c=>c.id===cueId),speaker)};
+    const tools=el('div');tools.className='deck-add';tools.append(cue,who,known,add,file);
+    const status=el('p',report);status.setAttribute('role','status');list.append(tools,status);
+    const groups=new Map();
+    for(const d of decks){if(!groups.has(d.cueId))groups.set(d.cueId,new Map());
+      const bySpeaker=groups.get(d.cueId);if(!bySpeaker.has(d.speaker))bySpeaker.set(d.speaker,[]);bySpeaker.get(d.speaker).push(d)}
+    for(const [id,people] of groups){
+      const items=[...people.values()][0];list.append(el('h3',choices.find(c=>c.id===id)?.title||items[0].cueTitle));
+      for(const [person,docs] of people){list.append(el('small',person));
+        for(const d of docs){const b=btn(d.title+' · '+d.pages+' 页',()=>{selected=d.id;renderList();renderEditor()});
+          b.className='deck-file';b.setAttribute('aria-pressed',String(selected===d.id));list.append(b)}}
+    }
+  }
+  window.KunyuDecks={url,getCues,countForCue:id=>decks.filter(d=>d.cueId===id).length,libraryCues(){
+    const cues=[...getCues()];
+    for(const d of decks)if(!cues.some(c=>c.id===d.cueId))cues.push({id:d.cueId,title:d.cueTitle});
+    return cues.length?cues:[{id:'general',title:'本场会议'}];
+  },mount(options){
+    view=options;if(options.cueId)cueId=options.cueId;
+    if(options.inline){if(active()?.cueId!==cueId)selected=decks.find(d=>d.cueId===cueId)?.id||''}
+    else if(!active()&&decks.length)selected=decks[0].id;
+    renderList();renderEditor();
+  },unmount(){view=null}};
+})();

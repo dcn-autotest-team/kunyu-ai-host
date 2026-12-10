@@ -1,0 +1,60 @@
+# 会议主线 · 五步流程
+
+从准备到收尾只有一条线，五个页面顶部共用同一条流程条。流程条只读状态，不接管播控、不上屏、不改会议。
+
+| 步骤 | 页面 | 做什么 | 下一步 |
+|---|---|---|---|
+| ① 编排节目单 | `kickoff.html` | 模板、时长、串词、受控问答、播控演练 | 「带去议程彩排 →」写入运行单并跳到第②步 |
+| ② 议程彩排 | `meeting-agenda.html` | 按议程逐项走台，确认串词、音色与节奏 | 「交给正式编导台 →」载入运行单，不自动开播 |
+| ③ 接管播控 | `console.html` → `console-next.html?rehearsal=1&remote=1` | 接管 Show Control、上屏、播报、推进/结束 | 「去大屏开会 →」新标签打开 `index.html`，编导台保持接管 |
+| ④ 开会（大屏） | `index.html` | 观众大屏：数字人画面、字幕、投屏；点品牌进入大屏模式 | 「查看纪要 →」新标签打开纪要页 |
+| ⑤ 纪要 | `minutes.html` | 阅读、复制、导出本次纪要 | — |
+
+辅助入口：`host.html` 是会议主持控制页（听会、答疑、结束会议），可通过编导台工具页「打开会议主持」或大屏页菜单进入，不计入五步主线。
+
+## 页面上的流程条
+
+- 当前步骤高亮（`aria-current="step"`），右侧有「← 上一步」和「下一步」两个执行入口：
+  - 「下一步」优先走页面注册的交接动作（①→②、②→③）；没有注册时按步骤链接打开（③ 起新标签，编导台保持接管）。
+  - 「上一步」回到第 N-1 步：回退只换页面、不写交接单；①② 页会带 `?from=<当前步骤>` 恢复上次交接的运行单，不会退回默认模板。
+  - 已走过的步骤可以点回看；下一步的步骤点一下等同右侧「下一步」；更后面的步骤只显示状态，避免误跳丢运行单。
+- ③ 播控、④ 大屏同时只能有一页，回退到这两步时按窗口名（`kunyu-flow-console` / `kunyu-flow-stage`）找回已经开着的标签页并聚焦，不再重开一页把正在播的画面顶掉。
+- 状态 chip 来自只读接口，刷新间隔 10 秒，页面切到后台暂停：
+  - ① 已编排：本地存在交接单或存档。
+  - ② 已彩排 / 已交接 / 待彩排：独立议程页完成一轮彩排，或已从议程页交接。
+  - ③ 接管中 / 在线 / 未连接：`/api/show/state` 的租约与舞台连接。
+  - ④ 进行中 / 上场已结束 / 未开会：`/api/show/state` 的 `meeting.running` 或 `/api/host/status` 的 `running`。
+  - ⑤ 有纪要 / 待生成：`last_minutes_path`。
+- 接口不可达时 chip 静默隐藏，流程条仍显示；不影响隔离彩排。
+- 内嵌模式不重复显示：`meeting-agenda.html?embedded=1`、`kickoff.html?desk=1` 不挂流程条。
+
+## 交接键
+
+| 键 | 写入方 | 读取方 | 用途 |
+|---|---|---|---|
+| `kunyu.meeting-agenda.incoming` | kickoff「带去议程彩排」 | `meeting-agenda.html#handoff` | 一次性运行单 |
+| `kunyu.meeting-agenda.last-handoff` | 议程页 | 本标签页刷新恢复 | 运行单副本 |
+| `kunyu.console.agenda` | 议程页 / kickoff 直达 | `console.html` 启动 | 载入运行单 |
+| `kunyu.meeting-flow.plan.v1` | 两个交接按钮 | 流程条 | `{source, at}`，显示“已编排/待彩排” |
+| `kunyu.meeting-flow.rehearsed.v1` | 议程页完成一轮彩排 | 流程条 | 显示“已彩排” |
+
+## 直达捷径
+
+`kickoff.html` 仍保留「交给正式编导台 →」直接载入编导台，供现场赶时间使用。流程条会如实显示第②步“待彩排”，不会假装已经彩排。
+
+## 边界
+
+- ①② 仍是隔离彩排：不接正式舞台、不外发声音；只读取节目设置与只读状态。
+- 流程条不持有租约、不发送 `/api/show/command`，不写会议状态。
+- `index.html` 的流程条在普通页面显示；点品牌进入大屏模式后由大屏覆盖层遮住，不进入观众画面。
+- `host.html` 只作为主持控制页，不挂流程条；`minutes.html` 只增加流程条，不改纪要逻辑。
+
+## 验证
+
+```bash
+python3 -m unittest tests.test_meeting_flow -v   # 含上一步/回退恢复运行单
+python3 -m unittest tests.test_agenda_file_handoff tests.test_agenda_programme_sync tests.test_theme_static -v
+node --test tests/test_meeting_agenda_runner.js
+```
+
+浏览器按 390×844 检查三页无横向溢出；内嵌 iframe 不出现第二条流程条。

@@ -21,6 +21,7 @@
       <div class="ma-main"><div class="ma-kicker" data-v="position"></div><h3 class="ma-title" data-v="title"></h3>
       <p class="ma-line" data-v="script"></p><div class="ma-next" data-v="next"></div>
       <div class="ma-actions"><button type="button" class="ma-primary" data-a="start">开始本机彩排</button>
+      <button type="button" data-a="auto" hidden>一次播完（不逐项确认）</button>
       <button type="button" data-a="live" hidden>开始正式主持</button>
       <button type="button" class="ma-primary" data-a="continue" hidden>本环节结束，继续</button>
       <button type="button" data-a="stopped" hidden>已核实声音停止</button>
@@ -70,7 +71,7 @@
       const idx = plan.cues.findIndex(c=>c.id===current?.id);
       const next = plan.cues.slice(Math.max(idx+1,0)).find(c=>c.minutes>0);
       text('summary',plan.cues.length+' 个环节 · '+core.layout(plan.cues).total+' 分钟');
-      text('mode',(runMode==='live'&&controller?'正式主持':'本机彩排')+' · '+(phaseText[phase]||'状态未知'));
+      text('mode',(runMode==='live'&&controller?'正式主持':runMode==='auto'?'一次播完':'本机彩排')+' · '+(phaseText[phase]||'状态未知'));
       text('position',current?(locked?'当前':'预览')+' '+String(idx+1).padStart(2,'0')+' / '+String(plan.cues.length).padStart(2,'0')+' · '+kinds[current.kind]:'无可执行环节');
       text('title',current?.title||'尚无环节');
       text('script',current?.content||'未填写串词，等待人工推进。');
@@ -88,6 +89,7 @@
       });
       const display = (name,visible,disabled=false)=>{const b=bt(name);b.hidden=!visible;b.disabled=disabled;};
       display('start',!locked,!options.createController);display('editor',!locked);
+      display('auto',!locked||phase==='waiting',phase!=='waiting'&&!options.createController);
       display('live',!locked && available()); display('takeover',!!controller && ['armed','running','waiting'].includes(phase));
       display('continue',phase==='waiting'); display('stopped',phase==='taken-over'&&['pending','unconfirmed'].includes(snap.stopState));
       display('resume',phase==='taken-over'&&!!snap.canResume); display('finish',phase==='taken-over',snap.stopState==='pending'||snap.stopState==='unconfirmed');
@@ -125,7 +127,7 @@
           if(s.phase==='waiting')note('本环节由人掌控，结束后再继续。');
           else if(s.phase==='taken-over')note((s.reason && s.reason!=='操作者接管'?s.reason+' ':'')+(s.stopState==='pending'?'已暂停后续议程，正在确认当前播报已停止。':s.stopState==='unconfirmed'?'后续议程已停。请在会场核实当前声音是否停止。':'后续议程已暂停。交回后只继续未执行的部分。'));
           else if(s.phase==='complete')note('本轮已结束。');
-          else if(s.phase==='running')note(mode==='live'?'按已确认的节目单执行。':'仅在本机演练，不控制会场。');
+          else if(s.phase==='running')note(mode==='live'?'按已确认的节目单执行。':mode==='auto'?'一次播完：按议程自动连续播报，不逐项确认。':'仅在本机演练，不控制会场。');
           render();
         });
         if (!controller || !controller.arm(plan.cues))throw new Error('节目单未能就绪。');
@@ -142,6 +144,10 @@
       try {
         if (a==='takeover')controller.takeover('操作者接管');
         else if (a==='continue' && snap.phase==='waiting'){if(!controller.continue())note('无法继续，请核对控制权。');}
+        else if (a==='auto' && snap.phase==='waiting'){
+          if(!controller.playThrough || !controller.playThrough())note('无法切换为一次播完，请核对控制权。');
+          else {runMode='auto';note('已切换为一次播完，后续环节不再逐项确认。');}
+        }
         else if(a==='stopped' && snap.phase==='taken-over' && await ask('只有在现场确认已无声音后才能继续。已核实？'))controller.confirmStopped();
         else if(a==='resume' && snap.canResume && await ask('交回主持，从下一环节继续？当前环节不会重播。'))controller.resumeNext();
         else if(a==='finish' && snap.phase==='taken-over')controller.finish();
@@ -178,6 +184,7 @@
       if(a==='yes'||a==='no'){answer(a==='yes');return;}
       if(a==='editor'&&editable()){chooseEditor(chosen);note('',true);editor.showModal();return;}
       if(a==='start'||a==='live'){start(a==='live'?'live':'rehearsal');return;}
+      if(a==='auto'){if(snap.phase==='waiting'&&controller){operate('auto');return;}start('auto');return;}
       if(['takeover','continue','stopped','resume','finish'].includes(a)){operate(a);return;}
       if(!editing())return;
       try{
@@ -209,7 +216,7 @@
     }
     box.addEventListener('cancel',onCancel);root.addEventListener('pagehide',onPageHide);host.addEventListener('click',onClick);host.addEventListener('input',onInput);
     host.addEventListener('change',onChange);form.addEventListener('submit',onSubmit);editor.addEventListener('cancel',onCancel);
-    render();return {getCues:()=>core.importPlan(core.exportPlan(plan.cues)),getState:()=>controller?.getState()||{phase:'idle'},takeover:onPageHide,refresh:render,destroy};
+    render();return {getCues:()=>core.importPlan(core.exportPlan(plan.cues)),getState:()=>controller?.getState()||{phase:'idle'},hasUnsaved:()=>dirty,takeover:onPageHide,refresh:render,destroy};
   }
   root.KunyuMeetingAgendaDesk=Object.freeze({mount});
 })(globalThis);

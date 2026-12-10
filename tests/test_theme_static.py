@@ -22,7 +22,9 @@ PAGES = [
     "web/voice_ab.html",
     "web/index-en.html",
     "web/manage.html",
+    "web/templates.html",
     "web/host.html",
+    "web/meeting-agenda.html",
 ]
 
 

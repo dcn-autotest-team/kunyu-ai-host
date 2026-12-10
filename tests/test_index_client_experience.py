@@ -206,7 +206,7 @@ class IndexRecordingToastTest(_StaticPageServer):
 
             page.click("#btnRecToggle")
             page.wait_for_function(
-                "document.getElementById('btnRecToggle').textContent.trim() === '停止录制'"
+                "document.getElementById('btnRecToggle').getAttribute('aria-label') === '停止录制'"
             )
             # 让底部字幕处于显示状态，验证提示不会盖住它
             page.evaluate("displaySubtitle({status: 'start', text: '底部字幕不能被提示遮挡'})")
@@ -216,7 +216,7 @@ class IndexRecordingToastTest(_StaticPageServer):
 
             page.click("#btnRecToggle")
             page.wait_for_function(
-                "document.getElementById('btnRecToggle').textContent.trim() === '开始录制'"
+                "document.getElementById('btnRecToggle').getAttribute('aria-label') === '开始录制'"
                 " && document.getElementById('btnDownload').disabled === false"
             )
             page.wait_for_function(
@@ -521,7 +521,7 @@ class IndexBigscreenVideoSelectionTest(_StaticPageServer):
             self.assertIsNotNone(page.evaluate(age))
 
             # 已遮住或已退出的画面即使迟到一帧，也不能冒充当前画面。
-            page.get_by_role("button", name="大屏模式").click()
+            page.evaluate("void enterBigScreen()")
             page.wait_for_function("!document.getElementById('bigscreenVideo').paused")
             page.evaluate("visibleStageVideoStalled(); __tick.video()")
             self.assertIsNone(page.evaluate(age))
@@ -585,7 +585,7 @@ class IndexBigscreenVideoSelectionTest(_StaticPageServer):
             browser = p.chromium.launch(headless=True)
             page = self._open_page(browser)
             self._connected_stage(page)
-            page.get_by_role("button", name="大屏模式").click()
+            page.evaluate("void enterBigScreen()")
             page.wait_for_function("() => { visibleStageVideoStalled(); return stagePresentedFrameAgeMs() !== null; }")
             page.evaluate("clearInterval(window.__stageFrames)")
             # 已经播放的大屏真的停止出帧：必须触发一次重连，不能被宽限期掩盖。

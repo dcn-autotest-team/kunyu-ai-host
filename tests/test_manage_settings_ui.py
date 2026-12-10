@@ -266,10 +266,10 @@ class ManageSettingsUITest(unittest.TestCase):
         page.wait_for_function(
             "document.getElementById('tab-avatars').getAttribute('aria-selected') === 'true'"
         )
-        self.assertEqual(page.locator(".kt-tab").count(), 5)
-        self.assertEqual(selected_states(page), ["true", "false", "false", "false", "false"])
+        self.assertEqual(page.locator(".kt-tab").count(), 6)
+        self.assertEqual(selected_states(page), ["true", "false", "false", "false", "false", "false"])
 
-        names = ["avatars", "tts", "admin", "settings", "experiment"]
+        names = ["avatars", "tts", "admin", "stage", "settings", "experiment"]
         for name in names:
             tab = page.locator("#tab-" + name)
             self.assertEqual(tab.get_attribute("role"), "tab")
@@ -302,7 +302,7 @@ class ManageSettingsUITest(unittest.TestCase):
         self.assertTrue(deep.is_visible("#pane-settings"))
         for name in ("avatars", "tts", "admin", "experiment"):
             self.assertFalse(deep.is_visible("#pane-" + name))
-        self.assertEqual(selected_states(deep), ["false", "false", "false", "true", "false"])
+        self.assertEqual(selected_states(deep), ["false", "false", "false", "false", "true", "false"])
         self.screenshot(deep, "01-settings-hash-1440.png")
 
         # hashchange 动态路由
@@ -399,14 +399,12 @@ class ManageSettingsUITest(unittest.TestCase):
         page, _, _, _ = self.open_page("#settings")
         self.wait_config_rows(page)
         page.click("#tab-experiment")
-        controls = page.locator("#pane-experiment button, #pane-experiment a").filter(
-            has_text=re.compile("复制链接|复制")
-        )
+        controls = page.locator("#pane-experiment").get_by_role("button", name="复制链接")
         if controls.count() == 0:
             self.skipTest("实验区未提供复制链接控件（条件项，跳过）")
         first = controls.first
         self.assertTrue(first.is_visible(), "复制链接控件不可见")
-        self.assertGreater(len(first.inner_text().strip()), 0)
+        self.assertEqual(first.get_attribute("aria-label"), "复制链接")
         self.contexts[-1].grant_permissions(["clipboard-read", "clipboard-write"])
         first.click()
         copied = page.evaluate("navigator.clipboard.readText()")
@@ -530,22 +528,22 @@ class ManageSettingsUITest(unittest.TestCase):
         self.wait_config_rows(page)
 
         tabs = page.locator(".kt-tabs [role=tab]")
-        self.assertEqual(tabs.count(), 5)
-        for name in ("avatars", "tts", "admin", "settings", "experiment"):
+        self.assertEqual(tabs.count(), 6)
+        for name in ("avatars", "tts", "admin", "stage", "settings", "experiment"):
             tab = page.locator("#tab-" + name)
             controls = tab.get_attribute("aria-controls")
             panel = page.locator("#" + controls)
             self.assertEqual(panel.get_attribute("role"), "tabpanel")
             self.assertEqual(panel.get_attribute("aria-labelledby"), "tab-" + name)
 
-        self.assertEqual(selected_states(page), ["false", "false", "false", "true", "false"])
+        self.assertEqual(selected_states(page), ["false", "false", "false", "false", "true", "false"])
         self.assertEqual(page.locator("#tab-settings").get_attribute("tabindex"), "0")
         for name in ("avatars", "tts", "admin", "experiment"):
             self.assertEqual(page.locator("#tab-" + name).get_attribute("tabindex"), "-1")
 
         expected_names = {
             "avatars": "形象管理", "tts": "TTS 语音",
-            "admin": "管理后台", "settings": "设置", "experiment": "实验区",
+            "admin": "管理后台", "stage": "舞台待机", "settings": "设置", "experiment": "实验区",
         }
         for name, label in expected_names.items():
             self.assertEqual(
@@ -553,21 +551,36 @@ class ManageSettingsUITest(unittest.TestCase):
                 "Tab %s 的可访问名称缺失" % name,
             )
 
-        # 键盘方向键：设置 → 左 → 管理后台 → 右 → 设置。
+        # 键盘方向键：设置 → 左 → 舞台待机 → 左 → 管理后台 → 右 → 舞台待机 → 右 → 设置。
         page.locator("#tab-settings").focus()
+        page.keyboard.press("ArrowLeft")
+        page.wait_for_timeout(100)
+        self.assertEqual(page.evaluate("document.activeElement.id"), "tab-stage")
+        self.assertEqual(page.evaluate("location.hash"), "#stage")
+        self.assertTrue(page.is_visible("#pane-stage"))
+        self.assertEqual(selected_states(page), ["false", "false", "false", "true", "false", "false"])
+
         page.keyboard.press("ArrowLeft")
         page.wait_for_timeout(100)
         self.assertEqual(page.evaluate("document.activeElement.id"), "tab-admin")
         self.assertEqual(page.evaluate("location.hash"), "#admin")
         self.assertTrue(page.is_visible("#pane-admin"))
-        self.assertEqual(selected_states(page), ["false", "false", "true", "false", "false"])
+        self.assertEqual(selected_states(page), ["false", "false", "true", "false", "false", "false"])
+
+        # 「舞台待机」插在管理后台和设置之间，右移先经过它。
+        page.keyboard.press("ArrowRight")
+        page.wait_for_timeout(100)
+        self.assertEqual(page.evaluate("document.activeElement.id"), "tab-stage")
+        self.assertEqual(page.evaluate("location.hash"), "#stage")
+        self.assertTrue(page.is_visible("#pane-stage"))
+        self.assertEqual(selected_states(page), ["false", "false", "false", "true", "false", "false"])
 
         page.keyboard.press("ArrowRight")
         page.wait_for_timeout(100)
         self.assertEqual(page.evaluate("document.activeElement.id"), "tab-settings")
         self.assertEqual(page.evaluate("location.hash"), "#settings")
         self.assertTrue(page.is_visible("#pane-settings"))
-        self.assertEqual(selected_states(page), ["false", "false", "false", "true", "false"])
+        self.assertEqual(selected_states(page), ["false", "false", "false", "false", "true", "false"])
 
         # 设置页当前可见的按钮必须都能获得焦点，且下载按钮有可读文本。
         buttons = page.evaluate("""() => {
@@ -576,7 +589,7 @@ class ManageSettingsUITest(unittest.TestCase):
                 .map(b => {
                     b.focus();
                     return {
-                        text: (b.innerText || '').trim(),
+                        text: (b.getAttribute('aria-label') || b.innerText || '').trim(),
                         focused: document.activeElement === b,
                         tabIndex: b.tabIndex,
                     };
@@ -596,7 +609,7 @@ class ManageSettingsUITest(unittest.TestCase):
                 .map(b => {
                     b.focus();
                     return {
-                        text: (b.innerText || '').trim(),
+                        text: (b.getAttribute('aria-label') || b.innerText || '').trim(),
                         focused: document.activeElement === b,
                         tabIndex: b.tabIndex,
                     };

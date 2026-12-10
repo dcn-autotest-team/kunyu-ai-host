@@ -1,0 +1,73 @@
+/* The profile is the draft; the catalogue is only a picker. */
+.host-profile {
+    container-type: inline-size;
+    min-width: 0;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    overflow: clip;
+}
+.host-face {
+    display: grid;
+    grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
+    padding: 16px;
+    gap: 18px;
+    align-items: center;
+}
+.host-portrait, .host-grid button > div {
+    background: #252831;
+    color: #e0e3ea;
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    overflow: hidden;
+    aspect-ratio: 16/10;
+    border-radius: 6px;
+}
+.host-profile img {display:block;width:100%;height:100%;object-fit:cover}
+.host-identity {min-width:0;display:grid;justify-items:start;gap:5px}
+.host-identity > small, .host-profile .host-voice label, .host-library h4 {
+    color:var(--soft);font:600 12px/1.4 system-ui,sans-serif;letter-spacing:.06em;
+}
+.host-identity > strong {font-size:clamp(16px,4.4cqw,23px);line-height:1.35;overflow-wrap:anywhere}
+.host-identity > span, .host-grid small {color:var(--soft);font-size:12px}
+.host-choices > button {
+    margin-top:5px;padding:4px 9px;background:transparent;border-radius:5px;font-size:13px;
+}
+.host-choices > button:first-child::after {content:"⌄";margin-left:7px}
+.host-choices > button[aria-expanded=true]::after {content:"⌃"}
+.host-profile .host-voice {margin:0;padding:13px 16px;background:var(--tile);border-top:1px solid var(--line)}
+.host-profile .host-voice label {display:block;margin:0}
+.host-profile .host-voice .actions {
+    display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;gap:8px;margin:7px 0 4px;
+}
+.host-profile .host-voice :is(select,button) {margin:0;background:var(--card);border:1px solid var(--line);border-radius:6px;min-height:36px}
+.host-profile .host-voice select {text-overflow:ellipsis;font-size:14px}
+.host-profile .host-voice button {font-size:13px;white-space:nowrap}
+.host-profile .host-voice small {font-size:12px}
+.host-library {padding:0 16px 16px;border-top:1px solid var(--line)}
+.host-library h4 {margin:16px 0 8px}
+.host-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,112px),1fr));gap:8px}
+.host-grid button {
+    position:relative;min-width:0;text-align:left;background:var(--card);display:grid;
+    align-content:start;gap:4px;padding:4px 4px 7px;border-radius:6px;
+}
+.host-grid button > div {aspect-ratio:16/9;border-radius:3px}
+.host-grid button > :is(strong,small) {margin:0 3px;overflow-wrap:anywhere}
+.host-grid strong {font-size:13px;line-height:1.4}
+.host-grid button[aria-pressed=true] {border-color:var(--kt-red)}
+.host-grid button[aria-pressed=true]::after {
+    content:"✓";position:absolute;top:7px;right:7px;border-radius:50%;
+    width:19px;height:19px;text-align:center;background:var(--kt-red);color:white;font-weight:700;font-size:12px;
+}
+@container (max-width:360px) {
+    .host-face {padding:12px;gap:12px;grid-template-columns:minmax(84px,.8fr) minmax(0,1.2fr)}
+    .host-profile .host-voice, .host-library {padding-inline:12px}
+    .host-profile .host-voice button {padding-inline:8px}
+}
+
+.host-choices,.voice-heading {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.host-choices > button:last-child {border-color:transparent;background:var(--tile);color:var(--ink)}
+.voice-heading {justify-content:space-between}
+.host-profile .voice-heading label:last-child {display:inline-flex;align-items:center;gap:5px;letter-spacing:0;font-weight:400;cursor:pointer}
+.voice-heading input[type=checkbox] {width:15px;height:15px;margin:0;accent-color:var(--kt-red)}

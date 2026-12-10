@@ -195,6 +195,8 @@ class StageCaptionPlayout(unittest.TestCase):
     def test_local_switch_hides_picture_not_history_and_never_controls_program(self):
         p = self.p
         p.goto("http://stage.test/index.html?show_control=0")
+        # 待机只显示「开始连接」，字幕开关属于连接后的播放控制条
+        p.evaluate("updateStatus(true); setVideoEmpty('')")
         switch = p.get_by_role("switch", name="字幕", exact=True)
         switch.press("Space")
         self.assertEqual(switch.get_attribute("aria-checked"), "false")
@@ -217,6 +219,7 @@ class StageCaptionPlayout(unittest.TestCase):
     def test_projection_closes_private_panels_and_preserves_current_phrase(self):
         p = self.p
         p.set_viewport_size({"width": 320, "height": 720})
+        p.evaluate("updateStatus(true); setVideoEmpty('')")
         p.evaluate("state(12,false,true);say('start','先核对本次验收的范围，后面的决定不能抢先出现。',51)")
         p.get_by_role("button", name="发言记录", exact=True).click()
         p.wait_for_function("document.activeElement.id === 'captionSearch'")

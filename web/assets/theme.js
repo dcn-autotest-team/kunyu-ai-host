@@ -106,11 +106,10 @@
     }
 
     function buttonMarkup(theme) {
-        var label = theme === 'dark' ? '浅色模式' : '深色模式';
-        var icon = theme === 'dark'
-            ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>'
-            : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
-        return icon + '<span class="kunyu-theme-label">' + label + '</span>';
+        var glyph = theme === 'dark'
+            ? '<circle cx="12" cy="12" r="4" fill="currentColor" fill-opacity=".16"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>'
+            : '<path d="M14 3.5a8.5 8.5 0 1 0 6.5 12A7.5 7.5 0 0 1 14 3.5Z" fill="currentColor" fill-opacity=".12"/><path d="m18.5 3 .8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8Z" fill="currentColor" stroke="none"/>';
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + glyph + '</svg>';
     }
 
     function updateButton(theme) {

@@ -130,6 +130,8 @@ class IndexAudioMuteTest(unittest.TestCase):
     def test_secondary_screen_can_choose_local_monitoring(self):
         page = self._new_page()
         page.evaluate(SETUP_AUDIO_VIDEO)
+        # 待机只保留「开始连接」，播放控制条在连接后才出现
+        page.evaluate("updateStatus(true); setVideoEmpty('')")
         page.evaluate("applyViewerState({audio_owner:false})")
         self.assertTrue(page.locator("#audio").evaluate("a => a.muted"))
         listen = page.get_by_role("button", name="开启声音", exact=True)

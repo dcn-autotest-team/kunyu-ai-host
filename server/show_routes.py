@@ -47,6 +47,8 @@ from utils.logger import logger
 ACK_TIMEOUT_SEC = 2.0
 MAX_AUDIO_BYTES = 50 * 1024 * 1024
 MAX_WS_MSG_BYTES = MAX_FRAME_BYTES * 3
+# 舞台页离开后先等一个刷新周期，再把“接管舞台位”的通知发给观众屏。
+VIEWER_PROMOTE_DELAY_SEC = 5.0
 
 SHOW_STATE = web.AppKey("show_state", ShowState)
 SHOW_MATERIALS = web.AppKey("show_materials", MaterialReader)
@@ -106,6 +108,11 @@ class StageBridge:
         self.stage_owner: Optional[str] = None
         self.pending: Dict[str, Dict[str, Any]] = {}
         self.monitors: set = set()
+        # 待命页会按退避策略反复重连，同一页面 30 秒内只记一条 info。
+        self._reject_log: Dict[str, float] = {}
+        # 只读观众屏：接收同一份 ShowState，不执行命令、不报帧、不占舞台位。
+        self.viewers: set = set()
+        self._promote_task: Optional[asyncio.Task] = None
 
     # ─── 在线判定 / 下发 ────────────────────────────────────────────
     def online(self) -> bool:
@@ -114,33 +121,74 @@ class StageBridge:
         ws = self.stage_ws
         return bool(ws is not None and not ws.closed)
 
+    def _log_reject(self, fmt: str, *args: Any) -> None:
+        """待命页按退避策略反复重连，同一 owner 30 秒内只记一条 info。
+
+        2026-12-10 生产上多个后台大屏页重试，一天刷了 10 万条 4008 日志。
+        """
+        key = str(args[0] if args else "")
+        now = time.monotonic()
+        last = self._reject_log.get(key, 0.0)
+        if now - last < 30.0:
+            logger.debug("[SHOW] " + fmt, *args)
+            return
+        if len(self._reject_log) > 200:
+            self._reject_log.clear()
+        self._reject_log[key] = now
+        logger.info("[SHOW] " + fmt, *args)
+
     async def attach(self, ws: web.WebSocketResponse, page: Optional[str] = None,
-                     owner: Optional[str] = None) -> bool:
+                     owner: Optional[str] = None, visible: Optional[bool] = None) -> bool:
         """注册舞台页；返回是否成为主舞台。
 
         规则（同一时间只有一个可执行舞台）：
         - 没有现役页面：接受；
         - 同一 owner（标签页刷新）：接管自己，旧连接 4009；
-        - 不同 owner：现役页面还连着就拒绝新页面（4008 待命），绝不踢会场大屏；
+        - 现役页面心跳已停（冻结/掉线的僵尸页）：允许接管，旧连接 4009；
+        - 现役页视口宽度为 0（无头/零尺寸页面，上不了任何屏幕）：允许接管，旧连接 4009；
+        - 现役页在后台/最小化，新页明确可见：允许接管，旧连接 4009
+          （后台页不在任何屏幕上，不能永久占住唯一舞台位）；
+        - 不同 owner：现役页面还在正常心跳就拒绝新页面（4008 待命），绝不踢会场大屏；
         - 没有 owner 的旧客户端：保持原来的“后到先得”行为。
         """
         owner = (owner or "").strip()[:64] or None
         old = self.stage_ws
         if old is not None and not old.closed and old is not ws:
             old_owner = self.stage_owner
-            if owner and old_owner and owner != old_owner:
-                logger.info("[SHOW] stage rejected owner=%s page=%s (incumbent owner=%s)",
+            if self.state.stage_heartbeat_stale():
+                # 现役页只剩一条 WS、心跳早停了：再留着它，其他页面永远只能
+                # 待命（2026-12-10 大屏机器掉线，WS 半开不关）。接管它。
+                logger.info("[SHOW] stage takeover from stale incumbent owner=%s page=%s "
+                            "(incumbent owner=%s, heartbeat stopped)",
                             owner, page, old_owner)
+            elif self.state.stage_viewport_zero():
+                # 没有真实窗口的页面（无头浏览器/零尺寸容器）心跳和帧回传
+                # 都正常，却永远上不了任何屏幕；它不能占住唯一舞台位，
+                # 否则会场大屏只能一直待命（2026-12-10 生产实测）。
+                logger.info("[SHOW] stage takeover from invisible incumbent owner=%s page=%s "
+                            "(incumbent owner=%s, viewport width=0)",
+                            owner, page, old_owner)
+            elif visible is True and self.state.stage_viewport_hidden():
+                # 现役页切到后台/最小化后仍占着舞台位，新的可见大屏页只能
+                # 一直 4008 待命（2026-12-10 实测）；后台页不在任何屏幕上，
+                # 让可见页接管。只认新页明确上报 visible=true，避免两个后台
+                # 页互相顶掉。
+                logger.info("[SHOW] stage takeover from hidden incumbent owner=%s page=%s "
+                            "(incumbent owner=%s, viewport hidden)",
+                            owner, page, old_owner)
+            elif owner and old_owner and owner != old_owner:
+                self._log_reject("stage rejected owner=%s page=%s (incumbent owner=%s)",
+                                 owner, page, old_owner)
                 return False
-            if owner and not old_owner:
+            elif owner and not old_owner:
                 # 新页面有身份、现役页没有：保护正在播的旧页面。
-                logger.info("[SHOW] stage rejected owner=%s page=%s (legacy incumbent online)",
-                            owner, page)
+                self._log_reject("stage rejected owner=%s page=%s (legacy incumbent online)",
+                                 owner, page)
                 return False
-            if not owner and old_owner:
+            elif not owner and old_owner:
                 # 无身份页面不允许挤掉有主舞台。
-                logger.info("[SHOW] stage rejected anonymous page=%s (incumbent owner=%s)",
-                            page, old_owner)
+                self._log_reject("stage rejected anonymous page=%s (incumbent owner=%s)",
+                                 page, old_owner)
                 return False
             self._fail_pending("舞台页被新页面接管")
             try:
@@ -166,20 +214,96 @@ class StageBridge:
             self._fail_pending("舞台页已断开")
             logger.info("[SHOW] stage websocket detached page=%s",
                         self.state.snapshot().get("stage", {}).get("page"))
+            # 给刷新/重连留几秒；仍没有舞台页就让观众屏之一上位（只读广播不断）。
+            if self.viewers:
+                self._schedule_promote()
+            await self.broadcast_state()
+
+    # ─── 观众屏（只读广播）──────────────────────────────────────────
+    async def add_viewer(self, ws: web.WebSocketResponse) -> None:
+        self.viewers.add(ws)
+
+    async def remove_viewer(self, ws: web.WebSocketResponse) -> None:
+        self.viewers.discard(ws)
+
+    async def broadcast_state(self, payload: Optional[Dict[str, Any]] = None) -> int:
+        """把同一份 ShowState 发给所有观众屏：多屏显示一致，但都不执行命令。
+
+        观众屏不参与 attach/takeover，不上报监视帧，也不 ack 命令；编导台的
+        监视画面、输出开关和命令执行仍然只认唯一的舞台页。
+        """
+        if not self.viewers:
+            return 0
+        snapshot = payload if payload is not None else self.state.snapshot()
+        sent = 0
+        dead = []
+        for viewer in list(self.viewers):
+            if viewer.closed:
+                dead.append(viewer)
+                continue
+            try:
+                await viewer.send_json({"type": "state", "data": snapshot})
+                sent += 1
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("[SHOW] viewer state push failed: %s", exc)
+                dead.append(viewer)
+        for viewer in dead:
+            self.viewers.discard(viewer)
+        return sent
+
+    def _schedule_promote(self) -> None:
+        if self._promote_task is not None and not self._promote_task.done():
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self._promote_task = loop.create_task(
+            self._promote_viewers(VIEWER_PROMOTE_DELAY_SEC))
+
+    async def _promote_viewers(self, delay: float) -> None:
+        """舞台页离开一段时间后，通知观众屏去抢舞台位（可见页优先，客户端判断）。"""
+        try:
+            await asyncio.sleep(delay)
+            if self.stage_ws is not None and not self.stage_ws.closed:
+                return
+            payload = self.state.snapshot()
+            dead = []
+            for viewer in list(self.viewers):
+                if viewer.closed:
+                    dead.append(viewer)
+                    continue
+                try:
+                    await viewer.send_json({
+                        "type": "promote",
+                        "data": {"reason": "stage offline", "state": payload},
+                    })
+                except Exception:  # noqa: BLE001
+                    dead.append(viewer)
+            for viewer in dead:
+                self.viewers.discard(viewer)
+            if self.viewers:
+                logger.info("[SHOW] stage offline: asked %d viewer page(s) to take over",
+                            len(self.viewers))
+        except asyncio.CancelledError:
+            pass
 
     async def push_state(self, state: Optional[Dict[str, Any]] = None) -> bool:
-        ws = self.stage_ws
-        if not self.online() or ws is None:
-            return False
         payload = state if state is not None else self.state.snapshot()
-        try:
-            await ws.send_json({"type": "state", "data": payload})
-            return True
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("[SHOW] push state failed: %s", exc)
-            self.state.set_stage_online(False)
-            self._fail_pending("舞台页发送失败")
-            return False
+        delivered = False
+        ws = self.stage_ws
+        if self.online() and ws is not None:
+            try:
+                await ws.send_json({"type": "state", "data": payload})
+                delivered = True
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("[SHOW] push state failed: %s", exc)
+                self.state.set_stage_online(False)
+                self._fail_pending("舞台页发送失败")
+        # 舞台页不在线时观众屏照样要收到状态（例如 PANIC/黑场必须所有屏幕一致）。
+        if self.viewers:
+            await self.broadcast_state(payload)
+        return delivered
 
     async def send_command(self, action: str, args: Dict[str, Any],
                            revision: int,
@@ -312,6 +436,75 @@ class StageBridge:
 
 
 SHOW_STAGE = web.AppKey("show_stage", StageBridge)
+SHOW_MEETING_WATCH = web.AppKey("show_meeting_watch", asyncio.Task)
+
+# 会议收尾与会话切换的兜底观察间隔；只读 runner.brain.state，不参与主持链路。
+MEETING_WATCH_SEC = 2.0
+
+
+class MeetingEndWatcher:
+    """把“主持会议结束 / 换场”转成一次舞台内容复位。
+
+    舞台页刷新和多观众页面都从同一份 ShowState 恢复节目与资料；如果会议
+    结束后不清理，上一场的名牌/屏幕资料会跟着刷新重新上大屏（2026-12-10
+    现场：会议已收尾，刷新仍看到“联调验收…”资料和“正式开场”名牌）。
+    会议进行中（含 closing 收尾语）不动任何状态，brain 变 closed 之后才清。
+    换会（runner 换成新的 brain）同样按上一场结束处理：新会议不能继承
+    还没撤下的内容。
+    """
+
+    def __init__(self, live_states) -> None:
+        self._live_states = tuple(live_states or ())
+        self._brain = None
+        self._live = False
+
+    def observe(self, brain) -> bool:
+        """返回是否刚检测到一场会议结束（调用方据此清理一次）。"""
+        if brain is not self._brain:
+            ended = self._brain is not None and self._live
+            self._brain = brain
+            self._live = bool(brain is not None
+                              and getattr(brain, "state", None) in self._live_states)
+            return ended
+        live = bool(brain is not None
+                    and getattr(brain, "state", None) in self._live_states)
+        ended = self._live and not live
+        self._live = live
+        return ended
+
+
+async def _clear_meeting_show(state: ShowState, bridge: StageBridge) -> bool:
+    if not state.reset_after_meeting():
+        return False
+    logger.info("[SHOW] meeting ended: cleared stage material / name card")
+    await bridge.push_state()
+    return True
+
+
+async def _meeting_watch_loop(app: web.Application) -> None:
+    try:
+        from host.runner import LIVE_STATES, runner as host_runner
+    except Exception:  # noqa: BLE001
+        # 隔离彩排/精简实例可能没有主持链路；此时不需要清理。
+        logger.debug("[SHOW] host runner unavailable; meeting watch disabled")
+        return
+    state = app[SHOW_STATE]
+    bridge = app[SHOW_STAGE]
+    watcher = MeetingEndWatcher(LIVE_STATES)
+    watcher.observe(host_runner.brain)
+    while True:
+        await asyncio.sleep(MEETING_WATCH_SEC)
+        try:
+            ended = watcher.observe(host_runner.brain)
+        except Exception:  # noqa: BLE001
+            logger.debug("[SHOW] meeting watch failed", exc_info=True)
+            continue
+        if not ended:
+            continue
+        try:
+            await _clear_meeting_show(state, bridge)
+        except Exception:  # noqa: BLE001
+            logger.exception("[SHOW] clearing stage after meeting failed")
 
 
 def get_show_state(app: web.Application) -> ShowState:
@@ -443,6 +636,15 @@ async def show_command_post(request: web.Request) -> web.Response:
         return _no_store({"code": "invalid", "message": "invalid JSON"}, 400)
     if not isinstance(payload, dict):
         return _no_store({"code": "invalid", "message": "expected a JSON object"}, 400)
+    args = payload.get("args")
+    if payload.get("action") == "graphic_preview" and isinstance(args, dict):
+        graphic = args.get("graphic", args)
+        if isinstance(graphic, dict) and graphic.get("kind") == "deck":
+            from server.deck_routes import ROOT, DECK_ID
+            key = graphic.get("id")
+            if not isinstance(key, str) or not DECK_ID.fullmatch(key) or not (ROOT/key/"meta.json").is_file():
+                return _no_store({"message":"找不到演示文稿，请重新添加。"}, 400)
+            graphic["pages"] = json.loads((ROOT/key/"meta.json").read_text())["pages"]
     state = get_show_state(request.app)
     bridge: StageBridge = request.app[SHOW_STAGE]
     try:
@@ -520,10 +722,10 @@ async def show_audio_post(request: web.Request) -> web.Response:
 # ─── WebSocket handlers ─────────────────────────────────────────────
 async def show_ws(request: web.Request) -> web.WebSocketResponse:
     role = str(request.query.get("role") or "stage").strip().lower()
-    if role != "stage":
+    if role not in {"stage", "viewer"}:
         ws = web.WebSocketResponse(heartbeat=20)
         await ws.prepare(request)
-        await ws.send_json({"type": "error", "message": "only role=stage is accepted"})
+        await ws.send_json({"type": "error", "message": "only role=stage|viewer is accepted"})
         await ws.close(code=4400, message=b"unexpected role")
         return ws
     if not _authorized(request, ws=True):
@@ -533,13 +735,20 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
         await ws.close(code=4401, message=b"unauthorized")
         return ws
 
+    if role == "viewer":
+        return await show_viewer_ws(request)
+
     state = get_show_state(request.app)
     bridge: StageBridge = request.app[SHOW_STAGE]
     ws = web.WebSocketResponse(heartbeat=20, max_msg_size=MAX_WS_MSG_BYTES)
     await ws.prepare(request)
     page = request.query.get("page")
     owner = request.query.get("owner")
-    if not await bridge.attach(ws, page=page, owner=owner):
+    # 新页自己声明“可见”：只有明确 visible=1 才允许顶掉在后台的现役页。
+    visible_param = str(request.query.get("visible") or "").strip().lower()
+    visible = True if visible_param in {"1", "true", "yes"} else (
+        False if visible_param in {"0", "false", "no"} else None)
+    if not await bridge.attach(ws, page=page, owner=owner, visible=visible):
         await ws.send_json({"type": "error",
                             "message": "另一个舞台页正在控制；本页进入待命"})
         await ws.close(code=4008, message=b"stage busy")
@@ -589,6 +798,37 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
     return ws
 
 
+async def show_viewer_ws(request: web.Request) -> web.WebSocketResponse:
+    """只读观众屏：接收同一份 ShowState，不执行命令、不报帧、不占舞台位。
+
+    多屏（大屏 + 监视器/副屏）都显示名牌、资料、字幕与安全画面；编导台的
+    命令执行、监视画面和输出开关仍然只认唯一的舞台页。
+    """
+    state = get_show_state(request.app)
+    bridge: StageBridge = request.app[SHOW_STAGE]
+    ws = web.WebSocketResponse(heartbeat=20)
+    await ws.prepare(request)
+    try:
+        await bridge.add_viewer(ws)
+        await ws.send_json({"type": "hello", "data": {
+            "state": state.snapshot(), "viewer": True}})
+        async for msg in ws:
+            if msg.type != web.WSMsgType.TEXT:
+                continue
+            try:
+                payload = json.loads(msg.data)
+            except Exception:  # noqa: BLE001
+                continue
+            if isinstance(payload, dict) and str(payload.get("type") or "") == "ping":
+                await ws.send_json({"type": "pong"})
+    except (asyncio.CancelledError, ConnectionResetError):
+        pass
+    finally:
+        await bridge.remove_viewer(ws)
+        logger.info("[SHOW] viewer websocket closed")
+    return ws
+
+
 async def show_monitor(request: web.Request) -> web.WebSocketResponse:
     if not _authorized(request, ws=True):
         ws = web.WebSocketResponse(heartbeat=20)
@@ -622,6 +862,26 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
     app[SHOW_STAGE] = StageBridge(state)
     app[SHOW_MATERIALS] = MaterialReader()
     app.on_cleanup.append(app[SHOW_MATERIALS].close)
+
+    async def _start_meeting_watch(app: web.Application) -> None:
+        app[SHOW_MEETING_WATCH] = asyncio.create_task(_meeting_watch_loop(app))
+
+    async def _stop_meeting_watch(app: web.Application) -> None:
+        task = app.get(SHOW_MEETING_WATCH)
+        if task is None:
+            return
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        except Exception:  # noqa: BLE001
+            logger.debug("[SHOW] meeting watch stop failed", exc_info=True)
+
+    app.on_startup.append(_start_meeting_watch)
+    app.on_cleanup.append(_stop_meeting_watch)
+    from server.deck_routes import setup_deck_routes
+    setup_deck_routes(app, _authorized)
     app.router.add_get("/api/show/state", show_state_get)
     app.router.add_get("/api/show/preflight", show_preflight_get)
     app.router.add_get("/api/show/audit", show_audit_get)

@@ -752,6 +752,7 @@
         /* 抽屉外壳已经给出标题与日期，内嵌文档不再重复一份 hero 标题。 */
         .kt-minutes-body .md-eyebrow,
         .kt-minutes-body .md-hero h1,
+        .kt-minutes-body .md-hero-art,
         .kt-minutes-body .md-date,
         .kt-minutes-body .md-ai-pill { display: none; }
         .kt-minutes-body .md-hero { padding-bottom: 14px; }
@@ -1497,7 +1498,6 @@
                     <details class="kt-minutes-more">
                         <summary>更多</summary>
                         <div class="kt-minutes-menu">
-                            <a id="minutesRaw" href="/api/host/minutes" target="_blank">原始 Markdown</a>
                             <button type="button" onclick="copyMinutesPath()">复制文件路径</button>
                             <span class="kt-hint" id="minutesHint"></span>
                         </div>
@@ -5087,8 +5087,6 @@ async function showMinutes(file) {
         const main = document.querySelector('.kt-minutes-main');
         if (main) main.scrollTop = 0;
         if (open) open.href = '/minutes.html?file=' + encodeURIComponent(file);
-        const raw = document.getElementById('minutesRaw');
-        if (raw) raw.href = '/api/host/minutes?file=' + encodeURIComponent(file);
     } catch (e) {
         if (body) body.innerHTML = '<div class="kt-minutes-empty">纪要读取失败：' + escapeHtml(e.message || '网络错误') + '</div>';
     }

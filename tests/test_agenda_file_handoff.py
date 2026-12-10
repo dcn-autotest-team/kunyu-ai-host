@@ -128,7 +128,7 @@ class AgendaFileHandoff(unittest.TestCase):
         p.locator('#source-build').click()
         expect(p.locator('#total-duration')).to_have_text('0 分钟')
 
-    def test_preserve_and_handoff(self):
+    def test_preserve_and_desk_return(self):
         p = self.p
         p.goto(self.url+'console-next.html')
         p.locator('#copy').fill('原名牌')
@@ -143,17 +143,34 @@ class AgendaFileHandoff(unittest.TestCase):
         expect(p.locator('#copy')).to_have_value('原名牌')
         p.reload()
         expect(p.locator('#copy')).to_have_value('原名牌')
-        p.on('dialog',lambda d:d.accept())
-        p.get_by_role('button',name='交给正式编导台').click()
-        desk = p.frame_locator('#meetingAgenda iframe')
-        expect(desk.locator('[data-v=summary]')).to_contain_text('25 分钟')
-        expect(desk.locator('[data-v=mode]')).to_contain_text('未开始')
+        # 议程卡里的「交给正式编导台」按钮已移除：刷新即从本页草稿恢复运行单，
+        # 不再经过 agenda=loaded 重载。
+        expect(p.locator('#list')).to_contain_text('12 分钟')
+        expect(p.locator('#list .line')).to_have_count(3)
+        self.assertFalse(p.get_by_role('button',name='交给正式编导台').count())
 
     def test_source_desk_direct_handoff(self):
         p = self.p
         p.goto(self.url+'kickoff.html')
         p.on('dialog',lambda d:d.accept())
         p.locator('#plan-handoff').click()
-        desk = p.frame_locator('#meetingAgenda iframe')
-        expect(desk.locator('[data-v=summary]')).to_contain_text('180 分钟')
-        expect(desk.locator('[data-v=mode]')).to_contain_text('未开始')
+        p.wait_for_function("!sessionStorage.getItem('kunyu.console.agenda')",timeout=10000)
+        self.assertNotIn('agenda=loaded',p.url)
+        expect(p.locator('#list')).to_contain_text('领导致辞')
+        expect(p.locator('#list .line')).to_have_count(12)
+
+    def test_agenda_handoff_opens_full_editor(self):
+        p = self.p
+        p.goto(self.url+'meeting-agenda.html')
+        plan = p.evaluate("KunyuKickoffCore.exportPlan(KunyuKickoffCore.template)")
+        p.evaluate("v => sessionStorage.setItem('kunyu.console.agenda', v)", plan)
+        p.goto(self.url+'console-next.html?agenda=handoff&rehearsal=1&remote=1#meetingAgenda')
+        # 交接单不再塞进编导台的小 iframe，而是直接进完整议程工作区编辑。
+        p.wait_for_url(lambda url: 'meeting-agenda.html' in url)
+        self.assertIn('#handoff',p.url)
+        expect(p.locator('[data-v=summary]')).to_have_text('12 个环节 · 180 分钟')
+        expect(p.locator('#agendaHandoff')).to_be_visible()
+        p.on('dialog',lambda d:d.accept())
+        p.locator('#agendaHandoff').click()
+        p.wait_for_function("!sessionStorage.getItem('kunyu.console.agenda')",timeout=10000)
+        expect(p.locator('#list .line')).to_have_count(12)

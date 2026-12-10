@@ -15,7 +15,9 @@ from aiohttp import web
 
 from host.runner import devices, runner, latest_minutes_path, MINUTES_DIR, LIVE_STATES
 from host.last_chat import read_last_chat
-from host.minutes.store import list_meetings, lookup_markdown, meeting_db_path
+from host.minutes.store import (
+    list_meetings, list_minutes_docs, lookup_markdown, meeting_db_path,
+)
 from server.session_manager import session_manager
 from tts.voice_switch import get_gate as get_voice_switch_gate
 from utils.logger import logger
@@ -389,9 +391,6 @@ async def agenda_update(request):
 
 
 MINUTES_LIST_LIMIT = 30
-# 库里有很多“关会但没生成纪要”的会议行（测试和空场次），若直接取前 30 条，
-# 纪要目录会被这些空行挤满、旧纪要打不开。多取一些行，只保留真正有 md 的。
-MINUTES_LIST_SCAN = 200
 
 
 def _minutes_when(text):
@@ -483,7 +482,7 @@ def _minutes_items(rows, limit=MINUTES_LIST_LIMIT):
 async def minutes_list(request):
     """最近的会议与纪要：数据来自 SQLite，不依赖内存里的 brain。"""
     try:
-        rows = await asyncio.to_thread(list_meetings, MINUTES_LIST_SCAN)
+        rows = await asyncio.to_thread(list_minutes_docs, MINUTES_LIST_LIMIT)
         items = _minutes_items(rows)
         return web.json_response({"code": 0, "data": {
             "dir": str(meeting_db_path()), "items": items,

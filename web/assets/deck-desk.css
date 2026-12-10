@@ -1,0 +1,24 @@
+.deck-page-image,.deck-monitor{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#121316}
+.deck-pages,.deck-add{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:8px 0}
+.deck-pages{justify-content:center;font-variant-numeric:tabular-nums}.deck-pages select{width:auto}
+.deck-add input,.deck-add select{width:auto;min-width:90px;flex:1}
+.deck-file{display:block;width:100%;text-align:left;margin:4px 0}.deck-file[aria-pressed=true]{border-color:var(--kt-red,#bd1734)}
+.pic.slides:not(.avatar):not(.black){background-color:#121316;background-position:center;background-repeat:no-repeat;background-size:contain}
+.pic.slides span,.pic.slides b,.pic.slides:before{display:none}
+
+.monitor-viewport>.deck-monitor{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;z-index:5;pointer-events:none}
+.deck-monitor[hidden],.deck-pages[hidden]{display:none!important}
+
+.cue-decks{padding:16px;min-width:0}
+.cue-decks h2,.cue-decks h3{margin:0 0 10px;font-size:1rem}
+.deck-cue{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:start;padding:12px 8px;border:0;border-top:1px solid #8884;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.deck-cue::after{content:'＋';opacity:.65}.deck-cue[aria-expanded=true]::after{content:'−'}
+#cueDeckBody{padding:4px 8px 16px}.cue-decks small{opacity:.74}
+#deckDraft{margin-top:12px}.deck-actions{display:flex;gap:8px;margin:12px 0 6px}
+#liveDeckEditor .deck-page-image{max-height:210px;border-radius:6px}
+.deck-inline .deck-page-image{max-height:210px;border-radius:6px}
+.slide-strip{display:flex;gap:6px;overflow-x:auto;padding:6px 2px}
+.slide-strip button{flex:0 0 72px;padding:3px;background:transparent;color:inherit;border:1px solid #8885;border-radius:5px;cursor:pointer}
+.slide-strip button[aria-pressed=true]{border-color:currentColor;font-weight:700}
+.slide-strip img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain}
+.cue-decks .deck-file{padding:8px;border-radius:5px}

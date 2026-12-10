@@ -12,6 +12,7 @@
 
 全部用本地静态服务器 + Playwright 路由假数据，不接触真实服务。
 """
+import re
 import unittest
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -131,11 +132,15 @@ class SettingsStaticTest(unittest.TestCase):
         self.assertIn("安全边界", docs)
         self.assertIn("重启生效项", docs)
 
-        # 静态版本文件随部署提供，且与仓库 VERSION 一致。
-        self.assertEqual(
-            (WEB_DIR / "VERSION").read_text(encoding="utf-8").strip(),
-            (ROOT / "VERSION").read_text(encoding="utf-8").strip(),
-        )
+        # 静态版本文件随部署提供：发布构建与 web/VERSION 一致；
+        # 150 的部署脚本用提交号标记 VERSION，此时以 web/VERSION 的发布号为准。
+        web_version = (WEB_DIR / "VERSION").read_text(encoding="utf-8").strip()
+        repo_version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        self.assertRegex(web_version, r"^v\d+\.\d+\.\d+$")
+        if re.fullmatch(r"[0-9a-f]{40}", repo_version):
+            pass  # 部署快照，不是发布号
+        else:
+            self.assertEqual(web_version, repo_version)
 
 
 class SettingsPageTest(unittest.TestCase):
@@ -214,18 +219,18 @@ class SettingsPageTest(unittest.TestCase):
         expected = self.base_url + "/host.html?capture=app"
         self.assertEqual(page.input_value("#capturePageUrl"), expected)
 
-        page.locator("#captureStatusPanel button", has_text="刷新连接状态").wait_for()
+        page.locator("#captureStatusPanel").get_by_role("button", name="刷新连接状态").wait_for()
         self.assertEqual(page.inner_text("#captureStatusBadge").strip(), "已连接 · 收音频")
         self.assertEqual(page.inner_text("#captureModeValue").strip(), "外挂采集 (app)")
         self.assertEqual(page.inner_text("#captureFramesValue").strip(), "120 帧")
         self.assertEqual(page.inner_text("#captureSessionValue").strip(), "sid-settings-1")
 
         # 复制链接：写入剪贴板并给出成功提示；重复点击幂等。
-        page.locator("#pane-experiment button", has_text="复制链接").click()
+        page.locator("#pane-experiment").get_by_role("button", name="复制链接", exact=True).click()
         page.wait_for_function("window.__copiedText === '%s'" % expected, timeout=3000)
         self.assertEqual(page.evaluate("window.__copiedText"), expected)
         self.assertIn("已复制", page.inner_text("#copyCaptureMsg"))
-        page.locator("#pane-experiment button", has_text="复制链接").click()
+        page.locator("#pane-experiment").get_by_role("button", name="复制链接", exact=True).click()
         self.assertIn("已复制", page.inner_text("#copyCaptureMsg"))
 
         # 文档/接口链接
@@ -238,9 +243,9 @@ class SettingsPageTest(unittest.TestCase):
         posts = []
         page.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
         page.click("#tab-settings")
-        page.locator("#pane-settings button", has_text="刷新只读信息").click()
+        page.locator("#pane-settings").get_by_role("button", name="刷新只读信息", exact=True).click()
         page.click("#tab-experiment")
-        page.locator("#captureStatusPanel button", has_text="刷新连接状态").click()
+        page.locator("#captureStatusPanel").get_by_role("button", name="刷新连接状态").click()
         page.wait_for_timeout(500)
         self.assertEqual(posts, [])
 
@@ -271,7 +276,7 @@ class SettingsPageTest(unittest.TestCase):
         # 恢复后点「刷新连接状态」即可回到正常展示。
         page.unroute("**/api/host/status")
         page.route("**/api/host/status", json_route(STATUS_OK))
-        page.locator("#captureStatusPanel button", has_text="刷新连接状态").click()
+        page.locator("#captureStatusPanel").get_by_role("button", name="刷新连接状态").click()
         page.wait_for_function(
             "document.getElementById('captureStatusBadge').textContent === '已连接 · 收音频'",
             timeout=5000,
@@ -302,7 +307,7 @@ class SettingsPageTest(unittest.TestCase):
             document.execCommand = function () { return false; };
         """)
         page.click("#tab-experiment")
-        page.locator("#pane-experiment button", has_text="复制链接").click()
+        page.locator("#pane-experiment").get_by_role("button", name="复制链接", exact=True).click()
         page.wait_for_function(
             "document.getElementById('copyCaptureMsg').textContent.includes('复制失败')",
             timeout=3000,

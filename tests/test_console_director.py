@@ -28,7 +28,7 @@ class DirectorJourney(unittest.IsolatedAsyncioTestCase):
             self.commands.append(route.request.post_data_json["action"])
         await safety.ConsoleSafety.route(self, route)
 
-    async def test_normal_first_screen_and_chinese_status_copy(self):
+    async def test_first_screen_and_chinese_status_copy(self):
         # The first screen is a live desk, not an open tutorial or decorative instruments.
         page = self.page
         await page.set_viewport_size({"width": 1366, "height": 768})
@@ -39,20 +39,17 @@ class DirectorJourney(unittest.IsolatedAsyncioTestCase):
             self.assertIsNotNone(box, selector)
             self.assertGreaterEqual(box["y"], 0, selector)
             self.assertLessEqual(box["y"] + box["height"], 768, selector)
-        self.assertTrue(await page.locator("#btnRecToggle").is_hidden())
-        await page.get_by_text("大屏与录制", exact=True).click()
+        # 专家台是唯一工作区：大屏与录制常显，不再需要展开折叠面板。
         self.assertTrue(await page.locator("#btnRecToggle").is_visible())
         self.assertTrue(await page.locator("#btnBigToggle").is_visible())
         self.assertIn("只黑画面，不静音", await page.locator("#btnFtb").inner_text())
         self.assertIn("静音", await page.locator("#btnPanic").inner_text())
         self.assertIn("本机监听", await page.locator(".monitor-switch").inner_text())
         jargon = r"\b(?:PGM|PVW|TAKE|FTB|PANIC|ROLLBACK|RECOVER|STANDBY|FRAME|SYNC|GO|REV)\b"
-        for mode in ("normal", "expert"):
-            await page.locator("#directorMode").select_option(mode)
-            self.assertNotRegex(await page.locator("body").inner_text(), jargon)
-            await page.locator("#btnPreflight").click()
-            self.assertNotRegex(await page.locator("#consoleDrawer").inner_text(), jargon + r"|媒体连接 idle|舞台 WS")
-            await page.locator("#drawerClose").click()
+        self.assertNotRegex(await page.locator("body").inner_text(), jargon)
+        await page.locator("#btnPreflight").click()
+        self.assertNotRegex(await page.locator("#consoleDrawer").inner_text(), jargon + r"|媒体连接 idle|舞台 WS")
+        await page.locator("#drawerClose").click()
         self.assertEqual(self.commands, ["lease_acquire"])
         self.assertFalse(self.errors)
 
@@ -65,7 +62,7 @@ class DirectorJourney(unittest.IsolatedAsyncioTestCase):
         await page.locator("#directorGuideNext").press("Shift+Enter")
         await page.locator("#directorGuideNext").click()
         self.assertIn("嘉宾名牌", await page.locator("#directorGuideText").inner_text())
-        await page.locator("#directorMode").select_option("expert")
+        # 专家台常驻诊断区，但默认收起；键盘展开后可见。
         summary = page.locator("#expertDetails > summary")
         self.assertTrue(await page.locator(".trace-strip").is_hidden())
         await summary.focus()
@@ -73,8 +70,6 @@ class DirectorJourney(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await page.locator("#expertDetails").evaluate("e => e.open"))
         await summary.press("Enter")
         self.assertTrue(await page.locator(".trace-strip").is_visible())
-        await page.locator("#directorMode").select_option("normal")
-        self.assertFalse(await page.locator(".trace-strip").is_visible())
         self.assertEqual(self.commands, ["lease_acquire"])
         await page.locator("#directorGuideClose").click()
         # A normal scene: dirty editing cannot cut; PVW and PGM are independent.
@@ -171,11 +166,13 @@ class DirectorJourney(unittest.IsolatedAsyncioTestCase):
 
     async def test_small_viewport_safety_and_preferences(self):
         await self.page.set_viewport_size({"width": 390, "height": 844})
-        await self.page.locator("#directorMode").select_option("expert")
         await self.page.locator("#directorGuideToggle").click()
         await self.page.locator("#directorGuideClose").click()
         await self.page.reload()
-        self.assertEqual(await self.page.locator("#directorMode").input_value(), "expert")
+        # 工作区固定为专家台，刷新后不会退回别的模式。
+        self.assertEqual(await self.page.locator("#directorMode").count(), 0)
+        self.assertEqual(
+            await self.page.locator("body").get_attribute("data-director-view"), "expert")
         self.assertFalse(await self.page.locator("#directorGuide").is_visible())
         await self.page.locator("#directorGuideToggle").click()
         for sel in ["#directorGuideStep", "#btnPanic", "#btnFtb", "#programSync"]:
@@ -185,23 +182,31 @@ class DirectorJourney(unittest.IsolatedAsyncioTestCase):
 
     async def test_expert_first_view_and_mobile_safety_dock(self):
         page = self.page
-        await page.locator("#directorMode").select_option("expert")
         for width, height in [(1440, 900), (1024, 768), (390, 844), (320, 700)]:
             await page.set_viewport_size({"width": width, "height": height})
             await page.evaluate("window.scrollTo(0,0)")
             for selector in ["#btnTake", "#btnPanic", "#btnFtb", "#btnRollback"]:
-                self.assertTrue(await page.locator(selector).evaluate("""e => {
-                    const r = e.getBoundingClientRect(), x = r.x+r.width/2, y = r.y+r.height/2;
-                    return x >= 0 && x < innerWidth && y >= 0 && y < innerHeight &&
-                          e.contains(document.elementFromPoint(x,y));
-                }"""), (width, selector))
+                # 视口切换后让布局落一帧再判定，避免读到切换中途的坐标。
+                try:
+                    await page.wait_for_function("""sel => {
+                        const e = document.querySelector(sel);
+                        if (!e) return false;
+                        const r = e.getBoundingClientRect(), x = r.x+r.width/2, y = r.y+r.height/2;
+                        return x >= 0 && x < innerWidth && y >= 0 && y < innerHeight &&
+                              e.contains(document.elementFromPoint(x,y));
+                    }""", arg=selector, timeout=2000)
+                except Exception as exc:  # noqa: BLE001
+                    self.fail("%s 在 %spx 宽度下不可点：%s" % (selector, width, exc))
             if width <= 700:
                 await page.evaluate("window.scrollTo(0,document.body.scrollHeight)")
-                self.assertTrue(await page.locator("#btnPanic").evaluate("""e => {
-                    const r = e.getBoundingClientRect();
-                    return r.top > innerHeight - 130 && r.bottom <= innerHeight &&
-                        e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
-                }"""), width)
+                try:
+                    await page.wait_for_function("""() => {
+                        const e = document.getElementById('btnPanic'), r = e.getBoundingClientRect();
+                        return r.top > innerHeight - 130 && r.bottom <= innerHeight &&
+                            e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                    }""", timeout=2000)
+                except Exception as exc:  # noqa: BLE001
+                    self.fail("移动端安全坞在 %spx 宽度下没有贴底：%s" % (width, exc))
                 await page.evaluate("window.scrollTo(0,0)")
             self.assertTrue(await page.locator("#eventLogPanel").is_hidden())
             self.assertTrue(await page.evaluate("document.documentElement.scrollWidth <= innerWidth+1"), width)

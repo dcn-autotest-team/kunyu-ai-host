@@ -126,5 +126,200 @@ class ProgrammeRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["code"], "invalid")
 
 
+class TtsPreviewTest(unittest.IsolatedAsyncioTestCase):
+    """议程彩排的 /api/tts/preview：音色必须来自节目设置，不能由页面另选。"""
+
+    async def asyncSetUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self._tmp.name) / "show" / "programme.json"
+        self.env = mock.patch.dict(
+            os.environ, {"KUNYU_PROGRAMME_PATH": str(self.path)}, clear=False)
+        self.env.start()
+        self.calls, self.tts_down = [], False
+
+        async def tts(request):
+            if self.tts_down:
+                return web.Response(status=503, text="unavailable")
+            self.calls.append(await request.json())
+            return web.Response(body=b"RIFF....WAVE", content_type="audio/wav")
+
+        self.tts_app = web.Application()
+        self.tts_app.router.add_post("/v1/audio/speech", tts)
+        self.tts_server = TestServer(self.tts_app)
+        await self.tts_server.start_server()
+        self.addAsyncCleanup(self.tts_server.close)
+
+        self.app = web.Application()
+        self.app["opt"] = SimpleNamespace(
+            REF_FILE="zh_meet_m01",
+            TTS_SERVER=str(self.tts_server.make_url("/")),
+        )
+        setup_programme_routes(self.app)
+        self.server = TestServer(self.app)
+        self.client = TestClient(self.server)
+        await self.client.start_server()
+
+    async def asyncTearDown(self):
+        await self.client.close()
+        self.env.stop()
+        self._tmp.cleanup()
+
+    async def _save_voice(self, voice):
+        async with self.client.post("/api/programme", json={"voice": voice}) as resp:
+            self.assertEqual(resp.status, 200)
+
+    async def test_uses_saved_programme_voice(self):
+        await self._save_voice("zh_spark_yanglan")
+        async with self.client.post("/api/tts/preview",
+                                    json={"text": "各位好，现在开始。"}) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.content_type, "audio/wav")
+            self.assertEqual(await resp.read(), b"RIFF....WAVE")
+        self.assertEqual(self.calls,
+                         [{"input": "各位好，现在开始。", "response_format": "wav",
+                           "voice": "zh_spark_yanglan"}])
+
+    async def test_falls_back_to_server_default_voice(self):
+        async with self.client.post("/api/tts/preview", json={"text": "开场"}) as resp:
+            self.assertEqual(resp.status, 200)
+        self.assertEqual(self.calls[0]["voice"], "zh_meet_m01")
+
+    async def test_ignores_page_selected_voice(self):
+        await self._save_voice("zh_spark_yanglan")
+        async with self.client.post("/api/tts/preview",
+                                    json={"text": "开场", "voice": "zh_fleurs_f02"}) as resp:
+            self.assertEqual(resp.status, 200)
+        self.assertEqual(self.calls[0]["voice"], "zh_spark_yanglan")
+
+    async def test_rejects_empty_and_overlong_text(self):
+        async with self.client.post("/api/tts/preview", json={"text": "   "}) as resp:
+            self.assertEqual(resp.status, 400)
+        async with self.client.post("/api/tts/preview",
+                                    json={"text": "字" * 1201}) as resp:
+            self.assertEqual(resp.status, 400)
+        self.assertEqual(self.calls, [])
+
+    async def test_tts_failure_is_reported(self):
+        self.tts_down = True
+        async with self.client.post("/api/tts/preview", json={"text": "开场"}) as resp:
+            self.assertEqual(resp.status, 502)
+            payload = await resp.json()
+        self.assertEqual(payload["code"], "tts_error")
+
+
+class AgendaVideoTest(unittest.IsolatedAsyncioTestCase):
+    """议程彩排数字人画面：节目音色 TTS → 18830 /render → 带音轨 MP4。"""
+
+    async def asyncSetUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self._tmp.name) / "show" / "programme.json"
+        self.env = mock.patch.dict(
+            os.environ, {"KUNYU_PROGRAMME_PATH": str(self.path)}, clear=False)
+        self.env.start()
+        self.tts_calls, self.render_calls = [], []
+        self.tts_down = self.render_down = False
+
+        async def tts(request):
+            if self.tts_down:
+                return web.Response(status=503, text="unavailable")
+            self.tts_calls.append(await request.json())
+            return web.Response(body=b"RIFF....WAV", content_type="audio/wav")
+
+        async def render(request):
+            if self.render_down:
+                return web.Response(status=503, text="gpu busy")
+            self.render_calls.append({
+                "body": await request.read(),
+                "content_type": request.headers.get("Content-Type"),
+            })
+            return web.Response(body=b"\x00\x00\x00\x18ftypmp42", content_type="video/mp4")
+
+        self.tts_app = web.Application()
+        self.tts_app.router.add_post("/v1/audio/speech", tts)
+        self.tts_server = TestServer(self.tts_app)
+        await self.tts_server.start_server()
+        self.addAsyncCleanup(self.tts_server.close)
+
+        self.render_app = web.Application()
+        self.render_app.router.add_post("/render", render)
+        self.render_server = TestServer(self.render_app)
+        await self.render_server.start_server()
+        self.addAsyncCleanup(self.render_server.close)
+
+        self.app = web.Application()
+        self.app["opt"] = SimpleNamespace(
+            REF_FILE="zh_meet_m01",
+            TTS_SERVER=str(self.tts_server.make_url("/")),
+            render_url=str(self.render_server.make_url("/")),
+        )
+        setup_programme_routes(self.app)
+        self.server = TestServer(self.app)
+        self.client = TestClient(self.server)
+        await self.client.start_server()
+
+    async def asyncTearDown(self):
+        await self.client.close()
+        self.env.stop()
+        self._tmp.cleanup()
+
+    async def _save_voice(self, voice):
+        async with self.client.post("/api/programme", json={"voice": voice}) as resp:
+            self.assertEqual(resp.status, 200)
+
+    async def test_returns_mp4_with_programme_voice(self):
+        await self._save_voice("zh_spark_yanglan")
+        async with self.client.post("/api/agenda/video", json={"text": "各位好，现在开始。"}) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(resp.content_type, "video/mp4")
+            self.assertEqual(await resp.read(), b"\x00\x00\x00\x18ftypmp42")
+        self.assertEqual(self.tts_calls,
+                         [{"input": "各位好，现在开始。", "response_format": "wav",
+                           "voice": "zh_spark_yanglan"}])
+        self.assertEqual(self.render_calls, [{
+            "body": b"RIFF....WAV",
+            "content_type": "application/octet-stream",
+        }])
+
+    async def test_live_meeting_refuses_without_touching_gpu(self):
+        with mock.patch("server.programme_routes._meeting_is_live", return_value=True):
+            async with self.client.post("/api/agenda/video", json={"text": "开场"}) as resp:
+                self.assertEqual(resp.status, 409)
+                payload = await resp.json()
+        self.assertEqual(payload["code"], "meeting_live")
+        self.assertEqual(self.tts_calls, [])
+        self.assertEqual(self.render_calls, [])
+
+    async def test_rejects_empty_and_overlong_text(self):
+        async with self.client.post("/api/agenda/video", json={"text": "   "}) as resp:
+            self.assertEqual(resp.status, 400)
+        async with self.client.post("/api/agenda/video", json={"text": "字" * 601}) as resp:
+            self.assertEqual(resp.status, 400)
+        self.assertEqual(self.tts_calls, [])
+        self.assertEqual(self.render_calls, [])
+
+    async def test_tts_failure_is_reported(self):
+        self.tts_down = True
+        async with self.client.post("/api/agenda/video", json={"text": "开场"}) as resp:
+            self.assertEqual(resp.status, 502)
+            payload = await resp.json()
+        self.assertEqual(payload["code"], "tts_error")
+        self.assertEqual(self.render_calls, [])
+
+    async def test_render_failure_is_reported(self):
+        self.render_down = True
+        async with self.client.post("/api/agenda/video", json={"text": "开场"}) as resp:
+            self.assertEqual(resp.status, 502)
+            payload = await resp.json()
+        self.assertEqual(payload["code"], "render_error")
+
+    async def test_missing_render_url_is_reported(self):
+        self.app["opt"].render_url = ""
+        async with self.client.post("/api/agenda/video", json={"text": "开场"}) as resp:
+            self.assertEqual(resp.status, 503)
+            payload = await resp.json()
+        self.assertEqual(payload["code"], "unavailable")
+        self.assertEqual(self.tts_calls, [])
+
+
 if __name__ == "__main__":
     unittest.main()

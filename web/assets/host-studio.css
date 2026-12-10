@@ -1,0 +1,182 @@
+/* ══ 主持工作区 v2：演播监视器 + 双栏操作台 ═══════════════════
+   只做视觉与版式；不动 DOM 逻辑、状态机与后端接口。
+   舞台（#stage）、字幕、屏幕资料侧栏保持原样，仅待命层加装饰。 */
+
+/* ── 页头 ─────────────────────────────────────────────────── */
+.kt-header-inner { padding-block: 14px 13px; gap: 16px; }
+.kt-brand { gap: 12px; }
+.kt-brand img { height: 32px; }
+.kt-brand-divider { height: 30px; }
+.kt-brand-text { min-width: 0; }
+.kt-title { font-size: 24px; }
+.kt-header-actions { gap: 8px; }
+
+/* ── 版式：右栏与左栏等高，记录卡吃掉剩余高度 ─────────────── */
+.kt-main { padding-block: 24px 36px; }
+@media (min-width: 1560px) {
+    .kt-shell { max-width: 1680px; padding-inline: 40px; }
+}
+@media (min-width: 1200px) {
+    .kt-grid { align-items: stretch; }
+    .kt-col-side { height: 100%; }
+    .kt-col-side > article:last-child {
+        display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0;
+    }
+    .kt-col-side > article:last-child .kt-log-wrap {
+        display: flex; flex: 1 1 auto; min-height: 0;
+    }
+    .kt-col-side > article:last-child .kt-log-box {
+        flex: 1 1 auto; max-height: none; min-height: 0;
+    }
+    .kt-col-side > article:last-child #hostlog { flex: 1 1 auto; min-height: 0; }
+}
+
+/* ── 卡片 ─────────────────────────────────────────────────── */
+.kt-card-title { font-size: 15px; line-height: 1.4; }
+.kt-col-main > article:first-child { position: relative; overflow: hidden; }
+.kt-col-main > article:first-child::before {
+    content: ""; position: absolute; inset: 0 0 auto; height: 2px;
+    background: linear-gradient(90deg, var(--red), rgba(215, 0, 27, 0) 62%);
+    opacity: .9;
+}
+.kt-monitor-head { flex-direction: column; align-items: stretch; }
+.kt-monitor-head .kt-section-title::after {
+    content: ""; flex: 1; height: 1px; margin-left: 8px; background: var(--line);
+}
+
+/* ── 画面工具条 ───────────────────────────────────────────── */
+.kt-video-actions { justify-content: flex-end; align-items: center; row-gap: 8px; }
+.kt-voice-pick { margin-right: auto; }
+/* 画面未打开时「开始听会」不可用：降级成中性按钮，红只留给「打开画面」 */
+#btnStartTop:disabled {
+    background: var(--kt-surface-2, #F4F4F5) !important;
+    border: 1px solid var(--line) !important;
+    color: var(--zinc-400) !important; box-shadow: none !important;
+}
+.kt-voice-value { color: var(--kt-text-1, inherit); }
+
+/* ── 监视器待命层 ─────────────────────────────────────────── */
+.kt-video-frame { max-width: none; }
+.kt-video-empty {
+    gap: 6px; isolation: isolate;
+    background:
+        linear-gradient(180deg, transparent 52%, rgba(6, 8, 12, .62)),
+        url("/assets/host-signal.svg") center bottom / 100% auto no-repeat,
+        radial-gradient(120% 92% at 50% 6%, #3d2b36 0, #191520 46%, #0d1016 100%);
+}
+/* 扫描线（只在待命层，不覆盖直播与字幕） */
+.kt-video-empty::after {
+    content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    background: repeating-linear-gradient(180deg, rgba(255, 255, 255, .03) 0 1px, transparent 1px 3px);
+    -webkit-mask-image: linear-gradient(180deg, transparent, #000 34%);
+    mask-image: linear-gradient(180deg, transparent, #000 34%);
+}
+.kt-monitor-label {
+    position: absolute; top: 16px; left: 18px;
+    font: 600 10px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+    letter-spacing: .18em; color: rgba(232, 222, 229, .58);
+}
+.kt-frame-corners { position: absolute; inset: 11px; pointer-events: none; }
+.kt-frame-corners i {
+    position: absolute; width: 15px; height: 15px;
+    border: 1.5px solid rgba(255, 255, 255, .26);
+}
+.kt-frame-corners i:nth-child(1) { top: 0; left: 0; border-right: 0; border-bottom: 0; border-top-left-radius: 4px; }
+.kt-frame-corners i:nth-child(2) { top: 0; right: 0; border-left: 0; border-bottom: 0; border-top-right-radius: 4px; }
+.kt-frame-corners i:nth-child(3) { bottom: 0; left: 0; border-right: 0; border-top: 0; border-bottom-left-radius: 4px; }
+.kt-frame-corners i:nth-child(4) { bottom: 0; right: 0; border-left: 0; border-top: 0; border-bottom-right-radius: 4px; }
+.kt-video-empty .kt-empty-icon {
+    width: 54px; height: 54px; border-radius: 50%;
+    border: 1px solid #8a4f5f; color: #ffc2cc;
+    background: linear-gradient(160deg, #4a2c3a, #2a1d27);
+    box-shadow: 0 0 0 8px rgba(215, 0, 27, .07), 0 18px 44px -22px rgba(215, 0, 27, .75);
+}
+.kt-video-empty .kt-empty-icon .kt-icon { width: 24px; height: 24px; }
+.kt-video-empty .kt-empty-title { font-size: clamp(17px, 3.9cqw, 30px); line-height: 1.28; letter-spacing: .01em; }
+.kt-video-empty .kt-empty-sub { font-size: 13px; color: rgba(214, 204, 212, .78); }
+.kt-monitor-readout {
+    position: absolute; left: 18px; bottom: 13px; display: flex;
+    font: 600 9.5px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+    letter-spacing: .16em; color: rgba(226, 214, 222, .52);
+}
+.kt-monitor-readout span + span::before {
+    content: "·"; margin: 0 9px; opacity: .6;
+}
+
+/* ── 记录空态（复用页面自带 logEmpty 节点，避免两套空态文字）── */
+.kt-log-empty {
+    flex: 1 1 auto; height: 100%; min-height: 0;
+    gap: 10px; font-size: 12.5px; color: var(--zinc-400);
+}
+.kt-log-empty .kt-empty-icon-sm {
+    width: 40px; height: 40px; border-radius: 999px;
+    background: var(--kt-surface-2, #FFFFFF); border: 1px solid var(--line);
+    color: var(--zinc-400);
+    box-shadow: 0 0 0 8px rgba(127, 127, 140, .05);
+}
+.kt-log-empty .kt-empty-icon-sm .kt-icon { width: 17px; height: 17px; }
+#transcript .kt-log-empty::after { content: "转写与主持回应会实时出现在这里"; }
+#hostlog .kt-log-empty::after { content: "开场、推进、答疑等动作会记录在这里"; }
+#transcript .kt-log-empty::after,
+#hostlog .kt-log-empty::after {
+    display: block; color: var(--zinc-500); opacity: .72; font-size: 11px;
+}
+
+/* ── 记录排版：时间轴式，行间细分隔 ───────────────────────── */
+.kt-log-box { padding: 12px 14px; }
+.kt-log-line { margin-bottom: 0; padding: 8px 0; line-height: 1.62; }
+.kt-log-line + .kt-log-line { border-top: 1px solid var(--line-soft); }
+.kt-log-line:last-child { padding-bottom: 8px; }
+.kt-tag {
+    margin-right: 7px; padding: 0; border-radius: 0; background: none; color: var(--zinc-500);
+    font: 600 10.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums; letter-spacing: .02em;
+}
+.kt-spk { margin-right: 7px; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; }
+.kt-log-text { font-size: 12.5px; }
+.kt-log-partial { color: var(--zinc-500); font-style: italic; }
+.kt-log-partial .kt-tag {
+    background: var(--red-50); color: var(--red-dark); padding: 0 6px; border-radius: 5px;
+    font-style: normal;
+}
+
+/* ── 可访问性 ─────────────────────────────────────────────── */
+.kt-btn:focus-visible, .kt-log-tab:focus-visible, .kt-link:focus-visible,
+.kt-status-pill:focus-visible, .kt-agenda-title:focus-visible {
+    outline: 2px solid var(--kt-red-bright, #E4002B); outline-offset: 2px;
+}
+.stage-clock, .stage-date, #stageClock, .kt-count { font-variant-numeric: tabular-nums; }
+
+/* ── 窄屏 ─────────────────────────────────────────────────── */
+@media (max-width: 1199px) {
+    .kt-col-side > article:first-child { order: 0; }
+}
+@media (max-width: 900px) {
+    .kt-header-inner { flex-wrap: wrap; row-gap: 12px; }
+    .kt-brand { flex: 1 1 100%; }
+    .kt-brand-text { flex: 1 1 0; }
+    .kt-title { font-size: 21px; }
+    .kt-header-actions { flex: 1 1 100%; justify-content: flex-start; }
+    .kt-voice-pick { flex: 1 1 100%; margin-right: 0; }
+    .kt-video-actions { justify-content: flex-start; }
+}
+@media (max-width: 560px) {
+    .kt-main { padding-block: 16px 28px; }
+    .kt-header-inner { padding-block: 12px; row-gap: 10px; }
+    .kt-brand { flex-wrap: wrap; row-gap: 8px; gap: 8px; }
+    .kt-brand img { height: 23px; }
+    .kt-eyebrow, .kt-brand-divider { display: none !important; }
+    .kt-brand-text { flex: 1 1 100%; }
+    .kt-title { font-size: 17px; white-space: nowrap; }
+    .kt-header-actions { gap: 6px; }
+    .kt-header-actions .kt-btn { padding-inline: 10px; font-size: 12px; }
+    .kt-video-actions { justify-content: stretch; }
+    .kt-video-actions .kt-btn { flex: 1 1 calc(50% - 4px); }
+    .kt-monitor-label { top: 10px; left: 12px; font-size: 9px; letter-spacing: .14em; }
+    .kt-frame-corners { inset: 8px; }
+    .kt-monitor-readout { left: 12px; bottom: 9px; font-size: 8.5px; }
+    .kt-monitor-readout span:nth-child(n + 3) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .kt-video-empty::after { display: none; }
+}

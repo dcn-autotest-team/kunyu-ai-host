@@ -9,27 +9,49 @@
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAFAFA">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090C">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; media-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>会议议程与串讲 · 鲲语编导台</title>
   <link rel="stylesheet" href="./assets/theme.css">
-  <link rel="stylesheet" href="./assets/meeting-agenda-desk.css?v=20261210b">
-  <link rel="stylesheet" href="./assets/meeting-agenda-page.css?v=20261210b">
+  <link rel="stylesheet" href="./assets/meeting-agenda-desk.css?v=20261210d">
+  <link rel="stylesheet" href="./assets/meeting-agenda-page.css?v=20261210h">
+  <link rel="stylesheet" href="./assets/meeting-flow.css?v=20261210-flow2">
+  <script src="/assets/theme.js?v=20261210-t1"></script>
   <script defer src="./assets/js/kickoff-core.js"></script>
   <script defer src="./assets/js/kickoff-desk-programs.js"></script>
-  <script defer src="./assets/js/meeting-agenda-runner.js?v=1"></script>
-  <script defer src="./assets/js/meeting-agenda-desk.js?v=1"></script>
-  <script defer src="./assets/js/meeting-agenda-page.js?v=20261210b"></script>
+  <script defer src="./assets/js/meeting-agenda-runner.js?v=2"></script>
+  <script defer src="./assets/js/meeting-agenda-desk.js?v=3"></script>
+  <script defer src="./assets/js/meeting-flow.js?v=20261210-flow2"></script>
+  <script defer src="./assets/js/meeting-agenda-page.js?v=20261210j"></script>
 </head>
 <body>
 <main class="agenda-page">
   <header class="agenda-page-top">
     <a href="./console.html"><img class="kt-page-logo" data-logo-fixed src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI"> 鲲语编导台</a>
-    <button id="agendaTheme" class="agenda-page-button" type="button">切换浅色</button>
+    <button type="button" id="agendaHandoff" class="agenda-handoff">交给正式编导台</button>
   </header>
-  <p id="agendaScope" class="agenda-scope">隔离彩排，不接正式舞台。</p>
+  <nav class="kt-flow" data-meeting-flow="agenda" data-note="按议程逐项走台，确认串词、音色与节奏；完成后交给正式编导台。" aria-label="会议主线" hidden></nav>
+  <p id="agendaScope" class="agenda-scope">隔离彩排；主持形象与音色同步自编导台「节目设置」，不接正式舞台。</p>
+  <div class="agenda-programme" id="agendaProgramme">
+    <div class="agenda-programme-stage" id="agendaProgrammeStage">
+      <img id="agendaProgrammeImage" alt="节目主持形象" hidden>
+      <video id="agendaProgrammeVideo" playsinline preload="auto" hidden></video>
+      <div id="agendaProgrammeCaption" class="agenda-caption" aria-live="polite" hidden>
+        <span class="agenda-caption-name">鲲语</span>
+        <span id="agendaProgrammeCaptionText" class="agenda-caption-text"></span>
+      </div>
+      <span id="agendaProgrammeEmpty">正在同步节目形象…</span>
+    </div>
+    <div class="agenda-programme-meta">
+      <span class="agenda-programme-kicker">节目形象 · 音色</span>
+      <strong id="agendaProgrammeAvatar">形象读取中…</strong>
+      <span id="agendaProgrammeVoice">音色读取中…</span>
+      <small id="agendaProgrammeSource">同步自编导台「节目设置」</small>
+    </div>
+  </div>
   <div class="agenda-audio">
-    <label><input type="checkbox" id="agendaAudio"> 本机试听（请戴耳机）</label>
-    <p id="agendaAudioStatus" role="status">默认静音，按串词模拟推进。</p>
+    <label><input type="checkbox" id="agendaAudio"> 按节目音色出声（请戴耳机）</label>
+    <button type="button" id="agendaVoiceAudition">试听音色</button>
+    <p id="agendaAudioStatus" role="status">静音彩排：数字人口型与字幕照常，不播放声音。</p>
   </div>
   <section id="meetingAgendaDesk" aria-label="会议议程与串讲">
     <p>正在加载会议议程。</p>

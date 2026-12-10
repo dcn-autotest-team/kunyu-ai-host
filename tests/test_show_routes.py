@@ -22,6 +22,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from server.session_manager import session_manager
 from server.show_routes import (
+    MeetingEndWatcher,
     SHOW_STAGE,
     SHOW_STATE,
     StageBridge,
@@ -29,6 +30,39 @@ from server.show_routes import (
     setup_show_routes,
 )
 from server.show_state import ShowState
+
+
+class MeetingEndWatcherTest(unittest.TestCase):
+    """会议结束一次清理：进行中不动，收盘/换会才复位。"""
+
+    def _brain(self, state):
+        return SimpleNamespace(state=state)
+
+    def test_live_to_closed_triggers_once(self):
+        watcher = MeetingEndWatcher(("discussing", "closing"))
+        brain = self._brain("discussing")
+        self.assertFalse(watcher.observe(brain))
+        brain.state = "closing"       # 收尾语还在播，不能清
+        self.assertFalse(watcher.observe(brain))
+        brain.state = "closed"
+        self.assertTrue(watcher.observe(brain))
+        self.assertFalse(watcher.observe(brain))  # 同一场只清一次
+
+    def test_first_brain_is_not_an_end(self):
+        watcher = MeetingEndWatcher(("discussing", "closing"))
+        # 服务刚起来时 runner 里可能残留上一场已结束的 brain：没有观察到它
+        # 播过，就不能把操作者刚推上屏的资料当成残留清掉。
+        self.assertFalse(watcher.observe(self._brain("closed")))
+        self.assertFalse(watcher.observe(None))
+
+    def test_replacing_live_brain_counts_as_end(self):
+        watcher = MeetingEndWatcher(("discussing", "closing"))
+        self.assertFalse(watcher.observe(self._brain("discussing")))
+        # 新会议直接换了 brain（没经过一次 closed 观察）：新会议不能继承
+        # 上一场还在屏上的名牌/资料。
+        next_brain = self._brain("discussing")
+        self.assertTrue(watcher.observe(next_brain))
+        self.assertFalse(watcher.observe(next_brain))
 
 
 class FakeAvatar:
@@ -512,6 +546,134 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.bridge.stage_owner, "pg-a")
         self.assertTrue(self.bridge.online())
         self.assertTrue(self.state.snapshot()["stage"]["online"])
+
+    async def test_stale_incumbent_is_taken_over(self):
+        # 大屏机器掉线后 WS 可能半开不关，但心跳早停了：新页面必须能接管，
+        # 否则整个会场永远只能待命。
+        ws1 = await self._stage(owner="pg-a")
+        await asyncio.sleep(0.05)   # 等 ws1 的 hello 被服务端消费完，再伪造旧心跳
+        stale_ms = int(time.time() * 1000) - 60_000
+        self.state.update_stage_status({"page": "index.html"}, now_ms=stale_ms)
+        self.assertTrue(self.state.stage_heartbeat_stale())
+        ws2 = await self.client.ws_connect("/api/show/ws?role=stage&page=index&owner=pg-b")
+        self._websockets.append(ws2)
+        hello = await ws2.receive_json(timeout=2)
+        self.assertEqual(hello["type"], "hello")
+        close = await ws1.receive()
+        self.assertEqual(close.type, web.WSMsgType.CLOSE)
+        self.assertEqual(close.data, 4009)
+        self.assertEqual(self.bridge.stage_owner, "pg-b")
+        self.assertTrue(self.state.snapshot()["stage"]["online"])
+        self.assertFalse(self.state.stage_heartbeat_stale())
+
+    async def test_invisible_incumbent_is_taken_over(self):
+        # 无头/零尺寸页面（viewport width=0）心跳、帧回传都正常，却上不了
+        # 任何屏幕；它占住唯一舞台位时，会场大屏只能一直待命。
+        ws1 = await self._stage(owner="pg-a")
+        await asyncio.sleep(0.05)   # 等 ws1 的 hello 被服务端消费完
+        self.state.update_stage_hello({"page": "index.html",
+                                       "viewport": {"width": 0, "height": 0}})
+        self.assertTrue(self.state.stage_viewport_zero())
+        self.assertFalse(self.state.stage_heartbeat_stale())
+        ws2 = await self.client.ws_connect("/api/show/ws?role=stage&page=index&owner=pg-b")
+        self._websockets.append(ws2)
+        hello = await ws2.receive_json(timeout=2)
+        self.assertEqual(hello["type"], "hello")
+        close = await ws1.receive()
+        self.assertEqual(close.type, web.WSMsgType.CLOSE)
+        self.assertEqual(close.data, 4009)
+        self.assertEqual(self.bridge.stage_owner, "pg-b")
+        self.assertTrue(self.state.snapshot()["stage"]["online"])
+
+    async def test_visible_incumbent_keeps_owner(self):
+        # 视口正常的现役大屏页不能被新页面挤掉：width>0 不算“不可见”。
+        ws1 = await self._stage(owner="pg-a")
+        self.assertFalse(self.state.stage_viewport_zero())
+        self.assertFalse(self.state.stage_viewport_hidden())
+        ws2 = await self.client.ws_connect("/api/show/ws?role=stage&page=index&owner=pg-b")
+        self._websockets.append(ws2)
+        error = await ws2.receive_json(timeout=2)
+        self.assertEqual(error["type"], "error")
+        self.assertEqual(self.bridge.stage_owner, "pg-a")
+        self.assertFalse(ws1.closed)
+
+    async def test_hidden_incumbent_yields_to_visible_page(self):
+        # 现役页切到后台/最小化后仍占着唯一舞台位：新的可见大屏页必须能接管，
+        # 否则操作员打开 index.html 只会拿到 4008 待命，上屏/大屏都看不到。
+        ws1 = await self._stage(owner="pg-a")
+        await asyncio.sleep(0.05)
+        self.state.update_stage_hello({"page": "index.html",
+                                       "viewport": {"width": 1595, "height": 736,
+                                                    "visible": False}})
+        self.assertTrue(self.state.stage_viewport_hidden())
+        ws2 = await self.client.ws_connect(
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1")
+        self._websockets.append(ws2)
+        hello = await ws2.receive_json(timeout=2)
+        self.assertEqual(hello["type"], "hello")
+        close = await ws1.receive()
+        self.assertEqual(close.type, web.WSMsgType.CLOSE)
+        self.assertEqual(close.data, 4009)
+        self.assertEqual(self.bridge.stage_owner, "pg-b")
+
+    async def test_hidden_incumbent_not_bumped_by_hidden_page(self):
+        # 两个后台页不互相顶：新页没声明可见时保持待命，避免 4009/4008 抖动。
+        ws1 = await self._stage(owner="pg-a")
+        await asyncio.sleep(0.05)
+        self.state.update_stage_hello({"page": "index.html",
+                                       "viewport": {"width": 1595, "height": 736,
+                                                    "visible": False}})
+        ws2 = await self.client.ws_connect(
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=0")
+        self._websockets.append(ws2)
+        error = await ws2.receive_json(timeout=2)
+        self.assertEqual(error["type"], "error")
+        self.assertEqual(self.bridge.stage_owner, "pg-a")
+        self.assertFalse(ws1.closed)
+
+    async def test_visible_page_cannot_bump_visible_incumbent(self):
+        # 现役页明确可见时，新页即使声明 visible=1 也不能抢会场大屏。
+        ws1 = await self._stage(owner="pg-a")
+        await asyncio.sleep(0.05)
+        self.state.update_stage_hello({"page": "index.html",
+                                       "viewport": {"width": 1595, "height": 736,
+                                                    "visible": True}})
+        self.assertFalse(self.state.stage_viewport_hidden())
+        ws2 = await self.client.ws_connect(
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1")
+        self._websockets.append(ws2)
+        error = await ws2.receive_json(timeout=2)
+        self.assertEqual(error["type"], "error")
+        self.assertEqual(self.bridge.stage_owner, "pg-a")
+
+    # ─── 只读观众屏广播 ────────────────────────────────────────────
+    async def test_viewer_gets_state_and_never_becomes_stage(self):
+        # 观众屏收到同一份 ShowState，但不注册舞台、不占 owner。
+        viewer = await self.client.ws_connect("/api/show/ws?role=viewer&page=index")
+        self._websockets.append(viewer)
+        hello = await viewer.receive_json(timeout=2)
+        self.assertEqual(hello["type"], "hello")
+        self.assertTrue(hello["data"].get("viewer"))
+        self.assertIsNone(self.bridge.stage_owner)
+        await self.bridge.push_state()
+        msg = await viewer.receive_json(timeout=2)
+        self.assertEqual(msg["type"], "state")
+        self.assertIn("revision", msg["data"])
+
+    async def test_viewer_is_asked_to_take_over_when_stage_leaves(self):
+        ws1 = await self._stage(owner="pg-a")
+        viewer = await self.client.ws_connect("/api/show/ws?role=viewer&page=index")
+        self._websockets.append(viewer)
+        hello = await viewer.receive_json(timeout=2)
+        self.assertEqual(hello["type"], "hello")
+        with patch("server.show_routes.VIEWER_PROMOTE_DELAY_SEC", 0.05):
+            await ws1.close()
+            state_msg = await viewer.receive_json(timeout=2)
+            self.assertEqual(state_msg["type"], "state")
+            self.assertFalse(state_msg["data"]["stage"]["online"])
+            promote = await viewer.receive_json(timeout=2)
+            self.assertEqual(promote["type"], "promote")
+            self.assertIn("revision", promote["data"]["state"])
 
     async def test_same_owner_refresh_takes_over(self):
         ws1 = await self._stage(owner="pg-a")

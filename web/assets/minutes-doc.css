@@ -13,6 +13,13 @@
     --md-blue: #1D4ED8;
     --md-blue-soft: #EFF6FF;
 }
+/* OpenViking 插画令牌：浅色默认值；深色在 @media screen 块内覆盖。 */
+:root {
+    --ov-ui-color-bg-1: #FFFFFF;
+    --ov-ui-color-border-2: #E4E4E7;
+    --ov-ui-color-border-3: #D4D4D8;
+    --ov-ui-color-text-2: #3F3F46;
+}
 .md-doc {
     color: var(--md-ink);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
@@ -214,6 +221,9 @@
     color: var(--md-red); font-size: 11px; font-weight: 700; white-space: nowrap;
 }
 .md-ai-pill::before { content: "✦"; font-size: 12px; }
+.md-hero-side { display: flex; flex-direction: row; align-items: center; gap: 12px; flex: 0 0 auto; }
+.md-hero-art { width: 240px; max-width: 32vw; color: #18181B; }
+.md-hero-art svg { display: block; width: 100%; height: auto; }
 .md-hero-compact h1 { font-size: 22px; }
 
 .md-summary {
@@ -257,6 +267,7 @@
 
 @media (max-width: 720px) {
     .md-hero h1 { font-size: 22px; }
+    .md-hero-art { display: none; }
     .md-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .md-chapters { grid-template-columns: 1fr; }
 }
@@ -279,7 +290,14 @@
         --md-green-soft: rgba(126, 226, 168, .12);
         --md-blue: #8AB4FF;
         --md-blue-soft: rgba(138, 180, 255, .12);
+        /* OpenViking 插画：气泡填充贴近纸面，描边/正文提亮 */
+        --ov-ui-color-bg-1: #16171C;
+        --ov-ui-color-border-2: rgba(255, 255, 255, .12);
+        --ov-ui-color-border-3: rgba(255, 255, 255, .24);
+        --ov-ui-color-text-2: #C9C9D1;
     }
+
+    html[data-theme="dark"] .md-hero-art { color: #E4E4E7; }
 
     /* 白底卡片/行在深色下改为半透明面板 */
     html[data-theme="dark"] .md-agenda-row,
@@ -323,6 +341,7 @@
    用 :root[data-theme]（比 theme.css 的 html[data-theme] 高一级）
    覆盖页面底色/卡片/标题，深色主题下打印也不会变成黑底。 */
 @media print {
+    .md-hero-art { display: none; }
     :root[data-theme="dark"] {
         color-scheme: light !important;
         --kt-page-bg: #FFFFFF;

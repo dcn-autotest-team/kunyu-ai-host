@@ -92,6 +92,32 @@ class PresentationTest(unittest.IsolatedAsyncioTestCase):
         await expect(slide).to_be_visible(timeout=10000)
         await expect(slide).to_have_attribute('alt','乙 · 问答 · 第 1 页')
 
+    async def test_screen_type_deck_goes_to_stage_and_pages_from_console(self):
+        p = await self.browser.new_page(viewport={'width': 1600, 'height': 1000})
+        stage = await self.browser.new_page()
+        await stage.goto(self.base + 'index.html?show_control=1')
+        await p.goto(self.base + 'console-next.html?rehearsal=1')
+        await p.locator('#takeoverPrompt').wait_for(state='visible')
+        await p.locator('#takeoverCancel').click()
+        await p.locator('#rbAcquire').click()
+        await expect(p.locator('#rbLease')).to_contain_text('已接管')
+        # 画面类型直接选 PPT：在环节里上传 → 选页 → 应用待播 → 确认上屏。
+        await p.locator('#kind').select_option('deck')
+        await p.locator('.deck-card input[type=file]').set_input_files(
+            dict(name='年度战略发布.pdf', mimeType='application/pdf', buffer=pdf()))
+        await expect(p.locator('.deck-card .deck-file')).to_have_count(1, timeout=30000)
+        await p.locator('.deck-card .deck-file').first.click()
+        await expect(p.locator('#apply')).to_be_enabled()
+        await p.locator('#apply').click()
+        await p.locator('#take').click()
+        slide = stage.locator('#stageDeckPage')
+        await expect(slide).to_be_visible()
+        await expect(slide).to_have_attribute('alt', '年度战略发布 · 第 1 页')
+        await stage.wait_for_function('document.querySelector("#stageDeckPage").naturalWidth>0')
+        # 后台翻页：编导台播出条改 program page，大屏跟随同一页。
+        await p.locator('#pgNext').click()
+        await expect(slide).to_have_attribute('alt', '年度战略发布 · 第 2 页')
+
     async def test_upload_from_empty_cue(self):
         p = await self.browser.new_page(viewport={'width':390,'height':844})
         await p.add_init_script("""sessionStorage.setItem('kunyu.console.agenda',JSON.stringify({

@@ -238,6 +238,20 @@
         return parts.join("；") + "。";
     }
 
+    // OpenViking spot illustrations rely on CSS variables, so they must be
+    // inlined (an <img> would not inherit the page's light/dark tokens).
+    function fillArt(host, url) {
+        if (!host || typeof host.innerHTML !== "string" || typeof fetch !== "function") return;
+        fetch(url, { credentials: "same-origin" })
+            .then(resp => (resp.ok ? resp.text() : ""))
+            .then(markup => {
+                if (!markup || !/^<svg[\s>]/.test(markup) || /<script/i.test(markup)) return;
+                host.innerHTML = markup;
+                if (host.setAttribute) host.setAttribute("aria-hidden", "true");
+            })
+            .catch(() => { /* keep the document readable when the asset is missing */ });
+    }
+
     function hero(model, mode) {
         const wrap = el("header", "md-hero");
         const left = el("div", "md-hero-main");
@@ -252,7 +266,10 @@
         left.appendChild(meta);
         wrap.appendChild(left);
         const right = el("div", "md-hero-side");
-        right.appendChild(el("span", "md-ai-pill", "AI 生成"));
+        // OpenViking 线稿风格的纪要插画，颜色随深浅主题变化。
+        const art = el("div", "md-hero-art");
+        fillArt(art, "/assets/minutes-art/minutes-notes.svg");
+        right.appendChild(art);
         wrap.appendChild(right);
         return wrap;
     }
@@ -463,4 +480,5 @@
 
     window.parseMinutesMarkdown = parseMinutes;
     window.renderMinutesMarkdown = renderMinutesMarkdown;
+    window.fillMinutesArt = fillArt;
 })();

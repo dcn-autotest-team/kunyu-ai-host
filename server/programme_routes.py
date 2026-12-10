@@ -3,6 +3,8 @@
 ``GET  /api/programme`` 读当前节目音色（舞台/编导台都可读）。
 ``POST /api/programme`` 写音色；控制令牌与 Show Control 共用
 ``KUNYU_CONTROL_TOKEN`` / ``EVENT_CONTROL_TOKEN``（未配置时放行，和现网一致）。
+``POST /api/tts/preview`` 用当前节目音色合成一段试听（议程彩排用）：
+只读节目设置 + 调用 8002 TTS，不建会话、不碰舞台、不改变会场音色。
 
 形象不在这里写：切换仍走 ``/api/avatar/activate``（会做会议门禁、备份与回滚），
 编导台只是把入口从舞台页搬过来。
@@ -18,6 +20,42 @@ from aiohttp import web
 
 from server import programme_state
 from utils.logger import logger
+
+# 试听只服务串词彩排；限制长度，避免被当成通用 TTS 网关长时间占用 GPU。
+TTS_PREVIEW_MAX_CHARS = 1200
+_TTS_PREVIEW_TIMEOUT = 90
+
+# 议程数字人彩排：合成同一段语音后交给 18830 渲成 MP4（自带 AAC 音轨），
+# 页面用 <video> 播放即可保证口型与声音同源。页面按 90 字左右切段，
+# 服务端再设一个上限兜底，避免一次请求长时间占住渲染卡。
+AGENDA_VIDEO_MAX_CHARS = 600
+_AGENDA_TTS_TIMEOUT = 120
+_AGENDA_RENDER_TIMEOUT = 240
+AGENDA_VIDEO_LOCK = web.AppKey("agenda_video_lock", asyncio.Lock)
+
+
+class SynthError(RuntimeError):
+    """TTS 合成失败：携带可直接返回给页面的状态码与中文提示。"""
+
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.message = message
+
+
+def _meeting_is_live() -> bool:
+    """会议正在主持时，彩排不得抢 18830 的渲染锁。
+
+    正式播报按 1.6s 分片连续请求 /render；一次彩排渲染会把这些分片堵在
+    渲染服务队列里，造成现场画面停格。会议一结束就恢复彩排渲染。
+    """
+    try:
+        from host.runner import LIVE_STATES, runner
+        brain = runner.brain
+        return bool(brain and brain.state in LIVE_STATES)
+    except Exception:  # noqa: BLE001 - 只读探测失败时按“未在开会”处理
+        return False
 
 
 def _control_token() -> str:
@@ -98,6 +136,166 @@ async def set_programme(request: web.Request) -> web.Response:
     return _json({"code": 0, "data": data})
 
 
+def _tts_base(request: web.Request) -> str:
+    opt = request.app.get("opt")
+    return str(getattr(opt, "TTS_SERVER", "") or os.getenv("TTS_SERVER", "")).rstrip("/")
+
+
+async def _synth_wav(request: web.Request, text: str, timeout: float) -> tuple[bytes, str, str]:
+    """按节目音色合成 WAV，音色只能来自 /api/programme + 服务端默认值。"""
+    data = await asyncio.to_thread(programme_state.load)
+    opt = request.app.get("opt")
+    voice = str(data.get("voice") or getattr(opt, "REF_FILE", "") or "").strip()
+    base = _tts_base(request)
+    if not base:
+        raise SynthError(503, "unavailable", "TTS_SERVER 未配置")
+
+    payload = {"input": text, "response_format": "wav"}
+    if voice:
+        payload["voice"] = voice
+    try:
+        client_timeout = aiohttp.ClientTimeout(total=timeout)
+        async with aiohttp.ClientSession(timeout=client_timeout) as session:
+            async with session.post(f"{base}/v1/audio/speech", json=payload) as resp:
+                if resp.status != 200:
+                    detail = (await resp.text())[:200]
+                    logger.warning("[PROGRAMME] tts failed: HTTP %s %s",
+                                   resp.status, detail)
+                    raise SynthError(
+                        502,
+                        "tts_error",
+                        f"节目音色 {voice or '默认'} 合成失败（HTTP {resp.status}）",
+                    )
+                audio = await resp.read()
+                ctype = (resp.headers.get("Content-Type") or "audio/wav")
+    except SynthError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - TTS 不可达时返回可读错误
+        logger.warning("[PROGRAMME] tts unreachable: %s", exc)
+        raise SynthError(
+            502,
+            "tts_error",
+            f"节目音色 {voice or '默认'} 暂不可用：{exc}",
+        ) from exc
+    if not audio:
+        raise SynthError(502, "tts_error", "TTS 返回空音频")
+    return audio, voice, ctype.split(";")[0].strip() or "audio/wav"
+
+
+async def preview_tts(request: web.Request) -> web.Response:
+    """用当前节目音色合成一段试听音频。
+
+    议程彩排页不再用浏览器自带的中文语音：勾选试听后由这里按节目音色合成，
+    保证听到的就是数字人上场时的声音。只读 ``/api/programme``，不建会话、
+    不写设置，因此不会影响正在进行的会议。
+    """
+    try:
+        body = await request.json()
+    except Exception:
+        return _json({"code": "invalid", "message": "invalid JSON"}, 400)
+    if not isinstance(body, dict):
+        return _json({"code": "invalid", "message": "expected a JSON object"}, 400)
+    text = str(body.get("text") or "").strip()
+    if not text:
+        return _json({"code": "invalid", "message": "text is required"}, 400)
+    if len(text) > TTS_PREVIEW_MAX_CHARS:
+        return _json({
+            "code": "invalid",
+            "message": f"试听文本最多 {TTS_PREVIEW_MAX_CHARS} 字；请分段后再试",
+        }, 400)
+
+    try:
+        audio, _voice, ctype = await _synth_wav(request, text, _TTS_PREVIEW_TIMEOUT)
+    except SynthError as exc:
+        return _json({"code": exc.code, "message": exc.message}, exc.status)
+    return web.Response(
+        body=audio,
+        content_type=ctype,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+async def agenda_video(request: web.Request) -> web.Response:
+    """议程彩排的数字人画面：节目音色 TTS + 18830 /render → 带音轨 MP4。
+
+    渲染服务的 MP4 已带 AAC 音轨，页面直接播放就能口型/声音同源。这里不建
+    WebRTC 会话、不碰正式舞台；但会议正在主持时会返回 409，让页面退回
+    音频彩排，避免把现场播报的渲染分片堵在队列里。
+    """
+    try:
+        body = await request.json()
+    except Exception:
+        return _json({"code": "invalid", "message": "invalid JSON"}, 400)
+    if not isinstance(body, dict):
+        return _json({"code": "invalid", "message": "expected a JSON object"}, 400)
+    text = str(body.get("text") or "").strip()
+    if not text:
+        return _json({"code": "invalid", "message": "text is required"}, 400)
+    if len(text) > AGENDA_VIDEO_MAX_CHARS:
+        return _json({
+            "code": "invalid",
+            "message": f"彩排画面每段最多 {AGENDA_VIDEO_MAX_CHARS} 字；请分段后再试",
+        }, 400)
+
+    if _meeting_is_live():
+        return _json({
+            "code": "meeting_live",
+            "message": "会议正在进行，彩排暂不生成数字人画面（已退回音频彩排）",
+        }, 409)
+
+    opt = request.app.get("opt")
+    render_url = str(getattr(opt, "render_url", "") or os.getenv("RENDER_URL", "")).rstrip("/")
+    if not render_url:
+        return _json({"code": "unavailable", "message": "渲染服务未配置（render_url）"}, 503)
+
+    lock = request.app.get(AGENDA_VIDEO_LOCK)
+    if lock is None:
+        lock = asyncio.Lock()
+        request.app[AGENDA_VIDEO_LOCK] = lock
+    async with lock:
+        try:
+            audio, voice, _ctype = await _synth_wav(request, text, _AGENDA_TTS_TIMEOUT)
+        except SynthError as exc:
+            return _json({"code": exc.code, "message": exc.message}, exc.status)
+
+        try:
+            client_timeout = aiohttp.ClientTimeout(total=_AGENDA_RENDER_TIMEOUT)
+            async with aiohttp.ClientSession(timeout=client_timeout) as session:
+                async with session.post(
+                        f"{render_url}/render",
+                        data=audio,
+                        headers={"Content-Type": "application/octet-stream"}) as resp:
+                    if resp.status != 200:
+                        detail = (await resp.text())[:200]
+                        logger.warning("[PROGRAMME] agenda render failed: HTTP %s %s",
+                                       resp.status, detail)
+                        return _json({
+                            "code": "render_error",
+                            "message": f"数字人渲染失败（HTTP {resp.status}）",
+                        }, 502)
+                    mp4 = await resp.read()
+        except Exception as exc:  # noqa: BLE001 - 渲染服务不可达
+            logger.warning("[PROGRAMME] agenda render unreachable: %s", exc)
+            return _json({
+                "code": "render_error",
+                "message": f"数字人渲染暂不可用：{exc}",
+            }, 502)
+    if not mp4:
+        return _json({"code": "render_error", "message": "渲染服务返回空画面"}, 502)
+    logger.info("[PROGRAMME] agenda avatar clip voice=%s text=%d chars",
+                voice or "default", len(text))
+    return web.Response(
+        body=mp4,
+        content_type="video/mp4",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 def setup_programme_routes(app: web.Application) -> None:
+    from server.copy_assist import setup_copy_assist
+    setup_copy_assist(app, _authorized)
+    app[AGENDA_VIDEO_LOCK] = asyncio.Lock()
     app.router.add_get("/api/programme", get_programme)
     app.router.add_post("/api/programme", set_programme)
+    app.router.add_post("/api/tts/preview", preview_tts)
+    app.router.add_post("/api/agenda/video", agenda_video)

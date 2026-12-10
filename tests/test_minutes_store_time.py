@@ -5,7 +5,8 @@ from datetime import datetime
 from pathlib import Path
 
 from host.minutes.store import (
-    close_meeting, connect, init_db, iso_time, list_meetings, now_iso,
+    close_meeting, connect, init_db, iso_time, list_meetings, list_minutes_docs,
+    now_iso,
 )
 
 
@@ -74,6 +75,32 @@ class StoreTimeTest(unittest.TestCase):
             conn.close()
             row = list_meetings(5, db_path=db)[0]
             self.assertEqual(row["agenda_json"], agenda)
+
+    def test_list_minutes_docs_ignores_newer_meetings_without_minutes(self):
+        with tempfile.TemporaryDirectory(prefix="minutes-docs-") as tmp:
+            db = Path(tmp) / "meetings.db"
+            init_db(db)
+            conn = connect(db)
+            conn.execute(
+                "INSERT INTO meetings (meeting_key, meeting_id, status, started_at, ended_at, "
+                "updated_at) VALUES ('old-doc', 'm1', 'closed', '2026-12-09T10:00:00', "
+                "'2026-12-09T10:02:00', '2026-12-09T10:02:00')"
+            )
+            conn.execute(
+                "INSERT INTO minutes_docs (meeting_key, md_name, generated_at) "
+                "VALUES ('old-doc', 'old.md', '2026-12-09T10:02:00')"
+            )
+            # 新得多、但没有纪要的空场次（测试/空会议）不能把旧纪要挤出窗口
+            for i in range(3):
+                conn.execute(
+                    "INSERT INTO meetings (meeting_key, meeting_id, status, started_at, "
+                    "updated_at) VALUES (?, 'default', 'closed', '2026-12-10T09:00:00', "
+                    "'2026-12-10T11:00:00')",
+                    (f"empty-{i}",),
+                )
+            conn.close()
+            self.assertEqual([r["md_name"] for r in list_minutes_docs(30, db_path=db)], ["old.md"])
+            self.assertEqual(len(list_meetings(30, db_path=db)), 4)
 
 
 if __name__ == "__main__":

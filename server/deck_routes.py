@@ -1,0 +1,132 @@
+"""Internal slide conversion. Only flattened pages leave the per-job sandbox."""
+import asyncio
+import json
+import os
+import re
+import shutil
+import tempfile
+import uuid
+from pathlib import Path
+
+from aiohttp import web
+
+MAX_INPUT = 32 * 1024**2
+MAX_PAGES = 50
+ROOT = Path(__file__).resolve().parents[1] / "meeting_host" / "presentations"
+DECK_ID = re.compile(r"[0-9a-f]{32}")
+
+
+async def _run(job, argv, timeout):
+    overlay = Path(os.getenv("KUNYU_IMPRESS_ROOT", str(Path.home()/".local/share/kunyu-impress-7.3")))
+    cmd = ["bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--clearenv",
+           "--ro-bind", "/usr/bin", "/usr/bin", "--ro-bind", "/usr/share", "/usr/share", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
+           "--ro-bind", "/etc/fonts", "/etc/fonts", "--ro-bind-try", "/etc/libreoffice", "/etc/libreoffice",
+           "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--bind", str(job), "/work",
+           "--chdir", "/work", "--setenv", "HOME", "/tmp", "--setenv", "PATH", "/usr/bin",
+           "--setenv", "LANG", "C.UTF-8", "--setenv", "SAL_USE_VCLPLUGIN", "svp"]
+    arch = os.uname().machine+"-linux-gnu"
+    cmd.extend(["--ro-bind", "/usr/lib/"+arch, "/usr/lib/"+arch, "--ro-bind", "/usr/lib/locale", "/usr/lib/locale"])
+    for loader in Path("/usr/lib").glob("ld-linux*.so*"):
+        cmd.extend(["--ro-bind", str(loader.resolve()), str(loader)])
+    if Path("/lib64").exists():
+        cmd.extend(["--ro-bind", "/lib64", "/lib64"])
+    if overlay.is_dir():
+        cmd.extend(["--ro-bind", str(overlay/"usr/lib/libreoffice"), "/usr/lib/libreoffice",
+                    "--ro-bind", str(overlay/"etc/libreoffice"), "/etc/libreoffice",
+                    "--ro-bind", str(overlay/"usr/lib"/arch), "/deps",
+                    "--setenv", "LD_LIBRARY_PATH", "/deps:/usr/lib/libreoffice/program"])
+    else:
+        cmd.extend(["--ro-bind-try", "/usr/lib/libreoffice", "/usr/lib/libreoffice"])
+    cmd += ["--cap-drop", "ALL", "--", "/usr/bin/prlimit", "--cpu=65", "--as=2147483648",
+            "--fsize=134217728", "--nofile=256", "--", *argv]
+    proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE,
+                                                stderr=asyncio.subprocess.DEVNULL)
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout)
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+    if proc.returncode:
+        raise ValueError("转换器未能读取文件，请检查文件或导出 PDF 再试。")
+    return out
+
+
+async def convert(job, ext):
+    if ext != ".pdf":
+        # Use the command wrapper to initialize a private LibreOffice profile.
+        await _run(job, ["/usr/lib/libreoffice/program/soffice", "-env:UserInstallation=file:///tmp/lo",
+                         "--headless", "--convert-to", "pdf:impress_pdf_Export", "--outdir", "/work",
+                         "/work/input"+ext], 70)
+    pdf = job/"input.pdf"
+    if pdf.is_symlink() or not pdf.is_file():
+        raise ValueError("未生成 PDF，请检查演示文稿。")
+    meta = await _run(job, ["pdfinfo", "input.pdf"], 10)
+    match = re.search(rb"(?m)^Pages:\s+(\d+)\s*$", meta)
+    if not match or not 1 <= int(match[1]) <= MAX_PAGES:
+        raise ValueError("每份演示文稿支持 1–50 页。")
+    count = int(match[1])
+    await _run(job, ["pdftoppm", "-scale-to", "1440", "-jpeg", "-jpegopt", "quality=86",
+                     "input.pdf", "slide"], 70)
+    images = sorted(job.glob("slide-*.jpg"), key=lambda p:int(p.stem.split("-")[-1]))
+    if len(images) != count or any(p.is_symlink() or not p.is_file() for p in images):
+        raise ValueError("页面转换不完整，未导入。")
+    return images
+
+
+def setup_deck_routes(app, authorized, root=None):
+    root = ROOT if root is None else root
+    lock = asyncio.Lock()
+
+    async def upload(req):
+        if not authorized(req):
+            raise web.HTTPUnauthorized()
+        if req.headers.get("Origin", f"{req.scheme}://{req.host}") != f"{req.scheme}://{req.host}":
+            raise web.HTTPForbidden()
+        if lock.locked():
+            return web.json_response({"message":"正在转换其他文稿，请稍后重试。"},status=429)
+        async with lock:
+            root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if sum(p.stat().st_size for p in root.glob("*/*.jpg")) > 2*1024**3 or len(list(root.glob("*/meta.json"))) >= 200:
+                return web.json_response({"message":"文稿库空间已满，请联系管理员归档。"},status=507)
+            try:
+                with tempfile.TemporaryDirectory() as tmp:
+                    job = Path(tmp)
+                    part = await (await req.multipart()).next()
+                    ext = Path((part.filename if part else "") or "").suffix.lower()
+                    if ext not in (".ppt",".pptx",".pdf"):
+                        raise ValueError("请选择 PPT、PPTX 或 PDF。")
+                    size = 0
+                    with (job/("input"+ext)).open("xb") as out:
+                        while chunk := await part.read_chunk():
+                            size += len(chunk)
+                            if size > MAX_INPUT:
+                                raise ValueError("单个文件不得超过 32 MB。")
+                            out.write(chunk)
+                    pages = await convert(job, ext)
+                    deck = uuid.uuid4().hex
+                    entry = {"id":deck,"title":Path(part.filename).stem[:160],"pages":len(pages)}
+                    with tempfile.TemporaryDirectory(dir=root) as staging:
+                        dest = Path(staging)/"pages"
+                        dest.mkdir()
+                        for i, path in enumerate(pages,1):
+                            shutil.copyfile(path,dest/f"{i}.jpg")
+                        (dest/"meta.json").write_text(json.dumps(entry,ensure_ascii=False))
+                        dest.rename(root/deck)
+                    return web.json_response(entry,status=201)
+            except (ValueError, asyncio.TimeoutError, OSError) as e:
+                msg = str(e) if isinstance(e,ValueError) else "转换超时或本机转换器不可用。"
+                return web.json_response({"message":msg},status=422)
+
+    async def image(req):
+        deck = req.match_info["deck"]
+        page = req.match_info["page"]
+        if not DECK_ID.fullmatch(deck) or not re.fullmatch(r"[1-9][0-9]?",page):
+            raise web.HTTPNotFound()
+        path = root/deck/(page+".jpg")
+        if not path.is_file():
+            raise web.HTTPNotFound()
+        return web.FileResponse(path,headers={"Cache-Control":"private, max-age=3600","X-Content-Type-Options":"nosniff"})
+
+    app.router.add_post("/api/show/decks",upload)
+    app.router.add_get("/api/show/decks/{deck}/{page}.jpg",image)

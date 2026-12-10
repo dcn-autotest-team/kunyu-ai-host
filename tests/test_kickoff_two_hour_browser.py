@@ -47,8 +47,9 @@ class TwoHourAgenda(unittest.TestCase):
                             page.locator("#edit-minutes").fill("13")
                             page.locator("#edit-form button[type=submit]").click()
                             expect(page.locator("#total-duration")).to_have_text("121 分钟")
+                            page.get_by_text("节目单备份", exact=True).click()
                             with page.expect_download() as export:
-                                page.get_by_role("button", name="导出节目单").click()
+                                page.get_by_role("button", name="导出备份").click()
                             payload = Path(export.value.path()).read_bytes()
                             plan = json.loads(payload)
                             self.assertEqual(sum(x["minutes"] for x in plan["cues"]),121)

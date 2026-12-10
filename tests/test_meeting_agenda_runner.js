@@ -13,6 +13,7 @@ function setup(spec = {}) {
     guard:spec.guard || (()=>true),
     speak:arg => {sent.push(arg); return (spec.speak || completed)(arg);},
     stop:arg => {stops.push(arg); return (spec.stop || stopped)(arg);},
+    autoAdvance:!!spec.auto,
     onState:s => {states.push(s); if (spec.onState) spec.onState(s);}
   });
   return {r,sent,stops,states};
@@ -36,6 +37,31 @@ test('human / break / controlled Q&A / buffer / empty fixed cue hold instead of 
     await tick(); assert.equal(r.getState().index,i); assert.ok(r.continue()); assert.equal(r.continue(),false);
   }
   await tick();assert.equal(r.getState().phase,'complete');assert.deepEqual(sent.map(x=>x.text),['请嘉宾登台。']);
+});
+
+test('one-shot auto mode plays every segment through without operator confirmation', async () => {
+  const {r,sent} = setup({auto:true});
+  const plan=[cue('a'),cue('b','human','请嘉宾登台。'),cue('c','break',''),cue('d','qa',''),cue('e','buffer','机动时间，稍作调整。'),cue('f')];
+  r.arm(plan); assert.ok(r.start());
+  for (let i=0;i<20 && r.getState().phase!=='complete';i++) await tick();
+  assert.equal(r.getState().phase,'complete');
+  assert.equal(r.getState().index,plan.length);
+  assert.deepEqual(sent.map(x=>x.text),['主持词 a','请嘉宾登台。','机动时间，稍作调整。','主持词 f']);
+  assert.deepEqual(r.getState().ledger.map(x=>x.status),
+    ['completed','completed','completed','completed','completed','completed']);
+  assert.equal(r.continue(),false);
+});
+
+test('one-shot can be switched on at an existing manual hold', async () => {
+  const {r,sent} = setup();
+  const plan=[cue('a','human','请嘉宾登台。'),cue('b','break',''),cue('c')];
+  r.arm(plan); assert.ok(r.start()); await tick();
+  assert.equal(r.getState().phase,'waiting');
+  assert.ok(r.playThrough());
+  for (let i=0;i<20 && r.getState().phase!=='complete';i++) await tick();
+  assert.equal(r.getState().phase,'complete');
+  assert.deepEqual(sent.map(x=>x.text),['请嘉宾登台。','主持词 c']);
+  assert.deepEqual(r.getState().ledger.map(x=>x.status),['completed','completed','completed']);
 });
 
 test('takeover aborts synchronously, requests one stop, ignores late completion, never replays the interrupted cue', async () => {

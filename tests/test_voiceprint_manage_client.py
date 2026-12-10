@@ -105,7 +105,6 @@ class ManageVoiceprintEnrollTest(unittest.TestCase):
             page = browser.new_page()
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
-            page.on("dialog", lambda d: d.accept())
             page.route("**/api/**", handle_api)
             page.goto(self.base + "/manage.html#settings", wait_until="load", timeout=20000)
 
@@ -144,6 +143,7 @@ class ManageVoiceprintEnrollTest(unittest.TestCase):
             self.assertEqual(len(posted[0]["embedding"]), 192)
 
             page.locator("#vpManageList .vp-manage-del").click()
+            page.get_by_role("button", name="删除声纹", exact=True).click()
             page.wait_for_function(
                 "document.getElementById('vpManageBadge').textContent.includes('0 个')",
                 timeout=5000,

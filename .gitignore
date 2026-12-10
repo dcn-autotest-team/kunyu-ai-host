@@ -40,6 +40,7 @@ web/assets/vendor/ort/
 *.mp3
 *.wav
 !web/baseline/meeting.wav
+!web/assets/demo-voice-samples/*.wav
 web/baseline/local/
 *.aac
 *.flac

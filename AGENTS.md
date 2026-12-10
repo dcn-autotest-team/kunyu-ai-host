@@ -56,9 +56,14 @@ ssh kuntai 'cat /root/kunyu-app/VERSION'
 
 ## 3. 150 运行时要点（踩过的坑）
 
-- **编导台入口（2026-12-10 起）**：`/console.html` 是跳转页，默认落到新版 `web/console-next.html?rehearsal=1&remote=1`（真实播控）。旧界面保留在 `/console-legacy.html` 作为回滚；`console-notion-demo.html` 只做兼容跳转。新版页面未接管播控时全部写入按钮只读，接管后才写 Show Control；关闭页面自动交还租约，刷新自动接回。
+- **编导台入口（2026-12-10 起）**：`/console.html` 是跳转页，默认落到新版 `web/console-next.html?rehearsal=1&remote=1`（真实播控）。旧界面保留在 `/console-legacy.html` 作为回滚；`console-notion-demo.html` 只做兼容跳转。新版页面未接管播控时全部写入按钮只读，接管后才写 Show Control；关闭页面自动交还租约，刷新自动接回。进页时若播控空闲，页面会主动弹一次「接管并占用播控？」（`#takeoverPrompt`，确认即 `lease_acquire`；选「先只读查看」不再重复弹）；若已被别的编导占用则不弹窗，只在条上显示「交接控制」按钮。
+- **会议主线（2026-12-10）**：五页顶部共用 `nav[data-meeting-flow]` 流程条（`web/assets/js/meeting-flow.js` + `meeting-flow.css`），主线为 **① 编排节目单 kickoff → ② 议程彩排 meeting-agenda → ③ 接管播控 console → ④ 开会大屏 index → ⑤ 纪要 minutes**；`host.html` 是听会/答疑/结束会议的主持控制页，作为辅助入口不挂流程条。流程条只读 `/api/show/state` 与 `/api/host/status`，不持租约、不写 ShowState；内嵌模式（`?embedded=1` / `?desk=1`）不显示。流程条右侧有「← 上一步」与「下一步」，已走过的步骤可点回看，更后面的步骤只显示状态；回退带 `?from=<当前步骤>`，kickoff/agenda 据此从 `sessionStorage` 恢复上次交接的运行单，回退到播控/大屏时按窗口名复用已开标签页，不重开一页顶掉正在播的画面。kickoff 新增「带去议程彩排 →」写 `kunyu.meeting-agenda.incoming` 后跳 `#handoff`，原「交给正式编导台 →」保留为直达捷径。细则与交接键见 `docs/MEETING-MAINLINE.md`。
+- **会议议程交接（2026-12-10）**：`console.html`/`console-next.html` 收到 `?agenda=handoff` 不再展开编导台里的议程嵌入卡，直接跳 `meeting-agenda.html#handoff` 全页编辑（交接单放在一次性 `sessionStorage(kunyu.meeting-agenda.incoming)`，不塞进地址栏）；议程页「交给正式编导台」写回 `kunyu.console.agenda` 并回 `console.html?agenda=loaded`，编导台启动时强制载入一次后把参数从地址栏移除（刷新以本页草稿为准）。
+- **议程「一次播完」（2026-12-10）**：议程页/编导台嵌入卡新增「一次播完（不逐项确认）」。空闲时点击会以自动推进模式开跑；在「等待人工确认」时点击则从当前环节起改为自动推进。有串词的播完自动继续，空串词环节直接跳过；仍可随时「人工接管」。常规「开始本机彩排」保持原样（嘉宾/茶歇/问答/机动仍需人工确认）。实现见 `meeting-agenda-runner.js` 的 `autoAdvance`/`playThrough`。
+- **议程彩排数字人（2026-12-10）**：独立打开 `meeting-agenda.html` 彩排时，`POST /api/agenda/video` 用节目音色合成 WAV 再交 18830 `/render` 成带 AAC 音轨的 MP4，页面 `<video>` 直接播放（口型与声音同源），字幕按串词文本叠在画面底部。默认静音只关声音，画面/口型/字幕照常。`host.runner` 处于 `discussing/closing` 时接口 409，页面退回 `POST /api/tts/preview` 音频彩排，避免抢现场播报的渲染队列；内嵌编导台不重复渲染。
 - **新版编导台隔离彩排**：`venv/bin/python scripts/rehearsal_server.py --host 0.0.0.0 --port 18127`，独立状态目录 `test-artifacts/rehearsal/`，不读写 150 正式节目；地址 `https://<host>:18127/console-next.html?rehearsal=1&remote=1`。该实例没有数字人/Avatar 会话，说话/打断/上传音频会返回 409。
 - **新版已接**：播出/待播、上屏/回切、安全画面与长按静音、输出开关（声音/字幕/大屏/录制）、节目形象启用（`/api/avatar/activate`）与音色（`/api/programme`）、文字屏幕资料与演示文稿（`graphic_*`/`deck_back`）、说话/打断/音频上传、运行单面板（`#meetingAgenda`）、上线预检、会议状态、事件日志（`/api/show/audit`）、服务器指标（`/api/admin/metrics`）。
+- **画面类型含 PPT（2026-12-10）**：新版台编辑单个环节时，「画面类型」新增「演示文稿（PPT）」；按环节添加/选择 PPT、选页送入待播，确认上屏走 `graphic_take`，大屏按 `graphic.program` 显示同一页；播出条 `pgPrev`/`pgNext` 直接发 `graphic_page` 给后台翻页。回归：`tests/test_console_rehearsal.py::test_screen_type_deck_takes_air_and_pages_from_console`、`tests/test_presentation_workflow.py::test_screen_type_deck_goes_to_stage_and_pages_from_console`。
 - **新版会议控制（2026-12-10）**：工具页「会议主持」卡在开会时显示「下一项」「结束会议」，对应 `POST /api/host/advance`、`POST /api/host/close`（走 `brain.advance` / `brain.close_meeting`）。实测按钮推进 0→1、按钮结束出纪要，纪要含 `[advance]`/`[closing]`。
 - **新版文稿/形象/移动端实测（2026-12-10）**：生产上传 2 页 PDF 后预览→上屏→翻页→回切→撤下全部 applied；「启用此形象」对当前形象返回 `changed:false` 且不重启渲染；形象切换受模板可渲染限制（当前仅 `tpl_stage_man_illustrated` 可渲染），其余形象会 400，属产品限制。390×844 下工作区与工具页横向溢出 0。
 - **音画实测与基线恢复（2026-12-10）**：生产从 T13 暖光女主持 + `zh_spark_yanglan` 恢复到批准基线 **T16 `tpl_meeting_room_man` + `zh_meet_m01`**（工具页「呈现基线」可一键恢复）。`tests/tools/av_sync_gate.py --id AVSYNC-COMMERCIAL-20261210B`：**14 PASS / 0 FAIL / 2 REVIEW / 1 SKIP**，frame media offset p50 **-22.9ms**、p95_abs **43.3ms**、drift 61.9ms、slope -3.3ms/min，元素偏移 35ms，丢帧 0，29.35fps；REVIEW 为嘴部包络弱相关与浏览器 rVFC 采样稀疏。门禁注意：`--components` 的 `tts.duration` 有抖动（首跑 17.4% FAIL、重跑 PASS）；`--e2e` 两次均缺 `host_speech.final_to_audio_s` 观测（E2E FAIL），需单独补测后再用于发布门禁。
@@ -81,6 +86,7 @@ ssh kuntai 'cat /root/kunyu-app/VERSION'
 - **收音准确率/长稳（2026-12-05 实测）**：`MAX_SPEECH_FRAMES=180` 硬切已加 `HOST_ASR_SPLIT_OVERLAP_SEC=0.5` 尾部重叠+去重，20 组片段噪声/混响 CER 降 1.6–2.3 个点（详见 `deploy/docs/PITFALLS.md`）
 - **ASR 修复门禁缺口（2026-12-05，P0）**：`host/kuntai_asr.py` 的 18s 重叠修复已部署到 8010，但**没有跑 §8 的五道性能门禁、没有 GATE.md**（详见 `deploy/docs/PITFALLS.md`）
 - **一个节目、多观众（2026-12-07）**：8010 只保留一路数字人渲染（`session_manager` 里的节目会话），所有页面通过 `MediaRelay` 订阅同一路音视频（详见 `deploy/docs/PITFALLS.md`）
+- **舞台页 / 观众屏（2026-12-10）**：`/api/show/ws` 分两个角色——`role=stage` 是唯一写入舞台页（执行命令、回传监视帧、拥有大屏/声音输出，同一时间只认一个）；`role=viewer` 是只读观众屏，收同一份 ShowState 显示名牌/资料/字幕/安全画面，但不执行命令、不报帧、不占舞台位。舞台页离开 5 秒后服务端给观众屏发 `promote`，可见页才去接管；现役页在后台（`viewport.visible=false`）时新可见页可直接接管。`index.html` 被 4008/4009 拒绝后自动转观众屏，不再空白待命。详见 `deploy/docs/PITFALLS.md`。
 - **音色库（8002）持久化**：`/root/prod/start_all.sh` 启动成功后自动跑 `python3 scripts/seed_voices_8002.py`（只补缺失音色并校验 `config.yaml` 的 `REF_FILE`（详见 `deploy/docs/PITFALLS.md`）
 - **不要 `docker restart prod-tts`**：（2026-12-07 实测）：容器 entrypoint 是 `sleep infinity`，`docker restart` 只保留容器文件系统（speaker cache 在），**不会自动拉起 vLLM**（详见 `deploy/docs/PITFALLS.md`）
 - **TTS 防卡顿配置**：不要改回纯流式/1.28 以下（详见 `deploy/docs/PITFALLS.md`）
@@ -97,6 +103,7 @@ ssh kuntai 'cat /root/kunyu-app/VERSION'
 - **远程编导台 / Show Control v1（2026-12-06）**：`/console.html` 为权威演出控制面（ShowState revision + 租约 + 幂等命令 + 审计 + Program（详见 `deploy/docs/PITFALLS.md`）
   - **2026-12-08 韧性修正**：`stage.online` 改为 WS 连接态（心跳旧显示「画面暂停」，`stage.stale` 才是心跳旧）（详见 `deploy/docs/PITFALLS.md`）
 - **屏幕资料侧栏（2026-12-07，2026-12-08 改为广播图形层）**：数字人仍只念 speech-first 摘要，字幕/TTS 不变（详见 `deploy/docs/PITFALLS.md`）
+- **会议收尾自动清场（2026-12-10）**：`MeetingEndWatcher`（`server/show_routes.py`）每 2s 只读 `host.runner.runner.brain.state`；会议 `closing`→`closed`（或 runner 换/清 brain）后调用 `ShowState.reset_after_meeting()` 撤下 `graphic.program`/`previous_deck`，把 `lower_third`/`qa_card` 退回 `avatar_live` 并下发舞台。`holding`/`emergency_line`/`blackout` 和编导 `preview` 不动。舞台刷新/多观众仍从同一份 ShowState 恢复，所以收尾后刷新不会再带出上一场的屏幕资料/名牌。**编导推屏的内容不做“无人控台自动清场”（2026-12-10 用户明确要求）：即使关掉编导台/大屏页，桌面上的名牌与屏幕资料也保留在 ShowState 里，重新打开 `index.html` 照常恢复。**验收 `tests/test_show_state.py::test_reset_after_meeting_clears_material_and_name_card`、`tests/test_show_routes.py::MeetingEndWatcherTest`。
 - **编导台视觉基线（2026-12-07 用户选定 / 2026-12-08 已合并）**：方向：科技演播室、常暗监视墙、信号源机架、HUD、切播台（FTB/PANIC 按住）、运行单、事件日志、帧跟踪（详见 `deploy/docs/PITFALLS.md`）
 - **本机 8010 启动**：`powershell -ExecutionPolicy Bypass -File scripts/start_windows.ps1 -A（详见 `deploy/docs/PITFALLS.md`）
 

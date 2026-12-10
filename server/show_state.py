@@ -52,7 +52,7 @@ MAX_GRAPHIC_TEXT = 6000
 MAX_GRAPHIC_CITATIONS = 6
 MAX_GRAPHIC_PAGES = 50
 GRAPHIC_LAYOUTS = frozenset({"side", "over_shoulder", "full"})
-GRAPHIC_KINDS = frozenset({"table", "diagram", "code", "material"})
+GRAPHIC_KINDS = frozenset({"table", "diagram", "code", "material", "deck"})
 
 DEFAULT_STATE_PATH = "meeting_host/show/state.json"
 DEFAULT_AUDIT_PATH = "meeting_host/show/audit.jsonl"
@@ -75,6 +75,8 @@ SCENE_DATA_FIELDS: Dict[str, tuple] = {
 }
 # program_set 直接切到这些场景不需要 confirm=true；带观众内容的卡片需要二次确认。
 SAFE_PROGRAM_SCENES = frozenset({"avatar_live", "holding", "emergency_line", "blackout"})
+# 只属于某一场会议、不能跨场留存的节目场景：名牌和现场问答卡。
+MEETING_CONTENT_SCENES = frozenset({"lower_third", "qa_card"})
 CAPTION_MODES = frozenset({"all", "host_only", "off"})
 
 # 由舞台页执行、需要 command + ack 的本地动作。
@@ -110,6 +112,7 @@ PUBLIC_ACTIONS = LEASE_ACTIONS | frozenset({
     "captions_clear",
     "graphic_preview",
     "graphic_take",
+    "deck_back",
     "graphic_clear",
     "graphic_page",
     "say_text",
@@ -408,6 +411,7 @@ class ShowState:
                 self._graphic = {
                     "preview": self._restore_graphic(graphic.get("preview"), now),
                     "program": self._restore_graphic(graphic.get("program"), now),
+                    "previous_deck": self._restore_graphic(graphic.get("previous_deck"), now),
                 }
             logger.info("[SHOW] restored revision=%s program=%s prev=%d",
                         self._revision, self._program.get("scene"),
@@ -492,6 +496,49 @@ class ShowState:
             return False
         now = int(now_ms if now_ms is not None else self._clock())
         return (now - self._stage_last_seen_ms) <= int(STAGE_STALE_SEC * 1000)
+
+    def stage_heartbeat_stale(self, now_ms: Optional[int] = None) -> bool:
+        """现役舞台页是否已停止心跳（页面冻结/机器掉线但 WS 还没断）。
+
+        编导台用它区分“在线但画面暂停”；`StageBridge.attach` 用它决定
+        是否允许新页面接管：心跳停超过 STAGE_STALE_SEC 的僵尸舞台页不能
+        永久占着唯一舞台位（2026-12-10 大屏机器掉线后所有页面只能待命）。
+        """
+        if not self._stage_connected:
+            return False
+        if self._stage_last_seen_ms is None:
+            return True
+        now = int(now_ms if now_ms is not None else self._clock())
+        return (now - self._stage_last_seen_ms) > int(STAGE_STALE_SEC * 1000)
+
+    def stage_viewport_zero(self) -> bool:
+        """现役舞台页上报的视口宽度是否为 0（没有真实窗口的页面）。
+
+        无头浏览器/零尺寸容器里的 index.html 心跳、帧回传都正常，却永远
+        不会出现在任何屏幕上；它占住唯一舞台位时，真正的大屏页只能待命
+        （2026-12-10 生产实测：incumbent viewport=0×0，104k 条 4008 拒绝）。
+        只认显式 width<=0，缺字段的老客户端不受影响。
+        """
+        viewport = self._stage_viewport
+        if not isinstance(viewport, dict) or "width" not in viewport:
+            return False
+        try:
+            return int(viewport.get("width")) <= 0
+        except (TypeError, ValueError):
+            return False
+
+    def stage_viewport_hidden(self) -> bool:
+        """现役舞台页是否明确上报自己在后台/最小化（viewport.visible=false）。
+
+        切到别的标签页或最小化后，页面不再出现在任何屏幕上，却仍然持有
+        唯一的舞台位；此时新打开的大屏页会被 4008 永久挡在待命
+        （2026-12-10 实测：incumbent visible=false，四个新页反复重试）。
+        只认显式 false，缺字段的老客户端不受影响。
+        """
+        viewport = self._stage_viewport
+        if not isinstance(viewport, dict):
+            return False
+        return viewport.get("visible") is False
 
     def active_lease(self, now_ms: Optional[int] = None) -> Optional[Dict[str, Any]]:
         now = int(now_ms if now_ms is not None else self._clock())
@@ -675,6 +722,11 @@ class ShowState:
         conn = _text(data.get("conn"), 40)
         if conn:
             self._avatar["conn"] = conn
+        # 每 2s 的 status 也带 viewport；只在 hello 里更新会让“舞台页切到后台”
+        # 这条状态一直停在最后一次 hello（编导台看到黑帧却不出暂停提示）。
+        viewport = data.get("viewport")
+        if isinstance(viewport, dict):
+            self._stage_viewport = _clean(viewport)
         for key in ("speaking", "recording"):
             val = _as_bool(data.get(key))
             if val is not None:
@@ -727,6 +779,41 @@ class ShowState:
             else:
                 self._meeting[key] = _text(data.get(key), 300) or None
         self._updated_at = now
+
+    def reset_after_meeting(self, now_ms: Optional[int] = None) -> bool:
+        """会议收尾后把节目与图形层退回待机，上一场内容不跨场留存。
+
+        名牌（lower_third）/现场问答卡和屏幕资料都是本场会议的内容。留在
+        ShowState 里的话，舞台页刷新、换场或新观众加入都会从同一份 state
+        恢复它们：2026-12-10 现场在会议收尾后刷新大屏，仍看到上一场的
+        “联调验收…”资料和“正式开场”名牌。安全画面（holding/emergency_line/
+        blackout）是操作者显式选择的状态，这里不动；preview 是编导的工作稿，
+        也不清，避免误删下一场已准备好的待播内容。
+        """
+        now = int(now_ms if now_ms is not None else self._clock())
+        with self._lock:
+            changed = False
+            graphic = self._graphic
+            if graphic.get("program") is not None:
+                graphic["program"] = None
+                changed = True
+            if graphic.pop("previous_deck", None) is not None:
+                changed = True
+            scene = str(self._program.get("scene") or "avatar_live")
+            if scene in MEETING_CONTENT_SCENES:
+                self._set_program("avatar_live", {}, now)
+                changed = True
+            # 场间回滚没有意义，留着还会把上一场的名牌带回来。
+            if self._program.get("prev"):
+                self._program["prev"] = []
+                changed = True
+            if not changed:
+                return False
+            self._bump(now)
+        self.save_state()
+        self._audit({"action": "meeting_end_reset", "actor": "system",
+                     "code": "ok", "args": {}})
+        return True
 
     def add_caption(self, data: Any, now_ms: Optional[int] = None) -> bool:
         if not isinstance(data, dict):
@@ -1198,6 +1285,7 @@ class ShowState:
             self._audio["muted"] = True
             self._captions["visible"] = False
             # 安全画面是最高优先级：图形层也必须下屏，不能压在“直播暂停”上。
+            self._graphic.pop("previous_deck", None)
             self._graphic["program"] = None
             self._bump(now)
             mutated = True
@@ -1257,10 +1345,24 @@ class ShowState:
             if not isinstance(preview, dict):
                 raise ShowCommandError("预览没有屏幕资料，先应用预览",
                                        400, "invalid")
+            if preview.get("kind") == "deck" and self._program["scene"] not in ("avatar_live", "lower_third"):
+                raise ShowCommandError("先恢复正常播出场景，再上屏 PPT", 409, "unsafe_scene")
+            old = self._graphic.get("program")
+            if old and old.get("kind") == "deck" and preview["id"] != old["id"]:
+                self._graphic["previous_deck"] = copy.deepcopy(old)
             program = copy.deepcopy(preview)
             program["taken_at"] = now
             program["since"] = now
             self._graphic["program"] = program
+            self._bump(now)
+            mutated = True
+
+        elif action == "deck_back":
+            old, current = self._graphic.get("previous_deck"), self._graphic.get("program")
+            if (not old or not current or current.get("kind") != "deck"
+                    or self._program["scene"] not in ("avatar_live", "lower_third")):
+                raise ShowCommandError("当前不能回切文稿", 409, "invalid")
+            self._graphic["previous_deck"], self._graphic["program"] = current, old
             self._bump(now)
             mutated = True
 
@@ -1270,6 +1372,7 @@ class ShowState:
                 raise ShowCommandError("target 必须是 program/preview/all",
                                        400, "invalid")
             if target in ("program", "all"):
+                self._graphic.pop("previous_deck", None)
                 self._graphic["program"] = None
             if target in ("preview", "all"):
                 self._graphic["preview"] = None
@@ -1284,6 +1387,8 @@ class ShowState:
             graphic = self._graphic.get(target)
             if not isinstance(graphic, dict):
                 raise ShowCommandError("当前没有可翻页的资料", 400, "invalid")
+            if target == "program" and graphic.get("kind") == "deck" and self._program["scene"] not in ("avatar_live", "lower_third"):
+                raise ShowCommandError("当前场景不可翻页", 409, "unsafe_scene")
             page = _as_int(args.get("page"))
             if page is None:
                 raise ShowCommandError("page 必须是整数", 400, "invalid")

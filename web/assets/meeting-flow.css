@@ -1,0 +1,329 @@
+/* 会议主线 · 五步流程条
+ * 只做状态展示与“下一步”入口；不接管播控、不写 ShowState。
+ * 五页共用：kickoff / meeting-agenda / console-next / host / minutes。
+ */
+
+.kt-flow {
+    display: grid;
+    gap: 7px;
+    min-width: 0;
+    margin: 0 0 12px;
+    padding: 9px 12px;
+    border: 1px solid var(--kt-border);
+    border-radius: 10px;
+    background: var(--kt-surface-2);
+    color: var(--kt-text-2);
+}
+
+.kt-flow[hidden] {
+    display: none !important;
+}
+
+.kt-flow-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+.kt-flow-kicker {
+    font: 650 10px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+    letter-spacing: .14em;
+    color: var(--kt-text-3);
+    white-space: nowrap;
+}
+
+.kt-flow-now {
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--kt-text-1);
+    overflow-wrap: anywhere;
+}
+
+.kt-flow-actions {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.kt-flow-prev {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 30px;
+    padding: 4px 10px;
+    border: 1px solid var(--kt-border);
+    border-radius: 7px;
+    background: var(--kt-surface-3);
+    color: var(--kt-text-2);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 550;
+    line-height: 1.35;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.kt-flow-prev:hover {
+    border-color: var(--kt-red-line);
+    background: var(--kt-surface-2);
+    color: var(--kt-text-1);
+}
+
+.kt-flow-prev:focus-visible,
+.kt-flow-step-body:focus-visible {
+    outline: 2px solid var(--kt-red);
+    outline-offset: 1px;
+}
+
+.kt-flow-prev-mark {
+    font: 650 12px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.kt-flow-prev-short {
+    display: none;
+}
+
+.kt-flow-next {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 30px;
+    padding: 4px 12px;
+    border: 1px solid var(--kt-red);
+    border-radius: 7px;
+    background: var(--kt-red);
+    color: var(--kt-on-red);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 650;
+    line-height: 1.35;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.kt-flow-next:hover {
+    border-color: var(--kt-red-bright);
+    background: var(--kt-red-bright);
+    color: var(--kt-on-red);
+}
+
+.kt-flow-steps {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+}
+
+.kt-flow-steps::-webkit-scrollbar {
+    display: none;
+}
+
+.kt-flow-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 0 auto;
+    min-height: 26px;
+    padding: 3px 7px;
+    border-radius: 999px;
+    color: var(--kt-text-3);
+    font-size: 12px;
+    line-height: 1.35;
+    white-space: nowrap;
+}
+
+.kt-flow-step:not(:first-child)::before {
+    content: "";
+    width: 9px;
+    height: 1px;
+    margin-right: 1px;
+    background: var(--kt-border);
+}
+
+.kt-flow-step.is-past {
+    color: var(--kt-text-2);
+}
+
+.kt-flow-step.is-next {
+    color: var(--kt-text-2);
+}
+
+.kt-flow-step-body {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    color: inherit;
+    text-decoration: none;
+}
+
+.kt-flow-step.is-link {
+    cursor: pointer;
+}
+
+.kt-flow-step.is-link .kt-flow-step-body:hover {
+    color: var(--kt-text-1);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+}
+
+.kt-flow-step.is-current {
+    background: var(--kt-red-soft);
+    color: var(--kt-red-ink);
+    box-shadow: inset 0 0 0 1px var(--kt-red-line);
+    font-weight: 650;
+}
+
+.kt-flow-num {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border: 1px solid var(--kt-border);
+    border-radius: 50%;
+    font: 650 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.kt-flow-step.is-past .kt-flow-num,
+.kt-flow-step.is-next .kt-flow-num {
+    color: var(--kt-text-2);
+}
+
+.kt-flow-step.is-current .kt-flow-num {
+    border-color: var(--kt-red);
+    background: var(--kt-red);
+    color: var(--kt-on-red);
+}
+
+.kt-flow-short {
+    display: none;
+}
+
+.kt-flow-chip {
+    padding: 1px 5px;
+    border: 1px solid var(--kt-border);
+    border-radius: 999px;
+    background: var(--kt-surface-3);
+    color: var(--kt-text-3);
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1.4;
+}
+
+.kt-flow-chip[data-tone="ok"] {
+    color: var(--kt-success);
+}
+
+.kt-flow-chip[data-tone="live"] {
+    border-color: var(--kt-red-line);
+    background: var(--kt-red-soft);
+    color: var(--kt-red-ink);
+}
+
+.kt-flow-chip[data-tone="wait"] {
+    color: var(--kt-text-3);
+}
+
+.kt-flow-note {
+    margin: 0;
+    color: var(--kt-text-3);
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+.kt-flow.is-offline .kt-flow-kicker::after {
+    content: " · 状态未更新";
+    color: var(--kt-warning);
+    font-weight: 500;
+}
+
+/* 独立议程页嵌进编导台 iframe 时，父页已有流程条，子页不再重复。 */
+body.agenda-embedded .kt-flow {
+    display: none !important;
+}
+
+/* 纪要页的独立容器：与 minutes.html 的 .shell 同宽，但不参与目录/正文网格。 */
+.kt-flow-wrap {
+    max-width: 1340px;
+    margin: 0 auto;
+    padding: 12px 24px 0;
+}
+
+@media (max-width: 760px) {
+    .kt-flow {
+        padding: 8px 10px;
+    }
+
+    .kt-flow-head {
+        gap: 6px;
+    }
+
+    .kt-flow-next {
+        min-height: 28px;
+        padding: 3px 9px;
+        font-size: 11px;
+    }
+
+    .kt-flow-prev {
+        min-height: 28px;
+        padding: 3px 8px;
+        font-size: 11px;
+    }
+
+    .kt-flow-prev-name {
+        display: none;
+    }
+
+    .kt-flow-prev-short {
+        display: inline;
+    }
+
+    .kt-flow-label {
+        display: none;
+    }
+
+    .kt-flow-short {
+        display: inline;
+    }
+
+    .kt-flow-note {
+        display: none;
+    }
+
+    .kt-flow-step {
+        font-size: 11px;
+        padding: 2px 5px;
+    }
+}
+
+@media (max-width: 480px) {
+    .kt-flow-wrap {
+        padding: 10px 12px 0;
+    }
+
+    .kt-flow-now {
+        font-size: 12px;
+    }
+}
+
+@media print {
+    .kt-flow,
+    .kt-flow-wrap {
+        display: none !important;
+    }
+}

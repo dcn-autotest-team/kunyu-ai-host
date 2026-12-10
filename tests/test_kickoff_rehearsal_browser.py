@@ -125,6 +125,18 @@ class KickoffRehearsalTest(unittest.TestCase):
         self.assertEqual(p.locator("#take-button").evaluate(
             "el => getComputedStyle(el).backgroundColor"), "rgb(225, 29, 46)")
 
+    def test_theme_toggle_matches_rest_of_site(self):
+        p = self.page
+        toggle = p.locator(".mast-side #kunyuThemeToggle")
+        expect(toggle).to_have_count(1)
+        toggle.click()
+        expect(p.locator("html")).to_have_attribute("data-theme", "light")
+        self.assertEqual(p.evaluate("localStorage.getItem('kunyu_theme')"), "light")
+        self.assertEqual(p.evaluate(
+            "getComputedStyle(document.documentElement).getPropertyValue('--kt-page-bg').trim()"), "#FAFAFA")
+        toggle.click()
+        expect(p.locator("html")).to_have_attribute("data-theme", "dark")
+
     def test_skip_zero_and_mobile_layout(self):
         p = self.page
         for width in (320, 390):
@@ -175,6 +187,7 @@ class KickoffRehearsalTest(unittest.TestCase):
         p.locator("#edit-backup-question").fill("另一个批准问题")
         p.locator("#edit-minutes").fill("3")
         p.locator("#edit-form button[type=submit]").click()
+        p.get_by_text("节目单备份", exact=True).click()
         with p.expect_download() as info:
             p.locator("#plan-export").click()
         plan = json.loads(Path(info.value.path()).read_text())

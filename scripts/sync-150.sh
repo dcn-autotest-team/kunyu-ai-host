@@ -1,4 +1,7 @@
-#!/usr/bin/env bash
+#!/bin/bash
+# DEPRECATED (2026-12-09): 150 的代码同步不再走这个脚本；
+# 直接跑会覆盖 150 工作树里他人的未提交改动。保留仅为历史参考。
+# 新流程见 AGENTS.md 与 deploy/docs/RUNBOOK.md。
 # 把本地仓库当前提交同步到 150 的 /root/kunyu-app，并重启应用。
 #
 # 用法（在 Git Bash 下执行）：

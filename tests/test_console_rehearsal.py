@@ -89,6 +89,21 @@ class StaticContract(unittest.TestCase):
         self.assertIn("强制切换（会中断画面）", html)
         self.assertIn("force:!!force", html)
 
+    def test_speak_fallback_requires_live_meeting_not_asr_running(self):
+        html = (WEB / "console-next.html").read_text(encoding="utf-8")
+        # 舞台页没声明会话时不能无条件退回 /api/host/speak：会议没开时
+        # 只有英文 "host is not running"，操作员不知道要先做什么。
+        self.assertIn("function meetingIsLive(data)", html)
+        self.assertIn("['discussing','closing'].includes(brain.state)", html)
+        self.assertIn("if(meetingIsLive(await meetingStatus()))return sayFallback(text);", html)
+        self.assertIn("舞台页未连接，会议也未开始", html)
+        self.assertIn("会议未开始或已结束：请先在 host.html 开始会议", html)
+        # 会议状态卡和“会议中不能切形象”也按 brain.state 判断，不用 ASR 在听的 running。
+        self.assertIn("const live=meetingIsLive(data);", html)
+        self.assertIn("if(st&&st.data&&meetingIsLive(st.data))", html)
+        self.assertNotIn("st.data.running", html)
+        self.assertNotIn("data.running?", html)
+
     def test_formal_entry_points_at_new_console_with_legacy_rollback(self):
         entry = (WEB / "console.html").read_text(encoding="utf-8")
         # 正式入口改成跳转：默认进入真实播控，不再落到旧界面。
@@ -111,6 +126,12 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         original = _decks.ROOT
         _decks.ROOT = self._deck_root
         self.addCleanup(setattr, _decks, "ROOT", original)
+        # 本类没有 host 会议：会议结束清理器会在 2s 后撤下独立推屏的名牌/资料，
+        # 和用例里的 take/panic 断言抢 revision。控制台协议测试期间停用它。
+        from server import show_routes as _show
+        self._watch_sec = _show.MEETING_WATCH_SEC
+        _show.MEETING_WATCH_SEC = 3600
+        self.addCleanup(setattr, _show, "MEETING_WATCH_SEC", self._watch_sec)
         self.deck_id = "a" * 32
         deck = self._deck_root / self.deck_id
         deck.mkdir(parents=True)
@@ -417,7 +438,7 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.page.locator('[data-open="check"]').get_attribute("aria-pressed"), "false")
         # 连续换页也要正常，不能只修好第一次。
         await self.page.locator('[data-tab="agenda"]').click()
-        self.assertEqual(await self.page.locator("#list h2").inner_text(), "会议议程")
+        self.assertIn("会议议程", await self.page.locator("#list h2").inner_text())
         self.assertEqual(self.errors, [])
 
     async def test_avatar_connect_disconnect_buttons(self):
@@ -451,6 +472,34 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.wait_state(lambda s: s["graphic"].get("program") is None, "graphic cleared")
         self.assertEqual(self.errors, [])
 
+    async def test_main_take_also_takes_screen_material(self):
+        """待播里的屏幕资料也算待播：主面板「确认上屏」必须把它一起上屏。
+
+        回归：待播只有资料、场景仍是 avatar_live 时，旧的「确认上屏」只发
+        take（节目场景换成同一个数字人画面），graphic.program 始终为空，
+        大屏看起来就是“点了上屏但没上屏”。
+        """
+        await self.start_stage()
+        await self.open_console()
+        await self.take_lease()
+        await self.page.locator('[data-tab="materials"]').click()
+        box = self.page.locator(".text-card").first
+        await box.wait_for()
+        await box.locator("textarea").fill("联调验收定在周三")
+        await box.locator("button", has_text="送入资料预览").click()
+        await self.wait_state(
+            lambda s: (s["graphic"].get("preview") or {}).get("text") == "联调验收定在周三",
+            "graphic preview")
+        # 只点主面板的「确认上屏」，不用资料卡里的「资料上屏」。
+        await self.page.locator("#take").click()
+        await self.wait_state(
+            lambda s: (s["graphic"].get("program") or {}).get("text") == "联调验收定在周三",
+            "graphic program via main take")
+        await self.wait_push(
+            lambda p: (p["graphic"].get("program") or {}).get("text") == "联调验收定在周三",
+            "graphic take")
+        self.assertEqual(self.errors, [])
+
     async def test_say_interrupt_and_audio_upload(self):
         await self.start_stage()
         await self.open_console()
@@ -472,6 +521,26 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         })
         while not self.avatar.audio:
             await asyncio.sleep(0.05)
+        self.assertEqual(self.errors, [])
+
+    async def test_say_without_stage_or_meeting_explains_how_to_start(self):
+        # 不接舞台、也没开会：发送播报不能把英文 "host is not running" 丢给操作员，
+        # 要直接说清先打开舞台页/开始会议。
+        await self.open_console()
+        await self.take_lease()
+        await self.page.locator('[data-editor="voice"]').click()
+        await self.page.locator("#speech").fill("联调验收定在周三。")
+        await self.page.locator("#say").click()
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 5
+        toast = ""
+        while loop.time() < deadline:
+            toast = await self.page.locator("#message").inner_text()
+            if "舞台页未连接" in toast:
+                break
+            await asyncio.sleep(0.05)
+        self.assertIn("舞台页未连接", toast)
+        self.assertNotIn("host is not running", toast)
         self.assertEqual(self.errors, [])
 
     async def test_deck_preview_take_page_back_off(self):
@@ -499,6 +568,42 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.page.locator(".deck-card button", has_text="回切上份").click()
         await self.page.locator(".deck-card button", has_text="撤下文稿").click()
         await self.wait_state(lambda s: s["graphic"].get("program") is None, "deck cleared")
+        self.assertEqual(self.errors, [])
+
+    async def test_screen_type_deck_takes_air_and_pages_from_console(self):
+        """画面类型选「演示文稿」：按环节选页 → 待播 → 确认上屏 → 播出条翻页。"""
+        await self.start_stage()
+        deck = {"id": self.deck_id, "title": "年度战略发布", "pages": 2,
+                "cueId": "demo-1", "cueTitle": "嘉宾对谈", "speaker": "张三"}
+        await self.context.add_init_script(
+            "try{sessionStorage.setItem('kunyu.presentation-library.v1', %s)}catch(e){}"
+            % json.dumps(json.dumps([deck])))
+        await self.open_console()
+        await self.take_lease()
+        # 当前编辑的就是「嘉宾对谈」(demo-1)，直接在画面类型里选 PPT。
+        await self.page.locator("#kind").select_option("deck")
+        await self.page.locator(".deck-card .deck-file").first.click()
+        await self.wait_enabled("#apply")
+        await self.page.locator("#apply").click()
+        await self.wait_state(lambda s: (s["graphic"].get("preview") or {}).get("kind") == "deck",
+                              "deck preview")
+        # 确认上屏：待播是 PPT 时走 graphic_take，大屏按 graphic.program 显示同一页。
+        await self.page.locator("#take").click()
+        await self.wait_state(lambda s: (s["graphic"].get("program") or {}).get("kind") == "deck",
+                              "deck program")
+        # 确认上屏走 graphic_take：节目场景仍是数字人直播，PPT 只叠在图形层。
+        self.assertEqual((await self.state())["program"]["scene"], "avatar_live")
+        await self.page.locator("#pgPages").wait_for(state="visible")
+        await self.wait_text("#pgNum", "1 / 2")
+        # 后台翻页：播出条按钮直接改 program page，观众大屏跟随。
+        await self.page.locator("#pgNext").click()
+        await self.wait_state(lambda s: (s["graphic"].get("program") or {}).get("page") == 2,
+                              "deck page 2")
+        await self.wait_text("#pgNum", "2 / 2")
+        await self.page.locator("#pgPrev").click()
+        await self.wait_state(lambda s: (s["graphic"].get("program") or {}).get("page") == 1,
+                              "deck page 1")
+        await self.wait_text("#pgNum", "1 / 2")
         self.assertEqual(self.errors, [])
 
     async def test_preflight_and_meeting_cards_on_tools_page(self):

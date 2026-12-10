@@ -27,7 +27,7 @@ AVATARS = {
     "code": 0,
     "data": {"avatars": [
         {
-            "avatar_id": "tpl_demo", "name": "模板候选", "description": "",
+            "avatar_id": "tpl_demo", "name": "模板候选（T22 模板）", "description": "",
             "model_type": "musetalk", "status": "completed", "thumbnail": "",
             "renderable": False,
             "created_at": "2026-12-04T10:00:00", "updated_at": "2026-12-04T10:00:00",
@@ -222,12 +222,144 @@ class ManagePageTest(unittest.TestCase):
             status=200, content_type="text/markdown", body=MINUTES_MD))))
         return routes
 
+    def test_stage_cover_images_under_proxy_prefix(self):
+        from deploy.relay.kunyu_path_proxy import rewrite_text
+
+        prefix = "/kunyu"
+        html = rewrite_text(manage_html().encode(), prefix, "text/html", self.base_url + prefix)
+        default = {"id": "builtin-1", "url": "/assets/templates/stage-covers/cover-1.webp"}
+        upload = {"id": "demo.webp", "url": "/api/stage/covers/file/demo.webp"}
+        routes = self.manage_routes() + [
+            ("**/kunyu/manage.html*", lambda r: r.fulfill(body=html, content_type="text/html")),
+            ("**/kunyu/assets/**", lambda r: r.continue_(url=r.request.url.replace("/kunyu/", "/", 1))),
+            ("**/kunyu/vendor/**", lambda r: r.continue_(url=r.request.url.replace("/kunyu/", "/", 1))),
+            ("**/kunyu/api/stage/covers", json_route({"code": 0, "data": {
+                "slides": [default, upload], "builtins": [default]}})),
+            ("**/kunyu" + upload["url"], lambda r: r.fulfill(path=WEB_DIR / default["url"][1:])),
+        ]
+        context, page, _, _ = self.open_page("/kunyu/manage.html#stage", routes)
+        self.addCleanup(context.close)
+        for i, slide in enumerate([default, upload]):
+            pick = page.locator(".cover-pick").nth(i)
+            pick.click()
+            for img in (pick.locator("img"), page.locator("#coverPreview")):
+                self.assertEqual(img.evaluate("img => new URL(img.src).pathname"), prefix + slide["url"])
+                img.evaluate("img => img.decode()")
+
+    def test_stage_cover_preview_and_draft_publish(self):
+        slide = {"id": "custom.webp", "url": "/assets/templates/stage-covers/cover-2.webp"}
+        defaults = [{"id": f"builtin-{i}", "url": f"/assets/templates/stage-covers/cover-{i}.webp"} for i in (1, 2, 3)]
+        catalog = {item["id"]: item for item in [*defaults, slide]}
+        writes = []
+
+        def covers(route):
+            if route.request.method == "POST":
+                writes.append(route.request.post_data_json["slides"])
+            slides = [catalog[key] for key in writes[-1]] if writes else []
+            route.fulfill(json={"code": 0, "data": {"slides": slides, "builtins": defaults}})
+
+        routes = self.manage_routes() + [
+            ("**/api/stage/covers", covers),
+            ("**/api/stage/covers/upload", json_route({"code": 0, "data": {"slide": slide}})),
+        ]
+        context, page, errors, _ = self.open_page("/manage.html", routes)
+        self.addCleanup(context.close)
+        page.click("#tab-stage")
+        page.locator(".cover-pick").nth(1).click()
+        self.assertEqual(page.inner_text("#coverPage"), "2 / 3")
+        self.assertTrue(page.locator("#stageCoverSave").is_disabled())
+        page.locator("#stageCoverFile").set_input_files(WEB_DIR / "assets/templates/stage-covers/cover-2.webp")
+        page.wait_for_selector("#coverDiscard:visible")
+        self.assertEqual(page.inner_text("#coverCount"), "4 / 6")
+        page.locator(".cover-pick").nth(1).click()
+        page.click("#coverRemove")
+        page.get_by_role("button", name="＋ 内置封面 2").click()
+        page.locator(".cover-pick").nth(2).click()
+        page.click("#coverEarlier")
+        self.assertEqual(writes, [])
+        page.click("#stageCoverSave")
+        page.wait_for_selector("#coverDiscard", state="hidden")
+        mixed = ["builtin-1", "custom.webp", "builtin-3", "builtin-2"]
+        self.assertEqual(writes, [mixed])
+        page.locator(".cover-pick").nth(0).click()
+        page.click("#coverRemove")
+        page.click("#coverUndo")
+        self.assertTrue(page.locator("#stageCoverSave").is_disabled())
+        page.click("#coverReset")
+        page.click("#coverDiscard")
+        self.assertEqual(page.inner_text("#coverCount"), "4 / 6")
+        page.click("#coverReset")
+        page.click("#stageCoverSave")
+        page.wait_for_selector("#coverDiscard", state="hidden")
+        self.assertEqual(writes, [mixed, []])
+        self.assertFalse(errors)
+
+    def test_stage_cover_icons_paint_without_external_sprite(self):
+        defaults = [{"id": f"builtin-{i}", "url": f"/assets/templates/stage-covers/cover-{i}.webp"} for i in (1, 2, 3)]
+        context, page, _, _ = self.open_page("/manage.html", self.manage_routes() + [
+            ("**/assets/ui-actions.svg", lambda route: route.abort()),
+            ("**/api/stage/covers", json_route({"code": 0, "data": {"slides": [], "builtins": defaults}})),
+        ])
+        self.addCleanup(context.close)
+        page.click("#tab-stage")
+        page.wait_for_selector(".cover-pick")
+        page.locator(".cover-pick").nth(1).click()
+        page.click("#coverRemove")
+        for button in page.locator("#coverEditor .cover-icon-btn:visible").all():
+            with self.subTest(button=button.get_attribute("aria-label")):
+                icon = button.locator("svg")
+                painted = button.screenshot()
+                icon.evaluate("el => el.style.visibility = 'hidden'")
+                self.assertNotEqual(painted, button.screenshot())
+                icon.evaluate("el => el.style.visibility = ''")
+
+    def test_stage_cover_batch_limit_and_partial_failure(self):
+        defaults = [{"id": f"builtin-{i}", "url": f"/assets/templates/stage-covers/cover-{i}.webp"} for i in (1, 2, 3)]
+        received = []
+
+        def upload(route):
+            name = next(name for name in [ch + ".png" for ch in "abcdef"] if name.encode() in route.request.post_data_buffer)
+            received.append(name)
+            if name == "b.png" and len(received) == 2:
+                route.fulfill(status=400, json={"code": 1, "msg": "图片无法解码"})
+            else:
+                route.fulfill(json={"code": 0, "data": {"slide": {"id": name, "url": defaults[0]["url"]}}})
+
+        context, page, errors, _ = self.open_page("/manage.html", self.manage_routes() + [
+            ("**/api/stage/covers", json_route({"code": 0, "data": {"slides": [], "builtins": defaults}})),
+            ("**/api/stage/covers/upload", upload),
+        ])
+        self.addCleanup(context.close)
+        page.click("#tab-stage")
+        page.wait_for_selector(".cover-pick")
+        self.assertEqual(page.inner_text("#stageCoverStatus"), "")
+        files = [{"name": name + ".png", "mimeType": "image/png", "buffer": b"fixture"} for name in "abcdef"]
+        picker = page.locator("#stageCoverFile")
+        picker.set_input_files(files)
+        page.locator("#actionDialog[open]").wait_for()
+        page.keyboard.press("Escape")
+        self.assertEqual(received, [])
+        page.get_by_text("已取消选图", exact=False).wait_for()
+        picker.set_input_files(files[:3])
+        page.get_by_text("已加入草稿 2/3 张。上传失败：b.png", exact=False).wait_for()
+        self.assertEqual(received, ["a.png", "b.png", "c.png"])
+        self.assertEqual(page.inner_text("#coverCount"), "5 / 6")
+        picker.set_input_files(files)
+        page.get_by_role("button", name="替换草稿").click()
+        page.get_by_text("已加入草稿 6/6 张。", exact=False).wait_for()
+        self.assertEqual(page.inner_text("#coverCount"), "6 / 6")
+        self.assertEqual(page.inner_text("#stageCoverStatus"), "已加入草稿 6/6 张。")
+        self.assertTrue(page.locator(".cover-tools #stageCoverSave").is_enabled())
+        self.assertEqual(received[3:], [file["name"] for file in files])
+        self.assertFalse(errors)
+
     def test_tabs_cards_tts_and_admin_render(self):
         context, page, page_errors, console_errors = self.open_page(
             "/manage.html", self.manage_routes())
         page.wait_for_selector("#avatarGrid .avatar-card", timeout=10000)
         self.assertEqual(page.locator("#avatarGrid .avatar-card").count(), 3)
-        self.assertEqual(page.locator(".kt-tab").count(), 5)
+        self.assertEqual(page.locator(".kt-tab").count(), 6)
+        self.assertIn("舞台待机", page.locator("#tab-stage").inner_text())
 
         apply_btn = page.locator("#avatarGrid .avatar-card").nth(0).locator(
             "button", has_text="应用此模板")
@@ -235,6 +367,7 @@ class ManagePageTest(unittest.TestCase):
             "button", has_text="当前使用")
         pending_btn = page.locator("#avatarGrid .avatar-card").nth(2).locator(
             "button[title='生成完成后才能使用']")
+        self.assertEqual(page.locator("#avatarGrid .avatar-name").first.inner_text(), "模板候选")
         self.assertFalse(apply_btn.is_disabled())
         self.assertTrue(live_btn.is_disabled())
         self.assertTrue(pending_btn.is_disabled())
@@ -242,8 +375,12 @@ class ManagePageTest(unittest.TestCase):
         # 模板卡片改为「应用此模板」→ POST /api/avatar/activate，成功后刷新列表
         posts = []
         page.on("request", lambda r: posts.append(r.post_data) if r.method == "POST" else None)
-        page.on("dialog", lambda d: d.accept())
         apply_btn.click()
+        self.assertIn("模板候选", page.inner_text("#actionDetail"))
+        page.keyboard.press("Escape")
+        self.assertFalse(any('"tpl_demo"' in (p or "") for p in posts))
+        apply_btn.click()
+        page.click("#actionAccept")
         page.wait_for_timeout(500)
         self.assertTrue(any('"tpl_demo"' in (p or "") for p in posts), posts)
         # 未完成形象即使被直接调用也不会打开
@@ -264,7 +401,7 @@ class ManagePageTest(unittest.TestCase):
         )
         self.assertEqual(page.locator(".voice-row").count(), 4)
         self.assertEqual(page.inner_text("#voiceCount").strip(), "4 个音色")
-        self.assertIn("显示 4 / 4", page.inner_text("#voiceFilterSummary"))
+        self.assertTrue(page.locator("#voiceFilterSummary").is_hidden())
 
         # 带 &/引号的语音名也要能正确选中（onclick 参数已编码）
         special_row = page.locator(".voice-row", has_text="v&'q")
@@ -370,12 +507,13 @@ class ManagePageTest(unittest.TestCase):
         self.assertEqual(page.locator('.voice-row[data-name="zh_fleurs_f01"] .voice-label').inner_text(), "林清雅")
 
         # 克隆音色必须带「内部测试·禁商用」标签；选中后详情卡显示使用限制
-        self.assertIn("内部测试", page.inner_text(".tts-policy-banner"))
+        self.assertEqual(page.locator(".tts-policy-banner").count(), 0)
+        self.assertIn("不可用于对外商业演示", page.locator(".clone-policy-note").text_content())
         self.assertEqual(
             page.locator('.voice-row[data-name="clone_x"] .tts-tag.is-restricted').inner_text(),
             "内部测试·禁商用")
         page.locator('.voice-row[data-name="clone_x"] button[title="选用此音色"]').click()
-        self.assertIn("仅限内部测试", page.inner_text("#selectedVoiceCard"))
+        self.assertEqual(page.locator("#selectedVoiceCard .is-restricted").inner_text(), "内部测试·禁商用")
 
         filters = " ".join(page.inner_text("#voiceFilters").split())
         for chip in ("全部 7", "女声 2", "男声 1", "精选 3", "种子 0", "我的克隆 4"):
@@ -383,6 +521,7 @@ class ManagePageTest(unittest.TestCase):
         page.click('[data-filter="curated"]')
         # 精选筛选同时包含真实精选音色与服务端固定音色（voice_a）
         self.assertEqual(page.locator(".voice-row:visible").count(), 3)
+        self.assertEqual(page.inner_text("#voiceFilterSummary"), "显示 3 / 7")
         page.click('[data-filter="clone"]')
         self.assertEqual(page.locator(".voice-row:visible").count(), 4)
         page.click('[data-filter="all"]')
@@ -395,15 +534,12 @@ class ManagePageTest(unittest.TestCase):
         # 「用于主持」现在统一写编导台「节目设置」（/api/programme），不再在
         # 浏览器里自存音色；取消确认时不写入。
         page.evaluate("window.__opened=[]; window.open=function(u){window.__opened.push(u); return null;}; 0")
-        dialogs = []
-        page.on("dialog", lambda d: (dialogs.append(d.message), d.dismiss()))
         use_button = page.locator('#selectedVoiceCard button[title="设为主持音色并打开主持页"]')
         page.locator('.voice-row[data-name="zh_fleurs_f01"] button[title="选用此音色"]').click()
         use_button.click()
         page.wait_for_timeout(200)
-        self.assertEqual(len(dialogs), 1)
-        self.assertIn("当前默认「周明远」", dialogs[0])
-        self.assertNotIn("种子女声", dialogs[0])
+        self.assertIn("当前默认「周明远」", page.inner_text("#actionDetail"))
+        page.get_by_role("button", name="取消", exact=True).click()
         self.assertEqual(programme_posts, [])
         self.assertIsNone(page.evaluate("localStorage.getItem('kunyu_host_voice_v1')"))
 
@@ -411,7 +547,7 @@ class ManagePageTest(unittest.TestCase):
         page.locator('.voice-row[data-name="zh_meet_m01"] button[title="选用此音色"]').click()
         use_button.click()
         page.wait_for_timeout(300)
-        self.assertEqual(len(dialogs), 1)
+        self.assertFalse(page.is_visible("#actionDialog"))
         self.assertEqual(programme_posts[-1].get("voice"), "zh_meet_m01", programme_posts)
         self.assertIn("/host.html", page.evaluate("window.__opened[0]"))
         self.assertIsNone(page.evaluate("localStorage.getItem('kunyu_host_voice_v1')"))
@@ -605,7 +741,7 @@ class ManagePageTest(unittest.TestCase):
 
         page.unroute("**/api/avatar")
         page.route("**/api/avatar", json_route(AVATARS))
-        page.locator("#avatarGrid button", has_text="重新加载").click()
+        page.locator("#avatarGrid").get_by_role("button", name="重新加载").click()
         page.wait_for_selector("#avatarGrid .avatar-card", timeout=5000)
         self.assertEqual(page.locator("#avatarGrid .avatar-card").count(), 3)
         self.assertEqual(page_errors, [])

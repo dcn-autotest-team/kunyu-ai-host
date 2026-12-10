@@ -1,19 +1,6 @@
 /* Rehearsal only: no network, audio, stage controls or automatic transitions. */
 (() => {
   'use strict';
-  /* Site navigation is independent of rehearsal state: it only opens links. */
-  const navTrigger = document.getElementById('siteTrigger'), navMenu = document.getElementById('siteDropdown');
-  if (navTrigger && navMenu) {
-    const setNav = open => { navMenu.hidden = !open; navTrigger.setAttribute('aria-expanded', String(open)); };
-    navTrigger.addEventListener('click', event => { event.stopPropagation(); setNav(navMenu.hidden); });
-    document.addEventListener('click', event => { if (!navMenu.hidden && !event.target.closest('#siteMenu')) setNav(false); });
-    document.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && !navMenu.hidden) { setNav(false); navTrigger.focus(); }
-      else if (event.key === 'ArrowDown' && event.target === navTrigger && navMenu.hidden) {
-        event.preventDefault(); setNav(true); navMenu.querySelector('a')?.focus();
-      }
-    });
-  }
   function start() {
     const el = id => document.getElementById(id);
     const core = globalThis.KunyuKickoffCore;
@@ -46,6 +33,20 @@
       const option = make('option', '', template.label); option.value = template.id; pickTemplate.append(option);
     }
     let state = core.create(), editing = false, editorId = null, shownId = null;
+    let replacedPlan = false;
+    /* 流程条“上一步”回到本页时恢复上次交接的运行单，避免回退把已排好的节目单退回默认模板。 */
+    let resumedFromBack = false;
+    if (new URLSearchParams(location.search).get('from')) {
+      let resume = '';
+      try {
+        resume = sessionStorage.getItem('kunyu.meeting-agenda.last-handoff') ||
+          sessionStorage.getItem('kunyu.console.agenda') || '';
+      } catch (error) { resume = ''; }
+      if (resume) {
+        try { state = core.create(core.importPlan(resume)); resumedFromBack = true; }
+        catch (error) { /* 交接单损坏时保留默认节目单 */ }
+      }
+    }
     let armed = false, answerEdited = false, lastLog, exportURL = null, revision = 0;
     const original = id => state.cues.find(c => c.id === id);
     const values = () => Object.fromEntries(fields.map(k => [k, inputs[k].value]));
@@ -207,9 +208,19 @@
       catch (error) { say('未替换节目单：'+error.message); return; }
       if (candidate.problem) { say('未替换节目单：'+candidate.problem); return; }
       if (!window.confirm('使用'+source+'开始新彩排？将替换当前节目单，并清空未保存修改、问答和操作记录。')) return;
-      state=candidate; revision++; edits.clear(); editorId=null; shownId=null; armed=false; clearAnswer();
+      state=candidate; replacedPlan=true; revision++; edits.clear(); editorId=null; shownId=null; armed=false; clearAnswer();
       render(); say('已打开'+source+'。'+(editing?'选择一个环节开始编排。':'先点选预览，再确认上屏。'));
     }
+    el('source-build').addEventListener('click', () => {
+      if (!canEdit()) return;
+      const titles = el('source-lines').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+      if (!titles.length || titles.length>64 || titles.some(t=>t.length>120)) {
+        say('请填写 1–64 个环节，每行一个名称，最多 120 字。'); return;
+      }
+      const blank=core.templates.find(t=>t.id==='blank').cues[0];
+      const batch=Date.now().toString(36);
+      replacePlan(titles.map((title,i)=>({...blank,id:'item-'+batch+'-'+i,title,minutes:0})), '已核对的环节草稿');
+    });
     useTemplate.addEventListener('click',() => {
       if (!canEdit()) return;
       const picked=deskPrograms.find(t=>t.id===pickTemplate.value);
@@ -226,6 +237,51 @@
         if (ticket!==revision || state.mode==='program') {say('操作状态已改变，本次未打开节目单。');return;}
         replacePlan(cues,'所选节目单');
       } catch (error) { if (ticket===revision) say('未打开节目单，原节目单保留：'+error.message); }
+    });
+    const deskParam = new URLSearchParams(location.search).has('desk');
+    const embeddedDesk = window.parent !== window && deskParam;
+    const handoff = el('plan-handoff');
+    const toAgenda = el('plan-to-agenda');
+    if ((embeddedDesk || deskParam) && toAgenda) toAgenda.hidden = true;
+    function toAgendaHandoff() {
+      if (edits.size) { say('请先保存修改过的环节，再带去彩排。'); return false; }
+      try {
+        const plan = core.exportPlan(state.cues);
+        if (!confirm('把当前 ' + state.cues.length + ' 个环节带去议程彩排？不会自动开播。')) return false;
+        sessionStorage.setItem('kunyu.meeting-agenda.incoming', plan);
+        if (window.KunyuMeetingFlow) window.KunyuMeetingFlow.markPlan('kickoff');
+        location.assign('./meeting-agenda.html#handoff');
+        return true;
+      } catch (error) {
+        say('交接未完成，可导出节目单：' + error.message);
+        return false;
+      }
+    }
+    toAgenda?.addEventListener('click', toAgendaHandoff);
+    if (window.KunyuMeetingFlow) window.KunyuMeetingFlow.onNext = toAgendaHandoff;
+    if (embeddedDesk) {
+      handoff.textContent = '完成编排，返回议程';
+      window.addEventListener('message', function receive(event) {
+        if (event.origin !== location.origin || event.source !== parent || event.data?.type !== 'agenda:init') return;
+        window.removeEventListener('message', receive);
+        state = core.create(core.importPlan(event.data.plan));
+        editorId = state.cues.find(c=>c.id===event.data.selected)?.id || state.cues[0].id; editing = true;
+        render(); say('已打开当前议程。改好后保存环节，再返回编导台。');
+      });
+      parent.postMessage({type:'agenda:ready'}, location.origin);
+    }
+    handoff.addEventListener('click', () => {
+      if (edits.size) { say('请先保存修改过的环节，再交接。'); return; }
+      try {
+        const plan = core.exportPlan(state.cues);
+        if (embeddedDesk) parent.postMessage({type:'agenda:done', plan, replacedPlan, selected:editorId}, location.origin);
+        else {
+          if (!confirm('将 '+state.cues.length+' 个已保存环节载入正式编导台？不会自动开播。')) return;
+          sessionStorage.setItem('kunyu.console.agenda', plan);
+          if (window.KunyuMeetingFlow) window.KunyuMeetingFlow.markPlan('kickoff');
+          location.assign('./console.html?agenda=loaded#meetingAgenda');
+        }
+      } catch (error) { say('交接未完成，可导出节目单：'+error.message); }
     });
     exportButton.addEventListener('click',() => {
       if (!canEdit()) return;
@@ -252,6 +308,7 @@
       act({type:'reset'},()=>{editorId=null;edits.clear();armed=false;clearAnswer();},'已重新开始彩排，已保存的节目单仍然保留。');
     });
     render();
+    if (resumedFromBack) say('已从议程彩排返回，载入上次交接的 ' + state.cues.length + ' 个环节。');
   }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',start,{once:true});
   else start();

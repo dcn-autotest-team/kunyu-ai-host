@@ -474,6 +474,42 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snap["graphic"]["program"]["pages"], 3)
         self.assertEqual(snap["graphic"]["program"]["layout"], "side")
 
+    async def test_reset_after_meeting_clears_material_and_name_card(self):
+        # 会议收尾后不能把上一场的名牌/屏幕资料留给下一场或刷新后的大屏。
+        lease = await self._acquire()
+        table = "| 项目 | 状态 |\\n| --- | --- |\\n| 联调 | 完成 |"
+        await self._cmd("graphic_preview", {"text": table, "title": "联调验收"},
+                        lease=lease, revision=0)
+        await self._cmd("graphic_take", lease=lease, revision=1)
+        await self._cmd("program_set", {"scene": "lower_third",
+                                         "data": {"name": "正式开场"}, "confirm": True},
+                        lease=lease, revision=2)
+        snap = self.state.snapshot()
+        self.assertEqual(snap["program"]["scene"], "lower_third")
+        self.assertIsNotNone(snap["graphic"]["program"])
+
+        self.assertTrue(self.state.reset_after_meeting())
+        snap = self.state.snapshot()
+        self.assertEqual(snap["program"]["scene"], "avatar_live")
+        self.assertEqual(snap["program"]["prev"], [])
+        self.assertIsNone(snap["graphic"]["program"])
+        # 待播预览是编导的工作稿，不随会议结束清掉。
+        self.assertIsNotNone(snap["graphic"]["preview"])
+
+        # 幂等：已经收干净时不再 bump revision / 写盘。
+        before = self.state.snapshot()["revision"]
+        self.assertFalse(self.state.reset_after_meeting())
+        self.assertEqual(self.state.snapshot()["revision"], before)
+
+        # 安全画面是操作者显式状态，收尾清理不能把它恢复成直播；
+        # 只清掉回滚栈，避免会后“回切”把上一场画面带回来。
+        revision = self.state.snapshot()["revision"]
+        await self._cmd("panic", lease=lease, revision=revision)
+        self.state.reset_after_meeting()
+        snap = self.state.snapshot()
+        self.assertEqual(snap["program"]["scene"], "holding")
+        self.assertEqual(snap["program"]["prev"], [])
+
     async def test_validation_errors(self):
         lease = await self._acquire()
         await self._cmd("preview_set", {"scene": "unknown", "data": {}},
@@ -638,6 +674,21 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(snap["avatar"]["speaking"])
         self.assertEqual(snap["avatar"]["video"]["frames"], 12)
         self.assertEqual(snap["stage"]["applied_revision"], 3)
+
+        # status 每 2s 也带 viewport：舞台页切到后台必须在下一次 status 就反映出来，
+        # 否则编导台会一直贴黑帧（只有 hello 更新时，暂停提示会晚到或永远不来）。
+        self.state.update_stage_status(
+            {"page": "index.html", "conn": "connected",
+             "video": {"width": 1080, "height": 1920, "presented": True, "decoded_frames": 12},
+             "viewport": {"width": 1920, "height": 1080, "dpr": 1, "visible": False}},
+            now_ms=now + 200)
+        self.assertFalse(self.state.snapshot(now + 200)["stage"]["viewport"]["visible"])
+        self.state.update_stage_status(
+            {"page": "index.html", "conn": "connected",
+             "video": {"width": 1080, "height": 1920, "presented": True, "decoded_frames": 12},
+             "viewport": {"width": 1920, "height": 1080, "dpr": 1, "visible": True}},
+            now_ms=now + 300)
+        self.assertTrue(self.state.snapshot(now + 300)["stage"]["viewport"]["visible"])
 
         raw = b"\xff\xd8\xff\xe0" + b"fake" * 40
         import base64
