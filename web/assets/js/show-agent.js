@@ -1444,6 +1444,17 @@
             let error = '';
 
             return Promise.resolve().then(async function () {
+                // A delayed stop from a finished meeting must not cut its successor
+                // (nor may a delayed start reopen a deliberately stopped show).
+                if (['avatar_stop', 'avatar_start', 'avatar_reconnect'].includes(action) &&
+                        Number.isInteger(msg.revision) && Number.isFinite(st.lastAppliedRevision) &&
+                        msg.revision < st.lastAppliedRevision) {
+                    const desired = st.state?.avatar?.desired;
+                    if ((action === 'avatar_stop' && desired === 'connected') ||
+                            (action !== 'avatar_stop' && desired === 'disconnected')) {
+                        throw new Error('数字人指令已被更新的会议状态取代');
+                    }
+                }
                 switch (action) {
                     case 'avatar_start': {
                         cancelAvatarReconnect();
@@ -1708,6 +1719,7 @@
     function enterStandby(code) {
         if (st.standby) return;
         st.standby = true;
+        window.dispatchEvent(new Event('kunyu-stage-media-standby'));
         notice(code === 4009
             ? '舞台页已由另一个页面接管；本页待命并转为只读观众屏，节目照常跟随。'
             : '另一个大屏页占着舞台位（可能已最小化）；本页待命并转为只读观众屏，舞台页关闭后会自动接管。');
@@ -1740,6 +1752,8 @@
         const viewerHello = !!(data && data.viewer);
         mediaKey = viewerHello ? '' : (typeof data?.media_key === 'string' ? data.media_key : '');
         if (!viewerHello) st.standby = false;  // WS 打开后仍可能被拒绝；服务端 hello 才表示获准接管。
+        if (viewerHello || mediaKey) window.dispatchEvent(new Event(
+            viewerHello ? 'kunyu-stage-media-standby' : 'kunyu-stage-media-granted'));
         installCaptionHook();
         // A server restart resets its monitor_seq to 0/1.  A new hello is a
         // new ordering authority, so re-baseline instead of comparing against
@@ -2014,13 +2028,23 @@
         syncNow: syncNow,
         syncBigscreenClock: syncBigscreenClock,
         mediaAvailable: () => !!mediaKey && !st.standby && st.ws?.readyState === WebSocket.OPEN,
-        async mediaTicket(viewer, resume, signal) {
+        supportsMediaResume: true,
+        async mediaTicket(viewer, resume, signal, resumeOnly = false) {
             if (!this.mediaAvailable()) throw Error('当前页面不是已接管的主舞台');
             const response = await fetch('/api/show/media-ticket', {method: 'POST', mode: 'same-origin',
                 cache: 'no-store', signal, headers: {...stateHeaders(), 'Content-Type': 'application/json', 'X-Kunyu-Stage': mediaKey},
-                body: JSON.stringify({viewer_id: viewer, resume})});
-            if (!response.ok) throw Error('同源媒体授权失败（HTTP ' + response.status + '）');
-            return (await response.json()).ticket;
+                body: JSON.stringify({viewer_id: viewer, resume, ...(resumeOnly ? {resume_only: true} : {})})}).catch(err => {
+                if (err.name === 'TypeError') err.stageTransient = true;
+                throw err;
+            });
+            if (!response.ok) {
+                const err = Error('同源媒体授权失败（HTTP ' + response.status + '）');
+                err.stageTransient = [502, 503, 504].includes(response.status);
+                throw err;
+            }
+            const result = await response.json();
+            if (resumeOnly && result.resume_only !== true) throw Error('服务端不支持安全续接，请手动连接');
+            return result.ticket;
         },
         close: function () { closeControl(true); },
         start: startControl,

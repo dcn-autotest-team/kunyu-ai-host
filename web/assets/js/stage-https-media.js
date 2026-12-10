@@ -21,7 +21,7 @@
         source.style.cssText = 'position:fixed;left:-4px;top:0;width:2px;height:2px;pointer-events:none';
         document.body.appendChild(source);
         let ws = null, buffer = null, closed = false, queued = 0;
-        let gotSession = false, mediaReady = false;
+        let gotSession = false, mediaReady = false, socketOpened = false;
         const pending = [], lifetime = new AbortController(), tracks = new Set();
         const timeout = setTimeout(() => fail('同源媒体通道未收到可解码的节目画面'), 15000);
         const link = {
@@ -43,10 +43,10 @@
                 URL.revokeObjectURL(url);
             },
         };
-        function fail(reason) {
+        function fail(reason, retryable = false) {
             if (!closed) {
                 link.close();
-                onError(reason);
+                onError(reason, retryable);
             }
         }
         function drain() {
@@ -119,9 +119,12 @@
                     drain();
                 }
             };
-            ws.onerror = () => fail('同源媒体通道无法建立，请检查舞台权限或入口代理');
-            ws.onclose = () => fail('同源媒体通道已断开');
-        }).catch(err => fail(err.message || '同源媒体通道连接失败'));
+            ws.onopen = () => { socketOpened = true; };
+            // Browsers emit error before close. Classify the close code rather
+            // than retrying a rejected upgrade (e.g. lost primary-stage rights).
+            ws.onclose = event => fail(socketOpened ? '同源媒体通道已断开' : '同源媒体通道无法建立，请检查舞台权限或入口代理',
+                socketOpened && [1006, 1011, 1012, 1013].includes(event.code));
+        }).catch(err => fail(err.message || '同源媒体通道连接失败', err.stageTransient === true));
         return link;
     }
     window.KunyuStageMedia = {supported, hasTurn, open};
