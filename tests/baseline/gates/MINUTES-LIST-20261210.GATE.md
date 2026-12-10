@@ -49,6 +49,7 @@
 | `20261210_203006` | tts FAIL（first_audio 1.59s / prebuffer 3.17s / gap 3.40s） | 同上 |
 | `20261210_203410` | 仅 `tts.duration` FAIL（17.4%） | 已知 duration 抖动（AGENTS §3 已记录首跑 17.4% FAIL、重跑 PASS） |
 | `20261210_203657` | render FAIL（“a meeting is running”） | 他人会议占用生产 |
+| `20261210_204706` | asr / tts（WARN）/ llm **PASS**，仅 `render.run` FAIL | 最终代码复跑；现场 `mode=loopback` 会议占着舞台，render 门禁拒绝开跑 |
 
 按 BASELINE-POLICY §4「环境被 live meeting 或他人 NPU 占用时报告 blocker，不得用推算值」处理：这些运行只作现场记录，不用来更新基线，也不替换 §2 的证据。待 150 空闲后如需补一轮「最终代码 + 全空闲」的组件门，重跑同一命令并另存 id 即可。
 
