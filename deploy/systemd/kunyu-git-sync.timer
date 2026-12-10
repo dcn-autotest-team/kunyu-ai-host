@@ -1,0 +1,12 @@
+[Unit]
+Description=Check GitHub main for new commits every five minutes
+
+[Timer]
+# 首次：timer 启动后 2 分钟先跑一次；之后从“上一次跑完”开始算 5 分钟
+OnActiveSec=2min
+OnUnitInactiveSec=5min
+AccuracySec=30s
+Unit=kunyu-git-sync.service
+
+[Install]
+WantedBy=timers.target

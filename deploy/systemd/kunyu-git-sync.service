@@ -1,0 +1,17 @@
+[Unit]
+Description=Pull Kunyu main from GitHub and restart the idle 8010 service
+After=network-online.target kunyu-app.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+StateDirectory=kunyu-git-sync
+StateDirectoryMode=0700
+UMask=0077
+Environment=GIT_TERMINAL_PROMPT=0
+Environment="GIT_SSH_COMMAND=/usr/bin/ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15"
+ExecStart=/usr/bin/python3 -I -u /root/kunyu-app/scripts/git_sync.py
+# 一次包含 fetch + ff + 重启 + 最多 60s 健康检查/回滚
+TimeoutStartSec=10min
+Nice=10

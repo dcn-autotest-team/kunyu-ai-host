@@ -23,6 +23,21 @@
 
 > **不要再用本节流程。** 发布源已改为 150 本地 `/root/kunyu-app`；`scripts/sync-150.sh` 会把旧工作树覆盖到 150，属于回退风险，除非用户明确重新授权。150 直接 `git commit` 后 `git push backup main` 即可。
 
+### 2.1 自动拉取并重启（2026-12-10 起）
+
+`kunyu-git-sync.timer` 每 5 分钟跑 `scripts/git_sync.py`：`git fetch backup main` → 远端前进且能 fast-forward 时合并 → `systemctl restart kunyu-app` → 轮询 `https://127.0.0.1:8010/api/host/status`，健康检查失败自动回滚到拉取前提交。**拉取前必须先把本地改动提交并推送**（本地领先/分叉、工作树有已跟踪改动时脚本只报告、不部署）。下列情况本轮延后、下一轮再试：`/root/kunyu-release/HOLD`、发布代理持锁、会议进行中（`host.running` 或 brain `discussing`/`closing`）、`/api/show/state` 的 `meeting.running`、舞台页 `viewport.visible=true`（有人正看着画面）、门禁进程（`optimization_gate.py`/`agent_text_gate.py`/`stage_acceptance_gate.py`）运行中。
+
+```bash
+systemctl list-timers kunyu-git-sync.timer            # 下次运行
+journalctl -u kunyu-git-sync.service -n 50            # 最近一轮
+/usr/bin/python3 -I scripts/git_sync.py --dry-run     # 只 fetch + 报告，不部署
+/usr/bin/python3 -I scripts/git_sync.py --force       # 忽略“有人在看/门禁中”，立即部署（HOLD 仍生效）
+cat /var/lib/kunyu-git-sync/last.json                 # 上次结果
+bash scripts/install-git-sync.sh                      # 安装/启用（--disable 停用，--dry-run 只看）
+```
+
+旧的 `kunyu-branch-watch.timer` 仍在跑：它只在新分支出现时重启，且要求舞台离线。两者共用 `/root/kunyu-release/lock`，不会同时重启 8010。
+
 150 不能认证 GitHub（私有仓库），因此用“本地提交 → SSH archive 覆盖”的单向同步：
 
 ```bash
