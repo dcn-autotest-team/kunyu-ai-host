@@ -761,14 +761,19 @@
             margin-top: 4px; font-size: 11.5px; line-height: 1.5; color: var(--zinc-500, #71717A);
             overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
         }
-        .clone-policy-note {
+        .clone-policy-note,
+        .clone-policy-note-inline {
             display: flex; align-items: flex-start; gap: 8px;
             margin-top: 10px; padding: 9px 11px;
             border: 1px dashed #FCA5A5; border-radius: 9px;
             background: #FEF2F2; color: #991B1B; font-size: 11.5px; line-height: 1.6;
         }
-        .clone-policy-note i { margin-top: 1px; color: #D7001B; }
-        html[data-theme="dark"] .clone-policy-note { background: #2A1416; border-color: #7F1D1D; color: #FCA5A5; }
+        .clone-policy-note i,
+        .clone-policy-note-inline i { margin-top: 1px; color: #D7001B; }
+        html[data-theme="dark"] .clone-policy-note,
+        html[data-theme="dark"] .clone-policy-note-inline { background: #2A1416; border-color: #7F1D1D; color: #FCA5A5; }
+        /* 音色库面板里的常驻提示：始终可见，不依赖克隆对话框打开。 */
+        #pane-tts .clone-policy-note { margin: 0 0 16px; }
         .voice-desc {
             margin-top: 2px; font-size: 12.5px; line-height: 1.5; color: var(--zinc-500, #71717A);
             display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
@@ -3110,6 +3115,11 @@
                 </div>
             </div>
 
+            <div class="clone-policy-note" role="note" aria-label="内部测试音色使用限制">
+                <i class="bi bi-shield-exclamation"></i>
+                <span><strong>内部测试专用：</strong>克隆音色不可用于对外商业演示、客户交付或公开发布；对外请使用「精选 / 会议」音色。</span>
+            </div>
+
             <div class="tts-conn-popover glass-card" id="connPopover" hidden>
                 <div class="tts-conn-row">
                     <span class="tts-server-kind" id="ttsServerKind"><i class="bi bi-cloud-fill"></i> 未连接</span>
@@ -3375,7 +3385,7 @@
                                                 <small>声音为本人录制，或已取得说话人明确授权；不会用于冒充他人、诈骗或其他违法用途。授权记录会随音色保存。</small>
                                             </span>
                                         </label>
-                                        <div class="clone-policy-note">
+                                        <div class="clone-policy-note-inline">
                                             <i class="bi bi-shield-exclamation"></i>
                                             <span><strong>内部测试专用：</strong>克隆音色不可用于对外商业演示、客户交付或公开发布；对外请使用「精选 / 会议」音色。</span>
                                         </div>

@@ -53,7 +53,9 @@ class IndexNetErrorTest(unittest.TestCase):
             page = browser.new_page()
             page.add_init_script(INIT_SCRIPT)
             page.on("pageerror", lambda e: page_errors.append(str(e)))
-            page.goto(self.base_url + "/index.html", wait_until="domcontentloaded")
+            # Show Control 接管（探测 /api/show/state 返回 200）时舞台页收起「开始连接」，
+            # 网络失败提示只属于本地/回滚入口，所以显式走 ?show_control=0。
+            page.goto(self.base_url + "/index.html?show_control=0", wait_until="domcontentloaded")
             page.click("#btnStart")
             page.wait_for_function(
                 "document.getElementById('offerError').style.display === 'block'",

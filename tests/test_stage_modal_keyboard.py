@@ -128,9 +128,10 @@ class StageKeyboardTest(unittest.IsolatedAsyncioTestCase):
                 self.assertLessEqual(box["x"]+box["width"],width+0.5)
                 self.assertEqual(await p.evaluate("document.documentElement.scrollWidth"),width)
                 self.assertEqual(await menu.get_by_role("menuitem").count(),8)
-                for href in ("/console.html","./kickoff.html","/host.html","/manage.html",
-                             "./meeting-agenda.html","./templates.html","./minutes.html","./docs.html"):
-                    self.assertEqual(await menu.locator(f"a[href='{href}']").count(),1,href)
+                for selector in ("a[href='/console.html']", "a[href^='./kickoff.html']", "a[href='/host.html']",
+                                 "a[href='/manage.html']", "a[href='./meeting-agenda.html']",
+                                 "a[href='./templates.html']", "a[href='./minutes.html']", "a[href='./docs.html']"):
+                    self.assertEqual(await menu.locator(selector).count(),1,selector)
                 await p.keyboard.press("Escape")
                 self.assertTrue(await menu.is_hidden())
                 self.assertTrue(await opener.evaluate("e=>e===document.activeElement"))
@@ -146,27 +147,32 @@ class StageKeyboardTest(unittest.IsolatedAsyncioTestCase):
     async def test_kickoff_opens_from_stage_and_console_without_replacing_either(self):
         p = self.page
         await p.context.route("**/*", self.route)  # Include the rehearsal tab.
-        for name, opener, role in (
-            ("index.html", "#manageTrigger", "menuitem"),
-            ("console-legacy.html", None, "link"),  # 专家台首屏直接可点
+        for name, opener, role, label, kickoff_href in (
+            # 大屏主菜单已改为会议主线：节目单入口叫「编排节目单」，并带 ?edit=1 直达编辑。
+            ("index.html", "#manageTrigger", "menuitem", "编排节目单", "./kickoff.html?edit=1"),
+            # 专家台首屏直接可点
+            ("console-legacy.html", None, "link", "启动会彩排", "./kickoff.html"),
         ):
             with self.subTest(page=name):
                 url = f"http://keyboard.test/{name}?control_token=fixture"
                 await p.goto(url)
                 if name == "index.html":
-                    self.assertEqual(await p.locator("a[href*='console.html']:not(#manageDropdown a)").count(), 0)
+                    # 会议主线流程条会额外给“接管播控”一步放链接；菜单之外只允许这些主线导航链接。
+                    outside = await p.locator("a[href*='console.html']:not(#manageDropdown a)").evaluate_all(
+                        "els => els.map(e => !!e.closest('[data-meeting-flow]'))")
+                    self.assertTrue(all(outside), outside)
                     self.assertEqual(await p.locator("#manageDropdown [data-console-link]").count(), 1)
                 if opener:
                     await p.locator(opener).click()
                 source_url = p.url  # The console consumes its control token on load.
-                link = p.get_by_role(role, name="启动会彩排")
+                link = p.get_by_role(role, name=label)
                 self.assertEqual(await link.count(), 1)
-                self.assertEqual(await link.get_attribute("href"), "./kickoff.html")
+                self.assertEqual(await link.get_attribute("href"), kickoff_href)
                 async with p.expect_popup() as popup:
                     await link.click()
                 desk = await popup.value
                 await desk.get_by_role("button", name="编排节目单").wait_for(timeout=3500)
-                self.assertEqual(desk.url, "http://keyboard.test/kickoff.html")
+                self.assertTrue(desk.url.startswith("http://keyboard.test/kickoff.html"))
                 self.assertEqual(p.url, source_url)
                 self.assertTrue(await desk.locator("#take-button").is_disabled())
                 await desk.close()

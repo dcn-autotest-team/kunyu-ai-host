@@ -219,6 +219,10 @@ class SessionManagerIntegrationTest(unittest.TestCase):
         class FakeAvatar:
             _audio_only = True
             _render_error = "render HTTP 503"
+            # render_status() 快照还读取这两个字段；缺了会抛 AttributeError，
+            # 被 runner.status() 的 try/except 静默吞掉，字段退回默认 False。
+            _af_resync_drops = 0
+            _fixed_cache_info = None
             render_status = RemoteMuseAvatar.render_status
         sid = "sid-integration"
         sm.add_session(sid, FakeAvatar())

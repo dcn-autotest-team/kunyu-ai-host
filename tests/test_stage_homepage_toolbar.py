@@ -157,7 +157,7 @@ class StageEntryBrowser(unittest.TestCase):
                                                (".show-blackout", "rgb(0, 0, 0)")):
                         self.assertEqual(p.locator(selector).evaluate("el => getComputedStyle(el).backgroundColor"), expected)
                 finally:
-                    p.locator(".bigscreen-exit").click()
+                    p.locator(".bigscreen-meta .bigscreen-exit").click()  # 退出大屏按钮（.bigscreen-exit 也被恢复提示共用）
                     p.wait_for_function("!document.fullscreenElement")
 
     def test_stage_brand_uses_original_red_in_both_themes(self):

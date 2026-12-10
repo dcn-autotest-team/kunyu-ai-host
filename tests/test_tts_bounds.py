@@ -41,9 +41,13 @@ class AdaptivePrebufferTest(unittest.TestCase):
             omnitts.adaptive_prebuffer_target(1.92, 1.0, 2.0, 10.0), 1.92)
 
     def test_slow_supply_raises_target_to_cover_remaining(self):
-        # 剩余 8s、供给 0.5x ⇒ 需要 4s + 0.35s 余量；基础 1.92 不够。
+        # 剩余 8s。慢供给按“实测率 - ADAPTIVE_RATE_SAFETY”保守估算缺口
+        # （实测 0.5x 常继续掉到 ~0.35x），即 8s × (1-0.35) + 0.35s 余量。
         target = omnitts.adaptive_prebuffer_target(1.92, 0.5, 2.0, 10.0)
-        self.assertAlmostEqual(target, 8.0 * 0.5 + omnitts.ADAPTIVE_MARGIN_SEC)
+        effective = 0.5 - omnitts.ADAPTIVE_RATE_SAFETY
+        self.assertAlmostEqual(
+            target, 8.0 * (1.0 - effective) + omnitts.ADAPTIVE_MARGIN_SEC)
+        self.assertGreater(target, 8.0 * 0.5 + omnitts.ADAPTIVE_MARGIN_SEC)
         self.assertGreater(target, 1.92)
 
     def test_slow_supply_is_capped(self):

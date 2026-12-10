@@ -113,7 +113,11 @@ class PlaybackFIFOTest(unittest.TestCase):
             open_video=lambda: av.open(io.BytesIO(self.movies[text])),
             meta=types.SimpleNamespace(fps=30))
         store = types.SimpleNamespace(lookup=lambda **kw: clip(kw["text"]))
-        avatar._fixed_cache = cache.CachedClipPlayer(store, avatar_id="a", voice="v")
+        # 显式 kinds：本用例只把 opening 当可缓存固定话术，kind=answer 必须走
+        # 实时 TTS。不能读环境里的 HOST_FIXED_CACHE_KINDS——150 生产 .env 把它
+        # 扩到了 answer，全量套件会被更早模块的 load_dotenv() 带进来。
+        avatar._fixed_cache = cache.CachedClipPlayer(
+            store, avatar_id="a", voice="v", kinds=("opening", "closing"))
 
         def render(_url, *, data, **_kwargs):
             with wave.open(io.BytesIO(data)) as wav:

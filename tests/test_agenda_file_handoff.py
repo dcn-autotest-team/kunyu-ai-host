@@ -61,10 +61,14 @@ class AgendaFileHandoff(unittest.TestCase):
         voice = p.get_by_label('主持音色')
         expect(voice).to_be_focused()
         self.assertEqual(samples,[])
+        # 音色栏已改为手动试听（不再有「选中即试听」）：选中本身不取样音，点「本机试听」才播。
         voice.select_option(label='样音甲')
+        self.assertEqual(samples, [])
+        expect(p.get_by_role('button',name='本机试听')).to_be_enabled()
+        with p.expect_response(lambda r: r.url.endswith('/zh_fleurs_f02.wav') and r.ok):
+            p.get_by_role('button',name='本机试听').click()
         expect(p.get_by_role('button',name='停止试听')).to_be_visible()
         self.assertTrue(samples[-1].endswith('/zh_fleurs_f02.wav'))
-        p.get_by_label('选中即试听').uncheck()
         voice.select_option('custom')
         voice.select_option(label='样音甲')
         expect(p.get_by_role('button',name='本机试听')).to_be_enabled()
@@ -93,14 +97,19 @@ class AgendaFileHandoff(unittest.TestCase):
             'voices':voices,'default':'zh_meet_m01'}}))
         p.goto(self.url+'console-next.html?panel=host')
         selector = p.get_by_label('主持音色')
-        expect(selector.locator('optgroup[label="可本机试听"] option')).to_have_count(len(voices))
+        # 音色下拉已改为平铺列表（「保留当前音色」+ 音色库全部项），
+        # 不再按「可本机试听 / 暂无样音」分 optgroup；样音改为点「本机试听」播放。
+        expect(selector.locator('option')).to_have_count(len(voices)+1)
         for voice in voices:
             with self.subTest(voice=voice):
-                with p.expect_response(lambda r:r.url.endswith('/'+voice+'.wav') and r.ok):
-                    selector.select_option(voice)
+                selector.select_option(voice)
+                with p.expect_response(lambda r, voice=voice: r.url.endswith('/'+voice+'.wav') and r.ok):
+                    p.get_by_role('button',name='本机试听').click()
                 expect(p.get_by_role('button',name='停止试听')).to_be_visible()
                 p.get_by_role('button',name='停止试听').click()
         selector.select_option('')
+        with p.expect_response(lambda r: r.url.endswith('/zh_meet_m01.wav') and r.ok):
+            p.get_by_role('button',name='本机试听').click()
         expect(p.get_by_role('button',name='停止试听')).to_be_visible()
 
     def test_file_review(self):
@@ -132,7 +141,8 @@ class AgendaFileHandoff(unittest.TestCase):
         p = self.p
         p.goto(self.url+'console-next.html')
         p.locator('#copy').fill('原名牌')
-        p.get_by_role('button',name='编辑与彩排').click()
+        # 旧的「编辑与彩排」弹窗按钮已并入议程窗格的「编辑节目单」（打开同一 #planDesk 弹窗）。
+        p.get_by_role('button',name='编辑节目单').click()
         f = p.frame_locator('#deskFrame')
         expect(f.locator('#edit-title')).to_have_value('嘉宾对谈')
         f.locator('#edit-minutes').fill('12')

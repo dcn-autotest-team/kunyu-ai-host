@@ -53,6 +53,9 @@ try:  # imported as ``avatars.fixed_cache_prebuild`` in the app
     from avatars.fixed_cache_build import (
         DEFAULT_MAX_BYTES,
         DEFAULT_MAX_CLIPS,
+        _env_max_bytes,
+        _env_max_clips,
+        load_env,
         _audio_from_tts,
         idle_guard,
         render_mp4,
@@ -62,6 +65,9 @@ except ImportError:  # direct script/test import from the avatars directory
     from fixed_cache_build import (  # type: ignore[no-redef]
         DEFAULT_MAX_BYTES,
         DEFAULT_MAX_CLIPS,
+        _env_max_bytes,
+        _env_max_clips,
+        load_env,
         _audio_from_tts,
         idle_guard,
         render_mp4,
@@ -141,11 +147,20 @@ def prebuild(*, avatar_id: str, voice: str, items: list[dict], cache_dir: str | 
              guard_fn=idle_guard, app_url: str = "https://127.0.0.1:8010",
              allow_unknown: bool = False, no_idle_guard: bool = False,
              dry_run: bool = False, force: bool = False,
-             max_bytes: int = DEFAULT_MAX_BYTES,
-             max_clips: int = DEFAULT_MAX_CLIPS,
+             max_bytes: int | None = None,
+             max_clips: int | None = None,
              max_failures: int = DEFAULT_MAX_FAILURES,
              prune: bool = True) -> dict:
-    """Build/skip each item. ``synth_fn(text)->float32 16k``; ``render_fn(audio)->(mp4, sec)``."""
+    """Build/skip each item. ``synth_fn(text)->float32 16k``; ``render_fn(audio)->(mp4, sec)``.
+
+    上限默认在**调用时**读环境（`HOST_FIXED_CACHE_MAX_*`，CLI 会先 load_env()），
+    不再从 import 期常量继承——否则直接跑 CLI 时 `.env` 的 128 条上限读不到，
+    prune 会把共享缓存砍到 32 条。
+    """
+    if max_bytes is None:
+        max_bytes = _env_max_bytes()
+    if max_clips is None:
+        max_clips = _env_max_clips()
     store = ClipStore(cache_dir)
     result = {"avatar": avatar_id, "voice": voice, "cache_dir": str(store.root),
               "dry_run": bool(dry_run), "force": bool(force),
@@ -203,6 +218,7 @@ def prebuild(*, avatar_id: str, voice: str, items: list[dict], cache_dir: str | 
 
 
 def main(argv=None) -> int:
+    load_env()  # 直接跑 CLI 时也要读 .env（模块 import 不再有副作用）
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--from", dest="source", choices=("cache", "seed", "baseline"),
                     default="cache", help="where the line texts come from")
@@ -226,8 +242,8 @@ def main(argv=None) -> int:
     ap.add_argument("--language", default="Chinese")
     ap.add_argument("--task-type", default="Base")
     ap.add_argument("--initial-frames", type=int, default=8)
-    ap.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_BYTES)
-    ap.add_argument("--max-clips", type=int, default=DEFAULT_MAX_CLIPS)
+    ap.add_argument("--max-bytes", type=int, default=_env_max_bytes())
+    ap.add_argument("--max-clips", type=int, default=_env_max_clips())
     ap.add_argument("--max-failures", type=int, default=DEFAULT_MAX_FAILURES)
     ap.add_argument("--limit", type=int, default=0, help="build at most N lines")
     ap.add_argument("--dry-run", action="store_true", help="plan; no TTS/render/write")

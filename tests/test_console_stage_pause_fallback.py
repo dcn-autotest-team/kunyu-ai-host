@@ -127,12 +127,18 @@ class StagePauseFallback(unittest.IsolatedAsyncioTestCase):
                 view = await page.evaluate(PAUSED_VIEW)
                 self.assertFalse(view["live"], "暂停时必须收起黑帧")
                 self.assertTrue(view["chip"], "暂停时要在播出条上常驻提示")
+                chip_text = await page.evaluate(
+                    "() => document.querySelector('#stageHidden').textContent")
+                self.assertIn("舞台在后台", chip_text)
 
                 # 切回前台：status 把画面接回来，不用等下一次 hello/重连。
                 await self._stage(True, kind="status")
                 await self._wait_true(page, LIVE_VISIBLE)
-                self.assertFalse(await page.evaluate(
-                    "() => !document.querySelector('#stageHidden').hidden"))
+                # 同一条常驻提示还会承载“数字人未连接/等待首页出画”，
+                # 但“舞台在后台”的暂停文案必须消失。
+                chip_text = await page.evaluate(
+                    "() => document.querySelector('#stageHidden').textContent")
+                self.assertNotIn("后台", chip_text)
                 self.assertEqual(errors, [])
             finally:
                 await browser.close()

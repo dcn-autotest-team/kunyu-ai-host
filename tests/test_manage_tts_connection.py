@@ -91,13 +91,13 @@ class ManageTtsConnectionTest(unittest.TestCase):
     def test_refresh_marks_previous_data_and_recovers_on_a_new_valid_catalogue(self):
         page = self.page
         self.set_payload({"error": {"message": "fixture unavailable"}}, 503)
-        self.click_probe('[title="重新获取音色库"]')
+        self.click_probe('[title="刷新音色库"]')
         self.assertEqual(self.badge(), "未连接")
         self.assertTrue(page.locator("#voiceCatalogueStale").is_visible())
         self.assertEqual(page.locator(".voice-row").first.get_attribute("data-name"), "voice_before")
         self.assertIn("fixture unavailable", page.locator("#toastContainer").inner_text())
         self.set_payload({"voices": ["voice_after"], "uploaded_voices": []})
-        self.click_probe('[title="重新获取音色库"]')
+        self.click_probe('[title="刷新音色库"]')
         self.assertEqual(self.badge(), "已连接")
         self.assertFalse(page.locator("#voiceCatalogueStale").is_visible())
         self.assertEqual(page.locator(".voice-row").first.get_attribute("data-name"), "voice_after")

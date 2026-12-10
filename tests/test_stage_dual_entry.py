@@ -236,7 +236,14 @@ class DualEntry(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await stage.evaluate("sessionid"), sid)
         self.assertEqual(self.offers, 2)  # 1 observer, 1 native attempt; no retry loop
         self.assertIs(self.rtc._programs[sid]["player"], original)
-        self.assertEqual(len(self.rtc.pcs_by_session[sid]), 2)
+        # 只数真正在收流的连接：被 relay-only 策略卡死的原生那一路还没
+        # failed（处于 connecting，靠 30s 未连通回收退出队列），而 HTTPS
+        # 续接按设计“不驱逐别的观众”，不会顺手清掉同 viewer 的旧 pc。
+        # 要紧的是老观众和 HTTPS 舞台各一路、都没被顶掉。
+        connected = [pc for pc in self.rtc.pcs_by_session[sid] if pc.connectionState == "connected"]
+        self.assertEqual(len(connected), 2, [(self.rtc._viewer_roles.get(pc), pc.connectionState)
+                                             for pc in self.rtc.pcs_by_session[sid]])
+        self.assertIn("unchanged-observer", {self.rtc._viewer_ids.get(pc) for pc in connected})
         await desk.locator("#btnStageToggle").click()
         await stage.wait_for_function("connState === 'idle'")
         await observer.wait_for_function("""async () => {
@@ -295,6 +302,10 @@ class DualEntry(unittest.IsolatedAsyncioTestCase):
         await stage.wait_for_function("old => viewerInstance > old && drivingState === 'live'", arg=previous, timeout=16000)
         self.assertIs(self.rtc._programs[sid]["player"], player)
         self.assertEqual(len(self.rtc.pcs_by_session[sid]), 1)
+        # 舞台侧已经 live 不代表编导台的 ShowState 追上了；按钮文案还是
+        # 「连接画面」时点下去会再发一次 avatar_start，舞台永远不会 idle。
+        await desk.wait_for_function(
+            "document.getElementById('btnStageToggle').textContent.trim() === '断开画面'", timeout=8000)
         await desk.locator("#btnStageToggle").click()
         await stage.wait_for_function("connState === 'idle' && pc === null")
         for _ in range(40):

@@ -11,6 +11,11 @@ except ImportError:
 
 WEB = Path(__file__).resolve().parents[1] / "web"
 
+# 2026-12-11：`.bigscreen-exit` 不只是「退出大屏」的类名，#bigscreenAudio /
+# #confirmNativeBigscreen（#stageOutputRecovery 的恢复提示）也挂了这个类。
+# 真正的退出按钮在 .bigscreen-meta 里，用限定选择器避开 Playwright strict mode。
+BIGSCREEN_EXIT = ".bigscreen-meta .bigscreen-exit"
+
 
 @unittest.skipIf(sync_playwright is None, "Playwright is required")
 class StageCaptionPlayout(unittest.TestCase):
@@ -226,8 +231,11 @@ class StageCaptionPlayout(unittest.TestCase):
         p.evaluate("enterBigScreen()")
         self.assertEqual(p.locator("#captionDrawer").get_attribute("aria-hidden"), "true")
         self.assertTrue(p.locator("#captionSettings").is_hidden())
-        self.assertEqual(p.locator(".vc-text").text_content(), p.locator(".bc-text").text_content())
-        self.assertNotIn("后面的", p.locator(".bc-text").text_content())
+        # .bc-text 现在同时出现在 #bigscreenCaption 和 #programOverlayCaption
+        # （节目叠字幕层），这里只比大屏那一份。
+        self.assertEqual(p.locator(".vc-text").text_content(),
+                         p.locator("#bigscreenCaption .bc-text").text_content())
+        self.assertNotIn("后面的", p.locator("#bigscreenCaption .bc-text").text_content())
         self.assertEqual(p.evaluate("_capHistory.length"), 0)
         p.evaluate("exitBigScreen()")
         lines = p.locator(".vc-text").evaluate("e=>e.clientHeight / parseFloat(getComputedStyle(e).lineHeight)")
@@ -286,7 +294,7 @@ class StageCaptionPlayout(unittest.TestCase):
         self.assertTrue(report["visible"])
         self.assertIn(report["lines"],(1,2))
         self.assertLessEqual(report["width"],w)
-        self.assertFalse(p.locator(".bigscreen-exit").is_visible())
+        self.assertFalse(p.locator(BIGSCREEN_EXIT).is_visible())
         p.evaluate("r=>state(r+1,true,true,{id:'g',text:'原文资料',layout:'side',page:1,pages:1})",rev)
         self.assertTrue(p.locator("#bigscreenSidebar").is_visible())
         self.assertFalse(p.locator("#bigscreenSidebar .ss-close").is_visible())
@@ -321,7 +329,7 @@ class StageCaptionPlayout(unittest.TestCase):
         p.evaluate("""async () => {await start();controlSocket.onmessage({data:JSON.stringify({type:'state',
             data:{revision:1,program:{scene:'avatar_live'},display:{bigscreen:true},captions:{visible:true}}})});}""")
         p.wait_for_function("!!document.fullscreenElement && !document.getElementById('bigscreen').hidden")
-        p.locator(".bigscreen-exit").click()
+        p.locator(BIGSCREEN_EXIT).click()
         p.wait_for_function("!document.fullscreenElement && document.getElementById('bigscreen').hidden")
 
     def test_legacy_named_finals_enter_program_history_but_never_replace_real_cue(self):
@@ -343,5 +351,5 @@ class StageCaptionPlayout(unittest.TestCase):
         p=self.p
         p.goto("http://stage.test/index.html?show_control=0")
         p.evaluate("enterBigScreen()")
-        self.assertTrue(p.locator(".bigscreen-exit").is_visible())
+        self.assertTrue(p.locator(BIGSCREEN_EXIT).is_visible())
 

@@ -103,7 +103,8 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
             await r.fulfill(status=404, body="Not found")
 
     async def select(self, key):
-        await self.page.get_by_role("button", name="更换形象", exact=True).click()
+        # 形象库开关按钮的可访问名带装饰性箭头（CSS ::after "⌄"），按角色精确匹配会失配，改用结构定位。
+        await self.page.locator(".host-choices > button").first.click()
         await self.page.locator('#hostLibrary [data-id="%s"]' % key).click()
 
     async def test_selection_previews_without_changing_stage(self):
@@ -169,7 +170,8 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         self.desired="connected"
         await self.page.evaluate("KunyuRehearsal.refresh()")
         status=await self.page.locator(".avatar-link small").inner_text()
-        self.assertIn("正在连接画面", status)
+        # avatar.desired=connected 只表示“已请求连接”；没有 video.presented 时必须仍提示等待出画。
+        self.assertIn("等待大屏出画", status)
         self.assertNotEqual(status, "画面已连接")
 
     async def test_activation_confirmation_precedes_switch_from_title(self):

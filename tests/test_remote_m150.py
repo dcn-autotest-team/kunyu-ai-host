@@ -27,6 +27,40 @@ sys.path.insert(0, ".")
 from avatars import remote_m150_avatar as rmod
 from avatars.remote_m150_avatar import RemoteMuseAvatar, _wav_bytes
 
+# 全量 discover 的顺序污染：更早的 tests.test_fixed_cache_prebuild 会
+# import avatars.fixed_cache_build，后者在 import 时 load_dotenv()，把 150
+# 生产 .env 写进 os.environ（REMOTE_RENDER_AUDIO_FIRST=1、首片 1.28s、
+# KUNYU_RENDER_FPS=30、HOST_FIXED_CACHE=1…）。之后再 import 本模块（或本模块
+# 已被前序模块以生产环境导入）时，AUDIO_FIRST / 分片 / fps 常量都会变成生产
+# 值，而本模块断言的是“未配置 .env”的默认通路（事件走 _frame_queue、首片
+# 1.6s、25fps）。这里显式钉住这些常量，避免测试结果随 .env 和套件顺序变化。
+_LEGACY_DEFAULTS = {
+    "AUDIO_ONLY_FALLBACK": True,
+    "AUDIO_FIRST": False,
+    "AUDIO_FIRST_LOOKAHEAD": 0.25,
+    "AUDIO_FIRST_VIDEO": "drop",
+    "AUDIO_FIRST_MAX_CHUNK": 2.4,
+    "AUDIO_FIRST_STARTUP_RESERVE": 0.0,
+    "AUDIO_FIRST_STARTUP_RESERVE_LONG": 0.65,
+    "AUDIO_FIRST_DECODE_LEAD": 0.2,
+    "AUDIO_FIRST_LONG_DECODE_LEAD": 1.0,
+    "AUDIO_FIRST_LONG_MIN_CHARS": 60,
+    "SENTENCE_MAX_SEC": 12.0,
+    "FIRST_CHUNK_SEC": 2.1,
+    "FIRST_CHUNK_MIN_SEC": 1.6,
+    "CHUNK_SEC": 1.6,
+    "CHUNK_MIN_SEC": 1.2,
+    "PREFETCH_ENABLED": True,
+    "CONTEXT_MS": 0.0,
+    "RENDER_FPS": 25,
+    "SOURCE_FPS": 25,
+    "HOLD_FRAME": True,
+    "FIXED_CACHE_ENABLED": False,
+    "FIXED_CACHE_KINDS": ("opening", "closing"),
+}
+for _name, _value in _LEGACY_DEFAULTS.items():
+    setattr(rmod, _name, _value)
+
 
 class FakeOutput:
     def __init__(self):

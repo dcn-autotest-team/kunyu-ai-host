@@ -33,17 +33,39 @@ try:  # imported as ``avatars.fixed_cache_build`` in the app
 except ImportError:  # direct script/test import from the avatars directory
     from fixed_cache_store import ClipStore, SAMPLE_RATE  # type: ignore[no-redef]
 
-# CLI use must see the same cache caps as the service.  app.py loads .env, but
-# ``python -m avatars.fixed_cache_build`` does not; without this the defaults
-# (32 clips) prune production clips across avatars.
-try:
-    from dotenv import load_dotenv
-    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
-except Exception:
-    pass
+_ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 
-DEFAULT_MAX_BYTES = int(os.getenv("HOST_FIXED_CACHE_MAX_BYTES", str(200 << 20)))
-DEFAULT_MAX_CLIPS = int(os.getenv("HOST_FIXED_CACHE_MAX_CLIPS", "32"))
+
+def load_env() -> None:
+    """Load the app's ``.env`` for CLI entry points — never on import.
+
+    app.py already calls ``load_dotenv()`` before importing anything local, so
+    the service path does not need this.  ``python -m avatars.fixed_cache_build``
+    and other CLIs do.  Loading it at import time would write the 150
+    production ``.env`` into ``os.environ`` for every module imported afterwards
+    in the same process (test-order pollution: e.g. tests/test_remote_m150
+    would then take the production A/V path).
+    """
+    try:
+        from dotenv import load_dotenv
+    except Exception:  # python-dotenv is optional for library/test use
+        return
+    load_dotenv(_ENV_FILE)
+
+
+def _env_max_bytes() -> int:
+    return int(os.getenv("HOST_FIXED_CACHE_MAX_BYTES", str(200 << 20)))
+
+
+def _env_max_clips() -> int:
+    return int(os.getenv("HOST_FIXED_CACHE_MAX_CLIPS", "32"))
+
+
+# Import-time values only see the ambient environment (no .env); main() re-reads
+# them after ``load_env()`` so CLI defaults still match the service caps
+# (otherwise the 32-clip default prunes production clips across avatars).
+DEFAULT_MAX_BYTES = _env_max_bytes()
+DEFAULT_MAX_CLIPS = _env_max_clips()
 
 
 def idle_guard(app_url: str, allow_unknown: bool) -> dict:
@@ -143,6 +165,7 @@ def _audio_from_tts(text: str, tts_server: str, voice: str, language: str,
 
 
 def main(argv=None) -> int:
+    load_env()  # CLI only: .env caps/URLs for this process (no import-time leak)
     ap = argparse.ArgumentParser()
     ap.add_argument("--kind", required=True)
     ap.add_argument("--text")
@@ -160,8 +183,8 @@ def main(argv=None) -> int:
     ap.add_argument("--language", default="Chinese")
     ap.add_argument("--task-type", default="Base")
     ap.add_argument("--initial-frames", type=int, default=8)
-    ap.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_BYTES)
-    ap.add_argument("--max-clips", type=int, default=DEFAULT_MAX_CLIPS)
+    ap.add_argument("--max-bytes", type=int, default=_env_max_bytes())
+    ap.add_argument("--max-clips", type=int, default=_env_max_clips())
     ap.add_argument("--no-prune", action="store_true")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--dry-run", action="store_true")

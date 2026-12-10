@@ -134,10 +134,21 @@ class AdminAccessibilityTest(unittest.TestCase):
     def test_voice_policy_is_a_note_not_a_dead_link(self):
         p=self.page
         p.goto(ORIGIN + "/manage.html#tts")
+        # 使用限制是音色库面板里的常驻提示（role=note + aria-label），
+        # 不依赖「新建克隆音色」弹窗打开就能被操作员/读屏发现。
         note=p.get_by_role("note",name="内部测试音色使用限制")
-        note.wait_for()
-        self.assertIn("不可对外商业演示、客户交付或公开发布",note.inner_text())
-        self.assertEqual(note.get_by_role("link").count(),0)
+        self.assertEqual(note.count(),1)
+        text=note.inner_text()
+        self.assertIn("不可用于对外",text)
+        self.assertIn("不可用于对外商业演示、客户交付或公开发布",text)
+        self.assertEqual(note.locator("a[href]").count(),0)
+        self.assertEqual(note.locator("a").count(),0)
+        # 克隆表单里保留同一份文案作为就地提示，但不重复注册 role，避免读屏重复播报。
+        p.get_by_role("button",name="新建克隆音色").click()
+        inline=p.locator(".clone-policy-note-inline")
+        inline.wait_for()
+        self.assertIn("不可用于对外商业演示、客户交付或公开发布",inline.inner_text())
+        self.assertEqual(inline.locator("a[href]").count(),0)
 
 if __name__ == "__main__":
     unittest.main()

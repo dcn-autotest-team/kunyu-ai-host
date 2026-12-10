@@ -12,6 +12,32 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 from tests.test_index_webrtc_client import INIT_SCRIPT, WEB_DIR, _playwright_or_skip
 
+# 2026-12-11：`.bigscreen-exit` 与 #bigscreenAudio / #confirmNativeBigscreen 共用，
+# 退出大屏的按钮在 .bigscreen-meta 里。
+BIGSCREEN_EXIT = ".bigscreen-meta .bigscreen-exit"
+
+# 舞台媒体意外中断后的重连走 RTC 续接通道（POST /api/rtc/stage-resume），
+# 静态文件服务器只会回 501，页面会把它当成致命错误直接断开。这里把续接
+# 请求接到同一条假 /offer 通道，并回一个属于被续接会话的 answer，让用例
+# 验的是“冻结会触发重连”而不是测试服务器能不能处理 POST。
+RESUME_INIT_SCRIPT = r"""
+(() => {
+  const inner = window.fetch;
+  window.fetch = (url, opts) => {
+    const target = String(url);
+    if (target.indexOf('/api/rtc/stage-resume') >= 0) {
+      let sid = '';
+      try { sid = JSON.parse((opts && opts.body) || '{}').resume || ''; } catch (e) { /* keep '' */ }
+      window.__offerRequests.push({ seq: window.__offerRequests.length, at: Date.now(), resume: sid });
+      return Promise.resolve(new Response(JSON.stringify({
+        type: 'answer', sdp: 'v=0 fake answer', sessionid: sid || 'sid-0'
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    }
+    return inner(url, opts);
+  };
+})();
+"""
+
 
 # Deliver a continuously changing real canvas track + an oscillator-driven
 # audio track through the production ontrack handlers, without a renderer/GPU.
@@ -73,6 +99,7 @@ class StagePlaybackSyncTest(unittest.TestCase):
         page = self.browser.new_page()
         self.addCleanup(page.close)
         page.add_init_script(INIT_SCRIPT)
+        page.add_init_script(RESUME_INIT_SCRIPT)
         if setup:
             page.add_init_script(setup)
         page.goto("http://127.0.0.1:%d/index.html" % self.server.server_port + query, wait_until="domcontentloaded")
@@ -111,7 +138,7 @@ class StagePlaybackSyncTest(unittest.TestCase):
         state.update(revision=6, program={"scene": "avatar_live"})
         page.evaluate("ShowAgent.syncNow()")
         page.wait_for_function("ShowAgent.status().applied_revision === 6")
-        page.locator('.bigscreen-exit').click()
+        page.locator(BIGSCREEN_EXIT).click()
         page.wait_for_function("!document.fullscreenElement && document.getElementById('bigscreen').hidden")
         self.assertEqual(len(page.evaluate("window.__offerRequests")), 1)
 

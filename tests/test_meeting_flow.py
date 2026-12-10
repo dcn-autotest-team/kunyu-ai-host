@@ -206,6 +206,7 @@ class MeetingFlow(unittest.TestCase):
 
     def build_plan(self, page, lines):
         # 编排工具只在编排模式显示；「从已有节目单开始」是折叠抽屉，先展开再填环节。
+        # 环节必须带时长：议程彩排的前置校验会拒绝「尚无启用的环节」的交接（PR#59）。
         page.locator('#mode-edit').click()
         page.evaluate("document.querySelector('details.tool-drawer').open = true")
         page.locator('#source-lines').fill(lines)
@@ -214,7 +215,7 @@ class MeetingFlow(unittest.TestCase):
     def test_back_from_agenda_keeps_the_handed_off_plan(self):
         page = self.open('kickoff.html')
         page.on('dialog', lambda dialog: dialog.accept())
-        self.build_plan(page, '开场\n项目进展\n答疑')
+        self.build_plan(page, '开场（5分钟）\n项目进展（15分钟）\n答疑（5分钟）')
         expect(page.locator('#cue-list button[data-cue-id]')).to_have_count(3)
         page.locator('.kt-flow-next').click()
         page.wait_for_url(lambda url: 'meeting-agenda.html' in url, timeout=10000)
@@ -226,7 +227,7 @@ class MeetingFlow(unittest.TestCase):
     def test_back_from_console_restores_the_agenda(self):
         page = self.open('kickoff.html')
         page.on('dialog', lambda dialog: dialog.accept())
-        self.build_plan(page, '开场\n项目进展')
+        self.build_plan(page, '开场（5分钟）\n项目进展（15分钟）')
         page.locator('.kt-flow-next').click()
         page.wait_for_url(lambda url: 'meeting-agenda.html' in url, timeout=10000)
         page.locator('#agendaHandoff').click()

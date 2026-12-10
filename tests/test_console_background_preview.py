@@ -1,4 +1,11 @@
-"""Check real tab visibility and JPEG playout against an isolated Show Control server."""
+"""Check real tab visibility and JPEG playout against an isolated Show Control server.
+
+Stage and console run in two separate browser windows (like a projector screen and
+the director laptop) so both stay visible: the console intentionally stops pasting
+frames while the stage tab reports itself backgrounded, so a same-window tab would
+make the PGM fall back instead of following the stream.  Backgrounded-stage
+freeze/fallback is covered by tests/test_console_stage_pause_fallback.py.
+"""
 import os
 import subprocess
 import sys
@@ -88,10 +95,12 @@ class ConsoleBackgroundPreviewTest(unittest.TestCase):
             stage.evaluate(START_TRACK)
             stage.wait_for_function("ShowAgent.status().video.frames >= 6")
 
-            desk = context.new_page()
+            desk_ctx = browser.new_context()
+            desk = desk_ctx.new_page()
             desk.goto(server.base + "/console-legacy.html")
             desk.bring_to_front()
-            self.assertTrue(stage.evaluate("document.hidden"))
+            # 独立窗口里舞台页仍可见（真实投屏机与编导机是两台设备）。
+            self.assertFalse(stage.evaluate("document.hidden"))
             desk.wait_for_function(PGM_COLOR, arg=0, timeout=5000)
             for color, channel in [("lime", 1), ("blue", 2)]:
                 start = time.monotonic()
@@ -99,8 +108,8 @@ class ConsoleBackgroundPreviewTest(unittest.TestCase):
                 try:
                     desk.wait_for_function(PGM_COLOR, arg=channel, timeout=5000)
                 except PlaywrightTimeout:
-                    self.fail(f"PGM did not show {color} within 5s while the stage tab was hidden")
-                print(f"Hidden stage → visible PGM ({color}): {time.monotonic()-start:.3f}s")
-                self.assertTrue(stage.evaluate("document.hidden"))
+                    self.fail(f"PGM did not show {color} within 5s while the stage ran in its own window")
+                print(f"Stage window → visible PGM ({color}): {time.monotonic()-start:.3f}s")
+                self.assertFalse(stage.evaluate("document.hidden"))
             self.assertEqual(stage.evaluate("window.__offerRequests.length"), 1)
             browser.close()
