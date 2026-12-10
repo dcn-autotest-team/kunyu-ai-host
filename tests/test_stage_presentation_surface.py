@@ -102,6 +102,42 @@ class Surface(unittest.TestCase):
            document.querySelector('#video').srcObject.getVideoTracks()[0].stop();}""")
         self.assertFalse(p.evaluate('visibleStageVideoStalled()'))
 
+    def apply_show_scene(self, scene):
+        p = self.page
+        snapshot = {'code': 0, 'data': {'revision': self.revision,
+                                      'program': {'scene': scene, 'data': {}}}}
+        self.revision += 1
+        p.route('**/api/show/state', lambda route: route.fulfill(json=snapshot))
+        try:
+            p.evaluate('ShowAgent.syncNow()')
+            p.wait_for_function('s=>document.body.dataset.showScene===s', arg=scene)
+        finally:
+            p.unroute('**/api/show/state')
+
+    def test_safety_overlays_are_not_lost_avatar_video(self):
+        self.video()
+        self.revision = 100
+        rows = {}
+        for scene, overlay in [('holding','guestStandby'), ('emergency_line','guestStandby'),
+                               ('blackout','showBlackout'), ('qa_card','showQaCard'),
+                               ('lower_third','showLowerThird'), ('avatar_live',None)]:
+            self.apply_show_scene(scene)
+            rows[scene] = self.page.evaluate("""id=>{
+              const v=document.querySelector('#video');
+              const top=document.elementFromPoint(innerWidth/2, innerHeight/2);
+              const el=id && document.getElementById(id);
+              // Simulate compositor callbacks being throttled by an opaque overlay.
+              // Do not change the receiver or playback state.
+              resetStageFrameWatch(); visibleStageVideoStalled();
+              if(stageFrameWatch){stageFrameWatch.observed=true;stageFrameWatch.at=performance.now()-12000;}
+              return {top:!!(el && el.contains(top)), stalled:visibleStageVideoStalled(),
+                      eligible:stageSurfaceCanPresent(v), conn:ShowAgent.status().conn};
+            }""", overlay)
+        for scene in ('holding','emergency_line','blackout','qa_card'):
+            self.assertEqual(rows[scene],{'top':True,'eligible':False,'stalled':False,'conn':'connected'},rows)
+        for scene in ('lower_third','avatar_live'):
+            self.assertTrue(rows[scene]['eligible'] and rows[scene]['stalled'], rows)
+
     def test_geometry_cannot_grant_control_or_veto_explicit_prepare(self):
         p=self.page
         p.goto(self.base+'/console-next.html?rehearsal=1&remote=1')
@@ -115,6 +151,45 @@ class Surface(unittest.TestCase):
            row({},{page:'viewer'}),row({},{online:false}),row({},{},{lastError:'lost'})]
         }""")
         self.assertEqual(rows,[True,True,True,False,False,False,False,False])
+
+    def projection(self, legacy=False):
+        self.video()
+        p=self.page
+        return p.evaluate("""legacy => {
+          const main=document.querySelector('#video'), bs=document.querySelector('#bigscreenVideo');
+          document.querySelector('#bigscreen').hidden=false;
+          if (legacy) bs.requestVideoFrameCallback=undefined;
+          else {
+            const native=bs.requestVideoFrameCallback.bind(bs);
+            bs.requestVideoFrameCallback=cb => {window.lastProjectionCallback=cb;return native(cb);};
+          }
+          bs.srcObject=null;bs.load();syncBigscreenVideo();
+          return [main.videoWidth,bs.videoWidth,document.querySelector('#bigscreenEmpty').style.display];
+        }""",legacy)
+
+    def test_projection_waits_for_its_own_frame_and_covers_paused_target(self):
+        self.assertEqual(self.projection(), [160,0,'flex'])
+        p=self.page
+        p.wait_for_function("bigscreenVideo.videoWidth===160 && bigscreenEmpty.style.display==='none'")
+        p.evaluate('bigscreenVideo.pause()')
+        p.wait_for_function("bigscreenEmpty.style.display==='flex' && video.paused===false")
+        p.evaluate('bigscreenVideo.play()')
+        p.wait_for_function("bigscreenVideo.videoWidth===160 && bigscreenEmpty.style.display==='none'")
+
+    def test_projection_stop_fences_late_frame_without_restarting(self):
+        self.assertEqual(self.projection(), [160,0,'flex'])
+        p=self.page
+        result=p.evaluate("""() => {
+          const stale=window.lastProjectionCallback;const sid=connectSeq;
+          stop();if(stale)stale(performance.now(),{width:160,height:90});
+          return [typeof stale, connectSeq>sid,manualDisconnect, bigscreenVideo.srcObject===null,
+                  bigscreenEmpty.style.display,document.querySelector('#bigscreen').classList.contains('is-standby')];
+        }""")
+        self.assertEqual(result,['function',True,True,True,'flex',True])
+
+    def test_projection_without_frame_callback_waits_for_target_progress(self):
+        self.assertEqual(self.projection(True), [160,0,'flex'])
+        self.page.wait_for_function("bigscreenVideo.currentTime>0 && bigscreenEmpty.style.display==='none'")
 
 if __name__=='__main__':
     unittest.main()

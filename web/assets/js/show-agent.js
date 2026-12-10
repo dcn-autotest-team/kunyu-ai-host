@@ -1952,7 +1952,7 @@
         promoteToStage();
     }
 
-    let mediaKey = '', mediaGrantEpoch = 0;
+    let mediaKey = '', returnMediaKey = '', mediaGrantEpoch = 0;
     function handleServerHello(data) {
         const viewerHello = !!(data && data.viewer);
         const nextKey = viewerHello ? '' : (typeof data?.media_key === 'string' ? data.media_key : '');
@@ -1961,6 +1961,7 @@
         if (stageAudioKey !== audioKey) resetStageAudio();
         stageAudioKey = audioKey;
         mediaKey = nextKey;
+        returnMediaKey = nextKey;  // RAM only: reloads and new pages do not inherit an active receiver.
         if (!viewerHello) st.standby = false;  // WS 打开后仍可能被拒绝；服务端 hello 才表示获准接管。
         if (viewerHello || mediaKey) window.dispatchEvent(new Event(
             viewerHello ? 'kunyu-stage-media-standby' : 'kunyu-stage-media-granted'));
@@ -2027,7 +2028,10 @@
                 // 观众屏只读：不发 status、不报帧，等 hello/state 即可。
                 return;
             }
-            send({type: 'hello', data: helloPayload()});
+            const hello = helloPayload();
+            if (returnMediaKey) hello.return_media = returnMediaKey;
+            returnMediaKey = '';
+            send({type: 'hello', data: hello});
             statusNow();
             startLoops();
             captureFrame();
@@ -2118,6 +2122,7 @@
     }
 
     function closeControl(showNotice) {
+        returnMediaKey = '';
         resetStageAudio();
         cancelAvatarReconnect();
         const wasActive = !!(st.ws || st.pollTimer);

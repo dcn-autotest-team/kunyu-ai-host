@@ -92,6 +92,12 @@ class OwnerPolicy(unittest.IsolatedAsyncioTestCase):
 
 class ActualStage(unittest.IsolatedAsyncioTestCase):
     async def test_visible_contender_does_not_drop_media_on_hidden_projector(self):
+        await self._observe_programme()
+
+    async def test_recover_control_without_replacing_a_playing_media_receiver(self):
+        await self._observe_programme(control_gaps=3)
+
+    async def _observe_programme(self, control_gaps=0):
         from aiortc import AudioStreamTrack, VideoStreamTrack
         from av import AudioFrame
         from fractions import Fraction
@@ -142,6 +148,30 @@ class ActualStage(unittest.IsolatedAsyncioTestCase):
                     const cb=(_,m)=>{window.fcount=m.presentedFrames;v.requestVideoFrameCallback(cb)};v.requestVideoFrameCallback(cb)}""")
                 await page.wait_for_function("fcount>0")
                 before=await page.evaluate("fcount")
+                if control_gaps:
+                    # Drop *only* the control socket after independent real video
+                    # presentation; leave the real HTTPS H.264/AAC stream untouched.
+                    for _ in range(control_gaps):
+                        for _wait in range(100):
+                            if state.presented_stage_sid() == "show-one": break
+                            await asyncio.sleep(.05)
+                        self.assertEqual(state.presented_stage_sid(), "show-one")
+                        old = app[SHOW_STAGE].stage_ws
+                        self.assertIsNotNone(old)
+                        before = await page.evaluate("fcount")
+                        await old.close(code=1012, message=b"temporary control disconnect")
+                        await page.wait_for_function("n => fcount >= n+5", arg=before, timeout=5000)
+                        for _wait in range(100):
+                            control = app[SHOW_STAGE].stage_ws
+                            if control is not None and control is not old and state.presented_stage_sid() == "show-one":
+                                break
+                            await asyncio.sleep(.05)
+                        self.assertIsNotNone(app[SHOW_STAGE].stage_ws)
+                        self.assertIsNot(app[SHOW_STAGE].stage_ws, old)
+                        self.assertEqual((len(opened),len(detached)),(1,0),
+                                         "losing only control must not replace the media receiver")
+                        self.assertEqual(await page.evaluate("[drivingState,sessionid]"),["live","show-one"])
+                    return
                 # Actual camera-free browser decoded the original programme. Submit
                 # a minimized/zero viewport report deterministically; the control
                 # request and both WebSockets use production handlers.

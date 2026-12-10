@@ -159,6 +159,8 @@ class StageViewer(AsyncIOEventEmitter):
         self.tracks = {}
         self.channel = _Messages()
         self.closed = asyncio.Event()
+        self.control_ws = None
+        self.control_gap_stopped = False
         self.programme_sid = None
         self.last_video_send = None
 
@@ -373,6 +375,7 @@ async def media_ws(request):
         await ws.prepare(request)
         if bridge.stage_ws is not owner_ws or not bridge.online():
             raise PermissionError("stage ownership changed")
+        peer.control_ws = owner_ws
         bridge.media_viewer = peer
         try:
             sid, info = await manager.open_stage_stream(peer, *ids)
@@ -390,7 +393,9 @@ async def media_ws(request):
         # The control socket may drop independently of the media socket. The
         # bridge closes the viewer in this case; distinguish it from a normal
         # programme end so only a re-authorized primary can resume.
-        if not ws.closed and (not bridge.media_key or bridge.stage_ws is not owner_ws or owner_ws.closed):
+        if not ws.closed and peer.control_gap_stopped:
+            await ws.close(code=1000, message=b"programme output changed")
+        elif not ws.closed and (not bridge.media_key or bridge.stage_ws is not peer.control_ws or peer.control_ws.closed):
             await ws.close(code=1012, message=b"stage control connection changed")
     except Exception as exc:
         # After a WS upgrade errors are protocol close frames, never HTTP 500 bodies.
