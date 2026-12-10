@@ -720,13 +720,14 @@
        内嵌在编导台时不注册，父页已有自己的流程条与交接。 */
     if (!embedded && window.KunyuMeetingFlow) {
         window.KunyuMeetingFlow.onNext = () => { handoff?.click(); };
+        window.KunyuMeetingFlow.planText = () => desk ? KunyuKickoffCore.exportPlan(desk.getCues()) : '';
         let lastPhase = '';
         const phaseTimer = setInterval(() => {
             if (!desk) return;
             const phase = (desk.getState() || {}).phase || '';
             if (phase === lastPhase) return;
             lastPhase = phase;
-            if (phase === 'complete') window.KunyuMeetingFlow.markRehearsed();
+            if (phase === 'complete') window.KunyuMeetingFlow.markRehearsed(KunyuKickoffCore.exportPlan(desk.getCues()));
         }, 2000);
         window.addEventListener('pagehide', () => clearInterval(phaseTimer), {once: true});
     }

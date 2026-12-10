@@ -25,6 +25,7 @@
     const kinds = {fixed:'数字人主持',human:'嘉宾环节',break:'茶歇',qa:'受控问答',buffer:'机动'};
     const fields = ['title','minutes','owner','topic','kind','question','backupQuestion','content','backup'];
     const inputs = Object.fromEntries(fields.map(k => [k, el('edit-' + (k === 'backupQuestion' ? 'backup-question' : k))]));
+    const identity = el('desk-plan-identity');
     const save = form.querySelector('button[type="submit"]'), edits = new Map(), nodes = new Map();
     for (const [k, max] of Object.entries({title:120,owner:80,topic:500,question:500,backupQuestion:500,content:4000,backup:4000}))
       inputs[k].maxLength = max;
@@ -128,6 +129,7 @@
       text(el('qa-backup-text'),questionCue?.backupQuestion || '未填写备用问题。');
       text(document.querySelector('.rundown-hint'),editing?'点选要编辑的环节。时间从开场起算。':'时间从开场起算。点选只预览，不上屏。');
       drawList(rows); text(el('total-duration'),total+' 分钟');
+      if (!identity.hidden) text(identity,'本场节目单 · ' + rows.length + ' 个环节');
       if (pre) previewScreen(kinds[pre.kind] + ' · ' + clock(pre.start)+'–'+clock(pre.end),pre.title,
         [pre.topic && '议题：' + pre.topic, pre.content || '此环节没有预设主持词。'].filter(Boolean).join('\n'));
       else previewScreen('待播预览','尚未选定环节','在节目单中点选环节，核对台本后再确认上屏。');
@@ -243,11 +245,30 @@
     const handoff = el('plan-handoff');
     const toAgenda = el('plan-to-agenda');
     if ((embeddedDesk || deskParam) && toAgenda) toAgenda.hidden = true;
+    // Validate the complete outgoing snapshot, including edits on rows the operator has left.
+    // Do not mutate the desk: an invalid field or a cancelled handoff leaves all drafts intact.
+    function outgoingPlan() {
+      const cues = state.cues.map(cue => {
+        const draft = edits.get(cue.id);
+        if (!draft) return cue;
+        const minutes = draft.minutes.trim() ? Number(draft.minutes) : NaN;
+        const changed = {...cue, ...draft, minutes};
+        try { core.exportPlan([changed]); }
+        catch (error) {
+          editorId = cue.id; shownId = null; render();
+          const invalid = !draft.title.trim() ? inputs.title :
+            (!Number.isSafeInteger(minutes) || minutes < 0 || minutes > 180) ? inputs.minutes : inputs.title;
+          invalid.focus(); throw new Error('请检查「' + cue.title + '」的' +
+            (invalid === inputs.minutes ? '时长（0–180 的整数）。' : '环节名称或内容。'));
+        }
+        return changed;
+      });
+      return core.exportPlan(cues);
+    }
     function toAgendaHandoff() {
-      if (edits.size) { say('请先保存修改过的环节，再带去彩排。'); return false; }
       try {
-        const plan = core.exportPlan(state.cues);
-        if (!confirm('把当前 ' + state.cues.length + ' 个环节带去议程彩排？不会自动开播。')) return false;
+        const plan = outgoingPlan();
+        if (!confirm('将当前 ' + state.cues.length + ' 个环节及修改带去彩排？不会上屏或开播。')) return false;
         sessionStorage.setItem('kunyu.meeting-agenda.incoming', plan);
         if (window.KunyuMeetingFlow) window.KunyuMeetingFlow.markPlan('kickoff');
         location.assign('./meeting-agenda.html#handoff');
@@ -257,26 +278,50 @@
         return false;
       }
     }
-    toAgenda?.addEventListener('click', toAgendaHandoff);
+    // The flow header already provides this exact action. Keep the toolbar fallback
+    // if the optional flow script is missing; keep the old ID on the active control.
+    const flowNext = !deskParam && document.querySelector('.kt-flow-next[data-next-key="agenda"]');
+    if (toAgenda && flowNext && window.KunyuMeetingFlow) {
+      toAgenda.remove();
+      flowNext.id = 'plan-to-agenda';
+    } else toAgenda?.addEventListener('click', toAgendaHandoff);
     if (window.KunyuMeetingFlow) window.KunyuMeetingFlow.onNext = toAgendaHandoff;
+    let receivedPlan = false;
     if (embeddedDesk) {
-      handoff.textContent = '完成编排，返回议程';
+      handoff.textContent = '保存并返回编导台';
+      handoff.className = 'take';
+      handoff.disabled = true;
+      document.body.classList.add('embedded-desk');
+      const drawer = el('desk-tools-disclosure');
+      drawer.append(el('plan-tools'));
+      const operations = document.querySelector('.cue-tools');
+      list.after(operations);
+      el('tool-cue-title').closest('section').hidden = true;
+      // In the modal the parent already has a title, close button and the real monitors.
+      for (const node of document.querySelectorAll('.mast, .hero, .mode-actions, footer')) node.hidden = true;
+      const grid = document.querySelector('.desk-grid');
+      grid.hidden = true;
+      say('正在读取本场节目单…');
       window.addEventListener('message', function receive(event) {
         if (event.origin !== location.origin || event.source !== parent || event.data?.type !== 'agenda:init') return;
+        let incoming;
+        try { incoming = core.create(core.importPlan(event.data.plan)); }
+        catch (_) { say('本场节目单未载入。请关闭后重新打开。'); return; }
         window.removeEventListener('message', receive);
-        state = core.create(core.importPlan(event.data.plan));
+        state = incoming; receivedPlan = true; grid.hidden = false; drawer.hidden = false;
+        identity.hidden = false; handoff.disabled = false;
         editorId = state.cues.find(c=>c.id===event.data.selected)?.id || state.cues[0].id; editing = true;
-        render(); say('已打开当前议程。改好后保存环节，再返回编导台。');
+        render(); say('修改不会上屏。');
       });
       parent.postMessage({type:'agenda:ready'}, location.origin);
     }
     handoff.addEventListener('click', () => {
-      if (edits.size) { say('请先保存修改过的环节，再交接。'); return; }
+      if (embeddedDesk && !receivedPlan) return;
       try {
-        const plan = core.exportPlan(state.cues);
+        const plan = outgoingPlan();
         if (embeddedDesk) parent.postMessage({type:'agenda:done', plan, replacedPlan, selected:editorId}, location.origin);
         else {
-          if (!confirm('将 '+state.cues.length+' 个已保存环节载入正式编导台？不会自动开播。')) return;
+          if (!confirm('将 '+state.cues.length+' 个环节及修改载入编导台？不会接管或开播。')) return;
           sessionStorage.setItem('kunyu.console.agenda', plan);
           if (window.KunyuMeetingFlow) window.KunyuMeetingFlow.markPlan('kickoff');
           location.assign('./console.html?agenda=loaded#meetingAgenda');

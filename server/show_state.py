@@ -123,6 +123,8 @@ MUTATING_ACTIONS = PUBLIC_ACTIONS - LEASE_ACTIONS - EFFECT_ACTIONS
 ALLOWED_ACTIONS = PUBLIC_ACTIONS | INTERNAL_ACTIONS
 
 _SESSION_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_RUNDOWN_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+_CUE_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,47}")
 _RESERVED_RESULT_KEYS = {"revision", "state", "duplicate", "degraded", "ack"}
 
 
@@ -139,6 +141,16 @@ class ShowCommandError(Exception):
 
 
 # ─── 小工具 ──────────────────────────────────────────────────────────────
+def _rundown_binding(raw: Dict[str, Any]) -> Dict[str, str]:
+    """仅标识画面对应的节目单环节；不授予控制权，也不触发播放。"""
+    rundown = raw.get("rundown_id")
+    cue = raw.get("cue_id")
+    if (isinstance(rundown, str) and _RUNDOWN_ID_RE.fullmatch(rundown)
+            and isinstance(cue, str) and _CUE_ID_RE.fullmatch(cue)):
+        return {"rundown_id": rundown, "cue_id": cue}
+    return {}
+
+
 def _now_ms() -> int:
     return int(time.time() * 1000)
 
@@ -807,7 +819,9 @@ class ShowState:
             if graphic.pop("previous_deck", None) is not None:
                 changed = True
             scene = str(self._program.get("scene") or "avatar_live")
-            if scene in MEETING_CONTENT_SCENES:
+            # 数字人画面可跨场保留，但上次会议的“正在播出”环节不能。
+            if scene in MEETING_CONTENT_SCENES or (
+                    scene == "avatar_live" and "rundown_id" in self._program["data"]):
                 self._set_program("avatar_live", {}, now)
                 changed = True
             # 场间回滚没有意义，留着还会把上一场的名牌带回来。
@@ -916,7 +930,8 @@ class ShowState:
         if not isinstance(data, dict):
             return {}
         fields = SCENE_DATA_FIELDS.get(scene, ())
-        out: Dict[str, Any] = {}
+        out: Dict[str, Any] = (
+            _rundown_binding(data) if scene in ("avatar_live", "lower_third") else {})
         for key in fields:
             if key not in data:
                 continue
@@ -999,6 +1014,7 @@ class ShowState:
             "pages": pages,
             "source": source,
             "since": int(_as_int(raw.get("since")) or now),
+            **(_rundown_binding(raw) if kind == "deck" and layout == "full" else {}),
         }
 
     def _restore_graphic(self, raw: Any, now: int) -> Optional[Dict[str, Any]]:
@@ -1253,6 +1269,11 @@ class ShowState:
         elif action == "preview_set":
             scene, data = self._scene_args(args)
             self._preview = {"scene": scene, "data": data}
+            # Sending a programme scene to Preview supersedes a staged full-screen deck,
+            # never the deck already on the stage.
+            if (_rundown_binding(data) and (self._graphic.get("preview") or {}).get("kind") == "deck"
+                    and (self._graphic["preview"].get("layout") or "") == "full"):
+                self._graphic["preview"] = None
             if (args.get("compose_deck_preview") is True and scene not in DECK_SCENES
                     and (self._graphic.get("preview") or {}).get("kind") == "deck"):
                 # The operator explicitly queued a new incompatible scene AFTER
@@ -1266,9 +1287,12 @@ class ShowState:
             self._push_prev()
             self._set_program(preview.get("scene") or "avatar_live",
                               copy.deepcopy(preview.get("data") or {}), now)
-            # A title card explicitly replaces the current PPT; standard TAKE is unchanged.
-            if (args.get("replace_deck") is True and preview.get("scene") == "lower_third"
-                    and (preview.get("data") or {}).get("note") == "kunyu:title-card"
+            # A title card or bound avatar cue may explicitly replace the current deck.
+            preview_data = preview.get("data") or {}
+            takes_full_scene = (preview.get("scene") == "lower_third"
+                                and preview_data.get("note") == "kunyu:title-card") or (
+                                    preview.get("scene") == "avatar_live" and _rundown_binding(preview_data))
+            if (args.get("replace_deck") is True and takes_full_scene
                     and (self._graphic.get("program") or {}).get("kind") == "deck"):
                 deck = self._graphic["program"]
                 staged = self._graphic.get("preview") or {}
