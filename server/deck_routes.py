@@ -123,6 +123,38 @@ async def convert(job, ext):
     return images
 
 
+async def _disk(fn, *args):
+    # Cancelling to_thread does not stop a running filesystem operation. Drain it
+    # before leaving the lock or closing its upload file / temporary directory.
+    task = asyncio.create_task(asyncio.to_thread(fn, *args))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                continue
+            except Exception:
+                break
+        if not task.cancelled():
+            task.exception()
+        raise
+
+
+def _library_full(root):
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return (sum(p.stat().st_size for p in root.glob("*/*.jpg")) > 2*1024**3
+            or len(list(root.glob("*/meta.json"))) >= 200)
+
+
+def _prepare_pages(dest, pages, entry):
+    dest.mkdir()
+    for i, path in enumerate(pages, 1):
+        shutil.copyfile(path, dest/f"{i}.jpg")
+    (dest/"meta.json").write_text(json.dumps(entry, ensure_ascii=False))
+
+
 def setup_deck_routes(app, authorized, root=None):
     root = ROOT if root is None else root
     lock = asyncio.Lock()
@@ -135,8 +167,7 @@ def setup_deck_routes(app, authorized, root=None):
         if lock.locked():
             return web.json_response({"message":"正在转换其他文稿，请稍后重试。"},status=429)
         async with lock:
-            root.mkdir(mode=0o700, parents=True, exist_ok=True)
-            if sum(p.stat().st_size for p in root.glob("*/*.jpg")) > 2*1024**3 or len(list(root.glob("*/meta.json"))) >= 200:
+            if await _disk(_library_full, root):
                 return web.json_response({"message":"文稿库空间已满，请联系管理员归档。"},status=507)
             try:
                 with tempfile.TemporaryDirectory() as tmp:
@@ -147,11 +178,11 @@ def setup_deck_routes(app, authorized, root=None):
                         raise ValueError("请选择 PPT、PPTX 或 PDF。")
                     size = 0
                     with (job/("input"+ext)).open("xb") as out:
-                        while chunk := await part.read_chunk():
+                        while chunk := await part.read_chunk(128 * 1024):
                             size += len(chunk)
                             if size > MAX_INPUT:
                                 raise ValueError("单个文件不得超过 32 MB。")
-                            out.write(chunk)
+                            await _disk(out.write, chunk)
                     if size == 0:
                         raise ValueError("文件为空，请重新选择。")
                     pages = await convert(job, ext)
@@ -159,10 +190,9 @@ def setup_deck_routes(app, authorized, root=None):
                     entry = {"id":deck,"title":Path(part.filename).stem[:160],"pages":len(pages)}
                     with tempfile.TemporaryDirectory(dir=root) as staging:
                         dest = Path(staging)/"pages"
-                        dest.mkdir()
-                        for i, path in enumerate(pages,1):
-                            shutil.copyfile(path,dest/f"{i}.jpg")
-                        (dest/"meta.json").write_text(json.dumps(entry,ensure_ascii=False))
+                        await _disk(_prepare_pages, dest, pages, entry)
+                        # Publish atomically, only after all copies finish and the
+                        # request is still active. A cancelled import leaves no deck.
                         dest.rename(root/deck)
                     return web.json_response(entry,status=201)
             except (ValueError, asyncio.TimeoutError, OSError) as e:
