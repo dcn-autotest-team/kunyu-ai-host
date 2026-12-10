@@ -29,8 +29,14 @@ class Checkpoints(unittest.IsolatedAsyncioTestCase):
         for k in ('runA','runB'):
             store.touch_meeting(k, 'shared-browser', db_path=self.path)
         self.ctx = (object(),self.path,'runA')
-        self.enterContext(patch.object(api,'live_context',side_effect=lambda:self.ctx))
-        self.enterContext(patch.dict(os.environ,KUNYU_CONTROL_TOKEN='test-session-token',MEETING_DB=str(self.path)))
+        # Python 3.10 没有 TestCase.enterContext（3.11 才有）
+        for patcher in (
+            patch.object(api, 'live_context', side_effect=lambda: self.ctx),
+            patch.dict(os.environ, KUNYU_CONTROL_TOKEN='test-session-token',
+                       MEETING_DB=str(self.path)),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.app = web.Application()
         self.state=setup_show_routes(self.app,state_path=self.tmp.name+'/show.json',
                                      audit_path=self.tmp.name+'/audit.jsonl')

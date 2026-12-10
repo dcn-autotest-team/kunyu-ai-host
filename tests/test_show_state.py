@@ -184,9 +184,13 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
                                  actor="relief", now_ms=11_000)
         new_lease = result["lease_id"]
         self.assertNotEqual(new_lease, old_lease)
-        self.assertEqual(result["state"]["lease"], {
-            "id": new_lease, "actor": "relief", "expires_at": 36_000, "heartbeat_at": 11_000,
-        })
+        lease_view = result["state"]["lease"]
+        self.assertEqual({k: lease_view[k] for k in
+                          ("id", "actor", "expires_at", "heartbeat_at")},
+                         {"id": new_lease, "actor": "relief",
+                          "expires_at": 36_000, "heartbeat_at": 11_000})
+        # control_run 是每次运行轮换的校验标签（不可预测），只要求存在且为字符串。
+        self.assertIsInstance(lease_view.get("control_run"), str)
         self.assertEqual(result["revision"], before["revision"])
         self.assertEqual(result["state"]["program"], before["state"]["program"])
         self.assertEqual(result["previous_actor"], "director")
@@ -218,7 +222,9 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         error = await self._cmd("lease_takeover", args, actor="other",
                                 now_ms=12_000, expect_error=(409, "lease_changed"))
         self.assertEqual(error.data["state"]["lease"], current)
-        self.assertEqual(self.state.active_lease(now_ms=12_000), current)
+        internal = self.state.active_lease(now_ms=12_000)
+        strip = lambda view: {k: v for k, v in view.items() if k != "control_run"}
+        self.assertEqual(strip(internal), strip(current))
 
     async def test_lease_takeover_requires_expected_lease_id(self):
         lease = await self._acquire()

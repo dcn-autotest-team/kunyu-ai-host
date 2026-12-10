@@ -68,7 +68,11 @@ class PresentationTest(unittest.IsolatedAsyncioTestCase):
         await p.get_by_role('button',name='交给正式编导台').click()
         # console.html 现在跳转到新版编导台，文稿库随会话存储带过去。
         await p.wait_for_url(lambda url: 'console-next.html' in url)
-        await p.locator('#rbAcquire').click()
+        # #61 起正式入口先弹一次「接管本场导播？」，授权即接管；未弹时点「接管播控」。
+        if await p.locator('#directorConsent').is_visible():
+            await p.locator('#directorConsentAllow').click()
+        else:
+            await p.locator('#rbAcquire').click()
         await expect(p.locator('#rbLease')).to_contain_text('已接管')
         await p.locator('[data-tab=materials]').click()
         await expect(p.locator('.deck-file')).to_have_count(3)
