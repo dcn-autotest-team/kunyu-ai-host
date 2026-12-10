@@ -872,6 +872,23 @@ async def show_monitor(request: web.Request) -> web.WebSocketResponse:
     return ws
 
 
+def _stage_hold_marker(state, bridge, sid):
+    """Retain a render resource only, never issue a control lease or a media grant."""
+    if not bridge.online() or not bridge.media_key or not bridge.stage_owner:
+        return None
+    intent = state.held_stage_intent(sid)
+    if not intent:
+        return None
+    from host.runner import LIVE_STATES, runner
+    brain = runner.brain
+    if (not brain or brain.state not in LIVE_STATES or brain.sessionid != sid or
+            not runner.started_at):
+        return None
+    # Independent host-run and primary-grant identities prevent retention leaking
+    # into a replacement show or onto a different screen reusing the same SID.
+    return (id(bridge.stage_ws), id(brain), intent, runner.started_at, bridge.stage_ws, brain)
+
+
 def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None,
                       state_path: Optional[str] = None,
                       audit_path: Optional[str] = None) -> ShowState:
@@ -879,7 +896,10 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
     if state is None:
         state = ShowState(state_path=state_path, audit_path=audit_path)
     app[SHOW_STATE] = state
-    app[SHOW_STAGE] = StageBridge(state)
+    app[SHOW_STAGE] = bridge = StageBridge(state)
+    rtc = app.get("rtc_manager")
+    if rtc is not None:
+        rtc.stage_hold_marker = lambda sid: _stage_hold_marker(state, bridge, sid)
     app[SHOW_MATERIALS] = MaterialReader()
     app.on_cleanup.append(app[SHOW_MATERIALS].close)
 
