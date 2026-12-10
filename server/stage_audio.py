@@ -50,6 +50,7 @@ class StageAudio:
         self.busy = False
         self.ending = 0
         self.ids = OrderedDict()
+        self.stop_ids = OrderedDict()
         self.tasks = set()
         self.deadline = 0.0
 
@@ -87,18 +88,22 @@ class StageAudio:
             raise error("现场已静音，未播出。")
         return state
 
-    def once(self, lease, request_id):
+    def once(self, lease, request_id, *, stopping=False):
+        ids = self.stop_ids if stopping else self.ids
         key = (lease, request_id)
         if not request_id or len(request_id) > 64:
             raise error("缺少或无效的操作编号。", 400, "invalid")
         now = time.monotonic()
-        while self.ids and next(iter(self.ids.values())) <= now:
-            self.ids.popitem(last=False)
-        if key in self.ids:
+        while ids and next(iter(ids.values())) <= now:
+            ids.popitem(last=False)
+        if key in ids:
             raise error("请求已处理或正在处理中，不会再次播出。", 409, "duplicate")
-        if len(self.ids) >= 512:
-            raise error("提醒过于频繁，请稍后重试。", 429, "busy")
-        self.ids[key] = now + 300
+        if len(ids) >= 512:
+            if not stopping:
+                raise error("提醒过于频繁，请稍后重试。", 429, "busy")
+            # A full play ledger must never strand the current reminder.
+            ids.popitem(last=False)
+        ids[key] = now + 300
 
     def abort(self):
         self.generation += 1
@@ -281,7 +286,7 @@ def setup(app, bridge, authorized):
             revision = int(raw_rev) if raw_rev.isascii() and raw_rev.isdecimal() and len(raw_rev) <= 18 else None
             stopping = request.path.endswith("/stop")
             lane.validate(lease, revision, play=not stopping)
-            lane.once(lease, h.get("X-Show-Command-Id", ""))
+            lane.once(lease, h.get("X-Show-Command-Id", ""), stopping=stopping)
             result = await lane.stop(lease, revision) if stopping else await lane.play(lease, revision, lambda: produce(request))
             return web.json_response({"code": 0, "data": result}, headers=NO_STORE)
         except ShowCommandError as exc:
@@ -299,4 +304,3 @@ def setup(app, bridge, authorized):
     app.router.add_post("/api/show/stage-audio/stop", post)
     app.router.add_get("/api/show/stage-audio/{clip:[0-9a-f]{32}}", fetch, allow_head=False)
     app.on_cleanup.append(lane.cleanup)
-

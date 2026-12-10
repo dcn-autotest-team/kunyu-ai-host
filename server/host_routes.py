@@ -130,8 +130,7 @@ async def rebind(request):
 @_serialize_lifecycle
 async def stop(request):
     try:
-        with stage_audio_ending(request.app):
-            status = await asyncio.to_thread(runner.stop)
+        status = await asyncio.to_thread(runner.stop)
         rtc = request.app.get("rtc_manager")
         if rtc is not None:
             try:
@@ -219,8 +218,7 @@ async def close_meeting(request):
     if not brain or brain.state not in LIVE_STATES:
         return web.json_response({"code": "invalid", "message": "host is not running"}, status=400)
     # 先停收音再收尾：麦克风仍在推帧会让收尾被打断，关麦也更快。
-    with stage_audio_ending(request.app):
-        status = await asyncio.to_thread(runner.stop)
+    status = await asyncio.to_thread(runner.stop)
     return web.json_response({"code": 0, "data": status},
                              headers={"Cache-Control": "no-store"})
 

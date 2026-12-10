@@ -182,3 +182,13 @@ class StageAudioTest(unittest.IsolatedAsyncioTestCase):
         m=await asyncio.wait_for(self.ws.receive_json(),2)
         self.assertEqual(m["type"],"state")
         self.assertGreater(m["data"]["lease"]["expires_at"],initial["expires_at"])
+
+    async def test_full_admission_ledger_does_not_block_stop(self):
+        lane = self.bridge.stage_audio
+        for i in range(512):
+            lane.once(self.lease, str(i))
+        self.assertEqual((await self.send_file()).status, 429)
+        task = asyncio.create_task(self.client.post("/api/show/stage-audio/stop", headers=self.headers()))
+        stop = await self.receive("stage_audio_stop")
+        await self.ack(stop, {"stopped": True})
+        self.assertEqual((await (await task).json())["data"], {"stopped": True})
