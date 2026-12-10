@@ -710,13 +710,17 @@ class ShowState:
                          now_ms: Optional[int] = None) -> None:
         now = int(now_ms if now_ms is not None else self._clock())
         self._stage_connected = bool(online)
-        if online:
-            self._stage_presented_intent = None  # a newly selected primary must provide its own proof
+        # 控制面在线/离线都不再相信上一段呈现证据：hold 必须由当前这次
+        # 舞台上报重新证明（hold marker 本身也要求 bridge online）。
+        self._stage_presented_intent = None
         self._avatar["video"]["presented"] = False
         if online:
             self._stage_last_seen_ms = now
             if page:
                 self._stage_page = _text(page, 80)
+        # 注意：控制面断开（热回滚）不等于媒体已停。conn/sessionid/viewport
+        # 原样保留，媒体可能还在跑；页面重连后会重新 hello 声明，届时再以
+        # 新 hello 为准覆盖。舞台页真正离线由 bridge.online() 拦住 hold。
         self._updated_at = now
 
     def update_stage_hello(self, data: Any, page: Optional[str] = None,
@@ -734,6 +738,9 @@ class ShowState:
         conn = _text(data.get("conn"), 40)
         if conn:
             self._avatar["conn"] = conn
+        # hello 是“我是哪个舞台会话”的完整声明：不带 viewport 就按未知处理，
+        # 不能沿用上一个页面的视口（否则新页面会被误判成无头/后台页）。
+        self._stage_viewport = None
         viewport = data.get("viewport")
         if isinstance(viewport, dict):
             self._stage_viewport = _clean(viewport)

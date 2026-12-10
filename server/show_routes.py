@@ -50,6 +50,14 @@ MAX_AUDIO_BYTES = 50 * 1024 * 1024
 MAX_WS_MSG_BYTES = MAX_FRAME_BYTES * 3
 # 舞台页离开后先等一个刷新周期，再把“接管舞台位”的通知发给观众屏。
 VIEWER_PROMOTE_DELAY_SEC = 5.0
+# 舞台位看护间隔：只读 ShowState（心跳/视口）与观众屏集合，不碰节目内容。
+STAGE_PRESENCE_WATCH_SEC = 5.0
+# 零尺寸/后台态的宽限期。切窗口、最小化恢复、投屏软件瞬断都有一两拍视口
+# 抖动，抖动不该把人赶下舞台位；但宽限期必须短于 ShowState 的
+# STAGE_STALE_SEC（12s）：页面切到后台后浏览器把心跳定时器降到 ~1/min，
+# 只有“宽限期内、心跳仍新鲜”时看护器才能以“不可呈现”收回舞台位，超过
+# 12s 就该走 attach 的 stale 接管路径，而不是在这里重复处理。
+STAGE_UNPRESENTABLE_GRACE_SEC = 10.0
 
 SHOW_STATE = web.AppKey("show_state", ShowState)
 SHOW_MATERIALS = web.AppKey("show_materials", MaterialReader)
@@ -115,6 +123,9 @@ class StageBridge:
         # 只读观众屏：接收同一份 ShowState，不执行命令、不报帧、不占舞台位。
         self.viewers: set = set()
         self._promote_task: Optional[asyncio.Task] = None
+        # 现役页“连得上但上不了屏”（零尺寸/后台）的起点（monotonic）。只在
+        # 现役页身份下有效：attach 换人、页面离开、视口恢复可呈现都清零。
+        self._unpresentable_since: Optional[float] = None
 
     # ─── 在线判定 / 下发 ────────────────────────────────────────────
     def online(self) -> bool:
@@ -204,11 +215,16 @@ class StageBridge:
         self.stage_ws = ws
         self.stage_audio.rotate(online=True)
         self.stage_owner = owner
+        # 换了现役页就换了视口上报来源：旧页的不可呈现计时必须清，否则新页
+        # 一上来就继承上一页的超时，会在宽限期外被误判（2026-12-10 生产里
+        # 零尺寸页被 4009 后同一页面重连，计时若不清会来回踢）。
+        self._unpresentable_since = None
         self.state.set_stage_online(True, page=page)
         return True
 
     async def detach(self, ws: web.WebSocketResponse) -> None:
         if self.stage_ws is ws:
+            self._unpresentable_since = None
             self.stage_audio.rotate()
             self.media_key = ""
             if self.media_viewer is not None:
@@ -292,6 +308,93 @@ class StageBridge:
                             len(self.viewers))
         except asyncio.CancelledError:
             pass
+
+    # ─── 舞台位看护（不可呈现的现役页主动让位）──────────────────────
+    def stage_unpresentable(self) -> bool:
+        """现役页是否“连得上但上不了屏”：零尺寸，或明确在后台/最小化。
+
+        ``attach`` 只在**新页来到的那一刻**判断现役页 stale/零尺寸/后台；
+        现役页 WS 只要还活着就永久占住唯一舞台位。所以当真正的大屏页是以
+        ``role=viewer`` 连进来（不触发 attach）、或者根本没有新页来抢时，
+        “零尺寸页占位 + 可见页只能看”就永远解不开（2026-12-10 生产：
+        stage.online=true viewport=0×0，12 万条 4008）。这里给看护器一个
+        独立的判据。
+
+        心跳已停（冻结/掉线但 WS 半开）的僵尸页**不算**在这里：那条路径由
+        ``attach`` 的 ``stage_heartbeat_stale`` 接管规则处理，看护器不再重复
+        抢，也避免拿一份过期视口上报判人“不可呈现”。
+        """
+        if not self.online():
+            return False
+        if self.state.stage_heartbeat_stale():
+            return False
+        return bool(self.state.stage_viewport_zero()
+                    or self.state.stage_viewport_hidden())
+
+    def note_stage_status(self, ws: web.WebSocketResponse) -> None:
+        """收到现役页的 hello/status 后校准不可呈现计时（只认现役 ws）。"""
+        if ws is not self.stage_ws:
+            return
+        if self.stage_unpresentable():
+            if self._unpresentable_since is None:
+                self._unpresentable_since = time.monotonic()
+        else:
+            # 视口恢复成可呈现：计时清零，别让早先几拍的零尺寸状态在恢复
+            # 之后再把页面踢一次。
+            self._unpresentable_since = None
+
+    async def check_stage_presence(self, now: Optional[float] = None) -> bool:
+        """一次看护：不可呈现超过宽限期就收回舞台位并让观众屏上位。
+
+        返回是否真的收回了现役舞台位。看护循环每 ``STAGE_PRESENCE_WATCH_SEC``
+        调一次；只读 ShowState 与观众屏集合，不写节目、不下发命令。
+        """
+        now = time.monotonic() if now is None else now
+        ws = self.stage_ws
+        if ws is None or ws.closed or not self.stage_unpresentable():
+            self._unpresentable_since = None
+            return False
+        if self._unpresentable_since is None:
+            self._unpresentable_since = now
+            return False
+        held = now - self._unpresentable_since
+        if held < STAGE_UNPRESENTABLE_GRACE_SEC:
+            return False
+        # 没有接班页（观众屏）就不赶人：留着一个零尺寸舞台页至少还能让
+        # 操作员在编导台看到“画面暂停”，赶走它只会让舞台彻底黑屏。
+        viewers = [v for v in self.viewers if not v.closed]
+        if not viewers:
+            return False
+        owner = self.stage_owner
+        page = self.state.snapshot().get("stage", {}).get("page")
+        reason = ("viewport width=0" if self.state.stage_viewport_zero()
+                  else "viewport hidden")
+        logger.info("[SHOW] stage yielded: owner=%s page=%s reason=%s "
+                    "unpresentable=%.1fs viewers=%d",
+                    owner or "-", page or "-", reason, held, len(viewers))
+        # 先按正常离场撤舞台位（清 media key、登记 promote、广播离线状态），
+        # 再用 4009 关闭连接；页面侧与“被接管”看到同一个关闭码，会走重连/
+        # 待命流程而不是悄悄消失。
+        await self.detach(ws)
+        try:
+            await asyncio.wait_for(
+                ws.close(code=4009, message=b"stage unpresentable"),
+                timeout=ACK_TIMEOUT_SEC)
+        except Exception:  # noqa: BLE001
+            logger.debug("[SHOW] close unpresentable stage ws failed", exc_info=True)
+        return True
+
+    async def watch_stage_presence(
+            self, interval: float = STAGE_PRESENCE_WATCH_SEC) -> None:
+        """常驻看护任务（由 ``setup_show_routes`` 在 startup 里拉起）。"""
+        while True:
+            await asyncio.sleep(interval)
+            try:
+                await self.check_stage_presence()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                logger.exception("[SHOW] stage presence watch failed")
 
     async def push_state(self, state: Optional[Dict[str, Any]] = None) -> bool:
         payload = state if state is not None else self.state.snapshot()
@@ -442,6 +545,7 @@ class StageBridge:
 
 SHOW_STAGE = web.AppKey("show_stage", StageBridge)
 SHOW_MEETING_WATCH = web.AppKey("show_meeting_watch", asyncio.Task)
+SHOW_STAGE_WATCH = web.AppKey("show_stage_watch", asyncio.Task)
 
 # 会议收尾与会话切换的兜底观察间隔；只读 runner.brain.state，不参与主持链路。
 MEETING_WATCH_SEC = 2.0
@@ -797,8 +901,12 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
             if kind == "hello":
                 state.update_stage_hello(data if isinstance(data, dict) else {},
                                          page=page)
+                # hello/status 都带 viewport：现役页一上报就校准“不可呈现”
+                # 计时（进宽限期或恢复可呈现时清零），比 5s 轮询更跟手。
+                bridge.note_stage_status(ws)
             elif kind == "status":
                 state.update_stage_status(data if isinstance(data, dict) else {})
+                bridge.note_stage_status(ws)
             elif kind == "caption":
                 state.add_caption(data if isinstance(data, dict) else {})
             elif kind == "frame":
@@ -920,6 +1028,24 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
 
     app.on_startup.append(_start_meeting_watch)
     app.on_cleanup.append(_stop_meeting_watch)
+
+    async def _start_stage_watch(app: web.Application) -> None:
+        app[SHOW_STAGE_WATCH] = asyncio.create_task(bridge.watch_stage_presence())
+
+    async def _stop_stage_watch(app: web.Application) -> None:
+        task = app.get(SHOW_STAGE_WATCH)
+        if task is None:
+            return
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        except Exception:  # noqa: BLE001
+            logger.debug("[SHOW] stage watch stop failed", exc_info=True)
+
+    app.on_startup.append(_start_stage_watch)
+    app.on_cleanup.append(_stop_stage_watch)
     from server.deck_routes import setup_deck_routes
     setup_deck_routes(app, _authorized)
     setup_stage_audio(app, app[SHOW_STAGE], _authorized)

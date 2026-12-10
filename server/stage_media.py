@@ -30,6 +30,11 @@ PROTOCOL = "kunyu-stage-v1"
 # dropping speech or tearing down the programme. Still bound both queues and
 # retain the independent 2s encoder clock, send and video deadlines below.
 _STAGE_AUDIO_QUEUE_LIMIT = 75  # 1.5s, at most 48,000 PCM bytes per queue.
+# The first real picture may take several seconds while the renderer loads a
+# template (150 measured a 10.65s cold load; a warm renderer delivers its first
+# chunk in ~0.9s). Wait past that worst case but stay under the browser's 15s
+# same-origin media deadline so the server, not the browser, ends a dead stream.
+_STAGE_WARMUP_VIDEO_WAIT = 14  # seconds; frontend gives up at 15s.
 _END_CAUSES = {
     "stage media audio backlog": "audio_backlog",
     "stage media encoder fell behind": "encoder_lag",
@@ -267,17 +272,23 @@ async def _pump(ws, peer):
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stage-media")
     loop = asyncio.get_running_loop()
 
-    # A late first picture must not move video zero past already queued programme audio.
+    # Media zero belongs to the first real picture. Audio received before it
+    # cannot be shown anyway, so warmup keeps memory bounded by discarding the
+    # oldest frames instead of failing a socket the renderer is still warming.
     start = None
+    warmed = False
+
+    def queued_seconds():
+        return sum(float(frame.samples) / float(frame.sample_rate or 16000)
+                   for frame in pending)
 
     async def collect_audio():
-        nonlocal start
         while True:
             frame = await audio.recv()
-            if start is None:
-                start = loop.time()
             if len(pending) >= _STAGE_AUDIO_QUEUE_LIMIT:
-                raise BufferError("stage media audio backlog")
+                if warmed:
+                    raise BufferError("stage media audio backlog")
+                pending.popleft()
             pending.append(frame)
 
     async def recv_picture():
@@ -290,12 +301,19 @@ async def _pump(ws, peer):
                 return frame
 
     async def stream():
-        nonlocal start
+        nonlocal start, warmed
         previous_slot = -1
         while True:
-            frame = await _timed_io(recv_picture(), 12, "stage video wait expired")
+            wait = 12 if warmed else _STAGE_WARMUP_VIDEO_WAIT
+            frame = await _timed_io(recv_picture(), wait, "stage video wait expired")
             now = loop.time()
-            if start is None:
+            if not warmed:
+                warmed = True
+                # The retained backlog (never more than the normal 1.5s queue)
+                # becomes the media origin, so the first picture is interleaved
+                # after the queued programme audio rather than after silence.
+                start = now - queued_seconds()
+            elif start is None:
                 start = now
             slot = round((now - start) * 30)
             if slot <= previous_slot:

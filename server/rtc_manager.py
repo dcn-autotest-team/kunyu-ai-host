@@ -60,6 +60,13 @@ from server.session_manager import DuplicateSessionError, MaxSessionError, sessi
 # 客户端自定义 sessionid 只允许这些字符；它会进入录制临时文件名和命令参数
 _SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
+# 「仍在播」hold 每 60s 复核一次，但复核不能无限续命（PR60 的 60s 后门）：
+# 舞台页/画面证明消失后，最多再复核 10 次或 10 分钟就回收，避免僵尸会话
+# 长期占住卡 6 的渲染资源。
+STAGE_HOLD_RECHECK_SEC = 60.0
+STAGE_HOLD_MAX_RECHECKS = 10
+STAGE_HOLD_MAX_SEC = 600.0
+
 
 class InvalidOfferError(ValueError):
     pass
@@ -102,6 +109,9 @@ class RTCManager:
         # Show Control supplies proof of a specific, still-owned programme.
         # No proof (or no Show Control installed) leaves normal idle GC unchanged.
         self.stage_hold_marker = None
+        # sessionid -> {"started": monotonic 秒, "count": 复核次数}：给 PR60
+        # 的 hold 续期设上限，防止一个已经没了画面的会话被 60s 一次无限钉住。
+        self._hold_rechecks: Dict[str, Dict[str, float]] = {}
         # 页面刷新/切页后的续接宽限；会议进行中给更长窗口
         self.detach_grace = float(os.environ.get("KUNYU_RTC_DETACH_GRACE_SEC", "30"))
         self.meeting_grace = float(os.environ.get("KUNYU_RTC_MEETING_GRACE_SEC", "600"))
@@ -330,6 +340,8 @@ class RTCManager:
         timer = self._release_timers.pop(sessionid, None)
         if timer is not None:
             timer.cancel()
+        # 页面接回/换会/关闭后重新开始一轮新的宽限，旧 hold 的复核窗口不再适用。
+        self._hold_rechecks.pop(sessionid, None)
 
     def _sync_brain_session(self, sessionid):
         """节目会话变化时把进行中的会议绑到它，避免 brain 指向已释放的 sid。"""
@@ -841,7 +853,7 @@ class RTCManager:
         # On a positively identified hold, recheck once a minute; never spin on
         # a zero grace configuration or allocate more than one timer per SID.
         if recheck:
-            delay = 60.0
+            delay = STAGE_HOLD_RECHECK_SEC
         loop = asyncio.get_running_loop()
         logger.info("[RTC] session %s idle in %.0fs (meeting=%s)",
                     sessionid, delay, meeting_bound)
@@ -874,8 +886,23 @@ class RTCManager:
         if not session_manager.has_session(sessionid):
             return
         if hold is not None and self._read_stage_hold(sessionid) == hold:
-            self._schedule_release(sessionid, meeting_bound=False, hold=hold, recheck=True)
-            return
+            window = self._hold_rechecks.get(sessionid)
+            if window is None:
+                window = {"started": time.monotonic(), "count": 0}
+            window["count"] = int(window.get("count") or 0) + 1
+            elapsed = time.monotonic() - float(window.get("started") or 0.0)
+            # 复核有上限：证明一直“有效”也不能无限续期，否则一个已经不再
+            # 出画的会话会永久占着渲染资源（60s 一次 recheck 的后门）。
+            if window["count"] < STAGE_HOLD_MAX_RECHECKS and elapsed < STAGE_HOLD_MAX_SEC:
+                self._hold_rechecks[sessionid] = window
+                logger.info("[RTC] stage hold for %s recheck %d/%d (%.0fs)",
+                            sessionid, window["count"],
+                            STAGE_HOLD_MAX_RECHECKS, elapsed)
+                self._schedule_release(sessionid, meeting_bound=False, hold=hold, recheck=True)
+                return
+            logger.info("[RTC] stage hold for %s exceeded %d rechecks / %.0fs; releasing",
+                        sessionid, window["count"], elapsed)
+            self._hold_rechecks.pop(sessionid, None)
         logger.info("[RTC] releasing idle program session %s", sessionid)
         await self.close_session(sessionid)
 

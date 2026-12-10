@@ -60,7 +60,7 @@ class StageMediaRecovery(unittest.IsolatedAsyncioTestCase):
                 await ws.prepare(request)
                 self.media.append(ws)
                 quiet = self.quiet_sid if len(self.media) == 2 else None
-                if len(self.media) == 1 and self._testMethodName == "test_never_presented_first_frame_does_not_authorize_resume":
+                if len(self.media) == 1 and self._testMethodName == "test_first_attach_without_a_frame_resumes_the_acknowledged_programme":
                     quiet = "test-programme"
                 await ws.send_json({"session": {"sessionid": quiet or "test-programme", "viewer_instance": 1, "audio_owner": True},
                                     "mime": MIME})
@@ -98,7 +98,7 @@ class StageMediaRecovery(unittest.IsolatedAsyncioTestCase):
         await page.goto(url + "/index.html?show_control=1")
         await page.wait_for_function("window.ShowAgent?.mediaAvailable() && window.KunyuStageMedia?.supported()", timeout=3500)
         await page.evaluate("start()")
-        if self._testMethodName != "test_never_presented_first_frame_does_not_authorize_resume":
+        if self._testMethodName != "test_first_attach_without_a_frame_resumes_the_acknowledged_programme":
             await self.live()
         self.assertEqual(self.offers, 0)
 
@@ -109,12 +109,17 @@ class StageMediaRecovery(unittest.IsolatedAsyncioTestCase):
         await self.media[-1].close(code=code)
         await self.page.wait_for_function("connState !== 'connected'", timeout=2000)
 
-    async def test_never_presented_first_frame_does_not_authorize_resume(self):
+    async def test_first_attach_without_a_frame_resumes_the_acknowledged_programme(self):
         await self.page.wait_for_function("sessionid === 'test-programme' && pc?.transport === 'https'")
-        await self.page.wait_for_function("!pc && !httpsStageRoute.pending", timeout=18000)
-        await self.page.evaluate("dispatchEvent(new Event('online'))")
-        await asyncio.sleep(2.3)
-        self.assertEqual((len(self.media), len(self.tickets), self.offers), (1, 1, 0))
+        # A session the server already granted is evidence of attachment even before
+        # the first frame, so the 15s deadline retries the SAME programme instead of
+        # ending terminal. The retry is a strict resume: no fresh /offer.
+        await self.page.wait_for_function(
+            "connState === 'connected' && drivingState === 'live' && document.querySelector('#video').videoWidth === 160",
+            timeout=22000)
+        self.assertEqual((len(self.media), len(self.tickets), self.offers), (2, 2, 0))
+        self.assertTrue(self.tickets[1]["resume_only"])
+        self.assertEqual(self.tickets[1]["resume"], "test-programme")
 
     async def start_quiet_resume(self, sid):
         self.quiet_sid = sid

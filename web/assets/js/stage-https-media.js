@@ -11,7 +11,7 @@
         return Array.isArray(servers) && servers.some(server =>
             [].concat(server?.urls || []).some(url => /^turns?:/i.test(url)));
     }
-    function open({ticket, onSession, onTrack, onEvent, onError, isLiveResume}) {
+    function open({ticket, onSession, onTrack, onEvent, onError}) {
         const media = new MediaSource();
         const url = URL.createObjectURL(media);
         const source = document.createElement('video');
@@ -24,9 +24,14 @@
         let gotSession = false, mediaReady = false, socketOpened = false;
         const pending = [], lifetime = new AbortController(), tracks = new Set();
         // A slow first frame may interrupt an already-playing programme during a
-        // strict resume. A deadline alone is never evidence of session ownership.
+        // strict resume. A deadline alone is never evidence of session ownership,
+        // but a session the server already granted is: the page is attached to that
+        // programme and only its first frame is late (renderer/encoder warm-up),
+        // whichever attempt attached it. The caller owns the bound — attempt rate
+        // window plus at most two first-frame probes — and still vetoes the retry on
+        // a manual stop, a takeover or a changed programme.
         const timeout = setTimeout(() => fail('同源媒体通道未收到可解码的节目画面',
-            gotSession && isLiveResume?.() === true), 15000);
+            gotSession), 15000);
         const link = {
             transport: 'https', connectionState: 'connecting',
             presented() { clearTimeout(timeout); link.connectionState = 'connected'; },
@@ -125,8 +130,14 @@
             ws.onopen = () => { socketOpened = true; };
             // Browsers emit error before close. Classify the close code rather
             // than retrying a rejected upgrade (e.g. lost primary-stage rights).
+            // After the server granted a session, an unexpected drop is the same
+            // late-first-frame case as the deadline above; a deliberate close
+            // (normal, going away, policy: programme/ownership changed) stays
+            // terminal, and so does a drop that never got a session.
+            const retryableClose = code => [1006, 1011, 1012, 1013].includes(code) ||
+                (gotSession && code !== 1000 && code !== 1001 && code !== 1008);
             ws.onclose = event => fail(socketOpened ? '同源媒体通道已断开' : '同源媒体通道无法建立，请检查舞台权限或入口代理',
-                socketOpened && [1006, 1011, 1012, 1013].includes(event.code));
+                socketOpened && retryableClose(event.code));
         }).catch(err => fail(err.message || '同源媒体通道连接失败', err.stageTransient === true));
         return link;
     }

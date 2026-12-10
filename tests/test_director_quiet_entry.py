@@ -1,4 +1,5 @@
 """Formal director entry: real browser / ShowState and a protocol stage, no production I/O."""
+import asyncio
 import unittest
 from tests import test_console_rehearsal as _fixture
 
@@ -44,11 +45,56 @@ class QuietDirector(unittest.IsolatedAsyncioTestCase):
         await self.wait_state(lambda s:s['avatar']['desired']=='connected','explicit avatar start')
         await self.page.evaluate('KunyuRehearsal.refresh()')
         self.assertEqual(await self.page.locator('#rbConnect:visible').count(),0)
+        # 连接意图已记录、舞台还没出画：首次连接按钮让位给显式「重连画面」，且不自动重连。
+        self.assertEqual(await self.page.locator('#rbReconnect:visible').count(),1)
+        self.assertEqual(await self.page.locator('#rbReconnect').inner_text(),'重连画面')
         after=await self.state()
         for key in ('program','preview','graphic','audio','captions'):
             self.assertEqual(after[key],before[key],key)
         self.assertEqual([c['action'] for c in self.commands],['avatar_start'])
         self.assertEqual((await self.page.locator('#list h2').inner_text()).splitlines()[0], '会议议程')
+        self.assertEqual(self.errors, [])
+
+    async def test_reconnect_is_manual_and_keeps_start_state_intact(self):
+        await self.start_stage(conn='idle')
+        await self.enter()
+        await self.page.locator('#rbConnect').click()
+        await self.wait_state(lambda s:s['avatar']['desired']=='connected','start')
+        await self.page.evaluate('KunyuRehearsal.refresh()')
+        reconnect=self.page.locator('#rbReconnect')
+        self.assertTrue(await reconnect.is_visible())
+        # 不点击就不发第二条命令，也不会自己把画面重连起来。
+        await self.page.wait_for_timeout(200)
+        self.assertEqual([c['action'] for c in self.commands],['avatar_start'])
+        before=await self.state()
+        await reconnect.click()
+        for _ in range(100):
+            if any(c['action']=='avatar_reconnect' for c in self.commands):
+                break
+            await asyncio.sleep(0.05)
+        self.assertEqual([c['action'] for c in self.commands],['avatar_start','avatar_reconnect'])
+        after=await self.state()
+        for key in ('program','preview','graphic','audio','captions'):
+            self.assertEqual(after[key],before[key],key)
+        self.assertEqual(after['avatar']['desired'],'connected')
+        self.assertEqual(self.errors, [])
+
+    async def test_background_stage_offers_focus_instead_of_reconnect(self):
+        await self.start_stage(conn='idle')
+        await self.enter()
+        await self.page.locator('#rbConnect').click()
+        await self.wait_state(lambda s:s['avatar']['desired']=='connected','start')
+        await self.stage_ws.send_json({'type':'status','data':{'viewport':{'visible':False,'width':1280}}})
+        await self.wait_state(lambda s:(s.get('stage') or {}).get('viewport',{}).get('visible') is False,'viewport hidden')
+        await self.page.evaluate('KunyuRehearsal.refresh()')
+        # 舞台在线但不可呈现：保留「打开/聚焦舞台页」，不出现「重连画面」，也不发命令。
+        self.assertTrue(await self.page.locator('#rbStageOpen').is_visible())
+        self.assertEqual(await self.page.locator('#rbStageOpen').inner_text(),'打开/聚焦舞台页')
+        self.assertFalse(await self.page.locator('#rbReconnect').is_visible())
+        await self.page.locator('[data-tab=sources]').click()
+        self.assertIn('后台',await self.page.locator('.avatar-link small').inner_text())
+        self.assertNotIn('画面已连接',await self.page.locator('.avatar-link small').inner_text())
+        self.assertEqual([c['action'] for c in self.commands],['avatar_start'])
         self.assertEqual(self.errors, [])
 
     async def test_offline_stage_has_one_setup_link_no_delayed_start(self):

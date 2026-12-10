@@ -113,6 +113,38 @@ class StaticContract(unittest.TestCase):
         self.assertNotIn('pendingAvatarConnect',html)
         self.assertIn('directorStageEntry(st,s)',html)
         self.assertIn("conn==='connected'&&s.avatar?.video?.presented===true",html)
+        # 连接后舞台迟迟没出画：必须有显式的「重连画面」，且只在用户点击时发命令。
+        self.assertIn('id="rbReconnect"',html)
+        self.assertIn("KunyuRehearsal.command('avatar_reconnect',{})",html)
+        self.assertIn('window.requestAvatarReconnect=requestAvatarReconnect',html)
+        self.assertIn("$('rbReconnect').onclick=requestAvatarReconnect",html)
+        self.assertIn("$('rbReconnect').hidden=!entry.reconnect",html)
+
+    def test_stage_entry_keeps_focus_fallback_and_reconnects_only_presentable_stage(self):
+        html=(WEB/'console-next.html').read_text(encoding='utf-8')
+        # 舞台在线但不可呈现（stale/后台/零尺寸/不是舞台页）时不能两个入口都消失。
+        self.assertIn('(!stage.online||!primary)',html)
+        self.assertIn('打开/聚焦舞台页',html)
+        # 重连只在舞台确实可呈现时出现；后台/零尺寸改为提示切到前台，不发 avatar_reconnect。
+        self.assertIn("&&stage.online&&!stage.stale&&['index','index.html'].includes(stage.page)&&visible",html)
+        self.assertIn('大屏在后台或零尺寸，先切到投屏页',html)
+        # 「画面已连接」必须同时确认舞台可呈现，零尺寸/后台页不能冒充已连接。
+        self.assertIn('const ready=s.stage?.online&&!s.stage?.stale&&stagePage&&visible',html)
+        # 工具页入口在 打开/连接/重连 三种状态间切换，打开走命名窗口复用。
+        self.assertIn('connect.hidden=!entry.open&&!entry.prepare&&!entry.reconnect',html)
+        self.assertIn("if(entry.open)return $('rbStageOpen')?.click();",html)
+        self.assertIn('if(entry.reconnect)return window.requestAvatarReconnect?.();',html)
+
+    def test_phase_clock_and_page_turn_scripts_are_current(self):
+        html=(WEB/'console-next.html').read_text(encoding='utf-8')
+        # PR58 的会议进度条脚本必须挂回，否则 #directorPhaseClock 永远不更新。
+        self.assertIn('<script src="assets/js/director-phase-clock.js?v=1"></script>',html)
+        self.assertIn('id="directorPhaseClock"',html)
+        # 页面已调用 plannedProgramPage/turnProgramPage，旧缓存脚本会 TypeError。
+        self.assertIn('/assets/js/console-rehearsal.js?v=20261210-page-turn',html)
+        self.assertNotIn('console-rehearsal.js?v=20261210-voice-notice',html)
+        # 同目录脚本沿用相对路径（与 stage-cover-url.js 一致），兼容 /kunyu/ 旧路径代理。
+        self.assertIn('<script src="assets/js/stage-cover-url.js?v=20261210-standby"></script>',html)
 
     def test_formal_entry_points_at_new_console_with_legacy_rollback(self):
         entry = (WEB / "console.html").read_text(encoding="utf-8")
@@ -321,12 +353,14 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         # 1) 未接管时是只读：不能上屏。
         self.assertTrue(await self.page.locator("#take").is_disabled())
         await self.take_lease()
-        await self.wait_enabled("#take")
+        # 接管后待播仍是空的：确认上屏保持不可用，避免点了没变化还以为坏了。
+        self.assertTrue(await self.page.locator("#take").is_disabled())
         # 2) 编辑与「应用到待播」只改 preview，播出不动。
         await self.page.locator("#copy").fill("年度工作摘要")
         await self.page.locator("#copy").dispatch_event("input")
         await self.page.locator("#apply").click()
         await self.wait_text("#preview", "年度工作摘要")
+        await self.wait_enabled("#take")
         after_preview = await self.state()
         self.assertEqual(after_preview["program"], before["program"])
         self.assertEqual(after_preview["preview"]["scene"], "lower_third")

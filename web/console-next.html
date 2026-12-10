@@ -205,7 +205,10 @@ html[data-theme="light"] .kpi.good .kpi-value{color:#15803d}
  .diag-view .diag-back:hover{background:var(--diag-wash);border-color:var(--soft)}
 }
 @keyframes diag-arrive{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+/* 监视器占位圆环极慢漂移，避免待机画面像一张静止截图。 */
+@keyframes pic-ambient{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(-6px,-5px,0) scale(1.05)}}
 @media(prefers-reduced-motion:no-preference){
+ .screens .pic:before{animation:pic-ambient 18s ease-in-out infinite alternate}
  .diag-view:not([hidden]) > :is(.diag-top,.server-metrics,.telemetry){animation:diag-arrive 220ms ease-out backwards}
  .diag-view>.server-metrics{animation-delay:35ms}
  .diag-view>.telemetry{animation-delay:65ms}
@@ -377,7 +380,7 @@ a:hover { color: var(--kt-red-ink); }
 </dialog>
 <div id="message" role="status" aria-atomic="true"></div></main>
 <dialog id="planDesk" aria-label="编辑与彩排"><div class="line"><strong>编辑与彩排</strong><button id="leaveDesk">取消返回</button></div><iframe title="彩排节目单编辑器" id="deskFrame"></iframe></dialog>
-<script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261210d"></script><script src="/assets/js/presentation-desk.js?v=20261210-prepared"></script><script src="/assets/js/kickoff-core.js?v=20261210-prepared"></script><script src="/assets/js/console-rehearsal.js?v=20261210-voice-notice"></script><script>
+<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261210d"></script><script src="/assets/js/presentation-desk.js?v=20261210-prepared"></script><script src="/assets/js/kickoff-core.js?v=20261210-prepared"></script><script src="/assets/js/console-rehearsal.js?v=20261210-page-turn"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程',sources:'信号源',materials:'讲者 PPT'};
 const rows={agenda:[['主持人开场','03 分钟','avatar'],['嘉宾对谈','15 分钟','card'],['现场问答','10 分钟','card']],sources:[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']]};
 const extracts={'年度工作摘要':'本次会议将回顾年度重点项目，并公布下一阶段的安排。','嘉宾介绍':'欢迎本场分享嘉宾，就项目实践与现场观众交流。'};
@@ -1026,15 +1029,24 @@ function selectSource(kind){
        if(!link.isConnected)return;
        const st=KunyuRehearsal.status(),s=KunyuRehearsal.state||{},desired=s.avatar?.desired;
        const conn=s.avatar?.conn;
-       const ready=s.stage?.online&&conn==='connected'&&s.avatar?.video?.presented===true;
+       const vp=s.stage?.viewport;
+       const visible=vp?.visible!==false&&!(vp&&Number(vp.width)===0);
+       // 尚未收到 stage.page（刚连上的一瞬）不当作“不是舞台页”，只拦明确指向别的页面。
+       const stagePage=!s.stage?.page||['index','index.html'].includes(s.stage.page);
+       // 「画面已连接」必须同时满足舞台可呈现：唯一舞台页在后台/零尺寸时不能冒充已连接。
+       const ready=s.stage?.online&&!s.stage?.stale&&stagePage&&visible
+         &&conn==='connected'&&s.avatar?.video?.presented===true;
        const waiting=['connected','connecting','new','checking'].includes(conn);
        const keeping=desired==='connected',entry=directorStageEntry(st,s);
        status.textContent=ready?'画面已连接':!s.stage?.online
          ?(keeping?'舞台页失联，保留节目':'舞台页未连接')
-         :s.stage.stale?'大屏暂未响应':waiting?'等待大屏出画':keeping?'正在连接画面，等待舞台恢复':'画面未连接';
-       connect.hidden=!entry.open&&!entry.prepare;
+         :s.stage.stale?'大屏暂未响应':!stagePage?'大屏不是舞台页，先切到投屏页'
+         :!visible?'大屏在后台或零尺寸，先切到投屏页':entry.reconnect?'等待大屏出画，可重连'
+         :waiting?'等待大屏出画':keeping?'正在连接画面，等待舞台恢复':'画面未连接';
+       connect.hidden=!entry.open&&!entry.prepare&&!entry.reconnect;
        connect.disabled=connect.hidden;
-       connect.textContent=!s.stage?.online?'打开舞台页':'连接画面';
+       connect.textContent=entry.open?(s.stage?.online?'打开/聚焦舞台页':'打开舞台页')
+         :entry.reconnect?'重连画面':'连接画面';
        if(avatarDraft?.avatar?.id&&profileHint&&!activatingAvatar){
          if(profileWouldInterrupt(avatarDraft))profileHint.textContent='数字人连接保留中；结束会议后再换形象或音色';
          else if(profileHint.textContent.startsWith('数字人连接保留中'))profileHint.textContent=
@@ -1042,7 +1054,9 @@ function selectSource(kind){
        }
      };
      connect.onclick=()=>{
-       if(!KunyuRehearsal.state?.stage?.online)return $('rbStageOpen')?.click();
+       const entry=directorStageEntry(KunyuRehearsal.status(),KunyuRehearsal.state||{});
+       if(entry.open)return $('rbStageOpen')?.click();
+       if(entry.reconnect)return window.requestAvatarReconnect?.();
        window.requestAvatarConnect?.();
      };
      paintAvatarLink=update;update();
@@ -1722,12 +1736,21 @@ async function rehearsalPreview(draft){
 }
 function directorStageEntry(st,s){
    const stage=s.stage||{},avatar=s.avatar||{};
-   const primary=stage.online&&!stage.stale&&['index','index.html'].includes(stage.page)
-     &&stage.viewport?.visible!==false&&!(stage.viewport&&Number(stage.viewport.width)===0);
+   const visible=stage.viewport?.visible!==false&&!(stage.viewport&&Number(stage.viewport.width)===0);
+   const primary=stage.online&&!stage.stale&&['index','index.html'].includes(stage.page)&&visible;
    const active=avatar.desired==='connected'||['connected','connecting','new','checking'].includes(avatar.conn);
-   return {open:!!(st.connected&&st.writable&&!st.lastError&&!stage.online),
+   // 首次连接、重连、把舞台页拉回前台是三件事：
+   // - prepare 只在从未连接时出现；
+   // - reconnect 只在舞台确实可呈现却迟迟没出画时出现（后台/零尺寸不发命令）；
+   // - open 覆盖舞台离线，以及在线但不可呈现（stale/后台/零尺寸/不是舞台页），
+   //   点击统一走命名窗口复用，不会重开一页顶掉正在播的画面。
+   const reconnect=!!(st.connected&&st.writable&&!rundownProblem&&!endingMeeting&&!rehearsalSafe()
+     &&stage.online&&!stage.stale&&['index','index.html'].includes(stage.page)&&visible
+     &&avatar.desired==='connected'&&avatar.video?.presented!==true);
+   return {open:!!(st.connected&&st.writable&&!st.lastError&&(!stage.online||!primary)),
      prepare:!!(st.connected&&st.writable&&!st.lastError&&!rundownProblem&&!endingMeeting&&primary
-       &&avatar.desired==='disconnected'&&!active&&!rehearsalSafe())};
+       &&avatar.desired==='disconnected'&&!active&&!rehearsalSafe()),
+     reconnect};
  }
 function mountRehearsal(){
  const bar=document.createElement('div');
@@ -1735,8 +1758,9 @@ function mountRehearsal(){
  bar.innerHTML='<span class="rb-dot" aria-hidden="true"></span><span id="rbLease">连接中…</span>'+
    '<button type="button" id="rbAcquire">接管播控</button>'+
    '<button type="button" id="rbRelease" hidden>交还控制</button>'+
-   '<a id="rbStageOpen" href="./index.html" target="kunyu-flow-stage" rel="noopener" title="请在投屏电脑打开此页；也可以复制链接" hidden>打开投屏页</a>'+
+   '<a id="rbStageOpen" href="./index.html" target="kunyu-flow-stage" rel="noopener" title="打开或聚焦投屏电脑上的舞台页；不会重开一页" hidden>打开/聚焦舞台页</a>'+
    '<button type="button" id="rbConnect" hidden>连接数字人</button>'+
+   '<button type="button" id="rbReconnect" hidden title="等待大屏出画，可重连">重连画面</button>'+
    '<button type="button" id="rbEnd" hidden>结束会议</button>';
  $('studioHead').append(bar);
  // 舞台页在后台时补一条常驻提示（挂在“播出”条上，不跟 toast 一起消失）。
@@ -2024,6 +2048,19 @@ function mountRehearsal(){
    finally{preparingAvatar=false;paintStatus()}
  }
  window.requestAvatarConnect=requestAvatarConnect;
+ // 只在用户点击时发 avatar_reconnect；服务端会推进连接意图并让舞台重建画面。
+ let reconnectingAvatar=false;
+ async function requestAvatarReconnect(){
+   const st=KunyuRehearsal.status(),s=KunyuRehearsal.state||{};
+   if(reconnectingAvatar||!directorStageEntry(st,s).reconnect)return;
+   reconnectingAvatar=true;paintStatus();
+   try{
+     const result=await KunyuRehearsal.command('avatar_reconnect',{});
+     note(result.degraded?'重连指令已发出，等待大屏恢复':'已请求重连画面，等待大屏出画','stage');
+   }catch(err){note('重连未确认：'+err.message,'error')}
+   finally{reconnectingAvatar=false;paintStatus()}
+ }
+ window.requestAvatarReconnect=requestAvatarReconnect;
  $('rbStageOpen').onclick=event=>{
    if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
    const link=event.currentTarget;
@@ -2038,6 +2075,7 @@ function mountRehearsal(){
    }catch(_){/* Unrelated named window: use the safe, explicit link. */}
  };
  $('rbConnect').onclick=requestAvatarConnect;
+ $('rbReconnect').onclick=requestAvatarReconnect;
  function paintStatus(){
    const st=KunyuRehearsal.status(),program=KunyuRehearsal.state?.program;
    const other=!st.writable&&st.lease&&st.lease.id!==st.leaseId;
@@ -2059,6 +2097,8 @@ function mountRehearsal(){
    $('rbStageOpen').hidden=!entry.open;
    $('rbConnect').hidden=!entry.prepare;
    $('rbConnect').disabled=preparingAvatar;
+   $('rbReconnect').hidden=!entry.reconnect;
+   $('rbReconnect').disabled=reconnectingAvatar;
    $('rbAcquire').disabled=!st.connected||!!st.lastError;
  }
  async function write(action,args,label){
