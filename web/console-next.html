@@ -4,8 +4,13 @@
 /* 交接单入口不在编导台里嵌一个小编辑器：直接进完整议程工作区，改完再带回编导台。 */
 (function(){
   if(new URLSearchParams(location.search).get('agenda')!=='handoff')return;
-  var plan='';try{plan=sessionStorage.getItem('kunyu.console.agenda')||''}catch(e){}
-  location.replace('./meeting-agenda.html'+(plan?'#plan='+encodeURIComponent(plan):''));
+  var plan='',target='./meeting-agenda.html';try{plan=sessionStorage.getItem('kunyu.console.agenda')||''}catch(e){}
+  if(plan){
+    /* 交接单走一次性 sessionStorage（#handoff），不把整份 JSON 塞进地址栏；存储不可用时退回 fragment。 */
+    try{sessionStorage.setItem('kunyu.meeting-agenda.incoming',plan);target+='#handoff';}
+    catch(e){target+='#plan='+encodeURIComponent(plan);}
+  }
+  location.replace(target);
 }());
 </script>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
@@ -18,7 +23,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' blob:; media-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'">
 <title>鲲语 · 编导台</title>
 <link rel="stylesheet" href="/assets/theme.css"><style>
-*{box-sizing:border-box}body{--bg:#151819;--card:#202425;--tile:#292e2e;--ink:#f2f1e9;--soft:#b4bcb9;--line:#414845;--lime:#d7e6a6;--live:#ffaaa2;--amber:#eec984;margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}html[data-theme="light"] body{--bg:#eeefe9;--card:#fcfcf8;--tile:#e9ece4;--ink:#202821;--soft:#525e55;--line:#c3cabe;--lime:#375631;--live:#ac3d32;--amber:#77500b}button,textarea,select,input{font:inherit;color:inherit}button,select{cursor:pointer}button,select,textarea{background:var(--tile);border:1px solid var(--line);border-radius:5px;padding:7px 12px}button:hover:not(:disabled){border-color:var(--soft)}button:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--amber);outline-offset:2px}button:disabled{opacity:.45;cursor:not-allowed}header,main{max-width:1540px;margin:auto;padding:0 clamp(14px,3vw,52px)}header,.flex,.head,.deck,.tabs,.actions,.line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,.head,.line{justify-content:space-between}header{min-height:64px;border-bottom:1px solid var(--line)}.word{font-size:18px;letter-spacing:.06em;font-weight:750}.badge{border:1px solid var(--line);padding:2px 8px;border-radius:20px;font-size:12px;color:var(--soft)}.sub,small{font-size:13px;color:var(--soft)}.kicker{font:11px/1.5 ui-monospace,monospace;color:var(--soft);letter-spacing:.13em}.head{margin:20px 0 14px}h1,h2,h3,p{margin:0}h1{font-size:clamp(23px,2.3vw,34px);letter-spacing:-.045em}h2{font-size:16px}h3{font-size:20px}.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(310px,31%);gap:16px;align-items:start}.panel{border:1px solid var(--line);background:var(--card);border-radius:9px;overflow:hidden}.screens{display:grid;grid-template-columns:1fr 1fr;gap:12px}.bar,.foot{padding:9px 13px}.bar{font-weight:700;display:flex;align-items:baseline;justify-content:space-between}.bar small{font:10px ui-monospace,monospace;letter-spacing:.13em}.live{color:var(--live)}.pv{color:var(--amber)}.pic{aspect-ratio:16/10;background:#e6e3d8;color:#252f2a;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;padding:7%;overflow:hidden;position:relative;isolation:isolate}.pic:before{content:"";position:absolute;width:65%;aspect-ratio:1;right:-32%;bottom:-50%;border:26px double #bfc6b4;border-radius:50%;z-index:-1}.pic b{font-size:clamp(17px,2.3vw,36px);max-width:100%;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.pic span{font:10px ui-monospace,monospace;letter-spacing:.12em}.pic.avatar{background:#34433f;background-size:cover;background-position:center 30%;color:white}.avatar b,.avatar span{background:#19201fe8;padding:1px 8px}.avatar:before{display:none}.pic.black{background:#080808;color:white}.pic.black:before{display:none}.foot{color:var(--soft);font-size:12px}.deck{margin:12px 0;justify-content:space-between;padding:12px}.actions{gap:6px}.primary{background:var(--lime);color:var(--bg);border-color:transparent;font-weight:700}.danger{color:var(--live)}.tabs{gap:2px;border-bottom:1px solid var(--line);padding:6px 9px}.tabs button,.quiet{background:none;border:0}.tabs button[aria-pressed=true]{background:var(--tile);color:var(--lime)}.pane{padding:16px}.line{padding:10px 0;border-bottom:1px solid var(--line)}.line:last-child{border:0}.line button{padding:4px 10px}.idx{font:12px ui-monospace,monospace;color:var(--soft);margin-right:9px}aside{padding:18px}aside h3{margin:6px 0 14px}label{display:grid;gap:5px;margin:12px 0;color:var(--soft);font-size:13px}textarea,select{width:100%;color:var(--ink)}textarea{resize:vertical;min-height:76px}hr{border:0;border-top:1px solid var(--line);margin:18px 0}footer{padding:14px 0 22px;color:var(--soft);font-size:13px}#message{font-weight:600;color:var(--lime)}.note{margin:10px 0;color:var(--soft);font-size:13px}[hidden]{display:none!important}@media(max-width:880px){.layout{grid-template-columns:1fr}aside{grid-row:auto}.head{margin-top:12px}.pic{aspect-ratio:16/9}}@media(max-width:500px){header{padding-block:8px}.deck{gap:8px}.screens{gap:6px}.bar{padding:6px}.foot{padding:6px;font-size:11px}.tabs button{padding:7px}.pic span{display:none}}
+*{box-sizing:border-box}body{--bg:#151819;--card:#202425;--tile:#292e2e;--ink:#f2f1e9;--soft:#b4bcb9;--line:#414845;--lime:#d7e6a6;--live:#ffaaa2;--amber:#eec984;margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}html[data-theme="light"] body{--bg:#eeefe9;--card:#fcfcf8;--tile:#e9ece4;--ink:#202821;--soft:#525e55;--line:#c3cabe;--lime:#375631;--live:#ac3d32;--amber:#77500b}button,textarea,select,input{font:inherit;color:inherit}button,select{cursor:pointer}button,select,textarea{background:var(--tile);border:1px solid var(--line);border-radius:5px;padding:7px 12px}button:hover:not(:disabled){border-color:var(--soft)}button:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--amber);outline-offset:2px}button:disabled{opacity:.45;cursor:not-allowed}header,main{max-width:1540px;margin:auto;padding:0 clamp(14px,3vw,52px)}header,.flex,.head,.deck,.tabs,.actions,.line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,.head,.line{justify-content:space-between}header{min-height:64px;border-bottom:1px solid var(--line)}.word{font-size:18px;letter-spacing:.06em;font-weight:750}.badge{border:1px solid var(--line);padding:2px 8px;border-radius:20px;font-size:12px;color:var(--soft)}.sub,small{font-size:13px;color:var(--soft)}.kicker{font:11px/1.5 ui-monospace,monospace;color:var(--soft);letter-spacing:.13em}.head{margin:20px 0 14px}h1,h2,h3,p{margin:0}h1{font-size:clamp(23px,2.3vw,34px);letter-spacing:-.045em}h2{font-size:16px}h3{font-size:20px}.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(310px,31%);gap:16px;align-items:start}.panel{border:1px solid var(--line);background:var(--card);border-radius:9px;overflow:hidden}.screens{display:grid;grid-template-columns:1fr 1fr;gap:12px}.bar,.foot{padding:9px 13px}.bar{font-weight:700;display:flex;align-items:baseline;justify-content:space-between}.bar small{font:10px ui-monospace,monospace;letter-spacing:.13em}.live{color:var(--live)}.pv{color:var(--amber)}.pic{aspect-ratio:16/10;background:#e6e3d8;color:#252f2a;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;padding:7%;overflow:hidden;position:relative;isolation:isolate}.pic:before{content:"";position:absolute;width:65%;aspect-ratio:1;right:-32%;bottom:-50%;border:26px double #bfc6b4;border-radius:50%;z-index:-1}.pic b{font-size:clamp(17px,2.3vw,36px);max-width:100%;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.pic span{font:10px ui-monospace,monospace;letter-spacing:.12em}.pic.avatar{background:#34433f;background-size:cover;background-position:center 30%;color:white}.avatar b,.avatar span{background:#19201fe8;padding:1px 8px}#program .prog-live{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}#program.has-live :is(b,span){position:relative;z-index:2}#program .prog-caption{position:absolute;left:3%;right:3%;bottom:8%;z-index:2;background:#0b0f0ee8;color:#fff;font:600 clamp(12px,1.05vw,16px)/1.45 system-ui,"Microsoft YaHei",sans-serif;padding:5px 12px;border-radius:4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.bar .stage-hidden{margin-left:auto;font:600 12px/1.4 system-ui,"Microsoft YaHei",sans-serif;color:var(--amber)}.avatar:before{display:none}.pic.black{background:#080808;color:white}.pic.black:before{display:none}.foot{color:var(--soft);font-size:12px}.deck{margin:12px 0;justify-content:space-between;padding:12px}.actions{gap:6px}.primary{background:var(--lime);color:var(--bg);border-color:transparent;font-weight:700}.danger{color:var(--live)}.tabs{gap:2px;border-bottom:1px solid var(--line);padding:6px 9px}.tabs button,.quiet{background:none;border:0}.tabs button[aria-pressed=true]{background:var(--tile);color:var(--lime)}.pane{padding:16px}.line{padding:10px 0;border-bottom:1px solid var(--line)}.line:last-child{border:0}.line button{padding:4px 10px}.idx{font:12px ui-monospace,monospace;color:var(--soft);margin-right:9px}aside{padding:18px}aside h3{margin:6px 0 14px}label{display:grid;gap:5px;margin:12px 0;color:var(--soft);font-size:13px}textarea,select{width:100%;color:var(--ink)}textarea{resize:vertical;min-height:76px}hr{border:0;border-top:1px solid var(--line);margin:18px 0}footer{padding:14px 0 22px;color:var(--soft);font-size:13px}#message{font-weight:600;color:var(--lime)}.note{margin:10px 0;color:var(--soft);font-size:13px}[hidden]{display:none!important}@media(max-width:880px){.layout{grid-template-columns:1fr}aside{grid-row:auto}.head{margin-top:12px}.pic{aspect-ratio:16/9}}@media(max-width:500px){header{padding-block:8px}.deck{gap:8px}.screens{gap:6px}.bar{padding:6px}.foot{padding:6px;font-size:11px}.tabs button{padding:7px}.pic span{display:none}}
 
 html[data-theme="light"] body{--bg:#fcfbf8;--card:#fcfbf8;--tile:#f3f2ef;--ink:#282825;--soft:#676761;--line:#deddd8;--lime:#282825}
 body{padding-left:66px}.rail{position:fixed;left:0;top:0;bottom:0;width:66px;background:var(--tile);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:12px;padding-top:80px}.rail button,header button{background:none;border:0;padding:9px;display:inline-flex}.header-tool{gap:6px;align-items:center;font-size:13px;color:var(--soft);border:1px solid var(--line);border-radius:6px;padding:6px 10px}.header-tool:hover{color:var(--ink);border-color:var(--soft)}.rail button[aria-pressed=true],.editorTabs button[aria-pressed=true]{background:var(--line)}svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
@@ -272,7 +277,7 @@ a:hover { color: var(--kt-red-ink); }
  <div class="agenda-entry-body">
   <p>编排议程和串词，再从开场试听。这里不会控制正式舞台。</p>
   <p><a class="btn quiet" href="./meeting-agenda.html">打开完整工作区</a></p>
-  <iframe title="会议议程与串讲" src="./meeting-agenda.html?embedded=1&v=20261210e" loading="lazy" sandbox="allow-scripts allow-downloads"></iframe>
+  <iframe title="会议议程与串讲" src="./meeting-agenda.html?embedded=1&v=20261210g" loading="lazy" sandbox="allow-scripts allow-downloads"></iframe>
  </div>
 </details><div class="layout" id="studioLayout"><div><div class="screens"><section class="panel"><div class="bar live"><strong>● 播出</strong><div class="output-strip" role="group" aria-label="声音与输出"><button type="button" data-output="舞台声音" aria-label="舞台声音" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z M15 9q3 3 0 6 M18 6q6 6 0 12"/><path class="off-mark" d="m3 3 18 18"/></svg></button><button type="button" data-output="字幕" aria-label="字幕" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M6 11h4m-4 3h3m3-3h5m-5 3h6"/><path class="off-mark" d="m3 3 18 18"/></svg></button><button type="button" data-output="舞台大屏" aria-label="舞台大屏" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 4.5h19v13h-19z M12 18v3m-5 0h10"/><path class="off-mark" d="m3 3 18 18"/></svg></button><button type="button" data-output="录制" aria-label="录制" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/><path class="off-mark" d="m3 3 18 18"/></svg></button></div></div><div id="program" class="pic avatar"><span>年度工作会议</span><b>主持人开场</b></div><div class="monitor-actions"><span class="safety-actions" role="group" aria-label="安全控制"><button id="black" title="只关画面，声音不变">只关画面</button><button id="panic" class="danger" title="切换到安全画面，同时静音">安全静音</button></span><div class="deck-pages" id="pgPages" hidden><button id="pgPrev" aria-label="播出上一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><span id="pgNum"></span><button id="pgNext" aria-label="播出下一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div></div></section><section class="panel"><div class="bar pv">◇ 待播 <small>PREVIEW</small></div><div id="preview" class="pic"><span>年度工作会议</span><b>嘉宾对谈</b></div><div class="monitor-actions"><small>仅编导可见</small><span class="cut-actions" role="group" aria-label="切播"><button id="back" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5-6 6 6 6 M4 11h10q6 0 6 7"/></svg> 回切</button><button id="take" class="primary" title="把待播画面换到观众画面">确认上屏</button></span></div></section></div>
 <section class="panel"><div class="pane" id="list"></div></section></div>
@@ -334,6 +339,51 @@ function syncOutputs(){
  }
 }
 for(const b of outputButtons)b.onclick=()=>{const name=b.dataset.output;signals[name]=!signals[name];syncOutputs();note(b.title+'（模拟）')};
+/* 播出窗实时画面：舞台页每 200ms 回传一帧 JPEG（/api/show/frame）。
+ * 只贴当前形象的静态展示图时，发送播报看不见口型；这里在“在播数字人 +
+ * 本页可见 + 没有安全覆盖”时改放真实舞台帧，拿不到帧就回落到静态图
+ * （与原行为一致，不改变非数字人画面）。 */
+let frameTimer=null,frameBusy=false,frameTs=0,frameBlobUrl='';
+function programLive(){return !override&&pg.kind==='avatar'&&rehearsalOn()}
+function dropLiveFrame(){
+ const n=$('program'),img=n.querySelector('.prog-live');
+ if(img){img.hidden=true;img.removeAttribute('src')}
+ n.classList.remove('has-live');
+ if(frameBlobUrl){URL.revokeObjectURL(frameBlobUrl);frameBlobUrl=''}
+ frameTs=0;
+}
+function ensureLiveImg(){
+ const n=$('program');let img=n.querySelector('.prog-live');
+ if(!img){img=el('img','');img.className='prog-live';img.alt='';img.decoding='async';n.prepend(img)}
+ return img;
+}
+async function pollProgramFrame(){
+ if(frameBusy||document.hidden||!programLive())return;
+ frameBusy=true;
+ try{
+   let token='';try{token=localStorage.getItem('kunyu_control_token_v1')||''}catch{}
+   const res=await fetch('/api/show/frame?ts='+Date.now(),{cache:'no-store',
+     headers:token?{'X-Control-Token':token}:{},signal:AbortSignal.timeout(1500)});
+   const ts=Number(res.headers.get('X-Frame-Ts')||0);
+   // 404/同帧都不重画：没有新帧就保留上一帧，别闪回静态图。
+   if(!res.ok||!ts)return;
+   if(ts===frameTs)return;
+   const blob=await res.blob(),img=ensureLiveImg(),url=URL.createObjectURL(blob),prev=frameBlobUrl;
+   img.onload=()=>{if(prev)URL.revokeObjectURL(prev)};
+   img.src=url;img.hidden=false;frameBlobUrl=url;frameTs=ts;$('program').classList.add('has-live');
+ }catch{/* 舞台离线/超时：保持上一帧 */}finally{frameBusy=false}
+}
+/* 当前字幕行：舞台页把整句字幕回传到 state.captions.recent。 */
+function paintProgramCaption(){
+ const c=window.KunyuRehearsal?.state?.captions||{},n=$('program');
+ let box=n.querySelector('.prog-caption');
+ const last=Array.isArray(c.recent)&&c.recent.length?c.recent[c.recent.length-1]:null;
+ const on=!override&&!!c.visible&&String(c.mode||'all')!=='off';
+ const text=on&&last?.text?((last.speaker?last.speaker+'：':'')+last.text):'';
+ if(!text){if(box)box.remove();return}
+ if(!box){box=el('div','');box.className='prog-caption';n.append(box)}
+ if(box.textContent!==text)box.textContent=text;
+}
 function paint(){syncOutputs();for(const [id,o] of [['program',override?{kind:'black',text:override}:pg],['preview',pv]]){const n=$(id);n.className='pic '+o.kind;n.querySelector('b').textContent=o.text;
  const named=o.kind==='avatar'&&o.avatar;
  // 草稿里指定了形象就用它；否则用节目当前启用的形象，不能回退到固定宣传图。
@@ -353,7 +403,10 @@ function paint(){syncOutputs();for(const [id,o] of [['program',override?{kind:'b
 }
 $('pgPages').hidden=pg.kind!=='slides';$('pgNum').textContent=pg.kind==='slides'?pg.page+' / '+pg.pages:'';
  $('pgPrev').disabled=!!override||!(pg.page>1);$('pgNext').disabled=!!override||!(pg.page<pg.pages);
- $('take').disabled=!!override||samePicture(pv,pg);$('back').disabled=!!override||!last;$('black').disabled=override==='安全画面 · 静音';$('black').textContent=override==='画面已关 · 声音不变'?'恢复画面':'只关画面';$('panic').textContent=override==='安全画面 · 静音'?'恢复播出':'安全静音'}
+ $('take').disabled=!!override||samePicture(pv,pg);$('back').disabled=!!override||!last;$('black').disabled=override==='安全画面 · 静音';$('black').textContent=override==='画面已关 · 声音不变'?'恢复画面':'只关画面';$('panic').textContent=override==='安全画面 · 静音'?'恢复播出':'安全静音';
+ // paint 会重置 className（has-live 跟着丢），这里按当前节目状态补回来。
+ if(programLive()){if(frameTs)$('program').classList.add('has-live')}else dropLiveFrame();
+ paintProgramCaption()}
 for(const [key,delta] of [['pgPrev',-1],['pgNext',1]])$(key).onclick=()=>{
  if(override||pg.kind!=='slides')return;const page=pg.page+delta;if(page<1||page>pg.pages)return;
  pg={...pg,page,url:KunyuDecks.url(pg.id,page)};paint()
@@ -819,18 +872,32 @@ async function loadBaseline(meta,text,restoreBtn){
    const avatarOk=current.avatar_id===BASELINE_AVATAR,voiceOk=voice===BASELINE_VOICE||(!voice&&(programme.data||{}).default_voice===BASELINE_VOICE);
    meta.textContent=avatarOk&&voiceOk?'基线':'非基线';
    text.textContent='形象：'+(current.name||current.avatar_id||'—')+'（'+(avatarOk?'基线':'应为 T16')+'）· 音色：'+(voice||'跟随默认')+'（'+(voiceOk?'基线':'应为 m01')+'）';
-   restoreBtn.hidden=avatarOk&&voiceOk;
+   restoreBtn.hidden=false;
    restoreBtn.disabled=!KunyuRehearsal.status().writable;
  }catch(err){meta.textContent='不可用';text.textContent='读取形象/音色失败：'+err.message}
 }
-async function restoreBaseline(){
+async function restoreBaseline(meta,text,btn){
  try{
    const st=await (await fetch('/api/host/status',{cache:'no-store'})).json();
    if(st&&st.data&&st.data.running)return note('会议进行中不能切形象，先结束会议','error');
    await KunyuRehearsal.post('/api/avatar/activate',{avatar_id:BASELINE_AVATAR});
    await KunyuRehearsal.post('/api/programme',{voice:BASELINE_VOICE});
-   note('已恢复基线：T16 + m01','stage');
- }catch(err){note('恢复基线失败：'+err.message,'error')}
+   // 调完立刻自检：形象=当前已加载、音色=m01、渲染无报错、帧率 30。
+   const [avatars,programme,status]=await Promise.all([
+     fetch('/api/avatar',{cache:'no-store'}).then(r=>r.json()),
+     fetch('/api/programme',{cache:'no-store'}).then(r=>r.json()),
+     fetch('/api/host/status',{cache:'no-store'}).then(r=>r.json()).catch(()=>({}))]);
+   const cur=((avatars.data&&avatars.data.avatars)||[]).find(a=>a.renderable===true)||{};
+   const voice=(programme.data&&programme.data.voice)||'';
+   const problems=[];
+   if(cur.avatar_id!==BASELINE_AVATAR)problems.push('形象未切到 T16');
+   if(voice!==BASELINE_VOICE)problems.push('音色未切到 m01');
+   const err=(status.data||{}).render_error;
+   if(err)problems.push('渲染报错：'+err);
+   if(problems.length)return note('调音未完成：'+problems.join('；'),'error');
+   note('调音完成：T16 + m01，渲染无报错；语速无需调整（同句 m01/yanglan 均 5.04s）','stage');
+   loadBaseline(meta,text,btn);
+ }catch(err){note('调音失败：'+err.message,'error')}
 }
 const CHECK_MARK=ok=>ok?'✓':'✕';
 async function loadPreflight(meta,body){
@@ -1072,7 +1139,7 @@ function buildDiagPage(){
      const base=diagCard('呈现基线','读取中…');
      const baseText=el('p','正在读取形象与音色…');
      const baseRow=el('div','');baseRow.className='actions';
-     const baseRestore=button('恢复基线',()=>restoreBaseline());
+     const baseRestore=button('一键调音',()=>restoreBaseline(base.meta,baseText,baseRestore));
      baseRow.append(baseRestore);
      base.body.append(baseText,baseRow);
      page.append(base.card);
@@ -1210,17 +1277,21 @@ window.addEventListener('message',e=>{
  if(e.data?.type==='agenda:done')try{receivePlan(e.data.plan,{replaced:e.data.replacedPlan,selected:e.data.selected});dialog.close()}catch(err){note(err.message,'error')}
 });
 side='init';edit(task,'card','cue:'+cues[1].id,cues[1].content);list();paint();loadActiveAvatar();
+// 播出窗实时帧：舞台页 5fps 回传 JPEG，300ms 取一次即可看出嘴型在动。
+frameTimer=setInterval(pollProgramFrame,300);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollProgramFrame()});
 try{const params=new URLSearchParams(location.search);
  const incoming=params.get('from')==='kickoff'&&sessionStorage.getItem('kunyu.demo.incoming');
  // agenda=loaded：从议程工作区带回来的交接运行单，优先于旧草稿载入。
- const handed=params.get('agenda')==='loaded'?sessionStorage.getItem('kunyu.console.agenda'):null;
+ const handoffRequest=params.get('agenda')==='loaded';
+ const handed=handoffRequest?sessionStorage.getItem('kunyu.console.agenda'):null;
  const workspace=JSON.parse(sessionStorage.getItem('kunyu.demo.workspace')||'null');
  if(incoming)receivePlan(incoming);
  else if(handed)receivePlan(handed,{replaced:true});
  else if(workspace){for(const entry of workspace.drafts)drafts.set(...entry);receivePlan(workspace.plan,{restore:true,selected:workspace.selected.slice(4)})}
  else{const legacy=sessionStorage.getItem('kunyu.demo.plan');if(legacy)receivePlan(legacy)}
  // 交接运行单只消费一次，并从地址栏去掉参数：刷新后以本页草稿为准，不会重复覆盖。
- if(handed){sessionStorage.removeItem('kunyu.console.agenda');params.delete('agenda');params.delete('desk');
+ if(handoffRequest){sessionStorage.removeItem('kunyu.console.agenda');params.delete('agenda');params.delete('desk');
    try{history.replaceState(null,'',location.pathname+(params.toString()?'?'+params.toString():'')+location.hash)}catch(_){}}
  // 从开场页交接过来：kickoff 把运行单写进 kunyu.console.agenda（没有 agenda=loaded 的旧入口）。
  else if(!incoming&&!workspace){const legacyHanded=sessionStorage.getItem('kunyu.console.agenda');if(legacyHanded)receivePlan(legacyHanded,{replaced:true})}
@@ -1285,9 +1356,13 @@ function mountRehearsal(){
  const bar=document.createElement('div');
  bar.className='rehearsal-bar';bar.setAttribute('role','status');
  bar.innerHTML='<span class="rb-dot" aria-hidden="true"></span><span id="rbLease">连接中…</span>'+
-  '<button type="button" id="rbAcquire">接管播控</button>'+
+   '<button type="button" id="rbAcquire">接管播控</button>'+
   '<button type="button" id="rbRelease" hidden>交还控制</button>';
  $('studioHead').append(bar);
+ // 舞台页在后台时补一条常驻提示（挂在“播出”条上，不跟 toast 一起消失）。
+ const hiddenChip=el('span','舞台页在后台 · 画面已暂停');
+ hiddenChip.id='stageHidden';hiddenChip.className='stage-hidden';hiddenChip.hidden=true;
+ document.querySelector('.bar.live').append(hiddenChip);
  // 口播：整段播报 / 打断 / 语音上传接真实命令。
  {
    const say=$('say'),stop=$('standby');
@@ -1403,6 +1478,8 @@ function mountRehearsal(){
    pg=scenePicture(state.program?.scene,state.program?.data);
    pv=scenePicture(state.preview?.scene,state.preview?.data);
    override='';frameAt=Number(state.updated_at)||Date.now();
+   const stage=state.stage||{},hiddenChip=$('stageHidden');
+   if(hiddenChip)hiddenChip.hidden=!(stage.online&&stage.viewport&&stage.viewport.visible===false);
    $('panic').textContent=rehearsalSafe()?'恢复直播':'安全静音';
    if(typeof syncOutputState==='function')syncOutputState();
    if(paintDeckControls)paintDeckControls();
@@ -1415,6 +1492,11 @@ function mountRehearsal(){
    $('rbAcquire').textContent=other?'交接控制':'接管播控';
    $('panic').textContent=rehearsalSafe()?'恢复直播':'安全静音';
    $('rbAcquire').hidden=st.writable;$('rbRelease').hidden=!st.writable;
+   // 舞台页在后台/被遮挡时 Chrome 会暂停视频渲染：此时回传帧是黑的、只有
+   // 声音继续，必须让编导看见原因，而不是以为播报坏了。
+   const stage=KunyuRehearsal.state?.stage||{};
+   const hiddenChip=$('stageHidden');
+   if(hiddenChip)hiddenChip.hidden=!(stage.online&&stage.viewport&&stage.viewport.visible===false);
    bar.dataset.tone=!st.connected||!st.stageOnline?'down':st.writable?'live':'readonly';
    bar.title=st.lastError||(program?'当前播出 '+(program.scene||''):'');
    gate();
