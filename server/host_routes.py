@@ -290,6 +290,18 @@ async def end_with_stage(request):
         if state.avatar_intent_revision != stopped["revision"]:
             return show._no_store({"code": "conflict", "message": "新的连接操作已取代本次断开，请重新确认",
                                    "data": {"host_ended": live}}, 409)
+        # End Meeting completes this operator's run. It is not an ordinary
+        # media stop. Never release a successor's lease if handoff raced the ack.
+        current_lease = state.active_lease()
+        if current_lease and current_lease["id"] == lease["id"] and runner.brain is brain:
+            try:
+                await state.execute({
+                    "action": "lease_release", "command_id": uuid.uuid4().hex,
+                    "actor": lease["actor"], "lease_id": lease["id"],
+                }, deliver=stage)
+            except ShowCommandError as exc:
+                if exc.code != "lease_required":
+                    raise
         return show._no_store({"code": 0, "data": {"host_ended": live,
                                "stage": {key: stopped[key] for key in ("revision", "ack", "degraded")}}})
 

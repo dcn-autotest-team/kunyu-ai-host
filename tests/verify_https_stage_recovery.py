@@ -219,6 +219,31 @@ class StageMediaRecovery(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(1.4)
         self.assertEqual((len(self.tickets), self.offers), (1, 0))
 
+    async def test_control_only_loss_restore_preserves_actually_advancing_frames(self):
+        async def snapshot():
+            return await self.page.locator("#video").evaluate(
+                "v=>({t:v.currentTime,n:v.getVideoPlaybackQuality().totalVideoFrames,w:v.videoWidth,h:v.videoHeight})")
+        await self.page.wait_for_function("document.querySelector('#video').getVideoPlaybackQuality().totalVideoFrames > 3")
+        first=await snapshot()
+        track=self.media[0]
+        for revision, lease_id in ((4,"lease-before"),(5,None),(6,"lease-returned")):
+            before=await snapshot()
+            await self.ctrl.send_json({"type":"state","data":{"revision":revision,
+                "program":{"scene":"avatar_live"},"avatar":{"desired":"connected"},
+                "stage":{"monitor_seq":revision,"monitor_active":bool(lease_id)},
+                "lease":{"active":True,"id":lease_id,"actor":"original-director"} if lease_id else None}})
+            await self.page.wait_for_function("rev => window.ShowAgent?.status()?.applied_revision===rev", arg=revision, timeout=1600)
+            await self.page.wait_for_function("""start=>{
+                const v=document.querySelector('#video');
+                return v.currentTime > start.t+.12 && v.getVideoPlaybackQuality().totalVideoFrames > start.n+2;
+            }""", arg=before, timeout=1400)
+            after=await snapshot()
+            self.assertEqual((after["w"],after["h"]),(160,90))
+            self.assertEqual((len(self.media),len(self.tickets),self.offers),(1,1,0))
+            self.assertFalse(track.closed)
+            print(revision,lease_id or "NO_CONTROL",before,after,flush=True)
+        self.assertGreater((await snapshot())["n"],first["n"]+8)
+
     async def test_console_lease_release_monitor_and_tab_do_not_cut_connected_picture(self):
         for revision, present in ((4, True), (5, False)):
             await self.ctrl.send_json({"type": "state", "data": {"revision": revision, "program": {},

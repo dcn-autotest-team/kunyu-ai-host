@@ -27,6 +27,7 @@ import copy
 import json
 import os
 import re
+import sys
 import threading
 import time
 import uuid
@@ -291,6 +292,9 @@ class ShowState:
     def _init_defaults(self) -> None:
         now = int(self._clock())
         self._revision = 0
+        self._control_run = uuid.uuid4().hex  # validation label, not a credential
+        self._control_live_run = None
+        self._control_boundary_seen = False
         self._avatar_intent_revision = 0
         self._stage_presented_intent = None  # runtime proof; never restored from disk
         self._updated_at = now
@@ -655,6 +659,20 @@ class ShowState:
         with self._lock:
             return self._preflight_data(now)
 
+    def _control_run_stamp(self):
+        # No host module is loaded on a standalone rehearsal installation. A
+        # newly started host can belong to the current pre-show, but an ended
+        # or replaced active host cannot inherit that show's operator consent.
+        runner = getattr(sys.modules.get("host.runner"), "runner", None)
+        brain = getattr(runner, "brain", None)
+        live = (id(brain), getattr(runner, "started_at", None)) if getattr(
+            brain, "state", None) in ("discussing", "closing") else None
+        if self._control_live_run is not None and live != self._control_live_run:
+            self._control_run = uuid.uuid4().hex
+            self._control_boundary_seen = True
+        self._control_live_run = live
+        return self._control_run
+
     def snapshot(self, now_ms: Optional[int] = None) -> Dict[str, Any]:
         now = int(now_ms if now_ms is not None else self._clock())
         with self._lock:
@@ -672,6 +690,9 @@ class ShowState:
             # lease 字段保留最近一次租约（可能已过期），编导台据此显示“租约已过期”；
             # 命令/续租只看 active_lease(now)，过期租约不能写。
             lease_view = copy.deepcopy(self._lease) if self._lease else None
+            run_stamp = self._control_run_stamp()
+            if lease_view is not None:
+                lease_view["control_run"] = run_stamp
             return {
                 "revision": self._revision,
                 "updated_at": self._updated_at,
@@ -826,6 +847,10 @@ class ShowState:
         """
         now = int(now_ms if now_ms is not None else self._clock())
         with self._lock:
+            self._control_run_stamp()
+            if not self._control_boundary_seen:
+                self._control_run = uuid.uuid4().hex
+            self._control_boundary_seen = False
             changed = False
             graphic = self._graphic
             if graphic.get("program") is not None:
