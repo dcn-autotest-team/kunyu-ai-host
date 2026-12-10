@@ -100,7 +100,7 @@ class MeetingFlow(unittest.TestCase):
         page.route('**/api/host/status', lambda route: route.fulfill(json=api_payload({
             'running': True,
             'last_minutes_path': 'meeting_host/minutes/20261210-test.md',
-            'brain': {'current': 0, 'agenda': [{'title': '项目进展'}]},
+            'brain': {'current': 0, 'state': 'discussing', 'agenda': [{'title': '项目进展'}]},
         })))
         self.open('console-next.html?rehearsal=1&remote=1')
         nav = page.locator('nav[data-meeting-flow]')

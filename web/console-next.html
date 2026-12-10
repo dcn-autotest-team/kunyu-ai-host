@@ -1763,9 +1763,11 @@ function directorSurfaceHint(stage){
 }
 function directorStageEntry(st,s){
    const stage=s.stage||{},avatar=s.avatar||{};
-   const primary=stage.online&&!stage.stale&&['index','index.html'].includes(stage.page);
    const vp=stage.viewport;
    const visible=vp?.visible!==false&&Number(vp?.width)!==0&&Number(vp?.height)!==0;
+   // 可呈现才算“舞台已在台”：在线但后台/零尺寸时要走 open（把投屏页拉回前台），
+   // 而不是让操作员去“连接数字人”（PR#67 合并时这里丢了 &&visible）。
+   const primary=stage.online&&!stage.stale&&['index','index.html'].includes(stage.page)&&visible;
    const active=avatar.desired==='connected'||['connected','connecting','new','checking'].includes(avatar.conn);
    // 首次连接、重连、把舞台页拉回前台是三件事：
    // - prepare 只在从未连接时出现；

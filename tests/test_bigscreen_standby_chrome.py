@@ -23,8 +23,10 @@ class BigscreenStandbyChrome(unittest.TestCase):
     def test_standby_class_tracks_video_presence(self):
         html = INDEX.read_text(encoding="utf-8")
         self.assertIn("function setBigscreenStandby(on)", html)
+        # 断开/待机时直接进待机；有了真实帧（watch.presented && usable()）才退出待机。
         self.assertIn("setBigscreenStandby(true);", html)
-        self.assertIn("setBigscreenStandby(false);", html)
+        self.assertIn("const ready = watch.presented && usable();", html)
+        self.assertIn("setBigscreenStandby(!ready);", html)
 
 
 if __name__ == "__main__":

@@ -129,7 +129,7 @@ class StagePauseFallback(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(view["chip"], "暂停时要在播出条上常驻提示")
                 chip_text = await page.evaluate(
                     "() => document.querySelector('#stageHidden').textContent")
-                self.assertIn("舞台在后台", chip_text)
+                self.assertIn("舞台页在后台", chip_text)
 
                 # 切回前台：status 把画面接回来，不用等下一次 hello/重连。
                 await self._stage(True, kind="status")

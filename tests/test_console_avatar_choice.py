@@ -42,7 +42,8 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         await self.page.goto("http://127.0.0.1/console-next.html?rehearsal=1&remote=1")
         self.page.set_default_timeout(4000)
         await self.page.locator('#directorConsentAllow').click()
-        await self.page.wait_for_function('KunyuRehearsal.status().writable')
+        await self.page.wait_for_function(
+            '() => KunyuRehearsal.status().writable')  # 页面有 CSP，字符串谓词会被 eval 拦
         await self.page.locator('[data-tab="sources"]').click()
         await self.page.get_by_text("会议室", exact=True).first.wait_for()
         self.take = self.page.locator("#take")

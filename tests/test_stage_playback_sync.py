@@ -216,6 +216,11 @@ class StagePlaybackSyncTest(unittest.TestCase):
 
     def test_real_visible_freeze_still_reconnects(self):
         page = self.start_stage()
+        # 冻结看门狗只判“播出中冻结”：先等真实解码帧被观测到再停画（服务端已把
+        # 首帧未出画交给 first-frame 票据，不再由 stall 路径接手重拨）。
+        page.wait_for_function(
+            "() => typeof stageFrameWatch === 'object' && stageFrameWatch !== null"
+            " && stageFrameWatch.observed === true", timeout=8000)
         page.evaluate("clearInterval(window.__drawing)")
         page.wait_for_function("window.__offerRequests.length >= 2", timeout=20000)
 

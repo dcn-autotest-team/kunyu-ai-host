@@ -181,7 +181,17 @@ class ActualStage(unittest.IsolatedAsyncioTestCase):
                 await page.goto(str(client.make_url("/index.html?show_control=1")))
                 await page.wait_for_function("window.ShowAgent?.mediaAvailable() && window.KunyuStageMedia?.supported()")
                 await page.evaluate("() => { if(!pc) start() }")
-                await page.wait_for_function("drivingState==='live' && document.getElementById('video').videoWidth>2",timeout=12000)
+                # 舞台 WS 刚接上时同源媒体通道可能还没就绪，此时 start() 会落到 /offer，
+                # 而隔离 app 不提供 /offer（空 SDP → drivingState='error'）。像现场一样
+                # 等通道可用后按「重新连接」重试，避免把偶发的启动竞态记成产品失败。
+                await page.wait_for_function("""() => {
+                    const v=document.getElementById('video');
+                    if(drivingState==='live'&&v.videoWidth>2)return true;
+                    if(drivingState==='error'&&canSwitchStageMedia()&&(window.__retries||0)<3){
+                        window.__retries=(window.__retries||0)+1;start();
+                    }
+                    return false;
+                }""",timeout=25000)
                 await page.evaluate("""() => {window.fcount=0;const v=document.getElementById('video');
                     const cb=(_,m)=>{window.fcount=m.presentedFrames;v.requestVideoFrameCallback(cb)};v.requestVideoFrameCallback(cb)}""")
                 await page.wait_for_function("fcount>0")

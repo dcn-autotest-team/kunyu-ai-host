@@ -249,7 +249,8 @@ class ReturnBrowser(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(self.commit_then_disconnect.wait(),timeout=5)
         # Some Chromium builds retry a broken pooled socket inside one fetch.
         # Do not unblock until the JS fetch actually failed and its previous snapshot settled.
-        await page.wait_for_function("window.KunyuRehearsal?.state && !KunyuRehearsal.status().writable",timeout=7000)
+        # 编导台带 CSP（无 unsafe-eval）：字符串谓词一旦需要轮询就会走 eval 被拦，用函数形式。
+        await page.wait_for_function("() => window.KunyuRehearsal?.state && !KunyuRehearsal.status().writable",timeout=7000)
         dropped=sum(path.endswith('/director-return') for path,_ in self.events)
         self.allow_reply=True
         first_resume=self.state.snapshot()['lease']['id']
