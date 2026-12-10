@@ -123,15 +123,17 @@ class StaticContract(unittest.TestCase):
     def test_stage_entry_keeps_focus_fallback_and_reconnects_only_presentable_stage(self):
         html=(WEB/'console-next.html').read_text(encoding='utf-8')
         # 舞台在线但不可呈现（stale/后台/零尺寸/不是舞台页）时不能两个入口都消失。
-        self.assertIn('(!stage.online||!primary)',html)
+        self.assertIn('(!stage.online||!primary||!visible)',html)
         self.assertIn('打开/聚焦舞台页',html)
         # 重连只在舞台确实可呈现时出现；后台/零尺寸改为提示切到前台，不发 avatar_reconnect。
         self.assertIn("&&stage.online&&!stage.stale&&['index','index.html'].includes(stage.page)&&visible",html)
-        self.assertIn('大屏在后台或零尺寸，先切到投屏页',html)
+        self.assertIn('舞台页在后台，暂不能确认出画',html)
+        self.assertIn('舞台窗口尺寸为零，暂不能确认出画',html)
         # 「画面已连接」必须同时确认舞台可呈现，零尺寸/后台页不能冒充已连接。
         self.assertIn('const ready=s.stage?.online&&!s.stage?.stale&&stagePage&&visible',html)
         # 工具页入口在 打开/连接/重连 三种状态间切换，打开走命名窗口复用。
-        self.assertIn('connect.hidden=!entry.open&&!entry.prepare&&!entry.reconnect',html)
+        # PR#63 起 reconnect 只在可呈现时出现，因此 hidden 只由 open/prepare 决定。
+        self.assertIn('connect.hidden=!entry.open&&!entry.prepare',html)
         self.assertIn("if(entry.open)return $('rbStageOpen')?.click();",html)
         self.assertIn('if(entry.reconnect)return window.requestAvatarReconnect?.();',html)
 
@@ -141,8 +143,9 @@ class StaticContract(unittest.TestCase):
         self.assertIn('<script src="assets/js/director-phase-clock.js?v=1"></script>',html)
         self.assertIn('id="directorPhaseClock"',html)
         # 页面已调用 plannedProgramPage/turnProgramPage，旧缓存脚本会 TypeError。
-        self.assertIn('/assets/js/console-rehearsal.js?v=20261210-page-turn',html)
+        self.assertIn('/assets/js/console-rehearsal.js?v=20261211-lease-clock',html)
         self.assertNotIn('console-rehearsal.js?v=20261210-voice-notice',html)
+        self.assertNotIn('console-rehearsal.js?v=20261210-page-turn',html)
         # 同目录脚本沿用相对路径（与 stage-cover-url.js 一致），兼容 /kunyu/ 旧路径代理。
         self.assertIn('<script src="assets/js/stage-cover-url.js?v=20261210-standby"></script>',html)
 
@@ -228,9 +231,14 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
                 payload = json.loads(msg.data)
                 if payload.get("type") == "command":
                     self.commands.append(payload)
+                    # PR#74 起「录制中」要舞台 ACK 回传实际效果；夹具按动作回真实效果。
+                    effect = {"recording": True} if payload["action"] == "record_start" else {}
                     await self.stage_ws.send_json({
                         "type": "ack", "id": payload["id"], "ok": True,
-                        "result": {"applied": payload["action"]},
+                        # 服务端按 delivered/acked 判定 ACK 是否有效（degraded 会拒绝写
+                        # recording 等“实际状态”），夹具必须给出与真实舞台一致的字段。
+                        "delivered": True, "acked": True, "effect_ms": 3,
+                        "result": {"applied": payload["action"], **effect},
                     })
                 elif payload.get("type") == "state":
                     self.pushes.append(payload["data"])
@@ -461,7 +469,9 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         rec = self.page.locator('[data-output="录制"]')
         await rec.click()
         await self.wait_state(lambda s: s["avatar"]["recording"] is True, "recording")
-        await self.wait_push(lambda p: p["avatar"]["recording"] is True, "record_start")
+        # PR#74 起 recording 由舞台 ACK 写回服务端快照，不再额外 fan-out 一条 state 推送；
+        # 客户端侧以按钮 aria-pressed 跟随为准。
+        await self.wait_attr('[data-output="录制"]', "aria-pressed", "true")
         self.assertEqual(self.errors, [])
 
     async def test_event_log_reads_real_audit(self):
@@ -705,6 +715,7 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.wait_enabled("#take")
         await self.page.keyboard.press("Alt+t")
         await self.wait_state(lambda s: s["program"]["data"].get("name") == "快捷键嘉宾", "take shortcut")
+        await self.wait_enabled("#back")
         await self.page.keyboard.press("Alt+b")
         await self.wait_state(lambda s: s["program"]["data"].get("name") != "快捷键嘉宾", "back shortcut")
         self.assertEqual(self.errors, [])
