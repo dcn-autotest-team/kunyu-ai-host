@@ -128,7 +128,9 @@ def run(dry_run: bool, force: bool) -> int:
         return 0
     dirty = git("status", "--porcelain", "--untracked-files=no").stdout.strip()
     if dirty and not dry_run:
-        print(f"skip: working tree has local changes ({len(dirty.splitlines())} paths)", flush=True)
+        paths = len(dirty.splitlines())
+        print(f"skip: working tree has local changes ({paths} paths)", flush=True)
+        save_state(result="dirty", head=head(), paths=paths)
         return 0
 
     fetch = git("fetch", "--no-tags", "--prune", "--no-write-fetch-head", REMOTE, BRANCH)
