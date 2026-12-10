@@ -7,6 +7,36 @@
 
     const TOKEN_KEY = 'kunyu_control_token_v1';
     const LEASE_KEY = 'kunyu_console_tab_control_v2';
+    // Non-secret local hint. Authority comes from an HttpOnly proof plus server validation.
+    const RETURN_KEY = 'kunyu_director_return_hint_v1:' + location.pathname;
+    let lockOwner = '', unlock = null, nextReturnAt = 0;
+    function readHint() {
+        try { return JSON.parse(localStorage.getItem(RETURN_KEY)) || null; } catch { return null; }
+    }
+    function dropLock() { if (unlock) unlock(); unlock = null; lockOwner = ''; }
+    async function ownTab(who) {
+        if (!who || !navigator.locks) return false;
+        if (lockOwner === who && unlock) return true;
+        dropLock();
+        return new Promise(resolve => {
+            navigator.locks.request(RETURN_KEY+':'+who, {ifAvailable:true}, lock => {
+                if (!lock) { resolve(false); return; }
+                return new Promise(release => { lockOwner=who; unlock=release; resolve(true); });
+            }).catch(() => resolve(false));
+        });
+    }
+    function forgetHint(hint) {
+        if (!hint) return;
+        try { const current = readHint();
+            if (current?.run === hint.run && current?.id === hint.id && current?.actor === hint.actor)
+                localStorage.removeItem(RETURN_KEY);
+        } catch { /* unavailable */ }
+        if (lockOwner === hint.actor) dropLock();
+    }
+    function rememberHint(lease) {
+        try { localStorage.setItem(RETURN_KEY, JSON.stringify({actor:lease.actor, id:lease.id, run:lease.control_run})); }
+        catch { /* usual same-tab behavior remains */ }
+    }
     const ACTOR_KEY = 'kunyu_show_actor_v1';
     // 与 console.js 一致：租约要覆盖浏览器对后台页定时器的节流。
     const LEASE_TTL_SEC = 300;
@@ -66,6 +96,7 @@
                 err.code = payload?.code;
                 throw err;
             }
+            if (response.headers?.get?.('X-Kunyu-Return-Enabled') === '1') payload.directorReturnEnabled = true;
             return payload;
         } finally {
             clearTimeout(timer);
@@ -142,7 +173,9 @@
                 // A slow poll cannot undo a confirmed acquire, end or handback.
                 if (expected !== controlVersion) return state;
                 lastError = '';
-                setState(payload.data);
+                const next = await returningState(payload.data, expected);
+                if (expected !== controlVersion) return state;
+                setState(next);
                 publish();
                 return state;
             } catch (err) {
@@ -154,6 +187,35 @@
         return stateRequest;
     }
 
+    async function returningState(snapshot, expected) {
+        const raw = snapshot?.lease, hint = readHint();
+        if (!hint || !raw || hint.run !== raw.control_run || hint.id !== raw.id || hint.actor !== raw.actor) {
+            if (hint) forgetHint(hint);
+            return snapshot;
+        }
+        // The same profile must not silently produce two writable consoles.
+        if (!await ownTab(hint.actor)) {
+            if (savedLease || leaseId) { savedLease=null; rememberLease(''); }
+            return snapshot;
+        }
+        if (expected !== controlVersion || ((leaseId === raw.id || savedLease?.id === raw.id)
+                && actor === raw.actor && Number(raw.expires_at) > Date.now())) return snapshot;
+        if (Date.now() < nextReturnAt) return snapshot;
+        nextReturnAt = Date.now() + 8000;
+        try {
+            const reply = await api('./api/show/director-return', {method:'POST', headers:{'X-Kunyu-Director-Return':'1'}});
+            const result=reply.data, lease=result?.state?.lease;
+            if (expected !== controlVersion || !lease || result.actor !== hint.actor || lease.control_run !== hint.run ||
+                lease.id !== result.lease_id) return snapshot;
+            actor=result.actor; writeStore((k,v)=>sessionStorage.setItem(k,v),ACTOR_KEY,actor);
+            rememberLease(lease.id,lease.control_run); rememberHint(lease);
+            nextReturnAt=0;
+            return result.state;
+        } catch (e) {
+            if (e.status === 403 || e.status === 401 || e.status === 404) forgetHint(hint);
+            return snapshot;
+        }
+    }
     function leaseFrom(saved) {
         if (!saved) return;
         try {
@@ -175,6 +237,7 @@
             leaseId && run ? JSON.stringify({id:leaseId, actor, run}) : '');
     }
     function forgetControl(notify = true) {
+        if (notify) forgetHint(readHint());
         controlVersion++; rememberLease('');
         if (notify) publish();
     }
@@ -229,8 +292,9 @@
         pending = true;
         publish();
         try {
+            const bind = ['lease_acquire','lease_takeover'].includes(action) && await ownTab(actor);
             const payload = await api('/api/show/command', {
-                method: 'POST', headers: {'Content-Type': 'application/json'}, timeout: 12000,
+                method: 'POST', headers: {'Content-Type': 'application/json', ...(bind ? {'X-Kunyu-Director-Return':'1'} : {})}, timeout: 12000,
                 body: JSON.stringify({
                     command_id: newCommandId(),
                     actor,
@@ -245,8 +309,10 @@
             if (action === 'lease_acquire' || action === 'lease_takeover') {
                 if (expected !== controlVersion) throw new Error('播控状态已变化，请重新确认');
                 if (data.lease_id) { controlVersion++; rememberLease(data.lease_id, data.state?.lease?.control_run); }
+                if (payload.directorReturnEnabled && data.state?.lease) rememberHint(data.state.lease);
+                else if (bind) dropLock();
             } else if (action === 'lease_release') {
-                forgetControl(false);
+                forgetHint(readHint()); forgetControl(false);
             }
             if (data.state) setState(data.state);
             else refresh().catch(() => {});
@@ -288,6 +354,15 @@
         return payload.data;
     }
 
+    async function getMeetingSession() {
+        return (await api('./api/show/meeting-session')).data;
+    }
+    async function saveMeetingPlan(meeting_key,expected_version,rundown_id,plan) {
+        if (!status().writable) throw new Error('请先接管播控');
+        return (await api('./api/show/meeting-session',{method:'PUT',
+            headers:{'Content-Type':'application/json','X-Show-Actor':actor},
+            body:JSON.stringify({meeting_key,expected_version,actor,lease_id:leaseId,rundown_id,plan})})).data;
+    }
     // 资料检索走私用查询，不需要租约；结果只进待播。
     async function materials(question, pack) {
         const query = pack ? '?pack=' + encodeURIComponent(pack) : '';
@@ -363,6 +438,8 @@
             command('lease_renew', {ttl_sec: LEASE_TTL_SEC}).catch(() => {});
         }, RENEW_MS);
         document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh().catch(() => {}); });
+        window.addEventListener('pagehide', dropLock);
+        window.addEventListener('pageshow', () => refresh().catch(() => {}));
         window.addEventListener('online', () => refresh().catch(() => {}));
         // Navigation sends no release, acquisition or media command. A closed
         // controller still expires under the existing server TTL.
@@ -388,6 +465,7 @@
         requested,
         blocked: requested && !allowed,
         enabled: requested && allowed,
+        getMeetingSession, saveMeetingPlan,
         start, stop, refresh, acquire, takeover, release, forgetControl, command, turnProgramPage, plannedProgramPage, post, materials, uploadAudio, stageAudio, status,
         get state() {
             return state;
