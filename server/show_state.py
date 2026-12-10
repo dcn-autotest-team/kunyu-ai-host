@@ -278,6 +278,7 @@ class ShowState:
     def _init_defaults(self) -> None:
         now = int(self._clock())
         self._revision = 0
+        self._avatar_intent_revision = 0
         self._updated_at = now
         self._mode = "live"
         self._program: Dict[str, Any] = {
@@ -548,6 +549,11 @@ class ShowState:
         if int(lease.get("expires_at") or 0) <= now:
             return None
         return copy.deepcopy(lease)
+
+    @property
+    def avatar_intent_revision(self) -> int:
+        """Revision of the last explicit media command, never a heartbeat or scene cut."""
+        return self._avatar_intent_revision
 
     def stage_session_id(self) -> Optional[str]:
         return _clean_sessionid(self._avatar.get("sessionid"))
@@ -1417,17 +1423,17 @@ class ShowState:
 
         elif action == "avatar_start":
             self._avatar["desired"] = "connected"
-            self._bump(now)
+            self._avatar_intent_revision = self._bump(now)
             mutated = True
 
         elif action == "avatar_stop":
             self._avatar["desired"] = "disconnected"
-            self._bump(now)
+            self._avatar_intent_revision = self._bump(now)
             mutated = True
 
         elif action == "avatar_reconnect":
             self._avatar["desired"] = "connected"
-            self._bump(now)
+            self._avatar_intent_revision = self._bump(now)
             mutated = True
 
         elif action in ("record_start", "record_stop"):
@@ -1484,6 +1490,11 @@ class ShowState:
                         # Never send its opposite or wait for its ACK.
                         ack = {"stage_online": True, "delivered": False, "acked": False,
                                "effect_ms": None, "error": "音频指令已被更新的状态取代"}
+                    elif (action in ("avatar_start", "avatar_reconnect", "avatar_stop")
+                          and self._avatar_intent_revision != snapshot["revision"]):
+                        # An old close must never reach a stage that has since restarted.
+                        ack = {"stage_online": True, "delivered": False, "acked": False,
+                               "effect_ms": None, "error": "数字人连接指令已被更新的状态取代"}
                     else:
                         ack = await self._deliver_command(deliver, action,
                                                           _clean(args) or {},

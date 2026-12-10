@@ -22,6 +22,7 @@ from server import programme_state
 from utils.logger import logger
 
 # 试听只服务串词彩排；限制长度，避免被当成通用 TTS 网关长时间占用 GPU。
+PROGRAMME_WRITE_LOCK = asyncio.Lock()  # serialize paired host changes with legacy settings writes
 TTS_PREVIEW_MAX_CHARS = 1200
 _TTS_PREVIEW_TIMEOUT = 90
 
@@ -129,7 +130,8 @@ async def set_programme(request: web.Request) -> web.Response:
             }, 400)
     actor = str(body.get("actor") or "").strip()[:programme_state.MAX_ACTOR_LEN]
     try:
-        data = await asyncio.to_thread(programme_state.save, voice, actor)
+        async with PROGRAMME_WRITE_LOCK:
+            data = await asyncio.to_thread(programme_state.save, voice, actor)
     except Exception as exc:  # noqa: BLE001 - 磁盘满/只读目录
         logger.warning("[PROGRAMME] save failed: %s", exc)
         return _json({"code": "error", "message": "节目设置写入失败"}, 500)
