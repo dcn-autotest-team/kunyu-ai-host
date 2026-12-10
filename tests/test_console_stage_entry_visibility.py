@@ -35,7 +35,7 @@ assert.deepEqual(flags(owner, {...stage, viewport: {...stage.viewport, width: 0}
 assert.deepEqual(flags(owner, {...stage, viewport: {...stage.viewport, height: 0}}),
   [true, false, false]);
 assert.deepEqual(flags(owner, {...stage, viewport: {...stage.viewport, visible: false}},
-  {desired: 'disconnected', conn: 'disconnected'}), [true, false, false]);
+  {desired: 'disconnected', conn: 'disconnected'}), [true, true, false]);
 assert.deepEqual(flags(owner, {...stage, page: 'host.html'}), [true, false, false]);
 assert.deepEqual(flags({...owner, writable: false}, stage), [false, false, false]);
 assert.deepEqual(flags(owner, stage, {...ongoing, video: {presented: true}}),

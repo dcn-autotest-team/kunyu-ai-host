@@ -1765,9 +1765,9 @@ function directorStageEntry(st,s){
    const stage=s.stage||{},avatar=s.avatar||{};
    const vp=stage.viewport;
    const visible=vp?.visible!==false&&Number(vp?.width)!==0&&Number(vp?.height)!==0;
-   // 可呈现才算“舞台已在台”：在线但后台/零尺寸时要走 open（把投屏页拉回前台），
-   // 而不是让操作员去“连接数字人”（PR#67 合并时这里丢了 &&visible）。
-   const primary=stage.online&&!stage.stale&&['index','index.html'].includes(stage.page)&&visible;
+   // 几何不否决“显式 prepare”（PR#63），但不可呈现时要能“打开/聚焦舞台页”（PR#67）：
+   // 因此 primary 不看 visible，open 条件里单独加 !visible。
+   const primary=stage.online&&!stage.stale&&['index','index.html'].includes(stage.page);
    const active=avatar.desired==='connected'||['connected','connecting','new','checking'].includes(avatar.conn);
    // 首次连接、重连、把舞台页拉回前台是三件事：
    // - prepare 只在从未连接时出现；
@@ -1777,7 +1777,7 @@ function directorStageEntry(st,s){
    const reconnect=!!(st.connected&&st.writable&&!rundownProblem&&!endingMeeting&&!rehearsalSafe()
      &&stage.online&&!stage.stale&&['index','index.html'].includes(stage.page)&&visible
      &&avatar.desired==='connected'&&avatar.video?.presented!==true);
-   return {open:!!(st.connected&&st.writable&&!st.lastError&&(!stage.online||!primary)),
+   return {open:!!(st.connected&&st.writable&&!st.lastError&&(!stage.online||!primary||!visible)),
      prepare:!!(st.connected&&st.writable&&!st.lastError&&!rundownProblem&&!endingMeeting&&primary
        &&avatar.desired==='disconnected'&&!active&&!rehearsalSafe()),
      reconnect};

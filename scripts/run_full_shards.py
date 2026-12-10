@@ -99,7 +99,15 @@ def main(argv: list[str] | None = None) -> int:
         text = (OUT / f"{i}.log").read_text(encoding="utf-8", errors="replace")
         ran = re.findall(r"^Ran (\d+) tests? in ([\d.]+)s", text, re.M)
         summary = f"{ran[-1][0]} tests / {ran[-1][1]}s" if ran else "无汇总行"
-        bad = len(re.findall(r"^(?:FAIL|ERROR): ", text, re.M))
+        # 只信 unittest 自己的汇总行：门禁/工具自身的 “FAIL: …” 输出不算失败，
+        # 否则会出现 “rc=0 失败=5” 这种假计数。
+        summary_line = re.search(r"^FAILED \((failures=\d+.*?)\)$", text, re.M)
+        if summary_line:
+            bad = sum(int(n) for n in re.findall(r"=\s*(\d+)", summary_line.group(1)))
+        elif re.search(r"^OK", text, re.M):
+            bad = 0
+        else:
+            bad = len(re.findall(r"^(?:FAIL|ERROR): ", text, re.M))
         print(f"shard {i}: rc={rc} {summary} 失败={bad}")
         if rc != 0:
             failed.append(i)
