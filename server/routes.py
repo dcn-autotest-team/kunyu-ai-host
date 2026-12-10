@@ -9,6 +9,7 @@ import threading
 from aiohttp import web
 
 from utils.logger import logger
+from utils.recording import RecordingError
 
 
 # ─── 路由工具函数 ──────────────────────────────────────────────────────────
@@ -24,11 +25,12 @@ def json_ok(data=None):
     )
 
 
-def json_error(msg: str, code: int = -1):
+def json_error(msg: str, code: int = -1, status: int = 200):
     """返回错误 JSON 响应"""
     return web.Response(
+        status=status,
         content_type="application/json",
-        text=json.dumps({"code": code, "msg": str(msg)}),
+        text=json.dumps({"code": code, "msg": str(msg)}, ensure_ascii=False),
     )
 
 
@@ -164,6 +166,19 @@ async def set_audiotype(request):
         return json_error(str(e))
 
 
+async def _apply_recording(action):
+    """执行录制动作；RecordingError 转成 409 + 一句人话，而不是一条异常堆栈。
+
+    失败信息会原样回显到页面（index.html / show-agent 都读 msg），所以保持简短可读。
+    """
+    try:
+        await asyncio.to_thread(action)
+    except RecordingError as exc:
+        logger.warning("record rejected: %s", exc)
+        return json_error(str(exc), status=409)
+    return json_ok()
+
+
 async def record(request):
     """录制控制"""
     try:
@@ -172,13 +187,12 @@ async def record(request):
         avatar_session = get_session(request, sessionid)
         if avatar_session is None:
             return json_error("session not found")
-        if params['type'] == 'start_record':
-            await asyncio.to_thread(avatar_session.start_recording)
-        elif params['type'] == 'end_record':
-            await asyncio.to_thread(avatar_session.stop_recording)
-        else:
-            return json_error("invalid recording operation")
-        return json_ok()
+        op = params.get('type')
+        if op == 'start_record':
+            return await _apply_recording(avatar_session.start_recording)
+        if op == 'end_record':
+            return await _apply_recording(avatar_session.stop_recording)
+        return json_error("invalid recording operation")
     except Exception as e:
         logger.exception('record exception:')
         return json_error(str(e))
