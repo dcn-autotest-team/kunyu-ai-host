@@ -2770,7 +2770,10 @@ function collectAgenda() {
         showError('第 ' + blank.join('、') + ' 项还没有填写议程标题');
         return null;
     }
-    return rows.map(({ title, minutes }) => ({ title, minutes }));
+    return rows.map(({ title, minutes, row }) => {
+        const id = agendaItems[row - 1].id;
+        return id ? { id, title, minutes } : { title, minutes };
+    });
 }
 
 function renderAgendaEditor() {
@@ -2979,7 +2982,7 @@ function showAgendaEditButtons(on) {
 
 function startAgendaAdjust() {
     if (!lastBrain || !Array.isArray(lastBrain.agenda) || !lastBrain.agenda.length) return;
-    agendaItems = lastBrain.agenda.map(a => ({ title: a.title, minutes: a.minutes }));
+    agendaItems = lastBrain.agenda.map(a => ({ id: a.id, title: a.title, minutes: a.minutes }));
     agendaEditLive = true;
     renderAgendaEditor();
     showAgendaEditButtons(true);
