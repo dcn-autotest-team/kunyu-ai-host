@@ -555,26 +555,98 @@ class StageSidebarBrowserTest(unittest.TestCase):
             "window.__firstTable === document.querySelector('#stageSidebar .ss-table')"))
         self.assertEqual(self._errors, [])
 
-    def test_light_theme_keeps_table_legible(self):
-        page = self._open_page("?theme=light")
-        self.assertEqual(page.evaluate("document.documentElement.dataset.theme"), "light")
+    def _assert_theme_contrast(self, theme):
+        """浮层（默认，盖在视频上）在该主题下的可读性与层次。
+
+        规则（2026-12-10 用户确认）：盖住画面时用半透明 + 阴影拉开层次；
+        不盖画面（两栏/整屏）必须与页面面色一致，见 _assert_docked_uses_page_surface。
+        对比度用 WCAG 算，不锁具体色号。
+        """
+        page = self._open_page(f"?theme={theme}")
+        self.assertEqual(page.evaluate("document.documentElement.dataset.theme"), theme)
         self._set_status(STATUS_RICH_TABLE)
         page.wait_for_function("!document.getElementById('stageSidebar').hidden")
-        colors = page.evaluate("""() => {
-            const td = document.querySelector('#stageSidebar .ss-table td');
-            const th = document.querySelector('#stageSidebar .ss-table th');
+        measured = page.evaluate("""() => {
+            const rgb = (s) => s.match(/[0-9.]+/g).slice(0, 3).map(Number);
+            const alpha = (s) => { const m = s.match(/[0-9.]+/g).map(Number);
+                return m.length > 3 ? m[3] : 1; };
+            const lum = (c) => {
+                const f = (v) => { v /= 255; return v <= .03928 ? v / 12.92
+                    : Math.pow((v + .045) / 1.055, 2.4); };
+                return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2]);
+            };
+            const ratio = (a, b) => {
+                const la = lum(a), lb = lum(b);
+                return (Math.max(la, lb) + .05) / (Math.min(la, lb) + .05);
+            };
+            const panel = getComputedStyle(document.querySelector('#stageSidebar'));
+            const td = getComputedStyle(document.querySelector('#stageSidebar .ss-table td'));
+            const th = getComputedStyle(document.querySelector('#stageSidebar .ss-table th'));
             return {
-                td: getComputedStyle(td).color,
-                th: getComputedStyle(th).color,
-                thBg: getComputedStyle(th).backgroundColor,
-                h: getComputedStyle(document.querySelector('#stageSidebar .ss-h2')).color,
+                panelAlpha: alpha(panel.backgroundColor),
+                panelLum: lum(rgb(panel.backgroundColor)),
+                tdLum: lum(rgb(td.color)),
+                bodyRatio: ratio(rgb(td.color), rgb(panel.backgroundColor)),
+                thRatio: ratio(rgb(th.color), rgb(th.backgroundColor)),
             };
         }""")
-        self.assertEqual(colors["td"], "rgb(232, 233, 236)")
-        self.assertEqual(colors["h"], "rgb(255, 255, 255)")
-        self.assertEqual(colors["th"], "rgb(217, 219, 226)")
-        self.assertNotEqual(colors["thBg"], "rgb(255, 255, 255)")
+        self.assertGreaterEqual(measured["bodyRatio"], 7.0, f"{theme}: 正文对底色对比度不足")
+        self.assertGreaterEqual(measured["thRatio"], 4.5, f"{theme}: 表头对比度不足")
+        # 浮层必须半透明（能看出下面还有画面），但不能薄到看不清字。
+        self.assertLess(measured["panelAlpha"], 1.0, f"{theme}: 浮层应当半透明")
+        self.assertGreaterEqual(measured["panelAlpha"], .85, f"{theme}: 浮层过透，正文会糊")
+        if theme == "light":
+            self.assertGreater(measured["panelLum"], .8, "浅色主题下浮层应是浅底")
+            self.assertLess(measured["tdLum"], .2, "浅色主题下正文应是深字")
+        else:
+            self.assertLess(measured["panelLum"], .1, "深色主题下浮层应是深底")
+            self.assertGreater(measured["tdLum"], .7, "深色主题下正文应是浅字")
         self.assertEqual(self._errors, [])
+
+    def _assert_docked_uses_page_surface(self, theme):
+        """两栏（is-docked）不遮挡画面：必须直接用页面卡片面色，而不是自造色。"""
+        page = self._open_page(f"?theme={theme}")
+        self._set_status(STATUS_RICH_TABLE)
+        page.wait_for_function("!document.getElementById('stageSidebar').hidden")
+        page.evaluate("document.getElementById('stageSidebar').classList.add('is-docked')")
+        measured = page.evaluate("""() => {
+            const rgb = (s) => {
+                if (s.startsWith('#')) {
+                    let h = s.slice(1);
+                    if (h.length === 3) h = h.split('').map((c) => c + c).join('');
+                    return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+                }
+                return s.match(/[0-9.]+/g).slice(0, 3).map(Number);
+            };
+            const alpha = (s) => { const m = s.match(/[0-9.]+/g).map(Number);
+                return m.length > 3 ? m[3] : 1; };
+            const el = document.querySelector('#stageSidebar');
+            const panel = getComputedStyle(el);
+            const root = getComputedStyle(document.documentElement);
+            const token = root.getPropertyValue('--kt-surface-solid').trim();
+            return {
+                panel: rgb(panel.backgroundColor).join(','),
+                alpha: alpha(panel.backgroundColor),
+                pageCard: rgb(token).join(','),
+                surfaceVar: panel.getPropertyValue('--ss-panel').trim(),
+            };
+        }""")
+        self.assertEqual(measured["alpha"], 1, f"{theme}: 两栏不该半透明（它不盖画面）")
+        self.assertEqual(measured["panel"], measured["pageCard"],
+                         f"{theme}: 两栏应与页面卡片同色 {measured}")
+        self.assertEqual(self._errors, [])
+
+    def test_light_theme_sidebar_is_light_with_dark_text(self):
+        self._assert_theme_contrast("light")
+
+    def test_dark_theme_sidebar_is_dark_with_light_text(self):
+        self._assert_theme_contrast("dark")
+
+    def test_light_theme_docked_sidebar_matches_page_card(self):
+        self._assert_docked_uses_page_surface("light")
+
+    def test_dark_theme_docked_sidebar_matches_page_card(self):
+        self._assert_docked_uses_page_surface("dark")
 
     def test_channel_material_hides_when_meeting_closes(self):
         page = self._open_page()

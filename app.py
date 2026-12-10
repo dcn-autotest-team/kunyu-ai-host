@@ -367,6 +367,7 @@ def main():
 
     appasync.on_shutdown.append(on_shutdown)
     appasync.router.add_post("/offer", offer)
+    appasync.router.add_post("/api/rtc/stage-resume", rtc_manager.handle_stage_resume)
     appasync.router.add_post("/api/rtc/viewer-leave", rtc_manager.handle_viewer_leave)
     appasync.router.add_get("/record/{sessionid}", download_record)
 

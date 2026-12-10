@@ -65,6 +65,10 @@ class InvalidOfferError(ValueError):
     pass
 
 
+class ProgrammeChangedError(RuntimeError):
+    pass
+
+
 class SessionBusyError(RuntimeError):
     """已有会议会话占用数字人渲染，拒绝新连接（单卡只允许一个渲染会话）。"""
 
@@ -440,7 +444,7 @@ class RTCManager:
             self._sync_brain_session(sid)
             return sid, True
 
-    async def _negotiate(self, params, offer, sessionid=None, browser=False):
+    async def _negotiate(self, params, offer, sessionid=None, browser=False, resume_only=False):
         created = False
         viewer_id = None
         role = None
@@ -455,9 +459,18 @@ class RTCManager:
             role = str(params.pop("role", "") or "").strip().lower()
             if role not in ("stage", "host", "viewer"):
                 role = None
-            sessionid, created = await self._browser_session(
-                params, resume=resume, viewer_id=viewer_id
-            )
+            if resume_only:
+                # Automatic recovery must not create, revoice, rebind or evict a programme.
+                async with self._program_lock:
+                    if (not resume or resume != self._current_program_sid()
+                            or resume in self._closing_sessions or session_manager.get_session(resume) is None):
+                        raise ProgrammeChangedError("节目已结束或切换，已停止续接")
+                    sessionid = resume
+                    self._cancel_release(sessionid)
+            else:
+                sessionid, created = await self._browser_session(
+                    params, resume=resume, viewer_id=viewer_id
+                )
         else:
             await self._enforce_single_active_session(sessionid)
             try:
@@ -524,7 +537,11 @@ class RTCManager:
     async def close_stage_stream(self, sid, peer):
         await self._detach_peer(sid, peer)
 
-    async def handle_offer(self, request):
+    async def handle_stage_resume(self, request):
+        # Separate URL: an older deployment must return 404, never interpret this as a creating /offer.
+        return await self.handle_offer(request, resume_only=True)
+
+    async def handle_offer(self, request, resume_only=False):
         """处理 WebRTC offer 信令"""
         try:
             params = await request.json()
@@ -533,11 +550,16 @@ class RTCManager:
         if (not isinstance(params, dict) or params.get("type") != "offer"
                 or not isinstance(params.get("sdp"), str) or not params["sdp"].strip()):
             return web.json_response({"code": -1, "msg": "invalid offer"}, status=400)
+        if resume_only and (params.get("role") != "stage" or not isinstance(params.get("resume"), str)
+                            or not params["resume"].strip() or params.get("new_session") or params.get("refaudio")):
+            return web.json_response({"code": -1, "msg": "invalid stage resume"}, status=400)
         offer = RTCSessionDescription(sdp=params["sdp"], type="offer")
 
         t_start = time.monotonic()
         try:
-            pc, sessionid = await self._negotiate(params, offer, browser=True)
+            pc, sessionid = await self._negotiate(params, offer, browser=True, resume_only=resume_only)
+        except ProgrammeChangedError as e:
+            return web.json_response({"code": -1, "msg": str(e)}, status=409)
         except SessionBusyError as e:
             logger.warning("Rejecting offer: %s", e)
             return web.json_response({"code": -1, "msg": str(e)})
