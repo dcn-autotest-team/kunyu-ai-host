@@ -59,6 +59,8 @@ STAGE_PRESENCE_WATCH_SEC = 5.0
 # 只有“宽限期内、心跳仍新鲜”时看护器才能以“不可呈现”收回舞台位，超过
 # 12s 就该走 attach 的 stale 接管路径，而不是在这里重复处理。
 STAGE_UNPRESENTABLE_GRACE_SEC = 10.0
+# Below viewer promotion; no extension by polling or repeated hellos.
+MEDIA_CONTROL_GRACE_SEC = 4.0
 
 SHOW_STATE = web.AppKey("show_state", ShowState)
 SHOW_MATERIALS = web.AppKey("show_materials", MaterialReader)
@@ -116,6 +118,7 @@ class StageBridge:
         self.media_key = ""
         self.stage_audio = StageAudio(self)
         self.media_viewer = None
+        self._media_hold = None
         # 舞台页身份（浏览器标签页 sessionStorage 里的 owner_id）：同一个
         # 标签页刷新可接管自己，其他标签页在现役页面关闭前只能待命，避免
         # 随手打开一个 index.html 就把会场大屏踢成“离线”。
@@ -154,6 +157,54 @@ class StageBridge:
         self._reject_log[key] = now
         logger.info("[SHOW] " + fmt, *args)
 
+    def _media_output(self):
+        state = self.state.snapshot()
+        return (self.state.avatar_intent_revision, state["program"]["scene"], state["program"]["data"], state["program"]["since"],
+                state["graphic"]["program"], state["audio"]["muted"])
+
+    def _hold_current_media(self, ws, owner, key):
+        peer = self.media_viewer
+        sid = self.state.presented_stage_sid()
+        if (self._media_hold or not owner or not key or not sid or
+                getattr(peer, "control_ws", None) is not ws or not peer.recent_video_for(sid)):
+            return False
+        hold = dict(peer=peer, owner=owner, key=key, sid=sid, output=self._media_output())
+        loop = asyncio.get_running_loop()
+        hold["until"] = loop.time() + MEDIA_CONTROL_GRACE_SEC
+        self._media_hold = hold
+        hold["timer"] = loop.call_at(hold["until"],
+            lambda: loop.create_task(self._release_media_hold(hold)))
+        return True
+
+    async def _release_media_hold(self, hold, *, intentional=False):
+        if hold is None or self._media_hold is not hold:
+            return
+        self._media_hold = None
+        hold["timer"].cancel()
+        peer = hold["peer"]
+        if self.media_viewer is peer:
+            if intentional:
+                peer.control_gap_stopped = True
+            await peer.close()
+
+    async def _return_media(self, ws, proof):
+        hold = self._media_hold
+        if hold is None or self.stage_ws is not ws:
+            return
+        # A new grant is not evidence that the old authenticated media receiver
+        # lives in this document. The previous private key is RAM-only; it is
+        # neither a lease nor authority to open a new stream.
+        if (self.media_viewer is hold["peer"] and self.stage_owner == hold["owner"]
+                and isinstance(proof, str) and proof.isascii() and len(proof) == len(hold["key"])
+                and hmac.compare_digest(proof, hold["key"]) and hold["output"] == self._media_output()
+                and asyncio.get_running_loop().time() < hold["until"]
+                and hold["peer"].recent_video_for(hold["sid"])):
+            hold["timer"].cancel()
+            self._media_hold = None
+            hold["peer"].control_ws = ws
+            return
+        await self._release_media_hold(hold)
+
     async def attach(self, ws: web.WebSocketResponse, page: Optional[str] = None,
                      owner: Optional[str] = None, visible: Optional[bool] = None) -> bool:
         """注册舞台页；返回是否成为主舞台。
@@ -161,18 +212,38 @@ class StageBridge:
         规则（同一时间只有一个可执行舞台）：
         - 没有现役页面：接受；
         - 同一 owner（标签页刷新）：接管自己，旧连接 4009；
-        - 现役页面心跳已停（冻结/掉线的僵尸页）：允许接管，旧连接 4009；
-        - 现役页视口宽度为 0（无头/零尺寸页面，上不了任何屏幕）：允许接管，旧连接 4009；
-        - 现役页在后台/最小化，新页明确可见：允许接管，旧连接 4009
+        - 当前节目已出画且心跳或同节目 HTTPS 视频仍在更新：其它页面只能待命；
+        - 现役页心跳已停且无当前节目输出证据：允许接管，旧连接 4009；
+        - 尚未出画或已经停播的零尺寸舞台页：允许接管，旧连接 4009；
+        - 尚未出画或已停播的舞台页在后台，新页明确可见：允许接管，旧连接 4009
           （后台页不在任何屏幕上，不能永久占住唯一舞台位）；
         - 不同 owner：现役页面还在正常心跳就拒绝新页面（4008 待命），绝不踢会场大屏；
         - 没有 owner 的旧客户端：保持原来的“后到先得”行为。
         """
         owner = (owner or "").strip()[:64] or None
         old = self.stage_ws
+        hold = self._media_hold
+        if (hold and owner != hold["owner"] and self.media_viewer is hold["peer"]
+                and asyncio.get_running_loop().time() < hold["until"]
+                and hold["output"] == self._media_output()
+                and hold["peer"].recent_video_for(hold["sid"])):
+            # An accidental second tab is not an authorized programme change.
+            # Expiry precedes normal viewer promotion; stop/end revoke at once.
+            return False
         if old is not None and not old.closed and old is not ws:
             old_owner = self.stage_owner
-            if self.state.stage_heartbeat_stale():
+            stale = self.state.stage_heartbeat_stale()
+            # A viewport describes layout, not ownership or playback. Silence
+            # of JS heartbeats alone is likewise inconclusive while the same
+            # proven programme is still delivering fresh HTTPS video bytes.
+            if not owner or owner != old_owner:
+                sid = self.state.presented_stage_sid()
+                peer = self.media_viewer
+                if sid and (not stale or (peer is not None and peer.recent_video_for(sid))):
+                    self._log_reject("stage rejected owner=%s page=%s (current programme active)",
+                                     owner, page)
+                    return False
+            if stale:
                 # 现役页只剩一条 WS、心跳早停了：再留着它，其他页面永远只能
                 # 待命（2026-12-10 大屏机器掉线，WS 半开不关）。接管它。
                 logger.info("[SHOW] stage takeover from stale incumbent owner=%s page=%s "
@@ -213,7 +284,10 @@ class StageBridge:
                 await old.close(code=4009, message=b"stage taken over")
             except Exception:  # noqa: BLE001
                 logger.debug("[SHOW] close old stage ws failed", exc_info=True)
-        if self.media_viewer is not None:
+        hold = self._media_hold
+        if hold and (hold["owner"] != owner or self.media_viewer is not hold["peer"]):
+            await self._release_media_hold(hold, intentional=True)
+        if self._media_hold is None and self.media_viewer is not None:
             await self.media_viewer.close()
         self.media_key = secrets.token_urlsafe(32)
         self.stage_ws = ws
@@ -230,13 +304,19 @@ class StageBridge:
         if self.stage_ws is ws:
             self._unpresentable_since = None
             self.stage_audio.rotate()
+            held = self._hold_current_media(ws, self.stage_owner, self.media_key)
             self.media_key = ""
-            if self.media_viewer is not None:
-                await self.media_viewer.close()
+            old_peer = self.media_viewer
+            old_hold = self._media_hold
             self.stage_ws = None
             self.stage_owner = None
             self.state.set_stage_online(False)
             self._fail_pending("舞台页已断开")
+            if not held and old_peer is not None:
+                if old_hold is not None:
+                    await self._release_media_hold(old_hold)
+                else:
+                    await old_peer.close()
             logger.info("[SHOW] stage websocket detached page=%s",
                         self.state.snapshot().get("stage", {}).get("page"))
             # 给刷新/重连留几秒；仍没有舞台页就让观众屏之一上位（只读广播不断）。
@@ -402,6 +482,11 @@ class StageBridge:
 
     async def push_state(self, state: Optional[Dict[str, Any]] = None) -> bool:
         payload = state if state is not None else self.state.snapshot()
+        hold = self._media_hold
+        if hold and hold["output"] != self._media_output():
+            # No acknowledged control path to apply STOP, mute, panic or a new
+            # live selection. Fail closed instead of playing the old decision.
+            await self._release_media_hold(hold, intentional=True)
         delivered = False
         ws = self.stage_ws
         if self.online() and ws is not None:
@@ -587,6 +672,9 @@ class MeetingEndWatcher:
 
 
 async def _clear_meeting_show(state: ShowState, bridge: StageBridge) -> bool:
+    hold = getattr(bridge, "_media_hold", None)
+    if hold is not None:
+        await bridge._release_media_hold(hold, intentional=True)
     if not state.reset_after_meeting():
         return False
     logger.info("[SHOW] meeting ended: cleared stage material / name card")
@@ -917,6 +1005,7 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
             kind = str(payload.get("type") or "").strip()
             data = payload.get("data")
             if kind == "hello":
+                await bridge._return_media(ws, data.pop("return_media", None) if isinstance(data, dict) else None)
                 state.update_stage_hello(data if isinstance(data, dict) else {},
                                          page=page)
                 # hello/status 都带 viewport：现役页一上报就校准“不可呈现”
@@ -1033,6 +1122,7 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
         app[SHOW_MEETING_WATCH] = asyncio.create_task(_meeting_watch_loop(app))
 
     async def _stop_meeting_watch(app: web.Application) -> None:
+        await bridge._release_media_hold(bridge._media_hold, intentional=True)
         task = app.get(SHOW_MEETING_WATCH)
         if task is None:
             return

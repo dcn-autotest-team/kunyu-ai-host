@@ -827,6 +827,11 @@ class RTCManager:
         except Exception:
             logger.exception("detach pc for session %s failed:", sessionid)
         await self._discard_datachannel(pc, avatar)
+        # Another final detach may already have retired this group while we
+        # were closing. A reconnect creates a new group for the same SID;
+        # never pop it, schedule its GC, or close its programme from this task.
+        if self.pcs_by_session.get(sessionid) is not pcs:
+            return
         if pcs:
             self._notify_viewer_state(sessionid)
             return

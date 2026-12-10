@@ -1796,6 +1796,7 @@ function failOpening(message) {
     if (wait) { wait.textContent = ''; wait.classList.remove('is-on'); }
     const retry = document.getElementById('videoStatusRetry');
     if (retry) retry.style.display = '';
+    if (typeof syncBigscreenVideo === 'function') syncBigscreenVideo();
     // 复位回待机：显示封面轮播与「开始连接」，不额外写说明文字
     if (typeof showStageStandby === 'function') showStageStandby(); else setVideoEmpty('');
 }
@@ -2335,15 +2336,34 @@ function activeStageVideo() {
     const big = document.getElementById('bigscreen');
     return document.getElementById(big && !big.hidden ? 'bigscreenVideo' : 'video');
 }
+// An off-air or collapsed surface cannot prove playback has frozen. Layout is
+// not transport state: do not cancel the receiver or reset the programme here.
+function stageSurfaceCanPresent(video) {
+    if (!video || document.hidden || !(window.innerWidth > 0 && window.innerHeight > 0)) return false;
+    const deck = document.getElementById('stageDeckPage'), title = document.getElementById('showLowerThird');
+    if ((deck && !deck.hidden) || (title && !title.hidden && title.classList.contains('is-title-card'))) return false;
+    // These on-air scenes deliberately cover the avatar without ending its media.
+    // A lower third is not opaque full screen; keep watching that case.
+    if (document.querySelector('#guestStandby:not([hidden]), #showBlackout:not([hidden]), #showQaCard:not([hidden])')) return false;
+    const box = video.getBoundingClientRect();
+    return box.width > 0 && box.height > 0 && getComputedStyle(video).visibility === 'visible';
+}
+function stageHasProgrammePixels(video) {
+    return !!video && video.readyState >= 2 && !video.paused && !video.ended &&
+        video.videoWidth > 2 && video.videoHeight > 2 &&
+        !!video.srcObject?.getVideoTracks?.().some(track => track.readyState === 'live' && !track.muted);
+}
 function stagePresentedFrameAgeMs() {
     const s = stageFrameWatch;
     if (!s || !s.observed || s.video !== activeStageVideo() || s.stream !== s.video.srcObject
-        || document.hidden || s.video.paused || s.video.ended) return null;
+        || !stageSurfaceCanPresent(s.video) || s.video.paused || s.video.ended
+        || !s.stream?.getVideoTracks?.().some(track => track.readyState === 'live')) return null;
     return Math.max(0, Math.round(performance.now() - s.at));
 }
 function visibleStageVideoStalled() {
     const video = activeStageVideo();
-    if (document.hidden || !video || !video.srcObject || video.paused || video.ended) {
+    if (!stageSurfaceCanPresent(video) || video.paused || video.ended
+        || !video.srcObject?.getVideoTracks?.().some(track => track.readyState === 'live')) {
         resetStageFrameWatch();
         return false;
     }
@@ -2362,8 +2382,10 @@ function visibleStageVideoStalled() {
         if (state.callback == null) {
             const onFrame = () => {
                 if (stageFrameWatch !== state) return;
-                state.observed = true;
-                state.at = performance.now();
+                if (stageHasProgrammePixels(video)) {
+                    state.observed = true;
+                    state.at = performance.now();
+                }
                 state.callback = video.requestVideoFrameCallback(onFrame);
             };
             state.callback = video.requestVideoFrameCallback(onFrame);
@@ -2372,7 +2394,7 @@ function visibleStageVideoStalled() {
         const quality = video.getVideoPlaybackQuality();
         const presented = quality.totalVideoFrames - quality.droppedVideoFrames;
         if (!Number.isFinite(presented) || presented <= 0) return false;
-        if (presented !== state.count) {
+        if (presented !== state.count && stageHasProgrammePixels(video)) {
             state.count = presented;
             state.observed = true;
             state.at = now;
@@ -2381,7 +2403,7 @@ function visibleStageVideoStalled() {
         // No frame signal is not evidence of a stalled feed.
         return false;
     }
-    return now - state.at > 10000;
+    return state.observed && now - state.at > 10000;
 }
 let resumedNoticePending = false;
 let noticeTimer = null;
@@ -4602,17 +4624,56 @@ function syncBigscreenVideo() {
     const empty = document.getElementById('bigscreenEmpty');
     if (!bs) return;
     const stream = main ? main.srcObject : null;
-    if (bs.srcObject !== stream) {
+    const changed = bs.srcObject !== stream;
+    if (changed) {
         bs.srcObject = stream;
-        if (stream) bs.play().catch(() => {});
+        if (stream) bs.play().catch(() => {}); // A blocked surface remains covered.
     }
-    if (stream && _bigscreenFrameReady(main)) {
-        if (empty) empty.style.display = 'none';
-        setBigscreenStandby(false);
-    } else {
-        // 已挂流但还没有真实首帧（含 2×2 占位帧）时继续盖待机海报，别露出黑视频。
-        if (empty) empty.style.display = 'flex';
-        setBigscreenStandby(true);
+    // The preview and projector are distinct playback surfaces. Preview dimensions
+    // or a play() promise are not evidence a frame reached this projector.
+    let watch = bs.__kunyuCoverWatch;
+    if (changed || !watch || watch.stream !== stream || watch.generation !== connectSeq) {
+        if (watch?.id != null) bs.cancelVideoFrameCallback?.(watch.id);
+        watch = bs.__kunyuCoverWatch = {stream, generation: connectSeq, id: null, presented: false, time: null};
+    }
+    const current = () => bs.__kunyuCoverWatch === watch && watch.generation === connectSeq &&
+        !manualDisconnect && drivingState !== 'error' && !!stream && bs.srcObject === stream &&
+        main?.srcObject === stream && (!(drivingState === 'opening' || drivingState === 'delayed') ||
+            _remoteVideoStream === stream);
+    const usable = () => current() && _bigscreenFrameReady(bs) && !bs.paused &&
+        stream.getVideoTracks().some(t => t.readyState === 'live' && !t.muted);
+    const paintCover = () => {
+        const ready = watch.presented && usable();
+        if (empty) empty.style.display = ready ? 'none' : 'flex';
+        setBigscreenStandby(!ready);
+    };
+    if (!usable()) { watch.presented = false; watch.time = null; }
+    if (!watch.presented && current() && !bs.paused) {
+        if (typeof bs.requestVideoFrameCallback === 'function') {
+            if (watch.id == null) {
+                const frame = (_now, meta) => {
+                    if (!current()) return;
+                    watch.id = null;
+                    if (usable() && meta.width > 2 && meta.height > 2) {
+                        watch.presented = true;
+                        paintCover();
+                    }
+                    if (!watch.presented && !bs.paused && !bs.ended)
+                        watch.id = bs.requestVideoFrameCallback(frame);
+                };
+                watch.id = bs.requestVideoFrameCallback(frame);
+            }
+        } else if (usable()) {
+            // Older browsers: require this target's advancing playback clock.
+            if (watch.time !== null && bs.currentTime > watch.time) watch.presented = true;
+            watch.time = bs.currentTime;
+        }
+    }
+    paintCover();
+    if (!bs.__kunyuCoverEvents) {
+        bs.__kunyuCoverEvents = true;
+        for (const name of ['playing', 'pause', 'ended', 'emptied', 'resize', 'timeupdate'])
+            bs.addEventListener(name, syncBigscreenVideo);
     }
     if (main && !main.__kunyuBigscreenWatch) {
         main.__kunyuBigscreenWatch = true;
@@ -4827,7 +4888,7 @@ initCaptionUi();
     }
     function load(src) {
         var s = document.createElement('script');
-        s.src = src.indexOf('show-agent.js') >= 0 ? src + '&media_recovery=1&grant_epoch=1' : src;
+        s.src = src.indexOf('show-agent.js') >= 0 ? src + '&media_recovery=1&grant_epoch=1&surface_check=1&control_gap=1' : src;
         s.async = false;
         s.onerror = function () {
             // v1 脚本缺失/损坏时不要留下没有控制桥的舞台页。
