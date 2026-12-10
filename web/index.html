@@ -1743,6 +1743,7 @@ function beginOpening() {
 function markStageLive() {
     if ((drivingState !== 'opening' && drivingState !== 'delayed') || !_sawRemoteFrame || _answerAppliedAt === null) return;
     clearFirstFrameWatch();
+    clearFirstFrameTicket();
     drivingState = 'live';
     if (pc?.transport === 'https') {
         pc.presented();
@@ -2575,23 +2576,41 @@ function retryStageMedia(generation, previous, stalled = false) {
 // Don't redial, create another meeting, or cut a healthy WebRTC receiver while
 // the existing programme's single-use media ticket is being verified.
 let firstFrameTicket = null;
+function clearFirstFrameTicket() {
+    const entry = firstFrameTicket;
+    firstFrameTicket = null;
+    if (entry) { clearTimeout(entry.timer); entry.request?.abort(); }
+}
 async function tryDelayedFirstFrame() {
     const previous = pc, seq = connectSeq, sid = sessionid;
+    const epoch = window.ShowAgent?.mediaGrantEpoch?.();
     const waiting = () => !manualDisconnect && previous && pc === previous && connectSeq === seq
         && sessionid === sid && !!sid && previous.transport !== 'https' && drivingState === 'delayed'
         && !_sawRemoteFrame && _answerAppliedAt !== null && canSwitchStageMedia()
-        && window.ShowAgent?.supportsMediaResume;
-    if (!waiting() || firstFrameTicket?.seq === seq) return;
-    const entry = firstFrameTicket = {seq};
-    const request = new AbortController();
-    const timer = setTimeout(() => request.abort(), 4000);
+        && window.ShowAgent?.supportsMediaResume && window.ShowAgent.mediaGrantEpoch?.() === epoch;
+    if (!waiting()) return;
+    if (firstFrameTicket && (firstFrameTicket.seq !== seq || firstFrameTicket.sid !== sid ||
+            firstFrameTicket.epoch !== epoch)) clearFirstFrameTicket();
+    const entry = firstFrameTicket ||= {seq, sid, epoch, tries: 0};
+    if (entry.done || entry.timer || entry.request || navigator.onLine === false) return;
+    const request = entry.request = new AbortController();
+    entry.tries++;
+    const deadline = setTimeout(() => request.abort(), 4000);
     try {
         const ticket = await window.ShowAgent.mediaTicket(stageViewerId(), sid, request.signal, true);
-        if (ticket && waiting()) switchStageMedia(seq, previous, sid, ticket);
-    } catch (_) { /* original receiver stays attached; a later grant can retry */ }
-    finally {
-        clearTimeout(timer);
-        if (firstFrameTicket === entry) firstFrameTicket = null;
+        entry.done = true;
+        if (ticket && firstFrameTicket === entry && waiting()) switchStageMedia(seq, previous, sid, ticket);
+    } catch (err) {
+        if (firstFrameTicket !== entry || !waiting()) return;
+        // An unknown/terminal refusal must not be retried on duplicate hello/online.
+        if (!err?.stageTransient || epoch == null || entry.tries >= 3) { entry.done = true; return; }
+        entry.timer = setTimeout(() => {
+            entry.timer = null;
+            if (firstFrameTicket === entry && waiting()) void tryDelayedFirstFrame();
+        }, 1000 * 2 ** (entry.tries - 1));
+    } finally {
+        clearTimeout(deadline);
+        entry.request = null;
     }
 }
 function recoverOnStageReturn() {
@@ -2603,10 +2622,12 @@ function recoverOnStageReturn() {
 window.addEventListener('online', recoverOnStageReturn);
 window.addEventListener('kunyu-stage-media-granted', recoverOnStageReturn);
 window.addEventListener('kunyu-stage-media-standby', () => {
+    clearFirstFrameTicket();
     if (httpsStageRoute) { httpsStageRoute.standby = true; httpsStageRoute.pending = false; }
 });
 function switchStageMedia(seq, previous, resumeOnlySid = '', checkedTicket = '') {
     if (seq !== connectSeq || pc !== previous || !canSwitchStageMedia()) return false;
+    clearFirstFrameTicket();
     if (!httpsStageRoute) httpsStageRoute = {liveSid: '', attempts: [], pending: false, standby: false};
     stallReconnectPending = false;
     const resume = resumeOnlySid || sessionid || storedStageSession() || '';
@@ -2671,6 +2692,7 @@ function switchStageMedia(seq, previous, resumeOnlySid = '', checkedTicket = '')
 }
 
 async function start() {
+    clearFirstFrameTicket();
     httpsStageRoute = null;
     if (!start._auto) {
         manualDisconnect = false;
@@ -2887,6 +2909,7 @@ document.addEventListener('visibilitychange', function () {
 });
 
 function stop() {
+    clearFirstFrameTicket();
     resetStageFrameWatch();
     manualDisconnect = true;
     forgetStageSession();
@@ -4742,7 +4765,7 @@ initCaptionUi();
     }
     function load(src) {
         var s = document.createElement('script');
-        s.src = src.indexOf('show-agent.js') >= 0 ? src + '&media_recovery=1' : src;
+        s.src = src.indexOf('show-agent.js') >= 0 ? src + '&media_recovery=1&grant_epoch=1' : src;
         s.async = false;
         s.onerror = function () {
             // v1 脚本缺失/损坏时不要留下没有控制桥的舞台页。

@@ -83,6 +83,8 @@ class LateFirstFrame(unittest.IsolatedAsyncioTestCase):
         self.ticket_wait.set()
         self.ticket_requested = asyncio.Event()
         self.deny = False
+        self.ticket_errors = []
+        self.grant_key = "fixture-grant"
         app = web.Application()
         async def handle(req):
             if not req.path.startswith("/kunyu/"):
@@ -103,8 +105,11 @@ class LateFirstFrame(unittest.IsolatedAsyncioTestCase):
                 data = await req.json()
                 self.tickets.append(data)
                 self.ticket_requested.set()
+                accepted = req.headers.get("X-Kunyu-Stage") == self.grant_key
                 await self.ticket_wait.wait()
-                if self.deny or req.headers.get("X-Kunyu-Stage") != "fixture-grant":
+                if self.ticket_errors:
+                    return web.Response(status=self.ticket_errors.pop(0))
+                if self.deny or not accepted:
                     return web.Response(status=403)
                 return web.json_response({"ticket":"local-ticket","resume_only": bool(data.get("resume_only"))})
             if p == "/api/show/media":
@@ -152,7 +157,7 @@ class LateFirstFrame(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.tickets)
 
     async def grant(self, viewer=False):
-        await self.ctrl.send_json({"type":"hello","data":{"viewer":viewer,"media_key":"fixture-grant"}})
+        await self.ctrl.send_json({"type":"hello","data":{"viewer":viewer,"media_key":self.grant_key}})
 
     async def test_late_authorization_resumes_same_programme_to_real_frame(self):
         t0 = time.perf_counter()
@@ -225,6 +230,122 @@ class LateFirstFrame(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(.3)
         self.assertTrue(await self.page.evaluate("pc===originalStageRtc && pc.connectionState==='connected'"))
         self.assertEqual(len(self.media),0)
+
+    async def see_failure(self, status=503):
+        # Await the response on this exact path; the response body is never inspected.
+        async with self.page.expect_response(lambda r: r.url.endswith("/api/show/media-ticket") and r.status==status):
+            await self.grant()
+        await asyncio.sleep(.1)
+
+    async def pass_retry_window(self):
+        for _ in range(3):
+            await self.page.clock.fast_forward(2200)
+            await asyncio.sleep(.12)
+
+    async def test_transient_ticket_retries_without_new_offer_or_grant(self):
+        self.ticket_errors = [503]
+        await self.see_failure()
+        await self.pass_retry_window()
+        self.assertEqual((len(self.offers),len(self.tickets),len(self.media)), (1,2,1))
+        await self.page.wait_for_function("drivingState==='live' && video.videoWidth===160 && video.videoHeight===90")
+        self.assertTrue(all(t["resume"]=="programme-one" and t["resume_only"] for t in self.tickets))
+
+    async def test_network_drop_retries_same_receiver_to_first_frame(self):
+        attempted = []
+        async def drop_once(route):
+            attempted.append(route.request.post_data_json)
+            if len(attempted) == 1:
+                await route.abort("connectionreset")
+            else:
+                await route.continue_()
+        await self.page.route("**/api/show/media-ticket", drop_once)
+        async with self.page.expect_event("requestfailed", predicate=lambda r: r.url.endswith("/api/show/media-ticket")):
+            await self.grant()
+        await asyncio.sleep(.1)
+        await self.pass_retry_window()
+        self.assertEqual((len(self.offers),len(attempted),len(self.tickets),len(self.media)),(1,2,1,1))
+        await self.page.wait_for_function("drivingState==='live' && video.videoWidth===160")
+        self.assertTrue(all(t["resume"]=="programme-one" and t["resume_only"] for t in attempted))
+
+    async def test_local_ticket_deadline_is_not_retried_as_an_http_error(self):
+        self.ticket_wait.clear()
+        try:
+            await self.grant()
+            await asyncio.wait_for(self.ticket_requested.wait(),2)
+            await self.page.clock.fast_forward(4200)
+            await asyncio.sleep(.1)
+            await self.grant()
+            await self.pass_retry_window()
+        finally:
+            self.ticket_wait.set()
+        self.assertEqual((len(self.offers),len(self.tickets),len(self.media)),(1,1,0))
+        self.assertTrue(await self.page.evaluate("pc===originalStageRtc"))
+
+    async def test_grant_rotates_while_old_ticket_is_still_pending(self):
+        self.ticket_wait.clear()
+        try:
+            await self.grant()
+            await asyncio.wait_for(self.ticket_requested.wait(),2)
+            self.ticket_requested.clear()
+            self.grant_key = "fixture-new-grant"
+            await self.grant()
+            await asyncio.wait_for(self.ticket_requested.wait(),2)
+            self.assertEqual((len(self.offers),len(self.tickets),len(self.media)),(1,2,0))
+        finally:
+            self.ticket_wait.set()
+        await self.page.wait_for_function("drivingState==='live' && video.videoWidth===160")
+        self.assertEqual(len(self.media),1)
+
+    async def test_retry_budget_is_finite_even_with_online_and_duplicate_grants(self):
+        self.ticket_errors = [502,503,504,503,503]
+        await self.see_failure(502)
+        # Neither wakeups nor duplicate hellos replenish this grant's budget.
+        for _ in range(4):
+            await self.grant()
+            await self.page.evaluate("window.dispatchEvent(new Event('online'))")
+            await self.page.clock.fast_forward(2500)
+            await asyncio.sleep(.12)
+        self.assertEqual((len(self.offers),len(self.tickets),len(self.media)), (1,3,0))
+        self.assertTrue(await self.page.evaluate("pc===originalStageRtc"))
+
+    async def test_terminal_auth_denial_does_not_retry_on_wakeup(self):
+        self.ticket_errors = [401]
+        await self.see_failure(401)
+        await self.page.evaluate("window.dispatchEvent(new Event('online'))")
+        await self.grant()
+        await self.pass_retry_window()
+        self.assertEqual((len(self.offers),len(self.tickets),len(self.media)),(1,1,0))
+
+    async def test_new_authority_can_make_one_fresh_attempt_after_denial(self):
+        self.ticket_errors = [403]
+        await self.see_failure(403)
+        self.grant_key = "fixture-new-grant"
+        await self.grant()
+        await self.page.wait_for_function("drivingState==='live' && video.videoWidth===160")
+        self.assertEqual((len(self.offers),len(self.tickets),len(self.media)),(1,2,1))
+
+    async def test_webrtc_frame_cancels_retry_after_transient(self):
+        self.ticket_errors = [504]
+        await self.see_failure(504)
+        await self.page.evaluate("releaseRtcFrames()")
+        await self.page.wait_for_function("drivingState==='live' && video.videoWidth===192")
+        await self.pass_retry_window()
+        self.assertEqual((len(self.offers),len(self.tickets),len(self.media)),(1,1,0))
+
+    async def test_standby_cancels_retry_after_transient(self):
+        self.ticket_errors = [502]
+        await self.see_failure(502)
+        await self.grant(viewer=True)
+        await self.page.wait_for_function("!ShowAgent.mediaAvailable()")
+        await self.pass_retry_window()
+        self.assertEqual((len(self.offers),len(self.tickets),len(self.media)),(1,1,0))
+
+    async def test_manual_stop_cancels_retry_after_transient(self):
+        self.ticket_errors = [503]
+        await self.see_failure()
+        await self.page.evaluate("stop()")
+        await self.pass_retry_window()
+        self.assertEqual((len(self.offers),len(self.tickets),len(self.media)),(1,1,0))
 
     async def test_readonly_viewer_is_not_a_fallback_authority(self):
         await self.grant(viewer=True)
