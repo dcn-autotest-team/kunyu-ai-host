@@ -14,59 +14,110 @@
  */
 
 /* ── 主题令牌 ───────────────────────────────────────────────
-   只作用于资料层内部；深色与 --kt 深色体系对齐，浅色走纸面卡片。 */
+   两套面色，按“资料层跟画面的关系”切换：
+   - 浮层（o=overlay）：盖在视频上，用半透明 + 阴影/描边拉开层次，能看见下面还有画面；
+   - 实体（s=solid）：两栏（is-docked）/整屏（is-full）/手机 sheet，不挡画面，
+     直接用页面自己的面色（--kt-surface-solid / --kt-page-bg），不自造颜色。 */
 html[data-theme="dark"],
 :root {
-    --ss-surface: linear-gradient(158deg, rgba(20, 22, 28, .96) 0%,
-                                  rgba(11, 12, 16, .93) 58%,
-                                  rgba(10, 11, 14, .91) 100%);
-    /* 渐变之下的实心兜底色：也用于对比度门禁取值（渐变无法直接测亮度）。 */
-    --ss-panel-solid: #0C0D11;
+    /* 浮层 */
+    --ss-o-surface: linear-gradient(158deg, rgba(18, 20, 26, .92) 0%,
+                                    rgba(10, 11, 14, .88) 58%,
+                                    rgba(10, 11, 14, .86) 100%);
+    --ss-o-panel: rgba(14, 15, 19, .90);
+    --ss-o-border: rgba(255, 255, 255, .16);
+    --ss-o-th: #191B21;
+    --ss-o-zebra: rgba(255, 255, 255, .03);
+    --ss-o-sunken: rgba(255, 255, 255, .06);
+    --ss-o-shadow: 0 30px 80px -34px rgba(0, 0, 0, .92),
+                   0 0 0 1px rgba(0, 0, 0, .30);
+    /* 实体：与页面卡片同源 */
+    --ss-s-surface: var(--kt-surface-solid, #14161B);
+    --ss-s-panel: var(--kt-surface-solid, #14161B);
+    --ss-s-border: var(--kt-border, rgba(255, 255, 255, .10));
+    --ss-s-th: var(--kt-surface-2, rgba(255, 255, 255, .055));
+    --ss-s-zebra: rgba(255, 255, 255, .018);
+    --ss-s-sunken: var(--kt-surface-2, rgba(255, 255, 255, .055));
+    --ss-s-shadow: var(--kt-shadow-card, 0 18px 40px -28px rgba(0, 0, 0, .7));
+
     --ss-fg: #E8E9EC;
     --ss-fg-strong: #FFFFFF;
     --ss-fg-2: #C9CCD2;
     --ss-fg-3: rgba(255, 255, 255, .58);
     --ss-fg-4: rgba(255, 255, 255, .44);
-    --ss-border: rgba(255, 255, 255, .13);
     --ss-border-soft: rgba(255, 255, 255, .07);
-    --ss-sunken: rgba(255, 255, 255, .045);
     --ss-sunken-2: rgba(255, 255, 255, .07);
-    --ss-zebra: rgba(255, 255, 255, .018);
-    --ss-th-bg: #16181E;
     --ss-accent: #D7001B;
     --ss-accent-ink: #FF8A99;
     --ss-accent-soft: rgba(215, 0, 27, .16);
     --ss-accent-line: rgba(215, 0, 27, .46);
-    --ss-shadow: 0 30px 80px -34px rgba(0, 0, 0, .92),
-                 inset 0 1px 0 rgba(255, 255, 255, .05);
-    --ss-sheet-bg: #0B0C0F;
+    --ss-page-bg: var(--kt-page-bg, #08090C);
     --ss-scrollbar: rgba(255, 255, 255, .30);
     --ss-scrollbar-track: rgba(255, 255, 255, .05);
 }
 
 html[data-theme="light"] {
-    --ss-surface: linear-gradient(180deg, #FFFFFF 0%, #FCFCFD 100%);
-    --ss-panel-solid: #FFFFFF;
+    /* 浮层：半透明白，压在画面上仍能看出是“一层玻璃” */
+    --ss-o-surface: linear-gradient(180deg, rgba(255, 255, 255, .94) 0%,
+                                    rgba(252, 252, 253, .92) 100%);
+    --ss-o-panel: rgba(255, 255, 255, .93);
+    --ss-o-border: rgba(24, 24, 27, .14);
+    --ss-o-th: #F4F4F5;
+    --ss-o-zebra: rgba(24, 24, 27, .025);
+    --ss-o-sunken: rgba(24, 24, 27, .045);
+    --ss-o-shadow: 0 24px 48px -26px rgba(24, 24, 27, .38),
+                   0 0 0 1px rgba(24, 24, 27, .06);
+    /* 实体：与页面卡片同源 */
+    --ss-s-surface: var(--kt-surface-solid, #FFFFFF);
+    --ss-s-panel: var(--kt-surface-solid, #FFFFFF);
+    --ss-s-border: var(--kt-border, #E4E4E7);
+    --ss-s-th: var(--kt-surface-2, #F4F4F5);
+    --ss-s-zebra: #FAFAFA;
+    --ss-s-sunken: #F7F7F8;
+    --ss-s-shadow: var(--kt-shadow-card, 0 12px 30px -22px rgba(24, 24, 27, .24));
+
     --ss-fg: #18181B;
     --ss-fg-strong: #09090B;
     --ss-fg-2: #3F3F46;
     --ss-fg-3: #71717A;
     --ss-fg-4: #A1A1AA;
-    --ss-border: #E4E4E7;
     --ss-border-soft: #F1F1F3;
-    --ss-sunken: #F7F7F8;
     --ss-sunken-2: #F1F1F3;
-    --ss-zebra: #FAFAFA;
-    --ss-th-bg: #F4F4F5;
     --ss-accent: #D7001B;
     --ss-accent-ink: #B00016;
     --ss-accent-soft: #FEF2F2;
     --ss-accent-line: #F3C4C8;
-    --ss-shadow: 0 24px 48px -28px rgba(24, 24, 27, .28),
-                 0 1px 0 rgba(255, 255, 255, .9) inset;
-    --ss-sheet-bg: #FAFAFA;
+    --ss-page-bg: var(--kt-page-bg, #FAFAFA);
     --ss-scrollbar: #C4C4CC;
     --ss-scrollbar-track: #F1F1F3;
+}
+
+/* 默认：浮层（盖在视频右侧/大屏/主持全屏） */
+.stage-sidebar,
+.bigscreen-sidebar,
+.host-sidebar {
+    --ss-surface: var(--ss-o-surface);
+    --ss-panel: var(--ss-o-panel);
+    --ss-border: var(--ss-o-border);
+    --ss-th-bg: var(--ss-o-th);
+    --ss-zebra: var(--ss-o-zebra);
+    --ss-sunken: var(--ss-o-sunken);
+    --ss-shadow: var(--ss-o-shadow);
+}
+
+/* 不遮挡画面：两栏（is-docked）/整屏（is-full）直接用页面面色，
+   和页面自己的卡片同色同描边，不再另造一套颜色。 */
+.stage-sidebar.is-docked,
+.bigscreen-sidebar.is-docked,
+.stage-sidebar.is-full,
+.bigscreen-sidebar.is-full {
+    --ss-surface: var(--ss-s-surface);
+    --ss-panel: var(--ss-s-panel);
+    --ss-border: var(--ss-s-border);
+    --ss-th-bg: var(--ss-s-th);
+    --ss-zebra: var(--ss-s-zebra);
+    --ss-sunken: var(--ss-s-sunken);
+    --ss-shadow: var(--ss-s-shadow);
 }
 
 /* ── 面板本体：三种舞台共用 ───────────────────────────── */
@@ -81,7 +132,7 @@ html[data-theme="light"] {
     border: 1px solid var(--ss-border);
     border-radius: 16px;
     background: var(--ss-surface);
-    background-color: var(--ss-panel-solid);
+    background-color: var(--ss-panel);
     box-shadow: var(--ss-shadow);
     opacity: 0;
     transform: translateX(18px) scale(.992);
@@ -448,7 +499,15 @@ body.sidebar-sheet-open .stage-card {
     #stage:fullscreen .host-sidebar {
         position: fixed; inset: 0; width: auto; height: auto;
         max-height: none; border: 0; border-radius: 0; z-index: 1500;
-        background: var(--ss-sheet-bg);
+        /* 整屏阅读层不盖画面，直接与页面同色 */
+        --ss-surface: var(--ss-page-bg);
+        --ss-panel: var(--ss-page-bg);
+        --ss-border: var(--ss-s-border);
+        --ss-th-bg: var(--ss-s-th);
+        --ss-zebra: var(--ss-s-zebra);
+        --ss-sunken: var(--ss-s-sunken);
+        --ss-shadow: none;
+        background: var(--ss-page-bg);
         padding-top: env(safe-area-inset-top);
         padding-bottom: env(safe-area-inset-bottom);
     }
@@ -503,7 +562,7 @@ body.sidebar-sheet-open .stage-card {
     .bigscreen-sidebar.is-full {
         position: absolute; inset: 0; width: auto; height: auto;
         max-height: none; border: 0; border-radius: 0; z-index: 30;
-        background: var(--ss-sheet-bg);
+        background: var(--ss-page-bg);
     }
 }
 
