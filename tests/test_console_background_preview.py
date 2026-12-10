@@ -81,13 +81,15 @@ class ConsoleBackgroundPreviewTest(unittest.TestCase):
             stage.add_init_script(INIT_SCRIPT)
             stage.goto(server.base + "/index.html")
             stage.wait_for_function("window.ShowAgent?.status().applied_revision === 0")
-            stage.click("#btnStart")
+            # Show Control 接管时舞台页不再显示「开始连接」，媒体仍由舞台脚本建立；
+            # 这里直接调用同一起始动作，验证的是编导台在后台标签页里继续更新 PGM。
+            stage.evaluate("start()")
             stage.wait_for_function("window.__pcs[0]?.remoteCalls === 1")
             stage.evaluate(START_TRACK)
             stage.wait_for_function("ShowAgent.status().video.frames >= 6")
 
             desk = context.new_page()
-            desk.goto(server.base + "/console.html")
+            desk.goto(server.base + "/console-legacy.html")
             desk.bring_to_front()
             self.assertTrue(stage.evaluate("document.hidden"))
             desk.wait_for_function(PGM_COLOR, arg=0, timeout=5000)

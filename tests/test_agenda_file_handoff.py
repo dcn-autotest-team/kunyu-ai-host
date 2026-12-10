@@ -1,0 +1,159 @@
+"""Run the file and rehearsal handoff on an isolated static site."""
+import io
+import threading
+import unittest
+import zipfile
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+from playwright.sync_api import sync_playwright, expect
+
+
+class Quiet(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+class AgendaFileHandoff(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        root = Path(__file__).resolve().parents[1] / 'web'
+        server = ThreadingHTTPServer(('127.0.0.1', 0), partial(Quiet, directory=root))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        cls.addClassCleanup(server.server_close)
+        cls.addClassCleanup(server.shutdown)
+        cls.url = f'http://127.0.0.1:{server.server_port}/'
+        pw = sync_playwright().start()
+        cls.addClassCleanup(pw.stop)
+        cls.browser = pw.chromium.launch(args=['--no-sandbox'])
+        cls.addClassCleanup(cls.browser.close)
+
+    def setUp(self):
+        self.p = self.browser.new_page()
+        self.addCleanup(self.p.close)
+
+    def test_avatar_voice_preview_and_take(self):
+        p = self.p
+        samples=[]
+        p.on('request',lambda req:samples.append(req.url) if '/demo-voice-samples/' in req.url else None)
+        p.route('**/api/avatar',lambda r:r.fulfill(json={'code':0,'data':{'avatars':[
+            {'status':'completed','name':'主持人','avatar_id':'demo','renderable':True},
+            {'status':'completed','name':'wave_stage_man_v3','avatar_id':'wave_stage_man_v3','renderable':False}]}}))
+        p.route('**/api/host/voices',lambda r:r.fulfill(json={'code':0,'data':{
+            'voices':['zh_fleurs_f02','custom'],'default':'zh_fleurs_f02','display_names':{'zh_fleurs_f02':'样音甲','custom':'音色乙'}}}))
+        p.goto(self.url+'console-next.html')
+        p.get_by_role('button',name='信号源',exact=True).click()
+        expect(p.locator('.host-identity')).to_contain_text('主持人')
+        expect(p.locator('#hostLibrary')).to_be_hidden()
+        expect(p.get_by_role('button',name='本机试听')).to_be_enabled()
+        p.get_by_role('button',name='更换形象').click()
+        legacy = p.get_by_role('button',name='品牌舞台男主持 历史版 V3')
+        expect(legacy).to_be_visible()
+        for width in (390, 768, 1440):
+            p.set_viewport_size({'width':width,'height':900})
+            self.assertTrue(p.locator('.host-profile').evaluate(
+                'el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth'))
+        legacy.click()
+        expect(p.locator('.host-identity')).to_contain_text('历史版 V3')
+        expect(p.locator('#hostLibrary')).to_be_hidden()
+        voice = p.get_by_label('主持音色')
+        expect(voice).to_be_focused()
+        self.assertEqual(samples,[])
+        voice.select_option(label='样音甲')
+        expect(p.get_by_role('button',name='停止试听')).to_be_visible()
+        self.assertTrue(samples[-1].endswith('/zh_fleurs_f02.wav'))
+        p.get_by_label('选中即试听').uncheck()
+        voice.select_option('custom')
+        voice.select_option(label='样音甲')
+        expect(p.get_by_role('button',name='本机试听')).to_be_enabled()
+        p.get_by_role('button',name='本机试听').click()
+        expect(p.get_by_role('button',name='停止试听')).to_be_visible()
+        p.locator('#apply').click()
+        expect(p.locator('#preview')).to_contain_text('样音甲')
+        expect(p.locator('#program')).not_to_contain_text('样音甲')
+        p.locator('#take').click()
+        voice.select_option(label='音色乙')
+        expect(p.get_by_role('button',name='本机试听')).to_be_disabled()
+        p.locator('#apply').click()
+        expect(p.locator('#take')).to_be_enabled()
+        expect(p.locator('#program')).to_contain_text('样音甲')
+        p.locator('#take').click()
+        expect(p.locator('#program')).to_contain_text('音色乙')
+        p.locator('#back').click()
+        expect(p.locator('#program')).to_contain_text('样音甲')
+
+    def test_all_packaged_voices_play_on_selection(self):
+        p = self.p
+        folder = Path(__file__).resolve().parents[1] / 'web/assets/demo-voice-samples'
+        voices = sorted(f.stem for f in folder.glob('*.wav'))
+        self.assertIn('zh_spark_dehua', voices)
+        p.route('**/api/host/voices', lambda r:r.fulfill(json={'data':{
+            'voices':voices,'default':'zh_meet_m01'}}))
+        p.goto(self.url+'console-next.html?panel=host')
+        selector = p.get_by_label('主持音色')
+        expect(selector.locator('optgroup[label="可本机试听"] option')).to_have_count(len(voices))
+        for voice in voices:
+            with self.subTest(voice=voice):
+                with p.expect_response(lambda r:r.url.endswith('/'+voice+'.wav') and r.ok):
+                    selector.select_option(voice)
+                expect(p.get_by_role('button',name='停止试听')).to_be_visible()
+                p.get_by_role('button',name='停止试听').click()
+        selector.select_option('')
+        expect(p.get_by_role('button',name='停止试听')).to_be_visible()
+
+    def test_file_review(self):
+        p = self.p
+        p.goto(self.url+'kickoff.html')
+        p.locator('#mode-edit').click()
+        p.get_by_text('从已有节目单开始',exact=True).click()
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>嘉宾对谈</w:t></w:r></w:p></w:document>')
+        file = p.locator('#source-file')
+        file.set_input_files(dict(name='plan.docx',mimeType='application/octet-stream',buffer=data.getvalue()))
+        expect(p.locator('#source-lines')).to_have_value('嘉宾对谈')
+        fontpath = Path('/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc')
+        if not fontpath.exists():
+            self.skipTest('Chinese test font not installed')
+        im = Image.new('RGB',(580,120),'white')
+        ImageDraw.Draw(im).text((20,10),'会议开场',font=ImageFont.truetype(str(fontpath),62),fill='black')
+        png = io.BytesIO()
+        im.save(png,'PNG')
+        p.on('dialog',lambda d:d.accept())
+        file.set_input_files(dict(name='agenda.png',mimeType='image/png',buffer=png.getvalue()))
+        p.wait_for_function("document.querySelector('#source-lines').value.replace(/\\s/g,'').includes('会议开场')",timeout=45000)
+        expect(p.locator('#total-duration')).to_have_text('180 分钟')
+        p.locator('#source-build').click()
+        expect(p.locator('#total-duration')).to_have_text('0 分钟')
+
+    def test_preserve_and_handoff(self):
+        p = self.p
+        p.goto(self.url+'console-next.html')
+        p.locator('#copy').fill('原名牌')
+        p.get_by_role('button',name='编辑与彩排').click()
+        f = p.frame_locator('#deskFrame')
+        expect(f.locator('#edit-title')).to_have_value('嘉宾对谈')
+        f.locator('#edit-minutes').fill('12')
+        f.locator('#edit-form button[type=submit]').click()
+        f.locator('#plan-handoff').click()
+        expect(p.locator('#planDesk')).not_to_be_visible()
+        expect(p.locator('#list')).to_contain_text('12 分钟')
+        expect(p.locator('#copy')).to_have_value('原名牌')
+        p.reload()
+        expect(p.locator('#copy')).to_have_value('原名牌')
+        p.on('dialog',lambda d:d.accept())
+        p.get_by_role('button',name='交给正式编导台').click()
+        desk = p.frame_locator('#meetingAgenda iframe')
+        expect(desk.locator('[data-v=summary]')).to_contain_text('25 分钟')
+        expect(desk.locator('[data-v=mode]')).to_contain_text('未开始')
+
+    def test_source_desk_direct_handoff(self):
+        p = self.p
+        p.goto(self.url+'kickoff.html')
+        p.on('dialog',lambda d:d.accept())
+        p.locator('#plan-handoff').click()
+        desk = p.frame_locator('#meetingAgenda iframe')
+        expect(desk.locator('[data-v=summary]')).to_contain_text('180 分钟')
+        expect(desk.locator('[data-v=mode]')).to_contain_text('未开始')

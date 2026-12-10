@@ -80,7 +80,7 @@ class ConsoleProgrammeTest(unittest.TestCase):
         handler = partial(SimpleHTTPRequestHandler, directory=str(WEB_DIR))
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
-        cls.base = "http://127.0.0.1:%d/console.html" % cls.httpd.server_address[1]
+        cls.base = "http://127.0.0.1:%d/console-legacy.html" % cls.httpd.server_address[1]
 
     @classmethod
     def tearDownClass(cls):
@@ -144,9 +144,13 @@ class ConsoleProgrammeTest(unittest.TestCase):
 
         page.add_init_script(
             """(() => {
-                localStorage.setItem('kunyu_show_actor_v1', 'director');
-                localStorage.setItem('kunyu_show_lease_v1',
-                    JSON.stringify({id: 'lease-test', actor: 'director', at: Date.now()}));
+                // 初始化脚本会注入到所有子框架；会议议程 iframe 是 sandbox 且无
+                // allow-same-origin，访问 localStorage 会抛 SecurityError。
+                try {
+                    localStorage.setItem('kunyu_show_actor_v1', 'director');
+                    localStorage.setItem('kunyu_show_lease_v1',
+                        JSON.stringify({id: 'lease-test', actor: 'director', at: Date.now()}));
+                } catch (e) { /* 无同源权限的子框架跳过 */ }
             })();"""
         )
         page.route("**/api/**", route)

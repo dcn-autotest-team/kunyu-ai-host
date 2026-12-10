@@ -178,7 +178,7 @@ class Audit:
         self.r.add("8010 只读路由无 5xx/无异常", failed == 0, f"failed={failed}/{len(routes)}")
 
         # static pages (do not execute JS)
-        pages = ["/host.html", "/console.html", "/manage.html", "/index.html", "/admin.html",
+        pages = ["/host.html", "/console-legacy.html", "/manage.html", "/index.html", "/admin.html",
                  "/avatars.html", "/minutes.html", "/docs.html", "/virtualcam.html",
                  "/voice_ab.html", "/index-en.html", "/admin-en.html", "/avatar-en.html",
                  "/avatars-en.html", "/avatar.html"]

@@ -40,7 +40,7 @@ class ConsoleSafety(unittest.IsolatedAsyncioTestCase):
         self.page.set_default_timeout(5000)
         self.errors = []
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
-        await self.page.goto("http://console.test/console.html?actor=regression")
+        await self.page.goto("http://console.test/console-legacy.html?actor=regression")
         await self.page.locator("#btnLeaseAcquire").click()
         await self.page.wait_for_function("!document.getElementById('btnFtb').disabled")
 
@@ -66,7 +66,7 @@ class ConsoleSafety(unittest.IsolatedAsyncioTestCase):
             else:
                 data = {}
             return await route.fulfill(json={"code": 0, "data": data})
-        if path in {"/console.html", "/assets/console.css", "/assets/console.js"}:
+        if path in {"/console-legacy.html", "/assets/console.css", "/assets/console.js"}:
             return await route.fulfill(path=str(WEB / path[1:]))
         # Only the actual console and its stylesheet are required by these cases.
         return await route.fulfill(status=204, body="")

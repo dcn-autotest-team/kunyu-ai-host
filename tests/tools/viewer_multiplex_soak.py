@@ -6,7 +6,7 @@ This is the acceptance probe for the program/viewer model:
 - A and B must share one program/sessionid and one avatar build.
 - Both must keep receiving decoded video/audio.
 - Refreshing A must not freeze B (viewer-scoped resume).
-- Navigating A through console.html and back must reuse the same program.
+- Navigating A through console-legacy.html and back must reuse the same program.
 - Server must show no avatar rebuild/render stop for those operations.
 """
 from __future__ import annotations
@@ -174,7 +174,7 @@ async def run(origin: str, out: Path, server_log: Path | None, seconds: float) -
             if not switched and elapsed >= 2 * seconds / 3:
                 events["console_start"] = round(elapsed, 2)
                 before = await snap(a)
-                await a.goto(f"{origin}/console.html", wait_until="domcontentloaded", timeout=30000)
+                await a.goto(f"{origin}/console-legacy.html", wait_until="domcontentloaded", timeout=30000)
                 await asyncio.sleep(2.0)
                 await a.goto(f"{origin}/index.html?show_control=0", wait_until="domcontentloaded", timeout=30000)
                 await a.evaluate(INSTRUMENT)

@@ -58,7 +58,7 @@ WEB_DIR = ROOT / "web"
 SHOW_ROUTES = ROOT / "server" / "show_routes.py"
 SHOW_STATE = ROOT / "server" / "show_state.py"
 SHOW_AGENT = ROOT / "web" / "assets" / "js" / "show-agent.js"
-CONSOLE_HTML = ROOT / "web" / "console.html"
+CONSOLE_HTML = ROOT / "web" / "console-legacy.html"
 INDEX_HTML = ROOT / "web" / "index.html"
 CONTRACT_DOC = ROOT / "deploy" / "docs" / "SHOW-CONTROL-CONTRACT-20261206.md"
 
@@ -970,7 +970,7 @@ def check_static_dom_contract(report: Report) -> None:
 
 def check_console_static_contract(report: Report) -> None:
     if not CONSOLE_HTML.exists():
-        report.fail("console static contract", "web/console.html missing")
+        report.fail("console static contract", "web/console-legacy.html missing")
         return
     console_js = ROOT / "web" / "assets" / "console.js"
     if not console_js.exists():
@@ -986,7 +986,7 @@ def check_console_static_contract(report: Report) -> None:
     }
     if not wired:
         report.skip("console static contract",
-                    "blocked: web/console.html is not wired to /api/show/* yet (console owner)",
+                    "blocked: web/console-legacy.html is not wired to /api/show/* yet (console owner)",
                     metrics)
         return
     problems = []
@@ -1501,8 +1501,8 @@ def run_browser_e2e(report: Report, server: IsolatedServer, client: ShowClient) 
                 console_page = context.new_page()
                 console_page.set_default_timeout(8000)
                 console_page.on("pageerror", lambda exc: page_errors.append(
-                    {"page": "console.html", "error": str(exc)[:500]}))
-                console_page.goto(f"{server.base}/console.html", wait_until="load", timeout=20000)
+                    {"page": "console-legacy.html", "error": str(exc)[:500]}))
+                console_page.goto(f"{server.base}/console-legacy.html", wait_until="load", timeout=20000)
                 time.sleep(2.5)
                 online_view = _console_stage_online(console_page)
                 if online_view is None:
@@ -1518,7 +1518,7 @@ def run_browser_e2e(report: Report, server: IsolatedServer, client: ShowClient) 
                                 {"console_wired": True})
             else:
                 report.skip("browser console stage online",
-                            "blocked: web/console.html is not wired to /api/show/* yet (console owner)")
+                            "blocked: web/console-legacy.html is not wired to /api/show/* yet (console owner)")
 
             # ── lease + command sequence (API is the authoritative path;
             #    the console page is validated for display separately) ──
@@ -1734,7 +1734,7 @@ def run_browser_e2e(report: Report, server: IsolatedServer, client: ShowClient) 
             # page errors after the whole E2E
             opened = []
             if console_page is not None:
-                opened.append("console.html")
+                opened.append("console-legacy.html")
             if index_opened:
                 opened.append("index.html")
             if opened or page_errors:
@@ -2446,7 +2446,7 @@ def _environment() -> Dict[str, Any]:
         ("server/show_state.py", SHOW_STATE),
         ("server/show_routes.py", SHOW_ROUTES),
         ("web/assets/js/show-agent.js", SHOW_AGENT),
-        ("web/console.html", CONSOLE_HTML),
+        ("web/console-legacy.html", CONSOLE_HTML),
         ("web/assets/console.js", ROOT / "web" / "assets" / "console.js"),
         ("web/assets/console.css", ROOT / "web" / "assets" / "console.css"),
         ("web/index.html", INDEX_HTML),

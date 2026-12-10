@@ -25,13 +25,15 @@ class ConsoleMaterialsTest(MaterialsFixture):
         self.posts, self.errors = [], []
         self.page.on("request", lambda r: self.posts.append(urlsplit(r.url).path) if r.method == "POST" else None)
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
-        url = str(self.client.make_url("/console.html?actor=test&token=desk-test"))
+        url = str(self.client.make_url("/console-legacy.html?actor=test&token=desk-test"))
         origin = urlsplit(url).netloc
         await self.page.route("**/*", lambda r: r.continue_() if urlsplit(r.request.url).netloc == origin else r.abort())
         await self.page.goto(url)
         self.box = self.page.get_by_role("textbox", name="你想查什么？")
 
     async def open_lookup(self):
+        # 专家台没有常驻的「现场助手」面板：从「屏幕资料」抽屉进入资料检索。
+        await self.page.locator("#btnGraphicSource").click()
         await self.page.get_by_role("button", name="查本场资料", exact=True).click()
         await expect(self.box).to_be_focused()
 

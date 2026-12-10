@@ -187,7 +187,7 @@ class Soak:
         page = await browser.new_page()
         page.set_default_timeout(10000)
         page.on("pageerror", lambda exc: self.errors.append("console:" + str(exc)))
-        await page.goto(BASE + "/console.html?actor=soak", wait_until="domcontentloaded")
+        await page.goto(BASE + "/console-legacy.html?actor=soak", wait_until="domcontentloaded")
         await page.wait_for_function("document.getElementById('leaseStatusText')")
         await asyncio.sleep(0.5)
         return page

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Real-browser monitor sync regression (isolated app, no live 8010).
 
-A real index.html/show-agent page is the stage. Two real console.html pages
+A real index.html/show-agent page is the stage. Two real console-legacy.html pages
 enable the program-audio monitor.  The stage's #audio element plays a known
 tone, so the assertions cover actual PCM delivery, first/last subscriber
 transitions, stage reconnect and "tap stops after the last monitor leaves".
@@ -198,7 +198,7 @@ class MonitorBrowserAudit:
         page.set_default_timeout(10000)
         errors: List[str] = []
         page.on("pageerror", lambda exc: errors.append(str(exc)))
-        await page.goto(BASE + f"/console.html?actor={actor}", wait_until="domcontentloaded")
+        await page.goto(BASE + f"/console-legacy.html?actor={actor}", wait_until="domcontentloaded")
         await page.wait_for_function("document.getElementById('leaseStatusText')")
         await asyncio.sleep(0.8)
         return page, errors
@@ -372,7 +372,7 @@ def write_artifacts(results: Results, gate_id: str) -> Path:
     json_path.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
     lines = [f"# {gate_id} — 真实舞台 + 双编导监看同步", "",
              f"> PASS {summary['PASS']} ｜ FAIL {summary['FAIL']} ｜ WARN {summary.get('WARN',0)} ｜ SKIP {summary['SKIP']}",
-             "> 隔离 18058；真实 index.html/show-agent + 两个 console.html；已知 tone 由 WebAudio tap 上行。", "",
+             "> 隔离 18058；真实 index.html/show-agent + 两个 console-legacy.html；已知 tone 由 WebAudio tap 上行。", "",
              "| 检查 | 结果 | 证据 |", "|---|---|---|"]
     for c in results.checks:
         detail = c["detail"].replace("|", "\\|").replace("\n", " ")

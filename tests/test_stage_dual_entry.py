@@ -148,7 +148,7 @@ class DualEntry(unittest.IsolatedAsyncioTestCase):
         await stage.goto(base + "/index.html")
         await stage.wait_for_function("window.ShowAgent?.mediaAvailable()", timeout=8000)
         desk = await self.context.new_page()
-        await desk.goto(base + "/console.html")
+        await desk.goto(base + "/console-legacy.html")
         await desk.wait_for_function("!document.querySelector('#btnStageToggle').disabled || !document.querySelector('#btnLeaseAcquire').disabled")
         if await desk.locator("#btnStageToggle").is_disabled():
             await desk.locator("#btnLeaseAcquire").click()
@@ -289,7 +289,6 @@ class DualEntry(unittest.IsolatedAsyncioTestCase):
         await stage.wait_for_function("document.querySelector('#captionAnnounce').textContent.includes('字幕验收')")
         previous = await stage.evaluate("viewerInstance")
         player = self.rtc._programs[sid]["player"]
-        await desk.locator("#directorMode").select_option("expert")
         await desk.get_by_text("工具与诊断", exact=True).click(timeout=5000)
         await desk.get_by_text("维护与录像", exact=True).click(timeout=5000)
         await desk.get_by_role("button", name="重连画面", exact=True).click(timeout=5000)

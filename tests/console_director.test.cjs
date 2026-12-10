@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const root = path.join(__dirname, '..', 'web');
-const html = fs.readFileSync(path.join(root, 'console.html'), 'utf8');
+const html = fs.readFileSync(path.join(root, 'console-legacy.html'), 'utf8');
 const js = fs.readFileSync(path.join(root, 'assets/console.js'), 'utf8');
 function mount(prefs = {}, blocked = false) {
     let active, pending, closes = 0, flashes = 0;
@@ -48,10 +48,10 @@ function mount(prefs = {}, blocked = false) {
 }
 
 test('reference is opt-in, never steals focus or sends commands, and retains workspace mode', () => {
-    const a = mount(), {$, calls} = a;
-    assert.equal($('directorMode').value, 'normal');
+    const a = mount({kunyu_console_view_v1:'normal'}), {$, calls} = a;
+    assert.equal($('directorMode'), undefined);
     assert.ok($('directorGuide').hidden);
-    assert.ok(a.diagnostics.length && a.diagnostics.every(n => n.hidden));
+    assert.ok(a.diagnostics.length && a.diagnostics.every(n => !n.hidden));
     assert.equal(a.active(), undefined);
     $('directorGuideToggle').fire('click');
     assert.equal($('directorGuide').hidden, false);
@@ -61,20 +61,17 @@ test('reference is opt-in, never steals focus or sends commands, and retains wor
     $('directorDesk').fire('keydown', {key:'Escape', preventDefault(){}});
     assert.ok($('directorGuide').hidden);
     assert.equal(a.active(), $('directorGuideToggle'));
-    $('directorMode').value='expert'; $('directorMode').fire('change');
     assert.ok(a.diagnostics.every(n => !n.hidden));
-    assert.equal(mount(a.prefs).$('directorMode').value, 'expert');
     assert.deepEqual(calls, []);
 });
 test('reference is usable without browser storage; emergency controls remain available', () => {
     const a = mount({kunyu_console_view_v1:'other'}, true);
-    assert.equal(a.$('directorMode').value, 'normal');
+    assert.equal(a.$('directorMode'), undefined);
     a.$('directorGuideToggle').fire('click');
     a.$('directorGuideNext').fire('click'); a.$('directorGuidePrev').fire('click');
     assert.equal(a.active(), a.$('directorGuideNext'));
     a.$('directorGuideClose').fire('click');
     assert.equal(a.active(), a.$('directorGuideToggle'));
-    a.$('directorMode').value='expert'; a.$('directorMode').fire('change');
     assert.deepEqual(a.calls, []);
     for (const name of ['btnTake','btnPanic','btnRecover','btnRollback','btnFtb','leaseStatus','programSync']) assert.ok(a.$(name));
 });

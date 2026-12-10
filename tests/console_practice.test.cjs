@@ -3,9 +3,9 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), vm = require('node:vm'), path = require('node:path');
 const web = path.join(__dirname, '../web');
-const html = fs.readFileSync(path.join(web,'console.html'),'utf8');
+const html = fs.readFileSync(path.join(web,'console-legacy.html'),'utf8');
 const js = fs.readFileSync(path.join(web,'assets/console.js'),'utf8');
-function mount() {
+function mount(legacyMarkup = false) {
   const nodes = new Map(), commands = [], prefs = {}; let active;
   function node(id) {
     const handlers = {};
@@ -17,6 +17,7 @@ function mount() {
   for (const m of html.matchAll(/<[^>]+\bid="([^"]+)"[^>]*>/g)) {
     const el=node(m[1]); el.hidden=/\shidden(?:\s|>)/.test(m[0]); nodes.set(el.id,el);
   }
+  if (legacyMarkup) nodes.set('directorMode', node('directorMode'));
   const $=id=>nodes.get(id), body=node('body'), win=node('window');
   const c={document:{body,getElementById:$,querySelectorAll(){return [];},get activeElement(){return active;}},
     window:win,location:{search:'?actor=ux-test'},URLSearchParams,
@@ -60,17 +61,15 @@ test('independent brief is scored on the actual card, receipt and recovery, not 
     assert.equal(s.complete,title==='茶歇十分钟');
   }
 });
-test('changing workspace mode retains the programme; only expert shortcut cuts',()=>{
-  const {$,c,win,commands,body,focus}=mount(),live=c.inspect();
-  $('directorMode').value='expert'; $('directorMode').fire('change');
+test('expert desk starts without commands and Shift+Enter cuts directly',()=>{
+  const {$,win,commands,body}=mount();
+  assert.equal($('directorMode'), undefined);
   assert.equal(body.dataset.directorView,'expert');assert.ok($('normalTask').hidden);
-  $('directorMode').value='normal';$('directorMode').fire('change');assert.ok(!$('normalTask').hidden);
-  assert.equal(c.inspect(),live);assert.deepEqual(commands,[]);
-  $('btnTake').disabled=false;win.fire('keydown',shift());assert.equal(focus(),$('btnTake'));assert.deepEqual(commands,[]);
-  $('directorMode').value='expert';$('directorMode').fire('change');win.fire('keydown',shift());assert.equal(commands.length,1);
+  assert.deepEqual(commands,[]);
+  $('btnTake').disabled=false;win.fire('keydown',shift());assert.equal(commands.length,1);
 });
 test('ordinary review distinguishes stale, waiting and exact receipt; no venue-proof claim',()=>{
-  const {$,c}=mount(); c.refreshTask(); assert.match($('normalReceipt').textContent,/舞台已应用/);
+  const {$,c}=mount(true); c.refreshTask(); assert.match($('normalReceipt').textContent,/舞台已应用/);
   assert.match($('normalReceipt').textContent,/现场/);
   for(const [stale,ack,pattern] of [[true,9,/过期/],[false,8,/等待舞台确认/],[false,10,/等待舞台确认/],[false,'9',/等待舞台确认/]]) {
     c.session.stage.stale=stale;c.session.stage.applied_revision=ack;c.refreshTask();assert.match($('normalReceipt').textContent,pattern);
@@ -78,7 +77,7 @@ test('ordinary review distinguishes stale, waiting and exact receipt; no venue-p
 });
 
 test('ordinary TAKE cannot cut another cue arriving between pointer down and click or while stage is stale',()=>{
-  const {$,c,commands}=mount(); $('btnTake').disabled=false;
+  const {$,c,commands}=mount(true); $('btnTake').disabled=false;
   $('btnTake').fire('pointerdown'); c.session.preview.data.title='另一张卡';
   $('btnTake').fire('click'); assert.deepEqual(commands,[]); assert.match(c.notices.at(-1),/重新核对/);
   c.session.stage.stale=true; $('btnTake').fire('pointerdown'); $('btnTake').fire('click');

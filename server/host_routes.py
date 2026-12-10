@@ -199,6 +199,26 @@ async def interrupt(request):
     return web.json_response({"code": 0})
 
 
+async def advance(request):
+    """操作员推进到下一项议程（等同说“下一项”，但不需要收音）。"""
+    brain = runner.brain
+    if not brain or brain.state not in LIVE_STATES:
+        return web.json_response({"code": "invalid", "message": "host is not running"}, status=400)
+    await asyncio.to_thread(brain.advance, "operator")
+    return web.json_response({"code": 0, "data": await asyncio.to_thread(runner.status)},
+                             headers={"Cache-Control": "no-store"})
+
+
+async def close_meeting(request):
+    """操作员结束会议并出纪要（等同说“散会”）。"""
+    brain = runner.brain
+    if not brain or brain.state not in LIVE_STATES:
+        return web.json_response({"code": "invalid", "message": "host is not running"}, status=400)
+    await asyncio.to_thread(brain.close_meeting, False)
+    return web.json_response({"code": 0, "data": await asyncio.to_thread(runner.status)},
+                             headers={"Cache-Control": "no-store"})
+
+
 async def list_devices(request):
     data = await asyncio.to_thread(devices)
     # 150 等无声卡机器：服务端没设备，前端改用浏览器 enumerateDevices()
@@ -734,6 +754,8 @@ def setup_host_routes(app):
     app.router.add_post("/api/host/rebind", rebind)
     app.router.add_post("/api/host/speak", speak)
     app.router.add_post("/api/host/interrupt", interrupt)
+    app.router.add_post("/api/host/advance", advance)
+    app.router.add_post("/api/host/close", close_meeting)
     app.router.add_post("/api/host/agenda", agenda_update)
     app.router.add_get("/api/host/devices", list_devices)
     app.router.add_get("/api/host/audio", audio_ws)

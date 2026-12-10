@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>编导台</title></head>
+<body>
+<p>正在打开新版编导台…</p>
+<script>
+(function(){
+ var params=new URLSearchParams(location.search);
+ 
+ location.replace('/console-next.html'+(params.toString()?'?'+params.toString():'')+location.hash);
+})();
+</script>
+<p><a href="/console-legacy.html">旧版编导台</a></p>
+</body></html>

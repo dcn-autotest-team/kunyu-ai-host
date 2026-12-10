@@ -243,7 +243,7 @@ class ControlRoutesTest(unittest.IsolatedAsyncioTestCase):
 class ConsoleStaticTest(unittest.TestCase):
     def test_console_page_and_stage_bridge_exist(self):
         repo = Path(__file__).resolve().parents[1]
-        console = (repo / "web" / "console.html").read_text(encoding="utf-8")
+        console = (repo / "web" / "console-legacy.html").read_text(encoding="utf-8")
         # 交互逻辑独立成可缓存脚本；API 端点字面量不再要求挤在 HTML 里。
         console_js = (repo / "web" / "assets" / "console.js").read_text(encoding="utf-8")
         console_css = (repo / "web" / "assets" / "console.css").read_text(encoding="utf-8")

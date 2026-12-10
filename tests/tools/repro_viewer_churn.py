@@ -181,7 +181,7 @@ async def run(origin: str, out: Path, hold_seconds: float, server_log: Path | No
         # 3) switch to console in the same tab, then back to the stage page.
         a_before_console = await snapshot(a)
         t0 = time.monotonic()
-        await a.goto(f"{origin}/console.html", wait_until="domcontentloaded", timeout=30000)
+        await a.goto(f"{origin}/console-legacy.html", wait_until="domcontentloaded", timeout=30000)
         await asyncio.sleep(2.0)
         await a.goto(f"{origin}/index.html?show_control=0", wait_until="domcontentloaded", timeout=30000)
         after_console = await connect(a)

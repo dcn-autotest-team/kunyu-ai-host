@@ -18,7 +18,6 @@ class PracticeDesk(unittest.IsolatedAsyncioTestCase):
 
     async def test_armed_expert_launches_and_closes_lesson_without_touching_live_lease(self):
         live = self.page
-        await live.locator("#directorMode").select_option("expert")
         await live.locator('.source[data-scene="lower_third"]').click()
         await live.locator("#pvName").fill("实际备播")
         await live.locator("#btnPreviewSet").click()
@@ -66,7 +65,7 @@ class PracticeDesk(unittest.IsolatedAsyncioTestCase):
         await observe_lesson(ctx, faults)
         page = await ctx.new_page()
         await page.route("**/*", self.route)
-        await page.goto("http://console.test/console.html?actor=observer")
+        await page.goto("http://console.test/console-legacy.html?actor=observer")
         await page.wait_for_function("document.getElementById('leaseStatusText').textContent.includes('其他编导')")
         async with ctx.expect_page() as opened:
             await page.get_by_role("link", name="练一次切播").click()
@@ -87,7 +86,7 @@ class PracticeDesk(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(ctx.close)
         faults, unavailable = [], []
         await observe_lesson(ctx, faults)
-        await ctx.add_init_script("""if (location.pathname === '/console.html') {
+        await ctx.add_init_script("""if (location.pathname === '/console-legacy.html') {
             localStorage.setItem('kunyu_show_actor_v1','offline');
             localStorage.setItem('kunyu_show_lease_v1', JSON.stringify({id:'expired-fixture',actor:'offline',at:Date.now()}));
         }""")
@@ -100,7 +99,7 @@ class PracticeDesk(unittest.IsolatedAsyncioTestCase):
 
         await page.route("**/api/**", offline)
         async with page.expect_response(lambda r: r.url.endswith("/api/show/state") and r.status == 503):
-            await page.goto("http://console.test/console.html?actor=offline&note=fixture")
+            await page.goto("http://console.test/console-legacy.html?actor=offline&note=fixture")
         saved = await page.evaluate("JSON.stringify(localStorage)")
         async with ctx.expect_page() as opened:
             await page.get_by_role("link", name="练一次切播").click()
@@ -117,7 +116,7 @@ class PracticeDesk(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await page.evaluate("JSON.stringify(localStorage)"), saved)
         self.assertFalse(faults)
 
-    async def test_mode_changes_composition_without_disarming_or_cutting(self):
+    async def test_expert_composition_without_disarming_or_cutting(self):
         page = self.page
         await page.locator('.source[data-scene="lower_third"]').click()
         await page.locator("#pvName").fill("现场核对")
@@ -125,30 +124,28 @@ class PracticeDesk(unittest.IsolatedAsyncioTestCase):
         await page.wait_for_function("!document.getElementById('btnTake').disabled")
         before = self.state.snapshot()
         writes = len(self.writes)
-        for mode in ("expert", "normal"):
-            await page.locator("#directorMode").select_option(mode)
-            self.assertEqual(await page.locator("#normalTask").is_visible(), mode == "normal")
-            self.assertEqual(await page.locator("#extraSignals > summary").is_visible(), mode == "normal")
-            self.assertEqual(await page.locator("#stateRecording").is_visible(), mode == "expert")
-            self.assertEqual(await page.locator("#expertDetails > summary").is_visible(), mode == "expert")
-            for selector in ["#eventLogPanel", ".trace-strip", ".cue-sheet"]:
-                self.assertTrue(await page.locator(selector).is_hidden(), selector)
-            if mode == "expert":
-                await page.locator("#expertDetails > summary").press("Enter")
-                for selector in ["#eventLogPanel", ".trace-strip", ".cue-sheet"]:
-                    self.assertTrue(await page.locator(selector).is_visible(), selector)
-            for selector in ["#btnPanic", "#btnTake", "#programSync", "#btnGraphicSource"]:
-                self.assertTrue(await page.locator(selector).is_visible(), selector)
+        # 专家台是唯一工作区：录制/大屏常显，普通台面板不再出现。
+        self.assertFalse(await page.locator("#normalTask").is_visible())
+        self.assertFalse(await page.locator("#extraSignals > summary").is_visible())
+        self.assertTrue(await page.locator("#stateRecording").is_visible())
+        self.assertTrue(await page.locator("#expertDetails > summary").is_visible())
+        for selector in ["#eventLogPanel", ".trace-strip", ".cue-sheet"]:
+            self.assertTrue(await page.locator(selector).is_hidden(), selector)
+        await page.locator("#expertDetails > summary").press("Enter")
+        for selector in ["#eventLogPanel", ".trace-strip", ".cue-sheet"]:
+            self.assertTrue(await page.locator(selector).is_visible(), selector)
+        for selector in ["#btnPanic", "#btnTake", "#programSync", "#btnGraphicSource"]:
+            self.assertTrue(await page.locator(selector).is_visible(), selector)
         await page.locator("#directorOutput").focus()
-        await page.keyboard.press("Shift+Enter")
-        self.assertTrue(await page.locator("#btnTake").evaluate("(b) => b === document.activeElement"))
+        # 专家台的 Shift+Enter 直接切播；单独的 Enter 不能切。
+        await page.keyboard.press("Enter")
         self.assertEqual(self.writes[writes:], [])
         self.assertEqual(self.state.snapshot()["program"], before["program"])
-        await page.keyboard.press("Enter")
+        await page.keyboard.press("Shift+Enter")
         await page.wait_for_function("document.getElementById('programSync').textContent.includes('等待舞台确认')")
         self.assertEqual(self.state.snapshot()["program"]["data"]["name"], "现场核对")
         self.assertEqual(len(self.writes), writes + 1)
         self.applied = self.state.snapshot()["revision"]
-        await page.wait_for_function("document.getElementById('normalReceipt').textContent.includes('舞台已应用')")
+        await page.wait_for_function("document.getElementById('programSync').textContent === '舞台已应用'")
         self.assertEqual(self.errors, [])
 

@@ -1,4 +1,4 @@
-"""console.html 屏幕资料（DSK）交互回归。
+"""console-legacy.html 屏幕资料（DSK）交互回归。
 
 用本地静态服务器 + 内存里的 ShowState 桩，验证：
 - 「屏幕资料」是独立信号源，打开抽屉可编辑/预览；
@@ -62,7 +62,7 @@ class ConsoleGraphicTest(unittest.TestCase):
         handler = partial(SimpleHTTPRequestHandler, directory=str(WEB_DIR))
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
-        cls.base = "http://127.0.0.1:%d/console.html" % cls.httpd.server_address[1]
+        cls.base = "http://127.0.0.1:%d/console-legacy.html" % cls.httpd.server_address[1]
 
     @classmethod
     def tearDownClass(cls):
@@ -134,6 +134,7 @@ class ConsoleGraphicTest(unittest.TestCase):
 
         page.add_init_script(
             """(() => {
+                if (window !== window.top) return; // Fixture belongs to the desk, not its sandboxed rehearsal iframe.
                 localStorage.setItem('kunyu_show_actor_v1', 'director');
                 localStorage.setItem('kunyu_show_lease_v1',
                     JSON.stringify({id: 'lease-test', actor: 'director', at: Date.now()}));

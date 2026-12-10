@@ -65,6 +65,7 @@ class StageKeyboardTest(unittest.IsolatedAsyncioTestCase):
     async def test_closed_transcript_is_not_a_tab_stop(self):
         p = self.page
         await p.goto("http://keyboard.test/index.html")
+        await p.evaluate("updateStatus(true); setVideoEmpty('')")  # 播放控制条在连接后出现
         await p.locator("#btnCaptions").focus()
         trail = []
         for _ in range(25):
@@ -78,6 +79,7 @@ class StageKeyboardTest(unittest.IsolatedAsyncioTestCase):
             with self.subTest(width=width):
                 await p.set_viewport_size({"width":width,"height":860})
                 await p.goto("http://keyboard.test/index.html")
+                await p.evaluate("updateStatus(true); setVideoEmpty('')")
                 trigger = p.locator("#btnCaptions")
                 await trigger.focus()
                 await p.keyboard.press("Enter")
@@ -115,6 +117,7 @@ class StageKeyboardTest(unittest.IsolatedAsyncioTestCase):
             with self.subTest(width=width):
                 await p.set_viewport_size({"width":width,"height":860})
                 await p.goto("http://keyboard.test/index.html")
+                await p.evaluate("updateStatus(true); setVideoEmpty('')")
                 opener = p.locator("#manageTrigger")
                 await opener.focus()
                 await p.keyboard.press("Enter")
@@ -124,7 +127,10 @@ class StageKeyboardTest(unittest.IsolatedAsyncioTestCase):
                 self.assertGreaterEqual(box["x"],-0.5)
                 self.assertLessEqual(box["x"]+box["width"],width+0.5)
                 self.assertEqual(await p.evaluate("document.documentElement.scrollWidth"),width)
-                self.assertEqual(await menu.get_by_role("menuitem").count(),4)
+                self.assertEqual(await menu.get_by_role("menuitem").count(),8)
+                for href in ("/console.html","./kickoff.html","/host.html","/manage.html",
+                             "./meeting-agenda.html","./templates.html","./minutes.html","./docs.html"):
+                    self.assertEqual(await menu.locator(f"a[href='{href}']").count(),1,href)
                 await p.keyboard.press("Escape")
                 self.assertTrue(await menu.is_hidden())
                 self.assertTrue(await opener.evaluate("e=>e===document.activeElement"))
@@ -142,15 +148,16 @@ class StageKeyboardTest(unittest.IsolatedAsyncioTestCase):
         await p.context.route("**/*", self.route)  # Include the rehearsal tab.
         for name, opener, role in (
             ("index.html", "#manageTrigger", "menuitem"),
-            ("console.html", ".normal-tools summary", "link"),
+            ("console-legacy.html", None, "link"),  # 专家台首屏直接可点
         ):
             with self.subTest(page=name):
                 url = f"http://keyboard.test/{name}?control_token=fixture"
                 await p.goto(url)
                 if name == "index.html":
-                    self.assertEqual(await p.locator(".card-head a[href*='console.html']").count(), 0)
+                    self.assertEqual(await p.locator("a[href*='console.html']:not(#manageDropdown a)").count(), 0)
                     self.assertEqual(await p.locator("#manageDropdown [data-console-link]").count(), 1)
-                await p.locator(opener).click()
+                if opener:
+                    await p.locator(opener).click()
                 source_url = p.url  # The console consumes its control token on load.
                 link = p.get_by_role(role, name="启动会彩排")
                 self.assertEqual(await link.count(), 1)
@@ -167,7 +174,7 @@ class StageKeyboardTest(unittest.IsolatedAsyncioTestCase):
 
     async def console_page(self):
         p=self.page
-        await p.goto("http://keyboard.test/console.html?actor=regression")
+        await p.goto("http://keyboard.test/console-legacy.html?actor=regression")
         await p.locator("#btnLeaseAcquire").click()
         await p.wait_for_function("!document.querySelector('#btnFtb').disabled")
         snap = self.state.snapshot()
@@ -179,33 +186,26 @@ class StageKeyboardTest(unittest.IsolatedAsyncioTestCase):
         await p.wait_for_function("!document.querySelector('#btnTake').disabled")
         return p
 
-    async def test_take_shortcut_help_follows_the_current_mode(self):
+    async def test_take_shortcut_help_matches_the_expert_desk(self):
         p = await self.console_page()
         take = p.locator("#btnTake")
-        for mode, keys, hint in (
-            ("normal", "Enter", "Shift+Enter 定位「确认上屏」，再按 Enter 上屏"),
-            ("expert", "Shift+Enter", "Shift+Enter 直接上屏"),
-            ("normal", "Enter", "Shift+Enter 定位「确认上屏」，再按 Enter 上屏"),
-        ):
-            with self.subTest(mode=mode):
-                await p.locator("#directorMode").select_option(mode)
-                await p.get_by_role("button", name="设置", exact=True).click()
-                settings = p.get_by_role("dialog", name="编导台设置")
-                help_text = await settings.inner_text()
-                await settings.get_by_role("button", name="关闭设置").click()
-                self.assertIn(hint, help_text)
-                self.assertEqual(await take.get_attribute("aria-keyshortcuts"), keys)
-                self.assertEqual(await take.get_attribute("title"), hint)
+        hint = "Shift+Enter 直接上屏"
+        await p.get_by_role("button", name="设置", exact=True).click()
+        settings = p.get_by_role("dialog", name="编导台设置")
+        help_text = await settings.inner_text()
+        await settings.get_by_role("button", name="关闭设置").click()
+        self.assertIn(hint, help_text)
+        self.assertEqual(await take.get_attribute("aria-keyshortcuts"), "Shift+Enter")
+        self.assertEqual(await take.get_attribute("title"), hint)
         self.assertNotIn("take", self.commands)
 
     async def test_take_shortcut_does_not_fire_from_modal_drawer(self):
         p=await self.console_page()
         # Only the expert shortcut can cut directly outside the drawer.
-        await p.locator("#directorMode").select_option("expert")
         old=self.state.snapshot()["program"]["scene"]
         self.assertNotEqual(old,self.state.snapshot()["preview"]["scene"])
         await p.locator("#btnPreflight").click()
-        await p.get_by_role("dialog").get_by_role("button", name="审计", exact=True).focus()
+        await p.get_by_role("dialog").get_by_role("button", name="操作记录", exact=True).focus()
         # Shift+Enter on the drawer's navigation button is not an on-air command.
         await p.keyboard.press("Shift+Enter")
         await p.wait_for_timeout(180)
@@ -223,8 +223,8 @@ class StageKeyboardTest(unittest.IsolatedAsyncioTestCase):
         trigger=p.locator("#btnPreflight")
         await trigger.focus()
         await p.keyboard.press("Enter")
-        await p.get_by_role("dialog").get_by_role("button", name="审计", exact=True).click()
-        self.assertEqual(await p.locator("#drawerTitle").inner_text(),"命令记录")
+        await p.get_by_role("dialog").get_by_role("button", name="操作记录", exact=True).click()
+        self.assertEqual(await p.locator("#drawerTitle").inner_text(),"操作记录")
         await p.keyboard.press("Escape")
         self.assertTrue(await p.locator("#consoleDrawer").is_hidden())
         self.assertTrue(await trigger.evaluate("e=>e===document.activeElement"),

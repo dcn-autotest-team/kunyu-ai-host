@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """播控 UI 全功能 + 极限场景（Playwright）。
 
-Phase A：隔离实例 18057，假舞台 + 假数字人，逐一点击 console.html 的全部播控控件。
+Phase A：隔离实例 18057，假舞台 + 假数字人，逐一点击 console-legacy.html 的全部播控控件。
 Phase B：隔离实例上加载真实 index.html + show-agent，验证 6 个场景 DOM、
          监看同步缺陷、字幕回退、双舞台接管。
 Phase C：现网 8010 只读页面 smoke（不加载 index.html，不接管用户舞台）。
@@ -332,7 +332,7 @@ class UIAudit:
 
     # ── Phase A: console every control ─────────────────────────────
     async def phase_console(self, browser) -> None:
-        print("\n── Phase A: console.html 全控件 ──", flush=True)
+        print("\n── Phase A: console-legacy.html 全控件 ──", flush=True)
         self.stage = FakeStage()
         await self.stage.connect(self.session)
         await self.stage.frame()
@@ -346,7 +346,7 @@ class UIAudit:
         posts: List[str] = []
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.on("request", lambda req: posts.append(req.url) if req.method == "POST" else None)
-        await page.goto(BASE + "/console.html?actor=ui-audit", wait_until="domcontentloaded")
+        await page.goto(BASE + "/console-legacy.html?actor=ui-audit", wait_until="domcontentloaded")
         await page.wait_for_function("window.__ktConsoleReady || document.getElementById('leaseStatusText')")
         await asyncio.sleep(1.0)
 
@@ -773,7 +773,7 @@ class UIAudit:
                                             ignore_https_errors=True)
         pages = [
             ("/host.html", "鲲语 · AI 会议主持", "#btnStart"),
-            ("/console.html?actor=readonly-audit", "节目播控", "#stageOnlineChip"),
+            ("/console-legacy.html?actor=readonly-audit", "节目播控", "#stageOnlineChip"),
             ("/manage.html", "管理工作台", "#tab-admin"),
             ("/minutes.html", "会议纪要", "body"),
             ("/docs.html", "接口与运维速查", "body"),
@@ -808,9 +808,9 @@ class UIAudit:
                     bad = [u for u in posts if "/api/host/start" in u or "/offer" in u]
                     self.r.add("host.html 只读加载未启动会议/未建立 WebRTC",
                                not bad, f"posts={bad[:3]}")
-                if path.startswith("/console.html"):
+                if path.startswith("/console-legacy.html"):
                     bad = [u for u in posts if "/api/show/command" in u]
-                    self.r.add("console.html 只读加载未发播控命令",
+                    self.r.add("console-legacy.html 只读加载未发播控命令",
                                not bad, f"posts={bad[:3]}")
                     text = await page.locator("#stageOnlineText").inner_text()
                     self.r.add("现网 console 显示舞台状态", "在线" in text or "离线" in text,
