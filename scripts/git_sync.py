@@ -6,7 +6,7 @@
 - 工作树有已跟踪文件的改动时不拉取，避免覆盖他人正在改的东西。
 - 与发布代理/分支看门狗共用 /root/kunyu-release/lock，同一时间只允许一个重启者。
 - 会议进行中、正在跑门禁、舞台页正被人看着时不重启，下一轮再试。
-- 重启后轮询 /api/host/status；失败则回滚到拉取前的提交并再次重启。
+- 重启失败或 host/status 未就绪：先设发布 HOLD，安全回滚一次，验证恢复；人工检查后再解除 HOLD。
 
 用法：
   python3 -I scripts/git_sync.py             # 正常一轮（timer 调用）
@@ -85,36 +85,79 @@ def blocker() -> str | None:
 def health_ok(deadline: float) -> bool:
     while time.time() < deadline:
         try:
-            api("host/status")
-            return True
+            status = api("host/status")
+            if (type(status.get("running")) is bool
+                    and (status.get("brain") is None or isinstance(status["brain"], dict))):
+                return True
         except Exception:
-            time.sleep(2)
+            pass
+        time.sleep(2)
     return False
 
 
-def save_state(**fields) -> None:
+def save_state(*, filename="last.json", **fields) -> None:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    path = STATE_DIR / "last.json"
+    path = STATE_DIR / filename
     data = {"time": time.strftime("%Y-%m-%dT%H:%M:%S%z"), **fields}
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, sort_keys=True) + "\n")
     os.replace(tmp, path)
 
 
+def restart_healthy() -> bool:
+    try:
+        result = subprocess.run(["systemctl", "restart", SERVICE], check=False,
+                                timeout=max(120, HEALTH_TIMEOUT))
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"restart failed: {type(exc).__name__}", flush=True)
+        return False
+    return result.returncode == 0 and health_ok(time.time() + HEALTH_TIMEOUT)
+
+
 def restart_and_check(previous: str, target: str, revision: str) -> int:
     print(f"restart {SERVICE} {previous[:10]} -> {target[:10]}", flush=True)
-    subprocess.run(["systemctl", "restart", SERVICE], check=True)
-    if health_ok(time.time() + HEALTH_TIMEOUT):
+    if restart_healthy():
         (ROOT / "VERSION").write_text(target + "\n")
         save_state(result="updated", previous=previous, head=target, revision=revision)
         print(f"ok: 8010 healthy at {target[:10]}", flush=True)
         return 0
-    print(f"health check failed; rolling back to {previous[:10]}", flush=True)
-    subprocess.run(["git", "-C", str(ROOT), "reset", "--hard", previous], check=True)
-    subprocess.run(["systemctl", "restart", SERVICE], check=False)
-    (ROOT / "VERSION").write_text(previous + "\n")
-    save_state(result="rollback", previous=previous, head=previous, attempted=target)
-    print("rolled back", flush=True)
+
+    # The timer executes this script from the working tree. Restoring an
+    # older checkout can also restore older timer code, so use the HOLD file
+    # already respected by both deployment owners, rather than an in-memory
+    # flag or a new convention the rolled-back script might not understand.
+    hold = RELEASE_DIR / "HOLD"
+    try:
+        with hold.open("x") as fp:
+            fp.write(f"git-sync: {target} failed restart or health check; inspect before retry\n")
+    except FileExistsError:
+        pass  # Never overwrite the operator's existing hold or its reason.
+    print(f"deployment paused; attempting one rollback to {previous[:10]}", flush=True)
+    # A human can edit or commit while the service is starting. Refuse to
+    # overwrite their Git index or worktree; --keep also guards untracked
+    # path collisions and conflicting changes between this check and reset.
+    if head() != target:
+        why = "working HEAD changed"
+    elif (work := git("status", "--porcelain", "--untracked-files=no")).returncode or work.stdout.strip():
+        why = "worktree or index changed"
+    elif git("reset", "--keep", previous).returncode != 0:
+        why = "worktree could not be restored without overwriting changes"
+    elif not restart_healthy():
+        why = "previous release failed restart or health check"
+    else:
+        why = None
+        (ROOT / "VERSION").write_text(previous + "\n")
+
+    result = "rollback-failed" if why else "rollback"
+    fields = dict(result=result, previous=previous, head=head(), attempted=target)
+    if why:
+        fields["reason"] = why
+        print(f"!! recovery not verified: {why}", flush=True)
+    else:
+        print("rolled back and healthy", flush=True)
+    save_state(filename="last-recovery.json", **fields)  # survives subsequent HOLD ticks
+    save_state(**fields)
+    print(f"inspect {SERVICE} and last-recovery.json before lifting {hold}", flush=True)
     return 1
 
 
@@ -173,7 +216,12 @@ def run(dry_run: bool, force: bool) -> int:
             print(f"deferred: {why}", flush=True)
             save_state(result="deferred", reason=why, head=current, remote=target)
             return 0
-        merged = git("merge", "--ff-only", f"{REMOTE}/{BRANCH}")
+        work = git("status", "--porcelain", "--untracked-files=no")
+        if ((RELEASE_DIR / "HOLD").exists() or head() != current or work.returncode
+                or work.stdout.strip()):
+            print("deferred: HOLD or working tree changed before deployment", flush=True)
+            return 0
+        merged = git("merge", "--ff-only", target)
         if merged.returncode != 0:
             print(f"skip: ff merge failed: {merged.stderr.strip()[:200]}", flush=True)
             save_state(result="merge-failed", head=current, remote=target)
