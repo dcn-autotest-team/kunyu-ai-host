@@ -544,7 +544,7 @@ class MeetingHost:
                     meeting_id=self.meeting_id,
                     agenda=self.agenda,
                     root=MINUTES_DIR,
-                    llm=llm_pool.get_pool().chat,
+                    llm=llm_pool.get_pool(),  # 提取器要的是 openai-like（.chat.completions），不是 _Chat 门面
                 )
             except Exception as exc:
                 logger.warning("[HOST] structured minutes disabled: %s", exc)

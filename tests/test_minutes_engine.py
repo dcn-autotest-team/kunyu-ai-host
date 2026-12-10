@@ -60,6 +60,22 @@ class FakeLLM:
         return value
 
 
+class FakeOpenAIChat:
+    """像 LLMPool 一样只暴露 .chat.completions.create 的门面。"""
+
+    def __init__(self, payload):
+        self.payload = payload
+        self.calls = 0
+        outer = self
+
+        class _Completions:
+            def create(self, **kwargs):
+                outer.calls += 1
+                return mock.Mock(choices=[mock.Mock(message=mock.Mock(content=outer.payload))])
+
+        self.chat = mock.Mock(completions=_Completions())
+
+
 def _engine(tmp, llm=None, **kwargs):
     return MinutesEngine(
         meeting_id="m1",
@@ -77,6 +93,20 @@ def _ingest(engine, turns):
             turn_id=turn_id, text=text, t=1700000000 + turn_id,
             agenda_index=0, agenda_item={"index": 0, "title": "项目进展"},
         )
+
+
+class LLMFacadeTest(unittest.TestCase):
+    def test_openai_like_facade_is_used_for_extraction(self):
+        with tempfile.TemporaryDirectory(prefix="minutes-") as tmp:
+            llm = FakeOpenAIChat(_payload([{
+                "type": "action", "text": "确认联调时间", "owner": "张伟",
+                "evidence": [{"turn_id": 1, "quote": "联调时间还没定"}],
+            }]))
+            engine = _engine(tmp, llm=llm, max_calls_per_minute=10)
+            _ingest(engine, [(1, "联调时间还没定")])
+            self.assertTrue(engine.flush_item("test", wait=True))
+            self.assertEqual(llm.calls, 1)
+            self.assertEqual([x["text"] for x in engine.items], ["确认联调时间"])
 
 
 class SchemaValidationTest(unittest.TestCase):
