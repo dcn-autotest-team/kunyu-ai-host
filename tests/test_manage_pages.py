@@ -13,6 +13,7 @@ import array
 import io
 import json
 import math
+import re
 import threading
 import unittest
 import wave
@@ -204,9 +205,20 @@ class ManagePageTest(unittest.TestCase):
             ("**/api/admin/metrics*", json_route(METRICS)),
             ("**/api/admin/profiles", json_route({"code": 0, "data": {"profiles": [], "active": None, "token": "test-token"}})),
             ("**/api/host/status", json_route(HOST_STATUS)),
+            ("**/api/show/state", json_route({"code": 0, "data": {
+                "revision": 0, "meeting": {"running": False}, "lease": None}})),
             ("**/v1/audio/voices", json_route(voices or VOICES)),
         ]
-        routes.append(("**/api/host/minutes", minutes or (lambda route: route.fulfill(
+        routes.append(("**/api/host/minutes/list", json_route({"code": 0, "data": {
+            "dir": "test/meetings.db",
+            "items": [{
+                "meeting_id": "m1", "title": "", "status": "closed",
+                "file": "20261204-1000.md", "time": "12-04 10:00",
+                "date": "2026-12-04", "clock": "10:00", "size": len(MINUTES_MD),
+                "duration_s": 60, "agenda": ["议程"], "latest": True,
+            }],
+        }})))
+        routes.append((re.compile(r".*/api/host/minutes(?:\?|$)"), minutes or (lambda route: route.fulfill(
             status=200, content_type="text/markdown", body=MINUTES_MD))))
         return routes
 

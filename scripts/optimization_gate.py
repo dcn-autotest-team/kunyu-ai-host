@@ -118,6 +118,7 @@ CURATED_TESTS = [
     "tests.test_close_meeting_order",
     "tests.test_turn_detector",
     "tests.test_minutes_engine",
+    "tests.test_minutes_list_items",
     "tests.test_brain_kb_wiring",
     "tests.test_meeting_id_isolation",
     "tests.test_host_agenda",

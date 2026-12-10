@@ -13,7 +13,10 @@
     <title>会议纪要 · 鲲语</title>
     <link rel="stylesheet" href="/assets/minutes-doc.css">
     <style>
-        :root { --red: #D7001B; --ink: #18181B; --zinc-500: #71717A; --line: #E4E4E7; --bg: #F4F4F5; }
+        :root {
+            --red: #D7001B; --ink: #18181B; --zinc-700: #3F3F46; --zinc-500: #71717A;
+            --zinc-400: #A1A1AA; --line: #E4E4E7; --bg: #F4F4F5; --surface: #FFFFFF;
+        }
         * { box-sizing: border-box; }
         body {
             margin: 0; background: var(--bg); color: var(--ink);
@@ -23,7 +26,7 @@
         .topline { height: 3px; background: var(--red); }
         .bar {
             display: flex; align-items: center; justify-content: space-between; gap: 16px;
-            padding: 14px 28px; background: #FFFFFF; border-bottom: 1px solid var(--line);
+            padding: 14px 28px; background: var(--surface); border-bottom: 1px solid var(--line);
         }
         .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
         .brand img { height: 32px; width: auto; }
@@ -32,36 +35,164 @@
         .actions { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
         .btn {
             display: inline-flex; align-items: center; height: 32px; padding: 0 11px;
-            border: 1px solid var(--line); border-radius: 8px; background: #FFFFFF;
+            border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
             color: var(--ink); font-size: 12px; font-weight: 600; text-decoration: none; cursor: pointer;
+            font-family: inherit;
         }
         .btn:hover { border-color: #D4D4D8; }
+        .btn-icon { width: 32px; padding: 0; justify-content: center; }
+        .btn-icon svg { display: block; }
         .btn-primary { background: var(--red); border-color: var(--red); color: #FFFFFF; }
         .btn-primary:hover { background: #B00016; border-color: #B00016; }
-        .paper-wrap { padding: 26px 20px 60px; }
-        .paper {
-            width: min(920px, 100%); margin: 0 auto; padding: 38px 46px 32px;
-            background: #FFFFFF; border: 1px solid var(--line); border-radius: 12px;
-            box-shadow: 0 18px 45px -32px rgba(24,24,27,.35);
+
+        /* ── 左侧纪要目录 + 右侧正文 ─────────────────────────── */
+        .shell {
+            display: grid; grid-template-columns: minmax(0, 296px) minmax(0, 1fr);
+            align-items: start; gap: 22px; max-width: 1340px; margin: 0 auto;
+            padding: 20px 24px 64px;
         }
-        .empty { padding: 30px; color: var(--zinc-500); }
-        .tabs { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 16px 20px 0; }
+        .rail {
+            position: sticky; top: 14px; display: flex; flex-direction: column;
+            max-height: calc(100vh - 34px); overflow: hidden;
+            background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+            box-shadow: 0 18px 45px -40px rgba(24, 24, 27, .45);
+        }
+        .rail-head { padding: 15px 16px 11px; border-bottom: 1px solid var(--line); }
+        .rail-title {
+            display: flex; align-items: center; gap: 8px;
+            font-size: 13px; font-weight: 750; letter-spacing: .01em;
+        }
+        .rail-count {
+            display: inline-flex; align-items: center; height: 20px; padding: 0 8px;
+            border-radius: 999px; background: #FEF2F2; color: var(--red);
+            font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums;
+            margin-left: auto;
+        }
+        .rail-count.is-zero { background: var(--bg); color: var(--zinc-400); }
+        .rail-sub { margin-top: 4px; color: var(--zinc-500); font-size: 11px; }
+        .rail-search { padding: 10px 14px 8px; }
+        .rail-search input {
+            width: 100%; height: 30px; padding: 0 10px;
+            border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
+            color: var(--ink); font: inherit; font-size: 12px;
+        }
+        .rail-search input::placeholder { color: var(--zinc-400); }
+        .rail-search input:focus {
+            outline: none; border-color: #D4D4D8; background: var(--surface);
+            box-shadow: 0 0 0 3px rgba(215, 0, 27, .09);
+        }
+        .rail-list {
+            flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+            padding: 2px 8px 12px; scrollbar-width: thin;
+        }
+        .rail-group {
+            position: sticky; top: 0; z-index: 1; padding: 9px 8px 4px;
+            background: var(--surface); color: var(--zinc-400);
+            font-size: 10.5px; font-weight: 700; letter-spacing: .03em;
+        }
+        .rail-item {
+            display: block; width: 100%; margin-top: 2px; padding: 8px 10px 9px;
+            border: 1px solid transparent; border-radius: 9px; background: transparent;
+            color: inherit; font: inherit; text-align: left; cursor: pointer;
+        }
+        .rail-item:hover { background: var(--bg); border-color: var(--line); }
+        .rail-item.is-active { background: #FEF2F2; border-color: #F3C4C8; }
+        .rail-item:focus-visible { outline: 2px solid var(--red); outline-offset: 1px; }
+        .rail-item-top { display: flex; align-items: center; gap: 7px; }
+        .rail-time {
+            color: var(--ink); font-size: 12px; font-weight: 700;
+            font-variant-numeric: tabular-nums;
+        }
+        .rail-item.is-active .rail-time { color: var(--red); }
+        .rail-dur { color: var(--zinc-500); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+        .rail-badge {
+            display: inline-flex; align-items: center; height: 16px; padding: 0 6px; margin-left: auto;
+            border-radius: 999px; background: var(--red); color: #FFFFFF;
+            font-size: 9.5px; font-weight: 700; letter-spacing: .02em;
+        }
+        .rail-agenda {
+            display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+            overflow: hidden; margin-top: 3px;
+            color: var(--zinc-500); font-size: 11px; line-height: 1.5; word-break: break-word;
+        }
+        .rail-empty { padding: 16px 14px 22px; color: var(--zinc-500); font-size: 12px; line-height: 1.75; }
+        .rail-empty a { color: var(--red); }
+        .rail-foot {
+            display: flex; align-items: center; justify-content: space-between; gap: 10px;
+            padding: 9px 15px; border-top: 1px solid var(--line);
+            color: var(--zinc-400); font-size: 10.5px;
+        }
+
+        .doc { min-width: 0; }
+        .tabs { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 2px 8px 0; }
         .tab {
             height: 32px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px;
-            background: #FFFFFF; color: var(--zinc-500); font-size: 12px; font-weight: 650;
-            cursor: pointer; text-decoration: none;
+            background: var(--surface); color: var(--zinc-500); font-size: 12px; font-weight: 650;
+            cursor: pointer; text-decoration: none; font-family: inherit;
         }
         .tab.is-active { background: var(--red); border-color: var(--red); color: #FFFFFF; }
+        .paper-wrap { padding: 16px 0 0; }
+        .paper {
+            position: relative; width: min(920px, 100%); margin: 0 auto; padding: 38px 46px 32px;
+            background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+            box-shadow: 0 18px 45px -32px rgba(24, 24, 27, .35);
+        }
+        .paper.is-busy::after {
+            content: ''; position: absolute; left: 0; top: 0; width: 100%; height: 2px;
+            border-radius: 12px 12px 0 0;
+            background: linear-gradient(90deg, transparent, var(--red), transparent);
+            animation: kt-loading 1.1s linear infinite;
+        }
+        @keyframes kt-loading {
+            from { opacity: .25; transform: scaleX(.35); transform-origin: left; }
+            50% { opacity: 1; transform: scaleX(1); transform-origin: left; }
+            to { opacity: .25; transform: scaleX(.35); transform-origin: left; }
+        }
+        .empty {
+            padding: 54px 46px 50px; color: var(--zinc-500);
+            display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 360px);
+            align-items: center; gap: 40px; text-align: left;
+        }
+        .empty-copy h3 {
+            margin: 0; color: var(--ink); font-size: 20px; line-height: 1.3;
+            font-weight: 750; letter-spacing: -.02em;
+        }
+        .empty-copy p { margin: 10px 0 0; font-size: 13px; line-height: 1.75; }
+        .empty-note { color: var(--zinc-500); }
+        .empty-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+        .empty-art { width: 100%; max-width: 360px; justify-self: end; color: var(--ink); }
+        .empty-art svg { display: block; width: 100%; height: auto; }
+
+        /* 白色横版 Logo 很宽（2221×223），窄屏下会挤掉标题和按钮，改为分行排列 */
+        @media (max-width: 980px) {
+            .bar { flex-wrap: wrap; }
+            .brand { flex-wrap: wrap; }
+            .brand > div { flex: 1 1 100%; min-width: 0; }
+            .shell { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 14px 18px 48px; }
+            .rail { position: static; max-height: none; }
+            .rail-list { max-height: 264px; }
+            .tabs { justify-content: flex-start; }
+        }
         @media (max-width: 640px) {
             .bar { padding: 12px 16px; flex-wrap: wrap; }
-            .paper { padding: 24px 20px; border-radius: 0; border-left: 0; border-right: 0; }
-            .paper-wrap { padding: 0 0 30px; }
+            .shell { padding: 12px 12px 30px; gap: 12px; }
+            .rail { border-radius: 10px; }
+            .rail-list { max-height: 216px; }
+            .paper-wrap { padding: 12px 0 0; }
+            .paper { padding: 22px 18px 20px; border-radius: 10px; }
+            .empty { grid-template-columns: 1fr; padding: 30px 18px; gap: 22px; }
+            .empty-copy h3 { font-size: 18px; }
+            .empty-art { justify-self: center; max-width: 220px; }
+            .tabs { padding: 0 4px; overflow-x: auto; }
+            .tab { flex: 0 0 auto; }
         }
         @media print {
-            .topline, .bar { display: none; }
+            .topline, .bar, .rail, .tabs { display: none; }
             body { background: #FFFFFF; }
+            .shell { display: block; padding: 0; }
             .paper-wrap { padding: 0; }
             .paper { width: 100%; box-shadow: none; border: 0; padding: 0; }
+            .paper.is-busy::after { display: none; }
         }
 
         /* 深色主题（默认）：页面外壳换 token；浅色保持原样。
@@ -72,6 +203,28 @@
             html[data-theme="dark"] .brand-title { color: var(--kt-text-1); }
             html[data-theme="dark"] .btn { background: var(--kt-surface-2); border-color: var(--kt-border); color: var(--kt-text-2); }
             html[data-theme="dark"] .btn:hover { border-color: var(--kt-red-line); color: var(--kt-red-ink); }
+            html[data-theme="dark"] .rail {
+                background: var(--kt-surface-solid); border-color: var(--kt-border);
+                box-shadow: var(--kt-shadow-card);
+            }
+            html[data-theme="dark"] .rail-head, html[data-theme="dark"] .rail-foot { border-color: var(--kt-border-2); }
+            html[data-theme="dark"] .rail-title { color: var(--kt-text-1); }
+            html[data-theme="dark"] .rail-count { background: var(--kt-red-soft); color: var(--kt-red-ink); }
+            html[data-theme="dark"] .rail-count.is-zero { background: var(--kt-surface-2); color: var(--kt-text-4); }
+            html[data-theme="dark"] .rail-sub, html[data-theme="dark"] .rail-dur,
+            html[data-theme="dark"] .rail-agenda, html[data-theme="dark"] .rail-empty { color: var(--kt-text-3); }
+            html[data-theme="dark"] .rail-foot { color: var(--kt-text-4); }
+            html[data-theme="dark"] .rail-empty a { color: var(--kt-red-ink); }
+            html[data-theme="dark"] .rail-search input {
+                background: var(--kt-input-bg); border-color: var(--kt-border); color: var(--kt-text-2);
+            }
+            html[data-theme="dark"] .rail-search input::placeholder { color: var(--kt-text-4); }
+            html[data-theme="dark"] .rail-search input:focus { border-color: var(--kt-red-line); background: var(--kt-input-bg); }
+            html[data-theme="dark"] .rail-group { background: var(--kt-surface-solid); color: var(--kt-text-4); }
+            html[data-theme="dark"] .rail-item:hover { background: var(--kt-hover-bg); border-color: var(--kt-border); }
+            html[data-theme="dark"] .rail-item.is-active { background: var(--kt-red-soft); border-color: var(--kt-red-line); }
+            html[data-theme="dark"] .rail-time { color: var(--kt-text-1); }
+            html[data-theme="dark"] .rail-item.is-active .rail-time { color: var(--kt-red-ink); }
             html[data-theme="dark"] .tab { background: var(--kt-surface-2); border-color: var(--kt-border); color: var(--kt-text-3); }
             html[data-theme="dark"] .tab.is-active { background: var(--kt-red); border-color: var(--kt-red); color: var(--kt-on-red); }
             html[data-theme="dark"] .paper {
@@ -79,6 +232,8 @@
                 box-shadow: var(--kt-shadow-card);
             }
             html[data-theme="dark"] .empty { color: var(--kt-text-3); }
+            html[data-theme="dark"] .empty-copy h3 { color: var(--kt-text-1); }
+            html[data-theme="dark"] .empty-art { color: var(--kt-text-2); }
         }
     </style>
     <link rel="stylesheet" href="/assets/theme.css">
@@ -94,48 +249,340 @@
         </div>
     </div>
     <div class="actions kt-header-actions">
-        <a class="btn" id="rawLink" href="/api/host/minutes" target="_blank">原始 Markdown</a>
-        <button class="btn" type="button" onclick="window.print()">打印 / 存 PDF</button>
+        <button class="btn btn-icon" id="downloadPdf" type="button" onclick="window.print()" aria-label="下载 PDF" title="下载 PDF（在打印对话框中选择“另存为 PDF”）"><svg aria-hidden="true" width="17" height="17"><use href="/assets/ui-actions.svg?v=2#download"/></svg></button>
         <a class="btn btn-primary" href="/host.html">返回主持页</a>
     </div>
 </header>
 
-<main class="paper-wrap">
-    <div class="tabs" role="tablist" aria-label="纪要视图">
-        <button type="button" class="tab is-active" data-view="summary" onclick="showMinutesView('summary')">会议纪要</button>
-        <button type="button" class="tab" data-view="transcript" onclick="showMinutesView('transcript')">文字记录</button>
-        <button type="button" class="tab" data-view="actions" onclick="showMinutesView('actions')">主持过程</button>
-    </div>
-    <article class="paper" id="paper">
-        <div class="empty">正在读取纪要…</div>
-    </article>
+
+<main class="shell">
+    <aside class="rail" aria-label="纪要目录">
+        <div class="rail-head">
+            <div class="rail-title"><span>纪要目录</span><span class="rail-count is-zero" id="railCount">0</span></div>
+            <div class="rail-sub" id="railSub">按会议时间倒序</div>
+        </div>
+        <div class="rail-search">
+            <input id="railSearch" type="search" autocomplete="off" placeholder="筛选议程 / 时间" aria-label="筛选纪要">
+        </div>
+        <div class="rail-list" id="railList"><div class="rail-empty">正在读取纪要目录…</div></div>
+        <div class="rail-foot"><span id="railFoot">仅展示最近 30 份</span><span>只读</span></div>
+    </aside>
+
+    <section class="doc">
+        <div class="tabs" role="tablist" aria-label="纪要视图">
+            <button type="button" class="tab is-active" data-view="summary" role="tab" aria-selected="true" onclick="showMinutesView('summary')">会议纪要</button>
+            <button type="button" class="tab" data-view="transcript" role="tab" aria-selected="false" onclick="showMinutesView('transcript')">文字记录</button>
+            <button type="button" class="tab" data-view="actions" role="tab" aria-selected="false" onclick="showMinutesView('actions')">主持过程</button>
+        </div>
+        <div class="paper-wrap">
+            <article class="paper" id="paper" aria-live="polite">
+                <div class="empty">正在读取纪要…</div>
+            </article>
+        </div>
+    </section>
 </main>
 
 <script src="/assets/minutes-doc.js"></script>
 <script>
 (function () {
+    'use strict';
     const paper = document.getElementById('paper');
-    const raw = document.getElementById('rawLink');
-    const file = new URLSearchParams(location.search).get('file') || '';
-    const url = '/api/host/minutes' + (file ? '?file=' + encodeURIComponent(file) : '');
-    let minutesMarkdown = '';
-    raw.href = url;
-    window.showMinutesView = function (view) {
-        if (!minutesMarkdown) return;
-        paper.innerHTML = '';
-        paper.appendChild(renderMinutesMarkdown(minutesMarkdown, { view: view }));
-        document.querySelectorAll('.tab').forEach(b => b.classList.toggle('is-active', b.dataset.view === view));
-        document.title = (view === 'transcript' ? '文字记录' : view === 'actions' ? '主持过程' : '会议纪要') + ' · 鲲语';
+    const railList = document.getElementById('railList');
+    const railCount = document.getElementById('railCount');
+    const railSub = document.getElementById('railSub');
+    const railFoot = document.getElementById('railFoot');
+    const railSearch = document.getElementById('railSearch');
+    const VIEW_TITLES = { summary: '会议纪要', transcript: '文字记录', actions: '主持过程' };
+    const initialFile = new URLSearchParams(location.search).get('file') || '';
+
+    let items = [];
+    let currentFile = '';
+    let markdown = '';
+    let view = 'summary';
+    let seq = 0;
+    let listFailed = false;
+
+    function docUrl(file) {
+        return '/api/host/minutes' + (file ? '?file=' + encodeURIComponent(file) : '');
+    }
+
+    function pad(n) { return String(n).padStart(2, '0'); }
+
+    function clockOf(item) { return item.clock || (item.time ? item.time.slice(6) : ''); }
+
+    function dayLabel(dateStr) {
+        if (!dateStr) return '更早';
+        const day = new Date(dateStr + 'T00:00:00');
+        if (Number.isNaN(day.getTime())) return '更早';
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const diff = Math.round((today.getTime() - day.getTime()) / 86400000);
+        const short = dateStr.slice(5, 7) + '-' + dateStr.slice(8, 10);
+        const withYear = dateStr.slice(0, 4) === String(today.getFullYear()) ? short : dateStr.slice(0, 10);
+        if (diff === 0) return '今天 · ' + short;
+        if (diff === 1) return '昨天 · ' + short;
+        const week = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][day.getDay()];
+        return withYear + ' · ' + week;
+    }
+
+    function durationLabel(seconds) {
+        const value = Number(seconds) || 0;
+        if (value <= 0) return '';
+        if (value < 60) return value + ' 秒';
+        const minutes = Math.round(value / 60);
+        if (minutes < 60) return minutes + ' 分钟';
+        const hours = Math.floor(minutes / 60);
+        const rest = minutes % 60;
+        return rest ? hours + ' 小时 ' + rest + ' 分' : hours + ' 小时';
+    }
+
+    function agendaLabel(item) {
+        const agenda = Array.isArray(item.agenda) ? item.agenda : [];
+        if (!agenda.length) return item.title || '会议纪要';
+        const shown = agenda.slice(0, 3).join(' · ');
+        return agenda.length > 3 ? shown + ' 等 ' + agenda.length + ' 项' : shown;
+    }
+
+    function searchText(item) {
+        return [clockOf(item), item.time, item.date, item.meeting_id, item.title,
+            (item.agenda || []).join(' ')].join(' ').toLowerCase();
+    }
+
+    function railButton(item) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'rail-item' + (item.file === currentFile ? ' is-active' : '');
+        button.dataset.file = item.file;
+        if (item.file === currentFile) button.setAttribute('aria-current', 'true');
+        button.title = (item.time || '') + (item.agenda && item.agenda.length ? ' · ' + item.agenda.join(' / ') : '');
+
+        const top = document.createElement('span');
+        top.className = 'rail-item-top';
+        const time = document.createElement('span');
+        time.className = 'rail-time';
+        time.textContent = clockOf(item) || '纪要';
+        top.appendChild(time);
+        const duration = durationLabel(item.duration_s);
+        if (duration) {
+            const span = document.createElement('span');
+            span.className = 'rail-dur';
+            span.textContent = duration;
+            top.appendChild(span);
+        }
+        if (item.latest) {
+            const badge = document.createElement('span');
+            badge.className = 'rail-badge';
+            badge.textContent = '最新';
+            top.appendChild(badge);
+        }
+        button.appendChild(top);
+
+        const sub = document.createElement('span');
+        sub.className = 'rail-agenda';
+        sub.textContent = agendaLabel(item);
+        button.appendChild(sub);
+
+        button.addEventListener('click', () => openFile(item.file));
+        return button;
+    }
+
+    function railMessage(text, linkHref, linkText) {
+        const box = document.createElement('div');
+        box.className = 'rail-empty';
+        box.appendChild(document.createTextNode(text));
+        if (linkHref) {
+            box.appendChild(document.createElement('br'));
+            const link = document.createElement('a');
+            link.href = linkHref;
+            link.textContent = linkText;
+            box.appendChild(link);
+        }
+        return box;
+    }
+
+    function renderRail() {
+        const query = railSearch.value.trim().toLowerCase();
+        const visible = query ? items.filter(item => searchText(item).includes(query)) : items.slice();
+        railList.replaceChildren();
+        railCount.textContent = String(visible.length);
+        railCount.classList.toggle('is-zero', !visible.length);
+        railFoot.textContent = items.length >= 30 ? '仅展示最近 30 份' : '共 ' + items.length + ' 份纪要';
+
+        if (!items.length) {
+            railSub.textContent = listFailed ? '纪要目录读取失败' : '结束会议后自动生成';
+            railList.appendChild(railMessage(
+                listFailed ? '暂时读不到纪要目录，右侧仍会尝试打开最新一份。' : '还没有纪要。结束一场会议后，鲲语会自动整理摘要、待办和文字记录。',
+                '/host.html', '去主持页开一场会'));
+            return;
+        }
+        if (!visible.length) {
+            railSub.textContent = '没有匹配的纪要';
+            railList.appendChild(railMessage('没有议程或时间包含「' + railSearch.value.trim() + '」的纪要。'));
+            return;
+        }
+        railSub.textContent = query
+            ? '筛选出 ' + visible.length + ' / ' + items.length + ' 份'
+            : '共 ' + items.length + ' 份 · 最近在前';
+
+        let group = '';
+        visible.forEach(item => {
+            const label = dayLabel(item.date);
+            if (label !== group) {
+                group = label;
+                const head = document.createElement('div');
+                head.className = 'rail-group';
+                head.textContent = label;
+                railList.appendChild(head);
+            }
+            railList.appendChild(railButton(item));
+        });
+    }
+
+    function highlightRail() {
+        railList.querySelectorAll('.rail-item').forEach(button => {
+            const active = button.dataset.file === currentFile;
+            button.classList.toggle('is-active', active);
+            if (active) button.setAttribute('aria-current', 'true');
+            else button.removeAttribute('aria-current');
+        });
+    }
+
+    function renderView(next) {
+        view = next || view;
+        if (!markdown) return;
+        paper.replaceChildren(renderMinutesMarkdown(markdown, { view: view }));
+        document.querySelectorAll('.tab').forEach(tab => {
+            const active = tab.dataset.view === view;
+            tab.classList.toggle('is-active', active);
+            tab.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+        const clock = currentFile && items.some(i => i.file === currentFile)
+            ? clockOf(items.find(i => i.file === currentFile))
+            : '';
+        document.title = VIEW_TITLES[view] + (clock ? ' · ' + clock : '') + ' · 鲲语';
+    }
+
+    window.showMinutesView = function (next) {
+        if (!markdown) return;
+        renderView(next);
     };
-    fetch(url).then(resp => {
-        if (!resp.ok) throw new Error('纪要不存在或尚未生成');
-        return resp.text();
-    }).then(text => {
-        minutesMarkdown = text || '';
-        window.showMinutesView('summary');
-    }).catch(err => {
-        paper.innerHTML = '<div class="empty">' + (err.message || '读取失败') + '</div>';
+
+    function syncUrl(file) {
+        const url = location.pathname + (file ? '?file=' + encodeURIComponent(file) : '');
+        if (url !== location.pathname + location.search) {
+            history.replaceState(null, '', url);
+        }
+    }
+
+    function showEmpty(heading, message, note, allowLatest) {
+        const box = document.createElement('div');
+        box.className = 'empty';
+
+        const copy = document.createElement('div');
+        copy.className = 'empty-copy';
+        const title = document.createElement('h3');
+        title.textContent = heading;
+        const desc = document.createElement('p');
+        desc.textContent = message;
+        const extra = document.createElement('p');
+        extra.className = 'empty-note';
+        extra.textContent = note;
+        const actions = document.createElement('div');
+        actions.className = 'empty-actions';
+        if (allowLatest && items.length) {
+            const latest = document.createElement('button');
+            latest.className = 'btn btn-primary';
+            latest.type = 'button';
+            latest.textContent = '打开最新纪要';
+            latest.addEventListener('click', () => openFile(items[0].file));
+            actions.appendChild(latest);
+        }
+        const back = document.createElement('a');
+        back.className = 'btn';
+        back.href = '/host.html';
+        back.textContent = '返回主持页';
+        actions.appendChild(back);
+        copy.appendChild(title);
+        copy.appendChild(desc);
+        copy.appendChild(extra);
+        copy.appendChild(actions);
+
+        const art = document.createElement('div');
+        art.className = 'empty-art';
+        if (window.fillMinutesArt) window.fillMinutesArt(art, '/assets/minutes-art/minutes-notes.svg');
+
+        box.appendChild(copy);
+        box.appendChild(art);
+        paper.replaceChildren(box);
+    }
+
+    async function openFile(file) {
+        const requested = file || '';
+        const token = ++seq;
+        currentFile = requested;
+        highlightRail();
+        paper.classList.add('is-busy');
+        paper.setAttribute('aria-busy', 'true');
+        if (requested && window.matchMedia && window.matchMedia('(max-width: 980px)').matches) {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        try {
+            const response = await fetch(docUrl(requested), { cache: 'no-store' });
+            if (!response.ok) {
+                throw new Error(response.status === 404
+                    ? '这份纪要还没有生成，或已经被移除。'
+                    : '读取纪要失败（HTTP ' + response.status + '）。');
+            }
+            const text = await response.text();
+            if (token !== seq) return;
+            markdown = text || '';
+            renderView(view);
+            syncUrl(requested);
+        } catch (err) {
+            if (token !== seq) return;
+            markdown = '';
+            const hasDoc = Boolean(requested);
+            showEmpty(
+                hasDoc ? '这份纪要读取失败' : '还没有可显示的纪要',
+                (err && err.message) || '读取失败',
+                hasDoc
+                    ? '可以换一份纪要，或回到主持页重新生成。'
+                    : '结束会议后，鲲语会自动整理会议摘要、待办和文字记录；也可以回到主持页开始一场会议。',
+                hasDoc);
+            document.title = '会议纪要 · 鲲语';
+        } finally {
+            if (token === seq) {
+                paper.classList.remove('is-busy');
+                paper.removeAttribute('aria-busy');
+            }
+        }
+    }
+
+    railSearch.addEventListener('input', renderRail);
+    railSearch.addEventListener('keydown', event => {
+        if (event.key === 'Escape') {
+            railSearch.value = '';
+            renderRail();
+        }
     });
+
+    async function boot() {
+        try {
+            const response = await fetch('/api/host/minutes/list', { cache: 'no-store' });
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            const payload = (await response.json()).data || {};
+            items = (payload.items || []).filter(item => item && item.file);
+        } catch (err) {
+            listFailed = true;
+            items = [];
+        }
+        renderRail();
+        const fromUrl = items.some(item => item.file === initialFile) ? initialFile : '';
+        const wanted = fromUrl || initialFile || (items.length ? items[0].file : '');
+        await openFile(wanted);
+    }
+
+    boot();
 })();
 </script>
 </body>

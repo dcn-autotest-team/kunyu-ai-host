@@ -31,6 +31,11 @@ class CloseMeetingOrderTest(unittest.TestCase):
         p = mock.patch.dict("os.environ", env)
         p.start()
         self.addCleanup(p.stop)
+        # host.brain 在 import 时就把 MINUTES_DIR 固化成生产目录，改 env 已经太晚；
+        # 不替换会把单测纪要写进 meeting_host/minutes（并出现在纪要目录里）。
+        root = mock.patch("host.brain.MINUTES_DIR", Path(self.tmp.name) / "minutes")
+        root.start()
+        self.addCleanup(root.stop)
 
     def _brain(self):
         brain = MeetingHost("sid", [{"title": "a", "minutes": 2}], meeting_id="m1")

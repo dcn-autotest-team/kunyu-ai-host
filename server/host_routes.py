@@ -388,41 +388,103 @@ async def agenda_update(request):
         return web.json_response({"code": "internal", "message": str(e)}, status=500)
 
 
-def _minutes_stamp(row):
-    """纪要时间：兼容 ISO 串和旧数据里的 Unix 时间戳字符串。"""
-    raw = row.get("ended_at") or row.get("started_at") or row.get("updated_at") or ""
-    text = str(raw).strip()
-    if not text:
-        return 0.0
+MINUTES_LIST_LIMIT = 30
+# 库里有很多“关会但没生成纪要”的会议行（测试和空场次），若直接取前 30 条，
+# 纪要目录会被这些空行挤满、旧纪要打不开。多取一些行，只保留真正有 md 的。
+MINUTES_LIST_SCAN = 200
+
+
+def _minutes_when(text):
+    """把 ISO 串或旧数据里的 Unix 时间戳串解析成 datetime；解析不了返回 None。"""
+    raw = str(text or "").strip()
+    if not raw:
+        return None
     try:
-        if text.replace(".", "", 1).isdigit():
-            return float(text)
-        return datetime.fromisoformat(text).timestamp()
+        if raw.replace(".", "", 1).isdigit():
+            return datetime.fromtimestamp(float(raw))
+        return datetime.fromisoformat(raw)
     except (TypeError, ValueError, OSError, OverflowError):
-        return 0.0
+        return None
+
+
+def _minutes_stamp(row):
+    """纪要排序时间：优先结束时间，其次开始/更新时间。"""
+    for key in ("ended_at", "started_at", "updated_at"):
+        when = _minutes_when(row.get(key))
+        if when:
+            return when.timestamp()
+    return 0.0
+
+
+def _minutes_agenda(raw):
+    """议程标题（来自 meetings.agenda_json），给目录做副标题。"""
+    try:
+        data = json.loads(raw or "[]")
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(data, list):
+        return []
+    titles = []
+    for item in data:
+        title = item.get("title") if isinstance(item, dict) else item
+        text = str(title or "").strip()
+        if text:
+            titles.append(text[:80])
+    return titles
+
+
+def _minutes_item(row):
+    """一条纪要目录项；没有生成纪要（md_name 为空）的会议不返回。"""
+    file_name = str(row.get("md_name") or "").strip()
+    if not file_name:
+        return None
+    ts = _minutes_stamp(row)
+    when = datetime.fromtimestamp(ts) if ts else None
+    started = _minutes_when(row.get("started_at"))
+    ended = _minutes_when(row.get("ended_at"))
+    duration = 0
+    if started and ended:
+        span = (ended - started).total_seconds()
+        if 0 <= span <= 86400:
+            duration = int(span)
+    return {
+        "meeting_id": row.get("meeting_id") or "",
+        "title": row.get("title") or "",
+        "status": row.get("status") or "",
+        "file": file_name,
+        "mtime": ts,
+        "time": when.strftime("%m-%d %H:%M") if when else "",
+        "date": when.strftime("%Y-%m-%d") if when else "",
+        "clock": when.strftime("%H:%M") if when else "",
+        "size": int(row.get("size") or 0),
+        "duration_s": duration,
+        "agenda": _minutes_agenda(row.get("agenda_json")),
+        "latest": False,
+    }
+
+
+def _minutes_items(rows, limit=MINUTES_LIST_LIMIT):
+    """过滤掉没有纪要的会议、按文件名去重、按时间倒序，并标出最新一份。"""
+    items, seen = [], set()
+    for row in rows:
+        item = _minutes_item(row)
+        if not item or item["file"] in seen:
+            continue
+        seen.add(item["file"])
+        items.append(item)
+        if len(items) >= int(limit):
+            break
+    items.sort(key=lambda item: item["mtime"], reverse=True)
+    if items:
+        items[0]["latest"] = True
+    return items
 
 
 async def minutes_list(request):
     """最近的会议与纪要：数据来自 SQLite，不依赖内存里的 brain。"""
     try:
-        rows = await asyncio.to_thread(list_meetings, 30)
-        items = []
-        for row in rows:
-            ts = _minutes_stamp(row)
-            when = datetime.fromtimestamp(ts) if ts else None
-            items.append({
-                "meeting_id": row["meeting_id"],
-                "title": row.get("title") or "",
-                "status": row.get("status") or "",
-                "file": row.get("md_name") or "",
-                "mtime": ts,
-                "time": when.strftime("%m-%d %H:%M") if when else "",
-                "size": int(row.get("size") or 0),
-                "latest": False,
-            })
-        items.sort(key=lambda item: item["mtime"], reverse=True)
-        if items:
-            items[0]["latest"] = True
+        rows = await asyncio.to_thread(list_meetings, MINUTES_LIST_SCAN)
+        items = _minutes_items(rows)
         return web.json_response({"code": 0, "data": {
             "dir": str(meeting_db_path()), "items": items,
         }}, headers={"Cache-Control": "no-store"})

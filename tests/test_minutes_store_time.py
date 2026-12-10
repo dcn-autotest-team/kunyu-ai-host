@@ -55,6 +55,26 @@ class StoreTimeTest(unittest.TestCase):
             self.assertTrue(triggered.startswith("2026-12-04T17:01"))
             self.assertEqual(iso_time("2026-12-04T11:57:20"), "2026-12-04T11:57:20")
 
+    def test_list_meetings_exposes_agenda_for_the_directory(self):
+        with tempfile.TemporaryDirectory(prefix="minutes-agenda-") as tmp:
+            db = Path(tmp) / "meetings.db"
+            init_db(db)
+            agenda = '[{"title": "项目进展", "minutes": 1, "status": "done"}]'
+            conn = connect(db)
+            conn.execute(
+                "INSERT INTO meetings (meeting_key, meeting_id, status, started_at, ended_at, "
+                "agenda_json, updated_at) VALUES ('k1', 'm1', 'closed', "
+                "'2026-12-10T19:20:37', '2026-12-10T19:23:27', ?, ?)",
+                (agenda, now_iso()),
+            )
+            conn.execute(
+                "INSERT INTO minutes_docs (meeting_key, md_name, generated_at) "
+                "VALUES ('k1', 'a.md', '2026-12-10T19:23:27')"
+            )
+            conn.close()
+            row = list_meetings(5, db_path=db)[0]
+            self.assertEqual(row["agenda_json"], agenda)
+
 
 if __name__ == "__main__":
     unittest.main()

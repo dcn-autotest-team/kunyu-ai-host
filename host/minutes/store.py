@@ -306,7 +306,7 @@ def list_meetings(limit=30, db_path=None):
     try:
         rows = conn.execute(
             "SELECT m.meeting_key, m.meeting_id, m.title, m.status, m.started_at, "
-            "m.ended_at, m.updated_at, d.md_name, length(d.markdown) AS size, "
+            "m.ended_at, m.updated_at, m.agenda_json, d.md_name, length(d.markdown) AS size, "
             "d.generated_at FROM meetings m "
             "LEFT JOIN minutes_docs d ON d.meeting_key=m.meeting_key "
             "WHERE m.status='closed' OR d.md_name IS NOT NULL "
