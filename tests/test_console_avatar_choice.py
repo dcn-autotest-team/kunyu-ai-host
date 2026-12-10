@@ -25,6 +25,7 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         self.reject = False
         self.mismatch = False
         self.show_commands = []
+        self.granted = False
         self.stage_scene = 'avatar_live'
         self.desired = 'disconnected'
         self.safety = False
@@ -37,10 +38,11 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
                         ("tpl_t23", "另一形象"), ("custom", "自定义")]
         self.active = "tpl_t16"
         await self.page.route("**/*", self.route)
-        await self.page.add_init_script("""sessionStorage.setItem('kunyu_show_actor_v1','tester');
-            localStorage.setItem('kunyu_show_lease_v1','{"id":"lease","actor":"tester"}')""")
+        await self.page.add_init_script("sessionStorage.setItem('kunyu_show_actor_v1','tester')")
         await self.page.goto("http://127.0.0.1/console-next.html?rehearsal=1&remote=1")
         self.page.set_default_timeout(4000)
+        await self.page.locator('#directorConsentAllow').click()
+        await self.page.wait_for_function('KunyuRehearsal.status().writable')
         await self.page.locator('[data-tab="sources"]').click()
         await self.page.get_by_text("会议室", exact=True).first.wait_for()
         self.take = self.page.locator("#take")
@@ -53,6 +55,16 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         await self.browser.close()
         await self.pw.stop()
 
+    def show_state(self):
+        return {"revision": 1,
+                "program": {"scene": self.stage_scene, "prev":[{"scene":"avatar_live"}] if self.history else []}, "preview": {"scene": "avatar_live"},
+                "audio": {"muted": self.safety}, "captions": {"visible": not self.safety},
+                "graphic": {"program": {"id":"a"*32,"kind":"deck","page":1,"title":"演示"} if self.deck else None},
+                "lease": {"actor": "tester", "id": "lease", "control_run": "fixture-run",
+                          "expires_at": 9000000000000} if self.granted else None,
+                "stage": {"online": self.granted},
+                "avatar": {"desired": self.desired, "conn": "connected"}}
+
     async def route(self, r):
         from urllib.parse import urlparse
         path = urlparse(r.request.url).path
@@ -62,12 +74,8 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
                     for key, name in self.choices]
             await r.fulfill(json={"code": 0, "data": {"avatars": data}})
         elif path == "/api/show/state":
-            await r.fulfill(json={"code": 0, "data": {"revision": 1,
-                "program": {"scene": self.stage_scene, "prev":[{"scene":"avatar_live"}] if self.history else []}, "preview": {"scene": "avatar_live"},
-                "audio": {"muted": self.safety}, "captions": {"visible": not self.safety},
-                "graphic": {"program": {"id":"a"*32,"kind":"deck","page":1,"title":"演示"} if self.deck else None},
-                "lease": {"actor": "tester", "id": "lease", "expires_at": 9000000000000},
-                "stage": {"online": True}, "avatar": {"desired": self.desired, "conn":"connected"}}})
+            await r.fulfill(json={"code": 0, "data": self.show_state()})
+
         elif path == "/api/host/status":
             await r.fulfill(json={"code":0,"data":{"started_at":1234.5,"brain":{"state":"discussing"}}})
         elif path == "/api/host/end-with-stage":
@@ -80,6 +88,10 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         elif path == "/api/host/voices":
             await r.fulfill(json={"code": 0, "data": {"voices": ["zh_fleurs_f01", "zh_meet_m01"], "default":"zh_meet_m01"}})
         elif path == "/api/show/command":
+            if r.request.post_data_json["action"] == "lease_acquire":
+                self.granted = True
+                await r.fulfill(json={"code":0, "data":{"lease_id":"lease","state":self.show_state()}})
+                return
             self.show_commands.append(r.request.post_data_json["action"])
             if self.show_commands[-1]=="avatar_start":
                 self.desired="connected"
@@ -156,6 +168,21 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         await self.page.locator("#message").filter(has_text="已应用所选音色").wait_for()
         self.assertEqual(self.posts, [{"avatar_id": "tpl_t16", "voice":"zh_fleurs_f01", "force": False}])
         self.assertEqual(self.show_commands, ["avatar_start"])
+
+    async def test_completed_profile_can_return_after_ppt_without_resubmitting_its_voice(self):
+        self.release.set()
+        await self.select("tpl_t22")
+        await self.voice.select_option("zh_fleurs_f01")
+        await self.take.click()
+        await self.page.locator("#message").filter(has_text="形象和音色已应用").wait_for()
+        self.deck = True
+        await self.page.evaluate("KunyuRehearsal.refresh()")
+        self.assertEqual(await self.voice.input_value(), "")
+        self.assertFalse(await self.take.is_disabled())
+        await self.take.click()
+        await self.page.locator("#message").filter(has_text="数字人节目已切换").wait_for()
+        self.assertEqual(len(self.posts),1)
+        self.assertEqual(self.show_commands, ["avatar_start","graphic_clear"])
 
     async def test_mismatched_voice_confirmation_never_reports_success(self):
         self.mismatch = True

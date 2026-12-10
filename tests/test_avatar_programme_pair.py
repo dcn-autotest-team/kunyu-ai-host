@@ -92,7 +92,8 @@ class AvatarProgrammePairTest(unittest.IsolatedAsyncioTestCase):
         app["rtc_manager"] = self.rtc
         from server.show_routes import SHOW_STATE
         self.stage_desired = "disconnected"
-        app[SHOW_STATE] = SimpleNamespace(snapshot=lambda: {"avatar":{"desired":self.stage_desired}})
+        self.stage_conn = "idle"
+        app[SHOW_STATE] = SimpleNamespace(snapshot=lambda: {"avatar":{"desired":self.stage_desired,"conn":self.stage_conn}})
         app.router.add_post("/api/avatar/activate", avatar.activate_avatar)
         app.router.add_get("/api/programme", programme_routes.get_programme)
         app.router.add_post("/api/tts/preview", programme_routes.preview_tts)
@@ -224,3 +225,56 @@ class AvatarProgrammePairTest(unittest.IsolatedAsyncioTestCase):
         self.unchanged()
         self.hot_swap.assert_not_awaited()
         self.assertEqual(self.observed, [])
+
+    async def test_capture_only_can_prepare_two_profiles_without_a_live_programme(self):
+        import sys
+        status = sys.modules["host.runner"].runner
+        status.status = lambda: {"running": True, "asr_connected": True, "brain": {"state": "closed"}}
+        self.rtc.pcs = set()
+        self.rtc._current_program_sid = lambda: None
+        tpl = self.base / "templates" / "tpl_next"
+        tpl.mkdir()
+        (tpl / "avatar_info.json").write_text('{"frame_count":3}')
+        for face, voice in (("tpl_new", "alto"), ("tpl_next", "base")):
+            with patch.object(avatar, "_render_health", AsyncMock(return_value={"avatar_id":face,"frames":3})):
+                code, body = await self.take(face, voice=voice)
+            self.assertEqual(code, 200, body)
+            self.assertEqual((self.opt.avatar_id, programme_state.programme_voice()), (face, voice))
+
+    async def test_capture_only_never_overrides_owned_or_reconnecting_media(self):
+        import sys
+        status = sys.modules["host.runner"].runner
+        status.status = lambda: {"running": True, "asr_connected": True, "brain": {"state":"closed"}}
+        self.rtc.pcs = set()
+        self.rtc._current_program_sid = lambda: None
+        self.stage_desired = "connected"
+        self.assertEqual((await self.take("tpl_new", voice="alto"))[0], 409)
+        self.stage_desired = "disconnected"
+        self.stage_conn = "unknown"
+        self.assertEqual((await self.take("tpl_new", voice="alto"))[0], 409)
+        self.stage_conn = "idle"
+        self.rtc.pcs.add(object())
+        self.assertEqual((await self.take("tpl_new", voice="alto"))[0], 409)
+        self.rtc.pcs.clear()
+        self.rtc._current_program_sid = lambda: "live-rtc"
+        self.assertEqual((await self.take("tpl_new", voice="alto"))[0], 409)
+        status.status = lambda: {"running": True, "asr_connected": True, "brain": {"state":"discussing"}}
+        self.rtc._current_program_sid = lambda: None
+        self.assertEqual((await self.take("tpl_new", voice="alto"))[0], 409)
+        self.unchanged()
+
+    async def test_capture_only_aborts_if_meeting_starts_during_voice_validation(self):
+        import sys
+        self.rtc.pcs = set()
+        self.rtc._current_program_sid = lambda: None
+        host = sys.modules["host.runner"].runner
+        host.status = lambda: {"running":True, "asr_connected":True, "brain":{"state":"closed"}}
+        async def catalog(_request):
+            host.status = lambda: {"running":True, "asr_connected":True, "brain":{"state":"discussing"}}
+            return ["alto"]
+        with patch.object(programme_routes,"_known_voices",catalog):
+            code, body = await self.take("tpl_new",voice="alto")
+        self.assertEqual(code,409,body)
+        self.assertIn("状态已变化", body["msg"])
+        self.hot_swap.assert_not_awaited()
+        self.unchanged()

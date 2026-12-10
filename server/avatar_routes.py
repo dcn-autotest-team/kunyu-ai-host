@@ -630,6 +630,31 @@ def _active_voice_mismatch(app, effective_voice):
     return active_voice is not None and active_voice != effective_voice
 
 
+def _asr_only_without_viewers(app, status):
+    """A microphone may still be listening after closing; do not mistake it for a live show.
+
+    Relax the legacy busy fence only with an explicit inactive host and positive
+    evidence that no programme or pending viewer can be affected by a swap.
+    Unknown/old backends keep the original conservative behavior.
+    """
+    if status.get("asr_connected") is not True or "brain" not in status:
+        return False
+    brain = status.get("brain")
+    if brain is not None and (not isinstance(brain, dict) or brain.get("state") not in ("idle", "closed")):
+        return False
+    from server.show_routes import SHOW_STATE
+    show, rtc = app.get(SHOW_STATE), app.get("rtc_manager")
+    if show is None or not callable(getattr(rtc, "_current_program_sid", None)):
+        return False
+    try:
+        avatar = show.snapshot()["avatar"]
+        return (avatar.get("desired") == "disconnected"
+                and avatar.get("conn") in ("idle", "disconnected", "closed")
+                and getattr(rtc, "pcs", None) == set() and not rtc._current_program_sid())
+    except Exception:
+        return False
+
+
 async def activate_avatar(request):
     """POST /api/avatar/activate {avatar_id} —— 无会议时切换模板并重启渲染。"""
     if _SWITCH_LOCK.locked():
@@ -676,7 +701,8 @@ async def activate_avatar(request):
             return json_error("无法确认会议状态，已拒绝切换", status=503)
         brain = status.get("brain") or {}
         state = brain.get("state")
-        busy = bool(status.get("running") or state not in (None, "idle", "closed"))
+        capture_only = bool(status.get("running") and _asr_only_without_viewers(request.app, status))
+        busy = bool(state not in (None, "idle", "closed") or (status.get("running") and not capture_only))
         if busy:
             if not force:
                 return json_error(f"会议进行中（state={state}），结束后再切换", status=409)
@@ -713,6 +739,14 @@ async def activate_avatar(request):
         # A director lease is not a media lifecycle. While the stage is kept
         # connected, a profile edit must not restart it (even across outages).
         if avatar_id != old or voice_changed or needs_rebind:
+            if capture_only:
+                # Voice lookup may await I/O. A host/viewer could have started since entry.
+                try:
+                    now = await asyncio.to_thread(runner.status)
+                except Exception:
+                    return json_error("无法确认会议状态，已拒绝切换", status=503)
+                if not _asr_only_without_viewers(request.app, now):
+                    return json_error("会议或画面状态已变化，未切换形象和音色", status=409)
             from server.show_routes import SHOW_STATE
             show = request.app.get(SHOW_STATE)
             if show is not None:

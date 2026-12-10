@@ -864,6 +864,12 @@ async function takeAvatarProfile(profile){
      const cleared=await KunyuRehearsal.command('graphic_clear',{target:'program'});
      if(cleared.degraded)throw Error('未收到舞台撤下演示文稿的确认');
    }
+   // An accepted selection is no longer a pending edit. Leave later selections alone.
+   // Re-taking the same presenter (e.g. after a PPT) must not request a voice rebind.
+   if(voice && sourceAvatar===target && sourceVoice===voice && selectedSource==='avatar'){
+     const selected=$('draftHostVoice');
+     if(selected&&selected.value===voice.id){selected.value='';selected.dispatchEvent(new Event('change'))}
+   }
    if(changing||result?.voice_changed||result?.stage_reconnect){
      const bridge=result?.stage_reconnect;
      note(bridge?.delivered&&bridge.acked?'形象和音色已应用，等待舞台出画':'形象和音色已应用，舞台重连未确认',
