@@ -84,6 +84,41 @@ class OwnerPolicy(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.enter("original"))
         self.assertTrue(self.peer.closed.is_set())
 
+    async def watchdog(self, step, *, frames=20, presented=True):
+        from unittest.mock import Mock
+        if not self.b.viewers:
+            self.b.viewers.add(Mock(closed=False, send_json=AsyncMock()))
+        self.s.update_stage_status({"sessionid":"show-one","conn":"connected",
+            "video":{"presented":presented,"width":160,"height":90,"frames":frames},
+            "viewport":{"width":0,"height":0,"visible":False}})
+        return await self.b.check_stage_presence(now=step)
+
+    async def test_watchdog_keeps_sending_primary_but_not_stale_bytes(self):
+        self.peer.control_ws = self.old
+        self.peer.last_video_send = time.monotonic()
+        self.assertFalse(await self.watchdog(1))
+        self.assertFalse(await self.watchdog(20, presented=False))
+        self.assertIs(self.b.stage_ws, self.old)
+        self.peer.last_video_send -= 30
+        self.assertFalse(await self.watchdog(25, presented=False))
+        self.assertTrue(await self.watchdog(40, presented=False))
+
+    async def test_watchdog_keeps_decoding_rtc_but_not_a_frozen_receiver(self):
+        self.b.media_viewer = None
+        for t in (1, 10, 21):
+            self.assertFalse(await self.watchdog(t, frames=42+t, presented=t==1))
+        self.assertIs(self.b.stage_ws, self.old)
+        self.assertFalse(await self.watchdog(30, frames=63, presented=False))
+        self.assertTrue(await self.watchdog(45, frames=63, presented=False))
+
+    async def test_watchdog_still_yields_after_explicit_stop(self):
+        self.peer.control_ws = self.old
+        self.peer.last_video_send = time.monotonic()
+        self.report()
+        await self.command("avatar_stop")
+        self.assertFalse(await self.watchdog(1, presented=False))
+        self.assertTrue(await self.watchdog(20, presented=False))
+
     async def test_explicit_stop_still_yields(self):
         self.report(); await self.command("avatar_stop")
         self.assertTrue(await self.enter())
@@ -97,7 +132,10 @@ class ActualStage(unittest.IsolatedAsyncioTestCase):
     async def test_recover_control_without_replacing_a_playing_media_receiver(self):
         await self._observe_programme(control_gaps=3)
 
-    async def _observe_programme(self, control_gaps=0):
+    async def test_fullscreen_exit_keeps_primary_through_hidden_viewport_watchdog(self):
+        await self._observe_programme(fullscreen_exit=True)
+
+    async def _observe_programme(self, control_gaps=0, fullscreen_exit=False):
         from aiortc import AudioStreamTrack, VideoStreamTrack
         from av import AudioFrame
         from fractions import Fraction
@@ -148,6 +186,39 @@ class ActualStage(unittest.IsolatedAsyncioTestCase):
                     const cb=(_,m)=>{window.fcount=m.presentedFrames;v.requestVideoFrameCallback(cb)};v.requestVideoFrameCallback(cb)}""")
                 await page.wait_for_function("fcount>0")
                 before=await page.evaluate("fcount")
+                if fullscreen_exit:
+                    # Native browser transition, not a mocked fullscreenElement.
+                    await page.evaluate("enterBigScreen()")
+                    await page.wait_for_function("document.fullscreenElement===document.documentElement")
+                    await page.wait_for_function("bigscreenVideo.videoWidth>2")
+                    await page.evaluate("document.exitFullscreen()")
+                    await page.wait_for_function("!document.fullscreenElement && bigscreen.hidden")
+                    await page.wait_for_function("n=>fcount>n+2",arg=before,timeout=3500)
+                    bridge = app[SHOW_STAGE]
+                    incumbent = bridge.stage_ws
+                    for _ in range(100):
+                        if state.presented_stage_sid() == "show-one": break
+                        await asyncio.sleep(.05)
+                    self.assertEqual(state.presented_stage_sid(), "show-one")
+                    standby = await client.ws_connect("/api/show/ws?role=viewer")
+                    try:
+                        await standby.receive_json(timeout=3)
+                        # WMs do not all report hidden/0 on native exit. Reproduce
+                        # that report deterministically, with *real* sender bytes.
+                        state.update_stage_status({"sessionid":"show-one","conn":"connected",
+                            "video":{"presented":False},
+                            "viewport":{"width":0,"height":0,"visible":False}})
+                        now = time.monotonic()
+                        self.assertFalse(await bridge.check_stage_presence(now=now))
+                        self.assertFalse(await bridge.check_stage_presence(now=now+20))
+                        before = await page.evaluate("fcount")
+                        await page.wait_for_function("n=>fcount>n+5",arg=before,timeout=5000)
+                        self.assertIs(bridge.stage_ws,incumbent)
+                        self.assertEqual((len(opened),len(detached)),(1,0))
+                        self.assertEqual(await page.evaluate("[drivingState,sessionid]"),["live","show-one"])
+                    finally:
+                        await standby.close()
+                    return
                 if control_gaps:
                     # Drop *only* the control socket after independent real video
                     # presentation; leave the real HTTPS H.264/AAC stream untouched.
