@@ -139,6 +139,17 @@ curl -sS http://127.0.0.1:8010/api/host/status
 
 真实会议验收：浏览器打开 150 的 `host.html` → 打开画面 → 收音设置选电脑声音 → 开始听会（共享屏幕并勾选音频）→ 说话看转写/主持回应 → 结束出纪要。录屏/录音文件在 150 的 `data/record/`。
 
+### 4.1 测试分层（2026-12-10 起）
+
+- **普通 bugfix/小改动**：只跑相关模块（`venv/bin/python -m unittest tests.test_<area>`），至少跑快速集
+  `venv/bin/python scripts/optimization_gate.py --unit-only --baseline tests/baseline/20261208_t16_30fps`
+  （32 个受管模块 / 291 tests / 约 45s）。
+- **全量** `venv/bin/python -m unittest discover -s tests -t . -p 'test_*.py'`
+  （180+ 模块、1600+ 用例，约 1/3 是 Playwright UI）**只在用户明确说“全量”或发布前跑**；
+  不要普通修复顺手跑，也不要和 E2E/性能门禁并行（会互相污染延迟数据）。
+- 发布代理 fast lane 默认 `KUNYU_RELEASE_PR_FULL_UNIT=0`；只有显式设 `1` 才每 PR 跑全量，
+  夜间 `release_verify` 仍会跑一次全量。
+
 ## 5. 回滚
 
 - 回退到本机演示：浏览器改开 `http://127.0.0.1:8010/host.html`（本机 8010 仍在跑）。

@@ -69,7 +69,11 @@ QUIET_MIN = int(os.getenv("KUNYU_RELEASE_QUIET_MIN", "45"))
 E2E_PORT = int(os.getenv("KUNYU_RELEASE_E2E_PORT", "8020"))
 E2E_MISS_TEXT = os.getenv("KUNYU_RELEASE_E2E_MISS_TEXT", "联调验收定在周三")
 SKIP_E2E = os.getenv("KUNYU_RELEASE_SKIP_E2E", "0") == "1"
-FULL_UNIT_PER_PR = os.getenv("KUNYU_RELEASE_PR_FULL_UNIT", "1") == "1"
+# 普通 PR 默认不跑全量单元测试：全量 discover 会扫 180+ 模块（约 1/3 是浏览器/
+# Playwright 用例），而 fast lane 的目标是几十秒内给出回归信号。发布前
+# release_verify() 仍无条件跑一次全量；需要临时恢复旧的“每 PR 全量”时显式设
+# KUNYU_RELEASE_PR_FULL_UNIT=1。
+FULL_UNIT_PER_PR = os.getenv("KUNYU_RELEASE_PR_FULL_UNIT", "0") == "1"
 
 BRANCH_BLOCKLIST = (
     "main",
