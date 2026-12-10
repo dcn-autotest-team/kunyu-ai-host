@@ -82,6 +82,34 @@ class DirectorEndTest(unittest.IsolatedAsyncioTestCase):
     def desired(self):
         return self.state.snapshot()["avatar"]["desired"]
 
+    async def test_only_explicit_end_releases_the_current_lease(self):
+        old = self.lease
+        await self.act("avatar_stop")
+        self.assertEqual(self.state.active_lease()["id"], old)
+        await self.act("avatar_start")
+        status, data = await self.post(self.payload())
+        self.assertEqual(status, 200, data)
+        self.assertIsNone(self.state.active_lease())
+        new = (await self.state.execute({"action":"lease_acquire", "actor":"next",
+                   "command_id":uuid.uuid4().hex}))["lease_id"]
+        self.assertNotEqual(new, old)
+        self.assertEqual(self.desired(), "disconnected")
+
+    async def test_new_lease_during_stop_ack_is_not_released_by_old_end(self):
+        entered, go = asyncio.Event(), asyncio.Event()
+        async def ack(action, args, revision):
+            if action == "avatar_stop":
+                entered.set()
+                await go.wait()
+            return self.dispatch(action, args, revision)
+        self.bridge.send_command = ack
+        finishing = asyncio.create_task(self.post(self.payload()))
+        await asyncio.wait_for(entered.wait(), 2)
+        successor = (await self.act("lease_takeover", expected_lease_id=self.lease))["lease_id"]
+        go.set()
+        await finishing
+        self.assertEqual(self.state.active_lease()["id"], successor)
+
     async def test_closing_speech_finishes_before_stage_stop_even_if_programme_changes(self):
         closing = await self.start_slow_close()
         self.assertEqual("connected", self.desired())

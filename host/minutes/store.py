@@ -45,6 +45,16 @@ CREATE TABLE IF NOT EXISTS meetings (
     created_at      TEXT,
     updated_at      TEXT
 );
+-- Director metadata is data, never a control lease or an instruction to replay.
+CREATE TABLE IF NOT EXISTS meeting_director (
+    meeting_key TEXT PRIMARY KEY REFERENCES meetings(meeting_key),
+    version INTEGER NOT NULL DEFAULT 0,
+    rundown_id TEXT NOT NULL DEFAULT '',
+    plan_json TEXT,
+    program_revision INTEGER NOT NULL DEFAULT -1,
+    program_json TEXT,
+    phase_json TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_meetings_client ON meetings(meeting_id, updated_at);
 CREATE TABLE IF NOT EXISTS minutes_turns (
     meeting_key  TEXT NOT NULL,

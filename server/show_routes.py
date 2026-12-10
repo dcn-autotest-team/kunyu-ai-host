@@ -35,6 +35,7 @@ from typing import Any, Dict, Optional
 
 from aiohttp import web
 
+from server import meeting_session, director_resume_routes
 from server.session_manager import session_manager
 from server.stage_audio import StageAudio, setup as setup_stage_audio
 from server.show_materials import MaterialReader
@@ -597,6 +598,7 @@ async def _meeting_watch_loop(app: web.Application) -> None:
     live_states = None
     watcher = None
     import_failed_logged = False
+    last_phase = None
     while True:
         await asyncio.sleep(MEETING_WATCH_SEC)
         # 每轮都尝试解析 host runner：生产实例在 setup_routes 时已导入过 host.runner，
@@ -622,6 +624,10 @@ async def _meeting_watch_loop(app: web.Application) -> None:
         except Exception:  # noqa: BLE001
             logger.debug("[SHOW] meeting watch failed", exc_info=True)
             continue
+        try:
+            last_phase = await meeting_session.capture_phase(last_phase)
+        except Exception:
+            logger.warning("[SHOW] meeting phase checkpoint unavailable", exc_info=True)
         if not ended:
             continue
         try:
@@ -771,6 +777,10 @@ async def show_command_post(request: web.Request) -> web.Response:
             graphic["pages"] = json.loads((ROOT/key/"meta.json").read_text())["pages"]
     state = get_show_state(request.app)
     bridge: StageBridge = request.app[SHOW_STAGE]
+    action = payload.get("action")
+    session = meeting_session.live_context() if isinstance(action, str) and action in meeting_session.PROGRAM else None
+    prior = ((meeting_session.live_context(), state.snapshot().get("lease"))
+             if action in ("lease_acquire", "lease_release", "lease_takeover") else None)
     try:
         result = await state.execute(payload, deliver=bridge,
                                      executor=_make_effect_executor(request))
@@ -779,7 +789,12 @@ async def show_command_post(request: web.Request) -> web.Response:
     except Exception as exc:  # noqa: BLE001
         logger.exception("[SHOW] command failed:")
         return _no_store({"code": "internal", "message": str(exc)}, 500)
-    return _no_store({"code": 0, "data": result})
+    if session:
+        await meeting_session.capture_program(session, result)
+    response = _no_store({"code": 0, "data": result})
+    if prior is not None:
+        director_resume_routes.observe(request, response, state, prior, payload, result, configured=_env_token)
+    return response
 
 
 async def show_audio_post(request: web.Request) -> web.Response:
@@ -1048,6 +1063,8 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
     app.on_cleanup.append(_stop_stage_watch)
     from server.deck_routes import setup_deck_routes
     setup_deck_routes(app, _authorized)
+    meeting_session.setup(app, authorized=_authorized, configured=_env_token, show_state=get_show_state)
+    director_resume_routes.setup(app, authorized=_authorized, configured=_env_token, get_state=get_show_state)
     setup_stage_audio(app, app[SHOW_STAGE], _authorized)
     app.router.add_get("/api/show/state", show_state_get)
     app.router.add_get("/api/show/preflight", show_preflight_get)

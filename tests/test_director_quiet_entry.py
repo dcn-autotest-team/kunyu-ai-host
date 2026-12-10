@@ -8,7 +8,10 @@ class QuietDirector(unittest.IsolatedAsyncioTestCase):
     asyncSetUp = _fixture.RehearsalAgainstRealState.asyncSetUp
     _stop_stage = _fixture.RehearsalAgainstRealState._stop_stage
     wait_text = _fixture.RehearsalAgainstRealState.wait_text
-    state = _fixture.RehearsalAgainstRealState.state
+    async def state(self):
+        reply = await self.page.request.get(self.base + '/api/show/state')
+        return (await reply.json())['data']
+
     wait_state = _fixture.RehearsalAgainstRealState.wait_state
 
     async def start_stage(self, *args, **kwargs):
@@ -18,10 +21,100 @@ class QuietDirector(unittest.IsolatedAsyncioTestCase):
     async def enter(self):
         await self.page.goto(self.base + '/console-next.html?rehearsal=1&remote=1')
         await self.wait_text('#rbLease', '未接管')
-        self.assertEqual(await self.page.locator('dialog[open]').count(), 0, '新开编导页不应弹窗')
+        await self.page.locator('#directorConsent').wait_for(state='visible')
+        self.assertIsNone((await self.state())['lease'], '提出授权请求不能自动接管')
+        await self.page.locator('#directorConsentSkip').click()
+        await self.page.evaluate('KunyuRehearsal.refresh()')
+        self.assertEqual(await self.page.locator('dialog[open]').count(),0, '选择仅查看后不重复打扰')
         await self.page.locator('#rbAcquire').click()
         await self.wait_text('#rbLease', '已接管')
         self.assertEqual(await self.page.locator('dialog[open]').count(), 0, '接管后不应再弹窗')
+
+    async def authorize(self, label):
+        await self.page.goto(self.base + '/console-next.html?rehearsal=1&remote=1')
+        await self.page.locator('#directorConsent').wait_for(state='visible',timeout=3000)
+        self.assertEqual(await self.page.locator('#directorConsentAllow').inner_text(), label)
+        self.assertIsNone((await self.state())['lease'])
+        self.assertEqual(self.commands,[])
+        await self.page.locator('#directorConsentAllow').click()
+        await self.wait_text('#rbLease','已接管')
+        self.assertEqual(await self.page.locator('dialog[open]').count(),0)
+
+    async def test_first_consent_prepares_once_preserves_programme_on_reload(self):
+        await self.start_stage(conn='idle')
+        before=await self.state()
+        await self.authorize('授权并连接')
+        await self.wait_state(lambda s:s['avatar']['desired']=='connected','consent prepares stage')
+        await self.page.reload()
+        await self.wait_text('#rbLease','已接管')
+        await self.page.evaluate('KunyuRehearsal.refresh()')
+        self.assertEqual(await self.page.locator('dialog[open]').count(),0)
+        self.assertEqual([c['action'] for c in self.commands],['avatar_start'])
+        after=await self.state()
+        for key in ('program','preview','graphic','audio','captions'):
+            self.assertEqual(after[key],before[key],key)
+        self.assertEqual(self.errors,[])
+
+    async def test_consent_never_reconnects_healthy_stage(self):
+        await self.start_stage()
+        before=await self.state()
+        await self.authorize('授权接管')
+        await self.page.evaluate('KunyuRehearsal.refresh()')
+        after=await self.state()
+        for key in ('avatar','program','preview','graphic','audio','captions'):
+            self.assertEqual(after[key],before[key],key)
+        self.assertEqual(self.commands,[])
+
+    async def test_offline_consent_has_no_delayed_start(self):
+        await self.authorize('授权接管')
+        self.assertTrue(await self.page.locator('#rbStageOpen').is_visible())
+        await self.start_stage(conn='idle')
+        await self.page.evaluate('KunyuRehearsal.refresh()')
+        self.assertEqual(self.commands,[])
+        self.assertEqual(await self.page.locator('dialog[open]').count(),0)
+
+    async def test_consent_closes_when_control_is_taken_elsewhere(self):
+        await self.start_stage(conn='idle')
+        await self.page.goto(self.base+'/console-next.html?rehearsal=1&remote=1')
+        await self.page.locator('#directorConsent').wait_for(state='visible',timeout=3000)
+        response=await self.http.post(self.base+'/api/show/command',json={'action':'lease_acquire','actor':'other','command_id':'race-owner','args':{}})
+        self.assertEqual(response.status,200)
+        lease=(await self.state())['lease']['id']
+        await self.page.evaluate('KunyuRehearsal.refresh()')
+        self.assertEqual(await self.page.locator('dialog[open]').count(),0)
+        self.assertEqual((await self.state())['lease']['id'],lease)
+        self.assertEqual(self.commands,[])
+
+    async def test_waits_for_restore_decision_not_for_stale_local_id(self):
+        # Simulate only the continuity adapter states: pending validation, then
+        # settled/read-only with a stale local hint. The ShowState lease is real.
+        async def install_adapter(route):
+            reply = await route.fetch()
+            client = await reply.text()
+            await route.fulfill(response=reply,body=client+"""
+;(() => {
+ const real=KunyuRehearsal.status;window.restorePending=true;
+ KunyuRehearsal.status=()=>({...real(),continuityPending:window.restorePending,leaseId:'stale-client-hint'});
+})();
+""")
+        await self.page.route('**/assets/js/console-rehearsal.js*',install_adapter)
+        await self.page.goto(self.base+'/console-next.html?rehearsal=1&remote=1')
+        await self.wait_text('#rbLease','未接管')
+        self.assertEqual(await self.page.locator('dialog[open]').count(),0)
+        await self.page.evaluate('window.restorePending=false; KunyuRehearsal.refresh()')
+        await self.page.locator('#directorConsent').wait_for(state='visible',timeout=3000)
+        await self.page.keyboard.press('Escape')
+        await self.page.evaluate('KunyuRehearsal.refresh()')
+        self.assertEqual(await self.page.locator('dialog[open]').count(),0)
+        self.assertIsNone((await self.state())['lease'])
+
+    async def test_preview_and_local_rehearsal_never_offer_director_consent(self):
+        for suffix in ('','?rehearsal=1','?remote=1'):
+            await self.page.goto(self.base+'/console-next.html'+suffix)
+            if suffix=='?rehearsal=1':
+                await self.wait_text('#rbLease','未接管')
+            self.assertEqual(await self.page.locator('dialog[open]').count(),0)
+            self.assertIsNone((await self.state())['lease'])
 
     async def test_existing_session_reused_without_commands(self):
         await self.start_stage()

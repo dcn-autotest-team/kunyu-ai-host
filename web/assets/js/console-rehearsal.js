@@ -6,7 +6,37 @@
     'use strict';
 
     const TOKEN_KEY = 'kunyu_control_token_v1';
-    const LEASE_KEY = 'kunyu_show_lease_v1';
+    const LEASE_KEY = 'kunyu_console_tab_control_v2';
+    // Non-secret local hint. Authority comes from an HttpOnly proof plus server validation.
+    const RETURN_KEY = 'kunyu_director_return_hint_v1:' + location.pathname;
+    let lockOwner = '', unlock = null, nextReturnAt = 0;
+    function readHint() {
+        try { return JSON.parse(localStorage.getItem(RETURN_KEY)) || null; } catch { return null; }
+    }
+    function dropLock() { if (unlock) unlock(); unlock = null; lockOwner = ''; }
+    async function ownTab(who) {
+        if (!who || !navigator.locks) return false;
+        if (lockOwner === who && unlock) return true;
+        dropLock();
+        return new Promise(resolve => {
+            navigator.locks.request(RETURN_KEY+':'+who, {ifAvailable:true}, lock => {
+                if (!lock) { resolve(false); return; }
+                return new Promise(release => { lockOwner=who; unlock=release; resolve(true); });
+            }).catch(() => resolve(false));
+        });
+    }
+    function forgetHint(hint) {
+        if (!hint) return;
+        try { const current = readHint();
+            if (current?.run === hint.run && current?.id === hint.id && current?.actor === hint.actor)
+                localStorage.removeItem(RETURN_KEY);
+        } catch { /* unavailable */ }
+        if (lockOwner === hint.actor) dropLock();
+    }
+    function rememberHint(lease) {
+        try { localStorage.setItem(RETURN_KEY, JSON.stringify({actor:lease.actor, id:lease.id, run:lease.control_run})); }
+        catch { /* usual same-tab behavior remains */ }
+    }
     const ACTOR_KEY = 'kunyu_show_actor_v1';
     // 与 console.js 一致：租约要覆盖浏览器对后台页定时器的节流。
     const LEASE_TTL_SEC = 300;
@@ -16,7 +46,8 @@
     const listeners = {state: null, status: null};
     let token = '';
     let actor = '';
-    let leaseId = '';
+    let leaseId = '', leaseRun = '', savedLease = null;
+    let continuityPending = true, controlVersion = 0;
     let state = null;
     let lastError = '';
     let pending = false;
@@ -65,6 +96,7 @@
                 err.code = payload?.code;
                 throw err;
             }
+            if (response.headers?.get?.('X-Kunyu-Return-Enabled') === '1') payload.directorReturnEnabled = true;
             return payload;
         } finally {
             clearTimeout(timer);
@@ -83,6 +115,16 @@
         if (!next || typeof next !== 'object') return;
         if (pageKey(next) !== pageKey(state)) { pageEpoch++; pagePlan = null; }
         state = next;
+        const current = next.lease, remembered = savedLease || (leaseId ? {id:leaseId,run:leaseRun} : null);
+        if (remembered) {
+            const matches = current && current.id === remembered.id && current.actor === actor &&
+                Number(current.expires_at) > Date.now() && (savedLease
+                    ? !!remembered.run && remembered.run === current.control_run
+                    : !remembered.run || remembered.run === current.control_run);
+            if (!matches) forgetControl(false);
+            else { leaseId = remembered.id; leaseRun = remembered.run; savedLease = null; }
+        }
+        continuityPending = false;
         try {
             listeners.state?.(state);
         } catch (e) {
@@ -95,7 +137,7 @@
         const raw = state?.lease || null;
         const lease = raw && Number(raw.expires_at || 0) > Date.now() ? raw : null;
         return {
-            connected: !!state,
+            connected: !!state, continuityPending,
             revision: state?.revision ?? null,
             stageOnline: !!state?.stage?.online,
             stageStale: !!state?.stage?.stale,
@@ -125,10 +167,15 @@
     async function refresh() {
         if (stateRequest) return stateRequest;
         stateRequest = (async () => {
+            const expected = controlVersion;
             try {
                 const payload = await api('/api/show/state');
+                // A slow poll cannot undo a confirmed acquire, end or handback.
+                if (expected !== controlVersion) return state;
                 lastError = '';
-                setState(payload.data);
+                const next = await returningState(payload.data, expected);
+                if (expected !== controlVersion) return state;
+                setState(next);
                 publish();
                 return state;
             } catch (err) {
@@ -140,18 +187,59 @@
         return stateRequest;
     }
 
+    async function returningState(snapshot, expected) {
+        const raw = snapshot?.lease, hint = readHint();
+        if (!hint || !raw || hint.run !== raw.control_run || hint.id !== raw.id || hint.actor !== raw.actor) {
+            if (hint) forgetHint(hint);
+            return snapshot;
+        }
+        // The same profile must not silently produce two writable consoles.
+        if (!await ownTab(hint.actor)) {
+            if (savedLease || leaseId) { savedLease=null; rememberLease(''); }
+            return snapshot;
+        }
+        if (expected !== controlVersion || ((leaseId === raw.id || savedLease?.id === raw.id)
+                && actor === raw.actor && Number(raw.expires_at) > Date.now())) return snapshot;
+        if (Date.now() < nextReturnAt) return snapshot;
+        nextReturnAt = Date.now() + 8000;
+        try {
+            const reply = await api('./api/show/director-return', {method:'POST', headers:{'X-Kunyu-Director-Return':'1'}});
+            const result=reply.data, lease=result?.state?.lease;
+            if (expected !== controlVersion || !lease || result.actor !== hint.actor || lease.control_run !== hint.run ||
+                lease.id !== result.lease_id) return snapshot;
+            actor=result.actor; writeStore((k,v)=>sessionStorage.setItem(k,v),ACTOR_KEY,actor);
+            rememberLease(lease.id,lease.control_run); rememberHint(lease);
+            nextReturnAt=0;
+            return result.state;
+        } catch (e) {
+            if (e.status === 403 || e.status === 401 || e.status === 404) forgetHint(hint);
+            return snapshot;
+        }
+    }
     function leaseFrom(saved) {
         if (!saved) return;
         try {
-            const parsed = typeof saved === 'string' ? JSON.parse(saved) : saved;
-            if (parsed && parsed.id && parsed.actor === actor) leaseId = parsed.id;
-        } catch (e) { /* ignore */ }
+            const nav = performance.getEntriesByType?.('navigation')?.[0];
+            // sessionStorage may be copied by window.open or tab duplication.
+            // Restore only reload/history or a same-tab same-origin return.
+            if (!nav || (nav.type !== 'reload' && nav.type !== 'back_forward' &&
+                (window.opener || !document.referrer || new URL(document.referrer).origin !== location.origin))) {
+                forgetControl(false); return;
+            }
+            const parsed = JSON.parse(saved);
+            if (parsed?.id && parsed.run && parsed.actor === actor) savedLease = parsed;
+        } catch (_) { forgetControl(false); }
     }
 
-    function rememberLease(id) {
-        leaseId = id || '';
-        writeStore((k, v) => localStorage.setItem(k, v), LEASE_KEY,
-            leaseId ? JSON.stringify({id: leaseId, actor}) : '');
+    function rememberLease(id, run = '') {
+        leaseId = id || ''; leaseRun = run; savedLease = null;
+        writeStore((k, v) => sessionStorage.setItem(k, v), LEASE_KEY,
+            leaseId && run ? JSON.stringify({id:leaseId, actor, run}) : '');
+    }
+    function forgetControl(notify = true) {
+        if (notify) forgetHint(readHint());
+        controlVersion++; rememberLease('');
+        if (notify) publish();
     }
 
     // 命令串行化：上一条还在路上时排队，而不是直接拒绝（连点/快捷键很容易撞上）。
@@ -200,11 +288,13 @@
     async function sendCommand(action, args = {}, options = {}) {
         if (pending) throw new Error('上一条命令还在路上');
         if (!state) throw new Error('尚未取到播控状态');
+        const expected = controlVersion;
         pending = true;
         publish();
         try {
+            const bind = ['lease_acquire','lease_takeover'].includes(action) && await ownTab(actor);
             const payload = await api('/api/show/command', {
-                method: 'POST', headers: {'Content-Type': 'application/json'}, timeout: 12000,
+                method: 'POST', headers: {'Content-Type': 'application/json', ...(bind ? {'X-Kunyu-Director-Return':'1'} : {})}, timeout: 12000,
                 body: JSON.stringify({
                     command_id: newCommandId(),
                     actor,
@@ -217,9 +307,12 @@
             const data = payload.data || {};
             lastError = '';
             if (action === 'lease_acquire' || action === 'lease_takeover') {
-                if (data.lease_id) rememberLease(data.lease_id);
+                if (expected !== controlVersion) throw new Error('播控状态已变化，请重新确认');
+                if (data.lease_id) { controlVersion++; rememberLease(data.lease_id, data.state?.lease?.control_run); }
+                if (payload.directorReturnEnabled && data.state?.lease) rememberHint(data.state.lease);
+                else if (bind) dropLock();
             } else if (action === 'lease_release') {
-                rememberLease('');
+                forgetHint(readHint()); forgetControl(false);
             }
             if (data.state) setState(data.state);
             else refresh().catch(() => {});
@@ -261,6 +354,15 @@
         return payload.data;
     }
 
+    async function getMeetingSession() {
+        return (await api('./api/show/meeting-session')).data;
+    }
+    async function saveMeetingPlan(meeting_key,expected_version,rundown_id,plan) {
+        if (!status().writable) throw new Error('请先接管播控');
+        return (await api('./api/show/meeting-session',{method:'PUT',
+            headers:{'Content-Type':'application/json','X-Show-Actor':actor},
+            body:JSON.stringify({meeting_key,expected_version,actor,lease_id:leaseId,rundown_id,plan})})).data;
+    }
     // 资料检索走私用查询，不需要租约；结果只进待播。
     async function materials(question, pack) {
         const query = pack ? '?pack=' + encodeURIComponent(pack) : '';
@@ -326,43 +428,21 @@
             readStore((k) => localStorage.getItem(k), TOKEN_KEY);
         actor = readStore((k) => sessionStorage.getItem(k), ACTOR_KEY) || newActor();
         writeStore((k, v) => sessionStorage.setItem(k, v), ACTOR_KEY, actor);
-        leaseFrom(readStore((k) => localStorage.getItem(k), LEASE_KEY));
-        // 只有「本来就在控制、刷新/重开」才自动接回；不会去抢别人的租约。
-        // 刷新时旧页面的 pagehide 释放命令可能晚于新页面的第一次对账，
-        // 所以每次拿到权威状态都补一次：本页仍记着自己的租约、服务端现在没有租约时才接回。
-        // 点了「交还控制」后 leaseId 已清空，不会在这里被重新抢回来。
-        const reclaim = () => {
-            if (leaseId && !state?.lease && !pending) acquire().catch(() => {});
-        };
-        refresh().then(reclaim).catch(() => {});
+        leaseFrom(readStore((k) => sessionStorage.getItem(k), LEASE_KEY));
+        refresh().catch(() => {});
         clearInterval(pollTimer);
-        pollTimer = setInterval(() => {
-            if (document.hidden) return;
-            refresh().then(reclaim).catch(() => {});
-        }, POLL_MS);
+        pollTimer = setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, POLL_MS);
         clearInterval(renewTimer);
         renewTimer = setInterval(() => {
             if (document.hidden || !status().writable || pending) return;
             command('lease_renew', {ttl_sec: LEASE_TTL_SEC}).catch(() => {});
         }, RENEW_MS);
-        document.addEventListener('visibilitychange', () => {
-            if (!document.hidden) refresh().catch(() => {});
-        });
-        // 关页/刷新时主动交还控制，避免把正式编导台挡住 5 分钟。
-        window.addEventListener('pagehide', () => {
-            if (!leaseId) return;
-            try {
-                fetch('/api/show/command', {
-                    method: 'POST', keepalive: true,
-                    headers: token ? {'Content-Type': 'application/json',
-                                      'X-Control-Token': token} : {'Content-Type': 'application/json'},
-                    body: JSON.stringify({
-                        command_id: newCommandId(), actor, action: 'lease_release',
-                        args: {}, lease_id: leaseId,
-                    }),
-                });
-            } catch (e) { /* ignore */ }
-        });
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh().catch(() => {}); });
+        window.addEventListener('pagehide', dropLock);
+        window.addEventListener('pageshow', () => refresh().catch(() => {}));
+        window.addEventListener('online', () => refresh().catch(() => {}));
+        // Navigation sends no release, acquisition or media command. A closed
+        // controller still expires under the existing server TTL.
         return status();
     }
 
@@ -385,7 +465,8 @@
         requested,
         blocked: requested && !allowed,
         enabled: requested && allowed,
-        start, stop, refresh, acquire, takeover, release, command, turnProgramPage, plannedProgramPage, post, materials, uploadAudio, stageAudio, status,
+        getMeetingSession, saveMeetingPlan,
+        start, stop, refresh, acquire, takeover, release, forgetControl, command, turnProgramPage, plannedProgramPage, post, materials, uploadAudio, stageAudio, status,
         get state() {
             return state;
         },

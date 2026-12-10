@@ -1,0 +1,161 @@
+"""End-to-end private return through the actual director page, SQLite, HTTP and Chromium profile.
+Substitutes a running host identity, not REST/SQLite/lease/cookie/browser state.
+No GPU, physical auditorium or internet access is required.
+"""
+import os
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from types import SimpleNamespace as NS
+from unittest.mock import patch
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+from playwright.async_api import async_playwright, expect
+
+from host.minutes.store import init_db, touch_meeting, close_meeting
+from server import show_routes
+from server.show_routes import setup_show_routes
+
+class ReturnBrowser(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        root=Path(self.tmp.name);self.db=root/"meetings.db"
+        init_db(self.db); touch_meeting("unique-run-A",db_path=self.db)
+        self.brain=NS(state="discussing",_lock=threading.RLock(),_standby=False,current=0,item_started_at=1,
+            minutes_engine=NS(store=NS(meeting_key="unique-run-A",db_path=self.db)))
+        mod=NS(LIVE_STATES={"discussing","closing"},runner=NS(brain=self.brain,started_at=1))
+        self.enterContext(patch.dict(sys.modules,{'host.runner':mod}))
+        self.enterContext(patch.dict(os.environ,{"KUNYU_CONTROL_TOKEN":"fixture-control-only"}))
+        self.enterContext(patch.object(show_routes,'MEETING_WATCH_SEC',3600))
+        self.events=[]
+        @web.middleware
+        async def capture(req,handler):
+            if req.path.startswith('/api/show/') and req.method=='POST':
+                self.events.append((req.path, (await req.json()).get('action') if req.path.endswith('/command') else None))
+            return await handler(req)
+        app=web.Application(middlewares=[capture])
+        self.state=setup_show_routes(app,state_path=str(root/"show.json"),audit_path=str(root/"audit"))
+        app.router.add_static("/",path=str(Path(__file__).resolve().parents[1]/"web"))
+        self.server=TestServer(app);await self.server.start_server();self.addAsyncCleanup(self.server.close)
+        self.url=str(self.server.make_url("/console-next.html?rehearsal=1&remote=1&token=fixture-control-only"))
+        self.pw=await async_playwright().start();self.addAsyncCleanup(self.pw.stop)
+        self.home=str(root/"browser-profile"); self.ctx=None
+        self.addAsyncCleanup(self.shutdown)
+        await self.boot()
+    async def boot(self):
+        self.ctx=await self.pw.chromium.launch_persistent_context(self.home, headless=True,
+             executable_path=os.environ.get('KUNYU_TEST_CHROMIUM') or None, http_credentials={'username':'fixture','password':'local'}, args=['--disable-dev-shm-usage'])
+    async def shutdown(self):
+        if self.ctx is not None:
+            await self.ctx.close();self.ctx=None
+    async def open(self):
+        page=await self.ctx.new_page();await page.goto(self.url);return page
+
+    async def test_click_consent_restart_browser_restore_after_lease_expiry_then_manual_release(self):
+        page=await self.open()
+        await expect(page.locator("#directorConsentAllow")).to_be_visible(timeout=5000)
+        await page.locator("#directorConsentAllow").click()
+        await expect(page.locator("#rbLease")).to_have_text("已接管")
+        cookies=await self.ctx.cookies()
+        assert any(c['name'].startswith('__Secure-kunyu_director') and c['httpOnly'] and c['secure'] for c in cookies)
+        original=self.state.snapshot()
+        self.assertEqual([v[1] for v in self.events if v[0].endswith('/command')],['lease_acquire'])
+        other=await self.open()
+        await expect(other.locator("#rbLease")).to_have_text("别人在控制")
+        await other.close()
+        cdp = await self.ctx.new_cdp_session(page)
+        await cdp.send('Page.reload', {'ignoreCache': True})
+        await expect(page.locator("#rbLease")).to_have_text("已接管")
+        self.assertEqual(self.state.snapshot()['lease']['id'],original['lease']['id'])
+        await self.shutdown() # actually exits the persistent Chromium process
+        self.state._lease['expires_at']=self.state._now()-1 # deterministically exceeds the normal five-minute lease
+        await self.boot(); reopened=await self.open()
+        await expect(reopened.locator("#rbLease")).to_have_text("已接管",timeout=6500)
+        returned=self.state.snapshot()
+        self.assertNotEqual(returned['lease']['id'],original['lease']['id'])
+        self.assertEqual(returned['lease']['actor'],original['lease']['actor'])
+        for key in ('avatar','program','preview','audio','graphic','revision'):
+            self.assertEqual(returned[key],original[key],key)
+        self.assertEqual([v[1] for v in self.events if v[0].endswith('/command')],['lease_acquire'])
+        self.assertIn(('/api/show/director-return',None),self.events)
+        await reopened.locator("#rbRelease").click()
+        await expect(reopened.locator("#rbLease")).not_to_have_text("已接管")
+        await self.shutdown();await self.boot()
+        again=await self.open();await expect(again.locator("#directorConsentAllow")).to_be_visible()
+        self.assertIsNone(self.state.active_lease())
+
+    async def test_closed_run_after_real_consent_never_regrants(self):
+        page=await self.open(); await page.locator("#directorConsentAllow").click()
+        await expect(page.locator("#rbLease")).to_have_text("已接管")
+        await self.shutdown()
+        self.state._lease['expires_at']=self.state._now()-1
+        close_meeting("unique-run-A",db_path=self.db)
+        self.brain.state="closed"
+        await self.boot();again=await self.open()
+        await expect(again.locator("#directorConsentAllow")).to_be_visible()
+        self.assertIsNone(self.state.active_lease())
+        self.assertEqual([v[1] for v in self.events if v[0].endswith('/command')],['lease_acquire'])
+
+    async def test_other_profile_cannot_return_or_issue_cookie_for_existing_public_lease(self):
+        import uuid
+        page=await self.open();await page.locator("#directorConsentAllow").click()
+        await expect(page.locator("#rbLease")).to_have_text("已接管")
+        orig=self.state.snapshot()['lease'];base=str(self.server.make_url('')).rstrip('/')
+        flag={'X-Control-Token':'fixture-control-only','X-Kunyu-Director-Return':'1'}
+        other=await self.pw.request.new_context()
+        self.addAsyncCleanup(other.dispose)
+        # Separate authenticated profile has the same public show metadata but no private proof.
+        self.assertEqual((await other.post(base+'/api/show/director-return',headers=flag)).status,403)
+        self.assertEqual((await self.ctx.request.post(base+'/api/show/director-return',
+                            headers={'X-Kunyu-Director-Return':'1'})).status,401)
+        self.assertEqual((await self.ctx.request.post(base+'/api/show/director-return',
+                            headers={**flag,'Sec-Fetch-Site':'cross-site'})).status,403)
+        def cmd(act, lease, args):
+            return {'command_id':uuid.uuid4().hex,'actor':'other-operator','action':act,'args':args,'lease_id':lease}
+        renew=await other.post(base+'/api/show/command',headers=flag,data=cmd('lease_acquire',orig['id'],{}))
+        self.assertEqual(renew.status,200)
+        self.assertNotIn('set-cookie',renew.headers)
+        self.assertEqual((await other.post(base+'/api/show/director-return',headers=flag)).status,403)
+        # Legitimate confirmed manual takeover invalidates the first browser, including after expiry.
+        swap=await other.post(base+'/api/show/command',headers=flag,data=cmd('lease_takeover','',{'expected_lease_id':orig['id']}))
+        self.assertEqual(swap.status,200)
+        self.assertIn('set-cookie',swap.headers)
+        before=self.state.snapshot()['lease']
+        self.assertEqual((await self.ctx.request.post(base+'/api/show/director-return',headers=flag)).status,403)
+        self.state._lease['expires_at']=self.state._now()-1
+        self.assertEqual((await self.ctx.request.post(base+'/api/show/director-return',headers=flag)).status,403)
+        self.assertEqual(self.state.snapshot()['lease']['id'],before['id'])
+
+    async def test_prefix_relay_cookie_and_real_browser_restart(self):
+        import asyncio
+        from deploy.relay.kunyu_path_proxy import Handler, ProxyConfig, ThreadingHTTPServer, _drop_upstream_connection
+        addr=('127.0.0.1',self.server.port)
+        class Relay(Handler):
+            config=ProxyConfig('/kunyu',addr,('127.0.0.1',1),'fixture','local','http')
+            def log_message(self,*args): pass
+            def finish(self):
+                try: super().finish()
+                finally: _drop_upstream_connection('http',*addr)
+        relay=ThreadingHTTPServer(('127.0.0.1',0),Relay)
+        relay.daemon_threads=True
+        threading.Thread(target=relay.serve_forever,daemon=True).start()
+        self.addCleanup(relay.server_close)
+        self.addAsyncCleanup(asyncio.to_thread,relay.shutdown)
+        self.url=f'http://127.0.0.1:{relay.server_port}/kunyu/console-next.html?rehearsal=1&remote=1&token=fixture-control-only'
+        page=await self.open()
+        await page.locator('#directorConsentAllow').click()
+        await expect(page.locator('#rbLease')).to_have_text('已接管')
+        proof=next((c for c in await self.ctx.cookies() if c['name']=='__Secure-kunyu_director_return'),{})
+        self.assertEqual(proof.get('path'),'/kunyu/api/show')
+        self.assertTrue(proof.get('httpOnly') and proof.get('secure'))
+        cookie_names={c['name'] for c in await self.ctx.cookies([self.url.replace('/kunyu/console-next.html','/outside')])}
+        self.assertNotIn('__Secure-kunyu_director_return',cookie_names)
+        first=self.state.snapshot()['lease'];await self.shutdown()
+        self.state._lease['expires_at']=0
+        await self.boot(); page=await self.open()
+        await expect(page.locator('#rbLease')).to_have_text('已接管',timeout=7500)
+        self.assertNotEqual(first['id'],self.state.snapshot()['lease']['id'])
+        self.assertEqual(first['actor'],self.state.snapshot()['lease']['actor'])
+        self.assertIn(('/api/show/director-return',None),self.events)
