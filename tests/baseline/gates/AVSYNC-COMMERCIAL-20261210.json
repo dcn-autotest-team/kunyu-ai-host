@@ -1,0 +1,315 @@
+{
+  "id": "AVSYNC-COMMERCIAL-20261210",
+  "created_at": "2026-12-10T11:01:01+00:00",
+  "summary": {
+    "PASS": 8,
+    "FAIL": 4,
+    "REVIEW": 4,
+    "SKIP": 1
+  },
+  "checks": [
+    {
+      "name": "media.connected",
+      "status": "PASS",
+      "detail": "video=True audio=True vt=0.742117 at=0.768787",
+      "metrics": {}
+    },
+    {
+      "name": "say_text.accepted",
+      "status": "FAIL",
+      "detail": "{\"code\": \"unavailable\", \"message\": \"舞台页尚未声明会话：请先在舞台页开始连接\"}",
+      "metrics": {}
+    },
+    {
+      "name": "say_text.content_accepted",
+      "status": "FAIL",
+      "detail": "{\"code\": \"unavailable\", \"message\": \"舞台页尚未声明会话：请先在舞台页开始连接\"}",
+      "metrics": {}
+    },
+    {
+      "name": "av.element_offset_p50",
+      "status": "PASS",
+      "detail": "p50=26.7ms (limit 150)",
+      "metrics": {
+        "p50_ms": 26.7,
+        "min": 26.7,
+        "max": 26.7
+      }
+    },
+    {
+      "name": "av.element_offset_drift",
+      "status": "PASS",
+      "detail": "max-min=0.0ms over 60.05s (limit 80)",
+      "metrics": {
+        "drift_ms": 0.0
+      }
+    },
+    {
+      "name": "av.element_offset_slope",
+      "status": "PASS",
+      "detail": "slope=0.0ms/min (limit 10 -> <=300ms/30min)",
+      "metrics": {
+        "slope_ms_per_min": 0.0
+      }
+    },
+    {
+      "name": "av.speech_captured",
+      "status": "FAIL",
+      "detail": "speech_ratio=0.0 samples=0",
+      "metrics": {}
+    },
+    {
+      "name": "av.video_motion_active",
+      "status": "FAIL",
+      "detail": "active_ratio=0.0 p50=None (limit >=0.50)",
+      "metrics": {}
+    },
+    {
+      "name": "av.frame_media_offset",
+      "status": "PASS",
+      "detail": "frame mediaTime - audio playhead: p50=-16.4ms p95_abs=31.9ms drift=49.8ms slope=0.42ms/min (limits |100|/150/150)",
+      "metrics": {
+        "frames": 835,
+        "p50_ms": -16.4,
+        "p95_abs_ms": 31.9,
+        "min_ms": -43.4,
+        "max_ms": 6.4,
+        "drift_ms": 49.8,
+        "slope_ms_per_min": 0.42
+      }
+    },
+    {
+      "name": "av.mouth_envelope",
+      "status": "REVIEW",
+      "detail": "less than one second of measurable speech; lag=None ms, peak=None, margin=None",
+      "metrics": {
+        "status": "REVIEW",
+        "reason": "less than one second of measurable speech"
+      }
+    },
+    {
+      "name": "av.prose_mouth_activity",
+      "status": "REVIEW",
+      "detail": "less than one second of measurable natural speech",
+      "metrics": {
+        "status": "REVIEW",
+        "reason": "less than one second of measurable natural speech"
+      }
+    },
+    {
+      "name": "av.video_fps",
+      "status": "PASS",
+      "detail": "fps=29.99 (limit >=28.5)",
+      "metrics": {
+        "fps": 29.99
+      }
+    },
+    {
+      "name": "av.packet_loss",
+      "status": "PASS",
+      "detail": "video packetsLost=0",
+      "metrics": {
+        "lost": 0
+      }
+    },
+    {
+      "name": "render.no_frame_drops",
+      "status": "REVIEW",
+      "detail": "no renderer chunk or drop telemetry",
+      "metrics": {}
+    },
+    {
+      "name": "render.no_error",
+      "status": "PASS",
+      "detail": "render_error=None audio_only=False",
+      "metrics": {}
+    },
+    {
+      "name": "webrtc.video_gap_p99",
+      "status": "SKIP",
+      "detail": "metrics unavailable",
+      "metrics": {}
+    },
+    {
+      "name": "browser.rvfc_gap_p99",
+      "status": "REVIEW",
+      "detail": "sparse browser callbacks and no server gap measurement",
+      "metrics": {}
+    }
+  ],
+  "analysis": {
+    "sample_count": 1203,
+    "steady_count": 1202,
+    "element_offset_ms": {
+      "p50": 26.7,
+      "min": 26.7,
+      "max": 26.7,
+      "drift": 0.0
+    },
+    "element_offset_slope_ms_per_min": 0.0,
+    "audio": {
+      "rms_max": 0.0,
+      "rms_p50": 0.0,
+      "speech_ratio": 0.0,
+      "speech_samples": 0,
+      "threshold": 0.004
+    },
+    "analysis_window": {
+      "start_s": 0.0,
+      "end_s": 60.05
+    },
+    "video_motion": {
+      "active_ratio": 0.0
+    },
+    "mouth_evidence": {
+      "status": "REVIEW",
+      "reason": "less than one second of measurable speech"
+    },
+    "prose_mouth_activity": {
+      "status": "REVIEW",
+      "reason": "less than one second of measurable natural speech"
+    },
+    "content_window": {
+      "start_s": 0.0,
+      "end_s": 16.95,
+      "seconds": 16.95
+    },
+    "content_phase": {
+      "samples": 340,
+      "speech_ratio": 0.0,
+      "audio_rms_max": 0.0,
+      "mouth_p50": 0.0147,
+      "mouth_max": 0.6597
+    },
+    "content_lag": {
+      "best_lag_ms": null,
+      "best_corr": 0.0,
+      "corr0": 0.0,
+      "curve": {}
+    },
+    "content_video_lag_ms": null,
+    "content_lag_full_frame": {
+      "best_lag_ms": null,
+      "best_corr": 0.0,
+      "corr0": 0.0,
+      "curve": {}
+    },
+    "mouth_motion": {
+      "p50": 0.0147,
+      "max": 0.6597
+    },
+    "video_fps_from_quality": 29.99,
+    "rvfc": {
+      "callbacks": 837,
+      "fps": 13.92,
+      "gap_p50_ms": 62.6,
+      "gap_p99_ms": 140.6,
+      "gap_max_ms": 140.8,
+      "dense": false
+    },
+    "frame_av_offset_ms": {
+      "frames": 835,
+      "p50_ms": -16.4,
+      "p95_abs_ms": 31.9,
+      "min_ms": -43.4,
+      "max_ms": 6.4,
+      "drift_ms": 49.8,
+      "slope_ms_per_min": 0.42
+    },
+    "render": {
+      "drops": 0,
+      "frames_in_dropped_chunks": 0,
+      "chunks_with_drops": 0,
+      "resync_drops": 0,
+      "resync_reports": 0
+    },
+    "video_policy": "delay",
+    "render_fps_env": "30"
+  },
+  "config": {
+    "video_policy": "delay",
+    "render_fps": "30",
+    "audio_first": "1",
+    "decode_lead": "0.2",
+    "queue_lead": "0.066",
+    "lookahead": "0.25",
+    "first_chunk_sec": "1.28",
+    "chunk_sec": "1.6"
+  },
+  "environment": {
+    "base": "https://127.0.0.1:8020",
+    "port": 8020,
+    "avatar": "tpl_meeting_room_man",
+    "content_phase": true,
+    "content_duration": 12.0,
+    "mouth_crop": [
+      0.44,
+      0.2,
+      0.66,
+      0.42
+    ],
+    "warmup": {
+      "tts_ms": 976.3,
+      "tts_bytes": 42284,
+      "render_ms": 555.5,
+      "render_status": 200
+    }
+  },
+  "rtc": [
+    {
+      "kind": "video",
+      "frames": 2108,
+      "fps": 30,
+      "lost": 0,
+      "jitter": 0,
+      "energy": null,
+      "width": 1920,
+      "height": 1080,
+      "bytes": 29532099,
+      "nack": 0
+    }
+  ],
+  "status": {
+    "running": false,
+    "mode": null,
+    "device": null,
+    "capture": "server",
+    "started_at": null,
+    "sessionid": null,
+    "meeting_id": null,
+    "asr_connected": false,
+    "asr_backend": null,
+    "asr_effective_backend": null,
+    "asr_diagnostics": null,
+    "tts_backend": "omnitts",
+    "asr_error": null,
+    "wav_started_at": null,
+    "source_frames": 0,
+    "source_rms": 0.0,
+    "wav_completed": false,
+    "source_error": null,
+    "error": null,
+    "tts_error": null,
+    "llm_error": null,
+    "render_audio_only": false,
+    "render_error": null,
+    "fixed_cache": null,
+    "last_minutes_path": null,
+    "agenda_editable": false,
+    "brain": null,
+    "tts_voice_switch": {
+      "policy": "ask",
+      "wait_seconds": 8.0,
+      "on_timeout": "speak",
+      "approved": false,
+      "pending": false,
+      "reason": null,
+      "waited_s": 0.0,
+      "deny_cooldown_s": 0.0,
+      "requests": 0,
+      "approvals": 0,
+      "denials": 0,
+      "timeouts": 0
+    }
+  }
+}

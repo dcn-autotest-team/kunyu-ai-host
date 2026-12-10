@@ -261,7 +261,8 @@ def run_browser(base: str, text: str, duration: float, headful: bool = False,
             cdp.send("Emulation.setFocusEmulationEnabled", {"enabled": True})
         except Exception:
             pass
-        page.click("#btnStart")
+        if page.locator("#btnStart").is_visible():
+            page.click("#btnStart")
 
         media: Dict[str, Any] = {}
         for _ in range(80):
@@ -296,6 +297,26 @@ def run_browser(base: str, text: str, duration: float, headful: bool = False,
         lease = lease_state.get("lease") or {}
         lease_id = lease.get("id") if isinstance(lease, dict) else None
         result["lease"] = lease_id
+
+        if not result.get("connected") and lease_id:
+            # Show Control 模式下没有 #btnStart：用 avatar_start 让舞台页建会话。
+            post_json(base, "/api/show/command", {
+                "command_id": "avsync-avatar", "expected_revision": revision,
+                "actor": "avsync-gate", "action": "avatar_start", "args": {},
+                "lease_id": lease_id,
+            })
+            for _ in range(50):
+                media = page.evaluate(
+                    """() => { const v=document.getElementById('video'),
+                    a=document.getElementById('audio');
+                    return {video: !!v.srcObject, audio: !!a.srcObject,
+                            vt: v && v.currentTime, at: a && a.currentTime}; }"""
+                )
+                if media.get("video") and media.get("audio") and (media.get("vt") or 0) > 0.5:
+                    result["media"] = media
+                    result["connected"] = True
+                    break
+                time.sleep(0.5)
 
         def say(kind_text: str, cmd_id: str, interrupt: bool) -> Dict[str, Any]:
             payload = {
