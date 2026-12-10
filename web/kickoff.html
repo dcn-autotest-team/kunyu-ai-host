@@ -11,14 +11,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <title>启动会彩排台 · 鲲语</title>
-  <script src="./assets/theme.js"></script>
+  <script src="assets/theme.js"></script>
   <link rel="stylesheet" href="./assets/theme.css">
   <link rel="stylesheet" href="./assets/kickoff.css?v=20261210-tools1">
   <link rel="stylesheet" href="./assets/meeting-flow.css?v=20261210-flow2">
   <style>
     .cue-deck { border:1px solid var(--kt-border-2); border-radius:8px; padding:12px; margin:12px 0; min-width:0 }
     .cue-deck legend { padding:0 4px;font-weight:650 }
-    .cue-deck .deck-actions { display:flex;gap:8px;align-items:center;flex-wrap:wrap }
+    .cue-script-import { margin-top:6px }
+    .cue-script-import .deck-actions, .cue-deck .deck-actions { display:flex;gap:8px;align-items:center;flex-wrap:wrap }
     .cue-deck img { object-fit:contain;width:120px;max-width:100%;max-height:76px }
     .cue-deck small { overflow-wrap:anywhere }
     .cue-deck select { width:auto;max-width:100% }
@@ -27,11 +28,13 @@
     .embedded-desk #desk-tools-disclosure > summary { margin:0; width:fit-content }
     .embedded-desk .plan-actions { margin-left:auto }
   </style>
-  <script defer src="./assets/js/kickoff-core.js?v=20261210-cue-material"></script>
-  <script defer src="./assets/js/kickoff-desk-programs.js"></script>
-  <script defer src="./assets/js/meeting-flow.js?v=20261210-rundown"></script>
-  <script defer src="./assets/js/kickoff-app.js?v=20261210-cue-material"></script>
-  <script defer src="./assets/js/agenda-sources.js"></script>
+  <script defer src="assets/js/kickoff-core.js?v=20261210-cue-material"></script>
+  <script defer src="assets/js/kickoff-desk-programs.js"></script>
+  <script defer src="assets/js/meeting-flow.js?v=20261210-rundown"></script>
+  <script defer src="assets/js/kickoff-cue-word.js?v=1"></script>
+  <script defer src="assets/js/rundown-source.js?v=1"></script>
+  <script defer src="assets/js/kickoff-app.js?v=20261211-author-docs"></script>
+  <script defer src="assets/js/agenda-sources.js?v=20261210-doc-table"></script>
 </head>
 <body>
 <a class="skip" href="#desk">跳到导播台</a>
@@ -105,7 +108,7 @@
             <span class="drop-copy"><b>选择或拖入文件</b><small>Word .docx · TXT · PNG / JPEG / WebP</small></span>
             <span class="drop-note">不上传</span>
           </label>
-          <label class="source-lines-label" for="source-lines">待核对文字<span>每行一个环节，也可直接粘贴；0 分钟会跳过</span></label>
+          <label class="source-lines-label" for="source-lines">待核对文字<span>支持环节、时长、负责人、台词四列表格，也可直接粘贴</span></label>
           <textarea id="source-lines" rows="5" placeholder="主持人开场&#10;嘉宾分享&#10;现场问答"></textarea>
         </div>
         <div class="source-aside">
@@ -114,10 +117,13 @@
           <img id="source-preview" alt="节目单原图，仅供编排参考" style="max-width:100%;max-height:220px;object-fit:contain" hidden>
           <ol class="source-steps">
             <li><span>01</span>选文件或直接粘贴</li>
-            <li><span>02</span>逐行核对环节文字</li>
-            <li><span>03</span>生成后补齐时长</li>
+            <li><span>02</span>核对时长和台词</li>
+            <li><span>03</span>按原文生成，或用 AI 整理</li>
           </ol>
-          <button id="source-build" class="plain" type="button">用核对后的环节生成议程</button>
+          <button id="source-ai" class="plain" type="button" aria-describedby="source-ai-note">用本机 AI 解析</button>
+          <small id="source-ai-note">仅点击时将上方文字交给本机模型。</small>
+          <ol id="source-review" aria-label="AI 环节草稿"></ol>
+          <button id="source-build" class="plain" type="button">按原文生成环节</button>
         </div>
       </div>
     </details>
@@ -164,19 +170,33 @@
       </section>
       <section class="script card" aria-labelledby="script-title" hidden>
         <div class="section-head"><div><p class="eyebrow">CUE SHEET</p><h2 id="script-title">编辑选中的环节</h2></div><span class="tag">彩排台本</span></div>
-        <p class="hint">时长设为 0 分钟可跳过该环节。改好后先保存修改，再导出节目单。</p>
+        <p class="hint">时长设为 0 分钟可跳过该环节。每个环节可配演示文稿、口播台词，或两者一起。</p>
         <form id="edit-form">
           <div class="form-row"><label for="edit-title">环节名称<input id="edit-title" disabled name="title" type="text" required></label><label for="edit-minutes">时长（分钟）<input id="edit-minutes" disabled name="minutes" type="number" required min="0" step="1" inputmode="numeric"></label><label for="edit-owner">负责人<input id="edit-owner" disabled name="owner" type="text"></label></div>
-          <div class="form-row topic-row"><label for="edit-topic">议题<input id="edit-topic" disabled name="topic" type="text"></label><label for="edit-kind">展示类型<select id="edit-kind" disabled name="kind"><option value="fixed">鲲语定稿</option><option value="human">真人环节</option><option value="break">茶歇或过渡</option><option value="qa">受控问答</option><option value="buffer">机动时间</option></select></label></div>
+          <div class="form-row topic-row"><label for="edit-topic">本环节要做什么<input id="edit-topic" disabled name="topic" type="text"></label><label for="edit-kind">环节类型<select id="edit-kind" disabled name="kind"><option value="fixed">数字人主持</option><option value="human">真人环节</option><option value="break">茶歇或过渡</option><option value="qa">受控问答</option><option value="buffer">机动时间</option></select></label></div>
           <div id="edit-qa-fields" class="form-row topic-row" hidden><label for="edit-question">正式问题<input id="edit-question" disabled type="text" name="question"></label><label for="edit-backup-question">备用问题<input id="edit-backup-question" disabled type="text" name="backupQuestion"></label></div>
-          <label for="edit-content">主持词 / 环节内容<textarea id="edit-content" disabled name="content" rows="3"></textarea></label><label for="edit-backup">备用串词<textarea id="edit-backup" disabled name="backup" rows="2"></textarea></label>
+          <label for="edit-content">本环节台词<textarea id="edit-content" disabled name="content" rows="3"></textarea></label>
+          <div class="cue-script-import">
+            <div class="deck-actions">
+              <button id="cue-word-pick" class="plain" type="button" title="本机读取 .docx，不上传原文件" disabled>从 Word 取台词</button>
+              <input id="cue-word-file" type="file" accept=".docx" aria-label="选择本环节的 Word 台词" hidden>
+              <button id="cue-word-cancel" class="quiet" type="button" hidden>取消导入</button>
+              <small id="cue-word-note" role="status"></small>
+            </div>
+            <div id="cue-word-review" hidden>
+              <label for="cue-word-copy">核对拟用台词<textarea id="cue-word-copy" rows="4"></textarea></label>
+              <small id="cue-word-count" role="status"></small>
+              <button id="cue-word-apply" type="button" class="plain">采用为本环节台词</button>
+            </div>
+          </div>
+          <label for="edit-backup">备用串词<textarea id="edit-backup" disabled name="backup" rows="2"></textarea></label>
           <fieldset class="cue-deck" id="cue-deck-box" disabled>
-            <legend>上屏资料</legend>
+            <legend>本环节演示文稿</legend>
             <div class="deck-actions"><img id="cue-deck-thumb" alt="文稿预览" hidden>
               <small id="cue-deck-name">PPT、PPTX 或 PDF · 每份最多 32 MB</small>
               <label id="cue-deck-pages" hidden>起播页 <select id="cue-deck-page" aria-label="文稿起播页"></select></label>
             </div>
-            <div class="deck-actions"><button id="cue-deck-pick" class="plain" type="button">添加文稿</button>
+            <div class="deck-actions"><button id="cue-deck-pick" class="plain" type="button">添加 PPT / PDF</button>
               <input id="cue-deck-file" type="file" accept=".ppt,.pptx,.pdf" aria-label="选择上屏文稿" hidden>
               <button id="cue-deck-remove" class="quiet" type="button" hidden>移除</button>
               <button id="cue-deck-cancel" class="quiet" type="button" hidden>取消上传</button>
