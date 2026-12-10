@@ -1,0 +1,9 @@
+# node --test 套件（纯标准库，无 npm 依赖）。GitHub Actions 与 150 共用。
+# 对应 Python 包装器（test_stage_edges / test_stage_open_deadline / test_console_director /
+# test_host_first_frame）仍然保留，它们负责把套件接进 unittest discover。
+tests/console_director.test.cjs
+tests/console_practice.test.cjs
+tests/host_first_frame.cjs
+tests/stage_edge_replay.cjs
+tests/stage_open_deadline.cjs
+tests/test_meeting_agenda_runner.js

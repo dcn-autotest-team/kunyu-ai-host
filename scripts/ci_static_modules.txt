@@ -1,0 +1,16 @@
+# GitHub 静态门与 150 快测共用的“免服务”模块清单。
+# 约束：只允许 import 标准库（允许 aiohttp 以外的第三方一律不准），
+# 不连 8010/8001/8002/18830/18010，不启动浏览器。新增条目必须先在裸 venv 里验过：
+#   python3 -m venv /tmp/cienv && /tmp/cienv/bin/pip install aiohttp
+#   /tmp/cienv/bin/python -m unittest <module>
+tests.test_caption_static
+tests.test_theme_static
+tests.test_stage_sidebar_static
+tests.test_soundcheck_static
+tests.test_host_event_pack_static
+tests.test_voiceprint_static
+tests.test_stage_gate_artifact_contracts
+tests.test_agent_text_refs
+tests.test_stage_acceptance_gate
+tests.test_release_agent
+tests.test_seed_voices_8002

@@ -142,27 +142,25 @@ CURATED_TESTS = [
     "tests.test_voiceprint_store",
     "tests.test_voiceprint_host_client",
     "tests.optimization.test_optimization_gate",
+    # 2026-12-10：补进“之前漏网、但门禁/契约价值高且便宜”的模块。
+    # test_stage_sidebar_static 曾因 console.html 变成跳转页而长期失败却没人看见；
+    # test_release_agent / test_stage_acceptance_gate 是发布链路自身的契约测试。
+    "tests.test_stage_sidebar_static",
+    "tests.test_record_endpoint",
+    "tests.test_agent_text_refs",
+    "tests.test_release_agent",
+    "tests.test_stage_acceptance_gate",
+    # 2026-12-10：原先挂在 KNOWN_TEST_GAPS 的三个模块已修好（实测全绿），收进快测集合。
+    "tests.test_host_resilience",
+    "tests.test_rtc_lifecycle",
+    "tests.test_tts_edge_loop",
 ]
 
 KNOWN_TEST_GAPS = [
     {
-        "module": "tests.test_host_resilience",
-        "reason": "1 error: the test stub fail_after_open(*args) predates the `capture` kwarg "
-                  "now passed by HostRunner._start_input.",
-    },
-    {
-        "module": "tests.test_rtc_lifecycle",
-        "reason": "6 errors in the 150 venv: aioice/aiortc teardown raises AttributeError "
-                  "'NoneType' object has no attribute 'call_exception_handler'. "
-                  "Note: the task text said test_rtf_lifecycle; the real module is test_rtc_lifecycle.",
-    },
-    {
-        "module": "tests.test_tts_edge_loop",
-        "reason": "Import failure: optional edge_tts dependency is not installed.",
-    },
-    {
         "module": "tests.test_audio_capture",
-        "reason": "Requires a soundcard microphone/speaker; the 150 server is headless.",
+        "reason": "3 个用例里 2 个需要声卡；150 无头环境下被判 skip（不是失败）。"
+                  "保留在清单外，避免把 skip 当成已覆盖；有操作员声卡的机器可单独跑。",
     },
 ]
 

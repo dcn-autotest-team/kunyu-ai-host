@@ -144,12 +144,27 @@ curl -sS http://127.0.0.1:8010/api/host/status
 
 - **普通 bugfix/小改动**：只跑相关模块（`venv/bin/python -m unittest tests.test_<area>`），至少跑快速集
   `venv/bin/python scripts/optimization_gate.py --unit-only --baseline tests/baseline/20261208_t16_30fps`
-  （32 个受管模块 / 291 tests / 约 45s）。
+  （40 个受管模块 / 393 tests / 约 1min）。
 - **全量** `venv/bin/python -m unittest discover -s tests -t . -p 'test_*.py'`
   （180+ 模块、1600+ 用例，约 1/3 是 Playwright UI）**只在用户明确说“全量”或发布前跑**；
   不要普通修复顺手跑，也不要和 E2E/性能门禁并行（会互相污染延迟数据）。
 - 发布代理 fast lane 默认 `KUNYU_RELEASE_PR_FULL_UNIT=0`；只有显式设 `1` 才每 PR 跑全量，
   夜间 `release_verify` 仍会跑一次全量。
+
+### 4.2 CI/CD（2026-12-10 起）
+
+三层，同一份清单，谁失败谁红：
+
+| 层 | 触发 | 跑什么 | 时长 |
+|---|---|---|---|
+| GitHub Actions `.github/workflows/ci.yml` | push main / PR | `compileall` + 11 个免服务模块（`scripts/ci_static_modules.txt`）+ 6 个 node 套件（`scripts/ci_node_suites.txt`） | <1min |
+| 150 `bash scripts/ci.sh fast` | 手工 / 发布代理 fast lane | static 全量 + 门禁 dry-run + 门禁 unit-only + `agent_text_gate --refs-only` | ~1min |
+| 150 `bash scripts/ci.sh full` | 发布前 / 夜间 `release_verify` | 五道门（dry-run、unit-only、components、E2E-A、E2E-B）+ 全量单测 + `agent_text_gate` 全量 | 1h+ |
+
+- **GitHub 层只跑免服务用例**：不装 torch、不连 8010/8001/8002/18830/18010。新增模块进 `ci_static_modules.txt` 前，先在裸 venv 验过（`python3 -m venv /tmp/cienv && /tmp/cienv/bin/pip install aiohttp`，跑通再登记）。
+- **node 套件是纯标准库 `node --test`**，对应 Python 包装器（`test_stage_edges`/`test_stage_open_deadline`/`test_console_director`/`test_host_first_frame`）继续负责把它们接进 discover。
+- **发布代理已接文档门**：`release_agent.py` 的 `fast()` 每 PR 跑 `agent_text_gate --refs-only`，`release_verify()` 跑全量。线上 unit 的 `KUNYU_RELEASE_BASELINE` 必须等于 AGENTS §8 的唯一基线（`tests/baseline/20261208_t16_30fps`）；2026-12-10 修过一次漂移（曾有 unit 覆盖成 `20261206_m01`）。
+- **测试分层与清理原则**：`tests/README.md` 列了各层清单；删除测试必须有证据（目标页面/控件已删、夹具文件不存在、被新用例完全覆盖）。只压 `console-legacy.html` 的用例**保留**——旧页是文档写明的回滚入口，删了等于回滚无回归。
 
 ## 5. 回滚
 

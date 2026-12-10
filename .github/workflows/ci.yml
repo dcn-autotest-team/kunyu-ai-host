@@ -1,0 +1,45 @@
+name: ci
+
+# GitHub 只跑“免服务”的静态门：不装 torch、不连 150 的 8010/8001/8002/18830。
+# 真门禁（单测门/组件门/E2E）在 150 上由 scripts/ci.sh 与 release_agent 跑。
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: compileall
+        run: python -m compileall -q app.py config.py registry.py llm.py server host tts avatars utils scripts tests
+      - name: 静态契约单测（免服务）
+        run: python -m unittest $(grep -v '^#' scripts/ci_static_modules.txt | grep -v '^$')
+
+  node:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: node 套件
+        run: |
+          set -e
+          grep -v '^#' scripts/ci_node_suites.txt | grep -v '^$' | while read -r suite; do
+            echo "== $suite"
+            node --test "$suite"
+          done
+
+  # 150 上的真门禁（单测门/组件门/E2E-A/B）不在这里跑：
+  #   bash scripts/ci.sh fast   # dry-run + unit-only + 文档引用门，约 1 分钟
+  #   bash scripts/ci.sh full   # 五道门 + 全量单测，需要空闲环境

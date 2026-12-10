@@ -48,7 +48,8 @@ function setup({resume='',voice='A',applied='A',delay={},block='',big=false,gath
         async setRemoteDescription(){if(stuck==='setRemote')await gate.promise;this.signalingState='stable';}
         close(){this.connectionState=this.signalingState='closed';}
     }
-    const ctx=vm.createContext({window:{dispatchEvent(){}},document:{getElementById:el,hidden:false,addEventListener(){}},
+    const ctx=vm.createContext({window:{dispatchEvent(){},addEventListener(){}},
+        document:{getElementById:el,hidden:false,addEventListener(){},querySelectorAll:()=>[]},
         AbortController,location:{hostname:'127.0.0.1'},performance:{now:()=>now},Date:{now:()=>now},Event,
         RTCPeerConnection:PC, RTCSessionDescription:class{}, MediaStream:Stream,console:{warn(){},info(){},error(){},log(){}},
         setTimeout:later,setInterval:(fn,ms)=>later(fn,ms,true),clearTimeout:id=>timers.delete(id), clearInterval:id=>timers.delete(id),
@@ -56,6 +57,7 @@ function setup({resume='',voice='A',applied='A',delay={},block='',big=false,gath
         showError:e=>errors.push(e),netErrText:e=>e.message,mediaNetworkHint:s=>s,
         setVideoEmpty:()=>{},clearSubtitles:()=>{},resetRecording:()=>{},setVideoMutedOnly:()=>{},applyViewerAudio:()=>{},
         holdVoiceForPausedPreview:()=>false,hideAudioHint:()=>{},showAudioHint:()=>{},flashMonitorNotice:()=>{},
+        setBigscreenStandby:()=>{},
         syncBigscreenVideo:()=>{el('bigscreenVideo').srcObject=el('video').srcObject;},
         fetch:async(url,options={})=>{
             let key,payload;

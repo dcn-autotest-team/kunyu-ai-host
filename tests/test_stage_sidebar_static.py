@@ -55,9 +55,11 @@ class StageSidebarStaticTest(unittest.TestCase):
         self.assertIn("function stageSidebarFromChannel(data)", html)
         self.assertIn("closeStageSidebar()", html)
 
-    def test_console_graphic_source_is_wired(self):
+    def test_legacy_console_graphic_source_is_wired(self):
         # 资料是独立 DSK 源：编导台能预览/TAKE/清屏/翻页，舞台只用 show state。
-        html = (WEB_DIR / "console.html").read_text(encoding="utf-8")
+        # console.html 自 2026-12-10 起是跳转页（落到 console-next），带这些控件的
+        # 旧界面保留在 console-legacy.html 作为回滚入口，所以这里守回滚页。
+        html = (WEB_DIR / "console-legacy.html").read_text(encoding="utf-8")
         self.assertIn('id="btnGraphicSource"', html)
         self.assertIn('data-drawer-panel="graphic"', html)
         self.assertIn('id="btnGraphicPreview"', html)

@@ -734,12 +734,28 @@ class Gates:
         return {"name": name or ts, "status": status, "rc": rc,
                 "out_dir": out_dir, "ts": ts, "note": note, "log": log_path}
 
+    def text_gate(self, prefix: str, *, refs_only: bool) -> bool:
+        """AGENTS/docs 引用与现网一致性门（agent_text_gate.py）。
+
+        PR 快车道用 refs_only：只验文档引用/基线目录/依赖 pin，不探 8010 等在线服务；
+        发布前（release_verify）跑全量，包含 fps/端口/服务探活。
+        """
+        args = ["--refs-only"] if refs_only else []
+        rc, log_path = self._run(
+            [PYTHON, str(self.integ.path / "scripts/agent_text_gate.py"), *args],
+            cwd=self.integ.path, timeout=180, log_name=f"{prefix}-text-gate.log")
+        status = "PASS" if rc == 0 else "FAIL"
+        self.report.gate(f"text-gate({prefix})", status, str(log_path),
+                         "" if rc == 0 else "agent_text_gate 报硬违规，见日志")
+        return rc == 0
+
     def fast(self, prefix: str, managed: bool) -> bool:
         ok = True
         r = self._gate(f"{prefix}-dry", ["--dry-run"], name="dry-run")
         ok &= r["status"] == "PASS"
         r = self._gate(f"{prefix}-unit", ["--unit-only"], name="unit-only")
         ok &= r["status"] in ("PASS", "SKIP")
+        ok &= self.text_gate(prefix, refs_only=True)
         if FULL_UNIT_PER_PR:
             u = self.full_unittest(f"{prefix}-full-unittest")
             ok &= u["status"] == "PASS"
@@ -912,6 +928,7 @@ class Gates:
             r = self._gate(ts, args, name=name)
             ok &= r["status"] in ("PASS", "SKIP")
         ok &= self.e2e_pair(f"{self.out_root.name}-rel")
+        ok &= self.text_gate(f"{self.out_root.name}-rel", refs_only=False)
         ok &= self.full_unittest(f"{self.out_root.name}-release-unittest")["status"] == "PASS"
         ok &= self.speech()
         ok &= self.ui()

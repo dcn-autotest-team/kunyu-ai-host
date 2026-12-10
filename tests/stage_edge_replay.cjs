@@ -28,7 +28,7 @@ function setup(program = true, audio = null) {
         remove:v=>classes.delete(v),toggle:(v,on)=>on?classes.add(v):classes.delete(v)}};
     const ctx = {URLSearchParams, Intl, console, KunyuCaption:require('../web/assets/js/caption-text'), location:{search: program?'?program_output=1':''},
         document:{body,readyState:'loading',getElementById:n=>n==='bigscreen'?stage:n==='audio'?audio:null,
-            addEventListener(){},fullscreenElement:null}, localStorage:{getItem:()=>null},
+            addEventListener(){},querySelectorAll:()=>[],querySelector:()=>null,fullscreenElement:null, documentElement:{}}, localStorage:{getItem:()=>null},
         sessionid:7, connectSeq:1, connState:'idle', _capDrawerOpen:false,
         setTimeout:later,clearTimeout:n=>timers.delete(n), performance:{now:()=>now},
         MutationObserver:class { constructor(fn){observe=fn} observe(){} },
@@ -55,12 +55,12 @@ test('latest stop wins; ordinary reconnect still starts once', async()=>{
     await f.cmd('r2','avatar_reconnect'); f.advance(700);
     assert.deepEqual(f.calls,['stop','stop','stop','start']);
 });
-test('unconnected stage cannot acknowledge success; ordinary overlay may succeed without native fullscreen',async()=>{
+test('explicit projection command opens the overlay before the stage connects; program output still needs native fullscreen',async()=>{
+    // 2026-12-10 起：编导台显式 display_set 是现场指令，即使舞台还没连上节目也要把
+    // 大屏层拉起来（否则操作员点了「舞台大屏」什么也看不到）。普通监视屏
+    // （非 program_output）可 ack；正式节目输出仍需原生全屏，见下一条用例。
     const f=setup(false); const a=await f.cmd('d','display_set',{bigscreen:true});
-    assert.equal(f.stage.hidden,true); assert.equal(a.ok,false); assert.equal(a.result.applied,false);
-    f.ctx.kunyuAllowAutoBigscreen=()=>true;
-    const b=await f.cmd('d2','display_set',{bigscreen:true});
-    assert.equal(b.ok,true); assert.equal(b.result.applied,true); assert.equal(f.stage.hidden,false);
+    assert.equal(f.stage.hidden,false); assert.equal(a.ok,true); assert.equal(a.result.applied,true);
 });
 test('formal program without native fullscreen cannot claim a successful projection',async()=>{
     const f=setup(); f.ctx.kunyuAllowAutoBigscreen=()=>true;
@@ -99,7 +99,7 @@ test('two successive reconnects complete only the latest request', async()=>{
 });
 test('formal program waits for native activation before a successful acknowledgment',async()=>{
     const f=setup(); f.ctx.kunyuAllowAutoBigscreen=()=>true;
-    f.ctx.enterBigScreen=async()=>{ f.stage.hidden=false; await Promise.resolve(); f.ctx.document.fullscreenElement=f.ctx.document.body; };
+    f.ctx.enterBigScreen=async()=>{ f.stage.hidden=false; await Promise.resolve(); f.ctx.document.fullscreenElement=f.ctx.document.documentElement; };
     const a=await f.cmd('d','display_set',{bigscreen:true});
     assert.equal(a.ok,true); assert.equal(a.result.applied,true);
 });
