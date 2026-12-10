@@ -223,6 +223,12 @@
             height: 100%;
             object-position: center center;
         }
+        /* 两栏的右侧资料列给一点底衬（视频盖住左侧 62%，只在右列可见），
+           资料面板不再浮在纯黑里；不做分隔线，避免像被切开。 */
+        #videoFrame.has-graphic.graphic-side {
+            background-image: linear-gradient(90deg, transparent 62%,
+                                              rgba(255, 255, 255, .028) 62%);
+        }
         /* 未开会时画面上是品牌海报（.cover-slide），不是 #video：这时没有“数字人
            可让位”，资料层按浮层处理（见 stage-sidebar.css 的待机覆盖），不裁海报。 */
         #videoFrame.has-graphic.graphic-side .video-caption {
@@ -242,6 +248,15 @@
             height: 100%;
             margin-right: auto;
             object-position: center center;
+        }
+        /* 大屏两栏：右列同款底衬（海报/视频全宽时被盖住，不会在待机海报上切一刀）。 */
+        .bigscreen-video-wrap.has-graphic.graphic-side {
+            background-image: linear-gradient(90deg, transparent 62%,
+                                              rgba(255, 255, 255, .032) 62%);
+        }
+        html[data-theme="light"] .bigscreen-video-wrap.has-graphic.graphic-side {
+            background-image: linear-gradient(90deg, transparent 62%,
+                                              rgba(24, 24, 27, .04) 62%);
         }
         .bigscreen-video-wrap.has-graphic.graphic-over #bigscreenVideo {
             width: 100%;
