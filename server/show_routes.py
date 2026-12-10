@@ -80,7 +80,10 @@ def _authorized(request: web.Request, ws: bool = False) -> bool:
 
 
 def _no_store(payload: Dict[str, Any], status: int = 200) -> web.Response:
-    return web.json_response(payload, status=status, headers={"Cache-Control": "no-store"})
+    # Lease expiry uses the origin server's clock, not the operator workstation's.
+    # Stamp delivery (not snapshot creation): cached duplicate command results retain their old expiry.
+    return web.json_response(payload, status=status, headers={"Cache-Control": "no-store",
+        "X-Kunyu-Server-Time-Ms": str(time.time_ns() // 1_000_000)})
 
 
 def _unauthorized() -> web.Response:
