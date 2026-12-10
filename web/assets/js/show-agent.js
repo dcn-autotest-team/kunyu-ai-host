@@ -741,6 +741,131 @@
         return {visible: visible, mode: mode};
     }
 
+    // 独立提醒走唯一主舞台声道，不复用数字人的 <audio>，不改节目画面。
+    let stageAudioKey = '', stageAudioGeneration = 0, stageAudioLease = null, stageAudioMeetingRunning = false, stageClip = null;
+
+    function stopStageClip(reason) {
+        const clip = stageClip;
+        if (!clip) return;
+        stageClip = null;
+        clearTimeout(clip.deadline);
+        clearTimeout(clip.leaseTimer);
+        clip.controller.abort();
+        if (clip.el) {
+            clip.el.onended = clip.el.onerror = null;
+            clip.el.pause();
+            clip.el.removeAttribute('src');
+            clip.el.load();
+        }
+        if (clip.url) URL.revokeObjectURL(clip.url);
+        clip.cancel(Error(reason || '本条语音已停止'));
+    }
+
+    function resetStageAudio() {
+        stopStageClip('主舞台连接已变化');
+        stageAudioKey = '';
+        stageAudioGeneration = 0;
+        stageAudioLease = null;
+        stageAudioMeetingRunning = false;
+    }
+
+    function stageAudioMuted() {
+        const viewer = window.__kunyuViewerAudio;
+        const programAudio = document.getElementById('audio');
+        return !st.state || st.serverAudioMuted || st.state.audio?.muted !== false ||
+            viewer?.localMuted || (viewer?.owner === false && !viewer.override) ||
+            !!(programAudio && (programAudio.muted || programAudio.volume === 0));
+    }
+
+    function stageAudioAuthority(ws) {
+        return !!stageAudioKey && !st.viewer && !st.standby && !st.stopped &&
+            st.ws === ws && ws?.readyState === WebSocket.OPEN;
+    }
+
+    function checkStageClip(clip) {
+        if (stageClip !== clip || !stageAudioAuthority(clip.ws)) throw Error('舞台语音指令已失效');
+        if (stageAudioMuted()) throw Error('主舞台当前已静音');
+        const lease = stageAudioLease;
+        if (!lease || lease.id !== clip.lease || !(Number(lease.expires_at) > Date.now())) {
+            throw Error('编导控制权已失效');
+        }
+    }
+
+    function refreshStageClip() {
+        const clip = stageClip;
+        if (!clip) return;
+        try {
+            checkStageClip(clip);
+            clearTimeout(clip.leaseTimer);
+            clip.leaseTimer = setTimeout(refreshStageClip, Math.max(1, stageAudioLease.expires_at - Date.now()));
+        } catch (e) {
+            stopStageClip(e.message);
+        }
+    }
+
+    async function stageAudioCommand(action, args, ws, revision) {
+        if (!stageAudioAuthority(ws)) throw Error('当前页面不是已授权的主舞台');
+        const generation = args.generation;
+        if (!Number.isSafeInteger(generation) || generation <= 0 ||
+            generation < stageAudioGeneration ||
+            (generation === stageAudioGeneration && action !== 'stage_audio_stop')) {
+            throw Error('舞台语音指令已过期');
+        }
+        if (action === 'stage_audio_stop') {
+            stageAudioGeneration = generation;
+            stopStageClip();
+            return {stopped: true};
+        }
+        if (!/^[a-f0-9]{32}$/.test(args.clip_id) || typeof args.lease_id !== 'string' ||
+            !args.lease_id || (Number.isInteger(revision) && revision < st.lastAppliedRevision)) {
+            throw Error('舞台语音指令无效或已过期');
+        }
+        stageAudioGeneration = generation;
+        stopStageClip('已切换到新的语音提醒');
+        const clip = {ws, lease: args.lease_id, meetingRunning: stageAudioMeetingRunning, controller: new AbortController()};
+        const cancelled = new Promise((_, reject) => { clip.cancel = reject; });
+        stageClip = clip;
+        const timeout = Math.min(6000, Number.isFinite(args.expires_at) ? args.expires_at - Date.now() : 6000);
+        clip.deadline = setTimeout(() => {
+            if (stageClip === clip) stopStageClip('舞台未及时开始播放，请重新发送');
+        }, Math.max(0, timeout));
+        try {
+            await Promise.race([cancelled, (async () => {
+                if (timeout <= 0) throw Error('舞台语音指令已过期');
+                checkStageClip(clip);
+                refreshStageClip();
+                // 只允许本页同源、固定目录的短期文件 ID；不接受命令传来的 URL。
+                const url = new URL('./api/show/stage-audio/' + args.clip_id, location.href);
+                const response = await fetch(url, {mode: 'same-origin', credentials: 'same-origin',
+                    redirect: 'error', cache: 'no-store', signal: clip.controller.signal,
+                    headers: {...stateHeaders(), 'X-Kunyu-Stage': stageAudioKey}});
+                checkStageClip(clip);
+                if (!response.ok) throw Error('舞台语音下载失败（HTTP ' + response.status + '）');
+                if (!/^audio\/(?:x-)?wav(?:e)?(?:;|$)/i.test(response.headers.get('content-type') || '')) {
+                    throw Error('舞台语音格式不正确');
+                }
+                const blob = await response.blob();
+                checkStageClip(clip);
+                if (!blob.size) throw Error('舞台语音为空');
+                clip.url = URL.createObjectURL(blob);
+                clip.el = new Audio(clip.url);
+                const programAudio = document.getElementById('audio');
+                if (programAudio) clip.el.volume = programAudio.volume;
+                clip.el.onended = () => { if (stageClip === clip) stopStageClip(); };
+                clip.el.onerror = () => { if (stageClip === clip) stopStageClip('主舞台音频无法解码或播放'); };
+                await clip.el.play(); // Chromium resolves after playback starts; never ACK a mere download.
+                checkStageClip(clip);
+                if (clip.el.paused || clip.el.muted) throw Error('舞台尚未开始播放');
+            })()]);
+            clearTimeout(clip.deadline);
+            return {started: true};
+        } catch (e) {
+            if (stageClip === clip) stopStageClip();
+            if (e.name === 'NotAllowedError') throw Error('浏览器阻止播放：请在主舞台点击一次，再重新发送');
+            throw e;
+        }
+    }
+
     function applyAudio(audio) {
         const stateMuted = !!(audio && audio.muted);
         const viewer = window.__kunyuViewerAudio || null;
@@ -753,6 +878,7 @@
         const muted = stateMuted || localMuted || ownerMuted;
         st.serverAudioMuted = stateMuted;
         st.audioMuted = muted;
+        if (muted) stopStageClip('主舞台已静音');
         const el = document.getElementById('audio');
         if (el) {
             try { el.muted = muted; } catch (e) { /* ignore */ }
@@ -977,6 +1103,16 @@
         // ordered by monitor_seq, not by command revision.
         // 观众屏不听舞台监看音频（避免多屏重复出声）。
         if (!readOnly) applyMonitorState(state, stale, revisionEqual);
+        // Lease acquisition/renewal and meeting end need not bump the programme
+        // revision. Only the current websocket can grant this playback authority;
+        // never replace it with a slow HTTP/poll snapshot.
+        if (options.stageAuthority && !readOnly && (!stale || revisionEqual)) {
+            stageAudioLease = state.lease || null;
+            stageAudioMeetingRunning = state.meeting?.running === true;
+            if (stageClip?.meetingRunning && state.meeting?.running === false) stopStageClip('会议已结束');
+            if (stageClip && stageAudioMeetingRunning) stageClip.meetingRunning = true;
+            refreshStageClip();
+        }
         if (stale) return false;
 
         if (revisionKnown) st.lastAppliedRevision = revision;
@@ -988,6 +1124,7 @@
         applyGraphic(state.graphic || {}, scene);
         applyCaptions(state.captions || {});
         applyAudio(state.audio || {});
+        refreshStageClip();
         if (!readOnly) {
             // 大屏/形象连接是舞台页的输出动作，观众屏不跟随，只显示节目内容。
             applyBigscreen(state.display || {});
@@ -1434,7 +1571,7 @@
         return {cleared: true};
     }
 
-    function handleCommand(msg) {
+    function handleCommand(msg, sourceWs) {
         return Promise.resolve().then(function () {
             const id = msg && msg.id !== undefined && msg.id !== null ? String(msg.id) : '';
             const action = String((msg && msg.action) || '');
@@ -1456,6 +1593,10 @@
                     }
                 }
                 switch (action) {
+                    case 'stage_audio_play':
+                    case 'stage_audio_stop':
+                        result = await stageAudioCommand(action, args, sourceWs, msg.revision);
+                        break;
                     case 'avatar_start': {
                         cancelAvatarReconnect();
                         const conn = readConnState();
@@ -1556,6 +1697,7 @@
             }, function (e) {
                 error = (e && e.message) || String(e);
             }).then(function () {
+                if (sourceWs !== st.ws) return; // Never ACK a previous socket on its successor.
                 const effect = Math.max(0, Math.round(nowMs() - started));
                 send({
                     type: 'ack',
@@ -1719,6 +1861,7 @@
     function enterStandby(code) {
         if (st.standby) return;
         st.standby = true;
+        resetStageAudio();
         window.dispatchEvent(new Event('kunyu-stage-media-standby'));
         notice(code === 4009
             ? '舞台页已由另一个页面接管；本页待命并转为只读观众屏，节目照常跟随。'
@@ -1750,6 +1893,9 @@
     let mediaKey = '';
     function handleServerHello(data) {
         const viewerHello = !!(data && data.viewer);
+        const audioKey = viewerHello || st.viewer ? '' : (typeof data?.stage_audio_key === 'string' ? data.stage_audio_key : '');
+        if (stageAudioKey !== audioKey) resetStageAudio();
+        stageAudioKey = audioKey;
         mediaKey = viewerHello ? '' : (typeof data?.media_key === 'string' ? data.media_key : '');
         if (!viewerHello) st.standby = false;  // WS 打开后仍可能被拒绝；服务端 hello 才表示获准接管。
         if (viewerHello || mediaKey) window.dispatchEvent(new Event(
@@ -1761,7 +1907,7 @@
         st.lastMonitorSeq = null;
         const state = extractState(data);
         if (state) {
-            applyState(state, {force: true, readOnly: viewerHello || st.viewer});
+            applyState(state, {force: true, readOnly: viewerHello || st.viewer, stageAuthority: true});
         } else {
             requestFullState();
         }
@@ -1799,6 +1945,7 @@
             scheduleReconnect();
             return;
         }
+        resetStageAudio();
         st.ws = ws;
         st.viewer = asViewer;
         // 重连后必须重新应用一次同 revision 的全量 state。
@@ -1842,7 +1989,7 @@
             }
             if (type === 'state') {
                 const state = extractState(msg.data);
-                if (state) applyState(state, {readOnly: st.viewer});
+                if (state) applyState(state, {readOnly: st.viewer, stageAuthority: true});
                 return;
             }
             if (type === 'promote') {
@@ -1850,7 +1997,8 @@
                 return;
             }
             if (type === 'command') {
-                handleCommand(msg).catch(function (e) {
+                if (asViewer || st.viewer) return;
+                handleCommand(msg, ws).catch(function (e) {
                     console.warn('[ShowAgent] command failed:', e);
                 });
                 return;
@@ -1865,6 +2013,7 @@
         ws.onclose = function (event) {
             if (st.ws !== ws) return;
             st.ws = null;
+            resetStageAudio();
             mediaKey = '';
             cancelAvatarReconnect();
             stopLoops();
@@ -1896,6 +2045,7 @@
     }
 
     function closeControl(showNotice) {
+        resetStageAudio();
         cancelAvatarReconnect();
         const wasActive = !!(st.ws || st.pollTimer);
         st.stopped = true;
@@ -2065,6 +2215,10 @@
         installCaptionHook();
         bindKeys();
         bindAudioResume();
+        document.getElementById('audio')?.addEventListener('volumechange', function () {
+            refreshStageClip();
+            if (stageClip?.el) stageClip.el.volume = this.volume;
+        });
         setTimeout(installCaptionObserverFallback, 5000);
         connect();
         startPolling();
@@ -2077,6 +2231,7 @@
     }
 
     window.addEventListener('pagehide', function () {
+        resetStageAudio();
         cancelAvatarReconnect();
         st.stopped = true;
         if (st.retryTimer) { clearTimeout(st.retryTimer); st.retryTimer = null; }

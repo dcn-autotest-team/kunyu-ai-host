@@ -329,6 +329,13 @@ a:hover { color: var(--kt-red-ink); }
 .rundown-summary { color:var(--soft); font-size:12px; }
 .rundown-cue-mark { color:var(--soft); font-size:12px; white-space:nowrap; }
 .rundown-cue-mark[data-mode="program"] { color:var(--kt-red-ink); font-weight:700; }
+.stage-audio-dialog{position:fixed;z-index:30;inset:auto 12px 12px auto;margin:0;max-height:calc(100dvh - 24px);overflow:auto;box-shadow:0 12px 40px rgba(0,0,0,.18);width:min(420px,calc(100% - 24px));box-sizing:border-box;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);padding:16px}
+.stage-audio-dialog .line{padding:0 0 6px;align-items:center}
+.stage-audio-dialog>.actions,.stage-audio-dialog>label{margin-top:9px}
+.stage-audio-dialog>#stageAudioStatus{display:block;min-height:1.3em;margin-top:6px;color:var(--kt-text-2)}
+#stageAudioFileLabel{font-size:12px}
+#stageAudioFile{max-width:100%;display:block}
+#stageAudioNotice{margin:0 2px}
 </style>
 </head><body>
 <header><div class="flex"><span class="logo"><svg width="0" height="0" aria-hidden="true" style="position:absolute;width:0;height:0"><defs><filter id="logo-light-ink" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 -.90 0 0 0   0 .10 0 0 0   0 -.90 1 0 0   0 0 0 1 0"/></filter></defs></svg><img data-logo-fixed src="/assets/kutai-logo-white.png" alt="神州鲲泰"></span><strong class="word">编导台</strong></div><div class="flex kt-header-actions"></div></header>
@@ -346,11 +353,25 @@ a:hover { color: var(--kt-red-ink); }
   <p><a class="btn quiet" href="./meeting-agenda.html">打开完整工作区</a></p>
   <iframe title="会议议程与串讲" src="./meeting-agenda.html?embedded=1&v=20261210g" loading="lazy" sandbox="allow-scripts allow-downloads"></iframe>
  </div>
-</details><div class="layout" id="studioLayout"><div><div class="screens"><section class="panel" aria-labelledby="programMonitorName"><div class="bar live"><strong class="monitor-name" id="programMonitorName">播出</strong><div class="output-strip" role="group" aria-label="声音与输出"><button type="button" data-output="舞台声音" aria-label="舞台声音" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z M15 9q3 3 0 6 M18 6q6 6 0 12"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">声音</span></button><button type="button" data-output="字幕" aria-label="字幕" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M6 11h4m-4 3h3m3-3h5m-5 3h6"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">字幕</span></button><button type="button" data-output="舞台大屏" aria-label="舞台大屏" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 4.5h19v13h-19z M12 18v3m-5 0h10"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">大屏</span></button><button type="button" data-output="录制" aria-label="录制" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">录制</span></button></div></div><div id="program" class="pic avatar"><span>年度工作会议</span><b>主持人开场</b></div><div class="monitor-actions"><span class="safety-actions" role="group" aria-label="安全控制"><button id="black" title="只关画面，声音不变">只关画面</button><button id="panic" class="danger" title="切换到安全画面，同时静音">安全静音</button></span><div class="deck-pages" id="pgPages" hidden><button id="pgPrev" aria-label="播出上一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><span id="pgNum"></span><button id="pgNext" aria-label="播出下一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div></div></section><section class="panel" aria-labelledby="previewMonitorName"><div class="bar pv"><strong class="monitor-name" id="previewMonitorName">待播</strong><small class="monitor-hint">仅编导可见</small></div><div id="preview" class="pic"><span>年度工作会议</span><b>嘉宾对谈</b></div><div class="monitor-actions"><span class="cut-actions" role="group" aria-label="切播"><button id="back" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5-6 6 6 6 M4 11h10q6 0 6 7"/></svg> 回切</button><button id="take" class="primary" title="把待播画面换到观众画面">确认上屏</button></span></div></section></div>
+</details><div class="layout" id="studioLayout"><div><div class="screens"><section class="panel" aria-labelledby="programMonitorName"><div class="bar live"><strong class="monitor-name" id="programMonitorName">播出</strong><div class="output-strip" role="group" aria-label="声音与输出"><button type="button" data-output="舞台声音" aria-label="舞台声音" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z M15 9q3 3 0 6 M18 6q6 6 0 12"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">声音</span></button><button type="button" data-output="字幕" aria-label="字幕" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M6 11h4m-4 3h3m3-3h5m-5 3h6"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">字幕</span></button><button type="button" data-output="舞台大屏" aria-label="舞台大屏" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 4.5h19v13h-19z M12 18v3m-5 0h10"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">大屏</span></button><button type="button" data-output="录制" aria-label="录制" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">录制</span></button></div></div><div id="program" class="pic avatar"><span>年度工作会议</span><b>主持人开场</b></div><div class="monitor-actions"><span class="safety-actions" role="group" aria-label="安全控制"><button id="black" title="只关画面，声音不变">只关画面</button><button id="panic" class="danger" title="切换到安全画面，同时静音">安全静音</button></span><button type="button" id="stageAudioNotice" hidden>语音提醒</button><div class="deck-pages" id="pgPages" hidden><button id="pgPrev" aria-label="播出上一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><span id="pgNum"></span><button id="pgNext" aria-label="播出下一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div></div></section><section class="panel" aria-labelledby="previewMonitorName"><div class="bar pv"><strong class="monitor-name" id="previewMonitorName">待播</strong><small class="monitor-hint">仅编导可见</small></div><div id="preview" class="pic"><span>年度工作会议</span><b>嘉宾对谈</b></div><div class="monitor-actions"><span class="cut-actions" role="group" aria-label="切播"><button id="back" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5-6 6 6 6 M4 11h10q6 0 6 7"/></svg> 回切</button><button id="take" class="primary" title="把待播画面换到观众画面">确认上屏</button></span></div></section></div>
 <section class="panel"><div class="pane" id="list"></div></section></div>
 <aside class="panel" aria-label="当前任务"><div class="draft-heading"><h3 id="title"></h3></div>
 <section id="edit"><div class="editorTabs"><button data-editor="visual" aria-pressed="true">画面</button><button data-editor="voice" aria-pressed="false">口播</button></div><div id="visual"><label>画面类型<select id="kind"><option value="card">标题卡</option><option value="avatar">数字人画面</option><option value="deck">演示文稿（PPT）</option></select></label><div class="copy-field"><div class="copy-head"><label for="copy">画面文案</label><span><button type="button" data-undo="copy" title="撤销 AI 修改" aria-label="撤销 AI 修改画面文案" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M4 9h10a6 6 0 1 1 0 12"/></svg></button><button type="button" data-ai="copy" title="润色；空白时生成" aria-label="润色或生成画面文案"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 1.7 5.3L17 12l-5.3 1.7L10 19l-1.7-5.3L3 12l5.3-1.7zM18 2l.9 2.6L21.5 5.5l-2.6.9L18 9l-.9-2.6-2.6-.9 2.6-.9z"/></svg></button></span></div><textarea id="copy" maxlength="160"></textarea><p id="copyError" class="copy-error" role="status"></p></div></div><div id="voice" hidden><div class="copy-field"><div class="copy-head"><label for="speech">口播草稿</label><span><button type="button" data-undo="speech" title="撤销 AI 修改" aria-label="撤销 AI 修改口播草稿" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M4 9h10a6 6 0 1 1 0 12"/></svg></button><button type="button" data-ai="speech" title="润色；空白时生成" aria-label="润色或生成口播草稿"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 1.7 5.3L17 12l-5.3 1.7L10 19l-1.7-5.3L3 12l5.3-1.7zM18 2l.9 2.6L21.5 5.5l-2.6.9L18 9l-.9-2.6-2.6-.9 2.6-.9z"/></svg></button></span></div><textarea id="speech" maxlength="400"></textarea><p id="speechError" class="copy-error" role="status"></p></div><div class="actions"><button id="say">模拟播报</button><button id="standby">人工待命</button></div></div></section>
 <section id="ops" hidden></section><div class="draft-actions" id="draftActions"><small id="applyHint" role="status"></small><button id="apply">应用到待播</button></div></aside></div>
+<dialog id="stageAudioDialog" aria-labelledby="stageAudioTitle" class="stage-audio-dialog">
+<div class="line"><strong id="stageAudioTitle">语音提醒</strong><button type="button" id="stageAudioClose">关闭</button></div>
+<small>只播声音，不切画面。</small>
+<label for="stageAudioText">提醒内容</label><textarea id="stageAudioText" rows="2" maxlength="120" placeholder="例如：还剩两分钟，请留意时间。"></textarea>
+<div class="actions">
+<button type="button" id="stageAudioPreset">填入「还剩两分钟」</button>
+<label id="stageAudioFileLabel">或选 WAV 文件<input type="file" id="stageAudioFile" accept=".wav,audio/wav,audio/x-wav"></label>
+</div>
+<div class="actions">
+<button type="button" class="primary" id="stageAudioSend">向大屏播音</button>
+<button type="button" id="stageAudioStop">停止提醒</button>
+</div>
+<small id="stageAudioStatus" role="status" aria-live="polite"></small>
+</dialog>
 <div id="message" role="status" aria-atomic="true"></div></main>
 <dialog id="planDesk" aria-label="编辑与彩排"><div class="line"><strong>编辑与彩排</strong><button id="leaveDesk">取消返回</button></div><iframe title="彩排节目单编辑器" id="deskFrame"></iframe></dialog>
 <dialog id="takeoverPrompt" class="takeover-prompt" aria-labelledby="takeoverTitle" aria-describedby="takeoverDesc">
@@ -368,7 +389,7 @@ a:hover { color: var(--kt-red-ink); }
  </div>
 </dialog>
 
-<script src="./assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261210d"></script><script src="/assets/js/presentation-desk.js?v=20261210-rundown"></script><script src="/assets/js/kickoff-core.js"></script><script src="/assets/js/console-rehearsal.js?v=20261210-end"></script><script>
+<script src="./assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261210d"></script><script src="/assets/js/presentation-desk.js?v=20261210-rundown"></script><script src="/assets/js/kickoff-core.js"></script><script src="/assets/js/console-rehearsal.js?v=20261210-voice-notice"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程',sources:'信号源',materials:'讲者 PPT'};
 const rows={agenda:[['主持人开场','03 分钟','avatar'],['嘉宾对谈','15 分钟','card'],['现场问答','10 分钟','card']],sources:[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']]};
 const extracts={'年度工作摘要':'本次会议将回顾年度重点项目，并公布下一阶段的安排。','嘉宾介绍':'欢迎本场分享嘉宾，就项目实践与现场观众交流。'};
@@ -1837,6 +1858,68 @@ function mountRehearsal(){
    const line=el('div','');line.className='actions';line.append(up,picker);
    if(row&&row.append)row.append(line);
  }
+ const noticeDialog=$('stageAudioDialog'),noticeOpen=$('stageAudioNotice'),noticeStatus=$('stageAudioStatus');
+ let noticeBusy=false,noticeStopping=false,noticeGeneration=0,noticeGateText='';
+ const noticeText=$('stageAudioText'),noticeFile=$('stageAudioFile'),noticeSend=$('stageAudioSend'),noticeStop=$('stageAudioStop');
+ function noticeBlock(){
+   const st=KunyuRehearsal.status(),state=KunyuRehearsal.state;
+   if(!st.writable)return '请先接管播控';
+   if(!st.stageOnline)return '大屏未连接';
+   if(state?.audio?.muted)return '大屏已静音';
+   return '';
+ }
+ function renderNotice(){
+   const why=noticeBlock(),locked=noticeBusy||noticeStopping;
+   noticeSend.disabled=!!why||locked||!(noticeFile.files.length||noticeText.value.trim());
+   noticeStop.disabled=noticeStopping||!KunyuRehearsal.status().writable||!KunyuRehearsal.status().stageOnline;
+   noticeText.disabled=noticeFile.disabled=$('stageAudioPreset').disabled=locked;
+   if(!locked&&(!noticeStatus.textContent||noticeStatus.textContent===noticeGateText)){
+     noticeStatus.textContent=why;noticeGateText=why;
+   }
+ }
+ noticeOpen.hidden=false;
+ noticeOpen.setAttribute('aria-controls',noticeDialog.id);noticeOpen.setAttribute('aria-expanded','false');
+ const closeNotice=()=>{noticeDialog.close();noticeOpen.setAttribute('aria-expanded','false');noticeOpen.focus()};
+ noticeOpen.onclick=()=>{
+   if(noticeDialog.open){closeNotice();return;}
+   noticeStatus.textContent='';renderNotice();noticeDialog.show();
+   noticeOpen.setAttribute('aria-expanded','true');
+   if(!noticeText.disabled)noticeText.focus();
+ };
+ noticeDialog.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape')closeNotice()});
+ $('stageAudioClose').onclick=closeNotice;
+ $('stageAudioPreset').onclick=()=>{noticeFile.value='';noticeText.value='还剩两分钟，请留意时间。';renderNotice();noticeText.focus()};
+ noticeText.oninput=()=>{noticeFile.value='';noticeStatus.textContent='';renderNotice()};
+ noticeFile.onchange=()=>{noticeStatus.textContent='';renderNotice()};
+ function reportNotice(text){noticeStatus.textContent=text;note(text,'stage')}
+ noticeSend.onclick=async()=>{
+   const why=noticeBlock();
+   if(why)return void (noticeStatus.textContent=why);
+   if(noticeBusy||noticeStopping)return;
+   const value=noticeFile.files[0]||noticeText.value.trim();if(!value)return;
+   if(value instanceof File&&(!/\.wav$/i.test(value.name)||value.size>4*1024*1024)){
+     noticeStatus.textContent='请选 4 MB 以内的 WAV 文件';return;
+   }
+   const op=++noticeGeneration;noticeBusy=true;noticeStatus.textContent='正在准备并发送…';renderNotice();
+   try{
+     const data=await KunyuRehearsal.stageAudio(value);
+     if(op!==noticeGeneration)return;
+     if(data?.started!==true)throw Error('未收到大屏开始播放的确认');
+     reportNotice('大屏已开始播音');
+   }catch(e){
+     if(op===noticeGeneration)noticeStatus.textContent=e?.name==='AbortError'?'未收到大屏回执，请先核实是否播放，不要重复发送':e.message;
+   }finally{if(op===noticeGeneration){noticeBusy=false;renderNotice()}}
+ };
+ noticeStop.onclick=async()=>{
+   if(noticeStopping)return;
+   const op=++noticeGeneration;noticeBusy=false;noticeStopping=true;noticeStatus.textContent='正在停止…';renderNotice();
+   try{
+     const data=await KunyuRehearsal.stageAudio(null,{stop:true});
+     if(data?.stopped!==true)throw Error('未收到停止确认');
+     if(op===noticeGeneration)reportNotice('已停止语音提醒');
+   }catch(e){if(op===noticeGeneration)noticeStatus.textContent='停止未确认：'+e.message}
+   finally{if(op===noticeGeneration){noticeStopping=false;renderNotice()}}
+ };
  const outputButtons=[...document.querySelectorAll('[data-output]')];
  function outputLocked(button,writable){
    return !writable||(rehearsalSafe()&&['舞台声音','字幕'].includes(button.dataset.output));
@@ -1898,6 +1981,7 @@ function mountRehearsal(){
  function gate(){
    const st=KunyuRehearsal.status(),state=KunyuRehearsal.state||{},safe=rehearsalSafe(),g=state.graphic||{};
    const back=backAction(state);
+   renderNotice();
    $('take').disabled=!st.writable||!!rundownProblem||safe||(!newScenePending(state)&&!graphicTakeReady(g.preview,g.program));
    $('back').disabled=!st.writable||!back;
    $('back').textContent=back==='deck_back'?'上份文稿':back==='rollback'?'回切画面':'回切';

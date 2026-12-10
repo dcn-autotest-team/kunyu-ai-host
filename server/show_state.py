@@ -1503,10 +1503,22 @@ class ShowState:
                                                       "interrupt": bool(interrupt)})
 
         elif action == "interrupt":
+            lane = getattr(deliver, "stage_audio", None)
+            if lane is not None:
+                lane.revoke()
             effect_result = await self._invoke_effect(executor, action, {})
 
         elif action == "audio_upload":
             effect_result = await self._invoke_effect(executor, action, args)
+
+        # Invalidate reminders before yielding; cancelling survives unmute/reconnect.
+        lane = getattr(deliver, "stage_audio", None)
+        if lane is not None and (action in ("lease_release", "lease_takeover", "panic")
+                                 or (action == "audio_set" and self._audio["muted"])):
+            lane.revoke()
+
+        if lane is not None and action in ("lease_acquire", "lease_renew") and lane.ws is not None:
+            await lane.sync_lease()
 
         # 控制面变更先落盘，再下发舞台；重启后 revision 与节目不会回退。
         # 租约/服务端动作也落盘（内容不含租约），保证 state.json 与最近一次
