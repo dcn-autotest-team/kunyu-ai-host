@@ -11,7 +11,7 @@
         return Array.isArray(servers) && servers.some(server =>
             [].concat(server?.urls || []).some(url => /^turns?:/i.test(url)));
     }
-    function open({ticket, onSession, onTrack, onEvent, onError}) {
+    function open({ticket, onSession, onTrack, onEvent, onError, isLiveResume}) {
         const media = new MediaSource();
         const url = URL.createObjectURL(media);
         const source = document.createElement('video');
@@ -23,7 +23,10 @@
         let ws = null, buffer = null, closed = false, queued = 0;
         let gotSession = false, mediaReady = false, socketOpened = false;
         const pending = [], lifetime = new AbortController(), tracks = new Set();
-        const timeout = setTimeout(() => fail('同源媒体通道未收到可解码的节目画面'), 15000);
+        // A slow first frame may interrupt an already-playing programme during a
+        // strict resume. A deadline alone is never evidence of session ownership.
+        const timeout = setTimeout(() => fail('同源媒体通道未收到可解码的节目画面',
+            gotSession && isLiveResume?.() === true), 15000);
         const link = {
             transport: 'https', connectionState: 'connecting',
             presented() { clearTimeout(timeout); link.connectionState = 'connected'; },

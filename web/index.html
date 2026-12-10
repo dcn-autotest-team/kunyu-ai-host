@@ -1640,7 +1640,7 @@
 <div class="caption-drawer-backdrop" id="captionBackdrop" onclick="closeCaptionDrawer()"></div>
 
 <script src="/assets/js/caption-text.js?v=20261209-captions-3"></script>
-<script src="/assets/js/stage-https-media.js?v=2"></script>
+<script src="/assets/js/stage-https-media.js?v=3"></script>
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="/assets/js/stage-sidebar.js?v=20261208c"></script>
 <script>
@@ -2668,6 +2668,8 @@ function switchStageMedia(seq, previous, resumeOnlySid = '', checkedTicket = '')
     try {
         link = window.KunyuStageMedia.open({
             ticket: signal => checkedTicket || window.ShowAgent.mediaTicket(stageViewerId(), resume, signal, !!resumeOnlySid),
+            isLiveResume: () => current() && !manualDisconnect && !httpsStageRoute?.standby &&
+                !!resumeOnlySid && sessionid === resumeOnlySid && httpsStageRoute?.liveSid === resumeOnlySid,
             onSession(info) {
                 if (!current()) return;
                 setSessionId(info.sessionid);
