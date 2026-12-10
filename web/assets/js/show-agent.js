@@ -89,6 +89,12 @@
         avatarActionAt: 0,
         lastDesired: null,
         avatarReconnectTimer: null,
+        // 最近一次 avatar_start 发起连接的时刻；connecting 卡太久就据此强制重连，
+        // 避免「点连接后一直 connecting 不动、也不失败」。
+        avatarStartAt: 0,
+        // 被 4s 抑制窗口挡下的 desired，窗口结束后补执行，避免命令被永久吞掉。
+        pendingDesired: null,
+        pendingDesiredTimer: null,
 
         captionObserver: null,
         captionObserverTimer: null,
@@ -99,6 +105,10 @@
         pollForceOnce: false,
         toastTimer: null,
     };
+
+    // avatar_start 后处于 connecting 的容忍时长：超过就认为上一次连接卡死，
+    // 主动 stop()+start() 重来，而不是继续回 connecting 让页面无限等待。
+    const AVATAR_CONNECTING_GUARD_MS = 25000;
 
     // ─── 基础工具 ─────────────────────────────────────────────
     function nowMs() {
@@ -972,33 +982,28 @@
         }
     }
 
-    function applyDesired(avatar) {
-        const desire = (avatar && typeof avatar.desired === 'string')
-            ? avatar.desired.trim().toLowerCase()
-            : null;
-        if (!desire) return null;
-        const wantsConnected = ['connected', 'start', 'started', 'running', 'live', 'on'].indexOf(desire) >= 0;
-        const wantsStop = ['idle', 'stop', 'stopped', 'disconnected', 'off', 'offline'].indexOf(desire) >= 0;
+    function _desireFlags(desire) {
+        return {
+            wantsConnected: ['connected', 'start', 'started', 'running', 'live', 'on'].indexOf(desire) >= 0,
+            wantsStop: ['idle', 'stop', 'stopped', 'disconnected', 'off', 'offline'].indexOf(desire) >= 0,
+        };
+    }
+
+    // 真正按 desired 执行 start/stop（不含“是否变化”的判定），供首次与窗口补执行共用。
+    function actOnDesired(desire) {
+        const flags = _desireFlags(desire);
         const conn = readConnState();
         const stamp = Date.now();
-        const first = st.lastDesired === null || st.lastDesired === undefined;
-        const changed = first || desire !== st.lastDesired;
-        st.lastDesired = desire;
-        // 默认 disconnected 只表示“不要自动拉起媒体”，不能把舞台页本机手动
-        // 点的「开始连接」在下一帧 state 里强制停掉；只有 desired 发生变化才执行。
-        if (!changed) return null;
-        if (wantsStop && !first) cancelAvatarReconnect();
-        if (!wantsConnected && first) return null;
-        if (stamp - st.avatarActionAt < 4000) return null;
         try {
-            if (wantsConnected && conn === 'idle') {
+            if (flags.wantsConnected && conn === 'idle') {
                 const start = pageFn('start');
                 if (start) {
                     st.avatarActionAt = stamp;
+                    st.avatarStartAt = stamp;
                     start();
                     return {action: 'start'};
                 }
-            } else if (wantsStop && conn !== 'idle') {
+            } else if (flags.wantsStop && conn !== 'idle') {
                 const stop = pageFn('stop');
                 if (stop) {
                     st.avatarActionAt = stamp;
@@ -1010,6 +1015,40 @@
             console.warn('[ShowAgent] avatar.desired apply failed:', e);
         }
         return null;
+    }
+
+    function applyDesired(avatar) {
+        const desire = (avatar && typeof avatar.desired === 'string')
+            ? avatar.desired.trim().toLowerCase()
+            : null;
+        if (!desire) return null;
+        const flags = _desireFlags(desire);
+        const stamp = Date.now();
+        const first = st.lastDesired === null || st.lastDesired === undefined;
+        const changed = first || desire !== st.lastDesired;
+        st.lastDesired = desire;
+        // 默认 disconnected 只表示“不要自动拉起媒体”，不能把舞台页本机手动
+        // 点的「开始连接」在下一帧 state 里强制停掉；只有 desired 发生变化才执行。
+        if (!changed) return null;
+        if (flags.wantsStop && !first) cancelAvatarReconnect();
+        if (!flags.wantsConnected && first) return null;
+        if (stamp - st.avatarActionAt < 4000) {
+            // 刚点过连接/断开（4s 抑制窗口）。不能直接丢弃：同一 revision 的
+            // desired 不会再次下发，丢了就表现为“连接命令没反应”。窗口结束后
+            // 按记录的最近 desired 补执行一次。
+            st.pendingDesired = desire;
+            if (st.pendingDesiredTimer === null) {
+                const wait = 4000 - (stamp - st.avatarActionAt) + 20;
+                st.pendingDesiredTimer = setTimeout(function () {
+                    st.pendingDesiredTimer = null;
+                    const pending = st.pendingDesired;
+                    st.pendingDesired = null;
+                    if (pending) { try { actOnDesired(pending); } catch (e) { /* ignore */ } }
+                }, wait);
+            }
+            return null;
+        }
+        return actOnDesired(desire);
     }
 
     function resetAudioBuffers() {
@@ -1604,10 +1643,29 @@
                         if (conn === 'connected') {
                             result = {state: 'connected'};
                         } else if (conn === 'connecting') {
-                            result = {state: 'connecting'};
+                            // 已经连了很久还不成：多半是上一次 start() 卡死
+                            // （服务端建会话慢/上次 offer 半途失败未复位）。此时
+                            // 不能只回 connecting 让页面无限等，强制重连一次。
+                            const stale = st.avatarStartAt && (Date.now() - st.avatarStartAt > AVATAR_CONNECTING_GUARD_MS);
+                            const stop = pageFn('stop');
+                            const start = pageFn('start');
+                            if (stale && stop && start) {
+                                stop();
+                                st.avatarStartAt = Date.now();
+                                const timer = setTimeout(function () {
+                                    if (st.avatarReconnectTimer !== timer) return;
+                                    st.avatarReconnectTimer = null;
+                                    try { start(); } catch (e) { console.warn('[ShowAgent] forced reconnect start failed:', e); }
+                                }, 700);
+                                st.avatarReconnectTimer = timer;
+                                result = {state: 'reconnecting'};
+                            } else {
+                                result = {state: 'connecting'};
+                            }
                         } else {
                             const start = pageFn('start');
                             if (!start) throw new Error('当前页面没有媒体连接');
+                            st.avatarStartAt = Date.now();
                             start();
                             result = {state: 'starting'};
                         }
@@ -2018,14 +2076,15 @@
             st.ws = null;
             resetStageAudio();
             mediaKey = '';
-            cancelAvatarReconnect();
             stopLoops();
             resetAudioBuffers();
             clearSyncFallback();
             const code = event && Number(event.code);
             if (code === 4008 || code === 4009) {
                 // 另一个舞台页在控制/已接管：本页不再空等，转为只读观众屏，
-                // 继续显示同一份节目状态（名牌/资料/字幕/安全画面）。
+                // 继续显示同一份节目状态（名牌/资料/字幕/安全画面）。让出舞台位
+                // 时取消本页待发的媒体重连，避免抢播。
+                cancelAvatarReconnect();
                 enterStandby(code);
                 st.retry = 0;
                 st.promotePending = true;
@@ -2033,12 +2092,19 @@
                 return;
             }
             if (code === 4401) {
+                cancelAvatarReconnect();
                 st.stopped = true;
                 stopPolling();
                 notice('控制面令牌无效或已变更：请在舞台页 URL 加 ?control_token=… 后刷新。');
                 return;
             }
-            if (st.stopped) return;
+            if (st.stopped) {
+                cancelAvatarReconnect();
+                return;
+            }
+            // 普通控制 WS 抖动/被服务端短暂断开：不要动 avatar_reconnect 的
+            // 700ms 定时器——它是“媒体层 stop()+start()”，与这条控制 WS 无关，
+            // 无条件取消会让「连接数字人」在有残留/刚抖线时表现为“什么都没发生”。
             scheduleReconnect();
         };
 

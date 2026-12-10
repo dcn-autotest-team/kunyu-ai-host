@@ -89,8 +89,12 @@ class ReconnectAfterSwitchTest(_BridgeFixture):
         with patch.object(self.bridge, "request_reconnect",
                           new=AsyncMock(return_value={"acked": True})) as mocked:
             result = await avatar_routes._reconnect_stage_after_switch(app)
-        mocked.assert_awaited_once_with(reason="avatar_switch")
-        self.assertEqual(result, {"acked": True})
+        # ack 成功即停：只应调用一次（带 timeout），并回报 attempt。
+        mocked.assert_awaited_once()
+        kwargs = mocked.await_args.kwargs
+        self.assertEqual(kwargs.get("reason"), "avatar_switch")
+        self.assertIn("timeout", kwargs)
+        self.assertEqual(result, {"acked": True, "attempt": 1})
 
     async def test_skips_when_show_control_disabled(self):
         app = web.Application()

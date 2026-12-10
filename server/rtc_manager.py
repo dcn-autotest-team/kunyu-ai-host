@@ -565,9 +565,13 @@ class RTCManager:
             return web.json_response({"code": -1, "msg": str(e)})
         except MaxSessionError as e:
             logger.warning("Rejecting offer: %s", e)
+            # 503 让前端/探测能区分“服务繁忙/会话已满”和“协商成功但字段缺失”，
+            # 也避免 200 被 res.json 兜底吞成难以理解的提示。
             return web.Response(
                 content_type="application/json",
-                text=json.dumps({"code": -1, "msg": str(e)}),
+                status=503,
+                headers={"Retry-After": "5"},
+                text=json.dumps({"code": -1, "msg": str(e), "reason": "max_session"}),
             )
         except InvalidOfferError as e:
             return web.json_response({"code": -1, "msg": str(e)}, status=400)

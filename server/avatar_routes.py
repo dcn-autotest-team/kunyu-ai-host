@@ -585,6 +585,11 @@ async def _reconnect_stage_after_switch(app) -> dict:
 
     只在 Show Control 已注册舞台桥时生效（``?show_control=0`` 的旧链路没有
     桥，舞台页仍靠自己的断线/看门狗重连）。失败不影响切换结果。
+
+    切换成功时服务端刚 ``rtc.shutdown()`` 关了所有 WebRTC（含舞台），舞台页
+    必须重新建连，否则现场会一直停在旧形象/黑屏直到有人手动切回标签页。
+    单次下发若因舞台页正忙/ack 超时被吞，画面就永远不刷新，因此这里做有限次
+    重试（最多 3 次，1.5s→3s→6s 退避），ack 成功即停。
     """
     try:
         from server.show_routes import SHOW_STAGE
@@ -593,12 +598,23 @@ async def _reconnect_stage_after_switch(app) -> dict:
     bridge = app.get(SHOW_STAGE)
     if bridge is None:
         return {}
-    try:
-        result = await bridge.request_reconnect(reason="avatar_switch")
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("[AVATAR-SWITCH] 通知舞台重连失败：%s", exc)
-        return {"error": str(exc)[:300]}
-    return result if isinstance(result, dict) else {}
+    last_error = ""
+    delays = (1.5, 3.0, 6.0)
+    for attempt, backoff in enumerate(delays, 1):
+        try:
+            result = await bridge.request_reconnect(reason="avatar_switch", timeout=backoff)
+        except Exception as exc:  # noqa: BLE001
+            last_error = str(exc)[:300]
+            logger.warning("[AVATAR-SWITCH] 通知舞台重连失败（第 %d 次）：%s", attempt, exc)
+        else:
+            # ack 成功（舞台已回 reconnecting/connected）即可停止重试。
+            if isinstance(result, dict) and not result.get("error"):
+                return {**result, "attempt": attempt}
+            last_error = str((result or {}).get("error") or "ack 未确认")[:300]
+            logger.info("[AVATAR-SWITCH] 舞台重连未确认（第 %d 次）：%s", attempt, last_error)
+        if attempt < len(delays):
+            await asyncio.sleep(0.5)
+    return {"error": last_error or "舞台重连未确认"}
 
 
 def _active_voice_mismatch(app, effective_voice):
