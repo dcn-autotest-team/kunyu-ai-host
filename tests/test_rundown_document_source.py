@@ -17,14 +17,18 @@ from server.copy_assist import setup_copy_assist
 
 def document(rows):
     # Minimal valid Office Open XML word document with text in distinct cells.
-    ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
     table = ''.join('<w:tr>'+''.join('<w:tc><w:p><w:r><w:t>'+escape(col)+'</w:t></w:r></w:p></w:tc>' for col in row)
                     +'</w:tr>' for row in rows)
+    return document_body('<w:tbl>'+table+'</w:tbl>')
+
+
+def document_body(body):
+    ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
         z.writestr('_rels/.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
-        z.writestr('word/document.xml','<w:document xmlns:w="'+ns+'"><w:body><w:tbl>'+table+'</w:tbl></w:body></w:document>')
+        z.writestr('word/document.xml','<w:document xmlns:w="'+ns+'"><w:body>'+body+'</w:body></w:document>')
     return buf.getvalue()
 
 
@@ -120,3 +124,49 @@ class SourceTest(unittest.IsolatedAsyncioTestCase):
         await p.locator('#source-build').click()
         await expect(p.locator('#total-duration')).to_have_text('15 分钟')
         self.assertEqual(len(self.calls),2)
+
+    async def test_manual_word_line_breaks_keep_authored_duration_and_script(self):
+        from playwright.async_api import expect
+        p = await self.open_editor()
+        body = ('<w:p><w:r><w:t>环节：主持开场</w:t><w:br/><w:t>时长：3分钟</w:t>'
+                '<w:cr/><w:t>台词：欢迎大家。</w:t></w:r></w:p>')
+        await p.locator('#source-file').set_input_files(dict(name='编排.docx',mimeType='application/octet-stream',buffer=document_body(body)))
+        await expect(p.locator('#source-status')).to_contain_text('已读取')
+        p.once('dialog',lambda d:d.accept())
+        await p.locator('#source-build').click()
+        await expect(p.locator('#total-duration')).to_have_text('3 分钟',timeout=2000)
+        await p.locator('#cue-list button').first.click()
+        await expect(p.locator('#edit-title')).to_have_value('主持开场')
+        await expect(p.locator('#edit-content')).to_have_value('欢迎大家。')
+        self.assertEqual(self.calls, [])
+
+    async def test_word_tab_stops_are_not_text_but_authored_tabs_are_columns(self):
+        from playwright.async_api import expect
+        p = await self.open_editor()
+        body = ('<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr>'
+                '<w:r><w:t>环节</w:t><w:tab/><w:t>时长</w:t><w:tab/><w:t>台词</w:t></w:r></w:p>'
+                '<w:p><w:r><w:t>主持开场</w:t><w:tab/><w:t>3分钟</w:t><w:tab/><w:t>欢迎。</w:t></w:r></w:p>')
+        await p.locator('#source-file').set_input_files(dict(name='节目.docx',mimeType='application/octet-stream',buffer=document_body(body)))
+        await expect(p.locator('#source-lines')).to_have_value('环节\t时长\t台词\n主持开场\t3分钟\t欢迎。',timeout=2000)
+        p.once('dialog',lambda d:d.accept())
+        await p.locator('#source-build').click()
+        await expect(p.locator('#total-duration')).to_have_text('3 分钟')
+        self.assertEqual(self.calls, [])
+
+    async def test_word_table_keeps_line_break_and_tab_in_one_cell(self):
+        from playwright.async_api import expect
+        p = await self.open_editor()
+        def cell(content):
+            return '<w:tc><w:p><w:r>'+content+'</w:r></w:p></w:tc>'
+        head=''.join(cell('<w:t>'+name+'</w:t>') for name in ('环节','时长','负责人','台词'))
+        row=''.join(cell('<w:t>'+v+'</w:t>') for v in ('报告','10','小林'))
+        row+=cell('<w:t>欢迎。</w:t><w:br/><w:t>请</w:t><w:tab/><w:t>开始。</w:t>')
+        body='<w:tbl><w:tr>'+head+'</w:tr><w:tr>'+row+'</w:tr></w:tbl>'
+        await p.locator('#source-file').set_input_files(dict(name='台本.docx',mimeType='application/octet-stream',buffer=document_body(body)))
+        await expect(p.locator('#source-lines')).to_have_value('环节\t时长\t负责人\t台词\n报告\t10\t小林\t欢迎。 请 开始。',timeout=2000)
+        p.once('dialog',lambda d:d.accept())
+        await p.locator('#source-build').click()
+        await p.locator('#cue-list button').first.click()
+        await expect(p.locator('#edit-owner')).to_have_value('小林')
+        await expect(p.locator('#edit-content')).to_have_value('欢迎。 请 开始。')
+        self.assertEqual(self.calls, [])
