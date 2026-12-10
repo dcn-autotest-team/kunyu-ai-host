@@ -265,10 +265,19 @@ async def _pump(ws, peer):
                 raise BufferError("stage media audio backlog")
             pending.append(frame)
 
+    async def recv_picture():
+        while True:
+            frame = await video.recv()
+            # The stage uses 2px placeholder frames while the renderer warms up.
+            # They must not choose the fixed dimensions of the MP4 stream or
+            # keep a stalled real picture alive indefinitely.
+            if frame.width > 2 and frame.height > 2:
+                return frame
+
     async def stream():
         start, previous_slot = None, -1
         while True:
-            frame = await _timed_io(video.recv(), 12, "stage video wait expired")
+            frame = await _timed_io(recv_picture(), 12, "stage video wait expired")
             now = loop.time()
             if start is None:
                 start = now
@@ -365,3 +374,4 @@ async def media_ws(request):
                 bridge.media_viewer = None
             gate.busy = False
     return ws
+
