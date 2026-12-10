@@ -140,7 +140,8 @@
       if(!editing())return false;
       const updated=core.reducer(plan,a);if(updated.problem){note(updated.problem,true);return false;}
       // Keep the authoring model separate from run IDs, acknowledgements and other execution state.
-      plan=core.create(updated.cues);revision++;chooseEditor(id || updated.eventLog.at(-1)?.cueId || chosen);return true;
+      plan=core.create(updated.cues);revision++;chooseEditor(id || updated.eventLog.at(-1)?.cueId || chosen);
+      options.onPlanChange?.();return true;
     }
     const okayToLose=async()=>!dirty||await ask('放弃这个环节尚未保存的修改？');
     async function closeEditor(){if(!await okayToLose())return;dirty=false;fileVersion++;editor.close();}

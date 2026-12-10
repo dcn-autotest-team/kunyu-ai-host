@@ -29,6 +29,7 @@
     const api = {
         onNext: null,
         refresh: null,
+        refreshPlan: null,
         markPlan: null,
         markRehearsed: null,
         planText: null,
@@ -270,10 +271,14 @@
             const plan = readPlan();
             if (plan) setChip('kickoff', '已编排', 'ok', plan.at ? ('记录于 ' + timeText(plan.at)) : '');
             if (readRehearsed()) setChip('agenda', '已彩排', 'ok');
-            else if (plan) setChip('agenda', '待彩排', 'wait');
+            else setChip('agenda', plan ? '待彩排' : '', 'wait');
         }
 
         function paintNow(show, host) {
+            if (stepKey === 'console' && window.KunyuDirectorPhase) {
+                now.textContent = baseNow; // 已由专门的会议进度行展示，不重复或混用 ASR 在听状态。
+                return;
+            }
             if (host && host.running) {
                 const agenda = host.brain && Array.isArray(host.brain.agenda) ? host.brain.agenda : [];
                 const index = Number(host.brain && host.brain.current);
@@ -301,7 +306,7 @@
                 const response = await fetch(path, {cache: 'no-store', signal: controller.signal});
                 if (!response.ok) return null;
                 const payload = await response.json();
-                return payload && payload.data ? payload.data : null;
+                return payload && (payload.code == null || payload.code === 0) && payload.data ? payload.data : null;
             } catch (_) {
                 return null;
             } finally {
@@ -316,7 +321,11 @@
             try {
                 const [show, host] = await Promise.all([
                     getData('/api/show/state'),
-                    getData('/api/host/status')
+                    getData(stepKey === 'console' && window.KunyuDirectorPhase ? 'api/host/status' : '/api/host/status').then(host => {
+                        // 编导台复用这次只读响应；不要等待另一路舞台请求才对时。
+                        if (stepKey === 'console') window.KunyuDirectorPhase?.observe(host);
+                        return host;
+                    })
                 ]);
                 if (!show && !host) {
                     nav.classList.add('is-offline');
@@ -333,7 +342,9 @@
                     } else setChip('console', '未连接', 'wait');
                 }
 
-                const meetingRunning = !!((host && host.running) ||
+                const meetingRunning = stepKey === 'console' && window.KunyuDirectorPhase
+                    ? ['discussing','closing'].includes(host?.brain?.state)
+                    : !!((host && host.running) ||
                     (show && show.meeting && show.meeting.running));
                 if (meetingRunning) setChip('stage', '进行中', 'live');
                 else if (host && host.last_minutes_path) setChip('stage', '上场已结束', 'ok');
@@ -361,6 +372,7 @@
         }
 
         api.refresh = poll;
+        api.refreshPlan = paintPlanChips;
         api.markPlan = markPlan;
         api.markRehearsed = markRehearsed;
         window.KunyuMeetingFlow = api;
@@ -371,7 +383,10 @@
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden) poll();
         });
-        window.addEventListener('pagehide', () => clearInterval(timer), {once: true});
+        window.addEventListener('pagehide', event => {
+            // 返回缓存页后仍须刷新正式议程，不能只剩一个已过期的倒计时。
+            if (!event.persisted) clearInterval(timer);
+        });
     }
 
     window.KunyuMeetingFlow = api;

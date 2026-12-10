@@ -539,6 +539,10 @@
     function createController(mode, onState) {
         const auto = mode === 'auto';
         if (mode !== 'rehearsal' && !auto) throw new Error('此工作区只支持隔离彩排。');
+        // Freeze the authored programme at start. A completed/edited UI is not evidence
+        // that these exact cues ran; finish() after a manual takeover also emits complete.
+        const runCues = !embedded && desk ? desk.getCues() : null;
+        const runPlan = runCues ? KunyuKickoffCore.exportPlan(runCues) : '';
         let pending = null;
         function speak({ text, signal, commandId }) {
             return new Promise((resolve, reject) => {
@@ -624,6 +628,11 @@
             autoAdvance: auto,
             onState: (state) => {
                 const phase = state.phase;
+                if (phase === 'complete' && runPlan && state.ledger.length === runCues.length &&
+                    runCues.every((cue, i) => state.ledger[i].cueId === cue.id &&
+                        state.ledger[i].status === (cue.minutes === 0 ? 'skipped' : 'completed'))) {
+                    window.KunyuMeetingFlow?.markRehearsed?.(runPlan);
+                }
                 if (['idle', 'complete', 'taken-over'].includes(phase)) resetStage();
                 audio.disabled = ['running', 'waiting', 'taken-over'].includes(phase);
                 audition.disabled = ['running', 'waiting', 'taken-over'].includes(phase);
@@ -689,7 +698,9 @@
             // #plan= 是地址栏里的编码串，其余来源（sessionStorage）都是原始 JSON，不能再解码一次。
             const planText = fragment && location.hash.startsWith('#plan=') ? decodeURIComponent(fragment) : fragment;
             const initialCues = planText ? KunyuKickoffCore.importPlan(planText) : undefined;
-            desk = KunyuMeetingAgendaDesk.mount(ui, { createController, initialCues });
+            desk = KunyuMeetingAgendaDesk.mount(ui, { createController, initialCues,
+                onPlanChange: () => { if (!embedded) window.KunyuMeetingFlow?.refreshPlan?.(); }
+            });
             if (initialCues) status.textContent = '已载入 ' + initialCues.length + ' 个环节，尚未开始。';
         } catch (err) { ui.textContent = '无法载入议程：' + err.message; }
     } else {
@@ -721,14 +732,5 @@
     if (!embedded && window.KunyuMeetingFlow) {
         window.KunyuMeetingFlow.onNext = () => { handoff?.click(); };
         window.KunyuMeetingFlow.planText = () => desk ? KunyuKickoffCore.exportPlan(desk.getCues()) : '';
-        let lastPhase = '';
-        const phaseTimer = setInterval(() => {
-            if (!desk) return;
-            const phase = (desk.getState() || {}).phase || '';
-            if (phase === lastPhase) return;
-            lastPhase = phase;
-            if (phase === 'complete') window.KunyuMeetingFlow.markRehearsed(KunyuKickoffCore.exportPlan(desk.getCues()));
-        }, 2000);
-        window.addEventListener('pagehide', () => clearInterval(phaseTimer), {once: true});
     }
 }());
