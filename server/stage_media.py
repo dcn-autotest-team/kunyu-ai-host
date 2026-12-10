@@ -26,6 +26,26 @@ from utils.logger import logger
 
 MIME = 'video/mp4; codecs="avc1.42C01F,mp4a.40.2"'
 PROTOCOL = "kunyu-stage-v1"
+# 20 ms mono PCM frames. Accommodate one short video/encoder hiccup without
+# dropping speech or tearing down the programme. Still bound both queues and
+# retain the independent 2s encoder clock, send and video deadlines below.
+_STAGE_AUDIO_QUEUE_LIMIT = 75  # 1.5s, at most 48,000 PCM bytes per queue.
+_END_CAUSES = {
+    "stage media audio backlog": "audio_backlog",
+    "stage media encoder fell behind": "encoder_lag",
+    "stage media fragment too large": "fragment_limit",
+    "stage video wait expired": "upstream_video_timeout",
+    "stage socket write expired": "send_timeout",
+}
+
+
+async def _timed_io(operation, seconds, label):
+    try:
+        return await asyncio.wait_for(operation, timeout=seconds)
+    except asyncio.TimeoutError as exc:
+        raise asyncio.TimeoutError(label) from exc
+
+
 _VIEWER = re.compile(r"[a-zA-Z0-9_-]{1,64}\Z")
 
 
@@ -81,7 +101,7 @@ class StageMux:
         if self.out is None:
             self._open(video)
         self.pcm.extend(audio)
-        if len(self.pcm) > 30 or elapsed * 16000 - self.samples > 32000:
+        if len(self.pcm) > _STAGE_AUDIO_QUEUE_LIMIT or elapsed * 16000 - self.samples > 32000:
             raise BufferError("stage media encoder fell behind")
         while self.samples <= round(elapsed * 16000):
             pcm = av.AudioFrame(format="s16", layout="mono", samples=320)
@@ -241,14 +261,14 @@ async def _pump(ws, peer):
     async def collect_audio():
         while True:
             frame = await audio.recv()
-            if len(pending) >= 30:
+            if len(pending) >= _STAGE_AUDIO_QUEUE_LIMIT:
                 raise BufferError("stage media audio backlog")
             pending.append(frame)
 
     async def stream():
         start, previous_slot = None, -1
         while True:
-            frame = await asyncio.wait_for(video.recv(), timeout=12)
+            frame = await _timed_io(video.recv(), 12, "stage video wait expired")
             now = loop.time()
             if start is None:
                 start = now
@@ -260,12 +280,12 @@ async def _pump(ws, peer):
             pending.clear()
             chunk = await loop.run_in_executor(pool, mux.push, frame, batch, now - start)
             if chunk:
-                await asyncio.wait_for(ws.send_bytes(chunk), timeout=3)
+                await _timed_io(ws.send_bytes(chunk), 3, "stage socket write expired")
 
     async def messages():
         while True:
             data = await peer.channel.queue.get()
-            await asyncio.wait_for(ws.send_json({"event": data}), timeout=3)
+            await _timed_io(ws.send_json({"event": data}), 3, "stage socket write expired")
 
     async def watch_socket():
         # Receive-only: the only expected application action is closing the tab.
@@ -328,7 +348,9 @@ async def media_ws(request):
             await ws.close(code=1012, message=b"stage control connection changed")
     except Exception as exc:
         # After a WS upgrade errors are protocol close frames, never HTTP 500 bodies.
-        logger.warning("[STAGE-MEDIA] stream ended: %s", type(exc).__name__)
+        # Never log the upstream exception message, ticket, programme text or session id.
+        cause = _END_CAUSES.get(str(exc), "other") if isinstance(exc, (BufferError, asyncio.TimeoutError)) else "other"
+        logger.warning("[STAGE-MEDIA] stream ended: %s reason=%s", type(exc).__name__, cause)
         if ws.prepared and not ws.closed:
             await ws.close(code=1011, message=b"programme stream unavailable")
     finally:
