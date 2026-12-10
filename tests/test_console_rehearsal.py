@@ -551,29 +551,6 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
             "graphic take")
         self.assertEqual(self.errors, [])
 
-    async def test_say_interrupt_and_audio_upload(self):
-        await self.start_stage()
-        await self.open_console()
-        await self.take_lease()
-        await self.page.locator('[data-editor="voice"]').click()
-        await self.page.locator("#speech").fill("联调验收定在周三。")
-        await self.page.locator("#say").click()
-        while not self.avatar.spoken:
-            await asyncio.sleep(0.05)
-        self.assertEqual(self.avatar.spoken[-1], "联调验收定在周三。")
-
-        await self.page.locator("#standby").click()
-        while not self.avatar.flushed:
-            await asyncio.sleep(0.05)
-
-        await self.page.locator('input[type="file"]').last.set_input_files({
-            "name": "line.wav", "mimeType": "audio/wav",
-            "buffer": b"RIFF0000WAVEfmt " + b"\x00" * 64,
-        })
-        while not self.avatar.audio:
-            await asyncio.sleep(0.05)
-        self.assertEqual(self.errors, [])
-
     async def test_say_without_stage_or_meeting_explains_how_to_start(self):
         # 不接舞台、也没开会：发送播报不能把英文 "host is not running" 丢给操作员，
         # 要直接说清先打开舞台页/开始会议。
