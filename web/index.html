@@ -1802,11 +1802,12 @@ function watchFirstVideoFrame(myPc, seq, stream) {
         const check = () => {
             if (!stream.getVideoTracks().some(track => !track.muted && track.readyState !== 'ended')) return;
             if (!active || gen !== _frameGen || seq !== connectSeq || myPc !== pc || video !== activeStageVideo()
-                || video.srcObject !== stream || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+                || video.srcObject !== stream || video.readyState < 2
+                || !(video.videoWidth > 2 && video.videoHeight > 2)) return; // 2×2 is the renderer's placeholder, not a programme frame.
             _sawRemoteFrame = true;
             markStageLive();
         };
-        for (const event of ['loadeddata','playing','timeupdate']) {
+        for (const event of ['loadeddata','playing','resize','timeupdate']) {
             video.addEventListener(event, check);
             cleanups.push(() => video.removeEventListener(event, check));
         }
@@ -2573,7 +2574,11 @@ function canSwitchStageMedia() {
 let httpsStageRoute = null;
 function retryStageMedia(generation, previous, stalled = false) {
     const route = httpsStageRoute;
-    if (!route?.liveSid || route.standby || manualDisconnect || !window.ShowAgent?.supportsMediaResume) return;
+    const sid = route?.liveSid || route?.acceptedSid;
+    if (!sid || route.standby || manualDisconnect || !window.ShowAgent?.supportsMediaResume) return;
+    // Before the first real frame, retry ONLY the programme acknowledged on this route.
+    // No localStorage/cold /offer; unlike a proven live route, allow at most two probes.
+    if (!route.liveSid && (route.probes || 0) >= 2) { route.pending = false; return; }
     route.pending = true;
     const now = performance.now();
     route.attempts = route.attempts.filter(at => now - at < 60000);
@@ -2586,7 +2591,8 @@ function retryStageMedia(generation, previous, stalled = false) {
                 manualDisconnect || route.standby || !route.pending || navigator.onLine === false || !canSwitchStageMedia()) return;
         if (stalled && !visibleStageVideoStalled()) { stallReconnectPending = false; route.pending = false; return; }
         route.attempts.push(performance.now()); // A single fleeting frame doesn't reset the budget.
-        switchStageMedia(generation, previous, route.liveSid);
+        if (!route.liveSid) route.probes = (route.probes || 0) + 1;
+        switchStageMedia(generation, previous, sid);
     }, delay);
 }
 // The first-frame deadline may fire before the control WS grants primary rights.
@@ -2670,6 +2676,10 @@ function switchStageMedia(seq, previous, resumeOnlySid = '', checkedTicket = '')
             ticket: signal => checkedTicket || window.ShowAgent.mediaTicket(stageViewerId(), resume, signal, !!resumeOnlySid),
             onSession(info) {
                 if (!current()) return;
+                if (resumeOnlySid && info.sessionid !== resumeOnlySid) {
+                    link.close(); failed('节目已变更，已停止续接'); return;
+                }
+                if (typeof info.sessionid === 'string' && info.sessionid) httpsStageRoute.acceptedSid = info.sessionid;
                 setSessionId(info.sessionid);
                 viewerInstance = info.viewer_instance;
                 viewerAudioOwner = !!info.audio_owner;
