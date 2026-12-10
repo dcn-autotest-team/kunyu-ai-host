@@ -71,6 +71,9 @@ class PresentationTest(unittest.IsolatedAsyncioTestCase):
         # 新版编导台进页时若播控空闲，会主动弹「接管并占用」询问。
         await p.locator('#takeoverConfirm').click()
         await expect(p.locator('#rbLease')).to_contain_text('已接管')
+        # 接管后进页第二步会问数字人画面；这个用例只验证文稿，先选「先不连接」。
+        if await p.locator('#avatarPrompt').is_visible():
+            await p.locator('#avatarLater').click()
         await p.locator('[data-tab=materials]').click()
         await expect(p.locator('.deck-file')).to_have_count(3)
         await p.get_by_role('button',name='回顾 · 2 页').click()
@@ -101,6 +104,9 @@ class PresentationTest(unittest.IsolatedAsyncioTestCase):
         await p.locator('#takeoverCancel').click()
         await p.locator('#rbAcquire').click()
         await expect(p.locator('#rbLease')).to_contain_text('已接管')
+        # 接管后进页第二步会问数字人画面；这个用例只验证文稿，先选「先不连接」。
+        if await p.locator('#avatarPrompt').is_visible():
+            await p.locator('#avatarLater').click()
         # 画面类型直接选 PPT：在环节里上传 → 选页 → 应用待播 → 确认上屏。
         await p.locator('#kind').select_option('deck')
         await p.locator('.deck-card input[type=file]').set_input_files(
