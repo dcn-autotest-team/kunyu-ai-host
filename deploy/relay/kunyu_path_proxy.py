@@ -113,13 +113,15 @@ _PATH_TOKENS = (
 )
 
 _PATH_RE = re.compile(
-    b"(?<!kunyu)(?:"
+    # A slash after "." belongs to ./ or ../, not an application-root URL.
+    # Browsers already resolve it against the public page directory.
+    rb"(?<!\.)(?:(?<!kunyu)(?:"
     + b"|".join(re.escape(token) for token in _PATH_TOKENS)
     + b")"
     # Root director console link from web/index.html and web/host.html.
     # Leave /event/console.html alone; /event/ is rewritten separately below.
     + b"|(?<!kunyu)(?<!event)(?:/console.html)"
-    + b"|(?<!kunyu)(?<!api)(?:/event/|/tts/)"
+    + b"|(?<!kunyu)(?<!api)(?:/event/|/tts/))"
     + b"|(?:href|src|action)=\"/\""
 )
 
