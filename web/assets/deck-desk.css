@@ -22,3 +22,11 @@
 .slide-strip button[aria-pressed=true]{border-color:currentColor;font-weight:700}
 .slide-strip img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain}
 .cue-decks .deck-file{padding:8px;border-radius:5px}
+
+/* A 29-slide strip must scroll inside the editor, not widen the grid track
+   and push the centered preview image outside the clipped operator panel. */
+.deck-card{grid-template-columns:minmax(0,1fr)}
+.deck-library,.deck-view,.deck-inline .slide-strip{min-width:0;max-width:100%}
+.deck-file{white-space:normal;overflow-wrap:anywhere}
+.deck-page-image[hidden]{display:none}
+.deck-page-error{padding:16px 0;color:var(--ink);display:flex;align-items:center;flex-wrap:wrap;gap:8px}

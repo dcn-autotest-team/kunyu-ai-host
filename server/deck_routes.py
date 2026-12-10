@@ -16,6 +16,15 @@ ROOT = Path(__file__).resolve().parents[1] / "meeting_host" / "presentations"
 DECK_ID = re.compile(r"[0-9a-f]{32}")
 
 
+async def _stderr_head(stream):
+    # Converters may be noisy. Drain the pipe, but keep only enough to classify
+    # a missing tool or blocked sandbox. Never send file metadata/stderr to UI.
+    head = bytearray()
+    while chunk := await stream.read(8192):
+        head.extend(chunk[:max(0, 2048 - len(head))])
+    return bytes(head)
+
+
 async def _run(job, argv, timeout):
     overlay = Path(os.getenv("KUNYU_IMPRESS_ROOT", str(Path.home()/".local/share/kunyu-impress-7.3")))
     cmd = ["bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--clearenv",
@@ -39,15 +48,25 @@ async def _run(job, argv, timeout):
         cmd.extend(["--ro-bind-try", "/usr/lib/libreoffice", "/usr/lib/libreoffice"])
     cmd += ["--cap-drop", "ALL", "--", "/usr/bin/prlimit", "--cpu=65", "--as=2147483648",
             "--fsize=134217728", "--nofile=256", "--", *argv]
-    proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE,
-                                                stderr=asyncio.subprocess.DEVNULL)
     try:
-        out, _ = await asyncio.wait_for(proc.communicate(), timeout)
+        proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE,
+                                                    stderr=asyncio.subprocess.PIPE)
+    except FileNotFoundError:
+        raise ValueError("服务器缺少文稿转换沙箱，请联系管理员。") from None
+    try:
+        out, diagnostic, _ = await asyncio.wait_for(
+            asyncio.gather(proc.stdout.read(), _stderr_head(proc.stderr), proc.wait()), timeout)
+    except asyncio.TimeoutError:
+        raise ValueError("文稿转换超时，请拆分文件后重试。") from None
     finally:
         if proc.returncode is None:
             proc.kill()
             await proc.wait()
     if proc.returncode:
+        if diagnostic.startswith(b"bwrap:") or (b"prlimit:" in diagnostic and b"No such file" in diagnostic):
+            raise ValueError("服务器的文稿转换环境未就绪，请联系管理员检查沙箱、LibreOffice 和 Poppler。")
+        if b"incorrect password" in diagnostic.lower():
+            raise ValueError("PDF 已设置打开密码，请上传无需密码的副本。")
         raise ValueError("转换器未能读取文件，请检查文件或导出 PDF 再试。")
     return out
 
@@ -103,6 +122,8 @@ def setup_deck_routes(app, authorized, root=None):
                             if size > MAX_INPUT:
                                 raise ValueError("单个文件不得超过 32 MB。")
                             out.write(chunk)
+                    if size == 0:
+                        raise ValueError("文件为空，请重新选择。")
                     pages = await convert(job, ext)
                     deck = uuid.uuid4().hex
                     entry = {"id":deck,"title":Path(part.filename).stem[:160],"pages":len(pages)}
