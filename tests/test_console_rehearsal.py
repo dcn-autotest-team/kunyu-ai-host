@@ -75,6 +75,15 @@ class StaticContract(unittest.TestCase):
         # 没有彩排参数时仍走本地演示的模拟上屏。
         self.assertIn("if(rehearsalOn())rehearsalPreview(draft);else stageSource(draft)", html)
 
+    def test_avatar_tile_follows_active_avatar_not_fixed_cover(self):
+        html = (WEB / "console-next.html").read_text(encoding="utf-8")
+        # 「数字人画面」小窗必须跟随节目实际启用的形象；固定成某张宣传图会让人误判上屏错了人。
+        self.assertNotIn("t16-stage-cover.webp", html)
+        self.assertIn("o.avatar||activeAvatar", html)
+        self.assertIn("avatar.stage?", html)
+        self.assertIn("loadActiveAvatar();", html)
+        self.assertIn("choices.find(a=>a.inUse)", html)
+
     def test_formal_entry_points_at_new_console_with_legacy_rollback(self):
         entry = (WEB / "console.html").read_text(encoding="utf-8")
         # 正式入口改成跳转：默认进入真实播控，不再落到旧界面。
@@ -462,6 +471,7 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.wait_text("#diagView", "打开会议主持")
         await self.wait_text("#diagView", "会议纪要")
         await self.wait_text("#diagView", "操作速查")
+        await self.wait_text("#diagView", "呈现基线")
         self.assertEqual(self.errors, [])
 
     async def test_kickoff_agenda_is_imported(self):

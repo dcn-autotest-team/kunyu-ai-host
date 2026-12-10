@@ -257,7 +257,7 @@ a:hover { color: var(--kt-red-ink); }
  <div class="agenda-entry-body">
   <p>编排议程和串词，再从开场试听。这里不会控制正式舞台。</p>
   <p><a class="btn quiet" href="./meeting-agenda.html">打开完整工作区</a></p>
-  <iframe title="会议议程与串讲" src="./meeting-agenda.html?embedded=1&v=20261210b" loading="lazy" sandbox="allow-scripts allow-downloads"></iframe>
+  <iframe title="会议议程与串讲" src="./meeting-agenda.html?embedded=1&v=20261210c" loading="lazy" sandbox="allow-scripts allow-downloads"></iframe>
  </div>
 </details><div class="layout" id="studioLayout"><div><div class="screens"><section class="panel"><div class="bar live"><strong>● 播出</strong><div class="output-strip" role="group" aria-label="声音与输出"><button type="button" data-output="舞台声音" aria-label="舞台声音" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z M15 9q3 3 0 6 M18 6q6 6 0 12"/><path class="off-mark" d="m3 3 18 18"/></svg></button><button type="button" data-output="字幕" aria-label="字幕" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M6 11h4m-4 3h3m3-3h5m-5 3h6"/><path class="off-mark" d="m3 3 18 18"/></svg></button><button type="button" data-output="舞台大屏" aria-label="舞台大屏" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 4.5h19v13h-19z M12 18v3m-5 0h10"/><path class="off-mark" d="m3 3 18 18"/></svg></button><button type="button" data-output="录制" aria-label="录制" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/><path class="off-mark" d="m3 3 18 18"/></svg></button></div></div><div id="program" class="pic avatar"><span>年度工作会议</span><b>主持人开场</b></div><div class="monitor-actions"><span class="safety-actions" role="group" aria-label="安全控制"><button id="black" title="只关画面，声音不变">只关画面</button><button id="panic" class="danger" title="切换到安全画面，同时静音">安全静音</button></span><div class="deck-pages" id="pgPages" hidden><button id="pgPrev" aria-label="播出上一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><span id="pgNum"></span><button id="pgNext" aria-label="播出下一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div></div></section><section class="panel"><div class="bar pv">◇ 待播 <small>PREVIEW</small></div><div id="preview" class="pic"><span>年度工作会议</span><b>嘉宾对谈</b></div><div class="monitor-actions"><small>仅编导可见</small><span class="cut-actions" role="group" aria-label="切播"><button id="back" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5-6 6 6 6 M4 11h10q6 0 6 7"/></svg> 回切</button><button id="take" class="primary" title="把待播画面换到观众画面">确认上屏</button></span></div></section></div>
 <section class="panel"><div class="pane" id="list"></div></section></div>
@@ -283,7 +283,7 @@ async function loadActiveAvatar(){
    if(!Array.isArray(list))return;
    const active=list.find(a=>a.in_use&&a.avatar_id)||list.find(a=>a.renderable&&a.avatar_id);
    if(!active)return;
-   const next={id:active.avatar_id,name:active.name,thumb:!!active.thumbnail,poster:!!active.poster};
+   const next={id:active.avatar_id,name:active.name,thumb:!!active.thumbnail,poster:!!active.poster,stage:!!active.stage};
    if(activeAvatar&&activeAvatar.id===next.id)return;
    activeAvatar=next;paint();
  }catch{}
@@ -334,7 +334,7 @@ function paint(){syncOutputs();for(const [id,o] of [['program',override?{kind:'b
  }
  if(o.kind!=='guest'||!o.photo)img?.remove();
  n.setAttribute('aria-label',o.text);
- n.style.backgroundImage=(o.kind==='standby'||o.kind==='slides')?'url("'+o.url+'")':avatar?(avatar.poster?'url("/api/avatar/'+encodeURIComponent(avatar.id)+'/poster")':avatar.thumb?'url("/api/avatar/'+encodeURIComponent(avatar.id)+'/thumbnail")':'none'):'';
+ n.style.backgroundImage=(o.kind==='standby'||o.kind==='slides')?'url("'+o.url+'")':avatar?(avatar.stage?'url("/api/avatar/'+encodeURIComponent(avatar.id)+'/stage")':avatar.poster?'url("/api/avatar/'+encodeURIComponent(avatar.id)+'/poster")':avatar.thumb?'url("/api/avatar/'+encodeURIComponent(avatar.id)+'/thumbnail")':'none'):'';
 }
 $('pgPages').hidden=pg.kind!=='slides';$('pgNum').textContent=pg.kind==='slides'?pg.page+' / '+pg.pages:'';
  $('pgPrev').disabled=!!override||!(pg.page>1);$('pgNext').disabled=!!override||!(pg.page<pg.pages);
@@ -659,7 +659,7 @@ function selectSource(kind){
        useAvatar.disabled=true;say('正在切换形象…');
        try{
          const data=await KunyuRehearsal.post('/api/avatar/activate',{avatar_id:id});
-         activeAvatar={id,name:sourceAvatar?.name||'',thumb:!!sourceAvatar?.thumb,poster:!!sourceAvatar?.poster};paint();
+         activeAvatar={id,name:sourceAvatar?.name||'',thumb:!!sourceAvatar?.thumb,poster:!!sourceAvatar?.poster,stage:!!sourceAvatar?.stage};paint();
          if(data&&data.changed===false){say('已是当前形象，无需切换');note('已是当前形象','stage')}
          else{say('形象已切换，画面重建中');note('形象已切换：'+sourceAvatar.name,'stage')}
        }
@@ -708,7 +708,7 @@ function selectSource(kind){
        const raw=a.name||a.avatar_id, tpl=/[（(](T\d+)\s*模板[）)]$/i.exec(raw);
        const legacy=/^wave_stage_man(?:_v(\d+))?$/.exec(a.avatar_id);
        return {id:a.avatar_id,name:legacy?'品牌舞台男主持':tpl?raw.slice(0,tpl.index).trim():raw,
-         version:legacy?(legacy[1]?'历史版 V'+legacy[1]:'原版'):tpl?.[1]||'',thumb:!!a.thumbnail,poster:!!a.poster,
+         version:legacy?(legacy[1]?'历史版 V'+legacy[1]:'原版'):tpl?.[1]||'',thumb:!!a.thumbnail,poster:!!a.poster,stage:!!a.stage,
          // renderable 只表示“已被渲染服务加载”，模板库形象都能热切换；自定义形象不能。
          ready:/^(tpl_[A-Za-z0-9_]+|wave_stage_man)$/.test(a.avatar_id),
          // 当前节目正在用的形象，默认选中它，避免面板和实际画面对不上。
@@ -782,6 +782,32 @@ async function loadAudit(meta,body){
  auditTimer=setInterval(pull,5000);
 }
 let paintDeckControls=null,preflightTimer=null,meetingTimer=null,minutesTimer=null;
+// 已批准的呈现基线：形象 T16 + 音色 m01（tests/baseline 与 AGENTS §8 同源）。
+const BASELINE_AVATAR='tpl_meeting_room_man',BASELINE_VOICE='zh_meet_m01';
+async function loadBaseline(meta,text,restoreBtn){
+ try{
+   const [avatars,programme]=await Promise.all([
+     fetch('/api/avatar',{cache:'no-store'}).then(r=>r.json()),
+     fetch('/api/programme',{cache:'no-store'}).then(r=>r.json())]);
+   const list=(avatars.data&&avatars.data.avatars)||[];
+   const current=list.find(a=>a.renderable===true)||{};
+   const voice=(programme.data&&programme.data.voice)||'';
+   const avatarOk=current.avatar_id===BASELINE_AVATAR,voiceOk=voice===BASELINE_VOICE||(!voice&&(programme.data||{}).default_voice===BASELINE_VOICE);
+   meta.textContent=avatarOk&&voiceOk?'基线':'非基线';
+   text.textContent='形象：'+(current.name||current.avatar_id||'—')+'（'+(avatarOk?'基线':'应为 T16')+'）· 音色：'+(voice||'跟随默认')+'（'+(voiceOk?'基线':'应为 m01')+'）';
+   restoreBtn.hidden=avatarOk&&voiceOk;
+   restoreBtn.disabled=!KunyuRehearsal.status().writable;
+ }catch(err){meta.textContent='不可用';text.textContent='读取形象/音色失败：'+err.message}
+}
+async function restoreBaseline(){
+ try{
+   const st=await (await fetch('/api/host/status',{cache:'no-store'})).json();
+   if(st&&st.data&&st.data.running)return note('会议进行中不能切形象，先结束会议','error');
+   await KunyuRehearsal.post('/api/avatar/activate',{avatar_id:BASELINE_AVATAR});
+   await KunyuRehearsal.post('/api/programme',{voice:BASELINE_VOICE});
+   note('已恢复基线：T16 + m01','stage');
+ }catch(err){note('恢复基线失败：'+err.message,'error')}
+}
 const CHECK_MARK=ok=>ok?'✓':'✕';
 async function loadPreflight(meta,body){
  clearInterval(preflightTimer);preflightTimer=null;
@@ -1019,6 +1045,14 @@ function buildDiagPage(){
    tokenRow.append(tokenSave);tokenCard.body.append(actorLabel,tokenInput,tokenRow,tokenNote);
    page.append(tokenCard.card);
    if(rehearsalOn()){
+     const base=diagCard('呈现基线','读取中…');
+     const baseText=el('p','正在读取形象与音色…');
+     const baseRow=el('div','');baseRow.className='actions';
+     const baseRestore=button('恢复基线',()=>restoreBaseline());
+     baseRow.append(baseRestore);
+     base.body.append(baseText,baseRow);
+     page.append(base.card);
+     loadBaseline(base.meta,baseText,baseRestore);
      const help=diagCard('操作速查','本页');
      help.body.append(el('p','接管 → 应用到待播 → 确认上屏；Alt+T 上屏，Alt+B 回切；安全静音要长按 0.9 秒，再点一次恢复；结束会议后纪要在下方「会议纪要」。'));
      page.append(help.card);
