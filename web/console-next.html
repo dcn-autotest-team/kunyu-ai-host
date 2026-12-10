@@ -237,6 +237,11 @@ button, select, textarea { border-radius: 8px; }
 @media (max-width: 760px) {
     .agenda-entry iframe { height: 520px; }
 }
+/* 裸链接回归品牌色，避免浏览器默认蓝（如诊断页「旧版编导台」） */
+a { color: var(--ink); }
+a:hover { color: var(--kt-red-ink); }
+.diag-back { color: var(--kt-text-2); }
+.diag-back:hover { color: var(--kt-red-ink); }
 </style>
 </head><body>
 <header><div class="flex"><span class="logo"><svg width="0" height="0" aria-hidden="true" style="position:absolute;width:0;height:0"><defs><filter id="logo-light-ink" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 -.90 0 0 0   0 .10 0 0 0   0 -.90 1 0 0   0 0 0 1 0"/></filter></defs></svg><img data-logo-fixed src="/assets/kutai-logo-white.png" alt="神州鲲泰"></span><strong class="word">编导台</strong></div><div class="flex kt-header-actions"></div></header>
