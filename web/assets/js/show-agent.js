@@ -306,7 +306,11 @@
             paused: paused,
             presented: typeof drivingState !== 'undefined' && drivingState === 'live' && conn === 'connected'
                 && typeof _remoteVideoStream !== 'undefined' && !!_remoteVideoStream
-                && video?.srcObject === _remoteVideoStream && ready >= 2 && width > 0 && height > 0,
+                && video?.srcObject === _remoteVideoStream && ready >= 2 && width > 2 && height > 2 && !paused && !video.ended
+                && _remoteVideoStream.getVideoTracks().some(track => track.readyState === 'live' && !track.muted)
+                // A decoded image or loadeddata alone is not proof the active surface presented it.
+                && typeof stageSurfaceCanPresent === 'function' && stageSurfaceCanPresent(video)
+                && typeof window.stagePresentedFrameAgeMs === 'function' && age !== null,
             stalled: conn === 'connected' && age !== null && age > 6000,
         };
     }

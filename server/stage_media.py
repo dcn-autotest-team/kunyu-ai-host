@@ -159,6 +159,12 @@ class StageViewer(AsyncIOEventEmitter):
         self.tracks = {}
         self.channel = _Messages()
         self.closed = asyncio.Event()
+        self.programme_sid = None
+        self.last_video_send = None
+
+    def recent_video_for(self, sid):
+        return (not self.closed.is_set() and self.programme_sid == sid and
+                self.last_video_send is not None and time.monotonic() - self.last_video_send <= 5)
 
     async def close(self):
         if self.closed.is_set():
@@ -306,6 +312,7 @@ async def _pump(ws, peer):
             chunk = await loop.run_in_executor(pool, mux.push, frame, batch, now - start)
             if chunk:
                 await _timed_io(ws.send_bytes(chunk), 3, "stage socket write expired")
+                peer.last_video_send = time.monotonic()
 
     async def messages():
         while True:
@@ -376,6 +383,7 @@ async def media_ws(request):
             return ws
         if peer.closed.is_set() or bridge.stage_ws is not owner_ws:
             raise PermissionError("stage ownership changed")
+        peer.programme_sid = sid
         gate.receiver = (ids[0], sid)
         await ws.send_json({"session": info, "mime": MIME})
         await _pump(ws, peer)

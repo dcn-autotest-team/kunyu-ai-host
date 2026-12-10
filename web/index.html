@@ -2320,15 +2320,31 @@ function activeStageVideo() {
     const big = document.getElementById('bigscreen');
     return document.getElementById(big && !big.hidden ? 'bigscreenVideo' : 'video');
 }
+// An off-air or collapsed surface cannot prove playback has frozen. Layout is
+// not transport state: do not cancel the receiver or reset the programme here.
+function stageSurfaceCanPresent(video) {
+    if (!video || document.hidden || !(window.innerWidth > 0 && window.innerHeight > 0)) return false;
+    const deck = document.getElementById('stageDeckPage'), title = document.getElementById('showLowerThird');
+    if ((deck && !deck.hidden) || (title && !title.hidden && title.classList.contains('is-title-card'))) return false;
+    const box = video.getBoundingClientRect();
+    return box.width > 0 && box.height > 0 && getComputedStyle(video).visibility === 'visible';
+}
+function stageHasProgrammePixels(video) {
+    return !!video && video.readyState >= 2 && !video.paused && !video.ended &&
+        video.videoWidth > 2 && video.videoHeight > 2 &&
+        !!video.srcObject?.getVideoTracks?.().some(track => track.readyState === 'live' && !track.muted);
+}
 function stagePresentedFrameAgeMs() {
     const s = stageFrameWatch;
     if (!s || !s.observed || s.video !== activeStageVideo() || s.stream !== s.video.srcObject
-        || document.hidden || s.video.paused || s.video.ended) return null;
+        || !stageSurfaceCanPresent(s.video) || s.video.paused || s.video.ended
+        || !s.stream?.getVideoTracks?.().some(track => track.readyState === 'live')) return null;
     return Math.max(0, Math.round(performance.now() - s.at));
 }
 function visibleStageVideoStalled() {
     const video = activeStageVideo();
-    if (document.hidden || !video || !video.srcObject || video.paused || video.ended) {
+    if (!stageSurfaceCanPresent(video) || video.paused || video.ended
+        || !video.srcObject?.getVideoTracks?.().some(track => track.readyState === 'live')) {
         resetStageFrameWatch();
         return false;
     }
@@ -2347,8 +2363,10 @@ function visibleStageVideoStalled() {
         if (state.callback == null) {
             const onFrame = () => {
                 if (stageFrameWatch !== state) return;
-                state.observed = true;
-                state.at = performance.now();
+                if (stageHasProgrammePixels(video)) {
+                    state.observed = true;
+                    state.at = performance.now();
+                }
                 state.callback = video.requestVideoFrameCallback(onFrame);
             };
             state.callback = video.requestVideoFrameCallback(onFrame);
@@ -2357,7 +2375,7 @@ function visibleStageVideoStalled() {
         const quality = video.getVideoPlaybackQuality();
         const presented = quality.totalVideoFrames - quality.droppedVideoFrames;
         if (!Number.isFinite(presented) || presented <= 0) return false;
-        if (presented !== state.count) {
+        if (presented !== state.count && stageHasProgrammePixels(video)) {
             state.count = presented;
             state.observed = true;
             state.at = now;
@@ -2366,7 +2384,7 @@ function visibleStageVideoStalled() {
         // No frame signal is not evidence of a stalled feed.
         return false;
     }
-    return now - state.at > 10000;
+    return state.observed && now - state.at > 10000;
 }
 let resumedNoticePending = false;
 let noticeTimer = null;
@@ -4789,7 +4807,7 @@ initCaptionUi();
     }
     function load(src) {
         var s = document.createElement('script');
-        s.src = src.indexOf('show-agent.js') >= 0 ? src + '&media_recovery=1&grant_epoch=1' : src;
+        s.src = src.indexOf('show-agent.js') >= 0 ? src + '&media_recovery=1&grant_epoch=1&surface_check=1' : src;
         s.async = false;
         s.onerror = function () {
             // v1 脚本缺失/损坏时不要留下没有控制桥的舞台页。

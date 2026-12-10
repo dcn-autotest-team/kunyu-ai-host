@@ -558,7 +558,7 @@ let frameTimer=null,frameBusy=false,frameTs=0,frameBlobUrl='';
 function liveFrameUsable(){
  const stage=window.KunyuRehearsal?.state?.stage||{};
  // 舞台页在后台/被遮挡时 Chrome 回传的是黑帧，贴到播出窗会周期性闪黑。
- if(stage.online&&stage.viewport&&stage.viewport.visible===false)return false;
+ if(stage.online&&directorSurfaceHint(stage))return false;
  const f=stage.frame||{};
  if(f.available&&Number(f.width)>0&&Number(f.height)>0&&(Number(f.width)<64||Number(f.height)<64))return false;
  return true;
@@ -1029,9 +1029,11 @@ function selectSource(kind){
        const ready=s.stage?.online&&conn==='connected'&&s.avatar?.video?.presented===true;
        const waiting=['connected','connecting','new','checking'].includes(conn);
        const keeping=desired==='connected',entry=directorStageEntry(st,s);
-       status.textContent=ready?'画面已连接':!s.stage?.online
+       status.textContent=!s.stage?.online
          ?(keeping?'舞台页失联，保留节目':'舞台页未连接')
-         :s.stage.stale?'大屏暂未响应':waiting?'等待大屏出画':keeping?'正在连接画面，等待舞台恢复':'画面未连接';
+         :s.stage.stale?'大屏暂未响应':directorSurfaceHint(s.stage)||(
+           conn==='connected'&&(s.graphic?.program?.layout==='full'||(s.program?.scene&&s.program.scene!=='avatar_live'))
+             ?'媒体已连接，当前播出其他画面':ready?'画面已连接':waiting?'等待大屏出画':keeping?'正在连接画面，等待舞台恢复':'画面未连接');
        connect.hidden=!entry.open&&!entry.prepare;
        connect.disabled=connect.hidden;
        connect.textContent=!s.stage?.online?'打开舞台页':'连接画面';
@@ -1720,10 +1722,16 @@ async function rehearsalPreview(draft){
    .then(()=>note('已放入待播：'+(args.data.name||args.data.title||args.scene),'stage'))
    .catch(err=>note('放入待播未生效：'+err.message,'error'));
 }
+function directorSurfaceHint(stage){
+ const vp=stage?.viewport;
+ if(!vp)return '';
+ if(vp.visible===false)return '舞台页在后台，暂不能确认出画';
+ if(vp.width===0||vp.height===0)return '舞台窗口尺寸为零，暂不能确认出画';
+ return '';
+}
 function directorStageEntry(st,s){
    const stage=s.stage||{},avatar=s.avatar||{};
-   const primary=stage.online&&!stage.stale&&['index','index.html'].includes(stage.page)
-     &&stage.viewport?.visible!==false&&!(stage.viewport&&Number(stage.viewport.width)===0);
+   const primary=stage.online&&!stage.stale&&['index','index.html'].includes(stage.page);
    const active=avatar.desired==='connected'||['connected','connecting','new','checking'].includes(avatar.conn);
    return {open:!!(st.connected&&st.writable&&!st.lastError&&!stage.online),
      prepare:!!(st.connected&&st.writable&&!st.lastError&&!rundownProblem&&!endingMeeting&&primary
@@ -1747,9 +1755,9 @@ function mountRehearsal(){
  function paintStageOutputHint(state){
    const stage=state?.stage,avatar=state?.avatar||{};
    const text=!stage?'':!stage.online?'舞台未连接':
-     stage.stale?'大屏暂未响应，等待恢复':stage.viewport?.visible===false?'舞台在后台 · 监看暂停':
+     stage.stale?'大屏暂未响应，等待恢复':directorSurfaceHint(stage)||(
      state.program?.scene==='avatar_live'&&avatar.video?.presented!==true
-       ?(avatar.desired==='connected'||['connecting','connected','new','checking'].includes(avatar.conn)?'等待首页出画':'数字人未连接'):'';
+       ?(avatar.desired==='connected'||['connecting','connected','new','checking'].includes(avatar.conn)?'等待首页出画':'数字人未连接'):'');
    if(hiddenChip.textContent!==text)hiddenChip.textContent=text;
    hiddenChip.hidden=!text;
  }

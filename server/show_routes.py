@@ -146,9 +146,10 @@ class StageBridge:
         规则（同一时间只有一个可执行舞台）：
         - 没有现役页面：接受；
         - 同一 owner（标签页刷新）：接管自己，旧连接 4009；
-        - 现役页面心跳已停（冻结/掉线的僵尸页）：允许接管，旧连接 4009；
-        - 现役页视口宽度为 0（无头/零尺寸页面，上不了任何屏幕）：允许接管，旧连接 4009；
-        - 现役页在后台/最小化，新页明确可见：允许接管，旧连接 4009
+        - 当前节目已出画且心跳或同节目 HTTPS 视频仍在更新：其它页面只能待命；
+        - 现役页心跳已停且无当前节目输出证据：允许接管，旧连接 4009；
+        - 尚未出画或已经停播的零尺寸舞台页：允许接管，旧连接 4009；
+        - 尚未出画或已停播的舞台页在后台，新页明确可见：允许接管，旧连接 4009
           （后台页不在任何屏幕上，不能永久占住唯一舞台位）；
         - 不同 owner：现役页面还在正常心跳就拒绝新页面（4008 待命），绝不踢会场大屏；
         - 没有 owner 的旧客户端：保持原来的“后到先得”行为。
@@ -157,7 +158,18 @@ class StageBridge:
         old = self.stage_ws
         if old is not None and not old.closed and old is not ws:
             old_owner = self.stage_owner
-            if self.state.stage_heartbeat_stale():
+            stale = self.state.stage_heartbeat_stale()
+            # A viewport describes layout, not ownership or playback. Silence
+            # of JS heartbeats alone is likewise inconclusive while the same
+            # proven programme is still delivering fresh HTTPS video bytes.
+            if not owner or owner != old_owner:
+                sid = self.state.presented_stage_sid()
+                peer = self.media_viewer
+                if sid and (not stale or (peer is not None and peer.recent_video_for(sid))):
+                    self._log_reject("stage rejected owner=%s page=%s (current programme active)",
+                                     owner, page)
+                    return False
+            if stale:
                 # 现役页只剩一条 WS、心跳早停了：再留着它，其他页面永远只能
                 # 待命（2026-12-10 大屏机器掉线，WS 半开不关）。接管它。
                 logger.info("[SHOW] stage takeover from stale incumbent owner=%s page=%s "

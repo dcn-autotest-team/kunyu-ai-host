@@ -577,6 +577,11 @@ class ShowState:
             return self._avatar_intent_revision
         return None
 
+    def presented_stage_sid(self) -> Optional[str]:
+        """Prior real picture from this primary and the still-current media intent."""
+        proof = self._stage_presented_intent
+        return proof[1] if proof and self.held_stage_intent(proof[1]) else None
+
     def stage_session_id(self) -> Optional[str]:
         return _clean_sessionid(self._avatar.get("sessionid"))
 
