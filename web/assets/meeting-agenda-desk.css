@@ -10,7 +10,7 @@
 .meeting-agenda .ma-grid{display:grid;grid-template-columns:minmax(11rem,1fr) minmax(0,2fr);gap:.8rem}
 .meeting-agenda .ma-main,.meeting-agenda .ma-listbox{border:1px solid var(--s-line,var(--kt-border));border-radius:var(--s-radius,var(--kt-radius));padding:.8rem;background:var(--s-panel,var(--kt-surface-solid));min-width:0}
 .meeting-agenda .ma-listbox h3{font-size:.9rem;margin-bottom:.4rem}
-.meeting-agenda ol{list-style:none;padding:0;max-height:17rem;overflow:auto;overscroll-behavior:contain}
+.meeting-agenda ol{list-style:none;padding:0;max-height:none;overflow:auto;overscroll-behavior:contain}
 .meeting-agenda button,.meeting-agenda input,.meeting-agenda textarea,.meeting-agenda select{font:inherit}
 .meeting-agenda button{cursor:pointer;padding:.46em .82em;border-radius:7px;border:1px solid var(--s-line,var(--kt-border));color:inherit;background:var(--s-key,var(--kt-surface-2));line-height:1.35}
 .meeting-agenda button:disabled{cursor:default;opacity:.55}
@@ -35,7 +35,7 @@
 .meeting-agenda .ma-editor details .ma-actions{margin-top:.45rem}
 .meeting-agenda .ma-pair{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;align-items:end}
 .meeting-agenda :where(button,summary,select,input,textarea):focus-visible{outline:2px solid var(--kt-red-ink);outline-offset:2px}
-@media(max-width:660px){.meeting-agenda .ma-grid{grid-template-columns:1fr}.meeting-agenda .ma-main{grid-row:1}.meeting-agenda ol{max-height:9rem}.meeting-agenda .ma-top{position:sticky;top:0;z-index:2;background:var(--s-panel-solid,var(--kt-surface-solid));padding:.35rem 0}}
+@media(max-width:660px){.meeting-agenda .ma-grid{grid-template-columns:1fr}.meeting-agenda .ma-main{grid-row:1}.meeting-agenda ol{max-height:none}.meeting-agenda .ma-top{position:sticky;top:0;z-index:2;background:var(--s-panel-solid,var(--kt-surface-solid));padding:.35rem 0}}
 
 /* ── 工艺打磨：列表行分隔/悬停、浅色卡片层次、嵌入态不内滚 ── */
 .meeting-agenda [data-v=list] button{border-bottom:1px solid var(--kt-border-2);border-radius:0}
@@ -51,5 +51,5 @@ html[data-theme="light"] .meeting-agenda .ma-listbox{box-shadow:0 1px 2px rgba(2
 .meeting-agenda .ma-main .ma-actions{margin-top:auto}
 /* 串词预览做成一块“提词屏”，高卡片时把空白变成有意的屏面 */
 .meeting-agenda .ma-line{background:var(--kt-surface-2);border:1px solid var(--kt-border-2);border-radius:10px;padding:.6rem .8rem;margin-top:.4rem}
-.meeting-agenda .ma-main .ma-line{flex:1 1 auto}
+.meeting-agenda .ma-main .ma-line{flex:1 1 auto;max-height:none}
 .agenda-embedded .meeting-agenda .ma-line{max-height:none}
