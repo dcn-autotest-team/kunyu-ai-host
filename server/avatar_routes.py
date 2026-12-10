@@ -616,6 +616,8 @@ async def activate_avatar(request):
         avatar_id = str(params.get("avatar_id") or "").strip()
         if not avatar_id:
             return json_error("avatar_id is required", status=400)
+        # 强制切换：会议中默认拒绝；操作员明确要求时放行，并记录被中断的会议信息。
+        force = bool(params.get("force"))
         try:
             avatar_directory(_APP_ROOT / "data" / "avatars", avatar_id)
         except ValueError:
@@ -635,15 +637,21 @@ async def activate_avatar(request):
             return json_error("无法确认会议状态，已拒绝切换", status=503)
         brain = status.get("brain") or {}
         state = brain.get("state")
-        if status.get("running") or state not in (None, "idle", "closed"):
-            return json_error(f"会议进行中（state={state}），结束后再切换", status=409)
+        busy = bool(status.get("running") or state not in (None, "idle", "closed"))
+        if busy:
+            if not force:
+                return json_error(f"会议进行中（state={state}），结束后再切换", status=409)
+            logger.warning(
+                "[AVATAR-SWITCH] FORCE switch %s while running state=%s meeting=%s run=%s",
+                avatar_id, state, brain.get("meeting_id"), brain.get("run_id"),
+            )
 
         old = str(getattr(app_opt, "avatar_id", "") or "")
         if not old:
             return json_error("当前形象未知，已拒绝切换", status=500)
         if avatar_id == old:
             return json_ok(data={"avatar_id": avatar_id, "changed": False,
-                                 "frames": _avatar_frames(avatar_id)})
+                                 "forced": busy, "frames": _avatar_frames(avatar_id)})
         try:
             _ensure_avatar_link(avatar_id)
         except ValueError as exc:
@@ -744,6 +752,7 @@ async def activate_avatar(request):
         return json_ok(data={
             "avatar_id": avatar_id,
             "changed": True,
+            "forced": busy,
             "previous": old,
             "frames": frames,
             "load_sec": load_sec,

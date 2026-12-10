@@ -120,6 +120,72 @@ class AvatarRoutesTest(unittest.IsolatedAsyncioTestCase):
         data = await (await self.client.get("/api/avatar")).json()
         self.assertIn("/api/avatar/foo/stage", data["data"]["avatars"][0]["stage"])
 
+    async def test_activate_force_bypasses_running_meeting(self):
+        # 两个可切换的模板形象，各 1 帧
+        for avatar_id in ("tpl_a", "tpl_b"):
+            folder = self.avatars_root / avatar_id / "full_imgs"
+            folder.mkdir(parents=True)
+            Image.new("RGB", (320, 180), (20, 30, 40)).save(folder / "00000000.jpg")
+
+        self.app["opt"].model = "remote_m150"
+        self.app["opt"].avatar_id = "tpl_a"
+        self.app["opt"].render_url = "http://render.test"
+
+        config = self.data / "config.yaml"
+        config.write_text("avatar_id: tpl_a\n", encoding="utf-8")
+        unit = self.data / "kunyu-app.service"
+        unit.write_text("ExecStart=/bin/true --avatar_id tpl_a\n", encoding="utf-8")
+        dropin = self.data / "avatar.conf"
+        dropin.write_text("[Service]\n", encoding="utf-8")
+        backups = self.data / "backups"
+        backups.mkdir()
+
+        async def hot_swap(_url, _avatar_id):
+            return {"frames": 1, "load_sec": 0.0}
+
+        async def health(_url):
+            return {"avatar_id": "tpl_b", "frames": 1}
+
+        async def reconnect(_app):
+            return {"stage_online": True, "delivered": True, "acked": True,
+                    "effect_ms": 1, "error": None, "result": {"state": "reconnecting"}}
+
+        class RunningRunner:
+            def status(self):
+                return {"running": True,
+                        "brain": {"state": "discussing", "meeting_id": "m1"}}
+
+        patches = [
+            patch.object(avatar_routes, "_MUSETALK_AVATARS", self.avatars_root),
+            patch.object(avatar_routes, "_CONFIG_PATH", config),
+            patch.object(avatar_routes, "_APP_UNIT", unit),
+            patch.object(avatar_routes, "_RENDER_DROPIN", dropin),
+            patch.object(avatar_routes, "_BACKUP_ROOT", backups),
+            patch.object(avatar_routes, "_ensure_avatar_link", lambda _aid: None),
+            patch.object(avatar_routes, "_systemctl", lambda *a: None),
+            patch.object(avatar_routes, "_render_hot_swap", hot_swap),
+            patch.object(avatar_routes, "_render_health", health),
+            patch.object(avatar_routes, "_reconnect_stage_after_switch", reconnect),
+            patch("host.runner.runner", RunningRunner()),
+        ]
+        for item in patches:
+            item.start()
+            self.addCleanup(item.stop)
+
+        # 会议中默认拒绝
+        resp = await self.client.post("/api/avatar/activate", json={"avatar_id": "tpl_b"})
+        self.assertEqual(resp.status, 409)
+        self.assertIn("会议进行中", (await resp.json())["msg"])
+
+        # 显式 force 放行，并回传 forced 标记
+        resp = await self.client.post(
+            "/api/avatar/activate", json={"avatar_id": "tpl_b", "force": True})
+        self.assertEqual(resp.status, 200)
+        data = (await resp.json())["data"]
+        self.assertTrue(data["changed"])
+        self.assertTrue(data["forced"])
+        self.assertEqual(data["previous"], "tpl_a")
+
     async def test_poster_falls_back_to_thumbnail_when_missing(self):
         (self.avatar_dir / "poster.jpg").unlink()
         resp = await self.client.get("/api/avatar/foo/poster")

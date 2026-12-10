@@ -68,7 +68,8 @@ class PresentationTest(unittest.IsolatedAsyncioTestCase):
         await p.get_by_role('button',name='交给正式编导台').click()
         # console.html 现在跳转到新版编导台，文稿库随会话存储带过去。
         await p.wait_for_url(lambda url: 'console-next.html' in url)
-        await p.locator('#rbAcquire').click()
+        # 新版编导台进页时若播控空闲，会主动弹「接管并占用」询问。
+        await p.locator('#takeoverConfirm').click()
         await expect(p.locator('#rbLease')).to_contain_text('已接管')
         await p.locator('[data-tab=materials]').click()
         await expect(p.locator('.deck-file')).to_have_count(3)

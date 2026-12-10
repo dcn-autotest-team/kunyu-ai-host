@@ -219,6 +219,15 @@ html[data-theme="light"] .kpi.good .kpi-value{color:#15803d}
 .rehearsal-bar button{padding:5px 12px;font-size:13px}
 .rehearsal-bar [hidden]{display:none}
 .rehearsal-bar button.is-holding,.rehearsal-bar .is-holding{background:var(--live);color:#fff;border-color:transparent}
+/* 进页询问：播控空闲时主动问一次是否接管并占用，而不是让人自己找按钮。 */
+.takeover-prompt{width:min(430px,92vw);padding:20px 22px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 26px 70px #0009}
+.takeover-prompt::backdrop{background:#0009}
+.takeover-prompt h3{margin:0 0 8px;font-size:19px}
+.takeover-prompt p{margin:0;color:var(--soft);font-size:13px;line-height:1.65}
+.takeover-prompt .takeover-hint{color:var(--ink)}
+.takeover-prompt .actions{justify-content:flex-end;margin:18px 0 0}
+.takeover-prompt .actions button{min-width:92px}
+.takeover-prompt .actions .primary{background:var(--kt-red);color:var(--kt-on-red);border-color:transparent;font-weight:700}
 #panic.is-holding{background:var(--live);color:#fff;border-color:transparent}
 .material-text{display:grid;gap:8px;margin:4px 0 16px;padding:14px var(--inset);border:1px solid var(--line);border-radius:10px;background:var(--card)}
 .material-text strong{font-size:14px}.material-text textarea{min-height:96px;background:var(--tile);border:1px solid var(--line);border-radius:6px;padding:8px}
@@ -286,6 +295,11 @@ a:hover { color: var(--kt-red-ink); }
 <section id="ops" hidden></section><div class="draft-actions" id="draftActions"><small id="applyHint" role="status"></small><button id="apply">应用到待播</button></div></aside></div>
 <div id="message" role="status" aria-atomic="true"></div></main>
 <dialog id="planDesk" aria-label="编辑与彩排"><div class="line"><strong>编辑与彩排</strong><button id="leaveDesk">取消返回</button></div><iframe title="彩排节目单编辑器" id="deskFrame"></iframe></dialog>
+<dialog id="takeoverPrompt" class="takeover-prompt" aria-labelledby="takeoverTitle" aria-describedby="takeoverDesc">
+ <h3 id="takeoverTitle">接管并占用播控？</h3>
+ <p id="takeoverDesc">现在没有其他编导占用播控。接管后，本页的上屏、播报和画面开关会直接作用于正式舞台；关闭或刷新本页会自动交还，不接管则保持只读。</p>
+ <div class="actions"><button type="button" id="takeoverCancel">先只读查看</button><button type="button" id="takeoverConfirm" class="primary">接管并占用</button></div>
+</dialog>
 
 <script src="/assets/js/meeting-agenda-entry.js?v=20261210d"></script><script src="/assets/js/presentation-desk.js"></script><script src="/assets/js/kickoff-core.js"></script><script src="/assets/js/console-rehearsal.js?v=20261210c"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程',sources:'信号源',materials:'讲者 PPT'};
@@ -627,7 +641,7 @@ function selectSource(kind){
  document.querySelectorAll('[data-source]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.source===kind)));
  const tools=el('div','');tools.className='source-tools';panel.append(tools);
  const apply=$('apply');apply.hidden=false;
- let activateBtn=null;
+ let activateBtn=null, forceAvatar=null;
  const draft=()=>kind==='guest'?(guestName.trim()?{kind,text:guestName.trim(),role:guestRole.trim(),photo:guestPhoto}:null):
    kind==='avatar'?(sourceAvatar?{kind,text:name,avatar:sourceAvatar,voice:sourceVoice}:null):{kind,text:coverLabel,url:coverChoice};
  const refreshApply=()=>applyState(draft());
@@ -720,23 +734,32 @@ function selectSource(kind){
      const link=el('div','');link.className='avatar-link';
      const status=el('small','');const start=button('连接画面'),stop=button('断开画面'),again=button('重连');
      // 形象/音色是节目级设置：切换形象会重建渲染会话，必须显式点，不能跟着选片自动跑。
-     const useAvatar=button('启用此形象'),saveVoice=button('保存音色');activateBtn=useAvatar;
-     link.append(start,stop,again,useAvatar,saveVoice,status);tools.append(link);
+     const useAvatar=button('启用此形象'),saveVoice=button('保存音色');
+     forceAvatar=button('强制切换（会中断画面）');activateBtn=useAvatar;
+     forceAvatar.className='danger';forceAvatar.disabled=true;
+     link.append(start,stop,again,useAvatar,forceAvatar,saveVoice,status);tools.append(link);
      const say=text=>{status.textContent=text};
-     useAvatar.onclick=async()=>{
+     async function doSwitch(force){
        const id=sourceAvatar?.id;if(!id)return say('先选择一个可用形象');
-       useAvatar.disabled=true;say('正在切换形象…');
+       if(force&&!confirm('强制切换会中断当前数字人画面并重建渲染（会议中也会直接打断），确定继续？'))return;
+       useAvatar.disabled=forceAvatar.disabled=true;say(force?'正在强制切换形象…':'正在切换形象…');
        try{
-         const data=await KunyuRehearsal.post('/api/avatar/activate',{avatar_id:id});
+         const data=await KunyuRehearsal.post('/api/avatar/activate',{avatar_id:id,force:!!force});
          activeAvatar={id,name:sourceAvatar?.name||'',thumb:!!sourceAvatar?.thumb,poster:!!sourceAvatar?.poster,stage:!!sourceAvatar?.stage};paint();
          if(sourceAvatar){sourceAvatar.inUse=true;meta.textContent=[sourceAvatar.version,'当前启用 · 可切换（会重建画面）'].filter(Boolean).join('　·　')}
          refreshApply();
          if(data&&data.changed===false){say('已是当前形象，无需切换');note('已是当前形象','stage')}
-         else{say('形象已切换，画面重建中');note('形象已切换：'+sourceAvatar.name,'stage')}
-       }
-       catch(err){say('切换被拒绝：'+err.message);note('形象切换被拒绝：'+err.message,'error')}
-       finally{useAvatar.disabled=!!sourceAvatar?.inUse}
-     };
+         else{say(data?.forced?'已强制切换，画面重建中':'形象已切换，画面重建中');
+           note((data?.forced?'已强制切换形象：':'形象已切换：')+sourceAvatar.name,'stage')}
+       }catch(err){
+         const busy=err.status===409||String(err.message||'').includes('会议进行中');
+         say((busy?'有人正在使用：':'切换被拒绝：')+err.message);
+         note((busy?'有人正在使用，切换被拒：':'形象切换被拒绝：')+err.message,'error');
+       }finally{useAvatar.disabled=!!sourceAvatar?.inUse;
+         forceAvatar.disabled=!!sourceAvatar?.inUse||!KunyuRehearsal.status().writable}
+     }
+     useAvatar.onclick=()=>doSwitch(false);
+     forceAvatar.onclick=()=>doSwitch(true);
      saveVoice.onclick=async()=>{
        saveVoice.disabled=true;say('正在保存音色…');
        try{await KunyuRehearsal.post('/api/programme',{voice:sourceVoice?.id||''});
@@ -796,6 +819,7 @@ function selectSource(kind){
          ? [a.version,'当前启用 · 可切换（会重建画面）'].filter(Boolean).join('　·　')
          : [a.version,'待启用 · 当前仍是 '+(activeAvatar?.name||choices.find(x=>x.inUse)?.name||'—')].filter(Boolean).join('　·　');
        if(activateBtn)activateBtn.disabled=isActive||!KunyuRehearsal.status().writable;
+       if(forceAvatar)forceAvatar.disabled=isActive||!KunyuRehearsal.status().writable;
        for(const item of library.querySelectorAll('button'))item.setAttribute('aria-pressed',String(item.dataset.id===a.id));
        if(fromLibrary){library.hidden=true;toggle.textContent='更换形象';toggle.setAttribute('aria-expanded','false');voice.select.focus()}
        refreshApply()
@@ -1500,6 +1524,7 @@ function mountRehearsal(){
    bar.dataset.tone=!st.connected||!st.stageOnline?'down':st.writable?'live':'readonly';
    bar.title=st.lastError||(program?'当前播出 '+(program.scene||''):'');
    gate();
+   askTakeover(st);
  }
  async function write(action,args,label){
    try{await KunyuRehearsal.command(action,args||{});note(label,'stage')}
@@ -1514,6 +1539,26 @@ function mountRehearsal(){
    try{await KunyuRehearsal.release();note('已交还控制','stage')}
    catch(err){note('交还失败：'+err.message,'error')}
  };
+ // 进页询问：播控空闲就弹一次「是否接管并占用」；别人正占用则保持只读，不打扰。
+ // 本页刷新/重开时若仍记着自己的租约，会由客户端自动接回，这里不重复问。
+ const takeoverPrompt=$('takeoverPrompt'),takeoverAsk={done:false,open:false};
+ function askTakeover(st){
+   if(!st||!st.connected||takeoverAsk.done||takeoverAsk.open)return;
+   if(st.writable){takeoverAsk.done=true;return}
+   if(st.lease&&st.lease.id!==st.leaseId){takeoverAsk.done=true;return} // 已被别人占用：不管
+   if(st.leaseId)return; // 本页记录还在，等客户端自动接回
+   takeoverAsk.done=takeoverAsk.open=true;
+   takeoverPrompt.showModal();
+ }
+ $('takeoverConfirm').onclick=async()=>{
+   try{await KunyuRehearsal.acquire();note('已接管并占用播控','stage')}
+   catch(err){note(err.code==='lease_held'?'另一位编导刚刚接管，本页保持只读':('接管失败：'+err.message),'error')}
+   takeoverPrompt.close();
+ };
+ $('takeoverCancel').onclick=()=>{note('保持只读：需要控制时再点「接管播控」','stage');takeoverPrompt.close()};
+ takeoverPrompt.addEventListener('cancel',event=>{event.preventDefault();takeoverPrompt.close()});
+ takeoverPrompt.addEventListener('close',()=>{takeoverAsk.open=false});
+
  // Alt+T / Alt+B：不碰输入框时也能上屏、回切。
  document.addEventListener('keydown',event=>{
    if(!event.altKey||event.ctrlKey||event.metaKey)return;

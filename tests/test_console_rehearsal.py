@@ -85,6 +85,9 @@ class StaticContract(unittest.TestCase):
         self.assertIn("choices.find(a=>a.inUse)", html)
         # 选择未启用形象时，面板要明确标出“待启用 / 当前仍是…”。
         self.assertIn("待启用 · 当前仍是", html)
+        # 会议中切换被拒时，要能明确提示“有人正在使用”并提供强制切换。
+        self.assertIn("强制切换（会中断画面）", html)
+        self.assertIn("force:!!force", html)
 
     def test_formal_entry_points_at_new_console_with_legacy_rollback(self):
         entry = (WEB / "console.html").read_text(encoding="utf-8")
@@ -237,10 +240,44 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
     async def open_console(self):
         await self.page.goto(self.base + "/console-next.html?rehearsal=1")
         await self.wait_text("#rbLease", "未接管")
+        # 进页时播控空闲会主动问一次「是否接管并占用」；这些用例走按钮接管，先选只读。
+        await self.dismiss_takeover_prompt()
+
+    async def dismiss_takeover_prompt(self):
+        await self.page.locator("#takeoverPrompt").wait_for(state="visible")
+        await self.page.locator("#takeoverCancel").click()
 
     async def take_lease(self):
         await self.page.locator("#rbAcquire").click()
         await self.wait_text("#rbLease", "已接管")
+
+    async def test_free_console_asks_to_take_over_on_entry(self):
+        await self.start_stage()
+        await self.page.goto(self.base + "/console-next.html?rehearsal=1")
+        prompt = self.page.locator("#takeoverPrompt")
+        await prompt.wait_for(state="visible")
+        self.assertIn("接管并占用播控", await prompt.inner_text())
+        self.assertTrue(await self.page.locator("#take").is_disabled())
+        await self.page.locator("#takeoverConfirm").click()
+        await self.wait_text("#rbLease", "已接管")
+        self.assertIsNotNone((await self.state())["lease"])
+        self.assertTrue(await self.page.locator("#takeoverPrompt").is_hidden())
+        self.assertEqual(self.errors, [])
+
+    async def test_occupied_console_does_not_prompt_on_entry(self):
+        await self.start_stage()
+        resp = await self.http.post(self.base + "/api/show/command", json={
+            "command_id": "other-lease", "actor": "someone-else",
+            "action": "lease_acquire", "args": {"ttl_sec": 60},
+        })
+        self.assertEqual(resp.status, 200)
+        await self.page.goto(self.base + "/console-next.html?rehearsal=1")
+        await self.wait_text("#rbLease", "别人在控制")
+        # 已被别人占用：不主动弹窗，只在条上给「交接控制」，由操作员自己决定。
+        self.assertTrue(await self.page.locator("#takeoverPrompt").is_hidden())
+        self.assertTrue(await self.page.locator("#take").is_disabled())
+        self.assertEqual(await self.page.locator("#rbAcquire").inner_text(), "交接控制")
+        self.assertEqual(self.errors, [])
 
     async def test_edit_does_not_change_program_and_take_delivers(self):
         await self.start_stage()
@@ -511,6 +548,7 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.page.get_by_label("编导名称").fill("验收编导甲")
         await self.page.locator("#diagView button", has_text="保存并重载").click()
         await self.page.wait_for_timeout(2500)
+        await self.dismiss_takeover_prompt()
         await self.page.locator('#rbAcquire').click()
         await self.wait_text("#rbLease", "已接管")
         audit = (await (await self.page.request.get(self.base + "/api/show/audit?limit=3")).json())["data"]["items"]
