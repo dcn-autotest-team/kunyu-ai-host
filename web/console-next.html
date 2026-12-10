@@ -313,14 +313,15 @@ const core=KunyuKickoffCore;
 let cues=rows.agenda.map(([title,time,kind],i)=>({...core.templates[2].cues[0],id:'demo-'+i,title,minutes:parseInt(time),kind:kind==='avatar'?'fixed':'human',content:'接下来进入'+title+'环节。'}));
 let draftAvatar=null;
 // 当前节目实际启用的形象；「数字人画面」的待播/播出小窗用它做底图，避免固定成某张宣传图。
-let activeAvatar=null;
+let activeAvatar=null,avatarEpoch=0,activatingAvatar=null,refreshAvatarSelection=null;
 async function loadActiveAvatar(){
+ const epoch=avatarEpoch;
  try{
    const res=await fetch('/api/avatar');if(!res.ok)return;
    const data=await res.json(),list=data?.data?.avatars;
    if(!Array.isArray(list))return;
    const active=list.find(a=>a.in_use&&a.avatar_id)||list.find(a=>a.renderable&&a.avatar_id);
-   if(!active)return;
+   if(!active||avatarEpoch!==epoch)return;
    const next={id:active.avatar_id,name:active.name,thumb:!!active.thumbnail,poster:!!active.poster,stage:!!active.stage};
    if(activeAvatar&&activeAvatar.id===next.id)return;
    activeAvatar=next;paint();
@@ -700,6 +701,7 @@ function mountHostVoice(panel,refreshApply){
 }
 function selectSource(kind){
  document.dispatchEvent(new Event('draft-context-change'));if(side==='edit')save();if(deckEditorMounted)unmountDeckEditor();
+ refreshAvatarSelection=null;
  clearInterval(diagTimer);diagTimer=null;clearInterval(diagTimer);diagTimer=null;markRail('sources');side='source';selectedSource=kind;const ticket=++uploadTicket;$('draftActions').hidden=false;
  const name=rows.sources.find(r=>r[2]===kind)[0];$('title').textContent=name;
  $('edit').hidden=true;$('draftActions').hidden=false;const panel=$('ops');panel.hidden=false;panel.replaceChildren();
@@ -709,8 +711,11 @@ function selectSource(kind){
  let activateBtn=null, forceAvatar=null;
  const draft=()=>kind==='guest'?(guestName.trim()?{kind,text:guestName.trim(),role:guestRole.trim(),photo:guestPhoto}:null):
    kind==='avatar'?(sourceAvatar?{kind,text:name,avatar:sourceAvatar,voice:sourceVoice}:null):{kind,text:coverLabel,url:coverChoice};
- const refreshApply=()=>applyState(draft());
- applyState(null);apply.onclick=()=>{const next=draft();if(next)stageSource(next)};
+ const canStageAvatar=()=>kind!=='avatar'||!rehearsalOn()||!!(sourceAvatar&&sourceAvatar.id===activeAvatar?.id&&!activatingAvatar);
+ const refreshApply=()=>{applyState(draft());if(!canStageAvatar()){
+   apply.disabled=true;$('applyHint').textContent=activatingAvatar?'正在切换形象':sourceAvatar?.ready?'先启用此形象，再应用到待播':'此形象仅可预览';
+ }};
+ applyState(null);apply.onclick=()=>{const next=draft();if(next&&canStageAvatar())stageSource(next)};
  if(kind==='guest'){
    tools.classList.add('guest-form');
    const preview=el('div','');preview.className='np-preview';preview.setAttribute('aria-hidden','true');
@@ -805,23 +810,30 @@ function selectSource(kind){
      link.append(start,stop,again,useAvatar,forceAvatar,saveVoice,status);tools.append(link);
      const say=text=>{status.textContent=text};
      async function doSwitch(force){
-       const id=sourceAvatar?.id;if(!id)return say('先选择一个可用形象');
+       const target=sourceAvatar,id=target?.id;if(!target?.ready)return say('请选择可切换的形象');
+       if(activatingAvatar||!KunyuRehearsal.status().writable)return;
        if(force&&!confirm('强制切换会中断当前数字人画面并重建渲染（会议中也会直接打断），确定继续？'))return;
-       useAvatar.disabled=forceAvatar.disabled=true;say(force?'正在强制切换形象…':'正在切换形象…');
+       activatingAvatar=id;refreshAvatarSelection?.();say(force?'正在强制切换形象…':'正在切换形象…');
        try{
          const data=await KunyuRehearsal.post('/api/avatar/activate',{avatar_id:id,force:!!force});
-         activeAvatar={id,name:sourceAvatar?.name||'',thumb:!!sourceAvatar?.thumb,poster:!!sourceAvatar?.poster,stage:!!sourceAvatar?.stage};paint();
-         if(sourceAvatar){sourceAvatar.inUse=true;meta.textContent=[sourceAvatar.version,'当前启用 · 可切换（会重建画面）'].filter(Boolean).join('　·　')}
-         refreshApply();
+         if(data?.avatar_id!==id)throw Error('未收到所选形象的确认');
+         avatarEpoch++;activeAvatar={...target};paint();
          if(data&&data.changed===false){say('已是当前形象，无需切换');note('已是当前形象','stage')}
-         else{say(data?.forced?'已强制切换，画面重建中':'形象已切换，画面重建中');
-           note((data?.forced?'已强制切换形象：':'形象已切换：')+sourceAvatar.name,'stage')}
+         else{
+           const bridge=data?.stage_reconnect,confirmed=bridge?.delivered&&bridge?.acked;
+           say(confirmed?'形象已切换，舞台正在重连':'形象已切换，舞台重连未确认');
+           note('形象已切换：'+target.name+(confirmed?'':' · 舞台重连未确认'),'stage');
+         }
        }catch(err){
-         const busy=err.status===409||String(err.message||'').includes('会议进行中');
+         if(err.name==='AbortError'||err.name==='TypeError'){
+           say('未收到切换结果，请重新进入「信号源」核对当前形象');
+           note('形象切换结果未确认，请勿重复强制切换','error');
+           return;
+         }
+         const busy=String(err.message||'').includes('会议进行中');
          say((busy?'有人正在使用：':'切换被拒绝：')+err.message);
          note((busy?'有人正在使用，切换被拒：':'形象切换被拒绝：')+err.message,'error');
-       }finally{useAvatar.disabled=!!sourceAvatar?.inUse;
-         forceAvatar.disabled=!!sourceAvatar?.inUse||!KunyuRehearsal.status().writable}
+       }finally{activatingAvatar=null;refreshAvatarSelection?.()}
      }
      useAvatar.onclick=()=>doSwitch(false);
      forceAvatar.onclick=()=>doSwitch(true);
@@ -860,7 +872,7 @@ function selectSource(kind){
      const img=el('img','');img.alt='';img.src='/api/avatar/'+encodeURIComponent(a.id)+'/thumbnail';box.append(img);
    }else box.append(el('span','暂无预览图'))};
    (async()=>{try{
-     const res=await fetch('/api/avatar');if(!res.ok)throw Error();
+     const epoch=avatarEpoch,res=await fetch('/api/avatar',{cache:'no-store'});if(!res.ok)throw Error();
      const data=await res.json();if(data.code!==0||!Array.isArray(data.data?.avatars))throw Error();
      if(ticket!==uploadTicket||!tools.isConnected)return;
      const choices=data.data.avatars.filter(a=>a.status==='completed'&&a.avatar_id).map(a=>{
@@ -875,19 +887,25 @@ function selectSource(kind){
      }).sort((a,b)=>Number(b.inUse)-Number(a.inUse)||Number(b.ready)-Number(a.ready));
      if(!choices.length){sourceAvatar=null;title.textContent='暂无已就绪的形象';refreshApply();return}
      const current=choices.find(a=>a.inUse);
-     if(current&&!activeAvatar)activeAvatar={id:current.id,name:current.name,thumb:current.thumb,poster:current.poster,stage:current.stage};
+     if(current&&epoch===avatarEpoch)activeAvatar={id:current.id,name:current.name,thumb:current.thumb,poster:current.poster,stage:current.stage};
      toggle.disabled=false;
-     function choose(a,fromLibrary){
-       sourceAvatar=a;portrait(thumb,a);title.textContent=a.name;
+     refreshAvatarSelection=()=>{
+       if(!tools.isConnected||!sourceAvatar)return;
+       const a=sourceAvatar;
        const isActive=a.id===(activeAvatar?.id||choices.find(x=>x.inUse)?.id);
        meta.textContent=isActive
          ? [a.version,'当前启用 · 可切换（会重建画面）'].filter(Boolean).join('　·　')
-         : [a.version,'待启用 · 当前仍是 '+(activeAvatar?.name||choices.find(x=>x.inUse)?.name||'—')].filter(Boolean).join('　·　');
-       if(activateBtn)activateBtn.disabled=isActive||!KunyuRehearsal.status().writable;
-       if(forceAvatar)forceAvatar.disabled=isActive||!KunyuRehearsal.status().writable;
+         : [a.version,a.ready?'待启用':'仅预览','当前：'+(activeAvatar?.name||choices.find(x=>x.inUse)?.name||'—')].filter(Boolean).join('　·　');
+       const disabled=!!activatingAvatar||isActive||!a.ready||!KunyuRehearsal.status().writable;
+       if(activateBtn)activateBtn.disabled=disabled;
+       if(forceAvatar)forceAvatar.disabled=disabled;
+       refreshApply();
+     };
+     function choose(a,fromLibrary){
+       sourceAvatar=a;portrait(thumb,a);title.textContent=a.name;
+       refreshAvatarSelection();
        for(const item of library.querySelectorAll('button'))item.setAttribute('aria-pressed',String(item.dataset.id===a.id));
        if(fromLibrary){library.hidden=true;toggle.textContent='更换形象';toggle.setAttribute('aria-expanded','false');voice.select.focus()}
-       refreshApply()
      }
      for(const ready of [true,false]){
        const items=choices.filter(a=>a.ready===ready);if(!items.length)continue;
