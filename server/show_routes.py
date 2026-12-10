@@ -134,6 +134,7 @@ class StageBridge:
         # 现役页“连得上但上不了屏”（零尺寸/后台）的起点（monotonic）。只在
         # 现役页身份下有效：attach 换人、页面离开、视口恢复可呈现都清零。
         self._unpresentable_since: Optional[float] = None
+        self._presence_decoded = None
 
     # ─── 在线判定 / 下发 ────────────────────────────────────────────
     def online(self) -> bool:
@@ -438,7 +439,26 @@ class StageBridge:
         ws = self.stage_ws
         if ws is None or ws.closed or not self.stage_unpresentable():
             self._unpresentable_since = None
+            self._presence_decoded = None
             return False
+        # Layout and programme transport are independent. A standby viewer is
+        # not a reason to cut an established receiver while it still has media.
+        sid = self.state.presented_stage_sid()
+        if sid:
+            peer = self.media_viewer
+            if peer is not None and peer.control_ws is ws and peer.recent_video_for(sid):
+                self._unpresentable_since = None
+                return False
+            if peer is None and self.state.stage_session_id() == sid:
+                video_state = self.state.snapshot()["avatar"]
+                count = video_state["video"]["frames"]
+                key = (ws, sid, count)
+                previous = self._presence_decoded
+                self._presence_decoded = key
+                if (video_state["conn"] == "connected" and not video_state["stalled"] and count > 0
+                        and (previous is None or previous[:2] != key[:2] or count > previous[2])):
+                    self._unpresentable_since = None
+                    return False
         if self._unpresentable_since is None:
             self._unpresentable_since = now
             return False
