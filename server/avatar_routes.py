@@ -20,7 +20,7 @@ from urllib.parse import quote
 import aiohttp
 from aiohttp import web
 
-from server import admin_db
+from server import admin_db, programme_routes, programme_state
 from server.avatar_paths import avatar_directory
 from server.avatar_posters import make_stage
 from server.task_manager import task_manager
@@ -601,11 +601,24 @@ async def _reconnect_stage_after_switch(app) -> dict:
     return result if isinstance(result, dict) else {}
 
 
+def _active_voice_mismatch(app, effective_voice):
+    """An earlier settings-only edit may already be saved but not audible yet."""
+    rtc = app.get("rtc_manager")
+    current = getattr(rtc, "_current_program_sid", None)
+    if current is None:
+        return False
+    from server.session_manager import session_manager
+    sid = current()
+    session = session_manager.get_session(sid) if sid else None
+    active_voice = getattr(getattr(session, "opt", None), "REF_FILE", None)
+    return active_voice is not None and active_voice != effective_voice
+
+
 async def activate_avatar(request):
     """POST /api/avatar/activate {avatar_id} —— 无会议时切换模板并重启渲染。"""
     if _SWITCH_LOCK.locked():
         return json_error("另一个模板切换正在进行，请稍候", status=409)
-    async with _SWITCH_LOCK:
+    async with _SWITCH_LOCK, programme_routes.PROGRAMME_WRITE_LOCK:
         try:
             params = await request.json()
         except Exception:
@@ -615,6 +628,17 @@ async def activate_avatar(request):
         avatar_id = str(params.get("avatar_id") or "").strip()
         if not avatar_id:
             return json_error("avatar_id is required", status=400)
+        # Omitted voice retains the original API and settings. An explicit empty
+        # string restores the configured default and is not "leave unchanged".
+        has_voice = "voice" in params
+        if has_voice:
+            if not programme_routes._authorized(request):
+                return json_error("invalid control token", status=401)
+            if not isinstance(params["voice"], str):
+                return json_error("voice must be a string", status=400)
+            voice = params["voice"].strip()
+            if len(voice) > programme_state.MAX_VOICE_LEN:
+                return json_error("voice name too long", status=400)
         # 强制切换：会议中默认拒绝；操作员明确要求时放行，并记录被中断的会议信息。
         force = bool(params.get("force"))
         try:
@@ -648,9 +672,54 @@ async def activate_avatar(request):
         old = str(getattr(app_opt, "avatar_id", "") or "")
         if not old:
             return json_error("当前形象未知，已拒绝切换", status=500)
+        voice_info = {}
+        voice_changed = needs_rebind = False
+        if has_voice:
+            prior_voice = await asyncio.to_thread(programme_state.programme_voice)
+            voice_changed = voice != prior_voice
+            default_voice = str(getattr(app_opt, "REF_FILE", "") or "").strip()
+            effective_voice = voice or default_voice
+            # HOST_TTS_VOICE is an explicit per-utterance override in host.brain.
+            # Do not claim the director's selection will be audible if it cannot be.
+            fixed_voice = os.environ.get("HOST_TTS_VOICE", "").strip()
+            if fixed_voice and effective_voice != fixed_voice:
+                return json_error("服务器已固定主持音色，本次形象和音色均未切换", status=409)
+            if voice_changed and voice:
+                known = await programme_routes._known_voices(request)
+                if known is None:
+                    return json_error("暂时无法核对音色库，本次形象和音色均未切换", status=503)
+                if voice not in known:
+                    return json_error("所选音色不在音色库，本次形象和音色均未切换", status=400)
+            actor = str(params.get("actor") or "").strip()[:programme_state.MAX_ACTOR_LEN]
+            voice_info = {"voice": voice, "voice_changed": voice_changed}
+            needs_rebind = (effective_voice != (prior_voice or default_voice)
+                            or _active_voice_mismatch(request.app, effective_voice))
+        # A director lease is not a media lifecycle. While the stage is kept
+        # connected, a profile edit must not restart it (even across outages).
+        if avatar_id != old or voice_changed or needs_rebind:
+            from server.show_routes import SHOW_STATE
+            show = request.app.get(SHOW_STATE)
+            if show is not None:
+                output = show.snapshot()
+                media = output["avatar"]
+                keeping = (media["desired"] == "connected"
+                           or (output.get("stage", {}).get("online") and media.get("sessionid")
+                               and media.get("conn") in ("connected", "connecting")))
+                if keeping:
+                    return json_error("数字人连接保留中，请先结束会议再切换形象或音色", status=409)
         if avatar_id == old:
+            if voice_changed:
+                try:
+                    await asyncio.to_thread(programme_state.save, voice, actor)
+                except Exception:
+                    logger.exception("[AVATAR-SWITCH] 保存音色失败")
+                    return json_error("节目音色保存失败，形象和音色未切换", status=500)
+            if needs_rebind:
+                # TTS binds REF_FILE when creating the media session; persisting
+                # the choice alone would leave the old voice playing indefinitely.
+                voice_info["stage_reconnect"] = await _reconnect_stage_after_switch(request.app)
             return json_ok(data={"avatar_id": avatar_id, "changed": False,
-                                 "forced": busy, "frames": _avatar_frames(avatar_id)})
+                                 "forced": busy, "frames": _avatar_frames(avatar_id), **voice_info})
         try:
             _ensure_avatar_link(avatar_id)
         except ValueError as exc:
@@ -718,6 +787,10 @@ async def activate_avatar(request):
                 if not health:
                     raise RuntimeError(f"渲染服务未在 50s 内加载 {avatar_id}（期望 {frames} 帧）")
                 load_sec = health.get("load_sec")
+            # Render was positively identified; commit the voice last. The save
+            # itself atomically replaces the file. Failure rolls back the face.
+            if voice_changed:
+                await asyncio.to_thread(programme_state.save, voice, actor)
         except Exception as exc:
             logger.exception("[AVATAR-SWITCH] %s -> %s 失败，回滚", old, avatar_id)
             rolled_back = False
@@ -735,6 +808,7 @@ async def activate_avatar(request):
                 status=500,
             )
 
+        app_opt.avatar_id = avatar_id
         # 切换成功：关掉空闲页面遗留的 WebRTC 会话，避免旧页面占着单会话闸门。
         try:
             rtc = request.app.get("rtc_manager")
@@ -742,7 +816,6 @@ async def activate_avatar(request):
                 await rtc.shutdown()
         except Exception:
             logger.exception("[AVATAR-SWITCH] 关闭旧 WebRTC 会话失败（不影响切换）")
-        app_opt.avatar_id = avatar_id
         # 立刻让舞台页重建媒体会话：隐藏的舞台标签页要等用户切回来才会被
         # 看门狗发现，否则现场/编导台会一直停在旧形象上。
         reconnect = await _reconnect_stage_after_switch(request.app)
@@ -756,6 +829,7 @@ async def activate_avatar(request):
             "frames": frames,
             "load_sec": load_sec,
             "stage_reconnect": reconnect,
+            **voice_info,
             "backup_dir": str(backup_dir),
         })
 

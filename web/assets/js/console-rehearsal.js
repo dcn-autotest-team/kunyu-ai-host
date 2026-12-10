@@ -209,9 +209,9 @@
     }
 
     // 节目级设置（形象/音色）不是 ShowState 命令，走各自接口；错误信息原样带回页面。
-    async function post(path, body) {
+    async function post(path, body, {timeout = 60000} = {}) {
         const payload = await api(path, {
-            method: 'POST', timeout: 60000,
+            method: 'POST', timeout,
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify(body || {}),
         });

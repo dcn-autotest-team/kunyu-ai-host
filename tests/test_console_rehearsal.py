@@ -83,11 +83,12 @@ class StaticContract(unittest.TestCase):
         self.assertIn("avatar.stage?", html)
         self.assertIn("loadActiveAvatar();", html)
         self.assertIn("choices.find(a=>a.inUse)", html)
-        # 选择未启用形象时，面板要明确标出“待启用 / 当前仍是…”。
-        self.assertIn("待启用 · 当前仍是", html)
-        # 会议中切换被拒时，要能明确提示“有人正在使用”并提供强制切换。
-        self.assertIn("强制切换（会中断画面）", html)
-        self.assertIn("force:!!force", html)
+        # 形象与音色先进入本地预览，只在明确 TAKE 时一起应用。
+        self.assertIn("['preview',avatarDraft||pv]", html)
+        self.assertIn("takeAvatarProfile(avatarDraft)", html)
+        # 简化面板不能提供强制切换绕过会议保护。
+        self.assertNotIn("强制切换（会中断画面）", html)
+        self.assertIn("avatar_id:target.id,force:false", html)
 
     def test_speak_fallback_requires_live_meeting_not_asr_running(self):
         html = (WEB / "console-next.html").read_text(encoding="utf-8")
@@ -118,8 +119,9 @@ class StaticContract(unittest.TestCase):
         self.assertIn("pendingAvatarConnect", html)
         # 面板状态按真实链路刷新，不能再只看 desired。
         self.assertIn("try{paintAvatarLink?.()}catch(_){}", html)
-        self.assertIn("else if(!online)status.textContent='舞台页未连接';", html)
-        self.assertIn("else if(conn==='connected')status.textContent='画面已连接';", html)
+        self.assertIn("!s.stage?.online?'舞台页未连接'", html)
+        self.assertIn("conn==='connected'&&s.avatar?.video?.presented===true", html)
+        self.assertIn("status.textContent=ready?'画面已连接'", html)
 
     def test_formal_entry_points_at_new_console_with_legacy_rollback(self):
         entry = (WEB / "console.html").read_text(encoding="utf-8")
@@ -467,7 +469,7 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         self.assertIn("会议议程", await self.page.locator("#list h2").inner_text())
         self.assertEqual(self.errors, [])
 
-    async def test_avatar_connect_disconnect_buttons(self):
+    async def test_avatar_connection_survives_console_lease_release(self):
         # conn=idle：舞台页在线但画面未连接，连接按钮才可用（conn=connected 时按真实链路应禁用）。
         await self.start_stage(conn="idle")
         await self.open_console()
@@ -479,8 +481,11 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.page.locator(".avatar-link").wait_for()
         await self.page.locator(".avatar-link button", has_text="连接画面").click()
         await self.wait_state(lambda s: s["avatar"]["desired"] == "connected", "avatar connected")
-        await self.page.locator(".avatar-link button", has_text="断开画面").click()
-        await self.wait_state(lambda s: s["avatar"]["desired"] == "disconnected", "avatar disconnected")
+        self.assertEqual(await self.page.get_by_role("button", name="断开画面", exact=True).count(), 0)
+        await self.page.locator("#rbRelease").click()
+        await self.wait_state(lambda s: s.get("lease") is None, "lease released")
+        self.assertTrue(any(c["action"] == "avatar_start" for c in self.commands))
+        self.assertFalse(any(c["action"] == "avatar_stop" for c in self.commands))
         self.assertEqual(self.errors, [])
 
     async def test_takeover_then_asks_to_connect_avatar(self):
@@ -511,11 +516,13 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.page.locator("#takeoverPrompt").wait_for(state="visible")
         await self.page.evaluate(
             """() => {
+                history.replaceState(null, '', '/kunyu/console-next.html?rehearsal=1');
                 window.__opened = [];
+                window.__reloadedStage = false;
                 window.open = (url, name) => {
                     window.__opened.push([url || '', name || '']);
-                    return {closed: false, focus(){}, location: {pathname: '/index.html',
-                        replace(){}}};
+                    return {closed: false, focus(){}, location: {pathname: '/kunyu/index.html',
+                        replace(){window.__reloadedStage = true;}}};
                 };
             }"""
         )
@@ -529,6 +536,7 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.page.locator("#avatarOpenStage").click()
         opened = await self.page.evaluate("window.__opened")
         self.assertTrue(any(name == "kunyu-flow-stage" for url, name in opened))
+        self.assertFalse(await self.page.evaluate("window.__reloadedStage"))
         self.assertFalse(any(c["action"] == "avatar_start" for c in self.commands))
 
         # 舞台页上线后，控制台自动补一条 avatar_start（不需要人再点一次）。
