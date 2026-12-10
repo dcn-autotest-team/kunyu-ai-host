@@ -19,6 +19,7 @@ from host.minutes.store import (
     list_meetings, list_minutes_docs, lookup_markdown, meeting_db_path,
 )
 from server.session_manager import session_manager
+from server.stage_audio import ending as stage_audio_ending
 from tts.voice_switch import get_gate as get_voice_switch_gate
 from utils.logger import logger
 
@@ -255,41 +256,42 @@ async def end_with_stage(request):
     if (state.snapshot()["revision"] != revision or runner.started_at != expected
             or (live and expected is None)):
         return show._no_store({"code": "conflict", "message": "节目或会议已变化，请重新确认"}, 409)
-    intent_revision = state.avatar_intent_revision
+    with stage_audio_ending(request.app):
+        intent_revision = state.avatar_intent_revision
 
-    # Keep the picture through the host's closing line and minute finalisation.
-    # The host lifecycle lock also fences start/rebind/normal stop and WAV start.
-    if live:
-        result = await asyncio.to_thread(runner.stop)
-        if runner.brain is not brain or brain.state != "closed":
-            return show._no_store({"code": "conflict", "message": "会议未确认结束，舞台仍保留连接"}, 409)
-        rtc = request.app.get("rtc_manager")
-        if rtc is not None:
-            try:
-                rtc.notice_meeting_change(result.get("sessionid"), live=False)
-            except Exception:
-                logger.warning("[HOST] rtc meeting-state notify failed:", exc_info=True)
+        # Keep the picture through the host's closing line and minute finalisation.
+        # The host lifecycle lock also fences start/rebind/normal stop and WAV start.
+        if live:
+            result = await asyncio.to_thread(runner.stop)
+            if runner.brain is not brain or brain.state != "closed":
+                return show._no_store({"code": "conflict", "message": "会议未确认结束，舞台仍保留连接"}, 409)
+            rtc = request.app.get("rtc_manager")
+            if rtc is not None:
+                try:
+                    rtc.notice_meeting_change(result.get("sessionid"), live=False)
+                except Exception:
+                    logger.warning("[HOST] rtc meeting-state notify failed:", exc_info=True)
 
-    # A material reset may legitimately bump the programme revision during a
-    # closing line. Only a new avatar intent or a new director supersedes this
-    # stop. Do not reuse a client-provided command ID for a privileged effect.
-    if state.avatar_intent_revision != intent_revision or runner.brain is not brain:
-        return show._no_store({"code": "conflict", "message": "数字人或会议已变化，未断开舞台，请重新确认",
-                               "data": {"host_ended": live}}, 409)
-    try:
-        stopped = await state.execute({
-            "action": "avatar_stop", "command_id": uuid.uuid4().hex, "actor": lease["actor"],
-            "lease_id": lease["id"], "expected_revision": state.snapshot()["revision"],
-        }, deliver=stage)
-    except ShowCommandError as exc:
-        message = ("会议已收尾，舞台未断开：" if live else "舞台未断开：") + exc.message
-        return show._no_store({"code": exc.code, "message": message, "data": {"host_ended": live}},
-                              exc.status)
-    if state.avatar_intent_revision != stopped["revision"]:
-        return show._no_store({"code": "conflict", "message": "新的连接操作已取代本次断开，请重新确认",
-                               "data": {"host_ended": live}}, 409)
-    return show._no_store({"code": 0, "data": {"host_ended": live,
-                           "stage": {key: stopped[key] for key in ("revision", "ack", "degraded")}}})
+        # A material reset may legitimately bump the programme revision during a
+        # closing line. Only a new avatar intent or a new director supersedes this
+        # stop. Do not reuse a client-provided command ID for a privileged effect.
+        if state.avatar_intent_revision != intent_revision or runner.brain is not brain:
+            return show._no_store({"code": "conflict", "message": "数字人或会议已变化，未断开舞台，请重新确认",
+                                   "data": {"host_ended": live}}, 409)
+        try:
+            stopped = await state.execute({
+                "action": "avatar_stop", "command_id": uuid.uuid4().hex, "actor": lease["actor"],
+                "lease_id": lease["id"], "expected_revision": state.snapshot()["revision"],
+            }, deliver=stage)
+        except ShowCommandError as exc:
+            message = ("会议已收尾，舞台未断开：" if live else "舞台未断开：") + exc.message
+            return show._no_store({"code": exc.code, "message": message, "data": {"host_ended": live}},
+                                  exc.status)
+        if state.avatar_intent_revision != stopped["revision"]:
+            return show._no_store({"code": "conflict", "message": "新的连接操作已取代本次断开，请重新确认",
+                                   "data": {"host_ended": live}}, 409)
+        return show._no_store({"code": 0, "data": {"host_ended": live,
+                               "stage": {key: stopped[key] for key in ("revision", "ack", "degraded")}}})
 
 
 async def list_devices(request):

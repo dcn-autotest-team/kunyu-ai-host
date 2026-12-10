@@ -250,6 +250,32 @@
         return payload.data;
     }
 
+    // Independent programme audio: no digital-human session and no screen TAKE.
+    async function stageAudio(input, {stop = false} = {}) {
+        if (!status().writable || !state) throw new Error('请先接管播控');
+        const headers = {
+            'X-Show-Actor': actor,
+            'X-Show-Lease': leaseId,
+            'X-Show-Revision': String(state.revision),
+            'X-Show-Command-Id': newCommandId(),
+        };
+        let body;
+        if (input instanceof File) {
+            body = new FormData();
+            body.append('file', input, input.name);
+        } else {
+            headers['Content-Type'] = 'application/json';
+            body = JSON.stringify(stop ? {} : {text: input});
+        }
+        const path = './api/show/stage-audio' + (stop ? '/stop' : '');
+        try {
+            const reply = await api(path, {method: 'POST', headers, body, timeout: stop ? 7000 : 45000});
+            return reply.data;
+        } finally {
+            refresh().catch(() => {});
+        }
+    }
+
     function start(handlers = {}) {
         listeners.state = handlers.onState || null;
         listeners.status = handlers.onStatus || null;
@@ -316,7 +342,7 @@
         requested,
         blocked: requested && !allowed,
         enabled: requested && allowed,
-        start, stop, refresh, acquire, takeover, release, command, post, materials, uploadAudio, status,
+        start, stop, refresh, acquire, takeover, release, command, post, materials, uploadAudio, stageAudio, status,
         get state() {
             return state;
         },

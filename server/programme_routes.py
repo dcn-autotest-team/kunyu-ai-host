@@ -143,7 +143,7 @@ def _tts_base(request: web.Request) -> str:
     return str(getattr(opt, "TTS_SERVER", "") or os.getenv("TTS_SERVER", "")).rstrip("/")
 
 
-async def _synth_wav(request: web.Request, text: str, timeout: float) -> tuple[bytes, str, str]:
+async def _synth_wav(request: web.Request, text: str, timeout: float, *, max_bytes: int = 0) -> tuple[bytes, str, str]:
     """按节目音色合成 WAV，音色只能来自 /api/programme + 服务端默认值。"""
     data = await asyncio.to_thread(programme_state.load)
     opt = request.app.get("opt")
@@ -160,7 +160,8 @@ async def _synth_wav(request: web.Request, text: str, timeout: float) -> tuple[b
         async with aiohttp.ClientSession(timeout=client_timeout) as session:
             async with session.post(f"{base}/v1/audio/speech", json=payload) as resp:
                 if resp.status != 200:
-                    detail = (await resp.text())[:200]
+                    detail = ((await resp.content.read(400)).decode("utf-8", "replace")[:200]
+                              if max_bytes else (await resp.text())[:200])
                     logger.warning("[PROGRAMME] tts failed: HTTP %s %s",
                                    resp.status, detail)
                     raise SynthError(
@@ -168,7 +169,15 @@ async def _synth_wav(request: web.Request, text: str, timeout: float) -> tuple[b
                         "tts_error",
                         f"节目音色 {voice or '默认'} 合成失败（HTTP {resp.status}）",
                     )
-                audio = await resp.read()
+                if max_bytes:
+                    buf = bytearray()
+                    async for chunk in resp.content.iter_chunked(65536):
+                        if len(buf) + len(chunk) > max_bytes:
+                            raise SynthError(413, "invalid", "合成音频过长，请缩短提醒。")
+                        buf.extend(chunk)
+                    audio = bytes(buf)
+                else:
+                    audio = await resp.read()
                 ctype = (resp.headers.get("Content-Type") or "audio/wav")
     except SynthError:
         raise

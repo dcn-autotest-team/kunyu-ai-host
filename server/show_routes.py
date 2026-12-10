@@ -36,6 +36,7 @@ from typing import Any, Dict, Optional
 from aiohttp import web
 
 from server.session_manager import session_manager
+from server.stage_audio import StageAudio, setup as setup_stage_audio
 from server.show_materials import MaterialReader
 from server.show_state import (
     MAX_FRAME_BYTES,
@@ -101,6 +102,7 @@ class StageBridge:
         self.state = state
         self.stage_ws: Optional[web.WebSocketResponse] = None
         self.media_key = ""
+        self.stage_audio = StageAudio(self)
         self.media_viewer = None
         # 舞台页身份（浏览器标签页 sessionStorage 里的 owner_id）：同一个
         # 标签页刷新可接管自己，其他标签页在现役页面关闭前只能待命，避免
@@ -190,6 +192,7 @@ class StageBridge:
                 self._log_reject("stage rejected anonymous page=%s (incumbent owner=%s)",
                                  page, old_owner)
                 return False
+            self.stage_audio.rotate()
             self._fail_pending("舞台页被新页面接管")
             try:
                 await old.close(code=4009, message=b"stage taken over")
@@ -199,12 +202,14 @@ class StageBridge:
             await self.media_viewer.close()
         self.media_key = secrets.token_urlsafe(32)
         self.stage_ws = ws
+        self.stage_audio.rotate(online=True)
         self.stage_owner = owner
         self.state.set_stage_online(True, page=page)
         return True
 
     async def detach(self, ws: web.WebSocketResponse) -> None:
         if self.stage_ws is ws:
+            self.stage_audio.rotate()
             self.media_key = ""
             if self.media_viewer is not None:
                 await self.media_viewer.close()
@@ -516,6 +521,7 @@ async def _meeting_watch_loop(app: web.Application) -> None:
         if not ended:
             continue
         try:
+            bridge.stage_audio.revoke()
             await _clear_meeting_show(state, bridge)
         except Exception:  # noqa: BLE001
             logger.exception("[SHOW] clearing stage after meeting failed")
@@ -767,7 +773,7 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
                             "message": "另一个舞台页正在控制；本页进入待命"})
         await ws.close(code=4008, message=b"stage busy")
         return ws
-    hello = {"state": state.snapshot()}
+    hello = {"state": state.snapshot(), "stage_audio_key": bridge.stage_audio.key}
     if owner and request.app.get("rtc_manager") is not None:
         from server.stage_media import enabled
         if enabled():
@@ -799,7 +805,7 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
                 state.set_frame(data if isinstance(data, dict) else {})
             elif kind == "audio":
                 await bridge.broadcast_audio(data)
-            elif kind == "ack":
+            elif kind == "ack" and ws is bridge.stage_ws:
                 bridge.resolve_ack(payload)
             elif kind == "error":
                 logger.warning("[SHOW] stage reported: %s",
@@ -896,6 +902,7 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
     app.on_cleanup.append(_stop_meeting_watch)
     from server.deck_routes import setup_deck_routes
     setup_deck_routes(app, _authorized)
+    setup_stage_audio(app, app[SHOW_STAGE], _authorized)
     app.router.add_get("/api/show/state", show_state_get)
     app.router.add_get("/api/show/preflight", show_preflight_get)
     app.router.add_get("/api/show/audit", show_audit_get)
