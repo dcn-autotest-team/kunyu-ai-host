@@ -679,20 +679,22 @@ function selectSource(kind){
        const raw=a.name||a.avatar_id, tpl=/[（(](T\d+)\s*模板[）)]$/i.exec(raw);
        const legacy=/^wave_stage_man(?:_v(\d+))?$/.exec(a.avatar_id);
        return {id:a.avatar_id,name:legacy?'品牌舞台男主持':tpl?raw.slice(0,tpl.index).trim():raw,
-         version:legacy?(legacy[1]?'历史版 V'+legacy[1]:'原版'):tpl?.[1]||'',thumb:!!a.thumbnail,ready:a.renderable===true}
+         version:legacy?(legacy[1]?'历史版 V'+legacy[1]:'原版'):tpl?.[1]||'',thumb:!!a.thumbnail,
+         // renderable 只表示“已被渲染服务加载”，模板库形象都能热切换；自定义形象不能。
+         ready:/^(tpl_[A-Za-z0-9_]+|wave_stage_man)$/.test(a.avatar_id)}
      }).sort((a,b)=>Number(b.ready)-Number(a.ready));
      if(!choices.length){sourceAvatar=null;title.textContent='暂无已就绪的形象';refreshApply();return}
      toggle.disabled=false;
      function choose(a,fromLibrary){
        sourceAvatar=a;portrait(thumb,a);title.textContent=a.name;
-       meta.textContent=[a.version,a.ready?'可用于渲染':'仅彩排预览'].filter(Boolean).join('　·　');
+       meta.textContent=[a.version,a.ready?'可切换（会重建画面）':'仅预览'].filter(Boolean).join('　·　');
        for(const item of library.querySelectorAll('button'))item.setAttribute('aria-pressed',String(item.dataset.id===a.id));
        if(fromLibrary){library.hidden=true;toggle.textContent='更换形象';toggle.setAttribute('aria-expanded','false');voice.select.focus()}
        refreshApply()
      }
      for(const ready of [true,false]){
        const items=choices.filter(a=>a.ready===ready);if(!items.length)continue;
-       library.append(el('h4',(ready?'可用于渲染':'仅彩排预览')+' · '+items.length));
+       library.append(el('h4',(ready?'可切换（会重建画面）':'仅预览')+' · '+items.length));
        const grid=el('div','');grid.className='host-grid';library.append(grid);
        for(const a of items){
          const card=button('',()=>choose(a,true)),picture=el('div','');
