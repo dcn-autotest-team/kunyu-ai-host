@@ -1153,7 +1153,7 @@
      * 把 parseBlocks() 的结果填进一个侧栏容器。
      * 容器需包含 [data-ss-kind] / [data-ss-body] / [data-ss-cites]。
      */
-    function renderInto(root, blocks, kind, citations) {
+    function renderInto(root, blocks, kind, citations, options) {
         if (!root) return false;
         var kindEl = root.querySelector('[data-ss-kind]');
         var body = root.querySelector('[data-ss-body]');
@@ -1163,8 +1163,11 @@
         body.replaceChildren();
         renderBlocksInto(body, blocks);
         body.scrollTop = 0;  // 新内容从顶部读起；同内容重复事件已在页面层去重
-        animateContentIn(body);
-        flashUpdate(root);
+        // silent：同一份资料只翻页时不再闪红/重播逐块进场，翻页应该像翻页。
+        if (!options || !options.silent) {
+            animateContentIn(body);
+            flashUpdate(root);
+        }
         var hint = root.querySelector('[data-ss-scroll-hint]');
         if (hint) {
             var updateHint = function () {

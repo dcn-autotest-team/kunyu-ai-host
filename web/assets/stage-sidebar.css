@@ -44,6 +44,7 @@ html[data-theme="dark"],
     --ss-head-sheen: linear-gradient(180deg, rgba(255, 255, 255, .03),
                                      rgba(255, 255, 255, 0) 100%);
     --ss-hair: rgba(255, 255, 255, .26);
+    --ss-focus-ring: #FF8A99;
     --ss-rule: rgba(255, 255, 255, .16);
     /* 实体：与页面卡片同源；只叠一层很淡的上沿高光。 */
     --ss-s-surface: linear-gradient(180deg, rgba(255, 255, 255, .035) 0%,
@@ -60,6 +61,8 @@ html[data-theme="dark"],
     --ss-fg-strong: #FFFFFF;
     --ss-fg-2: #C7CAD1;
     --ss-fg-3: rgba(255, 255, 255, .60);
+    --ss-o-fg-3: rgba(255, 255, 255, .72);
+    --ss-s-fg-3: rgba(255, 255, 255, .60);
     --ss-fg-4: rgba(255, 255, 255, .42);
     --ss-border-soft: rgba(255, 255, 255, .09);
     --ss-sunken-2: rgba(255, 255, 255, .09);
@@ -72,7 +75,7 @@ html[data-theme="dark"],
     --ss-scrollbar-track: rgba(255, 255, 255, .04);
     /* 浮层材质：模糊半径足够大（30px）才像玻璃，不会把画面糊成色块；
        brightness(.9) 把透上来的画面压暗一档，白字对比更稳。 */
-    --ss-blur-val: blur(16px) saturate(1.45) brightness(.94);
+    --ss-blur-val: blur(16px) saturate(1.15) brightness(.94);
     --ss-cites-fg: rgba(255, 255, 255, .82);
     --ss-cites-bg: linear-gradient(180deg, rgba(8, 9, 12, .04), rgba(8, 9, 12, .24));
     --ss-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='.30'/%3E%3C/svg%3E");
@@ -98,6 +101,7 @@ html[data-theme="light"] {
     --ss-head-sheen: linear-gradient(180deg, rgba(255, 255, 255, .20),
                                      rgba(255, 255, 255, 0) 100%);
     --ss-hair: rgba(255, 255, 255, .95);
+    --ss-focus-ring: #B00016;
     --ss-rule: rgba(24, 24, 27, .13);
     /* 实体：与页面卡片同源。 */
     --ss-s-surface: linear-gradient(180deg, rgba(24, 24, 27, .025) 0%,
@@ -113,6 +117,8 @@ html[data-theme="light"] {
     --ss-fg-strong: #08090C;
     --ss-fg-2: #41434B;
     --ss-fg-3: #6E7078;
+    --ss-o-fg-3: #565860;
+    --ss-s-fg-3: #6E7078;
     --ss-fg-4: #9A9CA3;
     --ss-border-soft: rgba(24, 24, 27, .08);
     --ss-sunken-2: #F1F1F4;
@@ -124,7 +130,7 @@ html[data-theme="light"] {
     --ss-scrollbar: #C4C4CC;
     --ss-scrollbar-track: #F1F1F3;
     /* 浅色玻璃略提亮背景（brightness 1.04），暗字压在亮磨砂上更清楚。 */
-    --ss-blur-val: blur(16px) saturate(1.3) brightness(1.03);
+    --ss-blur-val: blur(16px) saturate(1.15) brightness(1.03);
     --ss-cites-fg: #3F3F46;
     --ss-cites-bg: linear-gradient(180deg, rgba(255, 255, 255, .12), rgba(255, 255, 255, .44));
     --ss-noise-opacity: .30;
@@ -143,6 +149,7 @@ html[data-theme="light"] {
     --ss-shadow: var(--ss-o-shadow);
     --ss-ts: var(--ss-o-ts);
     --ss-blur: var(--ss-blur-val);
+    --ss-fg-3: var(--ss-o-fg-3);
 }
 
 /* 不遮挡画面：两栏（is-docked）/整屏（is-full）直接用页面面色，
@@ -160,20 +167,25 @@ html[data-theme="light"] {
     --ss-shadow: var(--ss-s-shadow);
     --ss-ts: var(--ss-s-ts);
     --ss-blur: none;
+    --ss-fg-3: var(--ss-s-fg-3);
 }
 
-/* 待机海报态（「开始连接」还可见 = 没有数字人画面可让位）：画面上是整幅品牌海报，
-   资料层这时其实是“盖在画面上”，按浮层呈现（半透明 + 阴影），不伪装成页面卡片。 */
-#videoFrame:has(.video-empty:not(.hide)) .stage-sidebar.is-docked {
-    --ss-surface: var(--ss-o-surface);
-    --ss-panel: var(--ss-o-panel);
-    --ss-border: var(--ss-o-border);
-    --ss-th-bg: var(--ss-o-th);
-    --ss-zebra: var(--ss-o-zebra);
-    --ss-sunken: var(--ss-o-sunken);
-    --ss-shadow: var(--ss-o-shadow);
-    --ss-ts: var(--ss-o-ts);
-    --ss-blur: var(--ss-blur-val);
+/* 待机海报态（#videoEmpty 没有 .hide = 没有数字人画面可让位）：画面上是整幅品牌海报，
+   资料层这时其实是“盖在画面上”，按浮层玻璃呈现（半透明 + 模糊），不伪装成页面卡片。
+   不能用 #btnStart 判断：连上渲染后按钮先隐藏、海报要等首帧才退场。 */
+@media (min-width: 901px) {
+    #videoFrame:has(.video-empty:not(.hide)) .stage-sidebar.is-docked {
+        --ss-surface: var(--ss-o-surface);
+        --ss-panel: var(--ss-o-panel);
+        --ss-border: var(--ss-o-border);
+        --ss-th-bg: var(--ss-o-th);
+        --ss-zebra: var(--ss-o-zebra);
+        --ss-sunken: var(--ss-o-sunken);
+        --ss-shadow: var(--ss-o-shadow);
+        --ss-ts: var(--ss-o-ts);
+        --ss-blur: var(--ss-blur-val);
+        --ss-fg-3: var(--ss-o-fg-3);
+    }
 }
 
 /* 不支持 backdrop-filter 的浏览器：没有模糊托底，浮层要更厚才读得清。 */
@@ -293,7 +305,7 @@ html[data-theme="light"] {
     position: relative; flex: none;
     display: grid; grid-template-columns: minmax(0, 1fr) auto;
     align-items: center; column-gap: 16px;
-    padding: 18px 16px 16px 26px;
+    padding: 18px 26px 16px 26px;
     border-bottom: 1px solid var(--ss-rule);
     background: var(--ss-head-sheen);
 }
@@ -323,7 +335,7 @@ html[data-theme="light"] {
     flex: none; display: inline-flex; align-items: center; gap: 12px;
     padding: 0; border: 0; background: none;
     color: var(--ss-fg-3);
-    font-size: 11.5px; font-weight: 500; line-height: 1;
+    font-size: 11.5px; font-weight: 500; line-height: 1.2;
     letter-spacing: .04em; white-space: nowrap;
 }
 .ss-kind::before {
@@ -334,7 +346,7 @@ html[data-theme="light"] {
 .ss-auto {
     display: inline-flex; align-items: center; gap: 7px;
     margin-left: auto;
-    font-size: 11.5px; line-height: 1; letter-spacing: .02em;
+    font-size: 11.5px; line-height: 1.2; letter-spacing: .02em;
     color: var(--ss-fg-3); white-space: nowrap;
 }
 .ss-auto i {
@@ -343,6 +355,7 @@ html[data-theme="light"] {
     box-shadow: 0 0 0 3px rgba(215, 0, 27, .10), 0 0 9px rgba(215, 0, 27, .45);
 }
 .ss-close {
+    position: relative;
     width: 30px; height: 30px; flex: none;
     display: inline-flex; align-items: center; justify-content: center;
     border: 1px solid transparent; border-radius: 50%;
@@ -356,9 +369,11 @@ html[data-theme="light"] {
     color: var(--ss-accent-ink);
 }
 .ss-close:active { background: var(--ss-sunken-2); }
+/* 视觉 30px，命中区 44px（WCAG 推荐），不改变头高。 */
+.ss-close::after { content: ''; position: absolute; inset: -7px; }
 .ss-close:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 2px var(--ss-accent-soft), 0 0 0 3px var(--ss-accent-line);
+    outline: 2px solid var(--ss-focus-ring);
+    outline-offset: 2px;
 }
 
 /* ── 内容区 ─────────────────────────────────────────────── */
@@ -372,7 +387,7 @@ html[data-theme="light"] {
     scrollbar-color: var(--ss-scrollbar) transparent;
 }
 .ss-body:focus-visible {
-    outline: 2px solid var(--ss-accent-line); outline-offset: -2px;
+    outline: 2px solid var(--ss-focus-ring); outline-offset: -2px;
 }
 .ss-body::-webkit-scrollbar { width: 8px; }
 .ss-body::-webkit-scrollbar-track { background: transparent; }
@@ -389,11 +404,12 @@ html[data-theme="light"] {
 }
 .ss-scroll-hint[hidden] { display: none !important; }
 .ss-scroll-hint:hover { color: var(--ss-fg-strong); background: var(--ss-sunken); }
-.ss-scroll-hint:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ss-accent-line); }
+.ss-scroll-hint:focus-visible { outline: 2px solid var(--ss-focus-ring); outline-offset: -2px; }
 .ss-scroll-hint span { font-size: 13px; line-height: 1; color: var(--ss-accent-ink); }
 
 .ss-cites {
     flex: none; display: flex; flex-wrap: wrap; gap: 4px 16px;
+    overflow-x: auto;
     padding: 13px 26px 15px;
     border-top: 1px solid var(--ss-rule);
     background: var(--ss-cites-bg);
@@ -401,7 +417,7 @@ html[data-theme="light"] {
     color: var(--ss-cites-fg);
 }
 .ss-cites[hidden] { display: none !important; }
-.ss-cites span { white-space: nowrap; }
+.ss-cites span { white-space: normal; overflow-wrap: anywhere; }
 
 /* ── 表格：去掉斑马纹与外框，只留上下两条发丝线和行间细线 ───── */
 .ss-table-wrap {
@@ -418,20 +434,21 @@ html[data-theme="light"] {
     background: var(--ss-scrollbar); border-radius: 999px;
 }
 .ss-table {
-    width: max-content; min-width: 100%;
+    width: 100%; min-width: 100%;
     border-collapse: collapse;
     font-size: 13.5px; line-height: 1.6; font-variant-numeric: tabular-nums;
 }
 .ss-table th, .ss-table td {
     padding: 12px 12px; text-align: left; vertical-align: top;
     border-bottom: 1px solid var(--ss-border-soft);
-    white-space: nowrap;
+    /* 长中文/长 URL 在列内换行，投影上不再把最后一列裁掉；数字列仍 nowrap。 */
+    white-space: normal; overflow-wrap: anywhere;
 }
 .ss-table tbody td { transition: background .16s ease; }
 .ss-table thead th {
     position: sticky; top: 0; z-index: 1;
     padding: 12px 12px 10px;
-    font-size: 11px; font-weight: 600; letter-spacing: .1em;
+    font-size: 11px; font-weight: 600; letter-spacing: .06em;
     color: var(--ss-fg-3);
     background: var(--ss-th-bg);
     border-bottom: 1px solid var(--ss-rule);
@@ -492,6 +509,7 @@ html[data-theme="light"] {
     background: var(--ss-sunken); color: var(--ss-fg);
     font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
     font-size: 12px; line-height: 1.6; overflow-x: auto; white-space: pre;
+    scrollbar-gutter: stable;
 }
 .ss-code {
     padding: 1px 5px; border-radius: 5px;
@@ -634,6 +652,14 @@ body.sidebar-sheet-open .stage-card {
         --ss-zebra: var(--ss-s-zebra);
         --ss-sunken: var(--ss-s-sunken);
         --ss-shadow: none;
+        --ss-blur: none;
+        --ss-ts: none;
+        --ss-surface: none;
+        --ss-head-sheen: none;
+        --ss-cites-bg: none;
+        --ss-noise-opacity: 0;
+        --ss-hair: transparent;
+        --ss-fg-3: var(--ss-s-fg-3);
         background: var(--ss-page-bg);
         padding-top: env(safe-area-inset-top);
         padding-bottom: env(safe-area-inset-bottom);
@@ -641,11 +667,14 @@ body.sidebar-sheet-open .stage-card {
     #stage:fullscreen.has-sidebar .stage-caption-dock {
         left: 50%; width: min(92%, 1100px); transform: translateX(-50%);
     }
+    .stage-sidebar::before, .bigscreen-sidebar::before,
+    .host-sidebar::before, .stage-sidebar::after,
+    .bigscreen-sidebar::after, .host-sidebar::after { content: none; }
 }
 
 /* 窄屏把 sheet 的头部/正文再收紧一点，保证一屏能读更多。 */
 @media (max-width: 1180px) {
-    .ss-head { padding: 16px 16px 15px 22px; }
+    .ss-head { padding: 16px 22px 15px 22px; }
     .ss-close { width: 30px; height: 30px; }
     .ss-body { padding: 18px 22px 22px; }
     .ss-title { font-size: 16px; }
@@ -703,7 +732,7 @@ body.sidebar-sheet-open .stage-card {
 @media (min-width: 901px) {
     .stage-sidebar.is-docked .ss-head,
     .bigscreen-sidebar.is-docked .ss-head {
-        padding: 20px 18px 18px 28px;
+        padding: 20px 28px 18px 28px;
     }
     .stage-sidebar.is-docked .ss-title,
     .bigscreen-sidebar.is-docked .ss-title { font-size: clamp(19px, 1.25vw, 24px); }
