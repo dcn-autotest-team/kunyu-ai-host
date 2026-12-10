@@ -83,6 +83,8 @@ class StaticContract(unittest.TestCase):
         self.assertIn("avatar.stage?", html)
         self.assertIn("loadActiveAvatar();", html)
         self.assertIn("choices.find(a=>a.inUse)", html)
+        # 选择未启用形象时，面板要明确标出“待启用 / 当前仍是…”。
+        self.assertIn("待启用 · 当前仍是", html)
 
     def test_formal_entry_points_at_new_console_with_legacy_rollback(self):
         entry = (WEB / "console.html").read_text(encoding="utf-8")

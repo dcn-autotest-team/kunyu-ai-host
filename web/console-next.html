@@ -1,5 +1,13 @@
 <!doctype html>
 <html lang="zh-CN" data-theme="dark"><head><meta charset="utf-8">
+<script>
+/* 交接单入口不在编导台里嵌一个小编辑器：直接进完整议程工作区，改完再带回编导台。 */
+(function(){
+  if(new URLSearchParams(location.search).get('agenda')!=='handoff')return;
+  var plan='';try{plan=sessionStorage.getItem('kunyu.console.agenda')||''}catch(e){}
+  location.replace('./meeting-agenda.html'+(plan?'#plan='+encodeURIComponent(plan):''));
+}());
+</script>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="/assets/favicon-16.png" sizes="16x16" type="image/png">
@@ -264,7 +272,7 @@ a:hover { color: var(--kt-red-ink); }
  <div class="agenda-entry-body">
   <p>编排议程和串词，再从开场试听。这里不会控制正式舞台。</p>
   <p><a class="btn quiet" href="./meeting-agenda.html">打开完整工作区</a></p>
-  <iframe title="会议议程与串讲" src="./meeting-agenda.html?embedded=1&v=20261210c" loading="lazy" sandbox="allow-scripts allow-downloads"></iframe>
+  <iframe title="会议议程与串讲" src="./meeting-agenda.html?embedded=1&v=20261210e" loading="lazy" sandbox="allow-scripts allow-downloads"></iframe>
  </div>
 </details><div class="layout" id="studioLayout"><div><div class="screens"><section class="panel"><div class="bar live"><strong>● 播出</strong><div class="output-strip" role="group" aria-label="声音与输出"><button type="button" data-output="舞台声音" aria-label="舞台声音" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z M15 9q3 3 0 6 M18 6q6 6 0 12"/><path class="off-mark" d="m3 3 18 18"/></svg></button><button type="button" data-output="字幕" aria-label="字幕" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M6 11h4m-4 3h3m3-3h5m-5 3h6"/><path class="off-mark" d="m3 3 18 18"/></svg></button><button type="button" data-output="舞台大屏" aria-label="舞台大屏" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 4.5h19v13h-19z M12 18v3m-5 0h10"/><path class="off-mark" d="m3 3 18 18"/></svg></button><button type="button" data-output="录制" aria-label="录制" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/><path class="off-mark" d="m3 3 18 18"/></svg></button></div></div><div id="program" class="pic avatar"><span>年度工作会议</span><b>主持人开场</b></div><div class="monitor-actions"><span class="safety-actions" role="group" aria-label="安全控制"><button id="black" title="只关画面，声音不变">只关画面</button><button id="panic" class="danger" title="切换到安全画面，同时静音">安全静音</button></span><div class="deck-pages" id="pgPages" hidden><button id="pgPrev" aria-label="播出上一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><span id="pgNum"></span><button id="pgNext" aria-label="播出下一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div></div></section><section class="panel"><div class="bar pv">◇ 待播 <small>PREVIEW</small></div><div id="preview" class="pic"><span>年度工作会议</span><b>嘉宾对谈</b></div><div class="monitor-actions"><small>仅编导可见</small><span class="cut-actions" role="group" aria-label="切播"><button id="back" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5-6 6 6 6 M4 11h10q6 0 6 7"/></svg> 回切</button><button id="take" class="primary" title="把待播画面换到观众画面">确认上屏</button></span></div></section></div>
 <section class="panel"><div class="pane" id="list"></div></section></div>
@@ -274,7 +282,7 @@ a:hover { color: var(--kt-red-ink); }
 <div id="message" role="status" aria-atomic="true"></div></main>
 <dialog id="planDesk" aria-label="编辑与彩排"><div class="line"><strong>编辑与彩排</strong><button id="leaveDesk">取消返回</button></div><iframe title="彩排节目单编辑器" id="deskFrame"></iframe></dialog>
 
-<script src="/assets/js/meeting-agenda-entry.js?v=20261210b"></script><script src="/assets/js/presentation-desk.js"></script><script src="/assets/js/kickoff-core.js"></script><script src="/assets/js/console-rehearsal.js?v=20261210c"></script><script>
+<script src="/assets/js/meeting-agenda-entry.js?v=20261210d"></script><script src="/assets/js/presentation-desk.js"></script><script src="/assets/js/kickoff-core.js"></script><script src="/assets/js/console-rehearsal.js?v=20261210c"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程',sources:'信号源',materials:'讲者 PPT'};
 const rows={agenda:[['主持人开场','03 分钟','avatar'],['嘉宾对谈','15 分钟','card'],['现场问答','10 分钟','card']],sources:[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']]};
 const extracts={'年度工作摘要':'本次会议将回顾年度重点项目，并公布下一阶段的安排。','嘉宾介绍':'欢迎本场分享嘉宾，就项目实践与现场观众交流。'};
@@ -566,6 +574,7 @@ function selectSource(kind){
  document.querySelectorAll('[data-source]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.source===kind)));
  const tools=el('div','');tools.className='source-tools';panel.append(tools);
  const apply=$('apply');apply.hidden=false;
+ let activateBtn=null;
  const draft=()=>kind==='guest'?(guestName.trim()?{kind,text:guestName.trim(),role:guestRole.trim(),photo:guestPhoto}:null):
    kind==='avatar'?(sourceAvatar?{kind,text:name,avatar:sourceAvatar,voice:sourceVoice}:null):{kind,text:coverLabel,url:coverChoice};
  const refreshApply=()=>applyState(draft());
@@ -658,7 +667,7 @@ function selectSource(kind){
      const link=el('div','');link.className='avatar-link';
      const status=el('small','');const start=button('连接画面'),stop=button('断开画面'),again=button('重连');
      // 形象/音色是节目级设置：切换形象会重建渲染会话，必须显式点，不能跟着选片自动跑。
-     const useAvatar=button('启用此形象'),saveVoice=button('保存音色');
+     const useAvatar=button('启用此形象'),saveVoice=button('保存音色');activateBtn=useAvatar;
      link.append(start,stop,again,useAvatar,saveVoice,status);tools.append(link);
      const say=text=>{status.textContent=text};
      useAvatar.onclick=async()=>{
@@ -667,11 +676,13 @@ function selectSource(kind){
        try{
          const data=await KunyuRehearsal.post('/api/avatar/activate',{avatar_id:id});
          activeAvatar={id,name:sourceAvatar?.name||'',thumb:!!sourceAvatar?.thumb,poster:!!sourceAvatar?.poster,stage:!!sourceAvatar?.stage};paint();
+         if(sourceAvatar){sourceAvatar.inUse=true;meta.textContent=[sourceAvatar.version,'当前启用 · 可切换（会重建画面）'].filter(Boolean).join('　·　')}
+         refreshApply();
          if(data&&data.changed===false){say('已是当前形象，无需切换');note('已是当前形象','stage')}
          else{say('形象已切换，画面重建中');note('形象已切换：'+sourceAvatar.name,'stage')}
        }
        catch(err){say('切换被拒绝：'+err.message);note('形象切换被拒绝：'+err.message,'error')}
-       finally{useAvatar.disabled=false}
+       finally{useAvatar.disabled=!!sourceAvatar?.inUse}
      };
      saveVoice.onclick=async()=>{
        saveVoice.disabled=true;say('正在保存音色…');
@@ -722,10 +733,16 @@ function selectSource(kind){
          inUse:!!a.in_use}
      }).sort((a,b)=>Number(b.inUse)-Number(a.inUse)||Number(b.ready)-Number(a.ready));
      if(!choices.length){sourceAvatar=null;title.textContent='暂无已就绪的形象';refreshApply();return}
+     const current=choices.find(a=>a.inUse);
+     if(current&&!activeAvatar)activeAvatar={id:current.id,name:current.name,thumb:current.thumb,poster:current.poster,stage:current.stage};
      toggle.disabled=false;
      function choose(a,fromLibrary){
        sourceAvatar=a;portrait(thumb,a);title.textContent=a.name;
-       meta.textContent=[a.version,a.ready?'可切换（会重建画面）':'仅预览'].filter(Boolean).join('　·　');
+       const isActive=a.id===(activeAvatar?.id||choices.find(x=>x.inUse)?.id);
+       meta.textContent=isActive
+         ? [a.version,'当前启用 · 可切换（会重建画面）'].filter(Boolean).join('　·　')
+         : [a.version,'待启用 · 当前仍是 '+(activeAvatar?.name||choices.find(x=>x.inUse)?.name||'—')].filter(Boolean).join('　·　');
+       if(activateBtn)activateBtn.disabled=isActive||!KunyuRehearsal.status().writable;
        for(const item of library.querySelectorAll('button'))item.setAttribute('aria-pressed',String(item.dataset.id===a.id));
        if(fromLibrary){library.hidden=true;toggle.textContent='更换形象';toggle.setAttribute('aria-expanded','false');voice.select.focus()}
        refreshApply()
@@ -1157,7 +1174,8 @@ function handoff(){
  try{
    persist();
    sessionStorage.setItem('kunyu.console.agenda',core.exportPlan(cues));
-   location.assign(tab==='materials'?'./console.html?agenda=handoff&desk=presentations':'./console.html?agenda=handoff#meetingAgenda');
+   // 交给正式编导台：重载本页并强制载入交接运行单；不再回到议程编辑器，避免来回跳。
+   location.assign('./console.html?agenda=loaded#meetingAgenda');
  }catch(err){note('未交接：'+err.message,'error')}
 }
 function persist(){
@@ -1192,13 +1210,20 @@ window.addEventListener('message',e=>{
  if(e.data?.type==='agenda:done')try{receivePlan(e.data.plan,{replaced:e.data.replacedPlan,selected:e.data.selected});dialog.close()}catch(err){note(err.message,'error')}
 });
 side='init';edit(task,'card','cue:'+cues[1].id,cues[1].content);list();paint();loadActiveAvatar();
-try{const incoming=new URLSearchParams(location.search).get('from')==='kickoff'&&sessionStorage.getItem('kunyu.demo.incoming');
+try{const params=new URLSearchParams(location.search);
+ const incoming=params.get('from')==='kickoff'&&sessionStorage.getItem('kunyu.demo.incoming');
+ // agenda=loaded：从议程工作区带回来的交接运行单，优先于旧草稿载入。
+ const handed=params.get('agenda')==='loaded'?sessionStorage.getItem('kunyu.console.agenda'):null;
  const workspace=JSON.parse(sessionStorage.getItem('kunyu.demo.workspace')||'null');
  if(incoming)receivePlan(incoming);
+ else if(handed)receivePlan(handed,{replaced:true});
  else if(workspace){for(const entry of workspace.drafts)drafts.set(...entry);receivePlan(workspace.plan,{restore:true,selected:workspace.selected.slice(4)})}
  else{const legacy=sessionStorage.getItem('kunyu.demo.plan');if(legacy)receivePlan(legacy)}
- // 从开场页交接过来：kickoff 把运行单写进 kunyu.console.agenda。
- if(!incoming&&!workspace){const handed=sessionStorage.getItem('kunyu.console.agenda');if(handed)receivePlan(handed,{replaced:true})}
+ // 交接运行单只消费一次，并从地址栏去掉参数：刷新后以本页草稿为准，不会重复覆盖。
+ if(handed){sessionStorage.removeItem('kunyu.console.agenda');params.delete('agenda');params.delete('desk');
+   try{history.replaceState(null,'',location.pathname+(params.toString()?'?'+params.toString():'')+location.hash)}catch(_){}}
+ // 从开场页交接过来：kickoff 把运行单写进 kunyu.console.agenda（没有 agenda=loaded 的旧入口）。
+ else if(!incoming&&!workspace){const legacyHanded=sessionStorage.getItem('kunyu.console.agenda');if(legacyHanded)receivePlan(legacyHanded,{replaced:true})}
  if(incoming)sessionStorage.removeItem('kunyu.demo.incoming');
 }catch(err){note('未恢复节目单：'+err.message,'error')}
 const panelParam=new URLSearchParams(location.search).get('panel');
