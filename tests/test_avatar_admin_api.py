@@ -2,6 +2,7 @@
 
 用临时 SQLite + aiohttp TestServer，不触碰 data/admin.db。
 """
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +11,7 @@ from unittest.mock import patch
 
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
+from PIL import Image
 
 from server import admin_db, avatar_routes
 
@@ -58,6 +60,7 @@ class AvatarRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.avatar_dir = self.avatars_root / "foo"
         self.avatar_dir.mkdir()
         (self.avatar_dir / "thumbnail.jpg").write_bytes(TINY_JPEG)
+        (self.avatar_dir / "poster.jpg").write_bytes(TINY_JPEG)
 
         self._prev_db = admin_db._db_path
         admin_db.init_db(str(self.data / "admin.db"))
@@ -82,11 +85,63 @@ class AvatarRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(items[0]["avatar_id"], "foo")
         self.assertEqual(items[0]["status"], "completed")
         self.assertIn("/api/avatar/foo/thumbnail", items[0]["thumbnail"])
+        self.assertIn("/api/avatar/foo/poster", items[0]["poster"])
+        self.assertIn("/api/avatar/foo/stage", items[0]["stage"])
 
         thumb = await self.client.get("/api/avatar/foo/thumbnail")
         self.assertEqual(thumb.status, 200)
         self.assertEqual(thumb.content_type, "image/jpeg")
         self.assertEqual(await thumb.read(), TINY_JPEG)
+
+        poster = await self.client.get("/api/avatar/foo/poster")
+        self.assertEqual(poster.status, 200)
+        self.assertEqual(poster.content_type, "image/jpeg")
+        self.assertEqual(await poster.read(), TINY_JPEG)
+
+        # 没有 full_imgs 时 stage 回退到海报，至少不给编辑台留空。
+        stage = await self.client.get("/api/avatar/foo/stage")
+        self.assertEqual(stage.status, 200)
+        self.assertEqual(stage.content_type, "image/jpeg")
+        self.assertEqual(await stage.read(), TINY_JPEG)
+
+    async def test_stage_generates_wide_cover_from_first_frame(self):
+        (self.avatar_dir / "full_imgs").mkdir()
+        Image.new("RGB", (1920, 1080), (20, 30, 40)).save(
+            self.avatar_dir / "full_imgs" / "00000000.jpg", quality=80)
+        (self.avatar_dir / "stage.jpg").unlink(missing_ok=True)
+
+        resp = await self.client.get("/api/avatar/foo/stage")
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(resp.content_type, "image/jpeg")
+        with Image.open(io.BytesIO(await resp.read())) as image:
+            self.assertEqual(image.size, (1280, 720))
+        self.assertTrue((self.avatar_dir / "stage.jpg").is_file())
+
+        data = await (await self.client.get("/api/avatar")).json()
+        self.assertIn("/api/avatar/foo/stage", data["data"]["avatars"][0]["stage"])
+
+    async def test_poster_falls_back_to_thumbnail_when_missing(self):
+        (self.avatar_dir / "poster.jpg").unlink()
+        resp = await self.client.get("/api/avatar/foo/poster")
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(await resp.read(), TINY_JPEG)
+
+        data = await (await self.client.get("/api/avatar")).json()
+        item = data["data"]["avatars"][0]
+        self.assertEqual(item["poster"], "")
+        self.assertIn("/api/avatar/foo/thumbnail", item["thumbnail"])
+
+    async def test_delete_link_preserves_target_and_removes_metadata(self):
+        for name, target in (("alias", self.avatar_dir), ("broken", self.data / "missing")):
+            with self.subTest(name=name):
+                link = self.avatars_root / name
+                link.symlink_to(target, target_is_directory=True)
+                admin_db.upsert_avatar(name, status="completed")
+                resp = await self.client.delete(f"/api/avatar/{name}")
+                self.assertEqual((await resp.json())["code"], 0)
+                self.assertFalse(link.is_symlink())
+                self.assertNotIn(name, [a["avatar_id"] for a in admin_db.list_avatars()])
+        self.assertEqual((self.avatar_dir / "thumbnail.jpg").read_bytes(), TINY_JPEG)
 
     async def test_missing_task_status_is_http_404(self):
         resp = await self.client.get("/api/avatar/task/not-a-task")

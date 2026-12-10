@@ -22,6 +22,7 @@ from aiohttp import web
 
 from server import admin_db
 from server.avatar_paths import avatar_directory
+from server.avatar_posters import make_stage
 from server.task_manager import task_manager
 from utils.logger import logger
 
@@ -277,8 +278,20 @@ def _thumbnail_rel_path(avatar_dir):
     return None
 
 
+def _poster_rel_path(avatar_dir):
+    """形象管理页用的 4:5 竖版展示图；没有时返回 None。"""
+    rel = 'poster.jpg'
+    return rel if os.path.isfile(os.path.join(avatar_dir, rel)) else None
+
+
+def _stage_rel_path(avatar_dir):
+    """编辑台用的 16:9 舞台展示图；没有时返回 None。"""
+    rel = 'stage.jpg'
+    return rel if os.path.isfile(os.path.join(avatar_dir, rel)) else None
+
+
 async def list_avatars(request):
-    """GET /api/avatar —— 返回全部形象元数据，thumbnail 为缩略图接口的完整地址。"""
+    """GET /api/avatar —— 返回全部形象元数据，thumbnail/poster 为图片接口的完整地址。"""
     try:
         _sync_avatars_from_disk(request)
         avatars_root = _avatars_root(request)
@@ -291,15 +304,25 @@ async def list_avatars(request):
         for item in avatars:
             avatar_id = item.get('avatar_id') or ''
             item["renderable"] = (not pinned_avatar or avatar_id == pinned_avatar)
+            item["in_use"] = bool(pinned_avatar and avatar_id == pinned_avatar)
             avatar_dir = os.path.abspath(os.path.join(avatars_root, avatar_id))
-            if (avatar_id
-                    and avatar_dir.startswith(avatars_root + os.sep)
-                    and _thumbnail_rel_path(avatar_dir)):
-                item['thumbnail'] = (
-                    f"{origin}/api/avatar/{quote(avatar_id, safe='')}/thumbnail"
-                )
-            else:
-                item['thumbnail'] = ''
+            safe_id = quote(avatar_id, safe='')
+            item['thumbnail'] = ''
+            item['poster'] = ''
+            item['stage'] = ''
+            if not avatar_id or not avatar_dir.startswith(avatars_root + os.sep):
+                continue
+            if _thumbnail_rel_path(avatar_dir):
+                item['thumbnail'] = f"{origin}/api/avatar/{safe_id}/thumbnail"
+                # 首帧存在就能按需生成 16:9 舞台图；第一次请求时落盘，此后走缓存。
+                stage_rel = _stage_rel_path(avatar_dir)
+                version = int(os.path.getmtime(os.path.join(avatar_dir, stage_rel))) if stage_rel else 0
+                query = f"?v={version}" if version else ""
+                item['stage'] = f"{origin}/api/avatar/{safe_id}/stage{query}"
+            poster_rel = _poster_rel_path(avatar_dir)
+            if poster_rel:
+                version = int(os.path.getmtime(os.path.join(avatar_dir, poster_rel)))
+                item['poster'] = f"{origin}/api/avatar/{safe_id}/poster?v={version}"
         return json_ok(data={"avatars": avatars})
     except Exception as e:
         logger.exception("list_avatars error:")
@@ -385,7 +408,9 @@ async def delete_avatar(request):
                for t in task_manager.list_tasks()):
             return json_error("avatar generation is in progress", status=409)
 
-        if os.path.isdir(avatar_dir):
+        if avatar_dir.is_symlink():
+            avatar_dir.unlink()
+        elif avatar_dir.is_dir():
             shutil.rmtree(avatar_dir)
             logger.info(f"Avatar data deleted: {avatar_id}, path={avatar_dir}")
 
@@ -416,6 +441,56 @@ async def get_avatar_thumbnail(request):
         return json_error(str(e), status=400)
     except Exception as e:
         logger.exception("get_avatar_thumbnail error:")
+        return json_error(str(e))
+
+
+async def get_avatar_poster(request):
+    """GET /api/avatar/{avatar_id}/poster —— 4:5 竖版展示图；缺失时回退缩略图。"""
+    try:
+        avatar_id = request.match_info.get('avatar_id')
+        avatar_dir = avatar_directory(_avatars_root(request), avatar_id)
+
+        rel = _poster_rel_path(avatar_dir) or _thumbnail_rel_path(avatar_dir)
+        if not rel:
+            return json_error("Poster not found", code=404, status=404)
+
+        return web.FileResponse(
+            os.path.join(avatar_dir, rel),
+            headers={'Cache-Control': 'public, max-age=86400'},
+        )
+    except ValueError as e:
+        return json_error(str(e), status=400)
+    except Exception as e:
+        logger.exception("get_avatar_poster error:")
+        return json_error(str(e))
+
+
+async def get_avatar_stage(request):
+    """GET /api/avatar/{avatar_id}/stage —— 16:9 舞台展示图；缺失时按首帧生成。"""
+    try:
+        avatar_id = request.match_info.get('avatar_id')
+        avatar_dir = avatar_directory(_avatars_root(request), avatar_id)
+
+        rel = _stage_rel_path(avatar_dir)
+        if not rel:
+            try:
+                make_stage(avatar_dir)
+            except Exception as e:
+                logger.warning("stage generation failed for %s: %s", avatar_id, e)
+            rel = _stage_rel_path(avatar_dir)
+        # 生成失败时退到竖版海报/缩略图，至少不把待播小窗留空。
+        rel = rel or _poster_rel_path(avatar_dir) or _thumbnail_rel_path(avatar_dir)
+        if not rel:
+            return json_error("Stage not found", code=404, status=404)
+
+        return web.FileResponse(
+            os.path.join(avatar_dir, rel),
+            headers={'Cache-Control': 'public, max-age=86400'},
+        )
+    except ValueError as e:
+        return json_error(str(e), status=400)
+    except Exception as e:
+        logger.exception("get_avatar_stage error:")
         return json_error(str(e))
 
 
@@ -716,3 +791,5 @@ def setup_avatar_routes(app):
     app.router.add_put("/api/avatar/{avatar_id}", update_avatar)
     app.router.add_delete("/api/avatar/{avatar_id}", delete_avatar)
     app.router.add_get("/api/avatar/{avatar_id}/thumbnail", get_avatar_thumbnail)
+    app.router.add_get("/api/avatar/{avatar_id}/poster", get_avatar_poster)
+    app.router.add_get("/api/avatar/{avatar_id}/stage", get_avatar_stage)

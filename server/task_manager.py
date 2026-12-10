@@ -101,7 +101,8 @@ class TaskManager:
         avatar_path = os.path.join(save_path, avatar_id)
         thumbnail_path = os.path.join(avatar_path, "thumbnail.jpg")
         source_candidates = [
-            os.path.join(avatar_path, "full_imgs", "00000000.png"),
+            os.path.join(avatar_path, "full_imgs", name)
+            for name in ("00000000.png", "00000000.jpg", "00000001.jpg")
         ]
 
         source_path = next((path for path in source_candidates if os.path.exists(path)), None)
@@ -126,6 +127,14 @@ class TaskManager:
 
         if not cv2.imwrite(thumbnail_path, resized, [int(cv2.IMWRITE_JPEG_QUALITY), 90]):
             raise ValueError(f"Failed to write thumbnail image: {thumbnail_path}")
+
+        # 形象展示图：管理页 4:5 海报 + 编辑台 16:9 舞台图；失败不影响生成结果。
+        try:
+            from server.avatar_posters import make_poster, make_stage
+            make_poster(avatar_path, force=True)
+            make_stage(avatar_path, force=True)
+        except Exception as e:
+            logger.warning(f"Failed to create avatar posters for {avatar_id}: {e}")
 
     def _run_task(self, task):
         task_id = task.task_id
