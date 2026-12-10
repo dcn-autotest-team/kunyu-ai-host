@@ -278,6 +278,53 @@ a:hover { color: var(--kt-red-ink); }
 .pane>h2.pane-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .pane-head .desk-open { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; font-size: 13px; font-weight: 650; color: var(--ink); }
 .pane-head .desk-open svg { width: 15px; height: 15px; flex: none; }
+
+/* 双监视器：播出用品牌标记，待播不占用告警色；输出状态始终用现有按钮回执。 */
+.screens .bar { justify-content:flex-start; gap:8px; }
+.screens .monitor-name { display:inline-flex; align-items:center; gap:7px; font-size:15px; line-height:1.35; white-space:nowrap; }
+.screens .monitor-name::before { content:""; width:8px; height:8px; flex:none; border:1.5px solid currentColor; }
+.screens .live .monitor-name { color:var(--kt-red-ink); }
+.screens .live .monitor-name::before { background:currentColor; border-radius:50%; }
+.screens .bar.pv { color:var(--kt-text-2); }
+.screens .pv .monitor-name::before { border-radius:2px; }
+.screens .bar .monitor-hint { display:inline; color:var(--kt-text-2); font:400 12px/1.4 system-ui,"Microsoft YaHei",sans-serif; letter-spacing:0; }
+.screens .stage-hidden { margin:0; }
+.screens .output-strip { order:1; margin-inline-start:auto; }
+.screens .output-name { display:none; }
+@media(min-width:1200px){
+ .screens .output-strip button { display:inline-flex; align-items:center; justify-content:center; gap:4px; padding:5px 7px; }
+ .screens .output-name { display:inline; font-size:12px; font-weight:600; }
+}
+.screens .output-strip button[aria-pressed=true] { background:var(--card); border-color:var(--line); }
+.screens .output-strip button[aria-pressed=false] { color:var(--kt-text-2); }
+.screens .cut-actions #back:not(:disabled) { color:var(--kt-text-2); background:transparent; }
+.screens .cut-actions #take:disabled { color:var(--soft); background:var(--tile); border-color:var(--line); }
+.screens .safety-actions #panic.is-holding { background:var(--kt-red); color:var(--kt-on-red); }
+.screens button:focus-visible { outline:2px solid var(--kt-text-2); outline-offset:2px; }
+
+
+/* Long agenda names, speaker names and imported filenames must stay inside the editor. */
+#list, #ops { overflow-wrap: anywhere; }
+#list > .line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+}
+#list > .line > :first-child {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 8px;
+    line-height: 1.4;
+}
+#list > .line .idx { margin: 0; font-variant-numeric: tabular-nums; }
+#list > .line .actions { flex-wrap: nowrap; white-space: nowrap; }
+#list > .line .actions button { min-width: 44px; min-height: 44px; }
+#ops .guest-form { container: guest-fields / inline-size; }
+@container guest-fields (max-width: 420px) {
+    .np-fields { grid-template-columns: minmax(0, 1fr); }
+}
 </style>
 </head><body>
 <header><div class="flex"><span class="logo"><svg width="0" height="0" aria-hidden="true" style="position:absolute;width:0;height:0"><defs><filter id="logo-light-ink" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 -.90 0 0 0   0 .10 0 0 0   0 -.90 1 0 0   0 0 0 1 0"/></filter></defs></svg><img data-logo-fixed src="/assets/kutai-logo-white.png" alt="神州鲲泰"></span><strong class="word">编导台</strong></div><div class="flex kt-header-actions"></div></header>
@@ -295,7 +342,7 @@ a:hover { color: var(--kt-red-ink); }
   <p><a class="btn quiet" href="./meeting-agenda.html">打开完整工作区</a></p>
   <iframe title="会议议程与串讲" src="./meeting-agenda.html?embedded=1&v=20261210g" loading="lazy" sandbox="allow-scripts allow-downloads"></iframe>
  </div>
-</details><div class="layout" id="studioLayout"><div><div class="screens"><section class="panel"><div class="bar live"><strong>● 播出</strong><div class="output-strip" role="group" aria-label="声音与输出"><button type="button" data-output="舞台声音" aria-label="舞台声音" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z M15 9q3 3 0 6 M18 6q6 6 0 12"/><path class="off-mark" d="m3 3 18 18"/></svg></button><button type="button" data-output="字幕" aria-label="字幕" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M6 11h4m-4 3h3m3-3h5m-5 3h6"/><path class="off-mark" d="m3 3 18 18"/></svg></button><button type="button" data-output="舞台大屏" aria-label="舞台大屏" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 4.5h19v13h-19z M12 18v3m-5 0h10"/><path class="off-mark" d="m3 3 18 18"/></svg></button><button type="button" data-output="录制" aria-label="录制" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/><path class="off-mark" d="m3 3 18 18"/></svg></button></div></div><div id="program" class="pic avatar"><span>年度工作会议</span><b>主持人开场</b></div><div class="monitor-actions"><span class="safety-actions" role="group" aria-label="安全控制"><button id="black" title="只关画面，声音不变">只关画面</button><button id="panic" class="danger" title="切换到安全画面，同时静音">安全静音</button></span><div class="deck-pages" id="pgPages" hidden><button id="pgPrev" aria-label="播出上一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><span id="pgNum"></span><button id="pgNext" aria-label="播出下一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div></div></section><section class="panel"><div class="bar pv">◇ 待播 <small>PREVIEW</small></div><div id="preview" class="pic"><span>年度工作会议</span><b>嘉宾对谈</b></div><div class="monitor-actions"><small>仅编导可见</small><span class="cut-actions" role="group" aria-label="切播"><button id="back" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5-6 6 6 6 M4 11h10q6 0 6 7"/></svg> 回切</button><button id="take" class="primary" title="把待播画面换到观众画面">确认上屏</button></span></div></section></div>
+</details><div class="layout" id="studioLayout"><div><div class="screens"><section class="panel" aria-labelledby="programMonitorName"><div class="bar live"><strong class="monitor-name" id="programMonitorName">播出</strong><div class="output-strip" role="group" aria-label="声音与输出"><button type="button" data-output="舞台声音" aria-label="舞台声音" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z M15 9q3 3 0 6 M18 6q6 6 0 12"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">声音</span></button><button type="button" data-output="字幕" aria-label="字幕" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M6 11h4m-4 3h3m3-3h5m-5 3h6"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">字幕</span></button><button type="button" data-output="舞台大屏" aria-label="舞台大屏" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 4.5h19v13h-19z M12 18v3m-5 0h10"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">大屏</span></button><button type="button" data-output="录制" aria-label="录制" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">录制</span></button></div></div><div id="program" class="pic avatar"><span>年度工作会议</span><b>主持人开场</b></div><div class="monitor-actions"><span class="safety-actions" role="group" aria-label="安全控制"><button id="black" title="只关画面，声音不变">只关画面</button><button id="panic" class="danger" title="切换到安全画面，同时静音">安全静音</button></span><div class="deck-pages" id="pgPages" hidden><button id="pgPrev" aria-label="播出上一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><span id="pgNum"></span><button id="pgNext" aria-label="播出下一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div></div></section><section class="panel" aria-labelledby="previewMonitorName"><div class="bar pv"><strong class="monitor-name" id="previewMonitorName">待播</strong><small class="monitor-hint">仅编导可见</small></div><div id="preview" class="pic"><span>年度工作会议</span><b>嘉宾对谈</b></div><div class="monitor-actions"><span class="cut-actions" role="group" aria-label="切播"><button id="back" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5-6 6 6 6 M4 11h10q6 0 6 7"/></svg> 回切</button><button id="take" class="primary" title="把待播画面换到观众画面">确认上屏</button></span></div></section></div>
 <section class="panel"><div class="pane" id="list"></div></section></div>
 <aside class="panel" aria-label="当前任务"><div class="draft-heading"><h3 id="title"></h3></div>
 <section id="edit"><div class="editorTabs"><button data-editor="visual" aria-pressed="true">画面</button><button data-editor="voice" aria-pressed="false">口播</button></div><div id="visual"><label>画面类型<select id="kind"><option value="card">标题卡</option><option value="avatar">数字人画面</option><option value="deck">演示文稿（PPT）</option></select></label><div class="copy-field"><div class="copy-head"><label for="copy">画面文案</label><span><button type="button" data-undo="copy" title="撤销 AI 修改" aria-label="撤销 AI 修改画面文案" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M4 9h10a6 6 0 1 1 0 12"/></svg></button><button type="button" data-ai="copy" title="润色；空白时生成" aria-label="润色或生成画面文案"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 1.7 5.3L17 12l-5.3 1.7L10 19l-1.7-5.3L3 12l5.3-1.7zM18 2l.9 2.6L21.5 5.5l-2.6.9L18 9l-.9-2.6-2.6-.9 2.6-.9z"/></svg></button></span></div><textarea id="copy" maxlength="160"></textarea><p id="copyError" class="copy-error" role="status"></p></div></div><div id="voice" hidden><div class="copy-field"><div class="copy-head"><label for="speech">口播草稿</label><span><button type="button" data-undo="speech" title="撤销 AI 修改" aria-label="撤销 AI 修改口播草稿" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M4 9h10a6 6 0 1 1 0 12"/></svg></button><button type="button" data-ai="speech" title="润色；空白时生成" aria-label="润色或生成口播草稿"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 1.7 5.3L17 12l-5.3 1.7L10 19l-1.7-5.3L3 12l5.3-1.7zM18 2l.9 2.6L21.5 5.5l-2.6.9L18 9l-.9-2.6-2.6-.9 2.6-.9z"/></svg></button></span></div><textarea id="speech" maxlength="400"></textarea><p id="speechError" class="copy-error" role="status"></p></div><div class="actions"><button id="say">模拟播报</button><button id="standby">人工待命</button></div></div></section>
@@ -1601,7 +1648,17 @@ function mountRehearsal(){
  // 舞台页在后台时补一条常驻提示（挂在“播出”条上，不跟 toast 一起消失）。
  const hiddenChip=el('span','舞台页在后台 · 画面已暂停');
  hiddenChip.id='stageHidden';hiddenChip.className='stage-hidden';hiddenChip.hidden=true;
+ hiddenChip.setAttribute('role','status');
  document.querySelector('.bar.live').append(hiddenChip);
+ function paintStageOutputHint(state){
+   const stage=state?.stage,avatar=state?.avatar||{};
+   const text=!stage?'':!stage.online?'舞台未连接':
+     stage.viewport?.visible===false?'舞台在后台 · 监看暂停':
+     state.program?.scene==='avatar_live'&&avatar.video?.presented!==true
+       ?(avatar.desired==='connected'?'等待首页出画':'数字人未连接'):'';
+   if(hiddenChip.textContent!==text)hiddenChip.textContent=text;
+   hiddenChip.hidden=!text;
+ }
  // 口播：整段播报 / 打断 / 语音上传接真实命令。
  {
    const say=$('say'),stop=$('standby');
@@ -1777,8 +1834,7 @@ function mountRehearsal(){
    pg=remoteMonitorPicture(state,'program');
    pv=remoteMonitorPicture(state,'preview');
    override='';frameAt=Number(state.updated_at)||Date.now();
-   const stage=state.stage||{},hiddenChip=$('stageHidden');
-   if(hiddenChip)hiddenChip.hidden=!(stage.online&&stage.viewport&&stage.viewport.visible===false);
+   paintStageOutputHint(state);
    $('panic').textContent=rehearsalSafe()?'恢复直播':'安全静音';
    if(typeof syncOutputState==='function')syncOutputState();
    if(paintDeckControls)paintDeckControls();
@@ -1787,7 +1843,7 @@ function mountRehearsal(){
  function paintStatus(){
    const st=KunyuRehearsal.status(),program=KunyuRehearsal.state?.program;
    const other=!st.writable&&st.lease&&st.lease.id!==st.leaseId;
-   $('rbLease').textContent=!st.connected?'连接中…':st.writable?'已接管':other?'别人在控制':'未接管';
+   $('rbLease').textContent=!st.connected?(st.lastError?'播控连接失败':'连接中…'):st.writable?'已接管':other?'别人在控制':'未接管';
    $('rbAcquire').textContent=other?'交接控制':'接管播控';
    $('panic').textContent=rehearsalSafe()?'恢复直播':'安全静音';
    $('rbAcquire').hidden=st.writable;$('rbRelease').hidden=!st.writable;
@@ -1796,9 +1852,7 @@ function mountRehearsal(){
    $('rbEnd').disabled=!st.writable||endingMeeting;
    // 舞台页在后台/被遮挡时 Chrome 会暂停视频渲染：此时回传帧是黑的、只有
    // 声音继续，必须让编导看见原因，而不是以为播报坏了。
-   const stage=KunyuRehearsal.state?.stage||{};
-   const hiddenChip=$('stageHidden');
-   if(hiddenChip)hiddenChip.hidden=!(stage.online&&stage.viewport&&stage.viewport.visible===false);
+   paintStageOutputHint(KunyuRehearsal.state);
    bar.dataset.tone=!st.connected||!st.stageOnline?'down':st.writable?'live':'readonly';
    bar.title=st.lastError||(program?'当前播出 '+(program.scene||''):'');
    gate();
