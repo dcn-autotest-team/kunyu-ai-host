@@ -13,6 +13,8 @@ Environment=KUNYU_RELEASE_WINDOW_START=22:00
 Environment=KUNYU_RELEASE_QUIET_MIN=45
 # Keep the baseline in scripts/release_agent.py; site-specific overrides belong in a drop-in.
 Environment=KUNYU_RELEASE_E2E_PORT=8020
+# 普通 PR 只跑 --unit-only（约 45s）；全量单测只在夜间 release_verify 跑。
+Environment=KUNYU_RELEASE_PR_FULL_UNIT=0
 ExecStart=/root/kunyu-app/venv/bin/python /root/kunyu-app/scripts/release_agent.py run
 # 全量门禁 + E2E-A/B + UI 可能跑上一小时以上；oneshot 允许最长 6 小时。
 TimeoutStartSec=21600

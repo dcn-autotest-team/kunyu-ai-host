@@ -482,18 +482,32 @@ async def _clear_meeting_show(state: ShowState, bridge: StageBridge) -> bool:
 
 
 async def _meeting_watch_loop(app: web.Application) -> None:
-    try:
-        from host.runner import LIVE_STATES, runner as host_runner
-    except Exception:  # noqa: BLE001
-        # 隔离彩排/精简实例可能没有主持链路；此时不需要清理。
-        logger.debug("[SHOW] host runner unavailable; meeting watch disabled")
-        return
     state = app[SHOW_STATE]
     bridge = app[SHOW_STAGE]
-    watcher = MeetingEndWatcher(LIVE_STATES)
-    watcher.observe(host_runner.brain)
+    host_runner = None
+    live_states = None
+    watcher = None
+    import_failed_logged = False
     while True:
         await asyncio.sleep(MEETING_WATCH_SEC)
+        # 每轮都尝试解析 host runner：生产实例在 setup_routes 时已导入过 host.runner，
+        # 这里必然成功；隔离彩排/精简实例永远没有主持链路，维持“不需要清理”的语义。
+        # 之前首次导入失败就 return 会让生产实例一旦遇到瞬时导入异常（依赖/循环导入/
+        # 环境未就绪）就永久停止会议收尾清场，舞台刷新会复活上一场内容。
+        if host_runner is None:
+            try:
+                from host.runner import LIVE_STATES, runner as host_runner  # noqa: F811
+                live_states = LIVE_STATES
+                watcher = MeetingEndWatcher(live_states)
+                watcher.observe(host_runner.brain)
+            except Exception as exc:  # noqa: BLE001
+                # 隔离实例没装主持链路是预期内的；生产实例则会每个间隔重试直到成功。
+                if not import_failed_logged:
+                    logger.info("[SHOW] host runner unavailable; meeting watch will retry: %s", exc)
+                    import_failed_logged = True
+                host_runner = None
+                continue
+            import_failed_logged = False
         try:
             ended = watcher.observe(host_runner.brain)
         except Exception:  # noqa: BLE001
