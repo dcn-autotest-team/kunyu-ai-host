@@ -15,10 +15,16 @@
   <link rel="stylesheet" href="./assets/theme.css">
   <link rel="stylesheet" href="./assets/kickoff.css?v=20261210-tools1">
   <link rel="stylesheet" href="./assets/meeting-flow.css?v=20261210-flow2">
+  <style>
+    .embedded-desk .eyebrow { display:none }
+    .embedded-desk .rundown .cue-tools { padding:10px 16px; border-top:1px solid var(--kt-border-2) }
+    .embedded-desk #desk-tools-disclosure > summary { margin:0; width:fit-content }
+    .embedded-desk .plan-actions { margin-left:auto }
+  </style>
   <script defer src="./assets/js/kickoff-core.js"></script>
   <script defer src="./assets/js/kickoff-desk-programs.js"></script>
-  <script defer src="./assets/js/meeting-flow.js?v=20261210-flow2"></script>
-  <script defer src="./assets/js/kickoff-app.js?v=20261210-edit-jump"></script>
+  <script defer src="./assets/js/meeting-flow.js?v=20261210-rundown"></script>
+  <script defer src="./assets/js/kickoff-app.js?v=20261210-rundown"></script>
   <script defer src="./assets/js/agenda-sources.js"></script>
 </head>
 <body>
@@ -28,7 +34,7 @@
   <div class="mast-side kt-header-actions"></div>
 </div></header>
 <main class="wrap" id="desk" tabindex="-1">
-  <nav class="kt-flow" data-meeting-flow="kickoff" data-note="先把节目单、时长、串词和问答排好，再带去下一步彩排。" aria-label="会议主线" hidden></nav>
+  <nav class="kt-flow" data-meeting-flow="kickoff" data-note="核对节目单后，带去彩排。接管控制不会自动开播。" aria-label="会议主线" hidden></nav>
   <header class="hero">
     <div class="hero-intro">
       <p class="eyebrow"><span class="line"></span> EVENT CONTROL ROOM</p>
@@ -43,9 +49,10 @@
       <button id="mode-play" class="plain" type="button" aria-pressed="true">导播播出</button>
       <button id="mode-edit" class="plain" type="button" aria-pressed="false">编排节目单</button>
     </div>
+    <strong id="desk-plan-identity" hidden></strong>
     <div class="plan-actions">
       <button id="plan-to-agenda" class="take" type="button">带去议程彩排 →</button>
-      <button id="plan-handoff" class="plain" type="button">交给正式编导台 →</button>
+      <button id="plan-handoff" class="plain" type="button">仅载入编导台</button>
     </div>
 
   </div>
@@ -126,7 +133,7 @@
         </div>
       </div>
     </details>
-    <p class="hint">先从左侧选环节再调整。编排不会上屏；完成后交接运行单；跨设备时再导出。</p>
+    <p class="hint">点选环节修改。编辑不会上屏。</p>
   </div>
   <div class="desk-grid">
     <aside class="rundown card" aria-labelledby="rundown-title">
@@ -173,6 +180,9 @@
       </section>
     </div>
   </div>
+  <details id="desk-tools-disclosure" class="tool-drawer" hidden>
+    <summary>模板、导入与备份<span class="tool-drawer-chevron" aria-hidden="true"></span></summary>
+  </details>
 </main>
 <footer><span>鲲语</span> / 数字人主持工作台</footer>
 </body>

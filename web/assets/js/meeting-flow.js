@@ -31,6 +31,7 @@
         refresh: null,
         markPlan: null,
         markRehearsed: null,
+        planText: null,
         steps: STEPS
     };
 
@@ -61,7 +62,9 @@
 
     function readRehearsed() {
         try {
-            return !!localStorage.getItem(REHEARSED_KEY);
+            const plan = typeof api.planText === 'function' ? api.planText()
+                : sessionStorage.getItem('kunyu.meeting-agenda.last-handoff');
+            return !!plan && sessionStorage.getItem(REHEARSED_KEY) === plan;
         } catch (_) {
             return false;
         }
@@ -267,7 +270,7 @@
             const plan = readPlan();
             if (plan) setChip('kickoff', '已编排', 'ok', plan.at ? ('记录于 ' + timeText(plan.at)) : '');
             if (readRehearsed()) setChip('agenda', '已彩排', 'ok');
-            else if (plan) setChip('agenda', plan.source === 'agenda' ? '已交接' : '待彩排', plan.source === 'agenda' ? 'ok' : 'wait');
+            else if (plan) setChip('agenda', '待彩排', 'wait');
         }
 
         function paintNow(show, host) {
@@ -350,8 +353,10 @@
             paintPlanChips();
         }
 
-        function markRehearsed() {
-            storeMarker(REHEARSED_KEY, String(Date.now()));
+        function markRehearsed(plan) {
+            if (typeof plan === 'string' && plan && plan.length <= 65536) {
+                try { sessionStorage.setItem(REHEARSED_KEY, plan); } catch (_) { /* optional badge */ }
+            }
             paintPlanChips();
         }
 

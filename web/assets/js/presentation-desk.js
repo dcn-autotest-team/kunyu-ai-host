@@ -10,7 +10,8 @@
   function getCues(){
     try{return JSON.parse(sessionStorage.getItem('kunyu.console.agenda')||'{}').cues||[]}catch{return []}
   }
-  function active(){return decks.find(d=>d.id===selected)}
+  function inRundown(d,id=view?.rundownId||''){return (d.rundownId||'')===id}
+  function active(){return decks.find(d=>d.id===selected&&inRundown(d))}
   function pageOf(d){return positions.get(d.id)||1}
   function renderEditor(){
     if(!view)return;
@@ -54,7 +55,7 @@
   }
   async function upload(files, cue, who){
     if(busy||!cue)return;
-    busy=true;const failed=[];
+    busy=true;const failed=[],ownerRundown=view?.rundownId||'';
     for(const [i,file] of files.entries()){
       report='转换中 '+(i+1)+' / '+files.length+' · '+file.name;renderList();
       try{
@@ -73,7 +74,8 @@
           throw Error(errors[res.status]||'文稿上传失败（HTTP '+res.status+'）');
         }
         if(!valid(item))throw Error('文稿服务未返回页数，请确认已登录编导台后重试');
-        const d={...item,cueId:cue.id,cueTitle:cue.title,speaker:who.trim()};decks.push(d);if(!view?.inline||cueId===cue.id)selected=d.id;
+        const d={...item,cueId:cue.id,cueTitle:cue.title,speaker:who.trim(),...(ownerRundown?{rundownId:ownerRundown}:{})};
+        decks.push(d);if(inRundown(d)&&(!view?.inline||cueId===cue.id))selected=d.id;
         sessionStorage.setItem(storageKey,JSON.stringify(decks));
       }catch(err){failed.push(file.name+'：'+(err instanceof TypeError?'网络连接中断，请重新添加':err.message))}
     }
@@ -85,7 +87,7 @@
     const choices=cues.length?cues:[{id:'general',title:'本场会议'}];
     if(!choices.some(c=>c.id===cueId))cueId=choices[0].id;
     if(view.inline){
-      const docs=decks.filter(d=>d.cueId===cueId);
+      const docs=decks.filter(d=>d.cueId===cueId&&inRundown(d));
       for(const d of docs){
         const pick=btn(d.title+' · '+d.pages+' 页',()=>{selected=d.id;renderList();renderEditor()});
         pick.className='deck-file';pick.setAttribute('aria-pressed',String(selected===d.id));list.append(pick);
@@ -106,14 +108,14 @@
     const file=el('input');file.type='file';file.multiple=true;file.accept='.ppt,.pptx,.pdf';file.hidden=true;
     const add=btn('添加文稿',()=>file.click());
     who.oninput=()=>{speaker=who.value;add.disabled=busy||!speaker.trim()};
-    const known=el('datalist');known.id='deck-speakers';
-    for(const name of new Set(decks.map(d=>d.speaker)))known.append(new Option(name));
+    const visibleDecks=decks.filter(d=>inRundown(d)),known=el('datalist');known.id='deck-speakers';
+    for(const name of new Set(visibleDecks.map(d=>d.speaker)))known.append(new Option(name));
     who.setAttribute('list',known.id);add.disabled=busy||!speaker.trim();who.disabled=cue.disabled=busy;
     file.onchange=()=>{const files=Array.from(file.files);if(files.length)upload(files,choices.find(c=>c.id===cueId),speaker)};
     const tools=el('div');tools.className='deck-add';tools.append(cue,who,known,add,file);
     const status=el('p',report);status.setAttribute('role','status');list.append(tools,status);
     const groups=new Map();
-    for(const d of decks){if(!groups.has(d.cueId))groups.set(d.cueId,new Map());
+    for(const d of visibleDecks){if(!groups.has(d.cueId))groups.set(d.cueId,new Map());
       const bySpeaker=groups.get(d.cueId);if(!bySpeaker.has(d.speaker))bySpeaker.set(d.speaker,[]);bySpeaker.get(d.speaker).push(d)}
     for(const [id,people] of groups){
       const items=[...people.values()][0];list.append(el('h3',choices.find(c=>c.id===id)?.title||items[0].cueTitle));
@@ -122,14 +124,23 @@
           b.className='deck-file';b.setAttribute('aria-pressed',String(selected===d.id));list.append(b)}}
     }
   }
-  window.KunyuDecks={url,getCues,countForCue:id=>decks.filter(d=>d.cueId===id).length,libraryCues(){
+  function adoptLegacy(cues,rundownId){
+    if(!rundownId)return;
+    let changed=false;
+    for(const d of decks){
+      if(d.rundownId||!cues.some(c=>c.id===d.cueId&&c.title===d.cueTitle))continue;
+      d.rundownId=rundownId;changed=true;
+    }
+    if(changed)try{sessionStorage.setItem(storageKey,JSON.stringify(decks))}catch{}
+  }
+  window.KunyuDecks={url,getCues,adoptLegacy,countForCue:(id,rundownId='')=>decks.filter(d=>d.cueId===id&&inRundown(d,rundownId)).length,libraryCues(rundownId=''){
     const cues=[...getCues()];
-    for(const d of decks)if(!cues.some(c=>c.id===d.cueId))cues.push({id:d.cueId,title:d.cueTitle});
+    for(const d of decks)if(inRundown(d,rundownId)&&!cues.some(c=>c.id===d.cueId))cues.push({id:d.cueId,title:d.cueTitle});
     return cues.length?cues:[{id:'general',title:'本场会议'}];
   },mount(options){
     view=options;if(options.cueId)cueId=options.cueId;
-    if(options.inline){if(active()?.cueId!==cueId)selected=decks.find(d=>d.cueId===cueId)?.id||''}
-    else if(!active()&&decks.length)selected=decks[0].id;
+    if(options.inline){if(active()?.cueId!==cueId)selected=decks.find(d=>d.cueId===cueId&&inRundown(d))?.id||''}
+    else if(!active())selected=decks.find(d=>inRundown(d))?.id||'';
     renderList();renderEditor();
   },unmount(){view=null}};
 })();
