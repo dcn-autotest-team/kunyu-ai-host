@@ -1,5 +1,6 @@
 """Two-browser-page regression for console-next -> Show Control -> index."""
 import asyncio
+import json
 import os
 import re
 import sys
@@ -37,6 +38,12 @@ async def run(root):
 
         app = web.Application(middlewares=[stage_network])
         setup_show_routes(app, state_path="", audit_path="")
+        from server.stage_cover_routes import setup_stage_cover_routes
+        os.environ["KUNYU_STAGE_COVERS_DIR"] = folder
+        cover_id = "3" * 32 + ".webp"
+        Image.new("RGB", (64, 36), "navy").save(Path(folder) / cover_id)
+        (Path(folder) / "manifest.json").write_text(json.dumps({"slides": ["builtin-1", "builtin-2", cover_id]}))
+        setup_stage_cover_routes(app)
         webroot = root / "web"
 
         async def static(request):
@@ -168,8 +175,33 @@ async def run(root):
                 await expect(stage.locator("#bigscreen")).to_be_hidden()
                 print("PASS program mute and normal stage overlay open/close")
 
+                async def stage_cover():
+                    await desk.locator('[data-tab="sources"]').click()
+                    await desk.locator('[data-source="standby"]').click()
+                    await desk.get_by_role("button", name="轮播图 3", exact=True).click()
+                    await desk.locator("#apply").click()
+                    await desk.wait_for_function("id => KunyuRehearsal.state?.preview?.data?.cover_id === id", arg=cover_id, timeout=2600)
+                    await expect(desk.locator("#preview")).to_have_class("pic standby")
+                    await expect(stage.locator("#guestStandby")).to_be_hidden()
+                    await desk.locator("#take").click()
+                    await expect(desk.locator("#program")).to_have_class("pic standby")
+                    await stage.wait_for_function("document.querySelector('.show-standby-cover')?.naturalWidth === 64")
+                    await expect(stage.locator(".show-standby-cover")).to_be_visible()
+                    await stage.reload()
+                    await stage.wait_for_function("document.querySelector('.show-standby-cover')?.naturalWidth === 64")
+                    await expect(stage.locator(".show-standby-cover")).to_be_visible()
+                    assert await stage.locator('#guestStandbyTitle').is_hidden()
+                await check("published cover 3 stays on stage after TAKE and refresh", stage_cover)
+
+                async def invalid_cover():
+                    await desk.evaluate("() => KunyuRehearsal.command('preview_set',{scene:'holding',data:{title:'备用',cover_id:'https://example.invalid/evil'}})")
+                    assert not (await desk.evaluate("() => KunyuRehearsal.state.preview.data")).get("cover_id")
+                await check("arbitrary image URL is not accepted", invalid_cover)
+
                 await desk.evaluate("() => KunyuRehearsal.command('panic', {})")
                 await expect(stage.locator("#guestStandby")).to_be_visible()
+                await expect(stage.locator(".show-standby-cover")).to_be_hidden()
+                await expect(stage.locator("#guestStandbyTitle")).to_be_visible()
                 await expect(stage.locator("#stageDeckPage")).to_be_hidden()
                 print("PASS preview isolation, JPEG fetch, flip and panic")
                 await stage.close()

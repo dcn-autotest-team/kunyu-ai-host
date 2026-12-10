@@ -635,6 +635,31 @@
         if (el) el.textContent = String(text === null || text === undefined ? '' : text);
     }
 
+    function applyStandbyCover(standby, id, title) {
+        if (!standby) return;
+        const src = typeof stageCoverAsset === 'function' ? stageCoverAsset(id) : '';
+        const current = standby.querySelector('.show-standby-cover');
+        if (src && current?.getAttribute('src') === src) {
+            current.alt = title || '品牌待机画面';
+            return;
+        }
+        current?.remove();
+        standby.classList.remove('has-cover');
+        if (!src) return;
+        const image = new Image();
+        image.className = 'show-standby-cover';
+        image.alt = title || '品牌待机画面';
+        image.hidden = true;
+        image.onload = () => {
+            if (image.parentNode !== standby) return;
+            image.hidden = false;
+            standby.classList.add('has-cover');
+        };
+        // 图片缺失时保留原有待机提示，不让画面退成一张黑底。
+        standby.prepend(image);
+        image.src = src;
+    }
+
     function applyProgram(program) {
         ensureOverlays();
         const data = (program && typeof program.data === 'object' && program.data) ? program.data : {};
@@ -650,6 +675,7 @@
                 data.title || (emergency ? '应急台词' : '请稍候'));
             setText('guestStandbyText',
                 data.text || (emergency ? '' : '大会即将开始，感谢您的等待'));
+            applyStandbyCover(standby, emergency ? '' : data.cover_id, data.title);
             setShown(standby, true);
             try {
                 document.body.classList.add('guest-standby-on');

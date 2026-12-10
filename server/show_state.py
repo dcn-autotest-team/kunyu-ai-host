@@ -67,7 +67,7 @@ SCENES = (
 )
 SCENE_DATA_FIELDS: Dict[str, tuple] = {
     "avatar_live": (),
-    "holding": ("title", "text"),
+    "holding": ("title", "text", "cover_id"),
     "emergency_line": ("title", "text"),
     "blackout": ("note", "ftb"),
     "qa_card": ("question", "asker"),
@@ -914,6 +914,10 @@ class ShowState:
             if key not in data:
                 continue
             value = data.get(key)
+            if key == "cover_id":
+                if isinstance(value, str) and re.fullmatch(r"builtin-[1-3]|[0-9a-f]{32}\.webp", value):
+                    out[key] = value
+                continue
             if value is None:
                 out[key] = ""
                 continue
