@@ -8,6 +8,7 @@ import re
 import tempfile
 import threading
 import time
+from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 from datetime import datetime
@@ -416,6 +417,29 @@ def _agenda_item(title, minutes, raw=None):
         if value:
             item[key] = value
     return item
+
+
+def _previous_agenda_indices(old, new):
+    """Reserve explicit cue IDs first; old editors send only titles."""
+    by_id = defaultdict(deque)
+    for idx, item in enumerate(old):
+        if item.get("id"):
+            by_id[item["id"]].append(idx)
+    matched = [None] * len(new)
+    used = set()
+    for idx, item in enumerate(new):
+        choices = by_id.get(item.get("id"))
+        if choices:
+            matched[idx] = choices.popleft()
+            used.add(matched[idx])
+    by_title = defaultdict(deque)
+    for idx, item in enumerate(old):
+        if idx not in used:
+            by_title[item["title"]].append(idx)
+    for idx, item in enumerate(new):
+        if not item.get("id") and by_title[item["title"]]:
+            matched[idx] = by_title[item["title"]].popleft()
+    return matched
 
 
 def _agenda_from(value, default=True):
@@ -1634,12 +1658,11 @@ class MeetingHost:
             if not new_items:
                 raise ValueError("议程不能为空")
             old = self.agenda
-            active_title = old[self.current]["title"] if 0 <= self.current < len(old) else None
-            old_by_title = {a["title"]: a for a in old}
-            for item in new_items:
-                prev = old_by_title.get(item["title"])
-                if not prev:
+            matched = _previous_agenda_indices(old, new_items)
+            for item, prev_index in zip(new_items, matched):
+                if prev_index is None:
                     continue
+                prev = old[prev_index]
                 # Keep fields the editor didn't send (goal/done_when/owner/timebox).
                 for key in ("goal", "done_when", "owner", "timebox_min",
                             "id", "speaker", "speaker_title", "script", "cue",
@@ -1648,10 +1671,9 @@ class MeetingHost:
                         item[key] = prev[key]
                 if prev["status"] in ("done", "skipped"):
                     item["status"] = prev["status"]
-            active_idx = next(
-                (i for i, a in enumerate(new_items) if a["title"] == active_title), None
-            )
-            if active_idx is None:
+            active_idx = next((i for i, prev in enumerate(matched) if prev == self.current), None)
+            active_changed = active_idx is None
+            if active_changed:
                 # 当前项被删：顺延到原位置的新项；没有就落在最后一项
                 active_idx = min(self.current, len(new_items) - 1)
             for i, item in enumerate(new_items):
@@ -1661,7 +1683,6 @@ class MeetingHost:
                     item["status"] = "pending"
                 elif i < active_idx and item["status"] == "pending":
                     item["status"] = "done"
-            active_changed = active_title != new_items[active_idx]["title"]
             self.agenda = new_items
             self._refresh_host_scripts()
             self.current = active_idx
