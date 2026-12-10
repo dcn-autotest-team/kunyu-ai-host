@@ -93,12 +93,22 @@ case "$LANE" in
     "$PY" tests/tools/e2e_b_gate.py --baseline "$BASELINE" --mode miss
     record $? "门禁 E2E-B(缓存 miss)"
     run_text_gate full
-    note "全量单测"
+    # 全量单测按模块动态分片并行（默认 4 片；954s 串行 → 约 250s）。
+    # 分片日志在 reports/shards/<i>.log；想串行复现用 KUNYU_CI_SHARDS=1。
+    note "全量单测（分片并行，KUNYU_CI_SHARDS=${KUNYU_CI_SHARDS:-4}）"
+    "$PY" scripts/run_full_shards.py --shards "${KUNYU_CI_SHARDS:-4}"
+    record $? "全量单测(分片)"
+    ;;
+  full-serial)
+    run_static
+    run_gate "门禁 dry-run" --dry-run
+    run_gate "门禁 unit-only" --unit-only
+    note "全量单测（串行，对照用）"
     "$PY" -m unittest discover -s tests -t . -p 'test_*.py'
-    record $? "全量单测"
+    record $? "全量单测(串行)"
     ;;
   *)
-    echo "unknown lane: $LANE (static|fast|full)" >&2
+    echo "unknown lane: $LANE (static|fast|full|full-serial)" >&2
     exit 2
     ;;
 esac
