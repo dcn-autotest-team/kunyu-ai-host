@@ -10,6 +10,8 @@ from pathlib import Path
 
 from aiohttp import web
 
+from utils.logger import logger
+
 MAX_INPUT = 32 * 1024**2
 MAX_PAGES = 50
 ROOT = Path(__file__).resolve().parents[1] / "meeting_host" / "presentations"
@@ -39,32 +41,59 @@ async def _run(job, argv, timeout):
         cmd.extend(["--ro-bind", str(loader.resolve()), str(loader)])
     if Path("/lib64").exists():
         cmd.extend(["--ro-bind", "/lib64", "/lib64"])
-    if overlay.is_dir():
+    # Poppler is installed by the OS. Its PDF inspection and rasterisation
+    # must not depend on Impress, nor load the private Office bundle's libs.
+    office = argv[0] == "/usr/lib/libreoffice/program/soffice"
+    phase = "impress" if office else ("pdfinfo" if argv[0] == "pdfinfo" else "raster")
+    bundle = overlay / "usr/lib/libreoffice"
+    entrypoints = [bundle / "program" / name for name in ("soffice", "soffice.bin")]
+    complete = (office and all(path.is_file() and os.access(path, os.X_OK) for path in entrypoints)
+                and (overlay / "etc/libreoffice").is_dir() and (overlay / "usr/lib" / arch).is_dir())
+    if complete:
         cmd.extend(["--ro-bind", str(overlay/"usr/lib/libreoffice"), "/usr/lib/libreoffice",
                     "--ro-bind", str(overlay/"etc/libreoffice"), "/etc/libreoffice",
                     "--ro-bind", str(overlay/"usr/lib"/arch), "/deps",
                     "--setenv", "LD_LIBRARY_PATH", "/deps:/usr/lib/libreoffice/program"])
-    else:
+    elif office:
+        if overlay.exists():
+            logger.warning("[DECK] phase=impress reason=incomplete_overlay fallback=system")
         cmd.extend(["--ro-bind-try", "/usr/lib/libreoffice", "/usr/lib/libreoffice"])
+
     cmd += ["--cap-drop", "ALL", "--", "/usr/bin/prlimit", "--cpu=65", "--as=2147483648",
             "--fsize=134217728", "--nofile=256", "--", *argv]
     try:
         proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE,
                                                     stderr=asyncio.subprocess.PIPE)
     except FileNotFoundError:
+        logger.warning("[DECK] phase=%s reason=sandbox_missing", phase)
         raise ValueError("服务器缺少文稿转换沙箱，请联系管理员。") from None
     try:
         out, diagnostic, _ = await asyncio.wait_for(
             asyncio.gather(proc.stdout.read(), _stderr_head(proc.stderr), proc.wait()), timeout)
     except asyncio.TimeoutError:
+        logger.warning("[DECK] phase=%s reason=timeout", phase)
         raise ValueError("文稿转换超时，请拆分文件后重试。") from None
     finally:
         if proc.returncode is None:
             proc.kill()
             await proc.wait()
     if proc.returncode:
-        if diagnostic.startswith(b"bwrap:") or (b"prlimit:" in diagnostic and b"No such file" in diagnostic):
+        sandbox_failure = diagnostic.startswith(b"bwrap:")
+        missing = b"prlimit:" in diagnostic and b"No such file" in diagnostic
+        if sandbox_failure or missing:
+            reason = "tool_missing"
+            if sandbox_failure:
+                low = diagnostic.lower()
+                if b"namespace" in low or b"netlink_route" in low:
+                    reason = "sandbox_namespace"
+                elif b"mount" in low or b"stat source" in low:
+                    reason = "sandbox_mount"
+                else:
+                    reason = "sandbox_start"
+            logger.warning("[DECK] phase=%s reason=%s", phase, reason)
             raise ValueError("服务器的文稿转换环境未就绪，请联系管理员检查沙箱、LibreOffice 和 Poppler。")
+        # Do not log stderr, document names, paths or document contents.
+        logger.warning("[DECK] phase=%s reason=converter_exit status=%d", phase, proc.returncode)
         if b"incorrect password" in diagnostic.lower():
             raise ValueError("PDF 已设置打开密码，请上传无需密码的副本。")
         raise ValueError("转换器未能读取文件，请检查文件或导出 PDF 再试。")
@@ -79,6 +108,7 @@ async def convert(job, ext):
                          "/work/input"+ext], 70)
     pdf = job/"input.pdf"
     if pdf.is_symlink() or not pdf.is_file():
+        logger.warning("[DECK] phase=impress reason=no_pdf")
         raise ValueError("未生成 PDF，请检查演示文稿。")
     meta = await _run(job, ["pdfinfo", "input.pdf"], 10)
     match = re.search(rb"(?m)^Pages:\s+(\d+)\s*$", meta)
