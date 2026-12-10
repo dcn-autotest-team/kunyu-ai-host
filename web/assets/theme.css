@@ -630,11 +630,11 @@ html[data-theme="dark"] body::after {
     position: fixed; inset: 0;
     z-index: 2147483000;
     pointer-events: none;
-    opacity: .045;
+    opacity: .032;
     mix-blend-mode: soft-light;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-image: url("/assets/noise-texture.svg");
     background-size: 160px 160px;
 }
 @media (prefers-reduced-motion: reduce) {
-    html[data-theme="dark"] body::after { opacity: .03; }
+    html[data-theme="dark"] body::after { opacity: .02; }
 }
