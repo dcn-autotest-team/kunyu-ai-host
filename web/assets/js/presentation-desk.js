@@ -124,7 +124,16 @@
           b.className='deck-file';b.setAttribute('aria-pressed',String(selected===d.id));list.append(b)}}
     }
   }
-  window.KunyuDecks={url,getCues,countForCue:(id,rundownId='')=>decks.filter(d=>d.cueId===id&&inRundown(d,rundownId)).length,libraryCues(rundownId=''){
+  function adoptLegacy(cues,rundownId){
+    if(!rundownId)return;
+    let changed=false;
+    for(const d of decks){
+      if(d.rundownId||!cues.some(c=>c.id===d.cueId&&c.title===d.cueTitle))continue;
+      d.rundownId=rundownId;changed=true;
+    }
+    if(changed)try{sessionStorage.setItem(storageKey,JSON.stringify(decks))}catch{}
+  }
+  window.KunyuDecks={url,getCues,adoptLegacy,countForCue:(id,rundownId='')=>decks.filter(d=>d.cueId===id&&inRundown(d,rundownId)).length,libraryCues(rundownId=''){
     const cues=[...getCues()];
     for(const d of decks)if(inRundown(d,rundownId)&&!cues.some(c=>c.id===d.cueId))cues.push({id:d.cueId,title:d.cueTitle});
     return cues.length?cues:[{id:'general',title:'本场会议'}];
