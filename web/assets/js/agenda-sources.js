@@ -37,7 +37,19 @@
     if (xml.doctype || xml.querySelector('parsererror')) throw Error('无法读取 Word 正文。');
     const w='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
     const rows=[], seen=new Set();
-    const words=p=>Array.from(p.getElementsByTagNameNS(w,'t'),n=>n.textContent).join('').trim();
+    // Text runs encode Shift+Enter and actual tabs as elements, not characters
+    // in w:t. Paragraph tab-stop settings are not authored text.
+    function words(p) {
+      const out=[];
+      for (const n of p.getElementsByTagNameNS(w,'*')) {
+        if(n.localName==='t')out.push(n.textContent);
+        else if(n.parentElement?.namespaceURI===w && n.parentElement.localName==='r'){
+          if(n.localName==='br' || n.localName==='cr')out.push('\n');
+          else if(n.localName==='tab')out.push('\t');
+        }
+      }
+      return out.join('').trim();
+    }
     for(const p of xml.getElementsByTagNameNS(w,'p')) {
       let tr=p.parentElement;
       while(tr && !(tr.localName==='tr' && tr.namespaceURI===w)) tr=tr.parentElement;
@@ -45,7 +57,7 @@
       if(seen.has(tr))continue;
       seen.add(tr);
       const cells=Array.from(tr.children).filter(n=>n.namespaceURI===w && n.localName==='tc');
-      rows.push(cells.map(c=>Array.from(c.getElementsByTagNameNS(w,'p'),words).filter(Boolean).join(' ')).join('\t'));
+      rows.push(cells.map(c=>Array.from(c.getElementsByTagNameNS(w,'p'),p=>words(p).replace(/[\t\n]+/g,' ')).filter(Boolean).join(' ')).join('\t'));
     }
     return rows.join('\n');
   }
