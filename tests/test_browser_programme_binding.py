@@ -57,20 +57,28 @@ class FixturePlayer:
 
 class BrowserProgrammeBinding(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.enterContext(patch("aioice.ice.get_host_addresses", return_value=["127.0.0.1"]))
+        _p = patch("aioice.ice.get_host_addresses", return_value=["127.0.0.1"])
+        _p.start()
+        self.addCleanup(_p.stop)
         self.manager = rtc.RTCManager(SimpleNamespace(stun="", REF_FILE="voice"))
         self.brain = SimpleNamespace(state="discussing", sessionid="on-air")
         self.brain.set_sessionid = Mock(side_effect=lambda sid: setattr(self.brain, "sessionid", sid))
-        self.enterContext(patch.dict(sys.modules, {"host.runner": SimpleNamespace(
-            runner=SimpleNamespace(brain=self.brain))}))
+        _p = patch.dict(sys.modules, {"host.runner": SimpleNamespace(
+            runner=SimpleNamespace(brain=self.brain))})
+        _p.start()
+        self.addCleanup(_p.stop)
         avatars = {}
         for sid, marker, freq in [("old", 38, 310), ("on-air", 192, 750)]:
             av = SimpleNamespace(opt=SimpleNamespace(REF_FILE="voice", programme_voice="voice"))
             avatars[sid] = av
             player = FixturePlayer(freq, marker)
             self.manager._programs[sid] = {"avatar": av, "player": player, "relay": MediaRelay()}
-        self.enterContext(patch.object(rtc.session_manager, "sessions", avatars))
-        self.enterContext(patch.object(self.manager, "_programme_voice_now", return_value="voice"))
+        _p = patch.object(rtc.session_manager, "sessions", avatars)
+        _p.start()
+        self.addCleanup(_p.stop)
+        _p = patch.object(self.manager, "_programme_voice_now", return_value="voice")
+        _p.start()
+        self.addCleanup(_p.stop)
         self.addAsyncCleanup(self.manager.shutdown)
         app = web.Application()
         app.router.add_post("/offer", self.manager.handle_offer)
@@ -137,7 +145,9 @@ class BrowserProgrammeBinding(unittest.IsolatedAsyncioTestCase):
         self.brain.set_sessionid.assert_not_called()
 
     async def test_same_session_refresh_still_replaces_only_own_peer(self):
-        replace = self.enterContext(patch.object(self.manager, "_replace_browser_peers", new_callable=AsyncMock))
+        _p = patch.object(self.manager, "_replace_browser_peers", new_callable=AsyncMock)
+        replace = _p.start()
+        self.addCleanup(_p.stop)
         target = await self.manager._browser_session({}, resume="on-air", viewer_id="stage-tab")
         self.assertEqual(target, ("on-air", False))
         replace.assert_awaited_once_with("on-air", "stage-tab")
