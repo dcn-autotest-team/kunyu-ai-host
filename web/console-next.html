@@ -230,6 +230,13 @@ button, select, textarea { border-radius: 8px; }
     .rail button { transition: background .16s ease, color .16s ease; }
     .rail button:not([aria-pressed="true"]):hover { background: var(--tile); border-radius: 7px; }
 }
+/* 会议议程嵌入卡：链接回归品牌色（去掉浏览器默认蓝），iframe 给足高度避免内层滚动条 */
+.agenda-entry-body a { color: var(--kt-text-2); text-decoration-color: var(--kt-border); }
+.agenda-entry-body a:hover { color: var(--kt-red-ink); }
+.agenda-entry iframe { height: clamp(430px, 64vh, 600px); background: var(--bg); }
+@media (max-width: 760px) {
+    .agenda-entry iframe { height: 520px; }
+}
 </style>
 </head><body>
 <header><div class="flex"><span class="logo"><svg width="0" height="0" aria-hidden="true" style="position:absolute;width:0;height:0"><defs><filter id="logo-light-ink" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 -.90 0 0 0   0 .10 0 0 0   0 -.90 1 0 0   0 0 0 1 0"/></filter></defs></svg><img data-logo-fixed src="/assets/kutai-logo-white.png" alt="神州鲲泰"></span><strong class="word">编导台</strong></div><div class="flex kt-header-actions"></div></header>

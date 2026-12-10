@@ -36,3 +36,20 @@
 .meeting-agenda .ma-pair{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;align-items:end}
 .meeting-agenda :where(button,summary,select,input,textarea):focus-visible{outline:2px solid var(--kt-red-ink);outline-offset:2px}
 @media(max-width:660px){.meeting-agenda .ma-grid{grid-template-columns:1fr}.meeting-agenda .ma-main{grid-row:1}.meeting-agenda ol{max-height:9rem}.meeting-agenda .ma-top{position:sticky;top:0;z-index:2;background:var(--s-panel-solid,var(--kt-surface-solid));padding:.35rem 0}}
+
+/* ── 工艺打磨：列表行分隔/悬停、浅色卡片层次、嵌入态不内滚 ── */
+.meeting-agenda [data-v=list] button{border-bottom:1px solid var(--kt-border-2);border-radius:0}
+.meeting-agenda [data-v=list] button:last-child{border-bottom:0}
+.meeting-agenda [data-v=list] button:hover:not([aria-pressed=true]){background:var(--kt-hover-bg)}
+.meeting-agenda [data-v=list] [aria-pressed=true]{border-radius:7px;border-bottom-color:transparent}
+.meeting-agenda .ma-listbox h3{padding-bottom:.55rem;border-bottom:1px solid var(--kt-border-2);margin-bottom:.3rem}
+html[data-theme="light"] .meeting-agenda .ma-main,
+html[data-theme="light"] .meeting-agenda .ma-listbox{box-shadow:0 1px 2px rgba(24,24,27,.05),0 12px 28px -30px rgba(24,24,27,.30)}
+.agenda-embedded .meeting-agenda ol{max-height:none}
+/* 预览卡：内容顶部、操作按钮吸底，避免高卡片下半部留一大片空白 */
+.meeting-agenda .ma-main{display:flex;flex-direction:column}
+.meeting-agenda .ma-main .ma-actions{margin-top:auto}
+/* 串词预览做成一块“提词屏”，高卡片时把空白变成有意的屏面 */
+.meeting-agenda .ma-line{background:var(--kt-surface-2);border:1px solid var(--kt-border-2);border-radius:10px;padding:.6rem .8rem;margin-top:.4rem}
+.meeting-agenda .ma-main .ma-line{flex:1 1 auto}
+.agenda-embedded .meeting-agenda .ma-line{max-height:none}
