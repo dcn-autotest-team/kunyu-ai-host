@@ -23,12 +23,17 @@ from server.show_state import (
 
 
 class FakeDeliver:
-    """最小 deliver 桩：记录 state 推送与 command，不碰网络。"""
+    """最小 deliver 桩：记录 state 推送与 command，不碰网络。
 
-    def __init__(self, online=True, ack=True, push_delay=0.0):
+    ``result`` 模拟舞台 ACK 里回传的实际效果（例如 record_start 的
+    ``{"recording": true}``）；为 None 时表示舞台只确认收到、没报效果。
+    """
+
+    def __init__(self, online=True, ack=True, push_delay=0.0, result=None):
         self._online = online
         self._ack = ack
         self._push_delay = push_delay
+        self._result = result
         self.pushed = []
         self.commands = []
 
@@ -46,8 +51,11 @@ class FakeDeliver:
         if not self._ack:
             return {"stage_online": True, "delivered": True, "acked": False,
                     "effect_ms": 50, "error": "timeout"}
-        return {"stage_online": True, "delivered": True, "acked": True,
-                "effect_ms": 3, "error": None}
+        reply = {"stage_online": True, "delivered": True, "acked": True,
+                 "effect_ms": 3, "error": None}
+        if self._result is not None:
+            reply["result"] = dict(self._result)
+        return reply
 
 
 class ShowStateTest(unittest.IsolatedAsyncioTestCase):
@@ -395,11 +403,38 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.state.snapshot()["avatar"]["desired"], "disconnected")
         await self._cmd("avatar_reconnect", lease=lease, revision=6)
         self.assertEqual(self.state.snapshot()["avatar"]["desired"], "connected")
+        # 录制状态不再由期望值冒充：没有舞台效果回执时保持未录制，
+        # 真实值由 test_record_state_follows_stage_ack 覆盖。
         await self._cmd("record_start", lease=lease, revision=7)
-        self.assertTrue(self.state.snapshot()["avatar"]["recording"])
+        self.assertFalse(self.state.snapshot()["avatar"]["recording"])
         await self._cmd("record_stop", lease=lease, revision=8)
         self.assertFalse(self.state.snapshot()["avatar"]["recording"])
         await self._cmd("captions_clear", lease=lease, revision=9)
+
+    async def test_record_state_follows_stage_ack(self):
+        """录制状态以舞台 ACK 回传的实际值为准，命令本身不改写。"""
+        lease = await self._acquire()
+        # 1) 舞台只确认收到、没报效果：保持未录制。
+        r = await self._cmd("record_start", lease=lease, revision=0,
+                            deliver=FakeDeliver(online=True, ack=True))
+        self.assertFalse(r["state"]["avatar"]["recording"])
+        self.assertTrue(r["ack"]["acked"])
+        # 2) 舞台确认已开录 → 跟随。
+        r = await self._cmd("record_start", lease=lease, revision=1,
+                            deliver=FakeDeliver(online=True, ack=True,
+                                                result={"recording": True}))
+        self.assertTrue(r["state"]["avatar"]["recording"])
+        self.assertEqual(r.get("stage_result"), {"recording": True})
+        # 3) 舞台确认已停止 → 跟随。
+        r = await self._cmd("record_stop", lease=lease, revision=2,
+                            deliver=FakeDeliver(online=True, ack=True,
+                                                result={"recording": False}))
+        self.assertFalse(r["state"]["avatar"]["recording"])
+        # 4) 回执与命令相反（如数字人未连接）：不改写已确认的状态。
+        r = await self._cmd("record_start", lease=lease, revision=3,
+                            deliver=FakeDeliver(online=True, ack=True,
+                                                result={"recording": False}))
+        self.assertFalse(r["state"]["avatar"]["recording"])
 
     async def test_graphic_preview_take_page_and_clear(self):
         lease = await self._acquire()
@@ -567,7 +602,8 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(r["degraded"])
         self.assertTrue(r["ack"]["delivered"])
         self.assertFalse(r["ack"]["acked"])
-        self.assertTrue(self.state.snapshot()["avatar"]["recording"])
+        # ACK 超时说明舞台没确认，不能把“期望开录”写成实际录制状态。
+        self.assertFalse(self.state.snapshot()["avatar"]["recording"])
 
     # ─── 审计 / 持久化 / 舞台上报 ─────────────────────────────────
     async def test_audit_jsonl_and_items(self):

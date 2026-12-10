@@ -443,8 +443,8 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(body["data"]["ack"]["delivered"])
         self.assertFalse(body["data"]["ack"]["acked"])
         self.assertEqual(body["data"]["revision"], 1)
-        # 超时不回滚控制面
-        self.assertTrue(self.state.snapshot()["avatar"]["recording"])
+        # 超时不回滚控制面，但也不能把“期望开录”写成实际录制状态。
+        self.assertFalse(self.state.snapshot()["avatar"]["recording"])
         await ws.close()
 
     async def test_stage_command_delivered_when_heartbeat_is_stale(self):
