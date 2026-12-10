@@ -12,6 +12,13 @@
  const keyOk=record=>record && typeof record.meeting_key==='string' && !!record.meeting_key &&
    Number.isSafeInteger(record.version) && record.version>=0;
  const same=(a,b)=>a && b && a.key===b.meeting_key && a.version===b.version;
+ // Compare JSON structurally: object member order is immaterial, cue order is not.
+ const equalJSON=(a,b)=>a===b || (!!a && !!b && typeof a==='object' && typeof b==='object' &&
+   Array.isArray(a)===Array.isArray(b) && Object.keys(a).length===Object.keys(b).length &&
+   Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k) && equalJSON(a[k],b[k])));
+ const confirms=(record,item)=>keyOk(record) && record.status==='live' &&
+   record.meeting_key===item.target.key && record.version===item.target.version+1 &&
+   record.rundown_id===item.id && equalJSON(record.plan,item.plan);
  const update=()=>{
    const writable=client.status().writable;
    saveButton.hidden=!dirty||!current||!writable;
@@ -52,6 +59,12 @@
      if(changed && (dirty||dialog.open)){
        conflict=true;rundownProblem='已切换会议，请先保留本地修改再重新打开编导台';paintRundown();return;
      }
+     // An ordinary disconnect can lose the response AFTER the PUT commits. The
+     // protected read may acknowledge only that exact record, never replay a save or TAKE.
+     if(dirty?.unconfirmed && !dialog.open && confirms(next,dirty)){
+       current=next;meetingWorkspaceKey=next.meeting_key;dirty=null;conflict=false;
+       note('本场节目单已同步，未切播','stage');return;
+     }
      if(dirty||dialog.open){
        if((dirty&&!same(dirty.target,next))||(editTarget&&!same(editTarget,next))){conflict=true;message('服务器节目单已变化，勿覆盖其他修改');}
        return;
@@ -85,15 +98,16 @@
    const item=dirty;generation++;saving=true;update();
    try{
      const saved=await client.saveMeetingPlan(item.target.key,item.target.version,item.id,item.plan);
-     if(!keyOk(saved)||saved.meeting_key!==item.target.key||saved.rundown_id!==item.id||
-        saved.version<=item.target.version)throw Error('未收到本场保存确认');
+     if(!confirms(saved,item))throw Error('未收到本场保存确认');
      current=saved;meetingWorkspaceKey=saved.meeting_key;
      if(dirty===item){dirty=null;conflict=false;}
      message('');
      note('本场节目单已保存，未切播','stage');
    }catch(error){
+     if(!error.status || error.status===408 || error.status<300 || error.status>=500)item.unconfirmed=true;
      if(error.status===409)conflict=true;
-     note(conflict?'节目单或会议已变化，本地修改未覆盖服务器。请先导出草稿。':'仅本页保留：'+error.message,'error');
+     note(conflict?'节目单或会议已变化，本地修改未覆盖服务器。请先导出草稿。':
+       item.unconfirmed?'未收到保存确认，正在核对本场节目单':'仅本页保留：'+error.message,'error');
    }finally{saving=false;update();}
  }
  window.KunyuDirectorMeetingReturn={
