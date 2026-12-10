@@ -292,6 +292,7 @@ class ShowState:
         now = int(self._clock())
         self._revision = 0
         self._avatar_intent_revision = 0
+        self._stage_presented_intent = None  # runtime proof; never restored from disk
         self._updated_at = now
         self._mode = "live"
         self._program: Dict[str, Any] = {
@@ -568,6 +569,14 @@ class ShowState:
         """Revision of the last explicit media command, never a heartbeat or scene cut."""
         return self._avatar_intent_revision
 
+    def held_stage_intent(self, sid: str) -> Optional[int]:
+        """An exact prior presentation, not a credential or a way to start media."""
+        if (self._avatar["desired"] == "connected" and sid and
+                self._stage_presented_intent == (self._avatar_intent_revision, sid) and
+                self.stage_session_id() in (None, sid)):
+            return self._avatar_intent_revision
+        return None
+
     def stage_session_id(self) -> Optional[str]:
         return _clean_sessionid(self._avatar.get("sessionid"))
 
@@ -701,6 +710,8 @@ class ShowState:
                          now_ms: Optional[int] = None) -> None:
         now = int(now_ms if now_ms is not None else self._clock())
         self._stage_connected = bool(online)
+        if online:
+            self._stage_presented_intent = None  # a newly selected primary must provide its own proof
         self._avatar["video"]["presented"] = False
         if online:
             self._stage_last_seen_ms = now
@@ -757,6 +768,10 @@ class ShowState:
         if isinstance(video, dict):
             width = _as_int(video.get("width"))
             height = _as_int(video.get("height"))
+            if (target["presented"] and (width or 0) > 2 and (height or 0) > 2 and
+                    self._avatar_intent_revision and self._avatar["desired"] == "connected" and
+                    _clean_sessionid(data.get("sessionid"))):
+                self._stage_presented_intent = (self._avatar_intent_revision, self.stage_session_id())
             frames = _as_int(video.get("frames", video.get("decoded_frames")))
             dropped = _as_int(video.get("dropped", video.get("dropped_frames")))
             frame_age = _as_int(video.get("last_frame_age_ms"))

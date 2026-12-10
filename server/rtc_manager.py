@@ -99,6 +99,9 @@ class RTCManager:
         self._programs: Dict[str, dict] = {}
         # sessionid -> 最后一个观众离开后的回收定时器
         self._release_timers: Dict[str, asyncio.TimerHandle] = {}
+        # Show Control supplies proof of a specific, still-owned programme.
+        # No proof (or no Show Control installed) leaves normal idle GC unchanged.
+        self.stage_hold_marker = None
         # 页面刷新/切页后的续接宽限；会议进行中给更长窗口
         self.detach_grace = float(os.environ.get("KUNYU_RTC_DETACH_GRACE_SEC", "30"))
         self.meeting_grace = float(os.environ.get("KUNYU_RTC_MEETING_GRACE_SEC", "600"))
@@ -794,6 +797,11 @@ class RTCManager:
         if timer is not None:
             timer.cancel()
         was_connected = self._peer_connected.pop(pc, False)
+        # The browser's role alone is not proof: a marker requires the server's
+        # authenticated primary stage and a corroborating on-screen session.
+        hold = None
+        if was_connected and self._viewer_roles.get(pc) == "stage" and self._viewer_ids.get(pc):
+            hold = self._read_stage_hold(sessionid)
         self._viewer_ids.pop(pc, None)
         self._viewer_roles.pop(pc, None)
         self._viewer_seq.pop(pc, None)
@@ -815,18 +823,34 @@ class RTCManager:
         if expired and not was_connected and not meeting_bound:
             await self.close_session(sessionid)
             return
-        self._schedule_release(sessionid, meeting_bound)
+        self._schedule_release(sessionid, meeting_bound, hold=hold)
 
-    def _schedule_release(self, sessionid, meeting_bound):
+    def _read_stage_hold(self, sid):
+        if not callable(self.stage_hold_marker):
+            return None
+        try:
+            return self.stage_hold_marker(sid)
+        except Exception:
+            logger.warning("[RTC] stage hold proof unavailable", exc_info=True)
+            return None
+
+    def _schedule_release(self, sessionid, meeting_bound, *, hold=None, recheck=False):
         if sessionid in self._release_timers or not session_manager.has_session(sessionid):
             return
         delay = self.meeting_grace if meeting_bound else self.detach_grace
+        # On a positively identified hold, recheck once a minute; never spin on
+        # a zero grace configuration or allocate more than one timer per SID.
+        if recheck:
+            delay = 60.0
         loop = asyncio.get_running_loop()
         logger.info("[RTC] session %s idle in %.0fs (meeting=%s)",
                     sessionid, delay, meeting_bound)
-        self._release_timers[sessionid] = loop.call_later(
-            delay, lambda: asyncio.ensure_future(self._release_if_idle(sessionid))
-        )
+        async def expire():
+            # End/reattach may have replaced this timer while its task was queued.
+            if self._release_timers.get(sessionid) is handle:
+                await self._release_if_idle(sessionid, hold=hold)
+        handle = loop.call_later(delay, lambda: asyncio.ensure_future(expire()))
+        self._release_timers[sessionid] = handle
 
     def notice_meeting_change(self, sessionid, live):
         """会议开始/结束时重新计算无人观看会话的宽限。
@@ -843,14 +867,15 @@ class RTCManager:
         self._cancel_release(sessionid)
         self._schedule_release(sessionid, meeting_bound=bool(live))
 
-    async def _release_if_idle(self, sessionid):
+    async def _release_if_idle(self, sessionid, *, hold=None):
         self._release_timers.pop(sessionid, None)
         if self.pcs_by_session.get(sessionid):
             return
         if not session_manager.has_session(sessionid):
             return
-        # 会议在宽限期内结束也不额外提前回收；宽度只影响下一次“开画面”的
-        # 建会话成本，不影响会议数据。到期即释放，避免无人观看时长期占 GPU。
+        if hold is not None and self._read_stage_hold(sessionid) == hold:
+            self._schedule_release(sessionid, meeting_bound=False, hold=hold, recheck=True)
+            return
         logger.info("[RTC] releasing idle program session %s", sessionid)
         await self.close_session(sessionid)
 
