@@ -265,7 +265,7 @@ def rewrite_text(body, prefix, content_type, public_base, ice_script=b""):
 
 class ProxyConfig:
     def __init__(self, prefix, app, tts, user, password, app_scheme="https", tts_scheme="http",
-                 ice_script=b""):
+                 ice_script=b"", deck_public_origin=""):
         self.prefix = "/" + prefix.strip("/")
         self.app = app
         self.tts = tts
@@ -274,6 +274,16 @@ class ProxyConfig:
         self.app_scheme = app_scheme
         self.tts_scheme = tts_scheme
         self.ice_script = ice_script
+        # For an outer TLS proxy which replaces Host. Never infer a trusted
+        # upload origin from a client-supplied X-Forwarded-* header.
+        self.deck_public_origin = deck_public_origin.rstrip("/")
+        if self.deck_public_origin:
+            parsed = urlsplit(self.deck_public_origin)
+            if (parsed.scheme not in ("http", "https") or not parsed.hostname or
+                    parsed.username is not None or parsed.password is not None or
+                    parsed.path or parsed.query or parsed.fragment or
+                    self.deck_public_origin != f"{parsed.scheme}://{parsed.netloc}"):
+                raise ValueError("KUNYU_DECK_PUBLIC_ORIGIN must be one http(s) origin")
         # Do not use /tts: the app itself has legacy /tts/index.html pages.
         self.tts_prefix = self.prefix + "/_tts"
 
@@ -552,6 +562,27 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Upgrade", "").lower() == "websocket":
             self._proxy_websocket(upstream, upstream_path)
             return
+        # The upstream deck route compares Origin with its own scheme/Host.
+        # Translate only the authenticated, verified same-origin deck upload.
+        # Keep unrelated requests, multipart content, token and app checks intact.
+        deck_origin = None
+        if not is_tts and self.command == "POST" and path == cfg.prefix + "/api/show/decks":
+            origins = self.headers.get_all("Origin", [])
+            if origins:
+                host_header = self.headers.get("Host", "")
+                loopback = re.fullmatch(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?",
+                                        host_header, re.I)
+                public_proto = "http" if loopback else "https"
+                expected = cfg.deck_public_origin or f"{public_proto}://{host_header}"
+                same_site = self.headers.get("Sec-Fetch-Site")
+                # Without an operator-pinned origin require the browser's
+                # forbidden-to-JS same-origin metadata as well as native Host.
+                if (len(origins) != 1 or origins[0] != expected or
+                        (same_site != "same-origin" and not (same_site is None and cfg.deck_public_origin))):
+                    self.close_connection = True
+                    self.send_error(403, "Deck upload origin is not allowed")
+                    return
+                deck_origin = f"{cfg.app_scheme}://{host}:{port}"
         body = self._read_body()
 
         headers = {}
@@ -559,6 +590,8 @@ class Handler(BaseHTTPRequestHandler):
             lower = key.lower()
             if lower in ("host", "authorization", "content-length", "connection", "accept-encoding"):
                 continue
+            if deck_origin is not None and lower == "origin":
+                value = deck_origin
             headers[key] = value
         # Always ask upstream for identity bytes: text must be rewritten and we
         # compress once here (before the tunnel) instead of trusting upstream.
@@ -572,7 +605,21 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 conn = _upstream_connection(scheme, host, port)
                 conn.request(self.command, upstream_path, body=body or None, headers=headers)
-                resp = conn.getresponse()
+                # A presentation may use up to 70+10+70 seconds across the
+                # three bounded converter phases. Only that POST gets a longer
+                # response-header wait; restore the pooled socket immediately.
+                if (self.command == "POST" and not is_tts and
+                        path == cfg.prefix + "/api/show/decks" and conn.sock is not None):
+                    sock = conn.sock
+                    previous_timeout = sock.gettimeout()
+                    sock.settimeout(180)
+                    try:
+                        resp = conn.getresponse()
+                    finally:
+                        if sock.fileno() >= 0:
+                            sock.settimeout(previous_timeout)
+                else:
+                    resp = conn.getresponse()
                 resp_headers = list(resp.getheaders())
                 status = resp.status
                 reason = resp.reason
@@ -727,7 +774,7 @@ def main():
         raise SystemExit(2)
     config = ProxyConfig(args.prefix, parse_hostport(args.app), parse_hostport(args.tts),
                          args.user, password, args.app_scheme, args.tts_scheme,
-                         ice_script)
+                         ice_script, os.environ.get("KUNYU_DECK_PUBLIC_ORIGIN", ""))
     Handler.config = config
     server = ThreadingHTTPServer((listen_host, listen_port), Handler)
     server.daemon_threads = True

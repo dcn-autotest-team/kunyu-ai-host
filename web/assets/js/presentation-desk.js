@@ -23,7 +23,15 @@
     view.changed?.(d,page);img.className='deck-page-image';img.alt=d.title+' · 第 '+page+' 页';
     function ready(ok){if(view?.editor===editor && img.isConnected && active()===d && pageOf(d)===page){const staged=view.isStaged?.(d,page);apply.disabled=!ok||staged;if(view.isStaged)apply.textContent=staged?'已在待播':'应用到待播';
       if(view.hint)view.hint.textContent=staged?'待播已是这一页':'将这一页送入待播，再确认上屏';}}
-    img.onload=()=>ready(true);img.onerror=()=>{ready(false);img.alt='此页读取失败，请重新添加文件。'};img.src=url(d.id,page);
+    img.onload=()=>ready(true);
+    img.onerror=()=>{
+      if(!img.isConnected||view?.editor!==editor||active()!==d||pageOf(d)!==page)return;
+      ready(false);img.hidden=true;
+      const fault=el('div');fault.className='deck-page-error';fault.setAttribute('role','status');
+      fault.append(el('span','第 '+page+' 页未能加载。'),btn('重试',renderEditor));img.after(fault);
+      if(view.hint)view.hint.textContent='确认网络连接；若重试仍失败，请重新添加文稿。';
+    };
+    img.src=url(d.id,page);
     const nav=el('div');nav.className='deck-pages';
     const turn=n=>{positions.set(d.id,n);renderEditor()};
     const prev=btn('‹',()=>turn(page-1)), next=btn('›',()=>turn(page+1));
@@ -50,18 +58,26 @@
     for(const [i,file] of files.entries()){
       report='转换中 '+(i+1)+' / '+files.length+' · '+file.name;renderList();
       try{
-        if(file.size>32*1024**2)throw Error('超过 32 MB');
+        if(!file.size)throw Error('文件为空，请重新选择');
+        if(file.size>32*1024**2)throw Error('超过 32 MB，请压缩或拆分后再添加');
         const form=new FormData();form.append('file',file);const headers={};
         try{const token=localStorage.getItem('kunyu_control_token_v1');if(token)headers['X-Control-Token']=token}catch{}
         const res=await fetch('/api/show/decks',{method:'POST',headers,body:form});
         if([404,405].includes(res.status))throw Error('文稿服务尚未启用');
         if(res.status===401)throw Error('请设置编导控制令牌');
-        const item=await res.json();if(!res.ok||!valid(item))throw Error(item.message||'转换失败');
+        let item=null;try{item=await res.json()}catch{/* relay errors may be HTML */}
+        if(!res.ok){
+          if(typeof item?.message==='string'&&item.message)throw Error(item.message);
+          const errors={403:'此访问地址未获文稿上传许可，请检查入口配置',413:'上传入口拒绝了文件大小，请压缩文件或联系管理员',
+            429:'另一份文稿正在转换，请稍后再试',502:'文稿服务未响应，请稍后再试',503:'文稿服务暂不可用',504:'文稿转换等待超时，请稍后再试'};
+          throw Error(errors[res.status]||'文稿上传失败（HTTP '+res.status+'）');
+        }
+        if(!valid(item))throw Error('文稿服务未返回页数，请确认已登录编导台后重试');
         const d={...item,cueId:cue.id,cueTitle:cue.title,speaker:who.trim()};decks.push(d);if(!view?.inline||cueId===cue.id)selected=d.id;
         sessionStorage.setItem(storageKey,JSON.stringify(decks));
-      }catch(err){failed.push(file.name+'：'+err.message)}
+      }catch(err){failed.push(file.name+'：'+(err instanceof TypeError?'网络连接中断，请重新添加':err.message))}
     }
-    busy=false;report=failed.length?failed.join('；'):'文稿已就绪，尚未上屏。';renderList();renderEditor();
+    busy=false;report=failed.length?failed.join('；'):'文稿已添加，尚未上屏。';renderList();renderEditor();
   }
   function renderList(){
     if(!view)return;
@@ -75,10 +91,10 @@
         pick.className='deck-file';pick.setAttribute('aria-pressed',String(selected===d.id));list.append(pick);
       }
       const file=el('input');file.type='file';file.accept='.ppt,.pptx,.pdf';file.multiple=true;file.hidden=true;
-      const add=btn('添加 PPT',()=>file.click());add.disabled=busy;
+      const add=btn('添加文稿',()=>file.click());add.disabled=busy;
       const target=choices.find(c=>c.id===cueId)||choices[0];
       file.onchange=()=>upload(Array.from(file.files),target,target.speaker||'');
-      const tools=el('div');tools.className='deck-add';tools.append(add,file,el('small','PPT、PPTX 或 PDF · 每份最多 32 MB'));
+      const tools=el('div');tools.className='deck-add';tools.append(add,file,el('small','PPT、PPTX 或 PDF · 每份最多 32 MB、50 页'));
       list.append(tools);
       if(report){const status=el('small',report);status.setAttribute('role','status');list.append(status)}
       return;
@@ -88,7 +104,7 @@
     cue.onchange=()=>{cueId=cue.value};
     const who=el('input');who.placeholder='讲者姓名';who.maxLength=80;who.setAttribute('aria-label','讲者姓名');who.value=speaker;
     const file=el('input');file.type='file';file.multiple=true;file.accept='.ppt,.pptx,.pdf';file.hidden=true;
-    const add=btn('添加 PPT',()=>file.click());
+    const add=btn('添加文稿',()=>file.click());
     who.oninput=()=>{speaker=who.value;add.disabled=busy||!speaker.trim()};
     const known=el('datalist');known.id='deck-speakers';
     for(const name of new Set(decks.map(d=>d.speaker)))known.append(new Option(name));
