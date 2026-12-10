@@ -8,6 +8,7 @@
     <script src="/assets/theme.js"></script>
     <link rel="stylesheet" href="/assets/theme.css">
     <link rel="stylesheet" href="/assets/console.css?v=20261209-director-integrated-1">
+    <link rel="stylesheet" href="./assets/meeting-agenda-entry.css?v=1">
 </head>
 <body class="console studio-demo" data-concept="space">
 <svg class="icon-sprite" aria-hidden="true" focusable="false" width="0" height="0">
@@ -99,6 +100,14 @@
 </section>
 
 <main class="studio-main">
+    <details class="s-panel agenda-entry" id="meetingAgenda">
+        <summary>会议议程与串讲 <span>本机彩排</span></summary>
+        <div class="agenda-entry-body">
+            <p>编排议程和串词，再从开场试听。这里不会控制正式舞台。</p>
+            <p><a class="btn quiet" href="./meeting-agenda.html">打开完整工作区</a></p>
+            <iframe title="会议议程与串讲" src="./meeting-agenda.html?embedded=1" loading="lazy" sandbox="allow-scripts allow-downloads"></iframe>
+        </div>
+    </details>
     <section class="normal-task s-panel" id="normalTask" aria-labelledby="normalTitle" hidden>
         <div class="normal-brief"><span class="desk-eyebrow">现场助手</span><h2 id="normalTitle">本次要做什么？</h2>
             <p id="normalHint">先核对舞台和控制权；未接管也可以做本机练习。</p>
@@ -441,5 +450,7 @@
 <script src="/assets/js/stage-sidebar.js?v=20261208c"></script>
 <script src="/assets/console-materials.js?v=20261209-materials-1"></script>
 <script src="/assets/console.js?v=20261209-director-integrated-1"></script>
+<script src="./assets/js/meeting-agenda-entry.js?v=1"></script>
 </body>
 </html>
+

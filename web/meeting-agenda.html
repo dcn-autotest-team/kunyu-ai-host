@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>会议议程与串讲 · 鲲语编导台</title>
+  <link rel="stylesheet" href="./assets/theme.css">
+  <link rel="stylesheet" href="./assets/meeting-agenda-desk.css?v=1">
+  <link rel="stylesheet" href="./assets/meeting-agenda-page.css?v=1">
+  <script defer src="./assets/js/kickoff-core.js"></script>
+  <script defer src="./assets/js/kickoff-desk-programs.js"></script>
+  <script defer src="./assets/js/meeting-agenda-runner.js?v=1"></script>
+  <script defer src="./assets/js/meeting-agenda-desk.js?v=1"></script>
+  <script defer src="./assets/js/meeting-agenda-page.js?v=1"></script>
+</head>
+<body>
+<main class="agenda-page">
+  <header class="agenda-page-top">
+    <a href="./console.html">鲲语编导台</a>
+    <button id="agendaTheme" class="agenda-page-button" type="button">切换浅色</button>
+  </header>
+  <p id="agendaScope" class="agenda-scope">隔离彩排，不接正式舞台。</p>
+  <div class="agenda-audio">
+    <label><input type="checkbox" id="agendaAudio"> 本机试听（请戴耳机）</label>
+    <p id="agendaAudioStatus" role="status">默认静音，按串词模拟推进。</p>
+  </div>
+  <section id="meetingAgendaDesk" aria-label="会议议程与串讲">
+    <p>正在加载会议议程。</p>
+  </section>
+  <noscript>开启 JavaScript 后可使用议程和彩排。</noscript>
+</main>
+</body>
+</html>
