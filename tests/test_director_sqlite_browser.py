@@ -156,3 +156,94 @@ class SqliteBrowser(unittest.IsolatedAsyncioTestCase):
         await expect(self.page.locator('#rbLease')).to_contain_text('已接管')
         self.assertEqual(self.stage_writes,['lease_acquire'])
         await expect(self.page.locator('#pgNum')).to_contain_text('第 2 / 2 页')
+
+    async def _save_without_response(self, supersede=False):
+        # Forward the real PUT: SQLite commits successfully. Drop the HTTP
+        # response before the browser sees it, without reissuing a PUT.
+        import asyncio
+        written = asyncio.Event()
+        async def cut(route):
+            if route.request.method != 'PUT':
+                return await route.continue_()
+            real = await route.fetch()
+            self.assertEqual(real.status, 200, await real.text())
+            if supersede:
+                # Simulate an intervening save of the *same* plan: do not
+                # mistake a later revision for this exact save.
+                copy_of_put = route.request.post_data_json
+                copy_of_put['expected_version'] += 1
+                async with self.up.put(self.base+'/api/show/meeting-session',
+                        headers=self.headers, json=copy_of_put) as other:
+                    self.assertEqual(other.status, 200, await other.text())
+            await route.abort('failed')
+            written.set()
+        await self.context.route('**/kunyu/api/show/meeting-session', cut)
+        self.paths.clear();self.stage_writes.clear()
+        await self.page.locator('.desk-open').click()
+        editor=self.page.frame_locator('#deskFrame')
+        await editor.locator('[data-cue-id=c-b]').click()
+        await editor.locator('#edit-title').fill('断线前的定稿')
+        await editor.locator('#plan-handoff').click()
+        await asyncio.wait_for(written.wait(), 8)
+        await self.context.unroute('**/kunyu/api/show/meeting-session', cut)
+
+    async def test_lost_save_ack_matches_sqlite_and_next_edit_works(self):
+        await self._save_without_response()
+        await expect(self.page.locator('#message')).to_contain_text('本场节目单已同步',timeout=12000)
+        await expect(self.page.locator('#saveMeetingPlan')).to_be_hidden()
+        self.assertEqual(director.read(self.db,'A')['version'],2)
+        self.assertEqual(sum(m=='PUT' for m,_ in self.paths),1)
+        self.assertFalse(set(self.stage_writes)-{'lease_renew'})
+        await self.page.locator('.desk-open').click()
+        editor=self.page.frame_locator('#deskFrame')
+        await editor.locator('[data-cue-id=c-b]').click()
+        await editor.locator('#edit-title').fill('断线恢复后仍能修改')
+        await editor.locator('#plan-handoff').click()
+        await expect(self.page.locator('#message')).to_contain_text('本场节目单已保存')
+        saved=director.read(self.db,'A')
+        self.assertEqual((saved['version'],saved['plan']['cues'][1]['title']),(3,'断线恢复后仍能修改'))
+
+    async def test_lost_save_ack_later_identical_revision_remains_conflict(self):
+        await self._save_without_response(supersede=True)
+        await expect(self.page.locator('#meetingPlanStatus')).to_contain_text('勿覆盖其他修改',timeout=12000)
+        await expect(self.page.locator('#saveMeetingPlan')).to_be_disabled()
+        self.assertEqual(director.read(self.db,'A')['version'],3)
+        self.assertEqual(sum(m=='PUT' for m,_ in self.paths),1)
+        self.assertFalse(set(self.stage_writes)-{'lease_renew'})
+
+    async def test_intervening_commit_before_put_view_does_not_confirm_our_save(self):
+        # Hold the first writer after COMMIT but before the route reads its
+        # response. A second, authorized writer really commits the next revision.
+        import asyncio
+        import threading
+        committed, resume = threading.Event(), threading.Event()
+        original=director.save_plan
+        def after_commit(path,key,version,rundown,serialized,**kwargs):
+            original(path,key,version,rundown,serialized,**kwargs)
+            if version==1:
+                committed.set()
+                if not resume.wait(6):
+                    raise TimeoutError('second writer did not finish')
+        with patch.object(director,'save_plan',after_commit):
+            await self.page.locator('.desk-open').click()
+            editor=self.page.frame_locator('#deskFrame')
+            await editor.locator('[data-cue-id=c-b]').click()
+            await editor.locator('#edit-title').fill('本页保留的定稿')
+            await editor.locator('#plan-handoff').click()
+            try:
+                self.assertTrue(await asyncio.to_thread(committed.wait,5))
+                existing=director.read(self.db,'A')
+                rival=copy.deepcopy(existing['plan'])
+                rival['cues'][1]['title']='同场另一编导的内容'
+                actor=await self.page.evaluate("sessionStorage.getItem('kunyu_show_actor_v1')")
+                async with self.up.put(self.base+'/api/show/meeting-session', headers=self.headers,
+                        json=dict(meeting_key='A',expected_version=2,rundown_id=existing['rundown_id'],
+                                  lease_id=self.lease,actor=actor,plan=rival)) as response:
+                    self.assertEqual(response.status,200,await response.text())
+            finally:
+                resume.set()
+        await expect(self.page.locator('#meetingPlanStatus')).to_contain_text('勿覆盖其他修改',timeout=12000)
+        await expect(self.page.locator('#saveMeetingPlan')).to_be_disabled()
+        await expect(self.page.locator('#list')).to_contain_text('本页保留的定稿')
+        saved=director.read(self.db,'A')
+        self.assertEqual((saved['version'],saved['plan']['cues'][1]['title']),(3,'同场另一编导的内容'))
