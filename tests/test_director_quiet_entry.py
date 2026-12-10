@@ -1,6 +1,6 @@
 """Formal director entry: real browser / ShowState and a protocol stage, no production I/O."""
 import unittest
-import test_console_rehearsal as _fixture
+from tests import test_console_rehearsal as _fixture
 
 
 class QuietDirector(unittest.IsolatedAsyncioTestCase):
