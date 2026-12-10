@@ -16,15 +16,21 @@
   <link rel="stylesheet" href="./assets/kickoff.css?v=20261210-tools1">
   <link rel="stylesheet" href="./assets/meeting-flow.css?v=20261210-flow2">
   <style>
+    .cue-deck { border:1px solid var(--kt-border-2); border-radius:8px; padding:12px; margin:12px 0; min-width:0 }
+    .cue-deck legend { padding:0 4px;font-weight:650 }
+    .cue-deck .deck-actions { display:flex;gap:8px;align-items:center;flex-wrap:wrap }
+    .cue-deck img { object-fit:contain;width:120px;max-width:100%;max-height:76px }
+    .cue-deck small { overflow-wrap:anywhere }
+    .cue-deck select { width:auto;max-width:100% }
     .embedded-desk .eyebrow { display:none }
     .embedded-desk .rundown .cue-tools { padding:10px 16px; border-top:1px solid var(--kt-border-2) }
     .embedded-desk #desk-tools-disclosure > summary { margin:0; width:fit-content }
     .embedded-desk .plan-actions { margin-left:auto }
   </style>
-  <script defer src="./assets/js/kickoff-core.js"></script>
+  <script defer src="./assets/js/kickoff-core.js?v=20261210-cue-material"></script>
   <script defer src="./assets/js/kickoff-desk-programs.js"></script>
   <script defer src="./assets/js/meeting-flow.js?v=20261210-rundown"></script>
-  <script defer src="./assets/js/kickoff-app.js?v=20261210-rundown"></script>
+  <script defer src="./assets/js/kickoff-app.js?v=20261210-cue-material"></script>
   <script defer src="./assets/js/agenda-sources.js"></script>
 </head>
 <body>
@@ -60,7 +66,7 @@
   <div id="plan-tools" class="card plan-tools" hidden>
     <div class="section-head tools-head">
       <div><p class="eyebrow">PLAN TOOLS</p><h2>编排工具</h2></div>
-      <span class="tag">仅在本机</span>
+      <span class="tag">编排中</span>
     </div>
     <div class="tools-rack">
       <section class="tool-block" aria-labelledby="tool-template-title">
@@ -125,7 +131,7 @@
         <span class="tool-drawer-chevron" aria-hidden="true"></span>
       </summary>
       <div class="tool-body backup-body">
-        <p class="tool-note">备份只含节目单与主持词，不含问答草稿和彩排记录。</p>
+        <p class="tool-note">备份包含节目单和文稿引用，不包含文件本身。</p>
         <div class="tool-actions">
           <button id="plan-export" class="plain" type="button">导出备份</button>
           <button id="plan-import-button" class="plain" type="button">恢复备份</button>
@@ -164,6 +170,19 @@
           <div class="form-row topic-row"><label for="edit-topic">议题<input id="edit-topic" disabled name="topic" type="text"></label><label for="edit-kind">展示类型<select id="edit-kind" disabled name="kind"><option value="fixed">鲲语定稿</option><option value="human">真人环节</option><option value="break">茶歇或过渡</option><option value="qa">受控问答</option><option value="buffer">机动时间</option></select></label></div>
           <div id="edit-qa-fields" class="form-row topic-row" hidden><label for="edit-question">正式问题<input id="edit-question" disabled type="text" name="question"></label><label for="edit-backup-question">备用问题<input id="edit-backup-question" disabled type="text" name="backupQuestion"></label></div>
           <label for="edit-content">主持词 / 环节内容<textarea id="edit-content" disabled name="content" rows="3"></textarea></label><label for="edit-backup">备用串词<textarea id="edit-backup" disabled name="backup" rows="2"></textarea></label>
+          <fieldset class="cue-deck" id="cue-deck-box" disabled>
+            <legend>上屏资料</legend>
+            <div class="deck-actions"><img id="cue-deck-thumb" alt="文稿预览" hidden>
+              <small id="cue-deck-name">PPT、PPTX 或 PDF · 每份最多 32 MB</small>
+              <label id="cue-deck-pages" hidden>起播页 <select id="cue-deck-page" aria-label="文稿起播页"></select></label>
+            </div>
+            <div class="deck-actions"><button id="cue-deck-pick" class="plain" type="button">添加文稿</button>
+              <input id="cue-deck-file" type="file" accept=".ppt,.pptx,.pdf" aria-label="选择上屏文稿" hidden>
+              <button id="cue-deck-remove" class="quiet" type="button" hidden>移除</button>
+              <button id="cue-deck-cancel" class="quiet" type="button" hidden>取消上传</button>
+              <small id="cue-deck-note" role="status" aria-live="polite"></small>
+            </div>
+          </fieldset>
           <button class="plain" type="submit" disabled>保存环节修改</button>
         </form>
       </section>
