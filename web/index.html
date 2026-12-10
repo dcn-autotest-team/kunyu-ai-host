@@ -1396,7 +1396,7 @@
                         <button class="stage-btn icon-only stage-btn-sm" id="btnDownload" onclick="downloadRecord()" disabled aria-label="下载录像" title="下载录像">
                             <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
                         </button>
-                        <button class="stage-btn" id="btnAudio" aria-label="开启声音" title="开启声音" onclick="enableAudio()" style="display:none;">
+                        <button class="stage-btn" id="btnAudio" aria-label="开启声音" title="开启声音" onclick="enableAudio(true)" style="display:none;">
                             <svg class="icon" aria-hidden="true"><use href="#i-volume"/></svg>
                         </button>
                     </div>
@@ -1522,7 +1522,7 @@
 <img id="stageDeckPage" hidden alt="正在播出的演示文稿" style="position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#08090c;z-index:1899;pointer-events:none">
 <div id="programOverlayCaption" class="bigscreen-caption" aria-hidden="true"></div>
 <div id="stageOutputRecovery">
-    <button id="bigscreenAudio" class="bigscreen-exit" hidden onclick="enableAudio()">开启声音</button>
+    <button id="bigscreenAudio" class="bigscreen-exit" hidden onclick="enableAudio(true)">开启声音</button>
     <button id="confirmNativeBigscreen" class="bigscreen-exit" hidden onclick="enterBigScreen()">进入浏览器全屏</button>
 </div>
 <div id="showBlackout" class="show-overlay show-blackout" hidden>
@@ -1858,6 +1858,7 @@ let viewerInstance = null;
 // #audio 元素上，<video controls> 只改 video.muted/volume，所以两套元素必须桥接，
 // 否则原生静音按钮看起来“无效”。
 let pageAudioMuted = false;
+let lastLocalAudibleVolume = 0.5; // Explicit local recovery only; never raise a zero on a state push.
 let audioNeedsGesture = false;
 let legacyProgramMuted = false;
 let _audioPausedWithPicture = false;
@@ -1940,6 +1941,7 @@ function bindNativeAudioControls() {
         resumePictureAudio(audio);
     });
     video.addEventListener('volumechange', () => {
+        if (video.volume > 0) lastLocalAudibleVolume = video.volume;
         const expected = _videoAudioExpected;
         if (expected && video.muted === expected.muted && video.volume === expected.volume) {
             return;   // 程序回写引发的 volumechange，不是用户操作
@@ -2267,7 +2269,7 @@ function renderAudioPrompt(serverMuted = programAudioMuted()) {
     const video = document.getElementById('video');
     const big = document.getElementById('bigscreen');
     const paused = _previewHeld && video && video.srcObject && (!big || big.hidden);
-    const localMuted = audio && audio.srcObject && (pageAudioMuted || (!viewerAudioOwner && !viewerAudioOverride));
+    const localMuted = audio && audio.srcObject && (audio.volume === 0 || pageAudioMuted || (!viewerAudioOwner && !viewerAudioOverride));
     const offerListen = !paused && (audioNeedsGesture || localMuted);
     const btn = document.getElementById('btnAudio');
     if (btn) {
@@ -2295,13 +2297,19 @@ function hideAudioHint() {
     renderAudioPrompt();
 }
 
-function enableAudio() {
+function enableAudio(restoreLocalVolume = false) {
     const audioEl = document.getElementById('audio');
     if (programAudioMuted() || holdVoiceForPausedPreview(audioEl)) return;
+    const video = document.getElementById('video');
+    if (video.volume === 0) {
+        if (!restoreLocalVolume) return; // Legacy remote requests cannot override a local zero.
+        video.volume = lastLocalAudibleVolume;
+        _videoAudioExpected = {muted: video.muted, volume: video.volume};
+    }
     viewerAudioOverride = true;
     pageAudioMuted = false;
+    audioEl.volume = video.volume;
     applyViewerAudio();
-    audioEl.volume = document.getElementById('video').volume;
     const source = audioEl.srcObject;
     audioEl.play().then(() => {
         if (audioEl.srcObject === source) hideAudioHint();
