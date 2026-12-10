@@ -1703,11 +1703,11 @@ function tickOpening() {
     if (drivingState !== 'opening') { clearInterval(_openingTicker); _openingTicker = null; return; }
     const s = Math.floor((Date.now() - _openingStartedAt) / 1000);
     if (_answerAppliedAt !== null && performance.now() - _answerAppliedAt >= STAGE_FIRST_FRAME_MS) {
-        if (pc && pc.transport !== 'https' && canSwitchStageMedia() && switchStageMedia(connectSeq, pc)) return;
-        // 没有可用同源通道时，保留原连接等待晚到首帧。
+        // Keep the original receiver until a safe same-programme fallback is authorized.
         clearInterval(_openingTicker); _openingTicker = null;
         drivingState = 'delayed';
         setStatusCopy('尚未收到数字人画面', pictureWaitCopy() + '可继续等待或点「重新连接」。');
+        void tryDelayedFirstFrame();
     }
     const wait = document.getElementById('videoStatusWait');
     if (wait) {
@@ -2571,7 +2571,31 @@ function retryStageMedia(generation, previous, stalled = false) {
         switchStageMedia(generation, previous, route.liveSid);
     }, delay);
 }
+// The first-frame deadline may fire before the control WS grants primary rights.
+// Don't redial, create another meeting, or cut a healthy WebRTC receiver while
+// the existing programme's single-use media ticket is being verified.
+let firstFrameTicket = null;
+async function tryDelayedFirstFrame() {
+    const previous = pc, seq = connectSeq, sid = sessionid;
+    const waiting = () => !manualDisconnect && previous && pc === previous && connectSeq === seq
+        && sessionid === sid && !!sid && previous.transport !== 'https' && drivingState === 'delayed'
+        && !_sawRemoteFrame && _answerAppliedAt !== null && canSwitchStageMedia()
+        && window.ShowAgent?.supportsMediaResume;
+    if (!waiting() || firstFrameTicket?.seq === seq) return;
+    const entry = firstFrameTicket = {seq};
+    const request = new AbortController();
+    const timer = setTimeout(() => request.abort(), 4000);
+    try {
+        const ticket = await window.ShowAgent.mediaTicket(stageViewerId(), sid, request.signal, true);
+        if (ticket && waiting()) switchStageMedia(seq, previous, sid, ticket);
+    } catch (_) { /* original receiver stays attached; a later grant can retry */ }
+    finally {
+        clearTimeout(timer);
+        if (firstFrameTicket === entry) firstFrameTicket = null;
+    }
+}
 function recoverOnStageReturn() {
+    if (drivingState === 'delayed') void tryDelayedFirstFrame();
     if (httpsStageRoute?.pending && !pc && !manualDisconnect && canSwitchStageMedia()) {
         retryStageMedia(connectSeq, null);
     }
@@ -2581,7 +2605,7 @@ window.addEventListener('kunyu-stage-media-granted', recoverOnStageReturn);
 window.addEventListener('kunyu-stage-media-standby', () => {
     if (httpsStageRoute) { httpsStageRoute.standby = true; httpsStageRoute.pending = false; }
 });
-function switchStageMedia(seq, previous, resumeOnlySid = '') {
+function switchStageMedia(seq, previous, resumeOnlySid = '', checkedTicket = '') {
     if (seq !== connectSeq || pc !== previous || !canSwitchStageMedia()) return false;
     if (!httpsStageRoute) httpsStageRoute = {liveSid: '', attempts: [], pending: false, standby: false};
     stallReconnectPending = false;
@@ -2605,7 +2629,7 @@ function switchStageMedia(seq, previous, resumeOnlySid = '') {
     }
     try {
         link = window.KunyuStageMedia.open({
-            ticket: signal => window.ShowAgent.mediaTicket(stageViewerId(), resume, signal, !!resumeOnlySid),
+            ticket: signal => checkedTicket || window.ShowAgent.mediaTicket(stageViewerId(), resume, signal, !!resumeOnlySid),
             onSession(info) {
                 if (!current()) return;
                 setSessionId(info.sessionid);
