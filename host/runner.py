@@ -52,6 +52,7 @@ class HostRunner:
         self.device = None
         self.capture = "server"
         self.wav_path = None
+        self.last_source_frames = 0
         self.started_at = None
         self.error = None
         self.tts_plugin = None
@@ -403,6 +404,7 @@ class HostRunner:
                 self.asr.close()
             except Exception:
                 logger.exception("[HOST] ASR close failed:")
+        self.last_source_frames = int(getattr(self.source, "frames", 0) or 0)
         self.source = None
         self.asr = None
         self.mode = None
@@ -568,7 +570,8 @@ class HostRunner:
             "tts_backend": tts_backend(),
             "asr_error": getattr(asr, "error", None),
             "wav_started_at": getattr(source, "started_at", None) if self.mode == "wav" else None,
-            "source_frames": getattr(source, "frames", 0),
+            "source_frames": (getattr(source, "frames", 0) if source is not None
+                               else self.last_source_frames),
             "source_rms": getattr(source, "last_rms", 0.0),
             "wav_completed": bool(getattr(source, "completed", False)),
             "source_error": getattr(source, "error", None),
