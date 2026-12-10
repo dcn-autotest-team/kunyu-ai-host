@@ -228,6 +228,9 @@ html[data-theme="light"] .kpi.good .kpi-value{color:#15803d}
 .takeover-prompt .actions{justify-content:flex-end;margin:18px 0 0}
 .takeover-prompt .actions button{min-width:92px}
 .takeover-prompt .actions .primary{background:var(--kt-red);color:var(--kt-on-red);border-color:transparent;font-weight:700}
+/* 进页第二步：接管后数字人还没连上，把「连接画面 / 打开舞台页」这一步接上。 */
+@keyframes avatar-attention{0%,100%{box-shadow:0 0 0 0 transparent}50%{box-shadow:0 0 0 3px #e5484d55}}
+.avatar-link.needs-attention{border-radius:8px;animation:avatar-attention 1.1s ease 2}
 #panic.is-holding{background:var(--live);color:#fff;border-color:transparent}
 .material-text{display:grid;gap:8px;margin:4px 0 16px;padding:14px var(--inset);border:1px solid var(--line);border-radius:10px;background:var(--card)}
 .material-text strong{font-size:14px}.material-text textarea{min-height:96px;background:var(--tile);border:1px solid var(--line);border-radius:6px;padding:8px}
@@ -304,8 +307,17 @@ a:hover { color: var(--kt-red-ink); }
  <p id="takeoverDesc">现在没有其他编导占用播控。接管后，本页的上屏、播报和画面开关会直接作用于正式舞台；关闭本页自动交还，刷新会自动接回，不接管则保持只读。</p>
  <div class="actions"><button type="button" id="takeoverCancel">先只读查看</button><button type="button" id="takeoverConfirm" class="primary">接管并占用</button></div>
 </dialog>
+<dialog id="avatarPrompt" class="takeover-prompt" aria-labelledby="avatarTitle" aria-describedby="avatarDesc">
+ <h3 id="avatarTitle">数字人画面还没连接</h3>
+ <p id="avatarDesc"></p>
+ <div class="actions">
+  <button type="button" id="avatarLater">先不连接</button>
+  <button type="button" id="avatarOpenStage" class="primary" hidden>打开舞台页</button>
+  <button type="button" id="avatarConfirm" class="primary">连接画面</button>
+ </div>
+</dialog>
 
-<script src="/assets/js/meeting-agenda-entry.js?v=20261210d"></script><script src="/assets/js/presentation-desk.js"></script><script src="/assets/js/kickoff-core.js"></script><script src="/assets/js/console-rehearsal.js?v=20261210c"></script><script>
+<script src="./assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261210d"></script><script src="/assets/js/presentation-desk.js"></script><script src="/assets/js/kickoff-core.js"></script><script src="/assets/js/console-rehearsal.js?v=20261210c"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程',sources:'信号源',materials:'讲者 PPT'};
 const rows={agenda:[['主持人开场','03 分钟','avatar'],['嘉宾对谈','15 分钟','card'],['现场问答','10 分钟','card']],sources:[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']]};
 const extracts={'年度工作摘要':'本次会议将回顾年度重点项目，并公布下一阶段的安排。','嘉宾介绍':'欢迎本场分享嘉宾，就项目实践与现场观众交流。'};
@@ -314,6 +326,8 @@ let cues=rows.agenda.map(([title,time,kind],i)=>({...core.templates[2].cues[0],i
 let draftAvatar=null;
 // 当前节目实际启用的形象；「数字人画面」的待播/播出小窗用它做底图，避免固定成某张宣传图。
 let activeAvatar=null,avatarEpoch=0,activatingAvatar=null,refreshAvatarSelection=null;
+// 信号源面板里的连接状态随 ShowState 刷新。
+let paintAvatarLink=null;
 async function loadActiveAvatar(){
  const epoch=avatarEpoch;
  try{
@@ -327,7 +341,7 @@ async function loadActiveAvatar(){
    activeAvatar=next;paint();
  }catch{}
 }
-const brandCover='/assets/templates/stage-covers/cover-1.webp';
+const brandCover=stageCoverAsset('builtin-1');
 let localCover=null, guestName='', guestRole='', guestPhoto=null, uploadTicket=0;
 const coverUrls=new Set();
 function collectCovers(){for(const url of coverUrls)if(![localCover?.url,pv.url,pg.url,last?.url,guestPhoto,pv.photo,pg.photo,last?.photo].includes(url)){URL.revokeObjectURL(url);coverUrls.delete(url)}}
@@ -339,9 +353,26 @@ function stageSource(next){if(rehearsalOn())return rehearsalPreview(next);pv=nex
 /* 画面类型 = 演示文稿：按环节挂 PPT，选页后送入待播；上屏后由「播出」条翻页，
  * 大屏（index.html）直接按 ShowState 的 graphic.program 显示同一页。 */
 let deckEditorMounted=false;
+function remoteMonitorPicture(state,which){
+ const scene=state?.[which]||{},d=state?.graphic?.[which];
+ const showDeck=which==='preview'
+   ? deckTakeReady()||samePicture(scenePicture(scene.scene,scene.data),scenePicture(state?.program?.scene,state?.program?.data))
+   : ['avatar_live','lower_third'].includes(scene.scene);
+ if(d?.kind==='deck'&&showDeck&&window.KunyuDecks){
+   return {kind:'slides',text:d.title||'演示文稿',url:KunyuDecks.url(d.id,d.page)};
+ }
+ return scenePicture(scene.scene,scene.data);
+}
 function cueIdOf(key){return key&&key.startsWith('cue:')?key.slice(4):null}
 function liveDeck(which){if(!rehearsalOn())return null;const g=KunyuRehearsal.state?.graphic||{};const d=g[which];return d&&d.kind==='deck'?d:null}
-function deckTakeReady(){const preview=liveDeck('preview'),program=liveDeck('program');return !!preview&&(!program||program.id!==preview.id||Number(program.page)!==Number(preview.page))}
+function graphicTakeReady(preview,program){
+ if(!preview||!String(preview.text||'').trim())return false;
+ if(!program||program.id!==preview.id)return true;
+ if(Number(program.page)===Number(preview.page||1))return false;
+ // 播出翻页不等于重新把旧页送到待播。只有后来明确送入的新页才可再次 TAKE。
+ return preview.kind!=='deck'||!Number(program.taken_at)||Number(preview.since)>Number(program.taken_at);
+}
+function deckTakeReady(){return graphicTakeReady(liveDeck('preview'),liveDeck('program'))}
 function stageDeck(d){const payload={id:d.id,kind:'deck',source:'slides',layout:'full',page:d.page,pages:d.pages,
  title:[d.speaker,d.title].filter(Boolean).join(' · '),text:d.title||'演示文稿'};
  if(rehearsalOn())return rehearsalWrite('graphic_preview',payload,'文稿已送入待播').then(paintDeckMonitor);
@@ -633,7 +664,7 @@ if(tab==='sources'){
  pick.setAttribute('aria-pressed',String(side==='source'&&selectedSource===kind));root.append(pick);return;
 }
 actions.append(el('small',desc),button('准备',()=>{if(tab==='agenda')edit(name,kind,'cue:'+cues[i].id,cues[i].content);else edit(name,kind);note('准备 '+name+' · 播出未变')}));line.append(caption,actions);root.append(line)})}
-let selectedSource='avatar', sourceAvatar=null, sourceVoice=null, coverChoice=brandCover, coverLabel='默认品牌图';
+let selectedSource='avatar', sourceAvatar=null, sourceVoice=null, coverChoice=brandCover, coverId='builtin-1', coverLabel='默认品牌图';
 const voiceSamples={
   "yanwh": "男声 · 活力",
   "zh_f5_basic": "F5-TTS 基础参考 · 太乙真人",
@@ -703,6 +734,7 @@ function selectSource(kind){
  document.dispatchEvent(new Event('draft-context-change'));if(side==='edit')save();if(deckEditorMounted)unmountDeckEditor();
  refreshAvatarSelection=null;
  clearInterval(diagTimer);diagTimer=null;clearInterval(diagTimer);diagTimer=null;markRail('sources');side='source';selectedSource=kind;const ticket=++uploadTicket;$('draftActions').hidden=false;
+ paintAvatarLink=null;
  const name=rows.sources.find(r=>r[2]===kind)[0];$('title').textContent=name;
  $('edit').hidden=true;$('draftActions').hidden=false;const panel=$('ops');panel.hidden=false;panel.replaceChildren();
  document.querySelectorAll('[data-source]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.source===kind)));
@@ -761,32 +793,34 @@ function selectSource(kind){
    const libraryNote=el('small','正在读取轮播图…');
    const local=button('',()=>choose(localCover.url,localCover.name));
    const upload=button('上传本场图片',()=>file.click());
-   function choose(url,label){++uploadTicket;coverChoice=url;coverLabel=label;refresh()}
+   function choose(url,label,id=''){++uploadTicket;coverChoice=url;coverId=id;coverLabel=label;refresh()}
    function refresh(){
      gallery.querySelectorAll('[data-cover]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.cover===coverChoice)));
      local.hidden=!localCover;local.textContent=localCover?.name||'';local.setAttribute('aria-pressed',String(coverChoice===localCover?.url));refreshApply();
    }
-   function tile(url,label){
-     const b=button('',()=>choose(url,label));b.dataset.cover=url;b.setAttribute('aria-label',label);b.title=label;
+   function tile(id,label){
+     const url=stageCoverAsset(id);
+     if(!url)return;
+     const b=button('',()=>choose(url,label,id));b.dataset.cover=url;b.setAttribute('aria-label',label);b.title=label;
      b.setAttribute('aria-pressed',String(url===coverChoice));const img=el('img','');img.alt='';img.src=url;
      b.append(img,el('small',label));gallery.append(b)
    }
    const retry=button('重新读取轮播图',()=>{retry.hidden=true;loadLibrary()});retry.className='quiet';retry.hidden=true;
    async function loadLibrary(){
      try{
-       const r=await fetch('/api/stage/covers',{cache:'no-store'});if(!r.ok)throw Error();
+       const r=await fetch('./api/stage/covers',{cache:'no-store'});if(!r.ok)throw Error();
        const {code,data}=await r.json();if(code!==0||!Array.isArray(data?.slides)||!Array.isArray(data.builtins))throw Error();
        if(!gallery.isConnected)return;
        gallery.classList.remove('is-fallback');gallery.replaceChildren();const seen=new Set();
        for(const [items,label] of [[data.slides,'轮播图'],[data.builtins,'品牌图']]){
-         items.forEach((item,i)=>{if(typeof item.url==='string'&&!seen.has(item.url)&&/^\/(api\/stage\/covers\/file\/[a-f0-9]{32}\.webp|assets\/templates\/stage-covers\/cover-\d+\.webp)$/.test(item.url)){
-           tile(item.url,label+' '+(i+1));seen.add(item.url);
+         items.forEach((item,i)=>{if(stageCoverAsset(item.id)&&!seen.has(item.id)){
+           tile(item.id,label+' '+(i+1));seen.add(item.id);
          }});
        }
        libraryNote.textContent=data.slides.length?'已发布轮播图 · 内置品牌图':'暂无已发布轮播图，可上传本场图片';
-       if(!seen.size)tile(brandCover,'默认品牌图');
+       if(!seen.size)tile('builtin-1','默认品牌图');
      }catch{if(gallery.isConnected){libraryNote.textContent='轮播图暂不可用，先用默认品牌图';gallery.classList.add('is-fallback');
-       gallery.replaceChildren();tile(brandCover,'默认品牌图');retry.hidden=false}}
+       gallery.replaceChildren();tile('builtin-1','默认品牌图');retry.hidden=false}}
    }
    file.onchange=async()=>{const f=file.files[0];file.value='';if(!f)return;
      const run=++uploadTicket;
@@ -794,20 +828,25 @@ function selectSource(kind){
      apply.disabled=true;const url=URL.createObjectURL(f),im=new Image();im.src=url;
      try{await im.decode();if(im.naturalWidth*im.naturalHeight>24000000)throw Error();
        if(run!==uploadTicket||!file.isConnected){URL.revokeObjectURL(url);return}
-       coverUrls.add(url);localCover={url,name:f.name};coverChoice=url;coverLabel=f.name;refresh();collectCovers();
+       coverUrls.add(url);localCover={url,name:f.name};coverChoice=url;coverId='';coverLabel=f.name;refresh();collectCovers();
      }catch{URL.revokeObjectURL(url);if(run===uploadTicket&&file.isConnected){refresh();note('图片不可用，待播未变','error')}}
    };
-   const controls=el('div','');controls.className='actions';controls.append(upload,local,file);tools.append(libraryNote,gallery,controls,retry);refresh();loadLibrary();
+   const controls=el('div','');controls.className='actions';if(!rehearsalOn())controls.append(upload,local,file);
+   else controls.append(el('small','本机图片请先在管理台发布，再从这里选择。'));
+   tools.append(libraryNote,gallery,controls,retry);refresh();loadLibrary();
  }else{
    tools.className='host-profile';apply.disabled=true;
    if(rehearsalOn()){
      const link=el('div','');link.className='avatar-link';
      const status=el('small','');const start=button('连接画面'),stop=button('断开画面'),again=button('重连');
+     // 舞台页没开时，控制台自己发 avatar_start 没有接收方；给一个直达舞台页的入口。
+     const stageOpen=button('打开舞台页');
      // 形象/音色是节目级设置：切换形象会重建渲染会话，必须显式点，不能跟着选片自动跑。
      const useAvatar=button('启用此形象'),saveVoice=button('保存音色');
      forceAvatar=button('强制切换（会中断画面）');activateBtn=useAvatar;
      forceAvatar.className='danger';forceAvatar.disabled=true;
-     link.append(start,stop,again,useAvatar,forceAvatar,saveVoice,status);tools.append(link);
+     stageOpen.title='在浏览器里打开/切到舞台页（index.html），连上后会自动连接数字人';
+     link.append(start,stop,again,stageOpen,useAvatar,forceAvatar,saveVoice,status);tools.append(link);
      const say=text=>{status.textContent=text};
      async function doSwitch(force){
        const target=sourceAvatar,id=target?.id;if(!target?.ready)return say('请选择可切换的形象');
@@ -845,16 +884,26 @@ function selectSource(kind){
        finally{saveVoice.disabled=false}
      };
      const paintLink=()=>{
-       const st=KunyuRehearsal.status(),s=KunyuRehearsal.state||{},desired=s.avatar?.desired||'';
-       status.textContent=!st.writable?'接管后才能控制':desired==='connected'?'画面已连接':desired==='disconnected'?'画面已断开':'—';
-       const ok=st.writable;
-       start.disabled=!ok||desired==='connected';
-       stop.disabled=!ok||desired==='disconnected';
-       again.disabled=!ok||desired!=='connected';
+       const st=KunyuRehearsal.status(),s=KunyuRehearsal.state||{},stage=s.stage||{},a=s.avatar||{};
+       const online=!!stage.online,conn=a.conn||'idle',desired=a.desired||'';
+       // 状态按真实链路算：接管了但舞台页没开、或舞台页开了但媒体没连上，
+       // 都不能显示“画面已连接”。desired 只是“想连”，conn 才是“连上了”。
+       if(!st.writable)status.textContent='接管后才能控制';
+       else if(!online)status.textContent='舞台页未连接';
+       else if(conn==='connected')status.textContent='画面已连接';
+       else if(conn==='connecting'||desired==='connected')status.textContent='正在连接画面…';
+       else if(conn==='error')status.textContent='画面连接异常';
+       else status.textContent='画面未连接';
+       start.disabled=!st.writable||conn==='connected'||conn==='connecting';
+       stop.disabled=!st.writable||!online||(desired!=='connected'&&conn==='idle');
+       again.disabled=!st.writable||!online||conn!=='connected';
+       stageOpen.hidden=online;
      };
-     start.onclick=()=>rehearsalWrite('avatar_start',{},'已下发连接命令').then(paintLink);
+     paintAvatarLink=paintLink;
+     start.onclick=()=>requestAvatarConnect();
      stop.onclick=()=>rehearsalWrite('avatar_stop',{},'已下发断开命令').then(paintLink);
      again.onclick=()=>rehearsalWrite('avatar_reconnect',{},'已请求重连').then(paintLink);
+     stageOpen.onclick=()=>requestOpenStage();
      paintLink();
    }
    const face=el('div','');face.className='host-face';tools.append(face);
@@ -1217,8 +1266,7 @@ function buildDiagPage(){
    select.setAttribute('aria-label','字幕范围');
    const paint=()=>{const c=KunyuRehearsal.state?.captions||{};select.value=c.mode||'all';select.disabled=!KunyuRehearsal.status().writable};
    select.onchange=()=>{
-     const c=KunyuRehearsal.state?.captions||{};
-     rehearsalWrite('captions_set',{visible:!!c.visible,mode:select.value},'字幕范围：'+(select.selectedOptions[0]?.textContent||''));
+     rehearsalWrite('captions_set',{visible:select.value!=='off',mode:select.value},'字幕范围：'+(select.selectedOptions[0]?.textContent||''));
    };
    row.append(label,select);out.body.append(row);paint();
  }
@@ -1448,29 +1496,43 @@ function showModeBadge(){
 function scenePicture(scene,data){
  data=data||{};
  if(scene==='avatar_live')return {kind:'avatar',text:'数字人主持'};
- if(scene==='holding')return {kind:'black',text:data.title||'请稍候'};
+ if(scene==='holding'){
+   const url=stageCoverAsset(data.cover_id);
+   return {kind:url?'standby':'black',text:data.title||'请稍候',url:url||undefined};
+ }
  if(scene==='emergency_line')return {kind:'black',text:data.title||'应急台词'};
  if(scene==='blackout')return {kind:'black',text:data.note||'画面已关'};
  if(scene==='qa_card')return {kind:'card',text:data.question||data.text||'现场问答'};
+ if(scene==='lower_third'&&data.note!=='kunyu:title-card')
+   return {kind:'guest',text:data.name||'嘉宾介绍',role:data.title||''};
  return {kind:'card',text:data.name||data.title||'待播画面'};
 }
-function previewArgs(draft){
+function previewArgs(draft, standbyId){
  if(draft.kind==='avatar')return {scene:'avatar_live',data:{}};
  if(draft.kind==='guest')return {scene:'lower_third',data:{name:draft.text,title:guestRole||'',note:''}};
- if(draft.kind==='standby')return {scene:'holding',data:{title:draft.text,text:''}};
- return {scene:'lower_third',data:{name:draft.text,title:'',note:''}};
+ if(draft.kind==='standby')return {scene:'holding',data:{title:draft.text,text:'',cover_id:standbyId}};
+ return {scene:'lower_third',data:{name:draft.text,title:'',note:'kunyu:title-card'}};
 }
 function rehearsalSafe(){
  const s=KunyuRehearsal.state;
- return !!s&&s.program?.scene==='holding'&&!!s.audio?.muted&&!s.captions?.visible;
+ return !!s&&s.program?.scene==='holding'&&!s.program?.data?.cover_id&&!!s.audio?.muted&&!s.captions?.visible;
 }
 function rehearsalWrite(action,args,label){
  return KunyuRehearsal.command(action,args||{})
    .then(()=>note(label,'stage'))
    .catch(err=>note(label+'未生效：'+err.message,'error'));
 }
-function rehearsalPreview(draft){
- const args=previewArgs(draft);
+let previewRequest=0;
+async function rehearsalPreview(draft){
+ const request=++previewRequest, standbyId=coverId;
+ if(draft.kind==='standby'){
+   const url=stageCoverAsset(standbyId);
+   if(!url)return note('请选择已发布的轮播图或内置品牌图','error');
+   try{const image=new Image();image.src=url;await image.decode()}
+   catch{if(request===previewRequest)note('图片加载失败，待播未变','error');return}
+   if(request!==previewRequest||coverChoice!==url||draft.url!==url)return;
+ }
+ const args=previewArgs(draft,standbyId);
  KunyuRehearsal.command('preview_set',args)
    .then(()=>note('已放入待播：'+(args.data.name||args.data.title||args.scene),'stage'))
    .catch(err=>note('放入待播未生效：'+err.message,'error'));
@@ -1582,7 +1644,7 @@ function mountRehearsal(){
  function syncOutputState(){
    const live=KunyuRehearsal.state||{},writable=KunyuRehearsal.status().writable;
    signals['舞台声音']=!live.audio?.muted;
-   signals['字幕']=!!live.captions?.visible;
+   signals['字幕']=!!live.captions?.visible&&live.captions.mode!=='off';
    signals['舞台大屏']=!!live.display?.bigscreen;
    signals['录制']=!!live.avatar?.recording;
    for(const b of outputButtons){
@@ -1591,16 +1653,35 @@ function mountRehearsal(){
      b.title=b.dataset.output+(signals[b.dataset.output]?' · 已开启':' · 已关闭');
    }
  }
- for(const b of outputButtons)b.onclick=()=>{
+  async function writeOutput(action,args,label){
+    try{
+      const reply=await KunyuRehearsal.command(action,args);
+      if(reply.degraded||!reply.ack?.acked){
+        const reason=reply.ack?.error||'未收到舞台确认';
+        return note('未确认：'+reason,'error');
+      }
+      const actual=reply.stage_result||{};
+      if(action==='audio_set'&&!args.muted&&actual.muted){
+        return note('节目已解除静音；此舞台屏本机仍静音，请在该屏开启声音','error');
+      }
+      if(action==='audio_set'&&!args.muted&&actual.audio_ready===false){
+        return note('节目已解除静音；舞台音轨未播放，请在舞台检查连接或点「开启声音」','error');
+      }
+      note(label,'stage');
+    }catch(err){note('未生效：'+err.message,'error')}
+  }
+  for(const b of outputButtons)b.onclick=()=>{
    if(b.disabled)return;
    const live=KunyuRehearsal.state||{},name=b.dataset.output;
-   if(name==='舞台声音')write('audio_set',{muted:!live.audio?.muted},live.audio?.muted?'已恢复现场声音':'已静音现场声音');
-   else if(name==='字幕')write('captions_set',{visible:!live.captions?.visible,mode:live.captions?.mode||'all'},
-      live.captions?.visible?'字幕已关':'字幕已开');
-   else if(name==='舞台大屏')write('display_set',{bigscreen:!live.display?.bigscreen},
-      live.display?.bigscreen?'已退出大屏':'已进入大屏');
-   else write(live.avatar?.recording?'record_stop':'record_start',{},
-      live.avatar?.recording?'已停止录制':'已开始录制');
+    if(name==='舞台声音')writeOutput('audio_set',{muted:!live.audio?.muted},live.audio?.muted?'节目已解除静音':'节目已静音');
+    else if(name==='字幕'){
+      const on=!!live.captions?.visible&&live.captions.mode!=='off';
+      const mode=live.captions?.mode==='host_only'?'host_only':'all';
+      writeOutput('captions_set',{visible:!on,mode},on?'字幕已关':'字幕已开');
+    }else if(name==='舞台大屏')writeOutput('display_set',{bigscreen:!live.display?.bigscreen},
+      live.display?.bigscreen?'已退出大屏':'舞台已进入大屏模式');
+    else writeOutput(live.avatar?.recording?'record_stop':'record_start',{},
+      live.avatar?.recording?'数字人录制已停止':'数字人录制已开始');
  };
  syncOutputState();
  function gate(){
@@ -1613,8 +1694,8 @@ function mountRehearsal(){
  }
  function render(state){
    if(!state)return;
-   pg=scenePicture(state.program?.scene,state.program?.data);
-   pv=scenePicture(state.preview?.scene,state.preview?.data);
+   pg=remoteMonitorPicture(state,'program');
+   pv=remoteMonitorPicture(state,'preview');
    override='';frameAt=Number(state.updated_at)||Date.now();
    const stage=state.stage||{},hiddenChip=$('stageHidden');
    if(hiddenChip)hiddenChip.hidden=!(stage.online&&stage.viewport&&stage.viewport.visible===false);
@@ -1638,7 +1719,10 @@ function mountRehearsal(){
    bar.dataset.tone=!st.connected||!st.stageOnline?'down':st.writable?'live':'readonly';
    bar.title=st.lastError||(program?'当前播出 '+(program.scene||''):'');
    gate();
+   try{paintAvatarLink?.()}catch(_){}
    askTakeover(st);
+   maybeAskAvatar(st);
+   maybeFinishPendingAvatar();
  }
  async function write(action,args,label){
    try{await KunyuRehearsal.command(action,args||{});note(label,'stage')}
@@ -1667,11 +1751,101 @@ function mountRehearsal(){
  $('takeoverConfirm').onclick=async()=>{
    try{await KunyuRehearsal.acquire();note('已接管并占用播控','stage')}
    catch(err){note(err.code==='lease_held'?'另一位编导刚刚接管，本页保持只读':('接管失败：'+err.message),'error')}
-   takeoverPrompt.close();
+   takeoverAsk.open=false;takeoverPrompt.close();
+   // 接管成功后接着问第二步：数字人画面连没连上。
+   maybeAskAvatar(KunyuRehearsal.status());
  };
- $('takeoverCancel').onclick=()=>{note('保持只读：需要控制时再点「接管播控」','stage');takeoverPrompt.close()};
- takeoverPrompt.addEventListener('cancel',event=>{event.preventDefault();takeoverPrompt.close()});
+ $('takeoverCancel').onclick=()=>{takeoverAsk.open=false;note('保持只读：需要控制时再点「接管播控」','stage');takeoverPrompt.close()};
+ takeoverPrompt.addEventListener('cancel',event=>{event.preventDefault();takeoverAsk.open=false;takeoverPrompt.close()});
  takeoverPrompt.addEventListener('close',()=>{takeoverAsk.open=false});
+
+ // 进页第二步：已经接管，但数字人画面没连上。
+ // - 舞台页在线：直接发 avatar_start，比再开一页更顺；确认后同时跳到「信号源 → 数字人主持」。
+ // - 舞台页离线：控制台没有接收方，只能打开/切到 index.html；舞台页一上线就自动补一条 avatar_start。
+ const avatarPrompt=$('avatarPrompt'),avatarAsk={done:false,open:false};
+ let pendingAvatarConnect=false,avatarPendingTimer=null;
+ function avatarNow(){
+   const st=KunyuRehearsal.status(),s=KunyuRehearsal.state||{};
+   return {st,online:!!(s.stage&&s.stage.online),
+     conn:(s.avatar&&s.avatar.conn)||'idle',desired:(s.avatar&&s.avatar.desired)||''};
+ }
+ function showAvatarPrompt(){
+   const now=avatarNow();
+   avatarAsk.done=true;avatarAsk.open=true;
+   $('avatarTitle').textContent=now.online?'数字人画面还没连接':'舞台页还没打开';
+   $('avatarDesc').textContent=now.online
+     ?'舞台页已在线，但数字人画面还没连接。现在连上吗？连上后观众大屏就会出现主持人。'
+     :'投屏电脑的舞台页还没连上，数字人无法单独连接。可以在这台电脑打开舞台页；如果舞台页在另一台电脑，请在那台电脑打开并点「开始连接」。';
+   $('avatarConfirm').hidden=!now.online;
+   $('avatarOpenStage').hidden=now.online;
+   if(!avatarPrompt.open)avatarPrompt.showModal();
+ }
+ function maybeAskAvatar(st){
+   if(!st||!st.connected||!st.writable||takeoverAsk.open||avatarAsk.open||avatarAsk.done)return;
+   const now=avatarNow();
+   if(now.conn==='connected'||now.conn==='connecting')return;
+   showAvatarPrompt();
+ }
+ function goAvatarPanel(){
+   const already=side==='source'&&selectedSource==='avatar';
+   selectedSource='avatar';
+   if(!already){
+     if(side==='source')selectSource('avatar');
+     else document.querySelector('[data-tab="sources"]')?.click();
+   }
+   const link=document.querySelector('.avatar-link');
+   if(link){link.classList.add('needs-attention');setTimeout(()=>link.classList.remove('needs-attention'),2600)}
+ }
+ function openStageWindow(){
+   const url=new URL('./index.html',location.href).href;
+   let win=null;
+   try{win=window.open('','kunyu-flow-stage')}catch(_){win=null}
+   if(win&&!win.closed){
+     let navigate=true;
+     try{navigate=win.location.pathname!=='/index.html'}catch(_){}
+     if(navigate){try{win.location.replace(url)}catch(_){}}
+     try{win.focus()}catch(_){}
+     return true;
+   }
+   try{win=window.open(url,'kunyu-flow-stage')}catch(_){win=null}
+   return !!(win&&!win.closed);
+ }
+ function armAvatarPending(){
+   pendingAvatarConnect=true;
+   clearTimeout(avatarPendingTimer);
+   avatarPendingTimer=setTimeout(()=>{pendingAvatarConnect=false;note('等待舞台页超时：请确认投屏电脑已打开 index.html','error')},30000);
+ }
+ function maybeFinishPendingAvatar(){
+   if(!pendingAvatarConnect)return;
+   const now=avatarNow();
+   if(!now.st.writable||!now.online)return;
+   pendingAvatarConnect=false;clearTimeout(avatarPendingTimer);avatarPendingTimer=null;
+   if(now.conn==='connected'||now.conn==='connecting'){note('舞台页已连上','stage');return}
+   KunyuRehearsal.command('avatar_start',{})
+     .then(()=>note('舞台页已连上，正在连接数字人画面','stage'))
+     .catch(err=>note('自动连接画面未生效：'+err.message,'error'));
+ }
+ function requestAvatarConnect(){
+   const now=avatarNow();
+   if(!now.st.writable)return note('接管后才能连接画面','error');
+   if(!now.online){showAvatarPrompt();return}
+   goAvatarPanel();
+   return rehearsalWrite('avatar_start',{},'正在连接数字人画面');
+ }
+ function requestOpenStage(){
+   const opened=openStageWindow();
+   goAvatarPanel();
+   if(opened){armAvatarPending();note('已打开舞台页，连上后会自动连接画面','stage')}
+   else note('没能打开舞台页：请允许浏览器弹出窗口，或在投屏电脑打开 index.html','error');
+ }
+ // 信号源面板在第一个 <script> 里构建，这里把入口挂到全局，按钮才能调用到闭包内的实现。
+ window.requestAvatarConnect=requestAvatarConnect;
+ window.requestOpenStage=requestOpenStage;
+ $('avatarConfirm').onclick=()=>{avatarAsk.open=false;avatarPrompt.close();requestAvatarConnect()};
+ $('avatarLater').onclick=()=>{avatarAsk.open=false;avatarPrompt.close();note('稍后可在「信号源 → 数字人主持」里连接画面','stage')};
+ $('avatarOpenStage').onclick=()=>{avatarAsk.open=false;avatarPrompt.close();requestOpenStage()};
+ avatarPrompt.addEventListener('cancel',event=>{event.preventDefault();avatarAsk.open=false;avatarPrompt.close()});
+ avatarPrompt.addEventListener('close',()=>{avatarAsk.open=false});
 
  // Alt+T / Alt+B：不碰输入框时也能上屏、回切。
  document.addEventListener('keydown',event=>{
@@ -1687,17 +1861,20 @@ function mountRehearsal(){
    // 「待播」同时包含两类内容：场景（数字人/嘉宾/标题卡）和屏幕资料（文字/PPT）。
    // 确认上屏必须把两类都推上去：只发 take 时舞台只换场景，资料还停在预览，
    // 大屏（index.html）看起来就像“点了上屏但没上屏”。
-   const g=KunyuRehearsal.state?.graphic||{};
+   const state=KunyuRehearsal.state||{},g=state.graphic||{};
    const preview=g.preview;
-   const graphicPending=!!(preview&&String(preview.text||'').trim()
-     &&!(g.program&&g.program.id===preview.id
-        &&Number(g.program.page)===Number(preview.page||1)));
-   const scenePending=!samePicture(pv,pg);
+   const graphicPending=graphicTakeReady(preview,g.program);
+   const scenePending=!samePicture(scenePicture(state.preview?.scene,state.preview?.data),
+       scenePicture(state.program?.scene,state.program?.data));
    if(!graphicPending&&!scenePending){
      return note('待播没有新画面：先在右侧「应用到待播」或送入资料预览','error');
    }
    try{
-     if(scenePending)await KunyuRehearsal.command('take',{});
+     if(scenePending){
+     const replaceDeck=!graphicPending&&g.program?.kind==='deck'
+       &&state.preview?.data?.note==='kunyu:title-card';
+     await KunyuRehearsal.command('take',replaceDeck?{replace_deck:true}:{});
+   }
      if(graphicPending)await KunyuRehearsal.command('graphic_take',{});
      note(graphicPending?'已上屏（含屏幕资料）':'已上屏','stage');
    }catch(err){

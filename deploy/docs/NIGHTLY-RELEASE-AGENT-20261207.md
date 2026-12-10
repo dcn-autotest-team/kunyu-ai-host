@@ -45,7 +45,7 @@ timer 每 10 分钟（`OnUnitInactiveSec=10min`，首次在 timer 启动 2 分�
 
 | 级别 | 触发 | 跑什么 |
 |---|---|---|
-| fast（每个 PR） | 改动不碰受管面 | `--dry-run`、`--unit-only`、全量 `unittest discover`（可 `KUNYU_RELEASE_PR_FULL_UNIT=0` 关掉） |
+| fast（每个 PR） | 改动不碰受管面 | `--dry-run`、`--unit-only`（约 45s）；全量 `unittest discover` 默认不跑（仅 release 或显式 `KUNYU_RELEASE_PR_FULL_UNIT=1`） |
 | managed（每个 PR） | 改动命中 `host/`、`tts/`、`avatars/`、`server/host_routes.py`、`server/routes.py`、`server/show*`、`llm.py`、`app.py`、`config.py`、`deploy/docker/`、`deploy/tts/`、`tests/baseline/` 等 | fast + `--components asr,tts,llm,render` + E2E-A + E2E-B |
 | release（发布前） | 夜间窗口 | 五道门（dry-run / unit-only / components / E2E-A / E2E-B）+ 全量单测 + `speech_gate.py` + `show_control_gate.py` + `playback_audit/audit_ui.py` + `tests.test_manage_settings_ui` |
 
@@ -86,7 +86,7 @@ major，其余 → patch；上一个 tag 取自 `git describe --tags --abbrev=0`
 | `KUNYU_RELEASE_E2E_PORT` | `8020` | 隔离 E2E 实例端口 |
 | `KUNYU_RELEASE_E2E_MISS_TEXT` | `联调验收定在周三` | E2E-B 要删的缓存 clip 文本 |
 | `KUNYU_RELEASE_SKIP_E2E` | `0` | 维护时置 1（SKIP 会写进报告，不伪造 PASS） |
-| `KUNYU_RELEASE_PR_FULL_UNIT` | `1` | 每个 PR 是否跑全量单测 |
+| `KUNYU_RELEASE_PR_FULL_UNIT` | `0` | 每个 PR 是否跑全量单测；默认关，发布前 `release_verify` 仍会跑一次全量 |
 | `KUNYU_RELEASE_UNITTEST_RETRIES` | `2` | 失败模块独立重跑的次数 |
 | `KUNYU_RELEASE_BRANCH_BLACKLIST` | 空 | 追加黑名单（逗号分隔） |
 | `KUNYU_RELEASE_SKIP_ACTIVE_WORKTREES` | `1` | 跳过其它 worktree checkout 的分支 |

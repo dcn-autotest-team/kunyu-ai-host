@@ -52,7 +52,7 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
             await r.fulfill(json={"code": 0, "data": {"revision": 1,
                 "program": {"scene": "avatar_live"}, "preview": {"scene": "avatar_live"},
                 "lease": {"actor": "tester", "id": "lease", "expires_at": 9000000000000},
-                "stage": {"online": True}, "avatar": {"desired": "connected"}}})
+                "stage": {"online": True}, "avatar": {"desired": "connected", "conn":"connected"}}})
         elif path == "/api/avatar/activate":
             body = r.request.post_data_json
             self.posts.append(body)

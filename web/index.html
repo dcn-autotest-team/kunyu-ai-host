@@ -7,7 +7,7 @@
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" sizes="180x180">
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAFAFA">
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090C">
-    <script src="assets/js/stage-cover-url.js"></script>
+    <script src="assets/js/stage-cover-url.js?v=20261210-standby"></script>
     <script src="/assets/theme.js?v=20261210-t1"></script>
     <script defer src="/assets/js/meeting-flow.js?v=20261210-flow2"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -1227,7 +1227,15 @@
         .bigscreen-stage.is-standby { background: #08080A; color: #FFFFFF; }
         .bigscreen-stage.is-standby .bigscreen-top { margin-bottom: clamp(20px, 2.4vw, 40px); }
         body.bigscreen-on { overflow: hidden; }
-        body.captions-off :is(#videoCaption, #bigscreenCaption, #captionAnnounce) { display: none !important; }
+        body.captions-off :is(#videoCaption, #bigscreenCaption, #programOverlayCaption, #captionAnnounce) { display: none !important; }
+        #programOverlayCaption { display: none; position: fixed; z-index: 1899; pointer-events: none; }
+        #stageOutputRecovery { display: none; position: fixed; z-index: 1899; top: 18px; right: 18px; gap: 8px; }
+        body.bigscreen-on #stageOutputRecovery { display: flex; }
+        #stageOutputRecovery button { background: #202126; color: #fff; }
+        #stageOutputRecovery button[hidden] { display: none !important; }
+        body:has(#stageDeckPage:not([hidden]), #showLowerThird.is-title-card:not([hidden])) #programOverlayCaption.show {
+            display: grid;
+        }
 
         /* ── 编导台远程客屏 / Show Control 覆盖层 ─────────── */
         .guest-standby {
@@ -1238,6 +1246,9 @@
         }
         .guest-standby[hidden] { display: none !important; }
         .guest-standby img { height: clamp(44px, 6vw, 86px); width: auto; opacity: .96; }
+        .guest-standby.has-cover { padding: 0; }
+        .guest-standby.has-cover > :not(.show-standby-cover) { display: none; }
+        .guest-standby .show-standby-cover { width: 100%; height: 100%; object-fit: contain; opacity: 1; }
         .guest-standby-title { font-size: clamp(28px, 5vw, 68px); line-height: 1.15; font-weight: 700; letter-spacing: .01em; }
         .guest-standby-text { max-width: min(78vw, 900px); font-size: clamp(14px, 1.7vw, 26px); line-height: 1.6; color: #D4D4D8; }
         .guest-standby-brand { position: absolute; bottom: clamp(18px, 3vh, 42px); left: 0; right: 0; font-size: clamp(11px, .9vw, 14px); color: #71717A; }
@@ -1263,6 +1274,18 @@
             background: rgba(6, 7, 9, .82); color: #FFFFFF; box-shadow: 0 18px 50px rgba(0, 0, 0, .35);
         }
         .show-lower-third[hidden] { display: none !important; }
+        .show-lower-third.is-title-card {
+            inset: 0; min-width: 0; max-width: none; border: 0; border-radius: 0;
+            display: flex; flex-direction: column; justify-content: flex-end;
+            padding: 0 7vw 14vh; color: #17171b; box-shadow: none;
+            background: radial-gradient(circle at 103% 95%,
+                #fff 0 33%, #ede5e7 33% 34%, #fff 34% 36%, #e4d8da 36% 37%, #fff 37%);
+            /* PPT 在普通节目上方；黑场/安全提示仍在 PPT 上方。 */
+            z-index: 1898;
+        }
+        .show-lower-third.is-title-card .show-lower-name {
+            font-size: clamp(32px, 6vw, 112px);
+        }
         .show-lower-name { font-size: clamp(18px, 2.2vw, 34px); font-weight: 700; line-height: 1.2; }
         .show-lower-title { margin-top: 4px; font-size: clamp(12px, 1.2vw, 18px); color: #D4D4D8; }
         @media (max-width: 640px) {
@@ -1479,6 +1502,11 @@
 </div>
 
 <img id="stageDeckPage" hidden alt="正在播出的演示文稿" style="position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#08090c;z-index:1899;pointer-events:none">
+<div id="programOverlayCaption" class="bigscreen-caption" aria-hidden="true"></div>
+<div id="stageOutputRecovery">
+    <button id="bigscreenAudio" class="bigscreen-exit" hidden onclick="enableAudio()">开启声音</button>
+    <button id="confirmNativeBigscreen" class="bigscreen-exit" hidden onclick="enterBigScreen()">进入浏览器全屏</button>
+</div>
 <div id="showBlackout" class="show-overlay show-blackout" hidden>
     <span id="showBlackoutNote"></span>
 </div>
@@ -2222,6 +2250,8 @@ function renderAudioPrompt(serverMuted = programAudioMuted()) {
         btn.style.display = offerListen ? 'inline-block' : 'none';
         btn.disabled = serverMuted;
     }
+    const bigAudio = document.getElementById('bigscreenAudio');
+    if (bigAudio) { bigAudio.hidden = !offerListen; bigAudio.disabled = serverMuted; }
     const message = paused ? '画面已暂停，声音也已暂停。点画面上的 ▶ 继续播放。'
         : !offerListen ? ''
         : serverMuted ? '节目恢复声音后，可点「开启声音」在本页监听。'
@@ -2925,8 +2955,10 @@ function clearSubtitles() {
     if (line) line.textContent = '';
     if (partial) partial.textContent = '';
     if (wrap) wrap.classList.remove('show');
-    const big = document.getElementById('bigscreenCaption');
-    if (big) { big.classList.remove('show'); big.textContent = ''; }
+    for (const big of document.querySelectorAll('#bigscreenCaption, #programOverlayCaption')) {
+        big.classList.remove('show');
+        big.textContent = '';
+    }
     if (stopped) reportCaptionEvent({status:'end', cancelled:true}, stopped.speaker, '');
     if (_capDrawerOpen) updateCaptionDraft();
 }
@@ -3291,7 +3323,6 @@ function closeStageSidebar() {
 // 直播画面（avatar_live / 名牌 lower_third）显示；安全画面（holding/blackout）
 // 必须让位。页面刷新/多观众都从同一份 state 恢复。
 function applyProgramGraphic(graphic, scene) {
-    if (!window.KunyuStageSidebar) return;
     const program = (graphic && typeof graphic === 'object') ? graphic : null;
     const liveScene = scene === 'avatar_live' || scene === 'lower_third';
     const slide = document.getElementById('stageDeckPage');
@@ -3304,6 +3335,7 @@ function applyProgramGraphic(graphic, scene) {
         }
         slide.hidden = !deck;
     }
+    if (!window.KunyuStageSidebar) return;
     const visible = !!program && program.kind !== 'deck' && String(program.text || '').trim() && liveScene;
     if (!visible) {
         // Show Control 是权威：没有 Program 图形时，任何旧的 host/channel
@@ -4119,7 +4151,7 @@ function applyCaptionSettings() {
     } catch (e) {}
     if (!['small', 'normal', 'large'].includes(size)) size = 'normal';
     if (!['dark', 'yellow', 'light'].includes(theme)) theme = 'dark';
-    for (const cap of document.querySelectorAll('#videoCaption, #bigscreenCaption')) {
+    for (const cap of document.querySelectorAll('#videoCaption, #bigscreenCaption, #programOverlayCaption')) {
         cap.classList.remove('caption-size-small', 'caption-size-normal', 'caption-size-large',
                              'caption-theme-dark', 'caption-theme-yellow', 'caption-theme-light');
         cap.classList.add('caption-size-' + size, 'caption-theme-' + theme);
@@ -4318,9 +4350,10 @@ async function setRecording(on) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ type, sessionid: String(sessionid) }),
         });
-        const d = await res.json().catch(() => ({}));
-        if (!res.ok || (d && d.code)) {
-            throw new Error((d && d.msg) || ('录像操作失败（HTTP ' + res.status + '）'));
+        const d = await res.json().catch(() => null);
+        if (!res.ok || d?.code !== 0) {
+            throw new Error(d?.msg || d?.message || (res.ok
+                ? '录像接口未返回有效结果' : '录像操作失败（HTTP ' + res.status + '）'));
         }
         recording = !!on;
         if (recording) {
@@ -4379,6 +4412,9 @@ function syncDirectedProjection() {
         && window.__kunyuShowControl && document.body.hasAttribute('data-show-caption-mode')
         && document.body.classList.contains('bigscreen-on'));
     document.body.classList.toggle('directed-projection', on);
+    const full = document.getElementById('confirmNativeBigscreen');
+    if (full) full.hidden = !programOutputRequested || !!document.fullscreenElement
+        || !document.body.classList.contains('bigscreen-on');
     for (const node of document.querySelectorAll('body > .site-header, body > main.page')) node.inert = on;
     const body = document.querySelector('#bigscreenSidebar [data-ss-body]');
     if (body) body.tabIndex = on ? -1 : 0;
@@ -4446,8 +4482,9 @@ function _updateBigscreenClock() {
 
 // 大屏字幕与画面字幕共用同一份累积文本，只换排版宽度；不显示抖动中的 partial
 function renderBigscreenSubtitle() {
-    const cap = document.getElementById('bigscreenCaption');
-    paintStageCaption(cap, cap, 'bc', 24);
+    for (const cap of document.querySelectorAll('#bigscreenCaption, #programOverlayCaption')) {
+        paintStageCaption(cap, cap, 'bc', 24);
+    }
 }
 
 async function enterBigScreen() {
@@ -4647,23 +4684,26 @@ initCaptionUi();
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261210-viewer';
+    var show = '/assets/js/show-agent.js?v=20261210-standby';
     if (forced === '0') return load(legacy);
     if (forced === '1') return load(show);
     // 自动探测：Show Control Plane 已部署就切 v1，否则保持 v0。
     // 这样升级不需要和 8010 重启精确对齐，回滚用 ?show_control=0 即可。
     var done = false;
     function pick(src) { if (done) return; done = true; load(src); }
-    var timer = setTimeout(function () { pick(legacy); }, 1200);
-    var token = q.get('control_token') || q.get('token') || '';
-    try { token = token || localStorage.getItem('kunyu_control_token_v1') || ''; } catch (e) { token = ''; }
+    var timer = setTimeout(function () { pick(show); }, 1200);
+    var token = q.get('control_token') || q.get('token') || q.get('show_token') || '';
+    try { token = token || localStorage.getItem('kunyu_control_token_v1') || ''; } catch (e) { /* keep URL token */ }
     fetch('/api/show/state', {cache: 'no-store', headers: token ? {'X-Control-Token': token} : {}}).then(function (r) {
         clearTimeout(timer);
-        standalone = !programOutputRequested && (r.status === 404 || r.status === 405);
-        pick(r.ok ? show : legacy);
+        if (done) return;
+        // 慢网、启动中或鉴权错误不能永久锁死在旧桥；v1 自己负责重连和提示。
+        var unsupported = r.status === 404 || r.status === 405;
+        standalone = !programOutputRequested && unsupported;
+        pick(unsupported ? legacy : show);
     }).catch(function () {
         clearTimeout(timer);
-        pick(legacy);
+        pick(show);
     });
 })();
 </script>

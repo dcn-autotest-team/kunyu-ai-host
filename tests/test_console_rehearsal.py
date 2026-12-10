@@ -104,6 +104,23 @@ class StaticContract(unittest.TestCase):
         self.assertNotIn("st.data.running", html)
         self.assertNotIn("data.running?", html)
 
+    def test_entry_checks_avatar_after_takeover(self):
+        html = (WEB / "console-next.html").read_text(encoding="utf-8")
+        # 接管后第二步：数字人没连上要问；舞台页在线直接连，离线则打开舞台页。
+        self.assertIn('id="avatarPrompt"', html)
+        self.assertIn("maybeAskAvatar(KunyuRehearsal.status());", html)
+        self.assertIn("showAvatarPrompt();", html)
+        self.assertIn("requestAvatarConnect();", html)
+        self.assertIn("openStageWindow();", html)
+        self.assertIn("kunyu-flow-stage", html)
+        # 舞台页上线后自动补 avatar_start，不能要求人再点一次。
+        self.assertIn("maybeFinishPendingAvatar();", html)
+        self.assertIn("pendingAvatarConnect", html)
+        # 面板状态按真实链路刷新，不能再只看 desired。
+        self.assertIn("try{paintAvatarLink?.()}catch(_){}", html)
+        self.assertIn("else if(!online)status.textContent='舞台页未连接';", html)
+        self.assertIn("else if(conn==='connected')status.textContent='画面已连接';", html)
+
     def test_formal_entry_points_at_new_console_with_legacy_rollback(self):
         entry = (WEB / "console.html").read_text(encoding="utf-8")
         # 正式入口改成跳转：默认进入真实播控，不再落到旧界面。
@@ -165,7 +182,7 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         self.errors = []
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
 
-    async def start_stage(self, sessionid="sid-rehearsal"):
+    async def start_stage(self, sessionid="sid-rehearsal", conn="connected"):
         from server.session_manager import session_manager
         self.avatar = FakeAvatar()
         session_manager.add_session(sessionid, self.avatar)
@@ -177,7 +194,7 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         hello = await self.stage_ws.receive_json(timeout=3)
         self.assertEqual(hello["type"], "hello")
         await self.stage_ws.send_json({"type": "hello", "data": {
-            "page": "index.html", "sessionid": sessionid, "conn": "connected"}})
+            "page": "index.html", "sessionid": sessionid, "conn": conn}})
 
         async def pump():
             async for msg in self.stage_ws:
@@ -238,6 +255,15 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         while not check(await self.state()):
             if loop.time() > deadline:
                 self.fail("等待状态 %s 超时" % label)
+            await asyncio.sleep(0.05)
+
+    async def wait_client_value(self, expression, expected, label, timeout=8.0):
+        """等页面自己的状态跟上（服务器状态先到、客户端 render 可能晚一帧）。"""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while await self.page.evaluate(expression) != expected:
+            if loop.time() > deadline:
+                self.fail("等待页面状态 %s 超时" % label)
             await asyncio.sleep(0.05)
 
     async def wait_attr(self, selector, name, value, timeout=8.0):
@@ -442,9 +468,12 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.errors, [])
 
     async def test_avatar_connect_disconnect_buttons(self):
-        await self.start_stage()
+        # conn=idle：舞台页在线但画面未连接，连接按钮才可用（conn=connected 时按真实链路应禁用）。
+        await self.start_stage(conn="idle")
         await self.open_console()
         await self.take_lease()
+        # 接管后进页第二步会问「数字人画面还没连接」；这条用例走面板按钮，先选稍后。
+        await self.page.locator("#avatarLater").click()
         await self.page.locator('[data-tab="sources"]').click()
         await self.page.locator("#rbAcquire").wait_for(state="hidden")
         await self.page.locator(".avatar-link").wait_for()
@@ -452,6 +481,60 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.wait_state(lambda s: s["avatar"]["desired"] == "connected", "avatar connected")
         await self.page.locator(".avatar-link button", has_text="断开画面").click()
         await self.wait_state(lambda s: s["avatar"]["desired"] == "disconnected", "avatar disconnected")
+        self.assertEqual(self.errors, [])
+
+    async def test_takeover_then_asks_to_connect_avatar(self):
+        """接管后若舞台在线但数字人没连上，追问一次；确认即发 avatar_start 并跳到数字人面板。"""
+        await self.start_stage(conn="idle")
+        await self.page.goto(self.base + "/console-next.html?rehearsal=1")
+        await self.page.locator("#takeoverPrompt").wait_for(state="visible")
+        await self.page.locator("#takeoverConfirm").click()
+        await self.wait_text("#rbLease", "已接管")
+        prompt = self.page.locator("#avatarPrompt")
+        await prompt.wait_for(state="visible")
+        self.assertIn("数字人画面还没连接", await prompt.inner_text())
+        self.assertTrue(await self.page.locator("#avatarConfirm").is_visible())
+        self.assertFalse(await self.page.locator("#avatarOpenStage").is_visible())
+        await self.page.locator("#avatarConfirm").click()
+        await self.wait_state(lambda s: s["avatar"]["desired"] == "connected", "avatar start")
+        self.assertTrue(any(c["action"] == "avatar_start" for c in self.commands))
+        self.assertTrue(await prompt.is_hidden())
+        # 确认后自动跳到「信号源 → 数字人主持」，右侧出现连接条。
+        self.assertEqual(await self.page.locator("#list h2").inner_text(), "信号源")
+        await self.page.locator(".avatar-link").wait_for()
+        self.assertIn("正在连接画面", await self.page.locator(".avatar-link small").inner_text())
+        self.assertEqual(self.errors, [])
+
+    async def test_takeover_without_stage_offers_to_open_stage_page(self):
+        """舞台页没开时控制台发不了 avatar_start：改问是否打开舞台页，舞台一上线再自动补连接。"""
+        await self.page.goto(self.base + "/console-next.html?rehearsal=1")
+        await self.page.locator("#takeoverPrompt").wait_for(state="visible")
+        await self.page.evaluate(
+            """() => {
+                window.__opened = [];
+                window.open = (url, name) => {
+                    window.__opened.push([url || '', name || '']);
+                    return {closed: false, focus(){}, location: {pathname: '/index.html',
+                        replace(){}}};
+                };
+            }"""
+        )
+        await self.page.locator("#takeoverConfirm").click()
+        await self.wait_text("#rbLease", "已接管")
+        prompt = self.page.locator("#avatarPrompt")
+        await prompt.wait_for(state="visible")
+        self.assertIn("舞台页还没打开", await prompt.inner_text())
+        self.assertTrue(await self.page.locator("#avatarOpenStage").is_visible())
+        self.assertFalse(await self.page.locator("#avatarConfirm").is_visible())
+        await self.page.locator("#avatarOpenStage").click()
+        opened = await self.page.evaluate("window.__opened")
+        self.assertTrue(any(name == "kunyu-flow-stage" for url, name in opened))
+        self.assertFalse(any(c["action"] == "avatar_start" for c in self.commands))
+
+        # 舞台页上线后，控制台自动补一条 avatar_start（不需要人再点一次）。
+        await self.start_stage(conn="idle")
+        await self.wait_state(lambda s: s["avatar"]["desired"] == "connected", "auto avatar start")
+        self.assertTrue(any(c["action"] == "avatar_start" for c in self.commands))
         self.assertEqual(self.errors, [])
 
     async def test_material_text_preview_take_clear(self):
@@ -528,6 +611,8 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         # 要直接说清先打开舞台页/开始会议。
         await self.open_console()
         await self.take_lease()
+        # 没有舞台页时接管后会先问是否打开舞台页；这条用例只验证播报提示，先跳过。
+        await self.page.locator("#avatarLater").click()
         await self.page.locator('[data-editor="voice"]').click()
         await self.page.locator("#speech").fill("联调验收定在周三。")
         await self.page.locator("#say").click()
@@ -638,6 +723,8 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.page.wait_for_timeout(300)
         await self.page.locator('#apply').click()
         await self.wait_state(lambda s: s["preview"]["data"].get("name") == "快捷键嘉宾", "preview")
+        await self.wait_client_value("KunyuRehearsal.state?.preview?.data?.name", "快捷键嘉宾",
+                                     "client preview")
         await self.wait_enabled("#take")
         await self.page.keyboard.press("Alt+t")
         await self.wait_state(lambda s: s["program"]["data"].get("name") == "快捷键嘉宾", "take shortcut")
