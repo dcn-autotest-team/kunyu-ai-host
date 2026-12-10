@@ -40,7 +40,10 @@ function setup(program = true, audio = null) {
     const run = code=>vm.runInContext(code,ctx);
     // Inject only test seams within the original closure; command, caption, state and acknowledgements stay real.
     const seam = `send = m=>window.send(m); statusNow=()=>{}; captureFrame=()=>{};
-        window.command=handleCommand; window.track=trackSubtitle; window.mode=applyCaptions; window.tally=()=>st.speaking;`;
+        // PR#48 起 handleCommand 会校验来源 socket（旧 socket 不回 ack）；夹具没有真实
+        // socket，这里默认沿用当前 st.ws，保证回执语义与生产一致。
+        window.command=(m, ws)=>handleCommand(m, ws===undefined ? st.ws : ws);
+        window.track=trackSubtitle; window.mode=applyCaptions; window.tally=()=>st.speaking;`;
     run(agent.replace('    // ─── 对外接口', seam + '\n    // ─── 对外接口'));
     run(between(html, 'let _capTimer =', 'function renderSubtitle()') +
         between(html,'function appendSubtitleCue(', '// ─── 屏幕资料侧栏') +
