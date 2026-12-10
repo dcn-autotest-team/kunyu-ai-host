@@ -124,6 +124,7 @@ class StageBridge:
         # 随手打开一个 index.html 就把会场大屏踢成“离线”。
         self.stage_owner: Optional[str] = None
         self.pending: Dict[str, Dict[str, Any]] = {}
+        self._output_receipts = {}  # revision -> (original primary socket, future)
         self.monitors: set = set()
         # 待命页会按退避策略反复重连，同一页面 30 秒内只记一条 info。
         self._reject_log: Dict[str, float] = {}
@@ -491,7 +492,11 @@ class StageBridge:
         ws = self.stage_ws
         if self.online() and ws is not None:
             try:
-                await ws.send_json({"type": "state", "data": payload})
+                message = {"type": "state", "data": payload}
+                waiting = self._output_receipts.get(payload.get("revision"))
+                if waiting and waiting[0] is ws:
+                    message["confirm_output"] = True
+                await ws.send_json(message)
                 delivered = True
             except Exception as exc:  # noqa: BLE001
                 logger.debug("[SHOW] push state failed: %s", exc)
@@ -501,6 +506,37 @@ class StageBridge:
         if self.viewers:
             await self.broadcast_state(payload)
         return delivered
+
+    async def push_confirmed_output(self, state):
+        """A committed programme is not necessarily visible on the primary index.html."""
+        ws = self.stage_ws
+        revision = state["revision"]
+        future = asyncio.get_running_loop().create_future()
+        if ws and self.online():
+            self._output_receipts[revision] = (ws, future)
+        started = time.monotonic()
+        try:
+            pushed = await self.push_state(state)  # viewers are always updated, even with no primary
+            confirmed = False
+            if pushed and self.stage_ws is ws and not ws.closed:
+                try:
+                    confirmed = await asyncio.wait_for(future, ACK_TIMEOUT_SEC)
+                except asyncio.TimeoutError:
+                    pass
+            return {"stage_online": self.online(), "delivered": bool(pushed), "acked": confirmed,
+                    "effect_ms": int((time.monotonic() - started) * 1000) if pushed else None,
+                    "error": None if confirmed or not pushed else "主舞台未确认当前画面"}
+        finally:
+            self._output_receipts.pop(revision, None)
+            if not future.done():
+                future.cancel()
+
+    def confirm_output(self, ws, revision):
+        if type(revision) is not int or ws is not self.stage_ws:
+            return
+        receipt = self._output_receipts.get(revision)
+        if receipt and receipt[0] is ws and not receipt[1].done():
+            receipt[1].set_result(self.state.snapshot()["revision"] == revision)
 
     async def send_command(self, action: str, args: Dict[str, Any],
                            revision: int,
@@ -579,6 +615,9 @@ class StageBridge:
         })
 
     def _fail_pending(self, message: str) -> None:
+        for _, future in self._output_receipts.values():
+            if not future.done():
+                future.set_result(False)
         for entry in list(self.pending.values()):
             fut = entry.get("future")
             if fut is not None and not fut.done():
@@ -1020,6 +1059,8 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
                 state.set_frame(data if isinstance(data, dict) else {})
             elif kind == "audio":
                 await bridge.broadcast_audio(data)
+            elif kind == "output_applied":
+                bridge.confirm_output(ws, payload.get("revision"))
             elif kind == "ack" and ws is bridge.stage_ws:
                 bridge.resolve_ack(payload)
             elif kind == "error":

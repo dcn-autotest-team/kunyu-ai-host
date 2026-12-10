@@ -1584,8 +1584,20 @@ class ShowState:
             action_is_stage = action in STAGE_ACTIONS
             # The bridge also fans out state to read-only audience screens;
             # their updates must not depend on the main stage being online.
-            pushed = await self._deliver_push(deliver, snapshot)
-            if action_is_stage:
+            on_air = (action in {"take", "rollback", "program_set", "graphic_take", "deck_back"} or
+                      (action in {"graphic_page", "graphic_clear"} and _text(args.get("target"), 20).lower() != "preview"))
+            receipt = getattr(deliver, "push_confirmed_output", None)
+            if on_air and callable(receipt):
+                ack_meta = await receipt(snapshot)
+                degraded = not (ack_meta["delivered"] and ack_meta["acked"] and not ack_meta["error"])
+            else:
+                pushed = await self._deliver_push(deliver, snapshot)
+            if on_air:
+                if not callable(receipt):
+                    ack_meta = {"stage_online": online, "delivered": bool(pushed), "acked": False,
+                                "effect_ms": None, "error": "主舞台未确认当前画面" if pushed else None}
+                    degraded = True
+            elif action_is_stage:
                 if online:
                     if action == "audio_set" and self._audio["muted"] != snapshot["audio"]["muted"]:
                         # A newer audio decision (e.g. PANIC) won during push_state.
