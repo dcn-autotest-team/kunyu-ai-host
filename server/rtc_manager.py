@@ -421,6 +421,16 @@ class RTCManager:
         """
         force_new = bool(params.pop("new_session", False))
         async with self._program_lock:
+            # A cached browser SID identifies a returning viewer, not permission
+            # to switch an ongoing meeting. The previous programme can remain
+            # alive while another screen is using it or during detach grace.
+            if resume and not force_new:
+                active = self._meeting_active_session()
+                if (active and active != resume
+                        and session_manager.get_session(active) is not None):
+                    self._cancel_release(active)
+                    logger.info("[RTC] returning viewer joins active meeting session=%s", active)
+                    return active, False
             resumed = None
             if resume and session_manager.get_session(resume) is not None:
                 resumed = resume
