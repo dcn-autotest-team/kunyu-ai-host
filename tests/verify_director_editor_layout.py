@@ -53,9 +53,6 @@ def check(browser, width, theme):
                            f'sessionStorage.setItem("kunyu.presentation-library.v1",{json.dumps(docs)});')
         pg.goto(f"http://127.0.0.1/console-next.html?rehearsal=1&remote=1&theme={theme}")
         expect(pg.locator("html")).to_have_attribute("data-theme", theme)
-        cancel = pg.locator("#takeoverCancel")
-        if cancel.is_visible():
-            cancel.click()
         line = pg.locator("#list > .line").first
         label, action = line.locator("strong"), line.get_by_role("button", name="准备")
         expect(label).to_have_text(TITLE)

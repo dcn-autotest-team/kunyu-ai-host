@@ -220,14 +220,6 @@ html[data-theme="light"] .kpi.good .kpi-value{color:#15803d}
 .rehearsal-bar [hidden]{display:none}
 .rehearsal-bar button.is-holding,.rehearsal-bar .is-holding{background:var(--live);color:#fff;border-color:transparent}
 /* 进页询问：播控空闲时主动问一次是否接管并占用，而不是让人自己找按钮。 */
-.takeover-prompt{width:min(430px,92vw);padding:20px 22px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 26px 70px #0009}
-.takeover-prompt::backdrop{background:#0009}
-.takeover-prompt h3{margin:0 0 8px;font-size:19px}
-.takeover-prompt p{margin:0;color:var(--soft);font-size:13px;line-height:1.65}
-.takeover-prompt .takeover-hint{color:var(--ink)}
-.takeover-prompt .actions{justify-content:flex-end;margin:18px 0 0}
-.takeover-prompt .actions button{min-width:92px}
-.takeover-prompt .actions .primary{background:var(--kt-red);color:var(--kt-on-red);border-color:transparent;font-weight:700}
 /* 进页第二步：接管后数字人还没连上，把「连接画面 / 打开舞台页」这一步接上。 */
 @keyframes avatar-attention{0%,100%{box-shadow:0 0 0 0 transparent}50%{box-shadow:0 0 0 3px #e5484d55}}
 .avatar-link.needs-attention{border-radius:8px;animation:avatar-attention 1.1s ease 2}
@@ -373,22 +365,7 @@ a:hover { color: var(--kt-red-ink); }
 <small id="stageAudioStatus" role="status" aria-live="polite"></small>
 </dialog>
 <div id="message" role="status" aria-atomic="true"></div></main>
-<dialog id="planDesk" aria-label="编辑节目单"><div class="line"><strong>编辑节目单</strong><button id="leaveDesk">取消返回</button></div><iframe title="节目单编辑器" id="deskFrame"></iframe></dialog>
-<dialog id="takeoverPrompt" class="takeover-prompt" aria-labelledby="takeoverTitle" aria-describedby="takeoverDesc">
- <h3 id="takeoverTitle">接管并占用播控？</h3>
- <p id="takeoverDesc">现在没有其他编导占用播控。接管后，本页的上屏、播报和画面开关会直接作用于正式舞台；关闭本页自动交还，刷新会自动接回，不接管则保持只读。</p>
- <div class="actions"><button type="button" id="takeoverCancel">先只读查看</button><button type="button" id="takeoverConfirm" class="primary">接管并占用</button></div>
-</dialog>
-<dialog id="avatarPrompt" class="takeover-prompt" aria-labelledby="avatarTitle" aria-describedby="avatarDesc">
- <h3 id="avatarTitle">数字人画面还没连接</h3>
- <p id="avatarDesc"></p>
- <div class="actions">
-  <button type="button" id="avatarLater">先不连接</button>
-  <button type="button" id="avatarOpenStage" class="primary" hidden>打开舞台页</button>
-  <button type="button" id="avatarConfirm" class="primary">连接画面</button>
- </div>
-</dialog>
-
+<dialog id="planDesk" aria-label="编辑与彩排"><div class="line"><strong>编辑与彩排</strong><button id="leaveDesk">取消返回</button></div><iframe title="彩排节目单编辑器" id="deskFrame"></iframe></dialog>
 <script src="./assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261210d"></script><script src="/assets/js/presentation-desk.js?v=20261210-prepared"></script><script src="/assets/js/kickoff-core.js?v=20261210-prepared"></script><script src="/assets/js/console-rehearsal.js?v=20261210-voice-notice"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程',sources:'信号源',materials:'讲者 PPT'};
 const rows={agenda:[['主持人开场','03 分钟','avatar'],['嘉宾对谈','15 分钟','card'],['现场问答','10 分钟','card']],sources:[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']]};
@@ -1035,13 +1012,13 @@ function selectSource(kind){
        const st=KunyuRehearsal.status(),s=KunyuRehearsal.state||{},desired=s.avatar?.desired;
        const conn=s.avatar?.conn;
        const ready=s.stage?.online&&conn==='connected'&&s.avatar?.video?.presented===true;
-       const connecting=s.stage?.online&&['connecting','new'].includes(conn)&&desired==='connected';
-       const keeping=desired==='connected';
-       status.textContent=ready?'画面已连接':keeping
-         ?(!s.stage?.online?'舞台页失联，保留节目':connecting?'正在连接画面，等待舞台出画':'正在连接画面，等待舞台恢复')
-         :!s.stage?.online?'舞台页未连接':'画面未连接';
-       connect.hidden=!!ready||(keeping&&s.stage?.online);
-       connect.disabled=!st.writable;
+       const waiting=['connected','connecting','new','checking'].includes(conn);
+       const keeping=desired==='connected',entry=directorStageEntry(st,s);
+       status.textContent=ready?'画面已连接':!s.stage?.online
+         ?(keeping?'舞台页失联，保留节目':'舞台页未连接')
+         :s.stage.stale?'大屏暂未响应':waiting?'等待大屏出画':keeping?'正在连接画面，等待舞台恢复':'画面未连接';
+       connect.hidden=!entry.open&&!entry.prepare;
+       connect.disabled=connect.hidden;
        connect.textContent=!s.stage?.online?'打开舞台页':'连接画面';
        if(avatarDraft?.avatar?.id&&profileHint&&!activatingAvatar){
          if(profileWouldInterrupt(avatarDraft))profileHint.textContent='数字人连接保留中；结束会议后再换形象或音色';
@@ -1049,18 +1026,9 @@ function selectSource(kind){
            avatarDraft.avatar.id!==activeAvatar?.id&&!avatarDraft.voice?'换形象时请选择音色':'在上方点「确认上屏」';
        }
      };
-     const change=async(action,label)=>{
-       connect.disabled=true;
-       try{
-         const result=await KunyuRehearsal.command(action,{});
-         note(result.degraded?'未收到舞台确认':label,result.degraded?'error':'stage');
-       }catch(err){note('画面操作未生效：'+err.message,'error')}
-       finally{update()}
-     };
      connect.onclick=()=>{
-       const current=KunyuRehearsal.state||{};
-       if(!current.stage?.online)return requestOpenStage();
-       if(current.avatar?.desired!=='connected')return change('avatar_start','正在连接数字人画面');
+       if(!KunyuRehearsal.state?.stage?.online)return $('rbStageOpen')?.click();
+       window.requestAvatarConnect?.();
      };
      paintAvatarLink=update;update();
    }
@@ -1738,12 +1706,23 @@ async function rehearsalPreview(draft){
    .then(()=>note('已放入待播：'+(args.data.name||args.data.title||args.scene),'stage'))
    .catch(err=>note('放入待播未生效：'+err.message,'error'));
 }
+function directorStageEntry(st,s){
+   const stage=s.stage||{},avatar=s.avatar||{};
+   const primary=stage.online&&!stage.stale&&['index','index.html'].includes(stage.page)
+     &&stage.viewport?.visible!==false&&!(stage.viewport&&Number(stage.viewport.width)===0);
+   const active=avatar.desired==='connected'||['connected','connecting','new','checking'].includes(avatar.conn);
+   return {open:!!(st.connected&&st.writable&&!st.lastError&&!stage.online),
+     prepare:!!(st.connected&&st.writable&&!st.lastError&&!rundownProblem&&!endingMeeting&&primary
+       &&avatar.desired==='disconnected'&&!active&&!rehearsalSafe())};
+ }
 function mountRehearsal(){
  const bar=document.createElement('div');
  bar.className='rehearsal-bar';bar.setAttribute('role','status');
  bar.innerHTML='<span class="rb-dot" aria-hidden="true"></span><span id="rbLease">连接中…</span>'+
    '<button type="button" id="rbAcquire">接管播控</button>'+
    '<button type="button" id="rbRelease" hidden>交还控制</button>'+
+   '<a id="rbStageOpen" href="./index.html" target="kunyu-flow-stage" rel="noopener" title="请在投屏电脑打开此页；也可以复制链接" hidden>打开投屏页</a>'+
+   '<button type="button" id="rbConnect" hidden>连接数字人</button>'+
    '<button type="button" id="rbEnd" hidden>结束会议</button>';
  $('studioHead').append(bar);
  // 舞台页在后台时补一条常驻提示（挂在“播出”条上，不跟 toast 一起消失）。
@@ -1754,9 +1733,9 @@ function mountRehearsal(){
  function paintStageOutputHint(state){
    const stage=state?.stage,avatar=state?.avatar||{};
    const text=!stage?'':!stage.online?'舞台未连接':
-     stage.viewport?.visible===false?'舞台在后台 · 监看暂停':
+     stage.stale?'大屏暂未响应，等待恢复':stage.viewport?.visible===false?'舞台在后台 · 监看暂停':
      state.program?.scene==='avatar_live'&&avatar.video?.presented!==true
-       ?(avatar.desired==='connected'?'等待首页出画':'数字人未连接'):'';
+       ?(avatar.desired==='connected'||['connecting','connected','new','checking'].includes(avatar.conn)?'等待首页出画':'数字人未连接'):'';
    if(hiddenChip.textContent!==text)hiddenChip.textContent=text;
    hiddenChip.hidden=!text;
  }
@@ -2017,6 +1996,34 @@ function mountRehearsal(){
    if(paintDeckControls)paintDeckControls();
    paint();paintRundown(state);gate();refreshDiag();
  }
+ // 阅读、取得控制权、准备数字人是三个不同的动作。
+ // 仅在明确点击连接时写入；现有节目由舞台自行维持，页面刷新和打开大屏都不改连接意图。
+ let preparingAvatar=false;
+ async function requestAvatarConnect(){
+   const st=KunyuRehearsal.status(),s=KunyuRehearsal.state||{};
+   if(preparingAvatar||!directorStageEntry(st,s).prepare)return;
+   preparingAvatar=true;paintStatus();
+   try{
+     const result=await KunyuRehearsal.command('avatar_start',{});
+     note(result.degraded?'连接指令已发出，等待大屏确认':'正在连接数字人，当前节目不变','stage');
+   }catch(err){note('连接未确认：'+err.message,'error')}
+   finally{preparingAvatar=false;paintStatus()}
+ }
+ window.requestAvatarConnect=requestAvatarConnect;
+ $('rbStageOpen').onclick=event=>{
+   if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+   const link=event.currentTarget;
+   if(!directorStageEntry(KunyuRehearsal.status(),KunyuRehearsal.state||{}).open){event.preventDefault();return}
+   let win;
+   try{win=window.open('','kunyu-flow-stage')}catch(_){}
+   if(!win||win.closed)return;
+   try{
+     const target=new URL(link.href);
+     if(win.location.pathname!==target.pathname||win.location.origin!==target.origin)win.location.replace(target.href);
+     win.focus();event.preventDefault();
+   }catch(_){/* Unrelated named window: use the safe, explicit link. */}
+ };
+ $('rbConnect').onclick=requestAvatarConnect;
  function paintStatus(){
    const st=KunyuRehearsal.status(),program=KunyuRehearsal.state?.program;
    const other=!st.writable&&st.lease&&st.lease.id!==st.leaseId;
@@ -2034,9 +2041,11 @@ function mountRehearsal(){
    bar.title=st.lastError||(program?'当前播出 '+(program.scene||''):'');
    gate();
    try{paintAvatarLink?.()}catch(_){}
-   askTakeover(st);
-   maybeAskAvatar(st);
-   maybeFinishPendingAvatar();
+   const entry=directorStageEntry(st,live);
+   $('rbStageOpen').hidden=!entry.open;
+   $('rbConnect').hidden=!entry.prepare;
+   $('rbConnect').disabled=preparingAvatar;
+   $('rbAcquire').disabled=!st.connected||!!st.lastError;
  }
  async function write(action,args,label){
    try{await KunyuRehearsal.command(action,args||{});note(label,'stage')}
@@ -2053,121 +2062,6 @@ function mountRehearsal(){
    try{await KunyuRehearsal.release();note('已交还控制','stage')}
    catch(err){note('交还失败：'+err.message,'error')}
  };
- // 进页询问：播控空闲就弹一次「是否接管并占用」；别人正占用则保持只读，不打扰。
- // 本页刷新/重开时若仍记着自己的租约，会由客户端自动接回，这里不重复问。
- const takeoverPrompt=$('takeoverPrompt'),takeoverAsk={done:false,open:false};
- function askTakeover(st){
-   if(!st||!st.connected||rundownProblem||takeoverAsk.done||takeoverAsk.open)return;
-   if(st.writable){takeoverAsk.done=true;return}
-   if(st.lease&&st.lease.id!==st.leaseId){takeoverAsk.done=true;return} // 已被别人占用：不管
-   if(st.leaseId)return; // 本页记录还在，等客户端自动接回
-   takeoverAsk.done=takeoverAsk.open=true;
-   $('takeoverDesc').textContent=(rundownId?'将按当前 '+cues.length+' 个节目环节操作。':'当前是示例节目单。')+
-     '接管只取得操作权，不会自动上屏或播报。';
-   takeoverPrompt.showModal();
- }
- $('takeoverConfirm').onclick=async()=>{
-   try{await KunyuRehearsal.acquire();note('已接管并占用播控','stage')}
-   catch(err){note(err.code==='lease_held'?'另一位编导刚刚接管，本页保持只读':('接管失败：'+err.message),'error')}
-   takeoverAsk.open=false;takeoverPrompt.close();
-   // 接管成功后接着问第二步：数字人画面连没连上。
-   maybeAskAvatar(KunyuRehearsal.status());
- };
- $('takeoverCancel').onclick=()=>{takeoverAsk.open=false;note('保持只读：需要控制时再点「接管播控」','stage');takeoverPrompt.close()};
- takeoverPrompt.addEventListener('cancel',event=>{event.preventDefault();takeoverAsk.open=false;takeoverPrompt.close()});
- takeoverPrompt.addEventListener('close',()=>{takeoverAsk.open=false});
-
- // 进页第二步：已经接管，但数字人画面没连上。
- // - 舞台页在线：直接发 avatar_start，比再开一页更顺；确认后同时跳到「信号源 → 数字人主持」。
- // - 舞台页离线：控制台没有接收方，只能打开/切到 index.html；舞台页一上线就自动补一条 avatar_start。
- const avatarPrompt=$('avatarPrompt'),avatarAsk={done:false,open:false};
- let pendingAvatarConnect=false,avatarPendingTimer=null;
- function avatarNow(){
-   const st=KunyuRehearsal.status(),s=KunyuRehearsal.state||{};
-   return {st,online:!!(s.stage&&s.stage.online),
-     conn:(s.avatar&&s.avatar.conn)||'idle',desired:(s.avatar&&s.avatar.desired)||''};
- }
- function showAvatarPrompt(){
-   const now=avatarNow();
-   avatarAsk.done=true;avatarAsk.open=true;
-   $('avatarTitle').textContent=now.online?'数字人画面还没连接':'舞台页还没打开';
-   $('avatarDesc').textContent=now.online
-     ?'舞台页已在线，但数字人画面还没连接。现在连上吗？连上后观众大屏就会出现主持人。'
-     :'投屏电脑的舞台页还没连上，数字人无法单独连接。可以在这台电脑打开舞台页；如果舞台页在另一台电脑，请在那台电脑打开并点「开始连接」。';
-   $('avatarConfirm').hidden=!now.online;
-   $('avatarOpenStage').hidden=now.online;
-   if(!avatarPrompt.open)avatarPrompt.showModal();
- }
- function maybeAskAvatar(st){
-   if(!st||!st.connected||!st.writable||takeoverAsk.open||avatarAsk.open||avatarAsk.done)return;
-   const now=avatarNow();
-   if(now.conn==='connected'||now.conn==='connecting'||(now.online&&now.desired==='connected'))return;
-   showAvatarPrompt();
- }
- function goAvatarPanel(){
-   const already=side==='source'&&selectedSource==='avatar';
-   selectedSource='avatar';
-   if(!already){
-     if(side==='source')selectSource('avatar');
-     else document.querySelector('[data-tab="sources"]')?.click();
-   }
-   const link=document.querySelector('.avatar-link');
-   if(link){link.classList.add('needs-attention');setTimeout(()=>link.classList.remove('needs-attention'),2600)}
- }
- function openStageWindow(){
-   const page=new URL('./index.html',location.href),url=page.href;
-   let win=null;
-   try{win=window.open('','kunyu-flow-stage')}catch(_){win=null}
-   if(win&&!win.closed){
-     let navigate=true;
-     try{navigate=win.location.pathname!==page.pathname}catch(_){}
-     if(navigate){try{win.location.replace(url)}catch(_){}}
-     try{win.focus()}catch(_){}
-     return true;
-   }
-   try{win=window.open(url,'kunyu-flow-stage')}catch(_){win=null}
-   return !!(win&&!win.closed);
- }
- function armAvatarPending(){
-   pendingAvatarConnect=true;
-   clearTimeout(avatarPendingTimer);
-   avatarPendingTimer=setTimeout(()=>{pendingAvatarConnect=false;note('等待舞台页超时：请确认投屏电脑已打开 index.html','error')},30000);
- }
- function maybeFinishPendingAvatar(){
-   if(!pendingAvatarConnect)return;
-   const now=avatarNow();
-   if(!now.st.writable||!now.online)return;
-   pendingAvatarConnect=false;clearTimeout(avatarPendingTimer);avatarPendingTimer=null;
-   if(now.conn==='connected'||now.conn==='connecting'||now.desired==='connected'){
-     note(now.conn==='connected'?'舞台页已连上':'舞台页已打开，等待现有节目恢复','stage');return
-   }
-   KunyuRehearsal.command('avatar_start',{})
-     .then(()=>note('舞台页已连上，正在连接数字人画面','stage'))
-     .catch(err=>note('自动连接画面未生效：'+err.message,'error'));
- }
- function requestAvatarConnect(){
-   const now=avatarNow();
-   if(!now.st.writable)return note('接管后才能连接画面','error');
-   if(!now.online){showAvatarPrompt();return}
-   goAvatarPanel();
-   if(now.desired==='connected')return note('正在连接画面，等待舞台恢复','stage');
-   return rehearsalWrite('avatar_start',{},'正在连接数字人画面');
- }
- function requestOpenStage(){
-   const opened=openStageWindow();
-   goAvatarPanel();
-   if(opened){armAvatarPending();note('已打开舞台页，连上后会自动连接画面','stage')}
-   else note('没能打开舞台页：请允许浏览器弹出窗口，或在投屏电脑打开 index.html','error');
- }
- // 信号源面板在第一个 <script> 里构建，这里把入口挂到全局，按钮才能调用到闭包内的实现。
- window.requestAvatarConnect=requestAvatarConnect;
- window.requestOpenStage=requestOpenStage;
- $('avatarConfirm').onclick=()=>{avatarAsk.open=false;avatarPrompt.close();requestAvatarConnect();};
- $('avatarLater').onclick=()=>{avatarAsk.open=false;avatarPrompt.close();note('稍后可在「信号源 → 数字人主持」里连接画面','stage')};
- $('avatarOpenStage').onclick=()=>{avatarAsk.open=false;avatarPrompt.close();requestOpenStage()};
- avatarPrompt.addEventListener('cancel',event=>{event.preventDefault();avatarAsk.open=false;avatarPrompt.close()});
- avatarPrompt.addEventListener('close',()=>{avatarAsk.open=false});
-
  // Alt+T / Alt+B：不碰输入框时也能上屏、回切。
  document.addEventListener('keydown',event=>{
    if(!event.altKey||event.ctrlKey||event.metaKey)return;
