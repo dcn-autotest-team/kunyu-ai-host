@@ -14,7 +14,7 @@
     <title>鲲语 · AI 会议主持 | 神州鲲泰 FDE</title>
     <link rel="stylesheet" href="/assets/theme.css?v=20261210-t1">
     <link rel="stylesheet" href="/assets/meeting-flow.css?v=20261210-flow2">
-    <link rel="stylesheet" href="/assets/stage-sidebar.css?v=20261210t7">
+    <link rel="stylesheet" href="/assets/stage-sidebar.css?v=20261210t13">
     <style>
         /* ════════════════════════════════════════════════════════
            舞台页 · 红白灰 / 共享 token
@@ -1231,7 +1231,9 @@
         body.bigscreen-on { overflow: hidden; }
         body.captions-off :is(#videoCaption, #bigscreenCaption, #programOverlayCaption, #captionAnnounce) { display: none !important; }
         #programOverlayCaption { display: none; position: fixed; z-index: 1899; pointer-events: none; }
-        #stageOutputRecovery { display: none; position: fixed; z-index: 1899; top: 18px; right: 18px; gap: 8px; }
+        /* 大屏右上角是「AI 主持中」状态胶囊、右侧是资料层；声音提示改放
+           右下角、叠在「退出大屏」上方，三块都不互相遮挡。 */
+        #stageOutputRecovery { display: none; position: fixed; z-index: 1899; bottom: 68px; right: 18px; gap: 8px; }
         body.bigscreen-on #stageOutputRecovery { display: flex; }
         #stageOutputRecovery button { background: #202126; color: #fff; }
         #stageOutputRecovery button[hidden] { display: none !important; }
@@ -1425,15 +1427,12 @@
                            aria-label="屏幕资料：表格与图表原文" hidden>
                         <div class="ss-head">
                             <div class="ss-head-copy">
-                                <span class="ss-eyebrow">Screen material</span>
                                 <div class="ss-title-row">
                                     <span class="ss-title">屏幕资料</span>
                                     <span class="ss-kind" data-ss-kind>资料</span>
                                 </div>
                             </div>
                             <div class="ss-head-tools">
-                                <span class="ss-auto" title="自动同步最新资料"
-                                      aria-label="自动同步最新资料"><i aria-hidden="true"></i>自动</span>
                                 <button type="button" class="ss-close" onclick="closeStageSidebar()"
                                         aria-label="关闭屏幕资料">×</button>
                             </div>
@@ -1441,6 +1440,8 @@
                         <div class="ss-body" data-ss-body tabindex="0" aria-label="屏幕资料内容，可滚动"></div>
                         <button type="button" class="ss-scroll-hint" data-ss-scroll-hint hidden>
                             滚动查看完整资料 <span aria-hidden="true">↓</span>
+                                <span class="ss-auto" title="自动同步最新资料"
+                                      aria-label="自动同步最新资料"><i aria-hidden="true"></i>自动同步</span>
                         </button>
                         <div class="ss-cites" data-ss-cites hidden></div>
                     </aside>
@@ -1550,15 +1551,12 @@
                    aria-label="屏幕资料：表格与图表原文" hidden>
                 <div class="ss-head">
                     <div class="ss-head-copy">
-                        <span class="ss-eyebrow">Screen material</span>
                         <div class="ss-title-row">
                             <span class="ss-title">屏幕资料</span>
                             <span class="ss-kind" data-ss-kind>资料</span>
                         </div>
                     </div>
                     <div class="ss-head-tools">
-                        <span class="ss-auto" title="自动同步最新资料"
-                              aria-label="自动同步最新资料"><i aria-hidden="true"></i>自动</span>
                         <button type="button" class="ss-close" onclick="closeStageSidebar()"
                                 aria-label="关闭屏幕资料">×</button>
                     </div>
@@ -1566,6 +1564,8 @@
                 <div class="ss-body" data-ss-body tabindex="0" aria-label="屏幕资料内容，可滚动"></div>
                 <button type="button" class="ss-scroll-hint" data-ss-scroll-hint hidden>
                     滚动查看完整资料 <span aria-hidden="true">↓</span>
+                        <span class="ss-auto" title="自动同步最新资料"
+                              aria-label="自动同步最新资料"><i aria-hidden="true"></i>自动同步</span>
                 </button>
                 <div class="ss-cites" data-ss-cites hidden></div>
             </aside>
@@ -1642,7 +1642,7 @@
 <script src="/assets/js/caption-text.js?v=20261209-captions-3"></script>
 <script src="/assets/js/stage-https-media.js?v=3"></script>
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
-<script src="/assets/js/stage-sidebar.js?v=20261208c"></script>
+<script src="/assets/js/stage-sidebar.js?v=20261210d"></script>
 <script>
 
 let pc = null;
@@ -3284,10 +3284,10 @@ function revealSidebarRoot(root) {
         root.classList.remove('is-visible');
         void root.offsetWidth; // 从隐藏态开始播入场动画
     }
-    requestAnimationFrame(() => {
-        // 若同一拍内又被收起，不要在本帧把面板重新点亮。
-        if (!root.hidden && !root._sidebarHideTimer) root.classList.add('is-visible');
-    });
+    // 面板已经在屏幕上，只是被同一拍的自动收起摘掉了 is-visible（换资料时
+    // conceal→reveal 可能落在同一帧）：直接补回来，不要等下一帧，避免出现
+    // “面板在、class 不在”的空档。
+    if (!root.classList.contains('is-visible')) root.classList.add('is-visible');
 }
 
 function concealSidebarRoot(root, clear) {

@@ -558,7 +558,8 @@ class StageSidebarBrowserTest(unittest.TestCase):
     def _assert_theme_contrast(self, theme):
         """浮层（默认，盖在视频上）在该主题下的可读性与层次。
 
-        规则（2026-12-10 用户确认）：盖住画面时用半透明 + 阴影拉开层次；
+        规则（2026-12-10 用户确认，同日二次调整）：盖住画面时用半透明玻璃
+        （0.55≤α<1，α<0.8 时必须同时有背景模糊，否则正文会糊）；
         不盖画面（两栏/整屏）必须与页面面色一致，见 _assert_docked_uses_page_surface。
         对比度用 WCAG 算，不锁具体色号。
         """
@@ -585,6 +586,7 @@ class StageSidebarBrowserTest(unittest.TestCase):
             return {
                 panelAlpha: alpha(panel.backgroundColor),
                 panelLum: lum(rgb(panel.backgroundColor)),
+                panelBlur: panel.backdropFilter || panel.webkitBackdropFilter || 'none',
                 tdLum: lum(rgb(td.color)),
                 bodyRatio: ratio(rgb(td.color), rgb(panel.backgroundColor)),
                 thRatio: ratio(rgb(th.color), rgb(th.backgroundColor)),
@@ -594,7 +596,12 @@ class StageSidebarBrowserTest(unittest.TestCase):
         self.assertGreaterEqual(measured["thRatio"], 4.5, f"{theme}: 表头对比度不足")
         # 浮层必须半透明（能看出下面还有画面），但不能薄到看不清字。
         self.assertLess(measured["panelAlpha"], 1.0, f"{theme}: 浮层应当半透明")
-        self.assertGreaterEqual(measured["panelAlpha"], .85, f"{theme}: 浮层过透，正文会糊")
+        self.assertGreaterEqual(measured["panelAlpha"], .55, f"{theme}: 浮层过透，正文会糊")
+        # 底色薄于 0.8 时必须用背景模糊托底：视频/海报在面板后面，
+        # 没有模糊的话再稳的底色也会被花纹吃掉。
+        if measured["panelAlpha"] < .8:
+            self.assertNotEqual(measured["panelBlur"], "none",
+                                f"{theme}: 玻璃底色 {measured['panelAlpha']} 必须配背景模糊")
         if theme == "light":
             self.assertGreater(measured["panelLum"], .8, "浅色主题下浮层应是浅底")
             self.assertLess(measured["tdLum"], .2, "浅色主题下正文应是深字")
@@ -607,14 +614,16 @@ class StageSidebarBrowserTest(unittest.TestCase):
         """两栏（is-docked）在“有数字人画面可让位”时必须用页面卡片面色。
 
         待机海报态没有可让位的画面，资料层其实是盖在海报上，按浮层（半透明）处理；
-        这里先把「开始连接」隐藏模拟已连上节目，再验证实体面色。
+        这里把海报（#videoEmpty）隐藏模拟已出画面，再验证实体面色。
         """
         page = self._open_page(f"?theme={theme}")
         self._set_status(STATUS_RICH_TABLE)
         page.wait_for_function("!document.getElementById('stageSidebar').hidden")
         page.evaluate("""() => {
             const start = document.getElementById('btnStart');
-            if (start) start.hidden = true;      // 已连接：海报退场，只留直播画面
+            if (start) start.hidden = true;
+            const empty = document.getElementById('videoEmpty');
+            if (empty) empty.classList.add('hide');   // 首帧到了：海报退场，只留直播画面
             document.getElementById('stageSidebar').classList.add('is-docked');
         }""")
         measured = page.evaluate("""() => {

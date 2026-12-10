@@ -973,17 +973,53 @@
         return paragraph;
     }
 
-    // 资料切换时轻微淡入/上移，避免整块内容瞬间替换；尊重减少动态偏好。
+    // 资料切换时逐块淡入/上移（最多 10 块，40ms 递进），避免整块内容瞬间替换。
+    // 块级内容在前、表格在后时仍然是“先看到标题、再看到表格行”的阅读顺序。
+    // 尊重减少动态偏好；动画失败也不影响内容。
     function animateContentIn(node) {
         if (!node || typeof node.animate !== 'function') return;
         if (window.matchMedia
                 && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-        try {
-            node.animate([
-                {opacity: .32, transform: 'translateY(6px)'},
-                {opacity: 1, transform: 'none'},
-            ], {duration: 260, easing: 'cubic-bezier(.22,.61,.36,1)'});
-        } catch (e) { /* 动画失败不影响内容 */ }
+        var kids = Array.prototype.slice.call(node.children, 0, 10);
+        if (!kids.length) {
+            try {
+                node.animate([
+                    {opacity: .32, transform: 'translateY(6px)'},
+                    {opacity: 1, transform: 'none'},
+                ], {duration: 260, easing: 'cubic-bezier(.22,.61,.36,1)'});
+            } catch (e) { /* 动画失败不影响内容 */ }
+            return;
+        }
+        kids.forEach(function (kid, i) {
+            try {
+                kid.animate([
+                    {opacity: .18, transform: 'translateY(10px)'},
+                    {opacity: 1, transform: 'none'},
+                ], {
+                    duration: 320,
+                    delay: Math.min(i * 40, 300),
+                    easing: 'cubic-bezier(.22,.61,.36,1)',
+                    fill: 'backwards',
+                });
+            } catch (e) { /* 动画失败不影响内容 */ }
+        });
+    }
+
+    // 新资料上屏时给头部底线打一道红光（CSS 里 is-updating 负责），
+    // 让观众/编导知道“这块内容是刚刚换上去的”；连点/连续事件只保留最后一拍。
+    function flashUpdate(root) {
+        if (!root || !root.classList) return;
+        root.classList.remove('is-updating');
+        if (root._ssUpdateTimer) {
+            clearTimeout(root._ssUpdateTimer);
+            root._ssUpdateTimer = null;
+        }
+        void root.offsetWidth;
+        root.classList.add('is-updating');
+        root._ssUpdateTimer = setTimeout(function () {
+            root.classList.remove('is-updating');
+            root._ssUpdateTimer = null;
+        }, 820);
     }
 
     /**
@@ -1128,6 +1164,7 @@
         renderBlocksInto(body, blocks);
         body.scrollTop = 0;  // 新内容从顶部读起；同内容重复事件已在页面层去重
         animateContentIn(body);
+        flashUpdate(root);
         var hint = root.querySelector('[data-ss-scroll-hint]');
         if (hint) {
             var updateHint = function () {

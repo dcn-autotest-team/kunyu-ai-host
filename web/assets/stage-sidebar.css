@@ -1,88 +1,121 @@
 /*
- * 舞台资料侧栏（广播图形层，index.html / host.html 共用）
+ * 舞台资料侧栏 · 极简磨砂 / Apple 玻璃皮肤（variant）
  *
- * 数字人只念口播摘要，表格/框图/代码这类“读不出来”的原稿放在
- * 画面右侧的资料层里完整展示。定位与内容渲染由页面和
- * stage-sidebar.js 负责，这里只定义广播安全区内的面板视觉。
+ * 设计意图：把资料层做成一页安静的磨砂玻璃——面板大半透出画面，
+ * 只靠 30px 背景模糊 + 一层极淡镜面高光与颗粒把文字托住；
+ * 不用整幅色块、信号轨、英文眉题这类“演播室装饰”。头部收成一行：
+ * 标题、类型、同步状态、关闭钮同一条左网格线（无眉题、无第二行）。
+ * 品牌红只留两处：同步红点、标题下 16px 的短红线。
  *
- * 设计约束：
- * - 覆盖在视频/舞台之上，不改变视频尺寸和构图（不重排直播画面）。
- * - 跟随 /assets/theme.css 的 data-theme：深色=演播室玻璃，浅色=纸面卡片；
- *   两种主题都保证与画面邻近区域的可读对比，浅色不再被压成深色板。
- * - 底色基本不透明，不启用 backdrop-filter（1080p 每帧大半径模糊会掉帧）。
- * - 进退场与内容切换有短动画；prefers-reduced-motion 下全部关闭。
+ * 数值：
+ * - 浮层底色 0.65（深）/ 0.68（浅），blur(16px) saturate(1.45)；
+ *   深色再叠 brightness(.94)，把透上来的画面压暗一档，白字更稳。
+ * - 外圆角 26px，发丝线 1px（深色白 20%、浅色白 78%），
+ *   上沿内高光 + 大而软的投影，玻璃“浮着”而不是“贴纸”。
+ * - 两栏（is-docked）/整屏（is-full）不盖画面：alpha=1，与页面卡片同色。
+ * - 待机海报态（海报还在）没有数字人可让位，仍按浮层玻璃呈现。
+ * - 动效只留两处：进场一次（240ms 淡入 + 420ms 落位），
+ *   资料更新一次（头部下沿一道 1px 高光扫过，820ms 内结束）。
  */
 
 /* ── 主题令牌 ───────────────────────────────────────────────
    两套面色，按“资料层跟画面的关系”切换：
-   - 浮层（o=overlay）：盖在视频上，用半透明 + 阴影/描边拉开层次，能看见下面还有画面；
-   - 实体（s=solid）：两栏（is-docked）/整屏（is-full）/手机 sheet，不挡画面，
-     直接用页面自己的面色（--kt-surface-solid / --kt-page-bg），不自造颜色。 */
+   - 浮层（o=overlay）：盖在画面上，磨砂玻璃 + 高光 + 软阴影；
+   - 实体（s=solid）：两栏/整屏/手机 sheet，不挡画面，直接用页面卡片色。 */
 html[data-theme="dark"],
 :root {
-    /* 浮层 */
-    --ss-o-surface: linear-gradient(158deg, rgba(18, 20, 26, .92) 0%,
-                                    rgba(10, 11, 14, .88) 58%,
-                                    rgba(10, 11, 14, .86) 100%);
-    --ss-o-panel: rgba(14, 15, 19, .90);
-    --ss-o-border: rgba(255, 255, 255, .16);
-    --ss-o-th: #191B21;
-    --ss-o-zebra: rgba(255, 255, 255, .03);
-    --ss-o-sunken: rgba(255, 255, 255, .06);
-    --ss-o-shadow: 0 30px 80px -34px rgba(0, 0, 0, .92),
-                   0 0 0 1px rgba(0, 0, 0, .30);
-    /* 实体：与页面卡片同源 */
-    --ss-s-surface: var(--kt-surface-solid, #14161B);
-    --ss-s-panel: var(--kt-surface-solid, #14161B);
+    /* 浮层：烟熏磨砂玻璃。底色 56%，画面从下面透上来；
+       顶部一道很淡的镜面高光，底部压一层软暗角，玻璃才有厚度。 */
+    --ss-o-surface: linear-gradient(180deg, rgba(255, 255, 255, .17) 0%,
+                                    rgba(255, 255, 255, .06) 20%,
+                                    rgba(255, 255, 255, 0) 44%,
+                                    rgba(6, 7, 10, .20) 76%,
+                                    rgba(6, 7, 10, .38) 100%);
+    --ss-o-panel: rgba(13, 14, 18, .65);
+    --ss-o-border: rgba(255, 255, 255, .20);
+    --ss-o-th: rgba(17, 18, 23, .78);
+    --ss-o-zebra: rgba(255, 255, 255, 0);
+    --ss-o-sunken: rgba(255, 255, 255, .07);
+    --ss-o-shadow: 0 1px 0 rgba(255, 255, 255, .30) inset,
+                   0 0 0 1px rgba(0, 0, 0, .24) inset,
+                   0 44px 96px -42px rgba(0, 0, 0, .82),
+                   0 18px 40px -26px rgba(0, 0, 0, .58);
+    --ss-o-ts: 0 1px 2px rgba(0, 0, 0, .26);
+    --ss-head-sheen: linear-gradient(180deg, rgba(255, 255, 255, .03),
+                                     rgba(255, 255, 255, 0) 100%);
+    --ss-hair: rgba(255, 255, 255, .26);
+    --ss-rule: rgba(255, 255, 255, .16);
+    /* 实体：与页面卡片同源；只叠一层很淡的上沿高光。 */
+    --ss-s-surface: linear-gradient(180deg, rgba(255, 255, 255, .035) 0%,
+                                    rgba(255, 255, 255, 0) 22%);
+    --ss-s-panel: var(--kt-surface-solid, #101116);
     --ss-s-border: var(--kt-border, rgba(255, 255, 255, .10));
-    --ss-s-th: var(--kt-surface-2, rgba(255, 255, 255, .055));
-    --ss-s-zebra: rgba(255, 255, 255, .018);
-    --ss-s-sunken: var(--kt-surface-2, rgba(255, 255, 255, .055));
-    --ss-s-shadow: var(--kt-shadow-card, 0 18px 40px -28px rgba(0, 0, 0, .7));
+    --ss-s-th: var(--kt-surface-2, rgba(255, 255, 255, .05));
+    --ss-s-zebra: rgba(255, 255, 255, 0);
+    --ss-s-sunken: var(--kt-surface-2, rgba(255, 255, 255, .05));
+    --ss-s-shadow: var(--kt-shadow-card, 0 30px 70px -46px rgba(0, 0, 0, .8));
+    --ss-s-ts: none;
 
-    --ss-fg: #E8E9EC;
+    --ss-fg: #E9EAEE;
     --ss-fg-strong: #FFFFFF;
-    --ss-fg-2: #C9CCD2;
-    --ss-fg-3: rgba(255, 255, 255, .58);
-    --ss-fg-4: rgba(255, 255, 255, .44);
-    --ss-border-soft: rgba(255, 255, 255, .07);
-    --ss-sunken-2: rgba(255, 255, 255, .07);
+    --ss-fg-2: #C7CAD1;
+    --ss-fg-3: rgba(255, 255, 255, .60);
+    --ss-fg-4: rgba(255, 255, 255, .42);
+    --ss-border-soft: rgba(255, 255, 255, .09);
+    --ss-sunken-2: rgba(255, 255, 255, .09);
     --ss-accent: #D7001B;
     --ss-accent-ink: #FF8A99;
-    --ss-accent-soft: rgba(215, 0, 27, .16);
-    --ss-accent-line: rgba(215, 0, 27, .46);
+    --ss-accent-soft: rgba(215, 0, 27, .14);
+    --ss-accent-line: rgba(215, 0, 27, .42);
     --ss-page-bg: var(--kt-page-bg, #08090C);
-    --ss-scrollbar: rgba(255, 255, 255, .30);
-    --ss-scrollbar-track: rgba(255, 255, 255, .05);
+    --ss-scrollbar: rgba(255, 255, 255, .26);
+    --ss-scrollbar-track: rgba(255, 255, 255, .04);
+    /* 浮层材质：模糊半径足够大（30px）才像玻璃，不会把画面糊成色块；
+       brightness(.9) 把透上来的画面压暗一档，白字对比更稳。 */
+    --ss-blur-val: blur(16px) saturate(1.45) brightness(.94);
+    --ss-cites-fg: rgba(255, 255, 255, .82);
+    --ss-cites-bg: linear-gradient(180deg, rgba(8, 9, 12, .04), rgba(8, 9, 12, .24));
+    --ss-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='.30'/%3E%3C/svg%3E");
+    --ss-noise-opacity: .50;
 }
 
 html[data-theme="light"] {
-    /* 浮层：半透明白，压在画面上仍能看出是“一层玻璃” */
-    --ss-o-surface: linear-gradient(180deg, rgba(255, 255, 255, .94) 0%,
-                                    rgba(252, 252, 253, .92) 100%);
-    --ss-o-panel: rgba(255, 255, 255, .93);
-    --ss-o-border: rgba(24, 24, 27, .14);
-    --ss-o-th: #F4F4F5;
-    --ss-o-zebra: rgba(24, 24, 27, .025);
-    --ss-o-sunken: rgba(24, 24, 27, .045);
-    --ss-o-shadow: 0 24px 48px -26px rgba(24, 24, 27, .38),
-                   0 0 0 1px rgba(24, 24, 27, .06);
-    /* 实体：与页面卡片同源 */
-    --ss-s-surface: var(--kt-surface-solid, #FFFFFF);
+    /* 浮层：白磨砂玻璃。底色 60%，顶部一层亮白高光，字用近黑。 */
+    --ss-o-surface: linear-gradient(180deg, rgba(255, 255, 255, .52) 0%,
+                                    rgba(255, 255, 255, .26) 24%,
+                                    rgba(255, 255, 255, .10) 56%,
+                                    rgba(255, 255, 255, .20) 100%);
+    --ss-o-panel: rgba(250, 251, 253, .68);
+    --ss-o-border: rgba(255, 255, 255, .78);
+    --ss-o-th: rgba(255, 255, 255, .72);
+    --ss-o-zebra: rgba(24, 24, 27, 0);
+    --ss-o-sunken: rgba(20, 21, 26, .05);
+    --ss-o-shadow: 0 1px 0 rgba(255, 255, 255, .9) inset,
+                   0 0 0 1px rgba(24, 24, 27, .06) inset,
+                   0 40px 84px -40px rgba(16, 17, 22, .38),
+                   0 14px 30px -20px rgba(16, 17, 22, .20);
+    --ss-o-ts: none;
+    --ss-head-sheen: linear-gradient(180deg, rgba(255, 255, 255, .20),
+                                     rgba(255, 255, 255, 0) 100%);
+    --ss-hair: rgba(255, 255, 255, .95);
+    --ss-rule: rgba(24, 24, 27, .13);
+    /* 实体：与页面卡片同源。 */
+    --ss-s-surface: linear-gradient(180deg, rgba(24, 24, 27, .025) 0%,
+                                    rgba(24, 24, 27, 0) 20%);
     --ss-s-panel: var(--kt-surface-solid, #FFFFFF);
     --ss-s-border: var(--kt-border, #E4E4E7);
-    --ss-s-th: var(--kt-surface-2, #F4F4F5);
-    --ss-s-zebra: #FAFAFA;
-    --ss-s-sunken: #F7F7F8;
-    --ss-s-shadow: var(--kt-shadow-card, 0 12px 30px -22px rgba(24, 24, 27, .24));
+    --ss-s-th: var(--kt-surface-2, #F5F5F7);
+    --ss-s-zebra: #FFFFFF;
+    --ss-s-sunken: #F6F6F8;
+    --ss-s-shadow: var(--kt-shadow-card, 0 24px 50px -36px rgba(24, 24, 27, .26));
 
-    --ss-fg: #18181B;
-    --ss-fg-strong: #09090B;
-    --ss-fg-2: #3F3F46;
-    --ss-fg-3: #71717A;
-    --ss-fg-4: #A1A1AA;
-    --ss-border-soft: #F1F1F3;
-    --ss-sunken-2: #F1F1F3;
+    --ss-fg: #17181C;
+    --ss-fg-strong: #08090C;
+    --ss-fg-2: #41434B;
+    --ss-fg-3: #6E7078;
+    --ss-fg-4: #9A9CA3;
+    --ss-border-soft: rgba(24, 24, 27, .08);
+    --ss-sunken-2: #F1F1F4;
     --ss-accent: #D7001B;
     --ss-accent-ink: #B00016;
     --ss-accent-soft: #FEF2F2;
@@ -90,6 +123,11 @@ html[data-theme="light"] {
     --ss-page-bg: var(--kt-page-bg, #FAFAFA);
     --ss-scrollbar: #C4C4CC;
     --ss-scrollbar-track: #F1F1F3;
+    /* 浅色玻璃略提亮背景（brightness 1.04），暗字压在亮磨砂上更清楚。 */
+    --ss-blur-val: blur(16px) saturate(1.3) brightness(1.03);
+    --ss-cites-fg: #3F3F46;
+    --ss-cites-bg: linear-gradient(180deg, rgba(255, 255, 255, .12), rgba(255, 255, 255, .44));
+    --ss-noise-opacity: .30;
 }
 
 /* 默认：浮层（盖在视频右侧/大屏/主持全屏） */
@@ -103,6 +141,8 @@ html[data-theme="light"] {
     --ss-zebra: var(--ss-o-zebra);
     --ss-sunken: var(--ss-o-sunken);
     --ss-shadow: var(--ss-o-shadow);
+    --ss-ts: var(--ss-o-ts);
+    --ss-blur: var(--ss-blur-val);
 }
 
 /* 不遮挡画面：两栏（is-docked）/整屏（is-full）直接用页面面色，
@@ -118,11 +158,13 @@ html[data-theme="light"] {
     --ss-zebra: var(--ss-s-zebra);
     --ss-sunken: var(--ss-s-sunken);
     --ss-shadow: var(--ss-s-shadow);
+    --ss-ts: var(--ss-s-ts);
+    --ss-blur: none;
 }
 
 /* 待机海报态（「开始连接」还可见 = 没有数字人画面可让位）：画面上是整幅品牌海报，
    资料层这时其实是“盖在画面上”，按浮层呈现（半透明 + 阴影），不伪装成页面卡片。 */
-#videoFrame:has(.cover-controls #btnStart:not([hidden])) .stage-sidebar.is-docked {
+#videoFrame:has(.video-empty:not(.hide)) .stage-sidebar.is-docked {
     --ss-surface: var(--ss-o-surface);
     --ss-panel: var(--ss-o-panel);
     --ss-border: var(--ss-o-border);
@@ -130,6 +172,20 @@ html[data-theme="light"] {
     --ss-zebra: var(--ss-o-zebra);
     --ss-sunken: var(--ss-o-sunken);
     --ss-shadow: var(--ss-o-shadow);
+    --ss-ts: var(--ss-o-ts);
+    --ss-blur: var(--ss-blur-val);
+}
+
+/* 不支持 backdrop-filter 的浏览器：没有模糊托底，浮层要更厚才读得清。 */
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    .stage-sidebar, .bigscreen-sidebar, .host-sidebar {
+        --ss-o-panel: rgba(12, 14, 18, .84);
+    }
+    html[data-theme="light"] .stage-sidebar,
+    html[data-theme="light"] .bigscreen-sidebar,
+    html[data-theme="light"] .host-sidebar {
+        --ss-o-panel: rgba(255, 255, 255, .88);
+    }
 }
 
 /* ── 面板本体：三种舞台共用 ───────────────────────────── */
@@ -142,15 +198,43 @@ html[data-theme="light"] {
     min-height: 0; overflow: hidden;
     color: var(--ss-fg);
     border: 1px solid var(--ss-border);
-    border-radius: 16px;
-    background: var(--ss-surface);
+    border-radius: 26px;
     background-color: var(--ss-panel);
+    background-image: var(--ss-surface);
     box-shadow: var(--ss-shadow);
+    text-shadow: var(--ss-ts);
+    isolation: isolate;
+    -webkit-backdrop-filter: var(--ss-blur);
+    backdrop-filter: var(--ss-blur);
     opacity: 0;
-    transform: translateX(18px) scale(.992);
-    transition: opacity .22s ease,
-                transform .32s cubic-bezier(.22, .61, .36, 1),
-                box-shadow .32s ease;
+    transform: translate3d(18px, 8px, 0) scale(.985);
+    /* 进场只做一次淡入 + 落位：曲线不带过冲，退场由同一条 transition
+       反着播，移出 class 那一刻不会“啪”地跳没。 */
+    transition: opacity .24s ease,
+                transform .42s cubic-bezier(.22, .61, .36, 1),
+                box-shadow .3s ease;
+}
+/* 磨砂颗粒：极细的灰度噪点铺满面板，压住大面积渐变可能出现的色带，
+   也让“玻璃”有真实的雾面手感。z-index:-1 落在底色之上、正文之下。 */
+.stage-sidebar::before,
+.bigscreen-sidebar::before,
+.host-sidebar::before {
+    content: '';
+    position: absolute; z-index: -1; inset: 0;
+    pointer-events: none;
+    opacity: var(--ss-noise-opacity, .42);
+    background-image: var(--ss-noise);
+    background-size: 140px 140px;
+}
+/* 上沿内高光：贴着圆角内侧的一条细线，玻璃才有厚度。 */
+.stage-sidebar::after,
+.bigscreen-sidebar::after,
+.host-sidebar::after {
+    content: '';
+    position: absolute; z-index: 3; top: 1px; left: 26px; right: 26px; height: 1px;
+    pointer-events: none;
+    background: linear-gradient(90deg, transparent,
+                                var(--ss-hair) 26%, var(--ss-hair) 74%, transparent);
 }
 .stage-sidebar[hidden],
 .bigscreen-sidebar[hidden],
@@ -158,6 +242,7 @@ html[data-theme="light"] {
 .stage-sidebar.is-visible,
 .bigscreen-sidebar.is-visible,
 .host-sidebar.is-visible { opacity: 1; transform: none; }
+
 
 /* index.html 常态页：覆盖在视频帧右侧安全区；高度随内容，超长再滚动 */
 .stage-sidebar {
@@ -199,121 +284,135 @@ html[data-theme="light"] {
     width: min(76%, calc(100vw - min(34vw, 560px) - 96px));
 }
 
-/* ── 头部：眉题 + 标题/类型 + 自动同步状态 + 关闭 ───────── */
+/* ── 头部：一行四件（标题 / 类型 / 同步状态 / 关闭钮）───────
+   没有英文眉题、没有第二行：四件都在同一条水平网格上，
+   标题和正文共用 26px 左网格线；只有关闭钮收在右端的同一行里。
+   类型用一条 1px 发丝线做分隔，同步状态只留一个 5px 红点，
+   头部不铺色块、不加装饰线。 */
 .ss-head {
     position: relative; flex: none;
-    display: flex; align-items: flex-start; gap: 12px;
-    padding: 17px 20px 14px;
-    border-bottom: 1px solid var(--ss-border-soft);
-    background: linear-gradient(180deg, var(--ss-sunken), transparent);
+    display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center; column-gap: 16px;
+    padding: 18px 16px 16px 26px;
+    border-bottom: 1px solid var(--ss-rule);
+    background: var(--ss-head-sheen);
 }
-.ss-head::before {
+/* 资料更新只做一件事：头部下沿那道发丝线亮一次品牌红再淡回去。 */
+.ss-head::after {
     content: '';
-    position: absolute; left: 20px; right: 20px; top: 0; height: 3px;
-    border-radius: 0 0 3px 3px;
-    background: linear-gradient(90deg, var(--ss-accent) 0%,
-                                var(--ss-accent-line) 46%, transparent 100%);
+    position: absolute; left: 0; right: 0; bottom: -1px; height: 1px;
+    pointer-events: none; opacity: 0;
+    background: linear-gradient(90deg, transparent,
+                                var(--ss-accent-line) 20%,
+                                rgba(215, 0, 27, .72) 50%,
+                                var(--ss-accent-line) 80%, transparent);
 }
-.ss-head-copy { min-width: 0; }
-.ss-eyebrow {
-    display: block; margin-bottom: 6px;
-    font-size: 9px; font-weight: 600; line-height: 1;
-    letter-spacing: .2em; text-transform: uppercase;
-    color: var(--ss-fg-4);
+.stage-sidebar.is-updating .ss-head::after,
+.bigscreen-sidebar.is-updating .ss-head::after,
+.host-sidebar.is-updating .ss-head::after { animation: ss-head-update .82s ease-out; }
+.ss-head-copy {
+    min-width: 0;
+    display: flex; flex-direction: row; align-items: center; gap: 12px;
 }
-.ss-title-row { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.ss-title-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .ss-title {
-    font-size: 17px; font-weight: 650; line-height: 1.22;
-    letter-spacing: .005em; color: var(--ss-fg-strong); white-space: nowrap;
+    font-size: 17.5px; font-weight: 600; line-height: 1.2;
+    letter-spacing: -.012em; color: var(--ss-fg-strong); white-space: nowrap;
 }
 .ss-kind {
-    flex: none; padding: 3px 9px; border-radius: 999px;
-    border: 1px solid var(--ss-accent-line);
-    background: var(--ss-accent-soft);
-    color: var(--ss-accent-ink);
-    font-size: 11px; font-weight: 600; line-height: 1.45; white-space: nowrap;
+    flex: none; display: inline-flex; align-items: center; gap: 12px;
+    padding: 0; border: 0; background: none;
+    color: var(--ss-fg-3);
+    font-size: 11.5px; font-weight: 500; line-height: 1;
+    letter-spacing: .04em; white-space: nowrap;
 }
-.ss-head-tools { margin-left: auto; display: flex; align-items: center; gap: 10px; flex: none; }
+.ss-kind::before {
+    content: ''; width: 1px; height: 15px;
+    background: var(--ss-rule);
+}
+.ss-head-tools { display: flex; align-items: center; gap: 10px; flex: none; }
 .ss-auto {
-    display: inline-flex; align-items: center; gap: 6px;
-    font-size: 10px; line-height: 1; letter-spacing: .1em;
+    display: inline-flex; align-items: center; gap: 7px;
+    margin-left: auto;
+    font-size: 11.5px; line-height: 1; letter-spacing: .02em;
     color: var(--ss-fg-3); white-space: nowrap;
 }
 .ss-auto i {
-    width: 6px; height: 6px; border-radius: 50%;
-    background: #E11D2E; box-shadow: 0 0 0 3px rgba(225, 29, 46, .14);
-    animation: ss-pulse 2.4s ease-in-out infinite;
+    width: 5px; height: 5px; border-radius: 50%;
+    background: var(--ss-accent);
+    box-shadow: 0 0 0 3px rgba(215, 0, 27, .10), 0 0 9px rgba(215, 0, 27, .45);
 }
 .ss-close {
-    width: 32px; height: 32px; flex: none; margin-top: -3px;
+    width: 30px; height: 30px; flex: none;
     display: inline-flex; align-items: center; justify-content: center;
-    border: 1px solid var(--ss-border); border-radius: 50%;
+    border: 1px solid transparent; border-radius: 50%;
     background: var(--ss-sunken);
-    color: var(--ss-fg-3); font-size: 18px; line-height: 1; cursor: pointer;
-    transition: background .15s ease, border-color .15s ease, color .15s ease;
+    color: var(--ss-fg-3); font-size: 17px; line-height: 1; cursor: pointer;
+    transition: background .16s ease, border-color .16s ease, color .16s ease;
 }
 .ss-close:hover {
     background: var(--ss-accent-soft);
     border-color: var(--ss-accent-line);
     color: var(--ss-accent-ink);
 }
+.ss-close:active { background: var(--ss-sunken-2); }
 .ss-close:focus-visible {
     outline: none;
-    box-shadow: 0 0 0 3px var(--ss-accent-soft), 0 0 0 4px var(--ss-accent-line);
+    box-shadow: 0 0 0 2px var(--ss-accent-soft), 0 0 0 3px var(--ss-accent-line);
 }
 
 /* ── 内容区 ─────────────────────────────────────────────── */
 .ss-body {
     flex: 1; min-height: 0; overflow-y: auto;
-    padding: 16px 20px 22px;
+    padding: 22px 26px 26px;
     overscroll-behavior: contain;
+    scroll-padding-top: 12px;
     scrollbar-gutter: stable;
-    scrollbar-width: auto;
-    scrollbar-color: var(--ss-scrollbar) var(--ss-scrollbar-track);
-    animation: ss-body-in .28s cubic-bezier(.22, .61, .36, 1);
+    scrollbar-width: thin;
+    scrollbar-color: var(--ss-scrollbar) transparent;
 }
 .ss-body:focus-visible {
     outline: 2px solid var(--ss-accent-line); outline-offset: -2px;
 }
-.ss-body::-webkit-scrollbar { width: 10px; }
-.ss-body::-webkit-scrollbar-track {
-    background: var(--ss-scrollbar-track); border-radius: 999px;
-}
+.ss-body::-webkit-scrollbar { width: 8px; }
+.ss-body::-webkit-scrollbar-track { background: transparent; }
 .ss-body::-webkit-scrollbar-thumb {
     background: var(--ss-scrollbar); border-radius: 999px;
     border: 2px solid transparent; background-clip: padding-box;
 }
 
 .ss-scroll-hint {
-    flex: none; display: flex; align-items: center; justify-content: center; gap: 5px;
-    padding: 7px 12px; border: 0; border-top: 1px solid var(--ss-border-soft);
-    background: var(--ss-sunken); color: var(--ss-fg-3);
+    flex: none; display: flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 9px 12px; border: 0; border-top: 1px solid var(--ss-rule);
+    background: transparent; color: var(--ss-fg-3);
     font-size: 11px; letter-spacing: .04em; cursor: pointer;
 }
 .ss-scroll-hint[hidden] { display: none !important; }
-.ss-scroll-hint:hover { color: var(--ss-fg-strong); background: var(--ss-sunken-2); }
+.ss-scroll-hint:hover { color: var(--ss-fg-strong); background: var(--ss-sunken); }
 .ss-scroll-hint:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ss-accent-line); }
 .ss-scroll-hint span { font-size: 13px; line-height: 1; color: var(--ss-accent-ink); }
 
 .ss-cites {
-    flex: none; display: flex; flex-wrap: wrap; gap: 5px 14px;
-    padding: 10px 20px 12px;
-    border-top: 1px solid var(--ss-border-soft);
-    background: var(--ss-sunken);
-    font-size: 11px; line-height: 1.5; color: var(--ss-fg-3);
+    flex: none; display: flex; flex-wrap: wrap; gap: 4px 16px;
+    padding: 13px 26px 15px;
+    border-top: 1px solid var(--ss-rule);
+    background: var(--ss-cites-bg);
+    font-size: 11px; line-height: 1.5; letter-spacing: .01em;
+    color: var(--ss-cites-fg);
 }
 .ss-cites[hidden] { display: none !important; }
 .ss-cites span { white-space: nowrap; }
 
-/* ── 表格 ───────────────────────────────────────────────── */
+/* ── 表格：去掉斑马纹与外框，只留上下两条发丝线和行间细线 ───── */
 .ss-table-wrap {
-    margin: 2px 0 14px;
+    margin: 6px 0 18px;
     overflow-x: auto; overscroll-behavior-x: contain;
-    border: 1px solid var(--ss-border-soft); border-radius: 12px;
+    border: 0; border-top: 1px solid var(--ss-rule);
+    border-bottom: 1px solid var(--ss-rule); border-radius: 0;
 }
-.ss-table-wrap::-webkit-scrollbar { height: 9px; }
+.ss-table-wrap::-webkit-scrollbar { height: 8px; }
 .ss-table-wrap::-webkit-scrollbar-track {
-    background: var(--ss-scrollbar-track); border-radius: 999px;
+    background: transparent; border-radius: 999px;
 }
 .ss-table-wrap::-webkit-scrollbar-thumb {
     background: var(--ss-scrollbar); border-radius: 999px;
@@ -321,55 +420,75 @@ html[data-theme="light"] {
 .ss-table {
     width: max-content; min-width: 100%;
     border-collapse: collapse;
-    font-size: 13px; line-height: 1.6; font-variant-numeric: tabular-nums;
+    font-size: 13.5px; line-height: 1.6; font-variant-numeric: tabular-nums;
 }
 .ss-table th, .ss-table td {
-    padding: 10px 12px; text-align: left; vertical-align: top;
+    padding: 12px 12px; text-align: left; vertical-align: top;
     border-bottom: 1px solid var(--ss-border-soft);
     white-space: nowrap;
 }
+.ss-table tbody td { transition: background .16s ease; }
 .ss-table thead th {
     position: sticky; top: 0; z-index: 1;
-    font-size: 12px; font-weight: 650; letter-spacing: .02em;
+    padding: 12px 12px 10px;
+    font-size: 11px; font-weight: 600; letter-spacing: .1em;
+    color: var(--ss-fg-3);
+    background: var(--ss-th-bg);
+    border-bottom: 1px solid var(--ss-rule);
     white-space: nowrap;
 }
 .ss-table tbody tr:last-child td { border-bottom: 0; }
+.ss-table tbody tr:hover td { background: var(--ss-sunken); }
 .ss-table th.is-num, .ss-table td.is-num { text-align: right; white-space: nowrap; }
 .ss-table th.is-center, .ss-table td.is-center { text-align: center; }
 
 /* ── 标题 / 正文 / 列表 / 引用 / 代码 ───────────────────── */
 .ss-h {
-    margin: 4px 0 9px; font-weight: 650; line-height: 1.35; color: var(--ss-fg-strong);
+    margin: 2px 0 8px; font-weight: 600; line-height: 1.35;
+    letter-spacing: -.008em; color: var(--ss-fg-strong);
 }
-.ss-h1, .ss-h2 { font-size: 18px; }
-.ss-h3 { font-size: 16px; }
-.ss-h4, .ss-h5, .ss-h6 { font-size: 14px; }
+/* 小标题下一小段 16px 红色短线：全篇唯一的正文品牌色。 */
+.ss-h1::after, .ss-h2::after {
+    content: ''; display: block; width: 16px; height: 2px; margin-top: 10px;
+    border-radius: 1px;
+    background: var(--ss-accent);
+    opacity: .9;
+}
+.ss-h1, .ss-h2 { font-size: 20px; }
+.ss-h3 { font-size: 17px; }
+.ss-h4, .ss-h5, .ss-h6 { font-size: 15px; }
 .ss-p {
-    margin: 0 0 12px; font-size: 13.5px; line-height: 1.72;
-    color: var(--ss-fg); white-space: pre-wrap; word-break: break-word;
+    margin: 0 0 14px; font-size: 14px; line-height: 1.8;
+    letter-spacing: .002em; color: var(--ss-fg);
+    white-space: pre-wrap; word-break: break-word;
 }
 .ss-list {
-    margin: 2px 0 12px; padding-left: 20px;
-    font-size: 13.5px; line-height: 1.72; color: var(--ss-fg);
+    margin: 2px 0 14px; font-size: 14px; line-height: 1.8; color: var(--ss-fg);
 }
-.ss-ol { list-style: decimal; }
-.ss-ul { list-style: disc; }
+.ss-ol { list-style: decimal; padding-left: 22px; }
+.ss-ul { list-style: none; padding-left: 16px; }
+.ss-ul .ss-li { position: relative; padding-left: 0; }
+.ss-ul .ss-li::before {
+    content: ''; position: absolute; left: -14px; top: .82em;
+    width: 4px; height: 4px; border-radius: 50%;
+    background: var(--ss-fg-4);
+}
 .ss-li {
-    margin: 3px 0; padding-left: 2px;
+    margin: 4px 0; padding-left: 2px;
     white-space: pre-wrap; word-break: break-word;
 }
 .ss-quote {
-    margin: 2px 0 12px; padding: 9px 12px;
-    border-left: 3px solid var(--ss-accent-line); border-radius: 0 10px 10px 0;
-    background: var(--ss-sunken);
-    font-size: 13px; line-height: 1.68; color: var(--ss-fg-2);
+    margin: 2px 0 14px; padding: 2px 0 2px 16px;
+    border-left: 2px solid rgba(215, 0, 27, .35); border-radius: 0;
+    background: transparent;
+    font-size: 13.5px; line-height: 1.75; color: var(--ss-fg-2);
     white-space: pre-wrap; word-break: break-word;
 }
 .ss-quote > *:last-child { margin-bottom: 0; }
-.ss-hr { margin: 12px 0; border: 0; border-top: 1px solid var(--ss-border-soft); }
+.ss-hr { margin: 16px 0; border: 0; border-top: 1px solid var(--ss-rule); }
 .ss-pre {
-    margin: 2px 0 14px; padding: 12px 14px;
-    border: 1px solid var(--ss-border-soft); border-radius: 10px;
+    margin: 2px 0 16px; padding: 12px 14px;
+    border: 1px solid var(--ss-border-soft); border-radius: 14px;
     background: var(--ss-sunken); color: var(--ss-fg);
     font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
     font-size: 12px; line-height: 1.6; overflow-x: auto; white-space: pre;
@@ -389,20 +508,22 @@ html[data-theme="light"] {
 .ss-del { opacity: .65; }
 
 /* theme.css 用 `html[data-theme] th/td { ... !important }` 统一了全局表格，
-   资料层要保留自己的斑马纹与吸顶表头，所以在同层用 !important 覆盖；
+   资料层要保留自己的发丝线与吸顶表头，所以在同层用 !important 覆盖；
    取值仍走主题令牌 —— 浅色下就是浅底深字，不再被压成深色。 */
 html[data-theme] .ss-h { color: var(--ss-fg-strong) !important; }
 html[data-theme] .ss-table thead th {
     background: var(--ss-th-bg) !important;
-    color: var(--ss-fg-2) !important;
+    color: var(--ss-fg-3) !important;
     border-color: var(--ss-border-soft) !important;
 }
+html[data-theme] .ss-table thead th { border-bottom-color: var(--ss-rule) !important; }
 html[data-theme] .ss-table tbody td {
     color: var(--ss-fg) !important;
     border-color: var(--ss-border-soft) !important;
 }
+/* 不用斑马纹：靠行间发丝线分组，玻璃底下更安静。 */
 html[data-theme] .ss-table tbody tr:nth-child(odd) td {
-    background: var(--ss-zebra) !important;
+    background: transparent !important;
 }
 html[data-theme] .ss-table tbody tr:hover td {
     background: var(--ss-sunken) !important;
@@ -412,16 +533,16 @@ html[data-theme] .ss-table tbody tr:hover td {
 .bigscreen-sidebar .ss-title,
 .host-sidebar .ss-title { font-size: clamp(17px, 1.3vw, 22px); }
 .bigscreen-sidebar .ss-kind,
-.host-sidebar .ss-kind { font-size: clamp(11px, .85vw, 15px); padding: 4px 11px; }
+.host-sidebar .ss-kind {
+    font-size: clamp(11px, .85vw, 15px);
+}
 .bigscreen-sidebar .ss-auto,
 .host-sidebar .ss-auto { font-size: clamp(10px, .7vw, 13px); }
 .bigscreen-sidebar .ss-close,
 .host-sidebar .ss-close {
-    width: clamp(32px, 2.3vw, 42px); height: clamp(32px, 2.3vw, 42px);
-    font-size: clamp(18px, 1.5vw, 24px);
+    width: clamp(30px, 2.2vw, 40px); height: clamp(30px, 2.2vw, 40px);
+    font-size: clamp(16px, 1.4vw, 22px);
 }
-.bigscreen-sidebar .ss-eyebrow,
-.host-sidebar .ss-eyebrow { font-size: clamp(9px, .7vw, 12px); }
 .bigscreen-sidebar .ss-p,
 .host-sidebar .ss-p,
 .bigscreen-sidebar .ss-list,
@@ -437,33 +558,27 @@ html[data-theme] .ss-table tbody tr:hover td {
 .bigscreen-sidebar .ss-table,
 .host-sidebar .ss-table { font-size: clamp(13px, 1vw, 18px); }
 .bigscreen-sidebar .ss-table thead th,
-.host-sidebar .ss-table thead th { font-size: clamp(12px, .9vw, 16px); }
+.host-sidebar .ss-table thead th { font-size: clamp(11px, .8vw, 15px); }
 .bigscreen-sidebar .ss-cites,
 .host-sidebar .ss-cites { font-size: clamp(11px, .8vw, 14px); }
 .bigscreen-sidebar .ss-scroll-hint,
-.host-sidebar .ss-scroll-hint { font-size: clamp(12px, .85vw, 16px); padding: 8px 16px; }
+.host-sidebar .ss-scroll-hint { font-size: clamp(12px, .85vw, 16px); padding: 9px 16px; }
 .bigscreen-sidebar .ss-pre,
 .host-sidebar .ss-pre { font-size: clamp(12px, .9vw, 16px); }
 
-/* ── 动画 ───────────────────────────────────────────────── */
-@keyframes ss-pulse {
-    0%, 100% { box-shadow: 0 0 0 3px rgba(225, 29, 46, .12); opacity: .6; }
-    50% { box-shadow: 0 0 0 5px rgba(225, 29, 46, .18); opacity: 1; }
-}
-@keyframes ss-body-in {
-    from { opacity: .28; transform: translateY(6px); }
-    to { opacity: 1; transform: none; }
-}
-@keyframes ss-host-in {
-    from { opacity: 0; transform: translateX(18px) scale(.992); }
-    to { opacity: 1; transform: none; }
-}
-#stage:fullscreen .host-sidebar.is-visible {
-    animation: ss-host-in .32s cubic-bezier(.22, .61, .36, 1);
+/* ── 动画：只有两处 ─────────────────────────────────────── */
+/* 资料更新：头部下沿发丝线亮一次红再淡回去。 */
+@keyframes ss-head-update {
+    0%   { opacity: 0; }
+    22%  { opacity: 1; }
+    100% { opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
     .stage-sidebar, .bigscreen-sidebar, .host-sidebar,
-    .ss-body, .ss-auto i, #stage:fullscreen .host-sidebar.is-visible {
+    .stage-sidebar .ss-head::after, .bigscreen-sidebar .ss-head::after,
+    .host-sidebar .ss-head::after,
+    .stage-sidebar.is-visible, .bigscreen-sidebar.is-visible,
+    .host-sidebar.is-visible {
         transition: none !important; animation: none !important;
     }
     .stage-sidebar, .bigscreen-sidebar, .host-sidebar { transform: none; opacity: 1; }
@@ -530,12 +645,11 @@ body.sidebar-sheet-open .stage-card {
 
 /* 窄屏把 sheet 的头部/正文再收紧一点，保证一屏能读更多。 */
 @media (max-width: 1180px) {
-    .ss-head { padding: 14px 15px 12px; }
-    .ss-head::before { left: 15px; right: 15px; }
-    .ss-close { width: 38px; height: 38px; margin-top: -5px; }
-    .ss-body { padding: 14px 15px 18px; }
-    .ss-title { font-size: 15.5px; }
-    .ss-table { font-size: 12.5px; }
+    .ss-head { padding: 16px 16px 15px 22px; }
+    .ss-close { width: 30px; height: 30px; }
+    .ss-body { padding: 18px 22px 22px; }
+    .ss-title { font-size: 16px; }
+    .ss-table { font-size: 13px; }
 }
 
 /* ── Show Control 广播图形：两栏 / 肩上 / 全屏 ─────────────────
@@ -550,7 +664,7 @@ body.sidebar-sheet-open .stage-card {
         top: 14px; right: 14px; bottom: auto; left: auto;
         width: calc(38% - 28px);
         max-height: calc(100% - 28px); height: auto;
-        border-radius: var(--kt-radius, 14px);
+        border-radius: 26px;
     }
     .stage-sidebar.is-docked.has-wide-table,
     .stage-sidebar.has-wide-table.is-docked {
@@ -564,9 +678,9 @@ body.sidebar-sheet-open .stage-card {
         max-height: calc(100% - 20px);
     }
     .stage-sidebar.is-over {
-        top: 16%; right: 14px; bottom: auto;
-        width: min(36%, 380px);
-        max-height: calc(84% - 14px);
+        top: 14%; right: 16px; bottom: auto;
+        width: min(38%, 450px);
+        max-height: calc(86% - 16px);
     }
     /* 4 列以上：肩上卡片也要加宽，否则最后一列会被裁掉（投影上没法左右拖）。 */
     .stage-sidebar.is-over.has-wide-table { width: min(46%, 560px); }
@@ -589,27 +703,21 @@ body.sidebar-sheet-open .stage-card {
 @media (min-width: 901px) {
     .stage-sidebar.is-docked .ss-head,
     .bigscreen-sidebar.is-docked .ss-head {
-        padding: 18px 22px 15px;
+        padding: 20px 18px 18px 28px;
     }
-    .stage-sidebar.is-docked .ss-head::before,
-    .bigscreen-sidebar.is-docked .ss-head::before {
-        left: 22px; right: 22px;
-    }
-    .stage-sidebar.is-docked .ss-eyebrow,
-    .bigscreen-sidebar.is-docked .ss-eyebrow { font-size: 11px; }
     .stage-sidebar.is-docked .ss-title,
-    .bigscreen-sidebar.is-docked .ss-title { font-size: clamp(20px, 1.3vw, 26px); }
+    .bigscreen-sidebar.is-docked .ss-title { font-size: clamp(19px, 1.25vw, 24px); }
     .stage-sidebar.is-docked .ss-kind,
     .bigscreen-sidebar.is-docked .ss-kind {
-        font-size: clamp(12px, .8vw, 15px); padding: 4px 11px;
+        font-size: clamp(12px, .8vw, 14px);
     }
     .stage-sidebar.is-docked .ss-close,
     .bigscreen-sidebar.is-docked .ss-close {
-        width: clamp(34px, 2.2vw, 42px); height: clamp(34px, 2.2vw, 42px);
-        font-size: clamp(19px, 1.4vw, 24px);
+        width: clamp(32px, 2.2vw, 40px); height: clamp(32px, 2.2vw, 40px);
+        font-size: clamp(17px, 1.4vw, 22px);
     }
     .stage-sidebar.is-docked .ss-body,
-    .bigscreen-sidebar.is-docked .ss-body { padding: 18px 22px 22px; }
+    .bigscreen-sidebar.is-docked .ss-body { padding: 24px 28px 28px; }
     .stage-sidebar.is-docked .ss-p,
     .stage-sidebar.is-docked .ss-list,
     .stage-sidebar.is-docked .ss-quote,
@@ -673,4 +781,12 @@ body.sidebar-sheet-open .stage-card {
     .stage-sidebar.is-over .ss-list,
     .bigscreen-sidebar.is-over .ss-p,
     .bigscreen-sidebar.is-over .ss-list { font-size: clamp(15px, 1vw, 19px); }
+    /* 浮层的正文已经放大到 19px；标题必须再大一档，否则“联调验收安排”
+       比下面的正文还小，层级是反的。 */
+    .stage-sidebar.is-over .ss-h1,
+    .stage-sidebar.is-over .ss-h2,
+    .bigscreen-sidebar.is-over .ss-h1,
+    .bigscreen-sidebar.is-over .ss-h2 { font-size: clamp(20px, 1.3vw, 24px); }
+    .stage-sidebar.is-over .ss-h3,
+    .bigscreen-sidebar.is-over .ss-h3 { font-size: clamp(18px, 1.15vw, 21px); }
 }
