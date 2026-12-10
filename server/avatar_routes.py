@@ -557,18 +557,17 @@ async def _render_health(render_url: str):
 
 async def _wait_render(render_url: str, avatar_id: str, frames: int, timeout: float = 50.0):
     deadline = time.monotonic() + timeout
-    last = None
     while time.monotonic() < deadline:
         try:
             data = await _render_health(render_url)
-            last = data
             if (data.get("avatar_id") == avatar_id
                     and (not frames or int(data.get("frames") or 0) == frames)):
                 return data
         except Exception:
             pass
         await asyncio.sleep(1.0)
-    return last
+    # A reachable renderer on the old avatar is not a successful switch or rollback.
+    return None
 
 
 async def _render_hot_swap(render_url: str, avatar_id: str):
