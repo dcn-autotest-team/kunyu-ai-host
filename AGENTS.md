@@ -61,6 +61,7 @@ ssh kuntai 'cat /root/kunyu-app/VERSION'
 - **新版已接**：播出/待播、上屏/回切、安全画面与长按静音、输出开关（声音/字幕/大屏/录制）、节目形象启用（`/api/avatar/activate`）与音色（`/api/programme`）、文字屏幕资料与演示文稿（`graphic_*`/`deck_back`）、说话/打断/音频上传、运行单面板（`#meetingAgenda`）、上线预检、会议状态、事件日志（`/api/show/audit`）、服务器指标（`/api/admin/metrics`）。
 - **新版会议控制（2026-12-10）**：工具页「会议主持」卡在开会时显示「下一项」「结束会议」，对应 `POST /api/host/advance`、`POST /api/host/close`（走 `brain.advance` / `brain.close_meeting`）。实测按钮推进 0→1、按钮结束出纪要，纪要含 `[advance]`/`[closing]`。
 - **新版文稿/形象/移动端实测（2026-12-10）**：生产上传 2 页 PDF 后预览→上屏→翻页→回切→撤下全部 applied；「启用此形象」对当前形象返回 `changed:false` 且不重启渲染；形象切换受模板可渲染限制（当前仅 `tpl_stage_man_illustrated` 可渲染），其余形象会 400，属产品限制。390×844 下工作区与工具页横向溢出 0。
+- **操作员麦克风验收**：150 无声卡，物理麦克风只能在操作员机器上跑；步骤与一键证据校验见 `deploy/docs/OP-MIC-CHECK.md`（`scripts/check_meeting_evidence.py`，PASS 退出码 0）。
 - **浏览器麦克风实测（2026-12-10）**：host.html 用 Chromium 假麦克风（`--use-file-for-fake-audio-capture`，16.96s 片源）走真实 `getUserMedia → /api/host/audio` 链路；`capture=browser`、WS 帧 2261，ASR 转写「鲲语，请问联调验收具体定在什么时候？」，主持 `[answer]` 回应，结束出纪要（抽取模式 llm，失败 0）。片源循环会导致重复转写/重复回答，属假设备副作用。
 - **形象切换实测（2026-12-10）**：新版台「更换形象 → 启用此形象」把生产从 T04 切到 T16（`/health` 380 帧）再切回 T04（95 帧），舞台保持在线、applied revision 追平；`/api/avatar` 的 `renderable` 只表示“已加载”，模板库形象都可通过 `/api/avatar/activate` 热切换，面板文案已改为「可切换/仅预览」。
 - **真实文档资料包（2026-12-10）**：用 pandoc 生成 `kb_doc.docx`（含“联调验收定在周三下午三点，张伟负责权限与审计”等事实），`POST /api/kb/upload` 到 meeting_id `mainconf-20261205`；KB ready、3 chunks；新版台检索同一问题返回 `found`，引用 `kb_doc / 时间与分工`，送入预览后 citations 保留。
