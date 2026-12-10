@@ -121,6 +121,13 @@ def parse_args():
     parser.add_argument('--audio_output_device', type=int, default=None,
                         help="音频输出设备索引（None=系统默认，仅用于 --transport=virtualcam）。使用 python list_audio_devices.py 查看所有设备")
 
+    # ─── 数据目录 ─────────────────────────────────────────────────────
+    # app.py 用 getattr(opt,'data_path','./data') 定位 admin.db 与形象目录。
+    # 声明成已知参数（而不是依赖 YAML 透传），YAML 写成 null/空时归一化成默认值，
+    # 否则 os.path.join(None,...) 会在启动时抛 TypeError。
+    parser.add_argument('--data_path', type=str, default='./data',
+                        help="数据目录（admin.db、avatars 等），默认 ./data")
+
     # ─── 加载 YAML 配置文件 ────────────────────────────────────────────
     if _has_yaml:
         # 先用 parser 的已知参数做一次临时解析，只拿 --config 的值
@@ -131,6 +138,16 @@ def parse_args():
                 yaml_cfg = yaml.safe_load(f)
             if yaml_cfg and isinstance(yaml_cfg, dict):
                 yaml_defaults = _yaml_to_args(yaml_cfg)
+                # 只接受 argparse 已知的 dest：拼错/未知的键会被 set_defaults 静默
+                # 写进 namespace，让配置“看着改过了其实没生效”。这里过滤并告警，
+                # 让运维能立刻发现拼写错误（例如 REF_FlLE、batchsize）。
+                known = {action.dest for action in parser._actions}
+                unknown = {k: v for k, v in yaml_defaults.items() if k not in known}
+                if unknown:
+                    print("[config] 忽略 YAML 中无法识别的键: %s"
+                          % ", ".join(sorted(unknown)))
+                yaml_defaults = {k: v for k, v in yaml_defaults.items()
+                                 if k in known}
                 parser.set_defaults(**yaml_defaults)
     else:
         print("[config] PyYAML 未安装，跳过 YAML 配置文件加载。"
@@ -140,6 +157,10 @@ def parse_args():
     opt = parser.parse_args()
 
     # ─── 后处理 ────────────────────────────────────────────────────────
+    # data_path 若被 YAML 写成 null/空串，归一化回默认值，避免
+    # os.path.join(None, ...) 在启动时抛 TypeError。
+    if not getattr(opt, 'data_path', None):
+        opt.data_path = './data'
     opt.customopt = []
     if opt.customvideo_config:
         with open(opt.customvideo_config, 'r') as f:

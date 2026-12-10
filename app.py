@@ -263,9 +263,21 @@ def main():
     # 启用 HTTPS 时明文 HTTP 会被 TLS 端口直接断开，必须按实际协议构造基地址，
     # 否则 /api/host/start 会误报 "sessionid not found; connect the web page first"。
     # 必须在导入 host.* 之前设置（host.brain 在导入时读取该变量）。
-    if not os.environ.get("HOST_SERVER_URL"):
-        scheme = "https" if (getattr(opt, "ssl_cert", "") and getattr(opt, "ssl_key", "")) else "http"
-        os.environ["HOST_SERVER_URL"] = f"{scheme}://127.0.0.1:{opt.listenport}"
+    tls_enabled = bool(getattr(opt, "ssl_cert", "") and getattr(opt, "ssl_key", ""))
+    want_scheme = "https" if tls_enabled else "http"
+    env_host_url = (os.environ.get("HOST_SERVER_URL") or "").strip()
+    if not env_host_url:
+        os.environ["HOST_SERVER_URL"] = f"{want_scheme}://127.0.0.1:{opt.listenport}"
+    elif tls_enabled and env_host_url.startswith("http://"):
+        # 环境里残留的 http 回环地址与当前 HTTPS 端口冲突：brain 发明文到 TLS
+        # 端口会被直接断开，表现为会议主持链路整体不可用。以实际 TLS 为准覆盖。
+        fixed = "https://" + env_host_url[len("http://"):]
+        logger.warning(
+            "[HOST] HOST_SERVER_URL=%s 与 HTTPS 端口不一致，改用 %s",
+            env_host_url, fixed)
+        os.environ["HOST_SERVER_URL"] = fixed
+    logger.info("[HOST] HOST_SERVER_URL=%s (tls=%s)",
+                os.environ.get("HOST_SERVER_URL"), tls_enabled)
 
     # 让 /api/host/status 如实上报主 TTS 插件（kuntai 内部降级链仍由它自己报）
     try:
