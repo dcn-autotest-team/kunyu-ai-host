@@ -7,6 +7,17 @@
     let active = null;
     const embedded = new URLSearchParams(location.search).get('embedded') === '1' && window.parent !== window;
     if (embedded) document.body.classList.add('agenda-embedded');
+    if (embedded) {
+        /* 内嵌时把内容高度回传父页，让 iframe 自适应，避免内层滚动条。 */
+        const reportHeight = () => {
+            if (window.parent === window) return;
+            const h = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
+            window.parent.postMessage({ type: 'kunyu-agenda-height', height: h }, '*');
+        };
+        window.addEventListener('load', reportHeight);
+        if (window.ResizeObserver) new ResizeObserver(reportHeight).observe(document.body);
+        reportHeight();
+    }
 
     function applyTheme(value) {
         if (value !== 'dark' && value !== 'light') return;
@@ -99,7 +110,12 @@
         if (event.data.type === 'kunyu-agenda-pause') pause('议程面板已折叠。');
     });
     if (window.KunyuMeetingAgendaDesk && window.KunyuMeetingAgenda) {
-        KunyuMeetingAgendaDesk.mount(ui, { createController });
+        try {
+            const fragment = embedded && location.hash.startsWith('#plan=') ? location.hash.slice(6) : '';
+            const initialCues = fragment ? KunyuKickoffCore.importPlan(decodeURIComponent(fragment)) : undefined;
+            KunyuMeetingAgendaDesk.mount(ui, { createController, initialCues });
+            if (initialCues) status.textContent = '已载入 ' + initialCues.length + ' 个环节，尚未开始。';
+        } catch (err) { ui.textContent = '无法载入议程：' + err.message; }
     } else {
         ui.textContent = '议程组件未能加载，请刷新页面。';
     }
