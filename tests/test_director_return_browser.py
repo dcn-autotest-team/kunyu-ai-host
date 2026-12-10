@@ -26,9 +26,15 @@ class ReturnBrowser(unittest.IsolatedAsyncioTestCase):
         self.brain=NS(state="discussing",_lock=threading.RLock(),_standby=False,current=0,item_started_at=1,
             minutes_engine=NS(store=NS(meeting_key="unique-run-A",db_path=self.db)))
         mod=NS(LIVE_STATES={"discussing","closing"},runner=NS(brain=self.brain,started_at=1))
-        self.enterContext(patch.dict(sys.modules,{'host.runner':mod}))
-        self.enterContext(patch.dict(os.environ,{"KUNYU_CONTROL_TOKEN":"fixture-control-only"}))
-        self.enterContext(patch.object(show_routes,'MEETING_WATCH_SEC',3600))
+        _p = patch.dict(sys.modules,{'host.runner':mod})
+        _p.start()
+        self.addCleanup(_p.stop)
+        _p = patch.dict(os.environ,{"KUNYU_CONTROL_TOKEN":"fixture-control-only"})
+        _p.start()
+        self.addCleanup(_p.stop)
+        _p = patch.object(show_routes,'MEETING_WATCH_SEC',3600)
+        _p.start()
+        self.addCleanup(_p.stop)
         self.events=[]
         @web.middleware
         async def capture(req,handler):

@@ -20,8 +20,12 @@ class SqliteBrowser(unittest.IsolatedAsyncioTestCase):
         self.db=Path(self._tmp.name)/'meetings.db'
         store.touch_meeting('A','browser',db_path=self.db)
         self.run=(object(),self.db,'A')
-        self.enterContext(patch.object(meeting_session,'live_context',side_effect=lambda:self.run))
-        self.enterContext(patch.dict(os.environ,KUNYU_CONTROL_TOKEN='isolated-fixture-token'))
+        _p = patch.object(meeting_session,'live_context',side_effect=lambda:self.run)
+        _p.start()
+        self.addCleanup(_p.stop)
+        _p = patch.dict(os.environ,KUNYU_CONTROL_TOKEN='isolated-fixture-token')
+        _p.start()
+        self.addCleanup(_p.stop)
         self.headers={'X-Control-Token':'isolated-fixture-token'}
         self.up=ClientSession(); self.addAsyncCleanup(self.up.close)
         self.paths=[];self.stage_writes=[]
