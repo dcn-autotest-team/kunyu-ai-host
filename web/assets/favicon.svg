@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="鲲语">
+  <title>鲲语 KUNTAI</title>
+  <defs>
+    <linearGradient id="brand-red" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#E4172B"/>
+      <stop offset="1" stop-color="#C10017"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="13" fill="url(#brand-red)"/>
+  <g fill="#fff" transform="translate(7.13 9.21) scale(0.1982)">
+    <path d="M0 4 66 4 66 226 0 226 Z M147 4 226 4 155 103 79 103 Z M79 103 155 103 251 226 172 226 Z"/>
+  </g>
+</svg>

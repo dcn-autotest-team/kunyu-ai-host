@@ -8,6 +8,9 @@ ASSETS = {
     "/console-rehearsal.html", "/assets/console-rehearsal.js", "/assets/console-rehearsal.css",
     "/assets/console.css", "/assets/a36_action_ref.jpg", "/assets/kutai-logo-white.png",
     "/assets/kutai-logo.png",
+    # 标签图标（favicon）也走静态拦截，否则会被记成 LESSON-FAULT
+    "/assets/favicon.svg", "/assets/favicon-32.png", "/assets/favicon-16.png",
+    "/assets/apple-touch-icon.png",
 }
 
 
