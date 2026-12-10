@@ -89,10 +89,10 @@ async def run():
                                       "script:", await page.locator("script[src*='stage-cover-url']").get_attribute("src"),
                                       "uncaught:", errors, flush=True)
                                 assert url == public + prefix + "/index.html", url
-                                await expect(page.locator("#takeoverConfirm")).to_be_visible()
-                                await page.locator("#takeoverConfirm").click()
+                                # 2026-12-11 起进页不再弹「接管/连画面」确认，改从右侧条接管。
+                                if await page.locator("#rbAcquire").is_visible():
+                                    await page.locator("#rbAcquire").click()
                                 await expect(page.locator("#rbLease")).to_have_text("已接管")
-                                await page.locator("#avatarLater").click()
                                 await page.locator('[data-tab="sources"]').click()
                                 await page.locator('[data-source="standby"]').click()
                                 tile = page.get_by_role("button", name="轮播图 1", exact=True)

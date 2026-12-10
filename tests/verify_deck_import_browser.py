@@ -93,10 +93,10 @@ async def run():
                 stage = await ctx.new_page()
                 await stage.goto(direct + "/index.html?show_control=1")
                 await desk.goto(direct + "/console-next.html?rehearsal=1&remote=1")
-                await desk.locator("#takeoverConfirm").click()
+                # 进页不再弹确认框，从右侧条接管。
+                if await desk.locator("#rbAcquire").is_visible():
+                    await desk.locator("#rbAcquire").click()
                 await expect(desk.locator("#rbLease")).to_have_text("已接管")
-                if await desk.locator("#avatarPrompt").is_visible():
-                    await desk.locator("#avatarLater").click()
                 await desk.locator("#kind").select_option("deck")
                 for path in files:
                     async with desk.expect_response(lambda r: r.request.method == "POST" and
