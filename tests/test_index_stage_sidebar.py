@@ -555,26 +555,55 @@ class StageSidebarBrowserTest(unittest.TestCase):
             "window.__firstTable === document.querySelector('#stageSidebar .ss-table')"))
         self.assertEqual(self._errors, [])
 
-    def test_light_theme_keeps_table_legible(self):
-        page = self._open_page("?theme=light")
-        self.assertEqual(page.evaluate("document.documentElement.dataset.theme"), "light")
+    def _assert_theme_contrast(self, theme):
+        """打开一张资料表，按 WCAG 对比度判定该主题下的可读性。
+
+        不盯具体色号（改配色不该让门禁变红），但"浅色下仍是一块深色板"
+        或"深色下变成浅色板"必须被抓住。
+        """
+        page = self._open_page(f"?theme={theme}")
+        self.assertEqual(page.evaluate("document.documentElement.dataset.theme"), theme)
         self._set_status(STATUS_RICH_TABLE)
         page.wait_for_function("!document.getElementById('stageSidebar').hidden")
-        colors = page.evaluate("""() => {
-            const td = document.querySelector('#stageSidebar .ss-table td');
-            const th = document.querySelector('#stageSidebar .ss-table th');
+        measured = page.evaluate("""() => {
+            const rgb = (s) => s.match(/[0-9.]+/g).slice(0, 3).map(Number);
+            const lum = (c) => {
+                const f = (v) => { v /= 255; return v <= .03928 ? v / 12.92
+                    : Math.pow((v + .045) / 1.055, 2.4); };
+                return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2]);
+            };
+            const ratio = (a, b) => {
+                const la = lum(a), lb = lum(b);
+                return (Math.max(la, lb) + .05) / (Math.min(la, lb) + .05);
+            };
+            const panelColor = getComputedStyle(
+                document.querySelector('#stageSidebar')).backgroundColor;
+            const tdColor = getComputedStyle(
+                document.querySelector('#stageSidebar .ss-table td')).color;
+            const th = getComputedStyle(
+                document.querySelector('#stageSidebar .ss-table th'));
             return {
-                td: getComputedStyle(td).color,
-                th: getComputedStyle(th).color,
-                thBg: getComputedStyle(th).backgroundColor,
-                h: getComputedStyle(document.querySelector('#stageSidebar .ss-h2')).color,
+                panelLum: lum(rgb(panelColor)),
+                tdLum: lum(rgb(tdColor)),
+                bodyRatio: ratio(rgb(tdColor), rgb(panelColor)),
+                thRatio: ratio(rgb(th.color), rgb(th.backgroundColor)),
             };
         }""")
-        self.assertEqual(colors["td"], "rgb(232, 233, 236)")
-        self.assertEqual(colors["h"], "rgb(255, 255, 255)")
-        self.assertEqual(colors["th"], "rgb(217, 219, 226)")
-        self.assertNotEqual(colors["thBg"], "rgb(255, 255, 255)")
+        self.assertGreaterEqual(measured["bodyRatio"], 7.0, f"{theme}: 正文对底色对比度不足")
+        self.assertGreaterEqual(measured["thRatio"], 4.5, f"{theme}: 表头对比度不足")
+        if theme == "light":
+            self.assertGreater(measured["panelLum"], .8, "浅色主题下资料层应是浅底")
+            self.assertLess(measured["tdLum"], .2, "浅色主题下正文应是深字")
+        else:
+            self.assertLess(measured["panelLum"], .1, "深色主题下资料层应是深底")
+            self.assertGreater(measured["tdLum"], .7, "深色主题下正文应是浅字")
         self.assertEqual(self._errors, [])
+
+    def test_light_theme_sidebar_is_light_with_dark_text(self):
+        self._assert_theme_contrast("light")
+
+    def test_dark_theme_sidebar_is_dark_with_light_text(self):
+        self._assert_theme_contrast("dark")
 
     def test_channel_material_hides_when_meeting_closes(self):
         page = self._open_page()

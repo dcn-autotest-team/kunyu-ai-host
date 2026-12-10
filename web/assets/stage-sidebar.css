@@ -2,16 +2,74 @@
  * 舞台资料侧栏（广播图形层，index.html / host.html 共用）
  *
  * 数字人只念口播摘要，表格/框图/代码这类“读不出来”的原稿放在
- * 画面右侧的玻璃资料层里完整展示。定位与内容渲染由页面和
+ * 画面右侧的资料层里完整展示。定位与内容渲染由页面和
  * stage-sidebar.js 负责，这里只定义广播安全区内的面板视觉。
  *
  * 设计约束：
  * - 覆盖在视频/舞台之上，不改变视频尺寸和构图（不重排直播画面）。
- * - 固定深色玻璃，浅色页面主题下也不改变画面旁的对比度。
+ * - 跟随 /assets/theme.css 的 data-theme：深色=演播室玻璃，浅色=纸面卡片；
+ *   两种主题都保证与画面邻近区域的可读对比，浅色不再被压成深色板。
+ * - 底色基本不透明，不启用 backdrop-filter（1080p 每帧大半径模糊会掉帧）。
  * - 进退场与内容切换有短动画；prefers-reduced-motion 下全部关闭。
  */
 
-/* ── 面板本体：三种舞台共用的玻璃层 ───────────────────── */
+/* ── 主题令牌 ───────────────────────────────────────────────
+   只作用于资料层内部；深色与 --kt 深色体系对齐，浅色走纸面卡片。 */
+html[data-theme="dark"],
+:root {
+    --ss-surface: linear-gradient(158deg, rgba(20, 22, 28, .96) 0%,
+                                  rgba(11, 12, 16, .93) 58%,
+                                  rgba(10, 11, 14, .91) 100%);
+    /* 渐变之下的实心兜底色：也用于对比度门禁取值（渐变无法直接测亮度）。 */
+    --ss-panel-solid: #0C0D11;
+    --ss-fg: #E8E9EC;
+    --ss-fg-strong: #FFFFFF;
+    --ss-fg-2: #C9CCD2;
+    --ss-fg-3: rgba(255, 255, 255, .58);
+    --ss-fg-4: rgba(255, 255, 255, .44);
+    --ss-border: rgba(255, 255, 255, .13);
+    --ss-border-soft: rgba(255, 255, 255, .07);
+    --ss-sunken: rgba(255, 255, 255, .045);
+    --ss-sunken-2: rgba(255, 255, 255, .07);
+    --ss-zebra: rgba(255, 255, 255, .018);
+    --ss-th-bg: #16181E;
+    --ss-accent: #D7001B;
+    --ss-accent-ink: #FF8A99;
+    --ss-accent-soft: rgba(215, 0, 27, .16);
+    --ss-accent-line: rgba(215, 0, 27, .46);
+    --ss-shadow: 0 30px 80px -34px rgba(0, 0, 0, .92),
+                 inset 0 1px 0 rgba(255, 255, 255, .05);
+    --ss-sheet-bg: #0B0C0F;
+    --ss-scrollbar: rgba(255, 255, 255, .30);
+    --ss-scrollbar-track: rgba(255, 255, 255, .05);
+}
+
+html[data-theme="light"] {
+    --ss-surface: linear-gradient(180deg, #FFFFFF 0%, #FCFCFD 100%);
+    --ss-panel-solid: #FFFFFF;
+    --ss-fg: #18181B;
+    --ss-fg-strong: #09090B;
+    --ss-fg-2: #3F3F46;
+    --ss-fg-3: #71717A;
+    --ss-fg-4: #A1A1AA;
+    --ss-border: #E4E4E7;
+    --ss-border-soft: #F1F1F3;
+    --ss-sunken: #F7F7F8;
+    --ss-sunken-2: #F1F1F3;
+    --ss-zebra: #FAFAFA;
+    --ss-th-bg: #F4F4F5;
+    --ss-accent: #D7001B;
+    --ss-accent-ink: #B00016;
+    --ss-accent-soft: #FEF2F2;
+    --ss-accent-line: #F3C4C8;
+    --ss-shadow: 0 24px 48px -28px rgba(24, 24, 27, .28),
+                 0 1px 0 rgba(255, 255, 255, .9) inset;
+    --ss-sheet-bg: #FAFAFA;
+    --ss-scrollbar: #C4C4CC;
+    --ss-scrollbar-track: #F1F1F3;
+}
+
+/* ── 面板本体：三种舞台共用 ───────────────────────────── */
 .stage-sidebar,
 .bigscreen-sidebar,
 .host-sidebar {
@@ -19,19 +77,12 @@
     z-index: 5;
     display: flex; flex-direction: column;
     min-height: 0; overflow: hidden;
-    color: #E8E9EC;
-    border: 1px solid rgba(255, 255, 255, .14);
-    border-radius: 14px;
-    background:
-        linear-gradient(158deg, rgba(18, 19, 23, .95) 0%,
-                        rgba(10, 11, 14, .90) 56%,
-                        rgba(10, 11, 14, .86) 100%);
-    box-shadow:
-        0 28px 80px -34px rgba(0, 0, 0, .95),
-        0 0 0 1px rgba(0, 0, 0, .26);
-    /* 底色已 95%/90% 不透明，18px 背景模糊几乎看不出效果，却会让 1080p
-       视频每帧参与一次大半径模糊合成；广播机（尤其投影/低端 GPU）会掉帧，
-       表现为口型停滞。这里不再启用 backdrop-filter。 */
+    color: var(--ss-fg);
+    border: 1px solid var(--ss-border);
+    border-radius: 16px;
+    background: var(--ss-surface);
+    background-color: var(--ss-panel-solid);
+    box-shadow: var(--ss-shadow);
     opacity: 0;
     transform: translateX(18px) scale(.992);
     transition: opacity .22s ease,
@@ -89,38 +140,41 @@
 .ss-head {
     position: relative; flex: none;
     display: flex; align-items: flex-start; gap: 12px;
-    padding: 16px 18px 13px;
-    border-bottom: 1px solid rgba(255, 255, 255, .10);
-    background: linear-gradient(180deg, rgba(255, 255, 255, .045), transparent);
+    padding: 17px 20px 14px;
+    border-bottom: 1px solid var(--ss-border-soft);
+    background: linear-gradient(180deg, var(--ss-sunken), transparent);
 }
 .ss-head::before {
     content: '';
-    position: absolute; left: 18px; right: 18px; top: 0; height: 2px;
-    background: linear-gradient(90deg, #D7001B 0%, rgba(215, 0, 27, .18) 62%, transparent 100%);
+    position: absolute; left: 20px; right: 20px; top: 0; height: 3px;
+    border-radius: 0 0 3px 3px;
+    background: linear-gradient(90deg, var(--ss-accent) 0%,
+                                var(--ss-accent-line) 46%, transparent 100%);
 }
 .ss-head-copy { min-width: 0; }
 .ss-eyebrow {
-    display: block; margin-bottom: 5px;
+    display: block; margin-bottom: 6px;
     font-size: 9px; font-weight: 600; line-height: 1;
-    letter-spacing: .18em; text-transform: uppercase;
-    color: rgba(255, 255, 255, .42);
+    letter-spacing: .2em; text-transform: uppercase;
+    color: var(--ss-fg-4);
 }
 .ss-title-row { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .ss-title {
-    font-size: 16px; font-weight: 650; line-height: 1.2;
-    letter-spacing: .01em; color: #FFFFFF; white-space: nowrap;
+    font-size: 17px; font-weight: 650; line-height: 1.22;
+    letter-spacing: .005em; color: var(--ss-fg-strong); white-space: nowrap;
 }
 .ss-kind {
-    flex: none; padding: 2px 8px; border-radius: 999px;
-    border: 1px solid rgba(215, 0, 27, .48);
-    background: rgba(215, 0, 27, .16);
-    color: #FF8A99; font-size: 11px; line-height: 1.5; white-space: nowrap;
+    flex: none; padding: 3px 9px; border-radius: 999px;
+    border: 1px solid var(--ss-accent-line);
+    background: var(--ss-accent-soft);
+    color: var(--ss-accent-ink);
+    font-size: 11px; font-weight: 600; line-height: 1.45; white-space: nowrap;
 }
 .ss-head-tools { margin-left: auto; display: flex; align-items: center; gap: 10px; flex: none; }
 .ss-auto {
     display: inline-flex; align-items: center; gap: 6px;
     font-size: 10px; line-height: 1; letter-spacing: .1em;
-    color: rgba(255, 255, 255, .46); white-space: nowrap;
+    color: var(--ss-fg-3); white-space: nowrap;
 }
 .ss-auto i {
     width: 6px; height: 6px; border-radius: 50%;
@@ -128,57 +182,62 @@
     animation: ss-pulse 2.4s ease-in-out infinite;
 }
 .ss-close {
-    width: 34px; height: 34px; flex: none; margin-top: -4px;
+    width: 32px; height: 32px; flex: none; margin-top: -3px;
     display: inline-flex; align-items: center; justify-content: center;
-    border: 1px solid rgba(255, 255, 255, .12); border-radius: 9px;
-    background: rgba(255, 255, 255, .04);
-    color: rgba(255, 255, 255, .68); font-size: 20px; line-height: 1; cursor: pointer;
+    border: 1px solid var(--ss-border); border-radius: 50%;
+    background: var(--ss-sunken);
+    color: var(--ss-fg-3); font-size: 18px; line-height: 1; cursor: pointer;
     transition: background .15s ease, border-color .15s ease, color .15s ease;
 }
 .ss-close:hover {
-    background: rgba(215, 0, 27, .18); border-color: rgba(215, 0, 27, .5); color: #FFFFFF;
+    background: var(--ss-accent-soft);
+    border-color: var(--ss-accent-line);
+    color: var(--ss-accent-ink);
 }
-.ss-close:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(215, 0, 27, .28); }
+.ss-close:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--ss-accent-soft), 0 0 0 4px var(--ss-accent-line);
+}
 
 /* ── 内容区 ─────────────────────────────────────────────── */
 .ss-body {
     flex: 1; min-height: 0; overflow-y: auto;
-    padding: 16px 18px 20px;
+    padding: 16px 20px 22px;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
     scrollbar-width: auto;
-    scrollbar-color: rgba(255, 255, 255, .34) rgba(255, 255, 255, .05);
+    scrollbar-color: var(--ss-scrollbar) var(--ss-scrollbar-track);
     animation: ss-body-in .28s cubic-bezier(.22, .61, .36, 1);
 }
 .ss-body:focus-visible {
-    outline: 2px solid rgba(215, 0, 27, .55); outline-offset: -2px;
+    outline: 2px solid var(--ss-accent-line); outline-offset: -2px;
 }
 .ss-body::-webkit-scrollbar { width: 10px; }
 .ss-body::-webkit-scrollbar-track {
-    background: rgba(255, 255, 255, .05); border-radius: 999px;
+    background: var(--ss-scrollbar-track); border-radius: 999px;
 }
 .ss-body::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, .30); border-radius: 999px;
+    background: var(--ss-scrollbar); border-radius: 999px;
     border: 2px solid transparent; background-clip: padding-box;
 }
 
 .ss-scroll-hint {
     flex: none; display: flex; align-items: center; justify-content: center; gap: 5px;
-    padding: 6px 12px; border: 0; border-top: 1px solid rgba(255, 255, 255, .07);
-    background: rgba(255, 255, 255, .045); color: rgba(255, 255, 255, .68);
+    padding: 7px 12px; border: 0; border-top: 1px solid var(--ss-border-soft);
+    background: var(--ss-sunken); color: var(--ss-fg-3);
     font-size: 11px; letter-spacing: .04em; cursor: pointer;
 }
 .ss-scroll-hint[hidden] { display: none !important; }
-.ss-scroll-hint:hover { color: #FFFFFF; background: rgba(255, 255, 255, .06); }
-.ss-scroll-hint:focus-visible { outline: none; box-shadow: inset 0 0 0 2px rgba(215, 0, 27, .45); }
-.ss-scroll-hint span { font-size: 13px; line-height: 1; color: #FF8A99; }
+.ss-scroll-hint:hover { color: var(--ss-fg-strong); background: var(--ss-sunken-2); }
+.ss-scroll-hint:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ss-accent-line); }
+.ss-scroll-hint span { font-size: 13px; line-height: 1; color: var(--ss-accent-ink); }
 
 .ss-cites {
     flex: none; display: flex; flex-wrap: wrap; gap: 5px 14px;
-    padding: 10px 18px 12px;
-    border-top: 1px solid rgba(255, 255, 255, .10);
-    background: rgba(255, 255, 255, .022);
-    font-size: 11px; line-height: 1.5; color: rgba(255, 255, 255, .5);
+    padding: 10px 20px 12px;
+    border-top: 1px solid var(--ss-border-soft);
+    background: var(--ss-sunken);
+    font-size: 11px; line-height: 1.5; color: var(--ss-fg-3);
 }
 .ss-cites[hidden] { display: none !important; }
 .ss-cites span { white-space: nowrap; }
@@ -187,49 +246,48 @@
 .ss-table-wrap {
     margin: 2px 0 14px;
     overflow-x: auto; overscroll-behavior-x: contain;
-    border: 1px solid rgba(255, 255, 255, .10); border-radius: 10px;
+    border: 1px solid var(--ss-border-soft); border-radius: 12px;
 }
 .ss-table-wrap::-webkit-scrollbar { height: 9px; }
 .ss-table-wrap::-webkit-scrollbar-track {
-    background: rgba(255, 255, 255, .05); border-radius: 999px;
+    background: var(--ss-scrollbar-track); border-radius: 999px;
 }
 .ss-table-wrap::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, .28); border-radius: 999px;
+    background: var(--ss-scrollbar); border-radius: 999px;
 }
 .ss-table {
     width: max-content; min-width: 100%;
     border-collapse: collapse;
-    font-size: 13px; line-height: 1.55; font-variant-numeric: tabular-nums;
+    font-size: 13px; line-height: 1.6; font-variant-numeric: tabular-nums;
 }
 .ss-table th, .ss-table td {
-    padding: 9px 11px; text-align: left; vertical-align: top;
-    border-bottom: 1px solid rgba(255, 255, 255, .075);
+    padding: 10px 12px; text-align: left; vertical-align: top;
+    border-bottom: 1px solid var(--ss-border-soft);
     white-space: nowrap;
 }
 .ss-table thead th {
-    background: rgba(255, 255, 255, .075);
-    color: #D9DBE2; font-size: 12px; font-weight: 650; letter-spacing: .02em;
+    position: sticky; top: 0; z-index: 1;
+    font-size: 12px; font-weight: 650; letter-spacing: .02em;
     white-space: nowrap;
 }
 .ss-table tbody tr:last-child td { border-bottom: 0; }
-.ss-table tbody tr:nth-child(odd) td { background: rgba(255, 255, 255, .018); }
 .ss-table th.is-num, .ss-table td.is-num { text-align: right; white-space: nowrap; }
 .ss-table th.is-center, .ss-table td.is-center { text-align: center; }
 
 /* ── 标题 / 正文 / 列表 / 引用 / 代码 ───────────────────── */
 .ss-h {
-    margin: 4px 0 9px; font-weight: 650; line-height: 1.35; color: #FFFFFF;
+    margin: 4px 0 9px; font-weight: 650; line-height: 1.35; color: var(--ss-fg-strong);
 }
 .ss-h1, .ss-h2 { font-size: 18px; }
 .ss-h3 { font-size: 16px; }
 .ss-h4, .ss-h5, .ss-h6 { font-size: 14px; }
 .ss-p {
-    margin: 0 0 12px; font-size: 13.5px; line-height: 1.7;
-    color: #E8E9EC; white-space: pre-wrap; word-break: break-word;
+    margin: 0 0 12px; font-size: 13.5px; line-height: 1.72;
+    color: var(--ss-fg); white-space: pre-wrap; word-break: break-word;
 }
 .ss-list {
     margin: 2px 0 12px; padding-left: 20px;
-    font-size: 13.5px; line-height: 1.7; color: #E8E9EC;
+    font-size: 13.5px; line-height: 1.72; color: var(--ss-fg);
 }
 .ss-ol { list-style: decimal; }
 .ss-ul { list-style: disc; }
@@ -238,64 +296,66 @@
     white-space: pre-wrap; word-break: break-word;
 }
 .ss-quote {
-    margin: 2px 0 12px; padding: 8px 12px;
-    border-left: 3px solid rgba(215, 0, 27, .72); border-radius: 0 8px 8px 0;
-    background: rgba(255, 255, 255, .045);
-    font-size: 13px; line-height: 1.65; color: #C9CBD3;
+    margin: 2px 0 12px; padding: 9px 12px;
+    border-left: 3px solid var(--ss-accent-line); border-radius: 0 10px 10px 0;
+    background: var(--ss-sunken);
+    font-size: 13px; line-height: 1.68; color: var(--ss-fg-2);
     white-space: pre-wrap; word-break: break-word;
 }
 .ss-quote > *:last-child { margin-bottom: 0; }
-.ss-hr { margin: 12px 0; border: 0; border-top: 1px solid rgba(255, 255, 255, .12); }
+.ss-hr { margin: 12px 0; border: 0; border-top: 1px solid var(--ss-border-soft); }
 .ss-pre {
-    margin: 2px 0 14px; padding: 11px 13px;
-    border: 1px solid rgba(255, 255, 255, .12); border-radius: 10px;
-    background: rgba(255, 255, 255, .055); color: #E8E9EC;
+    margin: 2px 0 14px; padding: 12px 14px;
+    border: 1px solid var(--ss-border-soft); border-radius: 10px;
+    background: var(--ss-sunken); color: var(--ss-fg);
     font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
-    font-size: 12px; line-height: 1.55; overflow-x: auto; white-space: pre;
+    font-size: 12px; line-height: 1.6; overflow-x: auto; white-space: pre;
 }
 .ss-code {
     padding: 1px 5px; border-radius: 5px;
-    border: 1px solid rgba(255, 255, 255, .12);
-    background: rgba(255, 255, 255, .07);
+    border: 1px solid var(--ss-border-soft);
+    background: var(--ss-sunken-2);
     font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
     font-size: .92em;
 }
 .ss-link {
-    color: #FF8A99; text-decoration: underline; text-underline-offset: 2px;
+    color: var(--ss-accent-ink); text-decoration: underline; text-underline-offset: 2px;
     word-break: break-all;
 }
 .ss-link-text { word-break: break-all; }
 .ss-del { opacity: .65; }
 
-/* theme.css 有 html[data-theme] table/th !important 全局规则；
-   资料层固定深色玻璃，必须在这里锁定文字/表头/行底色，否则浅色主题下
-   表头会变白、正文变成深色不可读。 */
-html[data-theme] .ss-h { color: #FFFFFF !important; }
-html[data-theme] .ss-table,
-html[data-theme] .ss-table td {
-    color: #E8E9EC !important;
-    border-color: rgba(255, 255, 255, .075) !important;
+/* theme.css 用 `html[data-theme] th/td { ... !important }` 统一了全局表格，
+   资料层要保留自己的斑马纹与吸顶表头，所以在同层用 !important 覆盖；
+   取值仍走主题令牌 —— 浅色下就是浅底深字，不再被压成深色。 */
+html[data-theme] .ss-h { color: var(--ss-fg-strong) !important; }
+html[data-theme] .ss-table thead th {
+    background: var(--ss-th-bg) !important;
+    color: var(--ss-fg-2) !important;
+    border-color: var(--ss-border-soft) !important;
 }
-html[data-theme] .ss-table th {
-    background: rgba(255, 255, 255, .075) !important;
-    color: #D9DBE2 !important;
-    border-color: rgba(255, 255, 255, .075) !important;
+html[data-theme] .ss-table tbody td {
+    color: var(--ss-fg) !important;
+    border-color: var(--ss-border-soft) !important;
 }
 html[data-theme] .ss-table tbody tr:nth-child(odd) td {
-    background: rgba(255, 255, 255, .018) !important;
+    background: var(--ss-zebra) !important;
+}
+html[data-theme] .ss-table tbody tr:hover td {
+    background: var(--ss-sunken) !important;
 }
 
 /* 大屏/主持页全屏离观众更远，字号整体放大一档 */
 .bigscreen-sidebar .ss-title,
 .host-sidebar .ss-title { font-size: clamp(17px, 1.3vw, 22px); }
 .bigscreen-sidebar .ss-kind,
-.host-sidebar .ss-kind { font-size: clamp(11px, .85vw, 15px); padding: 3px 10px; }
+.host-sidebar .ss-kind { font-size: clamp(11px, .85vw, 15px); padding: 4px 11px; }
 .bigscreen-sidebar .ss-auto,
 .host-sidebar .ss-auto { font-size: clamp(10px, .7vw, 13px); }
 .bigscreen-sidebar .ss-close,
 .host-sidebar .ss-close {
-    width: clamp(34px, 2.4vw, 44px); height: clamp(34px, 2.4vw, 44px);
-    font-size: clamp(20px, 1.6vw, 26px);
+    width: clamp(32px, 2.3vw, 42px); height: clamp(32px, 2.3vw, 42px);
+    font-size: clamp(18px, 1.5vw, 24px);
 }
 .bigscreen-sidebar .ss-eyebrow,
 .host-sidebar .ss-eyebrow { font-size: clamp(9px, .7vw, 12px); }
@@ -388,7 +448,7 @@ body.sidebar-sheet-open .stage-card {
     #stage:fullscreen .host-sidebar {
         position: fixed; inset: 0; width: auto; height: auto;
         max-height: none; border: 0; border-radius: 0; z-index: 1500;
-        background: #0B0C0F;
+        background: var(--ss-sheet-bg);
         padding-top: env(safe-area-inset-top);
         padding-bottom: env(safe-area-inset-bottom);
     }
@@ -399,11 +459,11 @@ body.sidebar-sheet-open .stage-card {
 
 /* 窄屏把 sheet 的头部/正文再收紧一点，保证一屏能读更多。 */
 @media (max-width: 1180px) {
-    .ss-head { padding: 13px 14px 11px; }
-    .ss-close { width: 40px; height: 40px; margin-top: -6px; }
-    .ss-body { padding: 13px 14px 16px; }
-    .ss-title { font-size: 15px; }
-    .ss-head::before { left: 14px; right: 14px; }
+    .ss-head { padding: 14px 15px 12px; }
+    .ss-head::before { left: 15px; right: 15px; }
+    .ss-close { width: 38px; height: 38px; margin-top: -5px; }
+    .ss-body { padding: 14px 15px 18px; }
+    .ss-title { font-size: 15.5px; }
     .ss-table { font-size: 12.5px; }
 }
 
@@ -417,7 +477,7 @@ body.sidebar-sheet-open .stage-card {
         top: 14px; right: 14px; bottom: 14px; left: auto;
         width: calc(38% - 28px);
         max-height: none; height: auto;
-        border-radius: 12px;
+        border-radius: 14px;
     }
     .stage-sidebar.is-docked.has-wide-table,
     .stage-sidebar.has-wide-table.is-docked {
@@ -443,7 +503,7 @@ body.sidebar-sheet-open .stage-card {
     .bigscreen-sidebar.is-full {
         position: absolute; inset: 0; width: auto; height: auto;
         max-height: none; border: 0; border-radius: 0; z-index: 30;
-        background: #0B0C0F;
+        background: var(--ss-sheet-bg);
     }
 }
 
