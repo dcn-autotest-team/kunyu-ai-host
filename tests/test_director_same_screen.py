@@ -63,7 +63,7 @@ class UnifiedDirector(unittest.IsolatedAsyncioTestCase):
                 await desk.add_init_script('if(window.top===window)sessionStorage.setItem("kunyu.demo.plan",'+json.dumps(plan)+')')
                 await stage.goto(str(srv.make_url('/index.html?show_control=1')))
                 await desk.goto(str(srv.make_url('/console-next.html?rehearsal=1&remote=1')))
-                await desk.locator('#takeoverCancel').click()
+                # 进页不再弹「接管」确认框：未接管就是只读，直接验只读态。
                 await expect(desk.locator('#say')).to_be_disabled()
                 await expect(desk.locator('#copy')).to_be_visible()
                 await expect(desk.locator('#speech')).to_be_visible(timeout=1500)

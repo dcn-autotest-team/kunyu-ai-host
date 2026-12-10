@@ -27,8 +27,15 @@ class LiveStageRetention(unittest.IsolatedAsyncioTestCase):
         self.state.set_stage_online(True)
         self.seq = 0
         self.runner = SimpleNamespace(brain=SimpleNamespace(state="discussing", sessionid="same"), started_at=10)
-        self.enterContext(patch.dict(sys.modules, {"host.runner": SimpleNamespace(runner=self.runner, LIVE_STATES=("discussing", "closing"))}))
-        self.enterContext(patch.object(session_manager, "sessions", {"same": object(), "other": object()}))
+        # Python 3.10 没有 TestCase.enterContext（3.11 才有）；这里手动 start/stop。
+        runner_patch = patch.dict(sys.modules, {"host.runner": SimpleNamespace(
+            runner=self.runner, LIVE_STATES=("discussing", "closing"))})
+        runner_patch.start()
+        self.addCleanup(runner_patch.stop)
+        sessions_patch = patch.object(session_manager, "sessions",
+                                      {"same": object(), "other": object()})
+        sessions_patch.start()
+        self.addCleanup(sessions_patch.stop)
         self.lease = (await self.cmd("lease_acquire"))["lease_id"]
         await self.cmd("avatar_start")
         self.present()
