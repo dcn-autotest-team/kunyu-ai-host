@@ -1764,6 +1764,8 @@ function directorSurfaceHint(stage){
 function directorStageEntry(st,s){
    const stage=s.stage||{},avatar=s.avatar||{};
    const primary=stage.online&&!stage.stale&&['index','index.html'].includes(stage.page);
+   const vp=stage.viewport;
+   const visible=vp?.visible!==false&&Number(vp?.width)!==0&&Number(vp?.height)!==0;
    const active=avatar.desired==='connected'||['connected','connecting','new','checking'].includes(avatar.conn);
    // 首次连接、重连、把舞台页拉回前台是三件事：
    // - prepare 只在从未连接时出现；
