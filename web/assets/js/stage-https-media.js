@@ -124,7 +124,7 @@
             // than retrying a rejected upgrade (e.g. lost primary-stage rights).
             ws.onclose = event => fail(socketOpened ? '同源媒体通道已断开' : '同源媒体通道无法建立，请检查舞台权限或入口代理',
                 socketOpened && [1006, 1011, 1012, 1013].includes(event.code));
-        }).catch(err => fail(err.message || '同源媒体通道连接失败'));
+        }).catch(err => fail(err.message || '同源媒体通道连接失败', err.stageTransient === true));
         return link;
     }
     window.KunyuStageMedia = {supported, hasTurn, open};

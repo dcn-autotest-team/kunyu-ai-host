@@ -1746,7 +1746,7 @@ function markStageLive() {
     drivingState = 'live';
     if (pc?.transport === 'https') {
         pc.presented();
-        if (httpsStageRoute) httpsStageRoute.liveSid = sessionid;
+        if (httpsStageRoute) { httpsStageRoute.liveSid = sessionid; httpsStageRoute.pending = false; }
         updateStatus(true);
     }
     renderStageMediaState();
@@ -2555,22 +2555,35 @@ function canSwitchStageMedia() {
 let httpsStageRoute = null;
 function retryStageMedia(generation, previous, stalled = false) {
     const route = httpsStageRoute;
-    if (!route?.liveSid || manualDisconnect || !window.ShowAgent?.supportsMediaResume) return;
+    if (!route?.liveSid || route.standby || manualDisconnect || !window.ShowAgent?.supportsMediaResume) return;
+    route.pending = true;
     const now = performance.now();
     route.attempts = route.attempts.filter(at => now - at < 60000);
-    if (route.attempts.length >= 3) return;
+    // Three fast attempts, then a sparse probe when the rate window reopens.
+    const delay = route.attempts.length >= 3 ? 60010 - (now - route.attempts[0])
+        : 1000 * (2 ** route.attempts.length);
     clearTimeout(autoReconnectTimer);
     autoReconnectTimer = setTimeout(() => {
         if (generation !== connectSeq || previous !== pc || httpsStageRoute !== route ||
-                manualDisconnect || !canSwitchStageMedia()) return;
-        if (stalled && !visibleStageVideoStalled()) { stallReconnectPending = false; return; }
+                manualDisconnect || route.standby || !route.pending || navigator.onLine === false || !canSwitchStageMedia()) return;
+        if (stalled && !visibleStageVideoStalled()) { stallReconnectPending = false; route.pending = false; return; }
         route.attempts.push(performance.now()); // A single fleeting frame doesn't reset the budget.
         switchStageMedia(generation, previous, route.liveSid);
-    }, 1000 * (2 ** route.attempts.length));
+    }, delay);
 }
+function recoverOnStageReturn() {
+    if (httpsStageRoute?.pending && !pc && !manualDisconnect && canSwitchStageMedia()) {
+        retryStageMedia(connectSeq, null);
+    }
+}
+window.addEventListener('online', recoverOnStageReturn);
+window.addEventListener('kunyu-stage-media-granted', recoverOnStageReturn);
+window.addEventListener('kunyu-stage-media-standby', () => {
+    if (httpsStageRoute) { httpsStageRoute.standby = true; httpsStageRoute.pending = false; }
+});
 function switchStageMedia(seq, previous, resumeOnlySid = '') {
     if (seq !== connectSeq || pc !== previous || !canSwitchStageMedia()) return false;
-    if (!httpsStageRoute) httpsStageRoute = {liveSid: '', attempts: []};
+    if (!httpsStageRoute) httpsStageRoute = {liveSid: '', attempts: [], pending: false, standby: false};
     stallReconnectPending = false;
     const resume = resumeOnlySid || sessionid || storedStageSession() || '';
     const generation = ++connectSeq;
@@ -2588,6 +2601,7 @@ function switchStageMedia(seq, previous, resumeOnlySid = '') {
         pc = null; setSessionId(null); updateStatus(false);
         clearSubtitles(); failOpening(reason); showError(reason);
         if (retryable) retryStageMedia(generation, null);
+        else if (httpsStageRoute) httpsStageRoute.pending = false;
     }
     try {
         link = window.KunyuStageMedia.open({

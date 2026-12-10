@@ -321,6 +321,11 @@ async def media_ws(request):
             raise PermissionError("stage ownership changed")
         await ws.send_json({"session": info, "mime": MIME})
         await _pump(ws, peer)
+        # The control socket may drop independently of the media socket. The
+        # bridge closes the viewer in this case; distinguish it from a normal
+        # programme end so only a re-authorized primary can resume.
+        if not ws.closed and (not bridge.media_key or bridge.stage_ws is not owner_ws or owner_ws.closed):
+            await ws.close(code=1012, message=b"stage control connection changed")
     except Exception as exc:
         # After a WS upgrade errors are protocol close frames, never HTTP 500 bodies.
         logger.warning("[STAGE-MEDIA] stream ended: %s", type(exc).__name__)

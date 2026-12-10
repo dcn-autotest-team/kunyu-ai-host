@@ -48,7 +48,7 @@ class StrictStageResume(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self):
         app = web.Application()
-        self.owner = object()
+        self.owner = SimpleNamespace(closed=False)
         self.bridge = SimpleNamespace(stage_ws=self.owner, media_key="fixture-key", online=lambda: True, media_viewer=None)
         app[SHOW_STAGE] = self.bridge
         app[GATE] = self.gate = StageMediaGate()
@@ -77,6 +77,19 @@ class StrictStageResume(unittest.IsolatedAsyncioTestCase):
     async def test_ticket_rejects_missing_sid_and_non_boolean_mode(self):
         for data in ({"resume": "", "resume_only": True}, {"resume": "x", "resume_only": "yes"}):
             self.assertEqual((await self.ticket(data)).status, 400)
+
+    async def test_control_socket_drop_closes_media_as_retryable_not_programme_end(self):
+        data = await (await self.ticket({"resume": "same", "resume_only": True})).json()
+        self.manager.open_stage_stream.return_value = ("same", {"sessionid": "same"})
+        async def detach_control(ws, peer):
+            self.bridge.media_key = ""
+            await peer.close()
+        with patch("server.stage_media._pump", detach_control):
+            ws = await self.client.ws_connect("/media", protocols=[PROTOCOL, data["ticket"]], headers={"Origin": self.origin})
+            await ws.receive_json(timeout=2)
+            msg = await ws.receive(timeout=2)
+            self.assertEqual((msg.type, msg.data), (WSMsgType.CLOSE, 1012))
+            await ws.close()
 
     async def test_changed_programme_closes_ws_without_rerouting_or_leaking_gate(self):
         data = await (await self.ticket({"resume": "old", "resume_only": True})).json()

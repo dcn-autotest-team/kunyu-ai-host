@@ -28,7 +28,7 @@ class StageMediaRecovery(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self):
         self.tickets, self.media, self.offers = [], [], 0
-        self.deny, self.old = False, False
+        self.deny, self.old, self.unavailable = False, False, False
         app = web.Application()
         async def handle(request):
             if request.path == "/api/show/ws":
@@ -42,6 +42,8 @@ class StageMediaRecovery(unittest.IsolatedAsyncioTestCase):
             if request.path == "/api/show/media-ticket":
                 body = await request.json()
                 self.tickets.append(body)
+                if self.unavailable:
+                    return web.json_response({}, status=503)
                 if self.deny or request.headers.get("X-Kunyu-Stage") != "fixture-stage":
                     return web.json_response({}, status=403)
                 data = {"ticket": "fixture-token"}
@@ -80,6 +82,8 @@ class StageMediaRecovery(unittest.IsolatedAsyncioTestCase):
         browser = await pw.chromium.launch(executable_path=os.getenv("CHROMIUM_BIN"), args=["--no-sandbox", "--autoplay-policy=no-user-gesture-required"])
         self.addAsyncCleanup(browser.close)
         page = self.page = await browser.new_page()
+        if self._testMethodName == "test_rapid_flapping_is_bounded_despite_successful_frames":
+            await page.clock.install()
         await page.goto(url + "/index.html?show_control=1")
         await page.wait_for_function("window.ShowAgent?.mediaAvailable() && window.KunyuStageMedia?.supported()", timeout=3500)
         await page.evaluate("start()")
@@ -99,6 +103,47 @@ class StageMediaRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.media), 2)
         self.assertEqual(self.tickets[1], dict(self.tickets[0], resume="test-programme", resume_only=True))
         self.assertEqual(self.offers, 0)
+
+    async def test_online_after_network_loss_resumes_when_control_returns(self):
+        # Browser's network returns before the primary control socket is ready.
+        await self.ctrl.send_json({"type": "hello", "data": {"media_key": "", "viewer": False}})
+        await self.page.wait_for_function("!ShowAgent.mediaAvailable()")
+        await self.lose()
+        await asyncio.sleep(1.2)
+        await self.page.evaluate("window.dispatchEvent(new Event('online'))")
+        self.assertEqual(len(self.tickets), 1)
+        await self.ctrl.send_json({"type": "hello", "data": {"media_key": "fixture-stage", "viewer": False}})
+        await self.live()
+        self.assertTrue(self.tickets[-1]["resume_only"])
+
+    async def test_gateway_503_can_recover_without_manual_click(self):
+        self.unavailable = True
+        await self.lose()
+        await asyncio.sleep(1.5)
+        self.assertEqual((len(self.tickets), len(self.media)), (2, 1))
+        self.unavailable = False
+        await self.live()
+        self.assertEqual((len(self.tickets), len(self.media), self.offers), (3, 2, 0))
+
+    async def test_console_stop_cancels_recovery_even_after_return_of_network(self):
+        await self.lose()
+        await self.ctrl.send_json({"type":"command", "id":"end-1", "action":"avatar_stop", "args":{}})
+        await self.page.wait_for_function("manualDisconnect")
+        await self.page.evaluate("window.dispatchEvent(new Event('online'))")
+        await self.ctrl.send_json({"type":"hello", "data":{"media_key":"fixture-stage"}})
+        await asyncio.sleep(1.4)
+        self.assertEqual((len(self.tickets), self.offers), (1, 0))
+
+    async def test_console_lease_release_monitor_and_tab_do_not_cut_connected_picture(self):
+        for revision, present in ((4, True), (5, False)):
+            await self.ctrl.send_json({"type": "state", "data": {"revision": revision, "program": {},
+                "stage": {"monitor_seq":revision, "monitor_active":present},
+                "lease": {"active":present}}})
+        await self.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        await asyncio.sleep(.4)
+        await self.live()
+        self.assertFalse(self.media[0].closed)
+        self.assertEqual((len(self.media), len(self.tickets), self.offers), (1, 1, 0))
 
     async def test_manual_disconnect_cancels_pending_resume(self):
         await self.lose()
@@ -140,6 +185,10 @@ class StageMediaRecovery(unittest.IsolatedAsyncioTestCase):
         await self.lose()
         await asyncio.sleep(4.4)
         self.assertEqual((len(self.tickets), len(self.media), self.offers), (4, 4, 0))
+        await self.page.clock.fast_forward(61000)
+        await self.live()
+        self.assertEqual((len(self.tickets), len(self.media), self.offers), (5, 5, 0))
+        self.assertTrue(self.tickets[-1]["resume_only"])
 
 
 if __name__ == "__main__":
