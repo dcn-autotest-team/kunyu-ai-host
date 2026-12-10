@@ -9,7 +9,9 @@ import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar
 from datetime import datetime
+from functools import wraps
 from pathlib import Path
 
 import requests
@@ -446,7 +448,42 @@ def _agenda_from(value, default=True):
     return [dict(item, status="pending") for item in DEFAULT_AGENDA]
 
 
+_SPEECH_ORIGIN = ContextVar("meeting_host_speech_origin", default=None)
+
+
+def _origin_generation(host):
+    origin = _SPEECH_ORIGIN.get()
+    return origin[1] if origin is not None and origin[0] is host else host._speech_generation
+
+
+def _speech_producer(method):
+    """Keep the generation in which synchronous work started, including nested calls."""
+    @wraps(method)
+    def guarded(self, *args, **kwargs):
+        origin = _SPEECH_ORIGIN.get()
+        if origin is not None and origin[0] is self:
+            return method(self, *args, **kwargs)
+        token = _SPEECH_ORIGIN.set((self, self._speech_generation))
+        try:
+            return method(self, *args, **kwargs)
+        finally:
+            _SPEECH_ORIGIN.reset(token)
+    return guarded
+
+
+class _SpeechEntry(tuple):
+    """Preserve the legacy seven tuple fields for trace and queue observers."""
+    def __new__(cls, values, generation):
+        entry = super().__new__(cls, values)
+        entry.generation = generation
+        return entry
+
+
 class MeetingHost:
+    # Immutable initial values; each real meeting owns its generation from construction.
+    _speech_generation = 0
+    _standby = False
+
     def __init__(self, sessionid, agenda=None, meeting_id=None, event=None, start_at=0):
         self.sessionid = sessionid
         self.meeting_id = str(meeting_id or os.getenv("KB_DEFAULT_MEETING", "default"))
@@ -529,6 +566,9 @@ class MeetingHost:
         # Conference console flags (default off -> legacy behavior).
         self._muted = False
         self._standby = False
+        self._speech_generation = 0
+        self._standby_transition = threading.Lock()
+        self._floor_owner = None
         self._closing = False
         self._minutes_written = False
         self._close_finalized = False
@@ -577,6 +617,7 @@ class MeetingHost:
         return False
 
     # ── lifecycle ─────────────────────────────────────────────
+    @_speech_producer
     def start(self):
         self.started_at = time.time()
         self.run_id = f"{self.meeting_id}:{int(self.started_at)}"
@@ -884,6 +925,7 @@ class MeetingHost:
             # 把正在生成的答案永久作废（_has_floor 只认原 turn），答案静默不播。
             self.last_voice_at = time.time()
 
+    @_speech_producer
     def on_final(self, text):
         text = (text or "").strip()
         if not text:
@@ -927,7 +969,9 @@ class MeetingHost:
 
         # Standby: keep recording the room, but do not auto-answer or act on
         # voice commands. The operator console still drives advance/close.
-        if self._standby:
+        with self._lock:
+            can_act = self._permits_generation(_origin_generation(self), "host")
+        if not can_act:
             logger.info("[HOST] standby: record only")
             return
 
@@ -1062,13 +1106,40 @@ class MeetingHost:
         logger.info("[HOST] yield floor: %s", text)
         self.snapshot_state_soon()
 
+    def _permits_generation(self, generation, kind):
+        # Called under _lock. An explicit NEW operator line may use the existing
+        # manual override; no queued line, including a manual one, crosses a hold.
+        return generation == self._speech_generation and (not self._standby or kind == "manual")
+
+    def _can_dispatch(self, generation, kind):
+        with self._lock:
+            return (self._permits_generation(generation, kind) and
+                    (not self._muted or kind in ("manual", "closing")))
+
+    def _post_speech(self, payload, generation, kind):
+        # Do not block a human interrupt behind a slow HTTP request. If a post
+        # overlaps takeover, flush its original session even after rebind/resume.
+        if not self._can_dispatch(generation, kind):
+            return False
+        try:
+            self._post("/human", payload)
+        finally:
+            current = self._can_dispatch(generation, kind)
+            if not current:
+                try:
+                    self._post("/interrupt_talk", {"sessionid": payload["sessionid"]})
+                except Exception as exc:
+                    logger.warning("[HOST] stale speech interrupt unconfirmed: %s", exc)
+        return current
+
     def _has_floor(self, turn):
         return self.state == "discussing" and turn == (self._turn_id, self.current)
 
     def speak(self, text, kind="host", interrupt=False, citations=None, turn=None,
               force=False, display_text=None):
         with self._lock:
-            if self._speech_worker_closed:
+            generation = _origin_generation(self)
+            if self._speech_worker_closed or not self._permits_generation(generation, kind):
                 return
             # Mute drops automatic lines. Manual lines from the operator
             # console and the closing line are still allowed (the console
@@ -1080,7 +1151,8 @@ class MeetingHost:
                 turn = (self._turn_id, self.current)
             trace_id = trace.new_line_id(turn[0] if turn else self._turn_id)
             display = display_text if display_text is not None else text
-            self._say_queue.put((text, display, kind, interrupt, list(citations or []), turn, trace_id))
+            self._say_queue.put(_SpeechEntry(
+                (text, display, kind, interrupt, list(citations or []), turn, trace_id), generation))
             trace.event("host_line_queued", trace_id=trace_id,
                         turn_id=turn[0] if turn else self._turn_id,
                         kind=kind, text=text)
@@ -1099,12 +1171,13 @@ class MeetingHost:
                 text, kind, interrupt, citations, turn = entry[:5]
                 trace_id = entry[5] if len(entry) > 5 else None
                 display = text
-            # A line queued just before mute must not leak after it.
-            if self._muted and kind not in ("manual", "closing"):
-                self._say_queue.task_done()
-                continue
+            # Legacy untagged tuples are accepted only before the first takeover.
+            generation = getattr(entry, "generation", 0)
             try:
-                self._speech_stop.clear()
+                with self._lock:
+                    if not self._permits_generation(generation, kind):
+                        continue
+                    self._speech_stop.clear()
                 if turn:
                     time.sleep(max(0, min(TURN_GAP, self.last_voice_at + TURN_GAP - time.time())))
                 sent = False
@@ -1115,11 +1188,13 @@ class MeetingHost:
                         break
                     # Mute may arrive while this entry is between get() and
                     # the HTTP post; never let an automatic line leak out.
-                    if self._muted and kind not in ("manual", "closing"):
+                    if not self._can_dispatch(generation, kind):
                         break
                     sid = self.sessionid
                     try:
                         if interrupt:
+                            if not self._can_dispatch(generation, kind):
+                                break
                             self._post("/interrupt_talk", {"sessionid": sid})
                         payload = {
                             "sessionid": sid,
@@ -1147,20 +1222,10 @@ class MeetingHost:
                             trace.set_current_line(trace_id,
                                                    turn[0] if turn else None)
                             posted_marked = True
-                        self._post("/human", payload)
-                        if self._muted and kind not in ("manual", "closing"):
-                            # Post-race: stop what just started and do not
-                            # record it as spoken.
-                            try:
-                                self._post("/interrupt_talk", {"sessionid": sid})
-                            except Exception:
-                                pass
-                            sent = False
-                            break
-                        sent = True
+                        sent = self._post_speech(payload, generation, kind)
                         break
                     except SessionUnavailable:
-                        if self._muted and kind not in ("manual", "closing"):
+                        if not self._can_dispatch(generation, kind):
                             break
                         if time.time() >= deadline:
                             raise
@@ -1169,6 +1234,8 @@ class MeetingHost:
                     continue
                 now = time.time()
                 with self._lock:
+                    if not self._permits_generation(generation, kind):
+                        continue
                     self.host_log.append({
                         "t": round(now, 1),
                         "kind": kind,
@@ -1179,14 +1246,15 @@ class MeetingHost:
                         self.last_citations = citations
                     self._speaking = True
                     self._speaking_until = now + 60
-                if self.floor_v2 and self.floor:
-                    # 优先级只供 floor.may_speak 使用，队列仍是 FIFO。
-                    self.floor.begin_speech(text, priority=floor_priority(kind))
+                    if self.floor_v2 and self.floor:
+                        self._floor_owner = (generation, kind, sid)
+                        self.floor.begin_speech(text, priority=floor_priority(kind))
                 logger.info("[HOST] say(%s): %s", kind, display)
                 self.snapshot_state_soon()
                 self._wait_speaking_done(sid)
-                trace.event("speech_done", trace_id=trace_id,
-                            turn_id=turn[0] if turn else None, kind=kind)
+                if self._can_dispatch(generation, kind):
+                    trace.event("speech_done", trace_id=trace_id,
+                                turn_id=turn[0] if turn else None, kind=kind)
             except SessionUnavailable:
                 # 页面一直没接回来：这句不进 host_log，不把没播出的内容记成已说
                 self.error = "画面连接已断开，这句没有播出"
@@ -1196,6 +1264,7 @@ class MeetingHost:
                 logger.exception("[HOST] speak failed:")
             finally:
                 with self._lock:
+                    self._floor_owner = None
                     self._speaking = False
                     self._speaking_until = 0.0
                 self._say_queue.task_done()
@@ -1257,13 +1326,17 @@ class MeetingHost:
         """暂停到点后重新合成剩余分句；返回是否真的重发了 /human。"""
         if not (self.floor_v2 and self.floor):
             return False
+        with self._lock:
+            generation, kind, sid = self._floor_owner or (self._speech_generation, "host", self.sessionid)
+            if not self._permits_generation(generation, kind):
+                return False
         if not self.floor.tick():
             return False
         remaining = self.floor.resume_text()
         if not remaining:
             return False
         payload = {
-            "sessionid": self.sessionid,
+            "sessionid": sid,
             "text": remaining,
             "type": "echo",
             "interrupt": False,
@@ -1271,7 +1344,8 @@ class MeetingHost:
         if TTS_VOICE:
             payload["tts"] = {"ref_file": TTS_VOICE}
         try:
-            self._post("/human", payload)
+            if not self._post_speech(payload, generation, kind):
+                return False
         except Exception as e:
             logger.warning("[HOST] resume speech failed: %s", e)
             return False
@@ -1326,8 +1400,10 @@ class MeetingHost:
         drained = 0
         # Never touch the shutdown sentinel: once the say worker is released,
         # the queue belongs to the close path, not the live console.
-        if not self._speech_worker_closed:
-            while True:
+        with self._lock:
+            # release_speech_worker puts the shutdown sentinel under this same
+            # lock. Never consume it while draining an interrupted meeting.
+            while not self._speech_worker_closed:
                 try:
                     entry = self._say_queue.get_nowait()
                 except queue.Empty:
@@ -1371,13 +1447,21 @@ class MeetingHost:
     def set_standby(self, on=True):
         """Listen-only mode: record the room, but do not answer or act."""
         on = bool(on)
-        with self._lock:
-            self._standby = on
-        if on:
-            self._silence("standby")
-        with self._lock:
-            self.host_log.append({"t": round(time.time(), 1), "kind": "standby",
-                                  "text": "（待命：只听不答）" if on else "（已恢复自动应答）"})
+        # Order hold/handback but never hold the ordinary brain lock over HTTP.
+        with self._standby_transition:
+            with self._lock:
+                if on or self._standby:
+                    self._speech_generation += 1
+                if on:
+                    # Invalidate answers handed to the executor before the handoff,
+                    # including work that will only start after the operator resumes.
+                    self._turn_id += 1
+                self._standby = on
+            if on:
+                self._silence("standby")
+            with self._lock:
+                self.host_log.append({"t": round(time.time(), 1), "kind": "standby",
+                                      "text": "（待命：只听不答）" if on else "（已恢复自动应答）"})
         logger.info("[HOST] standby=%s", on)
         self.snapshot_state_soon()
         return {"standby": on}
@@ -1389,6 +1473,7 @@ class MeetingHost:
         self.snapshot_state_soon()
         return self.event
 
+    @_speech_producer
     def jump_to(self, index, speak=True, reason="manual"):
         try:
             index = int(index)
@@ -1429,6 +1514,7 @@ class MeetingHost:
         self.snapshot_state_soon()
         return self.status()
 
+    @_speech_producer
     def skip_current(self):
         if not (0 <= self.current < len(self.agenda)):
             raise ValueError("no current agenda item")
@@ -1439,6 +1525,7 @@ class MeetingHost:
             return self.status()
         return self.jump_to(self.current + 1, speak=True, reason="skip")
 
+    @_speech_producer
     def time_check(self):
         elapsed = int((time.time() - (self.item_started_at or time.time())) / 60)
         item = self.agenda[self.current] if self.agenda else {"title": "", "minutes": 0}
@@ -1450,6 +1537,7 @@ class MeetingHost:
         else:
             self.speak(f"本项已经进行{elapsed}分钟，预计还剩{remain}分钟。", kind="time_check")
 
+    @_speech_producer
     def advance(self, reason="host"):
         if self._speaking:
             # 长回答还在播时报“下一项”：先停播，否则换项台词要排队到整句播完。
@@ -1604,6 +1692,7 @@ class MeetingHost:
         text, citations = self._make_answer(question)
         return {"text": text, "citations": citations}
 
+    @_speech_producer
     def answer_question(self, question, turn=None):
         if self._muted or self._standby:
             return
@@ -1760,6 +1849,10 @@ class MeetingHost:
         return answer, []
 
     def close_meeting(self, wait=True, timeout=CLOSE_SETTLE_TIMEOUT):
+        return self._close_meeting_guarded(wait, timeout)
+
+    @_speech_producer
+    def _close_meeting_guarded(self, wait, timeout):
         # 一次性闸门：只有在这里消费 _closing；收尾的写纪要/置 closed 由
         # _finalize_close 在队列落定后完成（同一把 _finalize_lock 兜住并发）。
         with self._lock:
@@ -2029,3 +2122,4 @@ class MeetingHost:
                           "minutes": next_item.get("minutes")}
                          if next_item else None),
             }
+
