@@ -1,4 +1,4 @@
-/* Rehearsal only: no network, audio, stage controls or automatic transitions. */
+/* Programme preparation: explicit document uploads only; no live stage controls or automatic transitions. */
 (() => {
   'use strict';
   function start() {
@@ -62,6 +62,84 @@
     };
     const previewScreen = board('preview-panel'), programScreen = board('program-panel');
     const qaState = make('p','qa-state'); answer.closest('label').before(qaState);
+
+    // Each pending file belongs to the selected cue of this specific programme.
+    // Switching rows is safe; replacing/deleting a programme invalidates old requests.
+    const pendingDecks = new Map(), deckNotes = new Map();
+    const deckInput = el('cue-deck-file'), deckPick = el('cue-deck-pick'), deckCancel = el('cue-deck-cancel');
+    const deckPage = el('cue-deck-page'), deckThumb = el('cue-deck-thumb');
+    const deckRoot = new URL('./api/show/decks', location.href);
+    function dropUpload(id) {
+      const job = pendingDecks.get(id);
+      if (job) { pendingDecks.delete(id); job.abort(); }
+      deckNotes.delete(id);
+    }
+    function dropUploads() { for (const id of pendingDecks.keys()) dropUpload(id); deckNotes.clear(); }
+    function paintDeck(cue) {
+      const deck = cue?.deck, busy = pendingDecks.has(cue?.id);
+      el('cue-deck-box').disabled = !canEdit() || !cue;
+      text(deckPick, deck ? '更换文稿' : '添加文稿'); deckPick.disabled = busy;
+      el('cue-deck-remove').hidden = !deck || busy; deckCancel.hidden = !busy;
+      text(el('cue-deck-name'),deck ? deck.title + ' · ' + deck.pages + ' 页' : 'PPT、PPTX 或 PDF · 每份最多 32 MB');
+      text(el('cue-deck-note'),busy ? '正在上传并转换…' : (deckNotes.get(cue?.id) || ''));
+      el('cue-deck-pages').hidden = !deck || deck.pages === 1; deckPage.disabled = busy;
+      if (!deck) { deckThumb.hidden=true; deckThumb.removeAttribute('src'); return; }
+      if (deckPage.options.length !== deck.pages) {
+        deckPage.replaceChildren(...Array.from({length:deck.pages},(_,i)=>new Option(String(i+1),String(i+1))));
+      }
+      deckPage.value=String(deck.startPage);
+      const src=deckRoot.href+'/'+deck.id+'/'+deck.startPage+'.jpg';
+      if (deckThumb.src !== src) { deckThumb.hidden=false; deckThumb.src=src; }
+    }
+    deckThumb.onerror=()=>{
+      const d=original(editorId)?.deck;
+      if(!d || !deckThumb.src.endsWith('/'+d.id+'/'+d.startPage+'.jpg'))return;
+      deckThumb.hidden=true;
+      if(!pendingDecks.has(editorId))text(el('cue-deck-note'),'预览未加载，请检查连接或更换文稿。');
+    };
+    function setCueDeck(id, deck) {
+      const next=core.reducer(state,{type:'edit',id,patch:{deck}});
+      if(next.problem)throw Error(next.problem);
+      state=next;revision++;
+    }
+    deckPick.onclick=()=>{if(canEdit() && original(editorId) && !pendingDecks.has(editorId))deckInput.click();};
+    deckCancel.onclick=()=>{dropUpload(editorId);paintDeck(original(editorId));};
+    el('cue-deck-remove').onclick=()=>{
+      if(!canEdit() || !original(editorId)?.deck)return;
+      try{dropUpload(editorId);setCueDeck(editorId,null);render();}catch(err){say(err.message);}
+    };
+    deckPage.onchange=()=>{
+      const d=original(editorId)?.deck;
+      if(!canEdit() || !d || pendingDecks.has(editorId))return;
+      try{setCueDeck(editorId,{...d,startPage:Number(deckPage.value)});deckNotes.delete(editorId);render();}catch(err){say(err.message);}
+    };
+    deckInput.onchange=async()=>{
+      const id=editorId, file=deckInput.files?.[0]; deckInput.value='';
+      if(!canEdit() || !file || !original(id) || pendingDecks.has(id))return;
+      const job=new AbortController();pendingDecks.set(id,job);
+      const stillHere=()=>pendingDecks.get(id)===job && !!original(id);
+      deckNotes.delete(id);paintDeck(original(editorId));
+      try{
+        if(!/\.(?:pptx?|pdf)$/i.test(file.name))throw Error('请选择 PPT、PPTX 或 PDF。');
+        if(!file.size || file.size>32*1024**2)throw Error(file.size?'文稿超过 32 MB，请压缩或拆分。':'文件为空，请重新选择。');
+        const form=new FormData(),headers={};form.append('file',file);
+        try{const token=localStorage.getItem('kunyu_control_token_v1');if(token)headers['X-Control-Token']=token;}catch(_){}
+        const res=await fetch(deckRoot,{method:'POST',headers,body:form,signal:job.signal,redirect:'error'});
+        const data=await res.json().catch(()=>null);
+        if(!stillHere())return;
+        if(!res.ok){
+          const preset={401:'没有上传权限，请检查编导控制凭据。',403:'当前入口不允许上传文稿。',413:'文稿过大，请压缩或拆分。',429:'另一份文稿正在转换，请稍后重试。',503:'文稿服务暂不可用。',504:'转换超时，请重试。'};
+          throw Error(preset[res.status] || (typeof data?.message==='string' && data.message.slice(0,180)) || '文稿上传失败（'+res.status+'）。');
+        }
+        if(!/^[0-9a-f]{32}$/.test(data?.id) || typeof data.title!=='string' || !data.title.trim() || !Number.isInteger(data.pages) || data.pages<1 || data.pages>50)
+          throw Error('未收到有效文稿，请确认入口和登录状态。');
+        setCueDeck(id,{id:data.id,title:data.title,pages:data.pages,startPage:1});
+      }catch(err){
+        if(stillHere())deckNotes.set(id, (err instanceof TypeError?'网络连接中断，请重新选择文稿。':err.message)+(original(id)?.deck?' 原文稿已保留。':''));
+      }finally{
+        if(stillHere()){pendingDecks.delete(id);render();}
+      }
+    };
 
     function drawList(rows) {
       // Keep existing row buttons in place unless their order actually changed.
@@ -142,7 +220,7 @@
         inputs[k].disabled = !canEdit() || !cue;
         if (shownId !== editorId) inputs[k].value = cue ? (edits.get(editorId)?.[k] ?? String(cue[k] ?? '')) : '';
       }
-      shownId = editorId; inputs.minutes.max = '180'; controls();
+      paintDeck(cue); shownId = editorId; inputs.minutes.max = '180'; controls();
       if (lastLog !== state.eventLog) {
         lastLog = state.eventLog;
         const lines = lastLog.slice(-30).reverse().map(e => make('li','',String(e.seq).padStart(2,'0')+' · '+e.message));
@@ -158,6 +236,7 @@
       return true;
     }
     function setMode(toEdit) {
+      if (!toEdit && pendingDecks.size) { say('文稿正在转换，请稍候或取消上传。'); return; }
       if (toEdit === editing || state.mode === 'program') return;
       if (!toEdit && edits.size && !window.confirm('还有未保存的环节修改。要放弃这些修改并进入播出吗？')) return;
       const pre = armed ? state.previewId : null;
@@ -199,7 +278,7 @@
     up.addEventListener('click',()=>move(-1)); down.addEventListener('click',()=>move(1));
     remove.addEventListener('click',() => {
       if (!canEdit() || remove.disabled || !window.confirm('删除「'+original(editorId).title+'」吗？此环节及其未保存的修改都会移除。')) return;
-      act({type:'remove',id:editorId},()=>{edits.delete(editorId);editorId=null;armed=false;},'已移除这个环节。');
+      act({type:'remove',id:editorId},()=>{dropUpload(editorId);edits.delete(editorId);editorId=null;armed=false;},'已移除这个环节。');
     });
 
     // Validate the proposed state in memory before prompting. Cancel/errors cannot reset the old session.
@@ -210,7 +289,7 @@
       catch (error) { say('未替换节目单：'+error.message); return; }
       if (candidate.problem) { say('未替换节目单：'+candidate.problem); return; }
       if (!window.confirm('使用'+source+'开始新彩排？将替换当前节目单，并清空未保存修改、问答和操作记录。')) return;
-      state=candidate; replacedPlan=true; revision++; edits.clear(); editorId=null; shownId=null; armed=false; clearAnswer();
+      dropUploads(); state=candidate; replacedPlan=true; revision++; edits.clear(); editorId=null; shownId=null; armed=false; clearAnswer();
       render(); say('已打开'+source+'。'+(editing?'选择一个环节开始编排。':'先点选预览，再确认上屏。'));
     }
     el('source-build').addEventListener('click', () => {
@@ -248,6 +327,7 @@
     // Validate the complete outgoing snapshot, including edits on rows the operator has left.
     // Do not mutate the desk: an invalid field or a cancelled handoff leaves all drafts intact.
     function outgoingPlan() {
+      if(pendingDecks.size)throw Error('文稿正在转换，请稍候或取消上传。');
       const cues = state.cues.map(cue => {
         const draft = edits.get(cue.id);
         if (!draft) return cue;
@@ -330,6 +410,7 @@
     });
     exportButton.addEventListener('click',() => {
       if (!canEdit()) return;
+      if(pendingDecks.size){say('文稿正在转换，请稍候或取消上传。');return;}
       if (edits.size) {say('还有未保存的环节。请先保存标有“未保存”的环节，再导出节目单。');return;}
       try {
         const blob=new Blob([core.exportPlan(state.cues)],{type:'application/json;charset=utf-8'});
@@ -340,7 +421,7 @@
         say('已生成节目单文件，只含已保存的安排，不含本场问答或操作记录。');
       } catch(error) {say('未能导出节目单：'+error.message);}
     });
-    window.addEventListener('pagehide',()=>{if(exportURL) URL.revokeObjectURL(exportURL);exportURL=null;});
+    window.addEventListener('pagehide',()=>{dropUploads();if(exportURL) URL.revokeObjectURL(exportURL);exportURL=null;});
 
     take.addEventListener('click',()=>{if (!take.disabled) act({type:'take'},()=>{armed=false;clearAnswer();});});
     takeover.addEventListener('click',()=>{if (!takeover.disabled) act({type:'takeover'},()=>{armed=false;clearAnswer();});});

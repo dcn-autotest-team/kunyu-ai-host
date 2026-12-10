@@ -1,4 +1,4 @@
-/* Existing kickoff programme format; no network, media transport, or background start. */
+/* Programme rehearsal: document previews read same-origin page images only; no show commands. */
 (function (root) {
   'use strict';
   const kinds = {fixed:'数字人主持', human:'嘉宾发言', break:'茶歇', qa:'受控问答', buffer:'机动'};
@@ -19,7 +19,15 @@
       <div class="ma-actions"><span class="ma-badge" data-v="mode"></span><button type="button" class="ma-stop" data-a="takeover" hidden>人工接管</button></div></div>
       <div class="ma-grid"><div class="ma-listbox"><h3>环节</h3><ol data-v="list"></ol></div>
       <div class="ma-main"><div class="ma-kicker" data-v="position"></div><h3 class="ma-title" data-v="title"></h3>
-      <p class="ma-line" data-v="script"></p><div class="ma-next" data-v="next"></div>
+      <p class="ma-line" data-v="script"></p>
+      <section class="ma-deck" data-v="deck" aria-label="彩排文稿" hidden>
+        <div class="ma-deck-head"><strong data-v="deckTitle"></strong><small>本机预览</small></div>
+        <div class="ma-deck-page" data-v="deckPage"></div>
+        <div class="ma-deck-nav"><small aria-live="polite" data-v="deckStatus"></small>
+          <button type="button" data-a="deckRetry" hidden>重试本页</button>
+          <button type="button" data-a="deckPrev" aria-label="文稿上一页">上一页</button>
+          <button type="button" data-a="deckNext" aria-label="文稿下一页">下一页</button></div>
+      </section><div class="ma-next" data-v="next"></div>
       <div class="ma-actions"><button type="button" class="ma-primary" data-a="start">开始本机彩排</button>
       <button type="button" data-a="auto" hidden>一次播完（不逐项确认）</button>
       <button type="button" data-a="live" hidden>开始正式主持</button>
@@ -38,7 +46,7 @@
       <div class="ma-pair"><label>类型<select data-v="kind"></select></label><label>时长（分钟）<input data-v="minutes" type="number" min="0" max="180" step="1" required></label></div>
       <label>负责人<input data-v="owner" maxlength="80"></label>
       <label>主持串词<textarea data-v="content" rows="4" maxlength="4000"></textarea></label>
-      <div class="ma-actions"><button type="button" class="ma-primary" data-a="save">保存环节</button></div>
+      <small>文稿请在编导台「编辑节目单」添加。</small><div class="ma-actions"><button type="button" class="ma-primary" data-a="save">保存环节</button></div>
       <details><summary>整场节目单</summary>
       <div class="ma-pair"><label>模板<select data-v="preset"></select></label><button type="button" data-a="template">使用模板</button></div>
       <div class="ma-actions"><button type="button" data-a="import">导入节目单</button><button type="button" data-a="export">导出节目单</button>
@@ -59,6 +67,30 @@
     Object.entries(kinds).forEach(([value,label]) => labelOption(el('kind'),value,label));
     presets.forEach(p=>labelOption(el('preset'),p.id,p.label)); el('preset').value=def.id;
 
+    let deckKey='', deckPage=1, reading=null;
+    function showDeck(cue,force=false){
+      const d=cue?.deck, panel=el('deck'), surface=el('deckPage');
+      if(!d || !/^[0-9a-f]{32}$/.test(d.id)||!Number.isInteger(d.pages)||d.pages<1||d.pages>50){
+        deckKey='';reading=null;panel.hidden=true;if(surface.firstChild)surface.replaceChildren();return;
+      }
+      const start=Number.isInteger(d.startPage)&&d.startPage>=1&&d.startPage<=d.pages?d.startPage:1;
+      const key=[cue.id,d.id,d.pages,start].join(':');
+      // Existing refresh and playback ticks must not reset a local page turn or refetch the same image.
+      if(key!==deckKey){deckKey=key;deckPage=start;force=true;}
+      reading=d;panel.hidden=false;text('deckTitle',d.title||'演示文稿');
+      if(!force)return;
+      const page=deckPage,img=document.createElement('img'),label='第 '+page+' / '+d.pages+' 页';
+      img.alt=(d.title||'演示文稿')+' · 第 '+page+' 页';img.hidden=true;
+      text('deckStatus',label+' · 加载中');bt('deckRetry').hidden=true;
+      bt('deckPrev').disabled=page<=1;bt('deckNext').disabled=page>=d.pages;
+      bt('deckPrev').hidden=bt('deckNext').hidden=d.pages===1;
+      const stillHere=()=>!detached&&deckKey===key&&deckPage===page&&surface.firstChild===img;
+      img.onload=()=>{if(stillHere()){img.hidden=false;text('deckStatus',label);}};
+      img.onerror=()=>{if(stillHere()){text('deckStatus',label+' · 未能加载');bt('deckRetry').hidden=false;}};
+      surface.replaceChildren(img);
+      img.src='./api/show/decks/'+d.id+'/'+page+'.jpg';
+    }
+
     function available() {
       if (!options.createController || !options.liveReady) return false;
       try { const r=options.liveReady(); return r===true || (r && r.ready===true); } catch (_) { return false; }
@@ -73,7 +105,7 @@
       text('summary',plan.cues.length+' 个环节 · '+core.layout(plan.cues).total+' 分钟');
       text('mode',(runMode==='live'&&controller?'正式主持':runMode==='auto'?'一次播完':'本机彩排')+' · '+(phaseText[phase]||'状态未知'));
       text('position',current?(locked?'当前':'预览')+' '+String(idx+1).padStart(2,'0')+' / '+String(plan.cues.length).padStart(2,'0')+' · '+kinds[current.kind]:'无可执行环节');
-      text('title',current?.title||'尚无环节');
+      text('title',current?.title||'尚无环节');showDeck(current);
       text('script',current?.content||'未填写串词，等待人工推进。');
       text('next',next?'下一项：'+next.title:'已到最后一项');
       const list=el('list'),ids=new Set(plan.cues.map(c=>c.id));
@@ -181,6 +213,14 @@
       const target=e.target.closest('button');if(!target||target.disabled||!host.contains(target))return;
       if(target.dataset.cue&&editable()){chosen=target.dataset.cue;render();return;}
       const a=target.dataset.a;
+      if(['deckPrev','deckNext','deckRetry'].includes(a)){
+        if(!reading)return;
+        const c=cueBy(!editable()?snap.currentId:chosen);
+        if(c?.deck!==reading)return;
+        if(a==='deckPrev')deckPage=Math.max(1,deckPage-1);
+        if(a==='deckNext')deckPage=Math.min(reading.pages,deckPage+1);
+        showDeck(c,true);return;
+      }
       if(a==='yes'||a==='no'){answer(a==='yes');return;}
       if(a==='editor'&&editable()){chooseEditor(chosen);note('',true);editor.showModal();return;}
       if(a==='start'||a==='live'){start(a==='live'?'live':'rehearsal');return;}
@@ -220,4 +260,3 @@
   }
   root.KunyuMeetingAgendaDesk=Object.freeze({mount});
 })(globalThis);
-

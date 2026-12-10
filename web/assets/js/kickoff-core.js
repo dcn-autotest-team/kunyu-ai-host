@@ -41,10 +41,26 @@
   const kinds = new Set(['fixed', 'human', 'break', 'qa', 'buffer']);
   const limits = Object.freeze({title:120, owner:80, topic:500, content:4000, backup:4000, question:500, backupQuestion:500});
   const optional = new Set(['topic', 'question', 'backupQuestion']);
-  const fields = new Set(['kind', 'minutes', ...Object.keys(limits)]);
+  const fields = new Set(['kind', 'minutes', 'deck', ...Object.keys(limits)]);
   const schema = 'kunyu-kickoff-plan/1', maxBytes = 64 * 1024, maxCues = 64;
   const emptyAnswers = Object.freeze({stagedAnswer: '', approvedAnswer: '', releasedAnswer: ''});
   const own = (obj,k) => Object.prototype.hasOwnProperty.call(obj,k);
+  // Only a local converted asset reference travels with the plan. Never store files or URLs.
+  function cleanDeck(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value) ||
+        Object.keys(value).some(key => !['id','title','pages','startPage'].includes(key)) ||
+        !own(value,'id') || typeof value.id !== 'string' || value.id.length !== 32 ||
+        !/^[0-9a-f]{32}$/.test(value.id) || !own(value,'title') ||
+        typeof value.title !== 'string' || !value.title.trim() ||
+        value.title.length > 320 || [...value.title].length > 160 || /[\u0000-\u001f\u007f]/.test(value.title) ||
+        !own(value,'pages') || !Number.isSafeInteger(value.pages) ||
+        value.pages < 1 || value.pages > 50)
+      throw new TypeError('文稿信息无效，请重新选择 PPT 或 PDF。');
+    const startPage = own(value,'startPage') ? value.startPage : 1;
+    if (!Number.isSafeInteger(startPage) || startPage < 1 || startPage > value.pages)
+      throw new TypeError('文稿起始页不在有效页数内。');
+    return {id:value.id, title:value.title, pages:value.pages, startPage};
+  }
   function cleanCue(cue) {
     if (!cue || typeof cue !== 'object' || Array.isArray(cue) || !own(cue,'id') ||
         typeof cue.id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$/.test(cue.id))
@@ -59,7 +75,15 @@
           (key === 'title' && !value.trim())) throw new TypeError('节目文字类型或长度不合要求：' + key + '，最多 ' + max + ' 字符。');
       clean[key] = value;
     }
+    if (own(cue,'deck') && cue.deck !== null) clean.deck = cleanDeck(cue.deck);
     return clean;
+  }
+  // Returns a new cue; a null deck explicitly removes the reference without deleting shared pages.
+  function updateCue(cue, patch) {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch) ||
+        !Object.keys(patch).length || Object.keys(patch).some(key => !fields.has(key)))
+      throw new TypeError('修改中包含未知字段。');
+    return cleanCue({...cue, ...patch});
   }
   // Count UTF-8 bytes, including supplementary characters. No TextEncoder dependency in thin browser hosts.
   function fits(text) {
@@ -158,9 +182,11 @@
           return reject(state, '修改中包含未知字段。');
         if (state.mode === 'program' && own(patch,'kind') && patch.kind !== cue.kind)
           return reject(state, '模拟上屏期间不能改动环节类型。');
-        const changed = {...cue, ...patch};
-        let cues;
-        try { cues = forHandoff(state.cues.map((c) => c.id === cue.id ? changed : c)); }
+        let changed, cues;
+        try {
+          changed = updateCue(cue, patch);
+          cues = forHandoff(state.cues.map((c) => c.id === cue.id ? changed : c));
+        }
         catch (error) { return reject(state, error.message); }
         return step(state, {cues, previewId: state.previewId === cue.id ? null : state.previewId},
           type, cue.id, '已修改：' + changed.title);
@@ -226,5 +252,5 @@
         return reject(state, '未知彩排操作。');
     }
   }
-  return Object.freeze({template, templates, create, reducer, layout, exportPlan, importPlan});
+  return Object.freeze({template, templates, create, reducer, updateCue, layout, exportPlan, importPlan});
 }));

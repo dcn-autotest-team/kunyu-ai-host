@@ -53,3 +53,12 @@ html[data-theme="light"] .meeting-agenda .ma-listbox{box-shadow:0 1px 2px rgba(2
 .meeting-agenda .ma-line{background:var(--kt-surface-2);border:1px solid var(--kt-border-2);border-radius:10px;padding:.6rem .8rem;margin-top:.4rem}
 .meeting-agenda .ma-main .ma-line{flex:1 1 auto;max-height:none}
 .agenda-embedded .meeting-agenda .ma-line{max-height:none}
+
+/* Only the selected cue's converted page is read; documents never replace safety/transport controls. */
+.meeting-agenda .ma-deck{max-width:32rem;margin:.3rem 0 .6rem;padding:.55rem .7rem;border:1px solid var(--kt-border-2);border-radius:8px}
+.meeting-agenda .ma-deck[hidden],.meeting-agenda .ma-deck img[hidden],.meeting-agenda .ma-deck button[hidden]{display:none}
+.meeting-agenda .ma-deck-head,.meeting-agenda .ma-deck-nav{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.meeting-agenda .ma-deck-head strong{min-width:0;overflow-wrap:anywhere}
+.meeting-agenda .ma-deck small{color:var(--kt-text-2)}
+.meeting-agenda .ma-deck-nav small{margin-inline-end:auto}
+.meeting-agenda .ma-deck-page img{display:block;max-width:100%;max-height:15rem;margin:.45rem auto;object-fit:contain}
