@@ -2392,7 +2392,7 @@ function iceGatherMaxMs() {
     return isPrivateLanHost(location.hostname) ? 600 : 5000;
 }
 
-async function negotiate(myPc, mySeq, myAbort) {
+async function negotiate(myPc, mySeq, myAbort, resumeOnlySid = '') {
     const stale = () => myPc !== pc || mySeq !== connectSeq || myPc.signalingState === 'closed';
     const t0 = performance.now();
     let timer;
@@ -2404,13 +2404,15 @@ async function negotiate(myPc, mySeq, myAbort) {
         timer = setTimeout(() => {
             if (stale()) return;
             // HTTP 取消并不证明远端已停止。只清理本页连接，保留可续接凭据，不自动创建新会话。
-            const message = phase + '超时（' + ms / 1000 + ' 秒）。点「重新连接」再试。';
+            const message = phase + '超时（' + ms / 1000 + ' 秒）。' + (resumeOnlySid ? '将自动续接本场节目。' : '点「重新连接」再试。');
             pc = null;
             myAbort.abort();
             if (dc) { try { dc.close(); } catch (_) {} dc = null; }
             try { myPc.close(); } catch (_) {}
             if (connectAbort === myAbort) connectAbort = null;
-            clearTimeout(autoReconnectTimer); manualDisconnect = true;
+            clearTimeout(autoReconnectTimer);
+            if (!resumeOnlySid) manualDisconnect = true; // Unknown outcome of an initial, potentially creating offer.
+            else scheduleAutoReconnect('transient', resumeOnlySid);
             updateStatus(false); setSessionId(null); showError(message); failOpening(message);
         }, ms);
     };
@@ -2445,7 +2447,7 @@ async function negotiate(myPc, mySeq, myAbort) {
         // 形象由编导台「节目设置」通过 /api/avatar/activate 热切换；音色取上一场
         // 保存的节目设置。音色是会话级参数：续接旧会话会保留旧音色，所以与当前
         // 会话实际音色不同时必须显式 new_session 重建节目。
-        const resumeSid = storedStageSession();
+        const resumeSid = resumeOnlySid || storedStageSession();
         deadline('正在读取节目音色设置', STAGE_SETUP_MS);
         const readProgramme = async () => {
             try {
@@ -2456,14 +2458,14 @@ async function negotiate(myPc, mySeq, myAbort) {
             return '';
         };
         // 两项只读查询不互相依赖；仍须两者均结束后才决定续接或重建，超时不猜音色。
-        const [programmeVoice] = await Promise.all([readProgramme(),
+        const [programmeVoice] = resumeOnlySid ? [''] : await Promise.all([readProgramme(),
             resumeSid ? syncAppliedVoice(resumeSid, myAbort.signal, mySeq) : null]);
         if (stale()) return;
         // 单次 /offer 不补发候选；节目设置读取期间，浏览器可能又收到了中继候选。
         const offer = myPc.localDescription;
         if (!offer) throw new Error('浏览器没有生成可用的媒体协商信息');
         const body = {sdp: offer.sdp, type: offer.type, refaudio: programmeVoice || undefined, role: 'stage'};
-        const applyVoice = !!resumeSid && programmeVoice !== (appliedVoice || '');
+        const applyVoice = !resumeOnlySid && !!resumeSid && programmeVoice !== (appliedVoice || '');
         if (applyVoice) {
             body.new_session = true;
             console.info('[index] programme voice changed: rebuilding session %s -> %s',
@@ -2476,12 +2478,19 @@ async function negotiate(myPc, mySeq, myAbort) {
         if (tabViewerId) body.viewer_id = tabViewerId;
         console.info('[index] sending offer after %dms', Math.round(performance.now() - t0));
         deadline('正在等待数字人服务应答', STAGE_OFFER_MS);
-        const res = await fetch('/offer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: myAbort.signal });
+        const res = await fetch(resumeOnlySid ? '/api/rtc/stage-resume' : '/offer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: myAbort.signal }).catch(e => {
+            if (resumeOnlySid && e.name === 'TypeError') throw Object.assign(new Error(netErrText(e)), {retryStage: true});
+            throw e;
+        });
         if (stale()) return;
         // 服务端异常时可能回 HTML/纯文本，res.json() 抛 SyntaxError 会掩盖真实状态
         let answer = null;
         try { answer = await res.json(); } catch (_) { /* 按下面的 HTTP 状态处理 */ }
         if (stale()) return;
+        // Only transient transport failures may repeat; denials, conflicts and bad SDP must stop.
+        if (resumeOnlySid && [408, 425, 429, 500, 502, 503, 504].includes(res.status)) {
+            throw Object.assign(new Error('节目续接暂不可用（HTTP ' + res.status + '）'), {retryStage: true});
+        }
         // 检查服务端返回的错误码
         if (answer && answer.code && answer.code !== 0) {
             throw new Error(answer.msg || 'Unknown server error');
@@ -2497,6 +2506,7 @@ async function negotiate(myPc, mySeq, myAbort) {
             console.warn('丢弃过期 answer：signalingState=' + myPc.signalingState);
             throw new Error('本次媒体协商已失效，请重新连接');
         }
+        if (resumeOnlySid && answer.sessionid !== resumeOnlySid) throw new Error('节目已变更，已停止续接');
         if (answer.sessionid) {
             setSessionId(answer.sessionid);
             if (answer.voice !== undefined) appliedVoice = String(answer.voice || '');
@@ -2538,6 +2548,11 @@ async function negotiate(myPc, mySeq, myAbort) {
         // 失败后画面区不能继续挂着「正在唤醒鲲语」的等待动效
         _frameGen++;
         failOpening(mediaNetworkHint(netErrText(e)));
+        if (resumeOnlySid) {
+            if (!manualDisconnect && e.retryStage) {
+                scheduleAutoReconnect('transient', resumeOnlySid);
+            } else { manualDisconnect = true; clearTimeout(autoReconnectTimer); }
+        }
     } finally {
         clearDeadline();
         myAbort.signal.removeEventListener('abort', clearDeadline);
@@ -2670,7 +2685,7 @@ function switchStageMedia(seq, previous, resumeOnlySid = '', checkedTicket = '')
     return true;
 }
 
-async function start() {
+async function start(resumeOnlySid = '') {
     httpsStageRoute = null;
     if (!start._auto) {
         manualDisconnect = false;
@@ -2695,7 +2710,7 @@ async function start() {
     updateStatus('connecting');
     beginOpening();
     setVideoEmpty('正在连接数字人…');
-    if (canSwitchStageMedia() && document.querySelector('meta[name="kunyu-base-path"]') &&
+    if (!resumeOnlySid && canSwitchStageMedia() && document.querySelector('meta[name="kunyu-base-path"]') &&
         !window.KunyuStageMedia.hasTurn(window.KUNYU_ICE_SERVERS) && switchStageMedia(mySeq, null)) return;
     const config = { sdpSemantics: 'unified-plan' };
     const defaultIceServers = isPrivateLanHost(location.hostname) ? [] : [{ urls: [
@@ -2757,7 +2772,7 @@ async function start() {
             updateStatus(true);
         } else if (myPc.connectionState === 'disconnected' || myPc.connectionState === 'failed') {
             if (myPc.connectionState === 'failed' && _answerAppliedAt !== null &&
-                drivingState !== 'live' && switchStageMedia(mySeq, myPc)) return;
+                !resumeOnlySid && drivingState !== 'live' && switchStageMedia(mySeq, myPc)) return;
             if (myPc.connectionState === 'disconnected' && sessionid) interruptedSid = sessionid;
             clearSubtitles();
             updateStatus(false);
@@ -2806,7 +2821,7 @@ async function start() {
         displaySubtitle(data);
     });
 
-    negotiate(myPc, mySeq, myAbort);
+    negotiate(myPc, mySeq, myAbort, resumeOnlySid);
 }
 
 function flashMonitorNotice(text) {
@@ -2843,24 +2858,20 @@ function stopRecChip() {
     updateRecChip();
 }
 
-function scheduleAutoReconnect(kind) {
+function scheduleAutoReconnect(kind, knownSid = '') {
     if (httpsStageRoute) {
         if (kind === 'stalled') retryStageMedia(connectSeq, pc, true);
         return;
     }
-    if (manualDisconnect || !everConnected) return;
-    if (autoReconnectTries >= 6) {
-        failOpening(mediaNetworkHint('连接反复中断，请检查网络后点「重新连接」'));
-        return;
-    }
-    autoReconnectTries += 1;
+    const sid = knownSid || sessionid || storedStageSession();
+    if (manualDisconnect || !everConnected || !sid) return;
+    autoReconnectTries = Math.min(autoReconnectTries + 1, 7);
     resumedNoticePending = true;
-    const delay = kind === 'failed'
-        ? Math.min(2500 + autoReconnectTries * 800, 5000)
-        : (kind === 'stalled' ? 1500 : 3000);
+    const delay = kind === 'stalled' ? 1500 : Math.min(3000 * 2 ** (autoReconnectTries - 1), 30000);
+    const generation = connectSeq;
     clearTimeout(autoReconnectTimer);
     autoReconnectTimer = setTimeout(() => {
-        if (manualDisconnect) return;
+        if (manualDisconnect || generation !== connectSeq || sid !== (sessionid || storedStageSession())) return;
         if (kind === 'stalled' && (connState !== 'connected' || !visibleStageVideoStalled())) {
             // Frames may have resumed during the reconnect grace period.
             stallReconnectPending = false;
@@ -2871,7 +2882,7 @@ function scheduleAutoReconnect(kind) {
         // 舞台窗口常被编导台/其它窗口遮挡，Chrome 会把它判为 hidden 并节流
         // 定时器；WebRTC 在后台仍可重建，不能等窗口可见才重连。
         start._auto = true;
-        try { start(); } finally { start._auto = false; }
+        try { start(sid); } finally { start._auto = false; }
     }, delay);
 }
 
@@ -2882,7 +2893,6 @@ document.addEventListener('visibilitychange', function () {
     if (connState === 'connected' || connState === 'connecting') return;
     clearTimeout(autoReconnectTimer);
     autoReconnectTimer = null;
-    if (autoReconnectTries >= 6) autoReconnectTries = 0;
     scheduleAutoReconnect('visible');
 });
 
@@ -3446,7 +3456,7 @@ async function pollStageSidebar() {
     const brain = data.brain;
     // 会议进行中打开/刷新舞台页：自动接回画面（同标签页刷新会续接同一节目，
     // 新标签页则作为观众加入，不重复渲染）。
-    if (!_autoAttachTried && !pc && !connectAbort && !manualDisconnect
+    if (!_autoAttachTried && !everConnected && !pc && !connectAbort && !manualDisconnect
             && brain && (brain.state === 'discussing' || brain.state === 'closing')) {
         _autoAttachTried = true;
         start._auto = true;

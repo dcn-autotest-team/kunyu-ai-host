@@ -9,9 +9,9 @@ function section(a,b) {
 }
 function deferred() {let resolve; const promise=new Promise(r=>resolve=r);return {promise,resolve};}
 const settle = ()=>new Promise(r=>setImmediate(r));
-function setup({resume='',voice='A',applied='A',delay={},block='',big=false,gathering=false}={}) {
+function setup({resume='',voice='A',applied='A',delay={},block='',big=false,gathering=false,recovery=[]}={}) {
     let now=0,seq=0,sid=resume,offers=0,readApplied=0,stuck=block;
-    const gate=deferred(), pcs=[], errors=[], requests=[], timers=new Map(), elements=new Map();
+    const emitted=[];const gate=deferred(), pcs=[], errors=[], requests=[], timers=new Map(), elements=new Map();
     function later(fn,ms,repeat=false){const id=++seq;timers.set(id,{fn,ms,at:now+ms,repeat});return id;}
     async function advance(ms){
         const end=now+ms;let calls=0;await settle();
@@ -63,7 +63,16 @@ function setup({resume='',voice='A',applied='A',delay={},block='',big=false,gath
             let key,payload;
             if(url==='/api/programme'){key='programme';payload={code:0,data:{voice}};}
             else if(url==='/api/admin/sessions'){key='applied';readApplied++;payload={code:0,data:{sessions:[{sessionid:resume,REF_FILE:applied}]}};}
-            else {assert.equal(url,'/offer');key='offer';const n=++offers;payload={code:0,sessionid:'sid-'+n,sdp:'answer',voice};}
+            else {
+                assert.ok(['/offer','/api/rtc/stage-resume'].includes(url)); key='offer';const n=++offers;
+                const body=JSON.parse(options.body);
+                const result=n===1?200:(recovery.shift()??200);
+                emitted.push({url,body,at:now});
+                if(result==='hang') await gate.promise;
+                if(result==='network') throw new TypeError('network lost');
+                if(typeof result==='number'&&result>=400) return {ok:false,status:result,json:async()=>({code:-1,msg:'fixture error'})};
+                payload={code:0,sessionid:url==='/offer'?'sid-'+n:body.resume,sdp:'answer',voice};
+            }
             const req={key,at:now,signal:options.signal,body:options.body&&JSON.parse(options.body)};
             requests.push(req);
             if(stuck===key)await gate.promise;
@@ -80,6 +89,7 @@ function setup({resume='',voice='A',applied='A',delay={},block='',big=false,gath
         +section('function '+(html.includes('function renderStageMediaState()')?'renderStageMediaState':'updateStatus')+'(', '// 未连接时执行')
         +section('async function syncAppliedVoice(', 'function setSessionId(')
         +section('let connectSeq = 0;', 'function flashMonitorNotice(')
+        +section('function scheduleAutoReconnect(', 'function stop() {')
         +section('function stop() {','// ─── 画面内字幕'));
     function track(){
         const e=new Event('track');e.track={kind:'video'};e.streams=[];
@@ -89,7 +99,7 @@ function setup({resume='',voice='A',applied='A',delay={},block='',big=false,gath
         const e=el(id);e.readyState=2;e.videoWidth=size;e.videoHeight=size;
         for(const cb of [...e.callbacks.values()])cb();e.dispatchEvent(new Event('playing'));
     }
-    return {run,el,pcs,gate,requests,errors,advance,track,frame,get offers(){return offers;},
+    return {run,el,pcs,gate,requests,emitted,errors,advance,track,frame,get offers(){return offers;},
         async start(){await run('start()');await settle();},unblock(){stuck='';gate.resolve();}};
 }
 test('hung programme lookup is bounded and cannot submit an offer later, even when its fetch ignores abort',async()=>{
@@ -192,3 +202,34 @@ for (const lateRelay of [true, false]) {
         assert.equal(offers[0].body.sdp, lateRelay ? host + relay : host);
     });
 }
+
+async function dropLive(h) {
+    await h.start();
+    const first = h.pcs[0]; first.connectionState='connected'; first.dispatchEvent(new Event('connectionstatechange'));
+    h.track(); h.frame(); assert.equal(h.run('drivingState'),'live');
+    first.connectionState='disconnected'; first.dispatchEvent(new Event('connectionstatechange'));
+}
+const stageRequests=h=>h.emitted;
+for(const failure of [503,'network','hang'])test('same-programme auto-recovery after '+failure,async()=>{
+    const h=setup({recovery:[failure,200]});await dropLive(h);await h.advance(100000);
+    assert.deepEqual(stageRequests(h).map(r=>r.url),['/offer','/api/rtc/stage-resume','/api/rtc/stage-resume']);
+    for(const r of stageRequests(h).slice(1)){assert.equal(r.body.resume,'sid-1');assert.equal(r.body.new_session,undefined);}
+    assert.equal(h.run('sessionid'),'sid-1');
+    if(failure==='hang'){h.unblock();await settle();assert.equal(h.run('sessionid'),'sid-1');}
+});
+for(const status of [403,404,409])test('strict recovery stops on '+status,async()=>{
+    const h=setup({recovery:[status]});await dropLive(h);await h.advance(120000);
+    assert.deepEqual(stageRequests(h).map(r=>r.url),['/offer','/api/rtc/stage-resume']);
+    assert.equal(h.run('manualDisconnect'),true);
+});
+test('explicit end cancels a queued strict recovery',async()=>{
+    const h=setup({recovery:[503,200]});await dropLive(h);await h.advance(4000);
+    h.run('stop()');await h.advance(300000);
+    assert.deepEqual(stageRequests(h).map(r=>r.url),['/offer','/api/rtc/stage-resume']);
+});
+test('extended outage probes sparsely then returns to the original programme',async()=>{
+    const h=setup({recovery:[...Array(8).fill(503),200]});await dropLive(h);await h.advance(260000);
+    assert.equal(stageRequests(h).length,10);
+    const last=stageRequests(h).slice(-3);assert.equal(last[2].at-last[1].at,30000);
+    assert.equal(h.run('sessionid'),'sid-1');
+});
