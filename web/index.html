@@ -14,7 +14,7 @@
     <title>鲲语 · AI 会议主持 | 神州鲲泰 FDE</title>
     <link rel="stylesheet" href="/assets/theme.css?v=20261210-t1">
     <link rel="stylesheet" href="/assets/meeting-flow.css?v=20261210-flow2">
-    <link rel="stylesheet" href="/assets/stage-sidebar.css?v=20261210t4">
+    <link rel="stylesheet" href="/assets/stage-sidebar.css?v=20261210t7">
     <style>
         /* ════════════════════════════════════════════════════════
            舞台页 · 红白灰 / 共享 token
@@ -223,6 +223,8 @@
             height: 100%;
             object-position: center center;
         }
+        /* 未开会时画面上是品牌海报（.cover-slide），不是 #video：这时没有“数字人
+           可让位”，资料层按浮层处理（见 stage-sidebar.css 的待机覆盖），不裁海报。 */
         #videoFrame.has-graphic.graphic-side .video-caption {
             right: calc(38% + 24px);
         }

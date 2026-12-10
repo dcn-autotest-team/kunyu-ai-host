@@ -120,6 +120,18 @@ html[data-theme="light"] {
     --ss-shadow: var(--ss-s-shadow);
 }
 
+/* 待机海报态（「开始连接」还可见 = 没有数字人画面可让位）：画面上是整幅品牌海报，
+   资料层这时其实是“盖在画面上”，按浮层呈现（半透明 + 阴影），不伪装成页面卡片。 */
+#videoFrame:has(.cover-controls #btnStart:not([hidden])) .stage-sidebar.is-docked {
+    --ss-surface: var(--ss-o-surface);
+    --ss-panel: var(--ss-o-panel);
+    --ss-border: var(--ss-o-border);
+    --ss-th-bg: var(--ss-o-th);
+    --ss-zebra: var(--ss-o-zebra);
+    --ss-sunken: var(--ss-o-sunken);
+    --ss-shadow: var(--ss-o-shadow);
+}
+
 /* ── 面板本体：三种舞台共用 ───────────────────────────── */
 .stage-sidebar,
 .bigscreen-sidebar,
@@ -533,26 +545,32 @@ body.sidebar-sheet-open .stage-card {
 @media (min-width: 901px) {
     .stage-sidebar.is-docked,
     .bigscreen-sidebar.is-docked {
-        top: 14px; right: 14px; bottom: 14px; left: auto;
+        /* 两栏是“资料跟着画面走”：内容多高就多高。早先 top/bottom 同时固定会把
+           面板撑成满列，4 行表格下面留一大片空白，投影上看像一块空纸。 */
+        top: 14px; right: 14px; bottom: auto; left: auto;
         width: calc(38% - 28px);
-        max-height: none; height: auto;
-        border-radius: 14px;
+        max-height: calc(100% - 28px); height: auto;
+        border-radius: var(--kt-radius, 14px);
     }
     .stage-sidebar.is-docked.has-wide-table,
     .stage-sidebar.has-wide-table.is-docked {
         top: 14px;
         width: calc(38% - 28px);
-        max-height: none;
+        max-height: calc(100% - 28px);
     }
     .bigscreen-sidebar.is-docked {
-        top: 10px; right: 10px; bottom: 10px;
+        top: 10px; right: 10px; bottom: auto;
         width: calc(38% - 20px);
+        max-height: calc(100% - 20px);
     }
     .stage-sidebar.is-over {
         top: 16%; right: 14px; bottom: auto;
         width: min(36%, 380px);
         max-height: calc(84% - 14px);
     }
+    /* 4 列以上：肩上卡片也要加宽，否则最后一列会被裁掉（投影上没法左右拖）。 */
+    .stage-sidebar.is-over.has-wide-table { width: min(46%, 560px); }
+    .bigscreen-sidebar.is-over.has-wide-table { width: min(44vw, 760px); }
     .bigscreen-sidebar.is-over {
         top: 18%; right: clamp(14px, 2vw, 28px); bottom: auto;
         width: min(34vw, 560px);
@@ -566,23 +584,93 @@ body.sidebar-sheet-open .stage-card {
     }
 }
 
-/* 广播两栏的资料层是“节目画面”而不是小卡片：字号按 1080p 投影再放大一档，
-   表格仍允许横向滚动（不硬折行）。 */
+/* 广播两栏的资料层是“节目画面”而不是小卡片：字号按 1080p 投影再放大一档。
+   表格仍允许横向滚动（不硬折行）；表头同步放大，避免“大表小表头”的割裂。 */
 @media (min-width: 901px) {
+    .stage-sidebar.is-docked .ss-head,
+    .bigscreen-sidebar.is-docked .ss-head {
+        padding: 18px 22px 15px;
+    }
+    .stage-sidebar.is-docked .ss-head::before,
+    .bigscreen-sidebar.is-docked .ss-head::before {
+        left: 22px; right: 22px;
+    }
+    .stage-sidebar.is-docked .ss-eyebrow,
+    .bigscreen-sidebar.is-docked .ss-eyebrow { font-size: 11px; }
+    .stage-sidebar.is-docked .ss-title,
+    .bigscreen-sidebar.is-docked .ss-title { font-size: clamp(20px, 1.3vw, 26px); }
+    .stage-sidebar.is-docked .ss-kind,
+    .bigscreen-sidebar.is-docked .ss-kind {
+        font-size: clamp(12px, .8vw, 15px); padding: 4px 11px;
+    }
+    .stage-sidebar.is-docked .ss-close,
+    .bigscreen-sidebar.is-docked .ss-close {
+        width: clamp(34px, 2.2vw, 42px); height: clamp(34px, 2.2vw, 42px);
+        font-size: clamp(19px, 1.4vw, 24px);
+    }
+    .stage-sidebar.is-docked .ss-body,
+    .bigscreen-sidebar.is-docked .ss-body { padding: 18px 22px 22px; }
     .stage-sidebar.is-docked .ss-p,
     .stage-sidebar.is-docked .ss-list,
     .stage-sidebar.is-docked .ss-quote,
     .bigscreen-sidebar.is-docked .ss-p,
     .bigscreen-sidebar.is-docked .ss-list,
     .bigscreen-sidebar.is-docked .ss-quote {
-        font-size: clamp(15px, 1.15vw, 21px);
+        font-size: clamp(16px, 1.15vw, 23px);
+        line-height: 1.65;
     }
     .stage-sidebar.is-docked .ss-table,
     .bigscreen-sidebar.is-docked .ss-table {
-        font-size: clamp(14px, 1.05vw, 19px);
+        /* 面板固定 38% 宽：字号按面板尺寸收敛，4 列表格才放得下且不用拆词。
+           真超宽时仍允许横向滚动（操作员可拖，观众看到的是当前视口）。 */
+        font-size: clamp(15px, 1vw, 20px);
+        line-height: 1.5;
     }
+    .stage-sidebar.is-docked .ss-table th,
+    .stage-sidebar.is-docked .ss-table td,
+    .bigscreen-sidebar.is-docked .ss-table th,
+    .bigscreen-sidebar.is-docked .ss-table td { padding: 12px 13px; }
+    .stage-sidebar.is-docked .ss-table thead th,
+    .bigscreen-sidebar.is-docked .ss-table thead th {
+        font-size: clamp(12px, .85vw, 16px);
+    }
+    /* 4 列以上再加宽面板也有限：宽表再降一档字号，避免“负责 人 / 100 %”这种拆字。 */
+    .stage-sidebar.is-docked.has-wide-table .ss-table,
+    .bigscreen-sidebar.is-docked.has-wide-table .ss-table {
+        font-size: clamp(14px, .95vw, 18px);
+    }
+    .stage-sidebar.is-docked.has-wide-table .ss-table th,
+    .stage-sidebar.is-docked.has-wide-table .ss-table td,
+    .bigscreen-sidebar.is-docked.has-wide-table .ss-table th,
+    .bigscreen-sidebar.is-docked.has-wide-table .ss-table td {
+        padding: 11px 12px;
+    }
+    .stage-sidebar.is-docked .ss-h1,
+    .stage-sidebar.is-docked .ss-h2,
+    .bigscreen-sidebar.is-docked .ss-h1,
+    .bigscreen-sidebar.is-docked .ss-h2 { font-size: clamp(22px, 1.5vw, 30px); }
     .stage-sidebar.is-docked .ss-h3,
-    .bigscreen-sidebar.is-docked .ss-h3 {
-        font-size: clamp(19px, 1.3vw, 24px);
+    .bigscreen-sidebar.is-docked .ss-h3 { font-size: clamp(20px, 1.35vw, 26px); }
+}
+
+/* 肩上浮层（is-over）只盖一小块画面，字号比两栏小一档，但仍要比窗口卡片大。 */
+@media (min-width: 901px) {
+    .stage-sidebar.is-over .ss-title,
+    .bigscreen-sidebar.is-over .ss-title { font-size: clamp(18px, 1.05vw, 21px); }
+    .stage-sidebar.is-over .ss-table,
+    .bigscreen-sidebar.is-over .ss-table { font-size: clamp(15px, .95vw, 18px); }
+    .stage-sidebar.is-over.has-wide-table .ss-table,
+    .bigscreen-sidebar.is-over.has-wide-table .ss-table {
+        font-size: clamp(14px, .9vw, 17px);
     }
+    .stage-sidebar.is-over.has-wide-table .ss-table th,
+    .stage-sidebar.is-over.has-wide-table .ss-table td,
+    .bigscreen-sidebar.is-over.has-wide-table .ss-table th,
+    .bigscreen-sidebar.is-over.has-wide-table .ss-table td { padding: 10px 11px; }
+    .stage-sidebar.is-over .ss-table thead th,
+    .bigscreen-sidebar.is-over .ss-table thead th { font-size: clamp(13px, .8vw, 15px); }
+    .stage-sidebar.is-over .ss-p,
+    .stage-sidebar.is-over .ss-list,
+    .bigscreen-sidebar.is-over .ss-p,
+    .bigscreen-sidebar.is-over .ss-list { font-size: clamp(15px, 1vw, 19px); }
 }

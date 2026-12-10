@@ -604,11 +604,19 @@ class StageSidebarBrowserTest(unittest.TestCase):
         self.assertEqual(self._errors, [])
 
     def _assert_docked_uses_page_surface(self, theme):
-        """两栏（is-docked）不遮挡画面：必须直接用页面卡片面色，而不是自造色。"""
+        """两栏（is-docked）在“有数字人画面可让位”时必须用页面卡片面色。
+
+        待机海报态没有可让位的画面，资料层其实是盖在海报上，按浮层（半透明）处理；
+        这里先把「开始连接」隐藏模拟已连上节目，再验证实体面色。
+        """
         page = self._open_page(f"?theme={theme}")
         self._set_status(STATUS_RICH_TABLE)
         page.wait_for_function("!document.getElementById('stageSidebar').hidden")
-        page.evaluate("document.getElementById('stageSidebar').classList.add('is-docked')")
+        page.evaluate("""() => {
+            const start = document.getElementById('btnStart');
+            if (start) start.hidden = true;      // 已连接：海报退场，只留直播画面
+            document.getElementById('stageSidebar').classList.add('is-docked');
+        }""")
         measured = page.evaluate("""() => {
             const rgb = (s) => {
                 if (s.startsWith('#')) {
@@ -628,12 +636,25 @@ class StageSidebarBrowserTest(unittest.TestCase):
                 panel: rgb(panel.backgroundColor).join(','),
                 alpha: alpha(panel.backgroundColor),
                 pageCard: rgb(token).join(','),
-                surfaceVar: panel.getPropertyValue('--ss-panel').trim(),
             };
         }""")
         self.assertEqual(measured["alpha"], 1, f"{theme}: 两栏不该半透明（它不盖画面）")
         self.assertEqual(measured["panel"], measured["pageCard"],
                          f"{theme}: 两栏应与页面卡片同色 {measured}")
+        self.assertEqual(self._errors, [])
+
+    def _assert_standby_docked_is_overlay(self, theme):
+        """待机海报态：没有数字人可让位，面板盖在海报上，必须是半透明浮层。"""
+        page = self._open_page(f"?theme={theme}")
+        self._set_status(STATUS_RICH_TABLE)
+        page.wait_for_function("!document.getElementById('stageSidebar').hidden")
+        page.evaluate("document.getElementById('stageSidebar').classList.add('is-docked')")
+        alpha = page.evaluate("""() => {
+            const s = getComputedStyle(document.getElementById('stageSidebar'));
+            const m = s.backgroundColor.match(/[0-9.]+/g).map(Number);
+            return m.length > 3 ? m[3] : 1;
+        }""")
+        self.assertLess(alpha, 1, f"{theme}: 待机海报态下面的资料层应是半透明浮层")
         self.assertEqual(self._errors, [])
 
     def test_light_theme_sidebar_is_light_with_dark_text(self):
@@ -647,6 +668,9 @@ class StageSidebarBrowserTest(unittest.TestCase):
 
     def test_dark_theme_docked_sidebar_matches_page_card(self):
         self._assert_docked_uses_page_surface("dark")
+
+    def test_standby_docked_sidebar_is_translucent_overlay(self):
+        self._assert_standby_docked_is_overlay("light")
 
     def test_channel_material_hides_when_meeting_closes(self):
         page = self._open_page()
