@@ -175,6 +175,10 @@ class StageMediaGate:
     def __init__(self):
         self.ticket = None
         self.busy = False
+        self.receiver = None  # (viewer, confirmed programme); no token or credential
+
+    def same_receiver_busy(self, viewer, resume):
+        return self.busy and bool(resume) and self.receiver == (viewer, resume)
 
     def issue(self, control_ws, origin, viewer, resume, resume_only=False):
         value = secrets.token_urlsafe(32)
@@ -242,7 +246,12 @@ async def media_ticket(request):
         raise web.HTTPBadRequest(text="invalid stage resume")
     if bridge.stage_ws is not owner_ws or not bridge.online() or not hmac.compare_digest(key, bridge.media_key):
         raise web.HTTPForbidden(text="主舞台已更换")
-    token = request.app[GATE].issue(owner_ws, request.headers["Origin"], data["viewer_id"], resume, resume_only)
+    gate = request.app[GATE]
+    if resume_only and gate.same_receiver_busy(data["viewer_id"], resume):
+        # The same stage may already have noticed its disconnect while the old
+        # sender is still unwinding. Never evict it or issue a second attach.
+        raise web.HTTPServiceUnavailable(text="原舞台通道正在释放", headers={"Retry-After": "1"})
+    token = gate.issue(owner_ws, request.headers["Origin"], data["viewer_id"], resume, resume_only)
     result = {"ticket": token}
     if resume_only:
         result["resume_only"] = True
@@ -326,12 +335,24 @@ async def media_ws(request):
     if not ids:
         raise web.HTTPForbidden(text="expired stage media ticket")
     if gate.busy:
+        # A valid strict ticket can win the ticket race before the in-flight
+        # attach learns its sid. Browsers hide HTTP upgrade failures, so signal
+        # this exact, authorized same-receiver conflict as retryable. This tiny
+        # socket never creates a StageViewer, acquires the gate or sends media.
+        if len(ids) == 3 and ids[2] and gate.same_receiver_busy(ids[0], ids[1]):
+            retry = web.WebSocketResponse(protocols=[PROTOCOL], max_msg_size=1024)
+            await retry.prepare(request)
+            if bridge.stage_ws is not owner_ws or not bridge.online() or not bridge.media_key:
+                await retry.close(code=1008, message=b"stage ownership changed")
+            else:
+                await retry.close(code=1013, message=b"previous stage stream still active")
+            return retry
         raise web.HTTPConflict(text="主舞台媒体通道正在使用")
-    gate.busy = True
     ws = web.WebSocketResponse(protocols=[PROTOCOL], heartbeat=15, max_msg_size=1024)
     peer = StageViewer()
     manager = request.app["rtc_manager"]
     sid = None
+    gate.busy = True  # No intervening await between the busy check and acquire.
     try:
         await ws.prepare(request)
         if bridge.stage_ws is not owner_ws or not bridge.online():
@@ -346,6 +367,7 @@ async def media_ws(request):
             return ws
         if peer.closed.is_set() or bridge.stage_ws is not owner_ws:
             raise PermissionError("stage ownership changed")
+        gate.receiver = (ids[0], sid)
         await ws.send_json({"session": info, "mime": MIME})
         await _pump(ws, peer)
         # The control socket may drop independently of the media socket. The
@@ -362,13 +384,20 @@ async def media_ws(request):
             await ws.close(code=1011, message=b"programme stream unavailable")
     finally:
         try:
-            if sid:
-                await manager.close_stage_stream(sid, peer)
+            # _pump has exited (including encoder shutdown). Stop only the
+            # local viewer before releasing the sender slot, not the programme.
             await peer.close()
-            if ws.prepared and not ws.closed:
-                await ws.close()
         finally:
             if bridge.media_viewer is peer:
                 bridge.media_viewer = None
+            gate.receiver = None
             gate.busy = False
+            # Potentially slow RTC detach / WS close must not hold or later
+            # release a successor's sender slot.
+            try:
+                if sid:
+                    await manager.close_stage_stream(sid, peer)
+            finally:
+                if ws.prepared and not ws.closed:
+                    await ws.close()
     return ws
