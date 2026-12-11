@@ -129,6 +129,7 @@ stage_audio.py               舞台独立 PCM 提醒音轨（不依赖数字人�
 stage_cover_routes.py        待机轮播图：观众只读，编导可上传/排序/恢复
 stage_media.py               WebRTC 不通时的同源舞台媒体传输
 copy_assist.py               草稿式写作助手：不碰会议/媒体/播控
+home_voice_chat.py           首页语音对话的开麦权限与限流模型问答；不写会议、不发舞台指令
 voiceprint_routes.py         声纹与说话人标签 HTTP API
 voiceprint_store.py          声纹与标签服务端持久化
 avatar_routes.py             形象管理 API

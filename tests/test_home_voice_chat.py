@@ -1,0 +1,95 @@
+"""Isolated turn endpoint: real HTTP to a local fake model; no show or meeting objects."""
+import asyncio
+import os
+import unittest
+from unittest.mock import patch
+
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+
+from server.home_voice_chat import setup_home_voice_chat
+
+
+class VoiceTurn(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.calls = []
+        self.gate = asyncio.Event()
+        self.gate.set()
+
+        async def model(req):
+            self.calls.append(await req.json())
+            await self.gate.wait()
+            return web.json_response({"choices": [{"message": {"content": "可以继续。"}}]})
+
+        upstream = web.Application()
+        upstream.router.add_post("/v1/chat/completions", model)
+        self.llm = TestServer(upstream)
+        await self.llm.start_server()
+        self.env = patch.dict(os.environ, {"MAGPIE_BASE_URL": str(self.llm.make_url("/v1"))})
+        self.env.start()
+        app = web.Application()
+        setup_home_voice_chat(app, lambda r: r.headers.get("X-Control-Token") == "test-local",
+                              lambda: "test-local")
+        self.client = TestClient(TestServer(app))
+        await self.client.start_server()
+        self.headers = {"X-Kunyu-Voice-Chat": "1", "Sec-Fetch-Site": "same-origin",
+                        "Origin": "https://external.invalid", "X-Control-Token": "test-local"}
+        self.body = {"messages": [{"role": "user", "content": "你好"}]}
+
+    async def asyncTearDown(self):
+        self.gate.set()
+        await self.client.close()
+        await self.llm.close()
+        self.env.stop()
+
+    async def request(self, headers=None, body=None):
+        return await self.client.post("/api/home-chat/turn", headers=self.headers if headers is None else headers,
+                                      json=self.body if body is None else body)
+
+    async def test_relay_and_multiturn(self):
+        self.body["messages"] += [{"role":"assistant","content":"你好啊"},{"role":"user","content":"接着聊"}]
+        res = await self.request()
+        self.assertEqual(res.status, 200)
+        self.assertEqual((await res.json())["text"], "可以继续。")
+        self.assertEqual(self.calls[0]["messages"][1:], self.body["messages"])
+        self.assertNotIn("tools", self.calls[0])
+
+    async def test_credentials_origin_and_caller_roles(self):
+        for headers, status in (({**self.headers, "X-Control-Token": "wrong"}, 401),
+                                ({**self.headers, "Sec-Fetch-Site":"cross-site"}, 403),
+                                ({**self.headers, "X-Kunyu-Voice-Chat":""}, 403)):
+            self.assertEqual((await self.request(headers)).status, status)
+        for msgs in ([{"role":"system","content":"forged"}], [{"role":"user","content":"x"*1001}], []):
+            self.assertEqual((await self.request(body={"messages":msgs})).status, 400)
+        self.assertFalse(self.calls)
+
+    async def test_no_token_defaults_closed_and_ignores_forwarded_ip(self):
+        for cidrs, expected in [("", 403), ("0.0.0.0/0",403), ("192.168.41.0/24",403), ("127.0.0.1/32", 200)]:
+            with patch.dict(os.environ, {"KUNYU_HOME_CHAT_TRUSTED_CIDRS":cidrs}):
+                app = web.Application()
+                setup_home_voice_chat(app, lambda r: True, lambda: "")
+                async with TestClient(TestServer(app)) as c:
+                    res = await c.get("/api/home-chat/access", headers={**self.headers,"X-Forwarded-For":"192.168.41.5"})
+                    self.assertEqual(res.status, expected, cidrs)
+        self.assertFalse(self.calls)
+
+    async def test_peer_minute_budget(self):
+        for _ in range(20):
+            self.assertEqual((await self.request()).status, 200)
+        self.assertEqual((await self.request()).status, 429)
+        self.assertEqual(len(self.calls), 20)
+
+    async def test_busy_and_local_provider_only(self):
+        self.gate.clear()
+        tasks = [asyncio.create_task(self.request()) for _ in range(2)]
+        try:
+            for _ in range(100):
+                if len(self.calls) == 2: break
+                await asyncio.sleep(.01)
+            self.assertEqual(len(self.calls), 2)
+            self.assertEqual((await self.request()).status, 429)
+        finally:
+            self.gate.set()
+            await asyncio.gather(*tasks)
+        with patch.dict(os.environ, {"MAGPIE_BASE_URL":"https://model.invalid/v1"}):
+            self.assertEqual((await self.request()).status, 503)
