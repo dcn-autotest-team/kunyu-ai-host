@@ -1755,6 +1755,8 @@
 <script src="/assets/js/stage-sidebar.js?v=20261210d"></script>
 <script src="/assets/js/voiceprint.js?v=20261205"></script>
 <script src="/assets/minutes-doc.js"></script>
+<script src="assets/js/kickoff-core.js"></script>
+<script src="assets/js/host-rundown.js"></script>
 <script>
 let pc = null, sessionid = null, pollTimer = null;
 let meetingInstance = '';
@@ -2342,6 +2344,35 @@ if (!baselineMode) {
 // 与旧版完全一致。事件包提供完整议程（含 speaker/script/cue）、开场/收尾词
 // 和 meeting_id；主持页据此启动会议，控制台页负责会中操作。
 const EVENT_PACK_ID = new URLSearchParams(location.search).get('event_pack') || '';
+// An explicit director handoff never falls back to the host's unrelated local draft.
+const handoffParams = new URLSearchParams(location.search);
+const boundRundown = handoffParams.has('rundown_id') || handoffParams.has('plan_sha256');
+let boundShow = null, boundMessage = '正在核对编导台的节目单…';
+async function getBoundShow() {
+    if (!window.KunyuHostRundown || !window.KunyuKickoffCore) throw new Error('节目单组件未载入，请刷新后重试。');
+    return KunyuHostRundown.read(location.search, {
+        importPlan: KunyuKickoffCore.importPlan,
+        fetchRecord: async url => {
+            const token = window.KunyuControlToken?.get() || '';
+            const res = await fetch(url, {headers:token ? {'X-Control-Token':token} : {}, cache:'no-store', redirect:'error'});
+            if (!res.ok) throw new Error('无法读取编导台的节目单，请检查连接或权限。');
+            return (await res.json()).plan;
+        }
+    });
+}
+async function verifiedStartShow() {
+    // Verification happens again at the actual start, even if this tab has been open for hours.
+    const [show] = await Promise.all([getBoundShow(), refreshStatus()]);
+    if (!booted || statusUnavailable || liveMeeting || meetingInstance || spectatorTab)
+        throw new Error('已有会议或无法确认会议状态，本次没有启动新会议。');
+    return show;
+}
+async function previewBoundShow() {
+    try { boundShow = await getBoundShow(); boundMessage = '本场节目单已锁定 · 在编导台编辑'; }
+    catch (err) { boundShow = null; boundMessage = err.message || '节目单无法核对，请回编导台重试。'; }
+    if (!liveMeeting && !agendaEditLive) renderAgendaEditor();
+    updateButtons();
+}
 let eventPackCache = null;
 let eventPackError = '';
 async function loadEventPack(force = false) {
@@ -3079,7 +3110,7 @@ const AGENDA_DEFAULTS = [
     { title: '下一步排期', minutes: 3 },
     { title: '收尾', minutes: 2 },
 ];
-let agendaItems = loadAgendaDraft();
+let agendaItems = boundRundown ? [] : loadAgendaDraft();
 let agendaMode = '';          // '' | 'edit' | 'live'
 let agendaLiveFp = '';        // 实时视图指纹，状态变化才重绘
 let agendaLiveStatuses = [];  // 实时议程每项状态，供节奏条着色
@@ -3096,7 +3127,7 @@ function loadAgendaDraft() {
 }
 
 function saveAgendaDraft() {
-    if (agendaMode !== 'edit') return;  // 实时议程不回写草稿
+    if (boundRundown || agendaMode !== 'edit') return;  // 交接和实时议程不回写私人草稿
     try {
         localStorage.setItem(LS_AGENDA, JSON.stringify(
             agendaItems.map(x => ({ title: String(x.title || ''), minutes: clampMinutes(x.minutes) }))
@@ -3154,8 +3185,9 @@ function renderAgendaRhythm() {
 /* 每一项的计划时段：从开场起算的起止分钟，两行式行内副标题 */
 function agendaWindowText(index) {
     let start = 0;
-    for (let i = 0; i < index; i++) start += clampMinutes(agendaItems[i].minutes);
-    const end = start + clampMinutes(agendaItems[index].minutes);
+    const minutes = c => agendaMode === 'bound' ? c.minutes : clampMinutes(c.minutes);
+    for (let i = 0; i < index; i++) start += minutes(agendaItems[i]);
+    const end = start + minutes(agendaItems[index]);
     return `计划 ${start}–${end} 分`;
 }
 
@@ -3205,6 +3237,19 @@ function collectAgenda() {
 }
 
 function renderAgendaEditor() {
+    if (boundRundown && !agendaEditLive) {
+        agendaMode = 'bound';
+        agendaItems = boundShow?.agenda || [];
+        const list = document.getElementById('agendaList');
+        list.replaceChildren(...agendaItems.map(agendaLiveRow));
+        document.getElementById('agendaSub').textContent = boundMessage;
+        document.getElementById('agendaFoot').style.display = 'none';
+        document.getElementById('agendaProgress').classList.remove('is-on');
+        document.getElementById('agendaCount').textContent = agendaItems.length + ' 项';
+        document.getElementById('agendaTotal').textContent = '共 ' + agendaItems.reduce((s,c) => s+c.minutes,0) + ' 分钟';
+        document.getElementById('agendaRhythm').hidden = true;
+        return;
+    }
     agendaMode = 'edit';
     agendaLiveFp = '';
     agendaLiveStatuses = [];
@@ -3501,7 +3546,7 @@ function agendaLiveRow(item, index) {
 
     const plan = document.createElement('span');
     plan.className = 'kt-agenda-plan';
-    plan.textContent = clampMinutes(item.minutes) + ' 分钟';
+    plan.textContent = (agendaMode === 'bound' ? item.minutes : clampMinutes(item.minutes)) + ' 分钟';
 
     const state = document.createElement('span');
     state.className = 'kt-agenda-state' +
@@ -3545,7 +3590,7 @@ function updateAgendaView(data) {
         (!!data.running || brain.state === 'discussing' || brain.state === 'closing');
     if (live) {
         renderAgendaLive(brain);
-    } else if (agendaMode !== 'edit') {
+    } else if (agendaMode !== 'edit' && agendaMode !== 'bound') {
         renderAgendaEditor();
     }
 }
@@ -3799,12 +3844,10 @@ async function prepareStart() {
     try {
         const hostName = meetingHostName();
         // 不定时且无操作员名时保持最小 {}（旧契约）；有预约/名称才追加字段。
-        let bodyJson = JSON.stringify(hostName ? {host: hostName} : {});
-        if (startsAt) {
-            const payload = hostName ? {host: hostName} : {};
-            payload.starts_at = startsAt;
-            bodyJson = JSON.stringify(payload);
-        }
+        const details = hostName ? {host:hostName} : {};
+        if (startsAt) details.starts_at = startsAt;
+        if (boundRundown) Object.assign(details, await verifiedStartShow());
+        const bodyJson = JSON.stringify(details);
         const resp = await fetch('/api/meeting/prepare', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -3869,8 +3912,10 @@ async function prepareStart() {
 async function startLoopback(retried = false) {
     if (starting) return;
     if (!sessionid && baselineMode) return showError('请先点「打开画面」');
-    const pack = liveMeeting ? null : eventPackCache;
-    const agenda = liveMeeting ? [] : (eventPackAgenda() || collectAgenda());
+    const newBound = boundRundown && !liveMeeting && !meetingInstance;
+    if (newBound && !boundShow) return showError(boundMessage);
+    let pack = liveMeeting ? null : eventPackCache;
+    let agenda = liveMeeting || (boundRundown && meetingInstance) ? [] : (newBound ? boundShow.agenda : eventPackAgenda() || collectAgenda());
     if (!liveMeeting && !agenda) return;
     if (!liveMeeting && EVENT_PACK_ID && !pack) {
         return showError(eventPackError
@@ -3896,6 +3941,10 @@ async function startLoopback(retried = false) {
             await captureRequest(cap, '/api/host/status', { cache: 'no-store' });
             if (browserCapture !== cap) throw new Error('浏览器收音已停止');
         }
+        if (newBound) {
+            const show = await verifiedStartShow();
+            pack = show.event; agenda = show.agenda;
+        }
         const captureMode = APP_CAPTURE_MODE ? 'app' : (serverCapture ? 'server' : 'browser');
         let data = {};
         if (!sessionid && !baselineMode && !liveMeeting && !meetingInstance) {
@@ -3915,11 +3964,13 @@ async function startLoopback(retried = false) {
                     }),
                 });
             } catch (e) {
+                if (newBound) throw new Error('未能确认开会结果，未重复开会。请刷新查看。');
                 console.warn('[host] /api/meeting/start unreachable:', e);
                 created = { unsupported: true };
             }
             if (!created) {
                 if ([401, 403, 404, 503].includes(resp.status)) {
+                    if (newBound) throw new Error('正式开会请求未获确认，请在编导台核对。');
                     created = { unsupported: true };
                 } else {
                     const payload = await resp.json().catch(() => ({}));
@@ -3960,10 +4011,10 @@ async function startLoopback(retried = false) {
                 return;
             }
         }
-        if (meetingInstance) {
+        if (meetingInstance || (boundRundown && liveMeeting)) {
             // 本页已绑定会议实例（实例已启动 brain 或刷新后恢复）：只接回画面/收音。
             meetingStarted = true;
-            hostSession = meetingInstance;
+            hostSession = meetingInstance || sessionid;
             if (!pc) {
                 await connect(false);
                 if (!sessionid) throw new Error('没能打开画面，请重试。');
@@ -4039,8 +4090,9 @@ async function startPlaybackOnly() {
     if (starting) return;
     if (!sessionid) return showError('请先点「打开画面」');
     if (liveMeeting) return showError('会议已经在进行。');
-    const pack = eventPackCache;
-    const agenda = eventPackAgenda() || collectAgenda();
+    if (boundRundown && (!boundShow || meetingInstance)) return showError(meetingInstance ? '请先确认已有会议状态。' : boundMessage);
+    let pack = eventPackCache;
+    let agenda = boundRundown ? boundShow.agenda : eventPackAgenda() || collectAgenda();
     if (!agenda) return;
     if (EVENT_PACK_ID && !pack) {
         return showError(eventPackError
@@ -4052,6 +4104,10 @@ async function startPlaybackOnly() {
     prepareHint = ''; prepareHintUntil = 0;
     updateButtons();
     try {
+        if (boundRundown) {
+            const show = await verifiedStartShow();
+            pack = show.event; agenda = show.agenda;
+        }
         const resp = await fetch('/api/host/start', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -6095,7 +6151,7 @@ function updateButtons() {
     const appActive = APP_CAPTURE_MODE && (!lastStatusData || lastStatusData.capture !== 'none');
     const showLiveActions = liveMeeting || stopping;
     // 收音恢复、停止等会中动作不依赖画面；会前开启必须等本次首帧。
-    const canStartMeeting = !!sessionid && !awaitingPicture();
+    const canStartMeeting = !!sessionid && !awaitingPicture() && (!boundRundown || !!boundShow);
     // 会前只留「开始听会」；会中只留「打断/结束」，不再摆一排灰按钮
     btnInterrupt.style.display = showLiveActions ? '' : 'none';
     btnInterrupt.disabled = false;
@@ -6144,7 +6200,7 @@ function updateButtons() {
     if (btnPrepareStart) {
         const showPrepare = !showLiveActions && !starting;
         btnPrepareStart.style.display = showPrepare ? '' : 'none';
-        btnPrepareStart.disabled = !showPrepare || preparing || statusUnavailable;
+        btnPrepareStart.disabled = !showPrepare || preparing || statusUnavailable || (boundRundown && !boundShow);
         btnPrepareStart.dataset.state = preparing ? 'pending'
             : prepareNotified ? 'ready' : 'idle';
         if (!preparing) {
@@ -6296,6 +6352,7 @@ function startPolling() {
 restoreInputMode();
 initDevicePersistence();
 renderAgendaEditor();
+if (boundRundown) previewBoundShow();
 initMeter();
 loadProgrammeVoice();
 // 页面切回前台时刷新一次节目音色显示（编导台可能刚保存了新音色）。
@@ -6311,7 +6368,7 @@ try {
 } catch (e) {}
 const initialHostStatus = referenceMode ? null : refreshStatus();
 if (!referenceMode) refreshKb();
-if (ONE_CLICK_MODE && APP_CAPTURE_MODE && !referenceMode) {
+if (ONE_CLICK_MODE && APP_CAPTURE_MODE && !referenceMode && !boundRundown) {
     const hint = document.getElementById('startHint');
     if (hint) hint.textContent = AUTO_START_MODE
         ? '无人值守模式：画面和会议会自动开始；若浏览器拦了声音，点一次「开启声音」即可。'
@@ -6360,7 +6417,7 @@ if (ONE_CLICK_MODE && APP_CAPTURE_MODE && !referenceMode) {
     });
 }
 if (typeof restoreMeetingInstance === 'function') restoreMeetingInstance();
-if (EVENT_PACK_ID) {
+if (EVENT_PACK_ID && !boundRundown) {
     loadEventPack().catch(e => {
         console.warn('[host] event pack preload failed:', e);
         const hint = document.getElementById('startHint');
