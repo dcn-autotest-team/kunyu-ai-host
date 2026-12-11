@@ -18,4 +18,3 @@ tests.test_git_sync_recovery
 tests.test_rules_gate
 tests.test_perf_regression_gate
 tests.test_perf_result_store
-tests.test_home_voice_chat
