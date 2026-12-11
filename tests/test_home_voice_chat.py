@@ -28,7 +28,8 @@ class VoiceTurn(unittest.IsolatedAsyncioTestCase):
         self.env = patch.dict(os.environ, {"MAGPIE_BASE_URL": str(self.llm.make_url("/v1"))})
         self.env.start()
         app = web.Application()
-        setup_home_voice_chat(app, lambda r: r.headers.get("X-Control-Token") == "test-local")
+        setup_home_voice_chat(app, lambda r: r.headers.get("X-Control-Token") == "test-local",
+                              lambda: "test-local")
         self.client = TestClient(TestServer(app))
         await self.client.start_server()
         self.headers = {"X-Kunyu-Voice-Chat": "1", "Sec-Fetch-Site": "same-origin",
@@ -61,6 +62,22 @@ class VoiceTurn(unittest.IsolatedAsyncioTestCase):
         for msgs in ([{"role":"system","content":"forged"}], [{"role":"user","content":"x"*1001}], []):
             self.assertEqual((await self.request(body={"messages":msgs})).status, 400)
         self.assertFalse(self.calls)
+
+    async def test_no_token_defaults_closed_and_ignores_forwarded_ip(self):
+        for cidrs, expected in [("", 403), ("0.0.0.0/0",403), ("192.168.41.0/24",403), ("127.0.0.1/32", 200)]:
+            with patch.dict(os.environ, {"KUNYU_HOME_CHAT_TRUSTED_CIDRS":cidrs}):
+                app = web.Application()
+                setup_home_voice_chat(app, lambda r: True, lambda: "")
+                async with TestClient(TestServer(app)) as c:
+                    res = await c.get("/api/home-chat/access", headers={**self.headers,"X-Forwarded-For":"192.168.41.5"})
+                    self.assertEqual(res.status, expected, cidrs)
+        self.assertFalse(self.calls)
+
+    async def test_peer_minute_budget(self):
+        for _ in range(20):
+            self.assertEqual((await self.request()).status, 200)
+        self.assertEqual((await self.request()).status, 429)
+        self.assertEqual(len(self.calls), 20)
 
     async def test_busy_and_local_provider_only(self):
         self.gate.clear()

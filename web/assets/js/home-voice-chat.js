@@ -81,14 +81,14 @@
   }
   async function post(s, path, body) {
     const headers = {'Content-Type':'application/json'};
-    if (path === 'api/home-chat/turn') {
+    if (path.startsWith('api/home-chat/')) {
       headers['X-Kunyu-Voice-Chat'] = '1';
       const token = window.KunyuControlToken?.get?.(); if (token) headers['X-Control-Token'] = token;
     }
-    const response = await fetch(localUrl(path), {method:'POST', mode:'same-origin', credentials:'same-origin',
+    const response = await fetch(localUrl(path), {method:body === undefined ? 'GET' : 'POST', mode:'same-origin', credentials:'same-origin',
       redirect:'error', cache:'no-store', headers, signal:s.abort.signal, body:JSON.stringify(body)});
     if (!response.ok) {
-      const errors = {401:'请先配置本机的控制令牌。',429:'对话服务正忙，请稍后再试。'};
+      const errors = {401:'请先配置本机的控制令牌。',403:'管理员尚未为这台设备开放语音对话。',429:'对话服务正忙，请稍后再试。'};
       throw Error(errors[response.status] || (path.endsWith('turn') ? '对话模型暂时没有回应。' : '语音播放服务暂不可用。'));
     }
     return response;
@@ -126,6 +126,10 @@
         throw Error('请使用支持麦克风的浏览器，通过 HTTPS 打开。');
       s.ctx = new AudioContext({sampleRate:16000});
       const unlocked = s.ctx.resume(); unlocked.catch(() => {});
+      phase(s, 'access', '正在确认对话权限…', 8000, '无法连接对话服务。');
+      await post(s, 'api/home-chat/access');
+      if (session !== s) return;
+      phase(s, 'start', '请允许使用麦克风…', 30000, '未能开启麦克风，请检查授权后重试。');
       const stream = await navigator.mediaDevices.getUserMedia({video:false,audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});
       if (session !== s) {stream.getTracks().forEach(t => t.stop()); return;}
       s.stream = stream; stream.getAudioTracks().forEach(t => t.onended = () => fail(s,'麦克风已断开。'));

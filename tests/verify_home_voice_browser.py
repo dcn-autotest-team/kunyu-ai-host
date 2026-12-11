@@ -36,6 +36,7 @@ class BrowserConversation(unittest.IsolatedAsyncioTestCase):
         self.wav_path = Path(self.tmp.name) / "speech.wav"
         self.wav_path.write_bytes(wav(True))
         self.sizes, self.calls, self.synth = [], [], []
+        self.access = 200
         self.model_gate = asyncio.Event()
         self.model_gate.set()
         self.speech = wav(False)
@@ -66,6 +67,8 @@ class BrowserConversation(unittest.IsolatedAsyncioTestCase):
                         self.sizes.append(size)
                         await ws.send_json({"is_final":True,"text":"第%s个问题" % len(self.sizes)})
             return ws
+        async def access(req):
+            return web.json_response({'available': self.access==200},status=self.access)
         async def model(req):
             self.calls.append(await req.json())
             await self.model_gate.wait()
@@ -78,6 +81,7 @@ class BrowserConversation(unittest.IsolatedAsyncioTestCase):
         for prefix in ("/kunyu",""):
             app.router.add_get(prefix + "/index.html", home)
             app.router.add_get(prefix + "/api/asr", asr)
+            app.router.add_get(prefix + "/api/home-chat/access", access)
             app.router.add_post(prefix + "/api/home-chat/turn", model)
             app.router.add_post(prefix + "/api/tts/preview", tts)
             app.router.add_static(prefix + "/assets", ROOT / "web/assets")
@@ -154,6 +158,14 @@ class BrowserConversation(unittest.IsolatedAsyncioTestCase):
         await self.page.evaluate("document.querySelector('#meetingPhaseOverlay').hidden=true")
         await self.page.locator('nav #homeVoiceStart').wait_for()
         self.assertTrue(await self.page.evaluate("tracks.length>0 && tracks.every(t=>t.readyState==='ended')"))
+
+    async def test_denied_operator_never_prompts_microphone(self):
+        self.access = 403
+        await self.go()
+        await self.entry.click()
+        await self.status.filter(has_text="管理员尚未").wait_for()
+        self.assertEqual(await self.page.evaluate("captureCalls"),0)
+        self.assertFalse(self.calls)
 
     async def test_cancel_pending_permission(self):
         await self.go()
