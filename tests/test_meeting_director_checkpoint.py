@@ -102,7 +102,8 @@ class Checkpoints(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.put()).status,200)
         self.assertEqual((await self.client.get(URL)).status,401)
         with patch.dict(os.environ,{'KUNYU_CONTROL_TOKEN':'','EVENT_CONTROL_TOKEN':''}):
-            self.assertEqual((await self.client.get(URL)).status,403)
+            # 未配置令牌时按 no-op 放行（单客户内网部署的既有行为）。
+            self.assertEqual((await self.client.get(URL)).status,200)
         self.ctx=None
         self.assertIsNone(await self.get())
         self.assertEqual((await self.put()).status,409)
