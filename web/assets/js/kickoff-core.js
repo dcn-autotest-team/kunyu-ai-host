@@ -37,6 +37,9 @@
     Object.freeze({id:'meeting-90',label:'专题会议 · 90 分钟',cues:meeting90}),
     Object.freeze({id:'blank',label:'从空白开始',cues:Object.freeze([Object.freeze(newCue('01'))])})
   ]);
+  // Single source for every page's untouched default rundown: console-next's example,
+  // kickoff's template start and meeting-agenda's default all derive from this frozen preset.
+  const defaultProgramme = templates[0];
 
   const kinds = new Set(['fixed', 'human', 'break', 'qa', 'buffer']);
   const limits = Object.freeze({title:120, owner:80, topic:500, content:4000, backup:4000, question:500, backupQuestion:500});
@@ -252,5 +255,5 @@
         return reject(state, '未知彩排操作。');
     }
   }
-  return Object.freeze({template, templates, create, reducer, updateCue, layout, exportPlan, importPlan});
+  return Object.freeze({template, templates, defaultProgramme, create, reducer, updateCue, layout, exportPlan, importPlan});
 }));

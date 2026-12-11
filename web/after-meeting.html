@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow, noarchive">
+    <meta name="referrer" content="no-referrer">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+    <title>会议纪要 · 鲲语</title>
+    <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+    <link rel="icon" href="/assets/favicon-16.png" sizes="16x16" type="image/png">
+    <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" sizes="180x180">
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAFAFA">
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090C">
+    <script src="/assets/theme.js"></script>
+    <link rel="stylesheet" href="/assets/theme.css">
+    <link rel="stylesheet" href="/assets/minutes-doc.css">
+    <link rel="stylesheet" href="/assets/after-meeting.css">
+</head>
+<body class="am-page">
+<main class="am-shell">
+    <header class="am-top">
+        <div class="am-brand">
+            <span class="am-brand-mark" aria-hidden="true"></span>
+            <span class="am-brand-text">
+                <span class="am-brand-name">鲲语 · 会议纪要</span>
+                <span class="am-brand-sub">KunVoice · AI Host</span>
+            </span>
+        </div>
+        <div class="am-top-side">
+            <span class="am-badge" id="amBadge"><span class="am-dot" aria-hidden="true"></span>客户查看版</span>
+        </div>
+    </header>
+
+    <article class="am-card" aria-labelledby="amTitle">
+        <div class="am-head">
+            <div class="am-title-wrap">
+                <p class="am-eyebrow">会议纪要 · 只读</p>
+                <h1 class="am-title" id="amTitle">会议纪要</h1>
+                <div class="am-meta">
+                    <span class="am-meta-item" id="amWhen">正在读取会议时间…</span>
+                    <span class="am-meta-sep" id="amHostSep" aria-hidden="true" hidden></span>
+                    <span class="am-meta-item" id="amHost" hidden></span>
+                    <span class="am-meta-sep" aria-hidden="true"></span>
+                    <span class="am-meta-item">AI 主持 · 鲲语</span>
+                </div>
+            </div>
+            <div class="am-actions" role="group" aria-label="导出与分享">
+                <button class="am-btn" id="amPrint" type="button" disabled>打印 / 保存 PDF</button>
+                <button class="am-btn" id="amDownload" type="button" disabled>下载 Markdown</button>
+                <button class="am-btn am-btn-quiet" id="amCopy" type="button">复制本页链接</button>
+            </div>
+        </div>
+
+        <div class="am-tabs" id="amTabs" role="tablist" aria-label="纪要视图" hidden>
+            <button class="am-tab is-active" id="amTabSummary" type="button" role="tab"
+                    aria-selected="true" aria-controls="amViewSummary" data-view="summary">摘要与待办</button>
+            <button class="am-tab" id="amTabTranscript" type="button" role="tab" tabindex="-1"
+                    aria-selected="false" aria-controls="amViewTranscript" data-view="transcript">文字记录</button>
+        </div>
+
+        <div class="am-body" id="amBody" data-state="loading" aria-live="polite" aria-busy="true">
+            <div class="am-skeleton" id="amSkeleton" aria-hidden="true">
+                <span class="am-skel-line is-title"></span>
+                <span class="am-skel-line is-wide"></span>
+                <span class="am-skel-line is-wide"></span>
+                <span class="am-skel-line is-mid"></span>
+                <span class="am-skel-block"></span>
+            </div>
+
+            <div class="am-state" id="amState" role="status" hidden>
+                <span class="am-state-mark" aria-hidden="true"></span>
+                <h2 class="am-state-title" id="amStateTitle"></h2>
+                <p class="am-state-text" id="amStateText"></p>
+                <button class="am-btn am-btn-quiet" id="amRetry" type="button" hidden>重试</button>
+            </div>
+
+            <section class="am-view" id="amViewSummary" role="tabpanel" aria-labelledby="amTabSummary" hidden>
+                <h2 class="am-print-label am-print-label-summary">摘要与待办</h2>
+            </section>
+            <section class="am-view" id="amViewTranscript" role="tabpanel" aria-labelledby="amTabTranscript" hidden>
+                <h2 class="am-print-label am-print-label-transcript">文字记录</h2>
+            </section>
+        </div>
+
+        <!-- 会议资料（PPT）：有映射才渲染页图；无映射/无 PPT 只给明确空态，不放假链接。 -->
+        <section class="am-media" id="amDeckSection" aria-labelledby="amDeckHeading" data-state="loading" hidden>
+            <div class="am-media-head">
+                <h2 class="am-media-title" id="amDeckHeading">会议资料（PPT）</h2>
+                <p class="am-media-meta" id="amDeckMeta" hidden></p>
+            </div>
+            <p class="am-media-note" id="amDeckNote" role="status">正在加载会议资料…</p>
+            <p class="am-media-hint" id="amDeckHint" hidden></p>
+            <div class="am-deck-grid" id="amDeckGrid" hidden></div>
+            <button class="am-btn am-btn-quiet am-media-retry" id="amDeckRetry" type="button" hidden>重试</button>
+        </section>
+
+        <!-- 会议录屏：先探测本场文件是否存在，存在才挂 video/下载；不做录制管线。 -->
+        <section class="am-media" id="amRecSection" aria-labelledby="amRecHeading" data-state="loading" hidden>
+            <div class="am-media-head">
+                <h2 class="am-media-title" id="amRecHeading">会议录屏</h2>
+            </div>
+            <p class="am-media-note" id="amRecNote" role="status">正在确认本场录屏…</p>
+            <p class="am-media-hint" id="amRecHint" hidden></p>
+            <p class="am-media-print-note" id="amRecPrintNote" hidden>录屏文件已生成，可在网页中播放或下载。</p>
+            <div class="am-rec-body" id="amRecBody" hidden>
+                <video class="am-rec-video" id="amRecVideo" controls preload="metadata" playsinline></video>
+                <a class="am-btn am-btn-quiet am-rec-download" id="amRecDownload" href="#" download>下载录屏</a>
+            </div>
+            <button class="am-btn am-btn-quiet am-media-retry" id="amRecRetry" type="button" hidden>重试</button>
+        </section>
+
+        <footer class="am-foot">
+            <span>客户查看版 · 只读，不含编导台入口</span>
+            <span>由鲲语 AI 主持自动整理，建议人工复核</span>
+        </footer>
+    </article>
+</main>
+
+<script src="/assets/minutes-doc.js"></script>
+<script src="/assets/js/after-meeting.js"></script>
+</body>
+</html>

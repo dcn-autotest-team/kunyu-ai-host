@@ -64,6 +64,22 @@
         .ab-actions button { border: 1px solid var(--line); background: #fff; color: var(--zinc-700); border-radius: 8px; padding: 5px 12px; font-size: 12px; cursor: pointer; }
         .ab-actions button:hover { border-color: var(--red); color: var(--red); }
         .empty { background: #fff; border: 1px dashed var(--line); border-radius: 12px; padding: 40px 20px; text-align: center; color: var(--zinc-500); }
+        .empty::before {
+            content: "";
+            display: block;
+            width: 130px;
+            aspect-ratio: 520 / 325;
+            margin: 0 auto 14px;
+            background: url("/assets/voice-ab/empty-ab-light.webp") center / contain no-repeat;
+            animation: abEmptyFloat 7s ease-in-out infinite alternate;
+        }
+        @keyframes abEmptyFloat {
+            from { transform: translateY(0); }
+            to { transform: translateY(-4px); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .empty::before { animation: none; transform: none; }
+        }
         @media (max-width: 800px) {
             .ab-players { grid-template-columns: minmax(0, 1fr); }
             .ab-player { min-width: 0; }
@@ -111,6 +127,9 @@
             background: var(--kt-surface);
             border-color: var(--kt-border);
             color: var(--kt-text-3);
+        }
+        html[data-theme="dark"] .empty::before {
+            background-image: url("/assets/voice-ab/empty-ab-dark.webp");
         }
         html[data-theme="dark"] code {
             background: var(--kt-surface-2);

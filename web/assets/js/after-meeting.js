@@ -1,0 +1,513 @@
+/* 客户版单场会后纪要页（/after-meeting.html?t=<share token>）
+ * 只读：从查询参数取 token → GET /api/public/minutes/<token> → 复用 minutes-doc.js 渲染。
+ * 安全约定：不读浏览器存储或控制台令牌、不写 console、不拼未转义 HTML、不请求外部域。
+ */
+(function () {
+    'use strict';
+
+    var TOKEN = new URLSearchParams(window.location.search).get('t') || '';
+    var API_PATH = '/api/public/minutes/';
+    var COPY_INVALID = '链接已失效，请联系会议主办方';
+    var COPY_NOT_FOUND = '这场会议没有可查看的纪要';
+    var COPY_NETWORK = '网络异常，纪要没能加载。请检查网络后重试。';
+    var COPY_UNKNOWN = '暂时无法查看这场会议的纪要，请稍后再试。';
+
+    // 会议资料 / 录屏（B1b 公开单场媒体路由；未落地时由测试 mock 同一契约）。
+    var MEDIA_PATH = API_PATH + encodeURIComponent(TOKEN);
+    var DECK_PATH = MEDIA_PATH + '/deck';
+    var DECK_PAGE_PREFIX = DECK_PATH + '/';
+    var REC_PATH = MEDIA_PATH + '/recording';
+
+    var body = document.getElementById('amBody');
+    var skeleton = document.getElementById('amSkeleton');
+    var stateBox = document.getElementById('amState');
+    var stateTitle = document.getElementById('amStateTitle');
+    var stateText = document.getElementById('amStateText');
+    var retryBtn = document.getElementById('amRetry');
+    var tabs = document.getElementById('amTabs');
+    var when = document.getElementById('amWhen');
+    var hostNode = document.getElementById('amHost');
+    var hostSep = document.getElementById('amHostSep');
+    var titleNode = document.getElementById('amTitle');
+    var printBtn = document.getElementById('amPrint');
+    var downloadBtn = document.getElementById('amDownload');
+    var copyBtn = document.getElementById('amCopy');
+    var views = {
+        summary: document.getElementById('amViewSummary'),
+        transcript: document.getElementById('amViewTranscript')
+    };
+    var tabButtons = Array.prototype.slice.call(document.querySelectorAll('.am-tab'));
+    var live = { markdown: '', view: 'summary', busy: false, loaded: false, recName: '' };
+
+    var deckSection = document.getElementById('amDeckSection');
+    var deckMeta = document.getElementById('amDeckMeta');
+    var deckNote = document.getElementById('amDeckNote');
+    var deckHint = document.getElementById('amDeckHint');
+    var deckGrid = document.getElementById('amDeckGrid');
+    var deckRetry = document.getElementById('amDeckRetry');
+    var recSection = document.getElementById('amRecSection');
+    var recNote = document.getElementById('amRecNote');
+    var recHint = document.getElementById('amRecHint');
+    var recPrintNote = document.getElementById('amRecPrintNote');
+    var recBody = document.getElementById('amRecBody');
+    var recVideo = document.getElementById('amRecVideo');
+    var recDownload = document.getElementById('amRecDownload');
+    var recRetry = document.getElementById('amRecRetry');
+    var media = { deckBusy: false, deckDone: false, recBusy: false, recDone: false };
+
+    function showState(kind, title, text, retry) {
+        body.dataset.state = kind;               // error | empty
+        body.setAttribute('aria-busy', 'false');
+        stateTitle.textContent = title;
+        stateText.textContent = text;
+        retryBtn.hidden = !retry;
+        stateBox.hidden = false;
+    }
+
+    function showLoading() {
+        body.dataset.state = 'loading';
+        body.setAttribute('aria-busy', 'true');
+        stateBox.hidden = true;
+        retryBtn.hidden = true;
+        tabs.hidden = true;
+        views.summary.hidden = true;
+        views.transcript.hidden = true;
+        printBtn.disabled = true;
+        downloadBtn.disabled = true;
+    }
+
+    function showReady() {
+        body.dataset.state = 'ready';
+        body.setAttribute('aria-busy', 'false');
+        stateBox.hidden = true;
+        retryBtn.hidden = true;
+        tabs.hidden = false;
+        printBtn.disabled = false;
+        downloadBtn.disabled = false;
+        activate(live.view);
+        startMedia();
+    }
+
+    // ── 会议资料（PPT）──────────────────────────────────────
+    // 契约：GET /api/public/minutes/<token>/deck →
+    // 200 {"ok":true,"code":0,"data":{"deck":{"title","pages","page_urls"?},"pages":[url...]}}
+    // 404 deck_not_found；页图只接受本 token 前缀的同源相对地址。
+    var FETCH_OPTIONS = {
+        headers: { 'Accept': 'application/json' },
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        cache: 'no-store'
+    };
+
+    function startMedia() {
+        deckSection.hidden = false;
+        recSection.hidden = false;
+        if (!media.deckDone) loadDeck();
+        if (!media.recDone) loadRecording();
+    }
+
+    function acceptedPayload(payload) {
+        return !!payload && (payload.ok === true || payload.code === 0);
+    }
+
+    function isDeckPageUrl(url) {
+        return typeof url === 'string' && url.indexOf(DECK_PAGE_PREFIX) === 0;
+    }
+
+    function setDeckState(state, note, hint, retry) {
+        deckSection.dataset.state = state;
+        deckNote.textContent = note || '';
+        deckNote.hidden = state === 'ready';
+        deckHint.textContent = hint || '';
+        deckHint.hidden = !hint;
+        deckGrid.hidden = state !== 'ready';
+        deckMeta.hidden = state !== 'ready';
+        deckRetry.hidden = !retry;
+    }
+
+    // 只清理页图节点；用 DOM 方法逐个移除，不拼 HTML。
+    function clearDeckGrid() {
+        while (deckGrid.firstChild) deckGrid.removeChild(deckGrid.firstChild);
+    }
+
+    function setDeckEmpty() {
+        clearDeckGrid();
+        setDeckState('empty', '本场未提供 PPT', '主办方没有为这场会议上传演示资料。', false);
+    }
+
+    function renderDeck(data) {
+        var deck = data && data.deck ? data.deck : {};
+        var pages = data && Array.isArray(data.pages) ? data.pages : [];
+        var safePages = pages.filter(isDeckPageUrl);
+        var name = typeof deck.title === 'string' && deck.title.trim() ? deck.title.trim() : '';
+        // 页数以实际可展示的同源页图为准，避免“声明 10 页只有 3 张”的误导。
+        var count = safePages.length;
+
+        clearDeckGrid();
+        if (!safePages.length) {
+            setDeckEmpty();
+            return;
+        }
+
+        safePages.forEach(function (url, index) {
+            var item = document.createElement('a');
+            item.className = 'am-deck-item';
+            item.href = url;
+            item.target = '_blank';
+            item.rel = 'noopener noreferrer';
+            item.setAttribute('aria-label', '打开第 ' + (index + 1) + ' 页（新标签）');
+
+            var img = document.createElement('img');
+            img.loading = 'lazy';
+            img.decoding = 'async';
+            img.alt = '会议资料第 ' + (index + 1) + ' 页';
+            img.src = url;
+
+            item.appendChild(img);
+            deckGrid.appendChild(item);
+        });
+
+        deckMeta.textContent = (name ? name + ' · ' : '') + '共 ' + count + ' 页';
+        setDeckState('ready', '', '', false);
+    }
+
+    async function loadDeck() {
+        if (!TOKEN || media.deckBusy || media.deckDone) return;
+        media.deckBusy = true;
+        setDeckState('loading', '正在加载会议资料…', '', false);
+        try {
+            var resp = await fetch(DECK_PATH, Object.assign({ method: 'GET' }, FETCH_OPTIONS));
+            var status = resp.status;
+            var payload = null;
+            try { payload = await resp.json(); } catch (err) { payload = null; }
+            if (resp.ok && acceptedPayload(payload)) {
+                renderDeck(payload.data || {});
+                media.deckDone = true;
+                return;
+            }
+            if (status === 404) {
+                setDeckEmpty();
+                media.deckDone = true;
+                return;
+            }
+            setDeckState('error', '会议资料暂时没能加载', '请检查网络后重试。', true);
+        } catch (err) {
+            setDeckState('error', '会议资料暂时没能加载', '请检查网络后重试。', true);
+        } finally {
+            media.deckBusy = false;
+        }
+    }
+
+    // ── 会议录屏 ───────────────────────────────────────────
+    // 契约：GET /api/public/minutes/<token>/recording（Range）→ 200/206 视频；无文件 404。
+    // 先 HEAD 探测；服务端只允许 GET（405/501）时退回 Range: bytes=0-0 的 GET 探测。
+    function setRecState(state, note, hint, retry) {
+        recSection.dataset.state = state;
+        recNote.textContent = note || '';
+        recNote.hidden = state === 'ready';
+        recHint.textContent = hint || '';
+        recHint.hidden = !hint;
+        recPrintNote.hidden = state !== 'ready';
+        recBody.hidden = state !== 'ready';
+        recRetry.hidden = !retry;
+    }
+
+    async function probeRecording() {
+        var resp = await fetch(REC_PATH, Object.assign({ method: 'HEAD' }, FETCH_OPTIONS));
+        var status = resp.status;
+        if (status === 405 || status === 501) {
+            resp = await fetch(REC_PATH, Object.assign({ method: 'GET', headers: { 'Range': 'bytes=0-0' } }, FETCH_OPTIONS));
+            status = resp.status;
+            try { if (resp.body && resp.body.cancel) resp.body.cancel(); } catch (err) { /* ignore */ }
+        }
+        return status;
+    }
+
+    function showRecording() {
+        recVideo.src = REC_PATH;
+        recDownload.href = REC_PATH;
+        recDownload.download = live.recName || '会议录屏.mp4';
+        setRecState('ready', '', '', false);
+    }
+
+    async function loadRecording() {
+        if (!TOKEN || media.recBusy || media.recDone) return;
+        media.recBusy = true;
+        setRecState('loading', '正在确认本场录屏…', '', false);
+        try {
+            var status = await probeRecording();
+            if (status === 200 || status === 206) {
+                showRecording();
+                media.recDone = true;
+                return;
+            }
+            if (status === 404 || status === 410) {
+                setRecState('empty', '录屏待生成/待接入', '本场录屏文件尚未生成或尚未接入，请稍后向主办方确认。', false);
+                media.recDone = true;
+                return;
+            }
+            setRecState('error', '录屏信息暂时没能加载', '请检查网络后重试。', true);
+        } catch (err) {
+            setRecState('error', '录屏信息暂时没能加载', '请检查网络后重试。', true);
+        } finally {
+            media.recBusy = false;
+        }
+    }
+
+    function activate(name) {
+        if (!views[name]) name = 'summary';
+        live.view = name;
+        tabButtons.forEach(function (btn) {
+            var on = btn.dataset.view === name;
+            btn.classList.toggle('is-active', on);
+            btn.setAttribute('aria-selected', on ? 'true' : 'false');
+            btn.tabIndex = on ? 0 : -1;
+        });
+        Object.keys(views).forEach(function (key) {
+            views[key].hidden = key !== name;
+        });
+    }
+
+    function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+    function parseDate(value) {
+        if (!value) return null;
+        var d = new Date(value);
+        return isNaN(d.getTime()) ? null : d;
+    }
+
+    function dayText(d) {
+        return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+    }
+
+    function timeText(d) {
+        return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+    }
+
+    function rangeText(started, ended) {
+        var s = parseDate(started);
+        if (!s) return '';
+        var e = parseDate(ended);
+        if (!e || e.getTime() < s.getTime()) return dayText(s) + ' ' + timeText(s);
+        var minutes = Math.round((e.getTime() - s.getTime()) / 60000);
+        var tail = minutes > 0 ? '（' + minutes + ' 分钟）' : '';
+        if (dayText(s) === dayText(e)) {
+            return dayText(s) + ' ' + timeText(s) + '–' + timeText(e) + tail;
+        }
+        return dayText(s) + ' ' + timeText(s) + ' – ' + dayText(e) + ' ' + timeText(e) + tail;
+    }
+
+    function meetingTitle(meeting, markdown) {
+        var given = meeting && typeof meeting.title === 'string' ? meeting.title.trim() : '';
+        if (given) return given;
+        if (typeof window.parseMinutesMarkdown === 'function') {
+            try {
+                var model = window.parseMinutesMarkdown(markdown);
+                if (model && model.title) return String(model.title).trim();
+            } catch (err) { /* fall through to the default title */ }
+        }
+        return '会议纪要';
+    }
+
+    function renderViews(markdown) {
+        Object.keys(views).forEach(function (view) {
+            var panel = views[view];
+            Array.prototype.slice.call(panel.children).forEach(function (child) {
+                if (child.classList.contains('am-print-label')) return;
+                panel.removeChild(child);
+            });
+            var node = null;
+            if (typeof window.renderMinutesMarkdown === 'function') {
+                try {
+                    node = window.renderMinutesMarkdown(markdown, { view: view });
+                } catch (err) {
+                    node = null;
+                }
+            }
+            if (!node) {
+                // 渲染器缺失/升级失败时保底：纯文本，绝不拼 HTML。
+                node = document.createElement('pre');
+                node.className = 'am-raw-fallback';
+                node.textContent = markdown;
+            }
+            panel.appendChild(node);
+        });
+    }
+
+    function safeFileName(title, started) {
+        var d = parseDate(started);
+        var date = d ? dayText(d) : '会议';
+        var clean = (title || '会议纪要').replace(/[\\/:*?"<>|\n\r\t]/g, '').replace(/\s+/g, ' ').trim();
+        if (clean.length > 48) clean = clean.slice(0, 48);
+        return clean + '-' + date + '.md';
+    }
+
+    function applyMeeting(meeting, markdown) {
+        var title = meetingTitle(meeting, markdown);
+        var started = meeting && (meeting.started_at || meeting.startedAt);
+        var ended = meeting && (meeting.ended_at || meeting.endedAt);
+        titleNode.textContent = title;
+        document.title = title + ' · 会议纪要 · 鲲语';
+        var range = rangeText(started, ended);
+        when.textContent = range || '会议时间未记录';
+        var host = meeting && typeof meeting.host === 'string' ? meeting.host.trim() : '';
+        if (hostNode) {
+            hostNode.textContent = host ? '主持人 · ' + host : '';
+            hostNode.hidden = !host;
+        }
+        if (hostSep) hostSep.hidden = !host;
+        live.fileName = safeFileName(title, started);
+        live.recName = safeFileName(title, started).replace(/\.md$/, '-录屏.mp4');
+    }
+
+    function codeOf(payload) {
+        if (!payload) return '';
+        if (typeof payload.code === 'string') return payload.code;  // B1：错误码在顶层
+        return payload.error && typeof payload.error.code === 'string' ? payload.error.code : '';
+    }
+
+    function fail(payload, status) {
+        var code = codeOf(payload);
+        if (code === 'minutes_not_found') {
+            showState('empty', COPY_NOT_FOUND, '这场会议结束时没有生成可查看的纪要内容。', false);
+            return;
+        }
+        if (code === 'not_found' || code === 'invalid_token' || code === 'expired_token'
+            || code === 'share_unavailable'
+            || status === 401 || status === 403 || status === 410) {
+            showState('error', COPY_INVALID, '分享链接可能已过期或被主办方关闭，请向会议主办方索取新的链接。', false);
+            return;
+        }
+        if (code === 'unconfigured' || code === 'unavailable') {
+            showState('error', COPY_UNKNOWN, '纪要服务暂时不可用，请稍后重试。', true);
+            return;
+        }
+        if (!payload && status === 404) {
+            showState('empty', COPY_NOT_FOUND, '这场会议没有可查看的纪要。', false);
+            return;
+        }
+        showState('error', COPY_UNKNOWN, '链接可访问，但服务暂时没有返回纪要内容。可以稍后重试。', true);
+    }
+
+    async function load() {
+        if (live.busy) return;
+        if (!TOKEN) {
+            when.textContent = '未提供会议链接参数';
+            showState('error', COPY_INVALID, '地址里缺少会议查看参数（t），请使用主办方发出的完整链接。', false);
+            return;
+        }
+        live.busy = true;
+        showLoading();
+        var payload = null;
+        var status = 0;
+        try {
+            var resp = await fetch(API_PATH + encodeURIComponent(TOKEN), {
+                method: 'GET',
+                headers: { 'Accept': 'application/json' },
+                credentials: 'omit',
+                referrerPolicy: 'no-referrer',
+                cache: 'no-store'
+            });
+            status = resp.status;
+            try { payload = await resp.json(); } catch (err) { payload = null; }
+            // 兼容两种成功包络：页面契约 {ok:true,...} 与后端真实 {code:0,data:{...}}。
+            var accepted = !!payload && (payload.ok === true || payload.code === 0);
+            if (!resp.ok || !accepted) {
+                fail(payload, status);
+                return;
+            }
+            var data = payload.data || {};
+            var markdown = typeof data.markdown === 'string' ? data.markdown : '';
+            if (!markdown.trim()) {
+                if (data.meeting) applyMeeting(data.meeting, '');
+                showState('empty', COPY_NOT_FOUND, '这场会议没有可查看的纪要内容，请联系会议主办方。', false);
+                return;
+            }
+            live.markdown = markdown;
+            applyMeeting(data.meeting || null, markdown);
+            renderViews(markdown);
+            live.loaded = true;
+            showReady();
+        } catch (err) {
+            showState('error', '纪要没能加载', COPY_NETWORK, true);
+        } finally {
+            live.busy = false;
+        }
+    }
+
+    function flash(btn, text) {
+        if (!btn.dataset.label) btn.dataset.label = btn.textContent;
+        btn.textContent = text;
+        btn.classList.add('is-flash');
+        window.clearTimeout(btn._flashTimer);
+        btn._flashTimer = window.setTimeout(function () {
+            btn.textContent = btn.dataset.label;
+            btn.classList.remove('is-flash');
+        }, 1800);
+    }
+
+    function downloadMarkdown() {
+        if (!live.markdown) return;
+        var blob = new Blob([live.markdown], { type: 'text/markdown;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = live.fileName || '会议纪要.md';
+        a.rel = 'noopener';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+        downloadBtn.disabled = false;
+    }
+
+    function legacyCopy(text) {
+        var area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.top = '-1000px';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        var ok = false;
+        try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+        area.remove();
+        return ok;
+    }
+
+    async function copyLink() {
+        var text = window.location.href;
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(text);
+                flash(copyBtn, '已复制链接');
+                return;
+            }
+            throw new Error('clipboard unavailable');
+        } catch (err) {
+            flash(copyBtn, legacyCopy(text) ? '已复制链接' : '请手动复制地址栏');
+        }
+    }
+
+    tabButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () { activate(btn.dataset.view); });
+        btn.addEventListener('keydown', function (event) {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            event.preventDefault();
+            var index = tabButtons.indexOf(btn);
+            var next = tabButtons[(index + (event.key === 'ArrowRight' ? 1 : tabButtons.length - 1)) % tabButtons.length];
+            activate(next.dataset.view);
+            next.focus();
+        });
+    });
+
+    printBtn.addEventListener('click', function () { window.print(); });
+    downloadBtn.addEventListener('click', downloadMarkdown);
+    copyBtn.addEventListener('click', copyLink);
+    retryBtn.addEventListener('click', function () { load(); });
+    deckRetry.addEventListener('click', function () { loadDeck(); });
+    recRetry.addEventListener('click', function () { loadRecording(); });
+
+    load();
+})();

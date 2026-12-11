@@ -9,6 +9,7 @@
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAFAFA">
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090C">
     <script src="/assets/theme.js"></script>
+    <script src="/assets/js/control-token.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>鲲语 · AI 会议主持 | 神州鲲泰 FDE</title>
     <style>
@@ -609,6 +610,45 @@
         .kt-manual { display: flex; gap: 8px; margin-top: 10px; }
         .kt-manual .kt-input { flex: 1 1 auto; min-width: 0; }
 
+        /* 「准备开始」的开始时间：只影响观众端倒计时/自动开局，不参与媒体门槛 */
+        .kt-schedule {
+            display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+            margin-top: 10px; padding: 6px 10px;
+            border: 1px solid var(--line-soft); border-radius: 10px;
+            background: transparent; transition: opacity .16s ease;
+        }
+        .kt-schedule.is-off { opacity: .55; }
+        .kt-schedule-label {
+            font-size: 11px; font-weight: 600; color: var(--zinc-500);
+            margin-right: 2px; white-space: nowrap;
+        }
+        .kt-schedule-chip {
+            height: 26px; padding: 0 9px; border-radius: 999px;
+            border: 1px solid var(--line); background: var(--card);
+            color: var(--zinc-700); font-size: 11px; font-weight: 600;
+            white-space: nowrap; cursor: pointer;
+            transition: border-color .16s ease, background-color .16s ease, color .16s ease;
+        }
+        .kt-schedule-chip:hover:not(:disabled) { border-color: var(--zinc-300); color: var(--ink); }
+        .kt-schedule-chip[aria-pressed="true"] {
+            border-color: var(--red); background: var(--red-50); color: var(--red-dark);
+        }
+        .kt-schedule-chip:disabled { opacity: .45; cursor: not-allowed; }
+        .kt-schedule-input {
+            width: auto; min-width: 168px; height: 26px; padding: 0 8px;
+            border: 1px solid var(--line); border-radius: 8px;
+            background: var(--card); color: var(--ink);
+            font-size: 11px; font-variant-numeric: tabular-nums;
+            outline: none; transition: border-color .16s ease, box-shadow .16s ease;
+        }
+        .kt-schedule-input:focus { border-color: #F3A9A9; box-shadow: 0 0 0 3px rgba(215, 0, 27, .10); }
+        .kt-schedule-input:disabled { opacity: .45; }
+        .kt-schedule-value {
+            margin-left: auto; font-size: 11px; font-variant-numeric: tabular-nums;
+            color: var(--zinc-500); white-space: nowrap;
+        }
+        .kt-schedule-value.is-set { color: var(--red-dark); font-weight: 600; }
+
         /* ── 主持状态 ─────────────────────────────────────── */
         .kt-hero-text { margin-top: 2px; font-size: 19px; font-weight: 700; letter-spacing: -.01em; color: var(--ink); }
         .kt-now-line { margin-top: 7px; font-size: 13px; font-weight: 600; color: var(--zinc-700); }
@@ -686,6 +726,11 @@
         .kt-minutes-title { margin-top: 3px; font-size: 20px; letter-spacing: -.02em; }
         .kt-minutes-head .kt-drawer-sub { margin-top: 3px; font-size: 12px; }
         .kt-minutes-head-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+        .kt-minutes-share-hint {
+            display: flex; align-items: center; gap: 8px; margin-top: 8px;
+            line-height: 1.5; word-break: break-all;
+        }
+        .kt-minutes-share-hint .kt-input { height: 28px; flex: 1 1 auto; min-width: 0; }
         .kt-minutes-toolbar {
             display: flex; align-items: center; justify-content: space-between; gap: 12px;
             margin-top: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--line-soft);
@@ -759,8 +804,25 @@
         .kt-minutes-body .md-hero .md-meta { margin-top: 0; }
         .kt-minutes-loading { padding: 48px 0; text-align: center; color: var(--zinc-400); font-size: 12px; }
         .kt-minutes-empty {
-            margin: 24px 0; padding: 44px 24px; border: 1px dashed var(--line); border-radius: 12px;
+            margin: 24px 0; padding: 30px 24px 34px; border: 1px dashed var(--line); border-radius: 12px;
             background: #FAFAFB; color: var(--zinc-500); font-size: 12px; line-height: 1.8; text-align: center;
+        }
+        .kt-minutes-empty::before {
+            content: ""; display: block; width: min(150px, 48%); aspect-ratio: 680 / 662;
+            margin: 0 auto 12px;
+            background: url("/assets/host/empty-minutes-light.webp") center / contain no-repeat;
+        }
+        html[data-theme="dark"] .kt-minutes-empty::before {
+            background-image: url("/assets/host/empty-minutes-dark.webp");
+        }
+        /* 空态线稿轻浮动；只在允许动效的环境启用，降级时保持静止。 */
+        @keyframes kt-art-float {
+            from { transform: translateY(0); }
+            to { transform: translateY(-4px); }
+        }
+        @media (prefers-reduced-motion: no-preference) {
+            #transcript .kt-log-empty::before,
+            .kt-minutes-empty::before { animation: kt-art-float 7s ease-in-out infinite alternate; }
         }
 
         /* ── 状态 / 日志 ─────────────────────────────────── */
@@ -871,6 +933,17 @@
             display: inline-flex; align-items: center; justify-content: center;
         }
         .kt-empty-icon-sm .kt-icon { width: 14px; height: 14px; }
+        /* 会场发言空态：小插画撑住大片留白，深浅主题各用一版线稿。 */
+        #transcript .kt-log-empty { min-height: 240px; }
+        #transcript .kt-log-empty::before {
+            content: ""; flex: 0 0 auto; width: clamp(96px, 24%, 132px);
+            aspect-ratio: 554 / 888; margin-bottom: 6px;
+            background: url("/assets/host/empty-transcript-light.webp") center / contain no-repeat;
+        }
+        html[data-theme="dark"] #transcript .kt-log-empty::before {
+            background-image: url("/assets/host/empty-transcript-dark.webp");
+        }
+        #transcript .kt-log-empty .kt-empty-icon-sm { display: none; }
 
         /* ── 动效 ─────────────────────────────────────────── */
         .kt-reveal { animation: kt-rise .26s cubic-bezier(.22, .61, .36, 1) both; animation-delay: var(--d, 0ms); }
@@ -1108,7 +1181,7 @@
     <link rel="stylesheet" href="/assets/minutes-doc.css">
     <link rel="stylesheet" href="/assets/theme.css">
     <link rel="stylesheet" href="/assets/stage-sidebar.css?v=20261210t14">
-    <link rel="stylesheet" href="/assets/host-studio.css" media="screen">
+    <link rel="stylesheet" href="/assets/host-studio.css?v=20261210-motion1" media="screen">
 </head>
 <body>
 <div id="ttsVoiceSwitchBar" role="status" aria-live="polite" style="display:none;position:sticky;top:0;z-index:99;background:#fdf6ec;border-bottom:1px solid #f0e2c8;color:#37352f;padding:10px 16px;font:14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;align-items:center;gap:12px;flex-wrap:wrap">
@@ -1383,6 +1456,10 @@
                     <button class="kt-btn kt-btn-primary" id="btnStart" onclick="startLoopback()" disabled>
                         <svg class="kt-icon" aria-hidden="true"><use href="#i-broadcast"/></svg>开始听会
                     </button>
+                    <button class="kt-btn kt-btn-secondary" id="btnPrepareStart" onclick="prepareStart()"
+                            title="先让观众看到「会议即将开始」，准备好后再点「开始听会」；不会请求麦克风，也不会开局">
+                        <svg class="kt-icon" aria-hidden="true"><use href="#i-activity"/></svg>准备开始（观众可见）
+                    </button>
                     <button class="kt-btn kt-btn-secondary" id="btnPlaybackOnly" onclick="startPlaybackOnly()" disabled
                             title="没有麦克风/系统音频也能开会：主持人正常播报，但本次不听会">
                         <svg class="kt-icon" aria-hidden="true"><use href="#i-play"/></svg>仅播放（不听会）
@@ -1397,6 +1474,15 @@
                     <button class="kt-btn kt-btn-primary" onclick="takeoverMeeting()" id="btnTakeover" style="display:none">
                         <svg class="kt-icon" aria-hidden="true"><use href="#i-broadcast"/></svg>接管会议
                     </button>
+                </div>
+                <div class="kt-schedule" id="prepareSchedule" role="group" aria-label="观众可见的开始时间">
+                    <span class="kt-schedule-label">开始时间</span>
+                    <button type="button" class="kt-schedule-chip" id="startsIn5" onclick="setStartsIn(5)" aria-pressed="false">5 分钟后</button>
+                    <button type="button" class="kt-schedule-chip" id="startsIn10" onclick="setStartsIn(10)" aria-pressed="false">10 分钟后</button>
+                    <button type="button" class="kt-schedule-chip" id="startsIn15" onclick="setStartsIn(15)" aria-pressed="false">15 分钟后</button>
+                    <button type="button" class="kt-schedule-chip" id="startsAtNone" onclick="clearStartsAt()" aria-pressed="true">不定时</button>
+                    <input type="datetime-local" class="kt-schedule-input" id="startsAtCustom" onchange="applyStartsAtCustom()" aria-label="自定义开始时间">
+                    <span class="kt-schedule-value" id="prepareScheduleValue" aria-live="polite">不定时</span>
                 </div>
                 <div class="kt-hint" id="startHint">先点「打开画面」，再回来点「开始听会」。</div>
                 <div class="kt-manual">
@@ -1482,6 +1568,7 @@
                     <div class="kt-drawer-sub" id="minutesDir">AI 主持自动整理 · 内容建议复核</div>
                 </div>
                 <div class="kt-minutes-head-actions">
+                    <button type="button" class="kt-btn kt-btn-secondary" id="minutesShareBtn" onclick="copyMinutesShareLink()" aria-label="复制客户链接" title="复制客户链接"><svg aria-hidden="true" width="16" height="16" style="vertical-align:middle"><use href="/assets/ui-actions.svg?v=2#copy"/></svg>复制客户链接</button>
                     <button type="button" class="kt-btn kt-btn-secondary" id="minutesCopyBtn" onclick="copyMinutesText()" aria-label="复制全文" title="复制全文"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg?v=2#copy"/></svg></button>
                     <button type="button" class="kt-btn kt-btn-secondary" onclick="closeMinutesDrawer()" aria-label="关闭会议纪要" title="关闭会议纪要"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg#close"/></svg></button>
                 </div>
@@ -1503,6 +1590,7 @@
                     </details>
                 </div>
             </div>
+            <div class="kt-hint kt-minutes-share-hint" id="minutesShareHint" role="status" aria-live="polite" style="display:none"></div>
         </div>
         <div class="kt-minutes-layout">
             <aside class="kt-minutes-history" aria-label="历史纪要">
@@ -1571,6 +1659,48 @@
 <script src="/assets/minutes-doc.js"></script>
 <script>
 let pc = null, sessionid = null, pollTimer = null;
+let meetingInstance = '';
+const SS_MEETING_INSTANCE = 'kunyu_meeting_instance_v1';
+function saveMeetingInstance(id) {
+    meetingInstance = id ? String(id) : '';
+    try {
+        if (meetingInstance) sessionStorage.setItem(SS_MEETING_INSTANCE, meetingInstance);
+        else sessionStorage.removeItem(SS_MEETING_INSTANCE);
+    } catch (e) {}
+    try { updateSessionBadge(); } catch (e) {}
+}
+function loadMeetingInstance() {
+    try { meetingInstance = sessionStorage.getItem(SS_MEETING_INSTANCE) || ''; }
+    catch (e) { meetingInstance = ''; }
+    return meetingInstance;
+}
+function meetingInstanceShort() {
+    return meetingInstance ? meetingInstance.slice(0, 8) : '';
+}
+async function restoreMeetingInstance() {
+    const id = loadMeetingInstance();
+    if (!id) return;
+    try {
+        const resp = await fetch('/api/meeting/state?instance_id=' + encodeURIComponent(id), { cache: 'no-store' });
+        const payload = await resp.json().catch(() => ({}));
+        if (!resp.ok || payload.code) throw new Error(payload.message || 'state failed');
+        const state = payload.data && payload.data.meeting ? payload.data.meeting.state : '';
+        const programSid = String((payload.data && payload.data.meeting
+            && payload.data.meeting.program_session_id) || id);
+        if (state === 'live' || state === 'closing') {
+            // 刷新回来：instance 是会议身份，节目媒体会话是 program_session_id。
+            if (!sessionid) setSession(programSid);
+            updateSessionBadge();
+            return;
+        }
+        saveMeetingInstance('');
+        try { sessionStorage.removeItem(SS_STAGE_SID); } catch (e) {}
+    } catch (e) {
+        // 旧服务端或状态暂不可用：保留实例，走旧流程兜底。
+        console.warn('[host] restore meeting instance failed:', e);
+    }
+}
+loadMeetingInstance();
 let connectAbort = null;   // /offer 超时与「重新打开」共用的中止器
 // 节目会话跨刷新/跨页面续接：sessionStorage 在同一标签页的导航间保留，
 // 刷新回来带 resume 即可接回同一路音视频，不必重建数字人。
@@ -1893,6 +2023,122 @@ function attachCaptionChannel(peer) {
     } catch (e) { console.warn('[host] caption channel unavailable:', e); }
 }
 let connecting = false, liveMeeting = false, inputRunning = false, starting = false, stopping = false;
+// 「准备开始」：只通知观众会议即将开始，不请求麦克风、不开局。
+let preparing = false, prepareNotified = false;
+// 准备态的提示要跨过 1s 状态轮询，否则 updateButtons() 会把服务端原文冲掉。
+let prepareHint = '', prepareHintUntil = 0;
+function prepareHintActive() { return !!prepareHint && Date.now() < prepareHintUntil; }
+// 操作员显示名：编导台（console-next）把「编导名称」写在 sessionStorage；
+// host 页读不到就留空，不拿 meeting_id 或默认值冒充主持人。
+// 兼容该键里存 JSON 的旧版本（{name|actor|displayName}），纯字符串照旧返回。
+function meetingHostName() {
+    try {
+        const raw = sessionStorage.getItem('kunyu_show_actor_v1')
+            || localStorage.getItem('kunyu_show_actor_v1') || '';
+        const text = String(raw).trim();
+        if (!text) return '';
+        if (text.startsWith('{')) {
+            try {
+                const parsed = JSON.parse(text);
+                if (parsed && typeof parsed === 'object') {
+                    const picked = parsed.displayName || parsed.actor || parsed.name || '';
+                    return String(picked).trim().slice(0, 120);
+                }
+            } catch (e) { /* 不是合法 JSON：按纯字符串处理 */ }
+        }
+        return text.slice(0, 120);
+    } catch (e) { return ''; }
+}
+
+// 「准备开始」的开始时间（观众端倒计时/到点自动开局用）：
+//   'none'   不定时；'quick' 5/10/15 分钟（点准备时按当下换算）；'custom' 自定义时间。
+// 只在点「准备开始」时换算，避免选了 5 分钟却隔几分钟才点导致时间已过。
+let startsAtMode = 'none';
+let startsAtMinutes = 0;
+let prepareStartsAtMs = 0;   // 已成功提交的预约时间（epoch ms），用于按钮提示/文案
+function startsAtPad(value) { return String(value).padStart(2, '0'); }
+function formatStartsAtClock(ms) {
+    const value = Number(ms);
+    if (!Number.isFinite(value) || value <= 0) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return startsAtPad(date.getHours()) + ':' + startsAtPad(date.getMinutes());
+}
+function startsAtInputValue(ms) {
+    const value = Number(ms);
+    if (!Number.isFinite(value) || value <= 0) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return date.getFullYear() + '-' + startsAtPad(date.getMonth() + 1) + '-'
+        + startsAtPad(date.getDate()) + 'T' + startsAtPad(date.getHours()) + ':'
+        + startsAtPad(date.getMinutes());
+}
+// 点「准备开始」时才换算：快捷 = Date.now() + N 分钟；自定义 = 输入框 valueAsNumber。
+function resolveStartsAtMs() {
+    const nowMs = Date.now();
+    if (startsAtMode === 'quick' && startsAtMinutes > 0) {
+        return Math.round(nowMs + startsAtMinutes * 60 * 1000);
+    }
+    if (startsAtMode === 'none') return 0;
+    const input = document.getElementById('startsAtCustom');
+    const picked = input ? Number(input.valueAsNumber) : NaN;
+    return Number.isFinite(picked) ? Math.round(picked) : NaN;
+}
+function syncPrepareSchedule() {
+    [5, 10, 15].forEach(minutes => {
+        const chip = document.getElementById('startsIn' + minutes);
+        if (chip) chip.setAttribute('aria-pressed',
+            String(startsAtMode === 'quick' && startsAtMinutes === minutes));
+    });
+    const none = document.getElementById('startsAtNone');
+    if (none) none.setAttribute('aria-pressed', String(startsAtMode === 'none'));
+    const custom = document.getElementById('startsAtCustom');
+    if (custom) custom.value = startsAtMode === 'quick'
+        ? startsAtInputValue(resolveStartsAtMs()) : (startsAtMode === 'none' ? '' : custom.value);
+    const value = document.getElementById('prepareScheduleValue');
+    if (!value) return;
+    const preview = resolveStartsAtMs();
+    const set = Number.isFinite(preview) && preview > 0;
+    value.textContent = set ? ('将于 ' + formatStartsAtClock(preview) + ' 开始') : '不定时';
+    value.classList.toggle('is-set', set);
+}
+function setStartsIn(minutes) {
+    const count = Number(minutes);
+    if (!Number.isFinite(count) || count <= 0) return;
+    startsAtMode = 'quick';
+    startsAtMinutes = count;
+    syncPrepareSchedule();
+}
+function clearStartsAt() {
+    startsAtMode = 'none';
+    startsAtMinutes = 0;
+    const custom = document.getElementById('startsAtCustom');
+    if (custom) custom.value = '';
+    syncPrepareSchedule();
+}
+function applyStartsAtCustom() {
+    const input = document.getElementById('startsAtCustom');
+    if (!input) return;
+    const picked = Number(input.valueAsNumber);
+    if (!input.value || !Number.isFinite(picked)) {
+        startsAtMode = 'none';
+        startsAtMinutes = 0;
+        syncPrepareSchedule();
+        showToast('请选择一个有效的开始时间；也可以点「不定时」', 'error');
+        return;
+    }
+    startsAtMode = 'custom';
+    startsAtMinutes = 0;
+    syncPrepareSchedule();
+}
+function resetPreparedSchedule() {
+    prepareStartsAtMs = 0;
+    startsAtMode = 'none';
+    startsAtMinutes = 0;
+    const custom = document.getElementById('startsAtCustom');
+    if (custom) custom.value = '';
+    syncPrepareSchedule();
+}
 // 多观众时声音只归一个页面（stage 优先）；host 副屏默认静音，可手动开启。
 let viewerAudioOwner = true;
 let viewerAudioOverride = false;
@@ -1915,7 +2161,9 @@ let statusRequest = 0, statusApplied = 0;
 let serverCapture = true;
 let browserCapture = null;      // {stream, ctx, src, node, ws, mode}
 let lastStatusData = {};        // 外挂采集模式的状态行（source_frames/running）
-let minutesDirPath = '', minutesCurrentFile = '';
+let minutesDirPath = '', minutesCurrentFile = '', minutesCurrentMeetingId = '';
+let minutesMeetingIds = {};     // 纪要文件名 → meeting_id（「复制客户链接」用，不能串场）
+let minutesShareBusy = false;
 let minutesView = 'summary', minutesLastText = '';
 let agendaEditLive = false, lastBrain = null;
 let autoReconnectTried = false, reconnectFailed = false, booted = false;
@@ -2037,6 +2285,8 @@ function eventPackAgenda() {
 
 function kbMeetingId() {
     if (baselineMode) return "host-baseline-v1";
+    // 会议实例一旦存在，KB/资料/纪要都按实例命名空间，避免跨场串资料。
+    if (meetingInstance) return meetingInstance;
     if (eventPackCache && eventPackCache.meeting_id) return String(eventPackCache.meeting_id);
     let value = '';
     try { value = localStorage.getItem(LS_MEETING) || ''; } catch (e) {}
@@ -2172,6 +2422,23 @@ function renderStageOverlay(data) {
 
 function showError(msg) { alert(msg); }
 
+// 轻提示：只用于「已准备好/已复制」这类不需要打断操作的回执；必须先处理的错误仍走 showError。
+let ktToastTimer = null;
+function showToast(msg, kind) {
+    let el = document.getElementById('ktToast');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'ktToast';
+        el.setAttribute('role', 'status');
+        el.setAttribute('aria-live', 'polite');
+        document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.className = 'kt-toast is-open' + (kind === 'error' ? ' is-error' : '');
+    clearTimeout(ktToastTimer);
+    ktToastTimer = setTimeout(() => el.classList.remove('is-open'), 2600);
+}
+
 // ── 画面打开状态机：idle → opening → live / delayed / error（delayed 可等到迟来的首帧） ─────────────
 let stagePhase = 'idle';
 let openingStartedAt = 0, openingTicker = null, openingHideTimer = null;
@@ -2214,7 +2481,9 @@ function updateSessionBadge() {
     else if (stagePhase === 'delayed') { text = '未收到画面首帧'; }
     else if (stagePhase === 'error') { text = '画面没有打开'; }
     else if (liveMeeting) { text = '会议进行中 · 画面断开'; }
-    if (badgeText) badgeText.textContent = text;
+    const instanceShort = meetingInstanceShort();
+    if (badgeText) badgeText.textContent = text + (instanceShort ? ' · 实例 ' + instanceShort : '');
+    if (badge) badge.title = meetingInstance ? ('会议实例：' + meetingInstance) : '';
     if (badge) badge.classList.toggle('is-on', on || busy);
     if (badgeDot) badgeDot.className = 'kt-dot ' + (on ? 'is-on' : busy ? 'is-busy' : 'is-off');
     const stageText = document.getElementById('stageLiveText');
@@ -2552,6 +2821,8 @@ async function connect(silent) {
         if (tabViewerId) offerBody.viewer_id = tabViewerId;
         const resumeSid = storedStageSession();
         if (resumeSid) offerBody.resume = resumeSid;
+        else if (meetingInstance) offerBody.resume = meetingInstance;   // 会话被清掉后按实例重接
+        if (meetingInstance) offerBody.meeting = meetingInstance;
         showOpeningStep('正在等待数字人服务应答…');
         const resp = await fetch('/offer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(offerBody), signal: abort.signal });
         const answer = await resp.json();
@@ -3322,8 +3593,105 @@ async function connectBrowserCapture(cap, initialFrames, expectedSession) {
     throw new Error(receivedFrames ? '已收到音频，但语音识别服务未连接；请检查服务后恢复听会。' : '没有收到浏览器音频，请检查共享音频或麦克风后重试；也可以直接点「仅播放（不听会）」先开会。');
 }
 
+// 「准备开始」：只把「会议即将开始」推到观众端（服务端准备态），
+// 不请求麦克风、不启动收音/录像、不触发 /api/meeting/start；幂等，重复点只刷新。
+async function prepareStart() {
+    if (preparing || starting) return;
+    const btn = document.getElementById('btnPrepareStart');
+    const hint = document.getElementById('startHint');
+    const setHint = text => { if (hint) hint.textContent = text; };
+    // 点准备时才换算预约时间：快捷 = now + N 分钟；自定义 = 输入框 valueAsNumber。
+    // 无效或已经过去的时间只提示，不发请求，也不清掉页面现有选择。
+    const startsAt = resolveStartsAtMs();
+    if (Number.isNaN(startsAt)) {
+        setHint('请选择一个有效的开始时间，或点「不定时」。');
+        showToast('请选择一个有效的开始时间；也可以点「不定时」', 'error');
+        return;
+    }
+    if (startsAt && startsAt < Date.now() - 30 * 1000) {
+        setHint('开始时间已经过去，请重新选择，或点「不定时」。');
+        showToast('开始时间已经过去，请重新选择，或点「不定时」', 'error');
+        return;
+    }
+    preparing = true;
+    if (btn) {
+        btn.disabled = true;
+        btn.dataset.state = 'pending';
+        btn.innerHTML = icon('i-activity') + '正在通知观众…';
+    }
+    try {
+        const hostName = meetingHostName();
+        // 不定时且无操作员名时保持最小 {}（旧契约）；有预约/名称才追加字段。
+        let bodyJson = JSON.stringify(hostName ? {host: hostName} : {});
+        if (startsAt) {
+            const payload = hostName ? {host: hostName} : {};
+            payload.starts_at = startsAt;
+            bodyJson = JSON.stringify(payload);
+        }
+        const resp = await fetch('/api/meeting/prepare', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: bodyJson,
+        });
+        const payload = await resp.json().catch(() => ({}));
+        if (resp.status === 409) {
+            // 已经 live：准备态无意义，但会议本身正常，提示直接开局。
+            prepareNotified = false;
+            prepareStartsAtMs = 0;
+            if (btn) {
+                btn.dataset.state = 'live';
+                btn.innerHTML = icon('i-check') + '会议已开始';
+            }
+            setHint('会议已经开始；直接点「开始听会」即可。');
+            prepareHint = '会议已经开始；直接点「开始听会」即可。';
+            prepareHintUntil = Date.now() + 12000;
+            return;
+        }
+        if (resp.status === 401 || resp.status === 403) throw new Error('没有操作权限，请刷新页面后重试。');
+        if (resp.status === 404 || resp.status === 503) {
+            throw new Error('当前服务未支持「准备开始」；可直接点「开始听会」进入会议。');
+        }
+        if (!resp.ok || payload.code) throw new Error(payload.message || ('准备开始失败：HTTP ' + resp.status));
+        const savedStartsAt = Number(payload.data && payload.data.starts_at) || startsAt || 0;
+        prepareStartsAtMs = savedStartsAt > 0 ? savedStartsAt : 0;
+        prepareNotified = true;
+        if (btn) {
+            btn.dataset.state = 'ready';
+            btn.innerHTML = icon('i-check') + '已准备（点击刷新）';
+        }
+        const preparedText = prepareStartsAtMs
+            ? '已准备 · 将于 ' + formatStartsAtClock(prepareStartsAtMs) + ' 开始（观众页显示倒计时）'
+            : '已准备 · 即将开始';
+        prepareHint = preparedText;
+        prepareHintUntil = Date.now() + 12000;
+        setHint(preparedText);
+        if (prepareStartsAtMs) {
+            showToast('观众端已看到「将于 ' + formatStartsAtClock(prepareStartsAtMs) + ' 开始」');
+        } else {
+            showToast('观众端已进入「即将开始」');
+        }
+    } catch (e) {
+        console.warn('[host] /api/meeting/prepare failed:', e);
+        if (btn) {
+            btn.dataset.state = 'error';
+            btn.innerHTML = icon('i-activity') + '准备开始（观众可见）';
+        }
+        // 失败只提示，不碰现有会议状态；服务端原文优先。
+        const msg = (e && e.message) ? e.message : '准备开始失败，请稍后再试。';
+        prepareHint = msg;
+        prepareHintUntil = Date.now() + 12000;
+        setHint(msg);
+        showToast('准备开始失败：' + msg, 'error');
+    } finally {
+        preparing = false;
+        if (btn) btn.disabled = false;
+        try { updateButtons(); } catch (e) {}
+    }
+}
+
 async function startLoopback(retried = false) {
-    if (!sessionid || starting) return !sessionid && showError('请先点「打开画面」');
+    if (starting) return;
+    if (!sessionid && baselineMode) return showError('请先点「打开画面」');
     const pack = liveMeeting ? null : eventPackCache;
     const agenda = liveMeeting ? [] : (eventPackAgenda() || collectAgenda());
     if (!liveMeeting && !agenda) return;
@@ -3334,7 +3702,10 @@ async function startLoopback(retried = false) {
     }
     const btn = document.getElementById('btnStart');
     const requestedSession = sessionid;
+    let hostSession = requestedSession;
     starting = true;
+    prepareNotified = false;   // 正式开局后，准备态提示不再占位
+    prepareHint = ''; prepareHintUntil = 0;
     btn.disabled = true;
     btn.innerHTML = icon('i-broadcast') + '正在连接收音…';
     let cap = null, startRequested = false, meetingStarted = false;
@@ -3348,30 +3719,106 @@ async function startLoopback(retried = false) {
             await captureRequest(cap, '/api/host/status', { cache: 'no-store' });
             if (browserCapture !== cap) throw new Error('浏览器收音已停止');
         }
-        const options = {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                sessionid: requestedSession, agenda, mode: inputMode, device: deviceId,
-                meeting_id: (pack && pack.meeting_id) || kbMeetingId(),
-                capture: APP_CAPTURE_MODE ? 'app' : (serverCapture ? 'server' : 'browser'),
-                event: pack || undefined,
-                start_at: (pack && pack.start_at_index) || 0,
-            })
-        };
-        startRequested = true;
-        let data;
-        if (cap) {
-            data = await captureRequest(cap, '/api/host/start', options, 20000);
-        } else {
-            const resp = await fetch('/api/host/start', options);
-            data = await resp.json().catch(() => ({}));
-            if (!resp.ok || data.code) throw new Error(data.message || 'start failed');
+        const captureMode = APP_CAPTURE_MODE ? 'app' : (serverCapture ? 'server' : 'browser');
+        let data = {};
+        if (!sessionid && !baselineMode && !liveMeeting && !meetingInstance) {
+            // 新路径：服务端生成会议实例（instance_id 即节目会话 id），
+            // 不再依赖「先 /offer 拿 sessionid 才能开会」。
+            let created = null;
+            let resp = null;
+            try {
+                resp = await fetch('/api/meeting/start', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        agenda, event: pack || undefined, mode: inputMode, device: deviceId,
+                        meeting_id: (pack && pack.meeting_id) || kbMeetingId(),
+                        capture: captureMode,
+                        start_at: (pack && pack.start_at_index) || 0,
+                        host: meetingHostName() || undefined,
+                    }),
+                });
+            } catch (e) {
+                console.warn('[host] /api/meeting/start unreachable:', e);
+                created = { unsupported: true };
+            }
+            if (!created) {
+                if ([401, 403, 404, 503].includes(resp.status)) {
+                    created = { unsupported: true };
+                } else {
+                    const payload = await resp.json().catch(() => ({}));
+                    if (!resp.ok || payload.code) throw new Error(payload.message || 'meeting start failed');
+                    created = { data: payload.data || {} };
+                }
+            }
+            if (created.unsupported) {
+                // 旧服务端没有 /api/meeting/*：回到「先打开画面再开始」的旧路径。
+                console.warn('[host] /api/meeting/start unavailable; falling back to legacy start');
+                await connect(false);
+                if (!sessionid) throw new Error('没能打开画面，请重试。');
+                hostSession = sessionid;
+            } else {
+                const id = String(created.data.instance_id || '');
+                const programSid = String(created.data.sessionid || id);
+                if (!id || !programSid) throw new Error('服务端没有返回会议实例');
+                meetingStarted = true;   // /api/meeting/start 已启动 brain，不再重复 /api/host/start
+                saveMeetingInstance(id);
+                // instance 是会议身份，sessionid 是节目媒体会话；录音/收音/纪要都用后者。
+                setSession(programSid);
+                hostSession = programSid;
+                try { sessionStorage.setItem(SS_ATTACHED, '1'); } catch (e) {}
+                await connect(false);
+                if (String(sessionid) !== programSid) {
+                    console.warn('[host] offer session differs from meeting programme:', sessionid, programSid);
+                }
+                if (cap) {
+                    const status = created.data.status || {};
+                    await connectBrowserCapture(cap, Number(status.source_frames || 0), programSid);
+                }
+                startPolling();
+                refreshStatus();
+                try {
+                    const audioBtn = document.getElementById('btnAudio');
+                    if (audioBtn && audioBtn.style.display !== 'none') enableAudio();
+                } catch (e) { /* 仍失败时保留「开启声音」按钮 */ }
+                return;
+            }
         }
-        meetingStarted = true;
+        if (meetingInstance) {
+            // 本页已绑定会议实例（实例已启动 brain 或刷新后恢复）：只接回画面/收音。
+            meetingStarted = true;
+            hostSession = meetingInstance;
+            if (!pc) {
+                await connect(false);
+                if (!sessionid) throw new Error('没能打开画面，请重试。');
+            }
+        } else {
+            const options = {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    sessionid: hostSession, agenda, mode: inputMode, device: deviceId,
+                    meeting_id: (pack && pack.meeting_id) || kbMeetingId(),
+                    capture: captureMode,
+                    meeting_instance: meetingInstance || undefined,
+                    event: pack || undefined,
+                    start_at: (pack && pack.start_at_index) || 0,
+                })
+            };
+            startRequested = true;
+            if (cap) {
+                data = await captureRequest(cap, '/api/host/start', options, 20000);
+            } else {
+                const resp = await fetch('/api/host/start', options);
+                data = await resp.json().catch(() => ({}));
+                if (!resp.ok || data.code) throw new Error(data.message || 'start failed');
+            }
+            meetingStarted = true;
+            // 服务端已把本次 sessionid 登记为会议实例；本页后续 KB/纪要按实例。
+            if (!meetingInstance && hostSession) saveMeetingInstance(hostSession);
+        }
         try { sessionStorage.setItem(SS_ATTACHED, '1'); } catch (e) {}
         if (cap) {
             const status = data.data || {};
-            await connectBrowserCapture(cap, Number(status.source_frames || 0), requestedSession);
+            await connectBrowserCapture(cap, Number(status.source_frames || 0), hostSession);
         }
         startPolling();
         refreshStatus();
@@ -3424,6 +3871,8 @@ async function startPlaybackOnly() {
             : '事件包还没加载好，请稍候再点「仅播放」。');
     }
     starting = true;
+    prepareNotified = false;   // 「仅播放」同样视为正式开局
+    prepareHint = ''; prepareHintUntil = 0;
     updateButtons();
     try {
         const resp = await fetch('/api/host/start', {
@@ -3435,14 +3884,17 @@ async function startPlaybackOnly() {
                 mode: 'loopback',
                 capture: 'none',
                 meeting_id: (pack && pack.meeting_id) || kbMeetingId(),
+                meeting_instance: meetingInstance || undefined,
                 event: pack || undefined,
                 start_at: (pack && pack.start_at_index) || 0,
+                host: meetingHostName() || undefined,
             }),
         });
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok || data.code) throw new Error(data.message || 'start failed');
         liveMeeting = true;
         inputRunning = false;
+        if (!meetingInstance && sessionid) saveMeetingInstance(sessionid);
         startPolling();
         refreshStatus();
         showError('已以「仅播放」模式开始：主持人正常播报，本次不听会。接好音频设备后可点「恢复听会」。');
@@ -3497,6 +3949,22 @@ async function stopHost() {
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) throw new Error(data.message || 'stop failed');
         stopped = true;
+        // 收尾会议实例（幂等）：服务端把 registry 记录置 closed 并断开节目会话。
+        if (meetingInstance) {
+            try {
+                const closeResp = await fetch('/api/meeting/close', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ instance_id: meetingInstance }),
+                });
+                if (closeResp.ok || closeResp.status === 409) {
+                    saveMeetingInstance('');
+                } else {
+                    console.warn('[host] meeting close failed:', closeResp.status);
+                }
+            } catch (e) {
+                console.warn('[host] meeting close failed:', e);
+            }
+        }
     } catch (e) {
         console.error(e);
         if (e && e.name === 'AbortError') {
@@ -3580,7 +4048,7 @@ async function loadDevices() {
             const sel = document.getElementById('device');
             if (sel) sel.innerHTML = '<option value="">由外挂采集器选择设备</option>';
             const hint = document.getElementById('startHint');
-            if (hint && !liveMeeting) {
+            if (hint && !liveMeeting && !prepareHintActive()) {
                 hint.textContent = '外挂采集模式：点「开始听会」后，在外挂采集器中点「开始采集」；本页只负责画面与控制。';
             }
             return;
@@ -3594,7 +4062,7 @@ async function loadDevices() {
             // 服务端无声卡（150）：设备列表来自浏览器；电脑声音靠共享音频
             await loadBrowserDevices(mode, sel);
             const hint = document.getElementById('startHint');
-            if (hint && !liveMeeting) {
+            if (hint && !liveMeeting && !prepareHintActive()) {
                 hint.textContent = mode === 'loopback'
                     ? '点「开始听会」后，在共享弹窗里勾选「分享系统音频/共享音频」；请用 https 或 127.0.0.1 访问本页。'
                     : '点「开始听会」会请求浏览器麦克风权限；请用 https 或 127.0.0.1 访问本页。';
@@ -5009,6 +5477,8 @@ async function loadMinutesList() {
             b.type = 'button';
             b.className = 'kt-minutes-item' + (item.file === minutesCurrentFile ? ' is-active' : '');
             b.dataset.file = item.file;
+            // 客户链接按「当前选中纪要」所属会议生成，不能借用最新一场的 id。
+            minutesMeetingIds[item.file] = String(item.meeting_id || '');
             b.title = stamp;
             const dot = document.createElement('span');
             dot.className = 'kt-minutes-item-dot' + (item.latest ? ' is-latest' : '');
@@ -5065,7 +5535,9 @@ async function showMinutes(file) {
     if (!file) return;
     if (file !== minutesCurrentFile) minutesView = 'summary';
     minutesCurrentFile = file;
+    minutesCurrentMeetingId = minutesMeetingIds[file] || '';
     minutesLastText = '';
+    clearMinutesShareHint();
     const body = document.getElementById('minutesBody');
     const open = document.getElementById('minutesOpen');
     const hint = document.getElementById('minutesHint');
@@ -5150,6 +5622,85 @@ async function copyMinutesPath() {
         if (hint) hint.textContent = '已复制：' + path;
     } catch (e) {
         if (hint) hint.textContent = '复制失败，请手动复制：' + path;
+    }
+}
+
+function minutesShareMeetingId() {
+    // 优先当前选中的纪要所属会议；退回本页正在主持的会议实例。
+    if (minutesCurrentMeetingId) return minutesCurrentMeetingId;
+    if (lastBrain && lastBrain.meeting_id) return String(lastBrain.meeting_id);
+    if (meetingInstance) return String(meetingInstance);
+    return '';
+}
+
+function clearMinutesShareHint() {
+    const hint = document.getElementById('minutesShareHint');
+    if (!hint) return;
+    hint.textContent = '';
+    hint.style.display = 'none';
+}
+
+function revealMinutesShareUrl(url) {
+    // 剪贴板不可用（非安全上下文/无权限）时给可手动复制的输入框，不丢链接。
+    const hint = document.getElementById('minutesShareHint');
+    if (!hint) return;
+    hint.textContent = '剪贴板不可用，请手动复制：';
+    const input = document.createElement('input');
+    input.className = 'kt-input';
+    input.readOnly = true;
+    input.value = url;
+    input.setAttribute('aria-label', '客户纪要链接');
+    hint.appendChild(input);
+    hint.style.display = '';
+    try { input.focus(); input.select(); } catch (e) {}
+}
+
+async function copyMinutesShareLink() {
+    if (minutesShareBusy) return;
+    const btn = document.getElementById('minutesShareBtn');
+    const hint = document.getElementById('minutesShareHint');
+    const setHint = text => {
+        if (!hint) return;
+        hint.textContent = text || '';
+        hint.style.display = text ? '' : 'none';
+    };
+    const meetingId = minutesShareMeetingId();
+    if (!meetingId) {
+        const msg = '还没有可分享的会议纪要；结束会议后再试。';
+        setHint(msg);
+        showToast(msg, 'error');
+        return;
+    }
+    minutesShareBusy = true;
+    if (btn) btn.disabled = true;
+    try {
+        const resp = await fetch('/api/host/minutes/share?meeting_id=' + encodeURIComponent(meetingId),
+            { cache: 'no-store' });
+        const payload = await resp.json().catch(() => ({}));
+        const serverMsg = payload && payload.message ? String(payload.message) : '';
+        if (resp.status === 404) {
+            throw new Error(serverMsg || '未配置客户分享密钥，暂时无法生成客户链接。');
+        }
+        if (!resp.ok || (payload && payload.ok === false && !serverMsg)) {
+            throw new Error(serverMsg || ('客户链接生成失败：HTTP ' + resp.status));
+        }
+        const share = payload && payload.data ? String(payload.data.share_url || '') : '';
+        if (!share) throw new Error(serverMsg || '未配置客户分享密钥，暂时无法生成客户链接。');
+        try {
+            await navigator.clipboard.writeText(share);
+            setHint('已复制客户链接，可直接发给客户。');
+            showToast('客户链接已复制');
+        } catch (e) {
+            revealMinutesShareUrl(share);
+            showToast('剪贴板不可用，请手动复制客户链接', 'error');
+        }
+    } catch (e) {
+        const msg = (e && e.message) ? e.message : '未配置客户分享密钥，暂时无法生成客户链接。';
+        setHint(msg);
+        showToast('客户链接复制失败：' + msg, 'error');
+    } finally {
+        minutesShareBusy = false;
+        if (btn) btn.disabled = false;
     }
 }
 
@@ -5411,10 +5962,34 @@ function updateButtons() {
         btnPlaybackOnly.style.display = (!liveMeeting && !starting) ? '' : 'none';
         btnPlaybackOnly.disabled = !canStartMeeting || starting;
     }
+    // 「准备开始」是观众可见态，不依赖画面首帧；会中/开局中不占位，状态未知时禁用。
+    const btnPrepareStart = document.getElementById('btnPrepareStart');
+    if (btnPrepareStart) {
+        const showPrepare = !showLiveActions && !starting;
+        btnPrepareStart.style.display = showPrepare ? '' : 'none';
+        btnPrepareStart.disabled = !showPrepare || preparing || statusUnavailable;
+        btnPrepareStart.dataset.state = preparing ? 'pending'
+            : prepareNotified ? 'ready' : 'idle';
+        if (!preparing) {
+            btnPrepareStart.innerHTML = icon(prepareNotified ? 'i-check' : 'i-activity')
+                + (prepareNotified ? '已准备（点击刷新）' : '准备开始（观众可见）');
+        }
+    }
+    // 开始时间控件跟随「准备开始」出现，不参与媒体门槛；提交中/状态未知时禁用。
+    const prepareSchedule = document.getElementById('prepareSchedule');
+    if (prepareSchedule) {
+        const showSchedule = !showLiveActions && !starting;
+        prepareSchedule.style.display = showSchedule ? '' : 'none';
+        prepareSchedule.classList.toggle('is-off', statusUnavailable);
+        const scheduleLocked = preparing || statusUnavailable;
+        prepareSchedule.querySelectorAll('button, input').forEach(el => {
+            el.disabled = scheduleLocked;
+        });
+    }
     if (!liveMeeting) spectatorTab = false;
     const startHint = document.getElementById('startHint');
     if (statusUnavailable) {
-        [btnStart, btnStartTop, btnPlaybackOnly, btnInterrupt, btnStop].forEach(btn => {
+        [btnStart, btnStartTop, btnPlaybackOnly, btnPrepareStart, btnInterrupt, btnStop].forEach(btn => {
             if (btn) btn.disabled = true;
         });
     }
@@ -5445,6 +6020,15 @@ function updateButtons() {
         const appFrames = Number((lastStatusData || {}).source_frames || 0);
         if (statusUnavailable) {
             startHint.textContent = '会议状态暂时无法确认。';
+        } else if (!liveMeeting && prepareHint && Date.now() < prepareHintUntil) {
+            // 准备开始/失败的原文优先于 1s 状态轮询，避免提示被冲掉。
+            startHint.textContent = prepareHint;
+        } else if (!liveMeeting && prepareNotified && prepareStartsAtMs) {
+            // 12 秒提示过期后仍保留开始时间：观众端在倒计时，到点服务端自动开局。
+            const clock = formatStartsAtClock(prepareStartsAtMs);
+            startHint.textContent = prepareStartsAtMs <= Date.now()
+                ? '已准备 · ' + clock + ' 开始时间已到，观众端会自动开局；也可以点「开始听会」。'
+                : '已准备 · 将于 ' + clock + ' 开始（观众页显示倒计时）；打开画面后点「开始听会」可提前开局。';
         } else if (!liveMeeting && awaitingPicture()) {
             startHint.textContent = stagePhase === 'delayed' ? '尚未收到画面，可继续等待或点「重新打开」。' : '正在打开画面，首帧出现后可开始听会。';
         } else if (!sessionid && !liveMeeting) {
@@ -5492,6 +6076,11 @@ function trackLive(data) {
     const firstPoll = !booted;   // 只在本页刚加载（即刷新/重开页）时自动接回会议
     booted = true;
     liveMeeting = !!brain && (brain.state === 'discussing' || brain.state === 'closing');
+    if (liveMeeting && (prepareNotified || prepareStartsAtMs || startsAtMode !== 'none')) {
+        // 开局（含到点自动开局）后预约已完成使命：清掉选择，避免下一场显示过期时间。
+        prepareNotified = false;
+        resetPreparedSchedule();
+    }
     inputRunning = !!data.running;
     if (liveMeeting && !baselineMode && (firstPoll || (sessionid && data.sessionid
             && String(sessionid) !== String(data.sessionid)))) spectatorTab = true;
@@ -5593,6 +6182,7 @@ if (ONE_CLICK_MODE && APP_CAPTURE_MODE && !referenceMode) {
         if (!statusUnavailable) { clearTimeout(fallback); openOneClick(); }
     });
 }
+if (typeof restoreMeetingInstance === 'function') restoreMeetingInstance();
 if (EVENT_PACK_ID) {
     loadEventPack().catch(e => {
         console.warn('[host] event pack preload failed:', e);

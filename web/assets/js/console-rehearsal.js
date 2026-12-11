@@ -55,6 +55,83 @@
     let renewTimer = null;
     let stateRequest = null;
 
+    // 编导令牌未配置时，服务端对 /api/show/meeting-session 回 403 director_auth_required。
+    // 这是配置状态、不是故障：暂停该接口的轮询（60s 探一次），并在页面给一次可关闭的提示。
+    const AUTH_RETRY_MS = 60000;
+    let authRequired = false, authProbeAt = 0, authNotice = '';
+    let authNoticeEl = null, authNoticeDismissed = false;
+
+    function isDirectorAuthDenied(status, payload) {
+        return status === 403 && payload?.code === 'director_auth_required';
+    }
+
+    // 浮层只在本页注入，无需改 console-next.html；样式沿用「极简磨砂」：
+    // 深色玻璃 + 16px 模糊 + 发丝边 + 大软投影，红色只做一个 5px 状态点。
+    function authNoticeElement() {
+        if (authNoticeEl && authNoticeEl.isConnected) return authNoticeEl;
+        const box = document.createElement('div');
+        box.id = 'rehearsalAuthNotice';
+        box.dataset.authNotice = 'director_auth_required';
+        box.setAttribute('role', 'status');
+        box.setAttribute('aria-live', 'polite');
+        box.style.cssText = 'position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:2147482000;'
+            + 'display:flex;align-items:center;gap:10px;max-width:min(560px,calc(100vw - 28px));'
+            + 'padding:10px 10px 10px 14px;border-radius:16px;color:#f4f5f7;'
+            + 'background:rgba(18,20,24,.72);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);'
+            + 'border:1px solid rgba(255,255,255,.14);box-shadow:0 18px 48px rgba(0,0,0,.42);'
+            + 'font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif';
+        const dot = document.createElement('span');
+        dot.style.cssText = 'flex:none;width:5px;height:5px;border-radius:50%;background:#d92d20';
+        const text = document.createElement('span');
+        text.style.cssText = 'flex:1;min-width:0';
+        const title = document.createElement('span');
+        title.style.cssText = 'display:block;font-weight:600';
+        title.textContent = '需配置编导令牌';
+        const detail = document.createElement('span');
+        detail.style.cssText = 'display:block;color:#b9bdc6';
+        detail.textContent = '本场会议节目单读取已暂停，补齐令牌后自动恢复';
+        text.append(title, detail);
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.setAttribute('aria-label', '关闭编导令牌提示');
+        close.textContent = '×';
+        close.style.cssText = 'flex:none;width:24px;height:24px;border:0;border-radius:8px;'
+            + 'background:transparent;color:#cfd3da;font:16px/1 sans-serif;cursor:pointer';
+        close.onclick = () => { authNoticeDismissed = true; box.hidden = true; };
+        box.append(dot, text, close);
+        (document.body || document.documentElement).appendChild(box);
+        authNoticeEl = box;
+        return box;
+    }
+
+    function showAuthNotice() {
+        authNoticeElement().hidden = authNoticeDismissed;
+    }
+
+    function hideAuthNotice() {
+        if (authNoticeEl) authNoticeEl.hidden = true;
+    }
+
+    function noteAuthRequired(message) {
+        authProbeAt = Date.now();
+        if (authRequired) return;
+        authRequired = true;
+        authNotice = message || '服务端未配置编导控制令牌';
+        console.info('[rehearsal] 本场节目单读取已暂停：' + authNotice +
+            '（补齐令牌后自动恢复；KunyuRehearsal.authRequired === true）');
+        showAuthNotice();
+        publish();
+    }
+
+    function noteAuthGranted() {
+        if (!authRequired) return;
+        authRequired = false; authProbeAt = 0; authNotice = '';
+        authNoticeDismissed = false;
+        hideAuthNotice();
+        console.info('[rehearsal] 已恢复本场节目单读取');
+        publish();
+    }
+
     function readStore(get, key) {
         try {
             return get(key) || '';
@@ -103,6 +180,10 @@
                     '请求失败（HTTP ' + response.status + '）');
                 err.status = response.status;
                 err.code = payload?.code;
+                if (isDirectorAuthDenied(response.status, payload)) {
+                    noteAuthRequired(payload?.message);
+                    err.authRequired = true;
+                }
                 throw err;
             }
             const snap = payload.data?.state || payload.data;
@@ -391,7 +472,17 @@
     }
 
     async function getMeetingSession() {
-        return (await api('./api/show/meeting-session')).data;
+        // 无令牌时不再每轮打 403：首次 403 后静默，60s 探一次，令牌补齐即恢复。
+        if (authRequired && Date.now() - authProbeAt < AUTH_RETRY_MS) {
+            const err = new Error('编导令牌未配置，已暂停读取本场节目单');
+            err.status = 403;
+            err.code = 'director_auth_required';
+            err.authRequired = true;
+            throw err;
+        }
+        const data = (await api('./api/show/meeting-session')).data;
+        noteAuthGranted();
+        return data;
     }
     async function saveMeetingPlan(meeting_key,expected_version,rundown_id,plan) {
         if (!status().writable) throw new Error('请先接管播控');
@@ -462,6 +553,7 @@
         listeners.status = handlers.onStatus || null;
         token = new URLSearchParams(location.search).get('token') ||
             readStore((k) => localStorage.getItem(k), TOKEN_KEY);
+        if (token) noteAuthGranted();
         actor = readStore((k) => sessionStorage.getItem(k), ACTOR_KEY) || newActor();
         writeStore((k, v) => sessionStorage.setItem(k, v), ACTOR_KEY, actor);
         leaseFrom(readStore((k) => sessionStorage.getItem(k), LEASE_KEY));
@@ -496,6 +588,17 @@
     const requested = query.get('rehearsal') === '1';
     const allowed = localHost || query.get('remote') === '1';
 
+    // 令牌后补（另一标签页写入 localStorage）立即生效并恢复读取；同页写入后刷新即可。
+    window.addEventListener('storage', (event) => {
+        if (event.key !== TOKEN_KEY && event.key !== null) return;
+        const fresh = readStore((k) => localStorage.getItem(k), TOKEN_KEY);
+        if (!fresh || fresh === token) return;
+        token = fresh;
+        noteAuthGranted();
+        try { document.dispatchEvent(new Event('kunyu:control-token-changed')); } catch (e) { /* ignore */ }
+        if (state) refresh().catch(() => {});
+    });
+
     window.KunyuRehearsal = {
         // requested 用来区分「没带参数」和「带了但被主机策略拦下」，页面据此提示。
         requested,
@@ -505,6 +608,16 @@
         start, stop, refresh, acquire, takeover, release, forgetControl, command, turnProgramPage, plannedProgramPage, post, materials, uploadAudio, stageAudio, status,
         get state() {
             return state;
+        },
+        // 只读：编导令牌缺失（服务端 403 director_auth_required）时页面可据此提示。
+        get authRequired() {
+            return authRequired;
+        },
+        get sessionAuthRequired() {
+            return authRequired;
+        },
+        get authRequiredNotice() {
+            return authNotice;
         },
     };
 })();

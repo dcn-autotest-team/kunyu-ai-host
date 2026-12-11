@@ -14,6 +14,59 @@
     <link rel="stylesheet" href="/assets/theme.css">
     <link rel="stylesheet" href="/assets/console.css?v=20261207-ui2">
     <link rel="stylesheet" href="/assets/motion-demo.css?v=20261208-responsive">
+    <style>
+    /* 演示页顶部横幅 + 缩略图 hover（仅本页，视觉层） */
+    .demo-hero { margin: 0; padding: 12px clamp(14px, 2vw, 30px) 0; }
+    .demo-hero-frame {
+        position: relative;
+        display: block;
+        max-width: var(--c-max, 1320px);
+        margin-inline: auto;
+        border-radius: 16px;
+        overflow: clip;
+        background: #0B0C10;
+        isolation: isolate;
+        box-shadow: 0 22px 46px -32px rgba(0, 0, 0, .85), inset 0 0 0 1px rgba(255, 255, 255, .06);
+    }
+    .demo-hero-frame img {
+        display: block;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 1800 / 520;
+        object-fit: cover;
+        animation: demo-hero-drift 28s ease-in-out infinite alternate;
+    }
+    @keyframes demo-hero-drift {
+        from { transform: translate3d(-1.4%, 0, 0) scale(1.05); }
+        to { transform: translate3d(1.4%, 0, 0) scale(1.05); }
+    }
+    .demo-hero-frame::after {
+        content: "";
+        position: absolute;
+        inset: auto 0 0 0;
+        height: 44%;
+        z-index: 2;
+        pointer-events: none;
+        background: linear-gradient(180deg, rgba(8, 9, 12, 0) 0%, rgba(8, 9, 12, .52) 58%, var(--kt-page-bg, #08090C) 100%);
+    }
+    html[data-theme="light"] .demo-hero-frame::after {
+        height: 32%;
+        background: linear-gradient(180deg, rgba(250, 250, 250, 0) 0%, rgba(250, 250, 250, .34) 62%, var(--kt-page-bg, #FAFAFA) 100%);
+    }
+    body.motion-demo .viewport { overflow: clip; }
+    body.motion-demo .viewport .signal-frame {
+        transition: transform .4s ease, opacity var(--demo-media, 160ms) var(--c-ease, ease);
+    }
+    body.motion-demo .viewport:hover .signal-frame { transform: scale(1.03); }
+    @media (max-width: 640px) {
+        .demo-hero-frame { border-radius: 12px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .demo-hero-frame img { animation: none; transform: none; }
+        body.motion-demo .viewport .signal-frame { transition: opacity var(--demo-media, 160ms) var(--c-ease, ease); }
+        body.motion-demo .viewport:hover .signal-frame { transform: none; }
+    }
+    </style>
 </head>
 <body class="console motion-demo" data-motion="A" data-stage="online" data-on-air="true" data-recording="false" data-control="own" data-transition="armed" data-meeting="idle">
 <svg class="icon-sprite" aria-hidden="true" focusable="false" width="0" height="0">
@@ -78,6 +131,12 @@
     <p class="demo-caption" id="demoCaption">A · 播出克制：180–220ms，快出慢收；只在 opacity/transform 上动，适合长时间盯屏。</p>
     <p class="demo-hint">操作：点场景 tile 选择 PVW → 点 TAKE；点标签看指示条；点右侧通道/录制看状态反馈。A/B/C 可随时切换。</p>
 </header>
+
+<figure class="demo-hero">
+    <span class="demo-hero-frame">
+        <img src="/assets/motion-demo/hero.webp" alt="" width="1800" height="520" decoding="async">
+    </span>
+</figure>
 
 <main class="shell demo-shell">
     <section class="control-bar" aria-label="播控状态">

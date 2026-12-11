@@ -9,11 +9,12 @@
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090C">
     <script src="assets/js/stage-cover-url.js?v=20261210-standby"></script>
     <script src="/assets/theme.js?v=20261210-t1"></script>
-    <script defer src="/assets/js/meeting-flow.js?v=20261210-flow3"></script>
+    <script src="/assets/js/control-token.js"></script>
+    <script defer src="/assets/js/meeting-flow.js?v=20261211-compact"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>鲲语 · AI 会议主持 | 神州鲲泰 FDE</title>
     <link rel="stylesheet" href="/assets/theme.css?v=20261210-t1">
-    <link rel="stylesheet" href="/assets/meeting-flow.css?v=20261210-flow2">
+    <link rel="stylesheet" href="/assets/meeting-flow.css?v=20261211-compact">
     <link rel="stylesheet" href="/assets/stage-sidebar.css?v=20261210t14">
     <style>
         /* ════════════════════════════════════════════════════════
@@ -346,6 +347,7 @@
         .head-note { font-size: 12px; white-space: nowrap; }
 
         .monitor-notice { font-size: 12px; color: var(--kt-success); }
+        .monitor-notice.is-warn { color: var(--kt-warning); }
         .monitor-notice:not(.show) { display: none; }
         .monitor-clock { font-size: 12px; color: var(--kt-text-3); font-variant-numeric: tabular-nums; }
 
@@ -1000,6 +1002,24 @@
             padding: 34px 30px 60px; text-align: center; pointer-events: none;
         }
         .caption-empty[hidden] { display: none; }
+        /* 空态插画：撑住抽屉的空白；搜索无结果时收起，避免和“没有匹配”混淆。 */
+        .caption-empty::before {
+            content: ""; width: min(172px, 58%); aspect-ratio: 680 / 580;
+            margin-bottom: 2px;
+            background: url("/assets/index/empty-captions-light.webp") center / contain no-repeat;
+        }
+        html[data-theme="dark"] .caption-empty::before {
+            background-image: url("/assets/index/empty-captions-dark.webp");
+        }
+        .caption-empty:not(.is-no-match) .cd-empty-icon { display: none; }
+        .caption-empty.is-no-match::before { display: none; }
+        @keyframes caption-art-float {
+            from { transform: translateY(0); }
+            to { transform: translateY(-5px); }
+        }
+        @media (prefers-reduced-motion: no-preference) {
+            .caption-empty::before { animation: caption-art-float 8s ease-in-out infinite alternate; }
+        }
         .cd-empty-icon {
             width: 46px; height: 46px; margin-bottom: 5px; border-radius: 13px;
             display: grid; place-items: center;
@@ -1273,6 +1293,82 @@
         .guest-standby-brand { position: absolute; bottom: clamp(18px, 3vh, 42px); left: 0; right: 0; font-size: clamp(11px, .9vw, 14px); color: #71717A; }
         body.guest-standby-on { overflow: hidden; }
 
+        /* ── 会议阶段覆盖层：观众可见的开始态 / 结束态（安全画面优先） ── */
+        .meeting-phase-overlay {
+            position: fixed; inset: 0; z-index: 1980;
+            display: flex; align-items: center; justify-content: center;
+            padding: clamp(20px, 4vw, 56px); text-align: center;
+            background: radial-gradient(circle at 50% 28%, rgba(24,24,27,.78), rgba(5,5,6,.92));
+            -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+            color: #FAFAFA;
+        }
+        .meeting-phase-overlay[hidden] { display: none !important; }
+        .meeting-phase-card {
+            width: min(880px, 92vw); padding: clamp(28px, 4vw, 56px);
+            border-radius: 26px; border: 1px solid rgba(255,255,255,.12);
+            background: linear-gradient(180deg, rgba(255,255,255,.075), rgba(255,255,255,.028));
+            box-shadow: 0 44px 120px -42px rgba(0,0,0,.92), inset 0 1px 0 rgba(255,255,255,.14);
+        }
+        .meeting-phase-eyebrow {
+            display: flex; align-items: center; justify-content: center; gap: 9px;
+            font-size: 12px; letter-spacing: .16em; color: #A1A1AA;
+        }
+        .meeting-phase-dot {
+            width: 7px; height: 7px; border-radius: 50%; background: #E11D2E; flex: none;
+            box-shadow: 0 0 0 4px rgba(225,29,46,.16);
+        }
+        .meeting-phase-title {
+            margin: 18px 0 10px; font-size: clamp(30px, 5vw, 64px); line-height: 1.12;
+            font-weight: 700; letter-spacing: -.02em;
+        }
+        .meeting-phase-text { font-size: clamp(14px, 1.7vw, 20px); line-height: 1.6; color: #D4D4D8; }
+        .meeting-phase-starts {
+            margin-top: 12px; font-size: clamp(15px, 2vw, 24px); color: #E4E4E7;
+            font-variant-numeric: tabular-nums; letter-spacing: .02em;
+        }
+        .meeting-phase-count {
+            margin-top: 22px; font-size: clamp(26px, 4vw, 52px); font-weight: 650;
+            font-variant-numeric: tabular-nums; letter-spacing: .04em;
+        }
+        .meeting-phase-bgm {
+            margin-top: 18px; display: flex; flex-wrap: wrap; gap: 10px;
+            align-items: center; justify-content: center;
+            font-size: 12px; color: #A1A1AA; min-height: 8px;
+        }
+        .meeting-phase-bgm button {
+            appearance: none; border: 1px solid rgba(255,255,255,.18);
+            background: rgba(255,255,255,.06); color: #FAFAFA; border-radius: 999px;
+            padding: 9px 16px; font-size: 13px; cursor: pointer;
+        }
+        .meeting-phase-bgm button:hover { background: rgba(255,255,255,.12); }
+        .meeting-phase-bgm button:focus-visible { outline: 2px solid #E11D2E; outline-offset: 2px; }
+        .meeting-phase-bgm-note { font-size: 12px; letter-spacing: .02em; color: #A1A1AA; }
+        .meeting-phase-starts[hidden], .meeting-phase-bgm[hidden],
+        .meeting-phase-bgm button[hidden], .meeting-phase-bgm-note[hidden],
+        .meeting-phase-count[hidden], .meeting-phase-share[hidden], .meeting-phase-hint[hidden] {
+            display: none !important;
+        }
+        .meeting-phase-share {
+            margin-top: 26px; display: flex; flex-wrap: wrap; gap: 12px;
+            align-items: center; justify-content: center;
+        }
+        .meeting-phase-share a {
+            color: #FAFAFA; text-decoration: none; font-size: 14px;
+            border-bottom: 1px solid rgba(225,29,46,.55); padding-bottom: 2px;
+        }
+        .meeting-phase-share button {
+            appearance: none; border: 1px solid rgba(255,255,255,.18);
+            background: rgba(255,255,255,.06); color: #FAFAFA; border-radius: 999px;
+            padding: 9px 16px; font-size: 13px; cursor: pointer;
+        }
+        .meeting-phase-share button:hover { background: rgba(255,255,255,.12); }
+        .meeting-phase-share button:focus-visible { outline: 2px solid #E11D2E; outline-offset: 2px; }
+        .meeting-phase-hint { margin-top: 12px; font-size: 12px; line-height: 1.5; color: #A1A1AA; }
+        body.meeting-phase-starting #videoEmptyText,
+        body.meeting-phase-closed #videoEmptyText,
+        body.meeting-phase-starting [data-cover-host] .be-label,
+        body.meeting-phase-closed [data-cover-host] .be-label { visibility: hidden; }
+
         .show-overlay {
             position: fixed; inset: 0; z-index: 1900;
             display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -1519,6 +1615,29 @@
     <div class="guest-standby-brand">神州鲲泰 · 智算神州 鲲泰领航</div>
 </div>
 
+<div id="meetingPhaseOverlay" class="meeting-phase-overlay" hidden aria-live="polite">
+    <div class="meeting-phase-card">
+        <div class="meeting-phase-eyebrow">
+            <span class="meeting-phase-dot" aria-hidden="true"></span>
+            <span id="meetingPhaseKicker">会议即将开始</span>
+        </div>
+        <h1 class="meeting-phase-title" id="meetingPhaseTitle">会议即将开始</h1>
+        <div class="meeting-phase-text" id="meetingPhaseText">即将开始</div>
+        <div class="meeting-phase-starts" id="meetingPhaseStarts" hidden>即将开始</div>
+        <div class="meeting-phase-count" id="meetingPhaseCount" hidden></div>
+        <div class="meeting-phase-bgm" id="meetingPhaseBgm" hidden>
+            <button id="meetingPhaseBgmPlay" type="button">点击开启声音</button>
+            <span class="meeting-phase-bgm-note" id="meetingPhaseBgmNote" hidden>背景音乐 · 可由管理员替换</span>
+        </div>
+        <div class="meeting-phase-share" id="meetingPhaseShare" hidden>
+            <a id="meetingPhaseLink" href="#" target="_blank" rel="noopener noreferrer">查看会议纪要</a>
+            <button id="meetingPhaseCopy" type="button">复制链接</button>
+        </div>
+        <div class="meeting-phase-hint" id="meetingPhaseHint" hidden></div>
+    </div>
+</div>
+<audio id="meetingPhaseBgmAudio" loop preload="auto" playsinline aria-hidden="true"></audio>
+
 <img id="stageDeckPage" hidden alt="正在播出的演示文稿" style="position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#08090c;z-index:1899;pointer-events:none">
 <div id="programOverlayCaption" class="bigscreen-caption" aria-hidden="true"></div>
 <div id="stageOutputRecovery">
@@ -1759,6 +1878,13 @@ function beginOpening() {
 
 function markStageLive() {
     if ((drivingState !== 'opening' && drivingState !== 'delayed') || !_sawRemoteFrame || _answerAppliedAt === null) return;
+    // 真正出画才算恢复成功：清掉首连重试预算，下一次断线重新从最短退避开始。
+    coldReconnectTries = 0;
+    clearTimeout(coldReconnectTimer);
+    coldReconnectTimer = null;
+    freshStageTries = 0;
+    clearTimeout(freshStageTimer);
+    freshStageTimer = null;
     clearFirstFrameWatch();
     clearFirstFrameTicket();
     drivingState = 'live';
@@ -1883,7 +2009,8 @@ function applyViewerAudio(legacyMuted) {
         localMuted: pageAudioMuted,
     };
     const serverMuted = programAudioMuted();
-    const silent = pageAudioMuted || serverMuted || (!viewerAudioOwner && !viewerAudioOverride);
+    // display 大屏只做画面订阅，永不制造第二路声音。
+    const silent = displayMode || pageAudioMuted || serverMuted || (!viewerAudioOwner && !viewerAudioOverride);
     audio.muted = silent;
     syncVideoMuteIndicator(silent);
     renderAudioPrompt(serverMuted);
@@ -2328,6 +2455,17 @@ let connectSeq = 0;
 // 直播中掉线（服务重启/被其他页面抢占/网络抖动）自动重连；仅对“曾经连上”的会话生效
 let autoReconnectTries = 0;
 let autoReconnectTimer = null;
+// 首连（从未连上）失败后的自动重试：旧逻辑只对“曾经连上”的会话重连，
+// 首次 /offer 一旦遇到网络抖动就停在错误层，必须人工点「重新连接」。
+// 现场大屏不允许这样，所以冷启动的瞬态失败也按退避重试，终端拒绝才停。
+let coldReconnectTries = 0;
+let coldReconnectTimer = null;
+const COLD_RECONNECT_MAX = 8;       // 1/2/4/8/15/30/30/30s，约 2 分钟
+// 续接被 409 拒绝（节目已结束/已切换，旧 sessionid 已不存在）后的重建：
+// 扔掉死会话，用一次新的 /offer 把画面接回来；只在页面仍持舞台权时重建。
+let freshStageTries = 0;
+let freshStageTimer = null;
+const FRESH_STAGE_MAX = 5;          // 1/2/4/8s，约 15 秒内重建 5 次
 let everConnected = false;
 let manualDisconnect = false;
 let stallReconnectPending = false;   // 假在线（连接在但画面不再出帧）
@@ -2514,7 +2652,11 @@ async function negotiate(myPc, mySeq, myAbort, resumeOnlySid = '') {
         const offer = myPc.localDescription;
         if (!offer) throw new Error('浏览器没有生成可用的媒体协商信息');
         const body = {sdp: offer.sdp, type: offer.type, refaudio: programmeVoice || undefined, role: 'stage'};
-        const applyVoice = !resumeOnlySid && !!resumeSid && programmeVoice !== (appliedVoice || '');
+        // 节目音色设置为空表示“用服务端默认/当前音色”，不是一次变更。
+        // 旧逻辑把空串与会话实际音色的差异当成换声，每次重连都 new_session；
+        // 服务端据此关闭旧节目、重建渲染会话（生产上就是 15s 一换 / 画面断）。
+        const applyVoice = !resumeOnlySid && !!resumeSid && !!programmeVoice
+            && programmeVoice !== (appliedVoice || '');
         if (applyVoice) {
             body.new_session = true;
             console.info('[index] programme voice changed: rebuilding session %s -> %s',
@@ -2542,10 +2684,16 @@ async function negotiate(myPc, mySeq, myAbort, resumeOnlySid = '') {
         }
         // 检查服务端返回的错误码
         if (answer && answer.code && answer.code !== 0) {
-            throw new Error(answer.msg || 'Unknown server error');
+            // 保留 HTTP 状态：续接被 409 拒绝（节目已结束/已切换）要能和 400
+            // 之类的永久错误区分开，前者可以重新建会话恢复画面。
+            const err = new Error(answer.msg || 'Unknown server error');
+            err.status = res.status;
+            throw err;
         }
         if (!res.ok) {
-            throw new Error(`服务端返回异常（HTTP ${res.status}），请查看 8010 日志后重试`);
+            const err = new Error(`服务端返回异常（HTTP ${res.status}），请查看 8010 日志后重试`);
+            err.status = res.status;
+            throw err;
         }
         if (!answer || !answer.sdp) {
             throw new Error('服务端没有返回可用的 SDP');
@@ -2585,9 +2733,32 @@ async function negotiate(myPc, mySeq, myAbort, resumeOnlySid = '') {
         // 旧连接失败不要影响当前连接
         if (stale()) return;
         const errMsg = netErrText(e);
-        if (errMsg.indexOf('同一时间只允许一个页面') >= 0 || errMsg.indexOf('已有会议') >= 0) {
-            manualDisconnect = true;  // 会议占用时不和后台会议抢会话
+        // 续接被 409 拒绝：节目会话已经不在（8010 重启、换形象/音色重建、
+        // 会议收尾关媒体）。旧 sessionid 永远续不回来，但“链路掉一次”不等于
+        // “这块大屏不该有画面”：以前这里把它当终态 manualDisconnect，现场
+        // 静置/网络抖动/后台同步部署之后就永久停在「画面没有打开」，只能
+        // 人工点重新连接。现在扔掉死会话并重建一次；重建只在页面仍持舞台权
+        // 时发生（让位成观众屏/待命页不抢会话），显式「断开/结束会议」走的是
+        // stop()（manualDisconnect 已为真），也不会进入这里。
+        if (resumeOnlySid && !manualDisconnect && Number(e.status) === 409) {
+            forgetStageSession();
+            if (pc === myPc) { try { myPc.close(); } catch (_) {} pc = null; }
+            updateStatus(false);
+            setSessionId(null);
+            _frameGen++;
             clearTimeout(autoReconnectTimer);
+            autoReconnectTimer = null;
+            autoReconnectTries = 0;
+            failOpening('节目已结束，正在重新连接画面…');
+            scheduleFreshStageStart();
+            return;
+        }
+        const terminal = isTerminalConnectError(errMsg, e.status);
+        if (terminal) {
+            manualDisconnect = true;  // 会议占用/明确拒绝时不和后台会议抢会话
+            clearTimeout(autoReconnectTimer);
+            clearTimeout(coldReconnectTimer);
+            coldReconnectTimer = null;
         }
         showError(errMsg);
         // 出错时重置连接状态（按钮与角标统一由 updateStatus 复位）
@@ -2596,7 +2767,11 @@ async function negotiate(myPc, mySeq, myAbort, resumeOnlySid = '') {
         setSessionId(null);
         // 失败后画面区不能继续挂着「正在唤醒鲲语」的等待动效
         _frameGen++;
-        failOpening(mediaNetworkHint(netErrText(e)));
+        // 冷启动的瞬态失败自动退避重试；终端拒绝/人工断开不重试。
+        const coldRetry = !resumeOnlySid && !manualDisconnect && !everConnected && !terminal;
+        if (coldRetry) scheduleColdReconnect();
+        failOpening(mediaNetworkHint(errMsg) + (coldRetry
+            ? ` 正在自动重试（${coldReconnectTries}/${COLD_RECONNECT_MAX}）…` : ''));
         if (resumeOnlySid) {
             if (!manualDisconnect && e.retryStage) {
                 scheduleAutoReconnect('transient', resumeOnlySid);
@@ -2627,9 +2802,9 @@ function retryStageMedia(generation, previous, stalled = false) {
     route.pending = true;
     const now = performance.now();
     route.attempts = route.attempts.filter(at => now - at < 60000);
-    // Three fast attempts, then a sparse probe when the rate window reopens.
-    const delay = route.attempts.length >= 3 ? 60010 - (now - route.attempts[0])
-        : 1000 * (2 ** route.attempts.length);
+    // 现场大屏不允许“断流后等 60s 才补探一次”：1/2/4/8s 后封顶 10s，
+    // 渲染/网络恢复后最迟 10s 内重新接上（节目会话由服务端 hold 保留）。
+    const delay = Math.min(10000, 1000 * (2 ** route.attempts.length));
     clearTimeout(autoReconnectTimer);
     autoReconnectTimer = setTimeout(() => {
         if (generation !== connectSeq || previous !== pc || httpsStageRoute !== route ||
@@ -2685,6 +2860,17 @@ function recoverOnStageReturn() {
     if (drivingState === 'delayed') void tryDelayedFirstFrame();
     if (httpsStageRoute?.pending && !pc && !manualDisconnect && canSwitchStageMedia()) {
         retryStageMedia(connectSeq, null);
+    }
+    // 服务重启/页面刚从观众屏升回主舞台时，控制面会重新发媒体授权；
+    // 没有 pc、没有待执行的重连计时、用户也没主动断开，就立即重建画面。
+    // 只在“这一页曾经播过或刚失败过”时触发：全新打开的大屏仍由操作员/
+    // 会议自动接管发起首次连接，避免首屏就抢会话。
+    const recovering = everConnected || drivingState === 'error' || drivingState === 'delayed';
+    if (recovering && !pc && !manualDisconnect && !connectAbort
+            && !autoReconnectTimer && !coldReconnectTimer && !freshStageTimer
+            && window.ShowAgent?.mediaAvailable?.()) {
+        start._auto = true;
+        try { start(); } finally { start._auto = false; }
     }
 }
 window.addEventListener('online', recoverOnStageReturn);
@@ -2764,13 +2950,22 @@ function switchStageMedia(seq, previous, resumeOnlySid = '', checkedTicket = '')
 }
 
 async function start(resumeOnlySid = '') {
+    // 非 operator 页面（ShowAgent 判定为 display）只订阅当前节目：
+    // 绝不用 operator 的 /offer 建会话/续接路径，避免和舞台位抢媒体。
+    if (isDisplayPage()) return startDisplayMedia();
     clearFirstFrameTicket();
     httpsStageRoute = null;
     if (!start._auto) {
         manualDisconnect = false;
         everConnected = false;
         autoReconnectTries = 0;
+        coldReconnectTries = 0;
+        freshStageTries = 0;
         clearTimeout(autoReconnectTimer);
+        clearTimeout(coldReconnectTimer);
+        clearTimeout(freshStageTimer);
+        coldReconnectTimer = null;
+        freshStageTimer = null;
     }
     stallReconnectPending = false;
     _previewHeld = false;
@@ -2809,6 +3004,9 @@ async function start(resumeOnlySid = '') {
         myAbort.abort(); connectAbort = null;
         updateStatus(false); setSessionId(null);
         const message = netErrText(e); showError(message); failOpening(message);
+        if (!manualDisconnect && !everConnected && !isTerminalConnectError(message, 0)) {
+            scheduleColdReconnect();
+        }
         return;
     }
     pc = myPc;
@@ -2903,13 +3101,24 @@ async function start(resumeOnlySid = '') {
     negotiate(myPc, mySeq, myAbort, resumeOnlySid);
 }
 
-function flashMonitorNotice(text) {
+// opts.sticky：控制面断线这类“还在发生”的提示要留在屏上，直到下一次
+// notice 覆盖（已重新连接）或显式清除；普通提示仍 2.2s 自动淡出。
+function flashMonitorNotice(text, opts) {
     const el = document.getElementById('monitorNotice');
     if (!el) return;
+    const sticky = !!(opts && opts.sticky);
     el.textContent = text;
     el.classList.add('show');
+    el.classList.toggle('is-warn', !!(opts && opts.warn));
     clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(() => el.classList.remove('show'), 2200);
+    if (sticky) {
+        noticeTimer = null;
+        return;
+    }
+    noticeTimer = setTimeout(() => {
+        el.classList.remove('show');
+        el.classList.remove('is-warn');
+    }, 2200);
 }
 
 function updateRecChip() {
@@ -2965,6 +3174,65 @@ function scheduleAutoReconnect(kind, knownSid = '') {
     }, delay);
 }
 
+// 续接 409（节目已结束/已切换）之后的重建。大屏不允许停在人工重试：
+// 只在页面仍持舞台权（ShowAgent 有媒体授权且未待命）时发起，已经让位成
+// 观众屏/待命的页面不抢会话；有上限，失败到底仍给出人工重试。
+function stageHoldsRights() {
+    try {
+        const agent = window.ShowAgent;
+        if (!agent || typeof agent.mediaAvailable !== 'function') return true;
+        return !!agent.mediaAvailable();
+    } catch (e) { return false; }
+}
+function scheduleFreshStageStart() {
+    if (manualDisconnect) return;
+    if (!stageHoldsRights()) {
+        freshStageTries = 0;
+        failOpening('本页已转为观众屏，等待重新上屏');
+        return;
+    }
+    if (freshStageTries >= FRESH_STAGE_MAX) {
+        failOpening(mediaNetworkHint('连接已断开，点「重新连接」再试一次'));
+        return;
+    }
+    freshStageTries += 1;
+    const generation = connectSeq;
+    clearTimeout(freshStageTimer);
+    freshStageTimer = setTimeout(() => {
+        freshStageTimer = null;
+        // 排队期间用户接回/其他页面接管/本页停止：不抢会话。
+        if (manualDisconnect || generation !== connectSeq || pc || !stageHoldsRights()) return;
+        start._auto = true;
+        try { start(); } finally { start._auto = false; }
+    }, Math.min(1000 * 2 ** (freshStageTries - 1), 15000));
+}
+
+// 首连失败：只有“网络/服务暂不可用”才自动重试；明确的拒绝（会话被占用、
+// 鉴权/SDP 错误）继续停在错误层，交给操作员处理，避免两个直播页互抢。
+function isTerminalConnectError(message, status) {
+    const code = Number(status) || 0;
+    if (code === 400 || code === 401 || code === 403 || code === 409) return true;
+    // 本地协商状态/应答内容已经不可重试：重复发 offer 只会制造更多失败。
+    if (/本次媒体协商已失效|浏览器没有生成可用的媒体协商信息|服务端没有返回可用的 SDP|节目已变更，已停止续接/
+            .test(String(message || ''))) return true;
+    return /同一时间只允许一个页面|已有会议/.test(String(message || ''));
+}
+
+function scheduleColdReconnect() {
+    if (manualDisconnect || everConnected || coldReconnectTimer) return;
+    if (coldReconnectTries >= COLD_RECONNECT_MAX) return;
+    coldReconnectTries += 1;
+    const delay = Math.min(1000 * 2 ** (coldReconnectTries - 1), 30000);
+    const generation = connectSeq;
+    coldReconnectTimer = setTimeout(() => {
+        coldReconnectTimer = null;
+        if (manualDisconnect || generation !== connectSeq || everConnected) return;
+        // 自动重试不算用户主动操作：不要清零“已连上”之前的重试预算。
+        start._auto = true;
+        try { start(); } finally { start._auto = false; }
+    }, delay);
+}
+
 // 从后台切回时立即补一次重连（不依赖被节流的 setTimeout）。
 document.addEventListener('visibilitychange', function () {
     resetStageFrameWatch();
@@ -2976,11 +3244,18 @@ document.addEventListener('visibilitychange', function () {
 });
 
 function stop() {
+    stopDisplayMedia('stop');
     clearFirstFrameTicket();
     resetStageFrameWatch();
     manualDisconnect = true;
     forgetStageSession();
     clearTimeout(autoReconnectTimer);
+    clearTimeout(coldReconnectTimer);
+    coldReconnectTimer = null;
+    coldReconnectTries = 0;
+    clearTimeout(freshStageTimer);
+    freshStageTimer = null;
+    freshStageTries = 0;
     connectSeq++;   // 让在途 offer 的 answer 失效
     if (connectAbort) { try { connectAbort.abort(); } catch (_) {} connectAbort = null; }
     if (dc) { dc.close(); dc = null; }
@@ -3012,6 +3287,302 @@ function stop() {
     setBigscreenStandby(true);
     resetRecording();
 }
+
+// ─── display 大屏媒体（正式订阅当前节目，不抢舞台位）───────────────
+// 非 operator 的 index.html（ShowAgent.role()==='display'）不再走 start() 的
+// operator 路径：不建会话、不占舞台位、不申请 media-ticket、绝不下发
+// new_session/resume，只用 {role:'display', meeting:<instance>} 加入当前节目。
+let displayMode = false;       // 本页当前通过 display 通道出画
+let displayPc = null;          // 独立的 display peer，与 operator 的 pc 完全隔离
+let displayGen = 0;            // 停止/重连代号：旧回调一律失效
+let displayAbort = null;       // 取消在途 /offer
+let displayInstance = '';      // 正在订阅的会议实例
+let displayRetryTimer = null;
+let displayRetryTries = 0;
+let displayStarting = false;
+let displayAnswer = null;
+const DISPLAY_RETRY_MS = [3000, 6000, 12000, 24000, 30000];
+
+function isDisplayPage() {
+    try {
+        const agent = window.ShowAgent;
+        return !!(agent && typeof agent.isDisplay === 'function' && agent.isDisplay());
+    } catch (e) { return false; }
+}
+
+function displayMeetingClosed() {
+    try {
+        const agent = window.ShowAgent;
+        if (!agent || typeof agent.meetingState !== 'function') return false;
+        const s = String(agent.meetingState() || '').toLowerCase();
+        return s === 'closed' || s === 'ended' || s === 'failed';
+    } catch (e) { return false; }
+}
+
+function displayAgentInstance() {
+    try {
+        const agent = window.ShowAgent;
+        return agent && typeof agent.meetingInstance === 'function'
+            ? String(agent.meetingInstance() || '') : '';
+    } catch (e) { return ''; }
+}
+
+// 会议实例：优先用 ShowState 里的 meeting.instance_id，否则从 /api/meeting/list
+// 找第一条 state=live 的记录。两处都没有时不猜，等待重试。
+async function resolveDisplayInstance(signal) {
+    const known = displayAgentInstance();
+    if (known) return known;
+    try {
+        const resp = await fetch('/api/meeting/list', {
+            cache: 'no-store', credentials: 'same-origin', signal,
+        });
+        if (!resp.ok) return '';
+        const body = await resp.json();
+        const data = body && typeof body === 'object' ? (body.data || body) : null;
+        const meetings = data && Array.isArray(data.meetings) ? data.meetings : [];
+        const live = meetings.find(m => m && String(m.state || '').toLowerCase() === 'live');
+        return live && typeof live.instance_id === 'string' ? live.instance_id : '';
+    } catch (e) { return ''; }
+}
+
+function closeDisplayPeer() {
+    displayGen += 1;
+    clearTimeout(displayRetryTimer);
+    displayRetryTimer = null;
+    if (displayAbort) { try { displayAbort.abort(); } catch (_) {} displayAbort = null; }
+    const peer = displayPc;
+    displayPc = null;   // 先摘引用再关，connectionstatechange 不再回调重试
+    if (peer) { try { peer.close(); } catch (_) {} }
+    displayAnswer = null;
+    displayMode = false;
+    displayInstance = '';
+}
+
+function scheduleDisplayRetry() {
+    if (manualDisconnect || document.hidden || !isDisplayPage()) return;
+    if (displayRetryTimer || displayMeetingClosed()) return;
+    const delay = DISPLAY_RETRY_MS[Math.min(displayRetryTries, DISPLAY_RETRY_MS.length - 1)];
+    displayRetryTries += 1;
+    displayRetryTimer = setTimeout(function () {
+        displayRetryTimer = null;
+        startDisplayMedia();
+    }, delay);
+}
+
+function stopDisplayMedia(reason, retry) {
+    const active = !!displayPc || displayMode;
+    closeDisplayPeer();
+    window.__kunyuDisplayStop = {reason: reason || '', at: Date.now()};
+    if (active) {
+        // 回到待机海报：不要把上一场/断线的最后一帧留在台上。
+        const video = document.getElementById('video');
+        const audio = document.getElementById('audio');
+        if (video) video.srcObject = null;
+        if (audio) audio.srcObject = null;
+        if (typeof showStageStandby === 'function') showStageStandby();
+    }
+    if (retry) scheduleDisplayRetry();
+    else updateStatus(false);
+}
+
+function watchDisplayFirstFrame(peer, generation, stream) {
+    const gen = ++_frameGen;
+    let active = true;
+    const video = document.getElementById('video');
+    if (!video) return;
+    const check = function () {
+        if (!active || gen !== _frameGen || peer !== displayPc || generation !== displayGen) return;
+        if (!video || video.srcObject !== stream || video.readyState < 2
+                || !(video.videoWidth > 2 && video.videoHeight > 2)) return;
+        _sawRemoteFrame = true;
+        markStageLive();
+    };
+    for (const event of ['loadeddata', 'playing', 'resize', 'timeupdate']) {
+        video.addEventListener(event, check);
+    }
+    if (typeof video.requestVideoFrameCallback === 'function') {
+        video.requestVideoFrameCallback(check);
+    }
+}
+
+function waitDisplayIce(peer, signal) {
+    const cap = typeof iceGatherMaxMs === 'function' ? iceGatherMaxMs() : 5000;
+    return new Promise(function (resolve) {
+        if (signal && signal.aborted) return resolve();
+        if (peer.iceGatheringState === 'complete') return resolve();
+        let done = false;
+        let timer = null;
+        const finish = function () {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            peer.removeEventListener('icegatheringstatechange', check);
+            resolve();
+        };
+        const check = function () {
+            if (peer.iceGatheringState === 'complete') finish();
+        };
+        peer.addEventListener('icegatheringstatechange', check);
+        timer = setTimeout(finish, cap);
+    });
+}
+
+function startDisplayMedia() {
+    if (displayStarting || displayPc || pc || manualDisconnect) return Promise.resolve(false);
+    if (!isDisplayPage() || document.hidden || displayMeetingClosed()) return Promise.resolve(false);
+    displayStarting = true;
+    const done = function () { displayStarting = false; };
+    return beginDisplayMedia().then(function (ok) { done(); return ok; },
+        function () { done(); return false; });
+}
+
+async function beginDisplayMedia() {
+    const generation = ++displayGen;
+    const abort = new AbortController();
+    displayAbort = abort;
+    let instance = '';
+    try { instance = await resolveDisplayInstance(abort.signal); } catch (e) { instance = ''; }
+    if (generation !== displayGen || abort.signal.aborted) return false;
+    displayAbort = null;
+    if (!instance) { scheduleDisplayRetry(); return false; }
+    let myPc = null;
+    try {
+        const config = {sdpSemantics: 'unified-plan'};
+        const defaultIceServers = isPrivateLanHost(location.hostname) ? [] : [{urls: [
+            'stun:stun.miwifi.com:3478',
+            'stun:stun.chat.bilibili.com:3478',
+        ]}];
+        const iceServers = (typeof window.KUNYU_ICE_SERVERS !== 'undefined'
+            && Array.isArray(window.KUNYU_ICE_SERVERS))
+            ? window.KUNYU_ICE_SERVERS : defaultIceServers;
+        if (iceServers.length) config.iceServers = iceServers;
+        myPc = new RTCPeerConnection(config);
+        // 只收：显式 recvonly 收发器，服务端才能复用同一路节目媒体。
+        if (typeof myPc.addTransceiver === 'function') {
+            myPc.addTransceiver('video', {direction: 'recvonly'});
+            myPc.addTransceiver('audio', {direction: 'recvonly'});
+        }
+    } catch (e) {
+        scheduleDisplayRetry();
+        return false;
+    }
+    displayPc = myPc;
+    displayInstance = instance;
+    displayMode = true;
+    applyViewerAudio();   // display 屏从一开始就静音，不等音轨到达
+    updateStatus('connecting');
+    beginOpening();
+    setStatusCopy('正在打开数字人画面', '正在通过同源媒体通道接收节目…');
+    myPc.addEventListener('track', function (evt) {
+        if (myPc !== displayPc) return;
+        if (evt.track.kind === 'video') {
+            const videoEl = document.getElementById('video');
+            const srcStream = evt.streams && evt.streams[0];
+            const videoTracks = srcStream ? srcStream.getVideoTracks() : [];
+            const stream = new MediaStream(videoTracks.length ? videoTracks : [evt.track]);
+            // 自动播放策略只放行静音视频；display 屏本来也不出声。
+            setVideoMutedOnly(true);
+            videoEl.srcObject = stream;
+            const played = videoEl.play();
+            if (played && typeof played.catch === 'function') played.catch(() => {});
+            syncBigscreenVideo();
+            watchDisplayFirstFrame(myPc, generation, stream);
+        } else {
+            // display 屏不制造第二路声音：音轨照常接上但永久静音、不播放。
+            const audioEl = document.getElementById('audio');
+            audioEl.srcObject = new MediaStream([evt.track]);
+            audioEl.muted = true;
+            audioEl.volume = 0;
+            applyViewerAudio();
+        }
+    });
+    myPc.addEventListener('connectionstatechange', function () {
+        if (myPc !== displayPc) return;
+        const state = myPc.connectionState;
+        if (state === 'connected') {
+            updateStatus('connected');
+            renderStageMediaState();
+            return;
+        }
+        if (state === 'failed' || state === 'closed' || state === 'disconnected') {
+            // 3/6/12/24→30s 退避重新订阅；会议已结束则不再重试（watcher 也会拦）。
+            stopDisplayMedia('pc-' + state, true);
+        }
+    });
+    try {
+        await myPc.setLocalDescription(await myPc.createOffer());
+        await waitDisplayIce(myPc, abort.signal);
+        if (myPc !== displayPc || generation !== displayGen || abort.signal.aborted) return false;
+        const offer = myPc.localDescription;
+        if (!offer) throw new Error('浏览器没有生成 display offer');
+        // 契约：display 只加入当前节目，绝不携带 new_session/resume/refaudio。
+        const body = {
+            sdp: offer.sdp,
+            type: offer.type,
+            role: 'display',
+            meeting: instance,
+            viewer_id: stageViewerId(),
+        };
+        const res = await fetch('/offer', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(body),
+            signal: abort.signal,
+        });
+        let answer = null;
+        try { answer = await res.json(); } catch (_) { /* 按 HTTP 状态处理 */ }
+        if (myPc !== displayPc || generation !== displayGen) return false;
+        if (!res.ok || !answer || !answer.sdp) {
+            const err = new Error('display 加入节目失败（HTTP ' + res.status + '）');
+            err.status = res.status;
+            throw err;
+        }
+        await myPc.setRemoteDescription(new RTCSessionDescription({type: 'answer', sdp: answer.sdp}));
+        if (myPc !== displayPc || generation !== displayGen) return false;
+        displayAnswer = answer;
+        if (answer.viewer_instance !== undefined) viewerInstance = answer.viewer_instance;
+        displayRetryTries = 0;
+        _answerAppliedAt = performance.now();
+        setStatusCopy('正在打开数字人画面', pictureWaitCopy());
+        markStageLive();   // 首帧也可能在 setRemoteDescription 完成前先到
+        return true;
+    } catch (e) {
+        if (myPc === displayPc) stopDisplayMedia('display-offer-failed', !displayMeetingClosed());
+        return false;
+    }
+}
+
+// display 生命周期看护：进入 viewer/待命、切回前台、网络恢复、会议实例变化
+// 都要重新评估；每 2.5s 兜底一次，避免任何一条事件丢失后永久黑屏。
+function displayWatchTick() {
+    if (!isDisplayPage()) return;
+    if (displayPc) {
+        if (displayMeetingClosed()) { stopDisplayMedia('meeting-closed'); return; }
+        const inst = displayAgentInstance();
+        if (inst && displayInstance && inst !== displayInstance) {
+            stopDisplayMedia('meeting-changed', true);
+        }
+        return;
+    }
+    if (!pc && !manualDisconnect && !document.hidden && !displayMeetingClosed()) startDisplayMedia();
+}
+window.addEventListener('kunyu-stage-media-standby', function () {
+    // enterStandby 时 st.viewer 可能还没置位（viewer WS 随后才连上）：延后一拍再判断。
+    setTimeout(displayWatchTick, 0);
+});
+window.addEventListener('kunyu-show-meeting-state', function (evt) {
+    const detail = evt && evt.detail ? evt.detail : {};
+    if (!displayPc && !displayMode) return;
+    if (detail.closed) { stopDisplayMedia('meeting-closed'); return; }
+    if (detail.instance_id && displayInstance && detail.instance_id !== displayInstance) {
+        stopDisplayMedia('meeting-changed', true);
+    }
+});
+window.addEventListener('online', function () { setTimeout(displayWatchTick, 0); });
+document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) displayWatchTick();
+});
+setInterval(displayWatchTick, 2500);
 
 // ─── 画面内字幕（悬浮在视频底部；纯文本 + 两行滚动）───
 let _capTimer = null;
@@ -3392,10 +3963,22 @@ function setStageGraphicLayout(on, layout) {
     document.body.classList.toggle('graphic-full', !!on && layoutName === 'full');
 }
 
+const SIDEBAR_DEFAULT_TITLE = '屏幕资料';
+
+// 侧栏头部第一行四件（标题 / 类型 / 同步点 / 关闭）由 stage-sidebar.js 渲染，
+// 但标题文案归页面：整屏资料（layout=full）用 Show Control 的 graphic.title，
+// 其它来源保持「屏幕资料」。不传标题时不改写现有文案。
+function setSidebarHeadTitle(root, title) {
+    if (!root) return;
+    const el = root.querySelector('.ss-title');
+    if (el) el.textContent = title || SIDEBAR_DEFAULT_TITLE;
+}
+
 function showStageSidebar(payload) {
     if (!window.KunyuStageSidebar || !payload) return;
     const text = String(payload.text || '').trim();
     if (!text) return;
+    const headTitle = String(payload.title || '').trim();
     const sig = String(payload.sig || '');
     if (sig && sig === _sidebarDismissedSig) return;
     // 同一合成单元的 TTS start/end 都带同一份 _display_text：内容没变且
@@ -3406,7 +3989,9 @@ function showStageSidebar(payload) {
         // 否则会先淡出、1.5s 后再弹一次。
         cancelSidebarHide();
         stageSidebarRoots().forEach((root) => {
-            if (root && !root.hidden) revealSidebarRoot(root);
+            if (!root || root.hidden) return;
+            setSidebarHeadTitle(root, headTitle);
+            revealSidebarRoot(root);
         });
         return;
     }
@@ -3433,6 +4018,7 @@ function showStageSidebar(payload) {
     stageSidebarRoots().forEach((root) => {
         if (!root) return;
         sidebarFill(root, pageBlocks, kind, payload.citations || [], { silent });
+        setSidebarHeadTitle(root, headTitle);
         root.classList.toggle('has-wide-table', wideTable);
         revealSidebarRoot(root);
         shown = true;
@@ -3539,6 +4125,8 @@ function applyProgramGraphic(graphic, scene) {
         page: page,
         paginate: true,
         layout: program.layout || 'side',
+        // 整屏资料头部沿用编导台给的标题；其它版式保持「屏幕资料」。
+        title: String(program.layout || 'side') === 'full' ? String(program.title || '') : '',
     });
 }
 window.kunyuApplyProgramGraphic = applyProgramGraphic;
@@ -3562,6 +4150,7 @@ async function pollStageSidebar() {
     // 会议进行中打开/刷新舞台页：自动接回画面（同标签页刷新会续接同一节目，
     // 新标签页则作为观众加入，不重复渲染）。
     if (!_autoAttachTried && !everConnected && !pc && !connectAbort && !manualDisconnect
+            && !isDisplayPage()
             && brain && (brain.state === 'discussing' || brain.state === 'closing')) {
         _autoAttachTried = true;
         start._auto = true;
@@ -4154,6 +4743,7 @@ function renderCaptionHistory(forceScroll) {
     if (!items.length) {
         empty.hidden = false;
         const noMatch = total > 0;
+        empty.classList.toggle('is-no-match', noMatch);
         const title = document.getElementById('captionEmptyTitle');
         const text = document.getElementById('captionEmptyText');
         const hint = document.getElementById('captionEmptyHint');
@@ -4906,7 +5496,7 @@ initCaptionUi();
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261210-connect-fix';
+    var show = '/assets/js/show-agent.js?v=20261211-caption';
     if (forced === '0') return load(legacy);
     if (forced === '1') return load(show);
     // 自动探测：Show Control Plane 已部署就切 v1，否则保持 v0。
@@ -4933,6 +5523,7 @@ initCaptionUi();
 <script>
 initStageCovers();
 window.addEventListener('pagehide', function () {
+    try { stopDisplayMedia('pagehide'); } catch (e) { /* ignore */ }
     try {
         const sid = (typeof sessionid !== 'undefined' && sessionid) || storedStageSession();
         if (!sid || !navigator.sendBeacon) return;
@@ -4945,4 +5536,300 @@ window.addEventListener('pageshow', function (event) {
     // 从 bfcache 回来时服务端已收到 pagehide leave；重新接回同一节目。
     try { start(); } catch (e) { /* ignore */ }
 });
+</script>
+
+<script>
+/* ── 会议阶段覆盖层：观众可见的「即将开始」/「会议已结束」 ─────────
+   服务端事实源是 ShowState.meeting.phase/state/starts_at/share_url。
+   安全画面（holding/emergency_line/blackout、黑屏、问答卡）优先：一出现就撤层。
+   结束卡在 reset_after_meeting 后仍保留，直到下一场开始或离开本页。 */
+(function () {
+    'use strict';
+    const overlay = document.getElementById('meetingPhaseOverlay');
+    if (!overlay) return;
+    const kicker = document.getElementById('meetingPhaseKicker');
+    const titleEl = document.getElementById('meetingPhaseTitle');
+    const textEl = document.getElementById('meetingPhaseText');
+    const startsEl = document.getElementById('meetingPhaseStarts');
+    const countEl = document.getElementById('meetingPhaseCount');
+    const bgmAudio = document.getElementById('meetingPhaseBgmAudio');
+    const bgmBox = document.getElementById('meetingPhaseBgm');
+    const bgmPlayBtn = document.getElementById('meetingPhaseBgmPlay');
+    const bgmNote = document.getElementById('meetingPhaseBgmNote');
+    const shareEl = document.getElementById('meetingPhaseShare');
+    const linkEl = document.getElementById('meetingPhaseLink');
+    const copyEl = document.getElementById('meetingPhaseCopy');
+    const hintEl = document.getElementById('meetingPhaseHint');
+    const badge = document.querySelector('.bigscreen-live');
+    const BADGE_HTML = badge ? badge.innerHTML : '';
+    const BGM_SRC = '/api/public/bgm';
+    const BGM_VOLUME = 0.36;
+    let timer = null;
+    let closedInfo = null;
+    let bgmKey = '';
+    let bgmAttempted = false;
+    let bgmUnavailable = false;
+    let bgmPlaying = false;
+
+    function safeScene(state) {
+        const scene = String((state && state.program && state.program.scene) || '');
+        if (['holding', 'emergency_line', 'blackout'].includes(scene)) return true;
+        return !!document.querySelector(
+            '#guestStandby:not([hidden]), #showBlackout:not([hidden]), #showQaCard:not([hidden])'
+        );
+    }
+    function clearTimer() {
+        if (timer) { clearInterval(timer); timer = null; }
+    }
+    function setBadge(label) {
+        if (!badge) return;
+        badge.innerHTML = '<span class="bigscreen-dot"></span>' + label;
+    }
+    function hide() {
+        clearTimer();
+        bgmStop(false);
+        overlay.hidden = true;
+        document.body.classList.remove('meeting-phase-starting', 'meeting-phase-closed');
+        if (badge) badge.innerHTML = BADGE_HTML;
+    }
+    function fmt(ms) {
+        const total = Math.max(0, Math.floor(ms / 1000));
+        const h = Math.floor(total / 3600);
+        const m = String(Math.floor((total % 3600) / 60)).padStart(2, '0');
+        const s = String(total % 60).padStart(2, '0');
+        return h ? (h + ':' + m + ':' + s) : (m + ':' + s);
+    }
+    function pad2(value) {
+        return String(value).padStart(2, '0');
+    }
+    function startLine(starts) {
+        if (!starts || starts <= Date.now()) return '即将开始';
+        const date = new Date(starts);
+        if (isNaN(date.getTime())) return '即将开始';
+        return '开始时间 ' + pad2(date.getHours()) + ':' + pad2(date.getMinutes());
+    }
+    function bgmUi(mode) {
+        if (!bgmBox) return;
+        bgmBox.hidden = mode === 'hidden';
+        if (bgmPlayBtn) bgmPlayBtn.hidden = mode !== 'prompt';
+        if (bgmNote) bgmNote.hidden = mode !== 'playing';
+    }
+    function bgmStop(reset) {
+        if (bgmAudio) {
+            try {
+                bgmAudio.pause();
+                bgmAudio.currentTime = 0;
+                if (reset) {
+                    bgmAudio.removeAttribute('src');
+                    bgmAudio.load();
+                }
+            } catch (e) { /* 音频不可用时只影响 BGM，不影响倒计时 */ }
+        }
+        bgmPlaying = false;
+        bgmAttempted = false;
+        if (reset) {
+            bgmKey = '';
+            bgmUnavailable = false;
+        }
+        bgmUi('hidden');
+    }
+    function bgmFail() {
+        // 404 / 未配置 / 源不可解码：不报警、不显示按钮，开始层其余内容照常。
+        bgmUnavailable = true;
+        bgmPlaying = false;
+        if (bgmAudio) {
+            try { bgmAudio.pause(); } catch (e) { /* ignore */ }
+        }
+        bgmUi('hidden');
+    }
+    function bgmRejected(err) {
+        if (err && err.name === 'AbortError') return;
+        if (!bgmAudio || bgmAudio.error || (err && err.name === 'NotSupportedError')) {
+            bgmFail();
+            return;
+        }
+        // 自动播放被浏览器拒绝：先静音，等用户手势再开声音。
+        try {
+            bgmAudio.muted = true;
+            bgmAudio.pause();
+        } catch (e) { /* ignore */ }
+        bgmPlaying = false;
+        bgmUi('prompt');
+    }
+    function bgmAttempt(meeting) {
+        if (!bgmAudio) return;
+        const key = String(meeting.instance_id || meeting.event_id ||
+            ((meeting.title || '') + '|' + (meeting.starts_at || '')));
+        if (key !== bgmKey) {
+            bgmStop(true); // 下一场/换实例：清空上一场 BGM，允许重新尝试。
+            bgmKey = key;
+        }
+        if (bgmUnavailable || bgmAttempted || bgmPlaying) return;
+        bgmAttempted = true;
+        try { bgmAudio.muted = false; bgmAudio.volume = BGM_VOLUME; } catch (e) { /* ignore */ }
+        if (!bgmAudio.getAttribute('src')) bgmAudio.setAttribute('src', BGM_SRC);
+        let promise;
+        try {
+            promise = bgmAudio.play();
+        } catch (err) {
+            bgmRejected(err);
+            return;
+        }
+        if (promise && typeof promise.then === 'function') {
+            promise.then(function () {
+                bgmPlaying = true;
+                bgmUi('playing');
+            }).catch(bgmRejected);
+        }
+    }
+    function bgmStartByGesture() {
+        if (!bgmAudio || bgmUnavailable) return;
+        bgmAttempted = true;
+        try { bgmAudio.muted = false; bgmAudio.volume = BGM_VOLUME; } catch (e) { /* ignore */ }
+        if (!bgmAudio.getAttribute('src')) bgmAudio.setAttribute('src', BGM_SRC);
+        let promise;
+        try {
+            promise = bgmAudio.play();
+        } catch (err) {
+            bgmRejected(err);
+            return;
+        }
+        if (promise && typeof promise.then === 'function') {
+            promise.then(function () {
+                bgmPlaying = true;
+                bgmUi('playing');
+            }).catch(bgmRejected);
+        }
+    }
+    function tick() {
+        const starts = Number(countEl.dataset.startsAt || 0);
+        if (!starts) return;
+        const left = starts - Date.now();
+        countEl.textContent = left > 0 ? ('距开始 ' + fmt(left)) : '即将开始';
+        if (left <= 0 && startsEl) startsEl.textContent = '即将开始';
+    }
+    function showStarting(meeting) {
+        clearTimer();
+        closedInfo = null;
+        document.body.classList.add('meeting-phase-starting');
+        document.body.classList.remove('meeting-phase-closed');
+        overlay.hidden = false;
+        overlay.dataset.mode = 'starting';
+        kicker.textContent = '会议即将开始';
+        titleEl.textContent = String(meeting.title || '会议即将开始');
+        textEl.textContent = '请就座，会议即将开始';
+        shareEl.hidden = true;
+        hintEl.hidden = true;
+        const starts = Number(meeting.starts_at || 0);
+        if (startsEl) {
+            startsEl.hidden = false;
+            startsEl.textContent = startLine(starts);
+        }
+        if (starts > 0) {
+            countEl.dataset.startsAt = String(starts);
+            countEl.hidden = false;
+            tick();
+            timer = setInterval(tick, 1000);
+        } else {
+            countEl.hidden = true;
+            countEl.textContent = '';
+            delete countEl.dataset.startsAt;
+        }
+        setBadge('即将开始');
+        bgmAttempt(meeting);
+    }
+    function showClosed(info) {
+        clearTimer();
+        bgmStop(false);
+        document.body.classList.add('meeting-phase-closed');
+        document.body.classList.remove('meeting-phase-starting');
+        overlay.hidden = false;
+        overlay.dataset.mode = 'closed';
+        kicker.textContent = '会议已结束';
+        titleEl.textContent = String(info.title || '会议已结束');
+        textEl.textContent = '感谢参与。会议纪要已生成，可点击下方链接查看。';
+        countEl.hidden = true;
+        countEl.textContent = '';
+        delete countEl.dataset.startsAt;
+        if (startsEl) startsEl.hidden = true;
+        const share = String(info.share_url || '');
+        if (share) {
+            shareEl.hidden = false;
+            linkEl.href = share;
+            hintEl.hidden = true;
+        } else {
+            shareEl.hidden = true;
+            hintEl.hidden = false;
+            hintEl.textContent = '会议纪要生成中；如已生成，请向主办方索取查看链接。';
+        }
+        setBadge('会议已结束');
+    }
+    function apply(state) {
+        if (!state || typeof state !== 'object') return;
+        const meeting = state.meeting && typeof state.meeting === 'object' ? state.meeting : null;
+        if (!meeting) { hide(); return; }
+        if (safeScene(state)) { hide(); return; }
+        const phase = String(meeting.phase || '').toLowerCase();
+        const name = String(meeting.state || '').toLowerCase();
+        const running = meeting.running === true;
+        if (!running && (phase === 'starting' || name === 'starting')) {
+            showStarting(meeting);
+            return;
+        }
+        if (!running && (name === 'closed' || name === 'ended' || name === 'failed')) {
+            // 取消 prepare 也会落成 closed，但没有 started_at：不应把“取消”显示成散场。
+            if (Number(meeting.started_at || 0) > 0) {
+                if (!closedInfo) closedInfo = {title: meeting.title, share_url: meeting.share_url};
+                else {
+                    if (meeting.title) closedInfo.title = meeting.title;
+                    if (meeting.share_url) closedInfo.share_url = meeting.share_url;
+                }
+                showClosed(closedInfo);
+            } else {
+                hide();
+            }
+            return;
+        }
+        if (running || name === 'discussing' || name === 'closing') {
+            closedInfo = null;
+            hide();
+            return;
+        }
+        // idle：保留已冻结的结束卡，避免 reset_after_meeting 后闪回待机。
+        if (closedInfo) showClosed(closedInfo); else hide();
+    }
+    function poll() {
+        if (document.hidden) return;
+        let token = '';
+        try { token = localStorage.getItem('kunyu_control_token_v1') || ''; } catch (e) { /* ignore */ }
+        fetch('/api/show/state', {
+            cache: 'no-store', credentials: 'same-origin',
+            headers: token ? {'X-Control-Token': token} : {},
+        }).then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (body) { if (body) apply(body.data || body); })
+            .catch(function () { /* keep last state */ });
+    }
+    copyEl.addEventListener('click', async function () {
+        const url = linkEl.href;
+        if (!url || url === '#' || url === location.href + '#') return;
+        try {
+            await navigator.clipboard.writeText(url);
+            copyEl.textContent = '已复制';
+        } catch (e) {
+            const input = document.createElement('input');
+            input.value = url;
+            document.body.appendChild(input);
+            input.select();
+            try { document.execCommand('copy'); } catch (err) { /* ignore */ }
+            input.remove();
+            copyEl.textContent = '已复制';
+        }
+        setTimeout(function () { copyEl.textContent = '复制链接'; }, 1600);
+    });
+    if (bgmPlayBtn) bgmPlayBtn.addEventListener('click', bgmStartByGesture);
+    if (bgmAudio) bgmAudio.addEventListener('error', bgmFail);
+    window.addEventListener('pagehide', function () { bgmStop(true); });
+    setInterval(poll, 1500);
+    poll();
+})();
 </script>

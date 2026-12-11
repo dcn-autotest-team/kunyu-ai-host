@@ -1,0 +1,280 @@
+/*
+ * 资料和文档 · 编导台资料中心
+ *
+ * 与 deck-desk.css 的分工：deck-desk 负责“文稿视图”（预览图、页码、缩略图条），
+ * 本文件负责“资料中心”：本场概览、文档过滤、按节目单分组、文档行与归属下拉。
+ * 视觉沿用编导台 S1 深空控制台：面板/卡片用页面本地 --card/--tile/--line，
+ * 品牌红只出现在选中态左条与“播出”状态点，不新增大色块或装饰轨。
+ */
+
+.doc-hub {
+    display: grid;
+    gap: 12px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
+}
+
+/* 本场概览：一眼看到环节数、文档数、已关联环节数。 */
+.doc-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+    color: var(--soft);
+    font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+}
+
+.doc-summary span + span::before {
+    content: "·";
+    margin-right: 10px;
+    color: var(--line);
+}
+
+/* 工具条：一行过滤，一行环节/讲者/添加，说明文字收在最后。 */
+.doc-hub .deck-add {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+}
+
+.doc-hub .doc-filter {
+    grid-column: 1 / -1;
+    width: 100%;
+    padding: 9px 11px;
+    color: var(--ink);
+    background: var(--tile);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font: inherit;
+}
+
+.doc-hub .doc-filter::placeholder { color: var(--soft); opacity: .8; }
+
+.doc-hub .doc-filter:focus-visible {
+    outline: 2px solid var(--amber);
+    outline-offset: 2px;
+    border-color: var(--soft);
+}
+
+.doc-hub .deck-add select,
+.doc-hub .deck-add input[type="text"],
+.doc-hub .deck-add input:not([type]) {
+    width: 100%;
+    min-width: 0;
+}
+
+.doc-hub .deck-add input[type="file"] { display: none; }
+
+.doc-hub .deck-add > small {
+    grid-column: 1 / -1;
+    color: var(--soft);
+    font-size: 12px;
+}
+
+/* 按节目单分组：序号 + 环节 + 讲者 + 文档数；组之间只用一条发丝线。 */
+.doc-group {
+    display: grid;
+    gap: 6px;
+    padding: 4px 0 8px;
+}
+
+.doc-group + .doc-group {
+    margin-top: 4px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+}
+
+.doc-group-head {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: baseline;
+    gap: 8px;
+}
+
+.doc-index {
+    color: var(--soft);
+    font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+}
+
+.doc-group-head h3 {
+    margin: 0;
+    min-width: 0;
+    font-size: 15px;
+    font-weight: 650;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.doc-group-head small {
+    color: var(--soft);
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 12em;
+}
+
+.doc-group-head small:empty { display: none; }
+
+.doc-count {
+    padding: 1px 8px;
+    color: var(--soft);
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* 文档行：缩略图 + 标题/元信息 + 状态；归属下拉在右侧第二列。 */
+.doc-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px 8px;
+}
+
+.doc-hub .deck-file {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    margin: 0;
+    padding: 7px 8px;
+    text-align: start;
+    color: var(--ink);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.doc-hub .deck-file:hover { background: var(--tile); }
+
+.doc-hub .deck-file[aria-pressed="true"] {
+    background: var(--kt-red-soft);
+    border-color: var(--kt-red-line);
+    box-shadow: inset 2px 0 var(--kt-red);
+}
+
+.doc-thumb {
+    width: 56px;
+    height: 32px;
+    object-fit: contain;
+    background: #121316;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+}
+
+.doc-thumb-fallback {
+    width: 56px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    color: var(--soft);
+    background: var(--tile);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    font: 600 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+    letter-spacing: .08em;
+}
+
+.doc-main {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+.doc-main strong {
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.doc-main small {
+    color: var(--soft);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.doc-badges {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+}
+
+.doc-chip,
+.doc-state {
+    padding: 3px 7px;
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    color: var(--soft);
+    font-size: 11px;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+.doc-chip[data-kind="plan"] {
+    color: var(--amber);
+    border-color: color-mix(in srgb, var(--amber) 40%, transparent);
+}
+
+.doc-state[data-state="program"] {
+    color: #fff;
+    background: var(--kt-red);
+    border-color: transparent;
+}
+
+.doc-state[data-state="preview"] {
+    color: var(--amber);
+    border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+}
+
+/* 归属下拉默认贴右；窄屏落到文档行下方。 */
+.deck-relink {
+    width: auto;
+    max-width: 11em;
+    padding: 5px 8px;
+    color: var(--ink);
+    background: var(--tile);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    font-size: 12px;
+}
+
+.doc-empty,
+.doc-filter-empty {
+    margin: 2px 0;
+    padding: 10px 2px;
+    color: var(--soft);
+    font-size: 13px;
+}
+
+.doc-hub > small[role="status"] {
+    color: var(--soft);
+    font-size: 12px;
+}
+
+@media (max-width: 700px) {
+    .doc-row { grid-template-columns: minmax(0, 1fr); }
+    .deck-relink { grid-column: 1; justify-self: start; max-width: 100%; }
+    .doc-group-head { grid-template-columns: auto minmax(0, 1fr) auto; }
+    .doc-group-head small { grid-column: 2; }
+    .doc-count { grid-column: 3; grid-row: 1; }
+    .doc-thumb { width: 48px; height: 27px; }
+}
+
+@media (max-width: 420px) {
+    .doc-hub .deck-add { grid-template-columns: minmax(0, 1fr) auto; }
+    .doc-hub .deck-add select { grid-column: 1 / -1; }
+    .doc-hub .deck-add input[type="text"] { grid-column: 1; }
+    .doc-thumb, .doc-thumb-fallback { width: 48px; height: 27px; }
+}

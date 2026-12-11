@@ -1,0 +1,32 @@
+/* 编导台「会议议程」运行单：沿用 meeting-agenda.html 的 .meeting-agenda 视觉，
+ * 只补编导台特有的行状态、宽窄屏与「收起文案编辑」布局。 */
+.da-host{min-width:0}
+.director-agenda .ma-top{margin-bottom:.55rem}
+.director-agenda .da-summary{color:var(--kt-text-3);font-size:.85em}
+.director-agenda .ma-badge{font-size:.8rem;padding:.2em .72em}
+.director-agenda[data-tone=live] .ma-badge{border-color:var(--kt-red-line);color:var(--kt-red-ink)}
+.director-agenda .ma-grid{grid-template-columns:minmax(12.5rem,.9fr) minmax(0,1.7fr);gap:.8rem}
+.director-agenda .ma-listbox,.director-agenda .ma-main{background:var(--tile)}
+.director-agenda [data-v=list] button{gap:.55rem;padding:.5em .55em}
+.director-agenda .da-idx{flex:none;font:11px/1 ui-monospace,monospace;color:var(--soft)}
+.director-agenda .da-name{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere}
+.director-agenda .da-state{flex:none;font:11px/1.45 system-ui,sans-serif;font-style:normal;color:var(--soft);white-space:nowrap}
+.director-agenda .da-state[data-tone=current]{color:var(--kt-red-ink);font-weight:700}
+.director-agenda .da-state[data-tone=done]{color:var(--soft);opacity:.7}
+.director-agenda .da-state[data-tone=next]{color:var(--ink);font-weight:650}
+.director-agenda [data-v=list] button[aria-pressed=true] .da-state{color:var(--kt-red-ink)}
+.director-agenda .ma-title{margin:.2rem 0}
+.director-agenda .ma-line{min-height:4.6em}
+.director-agenda .ma-next{margin:.45rem 0 .7rem}
+.director-agenda .da-run{align-items:center}
+.director-agenda .ma-link{color:var(--soft);font-size:.85em;text-decoration:none;padding:.4em .2em}
+.director-agenda .ma-link:hover{color:var(--kt-red-ink)}
+.director-agenda .ma-note{min-height:1.3em}
+/* 「收起文案编辑」：议程 tab 让运行单占满整行，切回其它 tab 自动恢复。 */
+.layout.agenda-wide{grid-template-columns:minmax(0,1fr)}
+.layout.agenda-wide>aside{display:none}
+@media(max-width:880px){
+  .director-agenda .ma-grid{grid-template-columns:1fr}
+  .director-agenda .ma-main{grid-row:1}
+  .director-agenda .ma-line{min-height:0}
+}

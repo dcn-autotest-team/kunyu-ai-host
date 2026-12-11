@@ -47,17 +47,74 @@
         .docs-shell { max-width: 980px; margin: 0 auto; padding: 26px 24px 64px; }
         h1 { font-size: 22px; font-weight: 700; margin: 0 0 6px; letter-spacing: -.02em; }
         .lead { color: var(--zinc-500); font-size: 13px; margin: 0 0 22px; }
+        .docs-hero {
+            position: relative; display: flex; flex-direction: column; justify-content: center;
+            gap: 7px; min-height: 180px; margin: 0 0 20px; padding: clamp(20px, 3.2vw, 36px);
+            border-radius: 12px; overflow: hidden; color: #FFFFFF;
+            background:
+                linear-gradient(90deg, rgba(8, 9, 11, .93) 0%, rgba(8, 9, 11, .74) 46%, rgba(8, 9, 11, .28) 100%),
+                #0B0B0C url("/assets/docs/api-hero.webp") center / cover no-repeat;
+            box-shadow: 0 20px 44px -30px rgba(24, 24, 27, .55);
+        }
+        /* 横幅缓慢平移：百分比定位始终落在图片溢出范围内，任何时刻都不露边。
+           两层顺序与简写一致（先渐变遮罩，再底色 + 图片）。 */
+        @keyframes docs-hero-pan {
+            from { background-position: 35% 35%, 35% 35%; }
+            to { background-position: 65% 65%, 65% 65%; }
+        }
+        .docs-hero { animation: docs-hero-pan 30s ease-in-out infinite alternate; }
+        .docs-hero-eyebrow {
+            margin: 0; font: 650 10px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+            letter-spacing: .16em; color: rgba(255, 255, 255, .56);
+        }
+        .docs-hero h1 { color: #FFFFFF; font-size: clamp(22px, 2.6vw, 27px); margin: 0; }
+        .docs-hero .lead { color: rgba(255, 255, 255, .76); margin: 0; max-width: 60ch; }
+        .docs-hero .lead a { color: inherit; text-underline-offset: 3px; }
+        .docs-hero .lead a:hover { color: #FFFFFF; }
+        /* theme.css 在页尾加载且带 !important，这里同权加 !important，保证浮层文字始终为白色。 */
+        html[data-theme] .docs-hero h1 { color: #FFFFFF !important; }
+        html[data-theme] .docs-hero .lead { color: rgba(255, 255, 255, .76) !important; }
         .docs-card {
             background: #FFFFFF; border: 1px solid var(--line); border-radius: 12px;
             padding: 20px; margin-bottom: 16px;
             box-shadow: 0 12px 30px -24px rgba(24, 24, 27, .24);
         }
+        /* 卡片进场：淡入 + 上浮 8px。基态不写 opacity，reduced-motion 关闭后仍完整可见。 */
+        @keyframes docs-card-in {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .docs-card { animation: docs-card-in .5s ease-out both; }
+        /* .docs-shell 的第 1 个 section 是 .docs-hero，卡片从 nth-of-type(2) 起逐张 +60ms */
+        .docs-card { scroll-margin-top: 12px; }
+        .docs-card:nth-of-type(2) { animation-delay: 0ms; }
+        .docs-card:nth-of-type(3) { animation-delay: 60ms; }
+        .docs-card:nth-of-type(4) { animation-delay: 120ms; }
+        .docs-card:nth-of-type(5) { animation-delay: 180ms; }
+        .docs-card:nth-of-type(6) { animation-delay: 240ms; }
+        .docs-card:nth-of-type(7) { animation-delay: 300ms; }
+        .docs-card:nth-of-type(8) { animation-delay: 360ms; }
         .docs-card h2 {
             font-size: 15px; font-weight: 700; margin: 0 0 4px;
             display: flex; align-items: center; gap: 8px;
         }
         .docs-card h2 i { color: var(--red); }
         .docs-card p { margin: 0 0 12px; font-size: 13px; color: var(--zinc-500); }
+        /* 主线五步：编号 + 页面链接 + 一句用途 + 下一步；固定列宽保证 390px 不横向溢出。 */
+        .docs-steps { table-layout: fixed; }
+        .docs-steps th:nth-child(1), .docs-steps td:nth-child(1) { width: 34%; }
+        .docs-steps th:nth-child(2), .docs-steps td:nth-child(2) { width: 40%; }
+        .docs-steps th:nth-child(3), .docs-steps td:nth-child(3) { width: 26%; }
+        .docs-step-no { margin-right: 5px; color: var(--zinc-500); font-weight: 700; }
+        .docs-steps a {
+            color: var(--red-dark); font-weight: 600; text-decoration: none;
+            text-underline-offset: 3px;
+        }
+        .docs-steps a:hover, .docs-steps a:focus-visible { color: var(--red); text-decoration: underline; }
+        .docs-step-path {
+            display: block; margin-top: 2px; font-size: 11px;
+            overflow-wrap: anywhere;
+        }
         table { width: 100%; border-collapse: collapse; font-size: 12px; }
         th, td { padding: 9px 10px; border-bottom: 1px solid #F4F4F5; text-align: left; vertical-align: top; }
         th { color: var(--zinc-700); font-weight: 600; background: #FAFAFA; white-space: nowrap; }
@@ -66,6 +123,7 @@
         .note {
             border-left: 3px solid var(--red); background: #FAFAFA;
             border-radius: 8px; padding: 10px 12px; font-size: 12px; color: var(--zinc-700);
+            margin-top: 12px;
         }
         ul { margin: 0; padding-left: 18px; font-size: 13px; color: var(--zinc-700); }
         li { margin: 4px 0; }
@@ -76,6 +134,12 @@
             .docs-shell { padding: 20px 16px 48px; }
             table { font-size: 12px; }
             th { white-space: normal; }
+            .docs-steps th, .docs-steps td { padding: 8px 7px; }
+            /* 窄屏把余量让给「下一步」列，避免“② 议程彩排”折成两行。 */
+            .docs-steps th:nth-child(1), .docs-steps td:nth-child(1) { width: 34%; }
+            .docs-steps th:nth-child(2), .docs-steps td:nth-child(2) { width: 36%; }
+            .docs-steps th:nth-child(3), .docs-steps td:nth-child(3) { width: 30%; }
+            .docs-step-path { font-size: 10px; }
         }
 
         /* 统一主题：深色覆盖（浅色保留原观感） */
@@ -84,6 +148,10 @@
         }
         html[data-theme="dark"] .docs-card h2 i { color: var(--kt-red-ink); }
         html[data-theme="dark"] .docs-card p { color: var(--kt-text-3); }
+        html[data-theme="dark"] .docs-step-no { color: var(--kt-text-3); }
+        html[data-theme="dark"] .docs-steps a { color: var(--kt-red-ink); }
+        html[data-theme="dark"] .docs-steps a:hover,
+        html[data-theme="dark"] .docs-steps a:focus-visible { color: var(--kt-red-bright); }
         html[data-theme="dark"] .note {
             background: var(--kt-surface-2);
             border-left-color: var(--kt-red-bright);
@@ -94,6 +162,9 @@
         html[data-theme="dark"] li code {
             background: var(--kt-surface-2);
             color: var(--kt-red-ink);
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .docs-hero, .docs-card { animation: none; }
         }
     </style>
     <link rel="stylesheet" href="/assets/theme.css">
@@ -114,8 +185,49 @@
     </header>
 
     <main class="docs-shell">
-        <h1>接口与运维速查</h1>
-        <p class="lead">本页是设置页「文档 / 接口」的站内说明，列出只读接口、声纹库写入接口与安全边界；不包含重启、停止服务或修改配置文件的操作。</p>
+        <section class="docs-hero">
+            <p class="docs-hero-eyebrow">KUNVOICE · API &amp; OPS FIELD MANUAL</p>
+            <h1>接口与运维速查</h1>
+            <p class="lead">本页是接口与运维速查；会议怎么开见下方「开一场会 · 主线五步」（<a href="#meeting-mainline">① → ⑤</a>）。其余卡片只列只读接口、声纹库写入接口与安全边界，不含重启、停止服务或修改配置文件的操作。</p>
+        </section>
+
+        <section class="docs-card" id="meeting-mainline">
+            <h2><i class="bi bi-signpost-2"></i> 开一场会 · 主线五步</h2>
+            <p>第一次上手按 ① → ⑤ 顺序走，每一步做完再进下一步；中途回退不丢运行单。五步都是同一场会的准备、走台、播控、大屏与收尾。</p>
+            <div class="table-wrap">
+                <table class="docs-steps">
+                    <thead><tr><th>步骤</th><th>用途</th><th>下一步</th></tr></thead>
+                    <tbody>
+                        <tr>
+                            <td><span class="docs-step-no">①</span><a href="/kickoff.html">编排节目单</a><code class="docs-step-path">/kickoff.html</code></td>
+                            <td>准备文稿、模板、时长</td>
+                            <td>② 议程彩排</td>
+                        </tr>
+                        <tr>
+                            <td><span class="docs-step-no">②</span><a href="/meeting-agenda.html">议程彩排</a><code class="docs-step-path">/meeting-agenda.html</code></td>
+                            <td>逐项走台，确认串词、音色</td>
+                            <td>③ 接管播控</td>
+                        </tr>
+                        <tr>
+                            <td><span class="docs-step-no">③</span><a href="/console.html">接管播控</a><code class="docs-step-path">/console.html</code></td>
+                            <td>接管 Show Control、上屏、播报、推进/结束</td>
+                            <td>④ 开会大屏</td>
+                        </tr>
+                        <tr>
+                            <td><span class="docs-step-no">④</span><a href="/index.html">开会大屏</a><code class="docs-step-path">/index.html</code></td>
+                            <td>观众端数字人、字幕、投屏</td>
+                            <td>⑤ 会议纪要</td>
+                        </tr>
+                        <tr>
+                            <td><span class="docs-step-no">⑤</span><a href="/minutes.html">会议纪要</a><code class="docs-step-path">/minutes.html</code></td>
+                            <td>阅读、复制、导出</td>
+                            <td>主线结束</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="note">会议主持 <code>/host.html</code> 是辅助入口（听会、答疑、结束会议），不计入五步主线；①② 页默认隔离彩排，③ 起才写真实播控。</div>
+        </section>
 
         <section class="docs-card">
             <h2><i class="bi bi-signpost-split"></i> 常用页面入口</h2>
@@ -126,7 +238,7 @@
                         <tr><td><code>/manage.html#settings</code></td><td>运行模式、运行环境、声纹库与维护提示</td></tr>
                         <tr><td><code>/manage.html#experiment</code></td><td>实验区：外挂采集器下载、采集链接与连接状态</td></tr>
                         <tr><td><code>/host.html</code></td><td>会议主持；外挂采集使用 <code>/host.html?capture=app</code></td></tr>
-                        <tr><td><code>/index.html</code></td><td>数字人对话主页</td></tr>
+                        <tr><td><code>/index.html</code></td><td>会议大屏 / 观众端页面（主线第 ④ 步）</td></tr>
                         <tr><td><code>/assets/downloads/</code></td><td>外挂采集器安装包下载目录（静态只读）</td></tr>
                     </tbody>
                 </table>

@@ -13,6 +13,57 @@
     <script src="/assets/theme.js"></script>
     <link rel="stylesheet" href="/assets/theme.css">
     <link rel="stylesheet" href="/assets/studio-demo.css?v=20261207-studio1">
+    <style>
+    /* 演示页顶部横幅 + 缩略图 hover（仅本页，视觉层） */
+    .demo-hero { margin: 10px auto 9px; padding-inline: 16px; }
+    .demo-hero-frame {
+        position: relative;
+        display: block;
+        border-radius: 16px;
+        overflow: clip;
+        background: #0B0C10;
+        isolation: isolate;
+        box-shadow: 0 22px 46px -32px rgba(0, 0, 0, .85), inset 0 0 0 1px rgba(255, 255, 255, .06);
+    }
+    .demo-hero-frame img {
+        display: block;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 1800 / 520;
+        object-fit: cover;
+        animation: demo-hero-drift 28s ease-in-out infinite alternate;
+    }
+    @keyframes demo-hero-drift {
+        from { transform: translate3d(-1.4%, 0, 0) scale(1.05); }
+        to { transform: translate3d(1.4%, 0, 0) scale(1.05); }
+    }
+    .demo-hero-frame::after {
+        content: "";
+        position: absolute;
+        inset: auto 0 0 0;
+        height: 44%;
+        z-index: 2;
+        pointer-events: none;
+        background: linear-gradient(180deg, rgba(8, 9, 12, 0) 0%, rgba(8, 9, 12, .52) 58%, var(--kt-page-bg, #08090C) 100%);
+    }
+    html[data-theme="light"] .demo-hero-frame::after {
+        height: 32%;
+        background: linear-gradient(180deg, rgba(250, 250, 250, 0) 0%, rgba(250, 250, 250, .34) 62%, var(--kt-page-bg, #FAFAFA) 100%);
+    }
+    body.studio-demo .monitor-viewport .monitor-img {
+        transition: transform .4s ease, opacity var(--s-media, .32s) var(--s-ease, ease);
+    }
+    body.studio-demo .monitor-viewport:hover .monitor-img { transform: scale(1.03); }
+    @media (max-width: 980px) {
+        .demo-hero { margin: 8px auto 8px; padding-inline: 12px; }
+        .demo-hero-frame { border-radius: 12px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .demo-hero-frame img { animation: none; transform: none; }
+        body.studio-demo .monitor-viewport .monitor-img { transition: opacity var(--s-media, .32s) var(--s-ease, ease); }
+        body.studio-demo .monitor-viewport:hover .monitor-img { transform: none; }
+    }
+    </style>
 </head>
 <body class="studio-demo" data-concept="space">
 <svg class="icon-sprite" aria-hidden="true" focusable="false" width="0" height="0">
@@ -84,6 +135,12 @@
         <span class="kt-header-actions"></span>
     </div>
 </header>
+
+<figure class="demo-hero">
+    <span class="demo-hero-frame">
+        <img src="/assets/studio-demo/hero.webp" alt="" width="1800" height="520" decoding="async">
+    </span>
+</figure>
 
 <main class="studio-main">
     <aside class="source-rack s-panel">

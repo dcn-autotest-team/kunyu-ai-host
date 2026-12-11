@@ -1,25 +1,44 @@
-*{box-sizing:border-box}body{margin:0;font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif}html[data-theme=dark] body{background-image:none!important}.agenda-page{max-width:1180px;margin:auto;padding:14px 18px 22px}.agenda-page-top{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:0 0 10px;border-bottom:1px solid var(--kt-border)}.agenda-page-top a{color:var(--kt-text-1);font-weight:750;text-decoration:none}.agenda-scope{color:var(--kt-red-ink);font-weight:650;margin:10px 0 5px}.agenda-audio{display:flex;gap:8px 13px;align-items:center;flex-wrap:wrap;margin-bottom:11px}.agenda-audio label{color:var(--kt-text-1)}.agenda-audio input{vertical-align:middle;accent-color:var(--kt-red)}.agenda-audio p{margin:0;color:var(--kt-text-3)}.agenda-embedded .agenda-page-top{display:none}.agenda-embedded .agenda-page{padding:10px 14px 14px}@media(max-width:630px){.agenda-page{padding:10px}}
+*{box-sizing:border-box}body{margin:0;font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif}html[data-theme=dark] body{background-image:none!important}.agenda-page{max-width:1180px;margin:auto;padding:14px 18px 22px}.agenda-page-top{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:0 0 10px;border-bottom:1px solid var(--kt-border)}.agenda-page-top a{color:var(--kt-text-1);font-weight:750;text-decoration:none}.agenda-audio{display:flex;gap:8px 13px;align-items:center;flex-wrap:wrap;margin-bottom:11px}.agenda-audio label{color:var(--kt-text-1)}.agenda-audio input{vertical-align:middle;accent-color:var(--kt-red)}.agenda-audio p{margin:0;color:var(--kt-text-3)}.agenda-embedded .agenda-page-top{display:none}.agenda-embedded .agenda-page{padding:10px 14px 14px}@media(max-width:630px){.agenda-page{padding:10px}}
 .agenda-embedded [data-a=saveLocal],.agenda-embedded [data-a=loadLocal]{display:none}
-.agenda-programme{display:flex;gap:14px;align-items:center;margin:0 0 11px;padding:8px 10px;border:1px solid var(--kt-border);border-radius:10px;background:var(--kt-surface-2)}
-.agenda-programme-stage{position:relative;flex:0 0 clamp(248px,34vw,420px);width:clamp(248px,34vw,420px);aspect-ratio:16/9;border-radius:8px;overflow:hidden;border:1px solid var(--kt-border);background:#000;display:grid;place-items:center}
+.agenda-programme{display:flex;gap:14px;align-items:center;margin:0 0 11px;padding:8px 10px;border:1px solid var(--kt-border);border-radius:10px;background:linear-gradient(90deg,rgba(5,6,9,.95) 0,rgba(5,6,9,.87) 28%,rgba(5,6,9,.77) 56%,rgba(5,6,9,.70) 100%),url("./agenda/agenda-banner.webp") center/cover no-repeat,var(--kt-surface-2);animation:agendaProgrammeIn .6s ease-out both}
+.agenda-programme-stage{position:relative;flex:0 0 clamp(248px,34vw,420px);width:clamp(248px,34vw,420px);aspect-ratio:16/9;border-radius:8px;overflow:hidden;border:1px solid var(--kt-border);background:linear-gradient(rgba(6,7,9,.42),rgba(6,7,9,.74)),#000 url("./agenda/rehearsal-stage.webp") center/cover no-repeat;display:grid;place-items:center;animation:agendaStageSlowZoom 24s ease-in-out infinite alternate}
 .agenda-programme-stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+#agendaProgrammeImage:not([src]),#agendaProgrammeImage[src=""]{display:none}
 .agenda-programme-stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
 .agenda-programme-stage video:not([hidden]){display:block}
 .agenda-caption{position:absolute;left:0;right:0;bottom:0;z-index:2;padding:18px 12px 9px;background:linear-gradient(180deg,transparent,rgba(4,5,7,.82));color:#fff;text-align:center;pointer-events:none}
 .agenda-caption-name{display:inline-block;margin-right:6px;padding:1px 6px;border-radius:999px;background:rgba(255,255,255,.16);font:600 11px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;letter-spacing:.06em;vertical-align:middle;color:rgba(255,255,255,.86)}
 .agenda-caption-text{font:600 clamp(14px,1.25vw,18px)/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;text-shadow:0 1px 3px rgba(0,0,0,.85);overflow-wrap:anywhere}
 .agenda-caption[hidden]{display:none}
-#agendaProgrammeEmpty{position:absolute;inset:0;display:grid;place-items:center;padding:8px;text-align:center;font-size:12px;line-height:1.4;color:var(--kt-text-3)}
+#agendaProgrammeEmpty{position:absolute;inset:0;display:grid;place-items:center;padding:8px;text-align:center;font-size:12px;line-height:1.4;color:#D9DCE3;text-shadow:0 1px 3px rgba(0,0,0,.8)}
 #agendaProgrammeEmpty[hidden]{display:none}
 .agenda-programme-meta{display:grid;gap:2px;min-width:0}
-.agenda-programme-kicker{font:11px/1.4 ui-monospace,monospace;letter-spacing:.12em;color:var(--kt-text-3)}
-.agenda-programme-meta strong{font-size:15px;overflow-wrap:anywhere}
-.agenda-programme-meta span{color:var(--kt-text-2);font-size:13px;overflow-wrap:anywhere}
-.agenda-programme-meta small{color:var(--kt-text-3);font-size:12px}
+.agenda-programme-kicker{font:11px/1.4 ui-monospace,monospace;letter-spacing:.12em;color:#B9BDC6}
+.agenda-programme-meta strong{font-size:15px;overflow-wrap:anywhere;color:#F2F3F5}
+.agenda-programme-meta span{color:#DEE1E6;font-size:13px;overflow-wrap:anywhere}
+.agenda-programme-meta small{color:#B4B9C2;font-size:12px}
 #agendaVoiceAudition{border:1px solid var(--kt-border);border-radius:8px;background:var(--kt-surface-2);color:var(--kt-text-2);padding:5px 10px;font:inherit;font-size:13px;cursor:pointer}
 #agendaVoiceAudition:disabled{opacity:.55;cursor:default}
-.agenda-handoff{border:1px solid var(--kt-red);border-radius:8px;background:var(--kt-red);color:#fff;padding:7px 14px;font:inherit;font-size:13px;font-weight:650;cursor:pointer;flex:none;margin-left:auto}
-.agenda-handoff:hover{border-color:var(--kt-red-bright);background:var(--kt-red-bright)}
-.agenda-embedded .agenda-handoff{display:none}
 .agenda-embedded .agenda-programme-stage{flex-basis:132px;width:132px}
 @media(max-width:630px){.agenda-programme{flex-direction:column;align-items:stretch;margin-bottom:9px}.agenda-programme-stage{flex-basis:100%;width:100%}}
+@keyframes agendaProgrammeIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+@keyframes agendaStageSlowZoom{from{background-size:100% auto}to{background-size:108% auto}}
+@media(prefers-reduced-motion:reduce){.agenda-programme,.agenda-programme-stage{animation:none}}
+
+/* 正式播控条：默认收起为「隔离彩排」；接正式播控后显示租约/大屏状态。
+   保持极简磨砂：发丝边、半透明底、品牌红只做状态点。 */
+.agenda-live{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px;padding:7px 11px;border:1px solid var(--kt-border);border-radius:10px;background:var(--kt-surface-2,transparent);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.agenda-live-dot{width:8px;height:8px;border-radius:50%;background:var(--kt-text-3,#8b909a);flex:none}
+.agenda-live[data-tone=live] .agenda-live-dot{background:#4ba47a}
+.agenda-live[data-tone=warn] .agenda-live-dot{background:var(--kt-warning,#e0a63a)}
+.agenda-live[data-tone=blocked] .agenda-live-dot{background:var(--kt-red,#d7001b)}
+.agenda-live-state{font-size:13px;color:var(--kt-text-2,#c9cdd4);overflow-wrap:anywhere}
+.agenda-live-btn{border:1px solid var(--kt-border);border-radius:8px;background:var(--kt-surface-2);color:var(--kt-text-1);padding:5px 11px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.agenda-live-btn:hover:not(:disabled){border-color:var(--kt-red)}
+.agenda-live-btn:disabled{opacity:.55;cursor:default}
+.agenda-live-btn.quiet{font-weight:500;color:var(--kt-text-2)}
+.agenda-live .agenda-live-btn{margin-left:0}
+.agenda-live #agendaLiveConnect:not([hidden]){margin-left:auto}
+.agenda-embedded .agenda-live{display:none}
+#agendaLiveFrame{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1;background:#000}
+#agendaLiveFrame[hidden]{display:none}

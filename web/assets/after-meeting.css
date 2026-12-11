@@ -1,0 +1,642 @@
+/* 客户版单场会后纪要页（/after-meeting.html?t=…）
+ * 极简磨砂：烟熏玻璃浮层 0.68 / 0.65 + 16px 背景模糊，26px 圆角，
+ * 1px 发丝边 + 上沿镜面高光 + 大而软投影，品牌红只做 5px 同步点与标题下 16×2px 短线。
+ * 本文档只负责页面外框与状态，纪要正文样式来自 minutes-doc.css（复用，不复制）。 */
+
+:root {
+    --am-glass: rgba(20, 21, 25, .68);
+    --am-glass-strong: rgba(24, 25, 30, .86);
+    --am-line: var(--kt-border, #3A3C42);
+    --am-line-soft: var(--kt-border-2, #2C2E34);
+    --am-ink: var(--kt-text-1, #E8E9EC);
+    --am-ink-2: var(--kt-text-2, #C9CCD2);
+    --am-ink-3: var(--kt-text-3, #A1A1AA);
+    --am-ink-4: var(--kt-text-4, #71717A);
+    --am-surface-2: var(--kt-surface-2, rgba(255, 255, 255, .055));
+    --am-radius: 26px;
+    --am-blur: 16px;
+    --am-shadow: 0 40px 100px -36px rgba(0, 0, 0, .78), 0 1px 0 rgba(255, 255, 255, .06) inset;
+    --am-red: var(--kt-red, #D7001B);
+    --am-focus: 0 0 0 3px rgba(215, 0, 27, .28);
+}
+
+html[data-theme="light"] {
+    --am-glass: rgba(250, 250, 250, .65);
+    --am-glass-strong: rgba(255, 255, 255, .9);
+    --am-line: var(--kt-border, #D4D4D8);
+    --am-line-soft: var(--kt-border-2, #E4E4E7);
+    --am-ink: var(--kt-text-1, #18181B);
+    --am-ink-2: var(--kt-text-2, #3F3F46);
+    --am-ink-3: var(--kt-text-3, #52525B);
+    --am-ink-4: var(--kt-text-4, #71717A);
+    --am-surface-2: var(--kt-surface-2, #F4F4F5);
+    --am-shadow: 0 32px 80px -32px rgba(24, 24, 27, .45), 0 1px 0 rgba(255, 255, 255, .9) inset;
+}
+
+* { box-sizing: border-box; }
+
+/* hidden 属性必须压过按钮/分段的 display 设定（否则 #amRetry 等仍可见）。 */
+[hidden] { display: none !important; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body.am-page {
+    margin: 0;
+    min-height: 100vh;
+    color: var(--am-ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    font-size: 13px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+.am-shell {
+    width: min(980px, 100%);
+    margin: 0 auto;
+    padding: 34px 28px 56px;
+}
+
+/* ── 顶部：品牌 + 类型标识 ───────────────────────────── */
+.am-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 0 6px 16px;
+}
+
+.am-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.am-brand-mark {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--am-red);
+    flex: none;
+}
+
+.am-brand-text { display: inline-flex; flex-direction: column; min-width: 0; }
+
+.am-brand-name {
+    font-size: 14px;
+    font-weight: 650;
+    letter-spacing: -.01em;
+    color: var(--am-ink);
+    white-space: nowrap;
+}
+
+.am-brand-sub {
+    margin-top: 1px;
+    font-size: 10.5px;
+    letter-spacing: .08em;
+    color: var(--am-ink-4);
+    white-space: nowrap;
+}
+
+.am-top-side { display: inline-flex; align-items: center; gap: 8px; }
+
+.am-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 26px;
+    padding: 0 11px;
+    border-radius: 999px;
+    border: 1px solid var(--am-line);
+    background: var(--am-surface-2);
+    color: var(--am-ink-2);
+    font-size: 11px;
+    letter-spacing: .01em;
+    white-space: nowrap;
+}
+
+.am-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--am-red);
+    flex: none;
+}
+
+/* ── 玻璃卡（26px 圆角 / 发丝边 / 上沿镜面高光 / 大软投影）── */
+.am-card {
+    position: relative;
+    border-radius: var(--am-radius);
+    border: 1px solid var(--am-line);
+    background: var(--am-glass);
+    box-shadow: var(--am-shadow);
+    -webkit-backdrop-filter: blur(var(--am-blur)) saturate(1.05);
+    backdrop-filter: blur(var(--am-blur)) saturate(1.05);
+    overflow: hidden;
+}
+
+.am-card::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 1px;
+    background: linear-gradient(90deg, rgba(255, 255, 255, .34), rgba(255, 255, 255, .02) 72%);
+    pointer-events: none;
+    z-index: 1;
+}
+
+html[data-theme="light"] .am-card::before {
+    background: linear-gradient(90deg, rgba(255, 255, 255, .95), rgba(255, 255, 255, .25) 72%);
+}
+
+/* ── 头部：标题 / 时间 / 工具栏 ───────────────────────── */
+.am-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 28px 30px 20px;
+    border-bottom: 1px solid var(--am-line-soft);
+}
+
+.am-title-wrap { min-width: 0; }
+
+.am-eyebrow {
+    margin: 0;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--am-ink-4);
+    letter-spacing: .02em;
+}
+
+.am-title {
+    margin: 6px 0 0;
+    font-size: 26px;
+    line-height: 1.28;
+    font-weight: 680;
+    letter-spacing: -.02em;
+    color: var(--am-ink);
+    overflow-wrap: anywhere;
+}
+
+.am-title::after {
+    content: "";
+    display: block;
+    width: 16px;
+    height: 2px;
+    margin-top: 10px;
+    background: var(--am-red);
+}
+
+.am-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    font-size: 12px;
+    color: var(--am-ink-3);
+    font-variant-numeric: tabular-nums;
+}
+
+.am-meta-sep {
+    width: 1px;
+    height: 10px;
+    background: var(--am-line);
+    flex: none;
+}
+
+.am-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+    padding-top: 2px;
+}
+
+.am-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 13px;
+    border-radius: 10px;
+    border: 1px solid var(--am-line);
+    background: var(--am-surface-2);
+    color: var(--am-ink);
+    font: inherit;
+    font-size: 12px;
+    letter-spacing: .01em;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color .16s ease, border-color .16s ease, color .16s ease, opacity .16s ease;
+}
+
+.am-btn:hover:not(:disabled) { border-color: var(--am-ink-4); }
+.am-btn:active:not(:disabled) { transform: translateY(.5px); }
+.am-btn:focus-visible { outline: none; box-shadow: var(--am-focus); }
+.am-btn:disabled { opacity: .42; cursor: not-allowed; }
+
+.am-btn-quiet { background: transparent; color: var(--am-ink-2); }
+.am-btn-quiet:hover:not(:disabled) { background: var(--am-surface-2); }
+
+.am-btn.is-flash { border-color: var(--am-red); color: var(--am-red); }
+
+/* ── 分段视图切换（中性，不做红色色块 tab）──────────────── */
+.am-tabs {
+    display: inline-flex;
+    gap: 2px;
+    margin: 18px 30px 0;
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--am-surface-2);
+    border: 1px solid var(--am-line-soft);
+}
+
+.am-tab {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--am-ink-3);
+    font: inherit;
+    font-size: 12px;
+    letter-spacing: .01em;
+    padding: 6px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background-color .16s ease, color .16s ease, box-shadow .16s ease;
+}
+
+.am-tab:hover { color: var(--am-ink); }
+.am-tab.is-active {
+    background: var(--am-glass-strong);
+    color: var(--am-ink);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .22), 0 1px 0 rgba(255, 255, 255, .06) inset;
+}
+
+html[data-theme="light"] .am-tab.is-active {
+    background: #FFFFFF;
+    box-shadow: 0 1px 2px rgba(24, 24, 27, .1);
+}
+
+.am-tab:focus-visible { outline: none; box-shadow: var(--am-focus); }
+
+/* ── 内容区 / 骨架 / 状态 ─────────────────────────────── */
+.am-body { padding: 18px 30px 30px; }
+
+.am-body[data-state="loading"] .am-skeleton { display: flex; }
+.am-body[data-state="loading"] .am-state,
+.am-body[data-state="loading"] .am-view { display: none; }
+
+.am-body[data-state="error"] .am-skeleton,
+.am-body[data-state="error"] .am-view { display: none; }
+.am-body[data-state="error"] .am-state { display: flex; }
+
+.am-body[data-state="empty"] .am-skeleton,
+.am-body[data-state="empty"] .am-view { display: none; }
+.am-body[data-state="empty"] .am-state { display: flex; }
+
+.am-body[data-state="ready"] .am-skeleton,
+.am-body[data-state="ready"] .am-state { display: none; }
+.am-body[data-state="ready"] .am-view:not([hidden]) { display: block; }
+
+/* 骨架：三条文本线 + 一块内容，避免白屏 */
+.am-skeleton {
+    display: none;
+    flex-direction: column;
+    gap: 12px;
+    padding: 6px 0 10px;
+}
+
+.am-skel-line,
+.am-skel-block {
+    display: block;
+    border-radius: 8px;
+    background: linear-gradient(90deg, var(--am-surface-2) 0%, var(--am-line-soft) 42%, var(--am-surface-2) 84%);
+    background-size: 220% 100%;
+    animation: amShimmer 1.35s ease-in-out infinite;
+}
+
+.am-skel-line { height: 12px; }
+.am-skel-line.is-title { height: 22px; width: 46%; margin-bottom: 6px; }
+.am-skel-line.is-wide { width: 92%; }
+.am-skel-line.is-mid { width: 64%; }
+.am-skel-block { height: 148px; border-radius: 14px; margin-top: 8px; }
+
+@keyframes amShimmer {
+    0% { background-position: 110% 0; }
+    100% { background-position: -10% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .am-skel-line, .am-skel-block { animation: none; }
+}
+
+/* 失效 / 缺纪要 / 网络错误 */
+.am-state {
+    display: none;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 30px 0 26px;
+}
+
+.am-state-mark {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--am-red);
+    margin-bottom: 14px;
+}
+
+.am-state-title {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 650;
+    letter-spacing: -.015em;
+    color: var(--am-ink);
+}
+
+.am-state-text {
+    margin: 0;
+    max-width: 56ch;
+    font-size: 13px;
+    color: var(--am-ink-3);
+}
+
+.am-state .am-btn { margin-top: 12px; }
+
+/* 打印专用小标题（屏幕不显示，打印时两段各自带标题） */
+.am-print-label { display: none; }
+
+/* ── 纪要正文复用区的轻量对齐（不改 minutes-doc.css）──────── */
+.am-view .md-hero { display: none; }
+.am-view .md-foot { display: none; }
+/* 客户版隐藏内部「资料依据与缺口」：生产纪要必带 KB 溯源（资料卡标题/待补清单），
+ * 只给内部看的排障信息不能出现在客户页；@media print 只强制 .am-view 容器显示，
+ * 不覆盖内部 section，所以同一条规则对屏幕与打印都生效。 */
+.am-view .md-evidence { display: none !important; }
+.am-view .md-doc { font-size: 13.5px; }
+.am-view .md-stat-value,
+.am-view .md-transcript-time,
+.am-view .md-date,
+.am-view .md-meta { font-variant-numeric: tabular-nums; }
+
+/* ── 会议资料（PPT）/ 会议录屏（会后增量材料）────────────────
+ * 只读展示：有文件才挂页图/视频/下载，无文件只给明确空态，不放假链接。 */
+.am-media {
+    padding: 24px 30px 26px;
+    border-top: 1px solid var(--am-line-soft);
+}
+
+.am-media-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px 16px;
+    flex-wrap: wrap;
+}
+
+.am-media-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -.01em;
+    color: var(--am-ink);
+}
+
+.am-media-title::after {
+    content: "";
+    display: block;
+    width: 16px;
+    height: 2px;
+    margin-top: 8px;
+    background: var(--am-red);
+}
+
+.am-media-meta {
+    margin: 0;
+    font-size: 11.5px;
+    color: var(--am-ink-4);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.am-media-note {
+    margin: 14px 0 0;
+    font-size: 12.5px;
+    color: var(--am-ink-3);
+}
+
+.am-media-hint {
+    margin: 4px 0 0;
+    font-size: 11.5px;
+    color: var(--am-ink-4);
+    max-width: 56ch;
+}
+
+.am-media-retry { margin-top: 12px; }
+
+/* 仅打印用的录屏说明（屏幕上由 video/下载替代，不重复占位）。 */
+.am-media-print-note { display: none; }
+
+/* 页图网格：桌面 4 列，窄屏 2 列；minmax(0,1fr) 保证不横向溢出。 */
+.am-deck-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 14px;
+}
+
+.am-deck-item {
+    display: block;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid var(--am-line-soft);
+    background: var(--am-surface-2);
+    line-height: 0;
+}
+
+.am-deck-item img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: contain;
+    background: rgba(0, 0, 0, .32);
+}
+
+html[data-theme="light"] .am-deck-item img { background: #E4E4E7; }
+
+.am-deck-item:hover { border-color: var(--am-ink-4); }
+.am-deck-item:focus-visible { outline: none; box-shadow: var(--am-focus); }
+
+.am-rec-body {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    margin-top: 14px;
+}
+
+.am-rec-video {
+    display: block;
+    width: 100%;
+    max-height: 66vh;
+    border-radius: 14px;
+    border: 1px solid var(--am-line-soft);
+    background: #000;
+}
+
+.am-rec-download { text-decoration: none; }
+
+/* ── 页脚 ─────────────────────────────────────────────── */
+.am-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 18px;
+    padding: 14px 30px 18px;
+    border-top: 1px solid var(--am-line-soft);
+    font-size: 11px;
+    color: var(--am-ink-4);
+}
+
+/* ── 移动端：单栏、可读字号、按钮整行 ─────────────────── */
+@media (max-width: 760px) {
+    .am-shell { padding: 20px 12px 40px; }
+    .am-top { padding: 0 4px 12px; }
+
+    .am-head {
+        flex-direction: column;
+        gap: 16px;
+        padding: 20px 18px 16px;
+    }
+
+    .am-title { font-size: 21px; }
+    .am-meta { font-size: 11.5px; }
+
+    .am-actions { width: 100%; }
+    .am-btn { flex: 1 1 auto; height: 36px; }
+
+    .am-tabs { margin: 14px 18px 0; width: calc(100% - 36px); }
+    .am-tab { flex: 1 1 0; padding: 7px 10px; }
+
+    .am-body { padding: 14px 18px 22px; }
+    .am-view .md-doc { font-size: 14px; }
+    .am-state { padding: 22px 0 18px; }
+    .am-state-title { font-size: 17px; }
+
+    .am-media { padding: 18px 18px 20px; }
+    .am-media-title { font-size: 14.5px; }
+    .am-deck-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .am-rec-body { gap: 8px; }
+
+    .am-foot { padding: 12px 18px 16px; }
+}
+
+/* ── 打印 / 另存 PDF：白底黑字，隐藏工具栏与 tab，两段全出 ── */
+@media print {
+    @page { margin: 14mm 13mm; }
+
+    :root {
+        --am-line: #D4D4D8;
+        --am-line-soft: #E4E4E7;
+        --am-ink: #000000;
+        --am-ink-2: #18181B;
+        --am-ink-3: #3F3F46;
+        --am-ink-4: #71717A;
+    }
+
+    html, body.am-page {
+        background: #FFFFFF !important;
+        background-image: none !important;
+        color: #000000 !important;
+    }
+
+    .am-shell { width: 100%; max-width: none; padding: 0; margin: 0; }
+
+    .am-top, .am-actions, .am-tabs, .am-foot, .kunyu-theme-toggle { display: none !important; }
+
+    .am-card,
+    .am-card::before {
+        border: 0 !important;
+        background: #FFFFFF !important;
+        background-image: none !important;
+        box-shadow: none !important;
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+        border-radius: 0 !important;
+    }
+
+    .am-head { padding: 0 0 12px; border-bottom: 1px solid #D4D4D8; }
+    .am-title { font-size: 22px; color: #000000 !important; }
+    .am-title::after { background: #B00016 !important; }
+    .am-eyebrow, .am-meta { color: #3F3F46 !important; }
+
+    .am-body { padding: 14px 0 0; }
+
+    /* 打印时摘要与文字记录都输出（屏幕上一次只看一段） */
+    .am-body .am-skeleton,
+    .am-body .am-state { display: none !important; }
+    .am-body .am-view { display: block !important; }
+
+    .am-print-label {
+        display: block !important;
+        margin: 18px 0 8px;
+        padding-bottom: 6px;
+        border-bottom: 1px solid #D4D4D8;
+        font-size: 12px;
+        font-weight: 650;
+        letter-spacing: .02em;
+        color: #18181B;
+    }
+    .am-print-label-summary { display: none !important; }
+
+    .am-view .md-hero { display: none !important; }
+    .am-view .md-doc { color: #000000 !important; font-size: 12pt; }
+    .am-view .md-summary,
+    .am-view .md-stat,
+    .am-view .md-todo-item,
+    .am-view .md-chapter,
+    .am-view .md-agenda-row,
+    .am-view .md-empty {
+        background: #FFFFFF !important;
+        background-image: none !important;
+        box-shadow: none !important;
+        border-color: #D4D4D8 !important;
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+    }
+
+    .am-view .md-transcript-row,
+    .am-view .md-summary,
+    .am-view .md-todo-item,
+    .am-view .md-chapter { break-inside: avoid; page-break-inside: avoid; }
+
+    .am-view .md-section { break-inside: auto; }
+
+    /* 会后材料：PPT 只打印标题+页数（几十页页图不打）；录屏只留“有无”说明。 */
+    .am-media { padding: 14px 0 0; }
+    .am-media-hint, .am-media-meta { color: #3F3F46 !important; }
+    .am-media-retry,
+    .am-deck-grid,
+    .am-rec-body,
+    .am-rec-video,
+    .am-rec-download { display: none !important; }
+    .am-deck-item { break-inside: avoid; page-break-inside: avoid; }
+    .am-media-title { color: #000000 !important; }
+    .am-media-title::after { background: #B00016 !important; }
+    .am-media-note { color: #18181B !important; }
+    .am-media-print-note:not([hidden]) {
+        display: block !important;
+        margin: 10px 0 0;
+        font-size: 11.5px;
+        color: #18181B !important;
+    }
+}

@@ -1,6 +1,6 @@
 /* 会议主线 · 五步流程条
  * 只读展示：读取 /api/show/state 与 /api/host/status，不接管、不上屏、不改会议。
- * 挂载方式：页面里放 <nav data-meeting-flow="kickoff|agenda|console|host|minutes">。
+ * 挂载方式：页面里放 <nav data-meeting-flow="kickoff|agenda|stage|minutes">（console-next 不挂）。
  * 导航：下一步优先走页面注册的 KunyuMeetingFlow.onNext（带交接），没有注册时按步骤链接打开；
  * 上一步与“已走步骤”可回退，回退只换页面不写交接单，并带上 ?from=<当前步骤> 让上一页恢复运行单。
  * 播控/大屏同时只能有一页，回退到这两步时复用已开的标签页，不再重开一页顶掉正在播的画面。
@@ -115,7 +115,7 @@
         const baseNow = '第 ' + STEPS[current].n + ' 步 · ' + STEPS[current].label;
         const now = make('span', 'kt-flow-now', baseNow);
         const actions = make('div', 'kt-flow-actions');
-        head.append(kicker, now, actions);
+        head.append(kicker, now);
 
         const next = STEPS[current + 1] || null;
         const prev = STEPS[current - 1] || null;
@@ -248,8 +248,8 @@
         });
 
         nav.classList.add('kt-flow');
-        nav.replaceChildren(head, list);
-        if (nav.dataset.note) nav.append(make('p', 'kt-flow-note', nav.dataset.note));
+        nav.replaceChildren(head, list, actions);
+        if (nav.dataset.note) nav.title = nav.dataset.note;
         nav.removeAttribute('hidden');
 
         function setChip(key, text, tone, titleText) {
@@ -274,9 +274,14 @@
             else setChip('agenda', plan ? '待彩排' : '', 'wait');
         }
 
+        function setNow(text) {
+            if (now.textContent !== text) now.textContent = text;
+            now.title = text; // 单行省略时仍可悬停看全文。
+        }
+
         function paintNow(show, host) {
             if (stepKey === 'console' && window.KunyuDirectorPhase) {
-                now.textContent = baseNow; // 已由专门的会议进度行展示，不重复或混用 ASR 在听状态。
+                setNow(baseNow); // 已由专门的会议进度行展示，不重复或混用 ASR 在听状态。
                 return;
             }
             if (host && host.running) {
@@ -284,19 +289,19 @@
                 const index = Number(host.brain && host.brain.current);
                 const item = Number.isInteger(index) && index >= 0 ? agenda[index] : null;
                 if (item && typeof item.title === 'string' && item.title.trim()) {
-                    now.textContent = baseNow + ' · 进行中 ' + (index + 1) + '/' + agenda.length + ' · ' + item.title;
+                    setNow(baseNow + ' · 进行中 ' + (index + 1) + '/' + agenda.length + ' · ' + item.title);
                 } else {
-                    now.textContent = baseNow + ' · 进行中';
+                    setNow(baseNow + ' · 进行中');
                 }
                 return;
             }
             const meeting = show && show.meeting ? show.meeting : null;
             if (meeting && meeting.running) {
                 const title = typeof meeting.item_title === 'string' ? meeting.item_title.trim() : '';
-                now.textContent = baseNow + ' · 进行中' + (title ? ' · ' + title : '');
+                setNow(baseNow + ' · 进行中' + (title ? ' · ' + title : ''));
                 return;
             }
-            now.textContent = baseNow;
+            setNow(baseNow);
         }
 
         async function getData(path) {
@@ -346,7 +351,10 @@
                     ? ['discussing','closing'].includes(host?.brain?.state)
                     : !!((host && host.running) ||
                     (show && show.meeting && show.meeting.running));
+                const meetingPhase = show && show.meeting
+                    ? String(show.meeting.phase || show.meeting.state || '').toLowerCase() : '';
                 if (meetingRunning) setChip('stage', '进行中', 'live');
+                else if (meetingPhase === 'starting') setChip('stage', '即将开始', 'wait');
                 else if (host && host.last_minutes_path) setChip('stage', '上场已结束', 'ok');
                 else if (host) setChip('stage', '未开会', 'wait');
                 if (host) {

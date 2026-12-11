@@ -76,3 +76,40 @@
 .rehearsal .lesson-target { outline: 2px solid var(--s-pvw); outline-offset: 1px; }
 .rehearsal .lesson-target:focus-visible { outline: 3px double currentColor; outline-offset: 3px; }
 @media (forced-colors: active) { .rehearsal .lesson-target { outline-color: Highlight; } }
+
+/* Hero banner above the brief: dark plate, bottom fades into the desk, tiny drift. */
+.rehearsal .lesson-hero {
+    position: relative;
+    margin: 0;
+    overflow: hidden;
+    border-radius: var(--s-radius);
+    background: #08090C;
+    -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 70%, transparent 100%);
+}
+.rehearsal .lesson-hero-img {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1800 / 520;
+    object-fit: cover;
+    animation: lesson-hero-drift 28s ease-in-out infinite alternate;
+    will-change: transform;
+}
+@keyframes lesson-hero-drift {
+    from { transform: scale(1.06) translate3d(1.2%, 0, 0); }
+    to { transform: scale(1.06) translate3d(-1.2%, 0, 0); }
+}
+/* Monitor stills breathe very slowly; transform only, so lesson state swaps stay untouched. */
+.rehearsal .monitor-viewport .monitor-img {
+    transform-origin: 50% 45%;
+    animation: lesson-monitor-breathe 18s ease-in-out infinite alternate;
+    will-change: transform;
+}
+@keyframes lesson-monitor-breathe {
+    from { transform: scale(1); }
+    to { transform: scale(1.03); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .rehearsal .lesson-hero-img, .rehearsal .monitor-viewport .monitor-img { animation: none; transform: none; }
+}

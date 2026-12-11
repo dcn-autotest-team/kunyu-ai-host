@@ -55,6 +55,7 @@
         syncFallbackTimer: null,
         statusTimer: null,
         frameTimer: null,
+        viewerVisibleTimer: null,
         canvas: null,
         frameSeq: 0,
         audioSeq: 0,
@@ -104,6 +105,16 @@
         pollInFlight: false,
         pollForceOnce: false,
         toastTimer: null,
+        // 连接中断提示：everConnected 避免首屏冷启动失败也报“中断”；
+        // linkNotice 记录“重连中”提示是否还在屏上，恢复后换成“已重新连接”。
+        everConnected: false,
+        linkNotice: false,
+
+        // 最近一次 ShowState 里的会议实例/状态：display 媒体据此加入当前节目，
+        // 会议 closed 或实例切换时立即停播。
+        meetingInstance: '',
+        meetingState: '',
+        meetingRunning: false,
     };
 
     // avatar_start 后处于 connecting 的容忍时长：超过就认为上一次连接卡死，
@@ -233,6 +244,7 @@
     // rVFC，不能把这段“不可见”误判成媒体断流；同时重新挂一次大屏时钟，
     // 防止浏览器在后台把 rVFC 回调取消。
     document.addEventListener('visibilitychange', function () {
+        if (st.viewer) sendViewerVisibility(st.ws);
         if (document.hidden) return;
         try { if (typeof lastVideoFrameAt !== 'undefined') lastVideoFrameAt = Date.now(); } catch (e) { /* 非舞台页 */ }
         syncBigscreenClock(true);
@@ -357,6 +369,10 @@
             sessionid: readSessionId(),
             conn: readConnState(),
             viewport: viewportInfo(),
+            // 控制面新名字：operator=可写舞台，display=只读订阅（旧 stage/viewer 兼容）。
+            role: st.viewer ? 'display' : 'operator',
+            viewer: !!st.viewer,
+            display: !!st.viewer,
         };
     }
 
@@ -424,13 +440,15 @@
         } catch (e) { /* 提示失败不影响控制面 */ }
     }
 
-    function notice(text) {
+    // opts 直接交给页面层 flashMonitorNotice：sticky=true 表示提示在屏上
+    // 保留到下一次 notice（重连中→已重新连接），否则沿用 2.2s 自动淡出。
+    function notice(text, opts) {
         const msg = String(text || '').slice(0, 300);
         try {
             const el = document.getElementById('monitorNotice');
             const fn = pageFn('flashMonitorNotice');
             if (fn && el) {
-                fn(msg);
+                fn(msg, opts);
                 return;
             }
         } catch (e) { /* ignore */ }
@@ -810,6 +828,8 @@
 
     // 独立提醒走唯一主舞台声道，不复用数字人的 <audio>，不改节目画面。
     let stageAudioKey = '', stageAudioGeneration = 0, stageAudioLease = null, stageAudioMeetingRunning = false, stageClip = null;
+    // 文字提醒播放期间同屏上字幕；停止/播完/切换时撤下，避免字幕比声音多留。
+    let stageClipCaption = false;
 
     function stopStageClip(reason) {
         const clip = stageClip;
@@ -825,6 +845,11 @@
             clip.el.load();
         }
         if (clip.url) URL.revokeObjectURL(clip.url);
+        if (stageClipCaption) {
+            stageClipCaption = false;
+            const clear = pageFn('clearSubtitles');
+            if (clear) try { clear(); } catch (e) { /* ignore */ }
+        }
         clip.cancel(Error(reason || '本条语音已停止'));
     }
 
@@ -923,6 +948,14 @@
                 await clip.el.play(); // Chromium resolves after playback starts; never ACK a mere download.
                 checkStageClip(clip);
                 if (clip.el.paused || clip.el.muted) throw Error('舞台尚未开始播放');
+                // 文字提醒带 text：与声音同时上字幕；WAV 上传没有文本就不猜字幕。
+                if (args.text) {
+                    const show = pageFn('showSubtitleCue');
+                    if (show) try {
+                        show(String(args.text).slice(0, 1200), '鲲语', false);
+                        stageClipCaption = true;
+                    } catch (e) { /* 字幕失败不影响声音 */ }
+                }
             })()]);
             clearTimeout(clip.deadline);
             return {started: true};
@@ -1215,6 +1248,29 @@
         st.state = state;
         st.hasApplied = true;
         clearSyncFallback();
+
+        // 会议实例/状态：display 媒体用 meeting.instance_id 加入当前节目；
+        // 会议 closed（或 running 由 true 变 false）时由页面停掉 display 订阅。
+        const meeting = state.meeting && typeof state.meeting === 'object' ? state.meeting : null;
+        if (meeting) {
+            const prevInstance = st.meetingInstance;
+            const prevRunning = st.meetingRunning;
+            const instance = typeof meeting.instance_id === 'string' ? meeting.instance_id.trim() : '';
+            if (instance) st.meetingInstance = instance;
+            st.meetingState = String(meeting.state || '').toLowerCase();
+            st.meetingRunning = meeting.running === true;
+            const closed = ['closed', 'ended', 'failed'].includes(st.meetingState)
+                || (prevRunning && meeting.running === false);
+            try {
+                window.dispatchEvent(new CustomEvent('kunyu-show-meeting-state', {detail: {
+                    instance_id: st.meetingInstance,
+                    state: st.meetingState,
+                    running: st.meetingRunning,
+                    closed: closed,
+                    instance_changed: !!instance && !!prevInstance && instance !== prevInstance,
+                }}));
+            } catch (e) { /* 宿主无 CustomEvent 时忽略 */ }
+        }
 
         const scene = applyProgram(state.program || {});
         applyGraphic(state.graphic || {}, scene);
@@ -1981,6 +2037,8 @@
         notice(code === 4009
             ? '舞台页已由另一个页面接管；本页待命并转为只读观众屏，节目照常跟随。'
             : '另一个大屏页占着舞台位（可能已最小化）；本页待命并转为只读观众屏，舞台页关闭后会自动接管。');
+        // 让位是被服务端接管，不是链路中断：撤掉“重连中”标记，避免 viewer 重连后误报“已重新连接”。
+        st.linkNotice = false;
     }
 
     // 服务端在舞台页离开后通知观众屏去抢舞台位；可见页才抢，后台页等切到前台。
@@ -1998,6 +2056,12 @@
     function handlePromote(data) {
         const state = extractState(data);
         if (state) applyState(state, {readOnly: st.viewer, force: true});
+        // display（旧 viewer）永远只读：服务端建议接管时也不抢舞台位，
+        // 只有 operator 页面（非 viewer）才升级为 stage。
+        if (st.viewer) {
+            st.promotePending = false;
+            return;
+        }
         if (document.hidden) {
             st.promotePending = true;
             return;
@@ -2044,6 +2108,19 @@
         statusNow();
     }
 
+    function sendViewerVisibility(ws) {
+        if (!ws || ws !== st.ws || !st.viewer || ws.readyState !== WebSocket.OPEN) return;
+        send({type: 'ping', visible: document.visibilityState !== 'hidden'});
+    }
+
+    function startViewerVisibility(ws) {
+        clearInterval(st.viewerVisibleTimer);
+        st.viewerVisibleTimer = setInterval(function () {
+            sendViewerVisibility(ws);
+        }, 5000);
+        sendViewerVisibility(ws);
+    }
+
     function connect(role) {
         if (st.stopped) return;
         if (st.ws && (st.ws.readyState === WebSocket.CONNECTING || st.ws.readyState === WebSocket.OPEN)) {
@@ -2075,12 +2152,24 @@
             if (st.ws !== ws) return;
             mediaKey = '';  // This socket needs its own server hello, even after a hot restart.
             st.retry = 0;
+            st.everConnected = true;
+            if (st.linkNotice) {
+                // 断线提示在屏上时换成短暂“已重新连接”，随后自动淡出。
+                st.linkNotice = false;
+                notice('已重新连接');
+            }
             stopPolling();
             installCaptionHook();
             if (asViewer) {
-                // 观众屏只读：不发 status、不报帧，等 hello/state 即可。
+                // 观众屏只读：不发 status、不报帧；只报“是否真的在屏幕前”，
+                // 服务端据此避免把现役舞台位让给后台的观众屏（乒乓）。
+                // hello 仍声明 role=display/viewer=true，便于控制面区分两种只读页。
+                send({type: 'hello', data: helloPayload()});
+                startViewerVisibility(ws);
                 return;
             }
+            clearInterval(st.viewerVisibleTimer);
+            st.viewerVisibleTimer = null;
             const hello = helloPayload();
             if (returnMediaKey) hello.return_media = returnMediaKey;
             returnMediaKey = '';
@@ -2140,6 +2229,8 @@
             st.ws = null;
             resetStageAudio();
             mediaKey = '';
+            clearInterval(st.viewerVisibleTimer);
+            st.viewerVisibleTimer = null;
             stopLoops();
             resetAudioBuffers();
             clearSyncFallback();
@@ -2169,6 +2260,11 @@
             // 普通控制 WS 抖动/被服务端短暂断开：不要动 avatar_reconnect 的
             // 700ms 定时器——它是“媒体层 stop()+start()”，与这条控制 WS 无关，
             // 无条件取消会让「连接数字人」在有残留/刚抖线时表现为“什么都没发生”。
+            // 但断线本身要可见：sticky 提示留到重连 onopen 换掉，避免静默重连。
+            if (st.everConnected && !st.linkNotice) {
+                st.linkNotice = true;
+                notice('连接中断，正在重连…', {sticky: true, warn: true});
+            }
             scheduleReconnect();
         };
 
@@ -2184,6 +2280,7 @@
         const wasActive = !!(st.ws || st.pollTimer);
         st.stopped = true;
         st.standby = false;
+        st.linkNotice = false;  // 手动断开后不再等重连提示；下一次 start 也不报“已重新连接”。
         if (st.retryTimer) {
             clearTimeout(st.retryTimer);
             st.retryTimer = null;
@@ -2309,6 +2406,11 @@
         __showAgent: true,
         version: VERSION,
         status: function () { return statusPayload(); },
+        // 页面角色：operator 持有舞台位并写控制面；display 只订阅 ShowState/媒体。
+        role: function () { return st.viewer ? 'display' : 'operator'; },
+        isDisplay: function () { return !!st.viewer; },
+        meetingInstance: function () { return st.meetingInstance || ''; },
+        meetingState: function () { return st.meetingState || ''; },
         syncNow: syncNow,
         syncBigscreenClock: syncBigscreenClock,
         mediaAvailable: () => !!mediaKey && !st.standby && st.ws?.readyState === WebSocket.OPEN,
@@ -2335,6 +2437,29 @@
         start: startControl,
     };
 
+    // 浏览器断网时已建立的 WS 不会马上触发 onclose（Chromium 只在网络事件上
+    // 报 navigator.onLine=false）：显式关掉这条死连接，让 scheduleReconnect
+    // 接管，恢复后 onopen 负责把“重连中”换成“已重新连接”。
+    function bindNetworkLink() {
+        window.addEventListener('offline', function () {
+            if (st.stopped || st.standby || !st.everConnected || st.linkNotice) return;
+            st.linkNotice = true;
+            notice('网络已断开，正在等待重连…', {sticky: true, warn: true});
+            const ws = st.ws;
+            if (ws) { try { ws.close(4000, 'offline'); } catch (e) { /* ignore */ } }
+        });
+        window.addEventListener('online', function () {
+            if (st.stopped || !st.linkNotice) return;
+            // 网络恢复：不要等退避计时（最坏 15s），立即重连。
+            if (st.retryTimer) {
+                clearTimeout(st.retryTimer);
+                st.retryTimer = null;
+            }
+            st.retry = 0;
+            if (!st.ws) connect();
+        });
+    }
+
     function init() {
         installStyles();
         ensureOverlays();
@@ -2350,6 +2475,7 @@
         installCaptionHook();
         bindKeys();
         bindAudioResume();
+        bindNetworkLink();
         document.getElementById('audio')?.addEventListener('volumechange', function () {
             refreshStageClip();
             if (stageClip?.el) stageClip.el.volume = this.volume;

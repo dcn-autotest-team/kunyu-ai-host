@@ -423,6 +423,56 @@
             border-color: var(--kt-red-bright) !important;
         }
         html[data-theme] audio { color-scheme: inherit; }
+
+        /* ========== 宽幅头图（16:5） ========== */
+        .hero-banner {
+            position: relative;
+            margin: 0 0 20px;
+            border-radius: 16px;
+            overflow: hidden;
+            isolation: isolate;
+            background: #08090C;
+            box-shadow: 0 18px 44px -24px rgba(0, 0, 0, .6);
+        }
+
+        .hero-banner img {
+            display: block;
+            width: 100%;
+            height: auto;
+            aspect-ratio: 16 / 5;
+            object-fit: cover;
+            transform: scale(1.08);
+            animation: hero-pan 28s ease-in-out infinite alternate;
+        }
+
+        .hero-banner::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            background: linear-gradient(to bottom, rgba(8, 9, 12, 0) 58%, rgba(8, 9, 12, .82) 100%);
+        }
+
+        @keyframes hero-pan {
+            from { transform: scale(1.08) translateX(-1.1%); }
+            to   { transform: scale(1.08) translateX(1.1%); }
+        }
+
+        /* ========== 窄屏：品牌区/操作区不横向溢出（T-15） ==========
+           kutai-logo.png 是 2221×223 的超宽字标，按 32px 高渲染约 319px 宽；
+           375 下与标题、语言/状态/主页操作相加会超出可视宽度。仅窄屏收缩 logo、
+           允许换行，1440 观感不变。 */
+        @media (max-width: 767.98px) {
+            .navbar > .container-fluid { flex-wrap: wrap; row-gap: 8px; }
+            .navbar-brand { min-width: 0; max-width: 100%; white-space: normal; }
+            .navbar-brand img { height: auto; max-width: 200px; }
+            .navbar-brand .kt-nav-title { white-space: normal; }
+            .kt-header-actions { flex-wrap: wrap; row-gap: 6px; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .hero-banner img { animation: none; transform: none; }
+        }
     </style>
     <link rel="stylesheet" href="/assets/theme.css">
 </head>
@@ -460,6 +510,10 @@
     </nav>
 
     <div class="container mt-4">
+
+        <figure class="hero-banner">
+            <img src="/assets/tts/voice-hero.webp" alt="" width="1800" height="560" loading="lazy" decoding="async">
+        </figure>
 
         <!-- Server Configuration -->
         <div class="glass-card">
@@ -500,6 +554,11 @@
                         </div>
                     </div>
                     <div class="card-body">
+                        <p class="text-muted small mb-3" role="note">
+                            <i class="bi bi-info-circle"></i>
+                            这里列出的是 TTS 服务预设音色（<code>/v1/audio/voices</code>）；
+                            会场节目音色库另有一套（编导台「节目设置」选用，接口 <code>/api/host/voices</code>），两者不要混用。
+                        </p>
                         <div class="voice-list-container" id="voiceListContainer">
                             <div class="text-center text-muted py-5">
                                 <i class="bi bi-info-circle fs-3 d-block mb-2"></i>
@@ -761,6 +820,28 @@
                 }
             }
 
+            // ==================== Auto Connect ====================
+            // 首屏同源自动连接：预填 location.origin 时直接拉音色列表（T-16）。
+            // 跨域/无服务/接口不存在时静默降级为「未连接」：不弹 toast、不刷屏报错。
+            function isSameOriginUrl(url) {
+                try { return new URL(url, location.href).origin === location.origin; }
+                catch (e) { return false; }
+            }
+
+            async function checkServerOnInit() {
+                const baseUrl = getBaseUrl();
+                if (!baseUrl || !isSameOriginUrl(baseUrl)) return;
+                try {
+                    const resp = await ttsFetch(`${baseUrl}/v1/audio/voices`);
+                    if (!resp.ok) return;
+                    const data = await resp.json();
+                    currentVoices = data;
+                    renderVoiceList(data);
+                    populateVoiceSelect(data);
+                    setServerStatus(true);
+                } catch (e) { /* silent: 保持「未连接」 */ }
+            }
+
             // ==================== Server Check ====================
             async function checkServer() {
                 const baseUrl = getBaseUrl();
@@ -912,6 +993,7 @@
 
             function populateVoiceSelect(data) {
                 const select = document.getElementById('synthVoice');
+                const prevValue = select.value;   // 自动连接可能晚于人工选音，保留人工选择
                 select.innerHTML = '<option value="">-- 请选择语音 --</option>';
 
                 const uploadedVoices = data.uploaded_voices || [];
@@ -940,6 +1022,10 @@
                         optgroup.appendChild(opt);
                     }
                     select.appendChild(optgroup);
+                }
+
+                if (prevValue && Array.from(select.options).some(o => o.value === prevValue)) {
+                    select.value = prevValue;
                 }
             }
 
@@ -1363,6 +1449,8 @@
             // ==================== Init ====================
             window.addEventListener('DOMContentLoaded', () => {
                 loadConfig();
+                // 同源打开时自动连接并展示音色；失败静默保持「未连接」，按钮/刷新行为不变
+                checkServerOnInit();
             });
         </script>
     </body>

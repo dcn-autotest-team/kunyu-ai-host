@@ -12,9 +12,80 @@
     const stageVideo = document.getElementById('agendaProgrammeVideo');
     const stageCaption = document.getElementById('agendaProgrammeCaption');
     const stageCaptionText = document.getElementById('agendaProgrammeCaptionText');
+    const liveBar = document.getElementById('agendaLive');
+    const liveState = document.getElementById('agendaLiveState');
+    const liveConnect = document.getElementById('agendaLiveConnect');
+    const liveRelease = document.getElementById('agendaLiveRelease');
+    const liveFrame = document.getElementById('agendaLiveFrame');
     let active = null;
     let auditionCtl = null;
     let desk = null;
+    /* 服务端彩排节目单：本页 HTML 不在本单白名单内，按需加载唯一网络层。
+       加载失败/服务端不可达时完全退回原有 sessionStorage/localStorage 行为。 */
+    const planClientReady = (() => {
+        if (globalThis.KunyuRehearsalPlan) return Promise.resolve(globalThis.KunyuRehearsalPlan);
+        return new Promise(resolve => {
+            const script = document.createElement('script');
+            script.src = './assets/js/rehearsal-plan-client.js?v=20261211-persist';
+            script.defer = true;
+            script.onload = () => resolve(globalThis.KunyuRehearsalPlan || null);
+            script.onerror = () => resolve(null);
+            document.head.append(script);
+        });
+    })();
+    const planId = value => typeof value === 'string'
+        && /^[A-Za-z0-9._:-]{1,64}$/.test(value) && value.replace(/\./g, '') !== '';
+    const pageParams = new URLSearchParams(location.search);
+    const pageRundown = (() => {
+        const fromUrl = pageParams.get('rundown') || '';
+        if (planId(fromUrl)) {
+            try { sessionStorage.setItem('kunyu.rehearsal.rundown.v1', fromUrl); } catch (_) { /* ignore */ }
+            return fromUrl;
+        }
+        try {
+            const workspace = JSON.parse(sessionStorage.getItem('kunyu.demo.workspace') || 'null');
+            if (planId(workspace?.rundownId)) return workspace.rundownId;
+        } catch (_) { /* ignore */ }
+        try { const saved = sessionStorage.getItem('kunyu.rehearsal.rundown.v1') || sessionStorage.getItem('kunyu.meeting-agenda.rundown') || ''; if (planId(saved)) return saved; } catch (_) { /* ignore */ }
+        return '';
+    })();
+    let pageMeetingKey = '';
+    try {
+        pageMeetingKey = JSON.parse(sessionStorage.getItem('kunyu.demo.workspace') || 'null')?.meetingWorkspaceKey || '';
+    } catch (_) { /* ignore */ }
+    const rememberRundown = id => {
+        if (!planId(id)) return;
+        try { globalThis.KunyuRehearsalPlan?.remember?.(id); } catch (_) { /* ignore */ }
+    };
+    const saveAgendaPlan = cues => {
+        if (embedded || !pageRundown || !cues || !globalThis.KunyuRehearsalPlan) return;
+        try { globalThis.KunyuRehearsalPlan.save(pageRundown, pageMeetingKey || '', JSON.parse(KunyuKickoffCore.exportPlan(cues))); }
+        catch (_) { /* 服务端同步失败不阻塞彩排 */ }
+    };
+    const flushThen = task => {
+        let done = false;
+        const run = () => { if (!done) { done = true; task(); } };
+        try { Promise.resolve(globalThis.KunyuRehearsalPlan?.flush?.()).then(run, run); } catch (_) { run(); }
+        setTimeout(run, 700); // 服务端不可达时不阻塞跳转
+    };
+    const agendaMount = initialCues => ({ createController, initialCues, liveReady,
+        onPlanChange: () => {
+            if (!embedded) window.KunyuMeetingFlow?.refreshPlan?.();
+            // 组件保持无网络代码：plan 变更由页面 debounce 保存到服务端（内嵌编导台由父页负责）。
+            if (desk) saveAgendaPlan(desk.getCues());
+        }
+    });
+    const showRestoreBanner = version => {
+        if (!ui) return;
+        const old = ui.querySelector('[data-rehearsal-restore]');
+        if (old) old.remove();
+        const banner = document.createElement('p');
+        banner.className = 'ma-note';
+        banner.dataset.rehearsalRestore = 'server';
+        banner.setAttribute('role', 'status');
+        banner.textContent = '已恢复服务端彩排节目单（v' + (Number(version) || '?') + '）';
+        ui.prepend(banner);
+    };
     /* 独立页用 18830 渲出的 MP4 演数字人；内嵌编导台里主舞台已有一路
        数字人，彩排只出声，不再重复占用渲染卡。 */
     let videoBlocked = '';
@@ -30,6 +101,132 @@
         window.addEventListener('load', reportHeight);
         if (window.ResizeObserver) new ResizeObserver(reportHeight).observe(document.body);
         reportHeight();
+    }
+
+    /* ── 正式播控：默认隔离彩排；只有显式 ?rehearsal=1&remote=1（或本机）才接真实舞台。
+       租约单持有：接管后编导台自动只读，现场播报由本页发出。 ── */
+    const live = window.KunyuRehearsal || null;
+    let liveSig = '';
+    const liveWritable = () => !!(live && live.status && live.status().writable);
+    const liveStageOnline = () => !!(live && live.status && live.status().stageOnline);
+    const liveReady = () => !!(live && live.enabled && liveWritable() && liveStageOnline());
+
+    function liveTarget() {
+        const u = new URL(location.href);
+        u.searchParams.set('rehearsal', '1');
+        u.searchParams.set('remote', '1');
+        return u.href;
+    }
+
+    /* 状态条只反映可见事实：未接播控 / 未接管 / 已接管（大屏在线/离线）。
+       租约变化会触发编导台重绘，让「开始正式主持」按钮出现或收回。 */
+    function refreshLiveBar() {
+        if (!liveBar) return;
+        if (embedded || !live) { liveBar.hidden = true; return; }
+        liveBar.hidden = false;
+        const requested = !!live.requested, enabled = !!live.enabled;
+        const st = enabled ? live.status() : null;
+        let text, tone = 'idle';
+        if (!enabled) {
+            text = requested ? '本机未开放正式播控' : '隔离彩排 · 未接正式播控';
+            tone = requested ? 'blocked' : 'idle';
+        } else if (st && st.writable) {
+            text = st.stageOnline ? '已接管 · 大屏在线' : '已接管 · 大屏离线';
+            tone = st.stageOnline ? 'live' : 'warn';
+        } else {
+            const holder = st && st.lease && st.lease.actor;
+            text = holder ? ('播控由 ' + holder + ' 持有') : '未接管正式播控';
+        }
+        liveState.textContent = text;
+        liveBar.dataset.tone = tone;
+        liveConnect.hidden = !!(enabled && st && st.writable);
+        liveConnect.textContent = enabled ? '接正式播控' : '启用正式播控';
+        liveConnect.disabled = !!(requested && !enabled);
+        liveRelease.hidden = !(enabled && st && st.writable);
+        const sig = [enabled, !!(st && st.writable), !!(st && st.stageOnline)].join('|');
+        if (sig !== liveSig) { liveSig = sig; desk?.refresh?.(); syncLiveFrame(); }
+    }
+
+    async function connectLive() {
+        if (!live) return;
+        if (!live.enabled) {
+            const phase = desk?.getState?.().phase;
+            if (['running', 'waiting', 'taken-over'].includes(phase)) {
+                status.textContent = '先结束当前彩排，再启用正式播控。';
+                return;
+            }
+            if (desk?.hasUnsaved?.() && !confirm('启用正式播控会重载本页，未保存的环节修改会丢失。继续？')) return;
+            location.assign(liveTarget());
+            return;
+        }
+        if (liveWritable()) return;
+        if (!confirm('接管本场播控？接管后编导台会变成只读，现场播报由本页发出。')) return;
+        liveConnect.disabled = true;
+        try {
+            await live.takeover();
+            status.textContent = '已接管正式播控。';
+        } catch (err) {
+            status.textContent = '接管失败：' + (err.message || '请确认舞台在线');
+        } finally {
+            liveConnect.disabled = false;
+            refreshLiveBar();
+        }
+    }
+
+    async function releaseLive() {
+        if (!live || !liveWritable()) return;
+        const phase = desk?.getState?.().phase;
+        if (['running', 'waiting', 'taken-over'].includes(phase)) {
+            status.textContent = '先结束本轮正式主持，再交还播控。';
+            return;
+        }
+        if (!confirm('交还播控？交还后本页只能看，不能再播报。')) return;
+        try { await live.release(); } catch (_) { /* 已过期或已交还 */ }
+        status.textContent = '已交还正式播控。';
+        refreshLiveBar();
+    }
+
+    /* 接上播控后把舞台实时帧贴到节目形象位置：既能看到导播画面，
+       也避免页面和真实播出脱节。没有新帧时保留上一帧，不闪回静态图。 */
+    let liveFrameTimer = 0, liveFrameBusy = false, liveFrameTs = 0, liveFrameUrl = '';
+    function dropLiveFrame() {
+        liveFrame.hidden = true;
+        if (liveFrameUrl) { try { URL.revokeObjectURL(liveFrameUrl); } catch (_) { /* 已释放 */ } liveFrameUrl = ''; }
+        liveFrameTs = 0;
+    }
+    function syncLiveFrame() {
+        const on = !embedded && !!live && live.enabled && liveStageOnline() && !document.hidden;
+        if (on && !liveFrameTimer) {
+            liveFrameTimer = setInterval(pollLiveFrame, 600);
+            pollLiveFrame();
+        } else if (!on && liveFrameTimer) {
+            clearInterval(liveFrameTimer);
+            liveFrameTimer = 0;
+            dropLiveFrame();
+        }
+    }
+    async function pollLiveFrame() {
+        if (liveFrameBusy || document.hidden || !live || !live.enabled || !liveStageOnline()) return;
+        liveFrameBusy = true;
+        try {
+            const res = await fetch('/api/show/frame?ts=' + Date.now(),
+                { cache: 'no-store', signal: AbortSignal.timeout(1500) });
+            const ts = Number(res.headers.get('X-Frame-Ts') || 0);
+            const fw = Number(res.headers.get('X-Frame-Width') || 0);
+            const fh = Number(res.headers.get('X-Frame-Height') || 0);
+            if (!res.ok || !ts || (fw && fw < 64) || (fh && fh < 64) || ts === liveFrameTs) return;
+            const blob = await res.blob(), url = URL.createObjectURL(blob);
+            const probe = new Image();
+            probe.src = url;
+            try { await probe.decode(); } catch (_) { URL.revokeObjectURL(url); return; }
+            const prev = liveFrameUrl;
+            liveFrame.src = url;
+            liveFrame.hidden = false;
+            liveFrameUrl = url;
+            liveFrameTs = ts;
+            if (prev) setTimeout(() => { try { URL.revokeObjectURL(prev); } catch (_) { /* 已释放 */ } }, 1500);
+        } catch (_) { /* 舞台离线/超时：保留上一帧 */ }
+        finally { liveFrameBusy = false; }
     }
 
     /* 独立页的主题由 theme.js 统一管理（localStorage 联动 + 图标）；内嵌时跟随父页消息，
@@ -69,7 +266,7 @@
             avatarEmpty.hidden = false;
             avatarEmpty.textContent = '节目未启用形象';
         }
-        if (audio.checked) status.textContent = '串讲将使用节目音色：' + voiceText() + '（请戴耳机）。';
+        if (audio.checked) status.textContent = audioStatusText();
     }
 
     function applyProgramme(data) {
@@ -505,10 +702,15 @@
         audition.textContent = '试听音色';
     }
 
-    audio.addEventListener('change', () => {
-        status.textContent = audio.checked
+    /* 音频模式只有这一句来源：勾选后按节目音色出声，否则只对口型。 */
+    function audioStatusText() {
+        return audio.checked
             ? '数字人将按节目音色出声：' + voiceText() + '（请戴耳机）。'
-            : '静音彩排：数字人口型与字幕照常，不播放声音。';
+            : '默认静音：数字人口型与字幕照常。';
+    }
+
+    audio.addEventListener('change', () => {
+        status.textContent = audioStatusText();
     });
 
     audition.addEventListener('click', async () => {
@@ -536,7 +738,94 @@
         }
     });
 
+    async function fetchShowState() {
+        try {
+            const res = await fetch('/api/show/state', { cache: 'no-store' });
+            if (!res.ok) return null;
+            const json = await res.json();
+            return (json && json.data) || null;
+        } catch (_) { return null; }
+    }
+    async function fetchHostStatus() {
+        try {
+            const res = await fetch('/api/host/status', { cache: 'no-store' });
+            if (!res.ok) return null;
+            const json = await res.json();
+            return (json && json.data) || null;
+        } catch (_) { return null; }
+    }
+    /* 尾部超时只用于防挂死：回合越长给得越宽，不作为播完判据。 */
+    function liveTailMs(text) {
+        return Math.max(20000, Math.min(240000, String(text || '').length * 450 + 15000));
+    }
+
+    /* 正式主持的一句：先选通道，再等「同一句」在服务端被看到从说到不说。
+       会议在开走 /api/host/speak（台词进纪要）；否则数字人可见时走 say_text。 */
+    async function speakLive({ text, commandId, signal }) {
+        if (!live || !live.enabled || !liveWritable()) throw new Error('请先接管正式播控。');
+        const [show, host] = await Promise.all([fetchShowState(), fetchHostStatus()]);
+        if (signal.aborted) throw new Error('正式主持已停止。');
+        const channel = window.KunyuMeetingAgendaLive.channelFor(show, host);
+        if (channel === 'none') {
+            throw new Error('数字人不在画面上（整屏资料/待机/黑场），无法确认这段播完；请先回到数字人画面。');
+        }
+        const preview = text.length > 36 ? text.slice(0, 36) + '…' : text;
+        status.textContent = (channel === 'host' ? '按会议主持通道播报：' : '通过舞台播报：') + preview;
+        if (channel === 'host') {
+            const readHost = () => fetchHostStatus().then(data => data && data.brain ? data.brain.speaking : null);
+            await window.KunyuMeetingAgendaLive.waitIdle(readHost, signal);
+            await live.post('/api/host/speak', { text, kind: 'manual', interrupt: false });
+            await window.KunyuMeetingAgendaLive.waitSpeaking(readHost, signal,
+                { tailTimeoutMs: liveTailMs(text) });
+        } else {
+            const readShow = () => fetchShowState().then(data => data && data.avatar ? data.avatar.speaking : null);
+            await window.KunyuMeetingAgendaLive.waitIdle(readShow, signal);
+            await live.command('say_text', { text, type: 'echo', interrupt: false });
+            await window.KunyuMeetingAgendaLive.waitSpeaking(readShow, signal,
+                { tailTimeoutMs: liveTailMs(text) });
+        }
+        if (signal.aborted) throw new Error('正式主持已停止。');
+        return { completed: true, commandId };
+    }
+
+    async function stopLive({ commandId }) {
+        let stopped = false;
+        try {
+            const host = await fetchHostStatus();
+            if (host && host.brain && ['discussing', 'closing'].includes(host.brain.state)) {
+                await live.post('/api/host/interrupt', {});
+            } else {
+                await live.command('interrupt', {});
+            }
+            stopped = true;
+        } catch (_) { stopped = false; }
+        return { stopped, commandId };
+    }
+
+    function createLiveController(onState) {
+        const runner = KunyuMeetingAgenda.createRunner({
+            guard: () => !document.hidden && liveReady(),
+            speak: speakLive,
+            stop: stopLive,
+            autoAdvance: false,
+            onState: (state) => {
+                const phase = state.phase;
+                if (phase === 'running') status.textContent = '正式主持：按议程真实播报，播完自动进入下一项。';
+                else if (phase === 'waiting') status.textContent = '本环节由人掌控，结束后点「本环节结束，继续」。';
+                else if (phase === 'taken-over') status.textContent = '正式主持已停：' + (state.reason || '请核实现场声音');
+                else if (phase === 'complete') status.textContent = '本轮正式主持已结束。';
+                if (['idle', 'complete', 'taken-over'].includes(phase)) resetStage();
+                audio.disabled = ['running', 'waiting', 'taken-over'].includes(phase);
+                audition.disabled = ['running', 'waiting', 'taken-over'].includes(phase);
+                onState(state);
+            }
+        });
+        active = runner;
+        return runner;
+    }
+
     function createController(mode, onState) {
+        if (mode === 'live') return createLiveController(onState);
         const auto = mode === 'auto';
         if (mode !== 'rehearsal' && !auto) throw new Error('此工作区只支持隔离彩排。');
         // Freeze the authored programme at start. A completed/edited UI is not evidence
@@ -649,7 +938,10 @@
         const state = active.getState();
         if (['running', 'waiting'].includes(state.phase)) active.takeover(why);
     }
-    document.addEventListener('visibilitychange', () => { if (document.hidden) pause('彩排窗口已切到后台。'); });
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) pause('彩排窗口已切到后台。');
+        else { refreshLiveBar(); syncLiveFrame(); }
+    });
     window.addEventListener('pagehide', () => pause('彩排页面已关闭。'));
 
     if (embedded) window.addEventListener('message', event => {
@@ -674,42 +966,69 @@
     else loadProgramme();
 
     if (window.KunyuMeetingAgendaDesk && window.KunyuMeetingAgenda) {
-        try {
-            /* 交接单内嵌和独立打开都要能载入：编导台把交接单送到本页编辑。
-               #handoff 走一次性 sessionStorage（地址栏短）；内嵌沙箱拿不到同源存储，仍用 #plan=。 */
-            let fragment = '';
-            if (location.hash === '#handoff') {
-                try {
-                    fragment = sessionStorage.getItem('kunyu.meeting-agenda.incoming') || '';
-                    /* 交接单只消费一次；留一份本标签页副本，刷新 #handoff 时还能恢复同一份运行单。 */
-                    if (fragment) sessionStorage.setItem('kunyu.meeting-agenda.last-handoff', fragment);
-                    else fragment = sessionStorage.getItem('kunyu.meeting-agenda.last-handoff') || '';
-                    sessionStorage.removeItem('kunyu.meeting-agenda.incoming');
-                } catch (_) { fragment = ''; }
-            } else if (location.hash.startsWith('#plan=')) {
-                fragment = location.hash.slice(6);
-            } else if (new URLSearchParams(location.search).get('from')) {
-                /* 流程条“上一步”从编导台回来：按本标签页的交接单恢复议程，不退回默认模板。 */
-                try {
-                    fragment = sessionStorage.getItem('kunyu.console.agenda') ||
-                        sessionStorage.getItem('kunyu.meeting-agenda.last-handoff') || '';
-                } catch (_) { fragment = ''; }
-            }
-            // #plan= 是地址栏里的编码串，其余来源（sessionStorage）都是原始 JSON，不能再解码一次。
-            const planText = fragment && location.hash.startsWith('#plan=') ? decodeURIComponent(fragment) : fragment;
-            const initialCues = planText ? KunyuKickoffCore.importPlan(planText) : undefined;
-            desk = KunyuMeetingAgendaDesk.mount(ui, { createController, initialCues,
-                onPlanChange: () => { if (!embedded) window.KunyuMeetingFlow?.refreshPlan?.(); }
-            });
-            if (initialCues) status.textContent = '已载入 ' + initialCues.length + ' 个环节，尚未开始。';
-        } catch (err) { ui.textContent = '无法载入议程：' + err.message; }
+        (async () => {
+            try {
+                /* 交接单内嵌和独立打开都要能载入：编导台把交接单送到本页编辑。
+                   #handoff 走一次性 sessionStorage（地址栏短）；内嵌沙箱拿不到同源存储，仍用 #plan=。 */
+                let fragment = '';
+                if (location.hash === '#handoff') {
+                    try {
+                        fragment = sessionStorage.getItem('kunyu.meeting-agenda.incoming') || '';
+                        /* 交接单只消费一次；留一份本标签页副本，刷新 #handoff 时还能恢复同一份运行单。 */
+                        if (fragment) sessionStorage.setItem('kunyu.meeting-agenda.last-handoff', fragment);
+                        else fragment = sessionStorage.getItem('kunyu.meeting-agenda.last-handoff') || '';
+                        sessionStorage.removeItem('kunyu.meeting-agenda.incoming');
+                    } catch (_) { fragment = ''; }
+                } else if (location.hash.startsWith('#plan=')) {
+                    fragment = location.hash.slice(6);
+                } else if (pageParams.get('from')) {
+                    /* 流程条“上一步”从编导台回来：按本标签页的交接单恢复议程，不退回默认模板。 */
+                    try {
+                        fragment = sessionStorage.getItem('kunyu.console.agenda') ||
+                            sessionStorage.getItem('kunyu.meeting-agenda.last-handoff') || '';
+                    } catch (_) { fragment = ''; }
+                }
+                // #plan= 是地址栏里的编码串，其余来源（sessionStorage）都是原始 JSON，不能再解码一次。
+                const planText = fragment && location.hash.startsWith('#plan=') ? decodeURIComponent(fragment) : fragment;
+                let initialCues = planText ? KunyuKickoffCore.importPlan(planText) : undefined;
+                let serverVersion = 0;
+                // 只有本地来源（incoming/交接副本/from 回退）都没有 plan 时，才向服务端取回。
+                if (!planText && pageRundown && !embedded) {
+                    const client = await planClientReady;
+                    if (client) {
+                        try {
+                            const record = await client.load(pageRundown, pageMeetingKey || '');
+                            if (record && record.plan) {
+                                initialCues = KunyuKickoffCore.importPlan(JSON.stringify(record.plan));
+                                serverVersion = Number(record.version) || 0;
+                                rememberRundown(pageRundown);
+                            }
+                        } catch (error) {
+                            // 损坏(500)/不可用(503)：照常用本地默认，不自动覆盖唯一副本。
+                            status.textContent = '服务端节目单暂不可用（' + (error.message || ('HTTP ' + (error.status || '?'))) + '），已用本地默认。';
+                        }
+                    }
+                }
+                desk = KunyuMeetingAgendaDesk.mount(ui, agendaMount(initialCues));
+                if (serverVersion) showRestoreBanner(serverVersion);
+                if (initialCues) status.textContent = '已载入 ' + initialCues.length + ' 个环节，尚未开始。';
+            } catch (err) { ui.textContent = '无法载入议程：' + err.message; }
+        })();
     } else {
         ui.textContent = '议程组件未能加载，请刷新页面。';
     }
 
-    /* 编导台把交接单送到本页编辑；改好后从这里带回编导台（只载入运行单，不启动播报）。 */
-    const handoff = document.getElementById('agendaHandoff');
-    handoff?.addEventListener('click', () => {
+    /* 播控客户端只在显式启用时启动；未启用时状态条只给入口，不写任何真实节目。 */
+    if (live && !embedded) {
+        liveConnect?.addEventListener('click', connectLive);
+        liveRelease?.addEventListener('click', releaseLive);
+        if (live.enabled) live.start({ onState: refreshLiveBar, onStatus: refreshLiveBar });
+        refreshLiveBar();
+    }
+
+    /* 编导台把交接单送到本页编辑；改好后从这里带回编导台（只载入运行单，不启动播报）。
+       唯一入口是流程条的「下一步」，页头不再放第二个同名按钮。 */
+    function handoffToDirector() {
         if (embedded || !desk) return;
         if (desk.hasUnsaved?.()) { status.textContent = '请先在「编排议程」里保存当前环节，再交接。'; return; }
         if (!['idle', 'complete'].includes(desk.getState().phase)) { status.textContent = '先结束本轮彩排，再交接。'; return; }
@@ -718,19 +1037,47 @@
             if (!cues.length) { status.textContent = '议程为空，无法交接。'; return; }
             if (!confirm('把当前 ' + cues.length + ' 个环节载入正式编导台？只载入运行单，不启动播报。')) return;
             const plan = KunyuKickoffCore.exportPlan(cues);
+            saveAgendaPlan(cues);
+            try { sessionStorage.setItem('kunyu.meeting-agenda.rundown', pageRundown); sessionStorage.setItem('kunyu.rehearsal.rundown.v1', pageRundown); } catch (_) { /* ignore */ }
             sessionStorage.setItem('kunyu.console.agenda', plan);
             sessionStorage.setItem('kunyu.meeting-agenda.last-handoff', plan);
             if (window.KunyuMeetingFlow) window.KunyuMeetingFlow.markPlan('agenda');
-            location.assign('./console.html?agenda=loaded#meetingAgenda');
+            // 交接跳转前把挂起的保存送出去；rundown 走 sessionStorage，URL 形状保持不变。
+            flushThen(() => location.assign('./console.html?agenda=loaded#meetingAgenda'));
         } catch (err) {
             status.textContent = '交接未完成：' + (err.message || '无法生成节目单。');
         }
+    }
+
+    /* 409 不自动覆盖：用服务端 = 重新载入服务端当前一份；保留本地 = 先 GET 最新 version 再 PUT 一次。 */
+    window.addEventListener('kunyu:rehearsal-plan-conflict', event => {
+        const detail = event.detail || {};
+        const id = planId(detail.rundownId) ? detail.rundownId : pageRundown;
+        if (!id || embedded || !globalThis.KunyuRehearsalPlan) return;
+        globalThis.KunyuRehearsalPlan.showConflict(detail, {
+            useServer: async () => {
+                const record = await globalThis.KunyuRehearsalPlan.load(id, pageMeetingKey || '');
+                if (!record || !record.plan) throw Error('服务端没有可恢复的节目单');
+                try { desk?.destroy?.(); } catch (_) { /* ignore */ }
+                desk = null;
+                const cues = KunyuKickoffCore.importPlan(JSON.stringify(record.plan));
+                desk = KunyuMeetingAgendaDesk.mount(ui, agendaMount(cues));
+                showRestoreBanner(record.version || 0);
+                status.textContent = '已载入服务端节目单（v' + (record.version || '?') + '），尚未开始。';
+            },
+            keepLocal: async () => {
+                if (!desk) throw Error('议程尚未载入');
+                const result = await globalThis.KunyuRehearsalPlan.overwrite(id, pageMeetingKey || '',
+                    JSON.parse(KunyuKickoffCore.exportPlan(desk.getCues())));
+                status.textContent = '已覆盖服务端节目单（v' + (result.version || '?') + '）。';
+            },
+        });
     });
 
     /* 会议主线：下一步交给正式编导台；完成一轮彩排后记下“已彩排”供流程条显示。
        内嵌在编导台时不注册，父页已有自己的流程条与交接。 */
     if (!embedded && window.KunyuMeetingFlow) {
-        window.KunyuMeetingFlow.onNext = () => { handoff?.click(); };
+        window.KunyuMeetingFlow.onNext = handoffToDirector;
         window.KunyuMeetingFlow.planText = () => desk ? KunyuKickoffCore.exportPlan(desk.getCues()) : '';
     }
 }());

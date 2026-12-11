@@ -60,9 +60,17 @@
 .kt-video-empty {
     gap: 6px; isolation: isolate;
     background:
-        linear-gradient(180deg, transparent 52%, rgba(6, 8, 12, .62)),
+        linear-gradient(180deg, rgba(7, 8, 12, .58) 0%, rgba(7, 8, 12, .44) 46%, rgba(7, 8, 12, .88) 100%),
         url("/assets/host-signal.svg") center bottom / 100% auto no-repeat,
-        radial-gradient(120% 92% at 50% 6%, #3d2b36 0, #191520 46%, #0d1016 100%);
+        #0B0B0C url("/assets/host/standby-studio.webp") center / cover no-repeat;
+}
+/* 待命画面极慢漂移：只动三层背景的 position，不改尺寸与叠放顺序。 */
+@keyframes kt-standby-drift {
+    from { background-position: 0 0, 50% 100%, 48% 52%; }
+    to { background-position: 0 0, 50% 100%, 56% 46%; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .kt-video-empty { animation: kt-standby-drift 24s ease-in-out infinite alternate; }
 }
 /* 扫描线（只在待命层，不覆盖直播与字幕） */
 .kt-video-empty::after {

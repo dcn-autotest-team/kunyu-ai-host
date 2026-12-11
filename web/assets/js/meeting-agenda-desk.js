@@ -9,7 +9,7 @@
     if (!host || !root.KunyuKickoffCore) throw new Error('议程组件未加载。');
     if (host.dataset.meetingAgendaMounted === '1') throw new Error('议程组件已打开。');
     const core = root.KunyuKickoffCore, presets = root.KunyuKickoffDeskPrograms?.(core) || core.templates;
-    const def = presets.find(p => p.id === 'annual-120') || presets[0];
+    const def = core.defaultProgramme || presets[0];
     let plan = core.create(options.initialCues || def.cues);
     let chosen = plan.cues[0].id, controller = null, runMode = 'rehearsal', pending = false, serial = 0;
     let snap = {phase:'idle'}, dirty = false, fileVersion = 0, revision = 0, detached = false;

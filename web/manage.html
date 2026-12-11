@@ -11,6 +11,7 @@
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090C">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>管理工作台 · 鲲语</title>
+    <script src="/assets/js/control-token.js"></script>
     <script>
         // 主题引导：与全站共用 key kunyu_theme（默认深色，theme.js 读取 URL ?theme= > 本机存储 > dark）。
         // 这里只做一次旧 key 迁移：kunyu_manage_theme → kunyu_theme（minimal 映射为 light），迁移后移除旧值。
@@ -441,6 +442,47 @@
             .avatar-live i { animation: none; }
             .avatar-card, .avatar-thumb { transition: none; }
             .avatar-card:hover, .avatar-card:hover .avatar-thumb { transform: none; }
+        }
+        /* ── 页头横幅：控制室主视觉 ───────────────────────────── */
+        .manage-hero {
+            position: relative;
+            margin: 0 0 20px;
+            border-radius: 18px;
+            overflow: hidden;
+            background: #0B0C0F;
+            box-shadow: 0 18px 44px -30px rgba(9, 10, 13, .62);
+        }
+        .manage-hero img {
+            display: block;
+            width: 104%;
+            height: clamp(120px, 23vw, 300px);
+            margin-left: -2%;
+            object-fit: cover;
+            object-position: center 42%;
+            animation: manage-hero-pan 30s ease-in-out infinite alternate;
+            will-change: transform;
+        }
+        .manage-hero::after {
+            content: "";
+            position: absolute;
+            inset: auto 0 0;
+            height: 34%;
+            background: linear-gradient(to bottom, rgba(11, 12, 15, 0) 0%, rgba(11, 12, 15, .58) 55%, var(--page-bg, #F4F4F5) 100%);
+            pointer-events: none;
+        }
+        @keyframes manage-hero-pan {
+            from { transform: translateX(-1.6%) scale(1.02); }
+            to { transform: translateX(1.6%) scale(1.02); }
+        }
+        /* 切页签：内容区 180ms 淡入上移（pane 由 aria/hidden 状态切换，无需改 JS） */
+        .kt-pane:not([hidden]) { animation: manage-pane-in 180ms ease-out both; }
+        @keyframes manage-pane-in {
+            from { opacity: 0; transform: translateY(4px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .manage-hero img, .kt-pane { animation: none; }
+            .manage-hero img { transform: none; }
         }
         .avatar-state { position: absolute; z-index: 2; right: 10px; top: 10px; }
         .avatar-state .badge-status {
@@ -2986,6 +3028,9 @@
     </dialog>
 
     <main class="manage-shell">
+        <figure class="manage-hero">
+            <img src="/assets/manage/hero.webp" alt="管理工作台控制室" width="1800" height="480" loading="lazy" decoding="async">
+        </figure>
         <div class="page-head">
             <h1>管理工作台</h1>
                 <p>形象、音色、运行监控与系统设置统一管理，切换分区不会丢失当前操作。</p>

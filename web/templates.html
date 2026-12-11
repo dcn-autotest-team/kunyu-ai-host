@@ -10,6 +10,7 @@
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAFAFA">
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090C">
     <script src="/assets/theme.js"></script>
+    <script src="/assets/js/control-token.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="dark light">
     <title>数字人模板库 · 鲲语</title>
@@ -75,12 +76,51 @@
         .tpl-notice b { color: var(--kt-text-1, #18181B); font-weight: 600; }
         .meeting-hint { display: none; margin-top: 6px; color: var(--kt-red-ink, #B00016); }
 
+        /* ── 首页横幅 ───────────────────────────────────────── */
+        .tpl-hero {
+            position: relative; margin: 0 0 18px; aspect-ratio: 3 / 1;
+            border-radius: 14px; overflow: hidden; isolation: isolate;
+            background: #08090C;
+            border: 1px solid var(--kt-border, #E4E4E7);
+            box-shadow: var(--kt-shadow-card);
+        }
+        .tpl-hero-track {
+            position: absolute; inset: 0; display: block;
+            animation: tplHeroDrift 30s ease-in-out infinite alternate;
+            will-change: transform;
+        }
+        /* 图片多留 8% 余量，平移时四边不会露出底色 */
+        .tpl-hero img {
+            width: 100%; height: 100%; object-fit: cover; display: block;
+            transform: scale(1.08); transform-origin: 50% 50%;
+        }
+        .tpl-hero::after {
+            content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 28%;
+            background: linear-gradient(to bottom, rgba(8, 9, 12, 0) 0%, rgba(8, 9, 12, .34) 62%, rgba(8, 9, 12, .72) 100%);
+            pointer-events: none;
+        }
+        @keyframes tplHeroDrift {
+            from { transform: translate3d(-1%, 0, 0); }
+            to { transform: translate3d(1%, 0, 0); }
+        }
+
         /* ── 卡片网格 ───────────────────────────────────────── */
         .tpl-grid {
             display: grid; gap: 16px;
             grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
         }
         .tpl-card { padding: 0 !important; margin-bottom: 0 !important; }
+        /* 进场：错峰 60ms 淡入上移；悬停时画面轻微推近 */
+        .tpl-card {
+            animation: tplCardIn .5s cubic-bezier(.2, .7, .2, 1) both;
+            animation-delay: calc(var(--i, 0) * 60ms);
+        }
+        .tpl-card .tpl-media img, .tpl-card .tpl-media video { transition: transform .5s ease; }
+        .tpl-card:hover .tpl-media img, .tpl-card:hover .tpl-media video { transform: scale(1.04); }
+        @keyframes tplCardIn {
+            from { opacity: 0; transform: translate3d(0, 10px, 0); }
+            to { opacity: 1; transform: none; }
+        }
         .tpl-media {
             position: relative; aspect-ratio: 16 / 9; overflow: hidden;
             background: var(--kt-surface-3, #F4F4F5);
@@ -198,6 +238,124 @@
         }
         @keyframes spin { to { transform: rotate(360deg); } }
 
+        /* ── 卡片只读预览浮层（E2E-14）：不切换生产、不发请求 ── */
+        .tpl-media { cursor: zoom-in; }
+        .tpl-media:focus-visible { outline: 2px solid var(--kt-red, #D7001B); outline-offset: 2px; }
+        .tpl-preview-cue {
+            position: absolute; right: 10px; bottom: 10px; padding: 2px 8px;
+            border-radius: 999px; font-size: 11px; color: #FFFFFF; pointer-events: none;
+            background: rgba(8, 9, 12, .55); border: 1px solid rgba(255, 255, 255, .14);
+            backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+            opacity: 0; transition: opacity .2s ease;
+        }
+        .tpl-card:hover .tpl-preview-cue, .tpl-media:focus-visible .tpl-preview-cue { opacity: 1; }
+
+        .tpl-preview {
+            position: fixed; inset: 0; z-index: 120; display: none;
+            align-items: center; justify-content: center; padding: 24px;
+            background: var(--kt-overlay, rgba(24, 24, 27, .30));
+            backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+        }
+        .tpl-preview.open { display: flex; }
+        .tpl-preview-panel {
+            position: relative; display: flex; flex-direction: column;
+            width: min(880px, 100%); max-height: 90vh; overflow-y: auto;
+            border-radius: 26px; border: 1px solid var(--kt-border, #E4E4E7);
+            background: rgba(20, 21, 25, .68); color: var(--kt-text-1, #18181B);
+            box-shadow: 0 40px 100px -36px rgba(0, 0, 0, .78), 0 2px 0 rgba(255, 255, 255, .06) inset;
+            backdrop-filter: blur(16px) saturate(1.05); -webkit-backdrop-filter: blur(16px) saturate(1.05);
+            animation: tplPreviewIn .28s cubic-bezier(.2, .7, .2, 1) both;
+        }
+        html[data-theme="light"] .tpl-preview-panel {
+            background: rgba(250, 250, 250, .82);
+            box-shadow: 0 32px 80px -32px rgba(24, 24, 27, .45), 0 1px 0 rgba(255, 255, 255, .9) inset;
+        }
+        .tpl-preview-panel::before {
+            content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px;
+            background: linear-gradient(90deg, rgba(255, 255, 255, .34), rgba(255, 255, 255, .02) 72%);
+            pointer-events: none;
+        }
+        @keyframes tplPreviewIn {
+            from { opacity: 0; transform: translate3d(0, 10px, 0) scale(.985); }
+            to { opacity: 1; transform: none; }
+        }
+        .tpl-preview-head {
+            display: flex; align-items: center; gap: 12px;
+            padding: 20px 20px 12px 26px;
+            border-bottom: 1px solid var(--kt-border-2, #F1F1F3);
+        }
+        .tpl-preview-title {
+            margin: 0; min-width: 0; font-size: 17px; font-weight: 650;
+            letter-spacing: -.015em; color: inherit;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .tpl-preview-title::after {
+            content: ""; display: block; width: 16px; height: 2px; margin-top: 7px;
+            background: var(--kt-red, #D7001B);
+        }
+        .tpl-preview-kind {
+            flex: 0 0 auto; padding: 2px 9px; border-radius: 999px; font-size: 11px;
+            color: var(--kt-text-3, #71717A);
+            background: var(--kt-surface-2, #F4F4F5);
+            border: 1px solid var(--kt-border, #E4E4E7);
+        }
+        .tpl-preview-sync {
+            flex: 0 0 auto; margin-left: auto; display: inline-flex; align-items: center;
+            gap: 6px; font-size: 11px; color: var(--kt-text-3, #71717A);
+        }
+        .tpl-preview-sync::before {
+            content: ""; width: 5px; height: 5px; border-radius: 50%;
+            background: var(--kt-red, #D7001B);
+        }
+        .tpl-preview-close {
+            flex: 0 0 auto; width: 32px; height: 32px; padding: 0; cursor: pointer;
+            display: inline-flex; align-items: center; justify-content: center;
+            border-radius: 10px; border: 1px solid var(--kt-border, #E4E4E7);
+            background: transparent; color: var(--kt-text-2, #3F3F46);
+            font-size: 16px; line-height: 1; font-family: inherit;
+        }
+        .tpl-preview-close:hover {
+            border-color: var(--kt-red-line, #F3C4C8);
+            background: var(--kt-red-soft, #FEF2F2);
+            color: var(--kt-red-ink, #B00016);
+        }
+        .tpl-preview-close:focus-visible, .tpl-preview-foot .btn-outline-custom:focus-visible {
+            outline: 2px solid var(--kt-red, #D7001B); outline-offset: 2px;
+        }
+        .tpl-preview-stage {
+            margin: 0; aspect-ratio: 16 / 9; flex: 0 0 auto; overflow: hidden;
+            background: #000; border-bottom: 1px solid var(--kt-border-2, #F1F1F3);
+        }
+        .tpl-preview-stage video, .tpl-preview-stage img {
+            width: 100%; height: 100%; object-fit: cover; display: block; background: #000;
+        }
+        .tpl-preview-meta {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 8px 20px; padding: 16px 26px;
+            font-size: 12px; line-height: 1.7; color: var(--kt-text-3, #71717A);
+            border-bottom: 1px solid var(--kt-border-2, #F1F1F3);
+        }
+        .tpl-preview-meta b {
+            color: var(--kt-text-2, #3F3F46); font-weight: 600;
+            font-variant-numeric: tabular-nums;
+        }
+        .tpl-preview-meta .tpl-pkg { grid-column: 1 / -1; }
+        .tpl-preview-foot {
+            display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+            padding: 14px 26px 18px; margin-top: auto;
+        }
+        .tpl-preview-foot p {
+            margin: 0; flex: 1 1 220px; font-size: 12px; color: var(--kt-text-3, #71717A);
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .tpl-hero-track { animation: none; }
+            .tpl-card { animation: none; }
+            .tpl-card .tpl-media img, .tpl-card .tpl-media video { transition: none; }
+            .tpl-card:hover .tpl-media img, .tpl-card:hover .tpl-media video { transform: none; }
+            .tpl-preview-panel { animation: none; }
+        }
+
         @media (max-width: 720px) {
             /* 窄屏页头：宽字标独占一行，标题/导航/主题切换收进第二行，避免逐项换行堆高 */
             .kt-page-header-inner { flex-wrap: wrap; padding: 9px 14px 10px; gap: 6px 10px; align-items: center; }
@@ -211,6 +369,14 @@
             /* 生产信息胶囊在窄屏允许换行，避免撑出 1–3px 的横向滚动 */
             .page-head-side { width: 100%; min-width: 0; }
             .current-chip { white-space: normal; overflow-wrap: anywhere; }
+            /* 预览浮层窄屏：标题优先，类型/同步点收紧，元数据单列 */
+            .tpl-preview { padding: 14px; }
+            .tpl-preview-head { gap: 8px; padding: 16px 14px 10px 18px; }
+            .tpl-preview-title { font-size: 15px; }
+            .tpl-preview-kind { padding: 2px 7px; font-size: 10px; }
+            .tpl-preview-sync { font-size: 0; gap: 0; }
+            .tpl-preview-meta { grid-template-columns: 1fr; gap: 4px; padding: 12px 18px; }
+            .tpl-preview-foot { padding: 12px 18px 14px; gap: 10px; }
         }
     </style>
 </head>
@@ -247,6 +413,12 @@
             </div>
         </div>
 
+        <figure class="tpl-hero">
+            <div class="tpl-hero-track">
+                <img src="/assets/templates/tpl-hero.webp" alt="数字人演播室形象阵列" width="1800" height="600" decoding="async">
+            </div>
+        </figure>
+
         <div class="tpl-notice">
             <b>可以直接在本页选模板。</b>点卡片上的「使用此模板」会切换生产：热切换 18830 形象（模型常驻，约 1–2 秒），并断开当前已打开的画面；<b>会议进行中不可切换</b>。切换成功后自动打开会议主持页，点「打开画面」即可看效果。只有当前生产的那张卡显示「当前使用」置灰，其他模板都可以点；T07 是吉祥物，只保留视频预览。T07 蓝鲸吉祥物 MuseTalk 人脸检测失败，仅保留视频模板。
             <div class="meeting-hint" id="meetingHint">会议正在进行，模板切换已暂时禁用；结束会议后再选。</div>
@@ -281,6 +453,24 @@
         </div>
     </div>
 
+    <div class="tpl-preview" id="tplPreview" aria-hidden="true">
+        <div class="tpl-preview-panel" role="dialog" aria-modal="true"
+             aria-labelledby="tplPreviewTitle" aria-describedby="tplPreviewHint">
+            <header class="tpl-preview-head">
+                <h3 class="tpl-preview-title" id="tplPreviewTitle">模板预览</h3>
+                <span class="tpl-preview-kind" id="tplPreviewKind"></span>
+                <span class="tpl-preview-sync">只读预览</span>
+                <button class="tpl-preview-close" type="button" id="tplPreviewClose" aria-label="关闭预览">×</button>
+            </header>
+            <figure class="tpl-preview-stage" id="tplPreviewStage"></figure>
+            <div class="tpl-preview-meta" id="tplPreviewMeta"></div>
+            <footer class="tpl-preview-foot">
+                <p id="tplPreviewHint">仅预览画面，不会切换生产；切换请点卡片上的「使用此模板」。</p>
+                <button class="btn-outline-custom" type="button" id="tplPreviewDismiss">关闭</button>
+            </footer>
+        </div>
+    </div>
+
     <script>
         const DATA = [
             {n:"01", id:"tpl_stage_man", name:"品牌舞台男主持", scene:"品牌舞台 · 全身", face:"120×160", frames:"380 帧 / 15.2s", acts:["待机","开场挥手","倾听"], tag:"info", tagText:"与 v4 同场景", video:"t01.mp4", pkg:"tpl_stage_man"},
@@ -295,10 +485,14 @@
             {n:"28", id:"tpl_led_hall_man", name:"LED 演播厅男主持", scene:"LED 演播厅", face:"126×170", frames:"380 帧 / 15.2s", acts:["待机","倾听","致谢"], tag:"info", tagText:"LED", video:"t28.mp4", pkg:"tpl_led_hall_man"}
         ];
 
+        // 卡片主体渲染口径（E2E-14 / IMP-03，2026-12-11 验收契约）：.tpl-media 仅声明
+        // role="button" + aria-haspopup="dialog"，只负责打开只读预览；生产切换动作只挂在
+        // .tpl-actions 内的「使用此模板」按钮上，卡片主体不承载激活。
         const grid = document.getElementById('grid');
-        grid.innerHTML = DATA.map(t => `
-            <div class="card avatar-card tpl-card" data-avatar="${t.pkg}" data-id="${t.id}">
-                <div class="tpl-media">
+        grid.innerHTML = DATA.map((t, idx) => `
+            <div class="card avatar-card tpl-card" data-avatar="${t.pkg}" data-id="${t.id}" data-idx="${idx}" style="--i:${idx}">
+                <div class="tpl-media" role="button" tabindex="0" aria-haspopup="dialog" aria-label="预览 T${t.n} ${t.name}">
+                    <span class="tpl-preview-cue" aria-hidden="true">预览</span>
                     ${t.posterOnly
                         ? `<img src="/assets/templates/${t.video.replace(".mp4",".jpg")}" alt="${t.name}" loading="lazy"><span class="tpl-poster-tag">仅视频</span>`
                         : `<video src="/assets/templates/${t.video}" poster="/assets/templates/${t.video.replace(".mp4",".jpg")}" muted autoplay loop playsinline preload="metadata"></video>`}
@@ -334,6 +528,104 @@
             document.getElementById('switchMask').classList.add('show');
         }
         function hideMask() { document.getElementById('switchMask').classList.remove('show'); }
+
+        // ── 只读预览浮层（E2E-14）：点卡片媒体区/主体打开，不发任何请求 ──
+        const previewOverlay = document.getElementById('tplPreview');
+        const previewTitle = document.getElementById('tplPreviewTitle');
+        const previewKind = document.getElementById('tplPreviewKind');
+        const previewStage = document.getElementById('tplPreviewStage');
+        const previewMeta = document.getElementById('tplPreviewMeta');
+        const previewClose = document.getElementById('tplPreviewClose');
+        const previewDismiss = document.getElementById('tplPreviewDismiss');
+        let previewVideo = null;
+        let previewLastFocus = null;
+
+        function openPreview(t, anchor) {
+            if (!t) return;
+            if (document.getElementById('switchMask').classList.contains('show')) return;
+            previewLastFocus = anchor || document.activeElement;
+            previewTitle.textContent = `T${t.n} ${t.name}`;
+            previewKind.textContent = t.tagText;
+            const poster = `/assets/templates/${t.video.replace('.mp4', '.jpg')}`;
+            const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            previewVideo = null;
+            if (t.posterOnly || reduced) {
+                previewStage.innerHTML = `<img src="${poster}" alt="${t.name}"><span class="tpl-poster-tag">仅视频</span>`;
+            } else {
+                previewStage.innerHTML = `<video src="/assets/templates/${t.video}" poster="${poster}" muted loop playsinline controls autoplay></video>`;
+                previewVideo = previewStage.querySelector('video');
+                previewVideo.addEventListener('error', () => {
+                    previewStage.innerHTML = `<img src="${poster}" alt="${t.name}">`;
+                    previewVideo = null;
+                }, {once: true});
+            }
+            previewMeta.innerHTML = `
+                <div>场景：<b>${t.scene}</b></div>
+                <div>人脸：<b>${t.face}</b></div>
+                <div>素材：<b>${t.frames}</b></div>
+                <div>动作：<b>${t.acts.join(' / ')}</b></div>
+                <div class="tpl-pkg">包：${t.pkg}</div>`;
+            previewOverlay.classList.add('open');
+            previewOverlay.setAttribute('aria-hidden', 'false');
+            document.body.style.overflow = 'hidden';
+            previewClose.focus();
+        }
+
+        function closePreview() {
+            if (!previewOverlay.classList.contains('open')) return;
+            previewOverlay.classList.remove('open');
+            previewOverlay.setAttribute('aria-hidden', 'true');
+            document.body.style.overflow = '';
+            if (previewVideo) {
+                previewVideo.pause();
+                previewVideo.removeAttribute('src');
+                previewVideo.load();
+                previewVideo = null;
+            }
+            previewStage.innerHTML = '';
+            if (previewLastFocus && typeof previewLastFocus.focus === 'function') previewLastFocus.focus();
+            previewLastFocus = null;
+        }
+
+        // 键盘焦点陷阱：浮层打开时 Tab 在面板内循环，ESC 关闭
+        document.addEventListener('keydown', (e) => {
+            if (!previewOverlay.classList.contains('open')) return;
+            if (e.key === 'Escape') { e.preventDefault(); closePreview(); return; }
+            if (e.key !== 'Tab') return;
+            const items = Array.from(previewOverlay.querySelectorAll(
+                'button, a[href], video[controls], [tabindex]:not([tabindex="-1"])'
+            )).filter(el => el.offsetParent !== null || el === document.activeElement);
+            if (!items.length) return;
+            const first = items[0];
+            const last = items[items.length - 1];
+            if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+            else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+        });
+
+        previewClose.addEventListener('click', closePreview);
+        previewDismiss.addEventListener('click', closePreview);
+        previewOverlay.addEventListener('click', (e) => {
+            if (e.target === previewOverlay) closePreview();
+        });
+
+        // 验收口径（E2E-14 / IMP-03）：卡片主体 = 只读预览（openPreview，纯本地 DOM，
+        // 不发请求、不切换生产）；唯一激活入口 = 卡片下方「使用此模板」按钮的
+        // onclick=useTemplate → POST /api/avatar/activate。因此 grid 的 click/keydown
+        // 处理器只允许调用 openPreview；卡片主体不写 aria-pressed、不调激活 API。
+        grid.addEventListener('click', (e) => {
+            if (e.target.closest('.tpl-actions')) return;  // 使用/实拍按钮保持原有行为
+            const card = e.target.closest('.tpl-card');
+            if (!card) return;
+            openPreview(DATA[Number(card.dataset.idx)], card.querySelector('.tpl-media'));
+        });
+        grid.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+            const media = e.target.closest('.tpl-media');
+            if (!media) return;
+            e.preventDefault();
+            const card = media.closest('.tpl-card');
+            if (card) openPreview(DATA[Number(card.dataset.idx)], media);
+        });
 
         function renderState() {
             const nameById = {};

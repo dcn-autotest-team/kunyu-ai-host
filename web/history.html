@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+    <link rel="icon" href="/assets/favicon-16.png" sizes="16x16" type="image/png">
+    <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" sizes="180x180">
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAFAFA">
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090C">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>会议历史 · 鲲语</title>
+    <script src="/assets/theme.js"></script>
+    <script src="/assets/js/control-token.js"></script>
+    <link rel="stylesheet" href="/assets/theme.css">
+    <link rel="stylesheet" href="/assets/minutes-doc.css">
+    <style>
+        /* 极简磨砂：烟熏玻璃 0.65/0.68 + 16px 背景模糊，26px 圆角，
+           1px 发丝边 + 上沿镜面高光 + 大而软投影；品牌红只做同步点与短红线。 */
+        :root {
+            --hist-radius: 26px;
+            --hist-blur: 16px;
+            --hist-glass: rgba(20, 22, 27, .65);
+            --hist-glass-strong: rgba(20, 22, 27, .68);
+            --hist-line: var(--kt-border, rgba(255, 255, 255, .10));
+            --hist-hair: var(--kt-border-2, rgba(255, 255, 255, .07));
+            --hist-ink: var(--kt-text-1, #E8E9EC);
+            --hist-ink-2: var(--kt-text-2, #C9CCD2);
+            --hist-ink-3: var(--kt-text-3, #9AA0AA);
+            --hist-red: var(--kt-red, #D7001B);
+            --hist-red-soft: var(--kt-red-soft, rgba(225, 29, 46, .14));
+            --hist-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 30px 70px -40px rgba(0, 0, 0, .9);
+            --hist-hover: var(--kt-hover-bg, rgba(255, 255, 255, .06));
+            --hist-input: var(--kt-input-bg, rgba(255, 255, 255, .055));
+        }
+        html[data-theme="light"] {
+            --hist-glass: rgba(255, 255, 255, .65);
+            --hist-glass-strong: rgba(255, 255, 255, .68);
+            --hist-shadow: inset 0 1px 0 rgba(255, 255, 255, .9), 0 24px 60px -42px rgba(24, 24, 27, .34);
+        }
+        * { box-sizing: border-box; }
+        /* 结构化块自带 display，必须显式压过 UA 的 [hidden] 规则。 */
+        [hidden] { display: none !important; }
+        body {
+            margin: 0; min-height: 100vh;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+            font-size: 13px; line-height: 1.6; color: var(--hist-ink);
+            -webkit-font-smoothing: antialiased;
+        }
+        .num, time, .hist-table td.is-num { font-variant-numeric: tabular-nums; }
+        .sr-only {
+            position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+            overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+        }
+
+        /* ── 顶部一行四件：返回 / 标题 + 短线 / 同步点 / 刷新 ── */
+        .hist-top {
+            display: flex; align-items: center; gap: 18px;
+            max-width: 1180px; margin: 0 auto; padding: 22px 24px 14px;
+            border-bottom: 1px solid var(--hist-hair);
+        }
+        .hist-back {
+            flex: 0 0 auto; display: inline-flex; align-items: center; height: 32px;
+            padding: 0 12px; border: 1px solid var(--hist-line); border-radius: 10px;
+            color: var(--hist-ink-2); text-decoration: none; font-size: 12px; font-weight: 600;
+            background: transparent;
+        }
+        .hist-back:hover { color: var(--hist-ink); border-color: var(--hist-ink-3); }
+        .hist-brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+        .hist-title { font-size: 20px; font-weight: 700; letter-spacing: -.01em; color: var(--hist-ink); }
+        .hist-rule { display: inline-block; width: 16px; height: 2px; background: var(--hist-red); }
+        .hist-sub { color: var(--hist-ink-3); font-size: 11px; white-space: nowrap; }
+        .hist-side { margin-left: auto; display: flex; align-items: center; gap: 14px; flex: 0 0 auto; }
+        .hist-sync { display: inline-flex; align-items: center; gap: 7px; color: var(--hist-ink-3); font-size: 12px; }
+        .hist-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--hist-red); box-shadow: 0 0 0 3px var(--hist-red-soft); }
+        .hist-btn {
+            display: inline-flex; align-items: center; justify-content: center; height: 32px;
+            padding: 0 12px; border: 1px solid var(--hist-line); border-radius: 10px;
+            background: var(--hist-input); color: var(--hist-ink-2); font: inherit; font-size: 12px;
+            font-weight: 600; cursor: pointer;
+        }
+        .hist-btn:hover { color: var(--hist-ink); border-color: var(--hist-ink-3); }
+        .hist-btn:focus-visible, .hist-back:focus-visible, .hist-field input:focus-visible,
+        .hist-row:focus-visible, .hist-link:focus-visible {
+            outline: 2px solid var(--hist-red); outline-offset: 2px;
+        }
+
+        /* ── 玻璃卡 ── */
+        .hist-shell { max-width: 1180px; margin: 0 auto; padding: 22px 24px 64px; }
+        .hist-card {
+            border: 1px solid var(--hist-line); border-radius: var(--hist-radius);
+            background: var(--hist-glass);
+            box-shadow: var(--hist-shadow);
+            -webkit-backdrop-filter: blur(var(--hist-blur)) saturate(1.05);
+            backdrop-filter: blur(var(--hist-blur)) saturate(1.05);
+            overflow: hidden;
+        }
+        .hist-head {
+            display: flex; align-items: flex-end; justify-content: space-between; gap: 20px;
+            padding: 22px 26px 16px; border-bottom: 1px solid var(--hist-hair);
+            flex-wrap: wrap;
+        }
+        .hist-head h1 { margin: 0; font-size: 15px; font-weight: 700; color: var(--hist-ink); }
+        .hist-meta { display: flex; align-items: center; gap: 10px; margin-top: 5px; color: var(--hist-ink-3); font-size: 11px; }
+        .hist-filters { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+        .hist-field { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--hist-ink-3); }
+        .hist-field input {
+            height: 32px; padding: 0 10px; min-width: 0;
+            border: 1px solid var(--hist-line); border-radius: 9px;
+            background: var(--hist-input); color: var(--hist-ink);
+            font: inherit; font-size: 12px;
+        }
+        .hist-field input[type="search"] { width: 210px; }
+        .hist-field input[type="date"] { width: 148px; }
+        .hist-field input::placeholder { color: var(--hist-ink-3); }
+        .hist-field input:disabled { opacity: .5; cursor: not-allowed; }
+        .hist-field-note { color: var(--hist-ink-3); font-size: 10px; white-space: nowrap; }
+        .hist-export-status { color: var(--hist-ink-3); font-size: 11px; }
+        .hist-candidates { display: grid; gap: 8px; margin: 0 0 14px; }
+        .hist-candidates[hidden] { display: none; }
+        .hist-candidate {
+            display: flex; align-items: center; gap: 12px; width: 100%;
+            padding: 11px 14px; border: 1px solid var(--hist-line); border-radius: 12px;
+            background: var(--hist-input); color: var(--hist-ink-2);
+            font: inherit; font-size: 12px; text-align: left; cursor: pointer;
+        }
+        .hist-candidate:hover { border-color: var(--hist-ink-3); color: var(--hist-ink); }
+        .hist-candidate .num { color: var(--hist-ink-3); white-space: nowrap; }
+
+        /* ── 细线表格 ── */
+        .hist-table-wrap { overflow-x: auto; }
+        .hist-table { width: 100%; border-collapse: collapse; min-width: 720px; }
+        .hist-table th {
+            padding: 12px 14px; text-align: left; font-size: 11px; font-weight: 600;
+            color: var(--hist-ink-3); letter-spacing: .02em;
+            border-bottom: 1px solid var(--hist-line); white-space: nowrap;
+        }
+        .hist-table th:first-child, .hist-table td:first-child { padding-left: 26px; }
+        .hist-table th:last-child, .hist-table td:last-child { padding-right: 26px; text-align: right; }
+        .hist-table td {
+            padding: 14px; border-bottom: 1px solid var(--hist-hair); color: var(--hist-ink-2);
+            vertical-align: middle;
+        }
+        .hist-table tbody tr:last-child td { border-bottom: 0; }
+        .hist-row { cursor: pointer; transition: background-color .14s ease; }
+        .hist-row:hover, .hist-row:focus-visible { background: var(--hist-hover); }
+        .hist-date { display: flex; flex-direction: column; gap: 1px; }
+        .hist-date strong { color: var(--hist-ink); font-weight: 600; font-size: 12px; }
+        .hist-date span { color: var(--hist-ink-3); font-size: 11px; }
+        .hist-name { color: var(--hist-ink); font-weight: 600; font-size: 13px; }
+        .hist-name.is-empty { color: var(--hist-ink-3); font-weight: 500; }
+        .hist-host { display: block; color: var(--hist-ink-3); font-size: 11px; margin-top: 2px; }
+        .hist-chip {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 2px 9px; border: 1px solid var(--hist-line); border-radius: 999px;
+            background: var(--hist-input); color: var(--hist-ink-2); font-size: 11px; font-weight: 600;
+            white-space: nowrap;
+        }
+        .hist-chip::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--hist-ink-3); }
+        .hist-chip.is-live::before { background: var(--kt-success, #7EE2A8); }
+        .hist-chip.is-closing::before { background: var(--kt-warning, #FBBF24); }
+        .hist-chip.is-failed::before { background: var(--kt-red-ink, #FF6B78); }
+        .hist-link {
+            border: 0; background: transparent; color: var(--hist-red); font: inherit;
+            font-size: 12px; font-weight: 600; cursor: pointer; padding: 4px 0;
+        }
+        html[data-theme="dark"] .hist-link { color: var(--kt-red-ink, #FF6B78); }
+        .hist-link:hover { text-decoration: underline; }
+        .hist-mute { color: var(--hist-ink-3); font-size: 12px; }
+        .hist-footbar {
+            display: flex; align-items: center; justify-content: space-between; gap: 14px;
+            padding: 14px 26px; border-top: 1px solid var(--hist-hair);
+            color: var(--hist-ink-3); font-size: 11px;
+        }
+
+        /* ── 加载 / 空态 / 错误态 ── */
+        .hist-state { display: grid; place-items: center; gap: 8px; padding: 64px 26px; text-align: center; }
+        .hist-state[hidden] { display: none; }
+        .hist-state-mark {
+            width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--hist-line);
+            background: var(--hist-input); position: relative;
+        }
+        .hist-state-mark::after {
+            content: ""; position: absolute; left: 50%; top: 50%; width: 12px; height: 2px;
+            background: var(--hist-red); transform: translate(-50%, -50%);
+        }
+        .hist-state[data-kind="error"] .hist-state-mark::after { width: 2px; height: 12px; background: var(--kt-red-ink, #FF6B78); }
+        .hist-state[data-kind="loading"] .hist-state-mark::after { width: 10px; height: 10px; border-radius: 50%; background: transparent; border: 2px solid var(--hist-line); border-top-color: var(--hist-ink-3); animation: hist-spin .8s linear infinite; }
+        .hist-state-title { margin: 0; font-size: 14px; font-weight: 700; color: var(--hist-ink); }
+        .hist-state-text { margin: 0; max-width: 460px; color: var(--hist-ink-3); font-size: 12px; }
+        .hist-state .hist-btn { margin-top: 6px; }
+        @keyframes hist-spin { to { transform: rotate(360deg); } }
+
+        /* ── 单场纪要 ── */
+        .hist-detail-head { display: flex; align-items: center; gap: 14px; padding: 20px 26px 14px; border-bottom: 1px solid var(--hist-hair); flex-wrap: wrap; }
+        .hist-detail-title { min-width: 0; flex: 1 1 320px; }
+        .hist-detail-title h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -.01em; color: var(--hist-ink); }
+        .hist-detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; color: var(--hist-ink-3); font-size: 11px; }
+        .hist-detail-meta .hist-sep { width: 1px; height: 11px; background: var(--hist-line); }
+        .hist-detail-body { padding: 26px; }
+        .hist-detail-body .md-doc { margin: 0; }
+        .hist-raw {
+            margin: 0; padding: 18px 20px; border: 1px solid var(--hist-line); border-radius: 14px;
+            background: var(--hist-input); color: var(--hist-ink-2);
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 12px; line-height: 1.7; white-space: pre-wrap; word-break: break-word;
+        }
+        .hist-detail-empty { display: grid; place-items: center; gap: 8px; padding: 54px 26px; text-align: center; }
+
+        @media (max-width: 760px) {
+            .hist-top { padding: 16px 16px 12px; flex-wrap: wrap; }
+            .hist-side { margin-left: 0; }
+            .hist-shell { padding: 16px 16px 48px; }
+            .hist-head { padding: 18px 18px 14px; }
+            .hist-table { min-width: 0; }
+            .hist-table th:nth-child(3), .hist-table td:nth-child(3),
+            .hist-table th:nth-child(4), .hist-table td:nth-child(4) { display: none; }
+            .hist-table th, .hist-table td { padding: 11px 10px; }
+            .hist-table th:first-child, .hist-table td:first-child { padding-left: 18px; }
+            .hist-table th:last-child, .hist-table td:last-child { padding-right: 18px; }
+            .hist-field input[type="search"] { width: 100%; }
+            .hist-field { flex: 1 1 100%; }
+            .hist-detail-body { padding: 18px; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .hist-row, .hist-state-mark::after { transition: none; animation: none; }
+        }
+    </style>
+</head>
+<body>
+<header class="hist-top">
+    <a class="hist-back" href="/console.html">← 返回工作台</a>
+    <div class="hist-brand">
+        <span class="hist-title">会议历史</span>
+        <span class="hist-rule" aria-hidden="true"></span>
+        <span class="hist-sub">KunVoice · AI Host</span>
+    </div>
+    <div class="hist-side">
+        <span class="hist-sync"><span class="hist-dot" aria-hidden="true"></span><span>只读档案</span></span>
+        <span class="hist-export-status" id="exportStatus" role="status" aria-live="polite"></span>
+        <button class="hist-btn" id="exportBtn" type="button">导出 CSV</button>
+        <button class="hist-btn" id="refreshBtn" type="button">刷新</button>
+    </div>
+</header>
+
+<main class="hist-shell">
+    <section class="hist-card" id="listView" aria-labelledby="listTitle">
+        <div class="hist-head">
+            <div>
+                <h1 id="listTitle">全部会议</h1>
+                <div class="hist-meta">
+                    <span id="countText" class="num">正在读取…</span>
+                    <span class="hist-sep" aria-hidden="true"></span>
+                    <span>按会议时间倒序 · 纪要只读</span>
+                </div>
+            </div>
+            <div class="hist-filters" role="search" aria-label="筛选会议历史">
+                <label class="hist-field">会议名称
+                    <input id="qInput" type="search" autocomplete="off" placeholder="输入标题或议程关键词">
+                </label>
+                <label class="hist-field">日期
+                    <input id="dateInput" type="date">
+                </label>
+                <label class="hist-field" id="hostField" hidden>主持人
+                    <input id="hostInput" type="search" autocomplete="off" placeholder="按主持人筛选">
+                    <span class="hist-field-note" id="hostNote" hidden>主持人未记录（历史数据未写入）</span>
+                </label>
+                <button class="hist-btn" id="clearBtn" type="button">清除</button>
+            </div>
+        </div>
+
+        <div class="hist-table-wrap" id="tableWrap" hidden>
+            <table class="hist-table">
+                <caption class="sr-only">会议历史列表，按开始时间倒序。</caption>
+                <thead>
+                <tr>
+                    <th scope="col">日期</th>
+                    <th scope="col">会议</th>
+                    <th scope="col">时长</th>
+                    <th scope="col">状态</th>
+                    <th scope="col">纪要</th>
+                    <th scope="col"><span class="sr-only">操作</span></th>
+                </tr>
+                </thead>
+                <tbody id="rows"></tbody>
+            </table>
+        </div>
+
+        <div class="hist-state" id="listState" data-kind="loading" role="status" aria-live="polite">
+            <span class="hist-state-mark" aria-hidden="true"></span>
+            <p class="hist-state-title" id="listStateTitle">正在读取会议历史…</p>
+            <p class="hist-state-text" id="listStateText"></p>
+            <button class="hist-btn" id="listRetry" type="button" hidden>重试</button>
+        </div>
+
+        <footer class="hist-footbar">
+            <span id="footText" class="num"></span>
+            <button class="hist-btn" id="moreBtn" type="button" hidden>加载更多</button>
+        </footer>
+    </section>
+
+    <section class="hist-card" id="detailView" aria-labelledby="detailTitle" hidden>
+        <div class="hist-detail-head">
+            <button class="hist-back" id="backBtn" type="button">← 返回列表</button>
+            <div class="hist-detail-title">
+                <h1 id="detailTitle">正在读取…</h1>
+                <div class="hist-detail-meta" id="detailMeta"></div>
+            </div>
+            <button class="hist-btn" id="detailRetry" type="button" hidden>重试</button>
+        </div>
+        <div class="hist-detail-body">
+            <div class="hist-candidates" id="detailExtra" hidden></div>
+            <div class="hist-detail-empty" id="detailState" data-kind="loading" role="status" aria-live="polite">
+                <span class="hist-state-mark" aria-hidden="true"></span>
+                <p class="hist-state-title" id="detailStateTitle">正在读取会议纪要…</p>
+                <p class="hist-state-text" id="detailStateText"></p>
+            </div>
+            <div id="doc" hidden></div>
+        </div>
+    </section>
+</main>
+
+<script src="/assets/minutes-doc.js"></script>
+<script>
+    (function () {
+        'use strict';
+        var PAGE_SIZE = 50;
+        var STATE_LABELS = {
+            starting: '准备中', live: '进行中', closing: '收尾中',
+            closed: '已结束', failed: '失败'
+        };
+
+        var listView = document.getElementById('listView');
+        var detailView = document.getElementById('detailView');
+        var rowsBody = document.getElementById('rows');
+        var tableWrap = document.getElementById('tableWrap');
+        var listState = document.getElementById('listState');
+        var listStateTitle = document.getElementById('listStateTitle');
+        var listStateText = document.getElementById('listStateText');
+        var listRetry = document.getElementById('listRetry');
+        var countText = document.getElementById('countText');
+        var footText = document.getElementById('footText');
+        var moreBtn = document.getElementById('moreBtn');
+        var qInput = document.getElementById('qInput');
+        var dateInput = document.getElementById('dateInput');
+        var hostField = document.getElementById('hostField');
+        var hostInput = document.getElementById('hostInput');
+        var hostNote = document.getElementById('hostNote');
+        var clearBtn = document.getElementById('clearBtn');
+        var refreshBtn = document.getElementById('refreshBtn');
+        var exportBtn = document.getElementById('exportBtn');
+        var exportStatus = document.getElementById('exportStatus');
+        var backBtn = document.getElementById('backBtn');
+        var detailTitle = document.getElementById('detailTitle');
+        var detailMeta = document.getElementById('detailMeta');
+        var detailRetry = document.getElementById('detailRetry');
+        var detailState = document.getElementById('detailState');
+        var detailStateTitle = document.getElementById('detailStateTitle');
+        var detailStateText = document.getElementById('detailStateText');
+        var detailExtra = document.getElementById('detailExtra');
+        var docBox = document.getElementById('doc');
+
+        var view = {
+            items: [], total: 0, offset: 0, loading: false, seq: 0,
+            q: '', date: '', host: '', detailId: ''
+        };
+
+        var dayFmt = new Intl.DateTimeFormat('zh-CN', {year: 'numeric', month: '2-digit', day: '2-digit'});
+        var clockFmt = new Intl.DateTimeFormat('zh-CN', {hour: '2-digit', minute: '2-digit', hour12: false});
+
+        function node(tag, className, text) {
+            var el = document.createElement(tag);
+            if (className) el.className = className;
+            if (text !== undefined && text !== null) el.textContent = String(text);
+            return el;
+        }
+
+        function apiHeaders() {
+            var headers = {};
+            try {
+                var token = window.KunyuControlToken && window.KunyuControlToken.get
+                    ? window.KunyuControlToken.get() : '';
+                if (token) headers['X-Control-Token'] = token;
+            } catch (e) { /* 未配置令牌时 no-op */ }
+            return headers;
+        }
+
+        function apiGet(path) {
+            return fetch(path, {cache: 'no-store', headers: apiHeaders(), credentials: 'same-origin'});
+        }
+
+        function asDate(value) {
+            var text = String(value || '').trim();
+            if (!text) return null;
+            var parsed = new Date(text.length === 16 ? text + ':00' : text);
+            return Number.isNaN(parsed.getTime()) ? null : parsed;
+        }
+
+        function fmtDay(value) {
+            var date = asDate(value);
+            return date ? dayFmt.format(date) : '—';
+        }
+
+        function fmtClock(value) {
+            var date = asDate(value);
+            return date ? clockFmt.format(date) : '';
+        }
+
+        function fmtDuration(seconds) {
+            if (seconds === null || seconds === undefined || Number.isNaN(Number(seconds))) return '—';
+            var total = Math.max(0, Math.round(Number(seconds)));
+            if (total < 60) return total + ' 秒';
+            var mins = Math.floor(total / 60);
+            var hours = Math.floor(mins / 60);
+            mins = mins % 60;
+            if (hours) return hours + ' 小时' + (mins ? ' ' + mins + ' 分' : '');
+            return mins + ' 分';
+        }
+
+        function stateLabel(value) {
+            var key = String(value || '').trim();
+            return STATE_LABELS[key] || key || '未知';
+        }
+
+        function stateClass(value) {
+            var key = String(value || '').trim();
+            return (key === 'live' || key === 'closing' || key === 'failed') ? 'is-' + key : '';
+        }
+
+        function fmtRange(meeting) {
+            var startDay = fmtDay(meeting.started_at);
+            var startClock = fmtClock(meeting.started_at);
+            var endClock = fmtClock(meeting.ended_at);
+            if (startDay === '—') return '时间未记录';
+            return startDay + (startClock ? ' ' + startClock : '') + (endClock ? '–' + endClock : '');
+        }
+
+        function setListState(kind, title, text) {
+            listState.hidden = kind === 'none';
+            listState.dataset.kind = kind;
+            listStateTitle.textContent = title || '';
+            listStateText.textContent = text || '';
+            listRetry.hidden = kind !== 'error';
+            if (kind !== 'none') tableWrap.hidden = true;
+        }
+
+        function updateFoot() {
+            countText.textContent = view.total ? '共 ' + view.total + ' 场会议' : '会议记录';
+            footText.textContent = view.items.length
+                ? '已显示 ' + view.items.length + ' / ' + view.total + ' 场'
+                : '';
+            moreBtn.hidden = !view.items.length || view.items.length >= view.total;
+        }
+
+        function renderRows() {
+            rowsBody.replaceChildren();
+            view.items.forEach(function (item) {
+                var row = node('tr', 'hist-row');
+                row.tabIndex = 0;
+                row.setAttribute('aria-label', (item.title || '未命名会议') + '，' + fmtRange(item) + '，查看纪要');
+
+                var dateCell = node('td');
+                var dateBox = node('div', 'hist-date');
+                dateBox.appendChild(node('strong', 'num', fmtDay(item.started_at)));
+                dateBox.appendChild(node('span', 'num', fmtClock(item.started_at) ?
+                    '开始 ' + fmtClock(item.started_at) : '时间未记录'));
+                dateCell.appendChild(dateBox);
+
+                var nameCell = node('td');
+                nameCell.appendChild(node('span', 'hist-name' + (item.title ? '' : ' is-empty'),
+                    item.title || '未命名会议'));
+                if (item.host) nameCell.appendChild(node('span', 'hist-host', '主持人 · ' + item.host));
+
+                var durationCell = node('td', 'is-num', fmtDuration(item.duration_seconds));
+
+                var stateCell = node('td');
+                stateCell.appendChild(node('span', 'hist-chip ' + stateClass(item.state),
+                    stateLabel(item.state)));
+
+                var minutesCell = node('td');
+                if (item.has_minutes) {
+                    var open = node('button', 'hist-link', '查看纪要');
+                    open.type = 'button';
+                    open.addEventListener('click', function (event) {
+                        event.stopPropagation();
+                        openDetail(item.meeting_key || item.instance_id);
+                    });
+                    minutesCell.appendChild(open);
+                } else {
+                    minutesCell.appendChild(node('span', 'hist-mute', '暂无纪要'));
+                }
+
+                var actionCell = node('td');
+                actionCell.appendChild(node('span', 'hist-mute', '›'));
+
+                [dateCell, nameCell, durationCell, stateCell, minutesCell, actionCell]
+                    .forEach(function (cell) { row.appendChild(cell); });
+                row.addEventListener('click', function () { openDetail(item.meeting_key || item.instance_id); });
+                row.addEventListener('keydown', function (event) {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        openDetail(item.meeting_key || item.instance_id);
+                    }
+                });
+                rowsBody.appendChild(row);
+            });
+        }
+
+        function load(reset) {
+            // 过滤条件可能在请求途中变化：用序号丢弃过期响应，不锁死输入。
+            var token = ++view.seq;
+            view.loading = true;
+            if (reset) {
+                view.items = [];
+                view.offset = 0;
+                view.total = 0;
+                rowsBody.replaceChildren();
+                setListState('loading', '正在读取会议历史…', '');
+            }
+            var params = new URLSearchParams();
+            params.set('limit', String(PAGE_SIZE));
+            params.set('offset', String(view.offset));
+            if (view.q) params.set('q', view.q);
+            if (view.date) params.set('date', view.date);
+            if (view.host) params.set('host', view.host);
+            return apiGet('/api/history/meetings?' + params.toString())
+                .then(function (response) {
+                    if (!response.ok) throw new Error('HTTP ' + response.status);
+                    return response.json();
+                })
+                .then(function (payload) {
+                    if (token !== view.seq) return;
+                    applyHostCapability(payload);
+                    var items = (payload && payload.meetings) || [];
+                    view.total = Number((payload && payload.total) || 0);
+                    view.items = view.items.concat(items);
+                    view.offset = view.items.length;
+                    renderRows();
+                    if (!view.items.length) {
+                        setListState('empty', '还没有会议记录',
+                            '结束一场会议后，这里会自动出现会议时间、时长与纪要入口。');
+                        tableWrap.hidden = true;
+                    } else {
+                        setListState('none');
+                        tableWrap.hidden = false;
+                    }
+                })
+                .catch(function () {
+                    if (token !== view.seq) return;
+                    setListState('error', '无法加载会议历史，重试', '请检查网络，或稍后重新读取。');
+                })
+                .then(function () {
+                    if (token !== view.seq) return;
+                    view.loading = false;
+                    updateFoot();
+                });
+        }
+
+        function applyFilters() {
+            view.q = qInput.value.trim();
+            view.date = dateInput.value || '';
+            view.host = hostInput.disabled ? '' : hostInput.value.trim();
+            load(true);
+        }
+
+        // 主持人字段当前没有写入来源：API 报 host_recorded=false 时禁用筛选并写明
+        // 「主持人未记录（历史数据未写入）」，不拿 meeting_id 冒充。
+        function applyHostCapability(payload) {
+            var recorded = Boolean(payload && payload.host_recorded);
+            hostField.hidden = false;
+            hostInput.disabled = !recorded;
+            hostInput.placeholder = recorded ? '按主持人筛选' : '主持人未记录';
+            hostNote.hidden = recorded;
+            if (!recorded && view.host) {
+                view.host = '';
+                hostInput.value = '';
+            }
+        }
+
+        function todayStamp() {
+            var now = new Date();
+            var pad = function (value) { return value < 10 ? '0' + value : String(value); };
+            return now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
+        }
+
+        function exportCsv() {
+            var params = new URLSearchParams();
+            params.set('format', 'csv');
+            if (view.q) params.set('q', view.q);
+            if (view.date) params.set('date', view.date);
+            if (view.host) params.set('host', view.host);
+            exportBtn.disabled = true;
+            exportStatus.textContent = '正在导出…';
+            apiGet('/api/history/meetings?' + params.toString())
+                .then(function (response) {
+                    if (!response.ok) throw new Error('HTTP ' + response.status);
+                    var rows = response.headers.get('X-Kunyu-Export-Rows') || '';
+                    exportStatus.textContent = '已导出 ' + rows + ' 场';
+                    return response.blob();
+                })
+                .then(function (blob) {
+                    var url = URL.createObjectURL(blob);
+                    var link = document.createElement('a');
+                    link.href = url;
+                    link.download = 'meeting-history-' + (view.date || todayStamp()) + '.csv';
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+                    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+                })
+                .catch(function () {
+                    exportStatus.textContent = '导出失败，重试';
+                })
+                .then(function () { exportBtn.disabled = false; });
+        }
+
+        function showDetailState(kind, title, text) {
+            detailState.hidden = kind === 'doc';
+            detailState.dataset.kind = kind;
+            detailStateTitle.textContent = title || '';
+            detailStateText.textContent = text || '';
+            detailRetry.hidden = kind !== 'error';
+            docBox.hidden = kind !== 'doc';
+            detailExtra.hidden = true;
+        }
+
+        function fillDetailHeader(meeting) {
+            meeting = meeting || {};
+            detailTitle.textContent = meeting.title || '未命名会议';
+            detailMeta.replaceChildren();
+            [fmtRange(meeting), fmtDuration(meeting.duration_seconds), stateLabel(meeting.state),
+             meeting.host ? '主持人：' + meeting.host : '', '只读']
+                .filter(function (part) { return part !== '' && part !== null && part !== undefined; })
+                .forEach(function (part, index) {
+                    if (index) detailMeta.appendChild(node('span', 'hist-sep'));
+                    detailMeta.appendChild(node('span', 'num', part));
+                });
+        }
+
+        function renderMinutesMissing(body) {
+            fillDetailHeader((body && body.meeting) || {});
+            showDetailState('empty', '本场会议暂无纪要',
+                '这场会议没有生成纪要，可能尚未结束或纪要生成失败。');
+        }
+
+        // 409：同一个 meeting_id 对应多场会议。列出候选 meeting_key，绝不默认选一场。
+        function renderAmbiguous(body) {
+            detailTitle.textContent = '该标识对应多场会议';
+            detailMeta.replaceChildren();
+            showDetailState('error', '该标识对应多场会议', '请选择具体一场会议：');
+            detailState.hidden = true;
+            detailRetry.hidden = true;
+            detailExtra.replaceChildren();
+            var candidates = (body && body.candidates) || [];
+            (body && body.meeting_keys || []).forEach(function (key, index) {
+                var candidate = candidates[index] || {meeting_key: key};
+                var button = node('button', 'hist-candidate');
+                button.type = 'button';
+                button.appendChild(node('span', '', candidate.title || '未命名会议'));
+                var meta = [fmtRange(candidate), candidate.has_minutes ? '有纪要' : '暂无纪要'];
+                button.appendChild(node('span', 'num', meta.join(' · ')));
+                button.addEventListener('click', function () {
+                    openDetail(candidate.meeting_key || key);
+                });
+                detailExtra.appendChild(button);
+            });
+            detailExtra.hidden = !detailExtra.children.length;
+        }
+
+        function renderDetail(payload) {
+            var meeting = (payload && payload.meeting) || {};
+            fillDetailHeader(meeting);
+
+            var minutes = payload && payload.minutes;
+            docBox.replaceChildren();
+            if (!minutes || !minutes.markdown) {
+                showDetailState('empty', '本场会议暂无纪要',
+                    '这场会议没有生成纪要，可能尚未结束或纪要生成失败。');
+                return;
+            }
+            var markdown = String(minutes.markdown);
+            var rendered = null;
+            if (typeof window.renderMinutesMarkdown === 'function') {
+                try {
+                    var parsed = typeof window.parseMinutesMarkdown === 'function'
+                        ? window.parseMinutesMarkdown(markdown) : null;
+                    if (!parsed || (parsed.sections && parsed.sections.length)) {
+                        rendered = window.renderMinutesMarkdown(markdown, {view: 'summary'});
+                    }
+                } catch (e) { rendered = null; }
+            }
+            if (rendered) {
+                docBox.appendChild(rendered);
+            } else {
+                // 旧格式/非结构化纪要：原样只读展示，不丢正文。
+                docBox.appendChild(node('pre', 'hist-raw', markdown));
+            }
+            if (minutes.truncated) {
+                docBox.appendChild(node('p', 'hist-mute', '纪要较长，本页只显示前 20 万字符。'));
+            }
+            showDetailState('doc');
+        }
+
+        function openDetail(instanceId) {
+            if (!instanceId) return;
+            view.detailId = String(instanceId);
+            listView.hidden = true;
+            detailView.hidden = false;
+            detailTitle.textContent = '正在读取…';
+            detailMeta.replaceChildren();
+            docBox.replaceChildren();
+            detailExtra.replaceChildren();
+            detailExtra.hidden = true;
+            showDetailState('loading', '正在读取会议纪要…', '');
+            try {
+                history.replaceState(null, '', location.pathname + '?id=' + encodeURIComponent(view.detailId));
+            } catch (e) { /* file:// 等场景忽略 */ }
+            apiGet('/api/history/meetings/' + encodeURIComponent(view.detailId))
+                .then(function (response) {
+                    if (response.status === 401) throw new Error('unauthorized');
+                    if (response.status === 409) return response.json().then(function (body) {
+                        var err = new Error(body && body.message ? body.message : '该标识对应多场会议');
+                        err.ambiguous = body || {};
+                        throw err;
+                    });
+                    if (response.status === 404) return response.json().then(function (body) {
+                        if (body && body.code === 'minutes_not_found') {
+                            var missing = new Error(body.message || '本场会议暂无纪要');
+                            missing.minutesMissing = body || {};
+                            throw missing;
+                        }
+                        var err = new Error(body && body.message ? body.message : '会议不存在');
+                        err.notFound = true;
+                        throw err;
+                    });
+                    if (!response.ok) throw new Error('HTTP ' + response.status);
+                    return response.json();
+                })
+                .then(renderDetail)
+                .catch(function (error) {
+                    if (error && error.minutesMissing) {
+                        renderMinutesMissing(error.minutesMissing);
+                    } else if (error && error.ambiguous) {
+                        renderAmbiguous(error.ambiguous);
+                    } else if (error && error.notFound) {
+                        detailTitle.textContent = '会议不存在';
+                        showDetailState('error', '会议不存在', error.message || '会议可能已被移除。');
+                    } else if (error && error.message === 'unauthorized') {
+                        showDetailState('error', '没有读取权限', '控制令牌缺失或无效，请回到工作台重新进入。');
+                    } else {
+                        showDetailState('error', '无法加载这场会议，重试', '请检查网络，或稍后重新读取。');
+                    }
+                });
+        }
+
+        function closeDetail() {
+            view.detailId = '';
+            detailView.hidden = true;
+            listView.hidden = false;
+            detailExtra.replaceChildren();
+            detailExtra.hidden = true;
+            try {
+                history.replaceState(null, '', location.pathname);
+            } catch (e) { /* ignore */ }
+            var first = rowsBody.querySelector('.hist-row');
+            if (first) first.focus();
+        }
+
+        qInput.addEventListener('input', function () {
+            clearTimeout(qInput._timer);
+            qInput._timer = setTimeout(applyFilters, 260);
+        });
+        dateInput.addEventListener('change', applyFilters);
+        hostInput.addEventListener('input', function () {
+            clearTimeout(hostInput._timer);
+            hostInput._timer = setTimeout(applyFilters, 260);
+        });
+        clearBtn.addEventListener('click', function () {
+            qInput.value = '';
+            dateInput.value = '';
+            hostInput.value = '';
+            applyFilters();
+            qInput.focus();
+        });
+        moreBtn.addEventListener('click', function () {
+            load(false);
+        });
+        refreshBtn.addEventListener('click', function () {
+            if (!detailView.hidden && view.detailId) openDetail(view.detailId);
+            else load(true);
+        });
+        exportBtn.addEventListener('click', exportCsv);
+        backBtn.addEventListener('click', closeDetail);
+        listRetry.addEventListener('click', function () { load(true); });
+        detailRetry.addEventListener('click', function () {
+            if (view.detailId) openDetail(view.detailId);
+        });
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && !detailView.hidden) closeDetail();
+        });
+
+        (function boot() {
+            load(true);
+            var wanted = '';
+            try {
+                wanted = (new URLSearchParams(location.search).get('id') || '').trim();
+            } catch (e) { wanted = ''; }
+            if (wanted) openDetail(wanted);
+        })();
+    })();
+</script>
+</body>
+</html>

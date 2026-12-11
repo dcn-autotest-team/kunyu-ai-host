@@ -192,6 +192,61 @@
         html[data-theme="dark"] .text-primary { color: var(--kt-red-ink) !important; }
         html[data-theme="dark"] .btn-outline-primary { color: var(--kt-red-ink) !important; border-color: var(--kt-red-line) !important; }
         html[data-theme="dark"] .btn-outline-primary:hover { background: var(--kt-red-soft) !important; color: var(--kt-red-ink) !important; }
+
+        /* ========== 宽幅头图（16:5） ========== */
+        .hero-band {
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 0 12px;
+        }
+
+        .hero-banner {
+            position: relative;
+            margin: 0 0 24px;
+            border-radius: 16px;
+            overflow: hidden;
+            isolation: isolate;
+            background: #08090C;
+            box-shadow: 0 18px 44px -24px rgba(0, 0, 0, .6);
+        }
+
+        .hero-banner img {
+            display: block;
+            width: 100%;
+            height: auto;
+            aspect-ratio: 16 / 5;
+            object-fit: cover;
+            transform: scale(1.08);
+            animation: hero-pan 30s ease-in-out infinite alternate;
+        }
+
+        .hero-banner::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            background: linear-gradient(to bottom, rgba(8, 9, 12, 0) 58%, rgba(8, 9, 12, .82) 100%);
+        }
+
+        @keyframes hero-pan {
+            from { transform: scale(1.08) translateX(-1.1%); }
+            to   { transform: scale(1.08) translateX(1.1%); }
+        }
+
+        /* ========== 窄屏：品牌区不横向溢出（T-15） ==========
+           kutai-logo.png 是 2221×223 的超宽字标，按 32px 高渲染约 319px 宽；
+           375 下与标题/返回链接相加会超出可视宽度。仅窄屏收缩 logo 并允许换行，
+           1440 观感不变。 */
+        @media (max-width: 767.98px) {
+            .navbar > .container-fluid { flex-wrap: wrap; row-gap: 8px; }
+            .navbar-brand { min-width: 0; max-width: 100%; white-space: normal; }
+            .navbar-brand img { height: auto; max-width: 200px; }
+            .navbar-brand .kt-nav-title { white-space: normal; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .hero-banner img { animation: none; transform: none; }
+        }
         </style>
     <link rel="stylesheet" href="/assets/brand.css">
     <link rel="stylesheet" href="/assets/theme.css">
@@ -208,6 +263,21 @@
         <a href="/manage.html#avatars" class="text-white-50 small text-decoration-none">返回形象管理</a>
     </div>
 </nav>
+
+<div class="container mt-3">
+    <div class="glass-card">
+        <div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <span class="text-white-50 small">本页用于创建新的形象生成任务；已就绪形象库与当前生产模板见「管理台 → 形象管理」。</span>
+            <a class="btn-outline-custom btn-sm" href="/manage.html#avatars">打开形象管理</a>
+        </div>
+    </div>
+</div>
+
+<div class="hero-band">
+    <figure class="hero-banner">
+        <img src="/assets/avatar/avatar-hero.webp" alt="" width="1800" height="560" loading="lazy" decoding="async">
+    </figure>
+</div>
 
 <div class="container">
     <div class="row">
