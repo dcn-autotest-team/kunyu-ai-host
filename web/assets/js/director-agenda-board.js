@@ -26,8 +26,8 @@
       <div class="ma-actions"><span class="ma-badge" data-v="mode"></span>
       <button type="button" data-a="aside" aria-pressed="false"></button></div></div>
       <div class="ma-grid"><div class="ma-listbox"><h3>环节</h3><ol data-v="list"></ol></div>
-      <div class="ma-main"><div class="ma-kicker" data-v="position"></div><h3 class="ma-title" data-v="title"></h3>
-      <p class="ma-line" data-v="script"></p><div class="ma-next" data-v="next"></div>
+      <div class="ma-main"><div class="ma-kicker" data-v="position"></div><h3 class="ma-title" id="agendaCueTitle" data-v="title"></h3>
+      <p class="ma-line" data-v="script"></p><div class="da-editor" data-v="editor"></div><div class="ma-next" data-v="next"></div>
       <div class="ma-actions da-run"><button type="button" class="ma-primary" data-a="advance">本环节结束，继续</button>
       <a class="ma-link" data-v="hostlink" href="/host.html" target="_blank" rel="noopener">打开会议主持 ↗</a></div>
       <p class="ma-note" data-v="notice" role="status" aria-live="polite"></p></div></div>`;
@@ -61,7 +61,11 @@
 
     function render() {
       if (destroyed) return;
-      const list = cues(), current = index(), cue = list[current] || null;
+      const list = cues(), current = index();
+      // 主持进度与编导正在预览的环节是两件事；轮询不得改写正在输入的稿件。
+      const picked = opts.inlineEditor ? list.findIndex(c => c.id === selectedId()) : -1;
+      const shown = picked < 0 ? current : picked, cue = list[shown] || null;
+      const lookingAhead = snap.live && shown !== current;
       const total = list.reduce((sum, c) => sum + (Number(c && c.minutes) || 0), 0);
       const label = typeof opts.planLabel === 'function' ? String(opts.planLabel() || '') : '运行单已锁定';
       text('summary', list.length + ' 个环节 · ' + total + ' 分钟 · ' + label);
@@ -98,33 +102,42 @@
         const tone = !snap.live ? 'preview' : j < current ? 'done' : j === current ? 'current' : j === current + 1 ? 'next' : 'pending';
         state.textContent = rowState(c, j, current);
         state.dataset.tone = tone;
-        b.setAttribute('aria-pressed', String(j === current));
+        b.setAttribute('aria-pressed', String(j === shown));
+        if(snap.live && j===current)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');
         if (box.children[j] !== li) box.insertBefore(li, box.children[j] || null);
       });
 
-      text('position', cue ? (snap.live ? '当前 ' : '预览 ') + pad(current + 1) + ' / ' + pad(list.length) + ' · ' + kindText(cue) : '暂无环节');
+      text('position', cue ? (snap.live && !lookingAhead ? '当前 ' : '预览 ') + pad(shown + 1) + ' / ' + pad(list.length) + ' · ' + kindText(cue) : '暂无环节');
       text('title', cue ? (cue.title || '未命名环节') : '还没有运行单');
       text('script', cue ? (String(cue.content || '').trim() || '本环节未填写串词，等待人工推进。') : '先从议程彩排交接运行单。');
       const next = list[current + 1] || null;
-      text('next', cue ? (next ? '下一项：' + (next.title || '未命名环节') : '已到最后一项') : '');
+      text('next', cue ? (lookingAhead?'当前：'+(list[current]?.title||'未命名环节')+' · ':'')+(next ? '下一项：' + (next.title || '未命名环节') : '已到最后一项') : '');
 
       const advance = bt('advance');
       advance.disabled = advancing || !snap.live || !write;
+      if (!snap.ok || lookingAhead) advance.disabled = true;
       advance.textContent = advancing ? '正在推进…' : '本环节结束，继续';
       let notice = '';
       if (problem) notice = problem;
       else if (!write) notice = '先接管播控，才能推进正式会议。';
       else if (!snap.live) notice = '会议未开始：到会议主持页开始听会后再推进。';
-      else notice = '推进只走会议当前项；已播环节不会重播。';
+      else if(lookingAhead) notice = '正在预览其他环节，播出未变。';
+      else notice = '';
       text('notice', notice);
 
       const asideBtn = bt('aside');
+      if(opts.inlineEditor){
+        asideBtn.hidden=!lookingAhead;
+        asideBtn.textContent='回到当前环节';
+        asideBtn.removeAttribute('aria-pressed');
+        return;
+      }
       const collapsed = asideCollapsed();
       asideBtn.textContent = collapsed ? '展开文案编辑' : '收起文案编辑';
       asideBtn.setAttribute('aria-pressed', String(collapsed));
     }
 
-    async function poll() {
+    async function poll(followFrom) {
       if (destroyed) return;
       try {
         const res = await fetch('/api/host/status', {cache: 'no-store', signal: AbortSignal.timeout(4000)});
@@ -139,6 +152,10 @@
           current: brain ? (Number(brain.current) || 0) : 0
         };
         problem = '';
+        if (!destroyed && opts.inlineEditor && typeof followFrom==='string' && followFrom === selectedId() && snap.live) {
+          const now=cues()[index()];
+          if(now && now.id!==followFrom)opts.onSelect?.(now);
+        }
       } catch (_) {
         snap.ok = false;
         problem = '会议状态读取失败，稍后自动重试。';
@@ -158,12 +175,14 @@
       }
       const action = target.dataset.a;
       if (action === 'aside') {
+        if(opts.inlineEditor){const current=cues()[index()];if(current)opts.onSelect?.(current);render();return}
         try { opts.toggleAside?.(); } catch (_) { /* 布局开关失败不阻断运行 */ }
         render();
         return;
       }
       if (action !== 'advance' || advancing) return;
-      if (!snap.live || !canWrite()) return;
+      if (!snap.ok || !snap.live || !canWrite() || (opts.inlineEditor && cues()[index()]?.id !== selectedId())) return;
+      const followFrom=selectedId();
       advancing = true;
       problem = '';
       render();
@@ -171,7 +190,7 @@
         .then(() => opts.advance?.())
         .then(() => { problem = ''; })
         .catch((err) => { problem = '推进未生效：' + (err && err.message ? err.message : '请稍后重试'); })
-        .finally(() => { advancing = false; poll(); });
+        .finally(() => { advancing = false; poll(followFrom); });
     }
 
     const onVisibility = () => { if (!document.hidden) poll(); };

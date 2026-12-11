@@ -256,7 +256,7 @@ html[data-theme="light"] .kpi.good .kpi-value{color:#15803d}
 .diag-checks li[data-tone=ok] .mark{color:#63c78a}
 .diag-checks li[data-tone=bad] .mark{color:var(--live)}
 .diag-checks .msg{min-width:0;overflow-wrap:anywhere}
-</style><link rel="stylesheet" href="/assets/deck-desk.css"><link rel="stylesheet" href="/assets/materials-hub.css?v=20261211-hub"><link rel="stylesheet" href="/assets/host-profile.css?v=4"><link rel="stylesheet" href="/assets/meeting-agenda-desk.css?v=20261210-doc"><link rel="stylesheet" href="/assets/director-agenda-board.css?v=20261211-agenda-board"><script defer src="/assets/theme.js"></script><script src="/assets/js/control-token.js"></script>
+</style><link rel="stylesheet" href="/assets/deck-desk.css"><link rel="stylesheet" href="/assets/materials-hub.css?v=20261211-hub"><link rel="stylesheet" href="/assets/host-profile.css?v=4"><link rel="stylesheet" href="/assets/meeting-agenda-desk.css?v=20261210-doc"><link rel="stylesheet" href="/assets/director-agenda-board.css?v=20261211-inline"><script defer src="/assets/theme.js"></script><script src="/assets/js/control-token.js"></script>
 <style id="kv-polish-v4">
 /* 编导台 · 工艺打磨：面板层次 / 侧栏交互反馈（只做质感，不改布局与逻辑） */
 .panel { box-shadow: inset 0 1px 0 rgba(255,255,255,.03), 0 20px 40px -32px rgba(0,0,0,.6); }
@@ -389,8 +389,8 @@ a:hover { color: var(--kt-red-ink); }
  </div>
 </details><div class="layout" id="studioLayout"><div><div class="screens"><section class="panel" aria-labelledby="programMonitorName"><div class="bar live"><strong class="monitor-name" id="programMonitorName">播出</strong><div class="output-strip" role="group" aria-label="声音与输出"><button type="button" data-output="舞台声音" aria-label="舞台声音" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z M15 9q3 3 0 6 M18 6q6 6 0 12"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">声音</span></button><button type="button" data-output="字幕" aria-label="字幕" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M6 11h4m-4 3h3m3-3h5m-5 3h6"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">字幕</span></button><button type="button" data-output="舞台大屏" aria-label="舞台大屏" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 4.5h19v13h-19z M12 18v3m-5 0h10"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">大屏</span></button><button type="button" data-output="录制" aria-label="录制" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">录制</span></button></div></div><div id="program" class="pic avatar"><span>年度工作会议</span><b>主持人开场</b></div><div class="monitor-actions"><span class="safety-actions" role="group" aria-label="安全控制"><button id="black" title="只关画面，声音不变">只关画面</button><button id="panic" class="danger" title="切换到安全画面，同时静音">安全静音</button></span><button type="button" id="stageAudioNotice" hidden>语音提醒</button><div class="deck-pages" id="pgPages" hidden><button id="pgPrev" aria-label="播出上一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><span id="pgNum"></span><button id="pgNext" aria-label="播出下一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div></div></section><section class="panel" aria-labelledby="previewMonitorName"><div class="bar pv"><strong class="monitor-name" id="previewMonitorName">待播</strong><small class="monitor-hint">仅编导可见</small></div><div id="preview" class="pic"><span>年度工作会议</span><b>嘉宾对谈</b></div><div class="monitor-actions"><span class="cut-actions" role="group" aria-label="切播"><button id="back" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5-6 6 6 6 M4 11h10q6 0 6 7"/></svg> 回切</button><button id="take" class="primary" title="把待播画面换到观众画面">确认上屏</button></span></div></section></div>
 <section class="panel"><div class="pane" id="list"></div></section></div>
-<aside class="panel" aria-label="当前任务"><div class="draft-heading"><h3 id="title"></h3></div>
-<section id="edit" aria-labelledby="title"><div id="visual" role="group" aria-label="环节画面"><label data-editor="visual">画面类型<select id="kind"><option value="card">标题卡</option><option value="avatar">数字人画面</option><option value="deck">演示文稿（PPT）</option></select></label><div class="copy-field"><div class="copy-head"><label for="copy">画面文案</label><span><button type="button" data-undo="copy" title="撤销 AI 修改" aria-label="撤销 AI 修改画面文案" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M4 9h10a6 6 0 1 1 0 12"/></svg></button><button type="button" data-ai="copy" title="润色；空白时生成" aria-label="润色或生成画面文案"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 1.7 5.3L17 12l-5.3 1.7L10 19l-1.7-5.3L3 12l5.3-1.7zM18 2l.9 2.6L21.5 5.5l-2.6.9L18 9l-.9-2.6-2.6-.9 2.6-.9z"/></svg></button></span></div><textarea id="copy" maxlength="160"></textarea><p id="copyError" class="copy-error" role="status"></p></div></div><div id="voice" role="group" aria-label="环节口播"><div class="copy-field"><div class="copy-head"><label for="speech" data-editor="voice">口播草稿</label><span><button type="button" data-undo="speech" title="撤销 AI 修改" aria-label="撤销 AI 修改口播草稿" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M4 9h10a6 6 0 1 1 0 12"/></svg></button><button type="button" data-ai="speech" title="润色；空白时生成" aria-label="润色或生成口播草稿"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 1.7 5.3L17 12l-5.3 1.7L10 19l-1.7-5.3L3 12l5.3-1.7zM18 2l.9 2.6L21.5 5.5l-2.6.9L18 9l-.9-2.6-2.6-.9 2.6-.9z"/></svg></button></span></div><textarea id="speech" maxlength="400"></textarea><p id="speechError" class="copy-error" role="status"></p></div><div class="actions"><button id="say">模拟播报</button><button id="standby">人工待命</button></div></div></section>
+<aside class="panel" id="editorHome" aria-label="当前任务"><div class="draft-heading"><h3 id="title"></h3></div>
+<section id="edit" aria-labelledby="title"><div id="visual" role="group" aria-label="环节画面"><details id="cuePictureSettings" open><summary>画面设置</summary><label data-editor="visual">画面类型<select id="kind"><option value="card">标题卡</option><option value="avatar">数字人画面</option><option value="deck">演示文稿（PPT）</option></select></label><div class="copy-field"><div class="copy-head"><label for="copy">画面文案</label><span><button type="button" data-undo="copy" title="撤销 AI 修改" aria-label="撤销 AI 修改画面文案" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M4 9h10a6 6 0 1 1 0 12"/></svg></button><button type="button" data-ai="copy" title="润色；空白时生成" aria-label="润色或生成画面文案"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 1.7 5.3L17 12l-5.3 1.7L10 19l-1.7-5.3L3 12l5.3-1.7zM18 2l.9 2.6L21.5 5.5l-2.6.9L18 9l-.9-2.6-2.6-.9 2.6-.9z"/></svg></button></span></div><textarea id="copy" maxlength="160"></textarea><p id="copyError" class="copy-error" role="status"></p></div></details></div><div id="voice" role="group" aria-label="环节口播"><div class="copy-field"><div class="copy-head"><label for="speech" data-editor="voice">播报台词</label><span class="speech-ai-fallback"><button type="button" data-undo="speech" title="撤销 AI 修改" aria-label="撤销 AI 修改口播草稿" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M4 9h10a6 6 0 1 1 0 12"/></svg></button><button type="button" data-ai="speech" title="润色；空白时生成" aria-label="润色或生成口播草稿"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 1.7 5.3L17 12l-5.3 1.7L10 19l-1.7-5.3L3 12l5.3-1.7zM18 2l.9 2.6L21.5 5.5l-2.6.9L18 9l-.9-2.6-2.6-.9 2.6-.9z"/></svg></button></span></div><textarea id="speech" maxlength="400" rows="3" placeholder="在这里写主持人要说的话…"></textarea><div id="previewAi"></div><p id="speechError" class="copy-error" role="status"></p></div><div class="actions"><button id="say">模拟播报</button><button id="standby">人工待命</button></div></div></section>
 <section id="ops" hidden></section><div class="draft-actions" id="draftActions"><small id="applyHint" role="status"></small><button id="apply">应用到待播</button></div></aside></div>
 <dialog id="directorConsent" aria-labelledby="directorConsentTitle" aria-describedby="directorConsentHint">
 <h2 id="directorConsentTitle">接管本场导播？</h2>
@@ -418,7 +418,7 @@ a:hover { color: var(--kt-red-ink); }
 </dialog>
 <div id="message" role="status" aria-atomic="true"></div></main>
 <dialog id="planDesk" aria-label="编辑与彩排"><div class="line"><strong>编辑与彩排</strong><button id="leaveDesk">取消返回</button></div><iframe title="彩排节目单编辑器" id="deskFrame"></iframe></dialog>
-<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261210d"></script><script src="/assets/js/presentation-desk.js?v=20261211-hub"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261211-persist"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock"></script><script src="/assets/js/director-agenda-board.js?v=20261211-agenda-board"></script><script>
+<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261210d"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261211-persist"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock"></script><script src="/assets/js/director-agenda-board.js?v=20261211-inline"></script><script src="assets/js/director-inline-ai.js?v=1"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程'};
 const sourceDefs=[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']];
 const extracts={'年度工作摘要':'本次会议将回顾年度重点项目，并公布下一阶段的安排。','嘉宾介绍':'欢迎本场分享嘉宾，就项目实践与现场观众交流。'};
@@ -427,17 +427,25 @@ const core=KunyuKickoffCore;
 // id 改写为 demo-*，避免被 sessionStorage/舞台当成已锁定的正式 rundown。
 let cues=core.defaultProgramme.cues.map((cue,i)=>({...cue,id:'demo-'+i}));
 let draftAvatar=null;
-/* 「会议议程」运行单：与 meeting-agenda.html 同一套视觉；只读展示彩排交接后锁定的运行单，
- * 唯一写操作是「本环节结束，继续」→ /api/host/advance（接管播控且会议进行中才可用）。 */
-let agendaBoard=null, agendaAsideWide=false;
-function applyAgendaLayout(){
- const layout=$('studioLayout');
- if(layout)layout.classList.toggle('agenda-wide',tab==='agenda'&&agendaAsideWide);
+// 只移动一份真实编辑器：输入、AI、待播和上屏始终使用原有草稿和权限路径。
+let agendaBoard=null, inlineAI=null;
+function dockAgendaEditor(){
+ const editor=$('edit'),home=$('editorHome'),layout=$('studioLayout');
+ const slot=tab==='agenda'&&side==='edit'&&cueIdOf(taskKey)?$('list').querySelector('[data-v="editor"]'):null;
+ const place=slot||home;
+ const moving=editor.parentNode!==place;
+ if(moving){
+   if(slot)slot.append(editor);else home.querySelector('.draft-heading').after(editor);
+   $('cuePictureSettings').open=!slot;
+ }
+ editor.setAttribute('aria-labelledby',slot?'agendaCueTitle':'title');
+ layout.classList.toggle('agenda-wide',!!slot);
+ const board=$('list').querySelector('.director-agenda');if(board)board.classList.toggle('da-editing',!!slot);
 }
-function setAgendaAside(collapsed){
- agendaAsideWide=!!collapsed;
- applyAgendaLayout();
- return agendaAsideWide;
+function releaseAgendaEditor(){
+ const editor=$('edit'),home=$('editorHome');
+ if(editor.parentNode!==home){home.querySelector('.draft-heading').after(editor);$('cuePictureSettings').open=true}
+ $('studioLayout').classList.remove('agenda-wide');
 }
 function mountAgendaBoard(root){
  if(!window.KunyuDirectorAgendaBoard)return;
@@ -450,9 +458,9 @@ function mountAgendaBoard(root){
   canWrite:()=>rehearsalOn()&&KunyuRehearsal.status().writable,
   advance:()=>KunyuRehearsal.post('/api/host/advance',{}),
   planLabel:()=>rundownProblem?'运行单未交接':(rundownId?'本场运行单已锁定':'示例节目单 · 未交接'),
-  asideCollapsed:()=>!!$('studioLayout').classList.contains('agenda-wide'),
-  toggleAside:()=>setAgendaAside(!$('studioLayout').classList.contains('agenda-wide'))
+  inlineEditor:true
  });
+ dockAgendaEditor();
 }
 const acceptedPlanKey='kunyu.meeting-agenda.last-handoff';
 let rundownId='',rundownProblem='',meetingWorkspaceKey='';
@@ -525,7 +533,13 @@ function applyState(next){const linked=cueLink(side==='edit'?cueIdOf(taskKey):nu
 function stageSource(next){if(rehearsalOn())return rehearsalPreview(next);pv=next;rev++;frameAt=Date.now();applyState(next);paint();note(next.text+' · 已放入待播，播出未变');refreshDiag()}
 /* 画面类型 = 演示文稿：按环节挂 PPT，选页后送入待播；上屏后由「播出」条翻页，
  * 大屏（index.html）直接按 ShowState 的 graphic.program 显示同一页。 */
-let deckEditorMounted=false;
+let deckEditorMounted=false, inlineDeckId='';
+function selectedCueOnAir(){
+ if(!deckEditorMounted || tab!=='agenda' || side!=='edit' || !rehearsalOn() || !inlineDeckId || !rundownId) return null;
+ const state=KunyuRehearsal.state, d=liveDeck('program'), cue=cueIdOf(taskKey);
+ return cue && d && d.id===inlineDeckId && d.cue_id===cue && d.rundown_id===rundownId &&
+   remoteMonitorPicture(state,'program').kind==='slides' ? d : null;
+}
 function remoteMonitorPicture(state,which){
  const scene=state?.[which]||{},d=state?.graphic?.[which];
  const showDeck=which==='preview'
@@ -565,20 +579,27 @@ function mountDeckEditor(){
  const card=el('div',''),heading=el('strong',prepared?'已备文稿':'演示文稿（PPT）'),note=el('small',prepared?'':'按环节添加或选择 PPT；选页送入待播，上屏后在「播出」条翻页。');
  card.className='material-text deck-card deck-inline';
  const list=el('div',''),view=el('div','');list.className='deck-library';view.className='deck-view';
- card.append(heading,list,view);if(!prepared)card.append(note);ops.append(card);
+ const livePages=el('div','');livePages.className='deck-pages';livePages.id='inlineLivePages';livePages.hidden=true;
+ const pageLabel=el('small','');pageLabel.id='inlineLivePageLabel';
+ const prev=button('‹',()=>flip(-1)),next=button('›',()=>flip(1));
+ prev.type=next.type='button';prev.id='inlineLivePrev';next.id='inlineLiveNext';
+ prev.setAttribute('aria-label','本环节播出上一页');next.setAttribute('aria-label','本环节播出下一页');
+ function flip(step){if(selectedCueOnAir() && !$('pg'+(step<0?'Prev':'Next')).disabled)turnDeckPage(step)}
+ livePages.append(pageLabel,prev,next);
+ card.append(heading,list,view,livePages);if(!prepared)card.append(note);ops.append(card);
  KunyuDecks.mount({list,editor:view,title:el('small',''),apply:$('apply'),hint:$('applyHint'),
   actions:$('draftActions'),cues,cueId:cueIdOf(taskKey),rundownId,inline:true,preparedOnly:prepared,
-  canStage:()=>!rehearsalOn()||(!rundownProblem&&!!KunyuRehearsal.status().writable),
-  changed:(d,page)=>{$('apply').textContent='应用到待播';paintDeckMonitor()},
+  compact:true,canStage:()=>!rehearsalOn()||(!rundownProblem&&!!KunyuRehearsal.status().writable),
+  changed:(d,page)=>{inlineDeckId=d?.id||'';$('apply').textContent='应用到待播';paintDeckMonitor()},
   isStaged:(d,page)=>{if(!rehearsalOn())return pv?.kind==='slides'&&pv.id===d.id&&Number(pv.page)===page;const p=liveDeck('preview'),link=cueLink(cueIdOf(taskKey));
    return !!p&&p.id===d.id&&Number(p.page)===page&&(!link.cue_id||(p.cue_id===link.cue_id&&p.rundown_id===link.rundown_id))},
   stage:stageDeck});
- deckEditorMounted=true;$('apply').hidden=$('visual').hidden;
+ deckEditorMounted=true;paintDeckMonitor();$('apply').hidden=$('visual').hidden;
 }
 function unmountDeckEditor(){
  if(!deckEditorMounted)return;
  if(window.KunyuDecks)KunyuDecks.unmount();
- deckEditorMounted=false;const ops=$('ops');if(ops){ops.replaceChildren();ops.hidden=true}
+ deckEditorMounted=false;inlineDeckId='';const ops=$('ops');if(ops){ops.replaceChildren();ops.hidden=true}
 }
 function paintDeckMonitor(){
  const deck=rehearsalOn()?liveDeck('program'):(pg.kind==='slides'?pg:null),box=$('pgPages');
@@ -589,6 +610,14 @@ function paintDeckMonitor(){
  const locked=!!override||!deck||(rehearsalOn()&&!KunyuRehearsal.status().writable);
  $('pgPrev').disabled=locked||controlPage<=1;
  $('pgNext').disabled=locked||controlPage>=(Number(deck?.pages)||1);
+ const inline=$('inlineLivePages');
+ if(inline){
+   const matching=selectedCueOnAir();inline.hidden=!matching;
+   if(matching){
+     $('inlineLivePageLabel').textContent='播出页 '+(Number(deck.page)||1)+' / '+(Number(deck.pages)||1);
+     $('inlineLivePrev').disabled=$('pgPrev').disabled;$('inlineLiveNext').disabled=$('pgNext').disabled;
+   }
+ }
 }
 function turnDeckPage(step){
  if(rehearsalOn()){
@@ -720,14 +749,15 @@ function save(){drafts.set(taskKey,{copy:$('copy').value,speech:$('speech').valu
 // 同一个待播按钮供环节、素材和画面来源使用，避免复制按钮、状态或命令。
 function cueEditorVisible(show){
  const editor=$('edit'),ops=$('ops'),actions=$('draftActions');
+ dockAgendaEditor();
  if(show)$('visual').append(ops,actions);else editor.after(ops,actions);
  editor.hidden=!show;
 }
 function cueKind(c){return c.deck?'deck':c.kind==='fixed'?'avatar':'card'}
 function edit(name,kind,key=name,script){document.dispatchEvent(new Event('draft-context-change'));if(side==='edit')save();if(deckEditorMounted)unmountDeckEditor();clearInterval(diagTimer);diagTimer=null;markRail(tab);side='edit';task=name;taskKey=key;$('draftActions').hidden=false;const d=drafts.get(key)||{copy:extracts[name]||name,speech:script??(extracts[name]||'接下来进入'+name+'环节。'),kind};$('title').textContent=name;$('copy').value=d.copy;$('speech').value=d.speech;const prepared=cues.find(c=>c.id===cueIdOf(key))?.deck;$('kind').value=prepared?'deck':d.kind;
-draftAvatar=d.avatar||null;cueEditorVisible(true);$('ops').replaceChildren();$('ops').hidden=true;bindVisualApply();paintSourceChips()}
+draftAvatar=d.avatar||null;cueEditorVisible(true);$('ops').replaceChildren();$('ops').hidden=true;bindVisualApply();paintSourceChips();agendaBoard?.render()}
 function markRail(sel){document.querySelectorAll('.rail button').forEach(b=>b.setAttribute('aria-pressed',String((sel&&(b.dataset.tab===sel||b.dataset.open===sel))||false)))}
-function paintSourceChips(){document.querySelectorAll('[data-source]').forEach(b=>b.setAttribute('aria-pressed',String(side==='source'&&b.dataset.source===selectedSource)))}function list(){uploadTicket++;markRail(tab);if(agendaBoard){agendaBoard.destroy();agendaBoard=null}applyAgendaLayout();const root=$('list'),heading=el('h2',tab==='materials'?(rehearsalOn()?'资料和文档':'演示文稿'):labels[tab]);root.replaceChildren(heading);document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===tab)));
+function paintSourceChips(){document.querySelectorAll('[data-source]').forEach(b=>b.setAttribute('aria-pressed',String(side==='source'&&b.dataset.source===selectedSource)))}function list(){uploadTicket++;markRail(tab);if(agendaBoard){releaseAgendaEditor();agendaBoard.destroy();agendaBoard=null}const root=$('list'),heading=el('h2',tab==='materials'?(rehearsalOn()?'资料和文档':'演示文稿'):labels[tab]);root.replaceChildren(heading);document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===tab)));
 if(tab==='materials'){
  document.dispatchEvent(new Event('draft-context-change'));if(side==='edit')save();side='slides';if(deckEditorMounted)unmountDeckEditor();
  cueEditorVisible(false);$('ops').hidden=false;const library=el('div','');library.className='doc-hub';
@@ -1683,7 +1713,8 @@ document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.
  if(!$('diagView').hidden)exitDiagView();list();if(tab!=='materials'&&(side==='source'||side==='slides'||side==='check'))edit(task,'card',taskKey)});document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openOps(b.dataset.open));
 function bindVisualApply(){
  const apply=$('apply');apply.hidden=$('visual').hidden;
- const kind=$('kind').value,copyField=$('copy').closest('.copy-field');
+ const kind=$('kind').value;$('edit').dataset.kind=kind;
+ const copyField=$('copy').closest('.copy-field');
  if(kind==='deck'){
   // PPT 由 KunyuDecks 接管「应用到待播」和文案区，避免和标题卡/数字人走同一套草稿。
   copyField.hidden=true;
@@ -1758,6 +1789,10 @@ window.addEventListener('message',e=>{
  if(e.data?.type==='agenda:ready')frame.contentWindow.postMessage({type:'agenda:init',plan:core.exportPlan(cues),selected:taskKey.slice(4)},location.origin);
  if(e.data?.type==='agenda:done')try{receivePlan(e.data.plan,{replaced:e.data.replacedPlan,selected:e.data.selected});dialog.close();window.KunyuDirectorMeetingReturn?.accepted()}catch(err){note(err.message,'error')}
 });
+if(window.KunyuInlineAI){
+ inlineAI=KunyuInlineAI.mount({root:$('previewAi'),field:$('speech'),context:()=>({key:JSON.stringify([meetingWorkspaceKey,rundownId,taskKey]),title:task})});
+ $('voice').classList.add('with-inline-ai');
+}
 side='init';const initCue=cues[1]||cues[0];edit(initCue.title,cueKind(initCue),'cue:'+initCue.id,initCue.content);list();paint();loadActiveAvatar();
 // 播出窗实时帧：舞台页 5fps 回传 JPEG，300ms 取一次即可看出嘴型在动。
 frameTimer=setInterval(pollProgramFrame,300);
@@ -2109,7 +2144,10 @@ function mountRehearsal(){
      }
    };
    const line=el('div','');line.className='actions';line.append(up,picker);
-   if(row&&row.append)row.append(line);
+   if(row&&row.append){
+     const more=el('details','');more.className='cue-audio-more';
+     more.append(el('summary','更多'),line);row.append(more);
+   }
  }
  const noticeDialog=$('stageAudioDialog'),noticeOpen=$('stageAudioNotice'),noticeStatus=$('stageAudioStatus');
  let noticeBusy=false,noticeStopping=false,noticeGeneration=0,noticeGateText='';
@@ -2462,7 +2500,7 @@ function mountRehearsal(){
    if(graphicPending&&preview.kind==='deck'&&!['avatar_live','lower_third'].includes(targetScene))
      return note('文稿不能在当前场景上屏，请先选数字人画面或标题卡','error');
    if(!graphicPending&&!scenePending){
-     return note('待播没有新画面：先在右侧「应用到待播」或送入资料预览','error');
+     return note('待播没有新画面：先将画面或文稿放入待播','error');
    }
    try{
      let missingStage=false;
