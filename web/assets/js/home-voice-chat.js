@@ -7,13 +7,14 @@
   const retry = dlg.querySelector('[data-retry]'), home = entry.parentElement;
   const q = new URLSearchParams(location.search), localUrl = path => new URL(path, location.href);
   let session = null, viewer = false, granted = false;
-  function eligible() {
+  function privatePage() {
     // 入口只看“是不是普通可交互页面”：投放/观众/全屏/大屏态排除；普通首页与舞台控制页都显示。
     // 2026-12-11 起不再用 show_control / granted / mediaAvailable 作为额外门槛。
-    return !document.hidden && !document.fullscreenElement && !viewer && !window.ShowAgent?.isDisplay?.()
+    return !document.fullscreenElement && !viewer && !window.ShowAgent?.isDisplay?.()
       && !document.body.classList.contains('bigscreen-on') && q.get('program_output') !== '1'
       && q.get('role') !== 'display' && q.get('role') !== 'viewer' && q.get('viewer') !== '1';
   }
+  function eligible() { return !document.hidden && privatePage(); }
   function stop() {
     const s = session;
     if (!s) return;
@@ -30,8 +31,16 @@
   }
   function close() { stop(); log.replaceChildren(); if (dlg.open) dlg.close(); }
   function sync() {
-    entry.hidden = !eligible();
-    if (entry.hidden) { close(); return; }
+    const privateHere = privatePage();
+    entry.hidden = !privateHere || document.hidden;
+    if (!privateHere) { close(); return; }
+    if (document.hidden) {
+      // An Android permission sheet may briefly hide this document. Keep the dialog,
+      // not a recording: after setup, backgrounding always releases the microphone.
+      if (session && session.phase !== 'permission')
+        fail(session, '对话已暂停，麦克风已关闭。返回后可重新开始。');
+      return;
+    }
     const overlay = document.getElementById('meetingPhaseOverlay');
     const place = overlay && !overlay.hidden ? overlay.querySelector('.meeting-phase-card') : home;
     if (place && entry.parentElement !== place) place.prepend(entry);
@@ -76,7 +85,7 @@
     return true;
   }
   function frame(s, data) {
-    if (s !== session || s.phase !== 'listen' || performance.now() < s.ignoreUntil) return;
+    if (s !== session || document.hidden || s.phase !== 'listen' || performance.now() < s.ignoreUntil) return;
     // The worklet runs at the explicitly requested ASR rate (16 kHz).
     const pcm = new Int16Array(data.length); let energy = 0;
     for (let i = 0; i < data.length; i++) {
@@ -135,6 +144,25 @@
     };
     out.start();
   }
+  function returnedFromPrompt(s) {
+    // A grant may arrive just before the OS returns focus. Never park a live track
+    // behind the sheet. Only reacquire automatically on an immediate foreground return.
+    return new Promise(resolve => {
+      const deadline = Date.now() + 2500;
+      const finish = ok => {
+        clearTimeout(timer);
+        document.removeEventListener('visibilitychange', changed);
+        s.abort.signal.removeEventListener('abort', aborted);
+        resolve(ok);
+      };
+      const changed = () => { if (!document.hidden) finish(eligible() && Date.now() <= deadline); };
+      const aborted = () => finish(false);
+      const timer = setTimeout(aborted, 2500);
+      document.addEventListener('visibilitychange', changed);
+      s.abort.signal.addEventListener('abort', aborted, {once:true});
+      if (s.abort.signal.aborted) aborted(); else changed();
+    });
+  }
   async function start() {
     if (session || !eligible()) return;
     retry.hidden = true; log.replaceChildren();
@@ -149,11 +177,28 @@
       phase(s, 'access', '正在确认对话权限…', 8000, '无法连接对话服务。');
       await post(s, 'api/home-chat/access');
       if (session !== s) return;
-      phase(s, 'start', '请允许使用麦克风…', 30000, '未能开启麦克风，请检查授权后重试。');
-      const stream = await navigator.mediaDevices.getUserMedia({video:false,audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});
-      if (session !== s) {stream.getTracks().forEach(t => t.stop()); return;}
+      if (!eligible()) { sync(); return; }
+      phase(s, 'permission', '请允许使用麦克风…', 30000, '未能开启麦克风，请检查授权后重试。');
+      const requestMic = () => navigator.mediaDevices.getUserMedia({video:false,audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});
+      let stream = await requestMic();
+      if (session === s && privatePage() && document.hidden) {
+        stream.getTracks().forEach(t => t.stop());
+        if (!await returnedFromPrompt(s) || session !== s || !eligible())
+          return fail(s, '麦克风已关闭。返回后可重新开始。');
+        stream = await requestMic();
+      }
+      if (session !== s || !eligible()) {
+        stream.getTracks().forEach(t => t.stop());
+        if (session === s) {
+          if (!privatePage()) close(); else fail(s, '麦克风已关闭。返回后可重新开始。');
+        }
+        return;
+      }
       s.stream = stream; stream.getAudioTracks().forEach(t => t.onended = () => fail(s,'麦克风已断开。'));
-      await unlocked; if (session !== s) return;
+      phase(s, 'audio', '正在开启语音…', 10000, '音频未能启动。请点「重新开始」再试。');
+      if (s.ctx.state === 'running') await unlocked; else await s.ctx.resume();
+      if (session !== s) return;
+      if (s.ctx.state !== 'running') throw Error('音频未能启动。请点「重新开始」再试。');
       await s.ctx.audioWorklet.addModule(localUrl('assets/js/home-voice-input.js'));
       if (session !== s) return;
       s.source = s.ctx.createMediaStreamSource(stream);
