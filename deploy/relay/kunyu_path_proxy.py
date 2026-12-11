@@ -402,7 +402,8 @@ class Handler(BaseHTTPRequestHandler):
         lines = ["GET %s HTTP/1.1" % upstream_path, "Host: %s" % host_header]
         for key, value in self.headers.items():
             lower = key.lower()
-            if lower in ("host", "authorization", "connection", "upgrade", "content-length", "x-kunyu-voice-proof"):
+            if lower in ("host", "authorization", "connection", "upgrade", "content-length",
+                         "x-kunyu-voice-proof", "sec-websocket-extensions"):
                 continue
             lines.append("%s: %s" % (key, value))
         lines.extend(["Upgrade: websocket", "Connection: Upgrade", "", ""])
