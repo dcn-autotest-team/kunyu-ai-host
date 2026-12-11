@@ -251,6 +251,79 @@ class MeetingFlow(unittest.TestCase):
         # 大屏页已不挂流程条，回退只验证页面打开；舞台监看仍应就位。
         expect(stage.locator('.stage-layout')).to_be_visible()
 
+    def test_old_stage_mount_is_not_revived_by_new_assets(self):
+        page = self.open('index.html')
+        page.evaluate("""() => {
+            const stale = document.createElement('nav');
+            stale.dataset.meetingFlow = 'stage';
+            document.body.prepend(stale);
+        }""")
+        page.add_script_tag(url=self.url + 'assets/js/meeting-flow.js')
+        expect(page.locator('nav[data-meeting-flow]')).to_have_count(0)
+        self.assertEqual(page.evaluate('window.name'), 'kunyu-flow-stage')
+
+    def test_progress_disclosure_is_local_and_keyboard_accessible(self):
+        page = self.p
+        writes = []
+        page.on('request', lambda req: writes.append(req.url) if req.method != 'GET' else None)
+        page.route('**/api/show/state', lambda route: route.fulfill(json=api_payload({
+            'stage': {'online': True},
+        })))
+        page.route('**/api/host/status', lambda route: route.fulfill(json=api_payload({
+            'running': False, 'last_minutes_path': 'earlier.md',
+        })))
+        self.open('minutes.html')
+        nav = self.assert_step(page, 'minutes')
+        toggle = nav.get_by_role('button', name='进度详情')
+        status = nav.locator('[data-step-key="stage"] .kt-flow-chip')
+        expect(status).to_have_text('上场已结束')
+        expect(status).to_be_hidden()
+        before = len(writes)
+        toggle.focus()
+        page.keyboard.press('Space')
+        expect(toggle).to_have_attribute('aria-expanded', 'true')
+        expect(status).to_be_visible()
+        expect(nav.locator('.kt-flow-note')).to_be_visible()
+        page.keyboard.press('Enter')
+        expect(toggle).to_have_attribute('aria-expanded', 'false')
+        expect(status).to_be_hidden()
+        self.assertEqual(len(writes), before)
+
+    def test_mobile_step_targets_and_keyboard_back(self):
+        page = self.p
+        for width in (320, 390, 768, 981, 1366):
+            with self.subTest(width=width):
+                page.set_viewport_size({'width': width, 'height': 900})
+                self.open('minutes.html')
+                nav = self.assert_step(page, 'minutes')
+                layout = nav.evaluate("""el => {
+                    const r = n => n.getBoundingClientRect();
+                    const list = [...el.querySelectorAll('.kt-flow-step-body')].map(r);
+                    return [el.scrollWidth <= el.clientWidth,
+                        list.every((n,i) => n.height >= 44 && n.width >= 40 &&
+                            (!i || list[i-1].right <= n.left + 1)),
+                        r(el.querySelector('.kt-flow-details')).right <= r(el.querySelector('.kt-flow-actions')).left + 1];
+                }""")
+                self.assertEqual(layout, [True, True, True])
+        page.set_viewport_size({'width': 390, 'height': 844})
+        past = page.locator('[data-step-key="kickoff"] a')
+        past.focus()
+        page.keyboard.press('Enter')
+        page.wait_for_url('**/kickoff.html?from=minutes')
+        expect(page.locator('[data-step-key="kickoff"]')).to_have_attribute('aria-current', 'step')
+
+    def test_poll_failure_does_not_hide_actions_or_fake_wrap_up(self):
+        page = self.p
+        page.route('**/api/show/state', lambda r: r.fulfill(status=503, body=''))
+        page.route('**/api/host/status', lambda r: r.fulfill(status=503, body=''))
+        self.open('meeting-agenda.html')
+        nav = self.assert_step(page, 'agenda')
+        nav.get_by_role('button', name='进度详情').click()
+        expect(nav.locator('.kt-flow-stale')).to_be_visible()
+        expect(nav.locator('[data-step-key="stage"] .kt-flow-chip')).to_be_hidden()
+        expect(nav.locator('.kt-flow-next')).to_be_visible()
+        expect(nav.locator('.kt-flow-prev')).to_be_visible()
+
     def test_print_hides_the_strip(self):
         page = self.open('minutes.html')
         page.emulate_media(media='print')

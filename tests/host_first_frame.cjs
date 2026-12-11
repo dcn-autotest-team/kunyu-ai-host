@@ -40,6 +40,12 @@ function harness() {
         cancelVideoFrameCallback(id) {firstFrames.delete(id);}
     }
     function el(id) { if (!elements.has(id)) elements.set(id,new Element()); return elements.get(id); }
+    // updateButtons locks the actual descendant controls while preparation is pending.
+    const scheduleControls = ['startsIn5','startsIn10','startsIn15','startsAtNone','startsAtCustom'].map(el);
+    el('prepareSchedule').querySelectorAll = selector => {
+        assert.equal(selector, 'button, input');
+        return scheduleControls;
+    };
     class PC extends EventTarget {
         constructor() { super(); pcs.push(this); this.iceGatheringState='complete'; }
         addTransceiver() {}
@@ -72,7 +78,9 @@ function harness() {
         const rememberStageSession=()=>{},showAppliedVoice=()=>{},applyViewerAudio=()=>{};
         const startPolling=()=>{},refreshStatus=async()=>{},wasAttachedToMeeting=()=>false;
         const stopBrowserCapture=()=>{},clearStageCaptionNow=()=>{};
-    `+section("let stagePhase = 'idle';","function enableAudio()")
+    `+section('let preparing =', 'function prepareHintActive()')
+      +section('let prepareStartsAtMs =', 'function startsAtInputValue(')
+      +section("let stagePhase = 'idle';","function enableAudio()")
       +section('function updateButtons()', 'function wasAttachedToMeeting()')
       +section('    function maybeAutoStartMeeting()', '    // 自动打开画面；'),fixture);
     const run = code=>vm.runInContext(code,fixture);
@@ -164,4 +172,24 @@ test('one-click keeps 900ms fallback on status failure and never opens over a ru
     const active=harness();active.run('liveMeeting=true');active.boot();active.resolveInitial();
     await new Promise(r=>setImmediate(r));active.advance(2000);await new Promise(r=>setImmediate(r));
     assert.equal(active.offers,0);assert.equal(active.starts,0);
+});
+test('prepare controls stay independent of first-frame admission and lock only while pending or unavailable', () => {
+    const h = harness();
+    const button = h.el('btnPrepareStart'), schedule = h.el('prepareSchedule');
+    const controls = schedule.querySelectorAll('button, input');
+    h.run('updateButtons()');
+    assert.equal(button.disabled, false);
+    assert.equal(h.el('btnStart').disabled, true);
+    assert.ok(controls.every(el => el.disabled === false));
+    h.run('preparing=true;updateButtons()');
+    assert.equal(button.dataset.state, 'pending'); assert.equal(button.disabled, true);
+    assert.ok(controls.every(el => el.disabled === true));
+    h.run('preparing=false;prepareNotified=true;prepareStartsAtMs=Date.now()+60000;updateButtons()');
+    assert.equal(button.dataset.state, 'ready'); assert.equal(button.disabled, false);
+    assert.match(h.el('startHint').textContent, /将于.*开始/);
+    assert.ok(controls.every(el => el.disabled === false));
+    h.run('statusUnavailable=true;updateButtons()');
+    assert.equal(button.disabled, true);
+    assert.ok(controls.every(el => el.disabled === true));
+    assert.equal(h.offers, 0); assert.equal(h.starts, 0);
 });

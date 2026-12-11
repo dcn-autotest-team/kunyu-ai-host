@@ -102,7 +102,8 @@
 
         const stepKey = nav.dataset.meetingFlow;
         const current = STEPS.findIndex(step => step.key === stepKey);
-        if (current < 0) {
+        // 混合版本部署时，旧大屏 HTML 也可能留下挂载点。公众屏永远不渲染操作员导航。
+        if (!['kickoff', 'agenda', 'minutes'].includes(stepKey) || current < 0) {
             nav.remove();
             return;
         }
@@ -110,12 +111,16 @@
         // 给本页占一个窗口名：回退到播控/大屏时按这个名字找回已经开着的标签页。
         try { window.name = WIN_PREFIX + stepKey; } catch (_) { /* 浏览器禁止改名时只能新开 */ }
 
-        const head = make('div', 'kt-flow-head');
-        const kicker = make('span', 'kt-flow-kicker', '会议主线');
-        const baseNow = '第 ' + STEPS[current].n + ' 步 · ' + STEPS[current].label;
-        const now = make('span', 'kt-flow-now', baseNow);
+        // 导航只描述所处页面；五项业务状态按需查看，不把当前位置误当成完成进度。
+        const detailToggle = make('button', 'kt-flow-details', '进度详情');
+        detailToggle.type = 'button';
+        detailToggle.setAttribute('aria-expanded', 'false');
+        const now = make('span', 'kt-flow-now');
+        const info = make('div', 'kt-flow-info');
+        const stale = make('span', 'kt-flow-stale', '状态未更新');
+        const note = make('span', 'kt-flow-note', nav.dataset.note || '');
+        info.append(now, stale, note);
         const actions = make('div', 'kt-flow-actions');
-        head.append(kicker, now);
 
         const next = STEPS[current + 1] || null;
         const prev = STEPS[current - 1] || null;
@@ -200,6 +205,13 @@
         }
 
         const list = make('ol', 'kt-flow-steps');
+        list.id = 'kt-flow-steps';
+        info.id = 'kt-flow-info';
+        detailToggle.setAttribute('aria-controls', list.id + ' ' + info.id);
+        detailToggle.addEventListener('click', () => {
+            const expanded = nav.classList.toggle('is-expanded');
+            detailToggle.setAttribute('aria-expanded', String(expanded));
+        });
         const chips = new Map();
         STEPS.forEach((step, index) => {
             const item = make('li', 'kt-flow-step');
@@ -212,6 +224,7 @@
             }
             if (index === current + 1) item.classList.add('is-next');
             const num = make('span', 'kt-flow-num', String(step.n));
+            num.setAttribute('aria-hidden', 'true');
             const label = make('span', 'kt-flow-label', step.label);
             const short = make('span', 'kt-flow-short', step.short);
             const chip = make('span', 'kt-flow-chip');
@@ -238,18 +251,20 @@
                 item.classList.add('is-link');
             } else {
                 body = make('span', 'kt-flow-step-body');
-                if (index > current + 1) item.title = '尚未进行到这一步';
+                if (index > current + 1) {
+                    body.setAttribute('aria-disabled', 'true');
+                    item.title = '尚未进行到这一步';
+                }
             }
 
-            body.append(num, label, short, chip);
-            item.append(body);
+            body.append(num, label, short);
+            item.append(body, chip);
             chips.set(step.key, chip);
             list.append(item);
         });
 
         nav.classList.add('kt-flow');
-        nav.replaceChildren(head, list, actions);
-        if (nav.dataset.note) nav.title = nav.dataset.note;
+        nav.replaceChildren(list, detailToggle, actions, info);
         nav.removeAttribute('hidden');
 
         function setChip(key, text, tone, titleText) {
@@ -269,7 +284,7 @@
 
         function paintPlanChips() {
             const plan = readPlan();
-            if (plan) setChip('kickoff', '已编排', 'ok', plan.at ? ('记录于 ' + timeText(plan.at)) : '');
+            setChip('kickoff', plan ? '已编排' : '', 'ok', plan && plan.at ? ('记录于 ' + timeText(plan.at)) : '');
             if (readRehearsed()) setChip('agenda', '已彩排', 'ok');
             else setChip('agenda', plan ? '待彩排' : '', 'wait');
         }
@@ -281,7 +296,7 @@
 
         function paintNow(show, host) {
             if (stepKey === 'console' && window.KunyuDirectorPhase) {
-                setNow(baseNow); // 已由专门的会议进度行展示，不重复或混用 ASR 在听状态。
+                setNow(''); // 已由专门的会议进度行展示，不重复或混用 ASR 在听状态。
                 return;
             }
             if (host && host.running) {
@@ -289,19 +304,19 @@
                 const index = Number(host.brain && host.brain.current);
                 const item = Number.isInteger(index) && index >= 0 ? agenda[index] : null;
                 if (item && typeof item.title === 'string' && item.title.trim()) {
-                    setNow(baseNow + ' · 进行中 ' + (index + 1) + '/' + agenda.length + ' · ' + item.title);
+                    setNow('进行中 ' + (index + 1) + '/' + agenda.length + ' · ' + item.title);
                 } else {
-                    setNow(baseNow + ' · 进行中');
+                    setNow('进行中');
                 }
                 return;
             }
             const meeting = show && show.meeting ? show.meeting : null;
             if (meeting && meeting.running) {
                 const title = typeof meeting.item_title === 'string' ? meeting.item_title.trim() : '';
-                setNow(baseNow + ' · 进行中' + (title ? ' · ' + title : ''));
+                setNow('进行中' + (title ? ' · ' + title : ''));
                 return;
             }
-            setNow(baseNow);
+            setNow('');
         }
 
         async function getData(path) {

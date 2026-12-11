@@ -58,9 +58,10 @@ async def capture_phase(previous):
 def setup(app, *, authorized, configured, show_state):
     from server.show_routes import _no_store, _unauthorized
     def deny(req):
-        # Unlike stage snapshots, an unpublished script is not an audience resource.
+        # 未配置令牌的部署（单客户内网演示）保持 no-op，与 /api/host/* 中间件一致；
+        # 配置令牌后仍要求 X-Control-Token，未授权请求照常 401。
         if not configured():
-            return _no_store({'code':'director_auth_required','message':'保存会议资料需配置编导控制令牌。'},403)
+            return None
         if not authorized(req):
             return _unauthorized()
         return None
