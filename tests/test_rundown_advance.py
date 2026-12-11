@@ -133,8 +133,9 @@ class CueHandoff(unittest.IsolatedAsyncioTestCase):
 
     async def test_concurrent_plan_edit_fails_closed_after_receipt(self):
         self.stage.on_receipt = lambda: self.save(1)
-        with self.assertRaises(ShowCommandError):
+        with self.assertRaises(ShowCommandError) as error:
             await self.go()
+        self.assertEqual(error.exception.data, {"stage_confirmed": True, "advanced": False})
         self.assertEqual(self.brain.current, 0)
 
     async def test_panic_during_receipt_is_never_rewound(self):

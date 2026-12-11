@@ -14,11 +14,11 @@ def conflict(message="节目单、环节或播控状态已变化，请刷新核�
                            data={"stage_confirmed": confirmed, "advanced": False})
 
 
-def plan_row(con, key, p):
+def plan_row(con, key, p, *, confirmed=False):
     row = con.execute("SELECT version,rundown_id,plan_json FROM meeting_director WHERE meeting_key=?",
                       (key,)).fetchone()
     if not row or row[0] != p["plan_version"] or row[1] != p["rundown_id"] or not row[2]:
-        conflict("请先保存本场节目单，并核对最新版本。")
+        conflict("请先保存本场节目单，并核对最新版本。", confirmed=confirmed)
     return row
 
 
@@ -149,12 +149,12 @@ async def transition(ctx, state, stage, p):
         # Commit a durable at-most-once fence BEFORE touching speech. A crash anywhere after
         # this point yields 'check manually', not automatic playback. No schema migration.
         with db.transaction(path, key) as con:
-            plan_row(con, key, p)
+            plan_row(con, key, p, confirmed=True)
             if not valid_output() or db.last_step(con, key) != prior:
                 conflict("画面已确认，但会议或控制权已变化，未推进。", confirmed=True)
             db.write_step(con, key, step)
         with db.transaction(path, key) as con:
-            plan_row(con, key, p)
+            plan_row(con, key, p, confirmed=True)
             if db.last_step(con, key) != step:
                 conflict(confirmed=True)
             advanced = brain.advance("operator", cue_guard=lambda: valid_output() and host_at(index),
@@ -165,7 +165,14 @@ async def transition(ctx, state, stage, p):
                 phase = dict(state=brain.state, current=brain.current, item_started_at=brain.item_started_at,
                              standby=bool(brain._standby))
             db.write_step(con, key, {**step, "done": True}, phase=phase)
-    await asyncio.to_thread(finish)
+    try:
+        await asyncio.to_thread(finish)
+    except (sqlite3.Error, OSError, db.Conflict) as exc:
+        # The display did acknowledge. If storage failed near the speech boundary, do not
+        # imply that no line was queued and do not turn a retry into a second announcement.
+        raise ShowCommandError("大屏已确认，主持进度未能核实；请核对现场，不要重播。",
+                               503, "rundown_uncertain", data={
+                                   "stage_confirmed": True, "advanced": None}) from exc
     if stage.stage_ws is primary_socket:
         # Only this display may reuse its receipt. Never persist a stage credential.
         stage.rundown_last_ack = (stage.media_key, revision)
