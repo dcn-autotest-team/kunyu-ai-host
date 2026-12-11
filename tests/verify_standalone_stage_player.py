@@ -99,7 +99,7 @@ class StagePlayer(unittest.IsolatedAsyncioTestCase):
                 self.unexpected.append(path)
             if path.startswith('/api/'):
                 return web.json_response({})
-            if path.startswith('/assets/js/') or path == '/index.html':
+            if path.startswith('/assets/js/') or path in ('/index.html', '/console-next.html'):
                 f = BASE/path[1:] if path == '/assets/js/show-agent.js' else WEB/path[1:]
                 if f.is_file():
                     return web.FileResponse(f)
@@ -115,17 +115,18 @@ class StagePlayer(unittest.IsolatedAsyncioTestCase):
         self.pw = await async_playwright().start()
         self.browser = None
 
-    async def open(self, *, strict=False, prefix=''):
+    async def open(self, *, strict=False, prefix='', kiosk=False, setup=None):
         # Unlike a global autoplay bypass, normal tests grant user activation with a deliberate click.
         self.browser = await self.pw.chromium.launch(executable_path=os.getenv('CHROMIUM_BIN'),
-            args=['--no-sandbox','--autoplay-policy=document-user-activation-required'])
+            args=['--no-sandbox','--autoplay-policy='+('no-user-gesture-required' if kiosk else 'document-user-activation-required')])
         self.page = await self.browser.new_page()
         await self.page.add_init_script(OBSERVE)
+        if setup: await self.page.add_init_script(setup)
         await self.page.goto(self.url+prefix+'/index.html?show_control=1')
         await asyncio.wait_for(self.slide_ready.wait(), 4)
         # Playwright page.evaluate/wait_for_function may inject userGesture=true.
         # In the rejection case wait on the real slide GET without executing page JS.
-        if not strict:
+        if not strict and not kiosk:
             await self.page.wait_for_function("document.querySelector('#stageDeckPage')?.naturalWidth > 0")
             self.assertTrue(await self.page.locator('#stageDeckPage').is_visible())
             await self.page.mouse.click(10,10)
@@ -159,6 +160,71 @@ class StagePlayer(unittest.IsolatedAsyncioTestCase):
 
     async def assert_silent(self):
         await self.page.wait_for_function("window.audioClips.every(a=>a.paused && !a.getAttribute('src'))")
+
+    # Attach a real local MediaStream without activating the page. This tests the
+    # Chromium media element; it does not assert that an auditorium PA is audible.
+    tone = """document.addEventListener('DOMContentLoaded',()=>{
+        const ctx=window.fixtureContext=new AudioContext(), dest=ctx.createMediaStreamDestination();
+        const osc=ctx.createOscillator();osc.connect(dest);osc.start();
+        const a=document.querySelector('#audio');a.srcObject=dest.stream;
+        const v=document.querySelector('#video');v.volume=.37;
+        setTimeout(()=>{v.volume=0;v.muted=true},20);
+    })"""
+
+    async def test_explicit_director_restores_without_stage_gesture_and_passive_snapshot_does_not(self):
+        await self.open(prefix='/kunyu',kiosk=True,setup=self.tone)
+        await asyncio.sleep(.15)
+        await self.push()
+        old = await self.command('audio_set',muted=False)
+        self.assertFalse(old['result']['audio_ready'])
+        ack = await self.command('audio_set',muted=False,restore_stage_output=True)
+        self.assertEqual(ack['result']['output_reason'],'playing',ack)
+        self.assertTrue(ack['result']['audio_ready'])
+        self.assertEqual(await self.page.locator('#audio').evaluate('a=>[a.volume,a.muted,a.paused]'),[.37,False,False])
+        self.state['audio']['muted']=True
+        await self.push()
+        self.assertTrue((await self.command('audio_set',muted=True))['result']['muted'])
+        self.assertTrue(await self.page.locator('#audio').evaluate('a=>a.muted'))
+
+    async def test_browser_policy_and_stale_or_transferred_restore(self):
+        await self.open(strict=True,setup=self.tone)
+        await asyncio.sleep(.15)
+        bad=await self.command('audio_set',muted=False,restore_stage_output=True,lease_id='different')
+        self.assertFalse(bad['ok'],bad)
+        await self.push(); self.rev-=1
+        bad=await self.command('audio_set',muted=False,restore_stage_output=True)
+        self.assertFalse(bad['ok'],bad)
+        self.rev+=1
+        ack=await self.command('audio_set',muted=False,restore_stage_output=True)
+        self.assertEqual(ack['result']['output_reason'],'autoplay_blocked',ack)
+        self.assertFalse(ack['result']['audio_ready'])
+
+    async def test_newer_panic_during_delayed_play_cannot_ack_or_unmute(self):
+        await self.open(kiosk=True,setup=self.tone)
+        await asyncio.sleep(.15)
+        await self.page.evaluate("""() => {
+            const a=document.querySelector('#audio'), play=a.play.bind(a);
+            a.play=async()=>{await play(); await new Promise(r=>window.releasePlay=r)};
+        }""")
+        msg=await self.command('audio_set',muted=False,restore_stage_output=True,wait=False)
+        await self.page.wait_for_function("typeof window.releasePlay==='function'")
+        self.state['audio']['muted']=True
+        await self.push()
+        await self.page.wait_for_function("document.querySelector('#audio').muted")
+        await self.page.evaluate("releasePlay()")
+        ack=await self.ack(msg)
+        self.assertFalse(ack['ok'],ack)
+        self.assertTrue(await self.page.locator('#audio').evaluate('a=>a.muted'))
+
+    async def test_ppt_and_other_rtc_owner_never_create_echo(self):
+        await self.open(kiosk=True)
+        no_track=await self.command('audio_set',muted=False,restore_stage_output=True)
+        self.assertEqual(no_track['result']['output_reason'],'no_track',no_track)
+        await self.page.evaluate("applyViewerState({audio_owner:false})")
+        other=await self.command('audio_set',muted=False,restore_stage_output=True)
+        self.assertEqual(other['result']['output_reason'],'other_output',other)
+        self.assertTrue(await self.page.locator('#audio').evaluate('a=>a.muted'))
+        self.assertTrue((await self.command())['result']['started'])
 
     async def test_real_wav_plays_with_unchanged_ppt_and_avatar_disconnected_then_stop(self):
         await self.open(prefix='/kunyu')
@@ -318,6 +384,10 @@ class StagePlayer(unittest.IsolatedAsyncioTestCase):
         await self.open()
         self.assertFalse((await self.command())['ok'])
         self.assertEqual(self.gets,[])
+        await self.page.evaluate("document.querySelector('#audio').volume=0")
+        denied=await self.command('audio_set',muted=False,restore_stage_output=True)
+        self.assertFalse(denied['ok'],denied)
+        self.assertEqual(await self.page.locator('#audio').evaluate('a=>a.volume'),0)
 
     async def test_bad_id_wrong_type_and_old_build_are_fail_closed(self):
         await self.open()

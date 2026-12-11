@@ -387,6 +387,26 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(panic["state"]["program"]["data"]["text"])
 
     # ─── captions / audio / display / avatar ──────────────────────
+    async def test_explicit_audio_restore_uses_validated_lease_and_fresh_stage_evidence(self):
+        lease=await self._acquire()
+        self.state.update_stage_status({"output_local_muted":True})
+        self.assertTrue(self.state.snapshot()["stage"]["output_local_muted"])
+        d=FakeDeliver(result={"local_muted":False,"audio_ready":False,"output_reason":"no_track"})
+        out=await self._cmd("audio_set",{"muted":False,"restore_stage_output":True,"lease_id":"ignore-me"},
+                            lease=lease,revision=0,deliver=d)
+        self.assertEqual(d.commands[-1]["args"]["lease_id"],lease)
+        self.assertFalse(out["state"]["stage"]["output_local_muted"])
+        self.state.set_stage_online(False)
+        self.assertIsNone(self.state.snapshot()["stage"]["output_local_muted"])
+        self.state.update_stage_hello({})
+        self.assertIsNone(self.state.snapshot()["stage"]["output_local_muted"])
+        panic=await self._cmd("panic",lease=lease,revision=1,deliver=d)
+        self.assertTrue(panic["state"]["audio"]["muted"])
+        with self.assertRaises(ShowCommandError) as err:
+            await self._cmd("audio_set",{"muted":False,"restore_stage_output":True},lease=lease,revision=2,deliver=d)
+        self.assertEqual(err.exception.code,"safety_hold")
+        self.assertTrue(self.state.snapshot()["audio"]["muted"])
+
     async def test_captions_audio_display_and_avatar_commands(self):
         lease = await self._acquire()
         r = await self._cmd("captions_set", {"visible": False, "mode": "host_only"},

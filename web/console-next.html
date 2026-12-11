@@ -2248,12 +2248,14 @@ function mountRehearsal(){
    }finally{if(op===noticeGeneration){noticeStopping=false;renderNotice()}}
  };
  const outputButtons=[...document.querySelectorAll('[data-output]')];
+ let stageAudioPending=false;
+ function stageSoundOn(live){return !live.audio?.muted && live.stage?.output_local_muted!==true}
  function outputLocked(button,writable){
-   return !writable||(rehearsalSafe()&&['舞台声音','字幕'].includes(button.dataset.output));
+   return !writable||(stageAudioPending&&button.dataset.output==='舞台声音')||(rehearsalSafe()&&['舞台声音','字幕'].includes(button.dataset.output));
  }
  function syncOutputState(){
    const live=KunyuRehearsal.state||{},writable=KunyuRehearsal.status().writable;
-   signals['舞台声音']=!live.audio?.muted;
+   signals['舞台声音']=stageSoundOn(live);
    signals['字幕']=!!live.captions?.visible&&live.captions.mode!=='off';
    signals['舞台大屏']=!!live.display?.bigscreen;
    signals['录制']=!!live.avatar?.recording;
@@ -2271,11 +2273,11 @@ function mountRehearsal(){
         return note('未确认：'+reason,'error');
       }
       const actual=reply.stage_result||{};
-      if(action==='audio_set'&&!args.muted&&actual.muted){
-        return note('节目已解除静音；此舞台屏本机仍静音，请在该屏开启声音','error');
-      }
-      if(action==='audio_set'&&!args.muted&&actual.audio_ready===false){
-        return note('节目已解除静音；舞台音轨未播放，请在舞台检查连接或点「开启声音」','error');
+      if(action==='audio_set'&&!args.muted&&!(actual.audio_ready===true&&actual.output_reason==='playing')){
+        const reasons={no_track:'已解除静音，等待节目音轨',other_output:'本页静音已解除；数字人音轨不归此屏播放',
+          preview_paused:'画面已暂停，未恢复节目声音',autoplay_blocked:'浏览器限制自动播放，节目音轨未播放',
+          play_pending:'已解除静音，尚未确认播放',play_failed:'主舞台音轨播放失败',not_playing:'主舞台尚未开始播放'};
+        return note(reasons[actual.output_reason]||'主舞台尚未确认恢复声音',actual.output_reason==='no_track'?'stage':'error');
       }
       note(label,'stage');
     }catch(err){note('未生效：'+err.message,'error')}
@@ -2283,7 +2285,12 @@ function mountRehearsal(){
   for(const b of outputButtons)b.onclick=()=>{
    if(b.disabled||outputLocked(b,KunyuRehearsal.status().writable))return;
    const live=KunyuRehearsal.state||{},name=b.dataset.output;
-    if(name==='舞台声音')writeOutput('audio_set',{muted:!live.audio?.muted},live.audio?.muted?'节目已解除静音':'节目已静音');
+    if(name==='舞台声音'){
+      const mute=stageSoundOn(live);
+      stageAudioPending=true;syncOutputState();
+      writeOutput('audio_set',mute?{muted:true}:{muted:false,restore_stage_output:true},mute?'节目已静音':'主舞台音轨已恢复播放')
+        .finally(()=>{stageAudioPending=false;syncOutputState()});
+    }
     else if(name==='字幕'){
       const on=!!live.captions?.visible&&live.captions.mode!=='off';
       const mode=live.captions?.mode==='host_only'?'host_only':'all';
