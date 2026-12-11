@@ -85,22 +85,47 @@ class RehearsalPlanApiTest(unittest.IsolatedAsyncioTestCase):
         status, bare, _ = await self.get(rundown_id="plan-1")
         self.assertEqual((status, bare["version"]), (200, 1))
 
-    # 3. 并发版本冲突：先 v0，再 v0 → 409 current_version=1
+    # 3. 并发版本冲突：先 v0，再 v0（内容不同）→ 409 current_version=1，带 updated_by
     async def test_version_conflict_then_retry(self):
         status, first, _ = await self.put(self.body())
         self.assertEqual((status, first["version"]), (200, 1))
-        status, conflict, _ = await self.put(self.body())
+        changed = dict(PLAN, cues=[dict(PLAN["cues"][0], title="开场·改")])
+        status, conflict, _ = await self.put(self.body(version=0, plan=changed))
         self.assertEqual(status, 409)
         self.assertEqual(conflict["message"], "节目单已被更新")
         self.assertEqual(conflict["current_version"], 1)
         self.assertEqual(conflict["updated_at"], "2027-01-15T08:00:00Z")
-        status, second, _ = await self.put(self.body(version=1))
+        # 横幅要回答「谁改的」：409 必须带 updated_by，不能只给版本号。
+        self.assertEqual(conflict["updated_by"], "ops")
+        status, second, _ = await self.put(self.body(version=1, plan=changed))
         self.assertEqual((status, second["version"]), (200, 2))
         # 无记录时只有 version 0 可以写；凭空给大版本号 → 409 current_version 0
         status, none_yet, _ = await self.put(
             self.body(rundown_id="plan-2", version=3))
         self.assertEqual(status, 409)
         self.assertEqual(none_yet["current_version"], 0)
+
+    # 3b. 同会议同内容的重发（双窗口 pagehide 兜底 / 重复点击）→ 幂等 200，不写盘、不涨版本
+    async def test_identical_content_resend_is_idempotent(self):
+        status, first, _ = await self.put(self.body())
+        self.assertEqual((status, first["version"]), (200, 1))
+        path = self.root / "plan-1.json"
+        before = path.read_bytes()
+        status, again, _ = await self.put(self.body())
+        self.assertEqual(status, 200)
+        self.assertEqual(again["version"], 1)
+        self.assertTrue(again["idempotent"])
+        self.assertEqual(again["updated_at"], first["updated_at"])
+        self.assertEqual(path.read_bytes(), before)  # 真的没有第二次写盘
+        # 键序不同的同一份内容也算幂等：客户端 JSON 重排不应变成冲突。
+        reordered = {"notes": PLAN["notes"], "cues": [dict(cue) for cue in PLAN["cues"]]}
+        status, again2, _ = await self.put(self.body(plan=reordered))
+        self.assertEqual((status, again2["version"]), (200, 1))
+        self.assertTrue(again2["idempotent"])
+        # 换成另一场会议的键：那是别的记录，必须照常 409，不能幂等吞掉。
+        status, other, _ = await self.put(self.body(meeting_key="evt-2"))
+        self.assertEqual(status, 409)
+        self.assertEqual(other["current_version"], 1)
 
     # 4. 非法 rundown_id / actor / plan / version → 400
     async def test_invalid_inputs(self):
@@ -201,9 +226,22 @@ class RehearsalPlanApiTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 500)
         self.assertEqual(path.read_bytes(), broken)
 
-    # 并发 PUT（同一基准 version=0）：恰好一个 200，其余 409，最终版本 1
-    async def test_concurrent_put_has_single_winner(self):
+    # 并发 PUT（同一基准 version=0）：同内容重发幂等，只写一次、版本停在 1
+    async def test_concurrent_identical_puts_write_once(self):
         results = await asyncio.gather(*(self.put(self.body()) for _ in range(6)))
+        statuses = [status for status, _, _ in results]
+        payloads = [payload for _, payload, _ in results]
+        self.assertEqual(statuses, [200] * 6, statuses)  # 六个窗口都不该看到冲突横幅
+        self.assertEqual(sum(1 for payload in payloads if not payload.get("idempotent")), 1)
+        self.assertEqual({payload["version"] for payload in payloads}, {1})
+        record = json.loads((self.root / "plan-1.json").read_text(encoding="utf-8"))
+        self.assertEqual(record["version"], 1)
+
+    # 并发 PUT（同一基准 version=0、内容各不相同）：恰好一个 200，其余 409，最终版本 1
+    async def test_concurrent_different_puts_have_single_winner(self):
+        bodies = [self.body(plan={"cues": [dict(PLAN["cues"][0], title="窗口 %d" % i)]})
+                  for i in range(6)]
+        results = await asyncio.gather(*(self.put(body) for body in bodies))
         statuses = [status for status, _, _ in results]
         self.assertEqual(statuses.count(200), 1, statuses)
         self.assertEqual(statuses.count(409), 5, statuses)

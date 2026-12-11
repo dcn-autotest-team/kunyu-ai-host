@@ -16,6 +16,48 @@
     const id = String(value || '');
     return /^[A-Za-z0-9._:-]{1,64}$/.test(id) && id.replace(/\./g, '') !== '';
   };
+  /* 服务端时间戳是 UTC（…Z）：横幅里一律换成本机时间显示，避免心算时区。 */
+  const localTime = value => {
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    const at = new Date(raw);
+    if (Number.isNaN(at.getTime())) return raw;
+    const pad = n => (n < 10 ? '0' + n : String(n));
+    return at.getFullYear() + '-' + pad(at.getMonth() + 1) + '-' + pad(at.getDate())
+      + ' ' + pad(at.getHours()) + ':' + pad(at.getMinutes()) + ':' + pad(at.getSeconds())
+      + '（本机时间）';
+  };
+  /* 冲突横幅不只报版本号：按环节 id 比出「对方改了什么」，让人看完再选。
+     只认 {cues:[{id,…}]} 这一种节目单形状；别的形状退化成一句无差异说明。 */
+  const stable = value => {
+    if (Array.isArray(value)) return '[' + value.map(stable).join(',') + ']';
+    if (value && typeof value === 'object') {
+      return '{' + Object.keys(value).sort()
+        .map(key => JSON.stringify(key) + ':' + stable(value[key])).join(',') + '}';
+    }
+    return JSON.stringify(value);
+  };
+  const describePlan = (local, server) => {
+    const cues = plan => {
+      const list = plan && typeof plan === 'object' && Array.isArray(plan.cues) ? plan.cues : null;
+      if (!list || !list.every(cue => cue && typeof cue === 'object' && typeof cue.id === 'string')) return null;
+      return new Map(list.map(cue => [cue.id, stable(cue)]));
+    };
+    const mine = cues(local), theirs = cues(server);
+    if (!mine || !theirs) return '';
+    let added = 0, removed = 0, changed = 0;
+    theirs.forEach((json, id) => {
+      if (!mine.has(id)) added += 1;
+      else if (mine.get(id) !== json) changed += 1;
+    });
+    mine.forEach((json, id) => { if (!theirs.has(id)) removed += 1; });
+    const parts = [];
+    if (added) parts.push('新增 ' + added + ' 项');
+    if (removed) parts.push('删除 ' + removed + ' 项');
+    if (changed) parts.push('改动 ' + changed + ' 项');
+    if (!parts.length) return '对方版本与本页环节内容一致（只有节目单外层字段不同）。';
+    return '对方版本：' + parts.join('、') + '（环节 ' + mine.size + ' → ' + theirs.size + ' 项）';
+  };
   const readJSON = (store, key, fallback) => {
     try { const value = JSON.parse(store.getItem(key) || 'null'); return value == null ? fallback : value; }
     catch { return fallback; }
@@ -106,6 +148,8 @@
   }
 
   async function putOnce(id, meetingKey, plan, state) {
+    // 记下这次要写的内容：409 后横幅要拿它和服务端当前版做差异说明。
+    state.lastAttempt = { meetingKey: String(meetingKey || ''), plan };
     const known = mirror(id) || {};
     const sameMeeting = String(known.meeting_key || '') === String(meetingKey || '');
     let version = sameMeeting && Number.isSafeInteger(known.version) ? known.version : null;
@@ -140,6 +184,7 @@
           rundownId: id, message: error.message,
           currentVersion: Number(cur.current_version) || 0,
           updatedAt: String(cur.updated_at || ''),
+          updatedBy: String(cur.updated_by || ''),
           meetingKey: String(cur.meeting_key || ''),
         };
         try { window.dispatchEvent(new CustomEvent('kunyu:rehearsal-plan-conflict', { detail: lastConflict })); }
@@ -231,8 +276,16 @@
     const text = document.createElement('span');
     text.style.cssText = 'flex:1;min-width:220px';
     const v = detail && Number(detail.currentVersion) >= 0 ? Number(detail.currentVersion) : '?';
-    const at = detail && detail.updatedAt ? ' · ' + detail.updatedAt : '';
-    text.textContent = '节目单已在其他窗口更新（服务端 v' + v + at + '），本页修改尚未覆盖服务端。';
+    text.textContent = '节目单已在其他窗口更新（服务端 v' + v + '），本页修改尚未覆盖服务端。';
+    /* 第二行：谁、什么时候（本机时间）；第三行等 GET 到服务端当前版再填「改了哪几项」。
+       拉不到差异就不显示，横幅照旧可用 — 绝不因为多一次 GET 挡住人工裁决。 */
+    const by = String((detail && detail.updatedBy) || '').trim();
+    const at = localTime(detail && detail.updatedAt);
+    const meta = document.createElement('span');
+    meta.style.cssText = 'flex-basis:100%;font-size:13px;line-height:1.5;color:rgba(244,245,247,.66)';
+    meta.textContent = (by ? 'v' + v + ' 由「' + by + '」保存' : 'v' + v + ' 已保存') + (at ? '于 ' + at : '');
+    const diffLine = document.createElement('span');
+    diffLine.style.cssText = 'flex-basis:100%;font-size:13px;line-height:1.5;color:rgba(244,245,247,.86)';
     const make = (label, primary) => {
       const b = document.createElement('button');
       b.type = 'button'; b.textContent = label;
@@ -258,9 +311,26 @@
     };
     useServer.addEventListener('click', () => run(handlers.useServer, useServer));
     keepLocal.addEventListener('click', () => run(handlers.keepLocal, keepLocal));
-    box.append(dot, text, useServer, keepLocal, note);
+    box.append(dot, text, useServer, keepLocal, meta, diffLine, note);
     document.body.appendChild(box);
     if (overDialog) { try { box.showModal(); } catch { /* ignore */ } }
+    /* 本页待写/刚失败的那份内容（用户在 409 后又改过就用最新的 pending）。 */
+    if (validId(detail && detail.rundownId)) {
+      const id = String(detail.rundownId);
+      const state = queues.get(id);
+      const local = state ? (state.pending || state.lastAttempt || {}) : {};
+      const localPlan = local && local.plan;
+      if (localPlan) {
+        load(id, String((detail && detail.meetingKey) || '')).then(record => {
+          if (!record || !record.plan || !box.isConnected) return;
+          if (Number(record.version) > v) {
+            meta.textContent = (by ? 'v' + v + ' 由「' + by + '」保存' : 'v' + v + ' 已保存') + (at ? '于 ' + at : '')
+              + '；服务端已前进到 v' + Number(record.version);
+          }
+          diffLine.textContent = describePlan(localPlan, record.plan);
+        }).catch(() => { /* 读不到就只报版本，不阻塞裁决 */ });
+      }
+    }
     return box;
   }
 

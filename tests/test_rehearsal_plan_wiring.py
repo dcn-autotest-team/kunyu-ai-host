@@ -4,12 +4,14 @@
 （无 Avatar 409 是预期），端口随机、状态目录与 ``KUNYU_REHEARSAL_ROOT`` 都在临时目录，
 绝不碰 8010 生产实例。
 
-四条页面证据：
+五条页面证据：
 1. agenda 改一项 → 等保存 → 刷新（保留 sessionStorage）→ 值仍在；
 2. sessionStorage.clear() → 刷新 → 从服务端恢复同一 plan，banner 显示 vN；
 3. 两个页面上下文：A 保存 v1 后，B 用 v0 保存 → B 出现 409 提示条且不覆盖 A；
-   点「保留本地」→ 先 GET 最新 version 再 PUT，服务端变为 B 的 v2；
-4. 服务端路由 404 → 页面仍可本地排练，无阻塞报错。
+   提示条写明「谁保存、本机时间、对方改了哪几项」；点「保留本地」→ 先 GET 最新
+   version 再 PUT，服务端变为 B 的 v2；
+4. 两个窗口打出完全相同的改动 → 服务端幂等接受（200 + idempotent），B 不弹提示条、版本不涨；
+5. 服务端路由 404 → 页面仍可本地排练，无阻塞报错。
 """
 import json
 import os
@@ -66,7 +68,7 @@ class WiringStaticContract(unittest.TestCase):
 
     def test_console_next_wires_save_restore_and_conflict(self):
         page = _read("web/console-next.html")
-        self.assertIn("rehearsal-plan-client.js?v=20261211-persist", page)
+        self.assertIn("rehearsal-plan-client.js?v=20261211-conflict-info", page)
         self.assertIn("KunyuRehearsalPlan.save(rundownId", page)
         self.assertIn("await window.KunyuRehearsalPlan?.flush?.()", page)
         self.assertIn("KunyuRehearsalPlan.showConflict", page)
@@ -77,7 +79,7 @@ class WiringStaticContract(unittest.TestCase):
 
     def test_kickoff_app_wires_export_and_handoff(self):
         js = _read("web/assets/js/kickoff-app.js")
-        self.assertIn("rehearsal-plan-client.js?v=20261211-persist", js)
+        self.assertIn("rehearsal-plan-client.js?v=20261211-conflict-info", js)
         self.assertIn("saveRehearsalPlan", js)
         self.assertIn("flushThen", js)
         self.assertIn("meeting-agenda.html#handoff", js)
@@ -87,7 +89,7 @@ class WiringStaticContract(unittest.TestCase):
 
     def test_agenda_page_wires_restore_save_and_conflict(self):
         js = _read("web/assets/js/meeting-agenda-page.js")
-        self.assertIn("rehearsal-plan-client.js?v=20261211-persist", js)
+        self.assertIn("rehearsal-plan-client.js?v=20261211-conflict-info", js)
         self.assertIn("saveAgendaPlan", js)
         self.assertIn("agendaMount", js)
         self.assertIn("showRestoreBanner", js)
@@ -232,6 +234,14 @@ class WiringBrowserEvidence(unittest.TestCase):
         expect(banner).to_contain_text("节目单已在其他窗口更新（服务端 v1")
         expect(banner.get_by_role("button", name="用服务端")).to_be_visible()
         expect(banner.get_by_role("button", name="保留本地")).to_be_visible()
+        # 20261211：裁决前必须能看清「谁改的、什么时候、改了哪几项」。
+        # 1) 保存者来自 409 的 updated_by（默认角色名）。2) 时间是本机时间，不显示 UTC 的 Z。
+        # 3) 差异由客户端 GET 服务端当前版后按环节 id 比出（B 只改了一项标题）。
+        expect(banner).to_contain_text("由「彩排操作员」保存")
+        text = banner.inner_text()
+        self.assertNotIn("Z", text)
+        self.assertRegex(text, r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}")
+        expect(banner).to_contain_text("对方版本：改动 1 项")
         b.screenshot(path=str(SHOTS / "conflict-409.png"))
         # 409 不覆盖：服务端仍是 A 的计划、v1。
         record = self._record(rundown)
@@ -244,6 +254,32 @@ class WiringBrowserEvidence(unittest.TestCase):
         expect(banner).to_have_count(0)
         self.assertIn("B 窗口的版本", json.dumps(record["plan"], ensure_ascii=False))
         b.screenshot(path=str(SHOTS / "conflict-kept-local.png"))
+
+    def test_two_windows_identical_edit_is_idempotent_and_silent(self):
+        """两个窗口打出完全相同的改动：服务端幂等接受，不弹冲突横幅、不涨版本。"""
+        rundown = "plan-e2e-idempotent"
+        ctx_a = self._context()
+        a = ctx_a.new_page()
+        ctx_b = self._context()
+        b = ctx_b.new_page()
+        a.goto(self.base + "/meeting-agenda.html?rundown=" + rundown)
+        b.goto(self.base + "/meeting-agenda.html?rundown=" + rundown)
+        expect(a.get_by_role("button", name="编排议程")).to_be_visible()
+        expect(b.get_by_role("button", name="编排议程")).to_be_visible()
+
+        self._open_editor(a)
+        self._rename_first(a, "两窗同改一版")
+        self._wait_version(rundown, 1)
+
+        # B 还停在 v0，但内容与服务端当前版完全一致：这是「重复保存」而不是冲突。
+        self._open_editor(b)
+        self._rename_first(b, "两窗同改一版")
+        b.wait_for_timeout(1500)  # 300ms 防抖 + PUT 往返
+        self.assertEqual(b.locator("#kunyuPlanConflict").count(), 0)
+        record = self._record(rundown)
+        self.assertEqual(record["version"], 1)  # 幂等：没有第二次写盘
+        self.assertIn("两窗同改一版", json.dumps(record["plan"], ensure_ascii=False))
+        b.screenshot(path=str(SHOTS / "idempotent-same-content.png"))
 
     def test_server_404_keeps_local_rehearsal_working(self):
         ctx = self._context()
