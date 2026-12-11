@@ -58,6 +58,53 @@
     if (!parts.length) return '对方版本与本页环节内容一致（只有节目单外层字段不同）。';
     return '对方版本：' + parts.join('、') + '（环节 ' + mine.size + ' → ' + theirs.size + ' 项）';
   };
+
+  /* ---- 跨窗口同步（2026-12-11）----
+   * 保存成功→广播；其它窗口：有未写改动就立刻升级成人工裁决横幅（不再等自己下一次写才撞 409），
+   * 干净且页面注册了 onRemote 就静默采纳新版，干净但没注册/正在编辑则只提示、不动版本镜像。
+   * 广播不可用（老浏览器）时一切照旧退化成 409 兜底。 */
+  const CHANNEL = 'kunyu.rehearsal-plan.v1';
+  const channel = (() => {
+    try { return typeof BroadcastChannel === 'function' ? new BroadcastChannel(CHANNEL) : null; }
+    catch (_) { return null; }
+  })();
+  const remoteHandlers = new Set();
+  let noticeTimer = 0;
+  /* 页面注册的采纳回调：返回 true 表示真的换了本页节目单（客户端才会更新版本镜像）。
+     不同步时返回 false，客户端宁可不刷新也不制造静默覆盖。 */
+  const onRemote = handler => {
+    if (typeof handler !== 'function') return () => {};
+    remoteHandlers.add(handler);
+    return () => remoteHandlers.delete(handler);
+  };
+  /* 正在编辑（弹窗打开或输入框有焦点）时不自动替换本页内容，避免吞掉没提交的输入。 */
+  const editingNow = () => {
+    try {
+      if (document.querySelector('dialog[open]')) return true;
+      const focus = document.activeElement;
+      return !!focus && /^(INPUT|TEXTAREA|SELECT)$/.test(String(focus.tagName || ''));
+    } catch (_) { return false; }
+  };
+  function showNotice(message) {
+    if (typeof document === 'undefined' || !message) return;
+    if (document.getElementById('kunyuPlanConflict')) return; // 人工裁决横幅优先
+    let node = document.getElementById('kunyuPlanNotice');
+    if (!node) {
+      node = document.createElement('div');
+      node.id = 'kunyuPlanNotice';
+      node.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147482900;'
+        + 'max-width:min(640px,calc(100vw - 32px));padding:10px 16px;border-radius:18px;color:#f4f5f7;'
+        + 'background:rgba(20,21,25,.62);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);'
+        + 'border:1px solid rgba(255,255,255,.14);box-shadow:0 18px 60px rgba(0,0,0,.4);'
+        + 'font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC",sans-serif;'
+        + 'pointer-events:none;text-align:center';
+      document.body.appendChild(node);
+    }
+    node.textContent = message;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { node.remove(); }, 4200);
+  }
+  if (channel) channel.onmessage = event => handleRemoteSave(event && event.data);
   const readJSON = (store, key, fallback) => {
     try { const value = JSON.parse(store.getItem(key) || 'null'); return value == null ? fallback : value; }
     catch { return fallback; }
@@ -127,10 +174,89 @@
     return record;
   }
 
+  /* 只读 GET：不更新版本镜像。跨窗口同步用它判断「对方那版是什么」，
+     本页不采纳时不至于把自己「假装」成最新版而静默覆盖别人。 */
+  async function peek(rundownId, meetingKey = '') {
+    if (!validId(rundownId)) throw new Error('节目单编号不合法');
+    const params = new URLSearchParams({ rundown_id: String(rundownId) });
+    if (meetingKey) params.set('meeting_key', String(meetingKey));
+    const data = await call('GET', undefined, '?' + params.toString());
+    if (!data || typeof data !== 'object' || (!('plan' in data) && !('version' in data))) {
+      const error = new Error('节目单接口不可用');
+      error.status = 404;
+      throw error;
+    }
+    return data.plan || null;
+  }
+
   function stateFor(id) {
     let state = queues.get(id);
     if (!state) { state = { timer: 0, pending: null, running: null, blocked: false }; queues.set(id, state); }
     return state;
+  }
+
+  /* 409 与跨窗口广播共用同一条人工裁决路径（页面监听同一个事件）。 */
+  const announceConflict = () => {
+    try { window.dispatchEvent(new CustomEvent('kunyu:rehearsal-plan-conflict', { detail: lastConflict })); }
+    catch { /* ignore */ }
+  };
+
+  /* 另一窗口保存成功的广播：dirty 立即转人工裁决；干净则交给页面 onRemote（拿不到就不刷新）。 */
+  function handleRemoteSave(msg) {
+    if (!msg || msg.type !== 'saved' || !validId(msg.rundownId)) return;
+    const id = String(msg.rundownId);
+    const key = String(msg.meetingKey || '');
+    const version = Number(msg.version) || 0;
+    const state = stateFor(id);
+    if (state.blocked) return; // 已经有横幅，不叠加
+    if (state.pending || state.running) {
+      state.blocked = true;
+      lastConflict = {
+        rundownId: id, message: '节目单已被更新',
+        currentVersion: version,
+        updatedAt: String(msg.updatedAt || ''),
+        updatedBy: String(msg.updatedBy || ''),
+        meetingKey: key,
+      };
+      announceConflict();
+      return;
+    }
+    if (editingNow()) {
+      showNotice('其他窗口已保存节目单（v' + version + '），本页有正在编辑的内容，未自动刷新。');
+      return;
+    }
+    if (!remoteHandlers.size) {
+      showNotice('其他窗口已保存节目单（v' + version + '），本页未自动刷新，保存前请核对。');
+      return;
+    }
+    peek(id, key).then(record => {
+      if (!record || !record.plan) return;
+      let adopted = false;
+      remoteHandlers.forEach(handler => {
+        try {
+          if (handler({
+            rundownId: id,
+            version: Number(record.version) || version,
+            plan: record.plan,
+            updatedBy: String(msg.updatedBy || ''),
+            updatedAt: String(record.updated_at || ''),
+          })) adopted = true;
+        } catch { /* 单个页面失败不影响其它订阅者 */ }
+      });
+      if (!adopted) {
+        showNotice('其他窗口已保存节目单（v' + version + '），本页未自动刷新，保存前请核对。');
+        return;
+      }
+      // 真采纳了才对齐镜像；版本号以服务端为准。
+      setMirror(id, {
+        version: Number.isSafeInteger(record.version) ? record.version : version,
+        meeting_key: String(record.meeting_key || key),
+        updated_at: String(record.updated_at || ''),
+      });
+    }).catch(() => {
+      // 读不到服务端也至少让人知道「另一边存了」，别以为本页是最新的。
+      showNotice('其他窗口已保存节目单（v' + version + '），本页未自动刷新，保存前请核对。');
+    });
   }
 
   /* 保存：300ms 合并同一次输入风暴；单飞，不并发两个 PUT。
@@ -175,6 +301,17 @@
           detail: { rundownId: id, version: Number(result.version) || version + 1 },
         }));
       } catch { /* ignore */ }
+      /* 广播给其它窗口：干净窗口会自动同步，脏窗口立刻转成人工裁决。
+         幂等 200 说明服务端没变，不用广播。 */
+      if (channel && !result.idempotent) {
+        try {
+          channel.postMessage({
+            type: 'saved', rundownId: id, meetingKey: String(meetingKey || ''),
+            version: Number(result.version) || version + 1,
+            updatedAt: String(result.updated_at || ''), updatedBy: actor(),
+          });
+        } catch { /* 广播失败不影响保存 */ }
+      }
       return result;
     } catch (error) {
       if (error.status === 409) {
@@ -187,8 +324,7 @@
           updatedBy: String(cur.updated_by || ''),
           meetingKey: String(cur.meeting_key || ''),
         };
-        try { window.dispatchEvent(new CustomEvent('kunyu:rehearsal-plan-conflict', { detail: lastConflict })); }
-        catch { /* ignore */ }
+        announceConflict();
       } else {
         // 网络/5xx/404：页面照常，下一次编辑会再试。
         try { console.warn('[rehearsal-plan] save failed', id, error.status || '', error.message); } catch { /* ignore */ }
@@ -250,6 +386,8 @@
     if (typeof document === 'undefined') return null;
     const current = document.getElementById('kunyuPlanConflict');
     if (current) current.remove();
+    const stale = document.getElementById('kunyuPlanNotice');
+    if (stale) stale.remove(); // 提示条和裁决横幅不叠在一起
     /* 编辑弹窗是 <dialog>（top layer），普通 fixed 浮层会被它挡住；
        有弹窗打开时用嵌套 modal dialog，按钮才能在弹窗之上可点。 */
     const overDialog = !!document.querySelector('dialog[open]');
@@ -337,13 +475,28 @@
   window.addEventListener('pagehide', () => { void flushAll(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) void flushAll(); });
 
+  /* 挂起在人工裁决上的修改，pagehide 的 flush 是发不出去的：
+     关页/刷新前提醒一次，避免「没选就关掉」把本页改动静默丢掉。 */
+  const unsyncedOnExit = () => {
+    for (const state of queues.values()) {
+      if (state.blocked && (state.pending || state.lastAttempt)) return true;
+    }
+    return false;
+  };
+  window.addEventListener('beforeunload', event => {
+    if (!unsyncedOnExit()) return;
+    event.preventDefault();
+    event.returnValue = '节目单有未同步的修改：请先选「用服务端」或「保留本地」。';
+  });
+
   function observe(rundownId, meetingKey = '') {
     if (validId(rundownId)) setMirror(rundownId, { version: 0, meeting_key: String(meetingKey || ''), updated_at: '' });
   }
 
   window.KunyuRehearsalPlan = {
-    load, save, flush: flushAll, flushOne, overwrite, reset, observe, remember, lastRundown, showConflict,
+    load, save, flush: flushAll, flushOne, overwrite, reset, observe, remember, lastRundown, showConflict, onRemote,
     versionOf: id => Number((mirror(String(id || '')) || {}).version) || 0,
     conflict: () => lastConflict,
+    unsynced: unsyncedOnExit,
   };
 })();

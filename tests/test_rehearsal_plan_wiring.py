@@ -4,14 +4,16 @@
 （无 Avatar 409 是预期），端口随机、状态目录与 ``KUNYU_REHEARSAL_ROOT`` 都在临时目录，
 绝不碰 8010 生产实例。
 
-五条页面证据：
+六条页面证据：
 1. agenda 改一项 → 等保存 → 刷新（保留 sessionStorage）→ 值仍在；
 2. sessionStorage.clear() → 刷新 → 从服务端恢复同一 plan，banner 显示 vN；
-3. 两个页面上下文：A 保存 v1 后，B 用 v0 保存 → B 出现 409 提示条且不覆盖 A；
-   提示条写明「谁保存、本机时间、对方改了哪几项」；点「保留本地」→ 先 GET 最新
-   version 再 PUT，服务端变为 B 的 v2；
-4. 两个窗口打出完全相同的改动 → 服务端幂等接受（200 + idempotent），B 不弹提示条、版本不涨；
-5. 服务端路由 404 → 页面仍可本地排练，无阻塞报错。
+3. 两个标签页：B 先保存 v1 后，A 用 v0 保存 → A 出现 409 提示条且不覆盖 B；
+   提示条写明「谁保存、本机时间、对方改了哪几项」；此挂起状态下关页会被拦一次；
+   点「保留本地」→ 先 GET 最新 version 再 PUT，服务端变为 A 的 v2；
+4. 残留挂起裁决时关页有 beforeunload 拦截，裁决完成后不再拦；
+5. A 空闲时收到 B 的保存广播 → 自动同步到 v2（无横幅、无需再写），不再互弹；
+6. 两个窗口打出完全相同的改动 → 服务端幂等接受（200 + idempotent），B 不弹提示条、版本不涨；
+7. 服务端路由 404 → 页面仍可本地排练，无阻塞报错。
 """
 import json
 import os
@@ -60,6 +62,10 @@ class WiringStaticContract(unittest.TestCase):
             "kunyu_show_actor_v1",
             "kunyu_control_token_v1",
             "X-Control-Token",
+            "BroadcastChannel",
+            "onRemote",
+            "beforeunload",
+            "peek(",
         ):
             self.assertIn(marker, client)
         # 20261211 口径：只存当前一份，没有版本历史/多副本。
@@ -68,7 +74,7 @@ class WiringStaticContract(unittest.TestCase):
 
     def test_console_next_wires_save_restore_and_conflict(self):
         page = _read("web/console-next.html")
-        self.assertIn("rehearsal-plan-client.js?v=20261211-conflict-info", page)
+        self.assertIn("rehearsal-plan-client.js?v=20261211-live-sync", page)
         self.assertIn("KunyuRehearsalPlan.save(rundownId", page)
         self.assertIn("await window.KunyuRehearsalPlan?.flush?.()", page)
         self.assertIn("KunyuRehearsalPlan.showConflict", page)
@@ -79,7 +85,7 @@ class WiringStaticContract(unittest.TestCase):
 
     def test_kickoff_app_wires_export_and_handoff(self):
         js = _read("web/assets/js/kickoff-app.js")
-        self.assertIn("rehearsal-plan-client.js?v=20261211-conflict-info", js)
+        self.assertIn("rehearsal-plan-client.js?v=20261211-live-sync", js)
         self.assertIn("saveRehearsalPlan", js)
         self.assertIn("flushThen", js)
         self.assertIn("meeting-agenda.html#handoff", js)
@@ -89,7 +95,7 @@ class WiringStaticContract(unittest.TestCase):
 
     def test_agenda_page_wires_restore_save_and_conflict(self):
         js = _read("web/assets/js/meeting-agenda-page.js")
-        self.assertIn("rehearsal-plan-client.js?v=20261211-conflict-info", js)
+        self.assertIn("rehearsal-plan-client.js?v=20261211-live-sync", js)
         self.assertIn("saveAgendaPlan", js)
         self.assertIn("agendaMount", js)
         self.assertIn("showRestoreBanner", js)
@@ -184,6 +190,15 @@ class WiringBrowserEvidence(unittest.TestCase):
         page.locator('.ma-editor [data-v="name"]').fill(name)
         page.locator('.ma-editor [data-a="save"]').click()
 
+    @staticmethod
+    def _beforeunload(page):
+        """触发一次 beforeunload 事件，读取是否被页面拦截（不真的关页）。"""
+        return page.evaluate("""() => {
+            const event = new Event('beforeunload', {cancelable: true});
+            window.dispatchEvent(event);
+            return {prevented: event.defaultPrevented, value: String(event.returnValue || '')};
+        }""")
+
     def test_agenda_edit_persists_and_restores_without_session_storage(self):
         ctx = self._context()
         page = ctx.new_page()
@@ -213,47 +228,63 @@ class WiringBrowserEvidence(unittest.TestCase):
 
     def test_second_window_conflict_stops_and_keep_local_retries_once(self):
         rundown = "plan-e2e-conflict"
-        ctx_a = self._context()
-        a = ctx_a.new_page()
+        # 同一浏览器上下文里的两个标签页：sessionStorage 仍各一份（所以能撞 409），
+        # 但 BroadcastChannel 跨标签页可用（所以 B 覆盖后 A 能自动同步）。
+        # 跨浏览器/跨机器没有广播，仍然靠 409 兜底。
+        ctx = self._context()
+        a = ctx.new_page()
         a.goto(self.base + "/meeting-agenda.html?rundown=" + rundown)
         expect(a.get_by_role("button", name="编排议程")).to_be_visible()
-        ctx_b = self._context()
-        b = ctx_b.new_page()
+        b = ctx.new_page()
         b.goto(self.base + "/meeting-agenda.html?rundown=" + rundown)
         expect(b.get_by_role("button", name="编排议程")).to_be_visible()
 
+        # 两个窗口都打开编辑弹窗：A 一直开着（收到 B 的广播时算「正在编辑」，不自动刷新，
+        # 版本镜像停在 v0）；B 保存 v1 后关掉弹窗，回到干净状态（稍后才自动同步 A 的版本）。
         self._open_editor(a)
-        self._rename_first(a, "A 窗口的版本")
-        record = self._wait_version(rundown, 1)
-        self.assertIn("A 窗口的版本", json.dumps(record["plan"], ensure_ascii=False))
-
         self._open_editor(b)
         self._rename_first(b, "B 窗口的版本")
-        banner = b.locator("#kunyuPlanConflict")
+        record = self._wait_version(rundown, 1)
+        self.assertIn("B 窗口的版本", json.dumps(record["plan"], ensure_ascii=False))
+        b.locator(".ma-editor [data-a='close']").click()
+        expect(b.locator(".ma-editor")).to_be_hidden()
+
+        # A 的镜像仍是 v0，再保存就撞 409 —— 这正是需要人工裁决的场景。
+        self._rename_first(a, "A 窗口的版本")
+        banner = a.locator("#kunyuPlanConflict")
         expect(banner).to_be_visible(timeout=6000)
         expect(banner).to_contain_text("节目单已在其他窗口更新（服务端 v1")
         expect(banner.get_by_role("button", name="用服务端")).to_be_visible()
         expect(banner.get_by_role("button", name="保留本地")).to_be_visible()
         # 20261211：裁决前必须能看清「谁改的、什么时候、改了哪几项」。
         # 1) 保存者来自 409 的 updated_by（默认角色名）。2) 时间是本机时间，不显示 UTC 的 Z。
-        # 3) 差异由客户端 GET 服务端当前版后按环节 id 比出（B 只改了一项标题）。
+        # 3) 差异由客户端 GET 服务端当前版后按环节 id 比出（A 只改了一项标题）。
         expect(banner).to_contain_text("由「彩排操作员」保存")
         text = banner.inner_text()
         self.assertNotIn("Z", text)
         self.assertRegex(text, r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}")
         expect(banner).to_contain_text("对方版本：改动 1 项")
-        b.screenshot(path=str(SHOTS / "conflict-409.png"))
-        # 409 不覆盖：服务端仍是 A 的计划、v1。
+        a.screenshot(path=str(SHOTS / "conflict-409.png"))
+        # 409 不覆盖：服务端仍是 B 的计划、v1。
         record = self._record(rundown)
         self.assertEqual(record["version"], 1)
-        self.assertIn("A 窗口的版本", json.dumps(record["plan"], ensure_ascii=False))
+        self.assertIn("B 窗口的版本", json.dumps(record["plan"], ensure_ascii=False))
+        # 挂起在裁决上的窗口关页/刷新要弹确认（beforeunload 被拦截）。
+        self.assertTrue(self._beforeunload(a)["prevented"])
 
         # 用户显式点「保留本地」：客户端先 GET v1，再 PUT v1 → v2。
         banner.get_by_role("button", name="保留本地").click()
         record = self._wait_version(rundown, 2)
         expect(banner).to_have_count(0)
-        self.assertIn("B 窗口的版本", json.dumps(record["plan"], ensure_ascii=False))
-        b.screenshot(path=str(SHOTS / "conflict-kept-local.png"))
+        self.assertIn("A 窗口的版本", json.dumps(record["plan"], ensure_ascii=False))
+        a.screenshot(path=str(SHOTS / "conflict-kept-local.png"))
+        # 裁决完成后不再拦关页。
+        self.assertFalse(self._beforeunload(a)["prevented"])
+
+        # 广播收敛：B 没做任何操作，就换成了 A 的版本，且没有冲突横幅（不再互弹）。
+        expect(b.locator(".ma-title")).to_have_text("A 窗口的版本", timeout=8000)
+        self.assertEqual(b.locator("#kunyuPlanConflict").count(), 0)
+        b.screenshot(path=str(SHOTS / "converged-after-remote-save.png"))
 
     def test_two_windows_identical_edit_is_idempotent_and_silent(self):
         """两个窗口打出完全相同的改动：服务端幂等接受，不弹冲突横幅、不涨版本。"""

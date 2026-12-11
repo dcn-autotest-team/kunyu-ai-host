@@ -26,7 +26,7 @@
         if (globalThis.KunyuRehearsalPlan) return Promise.resolve(globalThis.KunyuRehearsalPlan);
         return new Promise(resolve => {
             const script = document.createElement('script');
-            script.src = './assets/js/rehearsal-plan-client.js?v=20261211-conflict-info';
+            script.src = './assets/js/rehearsal-plan-client.js?v=20261211-live-sync';
             script.defer = true;
             script.onload = () => resolve(globalThis.KunyuRehearsalPlan || null);
             script.onerror = () => resolve(null);
@@ -1071,6 +1071,25 @@
                     JSON.parse(KunyuKickoffCore.exportPlan(desk.getCues())));
                 status.textContent = '已覆盖服务端节目单（v' + (result.version || '?') + '）。';
             },
+        });
+    });
+
+    /* 另一窗口保存成功的广播（2026-12-11）：本页空闲就静默换成新版议程，不弹横幅。
+       页面在编辑（.ma-editor 是 <dialog>）或议程没载入时返回 false，客户端只提示、不动版本镜像。 */
+    planClientReady.then(client => {
+        if (!client || typeof client.onRemote !== 'function') return;
+        client.onRemote(detail => {
+            if (embedded || !detail || !detail.plan || !pageRundown) return false;
+            if (String(detail.rundownId || '') !== pageRundown) return false;
+            if (document.querySelector('dialog[open]')) return false;
+            try {
+                try { desk?.destroy?.(); } catch (_) { /* ignore */ }
+                desk = null;
+                const cues = KunyuKickoffCore.importPlan(JSON.stringify(detail.plan));
+                desk = KunyuMeetingAgendaDesk.mount(ui, agendaMount(cues));
+                status.textContent = '已同步其他窗口的节目单（v' + (detail.version || '?') + '）。';
+                return true;
+            } catch (_) { return false; }
         });
     });
 

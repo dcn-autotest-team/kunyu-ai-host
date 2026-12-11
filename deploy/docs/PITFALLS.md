@@ -292,6 +292,8 @@
 
 两个窗口改同一份节目单时，409 横幅现在回答三件事：服务端版本、保存者（409 的 `updated_by`）、本机时间；并在 GET 服务端当前版后按环节 id 比出「对方新增/删除/改动 N 项」再让人选「用服务端 / 保留本地」。同时服务端对**同一会议、同一份内容**的重发（`pagehide` 兜底、重复点击、两窗打出同样改动）改判为幂等：返回 200 + `idempotent: true`，不写盘、版本不涨、不弹横幅；不同内容或不同 `meeting_key` 仍 409。回归 `tests/test_rehearsal_plan.py::RehearsalPlanApiTest::test_identical_content_resend_is_idempotent`、`tests/test_rehearsal_plan_wiring.py::WiringBrowserEvidence::test_two_windows_identical_edit_is_idempotent_and_silent`。
 
+跨窗口同步（`BroadcastChannel 'kunyu.rehearsal-plan.v1'`）：保存成功广播；空闲且没在编辑（无 `dialog[open]`、焦点不在输入框）的页面经页面注册的 `onRemote` 静默换成新版，dirty 页面立刻升级成人工裁决横幅，正在编辑或页面没注册 `onRemote` 时只弹一条提示、**不动版本镜像**（否则会把旧内容当成最新版静默覆盖）。广播只在同一浏览器的标签页之间生效，跨浏览器/跨机器仍靠 409 兜底。挂起在裁决上的修改关页/刷新会被 `beforeunload` 拦一次（`KunyuRehearsalPlan.unsynced()`），裁决完成后不再拦。回归 `tests/test_rehearsal_plan_wiring.py::WiringBrowserEvidence::test_second_window_conflict_stops_and_keep_local_retries_once`（含 A→B 广播收敛、beforeunload 拦截/放行）。
+
 ### 新版已接
 
 播出/待播、上屏/回切、安全画面与长按静音、输出开关（声音/字幕/大屏/录制）、节目形象启用（`/api/avatar/activate`）与音色（`/api/programme`）、文字屏幕资料与演示文稿（`graphic_*`/`deck_back`）、说话/打断/音频上传、运行单面板（`#meetingAgenda`）、上线预检、会议状态、事件日志（`/api/show/audit`）、服务器指标（`/api/admin/metrics`）。
