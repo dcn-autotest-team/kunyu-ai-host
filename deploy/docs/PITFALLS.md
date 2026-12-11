@@ -258,15 +258,19 @@
 
 ### 编导台进页第二步（2026-12-10）
 
-接管成功后若数字人画面没连上，会再问一次（`#avatarPrompt`）。舞台页在线时直接发 `avatar_start` 并跳到「信号源 → 数字人主持」；舞台页离线（控制台没有接收方）时给「打开舞台页」，复用窗口名 `kunyu-flow-stage` 打开/聚焦 `index.html`，舞台一上线自动补 `avatar_start`。`index.html` 是唯一舞台页（`show-agent` 只挂在它上面），控制台不能绕过它单独连数字人。数字人面板的状态按 `stage.online + avatar.conn` 实时刷新，不再只读 `desired`，也不会在舞台离线时显示“画面已连接”。
+接管成功后若数字人画面没连上，会再问一次（`#avatarPrompt`）。舞台页在线时直接发 `avatar_start` 并跳到「会议议程 → 画面来源 → 数字人主持」；舞台页离线（控制台没有接收方）时给「打开舞台页」，复用窗口名 `kunyu-flow-stage` 打开/聚焦 `index.html`，舞台一上线自动补 `avatar_start`。`index.html` 是唯一舞台页（`show-agent` 只挂在它上面），控制台不能绕过它单独连数字人。数字人面板的状态按 `stage.online + avatar.conn` 实时刷新，不再只读 `desired`，也不会在舞台离线时显示“画面已连接”。
 
 ### 接管后自动连数字人 / 零尺寸不再否决连接（2026-12-11）
 
 编导台「接管播控」或进页授权成功后自动发 `avatar_start`（`desired` 已是 connected 但媒体没连上则发 `avatar_reconnect`），不再要求操作员手动点「连接数字人」；只在舞台页在线、未 stale、且当前没有在连媒体时发，舞台离线仍提示先打开舞台页。舞台 `viewport.width/height=0` 只当作布局事实，不再否决 `prepare`/`reconnect`/「画面已连接」判定；只有 `viewport.visible=false`（明确在后台）才提示「舞台页在后台」。服务端 `StageBridge` 的零尺寸让位看护不变（无头页占住唯一舞台位时仍让位）。回归 `tests/test_console_rehearsal.py::test_zero_size_stage_still_auto_connects_after_takeover`、`tests/test_console_stage_entry_visibility.py`。
 
+### 信号源并入会议议程（2026-12-11）
+
+新版编导台左侧 rail 不再单独列「信号源」：数字人主持 / 嘉宾名牌 / 品牌待机改为「会议议程」页底部一行「画面来源」芯片（`[data-source]`），点选后右侧仍是同一个 `#ops` 编辑器、同一个 `#apply`/`#take`，租约、安全画面与形象切换门禁不变。`selectSource()` 保留 `side='source'` 双态：来源视图隐藏 `#edit`，点回「会议议程」恢复 cue 编辑器；`?panel=host` 映射到数字人主持，`guest`/`standby` 直达对应来源。诊断页返回按进入前的 `side` 恢复来源面板，`markRail` 只高亮 `agenda`。回归 `tests/test_console_rehearsal.py::test_rail_still_switches_after_opening_diagnostics`、`tests/test_director_same_screen.py`、`tests/test_console_avatar_choice.py`。
+
 ### 会议主线（2026-12-10）
 
-五页顶部共用 `nav[data-meeting-flow]` 流程条（`web/assets/js/meeting-flow.js` + `meeting-flow.css`），主线为 **① 编排节目单 kickoff → ② 议程彩排 meeting-agenda → ③ 接管播控 console → ④ 开会大屏 index → ⑤ 纪要 minutes**；`host.html` 是听会/答疑/结束会议的主持控制页，作为辅助入口不挂流程条。流程条只读 `/api/show/state` 与 `/api/host/status`，不持租约、不写 ShowState；内嵌模式（`?embedded=1` / `?desk=1`）不显示。流程条右侧有「← 上一步」与「下一步」，已走过的步骤可点回看，更后面的步骤只显示状态；回退带 `?from=<当前步骤>`，kickoff/agenda 据此从 `sessionStorage` 恢复上次交接的运行单，回退到播控/大屏时按窗口名复用已开标签页，不重开一页顶掉正在播的画面。kickoff 新增「带去议程彩排 →」写 `kunyu.meeting-agenda.incoming` 后跳 `#handoff`，原「交给正式编导台 →」保留为直达捷径。细则与交接键见 `docs/MEETING-MAINLINE.md`。
+四页（kickoff / meeting-agenda / index / minutes）顶部共用 `nav[data-meeting-flow]` 流程条（`web/assets/js/meeting-flow.js` + `meeting-flow.css`），主线为 **① 编排节目单 kickoff → ② 议程彩排 meeting-agenda → ③ 接管播控 console → ④ 开会大屏 index → ⑤ 纪要 minutes**；编导台 `console-next.html` 自 2026-12-11 起不挂（保留工具轨与「打开/聚焦舞台页」`#rbStageOpen`，顶部 `#directorPhaseClock` 改由本页每 10 秒自取 `api/host/status`，并继续用 `kunyu-flow-console` 窗口名供大屏页「上一步」找回）；`host.html` 是听会/答疑/结束会议的主持控制页，作为辅助入口不挂流程条。流程条只读 `/api/show/state` 与 `/api/host/status`，不持租约、不写 ShowState；内嵌模式（`?embedded=1` / `?desk=1`）不显示。流程条右侧有「← 上一步」与「下一步」，已走过的步骤可点回看，更后面的步骤只显示状态；回退带 `?from=<当前步骤>`，kickoff/agenda 据此从 `sessionStorage` 恢复上次交接的运行单，回退到播控/大屏时按窗口名复用已开标签页，不重开一页顶掉正在播的画面。kickoff 新增「带去议程彩排 →」写 `kunyu.meeting-agenda.incoming` 后跳 `#handoff`，原「交给正式编导台 →」保留为直达捷径。细则与交接键见 `docs/MEETING-MAINLINE.md`。
 
 ### 会议议程交接（2026-12-10）
 
@@ -332,6 +336,10 @@ host.html 用 Chromium 假麦克风（`--use-file-for-fake-audio-capture`，16.9
 
 数字人不在画面上时（整屏资料/PPT `graphic.program.layout=full`，或 program 不在 `avatar_live`/`lower_third`），新版台「发送播报」改走舞台独立音轨 `POST /api/show/stage-audio`（服务端 TTS 合成 + 舞台独立 `Audio` 播放），不再依赖数字人媒体流的音轨；数字人可见时仍走 `say_text` 保留口型。原因：舞台页被遮挡/后台时数字人媒体连接会周期性重建，重建瞬间 `#audio` 没有音源，现场表现为“已发送但没声”。「打断当前播报」会先停这条独立音轨。回归 `tests/test_console_rehearsal.py::RehearsalAgainstRealState::test_say_on_full_deck_uses_independent_stage_audio`。
 
+### 语音提醒弹窗（2026-12-11 改版）
+
+编导台「语音提醒」只在「大屏在线 + 持租约 + 未静音」时可发：文字 ≤320 字走 `POST /api/show/stage-audio` 由服务端 TTS 合成，WAV 直接上传（≤4MB、扩展名 .wav，无字幕）；文字提醒把原稿随 `stage_audio_play` 的 `text` 下发，舞台播放期间用 `showSubtitleCue(text,"鲲语")` 上同文字幕，停止/播完/切换时 `clearSubtitles` 撤下（`captions.off` 时按输出开关隐藏）；`stage_audio_play`/`stage_audio_stop` 必须收到舞台 `started`/`stopped` 的 ACK 才算成功，客户端超时/断连会提示“不要重复发送”或“稍后重试”。租约、大屏在线、静音状态变化时，开着的弹窗通过 `paintStatus` 里的 `window.__kunyuNoticeSync` 实时刷新，不会停在“请先接管播控”。常见错误翻成可执行提示：旧版大屏页回 `unsupported action: stage_audio_play` → 刷新大屏页（index.html）；服务重启导致 `Failed to fetch` → 稍后重试；`提醒已取消/大屏连接已变化` → 播控或大屏连接刚变化，重试。回归 `tests/test_console_rehearsal.py::test_voice_reminder_dialog_end_to_end`；真实舞台页（PPT 不变、数字人断开）解码播放跑 `CHROMIUM_BIN=... venv/bin/python tests/verify_standalone_stage_player.py`（11/11，含字幕；该脚本原先用 `asyncio.timeout`，已补 Python 3.10 shim）。
+
 ### 新版全链路实测（2026-12-10，150 生产）
 
 host.html 打开画面后用 wav 片源起真实听会；新版台完成接管→应用待播→上屏（applied 287）→发送播报→打断→安全静音→恢复→停止出纪要。纪要含 ASR 转写、`[yield]` 让话、`[answer]` 主持回应与资料缺口，文件 `meeting_host/minutes/20261210-162236-049120.md`，入口 `/minutes.html?file=20261210-162236-049120.md` 返回 200。
@@ -351,3 +359,7 @@ host.html 打开画面后用 wav 片源起真实听会；新版台完成接管�
 ### 会议收尾自动清场（2026-12-10）
 
 `MeetingEndWatcher`（`server/show_routes.py`）每 2s 只读 `host.runner.runner.brain.state`；会议 `closing`→`closed`（或 runner 换/清 brain）后调用 `ShowState.reset_after_meeting()` 撤下 `graphic.program`/`previous_deck`，把 `lower_third`/`qa_card` 退回 `avatar_live` 并下发舞台。`holding`/`emergency_line`/`blackout` 和编导 `preview` 不动。舞台刷新/多观众仍从同一份 ShowState 恢复，所以收尾后刷新不会再带出上一场的屏幕资料/名牌。**编导推屏的内容不做“无人控台自动清场”（2026-12-10 用户明确要求）：即使关掉编导台/大屏页，桌面上的名牌与屏幕资料也保留在 ShowState 里，重新打开 `index.html` 照常恢复。**验收 `tests/test_show_state.py::test_reset_after_meeting_clears_material_and_name_card`、`tests/test_show_routes.py::MeetingEndWatcherTest`。
+
+### 连接中只换主持音色（2026-12-11）
+
+2026-12-11 现场反馈：首次上屏把数字人连上后，在「数字人主持」里换主持音色一直不生效。原因有两层：`/api/avatar/activate` 只要舞台保留连接（`avatar.desired=connected`，或 stage online 且 session `conn` 为 connected/connecting）就对**任何**形象/音色变更返回 409「数字人连接保留中」；编导台 `profileWouldInterrupt()` 也在 `!!f.voice` 时提前挡住「确认上屏」，操作员看不到请求、只看到按钮不可点。现在把「换形象」和「换音色」拆开：换音色只重绑媒体会话（服务端保存 `programme_voice` 后走 `_reconnect_stage_after_switch` → `avatar_reconnect`），形象与渲染进程不动，连接保留期间直接生效；换形象仍需先结束会议（409 文案同步改为「请先结束会议再切换形象」）。回归 `tests/test_avatar_programme_pair.py::AvatarProgrammePairTest::test_connected_stage_blocks_face_switch_but_allows_voice_rebind`、`tests/test_console_avatar_choice.py::AvatarChoiceTest::test_live_connection_applies_voice_only_with_stage_rebind`。

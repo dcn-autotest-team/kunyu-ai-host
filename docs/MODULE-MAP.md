@@ -4,7 +4,7 @@
 level: L2
 parent: /root/kunyu-app/AGENTS.md
 覆盖: 顶层模块 + host/server/tts/avatars/event_host/streamout/capture_app/utils 成员
-最后核对: 2026-12-07 · VERSION v0.2.0
+最后核对: 2026-12-11 · VERSION v0.2.0
 ```
 
 面向接手本项目的 agent：读这一份即可建立局部心智地图。只写此刻真实结构；部署、同步、门禁与回滚在 `AGENTS.md`。
@@ -44,7 +44,7 @@ parent: /root/kunyu-app/AGENTS.md
 | `utils/` | 日志、商汤客户端、LLM 兼容件、会议追踪、音频与图像工具 | 全仓（71 处 logger、17 处 registry） |
 | `web/` | 页面与前端脚本 | 用户浏览器 |
 | `scripts/` | 性能门禁、基准测量、音色种子、150 同步、本机启动 | 人 / CI |
-| `tests/` | 单测与门禁工具（100 个顶层测试文件 + `tests/tools/` 7 个门禁脚本） | 人 / CI |
+| `tests/` | 单测与门禁工具（240+ 个顶层测试文件 + `tests/tools/` 10 个门禁脚本） | 人 / CI |
 | `deploy/`、`deploy150/`、`optimization/` | 一键部署包、150 一次性改造脚本、优化实验资产 | 人 |
 | `data/`、`meeting_host/`、`logs/`、`certs/` | 运行数据：admin.db、纪要、缓存、KB、自签证书 | 运行时写入 |
 
@@ -78,6 +78,7 @@ turn_detector.py             Smart Turn v3.2 判句尾
 smart_turn_features.py       纯 numpy 的 Whisper 式 log-mel 特征
 audio_capture.py             Windows WASAPI 回环 / WAV 喂入
 llm_pool.py                  LLM 端点池：两级熔断、调用内跨端点切换、惰性重探
+last_chat.py                 最近一次编导台 chat 回答的落盘缓存
 speech_first.py              语音优先摘要：先说结论再给细节
 kb/answer.py                 KB 命中后的应答组织
 kb/base.py                   知识库抽象基类
@@ -85,6 +86,7 @@ kb/local_pack.py             本地知识包检索
 kb/openviking.py             OpenViking 检索接入
 kb/pack_db.py                知识包索引库
 minutes/engine.py            纪要生成编排
+minutes/director.py          会议内编导检查点：不启动主持、不抢租约、不回放
 minutes/extractor.py         从转写抽摘要与待办
 minutes/prompts.py           纪要提示词
 minutes/schema.py            纪要结构校验
@@ -103,16 +105,35 @@ rtc_manager.py               RTC 实例管理
 session_manager.py           会话表：同一时间一个活跃页面
 show_state.py                演出控制面 v1 权威状态机：revision/租约/幂等/审计（55KB）
 show_routes.py               控制面 HTTP 与 WS 路由
+auth_middleware.py           统一鉴权：/api/host/* 与 /api/admin/* 的令牌中间件
+director_resume_routes.py    编导台返回通道：与通用 show 命令缓存分开
+director_resume_store.py     运行级编导返回凭证（存 KUNYU minutes SQLite）
 control_routes.py            编导台 /console.html 的服务端控制通道
+meeting_registry.py          会议实例注册表
+meeting_routes.py            会议实例生命周期 API（/api/meeting/*）
+share_token.py               单场纪要分享令牌：HMAC 签发/校验、过期与撤销
+meeting_session.py           活跃会议的编导私有数据；不控制舞台
+rehearsal_plan.py            彩排节目单持久化（按 rundown_id 存取 plan/version）
+history_routes.py            会议历史只读 API（/api/history/meetings、单场纪要）
+programme_routes.py          节目设置 API
+programme_state.py           节目级设置：下一次打开/重连画面生效
+program_supervisor.py        节目渲染健康巡检：渲染恢复时重建舞台媒体会话
 admin_metrics.py             管理后台监控采集：主机/NPU/五条链路
 metrics_store.py             监控历史与时序存储
 monitor_routes.py            监控 API + 后台采样
 probe_manager.py             后台链路探针
 kb_routes.py                 会议知识库 HTTP API
+deck_routes.py               PPT/演示文稿转换：只有展平页离开任务沙箱
+show_materials.py            编导私有只读资料查询；不触发任何演出效果
+stage_audio.py               舞台独立 PCM 提醒音轨（不依赖数字人）
+stage_cover_routes.py        待机轮播图：观众只读，编导可上传/排序/恢复
+stage_media.py               WebRTC 不通时的同源舞台媒体传输
+copy_assist.py               草稿式写作助手：不碰会议/媒体/播控
 voiceprint_routes.py         声纹与说话人标签 HTTP API
 voiceprint_store.py          声纹与标签服务端持久化
 avatar_routes.py             形象管理 API
 avatar_paths.py              形象 ID 的路径安全校验
+avatar_posters.py            形象展示图生成
 profile_routes.py            管理后台 Profile 切换（stable / c2w）
 task_manager.py              异步任务（形象生成等）
 asr_server.py                进程内 ASR WebSocket 服务
@@ -173,6 +194,7 @@ streamout/base_output.py     输出基类
 capture_app/capture_app.py   Windows 外挂采集（59KB，麦克风 + WASAPI + 自动重连）
 capture_app/aec.py           纯 numpy 回声消除与语音活动检测
 utils/logger.py              统一日志
+utils/recording.py           录制共享定义：异常类型与容器帧率
 utils/sensetime.py           商汤 TTS/ASR 客户端 + 本地加密凭据
 utils/llm_compat.py          关思考、截断超长上下文
 utils/trace.py               会议级轻量追踪
@@ -182,11 +204,14 @@ utils/audio.py / device.py / image.py   音频、设备、图像小工具
 ### web/ · 页面
 
 ```
-host.html        (268K)  主持页：收音、画面、议程、转写、纪要、换音色提示条
-manage.html      (488K)  管理工作台：形象 / TTS 语音 / 管理后台 / 设置 / 实验区
-index.html       (140K)  舞台页：观众端画面、大屏侧栏
-console.html     ( 36K)  编导台：Program/Preview/PANIC、租约
+host.html                   主持页：收音、画面、议程、转写、纪要、换音色提示条
+manage.html                 管理工作台：形象 / TTS 语音 / 管理后台 / 设置 / 实验区
+index.html                  舞台页：观众端画面、大屏侧栏
+console.html                跳转页：强制 rehearsal=1&remote=1 打开 console-next.html
+console-next.html           新版编导台（正式控制面）
+console-legacy.html         旧编导台（回滚入口，用例保留）
 avatars.html / avatar.html / admin.html / docs.html / minutes.html
+history.html               会议历史：完整列表（分页）/ 日期·标题·主持人筛选 / CSV 导出 / 单场只读纪要
 templates.html / virtualcam.html / voice_ab.html / index-en.html / *-en.html
 assets/js/       caption-text / show-agent / stage-control / stage-sidebar / voiceprint / voiceprint-enroll
 ```

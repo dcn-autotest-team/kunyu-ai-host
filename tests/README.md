@@ -6,7 +6,7 @@
 
 | 层 | 命令 | 内容 | 耗时 |
 |---|---|---|---|
-| GitHub 静态门 | `.github/workflows/ci.yml` / `bash scripts/ci.sh static` | `compileall` + 免服务模块（`scripts/ci_static_modules.txt`）+ node 套件（`scripts/ci_node_suites.txt`） | **~5s**（实测：113 单测 + 62 node 断言） |
+| GitHub 静态门 | `.github/workflows/ci.yml` / `bash scripts/ci.sh static` | `compileall` + 静态规则门（`scripts/rules_gate.py`）+ 免服务模块（`scripts/ci_static_modules.txt`）+ node 套件（`scripts/ci_node_suites.txt`） | **~5s**（实测：113 单测 + 62 node 断言） |
 | 150 快测 | `bash scripts/ci.sh fast` | static + 门禁 `--dry-run` + `--unit-only` + `agent_text_gate --refs-only` | **~1min**（实测 58s；unit 门 40 模块/393 tests） |
 | 150 全量 | `bash scripts/ci.sh full` | 五道门 + 全量 `unittest discover` + `agent_text_gate` 全量（需空闲环境） | **~15–20min**（components 2.6min、E2E-A 3.2min、E2E-B ~3.2min 为历史实测；全量单测 1098 用例 4.3min 实测，现约 1636 用例估 5–8min；tts 抖动重跑会到 30min+） |
 
@@ -25,6 +25,8 @@
 ## 3. 免服务模块（可进 GitHub CI）
 
 登记在 `scripts/ci_static_modules.txt`。准入条件：只用标准库、不连任何在线服务、不开浏览器。
+`tests/test_rules_gate.py` 校验清单本身（条目存在、只 import 标准库/aiohttp/本仓），
+`scripts/rules_gate.py` 则校验 AGENTS.md 里可代码化的配置/基线/鉴权/入口规则。
 新增条目**必须先在裸 venv 验过**：
 
 ```bash
