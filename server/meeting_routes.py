@@ -262,7 +262,7 @@ class MeetingAutoStarter:
     # ── 单次 tick ───────────────────────────────────────────
     async def tick(self) -> Dict[str, Any]:
         """扫一场活动会议；到期、可领取则开局一次。返回动作摘要（测试/日志用）。"""
-        record = self.registry.active()
+        record = await asyncio.to_thread(self.registry.active)
         if record is None or record.get("state") != "starting":
             return {"action": "idle"}
         instance_id = record.get("instance_id")
@@ -722,7 +722,7 @@ async def state(request: web.Request) -> web.Response:
 async def list_meetings(request: web.Request) -> web.Response:
     if not _authorized(request):
         return _unauthorized()
-    meetings = _registry(request).list(50)
+    meetings = await asyncio.to_thread(_registry(request).list, 50)
     return _ok({"meetings": meetings, "count": len(meetings)})
 
 
