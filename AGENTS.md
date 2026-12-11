@@ -34,7 +34,7 @@ bash scripts/install-git-sync.sh                      # 安装/启用（--disabl
 
 - **编导台入口（2026-12-10）**：`/console.html` 跳 `web/console-next.html?rehearsal=1&remote=1`（旧页 `console-legacy.html` 回滚）；未接管只读、关闭交还租约、空闲进页弹一次接管。接管后未连画面再问；舞台在线直发 `avatar_start`，离线给「打开舞台页」（`kunyu-flow-stage`），不能绕过 `index.html` 连数字人。
 - **接管后自动连 / 零尺寸不否决（2026-12-11）**：接管成功自动 `avatar_start`（媒体未连发 `avatar_reconnect`）；`viewport` 零尺寸不否决 `prepare`/`reconnect`/「画面已连接」，只有 `visible=false` 才算后台。
-- **会议主线（2026-12-10）**：四页共用流程条 kickoff → meeting-agenda → index → minutes（`console-next`、`host.html` 不挂）；条只读状态、不持租约。细则 `docs/MEETING-MAINLINE.md`。
+- **会议主线（2026-12-11）**：流程条只挂 kickoff → meeting-agenda → minutes（`console-next`、`host.html`、大屏 `index` 均不挂；index 保留 `kunyu-flow-stage` 窗口名供聚焦）；条只读状态、不持租约。细则 `docs/MEETING-MAINLINE.md`。
 - **议程交接 / 一次播完 / 彩排（2026-12-10）**：`?agenda=handoff` 直跳全页议程；「一次播完」自动推进、可人工接管；`POST /api/agenda/video` 出带 AAC 的 MP4，`discussing`/`closing` 时 409 退回音频预览。隔离彩排 `scripts/rehearsal_server.py --port 18127`，独立 `test-artifacts/rehearsal/`，无 Avatar 会话（409）。- **新版已接**：播出/待播、上屏/回切、安全/长按静音、输出、形象/音色、资料/PPT、说话/打断、运行单、预检、会议状态、审计、指标；信号源并入「会议议程」页底部芯片；`/api/host/advance|close`；纪要读 `/api/host/minutes/list`。逐项见 PITFALLS。
 - **生产实测（2026-12-10）**：PDF/PPT、形象热切换、假麦、全链路接管、KB 检索均 applied；见 PITFALLS 与 `deploy/docs/RELEASE-PREP-20261208.md`；物理麦只能在操作员机器跑（`deploy/docs/OP-MIC-CHECK.md`）。
 - **音画实测/基线（2026-12-10）**：批准基线 **T16 `tpl_meeting_room_man` + `zh_meet_m01`**；`AVSYNC-COMMERCIAL-20261210B` 14 PASS / 0 FAIL / 2 REVIEW / 1 SKIP；`tts.duration` 有抖动、`--e2e` 缺 `final_to_audio_s` 需补测。
@@ -113,9 +113,7 @@ curl -sS http://127.0.0.1:8010/api/host/status                     # 本机回�
 - **阈值/基线变更**：必须单独提交 `deploy/docs/BASELINE-CHANGE-<date>.md`（旧/新阈值、方法、样本量、证据、影响、批准人）；禁止改松阈值让改动通过，旧基线保留。
 - **演示冻结**：演示前不跑 sync、不重启 8002/18010/8010、不开第二页面、不跑回归；演示后按 `deploy/docs/OPTIMIZATION-DECISIONS-20261205.md` 决策矩阵统一判断。
 
-## 9. 并行工作纪律（用户强制，2026-12-10）
-
-> Token 无限，速度优先：并行 > 串行，批量 > 逐个。
+## 9. 并行工作纪律（2026-12-10）
 
 - **不让主 Agent 干可并行的活**：搜索/梳理/跑测试/页面取证全派子 Agent；主 Agent 只拆解、写入、汇总。
 - **能拆就并行**：互不依赖的子任务同一轮一次性派发，数量不设上限；先拆后派。

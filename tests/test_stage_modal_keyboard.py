@@ -157,7 +157,7 @@ class StageKeyboardTest(unittest.IsolatedAsyncioTestCase):
                 url = f"http://keyboard.test/{name}?control_token=fixture"
                 await p.goto(url)
                 if name == "index.html":
-                    # 会议主线流程条会额外给“接管播控”一步放链接；菜单之外只允许这些主线导航链接。
+                    # 大屏页 2026-12-11 起不再挂会议主线流程条；菜单之外不应再有指向 console.html 的链接。
                     outside = await p.locator("a[href*='console.html']:not(#manageDropdown a)").evaluate_all(
                         "els => els.map(e => !!e.closest('[data-meeting-flow]'))")
                     self.assertTrue(all(outside), outside)

@@ -1,6 +1,6 @@
 /* 会议主线 · 五步流程条（紧凑单行版）
  * 只做状态展示与“下一步”入口；不接管播控、不写 ShowState。
- * 挂载：kickoff / meeting-agenda / index / minutes（console-next 不挂）。
+ * 挂载：kickoff / meeting-agenda / minutes（console-next、host、大屏 index 不挂）。
  * 布局：左侧当前步骤 · 中间五步轨 · 右侧上一步/下一步；底部说明收进悬停提示，不占高度。
  */
 

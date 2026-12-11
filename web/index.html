@@ -10,11 +10,11 @@
     <script src="assets/js/stage-cover-url.js?v=20261210-standby"></script>
     <script src="/assets/theme.js?v=20261210-t1"></script>
     <script src="/assets/js/control-token.js"></script>
-    <script defer src="/assets/js/meeting-flow.js?v=20261211-compact"></script>
+    <!-- 2026-12-11 用户要求：大屏页不再挂会议主线流程条；仍占窗口名，供编导台/纪要页「打开或聚焦舞台页」复用已有标签页。 -->
+    <script>try{window.name='kunyu-flow-stage'}catch(_){}</script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>鲲语 · AI 会议主持 | 神州鲲泰 FDE</title>
     <link rel="stylesheet" href="/assets/theme.css?v=20261210-t1">
-    <link rel="stylesheet" href="/assets/meeting-flow.css?v=20261211-compact">
     <link rel="stylesheet" href="/assets/stage-sidebar.css?v=20261210t14">
     <style>
         /* ════════════════════════════════════════════════════════
@@ -1466,7 +1466,6 @@
 </header>
 
 <main class="page">
-    <nav class="kt-flow" data-meeting-flow="stage" data-note="大屏开会：数字人画面、字幕与投屏；听会、答疑和结束会议仍在会议主持页。" aria-label="会议主线" hidden></nav>
     <section class="stage-layout" aria-label="鲲语 · 舞台监看">
         <article class="card stage-card fade-up" data-connection="idle">
             <div class="stage-monitor">

@@ -1,9 +1,9 @@
 /* 会议主线 · 五步流程条
  * 只读展示：读取 /api/show/state 与 /api/host/status，不接管、不上屏、不改会议。
- * 挂载方式：页面里放 <nav data-meeting-flow="kickoff|agenda|stage|minutes">（console-next 不挂）。
+ * 挂载方式：页面里放 <nav data-meeting-flow="kickoff|agenda|minutes">（console-next、host、大屏 index 不挂）。
  * 导航：下一步优先走页面注册的 KunyuMeetingFlow.onNext（带交接），没有注册时按步骤链接打开；
  * 上一步与“已走步骤”可回退，回退只换页面不写交接单，并带上 ?from=<当前步骤> 让上一页恢复运行单。
- * 播控/大屏同时只能有一页，回退到这两步时复用已开的标签页，不再重开一页顶掉正在播的画面。
+ * 播控/大屏同时只能有一页：index 页不挂流程条，但仍在 <head> 占 kunyu-flow-stage 窗口名，回退时按名字聚焦已开标签页。
  */
 (function () {
     'use strict';
