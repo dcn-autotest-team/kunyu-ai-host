@@ -137,6 +137,24 @@ class AudienceStandby(unittest.TestCase):
             self.assertTrue(self.page.evaluate("(id)=>!!document.elementFromPoint(innerWidth/2,innerHeight/2)?.closest('#'+id)",layer))
         self.assertEqual(self.posts,[])
 
+    def test_finished_receiver_clears_stale_stream_on_both_surfaces(self):
+        self.open()
+        self.page.evaluate("""async () => {
+            const canvas=document.createElement('canvas');
+            canvas.width=160; canvas.height=90;
+            const ctx=canvas.getContext('2d'); ctx.fillStyle='#d23449'; ctx.fillRect(0,0,160,90);
+            window.oldStream=canvas.captureStream(10);
+            const video=document.getElementById('video');
+            video.srcObject=oldStream; video.muted=true; await video.play();
+            syncBigscreenVideo();
+            Object.assign(roleTest,{display:true, meeting:'closed'});
+            window.dispatchEvent(new Event('kunyu-stage-media-standby'));
+        }""")
+        self.assertTrue(self.page.evaluate("['video','bigscreenVideo'].every(id=>!document.getElementById(id).srcObject)"))
+        # Detaching a retired element does not close unrelated media resources.
+        self.assertEqual(self.page.evaluate("oldStream.getTracks()[0].readyState"),"live")
+        self.cyan("#videoFrame")
+
     def test_unconfigured_falls_back_to_actual_builtin_image(self):
         self.custom = False
         self.open()

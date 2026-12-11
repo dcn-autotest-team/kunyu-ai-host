@@ -1924,6 +1924,12 @@ function restoreAudienceStandby() {
     document.getElementById('videoStatus')?.classList.remove('is-on', 'is-hiding', 'is-error');
     const retry = document.getElementById('videoStatusRetry');
     if (retry) retry.style.display = 'none';
+    // 已经没有接收器时，浏览器仍可能保留上一场的 MediaStream/末帧。
+    // 先摘掉挂在元素上的旧流，再同步全屏；不停止或关闭其他页面的媒体轨。
+    for (const id of ['video', 'audio']) {
+        const el = document.getElementById(id);
+        if (el?.srcObject) el.srcObject = null;
+    }
     document.body.classList.add('audience-standby');
     showStageStandby();
     syncBigscreenVideo();
@@ -3398,14 +3404,7 @@ function stopDisplayMedia(reason, retry) {
     const active = !!displayPc || displayMode;
     closeDisplayPeer();
     window.__kunyuDisplayStop = {reason: reason || '', at: Date.now()};
-    if (active) {
-        // 回到待机海报：不要把上一场/断线的最后一帧留在台上。
-        const video = document.getElementById('video');
-        const audio = document.getElementById('audio');
-        if (video) video.srcObject = null;
-        if (audio) audio.srcObject = null;
-        if (!pc) restoreAudienceStandby();
-    }
+    if (active && !pc) restoreAudienceStandby();
     if (retry && active && !pc) updateStatus(false);
     if (retry) scheduleDisplayRetry();
     else updateStatus(false);
