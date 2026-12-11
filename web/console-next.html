@@ -944,21 +944,22 @@ async function takeAvatarProfile(profile){
  const st=KunyuRehearsal.status(),target=profile.avatar,voice=profile.voice;
  if(activatingAvatar||!st.writable||!st.stageOnline||!target.ready||rehearsalSafe())return;
  const changing=target.id!==activeAvatar?.id;
+ const chosenVoice=voice?.keepCurrent?null:voice;
  const wasKeeping=KunyuRehearsal.state?.avatar?.desired==='connected';
  if(profileWouldInterrupt(profile))return note('数字人连接保留中；结束会议后再换形象','error');
  if(changing&&!voice)return note('换形象时请选择音色','error');
  activatingAvatar=target.id;avatarTakeGate();
- const request=Object.freeze({avatar_id:target.id,force:false,...(voice?{voice:voice.id}:{})});
+ const request=Object.freeze({avatar_id:target.id,force:false,...(chosenVoice?{voice:chosenVoice.id}:{})});
  try{
    let result=null;
-   if(changing||voice){
+   if(changing||chosenVoice){
      result=await KunyuRehearsal.post('/api/avatar/activate',request);
-     if(result?.avatar_id!==target.id||(voice&&result?.voice!==voice.id))throw Error('未收到形象和音色的确认');
+     if(result?.avatar_id!==target.id||(chosenVoice&&result?.voice!==chosenVoice.id))throw Error('未收到形象和音色的确认');
      avatarEpoch++;activeAvatar={...target};
    }
    if(!KunyuRehearsal.status().writable||rehearsalSafe())throw Error('播控权或安全状态已变化，未切舞台');
    // 只换音色不动画面：不抢切台上屏，也不撤下正在播的 PPT/资料。
-   const voiceOnly=!!voice&&!changing;
+   const voiceOnly=!!chosenVoice&&!changing;
    if(!voiceOnly&&KunyuRehearsal.state?.program?.scene!=='avatar_live'){
      await KunyuRehearsal.command('preview_set',{scene:'avatar_live',data:{}});
      const taken=await KunyuRehearsal.command('take',{});
@@ -980,17 +981,19 @@ async function takeAvatarProfile(profile){
    }
    const bridge=result?.stage_reconnect;
    const applied=bridge?.delivered&&bridge.acked;
-   if(changing){
+   if(changing&&voice?.keepCurrent){
+     note(applied?'形象已应用，保留节目音色，等待舞台出画':'形象已应用，保留节目音色；舞台出画未确认',applied?'stage':'error');
+   }else if(changing){
      note(applied?'形象和音色已应用，等待舞台出画':'形象和音色已应用，舞台重连未确认',
        applied?'stage':'error');
-   }else if(voice&&!changing){
+   }else if(chosenVoice&&!changing){
      // 只换音色不换画面：舞台只重建媒体会话，旧的声音要等重连完成才换掉。
      note(!bridge?(result?.voice_changed?'音色已应用':'已应用所选音色')
        :applied?'音色已应用，舞台正在重建声音':'音色已保存，舞台重连未确认，画面稍后自动恢复',
        bridge&&!applied?'error':'stage');
    }else if(bridge){
      note(applied?'已应用，等待舞台出画':'舞台重连未确认',applied?'stage':'error');
-   }else note(voice?'已应用所选音色':'数字人节目已切换','stage');
+   }else note(chosenVoice?'已应用所选音色':'数字人节目已切换','stage');
  }catch(err){note('未确认上屏：'+err.message,'error')}
  finally{activatingAvatar=null;refreshAvatarSelection?.();paint();avatarTakeGate()}
 }
@@ -1017,15 +1020,15 @@ function mountHostVoice(panel,refreshApply){
  row.append(select,listen);group.append(head,row,hint);panel.append(group);
  function sync(){
    const option=select.selectedOptions[0],id=select.value;
-   sourceVoice=id?{id,label:option.textContent}:null;listen.disabled=!Object.hasOwn(voiceSamples,id||programmeDefault);
+   sourceVoice=id==='__keep_programme_voice__'?{id,keepCurrent:true,label:'保留当前节目音色'}:id?{id,label:option.textContent}:null;listen.disabled=!Object.hasOwn(voiceSamples,id||programmeDefault);
    hint.textContent=listen.disabled?'暂无本机样音':'仅本机试听';
    refreshApply();
  }
  function options(ids,names,def){
-   programmeDefault=def;const saved=sourceVoice?.id||'';select.replaceChildren(new Option('保留当前音色',''));
+   programmeDefault=def;const saved=sourceVoice?.id||'';select.replaceChildren(new Option('选择主持音色',''),new Option('保留当前节目音色','__keep_programme_voice__'));
    for(const id of ids)select.append(new Option(names[id]||voiceSamples[id]||id,id));
-   select.value=ids.includes(saved)?saved:'';
-   if(def&&ids.includes(def))select.options[0].textContent=(names[def]||def)+' · 节目默认';
+   select.value=(ids.includes(saved)||saved==='__keep_programme_voice__')?saved:'';
+   if(def&&ids.includes(def))select.options[0].textContent='选择主持音色（默认：'+(names[def]||def)+'）';
    sync()
  }
  options(Object.keys(voiceSamples),{},'');
