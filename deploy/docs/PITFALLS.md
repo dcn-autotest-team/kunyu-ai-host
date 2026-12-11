@@ -221,6 +221,14 @@
 
 ## 150 运行时细节（2026-12 汇总，原 `AGENTS.md` §3 全文）
 
+### 首页「和 AI 对话」的访问白名单（2026-12-11）
+
+- 现象：点首页「和 AI 对话」后提示「管理员尚未为这台设备开放语音对话」，没有弹出浏览器麦克风授权。
+- 根因：`server/home_voice_chat.py` 的 `trusted` 默认是空列表——无 `KUNYU_CONTROL_TOKEN` 时只按 TCP peer 的 CIDR 放行，且必须显式配置 `KUNYU_HOME_CHAT_TRUSTED_CIDRS`（值还必须是私有网段子集）。空配置 = 所有设备 403。
+- 修法：`.env` 加 `KUNYU_HOME_CHAT_TRUSTED_CIDRS=127.0.0.0/8,192.168.41.0/24` 后重启 8010。
+- 页面入口还受 `show_control` 门控：普通 `index.html`（无参数）默认隐藏入口，`?show_control=0` 或已接管舞台媒体（`granted`/`mediaAvailable()`）时显示。排查时先确认入口可见再点。
+- 验收：假麦克风（`--use-file-for-fake-audio-capture=<TTS 合成的提问 wav>`）实测全链路通：正在听 → 正在识别 → AI 正在想 → 鲲语正在回答（音频实际播放 1 次，页面无报错）。
+
 - **HTTPS 自签证书**：`/root/kunyu-app/certs/{cert,key}.pem`；浏览器采集（麦克风/系统音频）要求安全上下文，必须用 `https://` 或 localhost 隧道访问，`http://IP` 下 `navigator.mediaDevices` 不可用。
 - **浏览器收音**：150 没有声卡，页面用 `getDisplayMedia`（电脑声音，共享时必须勾选“分享系统音频”）或 `getUserMedia`（麦克风）采集，经 WebSocket `/api/host/audio` 推 16k PCM；刷新后需要重新共享。服务端 `soundcard` 不可用属正常。
 - **收音准确率/长稳（2026-12-05 实测）**：256s 合成 WAV 长稳无报错、无内存单调增长（app 406→683→674MB，ASR 400MB 平，卡 6 HBM 68% 不变，25fps）；Qwen3 可选后端 256s 同样 16 段/0 异常，CER 26.05%。干净真实会议片段直接 ASR CER：SenseVoice 平均 24.12%、Qwen3-8001 19.49%；经主持链路无插话约 32%（SenseVoice）/26%（Qwen3+重叠）。`MAX_SPEECH_FRAMES=180` 硬切已加 `HOST_ASR_SPLIT_OVERLAP_SEC=0.5` 尾部重叠+去重，20 组片段噪声/混响 CER 降 1.6–2.3 个点；`HOST_ASR_BACKEND=qwen3` 可选（无自动 fallback）。**18s 重叠修复已于 2026-12-05 00:58 重启 8010 部署，30s 生产烟测 CER 30.25%/backend=kuntai/出现“我们社区”；Qwen 仍未启用。** 改动目前只在 150 工作树，尚未回源 Windows/git，**下次 `sync-150.sh` 会覆盖**；真实 Windows 麦克风/系统音频/多人抢话/60min 未测。证据/复现见 `deploy/docs/ASR-ACCURACY-LONGRUN.md`。
