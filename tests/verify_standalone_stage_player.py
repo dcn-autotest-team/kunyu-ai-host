@@ -210,6 +210,42 @@ class StagePlayer(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await self.page.locator('#videoCaption').evaluate(
             "el => el.classList.contains('show')"))
 
+    async def test_primary_reminder_independent_of_avatar_owner_on_ppt(self):
+        await self.open(prefix='/kunyu')
+        slide = self.page.locator('#stageDeckPage')
+        before = await slide.screenshot()
+        await self.page.evaluate("applyViewerState({audio_owner:false})")
+        self.assertTrue(await self.page.locator('#audio').evaluate('a => a.muted && !a.srcObject'))
+        ack = await self.command()
+        self.assertEqual((ack['ok'], ack['result']), (True, {'started': True}), ack)
+        await self.push()  # Reapplying the same RTC mix must not cancel this WAV.
+        await self.page.wait_for_function(
+            'audioClips.length===1 && audioClips[0].playingSeen && !audioClips[0].paused && audioClips[0].currentTime>.1')
+        self.assertEqual(before, await slide.screenshot())
+        self.assertEqual(self.unexpected, [])
+        self.assertTrue(await self.page.locator('#audio').evaluate('a => a.muted'))
+        # Native mute while RTC is already muted: no #audio.muted edge to observe.
+        await self.page.evaluate("const v=document.querySelector('#video');v.muted=true;v.volume=.75;")
+        await self.assert_silent()
+        refused = await self.command()
+        self.assertFalse(refused['ok'])
+        self.assertIn('本页已静音', refused['error'])
+
+    async def test_reminder_preserves_local_zero_and_unknown_programme_state(self):
+        await self.open()
+        await self.page.evaluate("applyViewerState({audio_owner:false});document.querySelector('#audio').volume=0")
+        refused = await self.command()
+        self.assertFalse(refused['ok'])
+        self.assertIn('音量为零', refused['error'])
+        self.assertEqual(self.gets, [])
+        await self.page.evaluate("document.querySelector('#audio').volume=.5")
+        self.state['audio'] = {}
+        await self.push()
+        refused = await self.command()
+        self.assertFalse(refused['ok'])
+        self.assertIn('尚未同步', refused['error'])
+        self.assertEqual(self.gets, [])
+
     async def test_browser_policy_denial_is_not_an_ack_of_playback(self):
         await self.open(strict=True)
         ack = await self.command()

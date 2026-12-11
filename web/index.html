@@ -2029,7 +2029,11 @@ function applyViewerAudio(legacyMuted) {
     if (typeof legacyMuted === 'boolean') legacyProgramMuted = legacyMuted;
     const audio = document.getElementById('audio');
     if (!audio) return;
+    const previousLocalMute = window.__kunyuViewerAudio?.localMuted;
     window.__kunyuViewerAudio = {
+        // RTC ownership silences only the avatar stream on an operator page,
+        // not its separately authorized stage reminders. Never exempt display.
+        avatarOwnerMuted: !displayMode && !viewerAudioOwner && !viewerAudioOverride,
         owner: viewerAudioOwner,
         override: viewerAudioOverride,
         localMuted: pageAudioMuted,
@@ -2038,6 +2042,9 @@ function applyViewerAudio(legacyMuted) {
     // display 大屏只做画面订阅，永不制造第二路声音。
     const silent = displayMode || pageAudioMuted || serverMuted || (!viewerAudioOwner && !viewerAudioOverride);
     audio.muted = silent;
+    // RTC may already have muted the element: native volumechange would not
+    // fire when the operator explicitly mutes the whole page in that state.
+    if (previousLocalMute !== pageAudioMuted) window.dispatchEvent(new Event('kunyu-local-output-changed'));
     syncVideoMuteIndicator(silent);
     renderAudioPrompt(serverMuted);
 }
@@ -5523,7 +5530,7 @@ initCaptionUi();
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261211-caption';
+    var show = '/assets/js/show-agent.js?v=20261211-reminder-mix';
     if (forced === '0') return load(legacy);
     if (forced === '1') return load(show);
     // 自动探测：Show Control Plane 已部署就切 v1，否则保持 v0。

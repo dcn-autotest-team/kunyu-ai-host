@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "scope": "local-api-fixture",
+  "scenario": "api-fixture",
+  "baseline_source": "5f620a671fb25e6be973b4da90590db459b81bec",
+  "rounds": 3,
+  "samples": 30,
+  "warmups": 2,
+  "limits": {
+    "p50": {
+      "fraction": 0.5,
+      "floor": 0.75
+    },
+    "p95": {
+      "fraction": 0.5,
+      "floor": 1.5
+    },
+    "peak": {
+      "fraction": 0.15,
+      "floor": 4
+    }
+  },
+  "routes": [
+    [
+      "GET",
+      "/api/stage/covers",
+      "http_handler"
+    ],
+    [
+      "GET",
+      "/api/stage/covers/file/{name}",
+      "http_handler"
+    ],
+    [
+      "POST",
+      "/api/stage/covers",
+      "http_handler"
+    ],
+    [
+      "GET",
+      "/api/programme",
+      "http_handler"
+    ],
+    [
+      "POST",
+      "/api/programme",
+      "http_handler"
+    ],
+    [
+      "GET",
+      "/api/event/packs",
+      "http_handler"
+    ],
+    [
+      "GET",
+      "/api/event/pack",
+      "http_handler"
+    ],
+    [
+      "POST",
+      "/api/event/pack",
+      "http_handler"
+    ],
+    [
+      "GET",
+      "/api/meeting/list",
+      "http_handler"
+    ],
+    [
+      "GET",
+      "/api/history/meetings",
+      "http_handler"
+    ],
+    [
+      "GET",
+      "/api/history/meetings/{instance_id}",
+      "http_handler"
+    ],
+    [
+      "GET",
+      "/api/host/voiceprints",
+      "http_handler"
+    ],
+    [
+      "GET",
+      "/api/host/speaker-labels",
+      "http_handler"
+    ],
+    [
+      "GET",
+      "/api/show/decks",
+      "http_handler"
+    ],
+    [
+      "GET",
+      "/api/show/decks/{deck}/{page}.jpg",
+      "http_handler"
+    ],
+    [
+      "GET",
+      "/api/show/state",
+      "http_handler"
+    ],
+    [
+      "GET",
+      "/api/show/preflight",
+      "http_handler"
+    ],
+    [
+      "GET",
+      "/api/show/audit",
+      "http_handler"
+    ],
+    [
+      "GET",
+      "/api/show/frame",
+      "http_handler"
+    ],
+    [
+      "GET",
+      "/api/control/frame",
+      "http_handler"
+    ],
+    [
+      "GET",
+      "/api/show/monitor",
+      "ws_handshake_and_injected_first_pcm_message"
+    ],
+    [
+      "GET",
+      "/api/show/ws",
+      "ws_initial_message"
+    ]
+  ]
+}
