@@ -95,6 +95,13 @@ class CleanTtsTextTest(unittest.TestCase):
         self.assertIn("关键功能模块", out)
         self.assertIn("AI会议主持人架构", out)
 
+    def test_code_fence_with_brace_only_info_string_does_not_crash(self):
+        # info string 为 "{}" / "{ }" 时 strip("{}") 后为空，旧实现 split()[0] 会
+        # IndexError 打断整句播报。回归：不抛异常、退回通用“代码”摘要。
+        for info in ("{}", "{ }", " { } "):
+            text = "看这段：\n```%s\nx=1\n```\n完。" % info
+            self.assertIn("代码", clean_tts_text(text))
+
 
 if __name__ == "__main__":
     unittest.main()

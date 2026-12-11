@@ -474,7 +474,9 @@ async def get_avatar_stage(request):
         rel = _stage_rel_path(avatar_dir)
         if not rel:
             try:
-                make_stage(avatar_dir)
+                # make_stage 是 PIL 1080p crop+resize+JPEG 落盘的重 CPU/IO 阻塞调用，
+                # 不能直接在事件循环里跑，否则会卡住直播/会议的所有 API。
+                await asyncio.to_thread(make_stage, avatar_dir)
             except Exception as e:
                 logger.warning("stage generation failed for %s: %s", avatar_id, e)
             rel = _stage_rel_path(avatar_dir)

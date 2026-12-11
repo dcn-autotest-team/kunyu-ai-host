@@ -394,7 +394,10 @@ def _summarize_diagram(lines, mode: str) -> str:
 
 
 def _summarize_code(lang, content, mode: str) -> str:
-    lang = (lang or "").strip().strip("{}").lower().split()[0] if (lang or "").strip() else ""
+    # 注意：info string 可能是 "{}"/"{ }" 这类只含括号的串——strip("{}") 后为空，
+    # 直接 split()[0] 会 IndexError 打断整句播报。这里对空结果兜底为空串。
+    _lang_tokens = (lang or "").strip().strip("{}").lower().split()
+    lang = _lang_tokens[0] if _lang_tokens else ""
     if lang in ("mermaid", "dot", "graphviz", "plantuml"):
         labels = []
         for m in _NODE_LABEL.finditer(content):
