@@ -160,6 +160,7 @@
             gap: 12px; margin-bottom: 14px;
         }
         .kt-section-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+        .kt-section-title > div { min-width: 0; }
         .kt-icon-tile {
             width: 28px; height: 28px; border-radius: 8px; flex: 0 0 auto;
             background: var(--red-50); border: 1px solid var(--red-100); color: var(--red);
@@ -458,53 +459,120 @@
         .stage-caption.is-captions-off { display: none !important; }
 
         /* ── 议程 / 工具栏 ───────────────────────────────── */
-        .kt-agenda-meta { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; }
-        .kt-agenda-total { font-size: 11px; color: var(--zinc-500); white-space: nowrap; font-variant-numeric: tabular-nums; }
-
-        .kt-agenda { display: flex; flex-direction: column; gap: 6px; }
-        .kt-agenda-row {
-            display: flex; align-items: center; gap: 6px;
-            min-height: 42px; padding: 4px 6px;
-            border: 1px solid var(--line); border-radius: 8px; background: #FFFFFF;
-            transition: border-color .16s ease, background-color .16s ease, box-shadow .16s ease;
+        .kt-agenda-head-side {
+            display: inline-flex; align-items: center; align-self: center;
+            gap: 8px; flex: 0 0 auto; min-width: 0;
         }
-        .kt-agenda-row:hover { border-color: var(--zinc-300); }
+        .kt-agenda-meta {
+            display: inline-flex; align-items: center; flex: 0 0 auto;
+            padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px;
+            background: var(--bg); white-space: nowrap;
+        }
+        .kt-agenda-meta .kt-count {
+            min-width: 0; padding: 0; border: 0; background: transparent;
+            color: var(--ink); font-size: 11px; font-weight: 650; letter-spacing: .01em;
+        }
+        .kt-agenda-total { font-size: 11px; color: var(--zinc-500); white-space: nowrap; font-variant-numeric: tabular-nums; }
+        .kt-agenda-total::before {
+            content: ""; display: inline-block; width: 1px; height: 9px; margin: 0 8px;
+            background: var(--line); vertical-align: -1px;
+        }
+
+        /* 议程节奏条：每段宽度按分钟数分配，一眼看出各环节比重 */
+        .kt-agenda-plan { margin: -1px 0 12px; }
+        .kt-agenda-rhythm { display: flex; gap: 2px; height: 7px; }
+        .kt-agenda-rhythm-seg {
+            flex: 1 1 0; min-width: 5px; border-radius: 4px;
+            background: linear-gradient(180deg, #F0F0F3, #E6E6EA);
+            transition: flex-grow .28s ease, background-color .2s ease, opacity .2s ease,
+                        transform .18s cubic-bezier(.22, .61, .36, 1);
+        }
+        .kt-agenda-rhythm-seg.is-hover { transform: scaleY(1.6); }
+        .kt-agenda-rhythm-seg.is-clickable { cursor: pointer; }
+        .kt-agenda-rhythm-seg.is-done { background: rgba(215, 0, 27, .30); }
+        .kt-agenda-rhythm-seg.is-active {
+            background: var(--red);
+            background-image: linear-gradient(100deg, transparent 18%, rgba(255, 255, 255, .38) 50%, transparent 82%);
+            background-size: 220% 100%;
+            background-repeat: no-repeat;
+            animation: kt-agenda-sheen 2.6s linear infinite;
+        }
+        .kt-agenda-rhythm-seg.is-skipped { background: var(--line); opacity: .55; }
+        @keyframes kt-agenda-sheen {
+            from { background-position: 180% 0; }
+            to { background-position: -80% 0; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .kt-agenda-rhythm-seg.is-active { animation: none; }
+            .kt-agenda-rhythm-seg { transition: none; }
+        }
+
+        .kt-agenda {
+            display: flex; flex-direction: column;
+            border: 1px solid #E7E7EA; border-radius: 10px;
+            background: #F8F8FA; overflow: hidden;
+        }
+        .kt-agenda-row {
+            display: flex; align-items: center; gap: 8px;
+            min-height: 56px; padding: 7px 8px 7px 10px; background: transparent;
+            transition: background-color .16s ease, box-shadow .16s ease, opacity .16s ease;
+        }
+        .kt-agenda-row + .kt-agenda-row { box-shadow: inset 0 1px 0 rgba(24, 24, 27, .06); }
+        .kt-agenda-row:hover {
+            background: var(--card);
+            box-shadow: 0 1px 2px rgba(24, 24, 27, .05), inset 0 1px 0 rgba(24, 24, 27, .04);
+        }
         .kt-agenda-row.is-dragging { opacity: .45; }
-        .kt-agenda-row.is-over { border-color: var(--red); box-shadow: 0 0 0 3px rgba(215, 0, 27, .08); }
+        .kt-agenda-row.is-over { background: var(--card); box-shadow: inset 0 2px 0 var(--red); }
         body.kt-dragging { user-select: none; cursor: grabbing; }
 
         .kt-agenda-grip {
-            width: 18px; height: 30px; flex: 0 0 auto; padding: 0; border: 0; border-radius: 6px;
-            background: transparent; color: var(--zinc-300); cursor: grab;
+            width: 16px; height: 28px; flex: 0 0 auto; padding: 0; border: 0; border-radius: 6px;
+            background: transparent; color: var(--zinc-300); cursor: grab; opacity: .55;
             display: inline-flex; align-items: center; justify-content: center;
             touch-action: none;
-            transition: color .16s ease, background-color .16s ease;
+            transition: color .16s ease, opacity .16s ease;
         }
-        .kt-agenda-grip:hover { color: var(--zinc-500); background: var(--line-soft); }
+        .kt-agenda-row:hover .kt-agenda-grip,
+        .kt-agenda-row:focus-within .kt-agenda-grip { opacity: 1; }
+        .kt-agenda-grip:hover { color: var(--zinc-500); }
         .kt-agenda-grip:active { cursor: grabbing; }
-        .kt-agenda-grip .kt-icon { width: 14px; height: 14px; }
+        .kt-agenda-grip .kt-icon { width: 13px; height: 13px; }
 
         .kt-agenda-no {
-            width: 24px; height: 24px; flex: 0 0 auto; border-radius: 6px;
-            background: var(--line-soft); color: var(--zinc-500);
+            width: 22px; flex: 0 0 auto; padding: 0;
             display: inline-flex; align-items: center; justify-content: center;
-            font-size: 11px; font-weight: 650; font-variant-numeric: tabular-nums;
+            background: transparent; color: var(--zinc-500);
+            font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+            letter-spacing: .05em; font-variant-numeric: tabular-nums;
         }
-        .kt-agenda-no.is-active { background: var(--red-50); color: var(--red-dark); }
+        .kt-agenda-no.is-active { color: var(--red-dark); }
 
+        .kt-agenda-title-wrap { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+        .kt-agenda-window {
+            padding: 0 6px; font: 500 9.5px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+            letter-spacing: .02em; color: var(--zinc-400); font-variant-numeric: tabular-nums;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
         .kt-agenda-title {
-            flex: 1 1 auto; min-width: 0; height: 30px; padding: 0 8px;
+            flex: 0 0 auto; width: 100%; min-width: 0; height: 24px; padding: 0 6px;
             border: 1px solid transparent; border-radius: 6px; background: transparent;
-            color: var(--ink); font-size: 12.5px; font-weight: 500; outline: none;
+            color: var(--ink); font-size: 14px; font-weight: 600; letter-spacing: -.005em; outline: none;
             transition: border-color .16s ease, background-color .16s ease, box-shadow .16s ease;
         }
         .kt-agenda-title::placeholder { color: var(--zinc-400); font-weight: 400; }
-        .kt-agenda-title:hover { background: var(--bg); }
-        .kt-agenda-title:focus { background: #FFFFFF; border-color: #F3A9A9; box-shadow: 0 0 0 3px rgba(215, 0, 27, .10); }
+        .kt-agenda-title:focus { background: var(--card); border-color: #F3A9A9; box-shadow: 0 0 0 3px rgba(215, 0, 27, .10); }
 
         .kt-agenda-time {
             display: inline-flex; align-items: center; flex: 0 0 auto;
-            padding: 1px; border: 1px solid var(--line); border-radius: 999px; background: #FFFFFF;
+            padding: 1px; border: 1px solid transparent; border-radius: 999px;
+            background: rgba(24, 24, 27, .045);
+            transition: border-color .16s ease, background-color .16s ease;
+        }
+        .kt-agenda-row:hover .kt-agenda-time,
+        .kt-agenda-time:focus-within { background: var(--card); border-color: var(--line); }
+        @media (hover: none) {
+            .kt-agenda-time { background: var(--card); border-color: var(--line); }
         }
         .kt-agenda-step {
             width: 22px; height: 24px; flex: 0 0 auto; padding: 0; border: 0; border-radius: 999px;
@@ -517,17 +585,17 @@
         .kt-agenda-step .kt-icon { width: 13px; height: 13px; }
         .kt-agenda-min {
             display: inline-flex; align-items: center; gap: 2px; padding: 0 2px;
-            font-size: 11px; color: var(--zinc-500); white-space: nowrap;
+            font-size: 10px; color: var(--zinc-400); white-space: nowrap;
         }
         .kt-agenda-min input {
             width: 18px; padding: 0; border: 0; background: transparent; color: var(--ink);
-            font-size: 12px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums;
+            font-size: 12.5px; font-weight: 650; text-align: center; font-variant-numeric: tabular-nums;
             outline: none; border-radius: 4px;
         }
         .kt-agenda-min input:focus { box-shadow: 0 0 0 2px rgba(215, 0, 27, .14); }
 
         .kt-agenda-del {
-            width: 28px; height: 28px; flex: 0 0 auto; padding: 0; border: 0; border-radius: 6px;
+            width: 26px; height: 28px; flex: 0 0 auto; padding: 0; border: 0; border-radius: 6px;
             background: transparent; color: var(--zinc-400); cursor: pointer;
             display: inline-flex; align-items: center; justify-content: center;
             opacity: 0; transition: opacity .16s ease, color .16s ease, background-color .16s ease;
@@ -543,22 +611,32 @@
             display: flex; align-items: center; justify-content: space-between;
             gap: 10px; margin-top: 10px;
         }
-        .kt-agenda-foot .kt-hint { margin: 0; }
-        .kt-agenda-foot .kt-btn { height: 30px; }
+        .kt-agenda-add {
+            display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+            flex: 1 1 auto; height: 34px; padding: 0 12px;
+            border: 1px dashed var(--line); border-radius: 10px;
+            background: transparent; color: var(--zinc-500);
+            font-size: 12px; font-weight: 600; cursor: pointer;
+            transition: border-color .16s ease, color .16s ease, background-color .16s ease;
+        }
+        .kt-agenda-add .kt-icon { width: 14px; height: 14px; }
+        .kt-agenda-add:hover { border-color: var(--red-100); background: var(--red-50); color: var(--red-dark); }
+        .kt-agenda-foot .kt-btn { height: 30px; flex: 0 0 auto; }
 
         .kt-agenda-row.is-active {
-            border-color: var(--red-100); background: var(--red-50);
+            background: var(--red-50);
             box-shadow: inset 3px 0 0 var(--red);
         }
-        .kt-agenda-row.is-done, .kt-agenda-row.is-skipped {
-            border-color: var(--line-soft); background: var(--bg);
-        }
+        .kt-agenda-row.is-done, .kt-agenda-row.is-skipped { background: transparent; }
         .kt-agenda-name {
-            flex: 1 1 auto; min-width: 0; padding: 0 8px;
-            font-size: 12.5px; font-weight: 550; color: var(--ink);
+            flex: 1 1 auto; min-width: 0; padding: 0 6px;
+            font-size: 14px; font-weight: 600; letter-spacing: -.005em; color: var(--ink);
             white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
         }
         .kt-agenda-row.is-active .kt-agenda-name { font-weight: 650; }
+        .kt-agenda-row.is-active .kt-agenda-window { color: var(--red-dark); }
+        .kt-agenda-row.is-done .kt-agenda-window,
+        .kt-agenda-row.is-skipped .kt-agenda-window { color: var(--zinc-300); }
         .kt-agenda-row.is-done .kt-agenda-name,
         .kt-agenda-row.is-skipped .kt-agenda-name { color: var(--zinc-400); }
         .kt-agenda-plan {
@@ -574,16 +652,12 @@
         .kt-agenda-state.is-done { color: var(--zinc-500); }
         .kt-agenda-state .kt-icon { width: 13px; height: 13px; }
 
-        .kt-agenda-progress { display: none; margin-top: 12px; }
+        .kt-agenda-progress { display: none; margin-top: 10px; }
         .kt-agenda-progress.is-on { display: block; }
-        .kt-agenda-track { height: 3px; border-radius: 999px; background: var(--line-soft); overflow: hidden; }
-        .kt-agenda-fill {
-            width: 0; height: 100%; border-radius: 999px; background: var(--red);
-            transition: width .3s cubic-bezier(.22, .61, .36, 1);
-        }
         .kt-agenda-progress-label {
             display: flex; align-items: center; justify-content: space-between;
-            margin-top: 6px; font-size: 11px; color: var(--zinc-500); font-variant-numeric: tabular-nums;
+            padding-top: 9px; border-top: 1px solid var(--line-soft);
+            font-size: 11px; color: var(--zinc-500); font-variant-numeric: tabular-nums;
         }
 
         .kt-toolbar {
@@ -1085,26 +1159,47 @@
             html[data-theme="dark"] .kt-status-pill.is-on { background: var(--kt-red-soft); border-color: var(--kt-red-line); color: var(--kt-red-ink); }
 
             /* ── 议程 ── */
-            html[data-theme="dark"] .kt-agenda-row:not(.is-active):not(.is-done):not(.is-skipped):not(.is-over) {
-                background: var(--kt-surface-2); border-color: var(--kt-border);
-            }
-            html[data-theme="dark"] .kt-agenda-row:not(.is-active):not(.is-done):not(.is-skipped):not(.is-over):hover {
-                border-color: rgba(255, 255, 255, .22);
-            }
+            html[data-theme="dark"] .kt-agenda-meta { background: rgba(255, 255, 255, .04); border-color: var(--kt-border); }
+            html[data-theme="dark"] .kt-agenda-meta .kt-count { color: var(--kt-text-1); }
+            html[data-theme="dark"] .kt-agenda-rhythm-seg:not(.is-active) { background: linear-gradient(180deg, rgba(255, 255, 255, .14), rgba(255, 255, 255, .08)); }
+            html[data-theme="dark"] .kt-agenda-rhythm-seg.is-done { background: rgba(255, 107, 120, .55); }
+            html[data-theme="dark"] .kt-agenda-rhythm-seg.is-active { background-color: var(--kt-red-bright); }
+            
+            html[data-theme="dark"] .kt-agenda-window { color: var(--kt-text-4); }
+            html[data-theme="dark"] .kt-agenda-row.is-active .kt-agenda-window { color: var(--kt-red-ink); }
+            html[data-theme="dark"] .kt-agenda-row.is-done .kt-agenda-window,
+            html[data-theme="dark"] .kt-agenda-row.is-skipped .kt-agenda-window { color: var(--kt-text-4); }
+            html[data-theme="dark"] .kt-agenda { background: rgba(255, 255, 255, .025); border-color: var(--kt-border); }
+            html[data-theme="dark"] .kt-agenda-row + .kt-agenda-row { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07); }
+            html[data-theme="dark"] .kt-agenda-row:hover { background: rgba(255, 255, 255, .055); box-shadow: none; }
             html[data-theme="dark"] .kt-agenda-row.is-active {
-                background: var(--kt-red-soft); border-color: var(--kt-red-line);
-                box-shadow: inset 3px 0 0 var(--kt-red);
+                background: var(--kt-red-soft);
+                box-shadow: inset 3px 0 0 var(--kt-red-bright);
             }
             html[data-theme="dark"] .kt-agenda-row.is-done,
-            html[data-theme="dark"] .kt-agenda-row.is-skipped {
-                background: rgba(255, 255, 255, .015); border-color: var(--kt-border-2);
-            }
+            html[data-theme="dark"] .kt-agenda-row.is-skipped { background: transparent; }
             html[data-theme="dark"] .kt-agenda-row.is-over {
-                background: var(--kt-surface-2); border-color: var(--kt-red-bright);
-                box-shadow: 0 0 0 3px var(--kt-red-soft);
+                background: var(--kt-surface-2);
+                box-shadow: inset 0 2px 0 var(--kt-red-bright);
             }
-            html[data-theme="dark"] .kt-agenda-time { background: var(--kt-input-bg); border-color: var(--kt-border); }
-            html[data-theme="dark"] .kt-agenda-grip:hover { color: var(--kt-text-3); background: var(--kt-hover-bg); }
+            html[data-theme="dark"] .kt-agenda-time { background: rgba(255, 255, 255, .06); border-color: transparent; }
+            html[data-theme="dark"] .kt-agenda-row:hover .kt-agenda-time,
+            html[data-theme="dark"] .kt-agenda-time:focus-within {
+                background: var(--kt-input-bg); border-color: var(--kt-border);
+            }
+            html[data-theme="dark"] .kt-agenda-grip:hover { color: var(--kt-text-3); }
+            html[data-theme="dark"] .kt-agenda-name,
+            html[data-theme="dark"] .kt-agenda-no { color: var(--kt-text-1); }
+            html[data-theme="dark"] .kt-agenda-plan { color: var(--kt-text-3); }
+            html[data-theme="dark"] .kt-agenda-row.is-done .kt-agenda-name,
+            html[data-theme="dark"] .kt-agenda-row.is-skipped .kt-agenda-name,
+            html[data-theme="dark"] .kt-agenda-row.is-done .kt-agenda-no,
+            html[data-theme="dark"] .kt-agenda-row.is-skipped .kt-agenda-no { color: var(--kt-text-4); }
+            html[data-theme="dark"] .kt-agenda-no.is-active { color: var(--kt-red-ink); }
+            html[data-theme="dark"] .kt-agenda-add { border-color: var(--kt-border); color: var(--kt-text-3); }
+            html[data-theme="dark"] .kt-agenda-add:hover {
+                border-color: var(--kt-red-line); background: var(--kt-red-soft); color: var(--kt-red-ink);
+            }
             html[data-theme="dark"] .kt-segmented { background: var(--kt-surface-2); border-color: var(--kt-border); }
             html[data-theme="dark"] .kt-segmented button.is-active {
                 background: var(--kt-red-soft); color: var(--kt-red-ink);
@@ -1399,26 +1494,29 @@
                         <span class="kt-icon-tile"><svg class="kt-icon" aria-hidden="true"><use href="#i-list"/></svg></span>
                         <div>
                             <div class="kt-card-title">议程</div>
-                            <div class="kt-card-sub" id="agendaSub">编辑议程，主持人按顺序推进</div>
+                            <div class="kt-card-sub" id="agendaSub">编辑议程 · 拖动排序，主持人会逐项提醒</div>
                         </div>
                     </div>
-                    <div class="kt-agenda-meta">
-                        <span class="kt-count" id="agendaCount">5 项</span>
-                        <span class="kt-agenda-total" id="agendaTotal">共 17 分钟</span>
+                    <div class="kt-agenda-head-side">
+                        <span class="kt-agenda-meta">
+                            <span class="kt-count" id="agendaCount">5 项</span>
+                            <span class="kt-agenda-total" id="agendaTotal">共 17 分钟</span>
+                        </span>
                         <button type="button" class="kt-btn kt-btn-secondary" id="btnAgendaAdjust" onclick="startAgendaAdjust()" style="display:none">调整议程</button>
                     </div>
                 </div>
+                <div class="kt-agenda-plan">
+                    <div class="kt-agenda-rhythm" id="agendaRhythm" aria-hidden="true"></div>
+                </div>
                 <div class="kt-agenda" id="agendaList" role="list" aria-label="议程列表"></div>
                 <div class="kt-agenda-foot" id="agendaFoot">
-                    <button type="button" class="kt-btn kt-btn-secondary" onclick="addAgendaItem()">
+                    <button type="button" class="kt-agenda-add" onclick="addAgendaItem()">
                         <svg class="kt-icon" aria-hidden="true"><use href="#i-plus"/></svg>添加议程项
                     </button>
-                    <span class="kt-hint">可拖动排序，主持人会逐项提醒</span>
                     <button type="button" class="kt-btn kt-btn-primary" id="btnAgendaApply" onclick="applyAgendaAdjust()" style="display:none">应用调整</button>
                     <button type="button" class="kt-btn kt-btn-secondary" id="btnAgendaCancel" onclick="cancelAgendaAdjust()" style="display:none">取消</button>
                 </div>
                 <div class="kt-agenda-progress" id="agendaProgress">
-                    <div class="kt-agenda-track"><div class="kt-agenda-fill" id="agendaFill"></div></div>
                     <div class="kt-agenda-progress-label">
                         <span id="agendaProgressText"></span>
                         <span id="agendaProgressSide"></span>
@@ -2984,6 +3082,7 @@ const AGENDA_DEFAULTS = [
 let agendaItems = loadAgendaDraft();
 let agendaMode = '';          // '' | 'edit' | 'live'
 let agendaLiveFp = '';        // 实时视图指纹，状态变化才重绘
+let agendaLiveStatuses = [];  // 实时议程每项状态，供节奏条着色
 let dragAgendaIndex = null;
 
 function loadAgendaDraft() {
@@ -3024,6 +3123,64 @@ function updateAgendaMeta() {
     document.getElementById('agendaCount').textContent = agendaItems.length + ' 项';
     document.getElementById('agendaTotal').textContent = '共 ' + agendaTotal() + ' 分钟';
     saveAgendaDraft();
+    renderAgendaRhythm();
+}
+
+/* 节奏条 + 时间轴刻度：每段宽度按分钟数分配；实时模式下按状态着色 */
+/* 节奏条：每段宽度按分钟数分配；实时模式下按状态着色 */
+function renderAgendaRhythm() {
+    const host = document.getElementById('agendaRhythm');
+    if (!host) return;
+    host.innerHTML = '';
+    host.hidden = !agendaItems.length;
+    const editable = agendaMode === 'edit';
+    agendaItems.forEach((item, index) => {
+        const minutes = clampMinutes(item.minutes);
+        const seg = document.createElement('span');
+        seg.className = 'kt-agenda-rhythm-seg';
+        const status = agendaLiveStatuses[index];
+        if (status === 'done' || status === 'active' || status === 'skipped') seg.classList.add('is-' + status);
+        seg.style.flexGrow = String(minutes);
+        seg.title = `${pad2(index + 1)} ${String(item.title || '未命名').trim()} · ${minutes} 分钟`;
+        if (editable) {
+            seg.classList.add('is-clickable');
+            seg.addEventListener('click', () => focusAgendaRow(index));
+        }
+        host.appendChild(seg);
+    });
+    updateAgendaWindows();
+}
+
+/* 每一项的计划时段：从开场起算的起止分钟，两行式行内副标题 */
+function agendaWindowText(index) {
+    let start = 0;
+    for (let i = 0; i < index; i++) start += clampMinutes(agendaItems[i].minutes);
+    const end = start + clampMinutes(agendaItems[index].minutes);
+    return `计划 ${start}–${end} 分`;
+}
+
+function updateAgendaWindows() {
+    const list = document.getElementById('agendaList');
+    if (!list) return;
+    list.querySelectorAll('.kt-agenda-window').forEach((el, index) => {
+        if (index < agendaItems.length) el.textContent = agendaWindowText(index);
+    });
+}
+
+function focusAgendaRow(index) {
+    const list = document.getElementById('agendaList');
+    const row = list && list.children[index];
+    const input = row && row.querySelector('.kt-agenda-title');
+    if (!input) return;
+    input.focus();
+    if (input.select) input.select();
+}
+
+/* 悬停议程行时，对应节奏段轻微抬起，把“行”和“比重”连起来 */
+function highlightAgendaRhythm(index, on) {
+    const host = document.getElementById('agendaRhythm');
+    const seg = host && host.children[index];
+    if (seg) seg.classList.toggle('is-hover', on);
 }
 
 function collectAgenda() {
@@ -3050,10 +3207,11 @@ function collectAgenda() {
 function renderAgendaEditor() {
     agendaMode = 'edit';
     agendaLiveFp = '';
+    agendaLiveStatuses = [];
     const list = document.getElementById('agendaList');
     list.innerHTML = '';
     agendaItems.forEach((item, index) => list.appendChild(agendaEditRow(item, index)));
-    document.getElementById('agendaSub').textContent = '编辑议程，主持人按顺序推进';
+    document.getElementById('agendaSub').textContent = '编辑议程 · 拖动排序，主持人会逐项提醒';
     document.getElementById('agendaFoot').style.display = '';
     document.getElementById('agendaProgress').classList.remove('is-on');
     updateAgendaMeta();
@@ -3138,7 +3296,7 @@ function agendaEditRow(item, index) {
     title.value = item.title;
     title.placeholder = '议程标题';
     title.setAttribute('aria-label', `第 ${index + 1} 项议程标题`);
-    title.addEventListener('input', () => { agendaItems[index].title = title.value; saveAgendaDraft(); });
+    title.addEventListener('input', () => { agendaItems[index].title = title.value; saveAgendaDraft(); renderAgendaRhythm(); });
     title.addEventListener('keydown', e => {
         if (e.key === 'Enter') { e.preventDefault(); addAgendaItem(index); }
     });
@@ -3152,7 +3310,16 @@ function agendaEditRow(item, index) {
     del.disabled = agendaItems.length <= 1;
     del.addEventListener('click', () => removeAgendaItem(index));
 
-    row.append(grip, no, title, agendaTimeControl(item, index), del);
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'kt-agenda-title-wrap';
+    const windowEl = document.createElement('span');
+    windowEl.className = 'kt-agenda-window';
+    windowEl.textContent = agendaWindowText(index);
+    titleWrap.append(title, windowEl);
+
+    row.append(grip, no, titleWrap, agendaTimeControl(item, index), del);
+    row.addEventListener('mouseenter', () => highlightAgendaRhythm(index, true));
+    row.addEventListener('mouseleave', () => highlightAgendaRhythm(index, false));
     return row;
 }
 
@@ -3293,6 +3460,7 @@ function renderAgendaLive(brain) {
     const total = agenda.reduce((sum, x) => sum + clampMinutes(x.minutes), 0);
     document.getElementById('agendaCount').textContent = `已完成 ${done} / ${agenda.length}`;
     document.getElementById('agendaTotal').textContent = `共 ${total} 分钟`;
+    agendaLiveStatuses = agenda.map(x => x.status || 'pending');
 
     const fp = JSON.stringify(agenda) + '|' + brain.current + '|' + brain.state;
     if (agendaMode === 'live' && fp === agendaLiveFp) {
@@ -3349,15 +3517,24 @@ function agendaLiveRow(item, index) {
         state.textContent = '待进行';
     }
 
-    row.append(no, name, plan, state);
+    const nameWrap = document.createElement('div');
+    nameWrap.className = 'kt-agenda-title-wrap';
+    const windowEl = document.createElement('span');
+    windowEl.className = 'kt-agenda-window';
+    windowEl.textContent = agendaWindowText(index);
+    nameWrap.append(name, windowEl);
+
+    row.append(no, nameWrap, plan, state);
+    row.addEventListener('mouseenter', () => highlightAgendaRhythm(index, true));
+    row.addEventListener('mouseleave', () => highlightAgendaRhythm(index, false));
     return row;
 }
 
 function updateAgendaProgress(done, skipped, total) {
     const pct = total ? Math.round(done / total * 100) : 0;
-    document.getElementById('agendaFill').style.width = pct + '%';
     document.getElementById('agendaProgressText').textContent = `已完成 ${done} / ${total} 项`;
     document.getElementById('agendaProgressSide').textContent = skipped ? `已跳过 ${skipped} 项` : pct + '%';
+    renderAgendaRhythm();
 }
 
 function updateAgendaView(data) {

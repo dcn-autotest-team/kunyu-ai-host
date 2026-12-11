@@ -10,6 +10,8 @@ updated_at, updated_by}``；``meeting_key`` 为空表示纯彩排，客户端给
 版本号由客户端乐观并发控制：PUT 带「它已知的版本」（首次 0），服务端当前为 N 时
 ``version == N`` 才写入 N+1。**不保留任何版本历史**：每个 rundown_id 只有当前一份 JSON，
 PUT 覆盖同一个文件（无历史附件、无审计库）；version 只是防止两个标签页互相覆盖的计数。
+同一会议、同一份内容的重发（双窗口 ``pagehide`` 兜底、重复点击）不算冲突：按幂等接受，
+返回当前版本且不写盘（``idempotent: true``），避免把「两边打出同样的改动」误报成冲突。
 
 与 minutes 库完全无关：本模块不 import host/minutes，也不写会议纪要。
 日志只打 rundown_id/version/actor 长度/字节数，绝不打印 plan 内容（可能含会议机密）。
@@ -85,6 +87,18 @@ def valid_actor(value: Any) -> bool:
 
 def _iso(clock) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(clock()))
+
+
+def _same_plan(left: Any, right: Any) -> bool:
+    """Canonical JSON equality: key order and formatting never count as a change."""
+    def canon(value: Any) -> Optional[str]:
+        try:
+            return json.dumps(value, sort_keys=True, ensure_ascii=False,
+                              separators=(",", ":"))
+        except (TypeError, ValueError):
+            return None
+    a, b = canon(left), canon(right)
+    return a is not None and a == b
 
 
 class RehearsalPlanStore:
@@ -163,6 +177,12 @@ class RehearsalPlanStore:
             current = await asyncio.to_thread(self._load_sync, rundown_id)
             next_version = (int(current.get("version") or 0) + 1) if current else 1
             if version != (current.get("version") if current else 0):
+                # 同一会议、同一份内容的重发（双窗口 pagehide 兜底、重复点击）不是冲突：
+                # 没有任何信息会丢，按幂等接受，返回服务端当前版本且不写盘。
+                if (current
+                        and str(current.get("meeting_key") or "") == str(meeting_key or "")
+                        and _same_plan(current.get("plan"), plan)):
+                    return {**current, "idempotent": True}
                 raise PlanConflict(current)
             record = {
                 "rundown_id": rundown_id,
@@ -294,6 +314,7 @@ def setup_rehearsal_plan_routes(app: web.Application, authorized, *,
                               "code": "rehearsal_plan_conflict",
                               "current_version": conflict.current_version,
                               "updated_at": current.get("updated_at"),
+                              "updated_by": current.get("updated_by") or current.get("actor") or "",
                               "meeting_key": current.get("meeting_key") or ""}, 409)
         except PlanCorrupt:
             logger.warning("[REHEARSAL] plan corrupt rundown=%s", rundown_id)
@@ -301,6 +322,14 @@ def setup_rehearsal_plan_routes(app: web.Application, authorized, *,
         except OSError:
             logger.warning("[REHEARSAL] plan write failed rundown=%s", rundown_id, exc_info=True)
             return _unavailable()
+
+        if record.get("idempotent"):
+            # 同内容重发：没有写盘，版本不变。页面按 200 处理，不弹冲突横幅。
+            logger.info("[REHEARSAL] plan unchanged rundown=%s client=%s current=%s",
+                        rundown_id, version, record["version"])
+            return _no_store({"version": record["version"],
+                              "updated_at": record["updated_at"],
+                              "idempotent": True})
 
         logger.info("[REHEARSAL] plan saved rundown=%s version=%s actor_len=%s bytes=%s",
                     rundown_id, record["version"], len(actor), size)

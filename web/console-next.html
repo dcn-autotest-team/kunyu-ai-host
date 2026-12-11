@@ -418,7 +418,7 @@ a:hover { color: var(--kt-red-ink); }
 </dialog>
 <div id="message" role="status" aria-atomic="true"></div></main>
 <dialog id="planDesk" aria-label="编辑与彩排"><div class="line"><strong>编辑与彩排</strong><button id="leaveDesk">取消返回</button></div><iframe title="彩排节目单编辑器" id="deskFrame"></iframe></dialog>
-<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261210d"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261211-persist"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock"></script><script src="/assets/js/director-agenda-board.js?v=20261211-inline"></script><script src="assets/js/director-inline-ai.js?v=1"></script><script>
+<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261210d"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261211-live-sync"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock"></script><script src="/assets/js/director-agenda-board.js?v=20261211-inline"></script><script src="assets/js/director-inline-ai.js?v=1"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程'};
 const sourceDefs=[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']];
 const extracts={'年度工作摘要':'本次会议将回顾年度重点项目，并公布下一阶段的安排。','嘉宾介绍':'欢迎本场分享嘉宾，就项目实践与现场观众交流。'};
@@ -1880,6 +1880,20 @@ window.addEventListener('kunyu:rehearsal-plan-conflict',event=>{
    },
  });
 });
+/* 另一窗口保存成功的广播（2026-12-11）：本页空闲就静默换成新版节目单，不碰播出。
+   弹窗打开（编排弹窗/语音提醒）时返回 false，客户端只提示、不动版本镜像。 */
+try{
+  window.KunyuRehearsalPlan?.onRemote?.(detail=>{
+    if(!detail||!detail.plan||!validRundownId(detail.rundownId)||!rundownId||detail.rundownId!==rundownId)return false;
+    if(document.querySelector('dialog[open]'))return false;
+    try{
+      receivePlan(JSON.stringify(detail.plan),{identity:detail.rundownId,serverRestore:true});
+      paintRundown();
+      note('已同步其他窗口的节目单（v'+(detail.version||'?')+'），播出未变','stage');
+      return true;
+    }catch(_){return false;}
+  });
+}catch(_){}
 const panelParam=new URLSearchParams(location.search).get('panel');
 if(panelParam==='diag')openOps('check');
 else if(['host','avatar','guest','standby'].includes(panelParam))selectSource(panelParam==='host'?'avatar':panelParam)
