@@ -53,8 +53,27 @@
     log.scrollTop = log.scrollHeight;
   }
   function listen(s) {
-    s.pre = []; s.frames = 0; s.quiet = 0; s.talking = false;
+    s.pre = []; s.frames = 0; s.quiet = 0; s.talking = false; s.pcm = null; s.pcmFill = 0;
     phase(s, 'listen', '正在听，请说话…');
+  }
+  // 公网入口要过 Apache/haproxy 的 WS 隧道：每 20ms 一个 128 采样的 256B 小帧会被拖成
+  // “一直听着但没有任何转写”。这里攒够 800 采样（1600B / 50ms）再发，局域网与公网都不受影响。
+  const PCM_FRAME = 800;
+  function sendPcm(s, pcm, force) {
+    if (!s.pcm) { s.pcm = new Int16Array(PCM_FRAME); s.pcmFill = 0; }
+    let off = 0;
+    while (off < pcm.length) {
+      const take = Math.min(pcm.length - off, PCM_FRAME - s.pcmFill);
+      s.pcm.set(pcm.subarray(off, off + take), s.pcmFill);
+      s.pcmFill += take; off += take;
+      if (s.pcmFill < PCM_FRAME) continue;
+      if (s.ws.bufferedAmount > 256 * 1024) return false;
+      s.ws.send(s.pcm); s.pcm = new Int16Array(PCM_FRAME); s.pcmFill = 0;
+    }
+    if (force && s.pcmFill) {
+      s.ws.send(s.pcm.slice(0, s.pcmFill)); s.pcm = new Int16Array(PCM_FRAME); s.pcmFill = 0;
+    }
+    return true;
   }
   function frame(s, data) {
     if (s !== session || s.phase !== 'listen' || performance.now() < s.ignoreUntil) return;
@@ -69,14 +88,14 @@
       if (!voiced) return;
       s.talking = true;
       s.ws.send(JSON.stringify({is_speaking:true, wav_name:'home-chat', mode:'2pass', itn:true}));
-      s.pre.forEach(part => s.ws.send(part)); s.pre.length = 0;
+      s.pre.forEach(part => sendPcm(s, part)); s.pre.length = 0;
     } else {
-      if (s.ws.bufferedAmount > 256 * 1024) return fail(s, '语音连接过慢，麦克风已关闭。');
-      s.ws.send(pcm);
+      if (!sendPcm(s, pcm)) return fail(s, '语音连接过慢，麦克风已关闭。');
     }
     s.frames += data.length; s.quiet = voiced ? 0 : s.quiet + data.length;
     if (s.quiet >= 11200 || s.frames >= 16 * 16000) {
       phase(s, 'recognize', '正在识别…', 30000, '语音识别超时，麦克风已关闭。');
+      sendPcm(s, new Int16Array(0), true);
       s.ws.send(JSON.stringify({is_speaking:false}));
     }
   }
