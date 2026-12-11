@@ -1,9 +1,12 @@
 """Stateless, operator-initiated voice conversation. Never dispatch to meeting outputs."""
 import asyncio
 from collections import deque
+import hashlib
+import hmac
 import ipaddress
 import json
 import os
+import re
 import time
 from urllib.parse import urlsplit
 
@@ -37,13 +40,60 @@ def setup_home_voice_chat(app, authorized, configured_token):
     def result(status, **data):
         return web.json_response(data, status=status, headers={"Cache-Control": "no-store"})
 
-    def access_error(request):
+    relay_key = os.environ.get("KUNYU_HOME_CHAT_RELAY_KEY", "")
+    relay_key = bytes.fromhex(relay_key) if re.fullmatch(r"[a-f0-9]{64}", relay_key) else None
+    relay_started = time.time_ns()
+    seen = {}  # loopback private grants only; no keys or content retained
+    proof_window = 15_000_000_000
+
+    async def relay_authorized(request):
+        if not relay_key or peer(request) not in (ipaddress.ip_address("127.0.0.1"), ipaddress.ip_address("::1")):
+            return False
+        proofs = request.headers.getall("X-Kunyu-Voice-Proof", [])
+        if len(proofs) != 1 or len(proofs[0]) != 117:
+            return False
+        match = re.fullmatch(r"([0-9]{19})\.([a-f0-9]{32})\.([a-f0-9]{64})", proofs[0])
+        if not match:
+            return False
+        stamp, nonce, mac = match.groups()
+        now = time.time_ns()
+        if not max(relay_started, now - proof_window) <= int(stamp) <= now:
+            return False
+        if (request.method, request.raw_path) == ("GET", "/api/home-chat/access"):
+            if request.can_read_body:
+                return False
+            body = b""
+        elif (request.method, request.raw_path) == ("POST", "/api/home-chat/turn"):
+            if (request.content_length is None or not 0 <= request.content_length <= 24000
+                    or request.headers.get("Content-Encoding", "identity").lower() != "identity"):
+                return False
+            body = await request.read()
+        else:
+            return False
+        payload = "\n".join(("kunyu-home-voice-v1", request.method, request.raw_path, stamp, nonce,
+                              hashlib.sha256(body).hexdigest())).encode("ascii")
+        if not hmac.compare_digest(hmac.digest(relay_key, payload, "sha256").hex(), mac):
+            return False
+        now = time.time_ns()
+        if not max(relay_started, now - proof_window) <= int(stamp) <= now:
+            return False
+        # No await between check & consume. Drop expired entries, never evict unexpired grants.
+        for old in [k for k, issued in seen.items() if issued < now - proof_window]:
+            del seen[old]
+        if nonce in seen or len(seen) >= 256:
+            return False
+        seen[nonce] = int(stamp)
+        return True
+
+    async def access_error(request):
         # The /kunyu relay changes Host, but never fabricates browser fetch metadata.
         site = request.headers.get("Sec-Fetch-Site")
         origin = request.headers.get("Origin")
         if (request.headers.get("X-Kunyu-Voice-Chat") != "1" or origin == "null"
                 or (site != "same-origin" if site else origin != f"{request.scheme}://{request.host}")):
             return result(403, message="请从本站首页开始对话。")
+        if await relay_authorized(request):
+            return None
         if configured_token():
             if not authorized(request):
                 return result(401, message="请先配置本机的控制令牌。")
@@ -54,11 +104,11 @@ def setup_home_voice_chat(app, authorized, configured_token):
         return None
 
     async def access(request):
-        denied = access_error(request)
+        denied = await access_error(request)
         return denied if denied is not None else result(200, available=True)
 
     async def turn(request):
-        denied = access_error(request)
+        denied = await access_error(request)
         if denied is not None:
             return denied
         if (request.content_type != "application/json" or request.content_length is None

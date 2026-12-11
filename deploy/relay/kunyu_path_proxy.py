@@ -280,6 +280,18 @@ class ProxyConfig:
                     parsed.path or parsed.query or parsed.fragment or
                     self.deck_public_origin != f"{parsed.scheme}://{parsed.netloc}"):
                 raise ValueError("KUNYU_DECK_PUBLIC_ORIGIN must be one http(s) origin")
+        # Optional, independent grant for this relay's ONE dedicated operator.
+        # Never assign it to a shared viewer login. The signing key stays on the host.
+        relay_key = os.environ.get("KUNYU_HOME_CHAT_RELAY_KEY", "")
+        operator = os.environ.get("KUNYU_HOME_CHAT_RELAY_OPERATOR", "")
+        self.voice_key = None
+        if operator:
+            if (not re.fullmatch(r"[a-f0-9]{64}", relay_key) or not password or
+                    operator != user or app[0] not in ("127.0.0.1", "::1") or
+                    not self.deck_public_origin.startswith("https://")):
+                raise ValueError("voice relay requires a dedicated authenticated operator, "
+                                 "HTTPS public origin, loopback upstream and 32-byte hex key")
+            self.voice_key = bytes.fromhex(relay_key)
         # Do not use /tts: the app itself has legacy /tts/index.html pages.
         self.tts_prefix = self.prefix + "/_tts"
 
@@ -332,6 +344,25 @@ class Handler(BaseHTTPRequestHandler):
                              % (time.strftime("%H:%M:%S"), user, len(password)))
         return ok
 
+    def _voice_proof(self, upstream_path, body):
+        cfg = self.config
+        # _proxy already authenticated this request. Fail closed on ambiguous
+        # origins/headers, and never mint proofs for any other app/TTS route.
+        if (not cfg.voice_key or (self.command, upstream_path) not in (
+                ("GET", "/api/home-chat/access"), ("POST", "/api/home-chat/turn")) or
+                self.headers.get_all("X-Kunyu-Voice-Chat", []) != ["1"] or
+                self.headers.get_all("Sec-Fetch-Site", []) != ["same-origin"]):
+            return None
+        origins = self.headers.get_all("Origin", [])
+        if origins != [cfg.deck_public_origin] and not (not origins and self.command == "GET"):
+            return None
+        stamp = str(time.time_ns())
+        nonce = os.urandom(16).hex()
+        payload = "\n".join(("kunyu-home-voice-v1", self.command, upstream_path, stamp, nonce,
+                              hashlib.sha256(body).hexdigest())).encode("ascii")
+        mac = hmac.digest(cfg.voice_key, payload, "sha256").hex()
+        return ".".join((stamp, nonce, mac))
+
     def _unauthorized(self):
         body = b"Kunyu: authentication required\n"
         self.send_response(401)
@@ -370,7 +401,7 @@ class Handler(BaseHTTPRequestHandler):
         lines = ["GET %s HTTP/1.1" % upstream_path, "Host: %s" % host_header]
         for key, value in self.headers.items():
             lower = key.lower()
-            if lower in ("host", "authorization", "connection", "upgrade", "content-length"):
+            if lower in ("host", "authorization", "connection", "upgrade", "content-length", "x-kunyu-voice-proof"):
                 continue
             lines.append("%s: %s" % (key, value))
         lines.extend(["Upgrade: websocket", "Connection: Upgrade", "", ""])
@@ -579,12 +610,20 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_error(403, "Deck upload origin is not allowed")
                     return
                 deck_origin = f"{cfg.app_scheme}://{host}:{port}"
+        if (cfg.voice_key and not is_tts and self.command == "POST"
+                and upstream_path == "/api/home-chat/turn"):
+            lengths = self.headers.get_all("Content-Length", [])
+            if (len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,5}", lengths[0]) or
+                    int(lengths[0]) > 24000 or self.headers.get_all("Transfer-Encoding")):
+                self.close_connection = True
+                self.send_error(400, "Invalid voice turn length")
+                return
         body = self._read_body()
 
         headers = {}
         for key, value in self.headers.items():
             lower = key.lower()
-            if lower in ("host", "authorization", "content-length", "connection", "accept-encoding"):
+            if lower in ("host", "authorization", "content-length", "connection", "accept-encoding", "x-kunyu-voice-proof"):
                 continue
             if deck_origin is not None and lower == "origin":
                 value = deck_origin
@@ -599,6 +638,11 @@ class Handler(BaseHTTPRequestHandler):
         retryable = self.command in ("GET", "HEAD")
         for attempt in (0, 1):
             try:
+                # GET may be retried after a consumed response is lost. Each
+                # actual upstream attempt must use a fresh one-time proof.
+                proof = self._voice_proof(upstream_path, body) if not is_tts else None
+                if proof:
+                    headers["X-Kunyu-Voice-Proof"] = proof
                 conn = _upstream_connection(scheme, host, port)
                 conn.request(self.command, upstream_path, body=body or None, headers=headers)
                 # A presentation may use up to 70+10+70 seconds across the
