@@ -278,6 +278,12 @@
                 lastError = '';
                 const next = await returningState(payload.data, expected);
                 if (expected !== controlVersion) return state;
+                // A delayed GET must not replace a newer manual action for the
+                // same authority, especially an emergency blackout/mute.
+                if (state?.lease?.id && next?.lease?.id === state.lease.id &&
+                    next.lease.control_run === state.lease.control_run &&
+                    Number.isSafeInteger(next.revision) && Number.isSafeInteger(state.revision) &&
+                    next.revision < state.revision) return state;
                 setState(next);
                 publish();
                 return state;

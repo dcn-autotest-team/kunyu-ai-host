@@ -51,7 +51,7 @@
     function intent() {
       const ctx = opts.runContext?.();
       if (pendingFollow || !ctx?.meeting_key || ctx.meeting_key !== snap.key || !ctx.rundown_id || !ctx.lease_id ||
-          !Number.isSafeInteger(ctx.plan_version) || ctx.plan_version < 0 ||
+          !Number.isSafeInteger(ctx.plan_version) || ctx.plan_version < 1 ||
           !Number.isSafeInteger(ctx.expected_revision) || ctx.expected_revision < 0 ||
           !snap.ok || !snap.live || snap.state!=='discussing' || snap.standby || !snap.from || !snap.to ||
           snap.from===snap.to || selectedId()!==snap.from ||
@@ -233,13 +233,14 @@
       if (!request || !canWrite() || !opts.advance) return;
       advancing = true; problem = ''; pendingFollow=null;
       render();
-      Promise.resolve().then(()=>opts.advance(request)).then(receipt=>{
-        if(destroyed)return;
+      Promise.resolve().then(()=>opts.advance(request)).then(async receipt=>{
         if(receipt?.advanced!==true || receipt.stage_confirmed!==true ||
            !Number.isSafeInteger(receipt.revision) || receipt.revision<=request.expected_revision ||
            ['meeting_key','rundown_id','from_cue_id','to_cue_id'].some(k=>receipt[k]!==request[k]))
           throw Error('未收到本环节的大屏确认');
-        pendingFollow=request;
+        if(!destroyed)pendingFollow=request;
+        try{await opts.syncConfirmed?.(request,receipt.revision);}
+        catch(_){if(!destroyed)problem='大屏已确认，正在同步播控状态。';}
       }).catch(err=>{
         if(!destroyed)problem='串场未确认：'+(err?.message || '请核对大屏与当前环节');
       }).finally(async()=>{

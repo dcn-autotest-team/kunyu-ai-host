@@ -46,6 +46,7 @@ class InlineAgenda(unittest.TestCase):
         self.session = None
         self.standby = False
         self.confirm = True
+        self.stale_show_reads = []
         self.writes = []
         self.errors = []
         self.state = {"revision":1, "lease":None, "program":{"scene":"lower_third","data":{"name":"播出未变"}},
@@ -78,7 +79,7 @@ class InlineAgenda(unittest.TestCase):
         elif p=="/api/show/rehearsal-plan":
             return route.fulfill(json={"plan":None,"version":int((body or {}).get("version",0))+int(m=="PUT")})
         elif p=="/api/show/state":
-            data=self.state
+            data={**self.state,**self.stale_show_reads.pop(0)} if self.stale_show_reads else self.state
         elif p=="/api/show/command" and body.get("action")=="lease_acquire":
             self.state["lease"]={"id":"demo-lease","actor":body["actor"],"control_run":"test-only",
                                  "expires_at":int(time.time()*1000)+300000}
@@ -233,6 +234,29 @@ class InlineAgenda(unittest.TestCase):
           "from_cue_id":"cue-1","to_cue_id":"cue-2","expected_revision":1,"lease_id":"demo-lease"}])
         self.assertFalse(any(p=="/api/host/speak" for p,_ in self.writes))
         self.assertEqual(self.errors,[])
+
+    def test_consecutive_next_waits_for_complete_snapshot(self):
+        button=self.prepare_saved_show()
+        # GET already in flight from before the take; a receipt is not a show snapshot.
+        self.stale_show_reads=[{"revision":1}]
+        button.click()
+        self.page.wait_for_function("() => document.querySelector('#agendaCueTitle').textContent.includes('年度战略发布')")
+        button.click()
+        self.page.wait_for_function("() => document.querySelector('#agendaCueTitle').textContent.includes('业务重点分享')")
+        advances=[b for p,b in self.writes if p.endswith('/advance')]
+        self.assertEqual([b['expected_revision'] for b in advances],[1,2])
+        self.assertEqual([b['to_cue_id'] for b in advances],["cue-2","cue-3"])
+        self.assertEqual(self.errors,[])
+
+    def test_slow_read_cannot_undo_manual_emergency_snapshot(self):
+        self.prepare_saved_show()
+        self.state["revision"]=9
+        self.state["audio"]={"muted":True}
+        self.page.evaluate("() => KunyuRehearsal.refresh()")
+        self.stale_show_reads=[{"revision":2,"audio":{"muted":False}}]
+        snapshot=self.page.evaluate("() => KunyuRehearsal.refresh()")
+        self.assertEqual((snapshot["revision"],snapshot["audio"]["muted"]),(9,True))
+        self.assertFalse(any(p.endswith("/advance") for p,_ in self.writes))
 
     def test_bound_host_link_tracks_program_identity_without_start(self):
         self.prepare_saved_show()
