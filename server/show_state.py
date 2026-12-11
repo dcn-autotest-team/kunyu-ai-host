@@ -337,6 +337,7 @@ class ShowState:
         self._stage_connected = False
         self._stage_last_seen_ms: Optional[int] = None
         self._stage_page: Optional[str] = None
+        self._stage_output_local_muted: Optional[bool] = None
         self._stage_viewport: Optional[Dict[str, Any]] = None
         self._stage_applied_revision: Optional[int] = None
 
@@ -779,6 +780,7 @@ class ShowState:
                     "monitor_seq": self._monitor_seq,
                     "applied_revision": self._stage_applied_revision,
                     "viewport": copy.deepcopy(self._stage_viewport),
+                    "output_local_muted": self._stage_output_local_muted if online and not stale else None,
                 },
                 "lease": lease_view,
                 "preflight": self._preflight_data(now),
@@ -789,6 +791,7 @@ class ShowState:
                          now_ms: Optional[int] = None) -> None:
         now = int(now_ms if now_ms is not None else self._clock())
         self._stage_connected = bool(online)
+        self._stage_output_local_muted = None
         # 控制面在线/离线都不再相信上一段呈现证据：hold 必须由当前这次
         # 舞台上报重新证明（hold marker 本身也要求 bridge online）。
         self._stage_presented_intent = None
@@ -819,6 +822,7 @@ class ShowState:
             self._avatar["conn"] = conn
         # hello 是“我是哪个舞台会话”的完整声明：不带 viewport 就按未知处理，
         # 不能沿用上一个页面的视口（否则新页面会被误判成无头/后台页）。
+        self._stage_output_local_muted = None
         self._stage_viewport = None
         viewport = data.get("viewport")
         if isinstance(viewport, dict):
@@ -843,6 +847,8 @@ class ShowState:
         viewport = data.get("viewport")
         if isinstance(viewport, dict):
             self._stage_viewport = _clean(viewport)
+        local_muted = data.get("output_local_muted")
+        self._stage_output_local_muted = local_muted if isinstance(local_muted, bool) else None
         for key in ("speaking", "recording"):
             val = _as_bool(data.get(key))
             if val is not None:
@@ -1489,6 +1495,10 @@ class ShowState:
             muted = _as_bool(args.get("muted"))
             if muted is None:
                 raise ShowCommandError("muted 必须是布尔值", 400, "invalid")
+            if (args.get("restore_stage_output") is True and not muted and self._audio["muted"]
+                    and self._program["scene"] == "holding" and not self._program.get("data", {}).get("cover_id")
+                    and not self._captions["visible"]):
+                raise ShowCommandError("安全静音中，请先退出安全画面", 409, "safety_hold")
             self._audio["muted"] = muted
             self._bump(now)
             mutated = True
@@ -1673,8 +1683,12 @@ class ShowState:
                         ack = {"stage_online": True, "delivered": False, "acked": False,
                                "effect_ms": None, "error": "数字人连接指令已被更新的状态取代"}
                     else:
+                        stage_args = _clean(args) or {}
+                        if action == "audio_set" and args.get("restore_stage_output") is True:
+                            # Bind this explicit restore to the lease the backend actually verified.
+                            stage_args["lease_id"] = lease_id
                         ack = await self._deliver_command(deliver, action,
-                                                          _clean(args) or {},
+                                                          stage_args,
                                                           snapshot["revision"])
                     ack_meta = {
                         "stage_online": bool(ack.get("stage_online", online)),
@@ -1688,6 +1702,10 @@ class ShowState:
                     stage_result = ack.get("result")
                     if isinstance(stage_result, dict) and stage_result:
                         extra["stage_result"] = stage_result
+                        if (action == "audio_set" and not degraded and snapshot["revision"] == self._revision
+                                and isinstance(stage_result.get("local_muted"), bool)):
+                            self._stage_output_local_muted = stage_result["local_muted"]
+                            snapshot = self.snapshot(now)
                         if (action in ("record_start", "record_stop") and not degraded
                                 and snapshot["revision"] == self._revision
                                 and stage_result.get("recording") is (action == "record_start")):

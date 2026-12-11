@@ -624,6 +624,46 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(after["revision"], before["revision"])
         self.assertEqual(after["program"], before["program"])
 
+    async def test_director_button_controls_real_separate_stage_without_stage_click(self):
+        from aiohttp import ClientSession
+        self.http = ClientSession()
+        self.addAsyncCleanup(self.http.close)
+        # Dedicated presentation browser with autoplay already permitted. An
+        # untouched stage with restrictive policy is covered in the player suite.
+        async with async_playwright() as pw:
+            options = {'args': ['--autoplay-policy=no-user-gesture-required']}
+            if os.getenv('KUNYU_TEST_CHROMIUM'): options['executable_path']=os.environ['KUNYU_TEST_CHROMIUM']
+            browser = await pw.chromium.launch(**options)
+            try:
+                stage = await browser.new_page()
+                await stage.add_init_script("""document.addEventListener('DOMContentLoaded',()=>{
+                    const c=window.toneContext=new AudioContext(), d=c.createMediaStreamDestination();
+                    const o=c.createOscillator();o.connect(d);o.start();
+                    document.querySelector('#audio').srcObject=d.stream;
+                    const v=document.querySelector('#video');v.volume=.38;
+                    setTimeout(()=>{v.volume=0;v.muted=true},20);
+                })""")
+                await stage.goto(self.base+'/index.html?show_control=1')
+                await self.wait_state(lambda s:s['stage'].get('output_local_muted') is True,'primary native zero')
+                await self.open_console()
+                await self.take_lease()
+                button=self.page.locator('[data-output="舞台声音"]')
+                await expect(button).to_have_attribute('aria-pressed','false')
+                def audio_response(resp):
+                    return resp.url.endswith('/api/show/command') and resp.request.post_data_json.get('action')=='audio_set'
+                async with self.page.expect_response(audio_response) as pending: await button.click()
+                restored=(await (await pending.value).json())['data']
+                self.assertTrue(restored['ack']['acked'],restored)
+                self.assertEqual(restored['stage_result']['output_reason'],'playing',restored)
+                self.assertEqual(await stage.locator('#audio').evaluate('a=>[a.volume,a.muted,a.paused]'),[.38,False,False])
+                await expect(button).to_have_attribute('aria-pressed','true')
+                async with self.page.expect_response(audio_response) as pending: await button.click()
+                muted=(await (await pending.value).json())['data']
+                self.assertTrue(muted['stage_result']['muted'],muted)
+                self.assertTrue(await stage.locator('#audio').evaluate('a=>a.muted'))
+            finally:
+                await browser.close()
+
     async def test_output_switches_write_real_state(self):
         await self.start_stage()
         await self.open_console()

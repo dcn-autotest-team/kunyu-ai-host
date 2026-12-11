@@ -352,6 +352,7 @@
             captions_mode: st.captionMode,
             muted: !!st.audioMuted,
             server_muted: !!st.serverAudioMuted,
+            output_local_muted: window.__kunyuViewerAudio?.localMuted === true || document.getElementById('audio')?.volume === 0,
             bigscreen: readBigscreen(),
             transport: (st.ws && st.ws.readyState === WebSocket.OPEN)
                 ? 'ws'
@@ -1002,6 +1003,36 @@
             hint.textContent = stateMuted ? '节目已静音，由编导台恢复。' : '';
         }
         return {muted: muted, audio_ready: !!(el && el.srcObject && !el.paused && !el.muted && el.volume > 0)};
+    }
+
+    // Explicit console request only. Never promote a read-only screen or make
+    // an old successful play promise an acknowledgement for a newer command.
+    async function restoreStageOutput(ws, revision, leaseId) {
+        const current = () => stageAudioAuthority(ws) && Number.isInteger(revision)
+            && revision === st.lastAppliedRevision && revision === st.state?.revision
+            && !!leaseId && stageAudioLease?.id === leaseId && Number(stageAudioLease.expires_at) > Date.now()
+            && st.state?.audio?.muted === false && !st.serverAudioMuted;
+        const check = () => { if (!current()) throw Error('恢复声音指令已过期或主舞台已更换'); };
+        check();
+        const reason = typeof window.restoreDirectorStageOutput === 'function' ? window.restoreDirectorStageOutput() : 'unavailable';
+        const audio = document.getElementById('audio'), stream = audio?.srcObject;
+        const result = (reason, ready = false) => ({muted: !!audio?.muted, audio_ready: ready, output_reason: reason,
+            local_muted: window.__kunyuViewerAudio?.localMuted === true || audio?.volume === 0});
+        const hasTrack = () => stream?.getAudioTracks?.().some(t => t.readyState === 'live' && t.enabled && !t.muted);
+        if (reason) return result(reason);
+        if (!hasTrack()) return result('no_track');
+        let timer;
+        try {
+            await Promise.race([audio.play(), new Promise((_, reject) => {
+                timer = setTimeout(() => reject(Error('timeout')), 1000);
+            })]);
+        } catch (e) {
+            check();
+            return result(e.name === 'NotAllowedError' ? 'autoplay_blocked' : e.message === 'timeout' ? 'play_pending' : 'play_failed');
+        } finally { clearTimeout(timer); }
+        check();
+        const ready = stream === audio.srcObject && hasTrack() && !audio.paused && !audio.muted && audio.volume > 0;
+        return result(ready ? 'playing' : 'not_playing', ready);
     }
 
     function readBigscreen() {
@@ -1855,7 +1886,10 @@
                                 && typeof known.muted === 'boolean' && muted !== known.muted) {
                             throw new Error('音频指令已被更新的状态取代');
                         }
-                        result = applyAudio({muted: muted});
+                        if (sourceWs !== st.ws || st.viewer || st.standby || st.stopped) throw Error('主舞台连接已变更');
+                        result = !muted && args.restore_stage_output === true
+                            ? await restoreStageOutput(sourceWs, msg.revision, args.lease_id)
+                            : applyAudio({muted: muted});
                         break;
                     }
                     case 'captions_set':
