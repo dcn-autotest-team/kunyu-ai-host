@@ -96,7 +96,7 @@ STAGE_ACTIONS = frozenset({
 })
 # 服务端自己执行的动作（向舞台声明的会话发文本/打断/上传音频）。
 EFFECT_ACTIONS = frozenset({"say_text", "interrupt"})
-INTERNAL_ACTIONS = frozenset({"audio_upload"})
+INTERNAL_ACTIONS = frozenset({"audio_upload", "rundown_take"})
 LEASE_ACTIONS = frozenset({"lease_acquire", "lease_takeover", "lease_renew", "lease_release"})
 PUBLIC_ACTIONS = LEASE_ACTIONS | frozenset({
     "preview_set",
@@ -1402,6 +1402,32 @@ class ShowState:
             self._bump(now)
             mutated = True
 
+        elif action == "rundown_take":
+            # Only the meeting-bound route can derive this composite from its saved plan.
+            # Never flash an intermediate scene or disturb another private Preview.
+            if self._program["scene"] not in DECK_SCENES or self._audio["muted"]:
+                raise ShowCommandError("请先解除暂停或静音，再推进环节。", 409, "safety_hold")
+            scene, data = self._scene_args(args)
+            if scene not in DECK_SCENES or not _rundown_binding(data):
+                raise ShowCommandError("环节画面未绑定节目单。", 400, "invalid")
+            graphic = None
+            if args.get("graphic") is not None:
+                graphic = self._graphic_args(args, now)
+                if (graphic["kind"] != "deck" or graphic["layout"] != "full" or
+                        _rundown_binding(graphic) != _rundown_binding(data)):
+                    raise ShowCommandError("演示文稿未绑定当前环节。", 400, "invalid")
+                graphic["taken_at"] = now
+            self._push_prev()
+            self._set_program(scene, data, now)
+            old = self._graphic.get("program")
+            if graphic and old and old.get("kind") == "deck" and old["id"] != graphic["id"]:
+                self._graphic["previous_deck"] = copy.deepcopy(old)
+            else:
+                self._graphic.pop("previous_deck", None)
+            self._graphic["program"] = graphic
+            self._bump(now)
+            mutated = True
+
         elif action == "take":
             preview = copy.deepcopy(self._preview)
             self._push_prev()
@@ -1657,7 +1683,7 @@ class ShowState:
             action_is_stage = action in STAGE_ACTIONS
             # The bridge also fans out state to read-only audience screens;
             # their updates must not depend on the main stage being online.
-            on_air = (action in {"take", "rollback", "program_set", "graphic_take", "deck_back"} or
+            on_air = (action in {"rundown_take", "take", "rollback", "program_set", "graphic_take", "deck_back"} or
                       (action in {"graphic_page", "graphic_clear"} and _text(args.get("target"), 20).lower() != "preview"))
             receipt = getattr(deliver, "push_confirmed_output", None)
             if on_air and callable(receipt):

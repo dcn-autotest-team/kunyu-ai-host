@@ -1562,29 +1562,35 @@ class MeetingHost:
             self.speak(f"本项已经进行{elapsed}分钟，预计还剩{remain}分钟。", kind="time_check")
 
     @_speech_producer
-    def advance(self, reason="host"):
-        if self._speaking:
+    def advance(self, reason="host", *, cue_guard=None, cue_script=None):
+        if self._speaking and cue_guard is None:
             # 长回答还在播时报“下一项”：先停播，否则换项台词要排队到整句播完。
             self.interrupt()
         with self._lock:
             if self.state != "discussing":
                 return
+            if cue_guard is not None and (self._speaking or self._standby or self._muted or
+                    self._speech_worker_closed or not cue_guard()):
+                return False
             previous = self.agenda[self.current]["title"]
             # Force the pending batch to flush before the agenda pointer moves.
             self._minutes_flush("advance", self.current, previous)
             self.agenda[self.current]["status"] = "done"
-            if self.current >= len(self.agenda) - 1:
+            last = self.current >= len(self.agenda) - 1
+            if last:
                 self.current = len(self.agenda)
             else:
                 self.current += 1
                 self.agenda[self.current]["status"] = "active"
                 self.item_started_at = time.time()
                 self.prompt_count = 0
-        if self.current >= len(self.agenda):
+                item = self.agenda[self.current].copy()
+                position = self.current
+                turn = (self._turn_id, position) if cue_guard is not None else None
+        if last:
             self.close_meeting(wait=False)
             return
-        item = self.agenda[self.current]
-        script = str(item.get("script") or "").strip()
+        script = str((item.get("script") if cue_script is None else cue_script) or "").strip()
         if script:
             line = script
         else:
@@ -1595,12 +1601,17 @@ class MeetingHost:
                 line = (f"{previous}先到这里。下面有请{who}，{item['title']}，"
                         f"预计{item['minutes']}分钟。")
             else:
-                line = (f"{previous}先到这里。接下来进入第{self.current + 1}项："
+                line = (f"{previous}先到这里。接下来进入第{position + 1}项："
                         f"{item['title']}，预计{item['minutes']}分钟。")
-        self.speak(line, kind="advance")
+        if cue_guard is None:
+            self.speak(line, kind="advance")
+        else:
+            self.speak(line, kind="advance", turn=turn)
         # 后台预取下一项常见问法，命中 answer_with_kb 的 TTL 缓存；失败只 log。
         self._kb_prefetch_async()
         self.snapshot_state_soon()
+        if cue_guard is not None:
+            return True
 
     # ── KB warm / prefetch（后台执行，失败不影响主持） ──────────
     def _kb_warm_async(self):

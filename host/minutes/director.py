@@ -106,9 +106,13 @@ def read(path, key):
             WHERE m.meeting_key=?""",(key,)).fetchone()
     if not row:
         return None
+    phase = json.loads(row['phase_json'] or 'null')
+    if isinstance(phase, dict):
+        phase.pop(_STEP, None)
+        phase = phase or None
     return dict(meeting_key=key, version=row['version'] or 0, rundown_id=row['rundown_id'] or '',
                 plan=json.loads(row['plan_json'] or 'null'), program=json.loads(row['program_json'] or 'null'),
-                phase=json.loads(row['phase_json'] or 'null'), minutes_ref=key,
+                phase=phase, minutes_ref=key,
                 status=row['status'], ended_at=row['ended_at'], minutes_ready=bool(row['minutes_ready']))
 
 
@@ -140,6 +144,29 @@ def write_program(path, key, snapshot):
             WHERE meeting_key=? AND program_revision<?""",(revision,value,key,revision))
 
 
+# Keep the last director-issued cue claim inside the existing meeting row. This
+# is not a replay queue: a crash after reservation must never trigger speech.
+_STEP = '_rundown_step'
+
+
+def _phase_row(con, key):
+    row = con.execute("SELECT phase_json FROM meeting_director WHERE meeting_key=?", (key,)).fetchone()
+    return json.loads(row[0] or '{}') if row else {}
+
+
+def last_step(con, key):
+    return _phase_row(con, key).get(_STEP)
+
+
+def write_step(con, key, step, *, phase=None):
+    phase = _phase_row(con, key) if phase is None else dict(phase)
+    phase[_STEP] = step
+    con.execute('UPDATE meeting_director SET phase_json=? WHERE meeting_key=?', (compact(phase), key))
+
+
 def write_phase(path, key, phase):
     with transaction(path, key) as con:
+        step = last_step(con, key)
+        if step is not None:
+            phase = dict(phase, **{_STEP: step})
         con.execute('UPDATE meeting_director SET phase_json=? WHERE meeting_key=?',(compact(phase),key))
