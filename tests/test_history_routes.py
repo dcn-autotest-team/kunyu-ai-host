@@ -16,6 +16,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from host.minutes.store import close_meeting, connect, init_db, touch_meeting
 from server.history_routes import setup_history_routes
+from server.meeting_registry import MeetingRegistry
 
 K1 = "20261209-090000-111111-structured"
 K2 = "20261210-140000-222222-structured"
@@ -74,6 +75,17 @@ class HistoryRoutesTest(unittest.IsolatedAsyncioTestCase):
     async def get_json(self, path):
         response = await self.client.get(path)
         return response, await response.json()
+
+    async def use_registry(self):
+        registry = MeetingRegistry(root=Path(self._tmp.name) / "registry-meetings")
+        app = web.Application()
+        app["meeting_registry"] = registry       # 必须在 start_server 之前注入
+        setup_history_routes(app, db_path=str(self.db))
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        self.addAsyncCleanup(client.close)
+        self.client = client
+        return registry
 
     # ── 1. 空库 ────────────────────────────────────────────
     async def test_empty_database_returns_empty_list(self):
@@ -335,6 +347,109 @@ class HistoryRoutesTest(unittest.IsolatedAsyncioTestCase):
             conn.close()
         _, listing = await self.get_json("/api/history/meetings")
         self.assertEqual(listing["meetings"][0]["host"], "张主持")
+
+    # ── 5b. 主持人：registry（新流程真实数据源） ────────────
+    async def test_registry_host_enriches_list_detail_and_filter(self):
+        registry = await self.use_registry()
+        registry.create(instance_id=M1, host="张三", title="产品评审会", state="live")
+        registry.create(instance_id=M2, host="李四", title="客户沟通会", state="live")
+        self.seed_meeting(K1, meeting_id=M1, title="产品评审会",
+                          started="2026-12-09T09:00:00", ended="2026-12-09T10:30:00",
+                          markdown=MD1)
+        self.seed_meeting(K2, meeting_id=M2, title="客户沟通会",
+                          started="2026-12-10T14:00:00", ended="2026-12-10T15:00:00",
+                          markdown=MD2)
+        self.seed_meeting(K3, meeting_id="host-baseline-v1", title="旧浏览器记录",
+                          started="2026-12-11T10:00:00", ended="2026-12-11T10:20:00")
+
+        _, listing = await self.get_json("/api/history/meetings")
+        self.assertEqual(listing["host_recorded"], True)
+        self.assertEqual([m["host"] for m in listing["meetings"]][:3],
+                         [None, "李四", "张三"])
+        # 子串筛选：输入「张」命中「张三」
+        _, by_host = await self.get_json(
+            "/api/history/meetings?host=" + quote("张"))
+        self.assertEqual(by_host["host_filter_applied"], True)
+        self.assertEqual(by_host["total"], 1)
+        self.assertEqual([m["meeting_key"] for m in by_host["meetings"]], [K1])
+        self.assertEqual(by_host["meetings"][0]["host"], "张三")
+        _, none = await self.get_json("/api/history/meetings?host=" + quote("王"))
+        self.assertEqual(none["total"], 0)
+        # 旧记录无 registry → null，不拿 meeting_id 冒充
+        _, detail = await self.get_json(f"/api/history/meetings/{K3}")
+        self.assertIsNone(detail["meeting"]["host"])
+        # 详情也 enrich
+        _, detail_k1 = await self.get_json(f"/api/history/meetings/{K1}")
+        self.assertEqual(detail_k1["meeting"]["host"], "张三")
+        # CSV 同样 enrich + 过滤
+        csv_response = await self.client.get(
+            "/api/history/meetings?format=csv&host=" + quote("张"))
+        self.assertEqual(csv_response.headers.get("X-Kunyu-Host-Recorded"), "1")
+        self.assertEqual(csv_response.headers.get("X-Kunyu-Host-Filter-Applied"), "1")
+        self.assertEqual(csv_response.headers.get("X-Kunyu-Export-Rows"), "1")
+        text = await csv_response.text()
+        self.assertIn("张三", text)
+        self.assertNotIn("李四", text)
+        self.assertNotIn("未记录", text)
+
+    async def test_registry_program_session_id_maps_to_host(self):
+        registry = await self.use_registry()
+        registry.create(instance_id="aaaa1111bbbb2222", program_session_id=M1,
+                        host="王五", title="换舞台会话", state="live")
+        self.seed_meeting(K1, meeting_id=M1, title="换舞台会话",
+                          started="2026-12-09T09:00:00", ended="2026-12-09T10:00:00")
+        _, listing = await self.get_json("/api/history/meetings")
+        self.assertEqual(listing["meetings"][0]["host"], "王五")
+
+    async def test_registry_without_host_degrades(self):
+        registry = await self.use_registry()
+        # host 字段刚上线：旧记录只有 null
+        registry.create(instance_id=M2, title="旧记录", state="live")
+        self.seed_meeting(K1, meeting_id="host-baseline-v1", title="旧浏览器记录",
+                          started="2026-12-09T09:00:00", ended="2026-12-09T10:00:00")
+        _, listing = await self.get_json("/api/history/meetings")
+        self.assertEqual(listing["host_recorded"], False)
+        self.assertIsNone(listing["meetings"][0]["host"])
+        _, filtered = await self.get_json(
+            "/api/history/meetings?host=" + quote("张"))
+        self.assertEqual(filtered["host_filter_applied"], False)
+        self.assertEqual(filtered["total"], 1)     # 筛选不生效，不误报 0
+
+    async def test_registry_bad_json_does_not_500(self):
+        import logging
+        registry = await self.use_registry()
+        registry.create(instance_id=M1, host="张三", title="好记录", state="live")
+        bad = Path(registry.root) / "badjson0001.json"
+        bad.write_text("{bad", encoding="utf-8")
+        # 注册表会 warning + traceback（预期降级），测试里压掉噪声
+        logging.getLogger("server.meeting_registry").setLevel(logging.CRITICAL)
+        self.addCleanup(logging.getLogger("server.meeting_registry").setLevel, logging.NOTSET)
+        self.seed_meeting(K1, meeting_id=M1, title="好记录",
+                          started="2026-12-09T09:00:00", ended="2026-12-09T10:00:00")
+        response, listing = await self.get_json("/api/history/meetings")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(listing["host_recorded"], True)
+        self.assertEqual(listing["meetings"][0]["host"], "张三")
+
+    async def test_host_filter_with_pagination_slices_after_filter(self):
+        registry = await self.use_registry()
+        registry.create(instance_id=M1, host="张三", state="live")
+        registry.create(instance_id=M2, host="张三", state="live")
+        registry.create(instance_id=M3, host="张三", state="live")
+        for key, mid, day in ((K1, M1, "2026-12-09"), (K2, M2, "2026-12-10"),
+                              (K4, M3, "2026-12-11")):
+            self.seed_meeting(key, meeting_id=mid, title="会议" + day,
+                              started=day + "T09:00:00", ended=day + "T10:00:00")
+        _, first = await self.get_json(
+            "/api/history/meetings?host=" + quote("张") + "&limit=2&offset=0")
+        self.assertEqual(first["total"], 3)
+        self.assertEqual(len(first["meetings"]), 2)
+        _, second = await self.get_json(
+            "/api/history/meetings?host=" + quote("张") + "&limit=2&offset=2")
+        self.assertEqual(len(second["meetings"]), 1)
+        self.assertEqual(second["total"], 3)
+        self.assertEqual({m["instance_id"] for m in first["meetings"] + second["meetings"]},
+                         {M1, M2, M3})
 
     async def test_host_filter_applies_to_list_and_csv(self):
         self.seed_three()

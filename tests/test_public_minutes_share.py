@@ -42,9 +42,11 @@ MEET_MEDIA = "meet-mediaaaa-0101"
 MEET_NODECK = "meet-nodeckaa-0102"
 MEET_DIRECTOR = "meet-director-0103"
 MEET_NOREG = "meet-noregist-0104"
+MEET_PLAN = "meet-planckaaa-0105"
 PROGRAM_ID = "3f7c2a10-6b4d-4e5f-9012-3456789abcde"
 PROGRAM_ID_NOFILE = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
 DECK_ID = "0123456789abcdef0123456789abcdef"
+PLAN_DECK_ID = "fedcba9876543210fedcba9876543210"
 SHARE_KEY = "unit-test-share-key-not-production"
 CONTROL_KEY = "unit-test-control-key"
 MP4_BYTES = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 24
@@ -356,6 +358,18 @@ def _director(db, meeting_key, program):
         conn.close()
 
 
+def _director_plan(db, meeting_key, plan):
+    conn = connect(db)
+    try:
+        conn.execute(
+            "INSERT INTO meeting_director (meeting_key, version, plan_json) "
+            "VALUES (?,?,?)",
+            (meeting_key, 1, json.dumps(plan, ensure_ascii=False)),
+        )
+    finally:
+        conn.close()
+
+
 class PublicMediaRoutesTest(unittest.IsolatedAsyncioTestCase):
     """B1b：单场录屏 / PPT / BGM 的公开只读媒体路由（不依赖生产数据）。"""
 
@@ -390,10 +404,19 @@ class PublicMediaRoutesTest(unittest.IsolatedAsyncioTestCase):
         _seed(self.db, "sess-noreg", MEET_NOREG, "无注册表",
               "# 无注册表\n\n正文", "2026-12-11T05:40:00",
               "2026-12-11T05:45:00")
-        # 只有“最近出纪要那次运行”的 program_json 可以决定本场 deck。
+        _seed(self.db, "sess-plan", MEET_PLAN, "计划带 deck",
+              "# 计划带 deck\n\n正文", "2026-12-11T05:50:00",
+              "2026-12-11T05:55:00")
+        # 只有“最近出纪要那次运行”的 plan cue.deck / program_json 可以决定本场 deck。
         _director(self.db, "sess-media",
                   {"scene": "avatar_live", "deck_id": DECK_ID, "page": 1})
         _director(self.db, "sess-director", {"scene": "avatar_live", "page": 1})
+        _director_plan(self.db, "sess-plan", {"cues": [{
+            "id": "cue-plan-deck", "kind": "fixed", "minutes": 5,
+            "title": "计划带 deck",
+            "deck": {"id": PLAN_DECK_ID, "title": "计划演示稿",
+                     "pages": 1, "startPage": 1},
+        }]})
 
         # registry → program_session_id；只有 MEET_MEDIA 有真实录屏文件。
         (self.meetings_dir / f"{MEET_MEDIA}.json").write_text(json.dumps({
@@ -418,6 +441,12 @@ class PublicMediaRoutesTest(unittest.IsolatedAsyncioTestCase):
         }, ensure_ascii=False), encoding="utf-8")
         (deck_dir / "1.jpg").write_bytes(PNG_1PX)
         (deck_dir / "2.jpg").write_bytes(PNG_1PX)
+        plan_dir = self.deck_root / PLAN_DECK_ID
+        plan_dir.mkdir()
+        (plan_dir / "meta.json").write_text(json.dumps({
+            "id": PLAN_DECK_ID, "title": "计划演示稿", "pages": 1,
+        }, ensure_ascii=False), encoding="utf-8")
+        (plan_dir / "1.jpg").write_bytes(PNG_1PX)
 
         for obj, name, value in (
                 (host_routes, "RECORD_DIR", self.record_dir),
@@ -533,6 +562,20 @@ class PublicMediaRoutesTest(unittest.IsolatedAsyncioTestCase):
             f"/api/public/minutes/{token}/deck/1.jpg")
         self.assertEqual(head.status, 200)
         self.assertEqual(int(head.headers.get("Content-Length", "0")), len(PNG_1PX))
+
+    async def test_deck_uses_plan_cue_when_program_has_no_deck(self):
+        token = self._token(MEET_PLAN)
+        resp = await self.client.get(f"/api/public/minutes/{token}/deck")
+        self.assertEqual(resp.status, 200)
+        data = (await resp.json())["data"]
+        self.assertEqual(data["deck"], {"title": "计划演示稿", "pages": 1})
+        self.assertEqual(data["pages"], [
+            f"/api/public/minutes/{token}/deck/1.jpg",
+        ])
+        page = await self.client.get(
+            f"/api/public/minutes/{token}/deck/1.jpg")
+        self.assertEqual(page.status, 200)
+        self.assertEqual(await page.read(), PNG_1PX)
 
     async def test_deck_absent_does_not_block_minutes(self):
         for meeting_id in (MEET_NODECK, MEET_DIRECTOR):

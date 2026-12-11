@@ -909,11 +909,15 @@ def _share_program_session(app: web.Application, meeting_id: str):
 
 
 def _share_deck_id(meeting_id: str):
-    """meeting_id → 本场（出纪要那次运行）→ meeting_director.program_json.deck_id。"""
+    """meeting_id → 本场（出纪要那次运行）→ plan cue.deck / program_json.deck_id。
+
+    优先用 plan_json 里 cue.deck.id（编导台排定的文稿），没有 plan 时回退
+    直播最后画面的 program_json.deck_id；两者都限定 32 位小写 hex。
+    """
     conn = connect(meeting_db_path())
     try:
         row = conn.execute(
-            "SELECT d.program_json FROM meetings m "
+            "SELECT d.plan_json, d.program_json FROM meetings m "
             "JOIN minutes_docs n ON n.meeting_key=m.meeting_key "
             "AND n.md_name IS NOT NULL AND n.md_name <> '' "
             "LEFT JOIN meeting_director d ON d.meeting_key=m.meeting_key "
@@ -922,15 +926,35 @@ def _share_deck_id(meeting_id: str):
         ).fetchone()
     finally:
         conn.close()
-    if not row or not row["program_json"]:
+    if not row:
         return None
-    try:
-        program = json.loads(row["program_json"])
-    except (TypeError, ValueError):
-        return None
-    deck_id = program.get("deck_id") if isinstance(program, dict) else None
-    return (deck_id if isinstance(deck_id, str)
-            and deck_routes.DECK_ID.fullmatch(deck_id) else None)
+    deck_re = deck_routes.DECK_ID
+
+    def valid(value):
+        return (value if isinstance(value, str) and deck_re.fullmatch(value)
+                else None)
+
+    for column in ("plan_json", "program_json"):
+        raw = row[column]
+        if not raw:
+            continue
+        try:
+            data = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        if column == "plan_json" and isinstance(data, dict):
+            cues = data.get("cues")
+            if isinstance(cues, list):
+                for cue in cues:
+                    deck = cue.get("deck") if isinstance(cue, dict) else None
+                    found = valid(deck.get("id")) if isinstance(deck, dict) else None
+                    if found:
+                        return found
+        if column == "program_json" and isinstance(data, dict):
+            found = valid(data.get("deck_id"))
+            if found:
+                return found
+    return None
 
 
 def _share_deck_meta(meeting_id: str):

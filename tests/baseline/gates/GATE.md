@@ -1,13 +1,13 @@
-# Optimization Gate — E2E-B-PRODRESTORE-20261211-0620
+# Optimization Gate — E2E-B-20261211-070328
 
 - Status: **PASS**
-- Generated: 2026-12-11T06:23:58.328924+00:00
+- Generated: 2026-12-11T07:06:43.850682+00:00
 - Baseline: `/root/kunyu-app/tests/baseline/20261208_t16_30fps` (version `c95e882bb0f2c7cc4b0e51f40e3d555e57a475e7`)
 - Components: e2e
 - Reps: {'e2e': 1}
 - Targets: {'final_audio': 3.2, 'opening_audio': 0.5}
 - TTS profile: `prod_qwen`
-- Media: `/root/kunyu-app/meeting_host/gates/E2E-B-PRODRESTORE-20261211-0620`
+- Media: `/root/kunyu-app/meeting_host/gates/E2E-B-20261211-070328`
 - Quality thresholds: `optimization/quality/thresholds.json` — PROPOSED — draft acceptance thresholds, NOT yet approved by the product owner. Derived on 2026-12-04 from existing artifacts (paired v_*/w_* MuseTalk-vs-Wav2Lip clips, production TTS bench, ASR 18800 baseline) and will be recalibrated once paired production-avatar candidates exist.
 
 ## External evidence
@@ -31,17 +31,17 @@
 
 | Check | Measured | Threshold | Status | Notes |
 |---|---|---|---|---|
-| WAV frames 1665 (`e2e.frames`) | 1665 | 1665 | PASS | polls_max=1644, feeder=1665; feed_status=200 |
+| WAV frames 1665 (`e2e.frames`) | 1665 | 1665 | PASS | polls_max=1643, feeder=1665; feed_status=200 |
 | feed accepted (`e2e.feed`) | 200 | 200 | PASS |  |
-| WAV feeder completed (`e2e.feeder_complete`) | 1665 | 1665 | PASS | feeder_t=1796941430.262 |
+| WAV feeder completed (`e2e.feeder_complete`) | 1665 | 1665 | PASS | feeder_t=1796943995.904 |
 | no server ERROR (`e2e.errors`) | 0 | 0 | PASS |  |
-| no runner stop before WAV completion (`e2e.runner_stop`) | 0 | 0 | PASS | feeder_t=1796941430.262, early_stops=[]; pass if feeder completed first or no early stop |
+| no runner stop before WAV completion (`e2e.runner_stop`) | 0 | 0 | PASS | feeder_t=1796943995.904, early_stops=[]; pass if feeder completed first or no early stop |
 | transcript count >= 13 (`e2e.transcript`) | 15 | 13 | PASS |  |
 | host actions opening/answer/advance/closing (`e2e.actions`) | 4/4 | 4/4 | PASS | missing=[]; kinds=['opening', 'answer', 'prompt', 'advance', 'time_check', 'answer', 'advance', 'answer', 'closing'] |
 | ASR CER (`e2e.asr_cer`) | 0.0000 | 0.0468 | PASS | baseline CER + 0.01 |
-| final_to_audio p50 (s) (`e2e.final_to_audio_p50`) | 0.5370 | 3.2000 | PASS | target override |
-| live miss final_to_audio (s) (`e2e.live_final_to_audio`) | 2.6130 | 3.2000 | PASS | live per_line max; target override, not cache p50 |
-| opening feed->first audio (s) (`e2e.opening_audio`) | 0.2970 | 0.5000 | PASS | target override |
+| final_to_audio p50 (s) (`e2e.final_to_audio_p50`) | 0.5580 | 3.2000 | PASS | target override |
+| live miss final_to_audio (s) (`e2e.live_final_to_audio`) | 2.2800 | 3.2000 | PASS | live per_line max; target override, not cache p50 |
+| opening feed->first audio (s) (`e2e.opening_audio`) | 0.3120 | 0.5000 | PASS | target override |
 
 ## Known test gaps
 
@@ -49,7 +49,7 @@
 
 ## Evidence
 
-- Gate JSON: `/root/kunyu-app/tests/baseline/gates/E2E-B-PRODRESTORE-20261211-0620.json`
-- Human report: `/root/kunyu-app/tests/baseline/gates/E2E-B-PRODRESTORE-20261211-0620.GATE.md`
-- Media artifacts: `/root/kunyu-app/meeting_host/gates/E2E-B-PRODRESTORE-20261211-0620`
+- Gate JSON: `/root/kunyu-app/tests/baseline/gates/E2E-B-20261211-070328.json`
+- Human report: `/root/kunyu-app/tests/baseline/gates/E2E-B-20261211-070328.GATE.md`
+- Media artifacts: `/root/kunyu-app/meeting_host/gates/E2E-B-20261211-070328`
 - Baseline E2E artifact: `meeting_host/baseline/20261204_full_clean/e2e`

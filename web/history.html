@@ -469,7 +469,9 @@
                 var nameCell = node('td');
                 nameCell.appendChild(node('span', 'hist-name' + (item.title ? '' : ' is-empty'),
                     item.title || '未命名会议'));
-                if (item.host) nameCell.appendChild(node('span', 'hist-host', '主持人 · ' + item.host));
+                if (item.host) {
+                    nameCell.appendChild(node('span', 'hist-host', '主持人 · ' + item.host));
+                }
 
                 var durationCell = node('td', 'is-num', fmtDuration(item.duration_seconds));
 

@@ -95,7 +95,7 @@ class MeetingFlow(unittest.TestCase):
         page.on('dialog', lambda dialog: dialog.accept())
         page.locator('#plan-handoff').click()
         page.wait_for_url(lambda url: 'console-next.html' in url, timeout=10000)
-        expect(page.locator('#list .line')).to_have_count(12)
+        expect(page.locator('#list li[data-rundown-cue]')).to_have_count(12)
 
     def test_live_status_chips(self):
         page = self.p
