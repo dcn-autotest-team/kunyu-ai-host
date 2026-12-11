@@ -289,9 +289,10 @@ class ProxyConfig:
             if (not re.fullmatch(r"[a-f0-9]{64}", relay_key) or not password or
                     operator != user or app[0] not in ("127.0.0.1", "::1") or
                     not self.deck_public_origin.startswith("https://")):
-                raise ValueError("voice relay requires a dedicated authenticated operator, "
-                                 "HTTPS public origin, loopback upstream and 32-byte hex key")
-            self.voice_key = bytes.fromhex(relay_key)
+                # A bad optional voice config must not take the meeting relay down.
+                sys.stderr.write("kunyu: voice relay disabled; check operator and deployment settings\n")
+            else:
+                self.voice_key = bytes.fromhex(relay_key)
         # Do not use /tts: the app itself has legacy /tts/index.html pages.
         self.tts_prefix = self.prefix + "/_tts"
 

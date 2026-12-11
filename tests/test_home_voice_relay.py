@@ -136,10 +136,8 @@ class VoiceRelay(unittest.IsolatedAsyncioTestCase):
         def config(user="operator",password="private-fixture",host="127.0.0.1",origin=ORIGIN):
             return ProxyConfig("/kunyu",(host,1),("127.0.0.1",2),user,password,deck_public_origin=origin)
         for params in ({"user":"viewer"},{"password":""},{"host":"192.168.1.99"},{"origin":""}):
-            with self.assertRaises(ValueError):
-                config(**params)
+            self.assertIsNone(config(**params).voice_key)
         with patch.dict(os.environ,{"KUNYU_HOME_CHAT_RELAY_OPERATOR":""}):
             self.assertIsNone(config().voice_key)
         with patch.dict(os.environ,{"KUNYU_HOME_CHAT_RELAY_KEY":"invalid"}):
-            with self.assertRaises(ValueError):
-                config()
+            self.assertIsNone(config().voice_key)
