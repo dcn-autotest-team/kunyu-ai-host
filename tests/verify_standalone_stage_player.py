@@ -186,6 +186,33 @@ class StagePlayer(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await self.command('audio_set',muted=True))['result']['muted'])
         self.assertTrue(await self.page.locator('#audio').evaluate('a=>a.muted'))
 
+    async def test_playing_element_with_disabled_track_is_not_audible_receipt(self):
+        await self.open(kiosk=True,setup=self.tone)
+        await self.page.wait_for_function("document.querySelector('#audio').srcObject !== null && document.querySelector('#audio').volume === 0")
+        started=await self.command('audio_set',muted=False,restore_stage_output=True)
+        self.assertTrue(started['result']['audio_ready'],started)
+        await self.page.evaluate("""() => {
+            const a = document.querySelector('#audio');
+            a.srcObject.getAudioTracks()[0].enabled = false;
+        }""")
+        self.assertFalse(await self.page.locator('#audio').evaluate('a=>a.paused'))
+        legacy=await self.command('audio_set',muted=False)
+        self.assertFalse(legacy['result']['audio_ready'],legacy)
+        denied=await self.command('audio_set',muted=False,restore_stage_output=True)
+        self.assertEqual(denied['result']['output_reason'],'no_track',denied)
+
+    async def test_output_readback_follows_page_owner_without_new_program_command(self):
+        await self.open(kiosk=True,setup=self.tone)
+        await self.page.wait_for_function("document.querySelector('#audio').srcObject !== null && document.querySelector('#audio').volume === 0")
+        started=await self.command('audio_set',muted=False,restore_stage_output=True)
+        self.assertTrue(started['result']['audio_ready'],started)
+        await self.page.evaluate("applyViewerState({audio_owner:false})")
+        self.assertTrue(await self.page.locator('#audio').evaluate('a=>a.muted'))
+        self.assertEqual(await self.page.evaluate("ShowAgent.status().server_muted"),False)
+        self.assertEqual(await self.page.evaluate("ShowAgent.status().muted"),True)
+        await self.page.evaluate("applyViewerState({audio_owner:true})")
+        self.assertEqual(await self.page.evaluate("ShowAgent.status().muted"),False)
+
     async def test_browser_policy_and_stale_or_transferred_restore(self):
         await self.open(strict=True,setup=self.tone)
         await asyncio.sleep(.15)
