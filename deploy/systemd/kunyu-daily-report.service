@@ -1,0 +1,12 @@
+[Unit]
+Description=Kunyu 每日汇总（E2E/修复/产品/会话待办/看板告警 → 主控）
+Documentation=file:///root/kunyu-app/AGENTS.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/root/kunyu-app
+ExecStart=/usr/bin/python3 -I /root/kunyu-app/scripts/daily_digest.py --apply
+TimeoutStartSec=900
+Nice=10

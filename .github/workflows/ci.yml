@@ -22,6 +22,8 @@ jobs:
           python-version: "3.10"
       - name: compileall
         run: python -m compileall -q app.py config.py registry.py llm.py server host tts avatars utils scripts tests
+      - name: 静态规则门（AGENTS.md 可代码化规则）
+        run: python scripts/rules_gate.py
       - name: 静态契约单测（免服务）
         run: python -m unittest $(grep -v '^#' scripts/ci_static_modules.txt | grep -v '^$')
 

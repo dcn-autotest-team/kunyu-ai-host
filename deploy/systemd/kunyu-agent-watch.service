@@ -1,0 +1,14 @@
+[Unit]
+Description=Kunyu 并行会话收口看板（扫描未收口任务并回推继续指令）
+Documentation=file:///root/kunyu-app/AGENTS.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/root/kunyu-app
+ExecStart=/usr/bin/python3 -I /root/kunyu-app/scripts/agent_closure_watch.py --apply --max-nudges 1 --min-idle-min 3
+TimeoutStartSec=900
+Nice=10
+KillMode=process
+# 只读会话库 + 调 zcode CLI；不改仓库、不动 8010 进程。

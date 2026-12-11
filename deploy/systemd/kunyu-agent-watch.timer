@@ -1,0 +1,11 @@
+[Unit]
+Description=每 2 分钟检查并行 agent 会话是否收口
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+AccuracySec=30s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=每天 09:00(Asia/Shanghai) 推送鲲语日报
+
+[Timer]
+OnCalendar=*-*-* 01:00:00
+Persistent=true
+AccuracySec=5min
+
+[Install]
+WantedBy=timers.target

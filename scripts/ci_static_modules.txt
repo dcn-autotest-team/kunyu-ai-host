@@ -15,3 +15,4 @@ tests.test_stage_acceptance_gate
 tests.test_release_agent
 tests.test_seed_voices_8002
 tests.test_git_sync_recovery
+tests.test_rules_gate

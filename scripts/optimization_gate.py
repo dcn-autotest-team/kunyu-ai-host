@@ -1910,7 +1910,9 @@ def _read_e2e_evidence(artifact_dir: Path | None) -> dict | None:
     speaks = [e.get("say_kind") for e in events if e.get("kind") == "say"]
     outcomes = [m.groups() for e in events if
                 (m := re.match(r"\[RemoteM150\] cache (hit|miss) kind=(\S+) chars=\d+", e.get("msg", "")))]
-    actions = [x.get("kind") for x in (final.get("brain") or {}).get("host_log") or []]
+    # interrupt/yield 是“停止播报/让出”动作，不是一条 TTS 播报；全缓存证据只比对播报动作。
+    actions = [x.get("kind") for x in (final.get("brain") or {}).get("host_log") or []
+               if x.get("kind") not in ("interrupt", "yield")]
     verified_all_cache = bool(actions and actions == speaks and
                               outcomes == [("hit", kind) for kind in speaks])
     runner_stops = [float(e["t"]) for e in events if "runner stopped" in e.get("msg", "")]

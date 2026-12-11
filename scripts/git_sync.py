@@ -76,6 +76,12 @@ def blocker() -> str | None:
     viewport = (show.get("stage") or {}).get("viewport") or {}
     if viewport.get("visible"):
         return "stage page visible"
+    # A stage page can sit on standby without media. Restarting then is
+    # harmless, but never restart while it is actually rendering the avatar.
+    avatar = show.get("avatar") or {}
+    stage = show.get("stage") or {}
+    if stage.get("online") and avatar.get("conn") == "connected":
+        return "stage media connected"
     for line in subprocess.run(["ps", "-eo", "args="], capture_output=True, text=True).stdout.splitlines():
         if EXTERNAL_GATES.search(line) and "git_sync.py" not in line:
             return "gate running: " + line.strip()[:80]

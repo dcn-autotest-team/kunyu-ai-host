@@ -2,7 +2,8 @@
 # 分层 CI 入口（150 与 GitHub Actions 共用同一份清单）。
 #
 # 用法：
-#   bash scripts/ci.sh static    # 免服务：compileall + 静态契约 + node 套件（默认）
+#   bash scripts/ci.sh static    # 免服务：compileall + 静态规则门 + 静态契约 + node 套件（默认）
+#   bash scripts/ci.sh gates     # 只跑 §8 五道门（dry-run/unit-only/components/E2E-A/E2E-B）
 #   bash scripts/ci.sh fast      # 150：static + dry-run 门 + unit-only 门 + 文档引用门
 #   bash scripts/ci.sh full      # 150：fast + 五道门（需空闲环境，别和会议/别的门禁并行）
 #
@@ -32,6 +33,10 @@ run_static() {
   note "compileall"
   "$PY" -m compileall -q app.py config.py registry.py llm.py server host tts avatars utils scripts tests
   record $? "compileall"
+
+  note "静态规则门（AGENTS.md 可代码化规则）"
+  "$PY" scripts/rules_gate.py
+  record $? "rules_gate"
 
   note "静态契约单测（免服务）"
   mapfile -t MODS < <(grep -v '^#' scripts/ci_static_modules.txt | grep -v '^$')
@@ -75,8 +80,19 @@ run_text_gate() {  # $1=refs-only|full
   record $? "agent_text_gate($1)"
 }
 
+run_gates() {
+  run_gate "门禁 dry-run" --dry-run
+  run_gate "门禁 unit-only" --unit-only
+  run_gate "门禁 components(asr,tts,llm,render)" --components asr,tts,llm,render
+  run_gate "门禁 E2E-A(全缓存 0.5/0.5)" --e2e --target-final-audio 0.5 --target-opening-audio 0.5
+  note "门禁 E2E-B(缓存 miss 3.2/0.5)"
+  "$PY" tests/tools/e2e_b_gate.py --baseline "$BASELINE" --mode miss
+  record $? "门禁 E2E-B(缓存 miss)"
+}
+
 case "$LANE" in
   static) run_static ;;
+  gates) run_gates ;;
   fast)
     run_static
     run_gate "门禁 dry-run" --dry-run
@@ -85,13 +101,7 @@ case "$LANE" in
     ;;
   full)
     run_static
-    run_gate "门禁 dry-run" --dry-run
-    run_gate "门禁 unit-only" --unit-only
-    run_gate "门禁 components(asr,tts,llm,render)" --components asr,tts,llm,render
-    run_gate "门禁 E2E-A(全缓存 0.5/0.5)" --e2e --target-final-audio 0.5 --target-opening-audio 0.5
-    note "门禁 E2E-B(缓存 miss 3.2/0.5)"
-    "$PY" tests/tools/e2e_b_gate.py --baseline "$BASELINE" --mode miss
-    record $? "门禁 E2E-B(缓存 miss)"
+    run_gates
     run_text_gate full
     # 全量单测按模块动态分片并行（默认 4 片；954s 串行 → 约 250s）。
     # 分片日志在 reports/shards/<i>.log；想串行复现用 KUNYU_CI_SHARDS=1。
@@ -108,7 +118,7 @@ case "$LANE" in
     record $? "全量单测(串行)"
     ;;
   *)
-    echo "unknown lane: $LANE (static|fast|full|full-serial)" >&2
+    echo "unknown lane: $LANE (static|gates|fast|full|full-serial)" >&2
     exit 2
     ;;
 esac

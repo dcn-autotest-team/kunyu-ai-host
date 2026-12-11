@@ -1,0 +1,11 @@
+[Unit]
+Description=每 3 小时唤醒产品/体验常驻巡检
+
+[Timer]
+OnBootSec=30min
+OnUnitActiveSec=3h
+AccuracySec=1min
+Persistent=false
+
+[Install]
+WantedBy=timers.target

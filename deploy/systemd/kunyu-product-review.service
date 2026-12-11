@@ -1,0 +1,13 @@
+[Unit]
+Description=Kunyu 产品/体验常驻巡检（唤醒 PM 会话做增量评审与派单）
+Documentation=file:///root/kunyu-app/AGENTS.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/root/kunyu-app
+ExecStart=/usr/bin/python3 -I /root/kunyu-app/scripts/product_review_tick.py --apply
+TimeoutStartSec=1900
+Nice=10
+# 评审只读；需要派单时由 PM 会话创建执行会话，不在本 unit 里改代码。
