@@ -6,6 +6,7 @@ import re
 import shutil
 import tempfile
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 from aiohttp import web
@@ -25,6 +26,14 @@ async def _stderr_head(stream):
     while chunk := await stream.read(8192):
         head.extend(chunk[:max(0, 2048 - len(head))])
     return bytes(head)
+
+
+class _ConverterExit(ValueError):
+    """Converter ran and failed; unlike sandbox/timeouts this is worth one retry."""
+
+    def __init__(self, message, status):
+        super().__init__(message)
+        self.status = status
 
 
 async def _run(job, argv, timeout):
@@ -96,16 +105,35 @@ async def _run(job, argv, timeout):
         logger.warning("[DECK] phase=%s reason=converter_exit status=%d", phase, proc.returncode)
         if b"incorrect password" in diagnostic.lower():
             raise ValueError("PDF 已设置打开密码，请上传无需密码的副本。")
-        raise ValueError("转换器未能读取文件，请检查文件或导出 PDF 再试。")
+        raise _ConverterExit("转换器未能读取文件，请检查文件或导出 PDF 再试。", proc.returncode)
     return out
+
+
+async def _to_pdf(job, ext, profile="lo"):
+    pdf = job/"input.pdf"
+    if pdf.exists() or pdf.is_symlink():
+        pdf.unlink()
+    # Use the command wrapper to initialize a private LibreOffice profile.
+    await _run(job, ["/usr/lib/libreoffice/program/soffice", "-env:UserInstallation=file:///tmp/"+profile,
+                     "--headless", "--convert-to", "pdf:impress_pdf_Export", "--outdir", "/work",
+                     "/work/input"+ext], 70)
 
 
 async def convert(job, ext):
     if ext != ".pdf":
-        # Use the command wrapper to initialize a private LibreOffice profile.
-        await _run(job, ["/usr/lib/libreoffice/program/soffice", "-env:UserInstallation=file:///tmp/lo",
-                         "--headless", "--convert-to", "pdf:impress_pdf_Export", "--outdir", "/work",
-                         "/work/input"+ext], 70)
+        retried = False
+        try:
+            await _to_pdf(job, ext)
+        except _ConverterExit as error:
+            # 150 saw soffice SIGABRT (status 134). One identical retry with a
+            # fresh job/profile is the only automatic mitigation; never loosen
+            # the sandbox or raise its limits for it.
+            logger.warning("[DECK] phase=impress reason=retry status=%s", error.status)
+            retried = True
+            await _to_pdf(job, ext, "lo-retry")
+        if not retried and not (job/"input.pdf").is_file():
+            logger.warning("[DECK] phase=impress reason=no_pdf retry=1")
+            await _to_pdf(job, ext, "lo-retry")
     pdf = job/"input.pdf"
     if pdf.is_symlink() or not pdf.is_file():
         logger.warning("[DECK] phase=impress reason=no_pdf")
@@ -155,6 +183,54 @@ def _prepare_pages(dest, pages, entry):
     (dest/"meta.json").write_text(json.dumps(entry, ensure_ascii=False))
 
 
+def _iso_utc(stamp=None):
+    moment = datetime.now(timezone.utc) if stamp is None else datetime.fromtimestamp(stamp, timezone.utc)
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _deck_entry(meta_path):
+    """One meta.json -> public list entry. None for anything unusable.
+    Directory name is the deck id the image route serves; meta never leaks paths."""
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(meta, dict):
+        return None
+    pages = meta.get("pages")
+    if not isinstance(pages, int) or not 1 <= pages <= MAX_PAGES:
+        return None
+    title = meta.get("title")
+    created = meta.get("created_at")
+    if not isinstance(created, str) or not created.strip():
+        try:
+            created = _iso_utc(meta_path.stat().st_mtime)
+        except OSError:
+            return None
+    entry = {"id": meta_path.parent.name, "title": title[:160] if isinstance(title, str) else "",
+             "pages": pages, "created_at": created.strip()[:64]}
+    # Future cue linkage is optional: pass it through only when the meta has it.
+    for key in ("cueId", "cueTitle", "speaker", "rundownId"):
+        value = meta.get(key)
+        if isinstance(value, str) and value:
+            entry[key] = value[:160]
+    return entry
+
+
+def _scan_decks(root):
+    """Library listing for GET /api/show/decks; bad entries are skipped, never fatal."""
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    entries = []
+    for meta_path in root.glob("*/meta.json"):
+        if not DECK_ID.fullmatch(meta_path.parent.name):
+            continue
+        entry = _deck_entry(meta_path)
+        if entry is not None:
+            entries.append(entry)
+    entries.sort(key=lambda e: (e["created_at"], e["id"]), reverse=True)
+    return entries[:200]
+
+
 def setup_deck_routes(app, authorized, root=None):
     root = ROOT if root is None else root
     lock = asyncio.Lock()
@@ -187,7 +263,8 @@ def setup_deck_routes(app, authorized, root=None):
                         raise ValueError("文件为空，请重新选择。")
                     pages = await convert(job, ext)
                     deck = uuid.uuid4().hex
-                    entry = {"id":deck,"title":Path(part.filename).stem[:160],"pages":len(pages)}
+                    entry = {"id":deck,"title":Path(part.filename).stem[:160],"pages":len(pages),
+                             "created_at":_iso_utc()}
                     with tempfile.TemporaryDirectory(dir=root) as staging:
                         dest = Path(staging)/"pages"
                         await _disk(_prepare_pages, dest, pages, entry)
@@ -209,5 +286,21 @@ def setup_deck_routes(app, authorized, root=None):
             raise web.HTTPNotFound()
         return web.FileResponse(path,headers={"Cache-Control":"private, max-age=3600","X-Content-Type-Options":"nosniff"})
 
+    async def decks_list(req):
+        if not authorized(req):
+            raise web.HTTPUnauthorized()
+        try:
+            entries = await _disk(_scan_decks, root)
+        except OSError:
+            # A single unreadable meta is skipped in the scan; a broken library
+            # directory still yields an empty list instead of a 500.
+            logger.warning("[DECK] phase=list reason=scan_failed")
+            entries = []
+        return web.json_response({"decks":entries},
+                                 headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
+
     app.router.add_post("/api/show/decks",upload)
+    # GET 必须显式注册：根静态目录 add_static('/') 是前缀资源，aiohttp 在
+    # 「路径命中但方法不允许」后会继续匹配后续资源，未注册的 GET 会被静态处理器吞成 404。
+    app.router.add_get("/api/show/decks",decks_list)
     app.router.add_get("/api/show/decks/{deck}/{page}.jpg",image)

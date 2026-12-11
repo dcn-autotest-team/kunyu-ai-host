@@ -267,6 +267,72 @@ def _admin_authorized(request: web.Request) -> bool:
     return hmac.compare_digest(str(provided), token)
 
 
+# 运行时帧率的来源顺序：环境变量（app.py 的 load_dotenv 已注入）> .env 文件 > argparse opt.fps。
+# argparse 默认值（config.py --fps default=25）只是 25fps 时代的兜底，不代表运行中的渲染帧率，
+# 不能让运维在管理后台把 30fps 误读成 25。
+_FPS_ENV_KEYS = ("KUNYU_RENDER_FPS", "REMOTE_RENDER_FPS")
+_ENV_FILE_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env"
+)
+
+
+def _coerce_fps(raw):
+    """把任意来源的帧率值规范成 int；非法/越界返回 None（交给下一级来源）。"""
+    try:
+        fps = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return None
+    return fps if 1 <= fps <= 60 else None
+
+
+def _env_file_fps(path=None):
+    """从 .env 读取帧率（未跑 load_dotenv 的进程/单测兜底）；读不到返回 None。"""
+    env_path = path or _ENV_FILE_PATH
+    try:
+        with open(env_path, "r", encoding="utf-8") as fh:
+            values = {}
+            for line in fh:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, _, val = line.partition("=")
+                key = key.strip()
+                if key in _FPS_ENV_KEYS and key not in values:
+                    values[key] = val.strip().strip('"').strip("'")
+    except OSError:
+        return None
+    for key in _FPS_ENV_KEYS:
+        if key in values:
+            fps = _coerce_fps(values[key])
+            if fps:
+                return fps
+    return None
+
+
+def resolve_render_fps(opt=None, env_path=None):
+    """解析管理后台应展示的运行帧率：env > .env > opt.fps（都取不到返回 None）。
+
+    与 utils.recording.record_fps / server/webrtc 同源，保证只读快照和实际出帧一致。
+    """
+    for key in _FPS_ENV_KEYS:
+        fps = _coerce_fps(os.getenv(key))
+        if fps:
+            return fps
+    fps = _env_file_fps(env_path)
+    if fps:
+        return fps
+    return getattr(opt, "fps", None)
+
+
+def _config_snapshot(opt) -> dict:
+    """vars(opt) 快照，但 fps 用运行时来源覆盖 argparse 默认值。"""
+    cfg = dict(vars(opt))
+    runtime_fps = resolve_render_fps(opt)
+    if runtime_fps is not None:
+        cfg["fps"] = runtime_fps
+    return cfg
+
+
 def _redact_config(cfg: dict) -> dict:
     """减少配置面的敏感信息暴露：对疑似含密钥/凭证的键只保留类型提示。"""
     redacted = {}
@@ -285,7 +351,7 @@ async def admin_config(request):
     try:
         opt = request.app.get("opt")
         if opt:
-            return json_ok(data={"config": _redact_config(vars(opt))})
+            return json_ok(data={"config": _redact_config(_config_snapshot(opt))})
         return json_error("Config not found")
     except Exception as e:
         logger.exception('admin_config exception:')
@@ -464,5 +530,16 @@ def setup_routes(app):
         logger.info("[SHOW] show control enabled at /api/show/*")
     except Exception as e:
         logger.warning("[SHOW] failed to register show routes: %s", e)
+
+    # 会议实例生命周期：权威 instance_id（= 节目会话 id）留档与起停
+    try:
+        from server.meeting_routes import setup_meeting_routes
+        setup_meeting_routes(app)
+        logger.info("[MEETING] lifecycle routes enabled")
+    except Exception as e:
+        logger.warning("[MEETING] failed to register meeting routes: %s", e)
+
+    from server.history_routes import setup_history_routes
+    setup_history_routes(app)
 
     app.router.add_static('/', path='web')

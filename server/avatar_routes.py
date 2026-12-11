@@ -739,7 +739,8 @@ async def activate_avatar(request):
             needs_rebind = (effective_voice != (prior_voice or default_voice)
                             or _active_voice_mismatch(request.app, effective_voice))
         # A director lease is not a media lifecycle. While the stage is kept
-        # connected, a profile edit must not restart it (even across outages).
+        # connected, a face change must not restart the renderer (even across
+        # outages); a voice-only edit only rebinds the media session.
         if avatar_id != old or voice_changed or needs_rebind:
             if capture_only:
                 # Voice lookup may await I/O. A host/viewer could have started since entry.
@@ -757,8 +758,11 @@ async def activate_avatar(request):
                 keeping = (media["desired"] == "connected"
                            or (output.get("stage", {}).get("online") and media.get("sessionid")
                                and media.get("conn") in ("connected", "connecting")))
-                if keeping:
-                    return json_error("数字人连接保留中，请先结束会议再切换形象或音色", status=409)
+                # 只换音色可以就地重绑媒体会话（下面 needs_rebind 会发
+                # avatar_reconnect），不动形象/渲染进程，连接保留中也能生效；
+                # 换形象要重启渲染，仍要求先结束会议。
+                if keeping and avatar_id != old:
+                    return json_error("数字人连接保留中，请先结束会议再切换形象", status=409)
         if avatar_id == old:
             if voice_changed:
                 try:

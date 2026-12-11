@@ -164,7 +164,11 @@ class StageAudio:
         self.watch(generation)
         started = False
         try:
-            raw = await asyncio.wait_for(produce(), timeout=35)
+            produced = await asyncio.wait_for(produce(), timeout=35)
+            # produce may return just bytes (WAV file) or (bytes, text) for typed
+            # reminders; the typed text is forwarded so the stage can show the
+            # matching caption while the clip plays.
+            raw, caption = produced if isinstance(produced, tuple) else (produced, None)
             if not self.valid(generation):
                 raise error("提醒已取消，未播出。", 409, "cancelled")
             self.validate(lease, revision)
@@ -176,10 +180,13 @@ class StageAudio:
             self.deadline = time.monotonic() + 8 + duration + 1
             if not await self.sync_lease() or not self.valid(generation):
                 raise error("大屏连接已变化，未播出。", 409, "cancelled")
-            response = await self.bridge.send_command("stage_audio_play", {
+            args = {
                 "clip_id": clip_id, "generation": generation, "lease_id": lease,
                 "expires_at": int(time.time()*1000) + 8000
-            }, revision, timeout=8)
+            }
+            if caption:
+                args["text"] = caption
+            response = await self.bridge.send_command("stage_audio_play", args, revision, timeout=8)
             if not self.valid(generation):
                 raise error("提醒已被停止。", 409, "cancelled")
             if not self.ack(response, "started"):
@@ -233,7 +240,7 @@ async def read_file(request):
 
 async def produce(request):
     if request.content_type == "multipart/form-data":
-        return await read_file(request)
+        return await read_file(request), None
     if request.content_type != "application/json":
         raise error("请选择文字或 WAV 文件。", 415, "invalid")
     raw = bytearray()
@@ -251,7 +258,7 @@ async def produce(request):
     from server.programme_routes import SynthError, _synth_wav
     try:
         audio, _, _ = await _synth_wav(request, text.strip(), 30, max_bytes=MAX_BYTES)
-        return audio
+        return audio, text.strip()
     except SynthError as exc:
         raise error(exc.message, exc.status, exc.code)
 

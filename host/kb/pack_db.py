@@ -153,6 +153,30 @@ def load_chunks(meeting_id, db_path=None):
         conn.close()
 
 
+def clone_pack(source_id, target_id, db_path=None):
+    """把一个会议/事件包的 KB 复制到新会议实例命名空间。
+
+    事件包资料按业务 ``event_id`` 上传；每场会议用唯一 ``instance_id``。开场时
+    把事件包资料复制到实例命名空间，既保留每场隔离，又不用现场重新上传。
+    返回复制的 chunk 数；源包不存在时返回 0。
+    """
+    source_id = str(source_id or "").strip()
+    target_id = str(target_id or "").strip()
+    if not source_id or not target_id or source_id == target_id:
+        return 0
+    source = get_pack(source_id, db_path=db_path)
+    if not source:
+        return 0
+    fields = {key: source.get(key) for key in (
+        "provider", "status", "error", "manual_md", "chunk_count",
+        "brief_ready", "brief_md", "started_at", "queue_at")}
+    upsert_pack(target_id, docs=source.get("docs") or [],
+                raw=source.get("raw") or {}, db_path=db_path, **fields)
+    chunks = load_chunks(source_id, db_path=db_path)
+    save_chunks(target_id, chunks, db_path=db_path)
+    return len(chunks)
+
+
 def delete_pack(meeting_id, db_path=None):
     conn = connect(_db(db_path))
     try:

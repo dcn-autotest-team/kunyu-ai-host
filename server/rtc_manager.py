@@ -7,7 +7,7 @@ import asyncio
 import os
 import re
 import time
-from typing import Dict
+from typing import Dict, Optional
 import queue
 
 from aiohttp import web
@@ -60,12 +60,14 @@ from server.session_manager import DuplicateSessionError, MaxSessionError, sessi
 # 客户端自定义 sessionid 只允许这些字符；它会进入录制临时文件名和命令参数
 _SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
-# 「仍在播」hold 每 60s 复核一次，但复核不能无限续命（PR60 的 60s 后门）：
-# 舞台页/画面证明消失后，最多再复核 10 次或 10 分钟就回收，避免僵尸会话
-# 长期占住卡 6 的渲染资源。
-STAGE_HOLD_RECHECK_SEC = 60.0
-STAGE_HOLD_MAX_RECHECKS = 10
-STAGE_HOLD_MAX_SEC = 600.0
+# 「舞台页还在播」的 hold：每 60s 复核一次，但不能无限续命（PR60 的 60s 后门）。
+# 2026-12-11 起 hold 不再要求“会议进行中”：舞台页在线且仍持有节目意图，就认为
+# 操作员要继续播，短暂断网/页面重连期间不释放渲染会话（否则回来要冷加载 10s）。
+# 默认仍是 10 分钟上限（与原 PR60 相同），可用环境变量收紧/放宽；无论多久都必须
+# 有上限，避免僵尸页长期占住卡 6 的渲染资源。
+STAGE_HOLD_RECHECK_SEC = float(os.environ.get("KUNYU_STAGE_HOLD_RECHECK_SEC", "60"))
+STAGE_HOLD_MAX_RECHECKS = int(os.environ.get("KUNYU_STAGE_HOLD_MAX_RECHECKS", "10"))
+STAGE_HOLD_MAX_SEC = float(os.environ.get("KUNYU_STAGE_HOLD_MAX_SEC", "600"))
 
 
 class InvalidOfferError(ValueError):
@@ -412,15 +414,115 @@ class RTCManager:
         opt = getattr(session, "opt", None)
         return getattr(opt, "programme_voice", None)
 
-    async def _browser_session(self, params, resume=None, viewer_id=None):
+    def current_program_session(self) -> Optional[str]:
+        """当前可复用的节目会话（舞台页已连上时，会议直接采用它）。"""
+        sid = self._current_program_sid()
+        if sid and sid != "prewarm" and session_manager.get_session(sid) is not None:
+            return sid
+        return None
+
+    async def ensure_program_session(self, sessionid: str) -> str:
+        """确保一个命名的节目会话存在，供 display 通过 /offer 订阅。
+
+        控制面（kickoff/会议注册）在任何浏览器 offer 之前调用：节目由服务端
+        建好一次，display 只是 MediaRelay 的订阅者，不建自己的会话、不占舞台
+        位。这里不要求 pc/offer，也不把调用当成会议活动或改动 brain 绑定。
+        """
+        sid = str(sessionid or "").strip()
+        if not sid:
+            raise ValueError("sessionid is required")
+        # 上一轮 close 还没回收完时先等它结束，避免在正在销毁的 avatar 上
+        # 建出一个注定随会话消失的 program。
+        pending = self._closing_sessions.get(sid)
+        if pending is not None:
+            try:
+                await asyncio.shield(pending[1])
+            except Exception:  # noqa: BLE001
+                logger.debug("[RTC] waiting closed programme session failed", exc_info=True)
+        async with self._program_lock:
+            avatar = session_manager.get_session(sid)
+            if avatar is not None and self._programs.get(sid) is not None:
+                self._cancel_release(sid)
+                return sid
+            if avatar is None:
+                try:
+                    await session_manager.create_session({}, sid)
+                except DuplicateSessionError:
+                    # 外部并发建好了同一个 sid：继续复用它。
+                    pass
+                except (ValueError, FileNotFoundError) as exc:
+                    raise InvalidOfferError("invalid avatar session parameters") from exc
+                avatar = session_manager.get_session(sid)
+                if avatar is None:
+                    raise InvalidOfferError("avatar session was not created")
+            self._ensure_program(sid, avatar)
+            self._cancel_release(sid)
+            logger.info("[RTC] programme session ensured session=%s", sid)
+            return sid
+
+    async def close_program_session(self, sessionid: str):
+        """关闭一个节目会话；sid 已不存在时视为成功。"""
+        if not sessionid:
+            return
+        try:
+            await self.close_session(sessionid)
+        except KeyError:
+            pass
+
+    async def _join_display_program(self, meeting, viewer_id=None):
+        """display 只加入已有节目；没有节目时绝不新建会话。"""
+        current = self._current_program_sid()
+        if meeting:
+            if session_manager.get_session(meeting) is None or current != meeting:
+                raise ProgrammeChangedError("会议未开始或已结束")
+            target = meeting
+        else:
+            if not current:
+                raise ProgrammeChangedError("没有正在进行的会议")
+            target = current
+        self._cancel_release(target)
+        if viewer_id:
+            # 同一标签页刷新：只替换它自己的旧连接，其他 display 不受影响。
+            await self._replace_browser_peers(target, viewer_id)
+        logger.info("[RTC] display joins programme session=%s", target)
+        return target, False
+
+    async def _browser_session(self, params, resume=None, viewer_id=None, role=None):
         """浏览器页面的会话选择：续接 -> 复用当前节目 -> 新建。
 
         resume 只用于“同一标签页刷新/离开后回来”，此时关闭旧 pc、复用
         同一个 avatar/player；普通新页面则作为观众加入当前节目。
+        role=viewer（display 别名）只能加入已有节目，不会新建会话；stage
+        仍保持旧的建会话/重建语义。
         返回 (sessionid, created)。
         """
         force_new = bool(params.pop("new_session", False))
+        meeting = str(params.pop("meeting", "") or "").strip() or None
+        # 会议身份（instance）不等于节目会话；/offer 解析后把目标媒体会话放这里。
+        program = str(params.pop("_meeting_program", "") or "").strip() or meeting
+        # 直接调用 _browser_session 的调用方也可以传 display/operator 别名。
+        role = str(role or "").strip().lower()
+        role = {"operator": "stage", "display": "viewer"}.get(role, role)
+        # Compatibility guard for stage pages built before 2026-12-11: when the
+        # programme voice setting is empty they compared it with the session's
+        # default voice and forced new_session on every reconnect. A browser
+        # reconnect with a viewer_id and no explicit refaudio is not a request
+        # to rebuild the programme; join the current one. Benchmark/tooling
+        # offers (no viewer_id) keep their explicit new-session semantics.
+        if force_new and viewer_id and not str(params.get("refaudio") or "").strip():
+            current = self._current_program_sid()
+            if current:
+                logger.info("[RTC] browser new_session without refaudio joins "
+                            "current programme session=%s", current)
+                force_new = False
         async with self._program_lock:
+            if role == "viewer":
+                # display/viewer 是只读订阅方：只能加入当前节目，不能新建。
+                return await self._join_display_program(program, viewer_id=viewer_id)
+            if program:
+                current = self._current_program_sid()
+                if session_manager.get_session(program) is None or current != program:
+                    raise ProgrammeChangedError("会议未开始或已结束")
             # A cached browser SID identifies a returning viewer, not permission
             # to switch an ongoing meeting. The previous programme can remain
             # alive while another screen is using it or during detach grace.
@@ -440,7 +542,18 @@ class RTCManager:
             resumed = None
             if resume and session_manager.get_session(resume) is not None:
                 resumed = resume
-            target = None if force_new else (resumed or self._current_program_sid())
+            current = self._current_program_sid()
+            # 舞台页还存着上一场/上一进程的旧 session 时，只要当前还有节目
+            # 在播，就接当前节目，不把旧会话从宽限期里复活（否则同一条大屏
+            # 会在一堆历史 session 之间跳）。
+            prefer_current = bool(role in ("stage", "host") and current
+                                  and resumed and current != resumed)
+            target = None if force_new else (
+                current if prefer_current else (resumed or current))
+            if prefer_current and viewer_id:
+                await self._replace_browser_peers(resumed, viewer_id)
+                logger.info("[RTC] stage resumes current programme %s instead of stale %s",
+                            current, resumed)
             if force_new:
                 active = self._meeting_active_session()
                 for sid in list(self._programs):
@@ -488,6 +601,8 @@ class RTCManager:
             if viewer_id is not None:
                 viewer_id = str(viewer_id).strip()[:64] or None
             role = str(params.pop("role", "") or "").strip().lower()
+            # operator/display 是控制面/媒体面的新名字；旧 stage/viewer 继续可用。
+            role = {"operator": "stage", "display": "viewer"}.get(role, role)
             if role not in ("stage", "host", "viewer"):
                 role = None
             if resume_only:
@@ -500,7 +615,7 @@ class RTCManager:
                     self._cancel_release(sessionid)
             else:
                 sessionid, created = await self._browser_session(
-                    params, resume=resume, viewer_id=viewer_id
+                    params, resume=resume, viewer_id=viewer_id, role=role
                 )
         else:
             await self._enforce_single_active_session(sessionid)
@@ -584,12 +699,28 @@ class RTCManager:
         if resume_only and (params.get("role") != "stage" or not isinstance(params.get("resume"), str)
                             or not params["resume"].strip() or params.get("new_session") or params.get("refaudio")):
             return web.json_response({"code": -1, "msg": "invalid stage resume"}, status=400)
+        meeting = str(params.get("meeting") or "").strip()
+        if meeting:
+            # 会议实例 id 与节目会话 id 解耦：instance 是每场唯一身份，
+            # program_session_id 是舞台页/display 共享的媒体会话。
+            registry = request.app.get("meeting_registry")
+            record = registry.get(meeting) if registry is not None else None
+            if record is None or record.get("state") not in ("live", "closing"):
+                return web.json_response({"code": -1, "msg": "会议未开始或已结束"}, status=409)
+            program = str(record.get("program_session_id") or "").strip()
+            if not program or session_manager.get_session(program) is None:
+                return web.json_response({"code": -1, "msg": "会议节目会话不可用"}, status=409)
+            params["_meeting_program"] = program
         offer = RTCSessionDescription(sdp=params["sdp"], type="offer")
 
         t_start = time.monotonic()
         try:
             pc, sessionid = await self._negotiate(params, offer, browser=True, resume_only=resume_only)
         except ProgrammeChangedError as e:
+            # 大屏续接被拒的可追溯证据：页面会据此丢弃旧 sid 并重建节目。
+            if resume_only:
+                logger.info("[RTC] stage resume rejected resume=%s (%s)",
+                            str(params.get("resume") or "-")[:40], e)
             return web.json_response({"code": -1, "msg": str(e)}, status=409)
         except SessionBusyError as e:
             logger.warning("Rejecting offer: %s", e)

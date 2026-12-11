@@ -39,6 +39,8 @@ from utils.logger import logger
 
 # ─── 常量 ────────────────────────────────────────────────────────────────
 STAGE_STALE_SEC = 12.0
+# 预检 avatar/frame 判据矛盾时的诊断日志节流（同一 ShowState 实例）。
+PREFLIGHT_MISMATCH_LOG_SEC = 60.0
 DEFAULT_LEASE_TTL_SEC = 15.0
 MAX_LEASE_TTL_SEC = 300.0
 MAX_PREV = 20
@@ -324,14 +326,24 @@ class ShowState:
             },
         }
         self._meeting: Dict[str, Any] = {
-            "running": False, "state": None,
+            "running": False, "state": None, "phase": None,
             "item_title": None, "remaining_sec": None,
+            # 服务端权威的每场会议实例；event_id 只是业务大会标识（可跨场）。
+            "instance_id": None, "event_id": None,
+            "program_session_id": None,
+            "started_at": None, "starts_at": None, "ended_at": None,
+            "title": None, "share_url": None,
         }
         self._stage_connected = False
         self._stage_last_seen_ms: Optional[int] = None
         self._stage_page: Optional[str] = None
         self._stage_viewport: Optional[Dict[str, Any]] = None
         self._stage_applied_revision: Optional[int] = None
+
+        # 预检矛盾诊断（E2E-23，只读观测）：最近一次 presented=true 的时间，
+        # 与 60s 日志节流戳。只在内存，不进 snapshot/持久化（不改契约）。
+        self._presented_ts_ms: Optional[int] = None
+        self._preflight_mismatch_log_ms: Optional[int] = None
 
         self._frame_bytes: Optional[bytes] = None
         self._frame_ts_ms: Optional[int] = None
@@ -611,15 +623,54 @@ class ShowState:
             "height": self._frame_size[1],
         }
 
+    def _maybe_log_preflight_mismatch(self, now: int, *, avatar_ok: bool,
+                                      frame_ok: bool, presented: bool,
+                                      media_connected: bool, online: bool,
+                                      frame_age_sec: Optional[float]) -> None:
+        """E2E-23：媒体重绑窗口内 avatar/frame 判据矛盾时留一条结构化日志。
+
+        只读诊断：不改 status/checks/detail/判定，也不进 snapshot；同一实例
+        60s 内最多一条，避免 3s 轮询把日志刷满。presented_age_ms=-1 表示本
+        实例从未见过 presented=true；frame_age_ms=-1 表示还没有舞台缩略图。
+        """
+        if not (avatar_ok != frame_ok or (not presented and frame_ok)):
+            return
+        last = self._preflight_mismatch_log_ms
+        if last is not None and 0 <= now - last < int(PREFLIGHT_MISMATCH_LOG_SEC * 1000):
+            return
+        self._preflight_mismatch_log_ms = now
+        presented_age_ms = -1
+        if self._presented_ts_ms is not None:
+            presented_age_ms = max(0, now - self._presented_ts_ms)
+        frame_age_ms = -1
+        if frame_age_sec is not None:
+            frame_age_ms = max(0, int(round(frame_age_sec * 1000)))
+        logger.info(
+            "[PREFLIGHT] mismatch avatar_ok=%s frame_ok=%s presented_age_ms=%s "
+            "frame_age_ms=%s media_connected=%s stage_online=%s revision=%s",
+            avatar_ok, frame_ok, presented_age_ms, frame_age_ms,
+            media_connected, online, self._revision,
+        )
+
     def _preflight_data(self, now: int) -> Dict[str, Any]:
         online = self.stage_online(now)
         connected = bool(self._stage_connected)
         lease = self.active_lease(now)
         frame = self._frame_info(now)
         media_connected = self._avatar["conn"] == "connected"
-        avatar_ok = online and media_connected and self._avatar["video"]["presented"] and not self._avatar["stalled"]
+        presented = bool(self._avatar["video"]["presented"])
+        # 单一“舞台仍在出帧”真值：frame 检查与 avatar 兜底共用同一判据。
         frame_ok = bool(frame["available"] and frame["age_sec"] is not None
                         and frame["age_sec"] <= 5.0)
+        # 媒体重绑窗口内 presented 会短暂回落，但舞台仍按会话持续出帧；此时用
+        # 新鲜舞台帧兜底判画面正常，避免 avatar(等待首帧) 与 frame(刚有帧) 互相打脸。
+        avatar_ok = (online and media_connected and not self._avatar["stalled"]
+                     and (presented or frame_ok))
+        # 只在判据矛盾时留诊断日志，落定“矛盾是真实窗口还是轮询/重绑假象”。
+        self._maybe_log_preflight_mismatch(
+            now, avatar_ok=avatar_ok, frame_ok=frame_ok, presented=presented,
+            media_connected=media_connected, online=online,
+            frame_age_sec=frame["age_sec"])
         checks = [
             {
                 "id": "stage", "label": "舞台页在线", "ok": online, "critical": True,
@@ -629,7 +680,9 @@ class ShowState:
             },
             {
                 "id": "avatar", "label": "数字人画面", "ok": avatar_ok, "critical": True,
-                "detail": ("节目画面已呈现" if avatar_ok else "画面停滞" if media_connected and self._avatar["stalled"]
+                "detail": ("节目画面已呈现" if avatar_ok and presented
+                           else "画面持续输出（按舞台帧判定）" if avatar_ok
+                           else "画面停滞" if media_connected and self._avatar["stalled"]
                            else "媒体已接通，等待舞台首帧" if media_connected else "媒体连接 %s" % self._avatar["conn"]),
             },
             {
@@ -798,6 +851,11 @@ class ShowState:
         target = self._avatar["video"]
         target["presented"] = (isinstance(video, dict) and video.get("presented") is True
                                and conn == "connected")
+        if target["presented"]:
+            # presented_age_ms 表示“最近一次 presented=true 距今”：舞台每 2s
+            # status 都会重报 ACK，所以每次 true 都刷新；回落时保留最后一次
+            # true 的时间（仅内存，不进 snapshot）。
+            self._presented_ts_ms = now
         if isinstance(video, dict):
             width = _as_int(video.get("width"))
             height = _as_int(video.get("height"))
@@ -834,15 +892,19 @@ class ShowState:
         if not isinstance(data, dict):
             return
         now = int(now_ms if now_ms is not None else self._clock())
-        for key in ("running", "state", "item_title", "remaining_sec"):
+        for key in ("running", "state", "phase", "item_title", "remaining_sec",
+                    "instance_id", "event_id", "program_session_id",
+                    "started_at", "starts_at", "ended_at", "title", "share_url"):
             if key not in data:
                 continue
             if key == "running":
                 val = _as_bool(data.get(key))
                 if val is not None:
                     self._meeting["running"] = val
-            elif key == "remaining_sec":
+            elif key in ("remaining_sec", "started_at", "starts_at", "ended_at"):
                 self._meeting[key] = _as_int(data.get(key))
+            elif key == "share_url":
+                self._meeting[key] = _text(data.get(key), 1000) or None
             else:
                 self._meeting[key] = _text(data.get(key), 300) or None
         self._updated_at = now

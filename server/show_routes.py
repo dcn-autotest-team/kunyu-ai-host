@@ -130,6 +130,10 @@ class StageBridge:
         self._reject_log: Dict[str, float] = {}
         # 只读观众屏：接收同一份 ShowState，不执行命令、不报帧、不占舞台位。
         self.viewers: set = set()
+        # 观众屏是否真的在屏幕前（浏览器 visibilityState）。后台/最小化页
+        # 不能作为“把现役舞台页让出去”的理由，否则两个后台页会互相顶成
+        # 10s 一次的乒乓。缺省 None 视为未知（旧客户端按可见处理）。
+        self.viewer_visible: Dict[Any, Optional[bool]] = {}
         self._promote_task: Optional[asyncio.Task] = None
         # 现役页“连得上但上不了屏”（零尺寸/后台）的起点（monotonic）。只在
         # 现役页身份下有效：attach 换人、页面离开、视口恢复可呈现都清零。
@@ -241,7 +245,15 @@ class StageBridge:
             if not owner or owner != old_owner:
                 sid = self.state.presented_stage_sid()
                 peer = self.media_viewer
-                if sid and (not stale or (peer is not None and peer.recent_video_for(sid))):
+                # “节目还在出画”不等于“这块屏能看见”。现役页如果是零尺寸
+                # 容器，或者新页明确可见而现役页明确在后台，它就不在任何
+                # 屏幕上；此时再拿“current programme active”挡住接管，真正
+                # 的大屏会被永久 4008 挡在待命（2026-12-10/12-11 生产实测）。
+                # 必须由**明确可见**的新页接管，否则两个后台页会 10s 一次互顶。
+                blind_incumbent = visible is True and (
+                    self.state.stage_viewport_zero() or self.state.stage_viewport_hidden())
+                if (sid and not blind_incumbent
+                        and (not stale or (peer is not None and peer.recent_video_for(sid)))):
                     self._log_reject("stage rejected owner=%s page=%s (current programme active)",
                                      owner, page)
                     return False
@@ -251,10 +263,11 @@ class StageBridge:
                 logger.info("[SHOW] stage takeover from stale incumbent owner=%s page=%s "
                             "(incumbent owner=%s, heartbeat stopped)",
                             owner, page, old_owner)
-            elif self.state.stage_viewport_zero():
+            elif visible is True and self.state.stage_viewport_zero():
                 # 没有真实窗口的页面（无头浏览器/零尺寸容器）心跳和帧回传
                 # 都正常，却永远上不了任何屏幕；它不能占住唯一舞台位，
                 # 否则会场大屏只能一直待命（2026-12-10 生产实测）。
+                # 只有明确可见的新页才接管：后台页接管只会换一个看不见的页。
                 logger.info("[SHOW] stage takeover from invisible incumbent owner=%s page=%s "
                             "(incumbent owner=%s, viewport width=0)",
                             owner, page, old_owner)
@@ -327,11 +340,14 @@ class StageBridge:
             await self.broadcast_state()
 
     # ─── 观众屏（只读广播）──────────────────────────────────────────
-    async def add_viewer(self, ws: web.WebSocketResponse) -> None:
+    async def add_viewer(self, ws: web.WebSocketResponse,
+                         visible: Optional[bool] = None) -> None:
         self.viewers.add(ws)
+        self.viewer_visible[ws] = visible
 
     async def remove_viewer(self, ws: web.WebSocketResponse) -> None:
         self.viewers.discard(ws)
+        self.viewer_visible.pop(ws, None)
 
     async def broadcast_state(self, payload: Optional[Dict[str, Any]] = None) -> int:
         """把同一份 ShowState 发给所有观众屏：多屏显示一致，但都不执行命令。
@@ -465,9 +481,11 @@ class StageBridge:
         held = now - self._unpresentable_since
         if held < STAGE_UNPRESENTABLE_GRACE_SEC:
             return False
-        # 没有接班页（观众屏）就不赶人：留着一个零尺寸舞台页至少还能让
-        # 操作员在编导台看到“画面暂停”，赶走它只会让舞台彻底黑屏。
-        viewers = [v for v in self.viewers if not v.closed]
+        # 没有“真正在屏幕前”的接班页就不赶人：后台/最小化的观众屏不会去
+        # 接舞台位，把它们算进来只会让两个后台页每 10s 互顶一次。
+        # 缺省 None（旧客户端不报 visibility）按可见处理，保持旧行为。
+        viewers = [v for v in self.viewers if not v.closed
+                   and self.viewer_visible.get(v) is not False]
         if not viewers:
             return False
         owner = self.stage_owner
@@ -781,6 +799,18 @@ async def _meeting_watch_loop(app: web.Application) -> None:
         if not ended:
             continue
         try:
+            # 自然散会（语音/主持人自己收尾）也必须把会议实例置 closed；
+            # 节目会话保留给舞台页 idle/预览，不在这里 close。
+            registry = app.get("meeting_registry")
+            if registry is not None:
+                brain = host_runner.brain
+                sid = getattr(brain, "sessionid", None)
+                record = (registry.find_by_program_session(str(sid)) if sid else None) \
+                    or registry.active()
+                if record is not None and record.get("state") in ("live", "closing"):
+                    record = registry.close(record["instance_id"])
+                    from server.meeting_routes import _publish_meeting  # noqa: PLC0415
+                    await _publish_meeting(app, record, running=False, state="closed")
             bridge.stage_audio.revoke()
             await _clear_meeting_show(state, bridge)
         except Exception:  # noqa: BLE001
@@ -1011,10 +1041,14 @@ async def show_audio_post(request: web.Request) -> web.Response:
 # ─── WebSocket handlers ─────────────────────────────────────────────
 async def show_ws(request: web.Request) -> web.WebSocketResponse:
     role = str(request.query.get("role") or "stage").strip().lower()
+    # operator/display 是控制面/媒体面的新名字；旧 stage/viewer 继续可用。
+    display = role == "display"
+    role = {"operator": "stage", "display": "viewer"}.get(role, role)
     if role not in {"stage", "viewer"}:
         ws = web.WebSocketResponse(heartbeat=20)
         await ws.prepare(request)
-        await ws.send_json({"type": "error", "message": "only role=stage|viewer is accepted"})
+        await ws.send_json({"type": "error",
+                            "message": "only role=operator|display（兼容 stage|viewer）"})
         await ws.close(code=4400, message=b"unexpected role")
         return ws
     if not _authorized(request, ws=True):
@@ -1025,7 +1059,7 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
         return ws
 
     if role == "viewer":
-        return await show_viewer_ws(request)
+        return await show_viewer_ws(request, display=display)
 
     state = get_show_state(request.app)
     bridge: StageBridge = request.app[SHOW_STAGE]
@@ -1094,20 +1128,26 @@ async def show_ws(request: web.Request) -> web.WebSocketResponse:
     return ws
 
 
-async def show_viewer_ws(request: web.Request) -> web.WebSocketResponse:
+async def show_viewer_ws(request: web.Request, *, display: bool = False) -> web.WebSocketResponse:
     """只读观众屏：接收同一份 ShowState，不执行命令、不报帧、不占舞台位。
 
     多屏（大屏 + 监视器/副屏）都显示名牌、资料、字幕与安全画面；编导台的
-    命令执行、监视画面和输出开关仍然只认唯一的舞台页。
+    命令执行、监视画面和输出开关仍然只认唯一的舞台页。role=display 是
+    role=viewer 的别名，hello 里额外标记 display=True；媒体走 RTC /offer。
     """
     state = get_show_state(request.app)
     bridge: StageBridge = request.app[SHOW_STAGE]
     ws = web.WebSocketResponse(heartbeat=20)
     await ws.prepare(request)
+    visible_param = str(request.query.get("visible") or "").strip().lower()
+    visible = True if visible_param in {"1", "true", "yes"} else (
+        False if visible_param in {"0", "false", "no"} else None)
     try:
-        await bridge.add_viewer(ws)
-        await ws.send_json({"type": "hello", "data": {
-            "state": state.snapshot(), "viewer": True}})
+        await bridge.add_viewer(ws, visible=visible)
+        hello = {"state": state.snapshot(), "viewer": True}
+        if display:
+            hello["display"] = True
+        await ws.send_json({"type": "hello", "data": hello})
         async for msg in ws:
             if msg.type != web.WSMsgType.TEXT:
                 continue
@@ -1116,6 +1156,8 @@ async def show_viewer_ws(request: web.Request) -> web.WebSocketResponse:
             except Exception:  # noqa: BLE001
                 continue
             if isinstance(payload, dict) and str(payload.get("type") or "") == "ping":
+                if isinstance(payload.get("visible"), bool):
+                    bridge.viewer_visible[ws] = payload["visible"]
                 await ws.send_json({"type": "pong"})
     except (asyncio.CancelledError, ConnectionResetError):
         pass
@@ -1149,20 +1191,22 @@ async def show_monitor(request: web.Request) -> web.WebSocketResponse:
 
 
 def _stage_hold_marker(state, bridge, sid):
-    """Retain a render resource only, never issue a control lease or a media grant."""
+    """Retain a render resource only, never issue a control lease or a media grant.
+
+    A live stage page is itself the intent to keep broadcasting: the operator
+    may just be on another tab, or the media leg may be briefly broken while
+    the page is still connected. That intent no longer waits for a meeting in
+    progress. Unbounded retention is capped by rtc_manager's recheck count /
+    total-time limits, which reclaim zombie sessions on their own.
+    """
     if not bridge.online() or not bridge.media_key or not bridge.stage_owner:
         return None
     intent = state.held_stage_intent(sid)
     if not intent:
         return None
-    from host.runner import LIVE_STATES, runner
-    brain = runner.brain
-    if (not brain or brain.state not in LIVE_STATES or brain.sessionid != sid or
-            not runner.started_at):
-        return None
-    # Independent host-run and primary-grant identities prevent retention leaking
-    # into a replacement show or onto a different screen reusing the same SID.
-    return (id(bridge.stage_ws), id(brain), intent, runner.started_at, bridge.stage_ws, brain)
+    # Identity binding to the current stage socket and its primary grant keeps
+    # retention from leaking onto a replacement show or a different screen.
+    return (id(bridge.stage_ws), intent, bridge.stage_ws)
 
 
 def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None,
@@ -1176,6 +1220,31 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
     rtc = app.get("rtc_manager")
     if rtc is not None:
         rtc.stage_hold_marker = lambda sid: _stage_hold_marker(state, bridge, sid)
+
+    opt = app.get("opt")
+    if rtc is not None and opt is not None:
+        from server.program_supervisor import ProgramSupervisor
+        render_url = getattr(opt, "render_url", "") or os.getenv(
+            "RENDER_URL", "http://127.0.0.1:18830")
+        supervisor = ProgramSupervisor(bridge, state, rtc, render_url)
+        app["program_supervisor"] = supervisor
+
+        async def _start_program_supervisor(app: web.Application) -> None:
+            app["program_supervisor_task"] = asyncio.create_task(supervisor.run())
+
+        async def _stop_program_supervisor(app: web.Application) -> None:
+            task = app.get("program_supervisor_task")
+            if task is None:
+                return
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
+        app.on_startup.append(_start_program_supervisor)
+        app.on_cleanup.append(_stop_program_supervisor)
+
     app[SHOW_MATERIALS] = MaterialReader()
     app.on_cleanup.append(app[SHOW_MATERIALS].close)
 
@@ -1220,6 +1289,8 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
     meeting_session.setup(app, authorized=_authorized, configured=_env_token, show_state=get_show_state)
     director_resume_routes.setup(app, authorized=_authorized, configured=_env_token, get_state=get_show_state)
     setup_stage_audio(app, app[SHOW_STAGE], _authorized)
+    from server.rehearsal_plan import setup_rehearsal_plan_routes
+    setup_rehearsal_plan_routes(app, _authorized)
     app.router.add_get("/api/show/state", show_state_get)
     app.router.add_get("/api/show/preflight", show_preflight_get)
     app.router.add_get("/api/show/audit", show_audit_get)

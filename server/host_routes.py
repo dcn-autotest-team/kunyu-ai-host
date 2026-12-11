@@ -6,9 +6,10 @@ import re
 import tempfile
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from functools import wraps
 from pathlib import Path
+from urllib.parse import quote
 
 import aiohttp
 from aiohttp import web
@@ -16,8 +17,9 @@ from aiohttp import web
 from host.runner import devices, runner, latest_minutes_path, MINUTES_DIR, LIVE_STATES
 from host.last_chat import read_last_chat
 from host.minutes.store import (
-    list_meetings, list_minutes_docs, lookup_markdown, meeting_db_path,
+    connect, list_meetings, list_minutes_docs, lookup_markdown, meeting_db_path,
 )
+from server import deck_routes, share_token
 from server.session_manager import session_manager
 from server.stage_audio import ending as stage_audio_ending
 from tts.voice_switch import get_gate as get_voice_switch_gate
@@ -29,6 +31,73 @@ MAX_TRANSCRIBE_BYTES = 10 * 1024 * 1024
 VOICE_AB_DIR = Path(os.getenv("VOICE_AB_DIR", "data/voice_ab"))
 _lifecycle_lock = web.AppKey("host_lifecycle_lock", asyncio.Lock)
 _AVATAR_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
+
+
+def _meeting_registry(app: web.Application):
+    return app.get("meeting_registry")
+
+
+async def _meeting_started(app: web.Application, status, params) -> None:
+    """Legacy /api/host/start also gets a first-class meeting instance.
+
+    New clients use /api/meeting/start (server-owned programme session); old
+    host pages still bring their own sessionid. Adopt it as the instance so
+    every meeting has a unique id, a registry record and a close path.
+    """
+    registry = _meeting_registry(app)
+    if registry is None or not isinstance(status, dict):
+        return
+    sessionid = str(status.get("sessionid") or "").strip()
+    if not sessionid:
+        return
+    record = registry.get(sessionid)
+    if record is None:
+        try:
+            record = registry.create(
+                event_id=(params or {}).get("meeting_id"),
+                instance_id=sessionid,
+                program_session_id=sessionid,
+                agenda=(params or {}).get("agenda"),
+            )
+        except ValueError:
+            record = registry.get(sessionid)
+    if record is None:
+        return
+    try:
+        from server.meeting_routes import _publish_meeting  # noqa: PLC0415
+        await _publish_meeting(app, record, running=True, state="discussing")
+    except Exception:  # noqa: BLE001
+        logger.warning("[HOST] publish meeting instance failed", exc_info=True)
+
+
+async def _meeting_closed(app: web.Application, sessionid=None,
+                          *, publish_state: bool = True,
+                          close_media: bool = False) -> None:
+    registry = _meeting_registry(app)
+    sid = str(sessionid or "").strip()
+    record = None
+    if registry is not None:
+        record = registry.get(sid) if sid else registry.active()
+        if record is not None:
+            try:
+                record = registry.close(record["instance_id"])
+            except ValueError:
+                record = registry.get(record.get("instance_id") or "")
+    rtc = app.get("rtc_manager")
+    if close_media and rtc is not None and hasattr(rtc, "close_program_session"):
+        target = (record or {}).get("program_session_id") or sid
+        if target:
+            try:
+                await rtc.close_program_session(target)
+            except Exception:  # noqa: BLE001
+                logger.warning("[HOST] close_program_session failed: %s", target, exc_info=True)
+    if record is not None and publish_state:
+        try:
+            from server.meeting_routes import _publish_meeting  # noqa: PLC0415
+            await _publish_meeting(app, record, running=False, state="closed")
+        except Exception:  # noqa: BLE001
+            logger.warning("[HOST] publish closed meeting failed", exc_info=True)
+
 
 
 def _serialize_lifecycle(handler):
@@ -75,6 +144,20 @@ async def start(request):
     brain = runner.brain
     old = brain.sessionid if brain else None
     was_live = bool(brain and brain.state in LIVE_STATES)
+    # 旧页面仍自带 sessionid；把它登记为会议实例，并让 brain 的 meeting_id
+    # 直接使用实例 id（KB/纪要/状态快照因此按场隔离）。事件包业务 id
+    # (params.meeting_id) 只作为 event_id 留档，开场时把它的 KB 复制到实例。
+    registry = _meeting_registry(request.app)
+    instance_id = str(params.get("sessionid") or "").strip() if registry is not None else ""
+    event_id = str(params.get("meeting_id") or "").strip()
+    brain_meeting_id = instance_id or params.get("meeting_id")
+    if instance_id and event_id and event_id != instance_id:
+        try:
+            from host.kb.pack_db import clone_pack  # noqa: PLC0415
+            clone_pack(event_id, instance_id)
+        except Exception:  # noqa: BLE001
+            logger.warning("[HOST] clone event KB pack failed: %s -> %s",
+                           event_id, instance_id, exc_info=True)
     try:
         status = await asyncio.to_thread(
             runner.start,
@@ -83,7 +166,7 @@ async def start(request):
             params.get("mode") or "loopback",
             params.get("wav_path"),
             params.get("device"),
-            params.get("meeting_id"),
+            brain_meeting_id,
             capture=params.get("capture") or "server",
             event=event,
             start_at=start_at,
@@ -93,6 +176,7 @@ async def start(request):
     except Exception as e:
         logger.exception("[HOST] start failed:")
         return web.json_response({"code": "internal", "message": str(e)}, status=500)
+    await _meeting_started(request.app, status, params)
     if was_live and old and status.get("sessionid") and status["sessionid"] != old:
         await _cleanup_old_session(request, old)
     rtc = request.app.get("rtc_manager")
@@ -122,6 +206,15 @@ async def rebind(request):
     except Exception as e:
         logger.exception("[HOST] rebind failed:")
         return web.json_response({"code": "internal", "message": str(e)}, status=500)
+    registry = _meeting_registry(request.app)
+    new_sid = str(status.get("sessionid") or "").strip() if isinstance(status, dict) else ""
+    if registry is not None and old and new_sid and new_sid != old:
+        try:
+            record = registry.find_by_program_session(old)
+            if record is not None:
+                registry.attach_session(record["instance_id"], new_sid)
+        except ValueError:
+            logger.warning("[HOST] meeting instance rebind failed", exc_info=True)
     if old and status.get("sessionid") and status["sessionid"] != old:
         await _cleanup_old_session(request, old)
     return web.json_response({"code": 0, "data": status})
@@ -131,6 +224,7 @@ async def rebind(request):
 async def stop(request):
     try:
         status = await asyncio.to_thread(runner.stop)
+        await _meeting_closed(request.app, status.get("sessionid") if isinstance(status, dict) else None)
         rtc = request.app.get("rtc_manager")
         if rtc is not None:
             try:
@@ -219,6 +313,7 @@ async def close_meeting(request):
         return web.json_response({"code": "invalid", "message": "host is not running"}, status=400)
     # 先停收音再收尾：麦克风仍在推帧会让收尾被打断，关麦也更快。
     status = await asyncio.to_thread(runner.stop)
+    await _meeting_closed(request.app, status.get("sessionid") if isinstance(status, dict) else None)
     return web.json_response({"code": 0, "data": status},
                              headers={"Cache-Control": "no-store"})
 
@@ -292,6 +387,9 @@ async def end_with_stage(request):
                                    "data": {"host_ended": live}}, 409)
         # End Meeting completes this operator's run. It is not an ordinary
         # media stop. Never release a successor's lease if handoff raced the ack.
+        if live:
+            await _meeting_closed(request.app, (result or {}).get("sessionid"),
+                                  close_media=True)
         current_lease = state.active_lease()
         if current_lease and current_lease["id"] == lease["id"] and runner.brain is brain:
             try:
@@ -639,6 +737,359 @@ async def minutes(request):
     )
 
 
+# ── 会后客户查看：单场只读分享 ───────────────────────────────────
+# token 只由 server.share_token 解释；这里只信 parse 出来的 meeting_id，
+# 绝不用 URL 里的原始文本拼路径。公开接口只返回这一场，不返回列表/目录/
+# 文件路径/其它 meeting id。
+
+_SHARE_PAGE_HEADERS = {
+    "Cache-Control": "private, max-age=60",
+    # token 在 URL 里；避免分享页外链把链接带到第三方 Referer，并禁止搜索引擎索引。
+    "Referrer-Policy": "no-referrer",
+    "X-Robots-Tag": "noindex, nofollow",
+}
+_SHARE_ERROR_HEADERS = {
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "no-referrer",
+    "X-Robots-Tag": "noindex, nofollow",
+}
+
+# 会后单场媒体的只读根目录（只挂载已存在的文件，不建录制管线）。
+# 与 app.py 的录制落盘路径、MeetingRegistry 默认根一致；测试用
+# mock.patch.object 指向临时目录，生产运行时 cwd 是仓库根。
+RECORD_DIR = Path("data/record")
+MEETINGS_ROOT = Path("meeting_host/meetings")
+BGM_DEFAULT_PATH = Path("web/assets/audio/bgm-placeholder.mp3")
+_BGM_TYPES = {
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".aac": "audio/aac",
+    ".ogg": "audio/ogg",
+    ".wav": "audio/wav",
+    ".flac": "audio/flac",
+}
+_SESSION_ID_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")
+_PAGE_RE = re.compile(r"[1-9][0-9]?")
+_MEDIA_HEADERS = {**_SHARE_PAGE_HEADERS, "X-Content-Type-Options": "nosniff"}
+
+
+def _share_error(code: str, message: str, status: int) -> web.Response:
+    """公开分享错误体：同时给 ok/error 与既有 code/message，客户端契约统一。"""
+    return web.json_response(
+        {
+            "ok": False,
+            "code": code,
+            "message": message,
+            "error": {"code": code, "message": message},
+        },
+        status=status,
+        headers=_SHARE_ERROR_HEADERS,
+    )
+
+
+def _share_token_meeting(request):
+    """公开媒体共用 token 前置：返回 (meeting_id, None) 或 (None, error)。
+
+    与 public_minutes 同语义：无效/过期/篡改统一 404，不泄露会议是否存在。
+    """
+    if not share_token.configured():
+        return None, _share_error("share_unavailable", "分享链接未配置", 503)
+    parsed = share_token.parse_share_token(request.match_info.get("token", ""))
+    if not parsed:
+        return None, _share_error("invalid_token", "链接无效或已过期", 404)
+    return parsed["meeting_id"], None
+
+
+def _share_meeting(meeting_id: str):
+    """读单场：Markdown + 该场元信息（同一 meeting_id 只取最新一次运行）。"""
+    text = lookup_markdown(meeting_id=meeting_id)
+    meta = {}
+    try:
+        conn = connect(meeting_db_path())
+        try:
+            row = conn.execute(
+                "SELECT m.title, m.status, m.started_at, m.ended_at, d.generated_at "
+                "FROM meetings m JOIN minutes_docs d ON d.meeting_key=m.meeting_key "
+                "WHERE m.meeting_id=? AND d.md_name IS NOT NULL AND d.md_name <> '' "
+                "ORDER BY d.generated_at DESC LIMIT 1", (meeting_id,),
+            ).fetchone()
+        finally:
+            conn.close()
+        if row:
+            meta = dict(row)
+    except Exception:  # noqa: BLE001 - 元信息缺失不影响正文分享
+        logger.warning("[HOST] share minutes meta read failed", exc_info=True)
+    return meta, text
+
+
+def _share_expires_iso(exp_ms: int) -> str:
+    return (
+        datetime.fromtimestamp(exp_ms / 1000, tz=timezone.utc)
+        .isoformat(timespec="seconds")
+        .replace("+00:00", "Z")
+    )
+
+
+async def public_minutes(request):
+    """GET /api/public/minutes/{token}：无鉴权、单场、只读。"""
+    if not share_token.configured():
+        return _share_error(
+            "share_unavailable", "分享链接未配置", 503,
+        )
+    parsed = share_token.parse_share_token(request.match_info.get("token", ""))
+    if not parsed:
+        # 无效/过期/篡改统一同一句，不泄露失败原因或会议是否存在。
+        return _share_error("invalid_token", "链接无效或已过期", 404)
+    try:
+        meta, text = await asyncio.to_thread(_share_meeting, parsed["meeting_id"])
+    except Exception:  # noqa: BLE001 - DB 暂不可用时给受控 503，不回显异常
+        logger.exception("[HOST] public minutes read failed")
+        return _share_error("unavailable", "纪要暂时不可用", 503)
+    if not text:
+        return _share_error("minutes_not_found", "纪要不存在或尚未生成", 404)
+    try:
+        host = await asyncio.to_thread(
+            _share_meeting_host, request.app, parsed["meeting_id"])
+    except Exception:  # noqa: BLE001 - 主持人缺失不影响纪要正文
+        host = None
+    return web.json_response({"ok": True, "code": 0, "data": {
+        "meeting": {
+            "id": parsed["meeting_id"],
+            "title": meta.get("title") or "",
+            "status": meta.get("status") or "",
+            "started_at": meta.get("started_at"),
+            "ended_at": meta.get("ended_at"),
+            "host": host,
+        },
+        "markdown": text,
+        "closed_at": meta.get("ended_at"),
+        "generated_at": meta.get("generated_at"),
+    }}, headers=_SHARE_PAGE_HEADERS)
+
+
+def _share_meetings_root(app: web.Application) -> Path:
+    """优先用运行时 registry 的根（可能被自定义），否则默认注册表目录。"""
+    registry = _meeting_registry(app)
+    root = getattr(registry, "root", None) if registry is not None else None
+    return Path(root) if root is not None else MEETINGS_ROOT
+
+
+def _share_meeting_host(app: web.Application, meeting_id: str):
+    """单场 registry 里的操作员显示名；缺失/空白/非法一律 None（不冒充）。"""
+    try:
+        record = json.loads(
+            (_share_meetings_root(app) / f"{meeting_id}.json")
+            .read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError):
+        return None
+    if not isinstance(record, dict):
+        return None
+    host = record.get("host")
+    return host.strip()[:120] if isinstance(host, str) and host.strip() else None
+
+
+def _share_program_session(app: web.Application, meeting_id: str):
+    """单场 registry JSON → program_session_id；缺失/损坏/非法一律 None。
+
+    meeting_id 来自已验签 token（8–64 位字母数字-_），文件名拼接不穿越；
+    返回前再校验一次会话 id 形状，非法 id 不进入任何路径。
+    """
+    try:
+        record = json.loads(
+            (_share_meetings_root(app) / f"{meeting_id}.json")
+            .read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError):
+        return None
+    if not isinstance(record, dict):
+        return None
+    pid = record.get("program_session_id")
+    return pid if isinstance(pid, str) and _SESSION_ID_RE.fullmatch(pid) else None
+
+
+def _share_deck_id(meeting_id: str):
+    """meeting_id → 本场（出纪要那次运行）→ meeting_director.program_json.deck_id。"""
+    conn = connect(meeting_db_path())
+    try:
+        row = conn.execute(
+            "SELECT d.program_json FROM meetings m "
+            "JOIN minutes_docs n ON n.meeting_key=m.meeting_key "
+            "AND n.md_name IS NOT NULL AND n.md_name <> '' "
+            "LEFT JOIN meeting_director d ON d.meeting_key=m.meeting_key "
+            "WHERE m.meeting_id=? ORDER BY n.generated_at DESC LIMIT 1",
+            (meeting_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+    if not row or not row["program_json"]:
+        return None
+    try:
+        program = json.loads(row["program_json"])
+    except (TypeError, ValueError):
+        return None
+    deck_id = program.get("deck_id") if isinstance(program, dict) else None
+    return (deck_id if isinstance(deck_id, str)
+            and deck_routes.DECK_ID.fullmatch(deck_id) else None)
+
+
+def _share_deck_meta(meeting_id: str):
+    """deck_id → presentations/<deck>/meta.json 的 title/pages；不可用返回 None。"""
+    deck_id = _share_deck_id(meeting_id)
+    if not deck_id:
+        return None
+    try:
+        meta = json.loads(
+            (deck_routes.ROOT / deck_id / "meta.json").read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError):
+        return None
+    if not isinstance(meta, dict):
+        return None
+    pages = meta.get("pages")
+    if (not isinstance(pages, int) or isinstance(pages, bool)
+            or not 1 <= pages <= deck_routes.MAX_PAGES):
+        return None
+    title = meta.get("title")
+    return {
+        "deck_id": deck_id,
+        "title": title.strip()[:160] if isinstance(title, str) else "",
+        "pages": pages,
+    }
+
+
+async def public_minutes_recording(request):
+    """GET/HEAD .../recording：本场录屏只读挂载（Range/HEAD 由 FileResponse 处理）。
+
+    只认 registry 里本场的 program_session_id；文件尚未落盘（录制中或失败）一律
+    404，不等待、不新建录制。响应不回显路径/会话 id/其它会议信息。
+    """
+    meeting_id, err = _share_token_meeting(request)
+    if err is not None:
+        return err
+    path = None
+    try:
+        pid = await asyncio.to_thread(
+            _share_program_session, request.app, meeting_id)
+        if pid:
+            candidate = RECORD_DIR / f"{pid}.mp4"
+            if (candidate.is_file() and candidate.stat().st_size > 0
+                    and candidate.resolve().parent == RECORD_DIR.resolve()):
+                path = candidate
+    except OSError:
+        path = None
+    if path is None:
+        return _share_error("recording_not_found", "本场录屏尚未生成或待接入", 404)
+    return web.FileResponse(path, headers={
+        **_MEDIA_HEADERS,
+        "Content-Type": "video/mp4",
+        "Content-Disposition": 'inline; filename="recording.mp4"',
+    })
+
+
+async def public_minutes_deck(request):
+    """GET .../deck：本场 PPT 元信息 + token 作用域内的页图地址。"""
+    meeting_id, err = _share_token_meeting(request)
+    if err is not None:
+        return err
+    try:
+        deck = await asyncio.to_thread(_share_deck_meta, meeting_id)
+    except Exception:  # noqa: BLE001 - DB 暂不可用：受控 503，不回显异常
+        logger.exception("[HOST] public deck read failed")
+        return _share_error("unavailable", "会议资料暂时不可用", 503)
+    if not deck:
+        return _share_error("deck_not_found", "本场未提供演示资料", 404)
+    token = request.match_info.get("token", "")
+    prefix = f"/api/public/minutes/{quote(token, safe='')}/deck/"
+    return web.json_response({"ok": True, "code": 0, "data": {
+        "deck": {"title": deck["title"], "pages": deck["pages"]},
+        "pages": [f"{prefix}{n}.jpg" for n in range(1, deck["pages"] + 1)],
+    }}, headers=_SHARE_PAGE_HEADERS)
+
+
+async def public_minutes_deck_page(request):
+    """GET .../deck/<n>.jpg：按同一 token→deck 映射校验页码后服务页图。"""
+    meeting_id, err = _share_token_meeting(request)
+    if err is not None:
+        return err
+    page = request.match_info.get("page", "")
+    if not _PAGE_RE.fullmatch(page):
+        return _share_error("deck_page_not_found", "演示资料页不存在", 404)
+    try:
+        deck = await asyncio.to_thread(_share_deck_meta, meeting_id)
+    except Exception:  # noqa: BLE001 - 同 deck：受控 503
+        logger.exception("[HOST] public deck page read failed")
+        return _share_error("unavailable", "会议资料暂时不可用", 503)
+    if not deck or int(page) > deck["pages"]:
+        return _share_error("deck_page_not_found", "演示资料页不存在", 404)
+    path = deck_routes.ROOT / deck["deck_id"] / f"{page}.jpg"
+    if not path.is_file():
+        return _share_error("deck_page_not_found", "演示资料页不存在", 404)
+    return web.FileResponse(path, headers={
+        **_MEDIA_HEADERS,
+        "Content-Type": "image/jpeg",
+    })
+
+
+async def public_bgm(request):
+    """GET/HEAD /api/public/bgm：观众会前 BGM（默认占位曲，可配置本地文件）。"""
+    raw = (os.getenv("KUNYU_BGM_PATH") or "").strip()
+    path = Path(raw) if raw else BGM_DEFAULT_PATH
+    content_type = _BGM_TYPES.get(path.suffix.lower())
+    try:
+        available = bool(content_type and path.is_file()
+                         and path.stat().st_size > 0)
+    except OSError:
+        available = False
+    if not available:
+        # 路径/配置值不进错误体：只给固定文案。
+        return _share_error("bgm_not_found", "背景音乐未配置", 404)
+    return web.FileResponse(path, headers={
+        **_MEDIA_HEADERS,
+        "Content-Type": content_type,
+        "Content-Disposition": f'inline; filename="bgm{path.suffix.lower()}"',
+    })
+
+
+async def minutes_share(request):
+    """GET /api/host/minutes/share?meeting_id=...：操作员签发单场分享链接。"""
+    meeting_id = str(request.query.get("meeting_id") or "").strip()
+    if not share_token.MEETING_ID_RE.fullmatch(meeting_id):
+        return web.json_response(
+            {"ok": False, "code": "invalid", "message": "meeting_id 无效",
+             "error": {"code": "invalid", "message": "meeting_id 无效"}}, status=400,
+            headers={"Cache-Control": "no-store"},
+        )
+    if not share_token.configured():
+        return web.json_response(
+            {"ok": False, "code": "share_unavailable", "message": "分享链接未配置",
+             "error": {"code": "share_unavailable", "message": "分享链接未配置"}}, status=503,
+            headers={"Cache-Control": "no-store"},
+        )
+    text = await asyncio.to_thread(lookup_markdown, meeting_id=meeting_id)
+    if not text:
+        return web.json_response(
+            {"ok": False, "code": "minutes_not_found", "message": "纪要不存在或尚未生成",
+             "error": {"code": "minutes_not_found", "message": "纪要不存在或尚未生成"}}, status=404,
+            headers={"Cache-Control": "no-store"},
+        )
+    token = share_token.mint_share_token(meeting_id)
+    parsed = share_token.parse_share_token(token) if token else None
+    if not token or not parsed:
+        return web.json_response(
+            {"ok": False, "code": "share_unavailable", "message": "分享链接未配置",
+             "error": {"code": "share_unavailable", "message": "分享链接未配置"}}, status=503,
+            headers={"Cache-Control": "no-store"},
+        )
+    base = (os.getenv("KUNYU_PUBLIC_BASE_URL") or "").strip().rstrip("/")
+    if not base:
+        base = f"{request.scheme}://{request.host}"
+    return web.json_response({"ok": True, "code": 0, "data": {
+        "share_url": f"{base}/after-meeting.html?t={quote(token, safe='')}",
+        "expires_at": _share_expires_iso(parsed["exp_ms"]),
+    }}, headers={"Cache-Control": "no-store"})
+
+
 async def _to_16k_wav(src: Path, dst: Path) -> None:
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -908,4 +1359,12 @@ def setup_host_routes(app):
     app.router.add_get("/api/host/audio", audio_ws)
     app.router.add_post("/api/host/feed", feed)
     app.router.add_get("/api/host/minutes/list", minutes_list)
+    app.router.add_get("/api/host/minutes/share", minutes_share)
     app.router.add_get("/api/host/minutes", minutes)
+    app.router.add_get("/api/public/minutes/{token}", public_minutes)
+    app.router.add_get("/api/public/minutes/{token}/recording",
+                       public_minutes_recording)
+    app.router.add_get("/api/public/minutes/{token}/deck", public_minutes_deck)
+    app.router.add_get("/api/public/minutes/{token}/deck/{page}.jpg",
+                       public_minutes_deck_page)
+    app.router.add_get("/api/public/bgm", public_bgm)
