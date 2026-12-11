@@ -25,7 +25,14 @@
   }
 
   function currentToken() {
-    return urlToken() || storedToken();
+    var fromUrl = urlToken();
+    if (fromUrl) {
+      // 首次通过 ?token= 打开时记住，之后同源其它页面（host/manage/index）
+      // 无需再手动输入；令牌仍只存本机 localStorage。
+      try { localStorage.setItem(KEY, fromUrl); } catch (e) { /* 隐私模式 */ }
+      return fromUrl;
+    }
+    return storedToken();
   }
 
   function isProtected(url) {

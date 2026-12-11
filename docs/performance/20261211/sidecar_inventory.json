@@ -1,0 +1,72 @@
+[
+  {
+    "file": "deploy/docker/asr/server.py",
+    "line": 84,
+    "method": "GET",
+    "path": "/healthz",
+    "status": "external_process_not_measured"
+  },
+  {
+    "file": "deploy/docker/asr/server.py",
+    "line": 90,
+    "method": "POST",
+    "path": "/asr",
+    "status": "external_process_not_measured"
+  },
+  {
+    "file": "deploy/docker/asr/server.py",
+    "line": 119,
+    "method": "POST",
+    "path": "/asr/chunked",
+    "status": "external_process_not_measured"
+  },
+  {
+    "file": "deploy/docker/render/musetalk_server.py",
+    "line": 23,
+    "method": "GET",
+    "path": "/health",
+    "status": "external_process_not_measured"
+  },
+  {
+    "file": "deploy/docker/render/musetalk_server.py",
+    "line": 33,
+    "method": "POST",
+    "path": "/render",
+    "status": "external_process_not_measured"
+  },
+  {
+    "file": "deploy/tts/melo/tts_srv.py",
+    "line": 88,
+    "method": "GET",
+    "path": "/healthz",
+    "status": "external_process_not_measured"
+  },
+  {
+    "file": "deploy/tts/melo/tts_srv.py",
+    "line": 93,
+    "method": "POST",
+    "path": "/tts",
+    "status": "external_process_not_measured"
+  },
+  {
+    "file": "deploy/tts/melo/tts_srv.py",
+    "line": 116,
+    "method": "POST",
+    "path": "/tts/wav",
+    "status": "external_process_not_measured"
+  },
+  {
+    "file": "deploy150/llm_local/server.py",
+    "line": 81,
+    "method": "GET",
+    "path": "/healthz",
+    "status": "external_process_not_measured"
+  },
+  {
+    "file": "deploy150/llm_local/server.py",
+    "line": 86,
+    "method": "POST",
+    "path": "/v1/chat/completions",
+    "status": "external_process_not_measured"
+  }
+]
