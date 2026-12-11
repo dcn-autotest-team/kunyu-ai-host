@@ -861,12 +861,20 @@
         stageAudioMeetingRunning = false;
     }
 
-    function stageAudioMuted() {
+    function stageClipBlockReason() {
+        if (st.serverAudioMuted || st.state?.audio?.muted === true) return '节目已静音，提醒未播放';
+        if (st.state?.audio?.muted !== false) return '舞台声音状态尚未同步，提醒未播放';
         const viewer = window.__kunyuViewerAudio;
-        const programAudio = document.getElementById('audio');
-        return !st.state || st.serverAudioMuted || st.state.audio?.muted !== false ||
-            viewer?.localMuted || (viewer?.owner === false && !viewer.override) ||
-            !!(programAudio && (programAudio.muted || programAudio.volume === 0));
+        const output = document.getElementById('audio');
+        if (viewer?.localMuted) return '大屏本页已静音，提醒未播放';
+        if (output?.volume === 0) return '大屏本页音量为零，提醒未播放';
+        // The RTC mixer may mute only the avatar track. The short WAV is a
+        // different element delivered solely to the authorized show-stage socket.
+        // Never infer this exception for display pages or unknown/older mixers.
+        if (!viewer?.avatarOwnerMuted && (output?.muted || (viewer?.owner === false && !viewer.override))) {
+            return '大屏音频输出已静音，提醒未播放';
+        }
+        return '';
     }
 
     function stageAudioAuthority(ws) {
@@ -876,7 +884,8 @@
 
     function checkStageClip(clip) {
         if (stageClip !== clip || !stageAudioAuthority(clip.ws)) throw Error('舞台语音指令已失效');
-        if (stageAudioMuted()) throw Error('主舞台当前已静音');
+        const blocked = stageClipBlockReason();
+        if (blocked) throw Error(blocked);
         const lease = stageAudioLease;
         if (!lease || lease.id !== clip.lease || !(Number(lease.expires_at) > Date.now())) {
             throw Error('编导控制权已失效');
@@ -978,7 +987,8 @@
         const muted = stateMuted || localMuted || ownerMuted;
         st.serverAudioMuted = stateMuted;
         st.audioMuted = muted;
-        if (muted) stopStageClip('主舞台已静音');
+        if (stateMuted) stopStageClip('节目已静音，提醒已停止');
+        else if (localMuted) stopStageClip('大屏本页已静音，提醒已停止');
         const el = document.getElementById('audio');
         if (el) {
             try { el.muted = muted; } catch (e) { /* ignore */ }
@@ -2476,6 +2486,7 @@
         bindKeys();
         bindAudioResume();
         bindNetworkLink();
+        window.addEventListener('kunyu-local-output-changed', refreshStageClip);
         document.getElementById('audio')?.addEventListener('volumechange', function () {
             refreshStageClip();
             if (stageClip?.el) stageClip.el.volume = this.volume;
