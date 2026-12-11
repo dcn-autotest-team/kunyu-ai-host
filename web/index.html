@@ -1414,6 +1414,7 @@
             .bigscreen-meta { width: 100%; justify-content: space-between; }
         }
     </style>
+    <link rel="stylesheet" href="assets/css/home-voice-chat.css">
 </head>
 <body class="captions-off" data-caption-owner="pending">
 <div class="topline"></div>
@@ -1446,6 +1447,7 @@
         <span class="brand-divider"></span>
         <span class="brand-product">鲲语 · AI 会议主持</span>
         <nav class="nav" aria-label="工作台">
+            <button id="homeVoiceStart" type="button" aria-haspopup="dialog" hidden>和 AI 对话</button>
             <div class="nav-menu" id="manageMenu">
                 <button type="button" class="nav-trigger" id="manageTrigger" aria-label="管理工作台" title="管理工作台" aria-haspopup="menu" aria-expanded="false" aria-controls="manageDropdown" onclick="toggleManageMenu(event)">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true">
@@ -1619,6 +1621,12 @@
     <div class="guest-standby-brand">神州鲲泰 · 智算神州 鲲泰领航</div>
 </div>
 
+<dialog id="homeVoiceChat" aria-labelledby="homeVoiceTitle">
+    <h2 id="homeVoiceTitle">和 AI 对话</h2>
+    <p role="status"></p><div role="log" aria-label="本次对话"></div>
+    <footer><small>仅本机播放，建议戴耳机</small><button type="button" data-retry hidden>重新开始</button><button type="button" data-stop>结束对话</button></footer>
+</dialog>
+<script src="assets/js/home-voice-chat.js" defer></script>
 <div id="meetingPhaseOverlay" class="meeting-phase-overlay" hidden aria-live="polite">
     <div class="meeting-phase-card">
         <div class="meeting-phase-eyebrow">

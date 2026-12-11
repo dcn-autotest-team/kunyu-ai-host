@@ -1,0 +1,171 @@
+"""Run with CHROMIUM_EXECUTABLE if using a system Chromium. Local synthetic mic/model only."""
+import array
+import asyncio
+import io
+import json
+import math
+import os
+import re
+import tempfile
+import unittest
+import wave
+from pathlib import Path
+
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+from playwright.async_api import async_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def wav(periodic=False):
+    data = io.BytesIO()
+    with wave.open(data, "wb") as f:
+        rate = 48000
+        f.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+        samples = array.array("h", (int(14000 * math.sin(i * 2 * math.pi * 400 / rate))
+                              if not periodic or .08 < (i / rate) % 2 < .80 else 0
+                              for i in range(4 * rate if periodic else rate // 2)))
+        f.writeframes(samples.tobytes())
+    return data.getvalue()
+
+
+class BrowserConversation(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.wav_path = Path(self.tmp.name) / "speech.wav"
+        self.wav_path.write_bytes(wav(True))
+        self.sizes, self.calls, self.synth = [], [], []
+        self.model_gate = asyncio.Event()
+        self.model_gate.set()
+        self.speech = wav(False)
+        # Use exact entry/dialog styles and markup from the real homepage. The fixture
+        # deliberately omits unrelated stage scripts, their devices and media sessions.
+        html = (ROOT / "web/index.html").read_text()
+        entry = re.search(r'<button id="homeVoiceStart".*?</button>', html, re.S)[0]
+        dlg = re.search(r'<dialog id="homeVoiceChat".*?</dialog>', html, re.S)[0]
+        css = re.search(r'<link rel="stylesheet" href="assets/css/home-voice-chat.css">', html)[0]
+        js = re.search(r'<script src="assets/js/home-voice-chat.js" defer></script>',html)[0]
+
+        async def home(req):
+            if req.query.get('full') == '1':
+                return web.Response(text=html, content_type='text/html')
+            return web.Response(text=f'<!doctype html>{css}<nav>{entry}</nav>{dlg}{js}',content_type="text/html")
+        async def asr(req):
+            ws = web.WebSocketResponse()
+            await ws.prepare(req)
+            size = 0
+            async for msg in ws:
+                if msg.type == web.WSMsgType.BINARY:
+                    size += len(msg.data)
+                elif msg.type == web.WSMsgType.TEXT:
+                    started = json.loads(msg.data)["is_speaking"]
+                    if started:
+                        size = 0
+                    else:
+                        self.sizes.append(size)
+                        await ws.send_json({"is_final":True,"text":"第%s个问题" % len(self.sizes)})
+            return ws
+        async def model(req):
+            self.calls.append(await req.json())
+            await self.model_gate.wait()
+            return web.json_response({"text":"第%s个回答" % len(self.calls)})
+        async def tts(req):
+            self.synth.append(await req.json())
+            return web.Response(body=self.speech,content_type="audio/wav")
+
+        app = web.Application()
+        for prefix in ("/kunyu",""):
+            app.router.add_get(prefix + "/index.html", home)
+            app.router.add_get(prefix + "/api/asr", asr)
+            app.router.add_post(prefix + "/api/home-chat/turn", model)
+            app.router.add_post(prefix + "/api/tts/preview", tts)
+            app.router.add_static(prefix + "/assets", ROOT / "web/assets")
+        self.server = TestServer(app)
+        await self.server.start_server()
+        self.pw = await async_playwright().start()
+        self.browser = await self.pw.chromium.launch(executable_path=os.getenv("CHROMIUM_EXECUTABLE"),
+            args=["--no-sandbox","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream",
+                  "--use-file-for-fake-audio-capture="+str(self.wav_path)])
+        self.page = await self.browser.new_page()
+        await self.page.add_init_script("""window.captureCalls=0; window.tracks=[]; window.playCount=0;
+          const orig=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+          navigator.mediaDevices.getUserMedia=async (...args)=>{window.captureCalls++;
+             const s=await orig(...args); window.tracks.push(...s.getTracks());
+             if(window.delayPermission)await new Promise(r=>window.releasePermission=r); return s;};
+          const start=AudioBufferSourceNode.prototype.start;
+          AudioBufferSourceNode.prototype.start=function(...a){window.playCount++;return start.apply(this,a);};
+        """)
+        self.paths = []
+        self.page.on("request", lambda r:self.paths.append(r.url))
+        self.entry = self.page.locator("#homeVoiceStart")
+        self.status = self.page.get_by_role("status")
+        self.stop = self.page.get_by_role("button",name="结束对话")
+
+    async def go(self, path="/kunyu/index.html?show_control=0"):
+        await self.page.goto(str(self.server.make_url(path)))
+
+    async def asyncTearDown(self):
+        self.model_gate.set()
+        await self.browser.close()
+        await self.pw.stop()
+        await self.server.close()
+        self.tmp.cleanup()
+
+    async def test_stream_two_turns_local_reply_and_release(self):
+        await self.go()
+        self.assertEqual(await self.page.evaluate("captureCalls"),0)
+        await self.entry.click()
+        await self.page.wait_for_function("playCount >= 2",timeout=18000)
+        await self.stop.click()
+        self.assertLessEqual(len(self.sizes), 2)
+        self.assertTrue(all(n>10000 for n in self.sizes))
+        self.assertEqual(len(self.calls[1]["messages"]),3)
+        self.assertEqual(len(self.synth),2)
+        self.assertTrue(await self.page.evaluate("tracks.length>0 && tracks.every(t=>t.readyState==='ended')"))
+        self.assertFalse(any("/host/" in url or "/show/" in url for url in self.paths))
+        self.assertTrue(any("/kunyu/api/tts/preview" in url for url in self.paths))
+
+    async def test_stop_during_model_and_role_loss(self):
+        self.model_gate.clear()
+        await self.go("/index.html?show_control=0")
+        await self.entry.click()
+        await self.status.filter(has_text="AI 正在想").wait_for()
+        await self.page.evaluate("dispatchEvent(new Event('kunyu-stage-media-standby'))")
+        self.assertTrue(await self.entry.is_hidden())
+        self.model_gate.set()
+        await asyncio.sleep(.25)
+        self.assertFalse(self.synth)
+        self.assertTrue(await self.page.evaluate("tracks.every(t=>t.readyState==='ended')"))
+        await self.go("/index.html?program_output=1&show_control=0")
+        self.assertTrue(await self.entry.is_hidden())
+        self.assertEqual(await self.page.evaluate("captureCalls"),0)
+
+    async def test_normal_home_and_ended_overlay_offer_one_entry(self):
+        # Full, real index markup/scripts on a local origin; service hello is injected.
+        await self.go("/kunyu/index.html?full=1")
+        await self.page.evaluate("dispatchEvent(new Event('kunyu-stage-media-granted'))")
+        await self.page.evaluate("document.querySelector('#meetingPhaseOverlay').hidden=false")
+        await self.page.locator('#meetingPhaseOverlay #homeVoiceStart').wait_for()
+        self.assertEqual(await self.entry.count(), 1)
+        await self.entry.click()
+        await self.status.filter(has_text="正在听").wait_for()
+        await self.stop.click()
+        await self.page.evaluate("document.querySelector('#meetingPhaseOverlay').hidden=true")
+        await self.page.locator('nav #homeVoiceStart').wait_for()
+        self.assertTrue(await self.page.evaluate("tracks.length>0 && tracks.every(t=>t.readyState==='ended')"))
+
+    async def test_cancel_pending_permission(self):
+        await self.go()
+        await self.page.evaluate("window.delayPermission=true")
+        await self.entry.click()
+        await self.page.wait_for_function("typeof window.releasePermission==='function'")
+        await self.stop.click()
+        await self.page.evaluate("window.releasePermission()")
+        await self.page.wait_for_function("tracks.length>0 && tracks.every(t=>t.readyState==='ended')")
+        self.assertFalse(self.calls)
+        self.assertFalse(self.synth)
+
+
+if __name__=="__main__":
+    unittest.main()

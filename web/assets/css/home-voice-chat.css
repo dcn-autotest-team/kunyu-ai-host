@@ -1,0 +1,14 @@
+#homeVoiceStart { min-height:36px; padding:0 14px; border:1px solid var(--line,#d0d1d4); border-radius:10px; background:var(--panel,#fff); color:var(--text,#242426); font-family:inherit;font-size:14px;font-weight:600; white-space:nowrap; cursor:pointer; }
+#homeVoiceStart[hidden], #homeVoiceChat [hidden], #homeVoiceChat:not([open]) {display:none!important}
+#homeVoiceStart:focus-visible,#homeVoiceChat button:focus-visible {outline:3px solid #da173c;outline-offset:3px}
+#homeVoiceChat { box-sizing:border-box; width:min(420px,calc(100vw - 32px)); max-height:min(80dvh,580px); border:1px solid #dfdfe4; border-radius:18px; padding:24px; color:#23232a;background:#fff;box-shadow:0 18px 75px #0004;}
+#homeVoiceChat::backdrop {background:#15162088}
+#homeVoiceChat h2 {margin:0;font-size:22px}
+#homeVoiceChat [role=status] {font-weight:bold;color:#ba0028}
+#homeVoiceChat [role=log] {overflow:auto;max-height:35dvh;overflow-wrap:anywhere}
+#homeVoiceChat [role=log] p {margin:.7em 0}
+#homeVoiceChat [role=log] b {display:block;font-size:.8em;color:#62626c}
+#homeVoiceChat footer {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;flex-wrap:wrap}
+#homeVoiceChat small {color:#62626c} #homeVoiceChat button {border:0;border-radius:8px;padding:9px 14px;cursor:pointer}
+#homeVoiceChat [data-stop] {background:#bd0028;color:white}
+.meeting-phase-card > #homeVoiceStart {margin-bottom:14px}
