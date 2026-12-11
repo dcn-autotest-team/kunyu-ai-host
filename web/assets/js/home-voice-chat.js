@@ -11,9 +11,7 @@
     return !document.hidden && !document.fullscreenElement && !viewer && !window.ShowAgent?.isDisplay?.()
       && !document.body.classList.contains('bigscreen-on') && q.get('program_output') !== '1'
       && q.get('role') !== 'display' && q.get('role') !== 'viewer' && q.get('viewer') !== '1'
-      // 普通首页（无参数）也要显示入口；只排除舞台/投放类页面与控制面。
-      // 2026-12-11：此前要求 show_control=0 才显示，真实用户从首页看不到入口。
-      && q.get('show_control') !== '1';
+      && (q.get('show_control') === '0' || granted || window.ShowAgent?.mediaAvailable?.());
   }
   function stop() {
     const s = session;
