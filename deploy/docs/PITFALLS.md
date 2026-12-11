@@ -247,3 +247,107 @@
 - **编导台视觉基线（2026-12-07 用户选定 / 2026-12-08 已合并）**：用户选定 **S1 深空控制台**，已合并到真实 `/console.html`。方向：科技演播室、常暗监视墙、信号源机架、HUD、切播台（FTB/PANIC 按住）、运行单、事件日志、帧跟踪；KUTAI 红白灰主题不变，**不要回退到 v2 卡片仪表盘**。S2/S3 未选。编导台里的现场字幕/弹幕 feed 已删除（`captionFeed`/`captionCount`/`renderCaptions` 移除），舞台端字幕开关保留。第二轮专业审计（2026-12-08）：HUD 分辨率/REC/帧龄/P95/信号状态接真实 state，去掉 `1080P50`/`m02`/假队列/随机音平/随机帧迹；抽屉焦点/Escape、1440×900 高度、离线暂停动效。第三轮可读性/操作流（用户反馈“字体不清晰、操作不易用”）：正文 15px、提示 12.5px、信号名 14px、输入 14px；切播台 4 步状态条、动态“下一步”、无文案源直接应用预览、草稿关闭后可继续编辑、不可执行的 TAKE/PANIC 变灰、PGM/右轨 LIVE 跟随真实状态。门禁 `CONSOLE-S1-UX-20261208`：26 PASS / 3 SKIP / 0 FAIL（旧 `CONSOLE-S1-LIVE-20261208` / `CONSOLE-S1-OPT-20261208` 保留历史）。详见 `deploy/docs/CONSOLE-S1-20261208.md`（§8–§9）、`deploy/docs/CONSOLE-VISUAL-DIRECTION-20261207.md`。
 - **大屏待机与浅色全屏（2026-12-10，回归修复）**：`index.html` 大屏不能只看 `#video.srcObject` 就撤待机封面；渲染单元没出画面时的 **2×2 占位帧**会直接露出黑视频，浅色模式尤其明显。`syncBigscreenVideo` 只在 `readyState≥2 && videoWidth/videoHeight>2 && !ended` 时切真实画面，否则保留待机海报；`markStageLive` 首帧后同步一次，并监听 `loadedmetadata/loadeddata/canplay/playing/resize/timeupdate/emptied/ended`。浅色待机的 `#08080A` 强制覆盖已移除，浅色模式保持浅色外框；深色待机仍深色。回归 `tests/test_stage_bigscreen_standby.py`（4 项：浅色待机/2×2/真实帧/深色待机）。
 - **本机 8010 启动**：`powershell -ExecutionPolicy Bypass -File scripts/start_windows.ps1 -AvatarId a36 -Port 8010`；若系统代理开启，确保 `NO_PROXY` 含 `192.168.41.150` 与内网网段（脚本已补）。
+
+## 从 AGENTS.md §3 迁入（2026-12-11）
+
+> 2026-12-11 把 `AGENTS.md` §3 的长段背景/复现/参数逐条搬到这里，`AGENTS.md` 只留结论 + 指针。小节标题沿用 `AGENTS.md` §3 原条目名；带「/」的合并条目按主题对应下面多个小节，可直接按名跳转。
+
+### 编导台入口（2026-12-10 起）
+
+`/console.html` 是跳转页，默认落到新版 `web/console-next.html?rehearsal=1&remote=1`（真实播控）。旧界面保留在 `/console-legacy.html` 作为回滚；`console-notion-demo.html` 只做兼容跳转。新版页面未接管播控时全部写入按钮只读，接管后才写 Show Control；关闭页面自动交还租约，刷新自动接回。进页时若播控空闲，页面会主动弹一次「接管并占用播控？」（`#takeoverPrompt`，确认即 `lease_acquire`；选「先只读查看」不再重复弹）；若已被别的编导占用则不弹窗，只在条上显示「交接控制」按钮。
+
+### 编导台进页第二步（2026-12-10）
+
+接管成功后若数字人画面没连上，会再问一次（`#avatarPrompt`）。舞台页在线时直接发 `avatar_start` 并跳到「信号源 → 数字人主持」；舞台页离线（控制台没有接收方）时给「打开舞台页」，复用窗口名 `kunyu-flow-stage` 打开/聚焦 `index.html`，舞台一上线自动补 `avatar_start`。`index.html` 是唯一舞台页（`show-agent` 只挂在它上面），控制台不能绕过它单独连数字人。数字人面板的状态按 `stage.online + avatar.conn` 实时刷新，不再只读 `desired`，也不会在舞台离线时显示“画面已连接”。
+
+### 接管后自动连数字人 / 零尺寸不再否决连接（2026-12-11）
+
+编导台「接管播控」或进页授权成功后自动发 `avatar_start`（`desired` 已是 connected 但媒体没连上则发 `avatar_reconnect`），不再要求操作员手动点「连接数字人」；只在舞台页在线、未 stale、且当前没有在连媒体时发，舞台离线仍提示先打开舞台页。舞台 `viewport.width/height=0` 只当作布局事实，不再否决 `prepare`/`reconnect`/「画面已连接」判定；只有 `viewport.visible=false`（明确在后台）才提示「舞台页在后台」。服务端 `StageBridge` 的零尺寸让位看护不变（无头页占住唯一舞台位时仍让位）。回归 `tests/test_console_rehearsal.py::test_zero_size_stage_still_auto_connects_after_takeover`、`tests/test_console_stage_entry_visibility.py`。
+
+### 会议主线（2026-12-10）
+
+五页顶部共用 `nav[data-meeting-flow]` 流程条（`web/assets/js/meeting-flow.js` + `meeting-flow.css`），主线为 **① 编排节目单 kickoff → ② 议程彩排 meeting-agenda → ③ 接管播控 console → ④ 开会大屏 index → ⑤ 纪要 minutes**；`host.html` 是听会/答疑/结束会议的主持控制页，作为辅助入口不挂流程条。流程条只读 `/api/show/state` 与 `/api/host/status`，不持租约、不写 ShowState；内嵌模式（`?embedded=1` / `?desk=1`）不显示。流程条右侧有「← 上一步」与「下一步」，已走过的步骤可点回看，更后面的步骤只显示状态；回退带 `?from=<当前步骤>`，kickoff/agenda 据此从 `sessionStorage` 恢复上次交接的运行单，回退到播控/大屏时按窗口名复用已开标签页，不重开一页顶掉正在播的画面。kickoff 新增「带去议程彩排 →」写 `kunyu.meeting-agenda.incoming` 后跳 `#handoff`，原「交给正式编导台 →」保留为直达捷径。细则与交接键见 `docs/MEETING-MAINLINE.md`。
+
+### 会议议程交接（2026-12-10）
+
+`console.html`/`console-next.html` 收到 `?agenda=handoff` 不再展开编导台里的议程嵌入卡，直接跳 `meeting-agenda.html#handoff` 全页编辑（交接单放在一次性 `sessionStorage(kunyu.meeting-agenda.incoming)`，不塞进地址栏）；议程页「交给正式编导台」写回 `kunyu.console.agenda` 并回 `console.html?agenda=loaded`，编导台启动时强制载入一次后把参数从地址栏移除（刷新以本页草稿为准）。
+
+### 议程「一次播完」（2026-12-10）
+
+议程页/编导台嵌入卡新增「一次播完（不逐项确认）」。空闲时点击会以自动推进模式开跑；在「等待人工确认」时点击则从当前环节起改为自动推进。有串词的播完自动继续，空串词环节直接跳过；仍可随时「人工接管」。常规「开始本机彩排」保持原样（嘉宾/茶歇/问答/机动仍需人工确认）。实现见 `meeting-agenda-runner.js` 的 `autoAdvance`/`playThrough`。
+
+### 议程彩排数字人（2026-12-10）
+
+独立打开 `meeting-agenda.html` 彩排时，`POST /api/agenda/video` 用节目音色合成 WAV 再交 18830 `/render` 成带 AAC 音轨的 MP4，页面 `<video>` 直接播放（口型与声音同源），字幕按串词文本叠在画面底部。默认静音只关声音，画面/口型/字幕照常。`host.runner` 处于 `discussing/closing` 时接口 409，页面退回 `POST /api/tts/preview` 音频彩排，避免抢现场播报的渲染队列；内嵌编导台不重复渲染。
+
+### 新版编导台隔离彩排
+
+`venv/bin/python scripts/rehearsal_server.py --host 0.0.0.0 --port 18127`，独立状态目录 `test-artifacts/rehearsal/`，不读写 150 正式节目；地址 `https://<host>:18127/console-next.html?rehearsal=1&remote=1`。该实例没有数字人/Avatar 会话，说话/打断/上传音频会返回 409。
+
+### 新版已接
+
+播出/待播、上屏/回切、安全画面与长按静音、输出开关（声音/字幕/大屏/录制）、节目形象启用（`/api/avatar/activate`）与音色（`/api/programme`）、文字屏幕资料与演示文稿（`graphic_*`/`deck_back`）、说话/打断/音频上传、运行单面板（`#meetingAgenda`）、上线预检、会议状态、事件日志（`/api/show/audit`）、服务器指标（`/api/admin/metrics`）。
+
+### 画面类型含 PPT（2026-12-10）
+
+新版台编辑单个环节时，「画面类型」新增「演示文稿（PPT）」；按环节添加/选择 PPT、选页送入待播，确认上屏走 `graphic_take`，大屏按 `graphic.program` 显示同一页；播出条 `pgPrev`/`pgNext` 直接发 `graphic_page` 给后台翻页。回归：`tests/test_console_rehearsal.py::test_screen_type_deck_takes_air_and_pages_from_console`、`tests/test_presentation_workflow.py::test_screen_type_deck_goes_to_stage_and_pages_from_console`。
+
+### 新版会议控制（2026-12-10）
+
+工具页「会议主持」卡在开会时显示「下一项」「结束会议」，对应 `POST /api/host/advance`、`POST /api/host/close`（走 `brain.advance` / `brain.close_meeting`）。实测按钮推进 0→1、按钮结束出纪要，纪要含 `[advance]`/`[closing]`。
+
+### 新版文稿/形象/移动端实测（2026-12-10）
+
+生产上传 2 页 PDF 后预览→上屏→翻页→回切→撤下全部 applied；「启用此形象」对当前形象返回 `changed:false` 且不重启渲染；形象切换受模板可渲染限制（当前仅 `tpl_stage_man_illustrated` 可渲染），其余形象会 400，属产品限制。390×844 下工作区与工具页横向溢出 0。
+
+### 音画实测与基线恢复（2026-12-10）
+
+生产从 T13 暖光女主持 + `zh_spark_yanglan` 恢复到批准基线 **T16 `tpl_meeting_room_man` + `zh_meet_m01`**（工具页「呈现基线」可一键恢复）。`tests/tools/av_sync_gate.py --id AVSYNC-COMMERCIAL-20261210B`：**14 PASS / 0 FAIL / 2 REVIEW / 1 SKIP**，frame media offset p50 **-22.9ms**、p95_abs **43.3ms**、drift 61.9ms、slope -3.3ms/min，元素偏移 35ms，丢帧 0，29.35fps；REVIEW 为嘴部包络弱相关与浏览器 rVFC 采样稀疏。门禁注意：`--components` 的 `tts.duration` 有抖动（首跑 17.4% FAIL、重跑 PASS）；`--e2e` 两次均缺 `host_speech.final_to_audio_s` 观测（E2E FAIL），需单独补测后再用于发布门禁。
+
+### 操作员麦克风验收（2026-12-10 用户选择先跳过物理麦）
+
+150 无声卡，物理麦克风只能在操作员机器上跑；步骤与一键证据校验见 `deploy/docs/OP-MIC-CHECK.md`（`scripts/check_meeting_evidence.py`，PASS 退出码 0）。
+
+### 浏览器麦克风实测（2026-12-10）
+
+host.html 用 Chromium 假麦克风（`--use-file-for-fake-audio-capture`，16.96s 片源）走真实 `getUserMedia → /api/host/audio` 链路；`capture=browser`、WS 帧 2261，ASR 转写「鲲语，请问联调验收具体定在什么时候？」，主持 `[answer]` 回应，结束出纪要（抽取模式 llm，失败 0）。片源循环会导致重复转写/重复回答，属假设备副作用。
+
+### 形象切换实测（2026-12-10）
+
+新版台「更换形象 → 启用此形象」把生产从 T04 切到 T16（`/health` 380 帧）再切回 T04（95 帧），舞台保持在线、applied revision 追平；`/api/avatar` 的 `renderable` 只表示“已加载”，模板库形象都可通过 `/api/avatar/activate` 热切换，面板文案已改为「可切换/仅预览」。
+
+### 真实文档资料包（2026-12-10）
+
+用 pandoc 生成 `kb_doc.docx`（含“联调验收定在周三下午三点，张伟负责权限与审计”等事实），`POST /api/kb/upload` 到 meeting_id `mainconf-20261205`；KB ready、3 chunks；新版台检索同一问题返回 `found`，引用 `kb_doc / 时间与分工`，送入预览后 citations 保留。
+
+### 新版纪要入口
+
+工具页「会议纪要」卡直接读 `/api/host/minutes/list`，提供「打开最近纪要」（`/minutes.html?file=<md>`）和「纪要列表」；预检/会议状态/审计也在工具页，打开期间自动刷新。
+
+### 说话/打断的降级
+
+舞台页未声明会话（观众页没绑定会议）时，新版台自动改用 `/api/host/speak`、`/api/host/interrupt`，不会只报 409。
+
+### 播报与画面解耦（2026-12-11）
+
+数字人不在画面上时（整屏资料/PPT `graphic.program.layout=full`，或 program 不在 `avatar_live`/`lower_third`），新版台「发送播报」改走舞台独立音轨 `POST /api/show/stage-audio`（服务端 TTS 合成 + 舞台独立 `Audio` 播放），不再依赖数字人媒体流的音轨；数字人可见时仍走 `say_text` 保留口型。原因：舞台页被遮挡/后台时数字人媒体连接会周期性重建，重建瞬间 `#audio` 没有音源，现场表现为“已发送但没声”。「打断当前播报」会先停这条独立音轨。回归 `tests/test_console_rehearsal.py::RehearsalAgainstRealState::test_say_on_full_deck_uses_independent_stage_audio`。
+
+### 新版全链路实测（2026-12-10，150 生产）
+
+host.html 打开画面后用 wav 片源起真实听会；新版台完成接管→应用待播→上屏（applied 287）→发送播报→打断→安全静音→恢复→停止出纪要。纪要含 ASR 转写、`[yield]` 让话、`[answer]` 主持回应与资料缺口，文件 `meeting_host/minutes/20261210-162236-049120.md`，入口 `/minutes.html?file=20261210-162236-049120.md` 返回 200。
+
+### 说话/打断的前提
+
+要有舞台页声明会话（先开会/连上数字人），否则返回 409「舞台页尚未声明会话」，不是新版台本身的故障。
+
+### 舞台页 / 观众屏（2026-12-10）
+
+`/api/show/ws` 分两个角色——`role=stage` 是唯一写入舞台页（执行命令、回传监视帧、拥有大屏/声音输出，同一时间只认一个）；`role=viewer` 是只读观众屏，收同一份 ShowState 显示名牌/资料/字幕/安全画面，但不执行命令、不报帧、不占舞台位。舞台页离开 5 秒后服务端给观众屏发 `promote`，可见页才去接管；现役页在后台（`viewport.visible=false`）时新可见页可直接接管。`index.html` 被 4008/4009 拒绝后自动转观众屏，不再空白待命。详见 `deploy/docs/PITFALLS.md`。
+
+### 屏幕资料侧栏（2026-12-10 跟随主题 / 浮层玻璃改版）
+
+数字人仍只念 speech-first 摘要，字幕/TTS 不变。**2026-12-10 起跟随主题 + 按“是否遮挡画面”分两种面色**：浮层（默认/`is-over`/大屏/主持全屏）盖在视频上，用半透明烟熏玻璃（深色 `rgba(13,14,18,.65)`、浅色 `rgba(250,251,253,.68)`）+ 16px 背景模糊 + 上沿内高光/大软投影拉开层次（不支持 backdrop-filter 的浏览器自动退回 0.84/0.88 的厚底）；两栏（`is-docked`）、整屏（`is-full`）、手机 sheet 不挡画面，直接用页面自己的面色（`--kt-surface-solid` / `--kt-page-bg`）。**待机海报态例外**：海报（`#videoEmpty` 没有 `.hide`）还在时画面上是整幅品牌海报、没有数字人可让位，`is-docked` 按浮层玻璃呈现（`#videoFrame:has(.video-empty:not(.hide))` 覆盖令牌）。**不要用 `#btnStart` 判断**：连上渲染后按钮先隐藏、海报要等首帧才退场，那段时间正是首页最常被看到的状态。两栏高度**随内容**（早先 `top`+`bottom` 同时固定会撑成满列、4 行表格下留一大片空白）；广播字号按面板宽度 clamp（两栏 15–20px、宽表 14–18px，肩上浮层 15–18px），`is-over.has-wide-table` 加宽到 `min(46%,560px)` / `min(44vw,760px)` 以免第四列被裁。**2026-12-10 视觉改版**：头部去掉全大写英文眉题（Screen material），收成一行四件（标题 / 类型 / 同步状态 / 关闭钮），标题与正文共用同一条左网格线；类型前用 1px 发丝线分隔，不再有第二条状态行。面板 26px 大圆角 + 1px 发丝描边 + 上沿镜面高光 + 大而软的投影；品牌红只留 5px 同步呼吸点和标题下 16×2px 短线（不再有贯穿全高的信号轨）。新资料上屏时头部下沿发丝线亮一次红（`is-updating`），正文按块 40ms 递进入场。`stage-sidebar.js?v=` 同步 bump。令牌 `--ss-o-*`（浮层）/`--ss-s-*`（实体），对比度门禁 `tests/test_index_stage_sidebar.py`（浮层 0.55≤α<1 且正文 ≥7、表头 ≥4.5（α<0.8 必须同时有 backdrop-filter 模糊）；两栏 α=1 且等于页面卡片色；待机下两栏为半透明）。改 CSS 同步 bump `web/index.html`、`web/host.html` 的 `stage-sidebar.css?v=`。
+
+### 会议收尾自动清场（2026-12-10）
+
+`MeetingEndWatcher`（`server/show_routes.py`）每 2s 只读 `host.runner.runner.brain.state`；会议 `closing`→`closed`（或 runner 换/清 brain）后调用 `ShowState.reset_after_meeting()` 撤下 `graphic.program`/`previous_deck`，把 `lower_third`/`qa_card` 退回 `avatar_live` 并下发舞台。`holding`/`emergency_line`/`blackout` 和编导 `preview` 不动。舞台刷新/多观众仍从同一份 ShowState 恢复，所以收尾后刷新不会再带出上一场的屏幕资料/名牌。**编导推屏的内容不做“无人控台自动清场”（2026-12-10 用户明确要求）：即使关掉编导台/大屏页，桌面上的名牌与屏幕资料也保留在 ShowState 里，重新打开 `index.html` 照常恢复。**验收 `tests/test_show_state.py::test_reset_after_meeting_clears_material_and_name_card`、`tests/test_show_routes.py::MeetingEndWatcherTest`。

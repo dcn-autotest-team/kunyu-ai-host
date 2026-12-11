@@ -117,5 +117,5 @@ systemctl is-active kunyu-app                                                   
 说明：
 - 编导台不写数据库、不做配置迁移；回滚不需要恢复 `admin.db`、纪要或 KB。
 - `web/index.html` 中若还有 `guestStandby` 隐藏层和 `StageControl` 保护钩子，脚本被移除后不会生效，可保留。
-- 若后续已提交到 git，则改用项目标准：`git revert <commit>` → `bash scripts/sync-150.sh`。
+- 若后续已提交到 git，则改用项目标准：`git revert <commit>` → `git push backup main`（由 `kunyu-git-sync.timer` 自动拉取部署；`sync-150.sh` 已于 2026-12-11 删除）。
 - 回滚后不影响 `/human`、`/api/host/*`、`/api/event/*` 和原 WebRTC 链路。

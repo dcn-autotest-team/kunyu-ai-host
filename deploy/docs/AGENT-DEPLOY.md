@@ -1,7 +1,7 @@
 # Agent 客户端一键部署手册
 
 > 面向自动执行部署的 Agent。入口固定为 `deploy/agent/deploy.sh`，契约固定为 `deploy/agent/contract.json`。
-> 不要直接 `docker run`、不要改 systemd、不要跑 `scripts/sync-150.sh` 来部署本包。
+> 不要直接 `docker run`、不要改 systemd。**代码同步统一走 GitHub**：在 150 的 `/root/kunyu-app` 提交后 `git push backup main`，由 `kunyu-git-sync.timer` 自动拉取并重启；旧的 SSH 覆盖脚本 `scripts/sync-150.sh` 已于 2026-12-11 删除。
 
 ## 0. 先判断：你要部署到哪
 
@@ -257,7 +257,7 @@ docker stop prod-tts prod-asr llm35b 2>/dev/null || true
 - 另一台服务器的 CANN/驱动、卡号、LLM 路径必须与 150 同构；`preflight` 只查存在，不查卡空闲。
 - 60 分钟长稳、真实 Windows 麦克风/系统音频/Wi-Fi、多人抢话未测。
 - m01 音色 TTS 基线与 voice signoff 尚未正式签核；v2 render 基线已批准（`BASELINE-CHANGE-20261206-V2`）。
-- 源码回灌 Windows 源仓前，`sync-150.sh` 会覆盖 150 工作树的生产热修。
+- 代码只在 150 的 `/root/kunyu-app` 维护并 push GitHub；不再有从 Windows 工作树覆盖 150 的路径（`sync-150.sh` 已删除）。
 
 ## 9. 已知未验证/边界
 
@@ -266,7 +266,7 @@ docker stop prod-tts prod-asr llm35b 2>/dev/null || true
 3. `app` 镜像已用本地 `vllm-omni` base + cp311 wheelhouse 构建成功；但它是 25.5GB（继承 vllm 依赖），与 vllm 内部包存在版本告警（app 不调用 vllm）。`Dockerfile.cpu` 的小基础镜像路径仍受 Docker Hub 网络限制，未验证。
 4. 权重来源/许可以现场为准；manifest 记录路径和大小，不代替授权。
 5. 本包不包含 170GB LLM 权重，也不包含 `SENSETIME_*` 密钥。
-6. `sync-150.sh` 只同步代码，不管理模型/镜像/容器；不要把本包文件和现网热修混在一次同步里。
+6. GitHub 拉取只同步代码，不管理模型/镜像/容器；本包文件与现网热修要分提交推送。
 
 ## 10. 蓝绿预演（不占现网 8010/18800/18830）
 

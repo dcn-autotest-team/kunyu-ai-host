@@ -91,7 +91,7 @@ venv/bin/python scripts/optimization_gate.py --components e2e --skip-unit \
 1. 提交 avatar/action + speech_text + gate artifacts；
 2. 更新 `web/VERSION` 与根 `VERSION`；
 3. 重新生成 `deploy150/git-backup/patches/kunyu-150-merge-20261205.patch`（`b3a3a40..HEAD`，`--binary`，排除 `deploy150/`）；
-4. 通知用户验证；**不要**在会议中重启或跑 `sync-150.sh`。
+4. 通知用户验证；**不要**在会议中重启或强推 main（旧脚本 `sync-150.sh` 已删除，部署走 GitHub 拉取）。
 
 ## 4.4 已完成的可做项（2026-12-05 15:20）
 
@@ -101,6 +101,6 @@ venv/bin/python scripts/optimization_gate.py --components e2e --skip-unit \
 
 ## 5. 当前不要做
 
-- 不要跑 `sync-150.sh`（会覆盖 8010 正在加载的未提交代码）。
+- 不要覆盖 8010 正在加载的未提交代码（GitHub 拉取只在工作树干净时生效，`git_sync` 会自己让路）。
 - 不要在会议中重启 8010/切 profile。
 - 不要拿 `action_e2e_b`/`action_e2e_a_trim_all` 当当前代码的 gate。

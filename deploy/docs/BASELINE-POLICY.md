@@ -92,7 +92,7 @@ venv/bin/python tests/tools/e2e_b_gate.py --mode miss --baseline "$BASELINE" \
 
 ## 6. 演示冻结与上线
 
-- **演示前**：不跑 `sync-150.sh`、不重启 8002/18010/8010、不开第二个页面、不跑回归测试；只做只读检查。
+- **演示前**：不推送 main（`kunyu-git-sync.timer` 会自动拉取部署）、不重启 8002/18010/8010、不开第二个页面、不跑回归测试；只做只读检查。
 - 演示后：按[当前发布交接](../../AGENTS.md)核对代码与证据，再提交审批；[12 月 5 日决策记录](OPTIMIZATION-DECISIONS-20261205.md)只供追溯。
 - 生产变更一次一个执行者；所有变更必须带 gate artifact 和回滚命令；不在会议中重启。
 - 回滚后也要跑 gate 的 `--unit-only` + 状态检查，确认回到基线行为。
