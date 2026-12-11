@@ -52,3 +52,7 @@
 .with-inline-ai .speech-ai-fallback{display:none}
 .director-agenda [data-v=list] button[aria-current=step] .da-state{color:var(--kt-red-ink);font-weight:700}
 @media(max-width:880px){.director-agenda.da-editing .ma-grid{grid-template-columns:1fr}}
+
+.director-agenda .ma-next{display:grid;gap:.15rem;min-width:0}
+.director-agenda [data-v=nextDeck],.director-agenda [data-v=nextScript]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft);font-size:.85em}
+.director-agenda .ma-next span:empty{display:none}

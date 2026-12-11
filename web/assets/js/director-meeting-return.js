@@ -120,6 +120,12 @@
      if(conflict)message('节目单或会议已变化，本地修改未覆盖服务器');
      else void commit();
    },
+   // Expose only a verified, saved target to the explicit live advance action.
+   runBinding(){
+     if(blocked||saving||dirty||conflict||dialog.open||rundownProblem||!current?.plan||
+        current.status!=='live'||current.meeting_key!==meetingWorkspaceKey||current.rundown_id!==rundownId)return null;
+     return {meeting_key:current.meeting_key,rundown_id:current.rundown_id,plan_version:current.version};
+   },
    refresh:read, update, get initialSettled(){return initialSettled}
  };
  saveButton.onclick=commit;
