@@ -361,6 +361,8 @@ def main():
 
     #############################################################################
     appasync = web.Application(client_max_size=1024**2*100)
+    from server.auth_middleware import control_auth_middleware
+    appasync.middlewares.append(control_auth_middleware)
     appasync["llm_response"] = llm_response
     appasync["opt"] = opt
     appasync["rtc_manager"] = rtc_manager
