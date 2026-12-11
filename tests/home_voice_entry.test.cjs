@@ -34,6 +34,12 @@ test('audience and program projection never request the mic, even on a synthetic
     f.e.dispatchEvent(new Event('click'));assert.equal(f.mic(),0);assert.equal(f.dialog.open,false);
   }
 });
+test('plain homepage and stage-control page both show the entry', ()=>{
+  const plain = fixture('', ()=>assert.fail('should not fetch'));
+  assert.equal(plain.e.hidden, false);
+  const stage = fixture('?show_control=1', ()=>assert.fail('should not fetch'));
+  assert.equal(stage.e.hidden, false);
+});
 test('private prefix access is checked before microphone permission',async ()=>{
   const calls=[];
   const f=fixture('?show_control=0',async (url,opts)=>{calls.push([url.pathname,opts.method]);return {ok:false,status:403};});

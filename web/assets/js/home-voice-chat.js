@@ -8,10 +8,11 @@
   const q = new URLSearchParams(location.search), localUrl = path => new URL(path, location.href);
   let session = null, viewer = false, granted = false;
   function eligible() {
+    // 入口只看“是不是普通可交互页面”：投放/观众/全屏/大屏态排除；普通首页与舞台控制页都显示。
+    // 2026-12-11 起不再用 show_control / granted / mediaAvailable 作为额外门槛。
     return !document.hidden && !document.fullscreenElement && !viewer && !window.ShowAgent?.isDisplay?.()
       && !document.body.classList.contains('bigscreen-on') && q.get('program_output') !== '1'
-      && q.get('role') !== 'display' && q.get('role') !== 'viewer' && q.get('viewer') !== '1'
-      && (q.get('show_control') === '0' || granted || window.ShowAgent?.mediaAvailable?.());
+      && q.get('role') !== 'display' && q.get('role') !== 'viewer' && q.get('viewer') !== '1';
   }
   function stop() {
     const s = session;

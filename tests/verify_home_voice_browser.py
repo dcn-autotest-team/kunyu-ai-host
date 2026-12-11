@@ -45,8 +45,8 @@ class BrowserConversation(unittest.IsolatedAsyncioTestCase):
         html = (ROOT / "web/index.html").read_text()
         entry = re.search(r'<button id="homeVoiceStart".*?</button>', html, re.S)[0]
         dlg = re.search(r'<dialog id="homeVoiceChat".*?</dialog>', html, re.S)[0]
-        css = re.search(r'<link rel="stylesheet" href="assets/css/home-voice-chat.css">', html)[0]
-        js = re.search(r'<script src="assets/js/home-voice-chat.js" defer></script>',html)[0]
+        css = re.search(r'<link rel="stylesheet" href="assets/css/home-voice-chat\.css(?:\?[^"]*)?">', html)[0]
+        js = re.search(r'<script src="assets/js/home-voice-chat\.js(?:\?[^"]*)?" defer></script>', html)[0]
 
         async def home(req):
             if req.query.get('full') == '1':
@@ -106,7 +106,7 @@ class BrowserConversation(unittest.IsolatedAsyncioTestCase):
         self.status = self.page.get_by_role("status")
         self.stop = self.page.get_by_role("button",name="结束对话")
 
-    async def go(self, path="/kunyu/index.html?show_control=0"):
+    async def go(self, path="/kunyu/index.html"):
         await self.page.goto(str(self.server.make_url(path)))
 
     async def asyncTearDown(self):
@@ -118,6 +118,7 @@ class BrowserConversation(unittest.IsolatedAsyncioTestCase):
 
     async def test_stream_two_turns_local_reply_and_release(self):
         await self.go()
+        self.assertFalse(await self.entry.is_hidden())
         self.assertEqual(await self.page.evaluate("captureCalls"),0)
         await self.entry.click()
         await self.page.wait_for_function("playCount >= 2",timeout=18000)
