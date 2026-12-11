@@ -26,7 +26,7 @@
         if (globalThis.KunyuRehearsalPlan) return Promise.resolve(globalThis.KunyuRehearsalPlan);
         return new Promise(resolve => {
             const script = document.createElement('script');
-            script.src = './assets/js/rehearsal-plan-client.js?v=20261211-persist';
+            script.src = 'assets/js/rehearsal-plan-client.js?v=20261211-persist';
             script.defer = true;
             script.onload = () => resolve(globalThis.KunyuRehearsalPlan || null);
             script.onerror = () => resolve(null);
@@ -1043,7 +1043,7 @@
             sessionStorage.setItem('kunyu.meeting-agenda.last-handoff', plan);
             if (window.KunyuMeetingFlow) window.KunyuMeetingFlow.markPlan('agenda');
             // 交接跳转前把挂起的保存送出去；rundown 走 sessionStorage，URL 形状保持不变。
-            flushThen(() => location.assign('./console.html?agenda=loaded#meetingAgenda'));
+            flushThen(() => location.assign('console.html?agenda=loaded#meetingAgenda'));
         } catch (err) {
             status.textContent = '交接未完成：' + (err.message || '无法生成节目单。');
         }

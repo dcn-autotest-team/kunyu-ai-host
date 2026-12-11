@@ -5,7 +5,7 @@
  * 失败静默、不阻塞排练；409 只广播事件并挂起队列，绝不自动覆盖其他窗口的修改。 */
 (() => {
   'use strict';
-  const BASE = './api/show/rehearsal-plan';
+  const BASE = 'api/show/rehearsal-plan';
   const MIRROR = 'kunyu.control.rehearsal-plan.';
   const LAST = 'kunyu.last-rundown.v1';
   const DEBOUNCE_MS = 300;
