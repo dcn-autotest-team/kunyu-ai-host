@@ -154,6 +154,21 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("另一形象", await self.page.locator("#preview span").inner_text())
         self.assertTrue(await self.take.is_disabled())
 
+
+    async def test_keep_programme_voice_is_a_real_choice_not_a_disabled_placeholder(self):
+        self.release.set()
+        await self.edit_before_connection()
+        await self.select("tpl_t22")
+        self.assertTrue(await self.take.is_disabled())
+        await self.voice.select_option(label="保留当前节目音色")
+        self.assertFalse(await self.take.is_disabled())
+        self.assertEqual(self.posts, [])
+        await self.take.click()
+        await self.page.locator("#message").filter(has_text="保留节目音色").wait_for()
+        self.assertEqual(self.posts, [{"avatar_id":"tpl_t22", "force":False}])
+        self.assertEqual(self.active, "tpl_t22")
+        self.assertNotIn("结束会议",await self.page.locator("#message").inner_text())
+
     async def test_preview_only_never_offers_take(self):
         await self.select("custom")
         await self.voice.select_option("zh_fleurs_f01")
