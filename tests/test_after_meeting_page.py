@@ -7,6 +7,7 @@
 - Playwright：aiohttp 静态 web + 假 /api/public/minutes/<token>（端口 18320，不连 8010），
   验证正常渲染、失效 token、缺 token、缺纪要、空 markdown、网络错误重试、
   打印媒体、移动窄屏、下载与复制链接、无外部请求/无存储写入；
+  D3：错误/空态与加载中「复制本页链接」停用，只有正文就绪才可复制；
   B2b 增量：deck/recording 200/404/网络错、页图 token 作用域、打印隐藏视频/页图。
 """
 import asyncio
@@ -207,6 +208,15 @@ class AfterMeetingStaticTest(unittest.TestCase):
         self.assertIn('id="amPrint"', html)
         self.assertIn('id="amDownload"', html)
         self.assertIn('id="amRetry"', html)
+
+    def test_copy_button_gated_by_body_state(self):
+        # D3：静态契约——只有 showReady 放行「复制本页链接」，错误/空态与加载中停用。
+        js = (WEB / "assets/js/after-meeting.js").read_text(encoding="utf-8")
+        self.assertRegex(js, r"function showState[\s\S]*?setCopyEnabled\(false\)")
+        self.assertRegex(js, r"function showLoading[\s\S]*?setCopyEnabled\(false\)")
+        self.assertRegex(js, r"function showReady[\s\S]*?setCopyEnabled\(true\)")
+        self.assertIn("if (copyBtn.disabled || !live.loaded) return;", js,
+                      "copyLink 自身也要拒绝未就绪状态")
 
     def test_no_unsafe_html_storage_or_console(self):
         js = (WEB / "assets/js/after-meeting.js").read_text(encoding="utf-8")
@@ -412,6 +422,7 @@ class AfterMeetingBrowserTest(unittest.IsolatedAsyncioTestCase):
         await expect(self.page.locator("#amTabs")).to_be_visible()
         await expect(self.page.locator("#amPrint")).to_be_enabled()
         await expect(self.page.locator("#amDownload")).to_be_enabled()
+        await expect(self.page.locator("#amCopy")).to_be_enabled()
         summary = self.page.locator("#amViewSummary")
         await expect(summary).to_be_visible()
         await expect(summary).to_contain_text("会议摘要")
@@ -443,6 +454,7 @@ class AfterMeetingBrowserTest(unittest.IsolatedAsyncioTestCase):
             await expect(self.page.locator("#amRetry")).to_be_hidden()
             await expect(self.page.locator("#amPrint")).to_be_disabled()
             await expect(self.page.locator("#amDownload")).to_be_disabled()
+            await expect(self.page.locator("#amCopy")).to_be_disabled()
             if screenshot:
                 await self.page.screenshot(path=str(SHOTS / screenshot), full_page=True)
 
@@ -456,11 +468,15 @@ class AfterMeetingBrowserTest(unittest.IsolatedAsyncioTestCase):
         await expect(self.page.locator("#amStateTitle")).to_have_text("链接已失效，请联系会议主办方")
         await expect(self.page.locator("#amStateText")).to_contain_text("缺少会议查看参数")
         await expect(self.page.locator("#amRetry")).to_be_hidden()
+        # D3：无 token 时复制链接也必须停用，否则会复制出一条打不开的地址。
+        await expect(self.page.locator("#amCopy")).to_be_disabled()
+        await self.page.screenshot(path=str(SHOTS / "D3-copy-disabled-no-token.png"), full_page=True)
 
     async def test_minutes_not_found(self):
         await self.open("?t=no-minutes")
         await expect(self.page.locator("#amStateTitle")).to_have_text("这场会议没有可查看的纪要")
         await expect(self.page.locator("#amPrint")).to_be_disabled()
+        await expect(self.page.locator("#amCopy")).to_be_disabled()
         await self.page.screenshot(path=str(SHOTS / "B2-04-no-minutes.png"), full_page=True)
 
     async def test_empty_markdown_does_not_white_screen(self):
@@ -468,6 +484,7 @@ class AfterMeetingBrowserTest(unittest.IsolatedAsyncioTestCase):
         await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "empty")
         await expect(self.page.locator("#amStateTitle")).to_have_text("这场会议没有可查看的纪要")
         await expect(self.page.locator("#amSkeleton")).to_be_hidden()
+        await expect(self.page.locator("#amCopy")).to_be_disabled()
         box = await self.page.locator(".am-card").bounding_box()
         self.assertIsNotNone(box)
         self.assertGreater(box["height"], 200, "空纪要时页面仍有可读状态区，不能白屏")
@@ -476,10 +493,12 @@ class AfterMeetingBrowserTest(unittest.IsolatedAsyncioTestCase):
         await self.open("?t=flaky-token")
         await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "error")
         await expect(self.page.locator("#amRetry")).to_be_visible()
+        await expect(self.page.locator("#amCopy")).to_be_disabled()
         await self.page.locator("#amRetry").click()
         await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "ready")
         await expect(self.page.locator("#amTitle")).to_have_text("产品联调周会")
         await expect(self.page.locator("#amRetry")).to_be_hidden()
+        await expect(self.page.locator("#amCopy")).to_be_enabled()
 
     async def test_print_media_hides_toolbar_and_shows_both_views(self):
         await self.open("?t=" + GOOD_TOKEN)
@@ -577,6 +596,38 @@ class AfterMeetingBrowserTest(unittest.IsolatedAsyncioTestCase):
         except Exception:
             return
         self.assertIn("after-meeting.html?t=" + GOOD_TOKEN, copied)
+
+    async def test_copy_disabled_while_loading_then_enabled_on_ready(self):
+        # D3：加载中也要停用，正文 ready 后才放行（用阻塞路由稳定观察 loading 态）。
+        release = asyncio.Event()
+        pattern = "**/api/public/minutes/%s" % GOOD_TOKEN
+
+        async def hold(route):
+            await release.wait()
+            await route.continue_()
+
+        await self.page.route(pattern, hold)
+        await self.open("?t=" + GOOD_TOKEN)
+        await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "loading")
+        await expect(self.page.locator("#amCopy")).to_be_disabled()
+        release.set()
+        await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "ready")
+        await expect(self.page.locator("#amCopy")).to_be_enabled()
+
+    async def test_disabled_copy_click_does_not_write_clipboard(self):
+        # D3：错误态按钮即使被程序化点击，也不能复制坏链接、不能闪「已复制」。
+        await self.open("")
+        await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "error")
+        await expect(self.page.locator("#amCopy")).to_be_disabled()
+        copied = await self.page.evaluate(
+            """async () => {
+                try { await navigator.clipboard.writeText('SENTINEL-BEFORE'); } catch (err) {}
+                document.getElementById('amCopy').click();
+                try { return await navigator.clipboard.readText(); } catch (err) { return 'unreadable'; }
+            }"""
+        )
+        self.assertIn(copied, ("SENTINEL-BEFORE", "unreadable"), "停用态点击不得改写剪贴板")
+        await expect(self.page.locator("#amCopy")).to_have_text("复制本页链接")
 
     async def test_mobile_narrow_is_single_column(self):
         await self.page.set_viewport_size({"width": 390, "height": 844})

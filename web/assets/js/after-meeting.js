@@ -55,6 +55,11 @@
     var recRetry = document.getElementById('amRecRetry');
     var media = { deckBusy: false, deckDone: false, recBusy: false, recDone: false };
 
+    // 复制链接只在正文就绪时可点：错误/空态下复制出的是一条打不开的坏链接。
+    function setCopyEnabled(enabled) {
+        copyBtn.disabled = !enabled;
+    }
+
     function showState(kind, title, text, retry) {
         body.dataset.state = kind;               // error | empty
         body.setAttribute('aria-busy', 'false');
@@ -62,6 +67,7 @@
         stateText.textContent = text;
         retryBtn.hidden = !retry;
         stateBox.hidden = false;
+        setCopyEnabled(false);
     }
 
     function showLoading() {
@@ -74,6 +80,7 @@
         views.transcript.hidden = true;
         printBtn.disabled = true;
         downloadBtn.disabled = true;
+        setCopyEnabled(false);
     }
 
     function showReady() {
@@ -84,6 +91,7 @@
         tabs.hidden = false;
         printBtn.disabled = false;
         downloadBtn.disabled = false;
+        setCopyEnabled(true);
         activate(live.view);
         startMedia();
     }
@@ -477,6 +485,8 @@
     }
 
     async function copyLink() {
+        // 默认拒绝：HTML 里按钮初始可点，但只有正文就绪才允许复制。
+        if (copyBtn.disabled || !live.loaded) return;
         var text = window.location.href;
         try {
             if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -509,5 +519,6 @@
     deckRetry.addEventListener('click', function () { loadDeck(); });
     recRetry.addEventListener('click', function () { loadRecording(); });
 
+    setCopyEnabled(false);
     load();
 })();
