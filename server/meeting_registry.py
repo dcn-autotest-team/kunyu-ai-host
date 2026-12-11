@@ -17,6 +17,7 @@
 """
 from __future__ import annotations
 
+import heapq
 import json
 import logging
 import os
@@ -26,7 +27,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -90,11 +91,15 @@ class MeetingRegistry:
         ``starting`` 的 ``started_at`` 为 None（按 0 参与排序），只有存在多条
         预约记录时才靠 instance_id 决胜；正常流程同刻只有一场 starting。
         """
-        records = [r for r in self._all() if r.get("state") in ACTIVE_STATES]
-        if not records:
-            return None
-        records.sort(key=lambda r: (int(r.get("started_at") or 0), r.get("instance_id") or ""))
-        return records[-1]
+        latest = None
+        latest_key = None
+        for record in self._iter_records():
+            if record.get("state") not in ACTIVE_STATES:
+                continue
+            key = (int(record.get("started_at") or 0), record.get("instance_id") or "")
+            if latest_key is None or key >= latest_key:
+                latest, latest_key = record, key
+        return latest
 
     def list(self, limit: int = 50) -> List[Dict[str, Any]]:
         """最近 limit 场（started_at 倒序；未开局的 starting 排在其后）。limit<=0 返回空表。"""
@@ -104,10 +109,10 @@ class MeetingRegistry:
             limit = 50
         if limit <= 0:
             return []
-        records = self._all()
-        records.sort(key=lambda r: (int(r.get("started_at") or 0), r.get("instance_id") or ""),
-                     reverse=True)
-        return records[:limit]
+        return heapq.nlargest(
+            limit, self._iter_records(),
+            key=lambda r: (int(r.get("started_at") or 0), r.get("instance_id") or ""),
+        )
 
     # ── 写 ──────────────────────────────────────────────────
     def create(self, *, event_id: Optional[str] = None,
@@ -398,23 +403,24 @@ class MeetingRegistry:
             return event_id.strip()
         return None
 
-    def _all(self) -> List[Dict[str, Any]]:
+    def _iter_records(self) -> Iterator[Dict[str, Any]]:
         if not self.root.is_dir():
-            return []
-        records: List[Dict[str, Any]] = []
+            return
         try:
             entries = list(self.root.iterdir())
         except OSError:
             logger.warning("[MEETING] registry dir unreadable: %s", self.root, exc_info=True)
-            return []
+            return
         for entry in entries:
             name = entry.name
             if not name.endswith(".json") or not ID_RE.fullmatch(name[:-5]):
                 continue
             record = self._read(entry)
             if record is not None:
-                records.append(record)
-        return records
+                yield record
+
+    def _all(self) -> List[Dict[str, Any]]:
+        return list(self._iter_records())
 
     def _read(self, path: Path) -> Optional[Dict[str, Any]]:
         try:
