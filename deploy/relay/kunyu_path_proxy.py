@@ -112,17 +112,17 @@ _PATH_TOKENS = (
     b"/record",
 )
 
+# Every insertion is immediately before a slash. A literal first byte allows
+# the regex engine to skip ordinary page text instead of testing each byte.
 _PATH_RE = re.compile(
-    # A slash after "." belongs to ./ or ../, not an application-root URL.
-    # Browsers already resolve it against the public page directory.
-    rb"(?<!\.)(?:(?<!kunyu)(?:"
-    + b"|".join(re.escape(token) for token in _PATH_TOKENS)
-    + b")"
-    # Root director console link from web/index.html and web/host.html.
-    # Leave /event/console.html alone; /event/ is rewritten separately below.
-    + b"|(?<!kunyu)(?<!event)(?:/console.html)"
-    + b"|(?<!kunyu)(?<!api)(?:/event/|/tts/))"
-    + b"|(?:href|src|action)=\"/\""
+    rb"/(?:(?<!\./)(?<!kunyu/)(?:"
+    + b"|".join(re.escape(token[1:]) for token in _PATH_TOKENS)
+    # Bare console.html intentionally keeps its historical unescaped dot.
+    + rb"|(?<!event/)console.html|(?<!api/)(?:event/|tts/))"
+    # Only complete quoted new page names, as in the existing navigation rules.
+    + rb"""|(?<=["'`]/)(?:console-next|console-legacy|meeting-agenda|kickoff|history)\.html(?=[?#"'`])"""
+    # href="/", src="/" and action="/" insert before this slash as well.
+    + rb'|(?=")(?:(?<=href="/)|(?<=src="/)|(?<=action="/)))'
 )
 
 _HEAD_RE = re.compile(rb"<head[^>]*>", re.I)
@@ -256,13 +256,7 @@ def rewrite_text(body, prefix, content_type, public_base, ice_script=b""):
             body, count=1,
         )
 
-    def replace(match):
-        token = match.group(0)
-        if token.startswith((b"href=", b"src=", b"action=")):
-            return token[:-2] + prefix_b + token[-2:]
-        return prefix_b + token
-
-    return _PATH_RE.sub(replace, body)
+    return _PATH_RE.sub(lambda m: prefix_b + m.group(0), body)
 
 
 class ProxyConfig:
