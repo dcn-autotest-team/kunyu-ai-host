@@ -1,10 +1,10 @@
 """编导台「会议议程」运行单：与 meeting-agenda.html 同视觉、只读、逐项推进正式会议。
 
-运行单在彩排交接时已锁定：这里只核对显示与推进，不允许编辑；
-唯一写操作是「本环节结束，继续」→ /api/host/advance，且必须已接管播控。
+已保存到本场的正式节目单：下一环节由持有租约的编导发起，以大屏回执为准。
 """
 import asyncio
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -39,16 +39,16 @@ class StaticContract(unittest.TestCase):
         self.assertIn("if(tab==='agenda')mountAgendaBoard(root);", html)
         # 旧的「准备」按钮行不再由编导台自己拼一份；运行单统一走 board。
         self.assertNotIn("button('准备'", html)
-        self.assertIn("advance:()=>KunyuRehearsal.post('/api/host/advance',{})", html)
+        self.assertIn("advance:body=>KunyuRehearsal.post('./api/show/rundown/advance',body)", html)
 
     def test_board_is_read_only_and_advanced_only_with_lease(self):
         board = (WEB / "assets/js/director-agenda-board.js").read_text(encoding="utf-8")
         self.assertNotIn("<input", board)
         self.assertNotIn("<textarea", board)
         self.assertNotIn("contenteditable", board)
-        self.assertIn("'/api/host/advance'", (WEB / "console-next.html").read_text(encoding="utf-8"))
+        self.assertIn("receipt.stage_confirmed!==true", board)
         # 推进必须同时满足「会议进行中」与「本页持有租约」，缺一不可。
-        self.assertIn("advance.disabled = advancing || !snap.live || !write;", board)
+        self.assertIn("advance.disabled = advancing || !write || !intent();", board)
         self.assertIn("const LIVE = ['discussing', 'closing'];", board)
         self.assertIn("live: !!(brain && LIVE.includes(brain.state))", board)
 
@@ -66,28 +66,30 @@ class BoardAgainstMockedMeeting(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self._tmp.cleanup)
         self.current = 1
         self.advances = []
+        self.session = None
 
         async def host_status(request):
             data = {
                 "running": True, "sessionid": "sid-demo", "agenda_editable": True,
                 "brain": {"state": "discussing", "current": self.current, "speaking": False,
-                          "agenda": AGENDA, "sessionid": "sid-demo"},
+                          "agenda": [dict(a,id=f"item-{i}") for i,a in enumerate(AGENDA)],
+                          "meeting_key":"meeting-test", "sessionid": "sid-demo"},
             }
             return web.json_response({"code": 0, "data": data},
                                      headers={"Cache-Control": "no-store"})
 
-        async def host_advance(request):
-            self.advances.append(await request.text())
+        async def host_advance(route):
+            self.advances.append(route.request.post_data)
             self.current = min(len(AGENDA) - 1, self.current + 1)
-            return web.json_response({"code": 0, "data": {}},
-                                     headers={"Cache-Control": "no-store"})
+            payload=json.loads(self.advances[-1]);response={**payload,"advanced":True,"stage_confirmed":True,
+                "revision":payload["expected_revision"]+1}
+            await route.fulfill(json={"code":0,"data":response})
 
         from server.show_routes import setup_show_routes
         app = web.Application()
         setup_show_routes(app, state_path=str(Path(self._tmp.name) / "state.json"),
                           audit_path=str(Path(self._tmp.name) / "audit.jsonl"))
         app.router.add_get("/api/host/status", host_status)
-        app.router.add_post("/api/host/advance", host_advance)
         app.router.add_static("/", path=str(WEB))
         self.server = TestServer(app)
         await self.server.start_server()
@@ -96,7 +98,7 @@ class BoardAgainstMockedMeeting(unittest.IsolatedAsyncioTestCase):
 
         self.pw = await async_playwright().start()
         self.addAsyncCleanup(self.pw.stop)
-        self.browser = await self.pw.chromium.launch(headless=True)
+        self.browser = await self.pw.chromium.launch(headless=True, executable_path=os.getenv("KUNYU_CHROMIUM") or None)
         self.addAsyncCleanup(self.browser.close)
         self.context = await self.browser.new_context(viewport={"width": 1600, "height": 1000})
         self.addAsyncCleanup(self.context.close)
@@ -104,8 +106,19 @@ class BoardAgainstMockedMeeting(unittest.IsolatedAsyncioTestCase):
         self.page.set_default_timeout(8000)
         self.errors = []
         self.page.on("pageerror", lambda error: self.errors.append(str(error)))
-        await self.page.goto(self.base + "/console-next.html?rehearsal=1",
+        await self.page.route("**/api/show/rundown/advance",host_advance)
+        await self.page.route("**/api/show/meeting-session",lambda r:r.fulfill(json={"code":0,"data":self.session}))
+        await self.page.goto(self.base + "/console-next.html?rehearsal=1&remote=1",
                              wait_until="domcontentloaded")
+        plan=await self.page.evaluate("() => JSON.parse(core.exportPlan(core.defaultProgramme.cues.map((c,i)=>({...c,id:'item-'+i}))))")
+        self.session={"status":"live","meeting_key":"meeting-test","rundown_id":"run-test","version":2,"plan":plan}
+        await self.page.reload(wait_until="domcontentloaded")
+        await self.page.locator("button[data-cue=item-1]").wait_for()
+        if await self.page.locator("#directorConsentSkip").is_visible():
+            await self.page.locator("#directorConsentSkip").click()
+        await self.page.locator("button[data-cue=item-1]").click()
+        await self.page.evaluate("() => agendaBoard.refresh()")
+
 
     async def board_text(self):
         return await self.page.locator(".director-agenda").inner_text()
@@ -123,7 +136,7 @@ class BoardAgainstMockedMeeting(unittest.IsolatedAsyncioTestCase):
         rows = await self.page.evaluate(
             "() => [...document.querySelectorAll('.director-agenda [data-rundown-cue]')]"
             ".map(r => r.innerText.replace(/\\n/g, ' / '))")
-        self.assertEqual(rows[0], "01 / 正式开场 / 已播")
+        self.assertEqual(rows[0], "01 / 正式开场 / 已过")
         self.assertEqual(rows[1], "02 / 领导致辞 / 当前")
         self.assertEqual(rows[2], "03 / 年度战略发布 / 下一项")
         self.assertIn("待播", rows[3])
@@ -142,17 +155,20 @@ class BoardAgainstMockedMeeting(unittest.IsolatedAsyncioTestCase):
         deadline = loop.time() + 8
         while await advance.is_disabled():
             if loop.time() > deadline:
-                self.fail("接管后「本环节结束，继续」仍不可用")
+                self.fail("接管并绑定后「下一环节」仍不可用")
             await asyncio.sleep(0.1)
 
         await advance.click()
         await self.wait_board("当前 03 / 12")
         self.assertEqual(len(self.advances), 1)
-        self.assertEqual(json.loads(self.advances[0]), {})
+        payload=json.loads(self.advances[0]);self.assertTrue(payload["lease_id"])
+        self.assertIsInstance(payload["expected_revision"],int)
+        self.assertEqual([payload[k] for k in ("meeting_key","rundown_id","plan_version","from_cue_id","to_cue_id")],
+                         ["meeting-test","run-test",2,"item-1","item-2"])
         rows = await self.page.evaluate(
             "() => [...document.querySelectorAll('.director-agenda [data-rundown-cue]')]"
             ".map(r => r.innerText.replace(/\\n/g, ' / '))")
-        self.assertEqual(rows[1], "02 / 领导致辞 / 已播")
+        self.assertEqual(rows[1], "02 / 领导致辞 / 已过")
         self.assertEqual(rows[2], "03 / 年度战略发布 / 当前")
         self.assertEqual(self.errors, [])
 
