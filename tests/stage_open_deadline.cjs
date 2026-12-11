@@ -49,7 +49,7 @@ function setup({resume='',voice='A',applied='A',delay={},block='',big=false,gath
         close(){this.connectionState=this.signalingState='closed';}
     }
     const ctx=vm.createContext({window:{dispatchEvent(){},addEventListener(){}},
-        document:{getElementById:el,hidden:false,addEventListener(){},querySelectorAll:()=>[]},
+        document:{body:el('body'),getElementById:el,hidden:false,addEventListener(){},querySelectorAll:()=>[]},
         AbortController,location:{hostname:'127.0.0.1'},performance:{now:()=>now},Date:{now:()=>now},Event,
         RTCPeerConnection:PC, RTCSessionDescription:class{}, MediaStream:Stream,console:{warn(){},info(){},error(){},log(){}},
         setTimeout:later,setInterval:(fn,ms)=>later(fn,ms,true),clearTimeout:id=>timers.delete(id), clearInterval:id=>timers.delete(id),
@@ -89,6 +89,7 @@ function setup({resume='',voice='A',applied='A',delay={},block='',big=false,gath
         +section('function '+(html.includes('function renderStageMediaState()')?'renderStageMediaState':'updateStatus')+'(', '// 未连接时执行')
         +section('async function syncAppliedVoice(', 'function setSessionId(')
         +section('let connectSeq = 0;', 'function flashMonitorNotice(')
+        +section('function showStageStandby()', 'function setVideoEmpty(')
         +section('function scheduleAutoReconnect(', 'function stop() {')
         +section('function stop() {','// ─── 画面内字幕'));
     function track(){
@@ -248,7 +249,9 @@ test('a page that lost the stage seat does not rebuild a programme after 409',as
     await h.advance(120000);
     assert.deepEqual(stageRequests(h).map(r=>r.url),['/offer','/api/rtc/stage-resume']);
     assert.equal(h.run('manualDisconnect'),false);
-    assert.match(h.el('videoStatusSub').textContent,/观众屏/);
+    assert.equal(h.el('body').classList.contains('audience-standby'),true);
+    assert.equal(h.el('videoStatus').classList.contains('is-error'),false);
+    assert.equal(h.el('videoStatusRetry').style.display,'none');
 });
 test('explicit end cancels a queued programme rebuild after 409',async()=>{
     const h=setup({recovery:[409]});await dropLive(h);await h.advance(3400);

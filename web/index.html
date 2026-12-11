@@ -403,6 +403,11 @@
         }
         .cover-slide.is-active { opacity: 1; z-index: 1; transform: none; }
         .cover-slide.is-leaving { opacity: 1; z-index: 0; }
+        /* 观众屏只看已选待机图，不需要操作说明或翻图控件。 */
+        body.audience-standby #videoEmpty .cover-controls,
+        body.audience-standby #bigscreenEmpty .cover-dots,
+        body.audience-standby #bigscreenEmpty .be-label { display: none; }
+        body.audience-standby #videoEmpty .cover-slide { inset: 0; border-radius: inherit; }
         .cover-slide.is-active, .cover-slide.is-leaving { background-color: var(--kt-surface-solid); }
         .cover-controls {
             position: absolute; inset: auto 0 0; z-index: 3;
@@ -1853,7 +1858,7 @@ function tickOpening() {
     if (retry) retry.style.display = s >= 25 ? '' : 'none';
 }
 
-function beginOpening() {
+function beginOpening(audience = false) {
     clearFirstFrameWatch();
     clearTimeout(_openingHideTimer);
     _answerAppliedAt = null; _remoteVideoStream = null; _sawRemoteFrame = false;
@@ -1861,9 +1866,10 @@ function beginOpening() {
     const frame = _videoFrame();
     if (frame) { frame.classList.remove('is-live', 'is-error'); frame.classList.add('is-opening'); }
     const empty = document.getElementById('videoEmpty');
-    if (empty) empty.classList.add('hide');
+    document.body.classList.toggle('audience-standby', audience);
+    if (empty) empty.classList.toggle('hide', !audience);
     const status = document.getElementById('videoStatus');
-    if (status) { status.classList.remove('is-hiding', 'is-error'); status.classList.add('is-on'); }
+    if (status) { status.classList.remove('is-hiding', 'is-error'); status.classList.toggle('is-on', !audience); }
     setStatusCopy('正在唤醒鲲语', '正在连接画面…');
     const wait = document.getElementById('videoStatusWait');
     if (wait) { wait.textContent = ''; wait.classList.remove('is-on'); }
@@ -1906,6 +1912,27 @@ function markStageLive() {
         clearTimeout(_openingHideTimer);
         _openingHideTimer = setTimeout(() => status.classList.remove('is-on', 'is-hiding'), 380);
     }
+}
+
+// 预期的待命不是故障；只切换本页画面，不申请控制权、建会或覆盖导播节目。
+function restoreAudienceStandby() {
+    clearFirstFrameWatch(); clearTimeout(_openingHideTimer);
+    clearInterval(_openingTicker); _openingTicker = null;
+    _remoteVideoStream = null; _answerAppliedAt = null; _sawRemoteFrame = false;
+    drivingState = 'idle';
+    _videoFrame()?.classList.remove('is-opening', 'is-live', 'is-error');
+    document.getElementById('videoStatus')?.classList.remove('is-on', 'is-hiding', 'is-error');
+    const retry = document.getElementById('videoStatusRetry');
+    if (retry) retry.style.display = 'none';
+    // 已经没有接收器时，浏览器仍可能保留上一场的 MediaStream/末帧。
+    // 先摘掉挂在元素上的旧流，再同步全屏；不停止或关闭其他页面的媒体轨。
+    for (const id of ['video', 'audio']) {
+        const el = document.getElementById(id);
+        if (el?.srcObject) el.srcObject = null;
+    }
+    document.body.classList.add('audience-standby');
+    showStageStandby();
+    syncBigscreenVideo();
 }
 
 function failOpening(message) {
@@ -2271,7 +2298,7 @@ function stageCoverShow(next, opts) {
 function stageCoverRestart() {
     stageCoverClear();
     const total = stageCover.surfaces.reduce((n, surface) => Math.max(n, surface.slides.length), 0);
-    if (stageCover.paused || total < 2) return;
+    if (stageCover.paused || total < 2 || document.hidden || window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
     stageCover.timer = setInterval(() => stageCoverShow(stageCover.index + 1, { restart: false }), STAGE_COVER_MS);
 }
 function stageCoverClear() {
@@ -2301,7 +2328,7 @@ function stageCoversOnConnection(state) {
     if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
     if (state === 'idle') {
         initStageCovers();
-        stageCoverSetPaused(stageCover.paused);
+        if (!stageCover.timer) stageCoverRestart();
     } else {
         stageCoverClear();
     }
@@ -2748,7 +2775,6 @@ async function negotiate(myPc, mySeq, myAbort, resumeOnlySid = '') {
             clearTimeout(autoReconnectTimer);
             autoReconnectTimer = null;
             autoReconnectTries = 0;
-            failOpening('节目已结束，正在重新连接画面…');
             scheduleFreshStageStart();
             return;
         }
@@ -2867,13 +2893,16 @@ function recoverOnStageReturn() {
     const recovering = everConnected || drivingState === 'error' || drivingState === 'delayed';
     if (recovering && !pc && !manualDisconnect && !connectAbort
             && !autoReconnectTimer && !coldReconnectTimer && !freshStageTimer
-            && window.ShowAgent?.mediaAvailable?.()) {
+            && !displayMeetingClosed() && window.ShowAgent?.mediaAvailable?.()) {
         start._auto = true;
         try { start(); } finally { start._auto = false; }
     }
 }
 window.addEventListener('online', recoverOnStageReturn);
-window.addEventListener('kunyu-stage-media-granted', recoverOnStageReturn);
+window.addEventListener('kunyu-stage-media-granted', () => {
+    document.body.classList.remove('audience-standby');
+    recoverOnStageReturn();
+});
 window.addEventListener('kunyu-stage-media-standby', () => {
     clearFirstFrameTicket();
     if (httpsStageRoute) { httpsStageRoute.standby = true; httpsStageRoute.pending = false; }
@@ -3185,22 +3214,25 @@ function stageHoldsRights() {
 }
 function scheduleFreshStageStart() {
     if (manualDisconnect) return;
-    if (!stageHoldsRights()) {
+    if (!stageHoldsRights() || displayMeetingClosed()) {
+        clearTimeout(freshStageTimer); freshStageTimer = null;
         freshStageTries = 0;
-        failOpening('本页已转为观众屏，等待重新上屏');
+        if (!pc && !displayPc) restoreAudienceStandby();
         return;
     }
     if (freshStageTries >= FRESH_STAGE_MAX) {
         failOpening(mediaNetworkHint('连接已断开，点「重新连接」再试一次'));
         return;
     }
+    failOpening('节目已结束，正在重新连接画面…');
     freshStageTries += 1;
     const generation = connectSeq;
     clearTimeout(freshStageTimer);
     freshStageTimer = setTimeout(() => {
         freshStageTimer = null;
         // 排队期间用户接回/其他页面接管/本页停止：不抢会话。
-        if (manualDisconnect || generation !== connectSeq || pc || !stageHoldsRights()) return;
+        if (manualDisconnect || generation !== connectSeq || pc || displayPc) return;
+        if (!stageHoldsRights() || displayMeetingClosed()) { restoreAudienceStandby(); return; }
         start._auto = true;
         try { start(); } finally { start._auto = false; }
     }, Math.min(1000 * 2 ** (freshStageTries - 1), 15000));
@@ -3372,14 +3404,8 @@ function stopDisplayMedia(reason, retry) {
     const active = !!displayPc || displayMode;
     closeDisplayPeer();
     window.__kunyuDisplayStop = {reason: reason || '', at: Date.now()};
-    if (active) {
-        // 回到待机海报：不要把上一场/断线的最后一帧留在台上。
-        const video = document.getElementById('video');
-        const audio = document.getElementById('audio');
-        if (video) video.srcObject = null;
-        if (audio) audio.srcObject = null;
-        if (typeof showStageStandby === 'function') showStageStandby();
-    }
+    if (active && !pc) restoreAudienceStandby();
+    if (retry && active && !pc) updateStatus(false);
     if (retry) scheduleDisplayRetry();
     else updateStatus(false);
 }
@@ -3470,7 +3496,7 @@ async function beginDisplayMedia() {
     displayMode = true;
     applyViewerAudio();   // display 屏从一开始就静音，不等音轨到达
     updateStatus('connecting');
-    beginOpening();
+    beginOpening(true);  // 只读屏等待真实首帧时仍展示待机画面。
     setStatusCopy('正在打开数字人画面', '正在通过同源媒体通道接收节目…');
     myPc.addEventListener('track', function (evt) {
         if (myPc !== displayPc) return;
@@ -3566,6 +3592,8 @@ function displayWatchTick() {
     if (!pc && !manualDisconnect && !document.hidden && !displayMeetingClosed()) startDisplayMedia();
 }
 window.addEventListener('kunyu-stage-media-standby', function () {
+    // 让位不关掉正在播的媒体；只有空闲屏才回到待机画面。
+    if (!pc && !displayPc) restoreAudienceStandby();
     // enterStandby 时 st.viewer 可能还没置位（viewer WS 随后才连上）：延后一拍再判断。
     setTimeout(displayWatchTick, 0);
 });
