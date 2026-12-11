@@ -122,6 +122,10 @@ _PATH_RE = re.compile(
     # Leave /event/console.html alone; /event/ is rewritten separately below.
     + b"|(?<!kunyu)(?<!event)(?:/console.html)"
     + b"|(?<!kunyu)(?<!api)(?:/event/|/tts/))"
+    # Newer top-level pages are referenced by hrefs and by JS navigation.
+    # Match only a complete quoted root page; never a foreign URL, subdirectory,
+    # similar filename, or an already prefixed / document-relative address.
+    + rb"""|(?<=["'`])/(?:console-next|console-legacy|meeting-agenda|kickoff|history)\.html(?=[?#"'`])"""
     + b"|(?:href|src|action)=\"/\""
 )
 
