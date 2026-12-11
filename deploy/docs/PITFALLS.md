@@ -235,6 +235,7 @@
 - 根因：`home-voice-input.js`（AudioWorklet）每 20ms 交 128 采样，客户端原样转发 → 每秒 50 个 256B 小帧；这条链路（frp → haproxy/apache `mod_proxy_wstunnel` → ssh 反向隧道 → 150 `kunyu_path_proxy.py`）上密集小帧收不成可用音频，ASR 侧只看到字节、没有 partial/final。判据是帧大小而非网络：relay 计数 up 346054B 而 down 0。
 - 修法：`web/assets/js/home-voice-chat.js` 的 `sendPcm()` 攒满 800 采样（1600B / 50ms）再发，静音判定/`is_speaking:false` 前强制 flush；relay WS 握手不再透传浏览器自带 `Sec-WebSocket-Extensions`（避免上游按未协商的扩展解帧）。局域网与公网共用同一路径，50ms 攒帧对识别时延无感。
 - 验收（同一路径点击复验）：Playwright + 假麦克风经公网入口跑通 入口可见 → 正在听 → 正在识别 → AI 正在想 → 回复音频播放；内网 8010 同时回归通过；`tests/test_home_voice_chat.py`、`tests/test_home_voice_relay.py`、`tests/home_voice_entry.test.cjs` 全 PASS。提交 `90f0479`。
+- **口令坑（2026-12-11）**：`KUNYU_PROXY_PASSWORD="$(cat /tmp/kunyu_proxy_creds)"` 会把 `user=kunyu` / `password=<口令>` 两行整段当口令，于是文件里写的口令、实际却要输入两行原文（按文件里的值输 401）。启动一律取密码行：`KUNYU_PROXY_PASSWORD="$(sed -n 's/^password=//p' /tmp/kunyu_proxy_creds)"`；口令本体不写入仓库。当前入口 `https://218.23.116.223:33829/kunyu/`，Basic 用户 `kunyu`，口令见 `/tmp/kunyu_proxy_creds`（0600）。公网弱口令只作临时用，长期要加 IP 白名单或换 SSO。
 
 
 - **HTTPS 自签证书**：`/root/kunyu-app/certs/{cert,key}.pem`；浏览器采集（麦克风/系统音频）要求安全上下文，必须用 `https://` 或 localhost 隧道访问，`http://IP` 下 `navigator.mediaDevices` 不可用。
