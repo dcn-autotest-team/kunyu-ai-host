@@ -74,7 +74,6 @@
 
         monitorActive: false,
         lastMonitorSeq: null,
-        audioMuted: false,
         bigscreenTransition: null,
         // 编导台最近一次下发的 display.bigscreen，以及本页用户最后一次手动
         // 大屏选择（null = 跟随编导台）。见 applyBigscreen。
@@ -327,7 +326,24 @@
         };
     }
 
+    // Read the applied player, not the last programme command. A MediaStream
+    // can stay attached and unpaused even when its audio track is disabled.
+    function observeStageAudio() {
+        const element = document.getElementById('audio');
+        const stream = element?.srcObject;
+        const viewer = window.__kunyuViewerAudio;
+        const pageMuted = viewer?.localMuted === true;
+        const zero = element?.volume === 0;
+        const muted = element ? element.muted || zero : !!st.serverAudioMuted;
+        const hasTrack = !!stream?.getAudioTracks?.().some(track =>
+            track.readyState === 'live' && track.enabled && !track.muted);
+        return {element, stream, muted, hasTrack, pageMuted, zero, viewer,
+            localMuted: pageMuted || zero,
+            ready: !!(element && hasTrack && !element.paused && !muted && element.readyState >= 2)};
+    }
+
     function statusPayload() {
+        const output = observeStageAudio();
         const conn = readConnState();
         const revision = Number.isFinite(st.lastAppliedRevision) ? st.lastAppliedRevision : 0;
         return {
@@ -350,9 +366,9 @@
             audio_monitor_error: st.audioError || null,
             captions_visible: !!st.captionVisible && st.captionMode !== 'off',
             captions_mode: st.captionMode,
-            muted: !!st.audioMuted,
+            muted: output.muted,
             server_muted: !!st.serverAudioMuted,
-            output_local_muted: window.__kunyuViewerAudio?.localMuted === true || document.getElementById('audio')?.volume === 0,
+            output_local_muted: output.localMuted,
             bigscreen: readBigscreen(),
             transport: (st.ws && st.ws.readyState === WebSocket.OPEN)
                 ? 'ws'
@@ -865,14 +881,13 @@
     function stageClipBlockReason() {
         if (st.serverAudioMuted || st.state?.audio?.muted === true) return '节目已静音，提醒未播放';
         if (st.state?.audio?.muted !== false) return '舞台声音状态尚未同步，提醒未播放';
-        const viewer = window.__kunyuViewerAudio;
-        const output = document.getElementById('audio');
-        if (viewer?.localMuted) return '大屏本页已静音，提醒未播放';
-        if (output?.volume === 0) return '大屏本页音量为零，提醒未播放';
+        const {element, viewer, pageMuted, zero} = observeStageAudio();
+        if (pageMuted) return '大屏本页已静音，提醒未播放';
+        if (zero) return '大屏本页音量为零，提醒未播放';
         // The RTC mixer may mute only the avatar track. The short WAV is a
         // different element delivered solely to the authorized show-stage socket.
         // Never infer this exception for display pages or unknown/older mixers.
-        if (!viewer?.avatarOwnerMuted && (output?.muted || (viewer?.owner === false && !viewer.override))) {
+        if (!viewer?.avatarOwnerMuted && (element?.muted || (viewer?.owner === false && !viewer.override))) {
             return '大屏音频输出已静音，提醒未播放';
         }
         return '';
@@ -978,31 +993,26 @@
 
     function applyAudio(audio) {
         const stateMuted = !!(audio && audio.muted);
-        const viewer = window.__kunyuViewerAudio || null;
-        // 多观众模型：节目级静音之外，非 audio_owner 的副屏也要本地静音；
-        // index.html 的“开启声音”按钮可以覆盖副屏静音（viewerAudioOverride）。
-        // 本页自己的静音（viewer.localMuted）也必须在里面，否则编导台每推一次
-        // 状态就会把用户刚点的静音重新打开。
-        const ownerMuted = !!(viewer && viewer.owner === false && !viewer.override);
-        const localMuted = !!(viewer && viewer.localMuted);
-        const muted = stateMuted || localMuted || ownerMuted;
+        const {element, viewer, pageMuted} = observeStageAudio();
         st.serverAudioMuted = stateMuted;
-        st.audioMuted = muted;
         if (stateMuted) stopStageClip('节目已静音，提醒已停止');
-        else if (localMuted) stopStageClip('大屏本页已静音，提醒已停止');
-        const el = document.getElementById('audio');
-        if (el) {
-            try { el.muted = muted; } catch (e) { /* ignore */ }
-        }
-        // 让 <video> 原生控制条的扬声器图标跟随真实声音状态。
+        else if (pageMuted) stopStageClip('大屏本页已静音，提醒已停止');
+        // The current index page owns the player and native control indicator.
+        // Do not write an intermediate mute here and then write it again in
+        // applyViewerAudio: its asynchronous media events can look user-issued.
         if (typeof window.applyViewerAudio === 'function') {
-            try { window.applyViewerAudio(); } catch (e) { /* ignore */ }
+            try { window.applyViewerAudio(stateMuted); }
+            catch (e) { if (stateMuted && element) element.muted = true; }
+        } else if (element) {
+            // Keep old stage shells safe; never clear explicit local/owner mute.
+            element.muted = stateMuted || pageMuted || (viewer?.owner === false && !viewer.override);
         }
         const hint = document.getElementById('stageMuteHint');
         if (hint) {
             hint.textContent = stateMuted ? '节目已静音，由编导台恢复。' : '';
         }
-        return {muted: muted, audio_ready: !!(el && el.srcObject && !el.paused && !el.muted && el.volume > 0)};
+        const actual = observeStageAudio();
+        return {muted: actual.muted, audio_ready: actual.ready};
     }
 
     // Explicit console request only. Never promote a read-only screen or make
@@ -1015,12 +1025,11 @@
         const check = () => { if (!current()) throw Error('恢复声音指令已过期或主舞台已更换'); };
         check();
         const reason = typeof window.restoreDirectorStageOutput === 'function' ? window.restoreDirectorStageOutput() : 'unavailable';
-        const audio = document.getElementById('audio'), stream = audio?.srcObject;
-        const result = (reason, ready = false) => ({muted: !!audio?.muted, audio_ready: ready, output_reason: reason,
-            local_muted: window.__kunyuViewerAudio?.localMuted === true || audio?.volume === 0});
-        const hasTrack = () => stream?.getAudioTracks?.().some(t => t.readyState === 'live' && t.enabled && !t.muted);
+        const {element: audio, stream, hasTrack} = observeStageAudio();
+        const result = (reason, ready = false, actual = observeStageAudio()) => ({
+            muted: actual.muted, audio_ready: ready, output_reason: reason, local_muted: actual.localMuted});
         if (reason) return result(reason);
-        if (!hasTrack()) return result('no_track');
+        if (!hasTrack) return result('no_track');
         let timer;
         try {
             await Promise.race([audio.play(), new Promise((_, reject) => {
@@ -1031,8 +1040,9 @@
             return result(e.name === 'NotAllowedError' ? 'autoplay_blocked' : e.message === 'timeout' ? 'play_pending' : 'play_failed');
         } finally { clearTimeout(timer); }
         check();
-        const ready = stream === audio.srcObject && hasTrack() && !audio.paused && !audio.muted && audio.volume > 0;
-        return result(ready ? 'playing' : 'not_playing', ready);
+        const actual = observeStageAudio();
+        const ready = stream === actual.stream && actual.ready;
+        return result(ready ? 'playing' : 'not_playing', ready, actual);
     }
 
     function readBigscreen() {
