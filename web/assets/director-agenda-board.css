@@ -30,3 +30,25 @@
   .director-agenda .ma-main{grid-row:1}
   .director-agenda .ma-line{min-height:0}
 }
+
+/* 运行单只保留一份编辑器。草稿与观众正在看的画面相互独立。 */
+.director-agenda.da-editing [data-v=script]{display:none}
+.director-agenda.da-editing .ma-main{min-width:0;background:var(--card)}
+.director-agenda.da-editing .ma-grid{grid-template-columns:minmax(12.5rem,1fr) minmax(0,2.55fr)}
+.director-agenda .da-editor #edit:not([hidden]){display:flex;flex-direction:column;gap:.7rem}
+.da-editor #voice,.da-editor #visual{width:100%;min-width:0}
+.da-editor #voice{order:0}
+.da-editor #visual{order:1}
+.da-editor #edit[data-kind=deck] #visual{order:-1}
+#cuePictureSettings>summary,.cue-audio-more>summary{width:fit-content;cursor:pointer;color:var(--soft);font-size:.87rem;padding:.35rem .1rem}
+#editorHome #cuePictureSettings>summary{display:none}
+.da-editor #cuePictureSettings{margin:.15rem 0}
+.da-editor:not(:has(#edit[data-kind=deck])) #cuePictureSettings:not([open])~#draftActions{display:none}
+.da-editor #edit #speech{resize:vertical;min-height:5.3em;width:100%;max-width:100%;font-size:1.05rem;line-height:1.65;color:var(--ink);background:var(--card)}
+.da-editor .copy-head label{color:var(--soft)}
+.da-editor .ma-actions{gap:.4rem}
+.da-editor #voice>.actions{display:inline-flex;flex-wrap:wrap;gap:.4rem}
+.da-editor .cue-audio-more{display:inline-block;margin-inline-start:.5rem;vertical-align:top}
+.with-inline-ai .speech-ai-fallback{display:none}
+.director-agenda [data-v=list] button[aria-current=step] .da-state{color:var(--kt-red-ink);font-weight:700}
+@media(max-width:880px){.director-agenda.da-editing .ma-grid{grid-template-columns:1fr}}

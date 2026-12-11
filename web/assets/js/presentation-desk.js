@@ -18,9 +18,13 @@
     const id=view?.rundownId||'';
     return decks.filter(d=>!id||!d.rundownId||inRundown(d));
   }
+  function compact(){return !!(view?.inline&&view?.compact)}
   function available(){
     const keep=prepared.filter(d=>!view?.rundownId||!d.rundownId||inRundown(d));
     const ownedDocs=owned().filter(d=>!prepared.some(a=>itemKey(a)===itemKey(d)));
+    // A locked programme's attachment is immutable. A scoped alternate may still
+    // be previewed and staged for this run without changing the programme itself.
+    if(compact())return [...keep,...ownedDocs].filter(d=>d.cueId===cueId&&inRundown(d));
     return view?.preparedOnly?keep:[...keep,...ownedDocs];
   }
   function active(){return available().find(d=>itemKey(d)===selected)}
@@ -60,14 +64,16 @@
     refreshAction=null;
     const {editor,apply,title,hint,actions}=view, d=active();
     editor.replaceChildren();if(actions)actions.hidden=!d;apply.hidden=false;apply.disabled=true;
-    if(hint)hint.textContent=d?'将这一页送入待播，再确认上屏':'先添加或选择一份演示文稿';
+    if(hint)hint.textContent=compact()?'':d?'将这一页送入待播，再确认上屏':'先添加或选择一份演示文稿';
     title.textContent=d?d.title:'文稿预览';
-    if(!d){editor.append(el('small','按节目单查看或检索资料，选中文档后在这里预览。'));return}
+    if(!d){apply.onclick=null;if(!compact())editor.append(el('small','按节目单查看或检索资料，选中文档后在这里预览。'));return}
     const page=pageOf(d), img=el('img');
     view.changed?.(d,page);img.className='deck-page-image';img.alt=d.title+' · 第 '+page+' 页';
     let loaded=false;
+    const owner=view;
+    const current=()=>view===owner&&img.isConnected&&active()===d&&pageOf(d)===page;
     const ready=()=>{
-      if(view?.editor!==editor||!img.isConnected||active()!==d||pageOf(d)!==page)return;
+      if(!current())return;
       const staged=view.isStaged?.(d,page), permitted=!view.canStage||view.canStage();
       apply.disabled=!loaded||staged||!permitted;
       if(view.isStaged)apply.textContent=staged?'已在待播':'应用到待播';
@@ -75,7 +81,7 @@
     refreshAction=ready;
     img.onload=()=>{loaded=true;ready()};
     img.onerror=()=>{
-      if(!img.isConnected||view?.editor!==editor||active()!==d||pageOf(d)!==page)return;
+      if(!current())return;
       loaded=false;ready();img.hidden=true;
       const fault=el('div');fault.className='deck-page-error';fault.setAttribute('role','status');
       fault.append(el('span','第 '+page+' 页未能加载。'),btn('重试',renderEditor));img.after(fault);
@@ -83,13 +89,23 @@
     };
     img.src=url(d.id,page);
     const nav=el('div');nav.className='deck-pages';
-    const turn=n=>{positions.set(itemKey(d),n);renderEditor()};
+    const turn=n=>{if(!current()||!Number.isInteger(n)||n<1||n>d.pages)return;positions.set(itemKey(d),n);renderEditor()};
     const prev=btn('‹',()=>turn(page-1)), next=btn('›',()=>turn(page+1));
     prev.disabled=page===1;next.disabled=page===d.pages;prev.setAttribute('aria-label','草稿上一页');next.setAttribute('aria-label','草稿下一页');
     const select=el('select');select.setAttribute('aria-label','预览页码');
     for(let i=1;i<=d.pages;i++)select.add(new Option(i+' / '+d.pages,i,false,i===page));
     select.onchange=()=>turn(Number(select.value));
-    if(view.inline){
+    if(compact()){
+      // A draft page is private even when this file is currently on air. The
+      // independent programme monitor owns the only live-page controls.
+      prev.title=prev.getAttribute('aria-label');next.title=next.getAttribute('aria-label');
+      const move=(n,focus)=>{turn(n);editor.querySelector(focus)?.focus()};
+      prev.onclick=()=>move(page-1,'[aria-label="草稿上一页"]:not(:disabled),select');
+      next.onclick=()=>move(page+1,'[aria-label="草稿下一页"]:not(:disabled),select');
+      select.onchange=()=>move(Number(select.value),'select');
+      nav.append(el('small','预览'),prev,select,next);editor.append(img);
+      if(d.pages>1)editor.append(nav);
+    }else if(view.inline){
       const strip=el('div');strip.className='slide-strip';
       for(let i=1;i<=d.pages;i++){
         const pick=btn(String(i),()=>{turn(i);editor.querySelector('[aria-pressed="true"]')?.focus()});
@@ -100,11 +116,11 @@
     }else{
       nav.append(prev,select,next);editor.append(img,nav,el('small',[d.cueTitle,d.speaker].filter(Boolean).join(' / ')||'未关联环节'));
     }
-    apply.onclick=()=>{if(!apply.disabled)view?.stage({...d,page,url:url(d.id,page)})};
+    apply.onclick=()=>{if(!current())return;ready();if(!apply.disabled)owner.stage({...d,page,url:url(d.id,page)})};
   }
   async function upload(files, cue, who){
     if(busy||!cue)return;
-    busy=true;const failed=[],ownerRundown=view?.rundownId||'';
+    busy=true;const failed=[],owner=view,ownerRundown=owner?.rundownId||'';
     for(const [i,file] of files.entries()){
       report='转换中 '+(i+1)+' / '+files.length+' · '+file.name;renderList();
       try{
@@ -124,11 +140,11 @@
         }
         if(!valid(item))throw Error('文稿服务未返回页数，请确认已登录编导台后重试');
         const d={...item,cueId:cue.id,cueTitle:cue.title,speaker:who.trim(),...(ownerRundown?{rundownId:ownerRundown}:{})};
-        decks.push(d);if(!view?.preparedOnly&&(!view?.inline||cueId===cue.id))selected=itemKey(d);
+        decks.push(d);if(view===owner&&(!view.preparedOnly||compact())&&(!view.inline||cueId===cue.id))selected=itemKey(d);
         persist();
       }catch(err){failed.push(file.name+'：'+(err instanceof TypeError?'网络连接中断，请重新添加':err.message))}
     }
-    busy=false;report=failed.length?failed.join('；'):'文档已添加，尚未上屏。';renderList();renderEditor();
+    busy=false;report=view===owner?(failed.length?failed.join('；'):'文档已添加，尚未上屏。'):'';renderList();renderEditor();
   }
   function relink(key, Cue){
     const d=decks.find(x=>itemKey(x)===key);
@@ -264,6 +280,29 @@
     const {list,cues}=view;list.replaceChildren();
     const choices=cues.length?cues:[{id:'general',title:'本场会议',owner:''}];
     if(!choices.some(c=>c.id===cueId))cueId=choices[0].id;
+    if(compact()){
+      const docs=available(),d=active(),target=cues.find(c=>c.id===cueId);
+      if(!target)return;
+      const file=el('input');file.type='file';file.accept='.ppt,.pptx,.pdf';file.hidden=true;
+      const add=btn(d?'上传替换稿':'添加文稿',()=>file.click());add.disabled=busy;
+      file.onchange=()=>{if(file.files?.length)upload([file.files[0]],target,target.owner||'')};
+      if(!d){list.append(add,file)}
+      else{
+        const detail=el('details'),summary=el('summary',d.title+' · '+d.pages+' 页');
+        summary.className='deck-file';summary.title='选择或更换本环节预览文稿';
+        detail.append(summary);
+        if(docs.length>1){
+          const picker=el('select');picker.setAttribute('aria-label','本环节文稿');
+          for(const doc of docs)picker.add(new Option(doc.title+' · '+doc.pages+' 页',itemKey(doc),false,itemKey(doc)===selected));
+          picker.onchange=()=>{if(!picker.isConnected||!available().some(x=>itemKey(x)===picker.value))return;
+            selected=picker.value;renderList();renderEditor();list.querySelector('summary')?.focus()};
+          detail.append(picker);
+        }
+        detail.append(add,file);list.append(detail);
+      }
+      if(report){const status=el('small',report);status.setAttribute('role','status');list.append(status)}
+      return;
+    }
     if(view.inline){
       const docs=available().filter(d=>d.cueId===cueId);
       for(const d of docs){
@@ -300,13 +339,13 @@
     const docs=decks.filter(d=>!rundownId||!d.rundownId||inRundown(d,rundownId));
     return {docs:docs.length};
   },mount(options){
-    view=options;query='';
+    view=options;query='';report='';
     prepared=options.cues.filter(c=>valid(c.deck)).map(c=>({...c.deck,prepared:true,
       cueId:c.id,cueTitle:c.title,speaker:c.owner||'',rundownId:options.rundownId||''}));
     if(options.cueId)cueId=options.cueId;
     if(options.inline){
       const d=available().find(d=>d.cueId===cueId);
-      if(active()?.cueId!==cueId||options.preparedOnly)selected=d?itemKey(d):'';
+      if(active()?.cueId!==cueId||(options.preparedOnly&&!compact()))selected=d?itemKey(d):'';
     }else if(!active()){
       const d=available()[0];selected=d?itemKey(d):'';
     }

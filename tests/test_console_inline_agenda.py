@@ -1,0 +1,198 @@
+"""Exercise the actual director console DOM and handlers with a local, synthetic show.
+No production endpoint, live broadcast, model or venue is used.
+"""
+import functools
+import json
+import os
+import threading
+import time
+import unittest
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    sync_playwright = None
+
+WEB = Path(os.getenv("KUNYU_WEB_ROOT", str(Path(__file__).resolve().parents[1] / "web")))
+
+
+class SilentHTTP(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+@unittest.skipUnless(sync_playwright, "Playwright required")
+class InlineAgenda(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(SilentHTTP, directory=WEB))
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.origin = "http://127.0.0.1:%s" % cls.server.server_port
+        cls.pw = sync_playwright().start()
+        cls.browser = cls.pw.chromium.launch(executable_path=os.getenv("KUNYU_CHROMIUM") or None,
+                                             headless=True)
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.pw.stop()
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def setUp(self):
+        self.meeting_idx = 1
+        self.writes = []
+        self.errors = []
+        self.state = {"revision":1, "lease":None, "program":{"scene":"lower_third","data":{"name":"播出未变"}},
+                      "preview":{"scene":"lower_third","data":{"name":"待播未变"}}, "graphic":{}, "stage":{},
+                      "audio":{"muted":False}, "captions":{"visible":True}, "avatar":{}}
+        self.context = self.browser.new_context(viewport={"width":1366,"height":768})
+        self.addCleanup(self.context.close)
+        self.page = self.context.new_page()
+        self.page.set_default_timeout(3500)
+        self.page.on("pageerror", lambda err:self.errors.append(str(err)))
+        self.page.route("**/api/**", self.stub)
+        self.page.goto(self.origin+"/console-next.html?rehearsal=1&remote=1", wait_until="domcontentloaded")
+        self.page.locator(".da-editor #speech").wait_for()
+        if self.page.locator("#directorConsentSkip").is_visible():
+            self.page.locator("#directorConsentSkip").click()
+        self.rows = self.page.locator(".director-agenda button[data-cue]")
+
+    def stub(self, route):
+        p=urlsplit(route.request.url).path
+        m=route.request.method
+        body=route.request.post_data_json if m!="GET" and route.request.post_data else {}
+        if m not in ("GET","HEAD"): self.writes.append((p,body))
+        data={}
+        if p=="/api/host/status":
+            data={"running":True,"sessionid":"synthetic","brain":{"state":"discussing","current":self.meeting_idx}}
+        elif p=="/api/show/rehearsal-plan":
+            return route.fulfill(json={"plan":None,"version":int((body or {}).get("version",0))+int(m=="PUT")})
+        elif p=="/api/show/state":
+            data=self.state
+        elif p=="/api/show/command" and body.get("action")=="lease_acquire":
+            self.state["lease"]={"id":"demo-lease","actor":body["actor"],"control_run":"test-only",
+                                 "expires_at":int(time.time()*1000)+300000}
+            data={"lease_id":"demo-lease","state":self.state}
+        elif p.startswith("/api/show/decks/") and p.endswith(".jpg"):
+            color="red" if p.endswith("/1.jpg") else "blue"
+            return route.fulfill(content_type="image/svg+xml",body='<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="%s"/></svg>' % color)
+        elif p=="/api/show/command":
+            action=body["action"]
+            args=body["args"]
+            if action=="graphic_preview": self.state["graphic"]["preview"]=dict(args)
+            if action=="graphic_take": self.state["graphic"]["program"]=dict(self.state["graphic"]["preview"])
+            if action=="graphic_page": self.state["graphic"]["program"]["page"]=args["page"]
+            if action=="take": self.state["program"]=self.state["preview"]
+            self.state["revision"]+=1
+            data={"state":self.state}
+        elif p=="/api/host/advance":
+            self.meeting_idx+=1
+        elif p=="/api/programme/copy-assist":
+            return route.fulfill(json={"text":"问：今年的重点是什么？\n答：请嘉宾介绍。"})
+        elif p=="/api/avatar":
+            data={"avatars":[]}
+        elif p.endswith("/frame"):
+            return route.fulfill(status=204)
+        route.fulfill(json={"code":0,"data":data})
+
+    def test_edit_preserves_cue_identity_focus_and_air(self):
+        page=self.page
+        page.locator("#speech").fill("领导致辞：这是一条未播出的草稿。")
+        page.locator("#speech").press("End")
+        old=page.locator("#speech").element_handle()
+        self.rows.nth(2).click()
+        self.assertIn("年度战略发布",page.locator("#agendaCueTitle").inner_text())
+        self.assertNotIn("未播出的草稿",page.locator("#speech").input_value())
+        page.locator("#speech").fill("年度战略：只改本环节。")
+        page.locator("#speech").focus()
+        page.evaluate("() => agendaBoard.refresh()")
+        self.assertTrue(old.evaluate("el => el === document.activeElement && el === document.querySelector('.da-editor #speech')"))
+        self.assertEqual(page.locator("#speech").input_value(),"年度战略：只改本环节。")
+        self.assertTrue(page.locator("[data-a=advance]").is_disabled())
+        self.assertEqual(page.locator("#speech").count(),1)
+        self.assertFalse(page.locator("#editorHome").is_visible())
+        self.assertTrue(page.locator("#standby").is_visible())
+        page.locator("[data-a=aside]").click()
+        self.assertIn("领导致辞",page.locator("#agendaCueTitle").inner_text())
+        self.assertIn("未播出的草稿",page.locator("#speech").input_value())
+        self.assertFalse(self.writes,self.writes)
+        self.assertEqual(self.errors,[])
+
+    def test_ai_and_explicit_send_target_selected_cue(self):
+        page=self.page
+        self.rows.nth(2).click()
+        page.locator("#speech").fill("年度战略草稿")
+        root=page.locator("#previewAi")
+        for name in ["toggle","qa","generate"]:
+            root.locator("[data-ai-action="+name+"]").click()
+        root.locator("[data-ai-suggestion]").wait_for()
+        self.assertEqual(page.locator("#speech").input_value(),"年度战略草稿")
+        root.locator("[data-ai-action=adopt]").click()
+        self.assertIn("问：",page.locator("#speech").input_value())
+        self.assertEqual([p for p,_ in self.writes],["/api/programme/copy-assist"])
+        page.evaluate("() => KunyuRehearsal.acquire()")
+        page.locator("#say").click()
+        page.wait_for_function("() => document.querySelector('#message').textContent.includes('发送播报')")
+        spoken=[d for p,d in self.writes if p=="/api/host/speak"]
+        self.assertEqual([d["text"] for d in spoken],[page.locator("#speech").input_value()])
+        self.assertFalse(any(d.get("action") in ("take","graphic_take","preview_set") for p,d in self.writes))
+        self.assertEqual(self.errors,[])
+
+    def test_deck_preview_and_live_pages_do_not_cross(self):
+        page=self.page
+        page.evaluate("""() => {
+          const all=core.defaultProgramme.cues.map((c,i)=>({...c,id:'item-'+i}));
+          all[2].deck={id:'a'.repeat(32),title:'年度工作简报',pages:2,startPage:1};
+          receivePlan(core.exportPlan(all),{selected:'item-2',identity:'inline-test'});
+        }""")
+        page.locator(".da-editor .deck-page-image").wait_for()
+        self.assertEqual(page.locator(".da-editor #speech").count(),1)
+        page.locator('[aria-label="草稿下一页"]').click()
+        page.wait_for_function("() => document.querySelector('.da-editor .deck-page-image')?.naturalWidth>0")
+        self.assertFalse(page.locator("#inlineLivePages").is_visible())
+        self.assertFalse(any(p=="/api/show/command" for p,_ in self.writes))
+        page.evaluate("() => KunyuRehearsal.acquire()")
+        page.locator(".da-editor #apply").click()
+        self.assertEqual(self.state["graphic"]["preview"]["page"],2)
+        self.assertFalse(self.state["graphic"].get("program"))
+        page.locator("#take").click()
+        page.locator("#inlineLivePages").wait_for()
+        self.assertEqual(self.state["graphic"]["program"]["page"],2)
+        page.locator("#inlineLivePrev").click()
+        page.wait_for_function("() => document.querySelector('#inlineLivePageLabel').textContent.includes('1 / 2')")
+        self.assertEqual(self.state["graphic"]["program"]["page"],1)
+        self.assertEqual(page.locator('[aria-label="预览页码"]').input_value(),"2")
+        self.rows.nth(3).click()
+        self.assertEqual(page.locator("#inlineLivePages").count(),0)
+        self.assertFalse(page.locator("#pgPages").is_hidden())
+        self.assertEqual(self.errors,[])
+
+    def test_layout_navigation_and_advance(self):
+        page=self.page
+        for w in (1366, 390):
+            page.set_viewport_size({"width":w,"height":768})
+            self.assertTrue(page.locator(".ma-main #speech").is_visible())
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"),w)
+        self.rows.nth(2).click()
+        page.locator("#cuePictureSettings summary").click()
+        self.assertTrue(page.locator("#copy").is_visible())
+        self.assertEqual(page.locator("#apply").count(),1)
+        page.locator("[data-source=guest]").click()
+        self.assertTrue(page.locator("#editorHome").is_visible())
+        self.rows.nth(1).click()
+        self.assertFalse(page.locator("#editorHome").is_visible())
+        self.assertTrue(page.locator(".da-editor #speech").is_visible())
+        self.assertFalse(self.writes)
+        page.evaluate("() => KunyuRehearsal.acquire()")
+        page.evaluate("() => agendaBoard.refresh()")
+        page.locator("[data-a=advance]").click()
+        page.wait_for_function("() => document.querySelector('#agendaCueTitle').textContent.includes('年度战略发布')")
+        self.assertEqual(sum(p=="/api/host/advance" for p,_ in self.writes),1)
+        self.assertEqual(self.errors,[])
+
+
+if __name__=="__main__":
+    unittest.main()
