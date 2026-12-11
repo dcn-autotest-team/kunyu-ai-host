@@ -2457,6 +2457,26 @@ function hideAudioHint() {
     renderAudioPrompt();
 }
 
+// Only called by ShowAgent after its current primary WebSocket, revision and lease checks.
+// Passive snapshots, read-only screens and legacy remote "enable" keep their old behavior.
+function restoreDirectorStageOutput() {
+    const audio = document.getElementById('audio'), video = document.getElementById('video');
+    if (displayMode || programAudioMuted() || !audio || !video) return 'unavailable';
+    if (holdVoiceForPausedPreview(audio)) return 'preview_paused';
+    // A primary stage may play independent reminders while RTC sound belongs
+    // elsewhere (e.g. slides). Clear its page-local gate without stealing RTC audio.
+    pageAudioMuted = false;
+    if (video.volume === 0 || audio.volume === 0) {
+        const volume = video.volume || lastLocalAudibleVolume;
+        _videoAudioExpected = {muted: video.muted, volume};
+        video.volume = volume;
+        audio.volume = volume;
+    }
+    applyViewerAudio();
+    if (!viewerAudioOwner && !viewerAudioOverride) return 'other_output';
+    return '';
+}
+
 function enableAudio(restoreLocalVolume = false) {
     const audioEl = document.getElementById('audio');
     if (programAudioMuted() || holdVoiceForPausedPreview(audioEl)) return;
@@ -5530,7 +5550,7 @@ initCaptionUi();
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261211-reminder-mix';
+    var show = '/assets/js/show-agent.js?v=20261212-director-output';
     if (forced === '0') return load(legacy);
     if (forced === '1') return load(show);
     // 自动探测：Show Control Plane 已部署就切 v1，否则保持 v0。
