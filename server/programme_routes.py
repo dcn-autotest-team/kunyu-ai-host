@@ -263,6 +263,13 @@ async def agenda_video(request: web.Request) -> web.Response:
     if lock is None:
         lock = asyncio.Lock()
         request.app[AGENDA_VIDEO_LOCK] = lock
+    # 渲染是单卡独占的：允许一个在跑，其余快速返回而不是默默排队数分钟
+    # （TTS 120s + render 240s 最长可占锁 ~6min）。已在跑就直接告知忙。
+    if lock.locked():
+        return _json({
+            "code": "busy",
+            "message": "另一段彩排画面正在生成，请稍候再试",
+        }, 429)
     async with lock:
         try:
             audio, voice, _ctype = await _synth_wav(request, text, _AGENDA_TTS_TIMEOUT)

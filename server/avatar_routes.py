@@ -869,9 +869,10 @@ async def activate_avatar(request):
         # 立刻让舞台页重建媒体会话：隐藏的舞台标签页要等用户切回来才会被
         # 看门狗发现，否则现场/编导台会一直停在旧形象上。
         reconnect = await _reconnect_stage_after_switch(request.app)
+        stage_confirmed = not (isinstance(reconnect, dict) and reconnect.get("error"))
         logger.info("[AVATAR-SWITCH] %s -> %s ok frames=%s load_sec=%s stage=%s",
                     old, avatar_id, frames, load_sec, reconnect)
-        return json_ok(data={
+        payload = {
             "avatar_id": avatar_id,
             "changed": True,
             "forced": busy,
@@ -881,7 +882,16 @@ async def activate_avatar(request):
             "stage_reconnect": reconnect,
             **voice_info,
             "backup_dir": str(backup_dir),
-        })
+        }
+        if not stage_confirmed:
+            # 切换本身成功（渲染已换成新形象），但没能让舞台页立刻重建画面：
+            # 现场可能仍停在旧形象，直到舞台页自身重连。显式标记，避免运维
+            # 以为“一切正常”。不影响切换结果，属可见性提示。
+            payload["stage_reconnect_confirmed"] = False
+            payload["warning"] = "形象已切换，但舞台页未确认重连；若现场画面未更新请手动刷新舞台页"
+        else:
+            payload["stage_reconnect_confirmed"] = True
+        return json_ok(data=payload)
 
 def _mark_stale_avatars_failed():
     """把上次进程遗留的 pending/running 记录标记为 failed。

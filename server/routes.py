@@ -246,12 +246,46 @@ async def sse_handler(request):
     return response
 
 
+# 管理面接口的令牌模型：与 server/show_routes._authorized 一致——
+# 配了 KUNYU_CONTROL_TOKEN（或 EVENT_CONTROL_TOKEN）就要求 X-Control-Token，
+# 没配则保持开放（兼容现有 150 内网部署）。admin_config/admin_sessions 原先
+# 完全无鉴权并返回全量配置（含 ssl 路径、TTS 服务器、文件路径等），在
+# 0.0.0.0 自签 HTTPS 上内网任意主机可读走，属未鉴权配置泄露。
+_SECRETISH_KEYS = ("ssl_key", "ssl_cert", "ref_file", "ref_text", "tts_server")
+
+
+def _admin_token() -> str:
+    return (os.getenv("KUNYU_CONTROL_TOKEN") or os.getenv("EVENT_CONTROL_TOKEN") or "").strip()
+
+
+def _admin_authorized(request: web.Request) -> bool:
+    token = _admin_token()
+    if not token:
+        return True
+    provided = request.headers.get("X-Control-Token", "")
+    import hmac
+    return hmac.compare_digest(str(provided), token)
+
+
+def _redact_config(cfg: dict) -> dict:
+    """减少配置面的敏感信息暴露：对疑似含密钥/凭证的键只保留类型提示。"""
+    redacted = {}
+    for k, v in cfg.items():
+        if any(s in k.lower() for s in _SECRETISH_KEYS):
+            redacted[k] = "***" if v else v
+        else:
+            redacted[k] = v
+    return redacted
+
+
 async def admin_config(request):
-    """Admin: 获取全局配置参数"""
+    """Admin: 获取全局配置参数（令牌可选，敏感键脱敏）"""
+    if not _admin_authorized(request):
+        return web.json_response({"code": -1, "msg": "unauthorized"}, status=401)
     try:
         opt = request.app.get("opt")
         if opt:
-            return json_ok(data={"config": vars(opt)})
+            return json_ok(data={"config": _redact_config(vars(opt))})
         return json_error("Config not found")
     except Exception as e:
         logger.exception('admin_config exception:')
@@ -259,7 +293,9 @@ async def admin_config(request):
 
 
 async def admin_sessions(request):
-    """Admin: 获取活跃的会话及其配置"""
+    """Admin: 获取活跃的会话及其配置（令牌可选，敏感键脱敏）"""
+    if not _admin_authorized(request):
+        return web.json_response({"code": -1, "msg": "unauthorized"}, status=401)
     try:
         sessions_info = []
         for sid, avatar_session in session_manager.sessions.items():

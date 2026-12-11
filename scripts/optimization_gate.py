@@ -64,7 +64,10 @@ except Exception as exc:  # pragma: no cover - reported by --dry-run
     bench = None  # type: ignore[assignment]
     BENCH_IMPORT_ERROR = exc
 
-DEFAULT_BASELINE = ROOT / "tests/baseline/20261204_full_clean"
+# 唯一基线（AGENTS.md §8，2026-12-08 起）：T16 30fps 实测。旧的
+# 20261204_full_clean 是 25fps 历史对照，保留在磁盘但不作为默认——否则不带
+# --baseline 时 render fps_tolerance(30 vs 25) 必 FAIL、tts/render 阈值错位。
+DEFAULT_BASELINE = ROOT / "tests/baseline/20261208_t16_30fps"
 DEFAULT_OUTPUT_DIR = ROOT / "tests/baseline/gates"
 QUALITY_DIR = ROOT / "optimization/quality"
 QUALITY_THRESHOLDS_FILE = QUALITY_DIR / "thresholds.json"
@@ -2687,7 +2690,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="voice-change A/B mode; shorthand for "
                         "--tts-profile matcha_zh_baker (requires a signed A/B approval)")
     p.add_argument("--baseline", default=str(DEFAULT_BASELINE),
-                   help="baseline directory (default: tests/baseline/20261204_full_clean)")
+                   help="baseline directory (default: tests/baseline/20261208_t16_30fps)")
     p.add_argument("--output-dir", default=str(DEFAULT_OUTPUT_DIR),
                    help="gate JSON/GATE.md output directory")
     p.add_argument("--timestamp", default="", help="override the output timestamp")

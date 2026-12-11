@@ -430,6 +430,12 @@ class RTCManager:
                         and session_manager.get_session(active) is not None):
                     self._cancel_release(active)
                     logger.info("[RTC] returning viewer joins active meeting session=%s", active)
+                    # 这个页面之前可能还挂在旧 sid（resume）上：先把它同 viewer_id
+                    # 的旧 pc 从旧会话上摘掉，避免旧连接与新连接并存（双音轨/残留
+                    # 帧）。节目和其它观众不受影响——只动同一 viewer_id 的 peer。
+                    if viewer_id:
+                        await self._replace_browser_peers(resume, viewer_id)
+                        await self._replace_browser_peers(active, viewer_id)
                     return active, False
             resumed = None
             if resume and session_manager.get_session(resume) is not None:

@@ -1574,8 +1574,9 @@ class ShowState:
 
         # 控制面变更先落盘，再下发舞台；重启后 revision 与节目不会回退。
         # 租约/服务端动作也落盘（内容不含租约），保证 state.json 与最近一次
-        # 被接受的命令同步更新。
-        self.save_state()
+        # 被接受的命令同步更新。落盘失败不阻断控制面（可用性优先），但必须在
+        # 回执里如实标记 persisted=false，避免“成功”掩盖磁盘状态滞后。
+        persisted = self.save_state()
 
         snapshot = self.snapshot(now)
         online = self._deliver_online(deliver)
@@ -1663,6 +1664,10 @@ class ShowState:
             "degraded": bool(degraded),
             "ack": ack_meta,
         }
+        if not persisted:
+            # 磁盘落盘失败：命令仍已受理并下发，但重启后可能回退到上一个
+            # revision。标记出来供前端/运维感知（不改变命令成功语义）。
+            result["persisted"] = False
         result.update(extra)
         return result
 
