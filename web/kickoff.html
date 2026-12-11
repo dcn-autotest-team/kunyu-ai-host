@@ -13,7 +13,7 @@
   <title>启动会彩排台 · 鲲语</title>
   <script src="assets/theme.js"></script>
   <link rel="stylesheet" href="./assets/theme.css">
-  <link rel="stylesheet" href="./assets/kickoff.css?v=20261210-motion1">
+  <link rel="stylesheet" href="./assets/kickoff.css?v=20261212-material-review">
   <link rel="stylesheet" href="./assets/meeting-flow.css?v=20261211-progress">
   <style>
     .cue-deck { border:1px solid var(--kt-border-2); border-radius:8px; padding:12px; margin:12px 0; min-width:0 }
@@ -33,7 +33,7 @@
   <script defer src="assets/js/meeting-flow.js?v=20261211-progress"></script>
   <script defer src="assets/js/kickoff-cue-word.js?v=1"></script>
   <script defer src="assets/js/rundown-source.js?v=1"></script>
-  <script defer src="assets/js/kickoff-app.js?v=20261211-author-docs"></script>
+  <script defer src="assets/js/kickoff-app.js?v=20261212-material-review"></script>
   <script defer src="assets/js/agenda-sources.js?v=20261211-word-breaks"></script>
 </head>
 <body>
@@ -94,10 +94,10 @@
     <details class="tool-drawer">
       <summary>
         <span class="tool-drawer-copy">
-          <span class="tool-drawer-title">从已有节目单开始</span>
-          <span class="tool-drawer-sub">提取后先核对再生成</span>
+          <span class="tool-drawer-title">上传资料，生成可彩排的节目单</span>
+          <span class="tool-drawer-sub">从已有节目单开始</span>
         </span>
-        <span class="tool-drawer-meta">DOCX · TXT · 图片</span>
+        <span class="tool-drawer-meta">可选演示文稿</span>
         <span class="tool-drawer-chevron" aria-hidden="true"></span>
       </summary>
       <div class="tool-body source-grid">
@@ -108,6 +108,8 @@
             <span class="drop-copy"><b>选择或拖入文件</b><small>Word .docx · TXT · PNG / JPEG / WebP</small></span>
             <span class="drop-note">不上传</span>
           </label>
+          <label class="source-lines-label" for="source-decks">环节文稿（可选）<span>PPT、PPTX、PDF，最多 8 份；核对后才上传。</span></label>
+          <input id="source-decks" type="file" multiple accept=".ppt,.pptx,.pdf">
           <label class="source-lines-label" for="source-lines">待核对文字<span>支持环节、时长、负责人、台词四列表格，也可直接粘贴</span></label>
           <textarea id="source-lines" rows="5" placeholder="主持人开场&#10;嘉宾分享&#10;现场问答"></textarea>
         </div>
@@ -117,13 +119,21 @@
           <img id="source-preview" alt="节目单原图，仅供编排参考" style="max-width:100%;max-height:220px;object-fit:contain" hidden>
           <ol class="source-steps">
             <li><span>01</span>选文件或直接粘贴</li>
-            <li><span>02</span>核对时长和台词</li>
+            <li><span>02</span>核对时长、台词和文稿</li>
             <li><span>03</span>按原文生成，或用 AI 整理</li>
           </ol>
           <button id="source-ai" class="plain" type="button" aria-describedby="source-ai-note">用本机 AI 解析</button>
           <small id="source-ai-note">仅点击时将上方文字交给本机模型。</small>
           <ol id="source-review" aria-label="AI 环节草稿"></ol>
           <button id="source-build" class="plain" type="button">按原文生成环节</button>
+          <section id="material-review" hidden aria-label="核对文稿归属">
+            <h4>核对文稿归属</h4>
+            <p>仅同名且唯一时建议绑定。其余请选环节，或选「本次不用」。</p>
+            <div id="material-assignments"></div>
+            <p id="material-hint" role="status"></p>
+            <button id="material-apply" class="take" type="button">确认生成节目单</button>
+            <button id="material-cancel" class="plain" type="button">取消</button>
+          </section>
         </div>
       </div>
     </details>
