@@ -479,17 +479,33 @@
         }
 
         /* 议程节奏条：每段宽度按分钟数分配，一眼看出各环节比重 */
-        .kt-agenda-rhythm { display: flex; gap: 2px; height: 6px; margin: -1px 0 12px; }
+        .kt-agenda-plan { margin: -1px 0 12px; }
+        .kt-agenda-rhythm { display: flex; gap: 2px; height: 7px; }
         .kt-agenda-rhythm-seg {
-            flex: 1 1 0; min-width: 5px; border-radius: 3px;
+            flex: 1 1 0; min-width: 5px; border-radius: 4px;
             background: linear-gradient(180deg, #F0F0F3, #E6E6EA);
             transition: flex-grow .28s ease, background-color .2s ease, opacity .2s ease,
                         transform .18s cubic-bezier(.22, .61, .36, 1);
         }
         .kt-agenda-rhythm-seg.is-hover { transform: scaleY(1.6); }
+        .kt-agenda-rhythm-seg.is-clickable { cursor: pointer; }
         .kt-agenda-rhythm-seg.is-done { background: rgba(215, 0, 27, .30); }
-        .kt-agenda-rhythm-seg.is-active { background: var(--red); }
+        .kt-agenda-rhythm-seg.is-active {
+            background: var(--red);
+            background-image: linear-gradient(100deg, transparent 18%, rgba(255, 255, 255, .38) 50%, transparent 82%);
+            background-size: 220% 100%;
+            background-repeat: no-repeat;
+            animation: kt-agenda-sheen 2.6s linear infinite;
+        }
         .kt-agenda-rhythm-seg.is-skipped { background: var(--line); opacity: .55; }
+        @keyframes kt-agenda-sheen {
+            from { background-position: 180% 0; }
+            to { background-position: -80% 0; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .kt-agenda-rhythm-seg.is-active { animation: none; }
+            .kt-agenda-rhythm-seg { transition: none; }
+        }
 
         .kt-agenda {
             display: flex; flex-direction: column;
@@ -498,7 +514,7 @@
         }
         .kt-agenda-row {
             display: flex; align-items: center; gap: 8px;
-            min-height: 46px; padding: 6px 8px 6px 10px; background: transparent;
+            min-height: 56px; padding: 7px 8px 7px 10px; background: transparent;
             transition: background-color .16s ease, box-shadow .16s ease, opacity .16s ease;
         }
         .kt-agenda-row + .kt-agenda-row { box-shadow: inset 0 1px 0 rgba(24, 24, 27, .06); }
@@ -532,10 +548,16 @@
         }
         .kt-agenda-no.is-active { color: var(--red-dark); }
 
+        .kt-agenda-title-wrap { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+        .kt-agenda-window {
+            padding: 0 6px; font: 500 9.5px/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+            letter-spacing: .02em; color: var(--zinc-400); font-variant-numeric: tabular-nums;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
         .kt-agenda-title {
-            flex: 1 1 auto; min-width: 0; height: 30px; padding: 0 6px;
+            flex: 0 0 auto; width: 100%; min-width: 0; height: 24px; padding: 0 6px;
             border: 1px solid transparent; border-radius: 6px; background: transparent;
-            color: var(--ink); font-size: 13.5px; font-weight: 600; letter-spacing: -.005em; outline: none;
+            color: var(--ink); font-size: 14px; font-weight: 600; letter-spacing: -.005em; outline: none;
             transition: border-color .16s ease, background-color .16s ease, box-shadow .16s ease;
         }
         .kt-agenda-title::placeholder { color: var(--zinc-400); font-weight: 400; }
@@ -608,10 +630,13 @@
         .kt-agenda-row.is-done, .kt-agenda-row.is-skipped { background: transparent; }
         .kt-agenda-name {
             flex: 1 1 auto; min-width: 0; padding: 0 6px;
-            font-size: 13px; font-weight: 550; color: var(--ink);
+            font-size: 14px; font-weight: 600; letter-spacing: -.005em; color: var(--ink);
             white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
         }
         .kt-agenda-row.is-active .kt-agenda-name { font-weight: 650; }
+        .kt-agenda-row.is-active .kt-agenda-window { color: var(--red-dark); }
+        .kt-agenda-row.is-done .kt-agenda-window,
+        .kt-agenda-row.is-skipped .kt-agenda-window { color: var(--zinc-300); }
         .kt-agenda-row.is-done .kt-agenda-name,
         .kt-agenda-row.is-skipped .kt-agenda-name { color: var(--zinc-400); }
         .kt-agenda-plan {
@@ -1136,9 +1161,14 @@
             /* ── 议程 ── */
             html[data-theme="dark"] .kt-agenda-meta { background: rgba(255, 255, 255, .04); border-color: var(--kt-border); }
             html[data-theme="dark"] .kt-agenda-meta .kt-count { color: var(--kt-text-1); }
-            html[data-theme="dark"] .kt-agenda-rhythm-seg { background: linear-gradient(180deg, rgba(255, 255, 255, .14), rgba(255, 255, 255, .08)); }
+            html[data-theme="dark"] .kt-agenda-rhythm-seg:not(.is-active) { background: linear-gradient(180deg, rgba(255, 255, 255, .14), rgba(255, 255, 255, .08)); }
             html[data-theme="dark"] .kt-agenda-rhythm-seg.is-done { background: rgba(255, 107, 120, .55); }
-            html[data-theme="dark"] .kt-agenda-rhythm-seg.is-active { background: var(--kt-red-bright); }
+            html[data-theme="dark"] .kt-agenda-rhythm-seg.is-active { background-color: var(--kt-red-bright); }
+            
+            html[data-theme="dark"] .kt-agenda-window { color: var(--kt-text-4); }
+            html[data-theme="dark"] .kt-agenda-row.is-active .kt-agenda-window { color: var(--kt-red-ink); }
+            html[data-theme="dark"] .kt-agenda-row.is-done .kt-agenda-window,
+            html[data-theme="dark"] .kt-agenda-row.is-skipped .kt-agenda-window { color: var(--kt-text-4); }
             html[data-theme="dark"] .kt-agenda { background: rgba(255, 255, 255, .025); border-color: var(--kt-border); }
             html[data-theme="dark"] .kt-agenda-row + .kt-agenda-row { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07); }
             html[data-theme="dark"] .kt-agenda-row:hover { background: rgba(255, 255, 255, .055); box-shadow: none; }
@@ -1475,7 +1505,9 @@
                         <button type="button" class="kt-btn kt-btn-secondary" id="btnAgendaAdjust" onclick="startAgendaAdjust()" style="display:none">调整议程</button>
                     </div>
                 </div>
-                <div class="kt-agenda-rhythm" id="agendaRhythm" aria-hidden="true"></div>
+                <div class="kt-agenda-plan">
+                    <div class="kt-agenda-rhythm" id="agendaRhythm" aria-hidden="true"></div>
+                </div>
                 <div class="kt-agenda" id="agendaList" role="list" aria-label="议程列表"></div>
                 <div class="kt-agenda-foot" id="agendaFoot">
                     <button type="button" class="kt-agenda-add" onclick="addAgendaItem()">
@@ -3094,12 +3126,14 @@ function updateAgendaMeta() {
     renderAgendaRhythm();
 }
 
+/* 节奏条 + 时间轴刻度：每段宽度按分钟数分配；实时模式下按状态着色 */
 /* 节奏条：每段宽度按分钟数分配；实时模式下按状态着色 */
 function renderAgendaRhythm() {
     const host = document.getElementById('agendaRhythm');
     if (!host) return;
     host.innerHTML = '';
     host.hidden = !agendaItems.length;
+    const editable = agendaMode === 'edit';
     agendaItems.forEach((item, index) => {
         const minutes = clampMinutes(item.minutes);
         const seg = document.createElement('span');
@@ -3108,8 +3142,38 @@ function renderAgendaRhythm() {
         if (status === 'done' || status === 'active' || status === 'skipped') seg.classList.add('is-' + status);
         seg.style.flexGrow = String(minutes);
         seg.title = `${pad2(index + 1)} ${String(item.title || '未命名').trim()} · ${minutes} 分钟`;
+        if (editable) {
+            seg.classList.add('is-clickable');
+            seg.addEventListener('click', () => focusAgendaRow(index));
+        }
         host.appendChild(seg);
     });
+    updateAgendaWindows();
+}
+
+/* 每一项的计划时段：从开场起算的起止分钟，两行式行内副标题 */
+function agendaWindowText(index) {
+    let start = 0;
+    for (let i = 0; i < index; i++) start += clampMinutes(agendaItems[i].minutes);
+    const end = start + clampMinutes(agendaItems[index].minutes);
+    return `计划 ${start}–${end} 分`;
+}
+
+function updateAgendaWindows() {
+    const list = document.getElementById('agendaList');
+    if (!list) return;
+    list.querySelectorAll('.kt-agenda-window').forEach((el, index) => {
+        if (index < agendaItems.length) el.textContent = agendaWindowText(index);
+    });
+}
+
+function focusAgendaRow(index) {
+    const list = document.getElementById('agendaList');
+    const row = list && list.children[index];
+    const input = row && row.querySelector('.kt-agenda-title');
+    if (!input) return;
+    input.focus();
+    if (input.select) input.select();
 }
 
 /* 悬停议程行时，对应节奏段轻微抬起，把“行”和“比重”连起来 */
@@ -3246,7 +3310,14 @@ function agendaEditRow(item, index) {
     del.disabled = agendaItems.length <= 1;
     del.addEventListener('click', () => removeAgendaItem(index));
 
-    row.append(grip, no, title, agendaTimeControl(item, index), del);
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'kt-agenda-title-wrap';
+    const windowEl = document.createElement('span');
+    windowEl.className = 'kt-agenda-window';
+    windowEl.textContent = agendaWindowText(index);
+    titleWrap.append(title, windowEl);
+
+    row.append(grip, no, titleWrap, agendaTimeControl(item, index), del);
     row.addEventListener('mouseenter', () => highlightAgendaRhythm(index, true));
     row.addEventListener('mouseleave', () => highlightAgendaRhythm(index, false));
     return row;
@@ -3446,7 +3517,14 @@ function agendaLiveRow(item, index) {
         state.textContent = '待进行';
     }
 
-    row.append(no, name, plan, state);
+    const nameWrap = document.createElement('div');
+    nameWrap.className = 'kt-agenda-title-wrap';
+    const windowEl = document.createElement('span');
+    windowEl.className = 'kt-agenda-window';
+    windowEl.textContent = agendaWindowText(index);
+    nameWrap.append(name, windowEl);
+
+    row.append(no, nameWrap, plan, state);
     row.addEventListener('mouseenter', () => highlightAgendaRhythm(index, true));
     row.addEventListener('mouseleave', () => highlightAgendaRhythm(index, false));
     return row;
