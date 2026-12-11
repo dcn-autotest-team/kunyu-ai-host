@@ -16,3 +16,5 @@ tests.test_release_agent
 tests.test_seed_voices_8002
 tests.test_git_sync_recovery
 tests.test_rules_gate
+tests.test_perf_regression_gate
+tests.test_perf_result_store
