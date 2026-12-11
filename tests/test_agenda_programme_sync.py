@@ -104,7 +104,7 @@ class AgendaProgrammeSync(unittest.TestCase):
         img = p.locator('#agendaProgrammeImage')
         expect(img).to_be_visible()
         self.assertIn('/api/avatar/tpl_meeting_room_man/stage', img.get_attribute('src'))
-        expect(p.locator('#agendaAudioStatus')).to_have_text('静音彩排：数字人口型与字幕照常，不播放声音。')
+        expect(p.locator('#agendaAudioStatus')).to_have_text('默认静音：数字人口型与字幕照常。')
 
     def test_audition_uses_programme_tts(self):
         p = self.p

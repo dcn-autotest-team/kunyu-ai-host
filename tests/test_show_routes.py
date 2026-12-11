@@ -89,6 +89,19 @@ class FakeAvatar:
         return {"kind": "manual"}
 
 
+class _RecentPeer:
+    """媒体接收端替身：证明“节目还在出画”，并可被接管逻辑关闭。"""
+
+    def __init__(self):
+        self.closed = False
+
+    def recent_video_for(self, sid):
+        return True
+
+    async def close(self):
+        self.closed = True
+
+
 class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -575,7 +588,8 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
                                        "viewport": {"width": 0, "height": 0}})
         self.assertTrue(self.state.stage_viewport_zero())
         self.assertFalse(self.state.stage_heartbeat_stale())
-        ws2 = await self.client.ws_connect("/api/show/ws?role=stage&page=index&owner=pg-b")
+        ws2 = await self.client.ws_connect(
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1")
         self._websockets.append(ws2)
         hello = await ws2.receive_json(timeout=2)
         self.assertEqual(hello["type"], "hello")
@@ -584,6 +598,86 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(close.data, 4009)
         self.assertEqual(self.bridge.stage_owner, "pg-b")
         self.assertTrue(self.state.snapshot()["stage"]["online"])
+
+    async def _prime_live_presented(self, sid, viewport):
+        """让节目“仍在出画”，复现 current programme active 的拒门。"""
+        lease = (await self.state.execute({
+            "command_id": "p-lease", "action": "lease_acquire",
+            "actor": "director", "args": {},
+        }))["lease_id"]
+        await self.state.execute({
+            "command_id": "p-start", "action": "avatar_start",
+            "actor": "director", "lease_id": lease,
+            "expected_revision": self.state.snapshot()["revision"], "args": {},
+        })
+        self.state.update_stage_hello({
+            "page": "index.html", "sessionid": sid, "conn": "connected",
+            "viewport": viewport})
+        self.state.update_stage_status({
+            "sessionid": sid, "conn": "connected",
+            "video": {"presented": True, "width": 160, "height": 160,
+                      "last_frame_age_ms": 100}})
+        self.assertIsNotNone(self.state.presented_stage_sid())
+        self.bridge.media_viewer = _RecentPeer()
+
+    async def test_invisible_incumbent_with_live_media_still_yields(self):
+        # 零尺寸页仍在出画时，旧规则会用“current programme active”拒绝新页；
+        # 但它不在任何屏幕上，真正的大屏必须能接管（2026-12-11 生产实测）。
+        ws1 = await self._stage(owner="pg-a")
+        await asyncio.sleep(0.05)
+        await self._prime_live_presented("sid-a", {"width": 0, "height": 0})
+        ws2 = await self.client.ws_connect(
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1")
+        self._websockets.append(ws2)
+        hello = await ws2.receive_json(timeout=2)
+        self.assertEqual(hello["type"], "hello")
+        close = await ws1.receive()
+        self.assertEqual(close.type, web.WSMsgType.CLOSE)
+        self.assertEqual(close.data, 4009)
+        self.assertEqual(self.bridge.stage_owner, "pg-b")
+
+    async def test_hidden_page_cannot_bump_invisible_incumbent(self):
+        # 两个后台/零尺寸页不能互相顶：接管必须来自明确可见的新页，
+        # 否则两个后台页会在 10s 看护周期里乒乓（2026-12-11 生产实测）。
+        ws1 = await self._stage(owner="pg-a")
+        await asyncio.sleep(0.05)
+        await self._prime_live_presented("sid-a", {"width": 0, "height": 0})
+        ws2 = await self.client.ws_connect(
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=0")
+        self._websockets.append(ws2)
+        error = await ws2.receive_json(timeout=2)
+        self.assertEqual(error["type"], "error")
+        self.assertEqual(self.bridge.stage_owner, "pg-a")
+        self.assertFalse(ws1.closed)
+
+    async def test_hidden_incumbent_with_live_media_yields_to_visible_page(self):
+        ws1 = await self._stage(owner="pg-a")
+        await asyncio.sleep(0.05)
+        await self._prime_live_presented(
+            "sid-a", {"width": 1920, "height": 1080, "visible": False})
+        self.assertTrue(self.state.stage_viewport_hidden())
+        ws2 = await self.client.ws_connect(
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1")
+        self._websockets.append(ws2)
+        hello = await ws2.receive_json(timeout=2)
+        self.assertEqual(hello["type"], "hello")
+        close = await ws1.receive()
+        self.assertEqual(close.type, web.WSMsgType.CLOSE)
+        self.assertEqual(close.data, 4009)
+
+    async def test_visible_incumbent_with_live_media_keeps_owner(self):
+        # 正常可见、正在出画的现役大屏仍受保护：不能被第二个页面顶掉。
+        ws1 = await self._stage(owner="pg-a")
+        await asyncio.sleep(0.05)
+        await self._prime_live_presented(
+            "sid-a", {"width": 1920, "height": 1080, "visible": True})
+        ws2 = await self.client.ws_connect(
+            "/api/show/ws?role=stage&page=index&owner=pg-b&visible=1")
+        self._websockets.append(ws2)
+        error = await ws2.receive_json(timeout=2)
+        self.assertEqual(error["type"], "error")
+        self.assertEqual(self.bridge.stage_owner, "pg-a")
+        self.assertFalse(ws1.closed)
 
     async def test_visible_incumbent_keeps_owner(self):
         # 视口正常的现役大屏页不能被新页面挤掉：width>0 不算“不可见”。
@@ -982,6 +1076,41 @@ class MonitorRelayFailureTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bridge.monitors, set())
         self.assertFalse(state.snapshot()["stage"]["monitor_active"])
         self.assertEqual(state.snapshot()["stage"]["monitor_seq"], 2)
+
+
+class DeckCollectionMethodTest(unittest.IsolatedAsyncioTestCase):
+    """GET /api/show/decks 返回持久文稿列表：不能被根静态目录吞成 404。"""
+
+    async def asyncSetUp(self):
+        from server.deck_routes import setup_deck_routes
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        app = web.Application()
+        setup_deck_routes(app, lambda req: True, Path(self._tmp.name))
+        # 生产在 show 路由之后挂 add_static('/')；正是这个前缀资源会把
+        # 「路径命中但 GET 不允许」继续匹配成静态 404。
+        app.router.add_static("/", path=str(REPO_ROOT / "web"))
+        self.server = TestServer(app)
+        self.client = TestClient(self.server)
+        await self.client.start_server()
+        self.addAsyncCleanup(self.client.close)
+
+    async def test_get_collection_is_library_not_shadowed_by_static(self):
+        deck = Path(self._tmp.name) / ("a" * 32)
+        deck.mkdir()
+        (deck / "meta.json").write_text(json.dumps(
+            {"id": "a" * 32, "title": "稿", "pages": 1,
+             "created_at": "2026-12-11T08:00:00Z"}), encoding="utf-8")
+        resp = await self.client.get("/api/show/decks")
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(resp.headers.get("Cache-Control"), "no-store")
+        body = await resp.json()
+        self.assertEqual(body["decks"][0]["id"], "a" * 32)
+
+    async def test_image_route_is_not_shadowed(self):
+        # 同一前缀下的 jpg 路由仍按原样匹配（缺文件 404，而不是被吞成列表）。
+        resp = await self.client.get("/api/show/decks/" + "a" * 32 + "/1.jpg")
+        self.assertEqual(resp.status, 404)
 
 
 if __name__ == "__main__":

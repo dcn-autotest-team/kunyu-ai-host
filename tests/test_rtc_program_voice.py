@@ -70,18 +70,22 @@ class ProgramVoiceTest(unittest.IsolatedAsyncioTestCase):
         await self.http.start_server()
         self.addAsyncCleanup(self.http.close)
 
-    async def _offer(self, refaudio=None, viewer_id="v1", resume=None):
+    async def _offer(self, refaudio=None, viewer_id="v1", resume=None,
+                     new_session=False):
         client = RTCPeerConnection(RTCConfiguration(iceServers=[]))
         self.addAsyncCleanup(client.close)
         client.addTransceiver("audio", direction="recvonly")
         client.addTransceiver("video", direction="recvonly")
         await client.setLocalDescription(await client.createOffer())
-        body = {"sdp": client.localDescription.sdp, "type": "offer",
-                "viewer_id": viewer_id}
+        body = {"sdp": client.localDescription.sdp, "type": "offer"}
+        if viewer_id is not None:
+            body["viewer_id"] = viewer_id
         if refaudio is not None:
             body["refaudio"] = refaudio
         if resume:
             body["resume"] = resume
+        if new_session:
+            body["new_session"] = True
         async with self.http.post("/offer", json=body) as resp:
             answer = await resp.json()
         await client.setRemoteDescription(
@@ -135,3 +139,18 @@ class ProgramVoiceTest(unittest.IsolatedAsyncioTestCase):
             _, second = await self._offer(refaudio=None, viewer_id="v2")
             self.assertEqual(second["sessionid"], sid, "must not rebuild unchanged setting")
             self.assertEqual(second.get("voice"), "voice_a")
+
+    async def test_browser_new_session_without_refaudio_joins_current_programme(self):
+        # 旧舞台页在“节目音色设置为空”时会把空串当成换声，每次重连都带
+        # new_session 且不带 refaudio。浏览器重连不是重建请求，必须复用当前
+        # 节目；不带 viewer_id 的基准工具仍保留显式新建语义。
+        with patch.object(programme_state, "programme_voice", return_value=""):
+            _, first = await self._offer(refaudio=None, viewer_id="v1")
+            sid = first["sessionid"]
+            _, reconnect = await self._offer(
+                refaudio=None, viewer_id="v1", new_session=True)
+            self.assertEqual(reconnect["sessionid"], sid)
+            self.assertIn(sid, self.sessions.sessions)
+            _, tool = await self._offer(
+                refaudio=None, viewer_id=None, new_session=True)
+            self.assertNotEqual(tool["sessionid"], sid)

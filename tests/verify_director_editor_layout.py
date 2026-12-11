@@ -71,7 +71,7 @@ def check(browser, width, theme):
         assert pg.locator("#ops>small").last.evaluate(CLIP) <= 1, "Speaker or cue name clipped"
         assert pg.locator("#list h3").filter(has_text=TITLE).last.evaluate(CLIP) <= 1, "Deck group clipped"
         assert pg.evaluate("document.documentElement.scrollWidth<=innerWidth")
-        pg.locator('[data-tab="sources"]').click()
+        pg.locator('[data-tab="agenda"]').click()
         pg.locator('[data-source="guest"]').click()
         pg.get_by_label("嘉宾姓名").fill("张教授")
         inp = pg.get_by_label("职务或机构（选填）")

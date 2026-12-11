@@ -158,6 +158,14 @@ test('independent voice reads overlap on resume; identical and changed voice kee
         else{assert.equal(req.body.new_session,true);assert.equal(req.body.resume,undefined);}
     }
 });
+test('an empty programme voice setting never rebuilds the programme on resume',async()=>{
+    const h=setup({resume:'old',voice:'',applied:'zh_meet_m01'});
+    await h.start();await h.advance(1050);
+    const req=h.requests.find(r=>r.key==='offer');
+    assert.equal(req.body.resume,'old');
+    assert.equal(req.body.new_session,undefined);
+    assert.equal(req.body.refaudio,undefined);
+});
 test('native peer and channel creation errors leave a retryable page without dialing',async()=>{
     for (const block of ['peer','channel']) {
         const h=setup({block});await h.start();
@@ -217,8 +225,34 @@ for(const failure of [503,'network','hang'])test('same-programme auto-recovery a
     assert.equal(h.run('sessionid'),'sid-1');
     if(failure==='hang'){h.unblock();await settle();assert.equal(h.run('sessionid'),'sid-1');}
 });
-for(const status of [403,404,409])test('strict recovery stops on '+status,async()=>{
+for(const status of [403,404])test('strict recovery stops on '+status,async()=>{
     const h=setup({recovery:[status]});await dropLive(h);await h.advance(120000);
+    assert.deepEqual(stageRequests(h).map(r=>r.url),['/offer','/api/rtc/stage-resume']);
+    assert.equal(h.run('manualDisconnect'),true);
+});
+test('programme gone (409) rebuilds a fresh programme instead of sticking on manual retry',async()=>{
+    // 现场：大屏静置/8010 重启后旧 sessionid 已不存在，续接 409。
+    // 旧行为把它当终态 → 永久停在「连接已断开」等人工点重新连接。
+    const h=setup({recovery:[409]});await dropLive(h);await h.advance(20000);
+    assert.deepEqual(stageRequests(h).map(r=>r.url),['/offer','/api/rtc/stage-resume','/offer']);
+    const fresh=stageRequests(h)[2];
+    assert.equal(fresh.body.resume,undefined);assert.equal(fresh.body.new_session,undefined);
+    assert.equal(fresh.body.role,'stage');
+    assert.equal(h.run('sessionid'),'sid-3');
+    assert.equal(h.run('manualDisconnect'),false);
+    assert.equal(h.run('everConnected'),true);
+});
+test('a page that lost the stage seat does not rebuild a programme after 409',async()=>{
+    const h=setup({recovery:[409]});await dropLive(h);
+    h.run("window.ShowAgent = {mediaAvailable: () => false}");
+    await h.advance(120000);
+    assert.deepEqual(stageRequests(h).map(r=>r.url),['/offer','/api/rtc/stage-resume']);
+    assert.equal(h.run('manualDisconnect'),false);
+    assert.match(h.el('videoStatusSub').textContent,/观众屏/);
+});
+test('explicit end cancels a queued programme rebuild after 409',async()=>{
+    const h=setup({recovery:[409]});await dropLive(h);await h.advance(3400);
+    h.run('stop()');await h.advance(300000);
     assert.deepEqual(stageRequests(h).map(r=>r.url),['/offer','/api/rtc/stage-resume']);
     assert.equal(h.run('manualDisconnect'),true);
 });

@@ -79,6 +79,8 @@ class StageAudioTest(unittest.IsolatedAsyncioTestCase):
         cmd = await self.receive("stage_audio_play"); args = cmd["args"]
         self.assertEqual(args["lease_id"], self.lease)
         self.assertTrue(args["expires_at"] > 0)
+        # WAV 上传没有文本，不能凭空给字幕。
+        self.assertNotIn("text", args)
         url = "/api/show/stage-audio/"+args["clip_id"]
         for bad in ({},{"X-Control-Token":"test-only"},{"X-Kunyu-Stage":"another"}):
             self.assertEqual((await self.client.get(url, headers=bad)).status,404)
@@ -102,6 +104,8 @@ class StageAudioTest(unittest.IsolatedAsyncioTestCase):
         with patch.object(programme_routes,"_synth_wav",new=AsyncMock(return_value=(wav(),"a","audio/wav"))) as synth:
             task=asyncio.create_task(self.client.post("/api/show/stage-audio",headers=self.headers(),json={"text":"嘉宾还有一分钟"}))
             cmd=await self.receive("stage_audio_play")
+            # 文字提醒把原稿随命令下发，舞台据此上同文字幕。
+            self.assertEqual(cmd["args"].get("text"), "嘉宾还有一分钟")
             await self.ack(cmd,{"queued":True})
             res=await task
             self.assertEqual(res.status,409)

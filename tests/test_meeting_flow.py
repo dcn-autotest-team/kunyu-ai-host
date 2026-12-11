@@ -53,7 +53,6 @@ class MeetingFlow(unittest.TestCase):
         for path, step in (
             ('kickoff.html', 'kickoff'),
             ('meeting-agenda.html', 'agenda'),
-            ('console-next.html?rehearsal=1&remote=1', 'console'),
         ):
             with self.subTest(path=path):
                 page = self.open(path)
@@ -61,13 +60,22 @@ class MeetingFlow(unittest.TestCase):
                 expect(nav.locator('.kt-flow-next')).to_be_visible()
                 expect(nav.locator(f'[data-step-key="{step}"] .kt-flow-chip')).to_have_count(1)
 
+    def test_console_next_has_no_flow_strip_but_keeps_stage_entry(self):
+        # 2026-12-11 用户要求：编导台顶部不再挂会议主线流程条，保留自己的舞台入口。
+        page = self.open('console-next.html?rehearsal=1&remote=1')
+        expect(page.locator('nav[data-meeting-flow]')).to_have_count(0)
+        expect(page.locator('#directorPhaseClock')).to_be_visible()
+        link = page.locator('#rbStageOpen')
+        self.assertEqual(link.get_attribute('href'), './index.html')
+        self.assertEqual(link.get_attribute('target'), 'kunyu-flow-stage')
+
     def test_next_labels_match_the_line(self):
         page = self.open('kickoff.html')
         expect(page.locator('.kt-flow-next')).to_contain_text('带去议程彩排')
         page = self.open('meeting-agenda.html')
         expect(page.locator('.kt-flow-next')).to_contain_text('交给正式编导台')
-        page = self.open('console-next.html?rehearsal=1&remote=1')
-        expect(page.locator('.kt-flow-next')).to_contain_text('去大屏开会')
+        page = self.open('index.html')
+        expect(page.locator('.kt-flow-next')).to_contain_text('查看纪要')
 
     def test_kickoff_next_hands_off_to_agenda_rehearsal(self):
         page = self.open('kickoff.html')
@@ -77,7 +85,8 @@ class MeetingFlow(unittest.TestCase):
         page.locator('.kt-flow-next').click()
         page.wait_for_url(lambda url: 'meeting-agenda.html' in url and '#handoff' in url, timeout=10000)
         expect(page.locator('[data-v=summary]')).to_contain_text('12 个环节')
-        expect(page.locator('#agendaHandoff')).to_be_visible()
+        expect(page.locator('nav[data-meeting-flow] .kt-flow-next')).to_be_visible()
+        expect(page.locator('nav[data-meeting-flow] .kt-flow-next')).to_contain_text('交给正式编导台')
         expect(page.locator('nav[data-meeting-flow] .kt-flow-step[data-step-key="agenda"]')).to_have_attribute(
             'aria-current', 'step')
         expect(page.locator('nav[data-meeting-flow] .kt-flow-step[data-step-key="kickoff"] .kt-flow-chip')).to_have_text(
@@ -102,7 +111,7 @@ class MeetingFlow(unittest.TestCase):
             'last_minutes_path': 'meeting_host/minutes/20261210-test.md',
             'brain': {'current': 0, 'state': 'discussing', 'agenda': [{'title': '项目进展'}]},
         })))
-        self.open('console-next.html?rehearsal=1&remote=1')
+        self.open('index.html')
         nav = page.locator('nav[data-meeting-flow]')
         expect(nav.locator('.kt-flow-step[data-step-key="console"] .kt-flow-chip')).to_have_text('接管中')
         expect(nav.locator('.kt-flow-step[data-step-key="stage"] .kt-flow-chip')).to_have_text('进行中')
@@ -118,7 +127,7 @@ class MeetingFlow(unittest.TestCase):
         self.assertEqual(errors, [])
 
     def test_mobile_no_horizontal_overflow(self):
-        for path in ('kickoff.html', 'meeting-agenda.html', 'console-next.html?rehearsal=1&remote=1', 'index.html'):
+        for path in ('kickoff.html', 'meeting-agenda.html', 'index.html'):
             with self.subTest(path=path):
                 page = self.open(path)
                 page.set_viewport_size({'width': 390, 'height': 844})
@@ -139,9 +148,12 @@ class MeetingFlow(unittest.TestCase):
         stage = (WEB / 'index.html').read_text(encoding='utf-8')
         minutes = (WEB / 'minutes.html').read_text(encoding='utf-8')
         host = (WEB / 'host.html').read_text(encoding='utf-8')
+        console = (WEB / 'console-next.html').read_text(encoding='utf-8')
         self.assertIn('data-meeting-flow="stage"', stage)
         self.assertIn('data-meeting-flow="minutes"', minutes)
         self.assertNotIn('data-meeting-flow=', host)
+        self.assertNotIn('data-meeting-flow', console)
+        self.assertNotIn('assets/js/meeting-flow.js', console)
         for text in (stage, minutes):
             self.assertIn('/assets/meeting-flow.css', text)
             self.assertIn('/assets/js/meeting-flow.js', text)
@@ -152,15 +164,6 @@ class MeetingFlow(unittest.TestCase):
                 page = self.open(path)
                 self.assert_step(page, step)
                 expect(page.locator('.kt-flow-next')).to_have_count(0 if step == 'minutes' else 1)
-
-    def test_console_next_opens_stage_in_new_tab(self):
-        page = self.open('console-next.html?rehearsal=1&remote=1')
-        with page.expect_popup() as popup:
-            page.locator('.kt-flow-next').click()
-        stage = popup.value
-        stage.wait_for_load_state('domcontentloaded')
-        self.assertIn('index.html', stage.url)
-        expect(stage.locator('nav[data-meeting-flow] [aria-current=step]')).to_contain_text('开会')
 
     def test_stage_next_opens_minutes_in_new_tab(self):
         page = self.open('index.html')
@@ -193,7 +196,6 @@ class MeetingFlow(unittest.TestCase):
     def test_every_later_step_has_a_back_link(self):
         for path, key, prev_key in (
             ('meeting-agenda.html', 'agenda', 'kickoff'),
-            ('console-next.html?rehearsal=1&remote=1', 'console', 'agenda'),
             ('index.html', 'stage', 'console'),
             ('minutes.html', 'minutes', 'stage'),
         ):
@@ -224,20 +226,8 @@ class MeetingFlow(unittest.TestCase):
         expect(page.locator('#cue-list button[data-cue-id]')).to_have_count(3)
         expect(page.locator('#notice')).to_contain_text('已从议程彩排返回')
 
-    def test_back_from_console_restores_the_agenda(self):
-        page = self.open('kickoff.html')
-        page.on('dialog', lambda dialog: dialog.accept())
-        self.build_plan(page, '开场（5分钟）\n项目进展（15分钟）')
-        page.locator('.kt-flow-next').click()
-        page.wait_for_url(lambda url: 'meeting-agenda.html' in url, timeout=10000)
-        page.locator('#agendaHandoff').click()
-        page.wait_for_url(lambda url: 'console-next.html' in url, timeout=10000)
-        page.locator('.kt-flow-prev').click()
-        page.wait_for_url(lambda url: 'meeting-agenda.html' in url, timeout=10000)
-        expect(page.locator('[data-v=summary]')).to_contain_text('2 个环节')
-
     def test_past_steps_are_clickable(self):
-        page = self.open('console-next.html?rehearsal=1&remote=1')
+        page = self.open('index.html')
         page.locator('.kt-flow-step[data-step-key="kickoff"] .kt-flow-step-body').click()
         page.wait_for_url(lambda url: 'kickoff.html' in url, timeout=10000)
 
@@ -255,7 +245,8 @@ class MeetingFlow(unittest.TestCase):
             page.locator('.kt-flow-prev').click()
         console = popup.value
         console.wait_for_url(lambda url: 'console' in url, timeout=10000)
-        expect(console.locator('.kt-flow-step[data-step-key="console"]')).to_have_attribute('aria-current', 'step')
+        # 编导台已不挂流程条，回退只验证页面打开；会议进度行仍应就位。
+        expect(console.locator('#directorPhaseClock')).to_be_visible()
 
     def test_print_hides_the_strip(self):
         page = self.open('minutes.html')

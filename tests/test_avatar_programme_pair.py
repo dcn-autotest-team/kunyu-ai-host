@@ -215,16 +215,22 @@ class AvatarProgrammePairTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["data"]["stage_reconnect"], {"delivered": False, "acked": False})
 
-    async def test_running_stage_blocks_profile_changes_even_after_control_link_drops(self):
+    async def test_connected_stage_blocks_face_switch_but_allows_voice_rebind(self):
         self.stage_desired = "connected"
+        # 换形象要重启渲染：连接保留中仍拒绝（force 也不能绕过这条）。
         status, result = await self.take("tpl_new", voice="alto", force=True)
         self.assertEqual(status, 409)
-        self.assertIn("结束会议", result.get("msg",""))
-        status, _ = await self.take("tpl_old", voice="alto")
-        self.assertEqual(status, 409)
-        self.unchanged()
+        self.assertIn("结束会议", result.get("msg", ""))
+        self.assertEqual(self.opt.avatar_id, "tpl_old")
+        # 只换音色：不换形象、不重启渲染，保存音色并让舞台重绑媒体会话。
+        status, body = await self.take("tpl_old", voice="alto")
+        self.assertEqual(status, 200)
+        self.assertTrue(body["data"]["voice_changed"])
+        self.assertEqual(body["data"]["stage_reconnect"], {"delivered": True, "acked": True})
+        self.assertEqual((self.opt.avatar_id, programme_state.programme_voice()), ("tpl_old", "alto"))
+        self.assertEqual(self.observed, [("tpl_old", "alto")])
         self.hot_swap.assert_not_awaited()
-        self.assertEqual(self.observed, [])
+        self.rtc.shutdown.assert_not_awaited()
 
     async def test_capture_only_can_prepare_two_profiles_without_a_live_programme(self):
         import sys

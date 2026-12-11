@@ -13,6 +13,22 @@ import wave
 import struct
 from pathlib import Path
 
+if not hasattr(asyncio, 'timeout'):  # Python 3.10 compat shim (asyncio.timeout is 3.11+)
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def _timeout(delay):
+        task = asyncio.current_task()
+        handle = asyncio.get_running_loop().call_later(delay, task.cancel)
+        try:
+            yield
+        except asyncio.CancelledError:
+            raise asyncio.TimeoutError from None
+        finally:
+            handle.cancel()
+
+    asyncio.timeout = _timeout
+
 from aiohttp import web
 from playwright.async_api import async_playwright
 
@@ -174,6 +190,25 @@ class StagePlayer(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.command('stage_audio_stop'))['result'],{'stopped':True})
         await self.assert_silent()
         self.assertEqual(before,await slide.screenshot())
+
+    async def test_text_reminder_shows_matching_caption_then_clears_on_stop(self):
+        """文字提醒：声音播放期间同一段文字上字幕，停止/播完立即撤下。"""
+        await self.open()
+        caption = '还剩两分钟，请留意时间。'
+        ack = await self.command(text=caption)
+        self.assertEqual((ack['ok'], ack['result']), (True, {'started': True}), ack)
+        await self.page.wait_for_function('audioClips[0].playingSeen && !audioClips[0].paused')
+        await self.page.wait_for_function(
+            '(t) => (document.getElementById("vcLine")?.textContent || "").includes(t)',
+            arg=caption)
+        self.assertTrue(await self.page.locator('#videoCaption').evaluate(
+            "el => el.classList.contains('show')"))
+        self.assertEqual((await self.command('stage_audio_stop'))['result'], {'stopped': True})
+        await self.assert_silent()
+        await self.page.wait_for_function(
+            '() => (document.getElementById("vcLine")?.textContent || "") === ""')
+        self.assertFalse(await self.page.locator('#videoCaption').evaluate(
+            "el => el.classList.contains('show')"))
 
     async def test_browser_policy_denial_is_not_an_ack_of_playback(self):
         await self.open(strict=True)

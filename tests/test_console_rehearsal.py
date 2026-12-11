@@ -51,7 +51,7 @@ class FakeAvatar:
         return {"kind": "manual"}
 
 try:
-    from playwright.async_api import async_playwright
+    from playwright.async_api import async_playwright, expect
 except ImportError:  # pragma: no cover
     async_playwright = None
 
@@ -105,6 +105,41 @@ class StaticContract(unittest.TestCase):
         self.assertNotIn("st.data.running", html)
         self.assertNotIn("data.running?", html)
 
+    def test_long_press_mute_is_bound_to_panic_only(self):
+        """产品决定 DEC-IMP-02：长按静音只绑 #panic，监视器/输出条不做长按。
+
+        安全静音要防误触，播出监视器 #program 只承载画面、输出条 [data-output]
+        只响应 click；给它们加长按会与点击语义冲突（长按松手仍会补一次 click）。
+        这里用精确字符串锁住处理器归属，以后误把长按挂到别的控件会直接红。
+        """
+        html = (WEB / "console-next.html").read_text(encoding="utf-8")
+        # 全页只有一处 pointerdown，且必须挂在安全静音按钮上。
+        self.assertEqual(html.count("onpointerdown"), 1)
+        self.assertEqual(html.count("pointerdown"), 1)
+        self.assertIn("panicBtn.onpointerdown=panicStart;", html)
+        # 长按的取消/键盘/失焦都只挂 panicBtn，避免别的控件截走手势。
+        self.assertIn("for(const type of ['pointerup','pointerleave','pointercancel'])"
+                      "panicBtn.addEventListener(type,panicCancel);", html)
+        self.assertIn("panicBtn.addEventListener('keydown',event=>{"
+                      "if(event.key===' '||event.key==='Enter')panicStart()});", html)
+        self.assertIn("panicBtn.addEventListener('keyup',panicCancel);", html)
+        self.assertIn("panicBtn.addEventListener('blur',panicCancel);", html)
+        # 长按定时器只有 panic 这一处（900ms）。
+        self.assertEqual(html.count("panicTimer=setTimeout("), 1)
+        self.assertIn("},900);", html)
+        # 监视器没有 click/pointerdown 处理器：单击 #program 不产生播控命令。
+        self.assertIn('<div id="program" class="pic avatar">', html)
+        for forbidden in ("$('program').onclick", "$('program').onpointerdown",
+                          "program.onclick", "program.onpointerdown",
+                          "program.addEventListener", "programTimer"):
+            self.assertNotIn(forbidden, html)
+        # 输出条只有 onclick（既有开关语义），没有按下/长按处理器。
+        self.assertIn("for(const b of outputButtons)b.onclick=()=>{", html)
+        for forbidden in ("b.onpointerdown", "b.addEventListener('pointerdown'",
+                          "outputButtons.onpointerdown",
+                          "[data-output]').addEventListener('pointerdown'"):
+            self.assertNotIn(forbidden, html)
+
     def test_entry_uses_inline_controls_without_delayed_start(self):
         html=(WEB/'console-next.html').read_text(encoding='utf-8')
         self.assertIn('id="rbConnect"',html)
@@ -120,22 +155,33 @@ class StaticContract(unittest.TestCase):
         self.assertIn("$('rbReconnect').onclick=requestAvatarReconnect",html)
         self.assertIn("$('rbReconnect').hidden=!entry.reconnect",html)
 
-    def test_stage_entry_keeps_focus_fallback_and_reconnects_only_presentable_stage(self):
+    def test_stage_entry_keeps_focus_fallback_and_allows_zero_size_reconnect(self):
         html=(WEB/'console-next.html').read_text(encoding='utf-8')
-        # 舞台在线但不可呈现（stale/后台/零尺寸/不是舞台页）时不能两个入口都消失。
+        # 舞台在线但不可呈现（stale/后台/不是舞台页）时不能两个入口都消失。
         self.assertIn('(!stage.online||!primary||!visible)',html)
         self.assertIn('打开/聚焦舞台页',html)
-        # 重连只在舞台确实可呈现时出现；后台/零尺寸改为提示切到前台，不发 avatar_reconnect。
+        # 重连只看舞台是否在前台；零尺寸不再否决 avatar_reconnect（2026-12-11）。
         self.assertIn("&&stage.online&&!stage.stale&&['index','index.html'].includes(stage.page)&&visible",html)
         self.assertIn('舞台页在后台，暂不能确认出画',html)
-        self.assertIn('舞台窗口尺寸为零，暂不能确认出画',html)
-        # 「画面已连接」必须同时确认舞台可呈现，零尺寸/后台页不能冒充已连接。
+        self.assertNotIn('舞台窗口尺寸为零，暂不能确认出画',html)
+        # 「画面已连接」只拦明确在后台的舞台页，零尺寸不再冒充“未连接”。
         self.assertIn('const ready=s.stage?.online&&!s.stage?.stale&&stagePage&&visible',html)
+        self.assertIn('const visible=vp?.visible!==false;',html)
         # 工具页入口在 打开/连接/重连 三种状态间切换，打开走命名窗口复用。
-        # PR#63 起 reconnect 只在可呈现时出现，因此 hidden 只由 open/prepare 决定。
-        self.assertIn('connect.hidden=!entry.open&&!entry.prepare',html)
+        self.assertIn('connect.hidden=!entry.open&&!entry.prepare&&!entry.reconnect',html)
         self.assertIn("if(entry.open)return $('rbStageOpen')?.click();",html)
         self.assertIn('if(entry.reconnect)return window.requestAvatarReconnect?.();',html)
+
+    def test_takeover_connects_avatar_automatically(self):
+        html=(WEB/'console-next.html').read_text(encoding='utf-8')
+        # 拿到控制权就自动写连接意图；舞台在线且没有在连媒体才发命令。
+        self.assertIn('async function connectAvatarAfterTakeover()',html)
+        self.assertIn("['connected','connecting','new','checking'].includes(a.conn)",html)
+        self.assertIn("a.desired==='connected'?'avatar_reconnect':'avatar_start'",html)
+        self.assertIn('await (other?KunyuRehearsal.takeover():KunyuRehearsal.acquire());',html)
+        self.assertIn('if(!await connectAvatarAfterTakeover())note(\'已接管播控\',\'stage\');',html)
+        # 进页授权（#directorConsentAllow）同样走统一接管后连接。
+        self.assertIn('const grant=await KunyuRehearsal.acquire();',html)
 
     def test_phase_clock_and_page_turn_scripts_are_current(self):
         html=(WEB/'console-next.html').read_text(encoding='utf-8')
@@ -159,6 +205,41 @@ class StaticContract(unittest.TestCase):
         self.assertIn("/assets/console.js", legacy)
         self.assertNotIn("console-rehearsal.js", legacy)
 
+    def test_sources_merge_into_agenda_instead_of_a_rail_tab(self):
+        html = (WEB / "console-next.html").read_text(encoding="utf-8")
+        # 信号源不再占用左侧 rail：三个来源变成会议议程页底部的一行芯片。
+        self.assertNotIn('data-tab="sources"', html)
+        self.assertIn("const sourceDefs=", html)
+        self.assertIn("el('strong','画面来源')", html)
+        self.assertIn("pick.className='source-chip';pick.dataset.source=kind", html)
+        self.assertNotIn("sources:'信号源'", html)
+        # 深链 panel=host 仍落到数字人主持，guest/standby 直达对应来源。
+        self.assertIn("else if(['host','avatar','guest','standby'].includes(panelParam))", html)
+        self.assertIn("selectSource(panelParam==='host'?'avatar':panelParam)", html)
+
+    def test_materials_tab_is_optional_and_named_by_mode(self):
+        html = (WEB / "console-next.html").read_text(encoding="utf-8")
+        # 讲者 PPT 不是必经：rail 与彩排页统一叫「资料和文档」，纯演示只放文稿库、标题写「演示文稿」。
+        self.assertIn("rehearsalOn()?'资料和文档':'演示文稿'", html)
+        self.assertIn('data-tab="materials" aria-label="资料和文档"', html)
+        self.assertIn("演示文稿可选：本场不使用也可；需要时请导出 PDF", html)
+        self.assertIn("root.append(optional,library)", html)
+        # 演示文稿库不能默认折叠：测试会直接点 .deck-file。
+        self.assertNotIn("doc-hub hidden", html)
+
+    def test_meeting_session_403_is_throttled_and_prompts_once(self):
+        client = (WEB / "assets/js/console-rehearsal.js").read_text(encoding="utf-8")
+        # 服务端未配置令牌时只探一次（60s 后才重试），不再每 6s 打一发 403。
+        self.assertIn("const AUTH_RETRY_MS = 60000;", client)
+        self.assertIn("payload?.code === 'director_auth_required'", client)
+        self.assertIn("Date.now() - authProbeAt < AUTH_RETRY_MS", client)
+        # 页面给一次可见、可关闭的提示（不改 console-next.html，浮层由脚本注入）。
+        self.assertIn("rehearsalAuthNotice", client)
+        self.assertIn("需配置编导令牌", client)
+        self.assertIn("authNoticeDismissed", client)
+        # 只读取已有令牌，不把 URL/?token 写进 localStorage。
+        self.assertNotIn("localStorage.setItem(TOKEN_KEY", client)
+
 
 @unittest.skipIf(async_playwright is None, "Playwright is required for rehearsal checks")
 class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
@@ -180,7 +261,8 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         self.deck_id = "a" * 32
         deck = self._deck_root / self.deck_id
         deck.mkdir(parents=True)
-        (deck / "meta.json").write_text(json.dumps({"pages": 2}))
+        # 服务端文稿库按 meta.json 回填标题；缺标题会让本地会话文稿被空标题覆盖。
+        (deck / "meta.json").write_text(json.dumps({"pages": 2, "title": "季度回顾"}))
         for page in (1, 2):
             (deck / ("%d.jpg" % page)).write_bytes(TINY_JPEG)
         app = web.Application()
@@ -232,7 +314,15 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
                 if payload.get("type") == "command":
                     self.commands.append(payload)
                     # PR#74 起「录制中」要舞台 ACK 回传实际效果；夹具按动作回真实效果。
-                    effect = {"recording": True} if payload["action"] == "record_start" else {}
+                    if payload["action"] == "record_start":
+                        effect = {"recording": True}
+                    elif payload["action"] == "stage_audio_play":
+                        # 独立音轨以“已经开始播放”的 ACK 为准，不能只回 applied。
+                        effect = {"started": True}
+                    elif payload["action"] == "stage_audio_stop":
+                        effect = {"stopped": True}
+                    else:
+                        effect = {}
                     await self.stage_ws.send_json({
                         "type": "ack", "id": payload["id"], "ok": True,
                         # 服务端按 delivered/acked 判定 ACK 是否有效（degraded 会拒绝写
@@ -316,6 +406,16 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
             if loop.time() > deadline:
                 self.fail("%s 一直不可用" % selector)
             await asyncio.sleep(0.1)
+
+    async def shot(self, name):
+        """DEC-IMP-02 证据截图：只有显式设置目录才写盘，普通单测不留垃圾。"""
+        folder = os.getenv("KUNYU_IMP02_SHOTS")
+        if not folder:
+            return None
+        path = Path(folder) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        await self.page.screenshot(path=str(path), full_page=True, animations="disabled")
+        return path
 
     async def open_console(self):
         await self.page.goto(self.base + "/console-next.html?rehearsal=1")
@@ -407,6 +507,82 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(recovered["audio"]["muted"])
         self.assertEqual(self.errors, [])
 
+    async def test_long_press_mute_is_panic_only(self):
+        """DEC-IMP-02：监视器/输出条长按不触发静音，只有 #panic 长按 0.9s 生效。
+
+        产品决定保留现状：播出监视器 #program 只承载画面，输出条 [data-output]
+        只响应 click，二者不做长按；安全静音入口只有 #panic。断言用服务端
+        revision/program/audio/captions 四个字段 + 舞台命令数，避免只看按钮外观。
+        """
+        await self.start_stage()
+        await self.open_console()
+        await self.take_lease()
+        # 接管会自动连形象，等连接命令发完再记基线，别把正常连接算进鼠标手势。
+        await asyncio.sleep(0.6)
+        before = await self.state()
+        commands_before = len(self.commands)
+        self.assertEqual(before["program"]["scene"], "avatar_live")
+        self.assertFalse(before["audio"]["muted"])
+        await self.shot("DEC-IMP02-01-before-program.png")
+
+        async def long_press(selector, seconds=1.2, release_on_target=True):
+            target = self.page.locator(selector)
+            await target.hover()
+            await self.page.mouse.down()
+            await asyncio.sleep(seconds)
+            if not release_on_target:
+                # 输出条只响应 click：在原按钮上松手，浏览器会补一次 click
+                # （这是既有开关语义，不是长按动作）。先移出再松手，隔离“按住”
+                # 本身，证明按住 1.2s 不会注册/触发任何长按定时器。
+                await self.page.mouse.move(12, 12)
+            await self.page.mouse.up()
+
+        def assert_no_control_change(label, now):
+            self.assertEqual(now["revision"], before["revision"], label + " revision 变了")
+            self.assertEqual(now["program"]["scene"], before["program"]["scene"],
+                             label + " program.scene 变了")
+            self.assertEqual(now["audio"]["muted"], before["audio"]["muted"],
+                             label + " audio.muted 变了")
+            self.assertEqual(now["captions"]["visible"], before["captions"]["visible"],
+                             label + " captions.visible 变了")
+            self.assertEqual(len(self.commands), commands_before,
+                             label + " 产生了舞台命令")
+
+        # 1) 单击播出监视器：不产生播控命令（监视器只是画面，没有 click/take 语义）。
+        await self.page.locator("#program").click()
+        await asyncio.sleep(0.3)
+        assert_no_control_change("单击监视器", await self.state())
+
+        # 2) 长按播出监视器 1.2s：没有长按处理器，节目/声音/字幕都不动。
+        await long_press("#program")
+        await asyncio.sleep(0.3)
+        await self.shot("DEC-IMP02-02-after-program-longpress.png")
+        assert_no_control_change("长按监视器", await self.state())
+
+        # 3) 长按输出条「字幕」1.2s 后移出松手：不进入安全静音、不切字幕。
+        await long_press('[data-output="字幕"]', release_on_target=False)
+        await asyncio.sleep(0.3)
+        await self.shot("DEC-IMP02-03-after-output-longpress.png")
+        assert_no_control_change("长按输出条", await self.state())
+
+        # 4) 对照：安全按钮长按 1.1s 仍生效（holding + 静音 + 字幕关）。
+        await long_press("#panic", 1.1)
+        await self.wait_text("#program", "直播暂停")
+        safe = await self.state()
+        self.assertEqual(safe["program"]["scene"], "holding")
+        self.assertTrue(safe["audio"]["muted"])
+        self.assertFalse(safe["captions"]["visible"])
+        await self.wait_push(lambda p: p["program"]["scene"] == "holding" and p["audio"]["muted"],
+                             "panic")
+        await self.shot("DEC-IMP02-04-panic-longpress.png")
+        # 5) 再点一次恢复，证明上面没留下本地假象。
+        await self.page.locator("#panic").click()
+        await self.wait_text("#program", "数字人主持")
+        recovered = await self.state()
+        self.assertEqual(recovered["program"]["scene"], "avatar_live")
+        self.assertFalse(recovered["audio"]["muted"])
+        self.assertEqual(self.errors, [])
+
     async def test_reload_resyncs_from_server_and_keeps_lease(self):
         await self.start_stage()
         await self.open_console()
@@ -488,31 +664,33 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.page.goto(self.base + "/console-next.html")
         await self.page.locator('[data-open="check"]').click()
         await self.page.locator("#diagView").wait_for(state="visible")
-        await self.page.locator('[data-tab="sources"]').click()
+        await self.page.locator('[data-tab="agenda"]').click()
         await self.page.locator("#diagView").wait_for(state="hidden")
         self.assertTrue(await self.page.locator("#studioLayout").is_visible())
-        self.assertEqual(await self.page.locator("#list h2").inner_text(), "信号源")
-        self.assertEqual(await self.page.locator('[data-tab="sources"]').get_attribute("aria-pressed"), "true")
+        self.assertIn("会议议程", await self.page.locator("#list h2").inner_text())
+        self.assertEqual(await self.page.locator('[data-tab="agenda"]').get_attribute("aria-pressed"), "true")
         self.assertEqual(await self.page.locator('[data-open="check"]').get_attribute("aria-pressed"), "false")
+        # 信号源已并入会议议程：rail 不再单独列，画面来源在议程页内。
+        self.assertEqual(await self.page.locator('[data-tab="sources"]').count(), 0)
+        self.assertEqual(await self.page.locator('.source-chip').count(), 3)
         # 连续换页也要正常，不能只修好第一次。
+        await self.page.locator('[data-tab="materials"]').click()
+        self.assertIn("演示文稿", await self.page.locator("#list h2").inner_text())
         await self.page.locator('[data-tab="agenda"]').click()
         self.assertIn("会议议程", await self.page.locator("#list h2").inner_text())
         self.assertEqual(self.errors, [])
 
     async def test_avatar_connection_survives_console_lease_release(self):
-        # conn=idle：舞台页在线但画面未连接，连接按钮才可用（conn=connected 时按真实链路应禁用）。
+        # conn=idle：舞台页在线但画面未连接。接管播控后由接管动作自动连上
+        # （2026-12-11 用户要求），交还租约时不能反向断开。
         await self.start_stage(conn="idle")
         await self.open_console()
         await self.take_lease()
-        await self.page.locator('[data-tab="sources"]').click()
-        await self.page.locator("#rbAcquire").wait_for(state="hidden")
-        await self.page.locator(".avatar-link").wait_for()
-        await self.page.locator(".avatar-link button", has_text="连接画面").click()
         await self.wait_state(lambda s: s["avatar"]["desired"] == "connected", "avatar connected")
+        self.assertTrue(any(c["action"] == "avatar_start" for c in self.commands))
         self.assertEqual(await self.page.get_by_role("button", name="断开画面", exact=True).count(), 0)
         await self.page.locator("#rbRelease").click()
         await self.wait_state(lambda s: s.get("lease") is None, "lease released")
-        self.assertTrue(any(c["action"] == "avatar_start" for c in self.commands))
         self.assertFalse(any(c["action"] == "avatar_stop" for c in self.commands))
         self.assertEqual(self.errors, [])
 
@@ -520,11 +698,27 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.start_stage(conn="idle")
         await self.open_console()
         await self.take_lease()
-        await self.page.locator("#rbConnect").click()
+        # 接管即自动连接，不再需要手动点「连接数字人」。
         await self.wait_state(lambda s:s["avatar"]["desired"]=="connected","avatar start")
         self.assertTrue(any(c["action"]=="avatar_start" for c in self.commands))
         self.assertIn("会议议程",await self.page.locator("#list h2").inner_text())
         self.assertEqual(self.errors,[])
+
+    async def test_zero_size_stage_still_auto_connects_after_takeover(self):
+        # 舞台窗口尺寸为 0（虚拟屏/刚恢复的投屏窗口）不再否决连接：
+        # 接管播控后仍要自动发出 avatar_start（2026-12-11 用户要求）。
+        await self.start_stage(conn="idle")
+        await self.stage_ws.send_json({"type": "status", "data": {
+            "page": "index.html", "sessionid": "sid-rehearsal", "conn": "idle",
+            "viewport": {"width": 0, "height": 0, "visible": True}}})
+        await self.wait_state(
+            lambda s: (s["stage"].get("viewport") or {}).get("width") == 0,
+            "zero-size stage viewport")
+        await self.open_console()
+        await self.take_lease()
+        await self.wait_state(lambda s: s["avatar"]["desired"] == "connected", "avatar connected")
+        self.assertTrue(any(c["action"] == "avatar_start" for c in self.commands))
+        self.assertEqual(self.errors, [])
 
     async def test_offline_setup_reuses_existing_projection_page_without_reload(self):
         await self.open_console()
@@ -560,12 +754,93 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await box.locator("button", has_text="送入资料预览").click()
         await self.wait_state(lambda s: (s["graphic"].get("preview") or {}).get("text") == "年度重点项目回顾",
                               "graphic preview")
+        # E2E-03：资料进待播后，左侧监视器必须显示资料正文，不能回落到场景画面。
+        await self.wait_text("#preview", "年度重点项目回顾")
         await box.locator("button", has_text="资料上屏").click()
         await self.wait_state(lambda s: (s["graphic"].get("program") or {}).get("text") == "年度重点项目回顾",
                               "graphic program")
+        await self.wait_text("#program", "年度重点项目回顾")
         await box.locator("button", has_text="撤下资料").click()
         await self.wait_state(lambda s: s["graphic"].get("program") is None, "graphic cleared")
         self.assertEqual(self.errors, [])
+
+    async def test_kb_use_hit_repaints_status_and_monitor(self):
+        """E2E-02：`用这段资料` 的命令成功回调必须重绘；input 事件那次 paint 读的是旧 state。"""
+        await self.start_stage()
+        await self.open_console()
+        await self.take_lease()
+        found = {"status": "found", "text": "联调验收定在12月12日下午三点。",
+                 "excerpt": "联调验收定在12月12日下午三点。",
+                 "citation": {"title": "联调验收纪要", "section": "时间"}}
+        mode = {"value": "found"}
+
+        async def materials(route):
+            if mode["value"] == "fail":
+                await route.fulfill(status=500, content_type="application/json",
+                                    body='{"code":500,"message":"检索服务故障"}')
+            else:
+                await route.fulfill(status=200, content_type="application/json",
+                                    body=json.dumps({"code": 0, "data": found}, ensure_ascii=False))
+
+        await self.page.route("**/api/show/materials**", materials)
+        await self.page.locator('[data-tab="materials"]').click()
+        search = self.page.locator(".kb-search").first
+        await search.wait_for()
+        await search.locator("input").fill("联调验收定在什么时候")
+        await search.locator("button", has_text="检索").click()
+        await self.wait_text(".kb-search small", "找到")
+        await search.locator("button", has_text="用这段资料").click()
+        await self.wait_state(
+            lambda s: (s["graphic"].get("preview") or {}).get("text") == found["text"], "kb preview")
+        await self.wait_text(".text-card > small:last-child", "已在资料预览")
+        await self.wait_text("#preview", found["text"])
+        # E2E-07：HTTP 500 不能把服务端 message 原样透给操作员。
+        mode["value"] = "fail"
+        await search.locator("button", has_text="检索").click()
+        await self.wait_text(".kb-search small", "资料检索不可用")
+        # E2E-08：文字为空时状态提示要盖住上一次“已在资料预览”。
+        await self.page.locator(".text-card textarea").fill("")
+        await self.wait_text(".text-card > small:last-child", "先填写资料文字")
+        self.assertTrue(await self.page.locator(".text-card button", has_text="送入资料预览").is_disabled())
+        self.assertEqual(self.errors, [])
+
+    async def test_agenda_tab_opens_embedded_agenda(self):
+        """E2E-09：点 rail「会议议程」后主视图是页内运行单，独立议程页不再自动展开。"""
+        await self.open_console()
+        await self.page.locator('[data-tab="agenda"]').click()
+        board = self.page.locator(".director-agenda")
+        await board.wait_for(state="visible")
+        text = await board.inner_text()
+        self.assertIn("正式开场", text)
+        self.assertIn("本环节结束，继续", text)
+        self.assertIn("会议议程", await self.page.locator("#list h2").inner_text())
+        # 独立议程工作区保留为显式入口（折叠），不重复展开同一份议程。
+        self.assertFalse(await self.page.evaluate("document.querySelector('#meetingAgenda').open"))
+
+    async def test_audit_marks_degraded_command_unconfirmed(self):
+        """E2E-10：服务端 status=ok + degraded=true 不能标 ✓ 已完成。"""
+        await self.open_console()
+        await self.take_lease()
+        await self.page.locator('[data-output="录制"]').click()
+        await self.page.locator('[data-open="check"]').click()
+        await self.wait_text("#diagView", "开始录制 · 未确认")
+        mark = self.page.locator("#diagView .diag-log li").first.locator(".mark")
+        self.assertEqual(await mark.inner_text(), "!")
+
+    async def test_avatar_library_failure_updates_profile_hint(self):
+        """E2E-11：形象库失败时 hint 不能停在「正在读取形象…」。"""
+        await self.open_console()
+        await self.take_lease()
+
+        async def missing_avatars(route):
+            await route.fulfill(status=404, content_type="application/json",
+                                body='{"code":404,"message":"not found"}')
+
+        await self.page.route("**/api/avatar", missing_avatars)
+        await self.page.locator('[data-tab="agenda"]').click()
+        await self.page.locator('[data-source="avatar"]').click()
+        await self.wait_text("#avatarProfileHint", "形象库暂不可用")
+        self.assertNotIn("正在读取形象", await self.page.locator("#avatarProfileHint").inner_text())
 
     async def test_main_take_also_takes_screen_material(self):
         """待播里的屏幕资料也算待播：主面板「确认上屏」必须把它一起上屏。
@@ -618,7 +893,7 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
     async def test_deck_preview_take_page_back_off(self):
         await self.start_stage()
         deck = {"id": self.deck_id, "title": "季度汇报", "pages": 2,
-                "cueId": "demo-1", "cueTitle": "嘉宾对谈", "speaker": "张三"}
+                "cueId": "demo-1", "cueTitle": "领导致辞", "speaker": "张三"}
         # iframe 是 sandbox 无源，init 脚本在子帧里读 sessionStorage 会抛错。
         await self.context.add_init_script(
             "try{sessionStorage.setItem('kunyu.presentation-library.v1', %s)}catch(e){}"
@@ -642,17 +917,58 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.wait_state(lambda s: s["graphic"].get("program") is None, "deck cleared")
         self.assertEqual(self.errors, [])
 
-    async def test_screen_type_deck_takes_air_and_pages_from_console(self):
-        """画面类型选「演示文稿」：按环节选页 → 待播 → 确认上屏 → 播出条翻页。"""
+    async def test_materials_hub_groups_by_cue_and_relinks(self):
+        """「资料」把本场文稿挂到节目单环节：分组、过滤、改归属。"""
         await self.start_stage()
-        deck = {"id": self.deck_id, "title": "年度战略发布", "pages": 2,
-                "cueId": "demo-1", "cueTitle": "嘉宾对谈", "speaker": "张三"}
+        deck = {"id": self.deck_id, "title": "季度回顾", "pages": 2,
+                "cueId": "demo-1", "cueTitle": "领导致辞", "speaker": "张三"}
         await self.context.add_init_script(
             "try{sessionStorage.setItem('kunyu.presentation-library.v1', %s)}catch(e){}"
             % json.dumps(json.dumps([deck])))
         await self.open_console()
         await self.take_lease()
-        # 当前编辑的就是「嘉宾对谈」(demo-1)，直接在画面类型里选 PPT。
+        await self.page.locator('[data-tab="materials"]').click()
+        await self.page.locator(".doc-summary").wait_for()
+        self.assertEqual(await self.page.locator("#list h2").inner_text(), "资料和文档")
+        summary = await self.page.locator(".doc-summary").inner_text()
+        self.assertIn("1 份文档", summary)
+        self.assertIn("1 个环节已关联", summary)
+
+        groups = self.page.locator(".doc-group")
+        self.assertIn("领导致辞", await groups.nth(1).locator("h3").inner_text())
+        self.assertEqual(await groups.nth(1).locator(".deck-file").count(), 1)
+        self.assertEqual(await groups.nth(2).locator(".deck-file").count(), 0)
+
+        # 过滤只保留命中项，并给出无匹配提示；清空后恢复。
+        await self.page.locator(".doc-filter").fill("季度")
+        self.assertTrue(await groups.nth(0).is_hidden())
+        self.assertTrue(await self.page.locator(".doc-filter-empty").is_hidden())
+        await self.page.locator(".doc-filter").fill("不存在")
+        await self.page.locator(".doc-filter-empty").wait_for(state="visible")
+        await self.page.locator(".doc-filter").fill("")
+        self.assertFalse(await groups.nth(1).is_hidden())
+
+        # 改归属：从「领导致辞」挪到「年度战略发布」，并写回会话文档库。
+        await groups.nth(1).locator(".deck-relink").select_option("demo-2")
+        self.assertEqual(await groups.nth(1).locator(".deck-file").count(), 0)
+        self.assertEqual(await groups.nth(2).locator(".deck-file").count(), 1)
+        stored = await self.page.evaluate(
+            "JSON.parse(sessionStorage.getItem('kunyu.presentation-library.v1'))")
+        self.assertEqual(stored[0]["cueId"], "demo-2")
+        self.assertEqual(stored[0]["cueTitle"], "年度战略发布")
+        self.assertEqual(self.errors, [])
+
+    async def test_screen_type_deck_takes_air_and_pages_from_console(self):
+        """画面类型选「演示文稿」：按环节选页 → 待播 → 确认上屏 → 播出条翻页。"""
+        await self.start_stage()
+        deck = {"id": self.deck_id, "title": "年度战略发布", "pages": 2,
+                "cueId": "demo-1", "cueTitle": "领导致辞", "speaker": "张三"}
+        await self.context.add_init_script(
+            "try{sessionStorage.setItem('kunyu.presentation-library.v1', %s)}catch(e){}"
+            % json.dumps(json.dumps([deck])))
+        await self.open_console()
+        await self.take_lease()
+        # 当前编辑的就是「领导致辞」(demo-1)，直接在画面类型里选 PPT。
         await self.page.locator("#kind").select_option("deck")
         await self.page.locator(".deck-card .deck-file").first.click()
         await self.wait_enabled("#apply")
@@ -678,6 +994,117 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.wait_text("#pgNum", "1 / 2")
         self.assertEqual(self.errors, [])
 
+    async def test_say_on_full_deck_uses_independent_stage_audio(self):
+        """整屏 PPT/资料盖住数字人时，播报走舞台独立音轨。
+
+        数字人不在画面上时，say_text 的声音只随数字人媒体流的音轨出；舞台页被
+        遮挡/后台时媒体会周期性重建，重建瞬间 #audio 没有音源，现场就会“已发送
+        但没声”。独立音轨不依赖数字人会话，舞台在线就能播。
+        """
+        import io
+        import wave
+        from unittest.mock import AsyncMock, patch
+
+        from server import programme_routes
+
+        out = io.BytesIO()
+        with wave.open(out, "wb") as w:
+            w.setparams((1, 2, 16000, 0, "NONE", "none"))
+            w.writeframes(b"\x05\x01" * 800)
+        wav_bytes = out.getvalue()
+
+        await self.start_stage()
+        deck = {"id": self.deck_id, "title": "年度战略发布", "pages": 2,
+                "cueId": "demo-1", "cueTitle": "领导致辞", "speaker": "张三"}
+        await self.context.add_init_script(
+            "try{sessionStorage.setItem('kunyu.presentation-library.v1', %s)}catch(e){}"
+            % json.dumps(json.dumps([deck])))
+        await self.open_console()
+        await self.take_lease()
+        await self.page.locator("#kind").select_option("deck")
+        await self.page.locator(".deck-card .deck-file").first.click()
+        await self.wait_enabled("#apply")
+        await self.page.locator("#apply").click()
+        await self.wait_state(lambda s: (s["graphic"].get("preview") or {}).get("kind") == "deck",
+                              "deck preview")
+        await self.page.locator("#take").click()
+        await self.wait_state(lambda s: (s["graphic"].get("program") or {}).get("layout") == "full",
+                              "deck program full")
+        # 客户端状态比服务器轮询晚一拍：等页面自己也看到“整屏资料”再点播报。
+        await self.wait_client_value(
+            "KunyuRehearsal.state?.graphic?.program?.layout||''", "full",
+            "client deck full")
+        await self.page.locator('[data-editor="voice"]').click()
+        await self.page.locator("#speech").fill("联调验收定在周三。")
+        with patch.object(programme_routes, "_synth_wav",
+                          new=AsyncMock(return_value=(wav_bytes, "a.wav", "audio/wav"))):
+            await self.page.locator("#say").click()
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + 8
+            while not any(c["action"] == "stage_audio_play" for c in self.commands):
+                if loop.time() > deadline:
+                    self.fail("整屏 PPT 上的播报没有走舞台独立音轨；toast=%r commands=%r"
+                              % (await self.page.locator("#message").inner_text(),
+                                 [c["action"] for c in self.commands]))
+                await asyncio.sleep(0.05)
+            await self.wait_text("#message", "舞台独立音轨")
+        self.assertFalse(any(c["action"] == "say_text" for c in self.commands))
+        self.assertEqual(self.errors, [])
+
+    async def test_voice_reminder_dialog_end_to_end(self):
+        """语音提醒弹窗：开→填→向大屏播音→停止，全程走真实 Show Control 协议。"""
+        import io
+        import wave
+        from unittest.mock import AsyncMock, patch
+
+        from server import programme_routes
+
+        out = io.BytesIO()
+        with wave.open(out, "wb") as w:
+            w.setparams((1, 2, 16000, 0, "NONE", "none"))
+            w.writeframes(b"\x05\x01" * 800)
+        wav_bytes = out.getvalue()
+
+        await self.start_stage()
+        await self.open_console()
+        await self.take_lease()
+        dialog = self.page.locator("#stageAudioDialog")
+        await self.page.locator("#stageAudioNotice").click()
+        await dialog.wait_for(state="visible")
+        # 已接管、舞台在线：空内容时发送按钮必须禁用，提示行不报错。
+        await expect(self.page.locator("#stageAudioSend")).to_be_disabled()
+        await self.page.locator("#stageAudioPreset").click()
+        await expect(self.page.locator("#stageAudioText")).to_have_value("还剩两分钟，请留意时间。")
+        await expect(self.page.locator("#stageAudioCount")).to_contain_text("/ 320")
+        await expect(self.page.locator("#stageAudioSend")).to_be_enabled()
+        with patch.object(programme_routes, "_synth_wav",
+                          new=AsyncMock(return_value=(wav_bytes, "a.wav", "audio/wav"))):
+            await self.page.locator("#stageAudioSend").click()
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + 8
+            while not any(c["action"] == "stage_audio_play" for c in self.commands):
+                if loop.time() > deadline:
+                    self.fail("语音提醒没有下发 stage_audio_play；status=%r"
+                              % (await self.page.locator("#stageAudioStatus").inner_text()))
+                await asyncio.sleep(0.05)
+            await self.wait_text("#stageAudioStatus", "大屏已开始播音")
+            play = next(c for c in self.commands if c["action"] == "stage_audio_play")
+            self.assertEqual(play["args"].get("text"), "还剩两分钟，请留意时间。")
+        # 停止提醒：下发 stage_audio_stop，弹窗回报已停止。
+        await self.page.locator("#stageAudioStop").click()
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 8
+        while not any(c["action"] == "stage_audio_stop" for c in self.commands):
+            if loop.time() > deadline:
+                self.fail("停止提醒没有下发 stage_audio_stop；status=%r"
+                          % (await self.page.locator("#stageAudioStatus").inner_text()))
+            await asyncio.sleep(0.05)
+        await self.wait_text("#stageAudioStatus", "已停止语音提醒")
+        # 全程没有借数字人会话播报，也没有清空/切换节目画面。
+        self.assertEqual(self.avatar.spoken, [])
+        self.assertFalse(any(c["action"] == "say_text" for c in self.commands))
+        self.assertEqual(self.errors, [])
+
     async def test_preflight_and_meeting_cards_on_tools_page(self):
         await self.start_stage()
         await self.open_console()
@@ -693,7 +1120,12 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
     async def test_kickoff_agenda_is_imported(self):
         await self.start_stage()
         await self.open_console()
-        plan = await self.page.evaluate("KunyuKickoffCore.exportPlan(cues)")
+        # 默认节目单已是 kickoff 模板；这里用一条自定义环节验证「交接的运行单」能原样载入。
+        plan = await self.page.evaluate("""() => {
+            const base = KunyuKickoffCore.defaultProgramme.cues[0];
+            return KunyuKickoffCore.exportPlan([{...base, id: 'cue-import', title: '主持人开场',
+                minutes: 3, kind: 'fixed', content: '导入的运行单。'}]);
+        }""")
         await self.page.evaluate("v => sessionStorage.setItem('kunyu.console.agenda', v)", plan)
         await self.page.evaluate("sessionStorage.removeItem('kunyu.demo.workspace')")
         await self.page.reload()
@@ -704,7 +1136,6 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.start_stage()
         await self.open_console()
         await self.take_lease()
-        await self.page.locator('[data-tab="sources"]').click()
         await self.page.locator('[data-source="guest"]').click()
         await self.page.locator('.guest-form input').first.fill('快捷键嘉宾')
         await self.page.wait_for_timeout(300)
@@ -774,6 +1205,54 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.page.locator("#rbAcquire").click()
         await self.wait_text("#rbLease", "已接管")
         self.assertEqual((await self.state())["program"]["scene"], "avatar_live")
+
+    async def test_meeting_session_403_backoff_and_one_dismissible_prompt(self):
+        await self.start_stage()
+        denied = {"n": 0}
+        granted = {"n": 0}
+
+        def on_response(resp):
+            if "/api/show/meeting-session" not in resp.url:
+                return
+            if resp.status == 403:
+                denied["n"] += 1
+            elif resp.status == 200:
+                granted["n"] += 1
+
+        self.page.on("response", on_response)
+        # remote=1 才会挂 director-meeting-return.js（每 6s 读本场节目单），
+        # 同时会弹一次「接管本场导播？」进页授权，这里选「仅查看」保持只读。
+        await self.page.goto(self.base + "/console-next.html?rehearsal=1&remote=1")
+        if await self.page.locator("#directorConsentSkip").count():
+            await self.page.locator("#directorConsentSkip").click()
+        await self.wait_text("#rbLease", "未接管")
+        notice = self.page.locator("#rehearsalAuthNotice")
+        await notice.wait_for(state="visible")
+        self.assertIn("编导令牌", await notice.inner_text())
+        self.assertIs(await self.page.evaluate("KunyuRehearsal.authRequired"), True)
+        # 再等过一个 6s 轮询窗：真请求仍是 1 次，其余被本地暂停吞掉。
+        await self.page.wait_for_timeout(6500)
+        self.assertEqual(denied["n"], 1)
+        # 提示可关闭；同一轮 403 期间不再复发。
+        await self.page.locator("#rehearsalAuthNotice button").click()
+        self.assertTrue(await notice.is_hidden())
+
+        # 令牌后补（另一标签页写 localStorage）：立即恢复读取，提示收起。
+        async def allow(route):
+            await route.fulfill(status=200, content_type="application/json",
+                                body=json.dumps({"code": 0, "data": None}))
+        await self.page.route("**/api/show/meeting-session*", allow)
+        await self.page.evaluate("""() => {
+            localStorage.setItem('kunyu_control_token_v1', 'testtok');
+            window.dispatchEvent(new StorageEvent('storage',
+                {key: 'kunyu_control_token_v1', newValue: 'testtok'}));
+        }""")
+        await self.page.wait_for_timeout(300)
+        self.assertIs(await self.page.evaluate("KunyuRehearsal.authRequired"), False)
+        self.assertTrue(await notice.is_hidden())
+        await self.page.evaluate("KunyuRehearsal.getMeetingSession()")
+        self.assertGreaterEqual(granted["n"], 1)
+        self.assertEqual(self.errors, [])
 
 
 if __name__ == "__main__":

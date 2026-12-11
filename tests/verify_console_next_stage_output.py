@@ -176,7 +176,7 @@ async def run(root):
                 print("PASS program mute and normal stage overlay open/close")
 
                 async def stage_cover():
-                    await desk.locator('[data-tab="sources"]').click()
+                    await desk.locator('[data-tab="agenda"]').click()
                     await desk.locator('[data-source="standby"]').click()
                     await desk.get_by_role("button", name="轮播图 3", exact=True).click()
                     await desk.locator("#apply").click()

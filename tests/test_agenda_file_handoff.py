@@ -44,7 +44,7 @@ class AgendaFileHandoff(unittest.TestCase):
         p.route('**/api/host/voices',lambda r:r.fulfill(json={'code':0,'data':{
             'voices':['zh_fleurs_f02','custom'],'default':'zh_fleurs_f02','display_names':{'zh_fleurs_f02':'样音甲','custom':'音色乙'}}}))
         p.goto(self.url+'console-next.html')
-        p.get_by_role('button',name='信号源',exact=True).click()
+        p.locator('[data-source="avatar"]').click()
         expect(p.locator('.host-identity')).to_contain_text('主持人')
         expect(p.locator('#hostLibrary')).to_be_hidden()
         expect(p.get_by_role('button',name='本机试听')).to_be_enabled()
@@ -144,19 +144,27 @@ class AgendaFileHandoff(unittest.TestCase):
         # 旧的「编辑与彩排」弹窗按钮已并入议程窗格的「编辑节目单」（打开同一 #planDesk 弹窗）。
         p.get_by_role('button',name='编辑节目单').click()
         f = p.frame_locator('#deskFrame')
-        expect(f.locator('#edit-title')).to_have_value('嘉宾对谈')
+        # IMP-04：三页默认节目单统一到 kickoff 默认模板，第二项由旧演示「嘉宾对谈」
+        # 变为模板 02「领导致辞」。
+        expect(f.locator('#edit-title')).to_have_value('领导致辞')
         f.locator('#edit-minutes').fill('12')
         f.locator('#edit-form button[type=submit]').click()
         f.locator('#plan-handoff').click()
         expect(p.locator('#planDesk')).not_to_be_visible()
-        expect(p.locator('#list')).to_contain_text('12 分钟')
+        # 把模板 02 从 20 分改为 12 分后，运行单总时长 180→172 分钟；当前选中行
+        # 显示「预览」，所以用摘要总时长验证编辑已应用（director-agenda-board 渲染）。
+        expect(p.locator('#list')).to_contain_text('172 分钟')
         expect(p.locator('#copy')).to_have_value('原名牌')
         p.reload()
         expect(p.locator('#copy')).to_have_value('原名牌')
         # 议程卡里的「交给正式编导台」按钮已移除：刷新即从本页草稿恢复运行单，
         # 不再经过 agenda=loaded 重载。
-        expect(p.locator('#list')).to_contain_text('12 分钟')
-        expect(p.locator('#list .line')).to_have_count(3)
+        # 把模板 02 从 20 分改为 12 分后，运行单总时长 180→172 分钟；当前选中行
+        # 显示「预览」，所以用摘要总时长验证编辑已应用（director-agenda-board 渲染）。
+        expect(p.locator('#list')).to_contain_text('172 分钟')
+        # 议程运行单现由 director-agenda-board 渲染为 li[data-rundown-cue]；
+        # 默认模板 12 项（原 3 条演示已删除，IMP-04）。
+        expect(p.locator('#list [data-rundown-cue]')).to_have_count(12)
         self.assertFalse(p.get_by_role('button',name='交给正式编导台').count())
 
     def test_source_desk_direct_handoff(self):
@@ -167,7 +175,7 @@ class AgendaFileHandoff(unittest.TestCase):
         p.wait_for_function("!sessionStorage.getItem('kunyu.console.agenda')",timeout=10000)
         self.assertNotIn('agenda=loaded',p.url)
         expect(p.locator('#list')).to_contain_text('领导致辞')
-        expect(p.locator('#list .line')).to_have_count(12)
+        expect(p.locator('#list [data-rundown-cue]')).to_have_count(12)
 
     def test_agenda_handoff_opens_full_editor(self):
         p = self.p
@@ -179,8 +187,9 @@ class AgendaFileHandoff(unittest.TestCase):
         p.wait_for_url(lambda url: 'meeting-agenda.html' in url)
         self.assertIn('#handoff',p.url)
         expect(p.locator('[data-v=summary]')).to_have_text('12 个环节 · 180 分钟')
-        expect(p.locator('#agendaHandoff')).to_be_visible()
+        # 2026-12-11 去重：页头不再放「交给正式编导台」，交接只走流程条「下一步」。
+        expect(p.locator('nav[data-meeting-flow] .kt-flow-next')).to_be_visible()
         p.on('dialog',lambda d:d.accept())
-        p.locator('#agendaHandoff').click()
+        p.locator('nav[data-meeting-flow] .kt-flow-next').click()
         p.wait_for_function("!sessionStorage.getItem('kunyu.console.agenda')",timeout=10000)
-        expect(p.locator('#list .line')).to_have_count(12)
+        expect(p.locator('#list [data-rundown-cue]')).to_have_count(12)

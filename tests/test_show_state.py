@@ -1,11 +1,13 @@
 """ShowState 权威状态机单元测试（纯内存/临时文件，不联网）。"""
 import asyncio
+import base64
 import json
 import random
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -758,6 +760,161 @@ class ShowStateTest(unittest.IsolatedAsyncioTestCase):
         # 控制面断开（热回滚）不改变已连接的媒体状态
         self.assertEqual(self.state.snapshot(now + 200)["avatar"]["conn"], "connected")
         self.assertEqual(self.state.preflight(now + 200)["status"], "NO-GO")
+
+    async def test_preflight_avatar_accepts_fresh_frame_during_media_rebind(self):
+        # E2E-23：媒体重绑窗口内 video.presented 短暂为 False，但舞台仍在持续
+        # 出帧；avatar 检查不应与 frame 检查（刚有帧）自相矛盾。
+        now = 1796550000000
+        self.state.update_stage_hello({"page": "index.html", "sessionid": "sid-rebind",
+                                       "conn": "idle", "viewport": {"width": 1920}},
+                                      page="index", now_ms=now)
+        self.state.update_stage_status({"sessionid": "sid-rebind", "conn": "connected",
+                                        "video": {"width": 1080, "height": 1920,
+                                                  "presented": False, "stalled": False,
+                                                  "decoded_frames": 9}}, now_ms=now)
+        import base64
+        raw = b"\xff\xd8\xff\xe0" + b"rebind" * 20
+        self.assertTrue(self.state.set_frame(
+            {"jpeg": base64.b64encode(raw).decode("ascii"), "w": 480, "h": 270,
+             "ts": now + 50}, now_ms=now + 50))
+        self.state.update_meeting({"running": True, "state": "live"})
+        self.assertFalse(self.state.snapshot(now + 100)["avatar"]["video"]["presented"])
+
+        preflight = self.state.preflight(now + 100)
+        by_id = {item["id"]: item for item in preflight["checks"]}
+        self.assertTrue(by_id["stage"]["ok"])
+        self.assertTrue(by_id["frame"]["ok"])
+        self.assertTrue(by_id["avatar"]["ok"])
+        self.assertIn("按舞台帧判定", by_id["avatar"]["detail"])
+        self.assertEqual(preflight["status"], "GO")
+
+        # 帧过期（>5s）后不再兜底：avatar 回到「等待舞台首帧」，保持原失败语义。
+        expired = self.state.preflight(now + 6000)
+        expired_by_id = {item["id"]: item for item in expired["checks"]}
+        self.assertTrue(expired_by_id["stage"]["ok"])
+        self.assertFalse(expired_by_id["frame"]["ok"])
+        self.assertFalse(expired_by_id["avatar"]["ok"])
+        self.assertIn("等待舞台首帧", expired_by_id["avatar"]["detail"])
+        self.assertEqual(expired["status"], "NO-GO")
+
+    # ─── E2E-23 预检矛盾诊断日志（只读埋点，不改判定） ───────────────
+    def _rebind_window(self, now, *, presented, conn="connected",
+                       frame_age_ms=0):
+        """模拟一次舞台会话上报 + 缩略图上传（媒体重绑窗口的可控替身）。"""
+        self.state.update_stage_hello(
+            {"page": "index.html", "sessionid": "sid-rebind", "conn": conn,
+             "viewport": {"width": 1920}}, page="index", now_ms=now)
+        self.state.update_stage_status(
+            {"sessionid": "sid-rebind", "conn": conn,
+             "video": {"width": 1080, "height": 1920, "presented": presented,
+                       "stalled": False, "decoded_frames": 9}},
+            now_ms=now)
+        raw = b"\xff\xd8\xff\xe0" + b"rebind" * 20
+        self.assertTrue(self.state.set_frame(
+            {"jpeg": base64.b64encode(raw).decode("ascii"), "w": 480, "h": 270,
+             "ts": now - frame_age_ms}, now_ms=now))
+
+    @staticmethod
+    def _rendered_logs(mock_info):
+        return [call.args[0] % call.args[1:] for call in mock_info.call_args_list]
+
+    async def test_preflight_mismatch_log_is_throttled_to_60s(self):
+        # 重绑窗口（presented=false + 新鲜帧）每次轮询都满足触发条件，但同一
+        # ShowState 实例 60s 内只留一条日志；跨过 60s 才记第二条。
+        now = 1796550000000
+        with patch("server.show_state.logger.info") as info:
+            self._rebind_window(now, presented=False)
+            preflight = self.state.preflight(now)
+            by_id = {item["id"]: item for item in preflight["checks"]}
+            self.assertTrue(by_id["avatar"]["ok"])
+            self.assertTrue(by_id["frame"]["ok"])
+            self.assertEqual(preflight["status"], "GO")
+            self.assertEqual(info.call_count, 1)
+            first = self._rendered_logs(info)[0]
+            self.assertIn("presented_age_ms=-1", first)  # 从未见过 presented=true
+            self.assertIn("frame_age_ms=0 ", first)
+
+            # +30s：仍是重绑窗口，但被 60s 节流挡住。
+            self._rebind_window(now + 30_000, presented=False)
+            self.state.preflight(now + 30_000)
+            self.assertEqual(info.call_count, 1)
+
+            # +61s：跨过节流窗口，第二次留痕。
+            self._rebind_window(now + 61_000, presented=False)
+            self.state.preflight(now + 61_000)
+            self.assertEqual(info.call_count, 2)
+
+    async def test_preflight_mismatch_log_for_stale_frame_after_presented(self):
+        # presented=true 但缩略图 >5s：avatar_ok=true / frame_ok=false，判据矛盾。
+        now = 1796550000000
+        with patch("server.show_state.logger.info") as info:
+            self._rebind_window(now, presented=True)
+            preflight = self.state.preflight(now + 6000)
+            by_id = {item["id"]: item for item in preflight["checks"]}
+            self.assertTrue(by_id["avatar"]["ok"])
+            self.assertFalse(by_id["frame"]["ok"])
+            self.assertEqual(preflight["status"], "GO")  # frame 非 critical
+            self.assertEqual(info.call_count, 1)
+            line = self._rendered_logs(info)[0]
+            self.assertIn("avatar_ok=True frame_ok=False", line)
+            self.assertIn("presented_age_ms=6000", line)
+            self.assertIn("frame_age_ms=6000", line)
+
+    async def test_preflight_presented_age_tracks_latest_status_ack(self):
+        # presented 持续为 true 时，舞台每 2s status 都会重报 ACK；presented_age_ms
+        # 必须反映“最近一次 true 距今”，而不是首次呈现时间（否则会误读成 ACK 停止）。
+        now = 1796550000000
+        with patch("server.show_state.logger.info") as info:
+            self._rebind_window(now, presented=True)  # 首次 true + 新鲜帧
+            self.assertEqual(self.state.preflight(now)["status"], "GO")
+            self.assertEqual(info.call_count, 0)
+
+            # 两次 2s status ACK（只看心跳，不刷新缩略图）。
+            for offset in (2000, 4000):
+                self.state.update_stage_status(
+                    {"sessionid": "sid-rebind", "conn": "connected",
+                     "video": {"width": 1080, "height": 1920, "presented": True,
+                               "stalled": False, "decoded_frames": 9}},
+                    now_ms=now + offset)
+
+            preflight = self.state.preflight(now + 6000)  # 缩略图已 6s 旧
+            by_id = {item["id"]: item for item in preflight["checks"]}
+            self.assertTrue(by_id["avatar"]["ok"])
+            self.assertFalse(by_id["frame"]["ok"])
+            self.assertEqual(info.call_count, 1)
+            line = self._rendered_logs(info)[0]
+            # 最近一次 true 是 now+4000 → (now+6000)-(now+4000)=2000，不是 6000。
+            self.assertIn("presented_age_ms=2000", line)
+            self.assertIn("frame_age_ms=6000", line)
+
+    async def test_preflight_mismatch_log_revision_and_fields(self):
+        # 字段严格齐全，revision 必须是当前权威 revision（不是陈旧快照）。
+        now = 1796550000000
+        self._rebind_window(now, presented=False)
+        self.state._bump(now)  # 模拟一次控制面变更，revision 1
+        with patch("server.show_state.logger.info") as info:
+            self.state.preflight(now)
+            self.assertEqual(info.call_count, 1)
+            call = info.call_args_list[0]
+            self.assertEqual(
+                call.args[0],
+                "[PREFLIGHT] mismatch avatar_ok=%s frame_ok=%s presented_age_ms=%s "
+                "frame_age_ms=%s media_connected=%s stage_online=%s revision=%s")
+            self.assertEqual(call.args[1:], (True, True, -1, 0, True, True, 1))
+            line = self._rendered_logs(info)[0]
+            self.assertEqual(call.args[-1], self.state.snapshot(now)["revision"])
+            self.assertIn("revision=1", line)
+            self.assertIn("media_connected=True", line)
+            self.assertIn("stage_online=True", line)
+
+    async def test_preflight_healthy_picture_does_not_log(self):
+        # 正常呈现 + 新鲜帧：没有矛盾，不产生诊断日志（避免刷日志）。
+        now = 1796550000000
+        with patch("server.show_state.logger.info") as info:
+            self._rebind_window(now, presented=True)
+            self.assertEqual(self.state.preflight(now)["status"], "GO")
+            self.assertEqual(self.state.preflight(now + 1000)["status"], "GO")
+            self.assertEqual(info.call_count, 0)
 
     async def test_stage_connected_stays_online_when_heartbeat_is_throttled(self):
         # 浏览器会把被遮挡/后台的舞台页定时器压到约 1 次/分钟；心跳变旧

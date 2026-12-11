@@ -64,6 +64,8 @@ function harness() {
         let liveMeeting=false,statusUnavailable=false,spectatorTab=false,pendingRebind=null,rebindFailed=false;
         let connectAbort=null,reconnectFailed=false,autoReconnectTried=false,_dcSeen=false;
         let viewerInstance=null,viewerAudioOwner=false,autoLoopbackNote=false;
+        let meetingInstance='';
+        const meetingInstanceShort=()=>'';
         const ONE_CLICK_MODE=true,referenceMode=false,APP_CAPTURE_MODE=true,AUTO_START_MODE=true,EVENT_PACK_ID='',lastStatusData={};
         const baselineMode=false,inputRunning=false, icon=()=>'';
         const attachCaptionChannel=()=>{},stageViewerId=()=>'',storedStageSession=()=>'';

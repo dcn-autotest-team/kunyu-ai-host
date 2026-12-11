@@ -16,11 +16,14 @@ function rejected(s, type, more) {
   assert.deepEqual({...next, problem: s.problem}, s, '拒绝不能改变任何节目、许可或日志');
 }
 
-test('浏览器脚本与 CommonJS 均导出既有四个入口和三个模板交接入口，无 DOM、时钟、网络或存储依赖', () => {
+test('浏览器脚本与 CommonJS 均导出既有入口、模板交接入口与唯一默认节目单，无 DOM、时钟、网络或存储依赖', () => {
   const context = vm.createContext({});
   vm.runInContext(fs.readFileSync(source, 'utf8'), context);
-  assert.deepEqual(Object.keys(context.KunyuKickoffCore).sort(), ['create', 'exportPlan', 'importPlan', 'layout', 'reducer', 'template', 'templates']);
+  assert.deepEqual(Object.keys(context.KunyuKickoffCore).sort(), ['create', 'defaultProgramme', 'exportPlan', 'importPlan', 'layout', 'reducer', 'template', 'templates', 'updateCue']);
   assert.equal(context.KunyuKickoffCore.layout().total, 180);
+  assert.equal(context.KunyuKickoffCore.defaultProgramme, context.KunyuKickoffCore.templates[0]);
+  assert.equal(context.KunyuKickoffCore.defaultProgramme.cues.length, 12);
+  assert.ok(Object.isFrozen(context.KunyuKickoffCore.defaultProgramme));
 });
 test('12 段连续 180 分钟，05 茶歇10分，07 在 T+115 问答2分，12 机动4分', () => {
   const {rows, total} = layout(template);
@@ -176,11 +179,16 @@ test('中断问答后旧段永久封锁到 reset，无论原答案是否已放�
 });
 
 // Director handoff: no runtime capability is portable in a plan file.
-const {templates, importPlan, exportPlan} = require(source);
+const {templates, defaultProgramme, importPlan, exportPlan} = require(source);
 const asText = (cues, extra = {}) => JSON.stringify({schema: 'kunyu-kickoff-plan/1', ...extra, cues});
 test('三套模板可独立编辑，默认时轴和问答样题不变，空白模板不预设议题', () => {
   assert.deepEqual(templates.map(t => t.id), ['annual-180','meeting-90','blank']);
   assert.equal(templates[0].cues, template);
+  assert.equal(defaultProgramme, templates[0]);
+  assert.equal(defaultProgramme.id, 'annual-180');
+  assert.equal(defaultProgramme.cues, template);
+  assert.equal(layout(defaultProgramme.cues).total, 180);
+  assert.ok(Object.isFrozen(defaultProgramme));
   assert.equal(layout(templates[1].cues).total, 90);
   assert.equal(templates[2].cues.length, 1);
   assert.equal(templates[2].cues[0].topic, '');

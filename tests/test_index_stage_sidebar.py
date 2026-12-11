@@ -388,6 +388,35 @@ class StageSidebarBrowserTest(unittest.TestCase):
         self.assertGreaterEqual(video["width"], frame["width"] * 0.95)
         self.assertEqual(self._errors, [])
 
+    def test_program_graphic_full_layout_uses_graphic_title(self):
+        # 整屏资料（layout=full）头部标题沿用编导台 TAKE 的 graphic.title；
+        # 没有 title（或非整屏版式）时保持默认「屏幕资料」，不残留上一条。
+        page = self._open_page()
+        page.set_viewport_size({"width": 1280, "height": 720})
+        graphic = {"id": "a" * 32, "title": "E2E 全屏资料", "layout": "full",
+                   "text": "| 项目 | 状态 |\n| --- | --- |\n| 联调 | 完成 |",
+                   "citations": [], "page": 1, "pages": 1}
+        page.evaluate(
+            "(g) => window.kunyuApplyProgramGraphic(g, 'avatar_live')", graphic)
+        page.wait_for_function("!document.getElementById('stageSidebar').hidden")
+        page.wait_for_timeout(500)
+        self.assertEqual(page.inner_text("#stageSidebar .ss-title"), "E2E 全屏资料")
+        self.assertIn("E2E 全屏资料", page.inner_text("#stageSidebar .ss-head"))
+        # 同一份资料的重复事件（sig 不变、走保留 DOM 分支）也不能丢标题。
+        page.evaluate(
+            "(g) => window.kunyuApplyProgramGraphic(Object.assign({}, g), 'avatar_live')",
+            graphic)
+        page.wait_for_timeout(400)
+        self.assertEqual(page.inner_text("#stageSidebar .ss-title"), "E2E 全屏资料")
+        # 换一条没有标题的资料：回到默认文案。
+        page.evaluate(
+            """(g) => window.kunyuApplyProgramGraphic(
+                 Object.assign({}, g, {id: 'b' * 32, title: ''}), 'avatar_live')""",
+            graphic)
+        page.wait_for_timeout(500)
+        self.assertEqual(page.inner_text("#stageSidebar .ss-title"), "屏幕资料")
+        self.assertEqual(self._errors, [])
+
     def test_normal_sheet_does_not_cover_bigscreen(self):
         page = self._open_page()  # 1280：右侧覆盖层；进大屏时让位给大屏资料层
         self._set_status(STATUS_TABLE)

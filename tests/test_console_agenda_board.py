@@ -1,0 +1,161 @@
+"""编导台「会议议程」运行单：与 meeting-agenda.html 同视觉、只读、逐项推进正式会议。
+
+运行单在彩排交接时已锁定：这里只核对显示与推进，不允许编辑；
+唯一写操作是「本环节结束，继续」→ /api/host/advance，且必须已接管播控。
+"""
+import asyncio
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+WEB = REPO_ROOT / "web"
+
+try:
+    from playwright.async_api import async_playwright
+except ImportError:  # pragma: no cover
+    async_playwright = None
+
+AGENDA = [
+    {"title": "正式开场", "minutes": 5}, {"title": "领导致辞", "minutes": 20},
+    {"title": "年度战略发布", "minutes": 30}, {"title": "业务重点分享", "minutes": 25},
+    {"title": "茶歇", "minutes": 10}, {"title": "重点项目与行动部署", "minutes": 25},
+    {"title": "受控问答", "minutes": 2}, {"title": "执行计划与协同安排", "minutes": 25},
+    {"title": "启动仪式", "minutes": 15}, {"title": "领导总结", "minutes": 15},
+    {"title": "正式收尾", "minutes": 4}, {"title": "机动时间", "minutes": 4},
+]
+
+
+class StaticContract(unittest.TestCase):
+    def test_console_loads_the_shared_agenda_board(self):
+        html = (WEB / "console-next.html").read_text(encoding="utf-8")
+        self.assertIn("assets/js/director-agenda-board.js", html)
+        self.assertIn("/assets/meeting-agenda-desk.css", html)
+        self.assertIn("/assets/director-agenda-board.css", html)
+        self.assertIn("if(tab==='agenda')mountAgendaBoard(root);", html)
+        # 旧的「准备」按钮行不再由编导台自己拼一份；运行单统一走 board。
+        self.assertNotIn("button('准备'", html)
+        self.assertIn("advance:()=>KunyuRehearsal.post('/api/host/advance',{})", html)
+
+    def test_board_is_read_only_and_advanced_only_with_lease(self):
+        board = (WEB / "assets/js/director-agenda-board.js").read_text(encoding="utf-8")
+        self.assertNotIn("<input", board)
+        self.assertNotIn("<textarea", board)
+        self.assertNotIn("contenteditable", board)
+        self.assertIn("'/api/host/advance'", (WEB / "console-next.html").read_text(encoding="utf-8"))
+        # 推进必须同时满足「会议进行中」与「本页持有租约」，缺一不可。
+        self.assertIn("advance.disabled = advancing || !snap.live || !write;", board)
+        self.assertIn("const LIVE = ['discussing', 'closing'];", board)
+        self.assertIn("live: !!(brain && LIVE.includes(brain.state))", board)
+
+    def test_board_matches_agenda_workspace_structure(self):
+        board = (WEB / "assets/js/director-agenda-board.js").read_text(encoding="utf-8")
+        # 与 meeting-agenda.html 同一套骨架：环节列表 + 当前环节 + 串词 + 下一项。
+        for part in ("ma-grid", "ma-listbox", "ma-main", "ma-kicker", "ma-title", "ma-line", "ma-next"):
+            self.assertIn(part, board)
+
+
+@unittest.skipIf(async_playwright is None, "Playwright is required for agenda board checks")
+class BoardAgainstMockedMeeting(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.current = 1
+        self.advances = []
+
+        async def host_status(request):
+            data = {
+                "running": True, "sessionid": "sid-demo", "agenda_editable": True,
+                "brain": {"state": "discussing", "current": self.current, "speaking": False,
+                          "agenda": AGENDA, "sessionid": "sid-demo"},
+            }
+            return web.json_response({"code": 0, "data": data},
+                                     headers={"Cache-Control": "no-store"})
+
+        async def host_advance(request):
+            self.advances.append(await request.text())
+            self.current = min(len(AGENDA) - 1, self.current + 1)
+            return web.json_response({"code": 0, "data": {}},
+                                     headers={"Cache-Control": "no-store"})
+
+        from server.show_routes import setup_show_routes
+        app = web.Application()
+        setup_show_routes(app, state_path=str(Path(self._tmp.name) / "state.json"),
+                          audit_path=str(Path(self._tmp.name) / "audit.jsonl"))
+        app.router.add_get("/api/host/status", host_status)
+        app.router.add_post("/api/host/advance", host_advance)
+        app.router.add_static("/", path=str(WEB))
+        self.server = TestServer(app)
+        await self.server.start_server()
+        self.addAsyncCleanup(self.server.close)
+        self.base = str(self.server.make_url("")).rstrip("/")
+
+        self.pw = await async_playwright().start()
+        self.addAsyncCleanup(self.pw.stop)
+        self.browser = await self.pw.chromium.launch(headless=True)
+        self.addAsyncCleanup(self.browser.close)
+        self.context = await self.browser.new_context(viewport={"width": 1600, "height": 1000})
+        self.addAsyncCleanup(self.context.close)
+        self.page = await self.context.new_page()
+        self.page.set_default_timeout(8000)
+        self.errors = []
+        self.page.on("pageerror", lambda error: self.errors.append(str(error)))
+        await self.page.goto(self.base + "/console-next.html?rehearsal=1",
+                             wait_until="domcontentloaded")
+
+    async def board_text(self):
+        return await self.page.locator(".director-agenda").inner_text()
+
+    async def wait_board(self, needle, timeout=9.0):
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while needle not in await self.board_text():
+            if loop.time() > deadline:
+                self.fail("运行单未出现 %r，当前为 %r" % (needle, await self.board_text()))
+            await asyncio.sleep(0.15)
+
+    async def test_locked_plan_shows_steps_and_advances_only_after_takeover(self):
+        await self.wait_board("正式会议 · 进行中 · 未接管")
+        rows = await self.page.evaluate(
+            "() => [...document.querySelectorAll('.director-agenda [data-rundown-cue]')]"
+            ".map(r => r.innerText.replace(/\\n/g, ' / '))")
+        self.assertEqual(rows[0], "01 / 正式开场 / 已播")
+        self.assertEqual(rows[1], "02 / 领导致辞 / 当前")
+        self.assertEqual(rows[2], "03 / 年度战略发布 / 下一项")
+        self.assertIn("待播", rows[3])
+        # 运行单内容只读：当前环节串词直接可见，不需要先点「准备」。
+        self.assertIn("接下来进入领导致辞环节。", await self.page.locator('[data-v="script"]').inner_text())
+        # 未接管：按钮禁用并提示原因，不发任何推进请求。
+        self.assertTrue(await self.page.locator('[data-a="advance"]').is_disabled())
+        self.assertIn("先接管播控", await self.page.locator('[data-v="notice"]').inner_text())
+        self.assertEqual(self.advances, [])
+
+        await self.page.evaluate("() => KunyuRehearsal.acquire()")
+        await self.wait_board("正式会议 · 进行中 · 已接管")
+        advance = self.page.locator("[data-a=advance]")
+        await advance.wait_for(state="visible")
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 8
+        while await advance.is_disabled():
+            if loop.time() > deadline:
+                self.fail("接管后「本环节结束，继续」仍不可用")
+            await asyncio.sleep(0.1)
+
+        await advance.click()
+        await self.wait_board("当前 03 / 12")
+        self.assertEqual(len(self.advances), 1)
+        self.assertEqual(json.loads(self.advances[0]), {})
+        rows = await self.page.evaluate(
+            "() => [...document.querySelectorAll('.director-agenda [data-rundown-cue]')]"
+            ".map(r => r.innerText.replace(/\\n/g, ' / '))")
+        self.assertEqual(rows[1], "02 / 领导致辞 / 已播")
+        self.assertEqual(rows[2], "03 / 年度战略发布 / 当前")
+        self.assertEqual(self.errors, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

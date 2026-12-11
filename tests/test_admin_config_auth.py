@@ -22,6 +22,7 @@ def _opt():
         ssl_key="/root/kunyu-app/certs/key.pem", ssl_cert="/root/kunyu-app/certs/cert.pem",
         TTS_SERVER="http://127.0.0.1:8002", data_path="./data",
         REF_FILE="zh_meet_m01", REF_TEXT="", batch_size=16,
+        fps=25,  # config.py --fps 的 argparse 默认值（25fps 时代兜底）
     )
 
 
@@ -67,6 +68,62 @@ class AdminConfigAuthTest(unittest.IsolatedAsyncioTestCase):
             async with await self._client() as client:
                 r = await client.get("/api/admin/sessions")
                 self.assertEqual(r.status, 401)
+
+
+class AdminConfigFpsTest(unittest.IsolatedAsyncioTestCase):
+    """E2E-05：只读配置快照的 fps 必须取运行时值，不能用 argparse 默认 25。
+
+    config.py 的 --fps default=25 是 25fps 时代兜底；30fps 迁移后运行值在
+    KUNYU_RENDER_FPS（app.py load_dotenv 注入）。展示 25 会让运维误判输出帧率。
+    """
+
+    async def _client(self):
+        return TestClient(TestServer(_app()))
+
+    def test_env_var_wins_over_opt_default(self):
+        with mock.patch.dict(os.environ, {"KUNYU_RENDER_FPS": "30"}, clear=True):
+            self.assertEqual(server_routes.resolve_render_fps(_opt()), 30)
+
+    def test_env_var_wins_over_env_file(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".env", delete=False) as fh:
+            fh.write("KUNYU_RENDER_FPS=30\n")
+            env_path = fh.name
+        try:
+            with mock.patch.dict(os.environ, {"KUNYU_RENDER_FPS": "25"}, clear=True):
+                self.assertEqual(
+                    server_routes.resolve_render_fps(_opt(), env_path=env_path), 25)
+        finally:
+            os.unlink(env_path)
+
+    def test_env_file_fallback_when_env_missing(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".env", delete=False) as fh:
+            fh.write("# 注释\nKUNYU_RENDER_FPS=30\n")
+            env_path = fh.name
+        try:
+            with mock.patch.dict(os.environ, {}, clear=True):
+                self.assertEqual(
+                    server_routes.resolve_render_fps(_opt(), env_path=env_path), 30)
+        finally:
+            os.unlink(env_path)
+
+    def test_falls_back_to_opt_fps_when_nothing_resolves(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(
+                server_routes.resolve_render_fps(_opt(), env_path="/nonexistent/.env"), 25)
+
+    def test_invalid_env_value_falls_through(self):
+        with mock.patch.dict(os.environ, {"KUNYU_RENDER_FPS": "abc"}, clear=True):
+            self.assertEqual(
+                server_routes.resolve_render_fps(_opt(), env_path="/nonexistent/.env"), 25)
+
+    async def test_api_snapshot_reports_runtime_fps(self):
+        with mock.patch.dict(os.environ, {"KUNYU_RENDER_FPS": "30"}, clear=True):
+            async with await self._client() as client:
+                resp = await client.get("/api/admin/config")
+                cfg = (await resp.json())["data"]["config"]
+                self.assertEqual(cfg["fps"], 30)
 
 
 if __name__ == "__main__":

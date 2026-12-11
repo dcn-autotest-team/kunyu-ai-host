@@ -2,6 +2,7 @@
 import contextlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -165,6 +166,38 @@ class RestartRecoveryTest(unittest.TestCase):
         self.assertEqual(self.git("rev-parse", "HEAD"), self.target)
         self.assertEqual(self.last_good.read_text().strip(), self.target)
         self.assertEqual(self.log.read_text().splitlines(), ["restart"])
+
+
+class BlockerTest(unittest.TestCase):
+    """Defer rules read from host/status + show/state; gates are neutralised."""
+    HOST = {"running": False, "brain": {"state": "idle"}}
+
+    def show(self, *, online=True, conn="connected", visible=False):
+        return {
+            "meeting": {"running": False},
+            "stage": {"online": online, "viewport": {"visible": visible}},
+            "avatar": {"conn": conn},
+        }
+
+    def run_blocker(self, show, host=None):
+        with patch.object(sync, "api", side_effect=[host if host is not None else self.HOST, show]), \
+                patch.object(sync, "EXTERNAL_GATES", re.compile(r"(?!)")):
+            return sync.blocker()
+
+    def test_connected_stage_media_defers_even_when_viewport_is_not_visible(self):
+        self.assertEqual(self.run_blocker(self.show(conn="connected", visible=False)),
+                         "stage media connected")
+
+    def test_standby_stage_page_may_deploy(self):
+        self.assertIsNone(self.run_blocker(self.show(conn="connecting", visible=False)))
+
+    def test_visible_stage_page_still_defers(self):
+        self.assertEqual(self.run_blocker(self.show(conn="connected", visible=True)),
+                         "stage page visible")
+
+    def test_unreachable_8010_defers(self):
+        with patch.object(sync, "api", side_effect=OSError("connection refused")):
+            self.assertIn("8010 status unavailable", sync.blocker())
 
 
 if __name__ == "__main__":

@@ -44,7 +44,7 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         await self.page.locator('#directorConsentAllow').click()
         await self.page.wait_for_function(
             '() => KunyuRehearsal.status().writable')  # 页面有 CSP，字符串谓词会被 eval 拦
-        await self.page.locator('[data-tab="sources"]').click()
+        await self.page.locator('[data-source="avatar"]').click()
         await self.page.get_by_text("会议室", exact=True).first.wait_for()
         self.take = self.page.locator("#take")
         self.voice = self.page.locator("#draftHostVoice")
@@ -120,7 +120,14 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         await self.page.locator(".host-choices > button").first.click()
         await self.page.locator('#hostLibrary [data-id="%s"]' % key).click()
 
+    async def edit_before_connection(self):
+        # 接管后页面会自动连数字人（2026-12-11）；这些用例验证的是“尚未连接”
+        # 时的形象/音色草稿，回到 disconnected 再选，避免被连接保留门禁挡住。
+        self.desired = "disconnected"
+        await self.page.evaluate("KunyuRehearsal.refresh()")
+
     async def test_selection_previews_without_changing_stage(self):
+        await self.edit_before_connection()
         await self.select("tpl_t22")
         self.assertTrue(await self.take.is_disabled())
         self.assertTrue(await self.page.locator("#apply").is_hidden())
@@ -130,9 +137,11 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await self.take.is_disabled())
         self.assertIn("深蓝主持", await self.page.locator("#preview span").inner_text())
         self.assertEqual(self.posts, [])
-        self.assertEqual(self.show_commands, [])
+        # 接管时已经自动发过一次 avatar_start。
+        self.assertEqual(self.show_commands, ["avatar_start"])
 
     async def test_take_binds_exact_face_and_voice_even_if_draft_changes(self):
+        await self.edit_before_connection()
         await self.select("tpl_t22")
         await self.voice.select_option("zh_fleurs_f01")
         await self.take.click()
@@ -154,13 +163,14 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
     async def test_meeting_rejection_does_not_force_or_change_scene(self):
         self.reject = True
         self.release.set()
+        await self.edit_before_connection()
         await self.select("tpl_t22")
         await self.voice.select_option("zh_fleurs_f01")
         await self.take.click()
         await self.page.locator("#message").filter(has_text="会议进行中").wait_for()
         self.assertEqual(self.posts, [{"avatar_id": "tpl_t22", "voice":"zh_fleurs_f01", "force": False}])
         self.assertEqual(self.active, "tpl_t16")
-        self.assertEqual(self.show_commands, [])
+        self.assertEqual(self.show_commands, ["avatar_start"])
 
     async def test_voice_only_is_applied_before_start(self):
         self.release.set()
@@ -172,6 +182,7 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_completed_profile_can_return_after_ppt_without_resubmitting_its_voice(self):
         self.release.set()
+        await self.edit_before_connection()
         await self.select("tpl_t22")
         await self.voice.select_option("zh_fleurs_f01")
         await self.take.click()
@@ -183,16 +194,18 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         await self.take.click()
         await self.page.locator("#message").filter(has_text="数字人节目已切换").wait_for()
         self.assertEqual(len(self.posts),1)
-        self.assertEqual(self.show_commands, ["avatar_start","graphic_clear"])
+        # 接管自动连一次 + 首次上屏连一次；第二次只撤 PPT，不再重连。
+        self.assertEqual(self.show_commands, ["avatar_start","avatar_start","graphic_clear"])
 
     async def test_mismatched_voice_confirmation_never_reports_success(self):
         self.mismatch = True
         self.release.set()
+        await self.edit_before_connection()
         await self.select("tpl_t22")
         await self.voice.select_option("zh_fleurs_f01")
         await self.take.click()
         await self.page.locator("#message").filter(has_text="未收到形象和音色的确认").wait_for()
-        self.assertEqual(self.show_commands, [])
+        self.assertEqual(self.show_commands, ["avatar_start"])
 
     async def test_desired_connection_does_not_claim_picture(self):
         self.desired="connected"
@@ -204,18 +217,20 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_activation_confirmation_precedes_switch_from_title(self):
         self.stage_scene = "lower_third"
+        await self.edit_before_connection()
         await self.page.evaluate("KunyuRehearsal.refresh()")
         await self.select("tpl_t22")
         await self.voice.select_option("zh_fleurs_f01")
         await self.take.click()
         await asyncio.wait_for(self.started.wait(), timeout=3)
-        self.assertEqual(self.show_commands, [])
+        self.assertEqual(self.show_commands, ["avatar_start"])
         self.release.set()
         await self.page.locator("#message").filter(has_text="形象和音色已应用").wait_for()
-        self.assertEqual(self.show_commands, ["preview_set", "take", "avatar_start"])
+        self.assertEqual(self.show_commands, ["avatar_start", "preview_set", "take", "avatar_start"])
 
     async def test_safety_hold_during_activation_prevents_take(self):
         self.stage_scene = "lower_third"
+        await self.edit_before_connection()
         await self.page.evaluate("KunyuRehearsal.refresh()")
         await self.select("tpl_t22")
         await self.voice.select_option("zh_fleurs_f01")
@@ -226,7 +241,7 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         await self.page.evaluate("KunyuRehearsal.refresh()")
         self.release.set()
         await self.page.locator("#message").filter(has_text="安全状态已变化").wait_for()
-        self.assertEqual(self.show_commands, [])
+        self.assertEqual(self.show_commands, ["avatar_start"])
 
     async def test_avatar_take_removes_current_ppt_without_restarting_same_profile(self):
         self.deck = True
@@ -235,24 +250,41 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         await self.take.click()
         await self.page.locator("#message").filter(has_text="数字人节目已切换").wait_for()
         self.assertEqual(self.posts, [])
-        self.assertEqual(self.show_commands, ["graphic_clear"])
+        self.assertEqual(self.show_commands, ["avatar_start", "graphic_clear"])
 
-    async def test_saved_voice_rebind_still_reports_waiting_for_real_picture(self):
+    async def test_saved_voice_rebind_reports_rebuilding_stage_sound(self):
         self.rebind = True
         self.release.set()
         await self.voice.select_option("zh_fleurs_f01")
         await self.take.click()
-        await self.page.locator("#message").filter(has_text="等待舞台出画").wait_for()
+        await self.page.locator("#message").filter(has_text="音色已应用").wait_for()
 
-    async def test_live_connection_blocks_face_or_voice_switch_before_network_call(self):
+    async def test_live_connection_blocks_face_switch_before_network_call(self):
         self.desired = "connected"
         await self.page.evaluate("KunyuRehearsal.refresh()")
         await self.select("tpl_t22")
         await self.voice.select_option("zh_fleurs_f01")
         self.assertTrue(await self.take.is_disabled())
-        self.assertIn("结束会议后再换", await self.page.locator("#avatarProfileHint").inner_text())
+        self.assertIn("结束会议后再换形象", await self.page.locator("#avatarProfileHint").inner_text())
         self.assertEqual(self.posts, [])
-        self.assertEqual(self.show_commands, [])
+        self.assertEqual(self.show_commands, ["avatar_start"])
+
+    async def test_live_connection_applies_voice_only_with_stage_rebind(self):
+        # 首次上屏把数字人连上后再换主持音色：不能因为“连接保留中”被挡住，
+        # 服务端只重绑媒体会话（avatar_reconnect），形象/画面不动。
+        self.desired = "connected"
+        self.rebind = True
+        self.deck = True   # 音色切换不得撤下正在播的 PPT
+        self.release.set()
+        await self.page.evaluate("KunyuRehearsal.refresh()")
+        await self.voice.select_option("zh_fleurs_f01")
+        self.assertFalse(await self.take.is_disabled())
+        await self.take.click()
+        await self.page.locator("#message").filter(has_text="音色已应用").wait_for()
+        self.assertEqual(self.posts, [{"avatar_id": "tpl_t16", "voice": "zh_fleurs_f01", "force": False}])
+        self.assertEqual(self.active, "tpl_t16")
+        # 只重绑声音：没有 preview/take，也没有 graphic_clear。
+        self.assertEqual(self.show_commands, ["avatar_start"])
 
     async def test_manual_end_sends_fenced_request_only_once(self):
         self.desired="connected"
@@ -260,7 +292,7 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         await self.page.locator("#rbEnd").click()
         await self.page.locator("#message").filter(has_text="会议已结束，数字人已断开").wait_for()
         self.assertEqual(self.manual_ends,[{"lease_id":"lease","expected_revision":1,"expected_started_at":1234.5}])
-        self.assertEqual(self.show_commands,[])
+        self.assertEqual(self.show_commands, ["avatar_start"])
 
     async def test_end_conflict_does_not_retry_or_stop_a_different_meeting(self):
         self.desired="connected"
@@ -269,7 +301,7 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         await self.page.locator("#rbEnd").click()
         await self.page.locator("#message").filter(has_text="结束未确认").wait_for()
         self.assertEqual(len(self.manual_ends),1)
-        self.assertEqual(self.show_commands,[])
+        self.assertEqual(self.show_commands, ["avatar_start"])
         self.assertEqual(self.desired,"connected")
 
     async def test_safety_hold_keeps_rollback_and_blackout_from_replacing_it(self):
@@ -282,4 +314,4 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.page.locator('[data-output="舞台声音"]').is_disabled())
         self.assertTrue(await self.page.locator('[data-output="字幕"]').is_disabled())
         await self.page.keyboard.press("Alt+b")
-        self.assertEqual(self.show_commands,[])
+        self.assertEqual(self.show_commands, ["avatar_start"])

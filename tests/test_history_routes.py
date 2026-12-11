@@ -1,0 +1,525 @@
+"""会议历史 API：``/api/history/meetings`` 与 ``/api/history/meetings/<id>``。
+
+全部用临时 SQLite（``host.minutes.store`` 的 ``db_path`` 参数）+ aiohttp
+TestServer，不连 8010/生产库、不起 Playwright。
+"""
+import csv
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from urllib.parse import quote
+
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+
+from host.minutes.store import close_meeting, connect, init_db, touch_meeting
+from server.history_routes import setup_history_routes
+
+K1 = "20261209-090000-111111-structured"
+K2 = "20261210-140000-222222-structured"
+K3 = "20261211-100000-333333-structured"
+K4 = "20261211-120000-444444-structured"
+
+# meeting_id：服务端权威 instance_id（uuid4 hex 口径），与 meeting_key（运行目录）不同。
+M1 = "5f6a7b8c9d0e4f1a2b3c4d5e6f708192"
+M2 = "6a7b8c9d0e1f4a2b3c4d5e6f70819203"
+M3 = "7b8c9d0e1f2a4b3c4d5e6f7081920304"
+M4 = "8c9d0e1f2a3b4c5d6e7f809192030405"
+
+MD1 = "# 产品评审会 2026-12-09 09:00\n## 结论与待办\n- 通过 Q1 目标｜负责人：张三\n"
+MD2 = "# 客户沟通会 2026-12-10 14:00\n## 结论\n- 下周回访｜负责人：李四\n"
+MD4 = "# 其它会议 2026-12-11 12:00\n## 结论\n- 这是另一场会议的纪要\n"
+
+
+class HistoryRoutesTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.db = Path(self._tmp.name) / "meetings.db"
+        self.app = web.Application()
+        setup_history_routes(self.app, db_path=str(self.db))
+        self.client = TestClient(TestServer(self.app))
+        await self.client.start_server()
+        self.addAsyncCleanup(self.client.close)
+
+    # ── 造数 ───────────────────────────────────────────────
+    def seed_meeting(self, key, *, meeting_id="", title="", agenda_title="", started="",
+                     ended="", markdown="", md_name=""):
+        touch_meeting(key, meeting_id, [{"title": agenda_title}] if agenda_title else [],
+                      "live", started or None, str(self.db), f"/tmp/{key}")
+        close_meeting(key, ended or None, title=title or None, db_path=str(self.db))
+        if markdown:
+            conn = connect(self.db)
+            try:
+                conn.execute(
+                    "INSERT INTO minutes_docs (meeting_key, markdown, md_name) VALUES (?,?,?) "
+                    "ON CONFLICT(meeting_key) DO UPDATE SET "
+                    "markdown=excluded.markdown, md_name=excluded.md_name",
+                    (key, markdown, md_name or (key + ".md")),
+                )
+            finally:
+                conn.close()
+
+    def seed_three(self):
+        self.seed_meeting(K1, meeting_id=M1, title="产品评审会", started="2026-12-09T09:00:00",
+                          ended="2026-12-09T10:30:00", markdown=MD1)
+        self.seed_meeting(K2, meeting_id=M2, title="", agenda_title="客户沟通会",
+                          started="2026-12-10T14:00:00", ended="2026-12-10T15:00:00",
+                          markdown=MD2)
+        self.seed_meeting(K3, meeting_id=M3, title="复盘会", started="2026-12-11T10:00:00",
+                          ended="2026-12-11T10:20:00")
+
+    async def get_json(self, path):
+        response = await self.client.get(path)
+        return response, await response.json()
+
+    # ── 1. 空库 ────────────────────────────────────────────
+    async def test_empty_database_returns_empty_list(self):
+        response, body = await self.get_json("/api/history/meetings")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(body["meetings"], [])
+        self.assertEqual(body["total"], 0)
+        self.assertEqual(body["limit"], 50)
+        self.assertEqual(response.headers.get("Cache-Control"), "no-store")
+
+    # ── 2. 列表字段 / 排序 / has_minutes ────────────────────
+    async def test_list_fields_sorted_and_has_minutes(self):
+        self.seed_three()
+        response, body = await self.get_json("/api/history/meetings")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(body["total"], 3)
+        self.assertEqual(len(body["meetings"]), 3)
+        # started_at 倒序：12-11 > 12-10 > 12-09；instance_id 取 meeting_id
+        self.assertEqual([m["instance_id"] for m in body["meetings"]], [M3, M2, M1])
+        self.assertEqual([m["meeting_key"] for m in body["meetings"]], [K3, K2, K1])
+        k1, k2, k3 = body["meetings"][2], body["meetings"][1], body["meetings"][0]
+        self.assertEqual(k1["title"], "产品评审会")
+        self.assertEqual(k1["state"], "closed")
+        self.assertEqual(k1["duration_seconds"], 5400)
+        self.assertTrue(k1["has_minutes"])
+        self.assertEqual(k1["minutes_ref"], K1 + ".md")
+        # 标题为空时用首个议程标题（不是另造标题）
+        self.assertEqual(k2["title"], "客户沟通会")
+        self.assertTrue(k2["has_minutes"])
+        self.assertEqual(k3["has_minutes"], False)
+        self.assertIsNone(k3["minutes_ref"])
+        self.assertEqual(k3["duration_seconds"], 1200)
+        # 主持人字段当前无写入来源 → null（页面隐藏筛选，CSV 标“未记录”）
+        for meeting in body["meetings"]:
+            self.assertIsNone(meeting["host"])
+        # 不泄露 session 目录 / 路径
+        payload = json.dumps(body, ensure_ascii=False)
+        self.assertNotIn("session_dir", payload)
+        self.assertNotIn("/root", payload)
+        self.assertNotIn("meeting_host", payload)
+        self.assertNotIn("/tmp", payload)
+
+    # ── 3. 分页与上限截断 ──────────────────────────────────
+    async def test_pagination_and_limit_cap(self):
+        self.seed_three()
+        _, page1 = await self.get_json("/api/history/meetings?limit=2&offset=0")
+        _, page2 = await self.get_json("/api/history/meetings?limit=2&offset=2")
+        self.assertEqual([m["instance_id"] for m in page1["meetings"]], [M3, M2])
+        self.assertEqual([m["instance_id"] for m in page2["meetings"]], [M1])
+        self.assertEqual(page2["total"], 3)
+        _, beyond = await self.get_json("/api/history/meetings?offset=99")
+        self.assertEqual(beyond["meetings"], [])
+        self.assertEqual(beyond["total"], 3)
+
+        # 上限 200：造 1205 条（直接批量插入，不走 touch/close）
+        init_db(self.db)
+        conn = connect(self.db)
+        try:
+            conn.execute("BEGIN")
+            conn.executemany(
+                "INSERT OR REPLACE INTO meetings (meeting_key, meeting_id, title, status,"
+                " started_at, agenda_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+                [(f"bulk-{i:04d}-structured", "bulk", "", "closed",
+                  f"2026-01-01T00:{i % 60:02d}:00", "[]", "2026-01-01T00:00:00",
+                  "2026-01-01T00:00:00") for i in range(1205)],
+            )
+            conn.execute("COMMIT")
+        finally:
+            conn.close()
+        response, capped = await self.get_json("/api/history/meetings?limit=9999")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(len(capped["meetings"]), 200)
+        self.assertEqual(capped["total"], 1208)
+        self.assertEqual(capped["limit"], 200)
+        # limit=0 = 取上限（不是空列表）；total 仍准确
+        response, zero = await self.get_json("/api/history/meetings?limit=0")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(len(zero["meetings"]), 200)
+        self.assertEqual(zero["total"], 1208)
+        # offset 翻页可以走完全部 1208 条（页面“加载更多”用同一语义）
+        seen = []
+        for offset in range(0, 1208, 200):
+            _, page = await self.get_json(
+                f"/api/history/meetings?limit=200&offset={offset}")
+            seen.extend(m["meeting_key"] for m in page["meetings"])
+        self.assertEqual(len(seen), 1208)
+        self.assertEqual(len(set(seen)), 1208)
+        response, bad = await self.get_json("/api/history/meetings?limit=abc")
+        self.assertEqual(response.status, 400)
+        self.assertIn("整数", bad["message"])
+
+    # ── 4. q / date 过滤 ───────────────────────────────────
+    async def test_query_and_date_filters(self):
+        self.seed_three()
+        self.seed_meeting("20261211-130000-555555-structured", title="增长 50% 复盘",
+                          started="2026-12-11T13:00:00", ended="2026-12-11T13:30:00")
+        _, by_title = await self.get_json("/api/history/meetings?q=%E4%BA%A7%E5%93%81")
+        self.assertEqual([m["meeting_key"] for m in by_title["meetings"]], [K1])
+        # 标题为空、只有议程标题的会议也能搜到
+        _, by_agenda = await self.get_json(
+            "/api/history/meetings?q=%E5%AE%A2%E6%88%B7%E6%B2%9F%E9%80%9A")
+        self.assertEqual([m["meeting_key"] for m in by_agenda["meetings"]], [K2])
+        # 字面 % 必须被转义（不能当通配符）
+        _, literal_pct = await self.get_json("/api/history/meetings?q=50%25")
+        self.assertEqual([m["meeting_key"] for m in literal_pct["meetings"]],
+                         ["20261211-130000-555555-structured"])
+        _, only_pct = await self.get_json("/api/history/meetings?q=%25")
+        self.assertEqual(len(only_pct["meetings"]), 1)
+        _, underscore = await self.get_json("/api/history/meetings?q=_")
+        self.assertEqual(underscore["meetings"], [])
+        # 注入式字符串不炸、不放大结果
+        _, injected = await self.get_json(
+            "/api/history/meetings?q=%27%29%20OR%201%3D1--")
+        self.assertEqual(injected["meetings"], [])
+        self.assertEqual(injected["total"], 0)
+        # 日期前缀
+        _, by_date = await self.get_json("/api/history/meetings?date=2026-12-10")
+        self.assertEqual([m["meeting_key"] for m in by_date["meetings"]], [K2])
+        _, no_date = await self.get_json("/api/history/meetings?date=2020-01-01")
+        self.assertEqual(no_date["meetings"], [])
+        self.assertEqual(no_date["total"], 0)
+        response, bad_date = await self.get_json("/api/history/meetings?date=2026-13-40")
+        self.assertEqual(response.status, 400)
+        self.assertIn("YYYY-MM-DD", bad_date["message"])
+
+    # ── 5. 单场纪要 ────────────────────────────────────────
+    async def test_detail_with_minutes(self):
+        self.seed_three()
+        response, body = await self.get_json(f"/api/history/meetings/{K1}")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.headers.get("Cache-Control"), "no-store")
+        # 按 meeting_key 命中的行，对外 instance_id 仍是 meeting_id
+        self.assertEqual(body["meeting"]["instance_id"], M1)
+        self.assertEqual(body["meeting"]["meeting_key"], K1)
+        self.assertEqual(body["meeting"]["title"], "产品评审会")
+        self.assertTrue(body["meeting"]["has_minutes"])
+        self.assertEqual(body["meeting"]["duration_seconds"], 5400)
+        self.assertEqual(body["minutes"]["markdown"], MD1)
+        self.assertFalse(body["minutes"]["truncated"])
+        self.assertEqual(body["minutes"]["name"], K1 + ".md")
+        self.assertNotIn("/root", json.dumps(body, ensure_ascii=False))
+        # meeting_id 与 meeting_key 两种寻址结果一致
+        _, by_id = await self.get_json(f"/api/history/meetings/{M1}")
+        self.assertEqual(by_id["meeting"], body["meeting"])
+        self.assertEqual(by_id["minutes"], body["minutes"])
+
+    async def test_detail_reused_meeting_id_is_409_ambiguous(self):
+        # meeting_id 跨场复用：≥2 场必须 409 + 候选 meeting_key，不静默取最近一场。
+        self.seed_three()
+        self.seed_meeting(K4, meeting_id=M1, title="产品评审会（第二次）",
+                          started="2026-12-11T12:00:00", ended="2026-12-11T12:30:00",
+                          markdown=MD4)
+        response, ambiguous = await self.get_json(f"/api/history/meetings/{M1}")
+        self.assertEqual(response.status, 409)
+        self.assertEqual(ambiguous["code"], "ambiguous_instance_id")
+        keys = [x["meeting_key"] for x in ambiguous["candidates"]]
+        self.assertEqual(keys, [K4, K1])   # 按时间倒序
+        self.assertNotIn("minutes", ambiguous)
+        # 唯一 meeting_key 仍可精确打开任一旧场，不串场
+        response, older = await self.get_json(f"/api/history/meetings/{K1}")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(older["meeting"]["meeting_key"], K1)
+        self.assertEqual(older["minutes"]["markdown"], MD1)
+        response, newer = await self.get_json(f"/api/history/meetings/{K4}")
+        self.assertEqual(newer["minutes"]["markdown"], MD4)
+
+    async def test_detail_meeting_key_wins_over_reused_meeting_id(self):
+        # 极端并发：A 的 meeting_key 恰好等于 B 的 meeting_id 时，key 精确命中优先。
+        self.seed_meeting("20261211-120000-444444-structured", meeting_id=M4,
+                          title="按 key", started="2026-12-11T12:00:00",
+                          ended="2026-12-11T12:30:00", markdown=MD4)
+        self.seed_meeting(K1, meeting_id="20261211-120000-444444-structured",
+                          title="按 id", started="2026-12-09T09:00:00",
+                          ended="2026-12-09T10:00:00", markdown=MD1)
+        response, body = await self.get_json(
+            "/api/history/meetings/20261211-120000-444444-structured")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(body["meeting"]["meeting_key"],
+                         "20261211-120000-444444-structured")
+        self.assertEqual(body["meeting"]["title"], "按 key")
+
+    async def test_detail_empty_meeting_id_falls_back_to_key(self):
+        self.seed_meeting(K1, meeting_id="", title="无实例 id 的旧场次",
+                          started="2026-12-09T09:00:00", ended="2026-12-09T10:00:00",
+                          markdown=MD1)
+        _, listing = await self.get_json("/api/history/meetings")
+        self.assertEqual(listing["meetings"][0]["instance_id"], K1)
+        self.assertEqual(listing["meetings"][0]["meeting_key"], K1)
+        response, body = await self.get_json(f"/api/history/meetings/{K1}")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(body["meeting"]["instance_id"], K1)
+        self.assertEqual(body["minutes"]["markdown"], MD1)
+
+    async def test_detail_without_minutes_is_404_minutes_not_found(self):
+        self.seed_three()
+        response, body = await self.get_json(f"/api/history/meetings/{K3}")
+        self.assertEqual(response.status, 404)
+        self.assertEqual(body["code"], "minutes_not_found")
+        self.assertEqual(body["message"], "本场会议暂无纪要")
+        self.assertIsNone(body["minutes"])
+        self.assertEqual(body["meeting"]["meeting_key"], K3)
+        self.assertFalse(body["meeting"]["has_minutes"])
+        # 空态元数据够页面显示，但不带任何别的场次 markdown
+        self.assertNotIn(MD1, json.dumps(body, ensure_ascii=False))
+        self.assertNotIn(MD2, json.dumps(body, ensure_ascii=False))
+
+    async def test_detail_unknown_meeting_404(self):
+        response, body = await self.get_json("/api/history/meetings/nope-0000-0000")
+        self.assertEqual(response.status, 404)
+        self.assertEqual(body["message"], "会议不存在")
+
+    async def test_detail_never_falls_back_to_another_meeting(self):
+        # 目标会议存在但没有纪要 → 404 minutes_not_found；绝不回落别的场次 markdown
+        self.seed_meeting(K1, title="目标会议", started="2026-12-09T09:00:00",
+                          ended="2026-12-09T10:00:00")
+        self.seed_meeting(K4, title="另一场会议", started="2026-12-11T12:00:00",
+                          ended="2026-12-11T12:30:00", markdown=MD4)
+        response, body = await self.get_json(f"/api/history/meetings/{K1}")
+        self.assertEqual(response.status, 404)
+        self.assertEqual(body["code"], "minutes_not_found")
+        self.assertIsNone(body["minutes"])
+        self.assertFalse(body["meeting"]["has_minutes"])
+        self.assertNotIn(MD4, json.dumps(body, ensure_ascii=False))
+        # 库里只有 K4 有纪要；K4 自己仍能取到
+        _, other = await self.get_json(f"/api/history/meetings/{K4}")
+        self.assertEqual(other["minutes"]["markdown"], MD4)
+        # 不存在的 id 也不会回落到 K4
+        response, missing = await self.get_json("/api/history/meetings/ghost-0000-0000")
+        self.assertEqual(response.status, 404)
+        self.assertNotIn(MD4, json.dumps(missing, ensure_ascii=False))
+
+    async def test_host_unrecorded_degrades_explicitly(self):
+        # 真实库没有主持人字段：筛选不生效，明确报 host_recorded=false，
+        # 不把“未记录”说成“没有会议”，也不假造 host。
+        self.seed_three()
+        response, body = await self.get_json(
+            "/api/history/meetings?host=" + quote("张主持"))
+        self.assertEqual(response.status, 200)
+        self.assertEqual(body["host_recorded"], False)
+        self.assertEqual(body["host_filter_applied"], False)
+        self.assertEqual(body["total"], 3)
+        self.assertTrue(all(m["host"] is None for m in body["meetings"]))
+        csv_response = await self.client.get(
+            "/api/history/meetings?format=csv&host=" + quote("张主持"))
+        self.assertEqual(csv_response.headers.get("X-Kunyu-Host-Recorded"), "0")
+        self.assertEqual(csv_response.headers.get("X-Kunyu-Host-Filter-Applied"), "0")
+
+    async def test_host_comes_only_from_meta_json(self):
+        self.seed_meeting(K1, meeting_id=M1, title="有主持人字段的会议",
+                          started="2026-12-09T09:00:00", ended="2026-12-09T10:00:00",
+                          markdown=MD1)
+        conn = connect(self.db)
+        try:
+            conn.execute(
+                "UPDATE meetings SET meta_json=? WHERE meeting_key=?",
+                (json.dumps({"host": "张主持"}, ensure_ascii=False), K1),
+            )
+        finally:
+            conn.close()
+        _, listing = await self.get_json("/api/history/meetings")
+        self.assertEqual(listing["meetings"][0]["host"], "张主持")
+
+    async def test_host_filter_applies_to_list_and_csv(self):
+        self.seed_three()
+        conn = connect(self.db)
+        try:
+            conn.execute("UPDATE meetings SET meta_json=? WHERE meeting_key=?",
+                         (json.dumps({"主持人": "张主持"}, ensure_ascii=False), K1))
+            conn.execute("UPDATE meetings SET meta_json=? WHERE meeting_key=?",
+                         (json.dumps({"host_name": "李主持"}, ensure_ascii=False), K2))
+        finally:
+            conn.close()
+        _, by_host = await self.get_json(
+            "/api/history/meetings?host=" + quote("张主持"))
+        self.assertEqual([m["meeting_key"] for m in by_host["meetings"]], [K1])
+        self.assertEqual(by_host["total"], 1)
+        _, by_alias = await self.get_json(
+            "/api/history/meetings?host=" + quote("李主持"))
+        self.assertEqual([m["meeting_key"] for m in by_alias["meetings"]], [K2])
+        _, unknown = await self.get_json(
+            "/api/history/meetings?host=" + quote("王主持"))
+        self.assertEqual(unknown["meetings"], [])
+        self.assertEqual(unknown["total"], 0)
+        # 一条损坏的 meta_json 不能让整表 500；json_valid 先挡掉再比较。
+        conn = connect(self.db)
+        try:
+            conn.execute("UPDATE meetings SET meta_json='{bad' WHERE meeting_key=?", (K3,))
+        finally:
+            conn.close()
+        response, listing = await self.get_json("/api/history/meetings")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(listing["total"], 3)
+        response = await self.client.get(
+            "/api/history/meetings?format=csv&host=" + quote("张主持"))
+        self.assertEqual(response.status, 200)
+        text = await response.text()
+        self.assertIn("张主持", text)
+        self.assertNotIn("李主持", text)
+
+    async def test_csv_export_bom_and_columns(self):
+        self.seed_three()
+        self.seed_meeting("20261211-130000-555555-structured", title="增长,50% 复盘",
+                          started="2026-12-11T13:00:00", ended="2026-12-11T13:30:00")
+        response = await self.client.get("/api/history/meetings?format=csv")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.content_type, "text/csv")
+        self.assertIn("attachment", response.headers.get("Content-Disposition", ""))
+        self.assertEqual(response.headers.get("X-Kunyu-Export-Rows"), "4")
+        text = await response.text()
+        self.assertTrue(text.startswith("\ufeff"))
+        rows = list(csv.reader(io.StringIO(text.lstrip("\ufeff"))))
+        self.assertEqual(rows[0], ["日期", "标题", "时长", "状态", "主持人", "纪要有无",
+                                   "meeting_key", "instance_id", "纪要文件名"])
+        self.assertEqual(len(rows), 5)              # 表头 + 4 场
+        newest_row = [r for r in rows[1:] if r[6] == "20261211-130000-555555-structured"][0]
+        self.assertEqual(newest_row[5], "无")
+        self.assertEqual(newest_row[4], "未记录")     # host 缺失不瞎猜
+        titled = [r for r in rows[1:] if r[1] == "增长,50% 复盘"]
+        self.assertEqual(len(titled), 1)             # 逗号字段被正确引用
+        k1_row = [r for r in rows[1:] if r[6] == K1][0]
+        self.assertEqual(k1_row[3], "已结束")
+        self.assertEqual(k1_row[5], "有")
+        self.assertEqual(k1_row[8], K1 + ".md")
+        self.assertNotIn(MD1, text)                  # 不含 markdown 正文
+        self.assertNotIn("/root", text)
+        self.assertNotIn("meeting_host", text)
+        # 导出与列表同一套 q/date 过滤
+        response = await self.client.get(
+            "/api/history/meetings?format=csv&date=2026-12-10")
+        text = await response.text()
+        rows = [line for line in text.splitlines() if line.strip()]
+        self.assertEqual(len(rows), 2)              # 表头 + K2
+        self.assertIn("客户沟通会", text)
+        self.assertIn("meeting-history-20261210.csv",
+                      response.headers.get("Content-Disposition", ""))
+        # 分页参数同样生效（limit=1 → 1 行数据，并标 Partial）
+        response = await self.client.get("/api/history/meetings?format=csv&limit=1")
+        self.assertEqual(response.headers.get("X-Kunyu-Export-Rows"), "1")
+        self.assertEqual(response.headers.get("X-Kunyu-Export-Partial"), "1")
+        response = await self.client.get("/api/history/meetings?format=xlsx")
+        self.assertEqual(response.status, 400)
+        self.assertIn("csv", (await response.json())["message"])
+
+    async def test_cors_add_accepts_every_history_route(self):
+        # P0 启动回归：app.py 在 setup 后对每条 route 调 cors.add；
+        # 通配方法路由会抛 ValueError（曾导致启动失败），这里锁住。
+        import aiohttp_cors
+
+        app = web.Application()
+        setup_history_routes(app, db_path=str(self.db))
+        cors = aiohttp_cors.setup(app, defaults={
+            "*": aiohttp_cors.ResourceOptions(
+                allow_credentials=True, expose_headers="*", allow_headers="*"),
+        })
+        routes = list(app.router.routes())
+        self.assertGreaterEqual(len(routes), 11)
+        for route in routes:
+            cors.add(route)  # 不抛 ValueError 即通过
+
+    # ── 6. 非法 instance_id ────────────────────────────────
+    async def test_invalid_instance_id(self):
+        for path in (
+            "/api/history/meetings/..%2F..%2Fetc%2Fpasswd",
+            "/api/history/meetings/" + "a" * 129,
+            "/api/history/meetings/%3Cscript%3E",
+        ):
+            response, body = await self.get_json(path)
+            self.assertEqual(response.status, 400, path)
+            self.assertEqual(body["message"], "instance_id 格式不正确")
+        # 空 id 落到命名空间兜底（404 JSON），不落到详情处理器、也不回落最新
+        response, body = await self.get_json("/api/history/meetings/")
+        self.assertEqual(response.status, 404)
+        self.assertEqual(response.content_type, "application/json")
+        self.assertEqual(body["message"], "接口不存在")
+
+    # ── 7. 鉴权 ────────────────────────────────────────────
+    async def test_unauthorized_returns_401(self):
+        app = web.Application()
+        setup_history_routes(app, db_path=str(self.db), authorized=lambda request: False)
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        self.addAsyncCleanup(client.close)
+        for path in ("/api/history/meetings", f"/api/history/meetings/{K1}"):
+            response = await client.get(path)
+            self.assertEqual(response.status, 401, path)
+            self.assertEqual(response.headers.get("Cache-Control"), "no-store")
+            body = await response.json()
+            self.assertEqual(body["code"], "unauthorized")
+
+    # ── 8. 路由可达性 / 命名空间兜底 ───────────────────────
+    async def test_route_reachability_and_json_404(self):
+        self.seed_three()
+        response, body = await self.get_json("/api/history/meetings")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.content_type, "application/json")
+        response = await self.client.get(f"/api/history/meetings/{K1}")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.content_type, "application/json")
+
+        response, body = await self.get_json("/api/history/nope")
+        self.assertEqual(response.status, 404)
+        self.assertEqual(response.content_type, "application/json")
+        self.assertEqual(body["message"], "接口不存在")
+        response, body = await self.get_json("/api/history/meetings/a/b")
+        self.assertEqual(response.status, 404)
+        self.assertEqual(body["message"], "接口不存在")
+
+        response = await self.client.post("/api/history/meetings", json={})
+        self.assertEqual(response.status, 405)
+        self.assertEqual(response.content_type, "application/json")
+        self.assertEqual(response.headers.get("Allow"), "GET, HEAD")
+
+    async def test_history_namespace_not_swallowed_by_root_static(self):
+        # 生产顺序：先 setup_history_routes 后 add_static('/')；未知命名空间仍须 JSON 404。
+        web_root = Path(__file__).resolve().parents[1] / "web"
+        app = web.Application()
+        setup_history_routes(app, db_path=str(self.db))
+        app.router.add_static("/", path=str(web_root))
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        self.addAsyncCleanup(client.close)
+        response = await client.get("/api/history/xxx")
+        self.assertEqual(response.status, 404)
+        self.assertEqual(response.content_type, "application/json")
+        response = await client.post("/api/history/meetings", json={})
+        self.assertEqual(response.status, 405)
+        self.assertEqual(response.content_type, "application/json")
+        response = await client.get("/api/history/meetings")
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.content_type, "application/json")
+
+    # ── 9. 长纪要截断 + 不泄露路径 ─────────────────────────
+    async def test_markdown_truncated_and_no_paths_leaked(self):
+        long_md = "# 长会 2026-12-11 09:00\n" + ("内容" * 120_000)
+        self.seed_meeting(K1, title="长会", started="2026-12-11T09:00:00",
+                          ended="2026-12-11T10:00:00", markdown=long_md,
+                          md_name="20261211-090000-111111.md")
+        _, body = await self.get_json(f"/api/history/meetings/{K1}")
+        self.assertEqual(len(body["minutes"]["markdown"]), 200_000)
+        self.assertTrue(body["minutes"]["truncated"])
+        payload = json.dumps(body, ensure_ascii=False)
+        for forbidden in ("/root", "meeting_host", "session_dir", "\\u"):
+            self.assertNotIn(forbidden, payload)
+        self.assertEqual(body["minutes"]["name"], "20261211-090000-111111.md")
+        self.assertNotIn("/", body["minutes"]["name"])
+
+
+if __name__ == "__main__":
+    unittest.main()

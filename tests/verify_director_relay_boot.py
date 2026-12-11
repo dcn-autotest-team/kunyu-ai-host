@@ -83,17 +83,19 @@ async def run():
                                 page.on("pageerror", lambda err: errors.append(str(err)))
                                 page.on("response", lambda r: seen.append((urlsplit(r.url).path, r.status)))
                                 await page.goto(public + prefix + "/console-next.html?rehearsal=1&remote=1")
-                                await expect(page.locator(".kt-flow-next")).to_have_attribute("data-next-key", "stage")
-                                url = await page.locator(".kt-flow-next").evaluate("a => a.href")
-                                print("entry:", prefix or "/", "next:", urlsplit(url).path,
+                                # 编导台已不挂会议主线流程条（2026-12-11），直接验证舞台页本身。
+                                print("entry:", prefix or "/",
                                       "script:", await page.locator("script[src*='stage-cover-url']").get_attribute("src"),
                                       "uncaught:", errors, flush=True)
-                                assert url == public + prefix + "/index.html", url
-                                # 2026-12-11 起进页不再弹「接管/连画面」确认，改从右侧条接管。
-                                if await page.locator("#rbAcquire").is_visible():
+                                # 正式入口（remote=1）会弹一次「接管本场导播？」；有弹窗先授权，否则走右侧条。
+                                consent = page.locator("#directorConsent")
+                                try:
+                                    await consent.wait_for(state="visible", timeout=3000)
+                                    await page.locator("#directorConsentAllow").click()
+                                except Exception:
                                     await page.locator("#rbAcquire").click()
                                 await expect(page.locator("#rbLease")).to_have_text("已接管")
-                                await page.locator('[data-tab="sources"]').click()
+                                await page.locator('[data-tab="agenda"]').click()
                                 await page.locator('[data-source="standby"]').click()
                                 tile = page.get_by_role("button", name="轮播图 1", exact=True)
                                 await tile.click()
@@ -107,18 +109,21 @@ async def run():
                                              "api/show/state", "api/stage/covers", "api/stage/covers/file/" + COVER,
                                              "api/host/status", "api/host/end-with-stage"):
                                     assert (prefix + "/" + path, 200) in seen, path
-                                async with page.expect_popup() as popup:
-                                    await page.locator(".kt-flow-next").click()
-                                stage = await popup.value
-                                await stage.wait_for_url(public + prefix + "/index.html")
+                                stage = await ctx.new_page()
+                                stage.on("pageerror", lambda err: errors.append(str(err)))
+                                stage.on("response", lambda r: seen.append((urlsplit(r.url).path, r.status)))
+                                await stage.goto(public + prefix + "/index.html")
+                                await stage.wait_for_load_state("domcontentloaded")
                                 assert await stage.locator("#video").count() == 1
                                 await stage.close()
                                 assert not errors, errors
                                 assert not any("/kunyu/kunyu/" in path for path, _ in seen), seen
-                                await page.locator("#rbRelease").click()
+                                release = page.locator("#rbRelease")
+                                if await release.is_visible():
+                                    await release.click()
                                 await expect(page.locator("#rbLease")).not_to_have_text("已接管")
                                 seen.clear()
-                                print("PASS:", prefix or "/", "stage link, boot, takeover, cover listing and pixels, end route")
+                                print("PASS:", prefix or "/", "stage boot, takeover, cover listing and pixels, end route")
                         assert len(end_requests) == 2
                     finally:
                         await browser.close()

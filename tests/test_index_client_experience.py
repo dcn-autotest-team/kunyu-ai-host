@@ -663,6 +663,22 @@ class IndexBigscreenVideoSelectionTest(_StaticPageServer):
         self.assertIn("syncBigscreenClock: syncBigscreenClock", source)
         self.assertIn("document.addEventListener('visibilitychange'", source)
 
+    def test_control_link_loss_is_visible_and_recovery_clears_it(self):
+        # T-04：控制面 WS 断开不能静默重连。断线提示复用页面 #monitorNotice
+        # 的 flashMonitorNotice（sticky 模式），恢复后换成「已重新连接」并淡出；
+        # 浏览器断网（offline 事件）也要主动结束死连接，避免 WS 一直挂着。
+        source = (WEB_DIR / "assets" / "js" / "show-agent.js").read_text(encoding="utf-8")
+        index = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+        self.assertIn("everConnected", source)
+        self.assertIn("连接中断，正在重连", source)
+        self.assertIn("已重新连接", source)
+        self.assertIn("{sticky: true, warn: true}", source)
+        self.assertIn("function bindNetworkLink()", source)
+        self.assertIn("addEventListener('offline'", source)
+        self.assertIn("addEventListener('online'", source)
+        self.assertIn("function flashMonitorNotice(text, opts)", index)
+        self.assertIn("const sticky = !!(opts && opts.sticky)", index)
+
 
 if __name__ == "__main__":
     unittest.main()

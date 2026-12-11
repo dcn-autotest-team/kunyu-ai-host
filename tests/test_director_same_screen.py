@@ -110,7 +110,7 @@ class UnifiedDirector(unittest.IsolatedAsyncioTestCase):
                 visual,voice=[await desk.locator(x).bounding_box() for x in ('#visual','#voice')]
                 self.assertGreaterEqual(voice['y']+1,visual['y']+visual['height'])
                 self.assertTrue(await desk.evaluate('document.documentElement.scrollWidth<=innerWidth'))
-                await desk.locator('[data-tab="sources"]').click()
+                await desk.locator('[data-source="avatar"]').click()
                 await expect(desk.locator('#edit')).to_be_hidden()
                 await expect(desk.locator('#draftActions')).to_be_visible()
                 await desk.locator('[data-tab="agenda"]').click()

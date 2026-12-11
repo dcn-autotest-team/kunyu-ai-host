@@ -7,7 +7,7 @@ import unittest
 
 @unittest.skipUnless(shutil.which("node"), "Node required for the stage-entry policy")
 class StageEntryVisibility(unittest.TestCase):
-    def test_primary_visibility_only_gates_explicit_reconnect(self):
+    def test_zero_size_does_not_veto_connect_or_reconnect(self):
         doc = Path(__file__).resolve().parents[1] / "web" / "console-next.html"
         source = doc.read_text(encoding="utf-8")
         start = source.index("function directorStageEntry(")
@@ -30,10 +30,13 @@ function flags(st, stage, avatar = ongoing) {
 assert.deepEqual(flags(owner, stage), [false, false, true]);
 assert.deepEqual(flags(owner, {...stage, viewport: {...stage.viewport, visible: false}}),
   [true, false, false]);
+// 舞台尺寸为 0 只是布局事实，不否决连接/重连（2026-12-11 用户要求）。
 assert.deepEqual(flags(owner, {...stage, viewport: {...stage.viewport, width: 0}}),
-  [true, false, false]);
+  [false, false, true]);
 assert.deepEqual(flags(owner, {...stage, viewport: {...stage.viewport, height: 0}}),
-  [true, false, false]);
+  [false, false, true]);
+assert.deepEqual(flags(owner, {...stage, viewport: {...stage.viewport, width: 0, height: 0}},
+  {desired: 'disconnected', conn: 'disconnected'}), [false, true, false]);
 assert.deepEqual(flags(owner, {...stage, viewport: {...stage.viewport, visible: false}},
   {desired: 'disconnected', conn: 'disconnected'}), [true, true, false]);
 assert.deepEqual(flags(owner, {...stage, page: 'host.html'}), [true, false, false]);

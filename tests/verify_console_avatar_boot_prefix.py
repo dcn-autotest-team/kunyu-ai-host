@@ -58,7 +58,6 @@ async def run(pw, flavor):
                 await page.locator('#takeoverConfirm').click()
                 await expect(page.locator('#rbLease')).to_have_text('已接管')
                 if await page.locator('#avatarLater').is_visible(): await page.locator('#avatarLater').click()
-                await page.locator('[data-tab="sources"]').click()
                 await page.locator('[data-source="avatar"]').click()
                 link=page.locator('.avatar-link');await expect(link).to_be_visible()
                 await link.get_by_role('button',name='连接画面',exact=True).click()

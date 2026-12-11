@@ -229,6 +229,43 @@ class AvatarAndMinutesPageTest(unittest.TestCase):
         self.assertEqual(page_errors, [])
         context.close()
 
+    def test_voice_page_auto_connects_on_first_paint(self):
+        """T-16：同源首屏自动连接并展示音色，无需点击「连接测试」。"""
+        voices = {
+            "voices": ["zh_meet_m01", "zh_fleurs_f02"],
+            "uploaded_voices": [{"name": "yanwh", "ref_text": "参考文本"}],
+        }
+        context, page, page_errors = self.open_page(
+            "/tts/voice.html", [("**/v1/audio/voices", json_route(voices))]
+        )
+        page.wait_for_function(
+            "document.getElementById('serverStatusText').textContent === '已连接'",
+            timeout=6000,
+        )
+        self.assertEqual(page.locator(".voice-table tbody tr").count(), 3)
+        self.assertEqual(page.inner_text("#voiceCount").strip(), "3 个语音")
+        # 不点击「刷新」也能看到列表；原按钮行为仍可用
+        page.locator("button", has_text="刷新").click()
+        page.wait_for_function(
+            "document.getElementById('voiceCount').textContent.trim() === '3 个语音'",
+            timeout=6000,
+        )
+        self.assertEqual(page.locator(".voice-table tbody tr").count(), 3)
+        self.assertEqual(page_errors, [])
+        context.close()
+
+    def test_voice_page_auto_connect_failure_stays_silent(self):
+        """T-16：自动连接失败时静默保持「未连接」，不弹 toast。"""
+        context, page, page_errors = self.open_page(
+            "/tts/voice.html", [("**/v1/audio/voices", text_error_route(503))]
+        )
+        page.wait_for_timeout(1500)
+        self.assertEqual(page.inner_text("#serverStatusText").strip(), "未连接")
+        self.assertEqual(page.locator(".voice-table tbody tr").count(), 0)
+        self.assertEqual(page.locator(".custom-toast").count(), 0)
+        self.assertEqual(page_errors, [])
+        context.close()
+
     def test_voice_page_placeholder_and_check_failure(self):
         context, page, page_errors = self.open_page("/tts/voice.html", [])
         self.assertEqual(
