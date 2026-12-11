@@ -2352,18 +2352,19 @@ async function getBoundShow() {
     if (!window.KunyuHostRundown || !window.KunyuKickoffCore) throw new Error('节目单组件未载入，请刷新后重试。');
     return KunyuHostRundown.read(location.search, {
         importPlan: KunyuKickoffCore.importPlan,
-        fetchRecord: async url => {
+        fetchRecord: async (url, field) => {
             const token = window.KunyuControlToken?.get() || '';
             const res = await fetch(url, {headers:token ? {'X-Control-Token':token} : {}, cache:'no-store', redirect:'error'});
             if (!res.ok) throw new Error('无法读取编导台的节目单，请检查连接或权限。');
-            return (await res.json()).plan;
+            const result = await res.json();
+            return result[field];
         }
     });
 }
 async function verifiedStartShow() {
     // Verification happens again at the actual start, even if this tab has been open for hours.
     const [show] = await Promise.all([getBoundShow(), refreshStatus()]);
-    if (!booted || statusUnavailable || liveMeeting || meetingInstance || spectatorTab)
+    if (handoffParams.get('meeting_key') || !booted || statusUnavailable || liveMeeting || meetingInstance || spectatorTab)
         throw new Error('已有会议或无法确认会议状态，本次没有启动新会议。');
     return show;
 }

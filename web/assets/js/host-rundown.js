@@ -26,9 +26,11 @@
         q.getAll('rundown_id').length !== 1 || q.getAll('plan_sha256').length !== 1 || q.getAll('meeting_key').length > 1)
       throw new Error('节目单链接无效，请从编导台重新打开。');
     const params = new URLSearchParams({rundown_id:id});
-    if (key) params.set('meeting_key', key);
-    const record = await fetchRecord('api/show/rehearsal-plan?' + params);
-    if (!record || record.rundown_id !== id || record.meeting_key !== key || !Number.isSafeInteger(record.version) ||
+    // A meeting key names an already running instance. Its authoritative
+    // version is in that live SQLite workspace, not in the rehearsal copy.
+    const record = key ? await fetchRecord('api/show/meeting-session', 'data') :
+                         await fetchRecord('api/show/rehearsal-plan?' + params, 'plan');
+    if (!record || (key && record.status !== 'live') || record.rundown_id !== id || record.meeting_key !== key || !Number.isSafeInteger(record.version) ||
         record.version < 1 || !record.plan || await digest(record.plan) !== hash)
       throw new Error('节目单已变化或尚未同步，请从编导台重新打开。');
     // Use the same schema validator as the editor. In particular never invent IDs from

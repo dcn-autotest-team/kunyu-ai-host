@@ -29,6 +29,9 @@ class BoundHost(unittest.IsolatedAsyncioTestCase):
         self.record = dict(rundown_id='formal-1', meeting_key='', version=4, plan=self.plan)
         self.active = False
         async def api(req):
+            if req.path.endswith('/meeting-session'):
+                self.assertEqual(req.headers.get('X-Control-Token'), 'QA')
+                return web.json_response({'code':0,'data': self.record})
             if req.path.endswith('rehearsal-plan'):
                 self.assertEqual(req.headers.get('X-Control-Token'), 'QA')
                 return web.json_response({'plan': self.record})
@@ -119,6 +122,19 @@ class BoundHost(unittest.IsolatedAsyncioTestCase):
         await self.p.wait_for_function('!starting')
         self.assertEqual(self.seen[-1][1]['agenda'][0]['id'],'pack-cue')
         self.assertEqual(self.seen[-1][1]['event']['meeting_id'],'legacy')
+    async def test_live_workspace_key_is_resume_only(self):
+        self.record.update(meeting_key='existing',status='live',version=7)
+        p=await self.open('&meeting_key=existing')
+        await expect(p.locator('#agendaSub')).to_contain_text('已锁定')
+        # Even if the host status poll says idle, this link is for an existing
+        # meeting and must not start a replacement one with its old plan.
+        await p.evaluate("() => setSession('1601')")
+        await p.locator('#btnPlaybackOnly').click()
+        await p.wait_for_function('!starting')
+        self.assertFalse(self.seen)
+        await self.open('&meeting_key=another')
+        await expect(p.locator('#agendaSub')).to_contain_text('请从编导台重新打开')
+        self.assertFalse(self.seen)
     async def test_wrong_record_or_invalid_link_never_falls_back(self):
         self.record['meeting_key']='another'
         p=await self.open('&oneclick=1&capture=app&autostart=1')
