@@ -1,0 +1,2068 @@
+{
+  "registration_sources_match_reference": true,
+  "reported_ref_label": "main-73943212",
+  "reference_commit": "73943212d0300f5ac0fc5c61396a768196c92da0",
+  "registration_blobs": {
+    "app.py": "c8c4159e70b06cd8740334480f8ad0ad0c5c1b2c",
+    "event_host/qa_routes.py": "337225ec7307f216f5e14c720fbf89a13eaea1c9",
+    "event_host/recap_routes.py": "4d9f291ea86c0a33f0106da3d54516c0320f5cfd",
+    "event_host/routes.py": "5d8c7337dc4d68034dbc804ef6f00167164fdfef",
+    "server/avatar_routes.py": "73ec9bc759e864df39409d10ca40a2c753f18dbf",
+    "server/control_routes.py": "60ba98e6e5e258a7bd8921639359c30c58c85007",
+    "server/copy_assist.py": "7ef017bfeedac975eb3451f07850d46173288e98",
+    "server/deck_routes.py": "9589ed60b81e934db40cf54e208deaf2ef5435f2",
+    "server/director_resume_routes.py": "10c1bae91ee0c50adc58e797f34a1390c9ee4483",
+    "server/history_routes.py": "f5dd773a3e43d016667f7a2d4d4898f4f1db006c",
+    "server/host_routes.py": "2e2149d9e942242b90a5f26315f36f50ab3db3b8",
+    "server/kb_routes.py": "1427b04d3478b4391ed5f18d2a08764d112ccf13",
+    "server/meeting_routes.py": "2f461ff6509942c9c3c3532815e3b4c4899d0d77",
+    "server/meeting_session.py": "4cb619d1a11164a633629e4f5b0bcac930c5d7e0",
+    "server/monitor_routes.py": "38b8640401c6f6a65e8e8a82ae9cd3ed6e3cee04",
+    "server/profile_routes.py": "b22b0107ceac5771b3a3943a18cb96d581959108",
+    "server/programme_routes.py": "d8b552fdbb00d260551e348508c1adc89865f192",
+    "server/rehearsal_plan.py": "48824cef0321985f62700ffcba67a18c0b46f9c0",
+    "server/routes.py": "a202ab4a8b4ee2910998772acf2ef8435eeceb47",
+    "server/sensetime_routes.py": "903f993087fcff6605052fbf4c452bff93a0ee9f",
+    "server/show_routes.py": "2a098c54c6e6699ceb22c0e0a120ce4f4ea34c3d",
+    "server/stage_audio.py": "856e3a3c415a41274a5942000b140b881669268a",
+    "server/stage_cover_routes.py": "55fd9b1b5a54e33bf8754b418b1f3d614f8ad0bf",
+    "server/voiceprint_routes.py": "abaf37659e3af1a3dd7390111424a90c58698ebf"
+  },
+  "scope": "main aiohttp app.py + registrars wired by server.routes.setup_routes (24 modules); conditional ASR/media may not mount, implicit HEAD/CORS not counted",
+  "static_mounts": [
+    {
+      "path": "/",
+      "file": "server/routes.py",
+      "line": 545
+    },
+    {
+      "path": "/event/",
+      "file": "server/routes.py",
+      "line": 489
+    }
+  ],
+  "registered_method_path_count": 168,
+  "explicit_business_operations": 151,
+  "status_counts": {
+    "not_business_operation": 17,
+    "not_measured": 34,
+    "specialized_dependency_or_fixture_needed": 37,
+    "protocol_fixture_required": 9,
+    "stateful_do_not_replay_without_isolated_fixture": 49,
+    "benchmarked_local": 22
+  },
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/",
+      "family": "/",
+      "handler": "index",
+      "file": "server/routes.py",
+      "line": 406,
+      "layer": "http",
+      "status": "not_business_operation"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/config",
+      "family": "/api/admin",
+      "handler": "admin_config",
+      "file": "server/routes.py",
+      "line": 413,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/health/live",
+      "family": "/api/admin",
+      "handler": "health_live",
+      "file": "server/monitor_routes.py",
+      "line": 149,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/health/ready",
+      "family": "/api/admin",
+      "handler": "health_ready",
+      "file": "server/monitor_routes.py",
+      "line": 150,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/metrics",
+      "family": "/api/admin",
+      "handler": "admin_metrics",
+      "file": "server/monitor_routes.py",
+      "line": 147,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/metrics/history",
+      "family": "/api/admin",
+      "handler": "metrics_history",
+      "file": "server/monitor_routes.py",
+      "line": 148,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/profiles",
+      "family": "/api/admin",
+      "handler": "list_profiles",
+      "file": "server/profile_routes.py",
+      "line": 288,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/profiles/switch",
+      "family": "/api/admin",
+      "handler": "switch_profile",
+      "file": "server/profile_routes.py",
+      "line": 290,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/profiles/switch/status",
+      "family": "/api/admin",
+      "handler": "switch_status",
+      "file": "server/profile_routes.py",
+      "line": 289,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/sessions",
+      "family": "/api/admin",
+      "handler": "admin_sessions",
+      "file": "server/routes.py",
+      "line": 414,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "POST",
+      "path": "/api/agenda/video",
+      "family": "/api/agenda",
+      "handler": "agenda_video",
+      "file": "server/programme_routes.py",
+      "line": 319,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "GET",
+      "path": "/api/asr",
+      "family": "/api/asr",
+      "handler": "asr_websocket_handler",
+      "file": "server/routes.py",
+      "line": 421,
+      "layer": "ws_media",
+      "status": "protocol_fixture_required"
+    },
+    {
+      "method": "GET",
+      "path": "/api/avatar",
+      "family": "/api/avatar",
+      "handler": "list_avatars",
+      "file": "server/avatar_routes.py",
+      "line": 936,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "POST",
+      "path": "/api/avatar",
+      "family": "/api/avatar",
+      "handler": "create_avatar",
+      "file": "server/avatar_routes.py",
+      "line": 938,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "POST",
+      "path": "/api/avatar/activate",
+      "family": "/api/avatar",
+      "handler": "activate_avatar",
+      "file": "server/avatar_routes.py",
+      "line": 937,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "POST",
+      "path": "/api/avatar/task",
+      "family": "/api/avatar",
+      "handler": "create_avatar_task",
+      "file": "server/avatar_routes.py",
+      "line": 930,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/avatar/task/{task_id}",
+      "family": "/api/avatar",
+      "handler": "delete_avatar_task",
+      "file": "server/avatar_routes.py",
+      "line": 932,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "GET",
+      "path": "/api/avatar/task/{task_id}",
+      "family": "/api/avatar",
+      "handler": "get_avatar_task_status",
+      "file": "server/avatar_routes.py",
+      "line": 931,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "GET",
+      "path": "/api/avatar/tasks",
+      "family": "/api/avatar",
+      "handler": "list_avatar_tasks",
+      "file": "server/avatar_routes.py",
+      "line": 933,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/avatar/{avatar_id}",
+      "family": "/api/avatar",
+      "handler": "delete_avatar",
+      "file": "server/avatar_routes.py",
+      "line": 940,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/avatar/{avatar_id}",
+      "family": "/api/avatar",
+      "handler": "update_avatar",
+      "file": "server/avatar_routes.py",
+      "line": 939,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "GET",
+      "path": "/api/avatar/{avatar_id}/poster",
+      "family": "/api/avatar",
+      "handler": "get_avatar_poster",
+      "file": "server/avatar_routes.py",
+      "line": 942,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "GET",
+      "path": "/api/avatar/{avatar_id}/stage",
+      "family": "/api/avatar",
+      "handler": "get_avatar_stage",
+      "file": "server/avatar_routes.py",
+      "line": 943,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "GET",
+      "path": "/api/avatar/{avatar_id}/thumbnail",
+      "family": "/api/avatar",
+      "handler": "get_avatar_thumbnail",
+      "file": "server/avatar_routes.py",
+      "line": 941,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "POST",
+      "path": "/api/control/audio",
+      "family": "/api/control",
+      "handler": "control_audio",
+      "file": "server/control_routes.py",
+      "line": 701,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "POST",
+      "path": "/api/control/command",
+      "family": "/api/control",
+      "handler": "control_command",
+      "file": "server/control_routes.py",
+      "line": 703,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/control/frame",
+      "family": "/api/control",
+      "handler": "control_frame",
+      "file": "server/control_routes.py",
+      "line": 698,
+      "layer": "http",
+      "status": "benchmarked_local",
+      "benchmark": {
+        "method": "GET",
+        "path": "/api/control/frame",
+        "metric": "http_handler",
+        "samples": 30,
+        "warmups": 2,
+        "response_bytes": 4309,
+        "status": "benchmarked_local",
+        "ms": {
+          "p50": 0.197,
+          "p95": 0.544,
+          "p99": 0.586,
+          "max": 0.586
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/control/interrupt",
+      "family": "/api/control",
+      "handler": "control_interrupt",
+      "file": "server/control_routes.py",
+      "line": 702,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "POST",
+      "path": "/api/control/send",
+      "family": "/api/control",
+      "handler": "control_send",
+      "file": "server/control_routes.py",
+      "line": 700,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/control/state",
+      "family": "/api/control",
+      "handler": "control_state",
+      "file": "server/control_routes.py",
+      "line": 697,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "GET",
+      "path": "/api/control/ws",
+      "family": "/api/control",
+      "handler": "control_ws",
+      "file": "server/control_routes.py",
+      "line": 699,
+      "layer": "ws_control",
+      "status": "protocol_fixture_required"
+    },
+    {
+      "method": "GET",
+      "path": "/api/event/backup",
+      "family": "/api/event",
+      "handler": "event_backup",
+      "file": "event_host/recap_routes.py",
+      "line": 220,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "POST",
+      "path": "/api/event/control",
+      "family": "/api/event",
+      "handler": "event_control",
+      "file": "event_host/routes.py",
+      "line": 308,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/event/health",
+      "family": "/api/event",
+      "handler": "event_health",
+      "file": "event_host/routes.py",
+      "line": 309,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/event/pack",
+      "family": "/api/event",
+      "handler": "delete_pack",
+      "file": "event_host/routes.py",
+      "line": 304,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/event/pack",
+      "family": "/api/event",
+      "handler": "get_pack",
+      "file": "event_host/routes.py",
+      "line": 301,
+      "layer": "http",
+      "status": "benchmarked_local",
+      "benchmark": {
+        "method": "GET",
+        "path": "/api/event/pack",
+        "metric": "http_handler",
+        "samples": 30,
+        "warmups": 2,
+        "response_bytes": 1300,
+        "status": "benchmarked_local",
+        "ms": {
+          "p50": 0.85,
+          "p95": 1.205,
+          "p99": 1.228,
+          "max": 1.228
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/event/pack",
+      "family": "/api/event",
+      "handler": "save_pack",
+      "file": "event_host/routes.py",
+      "line": 302,
+      "layer": "http",
+      "status": "benchmarked_local",
+      "benchmark": {
+        "method": "POST",
+        "path": "/api/event/pack",
+        "metric": "http_handler",
+        "samples": 30,
+        "warmups": 2,
+        "response_bytes": 196,
+        "status": "benchmarked_local",
+        "ms": {
+          "p50": 1.039,
+          "p95": 1.589,
+          "p99": 2.098,
+          "max": 2.098
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/event/pack/delete",
+      "family": "/api/event",
+      "handler": "delete_pack_post",
+      "file": "event_host/routes.py",
+      "line": 306,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "POST",
+      "path": "/api/event/pack/duplicate",
+      "family": "/api/event",
+      "handler": "duplicate_pack",
+      "file": "event_host/routes.py",
+      "line": 303,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/event/packs",
+      "family": "/api/event",
+      "handler": "list_packs",
+      "file": "event_host/routes.py",
+      "line": 300,
+      "layer": "http",
+      "status": "benchmarked_local",
+      "benchmark": {
+        "method": "GET",
+        "path": "/api/event/packs",
+        "metric": "http_handler",
+        "samples": 30,
+        "warmups": 2,
+        "response_bytes": 164,
+        "status": "benchmarked_local",
+        "ms": {
+          "p50": 0.805,
+          "p95": 1.25,
+          "p99": 1.276,
+          "max": 1.276
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/event/preflight",
+      "family": "/api/event",
+      "handler": "event_preflight",
+      "file": "event_host/recap_routes.py",
+      "line": 221,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "POST",
+      "path": "/api/event/qa/draft",
+      "family": "/api/event",
+      "handler": "draft",
+      "file": "event_host/qa_routes.py",
+      "line": 531,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/event/qa/export",
+      "family": "/api/event",
+      "handler": "export",
+      "file": "event_host/qa_routes.py",
+      "line": 533,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "GET",
+      "path": "/api/event/qa/list",
+      "family": "/api/event",
+      "handler": "list_questions",
+      "file": "event_host/qa_routes.py",
+      "line": 529,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "POST",
+      "path": "/api/event/qa/moderate",
+      "family": "/api/event",
+      "handler": "moderate",
+      "file": "event_host/qa_routes.py",
+      "line": 530,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "POST",
+      "path": "/api/event/qa/speak",
+      "family": "/api/event",
+      "handler": "speak",
+      "file": "event_host/qa_routes.py",
+      "line": 532,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/event/qa/status",
+      "family": "/api/event",
+      "handler": "status",
+      "file": "event_host/qa_routes.py",
+      "line": 534,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "POST",
+      "path": "/api/event/qa/submit",
+      "family": "/api/event",
+      "handler": "submit",
+      "file": "event_host/qa_routes.py",
+      "line": 528,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/event/recap",
+      "family": "/api/event",
+      "handler": "event_recap",
+      "file": "event_host/recap_routes.py",
+      "line": 219,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "GET",
+      "path": "/api/event/state",
+      "family": "/api/event",
+      "handler": "event_state",
+      "file": "event_host/routes.py",
+      "line": 307,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/history/meetings",
+      "family": "/api/history",
+      "handler": "_method_not_allowed",
+      "file": "server/history_routes.py",
+      "line": 659,
+      "layer": "http",
+      "status": "not_business_operation"
+    },
+    {
+      "method": "GET",
+      "path": "/api/history/meetings",
+      "family": "/api/history",
+      "handler": "_meetings_entry",
+      "file": "server/history_routes.py",
+      "line": 655,
+      "layer": "http",
+      "status": "benchmarked_local",
+      "benchmark": {
+        "method": "GET",
+        "path": "/api/history/meetings",
+        "metric": "http_handler",
+        "samples": 30,
+        "warmups": 2,
+        "response_bytes": 419,
+        "status": "benchmarked_local",
+        "ms": {
+          "p50": 1.573,
+          "p95": 3.226,
+          "p99": 4.716,
+          "max": 4.716
+        }
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/history/meetings",
+      "family": "/api/history",
+      "handler": "_method_not_allowed",
+      "file": "server/history_routes.py",
+      "line": 658,
+      "layer": "http",
+      "status": "not_business_operation"
+    },
+    {
+      "method": "POST",
+      "path": "/api/history/meetings",
+      "family": "/api/history",
+      "handler": "_method_not_allowed",
+      "file": "server/history_routes.py",
+      "line": 656,
+      "layer": "http",
+      "status": "not_business_operation"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/history/meetings",
+      "family": "/api/history",
+      "handler": "_method_not_allowed",
+      "file": "server/history_routes.py",
+      "line": 657,
+      "layer": "http",
+      "status": "not_business_operation"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/history/meetings/{instance_id}",
+      "family": "/api/history",
+      "handler": "_method_not_allowed",
+      "file": "server/history_routes.py",
+      "line": 664,
+      "layer": "http",
+      "status": "not_business_operation"
+    },
+    {
+      "method": "GET",
+      "path": "/api/history/meetings/{instance_id}",
+      "family": "/api/history",
+      "handler": "_meeting_entry",
+      "file": "server/history_routes.py",
+      "line": 660,
+      "layer": "http",
+      "status": "benchmarked_local",
+      "benchmark": {
+        "method": "GET",
+        "path": "/api/history/meetings/{instance_id}",
+        "metric": "http_handler",
+        "samples": 30,
+        "warmups": 2,
+        "response_bytes": 406,
+        "status": "benchmarked_local",
+        "ms": {
+          "p50": 1.389,
+          "p95": 2.396,
+          "p99": 2.488,
+          "max": 2.488
+        }
+      }
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/history/meetings/{instance_id}",
+      "family": "/api/history",
+      "handler": "_method_not_allowed",
+      "file": "server/history_routes.py",
+      "line": 663,
+      "layer": "http",
+      "status": "not_business_operation"
+    },
+    {
+      "method": "POST",
+      "path": "/api/history/meetings/{instance_id}",
+      "family": "/api/history",
+      "handler": "_method_not_allowed",
+      "file": "server/history_routes.py",
+      "line": 661,
+      "layer": "http",
+      "status": "not_business_operation"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/history/meetings/{instance_id}",
+      "family": "/api/history",
+      "handler": "_method_not_allowed",
+      "file": "server/history_routes.py",
+      "line": 662,
+      "layer": "http",
+      "status": "not_business_operation"
+    },
+    {
+      "method": "GET",
+      "path": "/api/history/{tail:.*}",
+      "family": "/api/history",
+      "handler": "_history_not_found",
+      "file": "server/history_routes.py",
+      "line": 666,
+      "layer": "http",
+      "status": "not_business_operation"
+    },
+    {
+      "method": "POST",
+      "path": "/api/host/advance",
+      "family": "/api/host",
+      "handler": "advance",
+      "file": "server/host_routes.py",
+      "line": 1378,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "POST",
+      "path": "/api/host/agenda",
+      "family": "/api/host",
+      "handler": "agenda_update",
+      "file": "server/host_routes.py",
+      "line": 1381,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/host/audio",
+      "family": "/api/host",
+      "handler": "audio_ws",
+      "file": "server/host_routes.py",
+      "line": 1383,
+      "layer": "ws_media",
+      "status": "protocol_fixture_required"
+    },
+    {
+      "method": "GET",
+      "path": "/api/host/cache-coverage",
+      "family": "/api/host",
+      "handler": "cache_coverage",
+      "file": "server/host_routes.py",
+      "line": 1365,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "POST",
+      "path": "/api/host/close",
+      "family": "/api/host",
+      "handler": "close_meeting",
+      "file": "server/host_routes.py",
+      "line": 1379,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/host/devices",
+      "family": "/api/host",
+      "handler": "list_devices",
+      "file": "server/host_routes.py",
+      "line": 1382,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "POST",
+      "path": "/api/host/end-with-stage",
+      "family": "/api/host",
+      "handler": "end_with_stage",
+      "file": "server/host_routes.py",
+      "line": 1380,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "POST",
+      "path": "/api/host/feed",
+      "family": "/api/host",
+      "handler": "feed",
+      "file": "server/host_routes.py",
+      "line": 1384,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "POST",
+      "path": "/api/host/interrupt",
+      "family": "/api/host",
+      "handler": "interrupt",
+      "file": "server/host_routes.py",
+      "line": 1377,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/host/last-chat",
+      "family": "/api/host",
+      "handler": "last_chat",
+      "file": "server/host_routes.py",
+      "line": 1372,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "GET",
+      "path": "/api/host/minutes",
+      "family": "/api/host",
+      "handler": "minutes",
+      "file": "server/host_routes.py",
+      "line": 1387,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "GET",
+      "path": "/api/host/minutes/list",
+      "family": "/api/host",
+      "handler": "minutes_list",
+      "file": "server/host_routes.py",
+      "line": 1385,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "GET",
+      "path": "/api/host/minutes/share",
+      "family": "/api/host",
+      "handler": "minutes_share",
+      "file": "server/host_routes.py",
+      "line": 1386,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "POST",
+      "path": "/api/host/rebind",
+      "family": "/api/host",
+      "handler": "rebind",
+      "file": "server/host_routes.py",
+      "line": 1375,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "POST",
+      "path": "/api/host/speak",
+      "family": "/api/host",
+      "handler": "speak",
+      "file": "server/host_routes.py",
+      "line": 1376,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/host/speaker-labels",
+      "family": "/api/host",
+      "handler": "list_speaker_labels",
+      "file": "server/voiceprint_routes.py",
+      "line": 117,
+      "layer": "http",
+      "status": "benchmarked_local",
+      "benchmark": {
+        "method": "GET",
+        "path": "/api/host/speaker-labels",
+        "metric": "http_handler",
+        "samples": 30,
+        "warmups": 2,
+        "response_bytes": 23,
+        "status": "benchmarked_local",
+        "ms": {
+          "p50": 0.961,
+          "p95": 1.37,
+          "p99": 1.395,
+          "max": 1.395
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/host/speaker-labels",
+      "family": "/api/host",
+      "handler": "save_speaker_labels",
+      "file": "server/voiceprint_routes.py",
+      "line": 118,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "POST",
+      "path": "/api/host/start",
+      "family": "/api/host",
+      "handler": "start",
+      "file": "server/host_routes.py",
+      "line": 1369,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/host/status",
+      "family": "/api/host",
+      "handler": "status",
+      "file": "server/host_routes.py",
+      "line": 1371,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "POST",
+      "path": "/api/host/stop",
+      "family": "/api/host",
+      "handler": "stop",
+      "file": "server/host_routes.py",
+      "line": 1370,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "POST",
+      "path": "/api/host/tts-voice-switch",
+      "family": "/api/host",
+      "handler": "tts_voice_switch",
+      "file": "server/host_routes.py",
+      "line": 1373,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/host/voiceprints",
+      "family": "/api/host",
+      "handler": "list_voiceprints",
+      "file": "server/voiceprint_routes.py",
+      "line": 114,
+      "layer": "http",
+      "status": "benchmarked_local",
+      "benchmark": {
+        "method": "GET",
+        "path": "/api/host/voiceprints",
+        "metric": "http_handler",
+        "samples": 30,
+        "warmups": 2,
+        "response_bytes": 23,
+        "status": "benchmarked_local",
+        "ms": {
+          "p50": 0.974,
+          "p95": 1.351,
+          "p99": 1.663,
+          "max": 1.663
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/host/voiceprints",
+      "family": "/api/host",
+      "handler": "create_voiceprint",
+      "file": "server/voiceprint_routes.py",
+      "line": 115,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/host/voiceprints/{id}",
+      "family": "/api/host",
+      "handler": "delete_voiceprint",
+      "file": "server/voiceprint_routes.py",
+      "line": 116,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/host/voices",
+      "family": "/api/host",
+      "handler": "voices",
+      "file": "server/host_routes.py",
+      "line": 1364,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "POST",
+      "path": "/api/host/webrtc-stats",
+      "family": "/api/host",
+      "handler": "webrtc_stats",
+      "file": "server/host_routes.py",
+      "line": 1374,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "POST",
+      "path": "/api/kb/ask",
+      "family": "/api/kb",
+      "handler": "ask",
+      "file": "server/kb_routes.py",
+      "line": 391,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "GET",
+      "path": "/api/kb/chunk",
+      "family": "/api/kb",
+      "handler": "chunk",
+      "file": "server/kb_routes.py",
+      "line": 392,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "POST",
+      "path": "/api/kb/manual",
+      "family": "/api/kb",
+      "handler": "manual",
+      "file": "server/kb_routes.py",
+      "line": 387,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "GET",
+      "path": "/api/kb/metrics",
+      "family": "/api/kb",
+      "handler": "metrics",
+      "file": "server/kb_routes.py",
+      "line": 393,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "POST",
+      "path": "/api/kb/prefetch",
+      "family": "/api/kb",
+      "handler": "prefetch",
+      "file": "server/kb_routes.py",
+      "line": 390,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "GET",
+      "path": "/api/kb/providers",
+      "family": "/api/kb",
+      "handler": "providers",
+      "file": "server/kb_routes.py",
+      "line": 384,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "POST",
+      "path": "/api/kb/rebuild",
+      "family": "/api/kb",
+      "handler": "rebuild",
+      "file": "server/kb_routes.py",
+      "line": 388,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "GET",
+      "path": "/api/kb/status",
+      "family": "/api/kb",
+      "handler": "status",
+      "file": "server/kb_routes.py",
+      "line": 385,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "POST",
+      "path": "/api/kb/upload",
+      "family": "/api/kb",
+      "handler": "upload",
+      "file": "server/kb_routes.py",
+      "line": 386,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "POST",
+      "path": "/api/kb/warm",
+      "family": "/api/kb",
+      "handler": "warm",
+      "file": "server/kb_routes.py",
+      "line": 389,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "POST",
+      "path": "/api/meeting/close",
+      "family": "/api/meeting",
+      "handler": "close",
+      "file": "server/meeting_routes.py",
+      "line": 736,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/meeting/list",
+      "family": "/api/meeting",
+      "handler": "list_meetings",
+      "file": "server/meeting_routes.py",
+      "line": 738,
+      "layer": "http",
+      "status": "benchmarked_local",
+      "benchmark": {
+        "method": "GET",
+        "path": "/api/meeting/list",
+        "metric": "http_handler",
+        "samples": 30,
+        "warmups": 2,
+        "response_bytes": 3120,
+        "status": "benchmarked_local",
+        "ms": {
+          "p50": 0.65,
+          "p95": 1.956,
+          "p99": 2.273,
+          "max": 2.273
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/meeting/prepare",
+      "family": "/api/meeting",
+      "handler": "prepare",
+      "file": "server/meeting_routes.py",
+      "line": 734,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "POST",
+      "path": "/api/meeting/start",
+      "family": "/api/meeting",
+      "handler": "start",
+      "file": "server/meeting_routes.py",
+      "line": 735,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/meeting/state",
+      "family": "/api/meeting",
+      "handler": "state",
+      "file": "server/meeting_routes.py",
+      "line": 737,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "GET",
+      "path": "/api/programme",
+      "family": "/api/programme",
+      "handler": "get_programme",
+      "file": "server/programme_routes.py",
+      "line": 316,
+      "layer": "http",
+      "status": "benchmarked_local",
+      "benchmark": {
+        "method": "GET",
+        "path": "/api/programme",
+        "metric": "http_handler",
+        "samples": 30,
+        "warmups": 2,
+        "response_bytes": 104,
+        "status": "benchmarked_local",
+        "ms": {
+          "p50": 0.474,
+          "p95": 1.232,
+          "p99": 1.276,
+          "max": 1.276
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/programme",
+      "family": "/api/programme",
+      "handler": "set_programme",
+      "file": "server/programme_routes.py",
+      "line": 317,
+      "layer": "http",
+      "status": "benchmarked_local",
+      "benchmark": {
+        "method": "POST",
+        "path": "/api/programme",
+        "metric": "http_handler",
+        "samples": 30,
+        "warmups": 2,
+        "response_bytes": 99,
+        "status": "benchmarked_local",
+        "ms": {
+          "p50": 0.885,
+          "p95": 1.356,
+          "p99": 2.104,
+          "max": 2.104
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/programme/copy-assist",
+      "family": "/api/programme",
+      "handler": "assist",
+      "file": "server/copy_assist.py",
+      "line": 134,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "POST",
+      "path": "/api/programme/rundown-draft",
+      "family": "/api/programme",
+      "handler": "rundown",
+      "file": "server/copy_assist.py",
+      "line": 135,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "GET",
+      "path": "/api/public/bgm",
+      "family": "/api/public",
+      "handler": "public_bgm",
+      "file": "server/host_routes.py",
+      "line": 1394,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "GET",
+      "path": "/api/public/minutes/{token}",
+      "family": "/api/public",
+      "handler": "public_minutes",
+      "file": "server/host_routes.py",
+      "line": 1388,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "GET",
+      "path": "/api/public/minutes/{token}/deck",
+      "family": "/api/public",
+      "handler": "public_minutes_deck",
+      "file": "server/host_routes.py",
+      "line": 1391,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "GET",
+      "path": "/api/public/minutes/{token}/deck/{page}.jpg",
+      "family": "/api/public",
+      "handler": "public_minutes_deck_page",
+      "file": "server/host_routes.py",
+      "line": 1392,
+      "layer": "binary_http",
+      "status": "not_measured"
+    },
+    {
+      "method": "GET",
+      "path": "/api/public/minutes/{token}/recording",
+      "family": "/api/public",
+      "handler": "public_minutes_recording",
+      "file": "server/host_routes.py",
+      "line": 1389,
+      "layer": "binary_http",
+      "status": "not_measured"
+    },
+    {
+      "method": "POST",
+      "path": "/api/rtc/stage-resume",
+      "family": "/api/rtc",
+      "handler": "rtc_manager.handle_stage_resume",
+      "file": "app.py",
+      "line": 372,
+      "layer": "rtc_signaling",
+      "status": "protocol_fixture_required"
+    },
+    {
+      "method": "POST",
+      "path": "/api/rtc/viewer-leave",
+      "family": "/api/rtc",
+      "handler": "rtc_manager.handle_viewer_leave",
+      "file": "app.py",
+      "line": 373,
+      "layer": "rtc_signaling",
+      "status": "protocol_fixture_required"
+    },
+    {
+      "method": "POST",
+      "path": "/api/show/audio",
+      "family": "/api/show",
+      "handler": "show_audio_post",
+      "file": "server/show_routes.py",
+      "line": 1301,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/show/audit",
+      "family": "/api/show",
+      "handler": "show_audit_get",
+      "file": "server/show_routes.py",
+      "line": 1296,
+      "layer": "http",
+      "status": "benchmarked_local",
+      "benchmark": {
+        "method": "GET",
+        "path": "/api/show/audit",
+        "metric": "http_handler",
+        "samples": 30,
+        "warmups": 2,
+        "response_bytes": 34,
+        "status": "benchmarked_local",
+        "ms": {
+          "p50": 0.181,
+          "p95": 0.343,
+          "p99": 0.525,
+          "max": 0.525
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/show/command",
+      "family": "/api/show",
+      "handler": "show_command_post",
+      "file": "server/show_routes.py",
+      "line": 1300,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/show/decks",
+      "family": "/api/show",
+      "handler": "decks_list",
+      "file": "server/deck_routes.py",
+      "line": 305,
+      "layer": "http",
+      "status": "benchmarked_local",
+      "benchmark": {
+        "method": "GET",
+        "path": "/api/show/decks",
+        "metric": "http_handler",
+        "samples": 30,
+        "warmups": 2,
+        "response_bytes": 124,
+        "status": "benchmarked_local",
+        "ms": {
+          "p50": 0.626,
+          "p95": 1.424,
+          "p99": 1.428,
+          "max": 1.428
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/show/decks",
+      "family": "/api/show",
+      "handler": "upload",
+      "file": "server/deck_routes.py",
+      "line": 302,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/show/decks/{deck}/{page}.jpg",
+      "family": "/api/show",
+      "handler": "image",
+      "file": "server/deck_routes.py",
+      "line": 306,
+      "layer": "binary_http",
+      "status": "benchmarked_local",
+      "benchmark": {
+        "method": "GET",
+        "path": "/api/show/decks/{deck}/{page}.jpg",
+        "metric": "http_handler",
+        "samples": 30,
+        "warmups": 2,
+        "response_bytes": 4309,
+        "status": "benchmarked_local",
+        "ms": {
+          "p50": 1.23,
+          "p95": 2.155,
+          "p99": 4.328,
+          "max": 4.328
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/show/director-return",
+      "family": "/api/show",
+      "handler": "resume",
+      "file": "server/director_resume_routes.py",
+      "line": 115,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/show/frame",
+      "family": "/api/show",
+      "handler": "show_frame_get",
+      "file": "server/show_routes.py",
+      "line": 1297,
+      "layer": "http",
+      "status": "benchmarked_local",
+      "benchmark": {
+        "method": "GET",
+        "path": "/api/show/frame",
+        "metric": "http_handler",
+        "samples": 30,
+        "warmups": 2,
+        "response_bytes": 4309,
+        "status": "benchmarked_local",
+        "ms": {
+          "p50": 0.153,
+          "p95": 0.293,
+          "p99": 0.371,
+          "max": 0.371
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/show/materials",
+      "family": "/api/show",
+      "handler": "show_materials",
+      "file": "server/show_routes.py",
+      "line": 1298,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "POST",
+      "path": "/api/show/materials",
+      "family": "/api/show",
+      "handler": "show_materials",
+      "file": "server/show_routes.py",
+      "line": 1299,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/show/media",
+      "family": "/api/show",
+      "handler": "media_ws",
+      "file": "server/show_routes.py",
+      "line": 1308,
+      "layer": "ws_media",
+      "status": "protocol_fixture_required"
+    },
+    {
+      "method": "POST",
+      "path": "/api/show/media-ticket",
+      "family": "/api/show",
+      "handler": "media_ticket",
+      "file": "server/show_routes.py",
+      "line": 1307,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/show/meeting-session",
+      "family": "/api/show",
+      "handler": "endpoint",
+      "file": "server/meeting_session.py",
+      "line": 146,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/show/meeting-session",
+      "family": "/api/show",
+      "handler": "endpoint",
+      "file": "server/meeting_session.py",
+      "line": 147,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/show/meeting-session/{key:[A-Za-z0-9_-]{1,96}}",
+      "family": "/api/show",
+      "handler": "archive",
+      "file": "server/meeting_session.py",
+      "line": 144,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "GET",
+      "path": "/api/show/meeting-session/{key:[A-Za-z0-9_-]{1,96}}/minutes",
+      "family": "/api/show",
+      "handler": "archive",
+      "file": "server/meeting_session.py",
+      "line": 145,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "GET",
+      "path": "/api/show/monitor",
+      "family": "/api/show",
+      "handler": "show_monitor",
+      "file": "server/show_routes.py",
+      "line": 1303,
+      "layer": "ws_media",
+      "status": "benchmarked_local",
+      "benchmark": {
+        "method": "GET",
+        "path": "/api/show/monitor",
+        "metric": "ws_handshake_and_injected_first_pcm_message",
+        "first_event": "audio",
+        "samples": 30,
+        "warmups": 2,
+        "response_bytes": null,
+        "status": "benchmarked_local",
+        "ms": {
+          "p50": 0.928,
+          "p95": 1.926,
+          "p99": 2.452,
+          "max": 2.452
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/show/preflight",
+      "family": "/api/show",
+      "handler": "show_preflight_get",
+      "file": "server/show_routes.py",
+      "line": 1295,
+      "layer": "http",
+      "status": "benchmarked_local",
+      "benchmark": {
+        "method": "GET",
+        "path": "/api/show/preflight",
+        "metric": "http_handler",
+        "samples": 30,
+        "warmups": 2,
+        "response_bytes": 1029,
+        "status": "benchmarked_local",
+        "ms": {
+          "p50": 0.288,
+          "p95": 0.613,
+          "p99": 0.939,
+          "max": 0.939
+        }
+      }
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/show/rehearsal-plan",
+      "family": "/api/show",
+      "handler": "method_not_allowed",
+      "file": "server/rehearsal_plan.py",
+      "line": 320,
+      "layer": "http",
+      "status": "not_business_operation"
+    },
+    {
+      "method": "GET",
+      "path": "/api/show/rehearsal-plan",
+      "family": "/api/show",
+      "handler": "get_plan",
+      "file": "server/rehearsal_plan.py",
+      "line": 316,
+      "layer": "http",
+      "status": "not_measured"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/show/rehearsal-plan",
+      "family": "/api/show",
+      "handler": "method_not_allowed",
+      "file": "server/rehearsal_plan.py",
+      "line": 319,
+      "layer": "http",
+      "status": "not_business_operation"
+    },
+    {
+      "method": "POST",
+      "path": "/api/show/rehearsal-plan",
+      "family": "/api/show",
+      "handler": "method_not_allowed",
+      "file": "server/rehearsal_plan.py",
+      "line": 318,
+      "layer": "http",
+      "status": "not_business_operation"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/show/rehearsal-plan",
+      "family": "/api/show",
+      "handler": "put_plan",
+      "file": "server/rehearsal_plan.py",
+      "line": 317,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "POST",
+      "path": "/api/show/stage-audio",
+      "family": "/api/show",
+      "handler": "post",
+      "file": "server/stage_audio.py",
+      "line": 310,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "POST",
+      "path": "/api/show/stage-audio/stop",
+      "family": "/api/show",
+      "handler": "post",
+      "file": "server/stage_audio.py",
+      "line": 311,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/show/stage-audio/{clip:[0-9a-f]{32}}",
+      "family": "/api/show",
+      "handler": "fetch",
+      "file": "server/stage_audio.py",
+      "line": 312,
+      "layer": "binary_http",
+      "status": "not_measured"
+    },
+    {
+      "method": "GET",
+      "path": "/api/show/state",
+      "family": "/api/show",
+      "handler": "show_state_get",
+      "file": "server/show_routes.py",
+      "line": 1294,
+      "layer": "http",
+      "status": "benchmarked_local",
+      "benchmark": {
+        "method": "GET",
+        "path": "/api/show/state",
+        "metric": "http_handler",
+        "samples": 30,
+        "warmups": 2,
+        "response_bytes": 2209,
+        "status": "benchmarked_local",
+        "ms": {
+          "p50": 0.358,
+          "p95": 0.772,
+          "p99": 0.866,
+          "max": 0.866
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/show/ws",
+      "family": "/api/show",
+      "handler": "show_ws",
+      "file": "server/show_routes.py",
+      "line": 1302,
+      "layer": "ws_control",
+      "status": "benchmarked_local",
+      "benchmark": {
+        "method": "GET",
+        "path": "/api/show/ws",
+        "metric": "ws_initial_message",
+        "first_event": "hello",
+        "samples": 30,
+        "warmups": 2,
+        "response_bytes": null,
+        "status": "benchmarked_local",
+        "ms": {
+          "p50": 0.987,
+          "p95": 1.815,
+          "p99": 2.028,
+          "max": 2.028
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/stage/covers",
+      "family": "/api/stage",
+      "handler": "list_covers",
+      "file": "server/stage_cover_routes.py",
+      "line": 183,
+      "layer": "http",
+      "status": "benchmarked_local",
+      "benchmark": {
+        "method": "GET",
+        "path": "/api/stage/covers",
+        "metric": "http_handler",
+        "samples": 30,
+        "warmups": 2,
+        "response_bytes": 402,
+        "status": "benchmarked_local",
+        "ms": {
+          "p50": 0.319,
+          "p95": 0.795,
+          "p99": 0.949,
+          "max": 0.949
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/stage/covers",
+      "family": "/api/stage",
+      "handler": "save_covers",
+      "file": "server/stage_cover_routes.py",
+      "line": 186,
+      "layer": "http",
+      "status": "benchmarked_local",
+      "benchmark": {
+        "method": "POST",
+        "path": "/api/stage/covers",
+        "metric": "http_handler",
+        "samples": 30,
+        "warmups": 2,
+        "response_bytes": 402,
+        "status": "benchmarked_local",
+        "ms": {
+          "p50": 0.557,
+          "p95": 0.782,
+          "p99": 1.024,
+          "max": 1.024
+        }
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/stage/covers/file/{name}",
+      "family": "/api/stage",
+      "handler": "serve_cover",
+      "file": "server/stage_cover_routes.py",
+      "line": 184,
+      "layer": "binary_http",
+      "status": "benchmarked_local",
+      "benchmark": {
+        "method": "GET",
+        "path": "/api/stage/covers/file/{name}",
+        "metric": "http_handler",
+        "samples": 30,
+        "warmups": 2,
+        "response_bytes": 498,
+        "status": "benchmarked_local",
+        "ms": {
+          "p50": 0.298,
+          "p95": 0.63,
+          "p99": 0.722,
+          "max": 0.722
+        }
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/stage/covers/reset",
+      "family": "/api/stage",
+      "handler": "reset_covers",
+      "file": "server/stage_cover_routes.py",
+      "line": 187,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "POST",
+      "path": "/api/stage/covers/upload",
+      "family": "/api/stage",
+      "handler": "upload_cover",
+      "file": "server/stage_cover_routes.py",
+      "line": 185,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/stage/covers/{name}",
+      "family": "/api/stage",
+      "handler": "delete_cover",
+      "file": "server/stage_cover_routes.py",
+      "line": 188,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/api/tts/ab",
+      "family": "/api/tts",
+      "handler": "voice_ab_manifest",
+      "file": "server/host_routes.py",
+      "line": 1366,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "GET",
+      "path": "/api/tts/ab/{name}",
+      "family": "/api/tts",
+      "handler": "voice_ab_file",
+      "file": "server/host_routes.py",
+      "line": 1367,
+      "layer": "binary_http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "POST",
+      "path": "/api/tts/preview",
+      "family": "/api/tts",
+      "handler": "preview_tts",
+      "file": "server/programme_routes.py",
+      "line": 318,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "POST",
+      "path": "/api/tts/transcribe",
+      "family": "/api/tts",
+      "handler": "transcribe",
+      "file": "server/host_routes.py",
+      "line": 1368,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "POST",
+      "path": "/human",
+      "family": "/human",
+      "handler": "human",
+      "file": "server/routes.py",
+      "line": 407,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "POST",
+      "path": "/humanaudio",
+      "family": "/humanaudio",
+      "handler": "humanaudio",
+      "file": "server/routes.py",
+      "line": 408,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "POST",
+      "path": "/interrupt_talk",
+      "family": "/interrupt_talk",
+      "handler": "interrupt_talk",
+      "file": "server/routes.py",
+      "line": 411,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "POST",
+      "path": "/is_speaking",
+      "family": "/is_speaking",
+      "handler": "is_speaking",
+      "file": "server/routes.py",
+      "line": 412,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "POST",
+      "path": "/offer",
+      "family": "/offer",
+      "handler": "offer",
+      "file": "app.py",
+      "line": 371,
+      "layer": "rtc_signaling",
+      "status": "protocol_fixture_required"
+    },
+    {
+      "method": "POST",
+      "path": "/record",
+      "family": "/record",
+      "handler": "record",
+      "file": "server/routes.py",
+      "line": 410,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/record/{sessionid}",
+      "family": "/record",
+      "handler": "download_record",
+      "file": "app.py",
+      "line": 374,
+      "layer": "binary_http",
+      "status": "not_measured"
+    },
+    {
+      "method": "POST",
+      "path": "/set_audiotype",
+      "family": "/set_audiotype",
+      "handler": "set_audiotype",
+      "file": "server/routes.py",
+      "line": 409,
+      "layer": "http",
+      "status": "stateful_do_not_replay_without_isolated_fixture"
+    },
+    {
+      "method": "GET",
+      "path": "/sse",
+      "family": "/sse",
+      "handler": "sse_handler",
+      "file": "server/routes.py",
+      "line": 415,
+      "layer": "sse",
+      "status": "protocol_fixture_required"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/audio/speech",
+      "family": "/v1/audio/speech",
+      "handler": "speech",
+      "file": "server/sensetime_routes.py",
+      "line": 104,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/audio/transcriptions",
+      "family": "/v1/audio/transcriptions",
+      "handler": "transcriptions",
+      "file": "server/sensetime_routes.py",
+      "line": 105,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/audio/voices",
+      "family": "/v1/audio/voices",
+      "handler": "list_voices",
+      "file": "server/sensetime_routes.py",
+      "line": 103,
+      "layer": "http",
+      "status": "specialized_dependency_or_fixture_needed"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/audio/voices",
+      "family": "/v1/audio/voices",
+      "handler": "unsupported_voice",
+      "file": "server/sensetime_routes.py",
+      "line": 106,
+      "layer": "http",
+      "status": "not_business_operation"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/audio/voices/{name}",
+      "family": "/v1/audio/voices",
+      "handler": "unsupported_voice",
+      "file": "server/sensetime_routes.py",
+      "line": 108,
+      "layer": "http",
+      "status": "not_business_operation"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/audio/voices/{name}",
+      "family": "/v1/audio/voices",
+      "handler": "unsupported_voice",
+      "file": "server/sensetime_routes.py",
+      "line": 107,
+      "layer": "http",
+      "status": "not_business_operation"
+    },
+    {
+      "method": "OPTIONS",
+      "path": "/whep",
+      "family": "/whep",
+      "handler": "lambda _: web.Response(status=200)",
+      "file": "app.py",
+      "line": 394,
+      "layer": "rtc_signaling",
+      "status": "not_business_operation"
+    },
+    {
+      "method": "POST",
+      "path": "/whep",
+      "family": "/whep",
+      "handler": "whep",
+      "file": "app.py",
+      "line": 393,
+      "layer": "rtc_signaling",
+      "status": "protocol_fixture_required"
+    }
+  ]
+}
