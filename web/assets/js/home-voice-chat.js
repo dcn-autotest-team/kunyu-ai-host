@@ -55,7 +55,7 @@
     if (s.ctx && s.ctx.state !== 'closed') s.ctx.close().catch(() => {});
     s.history.length = 0;
   }
-  function close() { stop(); log.replaceChildren(); if (dlg.open) dlg.close(); }
+  function close() { stop(); log.replaceChildren(); if (dlg.open) dlg.close(); delete dlg.dataset.callPhase; }
   function sync() {
     const privateHere = privatePage();
     const allowed = privateHere && !meetingRunning;
@@ -75,11 +75,12 @@
   function fail(s, reason) {
     if (session !== s) return;
     stop();
+    dlg.dataset.callPhase = 'error';
     status.textContent = reason;
     retry.hidden = false;
   }
   function phase(s, key, label, deadline = 0, timeoutText = '') {
-    clearTimeout(s.timer); s.phase = key; status.textContent = label;
+    clearTimeout(s.timer); s.phase = key; dlg.dataset.callPhase = key; status.textContent = label;
     if (deadline) s.timer = setTimeout(() => fail(s, timeoutText), deadline);
   }
   function line(who, text) {
@@ -192,7 +193,7 @@
   }
   async function start() {
     if (session || !eligible()) return;
-    retry.hidden = true; log.replaceChildren();
+    retry.hidden = true; log.replaceChildren(); log.closest('details')?.removeAttribute('open');
     if (!dlg.open) dlg.showModal();
     const s = {abort:new AbortController(),history:[],ignoreUntil:0}; session = s;
     phase(s, 'start', '请允许使用麦克风…', 30000, '未能开启麦克风，请检查授权后重试。');
