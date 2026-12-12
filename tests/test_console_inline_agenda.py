@@ -205,12 +205,12 @@ class InlineAgenda(unittest.TestCase):
         self.assertEqual(self.errors,[])
 
 
-    def prepare_saved_show(self):
-        plan=self.page.evaluate("""() => {
+    def prepare_saved_show(self, deck_title="战略计划"):
+        plan=self.page.evaluate("""deckTitle => {
           const list=core.defaultProgramme.cues.map((c,i)=>({...c,id:'cue-'+i}));
-          list[2].deck={id:'a'.repeat(32),title:'战略计划',pages:4,startPage:2};
+          list[2].deck={id:'a'.repeat(32),title:deckTitle,pages:4,startPage:2};
           return JSON.parse(core.exportPlan(list));
-        }""")
+        }""", deck_title)
         self.session={"status":"live","meeting_key":"test-meeting","rundown_id":"show-plan",
                       "version":3,"plan":plan}
         self.page.reload(wait_until="domcontentloaded")
@@ -221,6 +221,20 @@ class InlineAgenda(unittest.TestCase):
         self.page.locator("button[data-cue=cue-1]").click()
         self.page.evaluate("() => agendaBoard.refresh()")
         return self.page.locator("[data-a=advance]")
+
+    def test_next_deck_page_is_visible_for_long_titles(self):
+        self.prepare_saved_show("年度启动会" * 32)
+        deck = self.page.locator("[data-v=nextDeck]")
+        deck.wait_for()
+        self.assertIn("第 2 / 4 页", deck.inner_text())
+        for width in (320, 390, 880, 881, 1366):
+            with self.subTest(width=width):
+                self.page.set_viewport_size({"width": width, "height": 844})
+                self.assertTrue(deck.evaluate(
+                    "e => e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1"))
+                self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), width)
+        self.assertFalse(any(path.endswith("/advance") for path, _ in self.writes))
+        self.assertEqual(self.errors, [])
 
     def test_saved_show_next_click_has_stage_proof_and_stable_ids(self):
         button=self.prepare_saved_show()
