@@ -525,7 +525,15 @@
             text-shadow: 0 1px 2px rgba(0, 0, 0, .35);
         }
         .vc-line { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: .5em; }
-        .vc-text { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+        /* 逻辑两行在窄屏或大字号下可能变成三行以上。贴底显示已播的最后两行，
+           不用 line-clamp 截掉新词；字号、旋转与资料宽度改变时由浏览器重新排版。 */
+        .vc-text, .bc-text {
+            min-width: 0; overflow: hidden; overflow-wrap: anywhere;
+            display: grid; grid-auto-rows: max-content; align-content: end; align-self: start;
+        }
+        .vc-text { max-height: 3.2em; max-height: 2lh; }
+        .bc-text { max-height: 2.76em; max-height: 2lh; }
+        .vc-speaker, .bc-speaker { align-self: start; margin-top: .2em; }
         .vc-speaker { max-width: 5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .8em; font-weight: 500; color: rgba(255, 255, 255, .60); }
         .vc-partial { max-width: 82%; color: rgba(255, 255, 255, .48); font-size: clamp(12px, 1vw, 14px); line-height: 1.5; text-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
         .video-caption.caption-theme-yellow .vc-line { color: #FFE27A; }
@@ -1219,8 +1227,6 @@
         .bigscreen-caption.show { display: grid; grid-template-columns: auto minmax(0, 1fr); }
         .bc-speaker { max-width: 6em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
             font-weight: 500; color: inherit; opacity: .82; font-size: .75em; }
-        .bc-text { min-width: 0; white-space: pre-line; overflow: hidden; overflow-wrap: anywhere;
-            display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
         body:not(.directed-projection) .bigscreen-caption.caption-size-small { font-size: clamp(15px, 2vw, 42px); }
         body:not(.directed-projection) .bigscreen-caption.caption-size-large { font-size: clamp(20px, 3vw, 64px); }
         body:not(.directed-projection) .bigscreen-caption.caption-theme-yellow { color: #ffe27a; }
@@ -1410,6 +1416,9 @@
         .show-lower-title { margin-top: 4px; font-size: clamp(12px, 1.2vw, 18px); color: #D4D4D8; }
         @media (max-width: 640px) {
             .bigscreen-stage { padding: 16px; }
+            .video-caption, .vc-line, .bigscreen-caption { padding-inline: 8px; }
+            .vc-line { max-width: 96%; }
+            .vc-text, .bc-text { white-space: normal; }
             .bigscreen-bottom { flex-direction: column; align-items: flex-start; }
             .bigscreen-meta { width: 100%; justify-content: space-between; }
         }
