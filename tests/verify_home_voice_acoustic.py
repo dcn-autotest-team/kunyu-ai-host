@@ -198,7 +198,7 @@ class AudioFixture(unittest.IsolatedAsyncioTestCase):
         wave_reply(.23)
 
     async def run_case(self, name, taps, *, talk=False, noise=False, after=False, manual=False,
-                       moving=False, step=False, onset=10880, near=None, reply=None):
+                       moving=False, step=False, onset=10880, near=None, reply=None, pause=False):
         question, overlap = self.question, near or self.overlap
         lab = harness.VoiceCall()
         with mock.patch.multiple(harness, INIT=INIT, tone=reply or wave_reply):
@@ -212,6 +212,17 @@ class AudioFixture(unittest.IsolatedAsyncioTestCase):
                     'moving': moving, 'step': step,
                     'observe': 89600 if after else 59200,
                 })
+                if pause:
+                    # Suspend both ends of the audio graph, not the page. A
+                    # real background transition must still close the mic.
+                    await lab.phase('reply')
+                    await page.wait_for_timeout(340)
+                    await page.evaluate('ctx.suspend()')
+                    frozen = await page.evaluate('ctx.currentTime')
+                    await page.wait_for_timeout(280)
+                    self.assertEqual(await page.evaluate('ctx.currentTime'), frozen)
+                    self.assertEqual(len(lab.packets), 1)
+                    await page.evaluate('ctx.resume()')
                 if manual:
                     await lab.phase('reply')
                     await page.wait_for_timeout(300)
@@ -338,6 +349,25 @@ class Stress(AudioFixture):
 
     async def test_shifted_talk(self):
         await self.run_case('later interjection', DIRECT, talk=True, onset=18100)
+
+
+class DelayedOutput(AudioFixture):
+    """AEC was reported active, but the handset still captures a late copy."""
+
+    async def test_delayed_speaker_does_not_talk_to_itself(self):
+        await self.run_case('920 ms speaker return', [[14720, .58]], moving=True)
+
+    async def test_late_output_after_explicit_stop(self):
+        # Tap before the first reflected sample arrives. One initial ASR
+        # turn only; the delayed first sentence is not a new user question.
+        await self.run_case('tap, then 920 ms speaker return', [[14720, .58]], manual=True)
+
+    async def test_pause_and_resume_keeps_one_clock(self):
+        await self.run_case('suspend and resume', ROOM_TAPS, moving=True, pause=True)
+
+    async def test_real_followup_during_delayed_speaker_return(self):
+        # The same path must not turn into a fixed post-playback mute.
+        await self.run_case('human over 920 ms return', [[14720, .58]], talk=True, after=True)
 
 
 class Alternate(AudioFixture):

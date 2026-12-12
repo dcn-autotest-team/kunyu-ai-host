@@ -47,7 +47,7 @@
     if (!s) return;
     session = null;
     cancelAnswer(s);
-    s.reference = null; s.rendered.length = 0; s.pre = [];
+    s.reference = s.room = null; s.rendered.length = 0; s.pre = [];
     if (interrupt) interrupt.hidden = true;
     wings(0);
     clearTimeout(s.timer);
@@ -98,6 +98,8 @@
     return item.lastChild;
   }
   function listen(s) {
+    if (s.room) s.room.votes.length = 0;
+    s.listenAfter = s.ctx.currentTime;
     s.interruptSamples = 0; s.pre = []; s.frames = 0; s.quiet = 0; s.talking = false; s.pcm = null; s.pcmFill = 0;
     phase(s, 'listen', '正在听，请说话…');
   }
@@ -150,6 +152,7 @@
     return bins;
   }
   function speaker(s, finish = false) {
+    if (s.room) { if (finish) s.reference = null; return 0; }
     const ref = s.reference, now = s.ctx.currentTime;
     const history = s.rendered;
     while (history.length && history[0].at < now - TAIL) history.shift();
@@ -294,6 +297,128 @@
     }
     return match >= .97 && !(calibrated && rms > 1.6 * floor) ? 'echo' : 'mixed';
   }
+  // The second input is what Web Audio actually rendered, not a scheduled WAV
+  // or a wall-clock estimate. It never leaves the browser. Reduce just the
+  // matching path to 4 kHz; ASR keeps the original 16 kHz microphone samples.
+  const WINDOW = 256, DELAY = 6400; // 64 ms frames, up to 1.6 s of delayed output
+  function rememberOutput(s, output) {
+    const ref = s.room ??= {wave:new Float32Array(DELAY+WINDOW), power:new Float32Array(DELAY+1), x:0, y:0, left:0, count:0, votes:[], path:[]};
+    const wave = ref.wave;
+    wave.copyWithin(0, WINDOW);
+    let power = 0;
+    for (let j=0; j<WINDOW; j++) {
+      let sum = 0;
+      for (let i=4*j; i<4*j+4; i++) {
+        const v = output[i];
+        power += v*v;
+        // Small speakers attenuate bass. A first-order high-pass followed
+        // by a box average retains polarity and rejects DC before decimation.
+        ref.y = v-ref.x + .9*ref.y;
+        ref.x = v;
+        sum += ref.y;
+      }
+      wave[DELAY+j] = sum/4;
+    }
+    ref.left = power > .002**2 * output.length ? wave.length : Math.max(0, ref.left-WINDOW);
+    ref.count = Math.min(wave.length, ref.count+WINDOW);
+    if (!ref.left) ref.votes.length = ref.path.length = 0;
+    return Math.sqrt(power/output.length);
+  }
+  // Fit a direct path and a reflection with independent polarity and gain.
+  // Each lag is normalized by its own energy. Fit only this frame: double
+  // talk cannot train a persistent filter to cancel the user on later turns.
+  function echoFit(ref, data, center) {
+    const x = ref.wave, y = new Float32Array(WINDOW);
+    let total = 0;
+    for (let j=0; j<WINDOW; j++) {
+      const i = 4*j;
+      y[j] = (data[i]+data[i+1]+data[i+2]+data[i+3])/4;
+      total += y[j]*y[j];
+    }
+    if (total < 1e-6) return {share:1};
+    const first = x.length-ref.count, energy=ref.power;
+    let sum=0;
+    for (let j=0; j<WINDOW; j++) sum += x[first+j]**2;
+    for (let p=first; p<=DELAY; p++) {
+      if (p>first) sum += x[p+WINDOW-1]**2 - x[p-1]**2;
+      energy[p]=sum;
+    }
+    let explained=0, lag=0, peak=0, aligned=0;
+    for (let pass=0; pass<2; pass++) {
+      let best=0, offset=0, gain=0;
+      // Coarse-to-fine: find a likely delay in each 32 ms band first.
+      // Only compare all 256 samples around that peak. Bounded work on UI.
+      for (let a=first; a<=DELAY; a+=128) {
+        const b=Math.min(DELAY,a+127);
+        let top=0, near=a;
+        for (let p=a; p<=b; p++) {
+          if (energy[p]<1e-5) continue;
+          let dot=0;
+          for (let j=0; j<WINDOW; j+=4) dot+=x[p+j]*y[j]+x[p+j+2]*y[j+2];
+          if (dot*dot>top*energy[p]) { near=p; top=dot*dot/energy[p]; }
+        }
+        if (!top) continue;
+        for (let p=Math.max(first,near-2); p<=Math.min(DELAY,near+2); p++) {
+          if (energy[p]<1e-5) continue;
+          let dot=0;
+          for (let j=0; j<WINDOW; j++) dot+=x[p+j]*y[j];
+          if (!pass && Math.abs(((DELAY-p)>>7)-center)<=2 && dot*dot>aligned*energy[p])
+            aligned=dot*dot/energy[p];
+          if (dot*dot > best*energy[p]) {
+            offset=p; gain=dot/energy[p]; best=dot*gain;
+          }
+        }
+      }
+      if (!pass) {
+        lag=(DELAY-offset)>>7; // 32 ms bins at 4 kHz
+        peak=Math.sqrt(best/total);
+      }
+      explained += best;
+      if (explained > .52*total || !best) break;
+      for (let j=0; j<WINDOW; j++) y[j] -= gain*x[offset+j];
+    }
+    return {share:Math.min(1, explained/total), lag, peak, aligned:Math.sqrt(aligned/total)};
+  }
+  function newSpeaker(s, data, rms, voiced) {
+    const {votes,path} = s.room;
+    if (s.play && s.tapOnly) { votes.length=0; s.pre.length=0; return false; }
+    const median = key => path.map(x=>x[key]).sort((a,b)=>a-b)[path.length>>1];
+    const center = median('lag');
+    const {share,lag,peak,aligned} = rms>.012 ? echoFit(s.room,data,center) : {share:1};
+    // A vowel can match an unrelated part of the reply. Only on a stable
+    // route compare the loud new signal to that route, not to a random lag.
+    const stable = path.filter(x=>Math.abs(x.lag-center)<=2 && x.peak>.72).length>=6;
+    // Compare the crest of the microphone waveform to prior echo. A
+    // clipped speaker gain jump alone should not count as a new voice.
+    let crest = 0;
+    for (let i=0; i<data.length; i++) crest = Math.max(crest, Math.abs(data[i]));
+    const envelope = path.length>=6 && crest>Math.max(...path.map(x=>x.crest))*1.35;
+    const different = stable && Math.abs(lag-center)>2 && aligned<.7 && share<.96 && rms>1.55*median('rms');
+    const distinct = s.turn && (different || (envelope && rms>0.72*median('rms') && aligned<.83 && crest>2.2*rms));
+    const residual = rms*Math.sqrt(Math.max(0, 1-(distinct ? aligned*aligned : share)));
+    let edges = 0;
+    for (let i=1; i<data.length; i++) edges += (data[i]-data[i-1])**2;
+    const possible = voiced && residual > (s.turn ? .022 : .012) && edges<.9*rms*rms*data.length;
+    const clear = distinct || share<0.21 || (crest>rms*2.45 && share<0.33)
+      || (crest>rms*3.4 && residual>0.065 && share<0.6);
+    const uncertain = share<(s.turn ? 0.43 : .47) && crest>rms*2.1;
+    const vote = !possible ? 0 : clear ? 2 : uncertain ? 1 : 0;
+    // Freeze adaptation on possible double talk. Retain only nine numeric
+    // observations; never store mic audio as a playback reference.
+    if (s.turn && !vote && !votes.slice(-2).some(Boolean) && share>.5 && peak>.45) {
+      path.push({lag,peak,rms,crest});
+      if (path.length>9) path.shift();
+    }
+    votes.push(vote);
+    if (votes.length>6) votes.shift();
+    // Require evidence spanning five blocks during playback. Short words
+    // just after a stop may start a new turn without a fixed mute interval.
+    if (!vote || (s.turn && !votes.slice(0,-4).some(Boolean))) return false;
+    const recent = votes.slice(s.turn ? -6 : -4);
+    // Weak residuals alone may be several reflections of a single syllable.
+    return recent.includes(2) && recent.reduce((a,b)=>a+b,0)>=(s.turn ? 6 : 3)
+      && recent.filter(Boolean).length>=(s.turn ? 3 : 2);
+  }
   function remember(s, pcm, limit) {
     s.pre.push(pcm);
     if (s.pre.length > limit) s.pre.splice(0, s.pre.length - limit);
@@ -327,17 +452,21 @@
       listen(s);
     }
   }
-  function frame(s, data) {
-    if (s !== session || document.hidden || (!s.turn && s.phase !== 'listen')) return;
+  function frame(s, data, output, at) {
+    if (s !== session || document.hidden) return;
     if (!eligible()) return sync();
-    const rms = level(data), playbackRms = speaker(s);
+    // Keep both timelines aligned across recognition and sentence gaps.
+    const playbackRms = output ? rememberOutput(s, output) : speaker(s);
+    if ((!s.turn && s.phase !== 'listen') || (Number.isFinite(at) && at+.064 <= s.listenAfter)) return;
+    const rms = level(data);
     if (s.play) wings(playbackRms);
     else if (!s.turn) wings(rms);
     const tail = !s.turn && !s.talking && s.rendered.length > 0;
     const threshold = s.turn ? Math.min(.045, Math.max(.022, playbackRms * .30)) : .012;
     const voiced = rms > threshold;
-    const reject = s.play && s.tapOnly ? 'echo' :
-      !s.talking && rms > .012 && speakerMatch(s, data, rms);
+    const protectedFrame = output && !s.talking && s.room.left > 0;
+    const reject = !protectedFrame && (s.play && s.tapOnly ? 'echo' :
+      !s.talking && rms > .012 && speakerMatch(s, data, rms));
     const pcm = new Int16Array(data.length);
     if (reject !== 'echo') {
       for (let i = 0; i < data.length; i++)
@@ -351,7 +480,18 @@
       if (s.interruptSamples || (reject === 'mixed' && !s.tapOnly)) remember(s, pcm, 8);
       return;
     }
-    if (s.turn || tail) {
+    if (protectedFrame) {
+      // Keep the near-end onset through brief uncertain frames. Never send
+      // the reference or a pre-roll longer than the existing eight frames.
+      remember(s, pcm, 8);
+      if (!newSpeaker(s, data, rms, voiced)) return;
+      s.room.votes.length=0;
+      if (s.turn) {
+        const onset=s.pre;
+        cancelAnswer(s,true);
+        s.pre=onset;
+      }
+    } else if (s.turn || tail) {
       remember(s, pcm, 8);
       s.interruptSamples = voiced ? s.interruptSamples + pcm.length : 0;
       // A tap still stops immediately. A new, distinct voice may also start
@@ -435,6 +575,7 @@
   function playSentence(s, turn, audio, text) {
     const out = s.ctx.createBufferSource();
     out.buffer = audio; out.connect(s.ctx.destination);
+    out.connect(s.input, 0, 1);
     s.play = out;
     s.tapOnly = s.aecOff || audio.sampleRate !== 16000 || audio.numberOfChannels > 2;
     phase(s, 'reply', s.tapOnly ? '鲲语正在回答，点按打断' : '鲲语正在回答，可直接插话', (audio.duration + 5) * 1000, '音频未能播放，麦克风已关闭。');
@@ -560,13 +701,13 @@
       if (s.ctx.state === 'running') await unlocked; else await s.ctx.resume();
       if (session !== s) return;
       if (s.ctx.state !== 'running') throw Error('音频未能启动。请点「重新开始」再试。');
-      await s.ctx.audioWorklet.addModule(localUrl('assets/js/home-voice-input.js'));
+      await s.ctx.audioWorklet.addModule(localUrl('assets/js/home-voice-input.js?v=20261213-paired1'));
       if (session !== s) return;
       s.source = s.ctx.createMediaStreamSource(stream);
-      s.input = new AudioWorkletNode(s.ctx, 'home-voice-input');
+      s.input = new AudioWorkletNode(s.ctx, 'home-voice-input', {numberOfInputs:2, channelCount:1, channelCountMode:'explicit', processorOptions:{paired:true}});
       s.source.connect(s.input); const sink = s.ctx.createGain(); sink.gain.value = 0;
       s.input.connect(sink).connect(s.ctx.destination);
-      s.input.port.onmessage = event => {try {frame(s,event.data);} catch (_) {fail(s,'语音连接已断开。');}};
+      s.input.port.onmessage = event => {try {frame(s,event.data.samples || event.data,event.data.output,event.data.at);} catch (_) {fail(s,'语音连接已断开。');}};
       const url = localUrl('api/asr'); url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       const ws = new WebSocket(url); s.ws = ws;
       phase(s, 'connect', '正在连接语音识别…', 10000, '语音识别未连接，麦克风已关闭。');
