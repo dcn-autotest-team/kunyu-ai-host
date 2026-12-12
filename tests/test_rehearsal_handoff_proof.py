@@ -67,8 +67,8 @@ class RehearsalHandoffProof(unittest.TestCase):
     def test_marked_before_immediate_handoff(self):
         self.complete()
         self.p.route("**/console.html?**", lambda route:route.fulfill(content_type="text/html",body="handoff"))
-        self.p.once("dialog", lambda dialog: dialog.accept())
         self.p.locator("nav[data-meeting-flow] .kt-flow-next").evaluate("b=>b.click()")
+        self.action("yes")
         self.p.wait_for_url("**/console.html?agenda=loaded#meetingAgenda")
         handed = self.p.evaluate("sessionStorage.getItem('kunyu.console.agenda')")
         self.assertEqual(handed, self.plan)

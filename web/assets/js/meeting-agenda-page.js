@@ -106,7 +106,12 @@
     /* ── 正式播控：默认隔离彩排；只有显式 ?rehearsal=1&remote=1（或本机）才接真实舞台。
        租约单持有：接管后编导台自动只读，现场播报由本页发出。 ── */
     const live = window.KunyuRehearsal || null;
-    let liveSig = '';
+    let liveSig = '', liveChanging = false;
+    const ask = (...args) => {
+        if (window.KunyuMeetingAgendaDesk?.confirmAction) return KunyuMeetingAgendaDesk.confirmAction(...args);
+        status.textContent = '确认窗口未加载，请刷新页面。';
+        return false;
+    };
     const liveWritable = () => !!(live && live.status && live.status().writable);
     const liveStageOnline = () => !!(live && live.status && live.status().stageOnline);
     const liveReady = () => !!(live && live.enabled && liveWritable() && liveStageOnline());
@@ -141,49 +146,69 @@
         liveBar.dataset.tone = tone;
         liveConnect.hidden = !!(enabled && st && st.writable);
         liveConnect.textContent = enabled ? '接正式播控' : '启用正式播控';
-        liveConnect.disabled = !!(requested && !enabled);
+        liveConnect.disabled = liveChanging || !!(requested && !enabled);
+        liveRelease.disabled = liveChanging;
         liveRelease.hidden = !(enabled && st && st.writable);
         const sig = [enabled, !!(st && st.writable), !!(st && st.stageOnline)].join('|');
         if (sig !== liveSig) { liveSig = sig; desk?.refresh?.(); syncLiveFrame(); }
     }
 
     async function connectLive() {
-        if (!live) return;
+        if (!live || liveChanging) return;
         if (!live.enabled) {
             const phase = desk?.getState?.().phase;
             if (['running', 'waiting', 'taken-over'].includes(phase)) {
                 status.textContent = '先结束当前彩排，再启用正式播控。';
                 return;
             }
-            if (desk?.hasUnsaved?.() && !confirm('启用正式播控会重载本页，未保存的环节修改会丢失。继续？')) return;
+            if (desk?.hasUnsaved?.() && !await ask('启用正式播控？', '本页将重新加载，未保存的环节修改会丢失。', '继续启用')) return;
             location.assign(liveTarget());
             return;
         }
         if (liveWritable()) return;
-        if (!confirm('接管本场播控？接管后编导台会变成只读，现场播报由本页发出。')) return;
-        liveConnect.disabled = true;
+        const lease = live.state?.lease?.id;
+        if (!await ask('接管本场播控？', '现场播报将由本页发出，编导台将变为只读。', '接管播控')) return;
+        // Polling continues behind a modal. Never take control from a different holder.
+        if (liveChanging || liveWritable() || lease !== live.state?.lease?.id) {
+            status.textContent = '播控状态已变化，请重新确认。';
+            return;
+        }
+        liveChanging = liveConnect.disabled = true;
         try {
             await live.takeover();
             status.textContent = '已接管正式播控。';
         } catch (err) {
             status.textContent = '接管失败：' + (err.message || '请确认舞台在线');
         } finally {
-            liveConnect.disabled = false;
+            liveChanging = false;
             refreshLiveBar();
         }
     }
 
     async function releaseLive() {
-        if (!live || !liveWritable()) return;
+        if (!live || liveChanging || !liveWritable()) return;
         const phase = desk?.getState?.().phase;
         if (['running', 'waiting', 'taken-over'].includes(phase)) {
             status.textContent = '先结束本轮正式主持，再交还播控。';
             return;
         }
-        if (!confirm('交还播控？交还后本页只能看，不能再播报。')) return;
-        try { await live.release(); } catch (_) { /* 已过期或已交还 */ }
-        status.textContent = '已交还正式播控。';
-        refreshLiveBar();
+        const lease = live.status().leaseId;
+        if (!await ask('交还播控？', '交还后本页只能查看，不能再向会场播报。', '交还播控')) return;
+        if (liveChanging || !liveWritable() || lease !== live.status().leaseId ||
+            ['running', 'waiting', 'taken-over'].includes(desk?.getState?.().phase)) {
+            status.textContent = '播控状态已变化，请重新确认。';
+            return;
+        }
+        liveChanging = liveRelease.disabled = true;
+        try {
+            await live.release();
+            status.textContent = '已交还正式播控。';
+        } catch (err) {
+            status.textContent = '交还未确认：' + (err.message || '请核对播控状态');
+        } finally {
+            liveChanging = false;
+            refreshLiveBar();
+        }
     }
 
     /* 接上播控后把舞台实时帧贴到节目形象位置：既能看到导播画面，
@@ -497,9 +522,8 @@
         showCaption(plan.chunks[index]);
     }
 
-    function playMedia(el, blob, text, signal, options) {
-        const opts = options || {};
-        const showVideo = opts.showVideo === true;
+    function playMedia(el, blob, text, signal) {
+        const showVideo = el === stageVideo;
         return new Promise((resolve, reject) => {
             const url = URL.createObjectURL(blob);
             let done = false, raf = 0;
@@ -509,6 +533,7 @@
                 el.onended = null;
                 el.onerror = null;
                 el.onloadedmetadata = null;
+                audio.removeEventListener('change', syncSound);
                 signal.removeEventListener('abort', abort);
                 try { el.pause(); } catch (_) { /* 已停止 */ }
             };
@@ -541,26 +566,27 @@
                 try { URL.revokeObjectURL(el._agendaUrl); } catch (_) { /* 已释放 */ }
             }
             if (el === stageVideo) el._agendaUrl = url;
-            el.src = url;
-            el.muted = !!opts.muted;
-            const started = el.play();
-            if (!started) return;
-            started.then(() => {
-                if (!done) tick();
-            }).catch(err => {
-                if (opts.muted) { finish(err); return; }
-                /* 浏览器拦了有声自动播放：改成静音继续演，画面与字幕不受影响。 */
+            // 只在本段本机媒体上切换，不重置进度、不重新合成，也不发舞台指令。
+            // 浏览器拦截时退回静音，允许用下一次主动勾选在同一段重试。
+            let attempt = 0;
+            async function syncSound() {
+                if (done || signal.aborted || el.ended) return;
+                const id = ++attempt;
+                el.muted = !audio.checked;
                 try {
-                    el.muted = true;
-                    el.play().then(() => {
-                        if (done) return;
-                        status.textContent = showVideo
-                            ? '浏览器阻止了声音，已静音播放数字人画面。'
-                            : '浏览器阻止了声音，彩排转为静音。';
-                        tick();
-                    }).catch(next => finish(next));
-                } catch (next) { finish(next); }
-            });
+                    await el.play();
+                    if (!done && id === attempt && !raf) tick();
+                } catch (err) {
+                    if (done || id !== attempt) return;
+                    if (el.muted || err?.name !== 'NotAllowedError') { finish(err); return; }
+                    audio.checked = false;
+                    status.textContent = '浏览器阻止了声音，已静音。重新勾选「按节目音色出声」可重试。';
+                    syncSound();
+                }
+            }
+            el.src = url;
+            audio.addEventListener('change', syncSound);
+            syncSound();
         });
     }
 
@@ -569,6 +595,11 @@
     function playCaptionOnly(text, signal) {
         return new Promise((resolve, reject) => {
             showStageImage();
+            // 纯字幕段没有可解除静音的媒体；不从头重播已走过的串词。
+            const nextSound = () => {
+                if (audio.checked) status.textContent = '本段只有字幕，将从下一段开始在本机出声。';
+            };
+            audio.addEventListener('change', nextSound);
             const duration = Math.min(24, Math.max(1.2, String(text).length * 0.17));
             const plan = captionPlan(text, duration);
             const startedAt = performance.now();
@@ -578,6 +609,7 @@
                 done = true;
                 if (raf) cancelAnimationFrame(raf);
                 signal.removeEventListener('abort', abort);
+                audio.removeEventListener('change', nextSound);
                 clearCaption();
                 if (error) reject(error); else resolve();
             };
@@ -854,7 +886,6 @@
                 signal.addEventListener('abort', abort, { once: true });
                 if (signal.aborted) { abort(); return; }
 
-                const wantSound = audio.checked;
                 /* 每个环节重新尝试一次数字人画面：会议结束后无需刷新页面即可恢复。 */
                 videoBlocked = '';
                 const withVideo = videoAllowed();
@@ -863,9 +894,9 @@
                     status.textContent = '正在生成数字人画面（共 ' + parts.length + ' 段）…';
                 } else if (videoBlocked) {
                     status.textContent = '数字人画面不可用：' + videoBlocked
-                        + '；改用' + (wantSound ? '节目音色音频' : '字幕') + '彩排。';
+                        + '；改用' + (audio.checked ? '节目音色音频' : '字幕') + '彩排。';
                 } else {
-                    status.textContent = wantSound
+                    status.textContent = audio.checked
                         ? '正在用节目音色试演：' + voiceText() + '。'
                         : '正在静音演练：字幕跟随串词节奏。';
                 }
@@ -883,15 +914,18 @@
                             : null;
                         if (item.video && !announced) {
                             announced = true;
-                            status.textContent = (wantSound ? '数字人正在串讲：' : '静音彩排：数字人正在串讲，字幕跟随串词。')
-                                + (wantSound ? (programme.avatar?.name || '节目形象') + ' · ' + voiceText() : '');
+                            status.textContent = (audio.checked ? '数字人正在串讲：' : '静音彩排：勾选「按节目音色出声」可随时开启本机声音。')
+                                + (audio.checked ? (programme.avatar?.name || '节目形象') + ' · ' + voiceText() : '');
+                        }
+                        // 静音时预取的无画面段没有音频，若已勾选则在开播前补取。
+                        if (!item.video && !item.blob && audio.checked) {
+                            item.blob = await synthesize(parts[i], signal);
+                            if (signal.aborted) throw new Error('彩排已停止。');
                         }
                         if (item.video) {
-                            await playMedia(stageVideo, item.blob, parts[i], signal,
-                                { showVideo: true, muted: !wantSound });
-                        } else if (item.blob && wantSound) {
-                            await playMedia(new Audio(), item.blob, parts[i], signal,
-                                { showVideo: false, muted: false });
+                            await playMedia(stageVideo, item.blob, parts[i], signal);
+                        } else if (item.blob && audio.checked) {
+                            await playMedia(new Audio(), item.blob, parts[i], signal);
                         } else {
                             await playCaptionOnly(parts[i], signal);
                         }
@@ -923,7 +957,7 @@
                     window.KunyuMeetingFlow?.markRehearsed?.(runPlan);
                 }
                 if (['idle', 'complete', 'taken-over'].includes(phase)) resetStage();
-                audio.disabled = ['running', 'waiting', 'taken-over'].includes(phase);
+                audio.disabled = phase === 'taken-over';
                 audition.disabled = ['running', 'waiting', 'taken-over'].includes(phase);
                 onState(state);
             }
@@ -1043,7 +1077,7 @@
 
     /* 编导台把交接单送到本页编辑；改好后从这里带回编导台（只载入运行单，不启动播报）。
        唯一入口是流程条的「下一步」，页头不再放第二个同名按钮。 */
-    function handoffToDirector() {
+    async function handoffToDirector() {
         if (embedded) return;
         if (!desk) {
             ui.querySelector('button')?.focus();
@@ -1054,8 +1088,13 @@
         try {
             const cues = desk.getCues();
             if (!cues.length) { status.textContent = '议程为空，无法交接。'; return; }
-            if (!confirm('把当前 ' + cues.length + ' 个环节载入正式编导台？只载入运行单，不启动播报。')) return;
             const plan = KunyuKickoffCore.exportPlan(cues);
+            if (!await ask('交给正式编导台？', '将载入当前 ' + cues.length + ' 个环节，不会开始播报。', '载入节目单')) return;
+            if (!desk || desk.hasUnsaved?.() || !['idle', 'complete'].includes(desk.getState().phase) ||
+                KunyuKickoffCore.exportPlan(desk.getCues()) !== plan) {
+                status.textContent = '节目单或彩排状态已变化，请重新确认。';
+                return;
+            }
             saveAgendaPlan(cues);
             try { sessionStorage.setItem('kunyu.meeting-agenda.rundown', pageRundown); sessionStorage.setItem('kunyu.rehearsal.rundown.v1', pageRundown); } catch (_) { /* ignore */ }
             sessionStorage.setItem('kunyu.console.agenda', plan);

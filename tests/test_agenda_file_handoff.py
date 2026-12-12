@@ -189,7 +189,8 @@ class AgendaFileHandoff(unittest.TestCase):
         expect(p.locator('[data-v=summary]')).to_have_text('12 个环节 · 180 分钟')
         # 2026-12-11 去重：页头不再放「交给正式编导台」，交接只走流程条「下一步」。
         expect(p.locator('nav[data-meeting-flow] .kt-flow-next')).to_be_visible()
-        p.on('dialog',lambda d:d.accept())
         p.locator('nav[data-meeting-flow] .kt-flow-next').click()
-        p.wait_for_function("!sessionStorage.getItem('kunyu.console.agenda')",timeout=10000)
+        p.get_by_role('dialog').get_by_role('button', name='载入节目单').click()
+        p.wait_for_url('**/console-next.html**',timeout=10000)
         expect(p.locator('#list [data-rundown-cue]')).to_have_count(12)
+        self.assertIsNone(p.evaluate("sessionStorage.getItem('kunyu.console.agenda')"))

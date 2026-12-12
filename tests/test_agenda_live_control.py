@@ -145,7 +145,12 @@ class AgendaLiveControl(unittest.TestCase):
         p.route('**/api/show/command', show_command)
         p.route('**/api/show/frame*', show_frame)
         p.route('**/api/agenda/video', agenda_video)
-        p.on('dialog', lambda dialog: dialog.accept())
+        native = []
+        def on_dialog(dialog):
+            native.append(dialog.message)
+            dialog.dismiss()
+        p.on('dialog', on_dialog)
+        self.addCleanup(lambda: self.assertEqual(native, []))
 
     def _open(self, query='?rehearsal=1&remote=1'):
         plan = quote(json.dumps(PLAN, ensure_ascii=False), safe='')
@@ -159,6 +164,7 @@ class AgendaLiveControl(unittest.TestCase):
         expect(p.locator('#agendaLiveState')).to_contain_text('未接管正式播控')
 
         p.locator('#agendaLiveConnect').click()
+        p.get_by_role('button', name='接管播控', exact=True).click()
         expect(p.locator('#agendaLiveState')).to_contain_text('已接管 · 大屏在线')
         expect(p.locator('#agendaLiveConnect')).to_be_hidden()
         expect(p.locator('#agendaLiveRelease')).to_be_visible()
@@ -177,6 +183,84 @@ class AgendaLiveControl(unittest.TestCase):
             self.assertIn('say_text', self.actions)
         # The agenda page is a show-control client here, not the isolated MP4 page.
         self.assertEqual(self.video_requests, 0)
+
+    def test_cancel_is_safe_and_the_dialog_fits_both_themes(self):
+        p = self.p
+        self._open()
+        trigger = p.locator('#agendaLiveConnect')
+        box = p.get_by_role('dialog', name='接管本场播控？')
+        for width in (320, 390, 1366):
+            for theme in ('light', 'dark'):
+                with self.subTest(width=width, theme=theme):
+                    p.set_viewport_size({'width': width, 'height': 760})
+                    p.evaluate('theme => document.documentElement.dataset.theme = theme', theme)
+                    trigger.click()
+                    expect(box).to_contain_text('编导台将变为只读')
+                    expect(box.get_by_role('button', name='取消')).to_be_focused()
+                    self.assertTrue(box.evaluate("""d => d.matches(':modal') &&
+                        d.scrollWidth <= d.clientWidth && d.getBoundingClientRect().left >= 0 &&
+                        d.getBoundingClientRect().right <= innerWidth &&
+                        [...d.querySelectorAll('button')].every(b=>b.offsetHeight>=44)"""))
+                    p.keyboard.press('Escape' if theme == 'dark' else 'Enter')
+                    expect(box).to_be_hidden()
+                    expect(trigger).to_be_focused()
+                    self.assertEqual(self.actions, [])
+
+    def test_explicit_confirmation_only_once_and_release_cancel(self):
+        p = self.p
+        self._open()
+        p.locator('#agendaLiveConnect').evaluate('b => { b.click(); b.click() }')
+        expect(p.locator('dialog[open]')).to_have_count(1)
+        p.keyboard.press('Tab')
+        yes = p.get_by_role('button', name='接管播控', exact=True)
+        expect(yes).to_be_focused()
+        yes.evaluate('b => { b.click(); b.click() }')
+        release = p.locator('#agendaLiveRelease')
+        expect(release).to_be_visible()
+        self.assertEqual(self.actions, ['lease_acquire'])
+        release.click()
+        box = p.get_by_role('dialog', name='交还播控？')
+        box.get_by_role('button', name='取消').click()
+        expect(release).to_be_focused()
+        self.assertEqual(self.actions, ['lease_acquire'])
+        release.click()
+        box.get_by_role('button', name='交还播控').click()
+        expect(p.locator('#agendaLiveConnect')).to_be_visible()
+        self.assertEqual(self.actions, ['lease_acquire', 'lease_release'])
+
+    def test_lease_changed_while_asking_requires_new_confirmation(self):
+        p = self.p
+        self._open()
+        p.locator('#agendaLiveConnect').click()
+        expect(p.locator('.ma-confirm')).to_be_visible()
+        with self.lock:
+            self.show['lease'] = {'id':'L2', 'actor':'其他编导', 'expires_at':9_000_000_000_000_000}
+            self.show['revision'] += 1
+        p.evaluate('KunyuRehearsal.refresh()')
+        expect(p.locator('#agendaLiveState')).to_contain_text('其他编导')
+        p.get_by_role('button', name='接管播控', exact=True).click()
+        expect(p.locator('#agendaAudioStatus')).to_contain_text('重新确认')
+        self.assertEqual(self.actions, [])
+
+    def test_nested_editor_cancel_keeps_draft_and_pagehide_cancels_takeover(self):
+        p = self.p
+        self._open()
+        p.locator('[data-a=editor]').click()
+        name = p.locator('[data-v=name]')
+        name.fill('未保存的片段')
+        close = p.locator('[data-a=close]')
+        close.click()
+        expect(p.locator('dialog[open]')).to_have_count(2)
+        p.keyboard.press('Escape')
+        expect(close).to_be_focused()
+        expect(name).to_have_value('未保存的片段')
+        close.click()
+        p.get_by_role('button', name='放弃修改').click()
+        expect(p.locator('dialog[open]')).to_have_count(0)
+        p.locator('#agendaLiveConnect').click()
+        p.evaluate("window.dispatchEvent(new Event('pagehide'))")
+        expect(p.locator('dialog[open]')).to_have_count(0)
+        self.assertEqual(self.actions, [])
 
     def test_without_params_the_page_stays_isolated(self):
         p = self.p
