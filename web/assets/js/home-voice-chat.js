@@ -701,10 +701,10 @@
       if (s.ctx.state === 'running') await unlocked; else await s.ctx.resume();
       if (session !== s) return;
       if (s.ctx.state !== 'running') throw Error('音频未能启动。请点「重新开始」再试。');
-      await s.ctx.audioWorklet.addModule(localUrl('assets/js/home-voice-input.js?v=20261213-paired1'));
+      await s.ctx.audioWorklet.addModule(localUrl('assets/js/home-voice-input.js?v=20261213-paired2'));
       if (session !== s) return;
       s.source = s.ctx.createMediaStreamSource(stream);
-      s.input = new AudioWorkletNode(s.ctx, 'home-voice-input', {numberOfInputs:2, channelCount:1, channelCountMode:'explicit', processorOptions:{paired:true}});
+      s.input = new AudioWorkletNode(s.ctx, 'home-voice-input', {numberOfInputs:2, channelCount:2, channelCountMode:'clamped-max', processorOptions:{paired:true}});
       s.source.connect(s.input); const sink = s.ctx.createGain(); sink.gain.value = 0;
       s.input.connect(sink).connect(s.ctx.destination);
       s.input.port.onmessage = event => {try {frame(s,event.data.samples || event.data,event.data.output,event.data.at);} catch (_) {fail(s,'语音连接已断开。');}};

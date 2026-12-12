@@ -4745,7 +4745,7 @@ function updateAiState(brain, data) {
     const now = Date.now();
     if (!brain) {
         clearThinking();
-        setAiState('closed');
+        setAiState(_ttsSpeaking ? 'speaking' : 'closed');
         return;
     }
     if (brain.state === 'closed') {
@@ -5494,8 +5494,20 @@ function renderHostStageSidebar(brain) {
     if (announce) announce.textContent = '屏幕资料已更新：' + kind;
 }
 
+// 会前独立播报走当前媒体通道。空会议轮询不是「播报结束」，更不能清掉刚来的字幕。
+function keepIdleHostCue(data) {
+    if (lastBrain || data.running !== false || data.meeting_id || !sessionid
+            || (data.sessionid != null && String(data.sessionid) !== String(sessionid))
+            || !_dcSeen || dc?.readyState !== 'open' || pc?.connectionState !== 'connected'
+            || stageCaptionEl()?.dataset.captionSource !== 'host') return false;
+    if (_capTimer !== null) return true;  // 已收到 end，保留原来的收尾计时，不续时。
+    // 只有 start、没有 end 时按现有语速下限（每秒两字）加收尾时间兜底。
+    return !!_hostCue && !!_capAt && Date.now() - _capAt < CAPTION_HOLD_MS + _capChunkRaw.length * 500;
+}
+
 function renderStatus(data) {
     const brain = data.brain;
+    if (!brain && !keepIdleHostCue(data)) clearStageCaptionNow();
     lastStatusData = data || {};
     renderAppCaptureStatus(data, brain);
     renderAbnormalBanner(data);
@@ -5553,7 +5565,6 @@ function renderStatus(data) {
         document.getElementById('btnMinutes').style.display = lastMinutes ? 'inline-flex' : 'none';
         document.getElementById('minutesFoot').style.display = lastMinutes ? 'block' : 'none';
         document.getElementById('partialText').textContent = '';
-        clearStageCaptionNow();
         updateButtons();
         return;
     }

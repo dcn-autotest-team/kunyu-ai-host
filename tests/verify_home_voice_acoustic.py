@@ -48,10 +48,17 @@ def male_reply(seconds):
     return pcm_wave(speech('awb', text, 2.24 if seconds > 1 else .32, .72))
 
 
-def pcm_wave(data):
+def opposite_reply(seconds):
+    # A near-left mic hears the left speaker even when (L+R)/2 is zero.
+    data = speech('slt', 'Hello everyone today we are reviewing the meeting agenda together',
+                  2.24 if seconds > 1 else .32, .87)
+    return pcm_wave(tuple(value for x in data for value in (x, -x)), channels=2)
+
+
+def pcm_wave(data, channels=1):
     buf = io.BytesIO()
     with wave.open(buf, 'wb') as out:
-        out.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
+        out.setparams((channels, 2, 16000, 0, 'NONE', 'not compressed'))
         out.writeframes(struct.pack('<%dh' % len(data), *data))
     return buf.getvalue()
 
@@ -353,6 +360,12 @@ class Stress(AudioFixture):
 
 class DelayedOutput(AudioFixture):
     """AEC was reported active, but the handset still captures a late copy."""
+
+    async def test_opposite_channels_do_not_restart_asr(self):
+        await self.run_case('anti-phase playback, mic near left speaker', DIRECT, reply=opposite_reply)
+
+    async def test_opposite_channels_allow_natural_interruption(self):
+        await self.run_case('interruption over anti-phase playback', DIRECT, talk=True, reply=opposite_reply)
 
     async def test_delayed_speaker_does_not_talk_to_itself(self):
         await self.run_case('920 ms speaker return', [[14720, .58]], moving=True)
