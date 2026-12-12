@@ -155,6 +155,8 @@ class AfterMeetingStaticTest(unittest.TestCase):
         self.assertIn("payload.ok === true || payload.code === 0", js)
         self.assertIn("typeof payload.code === 'string'", js)
         self.assertIn("payload.error.code", js)
+        # R36：服务端 404 minutes_not_found 可在顶层带只读 meeting，页面兼容两种位置。
+        self.assertIn("payload.meeting || (payload.data && payload.data.meeting)", js)
         self.assertIn("code === 'not_found'", js)
         self.assertIn("code === 'unconfigured'", js)
 
@@ -538,12 +540,20 @@ class AfterMeetingBrowserTest(unittest.IsolatedAsyncioTestCase):
         await self.page.screenshot(path=str(SHOTS / "R35-empty-known-range.png"), full_page=True)
 
     async def test_not_found_with_meeting_payload_keeps_known_range(self):
-        # 前瞻：404 minutes_not_found 若带 meeting（同一有效 token），空态也要显示已知时间。
+        # R36：404 minutes_not_found 带 meeting（同一有效 token）时，空态显示标题/主持人/时间。
         await self.open("?t=" + NOT_FOUND_WITH_MEETING)
         await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "empty")
         await expect(self.page.locator("#amStateTitle")).to_have_text("这场会议没有可查看的纪要")
+        await expect(self.page.locator("#amTitle")).to_have_text("产品联调周会")
+        await expect(self.page.locator("#amHost")).to_have_text("主持人 · 李雷")
+        await expect(self.page.locator("#amHost")).to_be_visible()
         await expect(self.page.locator("#amWhen")).to_contain_text("2026-12-11")
         await expect(self.page.locator("#amWhen")).not_to_contain_text("会议时间不可用")
+        await expect(self.page.locator("#amWhen")).not_to_contain_text("正在读取")
+        # 没有正文就不得放行下载/复制/打印。
+        await expect(self.page.locator("#amCopy")).to_be_disabled()
+        await expect(self.page.locator("#amDownload")).to_be_disabled()
+        await self.page.screenshot(path=str(SHOTS / "R36-not-found-known-meeting.png"), full_page=True)
 
     async def test_empty_minutes_without_time_stays_neutral(self):
         # R35：没有真实 meeting 时间时只给中性文案，绝不编造日期。

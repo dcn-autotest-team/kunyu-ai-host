@@ -773,17 +773,22 @@ _PAGE_RE = re.compile(r"[1-9][0-9]?")
 _MEDIA_HEADERS = {**_SHARE_PAGE_HEADERS, "X-Content-Type-Options": "nosniff"}
 
 
-def _share_error(code: str, message: str, status: int) -> web.Response:
-    """公开分享错误体：同时给 ok/error 与既有 code/message，客户端契约统一。"""
+def _share_error(code: str, message: str, status: int, meeting=None) -> web.Response:
+    """公开分享错误体：同时给 ok/error 与既有 code/message，客户端契约统一。
+
+    meeting 只用于 minutes_not_found：调用方仅回显 title/started_at/ended_at/host
+    这四个只读字段，绝不带正文、转写或路径。
+    """
+    body = {
+        "ok": False,
+        "code": code,
+        "message": message,
+        "error": {"code": code, "message": message},
+    }
+    if meeting is not None:
+        body["meeting"] = meeting
     return web.json_response(
-        {
-            "ok": False,
-            "code": code,
-            "message": message,
-            "error": {"code": code, "message": message},
-        },
-        status=status,
-        headers=_SHARE_ERROR_HEADERS,
+        body, status=status, headers=_SHARE_ERROR_HEADERS,
     )
 
 
@@ -822,6 +827,29 @@ def _share_meeting(meeting_id: str):
     return meta, text
 
 
+def _share_meeting_echo(meeting_id: str):
+    """minutes_not_found 的只读回显：meetings 表最近一次运行的 title/起止时间。
+
+    只查 meetings 元数据（不碰 minutes_docs/turns/items/markdown、不拼路径）；
+    没有该 meeting_id 或 DB 不可用时返回 None，调用方保持原 404 体，不伪造会议。
+    """
+    try:
+        conn = connect(meeting_db_path())
+        try:
+            row = conn.execute(
+                "SELECT title, started_at, ended_at FROM meetings "
+                "WHERE meeting_id=? "
+                "ORDER BY COALESCE(updated_at, created_at, '') DESC, meeting_key DESC "
+                "LIMIT 1", (meeting_id,),
+            ).fetchone()
+        finally:
+            conn.close()
+        return dict(row) if row else None
+    except Exception:  # noqa: BLE001 - 回显元信息失败不影响错误码与隐私边界
+        logger.warning("[HOST] share minutes 404 meta read failed", exc_info=True)
+        return None
+
+
 def _share_expires_iso(exp_ms: int) -> str:
     return (
         datetime.fromtimestamp(exp_ms / 1000, tz=timezone.utc)
@@ -831,7 +859,11 @@ def _share_expires_iso(exp_ms: int) -> str:
 
 
 async def public_minutes(request):
-    """GET /api/public/minutes/{token}：无鉴权、单场、只读。"""
+    """GET /api/public/minutes/{token}：无鉴权、单场、只读。
+
+    200 带 meeting.title（无标题给空串，不伪造）；minutes_not_found 404 只对
+    已验签 token 回显该 meeting_id 的 title/started_at/ended_at/host，不带正文。
+    """
     if not share_token.configured():
         return _share_error(
             "share_unavailable", "分享链接未配置", 503,
@@ -846,7 +878,25 @@ async def public_minutes(request):
         logger.exception("[HOST] public minutes read failed")
         return _share_error("unavailable", "纪要暂时不可用", 503)
     if not text:
-        return _share_error("minutes_not_found", "纪要不存在或尚未生成", 404)
+        # 只回显会议元信息；没有 meetings 行时保持原 404 体（不伪造标题/时间）。
+        echo_meta = await asyncio.to_thread(
+            _share_meeting_echo, parsed["meeting_id"])
+        echo = None
+        if echo_meta:
+            try:
+                host = await asyncio.to_thread(
+                    _share_meeting_host, request.app, parsed["meeting_id"])
+            except Exception:  # noqa: BLE001 - 主持人缺失不影响空态
+                host = None
+            echo = {
+                "id": parsed["meeting_id"],
+                "title": echo_meta.get("title") or "",
+                "started_at": echo_meta.get("started_at"),
+                "ended_at": echo_meta.get("ended_at"),
+                "host": host,
+            }
+        return _share_error(
+            "minutes_not_found", "纪要不存在或尚未生成", 404, meeting=echo)
     try:
         host = await asyncio.to_thread(
             _share_meeting_host, request.app, parsed["meeting_id"])

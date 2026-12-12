@@ -311,6 +311,8 @@
 
 跨窗口同步（`BroadcastChannel 'kunyu.rehearsal-plan.v1'`）：保存成功广播；空闲且没在编辑（无 `dialog[open]`、焦点不在输入框）的页面经页面注册的 `onRemote` 静默换成新版，dirty 页面立刻升级成人工裁决横幅，正在编辑或页面没注册 `onRemote` 时只弹一条提示、**不动版本镜像**（否则会把旧内容当成最新版静默覆盖）。广播只在同一浏览器的标签页之间生效，跨浏览器/跨机器仍靠 409 兜底。挂起在裁决上的修改关页/刷新会被 `beforeunload` 拦一次（`KunyuRehearsalPlan.unsynced()`），裁决完成后不再拦。回归 `tests/test_rehearsal_plan_wiring.py::WiringBrowserEvidence::test_second_window_conflict_stops_and_keep_local_retries_once`（含 A→B 广播收敛、beforeunload 拦截/放行）。
 
+**自动同步会被未提交改动整轮跳过（2026-12-12 实测）**：`kunyu-git-sync.timer` 每 5 分钟 fetch 一次，但只要工作树有**已跟踪文件的未提交改动**，整轮就 `skip: working tree has local changes (N paths)`，既拉不到新提交也不重启——`journalctl -u kunyu-git-sync.service` 里连续看到 skip 就是这个原因。先让写这些文件的会话提交（或确认可提交后由主控提交），再跑 `/usr/bin/python3 -I scripts/git_sync.py --dry-run` 确认变成 `up to date`/`pull`。未跟踪文件（如新的 gate artifact）不挡同步。
+
 **150 上「改完 ≠ 生效」（2026-12-11 复核）**：本机 `/root/kunyu-app` 就是源码真身，`web/` 静态文件保存即被 8010 直接读取（新开/刷新页面立刻拿到新前端），但 **Python 改动只在 `systemctl restart kunyu-app` 后进内存**；`git push backup main` 对本机是备份，`kunyu-git-sync` 拉到的 `HEAD` 与本地相同时是 `noop`、不会重启。所以本机改完 server/*.py 要自己重启并盯 `systemctl show kunyu-app -p ExecMainStartTimestamp`，不要看 GitHub 版本号就以为已部署。
 
 
