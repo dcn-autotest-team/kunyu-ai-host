@@ -2591,7 +2591,7 @@ function showToast(msg, kind) {
 let stagePhase = 'idle';
 let openingStartedAt = 0, openingTicker = null, openingHideTimer = null;
 let frameGen = 0;
-let mediaAnswerAt = null, videoTrackSeen = false;
+let mediaAnswerAt = null, videoTrackSeen = false, firstFrameHint = '';
 let cancelFrameWatch = null, autoStartAfterFrame = null;
 const FIRST_FRAME_WAIT_MS = 25000;  // 超时只提示重试，不关会、不重拨；迟来的首帧仍可恢复
 
@@ -2606,10 +2606,29 @@ function showOpeningStep(text) {
     if (stagePhase === 'opening') setStatusCopy(null, text);
 }
 
+// 轨道事件只说明已协商。只读现有统计，不增加轮询，也不把解码计数当作出画。
+function firstFrameEvidence(rows) {
+    if (!rows.length) return '媒体已连接，暂无视频收包记录。请检查发送端是否出画。';
+    if (rows.some(r => r.framesDecoded > 0)) return '视频已解码，播放器尚未显示。可继续等待或重新打开。';
+    if (rows.some(r => r.bytesReceived > 0 || r.packetsReceived > 0)) {
+        return rows.every(r => r.framesDecoded === 0)
+            ? '已收到视频数据，尚未解码。请检查关键帧和浏览器兼容性。'
+            : '已收到视频数据，解码状态未知。可继续等待或重新打开。';
+    }
+    if (rows.every(r => r.bytesReceived === 0 || r.packetsReceived === 0))
+        return '媒体已连接，尚未收到视频数据。请检查发送端和网络。';
+    return '';
+}
+
 function showDelayedPicture() {
-    setStatusCopy('尚未收到画面首帧', videoTrackSeen
-        ? '视频轨道已接入，但浏览器还没有解码出画面。可继续等待或重新打开。'
-        : '服务已应答，但浏览器还没有收到视频轨道。可继续等待或重新打开。');
+    if (stagePhase !== 'delayed') return;
+    const pending = pc && (['new', 'checking', 'disconnected', 'failed'].includes(pc.iceConnectionState)
+        || ['new', 'connecting', 'disconnected', 'failed'].includes(pc.connectionState));
+    const hint = !videoTrackSeen ? '服务已应答，但浏览器还没有收到视频轨道。可继续等待或重新打开。'
+        : pending ? '媒体连接尚未建立。请检查网络或媒体中继，页面会继续等待。'
+        : firstFrameHint || '视频轨道已接入，尚未确认首帧解码。可继续等待或重新打开。';
+    if (document.getElementById('videoStatusSub')?.textContent !== hint)
+        setStatusCopy('尚未收到画面首帧', hint);
 }
 
 function setStatusCopy(title, sub) {
@@ -2619,12 +2638,21 @@ function setStatusCopy(title, sub) {
     if (subEl && sub) subEl.textContent = sub;
 }
 
+// 首帧到达后，固有尺寸也可能暂时丢失。只反映播放器状态，不重拨、不动会中控制权。
+function pictureUnavailable() {
+    if (stagePhase !== 'live') return false;
+    const video = document.getElementById('video');
+    return !video?.srcObject || video.readyState < 2 || !video.videoWidth || !video.videoHeight;
+}
+
 function updateSessionBadge() {
     const badge = document.getElementById('sessionBadge');
     const badgeText = document.getElementById('sessionBadgeText');
     const badgeDot = badge ? badge.querySelector('.kt-dot') : null;
     let text = '画面未打开', on = false, busy = false;
-    if (stagePhase === 'live') { text = '画面已打开'; on = true; }
+    const pictureLost = pictureUnavailable();
+    if (pictureLost) { text = '画面暂不可用'; busy = true; }
+    else if (stagePhase === 'live') { text = '画面已打开'; on = true; }
     else if (stagePhase === 'opening') { text = '正在打开画面'; busy = true; }
     else if (stagePhase === 'delayed') { text = '未收到画面首帧'; }
     else if (stagePhase === 'error') { text = '画面没有打开'; }
@@ -2636,10 +2664,10 @@ function updateSessionBadge() {
     if (badgeDot) badgeDot.className = 'kt-dot ' + (on ? 'is-on' : busy ? 'is-busy' : 'is-off');
     const stageText = document.getElementById('stageLiveText');
     if (stageText) stageText.textContent = stagePhase !== 'live' ? (stagePhase === 'delayed' ? '等待首帧' : stagePhase === 'opening' ? '正在打开' : '未打开')
-        : statusUnavailable ? '会议状态待确认' : !liveMeeting ? '画面已打开'
+        : statusUnavailable ? '会议状态待确认' : pictureLost ? '画面暂不可用' : !liveMeeting ? '画面已打开'
         : pendingRebind ? '正在接回会议' : spectatorTab ? '本页未接管' : 'AI 主持中';
     const stageDot = document.getElementById('stageDot');
-    if (stageDot) stageDot.style.opacity = stagePhase === 'live' ? '1' : stagePhase === 'opening' ? '.7' : '.4';
+    if (stageDot) stageDot.style.opacity = on ? '1' : busy ? '.7' : '.4';
 }
 
 function setSession(sid) {
@@ -2699,6 +2727,7 @@ function beginOpening(silent) {
     autoStartAfterFrame = null;
     mediaAnswerAt = null;
     videoTrackSeen = false;
+    firstFrameHint = '';
     stagePhase = 'opening';
     const stage = document.getElementById('stage');
     stage.classList.remove('is-live', 'is-error');
@@ -2806,9 +2835,11 @@ function watchFirstVideoFrame(video, gen) {
     if (!awaitingPicture()) return;
     const stream = video.srcObject;
     let active = true, frameId = null;
+    // 部分浏览器先触发播放事件、后更新固有尺寸；resize 仍须通过相同的首帧检查。
+    const events = ['loadeddata', 'playing', 'timeupdate', 'resize'];
     const cleanup = () => {
         active = false;
-        for (const name of ['loadeddata', 'playing', 'timeupdate']) video.removeEventListener(name, check);
+        for (const name of events) video.removeEventListener(name, check);
         if (frameId !== null && typeof video.cancelVideoFrameCallback === 'function')
             video.cancelVideoFrameCallback(frameId);
     };
@@ -2817,7 +2848,7 @@ function watchFirstVideoFrame(video, gen) {
                 && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) markStageLive();
     };
     cancelFrameWatch = cleanup;
-    for (const name of ['loadeddata', 'playing', 'timeupdate']) video.addEventListener(name, check);
+    for (const name of events) video.addEventListener(name, check);
     if (typeof video.requestVideoFrameCallback === 'function') frameId = video.requestVideoFrameCallback(check);
 }
 
@@ -2885,6 +2916,7 @@ async function connect(silent) {
             if (evt.track.kind === 'video') {
                 const video = document.getElementById('video');
                 videoTrackSeen = true;
+                firstFrameHint = '';
                 if (stagePhase === 'delayed') showDelayedPicture();
                 else showOpeningStep('视频轨道已接入，正在等待首帧…');
                 video.srcObject = evt.streams[0] || new MediaStream([evt.track]);
@@ -6056,16 +6088,32 @@ function statMs(value) {
 }
 
 async function reportWebrtcStats() {
-    if (webrtcStatsPosting || !pc || !sessionid || pc.connectionState !== 'connected') return;
+    if (webrtcStatsPosting || !pc || !sessionid) return;
+    if (pc.connectionState !== 'connected') {
+        firstFrameHint = '';
+        if (stagePhase === 'delayed') showDelayedPicture();
+        return;
+    }
     webrtcStatsPosting = true;
     try {
-        const report = await pc.getStats();
+        const peer = pc, sid = sessionid, gen = frameGen;
+        const stream = document.getElementById('video')?.srcObject;
+        const report = await peer.getStats();
+        // 重连常沿用同一节目 ID；不能把上一条连接的迟到样本算给新画面。
+        if (peer !== pc || sid !== sessionid || gen !== frameGen || peer.connectionState !== 'connected'
+                || stream !== document.getElementById('video')?.srcObject) return;
         let video = null, audio = null, pair = null;
+        const videoRows = [];
         report.forEach(stat => {
-            if (stat.type === 'inbound-rtp' && stat.kind === 'video') video = stat;
-            else if (stat.type === 'inbound-rtp' && stat.kind === 'audio') audio = stat;
+            const kind = stat.kind || stat.mediaType;
+            if (stat.type === 'inbound-rtp' && kind === 'video') { video = stat; videoRows.push(stat); }
+            else if (stat.type === 'inbound-rtp' && kind === 'audio') audio = stat;
             else if (stat.type === 'candidate-pair' && stat.state === 'succeeded') pair = stat;
         });
+        if (awaitingPicture() && videoTrackSeen) {
+            firstFrameHint = firstFrameEvidence(videoRows);
+            if (stagePhase === 'delayed') showDelayedPicture();
+        }
         if (webrtcStatsPrev && webrtcStatsPrev.pc !== pc) {
             webrtcReconnects += 1;
             webrtcStatsPrev = null;
@@ -6308,6 +6356,10 @@ function updateButtons() {
         });
     }
     if (!liveMeeting) spectatorTab = false;
+    const pictureLost = !liveMeeting && pictureUnavailable();
+    if (pictureLost) {
+        for (const btn of [btnStart, btnStartTop, btnPlaybackOnly]) if (btn) btn.disabled = true;
+    }
     const startHint = document.getElementById('startHint');
     if (statusUnavailable) {
         [btnStart, btnStartTop, btnPlaybackOnly, btnPrepareStart, btnInterrupt, btnStop].forEach(btn => {
@@ -6350,6 +6402,8 @@ function updateButtons() {
             startHint.textContent = prepareStartsAtMs <= Date.now()
                 ? '已准备 · ' + clock + ' 开始时间已到，观众端会自动开局；也可以点「开始听会」。'
                 : '已准备 · 将于 ' + clock + ' 开始（观众页显示倒计时）；打开画面后点「开始听会」可提前开局。';
+        } else if (pictureLost) {
+            startHint.textContent = '画面暂不可用，恢复后可开始听会。';
         } else if (!liveMeeting && awaitingPicture()) {
             startHint.textContent = stagePhase === 'delayed' ? '尚未收到画面，可继续等待或点「重新打开」。' : '正在打开画面，首帧出现后可开始听会。';
         } else if (!sessionid && !liveMeeting) {
@@ -6469,7 +6523,7 @@ if (ONE_CLICK_MODE && APP_CAPTURE_MODE && !referenceMode) {
         let tries = 0;
         const tick = function () {
             if (gen !== frameGen || stagePhase !== 'live' || liveMeeting || starting || !sessionid) return;
-            if (statusUnavailable) {  // Do not autostart another meeting during a status outage.
+            if (statusUnavailable || pictureUnavailable()) {  // 会前状态或画面丢失时，暂缓自动开始。
                 if (++tries < 50) setTimeout(tick, 100);
                 return;
             }
