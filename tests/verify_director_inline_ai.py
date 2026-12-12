@@ -52,7 +52,6 @@ async def run():
             act = lambda k: page.locator('[data-ai-action="%s"]' % k)
             field = page.locator("#speech")
             suggestion = page.locator("[data-ai-suggestion]")
-            await act("toggle").click()
             await act("polish").click()
             await suggestion.wait_for()
             assert await field.input_value() == "原稿" and await page.evaluate("writes") == 0
@@ -60,23 +59,27 @@ async def run():
             await suggestion.fill("我改过的稿子")
             await act("adopt").click()
             assert await field.input_value() == "我改过的稿子" and await page.evaluate("writes") == 1
-            print("PASS polish -> editable suggestion -> explicit draft adoption")
+            await act("undo").click()
+            assert await field.input_value() == "原稿" and await page.evaluate("writes") == 2
+            assert not await act("undo").is_visible()
+            print("PASS one-click polish -> editable suggestion -> explicit draft adoption -> undo")
             await field.fill("")
-            await act("toggle").click()
             assert await act("polish").is_disabled()
             await act("qa").click()
+            assert await page.locator("[data-ai-question]").evaluate("e=>document.activeElement===e")
+            assert await act("generate").inner_text() == "生成问答"
             await page.locator("[data-ai-question]").fill("客户如何参与？")
+            assert await act("generate").inner_text() == "生成回答"
             response = {"text": "问：客户如何参与？\n答：请嘉宾介绍具体方式。"}
-            await act("generate").click()
+            await page.locator("[data-ai-question]").press("Enter")
             await suggestion.wait_for()
             assert posts[-1]["mode"] == "generate" and "客户如何参与？" in posts[-1]["brief"]
             assert "问：" in posts[-1]["brief"] and "答：" in posts[-1]["brief"]
             assert await field.input_value() == ""
             await act("cancel").click()
-            assert await field.input_value() == "" and await act("toggle").get_attribute("aria-expanded") == "false"
+            assert await field.input_value() == "" and await act("qa").is_visible() and not await page.locator("[data-ai-panel]").is_visible()
             print("PASS optional question/empty narration -> generate Q&A -> discard")
             await field.fill("正在编辑")
-            await act("toggle").click()
             await act("polish").click()
             await suggestion.wait_for()
             await field.fill("操作员更新后的原稿")
@@ -85,7 +88,6 @@ async def run():
             await act("adopt").evaluate("b=>b.click()")
             assert await field.input_value() == "操作员更新后的原稿"
             print("PASS further source edits discard stale suggestions")
-            await act("toggle").click()
             await act("polish").click()
             await suggestion.wait_for()
             await page.evaluate("cue={key:'run-2/cue-1',title:'年度发布'}")
@@ -97,7 +99,6 @@ async def run():
             # Simulate a late server/transport response despite client cancellation.
             await page.evaluate("""() => { const raw = window.fetch; window.fetch = (url, opts) => {
                 delete opts.signal; return raw(url, opts); }; }""")
-            await act("toggle").click()
             async with page.expect_request(lambda r: r.method == "POST"):
                 await act("polish").click()
             await page.evaluate("""() => {document.dispatchEvent(new Event('draft-context-change'));
@@ -109,7 +110,6 @@ async def run():
             assert not await suggestion.is_visible() and await field.input_value() == "下一环节"
             print("PASS late response cannot populate another selected cue")
             for code, response in [(503, {}), (200, {"text": "字" * 401}), (200, {"text": ""})]:
-                await act("toggle").click()
                 await act("polish").click()
                 await page.wait_for_function("""() => document.querySelector('[data-ai-status]').textContent
                     && !document.querySelector('.inline-ai').hasAttribute('aria-busy')""")
@@ -117,14 +117,13 @@ async def run():
                 await act("cancel").click()
             print("PASS unavailable model, oversize or empty replies preserve original")
             response = {"text":"只有回答，没有写出问题"}
-            await act("toggle").click()
             await act("qa").click()
             await act("generate").click()
             await page.get_by_text("未生成完整问答，请重试。").wait_for()
             assert not await suggestion.is_visible() and await field.input_value() == "下一环节"
             await act("cancel").focus()
             await page.keyboard.press("Escape")
-            assert await act("toggle").get_attribute("aria-expanded") == "false"
+            assert await act("qa").is_visible() and not await page.locator("[data-ai-panel]").is_visible()
             print("PASS invalid Q&A cannot masquerade as a pair; Escape returns to preview")
             assert not unknown and len(posts) == 9, (posts, unknown)
             print("PASS only authenticated draft API called; no TAKE/speech/meeting request")

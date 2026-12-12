@@ -137,7 +137,7 @@ class InlineAgenda(unittest.TestCase):
         self.rows.nth(2).click()
         page.locator("#speech").fill("年度战略草稿")
         root=page.locator("#previewAi")
-        for name in ["toggle","qa","generate"]:
+        for name in ["qa","generate"]:
             root.locator("[data-ai-action="+name+"]").click()
         root.locator("[data-ai-suggestion]").wait_for()
         self.assertEqual(page.locator("#speech").input_value(),"年度战略草稿")
@@ -150,6 +150,77 @@ class InlineAgenda(unittest.TestCase):
         spoken=[d for p,d in self.writes if p=="/api/host/speak"]
         self.assertEqual([d["text"] for d in spoken],[page.locator("#speech").input_value()])
         self.assertFalse(any(d.get("action") in ("take","graphic_take","preview_set") for p,d in self.writes))
+        self.assertEqual(self.errors,[])
+
+    def test_ai_retry_undo_and_cancel_cannot_write_to_another_cue(self):
+        page=self.page
+        speech=page.locator("#speech")
+        question=page.locator("[data-ai-question]")
+        draft=page.locator("[data-ai-suggestion]")
+        act=lambda key:page.locator("[data-ai-action="+key+"]")
+        # The server may ignore cancellation; deliberately deliver its reply late.
+        page.evaluate("""() => {
+            const raw=window.fetch; window.fetch=(url,opts)=>{
+                if (String(url).endsWith('/copy-assist')) delete opts.signal;
+                return raw(url,opts);
+            };
+        }""")
+        requests=[]
+        page.route("**/api/programme/copy-assist",lambda route: requests.append(route))
+        speech.fill("这是我的原稿")
+        act("qa").click()
+        question.fill("如何介绍新产品？")
+        with page.expect_request("**/api/programme/copy-assist"):
+            act("generate").click()
+        self.assertTrue(act("stop").is_visible())
+        requests[-1].fulfill(status=503,json={})
+        act("generate").wait_for()
+        self.assertEqual(act("generate").inner_text(),"重试")
+        self.assertEqual(question.input_value(),"如何介绍新产品？")
+        with page.expect_request("**/api/programme/copy-assist"):
+            act("generate").click()
+        self.assertEqual(requests[0].request.post_data_json, requests[1].request.post_data_json)
+        requests[-1].fulfill(json={"text":"问：如何介绍新产品？\n答：请嘉宾介绍。"})
+        draft.wait_for()
+        self.assertEqual(speech.input_value(),"这是我的原稿")
+        act("adopt").click()
+        self.assertIn("请嘉宾介绍",speech.input_value())
+        act("undo").click()
+        self.assertEqual(speech.input_value(),"这是我的原稿")
+        for switch in (False,True):
+            with page.expect_request("**/api/programme/copy-assist"):
+                act("polish").click()
+            self.assertTrue(act("stop").is_visible())
+            if switch:
+                self.rows.nth(2).click()
+            else:
+                act("stop").click()
+            target=speech.input_value()
+            with page.expect_response("**/api/programme/copy-assist"):
+                requests[-1].fulfill(json={"text":"不应显示的旧答复"})
+            page.evaluate("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))")
+            self.assertFalse(draft.is_visible())
+            self.assertEqual(speech.input_value(),target)
+            self.assertTrue(act("qa").is_visible())
+        # Editing another control while waiting must not be interrupted by the result.
+        with page.expect_request("**/api/programme/copy-assist"):
+            act("polish").click()
+        speech.focus()
+        requests[-1].fulfill(json={"text":"字"*400})
+        draft.wait_for()
+        self.assertTrue(speech.evaluate("el=>el===document.activeElement"))
+        self.assertEqual(len(draft.input_value()),400)
+        draft.fill("")
+        self.assertTrue(act("adopt").is_disabled())
+        draft.fill("可修改的润色结果")
+        act("adopt").click()
+        self.assertTrue(act("undo").is_visible())
+        speech.fill("采用之后的手工修改")
+        self.assertFalse(act("undo").is_visible())
+        act("undo").evaluate("el=>el.click()")
+        self.assertEqual(speech.input_value(),"采用之后的手工修改")
+        self.assertEqual(len(requests),5)
+        self.assertEqual(self.writes,[])
         self.assertEqual(self.errors,[])
 
     def test_deck_preview_and_live_pages_do_not_cross(self):
@@ -314,16 +385,19 @@ class InlineAgenda(unittest.TestCase):
         self.assertTrue(page.locator("#copy").is_hidden())
         for width in (320,390,1366):
             page.set_viewport_size({"width":width,"height":844})
-            for selector in ("#say","#standby","[data-ai-action=toggle]",".cue-audio-more summary",
+            for selector in ("#say","#standby","[data-ai-action=polish]","[data-ai-action=qa]",".cue-audio-more summary",
                              "#cuePictureSettings summary","[data-v=hostlink]","[data-cue=demo-0]"):
                 box=page.locator(selector).bounding_box()
                 self.assertGreaterEqual(min(box['height'],box['width']),44,(selector,box))
             self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"),width)
-        ai=page.locator("[data-ai-action=toggle]")
-        self.assertIn("润色",ai.inner_text())
-        self.assertIn("问答",ai.inner_text())
+        self.assertEqual(page.locator("[data-ai-action=polish]").inner_text(),"润色台词")
+        ai=page.locator("[data-ai-action=qa]")
+        self.assertEqual(ai.inner_text(),"问问题")
         ai.click()
-        page.locator("[data-ai-action=polish]").press("Escape")
+        question=page.locator("[data-ai-question]")
+        self.assertTrue(question.evaluate("el=>el===document.activeElement"))
+        question.press("Escape")
+        self.assertTrue(ai.evaluate("el=>el===document.activeElement"))
         self.assertFalse(page.locator("[data-ai-panel]").is_visible())
         self.assertEqual(self.writes,[])
         page.unroute("**/api/host/status")
