@@ -165,8 +165,7 @@
         return until === undefined ? Number(lease.expires_at) > Date.now() : tick() < until;
     }
     async function api(path, options = {}) {
-        const {timeout = 8000, headers = {}, ...opts} = options;
-        const controller = new AbortController();
+        const {timeout = 8000, headers = {}, controller = new AbortController(), ...opts} = options;
         const started = tick();
         const timer = setTimeout(() => controller.abort(), timeout);
         try {
@@ -523,13 +522,20 @@
     }
 
     // Independent programme audio: no digital-human session and no screen TAKE.
+    let pendingNotice = null;
     async function stageAudio(input, {stop = false} = {}) {
         if (!status().writable || !state) throw new Error('请先接管播控');
+        // A stop during upload/synthesis targets only that request, even when
+        // the proxy forwards it first. Idle stop retains the legacy stage scope.
+        const notice = stop ? pendingNotice : {
+            id:'notice:' + newCommandId(), lease:leaseId, controller:new AbortController()
+        };
+        if (notice && notice.lease !== leaseId) throw new Error('播控已交接，请核实大屏状态');
         const headers = {
             'X-Show-Actor': actor,
             'X-Show-Lease': leaseId,
             'X-Show-Revision': String(state.revision),
-            'X-Show-Command-Id': newCommandId(),
+            'X-Show-Command-Id': notice?.id || newCommandId(),
         };
         let body;
         if (input instanceof File) {
@@ -540,10 +546,17 @@
             body = JSON.stringify(stop ? {} : {text: input});
         }
         const path = './api/show/stage-audio' + (stop ? '/stop' : '');
+        if (!stop) pendingNotice = notice;
         try {
-            const reply = await api(path, {method: 'POST', headers, body, timeout: stop ? 7000 : 45000});
+            const reply = await api(path, {method: 'POST', headers, body, timeout: stop ? 7000 : 45000,
+                controller:stop ? undefined : notice.controller});
+            // Only a stage ACK is success; aborting fetch alone can't retract audio.
+            if (stop && reply.data?.stopped === true) notice?.controller.abort();
+            if (!status().writable || leaseId !== headers['X-Show-Lease'])
+                throw new Error('播控权已变化，请先接管播控');
             return reply.data;
         } finally {
+            if (pendingNotice === notice && (!stop || notice?.controller.signal.aborted)) pendingNotice = null;
             refresh().catch(() => {});
         }
     }
