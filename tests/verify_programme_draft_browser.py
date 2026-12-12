@@ -47,9 +47,9 @@ class Browser(DraftRelay):
                 await p.locator("#directorConsentSkip").click()
             await p.locator(".director-agenda button[data-cue]").nth(1).click()
             copy, btn = p.locator("#copy"), p.locator("[data-ai=copy]")
-            if not await copy.is_visible():
+            if not await p.locator("#kind").is_visible():
                 await p.locator("#cuePictureSettings summary").click()
-            await p.locator("#kind").select_option("avatar")
+            await p.locator("#kind").select_option("card")
             await copy.fill("领导致辞")
             await btn.click()
             await expect(copy).to_have_value("欢迎领导致辞")
@@ -83,15 +83,15 @@ class Browser(DraftRelay):
             speech = p.locator("#speech")
             before = await speech.input_value()
             act = lambda name: p.locator(f"[data-ai-action={name}]")
-            await act("toggle").click()
             self.error = cases[0]
             await act("polish").click()
             await expect(p.locator("[data-ai-status]")).to_contain_text("原稿未变")
             self.error = None
-            await act("polish").click()
+            await expect(act("generate")).to_have_text("重试")
+            await act("generate").click()
             await expect(p.locator("[data-ai-suggestion]")).to_have_value("欢迎领导致辞")
             await act("cancel").click()
-            for action in ["toggle", "qa", "generate"]:
+            for action in ["qa", "generate"]:
                 await act(action).click()
             await expect(p.locator("[data-ai-suggestion]")).to_have_value("问：请介绍重点。\n答：请嘉宾介绍。")
             await expect(speech).to_have_value(before)
