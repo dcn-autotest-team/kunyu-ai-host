@@ -120,7 +120,10 @@
                     queued += event.data.byteLength;
                     if (queued > 4 * 1024 * 1024 || pending.length >= 64 ||
                         (buffer?.buffered.length && buffer.buffered.end(buffer.buffered.length - 1) - source.currentTime > 8)) {
-                        fail('网络或解码速度跟不上当前节目，请重新连接');
+                        // A transport burst is transient, not an ownership refusal.
+                        // Only the caller may renew the ticket for this same SID;
+                        // keep the queue bounds and never open a fresh programme.
+                        fail('网络或解码速度跟不上当前节目，请重新连接', gotSession);
                         return;
                     }
                     pending.push(event.data);
