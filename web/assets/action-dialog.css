@@ -1,0 +1,57 @@
+/* The rehearsal glass surface is also shared by fixed dialogs whose original
+   lease checks, buttons and returnValue protocol stay under their page's control. */
+:is(dialog.ma-confirm,dialog#actionDialog,dialog#directorConsent,dialog#confirmDialog,dialog#demoDialog){
+  box-sizing:border-box;width:min(25rem,calc(100% - 2rem));max-height:calc(100% - 2rem);
+  margin:auto;padding:clamp(1.125rem,5vw,1.5rem);overflow:auto;overscroll-behavior:contain;
+  border:1px solid var(--kt-border,#e4e4e7);border-radius:calc(var(--kt-radius,14px) + 6px);
+  color:var(--kt-text-1,#18181b);background:var(--kt-surface-solid,#fff);
+  box-shadow:var(--kt-shadow-pop,0 20px 64px #18181b33);text-align:start;font-family:inherit;
+}
+:is(dialog.ma-confirm,dialog#actionDialog,dialog#directorConsent,dialog#confirmDialog,dialog#demoDialog)::backdrop{
+  background:var(--kt-overlay,rgba(24,24,27,.42));
+}
+@supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)){
+  :is(dialog.ma-confirm,dialog#actionDialog,dialog#directorConsent,dialog#confirmDialog,dialog#demoDialog){
+    background:color-mix(in srgb,var(--kt-surface-solid,#fff) 88%,transparent);
+    -webkit-backdrop-filter:blur(18px) saturate(120%);backdrop-filter:blur(18px) saturate(120%);
+  }
+  :is(dialog.ma-confirm,dialog#actionDialog,dialog#directorConsent,dialog#confirmDialog,dialog#demoDialog)::backdrop{
+    -webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);
+  }
+}
+dialog.ma-confirm .meeting-agenda{font:inherit;color:inherit;min-width:0}
+:is(dialog.ma-confirm,dialog#actionDialog,dialog#directorConsent,dialog#confirmDialog,dialog#demoDialog) h2{
+  font-size:1.15rem;line-height:1.4;font-weight:700;overflow-wrap:anywhere;margin:0;color:inherit;
+}
+:is(dialog.ma-confirm,dialog#actionDialog,dialog#directorConsent,dialog#confirmDialog,dialog#demoDialog) p{
+  margin:.5rem 0 1.25rem;color:var(--kt-text-2,#3f3f46);line-height:1.65;font-size:.9375rem;
+  overflow-wrap:anywhere;white-space:pre-line;max-height:45vh;overflow:auto;
+}
+:is(dialog#confirmDialog,dialog#demoDialog) :is(.dialog-head,.dialog-body,.dialog-actions){
+  padding:0;border:0;background:none;
+}
+dialog.ma-confirm input{
+  display:block;box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;margin-bottom:1rem;
+  border-radius:10px;border:1px solid var(--kt-border,#d4d4d8);background:var(--kt-surface-solid,#fff);
+  color:inherit;font:inherit;font-size:1rem;
+}
+:is(dialog.ma-confirm .ma-actions,dialog#actionDialog form,dialog#directorConsent .actions,
+    dialog#confirmDialog .dialog-actions,dialog#demoDialog .dialog-actions){
+  display:flex;align-items:center;flex-wrap:wrap;gap:.75rem;justify-content:flex-end;margin:0;
+}
+:is(dialog.ma-confirm,dialog#actionDialog,dialog#directorConsent,dialog#confirmDialog,dialog#demoDialog) button{
+  box-sizing:border-box;min-height:44px;min-width:5.5rem;border-radius:10px;font:inherit;
+  line-height:1.4;font-weight:600;padding:9px 1rem;cursor:pointer;white-space:normal;
+  border:1px solid var(--kt-border,#d4d4d8);color:inherit;background:var(--kt-surface-solid,#fff);
+}
+:is(dialog.ma-confirm,dialog#actionDialog,dialog#directorConsent,dialog#confirmDialog,dialog#demoDialog) button:last-child{
+  color:var(--kt-on-red,#fff);background:var(--kt-red,#d7001b);border-color:var(--kt-red,#d7001b);
+}
+:is(dialog.ma-confirm,dialog#actionDialog,dialog#directorConsent,dialog#confirmDialog,dialog#demoDialog) :focus-visible{
+  outline:2px solid var(--kt-red,#d7001b);outline-offset:3px;
+}
+@media(max-width:480px){
+  :is(dialog.ma-confirm,dialog#actionDialog,dialog#directorConsent,dialog#confirmDialog,dialog#demoDialog) button{
+    flex:1 1 6rem;padding-inline:.5rem;
+  }
+}

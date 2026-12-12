@@ -377,12 +377,18 @@
       render(); say(failed?'修改仅在当前页面生效，刷新前请导出备份。':message || state.eventLog.at(-1)?.message || '已重置彩排。');
       return true;
     }
-    function setMode(toEdit) {
+    async function askForPlan(title, detail, action) {
+      const ticket=revision;
+      if (!await KunyuDialog.ask(title,detail,action)) return false;
+      if (ticket!==revision) { say('节目单已更新，请核对后再操作。'); return false; }
+      return true;
+    }
+    async function setMode(toEdit) {
       if (!toEdit && batch) { say('请先完成或取消文稿归属核对。'); revealBatch(); return; }
       if (!toEdit && cueWord.firstPending()) { say('请先采用或取消导入的 Word 台词。'); return; }
       if (!toEdit && pendingDecks.size) { say('文稿正在转换，请稍候或取消上传。'); return; }
       if (toEdit === editing || state.mode === 'program') return;
-      if (!toEdit && edits.size && !window.confirm('还有未保存的环节修改。要放弃这些修改并进入播出吗？')) return;
+      if (!toEdit && edits.size && !await askForPlan('放弃修改并进入播出？','还有未保存的环节修改。','放弃并进入')) return;
       const discard=edits.size>0;
       const pre = armed ? state.previewId : null;
       editing = toEdit; armed = false; bumpRevision(); edits.clear(); editorId = editing ? (pre || state.cues[0]?.id) : null; shownId = null;
@@ -429,8 +435,8 @@
       if (canEdit() && editorId) act({type:'move',id:editorId,direction},()=>{armed=false;},'已调整环节顺序和时间。');
     }
     up.addEventListener('click',()=>move(-1)); down.addEventListener('click',()=>move(1));
-    remove.addEventListener('click',() => {
-      if (!canEdit() || remove.disabled || !window.confirm('删除「'+original(editorId).title+'」吗？此环节及其未保存的修改都会移除。')) return;
+    remove.addEventListener('click',async () => {
+      if (!canEdit() || remove.disabled || !await askForPlan('删除环节？','「'+original(editorId).title+'」及其未保存的修改都会移除。','删除环节')) return;
       act({type:'remove',id:editorId},()=>{dropUpload(editorId);cueWord.remove(editorId);edits.delete(editorId);editorId=null;armed=false;},'已移除这个环节。');
     });
 
@@ -440,17 +446,17 @@
       if (candidate.problem) throw Error(candidate.problem);
       return candidate;
     }
-    const confirmReplace = (source, uploads=0) => window.confirm((uploads?'将上传 '+uploads+' 份文稿。':'')+
-      '使用'+source+'开始新彩排？将替换当前节目单，并清空未保存修改、问答和操作记录。');
+    const confirmReplace = (source, uploads=0) => askForPlan('使用'+source+'开始新彩排？',
+      (uploads?'将上传 '+uploads+' 份文稿。':'')+'将替换当前节目单，并清空未保存修改、问答和操作记录。','替换节目单');
     function installPlan(candidate, source) {
       dropUploads(); state=candidate; replacedPlan=true; bumpRevision(); edits.clear(); editorId=null; shownId=null; armed=false; clearAnswer();
       storeDraft();render(); say('已打开'+source+'。'+(editing?'选择一个环节开始编排。':'先点选预览，再确认上屏。'));
     }
-    function replacePlan(cues, source) {
+    async function replacePlan(cues, source) {
       if (state.mode === 'program') { say('请先停止模拟，再替换节目单。'); return; }
       try {
         const candidate = proposedPlan(cues);
-        if (confirmReplace(source)) installPlan(candidate,source);
+        if (await confirmReplace(source || '服务端节目单')) installPlan(candidate,source || '服务端节目单');
       } catch (error) { say('未替换节目单：'+error.message); }
     }
     const source=el('source-lines'), parseAI=el('source-ai'), build=el('source-build');
@@ -517,7 +523,8 @@
     applyBatch?.addEventListener('click',async()=>{
       const b=batch;
       if(!b || b.job || !canEdit() || source.readOnly || b.revision!==revision || b.raw!==source.value
-        || pendingDecks.size || cueWord.firstPending() || !validateAssignments(b) || !confirmReplace(b.label,b.selects.filter(s=>s.value!=='skip').length)) return;
+        || pendingDecks.size || cueWord.firstPending() || !validateAssignments(b) || !await confirmReplace(b.label,b.selects.filter(s=>s.value!=='skip').length)) return;
+      if(batch!==b || b.job || !canEdit() || b.raw!==source.value || !validateAssignments(b))return;
       const job=b.job=new AbortController(), active=()=>batch===b && !job.signal.aborted && canEdit() && revision===b.revision && source.value===b.raw;
       const targets=b.selects.map(s=>s.value), result=b.cues.map(c=>({...c}));
       applyBatch.disabled=true; b.selects.forEach(s=>{s.disabled=true;});
@@ -601,7 +608,7 @@
           if(revision!==ticket)sourceStatus.textContent='编辑状态已改变，请重新解析。';}
       }
     });
-    build.addEventListener('click',()=>{
+    build.addEventListener('click',async()=>{
       if(!canEdit() || source.readOnly) return;
       if(aiRequest) {sourceStatus.textContent='AI 正在解析，原节目单未变。';return;}
       try {
@@ -613,7 +620,7 @@
         const selected=Array.from(fileBatch?.files || []);
         if(selected.length) {reviewBatch(selected,cues,aiDraft?'核对后的 AI 草稿':'已核对的环节草稿');return;}
         const prior=state;
-        replacePlan(cues,aiDraft?'核对后的 AI 草稿':'已核对的环节草稿');
+        await replacePlan(cues,aiDraft?'核对后的 AI 草稿':'已核对的环节草稿');
         if(state!==prior) {
           clearAi(); const empty=cues.filter(c=>!c.minutes).length;
           sourceStatus.textContent='已生成可编辑的节目单。'+(empty?empty+' 个环节为 0 分钟，未补时长会跳过。':'');
@@ -687,15 +694,15 @@
     // in the existing confirmation, without adding a step to a clean handoff.
     function confirmHandoff(plan, question) {
       const failed=deckNotes.size ? JSON.parse(plan).cues.filter(c=>deckNotes.has(c.id)) : [];
-      if(!failed.length) return !question || confirm(question);
+      if(!failed.length) return !question || askForPlan('确认交接节目单？',question,'继续');
       const rows=failed.slice(0,3).map(c=>'「'+c.title+'」'+(c.deck?'沿用原文稿':'无文稿'));
       if(failed.length>3) rows.push('另有 '+(failed.length-3)+' 个环节');
-      return confirm('文稿上传失败：'+rows.join('；')+'。\n'+(question || '仍要保存并返回编导台吗？'));
+      return askForPlan('部分文稿上传失败，仍要继续？','文稿上传失败：'+rows.join('；')+'。\n'+(question || '仍要保存并返回编导台吗？'),'继续交接');
     }
-    function toAgendaHandoff() {
+    async function toAgendaHandoff() {
       try {
         const plan = outgoingPlan(true);
-        if (!confirmHandoff(plan,'将当前 ' + state.cues.length + ' 个环节及修改带去彩排？不会上屏或开播。')) return false;
+        if (!await confirmHandoff(plan,'将当前 ' + state.cues.length + ' 个环节及修改带去彩排？不会上屏或开播。')) return false;
         const id = saveRehearsalPlan(plan);
         try { sessionStorage.setItem('kunyu.meeting-agenda.rundown', id); sessionStorage.setItem('kunyu.rehearsal.rundown.v1', id); } catch (_) { /* ignore */ }
         sessionStorage.setItem('kunyu.meeting-agenda.incoming', plan);
@@ -745,11 +752,11 @@
       });
       parent.postMessage({type:'agenda:ready'}, location.origin);
     }
-    handoff.addEventListener('click', () => {
+    handoff.addEventListener('click', async () => {
       if (embeddedDesk && !receivedPlan) return;
       try {
         const plan = outgoingPlan();
-        if (!confirmHandoff(plan,embeddedDesk ? '' : '将 '+state.cues.length+' 个环节及修改载入编导台？不会接管或开播。')) return;
+        if (!await confirmHandoff(plan,embeddedDesk ? '' : '将 '+state.cues.length+' 个环节及修改载入编导台？不会接管或开播。')) return;
         if (embeddedDesk) parent.postMessage({type:'agenda:done', plan, replacedPlan, selected:editorId}, location.origin);
         else {
           const id = saveRehearsalPlan(plan);
@@ -806,8 +813,8 @@
     draft.addEventListener('click',()=>{if (!draft.disabled) act({type:'draft',answer:answer.value},()=>{answerEdited=false;});});
     approve.addEventListener('click',()=>{if (!approve.disabled) act({type:'approve'});});
     release.addEventListener('click',()=>{if (!release.disabled) act({type:'release'},clearAnswer);});
-    reset.addEventListener('click',()=>{
-      if ((state.eventLog.length || edits.size) && !window.confirm('重新开始这场彩排？保留已保存的节目单，清空本场记录、问答和未保存的修改。')) return;
+    reset.addEventListener('click',async()=>{
+      if ((state.eventLog.length || edits.size) && !await askForPlan('重新开始这场彩排？','保留已保存的节目单，清空本场记录、问答和未保存的修改。','重新开始')) return;
       act({type:'reset'},()=>{editorId=null;edits.clear();armed=false;clearAnswer();},'已重新开始彩排，已保存的节目单仍然保留。');
     });
     if(!embeddedDesk && (params.get('edit')==='1' || params.has('from'))){

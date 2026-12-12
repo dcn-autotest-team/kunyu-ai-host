@@ -336,6 +336,8 @@
     footer strong { color: var(--zinc-500); font-weight: 650; }
 </style>
 <link rel="stylesheet" href="/assets/brand.css">
+<link rel="stylesheet" href="/assets/action-dialog.css?v=20261213-glass">
+<script src="/assets/js/action-dialog.js?v=20261213-glass"></script>
 </head>
 <body>
 <div class="topline"></div>
@@ -1474,7 +1476,24 @@
         });
     }
 
-    function runDraft(question) {
+    // Polling continues while the dialog is visible. Never dispatch for a stale
+    // question, changed draft, different event pack or lost control permission.
+    async function askQuestion(question, title, detail, label, needsLive = true) {
+        function signature() {
+            var q = questionById(question.id);
+            return JSON.stringify([state.packId, state.live?.meeting_id, q?.id, q?.text,
+                q?.status, q?.answer, state.drafts[question.id]?.text]);
+        }
+        var target = signature();
+        if (!await KunyuDialog.ask(title, detail, label)) return false;
+        if (state.action || (needsLive && !canOperate()) || !questionById(question.id) || target !== signature()) {
+            notify("问题或播控状态已更新，请重新核对。", "warn");
+            return false;
+        }
+        return true;
+    }
+
+    async function runDraft(question) {
         if (state.action) {
             return;
         }
@@ -1488,7 +1507,7 @@
         }
         var existing = state.drafts[question.id];
         if (existing && existing.dirty
-                && !window.confirm("重新生成会覆盖当前编辑过的草稿，是否继续？")) {
+                && !await askQuestion(question, "重新生成回答？", "将覆盖当前编辑过的草稿。", "重新生成")) {
             return;
         }
         beginAction(question, "draft");
@@ -1526,7 +1545,7 @@
         });
     }
 
-    function runSpeak(question) {
+    async function runSpeak(question) {
         if (state.action) {
             return;
         }
@@ -1548,12 +1567,8 @@
             return;
         }
         var preview = shortText(text, 140);
-        if (!window.confirm(
-            "确认现在播报这条回答？\n\n“" + preview + "”\n\n"
-            + "播报会插入主持人播报队列，并把该问题标记为已回答。"
-        )) {
-            return;
-        }
+        if (!await askQuestion(question, "确认现在播报这条回答？",
+            "“" + preview + "”\n\n播报会插入主持人播报队列，并把该问题标记为已回答。", "现场播报")) return;
         beginAction(question, "speak");
         var actPack = state.packId;
         requestJson("/api/event/qa/speak", {
@@ -1670,7 +1685,7 @@
         renderList(true);
     });
 
-    el.list.addEventListener("click", function (event) {
+    el.list.addEventListener("click", async function (event) {
         var button = event.target && event.target.closest
             ? event.target.closest("[data-act]") : null;
         if (!button || button.disabled) {
@@ -1688,7 +1703,7 @@
         } else if (action === "reject") {
             runModerate(question, "reject", "已拒绝");
         } else if (action === "reset") {
-            if (window.confirm("重置会把该问题恢复为待处理，并清空已保存的回答，是否继续？")) {
+            if (await askQuestion(question, "重置问题？", "将恢复为待处理，并清空已保存的回答。", "重置问题", false)) {
                 runModerate(question, "reset", "已重置");
             }
         } else if (action === "draft") {

@@ -64,8 +64,8 @@ class PresentationTest(unittest.IsolatedAsyncioTestCase):
         await p.locator('#apply').click()
         await expect(p.locator('#preview')).to_have_attribute('aria-label','回顾')
         await expect(p.locator('#program b')).to_have_text('主持人开场')
-        p.on('dialog',lambda d:d.accept())
         await p.get_by_role('button',name='交给正式编导台').click()
+        await p.locator("dialog.ma-confirm[open] [data-a=yes]").click()
         # console.html 现在跳转到新版编导台，文稿库随会话存储带过去。
         await p.wait_for_url(lambda url: 'console-next.html' in url)
         # #61 起正式入口先弹一次「接管本场导播？」，授权即接管；未弹时点「接管播控」。
@@ -103,6 +103,8 @@ class PresentationTest(unittest.IsolatedAsyncioTestCase):
         await p.locator('#rbAcquire').click()
         await expect(p.locator('#rbLease')).to_contain_text('已接管')
         # 画面类型直接选 PPT：在环节里上传 → 选页 → 应用待播 → 确认上屏。
+        if await p.locator('#cuePictureSettings:not([open])').count():
+            await p.locator('#cuePictureSettings > summary').click()
         await p.locator('#kind').select_option('deck')
         await p.locator('.deck-card input[type=file]').set_input_files(
             dict(name='年度战略发布.pdf', mimeType='application/pdf', buffer=pdf()))

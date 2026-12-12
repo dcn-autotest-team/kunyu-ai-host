@@ -616,6 +616,8 @@
     }
 </style>
 <link rel="stylesheet" href="/assets/brand.css">
+<link rel="stylesheet" href="/assets/action-dialog.css?v=20261213-glass">
+<script src="/assets/js/action-dialog.js?v=20261213-glass"></script>
 </head>
 <body>
 
@@ -2295,7 +2297,7 @@
         } catch (e) { /* ignore */ }
     }
 
-    function selectPack(id, options) {
+    async function selectPack(id, options) {
         var opts = options || {};
         var targetId = formString(id);
         if (!targetId) return false;
@@ -2323,8 +2325,8 @@
         var oldTitle = firstText(packDisplay().title, oldId);
         var wasLive = oldId && state.live && liveObj().available === true && liveState() === 'discussing';
         if (!opts.skipConfirm && oldId && oldId !== targetId && wasLive) {
-            var ok = window.confirm('当前事件包「' + oldTitle + '」的会议正在进行。\n切换控制台监看不会结束会议，确定切换吗？');
-            if (!ok) return false;
+            var ok = await KunyuDialog.ask('切换控制台监看？','当前事件包「' + oldTitle + '」的会议正在进行。切换监看不会结束会议。','切换监看');
+            if (!ok || state.busy || state.packId !== oldId) return false;
         }
 
         state.packId = targetId;
@@ -2546,7 +2548,11 @@
         doAction(standby ? 'resume_standby' : 'standby');
     }
 
-    function actionJump() {
+    function currentControlTarget() {
+        return JSON.stringify([state.packId, state.controlSeq, liveObj().meeting_id, liveState(), currentRawIndex()]);
+    }
+
+    async function actionJump() {
         var items = effectiveAgenda();
         var selected = state.selectedIndex;
         if (selected === null || !items[selected]) {
@@ -2558,14 +2564,19 @@
             return;
         }
         var title = firstText(items[selected].title);
-        var ok = window.confirm('跳转到第 ' + (selected + 1) + ' 项「' + title + '」？\n当前项的计时将结束。');
-        if (!ok) return;
+        var target = currentControlTarget();
+        if (!await KunyuDialog.ask('跳转到第 ' + (selected + 1) + ' 项？', '将进入「' + title + '」，当前项的计时将结束。', '跳转')) return;
+        if (target !== currentControlTarget() || selected !== state.selectedIndex ||
+                !effectiveAgenda()[selected] || firstText(effectiveAgenda()[selected].title) !== title) {
+            toast('议程已更新，请核对后再跳转', 'warn'); return;
+        }
         doAction('jump', selected);
     }
 
-    function actionClose() {
-        var ok = window.confirm('结束并出纪要？\n将停止主持、结束收音并生成会议纪要，此操作不可撤销。');
-        if (!ok) return;
+    async function actionClose() {
+        var target = currentControlTarget();
+        if (!await KunyuDialog.ask('结束并出纪要？', '将停止主持、结束收音并生成会议纪要，此操作不可撤销。', '结束并出纪要')) return;
+        if (target !== currentControlTarget()) { toast('会议状态已更新，请核对后再操作', 'warn'); return; }
         doAction('close');
     }
 
@@ -2622,13 +2633,13 @@
         el.btnReloadPacks.addEventListener('click', refreshPacks);
         el.toastClose.addEventListener('click', hideToast);
 
-        el.packSelect.addEventListener('change', function (event) {
+        el.packSelect.addEventListener('change', async function (event) {
             var id = formString(event.target.value);
             if (!id) {
                 event.target.value = state.packId || '';
                 return;
             }
-            if (!selectPack(id)) event.target.value = state.packId || '';
+            if (!await selectPack(id)) event.target.value = state.packId || '';
         });
 
         document.addEventListener('keydown', onKeyDown);

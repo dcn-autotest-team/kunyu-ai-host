@@ -82,8 +82,8 @@ class CueDocument(unittest.TestCase):
             {'name': name, 'mimeType': 'application/pdf', 'buffer': b'fixture'})
 
     def handoff(self):
-        self.p.once('dialog', lambda d: d.accept())
         self.p.locator('#plan-to-agenda').click()
+        self.p.locator("dialog.ma-confirm[open] [data-a=yes]").click()
         self.p.wait_for_url('**/meeting-agenda.html#handoff')
         return self.p.evaluate("""() => JSON.parse(sessionStorage.getItem(
             'kunyu.meeting-agenda.last-handoff')).cues""")
@@ -124,8 +124,8 @@ class CueDocument(unittest.TestCase):
         self.upload('开场.ppt')
         self.assertTrue(self.server.started.wait(4))
         self.p.locator('#template-select').select_option('blank')
-        self.p.once('dialog', lambda d: d.accept())
         self.p.locator('#template-apply').click()
+        self.p.locator("dialog.ma-confirm[open] [data-a=yes]").click()
         self.server.finish.set()
         self.row('01')
         rows = self.handoff()

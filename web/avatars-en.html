@@ -248,6 +248,8 @@
         html[data-theme="dark"] .progress-bar { background-color: var(--kt-red-bright) !important; }
         </style>
     <link rel="stylesheet" href="/assets/theme.css">
+<link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
+<script src="assets/js/action-dialog.js?v=20261213-glass"></script>
 </head>
 
 <body>
@@ -700,15 +702,19 @@
 
         // ─── Delete / Use ────────────────────────────────────────
         async function removeAvatar(encodedId) {
+            return KunyuDialog.once('removeAvatar:' + encodedId, () => removeAvatarOnce(encodedId));
+        }
+
+        async function removeAvatarOnce(encodedId) {
             const avatarId = decodeURIComponent(encodedId);
-            if (!confirm(`Delete avatar "${avatarId}"? Its data directory will be removed as well.`)) return;
+            if (!await KunyuDialog.ask(`Delete avatar "${avatarId}"?`, 'Its data directory will be removed as well.', 'Delete avatar')) return;
             try {
                 const res = await fetch(`/api/avatar/${encodedId}`, { method: 'DELETE' });
                 const result = await res.json();
-                if (result.code !== 0) return alert('Delete failed: ' + result.msg);
+                if (result.code !== 0) return await KunyuDialog.notice('Delete failed: ' + result.msg);
                 loadAvatars();
             } catch (e) {
-                alert('Network error: ' + e.message);
+                await KunyuDialog.notice('Network error: ' + e.message);
             }
         }
 

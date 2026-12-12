@@ -144,8 +144,8 @@ class AvatarAndMinutesPageTest(unittest.TestCase):
 
         deletes = []
         page.on("request", lambda r: deletes.append(r.url) if r.method == "DELETE" else None)
-        page.on("dialog", lambda dialog: dialog.dismiss())
         cancel_buttons.nth(1).click()
+        page.locator("dialog.ma-confirm[open] [data-a=no]").click()
         page.wait_for_timeout(300)
         self.assertEqual(deletes, [])
         self.assertEqual(page_errors, [])

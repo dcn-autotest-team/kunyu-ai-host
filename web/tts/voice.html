@@ -475,6 +475,8 @@
         }
     </style>
     <link rel="stylesheet" href="/assets/theme.css">
+<link rel="stylesheet" href="/assets/action-dialog.css?v=20261213-glass">
+<script src="/assets/js/action-dialog.js?v=20261213-glass"></script>
 </head>
 
 <body>
@@ -1051,8 +1053,12 @@
             }
 
             async function deleteVoice(encodedName) {
+                return KunyuDialog.once('deleteVoice:' + encodedName, () => deleteVoiceOnce(encodedName));
+            }
+
+            async function deleteVoiceOnce(encodedName) {
                 const name = decodeVoiceArg(encodedName);
-                if (!confirm(`确定要删除语音 "${name}" 吗？此操作不可撤销。`)) return;
+                if (!await KunyuDialog.ask("删除音色？", `「${name}」将被删除，此操作不可撤销。`, "删除音色")) return;
 
                 const baseUrl = getBaseUrl();
                 showSpinner('正在删除语音...');

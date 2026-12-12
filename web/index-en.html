@@ -174,6 +174,8 @@
     </style>
     <link rel="stylesheet" href="/assets/theme.css">
     <link rel="stylesheet" href="/assets/en-brand.css">
+<link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
+<script src="assets/js/action-dialog.js?v=20261213-glass"></script>
 </head>
 <body>
 
@@ -494,7 +496,7 @@ function sendText() {
     const text = document.getElementById('txtMessage').value;
     const type = document.getElementById('txtType').value;
     const interrupt = document.getElementById('txtInterrupt').checked;
-    if (!text || !sessionid) return alert('Please connect WebRTC first');
+    if (!text || !sessionid) return KunyuDialog.notice('Please connect WebRTC first');
 
     fetch('/human', {
         method: 'POST',
@@ -509,7 +511,7 @@ function sendText() {
 // --- Audio Upload ---
 function uploadAudio() {
     const file = document.getElementById('audioFile').files[0];
-    if (!file || !sessionid) return alert('Please connect WebRTC and select an audio file');
+    if (!file || !sessionid) return KunyuDialog.notice('Please connect WebRTC and select an audio file');
 
     const formData = new FormData();
     formData.append('file', file);
@@ -531,18 +533,18 @@ function interrupt() {
 
 // --- Speaking Status ---
 function checkSpeaking() {
-    if (!sessionid) return alert('Please connect WebRTC first');
+    if (!sessionid) return KunyuDialog.notice('Please connect WebRTC first');
     fetch('/is_speaking', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sessionid: String(sessionid) }),
-    }).then(r => r.json()).then(d => alert('Speaking: ' + JSON.stringify(d.data)));
+    }).then(r => r.json()).then(d => KunyuDialog.notice('Speaking: ' + JSON.stringify(d.data)));
 }
 
 // --- Recording ---
 let recording = false;
 function toggleRecord() {
-    if (!sessionid) return alert('Please connect WebRTC first');
+    if (!sessionid) return KunyuDialog.notice('Please connect WebRTC first');
     const btn = document.getElementById('btnRecToggle');
     const type = recording ? 'end_record' : 'start_record';
     fetch('/record', {
@@ -570,7 +572,7 @@ function downloadRecord() {
 
 // --- Audiotype ---
 function setAudiotype() {
-    if (!sessionid) return alert('Please connect WebRTC first');
+    if (!sessionid) return KunyuDialog.notice('Please connect WebRTC first');
     const val = parseInt(document.getElementById('audiotypeVal').value) || 0;
     fetch('/set_audiotype', {
         method: 'POST',

@@ -130,16 +130,19 @@ class AgendaFileHandoff(unittest.TestCase):
         ImageDraw.Draw(im).text((20,10),'会议开场',font=ImageFont.truetype(str(fontpath),62),fill='black')
         png = io.BytesIO()
         im.save(png,'PNG')
-        p.on('dialog',lambda d:d.accept())
         file.set_input_files(dict(name='agenda.png',mimeType='image/png',buffer=png.getvalue()))
+        p.locator("dialog.ma-confirm[open] [data-a=yes]").click()
         p.wait_for_function("document.querySelector('#source-lines').value.replace(/\\s/g,'').includes('会议开场')",timeout=45000)
         expect(p.locator('#total-duration')).to_have_text('180 分钟')
         p.locator('#source-build').click()
+        p.locator("dialog.ma-confirm[open] [data-a=yes]").click()
         expect(p.locator('#total-duration')).to_have_text('0 分钟')
 
     def test_preserve_and_desk_return(self):
         p = self.p
         p.goto(self.url+'console-next.html')
+        if p.locator('#cuePictureSettings:not([open])').count():
+            p.locator('#cuePictureSettings > summary').click()
         p.locator('#copy').fill('原名牌')
         # 旧的「编辑与彩排」弹窗按钮已并入议程窗格的「编辑节目单」（打开同一 #planDesk 弹窗）。
         p.get_by_role('button',name='编辑节目单').click()
@@ -170,8 +173,8 @@ class AgendaFileHandoff(unittest.TestCase):
     def test_source_desk_direct_handoff(self):
         p = self.p
         p.goto(self.url+'kickoff.html')
-        p.on('dialog',lambda d:d.accept())
         p.locator('#plan-handoff').click()
+        p.locator("dialog.ma-confirm[open] [data-a=yes]").click()
         p.wait_for_function("!sessionStorage.getItem('kunyu.console.agenda')",timeout=10000)
         self.assertNotIn('agenda=loaded',p.url)
         expect(p.locator('#list')).to_contain_text('领导致辞')

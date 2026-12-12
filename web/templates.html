@@ -379,6 +379,8 @@
             .tpl-preview-foot { padding: 12px 18px 14px; gap: 10px; }
         }
     </style>
+<link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
+<script src="assets/js/action-dialog.js?v=20261213-glass"></script>
 </head>
 
 <body>
@@ -685,9 +687,13 @@
         }
 
         async function useTemplate(avatarId) {
+            return KunyuDialog.once('useTemplate:' + 'switch', () => useTemplateOnce(avatarId));
+        }
+
+        async function useTemplateOnce(avatarId) {
             if (!avatarId || avatarId === '—') return;
             if (meetingRunning) {
-                alert('会议正在进行，切换会打断主持。请等会议结束后再切换。');
+                await KunyuDialog.notice('会议正在进行，切换会打断主持。请等会议结束后再切换。');
                 return;
             }
             const shortLoop = ['tpl_stage_man_illustrated', 'tpl_datacenter_woman'].includes(avatarId);
@@ -698,7 +704,11 @@
                 + (illustrated
                 ? '\n\n这是插画风格，动作幅度和真实感有限，观感会比照片级更僵；想要自然建议选 T16 或 T13。'
                 : '');
-            if (!confirm(`切换到「${avatarId}」？\n\n会热切换形象约 1–2 秒，并断开当前已打开的画面。${warning}`)) return;
+            if (!await KunyuDialog.ask('切换数字人？', '切换到「' + avatarId + '」约需 1–2 秒，会断开当前已打开的画面。' + warning, '切换形象')) return;
+            if (meetingRunning) {
+                await KunyuDialog.notice('会议已开始，未切换形象。');
+                return;
+            }
             showMask('正在切换数字人…', `正在加载 ${avatarId}，约 1–2 秒。请不要关闭页面。`);
             try {
                 const res = await fetch('/api/avatar/activate', {
@@ -709,7 +719,7 @@
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok || data.code !== 0) {
                     hideMask();
-                    alert(data.msg || `切换失败（HTTP ${res.status}）`);
+                    await KunyuDialog.notice(data.msg || `切换失败（HTTP ${res.status}）`);
                     refreshState();
                     return;
                 }
@@ -717,7 +727,7 @@
                 setTimeout(() => { location.href = '/host.html'; }, 600);
             } catch (e) {
                 hideMask();
-                alert('网络错误：' + (e.message || e));
+                await KunyuDialog.notice('网络错误：' + (e.message || e));
                 refreshState();
             }
         }

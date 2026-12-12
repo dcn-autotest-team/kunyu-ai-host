@@ -5,42 +5,10 @@
   const phaseText = {idle:'未开始',armed:'准备就绪',running:'按议程进行',waiting:'等待人工确认',
     'taken-over':'人工接管',complete:'已结束'};
   const ownKey = 'kunyu.meeting-agenda.saved-plan.v1';
-  // Share the desk's modal with the live bar, even while a named plan is loading.
-  // A second click must never share the first click's approval.
-  let dismissAsk = null;
+  // One dialog per document. Only this desk may dismiss its own decision on teardown.
+  const owner = {};
   function confirmAction(title, detail, label) {
-    if (dismissAsk) return Promise.resolve(false);
-    const box = document.createElement('dialog');
-    box.className = 'ma-confirm';
-    box.setAttribute('aria-labelledby', 'ma-confirm-title');
-    box.setAttribute('aria-describedby', 'ma-confirm-text');
-    box.innerHTML = `<div class="meeting-agenda"><h2 id="ma-confirm-title"></h2>
-      <p id="ma-confirm-text" data-v="confirmText"></p><div class="ma-actions">
-      <button type="button" data-a="no" autofocus>取消</button>
-      <button type="button" class="ma-primary" data-a="yes"></button></div></div>`;
-    const no = box.querySelector('[data-a=no]'), yes = box.querySelector('[data-a=yes]');
-    box.querySelector('h2').textContent = title;
-    box.querySelector('p').textContent = detail;
-    yes.textContent = label;
-    document.body.append(box);
-    return new Promise(resolve => {
-      function answer(accepted) {
-        if (dismissAsk !== cancel) return;
-        dismissAsk = null;
-        root.removeEventListener('pagehide', cancel);
-        if (box.open) box.close();
-        box.remove();
-        resolve(accepted);
-      }
-      const cancel = () => answer(false);
-      dismissAsk = cancel;
-      no.onclick = cancel;
-      yes.onclick = () => answer(true);
-      box.addEventListener('cancel', event => { event.preventDefault(); cancel(); });
-      box.addEventListener('close', cancel);
-      root.addEventListener('pagehide', cancel);
-      try { box.showModal(); no.focus(); } catch (_) { cancel(); }
-    });
+    return root.KunyuDialog?.ask(title, detail, label, {owner}) ?? Promise.resolve(false);
   }
 
   function mount(host, options = {}) {
@@ -286,7 +254,7 @@
     function onCancel(e){e.preventDefault();closeEditor();}
     function onPageHide(){if(controller&&['running','waiting','armed'].includes(controller.getState().phase))controller.takeover('页面已离开');}
     function destroy(){
-      if(detached)return;dismissAsk?.();onPageHide();detached=true;serial++;fileVersion++;
+      if(detached)return;root.KunyuDialog?.dismiss(owner);onPageHide();detached=true;serial++;fileVersion++;
       root.removeEventListener('pagehide',onPageHide);host.removeEventListener('click',onClick);host.removeEventListener('input',onInput);
       host.removeEventListener('change',onChange);form.removeEventListener('submit',onSubmit);editor.removeEventListener('cancel',onCancel);
       host.replaceChildren();delete host.dataset.meetingAgendaMounted;host.classList.remove('meeting-agenda');
