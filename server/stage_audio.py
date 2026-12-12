@@ -248,15 +248,26 @@ class StageAudio:
                 "clip_id": clip_id, "generation": generation, "lease_id": lease,
                 "expires_at": int(time.time()*1000) + 8000
             }
-            deck = admitted["graphic"].get("program") or {}
-            if deck.get("kind") == "deck" and deck.get("rundown_id") and deck.get("cue_id"):
-                # The WAV may be in transit across a speaker change. Ask this
-                # primary to recheck after media readiness, before audible play.
-                args["confirm_before_play"] = True
             if caption:
                 args["text"] = caption
             revision = self.validate(lease, revision, fence=fence)["revision"]
-            response = await self.bridge.send_command("stage_audio_play", args, revision, timeout=8)
+            deck = admitted["graphic"].get("program") or {}
+            action = "stage_audio_play"
+            timeout = 8
+            if (deck.get("kind") == "deck" and deck.get("layout") == "full"
+                    and deck.get("rundown_id") and deck.get("cue_id")):
+                # The browser downloads and prepares silently. Order the final
+                # permission and any stop on the very same primary socket.
+                started_wait = time.monotonic()
+                ready = await self.bridge.send_command("stage_audio_prepare", args, revision, timeout=timeout)
+                if not self.valid(generation) or not self.ack(ready, "ready"):
+                    raise error(ready.get("error") or "本条提醒已失效，未播出。", 409, "cancelled")
+                revision = self.validate(lease, revision, fence=fence)["revision"]
+                timeout -= time.monotonic() - started_wait
+                if timeout <= 0:
+                    raise asyncio.TimeoutError
+                action = "stage_audio_commit"
+            response = await self.bridge.send_command(action, args, revision, timeout=timeout)
             if not self.valid(generation):
                 raise error("提醒已被停止。", 409, "cancelled")
             if not self.ack(response, "started"):
@@ -384,11 +395,6 @@ def setup(app, bridge, authorized):
                 or not lane.valid(lane.generation) or not lane.clip
                 or request.match_info["clip"] != lane.clip[0]):
             return web.Response(status=404, headers=NO_STORE)
-        if request.query.get("before_play") == "1":
-            # Reuse the same short-lived clip id + primary credential. Do not
-            # transfer audio twice or allow a confirmation after the start ACK.
-            return web.Response(status=204 if lane._clip_fence is not None else 404,
-                                headers=NO_STORE)
         return web.Response(body=lane.clip[1], content_type="audio/wav", headers=NO_STORE)
 
     app.router.add_post("/api/show/stage-audio", post)

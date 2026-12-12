@@ -8,10 +8,6 @@ import wave
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from aiohttp import web
-from aiohttp.test_utils import TestClient, TestServer
-
-from server import stage_audio
 from server.show_state import ShowCommandError, ShowState
 from server.stage_audio import StageAudio
 
@@ -47,10 +43,10 @@ class ReminderPagingTest(unittest.IsolatedAsyncioTestCase):
         self.plays = []
 
         async def send(action, args, revision, **kwargs):
-            if action == 'stage_audio_play':
+            if action in ('stage_audio_play', 'stage_audio_commit'):
                 self.plays.append((args.get('text'), revision))
             return {'acked': True, 'delivered': True, 'error': None,
-                    'result': {'started': True, 'stopped': True}}
+                    'result': {'ready': True, 'started': True, 'stopped': True}}
 
         self.bridge = SimpleNamespace(
             state=self.state, stage_ws=self.ws, online=lambda: True,
@@ -195,32 +191,31 @@ class ReminderPagingTest(unittest.IsolatedAsyncioTestCase):
 
         await self.rejected(produce)
 
-    async def test_ready_check_needs_primary_key_and_expires_on_ack(self):
-        app = web.Application()
-        stage_audio.setup(app, self.bridge, lambda req: True)
-        client = TestClient(TestServer(app))
-        await client.start_server()
-        self.addAsyncCleanup(client.close)
-        primary = {'X-Kunyu-Stage': self.lane.key}
-        urls = []
+    async def test_ready_is_not_start_and_cannot_cross_a_speaker_change(self):
+        commands = []
 
         async def send(action, args, revision, **kwargs):
-            if action == 'stage_audio_play':
-                self.assertTrue(args['confirm_before_play'])
-                url = '/api/show/stage-audio/' + args['clip_id'] + '?before_play=1'
-                urls.append(url)
-                for wrong in ({}, {'X-Kunyu-Stage': 'wrong'}, {'X-Show-Lease': self.lease}):
-                    self.assertEqual((await client.get(url, headers=wrong)).status, 404)
-                await self.flip(4)
-                reply = await client.get(url, headers=primary)
-                self.assertEqual(reply.status, 204)
-                self.assertEqual(await reply.read(), b'')
-                self.assertEqual(reply.headers['Cache-Control'], 'no-store')
-            return {'acked': True, 'result': {'started': True, 'stopped': True}}
+            commands.append(action)
+            if action == 'stage_audio_prepare':
+                self.brain.agenda[0]['speaker'] = '乙'
+            return {'acked': True, 'result': {'ready': True, 'started': True}}
 
         self.bridge.send_command = send
-        await self.lane.play(self.lease, self.rev, AsyncMock(return_value=clip()))
-        self.assertEqual((await client.get(urls[0], headers=primary)).status, 404)
+        await self.rejected(AsyncMock(return_value=clip()))
+        self.assertIn('stage_audio_prepare', commands)
+        self.assertNotIn('stage_audio_commit', commands)
+
+    async def test_missing_ready_fails_closed_even_if_old_stage_says_started(self):
+        commands = []
+
+        async def send(action, args, revision, **kwargs):
+            commands.append(action)
+            return {'acked': True, 'result': {'started': True}}
+
+        self.bridge.send_command = send
+        await self.rejected(AsyncMock(return_value=clip()))
+        self.assertIn('stage_audio_prepare', commands)
+        self.assertNotIn('stage_audio_commit', commands)
 
     async def test_busy_host_lock_does_not_guess_a_safe_page_turn(self):
         self.brain._lock = threading.Lock()
