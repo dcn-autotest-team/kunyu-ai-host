@@ -145,7 +145,7 @@
         liveState.textContent = text;
         liveBar.dataset.tone = tone;
         liveConnect.hidden = !!(enabled && st && st.writable);
-        liveConnect.textContent = enabled ? '接正式播控' : '启用正式播控';
+        liveConnect.textContent = enabled ? '接管正式播控' : '启用正式播控';
         liveConnect.disabled = liveChanging || !!(requested && !enabled);
         liveRelease.disabled = liveChanging;
         liveRelease.hidden = !(enabled && st && st.writable);
@@ -762,7 +762,12 @@
             await playBlob(blob, ctl.signal);
             if (auditionCtl === ctl) status.textContent = '试听完成：' + voiceText();
         } catch (err) {
-            if (auditionCtl === ctl) status.textContent = '试听失败：' + (err.message || '节目音色不可用');
+            if (auditionCtl === ctl) {
+                const message = err.message || '';
+                status.textContent = /Failed to fetch|NetworkError|Load failed/i.test(message)
+                    ? '试听未连接，请检查网络后再点「试听音色」。'
+                    : '试听失败：' + (message || '节目音色不可用');
+            }
         } finally {
             if (auditionCtl === ctl) {
                 auditionCtl = null;

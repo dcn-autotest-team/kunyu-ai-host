@@ -157,6 +157,22 @@ class MinutesSwitchBrowser(unittest.TestCase):
         self.assertIn("B发言", page.evaluate("window.printed"))
         self.assertNotIn("A发言", page.evaluate("window.printed"))
 
+    def test_retry_is_not_obscured_by_other_actions_at_layout_breakpoints(self):
+        for width in (641, 981, 1024):
+            with self.subTest(width=width):
+                page = self.select_second("/kunyu")
+                page.set_viewport_size({"width": width, "height": 844})
+                self.release(page, status=503)
+                retry = page.get_by_role("button", name="重新读取这场纪要")
+                self.assertTrue(retry.evaluate(
+                    "e => e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1"))
+                with page.expect_request("**/minutes?file=B.md"):
+                    retry.click()
+                self.assertEqual(parse_qs(urlsplit(page.url).query)["file"], ["B.md"])
+                self.release(page, body=notes("B"))
+                expect(page.locator("#paper")).to_contain_text("B发言")
+                self.assertNotIn("A发言", page.locator("#paper").inner_text())
+
     def test_opening_latest_after_error_is_explicit(self):
         page = self.select_second("")
         self.release(page, status=404)

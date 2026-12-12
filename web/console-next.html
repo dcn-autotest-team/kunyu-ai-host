@@ -73,6 +73,8 @@ html[data-theme="light"] .logo img{filter:url(#logo-light-ink)}
 #edit #visual .draft-actions small{flex:1 1 7em}
 #edit #voice .actions{gap:6px}
 #cueKindLabel{margin-inline-start:.55em;color:var(--ink)}
+/* 文稿名较长也要能核对起始页，台词预览继续保持单行。 */
+.director-agenda .ma-next [data-v=nextDeck]{white-space:normal;overflow-wrap:anywhere}
 #cuePictureSettings[open] #cueKindLabel{display:none}
 .da-editor #cuePictureSettings #kind{min-height:44px}
 .da-editor #visual .draft-actions #apply{min-height:44px}
@@ -705,10 +707,10 @@ function el(tag,txt){const n=document.createElement(tag);n.textContent=txt;retur
 function button(txt,fn){const b=el('button',txt);b.onclick=fn;return b}
 let noteTimer,rev=0,frameAt=Date.now(),lastSpeech='',diagTimer=null;
 /* Success is already visible on screen; only errors and stage changes get a toast. */
-function note(msg,tone){
+function note(msg,tone,display=msg){
  log.unshift({msg,tone:tone||'info',at:Date.now()});if(log.length>40)log.pop();
  if(tone!=='error'&&tone!=='stage')return;
- $('message').textContent=msg;$('message').dataset.tone=tone||'stage';
+ $('message').textContent=display;$('message').dataset.tone=tone||'stage';
  clearTimeout(noteTimer);noteTimer=setTimeout(()=>{$('message').textContent=''},tone==='error'?6000:2500);
 }
 /* 舞台独立音轨的内部错误（英文/取消原因）翻成操作员能执行的中文提示。 */
@@ -2186,7 +2188,11 @@ async function rehearsalPreview(draft){
  const args=previewArgs(draft,standbyId);
  Object.assign(args.data,cueLink(side==='edit'?cueIdOf(taskKey):null));
  KunyuRehearsal.command('preview_set',{...args,compose_deck_preview:true})
-   .then(()=>note('已放入待播：'+(args.data.name||args.data.title||args.scene),'stage'))
+   .then(()=>{
+     const name=args.data.name||args.data.title;
+     note('已放入待播：'+(name||args.scene),'stage',
+       '已放入待播：'+(name||(args.scene==='avatar_live'?'数字人主持':'当前画面')));
+   })
    .catch(err=>note('放入待播未生效：'+err.message,'error'));
 }
 // 只读监看。可见性决定能否核对画面，不代表媒体断线，也不代表声音是否在播。
