@@ -659,6 +659,11 @@ class MeetingHost:
         # 后台预热 KB 索引，不阻塞开场白；失败只记日志。
         self._kb_warm_async()
         opening = str(self.event.get("opening") or "").strip()
+        # host-rundown maps the first enabled cue's approved narration to script.
+        # Keep explicit event openings, legacy starts and mid-agenda resumes unchanged.
+        if (not opening and self.current == 0 and self.event.get("rundown_id")
+                and self.event.get("plan_sha256") and self.agenda[0].get("id")):
+            opening = str(self.agenda[0].get("script") or "").strip()
         if not opening:
             if self.current == 0:
                 titles = "、".join(a["title"] for a in self.agenda)
