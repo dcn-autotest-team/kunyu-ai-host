@@ -249,10 +249,30 @@ def nudge_prompt(item: dict[str, Any]) -> str:
     )
 
 
+def resume_running(sid: str) -> bool:
+    """同一会话已有 resume 进程在跑时不要再生一个。
+    AGENTS §10：并发投递会让同一会话同时跑两回合、互相覆盖文件（2026-12-12 实测
+    发生过 orchestrator 的重复回合 reset 掉他人未提交改动）。"""
+    needle = sid.encode()
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            argv = Path(f"/proc/{name}/cmdline").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        if b"--resume" in argv and needle in argv:
+            return True
+    return False
+
+
 def send_prompt(sid: str, prompt: str, args: argparse.Namespace) -> dict[str, Any]:
     """异步投递：spawn 一个 CLI 回合后立即返回。
     CLI 回合可能跑几分钟，同步等待会把看板 service 拖到 timeout（曾发生 05:17 卡 15 分钟）。
     返回值只代表"已 spawn"，实际结果看 outbox 日志；会话侧仍会收到 user 消息。"""
+    if resume_running(sid):
+        return {"ok": False, "pid": None, "elapsed": 0,
+                "response": "skip: same session already has a running resume"}
     OUTBOX.mkdir(parents=True, exist_ok=True)
     log = OUTBOX / f"{sid}-{int(time.time() * 1000)}.log"
     cmd = [ZCODE_BIN, "--cwd", WORKSPACE, "--resume", sid,
