@@ -4173,7 +4173,14 @@ function applyProgramGraphic(graphic, scene) {
         const deck = liveScene && program?.kind === 'deck' && /^[0-9a-f]{32}$/.test(program.id);
         if (deck) {
             const src = '/api/show/decks/' + program.id + '/' + Number(program.page) + '.jpg';
-            if (slide.getAttribute('src') !== src) slide.src = src;
+            // A broken, cacheable JPEG must be fetched again on a new explicit TAKE,
+            // not on heartbeats, replayed snapshots, unrelated revisions or a slow decode.
+            const take = String(program.taken_at || '');
+            const same = slide.getAttribute('src')?.split('?')[0] === src;
+            if (!same) slide.src = src;
+            else if (take && slide.dataset.deckTake !== take && slide.complete && !slide.naturalWidth)
+                slide.src = src + '?take=' + encodeURIComponent(take);
+            slide.dataset.deckTake = take;
             slide.alt = program.title + ' · 第 ' + program.page + ' 页';
         }
         slide.hidden = !deck;

@@ -43,6 +43,10 @@ class InlineAgenda(unittest.TestCase):
 
     def setUp(self):
         self.meeting_idx = 1
+        self.session = None
+        self.standby = False
+        self.confirm = True
+        self.stale_show_reads = []
         self.writes = []
         self.errors = []
         self.state = {"revision":1, "lease":None, "program":{"scene":"lower_third","data":{"name":"播出未变"}},
@@ -67,11 +71,15 @@ class InlineAgenda(unittest.TestCase):
         if m not in ("GET","HEAD"): self.writes.append((p,body))
         data={}
         if p=="/api/host/status":
-            data={"running":True,"sessionid":"synthetic","brain":{"state":"discussing","current":self.meeting_idx}}
+            ids=self.session["plan"]["cues"] if self.session else [{"id":"demo-"+str(i)} for i in range(12)]
+            data={"running":True,"sessionid":"synthetic","brain":{"state":"discussing","current":self.meeting_idx,
+                  "meeting_key":"test-meeting","standby":self.standby,"agenda":ids}}
+        elif p=="/api/show/meeting-session":
+            data=self.session
         elif p=="/api/show/rehearsal-plan":
             return route.fulfill(json={"plan":None,"version":int((body or {}).get("version",0))+int(m=="PUT")})
         elif p=="/api/show/state":
-            data=self.state
+            data={**self.state,**self.stale_show_reads.pop(0)} if self.stale_show_reads else self.state
         elif p=="/api/show/command" and body.get("action")=="lease_acquire":
             self.state["lease"]={"id":"demo-lease","actor":body["actor"],"control_run":"test-only",
                                  "expires_at":int(time.time()*1000)+300000}
@@ -88,8 +96,11 @@ class InlineAgenda(unittest.TestCase):
             if action=="take": self.state["program"]=self.state["preview"]
             self.state["revision"]+=1
             data={"state":self.state}
-        elif p=="/api/host/advance":
-            self.meeting_idx+=1
+        elif p=="/api/show/rundown/advance":
+            if self.confirm:
+                self.meeting_idx+=1
+                self.state["revision"]+=1
+            data={**body,"advanced":self.confirm,"stage_confirmed":self.confirm,"revision":self.state["revision"]}
         elif p=="/api/programme/copy-assist":
             return route.fulfill(json={"text":"问：今年的重点是什么？\n答：请嘉宾介绍。"})
         elif p=="/api/avatar":
@@ -188,9 +199,93 @@ class InlineAgenda(unittest.TestCase):
         self.assertFalse(self.writes)
         page.evaluate("() => KunyuRehearsal.acquire()")
         page.evaluate("() => agendaBoard.refresh()")
-        page.locator("[data-a=advance]").click()
-        page.wait_for_function("() => document.querySelector('#agendaCueTitle').textContent.includes('年度战略发布')")
-        self.assertEqual(sum(p=="/api/host/advance" for p,_ in self.writes),1)
+        # A live host plus a local example is not proof they share a programme.
+        self.assertTrue(page.locator("[data-a=advance]").is_disabled())
+        self.assertFalse(any(p.endswith("/advance") for p,_ in self.writes))
+        self.assertEqual(self.errors,[])
+
+
+    def prepare_saved_show(self):
+        plan=self.page.evaluate("""() => {
+          const list=core.defaultProgramme.cues.map((c,i)=>({...c,id:'cue-'+i}));
+          list[2].deck={id:'a'.repeat(32),title:'战略计划',pages:4,startPage:2};
+          return JSON.parse(core.exportPlan(list));
+        }""")
+        self.session={"status":"live","meeting_key":"test-meeting","rundown_id":"show-plan",
+                      "version":3,"plan":plan}
+        self.page.reload(wait_until="domcontentloaded")
+        self.page.locator("button[data-cue=cue-1]").wait_for()
+        if self.page.locator("#directorConsentSkip").is_visible():
+            self.page.locator("#directorConsentSkip").click()
+        self.page.evaluate("() => KunyuRehearsal.acquire()")
+        self.page.locator("button[data-cue=cue-1]").click()
+        self.page.evaluate("() => agendaBoard.refresh()")
+        return self.page.locator("[data-a=advance]")
+
+    def test_saved_show_next_click_has_stage_proof_and_stable_ids(self):
+        button=self.prepare_saved_show()
+        self.assertIn("第 2 / 4 页",self.page.locator("[data-v=next]").inner_text())
+        self.assertIn("请主讲人",self.page.locator("[data-v=next]").inner_text())
+        self.assertEqual(button.inner_text(),"下一环节")
+        self.page.evaluate("() => {const b=document.querySelector('[data-a=advance]');b.click();b.click()}")
+        self.page.wait_for_function("() => document.querySelector('#agendaCueTitle').textContent.includes('年度战略发布')")
+        requests=[b for path,b in self.writes if path.endswith('/advance')]
+        self.assertEqual(requests,[{"meeting_key":"test-meeting","rundown_id":"show-plan","plan_version":3,
+          "from_cue_id":"cue-1","to_cue_id":"cue-2","expected_revision":1,"lease_id":"demo-lease"}])
+        self.assertFalse(any(p=="/api/host/speak" for p,_ in self.writes))
+        self.assertEqual(self.errors,[])
+
+    def test_consecutive_next_waits_for_complete_snapshot(self):
+        button=self.prepare_saved_show()
+        # GET already in flight from before the take; a receipt is not a show snapshot.
+        self.stale_show_reads=[{"revision":1}]
+        button.click()
+        self.page.wait_for_function("() => document.querySelector('#agendaCueTitle').textContent.includes('年度战略发布')")
+        button.click()
+        self.page.wait_for_function("() => document.querySelector('#agendaCueTitle').textContent.includes('业务重点分享')")
+        advances=[b for p,b in self.writes if p.endswith('/advance')]
+        self.assertEqual([b['expected_revision'] for b in advances],[1,2])
+        self.assertEqual([b['to_cue_id'] for b in advances],["cue-2","cue-3"])
+        self.assertEqual(self.errors,[])
+
+    def test_slow_read_cannot_undo_manual_emergency_snapshot(self):
+        self.prepare_saved_show()
+        self.state["revision"]=9
+        self.state["audio"]={"muted":True}
+        self.page.evaluate("() => KunyuRehearsal.refresh()")
+        self.stale_show_reads=[{"revision":2,"audio":{"muted":False}}]
+        snapshot=self.page.evaluate("() => KunyuRehearsal.refresh()")
+        self.assertEqual((snapshot["revision"],snapshot["audio"]["muted"]),(9,True))
+        self.assertFalse(any(p.endswith("/advance") for p,_ in self.writes))
+
+    def test_bound_host_link_tracks_program_identity_without_start(self):
+        self.prepare_saved_show()
+        self.page.wait_for_function("() => document.querySelector('[data-v=hostlink]').href.includes('plan_sha256=')")
+        href=self.page.locator("[data-v=hostlink]").get_attribute("href")
+        self.assertRegex(href,r"^host\.html\?rundown_id=show-plan&plan_sha256=[0-9a-f]{64}&meeting_key=test-meeting$")
+        self.page.evaluate("() => {rundownProblem='invalid';agendaBoard.render()}")
+        self.assertIsNone(self.page.locator("[data-v=hostlink]").get_attribute("href"))
+        self.assertFalse(any(path in ("/api/meeting/start","/api/host/start","/api/host/speak") for path,_ in self.writes))
+
+    def test_unconfirmed_output_and_paused_or_invalid_host_never_advance(self):
+        button=self.prepare_saved_show()
+        self.confirm=False
+        button.click()
+        self.page.wait_for_function("() => document.querySelector('[data-v=notice]').textContent.includes('串场未确认')")
+        self.page.evaluate("() => agendaBoard.refresh()")
+        self.assertIn("领导致辞",self.page.locator("#agendaCueTitle").inner_text())
+        self.assertIn("未确认",self.page.locator("[data-v=notice]").inner_text())
+        # An ambiguous receipt offers a read-only check, not a second advance.
+        self.assertEqual(button.inner_text(), "核对状态")
+        button.click()
+        self.page.wait_for_function("() => document.querySelector('[data-v=notice]').textContent.includes('已核对主持进度')")
+        self.assertEqual(sum(path.endswith("/advance") for path, _ in self.writes), 1)
+        for current,standby in [(1,True),(11,False),(99,False)]:
+            self.meeting_idx=current
+            self.standby=standby
+            self.page.evaluate("() => agendaBoard.refresh()")
+            self.assertTrue(button.is_disabled())
+        self.assertEqual(sum(p.endswith("/advance") for p,_ in self.writes),1)
         self.assertEqual(self.errors,[])
 
 

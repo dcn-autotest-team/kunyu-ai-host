@@ -258,7 +258,7 @@ html[data-theme="light"] .kpi.good .kpi-value{color:#15803d}
 .diag-checks li[data-tone=ok] .mark{color:#63c78a}
 .diag-checks li[data-tone=bad] .mark{color:var(--live)}
 .diag-checks .msg{min-width:0;overflow-wrap:anywhere}
-</style><link rel="stylesheet" href="/assets/deck-desk.css"><link rel="stylesheet" href="/assets/materials-hub.css?v=20261211-hub"><link rel="stylesheet" href="/assets/host-profile.css?v=4"><link rel="stylesheet" href="/assets/meeting-agenda-desk.css?v=20261210-doc"><link rel="stylesheet" href="/assets/director-agenda-board.css?v=20261211-inline"><script defer src="/assets/theme.js"></script><script src="/assets/js/control-token.js?v=20261211-tokenpersist"></script>
+</style><link rel="stylesheet" href="/assets/deck-desk.css"><link rel="stylesheet" href="/assets/materials-hub.css?v=20261211-hub"><link rel="stylesheet" href="/assets/host-profile.css?v=4"><link rel="stylesheet" href="/assets/meeting-agenda-desk.css?v=20261210-doc"><link rel="stylesheet" href="/assets/director-agenda-board.css?v=20261212-runshow"><script defer src="/assets/theme.js"></script><script src="/assets/js/control-token.js?v=20261211-tokenpersist"></script>
 <style id="kv-polish-v4">
 /* 编导台 · 工艺打磨：面板层次 / 侧栏交互反馈（只做质感，不改布局与逻辑） */
 .panel { box-shadow: inset 0 1px 0 rgba(255,255,255,.03), 0 20px 40px -32px rgba(0,0,0,.6); }
@@ -420,7 +420,7 @@ a:hover { color: var(--kt-red-ink); }
 </dialog>
 <div id="message" role="status" aria-atomic="true"></div></main>
 <dialog id="planDesk" aria-label="编辑与彩排"><div class="line"><strong>编辑与彩排</strong><button id="leaveDesk">取消返回</button></div><iframe title="彩排节目单编辑器" id="deskFrame"></iframe></dialog>
-<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261210d"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261211-live-sync"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1"></script><script src="/assets/js/director-agenda-board.js?v=20261211-inline"></script><script src="assets/js/director-inline-ai.js?v=1"></script><script>
+<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261210d"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme"></script><script src="assets/js/host-rundown.js?v=1"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261211-live-sync"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1"></script><script src="/assets/js/director-agenda-board.js?v=20261212-runshow-check"></script><script src="assets/js/director-inline-ai.js?v=1"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程'};
 const sourceDefs=[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']];
 const extracts={'年度工作摘要':'本次会议将回顾年度重点项目，并公布下一阶段的安排。','嘉宾介绍':'欢迎本场分享嘉宾，就项目实践与现场观众交流。'};
@@ -449,6 +449,10 @@ function releaseAgendaEditor(){
  if(editor.parentNode!==home){home.querySelector('.draft-heading').after(editor);$('cuePictureSettings').open=true}
  $('studioLayout').classList.remove('agenda-wide');
 }
+// A stage ACK is a lower bound, not an editable copy of ShowState. Keep it across
+// tab/board remounts; only a fresh full snapshot enables a subsequent cue.
+let rundownReceiptFloor=null;
+function sameRunAuthority(a,b){return !!a&&!!b&&['meeting_key','rundown_id','lease_id'].every(k=>a[k]===b[k])}
 function mountAgendaBoard(root){
  if(!window.KunyuDirectorAgendaBoard)return;
  const boardHost=el('div','');boardHost.className='da-host';
@@ -456,9 +460,29 @@ function mountAgendaBoard(root){
  agendaBoard=window.KunyuDirectorAgendaBoard.mount(boardHost,{
   getCues:()=>cues,
   getSelected:()=>cueIdOf(taskKey),
-  onSelect:cue=>{edit(cue.title,cueKind(cue),'cue:'+cue.id,cue.content);note('准备 '+cue.title+' · 播出未变')},
+  onSelect:(cue,follow)=>{edit(cue.title,cueKind(cue),'cue:'+cue.id,cue.content);if(!follow)note('准备 '+cue.title+' · 播出未变')},
   canWrite:()=>rehearsalOn()&&KunyuRehearsal.status().writable,
-  advance:()=>KunyuRehearsal.post('/api/host/advance',{}),
+  hostTarget:()=>({id:rundownId,plan:cues,key:meetingWorkspaceKey,blocked:!!rundownProblem}),
+  hostLink:t=>window.KunyuHostRundown.link(t.id,JSON.parse(core.exportPlan(t.plan)),t.key),
+  runContext:()=>{
+   const binding=window.KunyuDirectorMeetingReturn?.runBinding?.(), st=KunyuRehearsal.status();
+   if(!binding||!st.writable)return null;
+   const ctx={...binding,lease_id:st.leaseId,expected_revision:KunyuRehearsal.state?.revision};
+   return sameRunAuthority(ctx,rundownReceiptFloor)&&ctx.expected_revision<rundownReceiptFloor.revision?null:ctx;
+  },
+  advance:body=>KunyuRehearsal.post('./api/show/rundown/advance',body),
+  readOutput:()=>KunyuRehearsal.freshState(),
+  paintOutput:()=>paintRundown(),
+  syncConfirmed:async(request,revision)=>{
+   const current=window.KunyuDirectorMeetingReturn?.runBinding?.();
+   if(!sameRunAuthority(request,{...current,lease_id:KunyuRehearsal.status().leaseId}))return;
+   if(!sameRunAuthority(request,rundownReceiptFloor)||revision>rundownReceiptFloor.revision)
+     rundownReceiptFloor={...request,revision};
+   // refresh() coalesces requests. A GET that began before the take may complete
+   // with the old revision: read once more, never retry the write.
+   const observed=await KunyuRehearsal.refresh();
+   if(observed?.lease?.id===request.lease_id && observed.revision<revision)await KunyuRehearsal.refresh();
+  },
   planLabel:()=>rundownProblem?'运行单未交接':(rundownId?'本场运行单已锁定':'示例节目单 · 未交接'),
   inlineEditor:true
  });
@@ -486,10 +510,16 @@ function paintRundown(state=window.KunyuRehearsal?.state){
  summary.textContent=rundownProblem?'节目单未交接，先打开正确节目单':(rundownId?'本场节目单':'示例节目单')+' · '+cues.length+' 项 / '+total+' 分钟';
  summary.title=rundownProblem||'';
  const pgId=confirmedCue(state,'program'),pvId=confirmedCue(state,'preview');
+ const stage=state?.stage,receipt=rundownReceiptFloor;
+ const primary=stage?.online&&!stage.stale&&stage.viewport?.visible!==false&&['index','index.html'].includes(stage.page);
+ const exact=receipt&&receipt.to_cue_id===pgId&&receipt.rundown_id===rundownId&&receipt.meeting_key===meetingWorkspaceKey&&
+   receipt.revision===state?.revision&&receipt.lease_id===state?.lease?.id;
+ const label=!primary?'大屏未确认':agendaBoard?.takeBadge?.(pgId,state.revision,rundownId)||
+   (exact||Number.isSafeInteger(state.revision)&&stage.applied_revision===state.revision?'播出':'大屏未确认');
  for(const row of document.querySelectorAll('#list [data-rundown-cue]')){
    const mark=row.querySelector('.rundown-cue-mark'),id=row.dataset.rundownCue;
    const mode=pgId===id?'program':pvId===id?'preview':'';
-   mark.hidden=!mode;mark.dataset.mode=mode;mark.textContent=mode==='program'?(state?.stage?.online?'播出':'大屏未确认'):mode==='preview'?'待播':'';
+   mark.hidden=!mode;mark.dataset.mode=mode;mark.textContent=mode==='program'?label:mode==='preview'?'待播':'';
  }
 }
 function syncAcceptedPlan(serverRestore=false){
@@ -1959,7 +1989,7 @@ const panelParam=new URLSearchParams(location.search).get('panel');
 if(panelParam==='diag')openOps('check');
 else if(['host','avatar','guest','standby'].includes(panelParam))selectSource(panelParam==='host'?'avatar':panelParam)
 </script>
-<script src="assets/js/director-meeting-return.js?v=20261211-plan-ack"></script>
+<script src="assets/js/director-meeting-return.js?v=20261212-runshow"></script>
 <script src="assets/js/copy-assist.js?v=inline1"></script><script>
 /* 彩排模式：?rehearsal=1 时把上屏/回切/安全动作接到真实 Show Control，
  * 其余界面与默认演示一致；未带参数时保持纯本地演示，不写真实节目。 */

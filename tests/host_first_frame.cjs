@@ -9,7 +9,7 @@ function section(a, b) {
     assert.ok(i >= 0 && j > i, 'missing host fixture boundary: ' + a);
     return source.slice(i, j);
 }
-function harness() {
+function harness(search = '') {
     let now = 0, seq = 0, offers = 0, autoStarts = 0;
     const timers = new Map(), elements = new Map(), pcs = [], firstFrames = new Map();
     const log = [], offerTimes=[];
@@ -56,7 +56,7 @@ function harness() {
     }
     class MediaStream {constructor(tracks) {this.tracks=tracks;}}
     const fixture = vm.createContext({
-        initialHostStatus, window:{}, location:{hostname:'127.0.0.1'}, document:{getElementById:el},
+        initialHostStatus, URLSearchParams, window:{}, location:{hostname:'127.0.0.1', search}, document:{getElementById:el},
         console:{info:(...a)=>log.push(a),error:console.error,warn(){}}, performance:{now:()=>now},
         setTimeout:timer, setInterval:(fn,ms)=>timer(fn,ms,true),
         clearTimeout:id=>timers.delete(id), clearInterval:id=>timers.delete(id),
@@ -78,7 +78,8 @@ function harness() {
         const rememberStageSession=()=>{},showAppliedVoice=()=>{},applyViewerAudio=()=>{};
         const startPolling=()=>{},refreshStatus=async()=>{},wasAttachedToMeeting=()=>false;
         const stopBrowserCapture=()=>{},clearStageCaptionNow=()=>{};
-    `+section('let preparing =', 'function prepareHintActive()')
+    `+section('const handoffParams =', 'async function getBoundShow()')
+      +section('let preparing =', 'function prepareHintActive()')
       +section('let prepareStartsAtMs =', 'function startsAtInputValue(')
       +section("let stagePhase = 'idle';","function enableAudio()")
       +section('function updateButtons()', 'function wasAttachedToMeeting()')
@@ -91,7 +92,7 @@ function harness() {
     const frame=()=>{const v=el('video');v.readyState=2;v.videoWidth=48;v.videoHeight=32;
         if (typeof v.requestVideoFrameCallback==='function') { for(const fn of [...firstFrames.values()]) fn(); }
         else v.dispatchEvent(new Event('loadeddata'));};
-    const boot = () => run(section('if (ONE_CLICK_MODE && APP_CAPTURE_MODE && !referenceMode) {', '\nif (EVENT_PACK_ID) {'));
+    const boot = () => run(section('if (ONE_CLICK_MODE && APP_CAPTURE_MODE', '\nif (typeof restoreMeetingInstance'));
     return {el,run,track,frame,advance,pcs,firstFrames,log,boot,resolveInitial,offerTimes,get offers(){return offers;},get starts(){return autoStarts;}};
 }
 test('signaling success alone does not advertise or enable starting; the first frame enables both entry points immediately',async()=>{
@@ -192,4 +193,14 @@ test('prepare controls stay independent of first-frame admission and lock only w
     assert.equal(button.disabled, true);
     assert.ok(controls.every(el => el.disabled === true));
     assert.equal(h.offers, 0); assert.equal(h.starts, 0);
+});
+
+test('a director link cannot autostart unattended or use an unverified plan, even after a first frame', async () => {
+    const h=harness('?rundown_id=A&plan_sha256=bad');
+    h.boot(); h.resolveInitial(); h.advance(2000); await new Promise(r=>setImmediate(r));
+    assert.equal(h.offers,0); assert.equal(h.starts,0);
+    await h.run('connect()'); h.track(); h.frame();
+    for (const id of ['btnStart','btnStartTop','btnPlaybackOnly','btnPrepareStart']) assert.equal(h.el(id).disabled,true,id);
+    h.run('boundShow={agenda:[]};updateButtons()'); assert.equal(h.el('btnStart').disabled,false);
+    assert.equal(h.starts,0);
 });

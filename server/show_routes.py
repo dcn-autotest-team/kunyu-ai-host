@@ -1286,6 +1286,8 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
     app.on_cleanup.append(_stop_stage_watch)
     from server.deck_routes import setup_deck_routes
     setup_deck_routes(app, _authorized)
+    from server.rundown_advance import setup as setup_rundown_advance
+    setup_rundown_advance(app)
     meeting_session.setup(app, authorized=_authorized, configured=_env_token, show_state=get_show_state)
     director_resume_routes.setup(app, authorized=_authorized, configured=_env_token, get_state=get_show_state)
     setup_stage_audio(app, app[SHOW_STAGE], _authorized)
