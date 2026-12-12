@@ -898,8 +898,19 @@
             st.ws === ws && ws?.readyState === WebSocket.OPEN;
     }
 
+    // A page turn is safe. A new TAKE or cue during preparation is not.
+    function stageDeckKey(state) {
+        const deck = state?.graphic?.program;
+        if (deck?.kind !== 'deck' || !deck.rundown_id || !deck.cue_id) return '';
+        return JSON.stringify([state.meeting?.instance_id, state.meeting?.program_session_id,
+            deck.id, deck.rundown_id, deck.cue_id, deck.taken_at]);
+    }
+
     function checkStageClip(clip) {
         if (stageClip !== clip || !stageAudioAuthority(clip.ws)) throw Error('舞台语音指令已失效');
+        if (clip.pendingDeck && clip.pendingDeck !== stageDeckKey(st.state)) {
+            throw Error('当前环节已变化，提醒未播出');
+        }
         const blocked = stageClipBlockReason();
         if (blocked) throw Error(blocked);
         const lease = stageAudioLease;
@@ -949,6 +960,10 @@
         try {
             await Promise.race([cancelled, (async () => {
                 if (timeout <= 0) throw Error('舞台语音指令已过期');
+                if (args.confirm_before_play) {
+                    clip.pendingDeck = stageDeckKey(st.state);
+                    if (!clip.pendingDeck) throw Error('当前环节已变化，提醒未播出');
+                }
                 checkStageClip(clip);
                 refreshStageClip();
                 // 只允许本页同源、固定目录的短期文件 ID；不接受命令传来的 URL。
@@ -968,11 +983,29 @@
                 clip.el = new Audio(clip.url);
                 const programAudio = document.getElementById('audio');
                 if (programAudio) clip.el.volume = programAudio.volume;
+                if (clip.pendingDeck) {
+                    // A post-play ACK is too late to suppress the first syllable.
+                    // Prime silently, then pause and rewind while checking the
+                    // host cursor (which can change without a slide revision).
+                    clip.el.muted = true;
+                    await clip.el.play();
+                    checkStageClip(clip);
+                    clip.el.pause();
+                    clip.el.currentTime = 0;
+                    url.searchParams.set('before_play', '1');
+                    const grant = await fetch(url, {mode: 'same-origin', credentials: 'same-origin',
+                        redirect: 'error', cache: 'no-store', signal: clip.controller.signal,
+                        headers: {...stateHeaders(), 'X-Kunyu-Stage': stageAudioKey}});
+                    checkStageClip(clip);
+                    if (grant.status !== 204) throw Error('当前环节已变化，提醒未播出');
+                    clip.el.muted = false;
+                }
                 clip.el.onended = () => { if (stageClip === clip) stopStageClip(); };
                 clip.el.onerror = () => { if (stageClip === clip) stopStageClip('主舞台音频无法解码或播放'); };
                 await clip.el.play(); // Chromium resolves after playback starts; never ACK a mere download.
                 checkStageClip(clip);
                 if (clip.el.paused || clip.el.muted) throw Error('舞台尚未开始播放');
+                clip.pendingDeck = '';
                 // 文字提醒带 text：与声音同时上字幕；WAV 上传没有文本就不猜字幕。
                 if (args.text) {
                     const show = pageFn('showSubtitleCue');
@@ -1297,6 +1330,7 @@
 
         if (revisionKnown) st.lastAppliedRevision = revision;
         st.state = state;
+        if (stageClip?.pendingDeck) refreshStageClip();
         st.hasApplied = true;
         clearSyncFallback();
 

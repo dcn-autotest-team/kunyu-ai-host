@@ -6,6 +6,7 @@ import hmac
 import io
 import json
 import secrets
+import sys
 import time
 import wave
 from collections import OrderedDict
@@ -46,6 +47,7 @@ class StageAudio:
         self.bridge = bridge
         self.key = ""
         self.generation = 0
+        self._clip_fence = None
         self.clip = self.ws = self.lease = self.timer = None
         self.request_id = self.producer = None
         self.busy = False
@@ -75,11 +77,14 @@ class StageAudio:
                 return False
         return False
 
-    def validate(self, lease, revision, *, play=True):
+    def validate(self, lease, revision, *, play=True, fence=None):
         if not self.currently(lease):
             raise error("请先接管播控。", 403, "lease_required")
         state = self.bridge.state.snapshot()
-        if type(revision) is not int or state["revision"] != revision:
+        # Only an admitted play may follow a bound page turn. New requests
+        # (including stops) still need the exact revision they arrived with.
+        matches = (state["revision"] == revision if fence is None else self._fence(state) == fence)
+        if type(revision) is not int or not matches:
             raise error("节目已变化，请刷新后重试。", 409, "conflict")
         if not self.key or not self.bridge.online():
             raise error("大屏未连接，未播出。")
@@ -113,6 +118,7 @@ class StageAudio:
 
     def abort(self):
         self.generation += 1
+        self._clip_fence = None
         self.ws = self.clip = self.lease = None
         self.request_id = None
         if self.producer is not None:
@@ -147,11 +153,46 @@ class StageAudio:
         return (reply.get("acked") is True and not reply.get("error")
                 and (reply.get("result") or {}).get(field) is True)
 
+    def _fence(self, state):
+        """Track an in-flight cue, not the slide number. No host import or I/O."""
+        deck = state["graphic"].get("program") or {}
+        if not (deck.get("kind") == "deck" and deck.get("layout") == "full"
+                and deck.get("rundown_id") and deck.get("cue_id")):
+            return (state["revision"],)
+        meeting = state.get("meeting") or {}
+        runner = getattr(sys.modules.get("host.runner"), "runner", None)
+        brain = getattr(runner, "brain", None)
+        phase = None
+        if getattr(brain, "state", None) in ("discussing", "closing"):
+            # Do not block the event loop behind a host transition or minutes write.
+            lock = getattr(brain, "_lock", None)
+            if lock is None or not lock.acquire(blocking=False):
+                return object()  # cannot establish cue identity; fail closed
+            try:
+                i = brain.current
+                if not 0 <= i < len(brain.agenda) or not brain.item_started_at:
+                    return object()
+                item = brain.agenda[i]
+                phase = (id(brain), brain.state, brain.run_id, i, brain.item_started_at,
+                         item.get("id"), item.get("speaker"), item.get("owner"))
+            finally:
+                lock.release()
+        elif meeting.get("running"):
+            # No authoritative live cursor: keep the existing strict contract.
+            return (state["revision"],)
+        return (self.bridge.state.last_non_page_revision,
+                (state.get("lease") or {}).get("control_run"),
+                meeting.get("instance_id"), meeting.get("program_session_id"),
+                deck.get("id"), deck["rundown_id"], deck["cue_id"], phase)
+
     def valid(self, generation):
-        return (generation == self.generation and self.ws is not None
-                and self.ws is self.bridge.stage_ws and not self.ws.closed
-                and self.currently(self.lease) and not self.bridge.state.snapshot()["audio"]["muted"]
-                and time.monotonic() < self.deadline)
+        if (generation != self.generation or self.ws is None
+                or self.ws is not self.bridge.stage_ws or self.ws.closed
+                or not self.currently(self.lease) or time.monotonic() >= self.deadline):
+            return False
+        state = self.bridge.state.snapshot()
+        return (not state["audio"]["muted"]
+                and (self._clip_fence is None or self._fence(state) == self._clip_fence))
 
     def watch(self, generation):
         if generation != self.generation:
@@ -162,10 +203,11 @@ class StageAudio:
             self.timer = asyncio.get_running_loop().call_later(.5, self.watch, generation)
 
     async def play(self, lease, revision, produce, *, request_id=None):
-        self.validate(lease, revision)
+        admitted = self.validate(lease, revision)
         # At most one file read / TTS request, even if repeatedly interrupted.
         if self.busy or self.clip:
             raise error("已有提醒在准备或播放；先停止，再发送。", 409, "busy")
+        fence = self._fence(admitted)
         self.busy = True
         generation = self.abort()
         self.request_id = request_id
@@ -192,11 +234,12 @@ class StageAudio:
             raw, caption = produced if isinstance(produced, tuple) else (produced, None)
             if not self.valid(generation):
                 raise error("提醒已取消，未播出。", 409, "cancelled")
-            self.validate(lease, revision)
+            self.validate(lease, revision, fence=fence)
             if not raw or len(raw) > MAX_BYTES:
                 raise error("音频超过 4 MiB 或为空。", 400, "invalid")
             duration = wav_seconds(raw)
             clip_id = secrets.token_hex(16)
+            self._clip_fence = fence
             self.clip = (clip_id, raw)
             self.deadline = time.monotonic() + 8 + duration + 1
             if not await self.sync_lease() or not self.valid(generation):
@@ -205,14 +248,21 @@ class StageAudio:
                 "clip_id": clip_id, "generation": generation, "lease_id": lease,
                 "expires_at": int(time.time()*1000) + 8000
             }
+            deck = admitted["graphic"].get("program") or {}
+            if deck.get("kind") == "deck" and deck.get("rundown_id") and deck.get("cue_id"):
+                # The WAV may be in transit across a speaker change. Ask this
+                # primary to recheck after media readiness, before audible play.
+                args["confirm_before_play"] = True
             if caption:
                 args["text"] = caption
+            revision = self.validate(lease, revision, fence=fence)["revision"]
             response = await self.bridge.send_command("stage_audio_play", args, revision, timeout=8)
             if not self.valid(generation):
                 raise error("提醒已被停止。", 409, "cancelled")
             if not self.ack(response, "started"):
                 raise error(response.get("error") or "大屏没有确认开始播放，已撤销。", 409, "not_confirmed")
             self.deadline = time.monotonic() + duration + .5
+            self._clip_fence = None
             started = True
             return {"started": True}
         except asyncio.TimeoutError:
@@ -334,6 +384,11 @@ def setup(app, bridge, authorized):
                 or not lane.valid(lane.generation) or not lane.clip
                 or request.match_info["clip"] != lane.clip[0]):
             return web.Response(status=404, headers=NO_STORE)
+        if request.query.get("before_play") == "1":
+            # Reuse the same short-lived clip id + primary credential. Do not
+            # transfer audio twice or allow a confirmation after the start ACK.
+            return web.Response(status=204 if lane._clip_fence is not None else 404,
+                                headers=NO_STORE)
         return web.Response(body=lane.clip[1], content_type="audio/wav", headers=NO_STORE)
 
     app.router.add_post("/api/show/stage-audio", post)

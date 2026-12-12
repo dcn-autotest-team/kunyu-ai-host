@@ -294,6 +294,7 @@ class ShowState:
     def _init_defaults(self) -> None:
         now = int(self._clock())
         self._revision = 0
+        self._last_non_page_revision = 0
         self._control_run = uuid.uuid4().hex  # validation label, not a credential
         self._control_live_run = None
         self._control_boundary_seen = False
@@ -1021,8 +1022,15 @@ class ShowState:
         return self._frame_bytes, self._frame_ts_ms, self._frame_size
 
     # ─── 状态变更辅助 ────────────────────────────────────────────────
-    def _bump(self, now: int) -> int:
+    @property
+    def last_non_page_revision(self) -> int:
+        """Local admission fence: never serialize or treat timestamps as identity."""
+        return self._last_non_page_revision
+
+    def _bump(self, now: int, *, bound_page: bool = False) -> int:
         self._revision += 1
+        if not bound_page:
+            self._last_non_page_revision = self._revision
         self._updated_at = now
         return self._revision
 
@@ -1580,7 +1588,9 @@ class ShowState:
             page = max(1, min(page, pages))
             if graphic.get("page") != page:
                 graphic["page"] = page
-                self._bump(now)
+                self._bump(now, bound_page=bool(
+                    target == "program" and graphic.get("kind") == "deck"
+                    and graphic.get("layout") == "full" and _rundown_binding(graphic)))
                 mutated = True
 
         elif action == "avatar_start":
