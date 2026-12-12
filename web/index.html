@@ -1423,7 +1423,7 @@
             .bigscreen-meta { width: 100%; justify-content: space-between; }
         }
     </style>
-    <link rel="stylesheet" href="assets/css/home-voice-chat.css?v=20261212-voice-live1">
+    <link rel="stylesheet" href="assets/css/home-voice-chat.css?v=20261212-a924motion1">
 </head>
 <body class="captions-off" data-caption-owner="pending">
 <div class="topline"></div>
@@ -1631,21 +1631,114 @@
 </div>
 
 <dialog id="homeVoiceChat" aria-labelledby="homeVoiceTitle">
-    <header class="home-voice-header"><h2 id="homeVoiceTitle">和 AI 对话</h2><span>仅本机</span></header>
+    <header class="home-voice-header">
+        <h2 id="homeVoiceTitle">和 AI 对话</h2>
+        <span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>仅本机播放</span>
+    </header>
     <div class="home-voice-stage">
-        <svg class="home-voice-wings" viewBox="0 0 480 224" aria-hidden="true" focusable="false">
-            <defs><linearGradient id="homeVoiceWingRed" x2="1" y1="1" y2="0" gradientUnits="objectBoundingBox">
-                <stop stop-color="#9a0e29"/><stop offset=".55" stop-color="#ef163e"/><stop offset="1" stop-color="#ff7588"/>
-            </linearGradient></defs>
-            <g class="home-voice-wing" fill="url(#homeVoiceWingRed)"><path d="M236 137C203 119 164 53 34 36c42 24 61 49 83 76 42 50 81 48 119 25Z"/><path d="M225 148c-43 4-83-21-114-52 23 48 64 72 114 52Z"/><path d="M222 156c-30 16-62 14-91 1 26 26 61 31 91-1Z"/><path d="M227 162c-17 20-36 29-60 31 25 10 47 0 60-31Z"/></g>
-            <g transform="translate(480 0) scale(-1 1)" fill="url(#homeVoiceWingRed)"><g class="home-voice-wing"><path d="M236 137C203 119 164 53 34 36c42 24 61 49 83 76 42 50 81 48 119 25Z"/><path d="M225 148c-43 4-83-21-114-52 23 48 64 72 114 52Z"/><path d="M222 156c-30 16-62 14-91 1 26 26 61 31 91-1Z"/><path d="M227 162c-17 20-36 29-60 31 25 10 47 0 60-31Z"/></g></g>
-            <path d="m240 121 7 15-7 15-7-15Z" fill="#ffe9ee"/>
-        </svg>
-        <p class="home-voice-brand">神州鲲泰</p>
+        <div class="home-voice-avatar">
+            <!-- A924 前栅：银色弧刃、六角孔、竖向栅片。字标用站内原图，声纹及光效非官方图形。 -->
+            <svg class="home-voice-wings" viewBox="0 0 720 344" aria-hidden="true" focusable="false">
+                <defs>
+                    <linearGradient id="hvSteel" x2=".96" y2=".18">
+                        <stop stop-color="#fdfefe"/><stop offset=".13" stop-color="#9ca8b9"/>
+                        <stop offset=".28" stop-color="#edf4fb"/><stop offset=".41" stop-color="#fff"/>
+                        <stop offset=".57" stop-color="#c3cbd5"/><stop offset=".72" stop-color="#8d99ac"/>
+                        <stop offset=".9" stop-color="#f8fbff"/><stop offset="1" stop-color="#98a2b4"/>
+                    </linearGradient>
+                    <linearGradient id="hvEdge" x2=".92" y2=".25">
+                        <stop stop-color="#303744"/><stop offset=".19" stop-color="#636c7b"/>
+                        <stop offset=".42" stop-color="#999fad"/><stop offset=".66" stop-color="#384250"/>
+                        <stop offset=".84" stop-color="#8a95a2"/><stop offset="1" stop-color="#cdd5df"/>
+                    </linearGradient>
+                    <linearGradient id="hvGraphite" x2=".3" y2=".94">
+                        <stop stop-color="#1c202a"/><stop offset=".27" stop-color="#65707f"/>
+                        <stop offset=".63" stop-color="#272c38"/><stop offset=".84" stop-color="#11141d"/>
+                        <stop offset="1" stop-color="#5d6372"/>
+                    </linearGradient>
+                    <linearGradient id="hvLine">
+                        <stop stop-color="#d7001b" stop-opacity="0"/><stop offset=".32" stop-color="#d7001b"/>
+                        <stop offset=".8" stop-color="#ff4759"/><stop offset="1" stop-color="#ffa597"/>
+                    </linearGradient>
+                    <radialGradient id="hvLight">
+                        <stop stop-color="#fff"/><stop offset=".08" stop-color="#ffd0bb"/>
+                        <stop offset=".32" stop-color="#ff314a" stop-opacity=".68"/>
+                        <stop offset="1" stop-color="#d7001b" stop-opacity="0"/>
+                    </radialGradient>
+                    <pattern id="hvMesh" width="27" height="15.6" patternUnits="userSpaceOnUse">
+                        <path d="M2 4l2.5-4h5l2.5 4-2.5 4h-5zM15.5 11.6l2.5-4h5l2.5 4-2.5 4h-5z" fill="currentColor"/>
+                    </pattern>
+                    <linearGradient id="hvAlloy">
+                        <stop stop-color="#475363"/><stop offset=".28" stop-color="#d5dce6"/>
+                        <stop offset=".39" stop-color="#929fad"/><stop offset=".53" stop-color="#475363"/>
+                        <stop offset="1" stop-color="#181f28"/>
+                    </linearGradient>
+                    <pattern id="hvFin" width="13" height="322" patternUnits="userSpaceOnUse">
+                        <rect width="7.5" height="322" fill="url(#hvAlloy)"/>
+                    </pattern>
+                    <linearGradient id="hvFade" x2=".1" y2=".97">
+                        <stop stop-color="#1b2330"/><stop offset=".49" stop-color="#fff"/>
+                        <stop offset=".75" stop-color="#888"/><stop offset="1"/>
+                    </linearGradient>
+                    <mask id="hvDepth"><rect width="318" height="287" fill="url(#hvFade)"/></mask>
+                    <path id="hvLip" d="M19 91C55 134 139 127 201 128C253 128 292 143 313 158C275 137 235 138 185 139C95 140 45 133 19 91Z"/>
+                    <path id="hvSlots" d="M25 104C76 171 220 106 309 165L302 222C236 259 160 292 102 253C66 229 40 169 25 104Z"/>
+                    <clipPath id="hvGuide">
+                        <path d="M19 91C55 134 139 127 201 128C253 128 292 143 313 158L307 179C207 133 56 204 19 91Z"/>
+                    </clipPath>
+                    <g id="hvPanel">
+                        <g mask="url(#hvDepth)">
+                            <path d="M40 95C112 44 249 59 324 141C253 105 120 145 40 95Z" fill="url(#hvMesh)" opacity=".18"/>
+                            <use href="#hvSlots" fill="url(#hvFin)"/>
+                        </g>
+                        <path d="M20 94C76 171 215 97 313 158L307 180C209 139 57 207 20 94Z" fill="url(#hvGraphite)"/>
+                        <path d="M20 94C77 164 236 105 313 158L310 166C221 122 72 179 20 94Z" fill="url(#hvEdge)"/>
+                        <use href="#hvLip" fill="url(#hvSteel)"/>
+                        <path d="M19 91C55 134 139 127 201 128C253 128 292 143 313 158" fill="none" stroke="#fff" stroke-width="1.8"/>
+                        <path d="M25 104C80 176 224 112 310 166C216 130 80 186 25 104Z" fill="url(#hvLine)"/>
+                        <path d="M23 101C78 185 221 124 307 177C216 143 80 201 23 101Z" fill="url(#hvEdge)"/>
+                        <path d="M27 111C80 186 222 123 307 177Q206 141 132 154C86 151 51 144 27 111Z" fill="url(#hvSteel)"/>
+                    </g>
+                </defs>
+                <ellipse class="hv-glow" cx="360" cy="198" rx="318" ry="67" fill="url(#hvLight)"/>
+                <g class="home-voice-wing">
+                    <g class="hv-crest">
+                        <use href="#hvPanel"/>
+                        <g clip-path="url(#hvGuide)"><ellipse class="hv-run" cx="314" cy="154" rx="87" ry="124" fill="url(#hvLight)"/></g>
+                    </g>
+                </g>
+                <g transform="translate(720 0) scale(-1 1)">
+                    <g class="home-voice-wing">
+                        <g class="hv-crest">
+                            <use href="#hvPanel"/>
+                            <g clip-path="url(#hvGuide)"><ellipse class="hv-run" cx="314" cy="154" rx="87" ry="124" fill="url(#hvLight)"/></g>
+                        </g>
+                    </g>
+                </g>
+                <path d="M311 144Q360 134 409 144L402 174Q360 181 318 174Z" fill="url(#hvGraphite)" stroke="url(#hvSteel)" stroke-width="1.5"/>
+                <path d="M313 145Q360 139 407 145L400 171Q360 177 320 171Z" fill="#111620"/>
+                <svg x="322" y="149" width="76" height="15" viewBox="0 0 1175 223" overflow="hidden">
+                    <image href="assets/kutai-logo-white.png" width="2221" height="223"/>
+                </svg>
+                <path class="hv-voice" d="M312 221v6m12-14v22m12-26v30m12-25v20m12-42v64m12-42v20m12-25v30m12-26v22m12-14v6"
+                      fill="none" stroke-linecap="round" stroke="var(--kt-red-ink,#e32336)" stroke-width="6"/>
+            </svg>
+            <button type="button" data-interrupt hidden><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6v12M16 6v12" stroke-width="4"/></svg>点按双翼打断</span></button>
+            <p class="home-voice-brand">神州鲲泰</p>
+        </div>
         <p role="status"></p>
     </div>
-    <details class="home-voice-transcript"><summary>对话记录</summary><div role="log" aria-label="本次对话"></div></details>
-    <footer><button type="button" data-interrupt hidden>打断</button><button type="button" data-retry hidden>重新开始</button><button type="button" data-stop>结束对话</button></footer>
+    <details class="home-voice-transcript">
+        <summary>对话记录</summary>
+        <div role="log" aria-label="本次对话"></div>
+    </details>
+    <footer>
+        <button type="button" data-retry hidden>重新开始</button>
+        <button type="button" data-stop>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12c4.5-5.5 15.5-5.5 20 0v3a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-2c-3-1.3-7-1.3-10 0v2a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1Z"/></svg>
+            结束对话
+        </button>
+    </footer>
 </dialog>
 <script src="assets/js/home-voice-chat.js?v=20261212-voice-live1&amp;outloud=1" defer></script>
 <div id="meetingPhaseOverlay" class="meeting-phase-overlay" hidden aria-live="polite">
