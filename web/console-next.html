@@ -72,6 +72,10 @@ html[data-theme="light"] .logo img{filter:url(#logo-light-ink)}
 #edit #visual .draft-actions{position:static;margin-top:8px;padding-top:8px;flex-wrap:wrap}
 #edit #visual .draft-actions small{flex:1 1 7em}
 #edit #voice .actions{gap:6px}
+#cueKindLabel{margin-inline-start:.55em;color:var(--ink)}
+#cuePictureSettings[open] #cueKindLabel{display:none}
+.da-editor #cuePictureSettings #kind{min-height:44px}
+.da-editor #visual .draft-actions #apply{min-height:44px}
 .guest-form{display:grid;gap:14px;padding-top:4px}
 .np-preview{position:relative;display:grid;align-content:end;gap:3px;min-height:116px;padding:18px;border-radius:8px;background:#f6f5f2;color:#242424;overflow:hidden}
 .np-preview.has-photo{min-height:150px;padding-right:130px}
@@ -418,7 +422,7 @@ a:hover { color: var(--kt-red-ink); }
 </details><div class="layout" id="studioLayout"><div><div class="screens"><section class="panel" aria-labelledby="programMonitorName"><div class="bar live"><strong class="monitor-name" id="programMonitorName">播出</strong><span class="monitor-detail"><span class="monitor-source" id="programSource"></span></span><div class="output-strip" role="group" aria-label="声音与输出"><button type="button" data-output="舞台声音" aria-label="舞台声音" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z M15 9q3 3 0 6 M18 6q6 6 0 12"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">声音</span></button><button type="button" data-output="字幕" aria-label="字幕" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M6 11h4m-4 3h3m3-3h5m-5 3h6"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">字幕</span></button><button type="button" data-output="舞台大屏" aria-label="舞台大屏" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 4.5h19v13h-19z M12 18v3m-5 0h10"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">大屏</span></button><button type="button" data-output="录制" aria-label="录制" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/><path class="off-mark" d="m3 3 18 18"/></svg><span class="output-name" aria-hidden="true">录制</span></button></div></div><div id="program" class="pic avatar"><span>年度工作会议</span><b>主持人开场</b></div><div class="monitor-actions"><span class="safety-actions" role="group" aria-label="安全控制"><button id="black" title="只关画面，声音不变">只关画面</button><button id="panic" class="danger" title="切换到安全画面，同时静音">安全静音</button></span><button type="button" id="stageAudioNotice" hidden>语音提醒</button><div class="deck-pages" id="pgPages" hidden><button id="pgPrev" aria-label="播出上一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><span id="pgNum"></span><button id="pgNext" aria-label="播出下一页"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div></div></section><section class="panel" aria-labelledby="previewMonitorName"><div class="bar pv"><strong class="monitor-name" id="previewMonitorName">待播</strong><span class="monitor-source" id="previewSource"></span><small class="monitor-hint">仅编导可见</small></div><div id="preview" class="pic"><span>年度工作会议</span><b>嘉宾对谈</b></div><div class="monitor-actions"><span class="cut-actions" role="group" aria-label="切播"><button id="back" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5-6 6 6 6 M4 11h10q6 0 6 7"/></svg> 回切</button><button id="take" class="primary" title="把待播画面换到观众画面">确认上屏</button></span></div></section></div>
 <section class="panel"><div class="pane" id="list"></div></section></div>
 <aside class="panel" id="editorHome" aria-label="当前任务"><div class="draft-heading"><h3 id="title"></h3></div>
-<section id="edit" aria-labelledby="title"><div id="visual" role="group" aria-label="环节画面"><details id="cuePictureSettings" open><summary>画面设置</summary><label data-editor="visual">画面类型<select id="kind"><option value="card">标题卡</option><option value="avatar">数字人画面</option><option value="deck">演示文稿（PPT）</option></select></label><div class="copy-field"><div class="copy-head"><label for="copy">画面文案</label><span><button type="button" data-undo="copy" title="撤销 AI 修改" aria-label="撤销 AI 修改画面文案" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M4 9h10a6 6 0 1 1 0 12"/></svg></button><button type="button" data-ai="copy" title="润色；空白时生成" aria-label="润色或生成画面文案"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 1.7 5.3L17 12l-5.3 1.7L10 19l-1.7-5.3L3 12l5.3-1.7zM18 2l.9 2.6L21.5 5.5l-2.6.9L18 9l-.9-2.6-2.6-.9 2.6-.9z"/></svg><span>AI 改写</span></button></span></div><textarea id="copy" maxlength="160"></textarea><p id="copyError" class="copy-error" role="status"></p></div></details></div><div id="voice" role="group" aria-label="环节口播"><div class="copy-field"><div class="copy-head"><label for="speech" data-editor="voice">播报台词</label><span class="speech-ai-fallback"><button type="button" data-undo="speech" title="撤销 AI 修改" aria-label="撤销 AI 修改口播草稿" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M4 9h10a6 6 0 1 1 0 12"/></svg></button><button type="button" data-ai="speech" title="润色；空白时生成" aria-label="润色或生成口播草稿"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 1.7 5.3L17 12l-5.3 1.7L10 19l-1.7-5.3L3 12l5.3-1.7zM18 2l.9 2.6L21.5 5.5l-2.6.9L18 9l-.9-2.6-2.6-.9 2.6-.9z"/></svg></button></span></div><textarea id="speech" maxlength="400" rows="3" placeholder="在这里写主持人要说的话…"></textarea><div id="previewAi"></div><p id="speechError" class="copy-error" role="status"></p></div><div class="actions"><button id="say">模拟播报</button><button id="standby">人工待命</button></div></div></section>
+<section id="edit" aria-labelledby="title"><div id="visual" role="group" aria-label="环节画面"><details id="cuePictureSettings" open><summary>画面设置<span id="cueKindLabel"></span></summary><label data-editor="visual">画面类型<select id="kind"><option value="card">标题卡</option><option value="avatar">数字人画面</option><option value="deck">演示文稿（PPT）</option></select></label><div class="copy-field"><div class="copy-head"><label for="copy">画面文案</label><span><button type="button" data-undo="copy" title="撤销 AI 修改" aria-label="撤销 AI 修改画面文案" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M4 9h10a6 6 0 1 1 0 12"/></svg></button><button type="button" data-ai="copy" title="润色；空白时生成" aria-label="润色或生成画面文案"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 1.7 5.3L17 12l-5.3 1.7L10 19l-1.7-5.3L3 12l5.3-1.7zM18 2l.9 2.6L21.5 5.5l-2.6.9L18 9l-.9-2.6-2.6-.9 2.6-.9z"/></svg><span>AI 改写</span></button></span></div><textarea id="copy" maxlength="160"></textarea><p id="copyError" class="copy-error" role="status"></p></div></details></div><div id="voice" role="group" aria-label="环节口播"><div class="copy-field"><div class="copy-head"><label for="speech" data-editor="voice">播报台词</label><span class="speech-ai-fallback"><button type="button" data-undo="speech" title="撤销 AI 修改" aria-label="撤销 AI 修改口播草稿" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M4 9h10a6 6 0 1 1 0 12"/></svg></button><button type="button" data-ai="speech" title="润色；空白时生成" aria-label="润色或生成口播草稿"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 1.7 5.3L17 12l-5.3 1.7L10 19l-1.7-5.3L3 12l5.3-1.7zM18 2l.9 2.6L21.5 5.5l-2.6.9L18 9l-.9-2.6-2.6-.9 2.6-.9z"/></svg></button></span></div><textarea id="speech" maxlength="400" rows="3" placeholder="在这里写主持人要说的话…"></textarea><div id="previewAi"></div><p id="speechError" class="copy-error" role="status"></p></div><div class="actions"><button id="say">模拟播报</button><button id="standby">人工待命</button></div></div></section>
 <section id="ops" hidden></section><div class="draft-actions" id="draftActions"><small id="applyHint" role="status"></small><button id="apply">应用到待播</button></div></aside></div>
 <dialog id="directorConsent" aria-labelledby="directorConsentTitle" aria-describedby="directorConsentHint">
 <h2 id="directorConsentTitle">接管本场导播？</h2>
@@ -1881,18 +1885,24 @@ document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.
 function bindVisualApply(){
  const apply=$('apply');apply.hidden=$('visual').hidden;
  const kind=$('kind').value;$('edit').dataset.kind=kind;
- const copyField=$('copy').closest('.copy-field');
+ // 换画面只影响当前可见的编辑项，不清除标题卡草稿或环节台词。
+ $('cueKindLabel').textContent=$('kind').selectedOptions[0]?.textContent||'';
+ $('copy').closest('.copy-field').hidden=kind!=='card';
  if(kind==='deck'){
   // PPT 由 KunyuDecks 接管「应用到待播」和文案区，避免和标题卡/数字人走同一套草稿。
-  copyField.hidden=true;
   if(deckEditorMounted){apply.hidden=$('visual').hidden;return}
   mountDeckEditor();return;
  }
  if(deckEditorMounted)unmountDeckEditor();
- copyField.hidden=false;
- const text=$('copy').value.trim();
+ // avatar_live 不读取画面文案；无标题也能准备数字人。
+ const text=kind==='avatar'?'数字人主持':$('copy').value.trim();
  const draft=text?{text,kind,avatar:kind==='avatar'?draftAvatar:null}:null;
- applyState(draft);apply.onclick=()=>{if(!draft)return;if(rehearsalOn())rehearsalPreview(draft);else stageSource(draft)};
+ applyState(draft);
+ // 切环节、改标题后立即沿用播控授权状态，避免下次轮询前显示可发。
+ if(rehearsalOn()&&(!KunyuRehearsal.status().writable||rundownProblem)){
+   apply.disabled=true;$('applyHint').textContent=rundownProblem?'请先重新交接节目单':'需先接管播控';
+ }
+ apply.onclick=()=>{if(!draft)return;if(rehearsalOn())rehearsalPreview(draft);else stageSource(draft)};
 }
 for(const id of ['copy','kind'])$(id).addEventListener('input',()=>{if(side==='edit')bindVisualApply()});
 $('take').onclick=()=>{last=pg;pg={...pv};rev++;frameAt=Date.now();note('模拟上屏：'+pg.text,'stage');paint();refreshDiag()};$('back').onclick=()=>{[pg,last]=[last,pg];rev++;frameAt=Date.now();note('已回切：'+pg.text,'stage');paint();refreshDiag()};
@@ -2658,7 +2668,10 @@ function mountRehearsal(){
    paintAvatarLink?.();
    gateSpeech(st.writable);
    // 控制权变化立即同步议程按钮，不等下次主持轮询，也不在每次状态推送时重绘。
-   if(cueWritable!==st.writable){cueWritable=st.writable;agendaBoard?.render()}
+   if(cueWritable!==st.writable){
+     cueWritable=st.writable;agendaBoard?.render();
+     if(st.writable&&side==='edit'&&!deckEditorMounted)bindVisualApply();
+   }
    const upload=document.querySelector('#voice input[type=file]');
    if(upload){upload.disabled=!st.writable||!!rundownProblem;if(upload.previousElementSibling)upload.previousElementSibling.disabled=upload.disabled}
    if(!st.writable||rundownProblem){$('apply').disabled=true;$('applyHint').textContent=rundownProblem?'请先重新交接节目单':'需先接管播控'}
