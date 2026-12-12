@@ -373,7 +373,12 @@
         .stage-clock { text-align: right; color: #FFFFFF; }
         .stage-date { display: block; font-size: clamp(10px, .9vw, 13px); color: var(--zinc-400); letter-spacing: .08em; }
         .stage-time { font-size: clamp(24px, 3vw, 44px); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
-        .stage-hint { position: absolute; right: 16px; bottom: 12px; color: var(--zinc-400); font-size: 11px; }
+        .stage-hint {
+            position: relative; z-index: 3;
+            display: block; margin: 4px 0 0 auto; min-height: 44px; padding: 0 12px;
+            pointer-events: auto; cursor: pointer; color: #fff; background: rgba(0, 0, 0, .48);
+            border: 1px solid rgba(255, 255, 255, .4); border-radius: 8px; font-size: 13px;
+        }
 
         /* ── 事件包叠加（仅 ?event_pack= 且事件包带 stage 字段时生效）──
            不带事件包时 .stage-overlay 仍只在大屏出现，旧版舞台外观不变。 */
@@ -1300,8 +1305,7 @@
             html[data-theme="dark"] .kt-empty-sub,
             html[data-theme="dark"] .kt-vs-sub,
             html[data-theme="dark"] .kt-vs-wait,
-            html[data-theme="dark"] .stage-date,
-            html[data-theme="dark"] .stage-hint { color: var(--kt-text-3); }
+            html[data-theme="dark"] .stage-date { color: var(--kt-text-3); }
         }
 
         /* 视频舞台/监视器始终深色：浅色模式下也不变亮 */
@@ -1505,10 +1509,10 @@
                                 <div class="stage-clock">
                                     <span class="stage-date" id="stageDate"></span>
                                     <span class="stage-time" id="stageClock"></span>
+                                    <button type="button" class="stage-hint" onclick="exitStage()" title="Esc 退出大屏">退出大屏</button>
                                 </div>
                             </div>
                         </div>
-                        <div class="stage-hint">Esc 退出大屏</div>
                     </div>
                 </div>
                 <audio id="audio" autoplay style="display:none"></audio>
@@ -3136,8 +3140,17 @@ function toggleStage() {
     if (!document.fullscreenElement) {
         stage.requestFullscreen().catch(e => { console.error(e); showError('大屏没有打开，请再点一次。'); });
     } else {
-        document.exitFullscreen();
+        exitStage();
     }
+}
+
+function exitStage() {
+    const stage = document.getElementById('stage');
+    if (document.fullscreenElement !== stage) return;
+    document.exitFullscreen().catch(() => {
+        // The browser may already have handled Esc.
+        if (document.fullscreenElement === stage) showError('请使用浏览器退出全屏。');
+    });
 }
 
 document.addEventListener('fullscreenchange', () => {
@@ -6163,7 +6176,12 @@ document.addEventListener('keydown', e => {
             cancelStopConfirm();
             return;
         }
-        closeMinutesDrawer(); closeKbDrawer(); closeKbManage(); closeVoiceprintDrawer();
+        if (e.defaultPrevented || e.isComposing) return;
+        if (document.querySelector('#minutesMask.is-open, #kbDrawerMask.is-open, #kbManageMask.is-open')) {
+            closeMinutesDrawer(); closeKbDrawer(); closeKbManage();
+            return;
+        }
+        exitStage();
     }
 });
 
