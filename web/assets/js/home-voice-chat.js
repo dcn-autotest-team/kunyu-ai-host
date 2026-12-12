@@ -185,22 +185,25 @@
     if (!eligible()) return sync();
     const ref = speaker(s);
     const rms = level(data);
-    if (s.play && ref) wings(level(ref.samples, Math.max(0, ref.end - 512), ref.end));
+    const playbackRms = ref ? level(ref.samples, Math.max(0, ref.end - 1024), ref.end) : 0;
+    if (s.play && ref) wings(playbackRms);
     else if (!s.turn) wings(rms);
     // Accumulate enough sustained speech to avoid stopping on a click, short
     // backchannel or a single noisy frame. Retain the onset, including consonants.
     const pcm = new Int16Array(data.length);
     for (let i = 0; i < data.length; i++)
       pcm[i] = Math.round(Math.max(-1, Math.min(1, data[i])) * 32767);
-    let voiced = rms > (s.turn && ref ? .021 : .012);
+    // During an answer tolerate more residual noise as the local speaker gets louder.
+    // Cap the threshold so clear nearby speech can still take over.
+    const voiced = rms > (s.turn ? Math.min(.045, Math.max(.022, playbackRms * .30)) : .012);
     if (voiced && !s.talking && playbackLeak(data, ref)) {
       s.pre.length = 0; s.interruptSamples = 0;
       return;
     }
     if (s.turn) {
-      s.pre.push(pcm); if (s.pre.length > 6) s.pre.shift();
+      s.pre.push(pcm); if (s.pre.length > 8) s.pre.shift();
       s.interruptSamples = voiced ? s.interruptSamples + pcm.length : 0;
-      if (s.interruptSamples < 3072) return; // 192 ms of consecutive speech at 16 kHz
+      if (s.interruptSamples < 5120) return; // 320 ms at 16 kHz; the button remains immediate
       const onset = s.pre;
       cancelAnswer(s, true);
       s.pre = onset;
