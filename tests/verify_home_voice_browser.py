@@ -45,8 +45,8 @@ class BrowserConversation(unittest.IsolatedAsyncioTestCase):
         html = (ROOT / "web/index.html").read_text()
         entry = re.search(r'<button id="homeVoiceStart".*?</button>', html, re.S)[0]
         dlg = re.search(r'<dialog id="homeVoiceChat".*?</dialog>', html, re.S)[0]
-        css = re.search(r'<link rel="stylesheet" href="assets/css/home-voice-chat.css">', html)[0]
-        js = re.search(r'<script src="assets/js/home-voice-chat.js" defer></script>',html)[0]
+        css = re.search(r'<link rel="stylesheet" href="assets/css/home-voice-chat\.css(?:\?[^"]*)?">', html)[0]
+        js = re.search(r'<script src="assets/js/home-voice-chat\.js(?:\?[^"]*)?" defer></script>', html)[0]
 
         async def home(req):
             if req.query.get('full') == '1':
@@ -96,7 +96,7 @@ class BrowserConversation(unittest.IsolatedAsyncioTestCase):
           const orig=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
           navigator.mediaDevices.getUserMedia=async (...args)=>{window.captureCalls++;
              const s=await orig(...args); window.tracks.push(...s.getTracks());
-             if(window.delayPermission)await new Promise(r=>window.releasePermission=r); return s;};
+             if(window.delayPermission){window.delayPermission=false;await new Promise(r=>window.releasePermission=r);} return s;};
           const start=AudioBufferSourceNode.prototype.start;
           AudioBufferSourceNode.prototype.start=function(...a){window.playCount++;return start.apply(this,a);};
         """)
@@ -106,7 +106,7 @@ class BrowserConversation(unittest.IsolatedAsyncioTestCase):
         self.status = self.page.get_by_role("status")
         self.stop = self.page.get_by_role("button",name="结束对话")
 
-    async def go(self, path="/kunyu/index.html?show_control=0"):
+    async def go(self, path="/kunyu/index.html"):
         await self.page.goto(str(self.server.make_url(path)))
 
     async def asyncTearDown(self):
@@ -118,6 +118,7 @@ class BrowserConversation(unittest.IsolatedAsyncioTestCase):
 
     async def test_stream_two_turns_local_reply_and_release(self):
         await self.go()
+        self.assertFalse(await self.entry.is_hidden())
         self.assertEqual(await self.page.evaluate("captureCalls"),0)
         await self.entry.click()
         await self.page.wait_for_function("playCount >= 2",timeout=18000)
@@ -166,6 +167,96 @@ class BrowserConversation(unittest.IsolatedAsyncioTestCase):
         await self.status.filter(has_text="管理员尚未").wait_for()
         self.assertEqual(await self.page.evaluate("captureCalls"),0)
         self.assertFalse(self.calls)
+
+    async def set_hidden(self, value):
+        # Chromium runs the real modal/capture/worklet/WS code. Only lifecycle delivery
+        # is simulated: desktop headless cannot display a vendor Android permission sheet.
+        await self.page.evaluate("""value => {
+          Object.defineProperty(document,'hidden',{configurable:true,get:()=>value});
+          document.dispatchEvent(new Event('visibilitychange'));
+        }""", value)
+
+    async def pending_prompt(self):
+        await self.go()
+        await self.page.evaluate("window.delayPermission=true")
+        await self.entry.click()
+        await self.page.wait_for_function("typeof releasePermission==='function'")
+
+    async def test_permission_sheet_returns_before_grant(self):
+        await self.pending_prompt()
+        await self.set_hidden(True)
+        await self.set_hidden(False)
+        self.assertTrue(await self.page.locator('#homeVoiceChat').is_visible())
+        await self.page.evaluate("releasePermission()")
+        await self.status.filter(has_text="正在听").wait_for(timeout=4000)
+        await self.page.wait_for_function("playCount >= 1", timeout=9000)
+        self.assertEqual(await self.page.evaluate("captureCalls"), 1)
+        await self.stop.click()
+        self.assertTrue(await self.page.evaluate("tracks.every(t=>t.readyState==='ended')"))
+
+    async def test_permission_granted_while_sheet_still_covers_page(self):
+        await self.pending_prompt()
+        await self.set_hidden(True)
+        await self.page.evaluate("releasePermission()")
+        await self.page.wait_for_function("tracks[0].readyState==='ended'")
+        self.assertFalse(any("/api/asr" in url for url in self.paths))
+        self.assertEqual(await self.page.evaluate("captureCalls"), 1)
+        await self.set_hidden(False)
+        await self.status.filter(has_text="正在听").wait_for(timeout=4000)
+        await self.page.wait_for_function("playCount >= 1", timeout=9000)
+        self.assertEqual(await self.page.evaluate("captureCalls"), 2)
+        await self.stop.click()
+        self.assertTrue(await self.page.evaluate("tracks.every(t=>t.readyState==='ended')"))
+
+    async def test_late_foreground_return_offers_retry_without_listening(self):
+        await self.pending_prompt()
+        await self.set_hidden(True)
+        await self.page.evaluate("releasePermission()")
+        await self.page.wait_for_function("tracks[0].readyState==='ended'")
+        await self.page.wait_for_function("!document.querySelector('[data-retry]').hidden", timeout=5000)
+        await self.set_hidden(False)
+        self.assertTrue(await self.page.locator('#homeVoiceChat [data-retry]').is_visible())
+        self.assertEqual(await self.page.evaluate("captureCalls"), 1)
+        self.assertFalse(any("/api/asr" in url for url in self.paths))
+        self.assertFalse(self.calls)
+
+    async def test_guarded_second_request_cannot_reopen_after_explicit_stop(self):
+        await self.pending_prompt()
+        await self.set_hidden(True)
+        await self.page.evaluate("releasePermission()")
+        await self.page.wait_for_function("tracks[0].readyState==='ended'")
+        await self.page.evaluate("window.delayPermission=true;window.releasePermission=null")
+        await self.set_hidden(False)
+        await self.page.wait_for_function("typeof releasePermission==='function' && captureCalls===2")
+        await self.stop.click()
+        await self.page.evaluate("releasePermission()")
+        await self.page.wait_for_function("tracks.length===2 && tracks.every(t=>t.readyState==='ended')")
+        self.assertFalse(await self.page.locator('#homeVoiceChat').is_visible())
+        self.assertFalse(any("/api/asr" in url for url in self.paths))
+
+    async def test_real_background_after_listening_never_restarts_capture(self):
+        await self.go()
+        await self.entry.click()
+        await self.status.filter(has_text="正在听").wait_for(timeout=4000)
+        await self.set_hidden(True)
+        self.assertTrue(await self.page.evaluate("tracks.every(t=>t.readyState==='ended')"))
+        await self.set_hidden(False)
+        await self.page.locator('#homeVoiceChat [data-retry]').wait_for(timeout=2000)
+        self.assertEqual(await self.page.evaluate("captureCalls"), 1)
+        self.assertFalse(self.calls)
+
+    async def test_pagehide_or_role_loss_discards_hidden_permission(self):
+        for event in ('pagehide', 'kunyu-stage-media-standby'):
+            with self.subTest(event=event):
+                await self.pending_prompt()
+                await self.set_hidden(True)
+                await self.page.evaluate("name=>dispatchEvent(new Event(name))", event)
+                await self.page.evaluate("releasePermission()")
+                await self.page.wait_for_function("tracks[0].readyState==='ended'")
+                await self.set_hidden(False)
+                self.assertFalse(await self.page.locator('#homeVoiceChat').is_visible())
+                self.assertEqual(await self.page.evaluate("captureCalls"), 1)
+                self.assertFalse(self.calls)
 
     async def test_cancel_pending_permission(self):
         await self.go()

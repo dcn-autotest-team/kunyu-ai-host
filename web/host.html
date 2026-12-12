@@ -4166,9 +4166,28 @@ async function startTest() {
     }
 }
 
+// 「结束后本场不可恢复」：先说明已进行了多久 + 会停止收音 + 出纪要，再让人确认。
+// 时长口径与状态行「本场已进行 X 分钟」一致（都用服务端 started_at，秒）。
+function stopConfirmText() {
+    const startedAt = Number((lastBrain && lastBrain.started_at)
+        || (lastStatusData && lastStatusData.started_at) || 0);
+    const mins = startedAt > 0 ? Math.max(0, Math.floor((Date.now() / 1000 - startedAt) / 60)) : -1;
+    const lines = ['要结束本场会议吗？'];
+    if (mins >= 1) lines.push(`会议已进行约 ${mins} 分钟。`);
+    else if (mins === 0) lines.push('会议已进行不足 1 分钟。');
+    lines.push('确定后将停止收音并生成纪要。');
+    lines.push('结束后本场不可恢复。');
+    return lines.join('\n');
+}
+
 async function stopHost() {
     if (!liveMeeting && !sessionid) {
         showError('当前没有进行中的会议：先点「打开画面」，再点「开始听会」。');
+        return;
+    }
+    // 取消就彻底不动：不发请求、不进收尾态、不改按钮（stopping/disabled 都在下面才动）。
+    if (!confirm(stopConfirmText())) {
+        showToast('已取消结束，会议继续，收音未中断');
         return;
     }
     const btn = document.getElementById('btnStop');
