@@ -4,6 +4,9 @@
 .agenda-programme-stage{position:relative;flex:0 0 clamp(248px,34vw,420px);width:clamp(248px,34vw,420px);aspect-ratio:16/9;border-radius:8px;overflow:hidden;border:1px solid var(--kt-border);background:linear-gradient(rgba(6,7,9,.42),rgba(6,7,9,.74)),#000 url("./agenda/rehearsal-stage.webp") center/cover no-repeat;display:grid;place-items:center;animation:agendaStageSlowZoom 24s ease-in-out infinite alternate}
 .agenda-programme-stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 #agendaProgrammeImage:not([src]),#agendaProgrammeImage[src=""]{display:none}
+/* 视频准备时保留节目海报；已解码的画面再接替海报。 */
+.agenda-programme-stage[data-local-preview]:not(.is-speaking) :is(#agendaProgrammeImage,#agendaProgrammeEmpty):not([hidden]){z-index:1}
+.agenda-programme-stage img[hidden]{display:none}
 .agenda-programme-stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
 .agenda-programme-stage video:not([hidden]){display:block}
 .agenda-caption{position:absolute;left:0;right:0;bottom:0;z-index:2;padding:18px 12px 9px;background:linear-gradient(180deg,transparent,rgba(4,5,7,.82));color:#fff;text-align:center;pointer-events:none}
