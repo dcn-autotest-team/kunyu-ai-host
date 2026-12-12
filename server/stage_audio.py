@@ -47,6 +47,7 @@ class StageAudio:
         self.key = ""
         self.generation = 0
         self.clip = self.ws = self.lease = self.timer = None
+        self.request_id = self.producer = None
         self.busy = False
         self.ending = 0
         self.ids = OrderedDict()
@@ -96,6 +97,11 @@ class StageAudio:
         now = time.monotonic()
         while ids and next(iter(ids.values())) <= now:
             ids.popitem(last=False)
+        # Paired stop and play share a command ID, but have separate dedupe
+        # ledgers. A reverse proxy may forward the stop before the WAV upload.
+        if (not stopping and request_id.startswith("notice:")
+                and self.stop_ids.get(key, 0) > now):
+            raise error("提醒已取消，未播出。", 409, "cancelled")
         if key in ids:
             raise error("请求已处理或正在处理中，不会再次播出。", 409, "duplicate")
         if len(ids) >= 512:
@@ -108,6 +114,9 @@ class StageAudio:
     def abort(self):
         self.generation += 1
         self.ws = self.clip = self.lease = None
+        self.request_id = None
+        if self.producer is not None:
+            self.producer.cancel()
         if self.timer:
             self.timer.cancel()
             self.timer = None
@@ -152,19 +161,31 @@ class StageAudio:
         else:
             self.timer = asyncio.get_running_loop().call_later(.5, self.watch, generation)
 
-    async def play(self, lease, revision, produce):
+    async def play(self, lease, revision, produce, *, request_id=None):
         self.validate(lease, revision)
         # At most one file read / TTS request, even if repeatedly interrupted.
         if self.busy or self.clip:
             raise error("已有提醒在准备或播放；先停止，再发送。", 409, "busy")
         self.busy = True
         generation = self.abort()
+        self.request_id = request_id
         self.ws, self.lease = self.bridge.stage_ws, lease
         self.deadline = time.monotonic() + 40
         self.watch(generation)
         started = False
         try:
-            produced = await asyncio.wait_for(produce(), timeout=35)
+            try:
+                self.producer = asyncio.create_task(produce())
+                produced = await asyncio.wait_for(self.producer, timeout=35)
+            except asyncio.CancelledError:
+                if generation != self.generation and not getattr(asyncio.current_task(), "cancelling", lambda: 0)():
+                    raise error("提醒已取消，未播出。", 409, "cancelled")
+                raise
+            finally:
+                # Only the producer owns busy. During a stage ACK wait the clip
+                # itself fences new plays; stop frees it without waiting 8s.
+                self.producer = None
+                self.busy = False
             # produce may return just bytes (WAV file) or (bytes, text) for typed
             # reminders; the typed text is forwarded so the stage can show the
             # matching caption while the clip plays.
@@ -197,12 +218,16 @@ class StageAudio:
         except asyncio.TimeoutError:
             raise error("准备提醒超时。", 504, "timeout")
         finally:
-            self.busy = False
             if generation == self.generation and not started:
                 self.revoke()
 
-    async def stop(self, lease, revision):
+    async def stop(self, lease, revision, *, request_id=""):
         self.validate(lease, revision, play=False)
+        if (request_id.startswith("notice:") and self.ws is not None
+                and self.request_id != request_id):
+            # once() has fenced the delayed send. Never silence a different
+            # reminder, and never claim the stage confirmed a stop it didn't see.
+            raise error("本条提醒已撤销，另一条提醒未停止。", 409, "busy")
         ws = self.bridge.stage_ws
         generation = self.abort()
         if not await self._send_stop(ws, generation):
@@ -293,8 +318,12 @@ def setup(app, bridge, authorized):
             revision = int(raw_rev) if raw_rev.isascii() and raw_rev.isdecimal() and len(raw_rev) <= 18 else None
             stopping = request.path.endswith("/stop")
             lane.validate(lease, revision, play=not stopping)
-            lane.once(lease, h.get("X-Show-Command-Id", ""), stopping=stopping)
-            result = await lane.stop(lease, revision) if stopping else await lane.play(lease, revision, lambda: produce(request))
+            request_id = h.get("X-Show-Command-Id", "")
+            lane.once(lease, request_id, stopping=stopping)
+            if stopping:
+                result = await lane.stop(lease, revision, request_id=request_id)
+            else:
+                result = await lane.play(lease, revision, lambda: produce(request), request_id=request_id)
             return web.json_response({"code": 0, "data": result}, headers=NO_STORE)
         except ShowCommandError as exc:
             return web.json_response({"code": exc.code, "message": exc.message}, status=exc.status, headers=NO_STORE)
