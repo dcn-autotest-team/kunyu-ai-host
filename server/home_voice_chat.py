@@ -60,7 +60,18 @@ async def _model_deltas(res):
     raise ValueError
 
 
-async def _sentences(res):
+# ASR may add a question mark to a fragment such as “请问今天的会议？”.
+# Require a question cue as well. This is a pacing hint, not a VAD decision.
+_EXPLICIT_QUESTION = re.compile(
+    r"(?:[吗呢]|(?:几点|何时|多久|哪里|哪天|多少|什么|怎么|如何)[^，。！？?]{1,14})[？?]$"
+)
+# Use a real pause after plain Han text; never slice through a name for speed.
+_SHORT_OPENING = re.compile(r"[\u3400-\u9fff]{5,8}，")
+# A delta can end at the colon in 14:30 or the comma in 1,500.
+_OPENING_PAUSE = re.compile(r"(?<!\d)[，,：:](?!\d)")
+
+
+async def _sentences(res, *, early_question=False):
     """Emit a short first clause, then complete sentences. Bound TTS fan-out."""
     pending, hidden, count, sent = "", False, 0, 0
     async for delta in _model_deltas(res):
@@ -89,10 +100,14 @@ async def _sentences(res):
             if sent >= 11:
                 break
             end = re.search(r"[。！？!?；;\n]|\.(?=\s)", pending)
-            first = None if sent else re.search(r"[，,：:](?![0-9])", pending[9:])
+            first = None
+            if not sent:
+                if early_question:
+                    first = _SHORT_OPENING.match(pending)
+                first = first or _OPENING_PAUSE.search(pending, 9)
             candidates = [end.end()] if end else []
             if first:
-                candidates.append(9 + first.end())
+                candidates.append(first.end())
             if not sent and len(pending) >= 40:
                 # Long unpunctuated replies: prefer whitespace or a CJK boundary.
                 boundary = re.search(r"\s|[\u3400-\u9fff](?=[\u3400-\u9fff])", pending[23:40])
@@ -132,7 +147,12 @@ async def _stream_turn(request, client, url, headers, payload):
                                headers=headers) as res:
             if res.status != 200:
                 raise ValueError
-            async for text in _sentences(res):
+            # Only the opening turn (system + user), never a continuation
+            # after an interruption or a provider that returned a full JSON reply.
+            messages = payload["messages"]
+            early = (res.content_type == "text/event-stream" and len(messages) == 2
+                     and bool(_EXPLICIT_QUESTION.search(messages[-1]["content"])))
+            async for text in _sentences(res, early_question=early):
                 await event("sentence", text=text)
         await event("done")
 
