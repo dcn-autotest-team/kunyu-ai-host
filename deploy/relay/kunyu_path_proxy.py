@@ -660,6 +660,8 @@ class Handler(BaseHTTPRequestHandler):
                 # response-header wait; restore the pooled socket immediately.
                 if (self.command == "POST" and not is_tts and
                         path == cfg.prefix + "/api/show/decks" and conn.sock is not None):
+                    # request() has sent the multipart bytes. This POST is never retried.
+                    body = None
                     sock = conn.sock
                     previous_timeout = sock.gettimeout()
                     sock.settimeout(180)
