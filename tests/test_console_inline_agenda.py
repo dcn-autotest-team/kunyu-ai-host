@@ -289,5 +289,121 @@ class InlineAgenda(unittest.TestCase):
         self.assertEqual(self.errors,[])
 
 
+    def test_cue_actions_match_meeting_state_and_fit_on_phone(self):
+        page=self.page
+        page.route("**/api/host/status",lambda r:r.fulfill(json={"code":0,"data":{"brain":{"state":"idle"}}}))
+        page.evaluate("() => agendaBoard.refresh()")
+        advance=page.locator("[data-a=advance]")
+        self.assertTrue(advance.is_hidden())
+        self.assertTrue(page.locator("#say").is_disabled())
+        self.assertTrue(page.locator("[data-v=hostlink][href]").is_visible())
+        self.assertTrue(page.locator("#copy").is_hidden())
+        for width in (320,390,1366):
+            page.set_viewport_size({"width":width,"height":844})
+            for selector in ("#say","#standby","[data-ai-action=toggle]",".cue-audio-more summary",
+                             "#cuePictureSettings summary","[data-v=hostlink]","[data-cue=demo-0]"):
+                box=page.locator(selector).bounding_box()
+                self.assertGreaterEqual(min(box['height'],box['width']),44,(selector,box))
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"),width)
+        ai=page.locator("[data-ai-action=toggle]")
+        self.assertIn("润色",ai.inner_text())
+        self.assertIn("问答",ai.inner_text())
+        ai.click()
+        page.locator("[data-ai-action=polish]").press("Escape")
+        self.assertFalse(page.locator("[data-ai-panel]").is_visible())
+        self.assertEqual(self.writes,[])
+        page.unroute("**/api/host/status")
+        self.prepare_saved_show()
+        self.assertTrue(advance.is_visible())
+        self.rows.nth(2).click()
+        self.assertTrue(advance.is_hidden())
+        self.assertTrue(page.locator("#standby").is_enabled())
+        page.locator("[data-a=aside]").click()
+        self.assertTrue(advance.is_visible())
+        self.assertFalse(any(p.endswith(("/speak","/advance")) for p,_ in self.writes))
+        self.assertEqual(self.errors,[])
+
+    def test_pending_speech_is_visible_before_status_and_only_sent_once(self):
+        self.prepare_saved_show()
+        page=self.page
+        say=page.locator("#say")
+        page.locator("#speech").fill("只播这一遍。")
+        # Stall the status read, not the audio engine. No timer or real output.
+        page.evaluate("""() => {
+          const real=window.fetch;
+          const wait=new Promise(resolve=>window.releaseStatus=resolve);
+          window.fetch=(url,opts)=>String(url).endsWith('/api/host/status') ?
+              wait.then(()=>real(url,opts)) : real(url,opts);
+          const b=document.querySelector('#say'); b.click(); b.click();
+        }""")
+        self.assertEqual(say.get_attribute("aria-busy"),"true")
+        self.assertTrue(say.is_disabled())
+        self.assertIn("发送中",say.inner_text())
+        self.assertTrue(page.locator("#standby").is_enabled())
+        page.evaluate("() => KunyuRehearsal.refresh()")
+        self.assertTrue(say.is_disabled())
+        page.locator("#speech").press("Control+Enter")
+        self.assertFalse(any(p.endswith("/speak") for p,_ in self.writes))
+        page.evaluate("() => releaseStatus()")
+        page.wait_for_function("() => !document.querySelector('#say').disabled")
+        self.assertEqual([b["text"] for p,b in self.writes if p.endswith("/speak")],["只播这一遍。"])
+        self.assertEqual(page.locator("#speech").input_value(),"只播这一遍。")
+        self.assertEqual(self.errors,[])
+
+    def test_slow_send_does_not_restore_control_after_handback(self):
+        self.prepare_saved_show()
+        page=self.page
+        held=[]
+        page.route("**/api/host/status",lambda route: held.append(route))
+        with page.expect_request("**/api/host/status"):
+            page.locator("#say").click()
+        self.assertTrue(page.locator("#say").is_disabled())
+        page.evaluate("() => KunyuRehearsal.forgetControl()")
+        for route in held:
+            route.fulfill(json={"code":0,"data":{"brain":{"state":"discussing"}}})
+        page.wait_for_function("() => document.querySelector('#message').textContent.includes('未发送')")
+        self.assertTrue(page.locator("#say").is_disabled())
+        self.assertTrue(page.locator("#standby").is_disabled())
+        self.assertFalse(any(p.endswith("/speak") for p,_ in self.writes))
+        self.assertEqual(self.errors,[])
+
+    def test_stop_cancels_unsent_narration_despite_late_status(self):
+        self.prepare_saved_show()
+        page=self.page
+        # Resolve the initial status *after* the stop endpoint has responded.
+        page.evaluate("""() => {
+          const real=window.fetch;
+          window.fetch=(url,opts)=>{
+            if(!String(url).endsWith('/api/host/status'))return real(url,opts);
+            window.fetch=real;
+            return new Promise(done=>window.releaseStatus=()=>done(
+              new Response(JSON.stringify({data:{brain:{state:'discussing'}}}))));
+          };
+          document.querySelector('#say').click();
+        }""")
+        page.locator("#standby").click()
+        page.wait_for_function("() => document.querySelector('#message').textContent.includes('已打断')")
+        page.evaluate("() => releaseStatus()")
+        page.wait_for_function("() => !document.querySelector('#say').disabled")
+        self.assertEqual([p for p,_ in self.writes if '/host/' in p],["/api/host/interrupt"])
+        self.assertEqual(self.errors,[])
+
+
+    def test_ownership_updates_without_waiting_for_host_poll(self):
+        self.prepare_saved_show()
+        result=self.page.evaluate("""async () => {
+          const button=document.querySelector('[data-a=advance]');
+          const mode=document.querySelector('[data-v=mode]');
+          KunyuRehearsal.forgetControl();
+          const released=[button.hidden,button.disabled,mode.textContent];
+          await KunyuRehearsal.acquire();
+          return [released,[button.hidden,button.disabled,mode.textContent]];
+        }""")
+        self.assertEqual(result,[[True,True,'正式会议 · 进行中 · 未接管'],
+                                 [False,False,'正式会议 · 进行中 · 已接管']])
+        self.assertFalse(any(p.endswith(("/speak","/advance")) for p,_ in self.writes))
+        self.assertEqual(self.errors,[])
+
+
 if __name__=="__main__":
     unittest.main()
