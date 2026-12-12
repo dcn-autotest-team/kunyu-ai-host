@@ -47,7 +47,7 @@
     if (!s) return;
     session = null;
     cancelAnswer(s);
-    s.reference = null;
+    s.reference = null; s.rendered.length = 0; s.pre = [];
     if (interrupt) interrupt.hidden = true;
     wings(0);
     clearTimeout(s.timer);
@@ -120,17 +120,183 @@
     }
     return true;
   }
-  // Use the actual buffer on the Web Audio clock, not the model's "reply ready"
-  // signal, as the local speaker reference. Nothing here opens a second microphone.
-  function speaker(s) {
-    const ref = s.reference;
-    if (!ref) return null;
-    const end = Math.round((s.ctx.currentTime - ref.start) * ref.rate);
-    if (end > ref.end + ref.rate * .32) {
-      s.reference = null;
-      return null;
+  // The browser's AEC is still the first line of defence. A handset can delay,
+  // clip and colour the residual, so a single matching waveform is insufficient.
+  // Compare short, gain-independent spectra on the 16 kHz Web Audio clock.
+  const BLOCK = 512, TAIL = .768;
+  const taper = Float32Array.from({length:BLOCK}, (_, i) => .5 - .5 * Math.cos(2*Math.PI*i/(BLOCK-1)));
+  const bands = Float32Array.from({length:64}, (_, k) => 2 * Math.cos(2*Math.PI*(k+2)/BLOCK));
+  function spectrum(data) {
+    // Goertzel: 32 ms Hann windows, 62.5–2031 Hz. Keep no microphone history
+    // beyond the existing onset buffer; never send fingerprints to the server.
+    const bins = new Float32Array(bands.length);
+    let total = 0;
+    for (let b = 0; b < bands.length; b++) {
+      const coeff = bands[b];
+      let power = 0;
+      for (let offset = 0; offset + BLOCK <= data.length; offset += BLOCK) {
+        let x = 0, y = 0;
+        for (let i = 0; i < BLOCK; i++) {
+          const v = data[offset+i] * taper[i] + coeff*x - y;
+          y = x; x = v;
+        }
+        power += x*x + y*y - coeff*x*y;
+      }
+      bins[b] = Math.sqrt(Math.max(0, power)); total += power;
     }
-    return {samples:ref.samples, end:Math.min(ref.end, end), rate:ref.rate};
+    if (total <= 1e-6) return null;
+    const scale = 1 / Math.sqrt(total);
+    for (let i = 0; i < bins.length; i++) bins[i] *= scale;
+    return bins;
+  }
+  function speaker(s, finish = false) {
+    const ref = s.reference, now = s.ctx.currentTime;
+    const history = s.rendered;
+    while (history.length && history[0].at < now - TAIL) history.shift();
+    if (!history.length) {
+      s.levels = s.votes = null; s.confidence = 0;
+      s.gainStep = s.overlap = false; s.copies = 0;
+    }
+    if (!ref) return 0;
+    const audio = ref.audio, rate = audio.sampleRate;
+    const end = Math.min(audio.length, Math.max(0, Math.round((now - ref.start) * rate)));
+    // Read only played samples, including on a stop. The view returned by
+    // getChannelData before start() can be detached when the node starts.
+    ref.offset = Math.max(ref.offset, end - 24 * BLOCK);
+    while (ref.offset + BLOCK <= end || (finish && ref.offset < end)) {
+      const size = Math.min(BLOCK, end - ref.offset);
+      ref.rms = 0;
+      for (let ch = 0; ch < Math.min(2, audio.numberOfChannels); ch++) {
+        const block = new Float32Array(BLOCK);
+        audio.copyFromChannel(block.subarray(0, size), ch, ref.offset);
+        const rms = level(block);
+        ref.rms = Math.max(ref.rms, rms);
+        if (rms < .002) continue;
+        const bins = spectrum(block);
+        if (bins) history.push({bins, block, at:ref.start + (ref.offset + size)/rate});
+      }
+      ref.offset += size;
+    }
+    // Two channels x 24 blocks, plus partial blocks at sentence boundaries.
+    if (history.length > 52) history.splice(0, history.length - 52);
+    if (finish) s.reference = null;
+    return ref.rms;
+  }
+  // On an abrupt level increase only, test the waveform near the likely lag
+  // (±64 ms). First differences reduce false matches on a shared pitch.
+  // 0 = no waveform match, 1 = ambiguous, 2 = strong copy.
+  function alignedCopy(s, data, now, lag) {
+    const buffer = new Float32Array(BLOCK * 6);
+    const start = now - lag * .032 - .128;
+    for (const item of s.rendered) {
+      const p = Math.round((item.at - start) * 16000) - BLOCK;
+      if (p >= buffer.length || p <= -BLOCK) continue;
+      buffer.set(item.block.subarray(Math.max(0, -p), Math.min(BLOCK, buffer.length - p)), Math.max(0, p));
+    }
+    const mic = new Float32Array(data.length / 8);
+    let x2 = 0;
+    for (let i = 0; i < mic.length; i++) {
+      mic[i] = data[8*i+1] - data[8*i];
+      x2 += mic[i] * mic[i];
+    }
+    if (x2 < 1e-6) return 0;
+    let matched = 0;
+    for (let i = buffer.length-1; i >= 1; i--) buffer[i] -= buffer[i-1];
+    for (let p = 0; p <= buffer.length - data.length; p++) {
+      let dot = 0, y2 = 0;
+      for (let i = 0; i < mic.length; i++) {
+        const y = buffer[8*i + p + 1];
+        dot += y * mic[i]; y2 += y*y;
+      }
+      if (y2 > 1e-6 && dot*dot > .57 * .57 * x2 * y2) return 2;
+      if (y2 > 1e-6 && dot*dot > .42 * .42 * x2 * y2) matched = 1;
+    }
+    return matched;
+  }
+  function speakerMatch(s, data, rms) {
+    if (!s.rendered.length) return s.play && !s.reference?.offset ? 'echo' : '';
+    // A broadband transient on top of the speaker isn't sufficient evidence.
+    let edges = 0;
+    for (let i = 1; i < data.length; i++) edges += (data[i] - data[i-1]) ** 2;
+    if (edges > .9 * rms * rms * data.length) {
+      s.transient = s.ctx.currentTime;
+      return 'mixed';
+    }
+    const bins = spectrum(data);
+    if (!bins) return 'echo';
+    // Prefer a lag that repeatedly explains the mic. Matching any single
+    // earlier vowel would swallow users with the same pitch as the voice.
+    const now = s.ctx.currentTime;
+    let match = 0, aligned = 0, peakAt = 0;
+    const votes = s.votes ??= new Float32Array(25);
+    const center = votes.indexOf(Math.max(...votes));
+    const calibrated = votes[center] >= 1.7;
+    for (const item of s.rendered) {
+      let score = 0;
+      for (let b = 0; b < bins.length; b++) score += bins[b] * item.bins[b];
+      const delay = Math.max(0, Math.round((now - item.at - .016) / .032));
+      if (score > match) { match = score; peakAt = delay; }
+      if (Math.abs(delay - center) <= 1) aligned = Math.max(aligned, score);
+    }
+    // Compare the part NOT explained by that lag to recent residuals.
+    // Freeze the median on likely double talk; recalibrate if consecutive
+    // tight matches rise in level together (e.g. the speaker volume changed).
+    const levels = s.levels ??= [];
+    const floor = levels.length ? levels.slice().sort((a,b) => a-b)[levels.length >> 1] : 0;
+    const novelty = rms * Math.sqrt(Math.max(0, 1 - aligned * aligned));
+    if (!s.interruptSamples) { s.overlap = false; s.copies = 0; s.clearVoice = false; }
+    if (match <= .75) s.clearVoice = true;
+    if (calibrated && (rms > 1.8 * floor || s.overlap) && match > .75) {
+      const similar = alignedCopy(s, data, now, center);
+      // A late vowel may win the lag vote. Double-check the local
+      // speaker path (0–128ms) before calling a frame unexplained.
+      if (!similar && (center < 5 || !alignedCopy(s, data, now, 2))) s.clearVoice = true;
+      s.copies = similar === 2 ? s.copies + 1 : 0;
+      // A change of volume is not a change of speaker. Once a 192 ms
+      // candidate has formed, require at least one unexplained frame;
+      // conversely don't let a single shared vowel wipe it out.
+      const sustained = s.overlap && s.interruptSamples >= 3072;
+      if (sustained ? !s.clearVoice : s.copies >= 2) {
+        s.overlap = false;
+        levels.splice(0, levels.length, rms);
+        return 'echo';
+      }
+    } else s.copies = 0;
+    // Never calibrate on the quiet opening consonants alone: require five
+    // echo samples, or seven for the more permissive same-pitch exception.
+    // A sudden, sustained rise compared with the calibrated residue can be a
+    // different speaker with the same pitch. Never accept the level alone:
+    // require a changed waveform and extra evidence after a gain step.
+    // A broadband transient contaminates the level comparison for three
+    // frames. Distinct speech and an established overlap are still allowed.
+    const stable = s.overlap || now - (s.transient ?? -1) >= .192;
+    const surge = levels.length >= 7 && calibrated && rms > 2 * floor && s.confidence > .92 && !s.copies &&
+      edges < .075 * rms * rms * data.length &&
+      (!s.gainStep || novelty > floor || aligned < s.confidence);
+    if (stable && calibrated && levels.length >= 5 && s.play && rms > (s.overlap ? .90 : 1.4) * floor &&
+        (novelty > (surge ? .55 : 1.75) * floor || (s.overlap && aligned < .9995))) {
+      s.overlap = true;
+      return '';
+    }
+    if (!s.interruptSamples && match > .86) {
+      if (calibrated) s.confidence = s.confidence ? s.confidence * .7 + aligned * .3 : aligned;
+      for (let i = 0; i < votes.length; i++)
+        votes[i] = votes[i] * .86 + (Math.abs(peakAt - i) <= 1 ? 1 : 0);
+    }
+    const distinct = s.interruptSamples ? .97 : (levels.length < 3 ? .74 : .87);
+    if (match < .62 || (match < distinct && rms > 1.4 * (floor || .045))) return '';
+    const gainStep = calibrated && aligned > .90 && !s.interruptSamples && rms > 2 * floor;
+    if (gainStep && s.gainStep) levels.length = 0;
+    s.gainStep = gainStep;
+    if (match >= .95 || (!s.interruptSamples && match > .86)) {
+      levels.push(rms);
+      if (levels.length > 9) levels.shift();
+    }
+    return match >= .97 && !(calibrated && rms > 1.6 * floor) ? 'echo' : 'mixed';
+  }
+  function remember(s, pcm, limit) {
+    s.pre.push(pcm);
+    if (s.pre.length > limit) s.pre.splice(0, s.pre.length - limit);
   }
   function level(samples, from = 0, to = samples.length) {
     let energy = 0;
@@ -140,25 +306,6 @@
   function wings(rms) {
     dlg.style?.setProperty('--voice-level', Math.min(1, rms * 8).toFixed(2));
   }
-  // AEC is requested at capture. Suppress a strongly correlated residual copy
-  // of our own sound across a short delay window as a second, local safeguard.
-  // This is not acoustic source separation; a handset can still introduce echo.
-  function playbackLeak(data, ref) {
-    if (!ref || ref.rate !== 16000 || data.length < 128) return false;
-    const stride = Math.max(1, Math.floor(data.length / 64));
-    let x2 = 0;
-    for (let i = 0; i < data.length; i += stride) x2 += data[i] * data[i];
-    const from = Math.max(0, ref.end - data.length - 4800);
-    for (let offset = ref.end - data.length; offset >= from; offset--) {
-      let dot = 0, y2 = 0;
-      for (let i = 0; i < data.length; i += stride) {
-        const y = ref.samples[offset + i];
-        y2 += y * y; dot += data[i] * y;
-      }
-      if (y2 > .0001 && dot * dot > .52 * x2 * y2) return true;
-    }
-    return false;
-  }
   function cancelAnswer(s, continuing = false) {
     const turn = s.turn;
     if (!turn) return;
@@ -166,8 +313,8 @@
     if (s.play) {
       const out = s.play;
       s.play = null; out.onended = null;
-      if (s.reference) s.reference.end = speaker(s)?.end ?? 0;
       try { out.stop(); } catch (_) {}
+      if (continuing) speaker(s, true);
       out.disconnect();
       turn.finish?.();
     }
@@ -183,29 +330,40 @@
   function frame(s, data) {
     if (s !== session || document.hidden || (!s.turn && s.phase !== 'listen')) return;
     if (!eligible()) return sync();
-    const ref = speaker(s);
-    const rms = level(data);
-    if (s.play && ref) wings(level(ref.samples, Math.max(0, ref.end - 512), ref.end));
+    const rms = level(data), playbackRms = speaker(s);
+    if (s.play) wings(playbackRms);
     else if (!s.turn) wings(rms);
-    // Accumulate enough sustained speech to avoid stopping on a click, short
-    // backchannel or a single noisy frame. Retain the onset, including consonants.
+    const tail = !s.turn && !s.talking && s.rendered.length > 0;
+    const threshold = s.turn ? Math.min(.045, Math.max(.022, playbackRms * .30)) : .012;
+    const voiced = rms > threshold;
+    const reject = s.play && s.tapOnly ? 'echo' :
+      !s.talking && rms > .012 && speakerMatch(s, data, rms);
     const pcm = new Int16Array(data.length);
-    for (let i = 0; i < data.length; i++)
-      pcm[i] = Math.round(Math.max(-1, Math.min(1, data[i])) * 32767);
-    let voiced = rms > (s.turn && ref ? .021 : .012);
-    if (voiced && !s.talking && playbackLeak(data, ref)) {
-      s.pre.length = 0; s.interruptSamples = 0;
+    if (reject !== 'echo') {
+      for (let i = 0; i < data.length; i++)
+        pcm[i] = Math.round(Math.max(-1, Math.min(1, data[i])) * 32767);
+    }
+    if (reject) {
+      // One uncertain frame may contain a word onset. Keep it locally only
+      // until the next frame. Never carry a run of echo into a new ASR turn.
+      s.interruptSamples = Math.max(0, s.interruptSamples - data.length);
+      if (!s.interruptSamples) s.pre.length = 0;
+      if (s.interruptSamples || (reject === 'mixed' && !s.tapOnly)) remember(s, pcm, 8);
       return;
     }
-    if (s.turn) {
-      s.pre.push(pcm); if (s.pre.length > 6) s.pre.shift();
+    if (s.turn || tail) {
+      remember(s, pcm, 8);
       s.interruptSamples = voiced ? s.interruptSamples + pcm.length : 0;
-      if (s.interruptSamples < 3072) return; // 192 ms of consecutive speech at 16 kHz
-      const onset = s.pre;
-      cancelAnswer(s, true);
-      s.pre = onset;
+      // A tap still stops immediately. A new, distinct voice may also start
+      // during the short echo tail; this is not a fixed post-reply mute.
+      if (s.interruptSamples < (s.turn ? 5120 : 3072)) return;
+      if (s.turn) {
+        const onset = s.pre;
+        cancelAnswer(s, true);
+        s.pre = onset;
+      }
     } else if (!s.talking) {
-      s.pre.push(pcm); if (s.pre.length > 4) s.pre.shift();
+      remember(s, pcm, 4);
     }
     if (!s.talking) {
       if (!voiced) return;
@@ -278,16 +436,17 @@
     const out = s.ctx.createBufferSource();
     out.buffer = audio; out.connect(s.ctx.destination);
     s.play = out;
-    phase(s, 'reply', '鲲语正在回答，可直接插话', (audio.duration + 5) * 1000, '音频未能播放，麦克风已关闭。');
+    s.tapOnly = s.aecOff || audio.sampleRate !== 16000 || audio.numberOfChannels > 2;
+    phase(s, 'reply', s.tapOnly ? '鲲语正在回答，点按打断' : '鲲语正在回答，可直接插话', (audio.duration + 5) * 1000, '音频未能播放，麦克风已关闭。');
     if (!turn.line) turn.line = line('鲲语', '');
     turn.line.appendData(text);
     log.scrollTop = log.scrollHeight;
-    s.reference = {samples:audio.getChannelData(0), start:s.ctx.currentTime,
-      rate:audio.sampleRate, end:audio.length};
+    s.reference = {audio, start:s.ctx.currentTime, offset:0, rms:0};
     const ended = new Promise(resolve => {
       turn.finish = resolve;
       out.onended = () => {
         if (s === session && s.turn === turn && s.play === out) {
+          speaker(s, true);
           s.play = null;
           out.disconnect();
           turn.heard += text;
@@ -307,10 +466,11 @@
     s.turn = turn; s.pre = []; s.talking = false; s.interruptSamples = 0;
     const active = () => session === s && s.turn === turn && eligible();
     phase(s, 'think', 'AI 正在想…', 35000, '对话模型超时，麦克风已关闭。');
+    let playing = Promise.resolve();
     try {
       const response = await post(turn, 'api/home-chat/turn', {messages:turn.history});
       if (!active()) return;
-      let playing = Promise.resolve(), length = 0;
+      let length = 0;
       for await (const text of sentences(response)) {
         if (!active()) return;
         if (typeof text !== 'string' || !text.trim() || (length += [...text].length) > 1000)
@@ -334,6 +494,9 @@
       s.turn = null;
       listen(s);
     } catch (error) {
+      // A failed speculative next sentence must not cut off good audio.
+      // Explicit stop, role loss and interruption still settle this immediately.
+      await playing;
       if (session === s && s.turn === turn)
         fail(s, error.name === 'Error' ? error.message : '这一轮对话未能完成。');
     }
@@ -361,7 +524,7 @@
     if (session || !eligible()) return;
     retry.hidden = true; log.replaceChildren(); log.closest?.('details')?.removeAttribute('open');
     if (!dlg.open) dlg.showModal();
-    const s = {abort:new AbortController(),history:[]}; session = s;
+    const s = {abort:new AbortController(),history:[],rendered:[]}; session = s;
     phase(s, 'start', '请允许使用麦克风…', 30000, '未能开启麦克风，请检查授权后重试。');
     try {
       if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode)
@@ -388,7 +551,11 @@
         }
         return;
       }
-      s.stream = stream; stream.getAudioTracks().forEach(t => t.onended = () => fail(s,'麦克风已断开。'));
+      s.stream = stream;
+      // 'remote-only' covers WebRTC receivers, not our local WebAudio TTS.
+      const aec = stream.getAudioTracks()[0]?.getSettings?.()?.echoCancellation;
+      s.aecOff = aec === false || aec === 'remote-only';
+      stream.getAudioTracks().forEach(t => t.onended = () => fail(s,'麦克风已断开。'));
       phase(s, 'audio', '正在开启语音…', 10000, '音频未能启动。请点「重新开始」再试。');
       if (s.ctx.state === 'running') await unlocked; else await s.ctx.resume();
       if (session !== s) return;

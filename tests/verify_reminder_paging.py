@@ -23,7 +23,8 @@ from server import programme_routes, show_routes, stage_audio
 from server.show_state import ShowState
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
-SCENARIOS = ['synth-legacy', 'synth-page', 'download-page', 'download-speaker', 'download-cue',
+SCENARIOS = ['mixed-direct', 'gap-speaker', 'gap-lease', 'gap-host', 'gap-panic', 'gap-stop',
+             'synth-legacy', 'synth-page', 'download-page', 'download-speaker', 'download-cue',
              'download-lease', 'download-stop', 'play-page', 'play-stop', 'play-cue', 'play-speaker', 'play-lease',
              'ready-page', 'ready-speaker', 'ready-cue', 'ready-lease', 'ready-stop',
              'commit-speaker', 'commit-cue', 'commit-lease', 'commit-stop']
@@ -70,7 +71,15 @@ window.WebSocket = class extends WebSocket {
             const action = JSON.parse(evt.data)?.action;
             if (window.holdCommit && !paused && !window.delayedCommit && action === 'stage_audio_commit') {
                 paused = window.delayedCommit = true;
-                window.releaseCommit = () => {
+                window.releaseCommit = (gap = 0) => {
+                    // Retain WS order but delay the queued revocation behind the grant.
+                    if (gap) {
+                        paused = false;
+                        this.dispatchEvent(new MessageEvent('message', {data: held.shift()}));
+                        paused = true;
+                        setTimeout(() => window.releaseCommit(), gap);
+                        return;
+                    }
                     paused = false;
                     for (const data of held) this.dispatchEvent(new MessageEvent('message', {data}));
                     held = [];
@@ -127,6 +136,9 @@ async def until(page, probe):
 
 async def exercise(primary, control, name):
     when, event = name.split('-')
+    gap = when == 'gap'
+    if gap:
+        when = 'commit'
     brain = SimpleNamespace(state='discussing', current=0, item_started_at=10.,
                             run_id='lab:1', _lock=threading.Lock(),
                             agenda=[{'id': 'a', 'speaker': '甲'}, {'id': 'b', 'speaker': '乙'}])
@@ -134,6 +146,16 @@ async def exercise(primary, control, name):
                            LIVE_STATES=('discussing', 'closing'))
     state = ShowState('', '')
     bridge = show_routes.StageBridge(state)
+    # A pre-upgrade server sends a single play instead of preparing and
+    # rechecking the speaker. No bound full-screen clip may use that shortcut.
+    if name == 'mixed-direct':
+        send = bridge.send_command
+
+        async def old_wire(action, *args, **kwargs):
+            return await send('stage_audio_play' if action == 'stage_audio_prepare' else action,
+                              *args, **kwargs)
+
+        bridge.send_command = old_wire
     entered, resume, done = asyncio.Event(), asyncio.Event(), asyncio.Event()
     status = []
     downloads = []
@@ -232,6 +254,13 @@ async def exercise(primary, control, name):
             if when == 'commit':
                 await stage.evaluate('window.holdCommit=true')
             await director.click('#stageAudioSend')
+            if name == 'mixed-direct':
+                await asyncio.wait_for(done.wait(), 5)
+                assert status == [409] and not downloads, (status, downloads)
+                assert await stage.evaluate('!clips.length && !playing && !calls && !readyCount')
+                assert bridge.stage_audio.clip is None and not errors, errors
+                print(name, 'OK: one-shot refused before download', flush=True)
+                return
             if when == 'commit':
                 await until(stage, 'typeof window.releaseCommit === "function"')
             elif when == 'ready':
@@ -248,6 +277,12 @@ async def exercise(primary, control, name):
                     return !img.hidden && img.currentSrc.endsWith('/4.jpg') && img.complete && img.naturalWidth>0;
                 }""")
                 await director.click('#stageAudioNotice')
+            elif event == 'panic':
+                await command('panic')
+                await command('recover')
+            elif event == 'host':
+                brain.state = 'idle'
+                state.update_meeting({'running': False, 'instance_id': 'fixture', 'program_session_id': 'lab'})
             elif event == 'speaker':
                 brain.agenda[0]['speaker'] = '乙'
             elif event == 'cue':
@@ -264,7 +299,11 @@ async def exercise(primary, control, name):
                     await until(director, "document.getElementById('stageAudioStatus').textContent==='已停止语音提醒'")
             resume.set()
             if when == 'commit':
-                await stage.evaluate('releaseCommit()')
+                if gap:
+                    await until(stage, 'window.heldStop')
+                    await stage.evaluate('releaseCommit(220)')
+                else:
+                    await stage.evaluate('releaseCommit()')
             elif when == 'ready':
                 await stage.evaluate('releaseReady()')
             elif when == 'play':
@@ -286,7 +325,7 @@ async def exercise(primary, control, name):
                 assert state.snapshot()['graphic']['program']['page'] == 3 + expected
                 print(name, 'OK: page', 3 + expected, 'one play, PCM peak', round(peak, 4), 'stopped', flush=True)
             else:
-                await stage.wait_for_timeout(180)
+                await stage.wait_for_timeout(400 if gap else 180)
                 starts = await stage.evaluate('playing')
                 assert starts == 0, (name, status, 'audible starts', starts)
                 assert status == [409] or (event == 'stop' and status == ['client-abort']), status

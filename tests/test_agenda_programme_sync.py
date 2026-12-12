@@ -163,6 +163,114 @@ class AgendaProgrammeSync(unittest.TestCase):
         self.assertEqual(calls[0]['text'], '各位来宾，欢迎参加今天的会议。')
         self.assertEqual(self.tts_calls, [])
 
+    def _local_video(self):
+        if not self.video:
+            self.skipTest('需要 ffmpeg 生成带音轨的彩排夹具')
+        p = self.p
+        writes = []
+        p.on('request', lambda req: writes.append(req.url) if req.method not in ('GET', 'HEAD') else None)
+        self.addCleanup(lambda: self.assertEqual(writes, [self.url + 'api/agenda/video']))
+        p.route('**/api/agenda/video', lambda r: r.fulfill(body=self.video, content_type='video/webm'))
+        p.goto(self.url + 'meeting-agenda.html')
+        # Measure the local media element after its mute gate, not the checkbox or API status.
+        p.locator('#agendaProgrammeVideo').evaluate("""v => {
+            v.defaultPlaybackRate = 0.5;
+            const ctx = new AudioContext(), meter = ctx.createAnalyser();
+            ctx.createMediaElementSource(v).connect(meter).connect(ctx.destination);
+            window.peak = () => {
+                const samples = new Float32Array(meter.fftSize);
+                meter.getFloatTimeDomainData(samples);
+                return Math.max(...samples.map(Math.abs));
+            };
+        }""")
+        return p.locator('#agendaAudio')
+
+    def _check_output(self, audible):
+        for _ in range(80):
+            t, peak = self.p.evaluate('() => [agendaProgrammeVideo.currentTime, peak()]')
+            if t > 0.10 and (peak > 0.01 if audible else peak == 0):
+                return t
+            self.p.wait_for_timeout(25)
+        self.fail(f'本机输出不符：预期有声={audible}，播放时间={t}，峰值={peak}')
+
+    def test_rehearsal_sound_switches_inside_same_clip_without_stage_or_replay(self):
+        p, sound = self.p, self._local_video()
+        expect(sound).not_to_be_checked()
+        p.get_by_role('button', name='开始本机彩排').click()
+        first = self._check_output(False)
+        self.assertTrue(sound.is_enabled())
+        expect(p.locator('#agendaVoiceAudition')).to_be_disabled()
+        sound.check()
+        sounding = self._check_output(True)
+        self.assertGreater(sounding, first)
+        sound.uncheck()
+        self.assertGreater(self._check_output(False), sounding)
+        expect(p.locator('#agendaProgrammeCaption')).to_be_visible()
+        p.locator('[data-a=takeover]').click()
+        expect(p.locator('#agendaProgrammeVideo')).to_be_hidden()
+        self.assertTrue(p.locator('#agendaProgrammeVideo').evaluate('v => v.paused'))
+
+    def test_rehearsal_blocked_sound_is_retryable_without_new_render(self):
+        p, sound = self.p, self._local_video()
+        p.locator('#agendaProgrammeVideo').evaluate("""v => {
+            const play = v.play.bind(v);
+            v.play = () => {
+                v.play = play;
+                return Promise.reject(new DOMException('blocked', 'NotAllowedError'));
+            };
+        }""")
+        sound.check()
+        p.locator('[data-a=auto]').click()
+        self._check_output(False)
+        expect(p.locator('#agendaAudioStatus')).to_contain_text('浏览器')
+        self.assertFalse(sound.is_checked())
+        self.assertTrue(sound.is_enabled())
+        sound.check()
+        self._check_output(True)
+
+    def test_rehearsal_late_play_rejection_cannot_restart_after_takeover(self):
+        p, sound = self.p, self._local_video()
+        p.locator('#agendaProgrammeVideo').evaluate("""v => {
+            window.attempts = 0;
+            v.play = () => {
+                ++window.attempts;
+                return new Promise((_, reject) => {
+                    window.refuse = () => reject(new DOMException('blocked', 'NotAllowedError'));
+                });
+            };
+        }""")
+        sound.check()
+        p.locator('[data-a=start]').click()
+        expect(p.locator('#agendaProgrammeVideo')).to_be_visible()
+        p.locator('[data-a=takeover]').click()
+        p.evaluate('() => refuse()')
+        self.assertEqual(p.evaluate('() => attempts'), 1)
+        expect(sound).to_be_checked()
+        expect(p.locator('#agendaProgrammeVideo')).to_be_hidden()
+
+    def test_audio_fallback_can_be_muted_while_playing(self):
+        p = self.p
+        self.wav = silent_wav(seconds=5)
+        p.goto(self.url + 'meeting-agenda.html')
+        p.evaluate("""() => {
+            const AudioClass = window.Audio;
+            window.Audio = class extends AudioClass {
+                constructor() { super(); window.localVoice = this; }
+            };
+        }""")
+        sound = p.locator('#agendaAudio')
+        sound.check()
+        p.locator('[data-a=start]').click()
+        expect(p.locator('#agendaProgrammeCaption')).to_be_visible()
+        self.assertTrue(sound.is_enabled())
+        sound.uncheck()
+        self.assertTrue(p.evaluate('() => localVoice.muted'))
+        sound.check()
+        self.assertFalse(p.evaluate('() => localVoice.muted'))
+        self.assertEqual(len(self.tts_calls), 1)
+        p.locator('[data-a=takeover]').click()
+        self.assertTrue(p.evaluate('() => localVoice.paused'))
+
     def test_one_shot_auto_plays_through_without_confirmation(self):
         p = self.p
         def cue(cid, kind, title, content=''):

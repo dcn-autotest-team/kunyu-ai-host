@@ -31,7 +31,7 @@
             padding: 14px 28px; background: var(--surface); border-bottom: 1px solid var(--line);
         }
         .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
-        .brand img { height: 32px; width: auto; }
+        .brand img { height: 32px; max-width: 100%; object-fit: contain; }
         .brand-title { font-size: 16px; font-weight: 700; }
         .brand-sub { color: var(--zinc-500); font-size: 11px; }
         .actions { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
@@ -42,6 +42,7 @@
             font-family: inherit;
         }
         .btn:hover { border-color: #D4D4D8; }
+        #downloadPdf:disabled, .tab:disabled { opacity: .5; cursor: not-allowed; }
         .btn-icon { width: 32px; padding: 0; justify-content: center; }
         .btn-icon svg { display: block; }
         .btn-primary { background: var(--red); border-color: var(--red); color: #FFFFFF; }
@@ -197,6 +198,7 @@
             .paper { padding: 22px 18px 20px; border-radius: 10px; }
             .empty { grid-template-columns: 1fr; padding: 30px 18px; gap: 22px; }
             .empty-copy h3 { font-size: 18px; }
+            .empty-actions .btn { min-height: 44px; }
             .empty-art { justify-self: center; max-width: 220px; }
             .tabs { padding: 0 4px; overflow-x: auto; }
             .tab { flex: 0 0 auto; }
@@ -247,6 +249,7 @@
                 box-shadow: var(--kt-shadow-card);
             }
             html[data-theme="dark"] .empty { color: var(--kt-text-3); }
+            html[data-theme="dark"] .empty-actions .btn-primary { background: var(--red); border-color: var(--red); color: #FFF; }
             html[data-theme="dark"] .empty-copy h3 { color: var(--kt-text-1); }
             html[data-theme="dark"] .empty-art { color: var(--kt-text-2); }
         }
@@ -265,7 +268,7 @@
         </div>
     </div>
     <div class="actions kt-header-actions">
-        <button class="btn btn-icon" id="downloadPdf" type="button" onclick="window.print()" aria-label="下载 PDF" title="下载 PDF（在打印对话框中选择“另存为 PDF”）"><svg aria-hidden="true" width="17" height="17"><use href="/assets/ui-actions.svg?v=2#download"/></svg></button>
+        <button class="btn btn-icon" id="downloadPdf" type="button" disabled onclick="window.print()" aria-label="下载 PDF" title="下载 PDF（在打印对话框中选择“另存为 PDF”）"><svg aria-hidden="true" width="17" height="17"><use href="/assets/ui-actions.svg?v=2#download"/></svg></button>
         <a class="btn" href="/history.html">全部会议历史 →</a>
         <a class="btn btn-primary" href="/host.html">返回主持页</a>
     </div>
@@ -288,9 +291,9 @@
 
     <section class="doc">
         <div class="tabs" role="tablist" aria-label="纪要视图">
-            <button type="button" class="tab is-active" data-view="summary" role="tab" aria-selected="true" onclick="showMinutesView('summary')">会议纪要</button>
-            <button type="button" class="tab" data-view="transcript" role="tab" aria-selected="false" onclick="showMinutesView('transcript')">文字记录</button>
-            <button type="button" class="tab" data-view="actions" role="tab" aria-selected="false" onclick="showMinutesView('actions')">主持过程</button>
+            <button type="button" class="tab is-active" data-view="summary" role="tab" disabled aria-selected="true" onclick="showMinutesView('summary')">会议纪要</button>
+            <button type="button" class="tab" data-view="transcript" role="tab" disabled aria-selected="false" onclick="showMinutesView('transcript')">文字记录</button>
+            <button type="button" class="tab" data-view="actions" role="tab" disabled aria-selected="false" onclick="showMinutesView('actions')">主持过程</button>
         </div>
         <div class="paper-wrap">
             <article class="paper" id="paper" aria-live="polite">
@@ -465,6 +468,11 @@
         });
     }
 
+    function setDocReady(ready) {
+        document.getElementById('downloadPdf').disabled = !ready;
+        document.querySelectorAll('.tabs .tab').forEach(tab => { tab.disabled = !ready; });
+    }
+
     function renderView(next) {
         view = next || view;
         if (!markdown) return;
@@ -492,7 +500,7 @@
         }
     }
 
-    function showEmpty(heading, message, note, allowLatest) {
+    function showEmpty(heading, message, note, file) {
         const box = document.createElement('div');
         box.className = 'empty';
 
@@ -507,9 +515,17 @@
         extra.textContent = note;
         const actions = document.createElement('div');
         actions.className = 'empty-actions';
-        if (allowLatest && items.length) {
+        if (file) {
+            const retry = document.createElement('button');
+            retry.className = 'btn btn-primary';
+            retry.type = 'button';
+            retry.textContent = '重新读取这场纪要';
+            retry.addEventListener('click', () => openFile(file));
+            actions.appendChild(retry);
+        }
+        if (file && items.length && items[0].file !== file) {
             const latest = document.createElement('button');
-            latest.className = 'btn btn-primary';
+            latest.className = 'btn';
             latest.type = 'button';
             latest.textContent = '打开最新纪要';
             latest.addEventListener('click', () => openFile(items[0].file));
@@ -532,6 +548,9 @@
         box.appendChild(copy);
         box.appendChild(art);
         paper.replaceChildren(box);
+        if (file && window.matchMedia('(max-width: 980px)').matches) {
+            actions.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+        }
     }
 
     async function openFile(file) {
@@ -539,23 +558,33 @@
         const token = ++seq;
         currentFile = requested;
         highlightRail();
+        // 切换时先撤下旧正文，避免打印、切换视图或空响应把上一场误当成当前场。
+        markdown = '';
+        setDocReady(false);
+        document.title = '会议纪要 · 鲲语';
         paper.classList.add('is-busy');
         paper.setAttribute('aria-busy', 'true');
+        paper.textContent = '正在读取纪要…';
         if (requested && window.matchMedia && window.matchMedia('(max-width: 980px)').matches) {
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            paper.scrollIntoView({ block: 'nearest', behavior: 'instant' });
         }
         try {
+            syncUrl(requested);
             const response = await fetch(docUrl(requested), { cache: 'no-store' });
             if (!response.ok) {
                 throw new Error(response.status === 404
                     ? '这份纪要还没有生成，或已经被移除。'
                     : '读取纪要失败（HTTP ' + response.status + '）。');
             }
+            if (/^(text\/html|application\/json)\b/i.test(response.headers.get('content-type') || '')) {
+                throw new Error('暂时无法读取这场纪要。');
+            }
             const text = await response.text();
             if (token !== seq) return;
-            markdown = text || '';
+            if (!text.trim()) throw new Error('这份纪要暂无正文，请稍后重试。');
+            markdown = text;
             renderView(view);
-            syncUrl(requested);
+            setDocReady(true);
         } catch (err) {
             if (token !== seq) return;
             markdown = '';
@@ -564,9 +593,9 @@
                 hasDoc ? '这份纪要读取失败' : '还没有可显示的纪要',
                 (err && err.message) || '读取失败',
                 hasDoc
-                    ? '可以换一份纪要，或回到主持页重新生成。'
+                    ? '重新读取不会切换会议。'
                     : '结束会议后，鲲语会自动整理会议摘要、待办和文字记录；也可以回到主持页开始一场会议。',
-                hasDoc);
+                requested);
             document.title = '会议纪要 · 鲲语';
         } finally {
             if (token === seq) {

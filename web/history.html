@@ -391,7 +391,7 @@
 
         var view = {
             items: [], total: 0, offset: 0, loading: false, seq: 0,
-            q: '', date: '', host: '', detailId: '', kind: 'all'
+            q: '', date: '', host: '', detailId: '', detailSeq: 0, kind: 'all'
         };
 
         var dayFmt = new Intl.DateTimeFormat('zh-CN', {year: 'numeric', month: '2-digit', day: '2-digit'});
@@ -787,6 +787,8 @@
 
         function openDetail(instanceId) {
             if (!instanceId) return;
+            // 详情与列表独立；即使重新打开同一场，也只接受最后一次请求。
+            var token = ++view.detailSeq;
             view.detailId = String(instanceId);
             listView.hidden = true;
             detailView.hidden = false;
@@ -820,8 +822,11 @@
                     if (!response.ok) throw new Error('HTTP ' + response.status);
                     return response.json();
                 })
-                .then(renderDetail)
+                .then(function (payload) {
+                    if (token === view.detailSeq) renderDetail(payload);
+                })
                 .catch(function (error) {
+                    if (token !== view.detailSeq) return;
                     if (error && error.minutesMissing) {
                         renderMinutesMissing(error.minutesMissing);
                     } else if (error && error.ambiguous) {
@@ -838,6 +843,7 @@
         }
 
         function closeDetail() {
+            ++view.detailSeq;
             view.detailId = '';
             detailView.hidden = true;
             listView.hidden = false;

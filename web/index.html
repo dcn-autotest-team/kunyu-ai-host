@@ -525,7 +525,15 @@
             text-shadow: 0 1px 2px rgba(0, 0, 0, .35);
         }
         .vc-line { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: .5em; }
-        .vc-text { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+        /* 逻辑两行在窄屏或大字号下可能变成三行以上。贴底显示已播的最后两行，
+           不用 line-clamp 截掉新词；字号、旋转与资料宽度改变时由浏览器重新排版。 */
+        .vc-text, .bc-text {
+            min-width: 0; overflow: hidden; overflow-wrap: anywhere;
+            display: grid; grid-auto-rows: max-content; align-content: end; align-self: start;
+        }
+        .vc-text { max-height: 3.2em; max-height: 2lh; }
+        .bc-text { max-height: 2.76em; max-height: 2lh; }
+        .vc-speaker, .bc-speaker { align-self: start; margin-top: .2em; }
         .vc-speaker { max-width: 5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .8em; font-weight: 500; color: rgba(255, 255, 255, .60); }
         .vc-partial { max-width: 82%; color: rgba(255, 255, 255, .48); font-size: clamp(12px, 1vw, 14px); line-height: 1.5; text-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
         .video-caption.caption-theme-yellow .vc-line { color: #FFE27A; }
@@ -1219,8 +1227,6 @@
         .bigscreen-caption.show { display: grid; grid-template-columns: auto minmax(0, 1fr); }
         .bc-speaker { max-width: 6em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
             font-weight: 500; color: inherit; opacity: .82; font-size: .75em; }
-        .bc-text { min-width: 0; white-space: pre-line; overflow: hidden; overflow-wrap: anywhere;
-            display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
         body:not(.directed-projection) .bigscreen-caption.caption-size-small { font-size: clamp(15px, 2vw, 42px); }
         body:not(.directed-projection) .bigscreen-caption.caption-size-large { font-size: clamp(20px, 3vw, 64px); }
         body:not(.directed-projection) .bigscreen-caption.caption-theme-yellow { color: #ffe27a; }
@@ -1410,11 +1416,14 @@
         .show-lower-title { margin-top: 4px; font-size: clamp(12px, 1.2vw, 18px); color: #D4D4D8; }
         @media (max-width: 640px) {
             .bigscreen-stage { padding: 16px; }
+            .video-caption, .vc-line, .bigscreen-caption { padding-inline: 8px; }
+            .vc-line { max-width: 96%; }
+            .vc-text, .bc-text { white-space: normal; }
             .bigscreen-bottom { flex-direction: column; align-items: flex-start; }
             .bigscreen-meta { width: 100%; justify-content: space-between; }
         }
     </style>
-    <link rel="stylesheet" href="assets/css/home-voice-chat.css?v=20261212-voice-live1">
+    <link rel="stylesheet" href="assets/css/home-voice-chat.css?v=20261212-glide1">
 </head>
 <body class="captions-off" data-caption-owner="pending">
 <div class="topline"></div>
@@ -1622,23 +1631,57 @@
 </div>
 
 <dialog id="homeVoiceChat" aria-labelledby="homeVoiceTitle">
-    <header class="home-voice-header"><h2 id="homeVoiceTitle">和 AI 对话</h2><span>仅本机</span></header>
+    <header class="home-voice-header">
+        <h2 id="homeVoiceTitle">和 AI 对话</h2>
+        <span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>仅本机播放</span>
+    </header>
     <div class="home-voice-stage">
-        <svg class="home-voice-wings" viewBox="0 0 480 224" aria-hidden="true" focusable="false">
-            <defs><linearGradient id="homeVoiceWingRed" x2="1" y1="1" y2="0" gradientUnits="objectBoundingBox">
-                <stop stop-color="#9a0e29"/><stop offset=".55" stop-color="#ef163e"/><stop offset="1" stop-color="#ff7588"/>
-            </linearGradient></defs>
-            <g class="home-voice-wing" fill="url(#homeVoiceWingRed)"><path d="M236 137C203 119 164 53 34 36c42 24 61 49 83 76 42 50 81 48 119 25Z"/><path d="M225 148c-43 4-83-21-114-52 23 48 64 72 114 52Z"/><path d="M222 156c-30 16-62 14-91 1 26 26 61 31 91-1Z"/><path d="M227 162c-17 20-36 29-60 31 25 10 47 0 60-31Z"/></g>
-            <g transform="translate(480 0) scale(-1 1)" fill="url(#homeVoiceWingRed)"><g class="home-voice-wing"><path d="M236 137C203 119 164 53 34 36c42 24 61 49 83 76 42 50 81 48 119 25Z"/><path d="M225 148c-43 4-83-21-114-52 23 48 64 72 114 52Z"/><path d="M222 156c-30 16-62 14-91 1 26 26 61 31 91-1Z"/><path d="M227 162c-17 20-36 29-60 31 25 10 47 0 60-31Z"/></g></g>
-            <path d="m240 121 7 15-7 15-7-15Z" fill="#ffe9ee"/>
-        </svg>
-        <p class="home-voice-brand">神州鲲泰</p>
+        <div class="home-voice-avatar">
+            <!-- 立体主梁与栅片在画布中旋转；站内原字标单独定位，始终正对观众。 -->
+            <div class="home-voice-wings" aria-hidden="true">
+                <canvas class="home-voice-wing hv-rig" width="1" height="1"></canvas>
+                <svg viewBox="0 0 720 344" focusable="false">
+                    <path class="hv-still" d="M19 89C77 151 230 100 310 166C209 126 81 188 19 89ZM701 89C643 151 490 100 410 166C511 126 639 188 701 89Z" fill="url(#hvBadge)"/>
+                    <defs>
+                        <linearGradient id="hvBadge" x2=".18" y2="1">
+                            <stop stop-color="#e9edf3"/><stop offset=".31" stop-color="#7f8c9f"/>
+                            <stop offset=".68" stop-color="#242d3a"/><stop offset="1" stop-color="#a6b3bb"/>
+                        </linearGradient>
+                        <linearGradient id="hvEnamel" x2=".06" y2="1">
+                            <stop stop-color="#495460"/><stop offset=".5" stop-color="#161b23"/>
+                            <stop offset=".55" stop-color="#070b14"/><stop offset="1" stop-color="#252b35"/>
+                        </linearGradient>
+                    </defs>
+                    <path d="M305 147Q360 143 415 147L410 185Q360 191 310 185Z" fill="url(#hvBadge)"/>
+                    <path d="M307 149Q360 145 413 149L409 181Q360 186 311 181Z" fill="url(#hvEnamel)"/>
+                    <svg x="315" y="156" width="90" height="17" viewBox="0 0 1188 223" overflow="hidden">
+                        <image href="assets/kutai-logo-white.png" width="2221" height="223"/>
+                    </svg>
+                </svg>
+                <svg class="hv-crest hv-voice" viewBox="0 0 720 344" focusable="false">
+                    <path d="M312 221v6m12-14v22m12-26v30m12-25v20m12-42v64m12-42v20m12-25v30m12-26v22m12-14v6"
+                        fill="none" stroke-linecap="round" stroke="var(--kt-red-ink,#e32336)" stroke-width="6"/>
+                </svg>
+            </div>
+            <script src="assets/js/home-voice-wings.js?v=20261212-glide1" async fetchpriority="low"></script>
+            <button type="button" data-interrupt hidden><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6v12M16 6v12" stroke-width="4"/></svg>点按双翼打断</span></button>
+            <p class="home-voice-brand">神州鲲泰</p>
+        </div>
         <p role="status"></p>
     </div>
-    <details class="home-voice-transcript"><summary>对话记录</summary><div role="log" aria-label="本次对话"></div></details>
-    <footer><button type="button" data-interrupt hidden>打断</button><button type="button" data-retry hidden>重新开始</button><button type="button" data-stop>结束对话</button></footer>
+    <details class="home-voice-transcript">
+        <summary>对话记录</summary>
+        <div role="log" aria-label="本次对话"></div>
+    </details>
+    <footer>
+        <button type="button" data-retry hidden>重新开始</button>
+        <button type="button" data-stop>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12c4.5-5.5 15.5-5.5 20 0v3a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-2c-3-1.3-7-1.3-10 0v2a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1Z"/></svg>
+            结束对话
+        </button>
+    </footer>
 </dialog>
-<script src="assets/js/home-voice-chat.js?v=20261212-voice-live1" defer></script>
+<script src="assets/js/home-voice-chat.js?v=20261212-voice-live1-echo7&amp;outloud=1" defer></script>
 <div id="meetingPhaseOverlay" class="meeting-phase-overlay" hidden aria-live="polite">
     <div class="meeting-phase-card">
         <div class="meeting-phase-eyebrow">
@@ -4173,7 +4216,14 @@ function applyProgramGraphic(graphic, scene) {
         const deck = liveScene && program?.kind === 'deck' && /^[0-9a-f]{32}$/.test(program.id);
         if (deck) {
             const src = '/api/show/decks/' + program.id + '/' + Number(program.page) + '.jpg';
-            if (slide.getAttribute('src') !== src) slide.src = src;
+            // A broken, cacheable JPEG must be fetched again on a new explicit TAKE,
+            // not on heartbeats, replayed snapshots, unrelated revisions or a slow decode.
+            const take = String(program.taken_at || '');
+            const same = slide.getAttribute('src')?.split('?')[0] === src;
+            if (!same) slide.src = src;
+            else if (take && slide.dataset.deckTake !== take && slide.complete && !slide.naturalWidth)
+                slide.src = src + '?take=' + encodeURIComponent(take);
+            slide.dataset.deckTake = take;
             slide.alt = program.title + ' · 第 ' + program.page + ' 页';
         }
         slide.hidden = !deck;

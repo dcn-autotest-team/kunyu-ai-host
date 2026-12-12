@@ -52,3 +52,27 @@
 .with-inline-ai .speech-ai-fallback{display:none}
 .director-agenda [data-v=list] button[aria-current=step] .da-state{color:var(--kt-red-ink);font-weight:700}
 @media(max-width:880px){.director-agenda.da-editing .ma-grid{grid-template-columns:1fr}}
+
+.director-agenda .ma-next{display:grid;gap:.15rem;min-width:0}
+.director-agenda [data-v=nextDeck],.director-agenda [data-v=nextScript]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft);font-size:.85em}
+.director-agenda .ma-next span:empty{display:none}
+
+/* 操作跟随台词；会前给主持页入口，会中只突出可执行的下一步。 */
+.director-agenda :is([data-v=list] button,[data-a=aside],.da-run button,.da-editor button,.da-editor summary,.ma-link){min-height:44px;min-width:44px}
+.director-agenda .ma-link{display:inline-flex;align-items:center;padding-inline:.65rem}
+.director-agenda[data-tone=idle] .ma-link[href]{color:var(--kt-on-red);background:var(--kt-red);border-radius:7px;font-size:inherit;padding-inline:1rem}
+.director-agenda .ma-note:empty{display:none}
+.director-agenda .ma-next{padding-top:.7rem;border-top:1px solid var(--line)}
+.director-agenda .ma-next strong{color:var(--ink);overflow-wrap:anywhere}
+.da-editor #voice.with-inline-ai .copy-field{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.25rem;margin-bottom:.55rem}
+.da-editor #voice .copy-head{margin:0}
+.da-editor #previewAi{display:contents}
+.da-editor #previewAi [data-ai-action=toggle]{grid-column:2;grid-row:1;background:none;border-color:transparent;color:var(--kt-red-ink);font-size:.88rem;padding-inline:.4rem}
+.da-editor #previewAi [data-ai-action=toggle][aria-expanded=true]{background:var(--kt-red-soft)}
+.da-editor :is(#speech,#speechError,[data-ai-panel]){grid-column:1/-1;min-width:0}
+.da-editor [data-ai-panel]{padding:.55rem;background:var(--tile);border-radius:8px}
+.da-editor [data-ai-panel] :is(input,textarea){width:100%;min-width:0;min-height:44px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:.45rem}
+.da-editor #visual [data-ai=copy]{display:inline-flex;gap:.25rem;align-items:center;font-size:.85rem}
+.da-editor #voice>.actions button{padding-inline:.55rem}
+.da-editor :is(.cue-audio-more,#cuePictureSettings)>summary{padding-block:.65rem}
+.da-editor .cue-audio-more{margin-inline-start:.4rem}

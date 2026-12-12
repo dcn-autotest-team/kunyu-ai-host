@@ -6,7 +6,7 @@
         if (!root || !field || typeof context !== 'function') throw Error('缺少台词编辑区域');
         if (root.__kunyuInlineAi) return root.__kunyuInlineAi;
         root.classList.add('inline-ai');
-        root.innerHTML = '<button type="button" data-ai-action="toggle" aria-expanded="false">AI 助手</button>' +
+        root.innerHTML = '<button type="button" data-ai-action="toggle" aria-expanded="false">AI 润色 / 问答</button>' +
             '<div data-ai-panel hidden><div data-ai-choices>' +
             '<button type="button" data-ai-action="polish">润色台词</button> ' +
             '<button type="button" data-ai-action="qa">生成问答</button></div>' +

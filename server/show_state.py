@@ -96,7 +96,7 @@ STAGE_ACTIONS = frozenset({
 })
 # 服务端自己执行的动作（向舞台声明的会话发文本/打断/上传音频）。
 EFFECT_ACTIONS = frozenset({"say_text", "interrupt"})
-INTERNAL_ACTIONS = frozenset({"audio_upload"})
+INTERNAL_ACTIONS = frozenset({"audio_upload", "rundown_take"})
 LEASE_ACTIONS = frozenset({"lease_acquire", "lease_takeover", "lease_renew", "lease_release"})
 PUBLIC_ACTIONS = LEASE_ACTIONS | frozenset({
     "preview_set",
@@ -276,6 +276,8 @@ class ShowState:
                  audit_path: Optional[str] = None,
                  clock: Optional[Callable[[], int]] = None):
         self._clock = clock or _now_ms
+        # Local cancellation fence for speech effects which do not bump the show revision.
+        self._cue_epoch = 0
         self._lock = threading.RLock()
         self._persist_lock = threading.Lock()
         self._state_path = _resolve_path(state_path, "SHOW_STATE_PATH", DEFAULT_STATE_PATH)
@@ -1410,6 +1412,32 @@ class ShowState:
             self._bump(now)
             mutated = True
 
+        elif action == "rundown_take":
+            # Only the meeting-bound route can derive this composite from its saved plan.
+            # Never flash an intermediate scene or disturb another private Preview.
+            if self._program["scene"] not in DECK_SCENES or self._audio["muted"]:
+                raise ShowCommandError("请先解除暂停或静音，再推进环节。", 409, "safety_hold")
+            scene, data = self._scene_args(args)
+            if scene not in DECK_SCENES or not _rundown_binding(data):
+                raise ShowCommandError("环节画面未绑定节目单。", 400, "invalid")
+            graphic = None
+            if args.get("graphic") is not None:
+                graphic = self._graphic_args(args, now)
+                if (graphic["kind"] != "deck" or graphic["layout"] != "full" or
+                        _rundown_binding(graphic) != _rundown_binding(data)):
+                    raise ShowCommandError("演示文稿未绑定当前环节。", 400, "invalid")
+                graphic["taken_at"] = now
+            self._push_prev()
+            self._set_program(scene, data, now)
+            old = self._graphic.get("program")
+            if graphic and old and old.get("kind") == "deck" and old["id"] != graphic["id"]:
+                self._graphic["previous_deck"] = copy.deepcopy(old)
+            else:
+                self._graphic.pop("previous_deck", None)
+            self._graphic["program"] = graphic
+            self._bump(now)
+            mutated = True
+
         elif action == "take":
             preview = copy.deepcopy(self._preview)
             self._push_prev()
@@ -1632,11 +1660,14 @@ class ShowState:
             interrupt = _as_bool(args.get("interrupt")) if "interrupt" in args else False
             if interrupt is None:
                 raise ShowCommandError("interrupt 必须是布尔值", 400, "invalid")
+            if interrupt:
+                self._cue_epoch += 1
             effect_result = await self._invoke_effect(executor, action,
                                                      {"text": text, "type": kind,
                                                       "interrupt": bool(interrupt)})
 
         elif action == "interrupt":
+            self._cue_epoch += 1
             lane = getattr(deliver, "stage_audio", None)
             if lane is not None:
                 lane.revoke()
@@ -1647,9 +1678,11 @@ class ShowState:
 
         # Invalidate reminders before yielding; cancelling survives unmute/reconnect.
         lane = getattr(deliver, "stage_audio", None)
-        if lane is not None and (action in ("lease_release", "lease_takeover", "panic")
-                                 or (action == "audio_set" and self._audio["muted"])):
-            lane.revoke()
+        if (action in ("lease_release", "lease_takeover", "panic")
+                or (action == "audio_set" and self._audio["muted"])):
+            self._cue_epoch += 1
+            if lane is not None:
+                lane.revoke()
 
         if lane is not None and action in ("lease_acquire", "lease_renew") and lane.ws is not None:
             await lane.sync_lease()
@@ -1667,7 +1700,7 @@ class ShowState:
             action_is_stage = action in STAGE_ACTIONS
             # The bridge also fans out state to read-only audience screens;
             # their updates must not depend on the main stage being online.
-            on_air = (action in {"take", "rollback", "program_set", "graphic_take", "deck_back"} or
+            on_air = (action in {"rundown_take", "take", "rollback", "program_set", "graphic_take", "deck_back"} or
                       (action in {"graphic_page", "graphic_clear"} and _text(args.get("target"), 20).lower() != "preview"))
             receipt = getattr(deliver, "push_confirmed_output", None)
             if on_air and callable(receipt):

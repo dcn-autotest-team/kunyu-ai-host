@@ -40,7 +40,7 @@ window.fetch = (url, opts) => {
   return orig(url,opts);
 };
 navigator.mediaDevices.getUserMedia = async opts => {
-  if (opts.video !== false) throw Error("camera was not requested");
+  if (opts.video !== false) throw Error("camera must not be requested");
   const ctx = new AudioContext({sampleRate:16000});
   const source = ctx.createMediaStreamDestination();
   window.tracks.push(...source.stream.getTracks());
@@ -65,9 +65,9 @@ AudioBufferSourceNode.prototype.stop = function(...args) {
   if (item) item.stopped = performance.now();
   return stop.apply(this,args);
 };
-window.say = (frames, frequency=.09) => {
+window.say = (frames, frequency=.09, amplitude=.15) => {
   for(let n=0;n<frames;n++) {
-    const data=Float32Array.from({length:1024}, (_,i) => .15*Math.sin(i*frequency));
+    const data=Float32Array.from({length:1024}, (_,i) => amplitude*Math.sin(i*frequency));
     mic.onmessage({data});
   }
 };
@@ -81,7 +81,7 @@ class VoiceCall(unittest.IsolatedAsyncioTestCase):
         self.deferred_tts = asyncio.Event()
         self.deferred_tts.set()
         self.prompts, self.synth, self.packets = [], [], []
-        self.streaming, self.meeting = True, False
+        self.meeting = False
         self.fail = False
         html = (ROOT / "web/index.html").read_text(encoding='utf-8')
         markup = [re.search(pattern, html, re.S)[0] for pattern in (
@@ -199,6 +199,29 @@ class VoiceCall(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.page.evaluate('framesOut.length'), 2)
         self.assertIn('第一句。第二句。', await self.page.locator('[role=log]').text_content())
 
+    async def test_out_loud_short_sound_and_uncorrelated_leak_do_not_cut_reply(self):
+        await self.question()
+        await self.phase('reply')
+        await self.page.wait_for_timeout(220)
+        await self.page.evaluate('say(4,.05); say(1,0)')  # 256ms unrelated noise
+        self.assertFalse(await self.page.evaluate('!!framesOut[0].stopped'))
+        await self.page.evaluate('say(10,.075,.04); say(1,0)')  # quiet, nonmatching residual
+        self.assertFalse(await self.page.evaluate('!!framesOut[0].stopped'))
+        self.release.set()
+        await self.phase('listen')
+        self.assertIn('第一句。第二句。', await self.page.locator('[role=log]').text_content())
+        self.assertEqual(len(self.packets), 1)
+
+    async def test_sustained_low_residual_alone_does_not_stop_loud_playback(self):
+        await self.question()
+        await self.phase('reply')
+        await self.page.wait_for_timeout(220)
+        await self.page.evaluate('say(10,.075,.04); say(1,0)')
+        self.assertFalse(await self.page.evaluate('!!framesOut[0].stopped'))
+        self.release.set()
+        await self.phase('listen')
+        self.assertEqual(len(self.packets), 1)
+
     async def test_voice_cancels_late_tts_keeps_first_phoneme_and_next_turn(self):
         self.deferred_tts.clear()
         self.release.set()
@@ -206,7 +229,9 @@ class VoiceCall(unittest.IsolatedAsyncioTestCase):
         await self.phase('reply')
         await self.page.wait_for_timeout(180)
         self.assertEqual(self.synth, ['第一句。', '第二句。'])
-        await self.page.evaluate('say(1,.05);say(2,.09)')
+        await self.page.evaluate('say(1,.05);say(3,.09)')
+        self.assertFalse(await self.page.evaluate('!!framesOut[0].stopped'))
+        await self.page.evaluate('say(1,.09)')
         await self.phase('listen')
         self.assertTrue(await self.page.evaluate('!!framesOut[0].stopped'))
         self.assertIn('/kunyu/api/tts/preview', await self.page.evaluate('cancelled'))
@@ -218,7 +243,7 @@ class VoiceCall(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.page.evaluate('framesOut.length'), 2)
         self.assertEqual(self.synth[-1], '新回答。')
         self.assertEqual(len(self.packets), 2)
-        self.assertEqual(sum(map(len, self.packets[1])), 14 * 1024 * 2)
+        self.assertEqual(sum(map(len, self.packets[1])), 16 * 1024 * 2)
         self.assertTrue(all(len(packet) == 1600 for packet in self.packets[1][:-1]))
         self.assertNotIn('第二句', str(self.prompts[1]))
         self.assertIn('已打断', str(self.prompts[1]))
@@ -246,7 +271,112 @@ class VoiceCall(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.page.evaluate('tracks.every(t=>t.readyState==="ended")'))
         self.assertTrue(await self.page.locator('[data-retry]').is_visible())
 
+    async def test_previous_sentence_tail_does_not_open_a_new_turn(self):
+        # Earlier output reaches the mic 380 ms after playback, with no user speech.
+        self.release.set()
+        await self.question()
+        await self.phase('reply')
+        await self.phase('listen')
+        await self.page.wait_for_timeout(380)
+        await self.page.evaluate('say(4,.17,.16); quiet()')
+        await self.page.wait_for_timeout(100)
+        self.assertEqual(len(self.packets), 1)
+        self.assertEqual(len(self.prompts), 1)
+
+    async def test_echo_from_previous_sentence_during_the_next_one(self):
+        # The first sentence keeps ringing after the Web Audio source has changed.
+        async def reply(route):
+            if route.request.post_data_json['text'] == '第一句。':
+                body = tone(.45)
+            else:
+                buf = io.BytesIO()
+                with wave.open(buf, 'wb') as out:
+                    out.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
+                    out.writeframes(array.array('h', (int(6500 * math.sin(i * .30))
+                                                      for i in range(16000))).tobytes())
+                body = buf.getvalue()
+            await route.fulfill(body=body, content_type='audio/wav')
+        await self.page.route('**/api/tts/preview', reply)
+        self.release.set()
+        await self.question()
+        await self.page.wait_for_function('framesOut.length === 2')
+        await self.page.wait_for_timeout(130)
+        await self.page.evaluate('say(6,.17,.13); quiet()')
+        self.assertFalse(await self.page.evaluate('!!framesOut[1].stopped'))
+        await self.phase('listen')
+        self.assertEqual(len(self.packets), 1)
+
+    async def test_stereo_right_only_echo_never_becomes_a_turn(self):
+        async def stereo(route):
+            buf = io.BytesIO()
+            with wave.open(buf, 'wb') as out:
+                out.setparams((2, 2, 16000, 0, 'NONE', 'not compressed'))
+                pcm = array.array('h')
+                for i in range(16000):
+                    pcm.extend((0, int(7300 * math.sin(i * .17))))
+                out.writeframes(pcm.tobytes())
+            await route.fulfill(body=buf.getvalue(), content_type='audio/wav')
+        await self.page.route('**/api/tts/preview', stereo)
+        await self.question()
+        await self.phase('reply')
+        await self.page.wait_for_timeout(150)
+        await self.page.evaluate('say(7,.17,.13); quiet()')
+        self.assertFalse(await self.page.evaluate('!!framesOut[0].stopped'))
+        self.assertEqual(len(self.packets), 1)
+
+    async def test_aec_off_keeps_visible_tap_interrupt_and_next_user_turn(self):
+        await self.page.add_init_script("""
+          MediaStreamTrack.prototype.getSettings = () => ({echoCancellation: false});
+        """)
+        await self.page.reload()
+        await self.page.locator('#homeVoiceStart').click()
+        await self.phase('listen')
+        await self.question()
+        await self.phase('reply')
+        await self.page.wait_for_timeout(170)
+        await self.page.evaluate('say(8,.12,.16)')
+        self.assertFalse(await self.page.evaluate('!!framesOut[0].stopped'))
+        self.assertIn('点按', await self.page.locator('[role=status]').text_content())
+        await self.page.locator('[data-interrupt]').click()
+        await self.phase('listen')
+        self.assertTrue(await self.page.evaluate('!!framesOut[0].stopped'))
+        await self.page.evaluate('say(3,.17,.14); say(4,.07,.17); quiet()')
+        await self.page.wait_for_function('framesOut.length === 2')
+        self.assertEqual(len(self.packets), 2)
+        self.assertEqual(sum(map(len, self.packets[1])), 15 * 1024 * 2)
+
+    async def test_failed_prefetch_does_not_cut_the_current_sentence(self):
+        async def second_fails(route):
+            if route.request.post_data_json['text'] == '第二句。':
+                await route.fulfill(status=503)
+            else:
+                await route.continue_()
+        await self.page.route('**/api/tts/preview', second_fails)
+        await self.question()
+        await self.phase('reply')
+        self.release.set()
+        await self.phase('error')
+        self.assertFalse(await self.page.evaluate('!!framesOut[0].stopped'))
+        self.assertEqual(await self.page.evaluate('framesOut.length'), 1)
+        self.assertTrue(await self.page.evaluate('tracks.every(t=>t.readyState==="ended")'))
+        self.assertNotIn('已打断', await self.page.locator('[role=log]').text_content())
+
+    async def test_alternating_echo_and_speech_keep_only_bounded_onset(self):
+        await self.question()
+        await self.phase('reply')
+        await self.page.wait_for_timeout(160)
+        await self.page.evaluate("""() => {
+          say(2,.09);
+          for (let i=0; i<60; i++) { say(1,.17); say(1,.09); }
+        }""")
+        self.assertFalse(await self.page.evaluate('!!framesOut[0].stopped'))
+        self.assertEqual(len(self.packets), 1)
+        await self.page.evaluate('say(3,.09); quiet()')
+        await self.page.wait_for_function('framesOut.length === 2')
+        self.assertEqual(len(self.packets), 2)
+        # 8 local onset frames at most + 11 quiet frames, not the old echoes.
+        self.assertLessEqual(sum(map(len, self.packets[1])), 19 * 1024 * 2)
+
 
 if __name__ == '__main__':
     unittest.main()
-

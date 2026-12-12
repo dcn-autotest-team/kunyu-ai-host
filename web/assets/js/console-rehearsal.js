@@ -277,6 +277,12 @@
                 lastError = '';
                 const next = await returningState(payload.data, expected);
                 if (expected !== controlVersion) return state;
+                // A delayed GET must not replace a newer manual action for the
+                // same authority, especially an emergency blackout/mute.
+                if (state?.lease?.id && next?.lease?.id === state.lease.id &&
+                    next.lease.control_run === state.lease.control_run &&
+                    Number.isSafeInteger(next.revision) && Number.isSafeInteger(state.revision) &&
+                    next.revision < state.revision) return state;
                 setState(next);
                 publish();
                 return state;
@@ -361,6 +367,12 @@
         return next;
     }
 
+    // A read started before a failed POST cannot tell us whether it committed.
+    async function freshState() {
+        if (stateRequest) await stateRequest.catch(() => {});
+        return refresh();
+    }
+
     function command(action, args = {}, options = {}) {
         return enqueue(() => sendCommand(action, args, options));
     }
@@ -397,6 +409,9 @@
     }
 
     async function sendCommand(action, args = {}, options = {}) {
+        // Check the operator's snapshot at dispatch, not just at click. A
+        // preview queued ahead of TAKE must never substitute itself for it.
+        if (options.guard && !options.guard(state, status())) throw new Error('待播或播控已变化，请核对后再操作');
         if (pending) throw new Error('上一条命令还在路上');
         if (!state) throw new Error('尚未取到播控状态');
         const expected = controlVersion;
@@ -417,6 +432,11 @@
             });
             const data = payload.data || {};
             lastError = '';
+            if (options.guard) {
+                if (expected !== controlVersion || !status().writable || !data.state ||
+                        state.revision > data.state.revision) throw new Error('播控状态已变化，请重新核对');
+                controlVersion++; // Discard any poll started before this receipt.
+            }
             if (action === 'lease_acquire' || action === 'lease_takeover') {
                 if (expected !== controlVersion) throw new Error('播控状态已变化，请重新确认');
                 if (data.lease_id) { controlVersion++; rememberLease(data.lease_id, data.state?.lease?.control_run); }
@@ -618,7 +638,7 @@
         blocked: requested && !allowed,
         enabled: requested && allowed,
         getMeetingSession, saveMeetingPlan,
-        start, stop, refresh, acquire, takeover, release, forgetControl, command, turnProgramPage, plannedProgramPage, post, materials, uploadAudio, stageAudio, status,
+        start, stop, refresh, freshState, acquire, takeover, release, forgetControl, command, turnProgramPage, plannedProgramPage, post, materials, uploadAudio, stageAudio, status,
         get state() {
             return state;
         },

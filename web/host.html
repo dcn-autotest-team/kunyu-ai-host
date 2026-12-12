@@ -814,7 +814,12 @@
         }
         .kt-minutes-top { flex: 0 0 auto; padding: 20px 24px 0; }
         .kt-minutes-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-        .kt-minutes-eyebrow { color: var(--zinc-400); font-size: 10px; font-weight: 700; letter-spacing: .14em; }
+        .kt-minutes-head-main { min-width: 0; max-width: 100%; }
+        #minutesTitle, #minutesDir { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        #minutesOpen:not([href]), .kt-minutes-tab:disabled, .kt-minutes-menu button:disabled {
+            opacity: .45; cursor: not-allowed; pointer-events: none;
+        }
+        #minutesBody .kt-minutes-retry { margin: 14px auto 0; display: flex; min-height: 44px; }
         .kt-minutes-title { margin-top: 3px; font-size: 20px; letter-spacing: -.02em; }
         .kt-minutes-head .kt-drawer-sub { margin-top: 3px; font-size: 12px; }
         .kt-minutes-head-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
@@ -835,8 +840,6 @@
         .kt-minutes-tab:hover { color: var(--ink); }
         .kt-minutes-tab.is-active { background: #FFFFFF; color: var(--ink); box-shadow: 0 1px 2px rgba(24, 24, 27, .08); }
         .kt-minutes-tools { display: flex; align-items: center; gap: 12px; font-size: 11px; }
-        .kt-minutes-link { color: var(--zinc-500); text-decoration: none; white-space: nowrap; }
-        .kt-minutes-link:hover { color: var(--red-dark); }
         .kt-minutes-more { position: relative; color: var(--zinc-500); font-size: 11px; }
         .kt-minutes-more summary { padding: 2px 4px; list-style: none; cursor: pointer; }
         .kt-minutes-more summary::-webkit-details-marker { display: none; }
@@ -875,11 +878,11 @@
         .kt-minutes-item:hover { background: #FFFFFF; }
         .kt-minutes-item.is-active { border-color: var(--line); background: #FFFFFF; box-shadow: 0 1px 2px rgba(24, 24, 27, .05); }
         .kt-minutes-item-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--zinc-300); flex: 0 0 auto; }
-        .kt-minutes-item-dot.is-latest { background: var(--red); box-shadow: 0 0 0 3px var(--red-50); }
         .kt-minutes-item-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
         .kt-minutes-item-time { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--zinc-700); }
         .kt-minutes-item.is-active .kt-minutes-item-time { color: var(--ink); }
-        .kt-minutes-item-sub { color: var(--zinc-400); font-size: 10px; }
+        .kt-minutes-item-sub { color: var(--zinc-500); font-size: 11px; max-width: 13em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .kt-minutes-item.is-active .kt-minutes-item-dot { background: var(--red); }
         .kt-minutes-item-badge { flex: 0 0 auto; color: var(--red); font-size: 10px; font-weight: 700; }
         .kt-minutes-main { min-height: 0; overflow: auto; padding: 20px 26px 30px; }
         .kt-minutes-body {
@@ -1076,7 +1079,8 @@
             }
             .kt-minutes-history-head, .kt-minutes-group-label { display: none; }
             .kt-minutes-list { flex-direction: row; gap: 6px; overflow-x: auto; }
-            .kt-minutes-item { width: auto; flex: 0 0 auto; min-width: 92px; }
+            .kt-minutes-item { width: auto; flex: 0 0 auto; min-width: 92px; max-width: 85%; }
+            .kt-minutes-item-sub { max-width: 10em; }
             .kt-minutes-main { padding: 16px 18px 24px; }
             .kt-minutes-top { padding: 14px 16px 0; }
         }
@@ -1097,11 +1101,16 @@
             .kt-header-actions > * { flex: 0 0 auto; }
             .kt-card { padding: 14px; }
             .kt-card-head { flex-wrap: wrap; }
-            .kt-minutes-head { flex-wrap: wrap; }
-            .kt-minutes-head-actions { width: 100%; justify-content: flex-end; }
+            .kt-minutes-head { flex-wrap: wrap; gap: 10px; }
+            .kt-minutes-head-actions .kt-btn, .kt-minutes-tab, .kt-minutes-item,
+            .kt-minutes-menu button, .kt-minutes-more summary { min-height: 44px; }
+            .kt-minutes-more summary { display: grid; place-items: center; min-width: 44px; }
+            .kt-minutes-menu { top: 100%; }
+            .kt-minutes-head-actions { width: 100%; }
+            .kt-minutes-head-actions .kt-btn { padding: 0 9px; }
+            .kt-minutes-head-actions .kt-btn:last-child { margin-left: auto; min-width: 44px; }
             .kt-minutes-toolbar { flex-wrap: wrap; }
             .kt-minutes-tab { padding: 0 9px; }
-            .kt-minutes-link { display: none; }
             .kt-video-actions { width: 100%; justify-content: stretch; }
             .kt-video-actions .kt-btn { flex: 1 1 calc(50% - 4px); }
             .kt-toolbar { grid-template-columns: 1fr auto; }
@@ -1688,13 +1697,12 @@
         <div class="kt-minutes-top">
             <div class="kt-minutes-head">
                 <div class="kt-minutes-head-main">
-                    <div class="kt-minutes-eyebrow">KUNVOICE · AI MEETING NOTES</div>
                     <div class="kt-drawer-title kt-minutes-title" id="minutesTitle">会议纪要</div>
                     <div class="kt-drawer-sub" id="minutesDir">AI 主持自动整理 · 内容建议复核</div>
                 </div>
                 <div class="kt-minutes-head-actions">
-                    <button type="button" class="kt-btn kt-btn-secondary" id="minutesShareBtn" onclick="copyMinutesShareLink()" aria-label="复制客户链接" title="复制客户链接"><svg aria-hidden="true" width="16" height="16" style="vertical-align:middle"><use href="/assets/ui-actions.svg?v=2#copy"/></svg>复制客户链接</button>
-                    <button type="button" class="kt-btn kt-btn-secondary" id="minutesCopyBtn" onclick="copyMinutesText()" aria-label="复制全文" title="复制全文"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg?v=2#copy"/></svg></button>
+                    <a class="kt-btn kt-btn-primary" id="minutesOpen" aria-disabled="true" target="_blank" rel="noopener">阅读与导出 ↗</a>
+                    <button type="button" class="kt-btn kt-btn-secondary" id="minutesCopyBtn" onclick="copyMinutesText()" disabled>复制全文</button>
                     <button type="button" class="kt-btn kt-btn-secondary" onclick="closeMinutesDrawer()" aria-label="关闭会议纪要" title="关闭会议纪要"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg#close"/></svg></button>
                 </div>
             </div>
@@ -1705,11 +1713,11 @@
                     <button type="button" class="kt-minutes-tab" data-view="actions" onclick="setMinutesView('actions')" role="tab" aria-selected="false">主持过程</button>
                 </div>
                 <div class="kt-minutes-tools">
-                    <a class="kt-minutes-link" id="minutesOpen" href="/minutes.html" target="_blank">完整阅读页 ↗</a>
                     <details class="kt-minutes-more">
                         <summary>更多</summary>
                         <div class="kt-minutes-menu">
-                            <button type="button" onclick="copyMinutesPath()">复制文件路径</button>
+                            <button type="button" id="minutesShareBtn" onclick="copyMinutesShareLink()" disabled>复制客户链接</button>
+                            <button type="button" id="minutesPathBtn" onclick="copyMinutesPath()" disabled>复制文件路径</button>
                             <span class="kt-hint" id="minutesHint"></span>
                         </div>
                     </details>
@@ -1805,6 +1813,8 @@
 <script src="/assets/js/stage-sidebar.js?v=20261210d"></script>
 <script src="/assets/js/voiceprint.js?v=20261205"></script>
 <script src="/assets/minutes-doc.js"></script>
+<script src="assets/js/kickoff-core.js"></script>
+<script src="assets/js/host-rundown.js"></script>
 <script>
 let pc = null, sessionid = null, pollTimer = null;
 let meetingInstance = '';
@@ -2309,9 +2319,8 @@ let statusRequest = 0, statusApplied = 0;
 let serverCapture = true;
 let browserCapture = null;      // {stream, ctx, src, node, ws, mode}
 let lastStatusData = {};        // 外挂采集模式的状态行（source_frames/running）
-let minutesDirPath = '', minutesCurrentFile = '', minutesCurrentMeetingId = '';
-let minutesMeetingIds = {};     // 纪要文件名 → meeting_id（「复制客户链接」用，不能串场）
-let minutesShareBusy = false;
+let minutesDirPath = '', minutesCurrentFile = '', minutesRequest = 0;
+let minutesItems = [];
 let minutesView = 'summary', minutesLastText = '';
 let agendaEditLive = false, lastBrain = null;
 let autoReconnectTried = false, reconnectFailed = false, booted = false;
@@ -2392,6 +2401,36 @@ if (!baselineMode) {
 // 与旧版完全一致。事件包提供完整议程（含 speaker/script/cue）、开场/收尾词
 // 和 meeting_id；主持页据此启动会议，控制台页负责会中操作。
 const EVENT_PACK_ID = new URLSearchParams(location.search).get('event_pack') || '';
+// An explicit director handoff never falls back to the host's unrelated local draft.
+const handoffParams = new URLSearchParams(location.search);
+const boundRundown = handoffParams.has('rundown_id') || handoffParams.has('plan_sha256');
+let boundShow = null, boundMessage = '正在核对编导台的节目单…';
+async function getBoundShow() {
+    if (!window.KunyuHostRundown || !window.KunyuKickoffCore) throw new Error('节目单组件未载入，请刷新后重试。');
+    return KunyuHostRundown.read(location.search, {
+        importPlan: KunyuKickoffCore.importPlan,
+        fetchRecord: async (url, field) => {
+            const token = window.KunyuControlToken?.get() || '';
+            const res = await fetch(url, {headers:token ? {'X-Control-Token':token} : {}, cache:'no-store', redirect:'error'});
+            if (!res.ok) throw new Error('无法读取编导台的节目单，请检查连接或权限。');
+            const result = await res.json();
+            return result[field];
+        }
+    });
+}
+async function verifiedStartShow() {
+    // Verification happens again at the actual start, even if this tab has been open for hours.
+    const [show] = await Promise.all([getBoundShow(), refreshStatus()]);
+    if (handoffParams.get('meeting_key') || !booted || statusUnavailable || liveMeeting || meetingInstance || spectatorTab)
+        throw new Error('已有会议或无法确认会议状态，本次没有启动新会议。');
+    return show;
+}
+async function previewBoundShow() {
+    try { boundShow = await getBoundShow(); boundMessage = '本场节目单已锁定 · 在编导台编辑'; }
+    catch (err) { boundShow = null; boundMessage = err.message || '节目单无法核对，请回编导台重试。'; }
+    if (!liveMeeting && !agendaEditLive) renderAgendaEditor();
+    updateButtons();
+}
 let eventPackCache = null;
 let eventPackError = '';
 async function loadEventPack(force = false) {
@@ -2591,7 +2630,7 @@ function showToast(msg, kind) {
 let stagePhase = 'idle';
 let openingStartedAt = 0, openingTicker = null, openingHideTimer = null;
 let frameGen = 0;
-let mediaAnswerAt = null, videoTrackSeen = false;
+let mediaAnswerAt = null, videoTrackSeen = false, firstFrameHint = '';
 let cancelFrameWatch = null, autoStartAfterFrame = null;
 const FIRST_FRAME_WAIT_MS = 25000;  // 超时只提示重试，不关会、不重拨；迟来的首帧仍可恢复
 
@@ -2606,10 +2645,29 @@ function showOpeningStep(text) {
     if (stagePhase === 'opening') setStatusCopy(null, text);
 }
 
+// 轨道事件只说明已协商。只读现有统计，不增加轮询，也不把解码计数当作出画。
+function firstFrameEvidence(rows) {
+    if (!rows.length) return '媒体已连接，暂无视频收包记录。请检查发送端是否出画。';
+    if (rows.some(r => r.framesDecoded > 0)) return '视频已解码，播放器尚未显示。可继续等待或重新打开。';
+    if (rows.some(r => r.bytesReceived > 0 || r.packetsReceived > 0)) {
+        return rows.every(r => r.framesDecoded === 0)
+            ? '已收到视频数据，尚未解码。请检查关键帧和浏览器兼容性。'
+            : '已收到视频数据，解码状态未知。可继续等待或重新打开。';
+    }
+    if (rows.every(r => r.bytesReceived === 0 || r.packetsReceived === 0))
+        return '媒体已连接，尚未收到视频数据。请检查发送端和网络。';
+    return '';
+}
+
 function showDelayedPicture() {
-    setStatusCopy('尚未收到画面首帧', videoTrackSeen
-        ? '视频轨道已接入，但浏览器还没有解码出画面。可继续等待或重新打开。'
-        : '服务已应答，但浏览器还没有收到视频轨道。可继续等待或重新打开。');
+    if (stagePhase !== 'delayed') return;
+    const pending = pc && (['new', 'checking', 'disconnected', 'failed'].includes(pc.iceConnectionState)
+        || ['new', 'connecting', 'disconnected', 'failed'].includes(pc.connectionState));
+    const hint = !videoTrackSeen ? '服务已应答，但浏览器还没有收到视频轨道。可继续等待或重新打开。'
+        : pending ? '媒体连接尚未建立。请检查网络或媒体中继，页面会继续等待。'
+        : firstFrameHint || '视频轨道已接入，尚未确认首帧解码。可继续等待或重新打开。';
+    if (document.getElementById('videoStatusSub')?.textContent !== hint)
+        setStatusCopy('尚未收到画面首帧', hint);
 }
 
 function setStatusCopy(title, sub) {
@@ -2619,12 +2677,21 @@ function setStatusCopy(title, sub) {
     if (subEl && sub) subEl.textContent = sub;
 }
 
+// 首帧到达后，固有尺寸也可能暂时丢失。只反映播放器状态，不重拨、不动会中控制权。
+function pictureUnavailable() {
+    if (stagePhase !== 'live') return false;
+    const video = document.getElementById('video');
+    return !video?.srcObject || video.readyState < 2 || !video.videoWidth || !video.videoHeight;
+}
+
 function updateSessionBadge() {
     const badge = document.getElementById('sessionBadge');
     const badgeText = document.getElementById('sessionBadgeText');
     const badgeDot = badge ? badge.querySelector('.kt-dot') : null;
     let text = '画面未打开', on = false, busy = false;
-    if (stagePhase === 'live') { text = '画面已打开'; on = true; }
+    const pictureLost = pictureUnavailable();
+    if (pictureLost) { text = '画面暂不可用'; busy = true; }
+    else if (stagePhase === 'live') { text = '画面已打开'; on = true; }
     else if (stagePhase === 'opening') { text = '正在打开画面'; busy = true; }
     else if (stagePhase === 'delayed') { text = '未收到画面首帧'; }
     else if (stagePhase === 'error') { text = '画面没有打开'; }
@@ -2636,10 +2703,10 @@ function updateSessionBadge() {
     if (badgeDot) badgeDot.className = 'kt-dot ' + (on ? 'is-on' : busy ? 'is-busy' : 'is-off');
     const stageText = document.getElementById('stageLiveText');
     if (stageText) stageText.textContent = stagePhase !== 'live' ? (stagePhase === 'delayed' ? '等待首帧' : stagePhase === 'opening' ? '正在打开' : '未打开')
-        : statusUnavailable ? '会议状态待确认' : !liveMeeting ? '画面已打开'
+        : statusUnavailable ? '会议状态待确认' : pictureLost ? '画面暂不可用' : !liveMeeting ? '画面已打开'
         : pendingRebind ? '正在接回会议' : spectatorTab ? '本页未接管' : 'AI 主持中';
     const stageDot = document.getElementById('stageDot');
-    if (stageDot) stageDot.style.opacity = stagePhase === 'live' ? '1' : stagePhase === 'opening' ? '.7' : '.4';
+    if (stageDot) stageDot.style.opacity = on ? '1' : busy ? '.7' : '.4';
 }
 
 function setSession(sid) {
@@ -2699,6 +2766,7 @@ function beginOpening(silent) {
     autoStartAfterFrame = null;
     mediaAnswerAt = null;
     videoTrackSeen = false;
+    firstFrameHint = '';
     stagePhase = 'opening';
     const stage = document.getElementById('stage');
     stage.classList.remove('is-live', 'is-error');
@@ -2806,9 +2874,11 @@ function watchFirstVideoFrame(video, gen) {
     if (!awaitingPicture()) return;
     const stream = video.srcObject;
     let active = true, frameId = null;
+    // 部分浏览器先触发播放事件、后更新固有尺寸；resize 仍须通过相同的首帧检查。
+    const events = ['loadeddata', 'playing', 'timeupdate', 'resize'];
     const cleanup = () => {
         active = false;
-        for (const name of ['loadeddata', 'playing', 'timeupdate']) video.removeEventListener(name, check);
+        for (const name of events) video.removeEventListener(name, check);
         if (frameId !== null && typeof video.cancelVideoFrameCallback === 'function')
             video.cancelVideoFrameCallback(frameId);
     };
@@ -2817,7 +2887,7 @@ function watchFirstVideoFrame(video, gen) {
                 && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) markStageLive();
     };
     cancelFrameWatch = cleanup;
-    for (const name of ['loadeddata', 'playing', 'timeupdate']) video.addEventListener(name, check);
+    for (const name of events) video.addEventListener(name, check);
     if (typeof video.requestVideoFrameCallback === 'function') frameId = video.requestVideoFrameCallback(check);
 }
 
@@ -2885,6 +2955,7 @@ async function connect(silent) {
             if (evt.track.kind === 'video') {
                 const video = document.getElementById('video');
                 videoTrackSeen = true;
+                firstFrameHint = '';
                 if (stagePhase === 'delayed') showDelayedPicture();
                 else showOpeningStep('视频轨道已接入，正在等待首帧…');
                 video.srcObject = evt.streams[0] || new MediaStream([evt.track]);
@@ -3129,7 +3200,7 @@ const AGENDA_DEFAULTS = [
     { title: '下一步排期', minutes: 3 },
     { title: '收尾', minutes: 2 },
 ];
-let agendaItems = loadAgendaDraft();
+let agendaItems = boundRundown ? [] : loadAgendaDraft();
 let agendaMode = '';          // '' | 'edit' | 'live'
 let agendaLiveFp = '';        // 实时视图指纹，状态变化才重绘
 let agendaLiveStatuses = [];  // 实时议程每项状态，供节奏条着色
@@ -3146,7 +3217,7 @@ function loadAgendaDraft() {
 }
 
 function saveAgendaDraft() {
-    if (agendaMode !== 'edit') return;  // 实时议程不回写草稿
+    if (boundRundown || agendaMode !== 'edit') return;  // 交接和实时议程不回写私人草稿
     try {
         localStorage.setItem(LS_AGENDA, JSON.stringify(
             agendaItems.map(x => ({ title: String(x.title || ''), minutes: clampMinutes(x.minutes) }))
@@ -3204,8 +3275,9 @@ function renderAgendaRhythm() {
 /* 每一项的计划时段：从开场起算的起止分钟，两行式行内副标题 */
 function agendaWindowText(index) {
     let start = 0;
-    for (let i = 0; i < index; i++) start += clampMinutes(agendaItems[i].minutes);
-    const end = start + clampMinutes(agendaItems[index].minutes);
+    const minutes = c => agendaMode === 'bound' ? c.minutes : clampMinutes(c.minutes);
+    for (let i = 0; i < index; i++) start += minutes(agendaItems[i]);
+    const end = start + minutes(agendaItems[index]);
     return `计划 ${start}–${end} 分`;
 }
 
@@ -3255,6 +3327,19 @@ function collectAgenda() {
 }
 
 function renderAgendaEditor() {
+    if (boundRundown && !agendaEditLive) {
+        agendaMode = 'bound';
+        agendaItems = boundShow?.agenda || [];
+        const list = document.getElementById('agendaList');
+        list.replaceChildren(...agendaItems.map(agendaLiveRow));
+        document.getElementById('agendaSub').textContent = boundMessage;
+        document.getElementById('agendaFoot').style.display = 'none';
+        document.getElementById('agendaProgress').classList.remove('is-on');
+        document.getElementById('agendaCount').textContent = agendaItems.length + ' 项';
+        document.getElementById('agendaTotal').textContent = '共 ' + agendaItems.reduce((s,c) => s+c.minutes,0) + ' 分钟';
+        document.getElementById('agendaRhythm').hidden = true;
+        return;
+    }
     agendaMode = 'edit';
     agendaLiveFp = '';
     agendaLiveStatuses = [];
@@ -3551,7 +3636,7 @@ function agendaLiveRow(item, index) {
 
     const plan = document.createElement('span');
     plan.className = 'kt-agenda-plan';
-    plan.textContent = clampMinutes(item.minutes) + ' 分钟';
+    plan.textContent = (agendaMode === 'bound' ? item.minutes : clampMinutes(item.minutes)) + ' 分钟';
 
     const state = document.createElement('span');
     state.className = 'kt-agenda-state' +
@@ -3595,7 +3680,7 @@ function updateAgendaView(data) {
         (!!data.running || brain.state === 'discussing' || brain.state === 'closing');
     if (live) {
         renderAgendaLive(brain);
-    } else if (agendaMode !== 'edit') {
+    } else if (agendaMode !== 'edit' && agendaMode !== 'bound') {
         renderAgendaEditor();
     }
 }
@@ -3849,12 +3934,10 @@ async function prepareStart() {
     try {
         const hostName = meetingHostName();
         // 不定时且无操作员名时保持最小 {}（旧契约）；有预约/名称才追加字段。
-        let bodyJson = JSON.stringify(hostName ? {host: hostName} : {});
-        if (startsAt) {
-            const payload = hostName ? {host: hostName} : {};
-            payload.starts_at = startsAt;
-            bodyJson = JSON.stringify(payload);
-        }
+        const details = hostName ? {host:hostName} : {};
+        if (startsAt) details.starts_at = startsAt;
+        if (boundRundown) Object.assign(details, await verifiedStartShow());
+        const bodyJson = JSON.stringify(details);
         const resp = await fetch('/api/meeting/prepare', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -3919,8 +4002,10 @@ async function prepareStart() {
 async function startLoopback(retried = false) {
     if (starting) return;
     if (!sessionid && baselineMode) return showError('请先点「打开画面」');
-    const pack = liveMeeting ? null : eventPackCache;
-    const agenda = liveMeeting ? [] : (eventPackAgenda() || collectAgenda());
+    const newBound = boundRundown && !liveMeeting && !meetingInstance;
+    if (newBound && !boundShow) return showError(boundMessage);
+    let pack = liveMeeting ? null : eventPackCache;
+    let agenda = liveMeeting || (boundRundown && meetingInstance) ? [] : (newBound ? boundShow.agenda : eventPackAgenda() || collectAgenda());
     if (!liveMeeting && !agenda) return;
     if (!liveMeeting && EVENT_PACK_ID && !pack) {
         return showError(eventPackError
@@ -3946,6 +4031,10 @@ async function startLoopback(retried = false) {
             await captureRequest(cap, '/api/host/status', { cache: 'no-store' });
             if (browserCapture !== cap) throw new Error('浏览器收音已停止');
         }
+        if (newBound) {
+            const show = await verifiedStartShow();
+            pack = show.event; agenda = show.agenda;
+        }
         const captureMode = APP_CAPTURE_MODE ? 'app' : (serverCapture ? 'server' : 'browser');
         let data = {};
         if (!sessionid && !baselineMode && !liveMeeting && !meetingInstance) {
@@ -3965,11 +4054,13 @@ async function startLoopback(retried = false) {
                     }),
                 });
             } catch (e) {
+                if (newBound) throw new Error('未能确认开会结果，未重复开会。请刷新查看。');
                 console.warn('[host] /api/meeting/start unreachable:', e);
                 created = { unsupported: true };
             }
             if (!created) {
                 if ([401, 403, 404, 503].includes(resp.status)) {
+                    if (newBound) throw new Error('正式开会请求未获确认，请在编导台核对。');
                     created = { unsupported: true };
                 } else {
                     const payload = await resp.json().catch(() => ({}));
@@ -4010,10 +4101,10 @@ async function startLoopback(retried = false) {
                 return;
             }
         }
-        if (meetingInstance) {
+        if (meetingInstance || (boundRundown && liveMeeting)) {
             // 本页已绑定会议实例（实例已启动 brain 或刷新后恢复）：只接回画面/收音。
             meetingStarted = true;
-            hostSession = meetingInstance;
+            hostSession = meetingInstance || sessionid;
             if (!pc) {
                 await connect(false);
                 if (!sessionid) throw new Error('没能打开画面，请重试。');
@@ -4089,8 +4180,9 @@ async function startPlaybackOnly() {
     if (starting) return;
     if (!sessionid) return showError('请先点「打开画面」');
     if (liveMeeting) return showError('会议已经在进行。');
-    const pack = eventPackCache;
-    const agenda = eventPackAgenda() || collectAgenda();
+    if (boundRundown && (!boundShow || meetingInstance)) return showError(meetingInstance ? '请先确认已有会议状态。' : boundMessage);
+    let pack = eventPackCache;
+    let agenda = boundRundown ? boundShow.agenda : eventPackAgenda() || collectAgenda();
     if (!agenda) return;
     if (EVENT_PACK_ID && !pack) {
         return showError(eventPackError
@@ -4102,6 +4194,10 @@ async function startPlaybackOnly() {
     prepareHint = ''; prepareHintUntil = 0;
     updateButtons();
     try {
+        if (boundRundown) {
+            const show = await verifiedStartShow();
+            pack = show.event; agenda = show.agenda;
+        }
         const resp = await fetch('/api/host/start', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -5756,20 +5852,26 @@ function minutesTodayKey() {
     return String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 
-async function loadMinutesList() {
+async function loadMinutesList(request, current) {
     const list = document.getElementById('minutesList');
     if (!list) return;
-    list.innerHTML = '';
+    list.replaceChildren();
+    minutesItems = [];
+    minutesDirPath = '';
+    document.getElementById('minutesCount').textContent = '';
     try {
         const resp = await fetch('/api/host/minutes/list', { cache: 'no-store' });
+        if (!resp.ok) throw new Error('目录暂时不可用');
         const data = await resp.json();
+        if (request !== minutesRequest) return;
         const payload = data.data || {};
         minutesDirPath = payload.dir || '';
-        const items = payload.items || [];
+        const items = (payload.items || []).filter(item => item && item.file);
+        minutesItems = items;
         const countEl = document.getElementById('minutesCount');
         if (countEl) countEl.textContent = items.length ? items.length + ' 场' : '';
         if (!items.length) {
-            list.innerHTML = '<div class="kt-hint" style="padding:8px">还没有纪要；结束会议后会自动生成。</div>';
+            list.innerHTML = '<div class="kt-hint" style="padding:8px">目录里还没有纪要。</div>';
             return;
         }
         const today = minutesTodayKey();
@@ -5777,7 +5879,6 @@ async function loadMinutesList() {
         items.forEach(item => {
             const stamp = item.time || '';
             const day = stamp.slice(0, 5);
-            const clock = stamp.length > 5 ? stamp.slice(6) : stamp;
             const label = day === today ? '今天' : (day || '更早');
             if (label !== group) {
                 group = label;
@@ -5790,21 +5891,19 @@ async function loadMinutesList() {
             b.type = 'button';
             b.className = 'kt-minutes-item' + (item.file === minutesCurrentFile ? ' is-active' : '');
             b.dataset.file = item.file;
-            // 客户链接按「当前选中纪要」所属会议生成，不能借用最新一场的 id。
-            minutesMeetingIds[item.file] = String(item.meeting_id || '');
-            b.title = stamp;
+            b.title = [item.title, stamp].filter(Boolean).join(' · ');
             const dot = document.createElement('span');
-            dot.className = 'kt-minutes-item-dot' + (item.latest ? ' is-latest' : '');
+            dot.className = 'kt-minutes-item-dot';
             const main = document.createElement('span');
             main.className = 'kt-minutes-item-main';
             const time = document.createElement('span');
             time.className = 'kt-minutes-item-time';
-            time.textContent = clock || item.file || '纪要';
+            time.textContent = stamp || item.file || '纪要';
             main.appendChild(time);
-            if (item.latest) {
+            if (item.title || item.file === current) {
                 const sub = document.createElement('span');
                 sub.className = 'kt-minutes-item-sub';
-                sub.textContent = '本场会议';
+                sub.textContent = item.title || '本场会议';
                 main.appendChild(sub);
             }
             b.appendChild(dot);
@@ -5819,7 +5918,9 @@ async function loadMinutesList() {
             list.appendChild(b);
         });
     } catch (e) {
-        list.innerHTML = '<div class="kt-hint" style="padding:8px">读取纪要列表失败：' + escapeHtml(e.message || '网络错误') + '</div>';
+        if (request !== minutesRequest) return;
+        list.textContent = '纪要目录暂时不可用';
+        return false;
     }
 }
 
@@ -5840,117 +5941,146 @@ function renderMinutesView() {
 }
 
 function setMinutesView(view) {
+    if (!minutesLastText) return;
     minutesView = ['summary', 'transcript', 'actions'].includes(view) ? view : 'summary';
     renderMinutesView();
 }
 
-async function showMinutes(file) {
-    if (!file) return;
+function setMinutesReady(ready) {
+    const open = document.getElementById('minutesOpen');
+    if (ready) open.href = '/minutes.html?file=' + encodeURIComponent(minutesCurrentFile);
+    else open.removeAttribute('href');
+    open.setAttribute('aria-disabled', String(!ready));
+    document.querySelectorAll('#minutesCopyBtn, #minutesShareBtn, #minutesPathBtn, .kt-minutes-tab')
+        .forEach(el => { el.disabled = !ready; });
+}
+
+// 目录、正文和复制回执属于同一次选择。换场或关闭后，迟到的响应不能再改动页面。
+function beginMinutesLoad(file) {
+    const request = ++minutesRequest;
     if (file !== minutesCurrentFile) minutesView = 'summary';
     minutesCurrentFile = file;
-    minutesCurrentMeetingId = minutesMeetingIds[file] || '';
     minutesLastText = '';
-    clearMinutesShareHint();
+    setMinutesReady(false);
+    setMinutesHint('');
+    document.getElementById('minutesHint').textContent = '';
+    document.querySelector('.kt-minutes-more').open = false;
+    document.getElementById('minutesDir').textContent = 'AI 主持自动整理 · 内容建议复核';
+    const selected = minutesItems.find(item => item.file === file);
+    const title = document.getElementById('minutesTitle');
+    title.textContent = selected?.title || '会议纪要';
+    title.title = title.textContent;
     const body = document.getElementById('minutesBody');
-    const open = document.getElementById('minutesOpen');
-    const hint = document.getElementById('minutesHint');
-    if (hint) hint.textContent = '';
-    const more = document.querySelector('.kt-minutes-more');
-    if (more) more.removeAttribute('open');
-    if (body) body.innerHTML = '<div class="kt-minutes-loading">正在读取纪要…</div>';
+    body.setAttribute('aria-busy', 'true');
+    body.innerHTML = '<div class="kt-minutes-loading" role="status">正在读取纪要…</div>';
+    document.querySelector('.kt-minutes-main').scrollTop = 0;
+    return request;
+}
+
+function showMinutesIssue(message, retry) {
+    const body = document.getElementById('minutesBody');
+    const box = document.createElement('div');
+    box.className = 'kt-minutes-empty';
+    box.setAttribute('role', 'status');
+    box.textContent = message;
+    if (retry) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'kt-btn kt-btn-primary kt-minutes-retry';
+        button.textContent = '重新读取';
+        button.onclick = retry;
+        box.append(button);
+    }
+    body.replaceChildren(box);
+    body.removeAttribute('aria-busy');
+}
+
+async function showMinutes(file) {
+    if (!file) return;
+    const request = beginMinutesLoad(file);
     document.querySelectorAll('.kt-minutes-item').forEach(el => {
         el.classList.toggle('is-active', el.dataset.file === file);
+        el.setAttribute('aria-current', String(el.dataset.file === file));
     });
     try {
         const resp = await fetch('/api/host/minutes?file=' + encodeURIComponent(file), { cache: 'no-store' });
-        if (!resp.ok) throw new Error('读取失败');
+        if (!resp.ok || /^(text\/html|application\/json)\b/i.test(resp.headers.get('content-type') || '')) {
+            throw new Error('读取失败');
+        }
         const text = await resp.text();
-        minutesLastText = text || '';
+        if (request !== minutesRequest) return;
+        if (!text.trim()) {
+            showMinutesIssue('这场纪要还没有正文。', () => showMinutes(file));
+            return;
+        }
         const model = window.parseMinutesMarkdown ? parseMinutesMarkdown(text) : null;
-        const when = model && model.date ? model.date + ' · ' : '';
-        const dirEl = document.getElementById('minutesDir');
-        if (dirEl) dirEl.textContent = when + 'AI 主持自动整理 · 内容建议复核';
+        const when = model?.date || minutesItems.find(item => item.file === file)?.time;
+        document.getElementById('minutesDir').textContent = (when ? when + ' · ' : '') + 'AI 主持自动整理 · 内容建议复核';
+        minutesLastText = text;
         renderMinutesView();
-        const main = document.querySelector('.kt-minutes-main');
-        if (main) main.scrollTop = 0;
-        if (open) open.href = '/minutes.html?file=' + encodeURIComponent(file);
+        document.getElementById('minutesBody').removeAttribute('aria-busy');
+        setMinutesReady(true);
     } catch (e) {
-        if (body) body.innerHTML = '<div class="kt-minutes-empty">纪要读取失败：' + escapeHtml(e.message || '网络错误') + '</div>';
+        if (request !== minutesRequest) return;
+        minutesLastText = '';
+        showMinutesIssue('暂时无法读取这场纪要。', () => showMinutes(file));
     }
 }
 
 async function openMinutesDrawer(file) {
     const mask = document.getElementById('minutesMask');
     if (!mask) return;
+    const current = String(lastBrain?.minutes_path || '').split(/[\\/]/).pop();
+    const wanted = file || current || String(lastStatusData?.last_minutes_path || '').split(/[\\/]/).pop();
+    const request = beginMinutesLoad('');
     mask.classList.add('is-open');
-    await loadMinutesList();
-    const current = lastBrain && lastBrain.minutes_path
-        ? String(lastBrain.minutes_path).split(/[\\/]/).pop() : '';
-    const first = document.querySelector('.kt-minutes-item');
-    const target = file || current || (first ? first.dataset.file : '');
+    const loaded = await loadMinutesList(request, current);
+    if (request !== minutesRequest) return;
+    const target = wanted || minutesItems[0]?.file;
     if (target) await showMinutes(target);
-    else {
-        const body = document.getElementById('minutesBody');
-        if (body) body.innerHTML = '<div class="kt-minutes-empty">还没有纪要。<br>结束会议后，鲲语会自动整理本场摘要、待办和文字记录。</div>';
-        const dirEl = document.getElementById('minutesDir');
-        if (dirEl) dirEl.textContent = 'AI 主持自动整理 · 内容建议复核';
-    }
+    else if (loaded === false) showMinutesIssue('暂时无法读取纪要目录。', () => openMinutesDrawer(file));
+    else showMinutesIssue('还没有纪要。结束会议后可在这里查看。');
 }
 
 function closeMinutesDrawer() {
     const mask = document.getElementById('minutesMask');
     if (mask) mask.classList.remove('is-open');
+    ++minutesRequest;
 }
 
-let minutesCopyTimer;
 async function copyMinutesText() {
-    const btn = document.getElementById('minutesCopyBtn');
     if (!minutesLastText) return;
+    const request = minutesRequest;
+    const btn = document.getElementById('minutesCopyBtn');
+    btn.disabled = true;
+    setMinutesHint('正在复制…');
     try {
         await navigator.clipboard.writeText(minutesLastText);
-        if (btn) {
-            const icon = btn.querySelector('use');
-            icon.setAttribute('href', '/assets/ui-actions.svg?v=2#copied');
-            btn.setAttribute('aria-label', '已复制');
-            btn.title = '已复制';
-            clearTimeout(minutesCopyTimer);
-            minutesCopyTimer = setTimeout(() => {
-                icon.setAttribute('href', '/assets/ui-actions.svg?v=2#copy');
-                btn.setAttribute('aria-label', '复制全文');
-                btn.title = '复制全文';
-            }, 1600);
-        }
+        if (request === minutesRequest) setMinutesHint('已复制全文');
     } catch (e) {
-        const hint = document.getElementById('minutesHint');
-        if (hint) hint.textContent = '复制失败，请打开完整阅读页后手动复制。';
+        if (request === minutesRequest) setMinutesHint('复制失败，请打开「阅读与导出」手动复制。');
+    } finally {
+        if (request === minutesRequest) btn.disabled = false;
     }
 }
 
 async function copyMinutesPath() {
     const hint = document.getElementById('minutesHint');
-    if (!minutesCurrentFile) return;
+    if (!minutesLastText || !minutesCurrentFile) return;
+    const request = minutesRequest;
     const path = (minutesDirPath ? minutesDirPath.replace(/[\\/]+$/, '') : '') + '\\' + minutesCurrentFile;
     try {
         await navigator.clipboard.writeText(path);
-        if (hint) hint.textContent = '已复制：' + path;
+        if (request === minutesRequest) hint.textContent = '已复制：' + path;
     } catch (e) {
-        if (hint) hint.textContent = '复制失败，请手动复制：' + path;
+        if (request === minutesRequest) hint.textContent = '复制失败，请手动复制：' + path;
     }
 }
 
-function minutesShareMeetingId() {
-    // 优先当前选中的纪要所属会议；退回本页正在主持的会议实例。
-    if (minutesCurrentMeetingId) return minutesCurrentMeetingId;
-    if (lastBrain && lastBrain.meeting_id) return String(lastBrain.meeting_id);
-    if (meetingInstance) return String(meetingInstance);
-    return '';
-}
-
-function clearMinutesShareHint() {
+function setMinutesHint(text) {
     const hint = document.getElementById('minutesShareHint');
-    if (!hint) return;
-    hint.textContent = '';
-    hint.style.display = 'none';
+    hint.textContent = text;
+    hint.style.display = text ? '' : 'none';
 }
 
 function revealMinutesShareUrl(url) {
@@ -5969,51 +6099,45 @@ function revealMinutesShareUrl(url) {
 }
 
 async function copyMinutesShareLink() {
-    if (minutesShareBusy) return;
     const btn = document.getElementById('minutesShareBtn');
-    const hint = document.getElementById('minutesShareHint');
-    const setHint = text => {
-        if (!hint) return;
-        hint.textContent = text || '';
-        hint.style.display = text ? '' : 'none';
-    };
-    const meetingId = minutesShareMeetingId();
-    if (!meetingId) {
-        const msg = '还没有可分享的会议纪要；结束会议后再试。';
-        setHint(msg);
-        showToast(msg, 'error');
+    if (!minutesLastText || btn.disabled) return;
+    const request = minutesRequest;
+    document.querySelector('.kt-minutes-more').open = false;
+    // 分享接口只认 meeting_id，不能借用正在主持的会议，也不能猜选同 ID 的多次会议。
+    const meetingId = minutesItems.find(item => item.file === minutesCurrentFile)?.meeting_id;
+    if (!meetingId || minutesItems.filter(item => item.meeting_id === meetingId).length !== 1) {
+        const msg = '无法确认唯一的会议链接，请用「阅读与导出」保存这场纪要。';
+        setMinutesHint(msg);
         return;
     }
-    minutesShareBusy = true;
-    if (btn) btn.disabled = true;
+    btn.disabled = true;
+    setMinutesHint('正在生成客户链接…');
     try {
         const resp = await fetch('/api/host/minutes/share?meeting_id=' + encodeURIComponent(meetingId),
             { cache: 'no-store' });
         const payload = await resp.json().catch(() => ({}));
+        if (request !== minutesRequest) return;
         const serverMsg = payload && payload.message ? String(payload.message) : '';
-        if (resp.status === 404) {
-            throw new Error(serverMsg || '未配置客户分享密钥，暂时无法生成客户链接。');
-        }
-        if (!resp.ok || (payload && payload.ok === false && !serverMsg)) {
+        if (resp.status === 404) throw new Error('这场纪要暂时无法生成客户链接。');
+        if (!resp.ok || payload?.ok === false) {
             throw new Error(serverMsg || ('客户链接生成失败：HTTP ' + resp.status));
         }
         const share = payload && payload.data ? String(payload.data.share_url || '') : '';
         if (!share) throw new Error(serverMsg || '未配置客户分享密钥，暂时无法生成客户链接。');
         try {
             await navigator.clipboard.writeText(share);
-            setHint('已复制客户链接，可直接发给客户。');
-            showToast('客户链接已复制');
+            if (request !== minutesRequest) return;
+            setMinutesHint('已复制客户链接，可直接发给客户。');
         } catch (e) {
+            if (request !== minutesRequest) return;
             revealMinutesShareUrl(share);
-            showToast('剪贴板不可用，请手动复制客户链接', 'error');
         }
     } catch (e) {
+        if (request !== minutesRequest) return;
         const msg = (e && e.message) ? e.message : '未配置客户分享密钥，暂时无法生成客户链接。';
-        setHint(msg);
-        showToast('客户链接复制失败：' + msg, 'error');
+        setMinutesHint(msg);
     } finally {
-        minutesShareBusy = false;
-        if (btn) btn.disabled = false;
+        if (request === minutesRequest) btn.disabled = false;
     }
 }
 
@@ -6056,16 +6180,32 @@ function statMs(value) {
 }
 
 async function reportWebrtcStats() {
-    if (webrtcStatsPosting || !pc || !sessionid || pc.connectionState !== 'connected') return;
+    if (webrtcStatsPosting || !pc || !sessionid) return;
+    if (pc.connectionState !== 'connected') {
+        firstFrameHint = '';
+        if (stagePhase === 'delayed') showDelayedPicture();
+        return;
+    }
     webrtcStatsPosting = true;
     try {
-        const report = await pc.getStats();
+        const peer = pc, sid = sessionid, gen = frameGen;
+        const stream = document.getElementById('video')?.srcObject;
+        const report = await peer.getStats();
+        // 重连常沿用同一节目 ID；不能把上一条连接的迟到样本算给新画面。
+        if (peer !== pc || sid !== sessionid || gen !== frameGen || peer.connectionState !== 'connected'
+                || stream !== document.getElementById('video')?.srcObject) return;
         let video = null, audio = null, pair = null;
+        const videoRows = [];
         report.forEach(stat => {
-            if (stat.type === 'inbound-rtp' && stat.kind === 'video') video = stat;
-            else if (stat.type === 'inbound-rtp' && stat.kind === 'audio') audio = stat;
+            const kind = stat.kind || stat.mediaType;
+            if (stat.type === 'inbound-rtp' && kind === 'video') { video = stat; videoRows.push(stat); }
+            else if (stat.type === 'inbound-rtp' && kind === 'audio') audio = stat;
             else if (stat.type === 'candidate-pair' && stat.state === 'succeeded') pair = stat;
         });
+        if (awaitingPicture() && videoTrackSeen) {
+            firstFrameHint = firstFrameEvidence(videoRows);
+            if (stagePhase === 'delayed') showDelayedPicture();
+        }
         if (webrtcStatsPrev && webrtcStatsPrev.pc !== pc) {
             webrtcReconnects += 1;
             webrtcStatsPrev = null;
@@ -6239,7 +6379,7 @@ function updateButtons() {
     const appActive = APP_CAPTURE_MODE && (!lastStatusData || lastStatusData.capture !== 'none');
     const showLiveActions = liveMeeting || stopping;
     // 收音恢复、停止等会中动作不依赖画面；会前开启必须等本次首帧。
-    const canStartMeeting = !!sessionid && !awaitingPicture();
+    const canStartMeeting = !!sessionid && !awaitingPicture() && (!boundRundown || !!boundShow);
     // 会前只留「开始听会」；会中只留「打断/结束」，不再摆一排灰按钮
     btnInterrupt.style.display = showLiveActions ? '' : 'none';
     btnInterrupt.disabled = false;
@@ -6288,7 +6428,7 @@ function updateButtons() {
     if (btnPrepareStart) {
         const showPrepare = !showLiveActions && !starting;
         btnPrepareStart.style.display = showPrepare ? '' : 'none';
-        btnPrepareStart.disabled = !showPrepare || preparing || statusUnavailable;
+        btnPrepareStart.disabled = !showPrepare || preparing || statusUnavailable || (boundRundown && !boundShow);
         btnPrepareStart.dataset.state = preparing ? 'pending'
             : prepareNotified ? 'ready' : 'idle';
         if (!preparing) {
@@ -6308,6 +6448,10 @@ function updateButtons() {
         });
     }
     if (!liveMeeting) spectatorTab = false;
+    const pictureLost = !liveMeeting && pictureUnavailable();
+    if (pictureLost) {
+        for (const btn of [btnStart, btnStartTop, btnPlaybackOnly]) if (btn) btn.disabled = true;
+    }
     const startHint = document.getElementById('startHint');
     if (statusUnavailable) {
         [btnStart, btnStartTop, btnPlaybackOnly, btnPrepareStart, btnInterrupt, btnStop].forEach(btn => {
@@ -6350,6 +6494,8 @@ function updateButtons() {
             startHint.textContent = prepareStartsAtMs <= Date.now()
                 ? '已准备 · ' + clock + ' 开始时间已到，观众端会自动开局；也可以点「开始听会」。'
                 : '已准备 · 将于 ' + clock + ' 开始（观众页显示倒计时）；打开画面后点「开始听会」可提前开局。';
+        } else if (pictureLost) {
+            startHint.textContent = '画面暂不可用，恢复后可开始听会。';
         } else if (!liveMeeting && awaitingPicture()) {
             startHint.textContent = stagePhase === 'delayed' ? '尚未收到画面，可继续等待或点「重新打开」。' : '正在打开画面，首帧出现后可开始听会。';
         } else if (!sessionid && !liveMeeting) {
@@ -6440,6 +6586,7 @@ function startPolling() {
 restoreInputMode();
 initDevicePersistence();
 renderAgendaEditor();
+if (boundRundown) previewBoundShow();
 initMeter();
 loadProgrammeVoice();
 // 页面切回前台时刷新一次节目音色显示（编导台可能刚保存了新音色）。
@@ -6455,7 +6602,7 @@ try {
 } catch (e) {}
 const initialHostStatus = referenceMode ? null : refreshStatus();
 if (!referenceMode) refreshKb();
-if (ONE_CLICK_MODE && APP_CAPTURE_MODE && !referenceMode) {
+if (ONE_CLICK_MODE && APP_CAPTURE_MODE && !referenceMode && !boundRundown) {
     const hint = document.getElementById('startHint');
     if (hint) hint.textContent = AUTO_START_MODE
         ? '无人值守模式：画面和会议会自动开始；若浏览器拦了声音，点一次「开启声音」即可。'
@@ -6469,7 +6616,7 @@ if (ONE_CLICK_MODE && APP_CAPTURE_MODE && !referenceMode) {
         let tries = 0;
         const tick = function () {
             if (gen !== frameGen || stagePhase !== 'live' || liveMeeting || starting || !sessionid) return;
-            if (statusUnavailable) {  // Do not autostart another meeting during a status outage.
+            if (statusUnavailable || pictureUnavailable()) {  // 会前状态或画面丢失时，暂缓自动开始。
                 if (++tries < 50) setTimeout(tick, 100);
                 return;
             }
@@ -6504,7 +6651,7 @@ if (ONE_CLICK_MODE && APP_CAPTURE_MODE && !referenceMode) {
     });
 }
 if (typeof restoreMeetingInstance === 'function') restoreMeetingInstance();
-if (EVENT_PACK_ID) {
+if (EVENT_PACK_ID && !boundRundown) {
     loadEventPack().catch(e => {
         console.warn('[host] event pack preload failed:', e);
         const hint = document.getElementById('startHint');

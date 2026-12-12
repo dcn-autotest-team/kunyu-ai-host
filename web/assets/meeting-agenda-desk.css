@@ -24,9 +24,28 @@
 .meeting-agenda .ma-note{min-height:1.4em;margin:.6rem 0 0}
 .meeting-agenda button.ma-primary{background:var(--kt-red);border-color:var(--kt-red);color:var(--kt-on-red)}
 .meeting-agenda button.ma-stop{border-color:var(--s-red-line,var(--kt-red-line));color:var(--s-red-ink,var(--kt-red-ink));font-weight:700}
-.meeting-agenda .ma-editor,.meeting-agenda .ma-confirm{background:var(--s-panel-solid,var(--kt-surface-solid));color:inherit;border:1px solid var(--s-line,var(--kt-border));border-radius:var(--s-radius,var(--kt-radius));padding:1rem;width:min(31rem,calc(100% - 1.2rem));max-height:calc(100vh - 1rem);overflow:auto}
-.meeting-agenda .ma-editor::backdrop,.meeting-agenda .ma-confirm::backdrop{background:var(--kt-overlay)}
-.meeting-agenda .ma-confirm p{margin-bottom:1em}
+.meeting-agenda .ma-editor{background:var(--s-panel-solid,var(--kt-surface-solid));color:inherit;border:1px solid var(--s-line,var(--kt-border));border-radius:var(--s-radius,var(--kt-radius));padding:1rem;width:min(31rem,calc(100% - 1.2rem));max-height:calc(100vh - 1rem);overflow:auto}
+.meeting-agenda .ma-editor::backdrop{background:var(--kt-overlay)}
+/* Same frosted surface for rehearsal, live control and agenda handoff. */
+dialog.ma-confirm{
+  box-sizing:border-box;width:min(25rem,calc(100% - 2rem));max-height:calc(100% - 2rem);
+  margin:auto;padding:clamp(1.125rem,5vw,1.5rem);overflow:auto;overscroll-behavior:contain;
+  border:1px solid var(--kt-border);border-radius:calc(var(--kt-radius) + 6px);
+  color:var(--kt-text-1);background:var(--kt-surface-solid);box-shadow:var(--kt-shadow-pop);
+}
+dialog.ma-confirm::backdrop{background:var(--kt-overlay)}
+@supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)){
+  dialog.ma-confirm{
+    background:color-mix(in srgb,var(--kt-surface-solid) 86%,transparent);
+    -webkit-backdrop-filter:blur(18px) saturate(120%);backdrop-filter:blur(18px) saturate(120%);
+  }
+  dialog.ma-confirm::backdrop{-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)}
+}
+dialog.ma-confirm h2{font-size:1.15rem;line-height:1.4;font-weight:700;overflow-wrap:anywhere}
+dialog.ma-confirm p{margin:.5rem 0 1.25rem;color:var(--kt-text-2);line-height:1.65;font-size:.9375rem;overflow-wrap:anywhere;text-wrap:balance}
+dialog.ma-confirm .ma-actions{gap:.75rem;justify-content:flex-end}
+dialog.ma-confirm button{min-height:44px;min-width:5.5rem;border-radius:10px;font-weight:600;padding-inline:1rem}
+@media(max-width:480px){dialog.ma-confirm button{flex:1 1 6rem;padding-inline:.5rem}}
 .meeting-agenda .ma-editor form{display:grid;gap:.55rem}
 .meeting-agenda .ma-editor label{display:grid;gap:.18rem;font-size:.93rem;color:var(--s-muted,var(--kt-text-2))}
 .meeting-agenda .ma-editor input,.meeting-agenda .ma-editor select,.meeting-agenda .ma-editor textarea{min-width:0;width:100%;border:1px solid var(--s-line,var(--kt-border));padding:.45em .55em;border-radius:6px;background:var(--s-panel-solid,var(--kt-input-bg));color:var(--s-text,var(--kt-text-1))}

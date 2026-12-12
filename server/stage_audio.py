@@ -403,6 +403,10 @@ def setup(app, bridge, authorized):
                 or not lane.valid(lane.generation) or not lane.clip
                 or request.match_info["clip"] != lane.clip[0]):
             return web.Response(status=404, headers=NO_STORE)
+        # A delayed commit must revalidate the same ephemeral clip immediately
+        # before unmute. Keep the exact primary-stage checks; never resend WAV.
+        if request.query.get("recheck") == "1":
+            return web.Response(status=204, headers=NO_STORE)
         return web.Response(body=lane.clip[1], content_type="audio/wav", headers=NO_STORE)
 
     app.router.add_post("/api/show/stage-audio", post)
