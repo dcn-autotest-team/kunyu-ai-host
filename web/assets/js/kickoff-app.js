@@ -4,7 +4,8 @@
   function start() {
     const el = id => document.getElementById(id);
     const core = globalThis.KunyuKickoffCore;
-    const notice = el('notice'), say = text => { notice.textContent = text; };
+    const notice = el('notice'), saveFeedback = el('save-feedback');
+    const say = text => { notice.textContent = text; if (saveFeedback) saveFeedback.textContent = ''; };
     if (!core?.templates) { say('彩排台未加载成功，不能上屏。请重新打开本页。'); return; }
     /* 服务端彩排节目单客户端：本页不在白名单里改 HTML，按需加载同一网络层；
        加载失败/服务端不可达时完全退回本地 sessionStorage 行为。 */
@@ -339,6 +340,8 @@
       const {rows,total} = core.layout(state.cues), cue = original(editorId);
       const pre = armed && rows.find(c => c.id === state.previewId), on = original(state.programId);
       const questionCue = rows.find(c => c.kind === 'qa' && c.minutes > 0);
+      document.body.classList.toggle('is-preparing', editing && standalone);
+      operations.hidden = !editing;
       el('plan-tools').hidden = !editing; form.closest('section').hidden = !editing;
       take.closest('section').hidden = editing; log.closest('section').hidden = editing;
       qa.hidden = editing || !questionCue;
@@ -393,7 +396,7 @@
       const pre = armed ? state.previewId : null;
       editing = toEdit; armed = false; bumpRevision(); edits.clear(); editorId = editing ? (pre || state.cues[0]?.id) : null; shownId = null;
       if(discard)storeDraft();
-      render(); say(editing?'编排模式。选择一个环节修改，或使用模板开始。':'导播播出模式。请重新点选环节预览，再确认上屏。');
+      render(); say(editing?'编排模式。选择一个环节修改，或使用模板开始。':'模拟播出。请重新点选环节预览，再确认上屏。');
     }
     playMode.addEventListener('click',()=>setMode(false)); editMode.addEventListener('click',()=>setMode(true));
     list.addEventListener('click',e => {
@@ -420,8 +423,10 @@
     form.addEventListener('submit',e => {
       e.preventDefault(); if (save.disabled || !canEdit() || !form.reportValidity()) return;
       const patch = values(); patch.minutes = inputs.minutes.valueAsNumber;
-      if (!act({type:'edit',id:editorId,patch},()=>{edits.delete(editorId); shownId=null;armed=false;},
-        patch.minutes === 0 ? '已保存为 0 分钟，播出时会跳过。':'已保存修改，节目单和时间已更新。')) return;
+      act({type:'edit',id:editorId,patch},()=>{edits.delete(editorId); shownId=null;armed=false;},
+        patch.minutes === 0 ? '已保存为 0 分钟，播出时会跳过。':'已保存修改，节目单和时间已更新。');
+      // Mirror the actual result, including quota errors. The existing live region announces it once.
+      if (saveFeedback) saveFeedback.textContent = notice.textContent;
     });
     add.addEventListener('click',() => {
       if (!canEdit()) return;
@@ -449,8 +454,13 @@
     const confirmReplace = (source, uploads=0) => askForPlan('使用'+source+'开始新彩排？',
       (uploads?'将上传 '+uploads+' 份文稿。':'')+'将替换当前节目单，并清空未保存修改、问答和操作记录。','替换节目单');
     function installPlan(candidate, source) {
-      dropUploads(); state=candidate; replacedPlan=true; bumpRevision(); edits.clear(); editorId=null; shownId=null; armed=false; clearAnswer();
-      storeDraft();render(); say('已打开'+source+'。'+(editing?'选择一个环节开始编排。':'先点选预览，再确认上屏。'));
+      dropUploads(); state=candidate; replacedPlan=true; bumpRevision(); edits.clear();
+      editorId=editing ? state.cues[0]?.id : null; shownId=undefined; armed=false; clearAnswer();
+      storeDraft(); render(); say('已打开'+source+'。'+(editing?'可直接编辑首个环节。':'先点选预览，再确认上屏。'));
+      if (editing && standalone) {
+        list.scrollTop=0;
+        inputs.title.scrollIntoView({block:'nearest'});
+      }
     }
     async function replacePlan(cues, source) {
       if (state.mode === 'program') { say('请先停止模拟，再替换节目单。'); return; }
@@ -723,6 +733,11 @@
       flowNext.id = 'plan-to-agenda';
     } else toAgenda?.addEventListener('click', toAgendaHandoff);
     if (window.KunyuMeetingFlow) window.KunyuMeetingFlow.onNext = toAgendaHandoff;
+    const operations = document.querySelector('.cue-tools');
+    if (standalone || embeddedDesk) {
+      if (embeddedDesk) list.after(operations); else list.before(operations);
+      el('tool-cue-title').closest('section').hidden = true;
+    }
     let receivedPlan = false;
     if (embeddedDesk) {
       handoff.textContent = '保存并返回编导台';
@@ -731,9 +746,6 @@
       document.body.classList.add('embedded-desk');
       const drawer = el('desk-tools-disclosure');
       drawer.append(el('plan-tools'));
-      const operations = document.querySelector('.cue-tools');
-      list.after(operations);
-      el('tool-cue-title').closest('section').hidden = true;
       // In the modal the parent already has a title, close button and the real monitors.
       for (const node of document.querySelectorAll('.mast, .hero, .mode-actions, footer')) node.hidden = true;
       const grid = document.querySelector('.desk-grid');
@@ -818,7 +830,7 @@
       act({type:'reset'},()=>{editorId=null;edits.clear();armed=false;clearAnswer();},'已重新开始彩排，已保存的节目单仍然保留。');
     });
     if(!embeddedDesk && (params.get('edit')==='1' || params.has('from'))){
-      editing=true;editorId=state.cues[0].id;say('选一个环节，准备文稿和台词。');
+      editing=true;editorId=state.cues[0].id;say('点选环节，准备文稿和台词。编辑不会上屏。');
     }
     if (resumedFromBack) say('已从议程彩排返回，载入上次交接的 ' + state.cues.length + ' 个环节。');
     restoreDraft();

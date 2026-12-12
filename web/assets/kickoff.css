@@ -166,3 +166,37 @@ footer{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted)
 #material-assignments{display:grid;gap:8px;margin:10px 0}
 #material-assignments label{display:grid;gap:4px;overflow-wrap:anywhere}
 #material-assignments select{width:100%}
+
+/* Standalone editor: keep the programme in reach; the simulator retains its full stage. */
+.is-preparing .hero,.is-preparing .eyebrow,.is-preparing .plan-tools>.hint,.is-preparing .rundown-hint,
+.is-preparing #tool-template-title,.is-preparing .tool-drawer-meta{display:none}
+.is-preparing .plan-bar{margin:8px 0;padding:5px 6px;gap:4px}
+.is-preparing .mode-actions{gap:4px}
+.is-preparing .plan-notice{padding:6px 10px;margin:0 0 8px}
+.is-preparing .plan-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;padding:10px 14px;margin-bottom:10px}
+.is-preparing .tools-head,.is-preparing .tools-rack,.is-preparing .tool-drawer[open]{grid-column:1/-1}
+.is-preparing .tool-drawer{min-width:0}
+.is-preparing .tool-drawer-copy{min-width:0}
+.is-preparing .tools-rack{grid-template-columns:minmax(0,1fr);margin:0;padding:0;border:0}
+.is-preparing .template-group{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.is-preparing .template-group>*{border-radius:6px;margin:0}
+.is-preparing .tool-drawer{margin:0}
+.is-preparing .tool-drawer summary{margin:0;padding:4px 0;gap:6px;min-height:44px}
+.is-preparing .cue-tools{padding:0 10px 8px;gap:6px}
+.is-preparing .cue-tools .danger{margin-left:auto}
+.is-preparing .rundown .section-head{padding:10px 12px}
+.is-preparing .plain,.is-preparing .template-group select{min-height:44px;padding-inline:8px}
+.cue-save{display:flex;align-items:center;gap:10px;margin-top:12px}
+.cue-save button{flex-shrink:0}
+#save-feedback{font-size:12px;color:var(--kt-text-2);overflow-wrap:anywhere}
+@media(max-width:740px){
+  .is-preparing #cue-list{max-height:122px}
+  .is-preparing .tool-drawer-copy{display:grid}
+  .is-preparing .plan-tools{padding:8px 10px;gap:6px 10px}
+  .is-preparing .tools-head h2{font-size:16px}
+  .is-preparing .script,.is-preparing .rundown .section-head{padding:8px 10px}
+  .is-preparing .desk-grid{gap:8px}
+  .is-preparing .script .section-head{flex-wrap:wrap}
+  .is-preparing .script .hint{margin-top:4px}
+  .is-preparing #edit-form{margin-top:8px}
+}
