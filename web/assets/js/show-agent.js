@@ -256,6 +256,10 @@
         const realEnter = window.enterBigScreen;
         const realExit = window.exitBigScreen;
         if (typeof realEnter !== 'function' || typeof realExit !== 'function') return;
+        // 自动探测 / 脚本加载期间，用户可能已经点过进入大屏或 Esc。
+        if (typeof _bigscreenIntent !== 'undefined' && _bigscreenIntent > 0) {
+            st.bigscreenLocal = bigscreenOn();
+        }
         window.__kunyuBigscreenToggleHook = true;
         window.enterBigScreen = function () {
             // 本页手动进大屏：记住本页选择，后续 state 对账不再收回（编导台
@@ -1140,10 +1144,9 @@
         // 常用入口。编导台没改期望值时（state 里值没变化），必须保留本页的选择，
         // 否则状态对账/重连 syncNow 会把刚打开的大屏连同大屏字幕一起收回去。
         // 只有编导台真的切换了 display.bigscreen（或下发 display_set 命令）才以它为准。
-        if (stateOn !== st.bigscreenState) {
-            st.bigscreenState = stateOn;
-            st.bigscreenLocal = null;
-        }
+        // 初次快照只建立基线，不是切换指令。显式 display_set 仍优先。
+        if (st.bigscreenState !== null && stateOn !== st.bigscreenState) st.bigscreenLocal = null;
+        st.bigscreenState = stateOn;
         const on = st.bigscreenLocal === null ? stateOn : st.bigscreenLocal;
         const stage = document.getElementById('bigscreen');
         if (!stage) return {bigscreen: false, applied: false};

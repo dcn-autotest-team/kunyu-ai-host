@@ -5627,7 +5627,7 @@ initCaptionUi();
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261213-stage-presenter&notice_paging=1';
+    var show = '/assets/js/show-agent.js?v=20261213-stage-presenter&notice_paging=1&display_intent=1';
     if (forced === '0') return load(legacy);
     if (forced === '1') return load(show);
     // 自动探测：Show Control Plane 已部署就切 v1，否则保持 v0。
