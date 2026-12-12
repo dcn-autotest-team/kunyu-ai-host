@@ -220,7 +220,8 @@
         liveFrameTs = 0;
     }
     function syncLiveFrame() {
-        const on = !embedded && !!live && live.enabled && liveStageOnline() && !document.hidden;
+        const on = !stage.hasAttribute('data-local-preview') && !embedded &&
+            !!live && live.enabled && liveStageOnline() && !document.hidden;
         if (on && !liveFrameTimer) {
             liveFrameTimer = setInterval(pollLiveFrame, 600);
             pollLiveFrame();
@@ -232,6 +233,7 @@
     }
     async function pollLiveFrame() {
         if (liveFrameBusy || document.hidden || !live || !live.enabled || !liveStageOnline()) return;
+        const owner = liveFrameTimer;
         liveFrameBusy = true;
         try {
             const res = await fetch('/api/show/frame?ts=' + Date.now(),
@@ -244,6 +246,11 @@
             const probe = new Image();
             probe.src = url;
             try { await probe.decode(); } catch (_) { URL.revokeObjectURL(url); return; }
+            // A late reply must not cover a local preview or a newer stage connection.
+            if (!owner || owner !== liveFrameTimer || document.hidden || !liveStageOnline()) {
+                URL.revokeObjectURL(url);
+                return;
+            }
             const prev = liveFrameUrl;
             liveFrame.src = url;
             liveFrame.hidden = false;
@@ -528,9 +535,31 @@
         return new Promise((resolve, reject) => {
             const url = URL.createObjectURL(blob);
             let done = false, raf = 0;
-            if (showVideo) showStageVideo(); else showStageImage();
+            // A 200 response, an online stage and even an advancing audio clock are
+            // not proof of a video frame. Keep the poster until this clip paints.
+            let frameId = null, started = false, painted = false, blocked = false;
+            let noFrame = false, deadline = 0;
+            showStageImage();
+            if (showVideo) {
+                el.hidden = false;
+                status.textContent = '正在准备彩排画面…';
+            }
+            function showPlayback() {
+                if (done || !showVideo || !started) return;
+                if (painted) showStageVideo();
+                if (blocked) return;
+                if (painted) {
+                    status.textContent = audio.checked
+                        ? '数字人正在串讲：' + (programme.avatar?.name || '节目形象') + ' · ' + voiceText()
+                        : '静音彩排：勾选「按节目音色出声」可随时开启本机声音。';
+                } else if (noFrame) {
+                    status.textContent = audio.checked ? '暂无画面，继续播放音频和字幕。' : '暂无画面，继续字幕彩排。';
+                }
+            }
             const cleanup = () => {
                 if (raf) cancelAnimationFrame(raf);
+                clearTimeout(deadline);
+                if (frameId !== null) el.cancelVideoFrameCallback?.(frameId);
                 el.onended = null;
                 el.onerror = null;
                 el.onloadedmetadata = null;
@@ -541,11 +570,19 @@
             const finish = (error) => {
                 if (done) return;
                 done = true;
+                const silentFailure = showVideo && error && !signal.aborted && !started &&
+                    !el.currentTime && !el.played.length;
                 cleanup();
                 if (el === stageVideo) {
                     if (error) {
                         try { URL.revokeObjectURL(url); } catch (_) { /* 已释放 */ }
-                        if (el._agendaUrl === url) el._agendaUrl = '';
+                        if (el._agendaUrl === url) {
+                            el._agendaUrl = '';
+                            el.removeAttribute('src');
+                        }
+                        if (silentFailure) {
+                            error = Object.assign(new Error('数字人画面无法播放。'), {beforePlayback:true});
+                        }
                     }
                 } else {
                     URL.revokeObjectURL(url);
@@ -555,6 +592,16 @@
             const abort = () => finish(new Error('彩排已停止。'));
             const tick = () => {
                 if (done) return;
+                if (showVideo && !painted) {
+                    if (!el.requestVideoFrameCallback && el.videoWidth && el.videoHeight &&
+                            el.readyState >= 2 && el.currentTime > 0) {
+                        painted = true;
+                        showPlayback();
+                    } else if (!noFrame && ((!el.videoWidth && el.currentTime > .12) || el.currentTime > 1.2)) {
+                        noFrame = true;
+                        showPlayback();
+                    }
+                }
                 updateCaption(el, text);
                 raf = requestAnimationFrame(tick);
             };
@@ -573,19 +620,33 @@
             async function syncSound() {
                 if (done || signal.aborted || el.ended) return;
                 const id = ++attempt;
+                if (audio.checked) blocked = false;
                 el.muted = !audio.checked;
                 try {
                     await el.play();
-                    if (!done && id === attempt && !raf) tick();
+                    if (done || id !== attempt) return;
+                    clearTimeout(deadline);
+                    started = true;
+                    showPlayback();
+                    if (!raf) tick();
                 } catch (err) {
                     if (done || id !== attempt) return;
                     if (el.muted || err?.name !== 'NotAllowedError') { finish(err); return; }
                     audio.checked = false;
+                    blocked = true;
                     status.textContent = '浏览器阻止了声音，已静音。重新勾选「按节目音色出声」可重试。';
                     syncSound();
                 }
             }
             el.src = url;
+            if (showVideo) {
+                deadline = setTimeout(() => finish(new Error('彩排视频启动超时。')), 5000);
+                frameId = el.requestVideoFrameCallback?.(() => {
+                    if (done || signal.aborted || el._agendaUrl !== url || !el.videoWidth || !el.videoHeight) return;
+                    painted = true;
+                    showPlayback();
+                }) ?? null;
+            }
             audio.addEventListener('change', syncSound);
             syncSound();
         });
@@ -641,6 +702,7 @@
             try {
                 return { blob: await fetchVideo(text, signal), video: true };
             } catch (err) {
+                if (signal.aborted) throw err;
                 if (err.status === 404 || err.status === 409 || err.status === 503) {
                     videoBlocked = err.message || '数字人画面不可用';
                 }
@@ -909,7 +971,6 @@
 
                 (async () => {
                     /* 播放当前段时就把下一段交给 18830，避免逐段等待渲染空档。 */
-                    let announced = false;
                     let next = renderPart(parts[0], signal).catch(error => ({ error }));
                     for (let i = 0; i < parts.length; i++) {
                         const item = await next;
@@ -918,19 +979,24 @@
                         next = i + 1 < parts.length
                             ? renderPart(parts[i + 1], signal).catch(error => ({ error }))
                             : null;
-                        if (item.video && !announced) {
-                            announced = true;
-                            status.textContent = (audio.checked ? '数字人正在串讲：' : '静音彩排：勾选「按节目音色出声」可随时开启本机声音。')
-                                + (audio.checked ? (programme.avatar?.name || '节目形象') + ' · ' + voiceText() : '');
+                        if (item.video) {
+                            try {
+                                await playMedia(stageVideo, item.blob, parts[i], signal);
+                                continue;
+                            } catch (err) {
+                                // Never replay a partially spoken cue or a stopped rehearsal.
+                                if (signal.aborted || !err.beforePlayback) throw err;
+                                showStageImage();
+                                status.textContent = audio.checked ? '视频未能播放，改用音频彩排。' : '视频未能播放，改用字幕彩排。';
+                                item.blob = null;
+                            }
                         }
                         // 静音时预取的无画面段没有音频，若已勾选则在开播前补取。
-                        if (!item.video && !item.blob && audio.checked) {
+                        if (!item.blob && audio.checked) {
                             item.blob = await synthesize(parts[i], signal);
                             if (signal.aborted) throw new Error('彩排已停止。');
                         }
-                        if (item.video) {
-                            await playMedia(stageVideo, item.blob, parts[i], signal);
-                        } else if (item.blob && audio.checked) {
+                        if (item.blob && audio.checked) {
                             await playMedia(new Audio(), item.blob, parts[i], signal);
                         } else {
                             await playCaptionOnly(parts[i], signal);
@@ -963,6 +1029,15 @@
                     window.KunyuMeetingFlow?.markRehearsed?.(runPlan);
                 }
                 if (['idle', 'complete', 'taken-over'].includes(phase)) resetStage();
+                // The rehearsal owns this preview only. Leave control, projection and
+                // audience audio untouched; resume stage snapshots when it ends.
+                const local = phase === 'running' || phase === 'waiting';
+                if (local !== stage.hasAttribute('data-local-preview')) {
+                    stage.toggleAttribute('data-local-preview', local);
+                    syncLiveFrame();
+                }
+                if (phase === 'waiting') status.textContent = '本机彩排等待继续。';
+                if (phase === 'complete') status.textContent = '本轮本机彩排已结束。';
                 audio.disabled = phase === 'taken-over';
                 audition.disabled = ['running', 'waiting', 'taken-over'].includes(phase);
                 onState(state);
