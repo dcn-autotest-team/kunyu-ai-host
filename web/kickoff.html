@@ -13,7 +13,7 @@
   <title>启动会彩排台 · 鲲语</title>
   <script src="assets/theme.js"></script>
   <link rel="stylesheet" href="./assets/theme.css">
-  <link rel="stylesheet" href="./assets/kickoff.css?v=20261212-material-review">
+  <link rel="stylesheet" href="./assets/kickoff.css?v=20261213-ai-glass-prep">
   <link rel="stylesheet" href="./assets/meeting-flow.css?v=20261211-progress">
   <style>
     .cue-deck { border:1px solid var(--kt-border-2); border-radius:8px; padding:12px; margin:12px 0; min-width:0 }
@@ -33,7 +33,7 @@
   <script defer src="assets/js/meeting-flow.js?v=20261211-progress"></script>
   <script defer src="assets/js/kickoff-cue-word.js?v=1"></script>
   <script defer src="assets/js/rundown-source.js?v=1"></script>
-  <script defer src="assets/js/kickoff-app.js?v=20261213-ai-glass"></script>
+  <script defer src="assets/js/kickoff-app.js?v=20261213-ai-glass-prep"></script>
   <script defer src="assets/js/agenda-sources.js?v=20261213-glass"></script>
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
 <script src="assets/js/action-dialog.js?v=20261213-glass"></script>
@@ -57,7 +57,7 @@
   <noscript><p class="noscript">当前浏览器未启用 JavaScript，无法操作彩排台。</p></noscript>
   <div class="plan-bar card" aria-label="节目单模式">
     <div class="mode-actions" role="group" aria-label="选择操作模式">
-      <button id="mode-play" class="plain" type="button" aria-pressed="true">导播播出</button>
+      <button id="mode-play" class="plain" type="button" aria-pressed="true">模拟播出</button>
       <button id="mode-edit" class="plain" type="button" aria-pressed="false">编排节目单</button>
     </div>
     <strong id="desk-plan-identity" hidden></strong>
@@ -96,7 +96,7 @@
     <details class="tool-drawer">
       <summary>
         <span class="tool-drawer-copy">
-          <span class="tool-drawer-title">上传资料，生成可彩排的节目单</span>
+          <span class="tool-drawer-title">导入资料</span>
           <span class="tool-drawer-sub">从已有节目单开始</span>
         </span>
         <span class="tool-drawer-meta">可选演示文稿</span>
@@ -143,7 +143,7 @@
       <summary>
         <span class="tool-drawer-copy">
           <span class="tool-drawer-title">节目单备份</span>
-          <span class="tool-drawer-sub">导出 JSON，或恢复上一份</span>
+          <span class="tool-drawer-sub">导出或恢复</span>
         </span>
         <span class="tool-drawer-meta">JSON</span>
         <span class="tool-drawer-chevron" aria-hidden="true"></span>
@@ -181,8 +181,8 @@
         <div class="actions"><button id="take-button" disabled type="button" class="take">确认上屏（模拟）</button><button id="takeover-button" disabled type="button" class="takeover">停止模拟 · 真人接管</button></div>
       </section>
       <section class="script card" aria-labelledby="script-title" hidden>
-        <div class="section-head"><div><p class="eyebrow">CUE SHEET</p><h2 id="script-title">编辑选中的环节</h2></div><span class="tag">彩排台本</span></div>
-        <p class="hint">时长设为 0 分钟可跳过该环节。每个环节可配演示文稿、口播台词，或两者一起。</p>
+        <div class="section-head"><div><p class="eyebrow">CUE SHEET</p><h2 id="script-title">编辑环节</h2></div><span class="tag">不会上屏</span></div>
+        <p class="hint">时长填 0 将跳过本环节。</p>
         <form id="edit-form">
           <div class="form-row"><label for="edit-title">环节名称<input id="edit-title" disabled name="title" type="text" required></label><label for="edit-minutes">时长（分钟）<input id="edit-minutes" disabled name="minutes" type="number" required min="0" step="1" inputmode="numeric"></label><label for="edit-owner">负责人<input id="edit-owner" disabled name="owner" type="text"></label></div>
           <div class="form-row topic-row"><label for="edit-topic">本环节要做什么<input id="edit-topic" disabled name="topic" type="text"></label><label for="edit-kind">环节类型<select id="edit-kind" disabled name="kind"><option value="fixed">数字人主持</option><option value="human">真人环节</option><option value="break">茶歇或过渡</option><option value="qa">受控问答</option><option value="buffer">机动时间</option></select></label></div>
@@ -215,7 +215,10 @@
               <small id="cue-deck-note" role="status" aria-live="polite"></small>
             </div>
           </fieldset>
-          <button class="plain" type="submit" disabled>保存环节修改</button>
+          <div class="cue-save">
+            <button class="plain" type="submit" disabled>保存环节修改</button>
+            <small id="save-feedback" aria-hidden="true"></small>
+          </div>
         </form>
       </section>
       <section id="qa-panel" class="qa card" aria-labelledby="qa-title">
