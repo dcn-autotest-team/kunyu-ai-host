@@ -202,6 +202,10 @@ class AfterMeetingStaticTest(unittest.TestCase):
         self.assertIn("minutes_not_found", js)
         self.assertIn("expired_token", js)
         self.assertIn("invalid_token", js)
+        # D6：错误/空态把会议时间头部中性化，不允许停留在加载占位文案。
+        self.assertIn("会议时间不可用", js)
+        self.assertRegex(js, r"function showState[\s\S]*?when\.textContent\s*=\s*WHEN_UNAVAILABLE")
+        self.assertIn("未提供会议链接参数", js)
         self.assertIn("window.print()", js)
         self.assertIn("text/markdown", js)
         self.assertIn("a.download", js)
@@ -426,6 +430,9 @@ class AfterMeetingBrowserTest(unittest.IsolatedAsyncioTestCase):
         await self.open("?t=" + GOOD_TOKEN)
         await expect(self.page.locator("#amTitle")).to_have_text("产品联调周会")
         await expect(self.page.locator("#amWhen")).to_contain_text("2026-12-11")
+        # D6：就绪态仍展示正常日期范围（起–止），不能退化成占位/中性文案。
+        await expect(self.page.locator("#amWhen")).to_contain_text(re.compile(r"\d{2}:\d{2}–\d{2}:\d{2}"))
+        await expect(self.page.locator("#amWhen")).not_to_contain_text("正在读取")
         await expect(self.page.locator("#amHost")).to_have_text("主持人 · 李雷")
         await expect(self.page.locator("#amHost")).to_be_visible()
         await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "ready")
@@ -473,11 +480,41 @@ class AfterMeetingBrowserTest(unittest.IsolatedAsyncioTestCase):
         await expect(self.page.locator("#amStateTitle")).to_have_text("链接已失效，请联系会议主办方")
         await expect(self.page.locator("#amRetry")).to_be_hidden()
 
+    async def test_error_states_do_not_leave_meeting_time_loading(self):
+        # D6：正文进入错误态后，会议时间头部必须中性化，不能停在“正在读取会议时间…”。
+        for token, screenshot in (("invalid-token", "D6-invalid-token-header.png"), ("expired-token", None)):
+            await self.open("?t=" + token)
+            await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "error")
+            await expect(self.page.locator("#amWhen")).to_have_text("会议时间不可用")
+            await expect(self.page.locator("#amWhen")).not_to_contain_text("正在读取")
+            if screenshot:
+                await self.page.screenshot(path=str(SHOTS / screenshot), full_page=True)
+
+    async def test_empty_states_do_not_leave_meeting_time_loading(self):
+        # D6：空态（无纪要 / 空 markdown）与错误态一致，头部不保留加载占位文案。
+        for token in ("no-minutes", "empty-minutes"):
+            await self.open("?t=" + token)
+            await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "empty")
+            await expect(self.page.locator("#amWhen")).to_have_text("会议时间不可用")
+            await expect(self.page.locator("#amWhen")).not_to_contain_text("正在读取")
+
+    async def test_network_error_keeps_meeting_time_neutral_then_recovers(self):
+        # D6：网络错误（可重试）同样中性化；重试成功后头部恢复真实日期范围。
+        await self.open("?t=flaky-token")
+        await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "error")
+        await expect(self.page.locator("#amWhen")).to_have_text("会议时间不可用")
+        await self.page.locator("#amRetry").click()
+        await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "ready")
+        await expect(self.page.locator("#amWhen")).to_contain_text("2026-12-11")
+        await expect(self.page.locator("#amWhen")).not_to_contain_text("正在读取")
+
     async def test_missing_token_is_expired_style(self):
         await self.open("")
         await expect(self.page.locator("#amStateTitle")).to_have_text("链接已失效，请联系会议主办方")
         await expect(self.page.locator("#amStateText")).to_contain_text("缺少会议查看参数")
         await expect(self.page.locator("#amRetry")).to_be_hidden()
+        # D6：缺参数分支保留自己的具体文案，不被通用的“会议时间不可用”覆盖。
+        await expect(self.page.locator("#amWhen")).to_have_text("未提供会议链接参数")
         # D3：无 token 时复制链接也必须停用，否则会复制出一条打不开的地址。
         await expect(self.page.locator("#amCopy")).to_be_disabled()
         await self.page.screenshot(path=str(SHOTS / "D3-copy-disabled-no-token.png"), full_page=True)

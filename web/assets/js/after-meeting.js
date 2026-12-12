@@ -11,6 +11,8 @@
     var COPY_NOT_FOUND = '这场会议没有可查看的纪要';
     var COPY_NETWORK = '网络异常，纪要没能加载。请检查网络后重试。';
     var COPY_UNKNOWN = '暂时无法查看这场会议的纪要，请稍后再试。';
+    // 会议时间头部：错误/空态换成中性文案，避免看起来仍在加载。
+    var WHEN_UNAVAILABLE = '会议时间不可用';
 
     // 会议资料 / 录屏（B1b 公开单场媒体路由；未落地时由测试 mock 同一契约）。
     var MEDIA_PATH = API_PATH + encodeURIComponent(TOKEN);
@@ -26,6 +28,8 @@
     var retryBtn = document.getElementById('amRetry');
     var tabs = document.getElementById('amTabs');
     var when = document.getElementById('amWhen');
+    // 加载占位文案以页面初始文本为唯一来源，避免 JS/HTML 两处字面量漂移。
+    var WHEN_PENDING = (when.textContent || '').trim() || '正在读取会议时间…';
     var hostNode = document.getElementById('amHost');
     var hostSep = document.getElementById('amHostSep');
     var titleNode = document.getElementById('amTitle');
@@ -63,6 +67,8 @@
     function showState(kind, title, text, retry) {
         body.dataset.state = kind;               // error | empty
         body.setAttribute('aria-busy', 'false');
+        // 主内容已确定错误/空态，头部不能再停在占位文案上。
+        when.textContent = WHEN_UNAVAILABLE;
         stateTitle.textContent = title;
         stateText.textContent = text;
         retryBtn.hidden = !retry;
@@ -73,6 +79,7 @@
     function showLoading() {
         body.dataset.state = 'loading';
         body.setAttribute('aria-busy', 'true');
+        when.textContent = WHEN_PENDING;
         stateBox.hidden = true;
         retryBtn.hidden = true;
         tabs.hidden = true;
@@ -400,8 +407,9 @@
     async function load() {
         if (live.busy) return;
         if (!TOKEN) {
-            when.textContent = '未提供会议链接参数';
             showState('error', COPY_INVALID, '地址里缺少会议查看参数（t），请使用主办方发出的完整链接。', false);
+            // 缺参数是页面自己的已知状态，头部给出具体原因，不套用通用“不可用”。
+            when.textContent = '未提供会议链接参数';
             return;
         }
         live.busy = true;
