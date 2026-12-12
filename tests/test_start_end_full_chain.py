@@ -56,7 +56,7 @@ PNG_1PX = bytes.fromhex(
 MP4_BYTES = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + b"\x00" * 32
 
 
-def _state(**meeting):
+def _state(_avatar=None, **meeting):
     base = {
         "running": False, "state": None, "phase": None,
         "item_title": None, "remaining_sec": None,
@@ -72,7 +72,7 @@ def _state(**meeting):
         "stage": {"online": True, "connected": True, "stale": False},
         "lease": None, "graphic": {"program": None}, "preview": {},
         "captions": {"visible": False, "mode": "all", "recent": []},
-        "audio": {}, "avatar": {}, "display": {},
+        "audio": {}, "avatar": _avatar or {}, "display": {},
     }
 
 
@@ -251,7 +251,7 @@ class StartEndFullChainTest(unittest.IsolatedAsyncioTestCase):
         await expect(self.page.locator("#meetingPhaseTitle")).to_have_text(TITLE)
         await expect(self.page.locator("#meetingPhaseStarts")).to_contain_text("开始时间")
         await expect(self.page.locator("#meetingPhaseCount")).to_contain_text("距开始")
-        await expect(self.page.locator(".bigscreen-live")).to_contain_text("即将开始")
+        await expect(self.page.locator(".bigscreen-live")).to_contain_text("连接中")
         self.assertEqual(await self.page.locator("#meetingPhaseBgm").is_visible(), True)
         # BGM 路由被请求；被浏览器拒绝自动播放时应给「点击开启声音」，成功则显示说明。
         self.assertTrue(await self.page.locator("#meetingPhaseBgmAudio").evaluate(
@@ -260,11 +260,13 @@ class StartEndFullChainTest(unittest.IsolatedAsyncioTestCase):
                                    full_page=True)
 
         # 自动 live（服务端 ticker 的页面效果）：撤开始层、BGM 停止、恢复大屏徽标。
+        # 徽标四态按事实派生：running + 舞台在线 + 画面已 presented 才是「直播中」。
         self.state = _state(
+            _avatar={"conn": "connected", "video": {"presented": True}},
             state="discussing", running=True, phase=None, title=TITLE,
             instance_id="meet-flow-0001", started_at=starts_at - 5 * 60 * 1000)
         await expect(self.page.locator("#meetingPhaseOverlay")).to_be_hidden()
-        await expect(self.page.locator(".bigscreen-live")).to_contain_text("AI 主持中")
+        await expect(self.page.locator(".bigscreen-live")).to_contain_text("直播中")
         await self.page.screenshot(path=str(SHOTS / "C1-flow-live.png"), full_page=True)
 
         # 结束：结束卡标题 + 客户页链接（无二维码依赖）。

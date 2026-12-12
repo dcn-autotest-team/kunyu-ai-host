@@ -1271,7 +1271,7 @@
         body.bigscreen-on { overflow: hidden; }
         body.captions-off :is(#videoCaption, #bigscreenCaption, #programOverlayCaption, #captionAnnounce) { display: none !important; }
         #programOverlayCaption { display: none; position: fixed; z-index: 1899; pointer-events: none; }
-        /* 大屏右上角是「AI 主持中」状态胶囊、右侧是资料层；声音提示改放
+        /* 大屏右上角是会议状态胶囊（待机/连接中/直播中/断连）、右侧是资料层；声音提示改放
            右下角、叠在「退出大屏」上方，三块都不互相遮挡。 */
         #stageOutputRecovery { display: none; position: fixed; z-index: 1899; bottom: 68px; right: 18px; gap: 8px; }
         body.bigscreen-on #stageOutputRecovery { display: flex; }
@@ -1676,7 +1676,7 @@
     <div class="bigscreen-top">
         <img class="bigscreen-logo" data-bigscreen-logo="light" src="/assets/kutai-logo-ink.png" alt="神州鲲泰 KUTAI">
         <img class="bigscreen-logo" data-bigscreen-logo="dark" src="/assets/kutai-logo-white.png" alt="神州鲲泰 KUTAI">
-        <span class="bigscreen-live"><span class="bigscreen-dot"></span>AI 主持中</span>
+        <span class="bigscreen-live" role="status" aria-live="polite" aria-label="大屏状态：待机"><span class="bigscreen-dot" aria-hidden="true"></span>待机</span>
     </div>
     <div class="bigscreen-main">
         <div class="bigscreen-video-wrap">
@@ -5623,7 +5623,17 @@ window.addEventListener('pageshow', function (event) {
     const copyEl = document.getElementById('meetingPhaseCopy');
     const hintEl = document.getElementById('meetingPhaseHint');
     const badge = document.querySelector('.bigscreen-live');
-    const BADGE_HTML = badge ? badge.innerHTML : '';
+    // 大屏右上角徽标只换文案（同一枚 .bigscreen-live + 原 .bigscreen-dot），
+    // 事实源是 ShowState.meeting 与 stage.online / avatar.{conn,stalled,video}。
+    // 四态：待机 / 连接中 / 直播中 / 断连；散场沿用「会议已结束」。
+    const BADGE_LABELS = {
+        standby: '待机',
+        connecting: '连接中',
+        live: '直播中',
+        offline: '断连',
+        closed: '会议已结束',
+    };
+    let badgeState = null;
     const BGM_SRC = '/api/public/bgm';
     const BGM_VOLUME = 0.36;
     let timer = null;
@@ -5643,16 +5653,53 @@ window.addEventListener('pageshow', function (event) {
     function clearTimer() {
         if (timer) { clearInterval(timer); timer = null; }
     }
-    function setBadge(label) {
+    function setBadge(name) {
         if (!badge) return;
-        badge.innerHTML = '<span class="bigscreen-dot"></span>' + label;
+        const key = BADGE_LABELS[name] ? name : 'standby';
+        if (key === badgeState && badge.querySelector('.bigscreen-dot')) return;
+        badgeState = key;
+        const label = BADGE_LABELS[key];
+        badge.innerHTML = '<span class="bigscreen-dot" aria-hidden="true"></span>' + label;
+        badge.setAttribute('aria-label', '大屏状态：' + label);
+        badge.dataset.state = key;
+    }
+    function stageLinkState(state) {
+        const stage = state.stage && typeof state.stage === 'object' ? state.stage : null;
+        const avatar = state.avatar && typeof state.avatar === 'object' ? state.avatar : null;
+        // 舞台 WS 不在线就是真断连；页面在后台只是 stale，仍算在线。
+        if (!(stage && stage.online === true)) return 'offline';
+        const conn = avatar ? String(avatar.conn || '').toLowerCase() : '';
+        if (conn === 'disconnected' || conn === 'error' || conn === 'failed') return 'offline';
+        const video = avatar && avatar.video && typeof avatar.video === 'object' ? avatar.video : null;
+        const frame = stage.frame && typeof stage.frame === 'object' ? stage.frame : null;
+        // 媒体重绑窗口 presented 会短暂回落；用新鲜舞台帧兜底，不闪「连接中」。
+        const frameFresh = !!(frame && frame.available === true &&
+            Number(frame.age_sec) >= 0 && Number(frame.age_sec) <= 5);
+        if (avatar && avatar.stalled === true && !frameFresh) return 'offline';
+        if ((video && video.presented === true) || (frameFresh && conn === 'connected')) return 'live';
+        return 'connecting';
+    }
+    function badgeFor(state, meeting, frozenClosed) {
+        if (!meeting) return 'standby';
+        const phase = String(meeting.phase || '').toLowerCase();
+        const name = String(meeting.state || '').toLowerCase();
+        const running = meeting.running === true;
+        const startedAt = Number(meeting.started_at || 0) || 0;
+        if (!running && (phase === 'starting' || name === 'starting')) return 'connecting';
+        if (!running && (name === 'closed' || name === 'ended' || name === 'failed')) {
+            // 取消 prepare 也落成 closed，但没有 started_at：是待机不是散场。
+            return startedAt > 0 ? 'closed' : 'standby';
+        }
+        if (running || name === 'discussing' || name === 'closing') return stageLinkState(state);
+        // idle：结束卡冻结时沿用「会议已结束」，否则回「待机」，不闪回旧静态文案。
+        if (frozenClosed) return 'closed';
+        return 'standby';
     }
     function hide() {
         clearTimer();
         bgmStop(false);
         overlay.hidden = true;
         document.body.classList.remove('meeting-phase-starting', 'meeting-phase-closed');
-        if (badge) badge.innerHTML = BADGE_HTML;
     }
     function fmt(ms) {
         const total = Math.max(0, Math.floor(ms / 1000));
@@ -5797,7 +5844,6 @@ window.addEventListener('pageshow', function (event) {
             countEl.textContent = '';
             delete countEl.dataset.startsAt;
         }
-        setBadge('即将开始');
         bgmAttempt(meeting);
     }
     function showClosed(info) {
@@ -5824,11 +5870,12 @@ window.addEventListener('pageshow', function (event) {
             hintEl.hidden = false;
             hintEl.textContent = '会议纪要生成中；如已生成，请向主办方索取查看链接。';
         }
-        setBadge('会议已结束');
     }
     function apply(state) {
         if (!state || typeof state !== 'object') return;
         const meeting = state.meeting && typeof state.meeting === 'object' ? state.meeting : null;
+        // 徽标每轮都按事实态刷新，overlay 开关与 safeScene 都不改写它。
+        setBadge(badgeFor(state, meeting, closedInfo));
         if (!meeting) { hide(); return; }
         if (safeScene(state)) { hide(); return; }
         const phase = String(meeting.phase || '').toLowerCase();
