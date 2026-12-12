@@ -1631,6 +1631,7 @@
 </div>
 
 <dialog id="homeVoiceChat" aria-labelledby="homeVoiceTitle">
+    <script src="assets/js/a924-geometry.js?v=1"></script>
     <header class="home-voice-header"><h2 id="homeVoiceTitle">和 AI 对话</h2><span>仅本机</span></header>
     <div class="home-voice-stage">
         <svg class="home-voice-wings" viewBox="0 0 480 224" aria-hidden="true" focusable="false">
@@ -5560,6 +5561,7 @@ initCaptionUi();
 
 </script>
 
+<script src="assets/js/a924-stage-presenter.js?v=1"></script>
 <script>
 (function () {
     var q = new URLSearchParams(location.search);
@@ -5586,7 +5588,7 @@ initCaptionUi();
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261212-audio-observation';
+    var show = '/assets/js/show-agent.js?v=20261213-stage-presenter';
     if (forced === '0') return load(legacy);
     if (forced === '1') return load(show);
     // 自动探测：Show Control Plane 已部署就切 v1，否则保持 v0。

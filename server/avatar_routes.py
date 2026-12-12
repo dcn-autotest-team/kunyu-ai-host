@@ -323,7 +323,10 @@ async def list_avatars(request):
             if poster_rel:
                 version = int(os.path.getmtime(os.path.join(avatar_dir, poster_rel)))
                 item['poster'] = f"{origin}/api/avatar/{safe_id}/poster?v={version}"
-        return json_ok(data={"avatars": avatars})
+        # Browser presenters are not trainable human templates, GPU IDs or upload jobs.
+        return json_ok(data={"avatars": avatars, "procedural_presenters": [
+            {"id": "a924-glide-b", "name": "鲲泰双翼", "kind": "procedural-stage"}
+        ]})
     except Exception as e:
         logger.exception("list_avatars error:")
         return json_error(str(e))

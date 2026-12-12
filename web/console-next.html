@@ -260,6 +260,7 @@ html[data-theme="light"] .kpi.good .kpi-value{color:#15803d}
 .diag-checks li[data-tone=ok] .mark{color:#63c78a}
 .diag-checks li[data-tone=bad] .mark{color:var(--live)}
 .diag-checks .msg{min-width:0;overflow-wrap:anywhere}
+.host-surface-choice{display:grid;grid-template-columns:minmax(110px,144px) minmax(0,1fr);align-items:center;gap:7px 12px;padding:10px 0 14px;border-bottom:1px solid var(--line)}.host-surface-choice h4{grid-column:1/-1;margin:0}.host-library .host-surface-choice img{grid-column:1;grid-row:2/6;width:100%;height:auto;aspect-ratio:16/9;object-fit:contain;border-radius:6px}.host-surface-choice label{font-size:.78em;color:var(--soft)}.host-surface-choice select,.host-surface-choice button{grid-column:2;min-width:0}.host-surface-choice small{grid-column:1/-1;color:var(--soft)}
 </style><link rel="stylesheet" href="/assets/deck-desk.css"><link rel="stylesheet" href="/assets/materials-hub.css?v=20261211-hub"><link rel="stylesheet" href="/assets/host-profile.css?v=4"><link rel="stylesheet" href="/assets/meeting-agenda-desk.css?v=20261210-doc"><link rel="stylesheet" href="/assets/director-agenda-board.css?v=20261212-cue-actions"><script defer src="/assets/theme.js"></script><script src="/assets/js/control-token.js?v=20261211-tokenpersist"></script>
 <style id="kv-polish-v4">
 /* 编导台 · 工艺打磨：面板层次 / 侧栏交互反馈（只做质感，不改布局与逻辑） */
@@ -1340,6 +1341,50 @@ function selectSource(kind){
          // 当前节目正在用的形象，默认选中它，避免面板和实际画面对不上。
          inUse:!!a.in_use}
      }).sort((a,b)=>Number(b.inUse)-Number(a.inUse)||Number(b.ready)-Number(a.ready));
+     // A browser presenter is a composition choice, not an avatar/voice activation.
+     // Selection here is local. Only an explicit take from the lease holder changes stage state.
+     const procedural=data.data.procedural_presenters?.find(p=>p.id==='a924-glide-b'&&p.kind==='procedural-stage');
+     if(procedural&&oneTake){
+       const wrap=el('section',''),head=el('h4','舞台主持画面'),select=el('select',''),commit=button('确认切换',applyPresenter),
+         hint=el('small',''),label=el('label','主持画面');
+       select.id='stagePresenterChoice';label.htmlFor=select.id;
+       for(const [id,name] of [['native','当前真人'],[procedural.id,procedural.name]]){
+         const option=el('option',name);option.value=id;select.append(option);
+       }
+       let busy=false,touched=false; const authorized=()=>{const s=KunyuRehearsal.state,st=KunyuRehearsal.status();
+         return rehearsalOn()&&st.writable&&st.stageOnline&&!rehearsalSafe()&&
+           ['avatar_live','lower_third'].includes(s?.program?.scene)&&s?.graphic?.program?.layout!=='full'&&s?.graphic?.program?.kind!=='deck'&&s?.program?.data?.note!=='kunyu:title-card';};
+       const syncPresenter=()=>{const current=KunyuRehearsal.state?.display?.presenter||'native';
+         if(!touched)select.value=current;
+         commit.disabled=busy||select.value===current||!authorized();
+         hint.textContent=busy?'等待主舞台确认':!authorized()?'需取得播控权，并切到主持画面':
+           select.value!==current?'待确认':'当前画面：'+(current==='native'?'真人':procedural.name);};
+       async function applyPresenter(){if(busy||!authorized())return;
+         const presenter=select.value,lease=KunyuRehearsal.status().leaseId,
+           previous=KunyuRehearsal.state?.display?.presenter||'native';
+         busy=true;syncPresenter();
+         try{const r=await KunyuRehearsal.command('presenter_set',{presenter,confirm:true},{
+           guard:(s,st)=>tools.isConnected&&ticket===uploadTicket&&select.value===presenter&&st.leaseId===lease&&
+             (s?.display?.presenter||'native')===previous&&authorized()});
+           if(r.degraded||r.stage_result?.applied!==true||r.stage_result?.presenter!==presenter)
+             throw Error('未收到主舞台画面确认');
+           touched=false;note(presenter==='native'?'已切回真人':'鲲泰双翼已上屏','stage');
+         }catch(err){note(err.message,'error')}finally{busy=false;syncPresenter();}}
+       select.onchange=()=>{touched=true;syncPresenter()};select.onfocus=syncPresenter;
+       const file=el('input','');file.type='file';file.accept='.json,application/json';file.hidden=true;
+       wrap.className='host-surface-choice';
+       const importButton=button('导入形象包',()=>file.click());
+       file.onchange=async()=>{const item=file.files?.[0];file.value='';if(!item)return;
+         try{if(item.size>512)throw Error('不是支持的主持形象包');
+           const chosen=window.KunyuPresenterPack.parse(await item.text());if(!tools.isConnected||ticket!==uploadTicket)return;
+           select.value=chosen;touched=true;syncPresenter();note('已选中鲲泰双翼，未切换舞台');
+         }catch(error){if(tools.isConnected)note(error.message,'error')}};
+       const poster=el('img','');poster.src='assets/a924-stage-poster.webp';poster.alt='鲲泰双翼';poster.width=144;poster.height=81;
+       hint.setAttribute('role','status');wrap.append(head,poster,label,select,commit,importButton,file,hint);library.prepend(wrap);syncPresenter();
+       if(new URLSearchParams(location.search).get('host_library')==='1'){library.hidden=false;toggle.setAttribute('aria-expanded','true');toggle.textContent='收起形象库'}
+       const existingPaint=paintAvatarLink;paintAvatarLink=()=>{existingPaint?.();syncPresenter();};
+       toggle.disabled=false;
+     }
      if(!choices.length){sourceAvatar=null;avatarLibState='empty';title.textContent='暂无已就绪的形象';refreshApply();return}
      const current=choices.find(a=>a.inUse);
      avatarLibState='ready';
@@ -1356,7 +1401,7 @@ function selectSource(kind){
        const changed=sourceAvatar?.id!==a.id;sourceAvatar=a;portrait(thumb,a);title.textContent=a.name;
        if(fromLibrary&&changed&&oneTake)voice.reset();
        refreshAvatarSelection();
-       for(const item of library.querySelectorAll('button'))item.setAttribute('aria-pressed',String(item.dataset.id===a.id));
+       for(const item of library.querySelectorAll('button[data-id]'))item.setAttribute('aria-pressed',String(item.dataset.id===a.id));
        if(fromLibrary){library.hidden=true;toggle.textContent='更换形象';toggle.setAttribute('aria-expanded','false');voice.select.focus()}
      }
      for(const ready of [true,false]){
@@ -2021,8 +2066,12 @@ try{
 }catch(_){}
 const panelParam=new URLSearchParams(location.search).get('panel');
 if(panelParam==='diag')openOps('check');
-else if(['host','avatar','guest','standby'].includes(panelParam))selectSource(panelParam==='host'?'avatar':panelParam)
+else if(panelParam==='avatar'&&new URLSearchParams(location.search).get('host_library')==='1'){
+ // The deep link needs later inline stage/lease helpers. Do not run it mid-parser.
+ document.addEventListener('DOMContentLoaded',()=>selectSource('avatar'),{once:true});
+}else if(['host','avatar','guest','standby'].includes(panelParam))selectSource(panelParam==='host'?'avatar':panelParam)
 </script>
+<script src="assets/js/presenter-pack.js?v=1"></script>
 <script src="assets/js/director-meeting-return.js?v=20261212-runshow"></script>
 <script src="assets/js/copy-assist.js?v=inline1"></script><script>
 /* 彩排模式：?rehearsal=1 时把上屏/回切/安全动作接到真实 Show Control，
