@@ -75,20 +75,25 @@
                     if (token) headers['X-Control-Token'] = token;
                 } catch {}
                 // Relative to the console document, including its /kunyu/ reverse-proxy prefix.
-                const resp = await fetch('./api/programme/copy-assist', {method:'POST', credentials:'same-origin',
-                    redirect:'error', headers, signal:req.signal, body:JSON.stringify(body)});
-                if (!resp.ok) {
-                    if (resp.status === 401 || resp.status === 403) throw Error('请先在编导台授权，原稿未变。');
+                const resp = await fetch(new URL('api/programme/copy-assist', location.href), {method:'POST',
+                    credentials:'same-origin', mode:'same-origin', redirect:'error', headers, signal:req.signal, body:JSON.stringify(body)});
+                if (resp.status !== 200) {
+                    if (resp.status === 401) throw Error('请先在编导台授权，原稿未变。');
+                    if (resp.status === 403) throw Error('请从已授权的编导台入口重试。原稿未变。');
                     if (resp.status === 429) throw Error('AI 正忙，请稍后重试。');
                     throw Error('AI 暂不可用，原稿未变。');
                 }
+                if (resp.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+                    throw Error('未收到有效草稿，请重试。原稿未变。');
+                }
                 const data = await resp.json();
-                const txt = typeof data.text === 'string' && data.text.trim();
+                const txt = typeof data?.text === 'string' && Object.keys(data).length === 1 && data.text.trim();
                 if (!txt || txt.length > limit) throw Error('草稿为空或过长，请重试。');
                 if (type === 'qa' && !/(?:问|提问|问题)\s*[:：]\s*\S[\s\S]*?(?:答|回答|答案)\s*[:：]\s*\S/.test(txt)) {
                     throw Error('未生成完整问答，请重试。');
                 }
                 if (active !== req) return;
+                if (req.signal.aborted) throw Error();
                 if (!current(source)) { reset(); return; }
                 review = source;
                 suggestion.maxLength = limit;
@@ -100,8 +105,10 @@
                 if (active !== req) return;
                 if (!current(source)) { reset(); return; }
                 // Never expose untrusted response bodies or browser exception details.
-                const known = ['请先在编导台授权，原稿未变。','AI 正忙，请稍后重试。','AI 暂不可用，原稿未变。','草稿为空或过长，请重试。','未生成完整问答，请重试。'];
-                fail(known.includes(err?.message) ? err.message : '生成未完成，原稿未变。');
+                const known = ['请先在编导台授权，原稿未变。','请从已授权的编导台入口重试。原稿未变。','AI 正忙，请稍后重试。',
+                    'AI 暂不可用，原稿未变。','草稿为空或过长，请重试。','未生成完整问答，请重试。'];
+                fail(req.signal.aborted ? '等待超时，请重试。原稿未变。' :
+                    known.includes(err?.message) ? err.message : '未收到有效草稿，请重试。原稿未变。');
             } finally {
                 clearTimeout(deadline);
                 if (active === req) { active = null; root.removeAttribute('aria-busy'); }

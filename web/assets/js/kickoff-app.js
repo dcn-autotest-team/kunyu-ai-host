@@ -558,16 +558,34 @@
       if(!raw.trim() || [...raw].length>6000) {sourceStatus.textContent='每次可解析 1–6000 字，请先核对原文。';return;}
       const current=aiRequest=new AbortController(); parseAI.disabled=true;
       sourceStatus.textContent='正在用本机 AI 整理，原节目单不变。';
+      const deadline=setTimeout(()=>current.abort(),35000);
+      let message='本机 AI 暂不可用，可重试或按原文生成。';
       try {
         const headers={'Content-Type':'application/json'};
         try {const token=localStorage.getItem('kunyu_control_token_v1');if(token)headers['X-Control-Token']=token;} catch {}
-        const res=await fetch(new URL('./api/programme/rundown-draft',location.href),{method:'POST',
-          headers,credentials:'same-origin',signal:current.signal,body:JSON.stringify({source:raw})});
-        if(!res.ok) {
-          const body=await res.json().catch(()=>({}));throw Error(body.message||'本机 AI 不可用，可按原文生成。');
-        }
-        const body=await res.json(), cues=parser.toCues(body.rows,core);
+        const res=await fetch(new URL('api/programme/rundown-draft',location.href),{method:'POST',
+          headers,credentials:'same-origin',mode:'same-origin',redirect:'error',signal:current.signal,body:JSON.stringify({source:raw})});
         if(current!==aiRequest || source.value!==raw || revision!==ticket || !canEdit()) return;
+        if(res.status!==200) {
+          sourceStatus.textContent=({
+            401:'请先在编导台授权，或按原文生成。',403:'请从已授权的编导台入口重试，或按原文生成。',
+            422:'AI 未能核对环节，请检查原文或按原文生成。',429:'AI 正忙，请稍后重试或按原文生成。'
+          })[res.status]||message;
+          return;
+        }
+        message='未收到有效的环节草稿，请重试或按原文生成。';
+        if(res.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json') {
+          sourceStatus.textContent=message;return;
+        }
+        const body=await res.json();
+        if(current!==aiRequest || source.value!==raw || revision!==ticket || !canEdit()) return;
+        if(current.signal.aborted) throw Error();
+        if(!Array.isArray(body?.rows) || Object.keys(body).length!==1 || !body.rows.length || body.rows.length>64 ||
+            !body.rows.every(row=>row && Object.keys(row).length===4 &&
+              ['title','time','owner','script'].every(k=>typeof row[k]==='string') && row.title.trim())) {
+          sourceStatus.textContent=message;return;
+        }
+        const cues=parser.toCues(body.rows,core);
         aiDraft={cues,raw,ticket};
         for(let i=0;i<cues.length;i++){
           const c=cues[i], row=make('li','',c.title+' · '+(body.rows[i].time ? c.minutes+' 分钟':'待填时长')+(c.owner?' · '+c.owner:''));
@@ -575,9 +593,10 @@
         }
         sourceStatus.textContent='已整理 '+cues.length+' 个环节。核对后再使用，当前节目单未变。';
         buildLabel();
-      } catch (error) {
-        if(current===aiRequest) sourceStatus.textContent=error.message||'本机 AI 不可用，可按原文生成。';
+      } catch {
+        if(current===aiRequest) sourceStatus.textContent=current.signal.aborted?'解析超时，请重试或按原文生成。':message;
       } finally {
+        clearTimeout(deadline);
         if(current===aiRequest) {aiRequest=null;parseAI.disabled=false;
           if(revision!==ticket)sourceStatus.textContent='编辑状态已改变，请重新解析。';}
       }
