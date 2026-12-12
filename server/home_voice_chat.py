@@ -105,9 +105,6 @@ async def _sentences(res, *, early_question=False):
                 if early_question:
                     first = _SHORT_OPENING.match(pending)
                 first = first or _OPENING_PAUSE.search(pending, 9)
-                # Never treat a pause inside marked-up text as a short opener.
-                if first and re.search(r"[*_`\[\]]", pending[:first.end()]):
-                    first = None
             candidates = [end.end()] if end else []
             if first:
                 candidates.append(first.end())

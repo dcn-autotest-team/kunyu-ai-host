@@ -194,8 +194,8 @@ class StreamTurn(unittest.IsolatedAsyncioTestCase):
             ["今天到会人数共计1,", "500名。"],
             ["下午的会议改到１４：", "３０开始。"],
             ["会议为下午三点", "三十分。"],
-            ["请查看 `kunyu", ",version` 格式。"],
-            ["**会议将在三点开始", "，请留意**。"],
+            ["请看 `ID", ",value` 格式。"],
+            ["**会议三点开始", "，请留意**。"],
             ["Hello, ", "world!"],
             ["好", "。"],
         ]:
@@ -236,6 +236,23 @@ class StreamTurn(unittest.IsolatedAsyncioTestCase):
         async with self.session.post(self.path, headers=self.headers, json={"messages": history}) as response:
             self.assertEqual(await event(response), ("sentence", {"text": "会议三点开始，请提前十分钟到场。"}))
             self.assertEqual(await event(response), ("done", {}))
+
+    async def test_closed_markers_do_not_delay_a_followup(self):
+        history = [{"role": "user", "content": "继续。"},
+                   {"role": "assistant", "content": "好的。"},
+                   {"role": "user", "content": "还有呢？"}]
+        for opening in ("A **summary** is ready,", "请查看**会议议程**，",
+                        "Please read `kunyu`,", "查询会议 [时间](agenda)，"):
+            with self.subTest(opening=opening):
+                self.hold.clear()
+                self.chunks = [opening]
+                self.tail = ["请继续。"]
+                async with self.session.post(self.path, headers=self.headers, json={"messages": history}) as res:
+                    early = await asyncio.wait_for(event(res), 1)
+                    self.assertEqual(early, ("sentence", {"text": opening}))
+                    self.hold.set()
+                    self.assertEqual(await event(res), ("sentence", {"text": "请继续。"}))
+                    self.assertEqual(await event(res), ("done", {}))
 
     async def test_long_answer_starts_without_final_punctuation(self):
         self.chunks = ["这是一段没有任何标点的中文长答复" * 3]
