@@ -194,13 +194,18 @@ class StageAudio:
         return (not state["audio"]["muted"]
                 and (self._clip_fence is None or self._fence(state) == self._clip_fence))
 
-    def watch(self, generation):
+    def watch(self, generation, checks=0):
         if generation != self.generation:
             return
         if not self.valid(generation):
             self.revoke()
         else:
-            self.timer = asyncio.get_running_loop().call_later(.5, self.watch, generation)
+            # Only burst during the bound cue's final handoff; ordinary playback
+            # retains the existing half-second cadence.
+            if checks and self._clip_fence is not None:
+                self.timer = asyncio.get_running_loop().call_later(.025, self.watch, generation, checks - 1)
+            else:
+                self.timer = asyncio.get_running_loop().call_later(.5, self.watch, generation)
 
     async def play(self, lease, revision, produce, *, request_id=None):
         admitted = self.validate(lease, revision)
@@ -267,6 +272,9 @@ class StageAudio:
                 if timeout <= 0:
                     raise asyncio.TimeoutError
                 action = "stage_audio_commit"
+                if self.timer:
+                    self.timer.cancel()
+                self.timer = asyncio.get_running_loop().call_later(.025, self.watch, generation, 7)
             response = await self.bridge.send_command(action, args, revision, timeout=timeout)
             if not self.valid(generation):
                 raise error("提醒已被停止。", 409, "cancelled")

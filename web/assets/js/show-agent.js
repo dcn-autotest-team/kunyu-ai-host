@@ -956,6 +956,10 @@
         clip.ready = false; // a delayed duplicate cannot start this clip twice
         try {
             checkStageClip(clip);
+            // Keep the decoder silent briefly for a revocation already in
+            // transit on this same socket (host speaker edits need no slide change).
+            await Promise.race([clip.cancelled, new Promise(resolve => setTimeout(resolve, 80))]);
+            checkStageClip(clip);
             const seeked = new Promise(resolve => clip.el.addEventListener('seeked', resolve, {once: true}));
             clip.el.loop = false;
             clip.el.currentTime = 0;

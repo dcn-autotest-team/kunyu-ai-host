@@ -25,7 +25,8 @@ from server.show_state import ShowState
 WEB = Path(__file__).resolve().parents[1] / 'web'
 SCENARIOS = ['synth-legacy', 'synth-page', 'download-page', 'download-speaker', 'download-cue',
              'download-lease', 'download-stop', 'play-page', 'play-stop', 'play-cue', 'play-speaker', 'play-lease',
-             'ready-page', 'ready-speaker', 'ready-cue', 'ready-lease', 'ready-stop']
+             'ready-page', 'ready-speaker', 'ready-cue', 'ready-lease', 'ready-stop',
+             'commit-speaker', 'commit-cue', 'commit-lease', 'commit-stop']
 
 
 def tone():
@@ -57,6 +58,31 @@ WebSocket.prototype.send = function(raw) {
         }
     }
     return wsSend.call(this, raw);
+};
+window.WebSocket = class extends WebSocket {
+    constructor(...args) {
+        super(...args);
+        let held = [], paused = false;
+        this.addEventListener('message', evt => {
+            if (typeof evt.data !== 'string') return;
+            // Hold the last server-to-stage permission and subsequent frames
+            // in actual WS order, never reorder a newer stop before that grant.
+            const action = JSON.parse(evt.data)?.action;
+            if (window.holdCommit && !paused && !window.delayedCommit && action === 'stage_audio_commit') {
+                paused = window.delayedCommit = true;
+                window.releaseCommit = () => {
+                    paused = false;
+                    for (const data of held) this.dispatchEvent(new MessageEvent('message', {data}));
+                    held = [];
+                };
+            }
+            if (paused) {
+                if (action === 'stage_audio_stop') window.heldStop = true;
+                held.push(evt.data);
+                evt.stopImmediatePropagation();
+            }
+        });
+    }
 };
 window.Audio = class extends Audio {
     constructor(...args) {
@@ -203,8 +229,12 @@ async def exercise(primary, control, name):
                 await stage.evaluate('window.delayNativePlay=true')
             if when == 'ready':
                 await stage.evaluate('window.delayReady=true')
+            if when == 'commit':
+                await stage.evaluate('window.holdCommit=true')
             await director.click('#stageAudioSend')
-            if when == 'ready':
+            if when == 'commit':
+                await until(stage, 'typeof window.releaseCommit === "function"')
+            elif when == 'ready':
                 await until(stage, 'typeof window.releaseReady === "function"')
             elif when == 'play':
                 await until(stage, 'waitingToPlay')
@@ -222,23 +252,24 @@ async def exercise(primary, control, name):
                 brain.agenda[0]['speaker'] = '乙'
             elif event == 'cue':
                 brain.current, brain.item_started_at = 1, 20.
-                await deck('b')
+                if when != 'commit':
+                    await deck('b')  # final frame test advances only the host cursor
             elif event == 'lease':
                 await command('lease_takeover', expected_lease_id=state.active_lease()['id'])
             elif event == 'stop':
                 await director.click('#stageAudioStop')
-                await until(director, "document.getElementById('stageAudioStatus').textContent==='已停止语音提醒'")
+                if when == 'commit':
+                    await until(stage, 'window.heldStop')
+                else:
+                    await until(director, "document.getElementById('stageAudioStatus').textContent==='已停止语音提醒'")
             resume.set()
-            if when == 'ready':
+            if when == 'commit':
+                await stage.evaluate('releaseCommit()')
+            elif when == 'ready':
                 await stage.evaluate('releaseReady()')
             elif when == 'play':
                 await stage.evaluate('releasePlay()')
-            try:
-                await asyncio.wait_for(done.wait(), 5)
-            except TimeoutError:
-                print('timeout', name, 'pending WS', list(bridge.pending), 'lane',
-                      bridge.stage_audio.request_id, await stage.evaluate('readyCount'))
-                raise
+            await asyncio.wait_for(done.wait(), 5)
             assert downloads == [len(raw)], downloads
             if event in ('legacy', 'page'):
                 await until(stage, 'clips[0]?.currentTime>.10 && !clips[0].paused')
@@ -259,6 +290,8 @@ async def exercise(primary, control, name):
                 starts = await stage.evaluate('playing')
                 assert starts == 0, (name, status, 'audible starts', starts)
                 assert status == [409] or (event == 'stop' and status == ['client-abort']), status
+                if event == 'stop':
+                    await until(director, "document.getElementById('stageAudioStatus').textContent==='已停止语音提醒'")
                 assert bridge.stage_audio.clip is None, 'voice lane not released'
                 await until(stage, 'released()')
                 print(name, 'OK: no late playback', status, flush=True)
