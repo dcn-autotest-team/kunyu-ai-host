@@ -46,6 +46,11 @@ MEDIA_MINUTES = {GOOD_TOKEN, MEDIA_BOTH, MEDIA_NONE, DECK_ONLY, REC_ONLY, MEDIA_
 # 客户页必须隐藏这一段；单独一个 token，避免改动既有 34 条用例的 fixture。
 EVIDENCE_TOKEN = "evidence-minutes-20261211"
 
+# R35：空纪要但 meeting 已知起止时间 → 头部保留真实范围；无时间 → 中性文案，不编造。
+EMPTY_NO_TIME = "empty-minutes-no-time"
+FLAKY_EMPTY = "flaky-empty-token"
+NOT_FOUND_WITH_MEETING = "not-found-with-meeting"
+
 # 1x1 PNG：页图存在性足够，避免测试依赖真实 PPT 资产。
 PNG_1PX = (
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
@@ -203,8 +208,14 @@ class AfterMeetingStaticTest(unittest.TestCase):
         self.assertIn("expired_token", js)
         self.assertIn("invalid_token", js)
         # D6：错误/空态把会议时间头部中性化，不允许停留在加载占位文案。
+        # R35：空纪要若已拿到真实 meeting 起止时间，则保留该范围，不覆盖成“不可用”。
         self.assertIn("会议时间不可用", js)
-        self.assertRegex(js, r"function showState[\s\S]*?when\.textContent\s*=\s*WHEN_UNAVAILABLE")
+        self.assertRegex(
+            js,
+            r"function showState[\s\S]*?when\.textContent\s*=\s*live\.whenRange\s*\|\|\s*WHEN_UNAVAILABLE",
+        )
+        self.assertRegex(js, r"var range = rangeText\(started, ended\);\s*live\.whenRange = range")
+        self.assertRegex(js, r"function showLoading[\s\S]*?live\.whenRange = ''")
         self.assertIn("未提供会议链接参数", js)
         self.assertIn("window.print()", js)
         self.assertIn("text/markdown", js)
@@ -328,6 +339,17 @@ class AfterMeetingBrowserTest(unittest.IsolatedAsyncioTestCase):
                 return web.json_response({"code": 0, "data": {"meeting": dict(MEETING), "markdown": MARKDOWN}})
             if token == "empty-minutes":
                 return web.json_response(empty)
+            if token == EMPTY_NO_TIME:
+                # 只有标题/主持人、没有起止时间：不得编造日期。
+                return web.json_response(
+                    {"ok": True, "data": {"meeting": {"title": "产品联调周会", "host": "李雷"}, "markdown": ""}}
+                )
+            if token == FLAKY_EMPTY:
+                seen = self.flaky.get(token, 0) + 1
+                self.flaky[token] = seen
+                if seen == 1:
+                    return web.json_response({"ok": False, "error": {"code": "upstream_unavailable"}}, status=503)
+                return web.json_response(empty)
             if token == "expired-token":
                 return web.json_response({"ok": False, "error": {"code": "expired_token"}}, status=410)
             if token == "invalid-token":
@@ -336,6 +358,11 @@ class AfterMeetingBrowserTest(unittest.IsolatedAsyncioTestCase):
                 return web.json_response({"ok": False, "error": {"code": "share_unavailable"}}, status=403)
             if token == "no-minutes":
                 return web.json_response({"ok": False, "error": {"code": "minutes_not_found"}}, status=404)
+            if token == NOT_FOUND_WITH_MEETING:
+                # 前瞻：404 错误体里带 meeting 时（服务端将来可这样给），空态也应显示已知时间。
+                return web.json_response(
+                    {"ok": False, "code": "minutes_not_found", "meeting": dict(MEETING)}, status=404
+                )
             if token == "weird-title":
                 weird = dict(MEETING, title='  产品/联调:周会*?"<>| 第二行\n')
                 return web.json_response({"ok": True, "data": {"meeting": weird, "markdown": MARKDOWN}})
@@ -491,12 +518,50 @@ class AfterMeetingBrowserTest(unittest.IsolatedAsyncioTestCase):
                 await self.page.screenshot(path=str(SHOTS / screenshot), full_page=True)
 
     async def test_empty_states_do_not_leave_meeting_time_loading(self):
-        # D6：空态（无纪要 / 空 markdown）与错误态一致，头部不保留加载占位文案。
-        for token in ("no-minutes", "empty-minutes"):
-            await self.open("?t=" + token)
-            await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "empty")
-            await expect(self.page.locator("#amWhen")).to_have_text("会议时间不可用")
-            await expect(self.page.locator("#amWhen")).not_to_contain_text("正在读取")
+        # D6：服务端只说“没有纪要”（404 minutes_not_found，没有 meeting 数据）时，头部中性化。
+        await self.open("?t=no-minutes")
+        await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "empty")
+        await expect(self.page.locator("#amWhen")).to_have_text("会议时间不可用")
+        await expect(self.page.locator("#amWhen")).not_to_contain_text("正在读取")
+
+    async def test_empty_minutes_keeps_known_meeting_range(self):
+        # R35：空 markdown 但 applyMeeting 已拿到真实起止时间 → 客户仍能看到会议时间段。
+        await self.open("?t=empty-minutes")
+        await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "empty")
+        await expect(self.page.locator("#amWhen")).to_contain_text("2026-12-11")
+        await expect(self.page.locator("#amWhen")).to_contain_text(re.compile(r"\d{2}:\d{2}–\d{2}:\d{2}"))
+        await expect(self.page.locator("#amWhen")).not_to_contain_text("会议时间不可用")
+        await expect(self.page.locator("#amWhen")).not_to_contain_text("正在读取")
+        # 正文仍是空纪要说明，复制链接保持停用。
+        await expect(self.page.locator("#amStateTitle")).to_have_text("这场会议没有可查看的纪要")
+        await expect(self.page.locator("#amCopy")).to_be_disabled()
+        await self.page.screenshot(path=str(SHOTS / "R35-empty-known-range.png"), full_page=True)
+
+    async def test_not_found_with_meeting_payload_keeps_known_range(self):
+        # 前瞻：404 minutes_not_found 若带 meeting（同一有效 token），空态也要显示已知时间。
+        await self.open("?t=" + NOT_FOUND_WITH_MEETING)
+        await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "empty")
+        await expect(self.page.locator("#amStateTitle")).to_have_text("这场会议没有可查看的纪要")
+        await expect(self.page.locator("#amWhen")).to_contain_text("2026-12-11")
+        await expect(self.page.locator("#amWhen")).not_to_contain_text("会议时间不可用")
+
+    async def test_empty_minutes_without_time_stays_neutral(self):
+        # R35：没有真实 meeting 时间时只给中性文案，绝不编造日期。
+        await self.open("?t=" + EMPTY_NO_TIME)
+        await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "empty")
+        await expect(self.page.locator("#amWhen")).to_have_text("会议时间不可用")
+        await expect(self.page.locator("#amWhen")).not_to_contain_text("2026")
+        await expect(self.page.locator("#amWhen")).not_to_contain_text("正在读取")
+
+    async def test_error_retry_into_empty_keeps_known_meeting_range(self):
+        # R35 + D6：错误态先中性化；重试进入空纪要时头部恢复真实范围，而不是停在“不可用”。
+        await self.open("?t=" + FLAKY_EMPTY)
+        await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "error")
+        await expect(self.page.locator("#amWhen")).to_have_text("会议时间不可用")
+        await self.page.locator("#amRetry").click()
+        await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "empty")
+        await expect(self.page.locator("#amWhen")).to_contain_text("2026-12-11")
+        await expect(self.page.locator("#amWhen")).not_to_contain_text("会议时间不可用")
 
     async def test_network_error_keeps_meeting_time_neutral_then_recovers(self):
         # D6：网络错误（可重试）同样中性化；重试成功后头部恢复真实日期范围。

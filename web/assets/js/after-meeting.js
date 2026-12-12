@@ -41,7 +41,8 @@
         transcript: document.getElementById('amViewTranscript')
     };
     var tabButtons = Array.prototype.slice.call(document.querySelectorAll('.am-tab'));
-    var live = { markdown: '', view: 'summary', busy: false, loaded: false, recName: '' };
+    // whenRange：applyMeeting 已算出的真实日期范围；空态时保留它，客户仍能看到会议何时开的。
+    var live = { markdown: '', view: 'summary', busy: false, loaded: false, recName: '', whenRange: '' };
 
     var deckSection = document.getElementById('amDeckSection');
     var deckMeta = document.getElementById('amDeckMeta');
@@ -68,7 +69,8 @@
         body.dataset.state = kind;               // error | empty
         body.setAttribute('aria-busy', 'false');
         // 主内容已确定错误/空态，头部不能再停在占位文案上。
-        when.textContent = WHEN_UNAVAILABLE;
+        // 空纪要分支已用真实 meeting 时间写过头（live.whenRange）时保留，不覆盖成“不可用”。
+        when.textContent = live.whenRange || WHEN_UNAVAILABLE;
         stateTitle.textContent = title;
         stateText.textContent = text;
         retryBtn.hidden = !retry;
@@ -79,6 +81,8 @@
     function showLoading() {
         body.dataset.state = 'loading';
         body.setAttribute('aria-busy', 'true');
+        // 每一轮加载都从占位开始，避免上一轮/上一次重试的真实范围串到新的错误态。
+        live.whenRange = '';
         when.textContent = WHEN_PENDING;
         stateBox.hidden = true;
         retryBtn.hidden = true;
@@ -364,6 +368,7 @@
         titleNode.textContent = title;
         document.title = title + ' · 会议纪要 · 鲲语';
         var range = rangeText(started, ended);
+        live.whenRange = range;
         when.textContent = range || '会议时间未记录';
         var host = meeting && typeof meeting.host === 'string' ? meeting.host.trim() : '';
         if (hostNode) {
@@ -384,6 +389,10 @@
     function fail(payload, status) {
         var code = codeOf(payload);
         if (code === 'minutes_not_found') {
+            // 服务端若在错误体里带上 meeting（同一有效 token 内），先用它写标题/时间再进空态；
+            // 今天 host_routes 的 404 不带 meeting，这条只是向前兼容，不改变现有空态语义。
+            var known = payload && (payload.meeting || (payload.data && payload.data.meeting));
+            if (known) applyMeeting(known, '');
             showState('empty', COPY_NOT_FOUND, '这场会议结束时没有生成可查看的纪要内容。', false);
             return;
         }
