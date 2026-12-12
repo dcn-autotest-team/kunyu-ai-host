@@ -170,7 +170,7 @@
             white-space: nowrap;
         }
         .hist-chip::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--hist-ink-3); }
-        /* 「无来源标记」提示：沿用中性 chip，只做弱提示，不参与分类。 */
+        /* 「无标题记录」提示：沿用中性 chip，只做弱提示，不参与分类。 */
         .hist-source { margin-left: 8px; vertical-align: middle; }
         .hist-chip.is-live::before { background: var(--kt-success, #7EE2A8); }
         .hist-chip.is-closing::before { background: var(--kt-warning, #FBBF24); }
@@ -478,12 +478,11 @@
             return TEST_MARK.test(text);
         }
 
-        // 「无来源标记」：没有可识别的实例来源（默认实例）或标题只有 1 个字（如「a」）。
-        // 已有明确测试标记的记录不算（如 host-baseline 的空标题），只做中性提示，
+        // 「无标题记录」：标题为空或去空格后只有 1 个字（如「a」）。
+        // 只描述标题状态这个事实，不推断来源（instance_id=default 但标题完整的不算），
         // 不参与「全部/正式/测试」分类，也不改分页/详情/导出。
-        function hasNoSourceMark(item) {
-            if (String(item.instance_id || '').trim() === 'default') return true;
-            return String(item.title || '').trim().length <= 1 && !isTestMeeting(item);
+        function hasUntitledTitle(item) {
+            return String(item.title || '').trim().length <= 1;
         }
 
         function visibleItems() {
@@ -541,10 +540,10 @@
                 var nameCell = node('td');
                 nameCell.appendChild(node('span', 'hist-name' + (item.title ? '' : ' is-empty'),
                     item.title || '未命名会议'));
-                if (hasNoSourceMark(item)) {
-                    var sourceBadge = node('span', 'hist-chip hist-source', '无来源标记');
-                    sourceBadge.setAttribute('title', '没有可识别的来源编号或会议名称');
-                    nameCell.appendChild(sourceBadge);
+                if (hasUntitledTitle(item)) {
+                    var untitledBadge = node('span', 'hist-chip hist-source', '无标题记录');
+                    untitledBadge.setAttribute('title', '这场会议没有会议名称，或名称只有 1 个字');
+                    nameCell.appendChild(untitledBadge);
                 }
                 if (item.host) {
                     nameCell.appendChild(node('span', 'hist-host', '主持人 · ' + item.host));
