@@ -368,6 +368,11 @@ class Handler(BaseHTTPRequestHandler):
         body = b"Kunyu: authentication required\n"
         self.send_response(401)
         self.send_header("WWW-Authenticate", 'Basic realm="kunyu-20261206"')
+        # Authentication precedes body consumption. A subsequent authenticated
+        # retry must not inherit unread request bytes on this HTTP connection.
+        if self.headers.get("Content-Length", "0") != "0" or "Transfer-Encoding" in self.headers:
+            self.close_connection = True
+            self.send_header("Connection", "close")
         self.send_header("Content-Type", "text/plain; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -599,27 +604,28 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Upgrade", "").lower() == "websocket":
             self._proxy_websocket(upstream, upstream_path)
             return
-        # The upstream deck route compares Origin with its own scheme/Host.
-        # Translate only the authenticated, verified same-origin deck upload.
-        # Keep unrelated requests, multipart content, token and app checks intact.
-        deck_origin = None
-        if not is_tts and self.command == "POST" and path == cfg.prefix + "/api/show/decks":
+        # These app routes compare Origin with their own scheme/Host. Translate
+        # only an authenticated, verified browser origin, never an entire prefix.
+        # Direct app clients, control tokens and all other routes are unchanged.
+        app_origin = None
+        draft = path in (cfg.prefix + "/api/programme/copy-assist", cfg.prefix + "/api/programme/rundown-draft")
+        if not is_tts and self.command == "POST" and (draft or path == cfg.prefix + "/api/show/decks"):
             origins = self.headers.get_all("Origin", [])
-            if origins:
+            if origins or draft:
                 host_header = self.headers.get("Host", "")
                 loopback = re.fullmatch(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?",
                                         host_header, re.I)
                 public_proto = "http" if loopback else "https"
                 expected = cfg.deck_public_origin or f"{public_proto}://{host_header}"
-                same_site = self.headers.get("Sec-Fetch-Site")
+                sites = self.headers.get_all("Sec-Fetch-Site", [])
                 # Without an operator-pinned origin require the browser's
                 # forbidden-to-JS same-origin metadata as well as native Host.
-                if (len(origins) != 1 or origins[0] != expected or
-                        (same_site != "same-origin" and not (same_site is None and cfg.deck_public_origin))):
+                if (origins != [expected] or len(self.headers.get_all("Host", [])) != 1 or
+                        (sites != ["same-origin"] and not (not sites and cfg.deck_public_origin))):
                     self.close_connection = True
-                    self.send_error(403, "Deck upload origin is not allowed")
+                    self.send_error(403, "Draft origin is not allowed" if draft else "Deck upload origin is not allowed")
                     return
-                deck_origin = f"{cfg.app_scheme}://{host}:{port}"
+                app_origin = f"{cfg.app_scheme}://{host}:{port}"
         if (cfg.voice_key and not is_tts and self.command == "POST"
                 and upstream_path == "/api/home-chat/turn"):
             lengths = self.headers.get_all("Content-Length", [])
@@ -635,8 +641,8 @@ class Handler(BaseHTTPRequestHandler):
             lower = key.lower()
             if lower in ("host", "authorization", "content-length", "connection", "accept-encoding", "x-kunyu-voice-proof"):
                 continue
-            if deck_origin is not None and lower == "origin":
-                value = deck_origin
+            if app_origin is not None and lower == "origin":
+                value = app_origin
             headers[key] = value
         # Always ask upstream for identity bytes: text must be rewritten and we
         # compress once here (before the tunnel) instead of trusting upstream.
