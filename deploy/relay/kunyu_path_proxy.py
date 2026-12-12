@@ -250,13 +250,16 @@ def rewrite_text(body, prefix, content_type, public_base, ice_script=b""):
             + b'\n<meta name="kunyu-tts-base" content="' + prefix_b + b'/_tts">',
             body, count=1,
         )
+    # Rewrite application paths, never opaque ICE credentials: e.g. a valid
+    # "/api/" in a TURN password used to become "/kunyu/api/" and fail auth.
+    body = _PATH_RE.sub(lambda m: prefix_b + m.group(0), body)
     if "text/html" in content_type and ice_script and _TURN_MARKER not in body:
         body = _HEAD_RE.sub(
             lambda m: m.group(0) + b"\n" + ice_script,
             body, count=1,
         )
 
-    return _PATH_RE.sub(lambda m: prefix_b + m.group(0), body)
+    return body
 
 
 class ProxyConfig:
