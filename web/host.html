@@ -814,7 +814,12 @@
         }
         .kt-minutes-top { flex: 0 0 auto; padding: 20px 24px 0; }
         .kt-minutes-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-        .kt-minutes-eyebrow { color: var(--zinc-400); font-size: 10px; font-weight: 700; letter-spacing: .14em; }
+        .kt-minutes-head-main { min-width: 0; max-width: 100%; }
+        #minutesTitle, #minutesDir { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        #minutesOpen:not([href]), .kt-minutes-tab:disabled, .kt-minutes-menu button:disabled {
+            opacity: .45; cursor: not-allowed; pointer-events: none;
+        }
+        #minutesBody .kt-minutes-retry { margin: 14px auto 0; display: flex; min-height: 44px; }
         .kt-minutes-title { margin-top: 3px; font-size: 20px; letter-spacing: -.02em; }
         .kt-minutes-head .kt-drawer-sub { margin-top: 3px; font-size: 12px; }
         .kt-minutes-head-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
@@ -835,8 +840,6 @@
         .kt-minutes-tab:hover { color: var(--ink); }
         .kt-minutes-tab.is-active { background: #FFFFFF; color: var(--ink); box-shadow: 0 1px 2px rgba(24, 24, 27, .08); }
         .kt-minutes-tools { display: flex; align-items: center; gap: 12px; font-size: 11px; }
-        .kt-minutes-link { color: var(--zinc-500); text-decoration: none; white-space: nowrap; }
-        .kt-minutes-link:hover { color: var(--red-dark); }
         .kt-minutes-more { position: relative; color: var(--zinc-500); font-size: 11px; }
         .kt-minutes-more summary { padding: 2px 4px; list-style: none; cursor: pointer; }
         .kt-minutes-more summary::-webkit-details-marker { display: none; }
@@ -875,11 +878,11 @@
         .kt-minutes-item:hover { background: #FFFFFF; }
         .kt-minutes-item.is-active { border-color: var(--line); background: #FFFFFF; box-shadow: 0 1px 2px rgba(24, 24, 27, .05); }
         .kt-minutes-item-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--zinc-300); flex: 0 0 auto; }
-        .kt-minutes-item-dot.is-latest { background: var(--red); box-shadow: 0 0 0 3px var(--red-50); }
         .kt-minutes-item-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
         .kt-minutes-item-time { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--zinc-700); }
         .kt-minutes-item.is-active .kt-minutes-item-time { color: var(--ink); }
-        .kt-minutes-item-sub { color: var(--zinc-400); font-size: 10px; }
+        .kt-minutes-item-sub { color: var(--zinc-500); font-size: 11px; max-width: 13em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .kt-minutes-item.is-active .kt-minutes-item-dot { background: var(--red); }
         .kt-minutes-item-badge { flex: 0 0 auto; color: var(--red); font-size: 10px; font-weight: 700; }
         .kt-minutes-main { min-height: 0; overflow: auto; padding: 20px 26px 30px; }
         .kt-minutes-body {
@@ -1076,7 +1079,8 @@
             }
             .kt-minutes-history-head, .kt-minutes-group-label { display: none; }
             .kt-minutes-list { flex-direction: row; gap: 6px; overflow-x: auto; }
-            .kt-minutes-item { width: auto; flex: 0 0 auto; min-width: 92px; }
+            .kt-minutes-item { width: auto; flex: 0 0 auto; min-width: 92px; max-width: 85%; }
+            .kt-minutes-item-sub { max-width: 10em; }
             .kt-minutes-main { padding: 16px 18px 24px; }
             .kt-minutes-top { padding: 14px 16px 0; }
         }
@@ -1097,11 +1101,16 @@
             .kt-header-actions > * { flex: 0 0 auto; }
             .kt-card { padding: 14px; }
             .kt-card-head { flex-wrap: wrap; }
-            .kt-minutes-head { flex-wrap: wrap; }
-            .kt-minutes-head-actions { width: 100%; justify-content: flex-end; }
+            .kt-minutes-head { flex-wrap: wrap; gap: 10px; }
+            .kt-minutes-head-actions .kt-btn, .kt-minutes-tab, .kt-minutes-item,
+            .kt-minutes-menu button, .kt-minutes-more summary { min-height: 44px; }
+            .kt-minutes-more summary { display: grid; place-items: center; min-width: 44px; }
+            .kt-minutes-menu { top: 100%; }
+            .kt-minutes-head-actions { width: 100%; }
+            .kt-minutes-head-actions .kt-btn { padding: 0 9px; }
+            .kt-minutes-head-actions .kt-btn:last-child { margin-left: auto; min-width: 44px; }
             .kt-minutes-toolbar { flex-wrap: wrap; }
             .kt-minutes-tab { padding: 0 9px; }
-            .kt-minutes-link { display: none; }
             .kt-video-actions { width: 100%; justify-content: stretch; }
             .kt-video-actions .kt-btn { flex: 1 1 calc(50% - 4px); }
             .kt-toolbar { grid-template-columns: 1fr auto; }
@@ -1688,13 +1697,12 @@
         <div class="kt-minutes-top">
             <div class="kt-minutes-head">
                 <div class="kt-minutes-head-main">
-                    <div class="kt-minutes-eyebrow">KUNVOICE · AI MEETING NOTES</div>
                     <div class="kt-drawer-title kt-minutes-title" id="minutesTitle">会议纪要</div>
                     <div class="kt-drawer-sub" id="minutesDir">AI 主持自动整理 · 内容建议复核</div>
                 </div>
                 <div class="kt-minutes-head-actions">
-                    <button type="button" class="kt-btn kt-btn-secondary" id="minutesShareBtn" onclick="copyMinutesShareLink()" aria-label="复制客户链接" title="复制客户链接"><svg aria-hidden="true" width="16" height="16" style="vertical-align:middle"><use href="/assets/ui-actions.svg?v=2#copy"/></svg>复制客户链接</button>
-                    <button type="button" class="kt-btn kt-btn-secondary" id="minutesCopyBtn" onclick="copyMinutesText()" aria-label="复制全文" title="复制全文"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg?v=2#copy"/></svg></button>
+                    <a class="kt-btn kt-btn-primary" id="minutesOpen" aria-disabled="true" target="_blank" rel="noopener">阅读与导出 ↗</a>
+                    <button type="button" class="kt-btn kt-btn-secondary" id="minutesCopyBtn" onclick="copyMinutesText()" disabled>复制全文</button>
                     <button type="button" class="kt-btn kt-btn-secondary" onclick="closeMinutesDrawer()" aria-label="关闭会议纪要" title="关闭会议纪要"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg#close"/></svg></button>
                 </div>
             </div>
@@ -1705,11 +1713,11 @@
                     <button type="button" class="kt-minutes-tab" data-view="actions" onclick="setMinutesView('actions')" role="tab" aria-selected="false">主持过程</button>
                 </div>
                 <div class="kt-minutes-tools">
-                    <a class="kt-minutes-link" id="minutesOpen" href="/minutes.html" target="_blank">完整阅读页 ↗</a>
                     <details class="kt-minutes-more">
                         <summary>更多</summary>
                         <div class="kt-minutes-menu">
-                            <button type="button" onclick="copyMinutesPath()">复制文件路径</button>
+                            <button type="button" id="minutesShareBtn" onclick="copyMinutesShareLink()" disabled>复制客户链接</button>
+                            <button type="button" id="minutesPathBtn" onclick="copyMinutesPath()" disabled>复制文件路径</button>
                             <span class="kt-hint" id="minutesHint"></span>
                         </div>
                     </details>
@@ -2311,9 +2319,8 @@ let statusRequest = 0, statusApplied = 0;
 let serverCapture = true;
 let browserCapture = null;      // {stream, ctx, src, node, ws, mode}
 let lastStatusData = {};        // 外挂采集模式的状态行（source_frames/running）
-let minutesDirPath = '', minutesCurrentFile = '', minutesCurrentMeetingId = '';
-let minutesMeetingIds = {};     // 纪要文件名 → meeting_id（「复制客户链接」用，不能串场）
-let minutesShareBusy = false;
+let minutesDirPath = '', minutesCurrentFile = '', minutesRequest = 0;
+let minutesItems = [];
 let minutesView = 'summary', minutesLastText = '';
 let agendaEditLive = false, lastBrain = null;
 let autoReconnectTried = false, reconnectFailed = false, booted = false;
@@ -5845,20 +5852,26 @@ function minutesTodayKey() {
     return String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 
-async function loadMinutesList() {
+async function loadMinutesList(request, current) {
     const list = document.getElementById('minutesList');
     if (!list) return;
-    list.innerHTML = '';
+    list.replaceChildren();
+    minutesItems = [];
+    minutesDirPath = '';
+    document.getElementById('minutesCount').textContent = '';
     try {
         const resp = await fetch('/api/host/minutes/list', { cache: 'no-store' });
+        if (!resp.ok) throw new Error('目录暂时不可用');
         const data = await resp.json();
+        if (request !== minutesRequest) return;
         const payload = data.data || {};
         minutesDirPath = payload.dir || '';
-        const items = payload.items || [];
+        const items = (payload.items || []).filter(item => item && item.file);
+        minutesItems = items;
         const countEl = document.getElementById('minutesCount');
         if (countEl) countEl.textContent = items.length ? items.length + ' 场' : '';
         if (!items.length) {
-            list.innerHTML = '<div class="kt-hint" style="padding:8px">还没有纪要；结束会议后会自动生成。</div>';
+            list.innerHTML = '<div class="kt-hint" style="padding:8px">目录里还没有纪要。</div>';
             return;
         }
         const today = minutesTodayKey();
@@ -5866,7 +5879,6 @@ async function loadMinutesList() {
         items.forEach(item => {
             const stamp = item.time || '';
             const day = stamp.slice(0, 5);
-            const clock = stamp.length > 5 ? stamp.slice(6) : stamp;
             const label = day === today ? '今天' : (day || '更早');
             if (label !== group) {
                 group = label;
@@ -5879,21 +5891,19 @@ async function loadMinutesList() {
             b.type = 'button';
             b.className = 'kt-minutes-item' + (item.file === minutesCurrentFile ? ' is-active' : '');
             b.dataset.file = item.file;
-            // 客户链接按「当前选中纪要」所属会议生成，不能借用最新一场的 id。
-            minutesMeetingIds[item.file] = String(item.meeting_id || '');
-            b.title = stamp;
+            b.title = [item.title, stamp].filter(Boolean).join(' · ');
             const dot = document.createElement('span');
-            dot.className = 'kt-minutes-item-dot' + (item.latest ? ' is-latest' : '');
+            dot.className = 'kt-minutes-item-dot';
             const main = document.createElement('span');
             main.className = 'kt-minutes-item-main';
             const time = document.createElement('span');
             time.className = 'kt-minutes-item-time';
-            time.textContent = clock || item.file || '纪要';
+            time.textContent = stamp || item.file || '纪要';
             main.appendChild(time);
-            if (item.latest) {
+            if (item.title || item.file === current) {
                 const sub = document.createElement('span');
                 sub.className = 'kt-minutes-item-sub';
-                sub.textContent = '本场会议';
+                sub.textContent = item.title || '本场会议';
                 main.appendChild(sub);
             }
             b.appendChild(dot);
@@ -5908,7 +5918,9 @@ async function loadMinutesList() {
             list.appendChild(b);
         });
     } catch (e) {
-        list.innerHTML = '<div class="kt-hint" style="padding:8px">读取纪要列表失败：' + escapeHtml(e.message || '网络错误') + '</div>';
+        if (request !== minutesRequest) return;
+        list.textContent = '纪要目录暂时不可用';
+        return false;
     }
 }
 
@@ -5929,117 +5941,146 @@ function renderMinutesView() {
 }
 
 function setMinutesView(view) {
+    if (!minutesLastText) return;
     minutesView = ['summary', 'transcript', 'actions'].includes(view) ? view : 'summary';
     renderMinutesView();
 }
 
-async function showMinutes(file) {
-    if (!file) return;
+function setMinutesReady(ready) {
+    const open = document.getElementById('minutesOpen');
+    if (ready) open.href = '/minutes.html?file=' + encodeURIComponent(minutesCurrentFile);
+    else open.removeAttribute('href');
+    open.setAttribute('aria-disabled', String(!ready));
+    document.querySelectorAll('#minutesCopyBtn, #minutesShareBtn, #minutesPathBtn, .kt-minutes-tab')
+        .forEach(el => { el.disabled = !ready; });
+}
+
+// 目录、正文和复制回执属于同一次选择。换场或关闭后，迟到的响应不能再改动页面。
+function beginMinutesLoad(file) {
+    const request = ++minutesRequest;
     if (file !== minutesCurrentFile) minutesView = 'summary';
     minutesCurrentFile = file;
-    minutesCurrentMeetingId = minutesMeetingIds[file] || '';
     minutesLastText = '';
-    clearMinutesShareHint();
+    setMinutesReady(false);
+    setMinutesHint('');
+    document.getElementById('minutesHint').textContent = '';
+    document.querySelector('.kt-minutes-more').open = false;
+    document.getElementById('minutesDir').textContent = 'AI 主持自动整理 · 内容建议复核';
+    const selected = minutesItems.find(item => item.file === file);
+    const title = document.getElementById('minutesTitle');
+    title.textContent = selected?.title || '会议纪要';
+    title.title = title.textContent;
     const body = document.getElementById('minutesBody');
-    const open = document.getElementById('minutesOpen');
-    const hint = document.getElementById('minutesHint');
-    if (hint) hint.textContent = '';
-    const more = document.querySelector('.kt-minutes-more');
-    if (more) more.removeAttribute('open');
-    if (body) body.innerHTML = '<div class="kt-minutes-loading">正在读取纪要…</div>';
+    body.setAttribute('aria-busy', 'true');
+    body.innerHTML = '<div class="kt-minutes-loading" role="status">正在读取纪要…</div>';
+    document.querySelector('.kt-minutes-main').scrollTop = 0;
+    return request;
+}
+
+function showMinutesIssue(message, retry) {
+    const body = document.getElementById('minutesBody');
+    const box = document.createElement('div');
+    box.className = 'kt-minutes-empty';
+    box.setAttribute('role', 'status');
+    box.textContent = message;
+    if (retry) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'kt-btn kt-btn-primary kt-minutes-retry';
+        button.textContent = '重新读取';
+        button.onclick = retry;
+        box.append(button);
+    }
+    body.replaceChildren(box);
+    body.removeAttribute('aria-busy');
+}
+
+async function showMinutes(file) {
+    if (!file) return;
+    const request = beginMinutesLoad(file);
     document.querySelectorAll('.kt-minutes-item').forEach(el => {
         el.classList.toggle('is-active', el.dataset.file === file);
+        el.setAttribute('aria-current', String(el.dataset.file === file));
     });
     try {
         const resp = await fetch('/api/host/minutes?file=' + encodeURIComponent(file), { cache: 'no-store' });
-        if (!resp.ok) throw new Error('读取失败');
+        if (!resp.ok || /^(text\/html|application\/json)\b/i.test(resp.headers.get('content-type') || '')) {
+            throw new Error('读取失败');
+        }
         const text = await resp.text();
-        minutesLastText = text || '';
+        if (request !== minutesRequest) return;
+        if (!text.trim()) {
+            showMinutesIssue('这场纪要还没有正文。', () => showMinutes(file));
+            return;
+        }
         const model = window.parseMinutesMarkdown ? parseMinutesMarkdown(text) : null;
-        const when = model && model.date ? model.date + ' · ' : '';
-        const dirEl = document.getElementById('minutesDir');
-        if (dirEl) dirEl.textContent = when + 'AI 主持自动整理 · 内容建议复核';
+        const when = model?.date || minutesItems.find(item => item.file === file)?.time;
+        document.getElementById('minutesDir').textContent = (when ? when + ' · ' : '') + 'AI 主持自动整理 · 内容建议复核';
+        minutesLastText = text;
         renderMinutesView();
-        const main = document.querySelector('.kt-minutes-main');
-        if (main) main.scrollTop = 0;
-        if (open) open.href = '/minutes.html?file=' + encodeURIComponent(file);
+        document.getElementById('minutesBody').removeAttribute('aria-busy');
+        setMinutesReady(true);
     } catch (e) {
-        if (body) body.innerHTML = '<div class="kt-minutes-empty">纪要读取失败：' + escapeHtml(e.message || '网络错误') + '</div>';
+        if (request !== minutesRequest) return;
+        minutesLastText = '';
+        showMinutesIssue('暂时无法读取这场纪要。', () => showMinutes(file));
     }
 }
 
 async function openMinutesDrawer(file) {
     const mask = document.getElementById('minutesMask');
     if (!mask) return;
+    const current = String(lastBrain?.minutes_path || '').split(/[\\/]/).pop();
+    const wanted = file || current || String(lastStatusData?.last_minutes_path || '').split(/[\\/]/).pop();
+    const request = beginMinutesLoad('');
     mask.classList.add('is-open');
-    await loadMinutesList();
-    const current = lastBrain && lastBrain.minutes_path
-        ? String(lastBrain.minutes_path).split(/[\\/]/).pop() : '';
-    const first = document.querySelector('.kt-minutes-item');
-    const target = file || current || (first ? first.dataset.file : '');
+    const loaded = await loadMinutesList(request, current);
+    if (request !== minutesRequest) return;
+    const target = wanted || minutesItems[0]?.file;
     if (target) await showMinutes(target);
-    else {
-        const body = document.getElementById('minutesBody');
-        if (body) body.innerHTML = '<div class="kt-minutes-empty">还没有纪要。<br>结束会议后，鲲语会自动整理本场摘要、待办和文字记录。</div>';
-        const dirEl = document.getElementById('minutesDir');
-        if (dirEl) dirEl.textContent = 'AI 主持自动整理 · 内容建议复核';
-    }
+    else if (loaded === false) showMinutesIssue('暂时无法读取纪要目录。', () => openMinutesDrawer(file));
+    else showMinutesIssue('还没有纪要。结束会议后可在这里查看。');
 }
 
 function closeMinutesDrawer() {
     const mask = document.getElementById('minutesMask');
     if (mask) mask.classList.remove('is-open');
+    ++minutesRequest;
 }
 
-let minutesCopyTimer;
 async function copyMinutesText() {
-    const btn = document.getElementById('minutesCopyBtn');
     if (!minutesLastText) return;
+    const request = minutesRequest;
+    const btn = document.getElementById('minutesCopyBtn');
+    btn.disabled = true;
+    setMinutesHint('正在复制…');
     try {
         await navigator.clipboard.writeText(minutesLastText);
-        if (btn) {
-            const icon = btn.querySelector('use');
-            icon.setAttribute('href', '/assets/ui-actions.svg?v=2#copied');
-            btn.setAttribute('aria-label', '已复制');
-            btn.title = '已复制';
-            clearTimeout(minutesCopyTimer);
-            minutesCopyTimer = setTimeout(() => {
-                icon.setAttribute('href', '/assets/ui-actions.svg?v=2#copy');
-                btn.setAttribute('aria-label', '复制全文');
-                btn.title = '复制全文';
-            }, 1600);
-        }
+        if (request === minutesRequest) setMinutesHint('已复制全文');
     } catch (e) {
-        const hint = document.getElementById('minutesHint');
-        if (hint) hint.textContent = '复制失败，请打开完整阅读页后手动复制。';
+        if (request === minutesRequest) setMinutesHint('复制失败，请打开「阅读与导出」手动复制。');
+    } finally {
+        if (request === minutesRequest) btn.disabled = false;
     }
 }
 
 async function copyMinutesPath() {
     const hint = document.getElementById('minutesHint');
-    if (!minutesCurrentFile) return;
+    if (!minutesLastText || !minutesCurrentFile) return;
+    const request = minutesRequest;
     const path = (minutesDirPath ? minutesDirPath.replace(/[\\/]+$/, '') : '') + '\\' + minutesCurrentFile;
     try {
         await navigator.clipboard.writeText(path);
-        if (hint) hint.textContent = '已复制：' + path;
+        if (request === minutesRequest) hint.textContent = '已复制：' + path;
     } catch (e) {
-        if (hint) hint.textContent = '复制失败，请手动复制：' + path;
+        if (request === minutesRequest) hint.textContent = '复制失败，请手动复制：' + path;
     }
 }
 
-function minutesShareMeetingId() {
-    // 优先当前选中的纪要所属会议；退回本页正在主持的会议实例。
-    if (minutesCurrentMeetingId) return minutesCurrentMeetingId;
-    if (lastBrain && lastBrain.meeting_id) return String(lastBrain.meeting_id);
-    if (meetingInstance) return String(meetingInstance);
-    return '';
-}
-
-function clearMinutesShareHint() {
+function setMinutesHint(text) {
     const hint = document.getElementById('minutesShareHint');
-    if (!hint) return;
-    hint.textContent = '';
-    hint.style.display = 'none';
+    hint.textContent = text;
+    hint.style.display = text ? '' : 'none';
 }
 
 function revealMinutesShareUrl(url) {
@@ -6058,51 +6099,45 @@ function revealMinutesShareUrl(url) {
 }
 
 async function copyMinutesShareLink() {
-    if (minutesShareBusy) return;
     const btn = document.getElementById('minutesShareBtn');
-    const hint = document.getElementById('minutesShareHint');
-    const setHint = text => {
-        if (!hint) return;
-        hint.textContent = text || '';
-        hint.style.display = text ? '' : 'none';
-    };
-    const meetingId = minutesShareMeetingId();
-    if (!meetingId) {
-        const msg = '还没有可分享的会议纪要；结束会议后再试。';
-        setHint(msg);
-        showToast(msg, 'error');
+    if (!minutesLastText || btn.disabled) return;
+    const request = minutesRequest;
+    document.querySelector('.kt-minutes-more').open = false;
+    // 分享接口只认 meeting_id，不能借用正在主持的会议，也不能猜选同 ID 的多次会议。
+    const meetingId = minutesItems.find(item => item.file === minutesCurrentFile)?.meeting_id;
+    if (!meetingId || minutesItems.filter(item => item.meeting_id === meetingId).length !== 1) {
+        const msg = '无法确认唯一的会议链接，请用「阅读与导出」保存这场纪要。';
+        setMinutesHint(msg);
         return;
     }
-    minutesShareBusy = true;
-    if (btn) btn.disabled = true;
+    btn.disabled = true;
+    setMinutesHint('正在生成客户链接…');
     try {
         const resp = await fetch('/api/host/minutes/share?meeting_id=' + encodeURIComponent(meetingId),
             { cache: 'no-store' });
         const payload = await resp.json().catch(() => ({}));
+        if (request !== minutesRequest) return;
         const serverMsg = payload && payload.message ? String(payload.message) : '';
-        if (resp.status === 404) {
-            throw new Error(serverMsg || '未配置客户分享密钥，暂时无法生成客户链接。');
-        }
-        if (!resp.ok || (payload && payload.ok === false && !serverMsg)) {
+        if (resp.status === 404) throw new Error('这场纪要暂时无法生成客户链接。');
+        if (!resp.ok || payload?.ok === false) {
             throw new Error(serverMsg || ('客户链接生成失败：HTTP ' + resp.status));
         }
         const share = payload && payload.data ? String(payload.data.share_url || '') : '';
         if (!share) throw new Error(serverMsg || '未配置客户分享密钥，暂时无法生成客户链接。');
         try {
             await navigator.clipboard.writeText(share);
-            setHint('已复制客户链接，可直接发给客户。');
-            showToast('客户链接已复制');
+            if (request !== minutesRequest) return;
+            setMinutesHint('已复制客户链接，可直接发给客户。');
         } catch (e) {
+            if (request !== minutesRequest) return;
             revealMinutesShareUrl(share);
-            showToast('剪贴板不可用，请手动复制客户链接', 'error');
         }
     } catch (e) {
+        if (request !== minutesRequest) return;
         const msg = (e && e.message) ? e.message : '未配置客户分享密钥，暂时无法生成客户链接。';
-        setHint(msg);
-        showToast('客户链接复制失败：' + msg, 'error');
+        setMinutesHint(msg);
     } finally {
-        minutesShareBusy = false;
-        if (btn) btn.disabled = false;
+        if (request === minutesRequest) btn.disabled = false;
     }
 }
 

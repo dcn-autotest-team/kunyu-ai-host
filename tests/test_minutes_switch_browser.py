@@ -33,6 +33,7 @@ class MinutesSwitchBrowser(unittest.TestCase):
         self.addCleanup(page.close)
         page.set_default_timeout(10000)
         self.held = []
+        page.expose_function("hasHeldRequest", lambda i: len(self.held) > i)
         page.add_init_script("window.print = () => window.printed = document.querySelector('#paper').innerText")
 
         def serve(route):
@@ -63,6 +64,8 @@ class MinutesSwitchBrowser(unittest.TestCase):
         return page
 
     def release(self, page, index=0, **response):
+        # Playwright can emit the request event before the route callback has run.
+        page.wait_for_function("i => window.hasHeldRequest(i)", arg=index)
         route = self.held.pop(index)
         with page.expect_request_finished(lambda req: req == route.request):
             route.fulfill(**response)
@@ -132,3 +135,34 @@ class MinutesSwitchBrowser(unittest.TestCase):
         self.release(page, body=notes("B"))
         expect(page.locator("#paper")).to_contain_text("B发言")
         expect(page.locator("#downloadPdf")).to_be_enabled()
+
+    def test_retry_keeps_selected_meeting_in_view(self):
+        page = self.select_second("/kunyu")
+        pdf = page.locator("#downloadPdf")
+        for response in (dict(status=503), dict(content_type="text/html", body="login"), dict(body="  ")):
+            self.release(page, **response)
+            retry = page.locator("#paper .empty-actions button").first
+            self.assertEqual(retry.inner_text(), "重新读取这场纪要")
+            box = retry.bounding_box()
+            self.assertGreaterEqual(box["height"], 44)
+            self.assertLessEqual(box["y"] + box["height"], page.viewport_size["height"])
+            self.assertTrue(pdf.is_disabled())
+            self.assertNotIn("A发言", page.locator("#paper").inner_text())
+            with page.expect_request("**/minutes?file=B.md"):
+                retry.click()
+            self.assertTrue(pdf.is_disabled())
+        self.release(page, body=notes("B"))
+        expect(page.locator("#paper")).to_contain_text("B发言")
+        pdf.click()
+        self.assertIn("B发言", page.evaluate("window.printed"))
+        self.assertNotIn("A发言", page.evaluate("window.printed"))
+
+    def test_opening_latest_after_error_is_explicit(self):
+        page = self.select_second("")
+        self.release(page, status=404)
+        with page.expect_request("**/minutes?file=A.md"):
+            page.get_by_role("button", name="打开最新纪要").click()
+        self.assertTrue(page.locator("#downloadPdf").is_disabled())
+        self.release(page, body=notes("A"))
+        expect(page.locator("#paper")).to_contain_text("A发言")
+        self.assertEqual(parse_qs(urlsplit(page.url).query)["file"], ["A.md"])
