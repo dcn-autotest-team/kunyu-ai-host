@@ -725,7 +725,7 @@ for(const b of outputButtons)b.onclick=()=>{const name=b.dataset.output;signals[
  * 只贴当前形象的静态展示图时，发送播报看不见口型；这里在“在播数字人 +
  * 本页可见 + 没有安全覆盖”时改放真实舞台帧，拿不到帧就回落到静态图
  * （与原行为一致，不改变非数字人画面）。 */
-let frameTimer=null,frameBusy=false,frameTs=0,frameBlobUrl='';
+let frameTimer=null,frameBusy=false,frameTs=0,frameBlobUrl='',programInViewport=!window.IntersectionObserver;
 function liveFrameUsable(){
  const stage=window.KunyuRehearsal?.state?.stage||{};
  // 舞台页在后台/被遮挡时 Chrome 回传的是黑帧，贴到播出窗会周期性闪黑。
@@ -751,6 +751,8 @@ async function pollProgramFrame(){
  if(frameBusy||document.hidden)return;
  // 舞台页在后台时回传黑帧：立即回落到静态形象，不要每 300ms 贴一次黑图。
  if(!programLive()){if(frameTs)dropLiveFrame();return;}
+ // 不在视口内的监看小窗不拉 JPEG；舞台播放和状态回执走独立通道。
+ if(!programInViewport)return;
  frameBusy=true;
  try{
    let token='';try{token=localStorage.getItem('kunyu_control_token_v1')||''}catch{}
@@ -760,11 +762,12 @@ async function pollProgramFrame(){
    const fw=Number(res.headers.get('X-Frame-Width')||0),fh=Number(res.headers.get('X-Frame-Height')||0);
    // 404/同帧/占位小图都不重画：没有可用新帧就保留上一帧，别闪回静态图。
    if(!res.ok||!ts||(fw&&fw<64)||(fh&&fh<64))return;
-   if(ts===frameTs)return;
+   if(ts===frameTs||!programInViewport||!programLive())return;
    const blob=await res.blob(),url=URL.createObjectURL(blob);
    // 先解码再换图：直接改 src 会在新帧解码完成前露出底色，形成闪黑。
    const probe=new Image();probe.src=url;
    try{await probe.decode()}catch{URL.revokeObjectURL(url);return}
+   if(!programInViewport||document.hidden||!programLive()){URL.revokeObjectURL(url);return}
    const img=ensureLiveImg(),prev=frameBlobUrl;
    img.src=url;img.hidden=false;frameBlobUrl=url;frameTs=ts;$('program').classList.add('has-live');
    if(prev)setTimeout(()=>{try{URL.revokeObjectURL(prev)}catch{}},2000);
@@ -1909,6 +1912,15 @@ if(window.KunyuInlineAI){
 side='init';const initCue=cues[1]||cues[0];edit(initCue.title,cueKind(initCue),'cue:'+initCue.id,initCue.content);list();paint();loadActiveAvatar();
 // 播出窗实时帧：舞台页 5fps 回传 JPEG，300ms 取一次即可看出嘴型在动。
 frameTimer=setInterval(pollProgramFrame,300);
+if(window.IntersectionObserver){
+ const monitorViewport=new IntersectionObserver(entries=>{
+  const visible=entries.some(e=>e.isIntersecting&&e.intersectionRatio>0);
+  if(visible===programInViewport)return;
+  programInViewport=visible;
+  if(visible)pollProgramFrame();
+ });
+ monitorViewport.observe($('program'));
+}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollProgramFrame()});
 {
  const params=new URLSearchParams(location.search);
