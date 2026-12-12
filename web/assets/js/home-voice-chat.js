@@ -6,7 +6,7 @@
   const status = dlg.querySelector('[role=status]'), log = dlg.querySelector('[role=log]');
   const retry = dlg.querySelector('[data-retry]'), home = entry.parentElement;
   const q = new URLSearchParams(location.search), localUrl = path => new URL(path, location.href);
-  let session = null, viewer = false, granted = false;
+  let session = null, viewer = false, granted = false, meetingRunning = false;
   function privatePage() {
     // 入口只看“是不是普通可交互页面”：投放/观众/全屏/大屏态排除；普通首页与舞台控制页都显示。
     // 2026-12-11 起不再用 show_control / granted / mediaAvailable 作为额外门槛。
@@ -14,7 +14,33 @@
       && !document.body.classList.contains('bigscreen-on') && q.get('program_output') !== '1'
       && q.get('role') !== 'display' && q.get('role') !== 'viewer' && q.get('viewer') !== '1';
   }
-  function eligible() { return !document.hidden && privatePage(); }
+  function eligible() { return !document.hidden && privatePage() && !meetingRunning; }
+  // 会议进行中首页不提供私有对话入口：事实源 /api/host/status.running。
+  // 只在带会议阶段浮层的真实首页/舞台页轮询；抽出的纯对话页没有会议上下文，
+  // 不向 host/show 发请求，避免把私有对话页接进控制面。
+  let statusBusy = false;
+  function meetingPage() { return Boolean(document.getElementById('meetingPhaseOverlay')); }
+  async function refreshMeeting() {
+    if (statusBusy || !meetingPage() || !privatePage()) return;
+    statusBusy = true;
+    try {
+      const response = await fetch(localUrl('api/host/status'), {cache:'no-store', credentials:'same-origin',
+        mode:'same-origin', redirect:'error'});
+      if (!response.ok) return;
+      const body = await response.json();
+      const running = !!(body && body.data && body.data.running);
+      if (running === meetingRunning) return;
+      meetingRunning = running;
+      sync();
+    } catch (_) {
+      // 状态不可达时保留上一次判断：会议中宁可晚一点恢复入口，也不误开麦克风。
+    } finally { statusBusy = false; }
+  }
+  function pollMeeting() {
+    if (!meetingPage()) return;
+    refreshMeeting();
+    setTimeout(pollMeeting, 4000);
+  }
   function stop() {
     const s = session;
     if (!s) return;
@@ -32,8 +58,9 @@
   function close() { stop(); log.replaceChildren(); if (dlg.open) dlg.close(); }
   function sync() {
     const privateHere = privatePage();
-    entry.hidden = !privateHere || document.hidden;
-    if (!privateHere) { close(); return; }
+    const allowed = privateHere && !meetingRunning;
+    entry.hidden = !allowed || document.hidden;
+    if (!allowed) { close(); return; }
     if (document.hidden) {
       // An Android permission sheet may briefly hide this document. Keep the dialog,
       // not a recording: after setup, backgrounding always releases the microphone.
@@ -228,12 +255,17 @@
   dlg.querySelector('[data-stop]').addEventListener('click', close);
   dlg.addEventListener('cancel', close); dlg.addEventListener('close', () => {if (!dlg.open) stop();});
   window.addEventListener('pagehide', close);
-  document.addEventListener('visibilitychange', sync); document.addEventListener('fullscreenchange', sync);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refreshMeeting();
+    sync();
+  });
+  document.addEventListener('fullscreenchange', sync);
   window.addEventListener('kunyu-stage-media-standby', () => { viewer = true; granted = false; sync(); });
-  window.addEventListener('kunyu-stage-media-granted', () => { viewer = false; granted = true; sync(); });
+  window.addEventListener('kunyu-stage-media-granted', () => { viewer = false; granted = true; refreshMeeting(); sync(); });
   const observer = new MutationObserver(sync);
   observer.observe(document.body, {attributes:true,attributeFilter:['class']});
   const overlay = document.getElementById('meetingPhaseOverlay');
   if (overlay) observer.observe(overlay, {attributes:true,attributeFilter:['hidden']});
   sync();
+  pollMeeting();
 })();
