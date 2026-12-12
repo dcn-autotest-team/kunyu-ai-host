@@ -2129,6 +2129,8 @@ function syncVideoMuteIndicator(silent) {
     if (!_videoAudioBridge) return;
     const video = document.getElementById('video');
     if (!video || video.paused) return;   // 播放前保持 muted，保证静音自动播放能起
+    // 声音走独立的 #audio。无本页手势时取消 #video 的静音，会让部分浏览器在首帧暂停。
+    if (!silent && video.muted && navigator.userActivation?.hasBeenActive === false) return;
     setVideoMutedOnly(silent);
 }
 
@@ -2152,7 +2154,7 @@ function bindNativeAudioControls() {
     if (!video || !audio || _videoAudioBridge) return;
     _videoAudioBridge = true;
     _videoAudioExpected = {muted: video.muted, volume: video.volume};
-    // 视频开始播放后才允许同步 muted（自动播放策略只约束起播那一刻）。
+    // 只有本页已获得手势时，才用视频原生控制条同步取消静音。
     // The native pause button controls only #video, not the independent #audio
     // element. A paused stage picture must not leave the presenter speaking.
     video.addEventListener('pause', () => {
