@@ -510,7 +510,6 @@ html[data-theme="light"] .kunyu-theme-toggle {
     color: var(--kt-red-ink, #FF6B78);
     background: var(--kt-red-soft, rgba(225, 29, 46, .14));
 }
-.kunyu-theme-toggle svg { width: 20px; height: 20px; }
 .kunyu-theme-toggle:focus-visible {
     outline: 2px solid var(--kt-red-bright, #E11D2E);
     outline-offset: 2px;
@@ -526,26 +525,71 @@ html[data-theme="light"] .kunyu-theme-toggle {
     -webkit-backdrop-filter: blur(14px);
     box-shadow: 0 12px 30px -18px rgba(0, 0, 0, .6);
 }
-@media (max-width: 640px) {
-    .kunyu-theme-toggle { width: 44px; height: 44px; }
+/* 主题切换同时更新底色与文字。只让操作目标反馈，不让整个工作台渐变。 */
+@media screen {
+    /* 抽屉移出视口时不再把投影留在页面右侧；开启状态原样保留。 */
+    .caption-drawer:not(.open) { box-shadow: none; }
+    html[data-theme] .agenda-programme-stage,
+    html[data-theme] .kt-video-empty,
+    #desk .hero::after {
+        /* 仅静止装饰底图，避免待命时按帧重绘；不触碰视频、字幕、轮播。 */
+        animation: none;
+    }
+    html[data-theme] :is(input, textarea, select):focus-visible {
+        outline: 2px solid var(--kt-red-ink);
+        outline-offset: 2px;
+    }
+    /* 在滚动容器内向内描边，焦点不会被相邻行或裁切边界盖住。 */
+    html[data-theme] :is(.nav-dropdown a, .ma-listbox button, .cue-row, .kt-header-actions > a, .kt-header-actions > button):focus-visible {
+        outline: 2px solid var(--kt-red-ink);
+        outline-offset: -3px;
+    }
+    html[data-theme] .kt-header-actions .btn-primary:focus-visible {
+        outline-color: var(--kt-on-red);
+    }
+    /* 点下即反馈；不移动点击区，不改变选中、禁用、执行中等业务状态。 */
+    html[data-theme] :is(.kunyu-theme-toggle, .nav-trigger, .kt-flow button, .kt-flow a,
+        #homeVoiceStart, #desk .plain, .agenda-live-btn, .agenda-audio button, .ma-listbox button, .kt-video-actions .kt-btn,
+        .kt-log-tab, .doc .tab, .am-btn):not(:disabled, [aria-disabled="true"], :focus-visible):active {
+        outline: 2px solid currentColor;
+        outline-offset: -4px;
+    }
 }
 
-/* 主题切换时避免大面积过渡闪烁（只给关键容器加短过渡） */
-html[data-theme] body,
-html[data-theme] .site-header,
-html[data-theme] .kt-header,
-html[data-theme] .kt-page-header,
-html[data-theme] .page-header,
-html[data-theme] .docs-header {
-    transition: background-color .18s ease, color .18s ease, border-color .18s ease;
+@media screen and (prefers-reduced-motion: no-preference) {
+    html[data-theme] {
+        --kt-feedback: 140ms cubic-bezier(.2,.7,.3,1);
+        --kt-arrive: 180ms cubic-bezier(.2,.7,.3,1);
+    }
+    /* 只过渡局部标识，不延迟按钮可用时机。 */
+    .kunyu-theme-toggle svg { animation: kt-theme-in var(--kt-arrive); }
+    .kt-flow .kt-flow-details::after,
+    #desk .tool-drawer-chevron,
+    .mast-side .nav-trigger svg { transition: transform var(--kt-feedback); }
+    .kt-flow .kt-flow-details::after { margin-top: 0; transform: translateY(-1.5px) rotate(45deg); }
+    html .kt-flow.is-expanded .kt-flow-details::after { margin-top: 0; transform: translateY(1.5px) rotate(225deg); }
+    .nav-menu .nav-dropdown:not([hidden]),
+    .kt-flow.is-expanded .kt-flow-info,
+    html[data-theme] .stage-card.fade-up,
+    html[data-theme] .kt-reveal,
+    html[data-theme] .agenda-programme,
+    html[data-theme] .doc .paper { animation: kt-arrive var(--kt-arrive); }
 }
-@media (prefers-reduced-motion: reduce) {
-    html[data-theme] body,
-    html[data-theme] .site-header,
-    html[data-theme] .kt-header,
-    html[data-theme] .kt-page-header,
-    html[data-theme] .page-header,
-    html[data-theme] .docs-header { transition: none; }
+@keyframes kt-theme-in { from { transform: rotate(-24deg) scale(.84); } }
+@keyframes kt-arrive { from { opacity: .76; transform: translateY(3px); } }
+
+@media screen and (prefers-reduced-motion: reduce) {
+    /* 保留忙碌标识与可操作提示，停掉循环、晃动和装饰过渡。 */
+    html[data-theme] .kt-spin,
+    html[data-theme] .kt-video-status.is-on,
+    html[data-theme] .kt-spk.is-pending::before,
+    html[data-theme] .kt-ai-state[data-state="thinking"] .kt-ai-dot,
+    html[data-theme] .avatar-link.needs-attention,
+    html[data-theme] .paper.is-busy::after { animation: none; }
+    html[data-theme] .avatar-link.needs-attention { box-shadow: 0 0 0 2px var(--kt-red-line); }
+    html[data-theme] :is(.kunyu-theme-toggle, .nav-trigger, .nav-trigger svg, .tool-drawer-chevron,
+        .am-btn, .kt-flow-details, .source-drop) { transition: none; }
+    html[data-theme] .am-btn:active:not(:disabled) { transform: none; }
 }
 
 .kt-page-logo { width: clamp(72px, 12vw, 120px); height: 28px; object-fit: contain; vertical-align: middle; }
@@ -600,7 +644,7 @@ html[data-theme="light"] .avatar-card,
 html[data-theme="light"] .empty-state {
     box-shadow: 0 1px 2px rgba(24, 24, 27, .05), 0 18px 40px -34px rgba(24, 24, 27, .28) !important;
 }
-@media (hover: hover) and (pointer: fine) {
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
     html[data-theme="light"] .avatar-card:hover,
     html[data-theme="light"] .session-card:hover,
     html[data-theme="light"] .glass-card:hover {
@@ -609,9 +653,72 @@ html[data-theme="light"] .empty-state {
     }
 }
 
-/* 主题切换按钮在窄屏更紧凑，避免顶栏多占一行 */
-@media (max-width: 640px) {
-    .kunyu-theme-toggle { width: 38px; height: 38px; }
+/* 手机：保留全部入口，收紧周围空白而不是缩小手指目标。 */
+@media screen and (max-width: 640px) {
+    .kunyu-theme-toggle { width: 44px; height: 44px; }
+    html[data-theme] .site-header .header-inner,
+    html[data-theme] .site-header .nav { gap: 6px; }
+    .site-header .brand-divider { display: none; }
+    .site-header .brand img[data-brand-theme] { max-width: min(28vw, 102px); }
+    .site-header #homeVoiceStart { padding-inline: 10px; }
+    /* 大屏徽标最长为「会议已结束」。让横版字标等比缩小，不挤掉状态。 */
+    .bigscreen-top img.bigscreen-logo { min-width: 0; width: min(55vw, 239px); height: auto; }
+    .bigscreen-top .bigscreen-live { flex: none; white-space: nowrap; }
+    .kt-header-inner .kt-brand { min-height: 44px; }
+    .kt-header-inner .kt-brand img, .kt-header.bar .brand img {
+        width: clamp(104px, 36vw, 165px); height: 24px; object-fit: contain;
+    }
+    .kt-header-inner .kt-brand .kt-brand-text, .kt-header.bar .brand > div { flex: 1 1 auto; }
+    html[data-theme] .kt-header.bar .actions { gap: 6px; flex-wrap: wrap; max-width: 100%; }
+    .kt-header.bar .actions .btn { padding-inline: 6px; }
+    .kt-header.bar .actions .btn-icon { width: 44px; }
+    .kt-header-inner .kt-header-actions .kt-link { min-width: 44px; justify-content: center; }
+    /* 会议历史：为 44px 主题按钮腾位置；导出反馈出现时允许这一组折行。 */
+    html[data-theme] .hist-top, .hist-top .hist-side { gap: 8px; }
+    .hist-top .hist-side { flex-wrap: wrap; max-width: 100%; }
+    .hist-top :is(.hist-btn, .hist-back) { min-height: 44px; }
+
+    .site-header #homeVoiceStart, html[data-theme] .site-header .brand,
+    html[data-theme] .nav-dropdown a, #desk :is(.plain, .actions button, .qa-buttons button, .tool-drawer summary, #template-select, input:not([type="file"]), select, #source-decks),
+    .agenda-page :is(.agenda-live-btn, .agenda-audio button, .ma-listbox button, .ma-main button, .ma-top button),
+    .kt-header .kt-header-actions :is(.kt-btn, .btn, .kt-link),
+    html[data-theme] :is(.kt-video-actions .kt-btn, .kt-actions .kt-btn, .kt-manual .kt-btn, .kt-log-tab,
+        .doc .tabs .tab, .rail-search input, .am-actions .am-btn, .am-tabs .am-tab) {
+        min-height: 44px;
+    }
+    .agenda-page .agenda-page-top a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+    .agenda-page .agenda-audio label {
+        display: inline-flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer;
+    }
+    /* 维持单行的可读宽度；分钟微调和删除在窄屏另占一行，避免误触。 */
+    .kt-agenda .kt-agenda-step, .kt-agenda .kt-agenda-del { width: 44px; height: 44px; }
+    .kt-agenda .kt-agenda-min input { width: 32px; min-height: 44px; }
+    .kt-agenda .kt-agenda-title { min-height: 44px; }
+    /* 隐藏抽屉仍会参与合成。窄屏不为装饰插画保留常驻动效层。 */
+    html[data-theme] .caption-empty::before,
+    html #transcript .kt-log-empty::before,
+    html[data-theme] .kt-minutes-empty::before,
+    #desk .preview .screen-body[data-mode="idle"]::after,
+    html[data-theme] .doc .empty-art {
+        animation: none;
+        will-change: auto;
+    }
+}
+@media screen and (max-width: 640px) and (orientation: portrait) {
+    /* 只适配竖屏待机海报，防止裁掉海报两侧的标题与图文。 */
+    .bigscreen-stage.is-standby .bigscreen-empty > .bs-cover-slide {
+        background-size: contain;
+        background-position: center;
+    }
+}
+@media screen and (max-width: 420px) {
+    /* 只对编辑态排版；开会期间的进行中/已完成等行保持不变。 */
+    .kt-agenda .kt-agenda-row:has(.kt-agenda-step) {
+        display: grid; grid-template-columns: 22px minmax(0, 1fr) 44px;
+        row-gap: 0;
+    }
+    .kt-agenda-row:has(.kt-agenda-step) .kt-agenda-title-wrap { grid-column: 2 / -1; }
+    .kt-agenda .kt-agenda-time { grid-column: 2; justify-self: start; }
 }
 
 /* 暗色页面的极轻底纹：细颗粒 + 四角暗角
