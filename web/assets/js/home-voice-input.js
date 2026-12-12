@@ -1,12 +1,20 @@
 // Raw mic samples stay on this device until speech activity starts a turn.
 class HomeVoiceInput extends AudioWorkletProcessor {
-    constructor() { super(); this.frames = new Float32Array(1024); this.used = 0; }
+    constructor(options) {
+        super();
+        this.clock = options?.processorOptions?.clock;
+        this.frames = new Float32Array(1024);
+        this.used = 0;
+    }
     process(inputs) {
         const input = inputs[0]?.[0];
-        if (input) for (const sample of input) {
-            this.frames[this.used++] = sample;
+        if (input) for (let i=0; i<input.length; i++) {
+            if (!this.used) this.at = (currentFrame + i) / sampleRate;
+            this.frames[this.used++] = input[i];
             if (this.used === this.frames.length) {
-                this.port.postMessage(this.frames, [this.frames.buffer]);
+                // Keep unversioned callers working during a rolling update.
+                const message = this.clock ? {samples:this.frames, at:this.at} : this.frames;
+                this.port.postMessage(message, [this.frames.buffer]);
                 this.frames = new Float32Array(1024);
                 this.used = 0;
             }
