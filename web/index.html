@@ -1631,6 +1631,7 @@
 </div>
 
 <dialog id="homeVoiceChat" aria-labelledby="homeVoiceTitle">
+    <script src="assets/js/a924-geometry.js?v=1"></script>
     <header class="home-voice-header">
         <h2 id="homeVoiceTitle">和 AI 对话</h2>
         <span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>仅本机播放</span>
@@ -1663,7 +1664,7 @@
                         fill="none" stroke-linecap="round" stroke="var(--kt-red-ink,#e32336)" stroke-width="6"/>
                 </svg>
             </div>
-            <script src="assets/js/home-voice-wings.js?v=20261212-glide1" async fetchpriority="low"></script>
+            <script src="assets/js/home-voice-wings.js?v=20261213-glide-shared1" async fetchpriority="low"></script>
             <button type="button" data-interrupt hidden><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6v12M16 6v12" stroke-width="4"/></svg>点按双翼打断</span></button>
             <p class="home-voice-brand">神州鲲泰</p>
         </div>
@@ -5594,6 +5595,7 @@ initCaptionUi();
 
 </script>
 
+<script src="assets/js/a924-stage-presenter.js?v=1"></script>
 <script>
 (function () {
     var q = new URLSearchParams(location.search);
@@ -5620,7 +5622,7 @@ initCaptionUi();
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261212-audio-observation&notice_paging=1';
+    var show = '/assets/js/show-agent.js?v=20261213-stage-presenter&notice_paging=1';
     if (forced === '0') return load(legacy);
     if (forced === '1') return load(show);
     // 自动探测：Show Control Plane 已部署就切 v1，否则保持 v0。

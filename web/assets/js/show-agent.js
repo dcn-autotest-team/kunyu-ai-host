@@ -773,6 +773,8 @@
         const scene = state.program?.scene, data = state.program?.data || {};
         const live = scene === 'avatar_live' || scene === 'lower_third';
         const graphic = live ? state.graphic?.program : null;
+        if (live && state.display?.presenter === 'a924-glide-b' && graphic?.layout !== 'full' && graphic?.kind !== 'deck' && data.note !== 'kunyu:title-card'
+                && !window.KunyuStagePresenter?.ready('a924-glide-b')) return false;
         const drawn = el => {
             if (!el || el.hidden || getComputedStyle(el).visibility !== 'visible') return false;
             const box = el.getBoundingClientRect();
@@ -1335,6 +1337,15 @@
         return false;
     }
 
+    // A primary may briefly present a candidate to prove actual pixels. Only ShowState
+    // commits it. Never let a lost ACK/socket leave an uncommitted choice on the projector.
+    let pendingPresenter = null, lastPresenterAttempt = 0;
+    function finishPresenter(restore, only) {
+        if (!pendingPresenter || (only && pendingPresenter !== only)) return;
+        clearTimeout(pendingPresenter.timer); pendingPresenter = null;
+        if (restore) window.KunyuStagePresenter?.apply(st.state || {});
+    }
+
     function applyState(next, opts) {
         const options = opts || {};
         const readOnly = !!options.readOnly;   // 观众屏：只落显示层，不执行舞台动作。
@@ -1368,8 +1379,13 @@
             if (stageClip && stageAudioMeetingRunning) stageClip.meetingRunning = true;
             refreshStageClip();
         }
-        if (stale) return false;
-
+        if (stale) {
+            if (revisionEqual && options.stageAuthority && pendingPresenter &&
+                    (state.lease?.id !== pendingPresenter.lease || state.lease?.control_run !== pendingPresenter.run))
+                finishPresenter(true);
+            return false;
+        }
+        finishPresenter(false);  // the following authoritative application reconciles the actual surface
         if (revisionKnown) st.lastAppliedRevision = revision;
         st.state = state;
         if (stageClip?.pendingDeck) refreshStageClip();
@@ -1401,6 +1417,7 @@
 
         const scene = applyProgram(state.program || {});
         applyGraphic(state.graphic || {}, scene);
+        window.KunyuStagePresenter?.apply(state);
         applyCaptions(state.captions || {});
         applyAudio(state.audio || {});
         refreshStageClip();
@@ -1789,7 +1806,9 @@
             st.canvas.height = height;
             const ctx = st.canvas.getContext('2d');
             if (!ctx) return;
-            ctx.drawImage(video, 0, 0, width, height);
+            if (st.state?.display?.presenter === 'a924-glide-b') {
+                if (!window.KunyuStagePresenter?.copyFrame(ctx, width, height)) return;
+            } else ctx.drawImage(video, 0, 0, width, height);
             const dataUrl = st.canvas.toDataURL('image/jpeg', 0.5);
             const jpeg = String(dataUrl || '').split(',')[1] || '';
             if (!jpeg) return;
@@ -1947,6 +1966,38 @@
                     case 'captions_clear':
                         result = clearCaptionsLocal();
                         break;
+                    case 'presenter_set': {
+                        const current = () => sourceWs === st.ws && !st.viewer && !st.standby && !st.stopped &&
+                            !document.hidden && Number.isSafeInteger(msg.revision) && msg.revision === st.lastAppliedRevision &&
+                            stageAudioLease?.id === args.lease_id && ['native','a924-glide-b'].includes(args.presenter) &&
+                            ['avatar_live','lower_third'].includes(st.state?.program?.scene) &&
+                            st.state?.graphic?.program?.layout !== 'full' && st.state?.graphic?.program?.kind !== 'deck' &&
+                            st.state?.program?.data?.note !== 'kunyu:title-card';
+                        if (!current() || !Number.isSafeInteger(args.attempt) || args.attempt <= lastPresenterAttempt)
+                            throw Error('舞台状态已变化');
+                        lastPresenterAttempt = args.attempt;
+                        finishPresenter(false);
+                        const attempt = pendingPresenter = {lease:args.lease_id,run:stageAudioLease.control_run,timer:0};
+                        attempt.timer = setTimeout(() => finishPresenter(true,attempt), 2600);
+                        try {
+                            window.KunyuStagePresenter?.apply({...st.state,display:{...st.state.display,presenter:args.presenter}});
+                            const deadline = nowMs() + 1400;
+                            for (;;) {
+                                // The server expires this audition in two seconds. Missing logo/first frame must not ACK.
+                                const painted = await new Promise(resolve => {
+                                    let frame,done=false;
+                                    const finish=value=>{if(done)return;done=true;clearTimeout(timer);cancelAnimationFrame(frame);resolve(value)};
+                                    const timer=setTimeout(()=>finish(false),120);  // hidden/frozen tab is never a receipt
+                                    frame=requestAnimationFrame(()=>{frame=requestAnimationFrame(()=>finish(true))});
+                                });
+                                if (!current() || pendingPresenter !== attempt) throw Error('舞台状态已变化');
+                                const video=videoStats();
+                                if (painted && video.presented && !video.stalled && window.KunyuStagePresenter?.ready(args.presenter)) break;
+                                if (nowMs() >= deadline) throw Error('主舞台尚未显示所选主持形象');
+                            }
+                            result = {applied:true,presenter:args.presenter}; break;
+                        } catch(e) { finishPresenter(true,attempt); throw e; }
+                    }
                     case 'display_set': {
                         const bigscreen = args.bigscreen !== undefined ? !!args.bigscreen : !!args.on;
                         // 编导台命令是权威操作，清掉本页大屏选择后再落地。
@@ -2358,6 +2409,7 @@
 
         ws.onclose = function (event) {
             if (st.ws !== ws) return;
+            finishPresenter(true); lastPresenterAttempt = 0;
             st.ws = null;
             resetStageAudio();
             mediaKey = '';
@@ -2406,6 +2458,7 @@
     }
 
     function closeControl(showNotice) {
+        finishPresenter(true); lastPresenterAttempt = 0;
         returnMediaKey = '';
         resetStageAudio();
         cancelAvatarReconnect();

@@ -108,6 +108,7 @@ PUBLIC_ACTIONS = LEASE_ACTIONS | frozenset({
     "captions_set",
     "audio_set",
     "display_set",
+    "presenter_set",
     "avatar_start",
     "avatar_stop",
     "avatar_reconnect",
@@ -311,6 +312,10 @@ class ShowState:
         self._captions: Dict[str, Any] = {"visible": True, "mode": "all"}
         self._recent_captions: List[Dict[str, Any]] = []
         self._audio: Dict[str, Any] = {"muted": False}
+        # Confirmed projection is process/session scoped. Proposals are private to one primary.
+        self._presenter_attempt = 0
+        self._presenter_owner = None
+        self._presenter_boundary_dirty = False
         self._display: Dict[str, Any] = {"bigscreen": False}
         # 广播图形层（DSK）：preview 只给编导看，take 后才上 Program。
         # 和 scene 分开，资料可以独立于“数字人/待机/黑场”上下屏。
@@ -732,6 +737,10 @@ class ShowState:
         if self._control_live_run is not None and live != self._control_live_run:
             self._control_run = uuid.uuid4().hex
             self._control_boundary_seen = True
+            if self._display.pop("presenter", None) is not None:
+                self._presenter_boundary_dirty = True  # official meeting watcher must also fan out this revision
+                self._presenter_owner = None
+                self._bump(int(self._clock()))
         self._control_live_run = live
         return self._control_run
 
@@ -930,11 +939,18 @@ class ShowState:
         """
         now = int(now_ms if now_ms is not None else self._clock())
         with self._lock:
+            initial_revision = self._revision
             self._control_run_stamp()
+            pending_fanout = self._presenter_boundary_dirty
+            self._presenter_boundary_dirty = False
+            changed = False
             if not self._control_boundary_seen:
                 self._control_run = uuid.uuid4().hex
+                changed = self._display.pop("presenter", None) is not None
+                self._presenter_owner = None
+            # If a prior status/read observed the transition, the old choice is already gone.
+            # A confirmed choice made inside the new meeting must survive the delayed old watcher.
             self._control_boundary_seen = False
-            changed = False
             graphic = self._graphic
             if graphic.get("program") is not None:
                 graphic["program"] = None
@@ -951,9 +967,10 @@ class ShowState:
             if self._program.get("prev"):
                 self._program["prev"] = []
                 changed = True
-            if not changed:
+            if not changed and not pending_fanout:
                 return False
-            self._bump(now)
+            if changed and initial_revision == self._revision:
+                self._bump(now)
         self.save_state()
         self._audit({"action": "meeting_end_reset", "actor": "system",
                      "code": "ok", "args": {}})
@@ -1214,6 +1231,8 @@ class ShowState:
 
         if command_id in self._results:
             result = self._duplicate_result(command_id)
+            if action == "presenter_set":
+                result = self._current_presenter_replay(result)
             self._audit(self._audit_record(payload, action, actor, command_id,
                                            "ok", duplicate=True, result=result))
             return result
@@ -1222,6 +1241,8 @@ class ShowState:
             result = await inflight
             result = copy.deepcopy(result)
             result["duplicate"] = True
+            if action == "presenter_set":
+                result = self._current_presenter_replay(result)
             self._audit(self._audit_record(payload, action, actor, command_id,
                                            "ok", duplicate=True, result=result))
             return result
@@ -1539,6 +1560,19 @@ class ShowState:
             self._bump(now)
             mutated = True
 
+        elif action == "presenter_set":
+            presenter = args.get("presenter")
+            if presenter not in ("native", "a924-glide-b") or args.get("confirm") is not True:
+                raise ShowCommandError("请确认所选主持形象", 400, "invalid")
+            if (self._program["scene"] not in ("avatar_live", "lower_third")
+                    or self._program.get("data", {}).get("note") == "kunyu:title-card"
+                    or (self._graphic.get("program") or {}).get("kind") == "deck"
+                    or (self._graphic.get("program") or {}).get("layout") == "full"):
+                raise ShowCommandError("请先切回主持画面", 409, "scene_conflict")
+            if not self._deliver_online(deliver):
+                raise ShowCommandError("主舞台尚未连接", 409, "stage_offline")
+            return await self._confirm_presenter(presenter, lease_id, expected, deliver)
+
         elif action == "display_set":
             bigscreen = _as_bool(args.get("bigscreen"))
             if bigscreen is None:
@@ -1792,6 +1826,85 @@ class ShowState:
             # revision。标记出来供前端/运维感知（不改变命令成功语义）。
             result["persisted"] = False
         result.update(extra)
+        return result
+
+    def _current_presenter_replay(self, result):
+        # Idempotency must not re-publish a cached programme snapshot from a different live decision.
+        state = self.snapshot()
+        old_lease, lease = result["state"].get("lease") or {}, self.active_lease() or {}
+        changed = (result["revision"] != state["revision"] or result["state"]["display"] != state["display"]
+                   or old_lease.get("id") != lease.get("id"))
+        result.update(state=state, revision=state["revision"])
+        if changed:
+            result["degraded"] = True
+            result["ack"] = dict(result["ack"], acked=False, error="主持形象或会议状态已经变化")
+            result.pop("stage_result", None)
+        return result
+
+    async def _confirm_presenter(self, presenter, lease_id, revision, deliver):
+        """Try only on the primary; commit exclusively after its matching visible-surface receipt."""
+        run = self._control_run_stamp()
+        self._presenter_attempt += 1
+        attempt = self._presenter_attempt
+        ws = getattr(deliver, "stage_ws", None)
+        previous = self._display.get("presenter")
+        prior_owner = self._presenter_owner
+        accepted = committed = False
+        ack = {}
+        persisted = True
+
+        def entitled(latest=True):
+            lease = self.active_lease()
+            return ((not latest or self._presenter_attempt == attempt) and self._control_run_stamp() == run
+                    and lease and lease["id"] == lease_id and self._deliver_online(deliver)
+                    and getattr(deliver, "stage_ws", None) is ws)
+
+        try:
+            # Synchronize the actual revision first. No proposed pixels enter the public snapshot.
+            if await self._deliver_push(deliver, self.snapshot()) and entitled() and self._revision == revision:
+                ack = await self._deliver_command(deliver, "presenter_set", {
+                    "presenter": presenter, "attempt": attempt, "lease_id": lease_id}, revision)
+            receipt = ack.get("result")
+            if (ack.get("acked") and ack.get("delivered") and not ack.get("error")
+                    and isinstance(receipt, dict) and receipt.get("applied") is True
+                    and receipt.get("presenter") == presenter and entitled() and self._revision == revision):
+                if presenter == "native":
+                    self._display.pop("presenter", None)
+                else:
+                    self._display["presenter"] = presenter
+                self._presenter_owner = attempt
+                self._bump(int(self._clock()))
+                committed = True
+                # The confirmed choice survives a page reconnection, not a server restart or a meeting change.
+                persisted = self.save_state()
+                pushed = await self._deliver_push(deliver, self.snapshot())
+                accepted = bool(pushed and entitled(latest=False) and self._presenter_owner == attempt)
+        finally:
+            if not accepted:
+                # Undo only this assignment, never a later confirmed presenter or other programme fields.
+                own_commit = (committed and self._presenter_owner == attempt and self._control_run_stamp() == run)
+                if own_commit:
+                    if previous is None:
+                        self._display.pop("presenter", None)
+                    else:
+                        self._display["presenter"] = previous
+                    self._presenter_owner = prior_owner
+                # A fresh revision retires a provisional primary frame or late command; a concurrent
+                # graphic/meeting change already carries its own fence. Never overwrite that revision.
+                if own_commit or (self._presenter_attempt == attempt and self._revision == revision):
+                    self._bump(int(self._clock()))
+                    persisted = self.save_state()
+                    await self._deliver_push(deliver, self.snapshot())
+        snapshot = self.snapshot()
+        meta = {"stage_online": self._deliver_online(deliver), "delivered": bool(ack.get("delivered")),
+                "acked": accepted, "effect_ms": ack.get("effect_ms"),
+                "error": None if accepted else (ack.get("error") or "主舞台未确认，或当前播控状态已变化")}
+        result = {"revision": snapshot["revision"], "state": snapshot, "duplicate": False,
+                  "degraded": not accepted, "ack": meta}
+        if accepted:
+            result["stage_result"] = {"applied": True, "presenter": presenter}
+        if not persisted:
+            result["persisted"] = False
         return result
 
     @staticmethod
