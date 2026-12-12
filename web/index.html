@@ -1414,7 +1414,7 @@
             .bigscreen-meta { width: 100%; justify-content: space-between; }
         }
     </style>
-    <link rel="stylesheet" href="assets/css/home-voice-chat.css?v=20261211-entry4">
+    <link rel="stylesheet" href="assets/css/home-voice-chat.css?v=20261212-voice-live1">
 </head>
 <body class="captions-off" data-caption-owner="pending">
 <div class="topline"></div>
@@ -1622,11 +1622,23 @@
 </div>
 
 <dialog id="homeVoiceChat" aria-labelledby="homeVoiceTitle">
-    <h2 id="homeVoiceTitle">和 AI 对话</h2>
-    <p role="status"></p><div role="log" aria-label="本次对话"></div>
-    <footer><small>仅本机播放，建议戴耳机</small><button type="button" data-retry hidden>重新开始</button><button type="button" data-stop>结束对话</button></footer>
+    <header class="home-voice-header"><h2 id="homeVoiceTitle">和 AI 对话</h2><span>仅本机</span></header>
+    <div class="home-voice-stage">
+        <svg class="home-voice-wings" viewBox="0 0 480 224" aria-hidden="true" focusable="false">
+            <defs><linearGradient id="homeVoiceWingRed" x2="1" y1="1" y2="0" gradientUnits="objectBoundingBox">
+                <stop stop-color="#9a0e29"/><stop offset=".55" stop-color="#ef163e"/><stop offset="1" stop-color="#ff7588"/>
+            </linearGradient></defs>
+            <g class="home-voice-wing" fill="url(#homeVoiceWingRed)"><path d="M236 137C203 119 164 53 34 36c42 24 61 49 83 76 42 50 81 48 119 25Z"/><path d="M225 148c-43 4-83-21-114-52 23 48 64 72 114 52Z"/><path d="M222 156c-30 16-62 14-91 1 26 26 61 31 91-1Z"/><path d="M227 162c-17 20-36 29-60 31 25 10 47 0 60-31Z"/></g>
+            <g transform="translate(480 0) scale(-1 1)" fill="url(#homeVoiceWingRed)"><g class="home-voice-wing"><path d="M236 137C203 119 164 53 34 36c42 24 61 49 83 76 42 50 81 48 119 25Z"/><path d="M225 148c-43 4-83-21-114-52 23 48 64 72 114 52Z"/><path d="M222 156c-30 16-62 14-91 1 26 26 61 31 91-1Z"/><path d="M227 162c-17 20-36 29-60 31 25 10 47 0 60-31Z"/></g></g>
+            <path d="m240 121 7 15-7 15-7-15Z" fill="#ffe9ee"/>
+        </svg>
+        <p class="home-voice-brand">神州鲲泰</p>
+        <p role="status"></p>
+    </div>
+    <details class="home-voice-transcript"><summary>对话记录</summary><div role="log" aria-label="本次对话"></div></details>
+    <footer><button type="button" data-interrupt hidden>打断</button><button type="button" data-retry hidden>重新开始</button><button type="button" data-stop>结束对话</button></footer>
 </dialog>
-<script src="assets/js/home-voice-chat.js?v=20261212-meetinggate" defer></script>
+<script src="assets/js/home-voice-chat.js?v=20261212-voice-live1" defer></script>
 <div id="meetingPhaseOverlay" class="meeting-phase-overlay" hidden aria-live="polite">
     <div class="meeting-phase-card">
         <div class="meeting-phase-eyebrow">
