@@ -276,6 +276,8 @@
     }
 </style>
 <link rel="stylesheet" href="/assets/brand.css">
+<link rel="stylesheet" href="/assets/action-dialog.css?v=20261213-glass">
+<script src="/assets/js/action-dialog.js?v=20261213-glass"></script>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -1519,7 +1521,7 @@
         if (card) card.scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
 
-    function deleteAgendaItem(idx) {
+    async function deleteAgendaItem(idx) {
         var items = state.current && state.current.agenda;
         if (!items) return;
         if (items.length <= 1) {
@@ -1528,7 +1530,8 @@
         }
         var item = items[idx];
         var name = item && item.title ? item.title : ('第 ' + (idx + 1) + ' 项');
-        if (!window.confirm('确定删除「' + name + '」？')) return;
+        if (!await KunyuDialog.ask('删除议程项？', '将从当前议程移除「' + name + '」。', '删除议程项')) return;
+        if (state.busy || state.current?.agenda !== items || items[idx] !== item || items.length <= 1) return;
         items.splice(idx, 1);
         markDirty();
         renderAgenda();
@@ -1847,7 +1850,7 @@
 
     async function reloadFromServer() {
         if (state.busy) return;
-        if (state.dirty && !window.confirm('刷新会丢弃当前未保存的修改，继续？')) return;
+        if (state.dirty && !await KunyuDialog.ask('重新载入事件包？', '刷新会丢弃当前未保存的修改。', '放弃并刷新')) return;
         setBusy(true);
         try {
             await refreshPacksList();
@@ -1911,7 +1914,7 @@
         var stamp = new Date();
         var dateText = stamp.getFullYear() + pad2(stamp.getMonth() + 1) + pad2(stamp.getDate());
         var defaultId = 'conference-' + dateText + '-copy';
-        var input = window.prompt('新事件包 ID（1–64 位字母、数字、- 或 _）', defaultId);
+        var input = await KunyuDialog.requestText('新事件包 ID', '请输入 1–64 位字母、数字、- 或 _。', '创建副本', defaultId);
         if (input === null) return;
         var to = input.trim();
         if (!ID_RE.test(to)) {
@@ -1999,8 +2002,10 @@
             return;
         }
         var name = state.current.title || state.current.id;
-        if (!window.confirm('确定删除事件包「' + name + '」？此操作不可撤销。')) return;
-        if (!window.confirm('再次确认：删除后主持页将无法读取该事件包，仍要删除？')) return;
+        var target = state.current, ref = state.currentRef || state.current.id;
+        if (!await KunyuDialog.ask('删除事件包？', '将永久删除「' + name + '」，此操作不可撤销。', '继续')) return;
+        if (!await KunyuDialog.ask('确认永久删除？', '删除后主持页将无法读取「' + name + '」。', '永久删除')) return;
+        if (state.busy || !target || state.current !== target || ref !== (state.currentRef || state.current.id)) return;
         setBusy(true);
         try {
             await api(API.remove, {
@@ -2131,9 +2136,9 @@
         if (exportBtn2) exportBtn2.addEventListener('click', exportPack);
 
         if (importBtn && importInput) {
-            importBtn.addEventListener('click', function () {
+            importBtn.addEventListener('click', async function () {
                 if (state.busy) return;
-                if (state.dirty && !window.confirm('导入 JSON 会覆盖当前未保存的修改，继续？')) return;
+                if (state.dirty && !await KunyuDialog.ask('导入事件包？', '导入 JSON 会覆盖当前未保存的修改。', '选择文件')) return;
                 importInput.click();
             });
             importInput.addEventListener('change', function () {
@@ -2149,7 +2154,7 @@
                 if (idx < 0) return;
                 var item = state.packs[idx];
                 if (!item) return;
-                if (state.dirty && !window.confirm('切换事件包会丢弃当前未保存的修改，继续？')) {
+                if (state.dirty && !await KunyuDialog.ask('切换事件包？', '切换会丢弃当前未保存的修改。', '放弃并切换')) {
                     packSelect.value = String(state.selectIndex);
                     return;
                 }
@@ -2167,10 +2172,15 @@
         }
 
         if (hostLink) {
-            hostLink.addEventListener('click', function (e) {
-                if (state.dirty && !window.confirm('当前修改尚未保存，主持页将读取已保存的版本。仍要打开吗？')) {
-                    e.preventDefault();
-                }
+            hostLink.addEventListener('click', async function (e) {
+                if (!state.dirty) return;
+                // Cancel the original navigation synchronously. Open only on the affirmative
+                // click, preserving target and rel without re-entering this handler.
+                e.preventDefault();
+                var href = hostLink.href;
+                if (!await KunyuDialog.ask('打开主持页？', '当前修改尚未保存，主持页将读取已保存的版本。', '打开主持页')) return;
+                if (state.busy || href !== hostLink.href) return;
+                hostLink.cloneNode(false).click();
             });
         }
 

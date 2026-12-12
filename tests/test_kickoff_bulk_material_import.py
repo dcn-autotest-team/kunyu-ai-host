@@ -44,14 +44,16 @@ class ImportMaterials(unittest.TestCase):
         self.answers, self.held = [], []
         self.allow = True
         self.p.route("**/*", self.serve)
-        def dialog(d):
-            self.alerts.append(d.message)
-            d.accept() if self.allow else d.dismiss()
-        self.p.on("dialog", dialog)
         self.p.goto("http://127.0.0.1/kunyu/kickoff.html?edit=1")
         self.p.locator(".tool-drawer").filter(has=self.p.locator("#source-lines")).locator("summary").click()
         self.orig = self.names()
         self.addCleanup(lambda: self.assertEqual(self.other, []))
+
+    def answer_dialog(self):
+        dialog = self.p.locator("dialog.ma-confirm[open]")
+        self.alerts.append(dialog.inner_text())
+        dialog.locator("[data-a=yes]" if self.allow else "[data-a=no]").click()
+        expect(dialog).to_have_count(0)
 
     def serve(self, route):
         r, path = route.request, urlsplit(route.request.url).path
@@ -103,11 +105,13 @@ class ImportMaterials(unittest.TestCase):
         choices.nth(2).select_option("skip")
         self.allow=False
         self.p.locator("#material-apply").click()
+        self.answer_dialog()
         self.assertEqual(self.names(),self.orig)
         self.assertEqual(self.writes,[])
         self.allow=True
         self.answers=[(200,{"id":A,"title":"技术分享","pages":3}),(200,{"id":B,"title":"开场材料","pages":2})]
         self.p.locator("#material-apply").click()
+        self.answer_dialog()
         expect(self.p.locator("#cue-list .cue-name")).to_have_count(3)
         self.assertEqual(self.names(),["开场","技术分享","回顾"])
         self.assertEqual(self.writes,["/kunyu/api/show/decks"]*2)
@@ -139,11 +143,13 @@ class ImportMaterials(unittest.TestCase):
         self.draft(["开场.pdf","技术分享.ppt"])
         self.answers=[(200,{"id":A,"title":"开场","pages":2}),(200,{"id":"invalid","pages":1})]
         self.p.locator("#material-apply").click()
+        self.answer_dialog()
         expect(self.p.locator("#source-status")).to_contain_text("原节目单")
         self.assertEqual(self.names(),self.orig)
         self.assertEqual(len(self.writes),2)
         self.answers=[(200,{"id":B,"title":"分享","pages":3})]
         self.p.locator("#material-apply").click()
+        self.answer_dialog()
         expect(self.p.locator("#cue-list .cue-name")).to_have_count(3)
         self.assertEqual(len(self.writes),3)
 
@@ -152,6 +158,7 @@ class ImportMaterials(unittest.TestCase):
         self.answers=[None]
         with self.p.expect_request(lambda r:r.method=="POST"):
             self.p.locator("#material-apply").click()
+            self.answer_dialog()
         self.p.locator("#source-lines").fill("另外一个节目")
         expect(self.p.locator("#material-review")).to_be_hidden()
         self.held.pop().fulfill(json={"id":A,"title":"迟到的结果","pages":3})
@@ -164,6 +171,7 @@ class ImportMaterials(unittest.TestCase):
         self.answers=[None]
         with self.p.expect_request(lambda r:r.method=="POST"):
             self.p.locator("#material-apply").click()
+            self.answer_dialog()
         self.p.evaluate("dispatchEvent(new PageTransitionEvent('pagehide'))")
         self.held.pop().fulfill(json={"id":A,"title":"原文件","pages":3})
         expect(self.p.locator("#material-review")).to_be_hidden()
@@ -191,6 +199,7 @@ class ImportMaterials(unittest.TestCase):
         self.assertEqual(self.names(),self.orig)
         self.p.locator("#material-assignments select").select_option("skip")
         self.p.locator("#material-apply").click()
+        self.answer_dialog()
         expect(self.p.locator("#cue-list .cue-name")).to_have_count(1)
         self.assertEqual(self.writes,["/kunyu/api/programme/rundown-draft"])
 
@@ -199,6 +208,7 @@ class ImportMaterials(unittest.TestCase):
         self.answers=[(201,{"id":A,"title":"开场","pages":2}), None]
         with self.p.expect_request(lambda r:r.method=="POST" and len(self.writes)==1):
             self.p.locator("#material-apply").click()
+            self.answer_dialog()
         expect(self.p.locator("#source-status")).to_contain_text("技术分享.pptx")
         self.p.locator(".tool-drawer").filter(has=self.p.locator("#source-lines")).locator("summary").click()
         self.p.locator("#mode-play").click()
@@ -215,6 +225,7 @@ class ImportMaterials(unittest.TestCase):
         self.draft(["开场.pdf"])
         self.answers=[(422,{"message":"转换失败"})]
         self.p.locator("#material-apply").click()
+        self.answer_dialog()
         expect(self.p.locator("#source-status")).to_contain_text("转换失败")
         self.p.locator("#mode-play").click()
         self.assertTrue(self.p.locator("#material-review").is_visible())
@@ -240,6 +251,7 @@ class ImportMaterials(unittest.TestCase):
         expect(first.locator(".cue-status")).to_contain_text("文稿未更新")
         self.allow=False
         self.p.locator("#plan-to-agenda").click()
+        self.answer_dialog()
         self.assertEqual(len(self.alerts),1)
         self.assertIn(self.orig[0],self.alerts[0])
         self.assertIn("原文稿",self.alerts[0])
@@ -251,6 +263,7 @@ class ImportMaterials(unittest.TestCase):
         expect(self.p.locator("#cue-deck-name")).to_contain_text("新版")
         expect(first.locator(".cue-status")).to_contain_text("文稿 4 页")
         self.p.locator("#plan-to-agenda").click()
+        self.answer_dialog()
         self.assertEqual(len(self.alerts),2)
         self.assertNotIn("原文稿",self.alerts[-1])
         self.assertEqual(len(self.writes),3)
@@ -262,6 +275,7 @@ class ImportMaterials(unittest.TestCase):
         expect(self.p.locator("#cue-deck-note")).to_contain_text("文稿服务暂不可用")
         self.allow=False
         self.p.locator("#plan-handoff").click()
+        self.answer_dialog()
         self.assertEqual(len(self.alerts),1)
         self.assertIn(self.orig[0],self.alerts[0])
         self.assertIn("无文稿",self.alerts[0])
@@ -271,6 +285,7 @@ class ImportMaterials(unittest.TestCase):
     def test_no_decks_keeps_existing_one_confirmation(self):
         self.p.locator("#source-lines").fill(ROWS)
         self.p.locator("#source-build").click()
+        self.answer_dialog()
         expect(self.p.locator("#cue-list .cue-name")).to_have_count(3)
         self.assertEqual(len(self.alerts),1)
         self.assertEqual(self.writes,[])

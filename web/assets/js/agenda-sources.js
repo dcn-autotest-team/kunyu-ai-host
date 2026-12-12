@@ -66,7 +66,9 @@
   async function read(f) {
     if (!f || busy) return;
     if (f.size>12*1024*1024) {status.textContent='文件超过 12 MB，请拆分或粘贴文字。';return}
-    if(lines.value.trim()&&!confirm('替换待核对的文字？现有议程不变。'))return;
+    const before = lines.value;
+    if(before.trim()&&!await KunyuDialog.ask('替换待核对的文字？','现有议程不变。','替换文字'))return;
+    if(busy || lines.value!==before)return;
     busy=true; lines.dispatchEvent(new Event('input')); file.disabled=true;lines.readOnly=true;get('source-build').disabled=true;
     image.hidden=true;image.removeAttribute('src');if(url)URL.revokeObjectURL(url);
     let worker;

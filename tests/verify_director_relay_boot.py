@@ -101,8 +101,8 @@ async def run():
                                 await tile.click()
                                 await expect(tile.locator("img")).to_have_js_property("naturalWidth", 32)
                                 end = page.locator("#rbEnd")
-                                page.once("dialog", lambda dlg: dlg.accept())
                                 await end.click()
+                                await page.locator("dialog.ma-confirm[open] [data-a=yes]").click()
                                 await expect(page.locator("#message")).to_contain_text("数字人已断开")
                                 assert end_requests[-1]["lease_id"] and end_requests[-1]["expected_revision"] == state.snapshot()["revision"]
                                 for path in ("assets/js/stage-cover-url.js", "assets/js/copy-assist.js",

@@ -28,7 +28,6 @@
     let toastTimer = null;
     let takeFlashTimer = null;
     let demoTimers = [];
-    let dialogKind = 'panic';
 
     function timeText() {
         return new Date().toLocaleTimeString('zh-CN', {hour12: false});
@@ -199,18 +198,17 @@
         elements.forEach((el) => { el.style.animation = ''; });
     }
 
-    function openDialog(kind) {
-        dialogKind = kind;
+    async function openDialog(kind) {
+        if ($('demoDialog').open) return;
         const dialog = $('demoDialog');
         $('demoDialogTitle').textContent = kind === 'panic' ? '紧急遮断' : '恢复直播';
         $('demoDialogText').textContent = kind === 'panic'
             ? '会把节目切到安全待机、静音现场声音并隐藏字幕。'
             : '会回到数字人直播画面、恢复声音和字幕。';
-        dialog.returnValue = '';
-        if (!dialog.open) dialog.showModal();
+        if (await KunyuDialog.decide(dialog)) applyDialog(kind);
     }
 
-    function applyDialog() {
+    function applyDialog(dialogKind) {
         if (dialogKind === 'panic') {
             state.pgm = 'holding';
             state.pvw = 'holding';
@@ -294,9 +292,6 @@
         $('demoReplay').addEventListener('click', replayEntrance);
         $('demoPanic').addEventListener('click', () => openDialog('panic'));
         $('demoRecover').addEventListener('click', () => openDialog('recover'));
-        $('demoDialog').addEventListener('close', () => {
-            if ($('demoDialog').returnValue === 'confirm') applyDialog();
-        });
 
         $('demoAvatarToggle').addEventListener('click', () => showToast('演示模式：画面连接保持不变'));
         $('demoAudioToggle').addEventListener('click', () => {

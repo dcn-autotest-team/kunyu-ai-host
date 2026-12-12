@@ -1424,6 +1424,8 @@
         }
     </style>
     <link rel="stylesheet" href="assets/css/home-voice-chat.css?v=20261212-glide1">
+<link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
+<script src="assets/js/action-dialog.js?v=20261213-glass"></script>
 </head>
 <body class="captions-off" data-caption-owner="pending">
 <div class="topline"></div>
@@ -4976,13 +4978,16 @@ function copyAllCaptions() {
     copyCaptionText(text);
 }
 
-function clearCaptionHistory() {
+async function clearCaptionHistory() {
     if (!_capHistory.length) {
         flashMonitorNotice('还没有发言记录');
         return;
     }
-    if (!window.confirm('清空本页的发言记录？会议纪要和服务端记录不会删除。')) return;
-    _capHistory = [];
+    const snapshot = _capHistory.slice();
+    if (!await KunyuDialog.ask('清空本页的发言记录？', '会议纪要和服务端记录不会删除。', '清空记录')) return;
+    // Messages may still arrive while a non-blocking decision is on screen.
+    const seen = new Set(snapshot);
+    _capHistory = _capHistory.filter(entry => !seen.has(entry));
     _capSpeakerFilter = '';
     _capUnread = 0;
     saveCaptionHistory();

@@ -2983,6 +2983,8 @@
             html[data-theme] #configTable tbody tr { transition: none; }
         }
     </style>
+<link rel="stylesheet" href="/assets/action-dialog.css?v=20261213-glass">
+<script src="/assets/js/action-dialog.js?v=20261213-glass"></script>
 </head>
 
 <body>
@@ -5051,14 +5053,14 @@
             document.getElementById('actionTitle').textContent = title;
             document.getElementById('actionDetail').textContent = detail;
             document.getElementById('actionAccept').textContent = action;
-            dialog.returnValue = '';
-            return new Promise(resolve => {
-                dialog.addEventListener('close', () => resolve(dialog.returnValue === 'accept'), { once: true });
-                dialog.showModal();
-            });
+            return KunyuDialog.decide(dialog, 'accept');
         }
 
-        async function removeAvatar(encodedId) {
+        function removeAvatar(encodedId) {
+            return KunyuDialog.once('avatar:' + encodedId, () => removeAvatarOnce(encodedId));
+        }
+
+        async function removeAvatarOnce(encodedId) {
             const avatarId = decodeURIComponent(encodedId);
             if (!await confirmAction('删除形象', `「${avatarDisplayName(avatarId)}」及其数据目录将被删除，此操作不可撤销。`, '删除形象')) return;
             try {
@@ -5071,7 +5073,11 @@
             }
         }
 
-        async function applyTemplate(encodedId) {
+        function applyTemplate(encodedId) {
+            return KunyuDialog.once('apply-template', () => applyTemplateOnce(encodedId));
+        }
+
+        async function applyTemplateOnce(encodedId) {
             const avatar = decodeURIComponent(encodedId);
             if (!await confirmAction('应用形象模板', `切换为「${avatarDisplayName(avatar)}」，预计需要 0.5–2 秒。会议期间不能切换。`, '应用模板')) return;
             try {

@@ -79,8 +79,8 @@ class MeetingFlow(unittest.TestCase):
         page = self.open('kickoff.html')
         expect(page.locator('#plan-to-agenda')).to_be_visible()
         expect(page.locator('#plan-handoff')).to_be_visible()
-        page.on('dialog', lambda dialog: dialog.accept())
         page.locator('.kt-flow-next').click()
+        page.locator("dialog.ma-confirm[open] [data-a=yes]").click()
         page.wait_for_url(lambda url: 'meeting-agenda.html' in url and '#handoff' in url, timeout=10000)
         expect(page.locator('[data-v=summary]')).to_contain_text('12 个环节')
         expect(page.locator('nav[data-meeting-flow] .kt-flow-next')).to_be_visible()
@@ -92,8 +92,8 @@ class MeetingFlow(unittest.TestCase):
 
     def test_kickoff_direct_handoff_still_available(self):
         page = self.open('kickoff.html')
-        page.on('dialog', lambda dialog: dialog.accept())
         page.locator('#plan-handoff').click()
+        page.locator("dialog.ma-confirm[open] [data-a=yes]").click()
         page.wait_for_url(lambda url: 'console-next.html' in url, timeout=10000)
         expect(page.locator('#list li[data-rundown-cue]')).to_have_count(12)
 
@@ -216,13 +216,14 @@ class MeetingFlow(unittest.TestCase):
         page.evaluate("document.querySelector('details.tool-drawer').open = true")
         page.locator('#source-lines').fill(lines)
         page.locator('#source-build').click()
+        page.locator("dialog.ma-confirm[open] [data-a=yes]").click()
 
     def test_back_from_agenda_keeps_the_handed_off_plan(self):
         page = self.open('kickoff.html')
-        page.on('dialog', lambda dialog: dialog.accept())
         self.build_plan(page, '开场（5分钟）\n项目进展（15分钟）\n答疑（5分钟）')
         expect(page.locator('#cue-list button[data-cue-id]')).to_have_count(3)
         page.locator('.kt-flow-next').click()
+        page.locator("dialog.ma-confirm[open] [data-a=yes]").click()
         page.wait_for_url(lambda url: 'meeting-agenda.html' in url, timeout=10000)
         page.locator('.kt-flow-prev').click()
         page.wait_for_url(lambda url: 'kickoff.html' in url, timeout=10000)

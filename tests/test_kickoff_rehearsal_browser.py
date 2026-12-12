@@ -82,8 +82,8 @@ class KickoffRehearsalTest(unittest.TestCase):
         self.assertEqual(backdrop(), "none")
         p.locator("#takeover-button").click()
         self.assertEqual(backdrop(), "none")
-        self.confirm_next()
         p.locator("#reset-button").click()
+        p.locator("dialog.ma-confirm[open] [data-a=yes]").click()
         self.assertIn("standby.webp", backdrop())
 
     def test_answer_approval_and_no_replay_after_takeover(self):
@@ -152,16 +152,13 @@ class KickoffRehearsalTest(unittest.TestCase):
         expect(p.locator('[data-cue-id="09"]')).to_be_disabled()
         expect(p.locator("#take-button")).to_be_disabled()
 
-    def confirm_next(self):
-        self.page.once("dialog", lambda dialog: dialog.accept())
-
     def test_template_and_order_can_be_changed_without_going_on_air(self):
         p = self.page
         p.locator("#mode-edit").click()
         expect(p.locator("#program-panel")).to_be_hidden()
         p.locator("#template-select").select_option("meeting-90")
-        self.confirm_next()
         p.locator("#template-apply").click()
+        p.locator("dialog.ma-confirm[open] [data-a=yes]").click()
         expect(p.locator("#total-duration")).to_have_text("90 分钟")
         first = p.locator('[data-cue-id]').first.get_attribute("data-cue-id")
         self.select(first)
@@ -173,8 +170,8 @@ class KickoffRehearsalTest(unittest.TestCase):
         expect(p.locator("#total-duration")).to_have_text("96 分钟")
         p.locator("#cue-up").click()
         expect(p.locator('[data-cue-id]').first).to_contain_text("现场议题")
-        self.confirm_next()
         p.locator("#cue-delete").click()
+        p.locator("dialog.ma-confirm[open] [data-a=yes]").click()
         expect(p.locator("#total-duration")).to_have_text("90 分钟")
         p.locator("#mode-play").click()
         expect(p.locator("#take-button")).to_be_disabled()
@@ -199,11 +196,11 @@ class KickoffRehearsalTest(unittest.TestCase):
         p.reload()
         expect(p.locator("#total-duration")).to_have_text("180 分钟")
         expect(p.locator("#plan-tools")).to_be_hidden()
-        self.confirm_next()
         p.locator("#plan-import").set_input_files({
             "name": "启动会节目单.json", "mimeType": "application/json",
             "buffer": json.dumps(plan, ensure_ascii=False).encode()
         })
+        p.locator("dialog.ma-confirm[open] [data-a=yes]").click()
         expect(p.locator("#total-duration")).to_have_text("181 分钟")
         expect(p.locator("#qa-question-text")).to_have_text("现场批准过的主问题")
         expect(p.locator("#qa-backup-text")).to_have_text("另一个批准问题")

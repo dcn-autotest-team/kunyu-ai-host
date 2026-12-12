@@ -1388,14 +1388,7 @@
         setText('confirmHeading', title);
         setText('confirmText', text);
         setText('btnConfirm', label);
-        confirmation.returnValue = '';
-        confirmation.showModal();
-        // 默认把焦点放在取消：安全动作必须由操作者主动选择确认。
-        confirmation.querySelector('[value="cancel"]').focus();
-        return new Promise((resolve) => {
-            const onClose = () => resolve(confirmation.returnValue === 'confirm' ? bound : null);
-            confirmation.addEventListener('close', onClose, {once: true});
-        });
+        return KunyuDialog.decide(confirmation).then(accepted => accepted ? bound : null);
     }
 
     async function releaseControl() {

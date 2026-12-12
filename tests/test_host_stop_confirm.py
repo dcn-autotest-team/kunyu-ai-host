@@ -47,7 +47,6 @@ MINUTES_MD = (
     "## 结论（decision）\n- 本场测试纪要。\n"
 )
 
-WOKEN = int(time.time()) - 1830  # 已进行 30 分 30 秒 → 文案应是「约 30 分钟」
 
 
 def html() -> str:
@@ -115,14 +114,15 @@ class HostStopConfirmStatic(unittest.TestCase):
         self.assertIn('html[data-theme="dark"] .kt-confirm-dialog', html())
         self.assertIn("rgba(20, 21, 26, .68)", html())
 
-    def test_open_is_non_blocking_and_focuses_primary_action(self):
+    def test_open_is_non_blocking_and_focuses_cancel(self):
         fn = open_fn()
         self.assertNotIn("fetch(", fn, "打开弹层不得发请求")
         self.assertNotIn("alert(", fn)
         self.assertIn("classList.add('is-open')", fn)
         self.assertIn("stopConfirmReturnFocus", fn)
         self.assertIn("requestAnimationFrame", fn, "焦点在下一帧落位，不阻塞点击链")
-        self.assertIn("ok.focus(", fn)
+        self.assertIn("cancel.focus(", fn)
+        self.assertNotIn("ok.focus(", fn)
         self.assertIn("stopConfirmText()", fn)
 
     def test_cancel_sends_nothing_and_touches_no_button_state(self):
@@ -187,6 +187,7 @@ class HostStopConfirmBrowser(unittest.IsolatedAsyncioTestCase):
             raise unittest.SkipTest("Playwright is required for the host stop-confirm checks")
 
     async def asyncSetUp(self):
+        started_at = int(time.time()) - 1830  # 相对每条用例起算，整套运行超过 30 秒仍准确
         self.stop_calls = []
         self.close_calls = []
         self.stopped = False
@@ -207,8 +208,8 @@ class HostStopConfirmBrowser(unittest.IsolatedAsyncioTestCase):
                        "sessionid": "test", "last_minutes_path": None}
             if not self.no_started_at:
                 # 时长与状态行同一口径：服务端 started_at（秒）。
-                brain["started_at"] = WOKEN
-                payload["started_at"] = WOKEN
+                brain["started_at"] = started_at
+                payload["started_at"] = started_at
             return web.json_response({"code": 0, "data": payload})
 
         async def stop(_request):
@@ -296,7 +297,7 @@ class HostStopConfirmBrowser(unittest.IsolatedAsyncioTestCase):
             "() => document.getElementById('stopConfirmMask').classList.contains('is-open')")
         # 焦点在 rAF 后落到主动作按钮。
         await self.page.wait_for_function(
-            "() => document.activeElement && document.activeElement.id === 'stopConfirmOk'")
+            "() => document.activeElement && document.activeElement.id === 'stopConfirmCancel'")
 
     async def dialog_text(self) -> str:
         return (await self.page.locator("#stopConfirmMask").inner_text()).strip()

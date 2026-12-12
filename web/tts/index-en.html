@@ -439,6 +439,8 @@
         html[data-theme] audio { color-scheme: inherit; }
     </style>
     <link rel="stylesheet" href="/assets/theme.css">
+<link rel="stylesheet" href="/assets/action-dialog.css?v=20261213-glass">
+<script src="/assets/js/action-dialog.js?v=20261213-glass"></script>
 </head>
 
 <body>
@@ -946,7 +948,11 @@
             }
 
             async function deleteVoice(name) {
-                if (!confirm(`Are you sure you want to delete voice "${name}"? This cannot be undone.`)) return;
+                return KunyuDialog.once('deleteVoice:' + name, () => deleteVoiceOnce(name));
+            }
+
+            async function deleteVoiceOnce(name) {
+                if (!await KunyuDialog.ask(`Delete voice "${name}"?`, "This cannot be undone.", "Delete voice")) return;
 
                 const baseUrl = getBaseUrl();
                 showSpinner('Deleting voice...');

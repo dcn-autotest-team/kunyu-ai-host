@@ -49,7 +49,6 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         self.take = self.page.locator("#take")
         self.voice = self.page.locator("#draftHostVoice")
         await self.voice.locator('option[value="zh_fleurs_f01"]').wait_for(state="attached")
-        self.page.on("dialog", lambda dialog: dialog.accept())
 
     async def asyncTearDown(self):
         self.release.set()
@@ -305,6 +304,7 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         self.desired="connected"
         await self.page.evaluate("KunyuRehearsal.refresh()")
         await self.page.locator("#rbEnd").click()
+        await self.page.locator("dialog.ma-confirm[open] [data-a=yes]").click()
         await self.page.locator("#message").filter(has_text="会议已结束，数字人已断开").wait_for()
         self.assertEqual(self.manual_ends,[{"lease_id":"lease","expected_revision":1,"expected_started_at":1234.5}])
         self.assertEqual(self.show_commands, ["avatar_start"])
@@ -314,6 +314,7 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         self.end_failure=True
         await self.page.evaluate("KunyuRehearsal.refresh()")
         await self.page.locator("#rbEnd").click()
+        await self.page.locator("dialog.ma-confirm[open] [data-a=yes]").click()
         await self.page.locator("#message").filter(has_text="结束未确认").wait_for()
         self.assertEqual(len(self.manual_ends),1)
         self.assertEqual(self.show_commands, ["avatar_start"])

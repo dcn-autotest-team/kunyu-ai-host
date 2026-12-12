@@ -171,9 +171,7 @@ class HostBrowserAudioTest(unittest.TestCase):
         self.page = self.browser.new_page()
         self.page.add_init_script(INIT)
         self.errors = []
-        self.dialogs = []
         self.page.on('pageerror', lambda e: self.errors.append(str(e)))
-        self.page.on('dialog', lambda dialog: (self.dialogs.append(dialog.message), dialog.dismiss()))
         self.page.goto(self.url, wait_until='domcontentloaded')
         self.page.wait_for_timeout(150)
         self.page.evaluate("""() => {
@@ -185,6 +183,11 @@ class HostBrowserAudioTest(unittest.TestCase):
         self.browser.close()
         self.playwright.stop()
         self.assertEqual(self.errors, [])
+
+    def check_notice(self, text):
+        dialog = self.page.locator('dialog.ma-confirm[open]')
+        self.assertIn(text, dialog.inner_text(timeout=3000))
+        dialog.locator('[data-a=yes]').click()
 
     def start(self, mode='loopback', options=None):
         self.page.evaluate("""([mode, opts]) => {
@@ -225,21 +228,21 @@ class HostBrowserAudioTest(unittest.TestCase):
         self.page.wait_for_function("!starting")
         self.assertEqual(self.page.evaluate("window.__events.filter(x => x === 'display').length"), 1)
         self.assertNotIn('start', self.page.evaluate('window.__events'))
-        self.assertTrue(any('无法启动共享音频' in msg for msg in self.dialogs), self.dialogs)
+        self.check_notice('无法启动共享音频')
 
     def test_mic_not_readable_is_limited_and_has_actionable_error(self):
         self.start('mic', {'micFailures': 2})
         self.page.wait_for_function('!starting')
         self.assertEqual(self.page.evaluate("window.__events.filter(x => x === 'mic').length"), 2)
         self.assertNotIn('start', self.page.evaluate('window.__events'))
-        self.assertTrue(any('无法启动麦克风' in msg for msg in self.dialogs), self.dialogs)
+        self.check_notice('无法启动麦克风')
 
     def test_missing_shared_audio_releases_video(self):
         self.start(options={'noAudio': True})
         self.page.wait_for_function('!starting')
         self.assertTrue(self.page.evaluate('window.__video.stopped'))
         self.assertNotIn('start', self.page.evaluate('window.__events'))
-        self.assertTrue(any('没有勾选' in msg for msg in self.dialogs), self.dialogs)
+        self.check_notice('没有勾选')
 
     def test_start_failure_releases_tracks_and_context(self):
         self.start(options={'startError': True})
@@ -254,7 +257,7 @@ class HostBrowserAudioTest(unittest.TestCase):
         self.page.wait_for_function("!starting && window.__meeting", timeout=5000)
         self.assertTrue(self.page.evaluate('window.__audio.stopped && window.__video.stopped'))
         self.assertEqual(self.page.evaluate('window.__stops'), 0)
-        self.assertTrue(any('会议仍在进行' in msg for msg in self.dialogs), self.dialogs)
+        self.check_notice('会议仍在进行')
         self.page.wait_for_function("document.getElementById('btnStart').textContent.includes('恢复听会')")
 
     def test_failed_reconnection_never_stops_live_meeting(self):
@@ -265,7 +268,7 @@ class HostBrowserAudioTest(unittest.TestCase):
         self.start(options={'wsReject': True})
         self.page.wait_for_function('!starting && window.__meeting', timeout=5000)
         self.assertEqual(self.page.evaluate('window.__stops'), 0)
-        self.assertTrue(any('会议仍在进行' in msg for msg in self.dialogs), self.dialogs)
+        self.check_notice('会议仍在进行')
 
     def test_audio_ended_aborts_pending_start_without_stopping_meeting(self):
         self.start(options={'hangStart': True})
@@ -308,7 +311,7 @@ class HostBrowserAudioTest(unittest.TestCase):
         self.page.wait_for_function('!browserCapture')
         self.assertTrue(self.page.evaluate('window.__audio.stopped && window.__video.stopped'))
         self.assertEqual(self.page.evaluate('window.__stops'), 0)
-        self.assertTrue(any('共享已结束' in msg for msg in self.dialogs), self.dialogs)
+        self.check_notice('共享已结束')
 
     def test_stuck_status_times_out_and_aborts(self):
         self.start(options={'hangStatus': True})

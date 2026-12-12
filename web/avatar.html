@@ -250,6 +250,8 @@
         </style>
     <link rel="stylesheet" href="/assets/brand.css">
     <link rel="stylesheet" href="/assets/theme.css">
+<link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
+<script src="assets/js/action-dialog.js?v=20261213-glass"></script>
 </head>
 <body>
 <div class="topline"></div>
@@ -385,14 +387,14 @@
             const result = await response.json().catch(() => null);
 
             if (response.ok && result && result.code === 0) {
-                alert('任务提交成功! Task ID: ' + result.data.task_id);
+                await KunyuDialog.notice('任务提交成功! Task ID: ' + result.data.task_id);
                 refreshTasks();
             } else {
-                alert('提交失败: ' + ((result && result.msg) || ('HTTP ' + response.status)));
+                await KunyuDialog.notice('提交失败: ' + ((result && result.msg) || ('HTTP ' + response.status)));
             }
         } catch (error) {
             console.error('Error:', error);
-            alert('提交发生网络错误');
+            await KunyuDialog.notice('提交发生网络错误');
         } finally {
             submitBtn.disabled = false;
             submitBtn.innerHTML = '<i class="bi bi-cloud-arrow-up-fill me-2"></i>提交生成任务';
@@ -508,14 +510,18 @@
     }
 
     async function deleteTask(encodedId) {
+        return KunyuDialog.once('deleteTask:' + encodedId, () => deleteTaskOnce(encodedId));
+    }
+
+    async function deleteTaskOnce(encodedId) {
         let taskId;
         try {
             taskId = decodeURIComponent(encodedId);
         } catch (e) {
-            alert('任务 ID 无效');
+            await KunyuDialog.notice('任务 ID 无效');
             return;
         }
-        if (!confirm('确定要取消此 Pending 任务吗?')) return;
+        if (!await KunyuDialog.ask('取消生成任务？', '将移除这个尚未开始的任务。', '取消任务', {cancelLabel:'保留任务'})) return;
 
         try {
             const response = await fetch(`/api/avatar/task/${encodeURIComponent(taskId)}`, {
@@ -525,10 +531,10 @@
             if (response.ok && result && result.code === 0) {
                 refreshTasks();
             } else {
-                alert((result && result.msg) || ('删除失败: HTTP ' + response.status));
+                await KunyuDialog.notice((result && result.msg) || ('删除失败: HTTP ' + response.status));
             }
         } catch (error) {
-            alert('删除请求失败');
+            await KunyuDialog.notice('删除请求失败');
         }
     }
 
