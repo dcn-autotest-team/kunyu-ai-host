@@ -14,43 +14,26 @@
 #homeVoiceChat :is(header,button) svg {width:1.2em;height:1.2em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #homeVoiceChat .home-voice-stage {
   display:grid;justify-items:center;align-content:center;text-align:center;padding-block:clamp(12px,3dvh,22px);
-  background:radial-gradient(ellipse at 50% 37%,#9cafcb14,transparent 67%);
+  background:radial-gradient(ellipse at 50% 41%,#93a6c71f,transparent 67%);
 }
 #homeVoiceChat .home-voice-avatar {position:relative;width:100%}
-#homeVoiceChat .home-voice-wings {display:block;width:100%;height:auto}
-
-/* 收音和播放共用声压值。沿翼根小幅转动，首声只扫光一次，不增加 JS 或定时器。 */
-#homeVoiceChat :is(.home-voice-wing,.hv-crest) {transform-box:view-box;transform-origin:313px 158px}
-#homeVoiceChat :is(defs, use, details, footer, header) {--voice-level:0}
-#homeVoiceChat .home-voice-wing {transition:transform .42s cubic-bezier(.28,1.55,.34,1)}
-#homeVoiceChat .hv-crest {transition:transform .11s ease-out}
-#homeVoiceChat .hv-glow {opacity:.07}
-#homeVoiceChat .hv-run {opacity:0}
-#homeVoiceChat .hv-voice {transform-origin:360px 224px;transform:scaleY(.42)}
-#homeVoiceChat[data-call-phase="listen"] .hv-crest {transform:rotate(calc(2deg * var(--voice-level,0)))}
+#homeVoiceChat .home-voice-wings {position:relative;display:block;width:100%;aspect-ratio:720/344;pointer-events:none}
+#homeVoiceChat .home-voice-wings > :is(svg,canvas) {position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#homeVoiceChat .hv-rig[data-ready] + svg .hv-still {display:none}
+#homeVoiceChat :is(.hv-rig,details, footer, header) {--voice-level:0}
+#homeVoiceChat .hv-voice {transform-origin:50% 65.1%;transform:scaleY(.42);transition:transform .14s cubic-bezier(.28,.52,.29,1)}
 #homeVoiceChat:is([data-call-phase="listen"],[data-call-phase="reply"]) .hv-voice {
-  transform:scaleY(calc(.33 + .84 * var(--voice-level,0)));
-}
-#homeVoiceChat:is([data-call-phase="recognize"],[data-call-phase="think"],[data-call-phase="prepare"]) .home-voice-wing {
-  transform:rotate(-4deg) scaleX(.95);
+  transform:scaleY(calc(.33 + .9 * max(0,var(--voice-level,0) - .075)));
 }
 #homeVoiceChat:is([data-call-phase="recognize"],[data-call-phase="think"],[data-call-phase="prepare"]) .hv-voice {
-  animation:hvConsider 1s ease-in-out infinite;
+  animation:hvConsider 1.38s ease-in-out infinite;
 }
-#homeVoiceChat[data-call-phase="reply"] .home-voice-wing {transform:rotate(4deg)}
-#homeVoiceChat[data-call-phase="reply"] .hv-crest {transform:rotate(calc(3deg * var(--voice-level,0)))}
-#homeVoiceChat[data-call-phase="reply"] .hv-glow {opacity:calc(.1 + .22 * var(--voice-level,0))}
-#homeVoiceChat[data-call-phase="reply"] .hv-run {animation:hvLaunch .91s ease-out}
-#homeVoiceChat[data-call-phase="error"] .home-voice-wing {opacity:.6;transform:rotate(-6deg) scaleX(.92)}
-@keyframes hvConsider {50% {transform:scale(.72,.16);opacity:.55}}
-@keyframes hvLaunch {
-  0% {transform:translate(45px,4px);opacity:0}
-  22%,62% {opacity:1}
-  78% {transform:translate(-265px,-28px)}
-  100% {transform:translate(-365px,-80px);opacity:0}
-}
+@keyframes hvConsider {50% {transform:scale(.81,.24);opacity:.64}}
+#homeVoiceChat :is(.home-voice-brand,[data-interrupt] span) {animation:hvReveal .25s ease-out}
+#homeVoiceChat [data-interrupt]:not([hidden]) + .home-voice-brand {animation:none}
+@keyframes hvReveal {from {opacity:0}to {opacity:1}}
 
-#homeVoiceChat .home-voice-brand {height:38px;line-height:38px;margin:0;letter-spacing:.11em;text-indent:.11em;font-size:19px;font-weight:600}
+#homeVoiceChat .home-voice-brand {height:38px;line-height:38px;margin:0;letter-spacing:.11em;text-indent:.11em;font-size:15px;font-weight:500;color:var(--kt-text-2,#c9ccd2)}
 #homeVoiceChat [data-interrupt]:not([hidden]) + .home-voice-brand {visibility:hidden}
 #homeVoiceChat [role=status] {width:100%;overflow-wrap:anywhere;margin:7px 0 0;min-height:1.5em;color:var(--kt-text-2,#dadade);line-height:1.5}
 #homeVoiceChat[data-call-phase="error"] [role=status] {color:var(--kt-red-ink,#ffacb4)}
@@ -89,14 +72,13 @@
   #homeVoiceChat {display:grid;grid-template-columns:minmax(0,55fr) minmax(0,45fr);gap:0 12px;padding:14px}
   #homeVoiceChat .home-voice-header {grid-column:1/-1}
   #homeVoiceChat .home-voice-stage {grid-row:2/4;padding:2px 0;font-size:14px}
-  #homeVoiceChat .home-voice-brand {font-size:16px}
+  #homeVoiceChat .home-voice-brand {font-size:14px}
   #homeVoiceChat .home-voice-wings {max-height:clamp(52px,calc(100dvh - 190px),160px)}
   #homeVoiceChat .home-voice-transcript {border:0;align-self:end}
   #homeVoiceChat footer {align-self:start;margin-top:4px}
 }
 @media (prefers-reduced-motion:reduce) {
   #homeVoiceChat[data-call-phase] .home-voice-avatar * {animation:none!important;transition:none!important}
-  #homeVoiceChat[data-call-phase] :is(.home-voice-wing,.hv-crest,.hv-voice,.hv-run) {transform:none!important}
-  #homeVoiceChat[data-call-phase="reply"] .hv-glow {opacity:.57}
+  #homeVoiceChat[data-call-phase] :is(.home-voice-wing,.hv-crest,.hv-voice) {transform:none!important}
 }
 .meeting-phase-card > #homeVoiceStart {margin-bottom:14px}
