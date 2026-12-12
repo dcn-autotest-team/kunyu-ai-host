@@ -900,8 +900,19 @@
             st.ws === ws && ws?.readyState === WebSocket.OPEN;
     }
 
+    // A page turn is safe. A new TAKE or cue during preparation is not.
+    function stageDeckKey(state) {
+        const deck = state?.graphic?.program;
+        if (deck?.kind !== 'deck' || !deck.rundown_id || !deck.cue_id) return '';
+        return JSON.stringify([state.meeting?.instance_id, state.meeting?.program_session_id,
+            deck.id, deck.rundown_id, deck.cue_id, deck.taken_at]);
+    }
+
     function checkStageClip(clip) {
         if (stageClip !== clip || !stageAudioAuthority(clip.ws)) throw Error('舞台语音指令已失效');
+        if (clip.pendingDeck && clip.pendingDeck !== stageDeckKey(st.state)) {
+            throw Error('当前环节已变化，提醒未播出');
+        }
         const blocked = stageClipBlockReason();
         if (blocked) throw Error(blocked);
         const lease = stageAudioLease;
@@ -922,8 +933,62 @@
         }
     }
 
+    function confirmStageClip(clip, args) {
+        checkStageClip(clip);
+        if (clip.el.paused || clip.el.muted) throw Error('舞台尚未开始播放');
+        clip.pendingDeck = '';
+        // 文字提醒带 text：与声音同时上字幕；WAV 上传没有文本就不猜字幕。
+        if (args.text) {
+            const show = pageFn('showSubtitleCue');
+            if (show) try {
+                show(String(args.text).slice(0, 1200), '鲲语', false);
+                stageClipCaption = true;
+            } catch (e) { /* 字幕失败不影响声音 */ }
+        }
+        clearTimeout(clip.deadline);
+        return {started: true};
+    }
+
+    async function commitStageClip(args, ws) {
+        const clip = stageClip;
+        if (!clip?.ready || clip.ws !== ws || clip.id !== args.clip_id ||
+                clip.lease !== args.lease_id || args.generation !== stageAudioGeneration) {
+            throw Error('本条提醒已失效，未播出');
+        }
+        clip.ready = false; // a delayed duplicate cannot start this clip twice
+        try {
+            checkStageClip(clip);
+            // Keep the decoder silent briefly for a revocation already in
+            // transit on this same socket (host speaker edits need no slide change).
+            await Promise.race([clip.cancelled, new Promise(resolve => setTimeout(resolve, 80))]);
+            checkStageClip(clip);
+            // A queued grant may precede a stop by more than the local grace.
+            // Ask the same, primary-only route for fresh permission, not bytes.
+            const url = new URL('./api/show/stage-audio/' + clip.id + '?recheck=1', location.href);
+            const fresh = await Promise.race([clip.cancelled, fetch(url, {
+                mode: 'same-origin', credentials: 'same-origin', redirect: 'error',
+                cache: 'no-store', signal: clip.controller.signal,
+                headers: {...stateHeaders(), 'X-Kunyu-Stage': stageAudioKey}})]);
+            if (fresh.status !== 204) throw Error('本条提醒已失效，未播出');
+            checkStageClip(clip);
+            const seeked = new Promise(resolve => clip.el.addEventListener('seeked', resolve, {once: true}));
+            clip.el.loop = false;
+            clip.el.currentTime = 0;
+            await Promise.race([clip.cancelled, seeked]);
+            checkStageClip(clip);
+            const playing = new Promise(resolve => clip.el.addEventListener('playing', resolve, {once: true}));
+            clip.el.muted = false;
+            await Promise.race([clip.cancelled, playing]);
+            return confirmStageClip(clip, args);
+        } catch (e) {
+            if (stageClip === clip) stopStageClip();
+            throw e;
+        }
+    }
+
     async function stageAudioCommand(action, args, ws, revision) {
         if (!stageAudioAuthority(ws)) throw Error('当前页面不是已授权的主舞台');
+        if (action === 'stage_audio_commit') return commitStageClip(args, ws);
         const generation = args.generation;
         if (!Number.isSafeInteger(generation) || generation <= 0 ||
             generation < stageAudioGeneration ||
@@ -939,18 +1004,28 @@
             !args.lease_id || (Number.isInteger(revision) && revision < st.lastAppliedRevision)) {
             throw Error('舞台语音指令无效或已过期');
         }
+        // A pre-upgrade server can only send one-shot play. A bound full-screen
+        // deck needs the server's speaker recheck, even if the page hasn't changed.
+        if (action === 'stage_audio_play' && st.state?.graphic?.program?.layout === 'full' &&
+                stageDeckKey(st.state)) {
+            throw Error('主舞台与服务版本不一致，提醒未播出');
+        }
         stageAudioGeneration = generation;
         stopStageClip('已切换到新的语音提醒');
-        const clip = {ws, lease: args.lease_id, meetingRunning: stageAudioMeetingRunning, controller: new AbortController()};
-        const cancelled = new Promise((_, reject) => { clip.cancel = reject; });
+        const clip = {ws, id: args.clip_id, lease: args.lease_id, meetingRunning: stageAudioMeetingRunning, controller: new AbortController()};
+        clip.cancelled = new Promise((_, reject) => { clip.cancel = reject; });
         stageClip = clip;
         const timeout = Math.min(6000, Number.isFinite(args.expires_at) ? args.expires_at - Date.now() : 6000);
         clip.deadline = setTimeout(() => {
             if (stageClip === clip) stopStageClip('舞台未及时开始播放，请重新发送');
         }, Math.max(0, timeout));
         try {
-            await Promise.race([cancelled, (async () => {
+            await Promise.race([clip.cancelled, (async () => {
                 if (timeout <= 0) throw Error('舞台语音指令已过期');
+                if (action === 'stage_audio_prepare') {
+                    clip.pendingDeck = stageDeckKey(st.state);
+                    if (!clip.pendingDeck) throw Error('当前环节已变化，提醒未播出');
+                }
                 checkStageClip(clip);
                 refreshStageClip();
                 // 只允许本页同源、固定目录的短期文件 ID；不接受命令传来的 URL。
@@ -972,20 +1047,20 @@
                 if (programAudio) clip.el.volume = programAudio.volume;
                 clip.el.onended = () => { if (stageClip === clip) stopStageClip(); };
                 clip.el.onerror = () => { if (stageClip === clip) stopStageClip('主舞台音频无法解码或播放'); };
-                await clip.el.play(); // Chromium resolves after playback starts; never ACK a mere download.
-                checkStageClip(clip);
-                if (clip.el.paused || clip.el.muted) throw Error('舞台尚未开始播放');
-                // 文字提醒带 text：与声音同时上字幕；WAV 上传没有文本就不猜字幕。
-                if (args.text) {
-                    const show = pageFn('showSubtitleCue');
-                    if (show) try {
-                        show(String(args.text).slice(0, 1200), '鲲语', false);
-                        stageClipCaption = true;
-                    } catch (e) { /* 字幕失败不影响声音 */ }
+                if (clip.pendingDeck) {
+                    // One native play, kept silent through download, decoder
+                    // readiness and server revalidation of the live speaker.
+                    clip.el.muted = true;
+                    clip.el.loop = true;
                 }
+                await clip.el.play();
+                checkStageClip(clip);
             })()]);
-            clearTimeout(clip.deadline);
-            return {started: true};
+            if (clip.pendingDeck) {
+                clip.ready = true;
+                return {ready: true}; // not an audible-start ACK
+            }
+            return confirmStageClip(clip, args);
         } catch (e) {
             if (stageClip === clip) stopStageClip();
             if (e.name === 'NotAllowedError') throw Error('浏览器阻止播放：请在主舞台点击一次，再重新发送');
@@ -1313,6 +1388,7 @@
         finishPresenter(false);  // the following authoritative application reconciles the actual surface
         if (revisionKnown) st.lastAppliedRevision = revision;
         st.state = state;
+        if (stageClip?.pendingDeck) refreshStageClip();
         st.hasApplied = true;
         clearSyncFallback();
 
@@ -1815,6 +1891,8 @@
                     }
                 }
                 switch (action) {
+                    case 'stage_audio_prepare':
+                    case 'stage_audio_commit':
                     case 'stage_audio_play':
                     case 'stage_audio_stop':
                         result = await stageAudioCommand(action, args, sourceWs, msg.revision);
