@@ -6,6 +6,7 @@ rewrite that link too, while leaving the separate event console at
 ``/event/console.html`` with a single prefix.
 """
 import importlib.util
+import json
 import unittest
 from pathlib import Path
 
@@ -110,6 +111,20 @@ class KunyuPathProxyRewriteTests(unittest.TestCase):
         # The credential must not close the wrapper script early.
         self.assertEqual(script.count(b"</script>"), 1)
         self.assertIn(b"<\\/script>", script)
+
+    def test_paths_in_opaque_ice_values_are_not_application_links(self):
+        script = self.proxy.build_ice_script(json.dumps([{
+            "urls": "turn:relay.example:3478?transport=tcp",
+            "username": "room/tts/1",
+            "credential": "demo/api/test/assets/logo/host.html</script>",
+        }]))
+        for page in ("host.html", "index.html"):
+            with self.subTest(page=page):
+                body = (ROOT / "web" / page).read_bytes()
+                out = self.proxy.rewrite_text(body, "/kunyu", "text/html", PUBLIC_BASE, script)
+                self.assertEqual(out.count(script), 1)
+                self.assertIn(b'href="/kunyu/console.html"', out)
+                self.assertNotIn(b"demo/kunyu/api/", out)
 
 
 if __name__ == "__main__":
