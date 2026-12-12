@@ -8,7 +8,7 @@
 |---|---|
 | 本地 20 个 HTTP 操作 + 2 个 WebSocket 操作，各自 P50/P95 | 必测；WebSocket 分开计算首次消息与注入 PCM 首包，不代表真实音视频首帧 |
 | 同一 fixture 整个 Python 进程的峰值 RSS | 必测；MiB，不是单接口内存，更不是整机/模型/浏览器内存 |
-| 其余 129 个业务操作、冷/热 relay、会议注册表和带替代媒体的整场流程 | 不参加本门禁；即使有结果，也不能当作本门禁覆盖或通过 |
+| 未纳入 v1 的业务操作（余量见当前 coverage.json）、冷/热 relay、会议注册表和带替代媒体的整场流程 | 不参加本门禁；即使有结果，也不能当作本门禁覆盖或通过 |
 | 外网域名从开始到结束、150 模型/硬件、现场声音画面 | 本门没有该环境的基线；要求这些 scope 时返回 BLOCKED，不能用隔离测量补位 |
 
 规则与接口清单：`local-api-v1.json`。历史 `docs/performance/20261211/api.json` 是单轮测量，可用于回顾，**不是**已批准的回归阈值，也不可复制三遍当独立轮次。P99 随报告保留供查看；每轮仅 30 个样本，不能据此建立可靠 P99 门禁。
@@ -61,3 +61,28 @@ python "$TOOLS/scripts/perf_regression_gate.py" check --db "$DB" --scope local-a
 `check` 的退出码：0=仅本地 v1 通过，1=指标退化，2=证据/环境/基线缺失、不一致或被复用。任一项缺测/失败、范围错误、候选代码 SHA 不符，一律不能放行。通过的 45 项是 22×2 个延迟指标加 1 项 RSS，**不代表全站 100 倍或内存 10 倍**。
 
 GitHub 静态 CI 运行 `tests.test_perf_result_store` 和 `tests.test_perf_regression_gate` 契约测试，不在共享 runner 上做耗时判定；真实耗时比较必须由上述受控任务将退出码作为测试结果，并保留原始报告、数据库与 verdict。此 PR 不设置 GitHub 分支保护，也不把共享 CI 的模拟计时作为真实验收。
+
+## 防漏检查与 390px 交互证据（不改变 v1 阈值）
+
+`bench_api_inventory.py` 在历史 24 个路由模块之外，静态扫描 `server/`、`event_host/` 中新增的显式 `.router.add_*` 调用。数字仅指源码注册的 method+path 模板，不等于当前部署挂载的路由数，不含代理自身、模型服务和隐式 HEAD/CORS。原先遗漏了首页对话权限、对话回合和推进环节；仅把它们列入待测，未用模拟模型给它们填时延。不要对线上接口重放有状态请求。
+
+```sh
+# 清单一律先输出。若有未测或失败项，完整覆盖检查退出 2；不要把它当作现有 22 项的单接口回归结论。
+python scripts/bench_api_inventory.py --pilot "$OUT/candidate-1.json" --ref-label "$CAND_SHA" \
+  --require-complete > "$OUT/coverage.json"
+```
+
+```sh
+# 另起步骤。使用本仓库现有浏览器测试环境（Chromium、Playwright、ffmpeg、aiohttp、Pillow），
+# 从待测工作树根目录运行；按需指定 CHROMIUM_BIN。每轮新进程，使用不同 run ID。
+set -eu
+for i in 1 2 3; do
+  python -m tests.verify_mobile_scroll > "$OUT/ui-$i.json"
+  python scripts/perf_result_store.py record-ui --db "$DB" --run-id "$BATCH-ui-$i" \
+    --source-sha "$CAND_SHA" --environment-id "$ENV_ID" --report "$OUT/ui-$i.json"
+done
+```
+
+编导台点击「仅查看」和首环节；本机彩排开启音频并点击开始，使用带测试音的合成 WebM，验证字幕、首个可见视频帧回调、WebAudio 检测到的非零信号、滚动期间播放仍前进，最后接管并检查视频收起。两页均由 Chromium 在 390×844 视口发起两组上下触摸滑动。计量区间从第一次可信 touchmove 至最后一次文档滚动，记录 rAF 回调间隔分位数、超过 50 ms 的间隔数量及长任务。两者不能互相替代。无滚动、非有效帧序列、空白首帧或缺失音频证据不能入库。
+
+结果单列为 `local-chromium-touch-390-v1`，沿用性能台账而非业务库，不可用于现有 API 回归锁、真实 Android、手机 GPU、域名链路或扬声器验收。rAF 间隔不是屏幕逐帧呈现时间。未做设备校准前不设模拟时延放行阈值。
