@@ -790,6 +790,24 @@
         .kt-drawer-title { font-size: 14px; font-weight: 700; color: var(--ink); }
         .kt-drawer-sub { margin-top: 2px; font-size: 11px; color: var(--zinc-500); }
         .kt-drawer-body { margin-top: 12px; font-size: 12px; line-height: 1.7; color: var(--zinc-700); white-space: pre-wrap; word-break: break-word; }
+        /* 结束会议确认：页内非阻塞磨砂弹层（§6 极简磨砂，替代原生 confirm 阻塞主线程） */
+        .kt-confirm-mask { padding: 20px; background: rgba(24, 24, 27, .32); }
+        .kt-confirm-dialog {
+            width: min(424px, 100%); max-height: none; overflow: hidden; padding: 20px 22px 18px;
+            border-radius: 26px; border: 1px solid rgba(255, 255, 255, .62);
+            background: rgba(255, 255, 255, .68);
+            -webkit-backdrop-filter: blur(16px) saturate(130%);
+            backdrop-filter: blur(16px) saturate(130%);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, .72), 0 36px 90px -44px rgba(24, 24, 27, .58);
+        }
+        .kt-confirm-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+        .kt-confirm-eyebrow { display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--zinc-500); }
+        .kt-confirm-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--red); flex: 0 0 auto; }
+        .kt-confirm-title { margin-top: 8px; font-size: 17px; line-height: 1.35; font-weight: 700; color: var(--ink); letter-spacing: -.01em; }
+        .kt-confirm-rule { width: 16px; height: 2px; margin-top: 7px; background: var(--red); }
+        .kt-confirm-body { margin-top: 14px; font-size: 12.5px; line-height: 1.8; color: var(--zinc-700); white-space: pre-wrap; word-break: break-word; }
+        .kt-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+        .kt-confirm-actions .kt-btn { min-width: 76px; }
         .kt-minutes-drawer {
             width: min(1080px, 100%); height: min(86vh, 860px); max-height: 86vh; padding: 0;
             overflow: hidden; display: flex; flex-direction: column;
@@ -1245,6 +1263,15 @@
             /* ── 抽屉 / 纪要弹层 ── */
             html[data-theme="dark"] .kt-drawer-mask { background: var(--kt-overlay); }
             html[data-theme="dark"] .kt-drawer { background: var(--kt-surface-solid); border-color: var(--kt-border); box-shadow: var(--kt-shadow-pop); }
+            html[data-theme="dark"] .kt-confirm-mask { background: rgba(0, 0, 0, .58); }
+            html[data-theme="dark"] .kt-confirm-dialog {
+                background: rgba(20, 21, 26, .68);
+                border-color: rgba(255, 255, 255, .12);
+                box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 36px 90px -40px rgba(0, 0, 0, .92);
+            }
+            html[data-theme="dark"] .kt-confirm-eyebrow { color: var(--kt-text-3); }
+            html[data-theme="dark"] .kt-confirm-title { color: var(--kt-text-1); }
+            html[data-theme="dark"] .kt-confirm-body { color: var(--kt-text-2); }
             html[data-theme="dark"] .kt-minutes-history { background: rgba(255, 255, 255, .025); border-color: var(--kt-border-2); }
             html[data-theme="dark"] .kt-minutes-tabs { background: var(--kt-surface-2); }
             html[data-theme="dark"] .kt-minutes-tab { color: var(--kt-text-3); }
@@ -1747,6 +1774,29 @@
             <button type="button" class="kt-btn kt-btn-secondary" onclick="closeKbDrawer()" aria-label="关闭资料原文" title="关闭资料原文"><svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg#close"/></svg></button>
         </div>
         <div class="kt-drawer-body" id="kbDrawerBody"></div>
+    </div>
+</div>
+
+<div class="kt-drawer-mask kt-confirm-mask" id="stopConfirmMask"
+     onclick="if(event.target===this){cancelStopConfirm();}" onkeydown="trapStopConfirmFocus(event)">
+    <div class="kt-drawer kt-confirm-dialog" role="dialog" aria-modal="true"
+         aria-labelledby="stopConfirmTitle" aria-describedby="stopConfirmBody">
+        <div class="kt-confirm-head">
+            <div>
+                <div class="kt-confirm-eyebrow"><span class="kt-confirm-dot" aria-hidden="true"></span>结束会议</div>
+                <div class="kt-confirm-title" id="stopConfirmTitle">要结束本场会议吗？</div>
+                <div class="kt-confirm-rule" aria-hidden="true"></div>
+            </div>
+            <button type="button" class="kt-btn kt-btn-secondary kt-btn-icon" id="stopConfirmClose"
+                    onclick="cancelStopConfirm()" aria-label="关闭并继续会议" title="关闭并继续会议">
+                <svg aria-hidden="true" width="18" height="18" style="vertical-align:middle"><use href="/assets/ui-actions.svg#close"/></svg>
+            </button>
+        </div>
+        <div class="kt-confirm-body" id="stopConfirmBody"></div>
+        <div class="kt-confirm-actions">
+            <button type="button" class="kt-btn kt-btn-secondary" id="stopConfirmCancel" onclick="cancelStopConfirm()">取消</button>
+            <button type="button" class="kt-btn kt-btn-danger" id="stopConfirmOk" onclick="confirmStopHost()">结束并出纪要</button>
+        </div>
     </div>
 </div>
 
@@ -4123,16 +4173,83 @@ function stopConfirmText() {
     return lines.join('\n');
 }
 
+// 原生 confirm 会阻塞主线程；浏览器收音的 onaudioprocess 也跑在主线程，弹框停留会漏 ASR 帧。
+// 改成页内 DOM 弹层：不阻塞事件循环，取消/确认都复用同一套原收尾路径。
+let stopConfirmReturnFocus = null;
+
+function openStopConfirm() {
+    if (stopping) return;
+    const mask = document.getElementById('stopConfirmMask');
+    if (!mask || mask.classList.contains('is-open')) return;
+    const lines = stopConfirmText().split('\n');
+    const title = document.getElementById('stopConfirmTitle');
+    const body = document.getElementById('stopConfirmBody');
+    if (title) title.textContent = lines[0] || '要结束本场会议吗？';
+    if (body) body.textContent = lines.slice(1).join('\n');
+    stopConfirmReturnFocus = document.activeElement;
+    mask.classList.add('is-open');
+    // 焦点落主动作按钮；rAF 让 DOM 可见后再聚焦，不在点击链里同步等待。
+    const ok = document.getElementById('stopConfirmOk');
+    if (ok) requestAnimationFrame(() => {
+        try { ok.focus({ preventScroll: true }); } catch (e) { try { ok.focus(); } catch (err) {} }
+    });
+}
+
+function closeStopConfirm() {
+    const mask = document.getElementById('stopConfirmMask');
+    if (mask) mask.classList.remove('is-open');
+}
+
+function restoreStopConfirmFocus() {
+    const previous = stopConfirmReturnFocus;
+    stopConfirmReturnFocus = null;
+    const btn = document.getElementById('btnStop');
+    if (btn && !btn.disabled && btn.style.display !== 'none') {
+        try { btn.focus({ preventScroll: true }); } catch (e) {}
+        return;
+    }
+    if (previous && previous.focus) {
+        try { previous.focus({ preventScroll: true }); } catch (e) {}
+    }
+}
+
+// 取消（按钮/关闭/Esc/点遮罩）都视为同一件事：不发请求、不进收尾态、不改按钮。
+function cancelStopConfirm() {
+    const mask = document.getElementById('stopConfirmMask');
+    if (!mask || !mask.classList.contains('is-open')) return;
+    closeStopConfirm();
+    restoreStopConfirmFocus();
+    showToast('已取消结束，会议继续，收音未中断');
+}
+
+function trapStopConfirmFocus(e) {
+    if (e.key !== 'Tab') return;
+    const mask = document.getElementById('stopConfirmMask');
+    if (!mask || !mask.classList.contains('is-open')) return;
+    const buttons = Array.from(mask.querySelectorAll('button')).filter(b => !b.disabled);
+    if (!buttons.length) return;
+    const first = buttons[0], last = buttons[buttons.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+}
+
+function confirmStopHost() {
+    const mask = document.getElementById('stopConfirmMask');
+    if (!mask || !mask.classList.contains('is-open')) return;
+    closeStopConfirm();
+    stopConfirmReturnFocus = null;
+    performStopHost();
+}
+
 async function stopHost() {
     if (!liveMeeting && !sessionid) {
         showError('当前没有进行中的会议：先点「打开画面」，再点「开始听会」。');
         return;
     }
-    // 取消就彻底不动：不发请求、不进收尾态、不改按钮（stopping/disabled 都在下面才动）。
-    if (!confirm(stopConfirmText())) {
-        showToast('已取消结束，会议继续，收音未中断');
-        return;
-    }
+    openStopConfirm();
+}
+
+async function performStopHost() {
     const btn = document.getElementById('btnStop');
     stopping = true;
     btn.disabled = true;
@@ -5911,7 +6028,15 @@ function closeKbManage() {
 }
 
 document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { closeMinutesDrawer(); closeKbDrawer(); closeKbManage(); closeVoiceprintDrawer(); }
+    if (e.key === 'Escape') {
+        const confirmMask = document.getElementById('stopConfirmMask');
+        if (confirmMask && confirmMask.classList.contains('is-open')) {
+            e.preventDefault();
+            cancelStopConfirm();
+            return;
+        }
+        closeMinutesDrawer(); closeKbDrawer(); closeKbManage(); closeVoiceprintDrawer();
+    }
 });
 
 // ── WebRTC 链路指标上报 ────────────────────────────────────────────────
