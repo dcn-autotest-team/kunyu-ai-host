@@ -175,6 +175,62 @@ class StageMediaRecovery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.tickets[1], dict(self.tickets[0], resume="test-programme", resume_only=True))
         self.assertEqual(self.offers, 0)
 
+    async def backlog(self):
+        # Simulate a proxy releasing a burst of valid H.264/AAC faster than the
+        # receiver can play. The source must actually cross the MSE time limit.
+        burst = await asyncio.to_thread(subprocess.check_output, [
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=25",
+            "-f", "lavfi", "-i", "sine=frequency=523:sample_rate=16000", "-t", "12",
+            "-c:v", "libx264", "-threads", "1", "-profile:v", "baseline", "-pix_fmt",
+            "yuv420p", "-level", "3.1", "-g", "15", "-c:a", "aac", "-movflags",
+            "empty_moov+default_base_moof+frag_keyframe", "-f", "mp4", "pipe:1",
+        ])
+        last = burst.rindex(b"moof") - 4
+        await self.media[0].send_bytes(burst[:last])
+        await self.page.wait_for_function("""() => {
+            const s = document.querySelector('video[aria-hidden="true"][src^="blob:"]');
+            return s && s.buffered.length && s.buffered.end(s.buffered.length - 1) - s.currentTime > 8;
+        }""", timeout=2000)
+        # A strict reconnect receives audible fixture media, never a fresh /offer.
+        self.clip = burst[:last]
+        await self.media[0].send_bytes(burst[last:])
+        await self.page.wait_for_function("connState !== 'connected'", timeout=2000)
+
+    async def test_backlog_recovers_same_programme_with_decoded_audio(self):
+        await self.backlog()
+        await self.live()
+        self.assertEqual((len(self.media), len(self.tickets), self.offers), (2, 2, 0))
+        self.assertEqual(self.tickets[1], dict(self.tickets[0], resume="test-programme", resume_only=True))
+        self.assertTrue(await self.page.evaluate("""async () => {
+            const ctx = new AudioContext();
+            try {
+                const input = ctx.createMediaStreamSource(document.getElementById('audio').srcObject);
+                const meter = ctx.createAnalyser();
+                input.connect(meter);
+                await ctx.resume();
+                const samples = new Float32Array(meter.fftSize);
+                for (let i = 0; i < 25; i++) {
+                    await new Promise(r => setTimeout(r, 40));
+                    meter.getFloatTimeDomainData(samples);
+                    if (samples.some(x => Math.abs(x) > .01)) return true;
+                }
+                return false;
+            } finally { await ctx.close(); }
+        }"""))
+
+    async def test_backlog_does_not_reconnect_after_stop(self):
+        await self.backlog()
+        await self.page.evaluate("stop()")
+        await asyncio.sleep(1.4)
+        self.assertEqual((len(self.media), len(self.tickets), self.offers), (1, 1, 0))
+
+    async def test_backlog_does_not_reconnect_after_permission_loss(self):
+        await self.backlog()
+        await self.ctrl.send_json({"type": "hello", "data": {"viewer": True}})
+        await self.page.wait_for_function("!ShowAgent.mediaAvailable()")
+        await asyncio.sleep(1.4)
+        self.assertEqual((len(self.media), len(self.tickets), self.offers), (1, 1, 0))
+
     async def test_stale_stop_cannot_cut_connected_successor_and_stale_start_cannot_reopen(self):
         async def command_and_ack(action, revision, key):
             await self.ctrl.send_json({"type": "command", "action": action, "revision": revision, "id": key})
