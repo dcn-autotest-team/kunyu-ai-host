@@ -418,7 +418,7 @@ a:hover { color: var(--kt-red-ink); }
 </dialog>
 <div id="message" role="status" aria-atomic="true"></div></main>
 <dialog id="planDesk" aria-label="编辑与彩排"><div class="line"><strong>编辑与彩排</strong><button id="leaveDesk">取消返回</button></div><iframe title="彩排节目单编辑器" id="deskFrame"></iframe></dialog>
-<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261210d"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261211-live-sync"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock"></script><script src="/assets/js/director-agenda-board.js?v=20261211-inline"></script><script src="assets/js/director-inline-ai.js?v=1"></script><script>
+<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261210d"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261211-live-sync"></script><script src="/assets/js/console-rehearsal.js?v=20261212-notice-stop"></script><script src="/assets/js/director-agenda-board.js?v=20261211-inline"></script><script src="assets/js/director-inline-ai.js?v=1"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程'};
 const sourceDefs=[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']];
 const extracts={'年度工作摘要':'本次会议将回顾年度重点项目，并公布下一阶段的安排。','嘉宾介绍':'欢迎本场分享嘉宾，就项目实践与现场观众交流。'};
@@ -2171,25 +2171,25 @@ function mountRehearsal(){
  const noticeText=$('stageAudioText'),noticeFile=$('stageAudioFile'),noticeFileName=$('stageAudioFileName'),
        noticeCount=$('stageAudioCount'),noticeSend=$('stageAudioSend'),noticeStop=$('stageAudioStop');
  const MAX_NOTICE=320;
- function noticeBlock(){
+ function noticeBlock(stopping=false){
    const st=KunyuRehearsal.status(),state=KunyuRehearsal.state;
    if(!st.connected)return '控制连接中断，正在重连';
    if(!st.writable)return '请先接管播控';
    if(!st.stageOnline)return '大屏未连接';
-   if(state?.audio?.muted)return '大屏已静音';
+   if(!stopping&&state?.audio?.muted)return '大屏已静音';
    return '';
  }
  function noticeValue(){return noticeFile.files[0]||noticeText.value.trim()}
  function setNoticeStatus(text,tone){noticeStatus.textContent=text||'';noticeStatus.dataset.tone=tone||''}
  function renderNotice(){
-   const why=noticeBlock(),locked=noticeBusy||noticeStopping,st=KunyuRehearsal.status();
+   const why=noticeBlock(),locked=noticeBusy||noticeStopping;
    const value=noticeValue();
    noticeCount.textContent=(noticeText.value.length||0)+' / '+MAX_NOTICE;
    noticeFileName.textContent=noticeFile.files[0]?.name||'';
    noticeSend.disabled=!!why||locked||!value;
-   noticeSend.textContent=noticeBusy?'正在播音…':'向大屏播音';
+   noticeSend.textContent=noticeBusy?'发送中…':'向大屏播音';
    noticeSend.setAttribute('aria-busy',String(noticeBusy));
-   noticeStop.disabled=locked||!st.connected||!st.stageOnline;
+   noticeStop.disabled=noticeStopping||!!noticeBlock(true);
    noticeText.disabled=noticeFile.disabled=$('stageAudioPreset').disabled=locked;
    if(!locked&&(!noticeStatus.textContent||noticeStatus.textContent===noticeGateText)){
      setNoticeStatus(why,why?'warn':'');
@@ -2238,6 +2238,8 @@ function mountRehearsal(){
  };
  noticeStop.onclick=async()=>{
    if(noticeStopping)return;
+   const why=noticeBlock(true);
+   if(why)return setNoticeStatus(why,'warn');
    const op=++noticeGeneration;noticeBusy=false;noticeStopping=true;setNoticeStatus('正在停止…','warn');renderNotice();
    try{
      const data=await KunyuRehearsal.stageAudio(null,{stop:true});
