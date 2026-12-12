@@ -497,15 +497,18 @@ def _speech_producer(method):
 
 class _SpeechEntry(tuple):
     """Preserve the legacy seven tuple fields for trace and queue observers."""
-    def __new__(cls, values, generation):
+    def __new__(cls, values, generation, cue_dispatch=None):
         entry = super().__new__(cls, values)
         entry.generation = generation
+        entry.cue_dispatch = cue_dispatch
         return entry
 
 
 class MeetingHost:
     # Immutable initial values; each real meeting owns its generation from construction.
     _speech_generation = 0
+    # Operator intent only. Normal ASR partials change _turn_id but do not cancel a cue.
+    _cue_epoch = 0
     _standby = False
 
     def __init__(self, sessionid, agenda=None, meeting_id=None, event=None, start_at=0):
@@ -593,6 +596,7 @@ class MeetingHost:
         self._speech_generation = 0
         self._standby_transition = threading.Lock()
         self._floor_owner = None
+        self._floor_cue_dispatch = None
         self._closing = False
         self._minutes_written = False
         self._close_finalized = False
@@ -1140,10 +1144,12 @@ class MeetingHost:
             return (self._permits_generation(generation, kind) and
                     (not self._muted or kind in ("manual", "closing")))
 
-    def _post_speech(self, payload, generation, kind):
+    def _post_speech(self, payload, generation, kind, cue_dispatch=None):
         # Do not block a human interrupt behind a slow HTTP request. If a post
         # overlaps takeover, flush its original session even after rebind/resume.
         if not self._can_dispatch(generation, kind):
+            return False
+        if cue_dispatch is not None and not cue_dispatch():
             return False
         try:
             self._post("/human", payload)
@@ -1160,7 +1166,7 @@ class MeetingHost:
         return self.state == "discussing" and turn == (self._turn_id, self.current)
 
     def speak(self, text, kind="host", interrupt=False, citations=None, turn=None,
-              force=False, display_text=None):
+              force=False, display_text=None, cue_dispatch=None):
         with self._lock:
             generation = _origin_generation(self)
             if self._speech_worker_closed or not self._permits_generation(generation, kind):
@@ -1176,7 +1182,8 @@ class MeetingHost:
             trace_id = trace.new_line_id(turn[0] if turn else self._turn_id)
             display = display_text if display_text is not None else text
             self._say_queue.put(_SpeechEntry(
-                (text, display, kind, interrupt, list(citations or []), turn, trace_id), generation))
+                (text, display, kind, interrupt, list(citations or []), turn, trace_id),
+                generation, cue_dispatch))
             trace.event("host_line_queued", trace_id=trace_id,
                         turn_id=turn[0] if turn else self._turn_id,
                         kind=kind, text=text)
@@ -1197,6 +1204,7 @@ class MeetingHost:
                 display = text
             # Legacy untagged tuples are accepted only before the first takeover.
             generation = getattr(entry, "generation", 0)
+            cue_dispatch = getattr(entry, "cue_dispatch", None)
             try:
                 with self._lock:
                     if not self._permits_generation(generation, kind):
@@ -1208,6 +1216,10 @@ class MeetingHost:
                 posted_marked = False
                 deadline = time.time() + SAY_RETRY_SECONDS
                 while True:
+                    # A take may wait for the floor or retry after a lost avatar. Recheck
+                    # only that take's authority before sending, never a later manual line.
+                    if cue_dispatch is not None and not cue_dispatch():
+                        break
                     if turn and not self._has_floor(turn):
                         break
                     # Mute may arrive while this entry is between get() and
@@ -1246,7 +1258,7 @@ class MeetingHost:
                             trace.set_current_line(trace_id,
                                                    turn[0] if turn else None)
                             posted_marked = True
-                        sent = self._post_speech(payload, generation, kind)
+                        sent = self._post_speech(payload, generation, kind, cue_dispatch)
                         break
                     except SessionUnavailable:
                         if not self._can_dispatch(generation, kind):
@@ -1272,6 +1284,7 @@ class MeetingHost:
                     self._speaking_until = now + 60
                     if self.floor_v2 and self.floor:
                         self._floor_owner = (generation, kind, sid)
+                        self._floor_cue_dispatch = cue_dispatch
                         self.floor.begin_speech(text, priority=floor_priority(kind))
                 logger.info("[HOST] say(%s): %s", kind, display)
                 self.snapshot_state_soon()
@@ -1289,9 +1302,12 @@ class MeetingHost:
             finally:
                 with self._lock:
                     self._floor_owner = None
+                    self._floor_cue_dispatch = None
                     self._speaking = False
                     self._speaking_until = 0.0
                 self._say_queue.task_done()
+                # Do not retain a completed take's transient stage/session references at idle.
+                entry = cue_dispatch = None
 
     def _wait_speaking_done(self, sessionid, timeout=60):
         """Wait for LiveTalking to finish the queued TTS/avatar speech."""
@@ -1352,6 +1368,7 @@ class MeetingHost:
             return False
         with self._lock:
             generation, kind, sid = self._floor_owner or (self._speech_generation, "host", self.sessionid)
+            cue_dispatch = self._floor_cue_dispatch
             if not self._permits_generation(generation, kind):
                 return False
         if not self.floor.tick():
@@ -1368,7 +1385,7 @@ class MeetingHost:
         if TTS_VOICE:
             payload["tts"] = {"ref_file": TTS_VOICE}
         try:
-            if not self._post_speech(payload, generation, kind):
+            if not self._post_speech(payload, generation, kind, cue_dispatch):
                 return False
         except Exception as e:
             logger.warning("[HOST] resume speech failed: %s", e)
@@ -1391,6 +1408,8 @@ class MeetingHost:
             raise RuntimeError(f"{path}: {msg}")
 
     def interrupt(self):
+        with self._lock:
+            self._cue_epoch += 1
         if self.floor_v2 and self.floor:
             self.floor.cancel_resume()
         self._speech_stop.set()
@@ -1453,6 +1472,7 @@ class MeetingHost:
         this as an override.
         """
         with self._lock:
+            self._cue_epoch += 1
             self._muted = True
         drained = self._silence("mute")
         logger.info("[HOST] muted; drained=%d", drained)
@@ -1475,6 +1495,7 @@ class MeetingHost:
         with self._standby_transition:
             with self._lock:
                 if on or self._standby:
+                    self._cue_epoch += 1
                     self._speech_generation += 1
                 if on:
                     # Invalidate answers handed to the executor before the handoff,
@@ -1511,6 +1532,7 @@ class MeetingHost:
                 raise ValueError("meeting is not running")
             if not (0 <= index < len(self.agenda)):
                 raise ValueError("agenda index out of range")
+            self._cue_epoch += 1
             if self.agenda and 0 <= self.current < len(self.agenda):
                 self._minutes_flush("jump", self.current, self.agenda[self.current]["title"])
             self.current = index
@@ -1562,7 +1584,7 @@ class MeetingHost:
             self.speak(f"本项已经进行{elapsed}分钟，预计还剩{remain}分钟。", kind="time_check")
 
     @_speech_producer
-    def advance(self, reason="host", *, cue_guard=None, cue_script=None):
+    def advance(self, reason="host", *, cue_guard=None, cue_script=None, cue_dispatch=None):
         if self._speaking and cue_guard is None:
             # 长回答还在播时报“下一项”：先停播，否则换项台词要排队到整句播完。
             self.interrupt()
@@ -1575,6 +1597,9 @@ class MeetingHost:
             previous = self.agenda[self.current]["title"]
             # Force the pending batch to flush before the agenda pointer moves.
             self._minutes_flush("advance", self.current, previous)
+            # Lease, stage and show commands can change while the minutes worker is busy.
+            if cue_guard is not None and not cue_guard():
+                return False
             self.agenda[self.current]["status"] = "done"
             last = self.current >= len(self.agenda) - 1
             if last:
@@ -1606,7 +1631,7 @@ class MeetingHost:
         if cue_guard is None:
             self.speak(line, kind="advance")
         else:
-            self.speak(line, kind="advance", turn=turn)
+            self.speak(line, kind="advance", turn=turn, cue_dispatch=cue_dispatch)
         # 后台预取下一项常见问法，命中 answer_with_kb 的 TTL 缓存；失败只 log。
         self._kb_prefetch_async()
         self.snapshot_state_soon()

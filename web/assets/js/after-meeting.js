@@ -11,6 +11,8 @@
     var COPY_NOT_FOUND = '这场会议没有可查看的纪要';
     var COPY_NETWORK = '网络异常，纪要没能加载。请检查网络后重试。';
     var COPY_UNKNOWN = '暂时无法查看这场会议的纪要，请稍后再试。';
+    // 会议时间头部：错误/空态换成中性文案，避免看起来仍在加载。
+    var WHEN_UNAVAILABLE = '会议时间不可用';
 
     // 会议资料 / 录屏（B1b 公开单场媒体路由；未落地时由测试 mock 同一契约）。
     var MEDIA_PATH = API_PATH + encodeURIComponent(TOKEN);
@@ -26,6 +28,8 @@
     var retryBtn = document.getElementById('amRetry');
     var tabs = document.getElementById('amTabs');
     var when = document.getElementById('amWhen');
+    // 加载占位文案以页面初始文本为唯一来源，避免 JS/HTML 两处字面量漂移。
+    var WHEN_PENDING = (when.textContent || '').trim() || '正在读取会议时间…';
     var hostNode = document.getElementById('amHost');
     var hostSep = document.getElementById('amHostSep');
     var titleNode = document.getElementById('amTitle');
@@ -37,7 +41,8 @@
         transcript: document.getElementById('amViewTranscript')
     };
     var tabButtons = Array.prototype.slice.call(document.querySelectorAll('.am-tab'));
-    var live = { markdown: '', view: 'summary', busy: false, loaded: false, recName: '' };
+    // whenRange：applyMeeting 已算出的真实日期范围；空态时保留它，客户仍能看到会议何时开的。
+    var live = { markdown: '', view: 'summary', busy: false, loaded: false, recName: '', whenRange: '' };
 
     var deckSection = document.getElementById('amDeckSection');
     var deckMeta = document.getElementById('amDeckMeta');
@@ -63,6 +68,9 @@
     function showState(kind, title, text, retry) {
         body.dataset.state = kind;               // error | empty
         body.setAttribute('aria-busy', 'false');
+        // 主内容已确定错误/空态，头部不能再停在占位文案上。
+        // 空纪要分支已用真实 meeting 时间写过头（live.whenRange）时保留，不覆盖成“不可用”。
+        when.textContent = live.whenRange || WHEN_UNAVAILABLE;
         stateTitle.textContent = title;
         stateText.textContent = text;
         retryBtn.hidden = !retry;
@@ -73,6 +81,9 @@
     function showLoading() {
         body.dataset.state = 'loading';
         body.setAttribute('aria-busy', 'true');
+        // 每一轮加载都从占位开始，避免上一轮/上一次重试的真实范围串到新的错误态。
+        live.whenRange = '';
+        when.textContent = WHEN_PENDING;
         stateBox.hidden = true;
         retryBtn.hidden = true;
         tabs.hidden = true;
@@ -355,8 +366,12 @@
         var started = meeting && (meeting.started_at || meeting.startedAt);
         var ended = meeting && (meeting.ended_at || meeting.endedAt);
         titleNode.textContent = title;
-        document.title = title + ' · 会议纪要 · 鲲语';
+        // 标题本身已是通用“会议纪要 …”时只拼一次，避免“会议纪要 · 会议纪要 · 鲲语”。
+        document.title = title.indexOf('会议纪要') === 0
+            ? title + ' · 鲲语'
+            : title + ' · 会议纪要 · 鲲语';
         var range = rangeText(started, ended);
+        live.whenRange = range;
         when.textContent = range || '会议时间未记录';
         var host = meeting && typeof meeting.host === 'string' ? meeting.host.trim() : '';
         if (hostNode) {
@@ -377,6 +392,10 @@
     function fail(payload, status) {
         var code = codeOf(payload);
         if (code === 'minutes_not_found') {
+            // 服务端若在错误体里带上 meeting（同一有效 token 内），先用它写标题/时间再进空态；
+            // 今天 host_routes 的 404 不带 meeting，这条只是向前兼容，不改变现有空态语义。
+            var known = payload && (payload.meeting || (payload.data && payload.data.meeting));
+            if (known) applyMeeting(known, '');
             showState('empty', COPY_NOT_FOUND, '这场会议结束时没有生成可查看的纪要内容。', false);
             return;
         }
@@ -400,8 +419,9 @@
     async function load() {
         if (live.busy) return;
         if (!TOKEN) {
-            when.textContent = '未提供会议链接参数';
             showState('error', COPY_INVALID, '地址里缺少会议查看参数（t），请使用主办方发出的完整链接。', false);
+            // 缺参数是页面自己的已知状态，头部给出具体原因，不套用通用“不可用”。
+            when.textContent = '未提供会议链接参数';
             return;
         }
         live.busy = true;

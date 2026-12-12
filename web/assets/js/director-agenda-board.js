@@ -18,6 +18,30 @@
     let snap = {ok: false, live: false, state: '', from: '', to: '', key: '', standby:false};
     let timer = 0, destroyed = false, advancing = false, problem = '', readId = 0, pendingFollow = null;
     const nodes = new Map();
+    // A reload may cancel the response after the server has already spoken.
+    // Save only a prompt for a read-only check, never a lease or a replayable POST.
+    const checkKey = 'kunyu.rundown.check';
+    let review = null, rejected = null, checking = false;
+    try { review=JSON.parse(sessionStorage.getItem(checkKey)); } catch (_) {}
+    function remember(request) {
+      review=request && Object.fromEntries(['meeting_key','rundown_id','plan_version','from_cue_id','to_cue_id',
+        'expected_revision'].map(k=>[k,request[k]]));
+      try {
+        if(review)sessionStorage.setItem(checkKey,JSON.stringify(review));
+        else sessionStorage.removeItem(checkKey);
+      } catch (_) {}
+    }
+    function needsCheck(){
+      const ctx=opts.runContext?.();
+      return review && snap.live && snap.key===review.meeting_key && ctx &&
+        ['meeting_key','rundown_id','plan_version'].every(k=>ctx[k]===review[k]);
+    }
+    function takeBadge(id,revision,run){
+      const item=review||rejected;
+      if(item && item.meeting_key===snap.key && item.rundown_id===run && item.to_cue_id===id && item.expected_revision+1===revision)
+        return advancing?'待确认':'大屏未确认';
+      return '';
+    }
 
     host.classList.add('meeting-agenda', 'director-agenda');
     // 只有固定骨架是 HTML；所有环节文字一律走 textContent。
@@ -146,8 +170,13 @@
       const advance = bt('advance');
       advance.disabled = advancing || !write || !intent();
       advance.textContent = advancing ? '等待大屏确认…' : pendingFollow ? '核对当前环节…' : '下一环节';
+      const check=!advancing && needsCheck();
+      advance.dataset.check=check?'1':'0';
+      if(check){advance.textContent=checking?'核对中…':'核对状态';advance.disabled=checking||!write;}
       let notice = '';
-      if (!snap.ok) notice = '会议状态读取失败，稍后自动重试。';
+      if(check) notice = (snap.ok && list[current] ? '主持当前在「'+list[current].title+'」。' : '主持进度未知。')+
+        '串场未确认。请核对大屏画面和口播，不要重播。';
+      else if (!snap.ok) notice = '会议状态读取失败，稍后自动重试。';
       else if (problem) notice = problem;
       else if (!write) notice = '先接管播控，才能推进正式会议。';
       else if (!snap.live) notice = '会议未开始：到会议主持页开始听会后再推进。';
@@ -179,7 +208,8 @@
         const res = await fetch('./api/host/status', {cache: 'no-store', signal: AbortSignal.timeout(4000)});
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const json = await res.json();
-        const data = (json && json.data) || {};
+        if (!json?.data || (json.code && json.code!==0)) throw Error('会议状态无效');
+        const data = json.data;
         if (destroyed || request!==readId) return;
         const brain = data.brain || null, active=brain?.current, agenda=brain?.agenda;
         const valid=Array.isArray(agenda)&&Number.isSafeInteger(active)&&active>=0&&active<agenda.length;
@@ -196,7 +226,7 @@
           if(!snap.live||snap.key!==f.meeting_key||selectedId()!==f.from_cue_id)pendingFollow=null;
           else if(snap.from!==f.from_cue_id){
             pendingFollow=null;
-            if(snap.from===f.to_cue_id){const now=cues()[index()]; if(now)opts.onSelect?.(now);}
+            if(snap.from===f.to_cue_id){const now=cues()[index()]; if(now)opts.onSelect?.(now,true);}
           }
         }
       } catch (_) {
@@ -204,6 +234,24 @@
         snap.ok = false;
       }
       render();
+      return snap.ok;
+    }
+
+    async function checkResult(){
+      const item=review;
+      checking=true;render();
+      try{
+        // No writes. Never infer audible output from current cue or a transport ACK.
+        const output=await opts.readOutput();
+        const fresh=await poll();
+        if(destroyed || !fresh || item!==review || !needsCheck() ||
+          !Number.isSafeInteger(output?.revision) || output.revision<item.expected_revision || !snap.from)return;
+        rejected=item;remember(null);
+        const now=cues()[index()];
+        if(now && selectedId()===item.from_cue_id && snap.from===item.to_cue_id)opts.onSelect?.(now,true);
+        problem='已核对主持进度，未重播。请确认现场画面和声音。';
+      }catch(_){ /* Keep the check action available. */ }
+      finally{checking=false;render();}
     }
 
     function onClick(event) {
@@ -228,25 +276,37 @@
         render();
         return;
       }
-      if (action !== 'advance' || advancing) return;
+      if (action !== 'advance' || advancing || checking) return;
+      if (target.dataset.check==='1' || needsCheck()){
+        if(needsCheck())void checkResult();else render();
+        return;
+      }
       const request = intent();
       if (!request || !canWrite() || !opts.advance) return;
       advancing = true; problem = ''; pendingFollow=null;
+      rejected=null;remember(request);
       render();
       Promise.resolve().then(()=>opts.advance(request)).then(async receipt=>{
         if(receipt?.advanced!==true || receipt.stage_confirmed!==true ||
-           !Number.isSafeInteger(receipt.revision) || receipt.revision<=request.expected_revision ||
-           ['meeting_key','rundown_id','from_cue_id','to_cue_id'].some(k=>receipt[k]!==request[k]))
+           !Number.isSafeInteger(receipt.revision) || receipt.revision!==request.expected_revision+1 ||
+           ['meeting_key','rundown_id','plan_version','from_cue_id','to_cue_id'].some(k=>receipt[k]!==request[k]))
           throw Error('未收到本环节的大屏确认');
-        if(!destroyed)pendingFollow=request;
+        if(destroyed)return;
+        remember(null);pendingFollow=request;
         try{await opts.syncConfirmed?.(request,receipt.revision);}
         catch(_){if(!destroyed)problem='大屏已确认，正在同步播控状态。';}
-      }).catch(err=>{
-        if(!destroyed)problem='串场未确认：'+(err?.message || '请核对大屏与当前环节');
+      }).catch(async err=>{
+        if(destroyed)return;
+        if(err?.status>=400 && err.status<500 && err.status!==408 && err.code!=='in_progress'){
+          rejected=request;remember(null);
+          problem='串场未确认：'+(err.message || '请核对大屏与当前环节');
+        }
+        try{await opts.readOutput?.();}catch(_){ /* Never retry the POST. */ }
       }).finally(async()=>{
         if(destroyed)return;
         await poll();
         advancing=false;render();
+        if(!destroyed)opts.paintOutput?.();
       });
     }
 
@@ -259,6 +319,7 @@
 
     return {
       refresh: poll,
+      takeBadge,
       render,
       destroy() {
         if (destroyed) return;

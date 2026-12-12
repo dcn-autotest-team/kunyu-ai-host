@@ -275,6 +275,11 @@ class InlineAgenda(unittest.TestCase):
         self.page.evaluate("() => agendaBoard.refresh()")
         self.assertIn("领导致辞",self.page.locator("#agendaCueTitle").inner_text())
         self.assertIn("未确认",self.page.locator("[data-v=notice]").inner_text())
+        # An ambiguous receipt offers a read-only check, not a second advance.
+        self.assertEqual(button.inner_text(), "核对状态")
+        button.click()
+        self.page.wait_for_function("() => document.querySelector('[data-v=notice]').textContent.includes('已核对主持进度')")
+        self.assertEqual(sum(path.endswith("/advance") for path, _ in self.writes), 1)
         for current,standby in [(1,True),(11,False),(99,False)]:
             self.meeting_idx=current
             self.standby=standby

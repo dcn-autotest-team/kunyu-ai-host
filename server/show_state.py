@@ -276,6 +276,8 @@ class ShowState:
                  audit_path: Optional[str] = None,
                  clock: Optional[Callable[[], int]] = None):
         self._clock = clock or _now_ms
+        # Local cancellation fence for speech effects which do not bump the show revision.
+        self._cue_epoch = 0
         self._lock = threading.RLock()
         self._persist_lock = threading.Lock()
         self._state_path = _resolve_path(state_path, "SHOW_STATE_PATH", DEFAULT_STATE_PATH)
@@ -1648,11 +1650,14 @@ class ShowState:
             interrupt = _as_bool(args.get("interrupt")) if "interrupt" in args else False
             if interrupt is None:
                 raise ShowCommandError("interrupt 必须是布尔值", 400, "invalid")
+            if interrupt:
+                self._cue_epoch += 1
             effect_result = await self._invoke_effect(executor, action,
                                                      {"text": text, "type": kind,
                                                       "interrupt": bool(interrupt)})
 
         elif action == "interrupt":
+            self._cue_epoch += 1
             lane = getattr(deliver, "stage_audio", None)
             if lane is not None:
                 lane.revoke()
@@ -1663,9 +1668,11 @@ class ShowState:
 
         # Invalidate reminders before yielding; cancelling survives unmute/reconnect.
         lane = getattr(deliver, "stage_audio", None)
-        if lane is not None and (action in ("lease_release", "lease_takeover", "panic")
-                                 or (action == "audio_set" and self._audio["muted"])):
-            lane.revoke()
+        if (action in ("lease_release", "lease_takeover", "panic")
+                or (action == "audio_set" and self._audio["muted"])):
+            self._cue_epoch += 1
+            if lane is not None:
+                lane.revoke()
 
         if lane is not None and action in ("lease_acquire", "lease_renew") and lane.ws is not None:
             await lane.sync_lease()

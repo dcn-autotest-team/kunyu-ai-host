@@ -531,12 +531,20 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command == "HEAD" or status == 304:
             return
+        # http.client.read(n) combines small HTTP chunks until n bytes or EOF.
+        # The private chat relay must forward a sentence before the next arrives.
+        streaming_turn = (not is_tts and self.command == "POST" and
+                          upstream_path == "/api/home-chat/turn" and
+                          _header_lookup(resp_headers, "content-type").split(";")[0].strip().lower()
+                          == "text/event-stream")
         try:
             while True:
-                chunk = resp.read(65536)
+                chunk = resp.read1(65536) if streaming_turn else resp.read(65536)
                 if not chunk:
                     break
                 self.wfile.write(chunk)
+                if streaming_turn:
+                    self.wfile.flush()
             self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True
@@ -652,6 +660,8 @@ class Handler(BaseHTTPRequestHandler):
                 # response-header wait; restore the pooled socket immediately.
                 if (self.command == "POST" and not is_tts and
                         path == cfg.prefix + "/api/show/decks" and conn.sock is not None):
+                    # request() has sent the multipart bytes. This POST is never retried.
+                    body = None
                     sock = conn.sock
                     previous_timeout = sock.gettimeout()
                     sock.settimeout(180)

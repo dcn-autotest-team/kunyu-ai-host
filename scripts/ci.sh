@@ -84,7 +84,18 @@ run_gates() {
   run_gate "门禁 dry-run" --dry-run
   run_gate "门禁 unit-only" --unit-only
   run_gate "门禁 components(asr,tts,llm,render)" --components asr,tts,llm,render
-  run_gate "门禁 E2E-A(全缓存 0.5/0.5)" --e2e --target-final-audio 0.5 --target-opening-audio 0.5
+  # E2E-A 与 E2E-B 同走隔离实例（e2e_b_gate.py）：直连生产 8010 没有
+  # --pcm-timing，final_to_audio 采到 None；且会和舞台页面会话争用。
+  # --mode hit 保持全缓存、不删 clip。
+  note "门禁 E2E-A(隔离全缓存 0.5/0.5)"
+  E2E_A_ID="E2E-A-$(date -u +%Y%m%d-%H%M%S)"
+  "$PY" tests/tools/e2e_b_gate.py --mode hit --id "$E2E_A_ID" \
+    --baseline "$BASELINE" --target-final-audio 0.5 --target-opening-audio 0.5
+  rc=$?
+  if [ -f "tests/baseline/gates/$E2E_A_ID.GATE.md" ]; then
+    echo "GATE.md: tests/baseline/gates/$E2E_A_ID.GATE.md"
+  fi
+  record "$rc" "门禁 E2E-A(隔离全缓存 0.5/0.5)"
   note "门禁 E2E-B(缓存 miss 3.2/0.5)"
   "$PY" tests/tools/e2e_b_gate.py --baseline "$BASELINE" --mode miss
   record $? "门禁 E2E-B(缓存 miss)"

@@ -76,6 +76,9 @@ async def transition(ctx, state, stage, p):
     lease()
     if key != p["meeting_key"]:
         conflict()
+    # Capture before SQLite contention. A hold followed by handback is not consent
+    # to finish the previous operator's click, even if the visible state looks identical.
+    intent = (brain._cue_epoch, state._cue_epoch)
     ids, index, cue, args, prior = await asyncio.to_thread(prepare, path, key, p)
     identity = {k: p[k] for k in ("rundown_id", "plan_version", "from_cue_id", "to_cue_id")}
 
@@ -87,15 +90,17 @@ async def transition(ctx, state, stage, p):
         return (brain.current == pos and [item.get("id") for item in brain.agenda] == ids)
 
     def available():
-        return not (brain._standby or brain._muted or brain._speaking or brain._speech_worker_closed)
+        return (intent == (brain._cue_epoch, state._cue_epoch) and not
+                (brain._standby or brain._muted or brain._speaking or brain._speech_worker_closed))
 
     def current_output():
         snap = state.snapshot()
         return snap, db.program_view(snap)
 
-    def primary():
-        page = (state.snapshot()["stage"].get("page") or "").rstrip("/").rsplit("/", 1)[-1]
-        return stage.online() and page in ("index", "index.html")
+    def primary(snap=None):
+        info = (snap or state.snapshot())["stage"]
+        page = (info.get("page") or "").rstrip("/").rsplit("/", 1)[-1]
+        return info["online"] and stage.online() and page in ("index", "index.html")
 
     def current_revision(revision):
         return state.snapshot()["revision"] == revision
@@ -107,12 +112,14 @@ async def transition(ctx, state, stage, p):
     current_lease = lease()
     if not same_meeting():
         conflict()
-    if prior and all(prior.get(k) == v for k, v in identity.items()):
-        # Decisions survive browser reload, a lost HTTP response and a restarted Python worker.
-        # A pending reservation is deliberately not a licence to repeat a possibly heard line.
+    if (prior and prior.get("rundown_id") == p["rundown_id"]
+            and prior.get("to_cue_id") == cue["id"]):
+        # Saving a plan changes its version, not whether this line may already have played.
+        # An exact replay may return its receipt, but never stage or queue this cue again.
         with brain._lock:
             already = host_at(index + 1)
-        if (prior.get("done") and prior.get("base") == p["expected_revision"] and already
+        if (prior.get("done") and all(prior.get(k) == v for k, v in identity.items())
+                and prior.get("base") == p["expected_revision"] and already
                 and current_revision(prior["revision"]) and primary()
                 and getattr(stage, "rundown_last_ack", None) == (stage.media_key, prior["revision"])):
             return reply(prior["revision"])
@@ -123,7 +130,7 @@ async def transition(ctx, state, stage, p):
         if not host_at(index) or not available():
             conflict("主持正在播报、待命或议程未对齐，未切换。")
     # The command ID is generated internally; a cached client command must never substitute a receipt.
-    primary_socket = stage.stage_ws
+    primary_socket, primary_key = stage.stage_ws, stage.media_key
     result = await state.execute({"action": "rundown_take", "actor": current_lease["actor"],
                                   "lease_id": p["lease_id"], "expected_revision": p["expected_revision"],
                                   "command_id": uuid.uuid4().hex, "args": args},
@@ -135,36 +142,57 @@ async def transition(ctx, state, stage, p):
 
     step = {**identity, "revision": revision, "base": p["expected_revision"], "done": False}
 
-    def valid_output():
+    def valid_output(*, dispatch=False):
         snap, visual = current_output()
         deck = cue.get("deck")
         current = state.active_lease()
-        return (current and current["id"] == p["lease_id"] and same_meeting() and stage.online()
-                and primary_socket is stage.stage_ws and snap["revision"] == revision
+        return (current and current["id"] == p["lease_id"] and same_meeting() and primary(snap)
+                and primary_socket is stage.stage_ws and stage.media_key == primary_key
+                and intent == (brain._cue_epoch, state._cue_epoch) and not snap["audio"]["muted"]
+                and (dispatch or snap["revision"] == revision)
                 and visual.get("cue_id") == cue["id"] and visual.get("rundown_id") == p["rundown_id"]
                 and (not deck or (visual.get("deck_id") == deck["id"] and
-                                  visual.get("page") == deck.get("startPage", 1))))
+                                  (dispatch or visual.get("page") == deck.get("startPage", 1)))))
+
+    def can_dispatch():
+        # A preview or a page turn may change revision without changing the live cue.
+        return host_at(index + 1) and valid_output(dispatch=True)
+
+    def can_advance():
+        # Called under the host lock, both before and after reserving the step.
+        return available() and host_at(index) and valid_output()
 
     def finish():
         # Commit a durable at-most-once fence BEFORE touching speech. A crash anywhere after
         # this point yields 'check manually', not automatic playback. No schema migration.
         with db.transaction(path, key) as con:
             plan_row(con, key, p, confirmed=True)
-            if not valid_output() or db.last_step(con, key) != prior:
+            with brain._lock:
+                ready = can_advance()
+            if not ready or db.last_step(con, key) != prior:
                 conflict("画面已确认，但会议或控制权已变化，未推进。", confirmed=True)
             db.write_step(con, key, step)
         with db.transaction(path, key) as con:
-            plan_row(con, key, p, confirmed=True)
             if db.last_step(con, key) != step:
                 conflict(confirmed=True)
-            advanced = brain.advance("operator", cue_guard=lambda: valid_output() and host_at(index),
-                                     cue_script=cue.get("content") or "")
-            if advanced is not True:
-                conflict("画面已确认，但主持状态已变化，没有推进。", confirmed=True)
-            with brain._lock:
-                phase = dict(state=brain.state, current=brain.current, item_started_at=brain.item_started_at,
-                             standby=bool(brain._standby))
-            db.write_step(con, key, {**step, "done": True}, phase=phase)
+            try:
+                plan_row(con, key, p, confirmed=True)
+            except ShowCommandError:
+                advanced = False  # no host call
+            else:
+                advanced = brain.advance("operator", cue_guard=can_advance, cue_dispatch=can_dispatch,
+                                         cue_script=cue.get("content") or "")
+            if advanced is False:
+                # The guarded host declined before mutating. Commit the restoration BEFORE
+                # reporting the conflict. Exceptions and ambiguous outcomes keep the fence.
+                db.write_step(con, key, prior)
+            elif advanced is True:
+                with brain._lock:
+                    phase = dict(state=brain.state, current=brain.current, item_started_at=brain.item_started_at,
+                                 standby=bool(brain._standby))
+                db.write_step(con, key, {**step, "done": True}, phase=phase)
+        if advanced is not True:
+            conflict("画面已确认，但主持状态已变化，没有推进。", confirmed=True)
     try:
         await asyncio.to_thread(finish)
     except (sqlite3.Error, OSError, db.Conflict) as exc:
@@ -173,9 +201,9 @@ async def transition(ctx, state, stage, p):
         raise ShowCommandError("大屏已确认，主持进度未能核实；请核对现场，不要重播。",
                                503, "rundown_uncertain", data={
                                    "stage_confirmed": True, "advanced": None}) from exc
-    if stage.stage_ws is primary_socket:
+    if stage.stage_ws is primary_socket and stage.media_key == primary_key:
         # Only this display may reuse its receipt. Never persist a stage credential.
-        stage.rundown_last_ack = (stage.media_key, revision)
+        stage.rundown_last_ack = (primary_key, revision)
     await meeting_session.capture_program(ctx, result)
     return reply(revision)
 

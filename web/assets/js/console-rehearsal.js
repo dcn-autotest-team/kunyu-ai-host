@@ -165,8 +165,7 @@
         return until === undefined ? Number(lease.expires_at) > Date.now() : tick() < until;
     }
     async function api(path, options = {}) {
-        const {timeout = 8000, headers = {}, ...opts} = options;
-        const controller = new AbortController();
+        const {timeout = 8000, headers = {}, controller = new AbortController(), ...opts} = options;
         const started = tick();
         const timer = setTimeout(() => controller.abort(), timeout);
         try {
@@ -368,6 +367,12 @@
         return next;
     }
 
+    // A read started before a failed POST cannot tell us whether it committed.
+    async function freshState() {
+        if (stateRequest) await stateRequest.catch(() => {});
+        return refresh();
+    }
+
     function command(action, args = {}, options = {}) {
         return enqueue(() => sendCommand(action, args, options));
     }
@@ -404,6 +409,9 @@
     }
 
     async function sendCommand(action, args = {}, options = {}) {
+        // Check the operator's snapshot at dispatch, not just at click. A
+        // preview queued ahead of TAKE must never substitute itself for it.
+        if (options.guard && !options.guard(state, status())) throw new Error('待播或播控已变化，请核对后再操作');
         if (pending) throw new Error('上一条命令还在路上');
         if (!state) throw new Error('尚未取到播控状态');
         const expected = controlVersion;
@@ -424,6 +432,11 @@
             });
             const data = payload.data || {};
             lastError = '';
+            if (options.guard) {
+                if (expected !== controlVersion || !status().writable || !data.state ||
+                        state.revision > data.state.revision) throw new Error('播控状态已变化，请重新核对');
+                controlVersion++; // Discard any poll started before this receipt.
+            }
             if (action === 'lease_acquire' || action === 'lease_takeover') {
                 if (expected !== controlVersion) throw new Error('播控状态已变化，请重新确认');
                 if (data.lease_id) { controlVersion++; rememberLease(data.lease_id, data.state?.lease?.control_run); }
@@ -529,13 +542,20 @@
     }
 
     // Independent programme audio: no digital-human session and no screen TAKE.
+    let pendingNotice = null;
     async function stageAudio(input, {stop = false} = {}) {
         if (!status().writable || !state) throw new Error('请先接管播控');
+        // A stop during upload/synthesis targets only that request, even when
+        // the proxy forwards it first. Idle stop retains the legacy stage scope.
+        const notice = stop ? pendingNotice : {
+            id:'notice:' + newCommandId(), lease:leaseId, controller:new AbortController()
+        };
+        if (notice && notice.lease !== leaseId) throw new Error('播控已交接，请核实大屏状态');
         const headers = {
             'X-Show-Actor': actor,
             'X-Show-Lease': leaseId,
             'X-Show-Revision': String(state.revision),
-            'X-Show-Command-Id': newCommandId(),
+            'X-Show-Command-Id': notice?.id || newCommandId(),
         };
         let body;
         if (input instanceof File) {
@@ -546,10 +566,17 @@
             body = JSON.stringify(stop ? {} : {text: input});
         }
         const path = './api/show/stage-audio' + (stop ? '/stop' : '');
+        if (!stop) pendingNotice = notice;
         try {
-            const reply = await api(path, {method: 'POST', headers, body, timeout: stop ? 7000 : 45000});
+            const reply = await api(path, {method: 'POST', headers, body, timeout: stop ? 7000 : 45000,
+                controller:stop ? undefined : notice.controller});
+            // Only a stage ACK is success; aborting fetch alone can't retract audio.
+            if (stop && reply.data?.stopped === true) notice?.controller.abort();
+            if (!status().writable || leaseId !== headers['X-Show-Lease'])
+                throw new Error('播控权已变化，请先接管播控');
             return reply.data;
         } finally {
+            if (pendingNotice === notice && (!stop || notice?.controller.signal.aborted)) pendingNotice = null;
             refresh().catch(() => {});
         }
     }
@@ -611,7 +638,7 @@
         blocked: requested && !allowed,
         enabled: requested && allowed,
         getMeetingSession, saveMeetingPlan,
-        start, stop, refresh, acquire, takeover, release, forgetControl, command, turnProgramPage, plannedProgramPage, post, materials, uploadAudio, stageAudio, status,
+        start, stop, refresh, freshState, acquire, takeover, release, forgetControl, command, turnProgramPage, plannedProgramPage, post, materials, uploadAudio, stageAudio, status,
         get state() {
             return state;
         },

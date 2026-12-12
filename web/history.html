@@ -115,6 +115,19 @@
         .hist-field input::placeholder { color: var(--hist-ink-3); }
         .hist-field input:disabled { opacity: .5; cursor: not-allowed; }
         .hist-field-note { color: var(--hist-ink-3); font-size: 10px; white-space: nowrap; }
+        /* 分类芯片：中性描边药丸，选中只加实底与主文字，不引品牌红。 */
+        .hist-kinds { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+        .hist-kind {
+            display: inline-flex; align-items: center; justify-content: center; height: 32px;
+            padding: 0 13px; border: 1px solid var(--hist-line); border-radius: 999px;
+            background: transparent; color: var(--hist-ink-3);
+            font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+        }
+        .hist-kind:hover { color: var(--hist-ink); background: var(--hist-hover); }
+        .hist-kind[aria-pressed="true"] {
+            color: var(--hist-ink); border-color: var(--hist-ink-3); background: var(--hist-input);
+        }
+        .hist-kind:focus-visible { outline: 2px solid var(--hist-red); outline-offset: 2px; }
         .hist-export-status { color: var(--hist-ink-3); font-size: 11px; }
         .hist-candidates { display: grid; gap: 8px; margin: 0 0 14px; }
         .hist-candidates[hidden] { display: none; }
@@ -157,6 +170,8 @@
             white-space: nowrap;
         }
         .hist-chip::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--hist-ink-3); }
+        /* 「无标题记录」提示：沿用中性 chip，只做弱提示，不参与分类。 */
+        .hist-source { margin-left: 8px; vertical-align: middle; }
         .hist-chip.is-live::before { background: var(--kt-success, #7EE2A8); }
         .hist-chip.is-closing::before { background: var(--kt-warning, #FBBF24); }
         .hist-chip.is-failed::before { background: var(--kt-red-ink, #FF6B78); }
@@ -265,6 +280,14 @@
                     <input id="hostInput" type="search" autocomplete="off" placeholder="按主持人筛选">
                     <span class="hist-field-note" id="hostNote" hidden>主持人未记录（历史数据未写入）</span>
                 </label>
+                <div class="hist-field">分类
+                    <div class="hist-kinds" role="group" aria-label="按会议分类筛选">
+                        <button class="hist-kind" id="kindAll" type="button" data-kind="all" aria-pressed="true">全部</button>
+                        <button class="hist-kind" id="kindOfficial" type="button" data-kind="official" aria-pressed="false">正式</button>
+                        <button class="hist-kind" id="kindTest" type="button" data-kind="test" aria-pressed="false">测试</button>
+                    </div>
+                </div>
+                <span class="hist-field-note" id="kindNote">按来源/编号命名近似分类，可能漏判 · 仅筛当前列表</span>
                 <button class="hist-btn" id="clearBtn" type="button">清除</button>
             </div>
         </div>
@@ -329,8 +352,13 @@
             starting: '准备中', live: '进行中', closing: '收尾中',
             closed: '已结束', failed: '失败'
         };
+        // 分类口径（主控批准）：来源/命名里的明确测试标记判为「测试」，其余「正式」。
+        // 只认整词标记，避免把「测试组周会」这类真实会议误判成测试数据。
+        var TEST_MARK = /host-baseline|\bm-test|\bbaseline\b|\btest\b|冒烟/i;
+        var KIND_LABELS = {all: '全部', official: '正式', test: '测试'};
 
         var listView = document.getElementById('listView');
+        var listTitle = document.getElementById('listTitle');
         var detailView = document.getElementById('detailView');
         var rowsBody = document.getElementById('rows');
         var tableWrap = document.getElementById('tableWrap');
@@ -347,6 +375,7 @@
         var hostInput = document.getElementById('hostInput');
         var hostNote = document.getElementById('hostNote');
         var clearBtn = document.getElementById('clearBtn');
+        var kindButtons = Array.prototype.slice.call(document.querySelectorAll('.hist-kind'));
         var refreshBtn = document.getElementById('refreshBtn');
         var exportBtn = document.getElementById('exportBtn');
         var exportStatus = document.getElementById('exportStatus');
@@ -362,7 +391,7 @@
 
         var view = {
             items: [], total: 0, offset: 0, loading: false, seq: 0,
-            q: '', date: '', host: '', detailId: ''
+            q: '', date: '', host: '', detailId: '', detailSeq: 0, kind: 'all'
         };
 
         var dayFmt = new Intl.DateTimeFormat('zh-CN', {year: 'numeric', month: '2-digit', day: '2-digit'});
@@ -444,17 +473,59 @@
             if (kind !== 'none') tableWrap.hidden = true;
         }
 
+        function isTestMeeting(item) {
+            var text = [item.instance_id, item.meeting_key, item.title].join(' ');
+            return TEST_MARK.test(text);
+        }
+
+        // 「无标题记录」：标题为空或去空格后只有 1 个字（如「a」）。
+        // 只描述标题状态这个事实，不推断来源（instance_id=default 但标题完整的不算），
+        // 不参与「全部/正式/测试」分类，也不改分页/详情/导出。
+        function hasUntitledTitle(item) {
+            return String(item.title || '').trim().length <= 1;
+        }
+
+        function visibleItems() {
+            if (view.kind === 'all') return view.items;
+            var wantTest = view.kind === 'test';
+            return view.items.filter(function (item) {
+                return isTestMeeting(item) === wantTest;
+            });
+        }
+
         function updateFoot() {
+            var shown = visibleItems().length;
             countText.textContent = view.total ? '共 ' + view.total + ' 场会议' : '会议记录';
-            footText.textContent = view.items.length
-                ? '已显示 ' + view.items.length + ' / ' + view.total + ' 场'
-                : '';
+            if (!view.items.length) {
+                footText.textContent = '';
+            } else if (view.kind === 'all') {
+                footText.textContent = '已显示 ' + view.items.length + ' / ' + view.total + ' 场';
+            } else {
+                footText.textContent = '已载 ' + view.items.length + ' 场 · ' + KIND_LABELS[view.kind] +
+                    ' ' + shown + ' 场';
+            }
             moreBtn.hidden = !view.items.length || view.items.length >= view.total;
+        }
+
+        function renderListState() {
+            if (!view.items.length) {
+                setListState('empty', '还没有会议记录',
+                    '结束一场会议后，这里会自动出现会议时间、时长与纪要入口。');
+                return;
+            }
+            if (!visibleItems().length) {
+                // 分类只筛当前已载列表：不能把「这类为 0」说成「没有历史」。
+                setListState('empty', '当前列表里没有「' + KIND_LABELS[view.kind] + '」会议',
+                    '已载 ' + view.items.length + ' 场中没有匹配项；可加载更多，或切回「全部」。');
+                return;
+            }
+            setListState('none');
+            tableWrap.hidden = false;
         }
 
         function renderRows() {
             rowsBody.replaceChildren();
-            view.items.forEach(function (item) {
+            visibleItems().forEach(function (item) {
                 var row = node('tr', 'hist-row');
                 row.tabIndex = 0;
                 row.setAttribute('aria-label', (item.title || '未命名会议') + '，' + fmtRange(item) + '，查看纪要');
@@ -469,6 +540,11 @@
                 var nameCell = node('td');
                 nameCell.appendChild(node('span', 'hist-name' + (item.title ? '' : ' is-empty'),
                     item.title || '未命名会议'));
+                if (hasUntitledTitle(item)) {
+                    var untitledBadge = node('span', 'hist-chip hist-source', '无标题记录');
+                    untitledBadge.setAttribute('title', '这场会议没有会议名称，或名称只有 1 个字');
+                    nameCell.appendChild(untitledBadge);
+                }
                 if (item.host) {
                     nameCell.appendChild(node('span', 'hist-host', '主持人 · ' + item.host));
                 }
@@ -538,14 +614,7 @@
                     view.items = view.items.concat(items);
                     view.offset = view.items.length;
                     renderRows();
-                    if (!view.items.length) {
-                        setListState('empty', '还没有会议记录',
-                            '结束一场会议后，这里会自动出现会议时间、时长与纪要入口。');
-                        tableWrap.hidden = true;
-                    } else {
-                        setListState('none');
-                        tableWrap.hidden = false;
-                    }
+                    renderListState();
                 })
                 .catch(function () {
                     if (token !== view.seq) return;
@@ -563,6 +632,19 @@
             view.date = dateInput.value || '';
             view.host = hostInput.disabled ? '' : hostInput.value.trim();
             load(true);
+        }
+
+        // 分类芯片只重画已载列表（不动分页/详情/导出），默认「全部」保持完整历史。
+        function setKind(kind) {
+            if (!KIND_LABELS[kind] || view.kind === kind) return;
+            view.kind = kind;
+            listTitle.textContent = kind === 'all' ? '全部会议' : KIND_LABELS[kind] + '会议';
+            kindButtons.forEach(function (btn) {
+                btn.setAttribute('aria-pressed', btn.dataset.kind === kind ? 'true' : 'false');
+            });
+            renderRows();
+            renderListState();
+            updateFoot();
         }
 
         // 主持人字段当前没有写入来源：API 报 host_recorded=false 时禁用筛选并写明
@@ -705,6 +787,8 @@
 
         function openDetail(instanceId) {
             if (!instanceId) return;
+            // 详情与列表独立；即使重新打开同一场，也只接受最后一次请求。
+            var token = ++view.detailSeq;
             view.detailId = String(instanceId);
             listView.hidden = true;
             detailView.hidden = false;
@@ -738,8 +822,11 @@
                     if (!response.ok) throw new Error('HTTP ' + response.status);
                     return response.json();
                 })
-                .then(renderDetail)
+                .then(function (payload) {
+                    if (token === view.detailSeq) renderDetail(payload);
+                })
                 .catch(function (error) {
+                    if (token !== view.detailSeq) return;
                     if (error && error.minutesMissing) {
                         renderMinutesMissing(error.minutesMissing);
                     } else if (error && error.ambiguous) {
@@ -756,6 +843,7 @@
         }
 
         function closeDetail() {
+            ++view.detailSeq;
             view.detailId = '';
             detailView.hidden = true;
             listView.hidden = false;
@@ -773,6 +861,9 @@
             qInput._timer = setTimeout(applyFilters, 260);
         });
         dateInput.addEventListener('change', applyFilters);
+        kindButtons.forEach(function (btn) {
+            btn.addEventListener('click', function () { setKind(btn.dataset.kind); });
+        });
         hostInput.addEventListener('input', function () {
             clearTimeout(hostInput._timer);
             hostInput._timer = setTimeout(applyFilters, 260);

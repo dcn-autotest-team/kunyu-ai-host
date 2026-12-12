@@ -1271,7 +1271,7 @@
         body.bigscreen-on { overflow: hidden; }
         body.captions-off :is(#videoCaption, #bigscreenCaption, #programOverlayCaption, #captionAnnounce) { display: none !important; }
         #programOverlayCaption { display: none; position: fixed; z-index: 1899; pointer-events: none; }
-        /* 大屏右上角是「AI 主持中」状态胶囊、右侧是资料层；声音提示改放
+        /* 大屏右上角是会议状态胶囊（待机/连接中/直播中/断连）、右侧是资料层；声音提示改放
            右下角、叠在「退出大屏」上方，三块都不互相遮挡。 */
         #stageOutputRecovery { display: none; position: fixed; z-index: 1899; bottom: 68px; right: 18px; gap: 8px; }
         body.bigscreen-on #stageOutputRecovery { display: flex; }
@@ -1414,7 +1414,7 @@
             .bigscreen-meta { width: 100%; justify-content: space-between; }
         }
     </style>
-    <link rel="stylesheet" href="assets/css/home-voice-chat.css?v=20261211-entry4">
+    <link rel="stylesheet" href="assets/css/home-voice-chat.css?v=20261212-voice-live1">
 </head>
 <body class="captions-off" data-caption-owner="pending">
 <div class="topline"></div>
@@ -1622,11 +1622,23 @@
 </div>
 
 <dialog id="homeVoiceChat" aria-labelledby="homeVoiceTitle">
-    <h2 id="homeVoiceTitle">和 AI 对话</h2>
-    <p role="status"></p><div role="log" aria-label="本次对话"></div>
-    <footer><small>仅本机播放，建议戴耳机</small><button type="button" data-retry hidden>重新开始</button><button type="button" data-stop>结束对话</button></footer>
+    <header class="home-voice-header"><h2 id="homeVoiceTitle">和 AI 对话</h2><span>仅本机</span></header>
+    <div class="home-voice-stage">
+        <svg class="home-voice-wings" viewBox="0 0 480 224" aria-hidden="true" focusable="false">
+            <defs><linearGradient id="homeVoiceWingRed" x2="1" y1="1" y2="0" gradientUnits="objectBoundingBox">
+                <stop stop-color="#9a0e29"/><stop offset=".55" stop-color="#ef163e"/><stop offset="1" stop-color="#ff7588"/>
+            </linearGradient></defs>
+            <g class="home-voice-wing" fill="url(#homeVoiceWingRed)"><path d="M236 137C203 119 164 53 34 36c42 24 61 49 83 76 42 50 81 48 119 25Z"/><path d="M225 148c-43 4-83-21-114-52 23 48 64 72 114 52Z"/><path d="M222 156c-30 16-62 14-91 1 26 26 61 31 91-1Z"/><path d="M227 162c-17 20-36 29-60 31 25 10 47 0 60-31Z"/></g>
+            <g transform="translate(480 0) scale(-1 1)" fill="url(#homeVoiceWingRed)"><g class="home-voice-wing"><path d="M236 137C203 119 164 53 34 36c42 24 61 49 83 76 42 50 81 48 119 25Z"/><path d="M225 148c-43 4-83-21-114-52 23 48 64 72 114 52Z"/><path d="M222 156c-30 16-62 14-91 1 26 26 61 31 91-1Z"/><path d="M227 162c-17 20-36 29-60 31 25 10 47 0 60-31Z"/></g></g>
+            <path d="m240 121 7 15-7 15-7-15Z" fill="#ffe9ee"/>
+        </svg>
+        <p class="home-voice-brand">神州鲲泰</p>
+        <p role="status"></p>
+    </div>
+    <details class="home-voice-transcript"><summary>对话记录</summary><div role="log" aria-label="本次对话"></div></details>
+    <footer><button type="button" data-interrupt hidden>打断</button><button type="button" data-retry hidden>重新开始</button><button type="button" data-stop>结束对话</button></footer>
 </dialog>
-<script src="assets/js/home-voice-chat.js?v=20261212-permission" defer></script>
+<script src="assets/js/home-voice-chat.js?v=20261212-voice-live1" defer></script>
 <div id="meetingPhaseOverlay" class="meeting-phase-overlay" hidden aria-live="polite">
     <div class="meeting-phase-card">
         <div class="meeting-phase-eyebrow">
@@ -1676,7 +1688,7 @@
     <div class="bigscreen-top">
         <img class="bigscreen-logo" data-bigscreen-logo="light" src="/assets/kutai-logo-ink.png" alt="神州鲲泰 KUTAI">
         <img class="bigscreen-logo" data-bigscreen-logo="dark" src="/assets/kutai-logo-white.png" alt="神州鲲泰 KUTAI">
-        <span class="bigscreen-live"><span class="bigscreen-dot"></span>AI 主持中</span>
+        <span class="bigscreen-live" role="status" aria-live="polite" aria-label="大屏状态：待机"><span class="bigscreen-dot" aria-hidden="true"></span>待机</span>
     </div>
     <div class="bigscreen-main">
         <div class="bigscreen-video-wrap">
@@ -1786,7 +1798,7 @@
 <div class="caption-drawer-backdrop" id="captionBackdrop" onclick="closeCaptionDrawer()"></div>
 
 <script src="/assets/js/caption-text.js?v=20261209-captions-3"></script>
-<script src="/assets/js/stage-https-media.js?v=4"></script>
+<script src="/assets/js/stage-https-media.js?v=5"></script>
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="/assets/js/stage-sidebar.js?v=20261210d"></script>
 <script>
@@ -4161,7 +4173,14 @@ function applyProgramGraphic(graphic, scene) {
         const deck = liveScene && program?.kind === 'deck' && /^[0-9a-f]{32}$/.test(program.id);
         if (deck) {
             const src = '/api/show/decks/' + program.id + '/' + Number(program.page) + '.jpg';
-            if (slide.getAttribute('src') !== src) slide.src = src;
+            // A broken, cacheable JPEG must be fetched again on a new explicit TAKE,
+            // not on heartbeats, replayed snapshots, unrelated revisions or a slow decode.
+            const take = String(program.taken_at || '');
+            const same = slide.getAttribute('src')?.split('?')[0] === src;
+            if (!same) slide.src = src;
+            else if (take && slide.dataset.deckTake !== take && slide.complete && !slide.naturalWidth)
+                slide.src = src + '?take=' + encodeURIComponent(take);
+            slide.dataset.deckTake = take;
             slide.alt = program.title + ' · 第 ' + program.page + ' 页';
         }
         slide.hidden = !deck;
@@ -5623,7 +5642,17 @@ window.addEventListener('pageshow', function (event) {
     const copyEl = document.getElementById('meetingPhaseCopy');
     const hintEl = document.getElementById('meetingPhaseHint');
     const badge = document.querySelector('.bigscreen-live');
-    const BADGE_HTML = badge ? badge.innerHTML : '';
+    // 大屏右上角徽标只换文案（同一枚 .bigscreen-live + 原 .bigscreen-dot），
+    // 事实源是 ShowState.meeting 与 stage.online / avatar.{conn,stalled,video}。
+    // 四态：待机 / 连接中 / 直播中 / 断连；散场沿用「会议已结束」。
+    const BADGE_LABELS = {
+        standby: '待机',
+        connecting: '连接中',
+        live: '直播中',
+        offline: '断连',
+        closed: '会议已结束',
+    };
+    let badgeState = null;
     const BGM_SRC = '/api/public/bgm';
     const BGM_VOLUME = 0.36;
     let timer = null;
@@ -5643,16 +5672,53 @@ window.addEventListener('pageshow', function (event) {
     function clearTimer() {
         if (timer) { clearInterval(timer); timer = null; }
     }
-    function setBadge(label) {
+    function setBadge(name) {
         if (!badge) return;
-        badge.innerHTML = '<span class="bigscreen-dot"></span>' + label;
+        const key = BADGE_LABELS[name] ? name : 'standby';
+        if (key === badgeState && badge.querySelector('.bigscreen-dot')) return;
+        badgeState = key;
+        const label = BADGE_LABELS[key];
+        badge.innerHTML = '<span class="bigscreen-dot" aria-hidden="true"></span>' + label;
+        badge.setAttribute('aria-label', '大屏状态：' + label);
+        badge.dataset.state = key;
+    }
+    function stageLinkState(state) {
+        const stage = state.stage && typeof state.stage === 'object' ? state.stage : null;
+        const avatar = state.avatar && typeof state.avatar === 'object' ? state.avatar : null;
+        // 舞台 WS 不在线就是真断连；页面在后台只是 stale，仍算在线。
+        if (!(stage && stage.online === true)) return 'offline';
+        const conn = avatar ? String(avatar.conn || '').toLowerCase() : '';
+        if (conn === 'disconnected' || conn === 'error' || conn === 'failed') return 'offline';
+        const video = avatar && avatar.video && typeof avatar.video === 'object' ? avatar.video : null;
+        const frame = stage.frame && typeof stage.frame === 'object' ? stage.frame : null;
+        // 媒体重绑窗口 presented 会短暂回落；用新鲜舞台帧兜底，不闪「连接中」。
+        const frameFresh = !!(frame && frame.available === true &&
+            Number(frame.age_sec) >= 0 && Number(frame.age_sec) <= 5);
+        if (avatar && avatar.stalled === true && !frameFresh) return 'offline';
+        if ((video && video.presented === true) || (frameFresh && conn === 'connected')) return 'live';
+        return 'connecting';
+    }
+    function badgeFor(state, meeting, frozenClosed) {
+        if (!meeting) return 'standby';
+        const phase = String(meeting.phase || '').toLowerCase();
+        const name = String(meeting.state || '').toLowerCase();
+        const running = meeting.running === true;
+        const startedAt = Number(meeting.started_at || 0) || 0;
+        if (!running && (phase === 'starting' || name === 'starting')) return 'connecting';
+        if (!running && (name === 'closed' || name === 'ended' || name === 'failed')) {
+            // 取消 prepare 也落成 closed，但没有 started_at：是待机不是散场。
+            return startedAt > 0 ? 'closed' : 'standby';
+        }
+        if (running || name === 'discussing' || name === 'closing') return stageLinkState(state);
+        // idle：结束卡冻结时沿用「会议已结束」，否则回「待机」，不闪回旧静态文案。
+        if (frozenClosed) return 'closed';
+        return 'standby';
     }
     function hide() {
         clearTimer();
         bgmStop(false);
         overlay.hidden = true;
         document.body.classList.remove('meeting-phase-starting', 'meeting-phase-closed');
-        if (badge) badge.innerHTML = BADGE_HTML;
     }
     function fmt(ms) {
         const total = Math.max(0, Math.floor(ms / 1000));
@@ -5797,7 +5863,6 @@ window.addEventListener('pageshow', function (event) {
             countEl.textContent = '';
             delete countEl.dataset.startsAt;
         }
-        setBadge('即将开始');
         bgmAttempt(meeting);
     }
     function showClosed(info) {
@@ -5824,11 +5889,12 @@ window.addEventListener('pageshow', function (event) {
             hintEl.hidden = false;
             hintEl.textContent = '会议纪要生成中；如已生成，请向主办方索取查看链接。';
         }
-        setBadge('会议已结束');
     }
     function apply(state) {
         if (!state || typeof state !== 'object') return;
         const meeting = state.meeting && typeof state.meeting === 'object' ? state.meeting : null;
+        // 徽标每轮都按事实态刷新，overlay 开关与 safeScene 都不改写它。
+        setBadge(badgeFor(state, meeting, closedInfo));
         if (!meeting) { hide(); return; }
         if (safeScene(state)) { hide(); return; }
         const phase = String(meeting.phase || '').toLowerCase();
