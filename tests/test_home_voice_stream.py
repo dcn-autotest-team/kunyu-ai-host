@@ -160,6 +160,83 @@ class StreamTurn(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(name, "error")
             self.assertEqual(await response.read(), b"")
 
+    async def question(self, text="会议几点开始？"):
+        return await self.session.post(self.path, headers=self.headers, json={
+            "messages": [{"role": "user", "content": text}]})
+
+    async def test_unfinished_query_keeps_existing_sentence_boundary(self):
+        self.chunks = ["会议三点开始，"]
+        self.tail = ["请提前十分钟到场。"]
+        self.hold.set()
+        for fragment in ("请问今天的会议。", "请问今天的会议？", "请问今天的会议?", "明天下午？"):
+            async with await self.question(fragment) as response:
+                self.assertEqual(await event(response), ("sentence", {"text": "会议三点开始，请提前十分钟到场。"}))
+                self.assertEqual(await event(response), ("done", {}))
+
+    async def test_short_chinese_opening_is_spoken_before_the_rest(self):
+        self.chunks = ["会议三", "点开始", "，"]
+        self.tail = ["请提前十", "分钟到场。"]
+        async with await self.question() as response:
+            first = await asyncio.wait_for(event(response), 1)
+            self.assertEqual(first, ("sentence", {"text": "会议三点开始，"}))
+            self.assertFalse(self.hold.is_set())
+            self.hold.set()
+            second = await event(response)
+            self.assertEqual(first[1]["text"] + second[1]["text"], "".join(self.chunks + self.tail))
+            self.assertEqual(await event(response), ("done", {}))
+
+    async def test_opening_preserves_names_numbers_markup_and_short_answers(self):
+        self.hold.set()
+        self.tail = []
+        for chunks in [
+            ["神州", "鲲泰", "欢迎您，", "请进场。"],
+            ["下午的会议改到14:", "30开始。"],
+            ["今天到会人数共计1,", "500名。"],
+            ["下午的会议改到１４：", "３０开始。"],
+            ["会议为下午三点", "三十分。"],
+            ["请查看 `kunyu", ",version` 格式。"],
+            ["**会议将在三点开始", "，请留意**。"],
+            ["Hello, ", "world!"],
+            ["好", "。"],
+        ]:
+            with self.subTest(chunks=chunks):
+                self.chunks = chunks
+                async with await self.question() as response:
+                    parts = []
+                    while True:
+                        name, value = await event(response)
+                        if name == "done":
+                            break
+                        self.assertEqual(name, "sentence")
+                        parts.append(value["text"])
+                    self.assertEqual("".join(parts), "".join(chunks))
+                    expected = ["神州鲲泰欢迎您，", "请进场。"] if chunks[0] == "神州" else ["".join(chunks)]
+                    self.assertEqual(parts, expected)
+
+    async def test_first_clause_is_independent_of_provider_delta_boundaries(self):
+        self.hold.set()
+        self.tail = []
+        opening, tail = "会议三点开始，", "请提前十分钟到场。"
+        total = opening + tail
+        for chunks in ([total], list(total), [opening, tail], [opening[:-1], "，", tail]):
+            with self.subTest(chunks=chunks):
+                self.chunks = chunks
+                async with await self.question() as response:
+                    self.assertEqual(await event(response), ("sentence", {"text": opening}))
+                    self.assertEqual(await event(response), ("sentence", {"text": tail}))
+                    self.assertEqual(await event(response), ("done", {}))
+
+    async def test_follow_up_after_barge_in_preserves_normal_pacing(self):
+        self.chunks = ["会议三点开始，"]
+        self.tail = ["请提前十分钟到场。"]
+        self.hold.set()
+        history = [{"role": "user", "content": "请问今天的会议？"},
+                   {"role": "assistant", "content": "（已打断）"},
+                   {"role": "user", "content": "下午几点开始？"}]
+        async with self.session.post(self.path, headers=self.headers, json={"messages": history}) as response:
+            self.assertEqual(await event(response), ("sentence", {"text": "会议三点开始，请提前十分钟到场。"}))
+            self.assertEqual(await event(response), ("done", {}))
+
     async def test_long_answer_starts_without_final_punctuation(self):
         self.chunks = ["这是一段没有任何标点的中文长答复" * 3]
         self.tail = []
