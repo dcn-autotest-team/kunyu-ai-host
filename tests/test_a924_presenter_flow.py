@@ -231,3 +231,102 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('presenter',self.state.snapshot()['display'])
         self.assertTrue(await self.stage.evaluate("KunyuStagePresenter.ready('native')"))
         self.assertEqual(await self.stage.evaluate("fixtureFeed.getVideoTracks()[0].id"),original_track)
+
+    async def test_select_retry_after_stage_receipt_loss_on_mobile(self):
+        """A provisional native preview isn't proof the director succeeded in leaving wings."""
+        track=await self.boot_stage()
+        desk,stage=self.console,self.stage
+        self.state.update_meeting({'running':True,'instance_id':'fixture-instance'})
+        await desk.set_viewport_size(dict(width=390,height=844))
+        await desk.goto(self.origin+'/kunyu/console-next.html?rehearsal=1&remote=1')
+        await desk.locator('#directorConsentAllow').click()
+        await self.wait(desk,'KunyuRehearsal.status().writable')
+        await desk.locator('[data-source="avatar"]').click()
+        await desk.locator('.host-choices button').first.click()
+        choice=desk.locator('#stagePresenterChoice')
+        apply=desk.get_by_role('button',name='确认切换',exact=True)
+        upload=desk.get_by_role('button',name='导入形象包',exact=True)
+        status=desk.locator('.host-surface-choice [role=status]')
+        await choice.select_option('a924-glide-b')
+        await apply.click()
+        await self.wait(desk,"KunyuRehearsal.state.display.presenter==='a924-glide-b'")
+        await self.wait(stage,"KunyuStagePresenter.ready('a924-glide-b')")
+        sent,release=asyncio.Event(),asyncio.Event()
+        lane=self.send_command
+        async def lose_return_receipt(action,args,revision):
+            actual=await lane(action,args,revision)
+            self.assertEqual(actual['result'],dict(applied=True,presenter='native'))
+            sent.set()
+            await release.wait()
+            return dict(stage_online=True,delivered=True,acked=False,error='lost ACK')
+        self.send_command=lose_return_receipt
+        await choice.select_option('native')
+        await apply.click()
+        try:
+            await asyncio.wait_for(sent.wait(),3)
+            self.assertTrue(await choice.is_disabled())
+            self.assertTrue(await upload.is_disabled())
+            self.assertTrue(await apply.is_disabled())
+            self.assertTrue(await stage.evaluate("KunyuStagePresenter.ready('native')"))
+        finally:
+            self.send_command=lane
+            release.set()
+        await self.wait(stage,"KunyuStagePresenter.ready('a924-glide-b')")
+        await self.wait(desk,"!document.querySelector('.host-surface-choice button').disabled")
+        self.assertEqual(await status.inner_text(),'切换未确认 · 播控仍选鲲泰双翼')
+        self.assertNotIn('填写完整后可送入待播',await desk.locator('#applyHint').inner_text())
+        self.assertEqual(await choice.locator('option:checked').inner_text(),'真人')
+        self.assertTrue(await upload.is_enabled())
+        self.assertNotIn('可上屏',await desk.locator('#hostLibrary').inner_text())
+        self.assertEqual(self.posts.count('presenter_set'),2)
+        await self.evidence(desk,'mobile-failed-return')
+        await apply.click()
+        await self.wait(desk,'!KunyuRehearsal.state.display.presenter')
+        await self.wait(stage,"KunyuStagePresenter.ready('native')")
+        self.assertEqual(await status.inner_text(),'播控已选：真人')
+        self.assertEqual(await stage.evaluate('fixtureFeed.getVideoTracks()[0].id'),track)
+        self.assertEqual(self.posts.count('presenter_set'),3)
+        self.assertEqual(len(self.sockets),1)
+        # A connection loss is not a negative ACK. Do not assert either outcome or leak the browser error.
+        async def lose_http(route):
+            if route.request.post_data_json['action']=='presenter_set':
+                return await route.abort('connectionreset')
+            await route.fallback()
+        await desk.route('**/api/show/command',lose_http)
+        await choice.select_option('a924-glide-b')
+        await apply.click()
+        await self.wait(desk,"document.querySelector('.host-surface-choice [role=status]').textContent.includes('请先核对大屏')")
+        self.assertEqual(await desk.locator('#message').text_content(),'切换未确认，请先核对大屏')
+        self.assertTrue(await stage.evaluate("KunyuStagePresenter.ready('native')"))
+        self.assertTrue(await apply.is_enabled())
+        self.assertEqual(self.posts.count('presenter_set'),3)
+        for forbidden in ('api/avatar/activate','avatar_start','avatar_stop','avatar_reconnect','offer'):
+            self.assertNotIn(forbidden,self.posts)
+        self.assertFalse(self.stage_events)
+
+
+    async def test_late_import_cannot_replace_a_later_manual_choice(self):
+        desk=self.console
+        await desk.goto(self.origin+'/kunyu/console-next.html?rehearsal=1&remote=1')
+        await desk.locator('#directorConsentSkip').click()
+        await desk.locator('[data-source="avatar"]').click()
+        await desk.locator('.host-choices button').first.click()
+        choice=desk.locator('#stagePresenterChoice')
+        await choice.wait_for()
+        await desk.evaluate('''() => {
+            const read=File.prototype.text;
+            File.prototype.text=async function(){
+                const text=await read.call(this);
+                await new Promise(resolve=>{window.allowFileRead=resolve});
+                return text;
+            };
+        }''')
+        manifest=ROOT/'web/assets/presenters/a924-glide-b.kunyu-presenter.json'
+        await desk.locator('#hostLibrary input[type=file]').set_input_files(str(manifest))
+        await self.wait(desk,"typeof allowFileRead==='function'")
+        await choice.select_option('a924-glide-b')
+        await choice.select_option('native')
+        await desk.evaluate("async()=>{allowFileRead();await new Promise(r=>setTimeout(r,0))}")
+        self.assertEqual(await choice.input_value(),'native')
+        self.assertNotIn('presenter_set',self.posts)
+        self.assertFalse(self.stage_events)
