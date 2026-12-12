@@ -173,13 +173,15 @@
       const check=!advancing && needsCheck();
       advance.dataset.check=check?'1':'0';
       if(check){advance.textContent=checking?'核对中…':'核对状态';advance.disabled=checking||!write;}
+      // 不给无法执行的「下一环节」主按钮；已提交、待核对的操作必须留在原处。
+      advance.hidden = !!opts.inlineEditor && advance.disabled && !advancing && !pendingFollow && !check;
       let notice = '';
       if(check) notice = (snap.ok && list[current] ? '主持当前在「'+list[current].title+'」。' : '主持进度未知。')+
         '串场未确认。请核对大屏画面和口播，不要重播。';
       else if (!snap.ok) notice = '会议状态读取失败，稍后自动重试。';
       else if (problem) notice = problem;
       else if (!write) notice = '先接管播控，才能推进正式会议。';
-      else if (!snap.live) notice = '会议未开始：到会议主持页开始听会后再推进。';
+      else if (!snap.live) notice = '在主持页点「开始听会」，再推进环节。';
       else if(pendingFollow) notice = '已收到大屏确认，正在核对主持进度。';
       else if(snap.standby) notice = '主持已暂停，保持当前画面。';
       else if(current<0) notice = '本场议程与节目单尚未对应。';
