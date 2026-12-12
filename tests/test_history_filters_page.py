@@ -3,6 +3,8 @@
 口径（主控已批准）：按 instance_id / meeting_key / title 里的明确测试标记
 （host-baseline*、m-test*、冒烟、baseline、test 整词）判「测试」，其余「正式」；
 默认「全部」展示完整历史，芯片只筛当前已载列表（client-side），不动分页/详情/导出。
+无来源标记记录（instance_id=default 或标题仅 1 字，如「a」）额外显示中性徽标
+「无来源标记」，但仍按现有规则归「正式」，不改变任何筛选结果。
 """
 import json
 import re
@@ -43,7 +45,16 @@ TEST_2 = {
     "state": "closed", "duration_seconds": 360, "has_minutes": True,
     "minutes_ref": "20261212-093000-333333", "host": "",
 }
-ITEMS = [OFFICIAL_1, OFFICIAL_2, TEST_1, TEST_2]
+# 无来源标记记录：默认实例 + 单字标题「a」。分类上仍按现有规则归「正式」，
+# 只在会议名称格旁显示中性「无来源标记」徽标。
+NO_SOURCE_1 = {
+    "instance_id": "default",
+    "meeting_key": "20261212-110000-555555",
+    "title": "a", "started_at": "2026-12-12 11:00", "ended_at": "2026-12-12 11:02",
+    "state": "closed", "duration_seconds": 120, "has_minutes": True,
+    "minutes_ref": "20261212-110000-555555", "host": "",
+}
+ITEMS = [OFFICIAL_1, OFFICIAL_2, TEST_1, TEST_2, NO_SOURCE_1]
 
 # 「测试」二字出现在真实会议名里不算测试标记（只认批准口径里的整词标记）。
 QA_MEETING = {
@@ -174,13 +185,13 @@ class HistoryFiltersPageTest(unittest.TestCase):
     # ── 用例 ───────────────────────────────────────────────
     def test_default_all_shows_every_meeting_and_all_chip_pressed(self):
         context, page, errors, console_errors, _ = self.open_page()
-        self.assertEqual(self.rows(page).count(), 4)
+        self.assertEqual(self.rows(page).count(), 5)
         self.assertEqual(page.get_attribute("#kindAll", "aria-pressed"), "true")
         self.assertEqual(page.get_attribute("#kindOfficial", "aria-pressed"), "false")
         self.assertEqual(page.get_attribute("#kindTest", "aria-pressed"), "false")
-        self.assertEqual(page.inner_text("#countText").strip(), "共 4 场会议")
+        self.assertEqual(page.inner_text("#countText").strip(), "共 5 场会议")
         self.assertEqual(page.inner_text("#listTitle").strip(), "全部会议")
-        self.assertEqual(page.inner_text("#footText").strip(), "已显示 4 / 4 场")
+        self.assertEqual(page.inner_text("#footText").strip(), "已显示 5 / 5 场")
         rows_text = page.inner_text("#rows")
         for title in ("产品评审会", "客户沟通会", "冒烟测试场次", "未命名会议"):
             self.assertIn(title, rows_text)
@@ -191,7 +202,7 @@ class HistoryFiltersPageTest(unittest.TestCase):
     def test_official_chip_shows_only_official_rows(self):
         context, page, errors, _, _ = self.open_page()
         page.click("#kindOfficial")
-        self.wait_rows(page, 2)
+        self.wait_rows(page, 3)
         self.assertEqual(page.get_attribute("#kindOfficial", "aria-pressed"), "true")
         self.assertEqual(page.get_attribute("#kindAll", "aria-pressed"), "false")
         rows_text = page.inner_text("#rows")
@@ -199,9 +210,9 @@ class HistoryFiltersPageTest(unittest.TestCase):
         self.assertIn("客户沟通会", rows_text)
         self.assertNotIn("冒烟测试场次", rows_text)
         self.assertNotIn("host-baseline", rows_text)
-        self.assertEqual(page.inner_text("#footText").strip(), "已载 4 场 · 正式 2 场")
+        self.assertEqual(page.inner_text("#footText").strip(), "已载 5 场 · 正式 3 场")
         self.assertEqual(page.inner_text("#listTitle").strip(), "正式会议")
-        self.assertEqual(page.inner_text("#countText").strip(), "共 4 场会议")
+        self.assertEqual(page.inner_text("#countText").strip(), "共 5 场会议")
         self.assertEqual(errors, [])
         context.close()
 
@@ -215,8 +226,32 @@ class HistoryFiltersPageTest(unittest.TestCase):
         self.assertIn("未命名会议", rows_text)
         self.assertNotIn("产品评审会", rows_text)
         self.assertNotIn("客户沟通会", rows_text)
-        self.assertEqual(page.inner_text("#footText").strip(), "已载 4 场 · 测试 2 场")
+        self.assertEqual(page.inner_text("#footText").strip(), "已载 5 场 · 测试 2 场")
         self.assertEqual(page.inner_text("#listTitle").strip(), "测试会议")
+        self.assertEqual(errors, [])
+        context.close()
+
+    def test_no_source_record_gets_neutral_badge_and_stays_official(self):
+        context, page, errors, _, _ = self.open_page()
+        # 说明文案写明「近似分类，可能漏判」，不把命名推断说成事实。
+        self.assertEqual(
+            page.inner_text("#kindNote").strip(),
+            "按来源/编号命名近似分类，可能漏判 · 仅筛当前列表")
+        # 默认「全部」：无来源标记记录可见，且有且只有一个中性徽标。
+        self.assertEqual(self.rows(page).count(), 5)
+        self.assertEqual(page.locator("#rows .hist-source").count(), 1)
+        self.assertEqual(page.inner_text("#rows .hist-source").strip(), "无来源标记")
+        self.assertIn("无来源标记", page.inner_text("#rows"))
+        # 「正式」：该类仍按现有规则归正式，徽标保留。
+        page.click("#kindOfficial")
+        self.wait_rows(page, 3)
+        self.assertEqual(page.locator("#rows .hist-source").count(), 1)
+        self.assertIn("无来源标记", page.inner_text("#rows"))
+        # 「测试」：不包含该记录，也没有无来源徽标。
+        page.click("#kindTest")
+        self.wait_rows(page, 2)
+        self.assertEqual(page.locator("#rows .hist-source").count(), 0)
+        self.assertNotIn("无来源标记", page.inner_text("#rows"))
         self.assertEqual(errors, [])
         context.close()
 
@@ -225,10 +260,10 @@ class HistoryFiltersPageTest(unittest.TestCase):
         page.click("#kindTest")
         self.wait_rows(page, 2)
         page.click("#kindAll")
-        self.wait_rows(page, 4)
+        self.wait_rows(page, 5)
         self.assertEqual(page.get_attribute("#kindAll", "aria-pressed"), "true")
         self.assertEqual(page.get_attribute("#kindTest", "aria-pressed"), "false")
-        self.assertEqual(page.inner_text("#footText").strip(), "已显示 4 / 4 场")
+        self.assertEqual(page.inner_text("#footText").strip(), "已显示 5 / 5 场")
         self.assertEqual(page.inner_text("#listTitle").strip(), "全部会议")
         self.assertIn("产品评审会", page.inner_text("#rows"))
         self.assertEqual(errors, [])
@@ -286,7 +321,7 @@ class HistoryFiltersPageTest(unittest.TestCase):
         page.wait_for_function(
             "() => /已导出/.test(document.getElementById('exportStatus').textContent)",
             timeout=10000)
-        self.assertEqual(page.inner_text("#exportStatus").strip(), "已导出 4 场")
+        self.assertEqual(page.inner_text("#exportStatus").strip(), "已导出 5 场")
         csv_calls = [url for url in requests if "format=csv" in url]
         self.assertTrue(csv_calls, "export 请求未发出")
         self.assertTrue(all("kind" not in url for url in csv_calls))
