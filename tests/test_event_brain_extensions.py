@@ -70,6 +70,31 @@ class EventBrainExtensionsTest(unittest.TestCase):
         host.start()
         self.assertEqual(host.spoken[0], ("这是大会定制开场白。", "opening"))
 
+    def test_rundown_uses_first_active_script_only_on_fresh_start(self):
+        event = {"rundown_id": "qa-show", "plan_sha256": "a" * 64}
+        first = {"id": "cue2", "title": "开场", "minutes": 1, "type": "fixed", "script": "  现场开场词。  "}
+        second = {"id": "cue3", "title": "发言", "minutes": 5, "script": "不是开场词。"}
+        for pack, cue, offset, expected in [
+            (event, first, 0, "现场开场词。"),
+            (event, dict(first, type="human"), 0, "现场开场词。"),
+            (dict(event, opening="大会定制开场。"), first, 0, "大会定制开场。"),
+            ({}, first, 0, "今天有2项议程"),
+            ({"rundown_id": "qa-show"}, first, 0, "今天有2项议程"),
+            (event, dict(first, id=""), 0, "今天有2项议程"),
+            (event, dict(first, script="  "), 0, "今天有2项议程"),
+            (event, first, 1, "从第2项继续"),
+        ]:
+            with self.subTest(pack=pack, cue=cue, offset=offset), patch("threading.Thread.start"):
+                host = self.make_host(agenda=[cue, second], event=pack, start_at=offset)
+                host.start()
+                self.assertEqual(len(host.spoken), 1)
+                text, kind = host.spoken[0]
+                self.assertEqual(kind, "opening")
+                if expected.endswith("。"):
+                    self.assertEqual(text, expected)
+                else:
+                    self.assertIn(expected, text)
+
     def test_event_closing_used(self):
         host = self.make_host(event={"closing": "这是大会定制收尾词。"})
         host._finalize_close = lambda timeout=30: None
