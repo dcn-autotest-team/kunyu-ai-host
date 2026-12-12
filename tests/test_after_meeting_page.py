@@ -211,7 +211,17 @@ class AfterMeetingStaticTest(unittest.TestCase):
 
     def test_copy_button_gated_by_body_state(self):
         # D3：静态契约——只有 showReady 放行「复制本页链接」，错误/空态与加载中停用。
+        # D4：HTML 初始态也必须带 disabled，避免渲染顺序下首帧出现可点击亮态。
+        # 只取整段按钮开标签再查关键字，属性书写顺序变化不会误报。
+        html = (WEB / "after-meeting.html").read_text(encoding="utf-8")
         js = (WEB / "assets/js/after-meeting.js").read_text(encoding="utf-8")
+        copy_tags = re.findall(r'<button[^>]*id="amCopy"[^>]*>', html)
+        self.assertEqual(len(copy_tags), 1, "#amCopy 按钮应当唯一")
+        tokens = copy_tags[0].rstrip("/>").split()
+        self.assertTrue(
+            any(t == "disabled" or t.startswith("disabled=") for t in tokens),
+            f"#amCopy 初始属性必须带 disabled（与 amPrint/amDownload 一致）：{tokens}",
+        )
         self.assertRegex(js, r"function showState[\s\S]*?setCopyEnabled\(false\)")
         self.assertRegex(js, r"function showLoading[\s\S]*?setCopyEnabled\(false\)")
         self.assertRegex(js, r"function showReady[\s\S]*?setCopyEnabled\(true\)")
