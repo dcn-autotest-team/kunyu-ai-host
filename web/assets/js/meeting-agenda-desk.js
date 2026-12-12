@@ -5,6 +5,44 @@
   const phaseText = {idle:'未开始',armed:'准备就绪',running:'按议程进行',waiting:'等待人工确认',
     'taken-over':'人工接管',complete:'已结束'};
   const ownKey = 'kunyu.meeting-agenda.saved-plan.v1';
+  // Share the desk's modal with the live bar, even while a named plan is loading.
+  // A second click must never share the first click's approval.
+  let dismissAsk = null;
+  function confirmAction(title, detail, label) {
+    if (dismissAsk) return Promise.resolve(false);
+    const box = document.createElement('dialog');
+    box.className = 'ma-confirm';
+    box.setAttribute('aria-labelledby', 'ma-confirm-title');
+    box.setAttribute('aria-describedby', 'ma-confirm-text');
+    box.innerHTML = `<div class="meeting-agenda"><h2 id="ma-confirm-title"></h2>
+      <p id="ma-confirm-text" data-v="confirmText"></p><div class="ma-actions">
+      <button type="button" data-a="no" autofocus>取消</button>
+      <button type="button" class="ma-primary" data-a="yes"></button></div></div>`;
+    const no = box.querySelector('[data-a=no]'), yes = box.querySelector('[data-a=yes]');
+    box.querySelector('h2').textContent = title;
+    box.querySelector('p').textContent = detail;
+    yes.textContent = label;
+    document.body.append(box);
+    return new Promise(resolve => {
+      function answer(accepted) {
+        if (dismissAsk !== cancel) return;
+        dismissAsk = null;
+        root.removeEventListener('pagehide', cancel);
+        if (box.open) box.close();
+        box.remove();
+        resolve(accepted);
+      }
+      const cancel = () => answer(false);
+      dismissAsk = cancel;
+      no.onclick = cancel;
+      yes.onclick = () => answer(true);
+      box.addEventListener('cancel', event => { event.preventDefault(); cancel(); });
+      box.addEventListener('close', cancel);
+      root.addEventListener('pagehide', cancel);
+      try { box.showModal(); no.focus(); } catch (_) { cancel(); }
+    });
+  }
+
   function mount(host, options = {}) {
     if (!host || !root.KunyuKickoffCore) throw new Error('议程组件未加载。');
     if (host.dataset.meetingAgendaMounted === '1') throw new Error('议程组件已打开。');
@@ -52,12 +90,11 @@
       <div class="ma-actions"><button type="button" data-a="import">导入节目单</button><button type="button" data-a="export">导出节目单</button>
       <button type="button" data-a="saveLocal">保存到此浏览器</button><button type="button" data-a="loadLocal">读取本机存档</button></div></details>
       <p class="ma-note" role="status" data-v="editorNote"></p></form></dialog>
-      <dialog class="ma-confirm" aria-labelledby="ma-confirm-text"><p id="ma-confirm-text" data-v="confirmText"></p><div class="ma-actions"><button type="button" data-a="no">取消</button><button type="button" class="ma-primary" data-a="yes">确认</button></div></dialog><input data-v="file" type="file" accept=".json,application/json" hidden>`;
+      <input data-v="file" type="file" accept=".json,application/json" hidden>`;
     const el = (name) => host.querySelector('[data-v="' + name + '"]');
     const bt = (name) => host.querySelector('[data-a="' + name + '"]');
-    const editor = host.querySelector('.ma-editor'), box=host.querySelector('.ma-confirm'), form = el('form'); let resolveAsk=null;
-    function ask(message){if(resolveAsk||detached)return Promise.resolve(false);el('confirmText').textContent=message;return new Promise(resolve=>{resolveAsk=resolve;box.showModal();bt('no').focus();});}
-    function answer(yes){if(!resolveAsk)return;const cb=resolveAsk;resolveAsk=null;box.close();cb(yes);}
+    const editor = host.querySelector('.ma-editor'), form = el('form');
+    const ask = (...args) => !detached && confirmAction(...args);
     const text = (name, val) => { const e = el(name); if(e.textContent!==val)e.textContent=val; };
     const note = (msg, inEditor=false) => text(inEditor?'editorNote':'notice', msg || '');
     const cueBy = id => plan.cues.find(c => c.id === id);
@@ -143,15 +180,15 @@
       plan=core.create(updated.cues);revision++;chooseEditor(id || updated.eventLog.at(-1)?.cueId || chosen);
       options.onPlanChange?.();return true;
     }
-    const okayToLose=async()=>!dirty||await ask('放弃这个环节尚未保存的修改？');
+    const okayToLose=async()=>!dirty||await ask('放弃本环节的修改？','未保存的修改将丢失。','放弃修改');
     async function closeEditor(){if(!await okayToLose())return;dirty=false;fileVersion++;editor.close();}
     async function replacePlan(cues){
-      if(!editing()||!await okayToLose()||!await ask('替换当前整场节目单？'))return;
+      if(!editing()||!await okayToLose()||!await ask('替换整场节目单？','当前所有环节都将被替换。','替换节目单'))return;
       if(action({type:'loadPlan',cues},cues[0]?.id))note('已载入节目单，尚未开始。',true);
     }
     async function start(mode){
       if(!editable()||editor.open||!options.createController||(mode==='live'&&!available()))return;
-      if(mode==='live'&&(!await ask('开始正式主持？鲲语将从第一项起，按当前节目单向会场播报。')||!editable()||!available()))return;
+      if(mode==='live'&&(!await ask('开始正式主持？','鲲语将从第一项起，按当前节目单向会场播报。','开始主持')||!editable()||!available()))return;
       const id=++serial;pending=true;runMode=mode;
       try{
         controller=options.createController(mode, s=>{
@@ -181,8 +218,8 @@
           if(!controller.playThrough || !controller.playThrough())note('无法切换为一次播完，请核对控制权。');
           else {runMode='auto';note('已切换为一次播完，后续环节不再逐项确认。');}
         }
-        else if(a==='stopped' && snap.phase==='taken-over' && await ask('只有在现场确认已无声音后才能继续。已核实？'))controller.confirmStopped();
-        else if(a==='resume' && snap.canResume && await ask('交回主持，从下一环节继续？当前环节不会重播。'))controller.resumeNext();
+        else if(a==='stopped' && snap.phase==='taken-over' && await ask('现场声音已停止？','请在现场核实声音已停止后再继续。','已核实'))controller.confirmStopped();
+        else if(a==='resume' && snap.canResume && await ask('交回主持？','从下一环节继续，当前环节不会重播。','交回主持'))controller.resumeNext();
         else if(a==='finish' && snap.phase==='taken-over')controller.finish();
         snap=controller.getState();render();
       }catch(e){note(e.message||'操作未完成。');}
@@ -222,7 +259,6 @@
         if(a==='deckNext')deckPage=Math.min(reading.pages,deckPage+1);
         showDeck(c,true);return;
       }
-      if(a==='yes'||a==='no'){answer(a==='yes');return;}
       if(a==='editor'&&editable()){chooseEditor(chosen);note('',true);editor.showModal();return;}
       if(a==='start'||a==='live'){start(a==='live'?'live':'rehearsal');return;}
       if(a==='auto'){if(snap.phase==='waiting'&&controller){operate('auto');return;}start('auto');return;}
@@ -243,21 +279,21 @@
           const i=plan.cues.findIndex(c=>c.id===chosen);
           if(a==='add')action({type:'add',afterId:chosen});
           if(a==='up'||a==='down')action({type:'move',id:chosen,direction:a==='up'?-1:1},chosen);
-          if(a==='remove'&&await ask('删除“'+cueBy(chosen).title+'”？'))action({type:'remove',id:chosen},plan.cues[i+1]?.id||plan.cues[i-1]?.id);
+          if(a==='remove'&&await ask('删除这个环节？','将从节目单中移除「'+cueBy(chosen).title+'」。','删除环节'))action({type:'remove',id:chosen},plan.cues[i+1]?.id||plan.cues[i-1]?.id);
         }
       }catch(err){note(err.name==='SecurityError'?'此浏览器限制本地存储，请导出节目单保存。':err.message||'操作未完成。',true);}
     }
-    function onCancel(e){e.preventDefault();if(e.target===box)answer(false);else closeEditor();}
+    function onCancel(e){e.preventDefault();closeEditor();}
     function onPageHide(){if(controller&&['running','waiting','armed'].includes(controller.getState().phase))controller.takeover('页面已离开');}
     function destroy(){
-      if(detached)return;answer(false);box.removeEventListener('cancel',onCancel);onPageHide();detached=true;serial++;fileVersion++;
+      if(detached)return;dismissAsk?.();onPageHide();detached=true;serial++;fileVersion++;
       root.removeEventListener('pagehide',onPageHide);host.removeEventListener('click',onClick);host.removeEventListener('input',onInput);
       host.removeEventListener('change',onChange);form.removeEventListener('submit',onSubmit);editor.removeEventListener('cancel',onCancel);
       host.replaceChildren();delete host.dataset.meetingAgendaMounted;host.classList.remove('meeting-agenda');
     }
-    box.addEventListener('cancel',onCancel);root.addEventListener('pagehide',onPageHide);host.addEventListener('click',onClick);host.addEventListener('input',onInput);
+    root.addEventListener('pagehide',onPageHide);host.addEventListener('click',onClick);host.addEventListener('input',onInput);
     host.addEventListener('change',onChange);form.addEventListener('submit',onSubmit);editor.addEventListener('cancel',onCancel);
     render();return {getCues:()=>core.importPlan(core.exportPlan(plan.cues)),getState:()=>controller?.getState()||{phase:'idle'},hasUnsaved:()=>dirty,takeover:onPageHide,refresh:render,destroy};
   }
-  root.KunyuMeetingAgendaDesk=Object.freeze({mount});
+  root.KunyuMeetingAgendaDesk=Object.freeze({mount,confirmAction});
 })(globalThis);
