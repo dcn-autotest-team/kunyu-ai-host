@@ -194,6 +194,80 @@ class ImportMaterials(unittest.TestCase):
         expect(self.p.locator("#cue-list .cue-name")).to_have_count(1)
         self.assertEqual(self.writes,["/kunyu/api/programme/rundown-draft"])
 
+    def test_playback_during_bulk_upload_preserves_pending_assignment(self):
+        self.draft(["开场.pdf", "技术分享.pptx"])
+        self.answers=[(201,{"id":A,"title":"开场","pages":2}), None]
+        with self.p.expect_request(lambda r:r.method=="POST" and len(self.writes)==1):
+            self.p.locator("#material-apply").click()
+        expect(self.p.locator("#source-status")).to_contain_text("技术分享.pptx")
+        self.p.locator(".tool-drawer").filter(has=self.p.locator("#source-lines")).locator("summary").click()
+        self.p.locator("#mode-play").click()
+        self.assertEqual(self.p.locator("#mode-edit").get_attribute("aria-pressed"), "true")
+        expect(self.p.locator("#material-review")).to_be_visible()
+        self.assertEqual(self.names(), self.orig)
+        self.held.pop().fulfill(status=201,json={"id":B,"title":"技术分享","pages":3})
+        expect(self.p.locator("#cue-list .cue-name")).to_have_count(3)
+        self.assertEqual(self.writes, ["/kunyu/api/show/decks"]*2)
+        self.p.locator("#mode-play").click()
+        expect(self.p.locator("#mode-play")).to_have_attribute("aria-pressed", "true")
+
+    def test_failed_batch_survives_mode_click_and_can_be_cancelled(self):
+        self.draft(["开场.pdf"])
+        self.answers=[(422,{"message":"转换失败"})]
+        self.p.locator("#material-apply").click()
+        expect(self.p.locator("#source-status")).to_contain_text("转换失败")
+        self.p.locator("#mode-play").click()
+        self.assertTrue(self.p.locator("#material-review").is_visible())
+        expect(self.p.locator("#source-status")).to_contain_text("转换失败")
+        self.p.locator("#material-cancel").click()
+        self.p.locator("#mode-play").click()
+        expect(self.p.locator("#mode-play")).to_have_attribute("aria-pressed", "true")
+        self.assertEqual(self.names(), self.orig)
+        self.assertEqual(len(self.writes), 1)
+
+    def test_failed_replacement_on_another_row_warns_then_retry_clears_warning(self):
+        self.p.evaluate("localStorage.setItem('kunyu_control_token_v1','fixture-only')")
+        upload=self.p.locator("#cue-deck-file")
+        first=self.p.locator("#cue-list button").first
+        upload.set_input_files(files("旧版.pdf"))
+        expect(self.p.locator("#cue-deck-name")).to_contain_text("分享文稿")
+        self.answers=[None]
+        with self.p.expect_request(lambda r:r.method=="POST"):
+            upload.set_input_files(files("新版.pptx"))
+        expect(first.locator(".cue-status")).to_contain_text("文稿转换中")
+        self.p.locator("#cue-list button").nth(1).click()
+        self.held.pop().fulfill(status=422,json={"message":"转换失败"})
+        expect(first.locator(".cue-status")).to_contain_text("文稿未更新")
+        self.allow=False
+        self.p.locator("#plan-to-agenda").click()
+        self.assertEqual(len(self.alerts),1)
+        self.assertIn(self.orig[0],self.alerts[0])
+        self.assertIn("原文稿",self.alerts[0])
+        self.assertIsNone(self.p.evaluate("sessionStorage.getItem('kunyu.meeting-agenda.incoming')"))
+        first.click()
+        expect(self.p.locator("#cue-deck-name")).to_contain_text("分享文稿")
+        self.answers=[(201,{"id":B,"title":"新版","pages":4})]
+        upload.set_input_files(files("新版.pptx"))
+        expect(self.p.locator("#cue-deck-name")).to_contain_text("新版")
+        expect(first.locator(".cue-status")).to_contain_text("文稿 4 页")
+        self.p.locator("#plan-to-agenda").click()
+        self.assertEqual(len(self.alerts),2)
+        self.assertNotIn("原文稿",self.alerts[-1])
+        self.assertEqual(len(self.writes),3)
+
+    def test_failed_first_upload_warns_on_director_handoff_without_extra_prompt(self):
+        self.p.evaluate("localStorage.setItem('kunyu_control_token_v1','fixture-only')")
+        self.answers=[(503,{})]
+        self.p.locator("#cue-deck-file").set_input_files(files("开场.pdf"))
+        expect(self.p.locator("#cue-deck-note")).to_contain_text("文稿服务暂不可用")
+        self.allow=False
+        self.p.locator("#plan-handoff").click()
+        self.assertEqual(len(self.alerts),1)
+        self.assertIn(self.orig[0],self.alerts[0])
+        self.assertIn("无文稿",self.alerts[0])
+        self.assertIsNone(self.p.evaluate("sessionStorage.getItem('kunyu.console.agenda')"))
+        self.assertEqual(len(self.writes),1)
+
     def test_no_decks_keeps_existing_one_confirmation(self):
         self.p.locator("#source-lines").fill(ROWS)
         self.p.locator("#source-build").click()
