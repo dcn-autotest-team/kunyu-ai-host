@@ -2317,13 +2317,14 @@ function mountRehearsal(){
    }
    function hostErrorText(err){
      return /host is not running|会议未运行/.test(err.message||'')
-       ?'会议未开始或已结束：请先在 host.html 开始会议'
+       ?'会议未开始或已结束，请核对播报状态。'
        :err.message;
    }
-   const NO_CHANNEL='舞台页未连接，会议也未开始：请先在 host.html 打开画面（或开始会议）';
    function noSpeechChannel(){
-     return KunyuRehearsal.state?.avatar?.desired==='connected'
-       ?'舞台连接正在恢复，本次未发送。画面恢复后再试。':NO_CHANNEL;
+     const s=KunyuRehearsal.state;
+     if(s?.stage?.stale||s?.avatar?.desired==='connected')
+       return '大屏尚未就绪，本次未发送。恢复后请重新播报。';
+     return '本次未发送。请先点顶部「打开大屏」，再重新播报。';
    }
    // 播出画面被整屏资料/PPT（graphic layout=full）或待机/黑场等场景盖住时，
    // 数字人不在画面上。此时若仍走 say_text（声音只由数字人媒体流的音轨送出），
@@ -2390,12 +2391,22 @@ function mountRehearsal(){
      if(!canSubmitSpeech())return;
      // 开会中统一走会议主持通道：台词会计入纪要，行为只有一种。
      if(meetingIsLive(st))return sayFallback(text);
+     // 台词不排队：大屏离线也可能残留旧 sessionid，不能对它发送或稍后自动补播。
+     let live;
+     try{live=await KunyuRehearsal.freshState()}
+     catch{if(canSubmitSpeech())note('大屏状态未确认，本次未发送。请稍后重试。','error');return}
+     if(!canSubmitSpeech())return;
+     if(!live?.stage?.online||live.stage.stale||!['index','index.html'].includes(live.stage.page))
+       return note(noSpeechChannel(),'error');
      // 数字人不在画面上（整屏资料/PPT、待机、黑场）时走舞台独立音轨，
      // 不依赖数字人媒体流；数字人可见时仍走 say_text 以保留口型。
      if(avatarCoveredByGraphic())return sayStageAudio(text);
+     if(live.avatar?.desired==='connected'&&(!live.avatar.sessionid||live.avatar.conn!=='connected'))
+       return note(noSpeechChannel(),'error');
      try{
-       await KunyuRehearsal.command('say_text',{text,type:'echo',interrupt:false});
-       if(!sendingSpeech.controller.signal.aborted)note('播报已发送','stage');
+       const reply=await KunyuRehearsal.command('say_text',{text,type:'echo',interrupt:false});
+       if(!sendingSpeech.controller.signal.aborted)
+         note(reply.degraded||directorSurfaceHint(reply.state)?'播报已提交，现场声音待确认':'播报已发送','stage');
      }catch(err){
        if(err.code==='unavailable'||/舞台页|会话/.test(err.message||'')){
          // 舞台没连上数字人：会议确实在开才退回主持通道；否则用舞台独立音轨，
@@ -2433,7 +2444,7 @@ function mountRehearsal(){
            catch(e2){note('打断未生效：'+hostErrorText(e2),'error')}
            return;
          }
-         return note('打断未生效：'+noSpeechChannel(),'error');
+         return note('打断未确认，请核对大屏播报状态。','error');
        }
        note('打断未生效：'+err.message,'error');
      }
@@ -2708,7 +2719,7 @@ function mountRehearsal(){
    paint();paintRundown(state);gate();refreshDiag();
  }
  // 阅读、取得控制权、准备数字人是三个不同的动作。
- // 仅在明确点击连接时写入；现有节目由舞台自行维持，页面刷新和打开大屏都不改连接意图。
+ // 仅显式接管、首次接管后点「打开大屏」或手动连接可准备媒体；刷新、后台恢复不重复发令。
  let preparingAvatar=false;
  async function requestAvatarConnect(){
    const st=KunyuRehearsal.status(),s=KunyuRehearsal.state||{};
@@ -2736,24 +2747,67 @@ function mountRehearsal(){
  window.requestAvatarReconnect=requestAvatarReconnect;
  // 接管播控后数字人自动上线：这是产品要求（2026-12-11）——只要拿到控制权，
  // 舞台页在线且还没有在连/已连的媒体，就立刻写连接意图。
- let autoConnectingAvatar=false;
+ let autoConnectingAvatar=false,firstStageGrant=null;
+ // 只接受这次接管者亲自打开的同源大屏。仅在内存中有效，任何停止、切场或交接都使它失效。
+ function stageSetupKey(){
+   const s=KunyuRehearsal.state,st=KunyuRehearsal.status();
+   return st.writable&&!st.lastError&&!rundownProblem&&!endingMeeting&&!rehearsalSafe()
+     &&s.avatar?.desired==='disconnected'&&s.avatar.conn==='idle'&&!s.avatar.sessionid
+     ?JSON.stringify([st.leaseId,st.lease.control_run,s.revision,s.meeting?.instance_id,rundownId,meetingWorkspaceKey]):null;
+ }
+ async function prepareOpenedStage(win){
+   const grant=firstStageGrant;
+   if(!grant||grant!==stageSetupKey())return;
+   firstStageGrant=null;
+   // 手机打开新页后编导台可能转后台（普通轮询暂停）。只等刚打开的窗口注册，超时不补发。
+   const expires=Date.now()+10000;
+   function ready(current){
+     try{
+       const status=win.ShowAgent?.status();
+       if(current&&(!directorStageEntry(KunyuRehearsal.status(),current).prepare||
+           current.stage.viewport?.visible!==true||current.stage.applied_revision!==current.revision))return false;
+       return !win.closed&&status?.role==='stage'&&status.transport==='ws'&&status.viewport?.visible===true
+         &&status.conn==='idle'&&!status.sessionid&&Date.now()<expires&&grant===stageSetupKey();
+     }catch{return false}
+   }
+   try{
+     for(const delay of [160,320,640,1000,1500,2000,2500]){
+       await new Promise(resolve=>setTimeout(resolve,delay));
+       if(win.closed||grant!==stageSetupKey()||Date.now()>=expires)return;
+       if(!ready())continue;
+       const s=await KunyuRehearsal.freshState(),st=KunyuRehearsal.status();
+       if(preparingAvatar||autoConnectingAvatar)return;
+       if(!ready(s))continue;
+       preparingAvatar=true;paintStatus();
+       try{
+         await checkedOutput('avatar_start',{},s,st.leaseId,ready);
+         note('已请求连接数字人，等待大屏出画','stage');
+       }finally{preparingAvatar=false;paintStatus()}
+       return;
+     }
+   }catch{if(grant===stageSetupKey())note('连接未确认，请核对大屏状态。','error')}
+ }
  async function connectAvatarAfterTakeover(){
    const st=KunyuRehearsal.status(),s=KunyuRehearsal.state||{};
    if(!st.writable||autoConnectingAvatar||endingMeeting||rehearsalSafe())return false;
    // 没有舞台页就没有可连的画布：先让操作员打开投屏页，别把 desired 写成
    // “连接中”造成“画面正在恢复”的错觉。
    const stage=s.stage||{};
-   if(!stage.online||stage.stale)return false;
+   firstStageGrant=null;
+   if(!stage.online||stage.stale){
+     if(formalEntry)firstStageGrant=stageSetupKey();
+     return false;
+   }
    // 尚未收到 page 的瞬态不拦；明确指向别的页面（如 host.html）时不发连接指令。
    if(stage.page&&!['index','index.html'].includes(stage.page))return false;
    const a=s.avatar||{};
    // 已在连/已连（含 connecting）就不打断，卡住的连接由舞台自己的超时看护处理。
-   if(a.desired==='connected'&&['connected','connecting','new','checking'].includes(a.conn))return false;
+   if((a.desired==='connected'||a.sessionid)&&['connected','connecting','new','checking'].includes(a.conn))return false;
    const action=a.desired==='connected'?'avatar_reconnect':'avatar_start';
    autoConnectingAvatar=true;paintStatus();
    try{
      const result=await KunyuRehearsal.command(action,{});
-     note(result.degraded?'连接指令已发出，等待大屏确认':'已自动连接数字人','stage');
+     note(result.degraded?'连接指令已发出，等待大屏确认':'已请求连接数字人，等待大屏出画','stage');
      return true;
    }catch(err){
      note('自动连接未确认：'+err.message,'error');
@@ -2771,6 +2825,7 @@ function mountRehearsal(){
      const target=new URL(link.href);
      if(win.location.pathname!==target.pathname||win.location.origin!==target.origin)win.location.replace(target.href);
      win.focus();event.preventDefault();
+     if(event.isTrusted)prepareOpenedStage(win);
    }catch(_){/* Unrelated named window: use the safe, explicit link. */}
  };
  $('rbConnect').onclick=requestAvatarConnect;
@@ -2793,7 +2848,8 @@ function mountRehearsal(){
    offeredConnect=directorStageEntry({...st,writable:true},live).prepare;
    $('directorConsentAllow').textContent=offeredConnect?'授权并连接':'授权接管';
    $('directorConsentHint').textContent=offeredConnect?'接管导播并连接数字人，不切换大屏画面。':
-     !st.stageOnline?'投屏页尚未连接。授权后可打开投屏页，当前播出不变。':'接管后保留当前画面与声音。';
+     !st.stageOnline&&live.avatar?.desired==='disconnected'&&live.avatar.conn==='idle'&&!live.avatar.sessionid&&!rehearsalSafe()
+       ?'接管后点「打开大屏」，自动连接数字人。':'接管后保留当前画面与声音。';
  }
  $('directorConsentSkip').onclick=()=>consent.close();
  $('directorConsentAllow').onclick=async()=>{

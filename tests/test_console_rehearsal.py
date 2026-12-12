@@ -97,8 +97,8 @@ class StaticContract(unittest.TestCase):
         self.assertIn("function meetingIsLive(data)", html)
         self.assertIn("['discussing','closing'].includes(brain.state)", html)
         self.assertIn("if(meetingIsLive(await meetingStatus()))return sayFallback(text);", html)
-        self.assertIn("舞台页未连接，会议也未开始", html)
-        self.assertIn("会议未开始或已结束：请先在 host.html 开始会议", html)
+        self.assertIn("本次未发送。请先点顶部「打开大屏」", html)
+        self.assertNotIn("请先在 host.html", html)
         # 会议状态卡和“会议中不能切形象”也按 brain.state 判断，不用 ASR 在听的 running。
         self.assertIn("const live=meetingIsLive(data);", html)
         self.assertIn("if(st&&st.data&&meetingIsLive(st.data))", html)
@@ -911,23 +911,20 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.errors, [])
 
     async def test_say_without_stage_or_meeting_explains_how_to_start(self):
-        # 不接舞台、也没开会：发送播报不能把英文 "host is not running" 丢给操作员，
-        # 要直接说清先打开舞台页/开始会议。
         await self.open_console()
         await self.take_lease()
-        await self.page.locator('[data-editor="voice"]').click()
+        sent = []
+        self.page.on("request", lambda req: sent.append(req.url) if req.method == "POST" and
+                     req.url.endswith(("/api/show/command", "/api/show/stage-audio", "/api/host/speak")) else None)
         await self.page.locator("#speech").fill("联调验收定在周三。")
         await self.page.locator("#say").click()
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + 5
-        toast = ""
-        while loop.time() < deadline:
-            toast = await self.page.locator("#message").inner_text()
-            if "舞台页未连接" in toast:
-                break
-            await asyncio.sleep(0.05)
-        self.assertIn("舞台页未连接", toast)
+        toast = await self.wait_text("#message", "打开大屏")
+        self.assertIn("本次未发送", toast)
         self.assertNotIn("host is not running", toast)
+        self.assertNotIn("host.html", toast)
+        self.assertEqual(await self.page.locator("#speech").input_value(), "联调验收定在周三。")
+        self.assertEqual(await self.page.locator("#rbStageOpen").get_attribute("href"), "./index.html")
+        self.assertEqual(sent, [])
         self.assertEqual(self.errors, [])
 
     async def test_deck_preview_take_page_back_off(self):
@@ -1061,6 +1058,7 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
             % json.dumps(json.dumps([deck])))
         await self.open_console()
         await self.take_lease()
+        await self.page.locator("#cuePictureSettings:not([open]) summary").click()
         await self.page.locator("#kind").select_option("deck")
         await self.page.locator(".deck-card .deck-file").first.click()
         await self.wait_enabled("#apply")
@@ -1074,7 +1072,7 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.wait_client_value(
             "KunyuRehearsal.state?.graphic?.program?.layout||''", "full",
             "client deck full")
-        await self.page.locator('[data-editor="voice"]').click()
+        await self.page.locator(".da-editor #speech").wait_for()
         await self.page.locator("#speech").fill("联调验收定在周三。")
         with patch.object(programme_routes, "_synth_wav",
                           new=AsyncMock(return_value=(wav_bytes, "a.wav", "audio/wav"))):

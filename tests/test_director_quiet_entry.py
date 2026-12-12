@@ -65,6 +65,76 @@ class QuietDirector(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(after[key],before[key],key)
         self.assertEqual(self.commands,[])
 
+    async def _open_first_stage(self, interrupt=None):
+        # Real console and index handshake; only the avatar renderer is stubbed.
+        actions = []
+        ready = asyncio.Event()
+        release = asyncio.Event()
+
+        async def wait_for_click(route):
+            ready.set()
+            await release.wait()
+            await route.continue_()
+
+        await self.context.add_init_script("window.KUNYU_ICE_SERVERS=[]")
+        await self.context.route('**/offer', lambda r: r.fulfill(status=503, json={'message':'fixture'}))
+        await self.context.route('**/assets/js/show-agent.js*', wait_for_click)
+        self.context.on('request', lambda q: actions.append(q.post_data_json['action'])
+                        if q.method == 'POST' and q.url.endswith('/api/show/command') else None)
+        await self.authorize('授权接管')
+        before = await self.state()
+        async with self.context.expect_page() as opened:
+            await self.page.locator('#rbStageOpen').click()
+        stage = await opened.value
+        try:
+            await asyncio.wait_for(ready.wait(), 5)
+            if interrupt == 'lease_takeover':
+                reply = await self.page.request.post(self.base + '/api/show/command', data={
+                    'actor':'other', 'action':interrupt, 'command_id':'new-director',
+                    'args':{'expected_lease_id':before['lease']['id']}})
+                self.assertEqual(reply.status, 200)
+            elif interrupt:
+                await self.page.evaluate("action=>KunyuRehearsal.command(action,{})", interrupt)
+        finally:
+            release.set()
+        await stage.wait_for_load_state()
+        await self.wait_state(lambda s:s['stage']['online'] and s['stage']['applied_revision']==s['revision'],
+                              'new index stage')
+        if not interrupt:
+            await self.wait_state(lambda s:s['avatar']['desired']=='connected','explicit open prepares')
+        else:
+            await self.page.evaluate('KunyuRehearsal.freshState()')
+            await asyncio.sleep(.75)  # allow the first two deferred checks to observe the changed intent
+        after = await self.state()
+        self.assertEqual(actions.count('avatar_start'), 0 if interrupt else 1)
+        self.assertNotIn('avatar_reconnect', actions)
+        self.assertEqual(actions.count('lease_acquire'), 1)
+        self.assertEqual(len(self.context.pages), 2)
+        if interrupt == 'lease_takeover':
+            self.assertNotEqual(before['lease']['id'], after['lease']['id'])
+        else:
+            self.assertEqual(before['lease']['id'], after['lease']['id'])
+        if interrupt == 'panic':
+            self.assertTrue(after['audio']['muted'])
+        else:
+            for key in ('program','preview','graphic','audio','captions'):
+                self.assertEqual(before[key], after[key], key)
+        if interrupt:
+            self.assertEqual(after['avatar']['desired'], 'disconnected')
+        self.assertEqual(self.errors, [])
+
+    async def test_authorized_open_prepares_new_stage_once(self):
+        await self._open_first_stage()
+
+    async def test_authorized_open_respects_stop_while_loading(self):
+        await self._open_first_stage('avatar_stop')
+
+    async def test_authorized_open_respects_panic_while_loading(self):
+        await self._open_first_stage('panic')
+
+    async def test_authorized_open_respects_other_director_while_loading(self):
+        await self._open_first_stage('lease_takeover')
+
     async def test_offline_consent_has_no_delayed_start(self):
         await self.authorize('授权接管')
         self.assertTrue(await self.page.locator('#rbStageOpen').is_visible())
@@ -116,6 +186,13 @@ class QuietDirector(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await self.page.locator('dialog[open]').count(),0)
             self.assertIsNone((await self.state())['lease'])
 
+    async def stage_after_consent(self):
+        # A stage arriving independently after takeover must still require explicit preparation.
+        await self.enter()
+        await self.start_stage(conn='idle')
+        await self.page.evaluate('KunyuRehearsal.freshState()')
+        self.assertEqual(self.commands, [])
+
     async def test_existing_session_reused_without_commands(self):
         await self.start_stage()
         before=await self.state()
@@ -129,9 +206,8 @@ class QuietDirector(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.errors, [])
 
     async def test_explicit_start_stays_in_agenda_and_does_not_take_or_speak(self):
-        await self.start_stage(conn='idle')
+        await self.stage_after_consent()
         before=await self.state()
-        await self.enter()
         self.assertEqual((await self.page.locator('#list h2').inner_text()).splitlines()[0], '会议议程')
         self.assertEqual(self.commands, [])
         await self.page.locator('#rbConnect').click()
@@ -149,8 +225,7 @@ class QuietDirector(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.errors, [])
 
     async def test_reconnect_is_manual_and_keeps_start_state_intact(self):
-        await self.start_stage(conn='idle')
-        await self.enter()
+        await self.stage_after_consent()
         await self.page.locator('#rbConnect').click()
         await self.wait_state(lambda s:s['avatar']['desired']=='connected','start')
         await self.page.evaluate('KunyuRehearsal.refresh()')
@@ -173,8 +248,7 @@ class QuietDirector(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.errors, [])
 
     async def test_background_stage_offers_focus_instead_of_reconnect(self):
-        await self.start_stage(conn='idle')
-        await self.enter()
+        await self.stage_after_consent()
         await self.page.locator('#rbConnect').click()
         await self.wait_state(lambda s:s['avatar']['desired']=='connected','start')
         await self.stage_ws.send_json({'type':'status','data':{'viewport':{'visible':False,'width':1280}}})
@@ -182,10 +256,11 @@ class QuietDirector(unittest.IsolatedAsyncioTestCase):
         await self.page.evaluate('KunyuRehearsal.refresh()')
         # 舞台在线但不可呈现：保留「打开/聚焦舞台页」，不出现「重连画面」，也不发命令。
         self.assertTrue(await self.page.locator('#rbStageOpen').is_visible())
-        self.assertEqual(await self.page.locator('#rbStageOpen').inner_text(),'打开/聚焦舞台页')
+        self.assertEqual(await self.page.locator('#rbStageOpen').inner_text(),'打开大屏')
         self.assertFalse(await self.page.locator('#rbReconnect').is_visible())
         await self.page.locator('[data-source=avatar]').click()
-        self.assertIn('后台',await self.page.locator('.avatar-link small').inner_text())
+        self.assertIn('后台',await self.page.locator('#stageHidden').get_attribute('title'))
+        self.assertEqual(await self.page.locator('.avatar-link small').inner_text(),'大屏待确认')
         self.assertNotIn('画面已连接',await self.page.locator('.avatar-link small').inner_text())
         self.assertEqual([c['action'] for c in self.commands],['avatar_start'])
         self.assertEqual(self.errors, [])
@@ -215,8 +290,7 @@ class QuietDirector(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.commands,[])
 
     async def test_panic_remains_muted_and_cannot_prepare_from_source_panel(self):
-        await self.start_stage(conn='idle')
-        await self.enter()
+        await self.stage_after_consent()
         await self.page.evaluate("KunyuRehearsal.command('panic',{})")
         await self.page.evaluate('KunyuRehearsal.refresh()')
         self.assertFalse(await self.page.locator('#rbConnect').is_visible())
@@ -226,8 +300,7 @@ class QuietDirector(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(c['action']=='avatar_start' for c in self.commands))
 
     async def test_reenter_after_stop_never_restarts(self):
-        await self.start_stage(conn='idle')
-        await self.enter()
+        await self.stage_after_consent()
         await self.page.locator('#rbConnect').click()
         await self.wait_state(lambda s:s['avatar']['desired']=='connected','start')
         await self.page.evaluate("KunyuRehearsal.command('avatar_stop',{})")
