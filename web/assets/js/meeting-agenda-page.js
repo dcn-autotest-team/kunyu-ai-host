@@ -466,13 +466,14 @@
 
     function showCaption(text) {
         if (!text) { clearCaption(); return; }
-        stageCaptionText.textContent = text;
-        stageCaption.hidden = false;
+        // The media clock may tick on every frame; don't invalidate layout for the same words.
+        if (stageCaptionText.textContent !== text) stageCaptionText.textContent = text;
+        if (stageCaption.hidden) stageCaption.hidden = false;
     }
 
     function clearCaption() {
-        stageCaption.hidden = true;
-        stageCaptionText.textContent = '';
+        if (!stageCaption.hidden) stageCaption.hidden = true;
+        if (stageCaptionText.textContent) stageCaptionText.textContent = '';
     }
 
     function restoreStageImage() {
