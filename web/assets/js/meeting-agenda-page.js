@@ -21,7 +21,7 @@
     let auditionCtl = null;
     let desk = null;
     /* 服务端彩排节目单：本页 HTML 不在本单白名单内，按需加载唯一网络层。
-       加载失败/服务端不可达时完全退回原有 sessionStorage/localStorage 行为。 */
+       本地交接可独立使用；指定场次没有交接副本时须成功恢复才能继续。 */
     const planClientReady = (() => {
         if (globalThis.KunyuRehearsalPlan) return Promise.resolve(globalThis.KunyuRehearsalPlan);
         return new Promise(resolve => {
@@ -971,7 +971,14 @@
                 /* 交接单内嵌和独立打开都要能载入：编导台把交接单送到本页编辑。
                    #handoff 走一次性 sessionStorage（地址栏短）；内嵌沙箱拿不到同源存储，仍用 #plan=。 */
                 let fragment = '';
-                if (location.hash === '#handoff') {
+                const requestedId = pageParams.get('rundown');
+                if (!embedded && requestedId && !planId(requestedId)) throw Error('节目单编号无效。');
+                let localMatches = !requestedId;
+                if (!localMatches) {
+                    try { localMatches = sessionStorage.getItem('kunyu.meeting-agenda.rundown') === requestedId; }
+                    catch (_) { /* 无法核对归属时只读指定场次 */ }
+                }
+                if (location.hash === '#handoff' && localMatches) {
                     try {
                         fragment = sessionStorage.getItem('kunyu.meeting-agenda.incoming') || '';
                         /* 交接单只消费一次；留一份本标签页副本，刷新 #handoff 时还能恢复同一份运行单。 */
@@ -981,7 +988,7 @@
                     } catch (_) { fragment = ''; }
                 } else if (location.hash.startsWith('#plan=')) {
                     fragment = location.hash.slice(6);
-                } else if (pageParams.get('from')) {
+                } else if (pageParams.get('from') && localMatches) {
                     /* 流程条“上一步”从编导台回来：按本标签页的交接单恢复议程，不退回默认模板。 */
                     try {
                         fragment = sessionStorage.getItem('kunyu.console.agenda') ||
@@ -992,27 +999,35 @@
                 const planText = fragment && location.hash.startsWith('#plan=') ? decodeURIComponent(fragment) : fragment;
                 let initialCues = planText ? KunyuKickoffCore.importPlan(planText) : undefined;
                 let serverVersion = 0;
-                // 只有本地来源（incoming/交接副本/from 回退）都没有 plan 时，才向服务端取回。
+                // 没有指定场次时才可用默认范例。指定场次恢复失败时不挂载编辑器，
+                // 否则下一步和自动保存会把范例作为本场节目单交给编导台。
                 if (!planText && pageRundown && !embedded) {
                     const client = await planClientReady;
-                    if (client) {
-                        try {
-                            const record = await client.load(pageRundown, pageMeetingKey || '');
-                            if (record && record.plan) {
-                                initialCues = KunyuKickoffCore.importPlan(JSON.stringify(record.plan));
-                                serverVersion = Number(record.version) || 0;
-                                rememberRundown(pageRundown);
-                            }
-                        } catch (error) {
-                            // 损坏(500)/不可用(503)：照常用本地默认，不自动覆盖唯一副本。
-                            status.textContent = '服务端节目单暂不可用（' + (error.message || ('HTTP ' + (error.status || '?'))) + '），已用本地默认。';
-                        }
+                    if (!client) throw Error('节目单服务未加载。');
+                    const record = await client.load(pageRundown, pageMeetingKey || '');
+                    if (!record?.plan) throw Error('未找到本场节目单。');
+                    if (record.rundown_id != null && record.rundown_id !== pageRundown) {
+                        throw Error('收到的不是本场节目单。');
                     }
+                    initialCues = KunyuKickoffCore.importPlan(JSON.stringify(record.plan));
+                    serverVersion = Number(record.version) || 0;
+                    rememberRundown(pageRundown);
                 }
                 desk = KunyuMeetingAgendaDesk.mount(ui, agendaMount(initialCues));
                 if (serverVersion) showRestoreBanner(serverVersion);
                 if (initialCues) status.textContent = '已载入 ' + initialCues.length + ' 个环节，尚未开始。';
-            } catch (err) { ui.textContent = '无法载入议程：' + err.message; }
+            } catch (err) {
+                const note = document.createElement('p');
+                note.className = 'ma-note';
+                note.setAttribute('role', 'alert');
+                note.textContent = '节目单未载入，暂不能交接。' + err.message;
+                const retry = document.createElement('button');
+                retry.type = 'button';
+                retry.className = 'agenda-live-btn';
+                retry.textContent = '重新加载节目单';
+                retry.onclick = () => location.reload();
+                ui.replaceChildren(note, retry);
+            }
         })();
     } else {
         ui.textContent = '议程组件未能加载，请刷新页面。';
@@ -1029,7 +1044,11 @@
     /* 编导台把交接单送到本页编辑；改好后从这里带回编导台（只载入运行单，不启动播报）。
        唯一入口是流程条的「下一步」，页头不再放第二个同名按钮。 */
     function handoffToDirector() {
-        if (embedded || !desk) return;
+        if (embedded) return;
+        if (!desk) {
+            ui.querySelector('button')?.focus();
+            return;
+        }
         if (desk.hasUnsaved?.()) { status.textContent = '请先在「编排议程」里保存当前环节，再交接。'; return; }
         if (!['idle', 'complete'].includes(desk.getState().phase)) { status.textContent = '先结束本轮彩排，再交接。'; return; }
         try {
@@ -1079,7 +1098,7 @@
     planClientReady.then(client => {
         if (!client || typeof client.onRemote !== 'function') return;
         client.onRemote(detail => {
-            if (embedded || !detail || !detail.plan || !pageRundown) return false;
+            if (embedded || !desk || !detail || !detail.plan || !pageRundown) return false;
             if (String(detail.rundownId || '') !== pageRundown) return false;
             if (document.querySelector('dialog[open]')) return false;
             try {

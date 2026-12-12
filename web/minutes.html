@@ -42,6 +42,7 @@
             font-family: inherit;
         }
         .btn:hover { border-color: #D4D4D8; }
+        #downloadPdf:disabled, .tab:disabled { opacity: .5; cursor: not-allowed; }
         .btn-icon { width: 32px; padding: 0; justify-content: center; }
         .btn-icon svg { display: block; }
         .btn-primary { background: var(--red); border-color: var(--red); color: #FFFFFF; }
@@ -265,7 +266,7 @@
         </div>
     </div>
     <div class="actions kt-header-actions">
-        <button class="btn btn-icon" id="downloadPdf" type="button" onclick="window.print()" aria-label="下载 PDF" title="下载 PDF（在打印对话框中选择“另存为 PDF”）"><svg aria-hidden="true" width="17" height="17"><use href="/assets/ui-actions.svg?v=2#download"/></svg></button>
+        <button class="btn btn-icon" id="downloadPdf" type="button" disabled onclick="window.print()" aria-label="下载 PDF" title="下载 PDF（在打印对话框中选择“另存为 PDF”）"><svg aria-hidden="true" width="17" height="17"><use href="/assets/ui-actions.svg?v=2#download"/></svg></button>
         <a class="btn" href="/history.html">全部会议历史 →</a>
         <a class="btn btn-primary" href="/host.html">返回主持页</a>
     </div>
@@ -288,9 +289,9 @@
 
     <section class="doc">
         <div class="tabs" role="tablist" aria-label="纪要视图">
-            <button type="button" class="tab is-active" data-view="summary" role="tab" aria-selected="true" onclick="showMinutesView('summary')">会议纪要</button>
-            <button type="button" class="tab" data-view="transcript" role="tab" aria-selected="false" onclick="showMinutesView('transcript')">文字记录</button>
-            <button type="button" class="tab" data-view="actions" role="tab" aria-selected="false" onclick="showMinutesView('actions')">主持过程</button>
+            <button type="button" class="tab is-active" data-view="summary" role="tab" disabled aria-selected="true" onclick="showMinutesView('summary')">会议纪要</button>
+            <button type="button" class="tab" data-view="transcript" role="tab" disabled aria-selected="false" onclick="showMinutesView('transcript')">文字记录</button>
+            <button type="button" class="tab" data-view="actions" role="tab" disabled aria-selected="false" onclick="showMinutesView('actions')">主持过程</button>
         </div>
         <div class="paper-wrap">
             <article class="paper" id="paper" aria-live="polite">
@@ -465,6 +466,11 @@
         });
     }
 
+    function setDocReady(ready) {
+        document.getElementById('downloadPdf').disabled = !ready;
+        document.querySelectorAll('.tabs .tab').forEach(tab => { tab.disabled = !ready; });
+    }
+
     function renderView(next) {
         view = next || view;
         if (!markdown) return;
@@ -539,12 +545,18 @@
         const token = ++seq;
         currentFile = requested;
         highlightRail();
+        // 切换时先撤下旧正文，避免打印、切换视图或空响应把上一场误当成当前场。
+        markdown = '';
+        setDocReady(false);
+        document.title = '会议纪要 · 鲲语';
         paper.classList.add('is-busy');
         paper.setAttribute('aria-busy', 'true');
+        paper.textContent = '正在读取纪要…';
         if (requested && window.matchMedia && window.matchMedia('(max-width: 980px)').matches) {
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
         try {
+            syncUrl(requested);
             const response = await fetch(docUrl(requested), { cache: 'no-store' });
             if (!response.ok) {
                 throw new Error(response.status === 404
@@ -553,9 +565,10 @@
             }
             const text = await response.text();
             if (token !== seq) return;
-            markdown = text || '';
+            if (!text.trim()) throw new Error('这份纪要暂无正文，请稍后重试。');
+            markdown = text;
             renderView(view);
-            syncUrl(requested);
+            setDocReady(true);
         } catch (err) {
             if (token !== seq) return;
             markdown = '';
