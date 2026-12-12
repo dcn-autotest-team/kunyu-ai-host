@@ -40,7 +40,7 @@ window.fetch = (url, opts) => {
   return orig(url,opts);
 };
 navigator.mediaDevices.getUserMedia = async opts => {
-  if (opts.video !== false) throw Error("camera was not requested");
+  if (opts.video !== false) throw Error("camera must not be requested");
   const ctx = new AudioContext({sampleRate:16000});
   const source = ctx.createMediaStreamDestination();
   window.tracks.push(...source.stream.getTracks());
@@ -65,9 +65,9 @@ AudioBufferSourceNode.prototype.stop = function(...args) {
   if (item) item.stopped = performance.now();
   return stop.apply(this,args);
 };
-window.say = (frames, frequency=.09) => {
+window.say = (frames, frequency=.09, amplitude=.15) => {
   for(let n=0;n<frames;n++) {
-    const data=Float32Array.from({length:1024}, (_,i) => .15*Math.sin(i*frequency));
+    const data=Float32Array.from({length:1024}, (_,i) => amplitude*Math.sin(i*frequency));
     mic.onmessage({data});
   }
 };
@@ -81,7 +81,7 @@ class VoiceCall(unittest.IsolatedAsyncioTestCase):
         self.deferred_tts = asyncio.Event()
         self.deferred_tts.set()
         self.prompts, self.synth, self.packets = [], [], []
-        self.streaming, self.meeting = True, False
+        self.meeting = False
         self.fail = False
         html = (ROOT / "web/index.html").read_text(encoding='utf-8')
         markup = [re.search(pattern, html, re.S)[0] for pattern in (
@@ -199,6 +199,29 @@ class VoiceCall(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.page.evaluate('framesOut.length'), 2)
         self.assertIn('第一句。第二句。', await self.page.locator('[role=log]').text_content())
 
+    async def test_out_loud_short_sound_and_uncorrelated_leak_do_not_cut_reply(self):
+        await self.question()
+        await self.phase('reply')
+        await self.page.wait_for_timeout(220)
+        await self.page.evaluate('say(4,.05); say(1,0)')  # 256ms unrelated noise
+        self.assertFalse(await self.page.evaluate('!!framesOut[0].stopped'))
+        await self.page.evaluate('say(10,.075,.04); say(1,0)')  # quiet, nonmatching residual
+        self.assertFalse(await self.page.evaluate('!!framesOut[0].stopped'))
+        self.release.set()
+        await self.phase('listen')
+        self.assertIn('第一句。第二句。', await self.page.locator('[role=log]').text_content())
+        self.assertEqual(len(self.packets), 1)
+
+    async def test_sustained_low_residual_alone_does_not_stop_loud_playback(self):
+        await self.question()
+        await self.phase('reply')
+        await self.page.wait_for_timeout(220)
+        await self.page.evaluate('say(10,.075,.04); say(1,0)')
+        self.assertFalse(await self.page.evaluate('!!framesOut[0].stopped'))
+        self.release.set()
+        await self.phase('listen')
+        self.assertEqual(len(self.packets), 1)
+
     async def test_voice_cancels_late_tts_keeps_first_phoneme_and_next_turn(self):
         self.deferred_tts.clear()
         self.release.set()
@@ -206,7 +229,9 @@ class VoiceCall(unittest.IsolatedAsyncioTestCase):
         await self.phase('reply')
         await self.page.wait_for_timeout(180)
         self.assertEqual(self.synth, ['第一句。', '第二句。'])
-        await self.page.evaluate('say(1,.05);say(2,.09)')
+        await self.page.evaluate('say(1,.05);say(3,.09)')
+        self.assertFalse(await self.page.evaluate('!!framesOut[0].stopped'))
+        await self.page.evaluate('say(1,.09)')
         await self.phase('listen')
         self.assertTrue(await self.page.evaluate('!!framesOut[0].stopped'))
         self.assertIn('/kunyu/api/tts/preview', await self.page.evaluate('cancelled'))
@@ -218,7 +243,7 @@ class VoiceCall(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.page.evaluate('framesOut.length'), 2)
         self.assertEqual(self.synth[-1], '新回答。')
         self.assertEqual(len(self.packets), 2)
-        self.assertEqual(sum(map(len, self.packets[1])), 14 * 1024 * 2)
+        self.assertEqual(sum(map(len, self.packets[1])), 16 * 1024 * 2)
         self.assertTrue(all(len(packet) == 1600 for packet in self.packets[1][:-1]))
         self.assertNotIn('第二句', str(self.prompts[1]))
         self.assertIn('已打断', str(self.prompts[1]))
@@ -249,4 +274,3 @@ class VoiceCall(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == '__main__':
     unittest.main()
-
