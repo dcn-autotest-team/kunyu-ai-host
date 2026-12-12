@@ -43,6 +43,8 @@ MEET_NODECK = "meet-nodeckaa-0102"
 MEET_DIRECTOR = "meet-director-0103"
 MEET_NOREG = "meet-noregist-0104"
 MEET_PLAN = "meet-planckaaa-0105"
+MEET_NOMIN = "meet-nominutea-0004"
+MEET_NOTITLE = "meet-notitleaa-0005"
 PROGRAM_ID = "3f7c2a10-6b4d-4e5f-9012-3456789abcde"
 PROGRAM_ID_NOFILE = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
 DECK_ID = "0123456789abcdef0123456789abcdef"
@@ -81,6 +83,20 @@ def _seed(db, meeting_key, meeting_id, title, markdown, ended_at, generated_at):
             "generated_at) VALUES (?,?,?,?,?)",
             (meeting_key, json.dumps({"meeting_id": meeting_id}), markdown,
              f"{meeting_key}.md", generated_at),
+        )
+    finally:
+        conn.close()
+
+
+def _seed_meeting(db, meeting_key, meeting_id, title, started_at, ended_at):
+    """只写 meetings 元信息、不写 minutes_docs：用于 minutes_not_found 回显。"""
+    conn = connect(db)
+    try:
+        conn.execute(
+            "INSERT INTO meetings (meeting_key, meeting_id, title, status, "
+            "started_at, ended_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+            (meeting_key, meeting_id, title, "closed",
+             started_at, ended_at, ended_at),
         )
     finally:
         conn.close()
@@ -179,6 +195,13 @@ class PublicMinutesShareRoutesTest(unittest.IsolatedAsyncioTestCase):
         _seed(self.db, "sess-B", MEET_B, "客户 B 会议",
               "# B 纪要\n\n客户 B 机密正文", "2026-12-11T11:00:00",
               "2026-12-11T11:05:00")
+        _seed(self.db, "sess-notitle", MEET_NOTITLE, "",
+              "# 无标题纪要\n\n正文", "2026-12-12T10:20:00",
+              "2026-12-12T10:25:00")
+        # 只有 meetings 行、没有 minutes_docs：有效 token 的 minutes_not_found 回显。
+        _seed_meeting(self.db, "sess-nomin", MEET_NOMIN,
+                      "未生成纪要的客户会议", "2026-12-12T09:00:00",
+                      "2026-12-12T09:30:00")
         self.app = web.Application(middlewares=[control_auth_middleware])
         host_routes.setup_host_routes(self.app)
         self.client = TestClient(TestServer(self.app))
@@ -257,6 +280,78 @@ class PublicMinutesShareRoutesTest(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn(MEET_B, body)
                 self.assertNotIn("韩梅梅", body)
 
+    async def test_public_empty_title_is_empty_not_fabricated(self):
+        # 无标题时不编造「会议纪要」：200 的 meeting.title 就是空串。
+        token = self._token(MEET_NOTITLE)
+        with mock.patch.dict(os.environ, _clean_env(
+                KUNYU_MINUTES_SHARE_KEY=SHARE_KEY), clear=True):
+            resp = await self.client.get(f"/api/public/minutes/{token}")
+            self.assertEqual(resp.status, 200)
+            data = (await resp.json())["data"]
+            self.assertEqual(data["meeting"]["title"], "")
+            self.assertEqual(data["meeting"]["id"], MEET_NOTITLE)
+            self.assertIn("正文", data["markdown"])
+
+    async def test_public_not_found_echoes_only_readonly_meeting(self):
+        # R36：有效 token + meetings 行存在但无纪要 → 404 只回显只读会议元信息。
+        base = Path(self._tmp.name) / "host-nomin"
+        base.mkdir()
+        (base / f"{MEET_NOMIN}.json").write_text(json.dumps({
+            "instance_id": MEET_NOMIN, "host": "李雷", "state": "closed",
+        }), encoding="utf-8")
+        with mock.patch.object(host_routes, "MEETINGS_ROOT", base):
+            token = self._token(MEET_NOMIN)
+            with mock.patch.dict(os.environ, _clean_env(
+                    KUNYU_MINUTES_SHARE_KEY=SHARE_KEY), clear=True):
+                resp = await self.client.get(f"/api/public/minutes/{token}")
+                self.assertEqual(resp.status, 404)
+                self.assertEqual(resp.headers.get("Cache-Control"), "no-store")
+                self.assertEqual(resp.headers.get("Referrer-Policy"), "no-referrer")
+                self.assertEqual(resp.headers.get("X-Robots-Tag"),
+                                 "noindex, nofollow")
+                payload = await resp.json()
+                self.assertIs(payload["ok"], False)
+                self.assertEqual(payload["message"], "纪要不存在或尚未生成")
+                self.assertEqual(payload["error"]["code"], "minutes_not_found")
+                self.assertEqual(payload["meeting"], {
+                    "id": MEET_NOMIN,
+                    "title": "未生成纪要的客户会议",
+                    "started_at": "2026-12-12T09:00:00",
+                    "ended_at": "2026-12-12T09:30:00",
+                    "host": "李雷",
+                })
+                # 只读元信息：不带正文/转写/路径/其它场，也不多给目录或列表。
+                body = await resp.text()
+                self.assertNotIn("markdown", payload)
+                self.assertNotIn("minutes_turns", body)
+                self.assertNotIn("minutes_items", body)
+                self.assertNotIn("session_dir", body)
+                self.assertNotIn("meeting_key", body)
+                self.assertNotIn("/root/", body)
+                self.assertNotIn(MEET_A, body)
+                self.assertNotIn("客户 A 的决议正文", body)
+
+    async def test_public_not_found_echo_requires_valid_token(self):
+        # 无效/过期 token 仍是 invalid_token，不带任何 meeting 回显。
+        expired = self._token(MEET_NOMIN, now=1_000_000_000.0, ttl_sec=1)
+        unknown = self._token(MEET_EMPTY)
+        with mock.patch.dict(os.environ, _clean_env(
+                KUNYU_MINUTES_SHARE_KEY=SHARE_KEY), clear=True):
+            for path, expected_code in (
+                    ("/api/public/minutes/garbage", "invalid_token"),
+                    (f"/api/public/minutes/{expired}", "invalid_token"),
+                    # 签名有效但 DB 无 meetings 行：空态 404，但不伪造会议。
+                    (f"/api/public/minutes/{unknown}", "minutes_not_found")):
+                resp = await self.client.get(path)
+                self.assertEqual(resp.status, 404, path)
+                data = await resp.json()
+                self.assertEqual(data["error"]["code"], expected_code, path)
+                self.assertNotIn("meeting", data, path)
+                body = await resp.text()
+                self.assertNotIn(MEET_NOMIN, body)
+                self.assertNotIn("未生成纪要的客户会议", body)
+                self.assertNotIn("2026-12-12T09:00:00", body)
+
     async def test_public_invalid_expired_and_empty_do_not_leak(self):
         expired = self._token(MEET_A, now=1_000_000_000.0, ttl_sec=1)
         empty = self._token(MEET_EMPTY)
@@ -272,6 +367,8 @@ class PublicMinutesShareRoutesTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(resp.headers.get("Cache-Control"), "no-store")
                 data = await resp.json()
                 self.assertIs(data["ok"], False)
+                # 无 meetings 行时 minutes_not_found 也不带 meeting（不伪造）。
+                self.assertNotIn("meeting", data, path)
                 self.assertEqual(data["message"], expected_msg)
                 self.assertEqual(data["error"]["code"], expected_code)
                 body = await resp.text()
