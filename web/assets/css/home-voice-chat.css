@@ -15,10 +15,9 @@
   border:1px solid #492833;border-radius:18px;text-align:center;background:radial-gradient(ellipse at 50% 45%,#4a1727 0%,#26191f 46%,#201b1e 80%);
 }
 .home-voice-wings {display:block;width:min(100%,390px);height:auto;filter:drop-shadow(0 2px 13px #fb2b4c66)}
-.home-voice-wing {transform-box:view-box;transform-origin:240px 137px}
-#homeVoiceChat[data-call-phase="listen"] .home-voice-wing {animation:home-wing-breathe 3.2s ease-in-out infinite}
-#homeVoiceChat[data-call-phase="reply"] .home-voice-wing {animation:home-wing-breathe .86s ease-in-out infinite}
-@keyframes home-wing-breathe {50% {transform:rotate(6deg) scaleY(1.12);opacity:.83}}
+.home-voice-wing {transform-box:view-box;transform-origin:240px 137px;transition:transform .10s ease-out}
+#homeVoiceChat[data-call-phase="listen"] .home-voice-wing {transform:rotate(calc(var(--voice-level,0) * -5deg))}
+#homeVoiceChat[data-call-phase="reply"] .home-voice-wing {transform:rotate(calc(var(--voice-level,0) * 9deg)) scaleY(calc(1 + var(--voice-level,0) * .12))}
 #homeVoiceChat .home-voice-brand {margin:0;color:#fff4f7;font-size:16px;font-weight:650;letter-spacing:.22em}
 #homeVoiceChat [role=status] {margin:7px 0 0;min-height:1.4em;color:#ebcbd4;font-size:14px;line-height:1.45;font-weight:500}
 #homeVoiceChat[data-call-phase="error"] [role=status] {color:#ffb4c0}
@@ -30,5 +29,5 @@
 #homeVoiceChat footer {display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:8px}
 #homeVoiceChat button {min-height:44px;padding:8px 16px;border:1px solid #64535b;border-radius:22px;background:#362931;color:#fff;cursor:pointer}
 #homeVoiceChat [data-stop] {background:#bd0028;border-color:#bd0028;color:#fff}
-@media (prefers-reduced-motion:reduce) {#homeVoiceChat[data-call-phase] .home-voice-wing {animation:none}}
+@media (prefers-reduced-motion:reduce) {#homeVoiceChat[data-call-phase] .home-voice-wing {transition:none;transform:none}}
 .meeting-phase-card > #homeVoiceStart {margin-bottom:14px}

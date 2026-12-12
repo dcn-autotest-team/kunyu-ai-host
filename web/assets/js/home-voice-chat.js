@@ -5,6 +5,7 @@
   if (!entry || !dlg) return;
   const status = dlg.querySelector('[role=status]'), log = dlg.querySelector('[role=log]');
   const retry = dlg.querySelector('[data-retry]'), home = entry.parentElement;
+  const interrupt = dlg.querySelector('[data-interrupt]');
   const q = new URLSearchParams(location.search), localUrl = path => new URL(path, location.href);
   let session = null, viewer = false, granted = false, meetingRunning = false;
   function privatePage() {
@@ -45,17 +46,20 @@
     const s = session;
     if (!s) return;
     session = null;
+    cancelAnswer(s);
+    s.reference = null;
+    if (interrupt) interrupt.hidden = true;
+    wings(0);
     clearTimeout(s.timer);
     s.abort.abort();
     s.stream?.getTracks().forEach(t => t.stop());
     if (s.input) { s.input.port.onmessage = null; s.input.port.close(); s.input.disconnect(); }
     s.source?.disconnect();
-    if (s.play) { s.play.onended = null; try { s.play.stop(); } catch (_) {} }
     if (s.ws) { s.ws.onclose = s.ws.onerror = s.ws.onmessage = null; s.ws.close(); }
     if (s.ctx && s.ctx.state !== 'closed') s.ctx.close().catch(() => {});
     s.history.length = 0;
   }
-  function close() { stop(); log.replaceChildren(); if (dlg.open) dlg.close(); delete dlg.dataset.callPhase; }
+  function close() { stop(); log.replaceChildren(); if (dlg.open) dlg.close(); delete dlg.dataset?.callPhase; }
   function sync() {
     const privateHere = privatePage();
     const allowed = privateHere && !meetingRunning;
@@ -75,12 +79,15 @@
   function fail(s, reason) {
     if (session !== s) return;
     stop();
-    dlg.dataset.callPhase = 'error';
+    if (dlg.dataset) dlg.dataset.callPhase = 'error';
     status.textContent = reason;
     retry.hidden = false;
   }
   function phase(s, key, label, deadline = 0, timeoutText = '') {
-    clearTimeout(s.timer); s.phase = key; dlg.dataset.callPhase = key; status.textContent = label;
+    clearTimeout(s.timer); s.phase = key; status.textContent = label;
+    if (dlg.dataset) dlg.dataset.callPhase = key;
+    if (interrupt) interrupt.hidden = !s.turn;
+    if (key !== 'reply') wings(0);
     if (deadline) s.timer = setTimeout(() => fail(s, timeoutText), deadline);
   }
   function line(who, text) {
@@ -88,9 +95,10 @@
     speaker.textContent = who; item.append(speaker, document.createTextNode(text)); log.append(item);
     while (log.children.length > 16) log.firstChild.remove();
     log.scrollTop = log.scrollHeight;
+    return item.lastChild;
   }
   function listen(s) {
-    s.pre = []; s.frames = 0; s.quiet = 0; s.talking = false; s.pcm = null; s.pcmFill = 0;
+    s.interruptSamples = 0; s.pre = []; s.frames = 0; s.quiet = 0; s.talking = false; s.pcm = null; s.pcmFill = 0;
     phase(s, 'listen', '正在听，请说话…');
   }
   // 公网入口要过 Apache/haproxy 的 WS 隧道：每 20ms 一个 128 采样的 256B 小帧会被拖成
@@ -112,22 +120,103 @@
     }
     return true;
   }
-  function frame(s, data) {
-    if (s !== session || document.hidden || s.phase !== 'listen' || performance.now() < s.ignoreUntil) return;
-    // The worklet runs at the explicitly requested ASR rate (16 kHz).
-    const pcm = new Int16Array(data.length); let energy = 0;
-    for (let i = 0; i < data.length; i++) {
-      energy += data[i] * data[i]; pcm[i] = Math.round(Math.max(-1, Math.min(1, data[i])) * 32767);
+  // Use the actual buffer on the Web Audio clock, not the model's "reply ready"
+  // signal, as the local speaker reference. Nothing here opens a second microphone.
+  function speaker(s) {
+    const ref = s.reference;
+    if (!ref) return null;
+    const end = Math.round((s.ctx.currentTime - ref.start) * ref.rate);
+    if (end > ref.end + ref.rate * .32) {
+      s.reference = null;
+      return null;
     }
-    const voiced = Math.sqrt(energy / data.length) > 0.012;
+    return {samples:ref.samples, end:Math.min(ref.end, end), rate:ref.rate};
+  }
+  function level(samples, from = 0, to = samples.length) {
+    let energy = 0;
+    for (let i = from; i < to; i++) energy += samples[i] * samples[i];
+    return Math.sqrt(energy / Math.max(1, to - from));
+  }
+  function wings(rms) {
+    dlg.style?.setProperty('--voice-level', Math.min(1, rms * 8).toFixed(2));
+  }
+  // AEC is requested at capture. Suppress a strongly correlated residual copy
+  // of our own sound across a short delay window as a second, local safeguard.
+  // This is not acoustic source separation; a handset can still introduce echo.
+  function playbackLeak(data, ref) {
+    if (!ref || ref.rate !== 16000 || data.length < 128) return false;
+    const stride = Math.max(1, Math.floor(data.length / 64));
+    let x2 = 0;
+    for (let i = 0; i < data.length; i += stride) x2 += data[i] * data[i];
+    const from = Math.max(0, ref.end - data.length - 4800);
+    for (let offset = ref.end - data.length; offset >= from; offset--) {
+      let dot = 0, y2 = 0;
+      for (let i = 0; i < data.length; i += stride) {
+        const y = ref.samples[offset + i];
+        y2 += y * y; dot += data[i] * y;
+      }
+      if (y2 > .0001 && dot * dot > .52 * x2 * y2) return true;
+    }
+    return false;
+  }
+  function cancelAnswer(s, continuing = false) {
+    const turn = s.turn;
+    if (!turn) return;
+    s.turn = null;  // invalidate callbacks before stopping any audio or network I/O
+    if (s.play) {
+      const out = s.play;
+      s.play = null; out.onended = null;
+      if (s.reference) s.reference.end = speaker(s)?.end ?? 0;
+      try { out.stop(); } catch (_) {}
+      out.disconnect();
+      turn.finish?.();
+    }
+    turn.abort.abort();
+    if (continuing) {
+      const marker = '（已打断）';
+      if (turn.line) turn.line.appendData(marker);
+      // Never teach the next turn that an unheard, queued sentence was spoken.
+      s.history = [...turn.history, {role:'assistant', content:(turn.heard + marker).slice(0, 1000)}];
+      listen(s);
+    }
+  }
+  function frame(s, data) {
+    if (s !== session || document.hidden || (!s.turn && s.phase !== 'listen')) return;
+    if (!eligible()) return sync();
+    const ref = speaker(s);
+    const rms = level(data);
+    if (s.play && ref) wings(level(ref.samples, Math.max(0, ref.end - 512), ref.end));
+    else if (!s.turn) wings(rms);
+    // Accumulate enough sustained speech to avoid stopping on a click, short
+    // backchannel or a single noisy frame. Retain the onset, including consonants.
+    const pcm = new Int16Array(data.length);
+    for (let i = 0; i < data.length; i++)
+      pcm[i] = Math.round(Math.max(-1, Math.min(1, data[i])) * 32767);
+    let voiced = rms > (s.turn && ref ? .021 : .012);
+    if (voiced && !s.talking && playbackLeak(data, ref)) {
+      s.pre.length = 0; s.interruptSamples = 0;
+      return;
+    }
+    if (s.turn) {
+      s.pre.push(pcm); if (s.pre.length > 6) s.pre.shift();
+      s.interruptSamples = voiced ? s.interruptSamples + pcm.length : 0;
+      if (s.interruptSamples < 3072) return; // 192 ms of consecutive speech at 16 kHz
+      const onset = s.pre;
+      cancelAnswer(s, true);
+      s.pre = onset;
+    } else if (!s.talking) {
+      s.pre.push(pcm); if (s.pre.length > 4) s.pre.shift();
+    }
     if (!s.talking) {
-      s.pre.push(pcm); if (s.pre.length > 4) s.pre.shift(); // keep first consonants
       if (!voiced) return;
       s.talking = true;
       s.ws.send(JSON.stringify({is_speaking:true, wav_name:'home-chat', mode:'2pass', itn:true}));
-      s.pre.forEach(part => sendPcm(s, part)); s.pre.length = 0;
-    } else {
-      if (!sendPcm(s, pcm)) return fail(s, '语音连接过慢，麦克风已关闭。');
+      for (const part of s.pre) {
+        if (!sendPcm(s, part)) return fail(s, '语音连接过慢，麦克风已关闭。');
+      }
+      s.pre.length = 0;
+    } else if (!sendPcm(s, pcm)) {
+      return fail(s, '语音连接过慢，麦克风已关闭。');
     }
     s.frames += data.length; s.quiet = voiced ? 0 : s.quiet + data.length;
     if (s.quiet >= 11200 || s.frames >= 16 * 16000) {
@@ -138,6 +227,7 @@
   }
   async function post(s, path, body) {
     const headers = {'Content-Type':'application/json'};
+    if (path === 'api/home-chat/turn') headers.Accept = 'text/event-stream';
     if (path.startsWith('api/home-chat/')) {
       headers['X-Kunyu-Voice-Chat'] = '1';
       const token = window.KunyuControlToken?.get?.(); if (token) headers['X-Control-Token'] = token;
@@ -150,27 +240,103 @@
     }
     return response;
   }
+  async function* sentences(response) {
+    if (!/^text\/event-stream(?:;|$)/i.test(response.headers.get('Content-Type') || '')) {
+      // Keep the old JSON service operational during a staggered rollout.
+      const {text} = await response.json();
+      yield text;
+      return;
+    }
+    const reader = response.body.getReader();
+    const utf8 = new TextDecoder();
+    let pending = '', bytes = 0;
+    try {
+      while (true) {
+        const {value, done} = await reader.read();
+        if (done) throw Error('回答中途断开，请重试。');
+        bytes += value.length;
+        if (bytes > 65536) throw Error('回答内容过长，请重试。');
+        pending += utf8.decode(value, {stream:true});
+        const blocks = pending.split(/\r?\n\r?\n/);
+        pending = blocks.pop();
+        for (const block of blocks) {
+          const event = /^event: *(\S+)/m.exec(block)?.[1];
+          if (event === 'done') return;
+          if (event === 'error') throw Error('对话模型暂时没有回应。');
+          if (event !== 'sentence') continue; // ignore heartbeat comments
+          const data = block.split(/\r?\n/).filter(x => x.startsWith('data:'))
+            .map(x => x.slice(5)).join('\n');
+          yield JSON.parse(data).text;
+        }
+      }
+    } finally {
+      reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
+  }
+  function playSentence(s, turn, audio, text) {
+    const out = s.ctx.createBufferSource();
+    out.buffer = audio; out.connect(s.ctx.destination);
+    s.play = out;
+    phase(s, 'reply', '鲲语正在回答，可直接插话', (audio.duration + 5) * 1000, '音频未能播放，麦克风已关闭。');
+    if (!turn.line) turn.line = line('鲲语', '');
+    turn.line.appendData(text);
+    log.scrollTop = log.scrollHeight;
+    s.reference = {samples:audio.getChannelData(0), start:s.ctx.currentTime,
+      rate:audio.sampleRate, end:audio.length};
+    const ended = new Promise(resolve => {
+      turn.finish = resolve;
+      out.onended = () => {
+        if (s === session && s.turn === turn && s.play === out) {
+          s.play = null;
+          out.disconnect();
+          turn.heard += text;
+          phase(s, 'prepare', '正在准备语音…', 30000, '语音播放超时，麦克风已关闭。');
+        }
+        resolve();
+      };
+    });
+    out.start();
+    return ended;
+  }
   async function answer(s, transcript) {
     if (!transcript) return listen(s);
     const user = {role:'user',content:transcript.slice(0,1000)};
     line('你', user.content);
+    const turn = {abort:new AbortController(), history:[...s.history.slice(-6), user], heard:''};
+    s.turn = turn; s.pre = []; s.talking = false; s.interruptSamples = 0;
+    const active = () => session === s && s.turn === turn && eligible();
     phase(s, 'think', 'AI 正在想…', 35000, '对话模型超时，麦克风已关闭。');
-    const history = [...s.history.slice(-6), user];
-    const {text} = await (await post(s, 'api/home-chat/turn', {messages:history})).json();
-    if (session !== s) return;
-    if (typeof text !== 'string' || !text.trim()) throw Error('没有收到有效回复。');
-    line('鲲语', text); s.history = [...history,{role:'assistant', content:text}];
-    phase(s, 'prepare', '正在准备语音…', 30000, '语音播放超时，麦克风已关闭。');
-    const wav = await (await post(s, 'api/tts/preview', {text})).arrayBuffer();
-    if (session !== s) return;
-    const audio = await s.ctx.decodeAudioData(wav); if (session !== s) return;
-    const out = s.ctx.createBufferSource(); s.play = out; out.buffer = audio; out.connect(s.ctx.destination);
-    phase(s, 'reply', '鲲语正在回答…', (audio.duration + 5) * 1000, '音频未能播放，麦克风已关闭。');
-    out.onended = () => {
-      out.disconnect(); if (session !== s) return;
-      s.play = null; s.ignoreUntil = performance.now() + 320; listen(s);
-    };
-    out.start();
+    try {
+      const response = await post(turn, 'api/home-chat/turn', {messages:turn.history});
+      if (!active()) return;
+      let playing = Promise.resolve(), length = 0;
+      for await (const text of sentences(response)) {
+        if (!active()) return;
+        if (typeof text !== 'string' || !text.trim() || (length += [...text].length) > 1000)
+          throw Error('没有收到有效回复。');
+        if (!s.play) phase(s, 'prepare', '正在准备语音…', 30000, '语音播放超时，麦克风已关闭。');
+        // Synthesize at most one complete WAV ahead; never decode partial WAV data.
+        const tts = await post(turn, 'api/tts/preview', {text});
+        if (!active()) return;
+        const wav = await tts.arrayBuffer();
+        if (!active()) return;
+        const audio = await s.ctx.decodeAudioData(wav);
+        if (!active()) return;
+        await playing;
+        if (!active()) return;
+        playing = playSentence(s, turn, audio, text);
+      }
+      await playing;
+      if (!active()) return;
+      if (!turn.heard) throw Error('没有收到有效回复。');
+      s.history = [...turn.history,{role:'assistant', content:turn.heard}];
+      s.turn = null;
+      listen(s);
+    } catch (error) {
+      if (session === s && s.turn === turn)
+        fail(s, error.name === 'Error' ? error.message : '这一轮对话未能完成。');
+    }
   }
   function returnedFromPrompt(s) {
     // A grant may arrive just before the OS returns focus. Never park a live track
@@ -193,9 +359,9 @@
   }
   async function start() {
     if (session || !eligible()) return;
-    retry.hidden = true; log.replaceChildren(); log.closest('details')?.removeAttribute('open');
+    retry.hidden = true; log.replaceChildren(); log.closest?.('details')?.removeAttribute('open');
     if (!dlg.open) dlg.showModal();
-    const s = {abort:new AbortController(),history:[],ignoreUntil:0}; session = s;
+    const s = {abort:new AbortController(),history:[]}; session = s;
     phase(s, 'start', '请允许使用麦克风…', 30000, '未能开启麦克风，请检查授权后重试。');
     try {
       if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode)
@@ -253,6 +419,9 @@
     }
   }
   entry.addEventListener('click', start); retry.addEventListener('click', start);
+  interrupt?.addEventListener('click', () => {
+    if (session?.turn && eligible()) cancelAnswer(session, true);
+  });
   dlg.querySelector('[data-stop]').addEventListener('click', close);
   dlg.addEventListener('cancel', close); dlg.addEventListener('close', () => {if (!dlg.open) stop();});
   window.addEventListener('pagehide', close);

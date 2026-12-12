@@ -14,6 +14,152 @@ import aiohttp
 from aiohttp import web
 
 
+async def _json_answer(res):
+    raw = bytearray()
+    async for chunk in res.content.iter_chunked(4096):
+        raw.extend(chunk)
+        if len(raw) > 65536:
+            raise ValueError
+    content = json.loads(raw)["choices"][0]["message"]["content"]
+    if not isinstance(content, str):
+        raise ValueError
+    content = content.split("</think>")[-1].strip()
+    if not content or "<think>" in content:
+        raise ValueError
+    return content[:1000]
+
+
+async def _model_deltas(res):
+    """OpenAI-compatible streaming chat; never read reasoning/tool deltas aloud."""
+    if res.content_type == "application/json":  # provider ignored stream=True
+        yield await _json_answer(res)
+        return
+    if res.content_type != "text/event-stream":
+        raise ValueError
+    total = 0
+    async for raw in res.content:
+        total += len(raw)
+        if total > 512 * 1024 or len(raw) > 65536:
+            raise ValueError
+        if not raw.startswith(b"data:"):
+            continue
+        value = raw[5:].strip()
+        if value == b"[DONE]":
+            return
+        item = json.loads(value)
+        choices = item["choices"]
+        if choices == []:  # optional usage event
+            continue
+        delta = choices[0]["delta"]
+        text = delta.get("content") if isinstance(delta, dict) else None
+        if text is not None and not isinstance(text, str):
+            raise ValueError
+        if text:
+            yield text
+    # Do not convert a dropped upstream into a successful completed turn.
+    raise ValueError
+
+
+async def _sentences(res):
+    """Emit a short first clause, then complete sentences. Bound TTS fan-out."""
+    pending, hidden, count, sent = "", False, 0, 0
+    async for delta in _model_deltas(res):
+        pending += delta
+        while True:
+            if hidden:
+                _, end, suffix = pending.partition("</think>")
+                if not end:
+                    pending = pending[-7:]  # enough for a split closing tag
+                    break
+                hidden, pending = False, suffix
+            if "<think>" in pending:
+                before, _, pending = pending.partition("<think>")
+                if before.strip():  # never voice an ambiguous mixed reasoning block
+                    raise ValueError
+                hidden = True
+                continue
+            if "</think>" in pending:
+                raise ValueError
+            if not sent:
+                pending = pending.lstrip()
+            # Hold split tags. An explicit reasoning block may span many chunks.
+            pending = pending[:1000 - count]
+            if pending.rfind("<") > pending.rfind(">"):
+                break
+            if sent >= 11:
+                break
+            end = re.search(r"[。！？!?；;\n]|\.(?=\s)", pending)
+            first = None if sent else re.search(r"[，,：:](?![0-9])", pending[9:])
+            candidates = [end.end()] if end else []
+            if first:
+                candidates.append(9 + first.end())
+            if not sent and len(pending) >= 40:
+                # Long unpunctuated replies: prefer whitespace or a CJK boundary.
+                boundary = re.search(r"\s|[\u3400-\u9fff](?=[\u3400-\u9fff])", pending[23:40])
+                if boundary:
+                    candidates.append(23 + boundary.end())
+            if not candidates:
+                break
+            n = min(candidates)
+            piece, pending = pending[:n], pending[n:]
+            if piece.strip("。！？!?；;，,：: \t\r\n"):
+                yield piece
+                count += len(piece)
+                sent += 1
+        if not hidden and count + len(pending) >= 1000:
+            break
+    if hidden or "<think>" in pending or "</think>" in pending:
+        raise ValueError
+    if pending.strip():
+        yield pending[:1000 - count].rstrip()
+    elif not sent:
+        raise ValueError
+
+
+async def _stream_turn(request, client, url, headers, payload):
+    response = web.StreamResponse(headers={
+        "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store, no-transform",
+        "X-Accel-Buffering": "no",
+    })
+    await response.prepare(request)
+
+    async def event(name, **data):
+        packet = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        await response.write(f"event: {name}\ndata: {packet}\n\n".encode())
+
+    async def generate():
+        async with client.post(url, json={**payload, "stream": True}, allow_redirects=False,
+                               headers=headers) as res:
+            if res.status != 200:
+                raise ValueError
+            async for text in _sentences(res):
+                await event("sentence", text=text)
+        await event("done")
+
+    # aiohttp doesn't cancel handlers by default when a browser goes away.
+    # Heartbeats also wake a blocking HTTP relay while the model is silent.
+    task = asyncio.create_task(generate())
+    try:
+        while not task.done():
+            done, _ = await asyncio.wait({task}, timeout=.25)
+            if done:
+                break
+            if not request.transport or request.transport.is_closing():
+                return response
+            await response.write(b": keepalive\n\n")
+        try:
+            await task
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, TypeError,
+                KeyError, IndexError, RecursionError):
+            await event("error", error="对话模型暂时没有回应。")
+    except ConnectionError:
+        pass  # interrupted by the local user
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    return response
+
+
 def setup_home_voice_chat(app, authorized, configured_token):
     slot = asyncio.Semaphore(2)
     recent = deque()  # bounded to 50 model requests/minute/process
@@ -154,24 +300,17 @@ def setup_home_voice_chat(app, authorized, configured_token):
         recent.append((now, client_ip))
         try:
             async with slot, aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as client:
-                async with client.post(base + "/chat/completions", json=payload, allow_redirects=False,
-                                       headers={"Authorization": "Bearer " + key} if key else {}) as res:
+                url = base + "/chat/completions"
+                headers = {"Authorization": "Bearer " + key} if key else {}
+                if request.headers.get("Accept", "").strip().lower() == "text/event-stream":
+                    return await _stream_turn(request, client, url, headers, payload)
+                async with client.post(url, json=payload, allow_redirects=False, headers=headers) as res:
                     if res.status != 200:
                         raise ValueError
-                    raw = bytearray()
-                    async for chunk in res.content.iter_chunked(4096):
-                        raw.extend(chunk)
-                        if len(raw) > 65536:
-                            raise ValueError
-                    content = json.loads(raw)["choices"][0]["message"]["content"]
-                    if not isinstance(content, str):
-                        raise ValueError
-                    content = content.split("</think>")[-1].strip()
-                    if not content or "<think>" in content:
-                        raise ValueError
+                    content = await _json_answer(res)
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, TypeError, KeyError, IndexError):
             return result(503, message="对话模型暂时没有回应。")
-        return result(200, text=content[:1000])
+        return result(200, text=content)
 
     app.router.add_get("/api/home-chat/access", access)
     app.router.add_post("/api/home-chat/turn", turn)
