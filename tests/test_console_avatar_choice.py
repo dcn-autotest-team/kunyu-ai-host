@@ -27,6 +27,7 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         self.show_commands = []
         self.granted = False
         self.stage_scene = 'avatar_live'
+        self.stage_telemetry = {}
         self.desired = 'disconnected'
         self.safety = False
         self.deck = False
@@ -62,7 +63,7 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
                 "graphic": {"program": {"id":"a"*32,"kind":"deck","page":1,"title":"演示"} if self.deck else None},
                 "lease": {"actor": "tester", "id": "lease", "control_run": "fixture-run",
                           "expires_at": 9000000000000} if self.granted else None,
-                "stage": {"online": self.granted},
+                "stage": {"online": self.granted, **self.stage_telemetry},
                 "avatar": {"desired": self.desired, "conn": "connected"}}
 
     async def route(self, r):
@@ -134,7 +135,10 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("换形象时请选择音色", await self.page.locator("#avatarProfileHint").inner_text())
         await self.voice.select_option("zh_fleurs_f01")
         self.assertFalse(await self.take.is_disabled())
-        self.assertIn("深蓝主持", await self.page.locator("#preview span").inner_text())
+        # The name belongs in the monitor header, never over the presenter or captions.
+        self.assertTrue(await self.page.locator("#previewSource").is_visible())
+        self.assertIn("深蓝主持", await self.page.locator("#previewSource").inner_text())
+        self.assertFalse(await self.page.locator("#preview span").is_visible())
         self.assertEqual(self.posts, [])
         # 接管时已经自动发过一次 avatar_start。
         self.assertEqual(self.show_commands, ["avatar_start"])
@@ -150,7 +154,10 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         await self.page.locator("#message").filter(has_text="形象和音色已应用").wait_for()
         self.assertEqual(self.posts, [{"avatar_id": "tpl_t22", "voice":"zh_fleurs_f01", "force": False}])
         self.assertEqual(self.active, "tpl_t22")
-        self.assertIn("另一形象", await self.page.locator("#preview span").inner_text())
+        # The name belongs in the monitor header, never over the presenter or captions.
+        self.assertTrue(await self.page.locator("#previewSource").is_visible())
+        self.assertIn("另一形象", await self.page.locator("#previewSource").inner_text())
+        self.assertFalse(await self.page.locator("#preview span").is_visible())
         self.assertTrue(await self.take.is_disabled())
 
 
@@ -224,7 +231,13 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
     async def test_desired_connection_does_not_claim_picture(self):
         self.desired="connected"
         await self.page.evaluate("KunyuRehearsal.refresh()")
-        status=await self.page.locator(".avatar-link small").inner_text()
+        indicator=self.page.locator(".avatar-link small")
+        # No current primary report: do not credit connection or assume rendering started.
+        self.assertEqual(await indicator.inner_text(),"大屏待确认")
+        self.stage_telemetry=dict(page="index.html",viewport=dict(visible=True,width=960,height=540),
+                                  applied_revision=1,last_seen_age_sec=0)
+        await self.page.evaluate("KunyuRehearsal.refresh()")
+        status=await indicator.inner_text()
         # avatar.desired=connected 只表示“已请求连接”；没有 video.presented 时必须仍提示等待出画。
         self.assertIn("等待大屏出画", status)
         self.assertNotEqual(status, "画面已连接")
