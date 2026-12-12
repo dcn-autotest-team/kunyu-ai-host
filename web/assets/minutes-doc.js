@@ -78,7 +78,7 @@
             const body = sec.lines.filter(x => x.trim() !== "");
             if (/^议程/.test(sec.title)) {
                 body.forEach(line => {
-                    const m = line.match(/^(\d+)\.\s+(.+?)（(\d+)分钟，([^）]+)）$/);
+                    const m = line.match(/^(\d+)\.\s+(.+?)（(\d+)分钟，([^）]+)）(?:｜(?:目标|完成判据|负责人)：.*)?$/);
                     if (!m) return;
                     const st = STATUS[m[4].trim()] || [m[4].trim(), "is-pending"];
                     model.agenda.push({ index: Number(m[1]), title: m[2], minutes: Number(m[3]), status: m[4].trim(), statusLabel: st[0], statusClass: st[1] });
