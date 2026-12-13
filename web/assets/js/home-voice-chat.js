@@ -603,33 +603,42 @@
     }
     return response;
   }
-  async function* sentences(response) {
+  async function* sentences(response, allowOpening) {
     if (!/^text\/event-stream(?:;|$)/i.test(response.headers.get('Content-Type') || '')) {
       // Keep the old JSON service operational during a staggered rollout.
       const {text} = await response.json();
-      yield text;
+      yield {text};
       return;
     }
     const reader = response.body.getReader();
     const utf8 = new TextDecoder();
-    let pending = '', bytes = 0;
+    let pending = '', bytes = 0, packets = 0;
     try {
       while (true) {
         const {value, done} = await reader.read();
         if (done) throw Error('回答中途断开，请重试。');
-        bytes += value.length;
-        if (bytes > 65536) throw Error('回答内容过长，请重试。');
+        // Count text and optional opening media separately. 64 KiB
+        // remains the limit on response text, including heartbeats.
+        if (value.length > 2 * 1024 * 1024) throw Error('语音数据无效。');
         pending += utf8.decode(value, {stream:true});
         const blocks = pending.split(/\r?\n\r?\n/);
         pending = blocks.pop();
+        if (pending.length > 65536) throw Error('回答内容过长，请重试。');
         for (const block of blocks) {
           const event = /^event: *(\S+)/m.exec(block)?.[1];
+          if (event === 'audio' && allowOpening) {
+            if (++packets > 268 || block.length > 13000) throw Error('语音数据无效。');
+          } else if ((bytes += new TextEncoder().encode(block).length + 2) > 65536)
+            throw Error('回答内容过长，请重试。');
           if (event === 'done') return;
-          if (event === 'error') throw Error('对话模型暂时没有回应。');
-          if (event !== 'sentence') continue; // ignore heartbeat comments
+          if (event !== 'sentence' && event !== 'error' &&
+              !(allowOpening && ['synthesizing','opening','audio','audio-end'].includes(event))) continue;
           const data = block.split(/\r?\n/).filter(x => x.startsWith('data:'))
             .map(x => x.slice(5)).join('\n');
-          yield JSON.parse(data).text;
+          const item = JSON.parse(data);
+          if (event === 'error') throw Error(item?.stage === 'voice'
+            ? '语音暂时不可用，请重试。' : '对话模型暂时没有回应。');
+          yield {...item, event};
         }
       }
     } finally {
@@ -664,6 +673,99 @@
     out.start();
     return ended;
   }
+  // The normal worklet pairs these sources with the microphone *as
+  // rendered*, including silence and cancellation. Never simulate the echo
+  // reference from received (but possibly unplayed) network packets.
+  function openingPlayer(s, turn, text, channels, seconds, prior) {
+    const rate = 16000, width = channels * 2;
+    if (!s.room || ![1,2].includes(channels) || !Number.isFinite(seconds) ||
+        seconds < 0 || seconds > 20) throw Error('语音格式无效。');
+    // One clock and one stop handle across clause boundaries. Queue the
+    // next audio sample-accurately, but don't show/remember unplayed text.
+    const player = s.play || {
+      next:0, nodes:new Set(),
+      stop() { for (const node of this.nodes) node.stop(); },
+      disconnect() { for (const node of this.nodes) node.disconnect(); this.nodes.clear(); }
+    };
+    const pending = [];
+    let queued = 0, total = 0, first = 0, initial = 0, left = 0;
+    let started = false, complete = false, finish;
+    const played = new Promise(resolve => { finish = resolve; });
+    const active = () => session === s && s.turn === turn && eligible();
+    function ended() {
+      if (!complete || left || !active() || s.play !== player) return;
+      turn.heard += text;
+      if (!player.nodes.size) {
+        s.play = null;
+        phase(s, 'prepare', '正在准备语音…', 30000, '语音播放超时，麦克风已关闭。');
+      }
+      finish();
+    }
+    function flush() {
+      if (!queued || !active()) return;
+      if (!started) {
+        // Keep 600 ms for normal jitter. For slower sources, only start
+        // early with a declared duration and a conservative delivery budget.
+        // An unbounded WAV header is not a valid duration estimate.
+        const elapsed = (performance.now() - first) / 1000;
+        const supply = (total - initial) / Math.max(1, elapsed * rate);
+        const enough = seconds && elapsed >= .45 &&
+          queued / rate + seconds * supply * .8 >= seconds + .15;
+        if (!complete && (queued < .6 * rate || (supply < 1.08 && !enough))) return;
+        started = true;
+        s.play = player;
+        s.tapOnly = s.aecOff || s.ctx.sampleRate !== rate;
+        const previous = turn.finish;
+        turn.finish = () => { previous?.(); finish(); };
+        prior.then(() => {
+          if (!active() || s.play !== player) return;
+          phase(s, 'reply', s.tapOnly ? '鲲语正在回答，点按打断' : '鲲语正在回答，可直接插话',
+            35000, '音频未能播放，麦克风已关闭。');
+          if (!turn.line) turn.line = line('鲲语', '');
+          turn.line.appendData(text);
+          log.scrollTop = log.scrollHeight;
+        });
+      }
+      const audio = s.ctx.createBuffer(channels, queued, rate);
+      const samples = Array.from({length:channels}, (_, c) => audio.getChannelData(c));
+      let at = 0;
+      for (const raw of pending) {
+        for (let i=0; i<raw.length; i+=2) {
+          const v = raw.charCodeAt(i) | (raw.charCodeAt(i+1)<<8);
+          samples[at % channels][Math.floor(at / channels)] = (v >= 32768 ? v-65536 : v) / 32768;
+          at++;
+        }
+      }
+      pending.length = queued = 0;
+      const node = s.ctx.createBufferSource();
+      node.buffer = audio;
+      node.connect(s.ctx.destination);
+      node.connect(s.input, 0, 1);
+      player.nodes.add(node);
+      left++;
+      node.onended = () => { node.disconnect(); player.nodes.delete(node); left--; ended(); };
+      player.next = Math.max(player.next, s.ctx.currentTime + .008);
+      node.start(player.next);
+      player.next += audio.duration;
+    }
+    return {
+      append(data) {
+        const raw = atob(data);
+        if (!raw.length || raw.length % width || raw.length > 2400 * width ||
+            (total += raw.length/width) > 20*rate) throw Error('语音数据无效。');
+        if (!first) { first = performance.now(); initial = total; }
+        queued += raw.length/width; pending.push(raw);
+        flush();
+      },
+      end() {
+        if (!total) throw Error('没有收到有效语音。');
+        complete = true;
+        flush();
+        ended();
+        return played;
+      }
+    };
+  }
   async function answer(s, transcript) {
     // Some recognizers return only punctuation for a noise burst.
     if (!/[^\s\p{P}]/u.test(transcript)) return listen(s);
@@ -673,16 +775,38 @@
     s.turn = turn; s.pre = []; s.talking = false; s.interruptSamples = 0;
     const active = () => session === s && s.turn === turn && eligible();
     phase(s, 'think', 'AI 正在想…', 35000, '对话模型超时，麦克风已关闭。');
-    let playing = Promise.resolve();
+    let playing = Promise.resolve(), opening;
     try {
-      const response = await post(turn, 'api/home-chat/turn', {messages:turn.history});
+      const link = navigator.connection;
+      const stream = !!s.room && !link?.saveData;
+      const request = {messages:turn.history};
+      if (stream) request.opening_audio = 'wav-v1';
+      const response = await post(turn, 'api/home-chat/turn', request);
       if (!active()) return;
-      let length = 0;
-      for await (const text of sentences(response)) {
+      let length = 0, inline = stream ? 2 : 0;
+      for await (const {event, text, channels, seconds, samples} of sentences(response, stream)) {
         if (!active()) return;
+        if (opening) {
+          if (event === 'audio') opening.append(samples);
+          else if (event === 'audio-end') { playing = opening.end(); opening = null; }
+          else throw Error('语音中途断开，请重试。');
+          continue;
+        }
+        if (event === 'synthesizing' && inline) {
+          if (!s.play) phase(s, 'prepare', '正在生成语音…', 30000, '语音播放超时，麦克风已关闭。');
+          continue;
+        }
+        if (event && event !== 'sentence' && (event !== 'opening' || !inline))
+          throw Error('语音数据无效。');
         if (typeof text !== 'string' || !text.trim() || (length += [...text].length) > 1000)
           throw Error('没有收到有效回复。');
-        if (!s.play) phase(s, 'prepare', '正在准备语音…', 30000, '语音播放超时，麦克风已关闭。');
+        if (!s.play && s.phase !== 'prepare') phase(s, 'prepare', '正在准备语音…', 30000, '语音播放超时，麦克风已关闭。');
+        if (event === 'opening') {
+          inline--;
+          opening = openingPlayer(s, turn, text, channels, seconds, playing);
+          continue;
+        }
+        inline = 0;
         // Synthesize at most one complete WAV ahead; never decode partial WAV data.
         const tts = await post(turn, 'api/tts/preview', {text});
         if (!active()) return;
@@ -694,6 +818,7 @@
         if (!active()) return;
         playing = playSentence(s, turn, audio, text);
       }
+      if (opening) throw Error('语音中途断开，请重试。');
       await playing;
       if (!active()) return;
       if (!turn.heard) throw Error('没有收到有效回复。');

@@ -1,5 +1,7 @@
 """Stateless, operator-initiated voice conversation. Never dispatch to meeting outputs."""
 import asyncio
+import base64
+import struct
 from collections import deque
 import hashlib
 import hmac
@@ -131,7 +133,107 @@ async def _sentences(res, *, early_question=False):
         raise ValueError
 
 
-async def _stream_turn(request, client, url, headers, payload):
+async def _opening_audio(request, client, text, event):
+    """Stream a short opening clause on the existing authorized turn.
+
+    No extra round trip or cross-request audio cache. The programme chooses the
+    voice, never the browser. Older deployments continue to use WAV preview.
+    """
+    opt = request.app.get("opt")
+    if (getattr(opt, "tts", "") != "omnitts" or len(text) > 40 or
+            os.getenv("KUNYU_HOME_CHAT_STREAM_AUDIO", "1") != "1"):
+        return False
+    try:
+        from av import AudioFrame, AudioResampler
+    except ImportError:  # reduced deployments can still preview a complete WAV
+        return False
+    from server.programme_routes import _tts_base
+    from server import programme_state
+    from tts.voice_guard import require_voice
+
+    base = _tts_base(request)
+    if not base:
+        return False
+    saved = await asyncio.to_thread(programme_state.load)
+    voice = require_voice(saved.get("voice") or getattr(opt, "REF_FILE", ""))
+    # Never ask the Omni engine for response_format=pcm. Only unpack the
+    # service's validated WAV response; do not change the meeting's settings.
+    payload = {"input": text.strip(), "voice": voice, "response_format": "wav",
+               "stream": True, "stream_format": "audio"}
+    initial = getattr(opt, "omni_tts_initial_codec_chunk_frames", 0)
+    if isinstance(initial, int) and initial > 0:
+        payload["initial_codec_chunk_frames"] = initial
+    # The public deployment can take >10 s before the first byte of a
+    # 40-character answer. Stay within the UI budget, not an 8 s read cap.
+    timeout = aiohttp.ClientTimeout(total=25, sock_connect=3)
+    await event("synthesizing")
+    async with client.post(base + "/v1/audio/speech", json=payload, timeout=timeout,
+                           allow_redirects=False) as res:
+        if res.status in (400, 415, 422, 501):
+            return False  # a non-streaming provider rejected the extra fields
+        if res.status != 200:
+            raise ValueError
+        reader = res.content
+        try:
+            head = await reader.readexactly(44)
+        except asyncio.IncompleteReadError as exc:
+            raise ValueError from exc
+        # Only canonical mono/stereo PCM16 WAV can use this fast path. Do not play
+        # arbitrary data as PCM. Inline frames always contain whole samples.
+        fmt, encoding, channels, rate, bps, align, bits = struct.unpack_from("<IHHIIHH", head, 16)
+        width = 2 * channels
+        if head[:4] != b"RIFF" or head[8:12] != b"WAVE":
+            raise ValueError
+        if (head[12:16] != b"fmt " or head[36:40] != b"data"
+                or rate not in (16000, 24000, 48000) or channels not in (1, 2)
+                or (fmt, encoding, bps, align, bits) != (16, 1, rate * width, width, 16)):
+            return False
+        size = struct.unpack_from("<I", head, 40)[0]
+        maximum = min(1024 * 1024, rate * width * 20)
+        # Streamed WAV may have no final length until EOF.
+        known = size not in (0, 0xFFFFFFFF)
+        if known and (size > maximum or size % width):
+            raise ValueError
+        # Match the worklet's 16 kHz clock. A single filter spans packet
+        # boundaries and preserves anti-phase stereo. Even with SSE/base64,
+        # a 24 kHz WAV now costs less bandwidth than a full preview.
+        layout = "mono" if channels == 1 else "stereo"
+        converter = AudioResampler(format="s16", layout=layout, rate=16000)
+        await event("opening", text=text, channels=channels,
+                    seconds=size / (rate * width) if known else 0)
+        total = 0
+        pending = bytearray()
+        packet = 2400 * width  # 150 ms; never encode plane padding
+        while True:
+            try:
+                block = await reader.readexactly(rate * width * 4 // 25)
+                eof = False
+            except asyncio.IncompleteReadError as exc:
+                block, eof = exc.partial, True
+            total += len(block)
+            if total > maximum or total % width or (known and total > size):
+                raise ValueError
+            if block:
+                frame = AudioFrame(format="s16", layout=layout, samples=len(block) // width)
+                frame.sample_rate = rate
+                frame.planes[0].update(block)
+                for out in converter.resample(frame):
+                    pending.extend(bytes(out.planes[0])[:out.samples * width])
+            if eof:
+                if not total or (known and size != total):
+                    raise ValueError
+                for out in converter.resample(None):
+                    pending.extend(bytes(out.planes[0])[:out.samples * width])
+            while len(pending) >= packet or (eof and pending):
+                await event("audio", samples=base64.b64encode(pending[:packet]).decode("ascii"))
+                del pending[:packet]
+            if eof:
+                break
+        await event("audio-end")
+        return True
+
+
+async def _stream_turn(request, client, url, headers, payload, *, audio=False):
     response = web.StreamResponse(headers={
         "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store, no-transform",
         "X-Accel-Buffering": "no",
@@ -152,7 +254,20 @@ async def _stream_turn(request, client, url, headers, payload):
             messages = payload["messages"]
             early = (res.content_type == "text/event-stream" and len(messages) == 2
                      and bool(_EXPLICIT_QUESTION.search(messages[-1]["content"])))
+            # Also pipeline the immediately following clause: otherwise a
+            # short opening followed by a longer sentence can create dead air.
+            # Sequential, at most one speculative synth, never a whole queue.
+            inline = 2 if audio else 0
             async for text in _sentences(res, early_question=early):
+                if inline:
+                    try:
+                        if await _opening_audio(request, client, text, event):
+                            inline -= 1
+                            continue
+                    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError):
+                        await event("error", stage="voice", error="语音暂时不可用。")
+                        return
+                    inline = 0
                 await event("sentence", text=text)
         await event("done")
 
@@ -319,11 +434,13 @@ def setup_home_voice_chat(app, authorized, configured_token):
         key = os.getenv("MAGPIE_API_KEY")
         recent.append((now, client_ip))
         try:
-            async with slot, aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as client:
+            async with slot, aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30),
+                                                   cookie_jar=aiohttp.DummyCookieJar()) as client:
                 url = base + "/chat/completions"
                 headers = {"Authorization": "Bearer " + key} if key else {}
                 if request.headers.get("Accept", "").strip().lower() == "text/event-stream":
-                    return await _stream_turn(request, client, url, headers, payload)
+                    return await _stream_turn(request, client, url, headers, payload,
+                                              audio=body.get("opening_audio") == "wav-v1")
                 async with client.post(url, json=payload, allow_redirects=False, headers=headers) as res:
                     if res.status != 200:
                         raise ValueError
