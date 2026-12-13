@@ -406,6 +406,8 @@ a:hover { color: var(--kt-red-ink); }
 </style>
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
 <script src="assets/js/action-dialog.js?v=20261213-glass"></script>
+<script defer src="assets/js/a924-geometry.js?v=20261213-a924-shot2"></script>
+<script defer data-director-preview src="assets/js/a924-stage-presenter.js?v=20261213-a924-shot2"></script>
 <link rel="stylesheet" href="assets/title-card.css?v=20261213-1">
 </head><body>
 <header><div class="flex"><span class="logo"><svg width="0" height="0" aria-hidden="true" style="position:absolute;width:0;height:0"><defs><filter id="logo-light-ink" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1 -.90 0 0 0   0 .10 0 0 0   0 -.90 1 0 0   0 0 0 1 0"/></filter></defs></svg><img data-logo-fixed src="/assets/kutai-logo-white.png" alt="神州鲲泰"></span><strong class="word">编导台</strong></div><div class="flex kt-header-actions"></div></header>
@@ -829,6 +831,7 @@ function paintProgramCaption(){
 function paint(){syncOutputs();for(const [id,o] of [['program',override?{kind:'black',text:override}:pg],['preview',avatarDraft||pv]]){const n=$(id);n.className='pic '+o.kind;n.querySelector('b').textContent=o.kind==='avatar'?'':o.text;
  window.KunyuTitleCard?.paint(n,o.kind==='card'&&o.titleStyle!=null?o.text:null,o.titleStyle);
  const wings=o.kind==='avatar'&&id==='preview'&&o===avatarDraft&&presenterDraft()&&$('stagePresenterChoice')?.value==='a924-glide-b';
+ if(id==='preview')n.toggleAttribute('data-a924-preview',!!wings);
  const named=o.kind==='avatar'&&o.avatar;
  const source=$(id+'Source');
  const label=wings?'鲲泰双翼 · 预览':o.kind==='avatar'?(named?[named.name,o.voice?.label].filter(Boolean).join(' · '):o.text):'';
@@ -1475,6 +1478,7 @@ function selectSource(kind){
          }
          const wings=!!planned()&&select.value===procedural.id;
          face.hidden=profileHint.hidden=wings;
+         if(avatarDraft&&$('preview').hasAttribute('data-a924-preview')!==wings)paint();
          if(wings&&avatarDraft&&hiddenProfileWouldApply())$('take').disabled=true;
          const enabled=authorized(),active=current==='native'?'真人':procedural.name;
          select.disabled=importButton.disabled=busy;
@@ -1512,7 +1516,7 @@ function selectSource(kind){
          try{if(item.size>512)throw Error('不是支持的主持形象包');
            const chosen=window.KunyuPresenterPack.parse(await item.text());
            if(read!==selection||!tools.isConnected||ticket!==uploadTicket)return;
-           select.value=chosen;failedAt='';touched=true;syncPresenter();note('已选中鲲泰双翼，未切换舞台');
+           select.value=chosen;failedAt='';touched=true;syncPresenter();paint();avatarTakeGate();note('已选中鲲泰双翼，未切换舞台');
          }catch(error){if(read===selection&&tools.isConnected&&ticket===uploadTicket)note(error.message,'error')}};
        const poster=el('img','');poster.src='assets/a924-stage-poster.webp';poster.alt='鲲泰双翼';poster.width=144;poster.height=81;
        hint.setAttribute('role','status');wrap.append(head,poster,label,select,commit,importButton,file,hint);
