@@ -13,7 +13,7 @@
       if (globalThis.KunyuRehearsalPlan) return Promise.resolve(globalThis.KunyuRehearsalPlan);
       return new Promise(resolve => {
         const script = document.createElement('script');
-        script.src = './assets/js/rehearsal-plan-client.js?v=20261211-live-sync';
+        script.src = './assets/js/rehearsal-plan-client.js?v=20261213-presenter-plan';
         script.defer = true;
         script.onload = () => resolve(globalThis.KunyuRehearsalPlan || null);
         script.onerror = () => resolve(null);
@@ -34,6 +34,9 @@
       } catch (_) { /* ignore */ }
       const id = (globalThis.crypto?.randomUUID?.() || 'plan-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2));
       try { sessionStorage.setItem('kunyu.rehearsal.rundown.v1', id); } catch (_) { /* ignore */ }
+      // Only this branch creates a new identity. URL/session, imported files
+      // and the back path keep their own choice (including legacy no-choice).
+      if (!resumedFromBack && !filePlan) globalThis.KunyuRehearsalPlan?.seedPresenter?.(id);
       try { globalThis.KunyuRehearsalPlan?.remember?.(id); } catch (_) { /* ignore */ }
       return id;
     };
@@ -80,7 +83,7 @@
       const option = make('option', '', template.label); option.value = template.id; pickTemplate.append(option);
     }
     let state = core.create(), editing = false, editorId = null, shownId = null;
-    let replacedPlan = false;
+    let replacedPlan = false, filePlan = false;
     /* 流程条“上一步”回到本页时恢复上次交接的运行单，避免回退把已排好的节目单退回默认模板。 */
     let resumedFromBack = false;
     if (new URLSearchParams(location.search).get('from')) {
@@ -167,7 +170,7 @@
         }
         const unresolved=[...new Set([...pendingDecks.keys(),...deckNotes.keys()])];
         sessionStorage.setItem(draftKey,JSON.stringify({entry,scope:boundScope,editorId,
-          plan:core.exportPlan(state.cues),edits:[...edits],unresolved}));
+          plan:core.exportPlan(state.cues),edits:[...edits],unresolved,filePlan}));
         text(draftBadge,'本机草稿 · 刷新可恢复');
         return true;
       } catch (_) {
@@ -199,6 +202,7 @@
               !fields.every(k=>typeof row[k]==='string' && row[k].length<=(inputs[k].maxLength>0?inputs[k].maxLength:32)))throw Error();
           restored.set(id,Object.fromEntries(fields.map(k=>[k,row[k]])));
         }
+        filePlan=cached.filePlan!==false; // Older local drafts carry no reliable origin.
         state=next; editing=true; editorId=ids.has(cached.editorId)?cached.editorId:next.cues[0].id;
         for(const [id,row] of restored)edits.set(id,row);
         for(const id of cached.unresolved)deckNotes.set(id,'文稿未确认，请重新选择文件。');
@@ -465,7 +469,8 @@
     }
     const confirmReplace = (source, uploads=0) => askForPlan('使用'+source+'开始新彩排？',
       (uploads?'将上传 '+uploads+' 份文稿。':'')+'将替换当前节目单，并清空未保存修改、问答和操作记录。','替换节目单');
-    function installPlan(candidate, source) {
+    function installPlan(candidate, source, imported=false) {
+      filePlan = imported;
       dropUploads(); state=candidate; replacedPlan=true; bumpRevision(); edits.clear();
       editorId=editing ? state.cues[0]?.id : null; shownId=undefined; armed=false; clearAnswer();
       storeDraft(); render(); say('已打开'+source+'。'+(editing?'可直接编辑首个环节。':'先点选预览，再确认上屏。'));
@@ -474,11 +479,11 @@
         inputs.title.scrollIntoView({block:'nearest'});
       }
     }
-    async function replacePlan(cues, source) {
+    async function replacePlan(cues, source, imported=false) {
       if (state.mode === 'program') { say('请先停止模拟，再替换节目单。'); return; }
       try {
         const candidate = proposedPlan(cues);
-        if (await confirmReplace(source || '服务端节目单')) installPlan(candidate,source || '服务端节目单');
+        if (await confirmReplace(source || '服务端节目单')) installPlan(candidate,source || '服务端节目单',imported || !source);
       } catch (error) { say('未替换节目单：'+error.message); }
     }
     const source=el('source-lines'), parseAI=el('source-ai'), build=el('source-build');
@@ -664,7 +669,7 @@
       try {
         const cues=core.importPlan(await file.text());
         if (ticket!==revision || state.mode==='program') {say('操作状态已改变，本次未打开节目单。');return;}
-        replacePlan(cues,'所选节目单');
+        replacePlan(cues,'所选节目单',true);
       } catch (error) { if (ticket===revision) say('未打开节目单，原节目单保留：'+error.message); }
     });
     const deskParam = new URLSearchParams(location.search).has('desk');
@@ -781,7 +786,7 @@
       try {
         const plan = outgoingPlan();
         if (!await confirmHandoff(plan,embeddedDesk ? '' : '将 '+state.cues.length+' 个环节及修改载入编导台？不会接管或开播。')) return;
-        if (embeddedDesk) parent.postMessage({type:'agenda:done', plan, replacedPlan, selected:editorId}, location.origin);
+        if (embeddedDesk) parent.postMessage({type:'agenda:done', plan, replacedPlan, filePlan, selected:editorId}, location.origin);
         else {
           const id = saveRehearsalPlan(plan);
           try { sessionStorage.setItem('kunyu.meeting-agenda.rundown', id); sessionStorage.setItem('kunyu.rehearsal.rundown.v1', id); } catch (_) { /* ignore */ }
