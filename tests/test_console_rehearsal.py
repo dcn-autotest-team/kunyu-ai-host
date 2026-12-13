@@ -162,14 +162,17 @@ class StaticContract(unittest.TestCase):
         self.assertIn('打开/聚焦舞台页',html)
         # 重连只看舞台是否在前台；零尺寸不再否决 avatar_reconnect（2026-12-11）。
         self.assertIn("&&stage.online&&!stage.stale&&['index','index.html'].includes(stage.page)&&visible",html)
-        self.assertIn('舞台页在后台，暂不能确认出画',html)
+        self.assertIn("hiddenChip.title=stage?.viewport?.visible===false?'大屏在后台，恢复可见后自动核对画面。':''",html)
         self.assertNotIn('舞台窗口尺寸为零，暂不能确认出画',html)
-        # 「画面已连接」只拦明确在后台的舞台页，零尺寸不再冒充“未连接”。
-        self.assertIn('const ready=s.stage?.online&&!s.stage?.stale&&stagePage&&visible',html)
+        # 媒体允许重连与已经出画是两件事，显示就绪需有真正的新帧。
+        self.assertIn('const ready=directorFrameFresh(s);',html)
+        self.assertIn("s.avatar?.video?.presented===true&&!s.avatar.stalled&&v.width>2&&v.height>2",html)
         self.assertIn('const visible=vp?.visible!==false;',html)
-        # 工具页入口在 打开/连接/重连 三种状态间切换，打开走命名窗口复用。
-        self.assertIn('connect.hidden=!entry.open&&!entry.prepare&&!entry.reconnect',html)
-        self.assertIn("if(entry.open)return $('rbStageOpen')?.click();",html)
+        # 大屏入口只保留页首一个，工具页只负责连接/重连。
+        self.assertIn('connect.hidden=entry.open||(!entry.prepare&&!entry.reconnect)',html)
+        self.assertIn("$('rbStageOpen').hidden=!!localScreen||!entry.open",html)
+        self.assertIn("window.open('','kunyu-flow-stage')",html)
+        self.assertIn('win.focus();event.preventDefault();',html)
         self.assertIn('if(entry.reconnect)return window.requestAvatarReconnect?.();',html)
 
     def test_takeover_connects_avatar_automatically(self):
@@ -301,6 +304,7 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         self.http = ClientSession()
         self.addAsyncCleanup(self.http.close)
         self.stage_ws = await self.http.ws_connect(self.base + "/api/show/ws?role=stage&page=index")
+        self.addAsyncCleanup(self.stage_ws.close)
         hello = await self.stage_ws.receive_json(timeout=3)
         self.assertEqual(hello["type"], "hello")
         await self.stage_ws.send_json({"type": "hello", "data": {
@@ -464,8 +468,9 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         # 接管后待播仍是空的：确认上屏保持不可用，避免点了没变化还以为坏了。
         self.assertTrue(await self.page.locator("#take").is_disabled())
         # 2) 编辑与「应用到待播」只改 preview，播出不动。
+        await self.page.locator("#cuePictureSettings:not([open]) summary").click()
+        await self.page.locator("#kind").select_option("card")
         await self.page.locator("#copy").fill("年度工作摘要")
-        await self.page.locator("#copy").dispatch_event("input")
         await self.page.locator("#apply").click()
         await self.wait_text("#preview", "年度工作摘要")
         await self.wait_enabled("#take")
@@ -501,7 +506,9 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
 
         # 5) 再点一次恢复直播，不留下本地假象。
         await self.page.locator("#panic").click()
-        await self.wait_text("#program", "数字人主持")
+        # 来源标签已移到监视器标题栏，避免盖住字幕。
+        await self.wait_text("#programSource", "数字人主持")
+        await expect(self.page.locator("#program")).to_have_attribute("aria-label", "数字人主持")
         recovered = await self.state()
         self.assertEqual(recovered["program"]["scene"], "avatar_live")
         self.assertFalse(recovered["audio"]["muted"])
@@ -577,7 +584,9 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await self.shot("DEC-IMP02-04-panic-longpress.png")
         # 5) 再点一次恢复，证明上面没留下本地假象。
         await self.page.locator("#panic").click()
-        await self.wait_text("#program", "数字人主持")
+        # 来源标签已移到监视器标题栏，避免盖住字幕。
+        await self.wait_text("#programSource", "数字人主持")
+        await expect(self.page.locator("#program")).to_have_attribute("aria-label", "数字人主持")
         recovered = await self.state()
         self.assertEqual(recovered["program"]["scene"], "avatar_live")
         self.assertFalse(recovered["audio"]["muted"])
@@ -852,7 +861,23 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
         await board.wait_for(state="visible")
         text = await board.inner_text()
         self.assertIn("正式开场", text)
-        self.assertIn("本环节结束，继续", text)
+        # 夹具没有会议服务：不可把「状态未知」误作可开会，也不能冒充能推进。
+        link = board.locator('[data-v="hostlink"]')
+        await expect(board.locator('[data-v="mode"]')).to_contain_text("会议状态不可用")
+        await expect(link).to_be_hidden()
+        await expect(board.locator('[data-a="advance"]')).to_be_disabled()
+        # 当前端再次读到明确的会前状态，入口才应指向主持页。
+        async def idle(route):
+            await route.fulfill(json={"code": 0, "data": {"brain": {"state": "idle"}}})
+        await self.page.route("**/api/host/status", idle)
+        await self.open_console()
+        await self.page.locator('[data-tab="agenda"]').click()
+        await expect(board.locator('[data-v="mode"]')).to_contain_text("会议未开始")
+        await expect(link).to_be_visible()
+        self.assertEqual((await link.evaluate("a=>new URL(a.href).pathname")), "/host.html")
+        advance = board.locator('[data-a="advance"]')
+        await expect(advance).to_be_disabled()
+        await expect(advance).to_be_hidden()
         self.assertIn("会议议程", await self.page.locator("#list h2").inner_text())
         # 独立议程工作区保留为显式入口（折叠），不重复展开同一份议程。
         self.assertFalse(await self.page.evaluate("document.querySelector('#meetingAgenda').open"))
@@ -1005,7 +1030,8 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
             % json.dumps(json.dumps([deck])))
         await self.open_console()
         await self.take_lease()
-        # 当前编辑的就是「领导致辞」(demo-1)，直接在画面类型里选 PPT。
+        # 从折叠的画面设置里选 PPT。
+        await self.page.locator("#cuePictureSettings:not([open]) summary").click()
         await self.page.locator("#kind").select_option("deck")
         await self.page.locator(".deck-card .deck-file").first.click()
         await self.wait_enabled("#apply")
@@ -1258,10 +1284,13 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
                 granted["n"] += 1
 
         self.page.on("response", on_response)
-        # remote=1 才会挂 director-meeting-return.js（每 6s 读本场节目单），
-        # 同时会弹一次「接管本场导播？」进页授权，这里选「仅查看」保持只读。
+        # 当前内网无令牌部署允许 GET；显式模拟旧网关的 director_auth_required，
+        # 仍由真实页面执行请求、退避、提示与后补令牌恢复。
+        async def deny(route):
+            await route.fulfill(status=403, json={"code": "director_auth_required"})
+        await self.page.route("**/api/show/meeting-session*", deny)
         await self.page.goto(self.base + "/console-next.html?rehearsal=1&remote=1")
-        if await self.page.locator("#directorConsentSkip").count():
+        if await self.page.locator("#directorConsentSkip").is_visible():
             await self.page.locator("#directorConsentSkip").click()
         await self.wait_text("#rbLease", "未接管")
         notice = self.page.locator("#rehearsalAuthNotice")
@@ -1277,8 +1306,9 @@ class RehearsalAgainstRealState(unittest.IsolatedAsyncioTestCase):
 
         # 令牌后补（另一标签页写 localStorage）：立即恢复读取，提示收起。
         async def allow(route):
-            await route.fulfill(status=200, content_type="application/json",
-                                body=json.dumps({"code": 0, "data": None}))
+            if await route.request.header_value("X-Control-Token") != "testtok":
+                return await deny(route)
+            await route.fulfill(status=200, json={"code": 0, "data": None})
         await self.page.route("**/api/show/meeting-session*", allow)
         await self.page.evaluate("""() => {
             localStorage.setItem('kunyu_control_token_v1', 'testtok');
