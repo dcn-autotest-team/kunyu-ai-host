@@ -29,6 +29,7 @@ import requests
 from typing import Iterator
 
 from tts import voice_switch
+from tts import voice_guard
 from utils.logger import logger
 from utils import trace
 from . import status as tts_status
@@ -251,6 +252,19 @@ class _FrameWriter:
         )
 
 
+def _resolve_voice(opt) -> str:
+    """从 opt 里取出必填音色；空值/占位值直接抛 RuntimeError（本地早失败）。"""
+    raw = getattr(opt, "REF_FILE", "")
+    voice = voice_guard.clean_voice(raw)
+    if voice:
+        return voice
+    raise RuntimeError(
+        "OmniTTS 音色配置不可用：REF_FILE="
+        f"{str(raw or '').strip()!r}。请把它设成一个真实注册的音色（会议默认 zh_meet_m01）；"
+        "占位值 default / vivian 会被 150 的 TTS 当成不支持音色并打崩引擎。"
+    )
+
+
 @register("tts", "omnitts")
 class OmniTTS(BaseTTS):
     """TTS client that talks to a vLLM Omni server via OpenAI-compatible API."""
@@ -260,7 +274,10 @@ class OmniTTS(BaseTTS):
 
         # ── required ──────────────────────────────────────────
         self.server_url = opt.TTS_SERVER.rstrip("/")       # e.g. http://127.0.0.1:8091
-        self.voice = opt.REF_FILE or "default"               # speaker name
+        # 音色必须是真实注册过的名字。旧实现 `opt.REF_FILE or "default"` 会在配置
+        # 缺失时下发占位音色，vllm-omni 对空/占位 voice 会落到默认 vivian，而 Base
+        # 模型没有 vivian → 引擎 EngineDead（2026-12-13 线上事故）。这里直接本地拒绝。
+        self.voice = _resolve_voice(opt)
         #self.ref_text = opt.REF_TEXT or ""                  # reference transcript (for Base mode)
 
         # ── optional, configurable via opt ────────────────────
@@ -319,9 +336,14 @@ class OmniTTS(BaseTTS):
                 logger.error("OmniTTS 服务不可达 %s: %s", self.server_url, e)
         if names is not None:
             if names and self.voice not in names:
-                logger.error("OmniTTS 音色未注册: %r；可用: %s", self.voice, names[:6])
-            else:
-                logger.info("OmniTTS 音色可用: %s", self.voice)
+                # 音色没注册就不要继续跑：只要把请求打到引擎，服务端就会回落到
+                # 默认 vivian 并让 EngineCore 致命退出（整条 TTS 一起挂）。
+                raise RuntimeError(
+                    f"OmniTTS 音色 {self.voice!r} 未在 {self.server_url} 注册；"
+                    f"可用音色示例：{names[:6]}。"
+                    "请先跑 scripts/seed_voices_8002.py 补齐音色库，或改 config.yaml 的 REF_FILE。"
+                )
+            logger.info("OmniTTS 音色可用: %s", self.voice)
 
     # ── main entry ────────────────────────────────────────────
 
@@ -341,7 +363,8 @@ class OmniTTS(BaseTTS):
 
         # per-message overrides (from datainfo / avatar config)
         tts_cfg = textevent.get("tts", {})
-        voice = tts_cfg.get("ref_file", self.voice)
+        # 逐句覆盖允许，但空/占位值必须回退到实例音色，绝不下发空 voice。
+        voice = voice_guard.clean_voice(tts_cfg.get("ref_file")) or self.voice
         # ref_text = tts_cfg.get("ref_text", self.ref_text)
         language = tts_cfg.get("language", self.language)
         speed = float(tts_cfg.get("speed", self.speed))
@@ -446,6 +469,8 @@ class OmniTTS(BaseTTS):
         Call POST /v1/audio/speech and yield raw PCM chunks.
         """
         url = f"{self.server_url}/v1/audio/speech"
+        # 最后一道闸：请求体里的 voice 绝不能为空或占位值（否则打崩 150 引擎）。
+        voice = voice_guard.require_voice(voice, source="tts.ref_file")
 
         body = {
             "input": text,

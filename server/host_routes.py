@@ -17,6 +17,7 @@ import aiohttp
 from aiohttp import web
 
 from host.runner import devices, runner, latest_minutes_path, MINUTES_DIR, LIVE_STATES
+from host.tts_probe import probe_tts
 from host.last_chat import read_last_chat
 from host.minutes.store import (
     connect, list_meetings, list_minutes_docs, lookup_markdown, meeting_db_path,
@@ -152,6 +153,26 @@ async def start(request):
     brain = runner.brain
     old = brain.sessionid if brain else None
     was_live = bool(brain and brain.state in LIVE_STATES)
+    # 开会前先真合成一小段：端口通不等于能出声（2026-12-13 事故里 8002 进程在、
+    # 引擎已死，直到第一句才发现没声）。HOST_TTS_PRECHECK=0 可跳过（离线测试用）。
+    if os.getenv("HOST_TTS_PRECHECK", "1") != "0":
+        opt = request.app.get("opt")
+        base = (getattr(opt, "TTS_SERVER", "") or os.environ.get("TTS_SERVER", "")).rstrip("/")
+        voice = str(getattr(opt, "REF_FILE", "") or "")
+        if base:
+            probe = await asyncio.to_thread(probe_tts, base, voice)
+            err = str(probe.get("error") or "")
+            if not probe.get("ok") and err.startswith("TTS 服务连不上"):
+                # TTS_SERVER 没配/根本没起：属于另一种配置问题，不在这里拦（
+                # 但仍大声记日志）。真正危险的是“端口在、引擎已死”，下面才拦。
+                logger.warning("[HOST] TTS 不可达（未拦截，请确认配置）: %s", err)
+            elif not probe.get("ok"):
+                logger.warning("[HOST] TTS 探针失败，拒绝开始听会: %s", err)
+                return web.json_response(
+                    {"code": "tts_unavailable", "message": err or "TTS 不可用",
+                     "data": probe},
+                    status=503, headers={"Cache-Control": "no-store"},
+                )
     # 旧页面仍自带 sessionid；把它登记为会议实例，并让 brain 的 meeting_id
     # 直接使用实例 id（KB/纪要/状态快照因此按场隔离）。事件包业务 id
     # (params.meeting_id) 只作为 event_id 留档，开场时把它的 KB 复制到实例。
@@ -1397,6 +1418,29 @@ async def voice_ab_file(request):
     return web.FileResponse(path, headers={"Cache-Control": "no-cache"})
 
 
+async def tts_probe(request):
+    """真合成一小段，确认 150 的 TTS 服务活着且能出声。
+
+    端口通、/health 200 都不代表能出声；这里走真实合成路径并校验音频字节，
+    失败时把可直接给人看的原因放在 message 里（含 HTTP 状态与毒化细节）。
+    """
+    opt = request.app.get("opt")
+    base = (getattr(opt, "TTS_SERVER", "") or os.environ.get("TTS_SERVER", "")).rstrip("/")
+    voice = str(getattr(opt, "REF_FILE", "") or "")
+    if not base:
+        return web.json_response(
+            {"code": 0, "data": {"ok": False, "error": "TTS_SERVER 未配置"}, "message": "TTS_SERVER 未配置"},
+            headers={"Cache-Control": "no-store"},
+        )
+    result = await asyncio.to_thread(probe_tts, base, voice)
+    return web.json_response(
+        {"code": 0 if result.get("ok") else 503, "data": result,
+         "message": "" if result.get("ok") else (result.get("error") or "TTS 不可用")},
+        status=200 if result.get("ok") else 503,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 async def voices(request):
     """音色库：把 TTS 服务器的已注册音色暴露给主持页。
 
@@ -1510,6 +1554,7 @@ async def cache_coverage(request):
 def setup_host_routes(app):
     app.setdefault(_lifecycle_lock, asyncio.Lock())
     app.router.add_get("/api/host/voices", voices)
+    app.router.add_get("/api/host/tts-probe", tts_probe)
     app.router.add_get("/api/host/cache-coverage", cache_coverage)
     app.router.add_get("/api/tts/ab", voice_ab_manifest)
     app.router.add_get("/api/tts/ab/{name}", voice_ab_file)
