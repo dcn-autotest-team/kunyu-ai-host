@@ -98,7 +98,7 @@
     return item.lastChild;
   }
   function listen(s) {
-    if (s.room) s.room.votes.length = 0;
+    if (s.room) { s.room.votes.length = 0; s.room.linked = undefined; }
     s.listenAfter = s.ctx.currentTime;
     s.interruptSamples = 0; s.pre = []; s.frames = 0; s.quiet = 0; s.talking = false; s.pcm = null; s.pcmFill = 0;
     phase(s, 'listen', '正在听，请说话…');
@@ -343,7 +343,7 @@
       if (p>first) sum += x[p+WINDOW-1]**2 - x[p-1]**2;
       energy[p]=sum;
     }
-    let explained=0, lag=0, peak=0, aligned=0;
+    let explained=0, lag=0, peak=0, aligned=0, linked=false;
     for (let pass=0; pass<2; pass++) {
       let best=0, offset=0, gain=0;
       // Coarse-to-fine: find a likely delay in each 32 ms band first.
@@ -372,19 +372,30 @@
       if (!pass) {
         lag=(DELAY-offset)>>7; // 32 ms bins at 4 kHz
         peak=Math.sqrt(best/total);
+        // The output path can change abruptly (speaker, Bluetooth, AGC).
+        // A close match at a new delay is still our own voice. Check the
+        // fine structure at that SAME lag, not just a vowel of similar pitch.
+        if (peak>.80) {
+          let xy=0, xx=0, yy=0;
+          for (let j=1; j<WINDOW; j++) {
+            const a=x[offset+j]-x[offset+j-1], b=y[j]-y[j-1];
+            xy+=a*b; xx+=a*a; yy+=b*b;
+          }
+          linked=xy*xy>.80**2*xx*yy;
+        }
       }
       explained += best;
       if (explained > .52*total || !best) break;
       for (let j=0; j<WINDOW; j++) y[j] -= gain*x[offset+j];
     }
-    return {share:Math.min(1, explained/total), lag, peak, aligned:Math.sqrt(aligned/total)};
+    return {share:Math.min(1, explained/total), lag, peak, linked, aligned:Math.sqrt(aligned/total)};
   }
   function newSpeaker(s, data, rms, voiced) {
     const {votes,path} = s.room;
     if (s.play && s.tapOnly) { votes.length=0; s.pre.length=0; return false; }
     const median = key => path.map(x=>x[key]).sort((a,b)=>a-b)[path.length>>1];
     const center = median('lag');
-    const {share,lag,peak,aligned} = rms>.012 ? echoFit(s.room,data,center) : {share:1};
+    const {share,lag,peak,aligned,linked} = rms>.012 ? echoFit(s.room,data,center) : {share:1};
     // A vowel can match an unrelated part of the reply. Only on a stable
     // route compare the loud new signal to that route, not to a random lag.
     const stable = path.filter(x=>Math.abs(x.lag-center)<=2 && x.peak>.72).length>=6;
@@ -402,22 +413,39 @@
     const clear = distinct || share<0.21 || (crest>rms*2.45 && share<0.33)
       || (crest>rms*3.4 && residual>0.065 && share<0.6);
     const uncertain = share<(s.turn ? 0.43 : .47) && crest>rms*2.1;
-    const vote = !possible ? 0 : clear ? 2 : uncertain ? 1 : 0;
+    // Two consecutive matches on a new route invalidate older weak
+    // guesses. One coincidental match must not erase independent speech.
+    if (linked && Math.abs(lag-s.room.linked)<=1 && Math.abs(lag-center)>2 &&
+        votes.every(v=>!v || v.share>.5)) votes.length=0;
+    s.room.linked=linked ? lag : undefined;
+    const vote = !possible || linked ? 0 : clear ? 2 : uncertain ? 1 : 0;
     // Freeze adaptation on possible double talk. Retain only nine numeric
     // observations; never store mic audio as a playback reference.
     if (s.turn && !vote && !votes.slice(-2).some(Boolean) && share>.5 && peak>.45) {
       path.push({lag,peak,rms,crest});
       if (path.length>9) path.shift();
     }
-    votes.push(vote);
+    votes.push(vote ? {weight:vote, lag, share, crest, tilt:Math.sqrt(edges/data.length)/rms} : null);
     if (votes.length>6) votes.shift();
     // Require evidence spanning five blocks during playback. Short words
     // just after a stop may start a new turn without a fixed mute interval.
     if (!vote || (s.turn && !votes.slice(0,-4).some(Boolean))) return false;
-    const recent = votes.slice(s.turn ? -6 : -4);
-    // Weak residuals alone may be several reflections of a single syllable.
-    return recent.includes(2) && recent.reduce((a,b)=>a+b,0)>=(s.turn ? 6 : 3)
-      && recent.filter(Boolean).length>=(s.turn ? 3 : 2);
+    const recent = votes.slice(s.turn ? -6 : -4).filter(Boolean);
+    if (recent.length < (s.turn ? 3 : 2) || !recent.some(v=>v.weight===2)
+        || recent.reduce((total,v)=>total+v.weight,0)<(s.turn ? 6 : 3)) return false;
+    if (!s.turn || recent.some(v=>v.share<.20)) return true;
+    // A changing reflection can accumulate weak votes with almost fixed
+    // level and spectral shape. Reject it before stopping audio, never
+    // blacklist words: a real user may repeat the preceding sentence.
+    const lags=recent.map(v=>v.lag), peaks=recent.map(v=>v.crest), tilt=recent.map(v=>v.tilt);
+    const spread=Math.max(...lags)-Math.min(...lags);
+    const max=Math.max(...peaks), previous=Math.max(0,...path.map(v=>v.crest));
+    const rise=previous ? max/previous : 0;
+    if (rise>2 && spread>4) return true;
+    if (rise<1.35 && recent.every(v=>v.share>.5)) return false;
+    const dynamics=max/Math.min(...peaks), variation=Math.max(...tilt)/Math.min(...tilt);
+    return (dynamics>1.12 && (spread>10 || variation>1.62 || (stable && rise>1.3)))
+      || (dynamics>1.5 && (rise>1.35 || variation>1.35));
   }
   function remember(s, pcm, limit) {
     s.pre.push(pcm);
@@ -600,7 +628,8 @@
     return ended;
   }
   async function answer(s, transcript) {
-    if (!transcript) return listen(s);
+    // Some recognizers return only punctuation for a noise burst.
+    if (!/[^\s\p{P}]/u.test(transcript)) return listen(s);
     const user = {role:'user',content:transcript.slice(0,1000)};
     line('你', user.content);
     const turn = {abort:new AbortController(), history:[...s.history.slice(-6), user], heard:''};
