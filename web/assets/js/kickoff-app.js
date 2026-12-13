@@ -67,8 +67,10 @@
     const qa = el('qa-panel'), answer = el('qa-answer'), draft = el('qa-draft');
     const approve = el('qa-approve'), release = el('qa-release');
     const kinds = {fixed:'数字人主持',human:'嘉宾环节',break:'茶歇',qa:'受控问答',buffer:'机动'};
-    const fields = ['title','minutes','owner','topic','kind','question','backupQuestion','content','backup'];
+    const cards = globalThis.KunyuTitleCard;
+    const fields = ['title','minutes','owner','topic','kind','titleStyle','question','backupQuestion','content','backup'];
     const inputs = Object.fromEntries(fields.map(k => [k, el('edit-' + (k === 'backupQuestion' ? 'backup-question' : k))]));
+    cards?.setup(inputs.titleStyle);
     const identity = el('desk-plan-identity');
     const save = form.querySelector('button[type="submit"]'), edits = new Map(), nodes = new Map();
     for (const [k, max] of Object.entries({title:120,owner:80,topic:500,question:500,backupQuestion:500,content:4000,backup:4000}))
@@ -99,7 +101,8 @@
       return ++revision;
     }
     const original = id => state.cues.find(c => c.id === id);
-    const values = () => Object.fromEntries(fields.map(k => [k, inputs[k].value]));
+    const values = () => Object.fromEntries(fields.map(k => [k,
+      k==='titleStyle' && !cards ? edits.get(editorId)?.titleStyle || original(editorId)?.titleStyle || '' : inputs[k].value]));
     const clearAnswer = () => { answer.value = ''; answerEdited = false; };
     const canEdit = () => editing && state.mode !== 'program';
     const locked = cue => cue.minutes === 0 ? '已跳过' : state.interruptedIds.includes(cue.id) ? '已中断' : '';
@@ -119,8 +122,14 @@
     }
     const board = id => {
       const kicker = make('p','panel-kicker'), title = make('h4','panel-title'), copy = make('p','panel-copy');
-      el(id).replaceChildren(kicker,title,copy);
-      return (label, name, body) => { text(kicker,label); text(title,name); text(copy,body); };
+      const surface = make('div','kt-title-card');surface.append(make('strong','kt-title-text'));surface.hidden=true;
+      el(id).replaceChildren(kicker,title,surface,copy);
+      return (label, name, body, cue) => {
+        text(kicker,label); text(title,name); text(copy,body);
+        cards?.cue(surface,cue);
+        title.hidden = !surface.hidden;
+        el(id).classList.toggle('has-title-card', !surface.hidden);
+      };
     };
     const previewScreen = board('preview-panel'), programScreen = board('program-panel');
     const qaState = make('p','qa-state'); answer.closest('label').before(qaState);
@@ -184,6 +193,8 @@
             || cached.unresolved.some(id=>!ids.has(id)))throw Error();
         const restored=new Map();
         for(const [id,row] of cached.edits) {
+          if(!Object.hasOwn(row,'titleStyle'))row.titleStyle='';
+          if(!Object.hasOwn(core.titleStyles,row.titleStyle))throw Error();
           if(!ids.has(id) || restored.has(id) || !Object.hasOwn(kinds,row.kind) ||
               !fields.every(k=>typeof row[k]==='string' && row[k].length<=(inputs[k].maxLength>0?inputs[k].maxLength:32)))throw Error();
           restored.set(id,Object.fromEntries(fields.map(k=>[k,row[k]])));
@@ -334,6 +345,7 @@
       exportButton.disabled = !canEdit();
       playMode.setAttribute('aria-pressed',String(!editing)); editMode.setAttribute('aria-pressed',String(editing));
       el('edit-qa-fields').hidden = !selected || inputs.kind.value !== 'qa';
+      cards?.edit(inputs.titleStyle,selected && inputs.kind.value!=='fixed' && !original(editorId).deck,inputs.title.value);
     }
 
     function render() {
@@ -351,14 +363,14 @@
       drawList(rows); text(el('total-duration'),total+' 分钟');
       if (!identity.hidden) text(identity,'本场节目单 · ' + rows.length + ' 个环节');
       if (pre) previewScreen(kinds[pre.kind] + ' · ' + clock(pre.start)+'–'+clock(pre.end),pre.title,
-        [pre.topic && '议题：' + pre.topic, pre.content || '此环节没有预设主持词。'].filter(Boolean).join('\n'));
+        [pre.topic && '议题：' + pre.topic, pre.content || '此环节没有预设主持词。'].filter(Boolean).join('\n'),pre);
       else previewScreen('待播预览','尚未选定环节','在节目单中点选环节，核对台本后再确认上屏。');
       el('program-panel').dataset.mode = state.mode;
       el('preview-panel').dataset.mode = state.mode;
       if (state.mode === 'takeover') programScreen('模拟已停止','真人接管','要恢复彩排，请重新选择一个环节预览，再确认上屏。');
       else if (state.mode !== 'program' || !on) programScreen('尚未上屏','等待开场','预览和编辑台本都不会影响这里。');
-      else if (on.kind === 'qa') programScreen('模拟上屏 · 受控问答',on.title,state.releasedAnswer || (state.qaUsed ? '本场问答已结束。':'等待导演放行回答。'));
-      else programScreen('模拟上屏 · '+kinds[on.kind],on.title,on.content || '此环节无主持词。');
+      else if (on.kind === 'qa') programScreen('模拟上屏 · 受控问答',on.title,state.releasedAnswer || (state.qaUsed ? '本场问答已结束。':'等待导演放行回答。'),on);
+      else programScreen('模拟上屏 · '+kinds[on.kind],on.title,on.content || '此环节无主持词。',on);
       for (const k of fields) {
         inputs[k].disabled = !canEdit() || !cue;
         if (shownId !== editorId) inputs[k].value = cue ? (edits.get(editorId)?.[k] ?? String(cue[k] ?? '')) : '';
