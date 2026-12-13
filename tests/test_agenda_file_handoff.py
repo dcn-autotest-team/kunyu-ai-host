@@ -75,18 +75,21 @@ class AgendaFileHandoff(unittest.TestCase):
         p.get_by_role('button',name='本机试听').click()
         expect(p.get_by_role('button',name='停止试听')).to_be_visible()
         p.locator('#apply').click()
-        expect(p.locator('#preview')).to_contain_text('样音甲')
-        expect(p.locator('#program')).not_to_contain_text('样音甲')
+        # 形象与音色现显示在监视器标题行，不能再叠到画面字幕区。
+        expect(p.locator('#previewSource')).to_be_visible()
+        expect(p.locator('#previewSource')).to_contain_text('样音甲')
+        expect(p.locator('#preview')).not_to_contain_text('样音甲')
+        expect(p.locator('#programSource')).not_to_contain_text('样音甲')
         p.locator('#take').click()
         voice.select_option(label='音色乙')
         expect(p.get_by_role('button',name='本机试听')).to_be_disabled()
         p.locator('#apply').click()
         expect(p.locator('#take')).to_be_enabled()
-        expect(p.locator('#program')).to_contain_text('样音甲')
+        expect(p.locator('#programSource')).to_contain_text('样音甲')
         p.locator('#take').click()
-        expect(p.locator('#program')).to_contain_text('音色乙')
+        expect(p.locator('#programSource')).to_contain_text('音色乙')
         p.locator('#back').click()
-        expect(p.locator('#program')).to_contain_text('样音甲')
+        expect(p.locator('#programSource')).to_contain_text('样音甲')
 
     def test_all_packaged_voices_play_on_selection(self):
         p = self.p
@@ -97,9 +100,14 @@ class AgendaFileHandoff(unittest.TestCase):
             'voices':voices,'default':'zh_meet_m01'}}))
         p.goto(self.url+'console-next.html?panel=host')
         selector = p.get_by_label('主持音色')
-        # 音色下拉已改为平铺列表（「保留当前音色」+ 音色库全部项），
-        # 不再按「可本机试听 / 暂无样音」分 optgroup；样音改为点「本机试听」播放。
-        expect(selector.locator('option')).to_have_count(len(voices)+1)
+        # 等接口把本地兜底替换成正式选项；默认与保留节目音色是两个不同的意图。
+        options = selector.locator('option')
+        expect(options.first).to_contain_text('默认：zh_meet_m01')
+        expect(options).to_have_count(len(voices)+2)
+        self.assertEqual(options.evaluate_all('xs => xs.map(x => x.value)'),
+                         ['', '__keep_programme_voice__', *voices])
+        selector.select_option(label='保留当前节目音色')
+        expect(p.get_by_role('button',name='本机试听')).to_be_disabled()
         for voice in voices:
             with self.subTest(voice=voice):
                 selector.select_option(voice)
