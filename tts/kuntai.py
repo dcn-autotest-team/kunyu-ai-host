@@ -11,7 +11,8 @@ import re
 import time
 from collections import deque
 from collections.abc import Mapping
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
+from threading import BoundedSemaphore, Event, local
 from functools import lru_cache
 from urllib.parse import urlsplit
 
@@ -156,6 +157,15 @@ class KuntaiTTS(BaseTTS):
         # 降级换音色只提示一次，避免每句刷日志。
         self._edge_notice_logged = False
         self._cfg_warnings = deque(maxlen=64)
+        # 一条播报队列复用原有并发预算，反复打断也不按句新建线程池。
+        self._workers = FIRST_PIECE_HEAD + LOOKAHEAD_WORKERS if FIRST_PIECE_FAST else 4
+        self._pool = ThreadPoolExecutor(max_workers=self._workers, thread_name_prefix="kuntai")
+        self._slots = BoundedSemaphore(self._workers)
+        self._work = local()
+
+    def stop_tts(self):
+        self.flush_talk()
+        self._pool.shutdown(wait=False, cancel_futures=True)
 
     def flush_talk(self):
         super().flush_talk()
@@ -383,28 +393,46 @@ class KuntaiTTS(BaseTTS):
         _mark_error("主语音与兜底全部失败，未播出音频")
         return False
 
+    def _synth_failed(self, reason, current):
+        # 旧请求可能在下一句已经播出后才返回，不能熔断新句。
+        with self._queue_lock:
+            if current():
+                self._last_primary_error = reason
+                self._fallback_until = time.time() + FALLBACK_COOLDOWN
+
     def _synth(self, text, speed, sid):
+        current = getattr(self._work, "current", lambda: self.state == State.RUNNING)
         base = _tts_base_url(TTS_URL)
         audio = sr = None
         for attempt in range(SYNTH_RETRY + 1):
+            if not current():
+                return None, None
             try:
                 resp = requests.post(
                     f"{base}/tts/wav",
                     json={"text": text, "speed": speed, "sid": sid},
                     timeout=(2, 12),
                 )
+                if not current():
+                    return None, None
                 if resp.status_code != 200:
-                    self._last_primary_error = f"HTTP {resp.status_code}"
-                    self._fallback_until = time.time() + FALLBACK_COOLDOWN
+                    self._synth_failed(f"HTTP {resp.status_code}", current)
                     logger.warning("[TTS] 150 synth HTTP %s; fallback", resp.status_code)
                     return None, None
                 audio, sr = sf.read(io.BytesIO(resp.content), dtype="float32")
-                if voice_switch.get_gate().approved:
-                    voice_switch.get_gate().reset()
+                with self._queue_lock:
+                    if not current():
+                        return None, None
+                    if voice_switch.get_gate().approved:
+                        voice_switch.get_gate().reset()
                 break
             except _URL_ERRORS:
+                if not current():
+                    return None, None
                 _invalid_tts_url()
             except requests.Timeout as e:
+                if not current():
+                    return None, None
                 # 单次读超时不熔断：150 在排队/抖动时重试一次就能出音频，
                 # 立刻熔断会把整场切成商汤音色（旧 K2 回归）。
                 if attempt < SYNTH_RETRY:
@@ -412,13 +440,13 @@ class KuntaiTTS(BaseTTS):
                                    attempt + 1, SYNTH_RETRY + 1)
                     time.sleep(0.2)
                     continue
-                self._last_primary_error = str(e)
-                self._fallback_until = time.time() + FALLBACK_COOLDOWN
+                self._synth_failed(str(e), current)
                 logger.warning("[TTS] 150 synth timeout; fallback")
                 return None, None
             except Exception as e:
-                self._last_primary_error = str(e)
-                self._fallback_until = time.time() + FALLBACK_COOLDOWN
+                if not current():
+                    return None, None
+                self._synth_failed(str(e), current)
                 logger.warning("[TTS] 150 synth failed: %s; fallback", e)
                 return None, None
         if audio is None:
@@ -436,11 +464,11 @@ class KuntaiTTS(BaseTTS):
             {"status": "end", "text": caption_text(text, textevent), **(textevent or {})},
         )
 
-    def _feed(self, audio, text, textevent, start: bool, end: bool):
+    def _feed(self, audio, text, textevent, start: bool, end: bool, current):
         idx = 0
         total = len(audio)
         ended = False
-        while idx < total and self.state == State.RUNNING:
+        while idx < total and current():
             chunk = audio[idx:idx + self.chunk]
             if len(chunk) < self.chunk:
                 chunk = np.pad(chunk, (0, self.chunk - len(chunk)))
@@ -451,146 +479,115 @@ class KuntaiTTS(BaseTTS):
                 ep = {"status": "end", "text": caption_text(text, textevent)}
                 ended = True
             ep.update(textevent or {})
+            if not current():
+                break
             self.parent.put_audio_frame(chunk, ep)
             idx += self.chunk
         return idx, ended
 
-    def _feed_presynth(self, pieces, speed, sid, text, textevent):
-        """旧行为：先把整句的所有片段并行合成完，再按顺序喂。
+    def _feed_pieces(self, pieces, speed, sid, text, textevent, generation):
+        """首片/预取/旧整句模式共用按序消费路径，只有队列线程可以喂帧。
 
-        段间不会因合成产生空档，代价是首声要等全部分片合成完。
+        requests.post 不可抢占；打断时不等在途请求，不把取消误判成一次失败。
+        未返回的请求仍占用并发额度，槽位用尽时只等首个必需片，不为预取阻塞。
         """
-        sent_any = False
-        ended = False
-        total_samples = 0
-        src_sr = None
-        with ThreadPoolExecutor(max_workers=min(4, len(pieces))) as pool:
-            synths = list(pool.map(lambda p: self._synth(p, speed, sid), pieces))
-        for ci, (audio, piece_sr) in enumerate(synths):
-            if self.state != State.RUNNING:
-                break
-            src_sr = piece_sr or src_sr
-            if audio is None or len(audio) == 0:
-                if sent_any:
-                    # 前面分片已经播出去了：整句交给兜底会重播一遍，只补 end。
-                    logger.warning("[TTS] 150 failed mid-sentence; stop without replay")
-                    self._send_end(text, textevent)
-                elif self._speak_fallback(text, textevent):
-                    logger.warning("[TTS] 150 failed before feed; SenseTime fallback chars=%d", len(text))
-                return None
-            is_last = ci == len(pieces) - 1
-            fed, piece_ended = self._feed(audio, text, textevent, start=not sent_any, end=is_last)
-            if fed:
-                sent_any = True
-                total_samples += fed
-            if piece_ended:
-                ended = True
-        return sent_any, ended, total_samples, src_sr
-
-    def _feed_first_piece_fast(self, pieces, speed, sid, text, textevent):
-        """先并行合成前 HEAD 片再开始喂；其余分片有界 lookahead 并行、严格按序喂。
-
-        HEAD=1 时第 1 片可用即喂（首声最快）；HEAD>1 时等前 HEAD 片都合成完再喂，
-        首声推迟到 max(前 HEAD 片)，换来段间不因合成等待而欠载。后续分片未就绪时
-        阻塞等待，不插入静音或伪造帧；中断（state != RUNNING）时不再喂后续分片。
-        合成与喂入都按分片下标顺序，保证不重排、不跳片。
-        """
-        sent_any = False
-        ended = False
-        total_samples = 0
-        src_sr = None
-        head = min(max(1, FIRST_PIECE_HEAD), len(pieces))
-        pool = None
-        head_pool = None
+        cancelled = Event()
         pending = deque()
-        next_submit = head
-        window = max(0, min(LOOKAHEAD_WORKERS, len(pieces) - head))
+        next_submit = 0
+        # 给打断后新句留一个额度；预取只占其余槽位。
+        window = self._workers - 1
+        head = min(FIRST_PIECE_HEAD, len(pieces)) if FIRST_PIECE_FAST else len(pieces)
 
-        def consume(ci, audio, piece_sr):
-            nonlocal sent_any, ended, total_samples, src_sr
-            src_sr = piece_sr or src_sr
-            if audio is None or len(audio) == 0:
-                if sent_any:
-                    # 前面分片已经播出去了：整句回退会重播一遍，只补 end。
-                    logger.warning("[TTS] 150 failed mid-sentence; stop without replay")
-                    self._send_end(text, textevent)
-                elif self._speak_fallback(text, textevent):
-                    logger.warning("[TTS] 150 failed before feed; SenseTime fallback chars=%d", len(text))
-                return False
-            is_last = ci == len(pieces) - 1
-            fed, piece_ended = self._feed(
-                audio, text, textevent, start=not sent_any, end=is_last,
-            )
-            if fed:
-                sent_any = True
-                total_samples += fed
-            if piece_ended:
-                ended = True
-            return True
+        def current():
+            return (not cancelled.is_set() and generation == self._generation
+                    and self.state == State.RUNNING)
 
-        try:
-            if window:
-                # 先启动后续分片预取，缩短 HEAD 片播完后的等待。
-                pool = ThreadPoolExecutor(max_workers=window, thread_name_prefix="kuntai-la")
-                while next_submit < len(pieces) and len(pending) < window:
-                    pending.append(pool.submit(self._synth, pieces[next_submit], speed, sid))
-                    next_submit += 1
-            if head > 1:
-                head_pool = ThreadPoolExecutor(max_workers=head, thread_name_prefix="kuntai-head")
-                head_futs = [head_pool.submit(self._synth, pieces[j], speed, sid) for j in range(head)]
-            else:
-                head_futs = None
+        def synth(piece):
+            # 保留 _synth(text, speed, sid) 接口；工作线程不能读下一句的代次。
+            self._work.current = current
+            try:
+                if current():
+                    return self._synth(piece, speed, sid)
+            finally:
+                del self._work.current
 
-            # 等前 HEAD 片全部就绪后再喂第 1 片，保证这几片之间没有合成空档。
-            head_results = []
-            for ci in range(head):
-                if ci == 0 and head_futs is None:
-                    result = self._synth(pieces[0], speed, sid)
-                else:
-                    try:
-                        result = head_futs[ci].result()
-                    except TTSConfigError:
-                        raise
-                    except Exception:
-                        logger.exception("[TTS] piece %d synth crashed:", ci)
-                        result = (None, None)
-                head_results.append(result)
-                if self.state != State.RUNNING:
-                    break
-
-            for ci, (audio, piece_sr) in enumerate(head_results):
-                if self.state != State.RUNNING:
-                    break
-                if not consume(ci, audio, piece_sr):
-                    return None
-
-            for ci in range(head, len(pieces)):
-                if self.state != State.RUNNING:
-                    break
-                fut = pending.popleft()
+        def fill(required):
+            nonlocal next_submit
+            while current() and next_submit < len(pieces) and len(pending) < window:
+                if not self._slots.acquire(timeout=0.02 if required and not pending else 0):
+                    if pending or not required:
+                        break
+                    continue
                 try:
-                    audio, piece_sr = fut.result()
+                    future = self._pool.submit(synth, pieces[next_submit])
+                except Exception:
+                    self._slots.release()
+                    raise
+                future.add_done_callback(lambda _: self._slots.release())
+                pending.append(future)
+                next_submit += 1
+
+        sent_any = ended = False
+        total_samples = 0
+        src_sr = None
+        ready = []
+        try:
+            for ci in range(len(pieces)):
+                fill(required=True)
+                if not current():
+                    break
+                future = pending[0]
+                while current() and not future.done():
+                    wait((future,), timeout=0.02)
+                if not current():
+                    break
+                pending.popleft()
+                try:
+                    result = future.result()
                 except TTSConfigError:
-                    if sent_any:
+                    if sent_any and current():
                         self._send_end(text, textevent)
                     raise
                 except Exception:
                     logger.exception("[TTS] piece %d synth crashed:", ci)
-                    audio, piece_sr = None, None
-                while next_submit < len(pieces) and len(pending) < window:
-                    pending.append(pool.submit(self._synth, pieces[next_submit], speed, sid))
-                    next_submit += 1
-                if not consume(ci, audio, piece_sr):
-                    return None
+                    result = (None, None)
+                ready.append(result)
+                fill(required=False)
+                # 旧模式须等全句；流式模式只等 HEAD 片，后面每片就绪即喂。
+                if ci + 1 < head:
+                    continue
+                for index, item in enumerate(ready, ci + 1 - len(ready)):
+                    if not current():
+                        break
+                    audio, piece_sr = item
+                    src_sr = piece_sr or src_sr
+                    if audio is None or len(audio) == 0:
+                        cancelled.set()
+                        if sent_any:
+                            # 已播出的分片不能整句重播。
+                            logger.warning("[TTS] 150 failed mid-sentence; stop without replay")
+                            self._send_end(text, textevent)
+                        else:
+                            self._speak_fallback(text, textevent)
+                        return None
+                    fed, piece_ended = self._feed(
+                        audio, text, textevent, start=not sent_any, end=index == len(pieces) - 1, current=current,
+                    )
+                    sent_any |= bool(fed)
+                    total_samples += fed
+                    ended |= piece_ended
+                ready.clear()
         finally:
-            for executor in (pool, head_pool):
-                if executor is not None:
-                    # 中断/回退后立即返回：丢弃在途合成，避免 TTS 线程被超时阻塞。
-                    executor.shutdown(wait=False, cancel_futures=True)
+            cancelled.set()
+            for future in pending:
+                future.cancel()
         return sent_any, ended, total_samples, src_sr
 
     def txt_to_audio(self, msg: tuple[str, dict]):
         global BACKEND
+        generation = self._generation
+        if self.state != State.RUNNING:
+            return
         text, textevent = msg
         text = (text or "").strip()
         if not text:
@@ -616,10 +613,9 @@ class KuntaiTTS(BaseTTS):
                 logger.info("[TTS] SenseTime fallback chars=%d", len(text))
             return
 
-        runner = self._feed_first_piece_fast if FIRST_PIECE_FAST else self._feed_presynth
-        result = runner(pieces, speed, sid, text, textevent)
-        if result is None:
-            return  # 已回退到 SenseTime/Edge
+        result = self._feed_pieces(pieces, speed, sid, text, textevent, generation)
+        if result is None or generation != self._generation:
+            return  # 已回退或代次已清空，不补发旧句的尾帧。
         sent_any, ended, total_samples, src_sr = result
 
         if sent_any and not ended:
