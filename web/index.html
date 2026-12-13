@@ -2635,8 +2635,17 @@ function stageHasProgrammePixels(video) {
         !!video.srcObject?.getVideoTracks?.().some(track => track.readyState === 'live' && !track.muted);
 }
 function stagePresentedFrameAgeMs() {
-    const s = stageFrameWatch;
-    if (!s || !s.observed || s.video !== activeStageVideo() || s.stream !== s.video.srcObject
+    const s = stageFrameWatch, video = activeStageVideo();
+    // PPT and fullscreen transitions can retire the observer just after the
+    // 2 s watchdog tick. Re-arm it on demand before the 1.8 s output deadline;
+    // only a subsequent compositor callback can prove the new surface.
+    if (!s || s.video !== video || s.stream !== video?.srcObject) {
+        if (!manualDisconnect && connState === 'connected' && drivingState === 'live' &&
+            video?.srcObject === _remoteVideoStream && stageHasProgrammePixels(video) &&
+            typeof video.requestVideoFrameCallback === 'function') visibleStageVideoStalled();
+        return null;
+    }
+    if (!s.observed
         || !stageSurfaceCanPresent(s.video) || s.video.paused || s.video.ended
         || !s.stream?.getVideoTracks?.().some(track => track.readyState === 'live')) return null;
     return Math.max(0, Math.round(performance.now() - s.at));
