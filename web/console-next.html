@@ -267,6 +267,9 @@ html[data-theme="light"] .kpi.good .kpi-value{color:#15803d}
 .diag-checks li[data-tone=bad] .mark{color:var(--live)}
 .diag-checks .msg{min-width:0;overflow-wrap:anywhere}
 .host-surface-choice{display:grid;grid-template-columns:minmax(110px,144px) minmax(0,1fr);align-items:center;gap:7px 12px;padding:10px 0 14px;border-bottom:1px solid var(--line)}.host-surface-choice h4{grid-column:1/-1;margin:0}.host-library .host-surface-choice img{grid-column:1;grid-row:2/6;width:100%;height:auto;aspect-ratio:16/9;object-fit:contain;border-radius:6px}.host-surface-choice label{font-size:.78em;color:var(--soft)}.host-surface-choice select,.host-surface-choice button{grid-column:2;min-width:0}.host-surface-choice small{grid-column:1/-1;color:var(--soft)}
+#localStage{display:block;width:100%;aspect-ratio:16/9;border:0;background:#111}
+#program:has(+ #localStage){display:none!important}
+#localStageButton:not([hidden]){margin:6px 12px;align-self:center;min-height:40px}
 </style><link rel="stylesheet" href="/assets/deck-desk.css"><link rel="stylesheet" href="/assets/materials-hub.css?v=20261211-hub"><link rel="stylesheet" href="/assets/host-profile.css?v=4"><link rel="stylesheet" href="/assets/meeting-agenda-desk.css?v=20261210-doc"><link rel="stylesheet" href="/assets/director-agenda-board.css?v=20261212-cue-actions&amp;inline=2"><script defer src="/assets/theme.js"></script><script src="/assets/js/control-token.js?v=20261211-tokenpersist"></script>
 <style id="kv-polish-v4">
 /* 编导台 · 工艺打磨：面板层次 / 侧栏交互反馈（只做质感，不改布局与逻辑） */
@@ -738,7 +741,7 @@ let frameTimer=null,frameBusy=false,frameTs=0,frameBlobUrl='',programInViewport=
 function liveFrameUsable(){
  const stage=window.KunyuRehearsal?.state?.stage||{};
  // 舞台页在后台/被遮挡时 Chrome 回传的是黑帧，贴到播出窗会周期性闪黑。
- if(stage.online&&stage.viewport?.visible===false)return false;
+ if(stage.online===false||stage.stale||stage.viewport?.visible===false)return false;
  const f=stage.frame||{};
  if(f.available&&Number(f.width)>0&&Number(f.height)>0&&(Number(f.width)<64||Number(f.height)<64))return false;
  return true;
@@ -2272,6 +2275,34 @@ function mountRehearsal(){
    '<button type="button" id="rbReconnect" hidden title="等待大屏出画，可重连">重连画面</button>'+
    '<button type="button" id="rbEnd" hidden>结束会议</button>';
  $('studioHead').append(bar);
+ const localButton=button('本机开屏');
+ localButton.id='localStageButton';
+ localButton.hidden=true;
+ $('program').after(localButton);
+ let localScreen=null;
+ function canMount(st,s){
+   return formalEntry&&st.writable&&st.connected&&!st.lastError&&!endingMeeting&&!rehearsalSafe()
+     &&(!s.stage?.online||s.stage.stale||s.stage.viewport?.visible===false);
+ }
+ localButton.onclick=async()=>{
+   if(localScreen){
+     localScreen.remove();localScreen=null;
+     paintStatus();return;
+   }
+   localButton.disabled=true;
+   try{
+     const s=await KunyuRehearsal.freshState();
+     if(!canMount(KunyuRehearsal.status(),s)||localScreen)return;
+     firstStageGrant=stageSetupKey();
+     const screen=document.createElement('iframe');
+     screen.id='localStage';screen.title='本机播出画面';screen.allow='autoplay; fullscreen';
+     screen.src='./index.html?show_control=1&director_screen=1';
+     localScreen=screen;
+     $('program').after(screen);
+     paintStatus();
+   }catch{note('请确认播控连接后重试','error')}
+   finally{localButton.disabled=false}
+ };
  const hiddenChip=el('span','');
  hiddenChip.id='stageHidden';hiddenChip.className='stage-hidden';hiddenChip.hidden=true;
  hiddenChip.setAttribute('role','status');
@@ -2282,7 +2313,7 @@ function mountRehearsal(){
    const stage=state?.stage;
    const needsFrame=state?.program?.scene==='avatar_live'&&state.graphic?.program?.layout!=='full'&&state.graphic?.program?.kind!=='deck';
    // 与舞台的 6 秒停帧判据对齐。轮询卡住时，旧的 presented 不能一直算作新证据。
-   const text=directorSurfaceHint(state)||(needsFrame&&!directorFrameFresh(state)?'大屏待确认':'');
+   const text=stage?.online&&!stage.stale&&stage.viewport?.visible===false?'舞台页在后台':directorSurfaceHint(state)||(needsFrame&&!directorFrameFresh(state)?'大屏待确认':'');
    if(!text){
      const remaining=6000-directorReportAge(state)-(needsFrame?state.avatar.video.last_frame_age_ms:0);
      checkTimer=setTimeout(()=>{paintStageOutputHint(state);paintAvatarLink?.()},Math.ceil(remaining));
@@ -2322,6 +2353,8 @@ function mountRehearsal(){
    }
    function noSpeechChannel(){
      const s=KunyuRehearsal.state;
+     if(!localScreen&&formalEntry&&(s?.stage?.stale||s?.stage?.viewport?.visible===false||!s?.stage?.online))
+       return '本次未发送。请点「本机开屏」或在另一台设备打开大屏，出画后重新播报。';
      if(s?.stage?.stale||s?.avatar?.desired==='connected')
        return '大屏尚未就绪，本次未发送。恢复后请重新播报。';
      return '本次未发送。请先点顶部「打开大屏」，再重新播报。';
@@ -2909,7 +2942,9 @@ function mountRehearsal(){
    gate();
    try{paintAvatarLink?.()}catch(_){}
    const entry=directorStageEntry(st,live);
-   $('rbStageOpen').hidden=!entry.open;
+   localButton.hidden=!localScreen&&!canMount(st,live);
+   localButton.textContent=localScreen?'关闭本机屏':'本机开屏';
+   $('rbStageOpen').hidden=!!localScreen||!entry.open;
    $('rbConnect').hidden=entry.open||!entry.prepare;
    $('rbConnect').disabled=preparingAvatar;
    $('rbReconnect').hidden=!entry.reconnect;

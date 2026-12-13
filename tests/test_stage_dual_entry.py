@@ -52,6 +52,10 @@ class ColourProgramme:
     def add_msgqueue(self, q):
         self.msgqueues.append(q)
 
+    def put_msg_txt(self, text, info):
+        for q in self.msgqueues:
+            q.put(json.dumps({"status":"start","text":text,"cue_id":"test"}))
+
     def flush_talk(self):
         pass
 
@@ -281,6 +285,33 @@ class DualEntry(unittest.IsolatedAsyncioTestCase):
         desk, stage = await self.desk_and_stage(self.proxy_url + "/kunyu")
         await self.verify_playout(desk, stage, "webrtc")
         self.assertEqual(self.offers, 1)
+
+    async def test_mobile_director_same_tab(self):
+        desk=await self.context.new_page()
+        await desk.set_viewport_size({"width":360,"height":680})
+        desk.on("pageerror",lambda e: self.errors.append(str(e)))
+        await desk.goto(self.proxy_url+"/kunyu/console-next.html?rehearsal=1&remote=1")
+        await desk.locator("#directorConsentAllow").click(timeout=6000)
+        await desk.locator("#localStageButton").click(timeout=5000)
+        await desk.wait_for_selector("#localStage",timeout=4000)
+        stage=await (await desk.query_selector("#localStage")).content_frame()
+        await stage.wait_for_url("**/index.html?**",timeout=5000)
+        await stage.wait_for_function("window.ShowAgent && drivingState==='live' && activeStageVideo().videoWidth===160",timeout=15000)
+        self.assertEqual(len(self.context.pages),1)
+        self.assertTrue(await stage.evaluate("""() => {
+            const r=activeStageVideo().getBoundingClientRect();
+            return r.width>=innerWidth*.9 && r.height>=innerHeight*.8 &&
+                r.top>=-2 && r.bottom<=innerHeight+2;
+        }"""))
+        sid=await stage.evaluate("sessionid")
+        await desk.wait_for_function("sid=>KunyuRehearsal.state.avatar.sessionid===sid",arg=sid,timeout=6000)
+        await desk.locator("#speech").fill("字幕验收",timeout=4000)
+        await desk.locator("#say").click(timeout=4000)
+        await desk.locator("#programMonitorName").scroll_into_view_if_needed()
+        await stage.locator("#vcLine",has_text="字幕验收").wait_for(timeout=4000)
+        self.assertEqual(self.errors,[])
+        await desk.locator("#localStageButton").click()
+        self.assertEqual(await desk.locator("#localStage").count(),0)
 
     async def test_lan_native_webrtc(self):
         desk, stage = await self.desk_and_stage(self.lan)
