@@ -10,6 +10,7 @@ import os
 import re
 import time
 from collections import deque
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -121,6 +122,7 @@ class KuntaiTTS(BaseTTS):
         self._last_primary_error = None
         # 降级换音色只提示一次，避免每句刷日志。
         self._edge_notice_logged = False
+        self._cfg_warnings = deque(maxlen=64)
 
     def flush_talk(self):
         super().flush_talk()
@@ -129,10 +131,43 @@ class KuntaiTTS(BaseTTS):
         if self._edge_tts is not None:
             self._edge_tts.flush_talk()
 
+    def _warn_cfg(self, field, value, replacement):
+        # 按字段和值去重；只记有限个摘要，不保留或打印外部传入的原文。
+        kind = type(value).__name__
+        if isinstance(value, float):
+            value = value.hex()  # 不同 NaN 实例也要去重
+        key = (field, kind, hash(value) if isinstance(value, (str, int)) else None)
+        if key not in self._cfg_warnings:
+            self._cfg_warnings.append(key)
+            logger.warning("[TTS] invalid tts.%s (%s); using %s", field, kind, replacement)
+
     def _cfg(self, textevent):
-        cfg = (textevent or {}).get("tts", {}) or {}
-        speed = float(cfg.get("speed", DEFAULT_SPEED) or DEFAULT_SPEED)
-        sid = int(cfg.get("sid", DEFAULT_SID) or DEFAULT_SID)
+        cfg = (textevent or {}).get("tts")
+        if cfg is None:
+            cfg = {}
+        elif not isinstance(cfg, Mapping):
+            self._warn_cfg("config", cfg, "defaults")
+            cfg = {}
+
+        raw_speed = cfg.get("speed", DEFAULT_SPEED)
+        try:
+            speed = float(raw_speed) if not isinstance(raw_speed, bool) else float("nan")
+        except (TypeError, ValueError, OverflowError):
+            speed = float("nan")
+        if not 0.5 <= speed <= 2.0:
+            if not np.isfinite(speed):
+                speed = DEFAULT_SPEED if np.isfinite(DEFAULT_SPEED) else 1.0
+            speed = min(2.0, max(0.5, speed))
+            self._warn_cfg("speed", raw_speed, speed)
+
+        raw_sid = cfg.get("sid", DEFAULT_SID)
+        try:
+            if isinstance(raw_sid, bool) or (isinstance(raw_sid, float) and not raw_sid.is_integer()):
+                raise ValueError("not an integer speaker id")
+            sid = int(raw_sid)  # 显式的 0 也是合法音色，不用 or 覆盖
+        except (TypeError, ValueError, OverflowError):
+            sid = DEFAULT_SID
+            self._warn_cfg("sid", raw_sid, sid)
         return speed, sid
 
     @staticmethod
@@ -519,6 +554,15 @@ class KuntaiTTS(BaseTTS):
             logger.info("[TTS] skip non-speech text: %r", text[:20])
             return
         speed, sid = self._cfg(textevent)
+        # 降级后端也会读事件里的语速；只改副本，保留未指定字段的后端默认值。
+        cfg = (textevent or {}).get("tts")
+        if cfg is not None:
+            clean = dict(cfg) if isinstance(cfg, Mapping) else {}
+            if "speed" in clean:
+                clean["speed"] = speed
+            if "sid" in clean:
+                clean["sid"] = sid
+            textevent = {**textevent, "tts": clean}
         pieces = self._split(text)
         t0 = time.time()
 
