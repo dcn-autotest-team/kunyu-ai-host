@@ -135,6 +135,33 @@ class QuietDirector(unittest.IsolatedAsyncioTestCase):
     async def test_authorized_open_respects_other_director_while_loading(self):
         await self._open_first_stage('lease_takeover')
 
+    async def test_remote_screen_waits_for_visible_receipt_then_connects_once(self):
+        await self.authorize('授权接管')
+        self.assertTrue(await self.page.locator('#rbStageOpen').is_visible())
+        screen = await self.browser.new_page(viewport={"width":360,"height":680})
+        self.addAsyncCleanup(screen.close)
+        offered = asyncio.Event()
+        release = asyncio.Event()
+        async def hold(route):
+            offered.set()
+            await release.wait()
+            await route.fulfill(status=503,json={"message":"fixture"})
+        await screen.route('**/offer',hold)
+        await screen.add_init_script("window.KUNYU_ICE_SERVERS=[]")
+        actions=[]
+        self.page.on('request', lambda q: actions.append(q.post_data_json['action'])
+                     if q.method=='POST' and q.url.endswith('/api/show/command') else None)
+        try:
+            await screen.goto(self.base+'/index.html')
+            await asyncio.wait_for(offered.wait(),8)
+            await self.page.evaluate('KunyuRehearsal.refresh()')
+            self.assertEqual(actions,['avatar_start'])
+            self.assertTrue(await screen.locator('#videoEmpty').is_visible())
+            for selector in ('#videoStatus','.player-actions','#btnStop'):
+                self.assertFalse(await screen.locator(selector).is_visible(),selector)
+        finally:
+            release.set()
+
     async def test_offline_consent_has_no_delayed_start(self):
         await self.authorize('授权接管')
         self.assertTrue(await self.page.locator('#rbStageOpen').is_visible())

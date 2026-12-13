@@ -203,6 +203,8 @@ class DualEntry(unittest.IsolatedAsyncioTestCase):
     async def test_blocked_ice_falls_back_without_replacing_other_viewer(self):
         # A native LAN viewer is already receiving this programme. Only the
         # external stage is put behind an unavailable TURN/relay-only policy.
+        # A read-only observer can join a programme but cannot create it.
+        await self.rtc.ensure_program_session("fixture-live")
         observer = await self.context.new_page()
         await observer.goto(self.lan + "/assets/kutai-logo.png")
         sid = await observer.evaluate("""async () => {

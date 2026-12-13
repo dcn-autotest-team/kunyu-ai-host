@@ -599,6 +599,9 @@
         .stage-card[data-connection="idle"] {
             --cover-controls-h: 56px;
         }
+        body.directed-stage :is(#btnStop, #btnRecToggle, #videoStatusRetry),
+        body.directed-stage .kt-video-frame:is(.is-opening, .is-error) > .player-actions,
+        body.directed-stage #videoStatus { display: none !important; }
         .stage-card[data-connection="idle"] .player-actions,
         .stage-card[data-connection="idle"] > .stage-controls:has(.caption-settings[hidden]):not(:has(.monitor-notice.show)) { display: none; }
         .stage-card[data-connection="idle"] .video-empty {
@@ -1924,7 +1927,7 @@ function tickOpening() {
     if (retry) retry.style.display = s >= 25 ? '' : 'none';
 }
 
-function beginOpening(audience = false) {
+function beginOpening(audience = !window.__kunyuStandalone) {
     clearFirstFrameWatch();
     clearTimeout(_openingHideTimer);
     _answerAppliedAt = null; _remoteVideoStream = null; _sawRemoteFrame = false;
@@ -2247,7 +2250,7 @@ function renderStageMediaState() {
     if (liveChip && liveText) {
         liveChip.classList.toggle('is-live', live);
         liveChip.classList.toggle('is-wait', connState === 'connecting' || (connState === 'connected' && !live));
-        liveText.textContent = connState === 'connected' ? (live ? '直播中' : '等待首帧') : (connState === 'connecting' ? '连接中…' : '未连接');
+        liveText.textContent = !live && !window.__kunyuStandalone ? '待机' : connState === 'connected' ? (live ? '直播中' : '等待首帧') : (connState === 'connecting' ? '连接中…' : '未连接');
     }
 }
 
@@ -2259,6 +2262,7 @@ function updateStatus(state) {
     if (connState === 'connected') {
         everConnected = true;
         clearTimeout(autoReconnectTimer);
+        autoReconnectTimer = null;
         badge.className = 'session-badge connected';
         badge.innerHTML = '<span class="status-dot on"></span>已连接';
         stopConnectTimer();
@@ -2978,8 +2982,12 @@ async function tryDelayedFirstFrame() {
 }
 function recoverOnStageReturn() {
     if (drivingState === 'delayed') void tryDelayedFirstFrame();
-    if (httpsStageRoute?.pending && !pc && !manualDisconnect && canSwitchStageMedia()) {
-        retryStageMedia(connectSeq, null);
+    if (httpsStageRoute) {
+        // 同源媒体只能续接原节目，不能因重新联网而绕开拒绝或重新建会。
+        if (httpsStageRoute.pending && !pc && !manualDisconnect && canSwitchStageMedia()) {
+            retryStageMedia(connectSeq, null);
+        }
+        return;
     }
     // 服务重启/页面刚从观众屏升回主舞台时，控制面会重新发媒体授权；
     // 没有 pc、没有待执行的重连计时、用户也没主动断开，就立即重建画面。
@@ -3106,7 +3114,7 @@ async function start(resumeOnlySid = '') {
     // 先切到「连接中」：服务等服务端建会话期间，按钮和角标都要说真话
     updateStatus('connecting');
     beginOpening();
-    setVideoEmpty('正在连接数字人…');
+    if (window.__kunyuStandalone) setVideoEmpty('正在连接数字人…');
     if (!resumeOnlySid && canSwitchStageMedia() && document.querySelector('meta[name="kunyu-base-path"]') &&
         !window.KunyuStageMedia.hasTurn(window.KUNYU_ICE_SERVERS) && switchStageMedia(mySeq, null)) return;
     const config = { sdpSemantics: 'unified-plan' };
@@ -3282,6 +3290,7 @@ function scheduleAutoReconnect(kind, knownSid = '') {
     const generation = connectSeq;
     clearTimeout(autoReconnectTimer);
     autoReconnectTimer = setTimeout(() => {
+        autoReconnectTimer = null;
         if (manualDisconnect || generation !== connectSeq || sid !== (sessionid || storedStageSession())) return;
         if (kind === 'stalled' && (connState !== 'connected' || !visibleStageVideoStalled())) {
             // Frames may have resumed during the reconnect grace period.
@@ -4276,9 +4285,8 @@ async function pollStageSidebar() {
     const data = body && body.data;
     if (!data) return;
     const brain = data.brain;
-    // 会议进行中打开/刷新舞台页：自动接回画面（同标签页刷新会续接同一节目，
-    // 新标签页则作为观众加入，不重复渲染）。
-    if (!_autoAttachTried && !everConnected && !pc && !connectAbort && !manualDisconnect
+    // 只有独立模式跟随会议状态。受控首页只接收编导的连接意图。
+    if (window.__kunyuStandalone && !_autoAttachTried && !everConnected && !pc && !connectAbort && !manualDisconnect
             && !isDisplayPage()
             && brain && (brain.state === 'discussing' || brain.state === 'closing')) {
         _autoAttachTried = true;
@@ -5613,7 +5621,10 @@ initCaptionUi();
         // 资料层用哪套数据源：Show Control 生效时只认 show state 的 graphic；
         // 回滚/旧服务器（legacy）才退回 host_log + DataChannel 自动上屏。
         window.__kunyuShowControl = !!on;
+        document.body.classList.toggle('directed-stage', on || !standalone);
+        window.__kunyuStandalone = !on && standalone;
         document.getElementById('btnStart').hidden = on || !standalone;
+        renderStageMediaState();
         applyStageCaptionPolicy(!on && standalone ? 'local' : 'pending');
         syncDirectedProjection();
     }
@@ -5666,6 +5677,10 @@ window.addEventListener('pagehide', function () {
 });
 window.addEventListener('pageshow', function (event) {
     if (!event.persisted || manualDisconnect) return;
+    if (!window.__kunyuStandalone) {
+        recoverOnStageReturn();
+        return;
+    }
     // 从 bfcache 回来时服务端已收到 pagehide leave；重新接回同一节目。
     try { start(); } catch (e) { /* ignore */ }
 });

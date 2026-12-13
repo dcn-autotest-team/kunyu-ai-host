@@ -2748,12 +2748,29 @@ function mountRehearsal(){
  // 接管播控后数字人自动上线：这是产品要求（2026-12-11）——只要拿到控制权，
  // 舞台页在线且还没有在连/已连的媒体，就立刻写连接意图。
  let autoConnectingAvatar=false,firstStageGrant=null;
- // 只接受这次接管者亲自打开的同源大屏。仅在内存中有效，任何停止、切场或交接都使它失效。
+ // 只接受本次接管后上线的主舞台。仅在内存中有效，任何停止、切场或交接都使它失效。
  function stageSetupKey(){
    const s=KunyuRehearsal.state,st=KunyuRehearsal.status();
    return st.writable&&!st.lastError&&!rundownProblem&&!endingMeeting&&!rehearsalSafe()
      &&s.avatar?.desired==='disconnected'&&s.avatar.conn==='idle'&&!s.avatar.sessionid
      ?JSON.stringify([st.leaseId,st.lease.control_run,s.revision,s.meeting?.instance_id,rundownId,meetingWorkspaceKey]):null;
+ }
+ // 另一台设备打开大屏时没有窗口句柄，按主舞台回执确认，只消费一次授权。
+ function prepareRemoteStage(s){
+   const grant=firstStageGrant;
+   if(!grant)return;
+   if(grant!==stageSetupKey()){firstStageGrant=null;return}
+   function ready(current){
+     return grant===stageSetupKey()&&directorStageEntry(KunyuRehearsal.status(),current).prepare
+       &&current.stage.viewport?.visible===true&&current.stage.applied_revision===current.revision;
+   }
+   if(preparingAvatar||autoConnectingAvatar||!ready(s))return;
+   firstStageGrant=null;
+   preparingAvatar=true;
+   checkedOutput('avatar_start',{},s,KunyuRehearsal.status().leaseId,ready)
+     .then(()=>note('已请求连接数字人，等待大屏出画','stage'))
+     .catch(()=>note('连接未确认，请核对大屏状态。','error'))
+     .finally(()=>{preparingAvatar=false;paintStatus()});
  }
  async function prepareOpenedStage(win){
    const grant=firstStageGrant;
@@ -2794,15 +2811,20 @@ function mountRehearsal(){
    // “连接中”造成“画面正在恢复”的错觉。
    const stage=s.stage||{};
    firstStageGrant=null;
-   if(!stage.online||stage.stale){
+   if(!stage.online||stage.stale||stage.viewport?.visible===false){
      if(formalEntry)firstStageGrant=stageSetupKey();
+     if(firstStageGrant){
+       note('请打开大屏，或在投屏设备上打开首页，数字人将自动连接。','stage');
+       paintStatus();
+       return true;
+     }
      return false;
    }
    // 尚未收到 page 的瞬态不拦；明确指向别的页面（如 host.html）时不发连接指令。
    if(stage.page&&!['index','index.html'].includes(stage.page))return false;
    const a=s.avatar||{};
    // 已在连/已连（含 connecting）就不打断，卡住的连接由舞台自己的超时看护处理。
-   if((a.desired==='connected'||a.sessionid)&&['connected','connecting','new','checking'].includes(a.conn))return false;
+   if(a.video?.presented===true||['connected','connecting','new','checking'].includes(a.conn))return false;
    const action=a.desired==='connected'?'avatar_reconnect':'avatar_start';
    autoConnectingAvatar=true;paintStatus();
    try{
@@ -2845,11 +2867,14 @@ function mountRehearsal(){
      if(entryConsidered||!freeForConsent(st)||document.querySelector('dialog[open]'))return;
      entryConsidered=true;entryPlan=rundownId;consent.showModal();
    }
-   offeredConnect=directorStageEntry({...st,writable:true},live).prepare;
+   const entry=directorStageEntry({...st,writable:true},live);
+   const needsResume=entry.reconnect&&live.avatar?.conn==='idle';
+   offeredConnect=!entry.open&&(entry.prepare||needsResume);
    $('directorConsentAllow').textContent=offeredConnect?'授权并连接':'授权接管';
-   $('directorConsentHint').textContent=offeredConnect?'接管导播并连接数字人，不切换大屏画面。':
-     !st.stageOnline&&live.avatar?.desired==='disconnected'&&live.avatar.conn==='idle'&&!live.avatar.sessionid&&!rehearsalSafe()
-       ?'接管后点「打开大屏」，自动连接数字人。':'接管后保留当前画面与声音。';
+   $('directorConsentHint').textContent=needsResume?'接管后自动重连数字人，保留当前节目。':offeredConnect?'接管导播并连接数字人，不切换大屏画面。':
+     entry.open&&live.avatar?.desired==='disconnected'&&live.avatar.conn==='idle'&&!live.avatar.sessionid&&!rehearsalSafe()
+       ?'接管后点「打开大屏」，或在投屏设备打开首页，数字人将自动连接。':
+       entry.open?'接管后请打开大屏或将已有大屏切回前台。':'接管后保留当前画面与声音。';
  }
  $('directorConsentSkip').onclick=()=>consent.close();
  $('directorConsentAllow').onclick=async()=>{
@@ -2891,6 +2916,7 @@ function mountRehearsal(){
    $('rbReconnect').disabled=reconnectingAvatar;
    $('rbAcquire').disabled=!st.connected||!!st.lastError;
    paintEntryConsent(st,live);
+   prepareRemoteStage(live);
  }
  async function write(action,args,label){
    try{await KunyuRehearsal.command(action,args||{});note(label,'stage')}
