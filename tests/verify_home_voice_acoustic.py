@@ -98,7 +98,10 @@ class Room extends AudioWorkletProcessor {
       let echo = 0;
       // Slowly changing delay is an interpolation, not a tone-frequency switch.
       const extra = c.moving ? 21*Math.sin(t / 2900) : 5*Math.sin(t / 3700);
-      for (const [delay, gain] of c.taps) {
+      // A speaker / Bluetooth route change alters BOTH the gain and the
+      // delay; this is still the same answer, not a new near-end voice.
+      const path = c.switchAt && t < c.switchAt ? [[1152,.16]] : c.taps;
+      for (const [delay, gain] of path) {
         const idx = n + 16000 - delay - extra, left = Math.floor(idx), w = idx - left;
         echo += gain * ((1-w)*this.history[left%16000] + w*this.history[(left+1)%16000]);
       }
@@ -205,7 +208,7 @@ class AudioFixture(unittest.IsolatedAsyncioTestCase):
         wave_reply(.23)
 
     async def run_case(self, name, taps, *, talk=False, noise=False, after=False, manual=False,
-                       moving=False, step=False, onset=10880, near=None, reply=None, pause=False):
+                       moving=False, step=False, onset=10880, near=None, reply=None, pause=False, switch_at=None):
         question, overlap = self.question, near or self.overlap
         lab = harness.VoiceCall()
         with mock.patch.multiple(harness, INIT=INIT, tone=reply or wave_reply):
@@ -216,7 +219,7 @@ class AudioFixture(unittest.IsolatedAsyncioTestCase):
                 await page.evaluate('c => room.port.postMessage(c)', {
                     'question': samples(question), 'talk': samples(overlap) if talk else None,
                     'taps': taps, 'onset': 43840 if after else onset, 'noise': noise,
-                    'moving': moving, 'step': step,
+                    'moving': moving, 'step': step, 'switchAt': switch_at,
                     'observe': 89600 if after else 59200,
                 })
                 if pause:
@@ -360,6 +363,15 @@ class Stress(AudioFixture):
 
 class DelayedOutput(AudioFixture):
     """AEC was reported active, but the handset still captures a late copy."""
+
+    async def test_route_change_cannot_become_a_question(self):
+        await self.run_case('speaker path changes mid-answer',
+                            [[12480,.92],[12784,-.19],[13664,.10]], switch_at=19360)
+
+    async def test_route_change_allows_real_speech(self):
+        await self.run_case('new voice over changed speaker route',
+                            [[12480,.92],[12784,-.19],[13664,.10]], switch_at=19360,
+                            talk=True, onset=17600)
 
     async def test_opposite_channels_do_not_restart_asr(self):
         await self.run_case('anti-phase playback, mic near left speaker', DIRECT, reply=opposite_reply)
