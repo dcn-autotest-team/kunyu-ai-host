@@ -330,7 +330,7 @@ class HostConnectionLossTest(unittest.TestCase):
 
 
 class HostCancelWhileConnectingTest(unittest.TestCase):
-    """连接中（/offer 未返回）点「关闭画面」后，必须能马上再点「打开画面」。
+    """连接中（/offer 未返回）点「关闭画面」后，必须能马上再点「连接画面」。
 
     旧代码 disconnect() 只递增 frameGen、不释放 connecting 锁；在途 connect()
     的 finally 又因为代次不一致而跳过，结果按钮永久停在禁用 +「正在打开…」，
@@ -372,9 +372,9 @@ class HostCancelWhileConnectingTest(unittest.TestCase):
                 " text: document.getElementById('btnConnect').innerText.trim()})"
             )
             self.assertEqual(state["phase"], "idle", state)
-            self.assertFalse(state["disabled"], "关闭画面后「打开画面」按钮必须恢复可点")
-            self.assertIn("打开画面", state["text"], state)
-            # 再点「打开画面」：必须真的开始第二次连接
+            self.assertFalse(state["disabled"], "关闭画面后「连接画面」按钮必须恢复可点")
+            self.assertIn("连接画面", state["text"], state)
+            # 再点「连接画面」：必须真的开始第二次连接
             page.evaluate("void connect()")
             page.wait_for_function("window.__offerRequests.length === 2", timeout=4000)
             browser.close()

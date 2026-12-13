@@ -89,16 +89,21 @@ class BoundHost(unittest.IsolatedAsyncioTestCase):
         p=await self.open(); await expect(p.locator('#agendaSub')).to_contain_text('已锁定')
         await p.evaluate('() => startLoopback()'); self.check('/api/meeting/start')
     async def test_playback(self):
-        p=await self.primed(); await p.locator('#btnPlaybackOnly').click()
+        p=await self.primed()
+        await p.locator('#hostStartOptions summary').click()
+        await p.locator('#btnPlaybackOnly').click()
         await p.wait_for_function('!starting'); self.check('/api/host/start')
         self.assertEqual(self.seen[0][1]['capture'],'none')
         self.assertIn('不应播的私人草稿',await p.evaluate("localStorage.getItem('kunyu_host_agenda_v1')"))
     async def test_preparation(self):
-        p=await self.primed(); await p.locator('#btnPrepareStart').click()
+        p=await self.primed()
+        await p.locator('#hostStartOptions summary').click()
+        await p.locator('#btnPrepareStart').click()
         await p.wait_for_function('!preparing'); self.check('/api/meeting/prepare')
     async def test_stale_or_live_never_starts(self):
         p=await self.primed()
         self.plan['cues'][0]['content']+='后改'
+        await p.locator('#hostStartOptions summary').click()
         await p.locator('#btnPlaybackOnly').click(); await p.wait_for_function('!starting')
         self.assertFalse(self.seen)
         self.plan['cues'][0]['content']='leader的台词'
@@ -111,6 +116,7 @@ class BoundHost(unittest.IsolatedAsyncioTestCase):
         base = str(self.server.make_url('/kunyu/host.html'))
         await self.p.goto(base)
         await self.p.evaluate("() => setSession('1601')")
+        await self.p.locator('#hostStartOptions summary').click()
         await self.p.locator('#btnPlaybackOnly').click()
         await self.p.wait_for_function('!starting')
         self.assertEqual(self.seen[-1][1]['agenda'],[{'title':'不应播的私人草稿','minutes':1}])
@@ -118,6 +124,7 @@ class BoundHost(unittest.IsolatedAsyncioTestCase):
         await self.p.goto(base+'?event_pack=test-pack')
         await self.p.wait_for_function('eventPackCache && eventPackCache.agenda')
         await self.p.evaluate("() => setSession('1601')")
+        await self.p.locator('#hostStartOptions summary').click()
         await self.p.locator('#btnPlaybackOnly').click()
         await self.p.wait_for_function('!starting')
         self.assertEqual(self.seen[-1][1]['agenda'][0]['id'],'pack-cue')
@@ -129,6 +136,7 @@ class BoundHost(unittest.IsolatedAsyncioTestCase):
         # Even if the host status poll says idle, this link is for an existing
         # meeting and must not start a replacement one with its old plan.
         await p.evaluate("() => setSession('1601')")
+        await p.locator('#hostStartOptions summary').click()
         await p.locator('#btnPlaybackOnly').click()
         await p.wait_for_function('!starting')
         self.assertFalse(self.seen)
