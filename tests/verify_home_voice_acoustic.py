@@ -386,6 +386,18 @@ class DelayedOutput(AudioFixture):
         await self.run_case('speech over loud route', self.reflected, moving=True,
                             switch_at=19400, limit=.48, reply=male_reply, talk=True, onset=20200)
 
+    # A delayed output jumps in gain on a moving path. Keep the playback
+    # and room identical and add a voice only in the second test.
+    overload = [[14720, 2.464], [14880, -.532], [15360, .728], [15660, -.364]]
+
+    async def test_overload_does_not_interrupt_itself(self):
+        await self.run_case('delayed gain jump alone', self.overload, moving=True,
+                            switch_at=19400, limit=.72, reply=male_reply)
+
+    async def test_overload_allows_interjection(self):
+        await self.run_case('speech over delayed gain jump', self.overload, moving=True,
+                            switch_at=19400, limit=.72, reply=male_reply, talk=True, onset=17600)
+
     async def test_opposite_channels_do_not_restart_asr(self):
         await self.run_case('anti-phase playback, mic near left speaker', DIRECT, reply=opposite_reply)
 
