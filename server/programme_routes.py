@@ -143,12 +143,16 @@ def _tts_base(request: web.Request) -> str:
     return str(getattr(opt, "TTS_SERVER", "") or os.getenv("TTS_SERVER", "")).rstrip("/")
 
 
+async def _tts_profile(request: web.Request) -> tuple[str, str, int]:
+    """Use the same server-owned voice and service for preparation and playback."""
+    data = await asyncio.to_thread(programme_state.load)
+    voice = str(data.get("voice") or getattr(request.app.get("opt"), "REF_FILE", "") or "").strip()
+    return _tts_base(request), voice, data.get("updated_at", 0)
+
+
 async def _synth_wav(request: web.Request, text: str, timeout: float, *, max_bytes: int = 0) -> tuple[bytes, str, str]:
     """按节目音色合成 WAV，音色只能来自 /api/programme + 服务端默认值。"""
-    data = await asyncio.to_thread(programme_state.load)
-    opt = request.app.get("opt")
-    voice = str(data.get("voice") or getattr(opt, "REF_FILE", "") or "").strip()
-    base = _tts_base(request)
+    base, voice, _ = await _tts_profile(request)
     if not base:
         raise SynthError(503, "unavailable", "TTS_SERVER 未配置")
 

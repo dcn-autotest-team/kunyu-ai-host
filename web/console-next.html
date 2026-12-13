@@ -464,7 +464,7 @@ a:hover { color: var(--kt-red-ink); }
 <div id="message" role="status" aria-atomic="true"></div></main>
 <dialog id="planDesk" aria-label="编辑与彩排"><div class="line"><strong>编辑与彩排</strong><button id="leaveDesk">取消返回</button></div><iframe title="彩排节目单编辑器" id="deskFrame"></iframe></dialog>
 <script src="assets/js/title-card.js?v=20261213-1"></script>
-<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261213-presenter-plan"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1"></script><script src="assets/js/host-rundown.js?v=20261213-presenter-plan"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261213-presenter-plan"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1"></script><script src="/assets/js/director-agenda-board.js?v=20261212-cue-actions&amp;presenter=1"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=2"></script><script>
+<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261213-presenter-plan"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1"></script><script src="assets/js/host-rundown.js?v=20261213-presenter-plan"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261213-presenter-plan"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1"></script><script src="/assets/js/director-agenda-board.js?v=20261212-cue-actions&amp;presenter=1"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=2"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程'};
 const sourceDefs=[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']];
 const extracts={'年度工作摘要':'本次会议将回顾年度重点项目，并公布下一阶段的安排。','嘉宾介绍':'欢迎本场分享嘉宾，就项目实践与现场观众交流。'};
@@ -2648,7 +2648,7 @@ function mountRehearsal(){
    }
  }
  const noticeDialog=$('stageAudioDialog'),noticeOpen=$('stageAudioNotice'),noticeStatus=$('stageAudioStatus');
- let noticeBusy=false,noticeStopping=false,noticeGeneration=0,noticeGateText='';
+ let noticeBusy=false,noticeStopping=false,noticeGeneration=0,noticeGateText='',noticePrep=null;
  const noticeText=$('stageAudioText'),noticeFile=$('stageAudioFile'),noticeFileName=$('stageAudioFileName'),
        noticeCount=$('stageAudioCount'),noticeSend=$('stageAudioSend'),noticeStop=$('stageAudioStop');
  const MAX_NOTICE=320;
@@ -2672,6 +2672,7 @@ function mountRehearsal(){
    noticeSend.setAttribute('aria-busy',String(noticeBusy));
    noticeStop.disabled=noticeStopping||!!noticeBlock(true);
    noticeText.disabled=noticeFile.disabled=$('stageAudioPreset').disabled=locked;
+   if(why&&noticePrep){noticePrep=null;if(!locked)setNoticeStatus('')}
    if(!locked&&(!noticeStatus.textContent||noticeStatus.textContent===noticeGateText)){
      setNoticeStatus(why,why?'warn':'');
      noticeGateText=why;
@@ -2684,18 +2685,32 @@ function mountRehearsal(){
  const closeNotice=()=>{noticeDialog.close();noticeOpen.setAttribute('aria-expanded','false');noticeOpen.focus()};
  noticeOpen.onclick=()=>{
    if(noticeDialog.open){closeNotice();return;}
-   setNoticeStatus('');noticeGateText='';renderNotice();noticeDialog.show();
+   if(!noticeBusy&&!noticeStopping&&!noticePrep){setNoticeStatus('');noticeGateText=''}
+   renderNotice();noticeDialog.show();
    noticeOpen.setAttribute('aria-expanded','true');
    if(!noticeText.disabled)noticeText.focus();
  };
  noticeDialog.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape')closeNotice()});
  $('stageAudioClose').onclick=closeNotice;
- $('stageAudioPreset').onclick=()=>{noticeFile.value='';noticeText.value='还剩两分钟，请留意时间。';setNoticeStatus('');renderNotice();noticeText.focus()};
- noticeText.oninput=()=>{noticeFile.value='';setNoticeStatus('');renderNotice()};
+ $('stageAudioPreset').onclick=async()=>{
+   if(noticeBusy||noticeStopping||noticePrep?.pending)return;
+   noticeFile.value='';noticeText.value='还剩两分钟，请留意时间。';setNoticeStatus('');renderNotice();noticeText.focus();
+   if(noticeBlock()||!KunyuRehearsal.prepareStageNotice)return;
+   const prep=noticePrep={pending:true};
+   setNoticeStatus('正在准备语音，尚未播出');
+   const ready=await KunyuRehearsal.prepareStageNotice().catch(()=>false);
+   if(noticePrep!==prep)return;
+   prep.pending=false;
+   if(noticeBlock()){renderNotice();return}
+   if(noticeBusy){
+     if(ready&&!prep.slow)setNoticeStatus('等待大屏确认播放…','warn');
+   }else setNoticeStatus(ready?'语音已准备，尚未播出':'已填入，发送时按节目音色合成');
+ };
+ noticeText.oninput=()=>{noticePrep=null;noticeFile.value='';setNoticeStatus('');renderNotice()};
  noticeText.addEventListener('keydown',e=>{
    if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();noticeSend.click()}
  });
- noticeFile.onchange=()=>{setNoticeStatus('');renderNotice()};
+ noticeFile.onchange=()=>{noticePrep=null;setNoticeStatus('');renderNotice()};
  function reportNotice(text,tone){setNoticeStatus(text,tone||'ok');note(text,tone==='error'?'error':'stage')}
  noticeSend.onclick=async()=>{
    const why=noticeBlock();
@@ -2705,7 +2720,14 @@ function mountRehearsal(){
    if(value instanceof File&&(!/\.wav$/i.test(value.name)||value.size>4*1024*1024)){
      setNoticeStatus('请选 4 MB 以内的 WAV 文件','error');return;
    }
-   const op=++noticeGeneration;noticeBusy=true;setNoticeStatus('正在合成并发送到大屏…','warn');renderNotice();
+   const op=++noticeGeneration;noticeBusy=true;
+   setNoticeStatus(value instanceof File?'正在发送音频，等待大屏确认…':'正在准备播音，等待大屏确认…','warn');
+   renderNotice();
+   const slow=setTimeout(()=>{
+     if(op!==noticeGeneration||!noticeBusy)return;
+     if(noticePrep)noticePrep.slow=true;
+     setNoticeStatus('尚未收到大屏播放确认，可点「停止提醒」取消。','warn');
+   },4000);
    try{
      const data=await KunyuRehearsal.stageAudio(value);
      if(op!==noticeGeneration)return;
@@ -2713,15 +2735,18 @@ function mountRehearsal(){
      if(value instanceof File)noticeFile.value='';
      reportNotice('大屏已开始播音');
    }catch(e){
-     if(op===noticeGeneration)setNoticeStatus(stageAudioErrorText(e?.name==='AbortError'
-       ?'未收到大屏回执，请先核实是否播放，不要重复发送':e?.message||e),'error');
-   }finally{if(op===noticeGeneration){noticeBusy=false;renderNotice()}}
+     if(op===noticeGeneration)setNoticeStatus(e?.code==='tts_error'?'语音合成失败，未播出。请重试或改用 WAV。':
+       stageAudioErrorText(e?.name==='AbortError'?'未收到大屏回执，请先核实是否播放，不要重复发送':e?.message||e),'error');
+   }finally{
+     clearTimeout(slow);
+     if(op===noticeGeneration){noticePrep=null;noticeBusy=false;renderNotice()}
+   }
  };
  noticeStop.onclick=async()=>{
    if(noticeStopping)return;
    const why=noticeBlock(true);
    if(why)return setNoticeStatus(why,'warn');
-   const op=++noticeGeneration;noticeBusy=false;noticeStopping=true;setNoticeStatus('正在停止…','warn');renderNotice();
+   const op=++noticeGeneration;noticePrep=null;noticeBusy=false;noticeStopping=true;setNoticeStatus('正在停止…','warn');renderNotice();
    try{
      const data=await KunyuRehearsal.stageAudio(null,{stop:true});
      if(data?.stopped!==true)throw Error('未收到停止确认');

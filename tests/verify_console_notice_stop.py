@@ -31,7 +31,7 @@ class NoticeStop(unittest.TestCase):
         p.goto("https://kunyu.test/kunyu/console-next.html?rehearsal=1&remote=1")
         p.add_script_tag(path=str(WEB / "assets/js/console-rehearsal.js"))
         p.evaluate("""async () => {
-          window.requests = []; window.notes = [];
+          window.requests = []; window.notes = []; window.fills = [];
           window.live = {stage:{online:true},revision:9,audio:{muted:false},
             graphic:{program:{kind:"deck",id:"ppt",page:7}}};
           const reply = data => new Response(JSON.stringify({code:0,data}));
@@ -40,6 +40,10 @@ class NoticeStop(unittest.TestCase):
             if (url === "/api/show/command" && JSON.parse(opts.body).action === "lease_acquire") {
               live.lease = {id:"mine", actor:JSON.parse(opts.body).actor,expires_at:Date.now()+60000};
               return reply({lease_id:"mine",state:live});
+            }
+            if (url === "./api/show/stage-audio/preset") {
+              return new Promise(resolve => fills.push({headers:opts.headers, method:opts.method,
+                body:!!opts.body, complete: data => resolve(reply(data))}));
             }
             return new Promise(resolve => requests.push({url, signal:opts.signal, id:opts.headers["X-Show-Command-Id"],
               complete: data => resolve(reply(data))}));
@@ -52,6 +56,38 @@ class NoticeStop(unittest.TestCase):
         """ + ERRORS + HANDLERS)
         p.click("#stageAudioNotice")
         p.click("#stageAudioPreset")
+
+    def test_preset_is_not_playback_and_late_prepare_cannot_overwrite_edits(self):
+        p = self.p
+        p.click("#stageAudioPreset")
+        self.assertEqual(p.evaluate("fills.length"), 1)
+        self.assertTrue(p.evaluate("""fills[0].headers['X-Show-Lease']==='mine' &&
+            fills[0].headers['X-Show-Revision']==='9' && fills[0].method==='POST' && !fills[0].body"""))
+        self.assertIn("尚未播出", p.inner_text("#stageAudioStatus"))
+        p.fill("#stageAudioText", "改成这一句")
+        p.evaluate("fills[0].complete({prepared:true})")
+        self.assertEqual(p.input_value("#stageAudioText"), "改成这一句")
+        self.assertEqual(p.inner_text("#stageAudioStatus"), "")
+        self.assertEqual(p.evaluate("requests.length"), 0)
+
+    def test_prepared_is_not_started_and_no_late_fill_over_stop(self):
+        p = self.p
+        p.click("#stageAudioSend")
+        p.evaluate("fills[0].complete({prepared:true})")
+        self.assertIn("等待大屏确认", p.inner_text("#stageAudioStatus"))
+        self.assertEqual(p.evaluate("notes"), [])
+        p.evaluate("requests[0].complete({queued:true})")
+        p.wait_for_function("!document.getElementById('stageAudioSend').disabled")
+        self.assertIn("未收到", p.inner_text("#stageAudioStatus"))
+        self.assertEqual(p.evaluate("notes"), [])
+
+    def test_fill_blocked_after_control_loss_and_old_fill_not_shown(self):
+        p = self.p
+        p.evaluate("KunyuRehearsal.forgetControl()")
+        p.evaluate("fills[0].complete({prepared:true})")
+        p.click("#stageAudioPreset")
+        self.assertIn("接管", p.inner_text("#stageAudioStatus"))
+        self.assertEqual(p.evaluate("[fills.length,requests.length]"), [1,0])
 
     def test_cancel_during_send_ignores_late_ack_and_double_click(self):
         p = self.p
@@ -68,7 +104,7 @@ class NoticeStop(unittest.TestCase):
         self.assertTrue(p.evaluate("requests[0].id.startsWith('notice:') && requests[1].id===requests[0].id"))
         p.evaluate("requests[1].complete({stopped:true})")
         p.wait_for_function("notes.length===1")
-        p.evaluate("requests[0].complete({started:true})")
+        p.evaluate("fills[0].complete({prepared:true}); requests[0].complete({started:true})")
         p.wait_for_timeout(30)
         self.assertEqual(p.evaluate("notes"), ["已停止语音提醒"])
         self.assertEqual(p.inner_text("#stageAudioStatus"), "已停止语音提醒")
