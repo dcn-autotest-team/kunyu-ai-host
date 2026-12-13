@@ -497,13 +497,11 @@
         if (stageCaptionText.textContent !== text) stageCaptionText.textContent = text;
         if (stageCaption.hidden) {
             stageCaption.hidden = false;
-            window.KunyuRehearsalWings?.speaking(true);
         }
     }
 
     function clearCaption() {
         if (!stageCaption.hidden) stageCaption.hidden = true;
-        window.KunyuRehearsalWings?.speaking(false);
         if (stageCaptionText.textContent) stageCaptionText.textContent = '';
     }
 
@@ -554,10 +552,27 @@
         showCaption(plan.chunks[index]);
     }
 
+    // Drive the local presenter from actual clip playback, not caption visibility.
+    function wingsPhase(phase, element) {
+        if (programme.wings) window.KunyuRehearsalWings?.phase?.(phase, element);
+    }
+    function watchWings(el) {
+        if (!programme.wings) return () => {};
+        const playing = () => wingsPhase('reply', el);
+        const waiting = () => wingsPhase('prepare');
+        el.addEventListener('playing', playing);
+        el.addEventListener('waiting', waiting);
+        return () => {
+            el.removeEventListener('playing', playing);
+            el.removeEventListener('waiting', waiting);
+            wingsPhase('idle');
+        };
+    }
     function playMedia(el, blob, text, signal) {
         const showVideo = el === stageVideo;
         return new Promise((resolve, reject) => {
             const url = URL.createObjectURL(blob);
+            const unwatch = watchWings(el);
             let done = false, raf = 0;
             // A 200 response, an online stage and even an advancing audio clock are
             // not proof of a video frame. Keep the poster until this clip paints.
@@ -581,6 +596,7 @@
                 }
             }
             const cleanup = () => {
+                unwatch();
                 if (raf) cancelAnimationFrame(raf);
                 clearTimeout(deadline);
                 if (frameId !== null) el.cancelVideoFrameCallback?.(frameId);
@@ -798,10 +814,12 @@
         return new Promise((resolve, reject) => {
             const url = URL.createObjectURL(blob);
             const el = new Audio(url);
+            const unwatch = watchWings(el);
             let done = false;
             const finish = (error) => {
                 if (done) return;
                 done = true;
+                unwatch();
                 el.onended = null;
                 el.onerror = null;
                 signal.removeEventListener('abort', abort);
@@ -824,6 +842,7 @@
         if (!auditionCtl) return;
         auditionCtl.abort();
         auditionCtl = null;
+        wingsPhase('idle');
         audition.textContent = '试听音色';
     }
 
@@ -848,6 +867,7 @@
         auditionCtl = ctl;
         audition.textContent = '停止试听';
         status.textContent = '正在合成节目音色试听…';
+        wingsPhase('prepare');
         try {
             const blob = await synthesize('大家好，我是今天的主持人，现在开始今天的会议。', ctl.signal);
             status.textContent = '正在播放节目音色：' + voiceText();
@@ -863,6 +883,7 @@
         } finally {
             if (auditionCtl === ctl) {
                 auditionCtl = null;
+                wingsPhase('idle');
                 audition.textContent = '试听音色';
             }
         }
@@ -970,7 +991,10 @@
                     if (settled) return;
                     settled = true;
                     signal.removeEventListener('abort', abort);
-                    if (pending && pending.commandId === commandId) pending = null;
+                    if (pending && pending.commandId === commandId) {
+                        pending = null;
+                        wingsPhase('idle');
+                    }
                     if (error) resetStage();
                     else clearCaption();
                     if (error) reject(error); else resolve({ completed: true, commandId });
@@ -1003,6 +1027,7 @@
                     /* 播放当前段时就把下一段交给 18830，避免逐段等待渲染空档。 */
                     let next = renderPart(parts[0], signal).catch(error => ({ error }));
                     for (let i = 0; i < parts.length; i++) {
+                        wingsPhase('prepare');
                         const item = await next;
                         if (signal.aborted) throw new Error('彩排已停止。');
                         if (item.error) throw item.error;
@@ -1029,6 +1054,7 @@
                         if (item.blob && (audio.checked || item.wings)) {
                             await playMedia(new Audio(), item.blob, parts[i], signal);
                         } else {
+                            wingsPhase('idle');
                             await playCaptionOnly(parts[i], signal);
                         }
                     }

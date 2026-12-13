@@ -22,6 +22,37 @@
       get moving(){return speed!==0;}
     };
   }
+  // A clock and three critically damped springs per surface. Share the shot,
+  // not the media, credentials, speaking state or lifetime of another surface.
+  const wavePath='M312 221v6m12-14v22m12-26v30m12-25v20m12-42v64m12-42v20m12-25v30m12-26v22m12-14v6';
+  function motion(settled=false) {
+    const talk=spring(), focus=spring(), voice=spring();
+    let clock=settled?2.08:0, thought=0;
+    return function step(phase, meter, seconds) {
+      if(phase==='still')return {pose:[-3,9,22,0,0,0],crest:[1,1,1],kind:'still',moving:false};
+      const dt=min(.042,max(0,seconds));
+      clock+=dt;
+      const active=phase==='reply', thinking=phase==='think';
+      thought=thinking?thought+dt:0;
+      const t=min(1,clock/2.08), opening=t*t*(3-2*t);
+      const response=talk.step(active?1:0,active?6.4:8.6,dt);
+      const hold=focus.step(thinking?1:0,7.2,dt);
+      const level=voice.step(meter,24,dt);
+      const drift=sin(clock*2.55), breathe=sin(clock*4.12-.3);
+      const yaw=-45+40.5*opening+response*(2.6+drift)-hold*3.4;
+      const pitch=16.5-7.5*opening+hold*4.5+response*(2+drift*1.6);
+      const lift=8+opening*12+response*(19+breathe*6)-hold*9+level*11;
+      const flex=response*4*sin(clock*4.12+1.18)+hold*3+level*1.6;
+      const beam=(clock/2.58)%1;
+      const intensity=1-opening+opening*(response*.87+hold*.46+level*.24);
+      const pulse=(1-cos(2*PI*thought/1.38))*.5;
+      const crest=thinking?[1-.19*pulse,.42-.18*pulse,1-.36*pulse]:[1,.33+.9*max(0,level-.075),1];
+      const moving=opening<1 || active || thinking || talk.moving || focus.moving || voice.moving ||
+        level!==meter || response!==Number(active) || hold!==Number(thinking);
+      const kind=active?'speaking':thinking?'thinking':opening<1?'opening':moving?'settling':'still';
+      return {pose:[yaw,pitch,lift,beam,intensity,flex],crest,kind,moving};
+    };
+  }
   function painter(ctx){
   const stripes = {
     brushed:['#475668','#b6c6d4','#faffff','#919faf','#424958','#657181','#f5faff','#c8d1db','#566576'],
@@ -132,5 +163,5 @@
   }
     return Object.freeze({draw,fill,grade});
   }
-  window.KunyuA924Geometry=Object.freeze({painter,spring});
+  window.KunyuA924Geometry=Object.freeze({painter,spring,motion,wavePath});
 })();

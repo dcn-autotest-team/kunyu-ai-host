@@ -491,7 +491,9 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await self.wait(desk,"window.KunyuRehearsalPlan?.presenterFor('"+run+"')==='a924-glide-b'")
         await choice.wait_for(state='visible')
         self.assertEqual(await choice.input_value(),'a924-glide-b')
+        await self.wait(desk,"!!document.querySelector('#preview canvas[data-motion]')")
         await choice.select_option('native')
+        await self.wait(desk,"!document.querySelector('#preview canvas')")
         await desk.evaluate('KunyuRehearsalPlan.flush()')
         self.assertEqual((await self.plans.load(run))['plan']['stage_presenter'],'native')
         self.assertEqual(self.posts,[])
@@ -666,3 +668,132 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await stage.evaluate('fixtureFeed.getVideoTracks()[0].id'),original)
         self.assertNotIn('api/avatar/activate',self.posts)
         self.assertFalse(self.stage_events)
+
+    async def shared_wings_motion(self, width):
+        """Real clicks, real ShowState receipts and a local tone, never a mic or a server renderer."""
+        import io, math, wave
+        from array import array
+        stage=self.stage
+        viewport={'width':width,'height':844 if width<500 else 790}
+        await stage.set_viewport_size(viewport)
+        await self.console.set_viewport_size(viewport)
+        # Finish the ordinary landing-page visit before simulating a separate, live receiver.
+        # An intentionally open second audience screen would negotiate its own display /offer.
+        home=self.console
+        await self.new_programme(from_home=True)
+        await home.goto('about:blank')
+        self.assertEqual(self.posts,[])
+        desk=self.console
+        await desk.set_viewport_size(viewport)
+        # Read the visible centre signal bar from the actual image, not a "speaking" string.
+        crest="""c=>{
+          const w=c.width,h=c.height,k=Math.min(w/752,h/368);
+          const y=Math.round(h/2+52*k),span=Math.ceil(40*k);
+          const px=c.getContext('2d').getImageData(Math.floor(w/2),y-span,1,2*span).data;
+          let n=0;for(let i=0;i<px.length;i+=4)if(px[i]>162&&px[i]-px[i+1]>60)n++;
+          return n/k;
+        }"""
+        async def bar(canvas, high):
+            values=[]
+            for _ in range(36):
+                size=await canvas.evaluate(crest)
+                values.append(round(size,1))
+                if (high and size>50) or (not high and 8<size<34):return size
+                await asyncio.sleep(.05)
+            self.fail('Unexpected centre bar heights: '+repr(values))
+        gate=asyncio.Event()
+        buf=io.BytesIO()
+        with wave.open(buf,'wb') as wav:
+            wav.setparams((1,2,16000,0,'NONE','not compressed'))
+            wav.writeframes(array('h',(int(11000*math.sin(i*.17)) for i in range(16000*6))).tobytes())
+        async def tone(r):
+            await asyncio.wait_for(gate.wait(),5)
+            await r.fulfill(body=buf.getvalue(),content_type='audio/wav')
+        await desk.route('**/api/tts/preview',tone)
+        local=desk.locator('#agendaProgrammeStage canvas')
+        await self.wait(desk,"document.querySelector('#agendaProgrammeStage canvas')?.dataset.motion==='still'")
+        calm=await bar(local,False)
+        await desk.locator('#agendaAudio').check()
+        await desk.locator('[data-a=start]').click()
+        try:
+            await self.wait(desk,"document.querySelector('#agendaProgrammeStage canvas')?.dataset.motion==='thinking'",3)
+            await local.scroll_into_view_if_needed()
+            await self.evidence(desk,f'{width}-01-preparing')
+            self.assertFalse(await desk.evaluate("!!window.KunyuStagePresenter"))
+        finally:gate.set()
+        await self.wait(desk,"__spoken.some(el=>el.currentTime>0 && !el.muted)")
+        await self.wait(desk,"document.querySelector('#agendaProgrammeStage canvas')?.dataset.motion==='speaking'")
+        crest_supported=await desk.evaluate("!!window.MediaStreamTrackProcessor&&!!HTMLMediaElement.prototype.captureStream")
+        if crest_supported:self.assertGreater(await bar(local,True),calm*1.6)
+        await self.evidence(desk,f'{width}-02-rehearsal')
+        self.assertEqual(self.posts,[])
+        self.assertEqual(await desk.evaluate('__counts.mic'),0)
+        await desk.reload()
+        await self.wait(desk,"document.querySelector('#agendaProgrammeAvatar').textContent==='鲲泰双翼'")
+        original=await self.boot_stage()
+        await self.handoff_programme()
+        choice=desk.locator('#stagePresenterChoice')
+        await choice.wait_for()
+        self.assertEqual(await choice.input_value(),'a924-glide-b')
+        await self.wait(desk,"!!document.querySelector('#preview canvas[data-motion]')")
+        await self.wait(desk,"document.querySelector('#preview canvas')?.dataset.motion==='still'")
+        await desk.locator('#preview').scroll_into_view_if_needed()
+        await self.evidence(desk,f'{width}-03-preview')
+        self.assertFalse(await desk.evaluate('!!window.KunyuStagePresenter||!!window.KunyuRehearsalWings'))
+        self.assertFalse(await stage.locator('.a924-programme-plane').count())
+        self.assertEqual(self.posts,[])
+        await desk.locator('#rbAcquire').click()
+        await self.wait(desk,'KunyuRehearsal.status().writable')
+        self.assertNotIn('presenter_set',self.posts)
+        confirm=desk.get_by_role('button',name='确认切换',exact=True)
+        await confirm.click()
+        await self.wait(stage,"KunyuStagePresenter.ready('a924-glide-b')")
+        await self.wait(desk,"KunyuRehearsal.state.display.presenter==='a924-glide-b'")
+        await self.wait(stage,"document.querySelector('.a924-programme-plane')?.dataset.motion==='still'")
+        surface=stage.locator('.a924-programme-plane')
+        await self.evidence(stage,f'{width}-04-stage')
+        # Drive the normal programme audio element with one synthetic track, not an input device.
+        await stage.evaluate("""async()=>{
+            const ctx=new AudioContext(),src=ctx.createOscillator(),out=ctx.createMediaStreamDestination();
+            const gain=ctx.createGain();gain.gain.value=0;src.connect(gain);gain.connect(out);src.start();
+            const a=document.querySelector('#audio');a.srcObject=out.stream;
+            // Use the real mute model; raw audio.muted is overwritten on every show snapshot.
+            pageAudioMuted=true;applyViewerAudio();
+            await ctx.resume();await a.play();
+            window.tone={ctx,src,out,gain,track:out.stream.getAudioTracks()[0]};
+            displaySubtitle({status:'start',text:'各位来宾，欢迎来到年度工作会议。',source:'tts',_remote_speech_id:70});
+        }""")
+        await self.wait(stage,"document.querySelector('.a924-programme-plane')?.dataset.motion==='speaking'")
+        quiet=await bar(surface,False)
+        await stage.evaluate('tone.gain.gain.value=.46')
+        if await stage.evaluate('!!window.MediaStreamTrackProcessor'):
+            self.assertGreater(await bar(surface,True),quiet*1.6)
+            await self.evidence(stage,f'{width}-05-voice')
+            await stage.evaluate('tone.gain.gain.value=0')
+            await bar(surface,False)
+        await stage.evaluate("displaySubtitle({status:'end',source:'tts',_remote_speech_id:70})")
+        await self.wait(stage,"document.querySelector('.a924-programme-plane')?.dataset.motion==='still'")
+        await choice.select_option('native')
+        await self.wait(desk,"!document.querySelector('#preview canvas')")
+        self.assertTrue(await stage.evaluate("KunyuStagePresenter.ready('a924-glide-b')"))
+        await confirm.click()
+        await self.wait(stage,"KunyuStagePresenter.ready('native')")
+        self.assertEqual(await stage.evaluate("""()=>{
+          const a=document.querySelector('#audio');
+          return {same:a.srcObject===tone.out.stream,audio:tone.track.readyState,enabled:tone.track.enabled,
+            muted:a.muted,video:fixtureFeed.getVideoTracks()[0].readyState}
+        }"""),dict(same=True,audio='live',enabled=True,muted=True,video='live'))
+        await stage.evaluate('tone.src.stop();tone.ctx.close()')
+        self.assertEqual(await stage.evaluate('fixtureFeed.getVideoTracks()[0].id'),original)
+        self.assertEqual(await stage.evaluate('__counts.mic'),0)
+        self.assertEqual(await desk.evaluate('__counts.mic'),0)
+        self.assertEqual(self.posts.count('presenter_set'),2)
+        for excluded in ['api/avatar/activate','avatar_start','avatar_stop','avatar_reconnect','api/host/start','offer']:
+            self.assertNotIn(excluded,self.posts)
+        self.assertFalse(self.stage_events)
+
+    async def test_shared_motion_390(self):
+        await self.shared_wings_motion(390)
+
+    async def test_shared_motion_1366(self):
+        await self.shared_wings_motion(1366)
