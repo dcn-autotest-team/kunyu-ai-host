@@ -72,6 +72,7 @@ local_asr.py                 进程内 funasr，走 /api/asr WebSocket
 sensetime_asr.py             商汤 VAD 分段识别 WebSocket（seed-asr-2.0）
 recovery_probe.py            单向降级后的周期性恢复探测（主链路回切用）
 engine_health.py             引擎可达性：按 HOST_ASR_BACKEND 探生效后端（#233 共用实现）
+tts_probe.py                 会前出声探针：真合成一小段，端口通但引擎已死时判失败
 floor.py                     纯状态机：主持人话权判定
 bargein.py                   停顿探针打断：区分回声与人声
 diarize.py                   在线说话人分离（一次一句的主持音频）
@@ -153,6 +154,7 @@ admin_db.py                  管理后台库（data/admin.db）
 omnitts.py                   主链路：vLLM Omni /v1/audio/speech 流式；失败转贡献链
 kuntai.py                    150 TTS（18802）→ 商汤 → Edge 三级链 + 熔断 + 首片流式
 voice_switch.py              换音色闸：ask/auto/never，等待 8s，超时动作可配
+voice_guard.py               TTS 音色守卫：占位音色黑名单 + 本地早失败（防空 voice 打崩 8002）
 sensetime.py                 商汤 seed-tts-2.0 插件
 edge.py                      EdgeTTS 末级兜底
 azure.py / doubao.py / tencent.py / qwentts.py / sovits.py / xtts.py   其他后端插件
