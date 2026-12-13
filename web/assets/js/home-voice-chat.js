@@ -321,7 +321,10 @@
     }
     ref.left = power > .002**2 * output.length ? wave.length : Math.max(0, ref.left-WINDOW);
     ref.count = Math.min(wave.length, ref.count+WINDOW);
-    if (!ref.left) ref.votes.length = ref.path.length = 0;
+    if (!ref.left) {
+      ref.votes.length = ref.path.length = 0;
+      ref.support = ref.linked = undefined;
+    }
     return Math.sqrt(power/output.length);
   }
   // Fit a direct path and a reflection with independent polarity and gain.
@@ -392,7 +395,7 @@
   }
   function newSpeaker(s, data, rms, voiced) {
     const {votes,path} = s.room;
-    if (s.play && s.tapOnly) { votes.length=0; s.pre.length=0; return false; }
+    if (s.play && s.tapOnly) { votes.length=0; s.room.support=s.room.linked=undefined; s.pre.length=0; return false; }
     const median = key => path.map(x=>x[key]).sort((a,b)=>a-b)[path.length>>1];
     const center = median('lag');
     const {share,lag,peak,aligned,linked} = rms>.012 ? echoFit(s.room,data,center) : {share:1};
@@ -403,14 +406,22 @@
     // clipped speaker gain jump alone should not count as a new voice.
     let crest = 0;
     for (let i=0; i<data.length; i++) crest = Math.max(crest, Math.abs(data[i]));
-    const envelope = path.length>=6 && crest>Math.max(...path.map(x=>x.crest))*1.35;
+    const loud = .65; // normalized mic peak; not a device volume setting
+    const envelope = path.length>=(crest>=loud ? 4 : 5) && crest>Math.max(...path.map(x=>x.crest))*1.35;
     const different = stable && Math.abs(lag-center)>2 && aligned<.7 && share<.96 && rms>1.55*median('rms');
     const distinct = s.turn && (different || (envelope && rms>0.72*median('rms') && aligned<.83 && crest>2.2*rms));
     const residual = rms*Math.sqrt(Math.max(0, 1-(distinct ? aligned*aligned : share)));
     let edges = 0;
     for (let i=1; i<data.length; i++) edges += (data[i]-data[i-1])**2;
     const possible = voiced && residual > (s.turn ? .022 : .012) && edges<.9*rms*rms*data.length;
-    const clear = distinct || share<0.21 || (crest>rms*2.45 && share<0.33)
+    // A well-cancelled device may never build a stable echo path.
+    // An independent onset can trail off quickly. Don't require the user
+    // to keep shouting through every syllable of an interjection.
+    const rising = (rms>.09 && crest>.35) || (rms>.05 && crest>.16 &&
+      votes.some(v=>v && v.share<.35 && v.crest>.24 && Math.abs(lag-v.lag)>3));
+    const onset = s.turn && !stable && rising && share<.73
+      && path.filter(x=>x.crest>.10).length<=1;
+    const clear = onset || distinct || share<0.21 || (crest>rms*2.45 && share<0.33)
       || (crest>rms*3.4 && residual>0.065 && share<0.6);
     const uncertain = share<(s.turn ? 0.43 : .47) && crest>rms*2.1;
     // Two consecutive matches on a new route invalidate older weak
@@ -425,6 +436,12 @@
       path.push({lag,peak,rms,crest});
       if (path.length>9) path.shift();
     }
+    // Include the quiet gaps between candidate syllables. An echo path
+    // can get louder even in those gaps, e.g. just after routing changes.
+    // Keep only scalar evidence, never a second copy of microphone audio.
+    const support = s.room.support ??= [];
+    support.push({lag, share:peak ? share : 0, crest:vote ? 0 : crest});
+    if (support.length>6) support.shift();
     votes.push(vote ? {weight:vote, lag, share, crest, tilt:Math.sqrt(edges/data.length)/rms} : null);
     if (votes.length>6) votes.shift();
     // Require evidence spanning five blocks during playback. Short words
@@ -433,13 +450,33 @@
     const recent = votes.slice(s.turn ? -6 : -4).filter(Boolean);
     if (recent.length < (s.turn ? 3 : 2) || !recent.some(v=>v.weight===2)
         || recent.reduce((total,v)=>total+v.weight,0)<(s.turn ? 6 : 3)) return false;
+    const max=Math.max(...recent.map(v=>v.crest)), previous=Math.max(0,...path.map(v=>v.crest));
+    const quiet=Math.max(previous,...support.map(v=>v.crest));
+    // A brief vowel may resemble playback. Don't extend the exception
+    // to an entire run of quieter matches, especially at sentence joins.
+    const vowel = s.turn && stable && (recent.length<=4 || max>=loud)
+      && max>quiet*1.65 && recent.every(v=>v.tilt<.26);
+    // Require sustained agreement with the rendered signal, not just a
+    // single matched vowel. A close, distinct voice still takes priority.
+    const coupled = support.every(v=>v.share>.26)
+      && support.reduce((n,v)=>n+v.share,0)>.50*support.length;
+    const fixed = support.some(a=>support.filter(v=>Math.abs(v.lag-a.lag)<=1 && v.share>.45).length>=3);
+    // A clipped consonant at the start of a short answer can be poorly
+    // matched. It cannot outweigh a sequence at the same speaker delay.
+    const sharp = .65;
+    if (!vowel && ((fixed && recent.every(v=>v.share>.45 || v.tilt>sharp))
+        || (coupled && max<loud && recent.every(v=>v.share>.30)))) return false;
+    // Reflections may outlive the last playback block. Where a return
+    // path was measured, require a second clear block, not a mute timer.
+    if (!s.turn && recent.length===2 && recent[0].tilt>sharp && recent[1].share>.4) return false;
+    if (!s.turn && path.length>=5 && support.filter(v=>v.share>.38).length>=4
+        && recent.filter(v=>v.weight===2).length<2) return false;
     if (!s.turn || recent.some(v=>v.share<.20)) return true;
     // A changing reflection can accumulate weak votes with almost fixed
     // level and spectral shape. Reject it before stopping audio, never
     // blacklist words: a real user may repeat the preceding sentence.
     const lags=recent.map(v=>v.lag), peaks=recent.map(v=>v.crest), tilt=recent.map(v=>v.tilt);
     const spread=Math.max(...lags)-Math.min(...lags);
-    const max=Math.max(...peaks), previous=Math.max(0,...path.map(v=>v.crest));
     const rise=previous ? max/previous : 0;
     if (rise>2 && spread>4) return true;
     if (rise<1.35 && recent.every(v=>v.share>.5)) return false;
