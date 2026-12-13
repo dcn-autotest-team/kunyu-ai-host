@@ -90,6 +90,34 @@ class CueHandoff(unittest.IsolatedAsyncioTestCase):
             await self.go()
         self.assertTrue(self.brain._say_queue.empty())
 
+    async def test_template_reaches_stage_with_cue_binding_through_sqlite(self):
+        self.cues[2]["titleStyle"] = "summit"
+        self.save(1)
+        await self.go(plan_version=2)
+        program = self.stage.received[-1]["program"]
+        self.assertEqual(program["scene"], "lower_third")
+        self.assertEqual(program["data"], dict(name="同名环节", title="", note="kunyu:title-card",
+                                              cue_id="b", rundown_id="plan1", titleStyle="summit"))
+        self.assertEqual(self.brain._say_queue.get_nowait()[0], "串词b")
+
+    async def test_no_custom_css_or_guest_title_leaks_and_presenter_stays_live(self):
+        for style in ("classic", "", "constructor", "url(x)", {}, ["summit"], None):
+            with self.subTest(style=style):
+                self.cues[2]["titleStyle"] = style
+                with self.assertRaises(ValueError):
+                    db.clean_plan(self.plan)
+                clean = self.state._safe_scene_data("lower_third",
+                    dict(note="kunyu:title-card", titleStyle=style))
+                self.assertNotIn("titleStyle", clean)
+        guest = self.state._safe_scene_data("lower_third", dict(name="嘉宾", titleStyle="summit"))
+        self.assertEqual(guest, {"name": "嘉宾"})
+        self.cues[2].update(kind="fixed", titleStyle="spotlight")
+        self.save(1)
+        await self.go(plan_version=2)
+        program = self.stage.received[-1]["program"]
+        self.assertEqual(program["scene"], "avatar_live")
+        self.assertNotIn("titleStyle", program["data"])
+
     async def test_lost_stage_ack_no_speech_no_advance_no_automatic_retry(self):
         self.stage.ack = False
         with self.assertRaises(ShowCommandError):
@@ -168,6 +196,7 @@ class CueHandoff(unittest.IsolatedAsyncioTestCase):
         where = self.root / "deck" / deck
         where.mkdir(parents=True)
         (where/"meta.json").write_text(json.dumps({"pages": 3}))
+        self.cues[2]["titleStyle"] = "summit"
         self.cues[2]["deck"] = dict(id=deck, title="讲义", pages=3, startPage=2)
         self.save(1)
         with patch("server.deck_routes.ROOT", where.parent):
@@ -176,6 +205,7 @@ class CueHandoff(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(self.stage.received)
             (where/"2.jpg").write_bytes(b"fixture; primary decoding is tested separately")
             await self.go(plan_version=2)
+        self.assertNotIn("titleStyle", self.stage.received[0]["program"]["data"])
         view = db.program_view(self.stage.received[0])
         self.assertEqual((view["deck_id"], view["page"], view["cue_id"]), (deck, 2, "b"))
         self.assertEqual(len(self.stage.received), 1)

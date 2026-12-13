@@ -745,7 +745,11 @@
             setText('showLowerName', data.name || '');
             setText('showLowerTitle', data.title || '');
             const lower = document.getElementById('showLowerThird');
-            if (lower) lower.classList.toggle('is-title-card', data.note === 'kunyu:title-card');
+            if (lower) {
+                const card = data.note === 'kunyu:title-card';
+                lower.classList.toggle('is-title-card', card);
+                window.KunyuTitleCard?.paint(lower, card && data.titleStyle ? data.name || '' : null, data.titleStyle);
+            }
             setShown(lower, true);
         } else {
             // avatar_live 或未知场景：保持正常画面，不把观众锁在覆盖层里

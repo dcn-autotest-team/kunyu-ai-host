@@ -53,6 +53,8 @@ def prepare(path, key, p):
     elif cue["kind"] != "fixed":
         args = {"scene": "lower_third", "data": {**binding, "name": cue["title"],
                                                     "title": "", "note": "kunyu:title-card"}}
+        if cue.get("titleStyle"):
+            args["data"]["titleStyle"] = cue["titleStyle"]
     return ids, i, cue, args, prior
 
 

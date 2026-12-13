@@ -1437,6 +1437,8 @@
 .director-screen #videoFrame{max-height:none!important;position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;min-height:0!important;border-radius:0!important;z-index:1000}
 .director-screen .player-actions{bottom:6px;right:6px;left:auto;transform:none}
 </style>
+<link rel="stylesheet" href="assets/title-card.css?v=20261213-1">
+<script defer src="assets/js/title-card.js?v=20261213-1"></script>
 </head>
 <body class="captions-off" data-caption-owner="pending">
 <div class="topline"></div>
@@ -5648,7 +5650,7 @@ initCaptionUi();
         document.body.appendChild(s);
     }
     var legacy = legacySrc;
-    var show = '/assets/js/show-agent.js?v=20261213-stage-presenter&notice_paging=1&display_intent=1';
+    var show = '/assets/js/show-agent.js?v=20261213-stage-presenter&notice_paging=1&display_intent=1&title_cards=1';
     if (forced === '0') return load(legacy);
     if (forced === '1') return load(show);
     // 自动探测：Show Control Plane 已部署就切 v1，否则保持 v0。

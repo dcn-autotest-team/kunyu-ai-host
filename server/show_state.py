@@ -1094,6 +1094,9 @@ class ShowState:
                 continue
             limit = 2000 if key in ("text", "question") else 400
             out[key] = str(value).strip()[:limit]
+        if (scene == "lower_third" and out.get("note") == "kunyu:title-card"
+                and data.get("titleStyle") in ("spotlight", "summit")):
+            out["titleStyle"] = data["titleStyle"]
         return out
 
     def _graphic_payload(self, raw: Any, now: int, *,
