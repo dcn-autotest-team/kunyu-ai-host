@@ -13,11 +13,11 @@ def frame(kind, **data):
     return f"event: {kind}\ndata: {json.dumps(data)}\n\n"
 
 
-def clause(text, seconds):
+def clause(text, seconds, **delivery):
     samples = base.tone(seconds)[44:]
     body = frame("synthesizing") + frame("opening", text=text, channels=1, seconds=seconds)
     for i in range(0, len(samples), 4800):
-        body += frame("audio", samples=base64.b64encode(samples[i:i+4800]).decode("ascii"))
+        body += frame("audio", **delivery, samples=base64.b64encode(samples[i:i+4800]).decode("ascii"))
     return body + frame("audio-end")
 
 
@@ -51,6 +51,13 @@ class OpeningBrowser(unittest.IsolatedAsyncioTestCase):
         self.assertIn("鲲语第一句。第二句。第三句。", await self.page.locator("[role=log]").text_content())
         self.assertEqual(await self.page.evaluate("framesOut.reduce((n,x)=>n+x.source.buffer.length,0)"),
                          round((.9+.9+.23)*16000))
+
+    async def test_initial_burst_not_mistaken_for_sustained_production(self):
+        await self.speak(clause("第一句。", .9, pace=0) + frame("done"))
+        await self.phase("reply")
+        await self.phase("listen")
+        self.assertEqual(await self.page.evaluate("framesOut.map(x=>x.source.buffer.length)"), [14400])
+        self.assertFalse(self.synth)
 
     async def test_interrupt_discards_every_queued_source_and_second_clause(self):
         await self.speak(clause("第一句。", 2.4) + clause("第二句。", 1.3) + frame("done"))

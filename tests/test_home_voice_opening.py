@@ -104,6 +104,7 @@ class Opening(unittest.IsolatedAsyncioTestCase):
             kind, body = await asyncio.wait_for(stream.event(response), 2)
             self.assertEqual(kind, "audio")
             self.assertEqual(len(base64.b64decode(body["samples"], validate=True)), 4800)
+            self.assertEqual(body["pace"], 0)  # Initial packets alone are not sustained production.
             self.assertFalse(self.pause.is_set())
             self.pause.set()
             while (frame := await stream.event(response))[0] == "audio":

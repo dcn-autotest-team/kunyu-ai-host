@@ -201,7 +201,8 @@ async def _opening_audio(request, client, text, event):
         converter = AudioResampler(format="s16", layout=layout, rate=16000)
         await event("opening", text=text, channels=channels,
                     seconds=size / (rate * width) if known else 0)
-        total = 0
+        total = initial = 0
+        first = None
         pending = bytearray()
         packet = 2400 * width  # 150 ms; never encode plane padding
         while True:
@@ -224,8 +225,18 @@ async def _opening_audio(request, client, text, event):
                     raise ValueError
                 for out in converter.resample(None):
                     pending.extend(bytes(out.planes[0])[:out.samples * width])
+            # A codec can emit ~1 s immediately, then run below real time.
+            # Don't let the browser mistake one burst split into SSE packets
+            # for sustained speed. Once EOF is received only the link matters.
+            now = time.monotonic()
+            if first is None:
+                first = now
+            elapsed = now - first
+            if elapsed < .06:
+                initial = total
+            pace = None if reader.is_eof() else round((total - initial) / (rate * width * max(.06, elapsed)), 3)
             while len(pending) >= packet or (eof and pending):
-                await event("audio", samples=base64.b64encode(pending[:packet]).decode("ascii"))
+                await event("audio", samples=base64.b64encode(pending[:packet]).decode("ascii"), pace=pace)
                 del pending[:packet]
             if eof:
                 break

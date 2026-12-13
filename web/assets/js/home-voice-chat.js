@@ -701,14 +701,15 @@
       }
       finish();
     }
-    function flush() {
+    function flush(pace) {
       if (!queued || !active()) return;
       if (!started) {
         // Keep 600 ms for normal jitter. For slower sources, only start
         // early with a declared duration and a conservative delivery budget.
         // An unbounded WAV header is not a valid duration estimate.
         const elapsed = (performance.now() - first) / 1000;
-        const supply = (total - initial) / Math.max(1, elapsed * rate);
+        const arrival = (total - initial) / Math.max(1, elapsed * rate);
+        const supply = Number.isFinite(pace) ? Math.min(arrival, pace) : arrival;
         const enough = seconds && elapsed >= .45 &&
           queued / rate + seconds * supply * .8 >= seconds + .15;
         if (!complete && (queued < .6 * rate || (supply < 1.08 && !enough))) return;
@@ -749,13 +750,13 @@
       player.next += audio.duration;
     }
     return {
-      append(data) {
+      append(data, pace) {
         const raw = atob(data);
         if (!raw.length || raw.length % width || raw.length > 2400 * width ||
             (total += raw.length/width) > 20*rate) throw Error('语音数据无效。');
         if (!first) { first = performance.now(); initial = total; }
         queued += raw.length/width; pending.push(raw);
-        flush();
+        flush(pace);
       },
       end() {
         if (!total) throw Error('没有收到有效语音。');
@@ -784,10 +785,10 @@
       const response = await post(turn, 'api/home-chat/turn', request);
       if (!active()) return;
       let length = 0, inline = stream ? 2 : 0;
-      for await (const {event, text, channels, seconds, samples} of sentences(response, stream)) {
+      for await (const {event, text, channels, seconds, samples, pace} of sentences(response, stream)) {
         if (!active()) return;
         if (opening) {
-          if (event === 'audio') opening.append(samples);
+          if (event === 'audio') opening.append(samples, pace);
           else if (event === 'audio-end') { playing = opening.end(); opening = null; }
           else throw Error('语音中途断开，请重试。');
           continue;
