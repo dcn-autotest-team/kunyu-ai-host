@@ -173,17 +173,31 @@ class AvatarAndMinutesPageTest(unittest.TestCase):
     def test_minutes_page_404_is_readable_and_tabs_do_not_throw(self):
         context, page, page_errors = self.open_page(
             "/minutes.html",
-            [("**/api/host/minutes", json_route({"code": "invalid"}, 404))],
+            [("**/api/host/minutes/list", json_route({"code": 0, "data": {"items": []}})),
+             ("**/api/host/minutes", json_route({"code": "invalid"}, 404))],
         )
         page.wait_for_function(
             "document.getElementById('paper').innerText.includes('还没有可显示的纪要')",
             timeout=5000,
         )
-        for label in ("文字记录", "主持过程", "会议纪要"):
-            page.locator(".tab", has_text=label).click()
-            page.wait_for_timeout(200)
-        self.assertIn("还没有可显示的纪要", page.inner_text("#paper"))
+        # 缺少正文时，切换视图和导出均锁定，不能展示或打印其他会议的内容。
         self.assertEqual(page.locator(".tab").count(), 3)
+        self.assertEqual(page.locator(".tab:disabled").count(), 3)
+        self.assertTrue(page.locator("#downloadPdf").is_disabled())
+        self.assertIn("还没有可显示的纪要", page.inner_text("#paper"))
+
+        # 正文恢复后，实际点击三种视图并检查各自的内容。
+        minutes = MINUTES_MD + "## 对话记录\n- 10:00:01 现场发言\n\n## 主持人动作\n- 10:00:02 [advance] 引导发言\n"
+        page.unroute("**/api/host/minutes")
+        page.route("**/api/host/minutes", lambda route: route.fulfill(
+            status=200, content_type="text/markdown", body=minutes))
+        page.reload()
+        page.locator("#downloadPdf:enabled").wait_for(state="attached", timeout=5000)
+        for label, expected in (("文字记录", "现场发言"), ("主持过程", "引导发言"), ("会议纪要", "开场")):
+            tab = page.get_by_role("tab", name=label, exact=True)
+            tab.click()
+            self.assertEqual(tab.get_attribute("aria-selected"), "true")
+            self.assertIn(expected, page.inner_text("#paper"))
         self.assertEqual(page_errors, [])
         context.close()
 

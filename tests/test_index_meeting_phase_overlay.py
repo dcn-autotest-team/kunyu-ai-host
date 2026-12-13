@@ -119,7 +119,8 @@ class IndexMeetingPhaseOverlayTest(unittest.IsolatedAsyncioTestCase):
         await expect(self.page.locator("#meetingPhaseKicker")).to_have_text("会议即将开始")
         await expect(self.page.locator("#meetingPhaseTitle")).to_have_text("2026 年度启动会")
         await expect(self.page.locator("#meetingPhaseCount")).to_contain_text("距开始")
-        await expect(self.page.locator(".bigscreen-live")).to_contain_text("即将开始")
+        # 会前提示属于覆盖层，右上角徽标显示实际媒体状态。
+        await expect(self.page.locator(".bigscreen-live")).to_have_text("连接中")
         await self.page.screenshot(path=str(SHOTS / "A3-starting.png"))
 
         # live：撤掉开始层，恢复大屏徽标
@@ -127,7 +128,10 @@ class IndexMeetingPhaseOverlayTest(unittest.IsolatedAsyncioTestCase):
                             title="2026 年度启动会", instance_id="meet_phase_0001",
                             started_at=now)
         await self._wait_overlay(False)
-        await expect(self.page.locator(".bigscreen-live")).to_contain_text("AI 主持中")
+        # 会议 running 并不代表舞台已经收到首帧。
+        await expect(self.page.locator(".bigscreen-live")).to_have_text("连接中")
+        self.state["avatar"] = {"conn": "connected", "video": {"presented": True}}
+        await expect(self.page.locator(".bigscreen-live")).to_have_text("直播中")
 
         # closed：结束卡 + 纪要页链接；不得再显示“画面准备中，马上开始”
         share = "https://meeting.example/after-meeting.html?t=v1.demo.token"

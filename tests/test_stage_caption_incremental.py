@@ -101,9 +101,7 @@ class StageCaptionIncrementalTest(unittest.TestCase):
             const filtered=[...l.children].every(x=>x.dataset.speaker==='甲');
             _capSpeakerFilter=''; renderCaptionHistory(); clock+=12000; renderCaptionHistory();
             const staleLive=l.querySelector('.is-live')!==null;
-            window.confirm=()=>true; clearCaptionHistory();
-            const cleared=!document.querySelector('#captionEmpty').hidden && l.children.length===0;
-            return {joined,copy,dedup,rows,firstText,marks,noTag,filteredCopy,noMatch,filtered,staleLive,cleared};
+            return {joined,copy,dedup,rows,firstText,marks,noTag,filteredCopy,noMatch,filtered,staleLive};
         }""")
         self.assertEqual((result["joined"], result["copy"], result["dedup"], result["rows"]),
                          (True, "First NEXT", True, 4))
@@ -111,8 +109,28 @@ class StageCaptionIncrementalTest(unittest.TestCase):
         self.assertEqual(result["firstText"], "First")
         self.assertEqual(result["marks"], ["NEXT", "NEXT"])
         self.assertIn("乙：NEXT & <ok>", result["filteredCopy"])
-        self.assertTrue(all(result[k] for k in ("noTag", "noMatch", "filtered", "cleared")))
+        self.assertTrue(all(result[k] for k in ("noTag", "noMatch", "filtered")))
         self.assertFalse(result["staleLive"])
+
+        # The shared asynchronous confirmation is not window.confirm().
+        clear = self.page.get_by_role("button", name="清空本页记录")
+        dialog = self.page.get_by_role("dialog", name="清空本页的发言记录？")
+        clear.click()
+        dialog.get_by_role("button", name="取消").click()
+        self.assertEqual(self.page.locator("#captionList .cd-item").count(), 4)
+        clear.click()
+        dialog.get_by_role("button", name="清空记录").click()
+        self.assertTrue(self.page.locator("#captionEmpty").is_visible())
+        self.assertEqual(self.page.locator("#captionList > *").count(), 0)
+        self.assertEqual(self.page.evaluate("loadCaptionHistory()"), [])
+
+    def test_clear_does_not_delete_a_caption_received_while_confirming(self):
+        self.page.evaluate("recordCaption('已读', '甲')")
+        self.page.get_by_role("button", name="清空本页记录").click()
+        self.page.evaluate("recordCaption('刚收到', '乙')")
+        self.page.get_by_role("button", name="清空记录").click()
+        self.assertEqual(self.page.locator("#captionList .cd-text").all_text_contents(), ["刚收到"])
+        self.assertEqual(self.page.evaluate("loadCaptionHistory().map(e => e.text)"), ["刚收到"])
 
     def test_speaker_filter_keeps_keyboard_focus_through_a_new_caption(self):
         result = self.page.evaluate("""() => {
@@ -143,19 +161,24 @@ class StageCaptionIncrementalTest(unittest.TestCase):
             window.KunyuStageSidebar={pickLatestAnswer:()=>{picks++;return null}};
             const step=async(connection, authority, manual=false)=>{
                 pc=connection ? {connectionState:connection} : null;
-                window.__kunyuShowControl=authority; manualDisconnect=manual;
+                window.__kunyuShowControl=authority;
+                window.__kunyuStandalone=!authority;
+                manualDisconnect=manual;
                 let c=calls, s=starts;
                 await pollStageSidebar(); return [calls-c, starts-s];
             };
             _autoAttachTried=false; connectAbort=null;
             const connected=await step('connected',true), legacy=await step('connected',false);
             const connecting=await step('connecting',true), dropped=await step('disconnected',true);
-            const manual=await step(null,true,true), reconnect=await step(null,true);
-            const repeat=await step(null,true);
+            // A controlled display polls for status, but never infers a
+            // connection command from host activity. Only standalone may.
+            const controlled=await step(null,true);
+            const manual=await step(null,false,true), reconnect=await step(null,false);
+            const repeat=await step(null,false);
             Object.defineProperty(document,'hidden',{configurable:true,value:true});
             const hidden=await step(null,true);
-            return {connected,legacy,connecting,dropped,manual,reconnect,repeat,hidden,picks};
+            return {connected,legacy,connecting,dropped,controlled,manual,reconnect,repeat,hidden,picks};
         }""")
         self.assertEqual(actual, dict(connected=[0,0], legacy=[1,0], connecting=[1,0],
-                                      dropped=[1,0], manual=[1,0], reconnect=[1,1],
-                                      repeat=[1,0], hidden=[0,0], picks=1))
+                                      dropped=[1,0], controlled=[1,0], manual=[1,0],
+                                      reconnect=[1,1], repeat=[1,0], hidden=[0,0], picks=4))

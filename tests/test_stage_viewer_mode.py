@@ -2,7 +2,7 @@
 
 - 只读观众屏接收同一份 ShowState（名牌/资料/安全画面），多屏显示一致；
 - 它不占舞台位、不回监视帧、不执行命令；
-- 舞台页离开后，服务端发 promote，观众屏可见时接管舞台位。
+- 服务端发 promote 时，观众屏同步最新节目，但 display 仍只读。
 """
 import asyncio
 import json
@@ -40,6 +40,7 @@ class StageViewerMode(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.state = snapshot(7, "镜检牌测试")
         self.sockets = []
+        self.viewer_messages = []
         self.ws_ready = asyncio.Event()
         self.stage_rejected = False
         pw = await async_playwright().start()
@@ -72,7 +73,8 @@ class StageViewerMode(unittest.IsolatedAsyncioTestCase):
         self.sockets.append({"role": role, "ws": ws})
 
         def receive(text):
-            pass
+            if role == "viewer":
+                self.viewer_messages.append(json.loads(text)["type"] if isinstance(text, str) else "binary")
 
         ws.on_message(receive)
         if role == "stage" and not self.stage_rejected:
@@ -103,16 +105,23 @@ class StageViewerMode(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([item["role"] for item in self.sockets], ["stage", "viewer"])
         self.assertEqual(await self.page.evaluate("document.querySelector('#audio').muted"), False)
 
-    async def test_promote_makes_visible_viewer_take_the_stage(self):
+    async def test_promote_refreshes_visible_display_without_granting_stage(self):
         await self.wait_viewer()
+        self.assertFalse(await self.page.evaluate("document.hidden"))
         viewer = self.sockets[1]["ws"]
+        updated = snapshot(8, "更新后的名牌")
+        updated["stage"]["online"] = False
         viewer.send(json.dumps({"type": "promote",
-                                      "data": {"reason": "stage offline", "state": self.state}}))
-        await self.page.wait_for_function(
-            "ShowAgent.status().viewer === false", timeout=4000)
-        self.assertEqual(self.sockets[-1]["role"], "stage")
-        self.assertEqual(await self.page.evaluate("document.querySelector('#showLowerName').textContent"),
-                         "镜检牌测试")
+                                "data": {"reason": "stage offline", "state": updated}}))
+        # Require a new revision to prove the event was processed before
+        # checking that the legacy promote did not change the display role.
+        await self.page.wait_for_function("ShowAgent.status().applied_revision === 8")
+        self.assertEqual(await self.page.locator("#showLowerName").text_content(), "更新后的名牌")
+        self.assertEqual(await self.page.evaluate("ShowAgent.role()"), "display")
+        self.assertFalse(await self.page.evaluate("ShowAgent.mediaAvailable()"))
+        self.assertEqual([s["role"] for s in self.sockets], ["stage", "viewer"])
+        self.assertIn("hello", self.viewer_messages)
+        self.assertFalse(set(self.viewer_messages) - {"hello", "ping"}, self.viewer_messages)
 
 
 if __name__ == "__main__":

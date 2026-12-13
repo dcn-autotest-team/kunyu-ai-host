@@ -92,12 +92,21 @@ class LiveStageRetention(unittest.IsolatedAsyncioTestCase):
         self.mgr.close_session.assert_awaited_once_with("same")
         self.assertNotIn("same", self.mgr._release_timers)
 
-    async def test_new_run_reusing_sid_does_not_inherit(self):
+    async def test_new_intent_reusing_sid_does_not_inherit(self):
+        old = self.mgr.stage_hold_marker("same")
+        self.assertIsNotNone(old)
         await self.detach()
         self.runner.brain = SimpleNamespace(state="discussing", sessionid="same")
-        # A restored run can carry the same timestamp; object identity still fences it.
+        # A new start on the same socket and SID cannot inherit a prior hold.
+        await self.cmd("avatar_stop")
+        await self.cmd("avatar_start")
+        self.present()
+        new = self.mgr.stage_hold_marker("same")
+        self.assertIsNotNone(new)
+        self.assertNotEqual(new, old)
         await self.expire()
         self.mgr.close_session.assert_awaited_once_with("same")
+        self.assertNotIn("same", self.mgr._release_timers)
 
     async def test_no_hold_after_explicit_stop_even_if_host_is_running(self):
         await self.detach()
@@ -111,13 +120,20 @@ class LiveStageRetention(unittest.IsolatedAsyncioTestCase):
         await self.expire()
         self.mgr.close_session.assert_awaited_once_with("same")
 
-    async def test_no_host_or_wrong_host_is_not_pinned(self):
-        for brain in (None, SimpleNamespace(state="discussing", sessionid="other")):
-            self.runner.brain = brain
-            await self.detach()
-            await self.expire()
-            self.mgr.close_session.assert_awaited_once_with("same")
-            self.mgr.close_session.reset_mock()
+    async def test_stage_holds_only_its_presented_sid_independently_of_host_identity(self):
+        # A live stage can precede the meeting. Only the presented stage SID
+        # qualifies; a host change neither extends the cap nor grants a new SID.
+        for host_sid in (None, "other", "same"):
+            with self.subTest(host_sid=host_sid):
+                self.runner.brain = (SimpleNamespace(state="discussing", sessionid=host_sid)
+                                     if host_sid else None)
+                await self.detach()
+                await self.expire()
+                self.mgr.close_session.assert_not_awaited()
+                self.assertIsNone(self.mgr.stage_hold_marker("other"))
+                self.assertEqual(set(self.mgr._release_timers), {"same"})
+                self.assertEqual(self.mgr._hold_rechecks["same"]["count"], 1)
+                self.mgr._cancel_release("same")
 
     async def test_unconfirmed_or_other_primary_never_qualifies(self):
         for setup in (lambda: self.present(width=2),lambda: self.present(sid="other")):

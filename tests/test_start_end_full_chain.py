@@ -6,12 +6,13 @@
   after-meeting.html 打开结束卡链接 → 纪要 + 主持人 + PPT + 录屏（同源 token 路由）
 不连 8010、不启停 host、不读写生产 meeting_host/ 或 data/record/。
 """
-import asyncio
+import io
 import json
 import os
 import sys
 import time
 import unittest
+import wave
 from pathlib import Path
 
 from aiohttp import web
@@ -22,7 +23,6 @@ if str(REPO_ROOT) not in sys.path:
 
 WEB = REPO_ROOT / "web"
 SHOTS = REPO_ROOT / "test-artifacts" / "product" / "shots"
-BGM_FILE = WEB / "assets" / "audio" / "bgm-placeholder.mp3"
 TOKEN = "flow-token-20261211"
 HOST_NAME = "李雷"
 TITLE = "产品联调周会"
@@ -83,8 +83,13 @@ class StartEndFullChainTest(unittest.IsolatedAsyncioTestCase):
         self.state = _state()
         self.prepare_bodies = []
         self.actor = HOST_NAME
-        self.bgm_available = BGM_FILE.is_file()
-        self.bgm_bytes = BGM_FILE.read_bytes() if self.bgm_available else MP4_BYTES
+        # A clean checkout has no deployment-only MP3. Serve decodable local PCM;
+        # a media error is different from a browser autoplay permission prompt.
+        audio = io.BytesIO()
+        with wave.open(audio, "wb") as wav:
+            wav.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+            wav.writeframes(b"\x00\x00" * 8000)
+        self.bgm_bytes = audio.getvalue()
 
         self.app = web.Application()
         self.app.router.add_get("/api/show/state", self._show_state)
@@ -153,10 +158,7 @@ class StartEndFullChainTest(unittest.IsolatedAsyncioTestCase):
         }})
 
     async def _bgm(self, _request):
-        if not self.bgm_available:
-            return web.Response(status=404, text="bgm not configured")
-        return web.Response(body=self.bgm_bytes, content_type="audio/mpeg",
-                            headers={"Accept-Ranges": "bytes"})
+        return web.Response(body=self.bgm_bytes, content_type="audio/wav")
 
     async def _public_minutes(self, request):
         token = request.match_info["token"]
@@ -219,18 +221,16 @@ class StartEndFullChainTest(unittest.IsolatedAsyncioTestCase):
 
     async def _prepare_from_host(self):
         await self.page.goto(self.base + "/host.html", wait_until="domcontentloaded")
-        await self.page.wait_for_function(
-            "() => { const b = document.getElementById('btnPrepareStart');"
-            " return b && !b.disabled && b.textContent.includes('准备开始'); }")
+        await self.page.wait_for_function("booted && !statusUnavailable")
+        await self.page.locator("#hostStartOptions > summary").click()
+        await expect(self.page.locator("#btnPrepareStart")).to_be_enabled()
+        await expect(self.page.locator("#btnStart")).to_be_disabled()
         await self.page.evaluate(
             "name => sessionStorage.setItem('kunyu_show_actor_v1', name)", self.actor)
         await self.page.click("#startsIn5")
         await expect(self.page.locator("#prepareScheduleValue")).to_contain_text("将于")
-        await self.page.click("#btnPrepareStart")
-        for _ in range(60):
-            if self.prepare_bodies:
-                break
-            await self.page.wait_for_timeout(100)
+        async with self.page.expect_response("**/api/meeting/prepare"):
+            await self.page.click("#btnPrepareStart")
         self.assertEqual(len(self.prepare_bodies), 1)
         body = self.prepare_bodies[0]
         self.assertEqual(body.get("host"), HOST_NAME)
@@ -252,10 +252,9 @@ class StartEndFullChainTest(unittest.IsolatedAsyncioTestCase):
         await expect(self.page.locator("#meetingPhaseStarts")).to_contain_text("开始时间")
         await expect(self.page.locator("#meetingPhaseCount")).to_contain_text("距开始")
         await expect(self.page.locator(".bigscreen-live")).to_contain_text("连接中")
-        self.assertEqual(await self.page.locator("#meetingPhaseBgm").is_visible(), True)
-        # BGM 路由被请求；被浏览器拒绝自动播放时应给「点击开启声音」，成功则显示说明。
-        self.assertTrue(await self.page.locator("#meetingPhaseBgmAudio").evaluate(
-            "el => !!el.getAttribute('src')"))
+        await expect(self.page.locator("#meetingPhaseBgm")).to_be_visible()
+        await expect(self.page.locator("#meetingPhaseBgmAudio")).to_have_attribute("src", "/api/public/bgm")
+        await self.page.wait_for_function("document.getElementById('meetingPhaseBgmAudio').readyState >= 2")
         await self.page.screenshot(path=str(SHOTS / "C1-flow-starting.png"),
                                    full_page=True)
 
@@ -267,6 +266,8 @@ class StartEndFullChainTest(unittest.IsolatedAsyncioTestCase):
             instance_id="meet-flow-0001", started_at=starts_at - 5 * 60 * 1000)
         await expect(self.page.locator("#meetingPhaseOverlay")).to_be_hidden()
         await expect(self.page.locator(".bigscreen-live")).to_contain_text("直播中")
+        await expect(self.page.locator("#meetingPhaseBgm")).to_be_hidden()
+        self.assertTrue(await self.page.locator("#meetingPhaseBgmAudio").evaluate("el => el.paused"))
         await self.page.screenshot(path=str(SHOTS / "C1-flow-live.png"), full_page=True)
 
         # 结束：结束卡标题 + 客户页链接（无二维码依赖）。
@@ -281,7 +282,11 @@ class StartEndFullChainTest(unittest.IsolatedAsyncioTestCase):
         await self.page.screenshot(path=str(SHOTS / "C1-flow-closed.png"), full_page=True)
 
         # 客户页：纪要 + 主持人 + PPT 页图 + 录屏（同一 token 作用域）。
-        await self.page.goto(share, wait_until="domcontentloaded")
+        async with self.context.expect_page() as opened:
+            await self.page.locator("#meetingPhaseLink").click()
+        self.page = await opened.value
+        self.page.on("pageerror", lambda err: self.errors.append(str(err)))
+        await expect(self.page).to_have_url(share)
         await expect(self.page.locator("#amTitle")).to_have_text(TITLE)
         await expect(self.page.locator("#amHost")).to_have_text("主持人 · " + HOST_NAME)
         await expect(self.page.locator("#amBody")).to_have_attribute("data-state", "ready")
