@@ -543,6 +543,18 @@
 
     // Independent programme audio: no digital-human session and no screen TAKE.
     let pendingNotice = null;
+    async function prepareStageNotice() {
+        const st = status();
+        if (!st.writable || !st.stageOnline || !state || state.audio?.muted || pendingNotice) return false;
+        const lease = leaseId;
+        // Server owns the single fixed phrase and voice. No playable ID is issued.
+        const reply = await api('./api/show/stage-audio/preset', {
+            method: 'POST', timeout: 35000,
+            headers: {'X-Show-Lease':lease, 'X-Show-Revision':String(state.revision)},
+        });
+        return reply.data?.prepared === true && status().writable && lease === leaseId;
+    }
+
     async function stageAudio(input, {stop = false} = {}) {
         if (!status().writable || !state) throw new Error('请先接管播控');
         // A stop during upload/synthesis targets only that request, even when
@@ -638,7 +650,7 @@
         blocked: requested && !allowed,
         enabled: requested && allowed,
         getMeetingSession, saveMeetingPlan,
-        start, stop, refresh, freshState, acquire, takeover, release, forgetControl, command, turnProgramPage, plannedProgramPage, post, materials, uploadAudio, stageAudio, status,
+        start, stop, refresh, freshState, acquire, takeover, release, forgetControl, command, turnProgramPage, plannedProgramPage, post, materials, uploadAudio, stageAudio, prepareStageNotice, status,
         get state() {
             return state;
         },
