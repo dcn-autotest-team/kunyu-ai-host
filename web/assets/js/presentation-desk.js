@@ -24,6 +24,7 @@
     const ownedDocs=owned().filter(d=>!prepared.some(a=>itemKey(a)===itemKey(d)));
     // A locked programme's attachment is immutable. A scoped alternate may still
     // be previewed and staged for this run without changing the programme itself.
+    if(view?.lockedMaterial)return keep.filter(d=>d.cueId===cueId);
     if(compact())return [...keep,...ownedDocs].filter(d=>d.cueId===cueId&&inRundown(d));
     return view?.preparedOnly?keep:[...keep,...ownedDocs];
   }
@@ -283,6 +284,10 @@
     if(compact()){
       const docs=available(),d=active(),target=cues.find(c=>c.id===cueId);
       if(!target)return;
+      if(view.lockedMaterial){
+        list.append(el('span',d?d.title+' · '+d.pages+' 页':'节目单文稿不可用'));
+        return;
+      }
       const file=el('input');file.type='file';file.accept='.ppt,.pptx,.pdf';file.hidden=true;
       const add=btn(d?'上传替换稿':'添加文稿',()=>file.click());add.disabled=busy;
       file.onchange=()=>{if(file.files?.length)upload([file.files[0]],target,target.owner||'')};
@@ -346,6 +351,8 @@
     if(options.inline){
       const d=available().find(d=>d.cueId===cueId);
       if(active()?.cueId!==cueId||(options.preparedOnly&&!compact()))selected=d?itemKey(d):'';
+      // 取消临时修改或返回定稿时，不能沿用替换稿或上次的预览页。
+      if(options.lockedMaterial&&d)positions.delete(itemKey(d));
     }else if(!active()){
       const d=available()[0];selected=d?itemKey(d):'';
     }

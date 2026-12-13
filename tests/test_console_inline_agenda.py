@@ -9,7 +9,7 @@ import time
 import unittest
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 try:
     from playwright.sync_api import sync_playwright
@@ -90,6 +90,8 @@ class InlineAgenda(unittest.TestCase):
         elif p=="/api/show/command":
             action=body["action"]
             args=body["args"]
+            if action=="preview_set":
+                self.state["preview"]={"scene":args["scene"],"data":args["data"]}
             if action=="graphic_preview": self.state["graphic"]["preview"]=dict(args)
             if action=="graphic_take": self.state["graphic"]["program"]=dict(self.state["graphic"]["preview"])
             if action=="graphic_page": self.state["graphic"]["program"]["page"]=args["page"]
@@ -108,6 +110,118 @@ class InlineAgenda(unittest.TestCase):
         elif p.endswith("/frame"):
             return route.fulfill(status=204)
         route.fulfill(json={"code":0,"data":data})
+
+    def handoff_materials(self, run):
+        page=self.page
+        cues=[dict(id="qa-"+str(i),title="发布",minutes=5,kind=kind,owner="负责人甲",content="",backup="")
+              for i,kind in enumerate(("human","human","fixed"))]
+        cues[1]["deck"]={"id":"a"*32,"title":"彩排文稿","pages":3,"startPage":2}
+        cues[1]["content"]="请看第 2 页。"
+        cues[2]["content"]="原定主持词。"
+        plan=json.dumps({"schema":"kunyu-kickoff-plan/1","cues":cues},ensure_ascii=False)
+        page.goto(self.origin+"/meeting-agenda.html?rundown="+run+"#plan="+quote(plan,safe=""))
+        desk=page.locator("#meetingAgendaDesk")
+        desk.locator("[data-a=editor]").click()
+        desk.locator("[data-v=name]").fill("年度战略发布")
+        desk.locator("[data-v=content]").fill("接下来，有请主讲人。")
+        desk.locator("[data-a=save]").click()
+        desk.locator("[data-a=close]").click()
+        page.locator("nav[data-meeting-flow] .kt-flow-next").click()
+        page.get_by_role("dialog").get_by_role("button",name="载入节目单").click()
+        page.wait_for_url("**/console-next.html**")
+        page.locator("[data-cue=qa-0]").wait_for()
+        if page.locator("#directorConsentSkip").is_visible():
+            page.locator("#directorConsentSkip").click()
+        page.evaluate("KunyuRehearsalPlan.flush()")
+        self.assertTrue(all(path=="/api/show/rehearsal-plan" for path,_ in self.writes),self.writes)
+        self.writes.clear()
+
+    def test_formal_handoff_modify_cancel_and_only_explicit_preview(self):
+        page=self.page
+        page.set_viewport_size({"width":390,"height":844})
+        self.handoff_materials("test-run-a")
+        speech=page.locator("#speech")
+        self.assertFalse(speech.is_editable())
+        self.assertEqual(speech.input_value(),"接下来，有请主讲人。")
+        self.assertIn("标题卡",page.locator("#cueMaterialType").inner_text())
+        self.assertIn("负责人甲",page.locator("#cueMaterialDetail").inner_text())
+        self.assertTrue(page.locator("#cuePictureSettings").is_hidden())
+        self.assertTrue(page.locator("[data-ai-action=polish]").is_hidden())
+        self.assertTrue(page.locator("#apply").is_disabled())
+        self.assertTrue(page.locator("#say").is_disabled())
+        for width in (320,390,1366):
+            page.set_viewport_size({"width":width,"height":844})
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"),width)
+            self.assertGreaterEqual(page.locator("#cueModify").bounding_box()["height"],44)
+        page.get_by_role("button",name="修改本环节").click()
+        self.assertTrue(page.locator("[data-ai-action=polish]").is_visible())
+        # A cue without a deck may preview a replacement; returning to its card restores preview controls.
+        page.locator("#kind").select_option("deck")
+        self.assertTrue(page.locator("#apply").is_hidden())
+        page.locator("#kind").select_option("card")
+        self.assertTrue(page.locator("#apply").is_visible())
+        speech.fill("编导临时稿")
+        page.locator("#copy").fill("临时标题")
+        self.assertTrue(page.locator("#apply").is_disabled())
+        self.rows.nth(2).click()
+        self.assertIn("数字人",page.locator("#cueMaterialType").inner_text())
+        self.assertEqual(speech.input_value(),"原定主持词。")
+        self.rows.first.click()
+        self.assertEqual(speech.input_value(),"接下来，有请主讲人。")
+        page.get_by_role("button",name="继续修改").click()
+        self.assertEqual(speech.input_value(),"编导临时稿")
+        page.get_by_role("button",name="取消修改").click()
+        self.assertFalse(speech.is_editable())
+        self.assertEqual(speech.input_value(),"接下来，有请主讲人。")
+        self.assertEqual(page.locator("#copy").input_value(),"年度战略发布")
+        page.evaluate("KunyuRehearsalPlan.flush()")
+        self.assertEqual(self.writes,[])
+        page.evaluate("() => KunyuRehearsal.acquire()")
+        self.writes.clear()
+        page.get_by_role("button",name="修改本环节").click()
+        page.locator("#copy").fill("仅待播")
+        page.locator("#apply").click()
+        page.wait_for_function("() => KunyuRehearsal.state.preview.data.name==='仅待播'")
+        page.get_by_role("button",name="取消修改").click()
+        page.evaluate("KunyuRehearsalPlan.flush()")
+        self.assertEqual([(p,b.get("action")) for p,b in self.writes],[("/api/show/command","preview_set")])
+        target=self.state["preview"]["data"]
+        self.assertEqual((target["name"],target["rundown_id"],target["cue_id"]),("仅待播","test-run-a","qa-0"))
+        self.assertEqual(self.state["program"]["data"]["name"],"播出未变")
+        self.assertEqual(page.evaluate("cues[0].title"),"年度战略发布")
+        self.assertEqual(self.errors,[])
+
+    def test_locked_deck_cancel_and_same_template_different_meeting(self):
+        page=self.page
+        self.handoff_materials("test-run-a")
+        self.rows.nth(1).click()
+        preview=page.locator('[aria-label="预览页码"]')
+        self.assertEqual(preview.input_value(),"2")
+        self.assertIn("彩排文稿",page.locator(".deck-library").inner_text())
+        self.assertTrue(page.get_by_role("button",name="上传替换稿").is_hidden())
+        page.get_by_role("button",name="修改本环节").click()
+        page.locator(".deck-library summary").click()
+        self.assertTrue(page.get_by_role("button",name="上传替换稿").is_visible())
+        page.locator('[aria-label="草稿下一页"]').click()
+        self.assertEqual(preview.input_value(),"3")
+        page.get_by_role("button",name="取消修改").click()
+        self.assertEqual(preview.input_value(),"2")
+        self.rows.first.click()
+        page.get_by_role("button",name="修改本环节").click()
+        page.locator("#speech").fill("只属于 A 场")
+        page.evaluate("KunyuRehearsalPlan.flush()")
+        self.assertEqual(self.writes,[])
+        page.reload()
+        self.assertEqual(page.locator("#speech").input_value(),"接下来，有请主讲人。")
+        if page.locator("#directorConsentSkip").is_visible():
+            page.locator("#directorConsentSkip").click()
+        page.get_by_role("button",name="继续修改").click()
+        self.assertEqual(page.locator("#speech").input_value(),"只属于 A 场")
+        self.handoff_materials("test-run-b")
+        self.assertEqual(page.evaluate("rundownId"),"test-run-b")
+        page.get_by_role("button",name="修改本环节").click()
+        self.assertEqual(page.locator("#speech").input_value(),"接下来，有请主讲人。")
+        self.assertEqual(self.errors,[])
 
     def test_edit_preserves_cue_identity_focus_and_air(self):
         page=self.page
@@ -415,6 +529,7 @@ class InlineAgenda(unittest.TestCase):
         self.prepare_saved_show()
         page=self.page
         say=page.locator("#say")
+        page.get_by_role("button",name="修改本环节").click()
         page.locator("#speech").fill("只播这一遍。")
         # Stall the status read, not the audio engine. No timer or real output.
         page.evaluate("""() => {

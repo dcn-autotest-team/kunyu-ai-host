@@ -43,7 +43,7 @@
 #cuePictureSettings>summary,.cue-audio-more>summary{width:fit-content;cursor:pointer;color:var(--soft);font-size:.87rem;padding:.35rem .1rem}
 #editorHome #cuePictureSettings>summary{display:none}
 .da-editor #cuePictureSettings{margin:.15rem 0}
-.da-editor:not(:has(#edit[data-kind=deck])) #cuePictureSettings:not([open])~#draftActions{display:none}
+.da-editor:not(:has(#edit[data-kind=deck])) #cuePictureSettings:not([open]):not([hidden])~#draftActions{display:none}
 .da-editor #edit #speech{resize:vertical;min-height:5.3em;width:100%;max-width:100%;font-size:1.05rem;line-height:1.65;color:var(--ink);background:var(--card)}
 .da-editor .copy-head label{color:var(--soft)}
 .da-editor .ma-actions{gap:.4rem}
@@ -99,3 +99,13 @@
 .da-editor #voice>.actions button{padding-inline:.55rem}
 .da-editor :is(.cue-audio-more,#cuePictureSettings)>summary{padding-block:.65rem}
 .da-editor .cue-audio-more{margin-inline-start:.4rem}
+
+/* 正式台：定稿和临时稿复用同一份播报、待播和翻页控件。 */
+#cueMaterials:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:.55rem;order:-2;width:100%}
+#cueMaterials>div{min-width:0;flex:1 1 auto;overflow-wrap:anywhere}
+#cueMaterialType{display:block;color:var(--ink);font-size:.92rem}
+#cueMaterialDetail:not(:empty){display:block;margin-top:.2rem;color:var(--soft);line-height:1.45}
+#cueModify{min-height:44px;flex:none;color:var(--kt-red-ink);background:var(--kt-red-soft);border-color:transparent}
+#edit[data-cue-mode=locked] #voice :is(.copy-head,#previewAi,#speechError){display:none}
+#edit[data-cue-mode=locked] #voice .copy-field{display:block}
+#edit[data-cue-mode=locked] #speech{display:block;field-sizing:content;min-height:2em;max-height:12em;padding:.15rem 0;resize:none;background:transparent;border:0;border-radius:0}
