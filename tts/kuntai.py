@@ -12,6 +12,8 @@ import time
 from collections import deque
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
+from urllib.parse import urlsplit
 
 import numpy as np
 import requests
@@ -111,9 +113,40 @@ def _mark_ok():
     tts_status.mark_ok()
 
 
+class TTSConfigError(ValueError):
+    """部署错误不能触发主音色熔断或换音色。"""
+
+
+_URL_ERRORS = (requests.exceptions.MissingSchema, requests.exceptions.InvalidSchema,
+               requests.exceptions.InvalidURL)
+
+
+def _invalid_tts_url():
+    # 地址与 requests 异常都可能含凭据，不写进日志、播控状态或异常链。
+    message = "KUNTAI_TTS_URL 配置错误：请填写 http:// 或 https:// 开头的服务地址（含主机，不含查询参数或片段）"
+    logger.error("[TTS] %s", message)
+    _mark_error(message)
+    raise TTSConfigError(message) from None
+
+
+@lru_cache(maxsize=1)
+def _tts_base_url(url: str) -> str:
+    # 仅预检，不联网。用实际客户端再校验主机格式；允许认证信息、IPv6 和代理路径。
+    try:
+        parts = urlsplit(url)
+        if (parts.scheme in ("http", "https") and parts.hostname and parts.port != 0
+                and "?" not in url and "#" not in url and not re.search(r"[\s\\]", url)):
+            requests.Request("GET", f"{url}/healthz").prepare()
+            return url
+    except (ValueError, requests.RequestException):
+        pass
+    _invalid_tts_url()
+
+
 @register("tts", "kuntai")
 class KuntaiTTS(BaseTTS):
     def __init__(self, opt, parent):
+        _tts_base_url(TTS_URL)
         super().__init__(opt, parent)
         self._fallback = None
         self._edge_tts = None
@@ -241,6 +274,7 @@ class KuntaiTTS(BaseTTS):
         return list(self._max_chunks(pieces))
 
     def _primary_ready(self) -> bool:
+        base = _tts_base_url(TTS_URL)
         now = time.time()
         # The fallback window outranks the positive health cache: without this
         # a synth failure is followed by 12 s+12 s timeouts on every sentence.
@@ -249,7 +283,7 @@ class KuntaiTTS(BaseTTS):
         if now < self._primary_ok_until:
             return True
         try:
-            resp = requests.get(f"{TTS_URL}/healthz", timeout=2)
+            resp = requests.get(f"{base}/healthz", timeout=2)
             data = resp.json()
             if resp.status_code == 200 and bool(data.get("loaded", data.get("ok", True))):
                 self._primary_ok_until = now + HEALTH_TTL
@@ -257,6 +291,8 @@ class KuntaiTTS(BaseTTS):
                 if voice_switch.get_gate().approved:
                     voice_switch.get_gate().reset()
                 return True
+        except _URL_ERRORS:
+            _invalid_tts_url()
         except Exception as e:
             self._last_primary_error = str(e)
         self._primary_ok_until = 0.0
@@ -348,11 +384,12 @@ class KuntaiTTS(BaseTTS):
         return False
 
     def _synth(self, text, speed, sid):
+        base = _tts_base_url(TTS_URL)
         audio = sr = None
         for attempt in range(SYNTH_RETRY + 1):
             try:
                 resp = requests.post(
-                    f"{TTS_URL}/tts/wav",
+                    f"{base}/tts/wav",
                     json={"text": text, "speed": speed, "sid": sid},
                     timeout=(2, 12),
                 )
@@ -365,6 +402,8 @@ class KuntaiTTS(BaseTTS):
                 if voice_switch.get_gate().approved:
                     voice_switch.get_gate().reset()
                 break
+            except _URL_ERRORS:
+                _invalid_tts_url()
             except requests.Timeout as e:
                 # 单次读超时不熔断：150 在排队/抖动时重试一次就能出音频，
                 # 立刻熔断会把整场切成商汤音色（旧 K2 回归）。
@@ -510,6 +549,8 @@ class KuntaiTTS(BaseTTS):
                 else:
                     try:
                         result = head_futs[ci].result()
+                    except TTSConfigError:
+                        raise
                     except Exception:
                         logger.exception("[TTS] piece %d synth crashed:", ci)
                         result = (None, None)
@@ -529,6 +570,10 @@ class KuntaiTTS(BaseTTS):
                 fut = pending.popleft()
                 try:
                     audio, piece_sr = fut.result()
+                except TTSConfigError:
+                    if sent_any:
+                        self._send_end(text, textevent)
+                    raise
                 except Exception:
                     logger.exception("[TTS] piece %d synth crashed:", ci)
                     audio, piece_sr = None, None
