@@ -66,7 +66,15 @@ class UnifiedDirector(unittest.IsolatedAsyncioTestCase):
                 # 正式入口先明确选择仅查看，再检验独立的手动接管和上屏链路。
                 await desk.locator('#directorConsentSkip').click()
                 await expect(desk.locator('#say')).to_be_disabled()
+                # 正式运行单先展示定稿；只有显式修改才打开同屏编辑器。
+                await expect(desk.locator('#cueMaterials')).to_contain_text('已定物料 · 标题卡')
+                await expect(desk.locator('#copy')).to_be_hidden()
+                await expect(desk.locator('#speech')).not_to_be_editable()
+                await desk.get_by_role('button', name='修改本环节').click()
                 await expect(desk.locator('#copy')).to_be_visible()
+                await expect(desk.locator('#speech')).to_be_editable()
+                await expect(desk.locator('#say')).to_be_disabled()
+                await expect(desk.locator('#apply')).to_be_disabled()
                 await expect(desk.locator('#speech')).to_be_visible(timeout=1500)
                 await desk.locator('#rbAcquire').click()
                 await expect(desk.locator('#rbLease')).to_contain_text('已接管')
@@ -77,7 +85,10 @@ class UnifiedDirector(unittest.IsolatedAsyncioTestCase):
                 await expect(desk.locator('#visual #apply')).to_be_enabled()
                 await expect(desk.locator('#voice #say')).to_be_enabled()
                 visual, voice = [await desk.locator(x).bounding_box() for x in ('#visual','#voice')]
-                self.assertGreaterEqual(voice['x'],visual['x']+visual['width'])
+                # 同一预览卡内先台词、后画面；PPT 环节则演示稿在前，均不可互相覆盖。
+                self.assertEqual(await desk.locator('.da-editor #edit > :is(#visual,#voice)').count(),2)
+                self.assertAlmostEqual(voice['x'],visual['x'],delta=1)
+                self.assertGreaterEqual(visual['y'],voice['y']+voice['height'])
                 self.assertFalse({'take','preview_set','say_text','graphic_take','graphic_preview'} & set(commands))
                 self.assertEqual(spoken,[])
                 await desk.locator('#apply').click()
