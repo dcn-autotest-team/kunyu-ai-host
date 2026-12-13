@@ -35,7 +35,14 @@
       throw new Error('节目单已变化或尚未同步，请从编导台重新打开。');
     // Use the same schema validator as the editor. In particular never invent IDs from
     // titles or positions, and do not turn a zero-minute skipped cue into a one-minute cue.
-    const active = importPlan(JSON.stringify(record.plan)).filter(c => c.minutes > 0);
+    // Only after checking the complete digest: rehearsal-only metadata must not
+    // consume the portable plan's size budget or become a stage instruction.
+    let portable = record.plan;
+    if (!key && ['native', 'a924-glide-b'].includes(portable.stage_presenter)) {
+      const {stage_presenter, ...plan} = portable;
+      portable = plan;
+    }
+    const active = importPlan(JSON.stringify(portable)).filter(c => c.minutes > 0);
     if (!active.length) throw new Error('这份节目单没有可运行的环节。');
     const agenda = active.map(c => ({id:c.id, title:c.title, minutes:c.minutes, type:c.kind,
       owner:c.owner, speaker:c.owner, script:c.content}));

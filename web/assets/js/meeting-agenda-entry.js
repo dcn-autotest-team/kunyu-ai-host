@@ -51,7 +51,13 @@
                 avatar = { id: current.avatar_id, name: current.name || current.avatar_id, image };
             }
             const voice = String(p.voice || '').trim();
+            const plan = new URL(frame.src, location.href).searchParams.get('planrev');
+            const live = window.KunyuRehearsal?.state;
             const payload = {
+                presenter: live?.meeting?.running ? live.display?.presenter :
+                    window.KunyuRehearsalPlan?.presenterFor?.(plan),
+                supportsWings: aJson?.code === 0 && Array.isArray(aJson.data?.procedural_presenters) &&
+                    aJson.data.procedural_presenters.some(p => p?.kind === 'procedural-stage' && p.id === 'a924-glide-b'),
                 voice,
                 default_voice: String(p.default_voice || '').trim(),
                 voice_label: '',

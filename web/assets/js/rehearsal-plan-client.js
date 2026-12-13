@@ -120,6 +120,36 @@
   const setMirror = (id, entry) => {
     try { sessionStorage.setItem(MIRROR + String(id || ''), JSON.stringify(entry)); } catch { /* quota/private mode */ }
   };
+  // A rehearsal preference is NOT live display state. Only an explicit mint by an
+  // editor seeds it. A missing field on an existing plan must keep legacy behaviour.
+  const asPresenter = value => value === 'a924-glide-b' || value === 'native' ? value : '';
+  const presenterFor = id => {
+    if (!validId(id)) return '';
+    const known = mirror(id);
+    return known?.meeting_key === '' ? asPresenter(known.presenter) : '';
+  };
+  function seedPresenter(id) {
+    if (validId(id) && !mirror(id)) {
+      // A collision must be a v0 conflict, not a GET followed by an overwrite.
+      setMirror(id, {version:0, meeting_key:'', updated_at:'', presenter:'a924-glide-b'});
+    }
+  }
+  function choosePresenter(id, value) {
+    if (!asPresenter(value) || !presenterFor(id) || stateFor(id).blocked) return false;
+    setMirror(id, {...mirror(id), presenter:value});
+    return presenterFor(id) === value;
+  }
+  // Store metadata alongside the persisted cues (same PUT and CAS), never in the
+  // portable cue JSON or the live host API. Its 64 KiB budget stays unchanged.
+  function unpack(record, id) {
+    if (!record) return record;
+    if (record.rundown_id != null && record.rundown_id !== id) throw new Error('收到的不是本场节目单。');
+    if (record.meeting_key || record.plan?.schema !== 'kunyu-kickoff-plan/1') return record;
+    const {stage_presenter, ...plan} = record.plan;
+    const owned = record.rundown_id === id && record.meeting_key === '' &&
+      Number.isSafeInteger(record.version) && record.version > 0;
+    return {...record, plan, presenter:owned ? asPresenter(stage_presenter) : ''};
+  }
   const dropMirror = id => { try { sessionStorage.removeItem(MIRROR + String(id || '')); } catch { /* ignore */ } };
   const remember = id => {
     if (!validId(id)) return;
@@ -159,12 +189,13 @@
       error.status = 404;
       throw error;
     }
-    const record = data.plan || null;
+    const record = unpack(data.plan || null, String(rundownId));
     if (record && typeof record === 'object') {
       setMirror(rundownId, {
         version: Number.isSafeInteger(record.version) ? record.version : 0,
         meeting_key: String(record.meeting_key || ''),
         updated_at: String(record.updated_at || ''),
+        presenter: asPresenter(record.presenter),
       });
       remember(rundownId);
     } else {
@@ -186,7 +217,7 @@
       error.status = 404;
       throw error;
     }
-    return data.plan || null;
+    return unpack(data.plan || null, String(rundownId));
   }
 
   function stateFor(id) {
@@ -230,7 +261,9 @@
       return;
     }
     peek(id, key).then(record => {
-      if (!record || !record.plan) return;
+      if (!record || !record.plan || state.blocked || state.pending || state.running || editingNow()) return;
+      if ((record.rundown_id && record.rundown_id !== id) ||
+          String(record.meeting_key || '') !== key || Number(record.version) <= Number(mirror(id)?.version || 0)) return;
       let adopted = false;
       remoteHandlers.forEach(handler => {
         try {
@@ -252,6 +285,7 @@
         version: Number.isSafeInteger(record.version) ? record.version : version,
         meeting_key: String(record.meeting_key || key),
         updated_at: String(record.updated_at || ''),
+        presenter: asPresenter(record.presenter),
       });
     }).catch(() => {
       // 读不到服务端也至少让人知道「另一边存了」，别以为本页是最新的。
@@ -279,13 +313,20 @@
     const known = mirror(id) || {};
     const sameMeeting = String(known.meeting_key || '') === String(meetingKey || '');
     let version = sameMeeting && Number.isSafeInteger(known.version) ? known.version : null;
-    if (version === null) {
+    if (version === 0 && !meetingKey && asPresenter(known.presenter)) {
+      // The local seed is not proof that the deployment supports persistence.
+      // Keep the normal GET probe (including its 404 guard), never adopt a
+      // colliding server version before this draft's first CAS.
+      await peek(id, meetingKey);
+    } else if (version === null) {
       // 镜像缺失/会议变了：GET 一次取到服务端当前版本，避免拿旧计数硬写。
       await load(id, meetingKey);
       const fresh = mirror(id) || {};
       version = String(fresh.meeting_key || '') === String(meetingKey || '') && Number.isSafeInteger(fresh.version)
         ? fresh.version : 0;
     }
+    const choice = !meetingKey && plan.schema === 'kunyu-kickoff-plan/1' && presenterFor(id);
+    if (choice) plan = {...plan, stage_presenter:choice};
     try {
       const result = await call('PUT', {
         rundown_id: id, meeting_key: String(meetingKey || ''), actor: actor(), version, plan,
@@ -294,6 +335,8 @@
         version: Number.isSafeInteger(result.version) ? result.version : version + 1,
         meeting_key: String(meetingKey || ''),
         updated_at: String(result.updated_at || ''),
+        // An older response must not reset a newer local choice queued during PUT.
+        presenter: !meetingKey ? presenterFor(id) : '',
       });
       state.blocked = false; lastConflict = null;
       try {
@@ -363,7 +406,9 @@
     clearTimeout(state.timer); state.timer = 0;
     remember(id);
     if (state.running) await state.running;
+    const localChoice = !meetingKey && presenterFor(id);
     await load(id, meetingKey);
+    if (localChoice) choosePresenter(id, localChoice);
     const fresh = mirror(id) || {};
     if (String(fresh.meeting_key || '') !== String(meetingKey || '')) {
       // 服务端当前记录属于别的会议：仍按服务端 0 版本尝试，失败会再次 409。
@@ -459,7 +504,7 @@
       const local = state ? (state.pending || state.lastAttempt || {}) : {};
       const localPlan = local && local.plan;
       if (localPlan) {
-        load(id, String((detail && detail.meetingKey) || '')).then(record => {
+        peek(id, String((detail && detail.meetingKey) || '')).then(record => {
           if (!record || !record.plan || !box.isConnected) return;
           if (Number(record.version) > v) {
             meta.textContent = (by ? 'v' + v + ' 由「' + by + '」保存' : 'v' + v + ' 已保存') + (at ? '于 ' + at : '')
@@ -495,6 +540,7 @@
 
   window.KunyuRehearsalPlan = {
     load, save, flush: flushAll, flushOne, overwrite, reset, observe, remember, lastRundown, showConflict, onRemote,
+    seedPresenter, presenterFor, choosePresenter,
     versionOf: id => Number((mirror(String(id || '')) || {}).version) || 0,
     conflict: () => lastConflict,
     unsynced: unsyncedOnExit,

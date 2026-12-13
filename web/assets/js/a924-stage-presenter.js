@@ -58,6 +58,29 @@
     if(!reduce.matches&&(opening<1||spoken!==null||talk.moving))request();else last=0;
   }
   let talk=spring();
+  // Isolated rehearsal uses the same painter but never creates the stage API,
+  // never mounts over a media track and cannot satisfy a programme receipt.
+  if (document.currentScript.hasAttribute('data-rehearsal-preview')) {
+    const surface=document.getElementById('agendaProgrammeStage');
+    if (!surface) return;
+    window.KunyuRehearsalWings=Object.freeze({
+      show(visible){
+        if(!visible){spoken=null;detach();return}
+        if(canvas)return;
+        const plane=document.createElement('canvas');
+        ctx=plane.getContext('2d',{alpha:false});if(!ctx)return;
+        canvas=plane;canvas.width=800;canvas.height=450;
+        canvas.setAttribute('aria-hidden','true');
+        Object.assign(canvas.style,{position:'absolute',inset:'0',width:'100%',height:'100%',pointerEvents:'none'});
+        ({draw,fill,grade}=geometry.painter(ctx));
+        if(!logo){logo=new Image();logo.onload=()=>{force=true;request()};logo.src=logoURL.href}
+        surface.append(canvas);activeSurface=true;force=true;clock=0;talk=spring();request();
+      },
+      speaking(on){if(!canvas||Boolean(spoken)===on)return;spoken=on?'rehearsal':null;force=true;request()}
+    });
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden){force=true;request()}});
+    return;
+  }
   function align(){
     const v=currentVideo();
     if(!selected()||!hostScene()||!measured(v)){detach();return}
