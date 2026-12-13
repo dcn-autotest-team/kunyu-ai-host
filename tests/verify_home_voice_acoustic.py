@@ -107,7 +107,8 @@ class Room extends AudioWorkletProcessor {
       }
       const volume = c.step ? (t < 13300 ? .19 : 1.15) : 1;
       const agc = volume * (1 + .16 * Math.sin(t/1100));
-      echo = .22 * Math.tanh(agc * echo / .22);
+      const limit = c.limit || .22;
+      echo = limit * Math.tanh(agc * echo / limit);
       s.echoEnergy += echo*echo;
       s.farEnergy += f*f;
       s.echoSamples++;
@@ -208,7 +209,7 @@ class AudioFixture(unittest.IsolatedAsyncioTestCase):
         wave_reply(.23)
 
     async def run_case(self, name, taps, *, talk=False, noise=False, after=False, manual=False,
-                       moving=False, step=False, onset=10880, near=None, reply=None, pause=False, switch_at=None):
+                       moving=False, step=False, onset=10880, near=None, reply=None, pause=False, switch_at=None, limit=None):
         question, overlap = self.question, near or self.overlap
         lab = harness.VoiceCall()
         with mock.patch.multiple(harness, INIT=INIT, tone=reply or wave_reply):
@@ -219,7 +220,7 @@ class AudioFixture(unittest.IsolatedAsyncioTestCase):
                 await page.evaluate('c => room.port.postMessage(c)', {
                     'question': samples(question), 'talk': samples(overlap) if talk else None,
                     'taps': taps, 'onset': 43840 if after else onset, 'noise': noise,
-                    'moving': moving, 'step': step, 'switchAt': switch_at,
+                    'moving': moving, 'step': step, 'switchAt': switch_at, 'limit': limit,
                     'observe': 89600 if after else 59200,
                 })
                 if pause:
@@ -372,6 +373,18 @@ class DelayedOutput(AudioFixture):
         await self.run_case('new voice over changed speaker route',
                             [[12480,.92],[12784,-.19],[13664,.10]], switch_at=19360,
                             talk=True, onset=17600)
+
+    # Stronger post-AEC residual than the default .22 soft clip.
+    # The same room must not self-interrupt OR suppress a real interjection.
+    reflected = [[680, 1], [2256, -.44], [2660, .27], [3100, -.18], [1780, .12], [2120, -.2]]
+
+    async def test_gain_change_without_near_end(self):
+        await self.run_case('loud route alone', self.reflected, moving=True,
+                            switch_at=19400, limit=.48, reply=male_reply)
+
+    async def test_gain_change_with_near_end(self):
+        await self.run_case('speech over loud route', self.reflected, moving=True,
+                            switch_at=19400, limit=.48, reply=male_reply, talk=True, onset=20200)
 
     async def test_opposite_channels_do_not_restart_asr(self):
         await self.run_case('anti-phase playback, mic near left speaker', DIRECT, reply=opposite_reply)
