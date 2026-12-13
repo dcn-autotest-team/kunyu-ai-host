@@ -218,7 +218,8 @@ class StageBridge:
         规则（同一时间只有一个可执行舞台）：
         - 没有现役页面：接受；
         - 同一 owner（标签页刷新）：接管自己，旧连接 4009；
-        - 当前节目已出画且心跳或同节目 HTTPS 视频仍在更新：其它页面只能待命；
+        - 当前节目已出画且心跳或同节目 HTTPS 视频仍在更新：其它页面待命，
+          只有明确可见的新页可以接替后台/零尺寸页，具名主舞台须由具名页接替；
         - 现役页心跳已停且无当前节目输出证据：允许接管，旧连接 4009；
         - 尚未出画或已经停播的零尺寸舞台页：允许接管，旧连接 4009；
         - 尚未出画或已停播的舞台页在后台，新页明确可见：允许接管，旧连接 4009
@@ -250,9 +251,10 @@ class StageBridge:
                 # 屏幕上；此时再拿“current programme active”挡住接管，真正
                 # 的大屏会被永久 4008 挡在待命（2026-12-10/12-11 生产实测）。
                 # 必须由**明确可见**的新页接管，否则两个后台页会 10s 一次互顶。
-                blind_incumbent = visible is True and (
-                    self.state.stage_viewport_zero() or self.state.stage_viewport_hidden())
-                if (sid and not blind_incumbent
+                # 无 owner 的旧页拿不到媒体 key，不能用可见性例外挤掉仍在出画的具名页。
+                can_replace_blind = (visible is True and (owner is not None or old_owner is None)
+                                     and (self.state.stage_viewport_zero() or self.state.stage_viewport_hidden()))
+                if (sid and not can_replace_blind
                         and (not stale or (peer is not None and peer.recent_video_for(sid)))):
                     self._log_reject("stage rejected owner=%s page=%s (current programme active)",
                                      owner, page)

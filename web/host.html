@@ -2287,7 +2287,7 @@ function startsAtInputValue(ms) {
         + startsAtPad(date.getDate()) + 'T' + startsAtPad(date.getHours()) + ':'
         + startsAtPad(date.getMinutes());
 }
-// 点「准备开始」时才换算：快捷 = Date.now() + N 分钟；自定义 = 输入框 valueAsNumber。
+// 点「准备开始」时才换算：快捷 = Date.now() + N 分钟；自定义 = 按浏览器当地时区换算。
 function resolveStartsAtMs() {
     const nowMs = Date.now();
     if (startsAtMode === 'quick' && startsAtMinutes > 0) {
@@ -2295,8 +2295,9 @@ function resolveStartsAtMs() {
     }
     if (startsAtMode === 'none') return 0;
     const input = document.getElementById('startsAtCustom');
-    const picked = input ? Number(input.valueAsNumber) : NaN;
-    return Number.isFinite(picked) ? Math.round(picked) : NaN;
+    // datetime-local 的钟点是浏览器本地时间。按本地时区解析，并拒绝被夏令时跳过的时刻。
+    const picked = input?.value ? Date.parse(input.value) : NaN;
+    return Number.isFinite(picked) && startsAtInputValue(picked) === input.value.slice(0, 16) ? picked : NaN;
 }
 function syncPrepareSchedule() {
     [5, 10, 15].forEach(minutes => {
@@ -3977,7 +3978,7 @@ async function prepareStart() {
     const btn = document.getElementById('btnPrepareStart');
     const hint = document.getElementById('startHint');
     const setHint = text => { if (hint) hint.textContent = text; };
-    // 点准备时才换算预约时间：快捷 = now + N 分钟；自定义 = 输入框 valueAsNumber。
+    // 点准备时才换算预约时间：快捷 = now + N 分钟；自定义 = 按浏览器当地时区换算。
     // 无效或已经过去的时间只提示，不发请求，也不清掉页面现有选择。
     const startsAt = resolveStartsAtMs();
     if (Number.isNaN(startsAt)) {
