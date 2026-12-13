@@ -87,8 +87,10 @@ class BoardAgainstMockedMeeting(unittest.IsolatedAsyncioTestCase):
 
         from server.show_routes import setup_show_routes
         app = web.Application()
-        setup_show_routes(app, state_path=str(Path(self._tmp.name) / "state.json"),
+        state = setup_show_routes(app, state_path=str(Path(self._tmp.name) / "state.json"),
                           audit_path=str(Path(self._tmp.name) / "audit.jsonl"))
+        # The synthetic ACK above represents an online audience screen, not a host-only tab.
+        state.set_stage_online(True, page="index.html")
         app.router.add_get("/api/host/status", host_status)
         app.router.add_static("/", path=str(WEB))
         self.server = TestServer(app)

@@ -57,10 +57,18 @@
 .director-agenda [data-v=nextDeck],.director-agenda [data-v=nextScript]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft);font-size:.85em}
 .director-agenda .ma-next span:empty{display:none}
 
-/* 操作跟随台词；会前给主持页入口，会中只突出可执行的下一步。 */
+/* 会前准备只在议程顶栏显示，环节下方仅突出当前可执行的操作。 */
 .director-agenda :is([data-v=list] button,[data-a=aside],.da-run button,.da-editor button,.da-editor summary,.ma-link){min-height:44px;min-width:44px}
 .director-agenda .ma-link{display:inline-flex;align-items:center;padding-inline:.65rem}
-.director-agenda[data-tone=idle] .ma-link[href]{color:var(--kt-on-red);background:var(--kt-red);border-radius:7px;font-size:inherit;padding-inline:1rem}
+.director-agenda .ma-link[href]{color:var(--kt-red-ink);text-decoration:underline;text-underline-offset:.2em}
+.director-agenda .da-run button{min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:normal}
+.director-agenda .ma-title{scroll-margin-top:7rem}
+.director-agenda .da-run:not(:has(:not([hidden]))){display:none}
+.da-editor #visual .draft-actions #apply:enabled{color:var(--ink);background:var(--tile);border-color:var(--line);font-weight:500}
+.da-editor #visual .draft-actions #apply.cue-staged:disabled{display:none}
+.rehearsal-bar button,.diag-body button.diag-agenda-return{min-height:44px}
+.rehearsal-bar #rbStageOpen:not([hidden]){display:inline-flex;align-items:center;min-height:44px}
+@media(max-width:660px){.director-agenda .da-run button{width:100%}}
 .director-agenda .ma-note:empty{display:none}
 .director-agenda .ma-next{padding-top:.7rem;border-top:1px solid var(--line)}
 .director-agenda .ma-next strong{color:var(--ink);overflow-wrap:anywhere}
