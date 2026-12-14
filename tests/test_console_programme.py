@@ -156,6 +156,44 @@ class ConsoleProgrammeTest(unittest.TestCase):
         page.route("**/api/**", route)
         return page, errors
 
+    def test_cannot_save_unloaded_voice_but_can_explicitly_restore_default(self):
+        fake = {"state": _state(), "avatars": copy.deepcopy(AVATARS),
+                "programme": {"voice": "clone_1", "default_voice": "zh_meet_m01"},
+                "programme_posts": [], "activate": []}
+        page, errors = self.open_console(fake)
+        pending = []
+
+        def delay_read(route):
+            if route.request.method == "GET":
+                pending.append(route)
+            else:
+                route.fallback()
+
+        page.route("**/api/programme", delay_read)
+        try:
+            page.goto(self.base + "?actor=director", wait_until="domcontentloaded")
+            with page.expect_request("**/api/programme"):
+                page.click("#btnProgramme")
+            save = page.locator("#btnProgrammeSave")
+            self.assertTrue(save.is_disabled())
+            pending.pop().fulfill(status=503, json={"code": "unavailable"})
+            page.wait_for_function("document.getElementById('programmeStatus').textContent.includes('读取失败')")
+            self.assertTrue(save.is_disabled())
+            self.assertEqual(fake["programme_posts"], [])
+
+            page.click("#drawerClose")
+            page.unroute("**/api/programme", delay_read)
+            page.click("#btnProgramme")
+            page.wait_for_function("document.getElementById('programmeVoice').value === 'clone_1'")
+            page.select_option("#programmeVoice", "")
+            save.click()
+            page.wait_for_function("document.getElementById('programmeStatus').textContent.includes('已恢复')")
+            self.assertEqual(fake["programme_posts"], [{"voice": "", "actor": "director"}])
+            self.assertEqual(fake["activate"], [])
+            self.assertEqual(errors, [])
+        finally:
+            page.close()
+
     def test_reads_current_and_saves_avatar_and_voice(self):
         fake = {
             "state": _state(),
