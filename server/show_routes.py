@@ -141,7 +141,7 @@ class StageBridge:
         # 随手打开一个 index.html 就把会场大屏踢成“离线”。
         self.stage_owner: Optional[str] = None
         self.pending: Dict[str, Dict[str, Any]] = {}
-        self._output_receipts = {}  # revision -> (original primary socket, future)
+        self._output_receipts = {}  # revision -> (primary socket, future, protected commit or None)
         self.monitors: set = set()
         # 待命页会按退避策略反复重连，同一页面 30 秒内只记一条 info。
         self._reject_log: Dict[str, float] = {}
@@ -551,7 +551,10 @@ class StageBridge:
             try:
                 message = {"type": "state", "data": payload}
                 waiting = self._output_receipts.get(payload.get("revision"))
-                if waiting and waiting[0] is ws:
+                # Monitor joins/leaves also publish this revision. They must not
+                # start a second, ordinary receipt while we await a fresh host frame.
+                if (waiting and waiting[0] is ws and not waiting[1].done()
+                        and (waiting[2] is None or waiting[2] is payload)):
                     message["confirm_output"] = True
                 await ws.send_json(message)
                 delivered = True
@@ -569,8 +572,10 @@ class StageBridge:
         ws = self.stage_ws
         revision = state["revision"]
         future = asyncio.get_running_loop().create_future()
+        protected = state if state.get("confirm_presenter") is True else None
+        receipt = (ws, future, protected)
         if ws and self.online():
-            self._output_receipts[revision] = (ws, future)
+            self._output_receipts[revision] = receipt
         started = time.monotonic()
         try:
             pushed = await self.push_state(state)  # viewers are always updated, even with no primary
@@ -584,7 +589,8 @@ class StageBridge:
                     "effect_ms": int((time.monotonic() - started) * 1000) if pushed else None,
                     "error": None if confirmed or not pushed else "主舞台未确认当前画面"}
         finally:
-            self._output_receipts.pop(revision, None)
+            if self._output_receipts.get(revision) is receipt:
+                self._output_receipts.pop(revision, None)
             if not future.done():
                 future.cancel()
 
@@ -672,7 +678,7 @@ class StageBridge:
         })
 
     def _fail_pending(self, message: str) -> None:
-        for _, future in self._output_receipts.values():
+        for _, future, _ in self._output_receipts.values():
             if not future.done():
                 future.set_result(False)
         for entry in list(self.pending.values()):

@@ -434,7 +434,7 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         self.video.update(presented=True, frames=44)
         await self.take.click()
         await expect(self.take).to_have_text("核对状态")
-        await expect(self.page.locator("#takeOutcome")).to_contain_text("等待大屏确认")
+        await expect(self.page.locator("#takeOutcome")).to_contain_text("未收到大屏回执，请查看现场画面")
         self.assertEqual(self.show_commands, ["avatar_start", "preview_set", "presenter_set"])
 
     async def test_started_meeting_blocks_covered_mode_change_before_side_effects(self):

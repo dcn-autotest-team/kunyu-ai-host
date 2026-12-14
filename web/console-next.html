@@ -1331,7 +1331,12 @@ function mountHostVoice(panel,refreshApply){
  }catch{if(group.isConnected)group.prepend(el('small','音色库暂不可用，仅列出本机样音。'))}})();
  return {select,stop,ready,group,reset:()=>{stop();select.value='';sync()}}
 }
+function clearTakeNotice(){
+ const m=$('message');
+ if(m.dataset.tone==='stage'&&m.textContent.includes('已上屏'))m.textContent='';
+}
 function selectSource(kind){
+ clearTakeNotice();
  document.dispatchEvent(new Event('draft-context-change'));if(side==='edit')save();if(deckEditorMounted)unmountDeckEditor();
  refreshAvatarSelection=null;
  clearInterval(diagTimer);diagTimer=null;markRail('agenda');tab='agenda';side='source';selectedSource=kind;const ticket=++uploadTicket;$('draftActions').hidden=false;
@@ -1656,6 +1661,8 @@ function selectSource(kind){
        rememberHostPreview(hostPreviewKey());
        document.addEventListener('draft-context-change',forget,{once:true});
        const changed=()=>{forget();localHost=null;summary.textContent='临时修改 · 彩排定稿未变'};
+       // Native or assisted selection sends input. TAKE merely clears the control with change.
+       voice.select.addEventListener('input',changed);
        tools.addEventListener('change',e=>{if(e.isTrusted)changed()});
        library.addEventListener('click',e=>{if(e.target.closest('[data-id]'))changed()});
      }else choose(choices.find(a=>a.inUse)||choices.find(a=>a.id===sourceAvatar?.id)||choices[0],false);
@@ -2973,7 +2980,7 @@ function mountRehearsal(){
    outcome.textContent=message;outcome.hidden=false;note(message,'error');
  }
  function resetTake(){
-   if(takeIssue?.attempt?.confirmed&&$('message').textContent==='数字人已上屏')$('message').textContent='';
+   clearTakeNotice();
    takeIssue=null;outcome.hidden=true;outcome.textContent='';
  }
  // A local presenter draft is neither the server Preview nor evidence of a frame.
@@ -3020,7 +3027,7 @@ function mountRehearsal(){
    if(takeIssue?.mode==='avatar'){
      const confirmed=avatarFrame(a,s);
      if(confirmed&&!a.confirmed)note('数字人已上屏','stage');
-     if(!confirmed&&a.confirmed&&$('message').textContent==='数字人已上屏')$('message').textContent='';
+     if(!confirmed&&a.confirmed)clearTakeNotice();
      a.confirmed=confirmed;
      outcome.hidden=confirmed;
      if(!confirmed)outcome.textContent=!avatarVisible(s)?'大屏仍是其他画面，请核对播出':
@@ -3202,7 +3209,7 @@ function mountRehearsal(){
        return warnTake('当前为'+picture+'画面，请核对主持形象','check',a);
      }
      if(a.covered&&!a.surfaceAck)
-       return warnTake('已提交主持画面，等待大屏确认','check',a);
+       return warnTake('已提交主持画面，未收到大屏回执，请查看现场画面','check',a);
      if(a.presenter==='a924-glide-b'&&!a.surfaceAck)return warnTake('大屏未确认双翼，请重试切换','avatarRetry',a);
      takeIssue={mode:'avatar',attempt:a,lease,revision:current.revision};
      if(!avatarFrame(a,current)){

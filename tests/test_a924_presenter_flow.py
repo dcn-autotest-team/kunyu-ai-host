@@ -252,6 +252,46 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.stage_events)
 
 
+    async def test_brand_stays_until_the_prepared_host_is_committed(self):
+        self.state._display['presenter']='a924-glide-b'
+        await self.boot_stage()
+        lease=await self.fixture_lease()
+        async def command(action, args):
+            return await self.state.execute(dict(action=action,args=args,actor='fixture',command_id=action,
+                lease_id=lease,expected_revision=self.state.snapshot()['revision']),deliver=self)
+        brand=await command('program_set',dict(scene='holding',data={'cover_id':'builtin-1'},confirm=True))
+        self.assertTrue(brand['ack']['acked'])
+        stage=self.stage
+        await self.wait(stage,"document.querySelector('#guestStandby:not([hidden]) .show-standby-cover')?.naturalWidth>0")
+        for _ in range(60):
+            state=self.state.snapshot()
+            if state['stage']['applied_revision']==state['revision']:break
+            await asyncio.sleep(.05)
+        await stage.evaluate("""()=>{
+            window.coverChanges=0;
+            new MutationObserver(()=>coverChanges++).observe(document.querySelector('#guestStandby'),
+                {attributes:true,attributeFilter:['hidden']});
+        }""")
+        # Observe the actual Chromium receipt before ShowState commits. Never inject an ACK.
+        send,seen=self.send_command,[]
+        async def observe(action,args,revision):
+            reply=await send(action,args,revision)
+            seen.append((reply.get('result'),self.state.snapshot()['program']['scene'],
+                         await stage.locator('#guestStandby').is_visible(),await stage.evaluate('coverChanges')))
+            return reply
+        self.send_command=observe
+        result=await command('presenter_set',dict(presenter='native',confirm=True,take_preview=True,
+            sessionid=state['avatar']['sessionid'],control_run=state['lease']['control_run'],
+            meeting_instance=self.state.meeting_instance_id()))
+        self.assertEqual(seen,[({'prepared':True,'presenter':'native'},'holding',True,0)],self.acks)
+        self.assertTrue(result['ack']['acked'],self.acks)
+        self.assertTrue(result['stage_result']['took_preview'])
+        self.assertEqual(result['revision'],brand['revision']+1)
+        self.assertEqual(result['state']['program']['scene'],'avatar_live')
+        self.assertFalse(await stage.locator('#guestStandby').is_visible())
+        self.assertTrue(await stage.evaluate("KunyuStagePresenter.ready('native')"))
+        self.assertFalse(self.stage_events)
+
     async def test_primary_orphaned_audition_expires_without_any_authoritative_write(self):
         await self.boot_stage();lease=await self.fixture_lease()
         # Simulate loss of all server frames after the primary completed its two-sided audition.
@@ -530,6 +570,8 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await desk.locator('.host-profile details summary').click()
         await desk.locator('#draftHostVoice').select_option('fixture')
         self.assertIsNone(await desk.evaluate('avatarDraft.rehearsalHost'))
+        self.assertFalse(await desk.evaluate('!!history.state?.kunyuHostPreview'))
+        self.assertIn('临时修改', await summary.inner_text())
         self.assertEqual((await self.plans.load(run))['plan']['stage_host'],pair)
         self.assertEqual(self.posts,[])
         self.assertEqual(await desk.evaluate('__counts.mic'),0)
