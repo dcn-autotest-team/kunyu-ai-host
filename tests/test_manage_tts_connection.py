@@ -2,12 +2,20 @@
 import json
 import mimetypes
 import os
+import re
 import unittest
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 
 WEB = Path(__file__).resolve().parents[1] / "web"
+
+
+class ManageStaticTest(unittest.TestCase):
+    def test_no_private_address_literals(self):
+        html = (WEB / "manage.html").read_text(encoding="utf-8")
+        private = r"\b(?:10\.\d+|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d+\.\d+\b"
+        self.assertFalse(re.search(private, html), "Do not embed a deployment address in the page.")
 
 
 class ManageTtsConnectionTest(unittest.TestCase):
@@ -65,6 +73,50 @@ class ManageTtsConnectionTest(unittest.TestCase):
 
     def badge(self):
         return self.page.locator("#serverStatusText").inner_text()
+
+    def test_engine_address_follows_config_then_site(self):
+        page = self.page
+        page.get_by_role("button", name="连接设置").click()
+        field = page.locator("#serverUrl")
+        self.assertIn("请输入", field.get_attribute("placeholder"))
+        page.evaluate("""() => {
+            localStorage.setItem('tts_config', JSON.stringify({serverUrl:'/saved'}));
+            const add = (name, content) => {
+                const meta = document.createElement('meta');
+                meta.name = name; meta.content = content; document.head.append(meta);
+            };
+            add('kunyu-tts-base', '/kunyu/_tts');
+            add('kunyu-base-path', '/kunyu');
+            loadConfig();
+        }""")
+        self.assertEqual(field.input_value(), "/proxy")
+        self.assertEqual(page.evaluate("captureServerOrigin()"), "https://kunyu.test/kunyu")
+        page.evaluate("history.replaceState(null, '', '/manage.html#tts'); loadConfig()")
+        self.assertEqual(field.input_value(), "/kunyu/_tts")
+        page.evaluate("""document.querySelector('meta[name="kunyu-tts-base"]').remove(); loadConfig()""")
+        self.assertEqual(field.input_value(), "/saved")
+        page.evaluate("localStorage.removeItem('tts_config'); serverUrl.value = ''; loadConfig()")
+        self.assertEqual(field.input_value(), "http://kunyu.test:8002")
+        field.fill("/manual")
+        self.click_probe("#btnCheckServer")
+        self.assertEqual(self.badge(), "已连接")
+        self.assertEqual(field.input_value(), "/manual")
+
+    def test_no_host_requires_manual_entry_and_no_capture_download(self):
+        # Run the actual page functions in a document without a hostname.
+        page = self.page
+        functions = page.evaluate("[loadConfig, captureServerOrigin, downloadCaptureOneClick].map(String)")
+        page.goto("about:blank")
+        page.set_content('<input id="serverUrl"><output id="notice"></output>')
+        page.add_script_tag(content="\n".join(functions))
+        page.evaluate("""() => {
+            window.KunyuDialog = {notice: msg => document.querySelector('output').textContent = msg};
+            loadConfig();
+        }""")
+        self.assertFalse(page.locator("#serverUrl").input_value())
+        self.assertFalse(page.evaluate("captureServerOrigin()"))
+        page.evaluate("downloadCaptureOneClick()")
+        self.assertIn("管理台网站", page.locator("output").inner_text())
 
     def test_connection_rejects_html_and_wrong_schema_but_accepts_empty_lists(self):
         page = self.page
