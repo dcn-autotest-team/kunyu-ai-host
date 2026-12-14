@@ -224,7 +224,7 @@
             .toast { bottom: 16px; font-size: 11.5px; }
         }
         @media print {
-            .topline, .bar, .rail, .tabs { display: none; }
+            .topline, .bar, .rail, .tabs, .toast { display: none; }
             body { background: #FFFFFF; }
             .shell { display: block; padding: 0; }
             .paper-wrap { padding: 0; }
@@ -512,13 +512,23 @@
 
     /* ── 复制全文 / toast ─────────────────────────────────────── */
     let toastTimer = null;
+    let copySeq = 0;
+
+    function clearCopyFeedback() {
+        ++copySeq;
+        clearTimeout(toastTimer);
+        const toast = document.getElementById('copyToast');
+        toast.className = 'toast';
+        toast.textContent = '';
+    }
 
     function showToast(message, kind) {
         const toast = document.getElementById('copyToast');
         if (!toast) return;
         toast.textContent = message || '';
         toast.className = 'toast is-visible' + (kind === 'bad' ? ' is-bad' : '');
-        if (toastTimer) clearTimeout(toastTimer);
+        clearTimeout(toastTimer);
+        if (kind === 'pending') return;
         toastTimer = setTimeout(() => {
             toast.classList.remove('is-visible');
             toastTimer = null;
@@ -552,25 +562,32 @@
         });
     }
 
-    // 复制当前视图的整份正文（不是只言片语），剪贴板不可用时回退。
-    function copyMinutesText() {
-        const text = (paper.innerText || '').trim() || markdown.trim();
-        if (!text) return Promise.reject(new Error('还没有可复制的纪要'));
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            return navigator.clipboard.writeText(text).catch(() => copyFallback(text));
-        }
-        return copyFallback(text);
+    // 等待授权时可能已切换会议、视图，或再次点击复制；旧请求不可补写剪贴板。
+    async function copyMinutesText(text, token) {
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(text);
+                return;
+            }
+        } catch (err) { /* 仅为仍在查看的内容尝试兼容复制。 */ }
+        if (token === copySeq) return copyFallback(text);
     }
 
     document.getElementById('copyMinutes').addEventListener('click', () => {
-        copyMinutesText().then(() => {
-            showToast('已复制全文 · ' + (paper.innerText || '').trim().length + ' 字');
-        }).catch(err => {
-            showToast('复制失败：' + ((err && err.message) || '请手动选中复制'), 'bad');
+        const token = ++copySeq;
+        const text = (paper.innerText || '').trim();
+        const label = VIEW_TITLES[view];
+        if (!text) return showToast('还没有可复制的内容', 'bad');
+        showToast('正在复制' + label + '…', 'pending');
+        copyMinutesText(text, token).then(() => {
+            if (token === copySeq) showToast('已复制' + label + ' · ' + text.length + ' 字');
+        }).catch(() => {
+            if (token === copySeq) showToast('复制失败，请手动选中正文复制。', 'bad');
         });
     });
 
     function renderView(next) {
+        if (next && next !== view) clearCopyFeedback();
         view = next || view;
         if (!markdown) return;
         paper.replaceChildren(renderMinutesMarkdown(markdown, { view: view }));
@@ -653,6 +670,7 @@
     async function openFile(file) {
         const requested = file || '';
         const token = ++seq;
+        clearCopyFeedback();
         currentFile = requested;
         highlightRail();
         // 切换时先撤下旧正文，避免打印、切换视图或空响应把上一场误当成当前场。
