@@ -19,6 +19,7 @@ import aiohttp
 from aiohttp import web
 
 from server import programme_state
+from tts.voice_guard import PLACEHOLDER_VOICES, require_voice
 from utils.logger import logger
 
 # 试听只服务串词彩排；限制长度，避免被当成通用 TTS 网关长时间占用 GPU。
@@ -38,11 +39,12 @@ AGENDA_VIDEO_LOCK = web.AppKey("agenda_video_lock", asyncio.Lock)
 class SynthError(RuntimeError):
     """TTS 合成失败：携带可直接返回给页面的状态码与中文提示。"""
 
-    def __init__(self, status: int, code: str, message: str):
+    def __init__(self, status: int, code: str, message: str, *, voices: list[str] | None = None):
         super().__init__(message)
         self.status = status
         self.code = code
         self.message = message
+        self.voices = voices
 
 
 def _meeting_is_live() -> bool:
@@ -82,14 +84,8 @@ async def get_programme(request: web.Request) -> web.Response:
 
 
 async def _known_voices(request: web.Request) -> list[str] | None:
-    """Read the 8002 voice library; ``None`` means "cannot tell, do not block".
-
-    Saving a voice that is not registered only fails later, when the stage
-    session starts, so reject obvious typos while keeping the desk usable when
-    TTS is temporarily unreachable.
-    """
-    opt = request.app.get("opt")
-    base = str(getattr(opt, "TTS_SERVER", "") or os.getenv("TTS_SERVER", "")).rstrip("/")
+    """音色库不可达或响应无效时返回 None，不能据此认定音色有效。"""
+    base = _tts_base(request)
     if not base:
         return None
     try:
@@ -99,13 +95,38 @@ async def _known_voices(request: web.Request) -> list[str] | None:
                 if resp.status != 200:
                     return None
                 payload = await resp.json(content_type=None)
-    except Exception as exc:  # noqa: BLE001 - 音色库不可达时不阻塞保存
-        logger.warning("[PROGRAMME] voice check skipped: %s", exc)
+    except Exception as exc:  # noqa: BLE001 - 查询失败时拒绝写入和合成
+        logger.warning("[PROGRAMME] voice lookup failed: %s", type(exc).__name__)
         return None
     if not isinstance(payload, dict) or not isinstance(payload.get("voices"), list):
         return None
-    names = [str(name).strip() for name in payload["voices"] if str(name).strip()]
+    names = [name for name in payload["voices"] if isinstance(name, str) and name.strip()]
+    # 与 /api/host/voices 一致：克隆音色可能仅列在 uploaded_voices。
+    uploaded = payload.get("uploaded_voices")
+    if isinstance(uploaded, list):
+        for item in uploaded:
+            name = item.get("name") if isinstance(item, dict) else None
+            if isinstance(name, str) and name.strip() and name not in names:
+                names.append(name)
     return names or None
+
+
+async def _checked_voice(request: web.Request, value: str) -> str:
+    """先在本机拦住危险值，再核实现有注册；旧配置和已删除音色也要在合成前复查。"""
+    try:
+        voice = require_voice(value)
+    except ValueError as exc:
+        # 守卫原始异常含内部配置和原值，页面只显示原因和可执行的下一步。
+        reason = "音色无效" if value.strip() else "音色为空"
+        if value.strip().lower() in PLACEHOLDER_VOICES:
+            reason = "占位音色不可用"
+        raise SynthError(400, "invalid", f"{reason}，请在节目设置中重新选择音色。") from exc
+    known = await _known_voices(request)
+    if known is None:
+        raise SynthError(503, "voice_library_unavailable", "音色库读取失败，请稍后重试。")
+    if voice not in known:
+        raise SynthError(400, "unknown_voice", "所选音色已不可用，请重新选择。", voices=known)
+    return voice
 
 
 async def set_programme(request: web.Request) -> web.Response:
@@ -128,14 +149,15 @@ async def set_programme(request: web.Request) -> web.Response:
         return _json({"code": "invalid", "message": "voice cannot be whitespace"}, 400)
     if len(voice) > programme_state.MAX_VOICE_LEN:
         return _json({"code": "invalid", "message": "voice name too long"}, 400)
+    # 显式清除只移除覆盖项，不发送语音，音色库掉线时也应能恢复默认。
     if voice:
-        known = await _known_voices(request)
-        if known is not None and voice not in known:
-            return _json({
-                "code": "unknown_voice",
-                "message": f"音色 {voice} 不在 8002 音色库；请重新选择，或先运行 seed-voices",
-                "data": {"voices": known},
-            }, 400)
+        try:
+            voice = await _checked_voice(request, voice)
+        except SynthError as exc:
+            payload = {"code": exc.code, "message": exc.message}
+            if exc.voices is not None:
+                payload["data"] = {"voices": exc.voices}
+            return _json(payload, exc.status)
     actor = str(body.get("actor") or "").strip()[:programme_state.MAX_ACTOR_LEN]
     try:
         async with PROGRAMME_WRITE_LOCK:
@@ -164,9 +186,8 @@ async def _synth_wav(request: web.Request, text: str, timeout: float, *, max_byt
     if not base:
         raise SynthError(503, "unavailable", "TTS_SERVER 未配置")
 
-    payload = {"input": text, "response_format": "wav"}
-    if voice:
-        payload["voice"] = voice
+    voice = await _checked_voice(request, voice)
+    payload = {"input": text, "response_format": "wav", "voice": voice}
     try:
         client_timeout = aiohttp.ClientTimeout(total=timeout)
         async with aiohttp.ClientSession(timeout=client_timeout) as session:

@@ -177,6 +177,18 @@ class AvatarProgrammePairTest(unittest.IsolatedAsyncioTestCase):
         self.hot_swap.assert_not_awaited()
         self.unchanged()
 
+    async def test_pair_rejects_unsafe_voice_even_if_advertised(self):
+        with patch.object(programme_routes, "_known_voices", return_value=["vivian", "base"]) as catalog:
+            for bad in ("vivian", "  "):
+                with self.subTest(voice=bad):
+                    self.assertEqual((await self.take("tpl_old", voice=bad))[0], 400)
+                    self.unchanged()
+            self.opt.REF_FILE = "vivian"
+            self.assertEqual((await self.take("tpl_new", voice=""))[0], 400)
+            catalog.assert_not_awaited()
+        self.hot_swap.assert_not_awaited()
+        self.unchanged()
+
     async def test_meeting_and_token_and_fixed_host_voice_gate_both(self):
         status, _ = await self.take("tpl_new", token=False, voice="alto")
         self.assertEqual(status, 401)

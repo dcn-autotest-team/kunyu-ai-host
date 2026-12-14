@@ -684,6 +684,8 @@ async def activate_avatar(request):
             if not isinstance(params["voice"], str):
                 return json_error("voice must be a string", status=400)
             voice = params["voice"].strip()
+            if params["voice"] and not voice:
+                return json_error("voice cannot be whitespace", status=400)
             if len(voice) > programme_state.MAX_VOICE_LEN:
                 return json_error("voice name too long", status=400)
         # 强制切换：会议中默认拒绝；操作员明确要求时放行，并记录被中断的会议信息。
@@ -732,16 +734,16 @@ async def activate_avatar(request):
             fixed_voice = os.environ.get("HOST_TTS_VOICE", "").strip()
             if fixed_voice and effective_voice != fixed_voice:
                 return json_error("服务器已固定主持音色，本次形象和音色均未切换", status=409)
-            if voice_changed and voice:
-                known = await programme_routes._known_voices(request)
-                if known is None:
-                    return json_error("暂时无法核对音色库，本次形象和音色均未切换", status=503)
-                if voice not in known:
-                    return json_error("所选音色不在音色库，本次形象和音色均未切换", status=400)
             actor = str(params.get("actor") or "").strip()[:programme_state.MAX_ACTOR_LEN]
             voice_info = {"voice": voice, "voice_changed": voice_changed}
             needs_rebind = (effective_voice != (prior_voice or default_voice)
                             or _active_voice_mismatch(request.app, effective_voice))
+            # 配对切换可能立即重绑媒体，恢复默认时也得验证将要生效的音色。
+            if voice or needs_rebind or avatar_id != old:
+                try:
+                    await programme_routes._checked_voice(request, effective_voice)
+                except programme_routes.SynthError as exc:
+                    return json_error(exc.message + " 本次形象和音色均未切换", status=exc.status)
         # A director lease is not a media lifecycle. While the stage is kept
         # connected, a face change must not restart the renderer (even across
         # outages); a voice-only edit only rebinds the media session.

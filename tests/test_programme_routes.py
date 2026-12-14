@@ -26,6 +26,11 @@ from server import programme_state
 from server.programme_routes import setup_programme_routes
 
 
+async def registered_voices(request):
+    return web.json_response({"voices": ["zh_meet_m01", "zh_spark_yanglan"],
+                              "uploaded_voices": [{"name": "clone_1"}]})
+
+
 class ProgrammeRoutesTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -34,7 +39,12 @@ class ProgrammeRoutesTest(unittest.IsolatedAsyncioTestCase):
             os.environ, {"KUNYU_PROGRAMME_PATH": str(self.path)}, clear=False)
         self.env.start()
         self.app = web.Application()
-        self.app["opt"] = SimpleNamespace(REF_FILE="zh_meet_m01")
+        catalogue = web.Application()
+        catalogue.router.add_get("/v1/audio/voices", registered_voices)
+        library = TestServer(catalogue)
+        await library.start_server()
+        self.addAsyncCleanup(library.close)
+        self.app["opt"] = SimpleNamespace(REF_FILE="zh_meet_m01", TTS_SERVER=str(library.make_url("/")))
         setup_programme_routes(self.app)
         self.server = TestServer(self.app)
         self.client = TestClient(self.server)
@@ -135,20 +145,38 @@ class ProgrammeRoutesTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(resp.status, 400)
                 payload = await resp.json()
             self.assertEqual(payload["code"], "unknown_voice")
+            self.assertEqual(payload["data"], {"voices": ["zh_meet_m01"]})
+            self.assertEqual(payload["message"], "所选音色已不可用，请重新选择。")
             async with self.client.post("/api/programme",
                                         json={"voice": "zh_meet_m01"}) as resp:
                 self.assertEqual(resp.status, 200)
                 payload = await resp.json()
             self.assertEqual(payload["data"]["voice"], "zh_meet_m01")
 
-    async def test_voice_check_fails_open_when_tts_unreachable(self):
-        with mock.patch("server.programme_routes._known_voices",
-                        new=mock.AsyncMock(return_value=None)):
-            async with self.client.post("/api/programme",
-                                        json={"voice": "clone_1"}) as resp:
+    async def test_unavailable_library_preserves_settings_but_allows_explicit_clear(self):
+        programme_state.save("zh_meet_m01")
+        original = self.path.read_bytes()
+        with mock.patch("server.programme_routes._known_voices", return_value=None) as library:
+            async with self.client.post("/api/programme", json={"voice": "clone_1"}) as resp:
+                self.assertEqual(resp.status, 503)
+                self.assertIn("音色库读取失败", (await resp.json())["message"])
+            self.assertEqual(self.path.read_bytes(), original)
+            async with self.client.post("/api/programme", json={"voice": ""}) as resp:
                 self.assertEqual(resp.status, 200)
-                payload = await resp.json()
-            self.assertEqual(payload["data"]["voice"], "clone_1")
+            self.assertNotIn("voice", json.loads(self.path.read_bytes()))
+            library.assert_awaited_once()
+
+    async def test_unsafe_voice_rejected_locally_before_lookup_or_write(self):
+        with mock.patch("server.programme_routes._known_voices", return_value=None) as library:
+            for voice in (" ViVian ", "default", "None", "NULL", "auto", "x", "z" * 65):
+                with self.subTest(voice=voice):
+                    async with self.client.post("/api/programme", json={"voice": voice}) as resp:
+                        self.assertEqual(resp.status, 400)
+                        message = (await resp.json())["message"]
+                        self.assertIn("重新选择音色", message)
+                        self.assertNotIn(voice.strip(), message)
+                    self.assertFalse(self.path.exists())
+            library.assert_not_awaited()
 
     async def test_corrupt_file_falls_back_to_defaults(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -182,6 +210,7 @@ class TtsPreviewTest(unittest.IsolatedAsyncioTestCase):
             return web.Response(body=b"RIFF....WAVE", content_type="audio/wav")
 
         self.tts_app = web.Application()
+        self.tts_app.router.add_get("/v1/audio/voices", registered_voices)
         self.tts_app.router.add_post("/v1/audio/speech", tts)
         self.tts_server = TestServer(self.tts_app)
         await self.tts_server.start_server()
@@ -282,6 +311,7 @@ class AgendaVideoTest(unittest.IsolatedAsyncioTestCase):
             return web.Response(body=b"\x00\x00\x00\x18ftypmp42", content_type="video/mp4")
 
         self.tts_app = web.Application()
+        self.tts_app.router.add_get("/v1/audio/voices", registered_voices)
         self.tts_app.router.add_post("/v1/audio/speech", tts)
         self.tts_server = TestServer(self.tts_app)
         await self.tts_server.start_server()
@@ -326,6 +356,34 @@ class AgendaVideoTest(unittest.IsolatedAsyncioTestCase):
             "body": b"RIFF....WAV",
             "content_type": "application/octet-stream",
         }])
+
+    async def test_preview_and_video_guard_the_effective_voice_before_synthesis(self):
+        # 旧的坏覆盖不能悄悄换人；清除覆盖后也不能把空默认值交给引擎。
+        for saved, default, reason in (("vivian", "zh_meet_m01", "占位音色"),
+                                       ("", "  ", "音色为空"), ("", "auto", "占位音色")):
+            programme_state.save(saved)
+            self.app["opt"].REF_FILE = default
+            with mock.patch("server.programme_routes._known_voices", return_value=None) as library:
+                for path in ("/api/tts/preview", "/api/agenda/video"):
+                    with self.subTest(path=path, saved=saved, default=default):
+                        async with self.client.post(path, json={"text": "开场", "voice": "clone_1"}) as resp:
+                            self.assertEqual(resp.status, 400)
+                            message = (await resp.json())["message"]
+                            self.assertIn(reason, message)
+                            self.assertNotRegex(message, "vivian|auto|8002|EngineDead|config.yaml|tts.ref_file")
+                library.assert_not_awaited()
+        self.assertEqual((self.tts_calls, self.render_calls), ([], []))
+
+    async def test_preview_and_video_recheck_removed_voice_and_library_outage(self):
+        await self._save_voice("zh_spark_yanglan")
+        for voices, status in ((["zh_meet_m01"], 400), (None, 503)):
+            with mock.patch("server.programme_routes._known_voices", return_value=voices):
+                for path in ("/api/tts/preview", "/api/agenda/video"):
+                    with self.subTest(path=path, voices=voices):
+                        async with self.client.post(path, json={"text": "开场"}) as resp:
+                            self.assertEqual(resp.status, status)
+                            self.assertNotIn("data", await resp.json())
+        self.assertEqual((self.tts_calls, self.render_calls), ([], []))
 
     async def test_live_meeting_refuses_without_touching_gpu(self):
         with mock.patch("server.programme_routes._meeting_is_live", return_value=True):
