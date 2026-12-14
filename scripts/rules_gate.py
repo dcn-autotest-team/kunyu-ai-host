@@ -16,7 +16,7 @@
              旧页回滚入口存在、data-tab="materials" 不变、回滚用例保留
   module_map docs/MODULE-MAP.md：每个运行时模块都有一行（架构图不再手写漂移）
   ci_manifest §4.2：ci_static_modules/node 清单里的文件存在，静态模块只 import
-             标准库/aiohttp/本仓模块；GitHub workflow 真的读取这两份清单
+             标准库/本仓模块；GitHub workflow 真的读取这两份清单
   doc_budget §8/agent_text_gate：AGENTS.md 体积与 PITFALLS.md 体积、TODO 占位符
   forbidden  §3：可执行脚本不得包含 `docker restart prod-tts`
 
@@ -387,7 +387,9 @@ def _imports(path: Path):
 def check_ci_manifest(root: Path = ROOT):
     errs, detail = [], {}
     stdlib = set(sys.stdlib_module_names)
-    allowed = stdlib | {"aiohttp"}
+    # GitHub static job 不装任何第三方依赖（连 aiohttp 都没有），所以这里只放行
+    # 标准库 + 本仓模块；需要 aiohttp/playwright 的用例必须留在 venv/full 门。
+    allowed = set(stdlib)
     for p in root.iterdir():
         if p.is_dir() and p.name not in ("venv", ".git", "tests"):
             allowed.add(p.name)
@@ -412,7 +414,8 @@ def check_ci_manifest(root: Path = ROOT):
                     sibling = root / "tests" / f"{mod}.py"
                     if sibling.is_file():
                         continue
-                    errs.append(f"{e}: 非免服务依赖 {mod!r}（只允许标准库/aiohttp/本仓）")
+                    errs.append(f"{e}: 非免服务依赖 {mod!r}"
+                                "（只允许标准库/本仓模块；需要 aiohttp 的用例走 venv/full 门）")
 
     workflow = read(root / ".github/workflows/ci.yml")
     for name in ("ci_static_modules.txt", "ci_node_suites.txt"):
