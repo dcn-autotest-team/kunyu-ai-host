@@ -66,6 +66,47 @@ class AnswerResult:
     timings: Dict[str, float] = field(default_factory=dict)
 
 
+_OVERVIEW_CUE_RE = re.compile(
+    r"主要讲|讲了什么|讲什么|讲的什么|说的什么|讲了啥|说了啥|都说了|总结|概括|概要|简介|"
+    r"要点|重点|精华|脉络|哪些内容|什么内容|整体介绍|介绍一下|概述")
+_OVERVIEW_TOPIC_RE = re.compile(r"资料|材料|文档|文件|PPT|ppt|简报|这份|这页|内容")
+_OVERVIEW_KEY_RE = re.compile(r"要点|重点|精华|概述")
+_SPECIFIC_CUE_RE = re.compile(
+    r"什么[时日期]|什么时候|几点|哪一天|哪一项|哪天|谁|多少|几[份个次条]|金额|价格|"
+    r"电话|地址|编号|版本|负责人")
+
+
+def _is_overview_question(question: str) -> bool:
+    """泛问「这份资料讲了什么」还是问具体事实（#254）。
+
+    概览类提问与资料没有词重叠，检索必然无命中；具体事实类提问不能拿
+    简报糊弄，仍旧按证据判定。
+    """
+    q = (question or "").strip()
+    if not q or _SPECIFIC_CUE_RE.search(q):
+        return False
+    if not _OVERVIEW_CUE_RE.search(q):
+        return False
+    return bool(_OVERVIEW_TOPIC_RE.search(q) or _OVERVIEW_KEY_RE.search(q))
+
+
+def _brief_evidence(brief: str) -> Evidence:
+    return Evidence(chunk_id="brief", title="会议资料简报", section="资料概览",
+                    text=(brief or "").strip()[:default_brief_chars()],
+                    score=0.0, citation_no=1)
+
+
+def _brief_extract(brief: str) -> str:
+    lines = []
+    for raw_line in (brief or "").splitlines():
+        line = raw_line.strip().lstrip("-·* ").strip()
+        if not line or line.startswith("#"):
+            continue
+        lines.append(line)
+    joined = "；".join(lines[:2])
+    return ("根据资料简报：" + joined) if joined else "根据资料简报，这份资料暂无可用摘要。"
+
+
 def _cn_to_int(text: str) -> int:
     total = section = number = 0
     for char in text:
@@ -309,6 +350,71 @@ def _build_status(provider: KBProvider, meeting_id: str) -> Dict:
     return status if isinstance(status, dict) else {}
 
 
+def _answer_from_brief(provider: KBProvider, question: str, brief: str,
+                      transcript: str, timings: Dict[str, float], *, llm: bool = True) -> AnswerResult:
+    """#254：检索无命中但有资料简报时，用它兜概览类提问（数字仍要过证据校验）。"""
+    item = _brief_evidence(brief)
+    if not llm:
+        return AnswerResult(
+            text=_brief_extract(brief),
+            citations=[item.as_citation()],
+            verified=False,
+            timings=timings,
+        )
+    try:
+        from openai import OpenAI
+        client = OpenAI(api_key="not-needed", base_url=LLM_BASE, timeout=20.0, max_retries=0)
+        llm_started = time.perf_counter()
+        llm_kwargs = {}
+        extra = thinking_off_extra_body()
+        if extra:
+            llm_kwargs["extra_body"] = extra
+        resp = client.chat.completions.create(
+            model=LLM_MODEL,
+            messages=build_messages(question, [item], "", transcript),
+            max_tokens=220,
+            temperature=0.0,
+            **llm_kwargs,
+        )
+        raw = (resp.choices[0].message.content or "").strip()
+        timings["llm_ms"] = round((time.perf_counter() - llm_started) * 1000, 2)
+    except Exception as exc:
+        logger.exception("[KB] brief answer LLM failed:")
+        return AnswerResult(text="这个问题我先记下来，会后确认。", refused=True,
+                            error=str(exc)[:200], timings=timings)
+    if not raw:
+        return AnswerResult(text="这个问题我先记下来，会后确认。", refused=True,
+                            error="empty_llm", timings=timings)
+    speech = _strip_tags(raw)
+    if not speech:
+        return AnswerResult(text="这个问题我先记下来，会后确认。", refused=True,
+                            error="empty_answer", timings=timings)
+    facts = _numbers(speech, include_years=True)
+    tagged = any(1 <= int(n) <= 1 for n in CITE_RE.findall(raw))
+    cited = [item] if (tagged or not facts) else []
+    if facts and not cited:
+        cited = [item] if _auto_cite_by_numbers(speech, [item]) else []
+    if facts and not _verify_numbers(speech, cited or [item]):
+        logger.warning("[KB] brief answer contains unsupported numbers: %s", speech[:200])
+        return AnswerResult(
+            text="资料里没有完整的数字依据，我先记下来，会后确认。",
+            refused=True,
+            verified=False,
+            error="unsupported_number",
+            timings=timings,
+        )
+    if not cited:
+        cited = [item]
+    refused = "资料里没有" in speech
+    return AnswerResult(
+        text=speech,
+        citations=[i.as_citation() for i in cited],
+        refused=refused,
+        verified=True,
+        timings=timings,
+    )
+
+
 def answer_with_kb(provider: KBProvider, meeting_id: str, question: str,
                    transcript: str = "", top_k: Optional[int] = None,
                    max_chars: Optional[int] = None, llm: bool = True) -> AnswerResult:
@@ -324,6 +430,11 @@ def answer_with_kb(provider: KBProvider, meeting_id: str, question: str,
         logger.warning("[KB] retrieve failed: %s", exc)
         evidence = []
     timings["retrieve_ms"] = round((time.perf_counter() - started) * 1000, 2)
+    brief = ""
+    try:
+        brief = (provider.brief(meeting_id) or "")
+    except Exception:
+        brief = ""
     if not evidence:
         build_status = _build_status(provider, meeting_id)
         if build_status.get("building"):
@@ -333,6 +444,18 @@ def answer_with_kb(provider: KBProvider, meeting_id: str, question: str,
                 error="build_in_progress",
                 timings=timings,
             )
+        if build_status.get("ready") is False or build_status.get("chunk_count") == 0:
+            # 没建索引和“资料里没有”不是一回事，不能让听众以为资料已经建好。
+            return AnswerResult(
+                text="资料索引还没建好，等建好再问这个问题。",
+                refused=True,
+                error="index_not_built",
+                timings=timings,
+            )
+        if brief.strip() and _is_overview_question(question):
+            # #254：泛问句与资料没有词重叠，检索必然无命中；有简报就用简报。
+            return _answer_from_brief(provider, question, brief, transcript, timings,
+                                      llm=llm)
         return AnswerResult(
             text="资料里没有提到，我先记下来，会后确认。",
             refused=True,
@@ -342,11 +465,6 @@ def answer_with_kb(provider: KBProvider, meeting_id: str, question: str,
 
     for i, item in enumerate(evidence, 1):
         item.citation_no = i
-    brief = ""
-    try:
-        brief = provider.brief(meeting_id)
-    except Exception:
-        brief = ""
 
     if not llm:
         text = "根据资料，" + evidence[0].text[:120]
