@@ -271,6 +271,35 @@ class InlineAgenda(unittest.TestCase):
         self.assertFalse(any(d.get("action") in ("take","graphic_take","preview_set") for p,d in self.writes))
         self.assertEqual(self.errors,[])
 
+    def test_ai_review_keeps_overlong_edits_without_adopting_a_partial_script(self):
+        page=self.page
+        page.set_viewport_size({"width":390,"height":844})
+        self.handoff_materials("test-ai-review")
+        page.locator("#cueModify").click()
+        speech=page.locator("#speech")
+        speech.fill("本机原稿。")
+        page.locator("[data-ai-action=polish]").click()
+        draft=page.locator("[data-ai-suggestion]")
+        adopt=page.locator("[data-ai-action=adopt]")
+        status=page.locator("[data-ai-status]")
+        # A single browser edit can cross the limit. Do not silently keep just the prefix.
+        long_text="甲"*398+"提醒：请勿提前离场。"
+        draft.select_text()
+        page.keyboard.insert_text(long_text)
+        self.assertEqual(draft.input_value(),long_text)
+        self.assertIn("400",status.inner_text())
+        self.assertTrue(adopt.is_disabled())
+        self.assertEqual(speech.input_value(),"本机原稿。")
+        shortened="乙"*398+"完成"
+        draft.fill(shortened)
+        self.assertEqual(status.inner_text(),"")
+        adopt.click()
+        self.assertEqual(speech.input_value(),shortened)
+        page.locator("[data-ai-action=undo]").click()
+        self.assertEqual(speech.input_value(),"本机原稿。")
+        self.assertEqual([p for p,_ in self.writes],["/api/programme/copy-assist"])
+        self.assertEqual(self.errors,[])
+
     def test_ai_retry_undo_and_cancel_cannot_write_to_another_cue(self):
         page=self.page
         speech=page.locator("#speech")
