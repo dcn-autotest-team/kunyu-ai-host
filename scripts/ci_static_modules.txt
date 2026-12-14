@@ -42,3 +42,4 @@ tests.test_preflight_page_static
 tests.test_recap_page
 tests.test_migrate_record_dir
 tests.test_onboarding_static
+tests.test_public_topology_static
