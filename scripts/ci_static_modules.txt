@@ -44,3 +44,4 @@ tests.test_migrate_record_dir
 tests.test_onboarding_static
 tests.test_public_topology_static
 tests.test_tts_params
+tests.test_home_voice_entry_static

@@ -137,6 +137,7 @@ stage_cover_routes.py        待机轮播图：观众只读，编导可上传/�
 stage_media.py               WebRTC 不通时的同源舞台媒体传输
 copy_assist.py               草稿式写作助手：不碰会议/媒体/播控
 home_voice_chat.py           首页语音对话的开麦权限与限流模型问答；不写会议、不发舞台指令
+home_chat_entry.py           首页语音对话入口判据：Sec-Fetch-Site/Referer/Origin；仅标准库，静态门覆盖
 voiceprint_routes.py         声纹与说话人标签 HTTP API
 voiceprint_store.py          声纹与标签服务端持久化
 avatar_routes.py             形象管理 API
