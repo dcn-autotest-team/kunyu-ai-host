@@ -185,6 +185,7 @@
 
         /* #235 新手引导：纯增量、失败安全。仅步骤页加载；脚本成功后才挂入口。 */
         loadOnboarding();
+        loadCommandPalette();
 
         /* 跨标签页 / 跨页面实时同步 */
         window.addEventListener('storage', function (event) {
@@ -236,6 +237,32 @@
                     }
                 } catch (e) { /* 没有入口 */ }
             };
+            script.onerror = function () { /* 404/加载失败：页面行为不变 */ };
+            (document.head || document.documentElement).appendChild(script);
+        } catch (e) { /* 失败安全 */ }
+    }
+
+    /* #322 全站命令面板：只在共享壳页加载；样式/脚本失败时页面行为不变。 */
+    function loadCommandPalette() {
+        try {
+            if (window.KunyuCommandPalette || window.self !== window.top) return;
+            var params = new URLSearchParams(location.search);
+            if (params.get('director_screen') === '1' || params.get('program_output') === '1') return;
+            if (document.querySelector('meta[http-equiv="refresh"]')) return;
+            if (!document.querySelector('link[data-kcmd-css]')) {
+                var css = document.createElement('link');
+                css.rel = 'stylesheet';
+                css.href = '/assets/command-palette.css?v=20261215';
+                css.setAttribute('data-kcmd-css', '1');
+                css.onload = loadCommandPalette;
+                (document.head || document.documentElement).appendChild(css);
+                return; // 样式失败时不再加载脚本，页面保持原样
+            }
+            if (document.querySelector('script[data-kcmd-js]')) return;
+            var script = document.createElement('script');
+            script.src = '/assets/js/command-palette.js?v=20261215';
+            script.defer = true;
+            script.setAttribute('data-kcmd-js', '1');
             script.onerror = function () { /* 404/加载失败：页面行为不变 */ };
             (document.head || document.documentElement).appendChild(script);
         } catch (e) { /* 失败安全 */ }
