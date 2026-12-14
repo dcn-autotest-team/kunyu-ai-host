@@ -150,12 +150,13 @@ def prebuild(*, avatar_id: str, voice: str, items: list[dict], cache_dir: str | 
              max_bytes: int | None = None,
              max_clips: int | None = None,
              max_failures: int = DEFAULT_MAX_FAILURES,
-             prune: bool = True) -> dict:
+             prune: bool = True, progress_fn=None) -> dict:
     """Build/skip each item. ``synth_fn(text)->float32 16k``; ``render_fn(audio)->(mp4, sec)``.
 
     上限默认在**调用时**读环境（`HOST_FIXED_CACHE_MAX_*`，CLI 会先 load_env()），
     不再从 import 期常量继承——否则直接跑 CLI 时 `.env` 的 128 条上限读不到，
-    prune 会把共享缓存砍到 32 条。
+    prune 会把共享缓存砍到 32 条。``progress_fn``（可选）每条处理完调用一次，
+    调用方异常不影响批处理（服务端用它显示「合成中 3/13」）。
     """
     if max_bytes is None:
         max_bytes = _env_max_bytes()
@@ -170,7 +171,7 @@ def prebuild(*, avatar_id: str, voice: str, items: list[dict], cache_dir: str | 
         result["guard"] = guard_fn(app_url, allow_unknown)
 
     consecutive_failures = 0
-    for item in items:
+    for index, item in enumerate(items, 1):
         kind, text = item["kind"], item["text"]
         existing = store.lookup(kind=kind, text=text, avatar_id=avatar_id,
                                 voice=voice, tts_engine=tts_engine,
@@ -178,10 +179,12 @@ def prebuild(*, avatar_id: str, voice: str, items: list[dict], cache_dir: str | 
         if existing is not None and not force:
             result["skipped"].append({"kind": kind, "text": text,
                                       "dir": str(existing.dir)})
+            _progress(progress_fn, index, len(items), kind, "skipped")
             continue
         if dry_run:
             result["planned"].append({"kind": kind, "text": text,
                                       "reason": "exists (would rebuild)" if existing else "missing"})
+            _progress(progress_fn, index, len(items), kind, "planned")
             continue
         # A meeting may start while the batch is running: re-check right before
         # spending one TTS + one render request.
@@ -201,6 +204,7 @@ def prebuild(*, avatar_id: str, voice: str, items: list[dict], cache_dir: str | 
         except Exception as exc:  # noqa: BLE001 - report and continue
             result["failed"].append({"kind": kind, "text": text,
                                      "error": f"{type(exc).__name__}: {exc}"[:300]})
+            _progress(progress_fn, index, len(items), kind, "failed")
             consecutive_failures += 1
             if max_failures > 0 and consecutive_failures >= max_failures:
                 result["aborted"] = (f"{consecutive_failures} consecutive failures; "
@@ -212,9 +216,19 @@ def prebuild(*, avatar_id: str, voice: str, items: list[dict], cache_dir: str | 
                                 "dir": str(clip.dir),
                                 "audio_sec": clip.meta.audio_sec,
                                 "frames": clip.meta.frames})
+        _progress(progress_fn, index, len(items), kind, "built")
     if prune and not dry_run and result["built"]:
         result["prune"] = store.prune(max_bytes=max_bytes, max_clips=max_clips)
     return result
+
+
+def _progress(progress_fn, done: int, total: int, kind: str, status: str) -> None:
+    if progress_fn is None:
+        return
+    try:
+        progress_fn({"done": done, "total": total, "kind": kind, "status": status})
+    except Exception:  # noqa: BLE001 - progress reporting must never fail the batch
+        pass
 
 
 def main(argv=None) -> int:

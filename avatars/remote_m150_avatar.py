@@ -332,12 +332,17 @@ class RemoteMuseAvatar(BaseAvatar):
                             FIXED_CACHE_DIR, ",".join(FIXED_CACHE_KINDS),
                             cache_voice or "-", voices)
                 if info["voice_missing"]:
-                    logger.warning(
-                        "[RemoteM150] fixed cache has no clips for voice=%r "
-                        "(cached voices=%s); fixed lines will synthesize live "
-                        "(+1-3s first sound). Rebuild: "
-                        "deploy/agent/deploy.sh prebuild-cache (avatar=%s voice=%s)",
-                        cache_voice, voices, getattr(opt, "avatar_id", ""), cache_voice)
+                    # 同一 avatar+voice 整个进程只报一次：状态接口/播放器共用
+                    # 这个 warn-once 集合，避免每次建会话重复刷同一条告警（#346）。
+                    from avatars.fixed_cache_admin import warn_nocache_once
+                    if warn_nocache_once(str(getattr(opt, "avatar_id", "")), cache_voice):
+                        logger.warning(
+                            "[RemoteM150] fixed cache has no clips for voice=%r "
+                            "(cached voices=%s); fixed lines will synthesize live "
+                            "(+1-3s first sound). Rebuild: "
+                            "POST /api/show/fixed-cache/prewarm (or "
+                            "deploy/agent/deploy.sh prebuild-cache avatar=%s voice=%s)",
+                            cache_voice, voices, getattr(opt, "avatar_id", ""), cache_voice)
             except Exception as exc:
                 logger.warning("[RemoteM150] fixed cache disabled: %s", exc)
                 self._fixed_cache = None
