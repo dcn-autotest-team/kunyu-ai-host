@@ -2371,7 +2371,11 @@
             display: inline-flex; align-items: center; justify-content: center; gap: 5px;
             min-width: 32px; height: 32px; white-space: nowrap;
         }
+        /* 高频入口单独成行；更多分区展开在原位，不覆盖当前操作。 */
+        .manage-sections { position: relative; }
         html[data-theme] .kt-tabs {
+            display: grid;
+            grid-template-columns: max-content max-content minmax(0, 1fr);
             background: transparent !important;
             border: 0 !important;
             border-bottom: 1px solid var(--border) !important;
@@ -2380,26 +2384,52 @@
             margin: 0 !important;
             width: 100% !important;
             max-width: none !important;
-            gap: 28px !important;
+            gap: 0 clamp(10px, 4vw, 28px) !important;
             overflow: visible !important;
         }
-        @media (max-width: 767.98px) {
-            html[data-theme] .kt-tabs { gap: 12px !important; overflow-x: auto !important; }
-            html[data-theme] .kt-tabs .kt-tab { flex: 0 0 auto !important; }
+        .manage-more {
+            position: absolute; top: 0; right: 0; min-height: 46px !important;
+            display: flex; align-items: center; justify-content: center; gap: 6px;
+            padding: 0 6px; border: 0; background: none; color: var(--text-2);
+            font-size: 14px; font-weight: 500;
+        }
+        .manage-more[aria-expanded="true"], .manage-more[aria-current] { color: var(--red-ink); }
+        .manage-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+        .manage-more:focus-visible { outline: 2px solid var(--red-ink); border-radius: 8px; }
+        .manage-tools:not([hidden]) {
+            display: grid; grid-column: 1 / -1; grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 4px; margin: 4px 0 10px; padding: 4px;
+            background: var(--surface-2); border-radius: 12px;
+        }
+        html[data-theme] .manage-tools .kt-tab {
+            align-items: flex-start !important; justify-content: center;
+            padding: 8px 12px !important; border: 0 !important; border-radius: 9px !important;
+        }
+        html[data-theme] .manage-tools .kt-tab:hover { background: var(--hover-bg) !important; }
+        html[data-theme] .manage-tools .kt-tab[aria-selected="true"] {
+            background: var(--surface-solid) !important; color: var(--red-ink) !important;
+            box-shadow: inset 0 0 0 1px var(--border) !important;
+        }
+        html[data-theme] .manage-tools .kt-tab small { display: block !important; line-height: 1.5; }
+        .manage-lab { border: 1px solid currentColor; border-radius: 5px; padding: 0 5px; font-size: 12px; }
+        @media (max-width: 639px) {
+            .manage-tools:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
         html[data-theme] .kt-tab {
             background: transparent !important;
             border: 0 !important;
             border-radius: 0 !important;
             border-bottom: 2px solid transparent !important;
-            padding: 12px 0 11px !important;
+            padding: 10px 4px !important;
+            min-height: 46px !important;
+            justify-content: center;
             min-width: 0 !important;
             flex: 0 0 auto !important;
             color: var(--text-3) !important;
         }
         html[data-theme] .kt-tab svg { display: none !important; }
         html[data-theme] .kt-tab small { display: none !important; }
-        html[data-theme] .kt-tab strong { font-size: 13px !important; font-weight: 500 !important; }
+        html[data-theme] .kt-tab strong { font-size: 14px !important; font-weight: 500 !important; }
         html[data-theme] .kt-tab[aria-selected="true"] {
             background: transparent !important;
             border-bottom-color: var(--red-fill) !important;
@@ -3051,54 +3081,62 @@
                 <p>形象、音色、运行监控与系统设置统一管理，切换分区不会丢失当前操作。</p>
         </div>
 
-        <nav class="kt-tabs" role="tablist" aria-label="管理工作台分区">
-            <button class="kt-tab" id="tab-avatars" data-tab="avatars" role="tab"
-                    aria-selected="true" aria-controls="pane-avatars">
-                <strong>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                    形象管理
-                </strong>
-                <small>形象与模型</small>
-            </button>
-            <button class="kt-tab" id="tab-tts" data-tab="tts" role="tab"
-                    aria-selected="false" aria-controls="pane-tts">
-                <strong>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
-                    TTS 语音
-                </strong>
-                <small>音色与合成</small>
-            </button>
-            <button class="kt-tab" id="tab-admin" data-tab="admin" role="tab"
-                    aria-selected="false" aria-controls="pane-admin">
-                <strong>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-                    管理后台
-                </strong>
-                <small>运行监控 · 活跃会话</small>
-            </button>
-            <button class="kt-tab" id="tab-stage" data-tab="stage" role="tab"
-                    aria-selected="false" aria-controls="pane-stage">
-                <strong>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="m10 9 4.5 2.5L10 14z"/><path d="M8 21h8"/></svg>
-                    舞台待机
-                </strong>
-                <small>轮播图 · 开播封面</small>
-            </button>
-            <button class="kt-tab" id="tab-settings" data-tab="settings" role="tab"
-                    aria-selected="false" aria-controls="pane-settings">
-                <strong>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-                    设置
-                </strong>
-                <small>运行模式 · 环境 · 声纹</small>
-            </button>
-            <button class="kt-tab" id="tab-experiment" data-tab="experiment" role="tab"
-                    aria-selected="false" aria-controls="pane-experiment">
-                <strong>
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v6.5L4.6 18a2 2 0 0 0 1.7 3h11.4a2 2 0 0 0 1.7-3L14 8.5V2"/><path d="M8.5 2h7"/><path d="M7 15h10"/></svg>
-                    实验区
-                </strong>
-                <small>收音实验 · 待重构</small>
+        <nav class="manage-sections" aria-label="管理工作台">
+            <div class="kt-tabs" role="tablist" aria-label="管理工作台分区">
+                <button class="kt-tab" id="tab-avatars" data-tab="avatars" role="tab"
+                        aria-selected="true" aria-controls="pane-avatars">
+                    <strong>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                        形象管理
+                    </strong>
+                    <small>形象与模型</small>
+                </button>
+                <button class="kt-tab" id="tab-tts" data-tab="tts" role="tab"
+                        aria-selected="false" aria-controls="pane-tts">
+                    <strong>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+                        TTS 语音
+                    </strong>
+                    <small>音色与合成</small>
+                </button>
+                <div class="manage-tools" id="manageTools" role="presentation" hidden>
+                    <button class="kt-tab" id="tab-admin" data-tab="admin" role="tab"
+                            aria-selected="false" aria-controls="pane-admin">
+                        <strong>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+                            管理后台
+                        </strong>
+                        <small>监控与会话</small>
+                    </button>
+                    <button class="kt-tab" id="tab-stage" data-tab="stage" role="tab"
+                            aria-selected="false" aria-controls="pane-stage">
+                        <strong>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="m10 9 4.5 2.5L10 14z"/><path d="M8 21h8"/></svg>
+                            舞台待机
+                        </strong>
+                        <small>封面与轮播</small>
+                    </button>
+                    <button class="kt-tab" id="tab-settings" data-tab="settings" role="tab"
+                            aria-selected="false" aria-controls="pane-settings">
+                        <strong>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                            设置
+                        </strong>
+                        <small>运行模式与声纹</small>
+                    </button>
+                    <button class="kt-tab" id="tab-experiment" data-tab="experiment" role="tab"
+                            aria-selected="false" aria-controls="pane-experiment">
+                        <strong>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v6.5L4.6 18a2 2 0 0 0 1.7 3h11.4a2 2 0 0 0 1.7-3L14 8.5V2"/><path d="M8.5 2h7"/><path d="M7 15h10"/></svg>
+                            <span class="manage-lab">实验区</span>
+                        </strong>
+                        <small>收音工具</small>
+                    </button>
+                </div>
+            </div>
+            <button type="button" id="manageMore" class="manage-more" aria-controls="manageTools" aria-expanded="false">
+                <span>更多</span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             </button>
         </nav>
 
@@ -10591,7 +10629,10 @@
         // Tab 框架：切换、首次初始化、hash 深链
         // ────────────────────────────────────────────────
         (function () {
-            const TABS = ['avatars', 'tts', 'admin', 'stage', 'settings', 'experiment'];
+            const tabs = Array.from(document.querySelectorAll('.kt-tabs .kt-tab'));
+            const TABS = tabs.map(btn => btn.dataset.tab);
+            const tools = document.getElementById('manageTools');
+            const more = document.getElementById('manageMore');
             const inited = { avatars: false, tts: false, admin: false, stage: false, settings: false, experiment: false };
             let adminTimer = null;
             let metricsTimer = null;
@@ -10601,14 +10642,33 @@
 
             function paneOf(name) { return document.getElementById('pane-' + name); }
 
+            // 展开仅改变导航，不初始化面板、不请求数据，也不改地址。
+            function disclose(open) {
+                const active = tools.querySelector('[aria-selected="true"]');
+                const collapsed = !open && active;
+                const label = collapsed ? active.querySelector('strong').textContent.trim() : '更多';
+                tools.hidden = !open;
+                more.setAttribute('aria-expanded', String(open));
+                more.querySelector('span').textContent = label;
+                if (collapsed) {
+                    more.setAttribute('aria-current', 'true');
+                    more.setAttribute('aria-label', '更多分区，当前：' + label);
+                } else {
+                    more.removeAttribute('aria-current');
+                    more.removeAttribute('aria-label');
+                }
+                const focusTab = collapsed ? tabs[0] : tabs.find(btn => btn.getAttribute('aria-selected') === 'true');
+                tabs.forEach(btn => { btn.tabIndex = btn === focusTab ? 0 : -1; });
+            }
+
             function setTab(name, fromHash) {
                 if (TABS.indexOf(name) === -1) name = 'avatars';
 
-                document.querySelectorAll('.kt-tab').forEach(function (btn) {
-                    const on = btn.dataset.tab === name;
-                    btn.setAttribute('aria-selected', on ? 'true' : 'false');
-                    btn.setAttribute('tabindex', on ? '0' : '-1');
-                });
+                const restoreFocus = fromHash && tabs.includes(document.activeElement);
+                const current = document.getElementById('tab-' + name);
+                tabs.forEach(btn => btn.setAttribute('aria-selected', String(btn === current)));
+                disclose(tools.contains(current));
+                if (restoreFocus) current.focus({ preventScroll: true });
                 TABS.forEach(function (t) { paneOf(t).hidden = (t !== name); });
 
                 if (name === 'avatars' && !inited.avatars) {
@@ -10684,18 +10744,32 @@
                     }
                 }
 
-                if (!fromHash) history.replaceState(null, '', '#' + name);
+                if (!fromHash && location.hash !== '#' + name) history.pushState(history.state, '', '#' + name);
             }
 
-            document.querySelectorAll('.kt-tab').forEach(function (btn) {
+            more.addEventListener('click', function (e) {
+                disclose(tools.hidden);
+                if (!tools.hidden && e.detail === 0) {
+                    (tools.querySelector('[aria-selected="true"]') || tools.querySelector('.kt-tab')).focus();
+                }
+            });
+            more.closest('nav').addEventListener('keydown', function (e) {
+                if (e.key !== 'Escape' || tools.hidden) return;
+                e.preventDefault();
+                disclose(false);
+                more.focus();
+            });
+
+            tabs.forEach(function (btn) {
                 btn.addEventListener('click', function () { setTab(btn.dataset.tab, false); });
                 btn.addEventListener('keydown', function (e) {
                     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
                     e.preventDefault();
-                    const i = TABS.indexOf(btn.dataset.tab);
-                    const next = TABS[(i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length];
-                    setTab(next, false);
-                    document.getElementById('tab-' + next).focus();
+                    const visible = tabs.filter(tab => !tools.hidden || !tools.contains(tab));
+                    const i = visible.indexOf(btn);
+                    const next = visible[(i + (e.key === 'ArrowRight' ? 1 : -1) + visible.length) % visible.length];
+                    setTab(next.dataset.tab, false);
+                    next.focus();
                 });
             });
 
