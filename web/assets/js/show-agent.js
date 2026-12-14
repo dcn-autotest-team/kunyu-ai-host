@@ -1372,6 +1372,7 @@
     }
     function finishPresenter(restore, only) {
         if (!pendingPresenter || (only && pendingPresenter !== only)) return;
+        pendingPresenter.cancelPaint?.();
         clearTimeout(pendingPresenter.timer); pendingPresenter = null;
         if (restore) window.KunyuStagePresenter?.apply(st.state || {});
     }
@@ -2023,18 +2024,30 @@
                         try {
                             window.KunyuStagePresenter?.apply({...st.state,display:{...st.state.display,presenter:args.presenter}});
                             const deadline = nowMs() + 1400;
+                            const valid=()=>current() && pendingPresenter === attempt &&
+                                stageAudioLease.control_run === attempt.run && readSessionId() === attempt.sid;
                             for (;;) {
-                                // The server expires this audition in two seconds. Missing logo/first frame must not ACK.
+                                // Use the original budget for both draws. A short repeating
+                                // timeout can discard the first draw forever on slower devices.
                                 const painted = await new Promise(resolve => {
-                                    let frame,done=false;
-                                    const finish=value=>{if(done)return;done=true;clearTimeout(timer);cancelAnimationFrame(frame);resolve(value)};
-                                    const timer=setTimeout(()=>finish(false),120);  // hidden/frozen tab is never a receipt
-                                    frame=requestAnimationFrame(()=>{frame=requestAnimationFrame(()=>finish(true))});
+                                    let frame;
+                                    const finish=value=>{
+                                        clearTimeout(timer); cancelAnimationFrame(frame);
+                                        document.removeEventListener('visibilitychange',attempt.cancelPaint);
+                                        attempt.cancelPaint=null; resolve(value);
+                                    };
+                                    attempt.cancelPaint=()=>finish(false);
+                                    const timer=setTimeout(attempt.cancelPaint,Math.max(0,deadline-nowMs()));
+                                    document.addEventListener('visibilitychange',attempt.cancelPaint);
+                                    frame=requestAnimationFrame(()=>{
+                                        if (!valid()) return finish(false);
+                                        frame=requestAnimationFrame(()=>finish(true));
+                                    });
                                 });
-                                if (!current() || pendingPresenter !== attempt) throw Error('舞台状态已变化');
+                                if (!valid()) throw Error('舞台状态已变化');
+                                if (!painted || nowMs()>=deadline) throw Error('主舞台尚未显示所选主持形象');
                                 const video=videoStats();
-                                if (painted && video.presented && !video.stalled && window.KunyuStagePresenter?.ready(args.presenter)) break;
-                                if (nowMs() >= deadline) throw Error('主舞台尚未显示所选主持形象');
+                                if (video.presented && !video.stalled && window.KunyuStagePresenter?.ready(args.presenter)) break;
                             }
                             result = {applied:true,presenter:args.presenter}; break;
                         } catch(e) { finishPresenter(true,attempt); throw e; }

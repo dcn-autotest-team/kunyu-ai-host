@@ -191,45 +191,66 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await self.push_state(state.snapshot())
         return lease['lease_id']
     async def test_same_revision_media_refresh_does_not_cancel_presenter_audition(self):
+        self.state._display['presenter']='a924-glide-b'
         await self.boot_stage()
         lease=await self.fixture_lease()
-        requested,release=asyncio.Event(),asyncio.Event()
-        self.addCleanup(release.set)
-
-        async def delay_media_refresh(route):
-            # Hold the real snapshot from syncNow until the trial is drawn.
-            snapshot=self.state.snapshot()
-            requested.set()
-            await release.wait()
-            await route.fulfill(json={'code':0,'data':snapshot})
-
         stage=self.stage
-        await stage.route('**/api/show/state',delay_media_refresh)
-        await stage.evaluate('ShowAgent.syncNow()')
-        await asyncio.wait_for(requested.wait(),3)
-        # Pause only the trial's animation frames. The actual stage must
-        # still paint the requested surface and generate its own ACK.
+        await self.wait(stage,"KunyuStagePresenter.ready('a924-glide-b')")
+        # Delay only the real GET's parsed payload until the wings canvas
+        # detaches, before the browser paints the native trial. No fake ACK.
         await stage.evaluate("""() => {
-            const raf=window.requestAnimationFrame.bind(window), queued=[];
-            window.requestAnimationFrame=fn=>document.querySelector('.a924-programme-plane')
-                ? -queued.push(fn) : raf(fn);
-            window.resumeFrames=()=>{window.requestAnimationFrame=raf;queued.forEach(fn=>raf(fn))};
+            const fetchState=window.fetch;
+            window.fetch=async function(...args){
+                // The index also polls this URL for the closing card.
+                if(!new Error().stack.includes('show-agent.js'))return fetchState.apply(this,args);
+                const res=await fetchState.apply(this,args);
+                if(!res.url.split('?')[0].endsWith('/api/show/state'))return res;
+                window.fetch=fetchState;
+                const snapshot=await res.json();
+                res.json=()=>new Promise(resolve=>{
+                    const observer=new MutationObserver(()=>{
+                        if(document.querySelector('.a924-programme-plane'))return;
+                        observer.disconnect();
+                        window.addEventListener('kunyu-show-meeting-state',()=>window.refreshed=true,{once:true});
+                        resolve(snapshot);
+                    });
+                    observer.observe(document.body,{childList:true,subtree:true});
+                    window.responseReady=true;
+                });
+                return res;
+            };
+            ShowAgent.syncNow();
+        }""")
+        await self.wait(stage,"window.responseReady && KunyuStagePresenter.ready('a924-glide-b')")
+        # Throttle real animation frames. Two slow draws fit the 1.4s
+        # audition, but not repeated 120ms cancel-and-restart windows.
+        await stage.evaluate("""() => {
+            const raf=requestAnimationFrame.bind(window), cancel=cancelAnimationFrame.bind(window), tasks=new Map();
+            window.requestAnimationFrame=fn=>{
+                const task={};
+                const id=-setTimeout(()=>{task.raf=raf(t=>{tasks.delete(id);fn(t)})},80);
+                tasks.set(id,task);
+                return id;
+            };
+            window.cancelAnimationFrame=id=>{
+                const task=tasks.get(id);
+                if(!task)return cancel(id);
+                clearTimeout(-id);if(task.raf!=null)cancel(task.raf);tasks.delete(id);
+            };
+            window.restoreFrames=()=>{window.requestAnimationFrame=raf;window.cancelAnimationFrame=cancel};
         }""")
         self.ws.send(json.dumps(dict(type='command',id='audition',action='presenter_set',
-            args=dict(lease_id=lease,presenter='a924-glide-b',attempt=1),revision=self.state.snapshot()['revision'])))
-        await stage.locator('.a924-programme-plane').wait_for(state='attached',timeout=1200)
-        await stage.evaluate("window.addEventListener('kunyu-show-meeting-state',()=>window.refreshed=true,{once:true})")
-        release.set()
-        await self.wait(stage,"window.refreshed===true",timeout=1)
-        await stage.evaluate("resumeFrames()")
-        await self.wait(stage,"KunyuStagePresenter.ready('a924-glide-b')",timeout=2)
-        for _ in range(30):
+            args=dict(lease_id=lease,presenter='native',attempt=1),revision=self.state.snapshot()['revision'])))
+        await self.wait(stage,"window.refreshed===true")
+        for _ in range(60):
             if self.acks:break
-            await asyncio.sleep(.03)
-        self.assertEqual([(r['id'],r['ok']) for r in self.acks],[('audition',True)])
-        self.assertEqual(self.state.snapshot()['display']['presenter'],'native')
-        await self.wait(stage,"KunyuStagePresenter.ready('native')")
+            await asyncio.sleep(.04)
+        await stage.evaluate("restoreFrames()")
+        self.assertEqual([(r['id'],r['ok']) for r in self.acks],[('audition',True)],self.acks)
+        self.assertEqual(self.state.snapshot()['display']['presenter'],'a924-glide-b')
+        await self.wait(stage,"KunyuStagePresenter.ready('a924-glide-b')")
         self.assertFalse(self.stage_events)
+
 
     async def test_primary_orphaned_audition_expires_without_any_authoritative_write(self):
         await self.boot_stage();lease=await self.fixture_lease()
@@ -899,3 +920,4 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
 
     async def test_shared_motion_1366(self):
         await self.shared_wings_motion(1366)
+
