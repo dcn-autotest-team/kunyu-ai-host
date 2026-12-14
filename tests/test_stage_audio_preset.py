@@ -26,7 +26,7 @@ class PresetTest(unittest.IsolatedAsyncioTestCase):
                                      "KUNYU_PROGRAMME_PATH": root.name + "/programme.json"})
         env.start()
         self.addCleanup(env.stop)
-        programme_state.save("A")
+        programme_state.save("A", "fixture")
         self.lane = self.bridge.stage_audio
         self.entered, self.resume = asyncio.Event(), asyncio.Event()
         self.resume.set()
@@ -149,11 +149,11 @@ class PresetTest(unittest.IsolatedAsyncioTestCase):
         self.resume.clear()
         pending = asyncio.create_task(self.prepare())
         await asyncio.wait_for(self.entered.wait(), 2)
-        programme_state.save("B")
+        programme_state.save("B", "fixture")
         self.resume.set()
         self.assertEqual((await pending).status, 409)
         self.assertEqual((await self.prepare()).status, 200)
-        programme_state.save("A")
+        programme_state.save("A", "fixture")
         await self.play(base.wav())
         self.assertEqual([voice for text, voice in self.calls], ["A", "B", "A"])
 
@@ -162,7 +162,7 @@ class PresetTest(unittest.IsolatedAsyncioTestCase):
         send = asyncio.create_task(self.send())
         cmd = await self.receive("stage_audio_play")
         url = PATH + "/" + cmd["args"]["clip_id"]
-        programme_state.save("B")
+        programme_state.save("B", "fixture")
         for suffix in ["", "?recheck=1"]:
             self.assertEqual((await self.client.get(url + suffix, headers={"X-Kunyu-Stage": self.key})).status, 404)
         await self.ack(cmd, {"started": False})

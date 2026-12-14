@@ -1106,6 +1106,69 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp.status, 200)
 
 
+    async def test_audit_endpoint_restores_file_rows_and_validates_query(self):
+        audit_path = self.tmpdir / "restore-audit.jsonl"
+        rows = [{"ts": 1000 + i, "revision": i, "action": "lease_renew",
+                 "actor": "tester", "command_id": "cmd-%04d" % i,
+                 "status": "ok", "duplicate": False} for i in range(120)]
+        audit_path.write_text(
+            "\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+        app = web.Application()
+        setup_show_routes(app, state_path="", audit_path=str(audit_path))
+        server = TestServer(app)
+        client = TestClient(server)
+        await client.start_server()
+        try:
+            resp = await client.get("/api/show/audit?limit=3")
+            self.assertEqual(resp.status, 200)
+            items = (await resp.json())["data"]["items"]
+            self.assertEqual([item["ts"] for item in items], [1119, 1118, 1117])
+
+            # 早于内存窗口的游标仍从文件补齐，且不标注降级
+            resp = await client.get("/api/show/audit?limit=50&before=1050")
+            page = (await resp.json())["data"]
+            self.assertNotIn("degraded", page)
+            self.assertEqual([item["ts"] for item in page["items"]],
+                             list(range(1049, 999, -1)))
+
+            # 超大 limit 按 500 截断，不越过磁盘行数
+            resp = await client.get("/api/show/audit?limit=100000")
+            self.assertEqual(resp.status, 200)
+            self.assertEqual(len((await resp.json())["data"]["items"]), 120)
+
+            for query in ("limit=abc", "limit=-1", "limit=1.5",
+                          "before=abc", "before=-1"):
+                resp = await client.get("/api/show/audit?" + query)
+                self.assertEqual(resp.status, 400, query)
+                self.assertEqual((await resp.json())["code"], "invalid")
+
+            # 不存在的游标（早于所有记录）→ 空集 200，不报 500
+            resp = await client.get("/api/show/audit?before=1")
+            self.assertEqual(resp.status, 200)
+            self.assertEqual((await resp.json())["data"]["items"], [])
+        finally:
+            await client.close()
+
+    async def test_audit_endpoint_reports_degraded_instead_of_fake_empty(self):
+        audit_path = self.tmpdir / "audit-unreadable"
+        audit_path.mkdir()
+        app = web.Application()
+        setup_show_routes(app, state_path="", audit_path=str(audit_path))
+        server = TestServer(app)
+        client = TestClient(server)
+        await client.start_server()
+        try:
+            resp = await client.get("/api/show/audit?limit=5")
+            self.assertEqual(resp.status, 200)
+            data = (await resp.json())["data"]
+            self.assertEqual(data["items"], [])
+            self.assertTrue(data["degraded"])
+            self.assertEqual(data["degraded_reason"], "audit_read_failed")
+            self.assertEqual(data["source"], "memory")
+        finally:
+            await client.close()
+
+
 class MonitorRelayFailureTest(unittest.IsolatedAsyncioTestCase):
     async def test_failed_last_send_turns_monitor_off(self):
         state = ShowState(state_path="", audit_path="")

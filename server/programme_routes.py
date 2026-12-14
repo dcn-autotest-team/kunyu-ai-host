@@ -75,6 +75,35 @@ def _authorized(request: web.Request) -> bool:
 def _json(payload, status: int = 200) -> web.Response:
     return web.json_response(payload, status=status, headers={"Cache-Control": "no-store"})
 
+ACTOR_UNKNOWN = "unknown"
+
+
+def _source_address(request: web.Request) -> str:
+    forwarded = str(request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+    return forwarded or str(request.remote or "").strip()
+
+
+def _resolve_actor(request: web.Request, body: Any = None) -> tuple[str, str]:
+    """解析写操作者，绝不返回空串。
+
+    顺序：请求体 ``actor`` → ``X-Show-Actor`` 头 → 来源地址
+    （``X-Forwarded-For`` 首跳或 socket 对端）→ ``unknown``。控制令牌是共享
+    的、没有账号身份；旧页面（如编导台「一键调音」）不带 actor 时用来源地址
+    兜底，``updated_by`` 至少能指向哪台机器改的，而不是静默空串。
+    """
+    raw = body.get("actor") if isinstance(body, dict) else None
+    actor = str(raw or "").strip()[:programme_state.MAX_ACTOR_LEN]
+    if actor:
+        return actor, "body"
+    actor = str(request.headers.get("X-Show-Actor") or "").strip()[
+        :programme_state.MAX_ACTOR_LEN]
+    if actor:
+        return actor, "header"
+    remote = _source_address(request)
+    if remote:
+        return ("ip:" + remote)[:programme_state.MAX_ACTOR_LEN], "remote"
+    return ACTOR_UNKNOWN, "fallback"
+
 
 async def get_programme(request: web.Request) -> web.Response:
     data = await asyncio.to_thread(programme_state.load)
@@ -164,7 +193,10 @@ async def set_programme(request: web.Request) -> web.Response:
             or expected_version < 0):
         return _json({"code": "invalid",
                       "message": "expected_version must be a non-negative integer"}, 400)
-    actor = str(body.get("actor") or "").strip()[:programme_state.MAX_ACTOR_LEN]
+    actor, actor_source = _resolve_actor(request, body)
+    if actor_source != "body":
+        logger.warning("[PROGRAMME] actor missing in POST /api/programme; "
+                       "attributed to %s (%s)", actor, actor_source)
     try:
         async with PROGRAMME_WRITE_LOCK:
             data = await asyncio.to_thread(
