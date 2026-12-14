@@ -14,7 +14,7 @@ import unittest
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlencode, urlparse
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
@@ -97,9 +97,7 @@ class QuietHandler(SimpleHTTPRequestHandler):
 def _matches_q(item, q):
     if not q:
         return True
-    hay = " ".join([item.get("title") or "", item.get("meeting_key") or "",
-                    item.get("instance_id") or ""])
-    return q in hay
+    return q in (item.get("title") or "") or q in (item.get("agenda_json") or "")
 
 
 class HistoryFiltersPageTest(unittest.TestCase):
@@ -133,11 +131,18 @@ class HistoryFiltersPageTest(unittest.TestCase):
             url = urlparse(route.request.url)
             qs = parse_qs(url.query)
             q = qs.get("q", [""])[0].strip()
-            selected = [item for item in dataset if _matches_q(item, q)]
+            day = qs.get("date", [""])[0]
+            host = qs.get("host", [""])[0]
+            recorded = any(row["host"] for row in dataset)
+            applied = bool(host and recorded)
+            selected = [item for item in dataset if _matches_q(item, q)
+                        and (not day or item["started_at"][:10] == day)
+                        and (not applied or host.casefold() in item["host"].casefold())]
             if qs.get("format", [""])[0].lower() == "csv":
                 route.fulfill(status=200, content_type="text/csv; charset=utf-8",
                               headers={"X-Kunyu-Export-Rows": str(len(selected)),
-                                       "X-Kunyu-Host-Recorded": "0"},
+                                       "X-Kunyu-Host-Recorded": str(int(recorded)),
+                                       "X-Kunyu-Host-Filter-Applied": str(int(applied))},
                               body=CSV_BODY)
                 return
             limit = int(qs.get("limit", ["50"])[0] or 50)
@@ -147,8 +152,8 @@ class HistoryFiltersPageTest(unittest.TestCase):
                               "meetings": selected[offset:offset + limit],
                               "total": len(selected),
                               "limit": limit, "offset": offset,
-                              "host_recorded": False, "host_filter_applied": False,
-                              "filters": {"q": q, "date": "", "host": ""},
+                              "host_recorded": recorded, "host_filter_applied": applied,
+                              "filters": {"q": q, "date": day, "host": host},
                           }, ensure_ascii=False))
         return handler
 
@@ -173,7 +178,7 @@ class HistoryFiltersPageTest(unittest.TestCase):
                           body=json.dumps(body, ensure_ascii=False))
         return handler
 
-    def open_page(self, path="/history.html", items=None, viewport=None):
+    def open_page(self, path="/history.html", items=None, viewport=None, ready="#rows .hist-row"):
         context = self.browser.new_context(viewport=viewport or {"width": 1440, "height": 900})
         page = context.new_page()
         errors, console_errors, requests = [], [], []
@@ -188,7 +193,7 @@ class HistoryFiltersPageTest(unittest.TestCase):
         page.route(detail_re, self._detail_route(dataset))
         page.route(list_re, self._list_route(dataset))
         page.goto(self.base_url + path, wait_until="load", timeout=20000)
-        page.wait_for_selector("#rows .hist-row", timeout=10000)
+        page.wait_for_selector(ready, timeout=10000)
         return context, page, errors, console_errors, requests
 
     @staticmethod
@@ -320,7 +325,7 @@ class HistoryFiltersPageTest(unittest.TestCase):
             page.inner_text("#listStateTitle").strip(), "当前列表里没有「测试」会议")
         self.assertIn("切回「全部」", page.inner_text("#listStateText"))
         self.assertEqual(page.inner_text("#footText").strip(), "已载 1 场 · 测试 0 场")
-        self.assertEqual(page.inner_text("#countText").strip(), "共 1 场会议")
+        self.assertEqual(page.inner_text("#countText").strip(), "共 1 场（筛选自 7 场）")
         page.click("#kindAll")
         self.wait_rows(page, 1)
         self.assertTrue(page.locator("#tableWrap").is_visible())
@@ -339,6 +344,111 @@ class HistoryFiltersPageTest(unittest.TestCase):
         self.assertIn("没有「测试」会议", page.inner_text("#listStateTitle"))
         self.assertEqual(errors, [])
         context.close()
+
+    def test_filter_link_first_request_pagination_detail_and_return(self):
+        params = dict(date="2026-12-10", q="评审+会 &", host="陈", kind="official")
+        data = [dict(OFFICIAL_1, meeting_key=f"session-{i}", host="陈老师",
+                     title=f"评审+会 & 第{i}场") for i in range(51)]
+        data.insert(0, dict(TEST_2, host="陈老师", started_at=OFFICIAL_1["started_at"],
+                            title="冒烟 评审+会 &"))
+        data += [dict(OFFICIAL_1, host="陈老师"),
+                 dict(data[1], host="李老师"), dict(data[1], started_at=OFFICIAL_2["started_at"])]
+        context, page, errors, _, requests = self.open_page(
+            "/history.html?" + urlencode(params) + "#listView", data, viewport={"width": 390, "height": 844})
+        self.addCleanup(context.close)
+
+        def query(url):
+            return {key: value[0] for key, value in parse_qs(urlparse(url).query).items()}
+
+        server = {k: v for k, v in params.items() if k != "kind"}
+        self.assertEqual([query(url) for url in requests], [dict(server, offset="0", limit="50")])
+        for key, value in server.items():
+            self.assertEqual(page.input_value(f"#{key}Input"), value)
+        self.assertEqual(page.get_attribute("#kindOfficial", "aria-pressed"), "true")
+        self.assertEqual(self.rows(page).count(), 49)
+        page.click("#moreBtn")
+        self.wait_rows(page, 51)
+        self.assertEqual(query(requests[-1]), dict(server, offset="50", limit="50"))
+        self.rows(page).last.click()
+        page.wait_for_selector("#doc")
+        self.assertEqual(query(page.url), dict(params, id="session-50"))
+        page.go_back()
+        page.wait_for_selector("#listView")
+        self.assertEqual(query(page.url), params)
+        self.assertEqual(self.rows(page).count(), 51)
+        self.assertEqual(urlparse(page.url).fragment, "listView")
+        self.assertIn("第50场", page.inner_text("#rows .hist-row:focus", timeout=4000))
+        page.go_forward()
+        page.wait_for_selector("#doc")
+        self.assertIn("第50场", page.inner_text("#detailTitle"))
+        page.click("#backBtn")
+        page.wait_for_selector("#listView")
+        page.click("#kindTest")
+        self.assertEqual(query(page.url), dict(params, kind="test"))
+        page.reload()
+        self.wait_rows(page, 1)
+        self.assertIn("冒烟", page.inner_text("#rows"))
+        page.click("#clearBtn")
+        self.wait_rows(page, 50)
+        self.assertFalse(query(page.url))
+        self.assertEqual(page.get_attribute("#kindAll", "aria-pressed"), "true")
+        self.assertEqual(errors, [])
+
+    def test_empty_day_edit_refresh_and_direct_detail(self):
+        context, page, errors, _, requests = self.open_page(
+            "/history.html?date=2099-01-01", ready="#listState[data-kind='empty']")
+        self.addCleanup(context.close)
+        self.assertEqual(len(requests), 1)
+        self.assertIn("date=2099-01-01", requests[0])
+        self.assertIn("没有匹配", page.inner_text("#listStateTitle"))
+        page.fill("#dateInput", "2026-12-11")
+        page.fill("#qInput", "客户")
+        self.wait_rows(page, 1)
+        filters = {"date": ["2026-12-11"], "q": ["客户"]}
+        self.assertEqual(parse_qs(urlparse(page.url).query), filters)
+        self.rows(page).first.click()
+        page.wait_for_selector("#doc")
+        page.reload()
+        page.wait_for_selector("#doc")
+        self.assertEqual(page.inner_text("#detailTitle"), "客户沟通会")
+        page.click("#backBtn")
+        page.wait_for_selector("#rows .hist-row")
+        self.assertEqual(parse_qs(urlparse(page.url).query), filters)
+        self.assertEqual(errors, [])
+
+    def test_invalid_or_unapplied_filter_cannot_show_or_export_everything(self):
+        for query in ("date=2026-02-29", "kind=unknown", "q=a&q=b", "host=no-data", "q=" + "x" * 201):
+            with self.subTest(query=query[:24]):
+                context, page, errors, _, requests = self.open_page(
+                    "/history.html?" + query, ready="#listState[data-kind='blocked']")
+                self.addCleanup(context.close)
+                self.assertEqual(self.rows(page).count(), 0)
+                self.assertTrue(page.is_disabled("#exportBtn"))
+                self.assertFalse(page.is_visible("#moreBtn"))
+                self.assertEqual(len(requests), int(query.startswith("host=")))
+                page.click("#listStateClear")
+                self.wait_rows(page, 7)
+                self.assertEqual(urlparse(page.url).query, "")
+                self.assertTrue(page.is_enabled("#exportBtn"))
+                self.assertEqual(errors, [])
+
+    def test_export_needs_applied_host_even_after_list_succeeds(self):
+        data = [dict(OFFICIAL_1, host="Chen"), dict(OFFICIAL_2, host="Li")]
+        context, page, errors, _, requests = self.open_page("/history.html?host=chen", data)
+        self.addCleanup(context.close)
+        self.assertEqual(self.rows(page).count(), 1)
+        downloads = []
+        page.on("download", lambda item: downloads.append(item))
+        page.route("**/api/history/meetings?*format=csv", lambda route: route.fulfill(
+            status=200, content_type="text/csv", body=CSV_BODY,
+            headers={"X-Kunyu-Host-Filter-Applied": "0"}))
+        page.click("#exportBtn")
+        page.wait_for_selector("#listState[data-kind='blocked']")
+        self.assertIn("未导出", page.inner_text("#listStateText"))
+        self.assertIn("host=chen", requests[-1])
+        self.assertTrue(page.is_disabled("#exportBtn"))
+        self.assertEqual(downloads, [])
+        self.assertEqual(errors, [])
 
     def test_detail_and_export_unaffected_by_chip(self):
         context, page, errors, _, requests = self.open_page()
