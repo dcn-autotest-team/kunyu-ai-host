@@ -106,3 +106,32 @@ class RealTreeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CiManifestTest(unittest.TestCase):
+    """静态清单只收免依赖模块：aiohttp 用例必须拦下（GitHub static 不装第三方）。"""
+
+    @staticmethod
+    def _root(td, module_src):
+        root = Path(td)
+        (root / "scripts").mkdir()
+        (root / "tests").mkdir()
+        (root / ".github/workflows").mkdir(parents=True)
+        (root / "scripts/ci_static_modules.txt").write_text("tests.test_member\n",
+                                                           encoding="utf-8")
+        (root / "scripts/ci_node_suites.txt").write_text("", encoding="utf-8")
+        (root / "tests/test_member.py").write_text(module_src, encoding="utf-8")
+        (root / ".github/workflows/ci.yml").write_text(
+            "ci_static_modules.txt ci_node_suites.txt", encoding="utf-8")
+        return root
+
+    def test_aiohttp_import_is_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            rep = GATE.check_ci_manifest(self._root(td, "import aiohttp\n"))
+            self.assertFalse(rep["ok"])
+            self.assertTrue(any("aiohttp" in e for e in rep["errors"]), rep)
+
+    def test_stdlib_module_passes(self):
+        with tempfile.TemporaryDirectory() as td:
+            rep = GATE.check_ci_manifest(self._root(td, "import json\nimport re\n"))
+            self.assertTrue(rep["ok"], rep)

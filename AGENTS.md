@@ -78,7 +78,7 @@ curl -sS http://127.0.0.1:8010/api/host/status                     # 本机回�
 
 分层与清单以代码为准：`scripts/ci.sh`（`static|fast|full`）+ `.github/workflows/ci.yml`；GitHub 只跑免服务用例，150 手工/发布代理跑 fast/full。
 
-- **GitHub 层只跑免服务用例**：不装 torch、不连 8010/8001/8002/18830/18010；清单 `scripts/ci_static_modules.txt` / `ci_node_suites.txt` 的条目存在性与「只 import 标准库/aiohttp/本仓」由 `rules_gate.py` 校验。
+- **GitHub 层只跑免服务用例**：不装 torch、不连 8010/8001/8002/18830/18010；清单 `scripts/ci_static_modules.txt` / `ci_node_suites.txt` 的条目存在性与「只 import 标准库/本仓」由 `rules_gate.py` 校验。
 - **发布代理**：`release_agent.py` 的 `fast()` 每 PR 跑 `agent_text_gate --refs-only`，`release_verify()` 跑全量；`KUNYU_RELEASE_BASELINE` 与 `ci.sh`/优化门默认值由 `rules_gate.py` 校验必须等于 §8 唯一基线。
 - **测试分层与清理**：清单见 `tests/README.md`；删测试必须有证据（页面/控件已删、夹具不存在、被新用例完全覆盖）。`console-legacy.html` 用例**保留**（旧页是回滚入口）。
 
