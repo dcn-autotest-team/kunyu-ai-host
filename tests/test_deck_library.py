@@ -1,6 +1,8 @@
-"""GET /api/show/decks library contract: persistent metadata, auth, bad-entry isolation."""
+"""Deck library contract: metadata, auth, duplicate uploads, delete (#301)."""
+import hashlib
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -48,6 +50,8 @@ class DeckLibraryTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await resp.json(), {"decks": []})
         self.assertEqual(resp.headers.get("Cache-Control"), "no-store")
         self.assertIsNone(resp.headers.get("Allow"))
+        # 集合级 DELETE 仍 405：删除按 id。
+        self.assertEqual((await self.client.delete("/api/show/decks")).status, 405)
 
     async def test_list_is_sorted_and_skips_broken_entries(self):
         self.deck("a" * 32, {"id": "a" * 32, "title": "旧稿", "pages": 2,
@@ -72,7 +76,7 @@ class DeckLibraryTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(newest, {"id": "b" * 32, "title": "新稿", "pages": 3,
                                   "created_at": "2026-12-11T08:00:00Z",
                                   "cueId": "cue-1", "cueTitle": "开场",
-                                  "speaker": "甲", "rundownId": "run-1"})
+                                  "speaker": "甲", "rundownId": "run-1", "bytes": 4})
         legacy = body["decks"][2]
         self.assertEqual(legacy["created_at"], "2025-12-01T00:00:00Z")
         self.assertNotIn(str(self.root), await resp.text())
@@ -110,6 +114,8 @@ class DeckLibraryTest(unittest.IsolatedAsyncioTestCase):
         self.assertRegex(entry["created_at"], r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$")
         meta = json.loads((self.root / entry["id"] / "meta.json").read_text(encoding="utf-8"))
         self.assertEqual(meta["created_at"], entry["created_at"])
+        self.assertEqual(entry["sha256"], hashlib.sha256(b"%PDF-fixture").hexdigest())
+        self.assertEqual(entry["bytes"], 2)
         listed = await (await self.client.get("/api/show/decks")).json()
         self.assertEqual(listed["decks"], [entry])
 
@@ -145,6 +151,108 @@ class DeckLibraryTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls, ["-env:UserInstallation=file:///tmp/lo",
                                  "-env:UserInstallation=file:///tmp/lo-retry"])
 
+    async def test_same_title_and_pages_are_distinguishable(self):
+        common = {"title": "季度回顾", "pages": 2}
+        older = self.deck("a" * 32, {**common, "id": "a" * 32,
+                                     "created_at": "2026-12-10T15:01:38Z"})
+        (older / "1.jpg").write_bytes(b"x" * 100)
+        newer = self.deck("b" * 32, {**common, "id": "b" * 32,
+                                     "created_at": "2026-12-10T19:58:30Z",
+                                     "sha256": "1" * 64})
+        (newer / "1.jpg").write_bytes(b"y" * 200)
+        body = await (await self.client.get("/api/show/decks")).json()
+        newest, legacy = body["decks"]
+        self.assertEqual(newest["id"], "b" * 32)
+        self.assertEqual((newest["title"], newest["pages"]), (legacy["title"], legacy["pages"]))
+        self.assertNotEqual((newest["created_at"], newest["bytes"]),
+                            (legacy["created_at"], legacy["bytes"]))
+        self.assertEqual((newest["bytes"], legacy["bytes"]), (200, 100))
+        self.assertEqual(newest["sha256"], "1" * 64)
+        self.assertNotIn("sha256", legacy)
+
+    async def test_delete_removes_files_and_index_entry(self):
+        self.deck("a" * 32, {"id": "a" * 32, "title": "季度回顾", "pages": 1,
+                             "created_at": "2026-12-10T15:01:38Z"})
+        resp = await self.client.delete("/api/show/decks/" + "a" * 32)
+        self.assertEqual(resp.status, 200)
+        body = await resp.json()
+        self.assertEqual(body["code"], 0)
+        self.assertEqual(body["deleted"]["id"], "a" * 32)
+        self.assertEqual(body["deleted"]["bytes"], 4)
+        self.assertFalse((self.root / ("a" * 32)).exists())
+        self.assertEqual(await (await self.client.get("/api/show/decks")).json(),
+                         {"decks": []})
+        resp = await self.client.delete("/api/show/decks/" + "a" * 32)
+        self.assertEqual(resp.status, 404)
+        self.assertEqual((await resp.json())["code"], "not_found")
+
+    async def test_delete_unknown_or_malformed_id_is_404(self):
+        for deck_id in ("b" * 32, "A" * 32, "a" * 31, "..%2F..%2Fetc"):
+            resp = await self.client.delete("/api/show/decks/" + deck_id)
+            self.assertEqual(resp.status, 404, deck_id)
+            self.assertEqual((await resp.json())["code"], "not_found")
+
+    async def test_delete_refuses_deck_in_use_and_keeps_it(self):
+        self.deck("a" * 32, {"id": "a" * 32, "title": "在用稿", "pages": 1,
+                             "created_at": "2026-12-10T15:01:38Z"})
+        self.deck("b" * 32, {"id": "b" * 32, "title": "旧稿", "pages": 1,
+                             "created_at": "2026-12-10T15:01:39Z"})
+        seen = []
+
+        def in_use(deck_id):
+            seen.append(deck_id)
+            return ["已上屏"] if deck_id == "a" * 32 else []
+
+        app = web.Application()
+        deck_routes.setup_deck_routes(app, lambda req: True, self.root, deck_in_use=in_use)
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        self.addAsyncCleanup(client.close)
+        resp = await client.delete("/api/show/decks/" + "a" * 32)
+        self.assertEqual(resp.status, 409)
+        body = await resp.json()
+        self.assertEqual(body["code"], "in_use")
+        self.assertEqual(body["reasons"], ["已上屏"])
+        self.assertIn("已上屏", body["message"])
+        self.assertTrue((self.root / ("a" * 32) / "meta.json").is_file())
+        self.assertEqual((await client.delete("/api/show/decks/" + "b" * 32)).status, 200)
+        self.assertEqual(seen, ["a" * 32, "b" * 32])
+
+    async def test_delete_refuses_when_reference_check_fails(self):
+        self.deck("a" * 32, {"id": "a" * 32, "title": "稿", "pages": 1})
+
+        def in_use(_deck_id):
+            raise sqlite3.OperationalError("database is locked")
+
+        app = web.Application()
+        deck_routes.setup_deck_routes(app, lambda req: True, self.root, deck_in_use=in_use)
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        self.addAsyncCleanup(client.close)
+        resp = await client.delete("/api/show/decks/" + "a" * 32)
+        self.assertEqual(resp.status, 503)
+        self.assertEqual((await resp.json())["code"], "unavailable")
+        self.assertTrue((self.root / ("a" * 32) / "meta.json").is_file())
+
+    async def test_same_source_bytes_second_upload_is_409(self):
+        async def converted(job, _ext):
+            page = job / "slide-1.jpg"
+            page.write_bytes(b"jpeg")
+            return [page]
+
+        with patch.object(deck_routes, "convert", converted):
+            for expected in (201, 409):
+                data = FormData()
+                data.add_field("file", b"%PDF-fixture", filename="季度回顾.pdf")
+                resp = await self.client.post("/api/show/decks", data=data)
+                self.assertEqual(resp.status, expected)
+        self.assertEqual(len(list(self.root.glob("*/meta.json"))), 1)
+        first = await resp.json()
+        self.assertEqual(first["code"], "duplicate")
+        self.assertEqual(first["deck"]["id"], next(self.root.glob("*/meta.json")).parent.name)
+        self.assertEqual((await (await self.client.get("/api/show/decks")).json())["decks"],
+                         [first["deck"]])
+
 
 class DeckLibraryAuthTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -164,6 +272,48 @@ class DeckLibraryAuthTest(unittest.IsolatedAsyncioTestCase):
         resp = await self.client.get("/api/show/decks", headers={"X-Control-Token": "s3cret"})
         self.assertEqual(resp.status, 200)
         self.assertEqual(await resp.json(), {"decks": []})
+
+    async def test_delete_requires_control_token(self):
+        self.assertEqual((await self.client.delete("/api/show/decks/" + "a" * 32)).status, 401)
+
+
+class DeckReferenceTest(unittest.TestCase):
+    """Delete guard inputs wired into setup_show_routes (#301)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.db = Path(self._tmp.name) / "meetings.db"
+
+    def save_plan(self, key, deck_id):
+        from host.minutes import director, store
+        store.init_db(self.db)
+        store.touch_meeting(key, db_path=self.db)
+        with director.transaction(self.db, key) as con:
+            con.execute("UPDATE meeting_director SET plan_json=? WHERE meeting_key=?",
+                        (json.dumps({"cues": [{"id": "c1", "minutes": 3,
+                                               "deck": {"id": deck_id, "pages": 2}}]}), key))
+
+    def test_plan_cue_binds_the_deck(self):
+        from server.rundown_advance import deck_in_plan
+        self.save_plan("run-1", "a" * 32)
+        self.assertTrue(deck_in_plan(self.db, "run-1", "a" * 32))
+        self.assertFalse(deck_in_plan(self.db, "run-1", "b" * 32))
+        self.assertFalse(deck_in_plan(self.db, "missing-run", "a" * 32))
+
+    def test_live_graphic_and_plan_both_report_reasons(self):
+        from types import SimpleNamespace
+        from server import meeting_session
+        from server.show_routes import _deck_in_use
+        self.save_plan("run-1", "a" * 32)
+        state = SimpleNamespace(snapshot=lambda: {"graphic": {
+            "program": {"kind": "deck", "id": "a" * 32}, "preview": None}})
+        with patch.object(meeting_session, "live_context",
+                          return_value=(None, self.db, "run-1")):
+            self.assertEqual(_deck_in_use(state)("a" * 32), ["已上屏", "本场节目单"])
+        other = SimpleNamespace(snapshot=lambda: {"graphic": {"program": {"scene": "avatar_live"}}})
+        with patch.object(meeting_session, "live_context", return_value=None):
+            self.assertEqual(_deck_in_use(other)("a" * 32), [])
 
 
 if __name__ == "__main__":

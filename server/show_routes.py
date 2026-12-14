@@ -1306,6 +1306,33 @@ def _stage_hold_marker(state, bridge, sid):
     return (id(bridge.stage_ws), intent, bridge.stage_ws)
 
 
+
+def _deck_in_use(state):
+    """deck_id -> why the library must not delete it right now (#301).
+
+    Live graphic (on air / preview / rollback copy) plus the current meeting's
+    saved rundown. The deck library runs this in a worker thread before deleting;
+    an exception here is reported as 503 so a destructive delete never guesses.
+    """
+    def reasons(deck_id):
+        out = []
+        graphic = state.snapshot().get("graphic") or {}
+        for key, label in (("program", "已上屏"), ("preview", "待播"),
+                           ("previous_deck", "可回切的上一份")):
+            item = graphic.get(key)
+            if (isinstance(item, dict) and item.get("kind") == "deck"
+                    and item.get("id") == deck_id):
+                out.append(label)
+        live = meeting_session.live_context()
+        if live:
+            from server.rundown_advance import deck_in_plan
+            _brain, path, key = live
+            if deck_in_plan(path, key, deck_id):
+                out.append("本场节目单")
+        return out
+    return reasons
+
+
 def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None,
                       state_path: Optional[str] = None,
                       audit_path: Optional[str] = None) -> ShowState:
@@ -1385,7 +1412,7 @@ def setup_show_routes(app: web.Application, *, state: Optional[ShowState] = None
     app.on_startup.append(_start_stage_watch)
     app.on_cleanup.append(_stop_stage_watch)
     from server.deck_routes import setup_deck_routes
-    setup_deck_routes(app, _authorized)
+    setup_deck_routes(app, _authorized, deck_in_use=_deck_in_use(state))
     from server.rundown_advance import setup as setup_rundown_advance
     setup_rundown_advance(app)
     meeting_session.setup(app, authorized=_authorized, configured=_env_token, show_state=get_show_state)

@@ -1,5 +1,6 @@
 """Internal slide conversion. Only flattened pages leave the per-job sandbox."""
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -17,6 +18,8 @@ MAX_INPUT = 32 * 1024**2
 MAX_PAGES = 50
 ROOT = Path(__file__).resolve().parents[1] / "meeting_host" / "presentations"
 DECK_ID = re.compile(r"[0-9a-f]{32}")
+# 原文 sha256：同名同页数的两份副本靠它确认是不是同一份误传（#301）。
+SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 async def _stderr_head(stream):
@@ -209,12 +212,31 @@ def _deck_entry(meta_path):
             return None
     entry = {"id": meta_path.parent.name, "title": title[:160] if isinstance(title, str) else "",
              "pages": pages, "created_at": created.strip()[:64]}
+    # #301: title+pages alone cannot tell two copies apart. sha256 exists only
+    # for decks imported after this change; library listing always adds bytes.
+    digest = meta.get("sha256")
+    if isinstance(digest, str) and SHA256.fullmatch(digest):
+        entry["sha256"] = digest
     # Future cue linkage is optional: pass it through only when the meta has it.
     for key in ("cueId", "cueTitle", "speaker", "rundownId"):
         value = meta.get(key)
         if isinstance(value, str) and value:
             entry[key] = value[:160]
     return entry
+
+
+def _deck_bytes(directory):
+    """Flattened page bytes on disk: one stable field for every deck, old or new."""
+    total = 0
+    try:
+        for path in directory.glob("*.jpg"):
+            try:
+                total += path.stat().st_size
+            except OSError:
+                continue
+    except OSError:
+        return 0
+    return total
 
 
 def _scan_decks(root):
@@ -228,12 +250,67 @@ def _scan_decks(root):
         if entry is not None:
             entries.append(entry)
     entries.sort(key=lambda e: (e["created_at"], e["id"]), reverse=True)
-    return entries[:200]
+    entries = entries[:200]
+    for entry in entries:
+        entry["bytes"] = _deck_bytes(root/entry["id"])
+    return entries
 
 
-def setup_deck_routes(app, authorized, root=None):
+def _find_deck_by_hash(root, digest):
+    """Same source bytes already in the library -> its entry, else None."""
+    for meta_path in root.glob("*/meta.json"):
+        if not DECK_ID.fullmatch(meta_path.parent.name):
+            continue
+        entry = _deck_entry(meta_path)
+        if entry is not None and entry.get("sha256") == digest:
+            entry["bytes"] = _deck_bytes(meta_path.parent)
+            return entry
+    return None
+
+
+def _remove_deck(root, deck):
+    """Remove files and index entry. Rename first so a concurrent listing never
+    sees half a deck; a leftover trash dir from a failed purge is dropped here
+    (the delete handler serialises deletes, so no other delete is in flight)."""
+    for stale in root.glob(".trash-*"):
+        shutil.rmtree(stale, ignore_errors=True)
+    source = root/deck
+    if source.is_symlink() or not source.is_dir():
+        return False
+    trash = root/(".trash-"+deck)
+    try:
+        source.rename(trash)
+    except OSError:
+        return False
+    try:
+        shutil.rmtree(trash)
+    except OSError:
+        # The library entry is already gone; only the payload is left behind and
+        # the next delete purges .trash-* again.
+        logger.warning("[DECK] phase=delete reason=rmtree_failed deck=%s", deck)
+    return True
+
+
+def _deck_view(root, deck):
+    """(entry with bytes) for an existing deck directory, else None."""
+    folder = root/deck
+    entry = _deck_entry(folder/"meta.json")
+    if entry is None:
+        return None
+    entry["bytes"] = _deck_bytes(folder)
+    return entry
+
+
+def setup_deck_routes(app, authorized, root=None, deck_in_use=None):
+    """deck_in_use(deck_id) -> list of human-readable reasons the deck is live.
+
+    Injected by the show routes so deleting a deck that is on air, waiting to
+    go on air, or bound to the current rundown is refused instead of leaving a
+    dangling reference (#301). None keeps the library standalone.
+    """
     root = ROOT if root is None else root
     lock = asyncio.Lock()
+    delete_lock = asyncio.Lock()
 
     async def upload(req):
         if not authorized(req):
@@ -253,24 +330,37 @@ def setup_deck_routes(app, authorized, root=None):
                     if ext not in (".ppt",".pptx",".pdf"):
                         raise ValueError("请选择 PPT、PPTX 或 PDF。")
                     size = 0
+                    digest = hashlib.sha256()
                     with (job/("input"+ext)).open("xb") as out:
                         while chunk := await part.read_chunk(128 * 1024):
                             size += len(chunk)
                             if size > MAX_INPUT:
                                 raise ValueError("单个文件不得超过 32 MB。")
+                            digest.update(chunk)
                             await _disk(out.write, chunk)
                     if size == 0:
                         raise ValueError("文件为空，请重新选择。")
+                    # Same source bytes already imported: refuse instead of
+                    # silently stacking another indistinguishable copy (#301).
+                    existing = await _disk(_find_deck_by_hash, root, digest.hexdigest())
+                    if existing is not None:
+                        return web.json_response({
+                            "code":"duplicate",
+                            "message":"同一份文件已在文稿库中（%s · %s），请先删除旧稿再上传。"
+                                      % (existing.get("title") or "未命名",
+                                         existing.get("created_at") or "-"),
+                            "deck":existing},status=409)
                     pages = await convert(job, ext)
                     deck = uuid.uuid4().hex
                     entry = {"id":deck,"title":Path(part.filename).stem[:160],"pages":len(pages),
-                             "created_at":_iso_utc()}
+                             "created_at":_iso_utc(),"sha256":digest.hexdigest()}
                     with tempfile.TemporaryDirectory(dir=root) as staging:
                         dest = Path(staging)/"pages"
                         await _disk(_prepare_pages, dest, pages, entry)
                         # Publish atomically, only after all copies finish and the
                         # request is still active. A cancelled import leaves no deck.
                         dest.rename(root/deck)
+                    entry["bytes"] = await _disk(_deck_bytes, root/deck)
                     return web.json_response(entry,status=201)
             except (ValueError, asyncio.TimeoutError, OSError) as e:
                 msg = str(e) if isinstance(e,ValueError) else "转换超时或本机转换器不可用。"
@@ -299,8 +389,42 @@ def setup_deck_routes(app, authorized, root=None):
         return web.json_response({"decks":entries},
                                  headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
 
+
+    async def delete(req):
+        if not authorized(req):
+            raise web.HTTPUnauthorized()
+        deck = req.match_info["deck"]
+        entry = await _disk(_deck_view, root, deck) if DECK_ID.fullmatch(deck) else None
+        if entry is None:
+            return web.json_response(
+                {"code":"not_found","message":"找不到这份演示文稿，可能已被删除。"},status=404)
+        reasons = []
+        if deck_in_use is not None:
+            try:
+                reasons = [str(item)[:80] for item in (await _disk(deck_in_use, deck) or ())][:5]
+            except Exception:  # noqa: BLE001 - fail closed: never delete blind
+                logger.exception("[DECK] phase=delete reason=reference_check_failed deck=%s", deck)
+                return web.json_response(
+                    {"code":"unavailable",
+                     "message":"暂时无法确认该文稿是否正在使用，请稍后重试。"},status=503)
+        if reasons:
+            return web.json_response({
+                "code":"in_use",
+                "message":"该文稿仍在使用（%s），请先撤下或切换后再删除。" % "、".join(reasons),
+                "reasons":reasons},status=409)
+        async with delete_lock:
+            # Serialised: two deletes of the same id cannot both rename the dir.
+            if not await _disk(_remove_deck, root, deck):
+                return web.json_response(
+                    {"code":"not_found","message":"找不到这份演示文稿，可能已被删除。"},status=404)
+        logger.info("[DECK] phase=delete deck=%s", deck)
+        return web.json_response({"code":0,"deleted":entry},
+                                 headers={"Cache-Control":"no-store"})
+
     app.router.add_post("/api/show/decks",upload)
     # GET 必须显式注册：根静态目录 add_static('/') 是前缀资源，aiohttp 在
     # 「路径命中但方法不允许」后会继续匹配后续资源，未注册的 GET 会被静态处理器吞成 404。
     app.router.add_get("/api/show/decks",decks_list)
     app.router.add_get("/api/show/decks/{deck}/{page}.jpg",image)
+    # 删除按 id；DELETE /api/show/decks（无 id）仍 405。
+    app.router.add_delete("/api/show/decks/{deck}",delete)
