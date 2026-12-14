@@ -1511,7 +1511,6 @@
                                 title="开始听会">
                             <svg class="kt-icon" aria-hidden="true"><use href="#i-broadcast"/></svg>开始听会
                         </button>
-                        <a id="baselineLink" class="kt-btn kt-btn-secondary" href="?baseline=1" hidden>双人会议回归</a>
                         <button class="kt-btn kt-btn-primary" id="btnConnect" onclick="connect()">
                             <svg class="kt-icon" aria-hidden="true"><use href="#i-plug"/></svg><span class="kt-open-copy">连接画面</span><span class="kt-reconnect-copy">重连画面</span>
                         </button>
@@ -1688,19 +1687,6 @@
                         </button>
                     </div>
                 </details>
-            </article>
-
-            <article class="kt-card" id="baselinePanel" hidden style="padding:16px">
-                <div class="kt-card-title">双人会议回归 · 现场对照</div>
-                <a class="kt-btn kt-btn-secondary" id="baselineExit" href="/host.html">退出测试，返回主持页</a>
-                <p id="baselineState" role="status">正在准备回归场景…</p>
-                <p id="baselineCue"></p>
-                <button class="kt-btn kt-btn-primary" type="button" id="baselinePlay" hidden>开启声音并开始</button>
-                <a class="kt-btn kt-btn-secondary" id="baselineMinutes" href="/api/host/minutes" target="_blank" hidden>查看本轮纪要</a>
-                <audio id="guestTrack" preload="none"></audio>
-                <a class="kt-link" id="baselineCompare" href="?baseline=reference" hidden>看已录制的基线</a>
-                <details open><summary>逐项对照 · 预期与实测</summary><ol id="baselineChecks"></ol></details>
-                <p id="baselinePrevious" class="kt-hint"></p>
             </article>
 
             <article class="kt-card kt-reveal" style="--d:40ms">
@@ -2513,8 +2499,6 @@ const ONE_CLICK_MODE = (new URLSearchParams(location.search).get("oneclick") || 
 const AUTO_START_MODE = (new URLSearchParams(location.search).get("autostart") || "") === "1";
 const referenceMode = baselineView === "reference";
 const baselineMode = referenceMode || baselineView === "1";
-// 回归页只在显式 ?baseline=1 打开时使用：页头不再提供入口，视频卡里的
-// #baselineLink 由 web/baseline/player.js 全程隐藏，只有知道 URL 才能进。
 // 大会事件包（?event_pack=<id>）：只在该参数存在时启用，未带参数时
 // 与旧版完全一致。事件包提供完整议程（含 speaker/script/cue）、开场/收尾词
 // 和 meeting_id；主持页据此启动会议，控制台页负责会中操作。
@@ -6885,7 +6869,13 @@ if (EVENT_PACK_ID && !boundRundown) {
 vpBootstrap();
 if (!referenceMode) startPolling();
 </script>
-<script src="/baseline/player.js"></script>
+<script>
+if (baselineMode) {
+    const player = document.createElement('script');
+    player.src = '/baseline/player.js?v=20261214-opt-in';
+    document.head.appendChild(player);
+}
+</script>
 
 <script>
 window.addEventListener('pagehide', function () {

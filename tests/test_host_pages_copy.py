@@ -6,7 +6,7 @@
 - 会议：未开始 / 进行中 / 已结束
 - 连接：未连接 / 正在连接 / 已连接 / 连接失败
 
-内部验收页不再从主持页页头提供入口；/event/ 的三个高频现场页在首页
+内部验收页不再从普通主持页提供入口；/event/ 的三个高频现场页在首页
 「管理工作台」下拉里有入口。
 """
 import re
@@ -99,14 +99,14 @@ class HostPagesCopyTest(unittest.TestCase):
                       "画面连接失败", "未接管", "会议进行中", "会议未开始"):
             self.assertIn(label, host)
 
-    def test_internal_baseline_page_has_no_host_header_entry(self):
-        text = (WEB / "host.html").read_text(encoding="utf-8")
-        header = text.split('<header class="kt-header">', 1)[1].split("</header>", 1)[0]
-        self.assertNotIn("baseline", header)
-        self.assertNotIn('id="baselineEntry"', text)
-        self.assertNotIn(">测试<", header)
-        # 回归页自己仍要有返回主持页的出口，供显式 ?baseline=1 的内网使用者退出。
-        self.assertIn('id="baselineExit"', text)
+    def test_internal_baseline_page_has_no_host_entry(self):
+        host = (WEB / "host.html").read_text(encoding="utf-8")
+        # #218 / #297：不能只查顶栏或只依赖 hidden，按钮样式可能覆盖浏览器的隐藏规则。
+        self.assertNotRegex(host, r"""(?:id\s*=\s*['"]baseline(Entry|Link|Panel)['"]|href\s*=\s*['"][^'"]*[?&]baseline=)""")
+        self.assertNotRegex(_visible_text("host.html"), r"(?i)回归|测试|对照|\bQA\b")
+        self.assertIn("if (baselineMode)", host)
+        player = (WEB / "baseline" / "player.js").read_text(encoding="utf-8")
+        self.assertIn('id="baselineExit" href="/host.html"', player)
 
     def test_event_pages_are_reachable_from_the_management_menu(self):
         index = (WEB / "index.html").read_text(encoding="utf-8")
