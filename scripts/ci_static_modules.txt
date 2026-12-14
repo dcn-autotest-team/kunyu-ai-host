@@ -34,3 +34,7 @@ tests.test_meeting_reconcile
 tests.test_public_base_url
 tests.test_metrics_params
 tests.test_client_abort_logging
+tests.test_mobile_typography_static
+tests.test_history_minutes_static
+tests.test_history_voice_pages_static
+tests.test_preflight_page_static

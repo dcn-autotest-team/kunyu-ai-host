@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>会前预检 | 鲲语 AI 会议主持</title>
+<script src="/assets/js/control-token.js?v=20261211-tokenpersist"></script>
 <link rel="icon" href="/assets/kutai-logo.png">
 <style>
     :root {
@@ -330,6 +331,7 @@
 
     var API_PACKS = '/api/event/packs';
     var API_PREFLIGHT = '/api/event/preflight';
+    var API_SHOW_PREFLIGHT = '/api/show/preflight';
     var API_HEALTH = '/api/event/health';
     var API_STATE = '/api/event/state';
     var API_KB = '/api/kb/status';
@@ -350,6 +352,8 @@
         packs: [],
         packId: '',
         preflight: null,
+        showPreflight: null,
+        showPreflightError: '',
         health: null,
         eventState: null,
         kb: null,
@@ -812,6 +816,17 @@
                 });
             });
         }
+        if (state.showPreflight) {
+            (state.showPreflight.checks || []).forEach(function (check) {
+                if (!check || !check.id) return;
+                var ok = check.ok === true || check.state === 'unselected' || check.state === 'disabled';
+                rows.push({
+                    label: textOf(check.label, check.id),
+                    level: ok ? 'pass' : 'fail',
+                    detail: textOf(check.detail, '')
+                });
+            });
+        }
         return rows;
     }
 
@@ -823,17 +838,22 @@
         var preflightMissing = !state.preflight && state.errors.some(function (one) {
             return one.indexOf('preflight：') === 0;
         });
-        if (preflightMissing) fail += 1;
+        var serverMissing = !state.showPreflight;
+        var serverStatus = state.showPreflight && state.showPreflight.status;
+        if (preflightMissing || serverMissing) fail += 1;
         byId('statPass').textContent = String(pass);
         byId('statFail').textContent = String(fail);
         byId('statWarn').textContent = String(warn);
         var overall = byId('statOverall');
-        if (fail > 0) {
+        // #238：结论必须由 /api/show/preflight 的 status 决定；页面自己的 16 项不能单独报 PASS。
+        if (fail > 0 || serverMissing || serverStatus !== 'GO') {
             overall.textContent = 'FAIL';
             overall.className = 'pf-stat-value is-bad';
-            byId('statOverallNote').textContent = preflightMissing
-                ? '预检接口不可用，无法确认大会状态'
-                : fail + ' 项必须处理';
+            byId('statOverallNote').textContent = serverMissing
+                ? '服务端预检不可用，无法确认大会状态'
+                : serverStatus !== 'GO'
+                    ? '服务端预检 ' + (serverStatus || '未知') + (fail ? ' · ' + fail + ' 项必须处理' : '')
+                    : fail + ' 项必须处理';
         } else if (warn > 0) {
             overall.textContent = 'WARN';
             overall.className = 'pf-stat-value is-warn';
@@ -883,7 +903,8 @@
         var results = await Promise.allSettled([
             getJSON(API_PREFLIGHT + '?pack=' + encoded, 9000),
             getJSON(API_HEALTH, 9000),
-            getJSON(API_STATE + '?name=' + encoded, 5000)
+            getJSON(API_STATE + '?name=' + encoded, 5000),
+            getJSON(API_SHOW_PREFLIGHT + '?pack=' + encoded, 9000)
         ]);
 
         if (results[0].status === 'fulfilled') {
@@ -903,6 +924,14 @@
             catch (err) { state.errors.push('state：' + err.message); }
         } else {
             state.errors.push('state：' + results[2].reason.message);
+        }
+        if (results[3].status === 'fulfilled') {
+            try { state.showPreflight = unwrap(results[3].value); }
+            catch (err) { state.showPreflightError = err.message; state.errors.push('show-preflight：' + err.message); }
+        } else {
+            state.showPreflight = null;
+            state.showPreflightError = String(results[3].reason && results[3].reason.message || '不可用');
+            state.errors.push('show-preflight：' + state.showPreflightError);
         }
 
         var meetingId = '';

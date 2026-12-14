@@ -254,6 +254,13 @@
         @media (prefers-reduced-motion: reduce) {
             .hist-row, .hist-state-mark::after { transition: none; animation: none; }
         }
+        /* #234：手机档输入 16px（iOS 聚焦不放大），触控目标 ≥40 */
+        @media (max-width: 820px) {
+            input:not([type="checkbox"]):not([type="radio"]), textarea, select {
+                font-size: 16px !important; min-height: 40px !important;
+            }
+            button, a[role="button"], [role="button"], .kt-btn { min-height: 40px; min-width: 40px; }
+        }
     </style>
 </head>
 <body>
@@ -328,6 +335,7 @@
             <p class="hist-state-title" id="listStateTitle">正在读取会议历史…</p>
             <p class="hist-state-text" id="listStateText"></p>
             <button class="hist-btn" id="listRetry" type="button" hidden>重试</button>
+            <button class="hist-btn" id="listStateClear" type="button" hidden>清除条件</button>
         </div>
 
         <footer class="hist-footbar">
@@ -380,6 +388,7 @@
         var listStateTitle = document.getElementById('listStateTitle');
         var listStateText = document.getElementById('listStateText');
         var listRetry = document.getElementById('listRetry');
+        var listStateClear = document.getElementById('listStateClear');
         var countText = document.getElementById('countText');
         var footText = document.getElementById('footText');
         var moreBtn = document.getElementById('moreBtn');
@@ -404,7 +413,7 @@
         var docBox = document.getElementById('doc');
 
         var view = {
-            items: [], total: 0, offset: 0, loading: false, seq: 0,
+            items: [], total: 0, baseTotal: 0, offset: 0, loading: false, seq: 0,
             q: '', date: '', host: '', detailId: '', detailSeq: 0, kind: 'all'
         };
 
@@ -478,12 +487,17 @@
             return startDay + (startClock ? ' ' + startClock : '') + (endClock ? '–' + endClock : '');
         }
 
+        function hasFilter() {
+            return !!(view.q || view.date || view.host);
+        }
+
         function setListState(kind, title, text) {
             listState.hidden = kind === 'none';
             listState.dataset.kind = kind;
             listStateTitle.textContent = title || '';
             listStateText.textContent = text || '';
             listRetry.hidden = kind !== 'error';
+            listStateClear.hidden = !(kind === 'empty' && hasFilter());
             if (kind !== 'none') tableWrap.hidden = true;
         }
 
@@ -509,7 +523,12 @@
 
         function updateFoot() {
             var shown = visibleItems().length;
-            countText.textContent = view.total ? '共 ' + view.total + ' 场会议' : '会议记录';
+            if (hasFilter()) {
+                countText.textContent = '共 ' + view.total + ' 场（筛选自 '
+                    + (view.baseTotal || '—') + ' 场）';
+            } else {
+                countText.textContent = view.total ? '共 ' + view.total + ' 场会议' : '会议记录';
+            }
             if (!view.items.length) {
                 footText.textContent = '';
             } else if (view.kind === 'all') {
@@ -523,8 +542,13 @@
 
         function renderListState() {
             if (!view.items.length) {
-                setListState('empty', '还没有会议记录',
-                    '结束一场会议后，这里会自动出现会议时间、时长与纪要入口。');
+                if (hasFilter()) {
+                    setListState('empty', '没有匹配的会议',
+                        '当前筛选条件没有匹配的会议。可清除条件或换一个关键词。');
+                } else {
+                    setListState('empty', '还没有会议记录',
+                        '结束一场会议后，这里会自动出现会议时间、时长与纪要入口。');
+                }
                 return;
             }
             if (!visibleItems().length) {
@@ -632,6 +656,7 @@
                     applyHostCapability(payload);
                     var items = (payload && payload.meetings) || [];
                     view.total = Number((payload && payload.total) || 0);
+                    if (!hasFilter()) view.baseTotal = view.total;
                     view.items = view.items.concat(items);
                     view.offset = view.items.length;
                     renderRows();
@@ -757,7 +782,17 @@
             detailRetry.hidden = true;
             detailExtra.replaceChildren();
             var candidates = (body && body.candidates) || [];
-            (body && body.meeting_keys || []).forEach(function (key, index) {
+            var keys = (body && body.meeting_keys) || [];
+            var total = keys.length;
+            var LIMIT = 50;
+            // #213：复用 instance_id 动辄上千场；一次全渲染会到 24k 节点/41 万像素。
+            // 页面只列最近 50 场，完整检索交给历史页的搜索框（服务端分页另协调）。
+            if (total > LIMIT) {
+                detailExtra.appendChild(node('p', 'hist-candidate-note',
+                    '该标识对应 ' + total + ' 场会议，仅列出最近 ' + LIMIT
+                    + ' 场；更早的请用会议历史按日期或标题搜索。'));
+            }
+            keys.slice(0, LIMIT).forEach(function (key, index) {
                 var candidate = candidates[index] || {meeting_key: key};
                 var button = node('button', 'hist-candidate');
                 button.type = 'button';
@@ -896,6 +931,7 @@
             applyFilters();
             qInput.focus();
         });
+        listStateClear.addEventListener('click', function () { clearBtn.click(); });
         moreBtn.addEventListener('click', function () {
             load(false);
         });
