@@ -1817,6 +1817,7 @@
                     <details class="kt-minutes-more">
                         <summary>更多</summary>
                         <div class="kt-minutes-menu">
+                            <button type="button" id="minutesActionsCopyBtn" onclick="copyMinutesActions()" disabled>复制待办清单</button>
                             <button type="button" id="minutesShareBtn" onclick="copyMinutesShareLink()" disabled>复制客户链接</button>
                             <button type="button" id="minutesPathBtn" onclick="copyMinutesPath()" disabled>复制文件路径</button>
                             <span class="kt-hint" id="minutesHint"></span>
@@ -6146,7 +6147,7 @@ function setMinutesReady(ready) {
     if (ready) open.href = '/minutes.html?file=' + encodeURIComponent(minutesCurrentFile);
     else open.removeAttribute('href');
     open.setAttribute('aria-disabled', String(!ready));
-    document.querySelectorAll('#minutesCopyBtn, #minutesShareBtn, #minutesPathBtn, .kt-minutes-tab')
+    document.querySelectorAll('#minutesCopyBtn, #minutesActionsCopyBtn, #minutesShareBtn, #minutesPathBtn, .kt-minutes-tab')
         .forEach(el => { el.disabled = !ready; });
 }
 
@@ -6252,6 +6253,32 @@ async function copyMinutesText() {
     try {
         await navigator.clipboard.writeText(minutesLastText);
         if (request === minutesRequest) setMinutesHint('已复制全文');
+    } catch (e) {
+        if (request === minutesRequest) setMinutesHint('复制失败，请打开「阅读与导出」手动复制。');
+    } finally {
+        if (request === minutesRequest) btn.disabled = false;
+    }
+}
+
+// #326 待办区：负责人/截止/状态来自后端重写的 Markdown，复制格式与纪要页共用 minutes-doc.js。
+async function copyMinutesActions() {
+    if (!minutesLastText) return;
+    const btn = document.getElementById('minutesActionsCopyBtn');
+    if (btn.disabled) return;
+    const request = minutesRequest;
+    document.querySelector('.kt-minutes-more').open = false;
+    const model = window.parseMinutesMarkdown ? window.parseMinutesMarkdown(minutesLastText) : null;
+    const todos = (model && model.structuredTodos) || [];
+    const text = window.minutesActionMarkdown ? window.minutesActionMarkdown(todos) : '';
+    if (!text) {
+        setMinutesHint('这场纪要没有待办。');
+        return;
+    }
+    btn.disabled = true;
+    setMinutesHint('正在复制待办…');
+    try {
+        await navigator.clipboard.writeText(text);
+        if (request === minutesRequest) setMinutesHint('已复制待办清单 · ' + todos.length + ' 项');
     } catch (e) {
         if (request === minutesRequest) setMinutesHint('复制失败，请打开「阅读与导出」手动复制。');
     } finally {

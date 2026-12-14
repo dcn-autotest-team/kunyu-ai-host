@@ -195,6 +195,109 @@
             to { opacity: 1; transform: none; }
         }
 
+        /* ── #326 待办执行表：可指派负责人/截止/状态，改动即时保存 ───── */
+        .act-card {
+            width: min(920px, 100%); margin: 18px auto 0; padding: 20px 22px 18px;
+            background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+            box-shadow: 0 18px 45px -32px rgba(24, 24, 27, .35);
+        }
+        .act-card[hidden] { display: none; }
+        .act-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+        .act-head-main { min-width: 0; }
+        .act-title { margin: 0; font-size: 15px; font-weight: 750; letter-spacing: -.01em; }
+        .act-sub { margin: 4px 0 0; color: var(--zinc-500); font-size: 11.5px; }
+        .act-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        #actionsCsv[aria-disabled="true"], #actionsCopy:disabled { opacity: .5; pointer-events: none; }
+        .act-body { margin-top: 14px; }
+        .act-empty { padding: 6px 2px; color: var(--zinc-500); font-size: 12px; line-height: 1.7; }
+        .act-empty .btn { margin-top: 8px; }
+        .act-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+        .act-table th {
+            padding: 0 8px 8px; border-bottom: 1px solid var(--line); text-align: left;
+            color: var(--zinc-400); font-size: 10.5px; font-weight: 700; letter-spacing: .03em;
+            white-space: nowrap;
+        }
+        .act-table th:first-child { width: 42px; }
+        .act-table th:nth-child(3) { width: 152px; }
+        .act-table th:nth-child(4) { width: 146px; }
+        .act-table th:nth-child(5) { width: 158px; }
+        .act-row td { padding: 10px 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+        .act-row:last-child td { border-bottom: 0; }
+        .act-row.is-saving td { opacity: .6; }
+        .act-idx { color: var(--zinc-500); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+        .act-text { color: var(--ink); font-size: 12.5px; font-weight: 650; line-height: 1.6; word-break: break-word; }
+        .act-meta { margin-top: 4px; color: var(--zinc-500); font-size: 10.5px; }
+        .act-meta span + span::before { content: " · "; }
+        .act-cell-label { display: none; margin-bottom: 4px; color: var(--zinc-400); font-size: 10.5px; font-weight: 700; }
+        .act-select, .act-date, .act-custom {
+            width: 100%; min-width: 0; height: 32px; padding: 0 8px;
+            border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
+            color: var(--ink); font: inherit; font-size: 12px;
+        }
+        .act-select:focus, .act-date:focus, .act-custom:focus {
+            outline: none; border-color: #D4D4D8; box-shadow: 0 0 0 3px rgba(215, 0, 27, .09);
+        }
+        .act-custom { margin-top: 6px; }
+        .act-custom[hidden] { display: none; }
+        .act-due-note { display: block; margin-top: 4px; color: var(--zinc-500); font-size: 10.5px; }
+        .act-status { display: flex; flex-direction: column; gap: 6px; }
+        .act-check {
+            display: inline-flex; align-items: center; gap: 7px; height: 32px;
+            color: var(--ink); font-size: 12px; font-weight: 600; cursor: pointer;
+        }
+        .act-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--red); }
+        .act-block {
+            height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px;
+            background: var(--surface); color: var(--zinc-700); font: inherit; font-size: 11.5px; font-weight: 600;
+            cursor: pointer;
+        }
+        .act-block[aria-pressed="true"] { background: #FEF2F2; border-color: #F3C4C8; color: var(--red); }
+        .act-block:disabled, .act-check input:disabled, .act-select:disabled, .act-date:disabled { cursor: not-allowed; opacity: .55; }
+        .act-save { display: block; margin-top: 5px; min-height: 14px; color: var(--zinc-500); font-size: 10.5px; }
+        .act-save.is-bad { color: var(--red); }
+        .act-row.is-done .act-text { color: var(--zinc-500); }
+
+        /* 390 窄屏：表格转成逐条卡片，避免横向溢出；控件按移动规范 ≥44。 */
+        @media (max-width: 640px) {
+            .act-card { padding: 16px 14px; border-radius: 10px; }
+            .act-tools { width: 100%; }
+            .act-tools .btn { flex: 1 1 auto; min-height: 44px; justify-content: center; }
+            .act-table thead { display: none; }
+            .act-table, .act-table tbody, .act-table tr, .act-table td { display: block; width: 100%; }
+            .act-table tr {
+                margin-bottom: 10px; padding: 4px 0; border: 1px solid var(--line); border-radius: 10px;
+            }
+            .act-row td { padding: 6px 12px; border-bottom: 0; }
+            .act-row.is-saving td { opacity: 1; }
+            .act-idx { display: inline-block; padding-top: 8px; }
+            .act-text { font-size: 13px; }
+            .act-cell-label { display: block; }
+            .act-select, .act-date, .act-custom { min-height: 44px; font-size: 13px; }
+            .act-check { min-height: 44px; }
+            .act-check input { width: 22px; height: 22px; }
+            .act-block { min-height: 44px; font-size: 13px; }
+        }
+
+        @media screen {
+            html[data-theme="dark"] .act-card {
+                background: var(--kt-surface-solid); border-color: var(--kt-border); box-shadow: var(--kt-shadow-card);
+            }
+            html[data-theme="dark"] .act-title { color: var(--kt-text-1); }
+            html[data-theme="dark"] .act-sub, html[data-theme="dark"] .act-empty,
+            html[data-theme="dark"] .act-meta, html[data-theme="dark"] .act-due-note,
+            html[data-theme="dark"] .act-save, html[data-theme="dark"] .act-idx { color: var(--kt-text-3); }
+            html[data-theme="dark"] .act-text { color: var(--kt-text-2); }
+            html[data-theme="dark"] .act-table th, html[data-theme="dark"] .act-cell-label { color: var(--kt-text-4); }
+            html[data-theme="dark"] .act-table th, html[data-theme="dark"] .act-row td { border-color: var(--kt-border-2); }
+            html[data-theme="dark"] .act-select, html[data-theme="dark"] .act-date, html[data-theme="dark"] .act-custom {
+                background: var(--kt-input-bg); border-color: var(--kt-border); color: var(--kt-text-2);
+            }
+            html[data-theme="dark"] .act-check { color: var(--kt-text-2); }
+            html[data-theme="dark"] .act-block { background: var(--kt-surface-2); border-color: var(--kt-border); color: var(--kt-text-2); }
+            html[data-theme="dark"] .act-block[aria-pressed="true"] { background: var(--kt-red-soft); border-color: var(--kt-red-line); color: var(--kt-red-ink); }
+            html[data-theme="dark"] .act-table tr { border-color: var(--kt-border); }
+        }
+
         /* 白色横版 Logo 很宽（2221×223），窄屏下会挤掉标题和按钮，改为分行排列 */
         @media (max-width: 980px) {
             .bar { flex-wrap: wrap; }
@@ -224,7 +327,7 @@
             .toast { bottom: 16px; font-size: 11.5px; }
         }
         @media print {
-            .topline, .bar, .rail, .tabs, .toast { display: none; }
+            .topline, .bar, .rail, .tabs, .toast, .act-card { display: none; }
             body { background: #FFFFFF; }
             .shell { display: block; padding: 0; }
             .paper-wrap { padding: 0; }
@@ -324,8 +427,21 @@
         </div>
         <div class="paper-wrap">
             <article class="paper" id="paper" aria-live="polite">
-                <div class="empty">正在读取纪要…</div>
+                <div id="paperBody"><div class="empty">正在读取纪要…</div></div>
             </article>
+            <section class="act-card" id="actionsPanel" aria-labelledby="actionsTitle" hidden>
+                <div class="act-head">
+                    <div class="act-head-main">
+                        <h2 class="act-title" id="actionsTitle">待办执行</h2>
+                        <p class="act-sub" id="actionsSub">指派负责人、设截止、勾完成；改动即时保存。</p>
+                    </div>
+                    <div class="act-tools">
+                        <button class="btn" id="actionsCopy" type="button" disabled>复制为待办清单</button>
+                        <a class="btn" id="actionsCsv" aria-disabled="true">导出 CSV</a>
+                    </div>
+                </div>
+                <div class="act-body" id="actionsBody"><div class="act-empty">正在读取待办…</div></div>
+            </section>
         </div>
     </section>
 </main>
@@ -337,6 +453,7 @@
 (function () {
     'use strict';
     const paper = document.getElementById('paper');
+    const paperBody = document.getElementById('paperBody');
     const railList = document.getElementById('railList');
     const railCount = document.getElementById('railCount');
     const railSub = document.getElementById('railSub');
@@ -351,6 +468,13 @@
     let view = 'summary';
     let seq = 0;
     let listFailed = false;
+    // #326 待办执行表状态：接口行、本场发言人、加载结果。
+    let actionRows = [];
+    let actionSpeakers = [];
+    let actionState = 'none';  // none | loading | ready | missing | error
+    let actionError = '';
+    let actionMeetingId = '';
+    let actionToken = 0;
 
     function docUrl(file) {
         return '/api/host/minutes' + (file ? '?file=' + encodeURIComponent(file) : '');
@@ -573,9 +697,452 @@
         if (token === copySeq) return copyFallback(text);
     }
 
+    /* ── #326 待办执行表：GET/PATCH /api/host/minutes/actions ─────────── */
+    function meetingIdOf(file) {
+        const item = items.find(entry => entry.file === file);
+        return (item && item.meeting_id) || '';
+    }
+
+    function namesFromLabels(payload) {
+        const rows = payload && payload.data;
+        if (!Array.isArray(rows)) return [];
+        const names = [];
+        rows.forEach(row => {
+            const name = String((row && row.speaker && row.speaker.name) || '').trim();
+            if (name && names.indexOf(name) < 0) names.push(name);
+        });
+        return names;
+    }
+
+    // 抽取原文里的「待确认」不是负责人，下拉要回到未指派，避免把猜测当真。
+    function ownerText(row) {
+        const owner = String((row && row.owner) || '').trim();
+        return owner === '待确认' ? '' : owner;
+    }
+
+    function dueValueOf(row) {
+        const iso = String((row && row.due_iso) || '');
+        if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+        const due = String((row && row.due) || '');
+        return /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : '';
+    }
+
+    function actionMessage(text) {
+        const box = document.createElement('div');
+        box.className = 'act-empty';
+        box.textContent = text;
+        return box;
+    }
+
+    function fillOwnerOptions(select, current) {
+        select.replaceChildren();
+        const names = actionSpeakers.slice();
+        actionRows.forEach(row => {
+            const owner = ownerText(row);
+            if (owner && names.indexOf(owner) < 0) names.push(owner);
+        });
+        if (current && names.indexOf(current) < 0) names.push(current);
+        const blank = document.createElement('option');
+        blank.value = '';
+        blank.textContent = '未指派';
+        select.appendChild(blank);
+        names.forEach(name => {
+            const option = document.createElement('option');
+            option.value = name;
+            option.textContent = name;
+            select.appendChild(option);
+        });
+        const custom = document.createElement('option');
+        custom.value = '__custom__';
+        custom.textContent = '＋手动输入';
+        select.appendChild(custom);
+        select.value = current || '';
+    }
+
+    function rowNow(row) {
+        if (!row) return null;
+        return actionRows.find(entry => (row.item_id && entry.item_id === row.item_id)
+            || (!row.item_id && entry.index === row.index)) || row;
+    }
+
+    function syncActionRow(tr, row) {
+        const ui = tr && tr._ui;
+        if (!ui || !row) return;
+        const owner = ownerText(row);
+        fillOwnerOptions(ui.owner, owner);
+        ui.custom.value = owner;
+        ui.custom.hidden = true;
+        ui.due.value = dueValueOf(row);
+        const rawDue = String(row.due || '');
+        ui.dueNote.textContent = row.due_unparsed && rawDue ? '原文：' + rawDue : '';
+        ui.done.checked = row.status === 'done';
+        ui.block.setAttribute('aria-pressed', row.status === 'blocked' ? 'true' : 'false');
+        ui.block.textContent = row.status === 'blocked' ? '取消阻塞' : '阻塞';
+        tr.classList.toggle('is-done', row.status === 'done');
+    }
+
+    function setRowSave(tr, text, bad) {
+        if (!tr || !tr._ui) return;
+        tr._ui.save.textContent = text || '';
+        tr._ui.save.classList.toggle('is-bad', Boolean(bad));
+    }
+
+    function actionPayload(row, fields) {
+        const body = { meeting_id: actionMeetingId };
+        if (row.item_id) body.item_id = row.item_id;
+        else body.index = row.index;
+        Object.keys(fields).forEach(key => { body[key] = fields[key]; });
+        return body;
+    }
+
+    async function commitAction(tr, row, fields) {
+        if (!actionMeetingId || !row) return;
+        const token = actionToken;
+        const live = rowNow(row);
+        tr.classList.add('is-saving');
+        setRowSave(tr, '保存中…', false);
+        try {
+            const response = await fetch('/api/host/minutes/actions', {
+                method: 'PATCH',
+                cache: 'no-store',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify(actionPayload(live, fields)),
+            });
+            let payload = null;
+            try { payload = await response.json(); } catch (err) { payload = null; }
+            if (token !== actionToken) return;
+            if (!response.ok || !payload || payload.code !== 0) {
+                throw new Error((payload && payload.message)
+                    || ('更新待办失败（HTTP ' + response.status + '）'));
+            }
+            const data = payload.data || {};
+            if (Array.isArray(data.actions)) actionRows = data.actions;
+            syncActionRow(tr, data.item || rowNow(live));
+            setRowSave(tr, data.changed ? '已保存' : '无变化', false);
+        } catch (err) {
+            if (token !== actionToken) return;
+            syncActionRow(tr, rowNow(live));
+            setRowSave(tr, (err && err.message) || '保存失败', true);
+            showToast((err && err.message) || '保存失败', 'bad');
+        } finally {
+            tr.classList.remove('is-saving');
+        }
+    }
+
+    function buildActionRow(row) {
+        const tr = document.createElement('tr');
+        tr.className = 'act-row';
+        tr.dataset.index = String(row.index);
+        tr.dataset.itemId = row.item_id || '';
+        const text = String(row.text || '');
+        const label = text.length > 32 ? text.slice(0, 32) + '…' : text;
+
+        const idxCell = document.createElement('td');
+        idxCell.className = 'act-idx';
+        idxCell.textContent = String(Number(row.index) + 1);
+        tr.appendChild(idxCell);
+
+        const textCell = document.createElement('td');
+        const textLine = document.createElement('div');
+        textLine.className = 'act-text';
+        textLine.textContent = text;
+        textCell.appendChild(textLine);
+        const meta = document.createElement('div');
+        meta.className = 'act-meta';
+        if (row.agenda_title) {
+            const agenda = document.createElement('span');
+            agenda.textContent = '议程：' + row.agenda_title;
+            meta.appendChild(agenda);
+        }
+        if (row.evidence_count) {
+            const evidence = document.createElement('span');
+            evidence.textContent = Number(row.evidence_count) + ' 条依据';
+            meta.appendChild(evidence);
+        }
+        if (row.status === 'disputed') {
+            const disputed = document.createElement('span');
+            disputed.textContent = '有冲突 · 待复核';
+            meta.appendChild(disputed);
+        }
+        if (meta.childElementCount) textCell.appendChild(meta);
+        tr.appendChild(textCell);
+
+        const ownerCell = document.createElement('td');
+        const ownerLabel = document.createElement('span');
+        ownerLabel.className = 'act-cell-label';
+        ownerLabel.textContent = '负责人';
+        ownerCell.appendChild(ownerLabel);
+        const ownerSelect = document.createElement('select');
+        ownerSelect.className = 'act-select';
+        ownerSelect.setAttribute('aria-label', '负责人：' + label);
+        fillOwnerOptions(ownerSelect, ownerText(row));
+        ownerCell.appendChild(ownerSelect);
+        const ownerCustom = document.createElement('input');
+        ownerCustom.className = 'act-custom';
+        ownerCustom.type = 'text';
+        ownerCustom.maxLength = 64;
+        ownerCustom.placeholder = '负责人姓名';
+        ownerCustom.hidden = true;
+        ownerCustom.setAttribute('aria-label', '自定义负责人：' + label);
+        ownerCell.appendChild(ownerCustom);
+        tr.appendChild(ownerCell);
+
+        const dueCell = document.createElement('td');
+        const dueLabel = document.createElement('span');
+        dueLabel.className = 'act-cell-label';
+        dueLabel.textContent = '截止';
+        dueCell.appendChild(dueLabel);
+        const dueInput = document.createElement('input');
+        dueInput.className = 'act-date';
+        dueInput.type = 'date';
+        dueInput.value = dueValueOf(row);
+        dueInput.setAttribute('aria-label', '截止日期：' + label);
+        dueCell.appendChild(dueInput);
+        const dueNote = document.createElement('span');
+        dueNote.className = 'act-due-note';
+        dueCell.appendChild(dueNote);
+        tr.appendChild(dueCell);
+
+        const statusCell = document.createElement('td');
+        const statusLabel = document.createElement('span');
+        statusLabel.className = 'act-cell-label';
+        statusLabel.textContent = '状态';
+        statusCell.appendChild(statusLabel);
+        const statusBox = document.createElement('div');
+        statusBox.className = 'act-status';
+        const checkLabel = document.createElement('label');
+        checkLabel.className = 'act-check';
+        const doneBox = document.createElement('input');
+        doneBox.type = 'checkbox';
+        doneBox.checked = row.status === 'done';
+        doneBox.setAttribute('aria-label', '标记完成：' + label);
+        const doneText = document.createElement('span');
+        doneText.textContent = '已完成';
+        checkLabel.appendChild(doneBox);
+        checkLabel.appendChild(doneText);
+        statusBox.appendChild(checkLabel);
+        const blockBtn = document.createElement('button');
+        blockBtn.type = 'button';
+        blockBtn.className = 'act-block';
+        blockBtn.setAttribute('aria-label', '标记阻塞：' + label);
+        blockBtn.setAttribute('aria-pressed', row.status === 'blocked' ? 'true' : 'false');
+        blockBtn.textContent = row.status === 'blocked' ? '取消阻塞' : '阻塞';
+        statusBox.appendChild(blockBtn);
+        statusCell.appendChild(statusBox);
+        const save = document.createElement('span');
+        save.className = 'act-save';
+        save.setAttribute('aria-live', 'polite');
+        statusCell.appendChild(save);
+        tr.appendChild(statusCell);
+
+        tr._ui = { owner: ownerSelect, custom: ownerCustom, due: dueInput, dueNote,
+            done: doneBox, block: blockBtn, save };
+        syncActionRow(tr, row);
+
+        ownerSelect.addEventListener('change', () => {
+            const value = ownerSelect.value;
+            ownerCustom.hidden = true;
+            if (value === '__custom__') {
+                ownerCustom.value = ownerText(rowNow(row));
+                ownerCustom.hidden = false;
+                ownerCustom.focus();
+                return;
+            }
+            commitAction(tr, rowNow(row), { owner: value });
+        });
+        ownerCustom.addEventListener('keydown', event => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                ownerCustom.blur();
+            }
+        });
+        ownerCustom.addEventListener('blur', () => {
+            if (ownerCustom.hidden) return;
+            const live = rowNow(row);
+            const raw = ownerCustom.value.trim();
+            if (!raw && !ownerText(live)) {
+                ownerCustom.hidden = true;
+                return;
+            }
+            if (raw.length > 64 || /[\r\n]/.test(ownerCustom.value)) {
+                setRowSave(tr, '负责人最长 64 字符且不能换行', true);
+                ownerCustom.focus();
+                return;
+            }
+            commitAction(tr, live, { owner: raw });
+        });
+        dueInput.addEventListener('change', () => {
+            const value = dueInput.value;
+            if (!value) {
+                commitAction(tr, rowNow(row), { due: null });
+                return;
+            }
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+                setRowSave(tr, '截止需为 YYYY-MM-DD', true);
+                syncActionRow(tr, rowNow(row));
+                return;
+            }
+            commitAction(tr, rowNow(row), { due: value });
+        });
+        doneBox.addEventListener('change', () => {
+            commitAction(tr, rowNow(row), { status: doneBox.checked ? 'done' : 'open' });
+        });
+        blockBtn.addEventListener('click', () => {
+            commitAction(tr, rowNow(row), { status: rowNow(row).status === 'blocked' ? 'open' : 'blocked' });
+        });
+        return tr;
+    }
+
+    function renderActionTable() {
+        const table = document.createElement('table');
+        table.className = 'act-table';
+        const head = document.createElement('thead');
+        const headRow = document.createElement('tr');
+        ['序号', '待办', '负责人', '截止', '状态'].forEach(label => {
+            const th = document.createElement('th');
+            th.scope = 'col';
+            th.textContent = label;
+            headRow.appendChild(th);
+        });
+        head.appendChild(headRow);
+        table.appendChild(head);
+        const body = document.createElement('tbody');
+        actionRows.forEach(row => body.appendChild(buildActionRow(row)));
+        table.appendChild(body);
+        return table;
+    }
+
+    function renderActionsPanel() {
+        const panel = document.getElementById('actionsPanel');
+        const body = document.getElementById('actionsBody');
+        const sub = document.getElementById('actionsSub');
+        const copyBtn = document.getElementById('actionsCopy');
+        const csv = document.getElementById('actionsCsv');
+        if (!panel || !body) return;
+        const visible = Boolean(markdown) && view === 'summary' && Boolean(actionMeetingId);
+        panel.hidden = !visible;
+        if (!visible) return;
+        let note = '指派负责人、设截止、勾完成；改动即时保存。';
+        if (actionState === 'loading') note = '正在读取待办…';
+        else if (actionState === 'ready') note = actionRows.length ? '共 ' + actionRows.length + ' 项 · 改动即时保存' : '本场没有识别到待办';
+        else if (actionState === 'missing') note = '这场纪要还没有可执行的待办记录';
+        else if (actionState === 'error') note = '待办暂时不可用';
+        else if (actionState === 'none') note = '这场纪要没有关联会议，无法同步待办';
+        if (sub) sub.textContent = note;
+        const csvReady = actionState === 'ready';
+        if (csvReady) {
+            csv.href = '/api/host/minutes/actions.csv?meeting_id=' + encodeURIComponent(actionMeetingId);
+            csv.setAttribute('aria-disabled', 'false');
+        } else {
+            csv.removeAttribute('href');
+            csv.setAttribute('aria-disabled', 'true');
+        }
+        if (copyBtn) copyBtn.disabled = !(actionState === 'ready' && actionRows.length > 0);
+
+        body.replaceChildren();
+        if (actionState === 'loading') {
+            body.appendChild(actionMessage('正在读取待办…'));
+            return;
+        }
+        if (actionState === 'missing') {
+            body.appendChild(actionMessage('这场纪要还没有可执行的待办记录（接口返回 404）。'));
+            return;
+        }
+        if (actionState === 'error') {
+            const box = actionMessage('待办读取失败：' + (actionError || '未知错误'));
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.className = 'btn';
+            retry.textContent = '重试';
+            retry.addEventListener('click', () => loadActions(actionMeetingId));
+            box.appendChild(retry);
+            body.appendChild(box);
+            return;
+        }
+        if (actionState === 'ready' && !actionRows.length) {
+            body.appendChild(actionMessage('本场没有识别到待办；结束会议后可在这里指派与勾选。'));
+            return;
+        }
+        if (actionState === 'ready') {
+            body.appendChild(renderActionTable());
+            return;
+        }
+        body.appendChild(actionMessage('这场纪要没有关联会议，无法同步待办。'));
+    }
+
+    function resetActions(meetingId) {
+        ++actionToken;
+        actionRows = [];
+        actionSpeakers = [];
+        actionState = meetingId ? 'loading' : 'none';
+        actionError = '';
+        actionMeetingId = meetingId || '';
+        renderActionsPanel();
+    }
+
+    async function loadActions(meetingId) {
+        if (!meetingId) return;
+        const token = ++actionToken;
+        actionMeetingId = meetingId;
+        actionState = 'loading';
+        actionError = '';
+        renderActionsPanel();
+        const speakersRequest = fetch('/api/host/speaker-labels?meeting_id=' + encodeURIComponent(meetingId),
+            { cache: 'no-store' })
+            .then(response => response.ok ? response.json() : null)
+            .catch(() => null);
+        try {
+            const response = await fetch('/api/host/minutes/actions?meeting_id=' + encodeURIComponent(meetingId),
+                { cache: 'no-store' });
+            let payload = null;
+            try { payload = await response.json(); } catch (err) { payload = null; }
+            if (token !== actionToken) return;
+            actionSpeakers = namesFromLabels(await speakersRequest);
+            if (token !== actionToken) return;
+            if (response.status === 404) {
+                actionRows = [];
+                actionState = 'missing';
+                renderActionsPanel();
+                return;
+            }
+            if (!response.ok) {
+                throw new Error((payload && payload.message)
+                    || ('读取待办失败（HTTP ' + response.status + '）'));
+            }
+            if (!payload || payload.code !== 0 || !payload.data) throw new Error('待办接口响应无效');
+            actionRows = Array.isArray(payload.data.actions) ? payload.data.actions : [];
+            actionState = 'ready';
+            renderActionsPanel();
+            renderView(view);  // 表格接管后，正文里的只读待办卡片不再重复且不会互相矛盾
+        } catch (err) {
+            if (token !== actionToken) return;
+            actionSpeakers = namesFromLabels(await speakersRequest);
+            if (token !== actionToken) return;
+            actionState = 'error';
+            actionError = (err && err.message) || '读取待办失败';
+            renderActionsPanel();
+        }
+    }
+
+    document.getElementById('actionsCopy').addEventListener('click', () => {
+        if (actionState !== 'ready') return;
+        const text = window.minutesActionMarkdown ? window.minutesActionMarkdown(actionRows) : '';
+        if (!text) return showToast('本场还没有待办', 'bad');
+        const token = ++copySeq;
+        showToast('正在复制待办清单…', 'pending');
+        copyMinutesText(text, token).then(() => {
+            if (token === copySeq) showToast('已复制待办清单 · ' + actionRows.length + ' 项');
+        }).catch(() => {
+            if (token === copySeq) showToast('复制失败，请手动选中待办复制。', 'bad');
+        });
+    });
+
     document.getElementById('copyMinutes').addEventListener('click', () => {
         const token = ++copySeq;
-        const text = (paper.innerText || '').trim();
+        let text = (paper.innerText || '').trim();
+        if (actionState === 'ready' && actionRows.length && window.minutesActionMarkdown) {
+            text += '\n\n## 待办（action）\n' + window.minutesActionMarkdown(actionRows);
+        }
         const label = VIEW_TITLES[view];
         if (!text) return showToast('还没有可复制的内容', 'bad');
         showToast('正在复制' + label + '…', 'pending');
@@ -590,7 +1157,11 @@
         if (next && next !== view) clearCopyFeedback();
         view = next || view;
         if (!markdown) return;
-        paper.replaceChildren(renderMinutesMarkdown(markdown, { view: view }));
+        paperBody.replaceChildren(renderMinutesMarkdown(markdown, {
+            view: view,
+            hideTodos: actionState === 'ready',
+        }));
+        renderActionsPanel();
         document.querySelectorAll('.tab').forEach(tab => {
             const active = tab.dataset.view === view;
             tab.classList.toggle('is-active', active);
@@ -661,7 +1232,7 @@
 
         box.appendChild(copy);
         box.appendChild(art);
-        paper.replaceChildren(box);
+        paperBody.replaceChildren(box);
         if (file && window.matchMedia('(max-width: 980px)').matches) {
             actions.scrollIntoView({ block: 'nearest', behavior: 'instant' });
         }
@@ -676,10 +1247,11 @@
         // 切换时先撤下旧正文，避免打印、切换视图或空响应把上一场误当成当前场。
         markdown = '';
         setDocReady(false);
+        resetActions(meetingIdOf(requested));
         document.title = '会议纪要 · 鲲语';
         paper.classList.add('is-busy');
         paper.setAttribute('aria-busy', 'true');
-        paper.textContent = '正在读取纪要…';
+        paperBody.textContent = '正在读取纪要…';
         if (requested && window.matchMedia && window.matchMedia('(max-width: 980px)').matches) {
             paper.scrollIntoView({ block: 'nearest', behavior: 'instant' });
         }
@@ -700,10 +1272,12 @@
             markdown = text;
             renderView(view);
             setDocReady(true);
+            if (actionMeetingId) loadActions(actionMeetingId);
         } catch (err) {
             if (token !== seq) return;
             markdown = '';
             const hasDoc = Boolean(requested);
+            resetActions('');
             showEmpty(
                 hasDoc ? '这份纪要读取失败' : '还没有可显示的纪要',
                 /Failed to fetch|NetworkError|Load failed/i.test(err?.message || '')
