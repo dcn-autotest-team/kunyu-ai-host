@@ -3,6 +3,7 @@ import os
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 os.environ["KUNYU_METRICS_NO_SAMPLERS"] = "1"
@@ -10,7 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from server.admin_metrics import parse_npu_info  # noqa: E402
+from server.admin_metrics import _eval_asr_models, _link_specs, parse_npu_info  # noqa: E402
 from server import webrtc_stats  # noqa: E402
 
 NPU_SAMPLE = """
@@ -84,6 +85,29 @@ class WebRtcStatsTest(unittest.TestCase):
         self.assertNotIn("packets_lost", snap["video"])
         self.assertEqual(snap["video"]["fps"], 20.0)
 
+
+
+class EngineLinkSpecsTest(unittest.TestCase):
+    """#233：探针必须探生效后端，而不是写死 SenseVoice 18800。"""
+
+    def test_asr_probe_follows_effective_backend(self):
+        opt = SimpleNamespace(ssl_cert=None, ssl_key=None, listenport=8010,
+                              render_url="", TTS_SERVER="")
+        env = {"HOST_ASR_BACKEND": "qwen3",
+               "HOST_QWEN_ASR_URL": "http://127.0.0.1:8001",
+               "HOST_ASR_URL": "http://127.0.0.1:18800"}
+        with mock.patch.dict(os.environ, env, clear=False):
+            asr = next(s for s in _link_specs(opt) if s["key"] == "asr")
+        self.assertEqual(asr["url"], "http://127.0.0.1:8001/v1/models")
+        self.assertIn("Qwen3-ASR", asr["hint"])
+        self.assertIn("qwen3", asr["hint"])
+
+    def test_vllm_models_payload_counts_as_up(self):
+        status, detail = _eval_asr_models(
+            {"data": [{"id": "qwen3-asr", "max_model_len": 4096}]})
+        self.assertEqual(status, "up")
+        self.assertIn("qwen3-asr", detail)
+        self.assertEqual(_eval_asr_models({"data": []})[0], "degraded")
 
 if __name__ == "__main__":
     unittest.main()

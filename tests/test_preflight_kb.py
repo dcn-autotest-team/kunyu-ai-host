@@ -1,8 +1,7 @@
 """#159 regression: KB 未建时必须把合并预检判成 NO-GO。
 
-`/api/show/preflight` 的 `status` 只看 critical 项；资料问答是 `critical=false`，
-所以 KB 未就绪时整体仍可能 GO。本组用例钉住 CLI 的阻断规则与本地只读探测，
-防止两处口径再次漂移。
+服务端 #159 起在“本场选了资料但索引不可用”时把 `status` 压成 NO-GO；CLI
+对未升级的 8010 按同一规则重算。本组用例钉住两处口径与阻断集合，防止再次漂移。
 """
 import io
 import json
@@ -18,6 +17,7 @@ from unittest.mock import patch
 from host.kb import pack_db
 from host.kb.local_pack import LocalPackProvider
 from scripts import preflight_kb as pk
+from server.show_materials import index_blocks
 
 
 def ready_row(**overrides):
@@ -173,6 +173,15 @@ class RemoteCli(unittest.TestCase):
         self.serve([{"id": "stage", "ok": False, "critical": True}, ready_row()],
                    status="NO-GO")
         self.assertEqual(self.run_cli(), 2)
+
+
+class ServerStatusGate(unittest.TestCase):
+    def test_blocking_set_matches_console_and_keeps_ordinary_meetings_go(self):
+        for state in ("missing", "empty", "failed", "stale", "building",
+                      "changed", "unverified", "unavailable"):
+            self.assertTrue(index_blocks(state), state)
+        for state in ("ready", "unselected", "disabled", "private", "unbound"):
+            self.assertFalse(index_blocks(state), state)
 
 
 if __name__ == "__main__":

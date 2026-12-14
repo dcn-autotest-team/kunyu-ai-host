@@ -1,17 +1,17 @@
 #!/usr/bin/python3
 """会前预检的“资料索引”门禁（#159）：KB 未建时汇总结果必须是 NO-GO。
 
-`/api/show/preflight` 自 #179 起会把资料问答作为一条 `kb` 检查下发，但
-`status` 仍只在 stage/avatar 等 critical 项上计算；KB 未就绪时整体仍可能是
-GO（会中资料问答静默降级）。本脚本不改 server，只把**同一份**检查按编导台
-已有的红黄规则合并成最终结论：
+`/api/show/preflight` 自 #179 起会下发一条 `kb` 检查；#159 起，服务端在
+“本场选了资料但索引不可用”时已直接把整体 `status` 压成 NO-GO。本脚本保留
+两个用途：
 
-* 阻断 → NO-GO：missing / empty / failed / stale / building / changed /
-  unbound / unverified / unavailable；
-* 不阻断：unselected / disabled / private（没选资料、关闭 KB、未授权）。
+* 对未升级的 8010，按同一份检查重算结论（fail closed，不信任旧的 GO）；
+* 离线开机前（``--meeting-id``）直接查库，不依赖服务在跑。
 
-阻断集合与 `web/console-next.html` 的 `indexWarning()` 完全一致——那里已经
-把上述状态在编导台标红，这里把同一规则落到退出码，供开场脚本/值班使用。
+服务端的阻断集合为 missing / empty / failed / stale / building / changed /
+unverified / unavailable；unbound（共享默认包未绑定会议）不阻断普通会议，
+但本脚本面向“开场前必须能问答”，仍按无法确认失败闭合。不阻断：unselected /
+disabled / private（没选资料、关闭 KB、未授权）。
 
 只读：不建索引、不触发构建、不写数据库。
 
