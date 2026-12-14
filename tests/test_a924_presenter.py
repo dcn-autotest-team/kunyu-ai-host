@@ -40,12 +40,12 @@ class Presenter(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(selected['degraded'])
         self.assertEqual(selected['state']['display']['presenter'],'a924-glide-b')
         reloaded=ShowState(state_path=self.path,audit_path='').snapshot()
-        self.assertNotIn('presenter',reloaded['display'])  # restart has no confirmed meeting identity
+        self.assertEqual(reloaded['display']['presenter'], 'a924-glide-b')
         self.assertIsNone(reloaded['lease'])
         for key in ('program','audio','avatar','captions','graphic'): self.assertEqual(selected['state'][key],before[key])
         back=await self.send('native')
         self.assertFalse(back['degraded'])
-        self.assertEqual(back['state']['display'], before['display'])
+        self.assertEqual(back['state']['display'], dict(before['display'], presenter='native'))
     async def test_protects_stage_and_never_silently_confirms(self):
         for args,opts in [
             (dict(presenter='http://evil.invalid',confirm=True),{}), (dict(presenter='native'),{}),

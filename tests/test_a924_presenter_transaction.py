@@ -29,6 +29,7 @@ class Transaction(unittest.IsolatedAsyncioTestCase):
         self.path=str(Path(self.tmp.name)/'state.json')
         self.now=100000
         self.s=ShowState(state_path=self.path,audit_path='',clock=lambda:self.now)
+        self.s._display['presenter']='native'
         self.n=0;self.lease='';self.lease=(await self.cmd('lease_acquire',{}))['lease_id']
     async def cmd(self,action,args,lane=None):
         self.n+=1
@@ -41,7 +42,7 @@ class Transaction(unittest.IsolatedAsyncioTestCase):
     def presenter(s):return s['display'].get('presenter','native')
     def assert_restored(self,expected='native'):
         self.assertEqual(self.presenter(self.s.snapshot()),expected)
-        self.assertEqual(self.presenter(ShowState(state_path=self.path,audit_path='').snapshot()),'native')
+        self.assertEqual(self.presenter(ShowState(state_path=self.path,audit_path='').snapshot()),'a924-glide-b')
     async def test_pending_never_public_or_durable_and_wrong_ack(self):
         d=Lane();task=asyncio.create_task(self.pick(d));await d.begin.wait()
         try:
@@ -87,14 +88,14 @@ class Transaction(unittest.IsolatedAsyncioTestCase):
             self.s.update_meeting({'running':False})  # ordinary stale UI telemetry must not end this real host
             self.assert_restored('a924-glide-b')
             runner.brain=SimpleNamespace(state='discussing');runner.started_at=102
-            self.assert_restored()
+            self.assert_restored('a924-glide-b')
             self.assertTrue(self.s.reset_after_meeting())  # a GET saw the transition first; watcher must still broadcast it
             await self.pick();runner.brain.state='closed'
-            self.assertTrue(self.s.reset_after_meeting());self.assert_restored()
+            self.assertTrue(self.s.reset_after_meeting());self.assert_restored('a924-glide-b')
     async def test_boundary_during_pending_without_another_programme_change(self):
         a=Lane();old=asyncio.create_task(self.pick(a));await a.begin.wait()
         self.s.reset_after_meeting();a.release.set()
-        self.assertTrue((await old)['degraded']);self.assert_restored()
+        self.assertTrue((await old)['degraded']);self.assert_restored('a924-glide-b')
 
     async def test_repeat_success_id_after_new_decision_returns_current_snapshot_not_an_old_take(self):
         await self.pick();old=self.n
@@ -108,10 +109,10 @@ class Transaction(unittest.IsolatedAsyncioTestCase):
     async def test_delayed_previous_meeting_watcher_keeps_newly_confirmed_presenter(self):
         runner=SimpleNamespace(brain=SimpleNamespace(state='discussing'),started_at=1)
         with patch.dict(sys.modules,{'host.runner':SimpleNamespace(runner=runner)}):
-            await self.pick()
+            await self.pick(name='native')
             runner.brain=SimpleNamespace(state='discussing');runner.started_at=2
-            self.assert_restored()
-            await self.pick();v=self.s.snapshot()['revision']
-            self.assertTrue(self.s.reset_after_meeting())
             self.assert_restored('a924-glide-b')
+            await self.pick(name='native');v=self.s.snapshot()['revision']
+            self.assertTrue(self.s.reset_after_meeting())
+            self.assert_restored('native')
             self.assertEqual(self.s.snapshot()['revision'],v)

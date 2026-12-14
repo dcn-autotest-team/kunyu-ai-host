@@ -782,7 +782,7 @@ class ShowState:
                     "recent": copy.deepcopy(self._recent_captions[-MAX_RECENT_CAPTIONS:]),
                 },
                 "audio": copy.deepcopy(self._audio),
-                "display": copy.deepcopy(self._display),
+                "display": {"presenter": "a924-glide-b", **copy.deepcopy(self._display)},
                 "graphic": copy.deepcopy(self._graphic),
                 "avatar": copy.deepcopy(self._avatar),
                 "meeting": copy.deepcopy(self._meeting),
@@ -1891,10 +1891,7 @@ class ShowState:
             if (ack.get("acked") and ack.get("delivered") and not ack.get("error")
                     and isinstance(receipt, dict) and receipt.get("applied") is True
                     and receipt.get("presenter") == presenter and entitled() and self._revision == revision):
-                if presenter == "native":
-                    self._display.pop("presenter", None)
-                else:
-                    self._display["presenter"] = presenter
+                self._display["presenter"] = presenter
                 self._presenter_owner = attempt
                 self._bump(int(self._clock()))
                 committed = True

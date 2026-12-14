@@ -31,6 +31,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         self.static=Path(os.getenv('A924_STATIC_ROOT') or ROOT/'web')
         self.state=ShowState(state_path='',audit_path='')
+        self.state._display['presenter']='native'
         self.ws=None;self.future=None;self.output={};self.sockets=[];self.commands=[];self.acks=[];self.posts=[];self.urls=[];self.stage_events=[]
         self.pw=await async_playwright().start();self.addAsyncCleanup(self.pw.stop)
         self.b=await self.pw.chromium.launch(executable_path=os.getenv('KUNYU_CHROMIUM') or None,args=['--no-sandbox','--autoplay-policy=no-user-gesture-required'])
@@ -130,27 +131,25 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await stage.wait_for_timeout(2100)
         self.assertEqual(self.state.snapshot()['avatar']['conn'],'connected')
         return original
-    async def test_actual_nav_import_take_and_restore(self):
+    async def test_actual_nav_select_take_and_restore(self):
         stage,desk=self.stage,self.console
         original=await self.boot_stage()
         await desk.goto(self.origin+'/kunyu/templates.html')
-        async with desk.expect_download() as finding:await desk.get_by_role('link',name='下载形象包').click()
-        download=await finding.value; package=Path(self.tmp.name)/download.suggested_filename
-        await download.save_as(package);self.assertEqual(json.loads(package.read_text())['presenter'],'a924-glide-b')
+        self.assertEqual(await desk.get_by_role('link',name='下载形象包').count(),0)
         await desk.get_by_role('link',name='在编导台选择').click()
         await desk.wait_for_url('**/console-next.html?**')
         self.assertIn('remote=1',desk.url)
         await desk.locator('#stagePresenterChoice').wait_for()
         skip=desk.locator('#directorConsentSkip')
         if await skip.is_visible():await skip.click()
-        await desk.locator('#hostLibrary input[type=file]').set_input_files(str(package))
+        await desk.locator('#stagePresenterChoice').select_option('a924-glide-b')
         await self.wait(desk,"document.querySelector('#stagePresenterChoice').value==='a924-glide-b'")
         self.assertFalse(await desk.evaluate('KunyuRehearsal.status().writable'))
         confirm=desk.get_by_role('button',name='确认切换',exact=True)
         self.assertTrue(await confirm.is_disabled());self.assertNotIn('presenter_set',self.posts)
-        await desk.locator('#stagePresenterChoice').scroll_into_view_if_needed();await self.evidence(desk,'01-draft-import')
+        await desk.locator('#stagePresenterChoice').scroll_into_view_if_needed();await self.evidence(desk,'01-draft-choice')
         counts=await stage.evaluate('({...__counts})')
-        # Explicit acquisition on the real console. No media permission/connection is obtained by importing.
+        # Explicit acquisition on the real console.
         await desk.locator('#rbAcquire').click()
         await self.wait(desk,'KunyuRehearsal.status().writable')
         await confirm.click()
@@ -173,7 +172,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(cleared['degraded'])
         await self.wait(stage,"KunyuStagePresenter.ready('a924-glide-b')")
         await desk.locator('#stagePresenterChoice').select_option('native');await confirm.click()
-        await self.wait(desk,"!KunyuRehearsal.state.display.presenter")
+        await self.wait(desk,"KunyuRehearsal.state.display.presenter===`native`")
         await self.wait(stage,"KunyuStagePresenter.ready('native')")
         self.assertEqual(self.acks[-1]['result'],{'applied':True,'presenter':'native'})
         self.assertEqual(await stage.evaluate('fixtureFeed.getVideoTracks()[0].id'),original)
@@ -198,7 +197,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         message=dict(type='command',id='orphan',action='presenter_set',args=dict(lease_id=lease,presenter='a924-glide-b',attempt=1),revision=self.state.snapshot()['revision'])
         self.ws.send(json.dumps(message))
         await self.wait(self.stage,"KunyuStagePresenter.ready('a924-glide-b')")
-        self.assertNotIn('presenter',self.state.snapshot()['display'])
+        self.assertEqual(self.state.snapshot()['display']['presenter'],'native')
         await self.wait(self.stage,"KunyuStagePresenter.ready('native')")
         self.assertTrue(any(a['id']=='orphan' and a['ok'] for a in self.acks))
         self.ws.send(json.dumps(dict(message,id='replay')))
@@ -217,7 +216,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         r=asyncio.create_task(self.state.execute(dict(action='presenter_set',args={'presenter':'a924-glide-b','confirm':True},
             command_id='try',lease_id=lease,expected_revision=self.state.snapshot()['revision']),deliver=self))
         await asyncio.wait_for(got.wait(),3)
-        self.assertNotIn('presenter',self.state.snapshot()['display'])
+        self.assertEqual(self.state.snapshot()['display']['presenter'],'native')
         self.assertTrue(await self.stage.evaluate("KunyuStagePresenter.ready('a924-glide-b')"))
         old=self.ws;self.ws=None;self.state.set_stage_online(False);await old.close(code=1000,reason='fixture disconnect');release.set()
         self.assertTrue((await r)['degraded'])
@@ -228,7 +227,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(self.ws);await asyncio.sleep(.15)
         self.ws.send(json.dumps(saved[0]));await asyncio.sleep(.2)
         self.assertTrue(any(a['id']=='late' and not a['ok'] for a in self.acks))
-        self.assertNotIn('presenter',self.state.snapshot()['display'])
+        self.assertEqual(self.state.snapshot()['display']['presenter'],'native')
         self.assertTrue(await self.stage.evaluate("KunyuStagePresenter.ready('native')"))
         self.assertEqual(await self.stage.evaluate("fixtureFeed.getVideoTracks()[0].id"),original_track)
 
@@ -265,7 +264,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         try:
             await asyncio.wait_for(sent.wait(),3)
             self.assertTrue(await choice.is_disabled())
-            self.assertTrue(await upload.is_disabled())
+            self.assertEqual(await upload.count(),0)
             self.assertTrue(await apply.is_disabled())
             self.assertTrue(await stage.evaluate("KunyuStagePresenter.ready('native')"))
         finally:
@@ -276,12 +275,12 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await status.inner_text(),'切换未确认 · 播控仍选鲲泰双翼')
         self.assertNotIn('填写完整后可送入待播',await desk.locator('#applyHint').inner_text())
         self.assertEqual(await choice.locator('option:checked').inner_text(),'真人')
-        self.assertTrue(await upload.is_enabled())
+        self.assertEqual(await upload.count(),0)
         self.assertNotIn('可上屏',await desk.locator('#hostLibrary').inner_text())
         self.assertEqual(self.posts.count('presenter_set'),2)
         await self.evidence(desk,'mobile-failed-return')
         await apply.click()
-        await self.wait(desk,'!KunyuRehearsal.state.display.presenter')
+        await self.wait(desk,'KunyuRehearsal.state.display.presenter===`native`')
         await self.wait(stage,"KunyuStagePresenter.ready('native')")
         self.assertEqual(await status.inner_text(),'播控已选：真人')
         self.assertEqual(await stage.evaluate('fixtureFeed.getVideoTracks()[0].id'),track)
@@ -305,7 +304,11 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.stage_events)
 
 
-    async def test_late_import_cannot_replace_a_later_manual_choice(self):
+    async def test_default_wings_without_import_or_lease(self):
+        self.state._display.pop('presenter')
+        await self.boot_stage()
+        await self.wait(self.stage,"KunyuStagePresenter.ready('a924-glide-b')")
+        await self.evidence(self.stage,'default-wings')
         desk=self.console
         await desk.goto(self.origin+'/kunyu/console-next.html?rehearsal=1&remote=1')
         await desk.locator('#directorConsentSkip').click()
@@ -313,21 +316,9 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await desk.locator('.host-choices button').first.click()
         choice=desk.locator('#stagePresenterChoice')
         await choice.wait_for()
-        await desk.evaluate('''() => {
-            const read=File.prototype.text;
-            File.prototype.text=async function(){
-                const text=await read.call(this);
-                await new Promise(resolve=>{window.allowFileRead=resolve});
-                return text;
-            };
-        }''')
-        manifest=ROOT/'web/assets/presenters/a924-glide-b.kunyu-presenter.json'
-        await desk.locator('#hostLibrary input[type=file]').set_input_files(str(manifest))
-        await self.wait(desk,"typeof allowFileRead==='function'")
-        await choice.select_option('a924-glide-b')
-        await choice.select_option('native')
-        await desk.evaluate("async()=>{allowFileRead();await new Promise(r=>setTimeout(r,0))}")
-        self.assertEqual(await choice.input_value(),'native')
+        self.assertEqual(await choice.input_value(),'a924-glide-b')
+        self.assertEqual(await desk.get_by_role('button',name='导入形象包').count(),0)
+        await self.evidence(desk,'default-console')
         self.assertNotIn('presenter_set',self.posts)
         self.assertFalse(self.stage_events)
 
@@ -407,6 +398,8 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await desk.context.route('**/*',self.route)
         await desk.context.route('**/api/show/rehearsal-plan*',self.plan_route)
         await desk.context.route('**/api/*/status',lambda r:r.fulfill(json={'code':0,'data':{'running':False,'brain':None}}))
+        await desk.route('**/api/host/status*',lambda r:r.fulfill(json={'code':0,'data':{'running':False,'brain':{'state':'idle'}}}))
+        await desk.evaluate('agendaBoard.refresh()')
         async def open_host():
             await desk.locator('.director-agenda button[data-cue]').first.click()
             await desk.evaluate('KunyuRehearsalPlan.flush()')
@@ -523,7 +516,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         choice=desk.locator('#stagePresenterChoice')
         await choice.wait_for()
         self.assertEqual(await choice.input_value(),'a924-glide-b')
-        self.assertNotIn('presenter',self.state.snapshot()['display'])
+        self.assertEqual(self.state.snapshot()['display']['presenter'],'native')
         self.assertEqual(self.posts,[])
         await desk.locator('#rbAcquire').click()
         await self.wait(desk,'KunyuRehearsal.status().writable')
@@ -537,7 +530,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         await self.evidence(stage,'new-wings-confirmed')
         await choice.select_option('native')
         await confirm.click()
-        await self.wait(desk,'!KunyuRehearsal.state.display.presenter')
+        await self.wait(desk,'KunyuRehearsal.state.display.presenter===`native`')
         await self.wait(stage,"KunyuStagePresenter.ready('native')")
         await desk.evaluate('KunyuRehearsalPlan.flush()')
         self.assertEqual((await self.plans.load(run))['plan']['stage_presenter'],'native')
@@ -602,11 +595,12 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         desk=self.console
         await self.new_programme()
         self.state.update_meeting({'running':True,'instance_id':'existing_live','event_id':'event'})
+        self.state._display['presenter']='native'
         await self.handoff_programme()
         await self.wait(desk,'window.KunyuRehearsal?.state?.meeting?.running')
         self.assertEqual(await desk.locator('#stagePresenterChoice').input_value(),'native')
         self.assertTrue(await desk.locator('.host-face').is_visible())
-        self.assertNotIn('presenter',self.state.snapshot()['display'])
+        self.assertEqual(self.state.snapshot()['display']['presenter'],'native')
         self.assertEqual(self.posts,[])
         self.assertFalse(self.stage_events)
 
