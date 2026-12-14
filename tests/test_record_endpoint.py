@@ -59,9 +59,10 @@ class RecordingEndpointTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((status, body["code"]), (200, 0))
         session.stop_recording.assert_called_once()
 
-    async def test_unknown_session_stays_plain_error(self):
+    async def test_unknown_session_is_json_404(self):
+        # #223 统一错误语义后，未知会话不再用 200 + code=-1 伪装成功。
         status, body = await self.post({"type": "start_record", "sessionid": "nope"})
-        self.assertEqual((status, body["code"]), (200, -1))
+        self.assertEqual((status, body["code"]), (404, -1))
         self.assertIn("session not found", body["msg"])
 
 
