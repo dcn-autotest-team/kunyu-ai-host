@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily backup freshness check (non-zero exit = alert via OnFailure)
+
+[Timer]
+OnCalendar=*-*-* 09:15:00
+Persistent=true
+AccuracySec=1min
+Unit=kunyu-backup-check.service
+
+[Install]
+WantedBy=timers.target

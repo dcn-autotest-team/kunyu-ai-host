@@ -27,6 +27,9 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+sys.path.insert(0, str(ROOT))
+from scripts import restart_gate  # noqa: E402  (single idle predicate + queue, #190)
 REMOTE = os.getenv("KUNYU_GIT_SYNC_REMOTE", "backup")
 BRANCH = os.getenv("KUNYU_GIT_SYNC_BRANCH", "main")
 SERVICE = os.getenv("KUNYU_GIT_SYNC_SERVICE", "kunyu-app.service")
@@ -59,33 +62,13 @@ def api(path: str) -> dict:
 
 
 def blocker() -> str | None:
-    """返回不重启的原因；None 表示可以安全重启。"""
-    try:
-        host = api("host/status")
-        show = api("show/state")
-    except Exception as exc:  # 8010 不可达时不动，避免和人工操作/重启撞车
-        return f"8010 status unavailable: {exc.__class__.__name__}"
-    brain = host.get("brain") or {}
-    if host.get("running"):
-        return "meeting active"
-    if brain.get("state") in ("discussing", "closing"):
-        return f"brain {brain['state']}"
-    meeting = (show.get("meeting") or {})
-    if meeting.get("running"):
-        return "show meeting active"
-    viewport = (show.get("stage") or {}).get("viewport") or {}
-    if viewport.get("visible"):
-        return "stage page visible"
-    # A stage page can sit on standby without media. Restarting then is
-    # harmless, but never restart while it is actually rendering the avatar.
-    avatar = show.get("avatar") or {}
-    stage = show.get("stage") or {}
-    if stage.get("online") and avatar.get("conn") == "connected":
-        return "stage media connected"
-    for line in subprocess.run(["ps", "-eo", "args="], capture_output=True, text=True).stdout.splitlines():
-        if EXTERNAL_GATES.search(line) and "git_sync.py" not in line:
-            return "gate running: " + line.strip()[:80]
-    return None
+    """返回不重启的原因；None 表示可以安全重启。
+
+    The predicate lives in ``scripts/restart_gate.py`` so every restart driver
+    shares one implementation (#190). ``api`` and ``EXTERNAL_GATES`` are passed
+    through so the existing tests keep patching this module.
+    """
+    return restart_gate.busy_reason(api_fn=api, gates=EXTERNAL_GATES)
 
 
 def health_ok(deadline: float) -> bool:
@@ -126,6 +109,12 @@ def restart_and_check(previous: str, target: str, revision: str) -> int:
         (ROOT / "VERSION").write_text(target + "\n")
         save_state(result="updated", previous=previous, head=target, revision=revision)
         print(f"ok: 8010 healthy at {target[:10]}", flush=True)
+        restart_gate.record(source="git-sync",
+                            reason=f"deploy {previous[:10]} -> {target[:10]}",
+                            ok=True, head=target,
+                            log_path=RELEASE_DIR / "restarts.jsonl")
+        # The deploy restart satisfies any queued branch-watch request.
+        restart_gate.clear_pending()
         return 0
 
     # The timer executes this script from the working tree. Restoring an
@@ -161,6 +150,11 @@ def restart_and_check(previous: str, target: str, revision: str) -> int:
         print(f"!! recovery not verified: {why}", flush=True)
     else:
         print("rolled back and healthy", flush=True)
+    restart_gate.record(source="git-sync",
+                        reason=f"deploy {previous[:10]} -> {target[:10]} ({result})",
+                        ok=why is None, head=head(),
+                        log_path=RELEASE_DIR / "restarts.jsonl",
+                        extra={"attempted": target, "error": why or ""})
     save_state(filename="last-recovery.json", **fields)  # survives subsequent HOLD ticks
     save_state(**fields)
     print(f"inspect {SERVICE} and last-recovery.json before lifting {hold}", flush=True)
@@ -189,6 +183,19 @@ def run(dry_run: bool, force: bool) -> int:
     target = git("rev-parse", f"refs/remotes/{REMOTE}/{BRANCH}").stdout.strip()
     current = head()
     if target == current:
+        # A new branch only queues a request; this tick is the gatekeeper that
+        # applies it when the single predicate says the stage is idle.
+        applied = restart_gate.consume()
+        if applied and applied.get("status") == "ok":
+            print(f"queued restart applied: {applied.get('request')}", flush=True)
+            save_state(result="restarted", head=current,
+                       reason=applied["request"].get("reason"))
+            return 0
+        if applied and applied.get("status") == "failed":
+            print(f"queued restart failed: {applied.get('reason')}", flush=True)
+            save_state(result="restart-failed", head=current,
+                       reason=applied.get("reason"))
+            return 1
         print(f"up to date at {current[:10]}", flush=True)
         save_state(result="noop", head=current)
         return 0

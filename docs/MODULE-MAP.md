@@ -71,6 +71,7 @@ kuntai_asr.py                150 ASR 客户端：本地能量 VAD + /asr（sense
 local_asr.py                 进程内 funasr，走 /api/asr WebSocket
 sensetime_asr.py             商汤 VAD 分段识别 WebSocket（seed-asr-2.0）
 recovery_probe.py            单向降级后的周期性恢复探测（主链路回切用）
+engine_health.py             引擎可达性：按 HOST_ASR_BACKEND 探生效后端（#233 共用实现）
 floor.py                     纯状态机：主持人话权判定
 bargein.py                   停顿探针打断：区分回声与人声
 diarize.py                   在线说话人分离（一次一句的主持音频）

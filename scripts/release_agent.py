@@ -63,6 +63,9 @@ INTEGRATION_BRANCH = os.getenv("KUNYU_RELEASE_INTEGRATION_BRANCH", "release/inte
 PR_REFSPEC = os.getenv(
     "KUNYU_RELEASE_PR_REFSPEC", "+refs/heads/pr/*:refs/remotes/upstream/pr/*")
 BASELINE = os.getenv("KUNYU_RELEASE_BASELINE", "tests/baseline/20261208_t16_30fps")
+
+sys.path.insert(0, str(ROOT))
+from scripts import restart_gate  # noqa: E402  (shared restart history, #190)
 TZ_NAME = os.getenv("KUNYU_RELEASE_TZ", "Asia/Shanghai")
 WINDOW_START = os.getenv("KUNYU_RELEASE_WINDOW_START", "22:00")
 QUIET_MIN = int(os.getenv("KUNYU_RELEASE_QUIET_MIN", "45"))
@@ -1310,7 +1313,11 @@ class Agent:
         # 4) 重启 + 健康检查
         self.log.info("restart %s for %s", SERVICE, version)
         subprocess.run(["systemctl", "restart", SERVICE], check=False)
-        if not wait_healthy(240):
+        healthy = wait_healthy(240)
+        restart_gate.record(source="release-agent", reason=f"release {version}",
+                            ok=healthy, head=_integration_head(),
+                            log_path=STATE_DIR / "restarts.jsonl")
+        if not healthy:
             self._rollback_local(pre_head, rollback_version, version,
                                  "health check failed after restart")
             return
@@ -1361,6 +1368,9 @@ class Agent:
         if restart:
             subprocess.run(["systemctl", "restart", SERVICE], check=False)
             ok = wait_healthy(240)
+        restart_gate.record(source="release-agent",
+                            reason=f"rollback {previous}: {reason}",
+                            ok=ok, log_path=STATE_DIR / "restarts.jsonl")
         self.report.finish("FAIL", f"{reason}; rolled back to {previous}",
                            "rollback healthy" if ok else "rollback health check FAILED")
 

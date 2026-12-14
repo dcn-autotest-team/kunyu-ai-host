@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily git bundle backup at 03:30 (randomised up to 15 minutes)
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=15min
+Persistent=true
+AccuracySec=1min
+Unit=kunyu-backup.service
+
+[Install]
+WantedBy=timers.target

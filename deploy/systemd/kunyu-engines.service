@@ -1,0 +1,15 @@
+[Unit]
+Description=Reconcile engine containers (restart policy + start, then probe)
+Documentation=file:///root/kunyu-app/deploy/docs/OPS-ENGINE-SUPERVISION-20261214.md
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/root/kunyu-app
+EnvironmentFile=-/etc/kunyu-engines/engines.env
+ExecStart=/root/kunyu-app/venv/bin/python -I -u /root/kunyu-app/scripts/engines_reconcile.py --apply --probe --json
+TimeoutStartSec=300
+Nice=10
