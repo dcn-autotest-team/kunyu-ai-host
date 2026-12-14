@@ -4,8 +4,8 @@
 这一层：注册表留档、节目会话申请/回收、主持 runner 起停、状态聚合；前端/播控/舞台
 不在此模块内。
 
-错误响应统一 ``{"code": "invalid|unavailable|internal", "message": ...}``，
-HTTP 400/409/503/500。
+错误响应统一 ``{"code": "invalid|unavailable|internal|unauthorized|not_found", "message": ...}``，
+HTTP 400/401/404/409/500/503。
 """
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from server.meeting_registry import (
     ACTIVE_STATES,
     HOST_MAX,
     MeetingRegistry,
+    REASON_MAX,
     validate_instance_id,
 )
 from server import meeting_reconcile
@@ -127,6 +128,47 @@ def _parse_host(params: Dict[str, Any]) -> Optional[str]:
     if not isinstance(host, str):
         raise ValueError("host must be a string")
     return host.strip()[:HOST_MAX] or None
+
+
+def _parse_actor(params: Dict[str, Any]) -> Optional[str]:
+    """改期/取消的操作员（actor，兼容 host 字段）：trim，空→None，超长截到 120。"""
+    value = params.get("actor")
+    if value is None:
+        value = params.get("host")
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("actor must be a string")
+    return value.strip()[:HOST_MAX] or None
+
+
+def _parse_reason(params: Dict[str, Any]) -> Optional[str]:
+    """改期/取消原因：字符串 trim，空→None，超长截到 300。"""
+    value = params.get("reason")
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("reason must be a string")
+    return value.strip()[:REASON_MAX] or None
+
+
+def _audit_mutation(app: web.Application, action: str, record: Dict[str, Any], *,
+                    actor: Optional[str], reason: Optional[str],
+                    extra: Optional[Dict[str, Any]] = None) -> None:
+    """把改期/取消写进 /api/show/audit（时间戳与 revision 由 ShowState 统一打点）。"""
+    try:
+        from server.show_routes import SHOW_STATE  # noqa: PLC0415
+        show_state = app.get(SHOW_STATE)
+        if show_state is None:
+            return
+        args: Dict[str, Any] = {"instance_id": record.get("instance_id")}
+        if reason:
+            args["reason"] = reason
+        args.update(extra or {})
+        show_state.record_event(action, actor=actor, args=args,
+                                state=record.get("state"))
+    except Exception:  # noqa: BLE001 — 审计写失败不能回滚已经落盘的会议动作
+        logger.warning("[MEETING] audit append failed", exc_info=True)
 
 
 def _parse_starts_at(value: Any, now_ms: int) -> Optional[int]:
@@ -341,6 +383,18 @@ class MeetingAutoStarter:
             logger.info("[MEETING] autostart canceled before runner: %s", instance_id)
             return {"action": "canceled", "instance_id": instance_id}
 
+        starts_at = fresh.get("starts_at")
+        now_ms = int(self.clock() * 1000)
+        if starts_at is not None and int(starts_at) > now_ms:
+            # 领取后被改到未来（reschedule）：让位，别按旧时间开局；下一 tick 再按新时间。
+            if created_program and (active or {}).get("program_session_id") != program_session_id:
+                await _rtc_close(self.app, program_session_id)
+            self.registry.release_start_claim(instance_id, token=token)
+            logger.info("[MEETING] autostart rescheduled in flight: %s starts_at=%s",
+                        instance_id, int(starts_at))
+            return {"action": "waiting", "instance_id": instance_id,
+                    "starts_at": int(starts_at)}
+
         from host.runner import runner  # noqa: PLC0415
 
         try:
@@ -471,6 +525,114 @@ async def prepare(request: web.Request) -> web.Response:
     return _ok({"instance_id": record["instance_id"], "phase": "starting",
                 "starts_at": record.get("starts_at"), "title": record.get("title"),
                 "host": record.get("host"), "meeting": record})
+
+
+async def reschedule(request: web.Request) -> web.Response:
+    """改期：只改权威记录里的 ``starts_at``，观众倒计时与自动开局读同一条记录。
+
+    同一张 ``instance_id`` 就地更新，不新建会议；已取消的会可改期恢复为计划中。
+    自动开局 ticker 每次 tick 都读盘，所以旧时间立即作废、新时间到点生效；在途
+    领取会在激活锁内复核 ``starts_at``，不会按旧时间提前开局。
+    """
+    if not _authorized(request):
+        return _unauthorized()
+    try:
+        params = await _json_object(request)
+    except web.HTTPRequestEntityTooLarge:
+        raise
+    except Exception:
+        return _error("invalid", "invalid JSON", 400)
+    try:
+        instance_id = validate_instance_id(str(params.get("instance_id") or ""))
+    except ValueError as exc:
+        return _error("invalid", str(exc), 400)
+    if params.get("starts_at") is None:
+        return _error("invalid", "starts_at is required", 400)
+    try:
+        starts_at = _parse_starts_at(params.get("starts_at"), int(time.time() * 1000))
+        actor = _parse_actor(params)
+        reason = _parse_reason(params)
+    except ValueError as exc:
+        return _error("invalid", str(exc), 400)
+
+    registry = _registry(request)
+    async with request.app[LIFECYCLE_LOCK]:
+        record = registry.get(instance_id)
+        if record is None:
+            return _error("not_found", "会议实例不存在", 404)
+        state = record.get("state")
+        if state in ("live", "closing"):
+            return _error("invalid", "会议正在进行，请先结束会议再改期", 409)
+        if state not in ("starting", "cancelled"):
+            return _error("invalid", "会议已结束，不能改期", 409)
+        previous_starts_at = record.get("starts_at")
+        try:
+            updated = registry.reschedule(instance_id, starts_at=starts_at,
+                                          actor=actor, reason=reason)
+        except ValueError as exc:
+            return _error("invalid", str(exc), 409)
+        await _publish_meeting(request.app, updated, running=False,
+                               state="starting", phase="starting")
+        _audit_mutation(request.app, "meeting_rescheduled", updated,
+                        actor=updated.get("rescheduled_by") or actor,
+                        reason=updated.get("rescheduled_reason") or reason,
+                        extra={"previous_starts_at": previous_starts_at,
+                               "starts_at": updated.get("starts_at")})
+        logger.info("[MEETING] rescheduled instance=%s starts_at=%s previous=%s actor=%s",
+                    instance_id, updated.get("starts_at"), previous_starts_at, actor)
+        return _ok({"instance_id": instance_id, "state": updated.get("state"),
+                    "starts_at": updated.get("starts_at"),
+                    "previous_starts_at": previous_starts_at,
+                    "meeting": updated})
+
+
+async def cancel(request: web.Request) -> web.Response:
+    """取消未开始的会：``starting`` → ``cancelled``，自动开局与倒计时同时失效。
+
+    已 live/closing 的会拒绝（409，要求先 close）：不允许把正在进行的会标成取消。
+    重复取消幂等返回原记录；取消后再 reschedule 可恢复为计划中。
+    """
+    if not _authorized(request):
+        return _unauthorized()
+    try:
+        params = await _json_object(request)
+    except web.HTTPRequestEntityTooLarge:
+        raise
+    except Exception:
+        return _error("invalid", "invalid JSON", 400)
+    try:
+        instance_id = validate_instance_id(str(params.get("instance_id") or ""))
+        actor = _parse_actor(params)
+        reason = _parse_reason(params)
+    except ValueError as exc:
+        return _error("invalid", str(exc), 400)
+
+    registry = _registry(request)
+    async with request.app[LIFECYCLE_LOCK]:
+        record = registry.get(instance_id)
+        if record is None:
+            return _error("not_found", "会议实例不存在", 404)
+        state = record.get("state")
+        if state == "cancelled":
+            return _ok({"instance_id": instance_id, "state": "cancelled",
+                        "meeting": record, "already_cancelled": True})
+        if state in ("live", "closing"):
+            return _error("invalid", "会议正在进行，请先结束会议再取消", 409)
+        if state != "starting":
+            return _error("invalid", "会议已结束，不能取消", 409)
+        try:
+            updated = registry.cancel(instance_id, actor=actor, reason=reason)
+        except ValueError as exc:
+            return _error("invalid", str(exc), 409)
+        await _publish_meeting(request.app, updated, running=False,
+                               state="cancelled", phase=None)
+        _audit_mutation(request.app, "meeting_cancelled", updated,
+                        actor=updated.get("cancelled_by") or actor,
+                        reason=updated.get("cancelled_reason") or reason)
+        logger.info("[MEETING] cancelled instance=%s starts_at=%s actor=%s reason=%s",
+                    instance_id, updated.get("starts_at"), actor, reason)
+        return _ok({"instance_id": instance_id, "state": "cancelled",
+                    "meeting": updated})
 
 
 async def start(request: web.Request) -> web.Response:
@@ -831,6 +993,8 @@ def setup_meeting_routes(app: web.Application, registry: Optional[MeetingRegistr
     app.router.add_post("/api/meeting/prepare", prepare)
     app.router.add_post("/api/meeting/start", start)
     app.router.add_post("/api/meeting/close", close)
+    app.router.add_post("/api/meeting/reschedule", reschedule)
+    app.router.add_post("/api/meeting/cancel", cancel)
     app.router.add_get("/api/meeting/state", state)
     app.router.add_get("/api/meeting/list", list_meetings)
     if auto_live is None:
