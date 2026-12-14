@@ -295,7 +295,7 @@
                     <input id="qInput" type="search" autocomplete="off" placeholder="输入标题或议程关键词">
                 </label>
                 <label class="hist-field">日期
-                    <input id="dateInput" type="date">
+                    <input id="dateInput" type="date" autocomplete="off">
                 </label>
                 <label class="hist-field" id="hostField" hidden>主持人
                     <input id="hostInput" type="search" autocomplete="off" placeholder="按主持人筛选">
@@ -370,6 +370,9 @@
     (function () {
         'use strict';
         var PAGE_SIZE = 50;
+        var FILTERS = ['q', 'date', 'host'];
+        var filterTimer;
+        var linkError = '';
         var STATE_LABELS = {
             starting: '准备中', live: '进行中', closing: '收尾中',
             closed: '已结束', failed: '失败'
@@ -413,7 +416,7 @@
         var docBox = document.getElementById('doc');
 
         var view = {
-            items: [], total: 0, baseTotal: 0, offset: 0, loading: false, seq: 0,
+            items: [], total: 0, baseTotal: 0, offset: 0, ready: false, seq: 0,
             q: '', date: '', host: '', detailId: '', detailSeq: 0, kind: 'all'
         };
 
@@ -497,7 +500,7 @@
             listStateTitle.textContent = title || '';
             listStateText.textContent = text || '';
             listRetry.hidden = kind !== 'error';
-            listStateClear.hidden = !(kind === 'empty' && hasFilter());
+            listStateClear.hidden = kind !== 'blocked' && !(kind === 'empty' && hasFilter());
             if (kind !== 'none') tableWrap.hidden = true;
         }
 
@@ -523,11 +526,11 @@
 
         function updateFoot() {
             var shown = visibleItems().length;
-            if (hasFilter()) {
+            if (hasFilter() && view.baseTotal) {
                 countText.textContent = '共 ' + view.total + ' 场（筛选自 '
-                    + (view.baseTotal || '—') + ' 场）';
+                    + view.baseTotal + ' 场）';
             } else {
-                countText.textContent = view.total ? '共 ' + view.total + ' 场会议' : '会议记录';
+                countText.textContent = view.total || hasFilter() ? '共 ' + view.total + ' 场会议' : '会议记录';
             }
             if (!view.items.length) {
                 footText.textContent = '';
@@ -629,23 +632,74 @@
             });
         }
 
-        function load(reset) {
-            // 过滤条件可能在请求途中变化：用序号丢弃过期响应，不锁死输入。
+        // 链接与列表、导出共享三个服务端条件；分类只筛已载记录，不传给接口。
+        function filterParams() {
+            var params = new URLSearchParams();
+            FILTERS.forEach(function (key) { if (view[key]) params.set(key, view[key]); });
+            return params;
+        }
+
+        function writeAddress(pushDetail) {
+            if (dateInput.validity.badInput) return;
+            var params = filterParams();
+            if (view.kind !== 'all') params.set('kind', view.kind);
+            if (view.detailId) params.set('id', view.detailId);
+            var theme = new URLSearchParams(location.search).get('theme');
+            if (theme === 'dark' || theme === 'light') params.set('theme', theme);
+            // 只写视图参数，不把临时令牌等带到分享链接。
+            var query = params.toString();
+            var url = location.pathname + (query ? '?' + query : '') + location.hash;
+            try {
+                if (pushDetail) history.pushState({fromHistoryList: true}, '', url);
+                else history.replaceState(history.state, '', url);
+            } catch (e) { /* file:// 下仍可操作本页 */ }
+        }
+
+        function longFilter(q, host) {
+            // 对齐历史接口的 200 个 Unicode 字符，不能让超长条件被截断后扩大结果。
+            return Array.from(q).length > 200 || Array.from(host).length > 200;
+        }
+
+        function blockList(reason) {
+            view.ready = false;
+            view.items = [];
+            view.offset = view.total = 0;
+            rowsBody.replaceChildren();
+            countText.textContent = '未显示会议';
+            footText.textContent = '';
+            moreBtn.hidden = true;
+            exportBtn.disabled = true;
+            exportStatus.textContent = '';
+            setListState('blocked', '筛选未生效', reason);
+        }
+
+        function load(reset, debounce) {
+            clearTimeout(filterTimer);
             var token = ++view.seq;
-            view.loading = true;
+            view.ready = false;
+            exportBtn.disabled = true;
+            exportStatus.textContent = '';
+            if (linkError) return blockList(linkError);
+            if (longFilter(view.q, view.host)) return blockList('会议名称和主持人请分别控制在 200 字以内。');
+            if (dateInput.validity.badInput) return blockList('请检查日期，或清除筛选条件。');
             if (reset) {
                 view.items = [];
-                view.offset = 0;
-                view.total = 0;
+                view.offset = view.total = 0;
+                countText.textContent = '正在读取…';
+                footText.textContent = '';
+                moreBtn.hidden = true;
                 rowsBody.replaceChildren();
                 setListState('loading', '正在读取会议历史…', '');
             }
-            var params = new URLSearchParams();
+            // 输入当下就使旧结果失效，防止防抖窗口里误点上一次的纪要或导出。
+            if (debounce) {
+                filterTimer = setTimeout(function () { load(true); }, 260);
+                return;
+            }
+            moreBtn.disabled = true;
+            var params = filterParams();
             params.set('limit', String(PAGE_SIZE));
             params.set('offset', String(view.offset));
-            if (view.q) params.set('q', view.q);
-            if (view.date) params.set('date', view.date);
-            if (view.host) params.set('host', view.host);
             return apiGet('/api/history/meetings?' + params.toString())
                 .then(function (response) {
                     if (!response.ok) throw new Error('HTTP ' + response.status);
@@ -654,6 +708,12 @@
                 .then(function (payload) {
                     if (token !== view.seq) return;
                     applyHostCapability(payload);
+                    if (view.host && (!payload.host_recorded || payload.host_filter_applied !== true)) {
+                        return blockList('无法按主持人筛选。请清除条件或稍后刷新。');
+                    }
+                    if (hasFilter() && FILTERS.some(function (key) {
+                        return view[key] && (!payload.filters || payload.filters[key] !== view[key]);
+                    })) return blockList('未能确认筛选条件，请刷新重试。');
                     var items = (payload && payload.meetings) || [];
                     view.total = Number((payload && payload.total) || 0);
                     if (!hasFilter()) view.baseTotal = view.total;
@@ -661,36 +721,42 @@
                     view.offset = view.items.length;
                     renderRows();
                     renderListState();
+                    view.ready = true;
                 })
                 .catch(function () {
                     if (token !== view.seq) return;
+                    countText.textContent = '读取失败';
                     setListState('error', '无法加载会议历史，重试', '请检查网络，或稍后重新读取。');
                 })
                 .then(function () {
                     if (token !== view.seq) return;
-                    view.loading = false;
-                    updateFoot();
+                    moreBtn.disabled = false;
+                    exportBtn.disabled = !view.ready;
+                    if (view.ready) updateFoot();
                 });
         }
 
-        function applyFilters() {
+        function applyFilters(debounce) {
             view.q = qInput.value.trim();
-            view.date = dateInput.value || '';
-            view.host = hostInput.disabled ? '' : hostInput.value.trim();
-            load(true);
+            view.date = dateInput.value;
+            view.host = hostInput.value.trim();
+            writeAddress(false);
+            load(true, debounce);
         }
 
-        // 分类芯片只重画已载列表（不动分页/详情/导出），默认「全部」保持完整历史。
-        function setKind(kind) {
-            if (!KIND_LABELS[kind] || view.kind === kind) return;
+        function setKind(kind, restoring) {
+            if (view.kind === kind) return;
             view.kind = kind;
             listTitle.textContent = kind === 'all' ? '全部会议' : KIND_LABELS[kind] + '会议';
             kindButtons.forEach(function (btn) {
                 btn.setAttribute('aria-pressed', btn.dataset.kind === kind ? 'true' : 'false');
             });
-            renderRows();
-            renderListState();
-            updateFoot();
+            if (!restoring) writeAddress(false);
+            if (view.ready) {
+                renderRows();
+                renderListState();
+                updateFoot();
+            }
         }
 
         // 主持人字段当前没有写入来源：API 报 host_recorded=false 时禁用筛选并写明
@@ -701,10 +767,6 @@
             hostInput.disabled = !recorded;
             hostInput.placeholder = recorded ? '按主持人筛选' : '主持人未记录';
             hostNote.hidden = recorded;
-            if (!recorded && view.host) {
-                view.host = '';
-                hostInput.value = '';
-            }
         }
 
         function todayStamp() {
@@ -714,21 +776,25 @@
         }
 
         function exportCsv() {
-            var params = new URLSearchParams();
+            if (!view.ready || exportBtn.disabled) return;
+            var token = view.seq;
+            var params = filterParams();
             params.set('format', 'csv');
-            if (view.q) params.set('q', view.q);
-            if (view.date) params.set('date', view.date);
-            if (view.host) params.set('host', view.host);
             exportBtn.disabled = true;
             exportStatus.textContent = '正在导出…';
             apiGet('/api/history/meetings?' + params.toString())
                 .then(function (response) {
                     if (!response.ok) throw new Error('HTTP ' + response.status);
+                    if (token !== view.seq) return;
+                    if (view.host && response.headers.get('X-Kunyu-Host-Filter-Applied') !== '1') {
+                        return blockList('主持人条件未生效，未导出。请刷新重试。');
+                    }
                     var rows = response.headers.get('X-Kunyu-Export-Rows') || '';
                     exportStatus.textContent = '已导出 ' + rows + ' 场';
                     return response.blob();
                 })
                 .then(function (blob) {
+                    if (token !== view.seq || !blob) return;
                     var url = URL.createObjectURL(blob);
                     var link = document.createElement('a');
                     link.href = url;
@@ -739,9 +805,9 @@
                     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
                 })
                 .catch(function () {
-                    exportStatus.textContent = '导出失败，重试';
+                    if (token === view.seq) exportStatus.textContent = '导出失败，重试';
                 })
-                .then(function () { exportBtn.disabled = false; });
+                .then(function () { if (token === view.seq) exportBtn.disabled = !view.ready; });
         }
 
         function showDetailState(kind, title, text) {
@@ -841,10 +907,11 @@
             showDetailState('doc');
         }
 
-        function openDetail(instanceId) {
+        function openDetail(instanceId, restoring) {
             if (!instanceId) return;
             // 详情与列表独立；即使重新打开同一场，也只接受最后一次请求。
             var token = ++view.detailSeq;
+            var fromList = !view.detailId;
             view.detailId = String(instanceId);
             listView.hidden = true;
             detailView.hidden = false;
@@ -854,9 +921,7 @@
             detailExtra.replaceChildren();
             detailExtra.hidden = true;
             showDetailState('loading', '正在读取会议纪要…', '');
-            try {
-                history.replaceState(null, '', location.pathname + '?id=' + encodeURIComponent(view.detailId));
-            } catch (e) { /* file:// 等场景忽略 */ }
+            if (!restoring) writeAddress(fromList);
             apiGet('/api/history/meetings/' + encodeURIComponent(view.detailId))
                 .then(function (response) {
                     if (response.status === 401) throw new Error('unauthorized');
@@ -898,37 +963,85 @@
                 });
         }
 
-        function closeDetail() {
+        function showList() {
             ++view.detailSeq;
+            var selected = visibleItems().findIndex(function (item) {
+                return (item.meeting_key || item.instance_id) === view.detailId;
+            });
             view.detailId = '';
             detailView.hidden = true;
             listView.hidden = false;
             detailExtra.replaceChildren();
             detailExtra.hidden = true;
-            try {
-                history.replaceState(null, '', location.pathname);
-            } catch (e) { /* ignore */ }
-            var first = rowsBody.querySelector('.hist-row');
-            if (first) first.focus();
+            docBox.replaceChildren();
+            var row = rowsBody.children[selected] || rowsBody.firstElementChild;
+            // popstate 之后浏览器才滚到 URL 的片段；待其完成，再定位回所读的那场。
+            if (row) setTimeout(function () {
+                if (!listView.hidden && row.isConnected) row.focus();
+            }, 0);
         }
 
-        qInput.addEventListener('input', function () {
-            clearTimeout(qInput._timer);
-            qInput._timer = setTimeout(applyFilters, 260);
-        });
-        dateInput.addEventListener('change', applyFilters);
+        function closeDetail() {
+            if (history.state && history.state.fromHistoryList) return history.back();
+            showList();
+            writeAddress(false);
+        }
+
+        function guardLink(reason) {
+            linkError = reason;
+            // 非法日期会被日期控件强制清空；要求显式清除，避免下一次编辑退成全量。
+            [qInput, dateInput].concat(kindButtons).forEach(function (el) { el.disabled = !!reason; });
+        }
+
+        function restoreAddress() {
+            var params = new URLSearchParams(location.search);
+            var q = (params.get('q') || '').trim();
+            var host = (params.get('host') || '').trim();
+            var day = (params.get('date') || '').trim();
+            var kind = params.get('kind') || 'all';
+            var wanted = (params.get('id') || '').trim();
+            var changed = !view.seq || linkError || view.q !== q || view.host !== host || view.date !== day;
+            qInput.value = q;
+            hostInput.value = host;
+            dateInput.value = day;
+            if (host) hostField.hidden = false;
+            var error = '';
+            if (FILTERS.concat(['kind', 'id']).some(function (key) {
+                return params.has(key) && (params.getAll(key).length !== 1 || !params.get(key).trim());
+            })) error = '链接中的条件为空或重复，请清除后重新筛选。';
+            else if (day && (!/^\d{4}-\d{2}-\d{2}$/.test(day) || dateInput.value !== day)) {
+                error = '链接日期无效，请清除后重新选择日期。';
+            } else if (!Object.prototype.hasOwnProperty.call(KIND_LABELS, kind)) {
+                error = '链接中的分类无效，请清除后重新筛选。';
+            } else if (longFilter(q, host)) {
+                error = '会议名称和主持人请分别控制在 200 字以内。';
+            } else if ((wanted && !/^[A-Za-z0-9._:-]{1,128}$/.test(wanted)) ||
+                       qInput.value !== q || hostInput.value !== host) {
+                error = '链接中的条件无效，请清除后重新筛选。';
+            }
+            guardLink(error);
+            if (error) hostInput.disabled = true;
+            view.q = q;
+            view.date = day;
+            view.host = host;
+            setKind(error ? 'all' : kind, true);
+            if (error || changed) load(true);
+            if (wanted && !error) openDetail(wanted, true);
+            else if (view.detailId) showList();
+        }
+
+        window.addEventListener('popstate', restoreAddress);
+        qInput.addEventListener('input', function () { applyFilters(true); });
+        dateInput.addEventListener('change', function () { applyFilters(false); });
         kindButtons.forEach(function (btn) {
             btn.addEventListener('click', function () { setKind(btn.dataset.kind); });
         });
-        hostInput.addEventListener('input', function () {
-            clearTimeout(hostInput._timer);
-            hostInput._timer = setTimeout(applyFilters, 260);
-        });
+        hostInput.addEventListener('input', function () { applyFilters(true); });
         clearBtn.addEventListener('click', function () {
-            qInput.value = '';
-            dateInput.value = '';
-            hostInput.value = '';
-            applyFilters();
+            guardLink('');
+            qInput.value = dateInput.value = hostInput.value = '';
+            setKind('all', true);
+            applyFilters(false);
             qInput.focus();
         });
         listStateClear.addEventListener('click', function () { clearBtn.click(); });
@@ -949,14 +1062,7 @@
             if (event.key === 'Escape' && !detailView.hidden) closeDetail();
         });
 
-        (function boot() {
-            load(true);
-            var wanted = '';
-            try {
-                wanted = (new URLSearchParams(location.search).get('id') || '').trim();
-            } catch (e) { wanted = ''; }
-            if (wanted) openDetail(wanted);
-        })();
+        restoreAddress();
     })();
 </script>
 </body>
