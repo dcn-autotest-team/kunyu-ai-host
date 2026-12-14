@@ -39,3 +39,4 @@ tests.test_history_minutes_static
 tests.test_history_voice_pages_static
 tests.test_preflight_page_static
 tests.test_recap_page
+tests.test_migrate_record_dir
