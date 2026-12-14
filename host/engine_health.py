@@ -8,8 +8,8 @@ server 侧的 `/api/admin/health/ready` 目前把 ASR 探针写死到 ``HOST_ASR
 
 只读：不合成音频、不发聊天（``deep=True`` 才做一次最小模型调用）。
 
-    python3 -I -m host.engine_health --json
-    python3 -I -m host.engine_health --json --deep
+    python3 -m host.engine_health --json        # 在仓库根目录运行
+    python3 -m host.engine_health --json --deep
 """
 from __future__ import annotations
 
