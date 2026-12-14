@@ -20,6 +20,7 @@ vllm-omni 的 OpenAI 接口在请求缺 ``voice`` 时会回落到默认 speaker 
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import sys
@@ -73,10 +74,10 @@ def _log(msg: str) -> None:
 
 
 async def _proxy(request: web.Request) -> web.StreamResponse:
-    path = request.path_qs
     is_speech = request.path == "/v1/audio/speech" and request.method == "POST"
 
     body_bytes = None
+    streaming_speech = False
     if is_speech:
         try:
             raw = await request.read()
@@ -84,6 +85,7 @@ async def _proxy(request: web.Request) -> web.StreamResponse:
                 return web.json_response({"error": {"message": "请求体过大"}}, status=413)
             payload = json.loads(raw.decode("utf-8") or "{}")
             fixed, notes = sanitize_speech_request(payload, DEFAULT_VOICE)
+            streaming_speech = fixed.get("stream") is True
             body_bytes = json.dumps(fixed, ensure_ascii=False).encode("utf-8")
             for note in notes:
                 _log(f"[voice-proxy] {request.remote} {note}")
@@ -95,9 +97,31 @@ async def _proxy(request: web.Request) -> web.StreamResponse:
     elif request.method in ("POST", "PUT", "PATCH"):
         body_bytes = await request.read()
 
+    if not streaming_speech:
+        return await _forward(request, body_bytes)
+
+    # web.run_app does not cancel handlers on disconnect by default. While
+    # awaiting a first byte (or a stalled stream), no write notices that the
+    # next turn has superseded this one. Close only this speech connection;
+    # leave all unrelated requests, including non-idempotent routes, alone.
+    job = asyncio.create_task(_forward(request, body_bytes))
+    try:
+        while not job.done():
+            transport = request.transport
+            if not transport or transport.is_closing():
+                job.cancel()
+                break
+            await asyncio.wait({job}, timeout=.1)
+        return await job
+    finally:
+        job.cancel()
+        await asyncio.gather(job, return_exceptions=True)
+
+
+async def _forward(request: web.Request, body_bytes: bytes | None) -> web.StreamResponse:
     headers = {k: v for k, v in request.headers.items()
                if k.lower() not in ("host", "content-length")}
-    downstream = f"{UPSTREAM}{path}"
+    downstream = f"{UPSTREAM}{request.path_qs}"
     timeout = ClientTimeout(total=None, sock_connect=10, sock_read=300)
 
     async with ClientSession(timeout=timeout) as session:
