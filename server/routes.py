@@ -938,6 +938,14 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[MEETING] failed to register meeting routes: %s", e)
 
+    # 会议模板与复用（#338）：我的模板只存环节/时长/要点，独立于 meeting_host/
+    try:
+        from server.template_routes import setup_template_routes
+        setup_template_routes(app)
+        logger.info("[TEMPLATE] meeting template routes enabled at /api/templates")
+    except Exception as e:
+        logger.warning("[TEMPLATE] failed to register template routes: %s", e)
+
     from server.history_routes import setup_history_routes
     setup_history_routes(app)
 

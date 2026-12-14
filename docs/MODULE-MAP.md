@@ -121,6 +121,8 @@ share_token.py               单场纪要分享令牌：HMAC 签发/校验、过
 share_registry.py            分享注册表（#323）：token hash 登记、单条撤销、访问计数；独立 SQLite meeting_host/minutes/share_links.db
 meeting_session.py           活跃会议的编导私有数据；不控制舞台
 rehearsal_plan.py            彩排节目单持久化（按 rundown_id 存取 plan/version）
+template_store.py            会议模板持久化（#338）：data/templates/<uuid4>.json，只存环节/时长/要点
+template_routes.py           会议模板 API（#338）：GET/POST /api/templates、GET /api/templates/{id}
 history_routes.py            会议历史只读 API（/api/history/meetings、单场纪要）
 minutes_actions_routes.py     纪要待办 API：GET/PATCH /api/host/minutes/actions + CSV（#326）
 programme_routes.py          节目设置 API
