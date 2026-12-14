@@ -191,6 +191,30 @@ class ShareTokenTest(unittest.TestCase):
                     "v1.%s" % parts[1], "not-a-token"):
             self.assertIsNone(share_token.parse_share_token(bad), bad)
 
+    def test_noncanonical_tag_encoding_is_rejected(self):
+        """#248：tag 末字符低 4 位是填充位；非规范写法一律拒绝。"""
+        import string
+        token = share_token.mint_share_token(MEET_A)
+        version, body, tag = token.split(".")
+        alphabet = string.ascii_uppercase + string.ascii_lowercase + string.digits + "-_"
+        self.assertEqual(len(tag), 22)
+        last = alphabet.index(tag[-1])
+        variants = [alphabet[(last & 0x30) | pad] for pad in range(16)
+                    if ((last & 0x30) | pad) != last]
+        self.assertEqual(len(variants), 15)
+        for ch in variants:
+            with self.subTest(pad_char=ch):
+                self.assertIsNone(share_token.parse_share_token(
+                    f"{version}.{body}.{tag[:-1]}{ch}"))
+        self.assertIsNotNone(share_token.parse_share_token(token))
+        # 标准字母表的等价写法（urlsafe 解码也接受 +/）同样不是规范编码。
+        for old, new in (("-", "+"), ("_", "/"), ("-", "/"), ("_", "+")):
+            if old in tag:
+                self.assertIsNone(share_token.parse_share_token(
+                    f"{version}.{body}.{tag.replace(old, new)}"))
+        # 多余 "=" 填充不是本格式（读得懂也必须拒）。
+        self.assertIsNone(share_token.parse_share_token(f"{version}.{body}.{tag}="))
+
 
 class PublicMinutesShareRoutesTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):

@@ -16,7 +16,9 @@
                 [A-Za-z0-9_-]（与该 id 的生成方一致），exp_ms 为 Unix 毫秒。
     hmac_tag  = HMAC-SHA256(key, "v1.<payload_b64>") 的前 16 字节
                 （128-bit 截断标签；token 长度可控，伪造概率仍可忽略）。
-    base64url 编码不带 "=" 填充。
+    base64url 编码不带 "=" 填充。签名校验只接受规范编码：16 字节 tag 的
+    22 个字符里，末字符低 4 位是填充位，重编码不等于原文（被改过）一律
+    拒绝，否则同一签名有多种写法，与「不可篡改」冲突（#248）。
 
 密钥与轮换
 ----------
@@ -48,6 +50,7 @@ DEFAULT_TTL_SEC = 24 * 3600
 MAX_TTL_SEC = 7 * 24 * 3600
 MEETING_ID_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 _TAG_BYTES = 16  # 128-bit truncated HMAC tag
+_TAG_B64_LEN = 22  # 16 字节 base64url 无填充长度：末字符 2 位有效 + 4 位填充
 
 _warned_missing_key = False
 TOKEN_VERSION = "v1"
@@ -145,10 +148,18 @@ def parse_share_token(token, *, now=None) -> dict | None:
     if len(parts) != 3 or parts[0] != TOKEN_VERSION:
         return None
     _, body, tag_b64 = parts
+    # #248：base64url 解码不校验末字符低 4 位填充位，只比解码字节会接受同一
+    # tag 的多种写法。先要求「重编码 == 原文」（规范形式），任何字符改动、
+    # 标准字母表替代（+/）或多余填充都会在这里被拒。
+    if len(tag_b64) != _TAG_B64_LEN:
+        return None
     try:
         provided_tag = _b64d(tag_b64)
         payload = _b64d(body).decode("utf-8")
     except (binascii.Error, UnicodeDecodeError, ValueError):
+        return None
+    canonical_tag = _b64e(provided_tag)
+    if not hmac.compare_digest(canonical_tag, tag_b64):
         return None
     expected_tag = _tag(key, f"{TOKEN_VERSION}.{body}")
     if not hmac.compare_digest(provided_tag, expected_tag):
