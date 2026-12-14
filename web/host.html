@@ -4265,8 +4265,8 @@ async function startLoopback(retried = false) {
                 if (!resp.ok || data.code) throw new Error(data.message || 'start failed');
             }
             meetingStarted = true;
-            // 服务端已把本次 sessionid 登记为会议实例；本页后续 KB/纪要按实例。
-            if (!meetingInstance && hostSession) saveMeetingInstance(hostSession);
+            // 保留画面再开时，节目 sessionid 不变，但会议实例必须换新。
+            if (!meetingInstance && hostSession) saveMeetingInstance(data.data?.instance_id || hostSession);
         }
         try { sessionStorage.setItem(SS_ATTACHED, '1'); } catch (e) {}
         if (cap) {
@@ -4352,7 +4352,7 @@ async function startPlaybackOnly() {
         if (!resp.ok || data.code) throw new Error(data.message || 'start failed');
         liveMeeting = true;
         inputRunning = false;
-        if (!meetingInstance && sessionid) saveMeetingInstance(sessionid);
+        if (!meetingInstance && sessionid) saveMeetingInstance(data.data?.instance_id || sessionid);
         startPolling();
         refreshStatus();
         showError('已以「仅播放」模式开始：主持人正常播报，本次不听会。接好音频设备后可点「恢复听会」。');
@@ -4407,6 +4407,7 @@ function stopConfirmText() {
 // 原生 confirm 会阻塞主线程；浏览器收音的 onaudioprocess 也跑在主线程，弹框停留会漏 ASR 帧。
 // 改成页内 DOM 弹层：不阻塞事件循环，取消/确认都复用同一套原收尾路径。
 let stopConfirmReturnFocus = null;
+let stopConfirmInstance = '';
 
 function openStopConfirm() {
     if (stopping) return;
@@ -4418,6 +4419,7 @@ function openStopConfirm() {
     if (title) title.textContent = lines[0] || '要结束本场会议吗？';
     if (body) body.textContent = lines.slice(1).join('\n');
     stopConfirmReturnFocus = document.activeElement;
+    stopConfirmInstance = meetingInstance;
     mask.classList.add('is-open');
     // 不让 Enter 连按误结束会议；延迟一帧仍需确认弹层是当前最上层。
     const cancel = document.getElementById('stopConfirmCancel');
@@ -4483,6 +4485,10 @@ async function stopHost() {
 }
 
 async function performStopHost() {
+    // 以打开确认框时的本场为准；旧标签页迟到的确认不能结束新一场。
+    const closingInstance = stopConfirmInstance;
+    if (closingInstance !== meetingInstance) return showError('会议已变化，请刷新确认。');
+    const captureAtStop = browserCapture;
     const btn = document.getElementById('btnStop');
     stopping = true;
     btn.disabled = true;
@@ -4490,20 +4496,28 @@ async function performStopHost() {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 60000);
     let stopped = false;
+    let stoppedMeetingId = '';
     try {
-        const resp = await fetch('/api/host/stop', { method: 'POST', signal: ctrl.signal });
+        const options = { method: 'POST', signal: ctrl.signal };
+        if (closingInstance) {
+            options.headers = { 'Content-Type': 'application/json' };
+            options.body = JSON.stringify({ instance_id: closingInstance });
+        }
+        const resp = await fetch('/api/host/stop', options);
+        if (resp.status === 409) return showError('会议已变化或尚未结束，请刷新确认。');
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) throw new Error(data.message || 'stop failed');
         stopped = true;
+        stoppedMeetingId = data.data?.meeting_id || closingInstance;
         // 收尾会议实例（幂等）：服务端把 registry 记录置 closed 并断开节目会话。
-        if (meetingInstance) {
+        if (closingInstance) {
             try {
                 const closeResp = await fetch('/api/meeting/close', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ instance_id: meetingInstance }),
+                    body: JSON.stringify({ instance_id: closingInstance }),
                 });
                 if (closeResp.ok || closeResp.status === 409) {
-                    saveMeetingInstance('');
+                    if (meetingInstance === closingInstance) saveMeetingInstance('');
                 } else {
                     console.warn('[host] meeting close failed:', closeResp.status);
                 }
@@ -4519,13 +4533,14 @@ async function performStopHost() {
             showError('没有结束成功，请再点一次「结束并出纪要」。');
         }
     } finally {
-        stopBrowserCapture();
+        if (browserCapture === captureAtStop) stopBrowserCapture();
         clearTimeout(timer);
         stopping = false;
         updateButtons();
         await refreshStatus();
         // 「结束并出纪要」的承诺要在页面上兑现：收尾成功后直接展开本场纪要。
-        if (stopped && lastBrain && lastBrain.state === 'closed' && lastBrain.minutes_path) {
+        if (stopped && lastBrain && lastBrain.state === 'closed' && lastBrain.minutes_path
+            && (!stoppedMeetingId || !lastBrain.meeting_id || lastBrain.meeting_id === stoppedMeetingId)) {
             openMinutesDrawer();
         }
     }
