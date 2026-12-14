@@ -134,6 +134,7 @@ monitor_routes.py            监控 API + 后台采样
 client_abort.py              客户端断开日志降噪：断开类 WARNING，真错误仍 ERROR
 probe_manager.py             后台链路探针
 kb_routes.py                 会议知识库 HTTP API
+kb_brief_routes.py           会前 Brief 只读 API：GET /api/kb/brief（资料简报 + 文档清单，不写盘）
 deck_routes.py               PPT/演示文稿转换：只有展平页离开任务沙箱
 show_materials.py            编导私有只读资料查询；不触发任何演出效果
 stage_audio.py               舞台独立 PCM 提醒音轨（不依赖数字人）

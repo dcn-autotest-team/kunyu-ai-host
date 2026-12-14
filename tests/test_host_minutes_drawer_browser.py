@@ -56,6 +56,14 @@ class HostMinutesBrowser(unittest.TestCase):
             path = url.path[len(prefix):]
             if url.netloc != "drawer.test" or not url.path.startswith(prefix + "/"):
                 return route.abort()
+            # #333 会前 Brief 复用纪要接口；本用例只验证抽屉，先给空数据隔离。
+            if route.request.headers.get("x-kunyu-brief") == "1":
+                if path == "/api/kb/brief":
+                    return route.fulfill(json={"code": 0, "data": {
+                        "brief_ready": False, "brief_md": "", "docs": []}})
+                if path == "/api/host/minutes/list":
+                    return route.fulfill(json={"code": 0, "data": {"items": []}})
+                return route.fulfill(json={"code": 0, "data": {}})
             if path == "/api/host/stop" and route.request.method == "POST":
                 self.closed = True
                 return route.fulfill(json={"code": 0, "data": {}})
