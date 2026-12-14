@@ -473,7 +473,7 @@ a:hover { color: var(--kt-red-ink); }
 <div id="message" role="status" aria-atomic="true"></div></main>
 <dialog id="planDesk" aria-label="编辑与彩排"><div class="line"><strong>编辑与彩排</strong><button id="leaveDesk">取消返回</button></div><iframe title="彩排节目单编辑器" id="deskFrame"></iframe></dialog>
 <script src="assets/js/title-card.js?v=20261213-1"></script>
-<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261213-presenter-plan"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1"></script><script src="assets/js/host-rundown.js?v=20261213-presenter-plan"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261213-presenter-plan"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1"></script><script src="/assets/js/director-agenda-board.js?v=20261213-next-step&amp;presenter=1"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
+<script src="assets/js/director-phase-clock.js?v=1"></script><script src="assets/js/stage-cover-url.js?v=20261210-standby"></script><script src="/assets/js/meeting-agenda-entry.js?v=20261215-wings"></script><script src="/assets/js/presentation-desk.js?v=20261211-inline&amp;materials=1"></script><script src="/assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1"></script><script src="assets/js/host-rundown.js?v=20261213-presenter-plan"></script><script src="/assets/js/rehearsal-plan-client.js?v=20261213-presenter-plan"></script><script src="/assets/js/console-rehearsal.js?v=20261211-lease-clock&amp;notice_stop=1&amp;take_receipt=1&amp;runshow=1&amp;notice_preset=1"></script><script src="/assets/js/director-agenda-board.js?v=20261213-next-step&amp;presenter=1"></script><script src="assets/js/director-inline-ai.js?v=20261213-ai-draft&amp;inline=3"></script><script>
 const $=id=>document.getElementById(id), rehearsalOn=()=>!!(window.KunyuRehearsal&&KunyuRehearsal.enabled), labels={agenda:'会议议程'};
 const sourceDefs=[['数字人主持','主画面','avatar'],['嘉宾名牌','姓名与头衔','guest'],['品牌待机','待机画面','standby']];
 const extracts={'年度工作摘要':'本次会议将回顾年度重点项目，并公布下一阶段的安排。','嘉宾介绍':'欢迎本场分享嘉宾，就项目实践与现场观众交流。'};
@@ -872,12 +872,14 @@ function paintProgramCaption(){
 }
 function paint(){syncOutputs();for(const [id,o] of [['program',override?{kind:'black',text:override}:pg],['preview',avatarDraft||pv]]){const n=$(id);n.className='pic '+o.kind;n.querySelector('b').textContent=o.kind==='avatar'?'':o.text;
  window.KunyuTitleCard?.paint(n,o.kind==='card'&&o.titleStyle!=null?o.text:null,o.titleStyle);
- const wings=o.kind==='avatar'&&id==='preview'&&o===avatarDraft&&presenterDraft()&&$('stagePresenterChoice')?.value==='a924-glide-b';
+ const confirmed=window.KunyuRehearsal?.state?.display?.presenter;
+ const choice=id==='preview'&&o===avatarDraft?$('stagePresenterChoice')?.value:null;
+ const wings=o.kind==='avatar'&&(choice||confirmed||'a924-glide-b')==='a924-glide-b';
  if(id==='preview')n.toggleAttribute('data-a924-preview',!!wings);
  const named=o.kind==='avatar'&&o.avatar;
  const source=$(id+'Source');
  const title=String(o.text||'').trim();
- const label=wings?'鲲泰双翼 · 预览':o.kind==='avatar'?(named?([named.name,o.voice?.label].filter(Boolean).join(' · ')||title):title):o.kind==='black'?(title?'黑屏 · '+title:'黑屏'):(title||'无上屏内容');
+ const label=wings?(id==='program'?'鲲泰双翼':'鲲泰双翼 · 预览'):o.kind==='avatar'?(named?([named.name,o.voice?.label].filter(Boolean).join(' · ')||title):title):o.kind==='black'?(title?'黑屏 · '+title:'黑屏'):(title||'无上屏内容');
  if(source.textContent!==label)source.textContent=source.title=label;
  // 草稿里指定了形象就用它；否则用节目当前启用的形象，不能回退到固定宣传图。
  const avatar=o.kind==='avatar'?(o.avatar||activeAvatar):null;
@@ -891,7 +893,7 @@ function paint(){syncOutputs();for(const [id,o] of [['program',override?{kind:'b
    }
  }
  if(o.kind!=='guest'||!o.photo)img?.remove();
- n.setAttribute('aria-label',o.text);
+ n.setAttribute('aria-label',wings?label:o.text);
  n.style.backgroundImage=wings?'url("assets/a924-stage-poster.webp")':(o.kind==='standby'||o.kind==='slides')?'url("'+o.url+'")':avatar?(avatar.stage?'url("/api/avatar/'+encodeURIComponent(avatar.id)+'/stage")':avatar.poster?'url("/api/avatar/'+encodeURIComponent(avatar.id)+'/poster")':avatar.thumb?'url("/api/avatar/'+encodeURIComponent(avatar.id)+'/thumbnail")':'none'):'';
 }
 paintDeckMonitor();
@@ -1263,7 +1265,7 @@ function profileWouldInterrupt(f, state=KunyuRehearsal.state){
 }
 // A pending browser composition never authorizes activating the hidden human profile.
 function hiddenProfileWouldApply(){
- return presenterDraft()&&$('stagePresenterChoice')?.value==='a924-glide-b'&&
+ return $('stagePresenterChoice')?.value==='a924-glide-b'&&
    (!avatarDraft?.voice||avatarDraft.voice.keepCurrent||avatarDraft.avatar.id!==activeAvatar?.id);
 }
 function avatarTakeGate(){
@@ -1575,14 +1577,14 @@ function selectSource(kind){
        let busy=false,touched=false,failedAt=''; const authorized=()=>{const s=KunyuRehearsal.state,st=KunyuRehearsal.status();
          return rehearsalOn()&&st.writable&&st.stageOnline&&!rehearsalSafe()&&!rundownProblem&&planId===rundownId&&
            ['avatar_live','lower_third'].includes(s?.program?.scene)&&s?.graphic?.program?.layout!=='full'&&s?.graphic?.program?.kind!=='deck'&&s?.program?.data?.note!=='kunyu:title-card';};
-       const syncPresenter=()=>{const current=KunyuRehearsal.state?.display?.presenter||'native';
-         if(!touched&&!busy)select.value=current==='native'&&planned()===procedural.id?procedural.id:current;
+       const syncPresenter=()=>{const current=KunyuRehearsal.state?.display?.presenter||procedural.id;
+         if(!touched&&!busy)select.value=planned()||current;
          // A storage restore may finish after the library is mounted.
-         if(planned()&&wrap.parentNode===library){
+         if((planned()||current===procedural.id)&&wrap.parentNode===library){
            const card=el('div','');card.className='host-library';card.append(wrap);face.before(card);
            head.textContent='本场主持画面';
          }
-         const wings=!!planned()&&select.value===procedural.id;
+         const wings=select.value===procedural.id;
          face.hidden=profileHint.hidden=wings;
          if(avatarDraft&&$('preview').hasAttribute('data-a924-preview')!==wings)paint();
          if(wings&&avatarDraft&&hiddenProfileWouldApply())$('take').disabled=true;
@@ -1598,20 +1600,20 @@ function selectSource(kind){
          if(hint.textContent!==text)hint.textContent=text;};
        async function applyPresenter(){if(busy||!authorized())return;
          const presenter=select.value,lease=KunyuRehearsal.status().leaseId,meeting=meetingWorkspaceKey,
-           previous=KunyuRehearsal.state?.display?.presenter||'native';
+           previous=KunyuRehearsal.state?.display?.presenter||procedural.id;
          busy=true;failedAt='';syncPresenter();
          try{const r=await KunyuRehearsal.command('presenter_set',{presenter,confirm:true},{
            guard:(s,st)=>tools.isConnected&&ticket===uploadTicket&&select.value===presenter&&st.leaseId===lease&&meeting===meetingWorkspaceKey&&
-             (s?.display?.presenter||'native')===previous&&authorized()});
+             (s?.display?.presenter||procedural.id)===previous&&authorized()});
            if(r.degraded||r.stage_result?.applied!==true||r.stage_result?.presenter!==presenter){
-             if(r.state?.display&&(r.state.display.presenter||'native')===previous)failedAt=previous;
+             if(r.state?.display&&(r.state.display.presenter||procedural.id)===previous)failedAt=previous;
              throw Error('未收到主舞台画面确认');
            }
            rememberChoice(presenter);touched=false;note(presenter==='native'?'已切回真人':'鲲泰双翼已上屏','stage');
          }catch(err){failedAt||='unknown';note(err.message,'error',err.name==='AbortError'||/Failed to fetch|NetworkError|network error|Load failed/i.test(err.message)?'切换未确认，请先核对大屏':err.message)}finally{busy=false;syncPresenter();}}
        select.onchange=()=>{
          failedAt='';touched=true;
-         if(select.value===(KunyuRehearsal.state?.display?.presenter||'native'))rememberChoice(select.value);
+         if(select.value===(KunyuRehearsal.state?.display?.presenter||procedural.id))rememberChoice(select.value);
          syncPresenter();paint();avatarTakeGate();syncPresenter();
        };select.onfocus=syncPresenter;
        wrap.className='host-surface-choice';

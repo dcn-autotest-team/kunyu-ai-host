@@ -284,7 +284,7 @@
         const intended = embedded ? programme.embeddedPresenter :
             !pageMeetingKey && window.KunyuRehearsalPlan?.presenterFor?.(pageRundown);
         const wings = programme.supportsWings && (live?.enabled && live.state?.meeting?.running
-            ? live.state.display?.presenter : intended) === 'a924-glide-b';
+            ? live.state.display?.presenter : intended || live?.state?.display?.presenter || 'a924-glide-b') === 'a924-glide-b';
         if (programme.wings === !!wings) return;
         programme.wings = !!wings;
         window.KunyuRehearsalWings?.show(programme.wings);
