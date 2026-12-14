@@ -136,12 +136,17 @@ class MinutesPageTest(unittest.TestCase):
             arg=marker, timeout=10000)
 
     def assert_toolbar(self, page):
-        """顶栏只保留下载 PDF 图标，不再暴露原始 Markdown 入口。"""
+        """顶栏不再暴露原始 Markdown 入口；复制/导出文案必须与真实行为一致（#247）。"""
         self.assertEqual(page.locator("#rawLink").count(), 0)
-        self.assertEqual(page.inner_text("#downloadPdf").strip(), "")
-        self.assertEqual(page.get_attribute("#downloadPdf", "aria-label"), "下载 PDF")
-        self.assertEqual(page.get_attribute("#downloadPdf", "title"), "下载 PDF（在打印对话框中选择“另存为 PDF”）")
-        self.assertEqual(page.locator("#downloadPdf svg use").count(), 1)
+        # 「复制全文」是真实控件（说明里承诺的「阅读、复制、导出」要能兑现）
+        self.assertEqual(page.locator("#copyMinutes").count(), 1)
+        self.assertIn("复制", page.inner_text("#copyMinutes"))
+        self.assertEqual(page.get_attribute("#copyMinutes", "aria-label"), "复制纪要全文")
+        # 「下载 PDF」实际是 window.print()，文案要写清楚
+        self.assertEqual(page.get_attribute("#downloadPdf", "aria-label"), "打印 / 另存为 PDF")
+        self.assertEqual(page.get_attribute("#downloadPdf", "onclick"), "window.print()")
+        self.assertIn("打印", page.inner_text("#downloadPdf"))
+        self.assertEqual(page.locator("#downloadPdf svg").count(), 1)
 
     def test_rail_lists_all_meetings_and_opens_latest(self):
         context, page, errors, console_errors = self.open_page()
@@ -217,6 +222,63 @@ class MinutesPageTest(unittest.TestCase):
         self.assertIn("还没有纪要", page.inner_text("#railList"))
         page.wait_for_selector("#paper .empty-copy h3", timeout=10000)
         self.assertIn("还没有可显示的纪要", page.inner_text("#paper"))
+        self.assertEqual(errors, [])
+        context.close()
+
+    def test_copy_button_copies_full_text_and_toasts(self):
+        context, page, errors, console_errors = self.open_page()
+        page.wait_for_selector("#railList .rail-item", timeout=10000)
+        self.wait_doc(page, "第一份结论")
+        page.wait_for_function(
+            "() => !document.getElementById('copyMinutes').disabled", timeout=10000)
+        # 用页面内探针替掉剪贴板，真点按钮、取实际写进剪贴板的文本
+        page.evaluate("""() => {
+            window.__copied = null;
+            Object.defineProperty(navigator, 'clipboard', {
+                configurable: true,
+                value: {writeText: (text) => { window.__copied = text; return Promise.resolve(); }},
+            });
+        }""")
+        page.click("#copyMinutes")
+        page.wait_for_function("() => window.__copied !== null", timeout=5000)
+        copied = page.evaluate("() => window.__copied")
+        paper_text = page.inner_text("#paper")
+        self.assertIn("第一份结论", copied)
+        self.assertIn("议程", copied)
+        # 复制的是当前显示的整份正文（全文），不是只言片语
+        self.assertEqual(copied.strip(), paper_text.strip())
+        page.wait_for_selector("#copyToast.is-visible", timeout=3000)
+        self.assertIn("已复制", page.inner_text("#copyToast"))
+        self.assertEqual(errors, [])
+        self.assertEqual(console_errors, [])
+        context.close()
+
+    def test_copy_button_falls_back_when_clipboard_api_missing(self):
+        context, page, errors, _ = self.open_page()
+        page.wait_for_selector("#railList .rail-item", timeout=10000)
+        self.wait_doc(page, "第一份结论")
+        page.wait_for_function(
+            "() => !document.getElementById('copyMinutes').disabled", timeout=10000)
+        page.evaluate("""() => {
+            window.__execCalls = [];
+            window.__execValue = '';
+            Object.defineProperty(navigator, 'clipboard', {configurable: true, value: undefined});
+            document.execCommand = (cmd) => {
+                window.__execCalls.push(cmd);
+                const area = document.querySelector('textarea[data-copy-fallback]');
+                window.__execValue = area ? area.value : '';
+                return true;
+            };
+        }""")
+        page.click("#copyMinutes")
+        page.wait_for_function("() => window.__execCalls.length > 0", timeout=5000)
+        calls = page.evaluate("() => window.__execCalls")
+        self.assertEqual(calls, ["copy"])
+        fallback_value = page.evaluate("() => window.__execValue")
+        self.assertIn("第一份结论", fallback_value)
+        page.wait_for_selector("#copyToast.is-visible", timeout=3000)
+        # 回退用的临时 textarea 不能留在页面上
+        self.assertEqual(page.locator("textarea[data-copy-fallback]").count(), 0)
         self.assertEqual(errors, [])
         context.close()
 
