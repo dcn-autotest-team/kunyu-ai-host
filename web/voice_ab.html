@@ -9,6 +9,7 @@
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAFAFA">
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090C">
     <script src="/assets/theme.js"></script>
+    <script src="/assets/js/control-token.js?v=20261211-tokenpersist"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>音色 A/B 试听 · 鲲语</title>
     <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
@@ -57,6 +58,9 @@
         .ab-badge { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; background: var(--red-soft); color: var(--red); font-weight: 700; font-size: 12px; }
         .ab-name { font-size: 12px; color: var(--zinc-500); }
         .ab-player audio { width: 100%; height: 34px; }
+        .ab-stale { color: #B45309; font-weight: 600; }
+        .ab-player.is-retired { opacity: .52; }
+        .ab-retired { color: #B45309; font-size: 11px; font-weight: 600; }
         .ab-actions { margin-top: 10px; display: flex; gap: 6px 8px; flex-wrap: wrap; align-items: center; }
         .ab-status { color: var(--kt-text-2, var(--zinc-700)); font-size: 12px; }
         .ab-actions button:focus-visible, .toggle-names:focus-visible { outline: 2px solid var(--kt-red-ink, var(--red)); outline-offset: 3px; }
@@ -173,6 +177,13 @@
     let showNames = false;
     const pairAudio = {};
     let sequence = null;
+    let currentVoiceIds = null;
+    let staleVoices = [];
+
+    function voiceRetired(side) {
+        const name = String((manifest && manifest.voices && manifest.voices[side]) || '').trim();
+        return !!(currentVoiceIds && name && !currentVoiceIds.includes(name));
+    }
 
     function escapeHtml(value) {
         return String(value == null ? '' : value)
@@ -279,17 +290,24 @@
             return;
         }
         const cfg = manifest.config || {};
+        const stale = staleVoices.length
+            ? `<span class="ab-stale">本页样本基于 ${escapeHtml(manifest.generated_at || '未知日期')} 音色库；`
+                + staleVoices.map(side => side + '=' + escapeHtml(voiceName(side))).join('、')
+                + ' 已退役，请重新生成样本。</span>'
+            : '';
         meta.innerHTML = [
             `<span>样本：<b>${manifest.sentences.length}</b> 句</span>`,
             `<span>音色：<b>A / B</b></span>`,
             `<span>格式：<b>${escapeHtml(cfg.format || 'wav')}</b></span>`,
             `<span>语速：<b>${escapeHtml(cfg.speed || 1.0)}</b></span>`,
             `<span>生成：<b>${escapeHtml(manifest.generated_at || '—')}</b></span>`,
-        ].join('');
+            stale,
+        ].filter(Boolean).join('');
         rows.innerHTML = manifest.sentences.map((item, idx) => {
             const id = 's' + idx;
             const files = item.files || {};
             const has = side => typeof files[side] === 'string' && !!files[side].trim();
+            const retired = ['A', 'B'].some(voiceRetired);
             return `
                 <div class="ab-row">
                     <div class="ab-head">
@@ -299,16 +317,17 @@
                             <div class="ab-text">${escapeHtml(item.text || '')}</div>
                         </div>
                         <div class="ab-actions">
-                            <button type="button" id="${id}Pair" aria-describedby="${id}Index" ${has('A') && has('B') ? '' : 'disabled'} onclick="playPair('${id}')">A → B 顺序播放</button>
+                            <button type="button" id="${id}Pair" aria-describedby="${id}Index" ${has('A') && has('B') && !retired ? '' : 'disabled'} onclick="playPair('${id}')">A → B 顺序播放</button>
                             <span class="ab-status" id="${id}Status" role="status" aria-atomic="true"></span>
                         </div>
                     </div>
                     <div class="ab-players">
                         ${['A', 'B'].map(side => `
-                            <div class="ab-player">
+                            <div class="ab-player${voiceRetired(side) ? ' is-retired' : ''}">
                                 <div class="ab-player-head">
                                     <span class="ab-badge">${side}</span>
                                     <span class="ab-name" data-side="${side}">音色 ${side}</span>
+                                    ${voiceRetired(side) ? '<span class="ab-retired">已退役</span>' : ''}
                                 </div>
                                 ${has(side) ? `<audio controls preload="none" aria-label="第 ${idx + 1} 句，音色 ${side}" id="${id}${side}" src="/api/tts/ab/${encodeURIComponent(files[side])}"></audio>` : `<span class="ab-status">未提供 ${side} 音频</span>`}
                             </div>`).join('')}
@@ -340,6 +359,19 @@
             if (!payload || payload.code !== 0) throw new Error((payload && payload.message) || '接口错误');
             manifest = payload.data || {};
             render();
+        fetch('/api/host/voices', { cache: 'no-store' })
+            .then(r => r.json())
+            .then(payload => {
+                const data = (payload && payload.data) || {};
+                const list = data.voices || data.items || [];
+                const ids = list.map(v => typeof v === 'string'
+                    ? v : (v && (v.name || v.id || v.voice_id))).filter(Boolean);
+                if (!ids.length) return;
+                currentVoiceIds = ids;
+                staleVoices = ['A', 'B'].filter(voiceRetired);
+                render();
+            })
+            .catch(() => {});
         })
         .catch(err => {
             document.getElementById('meta').innerHTML = '<span>加载失败：' + escapeHtml(err.message) + '</span>';
