@@ -46,3 +46,15 @@
 .agenda-embedded .agenda-live{display:none}
 #agendaLiveFrame{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1;background:#000}
 #agendaLiveFrame[hidden]{display:none}
+
+/* 独立彩排页单栏：选中环节先看物料，不让长串词把文稿推到屏外。 */
+#meetingAgendaDesk .ma-preview-head{display:contents}
+#meetingAgendaDesk [data-a=backToCues]{display:none}
+@media(max-width:660px){
+  #meetingAgendaDesk .ma-browsing :is(.ma-preview-head,.kt-title-card,.ma-deck){order:-1}
+  #meetingAgendaDesk .ma-browsing .ma-preview-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:.5rem;overflow-wrap:anywhere}
+  #meetingAgendaDesk .ma-browsing [data-a=backToCues]{display:block;grid-area:1/2/3/3;min-height:44px}
+  #meetingAgendaDesk .ma-browsing .ma-deck-nav button{min-height:44px}
+  #meetingAgendaDesk .ma-browsing .ma-deck-page{position:relative;aspect-ratio:16/9;max-height:15rem;margin:.45rem 0}
+  #meetingAgendaDesk .ma-browsing .ma-deck-page img{position:absolute;inset:0;width:100%;height:100%;margin:0}
+}

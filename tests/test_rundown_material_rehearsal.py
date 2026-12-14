@@ -20,7 +20,7 @@ class CueDocumentRehearsal(unittest.TestCase):
         cls.addClassCleanup(cls.browser.close)
 
     def setUp(self):
-        self.p = self.browser.new_page()
+        self.p = self.browser.new_page(has_touch=True)
         self.addCleanup(self.p.close)
         self.reads, self.unexpected = [], []
         self.fail_once = None
@@ -75,6 +75,47 @@ class CueDocumentRehearsal(unittest.TestCase):
         self.p.locator("[data-cue=C]").click()
         expect(self.p.locator("[data-v=deck]")).to_be_hidden()
         self.assertEqual(self.reads,["api/show/decks/"+A+"/2.jpg","api/show/decks/"+A+"/3.jpg","api/show/decks/"+B+"/1.jpg"])
+
+    def test_handed_off_deck_is_visible_and_returns_to_its_row_on_mobile(self):
+        p = self.p
+        for css in ("meeting-agenda-desk", "meeting-agenda-page"):
+            p.add_style_tag(path=str(WEB / "assets" / (css + ".css")))
+        p.evaluate("""id => {
+          desk.destroy();
+          const root = document.querySelector('main');
+          root.id = 'meetingAgendaDesk';
+          const cues = KunyuKickoffCore.defaultProgramme.cues.slice();
+          cues[cues.length - 1] = {...cues.at(-1), kind:'human', title:'已定文稿',
+            content:'彩排串词。'.repeat(100), deck:{id,title:'财务报告',pages:3,startPage:2}};
+          window.desk = KunyuMeetingAgendaDesk.mount(root,{initialCues:cues});
+        }""", B)
+        row = p.locator('button[data-cue]').last
+        title = p.locator('.ma-title')
+        back = p.get_by_role('button', name='环节列表', exact=True)
+        for width, height in ((320, 640), (390, 844)):
+            with self.subTest(width=width):
+                p.set_viewport_size({"width": width, "height": height})
+                p.evaluate("window.scrollTo(0,document.body.scrollHeight)")
+                row.tap()
+                expect(title).to_be_focused()
+                expect(self.image).to_be_visible()
+                sticky = p.locator('main > .ma-top').bounding_box()
+                self.assertGreaterEqual(title.bounding_box()['y'], sticky['y'] + sticky['height'])
+                self.assertLessEqual(p.locator('[data-a=deckNext]').evaluate(
+                    'n => n.getBoundingClientRect().bottom'), height)
+                if width == 320:
+                    p.get_by_role("button", name="文稿下一页").tap()
+                expect(self.status).to_have_text("第 3 / 3 页")
+                back.tap()
+                p.evaluate("desk.refresh()")
+                expect(row).to_be_focused()
+                expect(row).to_have_attribute("aria-pressed", "true")
+                expect(row).to_be_in_viewport(ratio=1)
+        p.set_viewport_size({"width": 1366, "height": 768})
+        expect(back).to_be_hidden()
+        row.click()
+        expect(row).to_be_focused()
+        self.assertEqual(self.reads[-2:], [f"api/show/decks/{B}/2.jpg", f"api/show/decks/{B}/3.jpg"])
 
     def test_running_cue_owns_preview_not_previous_editor_selection(self):
         self.p.locator("[data-cue=B]").click()

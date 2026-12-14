@@ -24,7 +24,9 @@
     host.innerHTML = `<div class="ma-top"><div><h2>会议议程</h2><span data-v="summary"></span></div>
       <div class="ma-actions"><span class="ma-badge" data-v="mode"></span><button type="button" class="ma-stop" data-a="takeover" hidden>人工接管</button></div></div>
       <div class="ma-grid"><div class="ma-listbox"><h3>环节</h3><ol data-v="list"></ol></div>
-      <div class="ma-main"><div class="ma-kicker" data-v="position"></div><h3 class="ma-title" data-v="title"></h3>
+      <div class="ma-main" data-v="preview"><div class="ma-preview-head">
+        <div class="ma-kicker" data-v="position"></div><h3 class="ma-title" data-v="title" tabindex="-1"></h3>
+        <button type="button" data-a="backToCues" hidden>环节列表</button></div>
       <p class="ma-line" data-v="script"></p>
       <div class="kt-title-card" data-v="titleCard" hidden><b></b></div>
       <section class="ma-deck" data-v="deck" aria-label="彩排文稿" hidden>
@@ -132,6 +134,9 @@
         if(list.children[j]!==li)list.insertBefore(li,list.children[j]||null);
       });
       const display = (name,visible,disabled=false)=>{const b=bt(name);b.hidden=!visible;b.disabled=disabled;};
+      const browsing=!locked && host.id==='meetingAgendaDesk' && !document.body.classList.contains('agenda-embedded');
+      el('preview').classList.toggle('ma-browsing',browsing);
+      display('backToCues',browsing);
       display('start',!locked,!options.createController);display('editor',!locked);
       display('auto',!locked||phase==='waiting',phase!=='waiting'&&!options.createController);
       display('live',!locked && available()); display('takeover',!!controller && ['armed','running','waiting'].includes(phase));
@@ -227,9 +232,29 @@
       if(cards)patch.titleStyle=el('titleStyle').value;
       if(action({type:'edit',id:chosen,patch},chosen))note('本环节已更新。',true);
     }
+    // A quick second tap must not hit a different cue or start playback under the finger.
+    let jump=null;
+    function focusPreview(e,node,anchor=node){
+      if(e.detail)jump={at:e.timeStamp,x:e.clientX,y:e.clientY};
+      node.focus({preventScroll:true});
+      anchor.scrollIntoView({block:anchor===host?'start':'center',behavior:'instant'});
+    }
     async function onClick(e){
       const target=e.target.closest('button');if(!target||target.disabled||!host.contains(target))return;
-      if(target.dataset.cue&&editable()){chosen=target.dataset.cue;render();return;}
+      if(jump && editable() && e.detail && e.timeStamp-jump.at<350 &&
+         Math.hypot(e.clientX-jump.x,e.clientY-jump.y)<22)return;
+      jump=null;
+      if(target.dataset.cue&&editable()){
+        chosen=target.dataset.cue;render();
+        // Only explicit selection in the stacked layout moves focus; refreshes never scroll.
+        if(bt('backToCues').offsetWidth)focusPreview(e,el('title'),host);
+        return;
+      }
+      if(target.dataset.a==='backToCues'&&editable()){
+        const row=nodes.get(chosen)?.firstElementChild;
+        if(row)focusPreview(e,row);
+        return;
+      }
       const a=target.dataset.a;
       if(['deckPrev','deckNext','deckRetry'].includes(a)){
         if(!reading)return;
