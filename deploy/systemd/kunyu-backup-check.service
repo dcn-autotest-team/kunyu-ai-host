@@ -1,0 +1,14 @@
+[Unit]
+Description=Backup freshness/verification check (48h bundle, SQLite snapshots)
+Documentation=file:///root/kunyu-app/deploy/docs/OPS-BACKUP-SCHEDULE-20261214.md
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/root/kunyu-app
+# LOCAL/MIRROR must be the same paths the backup unit writes and the service reads.
+EnvironmentFile=-/etc/kunyu-backup/backup.env
+ExecStart=/bin/bash /root/kunyu-app/deploy150/git-backup/check-backups.sh
+TimeoutStartSec=300
+Nice=10

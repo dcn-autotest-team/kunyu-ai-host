@@ -1,0 +1,19 @@
+[Unit]
+Description=SenseVoice ASR fallback (127.0.0.1:18800, Restart=always)
+Documentation=file:///root/kunyu-app/deploy/docs/OPS-ENGINE-SUPERVISION-20261214.md
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/asr-service
+EnvironmentFile=-/etc/kunyu-engines/sensevoice.env
+# Override SENSEVOICE_PYTHON / SENSEVOICE_SERVER if the site layout differs.
+ExecStart=/bin/sh -c 'exec "${SENSEVOICE_PYTHON:-/root/asr-venv/bin/python}" "${SENSEVOICE_SERVER:-server.py}"'
+Restart=always
+RestartSec=5
+StandardOutput=append:/var/log/kunyu-sensevoice.log
+StandardError=append:/var/log/kunyu-sensevoice.log
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,15 @@
+[Unit]
+Description=Daily git bundle backup (two volumes, 48h freshness checkable)
+Documentation=file:///root/kunyu-app/deploy/docs/OPS-BACKUP-SCHEDULE-20261214.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/root/kunyu-app
+ExecStart=/bin/bash /root/kunyu-app/deploy150/git-backup/backup-git-150.sh
+TimeoutStartSec=1800
+Nice=10
+IOSchedulingClass=best-effort
+UMask=0077

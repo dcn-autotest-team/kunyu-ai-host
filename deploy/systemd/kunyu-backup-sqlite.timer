@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily SQLite snapshots at 03:50 (requires /etc/kunyu-backup/backup.env)
+
+[Timer]
+OnCalendar=*-*-* 03:50:00
+RandomizedDelaySec=15min
+Persistent=true
+AccuracySec=1min
+Unit=kunyu-backup-sqlite.service
+
+[Install]
+WantedBy=timers.target

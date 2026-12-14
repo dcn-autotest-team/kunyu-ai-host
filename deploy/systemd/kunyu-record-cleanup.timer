@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily recording retention sweep (no-op until retention is configured)
+
+[Timer]
+OnCalendar=*-*-* 04:10:00
+Persistent=true
+AccuracySec=1min
+Unit=kunyu-record-cleanup.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=Sample root/record disk usage every five minutes
+
+[Timer]
+OnActiveSec=5min
+OnUnitInactiveSec=5min
+AccuracySec=30s
+Unit=kunyu-storage-alert.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,14 @@
+[Unit]
+Description=Kunyu disk water-level event (sustained >threshold exits 1 for OnFailure)
+Documentation=file:///root/kunyu-app/deploy/docs/OPS-STORAGE-20261214.md
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/root/kunyu-app
+EnvironmentFile=-/etc/kunyu-ops/storage.env
+ExecStart=/bin/sh -c 'exec /usr/bin/python3 -I -u /root/kunyu-app/scripts/storage_ops.py guard --json --threshold "${KUNYU_DISK_ALERT_PERCENT:-90}" --sustain-min "${KUNYU_DISK_ALERT_SUSTAIN_MIN:-10}"'
+StateDirectory=kunyu-ops
+StateDirectoryMode=0700
+TimeoutStartSec=120
+Nice=10

@@ -18,3 +18,8 @@ tests.test_git_sync_recovery
 tests.test_rules_gate
 tests.test_perf_regression_gate
 tests.test_perf_result_store
+tests.test_restart_gate
+tests.test_storage_ops
+tests.test_engine_health
+tests.test_engines_reconcile
+tests.test_branch_watch
