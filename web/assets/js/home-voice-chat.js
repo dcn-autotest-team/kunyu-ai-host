@@ -1090,6 +1090,14 @@
   document.addEventListener('fullscreenchange', sync);
   window.addEventListener('kunyu-stage-media-standby', () => { viewer = true; granted = false; sync(); });
   window.addEventListener('kunyu-stage-media-granted', () => { viewer = false; granted = true; refreshMeeting(); sync(); });
+  window.addEventListener('kunyu-stage-home-restored', () => {
+    if (!viewer || window.ShowAgent?.isDisplay?.() !== false) return;
+    viewer = false;
+    // 先重新确认会议状态；请求失败仍隐藏入口。点击时照常单独检查麦克风准入。
+    meetingRunning = true;
+    refreshMeeting(true);
+    sync();
+  });
   const observer = new MutationObserver(sync);
   observer.observe(document.body, {attributes:true,attributeFilter:['class']});
   const overlay = document.getElementById('meetingPhaseOverlay');

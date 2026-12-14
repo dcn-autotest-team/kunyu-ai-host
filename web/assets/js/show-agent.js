@@ -1138,6 +1138,23 @@
         return params.get('program_output') !== '1' || document.fullscreenElement === document.documentElement;
     }
 
+    // 普通首页上的旧 SID 只是恢复线索，不能单凭它把一个空场投成大屏。
+    // 租约过期以服务端预检为准（快照可能保留上次租约），不按本机时间或后台可见性猜测。
+    function idlePersonalHome(state) {
+        const {avatar, meeting, stage, preflight} = state || {};
+        return !st.viewer && !st.standby && !params.has('show_control') && !params.has('role')
+            && window.isPersonalStagePage?.() === true && readConnState() === 'idle' && !readSessionId()
+            && !activeVideo()?.srcObject && !document.getElementById('audio')?.srcObject
+            && meeting?.running === false && meeting.state === null && meeting.phase === null
+            && meeting.starts_at === null && meeting.program_session_id === null
+            && state.program?.scene === 'avatar_live' && state.graphic?.program === null
+            && avatar?.desired === 'disconnected' && avatar.conn === 'idle' && avatar.sessionid === null
+            && avatar.speaking === false && avatar.recording === false && avatar.video?.presented === false
+            && avatar.stalled === false && stage?.stale === false
+            && stage.monitor_active === false && stage.frame?.available === false
+            && Array.isArray(preflight?.checks) && preflight.checks.find(c => c?.id === 'lease')?.ok === false;
+    }
+
     function applyBigscreen(display, fromCommand) {
         const stateOn = !!(display && display.bigscreen);
         // 编导台从“关”切到“开”是一次明确的现场指令：即使还没连上节目也要
@@ -1158,8 +1175,10 @@
         const bodyOn = !!(document.body && document.body.classList.contains('bigscreen-on'));
         // 页面还没连上节目（也没有可恢复会话）时，先不自动进大屏；
         // 否则刚打开主页就只剩一块空大屏，形象下拉/开始连接都被盖住。
-        const allowAuto = explicitOn || (typeof window.kunyuAllowAutoBigscreen === 'function'
-            ? !!window.kunyuAllowAutoBigscreen() : true);
+        const ignoreOldSession = on && !explicitOn && st.bigscreenLocal === null
+            && !shown && !bodyOn && window.storedStageSession?.() && idlePersonalHome(st.state);
+        const allowAuto = explicitOn || (!ignoreOldSession && (typeof window.kunyuAllowAutoBigscreen === 'function'
+            ? !!window.kunyuAllowAutoBigscreen() : true));
         // 这里的 enter/exit 是状态落地，不是用户本页操作，不能记成本页选择。
         st.applyingBigscreen = true;
         try {
@@ -2279,7 +2298,14 @@
         st.lastMonitorSeq = null;
         const state = extractState(data);
         if (state) {
-            applyState(state, {force: true, readOnly: viewerHello || st.viewer, stageAuthority: true});
+            const applied = applyState(state, {force: true, readOnly: viewerHello || st.viewer, stageAuthority: true});
+            // 主台重新获批与 HTTPS 媒体授权是两回事。无媒体 key 时，只复原空闲首页；
+            // 不伪造 media-granted、不重连媒体，不让只读副屏获得私人对话。
+            if (applied && audioKey && !mediaKey && document.body.classList.contains('audience-standby')
+                    && idlePersonalHome(state)) {
+                document.body.classList.remove('audience-standby');
+                window.dispatchEvent(new Event('kunyu-stage-home-restored'));
+            }
         } else {
             requestFullState();
         }
