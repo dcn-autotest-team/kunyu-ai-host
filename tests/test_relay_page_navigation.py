@@ -109,6 +109,7 @@ async def run():
                                     assert u.fragment == fragment, u.fragment
                                 print("PASS", prefix or "/", label, u.path, status, flush=True)
                         cases = [
+                            ("english-templates", "index-en.html", "templates.html", "Avatar template library"),
                             ("docs-plan", "docs.html", "kickoff.html", "编排节目单", False),
                             ("docs-rehearsal", "docs.html", "meeting-agenda.html", "议程彩排", False),
                             ("minutes-history", "minutes.html", "history.html", "全部会议历史", False),
@@ -118,7 +119,7 @@ async def run():
                              {}, "handoff", True),
                             ("console-fallback", "console.html", "console-legacy.html", "旧版编导台", False),
                             ("demo-alias", "console-notion-demo.html?probe=1#section", "console-next.html", "", True,
-                             {"probe": ["1"]}, "section"),
+                             {"probe": ["1"], "rehearsal": ["1"], "remote": ["1"]}, "section"),
                             ("demo-fallback", "console-notion-demo.html", "console-legacy.html", "旧版编导台", False),
                             ("diagnostic-legacy", "console-next.html", "console-legacy.html", "diagnostics"),
                         ]
