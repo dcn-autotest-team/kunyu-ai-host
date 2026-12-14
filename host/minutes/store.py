@@ -160,6 +160,11 @@ _INITED = set()
 _INIT_LOCK = threading.Lock()
 
 
+def resolve_db(db_path=None) -> Path:
+    """Public alias for `_db`: resolve the path and ensure the schema exists."""
+    return _db(db_path)
+
+
 def _db(db_path=None) -> Path:
     """Resolve the database path and make sure its schema exists."""
     path = Path(db_path) if db_path else meeting_db_path()
@@ -637,11 +642,22 @@ class MinutesStore:
             conn = connect(self.db_path)
             try:
                 conn.execute("BEGIN IMMEDIATE")
+                # A retried "结束并出纪要" must not drop operator action edits
+                # (#326): carry the overlay over when the new snapshot has none.
+                new_doc = dict(doc or {})
+                if "actions_json" not in new_doc:
+                    prev = conn.execute(
+                        "SELECT doc_json FROM minutes_docs WHERE meeting_key=?",
+                        (self.meeting_key,),
+                    ).fetchone()
+                    old_doc = _json_load(prev["doc_json"], {}) if prev else {}
+                    if isinstance(old_doc.get("actions_json"), dict):
+                        new_doc["actions_json"] = old_doc["actions_json"]
                 conn.execute(
                     "INSERT INTO minutes_docs (meeting_key, doc_json, generated_at) "
                     "VALUES (?,?,?) ON CONFLICT(meeting_key) DO UPDATE SET "
                     "doc_json=excluded.doc_json, generated_at=excluded.generated_at",
-                    (self.meeting_key, json.dumps(doc or {}, ensure_ascii=False),
+                    (self.meeting_key, json.dumps(new_doc, ensure_ascii=False),
                      str((doc or {}).get("generated_at") or now_iso())),
                 )
                 conn.execute(

@@ -75,10 +75,14 @@ def item_lines(items, kind):
                 line += f"｜截止：{item['due']}（原文未解析）"
             else:
                 line += f"｜截止：{item['due']}"
-        if item.get("status") == "disputed":
+        status = item.get("status")
+        if status == "disputed":
             line += "｜状态：有冲突"
             if item.get("conflicts_with"):
                 line += f"（conflicts_with: {', '.join(item['conflicts_with'])}）"
+        elif status in ("done", "blocked"):
+            # Operator state from #326; "open" keeps the rendered bytes unchanged.
+            line += f"｜状态：{'已完成' if status == 'done' else '阻塞'}"
         evidence = item.get("evidence") or []
         if evidence:
             quotes = "；".join(f'{fmt_time(x.get("t"))} “{x.get("quote")}”' for x in evidence[:2])
