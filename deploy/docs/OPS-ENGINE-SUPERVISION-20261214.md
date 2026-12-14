@@ -14,10 +14,12 @@
 
 1. `deploy/systemd/kunyu-sensevoice.service`：18800 的 host 进程改由 systemd
    托管（`Restart=always`、`WantedBy=multi-user.target`，日志落
-   `/var/log/kunyu-sensevoice.log`）。路径可用
+   `/var/log/kunyu-sensevoice.log`）。`ExecCondition` 先查 18800：已被手工进程
+   占用时跳过本次启动，不进重启循环；路径与解释器可用
    `/etc/kunyu-engines/sensevoice.env` 的 `SENSEVOICE_PYTHON/SERVER` 覆盖。
 2. `deploy/systemd/kunyu-engines.{service,timer}`：开机 2 分钟后跑一次
-   `scripts/engines_reconcile.py --apply --probe`：
+   `scripts/engines_reconcile.py --apply --probe`（解释器 `/usr/bin/python3`，
+   脚本只依赖标准库）：
    - 对现网的 `prod-asr / prod-tts / kunyu-qwen4-prod` 执行
      `docker update --restart unless-stopped`（2026-12-14 只读核对：三个都是
      `restart=no`）；
@@ -29,8 +31,8 @@
 3. `host/engine_health.py`：按 `HOST_ASR_BACKEND` 选地址的统一实现
    （`qwen3 → HOST_QWEN_ASR_URL`，`kuntai → HOST_ASR_URL`），`detail` 带
    “生效后端”。`scripts/engines_reconcile.py` 与运维 CLI 共用。
-4. `/api/show/preflight`（#203）与 `/api/admin/health/ready` 的共用接线：
-   **本 PR 未改 `server/*.py`**，需要协调（见下）。
+4. `/api/show/preflight`（#203）与 `/api/admin/health/ready` 的共用接线已由
+   main 的 #159/#233 收尾提交合入（`9c9818b`），本 lane 不再改 `server/*.py`。
 
 ## 只读核对（150）
 
@@ -52,19 +54,27 @@ cd /root/kunyu-app && venv/bin/python -m host.engine_health --json
 ## 执行（在批准窗口；不碰 8010）
 
 bash /root/kunyu-app/scripts/install-ops-units.sh --dry-run
+systemd-analyze verify /root/kunyu-app/deploy/systemd/kunyu-sensevoice.service /root/kunyu-app/deploy/systemd/kunyu-engines.service   # 只读语法核对
 install -d /etc/kunyu-engines
 install -m 600 /root/kunyu-app/deploy/systemd/engines.env.example /etc/kunyu-engines/engines.env
 bash /root/kunyu-app/scripts/install-ops-units.sh --engines
 systemctl status kunyu-sensevoice.service
 systemctl list-timers kunyu-engines.timer
+systemctl is-enabled kunyu-sensevoice.service   # --engines 会 enable（开机自启）
 # 首轮核对（显式执行一次；只改容器策略/启动缺失容器，不重启 8010）
 systemctl start kunyu-engines.service
 journalctl -u kunyu-engines.service -n 50
 ```
 
-注意：若 18800 当前有人手工跑着，先停手工进程或用 systemd 接管后再
-`systemctl start`，不要两套同端口并存。TTS 的 vLLM 仍需按 PITFALLS 的
-`/root/prod/start_all.sh` 人工恢复；本脚本只把容器策略改成 `unless-stopped`。
+解释器与端口：引擎单元固定 `/usr/bin/python3`（脚本只依赖标准库）；SenseVoice
+用 `/etc/kunyu-engines/sensevoice.env` 的 `SENSEVOICE_PYTHON` 指定 ASR 专用
+解释器。18800 被手工进程占用时单元由 `ExecCondition` 跳过启动，不进每 5 秒
+热循环。
+
+注意：`--engines` 只 `enable` 不 `start`。若 18800 当前有人手工跑着，先停手工
+进程或等下次开机由 systemd 接管；不要两套同端口并存。TTS 的 vLLM 仍需按
+PITFALLS 的 `/root/prod/start_all.sh` 人工恢复；本脚本只把容器策略改成
+`unless-stopped`。
 
 ## 回滚
 
@@ -75,22 +85,12 @@ docker update --restart=no prod-asr prod-tts kunyu-qwen4-prod  # 恢复原策略
 
 回滚不删除容器、不改变镜像，不影响 8010。
 
-## 需要协调（server 探针，不属本 lane 文件锁）
+## server 接线状态（2026-12-14 已合入 main）
 
-`server/admin_metrics.py` 的 `_link_specs()` 需要改成按生效后端选 URL/eval：
+`server/admin_metrics.py::_link_specs()` 已改用 `asr_backend()`，`/ready` 的 ASR
+项跟随生效后端；`server/show_routes.py::show_preflight_get` 已用 `index_blocks()`
+把 KB 未就绪压成 `NO-GO`。本 lane 只保留运维侧探针与 CLI
+（`python -m host.engine_health --json`、`scripts/preflight_kb.py`）。
 
-```python
-from host.engine_health import asr_backend
-spec = asr_backend()
-{"key": "asr", "name": "ASR 语音识别", "hint": spec["label"],
- "url": _join(spec["url"], spec["path"]),
- "eval": _eval_llm if spec["eval"] == "models" else _eval_asr}
-```
-
-这样 `/api/admin/health/ready` 与 `/api/show/preflight` 都在同一个后端上判，
-8001 挂掉时 `ready=false`。`host/engine_health.py` 已有回归
-`tests/test_engine_health.py`，接线后不需要再写判据。
-
-同一个 `asr_backend()` 也应被 `/api/show/preflight` 的引擎项复用；#159 的
-`kb` 门禁由 `scripts/preflight_kb.py` 先行覆盖会前检查（见
-`OPS-PREFLIGHT-KB-20261214.md`）。
+150 复测（只读）：`curl -k https://127.0.0.1:8010/api/admin/health/ready` 的
+`checks.asr.detail` 应显示 Qwen3-ASR；生效后端不可达时 `ready=false`（#233 回归）。

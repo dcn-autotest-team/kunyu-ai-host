@@ -126,6 +126,17 @@ class GuardTest(unittest.TestCase):
         self.assertFalse(data["active"])
         self.assertEqual(data["events"], [])
 
+    def test_150_df_numbers_raise_alarm(self):
+        # df -h 94% (used/total 89.9%) must not stay silent below a 90% threshold.
+        sample = SimpleNamespace(total=941361106944, used=846270693376,
+                                 free=55702548480)
+        data = storage_ops.guard(threshold=90, sustain_min=0, paths=["/"],
+                                 state_dir=self.state, now=self.t0,
+                                 usage_fn=lambda _p: sample)
+        self.assertTrue(data["active"])
+        self.assertEqual(data["events"][0]["event"], "disk_high")
+        self.assertEqual(data["events"][0]["percent"], 93.8)
+
 
 if __name__ == "__main__":
     unittest.main()

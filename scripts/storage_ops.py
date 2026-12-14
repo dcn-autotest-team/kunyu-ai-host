@@ -41,20 +41,22 @@ def _record_dir() -> Path:
     return record_dir()
 
 
-def _path_usage(path: Path) -> dict:
-    """Report the same percentage `df -h` shows, not used/total.
+def _percent(usage) -> float:
+    """The percentage `df -h` shows: used/(used+free), not used/total (#176).
 
-    150 (2026-12-14): total 877G, used 788G, free 52G — df says 94%, but
-    used/total is 89.9%, so a 90% guard would stay silent while the kernel is
-    6 points into its reserve. Reserved blocks are already excluded from
-    `free`, so the honest denominator is used+free.
+    Reserved blocks are excluded from `free`, so used/total understates pressure:
+    150 on 2026-12-14 was 94% per df but 89.9% by used/total — a 90% guard stayed
+    silent while the kernel was already 6 points into its reserve.
     """
-    usage = shutil.disk_usage(str(path))
     used, free = float(usage.used), float(usage.free)
     denom = used + free or float(usage.total)
-    percent = round(used / denom * 100, 1) if denom else 0.0
-    return {"path": str(path), "total": int(usage.total), "used": int(usage.used),
-            "free": int(usage.free), "percent": percent}
+    return round(used / denom * 100, 1) if denom else 0.0
+
+
+def _path_usage(path: Path) -> dict:
+    u = shutil.disk_usage(str(path))
+    return {"path": str(path), "total": int(u.total), "used": int(u.used),
+            "free": int(u.free), "percent": _percent(u)}
 
 
 def usage(paths=None) -> dict:
@@ -158,7 +160,7 @@ def guard(*, threshold: float = 90, sustain_min: float = 10,
     for target in targets:
         try:
             u = usage_fn(str(target))
-            percent = round(u.used / u.total * 100, 1) if u.total else 0.0
+            percent = _percent(u)
         except Exception as exc:
             events.append({"event": "unknown", "path": str(target),
                            "detail": f"{type(exc).__name__}: {exc}", "ts": int(now)})

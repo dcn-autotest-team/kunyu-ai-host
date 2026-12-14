@@ -9,7 +9,8 @@ Type=oneshot
 User=root
 WorkingDirectory=/root/kunyu-app
 Environment=GIT_TERMINAL_PROMPT=0
-ExecStart=/usr/bin/python3 -I -u /root/kunyu-app/scripts/branch_watch.py
+Environment=KUNYU_PYTHON=/usr/bin/python3
+ExecStart=/bin/sh -c 'exec "$${KUNYU_PYTHON}" -I -u /root/kunyu-app/scripts/branch_watch.py'
 StateDirectory=kunyu-branch-watch kunyu-restart
 StateDirectoryMode=0700
 TimeoutStartSec=180
