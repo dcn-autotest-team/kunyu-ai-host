@@ -266,7 +266,8 @@ html[data-theme="light"] .kpi.good .kpi-value{color:#15803d}
 .diag-checks li[data-tone=ok] .mark{color:#63c78a}
 .diag-checks li[data-tone=bad] .mark{color:var(--live)}
 .diag-checks .msg{min-width:0;overflow-wrap:anywhere}
-.diag-checks .kb-warning,.kb-search .kb-warning,.diag-head span.kb-warning{color:var(--live);font-weight:650}
+.diag-head span.engine-warning{white-space:normal;text-align:right}
+.diag-checks .engine-warning,.diag-head span.engine-warning,.diag-checks .kb-warning,.kb-search .kb-warning,.diag-head span.kb-warning{color:var(--live);font-weight:650}
 .kb-search select,.kb-search input{box-sizing:border-box;min-width:0;width:100%;min-height:44px}
 .kb-notice{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .kb-notice small{flex:1 1 11em;overflow-wrap:anywhere}
@@ -1762,20 +1763,29 @@ async function loadPreflight(meta,body){
      const data=await deskPreflight(),checks=Array.isArray(data.checks)?data.checks:[];
      if(!body.isConnected)return;
      const kb=checks.find(c=>c.id==='kb'),warning=indexWarning(kb);
+     const linkAlert=c=>c.scope==='engine_link'&&['down','degraded','slow'].includes(c.state);
+     const needsCheck=checks.some(linkAlert);
      meta.classList.toggle('kb-warning',!!warning);
-     meta.textContent=checks.length?('舞台 '+(data.status||'—')+(warning?' · 资料问答待处理':'')):'等待预检';
+     meta.classList.toggle('engine-warning',needsCheck);
+     meta.textContent=checks.length?('舞台 '+(data.status||'—')+(warning?' · 资料问答待处理':'')+(needsCheck?' · 引擎待查':'')):'等待预检';
      if(!checks.length){body.replaceChildren(el('p','预检服务未返回检查项。'));return}
      const ol=el('ol','');ol.className='diag-checks';
      checks.forEach(check=>{
        const li=el('li',''),mark=el('i',''),msg=el('span','');
        li.dataset.tone=check.ok?'ok':'bad';mark.className='mark';mark.textContent=CHECK_MARK(!!check.ok);
+       if(check.scope==='engine_link'){
+         li.dataset.check=check.id;
+         if(linkAlert(check))li.classList.add('engine-warning');
+         else{li.dataset.tone='neutral';mark.textContent='–'}
+       }
        if(check.id==='kb'){
          li.dataset.check='kb';
          if(warning)li.classList.add('kb-warning');
          else if(!check.ok){li.dataset.tone='neutral';mark.textContent='–'}
        }
        msg.className='msg';
-       msg.textContent=(check.label||check.id||'检查')+(check.critical?'（必需）':'')+' · '+(check.detail||'');
+       const detail=check.id==='audio'&&check.detail==='声音输出正常'?'未静音':check.detail;
+       msg.textContent=(check.label||check.id||'检查')+(check.critical?'（必需）':'')+' · '+(detail||'');
        li.append(mark,msg);ol.append(li);
      });
      body.replaceChildren(ol);

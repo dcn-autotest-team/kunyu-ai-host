@@ -905,6 +905,59 @@ def _material_meeting(app):
     return current
 
 
+# ProbeManager only checks health, voices and model-list URLs. Keep this
+# separate from ShowState: neither the audience nor stage GO depends on it.
+_ENGINE_LINKS = {
+    "asr": ("语音识别", "转写"),
+    "tts": ("语音合成", "出声"),
+    "llm": ("AI 问答", "回答"),
+    "render": ("画面渲染", "出画"),
+}
+
+
+def _engine_link_state(item, max_age):
+    age = item.get("age_sec")
+    if type(age) not in (int, float) or not 0 <= age <= max_age:
+        return "unknown", "近期状态未确认"
+    status = item.get("status")
+    if status == "down":
+        return "down", "接口检查失败，请先排查"
+    if status == "degraded":
+        return "degraded", "接口返回异常，请先排查"
+    http, latency = item.get("http_status"), item.get("latency_ms")
+    if (status != "up" or type(http) is not int or not 200 <= http < 300
+            or type(latency) not in (int, float) or not 0 <= latency < float("inf")):
+        return "unknown", "近期状态未确认"
+    # Half of the existing two-second HTTP probe budget, not an inference SLA.
+    if latency >= 1000:
+        return "slow", "接口响应慢"
+    return "reachable", "接口可达"
+
+
+def _engine_checks(probes):
+    # Never refresh on demand (including a cold cache) or expose raw URLs,
+    # upstream names/errors or credentials to the desk.
+    try:
+        links = probes.snapshot() if probes is not None else []
+        interval = getattr(probes, "interval", 15)
+    except Exception:
+        links, interval = [], 15
+    # At most two polls old, capped even if an operator extended the interval.
+    if (not isinstance(links, list) or type(interval) not in (int, float)
+            or not 0 < interval < float("inf")):
+        links, interval = [], 15
+    max_age = min(2 * interval, 60)
+    for key, (label, action) in _ENGINE_LINKS.items():
+        matches = [v for v in links if isinstance(v, dict) and v.get("key") == key]
+        item = matches[0] if len(matches) == 1 else {}
+        state, detail = _engine_link_state(item, max_age)
+        if state in ("reachable", "slow"):
+            detail += "，未验证" + action
+        # No model invocation or physical media check: never mark capability OK.
+        yield {"id": key, "label": label, "scope": "engine_link", "state": state,
+               "detail": detail, "critical": False, "ok": False}
+
+
 async def show_preflight_get(request: web.Request) -> web.Response:
     state = get_show_state(request.app)
     # Only the director may inspect a pack. Keep the public stage preflight
@@ -919,6 +972,10 @@ async def show_preflight_get(request: web.Request) -> web.Response:
         status = result["status"]
     data = state.preflight()
     data["checks"].append(index_check(status))
+    # This endpoint also serves the public stage. No additional diagnostics
+    # for anonymous traffic, including installations without a control token.
+    if _env_token() and _authorized(request):
+        data["checks"].extend(_engine_checks(request.app.get("probe_manager")))
     return _no_store({"code": 0, "data": data})
 
 
