@@ -22,7 +22,7 @@ from host.last_chat import read_last_chat
 from host.minutes.store import (
     connect, list_meetings, list_minutes_docs, lookup_markdown, meeting_db_path,
 )
-from server import deck_routes, share_token
+from server import deck_routes, share_registry, share_token
 from server import meeting_reconcile
 from server.minutes_actions_routes import setup_minutes_actions_routes
 from server.meeting_routes import LIFECYCLE_LOCK as _lifecycle_lock
@@ -919,17 +919,52 @@ def _share_error(code: str, message: str, status: int, meeting=None) -> web.Resp
     )
 
 
-def _share_token_meeting(request):
-    """公开媒体共用 token 前置：返回 (meeting_id, None) 或 (None, error)。
+def _share_actor(request) -> str:
+    """管理动作的凭据来源（#182 的审计口径）；不记录 IP 或令牌本身。"""
+    if request.headers.get("X-Control-Token"):
+        return "token-header"
+    if request.query.get("token"):
+        return "token-query"
+    if request.cookies.get("kunyu_control_token_v1"):
+        return "token-cookie"
+    return "no-token-intranet"
 
-    与 public_minutes 同语义：无效/过期/篡改统一 404，不泄露会议是否存在。
-    """
+
+def _share_registry_unavailable(message: str = "分享管理暂时不可用") -> web.Response:
+    """注册表故障的显式 503：绝不降级成“空列表/未撤销”。"""
+    return _share_error("share_registry_unavailable", message, 503)
+
+
+def _share_token_parsed(request):
+    """公开 token 的验签前置：返回 (parsed, None) 或 (None, error)。"""
     if not share_token.configured():
         return None, _share_error("share_unavailable", "分享链接未配置", 503)
     parsed = share_token.parse_share_token(request.match_info.get("token", ""))
     if not parsed:
+        # 无效/过期/篡改统一同一句，不泄露失败原因或会议是否存在。
         return None, _share_error("invalid_token", "链接无效或已过期", 404)
-    return parsed["meeting_id"], None
+    return parsed, None
+
+
+async def _share_token_access(request):
+    """公开页面与单场媒体共用：验签 + 查注册表撤销状态（不计数）。
+
+    返回 (parsed, None) 或 (None, error)。注册表不可用 fail closed（503），
+    不把“查不到”当成“未撤销”。
+    """
+    parsed, err = _share_token_parsed(request)
+    if err is not None:
+        return None, err
+    token = request.match_info.get("token", "")
+    try:
+        revoked = await asyncio.to_thread(share_registry.is_revoked, token)
+    except share_registry.ShareRegistryError as exc:
+        logger.warning("[HOST] share registry revoked check failed: %s", exc)
+        return None, _share_registry_unavailable("分享链接暂时不可用")
+    if revoked:
+        return None, _share_error(
+            "share_revoked", "链接已失效，请联系主持人重新获取", 410)
+    return parsed, None
 
 
 def _share_meeting(meeting_id: str):
@@ -977,9 +1012,9 @@ def _share_meeting_echo(meeting_id: str):
         return None
 
 
-def _share_expires_iso(exp_ms: int) -> str:
+def _share_iso(ms: int) -> str:
     return (
-        datetime.fromtimestamp(exp_ms / 1000, tz=timezone.utc)
+        datetime.fromtimestamp(ms / 1000, tz=timezone.utc)
         .isoformat(timespec="seconds")
         .replace("+00:00", "Z")
     )
@@ -991,14 +1026,9 @@ async def public_minutes(request):
     200 带 meeting.title（无标题给空串，不伪造）；minutes_not_found 404 只对
     已验签 token 回显该 meeting_id 的 title/started_at/ended_at/host，不带正文。
     """
-    if not share_token.configured():
-        return _share_error(
-            "share_unavailable", "分享链接未配置", 503,
-        )
-    parsed = share_token.parse_share_token(request.match_info.get("token", ""))
-    if not parsed:
-        # 无效/过期/篡改统一同一句，不泄露失败原因或会议是否存在。
-        return _share_error("invalid_token", "链接无效或已过期", 404)
+    parsed, err = await _share_token_access(request)
+    if err is not None:
+        return err
     try:
         meta, text = await asyncio.to_thread(_share_meeting, parsed["meeting_id"])
     except Exception:  # noqa: BLE001 - DB 暂不可用时给受控 503，不回显异常
@@ -1029,6 +1059,16 @@ async def public_minutes(request):
             _share_meeting_host, request.app, parsed["meeting_id"])
     except Exception:  # noqa: BLE001 - 主持人缺失不影响纪要正文
         host = None
+    try:
+        visit = await asyncio.to_thread(
+            share_registry.record_visit, request.match_info.get("token", ""),
+            parsed["meeting_id"], parsed["exp_ms"])
+    except share_registry.ShareRegistryError as exc:
+        logger.warning("[HOST] share registry visit failed: %s", exc)
+        return _share_registry_unavailable("分享链接暂时不可用")
+    if not visit["allowed"]:
+        return _share_error(
+            "share_revoked", "链接已失效，请联系主持人重新获取", 410)
     return web.json_response({"ok": True, "code": 0, "data": {
         "meeting": {
             "id": parsed["meeting_id"],
@@ -1165,9 +1205,10 @@ async def public_minutes_recording(request):
     只认 registry 里本场的 program_session_id；文件尚未落盘（录制中或失败）一律
     404，不等待、不新建录制。响应不回显路径/会话 id/其它会议信息。
     """
-    meeting_id, err = _share_token_meeting(request)
+    parsed, err = await _share_token_access(request)
     if err is not None:
         return err
+    meeting_id = parsed["meeting_id"]
     path = None
     try:
         pid = await asyncio.to_thread(
@@ -1187,9 +1228,10 @@ async def public_minutes_recording(request):
 
 async def public_minutes_deck(request):
     """GET .../deck：本场 PPT 元信息 + token 作用域内的页图地址。"""
-    meeting_id, err = _share_token_meeting(request)
+    parsed, err = await _share_token_access(request)
     if err is not None:
         return err
+    meeting_id = parsed["meeting_id"]
     try:
         deck = await asyncio.to_thread(_share_deck_meta, meeting_id)
     except Exception:  # noqa: BLE001 - DB 暂不可用：受控 503，不回显异常
@@ -1207,9 +1249,10 @@ async def public_minutes_deck(request):
 
 async def public_minutes_deck_page(request):
     """GET .../deck/<n>.jpg：按同一 token→deck 映射校验页码后服务页图。"""
-    meeting_id, err = _share_token_meeting(request)
+    parsed, err = await _share_token_access(request)
     if err is not None:
         return err
+    meeting_id = parsed["meeting_id"]
     page = request.match_info.get("page", "")
     if not _PAGE_RE.fullmatch(page):
         return _share_error("deck_page_not_found", "演示资料页不存在", 404)
@@ -1250,37 +1293,30 @@ async def public_bgm(request):
 
 
 async def minutes_share(request):
-    """GET /api/host/minutes/share?meeting_id=...：操作员签发单场分享链接。"""
+    """GET /api/host/minutes/share?meeting_id=...&expires_days=1|7|30。
+
+    签发时登记进分享注册表（撤销/访问统计从此可用）；返回 share_url、
+    expires_at 与 share_id（id 只用于管理接口，不是凭证）。
+    """
     meeting_id = str(request.query.get("meeting_id") or "").strip()
     if not share_token.MEETING_ID_RE.fullmatch(meeting_id):
-        return web.json_response(
-            {"ok": False, "code": "invalid", "message": "meeting_id 无效",
-             "error": {"code": "invalid", "message": "meeting_id 无效"}}, status=400,
-            headers={"Cache-Control": "no-store"},
-        )
+        return _share_error("invalid", "meeting_id 无效", 400)
+    raw_days = request.query.get("expires_days")
+    ttl_sec = None
+    if raw_days is not None:
+        presets = {str(day) for day in share_token.EXPIRY_PRESETS_DAYS}
+        if raw_days not in presets:
+            return _share_error(
+                "invalid_expiry", "expires_days 只支持 1 / 7 / 30 天", 400)
+        ttl_sec = int(raw_days) * 24 * 3600
     if not share_token.configured():
-        return web.json_response(
-            {"ok": False, "code": "share_unavailable", "message": "分享链接未配置",
-             "error": {"code": "share_unavailable", "message": "分享链接未配置"}}, status=503,
-            headers={"Cache-Control": "no-store"},
-        )
+        return _share_error("share_unavailable", "分享链接未配置", 503)
     text = await asyncio.to_thread(lookup_markdown, meeting_id=meeting_id)
     if not text:
-        return web.json_response(
-            {"ok": False, "code": "minutes_not_found", "message": "纪要不存在或尚未生成",
-             "error": {"code": "minutes_not_found", "message": "纪要不存在或尚未生成"}}, status=404,
-            headers={"Cache-Control": "no-store"},
-        )
-    token = share_token.mint_share_token(meeting_id)
-    parsed = share_token.parse_share_token(token) if token else None
-    if not token or not parsed:
-        return web.json_response(
-            {"ok": False, "code": "share_unavailable", "message": "分享链接未配置",
-             "error": {"code": "share_unavailable", "message": "分享链接未配置"}}, status=503,
-            headers={"Cache-Control": "no-store"},
-        )
-    # #253：分享链接必须基于显式配置的公网入口；绝不回退到请求 Host
-    # （内网/回环签发会把 127.0.0.1:8010 发给客户，链接必然打不开）。
+        return _share_error(
+            "minutes_not_found", "纪要不存在或尚未生成", 404)
+    # #253：分享链接必须基于显式配置的公网入口；绝不回退到请求 Host。
+    # 在 mint/登记之前检查，避免列表里出现从未交付给操作员的“幽灵链接”。
     base = share_token.public_base_url()
     if not base:
         return _share_error(
@@ -1288,21 +1324,114 @@ async def minutes_share(request):
             "分享链接未配置公网入口 KUNYU_PUBLIC_BASE_URL，拒绝签发",
             503,
         )
-    # #182：签发是把纪要送出内网的动作，必须能追溯是谁签的。没有用户体系时
-    # 记录凭据来源与来源地址，便于审计；令牌本身不落日志。
-    if request.headers.get("X-Control-Token"):
-        actor = "token-header"
-    elif request.query.get("token"):
-        actor = "token-query"
-    elif request.cookies.get("kunyu_control_token_v1"):
-        actor = "token-cookie"
-    else:
-        actor = "no-token-intranet"
-    logger.warning("[HOST] minutes share issued meeting_id=%s actor=%s peer=%s expires=%s",
-                   meeting_id, actor, request.remote, _share_expires_iso(parsed["exp_ms"]))
+    token = share_token.mint_share_token(meeting_id, ttl_sec=ttl_sec)
+    parsed = share_token.parse_share_token(token) if token else None
+    if not token or not parsed:
+        return _share_error("share_unavailable", "分享链接未配置", 503)
+    actor = _share_actor(request)
+    try:
+        record = await asyncio.to_thread(
+            share_registry.register, token, meeting_id, parsed["exp_ms"],
+            created_by=actor)
+    except share_registry.ShareRegistryError as exc:
+        # 登记失败就不交付链接：不能给出一张撤销不了的分享链接。
+        logger.warning("[HOST] minutes share register failed: %s", exc)
+        return _share_registry_unavailable("分享链接暂时不可用，未签发")
+    # #182：签发是把纪要送出内网的动作，必须能追溯是谁签的；令牌本身不落日志。
+    logger.warning(
+        "[HOST] minutes share issued meeting_id=%s share_id=%s actor=%s "
+        "peer=%s expires=%s", meeting_id, record["share_id"], actor,
+        request.remote, _share_iso(parsed["exp_ms"]))
     return web.json_response({"ok": True, "code": 0, "data": {
         "share_url": f"{base}/after-meeting.html?t={quote(token, safe='')}",
-        "expires_at": _share_expires_iso(parsed["exp_ms"]),
+        "expires_at": _share_iso(parsed["exp_ms"]),
+        "id": record["share_id"],
+    }}, headers={"Cache-Control": "no-store"})
+
+
+_SHARE_LIST_LIMIT = 50
+
+
+def _share_link_item(record: dict, now_ms: int) -> dict:
+    """注册表行 → 管理接口字段（不回传 token_hash，页面拿不到凭证）。"""
+    revoked_at = record.get("revoked_at_ms")
+    expires_at = record.get("expires_at_ms")
+    if revoked_at is not None:
+        status = "revoked"
+    elif expires_at is not None and expires_at <= now_ms:
+        status = "expired"
+    else:
+        status = "active"
+    last_visit = record.get("last_visit_at_ms")
+    return {
+        "id": record["share_id"],
+        "meeting_id": record["meeting_id"],
+        "created_at": _share_iso(record["created_at_ms"]),
+        "expires_at": _share_iso(expires_at) if expires_at is not None else None,
+        "created_by": record.get("created_by") or "",
+        "origin": record.get("origin") or "issued",
+        "revoked_at": _share_iso(revoked_at) if revoked_at is not None else None,
+        "visits": int(record.get("visits") or 0),
+        "last_visit_at": _share_iso(last_visit) if last_visit is not None else None,
+        "status": status,
+    }
+
+
+async def minutes_share_list(request):
+    """GET /api/host/minutes/share/list?meeting_id=...：本场链接与访问统计。"""
+    meeting_id = str(request.query.get("meeting_id") or "").strip()
+    if not share_token.MEETING_ID_RE.fullmatch(meeting_id):
+        return _share_error("invalid", "meeting_id 无效", 400)
+    try:
+        rows = await asyncio.to_thread(
+            share_registry.list_links, meeting_id, _SHARE_LIST_LIMIT)
+    except share_registry.ShareRegistryError as exc:
+        logger.warning("[HOST] minutes share list failed: %s", exc)
+        return _share_registry_unavailable()
+    now_ms = int(time.time() * 1000)
+    return web.json_response({"ok": True, "code": 0, "data": {
+        "meeting_id": meeting_id,
+        "items": [_share_link_item(row, now_ms) for row in rows],
+    }}, headers={"Cache-Control": "no-store"})
+
+
+async def minutes_share_revoke(request):
+    """POST /api/host/minutes/share/revoke {"meeting_id","id"}：立即失效。
+
+    重复撤销幂等：第二次仍 200，already_revoked=true，revoked_at 保持第一次。
+    """
+    try:
+        raw = await request.text()
+        body = json.loads(raw) if raw.strip() else None
+    except (ValueError, TypeError):
+        body = None
+    if not isinstance(body, dict):
+        return _share_error("invalid", "请求体必须是 JSON 对象", 400)
+    meeting_id = str(body.get("meeting_id") or "").strip()
+    share_id = str(body.get("id") or "").strip()
+    if not share_token.MEETING_ID_RE.fullmatch(meeting_id):
+        return _share_error("invalid", "meeting_id 无效", 400)
+    if not share_registry.SHARE_ID_RE.fullmatch(share_id):
+        return _share_error("invalid", "分享链接 id 无效", 400)
+    try:
+        result = await asyncio.to_thread(
+            share_registry.revoke, share_id, meeting_id)
+    except share_registry.ShareRegistryError as exc:
+        logger.warning("[HOST] minutes share revoke failed: %s", exc)
+        return _share_registry_unavailable()
+    if not result["found"]:
+        return _share_error("share_not_found", "分享链接不存在", 404)
+    record = result["record"]
+    logger.warning(
+        "[HOST] minutes share revoked meeting_id=%s share_id=%s actor=%s "
+        "already=%s", meeting_id, share_id, _share_actor(request),
+        result["already_revoked"])
+    return web.json_response({"ok": True, "code": 0, "data": {
+        "id": share_id,
+        "meeting_id": meeting_id,
+        "revoked_at": _share_iso(record["revoked_at_ms"]),
+        "already_revoked": result["already_revoked"],
+        "status": "revoked",
     }}, headers={"Cache-Control": "no-store"})
 
 
@@ -1600,6 +1729,8 @@ def setup_host_routes(app):
     app.router.add_post("/api/host/feed", feed)
     app.router.add_get("/api/host/minutes/list", minutes_list)
     app.router.add_get("/api/host/minutes/share", minutes_share)
+    app.router.add_get("/api/host/minutes/share/list", minutes_share_list)
+    app.router.add_post("/api/host/minutes/share/revoke", minutes_share_revoke)
     setup_minutes_actions_routes(app)
     app.router.add_get("/api/host/minutes", minutes)
     app.router.add_get("/api/public/minutes/{token}", public_minutes)

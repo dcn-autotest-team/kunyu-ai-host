@@ -131,7 +131,7 @@ class ShareTokenTest(unittest.TestCase):
         self.assertIsNone(share_token.parse_share_token(token, now=now + 11))
 
 
-    def test_ttl_defaults_to_24h_and_caps_at_seven_days(self):
+    def test_ttl_defaults_to_24h_and_caps_at_thirty_days(self):
         now = 1_767_000_000.0
         default = share_token.mint_share_token(MEET_A, now=now)
         parsed = share_token.parse_share_token(default, now=now + 60)
@@ -225,6 +225,10 @@ class PublicMinutesShareRoutesTest(unittest.IsolatedAsyncioTestCase):
         self._prev_db = os.environ.get("MEETING_DB")
         os.environ["MEETING_DB"] = str(self.db)
         self.addCleanup(self._restore_db)
+        self._prev_registry = os.environ.get("KUNYU_SHARE_REGISTRY_DB")
+        os.environ["KUNYU_SHARE_REGISTRY_DB"] = str(
+            Path(self._tmp.name) / "share_links.db")
+        self.addCleanup(self._restore_registry)
         _seed(self.db, "sess-A", MEET_A, "客户 A 会议",
               "# A 纪要\n\n客户 A 的决议正文", "2026-12-10T10:00:00",
               "2026-12-10T10:05:00")
@@ -248,6 +252,12 @@ class PublicMinutesShareRoutesTest(unittest.IsolatedAsyncioTestCase):
             os.environ.pop("MEETING_DB", None)
         else:
             os.environ["MEETING_DB"] = self._prev_db
+
+    def _restore_registry(self):
+        if self._prev_registry is None:
+            os.environ.pop("KUNYU_SHARE_REGISTRY_DB", None)
+        else:
+            os.environ["KUNYU_SHARE_REGISTRY_DB"] = self._prev_registry
 
     async def asyncTearDown(self):
         await self.client.close()
@@ -612,6 +622,8 @@ class PublicMediaRoutesTest(unittest.IsolatedAsyncioTestCase):
         self._env = mock.patch.dict(os.environ, _clean_env(
             KUNYU_MINUTES_SHARE_KEY=SHARE_KEY, MEETING_DB=str(self.db),
             KUNYU_RECORD_DIR=str(self.record_dir),
+            KUNYU_SHARE_REGISTRY_DB=str(
+                Path(self._tmp.name) / "share_links.db"),
         ), clear=True)
         self._env.start()
         self.addCleanup(self._env.stop)
