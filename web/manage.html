@@ -3187,7 +3187,7 @@
                         <span class="input-group-text"><i class="bi bi-link-45deg"></i></span>
                         <input type="text" class="form-control" id="serverUrl" aria-label="TTS 服务器地址"
                                aria-describedby="ttsConnMeta" inputmode="url" autocomplete="url"
-                               placeholder="http://192.168.41.150:8002" value="">
+                               placeholder="请输入语音引擎地址或同源路径" value="">
                     </div>
                     <button class="btn btn-primary-custom" onclick="checkServer()" id="btnCheckServer">
                         <i class="bi bi-plug"></i> 连接测试
@@ -5470,8 +5470,8 @@
                 const input = document.getElementById('serverUrl');
                 if (!input.value || input.value.includes('8091')) {
                     // 默认指向本机 8002；换机器/隧道时仍可在输入框改
-                    const host = window.location.hostname || '192.168.41.150';
-                    input.value = `http://${host}:8002`;
+                    const host = window.location.hostname;
+                    input.value = host ? `http://${host}:8002` : '';
                 }
             }
 
@@ -9059,14 +9059,17 @@
                 const baseMeta = document.querySelector('meta[name="kunyu-base-path"]');
                 const basePath = (baseMeta && baseMeta.content) || '';
                 if (location.origin && location.origin !== 'null') return location.origin + basePath;
-            } catch (e) { /* file:// 等场景回落到 150 主部署 */ }
-            return 'https://192.168.41.150:8010';
+            } catch (e) { /* 非站点环境无法推断采集入口 */ }
+            return '';
         }
 
-        // 一键脚本模板默认连 150:8010；下载时把当前页面 origin 注入脚本，
-        // 本机回退 / 换域名 / 换端口都不用再改模板或重新发版。
+        // 只用当前站点生成采集入口，保留代理前缀。
         async function downloadCaptureOneClick() {
             const origin = captureServerOrigin();
+            if (!origin) {
+                await KunyuDialog.notice('请在管理台网站中打开实验区，再下载采集工具。');
+                return;
+            }
             const templateUrl = '/assets/downloads/kunyu-capture-oneclick.cmd?v=7';
             let text = '';
             try {
