@@ -25,6 +25,7 @@ from server.avatar_paths import avatar_directory
 from server.avatar_posters import make_stage
 from server.task_manager import task_manager
 from utils.logger import logger
+from utils.storage import data_root
 
 
 # ─── 通用工具 ──────────────────────────────────────────────────────────────
@@ -49,7 +50,7 @@ def json_error(msg: str, code: int = -1, status: int = 200):
 
 def _data_path(request):
     opt = request.app.get("opt")
-    return getattr(opt, 'data_path', './data') if opt else './data'
+    return str(data_root(getattr(opt, "data_path", "./data")))
 
 
 def _avatars_root(request):
@@ -533,7 +534,7 @@ def _ensure_avatar_link(avatar_id: str) -> None:
     target = _MUSETALK_AVATARS / avatar_id
     if not target.is_dir():
         raise ValueError(f"模板包不存在: {avatar_id}")
-    link = _APP_ROOT / "data" / "avatars" / avatar_id
+    link = data_root(_APP_ROOT / "data") / "avatars" / avatar_id
     if link.is_symlink():
         if link.resolve() != target.resolve():
             link.unlink()
@@ -688,7 +689,7 @@ async def activate_avatar(request):
         # 强制切换：会议中默认拒绝；操作员明确要求时放行，并记录被中断的会议信息。
         force = bool(params.get("force"))
         try:
-            avatar_directory(_APP_ROOT / "data" / "avatars", avatar_id)
+            avatar_directory(data_root(_APP_ROOT / "data") / "avatars", avatar_id)
         except ValueError:
             return json_error("invalid avatar_id", status=400)
         if not (avatar_id == "wave_stage_man" or avatar_id.startswith("tpl_")):

@@ -14,6 +14,8 @@ import numpy as np
 import requests
 
 from utils.logger import logger
+from utils.storage import data_root
+from server.avatar_paths import avatar_directory
 from utils import trace
 from utils.image import mirror_index
 from registry import register
@@ -382,7 +384,9 @@ class RemoteMuseAvatar(BaseAvatar):
     def _load_idle_frame(avatar_id):
         import cv2
         import glob
-        path = f"./data/avatars/{avatar_id}/full_imgs"
+        if not avatar_id:
+            return None
+        path = avatar_directory(data_root() / "avatars", avatar_id) / "full_imgs"
         files = sorted(glob.glob(os.path.join(path, "*.[jpJP][pnPN]*[gG]")),
                        key=lambda x: int(os.path.splitext(os.path.basename(x))[0]))
         return cv2.imread(files[0]) if files else None

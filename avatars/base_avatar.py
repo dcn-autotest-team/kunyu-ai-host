@@ -23,7 +23,7 @@ from numpy.typing import NDArray
 import torch
 import numpy as np
 import subprocess
-import tempfile
+from pathlib import Path
 import os
 import time
 import cv2
@@ -48,7 +48,10 @@ from fractions import Fraction
 
 from utils.logger import logger
 from utils.image import read_imgs,mirror_index
-from utils.recording import RecordingError, record_fps
+from utils.recording import (
+    RecordingError, check_recording_space, record_fps, recording_io_error,
+    recording_name, recording_workspace,
+)
 
 
 # class State(Enum):
@@ -237,9 +240,7 @@ class BaseAvatar:
         if not self.width or not self.height:
             # 录制容器要先知道画面尺寸才能开 rawvideo 管道；此时点录制只能让操作员等一下。
             raise RecordingError("数字人画面还没出帧，请等画面出现后再开始录制")
-        record_path = os.path.join("data", "record")
-        os.makedirs(record_path, exist_ok=True)
-        recording = tempfile.TemporaryDirectory(prefix=".record-", dir=record_path)
+        recording = recording_workspace(self.opt.sessionid)
         command = ['ffmpeg',
                     '-y', '-an',
                     '-f', 'rawvideo',
@@ -263,13 +264,16 @@ class BaseAvatar:
         try:
             self._record_video_pipe = subprocess.Popen(command, stdin=subprocess.PIPE)
             self._record_audio_pipe = subprocess.Popen(acommand, stdin=subprocess.PIPE)
-        except Exception:
+        except Exception as exc:
             if self._record_video_pipe is not None:
                 self._record_video_pipe.kill()
                 self._finish_encoder(self._record_video_pipe)
                 self._record_video_pipe = None
             recording.cleanup()
+            if isinstance(exc, OSError):
+                raise RecordingError("无法启动录像编码器，请检查 ffmpeg") from exc
             raise
+        self._record_write_failed = False
         self._record_tmp = recording
         self.recording = True
     
@@ -291,6 +295,7 @@ class BaseAvatar:
             try:
                 encoder.stdin.write(frame.tobytes())
             except OSError:
+                self._record_write_failed = True
                 logger.exception("Recording encoder stopped accepting frames")
                 try:
                     encoder.stdin.close()
@@ -319,13 +324,17 @@ class BaseAvatar:
             try:
                 audio_status = self._finish_encoder(audio_pipe)
                 video_status = self._finish_encoder(video_pipe)
+                if self._record_write_failed:
+                    raise RecordingError("录制写入中断，本段录像未保存，请检查录像盘和编码器")
                 if audio_status or video_status:
                     raise RecordingError(
                         "录制编码器异常退出（ffmpeg %s），本段录像未保存"
                         % (audio_status or video_status))
                 audio = os.path.join(recording.name, "audio.aac")
                 video = os.path.join(recording.name, "video.mp4")
-                target = os.path.join("data", "record", f"{self.opt.sessionid}.mp4")
+                # Pin the destination to the workspace's original volume,
+                # even if the configured symlink changes during recording.
+                target = Path(recording.name).parent / recording_name(self.opt.sessionid)
                 if not self._has_stream(video):
                     raise RecordingError("录制期间没有采到画面（开始录制时画面还没出帧），本段录像未保存")
                 if not self._has_stream(audio):
@@ -333,6 +342,8 @@ class BaseAvatar:
                     os.replace(video, target)
                     logger.warning("录制只有画面没有声音，已保存无声录像 %s", target)
                     return
+                # Both input streams still exist while ffmpeg writes the mux.
+                check_recording_space(recording.name, os.path.getsize(audio) + os.path.getsize(video))
                 combined = os.path.join(recording.name, "combined.mp4")
                 try:
                     subprocess.run([
@@ -341,26 +352,29 @@ class BaseAvatar:
                         "-c:v", "copy", "-c:a", "copy", combined,
                     ], check=True, timeout=30, capture_output=True, text=True)
                 except subprocess.CalledProcessError as exc:
-                    raise RecordingError("音频视频合流失败（%s），本段录像未保存"
-                                         % self._ffmpeg_detail(exc)) from exc
+                    # ffmpeg stderr may contain absolute storage paths.
+                    raise RecordingError("音视频合流失败，本段录像未保存，请检查录像盘和编码器") from exc
                 except subprocess.TimeoutExpired as exc:
                     raise RecordingError("音频视频合流超时，本段录像未保存") from exc
+                if not self._has_stream(combined):
+                    raise RecordingError("合流未生成有效文件，本段录像未保存")
                 os.replace(combined, target)
+            except OSError as exc:
+                # No cross-volume copy fallback: a previous MP4 must stay whole.
+                raise recording_io_error(exc) from exc
             finally:
                 self._record_audio_pipe = self._record_video_pipe = None
-                recording.cleanup()
+                try:
+                    recording.cleanup()
+                except OSError:
+                    logger.exception("Recording workspace cleanup failed")
 
     @staticmethod
     def _has_stream(path: str) -> bool:
         try:
             return os.path.getsize(path) > 0
-        except OSError:
+        except FileNotFoundError:
             return False
-
-    @staticmethod
-    def _ffmpeg_detail(exc: subprocess.CalledProcessError) -> str:
-        tail = (exc.stderr or "").strip().splitlines()
-        return tail[-1][:120] if tail else "ffmpeg 返回 %s" % exc.returncode
 
     def close_recording(self):
         with self._record_lock:
