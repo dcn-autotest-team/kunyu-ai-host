@@ -47,6 +47,11 @@ class HomepageAgendaCompat(unittest.TestCase):
             (value,) = [href for href in entries if href.split("?")[0].endswith("/" + name) or href == name]
             self.verify(value, name)
 
+    def test_english_template_library(self):
+        (link,) = [a["href"] for tag, a in Markup("index-en.html").tags
+                   if tag == "a" and urlsplit(a.get("href", "")).path.endswith("templates.html")]
+        self.verify(link, "templates.html")
+
     def test_agenda_boot_and_back(self):
         tags = Markup("meeting-agenda.html").tags
         assets = [a["src"] for tag, a in tags if tag == "script" and "src" in a]
