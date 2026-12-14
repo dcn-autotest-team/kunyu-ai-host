@@ -115,6 +115,7 @@ director_resume_store.py     运行级编导返回凭证（存 KUNYU minutes SQL
 control_routes.py            编导台 /console.html 的服务端控制通道
 meeting_registry.py          会议实例注册表
 meeting_routes.py            会议实例生命周期 API（/api/meeting/*）
+meeting_reconcile.py         登记记录孤儿对账：runner 已停/换场/进程启动时收盘（#261）
 share_token.py               单场纪要分享令牌：HMAC 签发/校验、过期与撤销
 meeting_session.py           活跃会议的编导私有数据；不控制舞台
 rehearsal_plan.py            彩排节目单持久化（按 rundown_id 存取 plan/version）
