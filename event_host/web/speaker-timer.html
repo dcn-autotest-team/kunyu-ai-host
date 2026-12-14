@@ -377,11 +377,18 @@
 
     function render() {
         var live = state.live || {};
-        var item = state.item || {};
-        var next = state.next || {};
         var pack = state.pack || {};
-        var total = Array.isArray(live.agenda) ? live.agenda.length : (pack.agenda ? pack.agenda.length : 0);
+        var agenda = Array.isArray(live.agenda) && live.agenda.length
+            ? live.agenda : (Array.isArray(pack.agenda) ? pack.agenda : []);
+        var total = agenda.length;
         var current = typeof live.current === 'number' ? live.current : -1;
+        var item = state.item;
+        var next = state.next;
+        // #240：会前 live.agenda 为空但 pack.agenda 有 8 项时，仍显示第一项与下一项。
+        if (!item && !isRunning() && total) item = agenda[0];
+        if (!next && total) next = agenda[current >= 0 ? current + 1 : (item ? 1 : 0)] || null;
+        item = item || {};
+        next = next || {};
 
         byId('eventTitle').textContent = textOf(pack.title, state.packId || '未命名大会');
         var bits = [];
@@ -392,7 +399,8 @@
         byId('liveText').textContent = state.error ? '状态不可用' : (isRunning() ? '实时同步中' : '待机');
 
         byId('itemIndex').textContent = total
-            ? '第 ' + (current >= 0 ? (current + 1) : '—') + ' 项 / 共 ' + total + ' 项'
+            ? (current >= 0 ? '第 ' + (current + 1) + ' 项 / 共 ' + total + ' 项'
+                : (isRunning() ? '共 ' + total + ' 项' : '共 ' + total + ' 项 · 尚未开始'))
             : '暂无议程';
         var planMinutes = typeof item.minutes === 'number' ? item.minutes : null;
         byId('itemPlan').textContent = planMinutes !== null ? '计划 ' + planMinutes + ' 分钟' : '计划 — 分钟';
@@ -521,17 +529,20 @@
             }
             var data = unwrap(body) || {};
             var live = data.live || {};
-            var agenda = Array.isArray(live.agenda) ? live.agenda : [];
+            var pack = data.pack || state.pack || {};
+            var agenda = Array.isArray(live.agenda) && live.agenda.length
+                ? live.agenda : (Array.isArray(pack.agenda) ? pack.agenda : []);
             var current = typeof live.current === 'number' ? live.current : -1;
 
-            state.pack = data.pack || state.pack || {};
+            state.pack = pack;
             state.live = live;
+            var index = current >= 0 ? current : (isRunning() ? -1 : 0);
             state.item = (live.item && typeof live.item === 'object')
                 ? live.item
-                : (current >= 0 && agenda[current] ? agenda[current] : null);
+                : (index >= 0 && agenda[index] ? agenda[index] : null);
             state.next = (live.next && typeof live.next === 'object')
                 ? live.next
-                : (current + 1 >= 0 && agenda[current + 1] ? agenda[current + 1] : null);
+                : (index >= 0 && agenda[index + 1] ? agenda[index + 1] : null);
             state.started = isRunning();
 
             if (state.started) {
