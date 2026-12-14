@@ -505,6 +505,31 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         await expect(self.take).not_to_have_text("已上屏")
         self.assertEqual(self.show_commands, ["avatar_start", "preview_set", "take"])
 
+    async def test_delayed_presenter_report_preserves_intent_and_rechecks_without_writes(self):
+        self.stage_scene = "holding"
+        self.video = dict(presented=True, frames=20, width=1280, height=720, last_frame_age_ms=0)
+        await self.page.evaluate("KunyuRehearsal.freshState()")
+        await self.take.click()
+        await expect(self.take).to_have_text("核对状态")
+        self.presenter = "a924-glide-b"
+        self.stage_telemetry["applied_revision"] = self.rev
+        self.video["frames"] += 1
+        await self.page.evaluate("KunyuRehearsal.freshState()")
+        choice = self.page.locator("#stagePresenterChoice")
+        await expect(choice).to_have_value("native")
+        await expect(self.take).to_have_text("核对状态")
+        await expect(self.page.get_by_role("button", name="确认切换", exact=True)).to_be_disabled()
+        reads = self.reads
+        await self.take.click()
+        await expect(self.take).to_have_text("核对状态")
+        self.assertGreater(self.reads, reads)
+        self.assertEqual(self.show_commands, ["avatar_start", "preview_set", "take"])
+        self.assertEqual(self.posts, [])
+        self.presenter = "native"
+        await self.page.evaluate("KunyuRehearsal.freshState()")
+        await expect(self.take).to_have_text("已上屏")
+        await expect(self.take).to_be_disabled()
+
     async def test_explicit_retry_after_uncommitted_take_keeps_preview(self):
         self.stage_scene = "holding"
         self.fail_take = True

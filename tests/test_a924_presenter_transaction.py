@@ -238,3 +238,55 @@ class Transaction(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("stage_result",result)
         self.assertEqual(self.s.snapshot()["program"]["scene"],"blackout")
         self.assertEqual(self.s.snapshot()["revision"],revision)
+
+    async def test_only_the_current_covered_take_can_be_preempted_during_its_receipt(self):
+        # The operator still sees R while the primary is acknowledging R+1.
+        for edge in ("blackout", "panic", "meeting", "other-edit", "receipt-already-arrived", "late"):
+            with self.subTest(edge=edge):
+                args = await self.covered()
+                before = self.s.snapshot()["revision"]
+                lane = self.trial()
+                lane.release.set()
+                sent, resume = asyncio.Event(), asyncio.Event()
+                lane.awaiting_presenter_output = lambda rev: (
+                    rev == before + 1 and sent.is_set() and not resume.is_set() and edge != "receipt-already-arrived")
+                async def hold(state):
+                    if state.get("confirm_presenter"):
+                        sent.set()
+                        await asyncio.wait_for(resume.wait(), 2)
+                    return dict(acked=True, delivered=True, error=None)
+                lane.push_confirmed_output = hold
+                task = asyncio.create_task(self.cmd("presenter_set", args, lane))
+                await asyncio.wait_for(sent.wait(), 2)
+                command = str(self.n)
+                self.assertEqual(self.s.snapshot()["revision"], before + 1)
+                gesture = dict(actor="a", lease_id=self.lease, expected_revision=before,
+                               action="panic" if edge == "panic" else "program_set",
+                               args={} if edge == "panic" else {"scene": "blackout"},
+                               command_id="safety-" + edge,
+                               safety_after={"command_id": command, "revision": before + 1})
+                try:
+                    if edge == "meeting":
+                        self.s.update_meeting(dict(instance_id="next"))
+                    if edge == "other-edit":
+                        await self.cmd("preview_set", {"scene": "holding"})
+                    if edge == "late":
+                        resume.set()
+                        await task
+                    if edge in ("blackout", "panic"):
+                        result = await self.s.execute(gesture, deliver=lane)
+                        self.assertEqual(result["revision"], before + 2)
+                    else:
+                        with self.assertRaises(ShowCommandError) as conflict:
+                            await self.s.execute(gesture, deliver=lane)
+                        self.assertEqual(conflict.exception.status, 409)
+                finally:
+                    resume.set()
+                    receipt = await task
+                self.assertEqual(receipt["ack"]["acked"], edge in ("late", "receipt-already-arrived"))
+                after = self.s.snapshot()
+                self.assertEqual(after["program"]["scene"],
+                                 {"blackout":"blackout", "panic":"holding"}.get(edge, "avatar_live"))
+                self.assertEqual(after["audio"]["muted"], edge == "panic")
+                if edge == "panic":
+                    await self.cmd("recover", {})

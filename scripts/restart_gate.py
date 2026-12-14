@@ -74,6 +74,20 @@ def api(path: str, base: str = "", timeout: float = 5) -> dict:
     return doc["data"]
 
 
+def _media_wanted(avatar: dict) -> bool:
+    """True when the connected media is actually wanted by someone (#309/#313).
+
+    ``avatar.desired == "disconnected"`` means nobody asked for the digital
+    human; a leftover stage tab can still hold a WebRTC session and keep
+    ``conn == "connected"`` forever, which used to defer every auto-deploy tick.
+    A restart only costs those viewers a short reconnect (measured 1-3s, the
+    stage page re-attaches by itself), so an explicit disconnect intent is not a
+    blocker. Unknown/missing ``desired`` stays conservative and blocks.
+    """
+    desired = avatar.get("desired")
+    return not (isinstance(desired, str) and desired.strip().lower() == "disconnected")
+
+
 def busy_reason(*, api_fn=None, gates=None, base: str = "", ps_args=None):
     """Return the single defer reason, or ``None`` when a restart is safe.
 
@@ -99,10 +113,11 @@ def busy_reason(*, api_fn=None, gates=None, base: str = "", ps_args=None):
     if viewport.get("visible"):
         return "stage page visible"
     # A standby page without media is harmless; never restart while it is
-    # actually rendering the avatar (this is the branch-watch gap in #190).
+    # actually rendering a wanted avatar (this is the branch-watch gap in #190).
+    # Leftover sessions (desired=disconnected) still reconnect by themselves.
     avatar = show.get("avatar") or {}
     stage = show.get("stage") or {}
-    if stage.get("online") and avatar.get("conn") == "connected":
+    if stage.get("online") and avatar.get("conn") == "connected" and _media_wanted(avatar):
         return "stage media connected"
     gates = gates or EXTERNAL_GATES
     try:
@@ -129,7 +144,7 @@ def stage_only_reason(*, api_fn=None, base: str = ""):
         return "stage page visible"
     avatar = show.get("avatar") or {}
     stage = show.get("stage") or {}
-    if stage.get("online") and avatar.get("conn") == "connected":
+    if stage.get("online") and avatar.get("conn") == "connected" and _media_wanted(avatar):
         return "stage media connected"
     return None
 

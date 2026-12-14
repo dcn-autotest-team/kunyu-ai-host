@@ -172,11 +172,12 @@ class BlockerTest(unittest.TestCase):
     """Defer rules read from host/status + show/state; gates are neutralised."""
     HOST = {"running": False, "brain": {"state": "idle"}}
 
-    def show(self, *, online=True, conn="connected", visible=False):
+    def show(self, *, online=True, conn="connected", visible=False,
+             desired="connected"):
         return {
             "meeting": {"running": False},
             "stage": {"online": online, "viewport": {"visible": visible}},
-            "avatar": {"conn": conn},
+            "avatar": {"conn": conn, "desired": desired},
         }
 
     def run_blocker(self, show, host=None):
@@ -190,6 +191,12 @@ class BlockerTest(unittest.TestCase):
 
     def test_standby_stage_page_may_deploy(self):
         self.assertIsNone(self.run_blocker(self.show(conn="connecting", visible=False)))
+
+    def test_leftover_media_without_intent_may_deploy(self):
+        # #309: a tab keeps conn=connected while desired=disconnected; restarting
+        # only costs it a 1-3s reconnect, so auto-deploy must not wait forever.
+        self.assertIsNone(self.run_blocker(self.show(conn="connected", visible=False,
+                                                    desired="disconnected")))
 
     def test_visible_stage_page_still_defers(self):
         self.assertEqual(self.run_blocker(self.show(conn="connected", visible=True)),
