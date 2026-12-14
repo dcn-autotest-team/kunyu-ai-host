@@ -57,14 +57,16 @@ install -m 600 /root/kunyu-app/deploy/systemd/engines.env.example /etc/kunyu-eng
 bash /root/kunyu-app/scripts/install-ops-units.sh --engines
 systemctl status kunyu-sensevoice.service
 systemctl list-timers kunyu-engines.timer
+systemctl is-enabled kunyu-sensevoice.service   # --engines 会 enable（开机自启）
 # 首轮核对（显式执行一次；只改容器策略/启动缺失容器，不重启 8010）
 systemctl start kunyu-engines.service
 journalctl -u kunyu-engines.service -n 50
 ```
 
-注意：若 18800 当前有人手工跑着，先停手工进程或用 systemd 接管后再
-`systemctl start`，不要两套同端口并存。TTS 的 vLLM 仍需按 PITFALLS 的
-`/root/prod/start_all.sh` 人工恢复；本脚本只把容器策略改成 `unless-stopped`。
+注意：`--engines` 只 `enable` 不 `start`。若 18800 当前有人手工跑着，先停手工
+进程或等下次开机由 systemd 接管；不要两套同端口并存。TTS 的 vLLM 仍需按
+PITFALLS 的 `/root/prod/start_all.sh` 人工恢复；本脚本只把容器策略改成
+`unless-stopped`。
 
 ## 回滚
 

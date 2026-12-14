@@ -49,8 +49,9 @@ if [ "$MODE" = disable ]; then
   for timer in "${timers[@]}"; do
     systemctl disable --now "$timer" 2>/dev/null || true
   done
+  systemctl disable kunyu-sensevoice.service 2>/dev/null || true
   echo "disabled: ${timers[*]}"
-  echo "units 文件保留，--engines 装的 service 未停"
+  echo "units 文件保留；kunyu-sensevoice.service 仅取消开机自启（在跑的进程未停）"
   exit 0
 fi
 
@@ -125,6 +126,11 @@ for timer in "${timers[@]}"; do
   systemctl enable --now "$timer"
   systemctl restart "$timer"
 done
+# 开机自启；18800 若仍有手工进程，enable 不冲突，下次开机由 systemd 接管。
+if [ "$ENGINES" = 1 ]; then
+  systemctl enable kunyu-sensevoice.service
+  echo "sensevoice: enabled（开机自启；本次未 start，见 OPS-ENGINE-SUPERVISION）"
+fi
 # SQLite 备份没有路径配置时直接失败太吵：只在配置存在时启用。
 if [ -f /etc/kunyu-backup/backup.env ]; then
   systemctl enable --now kunyu-backup-sqlite.timer
@@ -141,6 +147,7 @@ fi
 
 echo
 systemctl --no-pager list-timers "${timers[@]}"
+systemctl is-enabled kunyu-sensevoice.service 2>/dev/null || true
 cat <<'EOF'
 
 下一步（只读核对）：
