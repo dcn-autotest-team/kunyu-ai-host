@@ -21,29 +21,37 @@ from host.kb.base import (
     default_brief_chars,
     default_transcript_chars,
 )
-from host.kb.relevance import retrieve_evidence
+from host.kb.relevance import EvidenceQuery, retrieve_evidence, split_sentences
 
 LLM_BASE = os.getenv("MAGPIE_BASE_URL", "http://127.0.0.1:3425/v1")
 LLM_MODEL = os.getenv("HOST_LLM_MODEL", "npu/deepseek-v41-flash-1017-w4a8")
 
 CITE_RE = re.compile(r"\[资料\s*([0-9]+)\]")
-_ARABIC_NUM_RE = re.compile(
-    r"([0-9０-９]+(?:\.[0-9０-９]+)?)\s*(万元|亿元|元|分钟|小时|天|页|个|项|人|月|日|号|年|%|％)?"
+_UNIT = r"万元|亿元|元|分钟|小时|天|页|个月|个|项|人|月|日|号|年|周|%|台|次|场|条|名|位|楼|万|亿"
+_CN = r"[零〇一二两三四五六七八九十百千万亿]"
+_ARABIC_NUM_RE = re.compile(rf"(第?)(\d+(?:\.\d+)?)\s*({_UNIT}|分)?")
+_CN_NUM_RE = re.compile(rf"(第?)({_CN}+)\s*({_UNIT}|分)?")
+# Match decimal quantities before clocks: 三点五万元 is not 三点 + 五万元.
+_DECIMAL_RE = re.compile(rf"({_CN}{{1,16}}|\d{{1,16}})点([零〇一二三四五六七八九\d]+)(?={_UNIT})")
+_PERCENT_RE = re.compile(r"百分之([零〇一二两三四五六七八九十百\d]+)(?:[点.]([零〇一二三四五六七八九\d]+))?")
+_HALF_RE = re.compile(
+    rf"(?:({_CN}{{1,12}}|\d{{1,12}})\s*(?:(年|小时|天)\s*半|个半(小时|月))|半\s*(年|小时|天|个月|分钟))")
+_ID_RE = re.compile(
+    rf"(编号|工号|版本号?)\s*[:#]?\s*([a-zA-Z_-]*\d+(?:[-.]\d+)*|{_CN}+)"
+    r"|(?<![a-zA-Z])[a-zA-Z]+[-_]?\d+(?:[-.]\d+)*")
+_ISO_DATE_RE = re.compile(r"(?<!\d)(\d{4})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{1,2})(?!\d)")
+_YEAR_RE = re.compile(r"(?<!\d)([零〇一二三四五六七八九\d]{4})\s*年")
+_SMALL = r"(?:\d{1,2}|[零〇一二两三四五六七八九十]{1,3})"
+# Keep clock parts together. A weekday is not a digit available to another fact.
+_WHEN_RE = re.compile(
+    rf"(?<!\d)(?:(?P<year>[零〇一二三四五六七八九\d]{{4}})\s*年\s*)?"
+    rf"(?P<month>{_SMALL})\s*月\s*(?P<day>{_SMALL})[日号]?"
+    r"|(?P<week>上|下|本|这)?(?:周|星期|礼拜)(?P<weekday>[一二三四五六日天])"
+    rf"|(?<![\d.])(?:(?P<period>凌晨|早上|上午|中午|下午|傍晚|晚上)\s*)?(?P<hour>{_SMALL})\s*"
+    rf"(?::(?P<minute>\d{{2}})(?::(?P<second>\d{{2}}))?"
+    rf"|(?:点|时(?!间|长|期))(?:钟|(?P<half>半)|(?P<quarter>{_SMALL})刻|(?P<minutes>{_SMALL})分?)?)"
 )
-_CN_NUM_RE = re.compile(
-    r"([零一二两三四五六七八九十百千万亿]+)(万元|亿元|元|分钟|小时|天|页|个|项|人|%|％|月|日|号|周|年)?"
-)
-# 半年/X年半: half a year has no numeral chunk the generic regex can read;
-# normalize it so "半年"(0.5年) and "一年半/1年半"(1.5年) 与 “两年半”(2.5年) 可区分。
-_HALF_YEAR_RE = re.compile(r"(?:((?P<n>[零一二两三四五六七八九十百千万亿]+|[0-9]+))\s*年\s*半|(?P<half>半)\s*年)")
-_PERCENT_CN_RE = re.compile(r"百分之([零一二两三四五六七八九十百]+)")
-_WEEK_RE = re.compile(r"周[一二三四五六日天]")
-# Dates must verify however the answer phrases them: 2026-12-28, 2026年12月28日,
-# 12月28日 and 十二月二十八日 all become the token "12-28".
-_DATE_FULL_RE = re.compile(r"\d{4}\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*[日号]?")
-_DATE_MONTH_RE = re.compile(r"(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?")
-_DATE_CN_RE = re.compile(r"([零一二两三四五六七八九十]{1,3})月([零一二两三四五六七八九十]{1,3})[日号]")
-_CN_DIGITS = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4,
+_CN_DIGITS = {"零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4,
               "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
 _CN_UNITS = {"十": 10, "百": 100, "千": 1000, "万": 10000, "亿": 100000000}
 
@@ -75,109 +83,150 @@ def _cn_to_int(text: str) -> int:
     return total + section + number
 
 
-def _norm_unit(unit: str) -> str:
-    unit = (unit or "").replace("％", "%")
-    if unit == "万":
-        return "万元"
-    if unit in ("月", "日", "号"):
-        return unit
-    return unit
+_DIGIT_MAP = str.maketrans({k: str(v) for k, v in _CN_DIGITS.items()})
 
 
-def _half_year_token(match) -> str:
-    """'X年半' -> token; '半年' -> '0.5年' so it never collapses onto a whole year."""
-    raw = match.group("n")
-    if raw is None:
-        return "0.5年"
-    value = int(raw) if raw.isdigit() else _cn_to_int(raw)
-    return f"{value + 0.5:g}年"
+def _integer(raw: str) -> str:
+    """Keep digit sequences (zero-padded minutes, years, IDs) in order."""
+    digits = raw.translate(_DIGIT_MAP)
+    return digits if digits.isdigit() else str(_cn_to_int(raw))
 
 
-def _mask_year_glued_numbers(value: str) -> str:
-    """Remove digits glued to a year like '2024年' or '2024-12' so the bare
-    number regex does not emit a stray '2024' token. Real durations ('满3年')
-    carry a classifier/verb before 年 and are kept. Dates are already stripped
-    by _DATE_FULL_RE before this runs."""
-    # 4-digit (or more) run immediately followed by 年/月/日/-/. is a calendar
-    # fragment; drop the number but keep the unit so date pieces stay separated.
-    value = re.sub(r"(?<!\d)\d{3,}\s*(?=[年\-/.]|[0-9]{1,2}\s*月)", " ", value)
-    return value
+def _decimal(match) -> str:
+    fraction = match.group(2)
+    return _integer(match.group(1)) + ("." + fraction.translate(_DIGIT_MAP) if fraction else "")
 
 
-def _numbers(text: str) -> List[str]:
-    """Canonical numeric/date tokens: 120万元, 2天, 8%, 周三, 12-28, 2.5年."""
-    value = unicodedata.normalize("NFKC", text or "")
-    dates: List[str] = []
+def _clock(match) -> str:
+    hour = int(_integer(match["hour"]))
+    minute = 30 if match["half"] else int(_integer(match["minute"] or match["minutes"] or "0"))
+    if match["quarter"]:
+        minute = int(_integer(match["quarter"])) * 15
+    period = match["period"]
+    if (hour > 23 or minute > 59 or (period in ("凌晨", "早上", "上午") and hour > 12)
+            or (period in ("下午", "傍晚", "晚上") and not hour)):
+        return "原文:" + match[0].strip()
+    if (period in ("下午", "傍晚", "晚上") or (period == "中午" and hour <= 2)) and 1 <= hour < 12:
+        hour += 12
+    if period in ("凌晨", "晚上") and hour == 12:
+        hour = 0
+    # Unqualified 三点 and 3点 agree, but don't invent a missing 上午/下午.
+    absolute = match["minute"] and len(match["hour"]) == 2
+    ambiguous = not period and 1 <= hour <= 12 and not absolute
+    seconds = ":" + match["second"] if match["second"] else ""
+    return ("?" if ambiguous else "") + f"{hour:02d}:{minute:02d}" + seconds
 
-    def _date(month: int, day: int) -> str:
-        if 1 <= month <= 12 and 1 <= day <= 31:
-            dates.append(f"{month}-{day}")
+
+def _numbers(text: str, *, include_years=False) -> List[str]:
+    """Extract typed facts for comparison only. Never rewrite a passage or quote."""
+    value = unicodedata.normalize("NFKC", CITE_RE.sub("", text or ""))
+    value = re.sub(r"(?<=[零〇一二两三四五六七八九十半\d])个(?=小时|人)", "", value)
+    value = _PERCENT_RE.sub(lambda m: _decimal(m) + "%", value)
+    value = _DECIMAL_RE.sub(_decimal, value)
+    out: List[str] = []
+    for match in _ID_RE.finditer(value):
+        number = match[2]
+        if number and re.fullmatch(rf"{_CN}+", number):
+            number = _integer(number)
+        out.append(match[1] + number if match[1] else match[0])
+    value = _ID_RE.sub(" ", value)
+    value = _ISO_DATE_RE.sub(r"\1年\2月\3日", value)
+    if include_years:
+        out.extend("年:" + _integer(y) for y in _YEAR_RE.findall(value))
+    days: List[str] = []
+    last = 0
+
+    def calendar(match):
+        nonlocal last
+        if value[last:match.start()].strip():
+            days.clear()
+        last = match.end()
+        if match["hour"]:
+            if not match["period"] and match[0].endswith("点"):
+                before = value[max(0, match.start() - 1):match.start()]
+                if before == "第":
+                    out.append("第" + _integer(match["hour"]) + "点")
+                    return " "
+                if value.startswith(("建议", "意见", "看法", "要求", "问题", "补充", "儿", "点", "也"), last):
+                    return " " if match["hour"] == "一" else _integer(match["hour"]) + "条"
+                if match["hour"] == "一" and before in ("晚", "早", "有", "多", "少", "慢", "快", "小", "大"):
+                    return " "
+            clock = _clock(match)
+            out.append(clock)
+            # Don't combine 周三 from one entry and 15:00 from another.
+            out.extend(day + "@" + clock for day in days)
+            days.clear()
+        elif match["weekday"]:
+            if days and "周" in days[-1]:
+                days.clear()
+            days.append((match["week"] or "") + "周" + match["weekday"].replace("天", "日"))
+            out.append(days[-1])
+        else:
+            month = int(_integer(match["month"]))
+            day = int(_integer(match["day"]))
+            md = f"{month}-{day}"
+            days[:] = [md]
+            if match["year"]:
+                days.append(_integer(match["year"]) + "-" + md)
+            out.extend(days)
         return " "
 
-    def _date_arabic(match) -> str:
-        return _date(int(match.group(1)), int(match.group(2)))
-
-    def _date_cn(match) -> str:
-        return _date(_cn_to_int(match.group(1)), _cn_to_int(match.group(2)))
-
-    value = _DATE_FULL_RE.sub(_date_arabic, value)
-    value = _DATE_MONTH_RE.sub(_date_arabic, value)
-    value = _DATE_CN_RE.sub(_date_cn, value)
-    value = _mask_year_glued_numbers(value)
-
-    out: List[str] = list(dict.fromkeys(dates))
-    for match in _HALF_YEAR_RE.finditer(value):
-        out.append(_half_year_token(match))
-    # Blank out half-year spans so 'X年半' does not also emit a whole 'X年'.
-    value = _HALF_YEAR_RE.sub("  ", value)
-    for match in _PERCENT_CN_RE.finditer(value):
-        out.append(f"{_cn_to_int(match.group(1))}%")
+    value = _WHEN_RE.sub(calendar, value)
+    # Years are tagged separately during verification, not durations or bare IDs.
+    value = _YEAR_RE.sub(" ", value)
+    for match in _HALF_RE.finditer(value):
+        unit = match[2] or match[3] or match[4]
+        out.append(_integer(match[1] or "0") + ".5" + ("个月" if unit == "月" else unit))
+    value = _HALF_RE.sub(" ", value)
     for match in _ARABIC_NUM_RE.finditer(value):
-        out.append(match.group(1) + _norm_unit(match.group(2)))
+        out.append(match[1] + match[2] + (match[3] or ""))
     for match in _CN_NUM_RE.finditer(value):
-        raw, unit = match.group(1), _norm_unit(match.group(2))
-        # "万元" alone must not become "0元"; a numeral chunk needs a digit.
-        if not any(ch in _CN_DIGITS for ch in raw):
+        prefix, raw, unit = match.groups()
+        if unit in (None, "元") and raw.endswith(("万", "亿")):
+            raw, unit = raw[:-1], raw[-1] + (unit or "")
+        # Ignore a unit on its own and unqualified grammar such as “下一步”.
+        if not (raw == "十" or any(ch in _CN_DIGITS for ch in raw)):
             continue
-        if unit == "元" and raw.endswith("万"):
-            raw, unit = raw[:-1], "万元"
-        elif unit == "元" and raw.endswith("亿"):
-            raw, unit = raw[:-1], "亿元"
-        # Single Chinese numeral without a unit is too noisy ("一个" is covered by unit,
-        # "一" alone is usually grammar, not a fact).
-        if not unit and len(raw) < 2:
+        if not unit and not prefix and len(raw) < 2:
             continue
-        out.append(f"{_cn_to_int(raw)}{unit}")
-    out.extend(m.group(0) for m in _WEEK_RE.finditer(value))
-    seen = set()
-    return [item for item in out if not (item in seen or seen.add(item))]
+        out.append(prefix + _integer(raw) + (unit or ""))
+    return list(dict.fromkeys(out))
 
-def _verify_numbers(answer: str, cited: List[Evidence]) -> bool:
+
+def _source_numbers(item: Evidence, query=None):
+    """A different event in the same retrieved chunk cannot supply a time."""
+    if query is None:
+        return _numbers(item.text, include_years=True)
+    return [token for line in split_sentences(item.text) if query.score(line)
+            for token in _numbers(line, include_years=True)]
+
+
+def _verify_numbers(answer: str, cited: List[Evidence], query=None) -> bool:
     """Every number/date in the answer must appear in a cited passage."""
-    answer_tokens = _numbers(answer)
+    answer_tokens = _numbers(answer, include_years=True)
     if not answer_tokens:
         return True
     evidence_tokens = set()
     for item in cited:
-        evidence_tokens.update(_numbers(item.text))
+        evidence_tokens.update(_source_numbers(item, query))
     for token in answer_tokens:
         if token not in evidence_tokens:
             return False
     return True
 
 
-def _auto_cite_by_numbers(answer: str, evidence: List[Evidence]) -> List[int]:
+def _auto_cite_by_numbers(answer: str, evidence: List[Evidence], query=None) -> List[int]:
     """Model omitted [资料n] tags but its numbers all match exactly one passage.
 
     Small local models often answer correctly without tagging. If every number
     in the answer occurs in exactly one evidence item, cite that item instead
     of refusing a correct answer. Returns 1-based citation numbers (or []).
     """
-    tokens = set(_numbers(answer))
+    tokens = set(_numbers(answer, include_years=True))
     if not tokens:
         return []
     matches = [i + 1 for i, item in enumerate(evidence)
-               if tokens <= set(_numbers(item.text))]
+               if tokens <= set(_source_numbers(item, query))]
     return matches if len(matches) == 1 else []
 
 
@@ -190,7 +239,7 @@ def uncited_numeric_claims(raw: str, evidence_count: int) -> List[str]:
     bad: List[str] = []
     for segment in _CLAIM_SPLIT_RE.split(raw or ""):
         segment = segment.strip()
-        if not segment or not _numbers(segment):
+        if not segment or not _numbers(segment, include_years=True):
             continue
         valid = any(1 <= int(n) <= evidence_count for n in CITE_RE.findall(segment))
         if not valid:
@@ -341,16 +390,22 @@ def answer_with_kb(provider: KBProvider, meeting_id: str, question: str,
         return AnswerResult(text="这个问题我先记下来，会后确认。", refused=True,
                             error="empty_answer", timings=timings)
 
-    if not cited and _numbers(speech):
+    # Reuse the retrieval gate for local time answers, not semantic adapters.
+    facts = _numbers(speech, include_years=True)
+    query = None
+    if getattr(provider, "name", None) == "local" and any(re.search(r"\d{2}:\d{2}", t) for t in facts):
+        query = EvidenceQuery(question)
+
+    if not CITE_RE.search(raw) and facts:
         # 小模型常给出正确数字但漏标 [资料n]；数字能唯一匹配到一段资料就补引用，
         # 匹配不到唯一来源才拒答。
-        auto = _auto_cite_by_numbers(speech, evidence)
+        auto = _auto_cite_by_numbers(speech, evidence, query)
         if auto:
             cited_numbers = auto
             cited = [evidence[n - 1] for n in auto]
             logger.info("[KB] auto-cited by number match: 资料%s", auto[0])
 
-    if cited and not _verify_numbers(speech, cited):
+    if cited and not _verify_numbers(speech, cited, query):
         logger.warning("[KB] answer contains unsupported numbers: %s", speech[:200])
         return AnswerResult(
             text="资料里没有完整的数字依据，我先记下来，会后确认。",
@@ -360,7 +415,7 @@ def answer_with_kb(provider: KBProvider, meeting_id: str, question: str,
             timings=timings,
         )
 
-    if not cited and _numbers(speech):
+    if not cited and facts:
         logger.warning("[KB] uncited numeric claims: %s", uncited_numeric_claims(raw, len(evidence))[:2])
         return AnswerResult(
             text="资料里没有完整的数字依据，我先记下来，会后确认。",
