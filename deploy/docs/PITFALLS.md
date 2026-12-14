@@ -313,6 +313,8 @@
 
 **自动同步会被未提交改动整轮跳过（2026-12-12 实测）**：`kunyu-git-sync.timer` 每 5 分钟 fetch 一次，但只要工作树有**已跟踪文件的未提交改动**，整轮就 `skip: working tree has local changes (N paths)`，既拉不到新提交也不重启——`journalctl -u kunyu-git-sync.service` 里连续看到 skip 就是这个原因。先让写这些文件的会话提交（或确认可提交后由主控提交），再跑 `/usr/bin/python3 -I scripts/git_sync.py --dry-run` 确认变成 `up to date`/`pull`。未跟踪文件（如新的 gate artifact）不挡同步。
 
+**遗留舞台连接会一直挡住自动部署（2026-12-14，issue #309）**：`restart_gate.busy_reason()` 原来只要 `stage.online && avatar.conn=="connected"` 就判 `stage media connected`。实测一个**没人要数字人**（`avatar.desired="disconnected"`）但标签页没关的公网舞台页，能持续保持 `conn=connected` + 心跳 1s 以内；于是 `kunyu-git-sync` 每轮都 `deferred / stage media connected`，远端提交永远不落地，只能人工 `--force`。重启实测代价：页面 1 秒内自动重连、ShowState 回到同一 revision（观众只黑 1–3 秒）。现判据改为**只有 `desired=connected` 才挡**，`desired=disconnected` 视为遗留会话放行；缺失/未知 `desired` 仍保守拦截。回归 `tests/test_restart_gate.py`、`tests/test_git_sync_recovery.py`。同族的 `display.bigscreen=true` 遗留会让首页「和 AI 对话」入口永久隐藏（大屏态不显示私人入口），见 #309。
+
 **150 上「改完 ≠ 生效」（2026-12-11 复核）**：本机 `/root/kunyu-app` 就是源码真身，`web/` 静态文件保存即被 8010 直接读取（新开/刷新页面立刻拿到新前端），但 **Python 改动只在 `systemctl restart kunyu-app` 后进内存**；`git push backup main` 对本机是备份，`kunyu-git-sync` 拉到的 `HEAD` 与本地相同时是 `noop`、不会重启。所以本机改完 server/*.py 要自己重启并盯 `systemctl show kunyu-app -p ExecMainStartTimestamp`，不要看 GitHub 版本号就以为已部署。
 
 

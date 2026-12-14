@@ -50,8 +50,12 @@ class BusyPredicateTest(unittest.TestCase):
         self.assertEqual(self.reason(show=base), "stage page visible")
         show = {"meeting": {"running": False},
                 "stage": {"online": True, "viewport": {"visible": False}},
-                "avatar": {"conn": "connected"}}
+                "avatar": {"conn": "connected", "desired": "connected"}}
         self.assertEqual(self.reason(show=show), "stage media connected")
+        # Nobody asked for the avatar: a leftover tab holding the session is not
+        # a viewer we must protect (#309 — it used to defer every deploy tick).
+        show["avatar"] = {"conn": "connected", "desired": "disconnected"}
+        self.assertIsNone(self.reason(show=show))
         # Connected media on an offline stage is a teardown window, not a viewer.
         show["stage"]["online"] = False
         self.assertIsNone(self.reason(show=show))
