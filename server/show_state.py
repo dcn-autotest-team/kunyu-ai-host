@@ -537,6 +537,15 @@ class ShowState:
         now = int(now_ms if now_ms is not None else self._clock())
         return (now - self._stage_last_seen_ms) <= int(STAGE_STALE_SEC * 1000)
 
+    def stage_heartbeat(self) -> tuple[bool, Optional[float]]:
+        """供兼容读接口轻量取样：按预检的毫秒判据判断，展示秒数才四舍五入。"""
+        now = int(self._clock())
+        seen = self._stage_last_seen_ms
+        if (not self._stage_connected or self._stage_page not in ("index", "index.html")
+                or seen is None or now < seen):
+            return False, None
+        return self.stage_online(now), round((now - seen) / 1000.0, 2)
+
     def stage_heartbeat_stale(self, now_ms: Optional[int] = None) -> bool:
         """现役舞台页是否已停止心跳（页面冻结/机器掉线但 WS 还没断）。
 
@@ -815,8 +824,8 @@ class ShowState:
         self._avatar["video"]["presented"] = False
         if online:
             self._stage_last_seen_ms = now
-            if page:
-                self._stage_page = _text(page, 80)
+            # 新连接未声明页面时不能沿用上一屏身份；断开本身仍保留最后的上报。
+            self._stage_page = _text(page, 80) if page else None
         # 注意：控制面断开（热回滚）不等于媒体已停。conn/sessionid/viewport
         # 原样保留，媒体可能还在跑；页面重连后会重新 hello 声明，届时再以
         # 新 hello 为准覆盖。舞台页真正离线由 bridge.online() 拦住 hold。

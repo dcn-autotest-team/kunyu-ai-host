@@ -479,6 +479,38 @@ def _target_session(request: web.Request) -> tuple[str, Any]:
     raise ControlError("舞台画面尚未连接：先在舞台页点「开始连接」", 409)
 
 
+def _stage_snapshot(app: web.Application) -> Dict[str, Any]:
+    """只投影主屏在场状态，不让旧动作、截图或会话跨通道。"""
+    from server.show_routes import SHOW_STAGE
+
+    hub: StageHub = app[CONTROL_HUB]
+    bridge = app.get(SHOW_STAGE)
+    legacy_connected = hub.stage_ws is not None and not hub.stage_ws.closed
+    # 新主屏在场时优先，即使它的心跳已过期；只读副屏不占主屏位。
+    # 仅在真正有旧通道连接（?show_control=0）或旧版独立部署时回退。
+    if bridge is not None and (bridge.stage_ws is not None or not legacy_connected):
+        connected = bridge.online()
+        online, age = bridge.state.stage_heartbeat() if connected else (False, None)
+        stage = {
+            "source": "show", "online": online, "age_sec": age, "connected_at": None,
+            "state": {}, "captions": [], "commands": [],
+            "frame": {"available": False, "ts": None, "age_sec": None, "width": 0, "height": 0},
+            "legacy_online": hub.is_online(),
+        }
+    else:
+        connected = legacy_connected
+        stage = hub.snapshot()
+        stage.update(source="control", legacy_online=stage["online"])
+
+    stale = connected and not stage["online"] and stage["age_sec"] is not None
+    stage.update(
+        deprecated=True, replacement="/api/show/state", connected=connected, stale=stale,
+        status=("disconnected" if not connected else "online" if stage["online"]
+                else "stale" if stale else "unknown"),
+    )
+    return stage
+
+
 # ─── HTTP handlers ────────────────────────────────────────
 async def control_state(request: web.Request) -> web.Response:
     # 旧控制面是 #177 的漏网组（#232）：状态含 sessionid、音色与历史指令失败
@@ -486,14 +518,14 @@ async def control_state(request: web.Request) -> web.Response:
     if not _authorized(request):
         return _invalid("invalid control token", 401)
     hub: StageHub = request.app[CONTROL_HUB]
-    snapshot = hub.snapshot()
     host = await asyncio.to_thread(_host_snapshot)
+    snapshot = _stage_snapshot(request.app)
     return _no_store({
         "code": 0,
         "data": {
             "time": time.time(),
             "stage": snapshot,
-            "media": _media_snapshot(request, hub),
+            "media": _media_snapshot(request, hub) if snapshot["source"] == "control" else None,
             "sessions": _sessions_snapshot(request),
             "host": host,
         },
