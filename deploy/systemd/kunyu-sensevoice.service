@@ -1,19 +1,24 @@
 [Unit]
-Description=SenseVoice ASR fallback (127.0.0.1:18800, Restart=always)
+Description=SenseVoice ASR fallback (127.0.0.1:18800; failure backoff, no hot loop)
 Documentation=file:///root/kunyu-app/deploy/docs/OPS-ENGINE-SUPERVISION-20261214.md
 After=network.target
+# 端口已被手工进程占用时拒绝启动；连续失败 5 次后进入 failed，不再每 5 秒热循环。
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 Type=simple
 User=root
-WorkingDirectory=/root/asr-service
+# 路径/端口/解释器全部可覆盖：/etc/kunyu-engines/engines.env（共享）或 sensevoice.env。
+Environment=SENSEVOICE_DIR=/root/asr-service
+Environment=SENSEVOICE_PORT=18800
+EnvironmentFile=-/etc/kunyu-engines/engines.env
 EnvironmentFile=-/etc/kunyu-engines/sensevoice.env
-# 18800 已被手工进程占用时不要进 Restart=always 循环：ExecCondition 非零=跳过本次启动。
-ExecCondition=/bin/sh -c '! ss -ltn 2>/dev/null | grep -q "127.0.0.1:18800"'
-# Override SENSEVOICE_PYTHON / SENSEVOICE_SERVER if the site layout differs.
-ExecStart=/bin/sh -c 'exec "${SENSEVOICE_PYTHON:-/root/asr-venv/bin/python}" "${SENSEVOICE_SERVER:-server.py}"'
-Restart=always
-RestartSec=5
+# systemd 会先展开 $ / ${}，所以 shell 侧变量必须写成 $$；见 systemd.service(5)。
+ExecStartPre=/bin/bash -c 'if exec 3<>/dev/tcp/127.0.0.1/$${SENSEVOICE_PORT} 2>/dev/null; then echo "sensevoice: 127.0.0.1:$${SENSEVOICE_PORT} 已被占用，拒绝启动（先停手工进程或改 SENSEVOICE_PORT）" >&2; exit 1; fi'
+ExecStart=/bin/sh -c 'cd "$${SENSEVOICE_DIR}" && exec "$${SENSEVOICE_PYTHON:-/root/asr-venv/bin/python}" "$${SENSEVOICE_SERVER:-server.py}"'
+Restart=on-failure
+RestartSec=10
 StandardOutput=append:/var/log/kunyu-sensevoice.log
 StandardError=append:/var/log/kunyu-sensevoice.log
 

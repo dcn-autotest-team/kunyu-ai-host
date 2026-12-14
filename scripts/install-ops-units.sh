@@ -81,7 +81,7 @@ cron_plan
 
 if [ ! -f /etc/kunyu-ops/storage.env ]; then
   echo "WARN: 缺 /etc/kunyu-ops/storage.env（模板 deploy/systemd/storage.env.example）"
-  echo "      清理不会执行、水位告警固定 90%/10min；装 timer 前先建该文件"
+  echo "      正式安装会自动放模板；装 timer 前先按本机策略改值"
 fi
 
 if [ "$MODE" = dry ]; then
@@ -106,12 +106,6 @@ if [ "$REPLACE_CRON" = 1 ] && [ -f "$CRON_FILE" ]; then
 fi
 
 systemctl daemon-reload
-
-for unit in "${units[@]}"; do
-  test -f "$REPO_DIR/deploy/systemd/$unit"
-  install -m 644 "$REPO_DIR/deploy/systemd/$unit" "$UNIT_DIR/"
-done
-mkdir -p /var/lib/kunyu-restart/queue /var/lib/kunyu-ops /var/lib/kunyu-branch-watch
 
 # 配置模板：只补缺的两份，绝不覆盖现场值（评审指出 #255 缺 storage.env / sensevoice.env 模板）
 place_env_template() {

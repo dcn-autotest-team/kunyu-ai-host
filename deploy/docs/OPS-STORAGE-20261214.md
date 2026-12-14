@@ -27,6 +27,15 @@ python3 -I /root/kunyu-app/scripts/storage_ops.py cleanup --days 14 --apply --js
 安装脚本会把模板 `deploy/systemd/storage.env.example` 放到 `/etc/kunyu-ops/storage.env`
 （仅当该文件不存在；已存在则保留现场值）。默认全注释 = 不删文件、告警 90%/10 分钟。
 
+装 timer 前按本机策略改 `/etc/kunyu-ops/storage.env`（不改也能装：清理不执行、
+告警用模板默认 90%/10min）：
+
+```bash
+install -d /etc/kunyu-ops
+install -m 600 deploy/systemd/storage.env.example /etc/kunyu-ops/storage.env
+# 改 KUNYU_RECORD_RETENTION_DAYS / KUNYU_RECORD_DIR / 阈值
+```
+
 ## 水位告警（事件）
 
 ```bash
@@ -55,11 +64,17 @@ du -shx /root/kunyu-app/data /root/kunyu-app/meeting_host
 python3 -I /root/kunyu-app/scripts/storage_ops.py usage --json
 python3 -I /root/kunyu-app/scripts/storage_ops.py cleanup --days 14 --json
 
-# 2) 安装单元（不启停 8010）
+# 2) 配置模板（install-ops-units 会自动放置；先按策略改值，不改也能装）
+install -d /etc/kunyu-ops
+install -m 600 /root/kunyu-app/deploy/systemd/storage.env.example /etc/kunyu-ops/storage.env
+# 按策略修改 KUNYU_RECORD_RETENTION_DAYS / KUNYU_RECORD_DIR / 阈值
+
+# 3) 安装单元（不启停 8010）
 bash /root/kunyu-app/scripts/install-ops-units.sh --dry-run
+systemd-analyze verify /root/kunyu-app/deploy/systemd/kunyu-storage-alert.service /root/kunyu-app/deploy/systemd/kunyu-record-cleanup.service   # 只读语法核对
 bash /root/kunyu-app/scripts/install-ops-units.sh
 
-# 3) 观察一轮（不执行清理）
+# 4) 观察一轮（不执行清理）
 systemctl list-timers kunyu-storage-alert.timer kunyu-record-cleanup.timer
 bash /root/kunyu-app/scripts/install-ops-units.sh --dry-run   # 只核对未改文件
 ```

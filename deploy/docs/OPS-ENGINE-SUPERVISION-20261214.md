@@ -13,13 +13,13 @@
 ## 本 PR 提供
 
 1. `deploy/systemd/kunyu-sensevoice.service`：18800 的 host 进程改由 systemd
-   托管（`Restart=always`、`WantedBy=multi-user.target`，日志落
-   `/var/log/kunyu-sensevoice.log`）。`ExecCondition` 先查 18800：已被手工进程
-   占用时跳过本次启动，不进重启循环；路径与解释器可用
-   `/etc/kunyu-engines/sensevoice.env` 的 `SENSEVOICE_PYTHON/SERVER` 覆盖。
+   托管（`WantedBy=multi-user.target`，日志落 `/var/log/kunyu-sensevoice.log`）。
+   目录/端口/脚本/解释器全部可覆盖（`SENSEVOICE_DIR/PORT/PYTHON/SERVER`，
+   默认写 `engines.env`）。启动前检查端口占用，被手工进程占用时拒绝启动；
+   `Restart=on-failure` + `StartLimitBurst=5`，不会每 5 秒热循环。
 2. `deploy/systemd/kunyu-engines.{service,timer}`：开机 2 分钟后跑一次
-   `scripts/engines_reconcile.py --apply --probe`（解释器 `/usr/bin/python3`，
-   脚本只依赖标准库）：
+   `scripts/engines_reconcile.py --apply --probe`（解释器统一为
+   `KUNYU_PYTHON`，默认 `/usr/bin/python3`；脚本只依赖标准库）：
    - 对现网的 `prod-asr / prod-tts / kunyu-qwen4-prod` 执行
      `docker update --restart unless-stopped`（2026-12-14 只读核对：三个都是
      `restart=no`）；
@@ -31,8 +31,8 @@
 3. `host/engine_health.py`：按 `HOST_ASR_BACKEND` 选地址的统一实现
    （`qwen3 → HOST_QWEN_ASR_URL`，`kuntai → HOST_ASR_URL`），`detail` 带
    “生效后端”。`scripts/engines_reconcile.py` 与运维 CLI 共用。
-4. `/api/show/preflight`（#203）与 `/api/admin/health/ready` 的共用接线已由
-   main 的 #159/#233 收尾提交合入（`9c9818b`），本 lane 不再改 `server/*.py`。
+4. `/api/show/preflight` 与 `/api/admin/health/ready` 的共用接线已由 main 的
+   #159/#233 收尾提交合入（`9c9818b`），本 lane 不再改 `server/*.py`。
 
 ## 只读核对（150）
 
@@ -66,10 +66,10 @@ systemctl start kunyu-engines.service
 journalctl -u kunyu-engines.service -n 50
 ```
 
-解释器与端口：引擎单元固定 `/usr/bin/python3`（脚本只依赖标准库）；SenseVoice
-用 `/etc/kunyu-engines/sensevoice.env` 的 `SENSEVOICE_PYTHON` 指定 ASR 专用
-解释器。18800 被手工进程占用时单元由 `ExecCondition` 跳过启动，不进每 5 秒
-热循环。
+解释器与端口：所有新单元用同一个 `KUNYU_PYTHON`（默认 `/usr/bin/python3`），
+需要仓库 venv 时只改 `/etc/kunyu-engines/engines.env` 一处；SenseVoice 的
+`SENSEVOICE_PYTHON` 是 ASR 专用解释器，不并入 `KUNYU_PYTHON`。18800 被手工
+进程占用时单元在 `ExecStartPre` 拒绝启动，连续 5 次失败后进入 failed。
 
 注意：`--engines` 只 `enable` 不 `start`。若 18800 当前有人手工跑着，先停手工
 进程或等下次开机由 systemd 接管；不要两套同端口并存。TTS 的 vLLM 仍需按
