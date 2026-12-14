@@ -66,3 +66,7 @@ pylibsrtp==1.0.0
 aioice==0.10.2
 cryptography==44.0.3
 pyOpenSSL==25.0.0
+
+# HTTP 客户端：server/task_manager.py、host/brain.py、host/*_asr.py、tts/* 等模块在顶层直接 import requests。
+# 版本对齐 deploy/docker/app/requirements.lock（三份 lock 一致，来自 150 现网 venv 实测）；不要只靠 dashscope/diffusers 传递带入。
+requests==2.34.2
