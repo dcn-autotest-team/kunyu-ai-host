@@ -11,7 +11,9 @@
 from __future__ import annotations
 
 import re
+import sqlite3
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 STATUS_LABELS = {
@@ -25,6 +27,15 @@ STATUS_LABELS = {
 TIME_RE = re.compile(r"^([0-9]{1,2}):([0-9]{2})$")
 
 MAX_LOG_LINES = 40
+MAX_ITEMS = 60
+
+ITEM_TYPE_LABELS = {
+    "decision": "结论",
+    "action": "待办",
+    "risk": "风险",
+    "issue": "问题",
+    "question": "问题",
+}
 
 HOST_LOG_KIND_LABELS = {
     "opening": "开场",
@@ -236,6 +247,81 @@ def _host_name(pack: Dict[str, Any]) -> str:
     return "鲲语 AI 主持"
 
 
+def load_minutes_source(meeting_id: Any = "", db_path: Any = None) -> Dict[str, Any]:
+    """只读打开纪要库，取一场会的纪要正文、结构化条目和转写 turns（#237）。
+
+    约束：**只读**（sqlite URI `mode=ro`），不建表、不写盘、不改库；库不存在或没有
+    这场会时返回 ``available=False``，调用方继续输出原有的静态骨架。
+
+    返回 ``{"available", "db", "meeting_id", "meeting", "markdown", "items", "turns"}``。
+    """
+    result: Dict[str, Any] = {
+        "available": False, "db": "", "meeting_id": str(meeting_id or ""),
+        "meeting": {}, "markdown": "", "items": [], "turns": [],
+    }
+    try:
+        from host.minutes import store as minutes_store  # noqa: PLC0415 - 只读失败不影响复盘骨架
+        db = Path(db_path) if db_path else minutes_store.meeting_db_path()
+    except Exception:  # noqa: BLE001
+        return result
+    result["db"] = str(db)
+    if not db.is_file():
+        return result
+    try:
+        conn = sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True, timeout=5.0)
+    except Exception:  # noqa: BLE001
+        return result
+    try:
+        conn.row_factory = sqlite3.Row
+        if result["meeting_id"]:
+            row = conn.execute(
+                "SELECT meeting_key, meeting_id, title, status, started_at, ended_at "
+                "FROM meetings WHERE meeting_id=? ORDER BY updated_at DESC LIMIT 1",
+                (result["meeting_id"],),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT meeting_key, meeting_id, title, status, started_at, ended_at "
+                "FROM meetings ORDER BY COALESCE(ended_at, started_at, updated_at) DESC "
+                "LIMIT 1",
+            ).fetchone()
+        if row is None:
+            return result
+        key = row["meeting_key"]
+        result["meeting"] = {
+            "meeting_key": key, "meeting_id": row["meeting_id"] or "",
+            "title": row["title"] or "", "status": row["status"] or "",
+            "started_at": row["started_at"], "ended_at": row["ended_at"],
+        }
+        result["meeting_id"] = result["meeting_id"] or (row["meeting_id"] or "")
+        doc = conn.execute(
+            "SELECT markdown FROM minutes_docs WHERE meeting_key=? "
+            "ORDER BY generated_at DESC LIMIT 1", (key,),
+        ).fetchone()
+        result["markdown"] = (doc["markdown"] if doc else "") or ""
+        result["items"] = [
+            {"type": r["type"] or "", "text": r["text"] or "", "owner": r["owner"] or "",
+             "due": r["due"] or "", "agenda_index": r["agenda_index"]}
+            for r in conn.execute(
+                "SELECT type, text, owner, due, agenda_index FROM minutes_items "
+                "WHERE meeting_key=? ORDER BY rowid", (key,))
+        ]
+        result["turns"] = [
+            {"t": r["t"], "text": r["text"] or "",
+             "agenda_index": r["agenda_index"], "agenda_title": r["agenda_title"] or ""}
+            for r in conn.execute(
+                "SELECT t, text, agenda_index, agenda_title FROM minutes_turns "
+                "WHERE meeting_key=? ORDER BY seq DESC LIMIT 200", (key,))
+        ][::-1]
+        result["available"] = True
+    except Exception:  # noqa: BLE001 - 读库失败按“没有纪要源”处理，不阻断复盘
+        return result
+    finally:
+        conn.close()
+    return result
+
+
+
 def _total_minutes(items: Iterable[Dict[str, Any]]) -> int:
     total = 0
     for item in items:
@@ -245,7 +331,7 @@ def _total_minutes(items: Iterable[Dict[str, Any]]) -> int:
     return total
 
 
-def _progress_line(pack: Dict[str, Any], live: Any) -> str:
+def _progress_line(pack: Dict[str, Any], live: Any, meeting_status: str = "") -> str:
     agenda = _live_agenda(pack, live)
     total = len(agenda)
     if not total:
@@ -253,6 +339,9 @@ def _progress_line(pack: Dict[str, Any], live: Any) -> str:
 
     current = _live_current(live)
     invocation = "会议尚未开始"
+    if not (isinstance(current, int) and 0 <= current < total) and meeting_status == "closed":
+        # #237：复盘连着纪要库时不能再说“尚未开始”——这场会是开过并已收尾的。
+        invocation = "会议已结束（纪要已生成）"
     if isinstance(current, int) and 0 <= current < total:
         title = _text(agenda[current].get("title"), "未命名环节")
         invocation = f"第 {current + 1} 项「{_one_line(title)}」"
@@ -377,9 +466,18 @@ def _collect_qa(pack: Dict[str, Any], live: Any) -> List[Tuple[str, str]]:
 
 
 # ── 复盘简报 ──────────────────────────────────────────────────
-def build_recap(pack: Any, live: Any = None) -> str:
-    """生成 Markdown 复盘简报；pack 缺失/未开始也返回静态骨架。"""
+def build_recap(pack: Any, live: Any = None, minutes: Any = None) -> str:
+    """生成 Markdown 复盘简报；pack 缺失/未开始也返回静态骨架。
+
+    ``minutes`` 来自 :func:`load_minutes_source`（#237）：有纪要/转写时用它补
+    主持过程与关键发言，并追加「纪要要点」，不再把开过的会写成“尚未开始”。
+    """
     pack = _as_dict(pack)
+    minutes = _as_dict(minutes)
+    minutes_ok = bool(minutes.get("available"))
+    minutes_meeting = _as_dict(minutes.get("meeting"))
+    minutes_turns = [t for t in (minutes.get("turns") or []) if isinstance(t, dict)]
+    minutes_items = [i for i in (minutes.get("items") or []) if isinstance(i, dict)]
     agenda = _live_agenda(pack, live)
 
     title = _text(pack.get("title"), "未命名大会")
@@ -398,7 +496,9 @@ def build_recap(pack: Any, live: Any = None) -> str:
 
     lines.append("## 议程与进度")
     lines.append("")
-    lines.append(_progress_line(pack, live))
+    lines.append(_progress_line(
+        pack, live,
+        meeting_status=_text(minutes_meeting.get("status")) if minutes_ok else ""))
     lines.append("")
     lines.append("| 开始 | 时长 | 环节 | 演讲者 | 状态 |")
     lines.append("| --- | --- | --- | --- | --- |")
@@ -430,11 +530,16 @@ def build_recap(pack: Any, live: Any = None) -> str:
             text = _one_line(entry.get("text"))
             if text:
                 lines.append(f"- {_clock(entry.get('t'))} [{label}] {text}")
+    elif minutes_ok:
+        lines.append("- 主持动作没有进复盘数据源（本场只留下纪要与转写）。")
     else:
         lines.append("- 会议尚未开始，暂无主持过程记录。")
     lines.append("")
 
     transcript = _history(live, "transcript")[-MAX_LOG_LINES:]
+    if not transcript and minutes_turns:
+        transcript = [{"t": t.get("t"), "text": t.get("text")}
+                      for t in minutes_turns if _one_line(t.get("text"))][-MAX_LOG_LINES:]
     lines.append(f"## 关键发言（最近 {MAX_LOG_LINES} 条）")
     lines.append("")
     if transcript:
@@ -447,9 +552,37 @@ def build_recap(pack: Any, live: Any = None) -> str:
                 continue
             prefix = f"{speaker}：" if speaker else ""
             lines.append(f"- {_clock(entry.get('t'))} {prefix}{text}")
+    elif minutes_ok:
+        lines.append("- 纪要库里本场也没有转写记录。")
     else:
         lines.append("- 暂无转写发言记录（未开始、未接入收音或没有收到语音）。")
     lines.append("")
+
+
+    if minutes_ok and minutes_items:
+        counts: Dict[str, int] = {}
+        for item in minutes_items:
+            counts[item.get("type") or "other"] = counts.get(item.get("type") or "other", 0) + 1
+        summary = "、".join(
+            f"{ITEM_TYPE_LABELS.get(kind, kind)} {n} 条" for kind, n in counts.items())
+        lines.append("## 纪要要点（来自纪要库）")
+        lines.append("")
+        lines.append(f"- 条目：{summary}")
+        for item in minutes_items[:MAX_ITEMS]:
+            kind = ITEM_TYPE_LABELS.get(item.get("type") or "", "记录")
+            text = _one_line(item.get("text"))
+            if not text:
+                continue
+            extra = []
+            if item.get("owner"):
+                extra.append("负责人 " + _one_line(item.get("owner")))
+            if item.get("due"):
+                extra.append("截止 " + _one_line(item.get("due")))
+            suffix = "（" + "，".join(extra) + "）" if extra else ""
+            lines.append(f"- [{kind}] {text}{suffix}")
+        if len(minutes_items) > MAX_ITEMS:
+            lines.append(f"- …共 {len(minutes_items)} 条，其余见纪要原文。")
+        lines.append("")
 
     answered = _collect_qa(pack, live)
     if answered:
