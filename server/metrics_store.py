@@ -17,6 +17,22 @@ from utils.logger import logger
 
 _DB_PATH: Optional[str] = None
 _LOCK = threading.Lock()
+
+_RTC_NOISE: Dict[str, int] = {}
+_RTC_NOISE_LOCK = threading.Lock()
+
+
+def record_rtc_close_noise(kind: str) -> None:
+    """#313：已关闭 RTC 会话上收敛掉的 loop 异常，按异常类型计数。"""
+    key = str(kind or "unknown")[:80]
+    with _RTC_NOISE_LOCK:
+        _RTC_NOISE[key] = int(_RTC_NOISE.get(key) or 0) + 1
+
+
+def rtc_close_noise() -> Dict[str, int]:
+    with _RTC_NOISE_LOCK:
+        return dict(_RTC_NOISE)
+
 _LAST_LIVE: Dict[str, Any] = {}
 _SAMPLE_RETENTION_SEC = 30 * 24 * 3600
 _MEETING_KEEP_ROWS = 500
@@ -221,7 +237,8 @@ def _finalize(meeting: Dict[str, Any], data: Dict[str, Any],
 def history(minutes: int = 120, max_points: int = 240) -> Dict[str, Any]:
     """返回趋势采样点和最近会议 SLI；数据库未初始化时返回空。"""
     if not _DB_PATH:
-        return {"samples": [], "meetings": [], "available": False}
+        return {"samples": [], "meetings": [], "available": False,
+                "rtc_close_noise": rtc_close_noise()}
     minutes = max(5, min(int(minutes or 120), 24 * 60))
     max_points = max(20, min(int(max_points or 240), 1000))
     cutoff = time.time() - minutes * 60
@@ -243,6 +260,7 @@ def history(minutes: int = 120, max_points: int = 240) -> Dict[str, Any]:
                 "transcript_count,error_count,updated_at "
                 "FROM meeting_sli ORDER BY updated_at DESC LIMIT 20"
             ).fetchall()]
-            return {"samples": samples, "meetings": meetings, "available": True}
+            return {"samples": samples, "meetings": meetings, "available": True,
+                    "rtc_close_noise": rtc_close_noise()}
         finally:
             conn.close()
