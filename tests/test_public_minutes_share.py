@@ -225,6 +225,10 @@ class PublicMinutesShareRoutesTest(unittest.IsolatedAsyncioTestCase):
         self._prev_db = os.environ.get("MEETING_DB")
         os.environ["MEETING_DB"] = str(self.db)
         self.addCleanup(self._restore_db)
+        self._prev_registry = os.environ.get("KUNYU_SHARE_REGISTRY_DB")
+        os.environ["KUNYU_SHARE_REGISTRY_DB"] = str(
+            Path(self._tmp.name) / "share_links.db")
+        self.addCleanup(self._restore_registry)
         _seed(self.db, "sess-A", MEET_A, "客户 A 会议",
               "# A 纪要\n\n客户 A 的决议正文", "2026-12-10T10:00:00",
               "2026-12-10T10:05:00")
@@ -248,6 +252,12 @@ class PublicMinutesShareRoutesTest(unittest.IsolatedAsyncioTestCase):
             os.environ.pop("MEETING_DB", None)
         else:
             os.environ["MEETING_DB"] = self._prev_db
+
+    def _restore_registry(self):
+        if self._prev_registry is None:
+            os.environ.pop("KUNYU_SHARE_REGISTRY_DB", None)
+        else:
+            os.environ["KUNYU_SHARE_REGISTRY_DB"] = self._prev_registry
 
     async def asyncTearDown(self):
         await self.client.close()
@@ -447,7 +457,7 @@ class PublicMinutesShareRoutesTest(unittest.IsolatedAsyncioTestCase):
             parsed = share_token.parse_share_token(token)
             self.assertEqual(parsed["meeting_id"], MEET_A)
             expected = int(time.time() * 1000)
-            # #182：默认 24 小时（不再是 30 天），最长 7 天。
+            # #182：默认 24 小时，最长 7 天。
             self.assertTrue(
                 23 * 3600 * 1000 < parsed["exp_ms"] - expected <= 24 * 3600 * 1000,
                 parsed,
@@ -612,6 +622,8 @@ class PublicMediaRoutesTest(unittest.IsolatedAsyncioTestCase):
         self._env = mock.patch.dict(os.environ, _clean_env(
             KUNYU_MINUTES_SHARE_KEY=SHARE_KEY, MEETING_DB=str(self.db),
             KUNYU_RECORD_DIR=str(self.record_dir),
+            KUNYU_SHARE_REGISTRY_DB=str(
+                Path(self._tmp.name) / "share_links.db"),
         ), clear=True)
         self._env.start()
         self.addCleanup(self._env.stop)

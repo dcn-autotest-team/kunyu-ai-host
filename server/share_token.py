@@ -24,10 +24,10 @@
 ----------
 - 密钥只读环境变量 `KUNYU_MINUTES_SHARE_KEY`；未配置时 mint/parse 都返回
   None（调用方应回 503「分享链接未配置」），**绝不回退**到控制/事件令牌。
-- 轮换密钥（改值并重启）会让**所有旧链接立即失效**；这是唯一的撤销手段，
-  所以密钥应按季度或泄露后轮换，且不要与其它系统共用。
+- 单条撤销由 `server/share_registry.py` 的分享注册表负责（#323）；轮换密钥
+  （改值并重启）仍会让**所有旧链接立即失效**，作为全量紧急手段保留。
 - token 里不含密钥，只含 meeting_id 与过期时间；服务端无需存储即可校验。
-  若需要单条撤销/审计，见报告中的后续方案（token 表/短 id + 服务端会话）。
+  注册表只存 token 的 SHA-256 用于撤销/访问统计，注册表丢失不影响验签。
 """
 from __future__ import annotations
 
@@ -46,10 +46,13 @@ logger = logging.getLogger("kunyu.share_token")
 KEY_ENV = "KUNYU_MINUTES_SHARE_KEY"
 TTL_ENV = "KUNYU_MINUTES_SHARE_TTL_SEC"
 PUBLIC_BASE_ENV = "KUNYU_PUBLIC_BASE_URL"
-# 单场纪要分享默认 24 小时、最长 7 天（#182）：30 天的公网链接一旦转发
-# 出去基本不可撤回，而这个 token 没有单独吊销能力。
+# TTL 上限保持 7 天（#182；#323 协调方 2026-12-15 决定）：延长属对外安全
+# 面变更，需产品负责人决策，不在代码里默认放宽。单条撤销只负责“撤回”，
+# 不改变有效期上限。默认 24 小时；KUNYU_MINUTES_SHARE_TTL_SEC 与显式
+# expires_days 预设（1/7 天）都封顶 7 天。
 DEFAULT_TTL_SEC = 24 * 3600
 MAX_TTL_SEC = 7 * 24 * 3600
+EXPIRY_PRESETS_DAYS = (1, 7)
 MEETING_ID_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 _TAG_BYTES = 16  # 128-bit truncated HMAC tag
 _TAG_B64_LEN = 22  # 16 字节 base64url 无填充长度：末字符 2 位有效 + 4 位填充
@@ -135,7 +138,7 @@ def mint_share_token(meeting_id, *, now=None, ttl_sec=None) -> str | None:
     """签发单场只读 token；密钥缺失或 meeting_id 非法时返回 None。
 
     now 为 Unix 秒（测试可注入）；ttl_sec 默认 24 小时，可被
-    KUNYU_MINUTES_SHARE_TTL_SEC 覆盖，但最长不超过 7 天（MAX_TTL_SEC）。
+    KUNYU_MINUTES_SHARE_TTL_SEC 覆盖；两者都封顶 7 天（MAX_TTL_SEC）。
     返回形如 ``v1.<payload>.<tag>`` 的 ASCII 串，可直接拼进 URL。
     """
     meeting_id = str(meeting_id or "").strip()
