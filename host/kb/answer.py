@@ -19,10 +19,9 @@ from host.kb.base import (
     Evidence,
     KBProvider,
     default_brief_chars,
-    default_evidence_chars,
-    default_top_k,
     default_transcript_chars,
 )
+from host.kb.relevance import retrieve_evidence
 
 LLM_BASE = os.getenv("MAGPIE_BASE_URL", "http://127.0.0.1:3425/v1")
 LLM_MODEL = os.getenv("HOST_LLM_MODEL", "npu/deepseek-v41-flash-1017-w4a8")
@@ -268,12 +267,10 @@ def answer_with_kb(provider: KBProvider, meeting_id: str, question: str,
     if not question:
         return AnswerResult(text="这个问题我先记下来。", refused=True)
 
-    top_k = top_k or default_top_k()
-    max_chars = max_chars or default_evidence_chars()
     timings: Dict[str, float] = {}
     started = time.perf_counter()
     try:
-        evidence = provider.retrieve(meeting_id, question, top_k=top_k, max_chars=max_chars)
+        evidence = retrieve_evidence(provider, meeting_id, question, top_k=top_k, max_chars=max_chars)
     except Exception as exc:
         logger.warning("[KB] retrieve failed: %s", exc)
         evidence = []

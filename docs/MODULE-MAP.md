@@ -85,6 +85,7 @@ kb/base.py                   知识库抽象基类
 kb/local_pack.py             本地知识包检索
 kb/openviking.py             OpenViking 检索接入
 kb/pack_db.py                知识包索引库
+kb/relevance.py              编导查资料与主持问答共用的证据筛选
 minutes/engine.py            纪要生成编排
 minutes/director.py          会议内编导检查点：不启动主持、不抢租约、不回放
 minutes/extractor.py         从转写抽摘要与待办
