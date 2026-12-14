@@ -823,8 +823,21 @@
     function watchSourceProgress() {
         const link = typeof pc === 'undefined' ? null : pc;
         if (link?.transport !== 'https') return () => typeof pc === 'undefined' || pc?.transport !== 'https';
-        const start = link.sourceFrames?.(activeVideo());
-        return () => pc === link && Number.isSafeInteger(start) && link.sourceFrames(activeVideo()) > start;
+        if (typeof link.sourceFrames !== 'function') return () => false;
+        let start = link.sourceFrames(activeVideo()), outerAtStart = 0;
+        return outerFrames => {
+            if (pc !== link) return false;
+            const frames = link.sourceFrames(activeVideo());
+            if (!Number.isSafeInteger(frames) || frames <= 0) return false;
+            // During startup the relay may briefly have metadata only. The first
+            // usable count is a baseline, never evidence of a new picture.
+            if (!Number.isSafeInteger(start) || start <= 0) {
+                start = frames;
+                outerAtStart = outerFrames;
+                return false;
+            }
+            return frames > start && outerFrames > outerAtStart;
+        };
     }
 
     function reportOutput(ws, state) {
@@ -839,7 +852,7 @@
             if (proof && (state.avatar?.sessionid !== readSessionId() || stageAudioLease?.id !== state.lease?.id ||
                     stageAudioLease?.control_run !== state.lease?.control_run || document.hidden)) return;
             const video = proof && videoStats();
-            const fresh = !proof || (sourceAdvanced() && video.frames>frames && video.last_frame_age_ms!=null && video.last_frame_age_ms<=nowMs()-started &&
+            const fresh = !proof || (sourceAdvanced(video.frames) && video.frames>frames && video.last_frame_age_ms!=null && video.last_frame_age_ms<=nowMs()-started &&
                     window.KunyuStagePresenter?.ready(state.display?.presenter));
             if (fresh && outputReady(state)) send({type:'output_applied', revision});
             else setTimeout(check, 60);
@@ -2078,7 +2091,7 @@
                                 if (!painted || nowMs()>=deadline) throw Error('主舞台尚未显示所选主持形象');
                                 const video=videoStats();
                                 if (covered) {
-                                    if (sourceAdvanced() && video.frames>frames && outputReady(st.state)) break;
+                                    if (sourceAdvanced(video.frames) && video.frames>frames && outputReady(st.state)) break;
                                 } else if (video.presented && !video.stalled && window.KunyuStagePresenter?.ready(args.presenter)) break;
                             }
                             result = covered ? {prepared:true,presenter:args.presenter} : {applied:true,presenter:args.presenter};

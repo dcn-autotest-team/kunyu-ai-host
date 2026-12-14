@@ -103,14 +103,29 @@ class StageMediaRecovery(unittest.IsolatedAsyncioTestCase):
         await self.media[-1].close(code=code)
         await self.page.wait_for_function("connState !== 'connected'", timeout=2000)
 
+    async def publish_receipt_request(self, revision):
+        await self.ctrl.send_json({"type": "state", "confirm_output": True, "data": {
+            "revision": revision, "confirm_presenter": True,
+            "lease": {"id": "desk", "control_run": "run"},
+            "avatar": {"desired": "connected", "sessionid": "test-programme"},
+            "display": {"presenter": "native"}, "program": {"scene": "avatar_live", "data": {}}}})
+
+    async def test_relay_can_establish_missing_baseline_then_prove_progress(self):
+        # Stop the actual decoder without replacing the feed or its capture tracks.
+        source = self.page.locator('video[src^="blob:"]')
+        await source.evaluate("v => v.pause()")
+        await self.publish_receipt_request(1)
+        await asyncio.sleep(.22)
+        self.assertEqual(self.outputs, [])
+        await source.evaluate("v => v.play()")
+        for _ in range(45):
+            if self.outputs:
+                break
+            await asyncio.sleep(.04)
+        self.assertEqual(self.outputs, [1])
+
     async def test_relay_repeat_of_last_picture_is_not_a_fresh_host_receipt(self):
-        async def publish(revision):
-            await self.ctrl.send_json({"type": "state", "confirm_output": True, "data": {
-                "revision": revision, "confirm_presenter": True,
-                "lease": {"id": "desk", "control_run": "run"},
-                "avatar": {"desired": "connected", "sessionid": "test-programme"},
-                "display": {"presenter": "native"}, "program": {"scene": "avatar_live", "data": {}}}})
-        await publish(1)
+        await self.publish_receipt_request(1)
         for _ in range(50):
             if self.outputs:
                 break
@@ -123,7 +138,7 @@ class StageMediaRecovery(unittest.IsolatedAsyncioTestCase):
             const source = document.querySelector('video[src^="blob:"]');
             return source?.currentTime > 2.8 && source.readyState < 3;
         }""", timeout=4500)
-        await publish(2)
+        await self.publish_receipt_request(2)
         await asyncio.sleep(2)
         self.assertEqual(self.outputs, [1])
 
