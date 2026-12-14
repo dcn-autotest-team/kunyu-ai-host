@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+    <link rel="icon" href="/assets/favicon-16.png" sizes="16x16" type="image/png">
+    <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" sizes="180x180">
+    <meta name="theme-color" content="#FAFAFA">
+    <script src="/assets/js/control-token.js?v=20261211-tokenpersist"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>会议主页 · 鲲语</title>
+    <link rel="stylesheet" href="/assets/meetings-home.css?v=20261215-1">
+    <script defer src="/assets/meetings-home.js?v=20261215-1"></script>
+</head>
+<body>
+    <div class="topline"></div>
+
+    <header class="bar">
+        <div class="brand">
+            <img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI">
+            <div class="brand-copy">
+                <div class="brand-title">会议主页</div>
+                <div class="brand-sub">今天 · 本周 · 待办 · 最近结论</div>
+            </div>
+        </div>
+        <div class="actions">
+            <a class="btn" href="/host.html" target="_blank" rel="noopener">会议主持</a>
+            <a class="btn" href="/minutes.html" target="_blank" rel="noopener">会议纪要</a>
+            <a class="btn btn-ghost" href="/manage.html" target="_blank" rel="noopener">管理工作台</a>
+        </div>
+    </header>
+
+    <main class="home-grid" id="homeGrid">
+        <!-- ① 今天 / 本周排期 -->
+        <section class="card card-schedule" id="scheduleCard" aria-labelledby="scheduleTitle">
+            <div class="card-head">
+                <div class="card-titles">
+                    <h2 id="scheduleTitle">今天与本周</h2>
+                    <p class="card-sub" id="scheduleSub">按预约时间排序，最多 6 场</p>
+                </div>
+                <span class="count is-zero" id="scheduleCount" aria-live="polite">0</span>
+            </div>
+            <div class="card-body" id="scheduleBody" data-state="loading">
+                <div class="skeleton" aria-hidden="true">
+                    <div class="skel-row"><span class="skel skel-time"></span><span class="skel skel-line"></span></div>
+                    <div class="skel-row"><span class="skel skel-time"></span><span class="skel skel-line"></span></div>
+                    <div class="skel-row"><span class="skel skel-time"></span><span class="skel skel-line short"></span></div>
+                </div>
+                <p class="sr-only">正在读取排期…</p>
+            </div>
+        </section>
+
+        <!-- ② 跨会议待办 -->
+        <section class="card card-actions" id="actionsCard" aria-labelledby="actionsTitle">
+            <div class="card-head">
+                <div class="card-titles">
+                    <h2 id="actionsTitle">未完成待办</h2>
+                    <p class="card-sub" id="actionsSub">跨会议聚合 · 勾完成会写回原纪要</p>
+                </div>
+                <span class="count is-zero" id="actionsCount" aria-live="polite">0</span>
+            </div>
+            <div class="card-body" id="actionsBody" data-state="loading">
+                <div class="skeleton" aria-hidden="true">
+                    <div class="skel-row"><span class="skel skel-dot"></span><span class="skel skel-line"></span></div>
+                    <div class="skel-row"><span class="skel skel-dot"></span><span class="skel skel-line short"></span></div>
+                    <div class="skel-row"><span class="skel skel-dot"></span><span class="skel skel-line"></span></div>
+                </div>
+                <p class="sr-only">正在汇总待办…</p>
+            </div>
+        </section>
+
+        <!-- ③ 最近三场 -->
+        <section class="card card-recent" id="recentCard" aria-labelledby="recentTitle">
+            <div class="card-head">
+                <div class="card-titles">
+                    <h2 id="recentTitle">最近三场</h2>
+                    <p class="card-sub" id="recentSub">每场 3 条结论首句</p>
+                </div>
+                <span class="count is-zero" id="recentCount" aria-live="polite">0</span>
+            </div>
+            <div class="card-body" id="recentBody" data-state="loading">
+                <div class="skeleton" aria-hidden="true">
+                    <div class="skel skel-title"></div>
+                    <div class="skel-row"><span class="skel skel-line"></span></div>
+                    <div class="skel-row"><span class="skel skel-line short"></span></div>
+                    <div class="skel-row"><span class="skel skel-line"></span></div>
+                </div>
+                <p class="sr-only">正在读取最近会议…</p>
+            </div>
+        </section>
+    </main>
+
+    <div class="toast" id="homeToast" role="status" aria-live="polite"></div>
+</body>
+</html>
