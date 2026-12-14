@@ -10,9 +10,14 @@ meeting-scoped pack (meetings.db: kb_chunks + kb_packs, with a brief.md export)
 and searched with a pure-Python character-bigram BM25. It needs no service,
 no vector store and no network at meeting time.
 
+`memory` (#332) is the second partition of the same index: after a meeting
+closes, confirmed decisions/actions/risks/open questions and verified Q&A are
+written to meetings.db:kb_memories (soft-deletable) and indexed as
+kb_chunks.source='memory'. Retrieval scans both partitions; the client
+meeting_id is the recall scope. `KB_MEMORY_INGEST=0` stops writes and recall.
+
 `openviking` is an optional adapter for the existing OpenViking service. It
-only implements read-side retrieval for now; ingestion stays with the local
-pack or OpenViking's own `/api/v1/resources` API.
+only implements read-side retrieval; it does not implement meeting memory.
 """
 from host.kb.base import (  # noqa: F401
     Evidence,
