@@ -147,6 +147,7 @@ task_manager.py              异步任务（形象生成等）
 asr_server.py                进程内 ASR WebSocket 服务
 asr_server_qwen3.py          Qwen3-ASR WebSocket 适配器的兼容导入
 sensetime_routes.py          本地 OpenAI 兼容适配器：商汤 TTS/ASR
+tts_params.py                商汤 TTS 数值参数解析与区间校验（仅标准库，静态门覆盖）
 webrtc_stats.py              浏览器侧链路统计短缓存
 admin_db.py                  管理后台库（data/admin.db）
 app_logging.py               应用日志初始化：ISO 毫秒时间戳、50MB×7 轮转、stderr 只留 WARNING
