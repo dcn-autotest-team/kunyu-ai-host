@@ -818,10 +818,20 @@
         return scene === st.programScene;
     }
 
+    // A relay must advance both the underlying media and the visible output.
+    // Keep the direct RTC contract. Never carry proof across a link replacement.
+    function watchSourceProgress() {
+        const link = typeof pc === 'undefined' ? null : pc;
+        if (link?.transport !== 'https') return () => typeof pc === 'undefined' || pc?.transport !== 'https';
+        const start = link.sourceFrames?.(activeVideo());
+        return () => pc === link && Number.isSafeInteger(start) && link.sourceFrames(activeVideo()) > start;
+    }
+
     function reportOutput(ws, state) {
         const revision = state.revision, started = nowMs(), deadline = started + 1800;
         const proof = state.confirm_presenter === true;
         const frames = proof ? videoStats().frames : 0;
+        const sourceAdvanced = proof && watchSourceProgress();
         // Defer until the browser has had a render opportunity; image decoding is asynchronous.
         function check() {
             if (ws !== st.ws || st.viewer || st.standby || st.stopped || !Number.isSafeInteger(revision) ||
@@ -829,7 +839,7 @@
             if (proof && (state.avatar?.sessionid !== readSessionId() || stageAudioLease?.id !== state.lease?.id ||
                     stageAudioLease?.control_run !== state.lease?.control_run || document.hidden)) return;
             const video = proof && videoStats();
-            const fresh = !proof || (video.frames>frames && video.last_frame_age_ms!=null && video.last_frame_age_ms<=nowMs()-started &&
+            const fresh = !proof || (sourceAdvanced() && video.frames>frames && video.last_frame_age_ms!=null && video.last_frame_age_ms<=nowMs()-started &&
                     window.KunyuStagePresenter?.ready(state.display?.presenter));
             if (fresh && outputReady(state)) send({type:'output_applied', revision});
             else setTimeout(check, 60);
@@ -2039,6 +2049,7 @@
                             // No trial pixels on a brand cover. The stage may prepare a feed but
                             // only an authoritative programme revision is allowed to unmask it.
                             const frames = covered ? videoStats().frames : 0;
+                            const sourceAdvanced = covered && watchSourceProgress();
                             if (covered) {
                                 if (!frames || !outputReady(st.state) || !window.KunyuStagePresenter) throw Error('待机画面未确认');
                             } else window.KunyuStagePresenter?.apply({...st.state,display:{...st.state.display,presenter:args.presenter}});
@@ -2067,7 +2078,7 @@
                                 if (!painted || nowMs()>=deadline) throw Error('主舞台尚未显示所选主持形象');
                                 const video=videoStats();
                                 if (covered) {
-                                    if (video.frames>frames && outputReady(st.state)) break;
+                                    if (sourceAdvanced() && video.frames>frames && outputReady(st.state)) break;
                                 } else if (video.presented && !video.stalled && window.KunyuStagePresenter?.ready(args.presenter)) break;
                             }
                             result = covered ? {prepared:true,presenter:args.presenter} : {applied:true,presenter:args.presenter};

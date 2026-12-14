@@ -28,6 +28,7 @@ class StageMediaRecovery(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self):
         self.tickets, self.media, self.offers, self.acks = [], [], 0, {}
+        self.outputs = []
         self.deny, self.old, self.unavailable = False, False, False
         app = web.Application()
         async def handle(request):
@@ -41,6 +42,8 @@ class StageMediaRecovery(unittest.IsolatedAsyncioTestCase):
                         payload = message.json()
                         if payload.get("type") == "ack":
                             self.acks[payload["id"]] = payload
+                        elif payload.get("type") == "output_applied":
+                            self.outputs.append(payload["revision"])
                 return ws
             if request.path == "/api/show/media-ticket":
                 body = await request.json()
@@ -99,6 +102,30 @@ class StageMediaRecovery(unittest.IsolatedAsyncioTestCase):
     async def lose(self, code=1012):
         await self.media[-1].close(code=code)
         await self.page.wait_for_function("connState !== 'connected'", timeout=2000)
+
+    async def test_relay_repeat_of_last_picture_is_not_a_fresh_host_receipt(self):
+        async def publish(revision):
+            await self.ctrl.send_json({"type": "state", "confirm_output": True, "data": {
+                "revision": revision, "confirm_presenter": True,
+                "lease": {"id": "desk", "control_run": "run"},
+                "avatar": {"desired": "connected", "sessionid": "test-programme"},
+                "display": {"presenter": "native"}, "program": {"scene": "avatar_live", "data": {}}}})
+        await publish(1)
+        for _ in range(50):
+            if self.outputs:
+                break
+            await asyncio.sleep(.04)
+        self.assertEqual(self.outputs, [1])
+        # The fixture has exactly three seconds of H.264. Leave its WS open.
+        # Chromium can keep presenting the last frame on the captured track
+        # even though the underlying media element is out of pictures.
+        await self.page.wait_for_function("""() => {
+            const source = document.querySelector('video[src^="blob:"]');
+            return source?.currentTime > 2.8 && source.readyState < 3;
+        }""", timeout=4500)
+        await publish(2)
+        await asyncio.sleep(2)
+        self.assertEqual(self.outputs, [1])
 
     async def test_recovers_same_programme_real_presented_frame(self):
         await self.lose()
