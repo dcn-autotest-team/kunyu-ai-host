@@ -56,6 +56,8 @@
 
 已结束但没有纪要（崩溃收口）的会记 `status='skipped', error='no_minutes'`，不再重试。
 
+**发布后首次回填**：开关默认开启；上线后第一次 `provider.status()` 或 `retrieve()` 会对该 `meeting_id` 下已关闭且有纪要的旧会议补沉淀（每次最多 3 场，5 秒节流）。不想补历史，先在 `.env` 设 `KB_MEMORY_INGEST=0` 再启动，确认后再打开。
+
 ## 4. 两路召回
 
 同一个 BM25 索引里按 `source` 分区打分：
