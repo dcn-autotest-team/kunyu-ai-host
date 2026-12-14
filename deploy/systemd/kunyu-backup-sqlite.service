@@ -8,8 +8,10 @@ Type=oneshot
 User=root
 WorkingDirectory=/root/kunyu-app
 # Explicit, service-consistent paths. Not read from .env or config.yaml.
+Environment=KUNYU_PYTHON=/usr/bin/python3
+Environment=KUNYU_BACKUP_DATA_PATH=data
 EnvironmentFile=/etc/kunyu-backup/backup.env
-ExecStart=/bin/sh -c 'exec /usr/bin/python3 -I /root/kunyu-app/deploy150/git-backup/backup_sqlite.py create --repo /root/kunyu-app --data-path "${KUNYU_BACKUP_DATA_PATH:-data}" --local "$KUNYU_BACKUP_SQLITE_LOCAL" --mirror "$KUNYU_BACKUP_SQLITE_MIRROR"'
+ExecStart=/bin/sh -c 'exec "$${KUNYU_PYTHON}" -I /root/kunyu-app/deploy150/git-backup/backup_sqlite.py create --repo /root/kunyu-app --data-path "$${KUNYU_BACKUP_DATA_PATH}" --local "$${KUNYU_BACKUP_SQLITE_LOCAL}" --mirror "$${KUNYU_BACKUP_SQLITE_MIRROR}"'
 TimeoutStartSec=900
 Nice=10
 UMask=0077

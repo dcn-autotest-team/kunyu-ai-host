@@ -47,6 +47,9 @@ install -d /mnt/data2/kunyu-sqlite-backup /root/kunyu-backups/sqlite
 两个目录必须**已存在且在不同文件系统**上（`backup_sqlite.py` 用 `st_dev`
 校验）；脚本故意不替运维创建目录/挂盘，避免落到系统卷。
 
+模板里的 `KUNYU_PYTHON=/usr/bin/python3` 是新单元统一解释器（备份脚本只依赖
+标准库）；要换解释器只改这一处。
+
 `check-backups.sh` 退出码：2 bundle 失败、3 SQLite 失败、4 两者失败。把它接到
 告警的方式是**独立 timer + OnFailure**（不要在备份作业内部自检，否则备份一卡
 检查也停）：

@@ -79,6 +79,11 @@ cron_plan() {
 echo
 cron_plan
 
+if [ ! -f /etc/kunyu-ops/storage.env ]; then
+  echo "WARN: 缺 /etc/kunyu-ops/storage.env（模板 deploy/systemd/storage.env.example）"
+  echo "      清理不会执行、水位告警固定 90%/10min；装 timer 前先建该文件"
+fi
+
 if [ "$MODE" = dry ]; then
   for unit in "${units[@]}"; do
     echo "----- $unit"
@@ -155,5 +160,6 @@ cat <<'EOF'
   journalctl -u kunyu-branch-watch.service -n 20
   cat /var/lib/kunyu-restart/queue/*.json 2>/dev/null || true
   python3 -I /root/kunyu-app/scripts/restart_gate.py --report --hours 24
+  ls -l /etc/kunyu-ops/storage.env /etc/kunyu-engines/engines.env /etc/kunyu-backup/backup.env 2>/dev/null || true
 回滚：bash scripts/install-ops-units.sh --disable
 EOF
