@@ -25,13 +25,14 @@ export LC_ALL=C
 SRC=${KUNYU_RECORD_SRC:-/root/kunyu-app/data/record}
 DEST=${KUNYU_RECORD_DEST:-/mnt/data2/kunyu-record}
 MODE=dry          # dry | apply | rollback
-PHASE=preflight   # preflight|copying|publishing|switching|switched|rollback|done
+PHASE=preflight   # preflight|copying|publishing|switching|switched|rollback-copying|rollback-switched|done
 STAGE=
 LINK_TMP=
 BAK=
 DEST_MOUNT=
 SRC_BYTES=
-BAKE=
+BAKE=${KUNYU_RECORD_BAK:-}
+RTMP=
 
 ts() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 say() { printf '%s %s\n' "$(ts)" "$*"; }
@@ -64,7 +65,8 @@ usage() {
   --dest DIR     目标目录（覆盖 KUNYU_RECORD_DEST；备份阶段用 /mnt/data2/kunyu-backups）
   --apply        执行迁移（不带时永远 dry-run）
   --rollback     回滚：先校验 DEST 与最新 <SRC>.bak-* 的文件数/文件字节/顶层清单，
-                 缺一项或不等就拒绝并打印差异；通过后删软链、rsync 迁回，DEST 数据保留
+                 缺一项或不等就拒绝并打印差异；通过后删链（删前再核对指向）→ rsync 到临时目录
+                 → mv -T 原子迁回 → 复核源是真目录且与基线一致；DEST 数据保留
   -h, --help     打印本说明
 
 环境变量（仅为本地测试覆盖路径；生产不要设置）：
@@ -129,8 +131,8 @@ verify_trees() {
 }
 
 space_free() {
-  local probe avail_kb
-  probe=$(nearest_existing "$DEST")
+  local target=${1:-$DEST} probe avail_kb avail
+  probe=$(nearest_existing "$target")
   avail_kb=$(df -P -k "$probe" 2>/dev/null | awk 'NR==2{print $4}')
   [ -n "$avail_kb" ] || return 3
   avail=$((avail_kb * 1024))
@@ -156,6 +158,7 @@ on_error() {
       if [ "$PHASE" = publishing ] && [ -d "$DEST" ]; then
         warn "目标 $DEST 已就位但尚未切换；源目录保持原样，修复后重跑会复用"
       fi
+      warn "拷贝阶段失败：源目录未改动（当前目录侧）"
       ;;
     switching|switched)
       if [ -L "$SRC" ]; then rm -f -- "$SRC" && warn "已移除临时软链 $SRC"; fi
@@ -171,10 +174,24 @@ on_error() {
 on_rollback_error() {
   local rc=$?
   trap - ERR INT TERM
-  if [ "$PHASE" = rollback ] && [ ! -L "$SRC" ]; then
-    rm -rf -- "$SRC" 2>/dev/null || true
-    ln -s -- "$DEST" "$SRC" 2>/dev/null || true
-    warn "迁回失败：已删除半成品并恢复软链 $SRC -> $DEST（目标数据未动）"
+  if [ -n "$RTMP" ] && [ -d "$RTMP" ]; then
+    rm -rf -- "$RTMP" 2>/dev/null || true
+    warn "已清理未完成的迁回临时目录 $RTMP"
+  fi
+  if [ ! -e "$SRC" ] && [ ! -L "$SRC" ]; then
+    if [ -d "$DEST" ]; then
+      if ln -s -- "$DEST" "$SRC" 2>/dev/null; then
+        warn "迁回失败：源路径恢复为软链 $SRC -> $DEST（当前在链侧，$DEST 未动）"
+      else
+        warn "迁回失败且恢复软链失败：$SRC 缺失（当前无源路径），需人工处理；$DEST 未动"
+      fi
+    else
+      warn "迁回失败且源路径缺失、$DEST 不存在：无法自动恢复，需人工处理"
+    fi
+  elif [ -L "$SRC" ]; then
+    warn "迁回失败：源路径仍是软链 $SRC（当前在链侧，$DEST 未动）"
+  else
+    warn "迁回失败：源路径已是真目录 $SRC（当前在目录侧，可能不完整）；$DEST 与 $BAKE 保留，需人工核对"
   fi
   exit "$rc"
 }
@@ -315,29 +332,39 @@ rollback() {
 
   verify_trees "$DEST" "$BAKE" "目标 vs 原数据副本" || die "目标数据不完整，拒绝回滚（差异见上，未改任何文件）"
   SRC_BYTES=$(tree_bytes "$DEST"); SRCEXPECT_BYTES=$SRC_BYTES
-  space_free || die "原目录所在盘空间不足，拒绝回滚（需 $SRC_BYTES x1.1）"
+  space_free "$(dirname "$SRC")" || die "原目录所在盘空间不足，拒绝回滚（需 $SRC_BYTES x1.1）"
 
+  RTMP="$(dirname "$SRC")/.$(basename "$SRC").rollback.$$"
   if [ "$MODE" = dry ]; then
     say "== 回滚计划（dry-run，未写任何文件） =="
-    plan "rm -f -- $SRC"
-    plan "rsync -a -- $DEST/ $SRC/"
-    plan "校验：$SRC vs $DEST（文件数、文件字节、顶层清单）"
-    say "目标 $DEST 保留；失败自动恢复软链"
+    plan "复核链接：readlink $SRC == $DEST"
+    plan "rm -f -- $SRC（先删链，删前再确认指向）"
+    plan "rsync -a -- $DEST/ $RTMP/"
+    plan "校验：$RTMP vs $BAKE（迁移前基线，文件数/文件字节/顶层清单）"
+    plan "mv -T -- $RTMP $SRC"
+    plan "复核：$SRC 是真目录（非软链）且与 $BAKE 一致"
+    say "目标 $DEST 保留；失败恢复为链侧或目录侧的确定状态"
     return 0
   fi
 
-  PHASE=rollback
+  PHASE=rollback-copying
   trap on_rollback_error ERR INT TERM
-  say "+ rm -f -- $SRC"
+  # 删链前最后一次确认：指向不符就拒绝，不进入任何写操作。
+  [ -L "$SRC" ] || die "删链前复核：$SRC 不是软链（未改任何文件）"
+  [ "$(readlink -f "$SRC")" = "$(dir_abs "$DEST")" ] || die "删链前复核：指向 $(readlink -f "$SRC")，不是 $DEST（未改任何文件）"
+  say "+ rm -f -- $SRC（删链，数据在 $DEST）"
   rm -f -- "$SRC"
-  say "+ mkdir -p -- $SRC"
-  mkdir -p -- "$SRC"
-  say "+ rsync -a -- $DEST/ $SRC/"
-  rsync -a -- "$DEST/" "$SRC/"
-  verify_trees "$SRC" "$DEST" "迁回结果 vs 目标" || die "迁回校验失败"
+  say "+ rsync -a -- $DEST/ $RTMP/"
+  rsync -a -- "$DEST/" "$RTMP/"
+  verify_trees "$RTMP" "$BAKE" "迁回暂存 vs 迁移前基线"
+  PHASE=rollback-switched
+  say "+ mv -T -- $RTMP $SRC"
+  mv -T -- "$RTMP" "$SRC"
+  [ -d "$SRC" ] && [ ! -L "$SRC" ] || die "迁回后 $SRC 不是真目录"
+  verify_trees "$SRC" "$BAKE" "迁回结果 vs 迁移前基线"
   trap - ERR INT TERM
   PHASE=done
-  say "回滚完成：$SRC 为普通目录；$DEST 数据保留（确认后另行清理）；$BAKE 保留"
+  say "回滚完成：$SRC 是真目录（非软链）；$DEST 数据保留（确认后另行清理）；$BAKE 保留"
 }
 
 # ---------- 入口 ----------
@@ -366,7 +393,7 @@ case "$DEST/" in
   "$SRC"/*) die "DEST 在 SRC 之内（$DEST）：会自我递归，拒绝执行" ;;
 esac
 
-if [ -L "$SRC" ]; then
+if [ -L "$SRC" ] && [ "$MODE" != rollback ]; then
   if already_migrated; then
     say "已迁移：$SRC -> $DEST（no-op，退出 0）"
     say "文件数 $(tree_files "$DEST")，文件字节 $(tree_bytes "$DEST")，du -sb $(du_bytes "$DEST")"

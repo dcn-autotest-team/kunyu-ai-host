@@ -87,6 +87,18 @@ def fake_mount_env(base: Path, env: dict) -> dict:
     return merged
 
 
+def shim_env(base: Path, env: dict, name: str, body: str) -> dict:
+    """用假可执行文件覆盖某个命令（如让 rsync/ln 固定失败）。"""
+    bindir = base / f"fakebin-{name}"
+    bindir.mkdir(exist_ok=True)
+    script = bindir / name
+    script.write_text(body, encoding="utf-8")
+    script.chmod(0o755)
+    merged = dict(env)
+    merged["PATH"] = posix(bindir) + ":" + merged.get("PATH", "")
+    return merged
+
+
 @unittest.skipUnless(BASH, "需要 bash（GitHub CI 为 Ubuntu，本机为 Git Bash）")
 class MigrateRecordDirContractTest(unittest.TestCase):
     def setUp(self):
@@ -176,9 +188,55 @@ class MigrateRecordDirContractTest(unittest.TestCase):
         rolled = run(MIGRATE, ["--rollback"],
                      env={**env, "KUNYU_RECORD_BAK": posix(baks[0])})
         self.assertEqual(rolled.returncode, 0, rolled.stdout + rolled.stderr)
-        self.assertFalse(self.src.is_symlink())
+        self.assertFalse(self.src.is_symlink(), "回滚后源路径不能再是软链")
+        self.assertTrue(self.src.is_dir())
         self.assertTrue((self.src / "meeting-1.mp4").exists())
         self.assertTrue(self.dest.exists(), "回滚不删除目标数据")
+        # 从源路径写一次：若仍是软链，写入会落到旧盘 dest，这里必须落在源侧。
+        probe = self.src / "rollback-probe.bin"
+        probe.write_bytes(b"rolled-back-local")
+        self.assertTrue(probe.exists())
+        self.assertFalse((self.dest / "rollback-probe.bin").exists())
+        self.assertTrue(baks[0].exists(), "迁移前基线 .bak-* 保留")
+
+    @unittest.skipIf(os.name == "nt", "命令 shim 与软链在 Windows 不可靠；Linux CI 覆盖")
+    def test_apply_copy_failure_keeps_source_directory(self):
+        env = shim_env(self.base, fake_mount_env(self.base, self.env), "rsync", "#!/bin/sh\nexit 1\n")
+        result = run(MIGRATE, ["--apply"], env=env)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(self.src.is_dir(), "失败后源必须是真目录")
+        self.assertFalse(self.src.is_symlink())
+        self.assertTrue((self.src / "meeting-1.mp4").exists())
+        self.assertFalse(self.dest.exists(), "拷贝失败不得发布目标")
+        self.assertIn("源目录未改动", result.stdout + result.stderr)
+
+    @unittest.skipIf(os.name == "nt", "命令 shim 与软链在 Windows 不可靠；Linux CI 覆盖")
+    def test_apply_switch_failure_keeps_source_directory(self):
+        env = shim_env(self.base, fake_mount_env(self.base, self.env), "ln", "#!/bin/sh\nexit 1\n")
+        result = run(MIGRATE, ["--apply"], env=env)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(self.src.is_dir(), "换链失败后源必须仍是真目录")
+        self.assertFalse(self.src.is_symlink())
+        self.assertTrue((self.src / "meeting-1.mp4").exists())
+        self.assertEqual(list(self.src.parent.glob(".record.link.*")), [], "不得残留临时软链")
+        self.assertTrue((self.dest / "meeting-1.mp4").exists(), "已校验的目标副本可保留供重跑")
+
+    @unittest.skipIf(os.name == "nt", "命令 shim 与软链在 Windows 不可靠；Linux CI 覆盖")
+    def test_rollback_copy_failure_restores_symlink(self):
+        env = fake_mount_env(self.base, self.env)
+        applied = run(MIGRATE, ["--apply"], env=env)
+        self.assertEqual(applied.returncode, 0, applied.stdout + applied.stderr)
+        baks = sorted(self.src.parent.glob("record.bak-*"))
+        self.assertEqual(len(baks), 1, baks)
+
+        env_fail = shim_env(self.base, env, "rsync", "#!/bin/sh\nexit 1\n")
+        rolled = run(MIGRATE, ["--rollback"],
+                     env={**env_fail, "KUNYU_RECORD_BAK": posix(baks[0])})
+        self.assertNotEqual(rolled.returncode, 0, rolled.stdout + rolled.stderr)
+        self.assertTrue(self.src.is_symlink(), "迁回失败必须恢复为链侧，不能无源路径")
+        self.assertEqual(Path(os.path.realpath(self.src)), Path(os.path.realpath(self.dest)))
+        self.assertTrue((self.dest / "meeting-1.mp4").exists())
+        self.assertEqual(list(self.src.parent.glob(".record.rollback.*")), [], "不得残留迁回临时目录")
 
 
 @unittest.skipUnless(BASH, "需要 bash")
