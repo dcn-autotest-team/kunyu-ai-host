@@ -13,6 +13,9 @@ if str(REPO_ROOT) not in sys.path:
 
 from server.admin_metrics import _eval_asr_models, _link_specs, parse_npu_info  # noqa: E402
 from server import webrtc_stats  # noqa: E402
+from aiohttp import web  # noqa: E402
+from aiohttp.test_utils import TestClient, TestServer  # noqa: E402
+from server import monitor_routes, metrics_store  # noqa: E402
 
 NPU_SAMPLE = """
 | 0     910B4-1             | OK            | 77.6                 45                      0    / 0                |
@@ -108,6 +111,44 @@ class EngineLinkSpecsTest(unittest.TestCase):
         self.assertEqual(status, "up")
         self.assertIn("qwen3-asr", detail)
         self.assertEqual(_eval_asr_models({"data": []})[0], "degraded")
+
+
+class MetricsHistoryParamsRouteTest(unittest.IsolatedAsyncioTestCase):
+    """#262：非法参数 400，合法参数 200 且窗口与请求一致。"""
+
+    async def asyncSetUp(self):
+        app = web.Application()
+        app.router.add_get("/api/admin/metrics/history",
+                           monitor_routes.metrics_history)
+        self.client = TestClient(TestServer(app))
+        await self.client.start_server()
+
+    async def asyncTearDown(self):
+        await self.client.close()
+
+    async def test_invalid_params_are_rejected_with_400(self):
+        for query in ("minutes=abc", "points=abc", "minutes=0",
+                      "hours=3", "minutes=5&minutes=6"):
+            resp = await self.client.get(
+                f"/api/admin/metrics/history?{query}")
+            body = await resp.json()
+            self.assertEqual(resp.status, 400, query)
+            self.assertEqual(body["code"], "invalid_params", query)
+            self.assertTrue(body["message"], query)
+
+    async def test_valid_params_echo_the_requested_window(self):
+        with mock.patch.object(metrics_store, "_DB_PATH", None):
+            resp = await self.client.get(
+                "/api/admin/metrics/history?minutes=180&points=240")
+            self.assertEqual(resp.status, 200)
+            data = (await resp.json())["data"]
+            self.assertEqual(data["window"], {"minutes": 180, "points": 240})
+
+            resp = await self.client.get("/api/admin/metrics/history")
+            self.assertEqual(resp.status, 200)
+            data = (await resp.json())["data"]
+            self.assertEqual(data["window"], {"minutes": 120, "points": 240})
+
 
 if __name__ == "__main__":
     unittest.main()

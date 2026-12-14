@@ -125,7 +125,9 @@ programme_state.py           节目级设置：下一次打开/重连画面生�
 program_supervisor.py        节目渲染健康巡检：渲染恢复时重建舞台媒体会话
 admin_metrics.py             管理后台监控采集：主机/NPU/五条链路
 metrics_store.py             监控历史与时序存储
+metrics_params.py            metrics/history 查询参数校验：非法即 400，不回默认窗口
 monitor_routes.py            监控 API + 后台采样
+client_abort.py              客户端断开日志降噪：断开类 WARNING，真错误仍 ERROR
 probe_manager.py             后台链路探针
 kb_routes.py                 会议知识库 HTTP API
 deck_routes.py               PPT/演示文稿转换：只有展平页离开任务沙箱
