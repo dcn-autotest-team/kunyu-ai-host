@@ -1,7 +1,11 @@
 """控制/管理面统一鉴权中间件回归。
 
-未配置令牌时 no-op（150 现状）；配置后 /api/host/* 与 /api/admin/* 需令牌
-（X-Control-Token 或 ?token=），health 探针放行。
+- 未配置令牌：**完全 no-op**（150 内网演示现状，行为不变；#177 的默认安全
+  姿态/生成令牌属于部署层，另列为待协调项）；
+- 配置令牌：所有非公开接口都要令牌（#177/#181/#232），health 探针与
+  `/api/public/*` 等自证路径放行；
+- 令牌可用 X-Control-Token、?token= 或服务端回写的会话 cookie 携带（#181：
+  新保护前缀无需逐个前端改动）。
 """
 import os
 import unittest
@@ -22,8 +26,11 @@ def _app():
 
     for path in ("/api/host/status", "/api/admin/minutes",
                  "/api/admin/health/live", "/api/admin/health/ready",
-                 "/api/kb/status", "/api/show/state"):
+                 "/api/kb/status", "/api/show/state", "/api/control/state",
+                 "/api/avatar", "/api/public/bgm", "/page"):
         app.router.add_get(path, ok)
+    app.router.add_post("/human", ok)
+    app.router.add_post("/api/kb/upload", ok)
     return app
 
 
@@ -33,30 +40,54 @@ def _no_token_env():
 
 
 class ControlAuthMiddlewareTest(unittest.IsolatedAsyncioTestCase):
-    async def test_no_token_is_noop(self):
+    async def test_no_token_is_full_noop(self):
         with mock.patch.dict(os.environ, _no_token_env(), clear=True):
             async with TestClient(TestServer(_app())) as c:
-                for p in ("/api/host/status", "/api/admin/minutes", "/api/kb/status"):
-                    r = await c.get(p)
-                    self.assertEqual(r.status, 200, p)
+                for p in ("/api/host/status", "/api/admin/minutes", "/api/kb/status",
+                          "/api/show/state", "/api/control/state", "/api/avatar",
+                          "/api/public/bgm"):
+                    self.assertEqual((await c.get(p)).status, 200, p)
+                self.assertEqual((await c.post("/human")).status, 200)
+                self.assertEqual((await c.post("/api/kb/upload")).status, 200)
 
-    async def test_token_enforced_on_host_and_admin(self):
+    async def test_token_enforced_on_all_control_surfaces(self):
         with mock.patch.dict(os.environ, {"KUNYU_CONTROL_TOKEN": "tk"}, clear=False):
             async with TestClient(TestServer(_app())) as c:
-                for path in ("/api/host/status", "/api/admin/minutes"):
+                for path in ("/api/host/status", "/api/admin/minutes", "/api/kb/status",
+                             "/api/show/state", "/api/control/state", "/api/avatar",
+                             "/api/kb/upload"):
                     self.assertEqual((await c.get(path)).status, 401, path)
-                    denied = await c.get(path, headers={"X-Control-Token": "wrong"})
-                    self.assertEqual(denied.status, 401, path)
-                    self.assertEqual(denied.headers.get("Cache-Control"), "no-store")
-                    allowed = await c.get(path, headers={"X-Control-Token": "tk"})
-                    self.assertEqual(allowed.status, 200, path)
+                self.assertEqual((await c.post("/human")).status, 401)
+                wrong = await c.get("/api/host/status", headers={"X-Control-Token": "wrong"})
+                self.assertEqual(wrong.status, 401)
+                self.assertEqual(wrong.headers.get("Cache-Control"), "no-store")
+                for path in ("/api/host/status", "/api/kb/status", "/api/control/state"):
+                    self.assertEqual(
+                        (await c.get(path, headers={"X-Control-Token": "tk"})).status, 200, path)
                 self.assertEqual((await c.get("/api/host/status?token=tk")).status, 200)
-                # 健康探针放行
-                self.assertEqual((await c.get("/api/admin/health/live")).status, 200)
-                self.assertEqual((await c.get("/api/admin/health/ready")).status, 200)
-                # 非受保护前缀不受影响
-                self.assertEqual((await c.get("/api/kb/status")).status, 200)
-                self.assertEqual((await c.get("/api/show/state")).status, 200)
+                # 健康探针与公开分享路径放行（不泄露配置、自证凭据）。
+                for path in ("/api/admin/health/live", "/api/admin/health/ready",
+                             "/api/public/bgm"):
+                    self.assertEqual((await c.get(path)).status, 200, path)
+
+    async def test_cookie_bridges_newly_protected_prefixes(self):
+        with mock.patch.dict(os.environ, {"KUNYU_CONTROL_TOKEN": "tk"}, clear=False):
+            async with TestClient(TestServer(_app())) as c:
+                # 首次带 ?token= 打开任意页面，服务端回写会话 cookie。
+                page = await c.get("/page?token=tk")
+                self.assertEqual(page.status, 200)
+                self.assertTrue(any(c.key == "kunyu_control_token_v1"
+                                    for c in c.session.cookie_jar))
+                # 之后同源请求无需逐前缀补头（#181 新增保护面的前端兼容）。
+                for path in ("/api/kb/status", "/api/control/state", "/api/show/state"):
+                    self.assertEqual((await c.get(path)).status, 200, path)
+
+    async def test_options_preflight_is_not_auth_gated(self):
+        with mock.patch.dict(os.environ, {"KUNYU_CONTROL_TOKEN": "tk"}, clear=False):
+            async with TestClient(TestServer(_app())) as c:
+                res = await c.options("/api/host/status")
+                self.assertNotEqual(res.status, 401)
+                self.assertEqual(res.headers.get("Allow"), "GET,HEAD")
 
     async def test_event_control_token_alias(self):
         env = _no_token_env()

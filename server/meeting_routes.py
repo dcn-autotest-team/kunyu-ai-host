@@ -757,10 +757,23 @@ async def state(request: web.Request) -> web.Response:
     return _ok({"instance_id": instance_id, "meeting": record, "runner": summary})
 
 
+def _strip_scripts(value):
+    """递归剥掉议程里的台词脚本字段（#182：未鉴权调用不返回 script）。"""
+    if isinstance(value, dict):
+        return {key: _strip_scripts(item) for key, item in value.items() if key != "script"}
+    if isinstance(value, list):
+        return [_strip_scripts(item) for item in value]
+    return value
+
+
 async def list_meetings(request: web.Request) -> web.Response:
     if not _authorized(request):
         return _unauthorized()
     meetings = await asyncio.to_thread(_registry(request).list, 50)
+    # 未配置控制令牌时没有“已鉴权调用方”这一概念（内网即可调用），按 #182
+    # 的要求剥离台词脚本；配置令牌后由中间件保证只有持令牌者能到这里。
+    if not (os.getenv("KUNYU_CONTROL_TOKEN") or os.getenv("EVENT_CONTROL_TOKEN") or "").strip():
+        meetings = [_strip_scripts(record) for record in meetings]
     return _ok({"meetings": meetings, "count": len(meetings)})
 
 

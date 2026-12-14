@@ -42,12 +42,15 @@ logger = logging.getLogger("kunyu.share_token")
 
 KEY_ENV = "KUNYU_MINUTES_SHARE_KEY"
 TTL_ENV = "KUNYU_MINUTES_SHARE_TTL_SEC"
-DEFAULT_TTL_SEC = 30 * 24 * 3600  # 30 天
-TOKEN_VERSION = "v1"
+# 单场纪要分享默认 24 小时、最长 7 天（#182）：30 天的公网链接一旦转发
+# 出去基本不可撤回，而这个 token 没有单独吊销能力。
+DEFAULT_TTL_SEC = 24 * 3600
+MAX_TTL_SEC = 7 * 24 * 3600
 MEETING_ID_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 _TAG_BYTES = 16  # 128-bit truncated HMAC tag
 
 _warned_missing_key = False
+TOKEN_VERSION = "v1"
 
 
 def _key() -> str:
@@ -60,23 +63,23 @@ def configured() -> bool:
 
 
 def _ttl_sec(ttl_sec=None) -> int:
+    value = 0
     if ttl_sec is not None:
         try:
             value = int(ttl_sec)
         except (TypeError, ValueError):
             value = 0
-        if value > 0:
-            return value
-    raw = (os.getenv(TTL_ENV) or "").strip()
-    if raw:
-        try:
-            value = int(raw)
-        except ValueError:
-            logger.warning("%s=%r 不是正整数，使用默认 TTL", TTL_ENV, raw)
-        else:
-            if value > 0:
-                return value
-    return DEFAULT_TTL_SEC
+    if value <= 0:
+        raw = (os.getenv(TTL_ENV) or "").strip()
+        if raw:
+            try:
+                value = int(raw)
+            except ValueError:
+                logger.warning("%s=%r 不是正整数，使用默认 TTL", TTL_ENV, raw)
+                value = 0
+    if value <= 0:
+        value = DEFAULT_TTL_SEC
+    return min(value, MAX_TTL_SEC)
 
 
 def _now_ms(now=None) -> int:
@@ -109,9 +112,9 @@ def _warn_missing_key_once() -> None:
 def mint_share_token(meeting_id, *, now=None, ttl_sec=None) -> str | None:
     """签发单场只读 token；密钥缺失或 meeting_id 非法时返回 None。
 
-    now 为 Unix 秒（测试可注入）；ttl_sec 默认 30 天，可被
-    KUNYU_MINUTES_SHARE_TTL_SEC 覆盖。返回形如
-    ``v1.<payload>.<tag>`` 的 ASCII 串，可直接拼进 URL。
+    now 为 Unix 秒（测试可注入）；ttl_sec 默认 24 小时，可被
+    KUNYU_MINUTES_SHARE_TTL_SEC 覆盖，但最长不超过 7 天（MAX_TTL_SEC）。
+    返回形如 ``v1.<payload>.<tag>`` 的 ASCII 串，可直接拼进 URL。
     """
     meeting_id = str(meeting_id or "").strip()
     if not MEETING_ID_RE.fullmatch(meeting_id):
