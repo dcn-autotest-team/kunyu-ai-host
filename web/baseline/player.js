@@ -1,12 +1,27 @@
 // The same PCM recording goes to the real host input and to the observer's speakers.
 if (baselineMode) {
     const el = id => document.getElementById(id);
-    const panel = el('baselinePanel'), state = el('baselineState'), cue = el('baselineCue');
-    const button = el('baselinePlay'), guests = el('guestTrack');
+    // 专用页才创建卡片，不把测试链接或占位放入普通主持页。
+    const panel = document.createElement('article');
+    panel.id = 'baselinePanel';
+    panel.className = 'kt-card';
+    panel.style.padding = '16px';
+    panel.innerHTML = `
+        <div class="kt-card-title">双人会议回归 · 现场对照</div>
+        <a class="kt-btn kt-btn-secondary" id="baselineExit" href="/host.html">退出测试，返回主持页</a>
+        <p id="baselineState" role="status">正在准备回归场景…</p>
+        <p id="baselineCue"></p>
+        <button class="kt-btn kt-btn-primary" type="button" id="baselinePlay" hidden>开启声音并开始</button>
+        <a class="kt-btn kt-btn-secondary" id="baselineMinutes" href="/api/host/minutes" target="_blank" hidden>查看本轮纪要</a>
+        <audio id="guestTrack" preload="none"></audio>
+        <a class="kt-link" id="baselineCompare" href="?baseline=reference" hidden>看已录制的基线</a>
+        <details open><summary>逐项对照 · 预期与实测</summary><ol id="baselineChecks"></ol></details>
+        <p id="baselinePrevious" class="kt-hint"></p>
+    `;
     document.querySelector('.kt-col-side').prepend(panel);
-    panel.hidden = false;
+    const state = el('baselineState'), cue = el('baselineCue');
+    const button = el('baselinePlay'), guests = el('guestTrack');
     const ownerKey = 'kunyu-baseline-session';
-    el('baselineLink').hidden = true;
     const meeting = kbMeetingId(), savedKey = 'kunyu-baseline-v1-last';
     let spec, rows, boundSession, resuming = false, complete = false, busy = false, audioBlocked = false;
     const delay = ms => new Promise(resolve => setTimeout(resolve, ms));

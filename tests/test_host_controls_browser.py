@@ -85,7 +85,7 @@ class HostControls(unittest.TestCase):
                         self.press("#hostMoreToggle")
                         self.assertEqual(toggle.get_attribute("aria-expanded"), "true")
                     self.assertEqual(links.count(), 3)
-                    self.assertEqual(toolbar.locator("a[href*='baseline=1']").count(), 0)
+                    self.assertEqual(p.locator("a[href*='baseline='], #baselinePanel, #guestTrack").count(), 0)
                     self.assertTrue(toolbar.evaluate("e => e.clientWidth >= e.scrollWidth"))
                     controls = toolbar.locator(":is(a, button):visible")
                     self.assertEqual(controls.count(), 7 if self.touch else 6)
@@ -139,6 +139,37 @@ class HostControls(unittest.TestCase):
                     self.assertEqual(self.posts, [])
                     self.assertEqual(self.errors, [])
                     p.close()
+
+    def test_baseline_is_opt_in_and_returns_to_a_clean_host(self):
+        p = self.open_host(390, "dark", "/")
+        host = "https://host.invalid/host.html"
+
+        def assert_ordinary():
+            p.wait_for_function("booted && !statusUnavailable")
+            self.assertEqual(p.locator("[id^=baseline], #guestTrack, a[href*='baseline=']").count(), 0)
+            self.assertFalse(p.evaluate("!!window.hostBaseline"))
+            self.assertFalse(p.evaluate("performance.getEntriesByType('resource').some(r => r.name.includes('/baseline/'))"))
+            self.assertTrue(p.locator("#btnConnect").is_visible())
+            self.assertTrue(p.locator("#btnStage").is_visible())
+
+        assert_ordinary()
+        p.reload()
+        assert_ordinary()
+        # An existing synthetic meeting keeps the test player in its read-only state.
+        self.data.update(running=True, brain={"state": "discussing", "agenda": []})
+        p.route("**/baseline/meeting.json", lambda r: r.fulfill(json={"segments": []}))
+        p.route("**/baseline/local/result.json", lambda r: r.fulfill(status=404, body=""))
+        p.goto(host + "?baseline=1")
+        p.locator("#baselinePanel").wait_for()
+        p.wait_for_function("document.getElementById('baselineState').textContent.includes('已有会议')")
+        self.assertEqual(p.locator("#baselineChecks li").count(), 1)
+        self.data.update(running=False, brain=None)
+        self.press("#baselineExit")
+        p.wait_for_url(host)
+        assert_ordinary()
+        self.assertEqual(p.evaluate("captureCalls"), 0)
+        self.assertEqual(self.posts, [])
+        self.assertEqual(self.errors, [])
 
     def test_actions_are_explicit_and_use_the_existing_frame_gate(self):
         for width, theme, path in [(390, "dark", "/kunyu/"), (1366, "light", "/")]:

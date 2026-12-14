@@ -8,6 +8,7 @@ tests.test_theme_static
 tests.test_stage_sidebar_static
 tests.test_soundcheck_static
 tests.test_host_event_pack_static
+tests.test_host_pages_copy
 tests.test_voiceprint_static
 tests.test_stage_gate_artifact_contracts
 tests.test_agent_text_refs
