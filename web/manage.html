@@ -105,7 +105,7 @@
         .kt-tab:hover { background: #F4F4F5; }
         .kt-tab[aria-selected="true"] { background: var(--red-soft); color: var(--red-dark); }
         .kt-tab[aria-selected="true"] small { color: var(--red-dark); opacity: .82; }
-        .kt-tab:focus-visible { outline: 2px solid rgba(215, 0, 27, .35); outline-offset: 2px; }
+        .kt-tab:focus-visible { outline: 2px solid var(--red-ink, #B00016); outline-offset: 2px; }
 
         .kt-pane[hidden] { display: none; }
 
@@ -1692,7 +1692,9 @@
             color: var(--tab-active-ink) !important;
             opacity: .74;
         }
-        html[data-theme] .kt-tab:focus-visible { outline-color: var(--focus-ring) !important; }
+        html[data-theme] .kt-tab:focus-visible {
+            outline: 2px solid var(--red-ink, #B00016) !important; outline-offset: 2px;
+        }
 
         /* 提示条 / 列表正文 */
         html[data-theme] .pane-note {
