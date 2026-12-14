@@ -104,8 +104,12 @@
         pollInFlight: false,
         pollForceOnce: false,
         toastTimer: null,
-        // 连接中断提示：everConnected 避免首屏冷启动失败也报“中断”；
-        // linkNotice 记录“重连中”提示是否还在屏上，恢复后换成“已重新连接”。
+        // 控制面链路：accepted 只表示当前这条 WS 已收到服务端 hello/registered，
+        // 即“控制面真的接上了本页”。仅 onopen 不算——公网路径代理下舞台 WS
+        // 会先 101 再被服务端以 4403 拒绝，把握手成功当已连接就会误报
+        // “连接中断，正在重连…”。linkNotice 记录“重连中”提示是否还在屏上，
+        // 恢复后换成“已重新连接”。
+        accepted: false,
         everConnected: false,
         linkNotice: false,
 
@@ -366,6 +370,8 @@
             program_scene: st.programScene,
             role: st.viewer ? 'viewer' : 'stage',
             viewer: !!st.viewer,
+            accepted: st.accepted,
+            ever_connected: !!st.everConnected,
             monitor_active: !!st.monitorActive,
             audio_monitor_error: st.audioError || null,
             captions_visible: !!st.captionVisible && st.captionMode !== 'off',
@@ -2180,7 +2186,7 @@
             stopPolling();
             return;
         }
-        if (st.ws && st.ws.readyState === WebSocket.OPEN) {
+        if (st.accepted && st.ws && st.ws.readyState === WebSocket.OPEN) {
             stopPolling();
             return;
         }
@@ -2194,7 +2200,7 @@
             })
             .then(function (body) {
                 if (st.stopped || st.ws !== source) return;
-                if (st.ws && st.ws.readyState === WebSocket.OPEN) return;
+                if (st.accepted && st.ws && st.ws.readyState === WebSocket.OPEN) return;
                 const data = body && body.data;
                 const state = extractState(data);
                 if (state) {
@@ -2352,9 +2358,24 @@
         promoteToStage();
     }
 
+    // 服务端 hello/registered 才表示控制面真正接纳了本页。只有这时才重置
+    // 退避、停掉 HTTP 兜底轮询，并把“重连中”换成“已重新连接”。仅 onopen
+    // 触发时，被 4403 等拒绝的握手会伪造成一次“断线”。
+    function markAccepted() {
+        st.accepted = true;
+        st.everConnected = true;
+        st.retry = 0;
+        stopPolling();
+        if (st.linkNotice) {
+            st.linkNotice = false;
+            notice('已重新连接');
+        }
+    }
+
     let mediaKey = '', returnMediaKey = '', mediaGrantEpoch = 0;
     function handleServerHello(data) {
         const viewerHello = !!(data && data.viewer);
+        markAccepted();
         const nextKey = viewerHello ? '' : (typeof data?.media_key === 'string' ? data.media_key : '');
         if (nextKey !== mediaKey) mediaGrantEpoch++;
         const audioKey = viewerHello || st.viewer ? '' : (typeof data?.stage_audio_key === 'string' ? data.stage_audio_key : '');
@@ -2387,6 +2408,7 @@
     }
 
     function handleRegistered(data) {
+        markAccepted();
         st.standby = false;
         installCaptionHook();
         const state = extractState(data);
@@ -2433,6 +2455,7 @@
         resetStageAudio();
         st.ws = ws;
         st.viewer = asViewer;
+        st.accepted = false;  // hello/registered 才置 true；拒绝的握手不算接上。
         // 重连后必须重新应用一次同 revision 的全量 state。
         st.lastAppliedRevision = null;
         st.hasApplied = false;
@@ -2441,14 +2464,6 @@
         ws.onopen = function () {
             if (st.ws !== ws) return;
             mediaKey = '';  // This socket needs its own server hello, even after a hot restart.
-            st.retry = 0;
-            st.everConnected = true;
-            if (st.linkNotice) {
-                // 断线提示在屏上时换成短暂“已重新连接”，随后自动淡出。
-                st.linkNotice = false;
-                notice('已重新连接');
-            }
-            stopPolling();
             installCaptionHook();
             if (asViewer) {
                 // 观众屏只读：不发 status、不报帧；只报“是否真的在屏幕前”，
@@ -2509,8 +2524,15 @@
             }
             if (type === 'error') {
                 const text = (msg.data && msg.data.message) || msg.message || '控制面返回错误';
-                if (text === '另一个舞台页正在控制；本页进入待命') enterStandby(4008);
-                else notice(String(text));
+                if (text === '另一个舞台页正在控制；本页进入待命') {
+                    enterStandby(4008);
+                } else if (st.accepted) {
+                    notice(String(text));
+                } else {
+                    // 握手后即被拒绝（如路径代理下的 4403）不是断线，也不该
+                    // 弹给首页访客看；留一条控制台线索足够定位部署问题。
+                    console.info('[ShowAgent] 控制面拒绝：' + String(text).slice(0, 160));
+                }
             }
         };
 
@@ -2518,6 +2540,8 @@
             if (st.ws !== ws) return;
             finishPresenter(true); lastPresenterAttempt = 0;
             st.ws = null;
+            const wasAccepted = st.accepted;
+            st.accepted = false;
             resetStageAudio();
             mediaKey = '';
             clearInterval(st.viewerVisibleTimer);
@@ -2551,8 +2575,9 @@
             // 普通控制 WS 抖动/被服务端短暂断开：不要动 avatar_reconnect 的
             // 700ms 定时器——它是“媒体层 stop()+start()”，与这条控制 WS 无关，
             // 无条件取消会让「连接数字人」在有残留/刚抖线时表现为“什么都没发生”。
-            // 但断线本身要可见：sticky 提示留到重连 onopen 换掉，避免静默重连。
-            if (st.everConnected && !st.linkNotice) {
+            // 但断线本身要可见：只有这条 WS 曾被控制面接纳（收到 hello）才
+            // 算真断线。被 4403 等拒绝的握手从不显示“重连中”，避免首页误报。
+            if (wasAccepted && !st.linkNotice) {
                 st.linkNotice = true;
                 notice('连接中断，正在重连…', {sticky: true, warn: true});
             }
@@ -2734,7 +2759,7 @@
     // 接管，恢复后 onopen 负责把“重连中”换成“已重新连接”。
     function bindNetworkLink() {
         window.addEventListener('offline', function () {
-            if (st.stopped || st.standby || !st.everConnected || st.linkNotice) return;
+            if (st.stopped || st.standby || !st.accepted || st.linkNotice) return;
             st.linkNotice = true;
             notice('网络已断开，正在等待重连…', {sticky: true, warn: true});
             const ws = st.ws;
