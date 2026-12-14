@@ -82,6 +82,47 @@ class SessionBusyError(RuntimeError):
     """已有会议会话占用数字人渲染，拒绝新连接（单卡只允许一个渲染会话）。"""
 
 
+async def _drain_ice_checks(transports):
+    # aiortc 1.15.0 / aioice 0.10.2: Connection.close() closes UDP but
+    # connect() only cancels these tasks after its periodic loop finishes.
+    # Cancel their owners, not private STUN timers: Transaction.run() and
+    # StunProtocol.request() both release their resources in finally.
+    tasks = set()
+    for ice in transports:
+        connection = getattr(ice, "_connection", None)
+        for pair in getattr(connection, "_check_list", ()):
+            if pair.state in (pair.State.WAITING, pair.State.FROZEN):
+                # Don't start another queued check on next periodic tick.
+                connection.check_state(pair, pair.State.FAILED)
+            if pair.task is not None and not pair.task.done():
+                tasks.add(pair.task)
+    for task in tasks:
+        task.cancel()
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def _close_peer(pc):
+    """Retire only this peer's ICE checks, never another viewer of the programme."""
+    transports = set()
+    try:
+        for transceiver in getattr(pc, "getTransceivers", lambda: ())():
+            transports.add(transceiver.receiver.transport.transport)
+        if getattr(pc, "sctp", None) is not None:
+            transports.add(pc.sctp.transport.transport)
+        for ice in transports:
+            if ice.state in ("new", "checking"):
+                # An incomplete offer may never have signalled end-of-candidates.
+                await ice.addRemoteCandidate(None)
+        await _drain_ice_checks(transports)
+    finally:
+        try:
+            await pc.close()
+        finally:
+            # An inbound check may have been scheduled while close() yielded.
+            await _drain_ice_checks(transports)
+
+
 class RTCManager:
     """
     WebRTC 连接管理器。
@@ -157,11 +198,14 @@ class RTCManager:
             priority = self._viewer_seq_next
             self._viewer_seq_next += 1
         self._viewer_seq[pc] = priority
-        self._viewer_instances[pc] = self._viewer_instance_next
+        instance = self._viewer_instance_next
+        self._viewer_instances[pc] = instance
         self._viewer_instance_next += 1
         self._viewer_session[pc] = sessionid
 
         async def expire_unconnected_peer():
+            if self._viewer_instances.get(pc) != instance:
+                return
             if pc.connectionState != "connected" and pc in self.pcs_by_session.get(sessionid, ()):
                 logger.warning("WebRTC session %s did not connect within %gs",
                                sessionid, self.unconnected_timeout)
@@ -170,6 +214,8 @@ class RTCManager:
                 await self._detach_peer(sessionid, pc, expired=True)
 
         def schedule_expiry():
+            if self._viewer_instances.get(pc) != instance:
+                return
             self._pending_connections.pop(pc, None)
             asyncio.create_task(expire_unconnected_peer())
 
@@ -179,6 +225,8 @@ class RTCManager:
 
         @pc.on("connectionstatechange")
         async def on_connectionstatechange():
+            if self._viewer_instances.get(pc) != instance:
+                return
             logger.info("Connection state is %s", pc.connectionState)
             if pc.connectionState == "connected":
                 self._peer_connected[pc] = True
@@ -388,10 +436,12 @@ class RTCManager:
             self._viewer_session.pop(pc, None)
             self._viewer_channels.pop(pc, None)
             try:
-                await pc.close()
+                await _close_peer(pc)
             except Exception:
                 logger.exception("close stale browser pc for %s failed:", sessionid)
             await self._discard_datachannel(pc, session_manager.get_session(sessionid))
+        if self.pcs_by_session.get(sessionid) is not pcs:
+            return
         if pcs:
             self._notify_viewer_state(sessionid)
         else:
@@ -970,7 +1020,7 @@ class RTCManager:
         self._players.pop(pc, None)
         avatar = session_manager.get_session(sessionid)
         try:
-            await pc.close()
+            await _close_peer(pc)
         except Exception:
             logger.exception("detach pc for session %s failed:", sessionid)
         await self._discard_datachannel(pc, avatar)
@@ -1118,7 +1168,7 @@ class RTCManager:
                 if timer is not None:
                     timer.cancel()
                 try:
-                    await pc.close()
+                    await _close_peer(pc)
                 except Exception:
                     logger.exception("close pc for session %s failed:", sessionid)
                 finally:
