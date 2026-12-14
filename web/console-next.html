@@ -390,6 +390,14 @@ a:hover { color: var(--kt-red-ink); }
 }
 
 .rundown-summary { color:var(--soft); font-size:12px; }
+.template-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 var(--gutter);padding:8px var(--inset);border:1px solid var(--line);border-radius:9px;background:var(--card);font-size:13px}
+.template-bar label{color:var(--soft)}
+.template-bar input{flex:1 1 180px;min-width:0;max-width:360px;padding:5px 8px;border:1px solid var(--line);border-radius:5px;background:var(--tile);color:inherit;font:inherit}
+.template-bar button{padding:5px 10px;font-size:13px}
+.template-bar small{margin-left:auto;color:var(--soft);font-size:12px}
+.template-bar small[data-tone=ok]{color:var(--kt-red-ink)}
+.template-bar small[data-tone=error]{color:var(--live)}
+@media(max-width:600px){.template-bar small{flex-basis:100%;margin-left:0}}
 .rundown-cue-mark { color:var(--soft); font-size:12px; white-space:nowrap; }
 .rundown-cue-mark[data-mode="program"] { color:var(--kt-red-ink); font-weight:700; }
 #directorConsent{width:min(400px,calc(100% - 32px));border:1px solid var(--line);border-radius:12px;padding:20px;color:var(--ink);background:var(--card)}
@@ -441,6 +449,13 @@ a:hover { color: var(--kt-red-ink); }
 </section>
 </section><div class="head" id="studioHead"><h1>年度工作会议</h1><small class="rundown-summary" id="rundownSummary" role="status">示例节目单</small><button type="button" id="saveMeetingPlan" hidden>保存到本场</button><small id="meetingPlanStatus" role="status" hidden></small>
 <section class="director-phase" id="directorPhaseClock" aria-label="会议进度"><span data-phase-mode>会议进度待同步</span><strong data-phase-current></strong><span data-phase-next></span><span data-phase-time></span></section>
+<div class="template-bar" aria-label="会议模板与复用">
+ <label for="templateName">模板</label>
+ <input id="templateName" type="text" maxlength="60" autocomplete="off" placeholder="模板名称（不超过 60 字）">
+ <button id="saveTemplate" type="button">另存为模板</button>
+ <button id="copyLastMeeting" type="button">沿用上一场</button>
+ <small id="templateStatus" role="status"></small>
+</div>
 </div><details class="agenda-entry" id="meetingAgenda">
  <summary>会议议程与串讲 <span>在本机彩排</span></summary>
  <div class="agenda-entry-body">
@@ -3791,5 +3806,159 @@ function mountRehearsal(){
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollDirectorPhase()});
  KunyuRehearsal.start({onState:render,onStatus:paintStatus});
 }
+</script>
+<script>
+(() => {
+  'use strict';
+  /* #338 会议模板与复用：保存只提交环节/时长/要点；沿用上一场只读已有的
+     /api/show/rehearsal-plan，不新增复制接口，也不把上一场的待办与结论带进来。 */
+  const API = './api/templates';
+  const NAME_MAX = 60;
+  const AGENDA_MAX = 40;
+  const KINDS = new Set(['fixed', 'human', 'break', 'qa', 'buffer']);
+  const el = id => document.getElementById(id);
+  const token = () => {
+    try { return window.KunyuControlToken?.get?.() || ''; } catch (_) { return ''; }
+  };
+  const authHeaders = () => {
+    const value = token();
+    return value ? {'X-Control-Token': value} : {};
+  };
+  const status = (text, tone) => {
+    const node = el('templateStatus');
+    if (!node) return;
+    node.textContent = text;
+    node.dataset.tone = tone || '';
+  };
+  const readJson = async (url, options = {}) => {
+    const response = await fetch(url, {
+      cache: 'no-store', credentials: 'same-origin',
+      ...options,
+      headers: {...authHeaders(), ...(options.headers || {})}
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(payload.message || ('模板接口返回 HTTP ' + response.status));
+      error.status = response.status;
+      throw error;
+    }
+    return payload.data || payload;
+  };
+  const sumMinutes = agenda => agenda.reduce((total, item) => total + (Number(item.minutes) || 0), 0);
+
+  async function saveTemplate() {
+    const name = el('templateName')?.value ?? '';
+    if (!name.trim()) {
+      status('请先填写模板名称。', 'error');
+      return;
+    }
+    if ([...name].length > NAME_MAX) {
+      status('模板名称最多 ' + NAME_MAX + ' 个字符。', 'error');
+      return;
+    }
+    if (!Array.isArray(cues) || cues.length > AGENDA_MAX) {
+      status('模板最多 ' + AGENDA_MAX + ' 个环节；当前 ' + (cues?.length || 0) + ' 个。', 'error');
+      return;
+    }
+    const agenda = cues.map(cue => ({
+      title: String(cue.title || ''),
+      minutes: Number.isInteger(cue.minutes) && cue.minutes > 0 ? cue.minutes : null,
+      goal: String(cue.topic || '')
+    }));
+    try {
+      const record = await readJson(API, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({name, agenda})
+      });
+      status('已保存为模板「' + record.name + '」：' + record.agenda.length + ' 环节 / '
+        + sumMinutes(record.agenda) + ' 分钟。', 'ok');
+    } catch (error) {
+      status('未保存模板：' + (error.message || '接口不可用'), 'error');
+    }
+  }
+
+  function lastRundownId() {
+    try {
+      const fromClient = window.KunyuRehearsalPlan?.lastRundown?.();
+      if (fromClient) return String(fromClient);
+    } catch (_) { /* 客户端未加载时退回本机指针 */ }
+    try {
+      const value = localStorage.getItem('kunyu.last-rundown.v1') || '';
+      return /^[A-Za-z0-9._:-]{1,64}$/.test(value) && value.replace(/\./g, '') ? value : '';
+    } catch (_) { return ''; }
+  }
+
+  function structureOnly(source) {
+    let seenQa = false;
+    return source.map((cue, index) => {
+      let kind = KINDS.has(cue?.kind) ? cue.kind : 'human';
+      if (kind === 'qa') {
+        if (seenQa) kind = 'human';
+        seenQa = true;
+      }
+      const title = typeof cue?.title === 'string' && cue.title.trim() ? cue.title : '待命名环节';
+      const minutes = Number.isInteger(cue?.minutes) && cue.minutes >= 0 && cue.minutes <= 180
+        ? cue.minutes : 0;
+      const topic = typeof cue?.topic === 'string' && cue.topic
+        ? cue.topic : (typeof cue?.goal === 'string' ? cue.goal : '');
+      return {id: 'copy-' + String(index + 1), kind, title, minutes, topic,
+        owner: '', content: '', backup: '', question: '', backupQuestion: ''};
+    });
+  }
+
+  /* 契约里的读取路径是 /api/programme/rehearsal；当前服务端实际注册在
+     /api/show/rehearsal-plan。两个都只读、带 rundown_id，没有新增复制接口。 */
+  const LAST_PLAN_PATHS = [
+    './api/programme/rehearsal?rundown_id=',
+    './api/show/rehearsal-plan?rundown_id='
+  ];
+  async function readLastPlan(rundownId) {
+    let lastError = null;
+    for (const base of LAST_PLAN_PATHS) {
+      try {
+        const payload = await readJson(base + encodeURIComponent(rundownId));
+        if (payload?.plan) return payload;
+      } catch (error) {
+        lastError = error;
+        if (error.status !== 404 && error.status !== 405) throw error;
+      }
+    }
+    if (lastError && lastError.status !== 404 && lastError.status !== 405) throw lastError;
+    return {plan: null};
+  }
+
+  async function copyLastMeeting() {
+    const rundownId = lastRundownId();
+    if (!rundownId) {
+      status('还没有上一场节目单可沿用。', 'error');
+      return;
+    }
+    status('正在读取上一场节目单…');
+    try {
+      const payload = await readLastPlan(rundownId);
+      const record = payload?.plan && typeof payload.plan === 'object' ? payload.plan : null;
+      const source = record?.plan && typeof record.plan === 'object' ? record.plan : record;
+      const list = source && Array.isArray(source.cues) ? source.cues : [];
+      if (!list.length) {
+        status('上一场还没有保存可沿用的环节。', 'error');
+        return;
+      }
+      const copied = structureOnly(list);
+      if (window.KunyuDialog?.ask && !await KunyuDialog.ask(
+        '沿用上一场？',
+        '只复制 ' + copied.length + ' 个环节的标题、时长和要点，不带上一场的待办与结论。',
+        '沿用')) return;
+      receivePlan(core.exportPlan(copied), {accepted: true});
+      paintRundown();
+      status('已沿用上一场的 ' + copied.length + ' 个环节；上一场待办与结论未复制。', 'ok');
+    } catch (error) {
+      status('未沿用：' + (error.message || '接口不可用'), 'error');
+    }
+  }
+
+  el('saveTemplate')?.addEventListener('click', saveTemplate);
+  el('copyLastMeeting')?.addEventListener('click', copyLastMeeting);
+})();
 </script>
 </body></html>
