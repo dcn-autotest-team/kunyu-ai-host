@@ -38,7 +38,7 @@ from aiohttp import web
 from server import meeting_session, director_resume_routes
 from server.session_manager import session_manager
 from server.stage_audio import StageAudio, setup as setup_stage_audio
-from server.show_materials import MaterialReader, index_check, probe_index
+from server.show_materials import MaterialReader, index_blocks, index_check, probe_index
 from server.show_state import (
     MAX_FRAME_BYTES,
     ShowCommandError,
@@ -971,7 +971,12 @@ async def show_preflight_get(request: web.Request) -> web.Response:
         result = await request.app[SHOW_INDEX].read(pack, _material_meeting(request.app))
         status = result["status"]
     data = state.preflight()
-    data["checks"].append(index_check(status))
+    kb = index_check(status)
+    data["checks"].append(kb)
+    # #159：kb 保持 critical=false（普通会议不因未选资料被拦），但本场选了
+    # 资料而索引不可用时，整体 GO/NO-GO 必须反映“资料问答不可用”。
+    if index_blocks(status):
+        data["status"] = "NO-GO"
     # This endpoint also serves the public stage. No additional diagnostics
     # for anonymous traffic, including installations without a control token.
     if _env_token() and _authorized(request):

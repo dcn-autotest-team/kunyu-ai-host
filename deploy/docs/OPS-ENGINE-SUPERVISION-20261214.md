@@ -45,8 +45,8 @@ docker inspect -f '{{.Name}} {{.State.Status}} {{.HostConfig.RestartPolicy.Name}
   prod-asr prod-tts kunyu-qwen4-prod llm35b 2>/dev/null
 
 # 引擎可达性（按生效后端；只读）
-python3 -I /root/kunyu-app/scripts/engines_reconcile.py --check --json
-cd /root/kunyu-app && venv/bin/python -I -m host.engine_health --json
+cd /root/kunyu-app && venv/bin/python -I scripts/engines_reconcile.py --probe --json
+cd /root/kunyu-app && venv/bin/python -m host.engine_health --json
 ```
 
 ## 执行（在批准窗口；不碰 8010）

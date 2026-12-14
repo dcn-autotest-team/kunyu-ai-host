@@ -54,6 +54,13 @@ class PreflightTests(MaterialsFixture):
         self.assertEqual((await self.check("unselected"))["status"], "NO-GO")
         self.assertFalse(self.state.audit_items())
 
+    async def test_selected_pack_without_index_turns_status_no_go(self):
+        stage_ready(self.state)
+        self.host = None
+        self.add_pack("demo", "no-index", "生态大会")
+        data = await self.check("missing", pack="demo")
+        self.assertEqual(data["status"], "NO-GO")
+
     async def test_pack_resolves_meeting_not_pack_name_or_query_and_never_initializes(self):
         self.host = None
         self.add_pack("morning", "afternoon", "秘密会议名称")
@@ -222,7 +229,7 @@ class PreflightBrowser(MaterialsFixture):
             warning = page.locator('[data-check="kb"]')
             await expect(warning).to_contain_text("资料索引未建立")
             await expect(warning).to_be_visible()
-            await expect(page.locator(".diag-head .kb-warning")).to_have_text("舞台 GO · 资料问答待处理")
+            await expect(page.locator(".diag-head .kb-warning")).to_have_text("舞台 NO-GO · 资料问答待处理")
             bounds = await warning.bounding_box()
             self.assertLessEqual(bounds["x"] + bounds["width"], width + 1)
             await page.get_by_role("button", name="查看本场资料").click()
