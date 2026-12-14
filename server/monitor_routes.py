@@ -13,6 +13,7 @@ from aiohttp import web
 
 from server.admin_metrics import collect
 from server import metrics_store
+from server.metrics_params import HistoryParamsError, parse_history_query
 from server.probe_manager import ProbeManager
 from utils.logger import logger
 
@@ -54,16 +55,17 @@ async def admin_metrics(request):
 
 async def metrics_history(request):
     try:
-        minutes = int(request.query.get("minutes", "120"))
-    except (TypeError, ValueError):
-        minutes = 120
-    try:
-        points = int(request.query.get("points", "240"))
-    except (TypeError, ValueError):
-        points = 240
+        minutes, points = parse_history_query(request.query)
+    except HistoryParamsError as exc:
+        return web.json_response(
+            {"code": "invalid_params", "message": str(exc)},
+            status=400, headers={"Cache-Control": "no-store"},
+        )
     try:
         data = await asyncio.to_thread(metrics_store.history,
                                        minutes=minutes, max_points=points)
+        # 实际使用的窗口显式返回，调用方不必猜（#262）。
+        data = {**data, "window": {"minutes": minutes, "points": points}}
         return web.json_response(
             {"code": 0, "data": data},
             headers={"Cache-Control": "no-store"},

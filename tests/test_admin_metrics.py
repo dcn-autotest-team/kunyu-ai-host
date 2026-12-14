@@ -109,5 +109,6 @@ class EngineLinkSpecsTest(unittest.TestCase):
         self.assertIn("qwen3-asr", detail)
         self.assertEqual(_eval_asr_models({"data": []})[0], "degraded")
 
+
 if __name__ == "__main__":
     unittest.main()

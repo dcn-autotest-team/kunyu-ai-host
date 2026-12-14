@@ -36,6 +36,7 @@ from server.routes import (api_error_envelope_middleware, configure_cors,
                            json_content_type_middleware,
                            security_headers_middleware, setup_routes)
 from server.app_logging import configure_logging
+from server.client_abort import install_client_abort_loop_handler
 from server.avatar_paths import avatar_directory
 from server.rtc_manager import RTCManager
 from server.session_manager import session_manager
@@ -401,6 +402,8 @@ def main():
     # logger.info('如果使用webrtc，推荐访问webrtc集成前端: http://<serverip>:'+str(opt.listenport)+'/dashboard.html')
     async def run_server():
         runner = web.AppRunner(appasync)
+        # #242：断开类 context 在 loop handler 里记一行 WARNING，其余交给默认处理。
+        install_client_abort_loop_handler(asyncio.get_running_loop())
         await runner.setup()
         try:
             ssl_ctx = None

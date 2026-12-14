@@ -1278,6 +1278,15 @@ async def minutes_share(request):
              "error": {"code": "share_unavailable", "message": "分享链接未配置"}}, status=503,
             headers={"Cache-Control": "no-store"},
         )
+    # #253：分享链接必须基于显式配置的公网入口；绝不回退到请求 Host
+    # （内网/回环签发会把 127.0.0.1:8010 发给客户，链接必然打不开）。
+    base = share_token.public_base_url()
+    if not base:
+        return _share_error(
+            "share_unavailable",
+            "分享链接未配置公网入口 KUNYU_PUBLIC_BASE_URL，拒绝签发",
+            503,
+        )
     # #182：签发是把纪要送出内网的动作，必须能追溯是谁签的。没有用户体系时
     # 记录凭据来源与来源地址，便于审计；令牌本身不落日志。
     if request.headers.get("X-Control-Token"):
@@ -1290,9 +1299,6 @@ async def minutes_share(request):
         actor = "no-token-intranet"
     logger.warning("[HOST] minutes share issued meeting_id=%s actor=%s peer=%s expires=%s",
                    meeting_id, actor, request.remote, _share_expires_iso(parsed["exp_ms"]))
-    base = (os.getenv("KUNYU_PUBLIC_BASE_URL") or "").strip().rstrip("/")
-    if not base:
-        base = f"{request.scheme}://{request.host}"
     return web.json_response({"ok": True, "code": 0, "data": {
         "share_url": f"{base}/after-meeting.html?t={quote(token, safe='')}",
         "expires_at": _share_expires_iso(parsed["exp_ms"]),

@@ -71,6 +71,11 @@ def configure_logging(*, log_dir=None, max_bytes=APP_LOG_MAX_BYTES,
         file_handler.setFormatter(formatter)
         root.addHandler(file_handler)
 
+    # #242：客户端中途断开在 aiohttp/asyncio 里会按 ERROR 打完整 traceback；
+    # filter 只把它们压成一行 WARNING，其它异常保持 ERROR + traceback。
+    from server.client_abort import install_client_abort_filter
+    install_client_abort_filter()
+
     for handler in list(app_logger.handlers):
         app_logger.removeHandler(handler)
         handler.close()
