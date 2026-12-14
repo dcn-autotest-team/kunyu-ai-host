@@ -42,9 +42,17 @@ def _record_dir() -> Path:
 
 
 def _path_usage(path: Path) -> dict:
+    """Report the same percentage `df -h` shows, not used/total.
+
+    150 (2026-12-14): total 877G, used 788G, free 52G — df says 94%, but
+    used/total is 89.9%, so a 90% guard would stay silent while the kernel is
+    6 points into its reserve. Reserved blocks are already excluded from
+    `free`, so the honest denominator is used+free.
+    """
     usage = shutil.disk_usage(str(path))
-    total = float(usage.total)
-    percent = round(usage.used / total * 100, 1) if total else 0.0
+    used, free = float(usage.used), float(usage.free)
+    denom = used + free or float(usage.total)
+    percent = round(used / denom * 100, 1) if denom else 0.0
     return {"path": str(path), "total": int(usage.total), "used": int(usage.used),
             "free": int(usage.free), "percent": percent}
 

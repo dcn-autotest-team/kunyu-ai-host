@@ -60,11 +60,23 @@ class ReconcileTest(unittest.TestCase):
         self.assertTrue(any("restart policy" in a for a in data["actions"]))
 
     def test_missing_container_is_an_error_not_a_start(self):
-        docker = FakeDocker({}, missing={"llm35b"})
-        data = rec.reconcile(apply=True, containers=["llm35b"], run=docker)
+        docker = FakeDocker({}, missing={"kunyu-render"})
+        data = rec.reconcile(apply=True, containers=["kunyu-render"], run=docker)
         self.assertFalse(data["ok"])
         self.assertIn("容器不存在", data["errors"][0])
         self.assertNotIn("start", docker.calls)
+
+    def test_retired_llm_container_is_never_started(self):
+        docker = FakeDocker({"llm35b": {"status": "exited", "policy": "no"}})
+        data = rec.reconcile(apply=True, containers=["llm35b"], run=docker)
+        self.assertFalse(data["ok"])
+        self.assertIn("旧容器", data["errors"][0])
+        self.assertEqual(docker.calls, [])
+
+    def test_defaults_target_the_live_llm_container(self):
+        self.assertEqual(set(rec.DEFAULT_CONTAINERS),
+                         {"prod-asr", "prod-tts", "kunyu-qwen4-prod"})
+        self.assertNotIn("llm35b", rec.DEFAULT_CONTAINERS)
 
     def test_probe_errors_are_propagated(self):
         docker = FakeDocker({"prod-asr": {"status": "running", "policy": "unless-stopped"}})

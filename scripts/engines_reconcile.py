@@ -27,7 +27,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-DEFAULT_CONTAINERS = ("prod-asr", "prod-tts", "llm35b")
+# Live 150 names verified 2026-12-14: llm35b is the retired container (exited);
+# port 18010 is held by kunyu-qwen4-prod. Never target a guessed name.
+DEFAULT_CONTAINERS = ("prod-asr", "prod-tts", "kunyu-qwen4-prod")
+# Starting the retired container would race kunyu-qwen4-prod for 18010.
+LEGACY_CONTAINERS = ("llm35b",)
 POLICY = "unless-stopped"
 
 
@@ -54,6 +58,10 @@ def reconcile(*, apply: bool = False, containers=None, run=None, probe=False) ->
                       or DEFAULT_CONTAINERS)
     actions, errors = [], []
     for name in containers:
+        if name in LEGACY_CONTAINERS:
+            errors.append(f"{name}: 已退场的旧容器（现网 LLM 是 kunyu-qwen4-prod），"
+                          "不启动；如需恢复请人工确认 18010 归属")
+            continue
         state = container_state(name, run=run)
         if state.get("missing"):
             errors.append(f"{name}: 容器不存在（{state.get('detail')}）")

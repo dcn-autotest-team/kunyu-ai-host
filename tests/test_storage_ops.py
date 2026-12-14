@@ -4,6 +4,7 @@ import os
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -61,6 +62,19 @@ class CleanupTest(unittest.TestCase):
     def test_missing_or_symlink_root_is_refused(self):
         with self.assertRaises(ValueError):
             storage_ops.cleanup(7, root=self.root / "missing", now=self.now)
+
+
+class UsagePercent(unittest.TestCase):
+    def test_percent_matches_df_use_semantics(self):
+        # 150 2026-12-14: df 94%, used/total 89.9%; the guard must see 93.8.
+        with patch.object(
+                storage_ops.shutil, "disk_usage",
+                return_value=SimpleNamespace(total=941361106944,
+                                             used=846270693376,
+                                             free=55702548480)):
+            row = storage_ops.usage(["/"])["rows"][0]
+        self.assertEqual(row["percent"], 93.8)
+        self.assertEqual(row["free"], 55702548480)
 
 
 class GuardTest(unittest.TestCase):

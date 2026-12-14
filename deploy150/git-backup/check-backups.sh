@@ -12,7 +12,8 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-APP="$(cd "$HERE/../.." && pwd)"
+# 路径可覆盖（本机演练/PR 验证可把 KUNYU_CHECK_APP 指向只读副本/临时目录）。
+APP="${KUNYU_CHECK_APP:-$(cd "$HERE/../.." && pwd)}"
 PY=/usr/bin/python3
 rc_bundle=0
 rc_db=0

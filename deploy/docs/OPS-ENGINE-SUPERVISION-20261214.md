@@ -18,8 +18,11 @@
    `/etc/kunyu-engines/sensevoice.env` 的 `SENSEVOICE_PYTHON/SERVER` 覆盖。
 2. `deploy/systemd/kunyu-engines.{service,timer}`：开机 2 分钟后跑一次
    `scripts/engines_reconcile.py --apply --probe`：
-   - 对 `prod-asr / prod-tts / llm35b` 执行 `docker update --restart unless-stopped`；
-   - 容器未运行则 `docker start`；
+   - 对现网的 `prod-asr / prod-tts / kunyu-qwen4-prod` 执行
+     `docker update --restart unless-stopped`（2026-12-14 只读核对：三个都是
+     `restart=no`）；
+   - 容器未运行则 `docker start`；`llm35b` 是已退场的旧容器（exited），脚本
+     **拒绝启动**它——否则会与真正占着 18010 的 `kunyu-qwen4-prod` 抢端口；
    - 用 `host.engine_health` 探一遍 ASR/TTS/LLM/渲染。
    **不会** `docker restart prod-tts`；TTS 容器 entrypoint 是 `sleep infinity`，
    vLLM 不在时只报错并给出人工步骤（见 PITFALLS）。
@@ -39,7 +42,7 @@ done
 
 # 容器策略
 docker inspect -f '{{.Name}} {{.State.Status}} {{.HostConfig.RestartPolicy.Name}}' \
-  prod-asr prod-tts llm35b 2>/dev/null
+  prod-asr prod-tts kunyu-qwen4-prod llm35b 2>/dev/null
 
 # 引擎可达性（按生效后端；只读）
 python3 -I /root/kunyu-app/scripts/engines_reconcile.py --check --json
@@ -48,8 +51,9 @@ cd /root/kunyu-app && venv/bin/python -I -m host.engine_health --json
 
 ## 执行（在批准窗口；不碰 8010）
 
-```bash
 bash /root/kunyu-app/scripts/install-ops-units.sh --dry-run
+install -d /etc/kunyu-engines
+install -m 600 /root/kunyu-app/deploy/systemd/engines.env.example /etc/kunyu-engines/engines.env
 bash /root/kunyu-app/scripts/install-ops-units.sh --engines
 systemctl status kunyu-sensevoice.service
 systemctl list-timers kunyu-engines.timer
@@ -66,7 +70,7 @@ journalctl -u kunyu-engines.service -n 50
 
 ```bash
 systemctl disable --now kunyu-engines.timer kunyu-sensevoice.service
-docker update --restart=no prod-asr prod-tts llm35b   # 恢复原策略（若原来如此）
+docker update --restart=no prod-asr prod-tts kunyu-qwen4-prod  # 恢复原策略（若原来如此）
 ```
 
 回滚不删除容器、不改变镜像，不影响 8010。
@@ -86,3 +90,7 @@ spec = asr_backend()
 这样 `/api/admin/health/ready` 与 `/api/show/preflight` 都在同一个后端上判，
 8001 挂掉时 `ready=false`。`host/engine_health.py` 已有回归
 `tests/test_engine_health.py`，接线后不需要再写判据。
+
+同一个 `asr_backend()` 也应被 `/api/show/preflight` 的引擎项复用；#159 的
+`kb` 门禁由 `scripts/preflight_kb.py` 先行覆盖会前检查（见
+`OPS-PREFLIGHT-KB-20261214.md`）。
