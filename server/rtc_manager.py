@@ -10,10 +10,13 @@ import time
 from typing import Dict, Optional
 import queue
 
+import traceback
+
 from aiohttp import web
 from aiortc import RTCPeerConnection, RTCSessionDescription, RTCIceServer, RTCConfiguration
 from aiortc.contrib.media import MediaRelay
 from aiortc.rtcrtpsender import RTCRtpSender
+from server import metrics_store
 
 from utils.logger import logger
 
@@ -180,8 +183,74 @@ class RTCManager:
         self._datachannel_tasks: Dict[object, set] = {}
         # 未连接回收宽限期（测试可缩短）
         self.unconnected_timeout = 30.0
+        # #313：已关闭会话上的 aioice/aiortc 回调错误只留一行 WARNING，并按类型计数。
+        self._closed_noise_since: Dict[str, float] = {}
+        self._noise_loop = None
+
+    def _note_closed_session(self, sessionid: str) -> None:
+        now = time.monotonic()
+        self._closed_noise_since[sessionid] = now
+        if len(self._closed_noise_since) > 8:
+            oldest = min(self._closed_noise_since, key=self._closed_noise_since.get)
+            self._closed_noise_since.pop(oldest, None)
+
+    def _closed_session_label(self) -> Optional[str]:
+        """关闭窗口内的会话标签；只有一个时精确，多个时宁可写 unknown。
+
+        loop context 不带归属 session，异常多半来自刚关闭的 transport 回调。
+        同一窗口关过多个会话时无法证明归属，标错比标 unknown 更糟。
+        """
+        if not self._closed_noise_since:
+            return None
+        now = time.monotonic()
+        for sid, since in list(self._closed_noise_since.items()):
+            if now - since > 300:
+                self._closed_noise_since.pop(sid, None)
+        labels = list(self._closed_noise_since)
+        if not labels:
+            return None
+        return labels[0] if len(labels) == 1 else "unknown"
+
+    @staticmethod
+    def _is_closed_transport_error(exc) -> bool:
+        """aioice/aiortc 在 transport 已关闭后的 AttributeError，不是业务异常。"""
+        if not isinstance(exc, AttributeError):
+            return False
+        if "NoneType" not in str(exc or ""):
+            return False
+        frames = traceback.extract_tb(exc.__traceback__)
+        return any("aioice" in f.filename or "aiortc" in f.filename for f in frames)
+
+    def _install_close_noise_handler(self) -> None:
+        """在 RTC 首次连接时包一层 loop handler；其它异常仍走原 handler。"""
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        if self._noise_loop is loop:
+            return
+        previous = loop.get_exception_handler()
+
+        def handle(active_loop, context):
+            exc = context.get("exception")
+            sessionid = self._closed_session_label()
+            if sessionid and self._is_closed_transport_error(exc):
+                metrics_store.record_rtc_close_noise(type(exc).__name__)
+                logger.warning(
+                    "[RTC] closed-session loop exception session=%s ts=%.3f type=%s reason=%s",
+                    sessionid, time.time(), type(exc).__name__, str(exc)[:200])
+                return
+            if previous is not None:
+                previous(active_loop, context)
+            else:
+                active_loop.default_exception_handler(context)
+
+        loop.set_exception_handler(handle)
+        self._noise_loop = loop
+
 
     def _track_peer(self, sessionid, pc, viewer_id=None, role=None):
+        self._install_close_noise_handler()
         self.pcs.add(pc)
         self.pcs_by_session.setdefault(sessionid, set()).add(pc)
         self._peer_connected.setdefault(pc, False)
@@ -1143,10 +1212,12 @@ class RTCManager:
             self._viewer_instances.pop(pc, None)
             self._viewer_session.pop(pc, None)
             self._viewer_channels.pop(pc, None)
+        self._note_closed_session(sessionid)
         if program is not None and program.get("player") is not None:
             players.add(program["player"])
+        started = time.monotonic()
         task = asyncio.create_task(
-            self._close_session(sessionid, pcs, avatar, had_session, players)
+            self._close_session(sessionid, pcs, avatar, had_session, players, started)
         )
         self._closing_sessions[sessionid] = (current, task)
 
@@ -1161,7 +1232,8 @@ class RTCManager:
         await asyncio.shield(task)
 
     async def _close_session(self, sessionid: str, pcs: set, avatar,
-                             had_session: bool, players: set = frozenset()):
+                             had_session: bool, players: set = frozenset(),
+                             started: Optional[float] = None):
         try:
             for pc in pcs:
                 timer = self._pending_connections.pop(pc, None)
@@ -1197,6 +1269,11 @@ class RTCManager:
             # 只回收本次 close 开始时就存在的会话；构建中的占位也覆盖（remove 幂等）
             if had_session:
                 session_manager.remove_session(sessionid)
+            self._note_closed_session(sessionid)
+            logger.info(
+                "[RTC] session close finished session=%s elapsed_ms=%d peers=%d had_session=%s",
+                sessionid, int(max(0.0, time.monotonic() - (started or time.monotonic())) * 1000),
+                len(pcs), had_session)
 
     async def shutdown(self):
         """关闭所有 PeerConnection（含正在关闭中的会话）"""
