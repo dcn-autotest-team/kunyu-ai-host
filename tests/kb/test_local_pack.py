@@ -126,11 +126,11 @@ class LocalPackTest(unittest.TestCase):
         entered, release, finished = threading.Event(), threading.Event(), threading.Event()
         build = self.p._build_job
 
-        def blocked_build(*args):
+        def blocked_build(*args, **kwargs):
             entered.set()
             try:
                 release.wait(3)
-                return build(*args)
+                return build(*args, **kwargs)
             finally:
                 finished.set()
 

@@ -857,6 +857,14 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[KB] failed to register brief route: %s", e)
 
+    # 会议记忆管理接口（#332）：列表 / 软删 / 恢复 / 结构化写入。
+    try:
+        from server.kb_memory_routes import setup_kb_memory_routes
+        setup_kb_memory_routes(app)
+        logger.info("[KB] meeting memory enabled at /api/kb/memory")
+    except Exception as e:
+        logger.warning("[KB] failed to register memory routes: %s", e)
+
     # 注册大会事件包/操作台（附加式；模块缺失或注册失败不影响主流程）
     try:
         from server.monitor_routes import setup_monitor_routes

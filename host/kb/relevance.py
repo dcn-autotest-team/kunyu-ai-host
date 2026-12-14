@@ -82,9 +82,15 @@ def retrieve_evidence(provider, meeting_id, question, *, top_k=0, max_chars=0):
                 and (query.subject in h.section or query.subject in h.text)}
     scored = []
     for hit in hits:
+        # Memory hits are already gated by BM25 confidence plus the recap
+        # route (#332). Applying the field/subject gate here would reject
+        # "上次定了什么" → "上周确定采用方案B" (no shared bigrams).
+        if getattr(hit, "source", "") == "memory":
+            scored.append((1.0, hit))
+            continue
         best = max(query.score(s, allow_short=hit.doc_id in anchored)
                    for s in split_sentences(hit.text))
         if best:
             scored.append((best, hit))
-    # Stable sort: provider order (BM25) breaks ties.
+    # Stable sort: provider order (BM25/route) breaks ties.
     return [hit for _, hit in sorted(scored, key=lambda pair: pair[0], reverse=True)]
