@@ -36,15 +36,31 @@
         .brand-sub { color: var(--zinc-500); font-size: 11px; }
         .actions { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
         .btn {
-            display: inline-flex; align-items: center; height: 32px; padding: 0 11px;
+            display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px;
             border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
             color: var(--ink); font-size: 12px; font-weight: 600; text-decoration: none; cursor: pointer;
             font-family: inherit;
         }
+        .btn svg { display: block; flex: 0 0 auto; }
         .btn:hover { border-color: #D4D4D8; }
         #downloadPdf:disabled, .tab:disabled { opacity: .5; cursor: not-allowed; }
         .btn-icon { width: 32px; padding: 0; justify-content: center; }
         .btn-icon svg { display: block; }
+
+        /* 复制/打印反馈：底部轻吐司，只用品牌红做同步点。 */
+        .toast {
+            position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
+            display: inline-flex; align-items: center; gap: 8px;
+            max-width: min(92vw, 420px); padding: 10px 16px;
+            border: 1px solid var(--line); border-radius: 999px;
+            background: var(--surface); color: var(--zinc-700);
+            font-size: 12px; font-weight: 600;
+            box-shadow: 0 18px 45px -30px rgba(24, 24, 27, .45);
+            opacity: 0; pointer-events: none; transition: opacity .16s ease; z-index: 20;
+        }
+        .toast::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--red); }
+        .toast.is-visible { opacity: 1; }
+        .toast.is-bad::before { background: var(--kt-red-ink, #FF6B78); }
         .btn-primary { background: var(--red); border-color: var(--red); color: #FFFFFF; }
         .btn-primary:hover { background: #B00016; border-color: #B00016; }
 
@@ -202,6 +218,10 @@
             .empty-art { justify-self: center; max-width: 220px; }
             .tabs { padding: 0 4px; overflow-x: auto; }
             .tab { flex: 0 0 auto; }
+            /* 顶栏多了一个「复制全文」，窄屏下换行排列，避免横向溢出。 */
+            .actions { width: 100%; flex-wrap: wrap; }
+            .actions .btn { flex: 1 1 auto; justify-content: center; }
+            .toast { bottom: 16px; font-size: 11.5px; }
         }
         @media print {
             .topline, .bar, .rail, .tabs { display: none; }
@@ -268,7 +288,14 @@
         </div>
     </div>
     <div class="actions kt-header-actions">
-        <button class="btn btn-icon" id="downloadPdf" type="button" disabled onclick="window.print()" aria-label="下载 PDF" title="下载 PDF（在打印对话框中选择“另存为 PDF”）"><svg aria-hidden="true" width="17" height="17"><use href="/assets/ui-actions.svg?v=2#download"/></svg></button>
+        <button class="btn" id="copyMinutes" type="button" aria-label="复制纪要全文" title="复制当前纪要全文" disabled>
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            复制全文
+        </button>
+        <button class="btn" id="downloadPdf" type="button" disabled onclick="window.print()" aria-label="打印 / 另存为 PDF" title="打印 / 另存为 PDF（在打印对话框中选择“另存为 PDF”）">
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            打印 / 另存为 PDF
+        </button>
         <a class="btn" href="/history.html">全部会议历史 →</a>
         <a class="btn btn-primary" href="/host.html">返回主持页</a>
     </div>
@@ -302,6 +329,8 @@
         </div>
     </section>
 </main>
+
+<div class="toast" id="copyToast" role="status" aria-live="polite"></div>
 
 <script src="/assets/minutes-doc.js"></script>
 <script>
@@ -470,8 +499,69 @@
 
     function setDocReady(ready) {
         document.getElementById('downloadPdf').disabled = !ready;
+        document.getElementById('copyMinutes').disabled = !ready;
         document.querySelectorAll('.tabs .tab').forEach(tab => { tab.disabled = !ready; });
     }
+
+    /* ── 复制全文 / toast ─────────────────────────────────────── */
+    let toastTimer = null;
+
+    function showToast(message, kind) {
+        const toast = document.getElementById('copyToast');
+        if (!toast) return;
+        toast.textContent = message || '';
+        toast.className = 'toast is-visible' + (kind === 'bad' ? ' is-bad' : '');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+            toast.classList.remove('is-visible');
+            toastTimer = null;
+        }, kind === 'bad' ? 4200 : 2400);
+    }
+
+    // 老浏览器/无剪贴板权限时回退：选中临时 textarea + document.execCommand('copy')
+    function copyFallback(text) {
+        return new Promise((resolve, reject) => {
+            const area = document.createElement('textarea');
+            area.value = text;
+            area.setAttribute('readonly', 'true');
+            area.setAttribute('data-copy-fallback', 'true');
+            area.setAttribute('aria-hidden', 'true');
+            area.style.position = 'fixed';
+            area.style.top = '0';
+            area.style.left = '-9999px';
+            area.style.opacity = '0';
+            document.body.appendChild(area);
+            let copied = false;
+            try {
+                area.select();
+                area.setSelectionRange(0, area.value.length);
+                copied = document.execCommand('copy');
+            } catch (err) {
+                copied = false;
+            }
+            document.body.removeChild(area);
+            if (copied) resolve();
+            else reject(new Error('浏览器不允许自动复制'));
+        });
+    }
+
+    // 复制当前视图的整份正文（不是只言片语），剪贴板不可用时回退。
+    function copyMinutesText() {
+        const text = (paper.innerText || '').trim() || markdown.trim();
+        if (!text) return Promise.reject(new Error('还没有可复制的纪要'));
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            return navigator.clipboard.writeText(text).catch(() => copyFallback(text));
+        }
+        return copyFallback(text);
+    }
+
+    document.getElementById('copyMinutes').addEventListener('click', () => {
+        copyMinutesText().then(() => {
+            showToast('已复制全文 · ' + (paper.innerText || '').trim().length + ' 字');
+        }).catch(err => {
+            showToast('复制失败：' + ((err && err.message) || '请手动选中复制'), 'bad');
+        });
+    });
 
     function renderView(next) {
         view = next || view;

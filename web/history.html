@@ -160,6 +160,8 @@
         .hist-date { display: flex; flex-direction: column; gap: 1px; }
         .hist-date strong { color: var(--hist-ink); font-weight: 600; font-size: 12px; }
         .hist-date span { color: var(--hist-ink-3); font-size: 11px; }
+        /* 手机端把「时长」折叠进日期第二行小字，桌面端仍用独立「时长」列（这里隐藏）。 */
+        .hist-date .hist-dur { display: none; }
         .hist-name { color: var(--hist-ink); font-weight: 600; font-size: 13px; }
         .hist-name.is-empty { color: var(--hist-ink-3); font-weight: 500; }
         .hist-host { display: block; color: var(--hist-ink-3); font-size: 11px; margin-top: 2px; }
@@ -228,11 +230,23 @@
             .hist-shell { padding: 16px 16px 48px; }
             .hist-head { padding: 18px 18px 14px; }
             .hist-table { min-width: 0; }
+            /* #246：不再整列硬藏「时长」「状态」——
+               时长折叠进日期第二行小字，状态徽标保留独立列；
+               只隐藏「操作」列（整行本来就可点，箭头只是装饰）。
+               表头可见列数（日期/会议/状态/纪要）与行内可见单元格数一致。 */
             .hist-table th:nth-child(3), .hist-table td:nth-child(3),
-            .hist-table th:nth-child(4), .hist-table td:nth-child(4) { display: none; }
-            .hist-table th, .hist-table td { padding: 11px 10px; }
-            .hist-table th:first-child, .hist-table td:first-child { padding-left: 18px; }
-            .hist-table th:last-child, .hist-table td:last-child { padding-right: 18px; }
+            .hist-table th:nth-child(6), .hist-table td:nth-child(6) { display: none; }
+            .hist-date .hist-dur { display: block; margin-top: 2px; color: var(--hist-ink-3);
+                font-size: 10.5px; font-variant-numeric: tabular-nums; }
+            .hist-table { table-layout: fixed; }
+            .hist-table th, .hist-table td { padding: 11px 8px; }
+            .hist-table th:first-child, .hist-table td:first-child { padding-left: 14px; width: 31%; }
+            .hist-table th:nth-child(2), .hist-table td:nth-child(2) { width: 33%; }
+            .hist-table th:nth-child(4), .hist-table td:nth-child(4) { width: 20%; }
+            .hist-table th:last-child, .hist-table td:last-child { padding-right: 14px; width: 16%; }
+            .hist-name { font-size: 12.5px; overflow-wrap: anywhere; }
+            .hist-host { font-size: 10.5px; overflow-wrap: anywhere; }
+            .hist-chip { padding: 2px 7px; font-size: 10.5px; }
             .hist-field input[type="search"] { width: 100%; }
             .hist-field { flex: 1 1 100%; }
             .hist-detail-body { padding: 18px; }
@@ -535,6 +549,13 @@
                 dateBox.appendChild(node('strong', 'num', fmtDay(item.started_at)));
                 dateBox.appendChild(node('span', 'num', fmtClock(item.started_at) ?
                     '开始 ' + fmtClock(item.started_at) : '时间未记录'));
+                // 桌面端「时长」是独立列；手机端该列隐藏，这里的小字接管时长（#246）。
+                var duration = fmtDuration(item.duration_seconds);
+                if (duration && duration !== '—') {
+                    var durSpan = node('span', 'num hist-dur', '时长 ' + duration);
+                    durSpan.setAttribute('title', '这场会议开了 ' + duration);
+                    dateBox.appendChild(durSpan);
+                }
                 dateCell.appendChild(dateBox);
 
                 var nameCell = node('td');
