@@ -437,6 +437,14 @@
             border-color: var(--kt-red-bright) !important;
         }
         html[data-theme] audio { color-scheme: inherit; }
+
+        @media (max-width: 767.98px) {
+            .navbar > .container-fluid { flex-wrap: wrap; row-gap: 8px; }
+            .navbar-brand { min-width: 0; max-width: 100%; white-space: normal; }
+            .navbar-brand img { height: auto; max-width: 200px; }
+            .kt-header-actions, .glass-card .card-header { flex-wrap: wrap; row-gap: 6px; }
+            .custom-toast { min-width: 0; max-width: calc(100vw - 40px); overflow-wrap: anywhere; }
+        }
     </style>
     <link rel="stylesheet" href="/assets/theme.css">
 <link rel="stylesheet" href="/assets/action-dialog.css?v=20261213-glass">
@@ -479,11 +487,9 @@
             <div class="card-body">
                 <div class="row g-3 align-items-end">
                     <div class="col-md-9">
-                        <label class="form-label">TTS Server URL</label>
-                        <input type="text" class="form-control" id="serverUrl"
-                        placeholder="http://localhost:8091"
-                        value="http://localhost:8091">
-                        <div class="param-hint mt-1">Base URL of the vLLM Omni service (e.g. http://your-server:8091)</div>
+                        <label class="form-label" for="serverUrl">TTS Server URL</label>
+                        <input type="text" class="form-control" id="serverUrl" aria-describedby="voiceConnectionNote">
+                        <div class="param-hint mt-1" id="voiceConnectionNote" role="status">Connecting to voice service…</div>
                     </div>
                     <div class="col-md-3 d-flex gap-2">
                         <button class="btn-primary-custom flex-grow-1" onclick="checkServer()">
@@ -559,7 +565,7 @@
                                     <div class="param-hint mt-1">Free-form description of voice characteristics</div>
                                 </div>
                                 <div class="col-12">
-                                    <button type="button" class="btn-primary-custom" onclick="uploadVoice()" id="btnUpload">
+                                    <button type="button" class="btn-primary-custom" onclick="uploadVoice()" id="btnUpload" disabled>
                                         <i class="bi bi-cloud-upload"></i> Upload Clone
                                     </button>
                                 </div>
@@ -631,7 +637,7 @@
                             <select class="form-select form-select-sm" id="synthTaskType">
                                 <option value="CustomVoice">CustomVoice</option>
                                 <option value="VoiceDesign">VoiceDesign</option>
-                                <option value="Base">Base (requires cloned voice)</option>
+                                <option value="Base" selected>Base (requires cloned voice)</option>
                             </select>
                         </div>
                     </div>
@@ -644,7 +650,7 @@
                     </div>
 
                     <div class="d-flex gap-2">
-                        <button class="btn-primary-custom flex-grow-1" onclick="synthesize()" id="btnSynthesize">
+                        <button class="btn-primary-custom flex-grow-1" onclick="synthesize()" id="btnSynthesize" disabled>
                             <i class="bi bi-play-fill"></i> Synthesize
                         </button>
                         <button class="btn-outline-custom" onclick="downloadAudio()" id="btnDownload" disabled>
@@ -698,16 +704,13 @@
 
         </div>
 
+        <script src="/assets/js/tts-voice-engine.js?v=20261214-283"></script>
         <script>
             // ==================== State ====================
             let audioBlob = null;
             let audioUrl = null;
-            let currentVoices = { voices: [], uploaded_voices: [] };
-
-            // ==================== Utilities ====================
-            function getBaseUrl() {
-                return document.getElementById('serverUrl').value.replace(/\/+$/, '');
-            }
+            const {loadConfig, saveConfig, getBaseUrl, checkServerOnInit, checkServer,
+                refreshVoices, ttsFetch} = voiceEngine;
 
             function showSpinner(text = 'Processing...') {
                 document.getElementById('spinnerText').textContent = text;
@@ -743,99 +746,7 @@
                 }
             }
 
-            // ==================== Server Config ====================
-            function saveConfig() {
-                const config = {
-                    serverUrl: document.getElementById('serverUrl').value,
-                };
-                localStorage.setItem('tts_config', JSON.stringify(config));
-                showToast('<i class="bi bi-check-circle me-1"></i>Configuration saved locally', 'success');
-            }
-
-            function loadConfig() {
-                try {
-                    const saved = localStorage.getItem('tts_config');
-                    if (saved) {
-                        const config = JSON.parse(saved);
-                        if (config.serverUrl) document.getElementById('serverUrl').value = config.serverUrl;
-                    }
-                } catch (e) { /* ignore */ }
-            }
-
-            // ==================== Server Check ====================
-            async function checkServer() {
-                const baseUrl = getBaseUrl();
-                if (!baseUrl) {
-                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>Please enter server URL', 'error');
-                    return;
-                }
-
-                showSpinner('Connecting to server...');
-                setServerStatus(false);
-
-                try {
-                    const resp = await fetch(`${baseUrl}/v1/audio/voices`, {
-                        method: 'GET',
-                        headers: { 'Content-Type': 'application/json' },
-                    });
-
-                    if (resp.ok) {
-                        const data = await resp.json();
-                        currentVoices = data;
-                        renderVoiceList(data);
-                        populateVoiceSelect(data);
-                        setServerStatus(true);
-                        const presetCount = data.voices?.filter(v => !(data.uploaded_voices || []).map(u => u.name).includes(v)).length || 0;
-                        const uploadCount = data.uploaded_voices?.length || 0;
-                        showToast(`<i class="bi bi-check-circle me-1"></i>Connected! Found ${presetCount} preset and ${uploadCount} uploaded voices`, 'success');
-                    } else {
-                        const errText = await resp.text();
-                        showToast(`<i class="bi bi-x-circle me-1"></i>Server error: ${resp.status} ${resp.statusText}`, 'error');
-                        console.error('Server check failed:', resp.status, errText);
-                    }
-                } catch (e) {
-                    showToast(`<i class="bi bi-x-circle me-1"></i>Cannot connect: ${e.message}`, 'error');
-                    console.error('Connection error:', e);
-                } finally {
-                    hideSpinner();
-                }
-            }
-
             // ==================== Voice List ====================
-            async function refreshVoices() {
-                const baseUrl = getBaseUrl();
-                if (!baseUrl) {
-                    showToast('<i class="bi bi-exclamation-triangle me-1"></i>Please configure server URL first', 'error');
-                    return;
-                }
-
-                showSpinner('Fetching voice list...');
-
-                try {
-                    const resp = await fetch(`${baseUrl}/v1/audio/voices`);
-                    if (!resp.ok) {
-                        const errText = await resp.text();
-                        throw new Error(`${resp.status} ${resp.statusText}: ${errText}`);
-                    }
-
-                    const data = await resp.json();
-                    currentVoices = data;
-                    renderVoiceList(data);
-                    populateVoiceSelect(data);
-                    setServerStatus(true);
-
-                    const uploadedNames = (data.uploaded_voices || []).map(v => v.name);
-                    const presetCount = (data.voices || []).filter(v => !uploadedNames.includes(v)).length;
-                    const total = presetCount + (data.uploaded_voices?.length || 0);
-                    showToast(`<i class="bi bi-check-circle me-1"></i>Refreshed, ${total} voices total`, 'success');
-                } catch (e) {
-                    showToast(`<i class="bi bi-x-circle me-1"></i>Failed: ${e.message}`, 'error');
-                    console.error('Refresh voices error:', e);
-                } finally {
-                    hideSpinner();
-                }
-            }
-
             function renderVoiceList(data) {
                 const container = document.getElementById('voiceListContainer');
                 const countEl = document.getElementById('voiceCount');
@@ -875,7 +786,7 @@
                                     <td><span class="badge-preset">Preset</span></td>
                                     <td><span class="text-muted small">—</span></td>
                                     <td>
-                                        <button class="btn btn-sm btn-outline-custom py-0 px-2" onclick="selectVoice('${escapeHtml(v)}')" title="Use this voice">
+                                        <button class="btn btn-sm btn-outline-custom py-0 px-2" onclick="selectVoice('${voiceArg(v)}')" title="Use this voice">
                                             <i class="bi bi-check2"></i>
                                         </button>
                                     </td>
@@ -894,10 +805,10 @@
                                         ${created ? `<br><span class="param-hint">${created}</span>` : ''}
                                     </td>
                                     <td>
-                                        <button class="btn btn-sm btn-outline-custom py-0 px-2" onclick="selectVoice('${escapeHtml(v.name)}')" title="Use this voice">
+                                        <button class="btn btn-sm btn-outline-custom py-0 px-2" onclick="selectVoice('${voiceArg(v.name)}')" title="Use this voice">
                                             <i class="bi bi-check2"></i>
                                         </button>
-                                        <button class="btn btn-sm text-danger py-0 px-1" onclick="deleteVoice('${escapeHtml(v.name)}')" title="Delete this voice">
+                                        <button class="btn btn-sm text-danger py-0 px-1" onclick="deleteVoice('${voiceArg(v.name)}')" title="Delete this voice">
                                             <i class="bi bi-trash3"></i>
                                         </button>
                                     </td>
@@ -910,6 +821,7 @@
 
             function populateVoiceSelect(data) {
                 const select = document.getElementById('synthVoice');
+                const previous = select.value;
                 select.innerHTML = '<option value="">-- Select a voice --</option>';
 
                 const uploadedVoices = data.uploaded_voices || [];
@@ -939,15 +851,24 @@
                     }
                     select.appendChild(optgroup);
                 }
+                if (previous && Array.from(select.options).some(o => o.value === previous)) {
+                    select.value = previous;
+                }
             }
 
-            function selectVoice(name) {
+            function voiceArg(value) {
+                return encodeURIComponent(String(value)).replace(/'/g, '%27');
+            }
+
+            function selectVoice(encodedName) {
+                const name = decodeURIComponent(encodedName);
                 document.getElementById('synthVoice').value = name;
                 document.getElementById('synthText').focus();
-                showToast(`<i class="bi bi-check-circle me-1"></i>Selected voice: ${name}`, 'info');
+                showToast(`<i class="bi bi-check-circle me-1"></i>Selected voice: ${escapeHtml(name)}`, 'info');
             }
 
-            async function deleteVoice(name) {
+            async function deleteVoice(encodedName) {
+                const name = decodeURIComponent(encodedName);
                 return KunyuDialog.once('deleteVoice:' + name, () => deleteVoiceOnce(name));
             }
 
@@ -958,12 +879,12 @@
                 showSpinner('Deleting voice...');
 
                 try {
-                    const resp = await fetch(`${baseUrl}/v1/audio/voices/${encodeURIComponent(name)}`, {
+                    const resp = await ttsFetch(`${baseUrl}/v1/audio/voices/${encodeURIComponent(name)}`, {
                         method: 'DELETE',
                     });
 
                     if (resp.ok) {
-                        showToast(`<i class="bi bi-check-circle me-1"></i>Voice "${name}" deleted`, 'success');
+                        showToast(`<i class="bi bi-check-circle me-1"></i>Voice "${escapeHtml(name)}" deleted`, 'success');
                         await refreshVoices();
                     } else if (resp.status === 404 || resp.status === 405) {
                         showToast(`<i class="bi bi-info-circle me-1"></i>Server does not support delete, please manage manually`, 'info');
@@ -972,7 +893,7 @@
                         throw new Error(`${resp.status}: ${errText}`);
                     }
                 } catch (e) {
-                    showToast(`<i class="bi bi-x-circle me-1"></i>Delete failed: ${e.message}`, 'error');
+                    showToast(`<i class="bi bi-x-circle me-1"></i>Delete failed: ${escapeHtml(e.message)}`, 'error');
                 } finally {
                     hideSpinner();
                 }
@@ -1132,13 +1053,13 @@
                         formData.append('speaker_description', descInput.value.trim());
                     }
 
-                    const resp = await fetch(`${baseUrl}/v1/audio/voices`, {
+                    const resp = await ttsFetch(`${baseUrl}/v1/audio/voices`, {
                         method: 'POST',
                         body: formData,
                     });
 
                     if (resp.ok) {
-                        showToast(`<i class="bi bi-check-circle me-1"></i>Voice "${nameInput.value.trim()}" uploaded successfully!`, 'success');
+                        showToast(`<i class="bi bi-check-circle me-1"></i>Voice "${escapeHtml(nameInput.value.trim())}" uploaded successfully!`, 'success');
 
                         fileInput.value = '';
                         nameInput.value = '';
@@ -1158,10 +1079,10 @@
                         throw new Error(errMsg);
                     }
                 } catch (e) {
-                    showToast(`<i class="bi bi-x-circle me-1"></i>Upload failed: ${e.message}`, 'error');
+                    showToast(`<i class="bi bi-x-circle me-1"></i>Upload failed: ${escapeHtml(e.message)}`, 'error');
                     console.error('Upload error:', e);
                 } finally {
-                    btnUpload.disabled = false;
+                    btnUpload.disabled = !voiceEngine.ready();
                     hideSpinner();
                 }
             }
@@ -1220,7 +1141,7 @@
                         if (xVectorOnly) body.x_vector_only_mode = true;
                     }
 
-                    const resp = await fetch(`${baseUrl}/v1/audio/speech`, {
+                    const resp = await ttsFetch(`${baseUrl}/v1/audio/speech`, {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
@@ -1257,10 +1178,10 @@
 
                     showToast(`<i class="bi bi-check-circle me-1"></i>Speech synthesized successfully!`, 'success');
                 } catch (e) {
-                    showToast(`<i class="bi bi-x-circle me-1"></i>Synthesis failed: ${e.message}`, 'error');
+                    showToast(`<i class="bi bi-x-circle me-1"></i>Synthesis failed: ${escapeHtml(e.message)}`, 'error');
                     console.error('Synthesis error:', e);
                 } finally {
-                    btnSynthesize.disabled = false;
+                    btnSynthesize.disabled = !voiceEngine.ready();
                     hideSpinner();
                 }
             }
@@ -1326,6 +1247,7 @@
             // ==================== Init ====================
             window.addEventListener('DOMContentLoaded', () => {
                 loadConfig();
+                checkServerOnInit();
             });
         </script>
     </body>
