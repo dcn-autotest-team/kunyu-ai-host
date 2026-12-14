@@ -468,6 +468,7 @@
             .navbar-brand img { height: auto; max-width: 200px; }
             .navbar-brand .kt-nav-title { white-space: normal; }
             .kt-header-actions { flex-wrap: wrap; row-gap: 6px; }
+            .custom-toast { min-width: 0; max-width: calc(100vw - 40px); overflow-wrap: anywhere; }
         }
 
         @media (prefers-reduced-motion: reduce) {
@@ -491,7 +492,7 @@
     </div>
 
     <!-- Toast Container -->
-    <div class="toast-container" id="toastContainer"></div>
+    <div class="toast-container" id="toastContainer" role="status" aria-live="polite"></div>
 
     <!-- Navbar -->
     <nav class="navbar navbar-dark navbar-custom">
@@ -745,6 +746,7 @@
     </div>
 
         <!-- Hidden audio blob store -->
+        <script src="/assets/js/tts-preview.js?v=20261214-303"></script>
         <script src="/assets/js/tts-voice-engine.js?v=20261214-283"></script>
         <script>
             // ==================== State ====================
@@ -1043,7 +1045,7 @@
                 audio.onerror = () => {
                     try { recognition.stop(); } catch (e) { /* ignore */ }
                     URL.revokeObjectURL(audio.src);
-                    showToast('<i class="bi bi-x-circle me-1"></i>音频播放失败', 'error');
+                    ttsPreview.notify(audio.error, true);
                     btnTranscribe.disabled = false;
                     hideSpinner();
                 };
@@ -1054,7 +1056,7 @@
                     // Small delay to let recognition initialize before playback
                     setTimeout(() => audio.play().catch(e => {
                         try { recognition.stop(); } catch (e2) { /* ignore */ }
-                        showToast('<i class="bi bi-x-circle me-1"></i>音频播放失败: ' + e.message, 'error');
+                        ttsPreview.notify(e, true);
                         btnTranscribe.disabled = false;
                         hideSpinner();
                     }), 300);
@@ -1180,6 +1182,8 @@
                     audioUrl = null;
                 }
                 audioBlob = null;
+                document.getElementById('audioPreviewSection').style.display = 'none';
+                document.getElementById('btnDownload').disabled = true;
 
                 try {
                     const body = {
@@ -1214,20 +1218,7 @@
                         body: JSON.stringify(body),
                     });
 
-                    if (!resp.ok) {
-                        const errText = await resp.text();
-                        let errMsg = `${resp.status} ${resp.statusText}`;
-                        try {
-                            const errJson = JSON.parse(errText);
-                            errMsg = errJson.detail || errJson.message || errMsg;
-                        } catch (e) { /* use raw text */ }
-                        throw new Error(errMsg);
-                    }
-
-                    // Get audio blob from response
-                    audioBlob = await resp.blob();
-
-                    // Create preview URL
+                    audioBlob = await ttsPreview.readAudio(resp);
                     const mimeType = getMimeType(format);
                     audioUrl = URL.createObjectURL(new Blob([audioBlob], { type: mimeType }));
 
@@ -1235,8 +1226,7 @@
                     const previewSection = document.getElementById('audioPreviewSection');
                     const audioEl = document.getElementById('audioPreview');
                     previewSection.style.display = 'block';
-                    audioEl.src = audioUrl;
-                    audioEl.load();
+                    ttsPreview.loadPlayer(audioEl, audioUrl, format);
 
                     // Enable download button
                     document.getElementById('btnDownload').disabled = false;
@@ -1245,11 +1235,8 @@
                     audioEl.onplay = () => document.getElementById('playingIndicator').classList.add('active');
                     audioEl.onpause = () => document.getElementById('playingIndicator').classList.remove('active');
                     audioEl.onended = () => document.getElementById('playingIndicator').classList.remove('active');
-
-                    showToast(`<i class="bi bi-check-circle me-1"></i>语音合成成功！`, 'success');
                 } catch (e) {
-                    showToast(`<i class="bi bi-x-circle me-1"></i>合成失败: ${escapeHtml(e.message)}`, 'error');
-                    console.error('Synthesis error:', e);
+                    ttsPreview.notify(e);
                 } finally {
                     btnSynthesize.disabled = !voiceEngine.ready();
                     hideSpinner();
