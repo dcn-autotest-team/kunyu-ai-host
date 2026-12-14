@@ -33,8 +33,9 @@ from avatars.base_avatar import BaseAvatar
 from llm import llm_response
 import registry
 from server.routes import (api_error_envelope_middleware, configure_cors,
-                           configure_logging, json_content_type_middleware,
+                           json_content_type_middleware,
                            security_headers_middleware, setup_routes)
+from server.app_logging import configure_logging
 from server.avatar_paths import avatar_directory
 from server.rtc_manager import RTCManager
 from server.session_manager import session_manager

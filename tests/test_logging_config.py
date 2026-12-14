@@ -21,7 +21,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from server import routes
+from server.app_logging import (APP_LOG_BACKUPS, APP_LOG_MAX_BYTES,
+                                IsoMillisFormatter, configure_logging)
 
 ISO_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}\S* ")
 
@@ -52,7 +53,7 @@ class LoggingConfigTest(unittest.TestCase):
         self.app_logger.propagate = self._app_propagate
 
     def test_lines_carry_iso_milliseconds_and_rotate(self):
-        routes.configure_logging(log_dir=self.tmp.name, max_bytes=4096, backups=3)
+        configure_logging(log_dir=self.tmp.name, max_bytes=4096, backups=3)
         demo = logging.getLogger("demo.child")
         for _ in range(120):
             demo.info("x" * 100)
@@ -67,12 +68,12 @@ class LoggingConfigTest(unittest.TestCase):
         self.assertTrue((Path(self.tmp.name) / "livetalking.log.1").exists())
 
     def test_root_stderr_is_warning_only_with_iso_format(self):
-        routes.configure_logging(log_dir=self.tmp.name)
+        configure_logging(log_dir=self.tmp.name)
         streams = [h for h in self.root.handlers
                    if type(h) is logging.StreamHandler]
         self.assertEqual(len(streams), 1)
         self.assertEqual(streams[0].level, logging.WARNING)
-        self.assertIsInstance(streams[0].formatter, routes.IsoMillisFormatter)
+        self.assertIsInstance(streams[0].formatter, IsoMillisFormatter)
 
         buffer = io.StringIO()
         streams[0].setStream(buffer)
@@ -85,12 +86,12 @@ class LoggingConfigTest(unittest.TestCase):
                       buffer.getvalue())
 
     def test_default_file_budget_matches_issue(self):
-        routes.configure_logging(log_dir=self.tmp.name)
+        configure_logging(log_dir=self.tmp.name)
         file_handlers = [h for h in self.root.handlers
                          if isinstance(h, RotatingFileHandler)]
         self.assertEqual(len(file_handlers), 1)
-        self.assertEqual(file_handlers[0].maxBytes, 50 * 1024 * 1024)
-        self.assertEqual(file_handlers[0].backupCount, 7)
+        self.assertEqual(file_handlers[0].maxBytes, APP_LOG_MAX_BYTES)
+        self.assertEqual(file_handlers[0].backupCount, APP_LOG_BACKUPS)
         self.assertTrue(file_handlers[0].baseFilename.endswith("livetalking.log"))
         # 同一行不能既由 utils.logger 的文件 handler 写、又由 root 写。
         self.assertEqual(list(self.app_logger.handlers), [])

@@ -146,6 +146,7 @@ asr_server_qwen3.py          Qwen3-ASR WebSocket 适配器的兼容导入
 sensetime_routes.py          本地 OpenAI 兼容适配器：商汤 TTS/ASR
 webrtc_stats.py              浏览器侧链路统计短缓存
 admin_db.py                  管理后台库（data/admin.db）
+app_logging.py               应用日志初始化：ISO 毫秒时间戳、50MB×7 轮转、stderr 只留 WARNING
 ```
 
 ### tts/ · 语音合成

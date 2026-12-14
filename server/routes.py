@@ -5,84 +5,14 @@
 import asyncio
 import json
 import os
-import logging
 import secrets
 import threading
-from datetime import datetime
-from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from aiohttp import web
 
 from utils.logger import logger
 from utils.recording import RecordingError
-
-
-# ─── 统一日志（#252）────────────────────────────────────────────────────────
-
-LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
-APP_LOG_MAX_BYTES = 50 * 1024 * 1024
-APP_LOG_BACKUPS = 7
-STREAM_LOG_LEVEL = logging.WARNING
-
-
-class IsoMillisFormatter(logging.Formatter):
-    """日志时间统一为本地 ISO-8601 到毫秒，例如 2026-12-14T13:35:02.123+08:00。"""
-
-    def formatTime(self, record, datefmt=None):
-        return datetime.fromtimestamp(record.created).astimezone().isoformat(
-            timespec="milliseconds")
-
-
-def configure_logging(*, log_dir=None, max_bytes=APP_LOG_MAX_BYTES,
-                      backups=APP_LOG_BACKUPS, stream_level=STREAM_LOG_LEVEL):
-    """应用启动时调用一次，统一时间格式、单文件上限与 stderr 去向（#252）。
-
-    线上 logs/app.log 没有时间戳的来源有两层：server.webrtc 的
-    logging.basicConfig() 给 root 装了默认格式（无 asctime）的 stderr
-    handler，utils.logger 的记录又 propagate 到它，于是全量 INFO 被复制进
-    一个不轮转的重定向文件。这里：
-    - root 只留一个轮转文件 handler（livetalking.log*，50 MB × 7）和一个
-      WARNING+ 的 stderr handler；应用与库日志都进同一个带时间的文件；
-    - utils.logger 原来的文件 handler 关闭并移除，同一行不再写两份；
-    - 带时间的 INFO 不再进 stderr，重定向文件只剩 WARNING/ERROR，增长停止。
-
-    perf/AVSync 门禁仍读 livetalking.log*，文件名与目录保持原约定不变。
-    """
-    from utils.logger import LOG_DIR, LOG_FILE, logger as app_logger
-
-    root = logging.getLogger()
-    for handler in list(root.handlers):
-        root.removeHandler(handler)
-        handler.close()
-    formatter = IsoMillisFormatter(LOG_FORMAT)
-    stream = logging.StreamHandler()
-    stream.setLevel(stream_level)
-    stream.setFormatter(formatter)
-    root.setLevel(logging.INFO)
-    root.addHandler(stream)
-
-    directory = Path(log_dir) if log_dir is not None else LOG_DIR
-    target = directory / "livetalking.log"
-    try:
-        directory.mkdir(parents=True, exist_ok=True)
-        file_handler = RotatingFileHandler(
-            target, maxBytes=max_bytes, backupCount=backups, encoding="utf-8")
-    except OSError as exc:
-        app_logger.warning("[LOG] 文件日志不可写（%s）：仅 stderr %s+",
-                           target, logging.getLevelName(stream_level))
-        file_handler = None
-    else:
-        file_handler.setLevel(logging.INFO)
-        file_handler.setFormatter(formatter)
-        root.addHandler(file_handler)
-
-    for handler in list(app_logger.handlers):
-        app_logger.removeHandler(handler)
-        handler.close()
-    app_logger.setLevel(logging.INFO)
-    app_logger.propagate = True
-    return app_logger
 
 
 # ─── 路由工具函数 ──────────────────────────────────────────────────────────
@@ -292,8 +222,7 @@ async def json_content_type_middleware(request, handler):
 
 
 from server.session_manager import session_manager
-# 形象路由会拉起 PIL/torch 依赖；只在 setup_routes 里导入，静态门（裸
-# venv + aiohttp）才能直接 import 本模块。
+from server.avatar_routes import setup_avatar_routes
 
 def get_session(request, sessionid: str):
     """从 app 中获取 session 实例"""
