@@ -1,7 +1,7 @@
 """管理工作台「设置」Tab 的 Playwright UI 回归 / 质量审计。
 
 覆盖：
-1. 四个 Tab（形象 / TTS / 管理后台 / 设置）切换、pane 互斥、hash 深链与 hashchange；
+1. 两个主分区与四个「更多」分区切换、pane 互斥、hash 深链与 hashchange；
 2. 设置页全局配置表、下载安装包（真实触发本地假下载并校验 zip 摘要）、复制链接条件项；
 3. 管理后台会话 customopt 超长 JSON：默认折叠、展开限高、页面不横向溢出、总高度不异常增长；
 4. 1440 / 1024 / 390 三档响应式：无横向溢出，设置页两列在窄屏堆叠；
@@ -282,6 +282,8 @@ class ManageSettingsUITest(unittest.TestCase):
             self.assertFalse(page.is_visible("#pane-" + name))
 
         for name in ("tts", "admin", "settings", "experiment", "avatars"):
+            if name == "admin":
+                page.click("#manageMore")
             page.click("#tab-" + name)
             self.assertEqual(page.evaluate("location.hash"), "#" + name)
             self.assertEqual(selected_states(page),

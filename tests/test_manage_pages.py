@@ -179,8 +179,8 @@ class ManagePageTest(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
 
-    def open_page(self, path, routes, host_voices=None):
-        context = self.browser.new_context(viewport={"width": 1440, "height": 900})
+    def open_page(self, path, routes, host_voices=None, width=1440):
+        context = self.browser.new_context(viewport={"width": width, "height": 900})
         page = context.new_page()
         errors = []
         console_errors = []
@@ -221,6 +221,117 @@ class ManagePageTest(unittest.TestCase):
         routes.append((re.compile(r".*/api/host/minutes(?:\?|$)"), minutes or (lambda route: route.fulfill(
             status=200, content_type="text/markdown", body=MINUTES_MD))))
         return routes
+
+    def test_more_navigation_root_and_relay(self):
+        from deploy.relay.kunyu_path_proxy import rewrite_text
+
+        for prefix in ("", "/kunyu"):
+            base = prefix + "/manage.html?source=demo"
+            routes = self.manage_routes() + [
+                ("**/api/stage/covers", json_route({"code": 0, "data": {"slides": [], "builtins": []}})),
+                ("**/api/host/voiceprints", json_route({"code": 0, "data": []})),
+            ]
+            if prefix:
+                html = rewrite_text(manage_html().encode(), prefix, "text/html", self.base_url + prefix)
+                routes.extend([
+                    ("**/kunyu/manage.html*", lambda r: r.fulfill(body=html, content_type="text/html")),
+                    ("**/kunyu/assets/**", lambda r: r.continue_(url=r.request.url.replace("/kunyu/", "/", 1))),
+                    ("**/kunyu/vendor/**", lambda r: r.continue_(url=r.request.url.replace("/kunyu/", "/", 1))),
+                ])
+            for width in (320, 390, 1366):
+                with self.subTest(prefix=prefix, width=width):
+                    context, page, errors, _ = self.open_page(base, routes, width=width)
+                    try:
+                        self.check_more_navigation(page, self.base_url + base)
+                        self.assertEqual(errors, [])
+                    finally:
+                        context.close()
+
+    def check_more_navigation(self, page, base):
+        page.set_default_timeout(6000)
+        more = page.locator("#manageMore")
+        tools = page.locator("#manageTools")
+        tabs = page.locator(".kt-tabs [role=tab]:visible")
+        edits = []
+        page.on("request", lambda r: edits.append(r.method) if r.method not in ("GET", "HEAD") else None)
+
+        def active(name):
+            page.locator("#pane-" + name).wait_for(state="visible")
+            self.assertEqual(page.locator(".kt-pane:visible").count(), 1)
+            self.assertEqual(page.locator(".kt-tab[aria-selected=true]").get_attribute("data-tab"), name)
+            self.assertEqual(page.url, base + "#" + name)
+            self.assertEqual(page.locator(".kt-tab[tabindex='0']:visible").count(), 1)
+
+        def targets():
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"))
+            rects = page.locator(".manage-sections button:visible").evaluate_all(
+                "buttons => buttons.map(b => b.getBoundingClientRect().toJSON())")
+            self.assertEqual(rects[0]["top"], rects[1]["top"])
+            self.assertEqual(rects[0]["top"], rects[-1]["top"])
+            for i, r in enumerate(rects):
+                self.assertGreaterEqual(min(r["width"], r["height"]), 44)
+                self.assertGreaterEqual(r["left"], 0)
+                self.assertLessEqual(r["right"], page.viewport_size["width"])
+                for other in rects[:i]:
+                    self.assertFalse(r["left"] < other["right"] and r["right"] > other["left"]
+                                     and r["top"] < other["bottom"] and r["bottom"] > other["top"])
+
+        self.assertTrue(page.is_visible("#pane-avatars"))
+        self.assertEqual(tabs.evaluate_all("t => t.map(b => b.dataset.tab)"), ["avatars", "tts"])
+        self.assertEqual(more.get_attribute("aria-expanded"), "false")
+        self.assertTrue(tools.is_hidden())
+        targets()
+        more.press("Enter")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "tab-admin")
+        self.assertTrue(page.is_visible("#pane-avatars"))
+        self.assertEqual(page.url, base)
+        page.keyboard.press("Escape")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "manageMore")
+        page.click("#tab-tts")
+        active("tts")
+        page.fill("#synthText", "保留这段试音稿")
+        page.locator('.voice-row[data-name="voice_a"] button[title="选用此音色"]').click()
+        more.click()
+        self.assertEqual(more.get_attribute("aria-expanded"), "true")
+        active("tts")
+        targets()
+        self.assertEqual(tabs.count(), 6)
+        self.assertNotIn("待重构", tools.inner_text())
+        self.assertTrue(tools.get_by_text("实验区", exact=True).is_visible())
+        for name in ("admin", "stage", "settings", "experiment"):
+            page.click("#tab-" + name)
+            active(name)
+        page.click("#tab-experiment")  # 重复选择不增加历史条目
+        more.click()
+        self.assertEqual(tabs.count(), 2)
+        self.assertIn("实验区", more.inner_text())
+        active("experiment")
+        more.press("Enter")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "tab-experiment")
+        page.keyboard.press("Escape")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "manageMore")
+        self.assertTrue(tools.is_hidden())
+        page.go_back()
+        active("settings")
+        self.assertTrue(tools.is_visible())
+        page.go_forward()
+        active("experiment")
+        page.click("#tab-tts")
+        active("tts")
+        self.assertEqual(page.input_value("#synthText"), "保留这段试音稿")
+        self.assertEqual(page.input_value("#synthVoice"), "voice_a")
+        self.assertTrue(tools.is_hidden())
+        page.go_back()
+        active("experiment")
+        page.go_forward()
+        active("tts")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "tab-tts")
+        page.go_back()
+        active("experiment")
+        page.reload()
+        active("experiment")
+        self.assertTrue(tools.is_visible())
+        self.assertEqual(edits, [])
 
     def test_stage_cover_images_under_proxy_prefix(self):
         from deploy.relay.kunyu_path_proxy import rewrite_text
@@ -264,6 +375,7 @@ class ManagePageTest(unittest.TestCase):
         ]
         context, page, errors, _ = self.open_page("/manage.html", routes)
         self.addCleanup(context.close)
+        page.click("#manageMore")
         page.click("#tab-stage")
         page.locator(".cover-pick").nth(1).click()
         self.assertEqual(page.inner_text("#coverPage"), "2 / 3")
@@ -301,6 +413,7 @@ class ManagePageTest(unittest.TestCase):
             ("**/api/stage/covers", json_route({"code": 0, "data": {"slides": [], "builtins": defaults}})),
         ])
         self.addCleanup(context.close)
+        page.click("#manageMore")
         page.click("#tab-stage")
         page.wait_for_selector(".cover-pick")
         page.locator(".cover-pick").nth(1).click()
@@ -330,6 +443,7 @@ class ManagePageTest(unittest.TestCase):
             ("**/api/stage/covers/upload", upload),
         ])
         self.addCleanup(context.close)
+        page.click("#manageMore")
         page.click("#tab-stage")
         page.wait_for_selector(".cover-pick")
         self.assertEqual(page.inner_text("#stageCoverStatus"), "")
@@ -418,7 +532,8 @@ class ManagePageTest(unittest.TestCase):
         self.assertIn("clone_1", page.inner_text("#selectedVoiceCard"))
         page.click('[data-filter="all"]')
 
-        # 管理后台 Tab
+        # 展开更多后进入管理后台
+        page.click("#manageMore")
         page.click("#tab-admin")
         page.wait_for_function(
             "document.getElementById('sessionCount').textContent.trim() === '1'",
