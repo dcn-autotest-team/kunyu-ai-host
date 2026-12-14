@@ -227,6 +227,35 @@ class IndexBigscreenShowStateTest(unittest.TestCase):
         finally:
             page.close()
 
+    def test_stale_console_bigscreen_does_not_open_home(self):
+        """#309：display.bigscreen 遗留 true，但无租约、舞台不可见时首页不待机。"""
+        self.state = _state(1, True)
+        self.state["lease"] = {"id": "expired-lease", "expires_at": 1}
+        self.state["stage"] = {
+            "monitor_active": False, "monitor_seq": 0, "online": False,
+            "viewport": {"width": 1280, "height": 720, "visible": False},
+        }
+        page = self._open()
+        try:
+            self.assertTrue(self._big(page)["hidden"])
+            self.assertNotIn("bigscreen-on", page.evaluate("document.body.className"))
+        finally:
+            page.close()
+
+    def test_caption_drawer_starts_closed_and_empty_actions_hidden(self):
+        """#308：首页默认不展开发言记录；空记录时复制/导出/清空整排收起。"""
+        page = self._open()
+        try:
+            self.assertFalse(page.evaluate(
+                "document.getElementById('captionDrawer').classList.contains('open')"))
+            self.assertEqual(
+                page.locator("#captionDrawer").get_attribute("aria-hidden"), "true")
+            self.assertTrue(page.evaluate(
+                "document.querySelector('#captionDrawer .cd-foot-actions').hidden"))
+        finally:
+            page.close()
+
+
     def test_console_transition_still_controls_bigscreen(self):
         page = self._open()
         try:

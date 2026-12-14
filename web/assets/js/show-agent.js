@@ -1139,7 +1139,20 @@
     }
 
     function applyBigscreen(display, fromCommand) {
-        const stateOn = !!(display && display.bigscreen);
+        const requestedOn = !!(display && display.bigscreen);
+        // #309：display.bigscreen 是全局残留态，编导台关掉后没有租约、也没有可见舞台
+        // 时不能继续把任何新开的 index.html 拉进大屏待机。显式 display_set 命令
+        // （fromCommand）仍立即生效；本页用户手动开的大屏由 bigscreenLocal 保留。
+        const lease = st.state && st.state.lease;
+        const activeLease = !!(lease && lease.id && Number(lease.expires_at) > Date.now());
+        const viewport = st.state && st.state.stage && st.state.stage.viewport;
+        const stageVisible = !!(viewport && viewport.visible !== false
+            && Number(viewport.width) > 0);
+        // 只在首帧对账时忽略遗留 true；后续同值轮询继续忽略，编导台真正从
+        // false 切到 true（requestedOn 变化）时仍按显式切换处理。
+        const staleDisplay = requestedOn && !fromCommand && st.bigscreenState === null
+            && !activeLease && !stageVisible;
+        const stateOn = requestedOn && !staleDisplay;
         // 编导台从“关”切到“开”是一次明确的现场指令：即使还没连上节目也要
         // 把大屏层拉起来（否则操作员点了「舞台大屏」却什么也没发生）。
         // 页面刷新后的首次对账仍走 allowAuto 的门槛，避免只剩一块空大屏。
@@ -1149,8 +1162,8 @@
         // 否则状态对账/重连 syncNow 会把刚打开的大屏连同大屏字幕一起收回去。
         // 只有编导台真的切换了 display.bigscreen（或下发 display_set 命令）才以它为准。
         // 初次快照只建立基线，不是切换指令。显式 display_set 仍优先。
-        if (st.bigscreenState !== null && stateOn !== st.bigscreenState) st.bigscreenLocal = null;
-        st.bigscreenState = stateOn;
+        if (st.bigscreenState !== null && requestedOn !== st.bigscreenState) st.bigscreenLocal = null;
+        st.bigscreenState = requestedOn;
         const on = st.bigscreenLocal === null ? stateOn : st.bigscreenLocal;
         const stage = document.getElementById('bigscreen');
         if (!stage) return {bigscreen: false, applied: false};

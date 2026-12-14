@@ -5106,6 +5106,10 @@ function renderCaptionHistory(forceScroll) {
     updateCaptionDraft();
 
     updateCaptionMeta(items, total);
+    // #308：空记录时复制/导出/清空没有任何意义，整排操作收起；抽屉本身默认
+    // 收起由 aria-hidden/inert 与 _capDrawerOpen=false 保证。
+    const foot = document.querySelector('#captionDrawer .cd-foot-actions');
+    if (foot) foot.hidden = total === 0;
 
     if (following && !q) {
         list.scrollTop = list.scrollHeight;

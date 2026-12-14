@@ -273,6 +273,28 @@ class ShowRoutesTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(close.data, 4401)
             await ws_bad.close()
 
+
+    async def test_ws_role_required_and_stage_origin(self):
+        """#285：缺省 role 不再被当成 stage；无令牌时跨源浏览器不能点亮舞台。"""
+        with patch.dict(os.environ, {"KUNYU_CONTROL_TOKEN": ""}, clear=False):
+            ws = await self.client.ws_connect("/api/show/ws")
+            msg = await ws.receive_json(timeout=2)
+            self.assertEqual(msg["type"], "error")
+            self.assertIn("role is required", msg["message"])
+            close = await ws.receive()
+            self.assertEqual(close.type, web.WSMsgType.CLOSE)
+            self.assertEqual(close.data, 4400)
+            await ws.close()
+
+            ws = await self.client.ws_connect(
+                "/api/show/ws?role=stage", headers={"Origin": "https://evil.example"})
+            msg = await ws.receive_json(timeout=2)
+            self.assertEqual(msg["type"], "error")
+            self.assertIn("same-origin", msg["message"])
+            close = await ws.receive()
+            self.assertEqual(close.data, 4403)
+            await ws.close()
+
     async def test_command_validation_and_lease_required(self):
         resp, body = await self._post("preview_set",
                                       {"scene": "qa_card", "data": {}},
