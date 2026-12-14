@@ -310,6 +310,64 @@ class PreflightSummaryTest(unittest.TestCase):
         self.assertIn("schedule", ids)
         self.assertIn("kb", ids)
 
+    def test_kb_docs_project_only_typed_metadata_and_preserve_legacy_names(self):
+        current = {"doc_id": "doc-a", "title": "手册", "filename": "guide.md",
+                   "status": "ready", "chunks": 2, "chars": 140}
+        docs = [{**current, "sha256": "PRIVATE_SHA", "raw": "PRIVATE_TEXT",
+                 "error": "PRIVATE_ERROR", "path": "PRIVATE_PATH"},
+                {"name": "old.pdf"}, {"file": r"C:\PRIVATE_DIR\notes.md"}, "legacy.md",
+                {"title": "/PRIVATE_DIR/讲义.docx"}, "{'error': 'PRIVATE_BODY'}", "[2026]会议.md",
+                {"filename": "fail.md", "status": "failed", "error": "PRIVATE_FAILURE",
+                 "title": {"secret": "PRIVATE_TITLE"}, "chunks": True, "chars": -1}]
+        for raw in ({"ready": True, "docs": docs},
+                    {"code": "0", "data": {"ready": True, "docs": docs}}):
+            with self.subTest(wrapped="data" in raw):
+                kb = build_preflight(mini_pack(), kb=raw)["kb"]
+                self.assertEqual(kb["docs"], [current, {"filename": "old.pdf"},
+                                 {"filename": "notes.md"}, {"filename": "legacy.md"},
+                                 {"title": "讲义.docx"}, {}, {"filename": "[2026]会议.md"},
+                                 {"filename": "fail.md", "status": "failed"}])
+                self.assertEqual(kb["docs_count"], len(docs))
+                self.assertNotIn("PRIVATE", json.dumps(kb))
+        self.assertIn("sha256", docs[0])  # never mutate the provider's status
+
+    def test_kb_empty_building_unknown_and_wrong_meeting_are_not_ready(self):
+        def summary(payload):
+            return build_preflight(mini_pack(), kb=payload)["kb"]
+
+        empty = summary({"meeting_id": "demo", "ready": False, "docs": []})
+        self.assertTrue(empty["available"])
+        self.assertFalse(empty["ready"] or empty["building"])
+        self.assertEqual(empty["docs"], [])
+        building = summary({"building": True, "ready": False, "docs": [{"title": "索引中"}]})
+        self.assertTrue(building["building"])
+        self.assertFalse(building["ok"])
+        self.assertEqual(building["docs"], [{"title": "索引中"}])
+        for attrs in ({"failed": True}, {"error": "PRIVATE"}, {"chunk_count": 0},
+                      {"has_text": False}, {"docs": []}):
+            result = summary({"ready": True, "docs": ["测试.md"], **attrs})
+            self.assertFalse(result["ok"] or result["ready"])
+            self.assertNotIn("PRIVATE", json.dumps(result))
+        private = {"meeting_id": "other", "ready": True, "docs": [{"filename": "PRIVATE.pdf"}]}
+        for payload in (None, {}, private, {"code": 0, "data": private},
+                        {"code": 403, "data": private}, {"code": 0, "data": "PRIVATE"},
+                        {"available": False, "detail": "PRIVATE_BODY"},
+                        {"ready": "false", "docs": ["PRIVATE"]},
+                        {"ready": True, "shared": True, "docs": ["PRIVATE"]}):
+            with self.subTest(payload=payload):
+                kb = summary(payload)
+                self.assertFalse(kb["available"] or kb["ready"] or kb["ok"])
+                self.assertEqual((kb["meeting_id"], kb["docs_count"], kb["docs"]), ("demo", 0, []))
+                self.assertNotIn("PRIVATE", json.dumps(kb))
+
+    def test_kb_document_cap_and_count_only_providers(self):
+        raw = {"ready": True, "docs": [{"filename": f"{i}.md"} for i in range(53)]}
+        kb = build_preflight(mini_pack(), kb=raw)["kb"]
+        self.assertEqual(kb["docs_count"], 53)
+        self.assertEqual(kb["docs"], raw["docs"][:50])
+        meta = build_preflight(mini_pack(), kb={"ready": False, "doc_count": 6})["kb"]
+        self.assertEqual((meta["docs_count"], meta["docs"]), (6, []))
+
     def test_build_preflight_flags_schedule_conflict(self):
         pack = mini_pack([
             {"title": "A", "minutes": 10, "start_at": "09:00"},
@@ -424,6 +482,37 @@ class RecapRoutesTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(data["kb"]["ready"])
         self.assertEqual(data["kb"]["docs_count"], 1)
         self.assertEqual(len([c for c in data["checks"] if c["id"].startswith("health_")]), 5)
+
+    async def test_preflight_projects_the_same_meeting_status_over_http(self):
+        from host.kb.local_pack import LocalPackProvider
+        from server import kb_routes
+
+        root = Path(self.tmp.name)
+        provider = LocalPackProvider(root=root / "kb", db_path=root / "kb.db", enable_brief=False)
+        doc = root / "会前手册.md"
+        doc.write_text("# 会务\n这是测试资料，禁止出现在预检结果中。", encoding="utf-8")
+        meeting = self.pack["meeting_id"]
+        provider.build(meeting, [str(doc)], manual="合成资料卡正文")
+        status_app = web.Application()
+        status_app.router.add_get("/api/kb/status", kb_routes.status)
+        async with TestClient(TestServer(status_app)) as client:
+            url = str(client.make_url("/api/kb/status"))
+            with patch.object(kb_routes, "_provider", return_value=provider), \
+                    patch.object(recap_routes, "kb_status_url", return_value=url), \
+                    patch.object(recap_routes.control, "health", AsyncMock(return_value={"checks": []})):
+                status = await client.get("/api/kb/status", params={"meeting_id": meeting})
+                docs = (await status.json())["data"]["docs"]
+                fields = {"doc_id", "title", "filename", "status", "chunks", "chars"}
+                expected = [{key: doc[key] for key in fields} for doc in docs]
+                self.assertEqual(len(expected), 2)
+                for _ in range(2):
+                    resp = await self._get("/api/event/preflight", pack=self.pack["id"])
+                    self.assertEqual(resp.status, 200)
+                    self.assertEqual(resp.headers["Cache-Control"], "no-store")
+                    kb = (await resp.json())["data"]["kb"]
+                    self.assertEqual(kb["meeting_id"], meeting)
+                    self.assertEqual(kb["docs_count"], 2)
+                    self.assertEqual(kb["docs"], expected)
 
     async def test_preflight_unknown_pack_returns_404(self):
         response = await self._get("/api/event/preflight", pack="missing-pack")
