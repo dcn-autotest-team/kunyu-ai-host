@@ -914,6 +914,14 @@ def setup_routes(app):
     except Exception as e:
         logger.warning("[SHOW] failed to register show routes: %s", e)
 
+    # 固定台词缓存状态/手动预热（#346）：独立模块，不占用 show_routes.py。
+    try:
+        from server.fixed_cache_routes import setup_fixed_cache_routes
+        setup_fixed_cache_routes(app)
+        logger.info("[FIXEDCACHE] status/prewarm enabled at /api/show/fixed-cache")
+    except Exception as e:
+        logger.warning("[FIXEDCACHE] failed to register fixed cache routes: %s", e)
+
     # 会议实例生命周期：权威 instance_id（= 节目会话 id）留档与起停
     try:
         from server.meeting_routes import setup_meeting_routes

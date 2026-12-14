@@ -124,6 +124,7 @@ rehearsal_plan.py            彩排节目单持久化（按 rundown_id 存取 pl
 history_routes.py            会议历史只读 API（/api/history/meetings、单场纪要）
 minutes_actions_routes.py     纪要待办 API：GET/PATCH /api/host/minutes/actions + CSV（#326）
 programme_routes.py          节目设置 API
+fixed_cache_routes.py        固定台词缓存状态与异步手动预热 API（#346，/api/show/fixed-cache*）
 programme_state.py           节目级设置：下一次打开/重连画面生效
 program_supervisor.py        节目渲染健康巡检：渲染恢复时重建舞台媒体会话
 admin_metrics.py             管理后台监控采集：主机/NPU/五条链路
@@ -181,6 +182,7 @@ fixed_cache_store.py         固定话术音视频缓存：key 方案、原子�
 fixed_cache_player.py        命中的缓存片段直接播放
 fixed_cache_build.py         单条缓存片段构建（TTS WAV + MuseTalk MP4）
 fixed_cache_prebuild.py      批量重建某形象+音色的全部缓存
+fixed_cache_admin.py         固定话术缓存状态（已预热/期望/失败原因）与异步手动预热（#346）
 audio_first.py               音画优先与计时纯函数
 base_avatar.py               形象基类
 musetalk_avatar.py / wav2lip_avatar.py / ultralight_avatar.py   其他渲染后端
