@@ -4799,6 +4799,7 @@ function setLogTab(tab) {
 
 function runStateText(brain, data) {
     if (!brain) return '还没开始主持';
+    if (data.mode === 'wav' && data.wav_completed && !data.running) return '本场会议已结束';
     if (brain.state === 'discussing') {
         if (data.capture === 'none') return brain.speaking ? '鲲语正在说话' : '会议进行中';
         if (!data.running) return '会议进行中 · 听会中断';
@@ -6301,14 +6302,24 @@ async function copyMinutesShareLink() {
     }
 }
 
+let kbManageFocusReturn = null;
+
 function openKbManage() {
     const mask = document.getElementById('kbManageMask');
-    if (mask) mask.classList.add('is-open');
+    if (!mask) return;
+    // #245：抽屉打开后焦点必须进入抽屉，键盘/读屏用户才知道它已打开。
+    kbManageFocusReturn = document.activeElement;
+    mask.classList.add('is-open');
+    const close = mask.querySelector('[aria-label="关闭会议资料"]');
+    if (close) close.focus();
 }
 
 function closeKbManage() {
     const mask = document.getElementById('kbManageMask');
     if (mask) mask.classList.remove('is-open');
+    const back = kbManageFocusReturn;
+    kbManageFocusReturn = null;
+    if (back && back.isConnected && typeof back.focus === 'function') back.focus();
 }
 
 document.addEventListener('keydown', e => {
@@ -6724,7 +6735,10 @@ function trackLive(data) {
     const wasAttached = wasAttachedToMeeting();
     const firstPoll = !booted;   // 只在本页刚加载（即刷新/重开页）时自动接回会议
     booted = true;
-    liveMeeting = !!brain && (brain.state === 'discussing' || brain.state === 'closing');
+    // #241：WAV 试跑播完且 running=false 时 brain.state 仍是 discussing；只按状态
+    // 判“进行中”会让开始/结束按钮双隐藏、只剩“接管会议”。
+    const wavEnded = data.mode === 'wav' && !!data.wav_completed && !data.running;
+    liveMeeting = !!brain && brain.state !== 'closed' && !wavEnded;
     if (liveMeeting && (prepareNotified || prepareStartsAtMs || startsAtMode !== 'none')) {
         // 开局（含到点自动开局）后预约已完成使命：清掉选择，避免下一场显示过期时间。
         prepareNotified = false;

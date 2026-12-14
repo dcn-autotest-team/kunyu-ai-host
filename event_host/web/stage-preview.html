@@ -376,7 +376,7 @@
         'packs/sample_conference.json'
     ];
     var DEFAULT_REF = 'sample-conference-20261205';
-    var SAMPLE_REFS = ['sample_conference', 'sample-conference', 'sample-conference-20261205'];
+    var SAMPLE_REFS = [DEFAULT_REF];
     var POLL_MS = 2000;
 
     var state = {
@@ -1184,8 +1184,9 @@
     function sampleLike(ref, pack) {
         var r = text(ref).toLowerCase();
         if (!r) return true;
-        if (pack && (r === text(pack.id).toLowerCase() || r === DEFAULT_REF)) return true;
-        return r.indexOf('sample') >= 0;
+        if (pack && r === text(pack.id).toLowerCase()) return true;
+        // 只认真正的示例包 ID；含 sample 子串的错包名不能再静默回退（#239）。
+        return SAMPLE_REFS.indexOf(r) >= 0;
     }
 
     function renderFatal() {
