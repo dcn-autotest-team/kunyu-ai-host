@@ -1408,6 +1408,7 @@
             button, a[role="button"], [role="button"], .kt-btn { min-height: 40px; min-width: 40px; }
         }
     </style>
+<link rel="stylesheet" href="assets/host-mobile-bar.css?v=20261215-issue343">
 <script src="assets/js/action-dialog.js?v=20261213-glass"></script>
 </head>
 <body>
@@ -1908,6 +1909,47 @@
     </div>
 </div>
 
+<nav class="host-mobile-bar" id="hostMobileBar" hidden aria-label="会中快捷操作">
+    <button type="button" class="hmb-status" id="hostMobileStatus" aria-controls="hostMobileDrawer"
+            aria-expanded="false" aria-label="打开发言记录">
+        <span class="hmb-dot" aria-hidden="true"></span>
+        <span class="hmb-copy">
+            <span class="hmb-state" id="hostMobileState">正在听会</span>
+            <span class="hmb-cue" id="hostMobileCue">会议进行中</span>
+        </span>
+        <span class="hmb-more" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></span>
+    </button>
+    <div class="hmb-actions">
+        <button type="button" class="hmb-btn" id="hostMobileInterrupt" aria-label="打断鲲语发言">
+            <svg class="kt-icon" aria-hidden="true"><use href="#i-hand"/></svg><span class="hmb-btn-label">打断</span>
+        </button>
+        <button type="button" class="hmb-btn is-primary" id="hostMobileAdvance" aria-label="推进到下一项议程">
+            <svg class="kt-icon" aria-hidden="true"><path d="m5 4 10 8-10 8"/><path d="M19 5v14"/></svg><span class="hmb-btn-label">推进</span>
+        </button>
+        <button type="button" class="hmb-btn is-danger" id="hostMobileEnd" aria-label="结束会议">
+            <svg class="kt-icon" aria-hidden="true"><use href="#i-stop"/></svg><span class="hmb-btn-label">结束</span>
+        </button>
+    </div>
+    <div class="hmb-bar-feedback" id="hostMobileFeedback" role="status" aria-live="polite" hidden></div>
+</nav>
+
+<div class="host-mobile-drawer" id="hostMobileDrawer" aria-hidden="true">
+    <button type="button" class="host-mobile-drawer-backdrop" aria-label="关闭发言记录"></button>
+    <section class="host-mobile-drawer-panel" role="dialog" aria-modal="false"
+             aria-labelledby="hostMobileDrawerTitle">
+        <button type="button" class="host-mobile-drawer-grip" id="hostMobileDrawerGrip"
+                aria-label="向下拖动关闭发言记录"><i aria-hidden="true"></i></button>
+        <header class="host-mobile-drawer-head">
+            <div class="host-mobile-drawer-head-copy">
+                <div class="host-mobile-drawer-title" id="hostMobileDrawerTitle">发言记录</div>
+                <div class="host-mobile-caption" id="hostMobileCaption" aria-live="polite">暂无发言字幕</div>
+            </div>
+            <button type="button" class="host-mobile-drawer-close" id="hostMobileDrawerClose"
+                    aria-label="关闭发言记录">×</button>
+        </header>
+        <div class="host-mobile-drawer-body" id="hostMobileDrawerBody"></div>
+    </section>
+</div>
 <script src="/assets/js/caption-text.js?v=20261209-captions-3"></script>
 <script src="/vendor/markdown-it/15.0.3/markdown-it.umd.min.js"></script>
 <script src="/assets/js/stage-sidebar.js?v=20261210d"></script>
@@ -5626,6 +5668,7 @@ function renderStatus(data) {
     renderAppCaptureStatus(data, brain);
     renderAbnormalBanner(data);
     lastBrain = brain || null;
+    if (window.KunyuHostMobile) window.KunyuHostMobile.sync(data || {}, brain || null);
     renderStageOverlay(data);
     renderHostStageSidebar(brain);
     updateAiState(brain, data);
@@ -6869,6 +6912,7 @@ if (EVENT_PACK_ID && !boundRundown) {
 vpBootstrap();
 if (!referenceMode) startPolling();
 </script>
+<script src="assets/js/host-mobile-bar.js?v=20261215-issue343"></script>
 <script>
 if (baselineMode) {
     const player = document.createElement('script');
