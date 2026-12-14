@@ -25,7 +25,10 @@ MAX_VOICE_LEN = 200
 MAX_ACTOR_LEN = 32
 
 _lock = threading.Lock()
+_write_lock = threading.Lock()
 _cache: Dict[str, Any] = {"key": None, "data": None}
+# #250：毫秒时间戳从 1973 年起就远大于此；更小的旧值按「秒」归一化。
+_LEGACY_SECONDS_MAX = 10 ** 11
 
 
 def _path() -> Path:
@@ -33,7 +36,8 @@ def _path() -> Path:
 
 
 def _defaults() -> Dict[str, Any]:
-    return {"version": 1, "voice": "", "updated_at": 0, "updated_by": ""}
+    # 未写过的节目设置从 0 起；每次成功 save 自增，对外返回真实版本（#250）。
+    return {"version": 0, "voice": "", "updated_at": 0, "updated_by": ""}
 
 
 def _clean(raw: Any) -> Dict[str, Any]:
@@ -42,11 +46,31 @@ def _clean(raw: Any) -> Dict[str, Any]:
         return data
     data["voice"] = str(raw.get("voice") or "").strip()[:MAX_VOICE_LEN]
     try:
-        data["updated_at"] = max(0, int(raw.get("updated_at") or 0))
+        data["version"] = max(0, int(raw.get("version") or 0))
     except (TypeError, ValueError):
-        data["updated_at"] = 0
+        data["version"] = 0
+    try:
+        updated_at = max(0, int(raw.get("updated_at") or 0))
+    except (TypeError, ValueError):
+        updated_at = 0
+    if 0 < updated_at < _LEGACY_SECONDS_MAX:
+        updated_at *= 1000
+    data["updated_at"] = updated_at
     data["updated_by"] = str(raw.get("updated_by") or "").strip()[:MAX_ACTOR_LEN]
     return data
+
+
+def _read_file(path: Path) -> Dict[str, Any]:
+    """直接读盘（不走 mtime 缓存）：save 的版本检查必须以落盘内容为准。"""
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            raw = json.load(handle)
+    except FileNotFoundError:
+        return _defaults()
+    except Exception as exc:  # noqa: BLE001 - 损坏设置不能阻塞建会话
+        logger.warning("[PROGRAMME] read failed (%s): %s", path, exc)
+        return _defaults()
+    return _clean(raw)
 
 
 def load() -> Dict[str, Any]:
@@ -60,53 +84,64 @@ def load() -> Dict[str, Any]:
     with _lock:
         if _cache["key"] == key and _cache["data"] is not None:
             return dict(_cache["data"])
-    try:
-        with path.open("r", encoding="utf-8") as handle:
-            raw = json.load(handle)
-    except Exception as exc:  # noqa: BLE001 - 损坏设置不能阻塞建会话
-        logger.warning("[PROGRAMME] read failed (%s): %s", path, exc)
-        return _defaults()
-    data = _clean(raw)
+    data = _read_file(path)
     with _lock:
         _cache["key"] = key
         _cache["data"] = data
     return dict(data)
 
 
-def save(voice: str, actor: str = "") -> Dict[str, Any]:
-    """写入节目音色（空字符串表示回到 config.yaml 的 REF_FILE）。"""
-    data = _defaults()
-    data["voice"] = str(voice or "").strip()[:MAX_VOICE_LEN]
-    data["updated_at"] = int(time.time())
-    data["updated_by"] = str(actor or "").strip()[:MAX_ACTOR_LEN]
+class ProgrammeConflict(RuntimeError):
+    """expected_version 与落盘版本不一致：路由回 409，调用方刷新后再重试。"""
 
-    # 恢复默认只移除覆盖项，不把空音色或当下的 REF_FILE 固化到文件。
-    # _clean 会为新旧文件补齐相同的 API 返回结构。
-    stored = dict(data)
-    if not data["voice"]:
-        del stored["voice"]
+    def __init__(self, current: Dict[str, Any]):
+        super().__init__("programme settings changed by another writer")
+        self.current = current
 
-    path = _path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(stored, handle, ensure_ascii=False, indent=2)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(tmp_name, path)
-    finally:
-        if os.path.exists(tmp_name):
-            try:
-                os.unlink(tmp_name)
-            except OSError:
-                pass
 
-    with _lock:
-        _cache["key"] = None
-        _cache["data"] = None
-    logger.info("[PROGRAMME] voice=%s by=%s",
-                data["voice"] or "(default)", data["updated_by"] or "-")
+def save(voice: str, actor: str = "", expected_version: int | None = None) -> Dict[str, Any]:
+    """写入节目音色（空字符串表示回到 config.yaml 的 REF_FILE）。
+
+    version 每次成功写入 +1；expected_version 非 None 时做乐观并发检查，
+    不一致抛 ProgrammeConflict，绝不静默覆盖别人刚写的设置（#250）。
+    """
+    with _write_lock:
+        path = _path()
+        current = _read_file(path)
+        if expected_version is not None and current["version"] != expected_version:
+            raise ProgrammeConflict(dict(current))
+        data = dict(current)
+        data["version"] = int(current["version"]) + 1
+        data["voice"] = str(voice or "").strip()[:MAX_VOICE_LEN]
+        data["updated_at"] = int(time.time() * 1000)
+        data["updated_by"] = str(actor or "").strip()[:MAX_ACTOR_LEN]
+
+        # 恢复默认只移除覆盖项，不把空音色或当下的 REF_FILE 固化到文件。
+        # _clean 会为新旧文件补齐相同的 API 返回结构。
+        stored = dict(data)
+        if not data["voice"]:
+            del stored["voice"]
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(stored, handle, ensure_ascii=False, indent=2)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp_name, path)
+        finally:
+            if os.path.exists(tmp_name):
+                try:
+                    os.unlink(tmp_name)
+                except OSError:
+                    pass
+
+        with _lock:
+            _cache["key"] = None
+            _cache["data"] = None
+    logger.info("[PROGRAMME] v%d voice=%s by=%s",
+                data["version"], data["voice"] or "(default)", data["updated_by"] or "-")
     return dict(data)
 
 

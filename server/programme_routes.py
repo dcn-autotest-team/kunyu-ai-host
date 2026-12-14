@@ -158,10 +158,27 @@ async def set_programme(request: web.Request) -> web.Response:
             if exc.voices is not None:
                 payload["data"] = {"voices": exc.voices}
             return _json(payload, exc.status)
+    expected_version = body.get("expected_version")
+    if expected_version is not None and (
+            isinstance(expected_version, bool) or not isinstance(expected_version, int)
+            or expected_version < 0):
+        return _json({"code": "invalid",
+                      "message": "expected_version must be a non-negative integer"}, 400)
     actor = str(body.get("actor") or "").strip()[:programme_state.MAX_ACTOR_LEN]
     try:
         async with PROGRAMME_WRITE_LOCK:
-            data = await asyncio.to_thread(programme_state.save, voice, actor)
+            data = await asyncio.to_thread(
+                programme_state.save, voice, actor, expected_version)
+    except programme_state.ProgrammeConflict as exc:
+        # 两端同时改节目设置时，后写者不能静默覆盖先写者（#250）。
+        logger.warning("[PROGRAMME] version conflict: expected=%s current=%s",
+                       expected_version, exc.current.get("version"))
+        return _json({
+            "code": "conflict",
+            "message": "节目设置已被其他人修改，请刷新后重试。",
+            "data": {"version": exc.current.get("version"),
+                     "voice": exc.current.get("voice")},
+        }, 409)
     except Exception as exc:  # noqa: BLE001 - 磁盘满/只读目录
         logger.warning("[PROGRAMME] save failed: %s", exc)
         return _json({"code": "error", "message": "节目设置写入失败"}, 500)
