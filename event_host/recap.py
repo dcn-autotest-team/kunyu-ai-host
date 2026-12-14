@@ -855,9 +855,41 @@ def _health_checks(health: Any) -> List[Dict[str, Any]]:
     return rows
 
 
+def _kb_doc_summary(doc: Any) -> Dict[str, Any]:
+    """只公开文档摘要；兼容旧文件名，不把原始对象、正文或解析错误转成字符串。"""
+    source = {"filename": doc} if isinstance(doc, str) else _as_dict(doc)
+    summary = {}
+    for key in ("doc_id", "title", "status", "filename", "name", "file"):
+        value = source.get(key)
+        if not isinstance(value, str) or not value.strip():
+            continue
+        value = value.strip()
+        if (value[0], value[-1]) in (("{", "}"), ("[", "]")):
+            continue  # 不显示被上游字符串化的旧对象
+        if key in ("filename", "name", "file", "title"):
+            # 旧包有时保存整个文件路径；只取最后一段。
+            name = value.replace("\\", "/").rsplit("/", 1)[-1]
+            if name:
+                summary.setdefault("title" if key == "title" else "filename", name)
+        else:
+            summary[key] = value
+    for key in ("chunks", "chars"):
+        value = source.get(key)
+        if type(value) is int and value >= 0:
+            summary[key] = value
+    return summary
+
+
 def _normalize_kb(kb: Any, meeting_id: str) -> Dict[str, Any]:
     """把 /api/kb/status 的 {code,data} 或裸对象归一化为页面易读结构。"""
-    if not isinstance(kb, dict):
+    kb = _as_dict(kb)
+    raw = _as_dict(kb.get("data", kb))
+    building = raw.get("building") is True
+    if (isinstance(kb.get("code"), bool) or kb.get("code") not in (0, "0", None)
+            or raw.get("available", True) is not True
+            or raw.get("meeting_id", meeting_id) != meeting_id
+            or (raw.get("shared") and meeting_id != "default")
+            or (not isinstance(raw.get("ready"), bool) and not building)):
         return {
             "ok": False,
             "available": False,
@@ -868,28 +900,20 @@ def _normalize_kb(kb: Any, meeting_id: str) -> Dict[str, Any]:
             "meeting_id": meeting_id,
             "detail": "无法读取 KB 状态",
         }
-    data = kb.get("data")
-    if isinstance(data, dict) and kb.get("code") in (0, "0", None):
-        raw = data
-    else:
-        raw = kb
     docs = raw.get("docs")
     if not isinstance(docs, list):
         docs = []
     doc_count = len(docs)
     if not doc_count:
-        doc_count = _int_value(
+        doc_count = max(0, _int_value(
             raw.get("docs_count") or raw.get("doc_count") or raw.get("files")
-        ) or 0
-    ready = bool(raw.get("ready"))
-    building = bool(raw.get("building"))
-    error = _text(raw.get("error") or raw.get("detail"))
-    available = bool(raw.get("available", True))
-
-    def _doc_name(doc):
-        if isinstance(doc, dict):
-            return _one_line(doc.get("name") or doc.get("file") or doc)
-        return _one_line(doc)
+        ) or 0)
+    # 不透传索引器的异常正文（可能包含路径或资料片段）。
+    error = "资料索引异常" if raw.get("error") or raw.get("failed") else ""
+    chunks = max(0, _int_value(raw.get("chunk_count"), 0) or 0)
+    empty = not chunks and ("chunk_count" in raw or not doc_count)
+    empty = empty or raw.get("has_text") is False
+    ready = raw.get("ready") is True and not building and not error and not empty
 
     if ready:
         detail = f"ready，{doc_count} 份文档"
@@ -901,14 +925,14 @@ def _normalize_kb(kb: Any, meeting_id: str) -> Dict[str, Any]:
         detail = f"未就绪，{doc_count} 份文档（请先上传资料或等待索引）"
     return {
         "ok": ready,
-        "available": available,
+        "available": True,
         "ready": ready,
         "building": building,
         "docs_count": doc_count,
-        "docs": [_doc_name(doc) for doc in docs[:50]],
-        "meeting_id": _text(raw.get("meeting_id"), meeting_id),
-        "provider": raw.get("provider"),
-        "chunk_count": _int_value(raw.get("chunk_count"), 0) or 0,
+        "docs": [_kb_doc_summary(doc) for doc in docs[:50]],
+        "meeting_id": meeting_id,
+        "provider": raw.get("provider") if isinstance(raw.get("provider"), str) else None,
+        "chunk_count": chunks,
         "error": error,
         "shared": bool(raw.get("shared")),
         "detail": detail,

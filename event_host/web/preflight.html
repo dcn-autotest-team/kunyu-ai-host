@@ -359,7 +359,7 @@
         kb: null,
         browser: [],
         errors: [],
-        loading: false,
+        refreshId: 0,
         checklist: {}
     };
 
@@ -656,7 +656,7 @@
             return;
         }
         var checks = Array.isArray(pre.checks) ? pre.checks : [];
-        var skip = /^health_/;
+        var skip = /^(health_|kb$)/;  // 资料状态在单独的卡片展示，报告也取同一结果。
         checks.forEach(function (check) {
             if (!check || typeof check !== 'object' || skip.test(check.id || '')) return;
             addRow(body, {
@@ -739,22 +739,36 @@
         }
     }
 
+    function kbDocCount(kb) {
+        var listed = Array.isArray(kb.docs) ? kb.docs.length : 0;
+        var count = Number(kb.docs_count || kb.doc_count || kb.files);
+        return listed || (Number.isSafeInteger(count) && count > 0 ? count : 0);
+    }
+
+    function kbCheck() {
+        var kb = state.kb || {};
+        var detail = '';
+        if (kb.available === false) detail = '暂时无法确认本场资料状态，请重新检查。';
+        else if (kb.building === true) detail = '正在构建资料索引';
+        else if (kb.error || kb.failed) detail = '资料索引异常，请检查资料';
+        else if (kb.ready !== true || kb.has_text === false ||
+                (kb.chunk_count === undefined ? !kbDocCount(kb) : !(Number(kb.chunk_count) > 0))) {
+            detail = '未就绪：请上传资料或等待索引';
+        } else if (state.preflight && state.preflight.kb && state.preflight.kb.ready !== true) {
+            detail = '资料状态已变化，请重新检查';
+        }
+        return {label: '本场资料', level: detail ? 'warn' : 'pass',
+                detail: detail || '知识库已就绪，可回答资料问题'};
+    }
+
     function renderKb() {
         var body = byId('kbBody');
         body.textContent = '';
         var pre = state.preflight || {};
-        var kb = state.kb || pre.kb || {};
-        if (!kb || (kb.available === false && !kb.detail)) {
-            emptyRow(body, 'KB 状态不可用。');
-            return;
-        }
-        var ready = kb.ready === true || kb.ok === true;
-        var docsCount = typeof kb.docs_count === 'number' ? kb.docs_count : (Array.isArray(kb.docs) ? kb.docs.length : 0);
-        addRow(body, {
-            label: 'KB ready',
-            level: ready ? 'pass' : 'warn',
-            detail: ready ? '知识库已就绪，可回答资料问题' : (textOf(kb.detail, '未就绪：请上传资料或等待索引'))
-        });
+        var kb = state.kb;
+        addRow(body, kbCheck());
+        if (!kb || kb.available === false) return;
+        var docsCount = kbDocCount(kb);
         addRow(body, {
             label: '文档数',
             level: docsCount > 0 ? 'pass' : 'warn',
@@ -769,13 +783,17 @@
         });
         var docs = Array.isArray(kb.docs) ? kb.docs : [];
         if (docs.length) {
-            var docNames = docs.map(function (doc) {
-                if (doc && typeof doc === 'object') return textOf(doc.name || doc.file || doc.title, '未命名文档');
-                return textOf(doc, '未命名文档');
+            var docNames = docs.slice(0, 8).map(function (doc) {
+                var names = doc && typeof doc === 'object' ?
+                    [doc.filename, doc.title, doc.name, doc.file] : [doc];
+                var name = names.find(function (value) {
+                    return typeof value === 'string' && value.trim() && !/^(\{[^]*\}|\[[^]*\])$/.test(value.trim());
+                });
+                return name ? name.trim().split(/[\\/]/).pop() : '未命名文档';
             });
             var list = el('div', 'pf-row-detail');
             list.style.marginTop = '4px';
-            list.textContent = '资料：' + docNames.slice(0, 8).join('、') + (docNames.length > 8 ? ' 等' : '');
+            list.textContent = '资料：' + docNames.join('、') + (docs.length > 8 ? ' 等' : '');
             body.appendChild(list);
         }
     }
@@ -808,7 +826,7 @@
         });
         if (state.preflight) {
             (state.preflight.checks || []).forEach(function (check) {
-                if (!check || /^health_/.test(check.id || '')) return;
+                if (!check || /^(health_|kb$)/.test(check.id || '')) return;
                 rows.push({
                     label: textOf(check.label, check.id),
                     level: check.level || (check.ok ? 'pass' : 'fail'),
@@ -816,6 +834,7 @@
                 });
             });
         }
+        if (state.kb) rows.push(kbCheck());
         if (state.showPreflight) {
             (state.showPreflight.checks || []).forEach(function (check) {
                 if (!check || !check.id) return;
@@ -879,14 +898,19 @@
 
     // ── 主流程 ───────────────────────────────────────────────
     async function refresh() {
-        if (state.loading) return;
         if (!state.packId) return;
-        state.loading = true;
+        // 切换事件包立即开始新一轮检查，旧响应不能写入新包或重新启用复制。
+        var refreshId = ++state.refreshId;
         clearError();
-        byId('btnRefresh').disabled = true;
+        byId('btnRefresh').disabled = byId('btnCopy').disabled = byId('btnPrint').disabled = true;
+        ['eventMeta', 'statOverallNote'].forEach(function (id) { byId(id).textContent = '检查中…'; });
+        ['agendaNote', 'footerTime', 'statOverall', 'statPass', 'statFail', 'statWarn'].forEach(function (id) {
+            byId(id).textContent = '—';
+        });
         try {
         state.errors = [];
         state.preflight = null;
+        state.showPreflight = null;
         state.health = null;
         state.eventState = null;
         state.kb = null;
@@ -907,9 +931,16 @@
             getJSON(API_SHOW_PREFLIGHT + '?pack=' + encoded, 9000)
         ]);
 
+        if (refreshId !== state.refreshId) return;
         if (results[0].status === 'fulfilled') {
-            try { state.preflight = unwrap(results[0].value); }
-            catch (err) { state.errors.push('preflight：' + err.message); }
+            try {
+                var pre = unwrap(results[0].value);
+                if (!pre || !pre.pack || pre.pack.id !== state.packId ||
+                        (pre.kb && pre.kb.meeting_id && pre.kb.meeting_id !== pre.pack.meeting_id)) {
+                    throw new Error('事件包已变更，请重新检查');
+                }
+                state.preflight = pre;
+            } catch (err) { state.errors.push('preflight：' + err.message); }
         } else {
             state.errors.push('preflight：' + results[0].reason.message);
         }
@@ -920,8 +951,10 @@
             state.errors.push('health：' + results[1].reason.message);
         }
         if (results[2].status === 'fulfilled') {
-            try { state.eventState = unwrap(results[2].value); }
-            catch (err) { state.errors.push('state：' + err.message); }
+            try {
+                var current = unwrap(results[2].value);
+                if (current && current.pack && current.pack.id === state.packId) state.eventState = current;
+            } catch (err) { state.errors.push('state：' + err.message); }
         } else {
             state.errors.push('state：' + results[2].reason.message);
         }
@@ -934,21 +967,32 @@
             state.errors.push('show-preflight：' + state.showPreflightError);
         }
 
-        var meetingId = '';
-        if (state.preflight && state.preflight.pack) meetingId = state.preflight.pack.meeting_id || '';
-        if (!meetingId && state.eventState && state.eventState.pack) {
-            meetingId = state.eventState.pack.meeting_id || state.eventState.pack.id || '';
+        if (state.preflight && state.eventState &&
+                state.preflight.pack.meeting_id !== state.eventState.pack.meeting_id) {
+            state.preflight = state.eventState = null;
+            state.errors.push('preflight：事件包已变更，请重新检查');
         }
-        meetingId = meetingId || state.packId;
-
+        var pack = (state.preflight || state.eventState || {}).pack;
+        var meetingId = pack && pack.meeting_id;
         try {
-            state.kb = unwrap(await getJSON(API_KB + '?meeting_id=' + encodeURIComponent(meetingId), 4000));
+            if (!meetingId) throw new Error();
+            var kb = unwrap(await getJSON(API_KB + '?meeting_id=' + encodeURIComponent(meetingId), 4000));
+            if (refreshId !== state.refreshId) return;
+            if (!kb || kb.meeting_id !== meetingId || (kb.shared && meetingId !== 'default') ||
+                    (kb.available !== undefined && kb.available !== true) ||
+                    (typeof kb.ready !== 'boolean' && kb.building !== true)) {
+                throw new Error();
+            }
+            state.kb = kb;
         } catch (err) {
-            state.errors.push('KB：' + err.message);
-            state.kb = { available: false, detail: 'KB 状态读取失败：' + err.message };
+            if (refreshId !== state.refreshId) return;
+            state.errors.push('无法确认本场资料状态，请重新检查');
+            state.kb = { available: false };
         }
 
-        state.browser = await checkBrowser();
+        var browser = await checkBrowser();
+        if (refreshId !== state.refreshId) return;
+        state.browser = browser;
 
         renderHealth();
         addPackChecks();
@@ -969,8 +1013,10 @@
             setError(title, detail);
         }
         } finally {
-            state.loading = false;
-            byId('btnRefresh').disabled = false;
+            if (refreshId === state.refreshId) {
+                byId('btnRefresh').disabled = false;
+                byId('btnCopy').disabled = byId('btnPrint').disabled = !state.preflight;
+            }
         }
     }
 
