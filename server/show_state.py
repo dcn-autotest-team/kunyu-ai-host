@@ -531,6 +531,12 @@ class ShowState:
         items = list(self._audit_mem)
         return [copy.deepcopy(item) for item in reversed(items[-limit:])]
 
+    def record_event(self, action: str, *, actor: Optional[str] = None,
+                     code: str = "ok", **detail: Any) -> None:
+        """追加一条业务审计（会议改期/取消等）；只写审计，不参与 revision 状态机。"""
+        self._audit({"action": str(action), "actor": actor or "anonymous",
+                     "code": str(code), **detail})
+
     # ─── 快照 / 预检 ──────────────────────────────────────────────────
     def stage_online(self, now_ms: Optional[int] = None) -> bool:
         if not self._stage_connected or self._stage_last_seen_ms is None:

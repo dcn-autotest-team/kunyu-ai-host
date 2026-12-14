@@ -1,7 +1,7 @@
 """会议实例（meeting instance）注册表。
 
 一场会议 = 一个服务端权威 ``instance_id``（uuid4 hex），同时就是节目会话 id
-（``program_session_id == instance_id``）。会议状态为 ``starting|live|closing|closed``
+（``program_session_id == instance_id``）。会议状态为 ``starting|live|closing|closed|cancelled``
 （另留 ``failed`` 供启动失败收尾）：``starting`` 是「已预约、尚未起 runner」的占位，
 可由 prepare 创建/幂等更新，start 成功后转 ``live``；关闭后不可复用，只作留档。
 ``starts_at`` 是预约墙钟时间（epoch 毫秒，可空），与 ``started_at``（实际开局）分开。
@@ -33,7 +33,8 @@ logger = logging.getLogger(__name__)
 
 ID_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 ACTIVE_STATES = ("starting", "live", "closing")
-KNOWN_STATES = ("starting", "live", "closing", "closed", "failed")
+KNOWN_STATES = ("starting", "live", "closing", "closed", "failed", "cancelled")
+REASON_MAX = 300
 DEFAULT_ROOT = "meeting_host/meetings"
 DEFAULT_START_CLAIM_TTL_MS = 60_000
 CLAIM_KEY = "start_claim"
@@ -47,6 +48,15 @@ def _clean_host(value: Any) -> Optional[str]:
     if not isinstance(value, str):
         raise ValueError("host must be a string")
     return value.strip()[:HOST_MAX] or None
+
+
+def _clean_reason(value: Any) -> Optional[str]:
+    """改期/取消原因：字符串 trim，空→None，超长截到 300；非字符串抛 ValueError。"""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("reason must be a string")
+    return value.strip()[:REASON_MAX] or None
 
 
 def validate_instance_id(value: Any) -> str:
@@ -209,6 +219,79 @@ class MeetingRegistry:
                 record["title"] = self._title(agenda, record.get("event_id"))
             if agenda is not None:
                 record["agenda"] = agenda
+            self._write(record)
+            return dict(record)
+
+    def reschedule(self, instance_id: str, *, starts_at: int,
+                   actor: Any = None, reason: Any = None) -> Dict[str, Any]:
+        """改期：``starting``/``cancelled`` → ``starting`` + 新 ``starts_at``。
+
+        - 已 live/closing/closed/failed → ValueError（调用方转 409）；正在进行的会
+          必须先 close，不能在开局后悄悄改写。
+        - 已是 starting 且时间相同 → 原记录原样返回（幂等：不刷新时间戳、不重排）。
+        - 取消后再改期 = 恢复为「计划中」；``cancelled_*`` 字段保留作历史，
+          ``state`` 才是权威。
+        - 时间变化会清掉自动开局的失败退避/暂停标记，让新预约重新计时。
+
+        不碰在途 ``start_claim``：调度器领取后会在激活锁内复核状态与 ``starts_at``，
+        改到未来时主动让位，不会把会议提前起起来。
+        """
+        instance_id = validate_instance_id(instance_id)
+        starts_at = int(starts_at)
+        actor = _clean_host(actor)
+        reason = _clean_reason(reason)
+        with self._lock:
+            record = self._read(self.path_for(instance_id))
+            if record is None:
+                raise ValueError("会议实例不存在")
+            state = record.get("state")
+            if state not in ("starting", "cancelled"):
+                raise ValueError("meeting instance is not reschedulable")
+            if state == "starting" and record.get("starts_at") == starts_at:
+                return dict(record)
+            record["state"] = "starting"
+            record["starts_at"] = starts_at
+            for key in ("auto_start_attempts", "auto_start_next_at",
+                        "auto_start_paused", "last_start_error"):
+                record.pop(key, None)
+            record["rescheduled_at"] = _now_ms(self.clock)
+            if actor is not None:
+                record["rescheduled_by"] = actor
+            if reason:
+                record["rescheduled_reason"] = reason
+            self._write(record)
+            return dict(record)
+
+    def cancel(self, instance_id: str, *, actor: Any = None,
+               reason: Any = None) -> Dict[str, Any]:
+        """取消未开始的会议：``starting`` → ``cancelled``，撤销自动开局资格。
+
+        - 已 ``cancelled`` → 原记录原样返回（幂等：不改首次取消时间/原因）。
+        - live/closing/closed/failed → ValueError（调用方转 409）：先把会结束掉。
+        - 清掉 ``start_claim``：在途自动开局在领取/激活复核时失败，runner 不会起；
+          失败退避标记也一并清掉，取消的会不会留下重试状态。
+        """
+        instance_id = validate_instance_id(instance_id)
+        actor = _clean_host(actor)
+        reason = _clean_reason(reason)
+        with self._lock:
+            record = self._read(self.path_for(instance_id))
+            if record is None:
+                raise ValueError("会议实例不存在")
+            state = record.get("state")
+            if state == "cancelled":
+                return dict(record)
+            if state != "starting":
+                raise ValueError("meeting instance is not cancellable")
+            record["state"] = "cancelled"
+            record["cancelled_at"] = _now_ms(self.clock)
+            if actor is not None:
+                record["cancelled_by"] = actor
+            if reason:
+                record["cancelled_reason"] = reason
+            record.pop(CLAIM_KEY, None)
+            record.pop("auto_start_next_at", None)
+            record.pop("auto_start_paused", None)
             self._write(record)
             return dict(record)
 
@@ -386,7 +469,7 @@ class MeetingRegistry:
             "host": _clean_host(host),
             "program_session_id": program_session_id,
             "state": state,
-            "started_at": None if state == "starting" else now,
+            "started_at": None if state in ("starting", "cancelled") else now,
             "starts_at": int(starts_at) if starts_at is not None else None,
             "ended_at": None,
             "agenda": agenda,
