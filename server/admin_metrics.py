@@ -396,6 +396,20 @@ def _eval_tts(payload: Any) -> Tuple[str, str]:
     return "up", f"{len(voices)} 个预设音色 · {len(uploaded)} 个克隆音色"
 
 
+def _eval_asr_models(payload: Any) -> Tuple[str, str]:
+    """vLLM (Qwen3-ASR) answers /v1/models; SenseVoice answers /healthz (#233)."""
+    if not isinstance(payload, dict):
+        return "degraded", "响应不是 JSON"
+    data = payload.get("data")
+    if not isinstance(data, list) or not data:
+        return "degraded", "模型列表为空"
+    model = data[0] if isinstance(data[0], dict) else {}
+    parts = ["Qwen3-ASR", str(model.get("id") or "")]
+    if model.get("max_model_len"):
+        parts.append(f"上下文 {model.get('max_model_len')}")
+    return "up", " · ".join(p for p in parts if p)
+
+
 def _eval_asr(payload: Any) -> Tuple[str, str]:
     if not isinstance(payload, dict):
         return "degraded", "响应不是 JSON"
@@ -427,7 +441,11 @@ def _link_specs(opt) -> List[Dict[str, Any]]:
         host_url = f"{scheme}://127.0.0.1:{getattr(opt, 'listenport', 8010)}"
     render_url = getattr(opt, "render_url", "") or os.environ.get("RENDER_URL", "")
     tts_url = (getattr(opt, "TTS_SERVER", "") or os.environ.get("TTS_SERVER", ""))
-    asr_url = os.environ.get("HOST_ASR_URL", "http://127.0.0.1:18800")
+    # 探针必须探“生效后端”：HOST_ASR_BACKEND=qwen3 时 18800 上的 SenseVoice
+    # 只能证明备用引擎活着，不能证明参会者的语音进得了 ASR（#233）。
+    from host.engine_health import asr_backend
+    asr = asr_backend()
+    asr_eval = _eval_asr_models if asr["eval"] == "models" else _eval_asr
     llm_url = os.environ.get("MAGPIE_BASE_URL", "http://127.0.0.1:18010/v1")
 
     specs = [
@@ -437,8 +455,8 @@ def _link_specs(opt) -> List[Dict[str, Any]]:
          "url": _join(render_url, "/health"), "eval": _eval_render},
         {"key": "tts", "name": "TTS 语音合成", "hint": "Qwen3-TTS",
          "url": _join(tts_url, "/v1/audio/voices"), "eval": _eval_tts},
-        {"key": "asr", "name": "ASR 语音识别", "hint": "SenseVoice",
-         "url": _join(asr_url, "/healthz"), "eval": _eval_asr},
+        {"key": "asr", "name": "ASR 语音识别", "hint": asr["label"],
+         "url": _join(asr["url"], asr["path"]), "eval": asr_eval},
         {"key": "llm", "name": "LLM 大模型", "hint": "qwen35b",
          "url": _join(llm_url, "/models"), "eval": _eval_llm},
     ]

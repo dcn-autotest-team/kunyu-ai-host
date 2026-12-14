@@ -150,6 +150,15 @@ def index_check(status):
             "detail": _INDEX_MESSAGES.get(status, "暂时无法检查资料索引，请稍后重试。")}
 
 
+# 「没选资料 / 关闭 KB / 未授权 / 共享默认包未绑定会议」不阻断普通会议；
+# 其余非 ready 状态都意味着本场资料问答不可用，必须把整体预检压成 NO-GO（#159）。
+_NON_BLOCKING_INDEX = {"unselected", "disabled", "private", "unbound"}
+
+
+def index_blocks(status):
+    return status != "ready" and status not in _NON_BLOCKING_INDEX
+
+
 def _spoken_excerpt(question, text):
     """Pick a short, verbatim line, not a generated or truncated factual claim."""
     from host.kb.relevance import EvidenceQuery, split_sentences
