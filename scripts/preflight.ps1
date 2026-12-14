@@ -4,7 +4,8 @@
     [string]$TtsVoices = "http://192.168.41.150:8002/v1/audio/voices",
     [string]$AsrHealth = "http://192.168.41.150:8001/health",
     [int]$MinFreeGpuMb = 12000,
-    [string]$Voice = "zh_female_ref1"
+    [string]$Voice = "zh_female_ref1",
+    [string]$KbMeetingId = ""
 )
 
 $ErrorActionPreference = "Continue"
@@ -78,6 +79,19 @@ try {
     Remove-Item $probe -Force
     Check "纪要目录可写" $true $minutes
 } catch { Check "纪要目录可写" $false $minutes }
+
+# 6) 资料索引（#159）：KB 未建时预检必须失败，不能静默降级成"资料里没有"
+if ($listeners.Count -eq 0) {
+    Check "资料索引" $true "应用未启动，跳过（启动后用 -KbMeetingId 复查）"
+} elseif (-not $KbMeetingId) {
+    Check "资料索引" $false "未指定 -KbMeetingId，无法确认本场资料问答（例：-KbMeetingId mainconf-20261205）"
+} else {
+    try {
+        $kb = Invoke-RestMethod ($App + "/api/kb/status?meeting_id=" + [uri]::EscapeDataString($KbMeetingId)) -TimeoutSec 5
+        $kbOk = [bool]$kb.data.ready -and ([int]$kb.data.chunk_count -gt 0)
+        Check "资料索引" $kbOk ("meeting_id=" + $KbMeetingId + " ready=" + $kb.data.ready + " chunks=" + $kb.data.chunk_count)
+    } catch { Check "资料索引" $false $_.Exception.Message }
+}
 
 Write-Host ""
 if ($fail -eq 0) {

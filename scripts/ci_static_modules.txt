@@ -23,3 +23,4 @@ tests.test_storage_ops
 tests.test_engine_health
 tests.test_engines_reconcile
 tests.test_branch_watch
+tests.test_preflight_kb
