@@ -10,7 +10,7 @@
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090C">
     <script src="/assets/theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LiveTalking - Real-time Digital Human</title>
+    <title>Kunyu AI Meeting Host · English preview</title>
     <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="/vendor/bootstrap-icons/bootstrap-icons.css">
     <style>
@@ -174,8 +174,7 @@
     </style>
     <link rel="stylesheet" href="/assets/theme.css">
     <link rel="stylesheet" href="/assets/en-brand.css">
-<link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
-<script src="assets/js/action-dialog.js?v=20261213-glass"></script>
+
 </head>
 <body>
 
@@ -183,9 +182,11 @@
 <header class="kt-page-header">
     <div class="kt-page-header-inner">
         <a href="/index.html"><img src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI"></a>
-        <span class="kt-page-title">LiveTalking</span>
-        <span class="kt-page-sub">Real-time digital human</span>
+        <span class="kt-page-title">Kunyu AI Meeting Host</span>
+        <span class="kt-page-sub">English preview · read-only stage</span>
         <span class="kt-page-links">
+            <a class="kt-page-link" href="/console.html">Director console</a>
+            <a class="kt-page-link" href="/manage.html">Management</a>
             <a class="kt-page-link" href="/avatars-en.html" target="_blank">Avatars</a>
             <a class="kt-page-link" href="/admin-en.html" target="_blank">Admin</a>
             <a class="kt-page-link" href="/tts/index-en.html" target="_blank">TTS</a>
@@ -271,67 +272,32 @@
             </div>
         </div>
 
-        <!-- Right Column: Drivers + Actions -->
+        <!-- Right Column: product entry points (no upstream write APIs) -->
         <div class="col-lg-5">
-            <!-- 2. Text Driver -->
             <div class="glass-card">
-                <div class="card-header"><i class="bi bi-chat-text-fill"></i> Text Driver (POST /human)</div>
+                <div class="card-header"><i class="bi bi-info-circle"></i> Kunyu AI Meeting Host</div>
                 <div class="card-body">
-                    <div class="mb-2">
-                        <label class="form-label">Text <span class="param-hint">(type: echo/chat)</span></label>
-                        <textarea class="form-control form-control-sm" id="txtMessage" rows="2" placeholder="Enter text to speak...">Hello, welcome to LiveTalking</textarea>
-                    </div>
-                    <div class="d-flex gap-2 align-items-end">
-                        <select class="form-select form-select-sm" style="width:120px;" id="txtType">
-                            <option value="echo">Echo</option>
-                            <option value="chat">Chat LLM</option>
-                        </select>
-                        <div class="form-check form-switch">
-                            <input class="form-check-input" type="checkbox" id="txtInterrupt" checked>
-                            <label class="form-check-label small">Interrupt</label>
-                        </div>
-                        <button class="btn-primary-custom btn-sm ms-auto" onclick="sendText()"><i class="bi bi-send"></i> Send</button>
-                        <button class="btn-outline-custom btn-sm" onclick="interrupt()"><i class="bi bi-stop-circle"></i> Interrupt</button>
-                    </div>
+                    <p class="mb-2">Kunyu is the AI meeting host from KUTAI (Shenzhou Digital). This English page only previews a
+                        WebRTC stage. Text driving, audio upload, recording and custom state are operated from the Chinese
+                        director console and management workbench, so this page no longer exposes those write APIs.</p>
+                    <ul class="mb-0 small">
+                        <li><a href="/console.html">Director console</a> — read-only rehearsal by default (never goes on air without takeover).</li>
+                        <li><a href="/manage.html">Management workbench</a> — avatars, TTS voices, monitoring and settings.</li>
+                        <li><a href="/templates.html">Avatar template library</a> — preview and switch digital human templates.</li>
+                        <li><a href="/index.html">Chinese home</a> — full product entry.</li>
+                    </ul>
                 </div>
             </div>
 
-            <!-- 3. Audio Driver -->
             <div class="glass-card">
-                <div class="card-header"><i class="bi bi-mic-fill"></i> Audio Driver (POST /humanaudio)</div>
+                <div class="card-header"><i class="bi bi-shield-check"></i> Preview only</div>
                 <div class="card-body">
-                    <input type="file" class="form-control form-control-sm mb-2" id="audioFile" accept="audio/*">
-                    <button class="btn-primary-custom btn-sm" onclick="uploadAudio()"><i class="bi bi-upload"></i> Upload &amp; Play</button>
+                    <p class="mb-2 small text-muted">The WebRTC connection below displays an existing stage stream. It does not
+                        accept text, audio files or recording commands.</p>
+                    <p class="mb-0 small text-muted">If you need to operate a meeting, use the Chinese director console. English
+                        admin and avatar pages remain available from the header.</p>
                 </div>
             </div>
-
-            <!-- 4. Recording -->
-            <div class="glass-card">
-                <div class="card-header"><i class="bi bi-record-circle"></i> Recording (POST /record)</div>
-                <div class="card-body">
-                    <div class="d-flex gap-2">
-                        <button class="btn-outline-custom btn-sm" id="btnRecToggle" onclick="toggleRecord()"><i class="bi bi-record-circle"></i> Start Recording</button>
-                        <button class="btn-outline-custom btn-sm" id="btnDownload" onclick="downloadRecord()" disabled><i class="bi bi-download"></i> Download Video</button>
-                    </div>
-                </div>
-            </div>
-
-            <!-- 5. Custom State -->
-            <div class="glass-card">
-                <div class="card-header"><i class="bi bi-sliders"></i> Custom State (POST /set_audiotype)</div>
-                <div class="card-body">
-                    <div class="row g-2 align-items-end">
-                        <div class="col-6">
-                            <label class="form-label">Audiotype Index</label>
-                            <input type="number" class="form-control form-control-sm" id="audiotypeVal" value="2" min="2">
-                        </div>
-                        <div class="col-6">
-                            <button class="btn-primary-custom btn-sm w-100" onclick="setAudiotype()"><i class="bi bi-arrow-right-circle"></i> Switch State</button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
         </div>
     </div>
 </div>
@@ -489,96 +455,6 @@ function displaySubtitle(data) {
     item.textContent = data.text;
     container.appendChild(item);
     container.scrollTop = container.scrollHeight;
-}
-
-// --- Text ---
-function sendText() {
-    const text = document.getElementById('txtMessage').value;
-    const type = document.getElementById('txtType').value;
-    const interrupt = document.getElementById('txtInterrupt').checked;
-    if (!text || !sessionid) return KunyuDialog.notice('Please connect WebRTC first');
-
-    fetch('/human', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, type, interrupt, sessionid: String(sessionid) }),
-    }).then(r => r.json()).then(d => {
-        console.log('human:', d);
-        document.getElementById('txtMessage').value = '';
-    });
-}
-
-// --- Audio Upload ---
-function uploadAudio() {
-    const file = document.getElementById('audioFile').files[0];
-    if (!file || !sessionid) return KunyuDialog.notice('Please connect WebRTC and select an audio file');
-
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('sessionid', String(sessionid));
-
-    fetch('/humanaudio', { method: 'POST', body: formData })
-        .then(r => r.json()).then(d => console.log('humanaudio:', d));
-}
-
-// --- Interrupt ---
-function interrupt() {
-    if (!sessionid) return;
-    fetch('/interrupt_talk', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionid: String(sessionid) }),
-    }).then(r => r.json()).then(d => console.log('interrupt:', d));
-}
-
-// --- Speaking Status ---
-function checkSpeaking() {
-    if (!sessionid) return KunyuDialog.notice('Please connect WebRTC first');
-    fetch('/is_speaking', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionid: String(sessionid) }),
-    }).then(r => r.json()).then(d => KunyuDialog.notice('Speaking: ' + JSON.stringify(d.data)));
-}
-
-// --- Recording ---
-let recording = false;
-function toggleRecord() {
-    if (!sessionid) return KunyuDialog.notice('Please connect WebRTC first');
-    const btn = document.getElementById('btnRecToggle');
-    const type = recording ? 'end_record' : 'start_record';
-    fetch('/record', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type, sessionid: String(sessionid) }),
-    }).then(r => r.json()).then(d => {
-        console.log(type + ':', d);
-        recording = !recording;
-        if (recording) {
-            btn.className = 'btn-danger-custom btn-sm';
-            btn.innerHTML = '<i class="bi bi-stop-circle"></i> Stop Recording';
-            document.getElementById('btnDownload').disabled = true;
-        } else {
-            btn.className = 'btn-outline-custom btn-sm';
-            btn.innerHTML = '<i class="bi bi-record-circle"></i> Start Recording';
-            document.getElementById('btnDownload').disabled = false;
-        }
-    });
-}
-function downloadRecord() {
-    if (!sessionid) return;
-    window.open('/record/' + sessionid, '_blank');
-}
-
-// --- Audiotype ---
-function setAudiotype() {
-    if (!sessionid) return KunyuDialog.notice('Please connect WebRTC first');
-    const val = parseInt(document.getElementById('audiotypeVal').value) || 0;
-    fetch('/set_audiotype', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ audiotype: val, sessionid: String(sessionid) }),
-    }).then(r => r.json()).then(d => console.log('set_audiotype:', d));
 }
 
 </script>

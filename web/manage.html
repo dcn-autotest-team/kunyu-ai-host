@@ -610,6 +610,17 @@
         .tts-conn-row .input-group { flex: 1 1 360px; min-width: 0; }
         .tts-conn-row .btn { flex: 0 0 auto; white-space: nowrap; }
         .tts-conn-hint { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 0; }
+        .tts-conn-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+        .tts-draft-badge {
+            padding: 1px 8px; border-radius: 999px; border: 1px solid #B45309;
+            color: #B45309; font-size: 11px; line-height: 18px; font-weight: 600;
+        }
+        .tts-probe-result {
+            margin-top: 8px; font-size: 11.5px; line-height: 1.55; color: var(--text-3, #71717A);
+            overflow-wrap: anywhere;
+        }
+        .tts-probe-result.is-error { color: var(--red-ink, #B00016); }
+        .tts-probe-result[hidden] { display: none !important; }
         .tts-server-kind {
             display: inline-flex; align-items: center; gap: 5px;
             padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 600;
@@ -3172,12 +3183,20 @@
                     <span class="tts-server-kind" id="ttsServerKind"><i class="bi bi-cloud-fill"></i> 未连接</span>
                     <div class="input-group">
                         <span class="input-group-text"><i class="bi bi-link-45deg"></i></span>
-                        <input type="text" class="form-control" id="serverUrl" aria-label="TTS 服务器地址" placeholder="http://192.168.41.150:8002" value="">
+                        <input type="text" class="form-control" id="serverUrl" aria-label="TTS 服务器地址"
+                               aria-describedby="ttsConnMeta" inputmode="url" autocomplete="url"
+                               placeholder="http://192.168.41.150:8002" value="">
                     </div>
                     <button class="btn btn-primary-custom" onclick="checkServer()" id="btnCheckServer">
                         <i class="bi bi-plug"></i> 连接测试
                     </button>
                 </div>
+                <div class="tts-conn-meta" id="ttsConnMeta">
+                    <span class="param-hint" id="ttsEffectiveUrl">生效地址：未连接</span>
+                    <span class="tts-draft-badge" id="ttsDraftBadge" hidden>未保存草稿</span>
+                    <button class="tts-link-action" type="button" id="ttsRestoreUrl" onclick="restoreServerUrl()" hidden>恢复为当前配置</button>
+                </div>
+                <div class="tts-probe-result" id="ttsProbeResult" role="status" hidden></div>
                 <div class="tts-conn-hint">
                     <span class="param-hint">8002 支持克隆 / 上传；8010 商汤适配器仅固定音色。</span>
                     <span class="param-hint tts-default-hint" id="defaultVoiceHint" hidden></span>
@@ -3958,6 +3977,20 @@
         #pane-admin .sli-table tbody tr:hover td,
         #pane-admin .npu-table tbody tr:hover td { background: var(--surface-2); }
         #pane-admin .npu-procs { line-height: 1.65; }
+        /* 运维详情：默认折叠；无管理令牌时只给一句说明，不列出探测地址/主机指纹。 */
+        #pane-admin .ops-detail {
+            margin-top: 8px; font-size: 11.5px; line-height: 1.6; color: var(--text-3);
+        }
+        #pane-admin .ops-detail summary { width: fit-content; cursor: pointer; color: var(--text-2); }
+        #pane-admin .ops-detail-body {
+            margin-top: 6px; padding: 8px 10px; border: 1px solid var(--border);
+            border-radius: 8px; background: var(--surface-2); overflow-wrap: anywhere;
+        }
+        #pane-admin .ops-detail-body li { margin: 2px 0; }
+        #pane-admin .ops-locked {
+            margin-top: 8px; font-size: 11.5px; line-height: 1.6; color: var(--text-3);
+        }
+        #pane-admin .ops-locked .bi { margin-right: 4px; }
 
         @media (max-width: 1199.98px) {
             #pane-admin #historyRow > [class*="col-"] { flex: 0 0 100%; max-width: 100%; }
@@ -4316,11 +4349,16 @@
                     <form id="createForm">
                         <div class="mb-3">
                             <label class="form-label" for="createAvatarName">名称</label>
-                            <input type="text" class="form-control" name="name" id="createAvatarName" placeholder="如: 我的数字人" required>
+                            <input type="text" class="form-control" name="name" id="createAvatarName"
+                                   placeholder="如: 我的数字人" required maxlength="40" aria-describedby="createAvatarNameHelp">
+                            <div class="form-text" id="createAvatarNameHelp">最多 40 字；保存前会去掉首尾空格。</div>
                         </div>
                         <div class="mb-3">
                             <label class="form-label" for="createAvatarId">Avatar ID</label>
-                            <input type="text" class="form-control" name="avatar_id" id="createAvatarId" placeholder="如: my_avatar_001" required>
+                            <input type="text" class="form-control" name="avatar_id" id="createAvatarId"
+                                   placeholder="如: my_avatar_001" required pattern="[a-z0-9_-]{1,64}" maxlength="64"
+                                   title="1–64 位小写字母、数字、连字符或下划线" aria-describedby="createAvatarIdHelp">
+                            <div class="form-text" id="createAvatarIdHelp">仅小写字母、数字、- 或 _，1–64 位。创建后不可修改。</div>
                         </div>
                         <div class="row">
                             <div class="col-7 mb-3">
@@ -4332,8 +4370,9 @@
                             </div>
                             <div class="col-5 mb-3">
                                 <label class="form-label" for="createImgSize">Face大小 <span class="text-muted small">img_size</span></label>
-                                <input type="number" class="form-control" name="img_size" id="createImgSize" value="256" aria-describedby="avatarCropSizeHint">
-                                <div class="form-text" id="avatarCropSizeHint">不是原片分辨率。Wav2Lip 使用此值；MuseTalk 固定为 256。</div>
+                                <input type="number" class="form-control" name="img_size" id="createImgSize"
+                                       value="256" min="128" max="1024" step="8" required aria-describedby="avatarCropSizeHint">
+                                <div class="form-text" id="avatarCropSizeHint">128–1024，按 8 递增。不是原片分辨率；Wav2Lip 使用此值，MuseTalk 固定为 256。</div>
                             </div>
                         </div>
                         <div class="mb-3">
@@ -4349,7 +4388,7 @@
                         </div>
                         <div class="mb-3">
                             <label class="form-label" for="createAvatarDescription">描述</label>
-                            <textarea class="form-control" name="description" id="createAvatarDescription" rows="2" placeholder="可选"></textarea>
+                            <textarea class="form-control" name="description" id="createAvatarDescription" rows="2" maxlength="200" placeholder="可选，最多 200 字"></textarea>
                         </div>
                     </form>
                     <div class="alert alert-danger d-none" id="createError"></div>
@@ -4387,11 +4426,13 @@
                         <input type="hidden" name="avatar_id">
                         <div class="mb-3">
                             <label class="form-label" for="editAvatarName">名称</label>
-                            <input type="text" class="form-control" name="name" id="editAvatarName">
+                            <input type="text" class="form-control" name="name" id="editAvatarName"
+                                   required maxlength="40" aria-describedby="editAvatarNameHelp">
+                            <div class="form-text" id="editAvatarNameHelp"><span id="editAvatarNameCount">0</span>/40 · 不能为空，保存前会去掉首尾空格。</div>
                         </div>
                         <div class="mb-3">
                             <label class="form-label" for="editAvatarDescription">描述</label>
-                            <textarea class="form-control" name="description" id="editAvatarDescription" rows="2"></textarea>
+                            <textarea class="form-control" name="description" id="editAvatarDescription" rows="2" maxlength="200"></textarea>
                         </div>
                     </form>
                     <div class="alert alert-danger d-none" id="editError"></div>
@@ -4689,8 +4730,10 @@
         }
 
         function avatarDisplayName(id) {
-            const name = avatarMap[id]?.name || id;
-            return id.startsWith('tpl_') ? name.replace(/\s*[（(]\s*T\d+\s*模板\s*[)）]\s*$/i, '') || id : name;
+            const raw = String(avatarMap[id]?.name || '').trim();
+            // 空名称不能再退化成 avatar_id：现场认不出是哪个形象。
+            const name = raw || '未命名形象';
+            return id.startsWith('tpl_') ? name.replace(/\s*[（(]\s*T\d+\s*模板\s*[)）]\s*$/i, '') || name : name;
         }
 
         // 模板描述里的规格不少：1080p/380帧/15.2s、人脸约 148×203。
@@ -4910,13 +4953,28 @@
             if (!form.reportValidity()) return;
             const btn = document.getElementById('createSubmit');
             const errBox = document.getElementById('createError');
+            const nameInput = form.querySelector('[name=name]');
+            const idInput = form.querySelector('[name=avatar_id]');
+            const name = (nameInput.value || '').trim();
+            const avatar_id = (idInput.value || '').trim();
+            const file = form.querySelector('[name=video_file]').files?.[0];
+            let problem = '';
+            if (!name) problem = '请填写形象名称。';
+            else if (!/^[a-z0-9_-]{1,64}$/.test(avatar_id)) problem = 'Avatar ID 只能用小写字母、数字、- 或 _，1–64 位。';
+            else if (!file || !file.size) problem = '视频文件为空，请重新选择一个能正常播放的视频。';
+            else if (file.size > 100 * 1024 * 1024) problem = '视频超过 100 MiB，请压缩或换文件。';
+            if (problem) {
+                errBox.textContent = problem;
+                errBox.classList.remove('d-none');
+                return;
+            }
+            nameInput.value = name;
+            idInput.value = avatar_id;
             errBox.classList.add('d-none');
             btn.disabled = true;
             btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>提交中...';
 
             const fd = new FormData(form);
-            const avatar_id = (fd.get('avatar_id') || '').trim();
-
             try {
                 // 创建形象：一个请求完成「元数据落库 + 触发生成任务」
                 setCreateProgress('上传中', 0);
@@ -5014,13 +5072,27 @@
             form.avatar_id.value = a.avatar_id;
             form.name.value = a.name || '';
             form.description.value = a.description || '';
+            document.getElementById('editAvatarNameCount').textContent = form.name.value.length;
             document.getElementById('editError').classList.add('d-none');
             editModal.show();
         }
+        document.getElementById('editAvatarName').addEventListener('input', (e) => {
+            document.getElementById('editAvatarNameCount').textContent = e.target.value.length;
+        });
 
         async function submitEdit() {
             const form = document.getElementById('editForm');
             if (!form.reportValidity()) return;
+            const errBox = document.getElementById('editError');
+            const name = (form.name.value || '').trim();
+            // required 只挡住空输入；纯空格仍要通过这里拦下，不能静默落库。
+            if (!name) {
+                errBox.textContent = '请填写形象名称。';
+                errBox.classList.remove('d-none');
+                form.name.focus();
+                return;
+            }
+            form.name.value = name;
             const btn = document.getElementById('editSubmit');
             btn.disabled = true;
             try {
@@ -5418,16 +5490,68 @@
                 return data;
             }
 
-            function markVoiceCatalogueOffline(baseUrl) {
-                setServerStatus(false);
-                if (lastCatalogueUrl !== null && lastCatalogueUrl !== baseUrl) {
-                    // Never present another server's list as a choice on this one.
-                    currentVoices = { voices: [], uploaded_voices: [] };
-                    renderVoiceList(currentVoices);
-                    populateVoiceSelect(currentVoices);
-                    lastCatalogueUrl = null;
+            // 「连接测试」只探测输入框里的目标地址，不擅自改写「生效地址」与
+            // 已成功获取的音色快照：探测失败时保留上次成功列表，并分开显示两种状态。
+            function ttsUrlError(value) {
+                if (!value) return '请输入 TTS 服务器地址。';
+                if (!/^(https?:\/\/|\/)/.test(value)) {
+                    return '地址需以 http:// 或 https:// 开头（同源路径可用 / 开头）。';
                 }
-                document.getElementById('voiceCatalogueStale').hidden = lastCatalogueUrl === null;
+                if (/[ \t\r\n]/.test(value)) return '地址里不能有空格。';
+                return '';
+            }
+
+            function describeTtsFailure(err, baseUrl) {
+                const raw = String((err && err.message) || err || '').trim();
+                const status = (/^(\d{3})\b/.exec(raw) || [])[1];
+                if (status === '404') {
+                    return `这个地址没有返回音色列表（HTTP 404）。请检查端口是否为 8002、地址是否以 http:// 开头（当前 ${baseUrl}）。`;
+                }
+                if (status === '401' || status === '403') {
+                    return `这个地址拒绝访问（HTTP ${status}）。请换用可访问的 TTS 地址。`;
+                }
+                if (err && err.name === 'TimeoutError') {
+                    return `连接超时：${baseUrl} 不可达。请检查 TTS 服务和端口。`;
+                }
+                if (err instanceof TypeError) {
+                    return `网络连接失败：${baseUrl} 不可达。请检查地址和服务。`;
+                }
+                return raw || '未知错误';
+            }
+
+            function ttsDraftDirty() {
+                return !!lastCatalogueUrl && getBaseUrl() !== lastCatalogueUrl;
+            }
+
+            function renderConnMeta() {
+                const effective = document.getElementById('ttsEffectiveUrl');
+                const badge = document.getElementById('ttsDraftBadge');
+                const restore = document.getElementById('ttsRestoreUrl');
+                if (effective) {
+                    effective.textContent = lastCatalogueUrl
+                        ? `生效地址：${lastCatalogueUrl}`
+                        : '生效地址：未连接';
+                }
+                const dirty = ttsDraftDirty();
+                if (badge) badge.hidden = !dirty;
+                if (restore) restore.hidden = !dirty;
+            }
+
+            function showProbeResult(tone, text) {
+                const box = document.getElementById('ttsProbeResult');
+                if (!box) return;
+                box.hidden = !text;
+                box.textContent = text || '';
+                box.classList.toggle('is-error', tone === 'error');
+            }
+
+            function restoreServerUrl() {
+                const input = document.getElementById('serverUrl');
+                if (!input) return;
+                if (lastCatalogueUrl) input.value = lastCatalogueUrl;
+                else loadConfig();
+                showProbeResult('', '');
+                renderConnMeta();
             }
 
             async function probeVoiceCatalogue(check, silent) {
@@ -5435,16 +5559,26 @@
                 const id = ++voiceProbeId;
                 const current = () => id === voiceProbeId && baseUrl === getBaseUrl();
                 if (!baseUrl) {
-                    markVoiceCatalogueOffline(baseUrl);
+                    setServerStatus(false);
+                    document.getElementById('voiceCatalogueStale').hidden = lastCatalogueUrl === null;
+                    renderConnMeta();
                     if (!silent) showToast('<i class="bi bi-exclamation-triangle me-1"></i>'
                         + (check ? '请输入服务器地址' : '请先配置服务器地址'), 'error');
+                    return false;
+                }
+                const formatError = check ? ttsUrlError(baseUrl) : '';
+                if (formatError) {
+                    showProbeResult('error', formatError);
+                    if (!silent) showToast('<i class="bi bi-exclamation-triangle me-1"></i>'
+                        + escapeHtml(formatError), 'error');
                     return false;
                 }
                 if (!silent) {
                     voiceSpinnerId = id;
                     showSpinner(check ? '正在连接服务器...' : '正在获取音色库...');
                 }
-                if (check) setServerStatus(false);
+                const effectiveBase = lastCatalogueUrl;
+                const targetsEffective = !effectiveBase || baseUrl === effectiveBase;
                 try {
                     const data = await fetchVoiceCatalogue(baseUrl);
                     if (!current()) return false;
@@ -5454,7 +5588,11 @@
                     lastCatalogueUrl = baseUrl;
                     document.getElementById('voiceCatalogueStale').hidden = true;
                     setServerStatus(true);
-                    if (!silent) persistServerUrl();
+                    if (!silent) {
+                        persistServerUrl();
+                        showProbeResult('', '');
+                    }
+                    renderConnMeta();
                     loadDefaultVoice();
                     const items = currentVoiceItems;
                     if (check) {
@@ -5470,12 +5608,20 @@
                     return true;
                 } catch (e) {
                     if (!current()) return false;
-                    markVoiceCatalogueOffline(baseUrl);
-                    if (!silent) {
-                        const msg = check && e.name === 'TimeoutError'
-                            ? '连接超时：TTS 服务未启动或地址不可达' : (e.message || e);
-                        showToast(`<i class="bi bi-x-circle me-1"></i>${check ? '' : '获取失败: '}${escapeHtml(msg)}`, 'error');
+                    const human = describeTtsFailure(e, baseUrl);
+                    if (targetsEffective) {
+                        setServerStatus(false);
+                        const stale = document.getElementById('voiceCatalogueStale');
+                        stale.hidden = lastCatalogueUrl === null;
                     }
+                    if (!silent) {
+                        const context = targetsEffective
+                            ? (check ? '' : '获取失败：')
+                            : `测试地址不可达（当前仍使用 ${effectiveBase}）。`;
+                        if (check || !targetsEffective) showProbeResult('error', context + human);
+                        showToast(`<i class="bi bi-x-circle me-1"></i>${context}${escapeHtml(human)}`, 'error');
+                    }
+                    renderConnMeta();
                     console.error(check ? 'Connection error:' : 'Refresh voices error:', e);
                     return false;
                 } finally {
@@ -5491,9 +5637,11 @@
                 return probeVoiceCatalogue(false, opts.silent);
             }
 
+            // 输入框是未保存草稿：只更新「生效地址/未保存」提示，不把已连接状态和
+            // 已成功获取的音色列表清空。真正改变生效地址要等测试通过。
             document.getElementById('serverUrl').addEventListener('input', () => {
                 ++voiceProbeId;
-                markVoiceCatalogueOffline(getBaseUrl());
+                renderConnMeta();
             });
 
             function cleanVoiceLabel(desc, name) {
@@ -5885,6 +6033,7 @@
                 if (!pop.hidden) {
                     const input = document.getElementById('serverUrl');
                     if (input) input.focus();
+                    renderConnMeta();
                 }
             }
 
@@ -8754,6 +8903,7 @@
             // ==================== Init ====================
             window.addEventListener('DOMContentLoaded', () => {
                 loadConfig();
+                renderConnMeta();
                 // 打开页面自动取一次音色库；失败保持“未连接”，用户可手动重试
                 setTimeout(() => { refreshVoices({ silent: true }); }, 350);
             });
@@ -9802,6 +9952,20 @@
             }
         }
 
+        // 运维详情分级：面向页面的常显区只保留状态/时延/摘要；探测地址、主机名、
+        // 内核串、NPU 进程属于排障信息，默认折叠，且仅在浏览器已配置管理令牌时渲染。
+        function opsTokenPresent() {
+            try { return !!(window.KunyuControlToken && KunyuControlToken.get()); }
+            catch (_) { return false; }
+        }
+        function opsDetail(title, body) {
+            if (!opsTokenPresent()) {
+                return `<div class="ops-locked"><i class="bi bi-lock"></i>运维详情（${escapeHtml(title)}）需配置管理令牌后显示。</div>`;
+            }
+            return `<details class="ops-detail"><summary>运维详情 · ${escapeHtml(title)}</summary>`
+                + `<div class="ops-detail-body">${body}</div></details>`;
+        }
+
         function renderLinks(links) {
             const container = $('#linksContainer');
             container.empty();
@@ -9822,11 +9986,13 @@
                             <strong>${escapeHtml(link.name || '')}
                                 <span class="text-muted fw-normal" style="font-size:11px;">${escapeHtml(link.hint || '')}</span>
                             </strong>
-                            <small title="${escapeHtml(link.url || '')}">${escapeHtml(link.url || '')}${link.detail ? ' · ' + escapeHtml(link.detail) : ''}</small>
+                            <small>${link.detail ? escapeHtml(link.detail) : '—'}</small>
                         </div>
                         <span class="link-lat ${link.status === 'down' ? 'bad' : ''}">${latency}</span>
                     </div>`);
             });
+            const urls = links.map(link => `<li><strong>${escapeHtml(link.name || '')}</strong> · <code>${escapeHtml(link.url || '—')}</code></li>`).join('');
+            container.append(opsDetail('服务链路探测地址', `<ul>${urls}</ul>`));
         }
 
         function renderMeeting(meeting, webrtc) {
@@ -9969,7 +10135,8 @@
                     ${metricItem('主机运行', fmtDuration(server.uptime_sec))}
                     ${metricItem('Swap', `${fmtBytes((server.swap || {}).used)} / ${fmtBytes((server.swap || {}).total)}`)}
                 </div>
-                <div class="text-muted mt-2" style="font-size:11px;">${escapeHtml(server.hostname || '')} · ${escapeHtml(server.platform || '')}</div>
+                ${opsDetail('主机指纹', `<div>主机名：<code>${escapeHtml(server.hostname || '—')}</code></div>`
+                    + `<div>内核：<code>${escapeHtml(server.platform || '—')}</code></div>`)}
             `);
         }
 
@@ -10011,9 +10178,9 @@
             `);
             const procs = npu.processes || [];
             if (procs.length) {
-                container.append(`<div class="npu-procs">${
+                container.append(opsDetail('NPU 进程', `<div>${
                     procs.map(p => `卡${p.npu}: ${escapeHtml(p.name || '')}(${Number(p.mem_mb || 0).toFixed(0)}MB)`).join(' · ')
-                }</div>`);
+                }</div>`));
             }
         }
 
@@ -10438,6 +10605,7 @@
                 if (name === 'tts' && !inited.tts) {
                     inited.tts = true;
                     loadConfig();
+                    renderConnMeta();
                     // 首次进入 TTS 页时静默拉一次音色库，避免一进来只看到「请先连接服务器」
                     refreshVoices({ silent: true });
                 }

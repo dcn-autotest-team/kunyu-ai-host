@@ -11,7 +11,7 @@
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#08090C">
     <script src="/assets/theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Avatar Manager - LiveTalking</title>
+    <title>Avatar Manager · Kunyu AI Meeting Host</title>
     <link href="/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="/vendor/bootstrap-icons/bootstrap-icons.css">
     <style>
@@ -256,9 +256,12 @@
     <nav class="navbar navbar-dark">
         <div class="container-fluid px-4">
             <a class="navbar-brand" href="/index-en.html">
-                <img class="kt-page-logo" data-logo-fixed src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI"> LiveTalking Avatar Manager
+                <img class="kt-page-logo" data-logo-fixed src="/assets/kutai-logo.png" alt="神州鲲泰 KUTAI"> Kunyu Avatar Manager
             </a>
-            <a href="/index-en.html" class="text-white-50 small text-decoration-none">Back to Home</a>
+            <div class="d-flex align-items-center gap-3 ms-auto">
+                <a href="/manage.html#avatars" class="text-white-50 small text-decoration-none">中文管理台</a>
+                <a href="/index-en.html" class="text-white-50 small text-decoration-none">Back to Home</a>
+            </div>
         </div>
     </nav>
 
@@ -288,11 +291,15 @@
                     <form id="createForm">
                         <div class="mb-3">
                             <label class="form-label">Name</label>
-                            <input type="text" class="form-control" name="name" placeholder="e.g. My Digital Human" required>
+                            <input type="text" class="form-control" name="name" placeholder="e.g. My Digital Human"
+                                   required maxlength="40" aria-describedby="createNameHelp">
+                            <div class="form-text" id="createNameHelp">Up to 40 characters; leading/trailing spaces are removed.</div>
                         </div>
                         <div class="mb-3">
                             <label class="form-label">Avatar ID</label>
-                            <input type="text" class="form-control" name="avatar_id" placeholder="e.g. my_avatar_001" required>
+                            <input type="text" class="form-control" name="avatar_id" placeholder="e.g. my_avatar_001"
+                                   required pattern="[a-z0-9_-]{1,64}" maxlength="64"
+                                   title="1-64 lowercase letters, digits, hyphen or underscore">
                         </div>
                         <div class="row">
                             <div class="col-7 mb-3">
@@ -304,7 +311,8 @@
                             </div>
                             <div class="col-5 mb-3">
                                 <label class="form-label">Face size <span class="text-muted small">img_size</span></label>
-                                <input type="number" class="form-control" name="img_size" id="createImgSize" value="256">
+                                <input type="number" class="form-control" name="img_size" id="createImgSize"
+                                       value="256" min="128" max="1024" step="8" required>
                             </div>
                         </div>
                         <div class="mb-3">
@@ -313,7 +321,7 @@
                         </div>
                         <div class="mb-3">
                             <label class="form-label">Description</label>
-                            <textarea class="form-control" name="description" rows="2" placeholder="Optional"></textarea>
+                            <textarea class="form-control" name="description" rows="2" maxlength="200" placeholder="Optional, up to 200 characters"></textarea>
                         </div>
                     </form>
                     <div class="alert alert-danger d-none" id="createError"></div>
@@ -351,11 +359,12 @@
                         <input type="hidden" name="avatar_id">
                         <div class="mb-3">
                             <label class="form-label">Name</label>
-                            <input type="text" class="form-control" name="name">
+                            <input type="text" class="form-control" name="name" required maxlength="40" aria-describedby="editNameHelp">
+                            <div class="form-text" id="editNameHelp"><span id="editAvatarNameCount">0</span>/40 · Required; leading/trailing spaces are removed.</div>
                         </div>
                         <div class="mb-3">
                             <label class="form-label">Description</label>
-                            <textarea class="form-control" name="description" rows="2"></textarea>
+                            <textarea class="form-control" name="description" rows="2" maxlength="200"></textarea>
                         </div>
                     </form>
                     <div class="alert alert-danger d-none" id="editError"></div>
@@ -451,6 +460,7 @@
             }
             grid.innerHTML = avatars.map(a => {
                 const id = escapeHtml(a.avatar_id);
+                const displayName = String(a.name || '').trim() || 'Unnamed avatar';
                 const enc = encodeURIComponent(a.avatar_id);
                 const prog = taskProgress[a.avatar_id];
                 const pct = prog ? Math.max(0, Math.min(100, Math.round(prog.progress || 0))) : 0;
@@ -460,21 +470,21 @@
                     <div class="glass-card avatar-card">
                         <div class="thumb-wrap">
                             ${a.thumbnail
-                                ? `<img class="avatar-thumb" alt="${id}" src="${a.thumbnail}"
+                                ? `<img class="avatar-thumb" alt="${escapeHtml(displayName)}" src="${a.thumbnail}"
                                         onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
                                    <div class="thumb-placeholder" style="display:none;"><i class="bi bi-person-bounding-box"></i></div>`
                                 : `<div class="thumb-placeholder"><i class="bi bi-person-bounding-box"></i></div>`}
                         </div>
                         <div class="avatar-body">
                             <div class="d-flex justify-content-between align-items-start">
-                                <div class="avatar-name">${escapeHtml(a.name) || id}</div>
+                                <div class="avatar-name" title="${escapeHtml(displayName)}">${escapeHtml(displayName)}</div>
                                 ${statusBadge(a.status)}
                             </div>
                             <div class="avatar-meta mt-1">
                                 <div><i class="bi bi-hash"></i> ${id}</div>
                                 <div><i class="bi bi-cpu"></i> ${escapeHtml(a.model_type) || 'Unspecified'}</div>
                             </div>
-                            ${a.description ? `<div class="avatar-meta mt-2">${escapeHtml(a.description)}</div>` : ''}
+                            ${a.description ? `<div class="avatar-meta mt-2" title="${escapeHtml(a.description)}">${escapeHtml(a.description)}</div>` : ''}
                             ${showProgress ? `
                             <div class="mt-2">
                                 <div class="d-flex justify-content-between small text-muted mb-1">
@@ -567,13 +577,28 @@
             if (!form.reportValidity()) return;
             const btn = document.getElementById('createSubmit');
             const errBox = document.getElementById('createError');
+            const nameInput = form.querySelector('[name=name]');
+            const idInput = form.querySelector('[name=avatar_id]');
+            const name = (nameInput.value || '').trim();
+            const avatar_id = (idInput.value || '').trim();
+            const file = form.querySelector('[name=video_file]').files?.[0];
+            let problem = '';
+            if (!name) problem = 'Please enter an avatar name.';
+            else if (!/^[a-z0-9_-]{1,64}$/.test(avatar_id)) problem = 'Avatar ID must be 1-64 lowercase letters, digits, hyphens or underscores.';
+            else if (!file || !file.size) problem = 'The video file is empty. Choose a playable video.';
+            else if (file.size > 100 * 1024 * 1024) problem = 'The video exceeds 100 MiB. Compress it or choose another file.';
+            if (problem) {
+                errBox.textContent = problem;
+                errBox.classList.remove('d-none');
+                return;
+            }
+            nameInput.value = name;
+            idInput.value = avatar_id;
             errBox.classList.add('d-none');
             btn.disabled = true;
             btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Submitting...';
 
             const fd = new FormData(form);
-            const avatar_id = (fd.get('avatar_id') || '').trim();
-
             try {
                 // Create avatar: one request does both metadata + generation task
                 setCreateProgress('Uploading', 0);
@@ -669,13 +694,26 @@
             form.avatar_id.value = a.avatar_id;
             form.name.value = a.name || '';
             form.description.value = a.description || '';
+            document.getElementById('editAvatarNameCount').textContent = form.name.value.length;
             document.getElementById('editError').classList.add('d-none');
             editModal.show();
         }
+        document.getElementById('editForm').querySelector('[name=name]').addEventListener('input', (e) => {
+            document.getElementById('editAvatarNameCount').textContent = e.target.value.length;
+        });
 
         async function submitEdit() {
             const form = document.getElementById('editForm');
             if (!form.reportValidity()) return;
+            const errBox = document.getElementById('editError');
+            const name = (form.name.value || '').trim();
+            if (!name) {
+                errBox.textContent = 'Please enter an avatar name.';
+                errBox.classList.remove('d-none');
+                form.name.focus();
+                return;
+            }
+            form.name.value = name;
             const btn = document.getElementById('editSubmit');
             btn.disabled = true;
             try {
