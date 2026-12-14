@@ -208,6 +208,37 @@
             display: grid; grid-template-columns: minmax(0, 1fr);
             align-items: start;
         }
+        #btnStageSidebar { width: auto; min-width: 44px; padding-inline: 10px; white-space: nowrap; }
+        #btnStageSidebar[hidden] { display: none; }
+        /* 手机普通窗口把资料接在画面下方，宽表只在卡片内部滚动。
+           不覆盖播放器，也不改共用的投屏 / 主持页样式。 */
+        .stage-layout > #stageSidebar {
+            position: relative; inset: auto; z-index: auto; min-width: 0; width: 100%;
+            margin-top: 12px; max-height: 48vh; max-height: 48dvh;
+            padding: 0; border: 1px solid var(--kt-border); border-radius: 16px;
+            background: var(--kt-surface-solid); transform: none;
+        }
+        .stage-layout > #stageSidebar .ss-head { padding: 8px 12px 8px 16px; gap: 8px; }
+        .stage-layout > #stageSidebar .ss-body { padding: 12px 16px; }
+        .stage-layout > #stageSidebar .ss-title { overflow: hidden; text-overflow: ellipsis; }
+        .stage-layout > #stageSidebar .ss-close { width: 44px; height: 44px; }
+        .stage-layout > #stageSidebar .ss-cites { max-height: 10vh; padding: 6px 16px; overflow-y: auto; }
+        @media (max-height: 500px) {
+            .stage-layout > #stageSidebar .ss-scroll-hint { display: none; }
+        }
+        @media (max-width: 450px) {
+            #btnStageSidebar { padding-inline: 4px; }
+            .stage-layout > #stageSidebar .ss-auto { display: none; }
+            .header-inner:has(#btnStageSidebar:not([hidden])) { padding-inline: 10px; }
+        }
+        @media (max-width: 385px) {
+            .header-inner:has(#btnStageSidebar:not([hidden])) #homeVoiceStart { padding-inline: 6px; }
+            #btnStageSidebar { padding: 0; }
+            #btnStageSidebar span { display: none; }
+            .header-inner:has(#btnStageSidebar:not([hidden])) .brand img[data-brand-theme] {
+                max-width: clamp(54px, 100vw - 256px, 102px); height: auto;
+            }
+        }
         #videoFrame.has-sidebar .video-caption {
             right: calc(min(38%, 400px) + 28px);
         }
@@ -230,8 +261,8 @@
             background-image: linear-gradient(90deg, transparent 62%,
                                               rgba(255, 255, 255, .028) 62%);
         }
-        /* 未开会时画面上是品牌海报（.cover-slide），不是 #video：这时没有“数字人
-           可让位”，资料层按浮层处理（见 stage-sidebar.css 的待机覆盖），不裁海报。 */
+        /* 普通窗口的待机封面也让出右栏。沿用 contain，不裁封面、不改正式投影。 */
+        #videoFrame.graphic-side.personal-sidebar #videoEmpty { right: 38%; }
         #videoFrame.has-graphic.graphic-side .video-caption {
             right: calc(38% + 24px);
         }
@@ -1482,6 +1513,8 @@
         <span class="brand-product">鲲语 · AI 会议主持</span>
         <nav class="nav" aria-label="工作台">
             <button id="homeVoiceStart" type="button" aria-haspopup="dialog" hidden>和 AI 对话</button>
+            <button id="btnStageSidebar" class="nav-trigger" type="button" aria-controls="stageSidebar"
+                    aria-expanded="false" aria-label="屏幕资料" onclick="toggleStageSidebar()" hidden><span>屏幕</span>资料</button>
             <div class="nav-menu" id="manageMenu">
                 <button type="button" class="nav-trigger" id="manageTrigger" aria-label="管理工作台" title="管理工作台" aria-haspopup="menu" aria-expanded="false" aria-controls="manageDropdown" onclick="toggleManageMenu(event)">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true">
@@ -4039,13 +4072,72 @@ function sidebarMaxColumns(blocks) {
     return cols;
 }
 
-function sidebarSafeAreaClass(on, wide) {
+// 普通首页的阅读偏好只影响本机窗口。投屏、会场内嵌和只读观众仍按节目排版。
+function isPersonalStagePage() {
+    const q = new URLSearchParams(location.search);
+    return window.self === window.top && !programOutputRequested && !isDisplayPage()
+        && q.get('director_screen') !== '1' && q.get('viewer') !== '1'
+        && !['display', 'viewer'].includes(q.get('role'))
+        && !document.fullscreenElement && !document.body.classList.contains('bigscreen-on');
+}
+
+const sidebarNarrow = window.matchMedia('(max-width: 900px)');
+const sidebarToggle = document.getElementById('btnStageSidebar');
+const sidebarStorage = 'kunyu_sidebar_closed_v1:' + location.pathname;
+let sidebarView = null;
+
+function syncSidebarWindow() {
+    const local = isPersonalStagePage();
+    const side = document.getElementById('stageSidebar');
+    const open = !!sidebarView && !(local && sidebarView.closed);
+    sidebarToggle.hidden = !local || !sidebarView;
+    sidebarToggle.setAttribute('aria-expanded', String(open && local));
+    const inline = local && sidebarNarrow.matches;
+    document.getElementById('videoFrame').classList.toggle('personal-sidebar', open && local && !inline);
+    if (!sidebarView) return;
+    const layout = document.querySelector('.stage-layout');
+    const target = inline ? layout : document.getElementById('videoFrame');
+    if (side.parentElement !== target) {
+        const focus = side.contains(document.activeElement) && document.activeElement;
+        target.appendChild(side);
+        if (focus && open && local) focus.focus({preventScroll: true});
+    }
+    if (open) revealSidebarRoot(side);
+    else side.hidden = true;
+    // 大屏使用独立 DOM。窗口收起或下移后，不给资料预留视频宽度，也不隐藏字幕。
+    sidebarSafeAreaClass(true, sidebarView.wideTable, open && !inline);
+    setStageGraphicLayout(!!sidebarView.layout, sidebarView.layout, open && !inline);
+    layout.classList.toggle('has-sidebar', open);
+    const sheet = !local && sidebarNarrow.matches;
+    document.body.classList.toggle('sidebar-sheet-open', sheet);
+    if (sheet) document.querySelector('.stage-card')?.classList.add('stage-card-static');
+}
+
+function toggleStageSidebar() {
+    if (!sidebarView || !isPersonalStagePage()) return;
+    sidebarView.closed = !sidebarView.closed;
+    // 不保存资料正文、来宾身份或会话凭据；只记同一标签页收起的会议实例与图形标识。
+    try {
+        if (sidebarView.closed && sidebarView.id) sessionStorage.setItem(sidebarStorage, sidebarView.id);
+        else sessionStorage.removeItem(sidebarStorage);
+    } catch (_) { /* 禁用存储时仍可在本页开关 */ }
+    syncSidebarWindow();
+    if (sidebarView.closed) sidebarToggle.focus({preventScroll: true});
+    else document.querySelector('#stageSidebar .ss-close').focus();
+}
+sidebarNarrow.addEventListener('change', syncSidebarWindow);
+// 让位事件先于 show-agent 同一轮的 viewer 注册，下一微任务再读角色。
+window.addEventListener('kunyu-stage-media-standby', () => queueMicrotask(syncSidebarWindow));
+window.addEventListener('kunyu-stage-media-granted', syncSidebarWindow);
+
+function sidebarSafeAreaClass(on, wide, inFrame = true) {
     const frame = document.getElementById('videoFrame');
     const bigWrap = document.querySelector('.bigscreen-video-wrap');
     [frame, bigWrap].forEach((node) => {
         if (!node) return;
-        node.classList.toggle('has-sidebar', on);
-        node.classList.toggle('has-wide-table', on && !!wide);
+        const visible = on && (node !== frame || inFrame);
+        node.classList.toggle('has-sidebar', visible);
+        node.classList.toggle('has-wide-table', visible && !!wide);
     });
 }
 
@@ -4098,7 +4190,7 @@ function cancelSidebarHide() {
 // 广播资料版式：side = 数字人左 / 资料右两栏；over_shoulder = 画面右侧
 // 卡片；full = 全屏图形（只允许编导台显式 TAKE）。视频尺寸只由 CSS 构图
 // 改变，不再用“浮层盖住数字人”的做法。
-function setStageGraphicLayout(on, layout) {
+function setStageGraphicLayout(on, layout, inFrame = true) {
     const wraps = [
         document.getElementById('videoFrame'),
         document.querySelector('.bigscreen-video-wrap'),
@@ -4107,9 +4199,10 @@ function setStageGraphicLayout(on, layout) {
     const wrapClass = on ? ('graphic-' + layoutName) : '';
     wraps.forEach((node) => {
         if (!node) return;
-        node.classList.toggle('has-graphic', !!on);
+        const visible = on && (node !== wraps[0] || inFrame);
+        node.classList.toggle('has-graphic', !!visible);
         node.classList.remove('graphic-side', 'graphic-over', 'graphic-full');
-        if (wrapClass) node.classList.add(wrapClass);
+        if (visible) node.classList.add(wrapClass);
     });
     const panelClass = layoutName === 'side' ? 'is-docked'
         : layoutName === 'full' ? 'is-full' : 'is-over';
@@ -4140,18 +4233,21 @@ function showStageSidebar(payload) {
     if (!text) return;
     const headTitle = String(payload.title || '').trim();
     const sig = String(payload.sig || '');
+    const id = payload.graphicId
+        ? JSON.stringify([window.ShowAgent?.meetingInstance?.() || '', payload.graphicId]) : '';
     if (sig && sig === _sidebarDismissedSig) return;
     // 同一合成单元的 TTS start/end 都带同一份 _display_text：内容没变且
     // 面板仍可见时保留 DOM 与阅读位置；已收起时允许资料恢复后重新出现。
-    if (sig && sig === _sidebarSig && stageSidebarVisible()) {
+    if (sig && sig === _sidebarSig && sidebarView?.id === id && text === _sidebarLastText
+            && payload.layout === sidebarView.layout && stageSidebarVisible()) {
         // 这一条资料仍然有效：取消任何待执行的自动收起。
         // 若关闭计时已经开始（is-visible 已被摘掉），要把它补回来，
         // 否则会先淡出、1.5s 后再弹一次。
         cancelSidebarHide();
         stageSidebarRoots().forEach((root) => {
-            if (!root || root.hidden) return;
+            if (!root) return;
             setSidebarHeadTitle(root, headTitle);
-            revealSidebarRoot(root);
+            if (!root.hidden) revealSidebarRoot(root);
         });
         return;
     }
@@ -4180,7 +4276,7 @@ function showStageSidebar(payload) {
         sidebarFill(root, pageBlocks, kind, payload.citations || [], { silent });
         setSidebarHeadTitle(root, headTitle);
         root.classList.toggle('has-wide-table', wideTable);
-        revealSidebarRoot(root);
+        if (root.id === 'bigscreenSidebar') revealSidebarRoot(root);
         shown = true;
     });
     if (!shown) return;
@@ -4194,18 +4290,15 @@ function showStageSidebar(payload) {
         clearTimeout(_sidebarFrameTimer);
         _sidebarFrameTimer = null;
     }
-    sidebarSafeAreaClass(true, wideTable);
-    // 只有 Show Control 的资料带 layout；旧的 host/channel 路径保持原覆盖层。
-    if (payload.layout) setStageGraphicLayout(true, payload.layout);
-    const sheetMode = !!(window.matchMedia
-        && window.matchMedia('(max-width: 900px)').matches);
-    document.body.classList.toggle('sidebar-sheet-open', sheetMode);
-    if (sheetMode) {
-        const stageCard = document.querySelector('.stage-card');
-        if (stageCard) stageCard.classList.add('stage-card-static');
+    let closed = !!id && sidebarView?.id === id && sidebarView.closed;
+    if (sidebarView?.id !== id) {
+        try {
+            if (id && !sidebarView && sessionStorage.getItem(sidebarStorage) === id) closed = true;
+            else sessionStorage.removeItem(sidebarStorage);
+        } catch (_) {}
     }
-    const layout = document.querySelector('.stage-layout');
-    if (layout) layout.classList.add('has-sidebar');
+    sidebarView = { id, closed, wideTable, layout: payload.layout };
+    syncSidebarWindow();
 }
 
 function hideStageSidebar(clear, options) {
@@ -4222,6 +4315,15 @@ function hideStageSidebar(clear, options) {
         return;
     }
     _sidebarShownAt = 0;
+    if (!sidebarToggle.hidden && (document.activeElement === sidebarToggle ||
+            document.activeElement?.closest('#stageSidebar'))) {
+        document.getElementById('manageTrigger').focus({preventScroll: true});
+    }
+    if (sidebarView?.closed && sidebarView.id) {
+        try { sessionStorage.removeItem(sidebarStorage); } catch (_) {}
+    }
+    sidebarView = null;
+    syncSidebarWindow();
     setStageGraphicLayout(false);
     stageSidebarRoots().forEach((root) => concealSidebarRoot(root, clear));
     if (_sidebarFrameTimer) clearTimeout(_sidebarFrameTimer);
@@ -4237,6 +4339,10 @@ function hideStageSidebar(clear, options) {
 }
 
 function closeStageSidebar() {
+    if (sidebarView && isPersonalStagePage()) {
+        if (!sidebarView.closed) toggleStageSidebar();
+        return;
+    }
     // 记住用户关掉的是哪一条；同一句的 start/end 重复事件不再弹回。
     _sidebarDismissedSig = _sidebarSig;
     // 焦点在面板里时关闭，把焦点还给触发它的按钮，避免下一次 Tab 从页首开始。
@@ -4288,6 +4394,7 @@ function applyProgramGraphic(graphic, scene) {
         text: program.text,
         citations: program.citations || [],
         source: 'show',
+        graphicId: /^[\w.-]{1,96}$/.test(program.id || '') ? String(program.id) : '',
         sig: 'show|' + String(program.id || '') + '|' + page + '/' + pages,
         page: page,
         paginate: true,
@@ -5350,6 +5457,7 @@ function leaveNativeBigscreen() {
 
 // 由 show-agent 实际应用控制状态后才获得 data-show-caption-mode；加载脚本并非已经接管。
 function syncDirectedProjection() {
+    syncSidebarWindow();
     const on = !!(programOutputRequested && document.fullscreenElement
         && window.__kunyuShowControl && document.body.hasAttribute('data-show-caption-mode')
         && document.body.classList.contains('bigscreen-on'));
@@ -5560,6 +5668,7 @@ document.addEventListener('keydown', (e) => {
     const settings = document.getElementById('captionSettings');
     if (settings && !settings.hidden) return;
     const side = document.getElementById('stageSidebar');
+    if (document.querySelector('#manageDropdown:not([hidden]), dialog[open], #guestStandby:not([hidden])')) return;
     if (side && !side.hidden) closeStageSidebar();
 }, true);
 // 客屏待机是编导台远程控制的；控制通道断掉时，现场可用 Esc 兜底退出，
