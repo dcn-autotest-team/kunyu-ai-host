@@ -362,6 +362,8 @@ async def agenda_video(request: web.Request) -> web.Response:
 def setup_programme_routes(app: web.Application) -> None:
     from server.copy_assist import setup_copy_assist
     from server.home_voice_chat import setup_home_voice_chat
+    from server.voice_design import setup_voice_design
+    setup_voice_design(app, _authorized, _meeting_is_live)
     setup_copy_assist(app, _authorized)
     setup_home_voice_chat(app, _authorized, _control_token)
     app[AGENDA_VIDEO_LOCK] = asyncio.Lock()

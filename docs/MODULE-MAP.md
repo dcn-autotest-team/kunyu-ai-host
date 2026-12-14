@@ -121,6 +121,7 @@ meeting_session.py           活跃会议的编导私有数据；不控制舞台
 rehearsal_plan.py            彩排节目单持久化（按 rundown_id 存取 plan/version）
 history_routes.py            会议历史只读 API（/api/history/meetings、单场纪要）
 programme_routes.py          节目设置 API
+voice_design.py              独立模型生成试听样音，入口 /api/tts/design，不写节目或音色库
 programme_state.py           节目级设置：下一次打开/重连画面生效
 program_supervisor.py        节目渲染健康巡检：渲染恢复时重建舞台媒体会话
 admin_metrics.py             管理后台监控采集：主机/NPU/五条链路
