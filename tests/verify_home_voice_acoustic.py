@@ -48,10 +48,17 @@ def male_reply(seconds):
     return pcm_wave(speech('awb', text, 2.24 if seconds > 1 else .32, .72))
 
 
-def pcm_wave(data):
+def opposite_reply(seconds):
+    # A near-left mic hears the left speaker even when (L+R)/2 is zero.
+    data = speech('slt', 'Hello everyone today we are reviewing the meeting agenda together',
+                  2.24 if seconds > 1 else .32, .87)
+    return pcm_wave(tuple(value for x in data for value in (x, -x)), channels=2)
+
+
+def pcm_wave(data, channels=1):
     buf = io.BytesIO()
     with wave.open(buf, 'wb') as out:
-        out.setparams((1, 2, 16000, 0, 'NONE', 'not compressed'))
+        out.setparams((channels, 2, 16000, 0, 'NONE', 'not compressed'))
         out.writeframes(struct.pack('<%dh' % len(data), *data))
     return buf.getvalue()
 
@@ -91,13 +98,17 @@ class Room extends AudioWorkletProcessor {
       let echo = 0;
       // Slowly changing delay is an interpolation, not a tone-frequency switch.
       const extra = c.moving ? 21*Math.sin(t / 2900) : 5*Math.sin(t / 3700);
-      for (const [delay, gain] of c.taps) {
+      // A speaker / Bluetooth route change alters BOTH the gain and the
+      // delay; this is still the same answer, not a new near-end voice.
+      const path = c.switchAt && t < c.switchAt ? [[1152,.16]] : c.taps;
+      for (const [delay, gain] of path) {
         const idx = n + 16000 - delay - extra, left = Math.floor(idx), w = idx - left;
         echo += gain * ((1-w)*this.history[left%16000] + w*this.history[(left+1)%16000]);
       }
       const volume = c.step ? (t < 13300 ? .19 : 1.15) : 1;
       const agc = volume * (1 + .16 * Math.sin(t/1100));
-      echo = .22 * Math.tanh(agc * echo / .22);
+      const limit = c.limit || .22;
+      echo = limit * Math.tanh(agc * echo / limit);
       s.echoEnergy += echo*echo;
       s.farEnergy += f*f;
       s.echoSamples++;
@@ -198,7 +209,7 @@ class AudioFixture(unittest.IsolatedAsyncioTestCase):
         wave_reply(.23)
 
     async def run_case(self, name, taps, *, talk=False, noise=False, after=False, manual=False,
-                       moving=False, step=False, onset=10880, near=None, reply=None):
+                       moving=False, step=False, onset=10880, near=None, reply=None, pause=False, switch_at=None, limit=None):
         question, overlap = self.question, near or self.overlap
         lab = harness.VoiceCall()
         with mock.patch.multiple(harness, INIT=INIT, tone=reply or wave_reply):
@@ -209,9 +220,20 @@ class AudioFixture(unittest.IsolatedAsyncioTestCase):
                 await page.evaluate('c => room.port.postMessage(c)', {
                     'question': samples(question), 'talk': samples(overlap) if talk else None,
                     'taps': taps, 'onset': 43840 if after else onset, 'noise': noise,
-                    'moving': moving, 'step': step,
+                    'moving': moving, 'step': step, 'switchAt': switch_at, 'limit': limit,
                     'observe': 89600 if after else 59200,
                 })
+                if pause:
+                    # Suspend both ends of the audio graph, not the page. A
+                    # real background transition must still close the mic.
+                    await lab.phase('reply')
+                    await page.wait_for_timeout(340)
+                    await page.evaluate('ctx.suspend()')
+                    frozen = await page.evaluate('ctx.currentTime')
+                    await page.wait_for_timeout(280)
+                    self.assertEqual(await page.evaluate('ctx.currentTime'), frozen)
+                    self.assertEqual(len(lab.packets), 1)
+                    await page.evaluate('ctx.resume()')
                 if manual:
                     await lab.phase('reply')
                     await page.wait_for_timeout(300)
@@ -488,6 +510,52 @@ class Stress(AudioFixture):
 
     async def test_shifted_talk(self):
         await self.run_case('later interjection', DIRECT, talk=True, onset=18100)
+
+
+class DelayedOutput(AudioFixture):
+    """AEC was reported active, but the handset still captures a late copy."""
+
+    async def test_route_change_cannot_become_a_question(self):
+        await self.run_case('speaker path changes mid-answer',
+                            [[12480,.92],[12784,-.19],[13664,.10]], switch_at=19360)
+
+    async def test_route_change_allows_real_speech(self):
+        await self.run_case('new voice over changed speaker route',
+                            [[12480,.92],[12784,-.19],[13664,.10]], switch_at=19360,
+                            talk=True, onset=17600)
+
+    # Stronger post-AEC residual than the default .22 soft clip.
+    # The same room must not self-interrupt OR suppress a real interjection.
+    reflected = [[680, 1], [2256, -.44], [2660, .27], [3100, -.18], [1780, .12], [2120, -.2]]
+
+    async def test_gain_change_without_near_end(self):
+        await self.run_case('loud route alone', self.reflected, moving=True,
+                            switch_at=19400, limit=.48, reply=male_reply)
+
+    async def test_gain_change_with_near_end(self):
+        await self.run_case('speech over loud route', self.reflected, moving=True,
+                            switch_at=19400, limit=.48, reply=male_reply, talk=True, onset=20200)
+
+    async def test_opposite_channels_do_not_restart_asr(self):
+        await self.run_case('anti-phase playback, mic near left speaker', DIRECT, reply=opposite_reply)
+
+    async def test_opposite_channels_allow_natural_interruption(self):
+        await self.run_case('interruption over anti-phase playback', DIRECT, talk=True, reply=opposite_reply)
+
+    async def test_delayed_speaker_does_not_talk_to_itself(self):
+        await self.run_case('920 ms speaker return', [[14720, .58]], moving=True)
+
+    async def test_late_output_after_explicit_stop(self):
+        # Tap before the first reflected sample arrives. One initial ASR
+        # turn only; the delayed first sentence is not a new user question.
+        await self.run_case('tap, then 920 ms speaker return', [[14720, .58]], manual=True)
+
+    async def test_pause_and_resume_keeps_one_clock(self):
+        await self.run_case('suspend and resume', ROOM_TAPS, moving=True, pause=True)
+
+    async def test_real_followup_during_delayed_speaker_return(self):
+        # The same path must not turn into a fixed post-playback mute.
+        await self.run_case('human over 920 ms return', [[14720, .58]], talk=True, after=True)
 
 
 class Alternate(AudioFixture):

@@ -20,6 +20,8 @@ from server.show_state import ShowCommandError
 MAX_BYTES = 4 * 1024 * 1024
 MAX_SEC = 60
 MAX_TEXT = 320
+PRESET_TEXT = "还剩两分钟，请留意时间。"
+PRESET_TTL = 120
 NO_STORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 
 
@@ -56,8 +58,94 @@ class StageAudio:
         self.stop_ids = OrderedDict()
         self.tasks = set()
         self.deadline = 0.0
+        self._preset = self._expiry = self._clip_profile = None
+
+    def discard_preset(self):
+        if self._expiry:
+            self._expiry.cancel()
+            self._expiry = None
+        if self._preset:
+            _, task = self._preset
+            self._preset = None
+            if not task.done():
+                task.cancel()
+                return task
+
+    async def cancel_warming(self):
+        # An edited text / uploaded WAV takes precedence. Never race two TTS calls.
+        if self._preset and not self._preset[1].done():
+            task = self.discard_preset()
+            await asyncio.gather(task, return_exceptions=True)
+
+    def preset_scope(self, lease):
+        meeting = self.bridge.state.snapshot().get("meeting") or {}
+        return (self.bridge.stage_ws, lease, meeting.get("instance_id"),
+                meeting.get("program_session_id"))
+
+    async def preset(self, request, lease, *, prepare_revision=None):
+        """One server-selected phrase. Preparation has no clip ID, URL or play grant."""
+        from server.programme_routes import _tts_profile, _synth_wav
+        warming = prepare_revision is not None
+        scope = self.preset_scope(lease)
+        profile = await _tts_profile(request)
+        if warming:
+            self.validate(lease, prepare_revision)
+            if self.busy or self.clip:
+                raise error("已有提醒在准备或播放。", 409, "busy")
+        if scope != self.preset_scope(lease) or not self.currently(lease):
+            raise error("播控已变化，提醒未播出。", 409, "cancelled")
+        if not profile[0] or not profile[1]:
+            # An implicit, unknown service default is not a reusable voice.
+            if warming:
+                raise error("请在发送时按当前节目音色合成。")
+            await self.cancel_warming()
+            audio, _, _ = await _synth_wav(request, PRESET_TEXT, 30, max_bytes=MAX_BYTES)
+            return audio, PRESET_TEXT, None
+
+        key = (scope, profile)
+        if self._preset and self._preset[0] != key:
+            if warming and not self._preset[1].done():
+                raise error("正在准备其他音色。", 409, "busy")
+            await self.cancel_warming()
+            self.discard_preset()
+
+        if not self._preset:
+            task = asyncio.create_task(_synth_wav(request, PRESET_TEXT, 30, max_bytes=MAX_BYTES))
+            self._preset = (key, task)
+            self._expiry = asyncio.get_running_loop().call_later(PRESET_TTL, self.discard_preset)
+            self.tasks.add(task)
+            def complete(done):
+                self.tasks.discard(done)
+                failed = done.cancelled() or done.exception() is not None
+                if failed and self._preset and self._preset[1] is done:
+                    self.discard_preset()
+            task.add_done_callback(complete)
+        _, task = self._preset
+        try:
+            # A lost fill-button response cannot cancel a joined, explicit send;
+            # an explicit STOP, mute, session change or disconnect still can.
+            audio, voice, _ = await (asyncio.shield(task) if warming else task)
+        except asyncio.CancelledError:
+            if task.cancelled() and not getattr(asyncio.current_task(), "cancelling", lambda: 0)():
+                raise error("提醒已取消，未播出。", 409, "cancelled")
+            raise
+        current = await _tts_profile(request)
+        if (not self._preset or self._preset[1] is not task or not self.currently(lease)
+                or self.preset_scope(lease) != scope or current != profile or voice != profile[1]):
+            if self._preset and self._preset[1] is task:
+                self.discard_preset()
+            raise error("节目或音色已变化，请重新发送。", 409, "conflict")
+        try:
+            if not audio or len(audio) > MAX_BYTES:
+                raise error("音频超过 4 MiB 或为空。", 400, "invalid")
+            wav_seconds(audio)
+        except ShowCommandError:
+            self.discard_preset()
+            raise
+        return audio, PRESET_TEXT, profile
 
     def rotate(self, online=False):
+        self.discard_preset()
         self.revoke(notify=False)
         self.key = secrets.token_urlsafe(32) if online else ""
 
@@ -118,7 +206,7 @@ class StageAudio:
 
     def abort(self):
         self.generation += 1
-        self._clip_fence = None
+        self._clip_fence = self._clip_profile = None
         self.ws = self.clip = self.lease = None
         self.request_id = None
         if self.producer is not None:
@@ -129,6 +217,9 @@ class StageAudio:
         return self.generation
 
     def revoke(self, *, notify=True):
+        # Natural completion releases playback rights, not a reusable fixed WAV.
+        if self._preset and not self._preset[1].done():
+            self.discard_preset()
         ws = self.ws
         generation = self.abort()
         if notify and ws is not None and ws is self.bridge.stage_ws and not ws.closed:
@@ -236,7 +327,7 @@ class StageAudio:
             # produce may return just bytes (WAV file) or (bytes, text) for typed
             # reminders; the typed text is forwarded so the stage can show the
             # matching caption while the clip plays.
-            raw, caption = produced if isinstance(produced, tuple) else (produced, None)
+            raw, caption, *profiles = produced if isinstance(produced, tuple) else (produced, None)
             if not self.valid(generation):
                 raise error("提醒已取消，未播出。", 409, "cancelled")
             self.validate(lease, revision, fence=fence)
@@ -245,6 +336,7 @@ class StageAudio:
             duration = wav_seconds(raw)
             clip_id = secrets.token_hex(16)
             self._clip_fence = fence
+            self._clip_profile = profiles[0] if profiles else None
             self.clip = (clip_id, raw)
             self.deadline = time.monotonic() + 8 + duration + 1
             if not await self.sync_lease() or not self.valid(generation):
@@ -297,6 +389,8 @@ class StageAudio:
             # once() has fenced the delayed send. Never silence a different
             # reminder, and never claim the stage confirmed a stop it didn't see.
             raise error("本条提醒已撤销，另一条提醒未停止。", 409, "busy")
+        if self._preset and not self._preset[1].done():
+            self.discard_preset()
         ws = self.bridge.stage_ws
         generation = self.abort()
         if not await self._send_stop(ws, generation):
@@ -333,7 +427,9 @@ async def read_file(request):
 
 
 async def produce(request):
+    lane = request.app[LANE]
     if request.content_type == "multipart/form-data":
+        await lane.cancel_warming()
         return await read_file(request), None
     if request.content_type != "application/json":
         raise error("请选择文字或 WAV 文件。", 415, "invalid")
@@ -351,6 +447,9 @@ async def produce(request):
         raise error("请输入 1 至 320 字的提醒。", 400, "invalid")
     from server.programme_routes import SynthError, _synth_wav
     try:
+        if text.strip() == PRESET_TEXT:
+            return await lane.preset(request, lane.lease)
+        await lane.cancel_warming()
         audio, _, _ = await _synth_wav(request, text.strip(), 30, max_bytes=MAX_BYTES)
         return audio, text.strip()
     except SynthError as exc:
@@ -365,6 +464,7 @@ def ending(app):
     lane = app.get(LANE)
     if lane is not None:
         lane.ending += 1
+        lane.discard_preset()
         lane.revoke()
     try:
         yield
@@ -387,6 +487,17 @@ def setup(app, bridge, authorized):
             revision = int(raw_rev) if raw_rev.isascii() and raw_rev.isdecimal() and len(raw_rev) <= 18 else None
             stopping = request.path.endswith("/stop")
             lane.validate(lease, revision, play=not stopping)
+            if request.path.endswith("/preset"):
+                # Not a preview API: no supplied text/voice, no WAV returned,
+                # and never consume a play ID or send any command to the stage.
+                if request.can_read_body:
+                    raise error("预设不接收自定义内容。", 400, "invalid")
+                from server.programme_routes import SynthError
+                try:
+                    await lane.preset(request, lease, prepare_revision=revision)
+                except SynthError as exc:
+                    raise error(exc.message, exc.status, exc.code)
+                return web.json_response({"code": 0, "data": {"prepared": True}}, headers=NO_STORE)
             request_id = h.get("X-Show-Command-Id", "")
             lane.once(lease, request_id, stopping=stopping)
             if stopping:
@@ -403,6 +514,12 @@ def setup(app, bridge, authorized):
                 or not lane.valid(lane.generation) or not lane.clip
                 or request.match_info["clip"] != lane.clip[0]):
             return web.Response(status=404, headers=NO_STORE)
+        if lane._clip_profile:
+            from server.programme_routes import _tts_profile
+            generation = lane.generation
+            current = await _tts_profile(request)
+            if not lane.valid(generation) or current != lane._clip_profile:
+                return web.Response(status=404, headers=NO_STORE)
         # A delayed commit must revalidate the same ephemeral clip immediately
         # before unmute. Keep the exact primary-stage checks; never resend WAV.
         if request.query.get("recheck") == "1":
@@ -411,5 +528,6 @@ def setup(app, bridge, authorized):
 
     app.router.add_post("/api/show/stage-audio", post)
     app.router.add_post("/api/show/stage-audio/stop", post)
+    app.router.add_post("/api/show/stage-audio/preset", post)
     app.router.add_get("/api/show/stage-audio/{clip:[0-9a-f]{32}}", fetch, allow_head=False)
     app.on_cleanup.append(lane.cleanup)

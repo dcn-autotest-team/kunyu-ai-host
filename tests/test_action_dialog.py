@@ -298,6 +298,116 @@ class GlassDialog(unittest.TestCase):
         self.p.keyboard.press("Escape")
         self.assertEqual(self.writes, [])
 
+    def test_template_preview_and_switch_show_only_user_facing_details(self):
+        # Enter from a standby homepage, not the fixture's already-connected stage.
+        self.show["avatar"] = {"desired": "disconnected", "conn": "disconnected"}
+        self.visit("index.html")
+        self.p.locator("#manageTrigger").click()
+        with self.ctx.expect_page() as opened:
+            self.p.locator('#manageDropdown a[href$="templates.html"]').click()
+        p = self.p = opened.value
+        p.on("pageerror", lambda e: self.errors.append(str(e)))
+        p.wait_for_url(self.base + "/templates.html")
+        trigger = p.get_by_role("button", name=re.compile("^预览 T07"))
+        trigger.click()
+        expect(p.locator("#tplPreviewHint")).to_contain_text("仅供预览")
+        expect(p.locator('.tpl-card[data-id=""] .use-btn')).to_be_disabled()
+        labels = p.locator("[title], [aria-label], [alt]").evaluate_all(
+            "els => els.flatMap(e => [e.title, e.getAttribute('aria-label'), e.alt]).join(' ')")
+        internal = r"MuseTalk|人脸检测|\d+\s*帧|\d+×\d+|\d+fps|01-30-|data/avatar|tpl_\w+|wave_stage_man"
+        self.assertNotRegex(p.locator("body").inner_text() + labels, internal)
+        p.keyboard.press("Escape")
+        expect(trigger).to_be_focused()
+        trigger.press("Enter")
+        p.locator("#tplPreviewDismiss").click()
+        expect(trigger).to_be_focused()
+        self.assertFalse(self.writes)
+
+        button = p.locator('.tpl-card[data-id="tpl_stage_man_illustrated"] .use-btn')
+        button.click()
+        dialog = self.verify_box()
+        expect(dialog).to_contain_text("T04")
+        self.assertNotRegex(dialog.inner_text(), internal)
+        self.defer = True
+        with p.expect_request("**/api/avatar/activate"):
+            self.answer(True)
+        expect(p.locator("#switchMask")).to_contain_text("T04")
+        self.assertNotRegex(p.locator("#switchMask").inner_text(), internal)
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(json.loads(self.writes[0][2]), {"avatar_id": "tpl_stage_man_illustrated"})
+        self.held.pop().fulfill(status=500, json={"code": -1, "msg": "fixture-private-diagnostic"})
+        notice = self.verify_box("yes")
+        expect(notice).to_contain_text("核对当前形象")
+        expect(notice).not_to_contain_text("fixture-private-diagnostic")
+        self.answer(True)
+        expect(button).to_be_focused()
+        expect(p.locator("#switchMask")).not_to_be_visible()
+
+    def test_template_status_failure_allows_preview_then_recovers(self):
+        p = self.p
+        p.route("**/api/host/status", lambda route: route.fulfill(
+            status=403, json={"code": -1, "msg": "fixture-private-diagnostic"}))
+        self.visit("templates.html")
+        expect(p.locator("#currentLine")).to_contain_text("仅可预览")
+        expect(p.locator("body")).not_to_contain_text("fixture-private-diagnostic")
+        expect(p.locator(".use-btn:enabled, #restoreTemplate:enabled")).to_have_count(0)
+        p.get_by_role("button", name=re.compile("^预览 T16")).click()
+        p.locator("#tplPreviewClose").click()
+        p.unroute("**/api/host/status")
+        p.route("**/api/avatar", lambda route: route.fulfill(json={"code": 0, "data": {
+            "avatars": [{"avatar_id": "fixture-private-identifier", "renderable": True}]}}))
+        p.reload(wait_until="domcontentloaded")
+        expect(p.locator("#currentLine")).to_contain_text("其他形象")
+        expect(p.locator("body")).not_to_contain_text("fixture-private-identifier")
+        expect(p.locator(".use-btn:enabled")).to_have_count(9)
+        p.locator("#restoreTemplate").click()
+        expect(self.verify_box()).to_contain_text("品牌舞台原版")
+        self.answer()
+        self.assertFalse(self.writes)
+
+    def test_template_meeting_starts_while_confirming(self):
+        p = self.p
+        p.clock.install()
+        status = {"running": False}
+        p.route("**/api/host/status", lambda r: r.fulfill(json={"code": 0, "data": status}))
+        self.visit("templates.html")
+        p.locator(".use-btn").first.click()
+        self.verify_box()
+        status["brain"] = {"state": "discussing"}
+        p.clock.fast_forward(5100)
+        expect(p.locator("#meetingHint")).to_be_visible()
+        self.answer(True)
+        expect(self.verify_box("yes")).to_contain_text("未切换")
+        self.answer(True)
+        expect(p.locator(".use-btn:enabled, #restoreTemplate:enabled")).to_have_count(0)
+        self.assertFalse(self.writes)
+
+    def test_template_late_success_or_error_cannot_override_newer_status(self):
+        p = self.p
+        self.visit("templates.html")
+        button = p.locator(".use-btn").first
+        expect(button).to_be_enabled()
+        # Hold the first poll while the second one completes. Release the old
+        # success after a meeting/denial, then an old failure after recovery.
+        stale = []
+
+        def respond(route):
+            if not stale:
+                stale.append(route)
+                return
+            route.fulfill(status=newer, json={"code": 0, "data": {"running": busy}})
+
+        p.route("**/api/host/status", respond)
+        for newer, busy, older in [(200, True, 200), (403, False, 200), (200, False, 503)]:
+            p.evaluate("() => { window.slowPoll = refreshState(); }")
+            p.evaluate("refreshState()")
+            stale.pop().fulfill(status=older, json={"code": 0, "data": {"running": False}})
+            p.evaluate("window.slowPoll")
+            self.assertEqual(button.is_enabled(), not busy and newer == 200)
+            if newer == 403:
+                expect(p.locator("#currentLine")).to_contain_text("仅可预览")
+        self.assertFalse(self.writes)
+
     def test_delayed_request_and_cancel(self):
         for page,action,method,endpoint in [
             ("avatar.html","deleteTask","DELETE","/api/avatar/task/safe-t1"),

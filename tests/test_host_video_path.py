@@ -139,6 +139,119 @@ class HostVideoPath(unittest.TestCase):
         self.assertIn("画面已打开", self.page.locator("#sessionBadgeText").text_content())
         self.assertEqual(self.posts.count("/offer"), 1)
 
+    def test_fullscreen_escape_and_tap_keep_the_receiver(self):
+        self.page.evaluate("""() => {
+            const v = document.getElementById('video');
+            Object.defineProperties(v, {readyState:{value:2}, videoWidth:{value:320},
+                videoHeight:{value:180}});
+            v.dispatchEvent(new Event('resize'));
+            window.initialReceiver = {peer: pc, stream: v.srcObject};
+        }""")
+        for width, method in ((1366, "Escape"), (390, "button")):
+            self.page.set_viewport_size({"width": width, "height": 850})
+            self.page.locator("#btnStage").click()
+            self.page.wait_for_function("document.fullscreenElement === document.getElementById('stage')")
+            if method == "Escape":
+                self.page.keyboard.press("Escape")
+            else:
+                button = self.page.locator("#stage").get_by_role("button", name="退出大屏", exact=True)
+                self.assertGreaterEqual(button.bounding_box()["height"], 44)
+                button.click()
+            self.page.wait_for_function("!document.fullscreenElement")
+            self.assertTrue(self.page.evaluate("""stagePhase === 'live' && sessionid === 'same-sid'
+                && pc === initialReceiver.peer && video.srcObject === initialReceiver.stream
+                && pc.signalingState === 'stable'"""))
+            self.assertEqual(self.posts.count("/offer"), 1)
+        self.page.keyboard.press("Escape")
+        self.assertFalse(self.page.evaluate("!!document.fullscreenElement"))
+
+    def test_exit_reachable_while_still_waiting_for_first_frame(self):
+        self.page.set_viewport_size({"width": 390, "height": 850})
+        self.page.locator("#btnStage").click()
+        self.page.wait_for_function("document.fullscreenElement === document.getElementById('stage')")
+        self.assertTrue(self.page.locator("#videoStatus").is_visible())
+        self.page.locator("#stage").get_by_role("button", name="退出大屏", exact=True).click()
+        self.page.wait_for_function("!document.fullscreenElement")
+        self.assertTrue(self.page.evaluate("""stagePhase === 'delayed' && sessionid === 'same-sid'
+            && pc.signalingState === 'stable'"""))
+        self.assertTrue(self.page.locator("#btnStart").is_disabled())
+        self.assertEqual(self.posts.count("/offer"), 1)
+
+    def test_escape_outside_fullscreen_never_opens_or_closes_media(self):
+        self.page.keyboard.press("Escape")
+        self.assertTrue(self.page.evaluate("""!document.fullscreenElement && stagePhase === 'delayed'
+            && sessionid === 'same-sid' && pc.signalingState === 'stable'"""))
+        self.assertEqual(self.posts.count("/offer"), 1)
+
+    def open_caption_channel(self):
+        self.page.add_script_tag(path=str(HOST.parent / "assets/js/caption-text.js"))
+        self.page.evaluate("""() => {
+            dc.readyState = 'open';
+            window.cue = (status, extra = {}) => dc.onmessage({data: JSON.stringify({
+                speaker: 'host', text: '开场彩排。', status, _remote_speech_id: 0, ...extra
+            })});
+            cue('start');
+        }""")
+        self.assertIn("开场", self.page.locator("#captionFinal").text_content())
+
+    def test_idle_poll_does_not_cut_off_speech_or_restart_the_hold(self):
+        self.open_caption_channel()
+        self.page.evaluate("refreshStatus()")
+        self.page.evaluate("refreshStatus()")
+        self.assertIn("开场", self.page.locator("#captionFinal").text_content())
+        self.assertEqual(self.page.evaluate("_aiState"), "speaking")
+        self.page.evaluate("cue('end'); window.holdTimer = _capTimer")
+        self.page.evaluate("refreshStatus()")
+        self.assertIn("开场彩排。", self.page.locator("#captionFinal").text_content())
+        self.assertTrue(self.page.evaluate("!!holdTimer && holdTimer === _capTimer"))
+        self.page.wait_for_function("!captionFinal.textContent", timeout=6500)
+
+    def test_idle_cancel_and_close_still_clear_even_if_end_arrives_late(self):
+        self.open_caption_channel()
+        self.page.evaluate("refreshStatus()")
+        self.assertTrue(self.page.evaluate("_ttsSpeaking"))
+        self.page.evaluate("cue('end', {cancelled:true}); cue('end')")
+        self.assertEqual(self.page.locator("#captionFinal").text_content(), "")
+        self.page.evaluate("cue('start', {_remote_speech_id: 1})")
+        self.assertTrue(self.page.evaluate("_ttsSpeaking"))
+        self.page.evaluate("dc.onclose()")
+        self.assertEqual(self.page.locator("#captionFinal").text_content(), "")
+
+    def test_idle_poll_does_not_keep_orphan_cues_or_a_previous_meeting(self):
+        self.open_caption_channel()
+        self.page.evaluate("_capAt -= 60000")
+        self.page.evaluate("refreshStatus()")
+        self.assertEqual(self.page.locator("#captionFinal").text_content(), "")
+        status = {"running": True, "sessionid": "same-sid",
+                  "brain": {"state": "discussing", "agenda": [], "transcript": [], "host_log": []}}
+        self.page.route("**/api/host/status", lambda route: route.fulfill(json={"code": 0, "data": status}))
+        self.page.evaluate("refreshStatus()")
+        self.assertTrue(self.page.evaluate("liveMeeting"))
+        self.page.evaluate("cue('start', {_remote_speech_id: 2})")
+        self.assertTrue(self.page.evaluate("_ttsSpeaking"))
+        status = {"running": False, "brain": None}
+        self.page.evaluate("refreshStatus()")
+        self.assertEqual(self.page.locator("#captionFinal").text_content(), "")
+        self.page.evaluate("cue('start', {_remote_speech_id: 3}); pc.connectionState = 'disconnected'")
+        self.page.evaluate("refreshStatus()")
+        self.assertEqual(self.page.locator("#captionFinal").text_content(), "")
+
+    def test_idle_guard_never_retains_foreign_or_audience_lines(self):
+        self.open_caption_channel()
+        status = {"running": False, "brain": None, "sessionid": "another-session"}
+        self.page.route("**/api/host/status", lambda route: route.fulfill(json={"code": 0, "data": status}))
+        self.page.evaluate("refreshStatus()")
+        self.assertEqual(self.page.locator("#captionFinal").text_content(), "")
+        self.page.evaluate("cue('start', {_remote_speech_id: 4})")
+        status = {"running": False, "brain": None, "meeting_id": "another-meeting"}
+        self.page.evaluate("refreshStatus()")
+        self.assertEqual(self.page.locator("#captionFinal").text_content(), "")
+        status = {"running": False, "brain": None}
+        self.page.evaluate("cue('end', {_remote_speech_id: 5, speaker: 'user'})")
+        self.assertIn("会场", self.page.locator("#captionFinal").text_content())
+        self.page.evaluate("refreshStatus()")
+        self.assertEqual(self.page.locator("#captionFinal").text_content(), "")
+
     def test_stale_stats_after_retry_are_never_sent_under_new_peer(self):
         self.page.evaluate("""() => {
             pc.getStats = () => new Promise(resolve => {window.finish = resolve});

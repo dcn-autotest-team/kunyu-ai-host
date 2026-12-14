@@ -13,18 +13,22 @@
   <title>会议议程与串讲 · 鲲语编导台</title>
   <link rel="stylesheet" href="/assets/theme.css">
   <link rel="stylesheet" href="assets/meeting-agenda-desk.css?v=20261213-glass">
-  <link rel="stylesheet" href="assets/meeting-agenda-page.css?v=20261211-dedupe">
+  <link rel="stylesheet" href="assets/meeting-agenda-page.css?v=20261213-preview1&amp;presenter=1">
   <link rel="stylesheet" href="assets/meeting-flow.css?v=20261211-progress">
   <script src="/assets/theme.js?v=20261210-t1"></script>
   <script src="/assets/js/control-token.js?v=20261211-tokenpersist"></script>
-  <script defer src="assets/js/kickoff-core.js?v=20261211-programme"></script>
+  <link rel="stylesheet" href="assets/title-card.css?v=20261213-1">
+  <script defer src="assets/js/title-card.js?v=20261213-1"></script>
+  <script defer src="assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1"></script>
   <script defer src="assets/js/kickoff-desk-programs.js"></script>
   <script defer src="assets/js/meeting-agenda-live.js?v=20261211-live1"></script>
   <script defer src="assets/js/meeting-agenda-runner.js?v=2"></script>
-  <script defer src="assets/js/meeting-agenda-desk.js?v=20261213-glass"></script>
+  <script defer src="assets/js/meeting-agenda-desk.js?v=20261213-glass&amp;title_cards=1"></script>
   <script defer src="assets/js/meeting-flow.js?v=20261211-progress"></script>
   <script defer src="assets/js/console-rehearsal.js?v=20261211-lease-clock"></script>
-  <script defer src="assets/js/meeting-agenda-page.js?v=20261212-rehearsal-ux&amp;caption_paint=1"></script>
+  <script defer src="assets/js/a924-geometry.js?v=20261213-a924-shot2"></script>
+  <script defer data-rehearsal-preview src="assets/js/a924-stage-presenter.js?v=20261213-a924-shot2"></script>
+  <script defer src="assets/js/meeting-agenda-page.js?v=20261213-operator-copy-preview1&amp;caption_paint=1&amp;presenter=2"></script>
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
 <script src="assets/js/action-dialog.js?v=20261213-glass"></script>
 </head>
@@ -37,7 +41,7 @@
   <section id="agendaLive" class="agenda-live" aria-label="正式播控" hidden>
     <span class="agenda-live-dot" aria-hidden="true"></span>
     <span id="agendaLiveState" class="agenda-live-state" role="status">隔离彩排 · 未接正式播控</span>
-    <button type="button" id="agendaLiveConnect" class="agenda-live-btn">接正式播控</button>
+    <button type="button" id="agendaLiveConnect" class="agenda-live-btn">接管正式播控</button>
     <button type="button" id="agendaLiveRelease" class="agenda-live-btn quiet" hidden>交还播控</button>
   </section>
   <div class="agenda-programme" id="agendaProgramme">

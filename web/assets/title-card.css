@@ -1,0 +1,68 @@
+/* The miniature and the output use the same artwork and proportional type.
+   No per-meeting images, remote fonts or motion on a projected title. */
+.kt-title-edit[hidden], .kt-title-card[hidden] {display:none!important}
+.kt-title-edit {
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);
+  gap:12px; align-items:center; min-width:0; margin-block:10px;
+}
+.kt-title-edit > label {min-width:0; margin:0}
+.kt-title-edit select {display:block; width:100%; min-width:0; min-height:44px; margin-top:5px}
+@media(max-width:540px) {
+  .kt-title-edit {grid-template-columns:minmax(0,1fr); gap:8px}
+  .kt-title-edit > label:has(select) {display:flex; align-items:center; justify-content:space-between; gap:6px}
+  .kt-title-edit > label select {width:auto; max-width:62%; margin-top:0}
+}
+.kt-title-card {
+  width:100%; min-width:0; aspect-ratio:16/9; position:relative;
+  overflow:hidden; border-radius:8px;
+  box-shadow:0 0 0 1px var(--kt-border, #8884);
+}
+.ma-main > .kt-title-card {max-width:560px; margin:14px auto}
+.screen-body > .kt-title-card {margin:10px 0}
+.preview .screen-body.has-title-card[data-mode="idle"] {padding-inline-end:clamp(14px,1.4vw,24px)}
+.preview .screen-body.has-title-card::after {display:none}
+
+/* Keep guest names, Q&A, captions and PPTs outside the title-card rules. */
+:is(#showLowerThird.is-title-card,.pic.card,.kt-title-card)[data-title-style] {
+  container-type:size; padding:0;
+  --title-size:6;
+  --title-ink:#17171b;
+  --title-art:radial-gradient(circle at 103% 95%,#fff 0 33%,#ede5e7 33% 34%,#fff 34% 36%,#e4d8da 36% 37%,#fff 37%);
+  /* theme.css uses !important for every .card, including the two monitors. */
+  background:var(--title-art)!important;
+}
+:is(#showLowerThird.is-title-card,.pic.card,.kt-title-card)[data-title-style="spotlight"] {
+  --title-ink:#fff;
+  --title-art:
+    radial-gradient(ellipse 52% 119% at 117% 69%, transparent 81%,#fff4 81.3%,transparent 81.6% 84%,#D7001B 84.2% 85%,transparent 85.3% 88%,#fff3 88.3%,transparent 88.5%),
+    radial-gradient(ellipse at 105% 60%,#5c1420 0%,transparent 44%),
+    linear-gradient(123deg,#101014 22%,#26262c 72%,#08090c);
+}
+:is(#showLowerThird.is-title-card,.pic.card,.kt-title-card)[data-title-style="summit"] {
+  --title-ink:#fff;
+  --title-art:
+    linear-gradient(146deg,transparent 0 64%,#fff3 64.1%,#fff1 64.3%,transparent 78%),
+    linear-gradient(129deg,transparent 0 72%,#69001355 72.1%,transparent 88%),
+    linear-gradient(143deg,transparent 0 82%,#fff4 82.15%,transparent 82.3%),
+    linear-gradient(114deg,#880017 0%,#c1001b 54%,#D7001B 100%);
+}
+:is(#showLowerThird.is-title-card,.pic.card,.kt-title-card)[data-title-density="long"] {--title-size:4.6}
+:is(#showLowerThird.is-title-card,.pic.card,.kt-title-card)[data-title-density="compact"] {--title-size:3.45}
+:is(#showLowerThird.is-title-card,.pic.card,.kt-title-card)[data-title-density="small"] {--title-size:2.2}
+:is(#showLowerThird.is-title-card,.pic.card,.kt-title-card)[data-title-style] > :is(b,.kt-title-text,.show-lower-name) {
+  position:absolute; inset:auto 7% 14%; margin:0; padding:0;
+  display:block; max-width:none; overflow:visible; overflow-wrap:anywhere;
+  text-align:left; text-wrap:balance; line-height:1.2; font-weight:700;
+  font-size:6vw; font-size:min(112px,calc(var(--title-size) * min(1cqw,1.77778cqh)));
+  color:var(--title-ink); text-shadow:none;
+}
+:is(#showLowerThird.is-title-card,.pic.card,.kt-title-card)[data-title-style="spotlight"] > :is(b,.kt-title-text,.show-lower-name) {
+  bottom:50%; transform:translateY(50%);
+}
+:is(#showLowerThird.is-title-card,.pic.card,.kt-title-card):is([data-title-style="spotlight"],[data-title-style="summit"]) > :is(b,.kt-title-text,.show-lower-name)::before {
+  content:""; display:block; width:9%; height:.09em; margin-bottom:.58em; background:#fff;
+}
+:is(#showLowerThird.is-title-card,.pic.card,.kt-title-card)[data-title-style="spotlight"] > :is(b,.kt-title-text,.show-lower-name)::before {background:#D7001B}
+@media (orientation:portrait) {
+  #showLowerThird.is-title-card[data-title-density="normal"] > .show-lower-name {font-size:clamp(32px,6vw,112px)}
+}

@@ -26,6 +26,7 @@
       <div class="ma-grid"><div class="ma-listbox"><h3>环节</h3><ol data-v="list"></ol></div>
       <div class="ma-main"><div class="ma-kicker" data-v="position"></div><h3 class="ma-title" data-v="title"></h3>
       <p class="ma-line" data-v="script"></p>
+      <div class="kt-title-card" data-v="titleCard" hidden><b></b></div>
       <section class="ma-deck" data-v="deck" aria-label="彩排文稿" hidden>
         <div class="ma-deck-head"><strong data-v="deckTitle"></strong><small>本机预览</small></div>
         <div class="ma-deck-page" data-v="deckPage"></div>
@@ -50,6 +51,7 @@
       <button type="button" data-a="down">下移</button><button type="button" data-a="remove">删除</button></div>
       <label>环节名称<input data-v="name" maxlength="120" required></label>
       <div class="ma-pair"><label>类型<select data-v="kind"></select></label><label>时长（分钟）<input data-v="minutes" type="number" min="0" max="180" step="1" required></label></div>
+      <div class="kt-title-edit" hidden><label>标题卡模板<select data-v="titleStyle"></select></label><div class="kt-title-card" aria-hidden="true"><b></b></div></div>
       <label>负责人<input data-v="owner" maxlength="80"></label>
       <label>主持串词<textarea data-v="content" rows="4" maxlength="4000"></textarea></label>
       <small>文稿请在编导台「编辑节目单」添加。</small><div class="ma-actions"><button type="button" class="ma-primary" data-a="save">保存环节</button></div>
@@ -72,6 +74,11 @@
     Object.entries(kinds).forEach(([value,label]) => labelOption(el('kind'),value,label));
     presets.forEach(p=>labelOption(el('preset'),p.id,p.label)); el('preset').value=def.id;
 
+    const cards = root.KunyuTitleCard;
+    cards?.setup(el('titleStyle'));
+    function showTitleEdit(){
+      cards?.edit(el('titleStyle'),el('kind').value!=='fixed' && !cueBy(chosen)?.deck,el('name').value);
+    }
     let deckKey='', deckPage=1, reading=null;
     function showDeck(cue,force=false){
       const d=cue?.deck, panel=el('deck'), surface=el('deckPage');
@@ -110,7 +117,7 @@
       text('summary',plan.cues.length+' 个环节 · '+core.layout(plan.cues).total+' 分钟');
       text('mode',(runMode==='live'&&controller?'正式主持':runMode==='auto'?'一次播完':'本机彩排')+' · '+(phaseText[phase]||'状态未知'));
       text('position',current?(locked?'当前':'预览')+' '+String(idx+1).padStart(2,'0')+' / '+String(plan.cues.length).padStart(2,'0')+' · '+kinds[current.kind]:'无可执行环节');
-      text('title',current?.title||'尚无环节');showDeck(current);
+      text('title',current?.title||'尚无环节');showDeck(current);cards?.cue(el('titleCard'),current);
       text('script',current?.content||'未填写串词，等待人工推进。');
       text('next',next?'下一项：'+next.title:'已到最后一项');
       const list=el('list'),ids=new Set(plan.cues.map(c=>c.id));
@@ -136,6 +143,7 @@
       const c=cueBy(chosen), idx=plan.cues.indexOf(c), picker=el('choose');picker.replaceChildren();
       plan.cues.forEach((x,i)=>labelOption(picker,x.id,(i+1)+'. '+x.title));
       picker.value=c.id;el('name').value=c.title;el('kind').value=c.kind;el('minutes').value=c.minutes;
+      el('titleStyle').value=c.titleStyle||'';showTitleEdit();
       el('owner').value=c.owner;el('content').value=c.content;dirty=false;
       bt('up').disabled=idx===0;bt('down').disabled=idx===plan.cues.length-1;
       bt('remove').disabled=plan.cues.length===1;bt('add').disabled=plan.cues.length>=64;bt('save').disabled=true;
@@ -199,7 +207,10 @@
     const choose=el('choose'),file=el('file');
     let draftEpoch=0;
     function onInput(e){
-      if(['name','kind','minutes','owner','content'].includes(e.target.dataset.v)&&editing()){dirty=true;draftEpoch++;bt('save').disabled=false;}
+      if(['name','kind','minutes','owner','content','titleStyle'].includes(e.target.dataset.v)&&editing()){
+        dirty=true;draftEpoch++;bt('save').disabled=false;
+        if(['name','kind','titleStyle'].includes(e.target.dataset.v))showTitleEdit();
+      }
     }
     async function onChange(e){
       if(e.target===choose){const value=choose.value;if(!await okayToLose()){choose.value=chosen;return;}chooseEditor(value);note('',true);}
@@ -213,6 +224,7 @@
     function onSubmit(e){
       e.preventDefault();if(!editing()||!dirty||!form.reportValidity())return;
       const patch={title:el('name').value,kind:el('kind').value,minutes:el('minutes').valueAsNumber,owner:el('owner').value,content:el('content').value};
+      if(cards)patch.titleStyle=el('titleStyle').value;
       if(action({type:'edit',id:chosen,patch},chosen))note('本环节已更新。',true);
     }
     async function onClick(e){

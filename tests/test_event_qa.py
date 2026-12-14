@@ -11,6 +11,7 @@ import shutil
 import tempfile
 import unittest
 from datetime import datetime, timedelta
+from html.parser import HTMLParser
 from pathlib import Path
 from unittest.mock import patch
 
@@ -915,8 +916,20 @@ class TestQaRoutes(TempEnvMixin, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 400)
 
 
+class _QaScripts(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.sources = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script":
+            script = dict(attrs)
+            if "src" in script:
+                self.sources.append((script["src"] or "").partition("?")[0])
+
+
 class TestQaPages(unittest.TestCase):
-    """前端页面的静态约束：自包含、无外网/CDN、不碰 WebRTC 与 host 启动接口。"""
+    """观众端纯内联，管理端仅复用本地确认框；都不依赖外网、WebRTC 或 host 启动接口。"""
 
     @classmethod
     def setUpClass(cls):
@@ -952,11 +965,17 @@ class TestQaPages(unittest.TestCase):
         self.assertIn('href="/assets/brand.css"', self.console_page)
 
     def test_pages_are_self_contained(self):
-        for name, page in (
-            ("qa.html", self.qa_page),
-            ("qa-console.html", self.console_page),
+        for name, page, allowed in (
+            ("qa.html", self.qa_page, []),
+            ("qa-console.html", self.console_page, ["/assets/js/action-dialog.js"]),
         ):
-            self.assertNotIn("<script src=", page, name)
+            parser = _QaScripts()
+            parser.feed(page)
+            parser.close()
+            self.assertEqual(parser.sources, allowed, name)
+            # 新依赖不能成为例外：把共享脚本也纳入下面的离线与无媒体检查。
+            for src in allowed:
+                page += (self.web_dir.parents[1] / "web" / src.lstrip("/")).read_text(encoding="utf-8")
             self.assertNotIn("http://", page, name)
             self.assertNotIn("https://", page, name)
             for forbidden in (

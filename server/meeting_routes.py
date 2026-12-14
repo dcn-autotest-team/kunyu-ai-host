@@ -30,6 +30,7 @@ from server.meeting_registry import (
 
 logger = logging.getLogger(__name__)
 
+LIFECYCLE_LOCK = web.AppKey("host_lifecycle_lock", asyncio.Lock)
 REGISTRY_KEY = "meeting_registry"
 AUTOSTART_KEY = "meeting_autostart"
 TITLE_MAX = 300
@@ -307,10 +308,17 @@ class MeetingAutoStarter:
                 await _rtc_close(self.app, program_session_id)
             return self._fail(record, token, exc)
 
+        async with self.app[LIFECYCLE_LOCK]:
+            return await self._activate_claimed(record, token, program_session_id, created_program)
+
+    async def _activate_claimed(self, record, token, program_session_id, created_program):
+        instance_id = record["instance_id"]
         # ensure 期间被 close/人工取消：绝不把已取消的预约起成 live。
         fresh = self.registry.get(instance_id)
-        if fresh is None or fresh.get("state") != "starting":
-            if created_program:
+        active = self.registry.active()
+        if (fresh is None or fresh.get("state") != "starting"
+                or (active and active["instance_id"] != instance_id)):
+            if created_program and (active or {}).get("program_session_id") != program_session_id:
                 await _rtc_close(self.app, program_session_id)
             self.registry.release_start_claim(instance_id, token=token)
             logger.info("[MEETING] autostart canceled before runner: %s", instance_id)
@@ -483,14 +491,16 @@ async def start(request: web.Request) -> web.Response:
         except ValueError as exc:
             return _error("invalid", str(exc), 400)
         program_session_id = instance_id
-        existing = registry.get(instance_id)
+        async with request.app[LIFECYCLE_LOCK]:
+            existing = registry.get(instance_id)
         if existing is not None:
             if existing.get("state") != "live":
                 return _error("invalid", "meeting instance is not live", 409)
             record = existing
             program_session_id = existing.get("program_session_id") or instance_id
     else:
-        active = registry.active()
+        async with request.app[LIFECYCLE_LOCK]:
+            active = registry.active()
         if active is not None and active.get("state") != "starting":
             return _error("invalid", "meeting already live: " + active["instance_id"], 409)
         if active is not None:
@@ -536,81 +546,93 @@ async def start(request: web.Request) -> web.Response:
         _release_claim()
         return _error("internal", "failed to prepare programme session", 500)
 
-    from host.runner import runner  # noqa: PLC0415
-
-    try:
-        status = await asyncio.to_thread(
-            runner.start,
-            program_session_id,
-            agenda,
-            params.get("mode") or "loopback",
-            params.get("wav_path"),
-            params.get("device"),
-            instance_id,  # 第 6 个位置参数 = meeting_id（会议身份，不等于节目会话）
-            capture=params.get("capture") or "server",
-            event=event or {},
-            start_at=start_at,
-        )
-    except ValueError as exc:
-        if created_program:
-            await _rtc_close(request.app, program_session_id)
-        _release_claim()
-        return _error("invalid", str(exc), 400)
-    except Exception as exc:
-        logger.exception("[MEETING] runner.start failed:")
-        if created_program:
-            await _rtc_close(request.app, program_session_id)
-        _release_claim()
-        return _error("internal", str(exc), 500)
-
-    if prepared:
-        try:
-            record = registry.activate(instance_id, program_session_id=program_session_id,
-                                       agenda=agenda, claim_token=claim_token,
-                                       host=host)
-        except ValueError:
-            # 并发冲突：盘上已是 live 就沿用；否则不留半启动的会议。
-            existing = registry.get(instance_id)
-            if existing is None or existing.get("state") != "live":
-                try:
-                    await asyncio.to_thread(runner.stop)
-                except Exception:
-                    logger.warning("[MEETING] runner.stop failed after activate conflict:",
-                                   exc_info=True)
-                if created_program:
-                    await _rtc_close(request.app, program_session_id)
-                _release_claim()
-                return _error("invalid", "meeting instance is not starting", 409)
-            record = existing
+    # Never hold the host lock during media preparation: cancellation of a
+    # reservation, status reads and manual stop must stay available.
+    async with request.app[LIFECYCLE_LOCK]:
+        active = registry.active()
+        if ((active and active["instance_id"] != instance_id)
+                or (prepared and (not active or active["state"] != "starting"))
+                or (record and not active)):
             _release_claim()
-    elif record is None:
-        try:
-            record = registry.create(
-                event_id=event_id,
-                instance_id=instance_id,
-                program_session_id=program_session_id,
-                agenda=agenda,
-                host=host,
-            )
-        except ValueError:
-            # 并发重复：以盘上记录为准；非 live 视作冲突，且不留半启动的会议。
-            existing = registry.get(instance_id)
-            if existing is None or existing.get("state") != "live":
-                try:
-                    await asyncio.to_thread(runner.stop)
-                except Exception:
-                    logger.warning("[MEETING] runner.stop failed after create conflict:",
-                                   exc_info=True)
-                if created_program:
-                    await _rtc_close(request.app, program_session_id)
-                return _error("invalid", "meeting instance already exists", 409)
-            record = existing
+            if created_program and (active or {}).get("program_session_id") != program_session_id:
+                await _rtc_close(request.app, program_session_id)
+            return _error("invalid", "meeting changed during start", 409)
 
-    logger.info("[MEETING] started instance=%s event=%s legacy=%s prepared=%s",
-                instance_id, record.get("event_id"), legacy, prepared)
-    await _publish_meeting(request.app, record, running=True, state="discussing", phase=None)
-    return _ok({"instance_id": instance_id, "sessionid": program_session_id,
-                "meeting": record, "status": status})
+        from host.runner import runner  # noqa: PLC0415
+
+        try:
+            status = await asyncio.to_thread(
+                runner.start,
+                program_session_id,
+                agenda,
+                params.get("mode") or "loopback",
+                params.get("wav_path"),
+                params.get("device"),
+                instance_id,  # 第 6 个位置参数 = meeting_id（会议身份，不等于节目会话）
+                capture=params.get("capture") or "server",
+                event=event or {},
+                start_at=start_at,
+            )
+        except ValueError as exc:
+            if created_program:
+                await _rtc_close(request.app, program_session_id)
+            _release_claim()
+            return _error("invalid", str(exc), 400)
+        except Exception as exc:
+            logger.exception("[MEETING] runner.start failed:")
+            if created_program:
+                await _rtc_close(request.app, program_session_id)
+            _release_claim()
+            return _error("internal", str(exc), 500)
+
+        if prepared:
+            try:
+                record = registry.activate(instance_id, program_session_id=program_session_id,
+                                           agenda=agenda, claim_token=claim_token,
+                                           host=host)
+            except ValueError:
+                # 并发冲突：盘上已是 live 就沿用；否则不留半启动的会议。
+                existing = registry.get(instance_id)
+                if existing is None or existing.get("state") != "live":
+                    try:
+                        await asyncio.to_thread(runner.stop)
+                    except Exception:
+                        logger.warning("[MEETING] runner.stop failed after activate conflict:",
+                                       exc_info=True)
+                    if created_program:
+                        await _rtc_close(request.app, program_session_id)
+                    _release_claim()
+                    return _error("invalid", "meeting instance is not starting", 409)
+                record = existing
+                _release_claim()
+        elif record is None:
+            try:
+                record = registry.create(
+                    event_id=event_id,
+                    instance_id=instance_id,
+                    program_session_id=program_session_id,
+                    agenda=agenda,
+                    host=host,
+                )
+            except ValueError:
+                # 并发重复：以盘上记录为准；非 live 视作冲突，且不留半启动的会议。
+                existing = registry.get(instance_id)
+                if existing is None or existing.get("state") != "live":
+                    try:
+                        await asyncio.to_thread(runner.stop)
+                    except Exception:
+                        logger.warning("[MEETING] runner.stop failed after create conflict:",
+                                       exc_info=True)
+                    if created_program:
+                        await _rtc_close(request.app, program_session_id)
+                    return _error("invalid", "meeting instance already exists", 409)
+                record = existing
+
+        logger.info("[MEETING] started instance=%s event=%s legacy=%s prepared=%s",
+                    instance_id, record.get("event_id"), legacy, prepared)
+        await _publish_meeting(request.app, record, running=True, state="discussing", phase=None)
+        return _ok({"instance_id": instance_id, "sessionid": program_session_id,
+                    "meeting": record, "status": status})
 
 
 async def _publish_meeting(app: web.Application, record: Dict[str, Any],
@@ -622,9 +644,13 @@ async def _publish_meeting(app: web.Application, record: Dict[str, Any],
     ``phase``：starting 时为 "starting"，开局/收尾清成 None（供观众屏判断预约态）。
     """
     try:
-        from server.show_routes import SHOW_STATE, SHOW_STAGE  # noqa: PLC0415
+        from server.show_routes import ACK_TIMEOUT_SEC, SHOW_STATE, SHOW_STAGE  # noqa: PLC0415
         show_state = app.get(SHOW_STATE)
         if show_state is not None:
+            if state == "closed":
+                current = getattr(show_state, "meeting_instance_id", lambda: None)()
+                if current and current != record.get("instance_id"):
+                    return  # archive the old meeting, never overwrite a newer display
             payload = {
                 "running": running,
                 "state": state,
@@ -641,7 +667,7 @@ async def _publish_meeting(app: web.Application, record: Dict[str, Any],
             show_state.update_meeting(payload)
             bridge = app.get(SHOW_STAGE)
             if bridge is not None:
-                await bridge.broadcast_state()
+                await asyncio.wait_for(bridge.broadcast_state(), timeout=ACK_TIMEOUT_SEC)
     except Exception:  # noqa: BLE001
         logger.warning("[MEETING] publish to ShowState failed", exc_info=True)
 
@@ -660,6 +686,11 @@ async def close(request: web.Request) -> web.Response:
     except ValueError as exc:
         return _error("invalid", str(exc), 400)
 
+    async with request.app[LIFECYCLE_LOCK]:
+        return await _close_instance(request, instance_id)
+
+
+async def _close_instance(request: web.Request, instance_id: str) -> web.Response:
     registry = _registry(request)
     record = registry.get(instance_id)
     if record is None:
@@ -674,11 +705,18 @@ async def close(request: web.Request) -> web.Response:
         # 取消准备：没起过 runner，直接关记录，避免 runner.stop 对空会报错。
         status = {"running": False}
     else:
+        owner = getattr(runner, "brain", None)
+        owner_id = getattr(owner, "meeting_id", None)
+        if isinstance(owner_id, str) and owner_id and owner_id != instance_id:
+            return _error("conflict", "会议已变化，请重新确认", 409)
         try:
             status = await asyncio.to_thread(runner.stop)
         except Exception as exc:
             logger.exception("[MEETING] runner.stop failed:")
             return _error("internal", str(exc), 500)
+        if (getattr(runner, "brain", None) is not owner
+                or getattr(owner, "state", None) in ("discussing", "closing")):
+            return _error("conflict", "会议已变化或尚未结束，请刷新确认", 409)
     # 会议结束不等于把大屏关掉：节目会话保留给舞台页 idle/预览，下一场会议
     # 会用新 instance_id 但复用同一路节目；平台/display 按 instance 停止订阅。
     record = registry.close(instance_id)
@@ -730,6 +768,7 @@ def setup_meeting_routes(app: web.Application, registry: Optional[MeetingRegistr
                          *, auto_live: Optional[bool] = None,
                          auto_live_clock: Optional[Any] = None,
                          auto_live_interval: Optional[float] = None) -> None:
+    app.setdefault(LIFECYCLE_LOCK, asyncio.Lock())
     app[REGISTRY_KEY] = registry or MeetingRegistry()
     app.router.add_post("/api/meeting/prepare", prepare)
     app.router.add_post("/api/meeting/start", start)

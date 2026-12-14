@@ -28,12 +28,15 @@
     .embedded-desk #desk-tools-disclosure > summary { margin:0; width:fit-content }
     .embedded-desk .plan-actions { margin-left:auto }
   </style>
-  <script defer src="assets/js/kickoff-core.js?v=20261211-programme"></script>
+  <link rel="stylesheet" href="assets/title-card.css?v=20261213-1">
+  <script defer src="assets/js/title-card.js?v=20261213-1"></script>
+  <script defer src="assets/js/kickoff-core.js?v=20261211-programme&amp;title_cards=1"></script>
   <script defer src="assets/js/kickoff-desk-programs.js"></script>
   <script defer src="assets/js/meeting-flow.js?v=20261211-progress"></script>
   <script defer src="assets/js/kickoff-cue-word.js?v=1"></script>
   <script defer src="assets/js/rundown-source.js?v=1"></script>
-  <script defer src="assets/js/kickoff-app.js?v=20261213-ai-glass-prep"></script>
+  <script defer src="assets/js/rehearsal-plan-client.js?v=20261213-presenter-plan"></script>
+  <script defer src="assets/js/kickoff-app.js?v=20261213-ai-glass-prep&amp;title_cards=1&amp;presenter=1"></script>
   <script defer src="assets/js/agenda-sources.js?v=20261213-glass"></script>
 <link rel="stylesheet" href="assets/action-dialog.css?v=20261213-glass">
 <script src="assets/js/action-dialog.js?v=20261213-glass"></script>
@@ -202,6 +205,7 @@
             </div>
           </div>
           <label for="edit-backup">备用串词<textarea id="edit-backup" disabled name="backup" rows="2"></textarea></label>
+          <div class="kt-title-edit" hidden><label>标题卡模板<select id="edit-titleStyle" name="titleStyle" disabled></select></label><div class="kt-title-card" aria-hidden="true"><b></b></div></div>
           <fieldset class="cue-deck" id="cue-deck-box" disabled>
             <legend>本环节演示文稿</legend>
             <div class="deck-actions"><img id="cue-deck-thumb" alt="文稿预览" hidden>

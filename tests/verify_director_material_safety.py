@@ -156,12 +156,69 @@ class MaterialSafety(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.state.snapshot()["graphic"]["program"]["text"], "后来上屏")
         self.assertEqual(self.actions.count("graphic_clear"), 1)
 
-    async def test_knowledge_preview_retains_citations_and_obeys_loss_of_control(self):
-        await self.p.route("**/api/show/materials", lambda r: r.fulfill(json={"code":0,
-            "data":{"status":"found", "text":"周三验收", "citation":{"title":"项目计划"}}}))
+    async def lookup(self, *, hold_scope=False):
+        async def material_route(route):
+            data = {"scope": "live:12:morning", "status": "active"}
+            if route.request.method == "POST":
+                data.update(status="found", text="周三验收", citation={"title": "项目计划"})
+            elif hold_scope:
+                self.hold.set()
+                await self.release.wait()
+            await route.fulfill(json={"code": 0, "data": data})
+
+        await self.p.route("**/api/show/materials", material_route)
         await self.p.locator('.kb-search input').fill("何时验收")
         await self.p.locator('.kb-search').get_by_role("button", name="检索", exact=True).click()
         await self.p.get_by_role("button", name="用这段资料").click()
+
+    async def test_edit_while_rechecking_scope_never_overwrites_or_previews(self):
+        await self.lookup(hold_scope=True)
+        try:
+            await asyncio.wait_for(self.hold.wait(), 3)
+            await self.text.fill("刚刚人工纠正的文字")
+        finally:
+            self.release.set()
+        await self.p.get_by_text("文字或播控已变化", exact=False).wait_for()
+        self.assertEqual(await self.text.input_value(), "刚刚人工纠正的文字")
+        self.assertEqual(self.actions, [])
+
+    async def test_scope_reply_from_previous_meeting_cannot_stage(self):
+        before = await self.text.input_value()
+        revision = self.state.snapshot()["revision"]
+        await self.lookup(hold_scope=True)
+        try:
+            await asyncio.wait_for(self.hold.wait(), 3)
+            self.state.update_meeting({"instance_id": "next", "running": True, "started_at": 99})
+        finally:
+            self.release.set()
+        await self.p.get_by_role("button", name="用这段资料").wait_for(state="hidden")
+        self.assertEqual(self.state.snapshot()["revision"], revision)
+        self.assertEqual(await self.text.input_value(), before)
+        self.assertEqual(self.actions, [])
+
+    async def test_network_delayed_material_post_rejected_without_audit_text(self):
+        await self.text.fill("人工保留稿")
+        before = self.state.snapshot()
+
+        async def switch_meeting(route):
+            if route.request.post_data_json["action"] == "graphic_preview":
+                self.state.update_meeting({"instance_id": "next", "running": True, "started_at": 99})
+            await route.continue_()
+
+        await self.p.route("**/api/show/command", switch_meeting)
+        async with self.p.expect_response("**/api/show/command") as response:
+            await self.lookup()
+        self.assertEqual((await response.value).status, 409)
+        await self.p.get_by_text("会议已变化，请重新检索本场资料", exact=False).first.wait_for()
+        self.assertEqual(await self.text.input_value(), "人工保留稿")
+        after = self.state.snapshot()
+        self.assertEqual(after["revision"], before["revision"])
+        self.assertEqual(after["graphic"], before["graphic"])
+        self.assertEqual(self.actions, ["graphic_preview"])
+        self.assertNotIn("周三验收", str(self.state.audit_items()))
+
+    async def test_knowledge_preview_retains_citations_and_obeys_loss_of_control(self):
+        await self.lookup()
         await fixture.wait_js(self.p, "document.querySelector('.text-card small').textContent.includes('已在资料预览')")
         self.assertFalse(await self.publish.is_disabled())
         self.assertEqual(self.state.snapshot()["graphic"]["preview"]["citations"][0]["title"], "项目计划")

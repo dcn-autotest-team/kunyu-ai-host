@@ -103,6 +103,12 @@ class HostRebindRecoveryTest(unittest.TestCase):
         # A 200 for the wrong session does not promote this tab.
         self.rebind = "other"
         retry.click()
+        notice = self.page.get_by_role("dialog", name="提示")
+        expect(notice).to_contain_text("接管失败：服务端未确认本页会话")
+        expect(self.page.locator("#btnStop")).to_be_hidden()
+        notice.get_by_role("button", name="知道了").click()
+        expect(notice).to_be_hidden()
+        self.assertEqual(self.posts, [VIEWER, VIEWER])
         expect(retry).to_be_visible()
         expect(retry).to_be_enabled()
         expect(self.page.locator("#btnStop")).to_be_hidden()

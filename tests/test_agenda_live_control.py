@@ -4,6 +4,8 @@ Runs the real page scripts against a mocked Show Control endpoint set. No real
 services, no network, no render card.
 """
 import json
+import shutil
+import subprocess
 import threading
 import unittest
 from functools import partial
@@ -261,6 +263,68 @@ class AgendaLiveControl(unittest.TestCase):
         p.evaluate("window.dispatchEvent(new Event('pagehide'))")
         expect(p.locator('dialog[open]')).to_have_count(0)
         self.assertEqual(self.actions, [])
+
+    def _open_local_preview(self, video=True):
+        if not shutil.which('ffmpeg'):
+            self.skipTest('ffmpeg is required for the local media fixture')
+        p = self.p
+        p.set_viewport_size({'width': 390, 'height': 840})
+        args = ['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=d=4']
+        if video:
+            args += ['-f', 'lavfi', '-i', 'color=red:s=320x180:d=4', '-c:v', 'libvpx', '-threads', '1']
+        clip = subprocess.check_output(args + ['-c:a', 'libopus', '-f', 'webm', '-'], timeout=15)
+        def frame(route):
+            route.fulfill(content_type='image/svg+xml', headers={'X-Frame-Ts': '71'},
+                          body='<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180">'
+                               '<rect width="320" height="180" fill="black"/></svg>')
+        p.route('**/api/show/frame*', frame)
+        p.route('**/api/agenda/video', lambda r: r.fulfill(content_type='video/webm', body=clip))
+        p.route('**/api/avatar/*/stage', frame)
+        self._open()
+        p.locator('#agendaLiveConnect').click()
+        p.get_by_role('button', name='接管播控', exact=True).click()
+        expect(p.locator('#agendaLiveState')).to_contain_text('已接管 · 大屏在线')
+        expect(p.locator('#agendaLiveFrame')).to_be_visible()
+        p.locator('#agendaAudio').check()
+        p.evaluate("""() => {
+            const v = agendaProgrammeVideo;
+            window.early = false;
+            new MutationObserver(() => {
+                if (agendaAudioStatus.textContent.includes('正在串讲') &&
+                    (!v.videoWidth || v.readyState < 2 || v.paused)) window.early = true;
+            }).observe(agendaAudioStatus, {childList: true});
+        }""")
+        p.get_by_role('button', name='开始本机彩排').click()
+        p.locator('#agendaProgrammeStage').scroll_into_view_if_needed()
+        for _ in range(100):
+            if p.evaluate('agendaProgrammeVideo.currentTime > 0.72'):
+                break
+            p.wait_for_timeout(40)
+        self.assertTrue(p.evaluate('agendaProgrammeVideo.currentTime > 0.72'))
+        return p
+
+    def test_local_preview_above_stage_until_stop(self):
+        p = self._open_local_preview()
+        expect(p.locator('#agendaAudioStatus')).to_contain_text('正在串讲')
+        self.assertFalse(p.evaluate('window.early'))
+        # DOM visibility alone also passes when an opaque stage snapshot covers the video.
+        self.assertTrue(p.locator('#agendaProgrammeVideo').evaluate("""v => {
+            const r = v.getBoundingClientRect();
+            return v.videoWidth > 0 && document.elementFromPoint(r.x+r.width/2, r.y+r.height/3) === v;
+        }"""))
+        p.locator('[data-a=takeover]').click()
+        expect(p.locator('#agendaLiveFrame')).to_be_visible()
+        self.assertTrue(p.evaluate('agendaProgrammeVideo.paused && !agendaProgrammeVideo.src'))
+        self.assertEqual(self.actions, ['lease_acquire'])
+
+    def test_audio_only_clip_keeps_poster_and_does_not_claim_video(self):
+        p = self._open_local_preview(video=False)
+        expect(p.locator('#agendaAudioStatus')).to_contain_text('暂无画面')
+        expect(p.locator('#agendaProgrammeImage')).to_be_visible()
+        expect(p.locator('#agendaProgrammeCaption')).to_be_visible()
+        expect(p.locator('#agendaLiveFrame')).to_be_hidden()
+        self.assertFalse(p.evaluate('window.early || agendaProgrammeVideo.muted'))
+        self.assertEqual(self.actions, ['lease_acquire'])
 
     def test_without_params_the_page_stays_isolated(self):
         p = self.p

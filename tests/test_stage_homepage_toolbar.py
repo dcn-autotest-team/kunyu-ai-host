@@ -99,6 +99,35 @@ class StageEntryBrowser(unittest.TestCase):
                 self.fail(f"browser window still {state} after leaving the stage")
             sleep(0.02)
 
+    def test_transcript_touch_targets_copy_export_and_cancel_clear(self):
+        p = self.page
+        p.add_init_script("""Object.defineProperty(navigator, 'clipboard', {
+            value: {writeText: async text => {window.clipboardText = text;}}
+        });""")
+        for width in (320, 390, 1366):
+            for theme in ("light", "dark"):
+                with self.subTest(width=width, theme=theme):
+                    p.set_viewport_size({"width": width, "height": 844})
+                    url = "https://stage.test/index.html?theme=" + theme
+                    p.goto(url)
+                    p.evaluate("""updateStatus(true); setVideoEmpty('');
+                        recordCaption('验证触控', '鲲语');""")
+                    p.locator("#btnCaptions").click()
+                    actions = p.locator("#captionDrawer .cd-foot-actions button")
+                    self.assertTrue(actions.evaluate_all("""buttons => buttons.length === 3 && buttons.every(b => {
+                        const r = b.getBoundingClientRect();
+                        return r.width >= 44 && r.height >= 44 && r.left >= 0 &&
+                            r.right <= innerWidth && r.bottom <= innerHeight;
+                    })"""))
+                    actions.nth(0).click()
+                    self.assertIn("鲲语：验证触控", p.evaluate("clipboardText"))
+                    with p.expect_download() as export:
+                        actions.nth(1).click()
+                    self.assertIn("鲲语：验证触控", export.value.path().read_text(encoding="utf-8"))
+                    actions.nth(2).click()
+                    p.get_by_role("button", name="取消", exact=True).click()
+                    self.assertIn("验证触控", p.locator("#captionDrawer").inner_text())
+
     def test_brand_opens_fullscreen_from_standby(self):
         p = self.page
         p.goto("http://stage.test/index.html")

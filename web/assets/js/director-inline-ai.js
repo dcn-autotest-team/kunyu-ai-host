@@ -6,67 +6,115 @@
         if (!root || !field || typeof context !== 'function') throw Error('缺少台词编辑区域');
         if (root.__kunyuInlineAi) return root.__kunyuInlineAi;
         root.classList.add('inline-ai');
-        root.innerHTML = '<button type="button" data-ai-action="toggle" aria-expanded="false">AI 润色 / 问答</button>' +
-            '<div data-ai-panel hidden><div data-ai-choices>' +
-            '<button type="button" data-ai-action="polish">润色台词</button> ' +
-            '<button type="button" data-ai-action="qa">生成问答</button></div>' +
-            '<div data-ai-question-box hidden><label>提问或主题（可选）<input type="text" data-ai-question maxlength="180" placeholder="如：这项计划会给客户带来什么变化？"></label>' +
-            '<button type="button" data-ai-action="generate">生成草稿</button></div>' +
-            '<div data-ai-result hidden><label>AI 草稿<textarea data-ai-suggestion rows="4"></textarea></label>' +
-            '<button type="button" data-ai-action="adopt">采用草稿</button></div>' +
-            '<span role="status" data-ai-status></span> <button type="button" data-ai-action="cancel">取消</button></div>';
+        root.innerHTML = `
+            <div data-ai-choices>
+                <button type="button" data-ai-action="polish"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 1.7 5.3L17 12l-5.3 1.7L10 19l-1.7-5.3L3 12l5.3-1.7zM18 2l.9 2.6L21.5 5.5l-2.6.9L18 9l-.9-2.6-2.6-.9 2.6-.9z"/></svg>润色台词</button>
+                <button type="button" data-ai-action="qa">问问题</button>
+            </div>
+            <div data-ai-progress hidden><span role="status" data-ai-loading></span>
+                <button type="button" data-ai-action="stop">取消</button></div>
+            <div data-ai-panel hidden>
+                <label data-ai-question-box hidden>想问什么？
+                    <input type="text" data-ai-question maxlength="180" placeholder="输入问题，或留空生成一组问答">
+                </label>
+                <label data-ai-result hidden><span data-ai-heading></span>
+                    <textarea data-ai-suggestion rows="3"></textarea>
+                </label>
+                <span role="status" data-ai-status></span>
+                <div data-ai-footer>
+                    <button type="button" data-ai-action="cancel">取消</button>
+                    <button type="button" data-ai-action="generate" hidden>生成问答</button>
+                    <button type="button" data-ai-action="adopt" hidden>采用到台词</button>
+                </div>
+            </div>
+            <div data-ai-saved hidden><span role="status">已更新台词</span>
+                <button type="button" data-ai-action="undo">撤销</button></div>`;
         const el = key => root.querySelector('[data-ai-' + key + ']');
         const btn = key => root.querySelector('[data-ai-action="' + key + '"]');
         const panel = el('panel'), question = el('question'), result = el('result');
-        const suggestion = el('suggestion'), status = el('status'), toggle = btn('toggle');
+        const suggestion = el('suggestion'), status = el('status');
+        const choices = el('choices'), progress = el('progress'), saved = el('saved');
         const max = () => field.maxLength > 0 ? Math.min(field.maxLength, 400) : 400;
         const getScope = () => {
             const cue = context();
             return cue && typeof cue.key === 'string' && cue.key && typeof cue.title === 'string'
                 ? {key:cue.key, title:cue.title.slice(0,160)} : null;
         };
-        let active = null, review = null, opened = null;
+        let active = null, review = null, opened = null, undo = null;
         function current(source) {
             const cue = getScope();
             return !!source && !!cue && cue.key === source.key && cue.title === source.title && field.value === source.before;
         }
-        function reset() {
+        function close() {
             active?.abort();
             active = review = opened = null;
-            toggle.setAttribute('aria-expanded','false');
-            panel.hidden = true;
-            el('choices').hidden = false;
+            panel.hidden = progress.hidden = true;
+            choices.hidden = false;
             el('question-box').hidden = result.hidden = true;
-            question.value = suggestion.value = status.textContent = '';
-            root.removeAttribute('aria-busy');
-        }
-        function open() {
-            const cue = getScope();
-            if (!cue) return;
-            opened = {...cue, before:field.value};
-            panel.hidden = false;
-            toggle.setAttribute('aria-expanded','true');
+            btn('generate').hidden = btn('adopt').hidden = true;
+            question.value = suggestion.value = status.textContent = el('loading').textContent = '';
+            btn('cancel').textContent = '取消';
             btn('polish').disabled = !field.value.trim();
-            (btn('polish').disabled ? btn('qa') : btn('polish')).focus();
+            root.removeAttribute('aria-busy');
+            saved.hidden = !current(undo);
+        }
+        // The console announces a cue change immediately before replacing the field.
+        function reset() {
+            undo = null;
+            close();
+            queueMicrotask(() => { if (root.__kunyuInlineAi === controller) btn('polish').disabled = !field.value.trim(); });
+        }
+        function cancel() {
+            const opener = opened?.type;
+            close();
+            if (opener) btn(opener).focus({preventScroll:true});
+        }
+        function questionLabel() {
+            status.textContent = '';
+            btn('generate').textContent = question.value.trim() ? '生成回答' : '生成问答';
+        }
+        function open(type) {
+            const cue = getScope();
+            if (!cue || opened || type === 'polish' && !field.value.trim()) return;
+            opened = {...cue, before:field.value, type};
+            choices.hidden = saved.hidden = true;
+            if (type === 'polish') return generate();
+            panel.hidden = el('question-box').hidden = btn('generate').hidden = false;
+            questionLabel();
+            question.focus();
+        }
+        // Do not steal focus if the operator moved on while waiting.
+        function reveal(next) {
+            const stop = btn('stop');
+            if (document.activeElement !== stop) return;
+            const rect = stop.getBoundingClientRect();
+            if (rect.bottom <= 0 || rect.top >= innerHeight) return;
+            next.focus({preventScroll:true});
+            panel.scrollIntoView({block:'nearest'});
         }
         function fail(message) {
-            result.hidden = true;
+            panel.hidden = btn('generate').hidden = false;
+            el('question-box').hidden = opened.type !== 'qa';
+            btn('generate').textContent = '重试';
             status.textContent = message;
-            el('choices').hidden = false;
+            reveal(btn('generate'));
         }
-        async function generate(type) {
+        async function generate() {
             if (!current(opened)) { reset(); return; }
-            if (active || type === 'polish' && !opened.before.trim()) return;
-            const source = opened;
+            if (active || review) return;
+            const source = opened, type = source.type;
             const req = active = new AbortController();
             const ask = question.value.trim().slice(0,180);
             const body = {field:'speech', mode:type === 'qa' ? 'generate':'polish', cue:source.title, text:source.before,
                 brief:type === 'qa' ? '用本环节与原稿拟一组主持人可读的「问：」「答：」草稿。没有依据的事实不要猜，改为请嘉宾介绍。' +
                     (ask ? '提问或主题：' + ask : '') : '润色为自然、简短、可直接朗读的台词；保留原意、姓名、数字。不加说明。'};
             const limit = max();
-            el('choices').hidden = el('question-box').hidden = result.hidden = true;
-            status.textContent = '正在生成…';
+            panel.hidden = el('question-box').hidden = btn('generate').hidden = true;
+            status.textContent = '';
+            el('loading').textContent = type === 'polish' ? '正在润色…' : (ask ? '正在拟答…' : '正在生成问答…');
+            progress.hidden = false;
             root.setAttribute('aria-busy','true');
+            btn('stop').focus({preventScroll:true});
             const deadline = setTimeout(() => req.abort(), 35000);
             try {
                 const headers = {'Content-Type':'application/json'};
@@ -98,9 +146,11 @@
                 review = source;
                 suggestion.maxLength = limit;
                 suggestion.value = txt;
-                result.hidden = btn('adopt').disabled = false;
-                status.textContent = '';
-                suggestion.focus();
+                el('heading').textContent = type === 'polish' ? '润色建议' : '问答草稿';
+                btn('cancel').textContent = '不用';
+                panel.hidden = result.hidden = false;
+                btn('adopt').hidden = btn('adopt').disabled = false;
+                reveal(btn('cancel'));
             } catch (err) {
                 if (active !== req) return;
                 if (!current(source)) { reset(); return; }
@@ -111,33 +161,46 @@
                     known.includes(err?.message) ? err.message : '未收到有效草稿，请重试。原稿未变。');
             } finally {
                 clearTimeout(deadline);
-                if (active === req) { active = null; root.removeAttribute('aria-busy'); }
+                if (active === req) {
+                    active = null;
+                    progress.hidden = true;
+                    root.removeAttribute('aria-busy');
+                }
             }
         }
-        toggle.onclick = () => panel.hidden ? open() : reset();
-        btn('cancel').onclick = () => { reset(); toggle.focus(); };
-        btn('polish').onclick = () => generate('polish');
-        btn('qa').onclick = () => {
-            if (!current(opened)) { reset(); return; }
-            el('choices').hidden = true;
-            el('question-box').hidden = false;
-            status.textContent = '';
-            question.focus();
-        };
-        btn('generate').onclick = () => generate('qa');
+        btn('polish').onclick = () => open('polish');
+        btn('qa').onclick = () => open('qa');
+        btn('generate').onclick = generate;
+        btn('cancel').onclick = btn('stop').onclick = cancel;
+        question.oninput = questionLabel;
         suggestion.oninput = () => { btn('adopt').disabled = !suggestion.value.trim() || suggestion.value.length > max(); };
-        btn('adopt').onclick = () => {
-            if (!current(review)) { reset(); return; }
-            const value = suggestion.value.trim();
-            if (!value || value.length > max()) return;
-            reset();
+        function write(value) {
             field.value = value;
             field.dispatchEvent(new Event('input', {bubbles:true}));
-            field.focus();
+        }
+        btn('adopt').onclick = () => {
+            if (!current(review)) { reset(); return; }
+            const source = review, value = suggestion.value.trim();
+            if (!value || value.length > max()) return;
+            close();
+            if (value === source.before) return;
+            write(value);
+            // The input event resets older undo records, including those in copy-assist.
+            undo = {...source, before:value, original:source.before};
+            saved.hidden = !current(undo);
+            if (!saved.hidden) btn('undo').focus({preventScroll:true});
+        };
+        btn('undo').onclick = () => {
+            if (!current(undo) || opened) return;
+            write(undo.original);
+            btn(btn('polish').disabled ? 'qa' : 'polish').focus({preventScroll:true});
         };
         function keydown(event) {
-            if (event.key === 'Escape' && !panel.hidden) {
-                event.preventDefault(); event.stopPropagation(); reset(); toggle.focus();
+            if (!opened || event.isComposing || event.keyCode === 229) return;
+            if (event.key === 'Escape') {
+                event.preventDefault(); event.stopPropagation(); cancel();
+            } else if (event.target === question && event.key === 'Enter') {
+                event.preventDefault(); event.stopPropagation(); generate();
             }
         }
         root.addEventListener('keydown', keydown);
@@ -152,6 +215,7 @@
             delete root.__kunyuInlineAi;
         }};
         root.__kunyuInlineAi = controller;
+        reset();
         return controller;
     }
     window.KunyuInlineAI = Object.freeze({mount});

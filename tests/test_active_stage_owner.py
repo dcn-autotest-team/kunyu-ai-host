@@ -37,8 +37,8 @@ class OwnerPolicy(unittest.IsolatedAsyncioTestCase):
             "video":{"presented":True,"width":width,"height":height},
             "viewport":{"width":viewport_width,"height":600,"visible":visible}})
 
-    async def enter(self, owner="visitor"):
-        return await self.b.attach(self.new, owner=owner, visible=True)
+    async def enter(self, owner="visitor", *, visible=True):
+        return await self.b.attach(self.new, owner=owner, visible=visible)
 
     async def test_zero_sized_live_primary_keeps_its_media_even_against_unnamed_challenger(self):
         self.report(visible=True)
@@ -48,28 +48,33 @@ class OwnerPolicy(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.b.media_key,key)
         self.assertFalse(self.peer.closed.is_set()); self.old.close.assert_not_awaited()
 
-    async def test_hidden_rtc_primary_keeps_its_connection(self):
+    async def test_hidden_rtc_primary_yields_only_to_a_visible_successor(self):
         self.report(viewport_width=1920)
-        self.b.media_viewer=None  # RTC, not the HTTPS fallback
-        self.assertFalse(await self.enter())
-        self.old.close.assert_not_awaited()
+        self.b.media_viewer = None  # RTC, not the HTTPS fallback
+        for visible in (False, None):
+            self.assertFalse(await self.enter(visible=visible))
+            self.assertIs(self.b.stage_ws, self.old)
+            self.old.close.assert_not_awaited()
+        self.assertTrue(await self.enter(visible=True))
+        self.assertIs(self.b.stage_ws, self.new)
+        self.old.close.assert_awaited_once_with(code=4009, message=b"stage taken over")
 
     async def test_slow_js_heartbeat_but_matching_sender_keeps_media(self):
-        self.report()
+        self.report(visible=True, viewport_width=1920)
         self.now+=60000
         self.peer.last_video_send=time.monotonic()
         self.assertFalse(await self.enter())
         self.assertFalse(self.peer.closed.is_set()); self.old.close.assert_not_awaited()
 
     async def test_dead_primary_without_recent_bytes_can_yield(self):
-        self.report()
+        self.report(visible=True, viewport_width=1920)
         self.now+=60000
         self.peer.last_video_send=time.monotonic()-10
         self.assertTrue(await self.enter())
         self.assertTrue(self.peer.closed.is_set())
 
     async def test_other_programme_bytes_do_not_hold_dead_owner(self):
-        self.report()
+        self.report(visible=True, viewport_width=1920)
         self.now+=60000
         self.peer.programme_sid="not-this-programme"
         self.peer.last_video_send=time.monotonic()
@@ -80,7 +85,7 @@ class OwnerPolicy(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.enter())
 
     async def test_self_refresh_is_still_allowed(self):
-        self.report()
+        self.report(visible=True, viewport_width=1920)
         self.assertTrue(await self.enter("original"))
         self.assertTrue(self.peer.closed.is_set())
 
@@ -126,7 +131,7 @@ class OwnerPolicy(unittest.IsolatedAsyncioTestCase):
 
 
 class ActualStage(unittest.IsolatedAsyncioTestCase):
-    async def test_visible_contender_does_not_drop_media_on_hidden_projector(self):
+    async def test_visible_contender_does_not_drop_media_on_visible_projector(self):
         await self._observe_programme()
 
     async def test_recover_control_without_replacing_a_playing_media_receiver(self):
@@ -196,9 +201,19 @@ class ActualStage(unittest.IsolatedAsyncioTestCase):
                     const cb=(_,m)=>{window.fcount=m.presentedFrames;v.requestVideoFrameCallback(cb)};v.requestVideoFrameCallback(cb)}""")
                 await page.wait_for_function("fcount>0")
                 before=await page.evaluate("fcount")
+
+                async def wait_for_presented():
+                    # The media callback can precede the first validated stage
+                    # heartbeat. Require evidence through the real control WS.
+                    for _ in range(100):
+                        if state.presented_stage_sid() == "show-one":
+                            return
+                        await asyncio.sleep(.05)
+                    self.fail("Stage did not confirm presentation of show-one")
+
                 if fullscreen_exit:
                     # Native browser transition, not a mocked fullscreenElement.
-                    await page.evaluate("enterBigScreen()")
+                    await page.locator("button.brand").click()
                     await page.wait_for_function("document.fullscreenElement===document.documentElement")
                     await page.wait_for_function("bigscreenVideo.videoWidth>2")
                     await page.evaluate("document.exitFullscreen()")
@@ -206,10 +221,7 @@ class ActualStage(unittest.IsolatedAsyncioTestCase):
                     await page.wait_for_function("n=>fcount>n+2",arg=before,timeout=3500)
                     bridge = app[SHOW_STAGE]
                     incumbent = bridge.stage_ws
-                    for _ in range(100):
-                        if state.presented_stage_sid() == "show-one": break
-                        await asyncio.sleep(.05)
-                    self.assertEqual(state.presented_stage_sid(), "show-one")
+                    await wait_for_presented()
                     standby = await client.ws_connect("/api/show/ws?role=viewer")
                     try:
                         await standby.receive_json(timeout=3)
@@ -233,10 +245,7 @@ class ActualStage(unittest.IsolatedAsyncioTestCase):
                     # Drop *only* the control socket after independent real video
                     # presentation; leave the real HTTPS H.264/AAC stream untouched.
                     for _ in range(control_gaps):
-                        for _wait in range(100):
-                            if state.presented_stage_sid() == "show-one": break
-                            await asyncio.sleep(.05)
-                        self.assertEqual(state.presented_stage_sid(), "show-one")
+                        await wait_for_presented()
                         old = app[SHOW_STAGE].stage_ws
                         self.assertIsNotNone(old)
                         before = await page.evaluate("fcount")
@@ -253,11 +262,13 @@ class ActualStage(unittest.IsolatedAsyncioTestCase):
                                          "losing only control must not replace the media receiver")
                         self.assertEqual(await page.evaluate("[drivingState,sessionid]"),["live","show-one"])
                     return
-                # Actual camera-free browser decoded the original programme. Submit
-                # a minimized/zero viewport report deterministically; the control
-                # request and both WebSockets use production handlers.
-                dims=await page.evaluate("[video.videoWidth,video.videoHeight]")
-                state.update_stage_status({"sessionid":"show-one","conn":"connected","video":{"presented":True,"width":dims[0],"height":dims[1]},"viewport":{"width":0,"height":0,"visible":False}})
+                # A real visible projector must never lose the programme to
+                # another visible window. Hidden + zero size is exercised above
+                # by the separate fullscreen/watchdog case (no new operator).
+                await wait_for_presented()
+                viewport = state.snapshot()["stage"]["viewport"]
+                self.assertIs(viewport["visible"], True)
+                self.assertGreater(viewport["width"], 0)
                 incumbent=app[SHOW_STAGE].stage_ws
                 second=await client.ws_connect("/api/show/ws?role=stage&owner=other&visible=1")
                 result=await second.receive_json(timeout=3)

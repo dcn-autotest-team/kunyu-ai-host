@@ -37,7 +37,7 @@ def clean_plan(plan):
     ids = set()
     qa = 0
     for cue in plan['cues']:
-        if not isinstance(cue, dict) or set(cue) - ({'id','minutes','kind','deck'} | TEXT.keys()):
+        if not isinstance(cue, dict) or set(cue) - ({'id','minutes','kind','deck','titleStyle'} | TEXT.keys()):
             raise ValueError
         if (not match(CUE, cue.get('id')) or cue['id'] in ids or
                 cue.get('kind') not in ('fixed','human','break','qa','buffer') or
@@ -50,6 +50,9 @@ def clean_plan(plan):
             if (not isinstance(value, str) or len(value.encode('utf-16-le')) > 2*limit or
                     (key == 'title' and not value.strip())):
                 raise ValueError
+        # The classic title card is the original wire format (no extra key).
+        if 'titleStyle' in cue and cue['titleStyle'] not in ('spotlight', 'summit'):
+            raise ValueError
         deck = cue.get('deck')
         if deck is not None and (not isinstance(deck,dict) or set(deck)-{'id','title','pages','startPage'}
                 or not match(DECK,deck.get('id')) or not isinstance(deck.get('title'),str)

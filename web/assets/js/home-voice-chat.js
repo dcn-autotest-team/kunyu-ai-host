@@ -63,7 +63,7 @@
     if (!s) return;
     session = null;
     cancelAnswer(s);
-    s.reference = null; s.rendered.length = 0; s.pre = [];
+    s.reference = s.room = null; s.rendered.length = 0; s.pre = [];
     if (interrupt) interrupt.hidden = true;
     if (nextTurn) nextTurn.hidden = true;
     wings(0);
@@ -116,7 +116,8 @@
     return item.lastChild;
   }
   function listen(s) {
-    if (turnDemo) s.captureFrom = s.ctx.currentTime;
+    if (s.room) { s.room.votes.length = 0; s.room.linked = undefined; }
+    s.listenAfter = s.ctx.currentTime;
     s.interruptSamples = 0; s.pre = []; s.frames = 0; s.quiet = 0; s.talking = false; s.pcm = null; s.pcmFill = 0;
     phase(s, 'listen', '正在听，请说话…');
   }
@@ -225,6 +226,7 @@
     return bins;
   }
   function speaker(s, finish = false) {
+    if (s.room) { if (finish) s.reference = null; return 0; }
     const ref = s.reference, now = s.ctx.currentTime;
     const history = s.rendered;
     while (history.length && history[0].at < now - TAIL) history.shift();
@@ -369,6 +371,193 @@
     }
     return match >= .97 && !(calibrated && rms > 1.6 * floor) ? 'echo' : 'mixed';
   }
+  // The second input is what Web Audio actually rendered, not a scheduled WAV
+  // or a wall-clock estimate. It never leaves the browser. Reduce just the
+  // matching path to 4 kHz; ASR keeps the original 16 kHz microphone samples.
+  const WINDOW = 256, DELAY = 6400; // 64 ms frames, up to 1.6 s of delayed output
+  function rememberOutput(s, output) {
+    const ref = s.room ??= {wave:new Float32Array(DELAY+WINDOW), power:new Float32Array(DELAY+1), x:0, y:0, left:0, count:0, votes:[], path:[]};
+    const wave = ref.wave;
+    wave.copyWithin(0, WINDOW);
+    let power = 0;
+    for (let j=0; j<WINDOW; j++) {
+      let sum = 0;
+      for (let i=4*j; i<4*j+4; i++) {
+        const v = output[i];
+        power += v*v;
+        // Small speakers attenuate bass. A first-order high-pass followed
+        // by a box average retains polarity and rejects DC before decimation.
+        ref.y = v-ref.x + .9*ref.y;
+        ref.x = v;
+        sum += ref.y;
+      }
+      wave[DELAY+j] = sum/4;
+    }
+    ref.left = power > .002**2 * output.length ? wave.length : Math.max(0, ref.left-WINDOW);
+    ref.count = Math.min(wave.length, ref.count+WINDOW);
+    if (!ref.left) {
+      ref.votes.length = ref.path.length = 0;
+      ref.support = ref.linked = undefined;
+    }
+    return Math.sqrt(power/output.length);
+  }
+  // Fit a direct path and a reflection with independent polarity and gain.
+  // Each lag is normalized by its own energy. Fit only this frame: double
+  // talk cannot train a persistent filter to cancel the user on later turns.
+  function echoFit(ref, data, center) {
+    const x = ref.wave, y = new Float32Array(WINDOW);
+    let total = 0;
+    for (let j=0; j<WINDOW; j++) {
+      const i = 4*j;
+      y[j] = (data[i]+data[i+1]+data[i+2]+data[i+3])/4;
+      total += y[j]*y[j];
+    }
+    if (total < 1e-6) return {share:1};
+    const first = x.length-ref.count, energy=ref.power;
+    let sum=0;
+    for (let j=0; j<WINDOW; j++) sum += x[first+j]**2;
+    for (let p=first; p<=DELAY; p++) {
+      if (p>first) sum += x[p+WINDOW-1]**2 - x[p-1]**2;
+      energy[p]=sum;
+    }
+    let explained=0, lag=0, peak=0, aligned=0, linked=false;
+    for (let pass=0; pass<2; pass++) {
+      let best=0, offset=0, gain=0;
+      // Coarse-to-fine: find a likely delay in each 32 ms band first.
+      // Only compare all 256 samples around that peak. Bounded work on UI.
+      for (let a=first; a<=DELAY; a+=128) {
+        const b=Math.min(DELAY,a+127);
+        let top=0, near=a;
+        for (let p=a; p<=b; p++) {
+          if (energy[p]<1e-5) continue;
+          let dot=0;
+          for (let j=0; j<WINDOW; j+=4) dot+=x[p+j]*y[j]+x[p+j+2]*y[j+2];
+          if (dot*dot>top*energy[p]) { near=p; top=dot*dot/energy[p]; }
+        }
+        if (!top) continue;
+        for (let p=Math.max(first,near-2); p<=Math.min(DELAY,near+2); p++) {
+          if (energy[p]<1e-5) continue;
+          let dot=0;
+          for (let j=0; j<WINDOW; j++) dot+=x[p+j]*y[j];
+          if (!pass && Math.abs(((DELAY-p)>>7)-center)<=2 && dot*dot>aligned*energy[p])
+            aligned=dot*dot/energy[p];
+          if (dot*dot > best*energy[p]) {
+            offset=p; gain=dot/energy[p]; best=dot*gain;
+          }
+        }
+      }
+      if (!pass) {
+        lag=(DELAY-offset)>>7; // 32 ms bins at 4 kHz
+        peak=Math.sqrt(best/total);
+        // The output path can change abruptly (speaker, Bluetooth, AGC).
+        // A close match at a new delay is still our own voice. Check the
+        // fine structure at that SAME lag, not just a vowel of similar pitch.
+        if (peak>.80) {
+          let xy=0, xx=0, yy=0;
+          for (let j=1; j<WINDOW; j++) {
+            const a=x[offset+j]-x[offset+j-1], b=y[j]-y[j-1];
+            xy+=a*b; xx+=a*a; yy+=b*b;
+          }
+          linked=xy*xy>.80**2*xx*yy;
+        }
+      }
+      explained += best;
+      if (explained > .52*total || !best) break;
+      for (let j=0; j<WINDOW; j++) y[j] -= gain*x[offset+j];
+    }
+    return {share:Math.min(1, explained/total), lag, peak, linked, aligned:Math.sqrt(aligned/total)};
+  }
+  function newSpeaker(s, data, rms, voiced) {
+    const {votes,path} = s.room;
+    if (s.play && s.tapOnly) { votes.length=0; s.room.support=s.room.linked=undefined; s.pre.length=0; return false; }
+    const median = key => path.map(x=>x[key]).sort((a,b)=>a-b)[path.length>>1];
+    const center = median('lag');
+    const {share,lag,peak,aligned,linked} = rms>.012 ? echoFit(s.room,data,center) : {share:1};
+    // A vowel can match an unrelated part of the reply. Only on a stable
+    // route compare the loud new signal to that route, not to a random lag.
+    const stable = path.filter(x=>Math.abs(x.lag-center)<=2 && x.peak>.72).length>=6;
+    // Compare the crest of the microphone waveform to prior echo. A
+    // clipped speaker gain jump alone should not count as a new voice.
+    let crest = 0;
+    for (let i=0; i<data.length; i++) crest = Math.max(crest, Math.abs(data[i]));
+    const loud = .65; // normalized mic peak; not a device volume setting
+    const envelope = path.length>=(crest>=loud ? 4 : 5) && crest>Math.max(...path.map(x=>x.crest))*1.35;
+    const different = stable && Math.abs(lag-center)>2 && aligned<.7 && share<.96 && rms>1.55*median('rms');
+    const distinct = s.turn && (different || (envelope && rms>0.72*median('rms') && aligned<.83 && crest>2.2*rms));
+    const residual = rms*Math.sqrt(Math.max(0, 1-(distinct ? aligned*aligned : share)));
+    let edges = 0;
+    for (let i=1; i<data.length; i++) edges += (data[i]-data[i-1])**2;
+    const possible = voiced && residual > (s.turn ? .022 : .012) && edges<.9*rms*rms*data.length;
+    // A well-cancelled device may never build a stable echo path.
+    // An independent onset can trail off quickly. Don't require the user
+    // to keep shouting through every syllable of an interjection.
+    const rising = (rms>.09 && crest>.35) || (rms>.05 && crest>.16 &&
+      votes.some(v=>v && v.share<.35 && v.crest>.24 && Math.abs(lag-v.lag)>3));
+    const onset = s.turn && !stable && rising && share<.73
+      && path.filter(x=>x.crest>.10).length<=1;
+    const clear = onset || distinct || share<0.21 || (crest>rms*2.45 && share<0.33)
+      || (crest>rms*3.4 && residual>0.065 && share<0.6);
+    const uncertain = share<(s.turn ? 0.43 : .47) && crest>rms*2.1;
+    // Two consecutive matches on a new route invalidate older weak
+    // guesses. One coincidental match must not erase independent speech.
+    if (linked && Math.abs(lag-s.room.linked)<=1 && Math.abs(lag-center)>2 &&
+        votes.every(v=>!v || v.share>.5)) votes.length=0;
+    s.room.linked=linked ? lag : undefined;
+    const vote = !possible || linked ? 0 : clear ? 2 : uncertain ? 1 : 0;
+    // Freeze adaptation on possible double talk. Retain only nine numeric
+    // observations; never store mic audio as a playback reference.
+    if (s.turn && !vote && !votes.slice(-2).some(Boolean) && share>.5 && peak>.45) {
+      path.push({lag,peak,rms,crest});
+      if (path.length>9) path.shift();
+    }
+    // Include the quiet gaps between candidate syllables. An echo path
+    // can get louder even in those gaps, e.g. just after routing changes.
+    // Keep only scalar evidence, never a second copy of microphone audio.
+    const support = s.room.support ??= [];
+    support.push({lag, share:peak ? share : 0, crest:vote ? 0 : crest});
+    if (support.length>6) support.shift();
+    votes.push(vote ? {weight:vote, lag, share, crest, tilt:Math.sqrt(edges/data.length)/rms} : null);
+    if (votes.length>6) votes.shift();
+    // Require evidence spanning five blocks during playback. Short words
+    // just after a stop may start a new turn without a fixed mute interval.
+    if (!vote || (s.turn && !votes.slice(0,-4).some(Boolean))) return false;
+    const recent = votes.slice(s.turn ? -6 : -4).filter(Boolean);
+    if (recent.length < (s.turn ? 3 : 2) || !recent.some(v=>v.weight===2)
+        || recent.reduce((total,v)=>total+v.weight,0)<(s.turn ? 6 : 3)) return false;
+    const max=Math.max(...recent.map(v=>v.crest)), previous=Math.max(0,...path.map(v=>v.crest));
+    const quiet=Math.max(previous,...support.map(v=>v.crest));
+    // A brief vowel may resemble playback. Don't extend the exception
+    // to an entire run of quieter matches, especially at sentence joins.
+    const vowel = s.turn && stable && (recent.length<=4 || max>=loud)
+      && max>quiet*1.65 && recent.every(v=>v.tilt<.26);
+    // Require sustained agreement with the rendered signal, not just a
+    // single matched vowel. A close, distinct voice still takes priority.
+    const coupled = support.every(v=>v.share>.26)
+      && support.reduce((n,v)=>n+v.share,0)>.50*support.length;
+    const fixed = support.some(a=>support.filter(v=>Math.abs(v.lag-a.lag)<=1 && v.share>.45).length>=3);
+    // A clipped consonant at the start of a short answer can be poorly
+    // matched. It cannot outweigh a sequence at the same speaker delay.
+    const sharp = .65;
+    if (!vowel && ((fixed && recent.every(v=>v.share>.45 || v.tilt>sharp))
+        || (coupled && max<loud && recent.every(v=>v.share>.30)))) return false;
+    // Reflections may outlive the last playback block. Where a return
+    // path was measured, require a second clear block, not a mute timer.
+    if (!s.turn && recent.length===2 && recent[0].tilt>sharp && recent[1].share>.4) return false;
+    if (!s.turn && path.length>=5 && support.filter(v=>v.share>.38).length>=4
+        && recent.filter(v=>v.weight===2).length<2) return false;
+    if (!s.turn || recent.some(v=>v.share<.20)) return true;
+    // A changing reflection can accumulate weak votes with almost fixed
+    // level and spectral shape. Reject it before stopping audio, never
+    // blacklist words: a real user may repeat the preceding sentence.
+    const lags=recent.map(v=>v.lag), peaks=recent.map(v=>v.crest), tilt=recent.map(v=>v.tilt);
+    const spread=Math.max(...lags)-Math.min(...lags);
+    const rise=previous ? max/previous : 0;
+    if (rise>2 && spread>4) return true;
+    if (rise<1.35 && recent.every(v=>v.share>.5)) return false;
+    const dynamics=max/Math.min(...peaks), variation=Math.max(...tilt)/Math.min(...tilt);
+    return (dynamics>1.12 && (spread>10 || variation>1.62 || (stable && rise>1.3)))
+      || (dynamics>1.5 && (rise>1.35 || variation>1.35));
+  }
   function remember(s, pcm, limit) {
     s.pre.push(pcm);
     if (s.pre.length > limit) s.pre.splice(0, s.pre.length - limit);
@@ -403,30 +592,34 @@
       handoff(s, '已打断，麦克风已暂停');
     }
   }
-  function frame(s, data, at) {
-    if (s !== session || document.hidden || (!s.turn && s.phase !== 'listen')) return;
+  function frame(s, data, output, at) {
+    if (s !== session || document.hidden) return;
     if (!eligible()) return sync();
+    // Keep both timelines aligned across recognition and sentence gaps.
+    const playbackRms = output ? rememberOutput(s, output) : speaker(s);
+    if ((!s.turn && s.phase !== 'listen') || (Number.isFinite(at) && at+.064 <= s.listenAfter)) return;
     if (turnDemo) {
       if (s.turn) {
         // No VAD, pre-roll or ASR while thinking, playing, or between sentences.
-        if (s.play) wings(speaker(s));
+        if (s.play) wings(playbackRms);
         return;
       }
       // A delayed worklet message may straddle the trusted capture boundary.
       // Keep only samples from the newly authorized turn, not queued echoes.
       if (!Number.isFinite(at)) return fail(s, '语音输入版本已更新，请刷新页面。');
-      const stale = Math.ceil((s.captureFrom - at) * s.ctx.sampleRate);
+      const stale = Math.ceil((s.listenAfter - at) * s.ctx.sampleRate);
       if (stale >= data.length) return;
       if (stale > 0) data.fill(0, 0, stale);
     }
-    const rms = level(data), playbackRms = speaker(s);
+    const rms = level(data);
     if (s.play) wings(playbackRms);
     else if (!s.turn) wings(rms);
     const tail = !s.turn && !s.talking && s.rendered.length > 0;
     const threshold = s.turn ? Math.min(.045, Math.max(.022, playbackRms * .30)) : .012;
     const voiced = rms > threshold;
-    const reject = s.play && s.tapOnly ? 'echo' :
-      !s.talking && rms > .012 && speakerMatch(s, data, rms);
+    const protectedFrame = output && !s.talking && s.room.left > 0;
+    const reject = !protectedFrame && (s.play && s.tapOnly ? 'echo' :
+      !s.talking && rms > .012 && speakerMatch(s, data, rms));
     const pcm = new Int16Array(data.length);
     if (reject !== 'echo') {
       for (let i = 0; i < data.length; i++)
@@ -440,7 +633,18 @@
       if (s.interruptSamples || (reject === 'mixed' && !s.tapOnly)) remember(s, pcm, 8);
       return;
     }
-    if (s.turn || tail) {
+    if (protectedFrame) {
+      // Keep the near-end onset through brief uncertain frames. Never send
+      // the reference or a pre-roll longer than the existing eight frames.
+      remember(s, pcm, 8);
+      if (!newSpeaker(s, data, rms, voiced)) return;
+      s.room.votes.length=0;
+      if (s.turn) {
+        const onset=s.pre;
+        cancelAnswer(s,true);
+        s.pre=onset;
+      }
+    } else if (s.turn || tail) {
       remember(s, pcm, 8);
       s.interruptSamples = voiced ? s.interruptSamples + pcm.length : 0;
       // A tap still stops immediately. A new, distinct voice may also start
@@ -488,33 +692,42 @@
     }
     return response;
   }
-  async function* sentences(response) {
+  async function* sentences(response, allowOpening) {
     if (!/^text\/event-stream(?:;|$)/i.test(response.headers.get('Content-Type') || '')) {
       // Keep the old JSON service operational during a staggered rollout.
       const {text} = await response.json();
-      yield text;
+      yield {text};
       return;
     }
     const reader = response.body.getReader();
     const utf8 = new TextDecoder();
-    let pending = '', bytes = 0;
+    let pending = '', bytes = 0, packets = 0;
     try {
       while (true) {
         const {value, done} = await reader.read();
         if (done) throw Error('回答中途断开，请重试。');
-        bytes += value.length;
-        if (bytes > 65536) throw Error('回答内容过长，请重试。');
+        // Count text and optional opening media separately. 64 KiB
+        // remains the limit on response text, including heartbeats.
+        if (value.length > 2 * 1024 * 1024) throw Error('语音数据无效。');
         pending += utf8.decode(value, {stream:true});
         const blocks = pending.split(/\r?\n\r?\n/);
         pending = blocks.pop();
+        if (pending.length > 65536) throw Error('回答内容过长，请重试。');
         for (const block of blocks) {
           const event = /^event: *(\S+)/m.exec(block)?.[1];
+          if (event === 'audio' && allowOpening) {
+            if (++packets > 268 || block.length > 13000) throw Error('语音数据无效。');
+          } else if ((bytes += new TextEncoder().encode(block).length + 2) > 65536)
+            throw Error('回答内容过长，请重试。');
           if (event === 'done') return;
-          if (event === 'error') throw Error('对话模型暂时没有回应。');
-          if (event !== 'sentence') continue; // ignore heartbeat comments
+          if (event !== 'sentence' && event !== 'error' &&
+              !(allowOpening && ['synthesizing','opening','audio','audio-end'].includes(event))) continue;
           const data = block.split(/\r?\n/).filter(x => x.startsWith('data:'))
             .map(x => x.slice(5)).join('\n');
-          yield JSON.parse(data).text;
+          const item = JSON.parse(data);
+          if (event === 'error') throw Error(item?.stage === 'voice'
+            ? '语音暂时不可用，请重试。' : '对话模型暂时没有回应。');
+          yield {...item, event};
         }
       }
     } finally {
@@ -525,6 +738,7 @@
   function playSentence(s, turn, audio, text) {
     const out = s.ctx.createBufferSource();
     out.buffer = audio; out.connect(s.ctx.destination);
+    out.connect(s.input, 0, 1);
     s.play = out;
     s.tapOnly = s.aecOff || audio.sampleRate !== 16000 || audio.numberOfChannels > 2;
     phase(s, 'reply', turnDemo ? '正在回答，结束后点双翼说话' : s.tapOnly ? '鲲语正在回答，点按打断' : '鲲语正在回答，可直接插话', (audio.duration + 5) * 1000, '音频未能播放，麦克风已关闭。');
@@ -549,24 +763,141 @@
     out.start();
     return ended;
   }
+  // The normal worklet pairs these sources with the microphone *as
+  // rendered*, including silence and cancellation. Never simulate the echo
+  // reference from received (but possibly unplayed) network packets.
+  function openingPlayer(s, turn, text, channels, seconds, prior) {
+    const rate = 16000, width = channels * 2;
+    if (!s.room || ![1,2].includes(channels) || !Number.isFinite(seconds) ||
+        seconds < 0 || seconds > 20) throw Error('语音格式无效。');
+    // One clock and one stop handle across clause boundaries. Queue the
+    // next audio sample-accurately, but don't show/remember unplayed text.
+    const player = s.play || {
+      next:0, nodes:new Set(),
+      stop() { for (const node of this.nodes) node.stop(); },
+      disconnect() { for (const node of this.nodes) node.disconnect(); this.nodes.clear(); }
+    };
+    const pending = [];
+    let queued = 0, total = 0, first = 0, initial = 0, left = 0;
+    let started = false, complete = false, finish;
+    const played = new Promise(resolve => { finish = resolve; });
+    const active = () => session === s && s.turn === turn && eligible();
+    function ended() {
+      if (!complete || left || !active() || s.play !== player) return;
+      turn.heard += text;
+      if (!player.nodes.size) {
+        s.play = null;
+        phase(s, 'prepare', '正在准备语音…', 30000, '语音播放超时，麦克风已关闭。');
+      }
+      finish();
+    }
+    function flush(pace) {
+      if (!queued || !active()) return;
+      if (!started) {
+        // Keep 600 ms for normal jitter. For slower sources, only start
+        // early with a declared duration and a conservative delivery budget.
+        // An unbounded WAV header is not a valid duration estimate.
+        const elapsed = (performance.now() - first) / 1000;
+        const arrival = (total - initial) / Math.max(1, elapsed * rate);
+        const supply = Number.isFinite(pace) ? Math.min(arrival, pace) : arrival;
+        const enough = seconds && elapsed >= .45 &&
+          queued / rate + seconds * supply * .8 >= seconds + .15;
+        if (!complete && (queued < .6 * rate || (supply < 1.08 && !enough))) return;
+        started = true;
+        s.play = player;
+        s.tapOnly = s.aecOff || s.ctx.sampleRate !== rate;
+        const previous = turn.finish;
+        turn.finish = () => { previous?.(); finish(); };
+        prior.then(() => {
+          if (!active() || s.play !== player) return;
+          phase(s, 'reply', s.tapOnly ? '鲲语正在回答，点按打断' : '鲲语正在回答，可直接插话',
+            35000, '音频未能播放，麦克风已关闭。');
+          if (!turn.line) turn.line = line('鲲语', '');
+          turn.line.appendData(text);
+          log.scrollTop = log.scrollHeight;
+        });
+      }
+      const audio = s.ctx.createBuffer(channels, queued, rate);
+      const samples = Array.from({length:channels}, (_, c) => audio.getChannelData(c));
+      let at = 0;
+      for (const raw of pending) {
+        for (let i=0; i<raw.length; i+=2) {
+          const v = raw.charCodeAt(i) | (raw.charCodeAt(i+1)<<8);
+          samples[at % channels][Math.floor(at / channels)] = (v >= 32768 ? v-65536 : v) / 32768;
+          at++;
+        }
+      }
+      pending.length = queued = 0;
+      const node = s.ctx.createBufferSource();
+      node.buffer = audio;
+      node.connect(s.ctx.destination);
+      node.connect(s.input, 0, 1);
+      player.nodes.add(node);
+      left++;
+      node.onended = () => { node.disconnect(); player.nodes.delete(node); left--; ended(); };
+      player.next = Math.max(player.next, s.ctx.currentTime + .008);
+      node.start(player.next);
+      player.next += audio.duration;
+    }
+    return {
+      append(data, pace) {
+        const raw = atob(data);
+        if (!raw.length || raw.length % width || raw.length > 2400 * width ||
+            (total += raw.length/width) > 20*rate) throw Error('语音数据无效。');
+        if (!first) { first = performance.now(); initial = total; }
+        queued += raw.length/width; pending.push(raw);
+        flush(pace);
+      },
+      end() {
+        if (!total) throw Error('没有收到有效语音。');
+        complete = true;
+        flush();
+        ended();
+        return played;
+      }
+    };
+  }
   async function answer(s, transcript) {
-    if (!transcript) return handoff(s, '没听清，请再说一次');
+    // Some recognizers return only punctuation for a noise burst.
+    if (!/[^\s\p{P}]/u.test(transcript)) return handoff(s, '没听清，请再说一次');
     const user = {role:'user',content:transcript.slice(0,1000)};
     line('你', user.content);
     const turn = {abort:new AbortController(), history:[...s.history.slice(-6), user], heard:''};
     s.turn = turn; s.pre = []; s.talking = false; s.interruptSamples = 0;
     const active = () => session === s && s.turn === turn && eligible();
     phase(s, 'think', 'AI 正在想…', 35000, '对话模型超时，麦克风已关闭。');
-    let playing = Promise.resolve();
+    let playing = Promise.resolve(), opening;
     try {
-      const response = await post(turn, 'api/home-chat/turn', {messages:turn.history});
+      const link = navigator.connection;
+      const stream = !!s.room && !link?.saveData;
+      const request = {messages:turn.history};
+      if (stream) request.opening_audio = 'wav-v1';
+      const response = await post(turn, 'api/home-chat/turn', request);
       if (!active()) return;
-      let length = 0;
-      for await (const text of sentences(response)) {
+      let length = 0, inline = stream ? 2 : 0;
+      for await (const {event, text, channels, seconds, samples, pace} of sentences(response, stream)) {
         if (!active()) return;
+        if (opening) {
+          if (event === 'audio') opening.append(samples, pace);
+          else if (event === 'audio-end') { playing = opening.end(); opening = null; }
+          else throw Error('语音中途断开，请重试。');
+          continue;
+        }
+        if (event === 'synthesizing' && inline) {
+          if (!s.play) phase(s, 'prepare', '正在生成语音…', 30000, '语音播放超时，麦克风已关闭。');
+          continue;
+        }
+        if (event && event !== 'sentence' && (event !== 'opening' || !inline))
+          throw Error('语音数据无效。');
         if (typeof text !== 'string' || !text.trim() || (length += [...text].length) > 1000)
           throw Error('没有收到有效回复。');
-        if (!s.play) phase(s, 'prepare', '正在准备语音…', 30000, '语音播放超时，麦克风已关闭。');
+        if (!s.play && s.phase !== 'prepare') phase(s, 'prepare', '正在准备语音…', 30000, '语音播放超时，麦克风已关闭。');
+        if (event === 'opening') {
+          inline--;
+          opening = openingPlayer(s, turn, text, channels, seconds, playing);
+          continue;
+        }
+        inline = 0;
         // Synthesize at most one complete WAV ahead; never decode partial WAV data.
         const tts = await post(turn, 'api/tts/preview', {text});
         if (!active()) return;
@@ -578,6 +909,7 @@
         if (!active()) return;
         playing = playSentence(s, turn, audio, text);
       }
+      if (opening) throw Error('语音中途断开，请重试。');
       await playing;
       if (!active()) return;
       if (!turn.heard) throw Error('没有收到有效回复。');
@@ -676,17 +1008,14 @@
       // The system permission sheet can outlive a meeting start. Recheck alongside
       // worklet setup, before attaching the stream or opening an ASR connection.
       const [idle] = await Promise.all([refreshMeeting(true),
-        s.ctx.audioWorklet.addModule(localUrl('assets/js/home-voice-input.js?v=20261213-clock1'))]);
+        s.ctx.audioWorklet.addModule(localUrl('assets/js/home-voice-input.js?v=20261213-paired2'))]);
       if (session !== s) return;
       if (!idle || !eligible()) throw Error('无法确认会议状态，麦克风已关闭。请重试。');
       s.source = s.ctx.createMediaStreamSource(stream);
-      s.input = new AudioWorkletNode(s.ctx, 'home-voice-input', {processorOptions:{clock:turnDemo}});
+      s.input = new AudioWorkletNode(s.ctx, 'home-voice-input', {numberOfInputs:2, channelCount:2, channelCountMode:'clamped-max', processorOptions:{paired:true}});
       s.source.connect(s.input); const sink = s.ctx.createGain(); sink.gain.value = 0;
       s.input.connect(sink).connect(s.ctx.destination);
-      s.input.port.onmessage = ({data}) => {
-        try { frame(s, data.samples || data, data.at); }
-        catch (_) { fail(s, '语音连接已断开。'); }
-      };
+      s.input.port.onmessage = event => {try {frame(s,event.data.samples || event.data,event.data.output,event.data.at);} catch (_) {fail(s,'语音连接已断开。');}};
       const url = localUrl('api/asr'); url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       const ws = new WebSocket(url); s.ws = ws;
       phase(s, 'connect', '正在连接语音识别…', 10000, '语音识别未连接，麦克风已关闭。');

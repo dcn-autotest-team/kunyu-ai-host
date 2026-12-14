@@ -47,6 +47,8 @@ from avatars.base_avatar import BaseAvatar
 
 from tqdm import tqdm
 from utils.logger import logger
+from utils.storage import data_root
+from server.avatar_paths import avatar_directory
 from utils.image import read_imgs, mirror_index
 from utils.device import initialize_device
 from registry import register
@@ -67,7 +69,7 @@ def load_model():
     return vae, unet, pe, timesteps, audio_processor
 
 def load_avatar(avatar_id):
-    avatar_path = f"./data/avatars/{avatar_id}"
+    avatar_path = avatar_directory(data_root() / "avatars", avatar_id)
     full_imgs_path = f"{avatar_path}/full_imgs" 
     coords_path = f"{avatar_path}/coords.pkl"
     latents_out_path= f"{avatar_path}/latents.pt"

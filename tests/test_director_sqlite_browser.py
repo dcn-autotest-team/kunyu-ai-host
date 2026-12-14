@@ -110,14 +110,38 @@ class SqliteBrowser(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(director.read(self.db,'A')['plan']['cues'][1]['title'],'另一编导刚刚保存的版本')
         self.assertIn('未提交的旧版',await self.page.locator('#list').inner_text())
 
-    async def test_no_configured_director_token_does_not_restore_prev_meeting_cache(self):
+    async def seed_previous_meeting(self):
+        old=copy.deepcopy(self.plan)
+        old['cues'][1]['title']='旧会私有缓存'
         await self.page.evaluate("""plan=>sessionStorage.setItem('kunyu.demo.workspace',JSON.stringify({
-            meetingWorkspaceKey:'OLD',rundownId:'OLD',drafts:[],plan:JSON.stringify(plan)}))""",self.plan)
+            meetingWorkspaceKey:'OLD',rundownId:'OLD',drafts:[],plan:JSON.stringify(plan)}))""",old)
+
+    async def test_no_configured_director_token_does_not_restore_prev_meeting_cache(self):
+        # 未配置控制令牌的内网部署允许读取本场，但不得复用旧会草稿。
+        await self.seed_previous_meeting()
         with patch.dict(os.environ,{'KUNYU_CONTROL_TOKEN':'','EVENT_CONTROL_TOKEN':''}):
-            await self.page.reload()
-            await expect(self.page.locator('#meetingPlanStatus')).to_contain_text('未获准读取')
-            self.assertNotIn('会议甲讲者',await self.page.locator('#list').inner_text())
+            async with self.page.expect_response(lambda r:r.url.endswith('/api/show/meeting-session')) as pending:
+                await self.page.reload()
+            self.assertEqual((await pending.value).status,200)
+            await expect(self.page.locator('#list')).to_contain_text('会议甲讲者')
+            await expect(self.page.locator('#list')).not_to_contain_text('旧会私有缓存')
             self.assertEqual(director.read(self.db,'A')['version'],1)
+
+    async def test_denied_meeting_session_does_not_restore_prev_meeting_cache(self):
+        # 网关丢失凭据时，仍由实际配置了令牌的服务端判断权限，保留拒读路径覆盖。
+        await self.seed_previous_meeting()
+        async def omit_token(route):
+            headers=await route.request.all_headers()
+            headers.pop('x-control-token',None)
+            await route.continue_(headers=headers)
+        await self.page.route('**/api/show/meeting-session*',omit_token)
+        async with self.page.expect_response(lambda r:r.url.endswith('/api/show/meeting-session')) as pending:
+            await self.page.reload()
+        self.assertEqual((await pending.value).status,401)
+        await expect(self.page.locator('#meetingPlanStatus')).to_contain_text('未获准读取')
+        await expect(self.page.locator('#list')).not_to_contain_text('旧会私有缓存')
+        await expect(self.page.locator('#list')).not_to_contain_text('会议甲讲者')
+        self.assertEqual(director.read(self.db,'A')['version'],1)
 
     async def test_private_identity_cannot_write_successor(self):
         await self.page.locator('.desk-open').click()

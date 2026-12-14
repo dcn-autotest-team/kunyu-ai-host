@@ -9,7 +9,7 @@ import time
 import unittest
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 try:
     from playwright.sync_api import sync_playwright
@@ -45,6 +45,7 @@ class InlineAgenda(unittest.TestCase):
         self.meeting_idx = 1
         self.session = None
         self.standby = False
+        self.swap = False
         self.confirm = True
         self.stale_show_reads = []
         self.writes = []
@@ -72,6 +73,9 @@ class InlineAgenda(unittest.TestCase):
         data={}
         if p=="/api/host/status":
             ids=self.session["plan"]["cues"] if self.session else [{"id":"demo-"+str(i)} for i in range(12)]
+            if self.swap:
+                ids=list(ids)
+                ids[2],ids[3]=ids[3],ids[2]
             data={"running":True,"sessionid":"synthetic","brain":{"state":"discussing","current":self.meeting_idx,
                   "meeting_key":"test-meeting","standby":self.standby,"agenda":ids}}
         elif p=="/api/show/meeting-session":
@@ -90,6 +94,8 @@ class InlineAgenda(unittest.TestCase):
         elif p=="/api/show/command":
             action=body["action"]
             args=body["args"]
+            if action=="preview_set":
+                self.state["preview"]={"scene":args["scene"],"data":args["data"]}
             if action=="graphic_preview": self.state["graphic"]["preview"]=dict(args)
             if action=="graphic_take": self.state["graphic"]["program"]=dict(self.state["graphic"]["preview"])
             if action=="graphic_page": self.state["graphic"]["program"]["page"]=args["page"]
@@ -109,8 +115,121 @@ class InlineAgenda(unittest.TestCase):
             return route.fulfill(status=204)
         route.fulfill(json={"code":0,"data":data})
 
+    def handoff_materials(self, run):
+        page=self.page
+        cues=[dict(id="qa-"+str(i),title="发布",minutes=5,kind=kind,owner="负责人甲",content="",backup="")
+              for i,kind in enumerate(("human","human","fixed"))]
+        cues[1]["deck"]={"id":"a"*32,"title":"彩排文稿","pages":3,"startPage":2}
+        cues[1]["content"]="请看第 2 页。"
+        cues[2]["content"]="原定主持词。"
+        plan=json.dumps({"schema":"kunyu-kickoff-plan/1","cues":cues},ensure_ascii=False)
+        page.goto(self.origin+"/meeting-agenda.html?rundown="+run+"#plan="+quote(plan,safe=""))
+        desk=page.locator("#meetingAgendaDesk")
+        desk.locator("[data-a=editor]").click()
+        desk.locator("[data-v=name]").fill("年度战略发布")
+        desk.locator("[data-v=content]").fill("接下来，有请主讲人。")
+        desk.locator("[data-a=save]").click()
+        desk.locator("[data-a=close]").click()
+        page.locator("nav[data-meeting-flow] .kt-flow-next").click()
+        page.get_by_role("dialog").get_by_role("button",name="载入节目单").click()
+        page.wait_for_url("**/console-next.html**")
+        page.locator("[data-cue=qa-0]").wait_for()
+        if page.locator("#directorConsentSkip").is_visible():
+            page.locator("#directorConsentSkip").click()
+        page.evaluate("KunyuRehearsalPlan.flush()")
+        self.assertTrue(all(path=="/api/show/rehearsal-plan" for path,_ in self.writes),self.writes)
+        self.writes.clear()
+
+    def test_formal_handoff_modify_cancel_and_only_explicit_preview(self):
+        page=self.page
+        page.set_viewport_size({"width":390,"height":844})
+        self.handoff_materials("test-run-a")
+        speech=page.locator("#speech")
+        self.assertFalse(speech.is_editable())
+        self.assertEqual(speech.input_value(),"接下来，有请主讲人。")
+        self.assertIn("标题卡",page.locator("#cueMaterialType").inner_text())
+        self.assertIn("负责人甲",page.locator("#cueMaterialDetail").inner_text())
+        self.assertTrue(page.locator("#cuePictureSettings").is_hidden())
+        self.assertTrue(page.locator("[data-ai-action=polish]").is_hidden())
+        self.assertTrue(page.locator("#apply").is_disabled())
+        self.assertTrue(page.locator("#say").is_disabled())
+        for width in (320,390,1366):
+            page.set_viewport_size({"width":width,"height":844})
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"),width)
+            self.assertGreaterEqual(page.locator("#cueModify").bounding_box()["height"],44)
+        page.get_by_role("button",name="修改本环节").click()
+        self.assertTrue(page.locator("[data-ai-action=polish]").is_visible())
+        # A cue without a deck may preview a replacement; returning to its card restores preview controls.
+        page.locator("#kind").select_option("deck")
+        self.assertTrue(page.locator("#apply").is_hidden())
+        page.locator("#kind").select_option("card")
+        self.assertTrue(page.locator("#apply").is_visible())
+        speech.fill("编导临时稿")
+        page.locator("#copy").fill("临时标题")
+        self.assertTrue(page.locator("#apply").is_disabled())
+        self.rows.nth(2).click()
+        self.assertIn("数字人",page.locator("#cueMaterialType").inner_text())
+        self.assertEqual(speech.input_value(),"原定主持词。")
+        self.rows.first.click()
+        self.assertEqual(speech.input_value(),"接下来，有请主讲人。")
+        page.get_by_role("button",name="继续修改").click()
+        self.assertEqual(speech.input_value(),"编导临时稿")
+        page.get_by_role("button",name="取消修改").click()
+        self.assertFalse(speech.is_editable())
+        self.assertEqual(speech.input_value(),"接下来，有请主讲人。")
+        self.assertEqual(page.locator("#copy").input_value(),"年度战略发布")
+        page.evaluate("KunyuRehearsalPlan.flush()")
+        self.assertEqual(self.writes,[])
+        page.evaluate("() => KunyuRehearsal.acquire()")
+        self.writes.clear()
+        page.get_by_role("button",name="修改本环节").click()
+        page.locator("#copy").fill("仅待播")
+        page.locator("#apply").click()
+        page.wait_for_function("() => KunyuRehearsal.state.preview.data.name==='仅待播'")
+        page.get_by_role("button",name="取消修改").click()
+        page.evaluate("KunyuRehearsalPlan.flush()")
+        self.assertEqual([(p,b.get("action")) for p,b in self.writes],[("/api/show/command","preview_set")])
+        target=self.state["preview"]["data"]
+        self.assertEqual((target["name"],target["rundown_id"],target["cue_id"]),("仅待播","test-run-a","qa-0"))
+        self.assertEqual(self.state["program"]["data"]["name"],"播出未变")
+        self.assertEqual(page.evaluate("cues[0].title"),"年度战略发布")
+        self.assertEqual(self.errors,[])
+
+    def test_locked_deck_cancel_and_same_template_different_meeting(self):
+        page=self.page
+        self.handoff_materials("test-run-a")
+        self.rows.nth(1).click()
+        preview=page.locator('[aria-label="预览页码"]')
+        self.assertEqual(preview.input_value(),"2")
+        self.assertIn("彩排文稿",page.locator(".deck-library").inner_text())
+        self.assertTrue(page.get_by_role("button",name="上传替换稿").is_hidden())
+        page.get_by_role("button",name="修改本环节").click()
+        page.locator(".deck-library summary").click()
+        self.assertTrue(page.get_by_role("button",name="上传替换稿").is_visible())
+        page.locator('[aria-label="草稿下一页"]').click()
+        self.assertEqual(preview.input_value(),"3")
+        page.get_by_role("button",name="取消修改").click()
+        self.assertEqual(preview.input_value(),"2")
+        self.rows.first.click()
+        page.get_by_role("button",name="修改本环节").click()
+        page.locator("#speech").fill("只属于 A 场")
+        page.evaluate("KunyuRehearsalPlan.flush()")
+        self.assertEqual(self.writes,[])
+        page.reload()
+        self.assertEqual(page.locator("#speech").input_value(),"接下来，有请主讲人。")
+        if page.locator("#directorConsentSkip").is_visible():
+            page.locator("#directorConsentSkip").click()
+        page.get_by_role("button",name="继续修改").click()
+        self.assertEqual(page.locator("#speech").input_value(),"只属于 A 场")
+        self.handoff_materials("test-run-b")
+        self.assertEqual(page.evaluate("rundownId"),"test-run-b")
+        page.get_by_role("button",name="修改本环节").click()
+        self.assertEqual(page.locator("#speech").input_value(),"接下来，有请主讲人。")
+        self.assertEqual(self.errors,[])
+
     def test_edit_preserves_cue_identity_focus_and_air(self):
         page=self.page
+        self.rows.nth(1).click()  # Explicitly select the speaker instead of relying on a demo cursor.
         page.locator("#speech").fill("领导致辞：这是一条未播出的草稿。")
         page.locator("#speech").press("End")
         old=page.locator("#speech").element_handle()
@@ -137,7 +256,7 @@ class InlineAgenda(unittest.TestCase):
         self.rows.nth(2).click()
         page.locator("#speech").fill("年度战略草稿")
         root=page.locator("#previewAi")
-        for name in ["toggle","qa","generate"]:
+        for name in ["qa","generate"]:
             root.locator("[data-ai-action="+name+"]").click()
         root.locator("[data-ai-suggestion]").wait_for()
         self.assertEqual(page.locator("#speech").input_value(),"年度战略草稿")
@@ -150,6 +269,77 @@ class InlineAgenda(unittest.TestCase):
         spoken=[d for p,d in self.writes if p=="/api/host/speak"]
         self.assertEqual([d["text"] for d in spoken],[page.locator("#speech").input_value()])
         self.assertFalse(any(d.get("action") in ("take","graphic_take","preview_set") for p,d in self.writes))
+        self.assertEqual(self.errors,[])
+
+    def test_ai_retry_undo_and_cancel_cannot_write_to_another_cue(self):
+        page=self.page
+        speech=page.locator("#speech")
+        question=page.locator("[data-ai-question]")
+        draft=page.locator("[data-ai-suggestion]")
+        act=lambda key:page.locator("[data-ai-action="+key+"]")
+        # The server may ignore cancellation; deliberately deliver its reply late.
+        page.evaluate("""() => {
+            const raw=window.fetch; window.fetch=(url,opts)=>{
+                if (String(url).endsWith('/copy-assist')) delete opts.signal;
+                return raw(url,opts);
+            };
+        }""")
+        requests=[]
+        page.route("**/api/programme/copy-assist",lambda route: requests.append(route))
+        speech.fill("这是我的原稿")
+        act("qa").click()
+        question.fill("如何介绍新产品？")
+        with page.expect_request("**/api/programme/copy-assist"):
+            act("generate").click()
+        self.assertTrue(act("stop").is_visible())
+        requests[-1].fulfill(status=503,json={})
+        act("generate").wait_for()
+        self.assertEqual(act("generate").inner_text(),"重试")
+        self.assertEqual(question.input_value(),"如何介绍新产品？")
+        with page.expect_request("**/api/programme/copy-assist"):
+            act("generate").click()
+        self.assertEqual(requests[0].request.post_data_json, requests[1].request.post_data_json)
+        requests[-1].fulfill(json={"text":"问：如何介绍新产品？\n答：请嘉宾介绍。"})
+        draft.wait_for()
+        self.assertEqual(speech.input_value(),"这是我的原稿")
+        act("adopt").click()
+        self.assertIn("请嘉宾介绍",speech.input_value())
+        act("undo").click()
+        self.assertEqual(speech.input_value(),"这是我的原稿")
+        for switch in (False,True):
+            with page.expect_request("**/api/programme/copy-assist"):
+                act("polish").click()
+            self.assertTrue(act("stop").is_visible())
+            if switch:
+                self.rows.nth(2).click()
+            else:
+                act("stop").click()
+            target=speech.input_value()
+            with page.expect_response("**/api/programme/copy-assist"):
+                requests[-1].fulfill(json={"text":"不应显示的旧答复"})
+            page.evaluate("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))")
+            self.assertFalse(draft.is_visible())
+            self.assertEqual(speech.input_value(),target)
+            self.assertTrue(act("qa").is_visible())
+        # Editing another control while waiting must not be interrupted by the result.
+        with page.expect_request("**/api/programme/copy-assist"):
+            act("polish").click()
+        speech.focus()
+        requests[-1].fulfill(json={"text":"字"*400})
+        draft.wait_for()
+        self.assertTrue(speech.evaluate("el=>el===document.activeElement"))
+        self.assertEqual(len(draft.input_value()),400)
+        draft.fill("")
+        self.assertTrue(act("adopt").is_disabled())
+        draft.fill("可修改的润色结果")
+        act("adopt").click()
+        self.assertTrue(act("undo").is_visible())
+        speech.fill("采用之后的手工修改")
+        self.assertFalse(act("undo").is_visible())
+        act("undo").evaluate("el=>el.click()")
+        self.assertEqual(speech.input_value(),"采用之后的手工修改")
+        self.assertEqual(len(requests),5)
+        self.assertEqual(self.writes,[])
         self.assertEqual(self.errors,[])
 
     def test_deck_preview_and_live_pages_do_not_cross(self):
@@ -205,12 +395,13 @@ class InlineAgenda(unittest.TestCase):
         self.assertEqual(self.errors,[])
 
 
-    def prepare_saved_show(self):
-        plan=self.page.evaluate("""() => {
+    def prepare_saved_show(self, deck_title="战略计划"):
+        plan=self.page.evaluate("""deckTitle => {
           const list=core.defaultProgramme.cues.map((c,i)=>({...c,id:'cue-'+i}));
-          list[2].deck={id:'a'.repeat(32),title:'战略计划',pages:4,startPage:2};
+          list[2].deck={id:'a'.repeat(32),title:deckTitle,pages:4,startPage:2};
           return JSON.parse(core.exportPlan(list));
-        }""")
+        }""", deck_title)
+        self.state["stage"]={"online":True,"stale":False,"page":"index.html","viewport":{"visible":True}}
         self.session={"status":"live","meeting_key":"test-meeting","rundown_id":"show-plan",
                       "version":3,"plan":plan}
         self.page.reload(wait_until="domcontentloaded")
@@ -222,17 +413,176 @@ class InlineAgenda(unittest.TestCase):
         self.page.evaluate("() => agendaBoard.refresh()")
         return self.page.locator("[data-a=advance]")
 
+    def test_next_deck_page_is_visible_for_long_titles(self):
+        self.prepare_saved_show("年度启动会" * 32)
+        deck = self.page.locator("[data-v=nextDeck]")
+        deck.wait_for()
+        self.assertIn("第 2 / 4 页", deck.inner_text())
+        for width in (320, 390, 880, 881, 1366):
+            with self.subTest(width=width):
+                self.page.set_viewport_size({"width": width, "height": 844})
+                self.assertTrue(deck.evaluate(
+                    "e => e.scrollWidth <= e.clientWidth + 1 && e.scrollHeight <= e.clientHeight + 1"))
+                self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), width)
+        self.assertFalse(any(path.endswith("/advance") for path, _ in self.writes))
+        self.assertEqual(self.errors, [])
+
+    def test_off_air_steps_use_local_selection_and_keep_drafts(self):
+        p=self.page
+        p.set_viewport_size({"width":390,"height":844})
+        p.route("**/api/host/status",lambda r:r.fulfill(json={"code":0,"data":{"brain":{"state":"idle"}}}))
+        self.handoff_materials("preview-only")
+        p.evaluate("() => agendaBoard.refresh()")
+        self.assertEqual(p.locator(".ma-main a[data-v=hostlink]").count(),0)
+        self.assertTrue(p.locator(".ma-top [data-v=hostlink]").is_visible())
+        for row in ("qa-1","qa-0"):
+            p.locator('[data-cue='+row+']').click()
+            p.wait_for_function("""() => {
+              const title=document.querySelector('#agendaCueTitle'), r=title.getBoundingClientRect();
+              return r.top>=0 && r.bottom<=innerHeight && document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)===title;
+            }""")
+        self.assertIn("第 2 / 3 页",p.locator("[data-v=next]").inner_text())
+        p.locator("#cueModify").click()
+        p.locator("#speech").fill("未决定是否采用")
+        for to in ("qa-1","qa-2","qa-0"):
+            button=p.locator("[data-a=preview]")
+            self.assertEqual(button.get_attribute("data-to"),to)
+            button.click()
+            self.assertEqual(p.locator(".director-agenda [data-cue][aria-pressed=true]").get_attribute("data-cue"),to)
+            if to=="qa-1": self.assertEqual(p.get_by_label("预览页码").input_value(),"2")
+        self.assertEqual(p.locator("#speech").input_value(),"接下来，有请主讲人。")
+        p.get_by_role("button",name="继续修改").click()
+        self.assertEqual(p.locator("#speech").input_value(),"未决定是否采用")
+        self.assertEqual(self.writes,[])
+        self.assertEqual(self.errors,[])
+
+    def test_blocked_output_and_diagnostics_do_not_bypass_the_board(self):
+        p=self.page
+        p.locator('[data-open=check]').click()
+        p.locator('#diagView').get_by_role("button",name="回到会议议程").click()
+        self.assertTrue(p.locator(".director-agenda").is_visible())
+        self.assertFalse(self.writes)
+        advance=self.prepare_saved_show()
+        self.writes.clear()
+        self.swap=True
+        p.evaluate("() => agendaBoard.refresh()")
+        self.assertTrue(advance.is_hidden())
+        self.assertIn("不匹配",p.locator("[data-v=notice]").inner_text())
+        self.assertNotIn("下一项",p.locator(".director-agenda [data-v=list]").inner_text())
+        self.swap=False
+        for path,key,value,hint in (("audio","muted",True,"静音"),("program","scene","blackout","恢复画面")):
+            original=self.state[path][key]
+            self.state[path][key]=value
+            p.evaluate("() => KunyuRehearsal.refresh()")
+            p.evaluate("() => agendaBoard.refresh()")
+            self.assertTrue(advance.is_hidden())
+            self.assertIn(hint,p.locator("[data-v=notice]").inner_text())
+            self.state[path][key]=original
+        for stage in ({"online":False},{"stale":True},{"page":"host.html"},{"viewport":{"visible":False}}):
+            self.state["stage"]={"online":True,"stale":False,"page":"index",**stage}
+            p.evaluate("() => KunyuRehearsal.refresh()")
+            p.evaluate("() => agendaBoard.refresh()")
+            self.assertTrue(advance.is_hidden())
+            self.assertIn("大屏",p.locator("[data-v=notice]").inner_text())
+        p.locator("[data-a=locate]").click()
+        self.assertTrue(p.evaluate("document.activeElement.id==='rbStageOpen'"))
+        self.assertEqual(len(p.context.pages),1)
+        self.assertEqual(self.writes,[])
+        self.assertEqual(self.errors,[])
+
+    def test_final_item_requires_explicit_confirmation_and_same_meeting(self):
+        p=self.page
+        self.prepare_saved_show()
+        self.writes.clear()
+        self.meeting_idx=10
+        p.locator('[data-cue=cue-10]').click()
+        p.evaluate("() => agendaBoard.refresh()")
+        self.assertIn("自动播报转场",p.locator("[data-v=next]").inner_text())
+        def status(r):
+            r.fulfill(json={"code":0,"data":{"started_at":120,"brain":{"state":"discussing",
+              "meeting_key":key,"current":11,"agenda":self.session["plan"]["cues"]}}})
+        key="test-meeting"
+        p.route("**/api/host/status",status)
+        p.evaluate("() => agendaBoard.refresh()")
+        self.rows.last.click()
+        finish=p.locator("[data-a=finish]")
+        dialog=p.get_by_role("dialog")
+        finish.click()
+        dialog.get_by_role("button",name="取消").click()
+        self.assertFalse(self.writes)
+        finish.click()
+        dialog.get_by_role("button",name="结束会议",exact=True).wait_for()
+        key="different-meeting"
+        dialog.get_by_role("button",name="结束会议",exact=True).click()
+        p.wait_for_function("() => document.querySelector('#message').textContent.includes('已变化')")
+        self.assertEqual(self.writes,[])
+        self.assertEqual(self.errors,[])
+
+    def test_closed_minutes_only_open_this_meetings_file(self):
+        p=self.page
+        self.prepare_saved_show()
+        self.writes.clear()
+        info={"state":"closed","meeting_key":"test-meeting"}
+        p.route("**/api/host/status",lambda r:r.fulfill(json={"code":0,"data":{
+            "brain":info,"last_minutes_path":"/meeting/另一场.md"}}))
+        link=p.locator(".da-run [data-v=minutes]")
+        for path in ("","/meeting/other.txt","/meeting/"):
+            info["minutes_path"]=path
+            p.evaluate("() => agendaBoard.refresh()")
+            self.assertTrue(link.is_hidden())
+            self.assertIsNone(link.get_attribute("href"))
+        info["minutes_path"]="/meeting/本场 & #1.md"
+        p.evaluate("() => agendaBoard.refresh()")
+        self.assertTrue(link.is_visible())
+        self.assertEqual(link.evaluate("a=>new URL(a.href).searchParams.get('file')"),"本场 & #1.md")
+        info["meeting_key"]="another-meeting"
+        p.evaluate("() => agendaBoard.refresh()")
+        self.assertTrue(link.is_hidden())
+        self.assertIsNone(link.get_attribute("href"))
+        self.assertEqual(self.writes,[])
+        self.assertEqual(self.errors,[])
+
     def test_saved_show_next_click_has_stage_proof_and_stable_ids(self):
         button=self.prepare_saved_show()
         self.assertIn("第 2 / 4 页",self.page.locator("[data-v=next]").inner_text())
-        self.assertIn("请主讲人",self.page.locator("[data-v=next]").inner_text())
-        self.assertEqual(button.inner_text(),"下一环节")
-        self.page.evaluate("() => {const b=document.querySelector('[data-a=advance]');b.click();b.click()}")
+        self.assertIn("将播报：接下来，请主讲人",self.page.locator("[data-v=next]").inner_text())
+        self.assertEqual(button.inner_text(),"进入：年度战略发布")
+        # Reproduce both a duplicate tap in flight and a second tap after a very fast ACK.
+        self.page.evaluate("""() => {
+          const b=document.querySelector('[data-a=advance]');
+          const observer=new MutationObserver(()=>{
+            if(!b.textContent.startsWith('进入：业务重点分享'))return;
+            observer.disconnect();
+            b.click();
+          });
+          observer.observe(b,{childList:true});
+          b.click();b.click();
+        }""")
         self.page.wait_for_function("() => document.querySelector('#agendaCueTitle').textContent.includes('年度战略发布')")
         requests=[b for path,b in self.writes if path.endswith('/advance')]
         self.assertEqual(requests,[{"meeting_key":"test-meeting","rundown_id":"show-plan","plan_version":3,
           "from_cue_id":"cue-1","to_cue_id":"cue-2","expected_revision":1,"lease_id":"demo-lease"}])
         self.assertFalse(any(p=="/api/host/speak" for p,_ in self.writes))
+        self.assertEqual(self.errors,[])
+
+    def test_inflight_advance_survives_tab_change_without_resending(self):
+        button=self.prepare_saved_show()
+        p=self.page
+        p.evaluate("""() => {
+          const raw=window.fetch;
+          window.fetch=(url,opts)=>String(url).endsWith('/api/show/rundown/advance')
+            ? new Promise(resolve=>window.releaseTake=()=>resolve(raw(url,opts))) : raw(url,opts);
+        }""")
+        button.click()
+        p.wait_for_function("!!window.releaseTake")
+        p.locator('[data-tab=materials]').click()
+        p.locator('[data-tab=agenda]').click()
+        p.evaluate("() => agendaBoard.refresh()")
+        self.assertTrue(button.is_disabled())
+        self.assertIn("等待大屏确认",button.inner_text())
+        p.evaluate("() => releaseTake()")
+        p.wait_for_function("() => document.querySelector('[data-cue=cue-2]').getAttribute('aria-current')==='step'")
+        self.assertEqual(sum(path.endswith("/advance") for path,_ in self.writes),1)
         self.assertEqual(self.errors,[])
 
     def test_consecutive_next_waits_for_complete_snapshot(self):
@@ -300,16 +650,19 @@ class InlineAgenda(unittest.TestCase):
         self.assertTrue(page.locator("#copy").is_hidden())
         for width in (320,390,1366):
             page.set_viewport_size({"width":width,"height":844})
-            for selector in ("#say","#standby","[data-ai-action=toggle]",".cue-audio-more summary",
+            for selector in ("#say","#standby","[data-ai-action=polish]","[data-ai-action=qa]",".cue-audio-more summary",
                              "#cuePictureSettings summary","[data-v=hostlink]","[data-cue=demo-0]"):
                 box=page.locator(selector).bounding_box()
                 self.assertGreaterEqual(min(box['height'],box['width']),44,(selector,box))
             self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"),width)
-        ai=page.locator("[data-ai-action=toggle]")
-        self.assertIn("润色",ai.inner_text())
-        self.assertIn("问答",ai.inner_text())
+        self.assertEqual(page.locator("[data-ai-action=polish]").inner_text(),"润色台词")
+        ai=page.locator("[data-ai-action=qa]")
+        self.assertEqual(ai.inner_text(),"问问题")
         ai.click()
-        page.locator("[data-ai-action=polish]").press("Escape")
+        question=page.locator("[data-ai-question]")
+        self.assertTrue(question.evaluate("el=>el===document.activeElement"))
+        question.press("Escape")
+        self.assertTrue(ai.evaluate("el=>el===document.activeElement"))
         self.assertFalse(page.locator("[data-ai-panel]").is_visible())
         self.assertEqual(self.writes,[])
         page.unroute("**/api/host/status")
@@ -327,6 +680,7 @@ class InlineAgenda(unittest.TestCase):
         self.prepare_saved_show()
         page=self.page
         say=page.locator("#say")
+        page.get_by_role("button",name="修改本环节").click()
         page.locator("#speech").fill("只播这一遍。")
         # Stall the status read, not the audio engine. No timer or real output.
         page.evaluate("""() => {

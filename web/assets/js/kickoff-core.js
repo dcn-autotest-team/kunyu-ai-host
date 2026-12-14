@@ -44,7 +44,11 @@
   const kinds = new Set(['fixed', 'human', 'break', 'qa', 'buffer']);
   const limits = Object.freeze({title:120, owner:80, topic:500, content:4000, backup:4000, question:500, backupQuestion:500});
   const optional = new Set(['topic', 'question', 'backupQuestion']);
-  const fields = new Set(['kind', 'minutes', 'deck', ...Object.keys(limits)]);
+  const titleStyles = Object.freeze({'':'经典白',spotlight:'聚光黑',summit:'峰会红'});
+  function titleStyleLabel(style) {
+    return typeof style === 'string' && own(titleStyles,style) ? titleStyles[style] : titleStyles[''];
+  }
+  const fields = new Set(['kind', 'minutes', 'deck', 'titleStyle', ...Object.keys(limits)]);
   const schema = 'kunyu-kickoff-plan/1', maxBytes = 64 * 1024, maxCues = 64;
   const emptyAnswers = Object.freeze({stagedAnswer: '', approvedAnswer: '', releasedAnswer: ''});
   const own = (obj,k) => Object.prototype.hasOwnProperty.call(obj,k);
@@ -79,6 +83,13 @@
       clean[key] = value;
     }
     if (own(cue,'deck') && cue.deck !== null) clean.deck = cleanDeck(cue.deck);
+    // A deck or presenter takes precedence. Keep the style for switching back,
+    // but leave existing plans and the classic default byte-for-byte untouched.
+    if (own(cue,'titleStyle') && cue.titleStyle !== '') {
+      if (typeof cue.titleStyle !== 'string' || !own(titleStyles,cue.titleStyle))
+        throw new TypeError('未知的标题卡模板，请重新选择。');
+      clean.titleStyle = cue.titleStyle;
+    }
     return clean;
   }
   // Returns a new cue; a null deck explicitly removes the reference without deleting shared pages.
@@ -255,5 +266,5 @@
         return reject(state, '未知彩排操作。');
     }
   }
-  return Object.freeze({template, templates, defaultProgramme, create, reducer, updateCue, layout, exportPlan, importPlan});
+  return Object.freeze({template, templates, defaultProgramme, titleStyles, titleStyleLabel, create, reducer, updateCue, layout, exportPlan, importPlan});
 }));

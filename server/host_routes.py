@@ -1,10 +1,12 @@
 """HTTP control API for the meeting host runner."""
 import asyncio
+import errno
 import json
 import os
 import re
 import tempfile
 import time
+import unicodedata
 import uuid
 from datetime import datetime, timezone
 from functools import wraps
@@ -20,16 +22,18 @@ from host.minutes.store import (
     connect, list_meetings, list_minutes_docs, lookup_markdown, meeting_db_path,
 )
 from server import deck_routes, share_token
+from server.meeting_routes import LIFECYCLE_LOCK as _lifecycle_lock
 from server.session_manager import session_manager
 from server.stage_audio import ending as stage_audio_ending
 from tts.voice_switch import get_gate as get_voice_switch_gate
 from utils.logger import logger
+from utils.recording import find_recording
+from utils.storage import data_root
 
 TMP_DIR = Path(os.getenv("HOST_TMP_DIR", "meeting_host/tmp"))
 ASR_URL = (os.environ.get("HOST_ASR_URL") or "http://127.0.0.1:18800").rstrip("/")
 MAX_TRANSCRIBE_BYTES = 10 * 1024 * 1024
-VOICE_AB_DIR = Path(os.getenv("VOICE_AB_DIR", "data/voice_ab"))
-_lifecycle_lock = web.AppKey("host_lifecycle_lock", asyncio.Lock)
+VOICE_AB_DIR = Path(os.getenv("VOICE_AB_DIR") or data_root() / "voice_ab")
 _AVATAR_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 
@@ -41,8 +45,8 @@ async def _meeting_started(app: web.Application, status, params) -> None:
     """Legacy /api/host/start also gets a first-class meeting instance.
 
     New clients use /api/meeting/start (server-owned programme session); old
-    host pages still bring their own sessionid. Adopt it as the instance so
-    every meeting has a unique id, a registry record and a close path.
+    host pages still bring their own sessionid. The first run can adopt it;
+    reopening on a retained stage must not revive the previous meeting.
     """
     registry = _meeting_registry(app)
     if registry is None or not isinstance(status, dict):
@@ -50,19 +54,23 @@ async def _meeting_started(app: web.Application, status, params) -> None:
     sessionid = str(status.get("sessionid") or "").strip()
     if not sessionid:
         return
-    record = registry.get(sessionid)
+    instance_id = str(status.get("meeting_id") or sessionid).strip()
+    record = registry.get(instance_id)
     if record is None:
         try:
             record = registry.create(
                 event_id=(params or {}).get("meeting_id"),
-                instance_id=sessionid,
+                instance_id=instance_id,
                 program_session_id=sessionid,
                 agenda=(params or {}).get("agenda"),
             )
         except ValueError:
-            record = registry.get(sessionid)
-    if record is None:
+            record = registry.get(instance_id)
+    if record is None or record.get("state") in ("closed", "failed"):
         return
+    if record.get("program_session_id") != sessionid:
+        record = registry.attach_session(instance_id, sessionid)
+    status["instance_id"] = instance_id
     try:
         from server.meeting_routes import _publish_meeting  # noqa: PLC0415
         await _publish_meeting(app, record, running=True, state="discussing")
@@ -149,9 +157,13 @@ async def start(request):
     # (params.meeting_id) 只作为 event_id 留档，开场时把它的 KB 复制到实例。
     registry = _meeting_registry(request.app)
     instance_id = str(params.get("sessionid") or "").strip() if registry is not None else ""
+    if instance_id and not was_live:
+        previous = registry.get(instance_id)
+        if previous and previous["state"] in ("closed", "failed"):
+            instance_id = uuid.uuid4().hex
     event_id = str(params.get("meeting_id") or "").strip()
     brain_meeting_id = instance_id or params.get("meeting_id")
-    if instance_id and event_id and event_id != instance_id:
+    if instance_id and not was_live and event_id and event_id != instance_id:
         try:
             from host.kb.pack_db import clone_pack  # noqa: PLC0415
             clone_pack(event_id, instance_id)
@@ -210,8 +222,11 @@ async def rebind(request):
     new_sid = str(status.get("sessionid") or "").strip() if isinstance(status, dict) else ""
     if registry is not None and old and new_sid and new_sid != old:
         try:
-            record = registry.find_by_program_session(old)
-            if record is not None:
+            # The old programme can also belong to a historical, closed run.
+            iid = status.get("meeting_id") or getattr(runner.brain, "meeting_id", None)
+            record = registry.get(iid) if iid else registry.find_by_program_session(old)
+            if (record and record.get("state") in ("live", "closing")
+                    and record.get("program_session_id") == old):
                 registry.attach_session(record["instance_id"], new_sid)
         except ValueError:
             logger.warning("[HOST] meeting instance rebind failed", exc_info=True)
@@ -220,21 +235,92 @@ async def rebind(request):
     return web.json_response({"code": 0, "data": status})
 
 
-@_serialize_lifecycle
-async def stop(request):
-    try:
+def _closing_instance(app, brain):
+    """A programme session can be shared by consecutive, distinct meetings."""
+    sid = getattr(brain, "sessionid", None)
+    iid = getattr(brain, "meeting_id", None)
+    registry = _meeting_registry(app)
+    if registry is not None and iid:
+        record = registry.get(iid)
+        return iid if record and record.get("program_session_id") == sid else None
+    return sid
+
+
+async def _finish_host(request, *, require_live):
+    # Capture before queueing: close(A), start(B), close(A) must never stop B,
+    # even if both meetings use the same stage programme.
+    brain = runner.brain
+    sid = getattr(brain, "sessionid", None)
+    iid = getattr(brain, "meeting_id", None)
+    was_live = bool(brain and brain.state in LIVE_STATES)
+
+    def still_owner():
+        return (runner.brain is brain and getattr(brain, "sessionid", None) == sid
+                and getattr(brain, "meeting_id", None) == iid)
+
+    def conflict():
+        return web.json_response({"code": "conflict", "message": "会议已变化或尚未结束，请刷新确认"},
+                                 status=409, headers={"Cache-Control": "no-store"})
+
+    if request.can_read_body and request.content_type == "application/json":
+        try:
+            params = await _json_object(request)
+        except web.HTTPRequestEntityTooLarge:
+            raise
+        except Exception:
+            return web.json_response({"code": "invalid", "message": "invalid JSON"}, status=400)
+        # Standalone host pages without a registry only know the media sid.
+        expected = (iid or sid) if _meeting_registry(request.app) is not None else sid
+        if params.get("sessionid", sid) != sid or params.get("instance_id", expected) != expected:
+            return conflict()
+
+    async def finish():
+        target = _closing_instance(request.app, brain)
         status = await asyncio.to_thread(runner.stop)
-        await _meeting_closed(request.app, status.get("sessionid") if isinstance(status, dict) else None)
+        reported = status.get("sessionid") if isinstance(status, dict) else None
+        if not still_owner():
+            # A replacement outside the HTTP lifecycle must retain the display
+            # and media. Retire only the *old* instance, never registry.active().
+            if (target and getattr(brain, "state", None) == "closed"
+                    and target != _closing_instance(request.app, runner.brain)):
+                await _meeting_closed(request.app, target, publish_state=False)
+            return conflict()
+        stopped_id = status.get("meeting_id") if isinstance(status, dict) else None
+        if ((sid and reported and reported != sid) or (iid and stopped_id and stopped_id != iid)
+                or (isinstance(status, dict) and status.get("running") is True)
+                or (brain and brain.state != "closed")):
+            return conflict()
+        if target:
+            await _meeting_closed(request.app, target)
         rtc = request.app.get("rtc_manager")
-        if rtc is not None:
+        if not require_live and rtc is not None and sid:
             try:
-                rtc.notice_meeting_change(status.get("sessionid"), live=False)
+                rtc.notice_meeting_change(sid, live=False)
             except Exception:
                 logger.warning("[HOST] rtc meeting-state notify failed:", exc_info=True)
-        return web.json_response({"code": 0, "data": status})
-    except Exception as e:
-        logger.exception("[HOST] stop failed:")
-        return web.json_response({"code": "internal", "message": str(e)}, status=500)
+        return web.json_response({"code": 0, "data": status}, headers={"Cache-Control": "no-store"})
+
+    async with request.app[_lifecycle_lock]:
+        if not still_owner() or (was_live and brain.state == "closed"):
+            return conflict()
+        if require_live and (not brain or brain.state not in LIVE_STATES):
+            return web.json_response({"code": "invalid", "message": "host is not running"}, status=400)
+        # Canceling the HTTP waiter cannot cancel a running stop thread. Keep
+        # ownership through its final registry/display write, then release.
+        task = asyncio.create_task(finish())
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            await task
+            raise
+        except Exception as e:
+            logger.exception("[HOST] stop failed:")
+            message = "会议结束失败，请确认后重试" if require_live else str(e)
+            return web.json_response({"code": "internal", "message": message}, status=500)
+
+
+async def stop(request):
+    return await _finish_host(request, require_live=False)
 
 
 async def status(request):
@@ -308,15 +394,7 @@ async def advance(request):
 
 async def close_meeting(request):
     """操作员结束会议并出纪要（等同说“散会”）。"""
-    brain = runner.brain
-    if not brain or brain.state not in LIVE_STATES:
-        return web.json_response({"code": "invalid", "message": "host is not running"}, status=400)
-    # 先停收音再收尾：麦克风仍在推帧会让收尾被打断，关麦也更快。
-    status = await asyncio.to_thread(runner.stop)
-    await _meeting_closed(request.app, status.get("sessionid") if isinstance(status, dict) else None)
-    return web.json_response({"code": 0, "data": status},
-                             headers={"Cache-Control": "no-store"})
-
+    return await _finish_host(request, require_live=True)
 
 
 @_serialize_lifecycle
@@ -388,8 +466,9 @@ async def end_with_stage(request):
         # End Meeting completes this operator's run. It is not an ordinary
         # media stop. Never release a successor's lease if handoff raced the ack.
         if live:
-            await _meeting_closed(request.app, (result or {}).get("sessionid"),
-                                  close_media=True)
+            target = _closing_instance(request.app, brain)
+            if target:
+                await _meeting_closed(request.app, target, close_media=True)
         current_lease = state.active_lease()
         if current_lease and current_lease["id"] == lease["id"] and runner.brain is brain:
             try:
@@ -573,6 +652,7 @@ async def agenda_update(request):
 
 
 MINUTES_LIST_LIMIT = 30
+_MINUTES_FILENAME_BYTES = 255
 
 
 def _minutes_when(text):
@@ -677,6 +757,13 @@ async def minutes_list(request):
         )
 
 
+def _minutes_error(status, message, code="invalid"):
+    return web.json_response(
+        {"code": code, "message": message}, status=status,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 async def minutes(request):
     # 指定文件优先：页面从纪要列表点进来时不再只拿“最新一份”
     file_name = request.query.get("file")
@@ -684,10 +771,14 @@ async def minutes(request):
     # 调用方是否显式提供了 meeting_id：显式提供但查不到时必须 404，
     # 绝不能回退到“最新一份”，否则会跨会议泄漏纪要。
     explicit_meeting_id = bool(str(meeting_id or "").strip())
-    if file_name:
-        if (Path(file_name).name != file_name or "\\" in file_name
+    if file_name is not None:
+        # 显式空值不能回退到最新一场。上限按含扩展名的 UTF-8 字节数计算。
+        if (not file_name or any(unicodedata.category(ch) in {"Cc", "Cs"} for ch in file_name)
+                or Path(file_name).name != file_name or "\\" in file_name
                 or Path(file_name).suffix.lower() != ".md"):
-            return web.json_response({"code": "invalid", "message": "invalid file"}, status=400)
+            return _minutes_error(400, "invalid file")
+        if len(file_name.encode("utf-8")) > _MINUTES_FILENAME_BYTES:
+            return _minutes_error(400, f"纪要文件名不能超过 {_MINUTES_FILENAME_BYTES} 字节")
     else:
         if not explicit_meeting_id and runner.brain and runner.brain.meeting_id:
             meeting_id = runner.brain.meeting_id
@@ -712,25 +803,26 @@ async def minutes(request):
         )
     # 显式指定了 meeting_id 却查不到纪要：直接 404，不回退最新一份。
     if explicit_meeting_id and not file_name:
-        return web.json_response(
-            {"code": "not_found", "message": "minutes not found"},
-            status=404, headers={"Cache-Control": "no-store"},
-        )
-    # 兼容改造前留下的 Markdown 文件
-    path = None
-    if file_name:
-        path = MINUTES_DIR / file_name
-        if path.resolve().parent != MINUTES_DIR.resolve():
-            return web.json_response({"code": "invalid", "message": "invalid file"}, status=400)
-    else:
-        latest = latest_minutes_path()
-        path = Path(latest) if latest else None
-    if not path or not path.exists():
-        return web.json_response({"code": "invalid", "message": "minutes not ready"}, status=404)
+        return _minutes_error(404, "minutes not found", "not_found")
+    # 兼容改造前留下的 Markdown 文件。直接读，避免先检查存在性再读取。
     try:
+        if file_name:
+            path = MINUTES_DIR / file_name
+            if path.resolve().parent != MINUTES_DIR.resolve():
+                return _minutes_error(400, "invalid file")
+        else:
+            latest = latest_minutes_path()
+            if not latest:
+                return _minutes_error(404, "minutes not ready")
+            path = Path(latest)
         text = await asyncio.to_thread(path.read_text, encoding="utf-8")
-    except (FileNotFoundError, IsADirectoryError):
-        return web.json_response({"code": "invalid", "message": "minutes not ready"}, status=404)
+    except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
+        return _minutes_error(404, "minutes not ready")
+    except (OSError, UnicodeDecodeError) as exc:
+        if isinstance(exc, OSError) and exc.errno == errno.ENAMETOOLONG:
+            return _minutes_error(400, "纪要文件名过长")
+        logger.warning("[HOST] minutes file read failed: %s", type(exc).__name__)
+        return _minutes_error(503, "纪要暂时不可用", "unavailable")
     return web.Response(
         text=text, content_type="text/markdown",
         headers={"Cache-Control": "no-store"},
@@ -754,10 +846,7 @@ _SHARE_ERROR_HEADERS = {
     "X-Robots-Tag": "noindex, nofollow",
 }
 
-# 会后单场媒体的只读根目录（只挂载已存在的文件，不建录制管线）。
-# 与 app.py 的录制落盘路径、MeetingRegistry 默认根一致；测试用
-# mock.patch.object 指向临时目录，生产运行时 cwd 是仓库根。
-RECORD_DIR = Path("data/record")
+# 注册表路径独立于媒体存储，录屏读写统一由 utils.recording 解析。
 MEETINGS_ROOT = Path("meeting_host/meetings")
 BGM_DEFAULT_PATH = Path("web/assets/audio/bgm-placeholder.mp3")
 _BGM_TYPES = {
@@ -1046,10 +1135,7 @@ async def public_minutes_recording(request):
         pid = await asyncio.to_thread(
             _share_program_session, request.app, meeting_id)
         if pid:
-            candidate = RECORD_DIR / f"{pid}.mp4"
-            if (candidate.is_file() and candidate.stat().st_size > 0
-                    and candidate.resolve().parent == RECORD_DIR.resolve()):
-                path = candidate
+            path = await asyncio.to_thread(find_recording, pid)
     except OSError:
         path = None
     if path is None:
@@ -1410,7 +1496,7 @@ async def cache_coverage(request):
 
 
 def setup_host_routes(app):
-    app[_lifecycle_lock] = asyncio.Lock()
+    app.setdefault(_lifecycle_lock, asyncio.Lock())
     app.router.add_get("/api/host/voices", voices)
     app.router.add_get("/api/host/cache-coverage", cache_coverage)
     app.router.add_get("/api/tts/ab", voice_ab_manifest)

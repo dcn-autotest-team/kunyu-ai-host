@@ -125,7 +125,45 @@ def parse_lifecycle(report):
     return "local-lifecycle-stub-media", "meeting-lifecycle", metrics, []
 
 
-PARSERS = {"api": parse_api, "registry": parse_registry, "lifecycle": parse_lifecycle}
+def parse_ui(report):
+    """Local touch trace only. No network, physical device or baseline claims."""
+    scope = "local-chromium-touch-390-v1"
+    require(report.get("scope") == scope and isinstance(report.get("browser"), str)
+            and re.fullmatch(r"\d+(?:\.\d+){3}", report["browser"]), "unexpected UI fixture")
+    pages = report["pages"]
+    require(isinstance(pages, dict) and set(pages) == {"console-next.html", "meeting-agenda.html"},
+            "need both director and rehearsal traces")
+    metrics = []
+    for page, data in pages.items():
+        duration = number(data["measured_ms"])
+        require(duration > 0 and number(data["scroll_range_px"]) >= 100,
+                "swipes did not move the document")
+        integer(data["touch_moves"], 4)
+        integer(data["scroll_events"], 2)
+        frames, tasks = data["frame_intervals_ms"], data["long_tasks_ms"]
+        require(isinstance(frames, list) and 2 <= len(frames) <= 10000
+                and all(number(dt) > 0 for dt in frames), "invalid frame trace")
+        require(isinstance(tasks, list) and len(tasks) <= 10000
+                and all(number(dt) >= 50 for dt in tasks), "invalid long tasks")
+        ordered = sorted(frames)
+        n = len(frames)
+        require(sum(frames) + n * .01 >= duration, "incomplete frame trace")
+        stats = {k: ordered[math.ceil(n * q) - 1]
+                 for k, q in zip(QUANTILES, (.5, .95, .99, 1))}
+        metrics.append(metric("SCROLL", page, "frame_interval", "ms", stats, samples=n))
+        for key, unit, value in (("duration", "ms", duration),
+                                 ("frames_over_50ms", "count", sum(v > 50 for v in frames)),
+                                 ("long_tasks", "count", len(tasks)),
+                                 ("longest_task", "ms", max(tasks, default=0))):
+            metrics.append(metric("SCROLL", page, key, unit, {"value": value}))
+    for key in ("first_frame_ms", "first_signal_ms"):
+        value = number(report["rehearsal"][key])
+        require(value > 0, "missing media onset")
+        metrics.append(metric("CLICK", "meeting-agenda.html", key, "ms", {"value": value}))
+    return scope, "rehearsal-and-director-" + report["browser"], metrics, []
+
+
+PARSERS = {"ui": parse_ui, "api": parse_api, "registry": parse_registry, "lifecycle": parse_lifecycle}
 DDL = (
     """CREATE TABLE runs(run_id TEXT PRIMARY KEY NOT NULL, source_sha TEXT NOT NULL, environment_id TEXT NOT NULL,
         scope TEXT NOT NULL, scenario TEXT NOT NULL, report_digest TEXT NOT NULL,

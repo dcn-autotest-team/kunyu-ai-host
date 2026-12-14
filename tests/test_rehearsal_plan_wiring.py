@@ -74,7 +74,7 @@ class WiringStaticContract(unittest.TestCase):
 
     def test_console_next_wires_save_restore_and_conflict(self):
         page = _read("web/console-next.html")
-        self.assertIn("rehearsal-plan-client.js?v=20261211-live-sync", page)
+        self.assertIn("rehearsal-plan-client.js?v=20261213-presenter-plan", page)
         self.assertIn("KunyuRehearsalPlan.save(rundownId", page)
         self.assertIn("await window.KunyuRehearsalPlan?.flush?.()", page)
         self.assertIn("KunyuRehearsalPlan.showConflict", page)
@@ -85,7 +85,7 @@ class WiringStaticContract(unittest.TestCase):
 
     def test_kickoff_app_wires_export_and_handoff(self):
         js = _read("web/assets/js/kickoff-app.js")
-        self.assertIn("rehearsal-plan-client.js?v=20261211-live-sync", js)
+        self.assertIn("rehearsal-plan-client.js?v=20261213-presenter-plan", js)
         self.assertIn("saveRehearsalPlan", js)
         self.assertIn("flushThen", js)
         self.assertIn("meeting-agenda.html#handoff", js)
@@ -95,7 +95,7 @@ class WiringStaticContract(unittest.TestCase):
 
     def test_agenda_page_wires_restore_save_and_conflict(self):
         js = _read("web/assets/js/meeting-agenda-page.js")
-        self.assertIn("rehearsal-plan-client.js?v=20261211-live-sync", js)
+        self.assertIn("rehearsal-plan-client.js?v=20261213-presenter-plan", js)
         self.assertIn("saveAgendaPlan", js)
         self.assertIn("agendaMount", js)
         self.assertIn("showRestoreBanner", js)
@@ -180,6 +180,20 @@ class WiringBrowserEvidence(unittest.TestCase):
             time.sleep(0.1)
         self.fail("server never reached version %s (last=%r)" % (version, record))
 
+    def _local_handoff(self, page, rundown, *, offline=False):
+        # A named but missing plan must not fall back to the sample. Supply an
+        # explicit local rundown, as the editor does, and bind both tabs to v0.
+        page.goto(self.base + "/kickoff.html?edit=1&rundown=" + rundown)
+        page.wait_for_function("window.KunyuRehearsalPlan && window.KunyuKickoffCore")
+        if not offline:
+            self.assertIsNone(page.evaluate("id => KunyuRehearsalPlan.load(id)", rundown))
+        page.evaluate('''id => {
+            sessionStorage.setItem("kunyu.meeting-agenda.rundown", id);
+            sessionStorage.setItem("kunyu.meeting-agenda.incoming",
+                KunyuKickoffCore.exportPlan(KunyuKickoffCore.create().cues));
+        }''', rundown)
+        page.goto(self.base + "/meeting-agenda.html?rundown=" + rundown + "#handoff")
+
     @staticmethod
     def _open_editor(page):
         page.get_by_role("button", name="编排议程").click()
@@ -203,7 +217,7 @@ class WiringBrowserEvidence(unittest.TestCase):
         ctx = self._context()
         page = ctx.new_page()
         rundown = "plan-e2e-restore"
-        page.goto(self.base + "/meeting-agenda.html?rundown=" + rundown)
+        self._local_handoff(page, rundown)
         expect(page.get_by_role("button", name="编排议程")).to_be_visible()
         self._open_editor(page)
         self._rename_first(page, "服务端持久化·开场")
@@ -212,7 +226,7 @@ class WiringBrowserEvidence(unittest.TestCase):
         page.locator(".ma-editor [data-a='close']").click()
 
         # 证据 1：保留 sessionStorage 刷新，值仍在（服务端保存的同一份）。
-        page.reload()
+        page.goto(self.base + "/meeting-agenda.html?rundown=" + rundown)
         expect(page.locator(".ma-title")).to_have_text("服务端持久化·开场")
         expect(page.locator("[data-rehearsal-restore]")).to_contain_text("已恢复服务端彩排节目单")
         page.screenshot(path=str(SHOTS / "restore-session-kept.png"))
@@ -233,10 +247,10 @@ class WiringBrowserEvidence(unittest.TestCase):
         # 跨浏览器/跨机器没有广播，仍然靠 409 兜底。
         ctx = self._context()
         a = ctx.new_page()
-        a.goto(self.base + "/meeting-agenda.html?rundown=" + rundown)
+        self._local_handoff(a, rundown)
         expect(a.get_by_role("button", name="编排议程")).to_be_visible()
         b = ctx.new_page()
-        b.goto(self.base + "/meeting-agenda.html?rundown=" + rundown)
+        self._local_handoff(b, rundown)
         expect(b.get_by_role("button", name="编排议程")).to_be_visible()
 
         # 两个窗口都打开编辑弹窗：A 一直开着（收到 B 的广播时算「正在编辑」，不自动刷新，
@@ -293,8 +307,8 @@ class WiringBrowserEvidence(unittest.TestCase):
         a = ctx_a.new_page()
         ctx_b = self._context()
         b = ctx_b.new_page()
-        a.goto(self.base + "/meeting-agenda.html?rundown=" + rundown)
-        b.goto(self.base + "/meeting-agenda.html?rundown=" + rundown)
+        self._local_handoff(a, rundown)
+        self._local_handoff(b, rundown)
         expect(a.get_by_role("button", name="编排议程")).to_be_visible()
         expect(b.get_by_role("button", name="编排议程")).to_be_visible()
 
@@ -319,7 +333,7 @@ class WiringBrowserEvidence(unittest.TestCase):
                                               body='{"message":"not found"}'))
         page = ctx.new_page()
         rundown = "plan-e2e-offline"
-        page.goto(self.base + "/meeting-agenda.html?rundown=" + rundown)
+        self._local_handoff(page, rundown, offline=True)
         expect(page.get_by_role("button", name="编排议程")).to_be_visible()
         self.assertFalse(page.locator("#kunyuPlanConflict").count())
         self._open_editor(page)

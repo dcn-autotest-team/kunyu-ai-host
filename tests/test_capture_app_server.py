@@ -427,9 +427,11 @@ class HostPageAppCaptureStaticTest(unittest.TestCase):
             re.findall(r"<script[^>]*>(.*?)</script>", cls.html, re.S))
 
     def test_app_capture_is_opt_in(self):
-        self.assertIn('get("capture")', self.script)
-        self.assertIn('APP_CAPTURE_MODE', self.script)
-        self.assertIn("capture: APP_CAPTURE_MODE ? 'app'", self.script)
+        self.assertRegex(self.script, r"""APP_CAPTURE_MODE\s*=\s*[^;]*get\(["']capture["']\)[^;]*===\s*["']app["']""")
+        # 两个开会入口共用采集选择；不要绑定中间变量名或它在对象中的位置。
+        mode = re.search(r"""(\w+)\s*=\s*APP_CAPTURE_MODE\s*\?\s*["']app["']\s*:""", self.script)
+        self.assertIsNotNone(mode, "仅显式选择外挂采集时才应使用 app")
+        self.assertRegex(self.script, rf"\bcapture\s*:\s*{mode[1]}\b")
 
     def test_browser_capture_is_guarded_in_app_mode(self):
         start = self.script.index("async function startLoopback(")
@@ -586,7 +588,7 @@ class HostPageAppCapturePlaywrightTest(unittest.TestCase):
             "document.getElementById('appCaptureStatus').textContent.includes('未连接')",
             timeout=5000)
         events = self.page.evaluate('window.__events')
-        self.assertIn('start', events)
+        self.assertEqual(events.count('start'), 1)
         self.assertNotIn('display', events)
         self.assertNotIn('mic', events)
         self.assertNotIn('enumerate', events)
@@ -601,7 +603,8 @@ class HostPageAppCapturePlaywrightTest(unittest.TestCase):
         self.assertNotIn('恢复听会', btn.evaluate("el => el.textContent"))
         self.assertIn('外挂采集：未连接', self.page.locator('#appCaptureStatus').inner_text())
         self.assertIn('外挂采集未连接', self.page.locator('#startHint').inner_text())
-        self.assertIn('外挂·', self.page.locator('#soundSummary').inner_text())
+        summary = self.page.locator('#soundSummary')
+        self.assertIn('等待外挂采集连接', summary.inner_text())
 
         # 外挂采集器连上后，页面只展示已收帧数/连接状态，按钮仍由外挂程序控制。
         self.page.evaluate("""() => {
@@ -620,6 +623,10 @@ class HostPageAppCapturePlaywrightTest(unittest.TestCase):
         self.assertNotEqual(self.page.locator('#btnInterrupt').evaluate("el => el.style.display"), "none")
         self.assertNotEqual(self.page.locator('#btnStop').evaluate("el => el.style.display"), "none")
         self.assertIn('外挂采集已连接', self.page.locator('#startHint').inner_text())
+        self.assertIn('本地采集', summary.inner_text())
+        self.assertIn('声音正常', summary.inner_text())
+        self.assertEqual(self.page.evaluate('window.__mediaCalls'), 0)
+        self.assertEqual(self.page.evaluate('window.__wsCount'), 0)
 
 
 if __name__ == "__main__":

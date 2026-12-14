@@ -3,13 +3,13 @@
 静态部分只读 ``web/host.html``（不需要服务/浏览器），保护：
   1. 「准备开始」旁有紧凑控件：5/10/15 分钟快捷 + 自定义 ``datetime-local`` + 不定时；
   2. 点准备时才换算 ``starts_at``（快捷 = ``Date.now() + N*60*1000``、自定义 =
-     输入框 ``valueAsNumber``；无效/过去时间只提示、不发请求）；
+     浏览器本地时间；无效/过去时间只提示、不发请求）；
   3. ``prepare`` 与 ``startLoopback``/``startPlaybackOnly`` 的 body 都带 ``host``
      （操作员名为空则省略，不造「未记录」假名）；
   4. 成功文案「已准备 · 将于 HH:MM 开始（观众页显示倒计时）」/「已准备 · 即将开始」；
   5. 不改「开始听会」的媒体门槛（准备开始里没有 getUserMedia/awaitingPicture/start）。
 
-浏览器部分：``127.0.0.1:18310`` 上起 aiohttp 静态服务器（只读 ``web/`` + 状态桩），
+浏览器部分：``127.0.0.1`` 上起 aiohttp 静态服务器（只读 ``web/`` + 状态桩），
 ``page.route`` 拦截 ``/api/meeting/prepare|list`` 与客户链接分享，验证点击→请求体→
 文案→409/401/断网回退，并断言全程没有请求麦克风/屏幕共享权限。
 
@@ -28,14 +28,13 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 try:  # 浏览器用例在无 Playwright 的环境（GitHub 静态门）跳过
-    from playwright.async_api import async_playwright
+    from playwright.async_api import async_playwright, expect
 except Exception:  # pragma: no cover - optional dependency
     async_playwright = None
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
 HOST_HTML = WEB / "host.html"
-PORT = 18310
 SHOTS = ROOT / "test-artifacts" / "product" / "shots"
 
 
@@ -57,8 +56,8 @@ def prepare_fn() -> str:
 class StartsAtStaticContract(unittest.TestCase):
     """静态契约：控件、请求体、文案、门槛。"""
 
-    def test_schedule_row_sits_under_actions_before_start_hint(self):
-        block = slice_between('id="btnTakeover"', 'id="startHint"')
+    def test_schedule_is_in_other_start_options_before_notification(self):
+        block = slice_between('id="hostStartOptions"', 'id="btnPrepareStart"')
         self.assertIn('id="prepareSchedule"', block, "开始时间控件应紧挨「准备开始」按钮区")
         self.assertIn('id="startsAtCustom"', block)
         self.assertIn('type="datetime-local"', block)
@@ -68,7 +67,7 @@ class StartsAtStaticContract(unittest.TestCase):
         self.assertIn("aria-pressed", block)
 
     def test_quick_and_custom_are_compact_chips_not_primary_buttons(self):
-        block = slice_between('id="prepareSchedule"', 'id="startHint"')
+        block = slice_between('id="prepareSchedule"', 'id="btnPrepareStart"')
         self.assertNotIn("kt-btn-primary", block, "开始时间控件不能盖过主按钮")
         self.assertNotIn("kt-btn-danger", block)
         self.assertIn("kt-schedule-chip", block)
@@ -78,14 +77,14 @@ class StartsAtStaticContract(unittest.TestCase):
         self.assertIn("resolveStartsAtMs()", fn)
         helper = slice_between("function resolveStartsAtMs()", "function syncPrepareSchedule()")
         self.assertIn("startsAtMinutes * 60 * 1000", helper, "快捷必须是 now + N 分钟")
-        self.assertIn("valueAsNumber", helper, "自定义时间必须取输入框 valueAsNumber")
+        self.assertIn("getElementById('startsAtCustom')", helper, "自定义时间应从输入框读取")
         self.assertIn("Number.isFinite", helper)
 
     def test_prepare_body_carries_starts_at_and_host(self):
         fn = prepare_fn()
-        self.assertIn("payload.starts_at = startsAt", fn, "有预约时 body 必须带 starts_at")
-        self.assertIn("JSON.stringify(hostName ? {host: hostName} : {})", fn,
-                      "无预约时保持最小 body；有操作员名才带 host")
+        self.assertRegex(fn, r"if\s*\(startsAt\)\s*\w+\.starts_at\s*=\s*startsAt")
+        self.assertRegex(fn, r"hostName\s*\?\s*\{host:\s*hostName\}\s*:\s*\{\}")
+        self.assertIn("await verifiedStartShow()", fn, "绑定节目单时保留交接校验")
         self.assertIn("meetingHostName()", fn)
         self.assertNotIn("title:", fn, "不擅自覆盖会议标题")
 
@@ -104,7 +103,7 @@ class StartsAtStaticContract(unittest.TestCase):
         self.assertIn("（观众页显示倒计时）", fn)
         self.assertIn("'已准备 · 即将开始'", fn)
         self.assertIn("formatStartsAtClock", fn)
-        self.assertIn("已准备（点击刷新）", fn)
+        self.assertIn("更新观众等候画面", fn)
 
     def test_start_bodies_carry_operator_host(self):
         loop = slice_between("async function startLoopback(", "async function startPlaybackOnly(")
@@ -145,7 +144,7 @@ class StartsAtStaticContract(unittest.TestCase):
 
 
 class StartsAtBrowser(unittest.IsolatedAsyncioTestCase):
-    """aiohttp 静态服 + page.route：页面点击证据（18310）。"""
+    """aiohttp 静态服 + page.route：页面点击证据（动态端口）。"""
 
     @classmethod
     def setUpClass(cls):
@@ -171,10 +170,10 @@ class StartsAtBrowser(unittest.IsolatedAsyncioTestCase):
         app.router.add_get("/api/host/status", status)
         app.router.add_route("*", "/api/{tail:.*}", api_fallback)
         app.router.add_static("/", path=str(WEB))
-        self.server = TestServer(app, host="127.0.0.1", port=PORT)
+        self.server = TestServer(app, host="127.0.0.1")
         await self.server.start_server()
         self.addAsyncCleanup(self.server.close)
-        self.base = f"http://127.0.0.1:{PORT}"
+        self.base = f"http://127.0.0.1:{self.server.port}"
 
         self.pw = await async_playwright().start()
         self.addAsyncCleanup(self.pw.stop)
@@ -234,20 +233,19 @@ class StartsAtBrowser(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         self.assertEqual(self.errors, [], "页面不应有未捕获异常")
+        self.assertEqual(await self.page.evaluate("window.__mediaCalls"), [])
 
     async def open_host(self):
         await self.page.goto(self.base + "/host.html", wait_until="domcontentloaded")
-        await self.page.wait_for_function(
-            "() => { const b = document.getElementById('btnPrepareStart');"
-            " return b && !b.disabled && b.textContent.includes('准备开始'); }")
-        await self.page.wait_for_selector("#prepareSchedule", state="visible")
+        await self.page.wait_for_function("booted && !statusUnavailable")
+        await self.page.locator("#hostStartOptions > summary").click()
+        await expect(self.page.locator("#prepareSchedule")).to_be_visible()
+        await expect(self.page.locator("#btnPrepareStart")).to_be_enabled()
 
     async def wait_prepare_calls(self, count: int):
-        for _ in range(80):
-            if len(self.prepare_calls) >= count:
-                return
-            await self.page.wait_for_timeout(50)
-        raise AssertionError(f"prepare calls: expected {count}, got {len(self.prepare_calls)}")
+        # Wait for an observable response, not a fixed number of poll iterations.
+        await expect(self.page.locator("#btnPrepareStart")).to_be_enabled()
+        self.assertEqual(len(self.prepare_calls), count)
 
     async def wait_hint(self, text: str):
         await self.page.wait_for_function(
@@ -266,7 +264,7 @@ class StartsAtBrowser(unittest.IsolatedAsyncioTestCase):
         await self.page.click("#startsIn5")
         value = await self.page.locator("#prepareScheduleValue").inner_text()
         self.assertIn("将于", value)
-        self.assertRegex(value, r"将于 \d{2}:\d{2} 开始")
+        self.assertRegex(value, r"将于 \d{2}:\d{2} 自动开场")
 
         now_ms = int(await self.page.evaluate("Date.now()"))
         await self.page.click("#btnPrepareStart")
@@ -293,7 +291,8 @@ class StartsAtBrowser(unittest.IsolatedAsyncioTestCase):
     async def test_no_time_prepare_says_soon_and_omits_starts_at(self):
         await self.open_host()
         value = await self.page.locator("#prepareScheduleValue").inner_text()
-        self.assertEqual(value, "不定时")
+        self.assertEqual(value, "")
+        await expect(self.page.locator("#startsAtNone")).to_have_attribute("aria-pressed", "true")
         await self.page.click("#btnPrepareStart")
         await self.wait_prepare_calls(1)
         body = self.prepare_calls[0]
@@ -310,9 +309,9 @@ class StartsAtBrowser(unittest.IsolatedAsyncioTestCase):
         target = time.time() + 10 * 60
         stamp = time.strftime("%Y-%m-%dT%H:%M", time.localtime(target))
         await self.page.fill("#startsAtCustom", stamp)
-        await self.page.dispatch_event("#startsAtCustom", "change")
+        await self.page.locator("#startsAtCustom").blur()
         value = await self.page.locator("#prepareScheduleValue").inner_text()
-        self.assertRegex(value, r"将于 \d{2}:\d{2} 开始")
+        self.assertRegex(value, r"将于 \d{2}:\d{2} 自动开场")
         await self.page.click("#btnPrepareStart")
         await self.wait_prepare_calls(1)
         body = self.prepare_calls[0]
@@ -323,9 +322,11 @@ class StartsAtBrowser(unittest.IsolatedAsyncioTestCase):
 
     async def test_empty_custom_time_is_friendly_and_never_posts(self):
         await self.open_host()
-        await self.page.fill("#startsAtCustom", "")
-        await self.page.dispatch_event("#startsAtCustom", "change")
-        self.assertEqual(await self.page.locator("#prepareScheduleValue").inner_text(), "不定时")
+        await self.page.click("#startsIn5")
+        await self.page.locator("#startsAtCustom").clear()
+        await self.page.locator("#startsAtCustom").blur()
+        await expect(self.page.locator("#startsAtNone")).to_have_attribute("aria-pressed", "true")
+        await expect(self.page.locator("#prepareScheduleValue")).to_be_empty()
         toast = await self.wait_toast("请选择一个有效的开始时间")
         self.assertIn("请选择一个有效的开始时间", toast)
         self.assertEqual(self.prepare_calls, [], "无效的自定义时间不得发 prepare")

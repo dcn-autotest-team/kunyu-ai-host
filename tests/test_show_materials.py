@@ -7,14 +7,14 @@ import unittest
 from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 from event_host import store
 from host.kb.local_pack import LocalPackProvider
-from server import show_materials
+from server import kb_routes, show_materials
 from server.show_routes import setup_show_routes
 
 WEB = Path(__file__).resolve().parents[1] / "web"
@@ -44,6 +44,7 @@ class MaterialsFixture(unittest.IsolatedAsyncioTestCase):
         app = web.Application()
         self.state = setup_show_routes(app, state_path=str(self.root / "show.json"),
                                        audit_path=str(self.root / "audit.jsonl"))
+        app.router.add_post("/api/kb/ask", kb_routes.ask)
         app.router.add_static("/", WEB)
         self.client = TestClient(TestServer(app))
         await self.client.start_server()
@@ -53,6 +54,19 @@ class MaterialsFixture(unittest.IsolatedAsyncioTestCase):
         doc = self.root / "现场手册.md"
         doc.write_text("# 验收安排\n\n请随身携带工作证。" + answer, encoding="utf-8")
         self.provider.build(meeting_id, [str(doc)])
+
+    def seed_reference(self):
+        # A rare city/venue match and a high-scoring schedule must not drown
+        # out a different field. Put the responsible people in another chunk.
+        doc = self.root / "演练手册.md"
+        doc.write_text(
+            "# 地点\n示例生态大会（2026-12-05，北京·国家会议中心）。\n"
+            "# 日程\n联调验收定在周三下午三点，地点为会议室。\n"
+            "# 分工\n张伟负责权限与审计，李娜负责验收记录。\n"
+            "# 签到\n请带好工作证。\n"
+            "# 会务\n茶歇由王强负责。\n"
+            "# 评审\n项目评审时间：2026-12-28 上午 9:30。\n", encoding="utf-8")
+        self.provider.build("demo", [str(doc)])
 
     def add_pack(self, name, meeting, title):
         pack = store.default_pack()
@@ -66,6 +80,77 @@ class MaterialsFixture(unittest.IsolatedAsyncioTestCase):
 
 
 class MaterialsTest(MaterialsFixture):
+    async def test_director_and_ask_share_evidence_before_generation(self):
+        self.seed_reference()
+        self.host.meeting_id = "demo"
+
+        async def ask(question):
+            response = await self.client.post("/api/kb/ask", headers=HEADERS,
+                                              json={"meeting_id": "demo", "question": question})
+            self.assertEqual(response.status, 200)
+            return (await response.json())["data"]
+
+        # Stub only the model. Both HTTP handlers use real retrieval, local
+        # storage and citation checks. Rejected questions must never reach it.
+        client = Mock()
+        message = SimpleNamespace(content="李娜负责验收记录。[资料1]")
+        client.return_value.chat.completions.create.return_value.choices = [SimpleNamespace(message=message)]
+        with patch.dict("sys.modules", {"openai": SimpleNamespace(OpenAI=client)}):
+            for q in ("会议室 WiFi 密码是多少？", "今天北京的天气怎么样？", "请背一首李白的诗",
+                      "公司股票代码是什么？", "联调验收会议室的电话是多少？", "联调验收预算多少？"):
+                with self.subTest(question=q):
+                    self.assertEqual(await self.query(q), {"status": "no_match"})
+                    result = await ask(q)
+                    self.assertTrue(result["refused"])
+                    self.assertEqual(result["citations"], [])
+            client.assert_not_called()
+            q = "联调验收谁负责？"
+            found, result = await self.query(q), await ask(q)
+            self.assertEqual(found["excerpt"], "张伟负责权限与审计，李娜负责验收记录。")
+            self.assertIn(found["excerpt"], found["text"])
+            self.assertEqual(found["citation"]["section"], "分工")
+            self.assertFalse(result["refused"])
+            self.assertEqual(result["citations"][0]["section"], "分工")
+            client.assert_called_once()
+        self.assertEqual(self.state.audit_items(), [])
+
+    async def test_short_queries_variants_and_explicit_evidence(self):
+        self.seed_reference()
+        self.host.meeting_id = "demo"
+        for q, word in [(QUESTION, "周三"), ("谁负责联调验收", "李娜"), ("联调验收负责人是谁", "李娜"),
+                        ("联调验收由谁来负责", "李娜"), ("联调验收由哪位同事负责？", "李娜"),
+                        ("联调验收的负责人姓名", "李娜"), ("联调验收在什么地方？", "会议室"),
+                        ("联调验收改在周几？", "周三"), ("茶歇责任人", "王强"), ("北京", "会议中心"),
+                        ("验收", "验收"), ("评审的具体时间", "9:30"), ("什么时候评审", "9:30")]:
+            with self.subTest(question=q):
+                hit = await self.query(q)
+                self.assertEqual(hit["status"], "found")
+                self.assertIn(word, hit["excerpt"])
+        self.seed_meeting("details", "会议室 WiFi 密码：演练专用。今天北京的天气晴朗。")
+        self.host.meeting_id = "details"
+        self.assertIn("演练专用", (await self.query("会议室 WiFi 密码是多少？"))["excerpt"])
+        self.assertIn("晴朗", (await self.query("今天北京的天气怎么样？"))["excerpt"])
+        self.assertEqual(await self.query("联调验收谁负责？"), {"status": "no_match"})
+
+    async def test_shared_noun_is_not_a_subject_or_identifier(self):
+        self.seed_meeting("only", "联调验收周三进行，地点在二楼会议室。李娜负责验收记录。"
+                          "参会名单周二中午前提交。会议室投屏密码：本地演练。")
+        self.host.meeting_id = "only"
+        for q in ("安全验收谁负责？", "设备验收时间？", "员工名单什么时候提交？",
+                  "会议室 WiFi 密码是多少？"):
+            with self.subTest(question=q):
+                self.assertEqual(await self.query(q), {"status": "no_match"})
+        for q, word in [("联调验收地址在哪里？", "二楼"), ("参会名单提交截止时间？", "周二"),
+                        ("验收记录谁负责？", "李娜")]:
+            with self.subTest(question=q):
+                self.assertIn(word, (await self.query(q))["excerpt"])
+
+    async def test_no_unrelated_person_from_same_chunk(self):
+        self.seed_meeting("same", ANSWER + "王强负责茶歇。")
+        self.host.meeting_id = "same"
+        self.assertEqual(await self.query("联调验收谁负责？"), {"status": "no_match"})
+        self.assertEqual((await self.query())["excerpt"], ANSWER)
+
     async def test_live_uses_current_meeting_no_lease_or_effects(self):
         before = self.state.snapshot()
         response = await self.client.get(PATH, headers=HEADERS)

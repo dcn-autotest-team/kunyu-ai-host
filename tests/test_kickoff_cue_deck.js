@@ -57,3 +57,23 @@ test('references cannot bypass the plan-size limit; unavailable metadata is neve
   assert.deepEqual(bound.deck,deck);
 });
 
+
+test('title templates follow cue IDs, reset to exact v1, and do not replace deck references', () => {
+  const base = [cue('a'), cue('b')];
+  const first = core.updateCue(base[0], {titleStyle:'summit', deck});
+  const second = core.updateCue(base[1], {titleStyle:'spotlight'});
+  const state = core.reducer(core.create([first, second]), {type:'move',id:'b',direction:-1});
+  const restored = core.importPlan(core.exportPlan(state.cues));
+  assert.deepEqual(restored, [second,first]);
+  const reset = core.updateCue(restored[1], {titleStyle:'', deck:null});
+  assert.equal(core.exportPlan([reset]), core.exportPlan([base[0]]));
+  assert.equal(core.titleStyleLabel(reset.titleStyle), '经典白');
+});
+
+test('title templates accept only enumerated keys, never markup, CSS or prototype names', () => {
+  for (const titleStyle of ['classic','constructor','__proto__','<b>','url(https://x)',{},['spotlight'],false,null]) {
+    const plan = JSON.stringify({schema:'kunyu-kickoff-plan/1', cues:[{...cue(),titleStyle}]});
+    assert.throws(() => core.importPlan(plan), /标题卡模板/);
+    assert.equal(core.titleStyleLabel(titleStyle), '经典白');
+  }
+});

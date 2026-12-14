@@ -39,7 +39,7 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         self.console=await self.b.new_page(viewport={'width':1366,'height':900},accept_downloads=True)
         for page in [self.console,self.stage]:
             page.on('pageerror',lambda e:self.stage_events.append(str(e)))
-            await page.add_init_script('''window.__counts={mic:0};
+            await page.context.add_init_script('''window.__counts={mic:0};
                 if(navigator.mediaDevices?.getUserMedia){const fn=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
                 navigator.mediaDevices.getUserMedia=(...args)=>{__counts.mic++;return fn(...args)}}''')
             await page.route('**/*',self.route)
@@ -231,3 +231,569 @@ class PresenterFlow(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('presenter',self.state.snapshot()['display'])
         self.assertTrue(await self.stage.evaluate("KunyuStagePresenter.ready('native')"))
         self.assertEqual(await self.stage.evaluate("fixtureFeed.getVideoTracks()[0].id"),original_track)
+
+    async def test_select_retry_after_stage_receipt_loss_on_mobile(self):
+        """A provisional native preview isn't proof the director succeeded in leaving wings."""
+        track=await self.boot_stage()
+        desk,stage=self.console,self.stage
+        self.state.update_meeting({'running':True,'instance_id':'fixture-instance'})
+        await desk.set_viewport_size(dict(width=390,height=844))
+        await desk.goto(self.origin+'/kunyu/console-next.html?rehearsal=1&remote=1')
+        await desk.locator('#directorConsentAllow').click()
+        await self.wait(desk,'KunyuRehearsal.status().writable')
+        await desk.locator('[data-source="avatar"]').click()
+        await desk.locator('.host-choices button').first.click()
+        choice=desk.locator('#stagePresenterChoice')
+        apply=desk.get_by_role('button',name='确认切换',exact=True)
+        upload=desk.get_by_role('button',name='导入形象包',exact=True)
+        status=desk.locator('.host-surface-choice [role=status]')
+        await choice.select_option('a924-glide-b')
+        await apply.click()
+        await self.wait(desk,"KunyuRehearsal.state.display.presenter==='a924-glide-b'")
+        await self.wait(stage,"KunyuStagePresenter.ready('a924-glide-b')")
+        sent,release=asyncio.Event(),asyncio.Event()
+        lane=self.send_command
+        async def lose_return_receipt(action,args,revision):
+            actual=await lane(action,args,revision)
+            self.assertEqual(actual['result'],dict(applied=True,presenter='native'))
+            sent.set()
+            await release.wait()
+            return dict(stage_online=True,delivered=True,acked=False,error='lost ACK')
+        self.send_command=lose_return_receipt
+        await choice.select_option('native')
+        await apply.click()
+        try:
+            await asyncio.wait_for(sent.wait(),3)
+            self.assertTrue(await choice.is_disabled())
+            self.assertTrue(await upload.is_disabled())
+            self.assertTrue(await apply.is_disabled())
+            self.assertTrue(await stage.evaluate("KunyuStagePresenter.ready('native')"))
+        finally:
+            self.send_command=lane
+            release.set()
+        await self.wait(stage,"KunyuStagePresenter.ready('a924-glide-b')")
+        await self.wait(desk,"!document.querySelector('.host-surface-choice button').disabled")
+        self.assertEqual(await status.inner_text(),'切换未确认 · 播控仍选鲲泰双翼')
+        self.assertNotIn('填写完整后可送入待播',await desk.locator('#applyHint').inner_text())
+        self.assertEqual(await choice.locator('option:checked').inner_text(),'真人')
+        self.assertTrue(await upload.is_enabled())
+        self.assertNotIn('可上屏',await desk.locator('#hostLibrary').inner_text())
+        self.assertEqual(self.posts.count('presenter_set'),2)
+        await self.evidence(desk,'mobile-failed-return')
+        await apply.click()
+        await self.wait(desk,'!KunyuRehearsal.state.display.presenter')
+        await self.wait(stage,"KunyuStagePresenter.ready('native')")
+        self.assertEqual(await status.inner_text(),'播控已选：真人')
+        self.assertEqual(await stage.evaluate('fixtureFeed.getVideoTracks()[0].id'),track)
+        self.assertEqual(self.posts.count('presenter_set'),3)
+        self.assertEqual(len(self.sockets),1)
+        # A connection loss is not a negative ACK. Do not assert either outcome or leak the browser error.
+        async def lose_http(route):
+            if route.request.post_data_json['action']=='presenter_set':
+                return await route.abort('connectionreset')
+            await route.fallback()
+        await desk.route('**/api/show/command',lose_http)
+        await choice.select_option('a924-glide-b')
+        await apply.click()
+        await self.wait(desk,"document.querySelector('.host-surface-choice [role=status]').textContent.includes('请先核对大屏')")
+        self.assertEqual(await desk.locator('#message').text_content(),'切换未确认，请先核对大屏')
+        self.assertTrue(await stage.evaluate("KunyuStagePresenter.ready('native')"))
+        self.assertTrue(await apply.is_enabled())
+        self.assertEqual(self.posts.count('presenter_set'),3)
+        for forbidden in ('api/avatar/activate','avatar_start','avatar_stop','avatar_reconnect','offer'):
+            self.assertNotIn(forbidden,self.posts)
+        self.assertFalse(self.stage_events)
+
+
+    async def test_late_import_cannot_replace_a_later_manual_choice(self):
+        desk=self.console
+        await desk.goto(self.origin+'/kunyu/console-next.html?rehearsal=1&remote=1')
+        await desk.locator('#directorConsentSkip').click()
+        await desk.locator('[data-source="avatar"]').click()
+        await desk.locator('.host-choices button').first.click()
+        choice=desk.locator('#stagePresenterChoice')
+        await choice.wait_for()
+        await desk.evaluate('''() => {
+            const read=File.prototype.text;
+            File.prototype.text=async function(){
+                const text=await read.call(this);
+                await new Promise(resolve=>{window.allowFileRead=resolve});
+                return text;
+            };
+        }''')
+        manifest=ROOT/'web/assets/presenters/a924-glide-b.kunyu-presenter.json'
+        await desk.locator('#hostLibrary input[type=file]').set_input_files(str(manifest))
+        await self.wait(desk,"typeof allowFileRead==='function'")
+        await choice.select_option('a924-glide-b')
+        await choice.select_option('native')
+        await desk.evaluate("async()=>{allowFileRead();await new Promise(r=>setTimeout(r,0))}")
+        self.assertEqual(await choice.input_value(),'native')
+        self.assertNotIn('presenter_set',self.posts)
+        self.assertFalse(self.stage_events)
+
+    async def rehearsal_fixture(self):
+        import io, wave
+        from urllib.parse import parse_qs
+        from server.rehearsal_plan import RehearsalPlanStore, PlanConflict
+        self.plans=RehearsalPlanStore(self.tmp.name)
+        self.plan_writes=[]
+        async def plan(r):
+            if r.request.method=='GET':
+                key=parse_qs(urlsplit(r.request.url).query)['rundown_id'][0]
+                rec=await self.plans.load(key)
+                return await r.fulfill(json=dict(plan=rec,version=rec['version'] if rec else 0))
+            msg=r.request.post_data_json
+            self.plan_writes.append(msg)
+            try:
+                rec=await self.plans.save(**msg)
+            except PlanConflict as conflict:
+                return await r.fulfill(status=409,json=dict(current_version=conflict.current_version))
+            await r.fulfill(json=dict(version=rec['version'],updated_at=rec['updated_at']))
+        self.plan_route=plan
+        await self.console.route('**/api/show/rehearsal-plan*',plan)
+        await self.console.route('**/api/programme',lambda r:r.fulfill(json={'code':0,'data':{'voice':'fixture'}}))
+        buf=io.BytesIO()
+        with wave.open(buf,'wb') as w:
+            w.setnchannels(1);w.setsampwidth(2);w.setframerate(16000);w.writeframes(b'\0\0'*32000)
+        await self.console.route('**/api/tts/preview',lambda r:r.fulfill(body=buf.getvalue(),content_type='audio/wav'))
+        await self.console.add_init_script("""window.__spoken=[];
+            const AudioCtor=window.Audio;
+            window.Audio=class extends AudioCtor {constructor(...a){super(...a);__spoken.push(this)}};
+            navigator.mediaDevices.getUserMedia=()=>{__counts.mic++;throw Error('unexpected microphone')};""")
+
+    async def new_programme(self, *, from_home=False):
+        desk=self.console
+        if from_home:
+            # The real index link opens a clean noopener tab. Register the first
+            # request in the context; subsequent requests use the same fixtures.
+            await desk.context.route('**/*',self.route)
+            await desk.goto(self.origin+'/kunyu/index.html')
+            await desk.locator('#manageTrigger').click()
+            async with desk.context.expect_page(timeout=6000) as popup:
+                await desk.locator('#manageDropdown a[href*="kickoff.html"]').click()
+            desk=self.console=await popup.value
+            desk.set_default_timeout(6000)
+            desk.on('pageerror',lambda e:self.stage_events.append(str(e)))
+            await desk.wait_for_url('**/kickoff.html?edit=1')
+            await self.rehearsal_fixture()
+        else:
+            await desk.goto(self.origin+'/kunyu/kickoff.html?edit=1')
+        await desk.locator('#edit-title').fill('新会开场')
+        await desk.locator('#plan-to-agenda').click()
+        await desk.locator('dialog[open] [data-a=yes]').click()
+        await desk.wait_for_url('**/meeting-agenda.html#handoff')
+        await self.wait(desk,"document.querySelector('#agendaProgrammeAvatar').textContent==='鲲泰双翼'")
+        run=await desk.evaluate("sessionStorage.getItem('kunyu.meeting-agenda.rundown')")
+        rec=await self.plans.load(run)
+        self.assertEqual(rec['plan']['stage_presenter'],'a924-glide-b')
+        self.assertEqual(rec['plan']['cues'][0]['title'],'新会开场')
+        return run
+
+    async def handoff_programme(self):
+        desk=self.console
+        await desk.locator('.kt-flow-next').click()
+        await desk.get_by_role('button',name='载入节目单').click()
+        await desk.wait_for_url('**/console-next.html?**')
+        await desk.locator('#directorConsentSkip').click()
+        await desk.locator('[data-source=avatar]').click()
+
+    async def test_host_handoff_hash_covers_preference_and_rejects_old_or_foreign_link(self):
+        import hashlib
+        from urllib.parse import parse_qs
+        await self.rehearsal_fixture()
+        desk=self.console
+        run=await self.new_programme()
+        await self.handoff_programme()
+        await desk.context.route('**/*',self.route)
+        await desk.context.route('**/api/show/rehearsal-plan*',self.plan_route)
+        await desk.context.route('**/api/*/status',lambda r:r.fulfill(json={'code':0,'data':{'running':False,'brain':None}}))
+        async def open_host():
+            await desk.locator('.director-agenda button[data-cue]').first.click()
+            await desk.evaluate('KunyuRehearsalPlan.flush()')
+            rec=await self.plans.load(run)
+            digest=hashlib.sha256(json.dumps(rec['plan'],ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+            async with desk.context.expect_page(timeout=6000) as opened:
+                await desk.locator('[data-v=hostlink][href]').click()
+            host=await opened.value
+            host.on('pageerror',lambda e:self.stage_events.append(str(e)))
+            await host.wait_for_url('**/host.html?**')
+            self.assertEqual(parse_qs(urlsplit(host.url).query),{'rundown_id':[run],'plan_sha256':[digest]})
+            await self.wait(host,"document.querySelector('#agendaSub')?.textContent.includes('已锁定')")
+            self.assertIn('新会开场',await host.locator('#agendaList').text_content())
+            return host
+        old=await open_host()
+        await desk.bring_to_front()
+        await desk.locator('[data-source=avatar]').click()
+        await desk.locator('#stagePresenterChoice').select_option('native')
+        current=await open_host()
+        self.assertNotEqual(old.url,current.url)
+        await old.reload()
+        await self.wait(old,"document.querySelector('#agendaSub')?.textContent.includes('已变化')")
+        rec=await self.plans.load(run)
+        await current.route('**/api/show/rehearsal-plan*',lambda r:r.fulfill(json={'plan':{**rec,'rundown_id':'other'}}))
+        await current.reload()
+        await self.wait(current,"document.querySelector('#agendaSub')?.textContent.includes('已变化')")
+        for page in [old,current]:
+            self.assertEqual(await page.locator('#agendaList').text_content(),'')
+            self.assertEqual(await page.evaluate('__counts.mic'),0)
+        self.assertEqual(self.posts,[])
+        self.assertFalse(self.stage_events)
+
+    async def test_foreign_record_cannot_seed_an_old_meeting_or_raise_its_cas_version(self):
+        await self.rehearsal_fixture()
+        desk=self.console
+        run=await self.new_programme()
+        rec=await self.plans.load(run)
+        await desk.route('**/api/show/rehearsal-plan*',lambda r:r.fulfill(json={'plan':rec}))
+        await desk.goto(self.origin+'/kunyu/meeting-agenda.html?rundown=old-meeting')
+        await desk.get_by_role('button',name='重新加载节目单').wait_for()
+        self.assertEqual(await desk.evaluate("KunyuRehearsalPlan.presenterFor('old-meeting')"),'')
+        self.assertEqual(await desk.evaluate("KunyuRehearsalPlan.versionOf('old-meeting')"),0)
+        self.assertFalse(await desk.evaluate("KunyuRehearsalPlan.choosePresenter('old-meeting','a924-glide-b')"))
+        self.assertEqual(self.posts,[])
+
+    async def test_plan_byte_limit_is_for_portable_cues_not_presenter_metadata(self):
+        desk=self.console
+        await desk.goto(self.origin+'/kunyu/host.html')
+        count=await desk.evaluate("""async()=>{
+          const core=KunyuKickoffCore;
+          const cues=Array.from({length:20},(_,i)=>({...core.template[0],id:'c'+i,content:''}));
+          const bytes=()=>new TextEncoder().encode(core.exportPlan(cues)).length;
+          let need=65536-bytes();
+          for(const c of cues){const k=Math.min(4000,need);c.content='x'.repeat(k);need-=k;}
+          const plan={...JSON.parse(core.exportPlan(cues)),stage_presenter:'a924-glide-b'};
+          const link=await KunyuHostRundown.link('full',plan);
+          const opts={fetchRecord:async()=>({rundown_id:'full',version:1,meeting_key:'',plan}),importPlan:core.importPlan};
+          const result=await KunyuHostRundown.read(link.substring(link.indexOf('?')),opts);
+          return [bytes(),result.agenda.length];
+        }""")
+        self.assertEqual(count,[65536,20])
+        self.assertEqual(self.posts,[])
+
+    async def test_delayed_restore_shows_changeable_wings_not_hidden_selector(self):
+        await self.rehearsal_fixture()
+        desk=self.console
+        run=await self.new_programme()
+        await self.handoff_programme()
+        await desk.evaluate("async()=>{await KunyuRehearsalPlan.flush();sessionStorage.clear()}")
+        ready=asyncio.Event()
+        async def slow(r):
+            if r.request.method=='GET':await asyncio.wait_for(ready.wait(),8)
+            await r.fallback()
+        await desk.route('**/api/show/rehearsal-plan*',slow)
+        await desk.reload(wait_until='domcontentloaded')
+        await desk.locator('#directorConsentSkip').click()
+        await desk.locator('[data-source=avatar]').click()
+        choice=desk.locator('#stagePresenterChoice')
+        await choice.wait_for(state='attached')
+        self.assertEqual(await choice.input_value(),'native')
+        ready.set()
+        await self.wait(desk,"window.KunyuRehearsalPlan?.presenterFor('"+run+"')==='a924-glide-b'")
+        await choice.wait_for(state='visible')
+        self.assertEqual(await choice.input_value(),'a924-glide-b')
+        await self.wait(desk,"!!document.querySelector('#preview canvas[data-motion]')")
+        await choice.select_option('native')
+        await self.wait(desk,"!document.querySelector('#preview canvas')")
+        await desk.evaluate('KunyuRehearsalPlan.flush()')
+        self.assertEqual((await self.plans.load(run))['plan']['stage_presenter'],'native')
+        self.assertEqual(self.posts,[])
+        self.assertFalse(self.stage_events)
+
+    async def test_new_wings_preselection_rehearsal_and_explicit_take(self):
+        desk,stage=self.console,self.stage
+        await self.rehearsal_fixture()
+        await desk.set_viewport_size(dict(width=390,height=844))
+        original=await self.boot_stage()
+        run=await self.new_programme()
+        self.assertEqual(self.posts,[])
+        self.assertEqual(await desk.evaluate('__counts.mic'),0)
+        self.assertTrue(await desk.evaluate('!window.KunyuStagePresenter'))
+        await desk.locator('[data-a=start]').click()
+        await self.wait(desk,"document.querySelector('#agendaProgrammeStage canvas')?.dataset.motion==='speaking'")
+        await self.wait(desk,"__spoken.some(el=>el.currentTime>0 && el.muted)")
+        await desk.locator('#agendaAudio').check()
+        await self.wait(desk,"__spoken.some(el=>el.currentTime>0 && !el.muted)")
+        await desk.locator('#agendaProgrammeStage').evaluate("el=>el.scrollIntoView({block:'center'})")
+        await self.evidence(desk,'new-wings-rehearsal')
+        self.assertNotIn('api/agenda/video',self.urls)
+        self.assertEqual(self.posts,[])
+        await desk.reload()
+        await self.wait(desk,"document.querySelector('#agendaProgrammeAvatar').textContent==='鲲泰双翼'")
+        await self.handoff_programme()
+        choice=desk.locator('#stagePresenterChoice')
+        await choice.wait_for()
+        self.assertEqual(await choice.input_value(),'a924-glide-b')
+        self.assertNotIn('presenter',self.state.snapshot()['display'])
+        self.assertEqual(self.posts,[])
+        await desk.locator('#rbAcquire').click()
+        await self.wait(desk,'KunyuRehearsal.status().writable')
+        await choice.scroll_into_view_if_needed()
+        await self.evidence(desk,'new-wings-pending')
+        self.assertNotIn('presenter_set',self.posts)
+        confirm=desk.get_by_role('button',name='确认切换',exact=True)
+        await confirm.click()
+        await self.wait(stage,"KunyuStagePresenter.ready('a924-glide-b')")
+        await self.wait(desk,"KunyuRehearsal.state.display.presenter==='a924-glide-b'")
+        await self.evidence(stage,'new-wings-confirmed')
+        await choice.select_option('native')
+        await confirm.click()
+        await self.wait(desk,'!KunyuRehearsal.state.display.presenter')
+        await self.wait(stage,"KunyuStagePresenter.ready('native')")
+        await desk.evaluate('KunyuRehearsalPlan.flush()')
+        self.assertEqual((await self.plans.load(run))['plan']['stage_presenter'],'native')
+        self.assertEqual(await stage.evaluate('fixtureFeed.getVideoTracks()[0].id'),original)
+        self.assertEqual(await stage.evaluate('__counts.mic'),0)
+        self.assertEqual(await desk.evaluate('__counts.mic'),0)
+        self.assertEqual(self.posts.count('presenter_set'),2)
+        for excluded in ['api/avatar/activate','avatar_start','avatar_stop','avatar_reconnect','api/host/start','offer']:
+            self.assertNotIn(excluded,self.posts)
+        self.assertFalse(self.stage_events)
+
+    async def test_legacy_id_keeps_existing_human(self):
+        await self.rehearsal_fixture()
+        desk=self.console
+        await desk.goto(self.origin+'/kunyu/kickoff.html?edit=1&rundown=old-room')
+        await desk.locator('#plan-to-agenda').click()
+        await desk.locator('dialog[open] [data-a=yes]').click()
+        await desk.wait_for_url('**/meeting-agenda.html#handoff')
+        await self.wait(desk,"document.querySelector('#agendaProgrammeAvatar')?.textContent==='原真人'")
+        self.assertNotIn('stage_presenter',(await self.plans.load('old-room'))['plan'])
+        await self.handoff_programme()
+        await desk.locator('.host-choices button').first.click()
+        self.assertEqual(await desk.locator('#stagePresenterChoice').input_value(),'native')
+        self.assertEqual(self.posts,[])
+        self.assertFalse(self.stage_events)
+
+    async def test_new_choice_native_survives_server_restore_without_take(self):
+        await self.rehearsal_fixture()
+        desk=self.console
+        run=await self.new_programme()
+        await self.handoff_programme()
+        await desk.locator('#stagePresenterChoice').select_option('native')
+        await desk.evaluate('KunyuRehearsalPlan.flush()')
+        self.assertEqual((await self.plans.load(run))['plan']['stage_presenter'],'native')
+        await desk.evaluate('sessionStorage.clear()')
+        await desk.goto(self.origin+'/kunyu/meeting-agenda.html?rundown='+run)
+        await self.wait(desk,"window.KunyuRehearsalPlan?.presenterFor('"+run+"')==='native'")
+        self.assertEqual(await desk.locator('#agendaProgrammeAvatar').text_content(),'原真人')
+        self.assertEqual(await desk.locator('#agendaProgrammeStage canvas').count(),0)
+        self.assertEqual(self.posts,[])
+        self.assertFalse(self.stage_events)
+
+    async def test_unavailable_wings_keeps_working_human(self):
+        await self.rehearsal_fixture()
+        desk=self.console
+        run=await self.new_programme()
+        await desk.route('**/api/avatar',lambda r:r.fulfill(json={'code':0,'data':{'avatars':[
+            dict(avatar_id='tpl_t16',name='原真人',status='completed',in_use=True)]}}))
+        await desk.reload()
+        await self.wait(desk,"document.querySelector('#agendaProgrammeAvatar')?.textContent==='原真人'")
+        self.assertEqual(await desk.locator('#agendaProgrammeStage canvas').count(),0)
+        await self.handoff_programme()
+        await self.wait(desk,"document.querySelector('.host-face')?.innerText.includes('原真人')")
+        self.assertEqual(await desk.locator('#stagePresenterChoice').count(),0)
+        self.assertNotIn('双翼',await desk.locator('[data-source=avatar]').inner_text())
+        self.assertEqual((await self.plans.load(run))['plan']['stage_presenter'],'a924-glide-b')
+        self.assertEqual(self.posts,[])
+        self.assertFalse(self.stage_events)
+
+    async def test_existing_live_meeting_is_not_a_preselection_target(self):
+        await self.rehearsal_fixture()
+        desk=self.console
+        await self.new_programme()
+        self.state.update_meeting({'running':True,'instance_id':'existing_live','event_id':'event'})
+        await self.handoff_programme()
+        await self.wait(desk,'window.KunyuRehearsal?.state?.meeting?.running')
+        self.assertEqual(await desk.locator('#stagePresenterChoice').input_value(),'native')
+        self.assertTrue(await desk.locator('.host-face').is_visible())
+        self.assertNotIn('presenter',self.state.snapshot()['display'])
+        self.assertEqual(self.posts,[])
+        self.assertFalse(self.stage_events)
+
+    async def test_index_menu_opens_a_fresh_unpublished_programme(self):
+        run=await self.new_programme(from_home=True)
+        self.assertEqual(self.plan_writes[0]['version'],0)
+        self.assertEqual(self.plan_writes[0]['rundown_id'],run)
+        self.assertEqual(self.plan_writes[0]['meeting_key'],'')
+        self.assertTrue(await self.console.locator('#agendaProgrammeStage canvas').is_visible())
+        self.assertEqual(await self.console.evaluate('__counts.mic'),0)
+        self.assertEqual(self.posts,[])
+        self.assertFalse(self.stage_events)
+
+    async def test_imported_backup_uses_the_original_host_after_editor_reload(self):
+        await self.rehearsal_fixture()
+        desk=self.console
+        await desk.set_viewport_size(dict(width=320,height=768))
+        await desk.goto(self.origin+'/kunyu/kickoff.html?edit=1')
+        backup=await desk.evaluate("KunyuKickoffCore.exportPlan(KunyuKickoffCore.create().cues)")
+        await desk.locator('#plan-import').set_input_files(
+            dict(name='legacy.json',mimeType='application/json',buffer=backup.encode()))
+        await desk.get_by_role('button',name='替换节目单').click()
+        await desk.reload()
+        await desk.locator('#plan-to-agenda').click()
+        await desk.locator('dialog[open] [data-a=yes]').click()
+        await desk.wait_for_url('**/meeting-agenda.html#handoff')
+        await self.wait(desk,"document.querySelector('#agendaProgrammeAvatar')?.textContent==='原真人'")
+        run=await desk.evaluate("sessionStorage.getItem('kunyu.meeting-agenda.rundown')")
+        self.assertNotIn('stage_presenter',(await self.plans.load(run))['plan'])
+        self.assertEqual(await desk.locator('#agendaProgrammeStage canvas').count(),0)
+        self.assertEqual(self.posts,[])
+        self.assertFalse(self.stage_events)
+
+    async def test_new_programme_failed_native_switch_cannot_overwrite_wings(self):
+        desk,stage=self.console,self.stage
+        await self.rehearsal_fixture()
+        original=await self.boot_stage()
+        run=await self.new_programme()
+        await self.handoff_programme()
+        await desk.locator('#rbAcquire').click()
+        await self.wait(desk,'KunyuRehearsal.status().writable')
+        confirm=desk.get_by_role('button',name='确认切换',exact=True)
+        await confirm.click()
+        await self.wait(desk,"KunyuRehearsal.state.display.presenter==='a924-glide-b'")
+        lane=self.send_command
+        async def drop_ack(action,args,rev):
+            actual=await lane(action,args,rev)
+            self.assertEqual(actual['result'],dict(applied=True,presenter='native'))
+            return dict(stage_online=True,delivered=True,acked=False,error='lost ACK')
+        self.send_command=drop_ack
+        await desk.locator('#stagePresenterChoice').select_option('native')
+        await confirm.click()
+        await self.wait(desk,"document.querySelector('.host-surface-choice [role=status]').textContent.includes('未确认')")
+        await self.wait(stage,"KunyuStagePresenter.ready('a924-glide-b')")
+        await desk.evaluate('KunyuRehearsalPlan.flush()')
+        self.assertEqual((await self.plans.load(run))['plan']['stage_presenter'],'a924-glide-b')
+        self.assertEqual(self.state.snapshot()['display']['presenter'],'a924-glide-b')
+        self.assertEqual(self.posts.count('presenter_set'),2)
+        self.assertEqual(await stage.evaluate('fixtureFeed.getVideoTracks()[0].id'),original)
+        self.assertNotIn('api/avatar/activate',self.posts)
+        self.assertFalse(self.stage_events)
+
+    async def shared_wings_motion(self, width):
+        """Real clicks, real ShowState receipts and a local tone, never a mic or a server renderer."""
+        import io, math, wave
+        from array import array
+        stage=self.stage
+        viewport={'width':width,'height':844 if width<500 else 790}
+        await stage.set_viewport_size(viewport)
+        await self.console.set_viewport_size(viewport)
+        # Finish the ordinary landing-page visit before simulating a separate, live receiver.
+        # An intentionally open second audience screen would negotiate its own display /offer.
+        home=self.console
+        await self.new_programme(from_home=True)
+        await home.goto('about:blank')
+        self.assertEqual(self.posts,[])
+        desk=self.console
+        await desk.set_viewport_size(viewport)
+        # Read the visible centre signal bar from the actual image, not a "speaking" string.
+        crest="""c=>{
+          const w=c.width,h=c.height,k=Math.min(w/752,h/368);
+          const y=Math.round(h/2+52*k),span=Math.ceil(40*k);
+          const px=c.getContext('2d').getImageData(Math.floor(w/2),y-span,1,2*span).data;
+          let n=0;for(let i=0;i<px.length;i+=4)if(px[i]>162&&px[i]-px[i+1]>60)n++;
+          return n/k;
+        }"""
+        async def bar(canvas, high):
+            values=[]
+            for _ in range(36):
+                size=await canvas.evaluate(crest)
+                values.append(round(size,1))
+                if (high and size>50) or (not high and 8<size<34):return size
+                await asyncio.sleep(.05)
+            self.fail('Unexpected centre bar heights: '+repr(values))
+        gate=asyncio.Event()
+        buf=io.BytesIO()
+        with wave.open(buf,'wb') as wav:
+            wav.setparams((1,2,16000,0,'NONE','not compressed'))
+            wav.writeframes(array('h',(int(11000*math.sin(i*.17)) for i in range(16000*6))).tobytes())
+        async def tone(r):
+            await asyncio.wait_for(gate.wait(),5)
+            await r.fulfill(body=buf.getvalue(),content_type='audio/wav')
+        await desk.route('**/api/tts/preview',tone)
+        local=desk.locator('#agendaProgrammeStage canvas')
+        await self.wait(desk,"document.querySelector('#agendaProgrammeStage canvas')?.dataset.motion==='still'")
+        calm=await bar(local,False)
+        await desk.locator('#agendaAudio').check()
+        await desk.locator('[data-a=start]').click()
+        try:
+            await self.wait(desk,"document.querySelector('#agendaProgrammeStage canvas')?.dataset.motion==='thinking'",3)
+            await local.scroll_into_view_if_needed()
+            await self.evidence(desk,f'{width}-01-preparing')
+            self.assertFalse(await desk.evaluate("!!window.KunyuStagePresenter"))
+        finally:gate.set()
+        await self.wait(desk,"__spoken.some(el=>el.currentTime>0 && !el.muted)")
+        await self.wait(desk,"document.querySelector('#agendaProgrammeStage canvas')?.dataset.motion==='speaking'")
+        crest_supported=await desk.evaluate("!!window.MediaStreamTrackProcessor&&!!HTMLMediaElement.prototype.captureStream")
+        if crest_supported:self.assertGreater(await bar(local,True),calm*1.6)
+        await self.evidence(desk,f'{width}-02-rehearsal')
+        self.assertEqual(self.posts,[])
+        self.assertEqual(await desk.evaluate('__counts.mic'),0)
+        await desk.reload()
+        await self.wait(desk,"document.querySelector('#agendaProgrammeAvatar').textContent==='鲲泰双翼'")
+        original=await self.boot_stage()
+        await self.handoff_programme()
+        choice=desk.locator('#stagePresenterChoice')
+        await choice.wait_for()
+        self.assertEqual(await choice.input_value(),'a924-glide-b')
+        await self.wait(desk,"!!document.querySelector('#preview canvas[data-motion]')")
+        await self.wait(desk,"document.querySelector('#preview canvas')?.dataset.motion==='still'")
+        await desk.locator('#preview').scroll_into_view_if_needed()
+        await self.evidence(desk,f'{width}-03-preview')
+        self.assertFalse(await desk.evaluate('!!window.KunyuStagePresenter||!!window.KunyuRehearsalWings'))
+        self.assertFalse(await stage.locator('.a924-programme-plane').count())
+        self.assertEqual(self.posts,[])
+        await desk.locator('#rbAcquire').click()
+        await self.wait(desk,'KunyuRehearsal.status().writable')
+        self.assertNotIn('presenter_set',self.posts)
+        confirm=desk.get_by_role('button',name='确认切换',exact=True)
+        await confirm.click()
+        await self.wait(stage,"KunyuStagePresenter.ready('a924-glide-b')")
+        await self.wait(desk,"KunyuRehearsal.state.display.presenter==='a924-glide-b'")
+        await self.wait(stage,"document.querySelector('.a924-programme-plane')?.dataset.motion==='still'")
+        surface=stage.locator('.a924-programme-plane')
+        await self.evidence(stage,f'{width}-04-stage')
+        # Drive the normal programme audio element with one synthetic track, not an input device.
+        await stage.evaluate("""async()=>{
+            const ctx=new AudioContext(),src=ctx.createOscillator(),out=ctx.createMediaStreamDestination();
+            const gain=ctx.createGain();gain.gain.value=0;src.connect(gain);gain.connect(out);src.start();
+            const a=document.querySelector('#audio');a.srcObject=out.stream;
+            // Use the real mute model; raw audio.muted is overwritten on every show snapshot.
+            pageAudioMuted=true;applyViewerAudio();
+            await ctx.resume();await a.play();
+            window.tone={ctx,src,out,gain,track:out.stream.getAudioTracks()[0]};
+            displaySubtitle({status:'start',text:'各位来宾，欢迎来到年度工作会议。',source:'tts',_remote_speech_id:70});
+        }""")
+        await self.wait(stage,"document.querySelector('.a924-programme-plane')?.dataset.motion==='speaking'")
+        quiet=await bar(surface,False)
+        await stage.evaluate('tone.gain.gain.value=.46')
+        if await stage.evaluate('!!window.MediaStreamTrackProcessor'):
+            self.assertGreater(await bar(surface,True),quiet*1.6)
+            await self.evidence(stage,f'{width}-05-voice')
+            await stage.evaluate('tone.gain.gain.value=0')
+            await bar(surface,False)
+        await stage.evaluate("displaySubtitle({status:'end',source:'tts',_remote_speech_id:70})")
+        await self.wait(stage,"document.querySelector('.a924-programme-plane')?.dataset.motion==='still'")
+        await choice.select_option('native')
+        await self.wait(desk,"!document.querySelector('#preview canvas')")
+        self.assertTrue(await stage.evaluate("KunyuStagePresenter.ready('a924-glide-b')"))
+        await confirm.click()
+        await self.wait(stage,"KunyuStagePresenter.ready('native')")
+        self.assertEqual(await stage.evaluate("""()=>{
+          const a=document.querySelector('#audio');
+          return {same:a.srcObject===tone.out.stream,audio:tone.track.readyState,enabled:tone.track.enabled,
+            muted:a.muted,video:fixtureFeed.getVideoTracks()[0].readyState}
+        }"""),dict(same=True,audio='live',enabled=True,muted=True,video='live'))
+        await stage.evaluate('tone.src.stop();tone.ctx.close()')
+        self.assertEqual(await stage.evaluate('fixtureFeed.getVideoTracks()[0].id'),original)
+        self.assertEqual(await stage.evaluate('__counts.mic'),0)
+        self.assertEqual(await desk.evaluate('__counts.mic'),0)
+        self.assertEqual(self.posts.count('presenter_set'),2)
+        for excluded in ['api/avatar/activate','avatar_start','avatar_stop','avatar_reconnect','api/host/start','offer']:
+            self.assertNotIn(excluded,self.posts)
+        self.assertFalse(self.stage_events)
+
+    async def test_shared_motion_390(self):
+        await self.shared_wings_motion(390)
+
+    async def test_shared_motion_1366(self):
+        await self.shared_wings_motion(1366)

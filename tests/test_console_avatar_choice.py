@@ -27,7 +27,10 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         self.show_commands = []
         self.granted = False
         self.stage_scene = 'avatar_live'
+        self.stage_telemetry = dict(page="index.html", viewport=dict(visible=True, width=960, height=540),
+                                    applied_revision=1, last_seen_age_sec=0)
         self.desired = 'disconnected'
+        self.conn = 'idle'
         self.safety = False
         self.deck = False
         self.history = False
@@ -38,12 +41,17 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
                         ("tpl_t23", "另一形象"), ("custom", "自定义")]
         self.active = "tpl_t16"
         await self.page.route("**/*", self.route)
-        await self.page.add_init_script("sessionStorage.setItem('kunyu_show_actor_v1','tester')")
+        self.page_errors = []
+        self.page.on("pageerror", lambda error: self.page_errors.append(str(error)))
+        # 内嵌的议程页有独立沙箱，不向它注入编导身份。
+        await self.page.add_init_script(
+            "if (self === top) sessionStorage.setItem('kunyu_show_actor_v1','tester')")
         await self.page.goto("http://127.0.0.1/console-next.html?rehearsal=1&remote=1")
         self.page.set_default_timeout(4000)
         await self.page.locator('#directorConsentAllow').click()
+        # 等首次连接指令的回执到达，再进入可编辑场景，不把取得租约当作媒体就绪。
         await self.page.wait_for_function(
-            '() => KunyuRehearsal.status().writable')  # 页面有 CSP，字符串谓词会被 eval 拦
+            "() => KunyuRehearsal.status().writable && KunyuRehearsal.state.avatar.desired === 'connected'")
         await self.page.locator('[data-source="avatar"]').click()
         await self.page.get_by_text("会议室", exact=True).first.wait_for()
         self.take = self.page.locator("#take")
@@ -54,6 +62,7 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         self.release.set()
         await self.browser.close()
         await self.pw.stop()
+        self.assertEqual(self.page_errors, [])
 
     def show_state(self):
         return {"revision": 1,
@@ -62,8 +71,8 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
                 "graphic": {"program": {"id":"a"*32,"kind":"deck","page":1,"title":"演示"} if self.deck else None},
                 "lease": {"actor": "tester", "id": "lease", "control_run": "fixture-run",
                           "expires_at": 9000000000000} if self.granted else None,
-                "stage": {"online": self.granted},
-                "avatar": {"desired": self.desired, "conn": "connected"}}
+                "stage": {"online": True, **self.stage_telemetry},
+                "avatar": {"desired": self.desired, "conn": self.conn}}
 
     async def route(self, r):
         from urllib.parse import urlparse
@@ -83,7 +92,7 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
             if self.end_failure:
                 await r.fulfill(status=409,json={"code":-1,"message":"会议或修订号已变化"})
             else:
-                self.desired="disconnected"
+                self.desired, self.conn = "disconnected", "idle"
                 await r.fulfill(json={"code":0,"data":{"host_ended":True,"stage":{"degraded":False,"ack":{"acked":True}}}})
         elif path == "/api/host/voices":
             await r.fulfill(json={"code": 0, "data": {"voices": ["zh_fleurs_f01", "zh_meet_m01"], "default":"zh_meet_m01"}})
@@ -93,9 +102,11 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
                 await r.fulfill(json={"code":0, "data":{"lease_id":"lease","state":self.show_state()}})
                 return
             self.show_commands.append(r.request.post_data_json["action"])
-            if self.show_commands[-1]=="avatar_start":
-                self.desired="connected"
-            await r.fulfill(json={"code":0, "data":{"degraded":False}})
+            if self.show_commands[-1] == "avatar_start":
+                self.desired, self.conn = "connected", "connected"
+            elif self.show_commands[-1] == "lease_release":
+                self.granted = False
+            await r.fulfill(json={"code":0, "data":{"degraded":False, "state":self.show_state()}})
         elif path == "/api/avatar/activate":
             body = r.request.post_data_json
             self.posts.append(body)
@@ -122,7 +133,7 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
     async def edit_before_connection(self):
         # 接管后页面会自动连数字人（2026-12-11）；这些用例验证的是“尚未连接”
         # 时的形象/音色草稿，回到 disconnected 再选，避免被连接保留门禁挡住。
-        self.desired = "disconnected"
+        self.desired, self.conn = "disconnected", "idle"
         await self.page.evaluate("KunyuRehearsal.refresh()")
 
     async def test_selection_previews_without_changing_stage(self):
@@ -134,7 +145,10 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("换形象时请选择音色", await self.page.locator("#avatarProfileHint").inner_text())
         await self.voice.select_option("zh_fleurs_f01")
         self.assertFalse(await self.take.is_disabled())
-        self.assertIn("深蓝主持", await self.page.locator("#preview span").inner_text())
+        # The name belongs in the monitor header, never over the presenter or captions.
+        self.assertTrue(await self.page.locator("#previewSource").is_visible())
+        self.assertIn("深蓝主持", await self.page.locator("#previewSource").inner_text())
+        self.assertFalse(await self.page.locator("#preview span").is_visible())
         self.assertEqual(self.posts, [])
         # 接管时已经自动发过一次 avatar_start。
         self.assertEqual(self.show_commands, ["avatar_start"])
@@ -150,7 +164,10 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         await self.page.locator("#message").filter(has_text="形象和音色已应用").wait_for()
         self.assertEqual(self.posts, [{"avatar_id": "tpl_t22", "voice":"zh_fleurs_f01", "force": False}])
         self.assertEqual(self.active, "tpl_t22")
-        self.assertIn("另一形象", await self.page.locator("#preview span").inner_text())
+        # The name belongs in the monitor header, never over the presenter or captions.
+        self.assertTrue(await self.page.locator("#previewSource").is_visible())
+        self.assertIn("另一形象", await self.page.locator("#previewSource").inner_text())
+        self.assertFalse(await self.page.locator("#preview span").is_visible())
         self.assertTrue(await self.take.is_disabled())
 
 
@@ -221,10 +238,29 @@ class AvatarChoiceTest(unittest.IsolatedAsyncioTestCase):
         await self.page.locator("#message").filter(has_text="未收到形象和音色的确认").wait_for()
         self.assertEqual(self.show_commands, ["avatar_start"])
 
+    async def test_reacquire_does_not_restart_connected_avatar(self):
+        await self.page.locator("#rbRelease").click()
+        await self.page.locator("#message").filter(has_text="已交还控制").wait_for()
+        # 意图和媒体回报可以不同步。即使意图已变为 disconnected，现有连接也不应被重启。
+        self.desired = "disconnected"
+        self.assertEqual(self.conn, "connected")
+        await self.page.locator("#rbAcquire").click()
+        await self.page.locator("#message").filter(has_text="已接管播控").wait_for()
+        self.assertTrue(await self.page.evaluate("KunyuRehearsal.status().writable"))
+        self.assertEqual(self.show_commands, ["avatar_start", "lease_release"])
+        self.assertEqual(self.posts, [])
+
     async def test_desired_connection_does_not_claim_picture(self):
+        self.stage_telemetry = {}
         self.desired="connected"
         await self.page.evaluate("KunyuRehearsal.refresh()")
-        status=await self.page.locator(".avatar-link small").inner_text()
+        indicator=self.page.locator(".avatar-link small")
+        # No current primary report: do not credit connection or assume rendering started.
+        self.assertEqual(await indicator.inner_text(),"大屏待确认")
+        self.stage_telemetry=dict(page="index.html",viewport=dict(visible=True,width=960,height=540),
+                                  applied_revision=1,last_seen_age_sec=0)
+        await self.page.evaluate("KunyuRehearsal.refresh()")
+        status=await indicator.inner_text()
         # avatar.desired=connected 只表示“已请求连接”；没有 video.presented 时必须仍提示等待出画。
         self.assertIn("等待大屏出画", status)
         self.assertNotEqual(status, "画面已连接")

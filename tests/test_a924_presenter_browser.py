@@ -70,6 +70,23 @@ class LiveSurface(unittest.TestCase):
         p.evaluate("s.program.scene='avatar_live';apply()");self.ready()
         p.evaluate("s.display.presenter='native';apply()");self.assertTrue(p.evaluate("KunyuStagePresenter.ready('native')&&document.querySelector('#video').srcObject===feed"))
         self.assertEqual(self.events,[])
+    def test_track_end_and_replacement_never_publish_an_old_speaking_frame(self):
+        p=self.pg
+        p.evaluate("apply()")
+        self.ready()
+        p.evaluate("signal('start',77)")
+        p.wait_for_function("document.querySelector('.a924-programme-plane').dataset.motion==='speaking'")
+        p.evaluate("document.querySelector('#bigscreen').hidden=false")
+        self.ready()
+        p.wait_for_function("document.querySelector('#bigscreenVideo + canvas')?.dataset.motion==='speaking'")
+        p.evaluate('window.nextFeed=feed.clone();feed.getVideoTracks()[0].stop()')
+        self.assertFalse(p.evaluate("KunyuStagePresenter.ready('a924-glide-b')"))
+        self.assertFalse(p.evaluate("KunyuStagePresenter.copyFrame(document.createElement('canvas').getContext('2d'),32,24)"))
+        p.wait_for_function("!document.querySelector('.a924-programme-plane')",timeout=3000)
+        p.evaluate("async()=>{for(const v of document.querySelectorAll('video')){v.srcObject=nextFeed;await v.play()}}")
+        self.ready()
+        self.assertEqual(p.locator('.a924-programme-plane').get_attribute('data-motion'),'still')
+        self.assertEqual(self.events,[])
     def test_cover_fullscreen_reduced_motion_and_poster(self):
         p=self.pg;p.emulate_media(reduced_motion='reduce');p.evaluate("apply()");self.ready();still=p.evaluate('img()')
         p.evaluate("signal('start',0)");p.wait_for_timeout(250);self.assertEqual(still,p.evaluate('img()'))

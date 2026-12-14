@@ -4,8 +4,8 @@
 （X-Control-Token 或 ?token=），health 探针放行。
 """
 import os
-import re
 import unittest
+from html.parser import HTMLParser
 from unittest import mock
 
 from aiohttp import web
@@ -43,10 +43,13 @@ class ControlAuthMiddlewareTest(unittest.IsolatedAsyncioTestCase):
     async def test_token_enforced_on_host_and_admin(self):
         with mock.patch.dict(os.environ, {"KUNYU_CONTROL_TOKEN": "tk"}, clear=False):
             async with TestClient(TestServer(_app())) as c:
-                self.assertEqual((await c.get("/api/host/status")).status, 401)
-                self.assertEqual((await c.get("/api/admin/minutes")).status, 401)
-                self.assertEqual(
-                    (await c.get("/api/host/status", headers={"X-Control-Token": "tk"})).status, 200)
+                for path in ("/api/host/status", "/api/admin/minutes"):
+                    self.assertEqual((await c.get(path)).status, 401, path)
+                    denied = await c.get(path, headers={"X-Control-Token": "wrong"})
+                    self.assertEqual(denied.status, 401, path)
+                    self.assertEqual(denied.headers.get("Cache-Control"), "no-store")
+                    allowed = await c.get(path, headers={"X-Control-Token": "tk"})
+                    self.assertEqual(allowed.status, 200, path)
                 self.assertEqual((await c.get("/api/host/status?token=tk")).status, 200)
                 # 健康探针放行
                 self.assertEqual((await c.get("/api/admin/health/live")).status, 200)
@@ -65,39 +68,48 @@ class ControlAuthMiddlewareTest(unittest.IsolatedAsyncioTestCase):
                     (await c.get("/api/host/status", headers={"X-Control-Token": "ev"})).status, 200)
 
 
+class _ScriptTags(HTMLParser):
+    """保留外链脚本的实际顺序和布尔属性，不把注释或内联字符串当成标签。"""
+
+    def __init__(self):
+        super().__init__()
+        self.scripts = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script":
+            script = dict(attrs)
+            if "src" in script:
+                self.scripts.append(script)
+
+
 class ControlTokenPageLoadTest(unittest.TestCase):
-    """E2E-06：受保护页面必须同步加载 control-token.js（且紧跟 theme.js）。"""
+    """E2E-06：受保护页面必须在业务脚本前同步加载一次 control-token.js。"""
 
     PAGES = ("console-next.html", "host.html", "manage.html", "index.html", "minutes.html",
-             # 范围外但同样调用 /api/host/ 的页面（修复会话补入，避免新页漏挂）：
-             "console-legacy.html", "templates.html")
-    TAG = '<script src="/assets/js/control-token.js"></script>'
-    REQUEST_FREE = ("stage-cover-url.js", "director-phase-clock.js")
+             "console-legacy.html", "templates.html", "admin-en.html", "history.html",
+             "meeting-agenda.html")
+    TOKEN = "/assets/js/control-token.js"
+    REQUEST_FREE = ("assets/theme.js", "assets/js/stage-cover-url.js",
+                    "assets/js/director-phase-clock.js")
     ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
 
     def test_pages_load_control_token_before_business_scripts(self):
-        """契约是「同步加载、早于任何业务脚本」：脚本猴补 window.fetch，
-        晚于任何 fetch 调用就会漏带 X-Control-Token。
-        manage.html 的令牌脚本在 theme.js(39) 之前（line 14），同样满足且更早，
-        因此这里不强制「紧跟 theme.js」，只强制「先于所有其它 /assets/js/ 脚本」。
-        """
+        """只忽略缓存版本；令牌脚本安装 fetch 包装之前不得先加载业务脚本。"""
         for name in self.PAGES:
             with self.subTest(page=name):
+                parser = _ScriptTags()
                 with open(os.path.join(self.ROOT, name), encoding="utf-8") as fh:
-                    html = fh.read()
-                self.assertIn(self.TAG, html, f"{name} 未加载 control-token.js")
-                self.assertNotIn('src="/assets/js/control-token.js" defer', html, name)
-                self.assertNotIn('src="/assets/js/control-token.js" async', html, name)
-                token_at = html.index(self.TAG)
-                for match in re.finditer(r'src="(?:/)?assets/js/([^"]+)"', html):
-                    partial = match.group(1)
-                    if partial.startswith("control-token.js"):
-                        continue
-                    # 纯地址/主题工具，不发任何请求（已核对无 fetch/XHR），可早于令牌脚本。
-                    if partial.split("?")[0] in self.REQUEST_FREE:
-                        continue
-                    self.assertGreater(match.start(), token_at,
-                                       f"{name} 中 {partial} 在 control-token.js 之前加载")
+                    parser.feed(fh.read())
+                parser.close()
+                paths = [(tag["src"] or "").partition("?")[0] for tag in parser.scripts]
+                self.assertEqual(paths.count(self.TOKEN), 1, f"{name} 令牌脚本缺失或重复")
+                index = paths.index(self.TOKEN)
+                token = parser.scripts[index]
+                self.assertFalse({"async", "defer", "nomodule"} & token.keys(), name)
+                self.assertIn(token.get("type", ""), ("", "text/javascript", "application/javascript"))
+                for path in paths[:index]:
+                    self.assertIn(path.removeprefix("./").removeprefix("/"), self.REQUEST_FREE,
+                                  f"{name} 中 {path} 在 control-token.js 之前加载")
 
 
 if __name__ == "__main__":

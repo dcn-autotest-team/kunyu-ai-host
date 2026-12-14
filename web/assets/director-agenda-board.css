@@ -43,7 +43,7 @@
 #cuePictureSettings>summary,.cue-audio-more>summary{width:fit-content;cursor:pointer;color:var(--soft);font-size:.87rem;padding:.35rem .1rem}
 #editorHome #cuePictureSettings>summary{display:none}
 .da-editor #cuePictureSettings{margin:.15rem 0}
-.da-editor:not(:has(#edit[data-kind=deck])) #cuePictureSettings:not([open])~#draftActions{display:none}
+.da-editor:not(:has(#edit[data-kind=deck])) #cuePictureSettings:not([open]):not([hidden])~#draftActions{display:none}
 .da-editor #edit #speech{resize:vertical;min-height:5.3em;width:100%;max-width:100%;font-size:1.05rem;line-height:1.65;color:var(--ink);background:var(--card)}
 .da-editor .copy-head label{color:var(--soft)}
 .da-editor .ma-actions{gap:.4rem}
@@ -57,22 +57,63 @@
 .director-agenda [data-v=nextDeck],.director-agenda [data-v=nextScript]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft);font-size:.85em}
 .director-agenda .ma-next span:empty{display:none}
 
-/* 操作跟随台词；会前给主持页入口，会中只突出可执行的下一步。 */
+/* 会前准备只在议程顶栏显示，环节下方仅突出当前可执行的操作。 */
 .director-agenda :is([data-v=list] button,[data-a=aside],.da-run button,.da-editor button,.da-editor summary,.ma-link){min-height:44px;min-width:44px}
 .director-agenda .ma-link{display:inline-flex;align-items:center;padding-inline:.65rem}
-.director-agenda[data-tone=idle] .ma-link[href]{color:var(--kt-on-red);background:var(--kt-red);border-radius:7px;font-size:inherit;padding-inline:1rem}
+.director-agenda .ma-link[href]{color:var(--kt-red-ink);text-decoration:underline;text-underline-offset:.2em}
+.director-agenda .da-run button{min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:normal}
+.director-agenda .ma-title{scroll-margin-top:7rem}
+.director-agenda .da-run:not(:has(:not([hidden]))){display:none}
+.da-editor #visual .draft-actions #apply:enabled{color:var(--ink);background:var(--tile);border-color:var(--line);font-weight:500}
+.da-editor #visual .draft-actions #apply.cue-staged:disabled{display:none}
+.rehearsal-bar button,.diag-body button.diag-agenda-return{min-height:44px}
+.rehearsal-bar #rbStageOpen:not([hidden]){display:inline-flex;align-items:center;min-height:44px}
+@media(max-width:660px){.director-agenda .da-run button{width:100%}}
 .director-agenda .ma-note:empty{display:none}
 .director-agenda .ma-next{padding-top:.7rem;border-top:1px solid var(--line)}
 .director-agenda .ma-next strong{color:var(--ink);overflow-wrap:anywhere}
 .da-editor #voice.with-inline-ai .copy-field{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.25rem;margin-bottom:.55rem}
 .da-editor #voice .copy-head{margin:0}
 .da-editor #previewAi{display:contents}
-.da-editor #previewAi [data-ai-action=toggle]{grid-column:2;grid-row:1;background:none;border-color:transparent;color:var(--kt-red-ink);font-size:.88rem;padding-inline:.4rem}
-.da-editor #previewAi [data-ai-action=toggle][aria-expanded=true]{background:var(--kt-red-soft)}
-.da-editor :is(#speech,#speechError,[data-ai-panel]){grid-column:1/-1;min-width:0}
-.da-editor [data-ai-panel]{padding:.55rem;background:var(--tile);border-radius:8px}
-.da-editor [data-ai-panel] :is(input,textarea){width:100%;min-width:0;min-height:44px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:.45rem}
+#previewAi :is([data-ai-choices],[data-ai-progress],[data-ai-saved],[data-ai-footer]):not([hidden]){display:flex;align-items:center;gap:.35rem;flex-wrap:wrap}
+.da-editor #previewAi :is([data-ai-choices],[data-ai-progress]){grid-column:2;grid-row:1;justify-content:flex-end}
+.da-editor #voice.with-inline-ai .copy-head{grid-row:1;grid-column:1;min-height:44px}
+.da-editor :is(#speech,#speechError,[data-ai-panel],[data-ai-saved]){grid-column:1/-1;min-width:0}
+#previewAi button{display:inline-flex;align-items:center;justify-content:center;gap:.25rem;min-width:44px;min-height:44px;padding:.32rem .65rem;font-size:.9rem;font-weight:550;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--soft);white-space:nowrap}
+#previewAi [hidden]{display:none!important}
+#previewAi button svg{width:1.1em;height:1.1em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}
+#previewAi :is([data-ai-action=polish],[data-ai-action=undo]){color:var(--kt-red-ink);background:var(--kt-red-soft)}
+#previewAi :is([data-ai-action=generate],[data-ai-action=adopt]){color:var(--kt-on-red);background:var(--kt-red);padding-inline:1rem}
+#previewAi button:enabled:hover{border-color:var(--kt-red-line)}
+#previewAi [data-ai-panel]{padding:.7rem;background:var(--tile);border-radius:10px;margin-top:.2rem}
+#previewAi [data-ai-panel] label{display:block;margin:0;color:var(--ink);font-size:.9rem;font-weight:600}
+#previewAi [data-ai-panel] :is(input,textarea){display:block;width:100%;max-width:100%;min-width:0;min-height:44px;font-family:inherit;font-size:1rem;line-height:1.6;font-weight:400;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:.48rem;margin-top:.4rem}
+#previewAi [data-ai-panel] textarea{field-sizing:content;min-height:5.8em;max-height:11em;resize:vertical}
+#previewAi [data-ai-panel] input::placeholder{color:var(--soft);opacity:1}
+#previewAi [data-ai-footer]{justify-content:flex-end;margin-top:.45rem}
+#previewAi [data-ai-status]:not(:empty){display:block;color:var(--kt-red-ink);font-size:.9rem;margin-top:.3rem}
+#previewAi [data-ai-saved],#previewAi [data-ai-progress]{color:var(--soft);font-size:.86rem;justify-content:space-between}
+#previewAi [data-ai-loading]{color:var(--kt-red-ink)}
+@media(max-width:420px){
+  #previewAi button{font-size:.84rem;padding-inline:.46rem}
+  #previewAi [data-ai-panel] input::placeholder{font-size:.84rem}
+}
+@media(max-width:360px){
+  .da-editor #voice.with-inline-ai .copy-field{grid-template-columns:minmax(0,1fr)}
+  .da-editor #previewAi :is([data-ai-choices],[data-ai-progress]){grid-column:1;grid-row:3;justify-content:flex-start}
+  .da-editor #voice.with-inline-ai .copy-head{min-height:0}
+}
 .da-editor #visual [data-ai=copy]{display:inline-flex;gap:.25rem;align-items:center;font-size:.85rem}
 .da-editor #voice>.actions button{padding-inline:.55rem}
 .da-editor :is(.cue-audio-more,#cuePictureSettings)>summary{padding-block:.65rem}
 .da-editor .cue-audio-more{margin-inline-start:.4rem}
+
+/* 正式台：定稿和临时稿复用同一份播报、待播和翻页控件。 */
+#cueMaterials:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:.55rem;order:-2;width:100%}
+#cueMaterials>div{min-width:0;flex:1 1 auto;overflow-wrap:anywhere}
+#cueMaterialType{display:block;color:var(--ink);font-size:.92rem}
+#cueMaterialDetail:not(:empty){display:block;margin-top:.2rem;color:var(--soft);line-height:1.45}
+#cueModify{min-height:44px;flex:none;color:var(--kt-red-ink);background:var(--kt-red-soft);border-color:transparent}
+#edit[data-cue-mode=locked] #voice :is(.copy-head,#previewAi,#speechError){display:none}
+#edit[data-cue-mode=locked] #voice .copy-field{display:block}
+#edit[data-cue-mode=locked] #speech{display:block;field-sizing:content;min-height:2em;max-height:12em;padding:.15rem 0;resize:none;background:transparent;border:0;border-radius:0}

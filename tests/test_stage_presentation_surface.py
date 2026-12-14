@@ -76,6 +76,28 @@ class Surface(unittest.TestCase):
             ['css',False,False,'connected',160], ['deck',False,False,'connected',160]],results)
         self.assertEqual(results[1][5],0)
 
+    def test_return_from_ppt_arms_one_observer_before_output_receipt(self):
+        self.video()
+        p=self.page
+        # Emulate the normal watchdog tick with a deck covering the host. Return
+        # before its next 2 s tick: output_applied has a shorter 1.8 s deadline.
+        result=p.evaluate("""()=>{
+          const deck=document.getElementById('stageDeckPage');
+          deck.hidden=false;
+          visibleStageVideoStalled();
+          const covered=ShowAgent.status().video.presented;
+          const cleared=stageFrameWatch===null;
+          deck.hidden=true;
+          const first=ShowAgent.status().video.presented;
+          const pending=stageFrameWatch, token=pending?.callback;
+          const next=ShowAgent.status().video.presented;
+          return [covered,cleared,first,next,token!=null,pending===stageFrameWatch&&token===stageFrameWatch?.callback];
+        }""")
+        self.assertEqual(result,[False,True,False,False,True,True])
+        p.wait_for_function('ShowAgent.status().video.presented',timeout=1800)
+        self.assertTrue(p.evaluate("""()=>activeStageVideo().srcObject===_remoteVideoStream &&
+          sessionid==='isolated-canvas' && stagePresentedFrameAgeMs()!==null"""))
+
     def test_no_first_callback_is_not_a_frozen_frame(self):
         self.video()
         report=self.page.evaluate("""()=>{

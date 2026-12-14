@@ -30,6 +30,50 @@ class PerformanceLedgerTests(unittest.TestCase):
     def save(self, report=None, run="ci-100", kind="api", sha=SHA):
         return store.record(self.db, run, sha, "test-linux-1", kind, api() if report is None else report)
 
+    def test_touch_fixture_separate_from_api_and_external_signoff(self):
+        row = {"frame_intervals_ms": [16, 17, 18, 55], "long_tasks_ms": [],
+               "measured_ms": 100, "touch_moves": 6, "scroll_events": 3,
+               "scroll_range_px": 200}
+        report = {"scope": "local-chromium-touch-390-v1", "browser": "158.0.8127.0",
+                  "pages": {"console-next.html": row, "meeting-agenda.html": dict(row)},
+                  "rehearsal": {"first_frame_ms": 81, "first_signal_ms": 132}}
+        self.save(report, kind="ui")
+        result = store.get_run(self.db, "ci-100")
+        self.assertEqual(result["scope"], report["scope"])
+        metrics = {(m["path"], m["metric"]): m["stats"] for m in result["metrics"]}
+        self.assertEqual(metrics["console-next.html", "frame_interval"]["p95"], 55)
+        self.assertEqual(metrics["console-next.html", "long_tasks"]["value"], 0)
+        self.assertEqual(metrics["console-next.html", "frames_over_50ms"]["value"], 1)
+        self.assertEqual(metrics["meeting-agenda.html", "first_signal_ms"]["value"], 132)
+        for bad in ({"touch_moves": 0}, {"scroll_range_px": 0}, {"long_tasks_ms": [21]},
+                    {"frame_intervals_ms": [16, 17]}, {"frame_intervals_ms": [float("nan"), 98]}):
+            sample = copy.deepcopy(report)
+            sample["pages"]["console-next.html"].update(bad)
+            with self.assertRaises(ValueError):
+                store.parse_ui(sample)
+        for bad in ({"scope": "android"}, {"pages": {}}, {"rehearsal": {"first_frame_ms": 0}}):
+            with self.assertRaises(ValueError):
+                store.parse_ui({**report, **bad})
+
+    def test_inventory_includes_nested_registrars_and_blocks_partial_coverage(self):
+        from scripts import bench_api_inventory as catalog
+        report = catalog.inventory(ROOT, api())
+        rows = {(item["method"], item["path"]): item for item in report["routes"]}
+        self.assertIn(("GET", "/api/home-chat/access"), rows)
+        self.assertIn(("POST", "/api/home-chat/turn"), rows)
+        self.assertIn(("POST", "/api/show/rundown/advance"), rows)
+        self.assertEqual(report["status_counts"]["benchmarked_local"], 1)
+        pilot = Path(self.db).with_suffix(".json")
+        pilot.write_text(json.dumps(api()))
+        check = subprocess.run([sys.executable, str(ROOT / "scripts/bench_api_inventory.py"),
+                                "--pilot", str(pilot), "--require-complete"],
+                               capture_output=True, text=True)
+        self.assertEqual(check.returncode, 2, check.stderr)
+        self.assertEqual(json.loads(check.stdout)["unmeasured_business_operations"],
+                         report["explicit_business_operations"] - 1)
+        with self.assertRaises(ValueError):
+            catalog.inventory(ROOT, {**api(), "routes": api()["routes"] * 2})
+
     def test_capture_normalized_units_and_provenance(self):
         self.assertEqual(self.save(), "recorded")
         run = store.get_run(self.db, "ci-100")

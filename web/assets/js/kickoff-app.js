@@ -13,7 +13,7 @@
       if (globalThis.KunyuRehearsalPlan) return Promise.resolve(globalThis.KunyuRehearsalPlan);
       return new Promise(resolve => {
         const script = document.createElement('script');
-        script.src = './assets/js/rehearsal-plan-client.js?v=20261211-live-sync';
+        script.src = './assets/js/rehearsal-plan-client.js?v=20261213-presenter-plan';
         script.defer = true;
         script.onload = () => resolve(globalThis.KunyuRehearsalPlan || null);
         script.onerror = () => resolve(null);
@@ -34,6 +34,9 @@
       } catch (_) { /* ignore */ }
       const id = (globalThis.crypto?.randomUUID?.() || 'plan-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2));
       try { sessionStorage.setItem('kunyu.rehearsal.rundown.v1', id); } catch (_) { /* ignore */ }
+      // Only this branch creates a new identity. URL/session, imported files
+      // and the back path keep their own choice (including legacy no-choice).
+      if (!resumedFromBack && !filePlan) globalThis.KunyuRehearsalPlan?.seedPresenter?.(id);
       try { globalThis.KunyuRehearsalPlan?.remember?.(id); } catch (_) { /* ignore */ }
       return id;
     };
@@ -67,8 +70,10 @@
     const qa = el('qa-panel'), answer = el('qa-answer'), draft = el('qa-draft');
     const approve = el('qa-approve'), release = el('qa-release');
     const kinds = {fixed:'数字人主持',human:'嘉宾环节',break:'茶歇',qa:'受控问答',buffer:'机动'};
-    const fields = ['title','minutes','owner','topic','kind','question','backupQuestion','content','backup'];
+    const cards = globalThis.KunyuTitleCard;
+    const fields = ['title','minutes','owner','topic','kind','titleStyle','question','backupQuestion','content','backup'];
     const inputs = Object.fromEntries(fields.map(k => [k, el('edit-' + (k === 'backupQuestion' ? 'backup-question' : k))]));
+    cards?.setup(inputs.titleStyle);
     const identity = el('desk-plan-identity');
     const save = form.querySelector('button[type="submit"]'), edits = new Map(), nodes = new Map();
     for (const [k, max] of Object.entries({title:120,owner:80,topic:500,question:500,backupQuestion:500,content:4000,backup:4000}))
@@ -78,7 +83,7 @@
       const option = make('option', '', template.label); option.value = template.id; pickTemplate.append(option);
     }
     let state = core.create(), editing = false, editorId = null, shownId = null;
-    let replacedPlan = false;
+    let replacedPlan = false, filePlan = false;
     /* 流程条“上一步”回到本页时恢复上次交接的运行单，避免回退把已排好的节目单退回默认模板。 */
     let resumedFromBack = false;
     if (new URLSearchParams(location.search).get('from')) {
@@ -99,7 +104,8 @@
       return ++revision;
     }
     const original = id => state.cues.find(c => c.id === id);
-    const values = () => Object.fromEntries(fields.map(k => [k, inputs[k].value]));
+    const values = () => Object.fromEntries(fields.map(k => [k,
+      k==='titleStyle' && !cards ? edits.get(editorId)?.titleStyle || original(editorId)?.titleStyle || '' : inputs[k].value]));
     const clearAnswer = () => { answer.value = ''; answerEdited = false; };
     const canEdit = () => editing && state.mode !== 'program';
     const locked = cue => cue.minutes === 0 ? '已跳过' : state.interruptedIds.includes(cue.id) ? '已中断' : '';
@@ -119,8 +125,14 @@
     }
     const board = id => {
       const kicker = make('p','panel-kicker'), title = make('h4','panel-title'), copy = make('p','panel-copy');
-      el(id).replaceChildren(kicker,title,copy);
-      return (label, name, body) => { text(kicker,label); text(title,name); text(copy,body); };
+      const surface = make('div','kt-title-card');surface.append(make('strong','kt-title-text'));surface.hidden=true;
+      el(id).replaceChildren(kicker,title,surface,copy);
+      return (label, name, body, cue) => {
+        text(kicker,label); text(title,name); text(copy,body);
+        cards?.cue(surface,cue);
+        title.hidden = !surface.hidden;
+        el(id).classList.toggle('has-title-card', !surface.hidden);
+      };
     };
     const previewScreen = board('preview-panel'), programScreen = board('program-panel');
     const qaState = make('p','qa-state'); answer.closest('label').before(qaState);
@@ -158,7 +170,7 @@
         }
         const unresolved=[...new Set([...pendingDecks.keys(),...deckNotes.keys()])];
         sessionStorage.setItem(draftKey,JSON.stringify({entry,scope:boundScope,editorId,
-          plan:core.exportPlan(state.cues),edits:[...edits],unresolved}));
+          plan:core.exportPlan(state.cues),edits:[...edits],unresolved,filePlan}));
         text(draftBadge,'本机草稿 · 刷新可恢复');
         return true;
       } catch (_) {
@@ -184,10 +196,13 @@
             || cached.unresolved.some(id=>!ids.has(id)))throw Error();
         const restored=new Map();
         for(const [id,row] of cached.edits) {
+          if(!Object.hasOwn(row,'titleStyle'))row.titleStyle='';
+          if(!Object.hasOwn(core.titleStyles,row.titleStyle))throw Error();
           if(!ids.has(id) || restored.has(id) || !Object.hasOwn(kinds,row.kind) ||
               !fields.every(k=>typeof row[k]==='string' && row[k].length<=(inputs[k].maxLength>0?inputs[k].maxLength:32)))throw Error();
           restored.set(id,Object.fromEntries(fields.map(k=>[k,row[k]])));
         }
+        filePlan=cached.filePlan!==false; // Older local drafts carry no reliable origin.
         state=next; editing=true; editorId=ids.has(cached.editorId)?cached.editorId:next.cues[0].id;
         for(const [id,row] of restored)edits.set(id,row);
         for(const id of cached.unresolved)deckNotes.set(id,'文稿未确认，请重新选择文件。');
@@ -334,6 +349,7 @@
       exportButton.disabled = !canEdit();
       playMode.setAttribute('aria-pressed',String(!editing)); editMode.setAttribute('aria-pressed',String(editing));
       el('edit-qa-fields').hidden = !selected || inputs.kind.value !== 'qa';
+      cards?.edit(inputs.titleStyle,selected && inputs.kind.value!=='fixed' && !original(editorId).deck,inputs.title.value);
     }
 
     function render() {
@@ -351,14 +367,14 @@
       drawList(rows); text(el('total-duration'),total+' 分钟');
       if (!identity.hidden) text(identity,'本场节目单 · ' + rows.length + ' 个环节');
       if (pre) previewScreen(kinds[pre.kind] + ' · ' + clock(pre.start)+'–'+clock(pre.end),pre.title,
-        [pre.topic && '议题：' + pre.topic, pre.content || '此环节没有预设主持词。'].filter(Boolean).join('\n'));
+        [pre.topic && '议题：' + pre.topic, pre.content || '此环节没有预设主持词。'].filter(Boolean).join('\n'),pre);
       else previewScreen('待播预览','尚未选定环节','在节目单中点选环节，核对台本后再确认上屏。');
       el('program-panel').dataset.mode = state.mode;
       el('preview-panel').dataset.mode = state.mode;
       if (state.mode === 'takeover') programScreen('模拟已停止','真人接管','要恢复彩排，请重新选择一个环节预览，再确认上屏。');
       else if (state.mode !== 'program' || !on) programScreen('尚未上屏','等待开场','预览和编辑台本都不会影响这里。');
-      else if (on.kind === 'qa') programScreen('模拟上屏 · 受控问答',on.title,state.releasedAnswer || (state.qaUsed ? '本场问答已结束。':'等待导演放行回答。'));
-      else programScreen('模拟上屏 · '+kinds[on.kind],on.title,on.content || '此环节无主持词。');
+      else if (on.kind === 'qa') programScreen('模拟上屏 · 受控问答',on.title,state.releasedAnswer || (state.qaUsed ? '本场问答已结束。':'等待导演放行回答。'),on);
+      else programScreen('模拟上屏 · '+kinds[on.kind],on.title,on.content || '此环节无主持词。',on);
       for (const k of fields) {
         inputs[k].disabled = !canEdit() || !cue;
         if (shownId !== editorId) inputs[k].value = cue ? (edits.get(editorId)?.[k] ?? String(cue[k] ?? '')) : '';
@@ -453,7 +469,8 @@
     }
     const confirmReplace = (source, uploads=0) => askForPlan('使用'+source+'开始新彩排？',
       (uploads?'将上传 '+uploads+' 份文稿。':'')+'将替换当前节目单，并清空未保存修改、问答和操作记录。','替换节目单');
-    function installPlan(candidate, source) {
+    function installPlan(candidate, source, imported=false) {
+      filePlan = imported;
       dropUploads(); state=candidate; replacedPlan=true; bumpRevision(); edits.clear();
       editorId=editing ? state.cues[0]?.id : null; shownId=undefined; armed=false; clearAnswer();
       storeDraft(); render(); say('已打开'+source+'。'+(editing?'可直接编辑首个环节。':'先点选预览，再确认上屏。'));
@@ -462,11 +479,11 @@
         inputs.title.scrollIntoView({block:'nearest'});
       }
     }
-    async function replacePlan(cues, source) {
+    async function replacePlan(cues, source, imported=false) {
       if (state.mode === 'program') { say('请先停止模拟，再替换节目单。'); return; }
       try {
         const candidate = proposedPlan(cues);
-        if (await confirmReplace(source || '服务端节目单')) installPlan(candidate,source || '服务端节目单');
+        if (await confirmReplace(source || '服务端节目单')) installPlan(candidate,source || '服务端节目单',imported || !source);
       } catch (error) { say('未替换节目单：'+error.message); }
     }
     const source=el('source-lines'), parseAI=el('source-ai'), build=el('source-build');
@@ -652,7 +669,7 @@
       try {
         const cues=core.importPlan(await file.text());
         if (ticket!==revision || state.mode==='program') {say('操作状态已改变，本次未打开节目单。');return;}
-        replacePlan(cues,'所选节目单');
+        replacePlan(cues,'所选节目单',true);
       } catch (error) { if (ticket===revision) say('未打开节目单，原节目单保留：'+error.message); }
     });
     const deskParam = new URLSearchParams(location.search).has('desk');
@@ -769,7 +786,7 @@
       try {
         const plan = outgoingPlan();
         if (!await confirmHandoff(plan,embeddedDesk ? '' : '将 '+state.cues.length+' 个环节及修改载入编导台？不会接管或开播。')) return;
-        if (embeddedDesk) parent.postMessage({type:'agenda:done', plan, replacedPlan, selected:editorId}, location.origin);
+        if (embeddedDesk) parent.postMessage({type:'agenda:done', plan, replacedPlan, filePlan, selected:editorId}, location.origin);
         else {
           const id = saveRehearsalPlan(plan);
           try { sessionStorage.setItem('kunyu.meeting-agenda.rundown', id); sessionStorage.setItem('kunyu.rehearsal.rundown.v1', id); } catch (_) { /* ignore */ }

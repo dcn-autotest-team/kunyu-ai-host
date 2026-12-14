@@ -546,7 +546,6 @@ class PublicMediaRoutesTest(unittest.IsolatedAsyncioTestCase):
         (plan_dir / "1.jpg").write_bytes(PNG_1PX)
 
         for obj, name, value in (
-                (host_routes, "RECORD_DIR", self.record_dir),
                 (host_routes, "MEETINGS_ROOT", self.meetings_dir),
                 (host_routes, "BGM_DEFAULT_PATH", self.bgm_default),
                 (deck_routes, "ROOT", self.deck_root)):
@@ -555,6 +554,7 @@ class PublicMediaRoutesTest(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(patcher.stop)
         self._env = mock.patch.dict(os.environ, _clean_env(
             KUNYU_MINUTES_SHARE_KEY=SHARE_KEY, MEETING_DB=str(self.db),
+            KUNYU_RECORD_DIR=str(self.record_dir),
         ), clear=True)
         self._env.start()
         self.addCleanup(self._env.stop)
