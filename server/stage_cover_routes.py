@@ -17,6 +17,7 @@ from aiohttp import web
 from PIL import Image
 
 from utils.logger import logger
+from utils.storage import data_root
 
 MAX_SLIDES = 6
 MAX_BYTES = 8 * 1024 * 1024
@@ -32,7 +33,7 @@ def _root() -> Path:
 
 def _dir() -> Path:
     override = (os.getenv("KUNYU_STAGE_COVERS_DIR") or "").strip()
-    return Path(override) if override else _root() / "data" / "stage_covers"
+    return Path(override) if override else data_root(_root() / "data") / "stage_covers"
 
 
 def _manifest() -> Path:

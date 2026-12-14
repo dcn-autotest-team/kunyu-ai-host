@@ -41,6 +41,8 @@ from server.programme_state import programme_voice
 
 import asyncio
 from utils.logger import logger
+from utils.recording import find_recording
+from utils.storage import data_root
 import copy
 opt = None
 model = None
@@ -65,7 +67,7 @@ def build_avatar_session(sessionid:str, params:dict)->BaseAvatar:
                        avatar_id, opt.avatar_id)
         avatar_id = opt.avatar_id
     if avatar_id:
-        avatar_directory("./data/avatars", avatar_id)
+        avatar_directory(data_root() / "avatars", avatar_id)
     opt_this.avatar_id = avatar_id
     ref_audio = params.get('refaudio','') #音色
     # 记录建会话时的节目音色设置（不是最终会话音色）：RTC 层据此判断
@@ -112,9 +114,8 @@ async def download_record(request):
     if not sessionid:
         return web.Response(status=400, text="sessionid is required")
     
-    record_file = os.path.join('data', 'record', f"{sessionid}.mp4")
-    
-    if os.path.exists(record_file):
+    record_file = await asyncio.to_thread(find_recording, sessionid)
+    if record_file is not None:
         return web.FileResponse(record_file)
     else:
         return web.Response(status=404, text="Record not found")
@@ -288,7 +289,7 @@ def main():
 
     # 初始化管理数据库（形象管理）
     from server import admin_db
-    admin_db.init_db(os.path.join(getattr(opt, 'data_path', './data'), 'admin.db'))
+    admin_db.init_db(str(data_root(getattr(opt, "data_path", "./data")) / "admin.db"))
 
     # 上一次进程遗留的 live 会议在 SQLite 里会永远显示“进行中”；
     # 启动时收口为 closed + meta.ended_reason=process_restart。

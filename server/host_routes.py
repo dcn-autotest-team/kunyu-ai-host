@@ -24,11 +24,13 @@ from server.session_manager import session_manager
 from server.stage_audio import ending as stage_audio_ending
 from tts.voice_switch import get_gate as get_voice_switch_gate
 from utils.logger import logger
+from utils.recording import find_recording
+from utils.storage import data_root
 
 TMP_DIR = Path(os.getenv("HOST_TMP_DIR", "meeting_host/tmp"))
 ASR_URL = (os.environ.get("HOST_ASR_URL") or "http://127.0.0.1:18800").rstrip("/")
 MAX_TRANSCRIBE_BYTES = 10 * 1024 * 1024
-VOICE_AB_DIR = Path(os.getenv("VOICE_AB_DIR", "data/voice_ab"))
+VOICE_AB_DIR = Path(os.getenv("VOICE_AB_DIR") or data_root() / "voice_ab")
 _lifecycle_lock = web.AppKey("host_lifecycle_lock", asyncio.Lock)
 _AVATAR_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
@@ -754,10 +756,7 @@ _SHARE_ERROR_HEADERS = {
     "X-Robots-Tag": "noindex, nofollow",
 }
 
-# 会后单场媒体的只读根目录（只挂载已存在的文件，不建录制管线）。
-# 与 app.py 的录制落盘路径、MeetingRegistry 默认根一致；测试用
-# mock.patch.object 指向临时目录，生产运行时 cwd 是仓库根。
-RECORD_DIR = Path("data/record")
+# 注册表路径独立于媒体存储，录屏读写统一由 utils.recording 解析。
 MEETINGS_ROOT = Path("meeting_host/meetings")
 BGM_DEFAULT_PATH = Path("web/assets/audio/bgm-placeholder.mp3")
 _BGM_TYPES = {
@@ -1046,10 +1045,7 @@ async def public_minutes_recording(request):
         pid = await asyncio.to_thread(
             _share_program_session, request.app, meeting_id)
         if pid:
-            candidate = RECORD_DIR / f"{pid}.mp4"
-            if (candidate.is_file() and candidate.stat().st_size > 0
-                    and candidate.resolve().parent == RECORD_DIR.resolve()):
-                path = candidate
+            path = await asyncio.to_thread(find_recording, pid)
     except OSError:
         path = None
     if path is None:
