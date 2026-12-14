@@ -31,3 +31,6 @@ tests.test_e2_pages_static
 tests.test_ops_units
 tests.test_frontend_event_a11y_static
 tests.test_meeting_reconcile
+tests.test_public_base_url
+tests.test_metrics_params
+tests.test_client_abort_logging
